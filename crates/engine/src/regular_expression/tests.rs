@@ -5,7 +5,9 @@ use super::*;
 
 /// A pattern, a text and its matches, `|` between two and `,` before each
 /// group. A group that took no part is `-`.
-const MATCHES: &[(&str, &str, &str)] = &[
+type Case = (&'static str, &'static str, &'static str);
+
+const MATCHES: &[Case] = &[
     ("ab|a", "abaab", "ab|a|ab"),
     ("a|ab", "abaab", "a|a|a"),
     ("a*", "baac", "|aa|"),

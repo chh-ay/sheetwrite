@@ -1,3 +1,7 @@
+mod probability;
+
+pub(super) use probability::Hypergeometric;
+
 use super::super::functions::{ensure, require_arity, FuncAccumulator};
 use super::arguments::{bool_arg, number_arg};
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value};

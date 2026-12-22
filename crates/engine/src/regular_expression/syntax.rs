@@ -4,6 +4,8 @@ use super::PatternRefused;
 mod class;
 mod node;
 
+use class::Ranges;
+
 pub(super) use class::Class;
 pub(super) use node::Node;
 pub(super) use node::NodeKind;
@@ -54,8 +56,14 @@ struct Flags {
 /// What a backslash and the characters after it stand for.
 enum Escape {
     Char(char),
-    Class(Vec<(char, char)>),
+    Class(Ranges),
     Look(Look),
+}
+
+/// How often a part is repeated. `most` is `None` for any number.
+struct Repeats {
+    least: u32,
+    most: Option<u32>,
 }
 
 struct Parser<'p> {
@@ -134,28 +142,14 @@ impl<'p> Parser<'p> {
         loop {
             self.skip_space();
             match self.peek() {
-                None => break,
                 Some(')') if depth == 0 => return Err(PatternRefused),
-                Some(')') => break,
-                Some('(') => {
-                    let enclosing = self.flags;
-                    if let Some(group) = self.group(depth)? {
-                        sequence.push(group);
-                        self.flags = enclosing;
-                    }
-
-                    if self.take()? != ')' {
-                        return Err(PatternRefused);
-                    }
-                }
+                None | Some(')') => break,
+                Some('(') => sequence.extend(self.parentheses(depth)?),
                 Some('|') => {
                     self.advance();
                     choices.push(Node::sequence(std::mem::take(&mut sequence))?);
                 }
-                Some('[') => {
-                    let node = self.class()?;
-                    sequence.push(node);
-                }
+                Some('[') => sequence.push(self.class()?),
                 Some(sign @ ('?' | '*' | '+' | '{')) => {
                     let repeated = sequence.pop().ok_or(PatternRefused)?;
                     sequence.push(self.repeat(repeated, sign)?);
@@ -169,6 +163,21 @@ impl<'p> Parser<'p> {
     }
 
     /// `None` for flags alone, such as `(?i)`, which apply to what follows.
+    fn parentheses(&mut self, depth: usize) -> Parsed<Option<Node>> {
+        let enclosing = self.flags;
+        let group = self.group(depth)?;
+        if group.is_some() {
+            self.flags = enclosing;
+        }
+
+        if self.take()? == ')' {
+            Ok(group)
+        } else {
+            Err(PatternRefused)
+        }
+    }
+
+    /// What is inside the parentheses.
     fn group(&mut self, depth: usize) -> Parsed<Option<Node>> {
         self.advance_past_space();
         if ["?=", "?!", "?<=", "?<!"]
@@ -182,12 +191,13 @@ impl<'p> Parser<'p> {
         if !is_named && self.take_prefix("?") {
             let start = self.position;
             self.flags = self.new_flags()?;
-            if self.peek() == Some(')') {
-                return if self.position == start {
-                    Err(PatternRefused)
-                } else {
-                    Ok(None)
-                };
+            let is_flags_alone = self.peek() == Some(')');
+            if is_flags_alone && self.position == start {
+                return Err(PatternRefused);
+            }
+
+            if is_flags_alone {
+                return Ok(None);
             }
 
             self.advance();
@@ -263,11 +273,20 @@ impl<'p> Parser<'p> {
     }
 
     fn repeat(&mut self, repeated: Node, sign: char) -> Parsed<Node> {
-        let (least, most) = match sign {
-            '?' => (0, Some(1)),
-            '*' => (0, None),
-            '+' => (1, None),
-            _ => self.repeat_limits()?,
+        let Repeats { least, most } = match sign {
+            '?' => Repeats {
+                least: 0,
+                most: Some(1),
+            },
+            '*' => Repeats {
+                least: 0,
+                most: None,
+            },
+            '+' => Repeats {
+                least: 1,
+                most: None,
+            },
+            _ => self.repeats()?,
         };
         let after = if sign == '{' {
             self.advance_past_space()
@@ -288,7 +307,7 @@ impl<'p> Parser<'p> {
     }
 
     /// Reads `{2}`, `{2,}` or `{2,5}` up to the brace.
-    fn repeat_limits(&mut self) -> Parsed<(u32, Option<u32>)> {
+    fn repeats(&mut self) -> Parsed<Repeats> {
         self.advance_past_space();
         let least = self.decimal()?;
         let most = if self.peek() != Some(',') {
@@ -300,7 +319,7 @@ impl<'p> Parser<'p> {
         };
 
         if self.peek() == Some('}') {
-            Ok((least, most))
+            Ok(Repeats { least, most })
         } else {
             Err(PatternRefused)
         }
@@ -367,7 +386,7 @@ impl<'p> Parser<'p> {
         Ok(node)
     }
 
-    fn dot(&self) -> Vec<(char, char)> {
+    fn dot(&self) -> Ranges {
         if self.flags.dot_takes_newline {
             vec![('\0', char::MAX)]
         } else if self.flags.any_line_end {
@@ -535,7 +554,7 @@ impl<'p> Parser<'p> {
         Ok(self.class_node(class))
     }
 
-    fn class_range(&mut self, ranges: &mut Vec<(char, char)>) -> Parsed<()> {
+    fn class_range(&mut self, ranges: &mut Ranges) -> Parsed<()> {
         let first = self.class_item()?;
         self.skip_space();
         let is_range = self.peek() == Some('-') && !matches!(self.peek_second(), Some(']' | '-'));
@@ -567,7 +586,7 @@ impl<'p> Parser<'p> {
     }
 
     /// `[:alpha:]` or `[:^alpha:]`, inside a class.
-    fn named_class(&mut self) -> Parsed<Vec<(char, char)>> {
+    fn named_class(&mut self) -> Parsed<Ranges> {
         let named = self.rest().strip_prefix("[:").ok_or(PatternRefused)?;
         let (name, _) = named.split_once(":]").ok_or(PatternRefused)?;
         self.position += name.len() + "[::]".len();

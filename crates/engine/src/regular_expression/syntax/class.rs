@@ -1,16 +1,19 @@
 const ASCII_END: char = '\x7f';
 
+/// The first and last character of each range.
+pub(super) type Ranges = Vec<(char, char)>;
+
 /// A set of characters.
 #[derive(Debug)]
 pub(in crate::regular_expression) struct Class {
     /// Sorted, with a gap between any two.
-    ranges: Vec<(char, char)>,
+    ranges: Ranges,
     /// One bit for each ASCII character in it.
     ascii: u128,
 }
 
 impl Class {
-    pub(super) fn new(ranges: Vec<(char, char)>) -> Self {
+    pub(super) fn new(ranges: Ranges) -> Self {
         let mut class = Self { ranges, ascii: 0 };
         class.settle();
         class
@@ -36,22 +39,24 @@ impl Class {
             .fold(0, |bits, character| bits | 1 << u32::from(character));
     }
 
-    pub(super) fn into_ranges(self) -> Vec<(char, char)> {
+    pub(super) fn into_ranges(self) -> Ranges {
         self.ranges
     }
 
     /// Adds the other case of the letters A to Z.
     pub(super) fn ignore_case(&mut self) {
-        for index in 0..self.ranges.len() {
-            let (start, end) = self.ranges[index];
-            for (first, last) in [('a', 'z'), ('A', 'Z')] {
-                let (low, high) = (start.max(first), end.min(last));
-                if low <= high {
-                    self.ranges.push((other_case(low), other_case(high)));
-                }
-            }
-        }
+        let letters = |&(start, end): &(char, char)| {
+            [('a', 'z'), ('A', 'Z')].map(|(first, last)| (start.max(first), end.min(last)))
+        };
+        let others: Ranges = self
+            .ranges
+            .iter()
+            .flat_map(letters)
+            .filter(|(low, high)| low <= high)
+            .map(|(low, high)| (other_case(low), other_case(high)))
+            .collect();
 
+        self.ranges.extend(others);
         self.settle();
     }
 
@@ -59,12 +64,8 @@ impl Class {
         let mut gaps = Vec::with_capacity(self.ranges.len() + 1);
         let mut start = Some('\0');
         for &(first, last) in &self.ranges {
-            if let (Some(low), Some(high)) = (start, before(first)) {
-                if low <= high {
-                    gaps.push((low, high));
-                }
-            }
-
+            let gap = start.zip(before(first));
+            gaps.extend(gap.filter(|(low, high)| low <= high));
             start = after(last);
         }
 
@@ -104,7 +105,7 @@ fn before(character: char) -> Option<char> {
 }
 
 /// `\d`, `\s` and `\w` take ASCII characters only.
-pub(super) fn perl_ranges(letter: char) -> Vec<(char, char)> {
+pub(super) fn perl_ranges(letter: char) -> Ranges {
     match letter {
         'd' => vec![('0', '9')],
         's' => vec![('\t', '\r'), (' ', ' ')],
@@ -112,7 +113,7 @@ pub(super) fn perl_ranges(letter: char) -> Vec<(char, char)> {
     }
 }
 
-pub(super) fn named_ranges(name: &str) -> Option<Vec<(char, char)>> {
+pub(super) fn named_ranges(name: &str) -> Option<Ranges> {
     let ranges: &[(char, char)] = match name {
         "alnum" => &[('0', '9'), ('A', 'Z'), ('a', 'z')],
         "alpha" => &[('A', 'Z'), ('a', 'z')],

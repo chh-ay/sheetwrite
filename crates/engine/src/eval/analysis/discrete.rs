@@ -4,8 +4,9 @@
 
 use super::super::functions::{ensure, require_arity, FuncAccumulator};
 use super::arguments::{bool_arg, number_arg};
-use super::distributions::{beta_probability, binomial_inverse, log_gamma, negative_binomial_mass};
-use super::probability::Hypergeometric;
+use super::distributions::{
+    beta_probability, binomial_inverse, log_gamma, negative_binomial_mass, Hypergeometric,
+};
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
 family_functions! {

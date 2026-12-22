@@ -630,7 +630,7 @@ fn with_search<'t, T>(
 
     *extra = search.steps_left().min(*extra);
     let steps = steps_max - search.steps_left();
-    super::super::preview_limits::text(steps / STEPS_PER_TEXT_BYTE)?;
+    super::super::preview_limits::text(steps.div_ceil(STEPS_PER_TEXT_BYTE))?;
     result
 }
 
@@ -753,6 +753,25 @@ fn regex_scalar(
     text_value(output)
 }
 
+fn whole_matches(
+    search: &mut Search<'_, '_>,
+    is_first_only: bool,
+) -> Result<Vec<Value>, FormulaError> {
+    let mut values = Vec::new();
+    while let Some(found) = search.next_match()? {
+        if values.len() >= SPILL_MAX_CELLS {
+            return Err(FormulaError::Num);
+        }
+
+        values.push(Value::text(found.group(0).unwrap_or_default()));
+        if is_first_only {
+            break;
+        }
+    }
+
+    Ok(values)
+}
+
 fn extract(context: &mut Context<'_, '_>, arguments: &[Ast]) -> Result<EvalMatrix, FormulaError> {
     arity(arguments, 2, 4)?;
     let text = context.text(arguments, 0, "")?;
@@ -763,35 +782,22 @@ fn extract(context: &mut Context<'_, '_>, arguments: &[Ast]) -> Result<EvalMatri
     }
     let insensitive = mode(context, arguments, 3)?;
     let program = compile_regex(context.pass.results, arguments, &pattern, insensitive)?;
-    let detail = if return_mode == 2.0 {
-        Detail::Groups
+    let values = if return_mode == 2.0 {
+        with_search(context, &program, &text, Detail::Groups, |search| {
+            let Some(found) = search.next_match()? else {
+                return Err(FormulaError::Na);
+            };
+
+            Ok((1..=program.group_count())
+                .map(|group| Value::text(found.group(group).unwrap_or_default()))
+                .collect())
+        })?
     } else {
-        Detail::Place
+        let is_first_only = return_mode == 0.0;
+        with_search(context, &program, &text, Detail::Place, |search| {
+            whole_matches(search, is_first_only)
+        })?
     };
-
-    let values = with_search(context, &program, &text, detail, |search| {
-        let mut values = Vec::new();
-        while let Some(found) = search.next_match()? {
-            if return_mode == 2.0 {
-                for group in 1..=program.group_count() {
-                    values.push(Value::text(found.group(group).unwrap_or_default()));
-                }
-
-                break;
-            }
-
-            if values.len() >= SPILL_MAX_CELLS {
-                return Err(FormulaError::Num);
-            }
-
-            values.push(Value::text(found.group(0).unwrap_or_default()));
-            if return_mode == 0.0 {
-                break;
-            }
-        }
-
-        Ok(values)
-    })?;
     if values.is_empty() {
         return Err(FormulaError::Na);
     }

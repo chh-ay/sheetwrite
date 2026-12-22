@@ -204,14 +204,8 @@ impl<'p, 't> Search<'p, 't> {
             }
 
             let after = at + character.map_or(0, char::len_utf8);
-            if walk.step(threads, character, after, found)? {
-                is_found = true;
-                if *detail == Detail::Existence {
-                    return Ok(true);
-                }
-            }
-
-            if character.is_none() {
+            is_found |= walk.step(threads, character, after, found)?;
+            if character.is_none() || is_found && *detail == Detail::Existence {
                 return Ok(is_found);
             }
 
@@ -290,56 +284,47 @@ impl Walk<'_> {
     ) -> Result<(), TooManySteps> {
         threads.waiting.push(Waiting::State(state));
         while let Some(waiting) = threads.waiting.pop() {
-            let mut state = match waiting {
-                Waiting::State(state) => state,
-                Waiting::Mark { mark, place } => {
-                    threads.marks[mark] = place;
-                    continue;
-                }
-            };
-
-            loop {
-                if let Err(stop) = self.spend(1) {
-                    threads.waiting.clear();
-                    return Err(stop);
-                }
-
-                if !threads.is_new(state) {
-                    break;
-                }
-
-                state = match self.program.states[state as usize] {
-                    State::Character(..) | State::Class(..) | State::Match => {
-                        threads.add(state);
-                        // Copying four marks takes about as long as a state.
-                        let copied = threads.mark_count / 4;
-                        if let Err(stop) = self.spend(copied) {
-                            threads.waiting.clear();
-                            return Err(stop);
-                        }
-
-                        break;
-                    }
-                    State::Look(look, next) => {
-                        if !look.holds(self.text, at) {
-                            break;
-                        }
-
-                        next
-                    }
-                    State::Fork(preferred, other) => {
-                        threads.waiting.push(Waiting::State(other));
-                        preferred
-                    }
-                    State::Mark(mark, next) => {
-                        threads.mark(mark as usize, at);
-                        next
-                    }
-                };
+            match waiting {
+                Waiting::State(start) => self.follow_preferred(threads, start, at)?,
+                Waiting::Mark { mark, place } => threads.marks[mark] = place,
             }
         }
 
         Ok(())
+    }
+
+    /// Goes one way, and leaves the others waiting.
+    fn follow_preferred(
+        &mut self,
+        threads: &mut Threads,
+        start: StateId,
+        at: usize,
+    ) -> Result<(), TooManySteps> {
+        let mut state = start;
+        loop {
+            self.spend(1)?;
+            if !threads.is_new(state) {
+                return Ok(());
+            }
+
+            state = match self.program.states[state as usize] {
+                State::Character(..) | State::Class(..) | State::Match => {
+                    threads.add(state);
+                    // Copying four marks takes about as long as a state.
+                    return self.spend(threads.mark_count / 4);
+                }
+                State::Look(look, next) if look.holds(self.text, at) => next,
+                State::Look(..) => return Ok(()),
+                State::Fork(preferred, other) => {
+                    threads.waiting.push(Waiting::State(other));
+                    preferred
+                }
+                State::Mark(mark, next) => {
+                    threads.mark(mark as usize, at);
+                    next
+                }
+            };
+        }
     }
 }
 
@@ -401,6 +386,7 @@ impl Threads {
     }
 
     fn begin(&mut self) {
+        self.waiting.clear();
         self.next.clear();
         self.round += 1;
     }
@@ -412,7 +398,7 @@ impl Threads {
         self.round += 1;
     }
 
-    fn is_empty(&self) -> bool {
+    const fn is_empty(&self) -> bool {
         self.current.states.is_empty()
     }
 

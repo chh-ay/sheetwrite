@@ -17,7 +17,7 @@ fn stirling_error(count: f64) -> f64 {
         0.011_896_709_945_891_77,
         0.010_411_265_261_972_09,
         0.009_255_462_182_712_733,
-        0.008_330_563_433_362_871,
+        0.008_330_563_433_362_87,
         0.007_573_675_487_951_841,
         0.006_942_840_107_209_53,
         0.006_408_994_188_004_207,
@@ -38,20 +38,20 @@ fn stirling_error(count: f64) -> f64 {
     series / count
 }
 
-/// `x - ln(1 + x)`, also exact where the two are nearly equal.
-fn log_excess(x: f64) -> f64 {
+/// `excess - ln(1 + excess)`, also exact where the two are nearly equal.
+fn log_shortfall(excess: f64) -> f64 {
     const NEAR: f64 = 0.2;
-    if x.abs() >= NEAR {
-        return x - x.ln_1p();
+    if excess.abs() >= NEAR {
+        return excess - excess.ln_1p();
     }
 
     // ln(1 + x) = 2 atanh(x / (2 + x)). Each term is at most 1/81 of the one
     // before it, so this ends within ten of them.
-    let ratio = x / (2.0 + x);
+    let ratio = excess / (2.0 + excess);
     let square = ratio * ratio;
     let mut power = 2.0 * ratio * square;
     let mut divisor = 3.0;
-    let mut sum = x * ratio;
+    let mut sum = excess * ratio;
     loop {
         let next = sum - power / divisor;
         if next == sum {
@@ -69,7 +69,7 @@ fn log_excess(x: f64) -> f64 {
 fn deviance(count: f64, expected: f64, difference: f64) -> f64 {
     let ratio = difference / count;
     if ratio.abs() < 0.5 {
-        count * log_excess(ratio)
+        count * log_shortfall(ratio)
     } else {
         difference - count * (expected / count).ln()
     }
@@ -115,10 +115,10 @@ fn repeated(probability: f64, other: f64, count: f64) -> f64 {
 /// numbers, and neither the sample nor the successes are more than the
 /// population.
 #[derive(Clone, Copy)]
-pub(super) struct Hypergeometric {
-    pub(super) sample: f64,
-    pub(super) successes: f64,
-    pub(super) population: f64,
+pub(in crate::eval::analysis) struct Hypergeometric {
+    pub(in crate::eval::analysis) sample: f64,
+    pub(in crate::eval::analysis) successes: f64,
+    pub(in crate::eval::analysis) population: f64,
 }
 
 impl Hypergeometric {
@@ -126,12 +126,12 @@ impl Hypergeometric {
         (self.sample + self.successes - self.population).max(0.0)
     }
 
-    fn most(self) -> f64 {
+    const fn most(self) -> f64 {
         self.sample.min(self.successes)
     }
 
     /// The probability of `count` successes in the sample.
-    pub(super) fn mass(self, count: f64) -> f64 {
+    pub(in crate::eval::analysis) fn mass(self, count: f64) -> f64 {
         if count < self.least() || count > self.most() {
             return 0.0;
         }
@@ -151,7 +151,7 @@ impl Hypergeometric {
     }
 
     /// The probability of at most `count` successes in the sample.
-    pub(super) fn at_most(self, count: f64) -> f64 {
+    pub(in crate::eval::analysis) fn at_most(self, count: f64) -> f64 {
         if count < self.least() {
             return 0.0;
         }

@@ -5,7 +5,6 @@
       "eval::analysis::distributions::",
       "eval::analysis::compatibility::",
       "eval::analysis::discrete::",
-      "eval::analysis::probability::",
       "eval::analysis::hypothesis::",
       "eval::analysis::regression::"
     ],

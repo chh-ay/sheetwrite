@@ -54,14 +54,15 @@ impl Program {
         let end = builder.add(State::Match)?;
         let start = builder.group(0, &root, end)?;
         let last_needed = last_needed(&root);
+        let firsts = first_needed(&builder.states, start);
 
         Ok(Self {
-            firsts: firsts(&builder.states, start),
             states: builder.states,
             start,
             classes,
             group_count,
             shortest: usize::try_from(root.shortest).unwrap_or(usize::MAX),
+            firsts,
             last_needed,
         })
     }
@@ -85,11 +86,11 @@ impl Program {
         }
     }
 
-    /// Whether a match can start before `character`, or at the end of the
+    /// Whether a match can start before `next`, `None` at the end of the
     /// text. Without it, `(a?){200}a{200}` would follow 400 ways from each `b`.
-    pub(super) fn can_start(&self, character: Option<char>) -> bool {
+    pub(super) fn can_start(&self, next: Option<char>) -> bool {
         self.firsts.is_empty()
-            || character.is_some_and(|character| {
+            || next.is_some_and(|character| {
                 self.firsts
                     .iter()
                     .any(|&first| self.takes(first, character))
@@ -112,17 +113,17 @@ impl Program {
     }
 }
 
-fn firsts(states: &[State], start: StateId) -> Vec<Needed> {
+fn first_needed(states: &[State], start: StateId) -> Vec<Needed> {
     let mut firsts = Vec::new();
     let mut is_seen = vec![false; states.len()];
     let mut waiting = vec![start];
     while let Some(state) = waiting.pop() {
-        let state = state as usize;
-        if std::mem::replace(&mut is_seen[state], true) {
+        let index = state as usize;
+        if std::mem::replace(&mut is_seen[index], true) {
             continue;
         }
 
-        let first = match states[state] {
+        let first = match states[index] {
             State::Character(character, _) => Needed::Character(character),
             State::Class(class, _) => Needed::Class(class as usize),
             State::Look(_, next) | State::Mark(_, next) => {
@@ -197,10 +198,7 @@ impl Builder {
                 least,
                 most: None,
                 is_greedy,
-            } => {
-                let endless = self.endless(inner, *least > 0, *is_greedy, next)?;
-                self.copies(inner, least.saturating_sub(1), endless)
-            }
+            } => self.endless(inner, *least, *is_greedy, next),
             NodeKind::Repeat {
                 inner,
                 least,
@@ -264,11 +262,11 @@ impl Builder {
         Ok(start)
     }
 
-    /// `inner*`, or `inner+` when it `is_needed`.
+    /// `inner{least,}`.
     fn endless(
         &mut self,
         inner: &Node,
-        is_needed: bool,
+        least: u32,
         is_greedy: bool,
         next: StateId,
     ) -> Result<StateId, PatternRefused> {
@@ -278,8 +276,8 @@ impl Builder {
         let fork = Self::forked(start, next, is_greedy);
         self.states[again as usize] = fork;
 
-        if is_needed {
-            Ok(start)
+        if least > 0 {
+            self.copies(inner, least - 1, start)
         } else if inner.shortest == 0 {
             self.add(fork)
         } else {
