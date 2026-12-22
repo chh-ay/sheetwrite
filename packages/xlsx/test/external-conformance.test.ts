@@ -418,7 +418,9 @@ describe("pinned external XLSX behavioral vectors", () => {
 
     const read = await backend.fromXlsxWorkbook(file, { onWarning: on_warning });
     // What the grid's File > Open calls.
-    const check = await backend.readCheckedFile(new Blob([file]), { onWarning: on_warning });
+    const check = await backend.readCheckedFile(new Blob([new Uint8Array(file)]), {
+      onWarning: on_warning,
+    });
     const opened = check().snapshot;
 
     const warning = ["Sheet1", "The merge B1:C1 overlaps an earlier one and is left out"];
