@@ -160,6 +160,28 @@ fn every_kind_of_formula_reads_back() {
 }
 
 #[test]
+fn a_blocked_spill_is_marked_so_that_excel_tries_again() {
+    let mut xml = String::new();
+    let at = position(0, FIRST_COLUMN);
+    let cell = WrittenCell {
+        at,
+        style: 0,
+        other_attributes: "",
+        formula: Some(WrittenFormula::Spilling {
+            area: Area::new(at, at),
+            text: "_xlfn.SEQUENCE(3)",
+        }),
+        value: WrittenValue::Error(CellError::Spill),
+    };
+    write_cell(&mut xml, "", &cell);
+    assert_eq!(
+        xml,
+        "<c r=\"A1\" cm=\"1\" t=\"e\"><f t=\"array\" aca=\"1\" ca=\"1\" ref=\"A1\">\
+         _xlfn.SEQUENCE(3)</f><v>#VALUE!</v></c>"
+    );
+}
+
+#[test]
 fn a_cell_is_spelled_with_the_prefix_and_attributes_of_its_file() {
     let mut xml = String::new();
     let cell = WrittenCell {
