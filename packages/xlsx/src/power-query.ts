@@ -278,7 +278,7 @@ export async function readPowerQuery(
   } else if (context.options?.powerQuery) {
     try {
       const imported = context.options.powerQuery.decode(mashup.section);
-      for (const loss of imported.losses) {
+      for (const loss of imported.losses ?? []) {
         const place = loss.step === null ? "" : ` step ${loss.step + 1}`;
         queryWarning(
           context,

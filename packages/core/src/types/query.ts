@@ -20,11 +20,11 @@ export interface QueryColumnSpec {
 /** Data-only predicate trees use M null logic; only logical true selects a row. */
 export type QueryPredicate =
   | {
-    readonly kind: "compare";
-    readonly column: string;
-    readonly op: "eq" | "neq" | "lt" | "lte" | "gt" | "gte";
-    readonly value: string | number | boolean | null;
-  }
+      readonly kind: "compare";
+      readonly column: string;
+      readonly op: "eq" | "neq" | "lt" | "lte" | "gt" | "gte";
+      readonly value: string | number | boolean | null;
+    }
   | { readonly kind: "isNull"; readonly column: string }
   | { readonly kind: "isTrue"; readonly column: string }
   | { readonly kind: "contains"; readonly column: string; readonly text: string }
@@ -63,29 +63,29 @@ export type QueryStep =
   | { readonly kind: "select"; readonly columns: readonly string[] }
   | { readonly kind: "rename"; readonly columns: readonly (readonly [id: string, name: string])[] }
   | {
-    readonly kind: "changeType";
-    readonly column: string;
-    readonly type: QueryColumnType;
-    /** `null` turns failed conversions and errors the column already had into null. */
-    readonly onError: "error" | "null";
-  }
+      readonly kind: "changeType";
+      readonly column: string;
+      readonly type: QueryColumnType;
+      /** `null` turns failed conversions and errors the column already had into null. */
+      readonly onError: "error" | "null";
+    }
   | {
-    readonly kind: "join";
-    readonly input: string;
-    readonly keys: readonly (readonly [left: string, right: string])[];
-    readonly join: QueryJoinKind;
-  }
+      readonly kind: "join";
+      readonly input: string;
+      readonly keys: readonly (readonly [left: string, right: string])[];
+      readonly join: QueryJoinKind;
+    }
   | {
-    readonly kind: "group";
-    readonly keys: readonly string[];
-    readonly aggregates: readonly QueryAggregate[];
-  }
+      readonly kind: "group";
+      readonly keys: readonly string[];
+      readonly aggregates: readonly QueryAggregate[];
+    }
   | {
-    readonly kind: "unpivot";
-    readonly columns: readonly string[];
-    readonly attribute: { readonly id: string; readonly name: string };
-    readonly value: { readonly id: string; readonly name: string };
-  };
+      readonly kind: "unpivot";
+      readonly columns: readonly string[];
+      readonly attribute: { readonly id: string; readonly name: string };
+      readonly value: { readonly id: string; readonly name: string };
+    };
 
 /**
  * Where a saved query reads its data. Your fetch callback resolves
@@ -95,31 +95,31 @@ export type QueryStep =
  */
 export type SavedQuerySource =
   | {
-    readonly kind: "csv";
-    readonly sourceId: string;
-    readonly locator?: string;
-    readonly columns: readonly QueryColumnSpec[];
-    /** ASCII delimiter byte; default comma. */
-    readonly delimiter?: number;
-    /** Whether the first record names the columns; default true. */
-    readonly headers?: boolean;
-    /** Whether an empty field is null rather than empty text; default true. */
-    readonly emptyIsNull?: boolean;
-  }
+      readonly kind: "csv";
+      readonly sourceId: string;
+      readonly locator?: string;
+      readonly columns: readonly QueryColumnSpec[];
+      /** ASCII delimiter byte; default comma. */
+      readonly delimiter?: number;
+      /** Whether the first record names the columns; default true. */
+      readonly headers?: boolean;
+      /** Whether an empty field is null rather than empty text; default true. */
+      readonly emptyIsNull?: boolean;
+    }
   | {
-    readonly kind: "json";
-    readonly sourceId: string;
-    readonly locator?: string;
-    readonly columns: readonly QueryColumnSpec[];
-    /** Member names from the root to the record array; default the root. */
-    readonly path?: readonly string[];
-  }
+      readonly kind: "json";
+      readonly sourceId: string;
+      readonly locator?: string;
+      readonly columns: readonly QueryColumnSpec[];
+      /** Member names from the root to the record array; default the root. */
+      readonly path?: readonly string[];
+    }
   | {
-    /** Typed column batches that your app supplies directly. */
-    readonly kind: "host";
-    readonly sourceId: string;
-    readonly columns: readonly QueryColumnSpec[];
-  };
+      /** Typed column batches that your app supplies directly. */
+      readonly kind: "host";
+      readonly sourceId: string;
+      readonly columns: readonly QueryColumnSpec[];
+    };
 
 /**
  * The workbook table that holds a query's last refreshed values. Its top-left
@@ -185,8 +185,11 @@ export interface PowerQueryUnsupported {
 export interface PowerQueryImport {
   /** Queries read from the members the codec supports. */
   readonly queries: readonly SavedQuery[];
-  /** Places where the Sheetwrite engine runs an imported query differently from Excel. */
-  readonly losses: readonly PowerQueryLoss[];
+  /**
+   * Places where the Sheetwrite engine runs an imported query differently from Excel. A codec
+   * that does not look for them leaves the list out.
+   */
+  readonly losses?: readonly PowerQueryLoss[];
   /** Members the codec could not read, kept with their original text. */
   readonly unsupported: readonly PowerQueryUnsupported[];
 }

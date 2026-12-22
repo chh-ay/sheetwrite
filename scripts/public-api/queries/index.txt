@@ -182,6 +182,10 @@ type QueryPredicate
     readonly column: string;
   }
     | {
+    readonly kind: "isTrue";
+    readonly column: string;
+  }
+    | {
     readonly kind: "contains";
     readonly column: string;
     readonly text: string;
