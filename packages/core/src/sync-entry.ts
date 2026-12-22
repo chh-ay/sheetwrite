@@ -38,15 +38,18 @@ export {
   type SyncActivityState,
   type SyncConflictRecovery,
   type SyncConflictReloadReason,
-  type SyncConnectionState,
   SyncCoordinator,
   type SyncCoordinatorEvent,
   type SyncCoordinatorOptions,
+  type SyncFlushResult,
   SyncPendingCapacityError,
   type SyncPendingCapacityState,
   type SyncStateSnapshot,
   type SyncVersionGapRequest,
+  type SyncWaitingReason,
 } from "./sync.js";
+
+export { type SyncConnectionState } from "./sync-connection.js";
 
 export {
   DEFAULT_SYNC_COORDINATOR_LIMITS,
