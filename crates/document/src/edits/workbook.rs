@@ -36,13 +36,12 @@ pub struct EditedSheet {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CalculatedCells {
     Pivot {
-        id: ObjectId,
+        /// `None` while the document doesn't hold the pivot.
+        id: Option<ObjectId>,
         area: Area,
     },
     /// What a formula spills into these cells, its own cell included.
-    Spill {
-        area: Area,
-    },
+    Spill { area: Area },
 }
 
 /// What the store can't take in.

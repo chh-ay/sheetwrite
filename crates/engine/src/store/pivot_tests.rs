@@ -96,7 +96,7 @@ fn fixture_pivot(source: u32, rows: usize, aggregations: &[u32]) -> PivotPayload
 
 /// A store whose `source` sheet holds `rows` data rows (row `r` is in region
 /// `r % 2` and quarter `r % 3` and sells `r`), and an empty `output` sheet.
-fn fixture(rows: usize) -> (CellStore, u32, u32) {
+pub(super) fn fixture(rows: usize) -> (CellStore, u32, u32) {
     let mut store = CellStore::new();
     let source = store.add_sheet(3, rows + 1);
     let output = store.add_sheet(32, rows + 10);

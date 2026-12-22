@@ -1,3 +1,4 @@
+mod edits_in_between;
 mod locked_rows;
 pub(in crate::edits) mod model;
 mod random_lists;
