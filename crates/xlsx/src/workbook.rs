@@ -1,9 +1,11 @@
 use std::io::{Read, Seek};
 
+use rustc_hash::{FxHashMap, FxHashSet};
+
+use crate::date_system::DateSystem;
 use crate::error::{PackageFault, Result, SheetFault};
 use crate::input::Input;
 use crate::limits::Limits;
-use crate::number::parse_flag;
 use crate::package::relationships::{Relationship, Target};
 use crate::package::PackageReader;
 use crate::problem::Problem;
@@ -45,15 +47,6 @@ pub enum Visibility {
     Hidden,
     /// Hidden from Excel's Unhide dialog too.
     VeryHidden,
-}
-
-/// The day that date number 0 stands for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum DateSystem {
-    #[default]
-    From1900,
-    /// Workbooks that began in Excel for the Mac.
-    From1904,
 }
 
 impl<F: Read + Seek> WorkbookReader<F> {
@@ -100,8 +93,15 @@ impl<F: Read + Seek> WorkbookReader<F> {
             return Ok(None);
         };
 
-        SheetReader::new(self.package.xml(part)?, &self.strings).map(Some)
+        SheetReader::new(self.package.xml(part)?, &self.strings, self.date_system).map(Some)
     }
+}
+
+/// What the list of sheets can still refer to.
+struct Unlisted<'a> {
+    relationships: FxHashMap<&'a str, &'a Relationship>,
+    /// The parts already listed, in lower case.
+    listed_parts: FxHashSet<String>,
 }
 
 #[derive(Default)]
@@ -114,13 +114,20 @@ impl Listed {
     fn read(xml: &mut XmlReader<impl Input>, relationships: &[Relationship]) -> Result<Self> {
         check_root(xml, b"workbook")?;
 
+        let mut unlisted = Unlisted {
+            relationships: relationships
+                .iter()
+                .map(|relationship| (relationship.id.as_str(), relationship))
+                .collect(),
+            listed_parts: FxHashSet::default(),
+        };
         let mut listed = Self::default();
         loop {
             match xml.next_token()? {
                 Token::Start(tag) => match tag.local_name() {
                     b"workbookPr" => listed.date_system = DateSystem::parse(tag),
                     b"sheet" => {
-                        let sheet = Sheet::parse(tag, relationships);
+                        let sheet = Sheet::parse(tag, &mut unlisted);
                         listed
                             .sheets
                             .push(sheet.map_err(|error| xml.locate(error))?);
@@ -135,17 +142,8 @@ impl Listed {
     }
 }
 
-impl DateSystem {
-    fn parse(tag: StartTag<'_>) -> Self {
-        match tag.attribute(b"date1904") {
-            Some(flag) if parse_flag(flag.bytes()) => Self::From1904,
-            Some(_) | None => Self::From1900,
-        }
-    }
-}
-
 impl Sheet {
-    fn parse(tag: StartTag<'_>, relationships: &[Relationship]) -> Result<Self> {
+    fn parse(tag: StartTag<'_>, unlisted: &mut Unlisted<'_>) -> Result<Self> {
         let name = tag.attribute(b"name").ok_or(SheetFault::Listing)?;
         // The prefix of `r:id` is the file's choice.
         let id = tag
@@ -154,9 +152,9 @@ impl Sheet {
             .ok_or(SheetFault::Listing)?
             .value
             .decode();
-        let relationship = relationships
-            .iter()
-            .find(|relationship| relationship.id == id)
+        let relationship = unlisted
+            .relationships
+            .remove(&*id)
             .ok_or(PackageFault::Relationship)?;
 
         let visibility = match tag.attribute(b"state").map(|state| state.bytes()) {
@@ -169,10 +167,16 @@ impl Sheet {
             return Err(PackageFault::Relationship.into());
         }
 
+        // A small file could otherwise list one large sheet again and again.
+        let part = part_of(relationship, "worksheet");
+        if part.is_some_and(|name| !unlisted.listed_parts.insert(name.to_ascii_lowercase())) {
+            return Err(SheetFault::Listing.into());
+        }
+
         Ok(Self {
             name: name.decode().into_owned(),
             visibility,
-            part: part_of(relationship, "worksheet").map(str::to_owned),
+            part: part.map(str::to_owned),
         })
     }
 }

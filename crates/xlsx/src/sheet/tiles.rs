@@ -43,6 +43,7 @@ pub(super) struct Tiles {
     band: u32,
     /// By column, one for each `TILE_COLUMNS`.
     open: Vec<Option<Tile>>,
+    /// The leftmost block is last.
     finished: Vec<PlacedBlock>,
 }
 
@@ -76,6 +77,8 @@ impl Tiles {
                 block: tile.builder.finish(),
             });
         }
+
+        self.finished.reverse();
     }
 
     pub(super) fn take_finished(&mut self) -> Option<PlacedBlock> {

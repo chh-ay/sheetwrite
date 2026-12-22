@@ -15,7 +15,7 @@ pub enum ProblemKind {
     RichText,
     /// A reading aid over the text, as Japanese workbooks have.
     PhoneticText,
-    /// A date written as text (`t="d"`), which is kept as that text.
+    /// A date as text (`t="d"`) that is no date, kept as that text.
     DateText,
     /// An error this program doesn't know, kept as `#VALUE!`.
     UnknownError,

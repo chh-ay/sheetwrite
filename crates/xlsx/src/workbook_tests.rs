@@ -5,8 +5,8 @@ use sheetwrite_base::CellPos;
 use sheetwrite_document::{BlockCell, CellOffset};
 
 use crate::{
-    DateSystem, Error, ErrorKind, FileFormula, FormulaKind, FormulaText, Limits, PackageWriter,
-    ProblemKind, Result, SheetFault, Target, Visibility, WorkbookReader,
+    DateSystem, Error, ErrorKind, FileFormula, FormulaKind, FormulaText, Limits, PackageFault,
+    PackageWriter, ProblemKind, Result, SheetFault, Target, Visibility, WorkbookReader,
 };
 
 const OFFICE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -41,6 +41,7 @@ fn write_workbook(workbook: &str, strings: &str, sheet: &str) -> Vec<u8> {
         ("worksheet", "xl/sheet.xml"),
         ("sharedStrings", "xl/strings.xml"),
         ("chartsheet", "xl/chart.xml"),
+        ("worksheet", "xl/SHEET.xml"),
     ] {
         let target = Target::Part(name.to_owned());
         part.relate(&format!("{OFFICE}/{kind}"), target).unwrap();
@@ -157,11 +158,51 @@ fn reads_every_kind_of_value() {
             "2,0 0 1",
             "2,1 0 \"\"",
             "2,2 0 #VALUE!",
-            "2,3 0 \"2024-01-02\"",
+            "2,3 0 45293",
         ]
     );
 
-    assert_eq!(problems, [ProblemKind::UnknownError, ProblemKind::DateText]);
+    assert_eq!(problems, [ProblemKind::UnknownError]);
+}
+
+/// The texts are the ones Excel wrote for these numbers.
+#[test]
+fn reads_the_dates_of_a_strict_file() {
+    for (system, written, number) in [
+        ("0", "2024-01-02", "45293"),
+        ("0", "2024-01-02T12:00:00.000", "45293.5"),
+        (
+            "0",
+            "2024-01-02T02:57:46.6665694909170300",
+            "45293.123456789",
+        ),
+        ("0", "06:00:00.000", "0.25"),
+        ("0", "PT36H0M0.000S", "1.5"),
+        ("0", "1899-12-30", "0"),
+        ("0", "1900-02-28", "60"),
+        ("0", "1900-03-01", "61"),
+        ("0", "9999-12-31", "2958465"),
+        ("1", "1904-01-01", "0"),
+        ("1", "1904-02-29", "59"),
+        ("1", "2028-01-03", "45293"),
+        ("1", "PT35124H0M0.000S", "1.5"),
+        ("0", "1899-12-29", "\"1899-12-29\""),
+        ("0", "2023-02-29", "\"2023-02-29\""),
+        ("0", "2024-13-01", "\"2024-13-01\""),
+        ("0", "2024-01-02T25:00:00", "\"2024-01-02T25:00:00\""),
+    ] {
+        let workbook = format!("<workbookPr date1904=\"{system}\"/>{ONE_SHEET}");
+        let sheet = format!("<sheetData><row><c t=\"d\"><v>{written}</v></c></row></sheetData>");
+        let (cells, problems) = read_cells(&write_workbook(&workbook, "", &sheet)).unwrap();
+
+        assert_eq!(cells, [format!("0,0 0 {number}")], "{written}");
+        let is_text = number.starts_with('"');
+        assert_eq!(
+            problems.contains(&ProblemKind::DateText),
+            is_text,
+            "{written}"
+        );
+    }
 }
 
 /// Excel saves what a formula fills into other cells as if it had been typed there.
@@ -193,6 +234,53 @@ fn leaves_out_the_values_that_formulas_fill_in() {
     );
 
     assert_eq!(problems, [ProblemKind::DataTable]);
+}
+
+/// Excel opens such a file. One of the two formulas can't spill there.
+#[test]
+fn areas_may_overlap() {
+    let (cells, _problems) = read_sheet(
+        "<row r=\"1\"><c r=\"B1\"><f t=\"array\" ref=\"B1:B3\">X</f></c></row>\
+         <row r=\"2\"><c r=\"A2\"><f t=\"array\" ref=\"A2:C2\">Y</f></c><c r=\"B2\"><v>1</v></c>\
+         <c r=\"C2\"><v>2</v></c></row>\
+         <row r=\"3\"><c r=\"A3\"><v>3</v></c><c r=\"B3\"><v>4</v></c><c r=\"C3\"><v>5</v></c></row>",
+    )
+    .unwrap();
+
+    assert_eq!(
+        cells,
+        [
+            "0,1 0 =X array fills 3x1 -> blank",
+            "1,0 0 =Y array fills 1x3 -> blank",
+            "2,0 0 3",
+            "2,2 0 5",
+        ]
+    );
+}
+
+#[test]
+fn an_area_that_ended_frees_its_columns() {
+    let (cells, _problems) = read_sheet(
+        "<row r=\"1\"><c r=\"A1\"><f t=\"array\" ref=\"A1:B2\">X</f></c>\
+         <c r=\"D1\"><f t=\"array\" ref=\"D1:D3\">Y</f></c></row>\
+         <row r=\"2\"><c r=\"B2\"><v>1</v></c><c r=\"C2\"><v>2</v></c></row>\
+         <row r=\"3\"><c r=\"A3\"><v>3</v></c><c r=\"B3\"><f t=\"array\" ref=\"B3:C4\">Z</f></c>\
+         <c r=\"D3\"><v>4</v></c></row>\
+         <row r=\"4\"><c r=\"B4\"><v>5</v></c><c r=\"D4\"><v>6</v></c></row>",
+    )
+    .unwrap();
+
+    assert_eq!(
+        cells,
+        [
+            "0,0 0 =X array fills 2x2 -> blank",
+            "0,3 0 =Y array fills 3x1 -> blank",
+            "1,2 0 2",
+            "2,0 0 3",
+            "2,1 0 =Z array fills 2x2 -> blank",
+            "3,3 0 6",
+        ]
+    );
 }
 
 #[test]
@@ -237,6 +325,10 @@ fn refuses_cells_that_make_no_sense() {
             "<row><c><f t=\"array\" ref=\"?\"/></c></row>",
             SheetFault::Formula,
         ),
+        (
+            "<row><c r=\"B1\"><f t=\"array\" ref=\"A1:C9\"/></c></row>",
+            SheetFault::Formula,
+        ),
     ] {
         let error: Error = read_sheet(rows).unwrap_err();
         assert_eq!(error.kind(), ErrorKind::Sheet(fault), "{rows}");
@@ -256,6 +348,39 @@ fn decodes_escaped_characters() {
         let rows = format!("<row><c t=\"str\"><v>{written}</v></c></row>");
         let (cells, _problems) = read_sheet(&rows).unwrap();
         assert_eq!(cells, [format!("0,0 0 {text:?}")], "{written}");
+    }
+}
+
+#[test]
+fn gives_the_blocks_of_a_band_from_left_to_right() {
+    let sheet = "<sheetData><row><c r=\"AZ1\"><v>1</v></c><c r=\"A1\"><v>1</v></c></row>\
+                 <row r=\"2000\"><c r=\"A2000\"><v>1</v></c></row></sheetData>";
+    let file = write_workbook(ONE_SHEET, "", sheet);
+    let mut workbook = WorkbookReader::open(Cursor::new(file), &Limits::default()).unwrap();
+    let mut reader = workbook.sheet(0).unwrap().unwrap();
+
+    let mut corners = Vec::new();
+    while let Some(placed) = reader.next_block(&mut Spelled).unwrap() {
+        corners.push((placed.first.row.index(), placed.first.col.index()));
+    }
+
+    assert_eq!(corners, [(0, 0), (0, 48), (1024, 0)]);
+}
+
+#[test]
+fn refuses_a_sheet_listed_twice() {
+    let again_by_id = "<sheet name=\"B\" sheetId=\"2\" r:id=\"rId1\"/>";
+    let again_by_part = "<sheet name=\"B\" sheetId=\"2\" r:id=\"rId4\"/>";
+
+    for (second, kind) in [
+        (again_by_id, ErrorKind::Package(PackageFault::Relationship)),
+        (again_by_part, ErrorKind::Sheet(SheetFault::Listing)),
+    ] {
+        let sheets =
+            format!("<sheets><sheet name=\"A\" sheetId=\"1\" r:id=\"rId1\"/>{second}</sheets>");
+        let file = write_workbook(&sheets, "", "");
+        let error = WorkbookReader::open(Cursor::new(file), &Limits::default()).unwrap_err();
+        assert_eq!(error.kind(), kind, "{second}");
     }
 }
 

@@ -1,3 +1,4 @@
+mod filled_columns;
 mod tiles;
 
 use std::fmt;
@@ -5,9 +6,12 @@ use std::fmt;
 use sheetwrite_base::{Area, Axis, CellError, CellPos, Col, Row};
 use sheetwrite_document::BlockSize;
 
+use self::filled_columns::FilledColumns;
 pub use self::tiles::PlacedBlock;
 use self::tiles::{Formula, Tiles, Value};
 use crate::address::{parse_area, parse_cell};
+use crate::date_system::DateSystem;
+use crate::date_text::parse_date;
 use crate::error::{Result, SheetFault};
 use crate::escaped_text::decode_escapes;
 use crate::input::Input;
@@ -48,11 +52,11 @@ pub enum FormulaKind {
 pub struct SheetReader<'a, I> {
     xml: XmlReader<I>,
     strings: &'a SharedStrings,
+    date_system: DateSystem,
     phase: Phase,
     next_row: u32,
     tiles: Tiles,
-    /// The areas that formulas above or left of the current cell fill.
-    filled: Vec<Area>,
+    filled: FilledColumns,
     value: String,
     formula: String,
     kept_formula: String,
@@ -96,16 +100,21 @@ struct FormulaTag {
 }
 
 impl<'a, I: Input> SheetReader<'a, I> {
-    pub(crate) fn new(mut xml: XmlReader<I>, strings: &'a SharedStrings) -> Result<Self> {
+    pub(crate) fn new(
+        mut xml: XmlReader<I>,
+        strings: &'a SharedStrings,
+        date_system: DateSystem,
+    ) -> Result<Self> {
         check_root(&mut xml, b"worksheet")?;
 
         Ok(Self {
             xml,
             strings,
+            date_system,
             phase: Phase::BeforeCells,
             next_row: 0,
             tiles: Tiles::default(),
-            filled: Vec::new(),
+            filled: FilledColumns::default(),
             value: String::new(),
             formula: String::new(),
             kept_formula: String::new(),
@@ -114,6 +123,7 @@ impl<'a, I: Input> SheetReader<'a, I> {
     }
 
     /// The next cells of the sheet, or `None` once the whole part was read. No two blocks overlap.
+    /// They come from left to right, one band of rows after another.
     pub fn next_block(&mut self, formulas: &mut impl FormulaText) -> Result<Option<PlacedBlock>> {
         loop {
             if let Some(block) = self.tiles.take_finished() {
@@ -174,7 +184,6 @@ impl<'a, I: Input> SheetReader<'a, I> {
     fn read_row(&mut self, row: Row, formulas: &mut impl FormulaText) -> Result<()> {
         self.next_row = row.index() + 1;
         self.tiles.start_row(row);
-        self.filled.retain(|area| area.last().row >= row);
 
         let mut next_column = 0;
         loop {
@@ -242,7 +251,7 @@ impl<'a, I: Input> SheetReader<'a, I> {
         }
 
         // The file has a value here too, but it belongs to the formula that fills the area.
-        let is_filled = formula.is_none() && self.filled.iter().any(|area| area.contains(cell.at));
+        let is_filled = formula.is_none() && self.filled.contains(cell.at);
         if is_filled {
             return self.tiles.set(cell.at, cell.style, Value::Blank, None);
         }
@@ -251,8 +260,17 @@ impl<'a, I: Input> SheetReader<'a, I> {
             decode_escapes(&mut self.value, 0);
         }
 
-        let value = parse_value(cell, &self.value, self.strings, &mut self.problems)
-            .map_err(|fault| self.xml.locate(fault))?;
+        let date = if cell.kind == CellType::Date {
+            parse_date(&self.value, self.date_system)
+        } else {
+            None
+        };
+
+        let value = match date {
+            Some(number) => Value::Number(number),
+            None => parse_value(cell, &self.value, self.strings, &mut self.problems)
+                .map_err(|fault| self.xml.locate(fault))?,
+        };
         let Some(kind) = formula else {
             let is_plain_blank = cell.style == 0 && matches!(value, Value::Blank);
             return if is_plain_blank {
@@ -263,7 +281,9 @@ impl<'a, I: Input> SheetReader<'a, I> {
         };
 
         let area = tag.and_then(|parsed| parsed.area);
-        self.filled.extend(area);
+        if let Some(filled) = area {
+            self.filled.add(filled);
+        }
 
         let from_file = FileFormula {
             text: &self.formula,
@@ -375,7 +395,9 @@ impl FormulaTag {
             }
             Some(b"array") => {
                 area = Some(match attribute(b"ref") {
-                    Some(written) => parse_area(written).ok_or(SheetFault::Formula)?,
+                    Some(written) => parse_area(written)
+                        .filter(|filled| filled.first() == at)
+                        .ok_or(SheetFault::Formula)?,
                     None => Area::new(at, at),
                 });
                 Some(FormulaKind::Array)

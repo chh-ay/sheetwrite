@@ -204,13 +204,15 @@ impl PackageFault {
 impl SheetFault {
     const fn description(self) -> &'static str {
         match self {
-            Self::Listing => "a sheet in the list has no name or no part",
+            Self::Listing => {
+                "a sheet in the list has no name, no part or the part of another sheet"
+            }
             Self::Address => "a row or cell has an impossible address",
             Self::RowOrder => "the rows are not in order",
             Self::Value => "a cell's number can't be read",
             Self::SharedString => "a cell refers to a text that doesn't exist",
             Self::Style => "a cell's style can't be read",
-            Self::Formula => "a formula is incomplete",
+            Self::Formula => "a formula is incomplete or fills an area that starts elsewhere",
         }
     }
 }

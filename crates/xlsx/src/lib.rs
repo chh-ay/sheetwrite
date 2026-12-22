@@ -5,6 +5,8 @@
 
 mod address;
 mod convert;
+mod date_system;
+mod date_text;
 mod error;
 mod escaped_text;
 mod input;
@@ -24,6 +26,7 @@ mod workbook_tests;
 mod xml;
 mod zip;
 
+pub use date_system::DateSystem;
 pub use error::Error;
 pub use error::ErrorKind;
 pub use error::Excess;
@@ -47,7 +50,6 @@ pub use sheet::FormulaKind;
 pub use sheet::FormulaText;
 pub use sheet::PlacedBlock;
 pub use sheet::SheetReader;
-pub use workbook::DateSystem;
 pub use workbook::PartSheetReader;
 pub use workbook::Sheet;
 pub use workbook::Visibility;
