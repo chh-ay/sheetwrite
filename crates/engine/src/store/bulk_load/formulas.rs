@@ -1,8 +1,8 @@
 use super::super::{CellSourceWrite, CellStore};
 use crate::cells::encode_str_id;
-use crate::convert::u32_from_usize;
+use crate::convert::usize_from_u32;
 use crate::sheet_handle::SheetHandle;
-use crate::types::{FormulaEntry, KIND_EMPTY, KIND_FORMULA, KIND_STRING};
+use crate::types::{CellKey, FormulaEntry, KIND_EMPTY, KIND_FORMULA, KIND_STRING};
 
 /// What a file last calculated. Circular formulas keep it, as in Excel.
 #[derive(Debug)]
@@ -11,10 +11,15 @@ pub(crate) enum SavedResult {
     Text(String),
 }
 
+impl From<(u8, u64)> for SavedResult {
+    fn from((kind, payload): (u8, u64)) -> Self {
+        Self::Value(kind, payload)
+    }
+}
+
 #[derive(Debug)]
 pub(crate) struct LoadedFormula {
-    pub(crate) row: usize,
-    pub(crate) column: usize,
+    pub(crate) at: CellKey,
     /// `None` leaves the saved result as a plain value.
     pub(crate) entry: Option<FormulaEntry>,
     pub(crate) style: u32,
@@ -27,10 +32,9 @@ impl CellStore {
         &self,
         text: &str,
         sheet: SheetHandle,
-        row: usize,
-        column: usize,
+        (row, column): CellKey,
     ) -> FormulaEntry {
-        self.parse_formula_entry(text, sheet, u32_from_usize(row), u32_from_usize(column))
+        self.parse_formula_entry(text, sheet, row, column)
     }
 
     /// `None` where the moved text has to be parsed.
@@ -38,28 +42,21 @@ impl CellStore {
         &self,
         entry: &FormulaEntry,
         sheet: SheetHandle,
-        rows: i64,
-        columns: i64,
+        (rows, columns): (i32, i32),
     ) -> Option<FormulaEntry> {
-        entry.translated(self.name_scope(sheet), rows, columns)
+        entry.translated(self.name_scope(sheet), i64::from(rows), i64::from(columns))
     }
 
     /// Belongs between `begin_page_load` and `commit_sources`.
     pub(crate) fn load_formula(&mut self, sheet: SheetHandle, formula: LoadedFormula) -> bool {
-        let LoadedFormula {
-            row,
-            column,
-            entry,
-            style,
-            saved,
-        } = formula;
-
-        let saved = match saved {
+        let row = usize_from_u32(formula.at.0);
+        let column = usize_from_u32(formula.at.1);
+        let saved = match formula.saved {
             Some(SavedResult::Text(text)) => (KIND_STRING, encode_str_id(self.intern(&text))),
             Some(SavedResult::Value(kind, payload)) => (kind, payload),
             None => (KIND_EMPTY, 0),
         };
-        let is_formula = entry.is_some();
+        let is_formula = formula.entry.is_some();
         let (kind, payload) = if is_formula { (KIND_FORMULA, 0) } else { saved };
 
         let is_written = self.replace_cell_source(CellSourceWrite {
@@ -68,8 +65,8 @@ impl CellStore {
             column,
             kind,
             payload,
-            style,
-            source: entry,
+            style: formula.style,
+            source: formula.entry,
             revision: None,
             hydrating: true,
         });

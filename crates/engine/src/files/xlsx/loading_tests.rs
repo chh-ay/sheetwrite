@@ -1,139 +1,14 @@
-use std::fmt::Write as _;
 use std::io::Cursor;
 
-use sheetwrite_xlsx::{Limits, PackageWriter, Target};
+use sheetwrite_xlsx::Limits;
 
+use super::test_workbook::{write_workbook, write_workbook_with, Extras, MAIN};
 use super::{AttachedWorkbook, ImportError, ImportOptions, LoadProblem, LoadedWorkbook};
 use crate::cells::{payload_num, payload_str_id};
 use crate::sheet_handle::SheetHandle;
 use crate::store::bulk_load::LoadRefusal;
 use crate::store::CellStore;
 use crate::types::{FormulaError, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_NUMBER, KIND_STRING};
-
-const MAIN: &str = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
-const OFFICE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
-
-/// One sheet in a workbook with two cell formats.
-fn write_styled(rows: &str) -> Vec<u8> {
-    write_workbook_with(
-        &[rows],
-        &Extras {
-            formats: "<cellXfs count=\"2\"><xf/><xf numFmtId=\"9\"/></cellXfs>",
-            ..Extras::default()
-        },
-    )
-}
-
-#[derive(Default)]
-struct Extras<'a> {
-    formats: &'a str,
-    /// What every sheet has after its cells.
-    after_cells: &'a str,
-    names: &'a str,
-    /// A table of the first sheet.
-    table: Option<&'a str>,
-    /// The content of a link to `Budget 2024.xlsx`.
-    link: Option<&'a str>,
-}
-
-/// A workbook of sheets named `Sheet1`, `Sheet2` and so on, from the rows of each.
-fn write_workbook(sheets: &[&str]) -> Vec<u8> {
-    write_workbook_with(sheets, &Extras::default())
-}
-
-fn write_workbook_with(sheets: &[&str], extras: &Extras<'_>) -> Vec<u8> {
-    let mut package = PackageWriter::new(Vec::new());
-    let main = Target::Part("xl/workbook.xml".to_owned());
-    package
-        .relate(&format!("{OFFICE}/officeDocument"), main)
-        .unwrap();
-
-    let mut list = String::new();
-    let mut part = package.start_part("xl/workbook.xml", "").unwrap();
-    for index in 1..=sheets.len() {
-        let target = Target::Part(format!("xl/sheet{index}.xml"));
-        let id = part.relate(&format!("{OFFICE}/worksheet"), target).unwrap();
-        write!(
-            list,
-            "<sheet name=\"Sheet{index}\" sheetId=\"{index}\" r:id=\"{id}\"/>"
-        )
-        .unwrap();
-    }
-
-    let has_formats = !extras.formats.is_empty();
-    if has_formats {
-        let target = Target::Part("xl/styles.xml".to_owned());
-        part.relate(&format!("{OFFICE}/styles"), target).unwrap();
-    }
-
-    let mut links = String::new();
-    if extras.link.is_some() {
-        let target = Target::Part("xl/link.xml".to_owned());
-        let id = part
-            .relate(&format!("{OFFICE}/externalLink"), target)
-            .unwrap();
-        links =
-            format!("<externalReferences><externalReference r:id=\"{id}\"/></externalReferences>");
-    }
-
-    let names = extras.names;
-    let workbook = format!(
-        "<workbook xmlns=\"{MAIN}\" xmlns:r=\"{OFFICE}\"><sheets>{list}</sheets>{links}\
-         <definedNames>{names}</definedNames></workbook>"
-    );
-    part.write(workbook.as_bytes()).unwrap();
-    let mut package = part.finish().unwrap();
-
-    for (index, rows) in (1..).zip(sheets) {
-        let mut part = package
-            .start_part(&format!("xl/sheet{index}.xml"), "")
-            .unwrap();
-        let mut tables = String::new();
-        if index == 1 && extras.table.is_some() {
-            let target = Target::Part("xl/table.xml".to_owned());
-            let id = part.relate(&format!("{OFFICE}/table"), target).unwrap();
-            tables = format!("<tableParts count=\"1\"><tablePart r:id=\"{id}\"/></tableParts>");
-        }
-
-        let sheet = format!(
-            "<worksheet xmlns=\"{MAIN}\" xmlns:r=\"{OFFICE}\"><sheetData>{rows}</sheetData>\
-             {}{tables}</worksheet>",
-            extras.after_cells
-        );
-        part.write(sheet.as_bytes()).unwrap();
-        package = part.finish().unwrap();
-    }
-
-    if has_formats {
-        let mut part = package.start_part("xl/styles.xml", "").unwrap();
-        let formats = extras.formats;
-        let styles = format!("<styleSheet xmlns=\"{MAIN}\">{formats}</styleSheet>");
-        part.write(styles.as_bytes()).unwrap();
-        package = part.finish().unwrap();
-    }
-
-    if let Some(table) = extras.table {
-        let mut part = package.start_part("xl/table.xml", "").unwrap();
-        part.write(table.as_bytes()).unwrap();
-        package = part.finish().unwrap();
-    }
-
-    if let Some(link) = extras.link {
-        let mut part = package.start_part("xl/link.xml", "").unwrap();
-        let address = Target::External("file:///C:\\Files\\Budget%202024.xlsx".to_owned());
-        let id = part
-            .relate(&format!("{OFFICE}/externalLinkPath"), address)
-            .unwrap();
-        let book = format!(
-            "<externalLink xmlns=\"{MAIN}\" xmlns:r=\"{OFFICE}\">\
-             <externalBook r:id=\"{id}\">{link}</externalBook></externalLink>"
-        );
-        part.write(book.as_bytes()).unwrap();
-        package = part.finish().unwrap();
-    }
-
-    package.finish().unwrap()
-}
 
 fn read(file: Vec<u8>, cells_max: usize) -> Result<LoadedWorkbook, ImportError> {
     let options = ImportOptions {
@@ -346,12 +221,19 @@ fn every_subtotal_leaves_out_filtered_rows() {
 
 #[test]
 fn a_formula_without_a_saved_result_keeps_its_format() {
-    let (store, sheets) = load(write_styled(
-        "<row r=\"1\"><c r=\"A1\" s=\"1\"><f>1+1</f></c><c r=\"B1\" s=\"1\"><v>2</v></c></row>",
-    ));
+    let rows =
+        "<row r=\"1\"><c r=\"A1\" s=\"1\"><f>1+1</f></c><c r=\"B1\" s=\"1\"><v>2</v></c></row>";
+    let file = write_workbook_with(
+        &[rows],
+        &Extras {
+            cell_formats: "<cellXfs count=\"2\"><xf/><xf numFmtId=\"9\"/></cellXfs>",
+            ..Extras::default()
+        },
+    );
 
+    let (store, attached) = load(file);
     for column in 0..2 {
-        assert_eq!(store.get_cell(sheets.sheets[0], 0, column).style(), 1);
+        assert_eq!(store.get_cell(attached.sheets[0], 0, column).style(), 1);
     }
 }
 
@@ -398,6 +280,25 @@ fn formulas_use_the_names_of_the_file() {
     assert_eq!(shown(&store, attached.sheets[1], 0, 1), "5");
 }
 
+/// Binding each name on its own goes through all others every time: minutes for these.
+#[test]
+fn many_names_load_in_one_pass() {
+    let names: String = (1..=20_000)
+        .map(|row| format!("<definedName name=\"N_{row}\">Sheet1!$A$1*{row}</definedName>"))
+        .collect();
+    let file = write_workbook_with(
+        &["<row r=\"1\"><c r=\"A1\"><v>2</v></c><c r=\"B1\"><f>N_20000</f></c></row>"],
+        &Extras {
+            names: &names,
+            ..Extras::default()
+        },
+    );
+
+    let (store, attached) = load(file);
+    assert_eq!(attached.problems, []);
+    assert_eq!(shown(&store, attached.sheets[0], 0, 1), "40000");
+}
+
 #[test]
 fn reports_only_the_names_that_are_lost() {
     let names = "<definedName name=\"_xlnm.Print_Area\" localSheetId=\"0\">Sheet1!$A$1:$A$900\
@@ -418,7 +319,7 @@ fn reports_only_the_names_that_are_lost() {
         [LoadProblem::Name("_xlnm.Criteria".to_owned())]
     );
     let sheet = attached.sheets[0];
-    let area = store.named_formula_source("Print_Area", sheet as i32);
+    let area = store.named_formula_source("Print_Area", sheet.cast_signed());
     assert_eq!(area.as_deref(), Some("=Sheet1!$A$1:$A$900"));
     assert_eq!(
         store.sheets[SheetHandle::from_raw(sheet)].cells.row_count(),
@@ -469,7 +370,7 @@ fn formulas_read_what_a_linked_workbook_had_last() {
            <c r=\"B1\"><f>[1]!Total+1</f><v>1</v></c></row>",
         ],
         &Extras {
-            link: Some(link),
+            link,
             ..Extras::default()
         },
     );

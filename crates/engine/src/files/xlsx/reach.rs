@@ -1,9 +1,9 @@
 //! In Excel every sheet has 1,048,576 rows. Here a reference that starts past a sheet's last cell is
 //! `#REF!`, so a sheet has to reach as far as the formulas look.
 
+use super::sheet_size::SheetSize;
 use super::LoadProblem;
 use crate::calc::{SHEET_COLS, SHEET_ROWS};
-use crate::convert::usize_from_u32;
 use crate::sheet_handle::SheetHandle;
 use crate::store::bulk_load::LoadedFormula;
 use crate::store::CellStore;
@@ -13,11 +13,11 @@ use crate::types::CellRange;
 const WHOLE_RANGE_CELLS_MAX: u64 = 100_000;
 
 /// The rows and columns that formulas read of each sheet in the store.
-pub(super) struct Reach(Vec<(usize, usize)>);
+pub(super) struct Reach(Vec<SheetSize>);
 
 impl Reach {
     pub(super) fn of(formulas: &[Vec<LoadedFormula>], store: &CellStore) -> Self {
-        let mut reach = Self(vec![(0, 0); store.sheets.len()]);
+        let mut reach = Self(vec![SheetSize::ONE_CELL; store.sheets.len()]);
         let entries = formulas
             .iter()
             .flatten()
@@ -38,8 +38,7 @@ impl Reach {
 
     fn extend(&mut self, sheet: SheetHandle, row: u32, column: u32) {
         if let Some(size) = self.0.get_mut(sheet.index()) {
-            size.0 = size.0.max(usize_from_u32(row) + 1);
-            size.1 = size.1.max(usize_from_u32(column) + 1);
+            size.reach(row, column);
         }
     }
 
@@ -53,12 +52,11 @@ impl Reach {
     ) {
         for sheet in sheets {
             let cells = &store.sheets[*sheet].cells;
-            let rows = self.0[sheet.index()].0.max(cells.row_count());
-            let columns = self.0[sheet.index()].1.max(cells.n_cols());
+            let size = self.0[sheet.index()].covering(cells.row_count(), cells.n_cols());
 
-            let fits = rows.saturating_mul(columns) <= cells_max
-                && store.resize_rows(sheet.raw(), rows)
-                && store.resize_columns(sheet.raw(), columns);
+            let fits = size.cells() <= cells_max
+                && store.resize_rows(sheet.raw(), size.rows)
+                && store.resize_columns(sheet.raw(), size.columns);
             if !fits {
                 let name = store.sheet_names[*sheet].clone();
                 problems.push(LoadProblem::FarReference(name));

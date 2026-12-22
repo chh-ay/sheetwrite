@@ -9,21 +9,14 @@ use crate::formula_xlsx::formula_from_file;
 use crate::sheet_handle::SheetHandle;
 use crate::store::bulk_load::{LoadedFormula, SavedResult};
 use crate::store::CellStore;
-use crate::types::FormulaEntry;
+use crate::types::{CellKey, FormulaEntry};
 
 /// The formulas of a sheet in the order of the file. They wait here until every sheet, name and
 /// table of the workbook is in the store.
 #[derive(Debug, Default)]
 pub(super) struct SheetFormulas {
-    formulas: Vec<SheetFormula>,
-    saved: FxHashMap<(usize, usize), Saved>,
-}
-
-#[derive(Debug)]
-struct SheetFormula {
-    row: usize,
-    column: usize,
-    source: Source,
+    formulas: Vec<(CellKey, Source)>,
+    saved: FxHashMap<CellKey, Saved>,
 }
 
 #[derive(Debug)]
@@ -35,7 +28,7 @@ enum Source {
     SharedUse(u32),
 }
 
-#[derive(Debug)]
+#[derive(Debug, Default)]
 struct Saved {
     style: u32,
     result: Option<SavedResult>,
@@ -69,36 +62,14 @@ impl FormulaText for FormulaReader<'_> {
             FormulaKind::Shared(group) if formula.text.is_empty() => Source::SharedUse(group),
             FormulaKind::Shared(group) => Source::SharedFirst(group, spelled(false)),
         };
-        self.formulas.formulas.push(SheetFormula {
-            row: usize_from_u32(at.row.index()),
-            column: usize_from_u32(at.col.index()),
-            source,
-        });
+        let key = (at.row.index(), at.col.index());
+        self.formulas.formulas.push((key, source));
     }
-}
-
-struct SharedFirst {
-    row: usize,
-    column: usize,
-    text: String,
-    entry: FormulaEntry,
 }
 
 impl SheetFormulas {
-    pub(super) fn save(
-        &mut self,
-        row: usize,
-        column: usize,
-        style: u32,
-        result: Option<SavedResult>,
-    ) {
-        self.saved.insert((row, column), Saved { style, result });
-    }
-
-    pub(super) fn needed_size(&self) -> (usize, usize) {
-        self.formulas.iter().fold((0, 0), |size, formula| {
-            (size.0.max(formula.row + 1), size.1.max(formula.column + 1))
-        })
+    pub(super) fn save(&mut self, at: CellKey, style: u32, result: Option<SavedResult>) {
+        self.saved.insert(at, Saved { style, result });
     }
 
     /// Reads the formulas against the sheets, names and tables that are in the store.
@@ -110,19 +81,13 @@ impl SheetFormulas {
     ) -> Vec<LoadedFormula> {
         let mut groups: FxHashMap<u32, SharedFirst> = FxHashMap::default();
         let mut bound = Vec::with_capacity(self.formulas.len());
-        for SheetFormula {
-            row,
-            column,
-            source,
-        } in self.formulas
-        {
+        for (at, source) in self.formulas {
             let entry = match source {
-                Source::Own(text) => Some(store.parse_file_formula(&text, sheet, row, column)),
+                Source::Own(text) => Some(store.parse_file_formula(&text, sheet, at)),
                 Source::SharedFirst(group, text) => {
-                    let entry = store.parse_file_formula(&text, sheet, row, column);
+                    let entry = store.parse_file_formula(&text, sheet, at);
                     let first = SharedFirst {
-                        row,
-                        column,
+                        at,
                         text,
                         entry: entry.clone(),
                     };
@@ -132,17 +97,16 @@ impl SheetFormulas {
                 // A group without its first cell has no formula to copy.
                 Source::SharedUse(group) => groups
                     .get(&group)
-                    .map(|first| first.copied_to(store, sheet, row, column)),
+                    .map(|first| first.copied_to(store, sheet, at)),
             };
 
-            let saved = self.saved.remove(&(row, column));
-            let style = saved.as_ref().map_or(0, |saved| saved.style);
+            let Saved { style, result } = self.saved.remove(&at).unwrap_or_default();
+            let own_style = styles.get(usize_from_u32(style)).copied();
             bound.push(LoadedFormula {
-                row,
-                column,
+                at,
                 entry,
-                style: styles.get(usize_from_u32(style)).copied().unwrap_or(style),
-                saved: saved.and_then(|saved| saved.result),
+                style: own_style.unwrap_or(style),
+                saved: result,
             });
         }
 
@@ -150,21 +114,22 @@ impl SheetFormulas {
     }
 }
 
+/// The formula that the other cells of its group copy.
+struct SharedFirst {
+    at: CellKey,
+    text: String,
+    entry: FormulaEntry,
+}
+
 impl SharedFirst {
     /// Moves the parsed formula, which costs no parse, or its text where that could differ.
-    fn copied_to(
-        &self,
-        store: &CellStore,
-        sheet: SheetHandle,
-        row: usize,
-        column: usize,
-    ) -> FormulaEntry {
-        let rows = row as i64 - self.row as i64;
-        let columns = column as i64 - self.column as i64;
-        let moved = store.moved_formula(&self.entry, sheet, rows, columns);
+    fn copied_to(&self, store: &CellStore, sheet: SheetHandle, at: CellKey) -> FormulaEntry {
+        let rows = at.0.cast_signed() - self.at.0.cast_signed();
+        let columns = at.1.cast_signed() - self.at.1.cast_signed();
+        let moved = store.moved_formula(&self.entry, sheet, (rows, columns));
         moved.unwrap_or_else(|| {
-            let text = translate_formula(&self.text, rows as i32, columns as i32);
-            store.parse_file_formula(&text, sheet, row, column)
+            let text = translate_formula(&self.text, rows, columns);
+            store.parse_file_formula(&text, sheet, at)
         })
     }
 }

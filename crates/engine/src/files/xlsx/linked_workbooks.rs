@@ -1,15 +1,13 @@
 use sheetwrite_xlsx::{LinkedName, LinkedSheet, LinkedValue, LinkedWorkbook};
 
-use super::names::fixed_range;
-use super::{ImportError, LoadProblem};
+use super::names::{fixed_range, FixedRange};
+use super::sheet_size::SheetSize;
+use super::{cell_values, ImportError, LoadProblem};
 use crate::calc::parse;
-use crate::cells::encode_num;
-use crate::convert::usize_from_u32;
 use crate::formula_xlsx::renamed_workbooks;
 use crate::sheet_handle::SheetHandle;
 use crate::store::bulk_load::{LoadedFormula, SavedResult};
 use crate::store::CellStore;
-use crate::types::{KIND_BOOL, KIND_ERROR, KIND_NUMBER};
 
 /// Rows times columns. A linked sheet has few cells, but they can lie far apart.
 const SHEET_SIZE_MAX: usize = 5_000_000;
@@ -47,37 +45,58 @@ impl LinkedWorkbooks {
         })
     }
 
+    /// Adds the saved cells and inserts the names, and returns the keys to bind them by.
     pub(super) fn attach(
         &self,
         store: &mut CellStore,
         problems: &mut Vec<LoadProblem>,
-    ) -> Result<(), ImportError> {
+    ) -> Result<Vec<String>, ImportError> {
+        let mut keys = Vec::new();
         for linked in self.0.iter().flatten() {
-            for sheet in &linked.workbook.sheets {
-                if !attach_sheet(&linked.name, sheet, store)? {
-                    let name = format!("[{}]{}", linked.name, sheet.name);
-                    problems.push(LoadProblem::LinkedValues(name));
-                }
-            }
+            linked.attach_sheets(store, problems)?;
+            linked.insert_names(store, &mut keys, problems);
+        }
 
-            for name in &linked.workbook.names {
-                if !linked.define(name, store) {
-                    let shown = format!("{}!{}", linked.name, name.name);
-                    problems.push(LoadProblem::Name(shown));
-                }
+        Ok(keys)
+    }
+}
+
+impl Linked {
+    fn attach_sheets(
+        &self,
+        store: &mut CellStore,
+        problems: &mut Vec<LoadProblem>,
+    ) -> Result<(), ImportError> {
+        for sheet in &self.workbook.sheets {
+            if !attach_sheet(&self.name, sheet, store)? {
+                let name = format!("[{}]{}", self.name, sheet.name);
+                problems.push(LoadProblem::LinkedValues(name));
             }
         }
 
         Ok(())
     }
-}
 
-impl Linked {
-    fn define(&self, name: &LinkedName, store: &mut CellStore) -> bool {
-        let scope = match name.sheet.map(|index| self.workbook.sheets.get(index)) {
+    fn insert_names(
+        &self,
+        store: &mut CellStore,
+        keys: &mut Vec<String>,
+        problems: &mut Vec<LoadProblem>,
+    ) {
+        for name in &self.workbook.names {
+            if let Some(key) = self.insert_name(name, store) {
+                keys.push(key);
+            } else {
+                let shown = format!("{}!{}", self.name, name.name);
+                problems.push(LoadProblem::Name(shown));
+            }
+        }
+    }
+
+    fn insert_name(&self, name: &LinkedName, store: &mut CellStore) -> Option<String> {
+        let scope = match name.sheet {
             None => "",
-            Some(Some(sheet)) => &sheet.name,
-            Some(None) => return false,
+            Some(index) => &self.workbook.sheets.get(index)?.name,
         };
         let shown = format!(
             "'[{}]{}'!{}",
@@ -87,27 +106,19 @@ impl Linked {
         );
 
         // The file keeps values only for cells, so a name of anything else can't be calculated.
-        let range = parse(&name.formula).ok().and_then(|ast| fixed_range(&ast));
-        let Some((sheet, [first_row, first_column, last_row, last_column])) = range else {
-            return false;
-        };
-        let Some(handle) = store.sheet_called(&format!("[{}]{sheet}", self.name)) else {
-            return false;
-        };
+        let FixedRange { sheet, corners } = fixed_range(&parse(&name.formula).ok()?)?;
+        let [first_row, first_column, last_row, last_column] = corners;
+        let handle = store.sheet_called(&format!("[{}]{sheet}", self.name))?;
 
         // Cells past the last one with a value are blank.
         let cells = &store.sheets[handle].cells;
-        let last_row = last_row.min(cells.row_count() - 1).max(first_row);
-        let last_column = last_column.min(cells.n_cols() - 1).max(first_column);
-        store.set_named_range(
-            &shown,
-            -1,
-            handle.raw(),
+        let within = [
             first_row,
             first_column,
-            last_row,
-            last_column,
-        )
+            last_row.min(cells.row_count() - 1).max(first_row),
+            last_column.min(cells.n_cols() - 1).max(first_column),
+        ];
+        store.insert_named_range(&shown, -1, handle, within)
     }
 }
 
@@ -117,38 +128,34 @@ fn attach_sheet(
     sheet: &LinkedSheet,
     store: &mut CellStore,
 ) -> Result<bool, ImportError> {
-    let (rows, columns) = sheet.cells.iter().fold((1, 1), |(rows, columns), cell| {
-        (
-            rows.max(usize_from_u32(cell.at.row.index()) + 1),
-            columns.max(usize_from_u32(cell.at.col.index()) + 1),
-        )
-    });
-    let fits = rows.saturating_mul(columns) <= SHEET_SIZE_MAX;
-    let (rows, columns) = if fits { (rows, columns) } else { (1, 1) };
+    let mut size = SheetSize::ONE_CELL;
+    for cell in &sheet.cells {
+        size.reach(cell.at.row.index(), cell.at.col.index());
+    }
+
+    let fits = size.cells() <= SHEET_SIZE_MAX;
+    let held = if fits { size } else { SheetSize::ONE_CELL };
     let handle = store
-        .new_external_sheet(book, &sheet.name, columns, rows)
+        .new_external_sheet(book, &sheet.name, held.columns, held.rows)
         .map_err(ImportError::Store)?;
     if !fits {
         return Ok(false);
     }
 
     for cell in &sheet.cells {
-        let value = match &cell.value {
-            LinkedValue::Number(number) => SavedResult::Value(KIND_NUMBER, encode_num(*number)),
-            LinkedValue::Bool(is_true) => {
-                SavedResult::Value(KIND_BOOL, encode_num(f64::from(u8::from(*is_true))))
-            }
+        let saved = match &cell.value {
             LinkedValue::Text(text) => SavedResult::Text(text.clone()),
-            LinkedValue::Error(error) => SavedResult::Value(KIND_ERROR, error.slot() as u64),
+            LinkedValue::Number(number) => cell_values::number(*number).into(),
+            LinkedValue::Bool(is_true) => cell_values::boolean(*is_true).into(),
+            LinkedValue::Error(error) => cell_values::error(*error).into(),
         };
         store.load_formula(
             SheetHandle::from_raw(handle),
             LoadedFormula {
-                row: usize_from_u32(cell.at.row.index()),
-                column: usize_from_u32(cell.at.col.index()),
+                at: (cell.at.row.index(), cell.at.col.index()),
                 entry: None,
                 style: 0,
-                saved: Some(value),
+                saved: Some(saved),
             },
         );
     }
@@ -162,14 +169,10 @@ fn file_name(address: &str) -> String {
     let mut bytes = Vec::with_capacity(name.len());
     let mut rest = name.as_bytes();
     while let Some((&byte, after)) = rest.split_first() {
-        let escaped = (byte == b'%')
-            .then(|| {
-                after
-                    .get(..2)
-                    .and_then(|digits| std::str::from_utf8(digits).ok())
-            })
-            .flatten()
-            .and_then(|digits| u8::from_str_radix(digits, 16).ok());
+        let digits = after.get(..2).filter(|_| byte == b'%');
+        let escaped = digits
+            .and_then(|pair| std::str::from_utf8(pair).ok())
+            .and_then(|pair| u8::from_str_radix(pair, 16).ok());
         bytes.push(escaped.unwrap_or(byte));
         rest = if escaped.is_some() {
             &after[2..]

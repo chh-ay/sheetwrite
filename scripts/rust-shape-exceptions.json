@@ -6,7 +6,7 @@
     "crates/engine/src/eval/mod.rs": 1618,
     "crates/engine/src/pivot.rs": 2965,
     "crates/engine/src/store.rs": 1828,
-    "crates/engine/src/store/names.rs": 1923,
+    "crates/engine/src/store/names.rs": 1780,
     "crates/engine/src/store/pivot_tests.rs": 1545,
     "crates/engine/src/store/pivots.rs": 1884
   },

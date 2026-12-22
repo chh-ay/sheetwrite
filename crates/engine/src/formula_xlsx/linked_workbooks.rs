@@ -18,7 +18,7 @@ pub(crate) fn renamed_workbooks(
     }
 
     let tokens = lex_tolerant(source);
-    let changes: Vec<(usize, usize, String)> = (0..tokens.len())
+    let changes: Vec<_> = (0..tokens.len())
         .filter_map(|index| {
             let linked = linked_sheet(&tokens, index)?;
             let workbook = renamed(linked.workbook)?;
@@ -60,40 +60,41 @@ fn linked_sheet<'a>(tokens: &'a [Spanned<'_>], index: usize) -> Option<LinkedShe
     let token = tokens.get(index)?;
     let tok_at = |at: usize| tokens.get(at).and_then(|next| next.tok.as_ref().ok());
 
-    match token.tok.as_ref().ok()? {
-        Tok::Ident(name, true) if matches!(tok_at(index + 1), Some(Tok::Bang)) => {
-            let (workbook, sheet) = name.strip_prefix('[')?.split_once(']')?;
-            Some(LinkedSheet {
-                start: token.start,
-                end: token.end,
-                workbook,
-                sheet,
-            })
-        }
-        Tok::Structured(brackets) => {
-            // Right after a name, brackets hold a table's column, as in `Sales[Price]`.
-            let follows_name = index.checked_sub(1).is_some_and(|before| {
-                tokens[before].end == token.start
-                    && matches!(tok_at(before), Some(Tok::Ident(..) | Tok::Structured(_)))
-            });
-            if follows_name {
-                return None;
-            }
+    let is_bang = |at: usize| matches!(tok_at(at), Some(Tok::Bang));
 
-            let (sheet, last) = match tok_at(index + 1)? {
-                Tok::Bang => ("", index),
-                Tok::Ident(sheet, false) if matches!(tok_at(index + 2), Some(Tok::Bang)) => {
-                    (sheet.as_ref(), index + 1)
-                }
-                _ => return None,
-            };
-            Some(LinkedSheet {
-                start: token.start,
-                end: tokens[last].end,
-                workbook: brackets.strip_prefix('[')?.strip_suffix(']')?,
-                sheet,
-            })
-        }
-        _ => None,
+    let tok = tok_at(index)?;
+    if let Tok::Ident(name, true) = tok {
+        let (workbook, sheet) = name.strip_prefix('[')?.split_once(']')?;
+        return is_bang(index + 1).then_some(LinkedSheet {
+            start: token.start,
+            end: token.end,
+            workbook,
+            sheet,
+        });
     }
+
+    let Tok::Structured(brackets) = tok else {
+        return None;
+    };
+
+    // Right after a name, brackets hold a table's column, as in `Sales[Price]`.
+    let follows_name = index.checked_sub(1).is_some_and(|before| {
+        tokens[before].end == token.start
+            && matches!(tok_at(before), Some(Tok::Ident(..) | Tok::Structured(_)))
+    });
+    if follows_name {
+        return None;
+    }
+
+    let (sheet, last) = match tok_at(index + 1) {
+        Some(Tok::Ident(sheet, false)) if is_bang(index + 2) => (sheet.as_ref(), index + 1),
+        Some(Tok::Bang) => ("", index),
+        Some(_) | None => return None,
+    };
+    Some(LinkedSheet {
+        start: token.start,
+        end: tokens[last].end,
+        workbook: brackets.strip_prefix('[')?.strip_suffix(']')?,
+        sheet,
+    })
 }

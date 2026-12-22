@@ -230,11 +230,8 @@ impl<'a, I: Input> SheetReader<'a, I> {
         loop {
             match self.xml.next_token()? {
                 Token::Start(tag) if tag.local_name() == b"autoFilter" => {
-                    self.skipped.add_filter_settings();
                     let area = filter_area(tag);
-                    if has_condition(&mut self.xml)? {
-                        self.filtered_area = area;
-                    }
+                    self.read_filter(area)?;
                 }
                 Token::Start(tag) => {
                     let rest = self.skipped.add_sheet_element(tag);
@@ -247,6 +244,15 @@ impl<'a, I: Input> SheetReader<'a, I> {
 
         self.tiles.finish();
         self.phase = Phase::Finished;
+        Ok(())
+    }
+
+    fn read_filter(&mut self, area: Option<Area>) -> Result<()> {
+        self.skipped.add_filter_settings();
+        if has_condition(&mut self.xml)? {
+            self.filtered_area = area;
+        }
+
         Ok(())
     }
 

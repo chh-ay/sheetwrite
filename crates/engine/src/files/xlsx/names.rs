@@ -44,87 +44,94 @@ fn is_query_name(name: &str) -> bool {
         })
 }
 
+/// Inserts the names, and returns the keys to bind them by.
 pub(super) fn attach(
     names: &[DefinedName],
     store: &mut CellStore,
     sheets: &[SheetHandle],
     links: &LinkedWorkbooks,
     problems: &mut Vec<LoadProblem>,
-) {
+) -> Vec<String> {
+    let mut keys = Vec::with_capacity(names.len());
     for name in names {
-        let is_kept = match read_name(name) {
-            Reading::Name(shown) => define(shown, name, store, sheets, links),
-            Reading::Derived => true,
-            Reading::Unsupported => false,
+        let inserted = match read_name(name) {
+            Reading::Name(shown) => insert(shown, name, store, sheets, links),
+            Reading::Derived => continue,
+            Reading::Unsupported => None,
         };
-        if !is_kept {
-            problems.push(LoadProblem::Name(name.name.clone()));
+        match inserted {
+            Some(key) => keys.push(key),
+            None => problems.push(LoadProblem::Name(name.name.clone())),
         }
     }
+
+    keys
 }
 
-fn define(
+fn insert(
     shown: &str,
     name: &DefinedName,
     store: &mut CellStore,
     sheets: &[SheetHandle],
     links: &LinkedWorkbooks,
-) -> bool {
-    let scope = match name.sheet.map(|sheet| sheets.get(sheet)) {
+) -> Option<String> {
+    let scope = match name.sheet {
         None => -1,
-        Some(Some(sheet)) => sheet.raw() as i32,
-        Some(None) => return false,
+        Some(index) => sheets.get(index)?.raw().cast_signed(),
     };
 
     let range = parse(&name.formula).ok().and_then(|ast| fixed_range(&ast));
-    if let Some((sheet, [first_row, first_column, last_row, last_column])) = range {
+    if let Some(FixedRange { sheet, corners }) = range {
         // A range past the sheet's last cell stays a formula, so that it doesn't make the sheet
         // larger.
-        let is_set = store.sheet_called(&sheet).is_some_and(|handle| {
-            store.set_named_range(
-                shown,
-                scope,
-                handle.raw(),
-                first_row,
-                first_column,
-                last_row,
-                last_column,
-            )
-        });
-        if is_set {
-            return true;
+        let handle = store.sheet_called(&sheet);
+        let key = handle.and_then(|on| store.insert_named_range(shown, scope, on, corners));
+        if key.is_some() {
+            return key;
         }
     }
 
     let linked = links.spell(&name.formula);
     let text = linked.as_deref().unwrap_or(&name.formula);
     let spelled = formula_from_file(text, true);
-    store.set_named_formula(
+    store.insert_named_formula(
         shown,
         scope,
         &format!("={}", spelled.as_deref().unwrap_or(text)),
     )
 }
 
-/// The sheet, and the first and last row and column, of a reference such as `Sheet1!$A$1:$B$2`.
-pub(super) fn fixed_range(ast: &Ast) -> Option<(String, [usize; 4])> {
-    let (sheet, corners) = match ast {
-        Ast::SheetCell(cell) if cell.flags.with_quoted(false) == RefFlags::ABSOLUTE => {
-            (&cell.sheet, [cell.row, cell.column, cell.row, cell.column])
-        }
-        Ast::SheetRange(range) if is_fixed(range.flags) => (
-            &range.sheet,
-            [
-                range.row_start,
-                range.col_start,
-                range.row_end,
-                range.col_end,
-            ],
-        ),
-        _ => return None,
+/// A reference such as `Sheet1!$A$1:$B$2`.
+pub(super) struct FixedRange {
+    pub(super) sheet: String,
+    /// The first row and column, then the last ones.
+    pub(super) corners: [usize; 4],
+}
+
+pub(super) fn fixed_range(ast: &Ast) -> Option<FixedRange> {
+    let (sheet, corners) = if let Ast::SheetCell(cell) = ast {
+        let flags = RangeFlags {
+            start: cell.flags,
+            end: cell.flags,
+        };
+        let corners = [cell.row, cell.column, cell.row, cell.column];
+        is_fixed(flags).then_some((&cell.sheet, corners))?
+    } else if let Ast::SheetRange(range) = ast {
+        let corners = [
+            range.row_start,
+            range.col_start,
+            range.row_end,
+            range.col_end,
+        ];
+        is_fixed(range.flags).then_some((&range.sheet, corners))?
+    } else {
+        return None;
     };
 
-    Some((sheet.name.clone(), corners.map(usize_from_u32)))
+    Some(FixedRange {
+        sheet: sheet.name.clone(),
+        corners: corners.map(usize_from_u32),
+    })
 }
 
 fn is_fixed(flags: RangeFlags) -> bool {

@@ -1,14 +1,19 @@
 //! Excel workbooks to sheets. The whole file is read first, into loads that nothing else sees; only
 //! then does the store change, all at once.
 
+mod cell_values;
 mod formulas;
+mod hidden_rows;
 mod linked_workbooks;
 #[cfg(test)]
 mod loading_tests;
 mod names;
 mod reach;
 mod sheet;
+mod sheet_size;
 mod tables;
+#[cfg(test)]
+mod test_workbook;
 
 use std::io::{Read, Seek};
 
@@ -137,8 +142,15 @@ impl LoadedWorkbook {
         }
 
         let mut problems = Vec::new();
-        self.links.attach(store, &mut problems)?;
-        names::attach(&self.names, store, &handles, &self.links, &mut problems);
+        let mut keys = self.links.attach(store, &mut problems)?;
+        keys.extend(names::attach(
+            &self.names,
+            store,
+            &handles,
+            &self.links,
+            &mut problems,
+        ));
+        store.bind_inserted_names(keys);
         tables::attach(&self.tables, store, &handles, &mut problems);
 
         let sheets = self.sheets.into_iter().zip(&handles);
