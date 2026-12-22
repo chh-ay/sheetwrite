@@ -326,7 +326,6 @@ interface InitOutput
     readonly __wbg_pivotoutput_free: (a: number, b: number) => void;
     readonly __wbg_rangesnapshot_free: (a: number, b: number) => void;
     readonly __wbg_sourcesnapshot_free: (a: number, b: number) => void;
-    readonly __wbg_steptoapply_free: (a: number, b: number) => void;
     readonly __wbg_undosteps_free: (a: number, b: number) => void;
     readonly __wbg_windowview_free: (a: number, b: number) => void;
     readonly cellout_kind: (a: number) => number;
@@ -684,13 +683,6 @@ interface InitOutput
       number];
     readonly sourcesnapshot_spillDerived: (a: number) => [number,
       number];
-    readonly steptoapply_actions: (a: number) => [number,
-      number];
-    readonly steptoapply_id: (a: number) => number;
-    readonly steptoapply_isOthersAfter: (a: number) => number;
-    readonly steptoapply_isShortened: (a: number) => number;
-    readonly steptoapply_name: (a: number) => [number,
-      number];
     readonly takePendingFamilies: () => number;
     readonly textRanks: (a: number, b: number) => [number,
       number];
@@ -713,6 +705,8 @@ interface InitOutput
     readonly undosteps_giveUpFrom: (a: number, b: number) => void;
     readonly undosteps_markShortened: (a: number, b: number) => void;
     readonly undosteps_moveOthersCells: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
+    readonly undosteps_nameOf: (a: number, b: number) => [number,
+      number];
     readonly undosteps_new: () => number;
     readonly undosteps_next: (a: number, b: number) => number;
     readonly undosteps_openStep: (a: number) => number;
@@ -821,17 +815,6 @@ interface SparseCellBlock
     formulaOffsets?: Uint32Array;
   }
 
-class StepToApply
-  class StepToApply {
-    [Symbol.dispose]: () => void;
-    actions: Uint32Array<ArrayBufferLike>;
-    free: () => void;
-    id: number | undefined;
-    isOthersAfter: boolean;
-    isShortened: boolean;
-    name: string
-  }
-
 type SyncInitInput
   export type SyncInitInput = BufferSource
     | WebAssembly.Module;
@@ -852,6 +835,7 @@ class UndoSteps
     giveUpFrom: (step: number) => void;
     markShortened: (step: number) => void;
     moveOthersCells: (step: number, sheet_id: string, numbers: Uint32Array | number[]) => void;
+    nameOf: (step: number) => string;
     next: (is_undo: boolean) => number | undefined;
     openStep: () => number | undefined;
     othersCells: (step: number, sheet_id: string) => Uint32Array;
@@ -860,7 +844,7 @@ class UndoSteps
     othersWrote: (sheet_id: string, areas: Uint32Array | number[]) => void;
     push: (name: string, undo: Uint32Array | number[], redo: Uint32Array | number[], moves_cells: boolean, joins?: number | null) => void;
     removeEmptied: (step: number, emptied: Uint32Array | number[]) => void;
-    take: (is_undo: boolean) => StepToApply | undefined;
+    take: (is_undo: boolean) => number | undefined;
     takeDropped: () => Uint32Array;
     static fromMemoryState: (bytes: Uint8Array | number[]) => UndoSteps
   }
