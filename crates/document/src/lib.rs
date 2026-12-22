@@ -1,15 +1,19 @@
 //! What a workbook contains, and the changes made to it. Formulas are text
 //! here: the engine parses them, rewrites them and applies the changes.
 
+mod areas;
 mod cell_block;
 mod change;
-mod item;
+mod document;
 mod link;
 mod merge;
+mod moved_cells;
 mod note;
-mod protection;
+mod protected_range;
 mod record;
+mod sheet_object;
 
+pub use areas::Areas;
 pub use cell_block::builder::BlockError;
 pub use cell_block::builder::BlockParts;
 pub use cell_block::builder::CellBlockBuilder;
@@ -35,21 +39,27 @@ pub use change::SheetId;
 pub use change::Table;
 pub use change::TableColumn;
 pub use change::Undo;
-pub use item::Item;
-pub use item::ItemId;
-pub use item::Items;
+pub use document::Document;
+pub use document::MovePlan;
+pub use document::ObjectChanges;
+pub use document::ObjectRefusal;
+pub use document::SheetObjectKey;
 pub use link::Link;
 pub use link::LinkLabel;
 pub use link::LinkTarget;
 pub use link::WebAddress;
 pub use merge::Merge;
 pub use merge::MergeArea;
+pub use moved_cells::AfterMove;
+pub use moved_cells::MovedCells;
 pub use note::Note;
 pub use note::NoteText;
-pub use protection::Areas;
-pub use protection::Protection;
+pub use protected_range::ProtectedRange;
 pub use record::from_json;
 pub use record::to_json;
 pub use record::Input;
 pub use record::Record;
 pub use record::RecordError;
+pub use sheet_object::SheetObject;
+pub use sheet_object::SheetObjectId;
+pub use sheet_object::SheetObjectType;

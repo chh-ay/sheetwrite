@@ -1,7 +1,9 @@
-use sheetwrite_base::CellPos;
+use sheetwrite_base::{Area, CellPos};
 
-use crate::item::{Item, ItemId};
+use crate::change::SheetId;
+use crate::moved_cells::{AfterMove, MovedCells};
 use crate::record::{record, write_string, Input, Record};
+use crate::sheet_object::SheetObjectId;
 
 /// At least one character: a cell whose note is empty has no note.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -35,16 +37,21 @@ impl Record for NoteText {
 record! {
     /// A cell has at most one.
     Note {
-        id: ItemId = "id",
-        at: CellPos = "at",
+        id: SheetObjectId = "id",
+        cell: CellPos = "cell",
         text: NoteText = "text",
         /// Shown all the time, not only under the pointer.
         is_shown: bool = "shown",
     }
 }
 
-impl Item for Note {
-    fn id(&self) -> &ItemId {
-        &self.id
+impl Note {
+    pub(crate) fn after_move(&self, sheet_id: &SheetId, moved: &MovedCells<'_>) -> AfterMove<Self> {
+        moved
+            .follow_whole(sheet_id, Area::new(self.cell, self.cell))
+            .map(|area| Self {
+                cell: area.first(),
+                ..self.clone()
+            })
     }
 }

@@ -1,7 +1,8 @@
 use sheetwrite_base::CellError;
 
 use super::builder::{BlockError, BlockParts, CellBlockBuilder, CellSource, NewFormula};
-use super::{BlockCell, BlockSize, CellOffset};
+use super::texts::Texts;
+use super::{BlockCell, BlockKind, BlockSize, CellOffset, Content, FormulaCell, Stored};
 
 fn size(rows: u32, columns: u32) -> BlockSize {
     BlockSize::new(rows, columns).expect("a size with cells")
@@ -115,6 +116,46 @@ fn a_builder_refuses_what_no_cell_holds() {
         });
         assert_eq!(nested, Err(BlockError::InvalidContent), "{saved:?}");
     }
+}
+
+/// A new kind needs a limit there and an arm here.
+#[test]
+fn the_check_of_a_whole_block_agrees_with_decoding_each_cell() {
+    let formula = FormulaCell {
+        text: 0,
+        held_spill: None,
+        saved: None,
+    };
+    let mut content = Content {
+        kinds: Vec::new(),
+        payloads: Vec::new(),
+        texts: Texts::from_joined("ab", vec![1, 2]).unwrap(),
+        formulas: vec![formula; 3],
+    };
+    let numbers = [0.0, -0.0, 1.5, f64::MAX, f64::MIN, f64::MIN_POSITIVE]
+        .into_iter()
+        .chain([f64::INFINITY, f64::NEG_INFINITY, f64::NAN, -f64::NAN])
+        .map(f64::to_bits);
+    let payloads: Vec<u64> = (0..15)
+        .chain([u64::from(u32::MAX), 1 << 32, u64::MAX])
+        .chain(numbers)
+        .collect();
+
+    let mut valid_count = 0;
+    for kind in (0..=u8::MAX).filter_map(BlockKind::from_byte) {
+        for &payload in &payloads {
+            content.kinds = vec![BlockKind::BLANK, kind];
+            content.payloads = vec![0, payload];
+            let is_valid = content.decode(Stored { kind, payload }).is_some();
+            valid_count += u32::from(is_valid);
+            assert_eq!(
+                content.can_decode_every_cell(),
+                is_valid,
+                "{kind:?} {payload:x}"
+            );
+        }
+    }
+    assert!(valid_count > 30, "{valid_count}");
 }
 
 #[test]

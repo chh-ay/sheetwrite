@@ -1,7 +1,9 @@
 use sheetwrite_base::{Area, CellPos};
 
-use crate::item::{Item, ItemId};
+use crate::change::SheetId;
+use crate::moved_cells::{AfterMove, MovedCells};
 use crate::record::{record, Input, Record};
+use crate::sheet_object::SheetObjectId;
 
 /// More than one cell: Excel drops a merge that is down to a single one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,13 +43,30 @@ impl Record for MergeArea {
 
 record! {
     Merge {
-        id: ItemId = "id",
-        at: MergeArea = "at",
+        id: SheetObjectId = "id",
+        area: MergeArea = "area",
     }
 }
 
-impl Item for Merge {
-    fn id(&self) -> &ItemId {
-        &self.id
+impl Merge {
+    pub(crate) fn after_move(&self, sheet_id: &SheetId, moved: &MovedCells<'_>) -> AfterMove<Self> {
+        let with_area = |area| {
+            Some(Self {
+                area: MergeArea::new(area)?,
+                ..self.clone()
+            })
+        };
+
+        match moved.follow_whole(sheet_id, self.area.area()) {
+            AfterMove::Same => AfterMove::Same,
+            AfterMove::Changed {
+                on_own_sheet,
+                on_target_sheet,
+            } => AfterMove::Changed {
+                on_own_sheet: on_own_sheet.and_then(with_area),
+                on_target_sheet: on_target_sheet.and_then(with_area),
+            },
+            AfterMove::Refused => AfterMove::Refused,
+        }
     }
 }

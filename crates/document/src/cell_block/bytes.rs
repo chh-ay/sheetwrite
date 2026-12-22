@@ -331,8 +331,7 @@ impl<'a> Input<'a> {
             content.formulas.push(formula);
         }
 
-        let mut cells = content.kinds.iter().zip(&content.payloads);
-        if cells.all(|(&kind, &payload)| content.decode(Stored { kind, payload }).is_some()) {
+        if content.can_decode_every_cell() {
             Ok(content)
         } else {
             Err(ReadError::Damaged)

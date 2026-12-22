@@ -1,8 +1,8 @@
-use sheetwrite_base::Area;
-
-use crate::change::SheetArea;
-use crate::item::{is_within, Item, ItemId};
+use crate::areas::Areas;
+use crate::change::{SheetArea, SheetId};
+use crate::moved_cells::{AfterMove, MovedCells};
 use crate::record::{record, write_string, Fields, Input, ObjectWriter, Record};
+use crate::sheet_object::{is_within, SheetObjectId};
 
 const ADDRESS_UNITS_MAX: usize = 2_048;
 const DISPLAY_UNITS_MAX: usize = 32_767;
@@ -148,16 +148,36 @@ impl Record for LinkLabel {
 
 record! {
     Link {
-        id: ItemId = "id",
-        at: Area = "at",
+        id: SheetObjectId = "id",
+        areas: Areas = "areas",
         target: LinkTarget = "target",
         label: Option<LinkLabel> = "label",
     }
 }
 
-impl Item for Link {
-    fn id(&self) -> &ItemId {
-        &self.id
+impl Link {
+    pub(crate) fn after_move(&self, sheet_id: &SheetId, moved: &MovedCells<'_>) -> AfterMove<Self> {
+        let target = match &self.target {
+            LinkTarget::Cells(cells) => moved
+                .follow_reference(cells)
+                .map_or(LinkTarget::Broken, LinkTarget::Cells),
+            LinkTarget::Web(_) | LinkTarget::Name(_) | LinkTarget::Broken => self.target.clone(),
+        };
+        let is_same_target = target == self.target;
+        let with_areas = |areas| Self {
+            areas,
+            target: target.clone(),
+            ..self.clone()
+        };
+
+        match moved.follow_areas(sheet_id, &self.areas) {
+            AfterMove::Same if is_same_target => AfterMove::Same,
+            AfterMove::Same => AfterMove::Changed {
+                on_own_sheet: Some(with_areas(self.areas.clone())),
+                on_target_sheet: None,
+            },
+            changed @ (AfterMove::Changed { .. } | AfterMove::Refused) => changed.map(with_areas),
+        }
     }
 }
 
