@@ -54,7 +54,7 @@ describe("runEngineReleaseBuild", () => {
   });
 
   it("fails when mbx reports an incremental compilation", async () => {
-    expect(run("1")).rejects.toThrow("compiled 1 crate(s) incrementally");
+    await expect(run("1")).rejects.toThrow("compiled 1 crate(s) incrementally");
   });
 
   it("returns the build's exit code, with or without an mbx report", async () => {

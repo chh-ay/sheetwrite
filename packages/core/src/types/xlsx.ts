@@ -30,9 +30,9 @@ export interface XlsxResourceLimits {
   maxCompressionRatio: number;
   /** Workbook worksheets; defaults to 256. */
   maxSheets: number;
-  /** Rows in any worksheet; defaults to 1,048,576. */
+  /** Rows in any worksheet; 1,048,576 by default and at most. */
   maxRowsPerSheet: number;
-  /** Columns in any worksheet; defaults to 16,384. */
+  /** Columns in any worksheet; 16,384 by default and at most. */
   maxColumnsPerSheet: number;
   /** Cells accounted by the active conversion path; defaults to 4,194,304. */
   maxCells: number;

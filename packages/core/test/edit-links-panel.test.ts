@@ -5,6 +5,7 @@ import { createGrid, initSheetwrite } from "../src/grid.js";
 import { loadPanels } from "../src/panels/panel-loader.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import type { ExternalLink, Grid, Workbook } from "../src/types.js";
+import { eventually } from "./fixtures.js";
 
 let restore: () => void;
 const grids: Grid[] = [];
@@ -88,10 +89,13 @@ async function setup(external_links?: ExternalLink[], resolve?: ExternalLinkReso
     const command = command_button("editLinks");
     if (command === null) throw new Error("Edit Links is not shown");
     command.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 }));
+
     await loadPanels(grid);
     await import(PANEL_MODULE);
-    await Promise.resolve();
-    await Promise.resolve();
+    await eventually(
+      () => host.querySelector(".sheetwrite-panel-skeleton") === null,
+      "the Edit Links panel loads",
+    );
   };
   const control = <T extends HTMLElement>(key: string): T => {
     const element = host.querySelector<T>(`.sheetwrite-panel [data-focus-key="${key}"]`);

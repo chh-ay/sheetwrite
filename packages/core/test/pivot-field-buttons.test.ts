@@ -11,9 +11,7 @@ import {
 } from "../src/index.js";
 import { pivotsAddon } from "../src/pivots.js";
 import { installCanvasTestStubs } from "../src/testing.js";
-import { snapshotLiteral } from "./fixtures.js";
-
-const DROPDOWN_MODULE = "../src/pivot-dropdown.js";
+import { eventually, snapshotLiteral } from "./fixtures.js";
 
 beforeAll(async () => {
   await initSheetwrite({ addons: [pivotsAddon()] });
@@ -165,14 +163,11 @@ async function open(grid: Grid, host: HTMLElement, row: number, col: number): Pr
       cancelable: true,
     }),
   );
-  // The grid imports the dropdown lazily; awaiting the same module runs its callback first.
-  for (let tick = 0; tick < 10 && !document.querySelector('[role="dialog"]'); tick++) {
-    await import(DROPDOWN_MODULE);
-    await Promise.resolve();
-  }
-  const dialog = document.querySelector<HTMLElement>('[role="dialog"]');
-  if (!dialog) throw new Error("the dropdown did not open");
-  return dialog;
+
+  return eventually(
+    () => document.querySelector<HTMLElement>('[role="dialog"]'),
+    "the dropdown opens",
+  );
 }
 
 /** The dropdown's command or menu entry named `name`. */
