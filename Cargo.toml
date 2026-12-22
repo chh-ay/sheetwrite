@@ -1,6 +1,7 @@
 # One Cargo workspace for the Rust crates: what they all share (crates/base),
-# what a workbook contains (crates/document), the engine (crates/engine), the
-# version-history kernel (crates/history) and the query steps (crates/queries).
+# what a workbook contains (crates/document), the engine (crates/engine), its
+# JavaScript exports (crates/wasm), the version-history kernel (crates/history)
+# and the query steps (crates/queries).
 # They share this file's release profile and lint set, one Cargo.lock and one
 # target directory.
 [workspace]

@@ -1,5 +1,5 @@
-# Cargo settings for the three crates (crates/engine, crates/history,
-# crates/queries); Cargo reads this file from any directory below it.
+# Cargo settings for the crates in crates/; Cargo reads this file from any
+# directory below it.
 
 # `cargo update` and new dependencies resolve only to releases at least a week
 # old, so a compromised or broken release has time to be yanked before it can
