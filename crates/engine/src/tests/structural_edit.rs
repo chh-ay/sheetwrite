@@ -1,6 +1,7 @@
 //! Row and column inserts that the store cannot hold, and growth past the
 //! dense limit into local pages.
 
+use crate::calc::{SHEET_COLS, SHEET_ROWS};
 use crate::cells::{PagedShape, MAX_DENSE_CELLS, MAX_LOCAL_PAGED_CELLS};
 use crate::store::CellStore;
 
@@ -151,4 +152,33 @@ fn a_paged_sheet_rejects_a_chunk_size_it_cannot_round() {
         })
         .is_err());
     assert!(store.sheets.is_empty());
+}
+
+#[test]
+fn a_sheet_is_never_larger_than_excels() {
+    let (rows, columns) = (SHEET_ROWS as usize, SHEET_COLS as usize);
+    let paged = |n_cols, row_count| PagedShape {
+        n_cols,
+        row_count,
+        chunk_rows: 0,
+        byte_budget: 0,
+        max_dirty_cells: 0,
+    };
+    let mut store = CellStore::new();
+    // Without columns no cell counts toward the other limits.
+    assert!(store.try_add_sheet(0, rows + 1).is_err());
+    assert!(store.try_add_sheet(columns + 1, 1).is_err());
+    assert!(store.try_add_paged_sheet(paged(1, rows + 1)).is_err());
+    assert!(store.try_add_paged_sheet(paged(columns + 1, 1)).is_err());
+
+    for tallest in [
+        store.try_add_sheet(0, rows).unwrap(),
+        store.try_add_paged_sheet(paged(1, rows)).unwrap(),
+    ] {
+        assert!(!store.add_rows(tallest.raw(), 0, 1));
+        assert_eq!(store.row_count(tallest.raw()), rows);
+    }
+    let widest = store.try_add_sheet(columns, 1).unwrap();
+    assert!(!store.insert_cols(widest.raw(), 0, 1));
+    assert_eq!(store.col_count(widest.raw()), columns);
 }

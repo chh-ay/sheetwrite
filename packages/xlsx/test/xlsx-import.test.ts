@@ -365,6 +365,8 @@ describe("bounded and corrupt XLSX inputs", () => {
       ["maxCells", { maxCells: 0 }],
       ["maxXmlDepth", { resourceLimits: { maxXmlDepth: 1.5 } }],
       ["maxRowsPerSheet", { resourceLimits: { maxRowsPerSheet: Number.MAX_SAFE_INTEGER + 1 } }],
+      ["maxRowsPerSheet", { resourceLimits: { maxRowsPerSheet: 1_048_577 } }],
+      ["maxColumnsPerSheet", { resourceLimits: { maxColumnsPerSheet: 16_385 } }],
     ] as const) {
       await expect(fromXlsxWorkbook(positive, options)).rejects.toMatchObject({
         code: "xlsx-invalid-options",
