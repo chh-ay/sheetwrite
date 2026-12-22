@@ -621,6 +621,35 @@ fn reads_the_newer_errors() {
     );
 }
 
+#[test]
+fn gives_a_sheet_without_its_rows() {
+    // More than the reader holds at a time.
+    let rows: String = (1..5000)
+        .map(|row| format!("<row r=\"{row}\"><c r=\"A{row}\"><v>{row}</v></c><!-- a --></row>"))
+        .collect();
+    let before = "<!-- a &amp; b --><cols><col min=\"1\" max=\"2\"/></cols>";
+    let after = "<mergeCells><mergeCell ref=\"A1:B2\"/></mergeCells><x><![CDATA[<row>]]></x>";
+
+    for (written, kept) in [
+        (
+            format!("<sheetData a=\"1\">{rows}</sheetData >"),
+            "<sheetData a=\"1\"></sheetData >",
+        ),
+        ("<sheetData/>".to_owned(), "<sheetData/>"),
+        (String::new(), ""),
+    ] {
+        let file = write_workbook(ONE_SHEET, "", &format!("{before}{written}{after}"));
+        let mut workbook = WorkbookReader::open(Cursor::new(file), &Limits::default()).unwrap();
+        workbook.keep_sheet_markup();
+        let mut sheet = workbook.sheet(0).unwrap().unwrap();
+        while sheet.next_block(&mut Spelled).unwrap().is_some() {}
+
+        let markup = String::from_utf8(sheet.take_markup()).unwrap();
+        let root = format!("<worksheet xmlns=\"{MAIN}\" xmlns:r=\"{OFFICE}\">");
+        assert_eq!(markup, format!("{root}{before}{kept}{after}</worksheet>"));
+    }
+}
+
 fn read_row_settings(rows: &str) -> Result<Vec<RowSettings>> {
     let sheet = format!("<sheetData>{rows}</sheetData>");
     let file = write_workbook(ONE_SHEET, "", &sheet);

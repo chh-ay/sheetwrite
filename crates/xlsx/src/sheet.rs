@@ -68,6 +68,7 @@ pub(crate) struct Shared<'a> {
     pub(crate) rich_errors: &'a RichErrors,
     pub(crate) date_system: DateSystem,
     pub(crate) cell_format_count: u32,
+    pub(crate) keeps_sheet_markup: bool,
 }
 
 /// Reads a worksheet from top to bottom.
@@ -128,6 +129,10 @@ struct FormulaTag {
 
 impl<'a, I: Input> SheetReader<'a, I> {
     pub(crate) fn new(mut xml: XmlReader<I>, shared: Shared<'a>) -> Result<Self> {
+        if shared.keeps_sheet_markup {
+            xml.keep_markup();
+        }
+
         check_root(&mut xml, b"worksheet")?;
 
         Ok(Self {
@@ -180,6 +185,14 @@ impl<'a, I: Input> SheetReader<'a, I> {
         self.filtered_area
     }
 
+    /// The part as the file has it, but without its rows, once [`Self::next_block`] gave `None`.
+    /// Empty unless [`WorkbookReader::keep_sheet_markup`] asked for it.
+    ///
+    /// [`WorkbookReader::keep_sheet_markup`]: crate::WorkbookReader::keep_sheet_markup
+    pub fn take_markup(&mut self) -> Vec<u8> {
+        self.xml.take_markup()
+    }
+
     /// What was read but not kept as the file has it, so far.
     pub fn problems(&self) -> &[Problem] {
         self.problems.as_slice()
@@ -196,6 +209,7 @@ impl<'a, I: Input> SheetReader<'a, I> {
             match self.xml.next_token()? {
                 Token::Start(tag) if tag.local_name() == b"sheetData" => {
                     self.phase = Phase::InCells;
+                    self.xml.leave_out_content();
                     return Ok(());
                 }
                 Token::Start(tag) if tag.local_name() == b"cols" => {
@@ -238,6 +252,10 @@ impl<'a, I: Input> SheetReader<'a, I> {
 
     /// Reads what follows the cells, because the part's checksum comes at its end.
     fn finish(&mut self) -> Result<()> {
+        if self.shared.keeps_sheet_markup {
+            self.xml.keep_markup();
+        }
+
         loop {
             match self.xml.next_token()? {
                 Token::Start(tag) if tag.local_name() == b"autoFilter" => {

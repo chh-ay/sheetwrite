@@ -47,6 +47,15 @@ pub struct XmlReader<I> {
     open_names: Vec<u8>,
     open_name_ends: Vec<usize>,
     attributes: Vec<AttributeSpan>,
+    markup: Markup,
+}
+
+/// A copy of what was read, as the part has it.
+#[derive(Default)]
+struct Markup {
+    bytes: Vec<u8>,
+    /// How many elements can be open around a tag or text that is copied. 0 copies nothing.
+    depth_max: usize,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -89,7 +98,25 @@ impl<I: Input> XmlReader<I> {
             open_names: Vec::new(),
             open_name_ends: Vec::new(),
             attributes: Vec::new(),
+            markup: Markup::default(),
         }
+    }
+
+    /// Copies all that is read from now on, for [`Self::take_markup`].
+    pub(crate) const fn keep_markup(&mut self) {
+        self.markup.depth_max = usize::MAX;
+    }
+
+    /// Copies nothing inside the element whose start tag was given last, until
+    /// [`Self::keep_markup`] is called again after its end.
+    pub(crate) const fn leave_out_content(&mut self) {
+        if self.markup.depth_max > 0 {
+            self.markup.depth_max = self.open_name_ends.len();
+        }
+    }
+
+    pub(crate) fn take_markup(&mut self) -> Vec<u8> {
+        std::mem::take(&mut self.markup.bytes)
     }
 
     /// How many bytes of the part the tokens so far cover.
@@ -287,8 +314,9 @@ impl<I: Input> XmlReader<I> {
             return Err(XmlFault::Mismatch.into());
         }
 
-        self.close_element();
+        // The end tag still belongs to the element.
         self.take(close + 1);
+        self.close_element();
         Ok(Scan::Found(Found::End))
     }
 
@@ -340,10 +368,17 @@ impl<I: Input> XmlReader<I> {
         Scan::Skipped
     }
 
-    const fn take(&mut self, length: usize) -> Range<usize> {
+    fn take(&mut self, length: usize) -> Range<usize> {
         let start = self.unread.start;
         self.unread.start += length;
-        start..self.unread.start
+        let taken = start..self.unread.start;
+        if self.open_name_ends.len() <= self.markup.depth_max && self.markup.depth_max > 0 {
+            self.markup
+                .bytes
+                .extend_from_slice(&self.window[taken.clone()]);
+        }
+
+        taken
     }
 
     fn innermost_name_start(&self) -> usize {
