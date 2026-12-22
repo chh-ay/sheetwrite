@@ -14,8 +14,21 @@ pub(crate) fn nfc(name: &str) -> Cow<'_, str> {
     }
 }
 
+pub(crate) fn same_upper(left: &str, right: &str) -> bool {
+    if left.is_ascii() && right.is_ascii() {
+        left.eq_ignore_ascii_case(right)
+    } else {
+        compare_upper(left, right).is_eq()
+    }
+}
+
 /// Orders two NFC names as if every character were upper-cased.
 pub(crate) fn compare_upper(left: &str, right: &str) -> Ordering {
+    if left.is_ascii() && right.is_ascii() {
+        let left_bytes = left.bytes().map(|byte| byte.to_ascii_uppercase());
+        return left_bytes.cmp(right.bytes().map(|byte| byte.to_ascii_uppercase()));
+    }
+
     left.chars()
         .flat_map(char::to_uppercase)
         .cmp(right.chars().flat_map(char::to_uppercase))

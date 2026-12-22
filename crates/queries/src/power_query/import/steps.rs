@@ -486,7 +486,7 @@ impl Builder<'_> {
 
         Ok(LabelledAggregate {
             aggregate: Aggregate {
-                id: self.ids.fresh(name, self.budget)?,
+                id: self.ids.fresh(name),
                 name: name.to_owned(),
                 op,
                 column,
@@ -501,17 +501,17 @@ impl Builder<'_> {
         };
         let step = Step::Unpivot {
             columns,
-            attribute: self.output(attribute)?,
-            value: self.output(value)?,
+            attribute: self.output(attribute),
+            value: self.output(value),
         };
         self.push(step, function)
     }
 
-    fn output(&mut self, name: &str) -> Outcome<OutputColumn> {
-        Ok(OutputColumn {
-            id: self.ids.fresh(name, self.budget)?,
+    fn output(&mut self, name: &str) -> OutputColumn {
+        OutputColumn {
+            id: self.ids.fresh(name),
             name: name.to_owned(),
-        })
+        }
     }
 
     /// Sheetwrite 0.8 exports `each (condition) = true`; only true selects a row either way.
