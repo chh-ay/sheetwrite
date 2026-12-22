@@ -127,7 +127,8 @@ it("spells plain export formulas as the engine does", async () => {
         return undefined;
       },
     );
-    for (const source of snapshot ? workbookFormulaSources(snapshot) : []) sources.add(source);
+    const held = snapshot ? workbookFormulaSources(snapshot).values() : [];
+    for (const table_sources of held) for (const source of table_sources) sources.add(source);
   }
   expect(sources.size).toBeGreaterThan(1_000);
 
@@ -136,7 +137,7 @@ it("spells plain export formulas as the engine does", async () => {
     book([sheet("all", "All", column(all))]),
   );
   const engine = await withXlsxFormulaEngine((formulas) => formulas.convert(all, "export"));
-  expect(all.map((source) => spelled.get(source))).toEqual(engine);
+  expect(all.map((source) => spelled.get("")?.get(source))).toEqual(engine);
 });
 
 /**

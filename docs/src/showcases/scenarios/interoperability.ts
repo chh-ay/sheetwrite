@@ -14,8 +14,6 @@
 import { installXlsx } from "@docs/lib/addons.js";
 import { errorText } from "@docs/lib/errors.js";
 import type {
-  Column,
-  ColumnarData,
   Grid,
   Range,
   Sheet,
@@ -24,12 +22,10 @@ import type {
   XlsxWorkbookWarning,
 } from "@sheetwrite/core";
 import {
-  fromCsv,
+  exportCsv,
   fromXlsxWorkbook,
   isSheetwriteError,
-  parseCsv,
-  toCsv,
-  toTsv,
+  openCsv,
   toXlsxWorkbook,
   withXlsxFormulaEngine,
 } from "@sheetwrite/core";
@@ -67,24 +63,12 @@ const ORDER_ROWS = Array.from({ length: ORDERS_PER_MONTH * MONTHS.length }, (_, 
 
 export const BULK_SALES_ROWS = 200_000;
 
-/** A declared schema lets the CSV importer write directly into typed columns. */
-export function createBulkSalesCsv(): { text: string; columns: Column[] } {
-  const columns: Column[] = [
-    { key: "order", header: "Order", width: 150, type: "text" },
-    { key: "customer", header: "Customer", width: 200, type: "text" },
-    { key: "product", header: "Product", width: 200, type: "text" },
-    { key: "region", header: "Region", width: 110, type: "text" },
-    { key: "channel", header: "Channel", width: 115, type: "text" },
-    { key: "units", header: "Units", width: 90, type: "number" },
-    ...["Unit price", "Revenue", "Discount", "Net revenue"].map((header, index): Column => ({
-      key: `amount${index}`,
-      header,
-      width: 140,
-      type: "currency",
-      numberFormat: "$#,##0.00",
-    })),
+/** 200,000 orders; the amounts carry `$`, so they open as currency. */
+export function createBulkSalesCsv(): string {
+  const dollars = (amount: number): string => `$${amount.toFixed(2)}`;
+  const records = [
+    "Order,Customer,Product,Region,Channel,Units,Unit price,Revenue,Discount,Net revenue",
   ];
-  const records = [columns.map((column) => column.header).join(",")];
   for (let row = 0; row < BULK_SALES_ROWS; row++) {
     const product = PRODUCTS[row % PRODUCTS.length];
     const customer = CUSTOMERS[row % CUSTOMERS.length];
@@ -101,14 +85,14 @@ export function createBulkSalesCsv(): { text: string; columns: Column[] } {
         row % 2 ? "North" : "South",
         partner ? "Partner" : "Direct",
         units,
-        product[1].toFixed(2),
-        revenue.toFixed(2),
-        discount.toFixed(2),
-        (revenue - discount).toFixed(2),
+        dollars(product[1]),
+        dollars(revenue),
+        dollars(discount),
+        dollars(revenue - discount),
       ].join(","),
     );
   }
-  return { text: records.join("\n"), columns };
+  return records.join("\n");
 }
 
 function literal(row_offset: number, col_offset: number, value: string | number) {
@@ -779,13 +763,14 @@ function active_sheet_of(grid: Grid): Sheet {
   return sheet;
 }
 
-/** CSV of the active sheet through the hardened public export path. */
-export function csvOfActiveSheet(grid: Grid): string {
-  return toCsv(active_sheet_of(grid), grid.store);
+/** The active sheet as CSV whose text no spreadsheet app runs as a formula. */
+export function csvOfActiveSheet(grid: Grid): Promise<string> {
+  const sheet = grid.getActiveSheet();
+  return exportCsv(grid.store, { sheet, prefixFormulaLikeText: true }).readAllText();
 }
 
 /** TSV of the current selection (normalized to one rectangle), or null. */
-export function tsvOfSelection(grid: Grid): string | null {
+export async function tsvOfSelection(grid: Grid): Promise<string | null> {
   const selection = grid.getSelection();
   const sheet = active_sheet_of(grid);
   const last_row = sheet.rowCount - 1;
@@ -818,56 +803,12 @@ export function tsvOfSelection(grid: Grid): string | null {
     default:
       range = null;
   }
-  return range === null ? null : toTsv(range, grid.store);
-}
-
-export interface DelimitedImport {
-  columns: Column[];
-  data: ColumnarData;
-  delimiter: "," | "\t";
-  rows: number;
-}
-
-/**
- * Parse pasted delimited text into a typed columnar dataset through the real
- * `parseCsv`/`fromCsv` ingestion path. The supported paste dialect is CSV; a
- * tab-separated paste is accepted only when it contains no quoting or commas
- * (the shape `toTsv` produces for plain values), because core's public import
- * dialect is the fixed comma dialect.
- */
-export function importDelimitedText(text: string): DelimitedImport {
-  const newline = text.indexOf("\n");
-  const first_line = text.slice(0, newline === -1 ? text.length : newline);
-  let delimiter: "," | "\t" = ",";
-  let csv_text = text;
-  if (first_line.includes("\t")) {
-    if (text.includes(",") || text.includes('"')) {
-      throw new Error("Tab-separated paste with quoting is not supported here — paste CSV instead");
-    }
-    delimiter = "\t";
-    csv_text = text.replaceAll("\t", ",");
-  }
-  const rows = parseCsv(csv_text);
-  const header = rows[0];
-  if (!header || header.length === 0 || rows.length < 2) {
-    throw new Error("Provide a header row plus at least one data row");
-  }
-  const body = rows.slice(1);
-  const columns: Column[] = header.map((label, index) => {
-    const numeric = body.every((row) => {
-      const cell = (row[index] ?? "").trim();
-      return cell !== "" && Number.isFinite(Number(cell));
-    });
-    return {
-      key: `c${index}`,
-      header: label || `Column ${index + 1}`,
-      width: 140,
-      type: numeric ? "number" : "text",
-    };
-  });
-  // fromCsv consumes the original text: first record is the positional header.
-  const data = fromCsv(csv_text, columns);
-  return { columns, data, delimiter, rows: body.length };
+  if (range === null) return null;
+  return exportCsv(grid.store, {
+    scope: { range },
+    delimiter: "\t",
+    prefixFormulaLikeText: true,
+  }).readAllText();
 }
 
 export interface RejectionReport {
@@ -922,12 +863,13 @@ export async function abortedImport(bytes: Uint8Array): Promise<RejectionReport>
   return expectRejection(bytes, { signal: controller.signal });
 }
 
-/** Deterministic oversized CSV used to trip the delimited-text cell ceiling. */
-export function delimitedCeilingDemo(): RejectionReport {
+/** A CSV with more cells than the limit it is opened with. */
+export async function delimitedCeilingDemo(): Promise<RejectionReport> {
   const wide = Array.from({ length: 40 }, (_, index) => `c${index}`).join(",");
   const big = [wide, ...Array.from({ length: 100 }, () => wide)].join("\n");
   try {
-    parseCsv(big, { resourceLimits: { maxCells: 1_000 } });
+    const { workbook } = await openCsv(big, { limits: { maxCells: 1_000 } });
+    workbook.dispose();
     return NOT_REJECTED;
   } catch (error) {
     return rejection_report(error);

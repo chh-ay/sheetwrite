@@ -1,284 +1,43 @@
 {
   "ceilings": {
-    "packages/charts/src/chart-svg.ts": 3069,
-    "packages/core/src/autofilter-menu.ts": 1540,
-    "packages/core/src/canvas-paint.ts": 2650,
-    "packages/core/src/clipboard-controller.ts": 2426,
-    "packages/core/src/datasource-controller.ts": 1862,
-    "packages/core/src/document-controller.ts": 1976,
-    "packages/core/src/document-protocol.ts": 4144,
-    "packages/core/src/grid.ts": 6905,
-    "packages/core/src/history-archive.ts": 1521,
-    "packages/core/src/interaction-sessions.ts": 2885,
-    "packages/core/src/overlay-painter.ts": 2213,
-    "packages/core/src/pivot.ts": 1920,
-    "packages/core/src/store.ts": 1596,
-    "packages/core/src/store/data-engine.ts": 6492,
-    "packages/core/src/sync.ts": 2274,
-    "packages/core/src/types/grid.ts": 2066,
-    "packages/xlsx/src/pivot.ts": 2994
+    "packages/charts/src/chart-svg.ts": 3056,
+    "packages/core/src/autofilter-menu.ts": 1543,
+    "packages/core/src/canvas-paint.ts": 2596,
+    "packages/core/src/clipboard-controller.ts": 2373,
+    "packages/core/src/datasource-controller.ts": 1849,
+    "packages/core/src/document-controller.ts": 1589,
+    "packages/core/src/document-protocol.ts": 4173,
+    "packages/core/src/grid.ts": 7298,
+    "packages/core/src/history-archive.ts": 1518,
+    "packages/core/src/interaction-sessions.ts": 2928,
+    "packages/core/src/overlay-painter.ts": 2212,
+    "packages/core/src/pivot.ts": 1786,
+    "packages/core/src/store.ts": 1576,
+    "packages/core/src/store/data-engine.ts": 6502,
+    "packages/core/src/sync.ts": 2281,
+    "packages/core/src/types/grid.ts": 2320,
+    "packages/xlsx/src/pivot.ts": 2986
   },
   "raises": [
     {
-      "file": "packages/core/src/canvas-paint.ts",
-      "lines": 2657,
-      "reason": "module header (#1363)"
+      "file": "packages/core/src/grid.ts",
+      "lines": 7300,
+      "reason": "checks datePicker.weekNumbers when the grid is created"
     },
     {
-      "file": "packages/core/src/clipboard-controller.ts",
-      "lines": 2432,
-      "reason": "module header (#1363)"
+      "file": "packages/core/src/interaction-sessions.ts",
+      "lines": 2968,
+      "reason": "a finger's tap beside a header's edge selects, a drag resizes"
     },
     {
       "file": "packages/core/src/document-controller.ts",
-      "lines": 1982,
-      "reason": "module header (#1363)"
+      "lines": 1607,
+      "reason": "Undo collects what someone else wrote between their row and column edits, so that it can keep it."
     },
     {
-      "file": "packages/core/src/document-protocol.ts",
-      "lines": 4152,
-      "reason": "module header (#1363)"
-    },
-    { "file": "packages/core/src/grid.ts", "lines": 6917, "reason": "module header (#1363)" },
-    {
-      "file": "packages/core/src/interaction-sessions.ts",
-      "lines": 2891,
-      "reason": "module header (#1363)"
-    },
-    {
-      "file": "packages/core/src/overlay-painter.ts",
-      "lines": 2220,
-      "reason": "module header (#1363)"
-    },
-    { "file": "packages/core/src/store.ts", "lines": 1603, "reason": "module header (#1363)" },
-    { "file": "packages/core/src/sync.ts", "lines": 2284, "reason": "module header (#1363)" },
-    {
-      "file": "packages/core/src/store/data-engine.ts",
-      "lines": 6500,
-      "reason": "module header (#1363)"
-    },
-    {
-      "file": "packages/core/src/grid.ts",
-      "lines": 6922,
-      "reason": "[Symbol.dispose] for `using`"
-    },
-    {
-      "file": "packages/core/src/history-archive.ts",
-      "lines": 1528,
-      "reason": "[Symbol.dispose] for `using`"
-    },
-    { "file": "packages/core/src/store.ts", "lines": 1615, "reason": "cellValues range reader" },
-    {
-      "file": "packages/core/src/store.ts",
-      "lines": 1622,
-      "reason": "[Symbol.dispose] for `using`"
-    },
-    { "file": "packages/core/src/grid.ts", "lines": 6923, "reason": "EngineSource import" },
-    {
-      "file": "packages/core/src/datasource-controller.ts",
-      "lines": 1868,
-      "reason": "named constants for #1363's magic numbers"
-    },
-    {
-      "file": "packages/core/src/grid.ts",
-      "lines": 6930,
-      "reason": "named constants for #1363's magic numbers"
-    },
-    {
-      "file": "packages/core/src/overlay-painter.ts",
-      "lines": 2227,
-      "reason": "named constants for #1363's magic numbers"
-    },
-    {
-      "file": "packages/core/src/datasource-controller.ts",
-      "lines": 1876,
-      "reason": "dense load state per cell for getCellLoadState"
-    },
-    {
-      "file": "packages/core/src/store.ts",
-      "lines": 1633,
-      "reason": "recalculation of async host function callers and dense load state"
-    },
-    {
-      "file": "packages/core/src/store/data-engine.ts",
-      "lines": 6514,
-      "reason": "async host function callers"
-    },
-    {
-      "file": "packages/core/src/grid.ts",
-      "lines": 6959,
-      "reason": "links open by default and select an internal target's cells"
-    },
-    {
-      "file": "packages/core/src/interaction-sessions.ts",
-      "lines": 2898,
-      "reason": "a tap follows a link; Cmd+click on macOS"
-    },
-    {
-      "file": "packages/core/src/types/grid.ts",
-      "lines": 2077,
-      "reason": "hyperlinkActivation \"open\" and the event's preventDefault"
-    },
-    {
-      "file": "packages/core/src/grid.ts",
-      "lines": 6974,
-      "reason": "dense load state per cell for getCellLoadState"
-    },
-    {
-      "file": "packages/core/src/types/grid.ts",
-      "lines": 2098,
-      "reason": "Grid getViewState, restoreViewState, getScrollPosition and setScrollPosition"
-    },
-    { "file": "packages/core/src/grid.ts", "lines": 6975, "reason": "GridOptions.datePicker" },
-    {
-      "file": "packages/core/src/interaction-sessions.ts",
-      "lines": 2901,
-      "reason": "a date cell's picker"
-    },
-    {
-      "file": "packages/core/src/types/grid.ts",
-      "lines": 2106,
-      "reason": "GridOptions.datePicker"
-    },
-    {
-      "file": "packages/core/src/canvas-paint.ts",
-      "lines": 2663,
-      "reason": "cells draw under the row gutter, so a sideways blit keeps what a full repaint paints"
-    },
-    {
-      "file": "packages/core/src/grid.ts",
-      "lines": 6995,
-      "reason": "grid.notify and grid.progress, and Try again on a failed export"
-    },
-    {
-      "file": "packages/core/src/types/grid.ts",
-      "lines": 2137,
-      "reason": "grid.notify, grid.progress and the progress option"
-    },
-    {
-      "file": "packages/core/src/canvas-paint.ts",
-      "lines": 2673,
-      "reason": "the row selection column's boxes in the row header"
-    },
-    {
-      "file": "packages/core/src/grid.ts",
-      "lines": 7027,
-      "reason": "GridOptions.rowSelection: its controller, gutter width and API"
-    },
-    {
-      "file": "packages/core/src/interaction-sessions.ts",
-      "lines": 2907,
-      "reason": "the row selection column's pointer, menu and keys"
-    },
-    {
-      "file": "packages/core/src/types/grid.ts",
-      "lines": 2184,
-      "reason": "GridOptions.rowSelection, its event and its Grid methods"
-    },
-    {
-      "file": "packages/core/src/grid.ts",
-      "lines": 7045,
-      "reason": "the freeze bars' grips"
-    },
-    {
-      "file": "packages/core/src/document-controller.ts",
-      "lines": 2004,
-      "reason": "pictures: undo of picture and media operations"
-    },
-    {
-      "file": "packages/core/src/document-protocol.ts",
-      "lines": 4219,
-      "reason": "pictures: snapshot and operation validation of pictures and media"
-    },
-    {
-      "file": "packages/core/src/grid.ts",
-      "lines": 7132,
-      "reason": "pictures: the Grid picture API and the object layer's picture options"
-    },
-    {
-      "file": "packages/core/src/types/grid.ts",
-      "lines": 2232,
-      "reason": "pictures: the Grid picture API and picture-select"
-    },
-    {
-      "file": "packages/core/src/store/data-engine.ts",
-      "lines": 6582,
-      "reason": "pictures: picture and media operations and anchor rebase"
-    },
-    {
-      "file": "packages/core/src/grid.ts",
-      "lines": 7271,
-      "reason": "pictures: Insert › Pictures' picker, dropped files, and Copy and Cut of a picture"
-    },
-    {
-      "file": "packages/core/src/types/grid.ts",
-      "lines": 2249,
-      "reason": "pictures: insertPictures and the insert offset"
-    },
-    {
-      "file": "packages/core/src/clipboard-controller.ts",
-      "lines": 2474,
-      "reason": "pictures: a pasted image becomes a picture"
-    },
-    {
-      "file": "packages/core/src/grid.ts",
-      "lines": 7316,
-      "reason": "pictures: Bring to Front, Send to Back and Edit Alt Text"
-    },
-    {
-      "file": "packages/core/src/types/grid.ts",
-      "lines": 2264,
-      "reason": "pictures: arrangePicture and editPictureAltText"
-    },
-    {
-      "file": "packages/core/src/interaction-sessions.ts",
-      "lines": 2928,
-      "reason": "an object's menu opens as the touch action bar, and a pointer's menu opens with no row focused"
-    },
-    {
-      "file": "packages/core/src/store/data-engine.ts",
-      "lines": 6624,
-      "reason": "consecutive cell writes as one engine write; spill blockers and rule lists packed once per change"
-    },
-    {
-      "file": "packages/core/src/grid.ts",
-      "lines": 7333,
-      "reason": "a one-sheet workbook's tabs fill their bar right after the first frame"
-    },
-    {
-      "file": "packages/core/src/autofilter-menu.ts",
-      "lines": 1543,
-      "reason": "the filter dropdown grows out of its button and fades as it closes"
-    },
-    {
-      "file": "packages/core/src/grid.ts",
-      "lines": 7356,
-      "reason": "circular references: the circular-reference event, getCircularReference and Excel's warning"
-    },
-    {
-      "file": "packages/core/src/types/grid.ts",
-      "lines": 2282,
-      "reason": "circular references: the circular-reference event and getCircularReference"
-    },
-    {
-      "file": "packages/core/src/store.ts",
-      "lines": 1637,
-      "reason": "circular references: store.circularReferences"
-    },
-    {
-      "file": "packages/core/src/store/data-engine.ts",
-      "lines": 6660,
-      "reason": "circular references: the engine's loops and a loaded formula's saved value"
-    },
-    {
-      "file": "packages/core/src/store/data-engine.ts",
-      "lines": 6674,
-      "reason": "undo reads each inverse just before its operation applies"
-    },
-    {
-      "file": "packages/core/src/types/grid.ts",
-      "lines": 2286,
-      "reason": "history-step's shortened"
+      "file": "packages/core/src/pivot.ts",
+      "lines": 1790,
+      "reason": "The undo history uses the pivot's own rule for moved lines."
     }
   ]
 }

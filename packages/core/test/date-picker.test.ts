@@ -41,9 +41,14 @@ function make_grid(
   number_format: string,
   value: number | null,
   options: Pick<GridOptions, "datePicker" | "editors"> = {},
+  locale?: string,
 ): { grid: Grid; store: SheetwriteStore; host: HTMLDivElement } {
   const workbook = makeWorkbook(10);
-  Object.assign(workbook.sheets[0]!.columns[1]!, { type: "date", numberFormat: number_format });
+  Object.assign(workbook.sheets[0]!.columns[1]!, {
+    type: "date",
+    numberFormat: number_format,
+    numberLocale: locale,
+  });
   const store = new SheetwriteStore(workbook, makeColumnarData(10));
   store.applyTransaction({
     patches: [{ op: "set", addr: CELL, value: { kind: "literal", value } }],
@@ -140,6 +145,58 @@ describe("date picker", () => {
     picker?.querySelector<HTMLButtonElement>(".sheetwrite-segment:last-child")?.click();
     key(hour, { key: "Enter" });
     expect(store.getCell(CELL).resolved).toBe(LEAP_DAY_2024 + 22 / 24);
+  });
+
+  // Six rows each: December 2026 runs into a week 53, January 2021 starts in one.
+  it.each([
+    ["iso", "en-US", "2026-12-15", "49 50 51 52 53 1"],
+    ["iso", "en-US", "2021-01-15", "53 1 2 3 4 5"],
+    ["iso", "en-US", "2024-12-15", "48 49 50 51 52 1"],
+    // Weeks start on Sunday, and January 1 is always in week 1.
+    ["locale", "en-US", "2026-12-15", "49 50 51 52 1 2"],
+    ["locale", "de-DE", "2026-12-15", "49 50 51 52 53 1"],
+    // Portugal starts on Sunday, too, but its first week needs four days.
+    ["locale", "pt-PT", "2026-12-15", "48 49 50 51 52 1"],
+  ] as const)(
+    "numbers the weeks by %s for %s around %s",
+    async (week_numbers, locale, day, weeks) => {
+      const serial = Date.parse(day) / 86_400_000 + 25_569;
+      const options = { datePicker: { weekNumbers: week_numbers } };
+      const { grid, host } = make_grid("yyyy-mm-dd", serial, options, locale);
+      grid.beginEdit(0, 1);
+      const picker = await picker_of(host);
+
+      const labels = [...(picker?.querySelectorAll("[role=rowheader]") ?? [])];
+      expect(labels.map((label) => label.textContent).join(" ")).toBe(weeks);
+    },
+  );
+
+  it("refuses a way to count weeks it does not know", () => {
+    const options = { datePicker: { weekNumbers: "ISO" as "iso" } };
+
+    expect(() => make_grid("yyyy-mm-dd", LEAP_DAY_2024, options)).toThrow(
+      'datePicker.weekNumbers is "iso" or "locale"',
+    );
+  });
+
+  it("keeps the keys and the written date with week numbers, and shows none by default", async () => {
+    const options = { datePicker: { weekNumbers: "iso" } } as const;
+    const { grid, store, host } = make_grid("yyyy-mm-dd", LEAP_DAY_2024, options);
+    grid.beginEdit(0, 1);
+    await picker_of(host);
+    key(editor_of(host), { key: "ArrowDown", altKey: true });
+
+    // Thursday, then the ISO week's Monday, and Friday of the week after.
+    key(document.activeElement, { key: "Home" });
+    expect(document.activeElement?.getAttribute("data-day")).toBe(String(LEAP_DAY_2024 - 3));
+    key(document.activeElement, { key: "ArrowDown" });
+    for (let step = 0; step < 4; step++) key(document.activeElement, { key: "ArrowRight" });
+    key(document.activeElement, { key: "Enter" });
+    expect(store.getCell(CELL).resolved).toBe(LEAP_DAY_2024 + 8);
+
+    const plain = make_grid("yyyy-mm-dd", LEAP_DAY_2024);
+    plain.grid.beginEdit(0, 1);
+    expect((await picker_of(plain.host))?.querySelector("[role=rowheader]")).toBeNull();
   });
 
   it("turns off, or edits date cells with the host's editor in its place", async () => {

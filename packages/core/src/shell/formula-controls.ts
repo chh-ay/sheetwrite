@@ -33,6 +33,7 @@ import type { CellAddress, Range, Selection } from "../types/coordinates.js";
 import type { CellInputSnapshot, Grid } from "../types/grid.js";
 import { definedRange, type NamedRangeDefinition } from "./defined-range.js";
 import { commitCellInput } from "./grid-binding.js";
+import { nameBoxDivider } from "./name-box-divider.js";
 import type { NameList } from "./name-list.js";
 
 /** A mounted shell piece: its root element plus an idempotent teardown. */
@@ -294,6 +295,10 @@ function grid_focus(grid: Grid, focus_grid: (() => void) | undefined): () => voi
  * Its arrow, or Alt+Down, lists the defined names and tables; choosing one
  * goes to it, also on another sheet.
  *
+ * The three dots after it change its width, by dragging or with the arrow
+ * keys. The width stays until the page closes, also for name boxes made
+ * later. A touch screen has no dots.
+ *
  * @param host - Element the name box is appended to.
  * @param grid - The grid the name box reads and selects in.
  * @param options - The accessible label, and how to return focus to the grid.
@@ -328,14 +333,15 @@ export function createNameBox(
     h("span", { class: "sheetwrite-chevron", "aria-hidden": "true" }),
   );
 
+  const lifetime = new Scope();
   const box = h("div", "sheetwrite-field sheetwrite-name-box", input, arrow);
+  box.append(nameBoxDivider(box, lifetime));
 
   let committed = "";
   let dirty = false;
   let list: NameList | null = null;
   /** The field shows a name the keys moved to in the list, which nobody typed or chose. */
   let browsed = false;
-  const lifetime = new Scope();
   const focus_grid = grid_focus(grid, options.focusGrid);
 
   // Excel's alert, read out as it opens; OK gives the keys back to the name
@@ -752,8 +758,9 @@ const EXPANDED_LINES = 3;
  * Before the text are Excel's three buttons. Cancel does what Escape does and
  * Enter stores the edit without leaving the cell; both follow an edit that
  * started in the cell or in the bar, and are grey while nothing is edited.
- * Insert Function lists the functions at the caret, starting a formula when
- * the cell has none; it is grey while other text is typed.
+ * Insert Function asks for a function and its arguments, as Excel's two
+ * dialogs do; in a call it goes straight to that call's arguments. It is grey
+ * while other text is typed.
  *
  * The arrow after the text, or Ctrl+Shift+U in the bar or the grid, expands
  * the bar to several lines that wrap, and back. On a phone the arrow shows
@@ -807,8 +814,14 @@ export function createFormulaBar(
   const enter_button = bar_button("Enter", "Enter", "enterFormula", () => commit());
   enter_button.dataset.action = "enter";
 
-  const function_button = bar_button("Insert Function", "Insert Function", "insertFunction", () =>
-    insert_function(),
+  const function_button = bar_button(
+    "Insert Function",
+    "Insert Function (Shift+F3)",
+    "insertFunction",
+    () => {
+      share_caret();
+      grid.actions.insertFunction();
+    },
   );
 
   const expand_button = h(
@@ -964,7 +977,10 @@ export function createFormulaBar(
       event.stopPropagation();
       return;
     }
-    if (insertEditorLineBreak(event, input)) {
+    if (draft?.key(event) === true) {
+      event.stopPropagation();
+      share_caret();
+    } else if (insertEditorLineBreak(event, input)) {
       event.stopPropagation();
     } else if (assist.handleKeyDown(event)) {
       event.stopPropagation();
@@ -994,6 +1010,14 @@ export function createFormulaBar(
     set_edit(is_shared === true ? "cell" : "bar");
   };
 
+  /**
+   * Insert Function reads the cell editor, which hears of the bar's caret only
+   * when the text changes: pass it on when the bar had the keys last.
+   */
+  const share_caret = (): void => {
+    if (has_caret && edit !== "none" && input.value !== "") share_text();
+  };
+
   // Typing, paste, drop and IME all fire `input`; a key alone does not change the draft.
   const on_input = (): void => {
     dirty = true;
@@ -1001,32 +1025,6 @@ export function createFormulaBar(
     size();
     assist.update();
     if (!read_only) share_text();
-  };
-
-  /**
-   * Lists the functions at the caret of the formula being typed, or in a new
-   * formula. A stored formula opens in its last call, which the guide shows,
-   * as Excel opens it in Function Arguments.
-   */
-  const insert_function = (): void => {
-    const text = input.value;
-    const is_formula = text.startsWith("=");
-    const is_stored = edit === "none";
-    const last_call_end = text.lastIndexOf(")");
-    const cell_caret = has_caret ? null : draft?.caret();
-    let caret = cell_caret ?? input.selectionEnd;
-    if (is_stored) caret = last_call_end < 0 ? text.length : last_call_end;
-
-    input.focus();
-    if (!is_formula) {
-      input.value = "=";
-      caret = 1;
-      on_input();
-    }
-
-    input.setSelectionRange(caret, caret);
-    if (is_formula && is_stored) assist.update();
-    else assist.listFunctions();
   };
 
   const on_focus = (): void => {

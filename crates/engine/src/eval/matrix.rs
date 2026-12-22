@@ -234,6 +234,7 @@ pub(super) fn written_range(ast: &Ast, names: NameScope<'_>) -> Option<CellRange
         | Ast::Neg(..)
         | Ast::Pos(..)
         | Ast::Percent(..)
+        | Ast::Chain(..)
         | Ast::LetSlot { .. }
         | Ast::LetName { .. }
         | Ast::Array { .. }
@@ -264,13 +265,7 @@ pub(super) fn argument_range(argument: &Ast, names: NameScope<'_>) -> Option<Cel
     match argument {
         Ast::Range(..) | Ast::AbsRange(..) => range_from_ast(argument, names),
         Ast::DefinedName(id, _) => names.range_family(*id),
-        Ast::Structured(reference) => Some(CellRange::new(
-            reference.sheet,
-            reference.row_start,
-            reference.column,
-            reference.row_end,
-            reference.column,
-        )),
+        Ast::Structured(reference) => reference.cells().ok(),
         Ast::Func(Func::Intersect, operands, _) => intersection_range(operands, names).ok(),
         Ast::Func(Func::RangeOp, operands, _) => written_range_operator(operands, names),
         Ast::Num(_)
@@ -293,6 +288,7 @@ pub(super) fn argument_range(argument: &Ast, names: NameScope<'_>) -> Option<Cel
         | Ast::Neg(..)
         | Ast::Pos(..)
         | Ast::Percent(..)
+        | Ast::Chain(..)
         | Ast::LetSlot { .. }
         | Ast::LetName { .. }
         | Ast::Array { .. }
@@ -367,13 +363,7 @@ fn node_range(ast: &Ast, names: NameScope<'_>) -> Option<CellRange> {
         Ast::AbsRange(sheet, r0, c0, r1, c1, flags) => {
             Some(placed_range(sheet.handle, (*r0, *c0), (*r1, *c1), *flags))
         }
-        Ast::Structured(reference) => Some(CellRange::new(
-            reference.sheet,
-            reference.row_start,
-            reference.column,
-            reference.row_end,
-            reference.column,
-        )),
+        Ast::Structured(reference) => reference.cells().ok(),
         Ast::Func(Func::Intersect, operands, _) => intersection_range(operands, names).ok(),
         Ast::Func(Func::RangeOp, operands, _) => written_range_operator(operands, names),
         Ast::Num(_)
@@ -394,6 +384,7 @@ fn node_range(ast: &Ast, names: NameScope<'_>) -> Option<CellRange> {
         | Ast::Neg(..)
         | Ast::Pos(..)
         | Ast::Percent(..)
+        | Ast::Chain(..)
         | Ast::LetName { .. }
         | Ast::Array { .. }
         | Ast::Parameter { .. }
@@ -460,6 +451,7 @@ pub(crate) fn intersection_range(
                 | Ast::Neg(..)
                 | Ast::Pos(..)
                 | Ast::Percent(..)
+                | Ast::Chain(..)
                 | Ast::LetSlot { .. }
                 | Ast::LetName { .. }
                 | Ast::Array { .. } => FormulaError::Value,
@@ -504,6 +496,10 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Result<EvalMatrix, FormulaError> {
+        // A table reference is a range, or the error of the rows its table lacks.
+        if let Ast::Structured(reference) = ast {
+            return self.eval_range_matrix(reference.cells()?, pass, depth);
+        }
         let Some(range) = range_from_ast(ast, self.name_scope(formula_sheet)) else {
             let Some(result) = self.eval_dynamic_array(ast, formula_sheet, pass, depth + 1) else {
                 return Err(FormulaError::Value);

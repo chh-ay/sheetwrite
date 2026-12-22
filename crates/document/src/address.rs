@@ -157,7 +157,7 @@ impl<'a> SheetPrefix<'a> {
         };
 
         // The `!` of `#REF!` ends no sheet name.
-        if name.eq_ignore_ascii_case("#REF") {
+        if name.to_ascii_uppercase().ends_with("#REF") {
             return Err(AddressError::DeletedCells);
         }
 
@@ -211,9 +211,6 @@ fn read_quoted(text: &str) -> Result<SheetPrefix<'_>, AddressError> {
 }
 
 fn read_area(text: &str) -> Result<Area, AddressError> {
-    if text.eq_ignore_ascii_case("#REF!") {
-        return Err(AddressError::DeletedCells);
-    }
     let Some((start, end)) = text.split_once(':') else {
         return match read_end(text)? {
             cell @ AreaEnd::Cell { .. } => cell.area_to(cell),
@@ -228,6 +225,9 @@ fn read_area(text: &str) -> Result<Area, AddressError> {
 }
 
 fn read_end(text: &str) -> Result<AreaEnd, AddressError> {
+    if text.eq_ignore_ascii_case("#REF!") {
+        return Err(AddressError::DeletedCells);
+    }
     AreaEnd::read(text).ok_or_else(|| {
         let after_letters = text
             .trim_start_matches('$')

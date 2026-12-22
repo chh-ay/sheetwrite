@@ -1,3 +1,5 @@
+use std::cmp::Ordering;
+
 use crate::record::decimal_number;
 
 decimal_number!(
@@ -8,6 +10,18 @@ decimal_number!(
 
 impl FiniteNumber {
     pub(crate) const ZERO: Self = Self(0.0);
+}
+
+impl Ord for FiniteNumber {
+    fn cmp(&self, other: &Self) -> Ordering {
+        self.0.total_cmp(&other.0)
+    }
+}
+
+impl PartialOrd for FiniteNumber {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
 }
 
 #[cfg(test)]

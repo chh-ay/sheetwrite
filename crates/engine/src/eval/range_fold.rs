@@ -366,6 +366,7 @@ fn sum_scalar_or_range<'s>(
         | Ast::Neg(..)
         | Ast::Pos(..)
         | Ast::Percent(..)
+        | Ast::Chain(..)
         | Ast::LetSlot { .. }
         | Ast::LetName { .. }
         | Ast::Array { .. } => Some(SumArg::Scalar { reference: false }),

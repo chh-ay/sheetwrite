@@ -14,6 +14,7 @@
 import { dialogRadios } from "./dialog-fields.js";
 import { dialogHeader } from "./dialog-header.js";
 import { h } from "./dom.js";
+import { EDIT_SURFACE_ATTRIBUTE } from "./editor-textarea.js";
 import { leave, setMotionOrigin } from "./motion.js";
 import { checkStylePart } from "./style-parts.js";
 import type { IconOverrides } from "./types/grid.js";
@@ -50,6 +51,12 @@ interface DialogOptions {
   readonly cancel: string;
   /** The element focused on open; the default button otherwise. */
   readonly initialFocus?: HTMLElement;
+  /**
+   * The dialog helps with the open cell edit, so moving the focus into it
+   * does not end the edit. When it closes, the caller moves the focus on: the
+   * grid, which gets it from other dialogs, would end the edit too.
+   */
+  readonly keepsEdit?: boolean;
   /**
    * Called before a button other than `cancel` closes the dialog; `false`
    * keeps it open, for example while a field is invalid.
@@ -118,6 +125,8 @@ export function openDialog(grid: DialogSurface, options: DialogOptions): Dialog 
     "aria-modal": "true",
     "aria-labelledby": `${id}-title`,
     "data-motion": "grow",
+    // Set before the dialog opens: the browser focuses its first control then.
+    ...(options.keepsEdit === true ? { [EDIT_SURFACE_ATTRIBUTE]: "" } : {}),
   });
   // It grows out of what opened it: a ribbon button, a menu row, the grid.
   const opener = document.activeElement;
@@ -145,7 +154,7 @@ export function openDialog(grid: DialogSurface, options: DialogOptions): Dialog 
     element.close();
     leave(element, () => element.remove());
     window.removeEventListener("resize", place);
-    grid.returnFocus();
+    if (options.keepsEdit !== true) grid.returnFocus();
     resolve(value);
   };
 

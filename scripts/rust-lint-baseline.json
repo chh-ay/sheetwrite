@@ -1,5 +1,6 @@
 {
   "base": {},
+  "command-line": {},
   "document": {},
   "engine": {
     "clippy::as_conversions": 1422,

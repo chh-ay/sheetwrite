@@ -1,3 +1,5 @@
+use sheetwrite_base::Col;
+
 use super::{from_json, to_json, write_list, Input, Record, RecordError};
 use crate::link::Link;
 use crate::merge::Merge;
@@ -12,6 +14,14 @@ fn note_error(json: &str) -> Option<RecordError> {
 
 fn invalid(field: &str) -> Option<RecordError> {
     Some(RecordError::InvalidField(field.to_owned()))
+}
+
+/// Of a note.
+fn unknown(field: &str) -> RecordError {
+    RecordError::UnknownField {
+        field: field.to_owned(),
+        known: vec!["id", "cell", "text", "shown"],
+    }
 }
 
 #[test]
@@ -62,7 +72,7 @@ fn a_refusal_names_the_field() {
 
     assert_eq!(
         with("\"id\"", "\"visible\":true,\"id\""),
-        Some(RecordError::UnknownField("visible".to_owned()))
+        Some(unknown("visible"))
     );
 
     for cell in [
@@ -83,10 +93,7 @@ fn a_refusal_names_the_field() {
     assert_eq!(with("n1", " "), invalid("id"));
 
     let long_name = format!("\"{}\":1,\"id\"", "é".repeat(100_000));
-    assert_eq!(
-        with("\"id\"", &long_name),
-        Some(RecordError::UnknownField("é".repeat(64)))
-    );
+    assert_eq!(with("\"id\"", &long_name), Some(unknown(&"é".repeat(64))));
 }
 
 #[test]
@@ -187,5 +194,19 @@ fn a_list_is_read_to_its_end_or_refused() {
     for json in ["[1, true, 2]", "[1, null, 2]", "[1, [2], 3]"] {
         let refusal = from_json::<Entries<u32>>(json).err();
         assert_eq!(refusal, invalid("[1]"), "{json}");
+    }
+}
+
+#[test]
+fn a_column_has_one_spelling() {
+    for (text, index) in [(r#""A""#, 0), (r#""AA""#, 26), (r#""XFD""#, 16_383)] {
+        let column: Col = from_json(text).unwrap();
+        assert_eq!((column.index(), to_json(&column)), (index, text.to_owned()));
+    }
+
+    for text in [
+        r#""""#, r#""a""#, r#""B1""#, r#""XFE""#, r#""$B""#, r#""B:B""#, "1",
+    ] {
+        assert!(from_json::<Col>(text).is_err(), "{text}");
     }
 }

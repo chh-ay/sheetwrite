@@ -138,13 +138,25 @@ fn cells_of_object(object: &DocumentObject) -> BTreeSet<CellPos> {
         DocumentObject::Link(link) => cells_of(link.areas.as_slice()),
         DocumentObject::Merge(merge) => cells_of(&[merge.area.area()]),
         DocumentObject::ProtectedRange(range) => cells_of(range.areas.as_slice()),
-        DocumentObject::Relationship(_)
+        // They float over the cells; `anchor/tests.rs` has their cases.
+        DocumentObject::Picture(_)
+        | DocumentObject::Chart(_)
+        | DocumentObject::Slicer(_)
+        | DocumentObject::Timeline(_) => BTreeSet::new(),
+        DocumentObject::SparklineGroup(group) => {
+            let sparklines = group.sparklines.as_slice().iter();
+            sparklines.map(|sparkline| sparkline.cell).collect()
+        }
+        DocumentObject::NamedView(_)
+        | DocumentObject::Relationship(_)
         | DocumentObject::Measure(_)
         | DocumentObject::CalculatedColumn(_)
         | DocumentObject::DateTable(_)
         | DocumentObject::Hierarchy(_)
         | DocumentObject::StoredTable(_)
-        | DocumentObject::SavedQuery(_) => panic!("{object:?} is on no cells"),
+        | DocumentObject::SavedQuery(_)
+        | DocumentObject::Pivot(_)
+        | DocumentObject::DashboardItem(_) => panic!("{object:?} is on no cells"),
     }
 }
 

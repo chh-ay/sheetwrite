@@ -1028,7 +1028,11 @@ function axis_plan(
 }
 
 /** A move has three monotone segments; inspect their ends, not every source row. */
-function moved_span(from: number, count: number, to: number): NonNullable<PivotAxisEdit["span"]> {
+export function pivotSpanAfterMove(
+  from: number,
+  count: number,
+  to: number,
+): NonNullable<PivotAxisEdit["span"]> {
   const cuts = [from, from + count, to < from ? to : to + count];
   return (start, end) => {
     let low = Math.min(moveIndex(start, from, count, to), moveIndex(end, from, count, to));
@@ -1114,7 +1118,7 @@ export function planPivotEdit(
         "row",
         (row) => moveIndex(row, operation.from, operation.count, operation.to),
         0,
-        moved_span(operation.from, operation.count, operation.to),
+        pivotSpanAfterMove(operation.from, operation.count, operation.to),
       );
 
     case "addColumns": {
@@ -1138,7 +1142,7 @@ export function planPivotEdit(
         "col",
         (col) => moveIndex(col, operation.from, operation.count, operation.to),
         0,
-        moved_span(operation.from, operation.count, operation.to),
+        pivotSpanAfterMove(operation.from, operation.count, operation.to),
       );
   }
 }
@@ -1469,6 +1473,7 @@ export function uncomputedPivotResult(sheet: SheetId, pivot: PivotDefinition): P
     headerRows: 0,
     pageRows: 0,
     labelCols: 0,
+    reportCols: 0,
     cells: [],
   };
 }

@@ -801,8 +801,12 @@ row per column field, then a caption row when several value fields share each
 item. The last header row holds **Row Labels** (an outline or tabular pivot
 shows the row fields' names). Without column fields the header is one row:
 **Row Labels** and the value captions. Report filter rows and the blank row
-under them come first. `getPivotResult` reports the header's size as
-`headerRows`, of which `pageRows` are report filter rows, and `labelCols`.
+under them come first. A pivot with column fields, one value field and no row
+field names the value beside the numbers, in the first column. `getPivotResult`
+reports the header's size as `headerRows`, of which `pageRows` are report
+filter rows, and `labelCols`. Its `reportCols` counts the columns below the
+report filter rows; `cols` is larger when those rows are wider, as above a
+single value.
 
 ```ts prelude="core" partial="requires surrounding host state" title="Partial example"
 grid.setPivot({
@@ -861,7 +865,7 @@ list. They return plain data.
   `{ index, header, type, automaticDateGroups }`. The type is `number`,
   `text`, `boolean`, `mixed` or `blank`.
 - `getPivotResult(sheet, id)` returns the output: `status`, `anchor`, `rows`,
-  `cols`, `headerRows`, `pageRows`, `labelCols` and the cell values in
+  `cols`, `headerRows`, `pageRows`, `labelCols`, `reportCols` and the cell values in
   row-major order. The status is `ok`, `error` (with `error`, for example
   `#SPILL!`), or `unavailable`.
 

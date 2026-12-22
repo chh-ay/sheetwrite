@@ -165,7 +165,7 @@ impl Area {
     /// The area with other rows, or other columns.
     #[inline]
     #[must_use]
-    pub(crate) const fn with_lines(mut self, lines: Lines) -> Self {
+    pub const fn with_lines(mut self, lines: Lines) -> Self {
         match lines.axis {
             Axis::Row => {
                 self.first.row = Row(lines.first);

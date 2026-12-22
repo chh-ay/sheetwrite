@@ -4,6 +4,7 @@ import {
   formulasForXlsxExport,
   formulasFromXlsx,
   formulasToXlsx,
+  type FormulaTables,
 } from "@sheetwrite/wasm";
 
 import { lendEngine, loadEngineFamilies } from "./engine.js";
@@ -17,8 +18,16 @@ export interface XlsxFormulaEngine {
    * `"import-legacy"` reads cell formulas that the file does not mark as
    * dynamic arrays, which Excel reads with implicit intersection: they gain
    * `@` where it applies, as `=A1:A10` reads as `=@A1:A10`.
+   *
+   * `tables` names the workbook's tables and the one that holds the formulas'
+   * cells, which a file spells out: `[@Price]` in table `Sales` is
+   * `Sales[[#This Row],[Price]]` there, and `Sales` alone is `Sales[]`.
    */
-  convert(formulas: string[], direction: "import" | "import-legacy" | "export"): string[];
+  convert(
+    formulas: string[],
+    direction: "import" | "import-legacy" | "export",
+    tables?: FormulaTables,
+  ): string[];
   /**
    * The indices of the editor-spelling `formulas` that Excel must read as
    * dynamic arrays, ascending: those whose result is an array, and those
@@ -28,11 +37,14 @@ export interface XlsxFormulaEngine {
    */
   arrayFormulas(formulas: string[]): Uint32Array;
   /**
-   * What `convert(formulas, "export")` and `arrayFormulas(formulas)` return,
+   * What `convert(formulas, "export", tables)` and `arrayFormulas(formulas)` return,
    * with each formula read once: what an XLSX writer needs of a workbook's
    * formulas.
    */
-  exportFormulas(formulas: string[]): { formulas: string[]; arrayIndices: Uint32Array };
+  exportFormulas(
+    formulas: string[],
+    tables?: FormulaTables,
+  ): { formulas: string[]; arrayIndices: Uint32Array };
   /** Whether the engine's lexer reads all of `formula`; `copy` changes nothing in text it cannot read. */
   lexes(formula: string): boolean;
   /**
@@ -77,12 +89,12 @@ export async function withXlsxFormulaEngine<T>(
   await loadEngineFamilies(["xlsx"]);
   return lendEngine((engine) =>
     use({
-      convert: (formulas, direction) =>
+      convert: (formulas, direction, tables) =>
         direction === "export"
-          ? formulasToXlsx(engine, formulas)
-          : formulasFromXlsx(engine, formulas, direction === "import-legacy"),
+          ? formulasToXlsx(engine, formulas, tables)
+          : formulasFromXlsx(engine, formulas, direction === "import-legacy", tables),
       arrayFormulas: (formulas) => arrayFormulaIndices(engine, formulas),
-      exportFormulas: (formulas) => formulasForXlsxExport(engine, formulas),
+      exportFormulas: (formulas, tables) => formulasForXlsxExport(engine, formulas, tables),
       lexes: (formula) => formulaLexes(engine, formula),
       copy: (formula, row_delta, col_delta) =>
         engine.translateFormula(formula, row_delta, col_delta),

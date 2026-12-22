@@ -41,13 +41,26 @@ impl Random {
         }
     }
 
+    /// A formula that reads the table as a whole, by one column, or by a span
+    /// of columns in either order.
+    fn table_formula(&mut self) -> String {
+        self.pick(&[
+            "=SUM(sales[qty])",
+            "=COUNTA(Sales)",
+            "=COUNTA(Sales[[#All],[Item]:[Qty]])",
+            "=COUNTA(Sales[[Qty]:[Item]])",
+            "=COUNTA(Sales[#Headers])",
+        ])
+        .to_owned()
+    }
+
     fn formula(&mut self) -> String {
         let (one, two) = (self.reference(), self.reference());
         match self.below(6) {
             0 => format!("=sum( {one},{two} )"),
             1 => format!("=SUM({one}) + 1"),
             2 => format!("=COUNT({one})*Rate"),
-            3 => "=SUM(sales[qty])".to_owned(),
+            3 => self.table_formula(),
             4 => format!("=Total-counta({two})"),
             _ => format!("=IF(TRUE,SUM({one}),{two})"),
         }

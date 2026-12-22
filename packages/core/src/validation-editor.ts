@@ -77,7 +77,7 @@ export class ValidationEditor {
     else this.begin_checkbox(options);
     this.position(options.rect);
     const focus_target = this.input ?? this.root;
-    focus_target?.focus();
+    focus_target?.focus({ preventScroll: true });
     this.input?.setSelectionRange(options.filter.length, options.filter.length);
   }
 

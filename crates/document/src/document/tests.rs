@@ -2,7 +2,7 @@ use sheetwrite_base::{
     Area, Axis, CellPos, Col, Cut, LineMove, LineShift, Lines, PartShift, Row, Shift,
 };
 
-use super::Document;
+use super::{Document, DocumentChanges, DocumentRefusal};
 use crate::areas::Areas;
 use crate::change::{RowOrder, SheetArea};
 use crate::ids::SheetId;
@@ -17,30 +17,43 @@ use crate::object::{DocumentObject, ObjectType};
 use crate::protected_range::ProtectedRange;
 use crate::record::{from_json, to_json};
 use crate::rules;
-use crate::saved_query::QueryStartCell;
+use crate::sheet_cell::SheetCell;
 use crate::short_text::ShortText;
 use crate::sorted_rows::SortedRows;
 
-fn cell(row: u32, column: u32) -> CellPos {
+impl Document {
+    /// For tests that change objects only. `None` when the change was made.
+    pub(crate) fn refusal_of(&mut self, list: Vec<ObjectChange>) -> Option<ObjectRefusal> {
+        let changes = ObjectChanges::new(list).unwrap();
+        match self.change(changes.into()).err()? {
+            DocumentRefusal::Object(refusal) => Some(refusal),
+            refusal @ (DocumentRefusal::Tab(_) | DocumentRefusal::NoSuchSheet(_)) => {
+                panic!("only objects change here: {refusal:?}")
+            }
+        }
+    }
+}
+
+pub(super) fn cell(row: u32, column: u32) -> CellPos {
     CellPos {
         row: Row::new(row).unwrap(),
         col: Col::new(column).unwrap(),
     }
 }
 
-fn area(first: (u32, u32), last: (u32, u32)) -> Area {
+pub(super) fn area(first: (u32, u32), last: (u32, u32)) -> Area {
     Area::new(cell(first.0, first.1), cell(last.0, last.1))
 }
 
-fn id(text: &str) -> ObjectId {
+pub(super) fn id(text: &str) -> ObjectId {
     ObjectId::new(text).unwrap()
 }
 
-fn on_sheet(sheet_id: &str) -> ObjectScope {
+pub(super) fn on_sheet(sheet_id: &str) -> ObjectScope {
     ObjectScope::Sheet(SheetId::new(sheet_id).unwrap())
 }
 
-fn note(name: &str, at: CellPos) -> DocumentObject {
+pub(super) fn note(name: &str, at: CellPos) -> DocumentObject {
     DocumentObject::Note(Note {
         id: id(name),
         cell: at,
@@ -65,7 +78,7 @@ fn range(name: &str, label: &str, areas: Vec<Area>) -> DocumentObject {
     })
 }
 
-fn link(name: &str, areas: Areas, target: LinkTarget) -> DocumentObject {
+pub(super) fn link(name: &str, areas: Areas, target: LinkTarget) -> DocumentObject {
     DocumentObject::Link(Link {
         id: id(name),
         areas,
@@ -77,7 +90,7 @@ fn link(name: &str, areas: Areas, target: LinkTarget) -> DocumentObject {
 fn query(name: &str, sheet_id: SheetId, start: CellPos) -> DocumentObject {
     let json = format!(
         r#"{{"id":"{name}","name":"{name}","source":{{"host":{{"sourceId":"s","columns":[{{"id":"a","name":"A","type":"text"}}]}}}},"steps":[],"output":{{"tableId":"{name}","tableName":"T","startCell":{}}}}}"#,
-        to_json(&QueryStartCell {
+        to_json(&SheetCell {
             sheet_id,
             cell: start,
         })
@@ -86,7 +99,22 @@ fn query(name: &str, sheet_id: SheetId, start: CellPos) -> DocumentObject {
     DocumentObject::SavedQuery(from_json(&json).unwrap())
 }
 
-fn put_on(scope: &ObjectScope, object: DocumentObject) -> ObjectChange {
+pub(super) fn pivot(name: &str, cells: &SheetArea, start: &SheetCell) -> DocumentObject {
+    let column_count = cells.area.last().col.index() - cells.area.first().col.index() + 1;
+    let fields: Vec<_> = (0..column_count)
+        .map(|offset| format!(r#"{{"id":{offset},"source":{{"columnOffset":{offset}}}}}"#))
+        .collect();
+    let json = format!(
+        r#"{{"id":"{name}","name":"P","source":{{"cells":{}}},"startCell":{},"fields":[{}],"rows":[0],"columns":[],"values":[]}}"#,
+        to_json(cells),
+        to_json(start),
+        fields.join(",")
+    );
+
+    DocumentObject::Pivot(from_json(&json).unwrap())
+}
+
+pub(super) fn put_on(scope: &ObjectScope, object: DocumentObject) -> ObjectChange {
     ObjectChange::Put {
         scope: scope.clone(),
         object,
@@ -101,12 +129,16 @@ fn key(scope: &ObjectScope, object_type: ObjectType, name: &str) -> ObjectKey {
     }
 }
 
-fn changes(list: Vec<ObjectChange>) -> ObjectChanges {
-    ObjectChanges::new(list).unwrap()
+pub(super) fn changes(list: Vec<ObjectChange>) -> DocumentChanges {
+    ObjectChanges::new(list).unwrap().into()
+}
+
+fn refused<T>(refusal: ObjectRefusal) -> Result<T, DocumentRefusal> {
+    Err(DocumentRefusal::Object(refusal))
 }
 
 fn with(list: Vec<ObjectChange>) -> Document {
-    let mut document = Document::default();
+    let mut document = Document::with_sheets(&["s1", "s2"]);
     document.change(changes(list)).unwrap();
     document
 }
@@ -127,8 +159,9 @@ fn all(document: &Document) -> Vec<(ObjectScope, DocumentObject)> {
         ObjectType::Merge,
         ObjectType::ProtectedRange,
         ObjectType::SavedQuery,
+        ObjectType::Pivot,
     ];
-    let scopes = [on_sheet("s1"), on_sheet("s2")];
+    let scopes = [on_sheet("s1"), on_sheet("s2"), ObjectScope::Workbook];
 
     let in_scope = |scope: &ObjectScope| {
         let objects = types.map(|object_type| listed(document, scope, object_type));
@@ -178,7 +211,7 @@ fn a_cell_has_one_note() {
     let in_the_way = key(&sheet, ObjectType::Note, "n1");
     assert_eq!(
         document.change(second),
-        Err(ObjectRefusal::CellHasNote(in_the_way))
+        refused(ObjectRefusal::CellHasNote(in_the_way))
     );
     assert_eq!(all(&document), before);
 
@@ -197,7 +230,7 @@ fn a_merge_may_not_overlap_another_but_may_replace_itself() {
     let overlapping = merge("m2", area((1, 1), (2, 2)));
     let refusal = document.change(changes(vec![put_on(&sheet, overlapping.clone())]));
     let first = key(&sheet, ObjectType::Merge, "m1");
-    assert_eq!(refusal, Err(ObjectRefusal::OverlapsMerge(first)));
+    assert_eq!(refusal, refused(ObjectRefusal::OverlapsMerge(first)));
 
     let elsewhere = vec![put_on(&on_sheet("s2"), overlapping)];
     assert!(document.change(changes(elsewhere)).is_ok());
@@ -232,13 +265,13 @@ fn a_change_says_when_it_does_nothing() {
     let mut document = with(vec![put_on(&sheet, note("n1", cell(1, 1)))]);
 
     let same = changes(vec![put_on(&sheet, note("n1", cell(1, 1)))]);
-    assert_eq!(document.change(same), Ok(ObjectChanges::default()));
+    assert_eq!(document.change(same), Ok(DocumentChanges::default()));
 
     let missing = key(&sheet, ObjectType::Link, "n1");
     let removed = changes(vec![ObjectChange::Remove(missing.clone())]);
     assert_eq!(
         document.change(removed),
-        Err(ObjectRefusal::NotFound(missing))
+        refused(ObjectRefusal::NotFound(missing))
     );
 }
 
@@ -257,7 +290,7 @@ fn an_undo_that_a_newer_change_is_in_the_way_of_is_refused() {
     let in_the_way = key(&sheet, ObjectType::Merge, "m2");
     assert_eq!(
         document.change(undo),
-        Err(ObjectRefusal::OverlapsMerge(in_the_way))
+        refused(ObjectRefusal::OverlapsMerge(in_the_way))
     );
     assert_eq!(listed(&document, &sheet, ObjectType::Merge), [newer]);
 }
@@ -283,7 +316,9 @@ fn merges_put_together_are_refused_exactly_when_two_of_them_overlap() {
 
         let numbered = areas.iter().enumerate();
         let put = numbered.map(|(number, at)| put_on(&sheet, merge(&format!("m{number}"), *at)));
-        let refusal = Document::default().change(changes(put.collect())).err();
+        let refusal = Document::with_sheets(&["s1", "s2"])
+            .change(changes(put.collect()))
+            .err();
         assert_eq!(refusal.is_some(), overlaps, "round {round}: {areas:?}");
         refused_count += u32::from(overlaps);
     }
@@ -374,10 +409,10 @@ fn a_range_cut_in_two_across_sheets_is_one_again_when_its_cells_come_back() {
     assert_eq!(ranges(&document, &other), [resident]);
 }
 
-struct Random(u64);
+pub(crate) struct Random(pub(crate) u64);
 
 impl Random {
-    fn below(&mut self, limit: u32) -> u32 {
+    pub(crate) fn below(&mut self, limit: u32) -> u32 {
         self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
         let mut mixed = self.0;
         mixed = (mixed ^ (mixed >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
@@ -423,7 +458,7 @@ impl Random {
         }
     }
 
-    fn shift(&mut self) -> Shift {
+    pub(super) fn shift(&mut self) -> Shift {
         let axis = [Axis::Row, Axis::Column][usize::from(self.below(2) == 1)];
         let lines = Lines::new(axis, self.below(10), 1 + self.below(3)).unwrap();
         match self.below(6) {
@@ -485,7 +520,7 @@ fn undoing_a_move_restores_every_object() {
     let (mut refused_count, mut kept_count, mut across_count) = (0, 0, 0);
     let mut overlap_count = 0;
     for round in 0..4_000 {
-        let mut document = Document::default();
+        let mut document = Document::with_sheets(&["s1", "s2"]);
         for _ in 0..random.below(12) {
             let scope = ObjectScope::Sheet(random.sheet_id());
             let object = random.object();
@@ -500,7 +535,18 @@ fn undoing_a_move_restores_every_object() {
         let start = cell(random.below(12), random.below(8));
         let with_output = query("q", random.sheet_id(), start);
         let put_query = put_on(&ObjectScope::Workbook, with_output);
-        document.change(changes(vec![put_query])).unwrap();
+        let cells = SheetArea {
+            sheet_id: random.sheet_id(),
+            area: random.area(5),
+        };
+        let start_cell = SheetCell {
+            sheet_id: random.sheet_id(),
+            cell: cell(random.below(12), random.below(8)),
+        };
+        let put_pivot = put_on(&ObjectScope::Workbook, pivot("p", &cells, &start_cell));
+        document
+            .change(changes(vec![put_query, put_pivot]))
+            .unwrap();
 
         let before = all(&document);
 
@@ -514,22 +560,27 @@ fn undoing_a_move_restores_every_object() {
             _ => MovedCells::on_sheet(&sheet, random.shift()),
         };
 
-        let Ok(objects) = document.move_cells(&moved) else {
+        let Ok(outcome) = document.move_cells(&moved) else {
             assert_eq!(all(&document), before, "round {round}: {moved:?}");
             refused_count += 1;
             continue;
         };
 
-        assert!(rules::check(document.objects(), &objects.previous).is_ok());
+        assert!(rules::check(
+            document.objects(),
+            document.images(),
+            &outcome.previous_objects
+        )
+        .is_ok());
         assert!(document
             .objects()
             .all()
             .all(|(_, object)| areas_are_valid(object)));
-        kept_count += u32::from(!objects.not_restored_by_moving_back.is_empty());
+        kept_count += u32::from(!outcome.not_restored_by_moving_back.objects.is_empty());
 
         document.move_cells(&moved.reversed()).unwrap();
         document
-            .change(objects.not_restored_by_moving_back)
+            .change(outcome.not_restored_by_moving_back)
             .unwrap();
         assert_eq!(all(&document), before, "round {round}: {moved:?}");
     }

@@ -875,7 +875,7 @@ const REQUIRED_API_EXAMPLES: Readonly<Record<string, readonly string[]>> = {
     "Grid.sortBy",
     "Grid.filterBy",
     "Grid.undo",
-    "Grid.exportCsv",
+    "Grid.downloadCsv",
     "Grid.exportXlsx",
     "GridOptions",
     "GridConfig",

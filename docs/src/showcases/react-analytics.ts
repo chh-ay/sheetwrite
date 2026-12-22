@@ -16,7 +16,7 @@ import type {
  * entry, undo/redo, import/export, dataset reloads, renderer choice — flows
  * through this state, and grid resets reconcile back into it via `onReady`.
  */
-import { downloadBytes, fromCsv, parseCellInput, toCsv } from "@sheetwrite/core";
+import { openCsv, parseCellInput } from "@sheetwrite/core";
 import type { GridReadyEvent, GridReadyReason } from "@sheetwrite/core/adapter";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
@@ -471,23 +471,17 @@ export function useAnalyticsWorkbench(options: AnalyticsWorkbenchOptions = {}) {
   const export_csv = useCallback((): void => {
     const grid = grid_ref.current;
     if (!grid) return;
-    const sheet = grid.store.getWorkbook().sheets.find((entry) => entry.id === ANALYTICS_SHEET_ID);
-    if (!sheet) return;
     void run_csv(
-      () => {
-        // `grid.exportCsv` counts the viewport's presentation-padding columns
-        // against the default 1M-cell ceiling (100k rows × ~14 padded columns),
-        // so the workbench drives the same public codec with an explicit ceiling
-        // sized to the padded sheet width.
-        const csv = toCsv(sheet, grid.store, {
-          resourceLimits: { maxCells: (sheet.rowCount + 1) * sheet.columns.length },
+      async () => {
+        await grid.downloadCsv("analytics-pipeline.csv", {
+          sheet: ANALYTICS_SHEET_ID,
+          headerRow: workbook.sheets[0]?.columns.map((column) => column.header),
         });
-        downloadBytes(csv, "analytics-pipeline.csv", "text/csv;charset=utf-8");
         record("CSV export prepared · current view order");
       },
       (error) => `Cannot export CSV: ${String(error)}. Try again.`,
     );
-  }, [record, run_csv]);
+  }, [record, run_csv, workbook]);
 
   const export_xlsx = useCallback(async (): Promise<void> => {
     const grid = grid_ref.current;
@@ -503,8 +497,8 @@ export function useAnalyticsWorkbench(options: AnalyticsWorkbenchOptions = {}) {
   }, [record, run_xlsx]);
 
   /**
-   * CSV workflow entry point: parse with the shared core codec and overlay the
-   * parsed rows onto the top of the pipeline as ONE undoable commit.
+   * CSV workflow entry point: open the file and overlay the rows below its
+   * header onto the top of the pipeline as ONE undoable commit.
    */
   const import_csv = useCallback(
     async (file: File): Promise<void> => {
@@ -512,39 +506,39 @@ export function useAnalyticsWorkbench(options: AnalyticsWorkbenchOptions = {}) {
       if (!grid || read_only) return;
       await run_import(
         async () => {
-          const columns = workbook.sheets[0]?.columns ?? [];
-          const parsed = fromCsv(await file.text(), columns);
-          const rows = Math.min(parsed.rowCount, MAX_IMPORT_ROWS);
-          if (rows === 0) {
-            record(`${file.name}: no data rows found`);
-            return;
-          }
-          const patches: DocumentOp[] = [];
-          columns.forEach((column, col) => {
-            const values = parsed.columns[column.key];
-            if (!values) return;
-            for (let row = 0; row < rows; row++) {
-              const value = values[row];
-              if (value === null || value === undefined) continue;
-              patches.push({
-                op: "set",
-                addr: { sheet: ANALYTICS_SHEET_ID, row, col },
-                value: {
-                  kind: "literal",
-                  value: typeof value === "number" ? value : String(value),
-                },
-              });
+          const { workbook: opened } = await openCsv(file);
+          try {
+            const [sheet] = opened.getWorkbook().sheets;
+            const rows = Math.min((sheet?.rowCount ?? 1) - 1, MAX_IMPORT_ROWS);
+            if (!sheet || rows === 0) {
+              record(`${file.name}: no data rows found`);
+              return;
             }
-          });
-          grid.applyTransaction({ patches });
-          record(
-            `Imported ${rows.toLocaleString()} row${rows === 1 ? "" : "s"} from ${file.name} · one undoable commit`,
-          );
+            const columns = Math.min(sheet.columns.length, workbook.sheets[0]?.columns.length ?? 0);
+            const patches: DocumentOp[] = [];
+            for (let row = 0; row < rows; row++) {
+              for (let col = 0; col < columns; col++) {
+                const value = opened.getCell({ sheet: sheet.id, row: row + 1, col }).resolved;
+                if (value === null) continue;
+                patches.push({
+                  op: "set",
+                  addr: { sheet: ANALYTICS_SHEET_ID, row, col },
+                  value: { kind: "literal", value },
+                });
+              }
+            }
+            grid.applyTransaction({ patches });
+            record(
+              `Imported ${rows.toLocaleString()} row${rows === 1 ? "" : "s"} from ${file.name} · one undoable commit`,
+            );
+          } finally {
+            opened.dispose();
+          }
         },
         (error) => `Cannot import CSV: ${String(error)}. Check the file and try again.`,
       );
     },
-    [read_only, record, workbook, run_import],
+    [read_only, record, run_import, workbook],
   );
 
   const choose_renderer = useCallback((mode: RenderingMode): void => {

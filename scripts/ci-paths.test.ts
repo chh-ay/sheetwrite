@@ -2,9 +2,47 @@ import { describe, expect, it } from "bun:test";
 import { readdir, readFile } from "node:fs/promises";
 import { dirname, join, relative, resolve } from "node:path";
 
-import { requiresDocumentationBuild, requiresRustTests } from "./ci-paths.js";
+import {
+  type CargoPackage,
+  jobGroups,
+  jobOutputs,
+  lockedForWasm,
+  modulesOfCrates,
+  type RustLinks,
+  wasmModules,
+} from "./ci-paths.js";
 
 const ROOT = resolve(import.meta.dir, "..");
+
+const crate = (
+  folder: string,
+  dependencies: CargoPackage["dependencies"],
+  crate_type = "lib",
+): CargoPackage => ({
+  name: `sheetwrite-${folder}`,
+  manifest_path: `/repo/crates/${folder}/Cargo.toml`,
+  dependencies,
+  targets: [{ crate_types: [crate_type, "rlib"] }, { crate_types: ["bin"] }],
+});
+const on = (folder: string, kind: string | null = null) => ({ name: `sheetwrite-${folder}`, kind });
+
+/** The workspace's shape: three WASM modules, and two crates in none of them. */
+const CRATES = [
+  crate("wasm", [on("engine"), on("base"), { name: "serde", kind: null }], "cdylib"),
+  crate("history", [on("base")], "cdylib"),
+  crate("queries", [on("base")], "cdylib"),
+  crate("engine", [on("base"), on("tables", "build"), on("xlsx", "dev")]),
+  crate("tables", []),
+  crate("base", []),
+  crate("document", [on("base")]),
+  crate("xlsx", [on("base"), on("document")]),
+];
+const LINKS: RustLinks = { modules_of: modulesOfCrates(CRATES), lock_reaches_wasm: false };
+const RUST_ONLY = ["rust"];
+
+const picked = (paths: readonly string[], links: Partial<RustLinks> = {}): string[] =>
+  [...jobGroups(paths, { ...LINKS, ...links })].sort();
+const everything = picked([]);
 
 /** A file the crates compile in: `include_str!("…")` beside the source, or under the crate. */
 const INCLUDE =
@@ -31,40 +69,152 @@ async function included_paths(): Promise<string[]> {
   return included;
 }
 
-describe("documentation CI path classification", () => {
-  it("takes the expensive lane for mixed, unknown, and empty change sets", () => {
-    expect(requiresDocumentationBuild(["README.md", "docs/src/router.tsx"])).toBeTrue();
-    expect(requiresDocumentationBuild(["new-subsystem/config.json"])).toBeTrue();
-    expect(requiresDocumentationBuild([])).toBeTrue();
+describe("the jobs a change needs", () => {
+  it("runs everything for a path no rule knows, alone or beside known ones", () => {
+    for (const paths of [
+      [],
+      ["new-subsystem/config.json"],
+      ["crates/new-crate/src/lib.rs"],
+      ["crates/xlsx/src/lib.rs", "Cargo.toml"],
+      [".changeset/fix.md", ".github/workflows/ci.yml"],
+      ["scripts/workspace-tooling.ts"],
+    ])
+      expect([paths, picked(paths)]).toEqual([paths, everything]);
   });
 
-  it("skips the documentation build for Rust integration test changes only", () => {
-    expect(
-      requiresDocumentationBuild([
-        "crates/engine/tests/allocation.rs",
-        "crates/queries/tests/execution.rs",
-      ]),
-    ).toBeFalse();
-    expect(requiresDocumentationBuild(["crates/engine/src/tests/formulas_e2e.rs"])).toBeTrue();
+  it("runs only the Rust tests for a crate no package contains", () => {
+    expect(picked(["crates/xlsx/src/sheet.rs", "crates/document/src/lib.rs"])).toEqual(RUST_ONLY);
+    expect(picked(["crates/xlsx/src/sheet.rs", "Cargo.lock"])).toEqual(RUST_ONLY);
   });
-});
 
-describe("Rust CI path classification", () => {
-  it("skips the Rust tests only for paths outside the crates and their job", () => {
-    expect(
-      requiresRustTests(["docs/src/router.tsx", "packages/core/src/grid.ts", "README.md"]),
-    ).toBeFalse();
-    expect(requiresRustTests(["docs/src/router.tsx", "crates/engine/src/lib.rs"])).toBeTrue();
-    expect(requiresRustTests(["scripts/coverage.ts"])).toBeTrue();
-    expect(requiresRustTests(["Cargo.lock"])).toBeTrue();
-    expect(requiresRustTests(["new-subsystem/config.json"])).toBeTrue();
-    expect(requiresRustTests([])).toBeTrue();
+  it("runs the package's tests and every browser shard for a crate in a WASM module of its own", () => {
+    const jobs = ["browser", "rust", "size", "unit"];
+
+    expect(picked(["crates/history/src/lib.rs"])).toEqual(jobs);
+    expect(picked(["crates/queries/src/lib.rs"])).toEqual(jobs);
+    expect(picked(["crates/base/src/lib.rs"])).toEqual(jobs);
+  });
+
+  it("counts a crate as published once it becomes a WASM module, with all it links", () => {
+    const with_xlsx = CRATES.map((found) =>
+      found.name === "sheetwrite-xlsx" ? crate("xlsx", found.dependencies, "cdylib") : found,
+    );
+    const links = { modules_of: modulesOfCrates(with_xlsx) };
+
+    for (const path of ["crates/xlsx/src/lib.rs", "crates/document/src/lib.rs"])
+      expect([path, picked([path], links)]).toEqual([path, ["browser", "rust", "size", "unit"]]);
+  });
+
+  it("runs everything when a locked dependency of a WASM module changed", () => {
+    expect(picked(["Cargo.lock"], { lock_reaches_wasm: true })).toEqual(everything);
+  });
+
+  it("samples the browser tests for the engine, and runs all jobs for its exports", () => {
+    expect(picked(["crates/engine/src/lib.rs"])).toEqual([
+      "browser-sample",
+      "rust",
+      "size",
+      "unit",
+    ]);
+    expect(picked(["crates/wasm/src/lib.rs"])).toEqual(everything);
+  });
+
+  it("adds up the jobs of all paths", () => {
+    const both = picked(["crates/engine/src/lib.rs", "docs/src/router.tsx"]);
+
+    expect(both).toContain("rust");
+    expect(both).toContain("browser");
+    expect(both).toContain("sweep");
+    expect(both).not.toContain("consumers");
   });
 
   it("runs the Rust tests for every file outside the crates that they compile in", async () => {
     const included = (await included_paths()).filter((path) => !path.startsWith("crates/"));
 
     expect(included).toContain("packages/xlsx/src/model/dax-functions.ts");
-    for (const path of included) expect([path, requiresRustTests([path])]).toEqual([path, true]);
+    for (const path of included)
+      expect([path, picked([path]).includes("rust")]).toEqual([path, true]);
+  });
+});
+
+describe("the outputs", () => {
+  it("builds what the picked jobs open", () => {
+    expect(jobOutputs(new Set(["rust"]))).toMatchObject({ artifacts: "false", docs: "false" });
+    expect(jobOutputs(new Set(["unit"]))).toMatchObject({ artifacts: "true", docs: "false" });
+    expect(jobOutputs(new Set(["sweep"]))).toMatchObject({ artifacts: "true", docs: "true" });
+  });
+
+  it("names one shard for the sample and every shard for the whole suite", () => {
+    expect(jobOutputs(new Set(["browser-sample"]))).toMatchObject({
+      browser: "true",
+      browser_shards: "[1]",
+      docs: "true",
+    });
+    expect(jobOutputs(new Set(["browser-sample", "browser"]))).toMatchObject({
+      browser_shards: "[1,2,3,4,5,6]",
+      browser_total: "6",
+    });
+  });
+});
+
+describe("what the published WASM modules contain", () => {
+  it("follows normal and build dependencies, not those of tests", () => {
+    expect(LINKS.modules_of.get("tables")).toEqual(["sheetwrite-wasm"]);
+    expect(LINKS.modules_of.get("xlsx")).toEqual([]);
+    expect(LINKS.modules_of.get("base")).toEqual([
+      "sheetwrite-wasm",
+      "sheetwrite-history",
+      "sheetwrite-queries",
+    ]);
+  });
+
+  it("knows every crate that a package's build compiles as a WASM module", async () => {
+    const built = new Set<string>();
+    for (const folder of await readdir(join(ROOT, "packages"))) {
+      const manifest = await readFile(join(ROOT, "packages", folder, "package.json"), "utf8");
+      for (const [, name = ""] of manifest.matchAll(/\.\.\/\.\.\/crates\/([\w-]+)/gu))
+        built.add(name);
+    }
+
+    expect([...built].sort()).toEqual(["history", "queries", "wasm"]);
+    for (const name of built) {
+      const { lib } = Bun.TOML.parse(
+        await readFile(join(ROOT, "crates", name, "Cargo.toml"), "utf8"),
+      ) as { lib?: { "crate-type"?: string[] } };
+      const found = { ...crate(name, []), targets: [{ crate_types: lib?.["crate-type"] ?? [] }] };
+
+      expect(wasmModules([...CRATES.slice(0, 1), found])).toContain(`sheetwrite-${name}`);
+    }
+  });
+
+  it("sees a changed package in Cargo.lock only where the WASM reaches it", () => {
+    const lock = (serde: string, zip: string) => `
+[[package]]
+name = "sheetwrite-wasm"
+version = "0.0.0"
+dependencies = ["serde"]
+
+[[package]]
+name = "sheetwrite-xlsx"
+version = "0.0.0"
+dependencies = ["zip"]
+
+[[package]]
+name = "serde"
+version = "${serde}"
+
+[[package]]
+name = "zip"
+version = "${zip}"
+`;
+
+    const locked = (serde: string, zip: string, modules = ["sheetwrite-wasm"]) =>
+      lockedForWasm(lock(serde, zip), modules);
+
+    expect(locked("1.0.0", "2.0.0")).toBe(locked("1.0.0", "3.0.0"));
+    expect(locked("1.0.0", "2.0.0")).not.toBe(locked("1.0.1", "2.0.0"));
+
+    const both = ["sheetwrite-wasm", "sheetwrite-xlsx"];
+    expect(locked("1.0.0", "2.0.0", both)).not.toBe(locked("1.0.0", "3.0.0", both));
   });
 });
