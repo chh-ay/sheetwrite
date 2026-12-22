@@ -36,9 +36,7 @@ const WASM_TARGET = ["--target", "wasm32-unknown-unknown", "--lib"];
 /** The builds `bun run lint:rust` covers: native with tests, and the shipped WASM library. */
 const CLIPPY_RUNS: readonly { crate: CrateName; args: readonly string[] }[] = [
   { crate: "wasm", args: ["--all-targets"] },
-  { crate: "wasm", args: ["--all-targets", "--features", "analysis"] },
   { crate: "wasm", args: WASM_TARGET },
-  { crate: "wasm", args: [...WASM_TARGET, "--features", "analysis"] },
   { crate: "history", args: ["--all-targets"] },
   { crate: "history", args: WASM_TARGET },
   { crate: "queries", args: ["--all-targets"] },

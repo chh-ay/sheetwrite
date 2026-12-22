@@ -389,7 +389,6 @@ fn month_arithmetic_and_week_numbers_around_serial_0() {
 
 /// The NETWORKDAYS.INTL, WORKDAY.INTL, ISOWEEKNUM and DATEDIF examples,
 /// holidays, weekend masks, reversed dates, the 1900 leap day and errors.
-#[cfg(feature = "analysis")]
 #[test]
 fn calendar_functions() {
     assert_results_on(
@@ -435,7 +434,6 @@ fn calendar_functions() {
 /// The TEXTBEFORE, TEXTAFTER, FIXED, DOLLAR, VALUETOTEXT, ARRAYTOTEXT,
 /// TEXTSPLIT and REGEX examples, delimiter options, documented errors, and
 /// the regex-lite features the engine refuses.
-#[cfg(feature = "analysis")]
 #[expect(clippy::too_many_lines, reason = "one table of formula cases")]
 #[test]
 fn analysis_text_functions() {

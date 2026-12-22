@@ -72,7 +72,7 @@
     "test:coverage": "bun run test:coverage:ts && bun run test:coverage:rust",
     "lint": "oxlint && bun fmt --check && bun scripts/check-local-paths.ts && bun scripts/check-path-case.ts && bun scripts/check-fixture-specs.ts && bun scripts/check-css-tokens.ts && bun scripts/check-ts-file-size.ts && bun scripts/icon-sheet.ts --check && bun scripts/formula-signatures.ts --check && bun scripts/typescript-wasm-pin.ts --check",
     "icons:generate": "bun scripts/icon-sheet.ts",
-    "lint:rust": "bun run format:rust:check && bun scripts/rust-lint.ts",
+    "lint:rust": "bun run format:rust:check && bun scripts/check-crate-dependencies.ts && bun scripts/rust-lint.ts",
     "format": "bun fmt",
     "format:rust:check": "cargo fmt --manifest-path crates/engine/Cargo.toml --check && cargo fmt --manifest-path crates/history/Cargo.toml --check && cargo fmt --manifest-path crates/queries/Cargo.toml --check && cargo fmt --manifest-path crates/delimited/Cargo.toml --check",
     "test": "bun test"
@@ -100,6 +100,7 @@
   "overrides": {
     "launch-editor": "^2.14.2",
     "nanoid": "3.3.18",
+    "parse5": "^8.1.1",
     "postcss": "^8.5.18",
     "postcss-selector-parser": "^7.1.6",
     "seroval": "^1.6.11",

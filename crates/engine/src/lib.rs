@@ -39,13 +39,10 @@ mod calc;
 mod cell_move;
 mod cells;
 mod convert;
-#[cfg(feature = "analysis")]
 mod data_model;
-#[cfg(feature = "analysis")]
 mod dax;
 mod derived;
 mod eval;
-#[cfg(feature = "analysis")]
 mod families;
 mod files;
 mod float_text;
@@ -57,7 +54,6 @@ mod formula_xlsx;
 mod graph;
 mod memory;
 mod permute;
-#[cfg(feature = "analysis")]
 mod pivot;
 mod query;
 mod row_order;
@@ -68,7 +64,6 @@ mod slab_id;
 mod sort_text;
 mod sorting;
 mod spill;
-#[cfg(feature = "analysis")]
 mod stack;
 mod store;
 mod tables;
@@ -87,15 +82,12 @@ mod permute_tests;
 #[cfg(test)]
 mod tests;
 
-#[cfg(feature = "analysis")]
 pub use families::{set_resident_families, take_pending_families};
 pub use files::csv::{csv_used_size, CsvExport, CsvImport, CsvSheet};
 pub use formula_tokens::{check_formula_syntax, formula_tokens, FormulaSyntaxError};
 pub use formula_xlsx::{convert_xlsx_formulas, export_xlsx_formulas, xlsx_array_formulas};
 pub use query::distinct::DistinctColumn;
-#[cfg(feature = "analysis")]
 pub use stack::set_family_stack;
-#[cfg(feature = "analysis")]
 pub use store::pivots::{PivotFields, PivotOutput};
 pub use store::range_transfer::{RangeSnapshot, SourceSnapshot};
 pub use store::{CellOut, CellSnapshot, CellStore};
@@ -103,7 +95,6 @@ pub use window::WindowView;
 
 /// Names the engine accepts.
 /// @enginePublic The formula contract checks the engine's names against the function inventory.
-#[cfg(feature = "analysis")]
 #[wasm_bindgen::prelude::wasm_bindgen(
     js_name = functionNames,
     return_description = "Every name once, sorted."
