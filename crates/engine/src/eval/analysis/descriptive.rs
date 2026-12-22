@@ -152,7 +152,7 @@ fn calculate(function: Function, values: &FuncAccumulator) -> FormulaResult<f64>
         Function::STEYX => paired_fit(values)?.standard_error(),
         Function::FORECAST | Function::FORECAST_LINEAR => {
             require_arity(values, 3, 3)?;
-            let known = number_arg(values, 0, None)?;
+            let known = number_arg(values, 0, Some(0.0))?;
             let fit = Fit::from_pairs(
                 values.arg(2).unwrap_or_default(),
                 values.arg(1).unwrap_or_default(),
@@ -388,7 +388,23 @@ struct Fit {
 }
 
 impl Fit {
+    /// Excel looks at each argument of one value first, `ys` before `xs`,
+    /// then compares the sizes, and only then meets errors in the cells.
     fn from_pairs(xs: &[FuncValue], ys: &[FuncValue]) -> Result<Self, FormulaError> {
+        for cells in [ys, xs] {
+            match cells {
+                [FuncValue {
+                    value: Value::Blank,
+                    ..
+                }] => return Err(FormulaError::Value),
+                [FuncValue {
+                    value: Value::Error(error),
+                    ..
+                }] => return Err(*error),
+                _ => {}
+            }
+        }
+
         if xs.len() != ys.len() {
             return Err(FormulaError::Na);
         }
@@ -396,9 +412,9 @@ impl Fit {
         let mut sum_x = 0.0;
         let mut sum_y = 0.0;
         for (x_cell, y_cell) in xs.iter().zip(ys) {
-            match (&x_cell.value, &y_cell.value) {
+            match (&y_cell.value, &x_cell.value) {
                 (Value::Error(error), _) | (_, Value::Error(error)) => return Err(*error),
-                (Value::Number(x_value), Value::Number(y_value)) => {
+                (Value::Number(y_value), Value::Number(x_value)) => {
                     count += 1.0;
                     sum_x += x_value;
                     sum_y += y_value;

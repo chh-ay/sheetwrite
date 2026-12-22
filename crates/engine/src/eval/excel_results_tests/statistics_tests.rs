@@ -362,6 +362,43 @@ fn regression_matches_excel_to_the_last_digit() {
     );
 }
 
+/// Which error Excel shows: an argument of one value first, then different
+/// sizes, then an error in the cells. An omitted x is 0.
+#[test]
+fn regression_checks_values_then_sizes_then_cells() {
+    assert_results_on(
+        &[
+            &["1", "3", "3", "", "1"],
+            &["2", "7", "7", "", "2"],
+            &["3", "4", "4", "", "3"],
+            &["4", "8", "8", "", "4"],
+            &["5", "6", "=NOSUCHNAME", "", "=1/0"],
+            &["6", "9", "9", "", "6"],
+            &["7", "5", "5", "", "7"],
+            &["8", "11", "11", "", "8"],
+        ],
+        &[
+            ("=FORECAST.LINEAR(,B1:B8,A1:A8)", "3.4642857142857144"),
+            ("=FORECAST.LINEAR(NA(),1/0,A1:A8)", "#N/A"),
+            ("=FORECAST.LINEAR(1/0,D1,A1:A8)", "#DIV/0!"),
+            ("=FORECAST.LINEAR(9,D1,A1:A8)", "#VALUE!"),
+            ("=FORECAST.LINEAR(9,B1:B8,)", "#VALUE!"),
+            ("=FORECAST.LINEAR(9,C1:C7,A1:A8)", "#N/A"),
+            ("=FORECAST.LINEAR(9,C1:C8,1/0)", "#DIV/0!"),
+            ("=SLOPE(,1/0)", "#VALUE!"),
+            ("=SLOPE(1/0,)", "#DIV/0!"),
+            ("=RSQ(C1:C8,A1:A7)", "#N/A"),
+            ("=RSQ(C1:C8,A1:A8)", "#NAME?"),
+            ("=SLOPE(C1:C8,E1:E8)", "#NAME?"),
+            ("=SLOPE(E1:E8,C1:C8)", "#DIV/0!"),
+            // An array that fails as a whole is one error.
+            ("=FORECAST.LINEAR(NA(),MMULT(A1:A2,B1:B3),A1:A8)", "#N/A"),
+            ("=COUNT(MMULT(A1:A2,B1:B3),B1:B3)", "3"),
+            ("=STEYX(D1:D8,A1:A8)", "#DIV/0!"),
+        ],
+    );
+}
+
 /// The examples of SKEW to RANK.AVG, their domain and shape errors, and
 /// SLOPE and INTERCEPT skipping pairs that hold a non-number.
 #[test]

@@ -1289,6 +1289,14 @@ impl CellStore {
                             }
                             shape
                         }
+                        // The array failed as a whole, so it is one error. Cells that
+                        // aren't loaded yet still end the call.
+                        Some(Err(failure)) if keeps_errors && failure != FormulaError::Loading => {
+                            match values.push_scalar(Value::Error(failure)) {
+                                Ok(()) => Extent::CELL,
+                                Err(error) => break 'collect Err(error),
+                            }
+                        }
                         Some(Err(error)) => break 'collect Err(error),
                         None => {
                             let value = self.eval_ast(argument, sheet, pass, depth + 1);
