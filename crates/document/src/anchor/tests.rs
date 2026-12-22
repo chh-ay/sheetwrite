@@ -1,4 +1,4 @@
-use sheetwrite_base::{Area, Axis, CellPos, Col, Cut, LineShift, PartShift, Row, Shift};
+use sheetwrite_base::{Area, Axis, CellPos, Col, Cut, LineMove, LineShift, PartShift, Row, Shift};
 
 use super::{Anchor, AnchorAtCell, AnchorAtPosition, Corner, Size, Span};
 use crate::emu::Emu;
@@ -24,9 +24,10 @@ fn corner(name: &str) -> Corner {
     }
 }
 
+/// Two usual columns and nine usual rows.
 fn size() -> Size {
     Size {
-        width: Emu::new(1_905_000).unwrap(),
+        width: Emu::new(1_219_200).unwrap(),
         height: Emu::new(1_714_500).unwrap(),
     }
 }
@@ -71,9 +72,23 @@ fn area(name: &str) -> Area {
 }
 
 /// `delete rows A5:A14`, `insert columns F1:F1`, `delete up E5:H14`,
-/// `insert down E5:H14` or `cut E5:H14 E40`.
+/// `insert down E5:H14`, `cut E5:H14 E40` or `move rows A5:A14 A30`, which puts
+/// them before row 30.
 fn edit(text: &str) -> Shift {
     let words: Vec<&str> = text.split(' ').collect();
+    if let ["move", how, cells, before] = words.as_slice() {
+        let axis = if *how == "rows" {
+            Axis::Row
+        } else {
+            Axis::Column
+        };
+        let lines = area(cells).lines(axis);
+        let gap = Area::new(cell(before), cell(before)).lines(axis).first();
+        let is_down = gap > lines.first();
+        let to = gap - if is_down { lines.count() } else { 0 };
+
+        return Shift::Lines(LineShift::Move(LineMove::new(lines, to).unwrap()));
+    }
     if let ["cut", source, target] = words.as_slice() {
         return Shift::Cut(Cut::new(area(source), cell(target)).unwrap());
     }
@@ -146,6 +161,28 @@ fn follows_rows_and_columns_as_in_excel() {
     }
 }
 
+/// Recorded in Excel 16 with Insert Cut Cells, for a chart with each setting.
+#[test]
+fn follows_moved_rows_and_columns_as_in_excel() {
+    let cases = [
+        ("move rows A5:A14 A30", "E+20+ G+29+", "E+20+"),
+        ("move rows A5:A5 A30", "E+5 G+13+", "E+5"),
+        ("move rows A7:A8 A30", "E+5+ G+12+", "same"),
+        ("move rows A14:A14 A30", "E+5+ G+14", "same"),
+        ("move rows A10:A20 A40", "E+5+ G+10", "same"),
+        ("move rows A1:A7 A30", "E+1 G+7+", "E+1"),
+        ("move rows A30:A31 A8", "E+5+ G+16+", "same"),
+        ("move rows A2:A3 A20", "E+3+ G+12+", "E+3+"),
+        ("move columns G1:G1 K1", "E+5+ G14+", "same"),
+        ("move columns E1:G1 M1", "J+5+ L+14+", "J+5+"),
+    ];
+
+    for (text, span_after, cell_after) in cases {
+        assert_eq!(after(&span("E5+ G14+"), text), span_after, "{text}");
+        assert_eq!(after(&at_cell("E5+"), text), cell_after, "{text}");
+    }
+}
+
 #[test]
 fn follows_cells_deleted_or_inserted_with_a_shift_as_in_excel() {
     let cases = [
@@ -187,6 +224,14 @@ fn a_span_follows_a_cut_that_holds_its_last_corner_as_in_excel() {
 
     for (places, moved) in cases {
         assert_eq!(after(&span(places), "cut E5:H14 E40"), moved, "{places}");
+    }
+}
+
+#[test]
+fn an_object_with_its_own_size_follows_a_cut_when_it_ends_in_it() {
+    for (place, moved) in [("F5+", "F+40+"), ("F4+", "F+39+"), ("F6+", "same")] {
+        let cut = after(&at_cell(place), "cut E5:H14 E40");
+        assert_eq!(cut, moved, "{place}");
     }
 }
 

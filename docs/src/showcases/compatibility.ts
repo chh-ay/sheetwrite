@@ -414,7 +414,7 @@ export const COMPATIBILITY_FIXTURES: readonly CompatibilityFixture[] = [
     producer: SHEETWRITE_PRODUCER,
     license: "MIT",
     provenance: "Original clipboard and delimited-text security/round-trip vectors.",
-    expected: ["plain text", "HTML", "formulas", "styles", "injection neutralization"],
+    expected: ["plain text", "HTML", "formulas", "styles", "formula-like text"],
     expectedWarnings: [],
   },
   {
@@ -1002,7 +1002,7 @@ export const COMPATIBILITY_INVENTORY: readonly CompatibilityRecord[] = [
     status: "partial",
     resultMode: "flattened",
     semantics:
-      "Delimited export/import and HTML/plain clipboard paths preserve the declared scalar, formula, reference, and style subset with injection neutralization.",
+      "Delimited export/import and HTML/plain clipboard paths preserve the declared scalar, formula, reference, and style subset. Pasted formulas from elsewhere are stored as text.",
     divergence:
       "CSV/TSV cannot represent workbook structure, formulas with cached semantics, or rich OOXML features.",
     source: "https://www.rfc-editor.org/rfc/rfc4180",
@@ -1014,7 +1014,7 @@ export const COMPATIBILITY_INVENTORY: readonly CompatibilityRecord[] = [
     importBehavior:
       "Bounded delimited text becomes typed columnar data; over-limit input fails explicitly.",
     exportBehavior:
-      "Leading formula-like text is neutralized and only the selected/active rectangular data is emitted.",
+      "Only the selected/active rectangular data is emitted. Formula-like text is written as it is; CSV export puts `'` before it when `prefixFormulaLikeText` is set.",
     warningCode: null,
     lastVerifiedProtocolVersion: 3,
   },

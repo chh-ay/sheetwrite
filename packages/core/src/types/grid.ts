@@ -32,6 +32,7 @@ import type {
   Selection,
   SheetId,
 } from "./coordinates.js";
+import type { CsvExportOptions, CsvExportReport } from "./csv.js";
 import type {
   AggregateOp,
   ColumnarData,
@@ -169,6 +170,19 @@ export interface RowSelectionOptions {
    * commands on a filtered list act on its visible rows) or every row (`"all"`).
    */
   selectAll?: "visible" | "all";
+}
+
+/** The settings of the built-in date and time picker ({@link GridOptions.datePicker}). */
+export interface DatePickerOptions {
+  /**
+   * Shows the number of each week before its days; without it there are none.
+   * - `"iso"`: ISO 8601. Weeks start on Monday, also in the calendar, and
+   *   week 1 is the one with the year's first Thursday.
+   * - `"locale"`: the way of the column's locale. Weeks start on its first day,
+   *   and week 1 is the first with four days in the new year, or the one with
+   *   January 1, whichever its region uses.
+   */
+  weekNumbers?: "iso" | "locale";
 }
 
 /** The rows the row selection column has checked, after a change (`row-selection-change`). */
@@ -549,8 +563,11 @@ export interface GridActions {
   pasteVisibleRows(): void;
   /** Clear the selected cells' contents, keeping their formatting; does nothing when read-only. */
   clearContents(): void;
-  /** Download the active sheet as CSV. Never throws; a failure emits `export-error`. */
-  exportCsv(filename?: string): void;
+  /**
+   * Download the active sheet as CSV. Resolves when the download starts and never
+   * rejects; a failure emits `export-error`.
+   */
+  downloadCsv(filename?: string): Promise<void>;
   /**
    * Download the active sheet as XLSX. Resolves when the download starts and never
    * rejects; a failure emits `export-error`.
@@ -564,6 +581,13 @@ export interface GridActions {
    * nothing on a read-only grid.
    */
   editNote(): void;
+  /**
+   * Excel's Insert Function (Shift+F3): ask for a function, then for its
+   * arguments in a side panel, where a click on cells fills the argument in
+   * use. In a call it goes straight to that call's arguments. Does nothing on
+   * a read-only grid.
+   */
+  insertFunction(): void;
   /**
    * Remove the focus cell's note as one undoable step. Does nothing when it has
    * none. Does nothing on a read-only grid.
@@ -641,7 +665,7 @@ export type ToolbarActionName =
   | "sortAsc"
   | "sortDesc"
   | "filter"
-  | "exportCsv"
+  | "downloadCsv"
   | "exportXlsx"
   | "importXlsx"
   | "versionHistory"
@@ -810,7 +834,7 @@ export type ContextMenuActionName =
   | "sortDescending"
   | "sortViewAscending"
   | "sortViewDescending"
-  | "exportCsv"
+  | "downloadCsv"
   | "exportXlsx"
   | "editNote"
   | "deleteNote"
@@ -862,6 +886,7 @@ export type KeyboardAction =
   | "replace"
   | "clearContents"
   | "editNote"
+  | "insertFunction"
   | "bold"
   | "italic"
   | "underline"
@@ -1129,8 +1154,13 @@ export type SheetwriteAddonSettings = Readonly<Record<string, unknown>>;
  * @see GridConfig
  */
 export interface GridOptions {
-  /** Live workbook schema adopted by the store and updated by document operations. */
-  workbook: Workbook;
+  /**
+   * The workbook to show: its schema, or a store, such as the one `openCsv`
+   * returns. The grid makes its own store for a schema, which it adopts and
+   * updates. A store stays yours: `data` and `datasourceStorage` don't apply,
+   * and you call its `dispose()` after the grid's `destroy()`.
+   */
+  workbook: Workbook | Store;
   /** Eager column-major values loaded into `workbook.activeSheet`; use instead of `datasource`. */
   data?: ColumnarData;
   /** Lazy row provider requested for visible windows; use instead of eager `data`. */
@@ -1207,10 +1237,11 @@ export interface GridOptions {
    * The date and time picker of cells formatted as a date or time (default
    * true). It opens under the cell editor on F2, a double-click or a tap,
    * and on Alt+Down while typing; typed entry works as without it. `false`
-   * turns it off; a {@link CellEditor} edits those cells in its place. A
-   * column's own `editor`, a formula and a list rule keep their edit.
+   * turns it off; {@link DatePickerOptions} add week numbers to it; a
+   * {@link CellEditor} edits those cells in its place. A column's own
+   * `editor`, a formula and a list rule keep their edit.
    */
-  datePicker?: boolean | CellEditor;
+  datePicker?: boolean | DatePickerOptions | CellEditor;
   /**
    * Extra row and visible-column positions painted on each viewport edge.
    * Defaults to 6; use 0 to disable the buffer.
@@ -1878,18 +1909,21 @@ export interface Grid extends Disposable {
   /** Redo the last undone change. */
   redo(): void;
   /**
-   * Download the active sheet as CSV.
+   * Download the active sheet as CSV, as `exportCsv` writes it. A data grid
+   * writes its columns' names as the first row, unless `headerRow` says otherwise.
    *
    * @example
    * ```ts
    * import type { Grid } from "@sheetwrite/core";
    *
-   * function downloadCsv(grid: Grid) {
-   *   grid.exportCsv("sales.csv");
+   * async function downloadCsv(grid: Grid) {
+   *   const { dataRowCount, omittedByView } = await grid.downloadCsv("sales.csv");
+   *   console.log(`${dataRowCount} rows written, ${omittedByView.rowCount} hidden ones left out`);
    * }
    * ```
+   * @see CsvExportOptions
    */
-  exportCsv(filename: string): void;
+  downloadCsv(filename: string, options?: CsvExportOptions): Promise<CsvExportReport>;
   /**
    * Download the active sheet through the installed XLSX add-on.
    *

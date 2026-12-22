@@ -7,15 +7,16 @@ import "@sheetwrite/core/shell.css";
 import { errorText } from "@docs/lib/errors.js";
 import { observeSiteTheme } from "@docs/lib/site-theme.js";
 import {
-  type Column,
-  type ColumnarData,
   createGrid,
   createGridFromSnapshot,
+  type CsvReadReport,
   downloadBytes,
-  fromCsv,
   type Grid,
   type GridOptions,
   initSheetwrite,
+  openCsv,
+  type Problem,
+  type SheetwriteStore,
   type Theme,
   type WorkbookSnapshot,
 } from "@sheetwrite/core";
@@ -43,7 +44,6 @@ import {
   expectRejection,
   exportWorkbook,
   fetchFixtureBytes,
-  importDelimitedText,
   importWorkbook,
   INTEROP_ANALYSIS_SHEET,
   INTEROP_ASSUMPTIONS_SHEET,
@@ -90,7 +90,15 @@ const CANVAS_THEME: Partial<Theme> = { rowHeight: 36 };
 
 type WorkbenchSource =
   | { kind: "snapshot"; label: string; snapshot: WorkbookSnapshot }
-  | { kind: "columnar"; label: string; columns: Column[]; data: ColumnarData };
+  /** A CSV or TSV file; the mount owns its workbook. */
+  | { kind: "csv"; label: string; workbook: SheetwriteStore };
+
+interface MountedCsv {
+  readonly report: CsvReadReport;
+  readonly problems: readonly Problem[];
+  readonly rows: number;
+  readonly ms: number;
+}
 
 function describe_error(error: unknown): string {
   return error instanceof Error ? `${error.name}: ${error.message}` : String(error);
@@ -165,10 +173,10 @@ export interface InteropEngine {
   handleFixtureLoad(fixture: InteropFixture): Promise<void>;
   /** Every hostile package, the aborted signal and both cell ceilings, in order. */
   runAllAttacks(): Promise<void>;
-  handleCsvExport(): void;
-  handleCsvDownload(): void;
-  handleTsvExport(): void;
-  handlePasteImport(text: string): void;
+  handleCsvExport(): Promise<void>;
+  handleCsvDownload(): Promise<void>;
+  handleTsvExport(): Promise<void>;
+  handlePasteImport(text: string): Promise<void>;
   /** The formula-injection probe: a literal formula-like text cell in the grid. */
   loadInjectionProbe(): void;
   resetWorkbench(): void;
@@ -231,22 +239,10 @@ export function createInteropEngine(hosts: InteropHosts): InteropEngine {
         mounted =
           source.kind === "snapshot"
             ? createGridFromSnapshot(hosts.grid, source.snapshot, base)
-            : createGrid(hosts.grid, {
-                workbook: {
-                  activeSheet: "imported",
-                  sheets: [
-                    {
-                      id: "imported",
-                      name: "Imported",
-                      rowCount: source.data.rowCount,
-                      columns: source.columns,
-                    },
-                  ],
-                },
-                data: source.data,
-                ...base,
-              });
+            : createGrid(hosts.grid, { workbook: source.workbook, ...base });
         const live = mounted;
+        // The first row of the file holds the names of its columns.
+        if (source.kind === "csv") live.setFrozen(1);
         live.setSelection({
           kind: "cell",
           addr: { sheet: live.getActiveSheet(), row: 0, col: 0 },
@@ -298,7 +294,24 @@ export function createInteropEngine(hosts: InteropHosts): InteropEngine {
         delete window.__sheetwriteInteropGrid;
       }
       mounted?.destroy();
+      if (source.kind === "csv") source.workbook.dispose();
     };
+  };
+
+  /** Opens CSV or TSV in the grid and says how it was read. */
+  const mount_csv = async (
+    source: File | string,
+    label: (report: CsvReadReport, rows: number) => string,
+  ): Promise<MountedCsv> => {
+    await initSheetwrite();
+    const started = performance.now();
+    const { workbook, readReport: report, problems } = await openCsv(source);
+    const ms = performance.now() - started;
+    // The first row holds the names.
+    const rows = (workbook.getWorkbook().sheets[0]?.rowCount ?? 1) - 1;
+    if (disposed) workbook.dispose();
+    else mount({ kind: "csv", label: label(report, rows), workbook });
+    return { report, problems, rows, ms };
   };
 
   // Verify fixture provenance in-browser: hash committed bytes, compare to the manifest.
@@ -391,30 +404,24 @@ export function createInteropEngine(hosts: InteropHosts): InteropEngine {
     },
     async handleFile(file) {
       if (!file) return;
-      if (!/\.(xlsx|csv)$/iu.test(file.name)) {
-        setStatus("Choose an .xlsx or .csv file. The live workbook has not changed.");
+      if (!/\.(xlsx|csv|tsv)$/iu.test(file.name)) {
+        setStatus("Choose an .xlsx, .csv or .tsv file. The live workbook has not changed.");
         return;
       }
       setStatus(`Importing ${file.name}…`);
       const started = performance.now();
       try {
-        if (/\.csv$/iu.test(file.name)) {
-          const imported = importDelimitedText(await file.text());
-          setWarningLog({ operation: `CSV import of ${file.name}`, warnings: [] });
-          mount({
-            kind: "columnar",
-            label: file.name,
-            columns: imported.columns,
-            data: imported.data,
-          });
+        if (/\.[ct]sv$/iu.test(file.name)) {
+          const opened = await mount_csv(file, () => file.name);
+          setWarningLog(null);
           setFileReport({
             name: file.name,
             bytes: file.size,
-            ms: performance.now() - started,
+            ms: opened.ms,
             sheets: 1,
-            cells: imported.data.rowCount * imported.columns.length,
+            cells: (opened.rows + 1) * opened.report.columns.length,
             formulas: 0,
-            warnings: 0,
+            warnings: opened.problems.length,
           });
         } else {
           const outcome = await importWorkbook(await file.arrayBuffer());
@@ -446,27 +453,15 @@ export function createInteropEngine(hosts: InteropHosts): InteropEngine {
       setStatus("Generating a sales CSV in this browser…");
       await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
       try {
-        const generated = createBulkSalesCsv();
-        const bytes = new TextEncoder().encode(generated.text).byteLength;
-        const started = performance.now();
-        const data = fromCsv(generated.text, generated.columns, {
-          resourceLimits: { maxCells: (BULK_SALES_ROWS + 1) * generated.columns.length },
-        });
-        setBulkReport({
-          rows: data.rowCount,
-          columns: generated.columns.length,
-          ms: performance.now() - started,
-          bytes,
-        });
+        const file = new File([createBulkSalesCsv()], "sales-ledger.csv", { type: "text/csv" });
+        const { rows, report, ms } = await mount_csv(
+          file,
+          () => `Generated sales ledger · ${BULK_SALES_ROWS.toLocaleString("en")} orders`,
+        );
+        setBulkReport({ rows, columns: report.columns.length, ms, bytes: file.size });
         setRoundTrip(null);
         setFileReport(null);
         setWarningLog(null);
-        mount({
-          kind: "columnar",
-          label: "Generated sales ledger · 200,000 orders",
-          columns: generated.columns,
-          data,
-        });
       } catch (error) {
         setStatus(`Generated CSV import failed — ${describe_error(error)}`);
         throw new Error("Cannot import the generated CSV.", { cause: error });
@@ -528,57 +523,56 @@ export function createInteropEngine(hosts: InteropHosts): InteropEngine {
         setAbortReport(await abortedImport(bytes));
         setCellCapReport(await expectRejection(bytes, { maxCells: 8 }));
       }
-      setCsvCapReport(delimitedCeilingDemo());
+      setCsvCapReport(await delimitedCeilingDemo());
       setAttacksRunAt(Date.now());
       setStatus("Attack run finished — every input must show a typed rejection.");
     },
-    handleCsvExport() {
+    async handleCsvExport() {
       if (!grid) return;
       try {
-        setCsvPreview(csvOfActiveSheet(grid));
+        setCsvPreview(await csvOfActiveSheet(grid));
         setStatus("Active sheet exported to CSV through the hardened text path.");
       } catch (error) {
         setStatus(`CSV export failed — ${describe_error(error)}`);
         throw new Error("Cannot export CSV.", { cause: error });
       }
     },
-    handleCsvDownload() {
+    async handleCsvDownload() {
       if (!grid) return;
       try {
-        downloadBytes(csvOfActiveSheet(grid), "sheetwrite-interoperability.csv", "text/csv");
+        await grid.downloadCsv("sheetwrite-interoperability.csv", { prefixFormulaLikeText: true });
       } catch (error) {
         setStatus(`CSV download failed — ${describe_error(error)}`);
         throw new Error("Cannot download CSV.", { cause: error });
       }
     },
-    handleTsvExport() {
+    async handleTsvExport() {
       if (!grid) return;
       try {
-        const tsv = tsvOfSelection(grid);
+        const tsv = await tsvOfSelection(grid);
         setTsvPreview(tsv);
         setStatus(
           tsv === null
             ? "Select a cell or range in the grid first, then export the selection."
-            : "Selection exported as clipboard-format TSV.",
+            : "Selection exported as TSV.",
         );
       } catch (error) {
         setStatus(`TSV export failed — ${describe_error(error)}`);
         throw new Error("Cannot export TSV.", { cause: error });
       }
     },
-    handlePasteImport(text) {
+    async handlePasteImport(text) {
       setPasteError(null);
       try {
-        const imported = importDelimitedText(text);
+        if (text.trim() === "")
+          throw new Error("Enter a row of names and at least one row below it.");
+        await mount_csv(
+          text,
+          ({ delimiter }, rows) => `Pasted ${delimiter === "\t" ? "TSV" : "CSV"} (${rows} rows)`,
+        );
         setRoundTrip(null);
         setWarningLog(null);
         setFixtureLoad(null);
-        mount({
-          kind: "columnar",
-          label: `Pasted ${imported.delimiter === "\t" ? "TSV" : "CSV"} (${imported.rows} rows)`,
-          columns: imported.columns,
-          data: imported.data,
-        });
       } catch (error) {
         setPasteError(errorText(error));
         throw new Error("Cannot import the pasted text.", { cause: error });

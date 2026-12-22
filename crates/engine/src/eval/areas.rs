@@ -316,6 +316,7 @@ impl CellStore {
             | Ast::Neg(..)
             | Ast::Pos(..)
             | Ast::Percent(..)
+            | Ast::Chain(..)
             | Ast::LetSlot { .. }
             | Ast::LetName { .. }
             | Ast::Array { .. } => vec![Err(FormulaError::Value)],
@@ -435,6 +436,7 @@ impl CellStore {
             | Ast::Neg(..)
             | Ast::Pos(..)
             | Ast::Percent(..)
+            | Ast::Chain(..)
             | Ast::LetSlot { .. }
             | Ast::LetName { .. }
             | Ast::Array { .. } => return Err(FormulaError::Ref),

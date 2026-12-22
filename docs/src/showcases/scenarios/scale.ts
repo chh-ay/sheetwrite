@@ -19,7 +19,7 @@ import type {
   Theme,
   Workbook,
 } from "@sheetwrite/core";
-import { IncompleteDataError, SheetwriteStore, toCsv } from "@sheetwrite/core";
+import { exportCsv, IncompleteDataError, SheetwriteStore } from "@sheetwrite/core";
 
 import interactionResults from "../../../../bench/results/interaction-results.json";
 import pagedResults from "../../../../bench/results/paged-results.json";
@@ -396,11 +396,9 @@ export type FullExportAttempt =
  * sheet throws a typed `IncompleteDataError` instead of silently emitting
  * holes. This runs the real CSV export against the live store.
  */
-export function attemptFullCsvExport(grid: Grid, sheet: SheetId): FullExportAttempt {
-  const schema = grid.store.getWorkbook().sheets.find((candidate) => candidate.id === sheet);
-  if (!schema) throw new Error("Sheetwrite grid lost its scale sheet");
+export async function attemptFullCsvExport(grid: Grid, sheet: SheetId): Promise<FullExportAttempt> {
   try {
-    const csv = toCsv(schema, grid.store);
+    const csv = await exportCsv(grid.store, { sheet }).readAllText();
     return { ok: true, bytes: new TextEncoder().encode(csv).byteLength };
   } catch (error) {
     if (error instanceof IncompleteDataError) {

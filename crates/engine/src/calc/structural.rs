@@ -1,6 +1,7 @@
 //! Rewriting references when rows or columns are inserted, removed or moved.
 
 use super::*;
+use crate::convert::u16_from_u32;
 use sheetwrite_base::{Axis, LineShift, Lines};
 
 /// `count` rows, or columns, from `first`; `None` for none and for lines that
@@ -165,6 +166,11 @@ impl Along<'_> {
 
 impl StructuralEdit for AxisEdit {
     fn follow(&self, node: &mut Ast, lost: &mut LostReferences) -> bool {
+        if let Ast::Structured(reference) = node {
+            let before = *reference;
+            return before.sheet == self.edited_sheet && self.follow_table_ref(node, before, lost);
+        }
+
         let Some(along) = self.along(node) else {
             return false;
         };
@@ -236,14 +242,27 @@ impl AxisEdit {
             Ast::AbsRange(sheet, r0, c0, r1, c1, _) if sheet.handle == self.edited_sheet => {
                 Some(Along::Span(pick(axis, r0, c0), pick(axis, r1, c1)))
             }
-            Ast::Structured(reference) if reference.sheet == self.edited_sheet => {
-                Some(match axis {
-                    Axis::Row => Along::Span(&mut reference.row_start, &mut reference.row_end),
-                    Axis::Column => Along::Index(&mut reference.column),
-                })
-            }
             _ => None,
         }
+    }
+
+    /// Follows the edit in `node`, the table reference `before`.
+    fn follow_table_ref(
+        &self,
+        node: &mut Ast,
+        before: StructuredRef,
+        lost: &mut LostReferences,
+    ) -> bool {
+        let after = carried_table_ref(self.shift, before);
+        let restored =
+            after.and_then(|reference| carried_table_ref(self.shift.reversed(), reference));
+
+        if restored != Some(before) {
+            lost.keep(node);
+        }
+
+        *node = after.map_or(Ast::InvalidRef, Ast::Structured);
+        after != Some(before)
     }
 
     /// Where a reference that an insert or removal shifts as a whole, or leaves
@@ -266,6 +285,41 @@ impl AxisEdit {
         }
         self.shift.carry(lines).filter(|after| after.last() < end)
     }
+}
+
+/// `reference` with its cells moved by `shift`; `None` when the edit removes
+/// them. The cells follow the table, whose own edit binds the reference again
+/// when its columns changed.
+fn carried_table_ref(shift: LineShift, mut reference: StructuredRef) -> Option<StructuredRef> {
+    match shift.axis() {
+        Axis::Row if reference.rows.count == 0 => {}
+        Axis::Row => {
+            let RowSpan { first, count } = reference.rows;
+            let rows = shift.carry(Lines::new(Axis::Row, first, count)?)?;
+            reference.rows = RowSpan::through(rows.first(), rows.last());
+        }
+        Axis::Column => {
+            let start = u32::from(reference.col_start);
+            let end = u32::from(reference.col_end);
+
+            let (first, last) = match reference.columns() {
+                TableColumns::Whole => {
+                    let columns = shift.carry(Lines::between(Axis::Column, start, end)?)?;
+                    (columns.first(), columns.last())
+                }
+                // The reference names its end columns, so unlike a range it
+                // is lost with either of them.
+                TableColumns::One(_) | TableColumns::Span(..) => {
+                    (shift.carry_line(start)?, shift.carry_line(end)?)
+                }
+            };
+
+            reference.col_start = u16_from_u32(first);
+            reference.col_end = u16_from_u32(last);
+        }
+    }
+
+    Some(reference)
 }
 
 const fn pick<'a>(axis: Axis, row: &'a mut u32, column: &'a mut u32) -> &'a mut u32 {

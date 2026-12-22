@@ -26,10 +26,12 @@ const shape_exceptions_path = resolve(root, "scripts/rust-shape-exceptions.json"
 
 const CRATES = {
   base: "crates/base",
+  "command-line": "crates/command-line",
   document: "crates/document",
   engine: "crates/engine",
   history: "crates/history",
   queries: "crates/queries",
+  delimited: "crates/delimited",
   wasm: "crates/wasm",
   xlsx: "crates/xlsx",
 } as const;
@@ -41,6 +43,8 @@ const WASM_TARGET = ["--target", "wasm32-unknown-unknown", "--lib"];
 const CLIPPY_RUNS: readonly { crate: CrateName; args: readonly string[] }[] = [
   { crate: "base", args: ["--all-targets"] },
   { crate: "base", args: WASM_TARGET },
+  // A native program, so there is no WASM build of it.
+  { crate: "command-line", args: ["--all-targets"] },
   { crate: "document", args: ["--all-targets"] },
   { crate: "document", args: WASM_TARGET },
   { crate: "engine", args: ["--all-targets"] },
@@ -49,6 +53,8 @@ const CLIPPY_RUNS: readonly { crate: CrateName; args: readonly string[] }[] = [
   { crate: "history", args: WASM_TARGET },
   { crate: "queries", args: ["--all-targets"] },
   { crate: "queries", args: WASM_TARGET },
+  { crate: "delimited", args: ["--all-targets"] },
+  { crate: "delimited", args: WASM_TARGET },
   { crate: "wasm", args: WASM_TARGET },
   { crate: "xlsx", args: ["--all-targets"] },
   { crate: "xlsx", args: WASM_TARGET },

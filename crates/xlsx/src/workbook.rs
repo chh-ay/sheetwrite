@@ -14,6 +14,7 @@ use crate::package::PackageReader;
 use crate::problem::{Problem, Problems};
 use crate::shared_strings::SharedStrings;
 use crate::sheet::{Shared, SheetReader};
+use crate::skipped::{Skipped, SkippedList};
 use crate::spreadsheet::{check_root, relationship_id};
 use crate::styles::{Palette, Styles};
 use crate::tables::Table;
@@ -42,6 +43,7 @@ pub struct WorkbookReader<F> {
     tables: Vec<Table>,
     linked_workbooks: Vec<Option<LinkedWorkbook>>,
     problems: Problems,
+    skipped: SkippedList,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -69,14 +71,32 @@ impl<F: Read + Seek> WorkbookReader<F> {
         let relationships = package.relationships(&main_part)?;
 
         let mut xml = package.xml(&main_part)?;
-        let listed = Listed::read(&mut xml, &relationships)?;
+        let mut listed = Listed::read(&mut xml, &relationships)?;
 
-        let strings = match related_part(&relationships, "sharedStrings") {
+        let strings_part = related_part(&relationships, "sharedStrings");
+        let styles_part = related_part(&relationships, "styles");
+        let sheet_parts = listed
+            .sheets
+            .iter()
+            .filter_map(|sheet| sheet.part.as_deref());
+        let read_parts: FxHashSet<String> = sheet_parts
+            .chain(strings_part)
+            .chain(styles_part)
+            .chain([main_part.as_str()])
+            .map(str::to_ascii_lowercase)
+            .collect();
+        for name in package.part_names() {
+            if !read_parts.contains(&name.to_ascii_lowercase()) {
+                listed.skipped.add_part(name);
+            }
+        }
+
+        let strings = match strings_part {
             Some(part) => SharedStrings::read(package.xml(part)?)?,
             None => SharedStrings::default(),
         };
 
-        let styles = match related_part(&relationships, "styles") {
+        let styles = match styles_part {
             Some(part) => {
                 let palette = Palette::read(package.xml(part)?)?;
                 Styles::read(package.xml(part)?, &palette)?
@@ -103,6 +123,7 @@ impl<F: Read + Seek> WorkbookReader<F> {
             tables,
             linked_workbooks,
             problems,
+            skipped: listed.skipped,
         })
     }
 
@@ -152,6 +173,11 @@ impl<F: Read + Seek> WorkbookReader<F> {
     /// to. What is unset stays as the cell has it.
     pub fn format_changes(&self) -> &[Style] {
         self.styles.changes()
+    }
+
+    /// What the file holds besides its sheets and nothing reads. Each sheet has its own list.
+    pub fn skipped(&self) -> &[Skipped] {
+        self.skipped.as_slice()
     }
 
     /// Reads the cells of the sheet at `index` of [`Self::sheets`]. `None` if it has no cells.
@@ -213,6 +239,7 @@ struct Listed {
     /// The parts of the linked workbooks.
     links: Vec<String>,
     problems: Problems,
+    skipped: SkippedList,
 }
 
 impl Listed {
@@ -225,7 +252,10 @@ impl Listed {
         loop {
             match xml.next_token()? {
                 Token::Start(tag) => match tag.local_name() {
-                    b"workbookPr" => listed.date_system = DateSystem::parse(tag),
+                    b"workbookPr" => {
+                        listed.date_system = DateSystem::parse(tag);
+                        listed.skipped.add_date_system(listed.date_system);
+                    }
                     b"sheet" => {
                         let sheet = Sheet::parse(tag, &mut unlisted);
                         listed
@@ -242,7 +272,10 @@ impl Listed {
                         names.read(defined, xml)?;
                     }
                     b"sheets" | b"externalReferences" | b"definedNames" => {}
-                    _ => xml.skip_element()?,
+                    _ => {
+                        let rest = listed.skipped.add_workbook_element(tag);
+                        listed.skipped.skip(rest, xml)?;
+                    }
                 },
                 Token::Finish => {
                     let finished = names.finish(listed.sheets.len());

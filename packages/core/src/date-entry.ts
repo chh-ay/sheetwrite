@@ -1,6 +1,6 @@
 import { numberFormatDateKind } from "./number-format-kind.js";
 import type { CellFormat, Column } from "./types/cell.js";
-import type { CellEditor } from "./types/grid.js";
+import type { CellEditor, DatePickerOptions } from "./types/grid.js";
 
 /**
  * What the date picker edits for a cell: a day (`date`), a day and a time
@@ -16,6 +16,8 @@ export interface DateEntry {
   readonly seconds: boolean;
   /** The format shows `AM/PM` or `A/P`, so the time row has a 12-hour clock. */
   readonly twelveHour: boolean;
+  /** `DatePickerOptions.weekNumbers`. */
+  readonly weekNumbers?: DatePickerOptions["weekNumbers"];
 }
 
 /** A date cell's editing: the built-in picker's entry, or the host's replacement editor. */
@@ -57,12 +59,12 @@ function date_entry_of(
 
 /**
  * How an edit of a date or time cell opens, by `GridOptions.datePicker`
- * (`option`): with the built-in picker (`true`), with the host's editor in
- * its place, or as a plain text edit (`false`). A formula, a list or
+ * (`option`): with the built-in picker (`true` or its settings), with the
+ * host's editor in its place, or as a plain text edit (`false`). A formula, a list or
  * checkbox rule and a column's own editor keep their edit, so they get none.
  */
 export function datePickerChoice(
-  option: boolean | CellEditor,
+  option: boolean | DatePickerOptions | CellEditor,
   column: Column,
   format: string | undefined,
   plain: boolean,
@@ -70,5 +72,7 @@ export function datePickerChoice(
   if (option === false || !plain || column.editor !== undefined) return null;
   const entry = date_entry_of(column.type, format, column.numberLocale);
   if (entry === null) return null;
-  return option === true ? { entry, editor: undefined } : { entry: undefined, editor: option };
+  if (option === true) return { entry, editor: undefined };
+  if ("mount" in option) return { entry: undefined, editor: option };
+  return { entry: { ...entry, weekNumbers: option.weekNumbers }, editor: undefined };
 }

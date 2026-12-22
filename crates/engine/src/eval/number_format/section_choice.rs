@@ -42,10 +42,11 @@ pub(super) fn section_for(number: f64, code: &str) -> Choice<'_> {
 /// What a code with a condition, such as `[>=100]`, chooses for `number`;
 /// `None` when no section has a condition. Of the first two sections, the
 /// first whose condition `number` meets wins; a first section without one
-/// takes the numbers above zero. Otherwise the second wins when it has no
-/// condition, and the third when both have. A section that only negative
-/// numbers meet shows the magnitude, as the negative section does; the others
-/// keep the sign.
+/// takes the numbers above zero. Otherwise a second section without a
+/// condition takes the negative numbers, and all others when it is the last.
+/// The third takes the rest. A section that only negative numbers meet shows
+/// the magnitude, as the negative section does, and so does a second one after
+/// a condition that parts the numbers at zero or below; the others keep the sign.
 fn conditional_section<'a>(parts: &[&'a str], number: f64) -> Option<Choice<'a>> {
     if !parts.iter().any(|part| section_condition(part).is_some()) {
         return None;
@@ -71,12 +72,22 @@ fn conditional_section<'a>(parts: &[&'a str], number: f64) -> Option<Choice<'a>>
         }
     }
 
-    let (other_part, otherwise) = match (first, second) {
-        (_, Some(_)) => (parts.get(2).copied(), Choice::Nothing),
-        (Some(_), None) => (second_part, Choice::General),
-        (None, None) => (Some(first_part), Choice::General),
+    let third_part = parts.get(2).copied();
+    if second.is_some() {
+        return Some(third_part.map_or(Choice::Nothing, |part| Choice::Section(part, number)));
+    }
+
+    let Some(part) = second_part else {
+        return Some(Choice::General);
     };
-    Some(other_part.map_or(otherwise, |part| Choice::Section(part, number)))
+    let shows_magnitude =
+        third_part.is_some() || first.is_some_and(Condition::parts_at_zero_or_below);
+
+    Some(match third_part {
+        Some(rest) if number >= 0.0 => Choice::Section(rest, number),
+        _ if shows_magnitude => Choice::Section(part, number.abs()),
+        _ => Choice::Section(part, number),
+    })
 }
 
 /// A comparison in a section's brackets, such as `[<=100]`.
@@ -129,6 +140,10 @@ impl Condition {
             Comparison::Equal => value == self.operand,
             Comparison::NotEqual => value != self.operand,
         }
+    }
+
+    fn parts_at_zero_or_below(self) -> bool {
+        self.operand <= 0.0 && !matches!(self.operator, Comparison::Equal | Comparison::NotEqual)
     }
 
     /// The value the section shows for `number`, which meets the condition.

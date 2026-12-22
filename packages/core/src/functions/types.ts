@@ -40,6 +40,11 @@ export interface FormulaArgumentChoice {
 export interface FormulaArgumentMetadata {
   /** Argument name shown in formula help, such as `region`. */
   readonly name: string;
+  /**
+   * One short sentence for formula help and Function Arguments: what the
+   * argument is, and what happens without it when it is optional.
+   */
+  readonly description?: string;
   /** Kinds of value the argument takes, such as `["number", "range"]`; shown in help only. */
   readonly types: readonly string[];
   /** Whether the argument can be left out. */
@@ -51,6 +56,11 @@ export interface FormulaArgumentMetadata {
    * `SUMIFS`'s `criteria_range, criteria`. Set on built-in functions.
    */
   readonly paired?: boolean;
+  /**
+   * As `description`, for the second argument of each pair, such as
+   * `SUMIFS`'s `criteria`. Set on built-in functions.
+   */
+  readonly pairDescription?: string;
   /**
    * Whether Excel refuses a formula that gives the argument a value, such as
    * `1` or `{1,2}`, instead of a reference, as for `COUNTIF`'s `range`;
@@ -70,6 +80,11 @@ export interface FormulaFunctionMetadata {
   readonly name: string;
   /** One sentence for formula help: what the function returns. */
   readonly description: string;
+  /**
+   * The category Insert Function lists the function in, such as `Financial`.
+   * Functions without one are listed under Custom.
+   */
+  readonly category?: string;
   /** The arguments, in call order. */
   readonly arguments: readonly FormulaArgumentMetadata[];
   /** Kind of value returned, such as `"number"`; shown in help only. */
@@ -118,14 +133,28 @@ export interface BuiltInFunctionMetadata extends FormulaFunctionMetadata {
 export interface BuiltInFunctionTable {
   readonly families: readonly string[];
   readonly profiles: readonly {
-    readonly arguments: readonly Omit<FormulaArgumentMetadata, "name">[];
+    readonly arguments: readonly Omit<
+      FormulaArgumentMetadata,
+      "name" | "description" | "pairDescription"
+    >[];
     readonly returnKind: string;
   }[];
   /** Excel's argument names, one list per distinct naming of a profile's arguments. */
   readonly argumentNames: readonly (readonly string[])[];
+  /** What the arguments mean, each text once. */
+  readonly argumentTexts: readonly string[];
   /**
    * Each row holds the name, family index, signature index, engine/volatility
-   * flags and argument names index.
+   * flags, argument names index, summary and the index of each argument's
+   * text, two for a pair.
    */
-  readonly functions: readonly (readonly [string, number, number, number, number])[];
+  readonly functions: readonly (readonly [
+    name: string,
+    family: number,
+    profile: number,
+    flags: number,
+    argumentNames: number,
+    summary: string,
+    argumentTexts: readonly (readonly [text: number, pairText?: number])[],
+  ])[];
 }
