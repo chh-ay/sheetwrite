@@ -755,18 +755,19 @@ impl CellStore {
         let Some((cache, layout)) = self.pivot_cache_layout(sheet, index) else {
             return output;
         };
-        for (kind, slot, items) in cache.axis_lines(layout, on_rows) {
-            let kind = match kind {
+
+        for line in cache.axis_lines(layout, on_rows) {
+            let kind = match line.kind {
                 LineKind::Item | LineKind::Label => 0,
                 LineKind::Total => 1,
                 LineKind::Blank => 2,
             };
-            let slot = slot.map_or(0, |slot| slot + 1);
+            let slot = line.slot.map_or(0, |slot| slot + 1);
 
-            for word in [kind, slot, items.len()] {
+            for word in [kind, slot, line.items.len()] {
                 output.push(&Value::Number(word as f64));
             }
-            for (_, key) in items {
+            for (_, key) in line.items {
                 output.push(key);
             }
         }
