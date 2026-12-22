@@ -129,7 +129,7 @@ impl CellStore {
             return Ok(());
         }
         // A sheet that is gone has no id, and nobody undoes an edit there.
-        let Some(sheet_id) = self.id_of_sheet(sheet) else {
+        let Some(sheet_id) = self.tabs.id(sheet).cloned() else {
             return Ok(());
         };
         let change = self
