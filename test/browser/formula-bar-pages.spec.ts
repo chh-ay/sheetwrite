@@ -24,8 +24,8 @@ const PAGES = [
 
 /** The control height under a fine pointer at the site's text size. */
 const CONTROL_HEIGHT_PX = 32;
-/** shell.css sizes the name box to 3.5 control heights under a fine pointer. */
-const NAME_BOX_WIDTH_PX = 3.5 * CONTROL_HEIGHT_PX;
+/** shell.css sizes the name box to four control heights under a fine pointer. */
+const NAME_BOX_WIDTH_PX = 4 * CONTROL_HEIGHT_PX;
 
 interface FormulaRow {
   readonly nameBox: { readonly width: number; readonly height: number };
@@ -42,8 +42,8 @@ for (const path of PAGES) {
 
     const rows: FormulaRow[] = await page.evaluate(() =>
       [...document.querySelectorAll<HTMLElement>(".sheetwrite-shell-formula")].map((field) => {
-        const row = field.parentElement;
-        const name_box = row?.querySelector(".sheetwrite-shell-namebox");
+        const row = field.closest(".sheetwrite-formula-bar")?.parentElement;
+        const name_box = row?.querySelector(".sheetwrite-name-box");
         if (!(name_box instanceof HTMLElement)) throw new Error("a formula bar has no name box");
         const name_box_rect = name_box.getBoundingClientRect();
         const style = getComputedStyle(field);

@@ -2648,7 +2648,8 @@ variable ICON_NAMES
     "selectPivotLabels",
     "selectPivotEntire",
     "sheetRightToLeft",
-    "split"]
+    "split",
+    "enterFormula"]
 
 type IconName
   export type IconName = (typeof ICON_NAMES)[number];

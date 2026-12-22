@@ -1,0 +1,415 @@
+use std::fmt::Write;
+use std::io::Cursor;
+
+use sheetwrite_base::CellPos;
+use sheetwrite_document::{BlockCell, CellOffset};
+
+use crate::{
+    DateSystem, Error, ErrorKind, FileFormula, FormulaKind, FormulaText, Limits, PackageFault,
+    PackageWriter, ProblemKind, Result, SheetFault, Target, Visibility, WorkbookReader,
+};
+
+const OFFICE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+const MAIN: &str = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+
+struct Spelled;
+
+impl FormulaText for Spelled {
+    fn convert(&mut self, _at: CellPos, formula: FileFormula<'_>, text: &mut String) {
+        text.push_str(formula.text);
+        match formula.kind {
+            FormulaKind::Normal => {}
+            FormulaKind::Shared(index) => write!(text, " shared {index}").unwrap(),
+            FormulaKind::Array => text.push_str(" array"),
+        }
+
+        if formula.is_marked {
+            text.push_str(" marked");
+        }
+    }
+}
+
+fn write_workbook(workbook: &str, strings: &str, sheet: &str) -> Vec<u8> {
+    let mut package = PackageWriter::new(Vec::new());
+    let main = Target::Part("xl/workbook.xml".to_owned());
+    package
+        .relate(&format!("{OFFICE}/officeDocument"), main)
+        .unwrap();
+
+    let mut part = package.start_part("xl/workbook.xml", "").unwrap();
+    for (kind, name) in [
+        ("worksheet", "xl/sheet.xml"),
+        ("sharedStrings", "xl/strings.xml"),
+        ("chartsheet", "xl/chart.xml"),
+        ("worksheet", "xl/SHEET.xml"),
+    ] {
+        let target = Target::Part(name.to_owned());
+        part.relate(&format!("{OFFICE}/{kind}"), target).unwrap();
+    }
+
+    for (name, root, content) in [
+        ("xl/strings.xml", "workbook", workbook),
+        ("xl/sheet.xml", "sst", strings),
+        ("", "worksheet", sheet),
+    ] {
+        let xml = format!("<{root} xmlns=\"{MAIN}\" xmlns:r=\"{OFFICE}\">{content}</{root}>");
+        part.write(xml.as_bytes()).unwrap();
+        let package = part.finish().unwrap();
+        if name.is_empty() {
+            return package.finish().unwrap();
+        }
+
+        part = package.start_part(name, "").unwrap();
+    }
+
+    unreachable!("the last part ends the file")
+}
+
+const ONE_SHEET: &str = "<sheets><sheet name=\"A\" sheetId=\"1\" r:id=\"rId1\"/></sheets>";
+
+type ReadCells = (Vec<String>, Vec<ProblemKind>);
+
+fn read_cells(file: &[u8]) -> Result<ReadCells> {
+    let mut workbook = WorkbookReader::open(Cursor::new(file), &Limits::default())?;
+    let mut sheet = workbook.sheet(0)?.unwrap();
+    let mut cells = Vec::new();
+
+    while let Some(placed) = sheet.next_block(&mut Spelled)? {
+        let content = placed.block.content().unwrap();
+        let styles = placed.block.styles().unwrap();
+        let size = placed.block.size();
+        let (rows, columns) = (size.rows.get(), size.columns.get());
+
+        for index in 0..rows * columns {
+            let (row, column) = (index.div_euclid(columns), index.rem_euclid(columns));
+            let offset = CellOffset { row, column };
+            let cell = content.cell(offset).unwrap();
+            let style = styles.style(offset).unwrap();
+            if style == 0 && matches!(cell, BlockCell::Blank) {
+                continue;
+            }
+
+            let at = (
+                placed.first.row.index() + row,
+                placed.first.col.index() + column,
+            );
+
+            cells.push((at, format!("{style} {}", spell(cell))));
+        }
+    }
+
+    cells.sort();
+    let spelled = cells
+        .into_iter()
+        .map(|((row, column), cell)| format!("{row},{column} {cell}"))
+        .collect();
+    let problems = sheet.problems().iter().map(|found| found.kind).collect();
+    Ok((spelled, problems))
+}
+
+fn spell(cell: BlockCell<'_>) -> String {
+    match cell {
+        BlockCell::Blank => "blank".to_owned(),
+        BlockCell::Number(number) => number.to_string(),
+        BlockCell::Text(text) => format!("{text:?}"),
+        BlockCell::Bool(is_true) => is_true.to_string(),
+        BlockCell::Error(error) => error.shown_text().to_owned(),
+        BlockCell::NotLoaded => "not loaded".to_owned(),
+        BlockCell::Formula(formula) => {
+            let spill = formula
+                .held_spill()
+                .map(|size| format!(" fills {}x{}", size.rows, size.columns))
+                .unwrap_or_default();
+            let saved = formula.saved().map_or_else(String::new, spell);
+            format!("={}{spill} -> {saved}", formula.text())
+        }
+    }
+}
+
+fn read_sheet(rows: &str) -> Result<ReadCells> {
+    let strings = "<si><t>zero</t></si><si><r><t>on</t></r><r><t xml:space=\"preserve\">e </t></r>\
+                   <rPh><t>no</t></rPh></si>";
+    let sheet = format!("<dimension ref=\"A1\"/><sheetData>{rows}</sheetData><pageMargins/>");
+    read_cells(&write_workbook(ONE_SHEET, strings, &sheet))
+}
+
+#[test]
+fn reads_every_kind_of_value() {
+    let (cells, problems) = read_sheet(
+        "<row r=\"2\" spans=\"1:9\"><c r=\"B2\"><v>12</v></c><c r=\"C2\" s=\"3\"><v> -1.5E-3 </v></c>\
+         <c r=\"D2\" t=\"b\"><v>1</v></c><c r=\"E2\" t=\"e\"><v>#N/A</v></c>\
+         <c r=\"F2\" t=\"s\"><v>1</v></c><c r=\"G2\" t=\"inlineStr\"><is><t>in_x000D_&lt;</t></is></c>\
+         <c r=\"H2\" s=\"4\"/><c r=\"I2\"/></row>\
+         <row><c><v>1</v></c><c t=\"str\"><v></v></c><c t=\"e\"><v>#FIELD!</v></c>\
+         <c t=\"d\"><v>2024-01-02</v></c></row>",
+    )
+    .unwrap();
+
+    assert_eq!(
+        cells,
+        [
+            "1,1 0 12",
+            "1,2 3 -0.0015",
+            "1,3 0 true",
+            "1,4 0 #N/A",
+            "1,5 0 \"one \"",
+            "1,6 0 \"in\\r<\"",
+            "1,7 4 blank",
+            "2,0 0 1",
+            "2,1 0 \"\"",
+            "2,2 0 #VALUE!",
+            "2,3 0 45293",
+        ]
+    );
+
+    assert_eq!(problems, [ProblemKind::UnknownError]);
+}
+
+/// The texts are the ones Excel wrote for these numbers.
+#[test]
+fn reads_the_dates_of_a_strict_file() {
+    for (system, written, number) in [
+        ("0", "2024-01-02", "45293"),
+        ("0", "2024-01-02T12:00:00.000", "45293.5"),
+        (
+            "0",
+            "2024-01-02T02:57:46.6665694909170300",
+            "45293.123456789",
+        ),
+        ("0", "06:00:00.000", "0.25"),
+        ("0", "PT36H0M0.000S", "1.5"),
+        ("0", "1899-12-30", "0"),
+        ("0", "1900-02-28", "60"),
+        ("0", "1900-03-01", "61"),
+        ("0", "9999-12-31", "2958465"),
+        ("1", "1904-01-01", "0"),
+        ("1", "1904-02-29", "59"),
+        ("1", "2028-01-03", "45293"),
+        ("1", "PT35124H0M0.000S", "1.5"),
+        ("0", "1899-12-29", "\"1899-12-29\""),
+        ("0", "2023-02-29", "\"2023-02-29\""),
+        ("0", "2024-13-01", "\"2024-13-01\""),
+        ("0", "2024-01-02T25:00:00", "\"2024-01-02T25:00:00\""),
+    ] {
+        let workbook = format!("<workbookPr date1904=\"{system}\"/>{ONE_SHEET}");
+        let sheet = format!("<sheetData><row><c t=\"d\"><v>{written}</v></c></row></sheetData>");
+        let (cells, problems) = read_cells(&write_workbook(&workbook, "", &sheet)).unwrap();
+
+        assert_eq!(cells, [format!("0,0 0 {number}")], "{written}");
+        let is_text = number.starts_with('"');
+        assert_eq!(
+            problems.contains(&ProblemKind::DateText),
+            is_text,
+            "{written}"
+        );
+    }
+}
+
+/// Excel saves what a formula fills into other cells as if it had been typed there.
+#[test]
+fn leaves_out_the_values_that_formulas_fill_in() {
+    let (cells, problems) = read_sheet(
+        "<row r=\"1\"><c r=\"A1\" cm=\"1\"><f t=\"array\" ref=\"A1:B2\">SEQUENCE(2,2)</f><v>1</v></c>\
+         <c r=\"B1\"><v>2</v></c><c r=\"C1\"><v>9</v></c></row>\
+         <row r=\"2\"><c r=\"A2\"><v>3</v></c><c r=\"B2\" s=\"5\"><v>4</v></c>\
+         <c r=\"C2\"><f t=\"shared\" ref=\"C2:C3\" si=\"0\">A2*2</f><v>6</v></c></row>\
+         <row r=\"3\"><c r=\"A3\"><v>7</v></c><c r=\"C3\"><f t=\"shared\" si=\"0\"/><v>14</v></c>\
+         <c r=\"D3\" t=\"str\"><f>\"x\"&amp;1</f><v>x1</v></c>\
+         <c r=\"E3\"><f t=\"dataTable\" ref=\"E3:E4\" r1=\"A1\"/><v>8</v></c></row>",
+    )
+    .unwrap();
+
+    assert_eq!(
+        cells,
+        [
+            "0,0 0 =SEQUENCE(2,2) array marked fills 2x2 -> 1",
+            "0,2 0 9",
+            "1,1 5 blank",
+            "1,2 0 =A2*2 shared 0 -> 6",
+            "2,0 0 7",
+            "2,2 0 = shared 0 -> 14",
+            "2,3 0 =\"x\"&1 -> \"x1\"",
+            "2,4 0 8",
+        ]
+    );
+
+    assert_eq!(problems, [ProblemKind::DataTable]);
+}
+
+/// Excel opens such a file. One of the two formulas can't spill there.
+#[test]
+fn areas_may_overlap() {
+    let (cells, _problems) = read_sheet(
+        "<row r=\"1\"><c r=\"B1\"><f t=\"array\" ref=\"B1:B3\">X</f></c></row>\
+         <row r=\"2\"><c r=\"A2\"><f t=\"array\" ref=\"A2:C2\">Y</f></c><c r=\"B2\"><v>1</v></c>\
+         <c r=\"C2\"><v>2</v></c></row>\
+         <row r=\"3\"><c r=\"A3\"><v>3</v></c><c r=\"B3\"><v>4</v></c><c r=\"C3\"><v>5</v></c></row>",
+    )
+    .unwrap();
+
+    assert_eq!(
+        cells,
+        [
+            "0,1 0 =X array fills 3x1 -> blank",
+            "1,0 0 =Y array fills 1x3 -> blank",
+            "2,0 0 3",
+            "2,2 0 5",
+        ]
+    );
+}
+
+#[test]
+fn an_area_that_ended_frees_its_columns() {
+    let (cells, _problems) = read_sheet(
+        "<row r=\"1\"><c r=\"A1\"><f t=\"array\" ref=\"A1:B2\">X</f></c>\
+         <c r=\"D1\"><f t=\"array\" ref=\"D1:D3\">Y</f></c></row>\
+         <row r=\"2\"><c r=\"B2\"><v>1</v></c><c r=\"C2\"><v>2</v></c></row>\
+         <row r=\"3\"><c r=\"A3\"><v>3</v></c><c r=\"B3\"><f t=\"array\" ref=\"B3:C4\">Z</f></c>\
+         <c r=\"D3\"><v>4</v></c></row>\
+         <row r=\"4\"><c r=\"B4\"><v>5</v></c><c r=\"D4\"><v>6</v></c></row>",
+    )
+    .unwrap();
+
+    assert_eq!(
+        cells,
+        [
+            "0,0 0 =X array fills 2x2 -> blank",
+            "0,3 0 =Y array fills 3x1 -> blank",
+            "1,2 0 2",
+            "2,0 0 3",
+            "2,1 0 =Z array fills 2x2 -> blank",
+            "3,3 0 6",
+        ]
+    );
+}
+
+#[test]
+fn reads_cells_far_apart() {
+    let (cells, _problems) = read_sheet(
+        "<row r=\"1\"><c r=\"XFD1\"><v>1</v></c><c r=\"A1\"><v>2</v></c></row>\
+         <row r=\"1024\"><c r=\"Q1024\"><v>3</v></c></row>\
+         <row r=\"1025\"><c r=\"Q1025\"><v>4</v></c></row>\
+         <row r=\"1048576\"><c r=\"XFD1048576\"><v>5</v></c></row>",
+    )
+    .unwrap();
+
+    assert_eq!(
+        cells,
+        [
+            "0,0 0 2",
+            "0,16383 0 1",
+            "1023,16 0 3",
+            "1024,16 0 4",
+            "1048575,16383 0 5",
+        ]
+    );
+}
+
+#[test]
+fn refuses_cells_that_make_no_sense() {
+    for (rows, fault) in [
+        ("<row r=\"2\"/><row r=\"2\"/>", SheetFault::RowOrder),
+        ("<row r=\"0\"/>", SheetFault::Address),
+        ("<row r=\"1048577\"/>", SheetFault::Address),
+        ("<row r=\"1\"><c r=\"A2\"/></row>", SheetFault::Address),
+        ("<row r=\"1\"><c r=\"XFE1\"/></row>", SheetFault::Address),
+        ("<row><c s=\"x\"/></row>", SheetFault::Style),
+        ("<row><c><v>1,5</v></c></row>", SheetFault::Value),
+        ("<row><c><v>inf</v></c></row>", SheetFault::Value),
+        (
+            "<row><c t=\"s\"><v>2</v></c></row>",
+            SheetFault::SharedString,
+        ),
+        ("<row><c><f t=\"shared\"/></c></row>", SheetFault::Formula),
+        (
+            "<row><c><f t=\"array\" ref=\"?\"/></c></row>",
+            SheetFault::Formula,
+        ),
+        (
+            "<row><c r=\"B1\"><f t=\"array\" ref=\"A1:C9\"/></c></row>",
+            SheetFault::Formula,
+        ),
+    ] {
+        let error: Error = read_sheet(rows).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::Sheet(fault), "{rows}");
+        assert_eq!(error.part(), Some("xl/sheet.xml"), "{rows}");
+    }
+}
+
+#[test]
+fn decodes_escaped_characters() {
+    for (written, text) in [
+        ("a_x000D__x000A_b", "a\r\nb"),
+        ("_x005F_x000D_", "_x000D_"),
+        ("_x005F_ and _x00", "_ and _x00"),
+        ("_xD83D__xDE00_ _xD83D_", "😀 \u{fffd}"),
+        ("snake_x_case_", "snake_x_case_"),
+    ] {
+        let rows = format!("<row><c t=\"str\"><v>{written}</v></c></row>");
+        let (cells, _problems) = read_sheet(&rows).unwrap();
+        assert_eq!(cells, [format!("0,0 0 {text:?}")], "{written}");
+    }
+}
+
+#[test]
+fn gives_the_blocks_of_a_band_from_left_to_right() {
+    let sheet = "<sheetData><row><c r=\"AZ1\"><v>1</v></c><c r=\"A1\"><v>1</v></c></row>\
+                 <row r=\"2000\"><c r=\"A2000\"><v>1</v></c></row></sheetData>";
+    let file = write_workbook(ONE_SHEET, "", sheet);
+    let mut workbook = WorkbookReader::open(Cursor::new(file), &Limits::default()).unwrap();
+    let mut reader = workbook.sheet(0).unwrap().unwrap();
+
+    let mut corners = Vec::new();
+    while let Some(placed) = reader.next_block(&mut Spelled).unwrap() {
+        corners.push((placed.first.row.index(), placed.first.col.index()));
+    }
+
+    assert_eq!(corners, [(0, 0), (0, 48), (1024, 0)]);
+}
+
+#[test]
+fn refuses_a_sheet_listed_twice() {
+    let again_by_id = "<sheet name=\"B\" sheetId=\"2\" r:id=\"rId1\"/>";
+    let again_by_part = "<sheet name=\"B\" sheetId=\"2\" r:id=\"rId4\"/>";
+
+    for (second, kind) in [
+        (again_by_id, ErrorKind::Package(PackageFault::Relationship)),
+        (again_by_part, ErrorKind::Sheet(SheetFault::Listing)),
+    ] {
+        let sheets =
+            format!("<sheets><sheet name=\"A\" sheetId=\"1\" r:id=\"rId1\"/>{second}</sheets>");
+        let file = write_workbook(&sheets, "", "");
+        let error = WorkbookReader::open(Cursor::new(file), &Limits::default()).unwrap_err();
+        assert_eq!(error.kind(), kind, "{second}");
+    }
+}
+
+#[test]
+fn lists_the_sheets() {
+    let file = write_workbook(
+        "<workbookPr date1904=\"1\"/><sheets><sheet name=\"A &amp; B\" sheetId=\"1\" r:id=\"rId1\"/>\
+         <sheet name=\"Chart\" sheetId=\"2\" state=\"veryHidden\" r:id=\"rId3\"/></sheets>",
+        "",
+        "",
+    );
+
+    let mut workbook = WorkbookReader::open(Cursor::new(file), &Limits::default()).unwrap();
+
+    assert_eq!(workbook.date_system(), DateSystem::From1904);
+    let listed: Vec<(&str, Visibility)> = workbook
+        .sheets()
+        .iter()
+        .map(|sheet| (sheet.name.as_str(), sheet.visibility))
+        .collect();
+    assert_eq!(
+        listed,
+        [
+            ("A & B", Visibility::Visible),
+            ("Chart", Visibility::VeryHidden)
+        ]
+    );
+
+    assert!(workbook.sheet(0).unwrap().is_some());
+    assert!(workbook.sheet(1).unwrap().is_none());
+    assert!(workbook.sheet(2).unwrap().is_none());
+}
