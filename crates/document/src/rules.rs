@@ -29,7 +29,7 @@ pub(crate) fn check(objects: &Objects, previous: &ObjectChanges) -> Result<(), O
     saved_queries::check(objects, previous)
 }
 
-fn note_area(object: &DocumentObject) -> Option<Area> {
+const fn note_area(object: &DocumentObject) -> Option<Area> {
     let DocumentObject::Note(note) = object else {
         return None;
     };
