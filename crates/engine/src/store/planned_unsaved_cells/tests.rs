@@ -112,19 +112,12 @@ fn random_step(random: &mut Random, model: &mut Model, steps: &mut Vec<u32>) {
         _ => {
             // The first line goes to `line`. It and all it passes are written again.
             steps.extend([MOVE_LINES, 0, axis, 0, 1, index(line)]);
-            if line > 0 {
-                let across = if is_column { model.rows } else { model.columns };
-                let moved = (0..=line).flat_map(|at| (0..across).map(move |other| (at, other)));
-                model.unsaved.extend(moved.map(
-                    |(at, other)| {
-                        if is_column {
-                            (other, at)
-                        } else {
-                            (at, other)
-                        }
-                    },
-                ));
-            }
+            let across = if is_column { model.rows } else { model.columns };
+            // A move onto its own place writes nothing.
+            let rewritten = if line == 0 { 0..0 } else { 0..line + 1 };
+            let moved = rewritten.flat_map(|at| (0..across).map(move |other| (at, other)));
+            let as_place = |(at, other)| if is_column { (other, at) } else { (at, other) };
+            model.unsaved.extend(moved.map(as_place));
         }
     }
 }
