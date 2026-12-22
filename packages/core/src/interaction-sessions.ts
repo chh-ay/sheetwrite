@@ -1101,8 +1101,7 @@ export class InteractionSessions {
       });
     }
 
-    // edit-begin is a before-open notification. Reentrant callbacks can
-    // replace or invalidate this request, but cannot reopen its stale target.
+    // An `edit-begin` listener can replace this request or make it invalid.
     if (generation !== this.generation || this.deps.readOnly()) return;
 
     // The editor opens where the cell is, so the cell comes into view first.
