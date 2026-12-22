@@ -45,24 +45,36 @@ export class TransactionInverses {
     return null;
   }
 
-  /** Undoes `applied` from its last operation to its first; the parts of one keep their order. */
-  take(applied: readonly DocumentOp[]): AppliedInverse {
+  /**
+   * Undoes `applied` from its last operation to its first; the parts of one keep their order.
+   * Null when an inverse is missing: a host's wrapper of the store may not pass the options on.
+   */
+  take(applied: readonly DocumentOp[]): AppliedInverse | null {
     const action: HistoryAction = [];
     const unread: Range[] = [];
     let left = applied.length;
+    // The store of a host may return copies of the operations.
+    const is_all_applied = this.steps.length === applied.length;
+
     for (let step = this.steps.pop(); step; step = this.steps.pop()) {
       const { patch, inverse } = step;
-      if (patch !== applied[left - 1]) {
+      if (!is_all_applied && patch !== applied[left - 1]) {
         disposeParts(inverse.parts);
         continue;
       }
+
       left--;
       for (const part of inverse.parts) {
         action.push("kind" in part ? part : { kind: "patches", patches: [part] });
       }
       if (inverse.kind === "incomplete") unread.push(...inverse.unread);
     }
-    if (left > 0) throw new Error("An applied operation has no inverse");
+
+    if (left > 0) {
+      disposeParts(action);
+      return null;
+    }
+
     return { action, unread };
   }
 
