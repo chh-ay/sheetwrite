@@ -782,14 +782,6 @@ export class DatasourceController {
     else visit(start, end);
   }
 
-  /** Whether no page has loaded `row` of `column`; see {@link forEachUnloaded}. */
-  isUnloaded(column: number, row: number): boolean {
-    if (!this.options.datasource || !this.options.loadable || this.destroyed) return false;
-    if (column >= this.schema().keys.length) return false;
-
-    return this.loaded.rows(column)?.intersects(row, row + 1) !== true;
-  }
-
   private request_columns(indices: readonly number[]): readonly number[] {
     const schema = this.schema();
     const normalized = [...indices].sort((a, b) => a - b);

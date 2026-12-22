@@ -323,15 +323,33 @@ async function datasource_revision_workload(
         style: false,
       },
     ];
+    const keys = COLUMNS.map((column) => column.key);
+    const row_of = (value: string | null) => Object.fromEntries(keys.map((key) => [key, value]));
+    // The store has every row while the grid still waits for its page.
+    store.loadPage(
+      SHEET,
+      0,
+      [{ start: 0, end: keys.length, keys }],
+      new Array(rows).fill(row_of(null)),
+    );
     store.resetRangeMutationAllocationStats();
-    store.applyTransaction({ patches: operations });
+    const outcome = store.applyTransaction({ patches: operations });
+    if (outcome.status !== "applied") {
+      throw new Error(`range benchmark edits during a request were not applied: ${outcome.status}`);
+    }
     const before = grid.getMutationRevisionStats();
     const store_stats = store.getRangeMutationAllocationStats();
-    pending.resolve({ start: request.start, columns: request.columns, rows: [] });
+    pending.resolve({
+      start: request.start,
+      columns: request.columns,
+      rows: [row_of("older than the edits")],
+    });
     await Promise.resolve();
     await Promise.resolve();
     await Promise.resolve();
     const after = grid.getMutationRevisionStats();
+    const kept = store.getCell({ sheet: SHEET, row: 0, col: 0 }).resolved;
+    if (kept !== "first") throw new Error(`a page overwrote a newer edit with ${kept}`);
     grid.destroy();
     return {
       store: store_stats,
