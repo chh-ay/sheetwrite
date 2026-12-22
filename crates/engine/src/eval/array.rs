@@ -17,6 +17,7 @@ use crate::types::{FormulaError, FormulaResult, Value};
 
 use super::calc_reason::CalcReason;
 use super::index::index_selects_whole_axis;
+use super::lift::lifts;
 use super::lookup::{integer_arg, option_code};
 use super::matrix::{
     intersection_range, optional_ast, range_from_ast, EvalMatrix, SPILL_MAX_RECOMPUTE_CELLS,
@@ -296,7 +297,7 @@ impl CellStore {
             // keeps the top-left value of its own result, as SEQUENCE does.
             Ast::Func(func @ Func::Analysis(id), arguments, _) => {
                 let shapes = pass.shapes(self.name_scope(sheet));
-                if super::lift::lifts(*func, arguments, shapes) {
+                if lifts(*func, arguments, shapes) {
                     self.eval_lifted_family(ast, sheet, pass, depth + 1)?
                 } else {
                     let hooks = super::analysis::array_hooks(*id, arguments, shapes)?;
@@ -448,16 +449,19 @@ impl CellStore {
         };
 
         let rows = evaluated?;
-        if let (ValueRows::Matrix(matrix), Ast::Func(func, arguments, _)) = (&rows, ast) {
-            // A call run once, for an argument that failed as a whole, is one value.
-            if let [Value::Error(error)] = matrix.values.as_slice() {
-                if super::lift::lifts(*func, arguments, pass.shapes(self.name_scope(sheet))) {
-                    return Err(*error);
-                }
-            }
-        }
+        let (ValueRows::Matrix(matrix), Ast::Func(func, arguments, _)) = (&rows, ast) else {
+            return Ok(rows);
+        };
 
-        Ok(rows)
+        // A call run once, for an argument that failed as a whole, is one value.
+        match matrix.values.as_slice() {
+            [Value::Error(error)]
+                if lifts(*func, arguments, pass.shapes(self.name_scope(sheet))) =>
+            {
+                Err(*error)
+            }
+            _ => Ok(rows),
+        }
     }
 
     /// `ast` as a 1 × 1 array. A computed error is the array's error, and an
