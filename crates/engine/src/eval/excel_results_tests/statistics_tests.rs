@@ -335,6 +335,33 @@ fn discrete_distribution_functions() {
     ]);
 }
 
+/// Every digit as recorded from Excel, which adds the deviations from both
+/// means. Columns C to E hold numbers whose squares are too large and too
+/// small.
+#[test]
+fn regression_matches_excel_to_the_last_digit() {
+    assert_results_on(
+        &[
+            &["47", "59", "1E+160", "1E-160", "1"],
+            &["72", "95", "2E+160", "2E-160", "4"],
+            &["95", "26", "3E+160", "3E-160", "2"],
+            &["", "", "5E+160", "5E-160", "7"],
+        ],
+        &[
+            ("=FORECAST.LINEAR(96.5,B1:B3,A1:A3)", "43.4720936957779"),
+            ("=FORECAST(17.39,B1:B3,A1:A3)", "95.42663678426837"),
+            ("=SLOPE(B1:B3,A1:A3)", "-0.6567379988432621"),
+            ("=INTERCEPT(B1:B3,A1:A3)", "106.8473105841527"),
+            ("=PEARSON(B1:B3,A1:A3)", "-0.45684947883941796"),
+            ("=RSQ(B1:B3,A1:A3)", "0.20871144631584784"),
+            ("=STEYX(B1:B3,A1:A3)", "43.41485154731789"),
+            ("=SLOPE(E1:E4,C1:C4)", "#NUM!"),
+            ("=SLOPE(E1:E4,D1:D4)", "#DIV/0!"),
+            ("=STEYX(D1:D4,E1:E4)", "0"),
+        ],
+    );
+}
+
 /// The examples of SKEW to RANK.AVG, their domain and shape errors, and
 /// SLOPE and INTERCEPT skipping pairs that hold a non-number.
 #[test]
