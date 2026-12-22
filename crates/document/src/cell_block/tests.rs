@@ -1,7 +1,7 @@
 use sheetwrite_base::CellError;
 
-use super::builder::{BlockError, CellBlockBuilder, CellSource, NewFormula};
-use super::{BlockCell, BlockParts, BlockSize, CellOffset};
+use super::builder::{BlockError, BlockParts, CellBlockBuilder, CellSource, NewFormula};
+use super::{BlockCell, BlockSize, CellOffset};
 
 fn size(rows: u32, columns: u32) -> BlockSize {
     BlockSize::new(rows, columns).expect("a size with cells")
@@ -23,6 +23,8 @@ fn a_block_keeps_each_cell_at_its_place() {
         .unwrap();
     builder.set_style(at(1, 2), 7).unwrap();
     let block = builder.finish();
+    let content = block.content().unwrap();
+    let styles = block.styles().unwrap();
 
     assert!(matches!(block.cell(at(1, 0)), Some(BlockCell::Text("Zoë"))));
     assert!(matches!(block.cell(at(0, 2)), Some(BlockCell::Number(number)) if number == 2.5));
@@ -40,12 +42,12 @@ fn a_part_left_out_reads_as_missing_and_not_as_blank() {
         builder.set_content(at(0, 0), CellSource::Blank),
         Err(BlockError::PartNotHeld)
     );
-    let styles = builder.finish();
-    assert!(styles.cell(at(0, 0)).is_none());
+    assert_eq!(builder.add_text("Zoë"), Err(BlockError::PartNotHeld));
+    assert!(builder.finish().content().is_none());
 
     let mut builder = CellBlockBuilder::new(size(1, 1), BlockParts::Content).unwrap();
     assert_eq!(builder.set_style(at(0, 0), 1), Err(BlockError::PartNotHeld));
-    assert_eq!(builder.finish().style(at(0, 0)), None);
+    assert!(builder.finish().styles().is_none());
 }
 
 #[test]
@@ -130,7 +132,8 @@ fn sources_compare_by_what_was_entered() {
     };
     let plain = formula(None, None);
     let spilled = formula(Some(size(3, 1)), Some(CellSource::Number(4.0)));
-    let plain_cell = plain.cell(at(0, 0)).unwrap();
-    assert!(plain_cell.same_source(&spilled.cell(at(0, 0)).unwrap()));
+    let plain_cell = plain.content().unwrap().cell(at(0, 0)).unwrap();
+    let spilled_cell = spilled.content().unwrap().cell(at(0, 0)).unwrap();
+    assert!(plain_cell.same_source(&spilled_cell));
     assert!(!plain_cell.same_source(&BlockCell::Text("=SORT(A1:A3)")));
 }

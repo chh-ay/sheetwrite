@@ -1,7 +1,7 @@
 use sheetwrite_base::CellError;
 
 use super::*;
-use crate::cell_block::builder::{CellBlockBuilder, CellSource, NewFormula};
+use crate::cell_block::builder::{BlockParts, CellBlockBuilder, CellSource, NewFormula};
 use crate::cell_block::{BlockCell, CellOffset};
 
 struct Random(u64);
@@ -77,11 +77,11 @@ fn random_block(random: &mut Random, blanks_in_ten: u32) -> CellBlock {
         if random.below(10) < blanks_in_ten {
             continue;
         }
-        if parts.has_content() {
+        if parts != BlockParts::Styles {
             let source = random_source(random, &mut builder);
             builder.set_content(at, source).unwrap();
         }
-        if parts.has_styles() {
+        if parts != BlockParts::Content {
             builder.set_style(at, random.below(4)).unwrap();
         }
     }
@@ -124,37 +124,39 @@ fn shown(cell: BlockCell<'_>) -> String {
         BlockCell::Error(error) => format!("error {error:?}"),
         BlockCell::Blank => "blank".to_owned(),
         BlockCell::NotLoaded => "not loaded".to_owned(),
-        BlockCell::Formula(_) => "a formula inside a saved result".to_owned(),
+        BlockCell::Formula(formula) => format!(
+            "formula {} {:?} {:?}",
+            formula.text(),
+            formula.held_spill(),
+            formula.saved().map(shown)
+        ),
     }
 }
 
 #[test]
 fn a_block_reads_back_as_it_was_written() {
     let mut random = Random(1);
-    let mut reused = CellBlock::default();
     for round in 0..3_000 {
         let blanks = random.below(11);
         let block = random_block(&mut random, blanks);
         let bytes = block.to_bytes();
-        reused.read_into(&bytes, 1_000).unwrap();
+        let read = CellBlock::from_bytes(&bytes, 1_000).unwrap();
         assert_eq!(
-            all_a_reader_sees(&reused),
+            all_a_reader_sees(&read),
             all_a_reader_sees(&block),
             "round {round}"
         );
-        assert_eq!(reused.to_bytes(), bytes, "round {round}");
+        assert_eq!(read.to_bytes(), bytes, "round {round}");
     }
 }
 
 #[test]
-fn bytes_cut_off_anywhere_are_refused_and_leave_the_block_empty() {
+fn bytes_cut_off_anywhere_are_refused() {
     let mut random = Random(2);
-    let mut block = CellBlock::default();
     for _ in 0..40 {
         let bytes = random_block(&mut random, 3).to_bytes();
         for end in 0..bytes.len() {
-            assert!(block.read_into(&bytes[..end], 1_000).is_err());
-            assert!(block.size().is_none());
+            assert!(CellBlock::from_bytes(&bytes[..end], 1_000).is_err());
         }
     }
 }
@@ -162,7 +164,6 @@ fn bytes_cut_off_anywhere_are_refused_and_leave_the_block_empty() {
 #[test]
 fn changed_bytes_give_an_error_or_a_valid_block() {
     let mut random = Random(3);
-    let mut block = CellBlock::default();
     let mut refused_count = 0;
     let mut accepted_count = 0;
     for _ in 0..60_000 {
@@ -170,14 +171,12 @@ fn changed_bytes_give_an_error_or_a_valid_block() {
         let position = usize::try_from(random.next()).unwrap() % bytes.len();
         bytes[position] ^= 1 << random.below(8);
 
-        if block.read_into(&bytes, 1_000).is_err() {
+        let Ok(block) = CellBlock::from_bytes(&bytes, 1_000) else {
             refused_count += 1;
-            assert!(block.size().is_none());
             continue;
-        }
+        };
         accepted_count += 1;
-        let mut again = CellBlock::default();
-        again.read_into(&block.to_bytes(), 1_000).unwrap();
+        let again = CellBlock::from_bytes(&block.to_bytes(), 1_000).unwrap();
         assert_eq!(all_a_reader_sees(&again), all_a_reader_sees(&block));
     }
     assert!(refused_count > 1_000, "{refused_count}");
@@ -194,8 +193,11 @@ fn a_huge_block_in_a_few_bytes_is_refused_before_memory_is_reserved() {
     let mut bytes = builder.finish().to_bytes();
     bytes[8..12].copy_from_slice(&(1_u32 << 30).to_le_bytes());
 
-    let mut block = CellBlock::default();
-    assert_eq!(block.read_into(&bytes, 1_000), Err(ReadError::TooLarge));
+    assert_eq!(read_error(&bytes, 1_000), Some(ReadError::TooLarge));
+}
+
+fn read_error(bytes: &[u8], cells_max: u32) -> Option<ReadError> {
+    CellBlock::from_bytes(bytes, cells_max).err()
 }
 
 #[test]
@@ -203,16 +205,46 @@ fn another_version_and_another_format_are_told_apart() {
     let builder =
         CellBlockBuilder::new(BlockSize::new(1, 1).unwrap(), BlockParts::Content).unwrap();
     let bytes = builder.finish().to_bytes();
-    let mut block = CellBlock::default();
 
     let mut newer = bytes.clone();
     newer[4] = 2;
-    assert_eq!(block.read_into(&newer, 1), Err(ReadError::OtherVersion(2)));
+    assert_eq!(read_error(&newer, 1), Some(ReadError::OtherVersion(2)));
 
     let mut foreign = bytes;
     foreign[0] = b'X';
-    assert_eq!(block.read_into(&foreign, 1), Err(ReadError::OtherFormat));
-    assert_eq!(block.read_into(&[], 1), Err(ReadError::OtherFormat));
+    assert_eq!(read_error(&foreign, 1), Some(ReadError::OtherFormat));
+    assert_eq!(read_error(&[], 1), Some(ReadError::OtherFormat));
+}
+
+/// Peers and files read these numbers. Raise `VERSION` before changing one.
+#[test]
+fn each_error_has_a_fixed_number_in_the_bytes() {
+    let errors = [
+        CellError::DivZero,
+        CellError::Ref,
+        CellError::Num,
+        CellError::Value,
+        CellError::Name,
+        CellError::Na,
+        CellError::Spill,
+        CellError::Calc,
+        CellError::Loading,
+        CellError::Null,
+        CellError::Busy,
+    ];
+    let mut builder =
+        CellBlockBuilder::new(BlockSize::new(11, 1).unwrap(), BlockParts::Content).unwrap();
+    for (row, error) in (0..).zip(errors) {
+        let at = CellOffset { row, column: 0 };
+        builder.set_content(at, CellSource::Error(error)).unwrap();
+    }
+    let bytes = builder.finish().to_bytes();
+
+    let kinds = 21..32;
+    let numbers = 36..36 + 11 * 8;
+    let expected: Vec<u8> = (0..11_u64).flat_map(u64::to_le_bytes).collect();
+    assert_eq!(bytes[kinds], [4; 11]);
+    assert_eq!(bytes[numbers], expected);
 }
 
 #[test]

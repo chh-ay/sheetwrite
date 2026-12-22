@@ -4,7 +4,7 @@
 use sheetwrite_base::number_conversion::{div_floor, u32_from_usize, usize_from_u32};
 
 use super::texts::Texts;
-use super::{BlockKind, BlockParts, BlockSize, CellBlock, Content, FormulaCell, Shape, Stored};
+use super::{BlockData, BlockKind, BlockSize, CellBlock, Content, FormulaCell, Stored};
 
 const TAG: u32 = u32::from_le_bytes(*b"SWCB");
 /// Raise it with every change to the layout or its meaning.
@@ -90,44 +90,58 @@ impl CellBlock {
     #[must_use]
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut out = Vec::new();
-        let (Some(size), Some(parts)) = (self.size(), self.parts()) else {
-            return out;
-        };
-
         write_u32(&mut out, TAG);
         write_u32(&mut out, VERSION);
-        write_u32(&mut out, size.rows.get());
-        write_u32(&mut out, size.columns.get());
-        out.push(match parts {
-            BlockParts::Content => PARTS_CONTENT,
-            BlockParts::Styles => PARTS_STYLES,
-            BlockParts::ContentAndStyles => PARTS_BOTH,
-        });
+        write_u32(&mut out, self.size.rows.get());
+        write_u32(&mut out, self.size.columns.get());
 
-        if parts.has_content() {
-            write_content(&mut out, self.content());
-        }
-        if parts.has_styles() {
-            write_runs(&mut out, self.styles());
+        match &self.data {
+            BlockData::Content(content) => {
+                out.push(PARTS_CONTENT);
+                write_content(&mut out, content);
+            }
+            BlockData::Styles(styles) => {
+                out.push(PARTS_STYLES);
+                write_runs(&mut out, styles);
+            }
+            BlockData::Both(content, styles) => {
+                out.push(PARTS_BOTH);
+                write_content(&mut out, content);
+                write_runs(&mut out, styles);
+            }
         }
 
         out
     }
 
-    /// Reuses the block's buffers. After an error the block is empty.
-    ///
     /// A few bytes can describe a huge blank block, hence `cells_max`.
-    pub fn read_into(&mut self, bytes: &[u8], cells_max: u32) -> Result<(), ReadError> {
-        let (content, styles) = self.clear_for_reading();
-        match read_parts(bytes, cells_max, content, styles) {
-            Ok(shape) => {
-                self.set_shape(shape);
-                Ok(())
-            }
-            Err(error) => {
-                self.clear_for_reading();
-                Err(error)
-            }
+    pub fn from_bytes(bytes: &[u8], cells_max: u32) -> Result<Self, ReadError> {
+        let mut input = Input { rest: bytes };
+        if input.u32() != Ok(TAG) {
+            return Err(ReadError::OtherFormat);
+        }
+        let version = input.u32()?;
+        if version != VERSION {
+            return Err(ReadError::OtherVersion(version));
+        }
+
+        let size = input.size()?;
+        let cell_count = size
+            .cell_count()
+            .filter(|&count| count <= cells_max)
+            .map(usize_from_u32)
+            .ok_or(ReadError::TooLarge)?;
+        let data = match input.u8()? {
+            PARTS_CONTENT => BlockData::Content(input.content(cell_count)?),
+            PARTS_STYLES => BlockData::Styles(input.runs(cell_count)?),
+            PARTS_BOTH => BlockData::Both(input.content(cell_count)?, input.runs(cell_count)?),
+            _ => return Err(ReadError::Damaged),
+        };
+
+        if input.rest.is_empty() {
+            Ok(Self { size, data })
+        } else {
+            Err(ReadError::Damaged)
         }
     }
 }
@@ -258,11 +272,8 @@ impl<'a> Input<'a> {
         BlockSize::new(rows, columns).ok_or(ReadError::Damaged)
     }
 
-    fn runs<T: Entry>(
-        &mut self,
-        entry_count: usize,
-        entries: &mut Vec<T>,
-    ) -> Result<(), ReadError> {
+    fn runs<T: Entry>(&mut self, entry_count: usize) -> Result<Vec<T>, ReadError> {
+        let mut entries = Vec::new();
         entries
             .try_reserve_exact(entry_count)
             .ok()
@@ -279,14 +290,14 @@ impl<'a> Input<'a> {
                 entries.resize(entries.len() + run_count, T::ZERO);
             } else {
                 let byte_count = run_count.checked_mul(T::BYTES).ok_or(ReadError::Damaged)?;
-                T::append(self.take(byte_count)?, entries).ok_or(ReadError::Damaged)?;
+                T::append(self.take(byte_count)?, &mut entries).ok_or(ReadError::Damaged)?;
             }
         }
 
-        Ok(())
+        Ok(entries)
     }
 
-    fn texts(&mut self, texts: &mut Texts) -> Result<(), ReadError> {
+    fn texts(&mut self) -> Result<Texts, ReadError> {
         let byte_count = self.u32()?;
         if byte_count > Texts::BYTES_MAX {
             return Err(ReadError::Damaged);
@@ -298,12 +309,34 @@ impl<'a> Input<'a> {
         let end_bytes = usize_from_u32(self.u32()?)
             .checked_mul(u32::BYTES)
             .ok_or(ReadError::Damaged)?;
-        let ends = self.take(end_bytes)?.as_chunks::<4>().0;
-        if !texts.replace_if_valid(joined, ends.iter().map(|end| u32::from_le_bytes(*end))) {
-            return Err(ReadError::Damaged);
+        let mut ends = Vec::new();
+        u32::append(self.take(end_bytes)?, &mut ends).ok_or(ReadError::Damaged)?;
+        Texts::from_joined(joined, ends).ok_or(ReadError::Damaged)
+    }
+
+    fn content(&mut self, cell_count: usize) -> Result<Content, ReadError> {
+        let mut content = Content {
+            kinds: self.runs(cell_count)?,
+            payloads: self.runs(cell_count)?,
+            texts: self.texts()?,
+            formulas: Vec::new(),
+        };
+
+        // The list grows as formulas are read, so a false count reserves nothing.
+        for _ in 0..self.u32()? {
+            let formula = self.formula()?;
+            if !content.is_valid_formula(&formula) {
+                return Err(ReadError::Damaged);
+            }
+            content.formulas.push(formula);
         }
 
-        Ok(())
+        let mut cells = content.kinds.iter().zip(&content.payloads);
+        if cells.all(|(&kind, &payload)| content.decode(Stored { kind, payload }).is_some()) {
+            Ok(content)
+        } else {
+            Err(ReadError::Damaged)
+        }
     }
 
     fn formula(&mut self) -> Result<FormulaCell, ReadError> {
@@ -323,76 +356,6 @@ impl<'a> Input<'a> {
                 None
             },
         })
-    }
-}
-
-fn read_parts(
-    bytes: &[u8],
-    cells_max: u32,
-    content: &mut Content,
-    styles: &mut Vec<u32>,
-) -> Result<Shape, ReadError> {
-    let mut input = Input { rest: bytes };
-    if input.u32() != Ok(TAG) {
-        return Err(ReadError::OtherFormat);
-    }
-    let version = input.u32()?;
-    if version != VERSION {
-        return Err(ReadError::OtherVersion(version));
-    }
-
-    let size = input.size()?;
-    let cell_count = size
-        .cell_count()
-        .filter(|&count| count <= cells_max)
-        .ok_or(ReadError::TooLarge)?;
-    let parts = match input.u8()? {
-        PARTS_CONTENT => BlockParts::Content,
-        PARTS_STYLES => BlockParts::Styles,
-        PARTS_BOTH => BlockParts::ContentAndStyles,
-        _ => return Err(ReadError::Damaged),
-    };
-
-    if parts.has_content() {
-        read_content(&mut input, usize_from_u32(cell_count), content)?;
-    }
-    if parts.has_styles() {
-        input.runs(usize_from_u32(cell_count), styles)?;
-    }
-    if !input.rest.is_empty() {
-        return Err(ReadError::Damaged);
-    }
-
-    Ok(Shape { size, parts })
-}
-
-fn read_content(
-    input: &mut Input<'_>,
-    cell_count: usize,
-    content: &mut Content,
-) -> Result<(), ReadError> {
-    input.runs(cell_count, &mut content.kinds)?;
-    input.runs(cell_count, &mut content.payloads)?;
-    input.texts(&mut content.texts)?;
-
-    // The list grows as formulas are read, so a false count reserves nothing.
-    for _ in 0..input.u32()? {
-        let formula = input.formula()?;
-        let is_valid = content.texts.contains(u64::from(formula.text))
-            && formula
-                .saved
-                .is_none_or(|saved| content.is_valid_value(saved));
-        if !is_valid {
-            return Err(ReadError::Damaged);
-        }
-        content.formulas.push(formula);
-    }
-
-    let mut cells = content.kinds.iter().zip(&content.payloads);
-    if cells.all(|(&kind, &payload)| content.is_valid(Stored { kind, payload })) {
-        Ok(())
-    } else {
-        Err(ReadError::Damaged)
     }
 }
 
