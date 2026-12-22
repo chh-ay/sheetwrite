@@ -269,8 +269,7 @@
           "op": "removeSheet",
           "sheet": "other"
         }
-      },
-      "failsInTypeScript": ["deletes the other sheet"]
+      }
     },
     {
       "name": "a reference to another sheet cleared",
@@ -1783,17 +1782,6 @@
             }
           }
         ]
-      ],
-      "failsInTypeScript": [
-        "inserts a row above",
-        "inserts two rows in the middle",
-        "deletes row 2",
-        "deletes row 8",
-        "inserts a column before",
-        "deletes column B",
-        "moves row 3 down",
-        "moves rows 8 and 9 up",
-        "moves column C to the front"
       ]
     },
     {
@@ -1911,17 +1899,6 @@
             }
           }
         ]
-      ],
-      "failsInTypeScript": [
-        "inserts a row above",
-        "inserts two rows in the middle",
-        "deletes row 2",
-        "deletes row 8",
-        "inserts a column before",
-        "deletes column B",
-        "moves row 3 down",
-        "moves rows 8 and 9 up",
-        "moves column C to the front"
       ]
     },
     {
@@ -2135,17 +2112,6 @@
             }
           }
         ]
-      ],
-      "failsInTypeScript": [
-        "inserts a row above",
-        "inserts two rows in the middle",
-        "deletes row 2",
-        "deletes row 8",
-        "inserts a column before",
-        "deletes column B",
-        "moves row 3 down",
-        "moves rows 8 and 9 up",
-        "moves column C to the front"
       ]
     },
     {
@@ -2556,16 +2522,6 @@
             }
           }
         ]
-      ],
-      "failsInTypeScript": [
-        "inserts a row above",
-        "inserts two rows in the middle",
-        "deletes row 2",
-        "inserts a column before",
-        "deletes column B",
-        "moves row 3 down",
-        "moves rows 8 and 9 up",
-        "moves column C to the front"
       ]
     },
     {
@@ -2759,17 +2715,6 @@
             }
           }
         ]
-      ],
-      "failsInTypeScript": [
-        "inserts a row above",
-        "inserts two rows in the middle",
-        "deletes row 2",
-        "deletes row 8",
-        "inserts a column before",
-        "deletes column B",
-        "moves row 3 down",
-        "moves rows 8 and 9 up",
-        "moves column C to the front"
       ]
     },
     {
@@ -3526,7 +3471,6 @@
           }
         }
       },
-      "failsInTypeScript": ["renames the table", "renames a table column"],
       "impossibleAfter": [
         "moves row 3 down",
         "moves rows 8 and 9 up",
