@@ -1,3 +1,4 @@
+pub(crate) mod changed_cells;
 mod filled_columns;
 mod tiles;
 mod written_cell;
@@ -7,6 +8,8 @@ use std::fmt;
 use sheetwrite_base::{Area, Axis, CellError, CellPos, Col, Row};
 use sheetwrite_document::BlockSize;
 
+pub use self::changed_cells::CellChange;
+pub use self::changed_cells::NewContent;
 use self::filled_columns::FilledColumns;
 pub use self::tiles::PlacedBlock;
 use self::tiles::{Formula, Tiles, Value};

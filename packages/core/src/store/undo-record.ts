@@ -239,8 +239,9 @@ function undoing(operation: LineOperation): LineEdit {
 }
 
 /**
- * What one edit that moves cells takes from the workbook around those cells. Made before the edit, it gives the operations that undo needs
- * besides the edit back.
+ * What one edit that moves cells takes from the workbook around those cells.
+ * Made before the edit, it gives the operations that undo needs besides the
+ * edit back.
  */
 export class UndoRecord {
   private readonly before: Workbook;

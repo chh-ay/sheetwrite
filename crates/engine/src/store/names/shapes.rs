@@ -10,6 +10,7 @@
 //! sheet, so it is read in a copy marked for the reading sheet
 //! ([`read_in_copy`], [`mark_copy`]).
 
+use super::order::FormulaPosition;
 use super::{Definition, NameFacts, NameScope, SheetFacts};
 use crate::calc::{Ast, Func, NameId};
 use crate::eval::{ast_calls_subtotal, ast_produces_array, Shapes};
@@ -46,32 +47,24 @@ impl CellStore {
     /// whose shapes depend on the reading sheet
     /// ([`Definition::sheet_shapes`]); those get their facts as each sheet
     /// with names of its own reads them too ([`SheetFacts`]). One formula's
-    /// marks and facts can depend on another's, so the marking repeats until
-    /// nothing changes, at most once more than there are formulas: a longer
-    /// run comes only from names that use each other, which read as
-    /// undefined. While a formula is marked, it reads itself as empty, as a
-    /// name met in its own formula reads as undefined.
-    pub(super) fn mark_definition_shapes(&mut self) {
-        let mut definitions = Vec::new();
+    /// marks and facts can depend on another's. `positions` lists each formula
+    /// after the names it uses, so one round is enough unless names use each
+    /// other; the marking then repeats until nothing changes, at most once more
+    /// than there are formulas. While a formula is marked, it reads itself as
+    /// empty, as a name met in its own formula reads as undefined.
+    pub(super) fn mark_definition_shapes(&mut self, positions: &[FormulaPosition]) {
+        let entries = self.bindings.names.entries();
         let mut scoped_sheets = Vec::new();
-        let all_definitions =
-            self.bindings
-                .names
-                .entries()
-                .iter()
-                .enumerate()
-                .flat_map(|(entry_index, entry)| {
-                    let definitions = entry.definitions.iter().enumerate();
-                    definitions.map(move |(index, definition)| ((entry_index, index), definition))
-                });
-        for (at, (scope, definition)) in all_definitions {
+        for (scope, _) in entries.iter().flat_map(|entry| &entry.definitions) {
             if let Some(own) = scope.filter(|own| !scoped_sheets.contains(own)) {
                 scoped_sheets.push(own);
             }
-            if let super::DefinedName::Formula(_) = definition {
-                definitions.push((at, scope.unwrap_or(SheetHandle::NONE)));
-            }
         }
+        let scope_at = |&(entry, index): &FormulaPosition| entries[entry].definitions[index].0;
+        let definitions: Vec<_> = positions
+            .iter()
+            .map(|at| (*at, scope_at(at).unwrap_or(SheetHandle::NONE)))
+            .collect();
         for &(at, _) in &definitions {
             let Some(formula) = self.bindings.names.formula_at_position(at) else {
                 continue;
@@ -99,7 +92,7 @@ impl CellStore {
     /// changed.
     fn mark_definition(
         &mut self,
-        at: (usize, usize),
+        at: FormulaPosition,
         sheet: SheetHandle,
         scoped_sheets: &[SheetHandle],
     ) -> bool {

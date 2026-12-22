@@ -1,8 +1,11 @@
+mod changed;
+
 use std::io::{Read, Seek};
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use sheetwrite_document::Style;
 
+pub use self::changed::SheetChanges;
 use crate::date_system::DateSystem;
 use crate::defined_names::{DefinedName, DefinedNames};
 use crate::error::{Error, PackageFault, Result, SheetFault};
@@ -37,6 +40,8 @@ pub type PartSheetReader<'a, F> = SheetReader<'a, PartReader<'a, F>>;
 #[derive(Debug)]
 pub struct WorkbookReader<F> {
     package: PackageReader<F>,
+    /// The part that lists the sheets.
+    main_part: String,
     sheets: Vec<Sheet>,
     date_system: DateSystem,
     strings: SharedStrings,
@@ -126,6 +131,7 @@ impl<F: Read + Seek> WorkbookReader<F> {
 
         Ok(Self {
             package,
+            main_part,
             sheets: listed.sheets,
             date_system: listed.date_system,
             strings,

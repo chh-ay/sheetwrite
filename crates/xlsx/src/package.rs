@@ -3,18 +3,20 @@ pub(crate) mod relationships;
 use std::fmt;
 use std::io::{Read, Seek, Write};
 
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use self::relationships::{
     parse_relationships, relationships_part_name, NewRelationships, Relationship, Target,
 };
-use crate::error::{Error, PackageFault, Result, ZipFault};
+use crate::error::{Error, PackageFault, Result, XmlFault, ZipFault};
+use crate::input::Input;
 use crate::limits::Limits;
 use crate::part_name::{check_part_name, encode_part_name};
 use crate::xml::reader::XmlReader;
 use crate::xml::text::push_escaped;
 use crate::xml::XML_DECLARATION;
 use crate::zip::reader::{Archive, PartReader};
+use crate::zip::rewriter::{rewrite, PartChange};
 use crate::zip::writer::{ArchiveWriter, EntryWriter};
 
 /// Not a part, so its brackets are not percent-encoded.
@@ -49,6 +51,35 @@ impl<F: Read + Seek> PackageReader<F> {
 
     pub fn xml(&mut self, name: &str) -> Result<XmlReader<PartReader<'_, F>>> {
         Ok(XmlReader::new(self.part(name)?, name))
+    }
+
+    /// The whole part as text, such as XML to be changed.
+    pub(crate) fn text(&mut self, name: &str) -> Result<String> {
+        const CHUNK_BYTES: usize = 64 * 1024;
+
+        let mut part = self.part(name)?;
+        let mut bytes = Vec::new();
+        loop {
+            let read_end = bytes.len();
+            bytes.resize(read_end + CHUNK_BYTES, 0);
+            let count = part.read(&mut bytes[read_end..])?;
+            bytes.truncate(read_end + count);
+            if count == 0 {
+                break;
+            }
+        }
+
+        String::from_utf8(bytes).map_err(|_error| Error::from(XmlFault::Encoding).at(name, None))
+    }
+
+    /// Writes the archive with other parts, by their names in lower case. The rest is copied byte
+    /// for byte.
+    pub(crate) fn write_with<W: Write>(
+        &mut self,
+        changes: &FxHashMap<String, PartChange>,
+        output: W,
+    ) -> Result<W> {
+        rewrite(&mut self.archive, changes, output)
     }
 
     /// What the part `source` refers to; an empty name stands for the package itself.

@@ -71,6 +71,7 @@
       "regular_expression::"
     ],
     "entries": [
+      "eval::analysis::text::lookup_pattern(_matches|_end)?_family$",
       "query::find::formats::find_(text|formats|formats_drop)_family$",
       "query::find::number_texts::find_formatted_run_family$",
       "query::find::scan::find_(formatted_column|column_formatted|formatted_texts)_family$"
@@ -164,13 +165,6 @@
       "^cellstore_(importMemoryState|exportMemoryState|importRangeMemoryState|memoryStats)\\b"
     ],
     "bit": 11
-  },
-  "functions": {
-    "paths": [],
-    "entries": [
-      "^cellstore_setHostFunction\\b"
-    ],
-    "bit": 12
   },
   "csv": {
     "paths": [

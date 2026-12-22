@@ -120,7 +120,7 @@ fn argument_errors_and_lazy_branches_in_every_family() {
             ("=INDEX(A1:B2,-1,1)", "#VALUE!"),
             ("=INDEX(A1:B2,1)", "#REF!"),
             ("=INDEX(A1:B2,9,1)", "#REF!"),
-            ("=MATCH(1,A1:A2,9)", "#VALUE!"),
+            ("=MATCH(1,A1:A2,9)", "1"),
             ("=MATCH(1,1)", "#N/A"),
             ("=VLOOKUP(1,A1:B2)", "#VALUE!"),
             ("=VLOOKUP(1/0,A1:B2,2)", "#DIV/0!"),

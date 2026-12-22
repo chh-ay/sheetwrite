@@ -153,7 +153,14 @@ pub(crate) fn write_cell(xml: &mut String, prefix: &str, cell: &WrittenCell<'_>)
 
     xml.push('>');
     if let Some(formula) = &cell.formula {
-        write_formula(xml, prefix, formula, cell);
+        let is_blocked = matches!(formula, WrittenFormula::Spilling { .. })
+            && cell.value == WrittenValue::Error(CellError::Spill);
+        write_formula(
+            xml,
+            prefix,
+            formula,
+            cell.is_always_calculated || is_blocked,
+        );
     }
 
     write_value(xml, prefix, cell.value);
@@ -172,11 +179,11 @@ const fn type_attribute(value: WrittenValue<'_>) -> &'static str {
     }
 }
 
-fn write_formula(
+pub(super) fn write_formula(
     xml: &mut String,
     prefix: &str,
     formula: &WrittenFormula<'_>,
-    cell: &WrittenCell<'_>,
+    is_always_calculated: bool,
 ) {
     let (text, array_area, shared) = match *formula {
         WrittenFormula::Xml(whole) => {
@@ -202,9 +209,7 @@ fn write_formula(
         None => {}
     }
 
-    let is_spilling = matches!(formula, WrittenFormula::Spilling { .. });
-    let is_blocked = is_spilling && cell.value == WrittenValue::Error(CellError::Spill);
-    if cell.is_always_calculated || is_blocked {
+    if is_always_calculated {
         let is_array = array_area.is_some() && shared.is_none();
         xml.push_str(if is_array {
             ALWAYS_CALCULATED_ARRAY

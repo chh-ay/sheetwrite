@@ -1433,12 +1433,14 @@ export interface GridEvents {
    * An undo or redo applied `step`, named as in Excel's undo list ("Typing", "Paste").
    * `range` spans the cells it changed on the sheet it shows, in sheet rows; null for none.
    * `shortened`: someone else deleted cells of the step, so it left those out.
+   * `spared`: how many cells it left alone, because someone else has changed them since.
    */
   "history-step": {
     direction: "undo" | "redo";
     step: string;
     range: Range | null;
     shortened: boolean;
+    spared: number;
   };
   /** The user followed a hyperlink in a cell. */
   "hyperlink-activate": HyperlinkActivationEvent;

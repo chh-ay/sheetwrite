@@ -10,7 +10,7 @@
 
 use std::ops::Range;
 
-use crate::calc::Ast;
+use crate::calc::{Ast, Func};
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{CellRange, EvalResult, FormulaError, FormulaResult, Value};
@@ -44,7 +44,42 @@ pub(super) fn index_selects_whole_axis(arguments: &[Ast]) -> bool {
         matches!(position, Some(Ast::Missing)) || static_integer(position) == Some(0)
     };
 
-    is_whole(arguments.get(ROW_ARG)) || is_whole(col_arg(arguments))
+    is_whole(arguments.get(ROW_ARG))
+        || is_whole(col_arg(arguments))
+        || matches!(arguments, [area, _] if is_computed_table(area))
+}
+
+/// Whether `area` is no reference and is known to have several rows and
+/// columns. One position then selects a whole row: `INDEX({1,2;3,4},2)` is
+/// {3,4}, while of a reference it is `#REF!`.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "any other expression may be a reference or one line"
+)]
+fn is_computed_table(area: &Ast) -> bool {
+    match area {
+        Ast::Array(table) => table.rows() > 1 && table.columns() > 1,
+        Ast::Bin(..)
+        | Ast::Cmp(..)
+        | Ast::Neg(..)
+        | Ast::Pos(..)
+        | Ast::Percent(..)
+        | Ast::Chain(..) => area.any_child(&mut is_table),
+        Ast::Func(Func::Sort | Func::Filter | Func::Unique, arguments, _) => {
+            arguments.first().is_some_and(is_table)
+        }
+        _ => false,
+    }
+}
+
+fn is_table(area: &Ast) -> bool {
+    if let Ast::Range(row_start, col_start, row_end, col_end, _)
+    | Ast::AbsRange(_, row_start, col_start, row_end, col_end, _) = area
+    {
+        row_start != row_end && col_start != col_end
+    } else {
+        is_computed_table(area)
+    }
 }
 
 /// The rows and columns of an area that INDEX selects.
@@ -126,6 +161,7 @@ impl CellStore {
         let (row, column) = match col_arg(arguments) {
             None if rows == 1 => (1, first),
             None if columns == 1 => (first, 1),
+            None if is_computed_table(&arguments[0]) => (first, 0),
             None => return Err(FormulaError::Ref),
             Some(column) => (
                 first,
