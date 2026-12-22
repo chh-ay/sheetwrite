@@ -144,6 +144,10 @@ impl FormulaBits {
         }
     }
 
+    pub(crate) const fn count(&self) -> usize {
+        self.count
+    }
+
     /// Empty membership permits flag storage to be released.
     pub(crate) const fn is_empty(&self) -> bool {
         self.count == 0
@@ -763,16 +767,6 @@ pub(crate) struct FormulaWork {
 }
 
 impl FormulaWork {
-    /// Select formula addresses; the dirty walk expands literal source seeds.
-    pub(crate) fn select(&mut self, sheets: &[crate::sheet::SheetData], key: AbsCellKey) {
-        if let Some(id) = sheets
-            .get(key.sheet.index())
-            .and_then(|sheet| sheet.formulas.id(key.local()))
-        {
-            self.insert(id);
-        }
-    }
-
     /// Keep selection and queue insertion as one operation.
     pub(crate) fn insert(&mut self, id: FormulaId) -> bool {
         if !self.bits.insert(id) {
@@ -850,6 +844,14 @@ impl Extend<FormulaId> for FormulaWork {
     }
 }
 
+impl FromIterator<FormulaId> for FormulaWork {
+    fn from_iter<Ids: IntoIterator<Item = FormulaId>>(ids: Ids) -> Self {
+        let mut work = Self::default();
+        work.extend(ids);
+        work
+    }
+}
+
 impl IntoIterator for FormulaWork {
     type Item = FormulaId;
     type IntoIter = std::vec::IntoIter<FormulaId>;
@@ -884,6 +886,9 @@ pub(crate) struct FormulaResults {
     pub(crate) visiting: FormulaBits,
     range_sums: RangeSums,
     lookups: crate::eval::LookupStates,
+    /// What the pass remembers of the formulas it ran, in a pass that orders
+    /// spills and can run a formula again.
+    pub(crate) runs: Option<Box<crate::eval::RunRecords>>,
     /// Pass state most passes never use. Boxed and created on first use, so
     /// the workspace the store keeps between passes grows by one pointer, and
     /// dropped with the pass.
@@ -943,6 +948,10 @@ struct RangeSums {
     /// evaluate in a row, so they skip the group lookup.
     last: Option<RangeSum>,
 }
+
+/// The group of an entry a pass no longer uses. Entries are found through
+/// their group, and no index holds this many.
+pub(crate) const FORGOTTEN_GROUP: u32 = u32::MAX;
 
 #[derive(Clone, Copy)]
 struct GroupSum {
@@ -1229,7 +1238,24 @@ impl FormulaResults {
         self.range_sums.sums.clear();
         self.range_sums.last = None;
         self.lookups.clear();
+        self.runs = None;
         self.scratch = None;
+    }
+
+    /// Forgets what the pass read of each shared range group that `meets`
+    /// accepts, after a spill changed cells in it.
+    pub(crate) fn forget_shared_ranges(&mut self, meets: impl Fn(usize) -> bool) {
+        let is_kept = |group: u32| !meets(crate::convert::usize_from_u32(group));
+        self.range_sums.last = None;
+        for sum in &mut self.range_sums.sums {
+            if !is_kept(sum.group) {
+                sum.group = FORGOTTEN_GROUP;
+            }
+        }
+        self.lookups.forget(&is_kept);
+        if let Some(scratch) = self.scratch.as_deref_mut() {
+            scratch.ordered_ranges.forget(&is_kept);
+        }
     }
 
     /// Release wide result buffers before saving the cleared primary work space.

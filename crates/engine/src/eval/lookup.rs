@@ -11,6 +11,7 @@ use std::cmp::Ordering;
 use std::ops::Range;
 
 use crate::cells::{payload_num, CellStorage, RawCells};
+use crate::formula_slots::FORGOTTEN_GROUP;
 use crate::sheet_handle::SheetHandle;
 use crate::types::{
     string_from_pool_ref, FormulaError, FormulaResult, StringStorage, Value, KIND_BOOL, KIND_ERROR,
@@ -291,6 +292,16 @@ impl LookupStates {
         }
         let slot = self.slots[key] as usize;
         &mut self.states[slot].1
+    }
+
+    /// Drops the states of the groups `is_kept` refuses.
+    pub(crate) fn forget(&mut self, is_kept: &impl Fn(u32) -> bool) {
+        for (key, state) in &mut self.states {
+            if *key != FORGOTTEN_GROUP && !is_kept(key.div_euclid(LIST_PARTS as u32)) {
+                *key = FORGOTTEN_GROUP;
+                *state = LookupRangeState::default();
+            }
+        }
     }
 
     /// Drops this pass's states; the slot array stays for the next pass.

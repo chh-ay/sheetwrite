@@ -7,7 +7,7 @@ use super::value::number_from_value;
 use super::{EvalAt, EvalPass};
 use crate::calc::Ast;
 use crate::store::CellStore;
-use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
+use crate::types::{AbsCellKey, EvalResult, FormulaError, FormulaResult, Value};
 
 /// `SplitMix64` increment and output mixers (Steele, Lea and Flood, 2014).
 const GOLDEN_GAMMA: u64 = 0x9E37_79B9_7F4A_7C15;
@@ -55,9 +55,28 @@ impl SplitMix64 {
     }
 }
 
-/// The store's generator. Evaluation borrows the store immutably, so the
-/// state lives in a `Cell`; a draw is a copy, an advance and a write back.
-pub(crate) struct RandomSource(Cell<SplitMix64>);
+/// The store's generator. It advances once per pass, and each formula that
+/// draws has a stream of its own, seeded by that state and the formula's cell:
+/// a formula that runs again in the same pass draws the same numbers.
+/// Evaluation borrows the store immutably, so the state lives in `Cell`s.
+pub(crate) struct RandomSource {
+    passes: Cell<SplitMix64>,
+    /// The stream of the formula that runs now.
+    stream: Cell<SplitMix64>,
+}
+
+/// Draws come from one formula's stream until this is dropped; then the
+/// formula that pulled it continues with its own.
+pub(super) struct FormulaDraws<'a> {
+    source: &'a RandomSource,
+    enclosing: SplitMix64,
+}
+
+impl Drop for FormulaDraws<'_> {
+    fn drop(&mut self) {
+        self.source.stream.set(self.enclosing);
+    }
+}
 
 impl RandomSource {
     /// Each WASM instance seeds itself from the host, so two workbooks do not
@@ -75,19 +94,45 @@ impl RandomSource {
     }
 
     pub(crate) const fn from_state(state: u64) -> Self {
-        Self(Cell::new(SplitMix64::new(state)))
+        let generator = SplitMix64::new(state);
+        Self {
+            passes: Cell::new(generator),
+            stream: Cell::new(generator),
+        }
     }
 
     /// Memory release carries the state, so the replacement instance
     /// continues the same sequence.
     pub(crate) const fn state(&self) -> u64 {
-        self.0.get().state()
+        self.passes.get().state()
+    }
+
+    /// Starts new draws for every formula of the next pass.
+    pub(super) fn begin_pass(&self) {
+        let mut generator = self.passes.get();
+        generator.next_u64();
+        self.passes.set(generator);
+    }
+
+    /// The draws of the formula at `cell` in this pass.
+    pub(super) fn formula_draws(&self, cell: AbsCellKey) -> FormulaDraws<'_> {
+        // Each coordinate goes through the mixer, so neighbouring cells start
+        // far apart.
+        let seed = [cell.sheet.raw(), cell.row, cell.column]
+            .into_iter()
+            .fold(self.passes.get().state(), |seed, coordinate| {
+                SplitMix64::new(seed ^ u64::from(coordinate)).next_u64()
+            });
+        FormulaDraws {
+            source: self,
+            enclosing: self.stream.replace(SplitMix64::new(seed)),
+        }
     }
 
     pub(crate) fn next_unit(&self) -> f64 {
-        let mut generator = self.0.get();
+        let mut generator = self.stream.get();
         let unit = generator.next_unit();
-        self.0.set(generator);
+        self.stream.set(generator);
         unit
     }
 }

@@ -43,6 +43,13 @@ impl CustomArgument {
     pub(crate) fn values(&self) -> &[Value] {
         &self.block.values
     }
+
+    /// Whether both arguments hold the same values in the same shape.
+    pub(super) fn is_same(&self, other: &Self) -> bool {
+        self.rows() == other.rows()
+            && self.columns() == other.columns()
+            && self.values() == other.values()
+    }
 }
 
 /// The formula a host function call comes from: its sheet, and its cell, or
@@ -232,11 +239,23 @@ impl CellStore {
             evaluated.push(CustomArgument { block });
         }
 
+        if let Some(result) = pass
+            .results
+            .runs
+            .as_mut()
+            .and_then(|runs| runs.repeated_host_call(name, &evaluated))
+        {
+            return result;
+        }
         let origin = CustomCallOrigin {
             sheet,
             cell: current_formula_origin(),
         };
-        (function.implementation)(&evaluated, origin)
+        let result = (function.implementation)(&evaluated, origin);
+        if let Some(runs) = pass.results.runs.as_mut() {
+            runs.keep_host_call(name, evaluated, &result);
+        }
+        result
     }
 
     /// A call of a defined name's LAMBDA that was left unbound in the

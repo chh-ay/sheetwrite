@@ -13,6 +13,7 @@
 use std::rc::Rc;
 
 use crate::calc::{Ast, Func};
+use crate::formula_slots::FORGOTTEN_GROUP;
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{
@@ -127,6 +128,15 @@ impl OrderedRanges {
         };
         *slot = self.entries.len() as u32;
         self.entries.push((group as u32, range));
+    }
+
+    /// Drops the ranges of the groups `is_kept` refuses.
+    pub(crate) fn forget(&mut self, is_kept: &impl Fn(u32) -> bool) {
+        for (group, _) in &mut self.entries {
+            if !is_kept(*group) {
+                *group = FORGOTTEN_GROUP;
+            }
+        }
     }
 }
 

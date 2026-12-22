@@ -7,7 +7,7 @@
 use super::matrix::{add_text_bytes, optional_ast, range_from_ast, EvalMatrix};
 use super::place::current_formula_origin;
 use super::reference::is_runtime_reference;
-use super::{address_text, EvalAt, EvalPass};
+use super::{address_text, spans_overlap, EvalAt, EvalPass};
 use crate::calc::{sheet_name_key, Ast, Func};
 use crate::convert::{f64_from_usize, usize_from_u32};
 use crate::sheet_handle::SheetHandle;
@@ -427,8 +427,8 @@ impl CellStore {
     }
 }
 
-/// Whether the formula `ast` in cell `own` may read the value of its own
-/// cell. A reference that FORMULATEXT, ISFORMULA, ROW, COLUMN, ROWS,
+/// Whether the formula `ast` may read the value of one of its `own` cells:
+/// its cell, or the cells it spills into. A reference that FORMULATEXT, ISFORMULA, ROW, COLUMN, ROWS,
 /// COLUMNS, ISREF or AREAS takes, or that CELL takes for an `address`,
 /// `row` or `col`, reads only positions or formulas, so `=FORMULATEXT(A1)`
 /// in A1 or `=ROWS(A:A)` in column A is no circular reference (verified in
@@ -438,7 +438,7 @@ impl CellStore {
     clippy::wildcard_enum_match_arm,
     reason = "Ast has variants that exist only with the analysis feature, so a full list differs by build; every other node is checked through its children"
 )]
-pub(crate) fn reads_own_value(ast: &Ast, own: AbsCellKey) -> bool {
+pub(crate) fn reads_own_value(ast: &Ast, own: CellRange) -> bool {
     match ast {
         Ast::Cell(row, column, _) => covers(own, own.sheet, (*row, *column), (*row, *column)),
         Ast::AbsCell(sheet, row, column, _) => {
@@ -492,7 +492,7 @@ pub(crate) fn reads_own_value(ast: &Ast, own: AbsCellKey) -> bool {
     clippy::wildcard_enum_match_arm,
     reason = "Ast has variants that exist only with the analysis feature; every other expression is read for its value"
 )]
-fn reference_reads_own_value(argument: &Ast, own: AbsCellKey) -> bool {
+fn reference_reads_own_value(argument: &Ast, own: CellRange) -> bool {
     match argument {
         Ast::Cell(..)
         | Ast::AbsCell(..)
@@ -513,11 +513,22 @@ fn reference_reads_own_value(argument: &Ast, own: AbsCellKey) -> bool {
     }
 }
 
-/// Whether the cell or range from `start` to `end` on `sheet` holds `own`.
-fn covers(own: AbsCellKey, sheet: SheetHandle, start: (u32, u32), end: (u32, u32)) -> bool {
+/// Whether the cell or range from `start` to `end` on `sheet` holds one of
+/// the `own` cells.
+fn covers(own: CellRange, sheet: SheetHandle, start: (u32, u32), end: (u32, u32)) -> bool {
     sheet == own.sheet
-        && (start.0.min(end.0)..=start.0.max(end.0)).contains(&own.row)
-        && (start.1.min(end.1)..=start.1.max(end.1)).contains(&own.column)
+        && spans_overlap(
+            start.0.min(end.0),
+            start.0.max(end.0),
+            own.row_start,
+            own.row_end,
+        )
+        && spans_overlap(
+            start.1.min(end.1),
+            start.1.max(end.1),
+            own.col_start,
+            own.col_end,
+        )
 }
 
 /// The argument of a call of `func` that it reads only as a position.

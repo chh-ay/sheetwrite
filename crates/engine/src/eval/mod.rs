@@ -53,6 +53,7 @@ mod recompute;
 mod reference;
 #[cfg(feature = "analysis")]
 pub(crate) mod regex_patterns;
+mod run_records;
 mod shape;
 mod statistic_args;
 pub(crate) mod statistics;
@@ -65,31 +66,25 @@ mod text_tests;
 mod value;
 mod wildcard;
 
-use rustc_hash::{FxHashMap, FxHashSet};
 #[cfg(test)]
 use std::cell::Cell;
 use std::cmp::Ordering;
 use std::fmt::Write;
-use std::ops::Range;
 
 use crate::calc::{write_col, Ast, Func, NameId, SHEET_COLS, SHEET_ROWS};
 use crate::cells::{encode_num, encode_str_id, payload_num, payload_str_id, DenseSourceRun};
 use crate::formula_slots::{FormulaId, FormulaResults, FormulaStore, FormulaWork};
-use crate::graph::DirtySeeds;
 use crate::sheet::{formula_error_with_entry, SheetData};
 use crate::sheet_handle::SheetHandle;
-use crate::sorting::{key96, sort_by_key96};
-use crate::spill::{spill_ownership_within_budget, SpillRange, VacatedSpill};
 use crate::store::names::{InPlace, NameScope};
 use crate::store::CellStore;
 use crate::types::{
-    cell_key, string_from_pool_ref, AbsCellKey, CellRange, EvalResult, FormulaError, FormulaResult,
-    StringStorage, Value, FORMULA_RECURSION_LIMIT, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_FORMULA,
-    KIND_NUMBER, KIND_STRING, RANGE_CELL_LIMIT,
+    cell_key, string_from_pool_ref, AbsCellKey, CellRange, EvalResult, FormulaEntry, FormulaError,
+    FormulaResult, StringStorage, Value, FORMULA_RECURSION_LIMIT, KIND_BOOL, KIND_EMPTY,
+    KIND_ERROR, KIND_FORMULA, KIND_NUMBER, KIND_STRING, RANGE_CELL_LIMIT,
 };
 
 use areas::has_areas;
-use array::dynamic_recompute_within_limit;
 pub(crate) use array::{ast_produces_array, call_shape, node_shape, produces_array_with, Shapes};
 pub(crate) use criteria::{sum_range_extent, Criterion};
 pub(crate) use date::excel_date_parts;
@@ -98,8 +93,9 @@ use date::host_clock_serial;
 pub(crate) use date::YearMonthDay;
 pub(crate) use dependency::{always_calculated_formulas, build_dep_index, DepIndex};
 use dependency::{
-    collect_affected_formulas, direct_readers, seed_additional_depth_errors,
-    seed_dependency_depth_errors,
+    collect_affected_formulas, collect_covered_readers, collect_spill_readers,
+    seed_additional_depth_errors, seed_dependency_depth_errors, SpillChange, SpillReaders,
+    WalkInputs,
 };
 use functions::{apply_func_inline, treats_cell_as_reference, FuncAccumulator, ReductionFold};
 pub(crate) use iteration::IterationLimits;
@@ -115,7 +111,8 @@ use matrix::{argument_range, range_from_ast, EvalMatrix};
 pub(crate) use matrix::{intersection_range, matrix_resource_stats, reset_matrix_resource_stats};
 pub(crate) use random::RandomSource;
 pub(crate) use range_operator::read_envelopes;
-use reference::{finish_runtime_reads, start_runtime_reads, RewriteAt, RewriteScope, RuntimeReads};
+use reference::{RewriteAt, RewriteScope};
+pub(crate) use run_records::RunRecords;
 use shape::Extent;
 use statistic_args::StatisticCall;
 pub(crate) use statistic_args::{OrderedRange, OrderedRanges};
@@ -371,15 +368,6 @@ fn address_text(
     Ok(output)
 }
 
-struct SpillChange {
-    sheet: SheetHandle,
-    sequence: usize,
-    cells: Vec<(u32, u32)>,
-    /// How many leading `cells` are spill output. The rest is the anchor,
-    /// which a reader evaluates on demand, so runtime readers ignore it.
-    output_cells: usize,
-}
-
 /// The bounding range of some cells of one sheet, or `None` without cells.
 fn cells_bounds(sheet: SheetHandle, cells: &[(u32, u32)]) -> Option<CellRange> {
     let (&(row, column), rest) = cells.split_first()?;
@@ -430,127 +418,6 @@ fn sheet_envelopes(ranges: impl IntoIterator<Item = CellRange>) -> Vec<CellRange
         }
     }
     envelopes
-}
-
-/// A formula that may have read a spill output changed after it was
-/// evaluated.
-struct StaleReader {
-    reader: AbsCellKey,
-    /// The sequence of the latest such change.
-    changed_at: usize,
-    /// Only merged runtime reads cover the change, so the reader may not
-    /// have read it.
-    approximate: bool,
-}
-
-/// The spill outputs changed in one round, sorted by sheet and first row,
-/// with a max tree over their last rows. A read visits only outputs whose
-/// row band meets its own, so checking n readers against m changes costs
-/// about (n + k) log m for k row-overlapping pairs instead of n * m.
-struct ChangedOutputs {
-    outputs: Vec<(CellRange, usize)>,
-    /// Node `i` holds the largest last row below it; its children are `2i`
-    /// and `2i + 1`, and leaf `leaves + k` is output `k`.
-    last_rows: Vec<u32>,
-    leaves: usize,
-}
-
-impl ChangedOutputs {
-    fn new(changes: &[SpillChange]) -> Self {
-        let mut outputs: Vec<(CellRange, usize)> = changes
-            .iter()
-            .filter_map(|change| {
-                let bounds = cells_bounds(change.sheet, &change.cells[..change.output_cells])?;
-                Some((bounds, change.sequence))
-            })
-            .collect();
-        sort_by_key96(&mut outputs, |(bounds, _)| {
-            key96(0, bounds.sheet.raw(), bounds.row_start)
-        });
-
-        let leaves = outputs.len().next_power_of_two();
-        let mut last_rows = vec![0; leaves * 2];
-        for (index, (bounds, _)) in outputs.iter().enumerate() {
-            last_rows[leaves + index] = bounds.row_end;
-        }
-        for node in (1..leaves).rev() {
-            last_rows[node] = last_rows[2 * node].max(last_rows[2 * node + 1]);
-        }
-
-        Self {
-            outputs,
-            last_rows,
-            leaves,
-        }
-    }
-
-    /// The latest change among the outputs that meet `read`.
-    fn latest_meeting(&self, read: CellRange) -> Option<usize> {
-        // Outputs of the read's sheet that start at or above its last row;
-        // the tree then skips those that end above its first row.
-        let first = self
-            .outputs
-            .partition_point(|(bounds, _)| bounds.sheet < read.sheet);
-        let end = self.outputs.partition_point(|(bounds, _)| {
-            (bounds.sheet, bounds.row_start) <= (read.sheet, read.row_end)
-        });
-
-        if first < end {
-            self.visit(1, 0..self.leaves, first..end, read)
-        } else {
-            None
-        }
-    }
-
-    /// The latest change among the outputs at `outputs` that meet `read`,
-    /// within the subtree of `node`, which covers the leaves at `leaves`.
-    fn visit(
-        &self,
-        node: usize,
-        leaves: Range<usize>,
-        outputs: Range<usize>,
-        read: CellRange,
-    ) -> Option<usize> {
-        if leaves.end <= outputs.start
-            || outputs.end <= leaves.start
-            || self.last_rows[node] < read.row_start
-        {
-            return None;
-        }
-
-        if leaves.len() == 1 {
-            let (bounds, sequence) = self.outputs[leaves.start];
-            return ranges_intersect(read, bounds).then_some(sequence);
-        }
-
-        let middle = leaves.start + leaves.len().div_euclid(2);
-        let left = self.visit(2 * node, leaves.start..middle, outputs.clone(), read);
-        let right = self.visit(2 * node + 1, middle..leaves.end, outputs, read);
-        left.max(right)
-    }
-}
-
-/// Runtime readers whose recorded reads meet a spill output changed in this
-/// round, each with the latest such change.
-fn stale_runtime_readers(
-    readers: &FxHashMap<AbsCellKey, RuntimeReads>,
-    outputs: &ChangedOutputs,
-) -> Vec<StaleReader> {
-    readers
-        .iter()
-        .filter_map(|(&reader, reads)| {
-            reads
-                .ranges
-                .iter()
-                .filter_map(|&read| outputs.latest_meeting(read))
-                .max()
-                .map(|changed_at| StaleReader {
-                    reader,
-                    changed_at,
-                    approximate: reads.merged,
-                })
-        })
-        .collect()
 }
 
 /// Where [`CellStore::eval_conditional_ast`] evaluates an expression: the
@@ -714,22 +581,21 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> EvalResult {
-        #[cfg(test)]
-        FORMULA_EVALUATIONS.with(|count| count.set(count.get() + 1));
         let Some(key) = self.formula_slots.location(id) else {
             return Value::Error(FormulaError::Ref);
         };
 
         let sheet = key.sheet;
-        let local = key.local();
         let Some(entry) = self.formula_slots.get(id) else {
             return Value::Number(0.0);
         };
         let Some(ast) = &entry.ast else {
             return Value::Error(entry.source_error().unwrap_or(FormulaError::Value));
         };
-        let _origin = place::FormulaOriginGuard::push(local);
-        let result = if entry.has_spill_refs() {
+        let result = self.run_recorded(id, key, entry, pass, |pass| {
+            if !entry.has_spill_refs() {
+                return self.eval_ast(ast, sheet, pass, depth + 1);
+            }
             let resolved = self.resolve_spill_refs(ast, sheet, pass, depth + 1);
             if range_from_ast(&resolved, self.name_scope(sheet)).is_some() {
                 self.eval_matrix_arg(&resolved, sheet, pass, depth + 1)
@@ -738,10 +604,35 @@ impl CellStore {
             } else {
                 self.eval_ast(&resolved, sheet, pass, depth + 1)
             }
-        } else {
-            self.eval_ast(ast, sheet, pass, depth + 1)
-        };
+        });
         cell_value(result)
+    }
+
+    /// Runs `evaluate` as the formula `entry` at `cell`: references are placed
+    /// there, random draws come from its stream, and a pass that can run it
+    /// again records what it reads at runtime and asks the host.
+    #[inline(always)]
+    fn run_recorded<R>(
+        &self,
+        id: FormulaId,
+        cell: AbsCellKey,
+        entry: &FormulaEntry,
+        pass: &mut EvalPass<'_>,
+        evaluate: impl FnOnce(&mut EvalPass<'_>) -> R,
+    ) -> R {
+        #[cfg(test)]
+        FORMULA_EVALUATIONS.with(|count| count.set(count.get() + 1));
+        let _origin = place::FormulaOriginGuard::push(cell.local());
+        let _draws = entry.volatile().then(|| self.random.formula_draws(cell));
+        let is_recorded = pass.results.runs.is_some() && RunRecords::keeps(entry);
+        if let Some(runs) = pass.results.runs.as_mut().filter(|_| is_recorded) {
+            runs.begin(id);
+        }
+        let result = evaluate(pass);
+        if let Some(runs) = pass.results.runs.as_mut().filter(|_| is_recorded) {
+            runs.end();
+        }
+        result
     }
 
     /// Evaluate a conditional-format rule's or a measure's parsed expression

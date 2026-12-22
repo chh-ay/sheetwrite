@@ -16,7 +16,7 @@ use crate::store::names::NameScope;
 use crate::transfer::Writer;
 #[cfg(any(target_arch = "wasm32", test))]
 use crate::transfer::{Reader, TransferResult};
-use crate::types::{AbsCellKey, CellKey, FormulaEntry};
+use crate::types::{AbsCellKey, CellKey, CellRange, FormulaEntry};
 
 /// A dirty list inflated by one giant paste is dropped instead of cleared, so
 /// later single-cell transactions do not keep its memory.
@@ -448,6 +448,44 @@ impl SheetFormulas {
     /// The address of every formula of the sheet, without reading entries.
     pub(crate) fn keys(&self) -> impl Iterator<Item = CellKey> + '_ {
         FormulaAddresses::new(&self.columns).map(|(key, _)| key)
+    }
+
+    /// The first formula of `range` that `wanted` accepts, column by column,
+    /// from the cell `from` on.
+    pub(crate) fn find_in(
+        &self,
+        range: CellRange,
+        from: CellKey,
+        mut wanted: impl FnMut(CellKey, FormulaId) -> bool,
+    ) -> Option<(CellKey, FormulaId)> {
+        let first_column = self
+            .columns
+            .partition_point(|column| column.column < from.1.max(range.col_start));
+        for column in &self.columns[first_column..] {
+            if column.column > range.col_end {
+                return None;
+            }
+            let row_start = if column.column == from.1 {
+                from.0.max(range.row_start)
+            } else {
+                range.row_start
+            };
+            let first_band = row_start.div_euclid(FORMULA_INDEX_PAGE_ROWS);
+            let last_band = range.row_end.div_euclid(FORMULA_INDEX_PAGE_ROWS);
+            let first_page = column.pages.partition_point(|page| page.band < first_band);
+            let found = column.pages[first_page..]
+                .iter()
+                .take_while(|page| page.band <= last_band)
+                .flat_map(|page| &page.cells)
+                .map(|&(row, id)| ((row, column.column), id))
+                .skip_while(|&((row, _), _)| row < row_start)
+                .take_while(|&((row, _), _)| row <= range.row_end)
+                .find(|&(key, id)| wanted(key, id));
+            if found.is_some() {
+                return found;
+            }
+        }
+        None
     }
 
     /// Whether the sheet holds a volatile formula. A sheet without one skips

@@ -183,7 +183,7 @@ const SCENARIOS: &[Scenario] = &[
         ],
         edit: ("A1", 2.0),
         shown: &["B1", "B2", "B3", "C1"],
-        expected: "B1=985 B2=888 B3=153 C1=1874 #4|B1=674 B2=636 B3=39 C1=1312 #4",
+        expected: "B1=666 B2=392 B3=315 C1=1059 #4|B1=145 B2=65 B3=82 C1=212 #4",
     },
     Scenario {
         name: "a spill read by formulas entered before its anchor",

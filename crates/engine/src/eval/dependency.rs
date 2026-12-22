@@ -3,9 +3,10 @@
 use std::cell::RefCell;
 use std::cmp::Ordering;
 
+use crate::convert::usize_from_u32;
+use crate::eval::ranges_intersect;
 use crate::formula_slots::{FormulaBits, FormulaId, FormulaResults, FormulaStore, FormulaWork};
 use crate::sheet_handle::SheetHandle;
-use rustc_hash::FxHashSet;
 
 use crate::graph::{offset_or_search, DirtyRect, DirtySeeds, FORMULA_INDEX_PAGE_ROWS};
 use crate::memory::MemoryOwnerStats;
@@ -23,7 +24,11 @@ mod node_states;
 pub(super) use circular::circular_components;
 pub(crate) use dirty_walk::always_calculated_formulas;
 pub(super) use dirty_walk::collect_affected_formulas;
-pub(super) use dirty_walk::direct_readers;
+pub(super) use dirty_walk::collect_covered_readers;
+pub(super) use dirty_walk::collect_spill_readers;
+pub(super) use dirty_walk::SpillChange;
+pub(super) use dirty_walk::SpillReaders;
+pub(super) use dirty_walk::WalkInputs;
 use node_states::NodeStates;
 
 /// Queued formula changes always patch the index below this count. Above it, a
@@ -124,6 +129,21 @@ impl ExactBand {
             .get(source)
             .map_or(start, |&(_, end)| end as usize);
         self.readers.get(start..end).unwrap_or_default()
+    }
+
+    /// The readers of the source rows from `row_start` to `row_end`.
+    fn readers_between(&self, row_start: u32, row_end: u32) -> &[FormulaId] {
+        let readers_before = |source: usize| {
+            source
+                .checked_sub(1)
+                .and_then(|previous| self.sources.get(previous))
+                .map_or(0, |&(_, end)| usize_from_u32(end))
+        };
+        let first = self.sources.partition_point(|&(row, _)| row < row_start);
+        let end = self.sources.partition_point(|&(row, _)| row <= row_end);
+        self.readers
+            .get(readers_before(first)..readers_before(end))
+            .unwrap_or_default()
     }
 
     fn edges(&self) -> impl Iterator<Item = (u32, &[FormulaId])> + '_ {
@@ -337,6 +357,10 @@ impl DepIndex {
         (self.group_readers(group).len() > 1).then_some((group, self.range_groups.len()))
     }
 
+    pub(super) fn group_range(&self, group: usize) -> Option<CellRange> {
+        self.range_groups.get(group).map(|stored| stored.range)
+    }
+
     fn find_range_group(&self, range: CellRange) -> Result<usize, usize> {
         self.range_groups
             .binary_search_by(|group| group.range.cmp(&range))
@@ -372,6 +396,50 @@ impl DepIndex {
             |&(row, _)| row,
         )
         .map_or(&[], |source| band.readers_at(source))
+    }
+
+    /// The reader lists of the exact sources in `column` of `range`, one for
+    /// each row band that `range` meets.
+    fn exact_readers_in(
+        &self,
+        range: CellRange,
+        column: u32,
+    ) -> impl Iterator<Item = &[FormulaId]> + '_ {
+        let bands = self
+            .exact
+            .binary_search_by_key(&(range.sheet, column), |stored| {
+                (stored.sheet, stored.column)
+            })
+            .map_or(&[][..], |position| &self.exact[position].bands);
+        let first = bands.partition_point(|band| {
+            band.band < range.row_start.div_euclid(FORMULA_INDEX_PAGE_ROWS)
+        });
+        bands[first..]
+            .iter()
+            .take_while(move |band| band.band <= range.row_end.div_euclid(FORMULA_INDEX_PAGE_ROWS))
+            .map(move |band| band.readers_between(range.row_start, range.row_end))
+    }
+
+    /// The groups whose range shares a cell with `range`, found on the row
+    /// intervals.
+    fn groups_meeting(&self, range: CellRange) -> impl Iterator<Item = usize> + '_ {
+        let intervals = self
+            .range_sheets
+            .get(range.sheet.index())
+            .map_or(&[][..], |sheet| &sheet.row_intervals);
+        let end = intervals.partition_point(|interval| interval.start <= range.row_end);
+        // `max_end` covers every interval before it, so the walk back stops at
+        // the first one that no earlier interval passes.
+        intervals[..end]
+            .iter()
+            .rev()
+            .take_while(move |interval| interval.max_end >= range.row_start)
+            .map(|interval| interval.group)
+            .filter(move |&group| {
+                self.range_groups
+                    .get(group)
+                    .is_some_and(|stored| ranges_intersect(stored.range, range))
+            })
     }
 
     fn exact_sources_of(
@@ -1281,6 +1349,9 @@ pub(super) fn seed_additional_depth_errors(
 pub(super) struct DepthWalkInputs<'a> {
     pub(super) sheets: &'a [SheetData],
     pub(super) slots: &'a FormulaStore,
+    /// The formulas to walk: all of `affected`, or those that joined the pass
+    /// after its first walk.
+    pub(super) walked: &'a FormulaWork,
     pub(super) affected: &'a FormulaWork,
     pub(super) index: &'a DepIndex,
     pub(super) circular: &'a FormulaBits,
@@ -1532,6 +1603,7 @@ impl<'a> DependencyDepthWalk<'a> {
         let DepthWalkInputs {
             sheets,
             slots,
+            walked,
             affected,
             index,
             circular,
@@ -1552,7 +1624,7 @@ impl<'a> DependencyDepthWalk<'a> {
             Some((key, id))
         };
         let (formulas, states, circular_pass) = if circular.is_empty() {
-            let formulas = WalkFormulas::new(affected.ids().filter_map(located).collect());
+            let formulas = WalkFormulas::new(walked.ids().filter_map(located).collect());
             let states = NodeStates::new(NodeDepth::Pending, formulas.len(), ranges);
             (formulas, states, None)
         } else {
@@ -1562,7 +1634,7 @@ impl<'a> DependencyDepthWalk<'a> {
             // reference too, as in Excel.
             let outside = circular.ids().filter(|&id| !affected.contains(id));
             let formulas =
-                WalkFormulas::new(affected.ids().chain(outside).filter_map(located).collect());
+                WalkFormulas::new(walked.ids().chain(outside).filter_map(located).collect());
             let state = |&(_, id): &(AbsCellKey, FormulaId)| starting_depth(affected, id);
             let states = NodeStates::from_formulas(formulas.0.iter().map(state).collect(), ranges);
             (formulas, states, Some(affected))
@@ -1966,10 +2038,8 @@ mod tests {
             if row > 0 {
                 store.set_formula(sheet, row, 0, &read_of_row(reads_range, row), 0);
             }
-            affected.select(
-                &store.sheets,
-                AbsCellKey::new(SheetHandle::from_raw(sheet), row as u32, 0),
-            );
+            let key = AbsCellKey::new(SheetHandle::from_raw(sheet), row as u32, 0);
+            affected.insert(store.formula_id(key).expect("formula"));
         }
 
         let index = build_dep_index(&store.sheets, &store.formula_slots);
@@ -1978,6 +2048,7 @@ mod tests {
             DepthWalkInputs {
                 sheets: &store.sheets,
                 slots: &store.formula_slots,
+                walked: &affected,
                 affected: &affected,
                 index: &index,
                 circular: &FormulaBits::default(),
@@ -2005,6 +2076,7 @@ mod tests {
             DepthWalkInputs {
                 sheets: &store.sheets,
                 slots: &store.formula_slots,
+                walked: &affected,
                 affected: &affected,
                 index: &index,
                 circular: &FormulaBits::default(),

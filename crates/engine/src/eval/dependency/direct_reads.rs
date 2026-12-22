@@ -42,10 +42,11 @@ impl EdgeCursor<'_> {
             return false;
         };
         let (own, id) = formulas[position];
+        let own_cell = CellRange::cell(own);
         covers(own)
             && slots
                 .get(id)
                 .and_then(|entry| entry.ast.as_ref())
-                .is_some_and(|ast| !super::super::info::reads_own_value(ast, own))
+                .is_some_and(|ast| !super::super::info::reads_own_value(ast, own_cell))
     }
 }

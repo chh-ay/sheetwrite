@@ -76,20 +76,15 @@ fn referenced_formulas_give_their_stored_results_without_recalculating() {
 }
 
 #[test]
-fn a_preview_leaves_pending_edits_and_the_enclosing_reads_alone() {
+fn a_preview_leaves_pending_edits_alone() {
     let (mut store, sheet) = small_store();
     store.set_number(sheet, 1, 0, 50.0, 0);
     let before = store.export_memory_state();
 
-    // A nested preview must not add its dynamic references to the enclosing
-    // formula's runtime dependency recording.
-    let enclosing = super::reference::start_runtime_reads();
     assert_eq!(
         number(&preview(&store, sheet, r#"=SUM(INDIRECT("A1:A3"))"#)),
         54.0
     );
-    let reads = super::reference::finish_runtime_reads(enclosing);
-    assert!(reads.ranges.is_empty());
     assert_eq!(store.export_memory_state(), before);
     // The pending edit still recalculates as it would have.
     store.commit_sources();

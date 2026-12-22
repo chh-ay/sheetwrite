@@ -1,62 +1,24 @@
 //! Recalculation: the entry points the store calls on an edit or a clock
-//! tick, and one pass over the formulas that dirty cells affect: select the
-//! affected formulas, evaluate them without dynamic arrays in one pass, or
-//! settle the spilling anchors first, round after round, and then evaluate
-//! the rest, writing each result back to its cell.
+//! tick, and one pass over the formulas that dirty cells affect: select them,
+//! run the spilling ones and what those read in the order of [`spill_walk`],
+//! then the others in the order of the depth walk, writing each result to its
+//! cell before the next formula runs.
 //!
 //! The steps of the pass are split for reading, not for the compiled engine:
 //! the ones `recompute_formulas` calls are `#[inline(always)]`, so the pass
 //! stays one WebAssembly function.
 
 use super::dependency::DepthWalkInputs;
-use super::place::FormulaOriginGuard;
 use super::*;
 use crate::convert::usize_from_u32;
 
-/// The state of one dynamic-array settle: which anchors ran and when, which
-/// readers came back, and the work spent on spills. Dropped with the pass.
-#[derive(Default)]
-struct SpillSettle {
-    processed_arrays: FxHashSet<AbsCellKey>,
-    seeded_sheets: FxHashSet<SheetHandle>,
-    spill_work: usize,
-    // Spills are evaluated in cell order, so a spill can read another spill
-    // before that one is installed. `evaluated_at` and the change log find
-    // readers that ran before a spill they read changed, and the next round
-    // evaluates them again. A reader that keeps coming back reads its own
-    // output through other spills: that is a cycle.
-    sequence: usize,
-    evaluated_at: FxHashMap<AbsCellKey, usize>,
-    requeued: FxHashMap<AbsCellKey, usize>,
-    /// Requeues caused only by merged runtime reads cannot prove a cycle;
-    /// they are capped per reader instead.
-    approximately_requeued: FxHashMap<AbsCellKey, usize>,
-    approximate_requeues: usize,
-    cyclic: FxHashSet<AbsCellKey>,
-    /// Ranges that OFFSET and INDIRECT resolved to in each anchor's last
-    /// evaluation of this pass. The graph does not list them, so a spill
-    /// change inside one makes that anchor stale.
-    runtime_readers: FxHashMap<AbsCellKey, RuntimeReads>,
-    /// The spill each anchor held before it runs again, reused by every anchor.
-    vacated_spill: VacatedSpill,
-    round: RoundChanges,
-}
+mod pending_spills;
+mod spill_changes;
+mod spill_run;
+mod spill_walk;
 
-/// What one settle round changed: the sheets whose cells changed and the
-/// spill changes, in evaluation order.
-#[derive(Default)]
-struct RoundChanges {
-    changed_sheets: FxHashSet<SheetHandle>,
-    spill_changes: Vec<SpillChange>,
-}
-
-/// An anchor a settle round evaluates, and whether its formula reads a spill
-/// reference (`A1#`).
-#[derive(Clone, Copy)]
-struct PendingAnchor {
-    key: AbsCellKey,
-    has_spill_refs: bool,
-}
+use pending_spills::SpillNode;
+use spill_walk::{PassState, SpillOrder};
 
 impl CellStore {
     /// Recalculates the formulas that the dirty cells of the `seeds` sheets
@@ -80,14 +42,13 @@ impl CellStore {
         }
         let index = self.graph.ensure_index(&self.sheets, &self.formula_slots);
         self.formula_slots.release_retired();
-        let mut affected = collect_affected_formulas(
-            &self.sheets,
-            &self.formula_slots,
-            seeds,
+        let inputs = WalkInputs {
+            sheets: &self.sheets,
+            slots: &self.formula_slots,
             index,
-            memo.take_work(),
-        );
-        self.select_spills_over_dirty_cells(seeds, &mut affected);
+        };
+        let mut affected =
+            collect_affected_formulas(inputs, seeds, &self.circular, memo.take_work());
 
         if affected.is_empty() {
             self.finish_recompute(seeds.iter().copied(), None);
@@ -96,97 +57,82 @@ impl CellStore {
             return;
         }
 
-        let found_cycle = self
-            .graph
-            .index()
-            .is_some_and(|index| self.seed_depth_errors(index, &affected, &mut memo, false));
-
-        if self
-            .graph
-            .index()
-            .is_some_and(|index| !index.has_dynamic_arrays())
-        {
+        let found_cycle = self.graph.index().is_some_and(|index| {
+            self.seed_depth_errors(index, &affected, &affected, &mut memo, false)
+        });
+        let spills = self.affected_spills(&affected);
+        if spills.is_empty() {
             if self.independent_pass() {
                 self.evaluate_independent_pass(&affected, &mut memo);
             } else {
                 self.evaluate_selected(&affected, &mut memo, found_cycle);
             }
-
             self.finish_recompute(seeds.iter().copied(), Some(&affected));
-            memo.finish(affected);
-            self.formula_results = Some(memo);
-
-            return;
+        } else {
+            let changed_sheets = self.run_spills(spills, seeds, &mut affected, &mut memo);
+            self.finish_recompute(changed_sheets.into_iter(), Some(&affected));
         }
-
-        self.flush_seeded(&mut memo);
-        if let Some(limits) = self.iteration.as_deref().copied().filter(|_| found_cycle) {
-            self.settle_circular_references(&affected, &mut memo, limits, false);
-        }
-
-        let mut settle = SpillSettle {
-            seeded_sheets: seeds.iter().copied().collect(),
-            ..SpillSettle::default()
-        };
-        if !self.settle_dynamic_arrays(&mut affected, &mut memo, &mut settle) {
-            // The dependency index went away during the settle.
-            self.flush_pulled(&mut memo);
-            if !self.circular.is_empty() {
-                self.show_circular_as_0();
-            }
-            memo.finish(affected);
-            self.formula_results = Some(memo);
-            return;
-        }
-
-        let found_cycle = self.graph.index().is_some_and(|index| {
-            let additional = self.iteration.is_some();
-            self.seed_depth_errors(index, &affected, &mut memo, additional)
-        });
-        self.evaluate_selected(&affected, &mut memo, found_cycle);
-
-        self.finish_recompute(settle.seeded_sheets.iter().copied(), Some(&affected));
         memo.finish(affected);
         self.formula_results = Some(memo);
     }
 
-    /// Selects the anchors whose spilled range holds a dirty cell of the
-    /// `seeds` sheets: the cell invalidates that anchor.
+    /// The spills of `affected`: formulas that give an array, and those that
+    /// gave one before an edit and still hold its cells.
     #[inline(always)]
-    fn select_spills_over_dirty_cells(&self, seeds: &[SheetHandle], affected: &mut FormulaWork) {
-        for &sheet in seeds {
-            self.select_sheet_spills_over_dirty_cells(sheet, affected);
+    fn affected_spills(&self, affected: &FormulaWork) -> Vec<SpillNode> {
+        let has_spills = self.graph.index().is_some_and(DepIndex::has_dynamic_arrays)
+            || self.sheets.iter().any(|sheet| !sheet.spill.is_empty());
+        if !has_spills {
+            return Vec::new();
         }
+        affected
+            .ids()
+            .filter_map(|id| self.spill_node(id))
+            .collect()
     }
 
-    /// [`Self::select_spills_over_dirty_cells`] for one `sheet`.
-    #[inline(always)]
-    fn select_sheet_spills_over_dirty_cells(&self, sheet: SheetHandle, affected: &mut FormulaWork) {
-        let data = &self.sheets[sheet];
-        match data.formulas.dirty_seeds() {
-            DirtySeeds::All => {
-                for anchor in data.spill.anchors() {
-                    affected.select(&self.sheets, AbsCellKey::from_local(sheet, anchor));
-                }
-            }
-            DirtySeeds::Cells(cells) => data.spill.for_each_anchor_covering(cells, |anchor| {
-                affected.select(&self.sheets, AbsCellKey::from_local(sheet, anchor));
-            }),
-            DirtySeeds::Ranges(rects) => {
-                data.spill.for_each_anchor_intersecting(rects, |anchor| {
-                    affected.select(&self.sheets, AbsCellKey::from_local(sheet, anchor));
-                });
-            }
+    /// Runs a pass that recalculates `spills`: first the spills with what
+    /// they read, then every other formula. Returns the sheets whose dirty
+    /// cells the pass used or added.
+    #[inline(never)]
+    fn run_spills(
+        &mut self,
+        spills: Vec<SpillNode>,
+        seeds: &[SheetHandle],
+        affected: &mut FormulaWork,
+        results: &mut FormulaResults,
+    ) -> Vec<SheetHandle> {
+        results.runs = Some(Box::default());
+        let mut order = SpillOrder::new(spills, seeds);
+        self.refuse_seeded_spills(results, &mut order);
+        self.flush_seeded(results);
+        // Only an iterating pass leaves circular results to settle here.
+        if let Some(limits) = self
+            .iteration
+            .as_deref()
+            .copied()
+            .filter(|_| results.has_pulled())
+        {
+            self.settle_circular_references(affected, results, limits, false);
         }
+        self.settle_spills(&mut PassState { affected, results }, &mut order);
+
+        let found_cycle = self.graph.index().is_some_and(|index| {
+            let additional = self.iteration.is_some();
+            self.seed_depth_errors(index, affected, affected, results, additional)
+        });
+        self.evaluate_selected(affected, results, found_cycle);
+        order.changed_sheets.into_iter().collect()
     }
 
-    /// Seeds the depth errors of `affected`: with `additional`, only the
-    /// formulas the last seeding did not reach. Returns whether a cycle was
-    /// found.
+    /// Seeds the depth errors of the `walked` formulas of a pass over
+    /// `affected`: with `additional`, only of those without a result. Returns
+    /// whether a cycle was found.
     #[inline(always)]
     fn seed_depth_errors(
         &self,
         index: &DepIndex,
+        walked: &FormulaWork,
         affected: &FormulaWork,
         memo: &mut FormulaResults,
         additional: bool,
@@ -194,6 +140,7 @@ impl CellStore {
         let inputs = DepthWalkInputs {
             sheets: &self.sheets,
             slots: &self.formula_slots,
+            walked,
             affected,
             index,
             circular: &self.circular,
@@ -203,404 +150,6 @@ impl CellStore {
         } else {
             seed_dependency_depth_errors(inputs, memo)
         }
-    }
-
-    /// Evaluates the spilling anchors of `affected` in cell order, round after
-    /// round, until no anchor is pending: each round evaluates the pending
-    /// anchors, then selects the formulas their changes affect and requeues
-    /// the anchors that read a spill before it changed. Returns `false` when
-    /// the dependency index went away, which ends the pass.
-    #[inline(always)]
-    fn settle_dynamic_arrays(
-        &mut self,
-        affected: &mut FormulaWork,
-        memo: &mut FormulaResults,
-        settle: &mut SpillSettle,
-    ) -> bool {
-        loop {
-            let pending = self.pending_array_anchors(affected, memo, &settle.processed_arrays);
-            if pending.is_empty() {
-                return true;
-            }
-
-            for anchor in pending {
-                self.settle_array_anchor(anchor, affected, memo, settle);
-            }
-            let round = std::mem::take(&mut settle.round);
-
-            let Some(index) = self.graph.index() else {
-                return false;
-            };
-
-            for changed_sheet in round.changed_sheets {
-                affected.extend(collect_affected_formulas(
-                    &self.sheets,
-                    &self.formula_slots,
-                    &[changed_sheet],
-                    index,
-                    FormulaWork::default(),
-                ));
-            }
-            requeue_stale_readers(
-                index,
-                &self.formula_slots,
-                affected,
-                round.spill_changes,
-                settle,
-            );
-            self.seed_depth_errors(index, affected, memo, self.iteration.is_some());
-            self.flush_seeded(memo);
-        }
-    }
-
-    /// The affected anchors not processed yet whose formula produces an array
-    /// with a known bound, sorted in cell order, each with whether it reads a
-    /// spill reference.
-    #[inline(always)]
-    fn pending_array_anchors(
-        &self,
-        affected: &FormulaWork,
-        memo: &mut FormulaResults,
-        processed_arrays: &FxHashSet<AbsCellKey>,
-    ) -> Vec<PendingAnchor> {
-        let mut pending: Vec<PendingAnchor> = affected
-            .keys(&self.formula_slots)
-            .filter(|key| !processed_arrays.contains(key))
-            .filter_map(|key| {
-                let entry = self
-                    .sheets
-                    .get(key.sheet.index())?
-                    .formulas
-                    .get(key.local(), &self.formula_slots)?;
-
-                if !entry.produces_array() {
-                    return None;
-                }
-
-                let ast = entry.ast.as_ref()?;
-                let mut pass = EvalPass {
-                    affected,
-                    results: memo,
-                };
-                self.dynamic_array_bound(ast, key.sheet, &mut pass)
-                    .is_some()
-                    .then(|| PendingAnchor {
-                        key,
-                        has_spill_refs: entry.has_spill_refs(),
-                    })
-            })
-            .collect();
-        sort_by_key96(&mut pending, |anchor| {
-            key96(anchor.key.sheet.raw(), anchor.key.row, anchor.key.column)
-        });
-        pending
-    }
-
-    /// Evaluates the `anchor`, installs its spill, and records in the
-    /// settle's round what changed and in `affected` the anchors that may
-    /// spill now.
-    #[inline(always)]
-    fn settle_array_anchor(
-        &mut self,
-        anchor: PendingAnchor,
-        affected: &mut FormulaWork,
-        memo: &mut FormulaResults,
-        settle: &mut SpillSettle,
-    ) {
-        let PendingAnchor {
-            key,
-            has_spill_refs,
-        } = anchor;
-        let Some(id) = self.formula_id(key) else {
-            return;
-        };
-        // The entry is read in place: evaluating anchors changes values and
-        // spills, never formulas.
-        let Some(stored_ast) = self
-            .formula_slots
-            .get(id)
-            .and_then(|entry| entry.ast.as_ref())
-        else {
-            return;
-        };
-        settle.processed_arrays.insert(key);
-        settle.sequence += 1;
-        let sequence = settle.sequence;
-        settle.evaluated_at.insert(key, sequence);
-
-        let local = key.local();
-        let output_sheet = key.sheet;
-        let data = &mut self.sheets[output_sheet];
-        data.spill
-            .vacate(local, &mut data.cells, &mut settle.vacated_spill);
-
-        memo.unsettle(id);
-        let mut pass = EvalPass {
-            affected,
-            results: memo,
-        };
-        let _origin = FormulaOriginGuard::push(local);
-        pass.results.visiting.insert(id);
-        if self.iteration.is_some() {
-            iteration::enter_runtime_formula(key);
-        }
-        #[cfg(test)]
-        FORMULA_EVALUATIONS.with(|count| count.set(count.get() + 1));
-        let enclosing_reads = has_spill_refs.then(start_runtime_reads);
-        let resolved;
-        let ast = if has_spill_refs {
-            resolved = self.resolve_spill_refs(stored_ast, output_sheet, &mut pass, 0);
-            &resolved
-        } else {
-            stored_ast
-        };
-
-        let evaluated = self.evaluate_anchor(ast, anchor, &mut pass, settle);
-        pass.results.visiting.remove(id);
-        if let Some(enclosing) = enclosing_reads {
-            let reads = finish_runtime_reads(enclosing);
-            if reads.ranges.is_empty() {
-                settle.runtime_readers.remove(&key);
-            } else {
-                settle.runtime_readers.insert(key, reads);
-            }
-        }
-
-        let changed = match evaluated {
-            // A reference that resolved to one cell is a plain value, as in
-            // Excel: it owns no spill cell and spends none of the spill-owner
-            // budget.
-            Ok(matrix) if has_spill_refs && matrix.values.len() == 1 => {
-                let data = &mut self.sheets[output_sheet];
-                if data.spill.attempt(local).is_some() {
-                    data.spill.forget(local, &mut data.cells);
-                }
-                pass.results.pull(id, cell_value(matrix.into_first()));
-                Vec::new()
-            }
-            result => self.install_spill_result(key, result, &settle.vacated_spill, pass.results),
-        };
-        if self.iteration.is_some() {
-            if let Some(value) = self.finish_runtime_formula(key, &mut pass) {
-                pass.results.pull(id, value);
-            }
-        }
-        // The anchor and any formula it pulled are written before the next
-        // anchor runs, after its spill is installed.
-        self.flush_pulled(memo);
-
-        self.record_anchor_changes(key, changed, affected, settle);
-    }
-
-    /// The matrix the `anchor`'s formula `ast` evaluates to, charged to the
-    /// settle's `spill_work` budget, or `Circular` for a cyclic anchor. The
-    /// bound is taken first, also for a cyclic anchor.
-    #[inline(always)]
-    fn evaluate_anchor(
-        &self,
-        ast: &Ast,
-        anchor: PendingAnchor,
-        pass: &mut EvalPass<'_>,
-        settle: &mut SpillSettle,
-    ) -> Result<EvalMatrix, FormulaError> {
-        let PendingAnchor {
-            key,
-            has_spill_refs,
-        } = anchor;
-        let output_sheet = key.sheet;
-        let array_bound = self.dynamic_array_bound(ast, output_sheet, pass);
-        if settle.cyclic.contains(&key) {
-            return Err(FormulaError::Circular);
-        }
-        let spill_work = &mut settle.spill_work;
-        match array_bound {
-            Some(Ok(bound)) => {
-                let Some(total) = dynamic_recompute_within_limit(*spill_work, bound) else {
-                    return Err(FormulaError::Num);
-                };
-                *spill_work = total;
-                let _origin = FormulaOriginGuard::push(key.local());
-                // After its spill references resolve, an expression such as a
-                // LET over one cell can leave no array expression; its scalar
-                // value is the result.
-                let evaluated = match self.eval_dynamic_array(ast, output_sheet, pass, 0) {
-                    Some(result) => result,
-                    None if has_spill_refs => match self.eval_ast(ast, output_sheet, pass, 0) {
-                        Value::Error(error) => Err(error),
-                        value @ (Value::Number(_)
-                        | Value::Text(_)
-                        | Value::Bool(_)
-                        | Value::Blank) => Ok(EvalMatrix::new(1, 1, vec![value])),
-                    },
-                    None => Err(FormulaError::Value),
-                };
-
-                // A bound is an upper limit except for shapes known only after
-                // evaluation (OFFSET, INDIRECT); charge whatever the result
-                // holds beyond it. An overrun spends the whole budget, so later
-                // formulas of the pass fail before reading their ranges.
-                evaluated.and_then(|matrix| {
-                    let excess = matrix.values.len().saturating_sub(bound);
-                    let total = dynamic_recompute_within_limit(*spill_work, excess);
-                    *spill_work = total.unwrap_or(usize::MAX);
-                    total.map(|_| matrix).ok_or(FormulaError::Num)
-                })
-            }
-            Some(Err(error)) => Err(error),
-            // Resolving a missing spill removes its array marker. Keep the
-            // scalar expression's error instead of replacing it.
-            None => match self.eval_ast(ast, output_sheet, pass, 0) {
-                Value::Error(error) => Err(error),
-                // A runtime reference that resolved to one cell can leave a
-                // scalar expression; its value is the result.
-                value @ (Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Blank)
-                    if has_spill_refs =>
-                {
-                    Ok(EvalMatrix::new(1, 1, vec![value]))
-                }
-                Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Blank => {
-                    Err(FormulaError::Value)
-                }
-            },
-        }
-    }
-
-    /// Records what installing the anchor `key` changed: the anchors its
-    /// vacated range may let spill, the cells it cleared, and the spill
-    /// change readers of `A1#` and of the spilled cells see.
-    #[inline(always)]
-    fn record_anchor_changes(
-        &mut self,
-        key: AbsCellKey,
-        changed: Vec<(u32, u32)>,
-        affected: &mut FormulaWork,
-        settle: &mut SpillSettle,
-    ) {
-        let local = key.local();
-        let output_sheet = key.sheet;
-        let vacated_range = settle.vacated_spill.range();
-        // Formulas that use `A1#` read only the anchor cell. The anchor counts
-        // as changed when its spill range or spilled cells changed. A new
-        // anchor value alone needs no notice: a reader evaluates the anchor
-        // formula on demand when it reads it.
-        let installed_range = self.sheets[output_sheet].spill.installed(local);
-
-        // Attempts blocked by the vacated range may spill now. A spill that
-        // comes back over the same range still blocks them, and a
-        // one-cell spill vacates only its anchor, which keeps its formula;
-        // skipping the scan then keeps recalculating many volatile spills
-        // (OFFSET, INDIRECT) linear.
-        if let Some(vacated) =
-            vacated_range.filter(|range| installed_range != Some(*range) && !range.is_anchor_only())
-        {
-            let colliding = self.sheets[output_sheet]
-                .spill
-                .anchors_colliding_with(local, vacated);
-
-            for anchor in colliding {
-                let dependent = AbsCellKey::from_local(output_sheet, anchor);
-                affected.select(&self.sheets, dependent);
-                settle.processed_arrays.remove(&dependent);
-            }
-        }
-
-        // The install reported the cells whose value changed; the vacated cells
-        // it did not write back were cleared.
-        let cleared = settle.vacated_spill.cleared_outside(installed_range);
-        if !cleared.is_empty() {
-            settle.round.spill_changes.push(SpillChange {
-                sheet: output_sheet,
-                sequence: settle.sequence,
-                cells: cleared.clone(),
-                output_cells: cleared.len(),
-            });
-            self.record_recalculated_cells(output_sheet, &cleared);
-            self.sheets[output_sheet].formulas.mark_cells_dirty(cleared);
-            settle.round.changed_sheets.insert(output_sheet);
-            settle.seeded_sheets.insert(output_sheet);
-        }
-
-        if installed_range != vacated_range || !changed.is_empty() {
-            let mut cells = changed.clone();
-            cells.push(local);
-            settle.round.spill_changes.push(SpillChange {
-                sheet: output_sheet,
-                sequence: settle.sequence,
-                cells,
-                output_cells: changed.len(),
-            });
-        }
-
-        if !changed.is_empty() {
-            self.record_recalculated_cells(output_sheet, &changed);
-            self.sheets[output_sheet].formulas.mark_cells_dirty(changed);
-            settle.round.changed_sheets.insert(output_sheet);
-            settle.seeded_sheets.insert(output_sheet);
-        }
-    }
-}
-
-/// Requeues the processed anchors that read a spill output before it changed
-/// this round, and marks as cyclic a reader that keeps coming back.
-#[inline(always)]
-fn requeue_stale_readers(
-    index: &DepIndex,
-    slots: &FormulaStore,
-    affected: &FormulaWork,
-    spill_changes: Vec<SpillChange>,
-    settle: &mut SpillSettle,
-) {
-    let mut stale_readers = Vec::new();
-    if !settle.runtime_readers.is_empty() {
-        let outputs = ChangedOutputs::new(&spill_changes);
-        stale_readers.extend(stale_runtime_readers(&settle.runtime_readers, &outputs));
-    }
-    for change in spill_changes {
-        stale_readers.extend(
-            direct_readers(index, slots, change.sheet, &change.cells)
-                .into_iter()
-                .map(|reader| StaleReader {
-                    reader,
-                    changed_at: change.sequence,
-                    approximate: false,
-                }),
-        );
-    }
-
-    for stale in stale_readers {
-        let reader = stale.reader;
-        let is_stale = settle
-            .evaluated_at
-            .get(&reader)
-            .is_some_and(|&evaluated| evaluated < stale.changed_at);
-
-        if !is_stale
-            || settle.cyclic.contains(&reader)
-            || !settle.processed_arrays.contains(&reader)
-        {
-            continue;
-        }
-
-        if stale.approximate {
-            let count = settle.approximately_requeued.entry(reader).or_insert(0);
-            if *count >= affected.len() {
-                continue;
-            }
-            *count += 1;
-            settle.approximate_requeues += 1;
-        } else {
-            let count = settle.requeued.entry(reader).or_insert(0);
-            *count += 1;
-
-            // Without a cycle, a reader comes back at most once per spill in
-            // front of it, plus once per approximate requeue, whose new output
-            // it may read.
-            if *count > affected.len() + settle.approximate_requeues {
-                settle.cyclic.insert(reader);
-            }
-        }
-
-        settle.processed_arrays.remove(&reader);
     }
 }
 
@@ -729,6 +278,7 @@ impl CellStore {
     /// sources or outputs the pass changed (the default engine places saved
     /// output). A workbook without pivots skips the pivot step entirely.
     fn recompute_at_volatile_serial(&mut self, seeds: &[SheetHandle]) {
+        self.random.begin_pass();
         self.recompute_formulas(seeds);
 
         if self.pivots.is_some() {
@@ -782,70 +332,6 @@ impl CellStore {
         if !self.circular.is_empty() {
             self.circular = crate::formula_slots::FormulaBits::default();
             self.circular_revision = self.circular_revision.wrapping_add(1);
-        }
-    }
-
-    fn install_spill_result(
-        &mut self,
-        key: AbsCellKey,
-        result: Result<EvalMatrix, FormulaError>,
-        vacated: &VacatedSpill,
-        results: &mut FormulaResults,
-    ) -> Vec<(u32, u32)> {
-        let sheet = key.sheet;
-        let local = key.local();
-        let Some(id) = self.formula_id(key) else {
-            return Vec::new();
-        };
-        let matrix = match result {
-            Ok(matrix) => matrix,
-            Err(error) => {
-                let data = &mut self.sheets[sheet];
-                data.spill.forget(local, &mut data.cells);
-                results.pull(id, Value::Error(error));
-                return Vec::new();
-            }
-        };
-        let Some(range) = SpillRange::new(local, matrix.rows, matrix.columns) else {
-            let data = &mut self.sheets[sheet];
-            data.spill.forget(local, &mut data.cells);
-            results.pull(id, Value::Error(FormulaError::Num));
-            return Vec::new();
-        };
-        let data = &mut self.sheets[sheet];
-        if let Err(error) = data.spill.admit(range, &mut data.cells, &data.formulas) {
-            results.pull(id, Value::Error(error));
-            return Vec::new();
-        }
-
-        let current_owner_cells = self.sheets.iter().try_fold(0usize, |total, data| {
-            total.checked_add(data.spill.owner_count())
-        });
-        let within_budget = current_owner_cells
-            .and_then(|total| total.checked_add(matrix.values.len()))
-            .is_some_and(|owners| {
-                owners <= self.spill_owner_cell_limit && spill_ownership_within_budget(owners)
-            });
-        let data = &mut self.sheets[sheet];
-        if !within_budget {
-            data.spill.compact(&mut data.cells);
-            results.pull(id, Value::Error(FormulaError::Num));
-            return Vec::new();
-        }
-        if !data.spill.reserve(range, &mut data.cells) {
-            results.pull(id, Value::Error(FormulaError::Num));
-            return Vec::new();
-        }
-
-        let first = cell_value(matrix.values.first().cloned().unwrap_or(Value::Blank));
-        results.pull(id, first);
-        let strings = &mut self.strings;
-        let value_at = |offset: usize| spilled_slot(strings, &matrix.values[offset]);
-        if vacated.owned_cells() == 0 {
-            data.spill.install(range, &mut data.cells, value_at)
-        } else {
-            data.spill
-                .reinstall(range, &mut data.cells, vacated, value_at)
         }
     }
 

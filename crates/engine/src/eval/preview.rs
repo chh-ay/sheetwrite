@@ -334,7 +334,6 @@ impl CellStore {
 
         let scope = PreviewScope::enter();
         let _origin = FormulaOriginGuard::push((row, column));
-        let _reads = super::reference::RuntimeReadPause::enter();
         let mut walk = SafetyWalk {
             store: self,
             sheet,

@@ -83,6 +83,11 @@ impl AbsCellKey {
     pub(crate) const fn local(self) -> CellKey {
         (self.row, self.column)
     }
+
+    /// The row and column as storage indices.
+    pub(crate) const fn position(self) -> (usize, usize) {
+        (usize_from_u32(self.row), usize_from_u32(self.column))
+    }
 }
 
 pub(crate) type EvalResult = Value;
@@ -253,6 +258,10 @@ impl CellRange {
             row_end,
             col_end,
         }
+    }
+
+    pub(crate) const fn cell(cell: AbsCellKey) -> Self {
+        Self::new(cell.sheet, cell.row, cell.column, cell.row, cell.column)
     }
 
     pub(crate) const fn contains(self, cell: AbsCellKey) -> bool {
