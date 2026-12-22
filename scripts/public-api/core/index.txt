@@ -5398,9 +5398,9 @@ interface WorkbookThemeColors
 
 interface XlsxFormulaEngine
   export interface XlsxFormulaEngine {
-    convert(formulas: string[], direction: "import" | "import-legacy" | "export"): string[];
+    convert( formulas: string[], direction: "import" | "import-legacy" | "export", tables?: FormulaTables, ): string[];
     arrayFormulas(formulas: string[]): Uint32Array;
-    exportFormulas(formulas: string[]): {
+    exportFormulas( formulas: string[], tables?: FormulaTables, ): {
       formulas: string[];
       arrayIndices: Uint32Array
     };
