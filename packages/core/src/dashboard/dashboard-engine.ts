@@ -77,7 +77,8 @@ export function pivotOutputOf(store: Store, sheet: SheetId, index: number): Pivo
     const kinds = output.takeKinds();
     const numbers = output.takeNumbers();
     const texts = output.takeTexts();
-    const [rows = 0, cols = 0, header_rows = 0, label_cols = 0, page_rows = 0] = output.layout();
+    const [rows = 0, cols = 0, header_rows = 0, label_cols = 0, page_rows = 0, report_cols = 0] =
+      output.layout();
     let text = 0;
     const cells = Array.from(kinds, (kind, cell): CellScalar => {
       const number = numbers[cell] ?? 0;
@@ -94,6 +95,7 @@ export function pivotOutputOf(store: Store, sheet: SheetId, index: number): Pivo
       headerRows: header_rows,
       labelCols: label_cols,
       pageRows: page_rows,
+      reportCols: report_cols,
     };
   } finally {
     output.free();

@@ -151,6 +151,8 @@ fn a_locator_names_no_user() {
         "http:user:pw@example.com",
         "ht\ntps://user:p\tw@example.com",
         "sftp://user:pw@example.com/a.csv",
+        "jdbc:postgresql://user:pw@example.com/sales",
+        "//user:pw@example.com/a.csv",
         "",
     ] {
         assert_eq!(PublicLocator::new(refused), None, "{refused}");
@@ -161,6 +163,8 @@ fn a_locator_names_no_user() {
         "C:\\data\\a@b.csv",
         "mailto:user@example.com",
         "reports/a@b.csv",
+        "reports//a@b.csv",
+        "jdbc:postgresql://example.com/a@b",
         "sales",
     ] {
         assert!(PublicLocator::new(allowed).is_some(), "{allowed}");
