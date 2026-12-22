@@ -239,7 +239,7 @@ export interface AreaReading {
   spill?: string;
   /** Whether the step entered a formula that the engine refused. */
   refused: boolean;
-  /** An earlier step that was refused, so the area doesn't show what was recorded. */
+  /** An earlier edit that was refused or formula that can't be read, so the area isn't the recorded one. */
   notDone?: string;
 }
 
