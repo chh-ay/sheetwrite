@@ -2,6 +2,7 @@
 //! cause in formulas, defined names and tables.
 
 use super::*;
+use crate::calc::Axis;
 use crate::convert::u32_from_usize;
 
 #[wasm_bindgen]
@@ -139,37 +140,19 @@ impl CellStore {
         true
     }
 
-    /// Sets the number of rows (or `columns`) at the sheet's end. Unlike `addRows`
-    /// and `removeRows` there, it changes no reference.
-    #[wasm_bindgen(js_name = resizeSheet)]
-    pub fn resize_sheet(&mut self, sheet: u32, columns: bool, length: usize) -> bool {
-        let handle = SheetHandle::from_raw(sheet);
-        let Some(data) = self.sheets.get(handle.index()) else {
-            return false;
-        };
-        let size = (data.cells.row_count(), data.cells.n_cols());
-        let (old_length, new_size) = if columns {
-            (size.1, (size.0, length))
-        } else {
-            (size.0, (length, size.1))
-        };
-        if length == old_length {
-            return true;
-        }
-        if !self.begin_structural_edit(handle, new_size.0, new_size.1)
-            || !self.finish_cell_edit(handle, |data, slots, _| data.resize(columns, length, slots))
-        {
-            return false;
-        }
+    /// Sets the number of rows of a sheet by adding or taking the last ones.
+    /// Unlike `addRows` and `removeRows` there, this changes no reference.
+    /// Returns `false`, changing nothing, when a row to take holds something or
+    /// the sheet cannot hold the new ones.
+    #[wasm_bindgen(js_name = resizeRows)]
+    pub fn resize_rows(&mut self, sheet: u32, length: usize) -> bool {
+        self.resize_sheet(SheetHandle::from_raw(sheet), Axis::Row, length)
+    }
 
-        for data in &mut self.sheets {
-            data.formulas.mark_all_dirty();
-        }
-        if length < old_length {
-            self.cut_items_at_end(handle, columns, (length, old_length));
-        }
-        self.graph.invalidate();
-        true
+    /// `resizeRows` for columns.
+    #[wasm_bindgen(js_name = resizeColumns)]
+    pub fn resize_columns(&mut self, sheet: u32, length: usize) -> bool {
+        self.resize_sheet(SheetHandle::from_raw(sheet), Axis::Col, length)
     }
 
     /// Checks that the sheet can take its new size, and moves a dense sheet
@@ -202,20 +185,60 @@ impl CellStore {
 }
 
 impl CellStore {
-    fn cut_items_at_end(&mut self, sheet: SheetHandle, columns: bool, (new, old): (usize, usize)) {
+    fn resize_sheet(&mut self, sheet: SheetHandle, axis: Axis, length: usize) -> bool {
+        let Some(data) = self.sheets.get(sheet.index()) else {
+            return false;
+        };
+        let (rows, columns) = (data.cells.row_count(), data.cells.n_cols());
+        let (old_length, new_size) = match axis {
+            Axis::Row => (rows, (length, columns)),
+            Axis::Col => (columns, (rows, length)),
+        };
+
+        if length == old_length {
+            return true;
+        }
+
+        if data.holds_cells_from(axis, length)
+            || !self.begin_structural_edit(sheet, new_size.0, new_size.1)
+            || !self.finish_cell_edit(sheet, |data, slots, _| data.resize(axis, length, slots))
+        {
+            return false;
+        }
+
+        for data in &mut self.sheets {
+            data.formulas.mark_all_dirty();
+        }
+
+        if length < old_length {
+            self.cut_items_at_end(sheet, axis, (length, old_length));
+        }
+
+        self.graph.invalidate();
+        true
+    }
+
+    /// Cuts tables, names and pivots at the sheet's end after its last rows or
+    /// columns went.
+    fn cut_items_at_end(&mut self, sheet: SheetHandle, axis: Axis, (new, old): (usize, usize)) {
         let at = u32_from_usize(new);
         let delta = i64::from(at) - i64::from(u32_from_usize(old));
-        let axis = if columns {
-            self.rebase_table_cols(sheet, at, delta);
-            pivot_output::ShiftAxis::Cols
-        } else {
-            self.rebase_table_rows(sheet, at, delta);
-            pivot_output::ShiftAxis::Rows
+
+        let pivot_axis = match axis {
+            Axis::Row => {
+                self.rebase_table_rows(sheet, at, delta);
+                pivot_output::ShiftAxis::Rows
+            }
+            Axis::Col => {
+                self.rebase_table_cols(sheet, at, delta);
+                pivot_output::ShiftAxis::Cols
+            }
         };
+
         let mut changed = Vec::new();
-        self.rebase_named_ranges(sheet, (at, delta), columns, &mut changed);
+        self.rebase_named_ranges(sheet, (at, delta), axis == Axis::Col, &mut changed);
         self.rebind_name_users(changed);
-        self.shift_pivots(sheet, axis, at, delta);
+        self.shift_pivots(sheet, pivot_axis, at, delta);
     }
 
     fn rewrite_formula_rows(&mut self, edited_sheet: SheetHandle, at: u32, delta: i64) {

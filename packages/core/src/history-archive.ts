@@ -75,7 +75,6 @@ import {
   type HistoryRestoreScope,
   planPageRestore,
   planRestore,
-  type RestoreCommit,
 } from "./version-history/restore.js";
 import { loadRowComparer } from "./version-history/row-compare.js";
 import type {
@@ -1011,7 +1010,7 @@ export class HistoryArchive {
 
     /** Commit a plan built from `revision`, if the grid is still as it was read. */
     const commit = (
-      plan: RestoreCommit,
+      plan: DocumentOp[],
       version: HistoryVersion,
       revision: number,
     ): ApplyTransactionResult => {
@@ -1037,7 +1036,7 @@ export class HistoryArchive {
 
       assertIdle(options.sync);
 
-      const outcome = commitRestore(grid, plan.operations, plan.guards, {
+      const outcome = commitRestore(grid, plan, {
         versionId: id,
         scope: scope.kind,
       });
@@ -1103,7 +1102,7 @@ export class HistoryArchive {
     scope: HistoryRestoreScope,
     sync: SyncCoordinator,
     signal: AbortSignal | undefined,
-    commit: (plan: RestoreCommit, revision: number) => ApplyTransactionResult,
+    commit: (plan: DocumentOp[], revision: number) => ApplyTransactionResult,
   ): Promise<ApplyTransactionResult | undefined> {
     return this.with_pinned_version("head", signal, async (head, read_head) => {
       if (head.revision !== sync.state.serverVersion) {

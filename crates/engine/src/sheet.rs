@@ -2,7 +2,9 @@
 //! rows, coordinated so that source writes detach spills and dirty the
 //! formulas that read them.
 
+use crate::calc::Axis;
 use crate::cells::{CellStorage, PagedShape, SourceCell};
+use crate::convert::u32_from_usize;
 use crate::formula_slots::FormulaStore;
 use crate::graph::SheetFormulas;
 use crate::memory::StoreMemoryStats;
@@ -12,7 +14,7 @@ use crate::store::names::NameScope;
 use crate::transfer::Writer;
 #[cfg(any(target_arch = "wasm32", test))]
 use crate::transfer::{Reader, TransferResult};
-use crate::types::{CellKey, FormulaEntry, FormulaError, KIND_ERROR, KIND_STRING};
+use crate::types::{CellKey, FormulaEntry, FormulaError, KIND_EMPTY, KIND_ERROR, KIND_STRING};
 
 pub(crate) struct SheetData {
     pub(crate) cells: CellStorage,
@@ -39,7 +41,7 @@ impl SheetData {
     ) -> (FormulaError, u8) {
         let typed = self.cells.source_kind_at(self.cells.index(row, column)) == KIND_ERROR;
         let kind = if typed { KIND_ERROR } else { KIND_STRING };
-        (FormulaError::of_payload(payload), kind)
+        (FormulaError::from_calculated_or_value_error(payload), kind)
     }
 
     pub(crate) fn try_new(n_cols: usize, row_count: usize) -> Result<Self, String> {
@@ -208,39 +210,48 @@ impl SheetData {
         Ok(())
     }
 
-    /// On error nothing changes.
+    /// Whether a cell from row or column `first` on holds a value or a formula.
+    pub(crate) fn holds_cells_from(&self, axis: Axis, first: usize) -> bool {
+        let (rows, columns) = (self.cells.row_count(), self.cells.n_cols());
+        let (rows, mut columns) = match axis {
+            Axis::Row => (first..rows, 0..columns),
+            Axis::Col => (0..rows, first..columns),
+        };
+
+        columns.any(|column| {
+            rows.clone().any(|row| {
+                let cell = self.cells.index(row, column);
+                self.cells.source_kind_at(cell) != KIND_EMPTY
+            })
+        })
+    }
+
+    /// Sets the number of rows or columns by adding or taking the last ones. On
+    /// error nothing changes.
     pub(crate) fn resize(
         &mut self,
-        columns: bool,
+        axis: Axis,
         length: usize,
         slots: &mut FormulaStore,
     ) -> Result<(), String> {
-        let old = if columns {
-            self.cells.n_cols()
-        } else {
-            self.cells.row_count()
+        let old = match axis {
+            Axis::Row => self.cells.row_count(),
+            Axis::Col => self.cells.n_cols(),
         };
-        match (columns, length.checked_sub(old)) {
-            (false, Some(added)) => return self.cells.insert_rows(old, added),
-            (true, Some(added)) => return self.cells.insert_cols(old, added),
-            (false, None) => self.cells.delete_rows(length, old - length)?,
-            (true, None) => self.cells.delete_cols(length, old - length)?,
+
+        match (axis, length.checked_sub(old)) {
+            (Axis::Row, Some(added)) => return self.cells.insert_rows(old, added),
+            (Axis::Col, Some(added)) => return self.cells.insert_cols(old, added),
+            (Axis::Row, None) => self.cells.delete_rows(length, old - length)?,
+            (Axis::Col, None) => self.cells.delete_cols(length, old - length)?,
         }
 
-        let first_removed = u32::try_from(length).unwrap_or(u32::MAX);
-        let removed: Vec<_> = self
-            .formulas
-            .iter(slots)
-            .map(|(key, _)| key)
-            .filter(|&(row, column)| (if columns { column } else { row }) >= first_removed)
-            .collect();
-        for key in removed {
-            self.formulas.remove(key, slots);
+        if axis == Axis::Row {
+            let first_removed = u32_from_usize(length);
+            self.visibility
+                .delete_rows(first_removed, u32_from_usize(old) - first_removed);
         }
-        if !columns {
-            let count = u32::try_from(old - length).unwrap_or(u32::MAX);
-            self.visibility.delete_rows(first_removed, count);
-        }
+
         Ok(())
     }
 

@@ -244,7 +244,6 @@ function setup() {
   });
   const controller = new DocumentController({
     store,
-    loadable: store,
     readOnly: () => false,
     epoch: () => 0,
     materializeVirtualColumns: (patches) => patches,

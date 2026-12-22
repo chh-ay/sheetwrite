@@ -245,7 +245,7 @@ impl WildcardPattern {
 fn criterion_text(value: &Value) -> Option<&str> {
     match value {
         Value::Text(text) => Some(text),
-        Value::Error(error) => Some(error.sentinel()),
+        Value::Error(error) => Some(error.shown_text()),
         Value::Blank | Value::Number(_) | Value::Bool(_) => None,
     }
 }
@@ -259,7 +259,7 @@ fn criterion_compare(left_value: &Value, right_value: &Value) -> Option<Ordering
         (Value::Blank, Value::Text(right)) if right.is_empty() => Some(Ordering::Equal),
         (Value::Text(left), Value::Blank) if left.is_empty() => Some(Ordering::Equal),
         (Value::Error(left), Value::Text(right)) => {
-            Some(left.sentinel().to_lowercase().cmp(&right.to_lowercase()))
+            Some(left.shown_text().to_lowercase().cmp(&right.to_lowercase()))
         }
         _ => None,
     }

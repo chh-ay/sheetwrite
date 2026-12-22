@@ -182,11 +182,15 @@ fn a_resize_at_the_end_keeps_every_reference() {
     };
     let written = texts(&store);
 
-    for (columns, length, original) in [(false, 14, ROWS), (true, 5, COLS)] {
-        assert!(store.resize_sheet(sheet, columns, length));
+    type Resize = fn(&mut CellStore, u32, usize) -> bool;
+    let resizes: [(Resize, usize, usize); 2] = [
+        (CellStore::resize_rows, 14, ROWS),
+        (CellStore::resize_columns, 5, COLS),
+    ];
+    for (resize, length, original) in resizes {
+        assert!(resize(&mut store, sheet, length));
         assert_eq!(texts(&store), written, "after growing");
-        store.set_formula(sheet, 3, 0, "=1+1", 0);
-        assert!(store.resize_sheet(sheet, columns, original));
+        assert!(resize(&mut store, sheet, original));
         assert_eq!(texts(&store), written, "after shrinking back");
     }
     assert_eq!(
@@ -196,7 +200,7 @@ fn a_resize_at_the_end_keeps_every_reference() {
 }
 
 #[test]
-fn a_shrink_removes_what_lies_past_the_end() {
+fn a_shrink_cuts_names_and_refuses_rows_that_hold_cells() {
     let (mut store, sheet, reader) = sheet_with_reference();
     store.set_number(sheet, 3, 0, 5.0, 0);
     store.set_formula(sheet, 3, 1, "=A4*2", 0);
@@ -205,8 +209,14 @@ fn a_shrink_removes_what_lies_past_the_end() {
     assert!(store.set_named_range("Whole", -1, sheet, 0, 0, 3, 1));
     store.set_formula(reader, 2, 0, "=ROWS(Whole)", 0);
     store.set_formula(reader, 3, 0, "=SUM(Last)", 0);
+    store.commit_sources();
+
+    assert!(!store.resize_rows(sheet, 3), "a number and a formula");
+    store.clear_cell(sheet, 3, 0, 0);
+    assert!(!store.resize_rows(sheet, 3), "a formula");
+    store.clear_cell(sheet, 3, 1, 0);
     store.begin_mutation();
-    assert!(store.resize_sheet(sheet, false, 3));
+    assert!(store.resize_rows(sheet, 3));
     store.commit_sources();
 
     assert_eq!(store.get_cell(reader, 1, 0).num(), 0.0);
@@ -221,7 +231,7 @@ fn a_shrink_removes_what_lies_past_the_end() {
     );
 
     store.begin_mutation();
-    assert!(store.resize_sheet(sheet, false, 4));
+    assert!(store.resize_rows(sheet, 4));
     store.commit_sources();
     assert_eq!(store.formula_source(sheet, 3, 1), None);
     assert_eq!(store.get_cell(reader, 1, 0).num(), 0.0);

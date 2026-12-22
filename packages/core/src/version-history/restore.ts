@@ -76,8 +76,6 @@ interface RestorePlan {
   content: DocumentOp[];
   additions: DocumentOp[];
   visibility: DocumentOp[];
-  /** Sheets whose last rows or columns the restore removes. */
-  shrinking: Set<SheetId>;
 }
 
 /** A rectangle of cells, inclusive. */
@@ -98,76 +96,7 @@ function empty_plan(): RestorePlan {
     content: [],
     additions: [],
     visibility: [],
-    shrinking: new Set(),
   };
-}
-
-/**
- * Current sources of formulas and references on other sheets that point at a
- * sheet whose tail the restore removes. The removal turns them into `#REF!`,
- * as a manual delete does; the restore's undo sets these sources again after
- * the rows come back.
- */
-function reference_guards(
-  live: Store,
-  current: Workbook,
-  shrinking: ReadonlySet<SheetId>,
-): DocumentOp[] {
-  const engine = storeEngine(live);
-  if (!engine || shrinking.size === 0) {
-    return [];
-  }
-
-  const names = current.sheets
-    .filter((sheet) => shrinking.has(sheet.id))
-    .map((sheet) => sheet.name.toLowerCase());
-
-  const guards: DocumentOp[] = [];
-  for (const sheet of current.sheets) {
-    if (shrinking.has(sheet.id)) {
-      continue;
-    }
-
-    const sources = engine.captureSheetSources(sheet.id);
-    if (!sources) {
-      continue;
-    }
-
-    const offsets = new Set<number>();
-    sources.formulaOffsets.forEach((offset, index) => {
-      const source = sources.formulaSources[index]?.toLowerCase() ?? "";
-      if (names.some((name) => source.includes(name))) {
-        offsets.add(offset);
-      }
-    });
-
-    for (const offset of sources.referenceOffsets) {
-      const target = sources.referenceAt(offset);
-      if (target && shrinking.has(target.sheet)) {
-        offsets.add(offset);
-      }
-    }
-
-    const width = sheet.columns.length;
-    const addresses = [...offsets]
-      .sort((left, right) => left - right)
-      .map((offset) => ({ row: Math.floor(offset / width), col: offset % width }));
-    const cells = engine.captureCells(sheet.id, addresses);
-
-    addresses.forEach((address, index) => {
-      const cell = cells[index];
-      if (cell) {
-        guards.push({
-          op: "set",
-          addr: { sheet: sheet.id, ...address },
-          value: cell.value,
-          style: cell.style,
-        });
-      }
-    });
-  }
-
-  return guards;
 }
 
 function flatten(plan: RestorePlan): DocumentOp[] {
@@ -628,31 +557,55 @@ function plan_sheet_in_place(
     plan,
   );
 
+  // The size changes at the sheet's end, so a formula that reads past the end stays as it is.
   if (historical.rowCount > current.rowCount) {
     plan.structure.push({
       op: "addRows",
       sheet: id,
       at: current.rowCount,
       count: historical.rowCount - current.rowCount,
+      atEnd: true,
     });
   } else if (historical.rowCount < current.rowCount) {
-    plan.shrinking.add(id);
+    if (current.columns.length > 0) {
+      plan.structure.push({
+        op: "clearRange",
+        range: {
+          sheet: id,
+          start: { row: historical.rowCount, col: 0 },
+          end: { row: current.rowCount - 1, col: current.columns.length - 1 },
+        },
+      });
+    }
+
     plan.structure.push({
       op: "removeRows",
       sheet: id,
       at: historical.rowCount,
       count: current.rowCount - historical.rowCount,
+      atEnd: true,
     });
   }
 
   const shared_columns = Math.min(current.columns.length, historical.columns.length);
   if (historical.columns.length < current.columns.length) {
-    plan.shrinking.add(id);
+    if (historical.rowCount > 0) {
+      plan.structure.push({
+        op: "clearRange",
+        range: {
+          sheet: id,
+          start: { row: 0, col: historical.columns.length },
+          end: { row: historical.rowCount - 1, col: current.columns.length - 1 },
+        },
+      });
+    }
+
     plan.structure.push({
       op: "removeColumns",
       sheet: id,
       at: historical.columns.length,
       count: current.columns.length - historical.columns.length,
+      atEnd: true,
     });
   }
 
@@ -669,6 +622,7 @@ function plan_sheet_in_place(
       sheet: id,
       at: current.columns.length,
       columns: historical.columns.slice(current.columns.length),
+      atEnd: true,
     });
   }
 
@@ -1107,12 +1061,6 @@ function plan_range(
   return plan;
 }
 
-/** A restore: the forward operations and the sources its undo sets last. */
-export interface RestoreCommit {
-  operations: DocumentOp[];
-  guards: DocumentOp[];
-}
-
 /**
  * Whether the scope's cells can be compared with the live cells and only the
  * rows that differ rewritten. Removed, added or renamed sheets, a sheet that
@@ -1162,7 +1110,7 @@ function plan_scope(
   store: SheetwriteStore,
   scope: HistoryRestoreScope,
   rewrite: CellRewrite,
-): RestoreCommit {
+): DocumentOp[] {
   const current = live.getWorkbook();
   const plan =
     scope.kind === "workbook"
@@ -1171,10 +1119,7 @@ function plan_scope(
         ? plan_sheet(current, historical, store, scope.sheet, rewrite)
         : plan_range(current, historical, store, scope.range, rewrite);
 
-  return {
-    operations: flatten(plan),
-    guards: reference_guards(live, current, plan.shrinking),
-  };
+  return flatten(plan);
 }
 
 /**
@@ -1188,7 +1133,7 @@ export function planRestore(
   store: SheetwriteStore,
   scope: HistoryRestoreScope,
   compareRows: RowComparer,
-): RestoreCommit {
+): DocumentOp[] {
   const current = live.getWorkbook();
   const historical = store.exportSnapshot();
   const live_engine = storeEngine(live);
@@ -1219,7 +1164,7 @@ export function planPageRestore(
   store: SheetwriteStore,
   scope: HistoryRestoreScope,
   changed: ReadonlyMap<SheetId, readonly Rect[]>,
-): RestoreCommit | undefined {
+): DocumentOp[] | undefined {
   const current = live.getWorkbook();
   const historical = store.exportSnapshot();
   const live_engine = storeEngine(live);

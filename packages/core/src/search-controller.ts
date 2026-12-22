@@ -759,7 +759,7 @@ export class SearchController {
     writes: boolean,
   ): void {
     const engine = storeEngine(this.deps.store);
-    const captured = engine?.captureCells(sheet, matches);
+    const captured = engine?.captureCells(sheet, matches, []);
     const metadata = this.deps.sheet(sheet);
     // One `set` per cell in the cases `StyleActions.applyStyle` explains.
     const scalar_writes =

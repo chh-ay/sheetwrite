@@ -598,6 +598,19 @@ export type MutationIssue =
       operationIndex: number;
       message: string;
     }
+  /**
+   * An edit that needs cells the datasource has not delivered yet: it reads
+   * them, or its undo could not put them back. Load `ranges`, then apply the
+   * edit again.
+   */
+  | {
+      kind: "incomplete-data";
+      severity: "error";
+      /** Where the cells are; at most 64 ranges are named. */
+      ranges: Range[];
+      operationIndex: number;
+      message: string;
+    }
   /** A local write into cells a pivot table's output owns. */
   | {
       kind: "pivot-output";
@@ -966,14 +979,15 @@ export type DocumentOp =
   | { op: "permuteRows"; range: Range; encoding: "u32le-base64-v1"; order: string }
   /**
    * Insert or remove rows; references follow, as in Excel. With `atEnd`, the
-   * sheet only grows or shrinks at its end and every formula stays as written.
+   * sheet only grows or shrinks and every formula stays as written. The rows are
+   * then the last ones, and `removeRows` is refused when one of them holds data.
    */
-  | { op: "addRows"; sheet: SheetId; at: number; count: number; atEnd?: true }
-  | { op: "removeRows"; sheet: SheetId; at: number; count: number; atEnd?: true }
+  | { op: "addRows"; sheet: SheetId; at: number; count: number; atEnd?: boolean }
+  | { op: "removeRows"; sheet: SheetId; at: number; count: number; atEnd?: boolean }
   | { op: "moveRows"; sheet: SheetId; from: number; count: number; to: number }
   /** Insert or remove columns; `atEnd` as for rows. */
-  | { op: "addColumns"; sheet: SheetId; at: number; columns: Column[]; atEnd?: true }
-  | { op: "removeColumns"; sheet: SheetId; at: number; count: number; atEnd?: true }
+  | { op: "addColumns"; sheet: SheetId; at: number; columns: Column[]; atEnd?: boolean }
+  | { op: "removeColumns"; sheet: SheetId; at: number; count: number; atEnd?: boolean }
   | { op: "moveColumns"; sheet: SheetId; from: number; count: number; to: number }
   /**
    * Move the cells of `range` so that its top-left cell lands on `to`, which

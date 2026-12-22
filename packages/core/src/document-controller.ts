@@ -1,8 +1,5 @@
-// `DocumentController`: the local document policy around a transaction, the
-// inverse operations it captures, and the undo and redo stacks those make. No
-// DOM: the grid repaints after the store announces the change. Its state is
-// the history and whether an undo or redo is being applied. `GridImpl` creates
-// one per grid; `SheetwriteStore` creates one for a rollback.
+// Inverse capture and the undo and redo stacks. `GridImpl` creates one per grid;
+// `SheetwriteStore` creates one for a rollback.
 
 import {
   atomicBatchLimits,
@@ -10,6 +7,7 @@ import {
   markAtomicBatch,
   splitOversizedBlocks,
 } from "./atomic-batch.js";
+import { axisResize, type AxisResize, isResizeOperation, placedAtEnds } from "./axis-resize.js";
 import { readBlockArraysOnce } from "./block-ingress.js";
 import { chartTouchesSheet, cloneChartDefinition } from "./chart-definition.js";
 import { findDashboardItem } from "./dashboard.js";
@@ -34,10 +32,9 @@ import {
   withAdmittedTransactionResources,
 } from "./document-protocol.js";
 import { SheetwriteError } from "./errors.js";
+import { type CapturedInverse, HistoryCells, type InversePart } from "./history-cells.js";
 import {
-  type AxisResize,
   type HistoryAction,
-  type HistoryPart,
   type HistoryResourceStats,
   type HistoryStep,
   historyStepName,
@@ -47,7 +44,6 @@ import {
 import { cloneCellHyperlink } from "./hyperlink.js";
 import { formulaNameKey } from "./name-key.js";
 import { movedCellBounds } from "./operation-facts.js";
-import { packedCellValue, packedSources } from "./packed-cell.js";
 import { clonePivot, planPivotEdit, pivotRewrites } from "./pivot.js";
 import { cloneJsonValue } from "./plain-data.js";
 import { removedSheetRestores } from "./removed-sheet.js";
@@ -59,25 +55,31 @@ import {
 } from "./restore-block.js";
 import type { PermuteRowsOperation } from "./row-order.js";
 import { cloneQuery, findQuery } from "./saved-query.js";
-import type { CompactRangeHistory } from "./store/data-engine.js";
 import { storeEngine } from "./store/engine-registry.js";
 import { cellBlockMove, type MoveCellsOperation, shiftDeletedCells } from "./store/move-cells.js";
 import { rangesIntersect } from "./store/ranges.js";
+import type { UnloadedIssue } from "./store/unloaded-cells.js";
 import {
   type GridTransactionAdmissionDecision,
   setTransactionReplayRollback,
   takeTransactionReplayRollbackRequest,
 } from "./transaction-admission.js";
+import {
+  type AppliedInverse,
+  disposeParts,
+  incompleteIssue,
+  type InverseApplicationOptions,
+  TransactionInverses,
+} from "./transaction-inverses.js";
 import { preparedHistoryBlock, TransactionPreparation } from "./transaction-preparation.js";
-import type { CellValue, Column } from "./types/cell.js";
-import type { CellAddress, MergeRange, Range, SheetId } from "./types/coordinates.js";
+import type { Column } from "./types/cell.js";
+import type { Range, SheetId } from "./types/coordinates.js";
 import type {
   CommitReason,
   DocumentOp,
   MutationIssue,
   Sheet,
   SheetSnapshot,
-  SnapshotCell,
 } from "./types/document.js";
 import type { Store } from "./types/store.js";
 import type { WorkbookTablePatch } from "./types/table.js";
@@ -85,22 +87,17 @@ import type {
   ApplyTransactionResult,
   GridTransaction,
   RemoteOperationOptions,
+  Transaction,
+  TransactionApplicationOptions,
   TransactionResourceLimits,
 } from "./types/transaction.js";
 
-/** What {@link DocumentController.captureRollback} captured, by operation. */
-export type RollbackCapture = Map<DocumentOp, Array<DocumentOp | HistoryPart>>;
-
-/** What the controller reads from a full `SheetwriteStore` beyond `Store`. */
-interface LoadableStore {
-  canApplyLocally(patch: DocumentOp): boolean;
-  captureRangeHistory(range: Range): CompactRangeHistory | null;
-  getFormula(addr: CellAddress): string | null;
+export interface ReportedStep extends Omit<HistoryStep, "action"> {
+  readonly direction: "undo" | "redo";
 }
 
 export interface DocumentControllerOptions {
   store: Store;
-  loadable: LoadableStore | null;
   readOnly: () => boolean;
   epoch: () => number;
   materializeVirtualColumns: (patches: DocumentOp[]) => DocumentOp[];
@@ -110,25 +107,18 @@ export interface DocumentControllerOptions {
    */
   fitPivotOutputs?: (applied: readonly DocumentOp[]) => DocumentOp[];
   onMutationRejected: (issues: MutationIssue[]) => void;
+  onUnloadedRefused?: (issue: UnloadedIssue, reason: CommitReason) => void;
   /**
    * Called after an undo or redo applies, with the operations it applied and
    * the step: its direction and its name, such as "Paste".
    */
-  onHistoryApplied: (
-    patches: readonly DocumentOp[],
-    step: { readonly direction: "undo" | "redo"; readonly name: string },
-  ) => void;
+  onHistoryApplied: (patches: readonly DocumentOp[], step: ReportedStep) => void;
   transactionResourceLimits?: Readonly<TransactionResourceLimits>;
   admitTransaction?: (operations: readonly DocumentOp[]) => GridTransactionAdmissionDecision;
   /** Only engine-owned callbacks may preserve payload measurements by identity. */
   trustedResourceCallbacks?: true;
 }
 
-/**
- * Owns local document policy, inverse capture, and undo/redo state. It has no
- * DOM or renderer dependency; GridImpl remains responsible for visual
- * invalidation after the store emits its document change.
- */
 export class DocumentController {
   private readonly history = new UndoManager();
   private applying_history = false;
@@ -174,30 +164,32 @@ export class DocumentController {
     const admitted = admitTransactionResources(patches, limits, resource_validation, owned);
 
     const capture_replay = takeTransactionReplayRollbackRequest(operations);
-    const captured = capture_replay ? this.capture_inverses(patches) : undefined;
+    const inverses = capture_replay ? this.inverses("rollback") : undefined;
     let outcome: ApplyTransactionResult;
     try {
-      outcome = this.options.store.applyTransaction(
-        withAdmittedTransactionResources({ patches }, admitted),
+      const transaction = withAdmittedTransactionResources({ patches }, admitted);
+      outcome = this.apply_reading_inverses(
+        transaction,
         {
           source: "remote",
           commitReason: options.commitReason ?? "api",
           localReplay: options.localReplay,
         },
+        inverses,
       );
     } catch (error) {
-      if (captured) this.dispose_inverses(captured);
+      inverses?.dispose();
       throw error;
     }
 
-    if (outcome.status === "applied" && captured) {
-      const inverse = this.take_applied_inverses(patches, captured, outcome.transaction.patches);
+    if (outcome.status === "applied" && inverses) {
+      const inverse = inverses.take(outcome.transaction.patches);
       const rebases: Array<{ edit: AxisResize; extent: number }> = [];
       this.rebase_history_for(outcome.transaction.patches, (edit, extent) => {
         rebases.push({ edit, extent });
       });
       const dispose = () => {
-        for (const part of inverse) if (part.kind === "rangeSnapshot") part.dispose();
+        for (const part of inverse.action) if (part.kind === "rangeSnapshot") part.dispose();
       };
       setTransactionReplayRollback(outcome.transaction, {
         commit: () => {
@@ -207,7 +199,7 @@ export class DocumentController {
         dispose,
       });
     } else {
-      if (captured) this.dispose_inverses(captured);
+      inverses?.dispose();
       // A replay rebases history in its `commit` callback, once every stored
       // record has applied. Any other applied transaction rebases it now.
       if (outcome.status === "applied") this.rebase_history_for(outcome.transaction.patches);
@@ -217,10 +209,7 @@ export class DocumentController {
   }
 
   /**
-   * Commit `input` as one undoable transaction. `trailingInverse` runs at the
-   * end of this transaction's undo, after every captured inverse: history
-   * restore uses it to put back sources that an inverse insert alone cannot.
-   * `join`, the {@link historyJoin} taken right after the commit before it,
+   * Commit `input` as one undoable transaction. `join`, the {@link historyJoin} taken right after the commit before it,
    * records this one in that commit's undo step instead of a step of its
    * own; anything between the two makes it a step of its own (see
    * `UndoManager.push`). Grid-internal: it is not reachable from
@@ -230,7 +219,6 @@ export class DocumentController {
     input: DocumentOp[],
     reason: CommitReason,
     admitted?: AdmittedTransactionResources,
-    trailingInverse: readonly DocumentOp[] = [],
     join?: object | null,
   ): ApplyTransactionResult {
     const atomic = isAtomicBatch(input);
@@ -265,9 +253,8 @@ export class DocumentController {
       admitted_patches = materialized_resources.admitted;
     }
 
-    if (patches.some((patch) => this.options.loadable?.canApplyLocally(patch) === false)) {
-      return { status: "noop", epoch: this.options.epoch(), reason: "incomplete-data" };
-    }
+    const unloaded = storeEngine(this.options.store)?.loads.refusal(patches);
+    if (unloaded) return this.refuseUnloaded(unloaded, reason);
 
     const admission = this.options.admitTransaction?.(patches);
     if (admission && !admission.ok) {
@@ -301,21 +288,14 @@ export class DocumentController {
       return outcome;
     }
 
-    let inverse_by_patch = new Map<DocumentOp, Array<DocumentOp | HistoryPart>>();
+    const inverses = this.inverses("undo");
     let outcome: ApplyTransactionResult;
 
     try {
-      inverse_by_patch = this.capture_inverses(patches);
-
-      outcome = this.store_apply(patches, reason, admitted_patches);
+      outcome = this.store_apply(patches, reason, admitted_patches, inverses);
     } catch (error) {
       reservation?.cancel();
-
-      for (const inverse of inverse_by_patch.values()) {
-        for (const item of inverse) {
-          if ("kind" in item && item.kind === "rangeSnapshot") item.dispose();
-        }
-      }
+      inverses.dispose();
 
       throw error;
     }
@@ -323,13 +303,13 @@ export class DocumentController {
     reservation?.finish(outcome);
 
     if (outcome.status !== "applied") {
-      for (const inverse of inverse_by_patch.values()) {
-        for (const item of inverse) {
-          if ("kind" in item && item.kind === "rangeSnapshot") item.dispose();
-        }
-      }
+      inverses.dispose();
 
-      if (outcome.status === "rejected") this.options.onMutationRejected(outcome.issues);
+      if (outcome.status === "rejected") {
+        this.options.onMutationRejected(outcome.issues);
+        const unloaded = outcome.issues.find((issue) => issue.kind === "incomplete-data");
+        if (unloaded) this.options.onUnloadedRefused?.(unloaded, reason);
+      }
 
       return outcome;
     }
@@ -337,15 +317,18 @@ export class DocumentController {
     if (outcome.rejections?.length) this.options.onMutationRejected(outcome.rejections);
 
     const applied = outcome.transaction.patches;
-    const inverse = this.take_applied_inverses(patches, inverse_by_patch, applied);
+    const { action, unread } = inverses.take(applied);
     const grown = this.apply_pivot_growth(applied, reason);
-    inverse.push(...grown.inverse);
-    for (const operation of trailingInverse) {
-      inverse.push({ kind: "patches", patches: [operation] });
+    const inverse: HistoryAction = [...grown.inverse, ...action];
+
+    // A deleted sheet with unread cells cannot come back, and earlier steps need that sheet.
+    if (unread.length > 0) {
+      disposeParts(inverse);
+      this.history.clear();
+      return outcome;
     }
 
     const recorded = grown.applied.length > 0 ? [...applied, ...grown.applied] : applied;
-    this.rebase_history_for(recorded);
     this.history.push(inverse, recorded, historyStepName(reason, applied), join);
 
     return outcome;
@@ -355,12 +338,10 @@ export class DocumentController {
     return this.history.canUndo;
   }
 
-  /** See `UndoManager.lastUndo`. */
   get lastUndo(): object | null {
     return this.history.lastUndo;
   }
 
-  /** The token a following commit passes as `join`; see `UndoManager.joinToken`. */
   get historyJoin(): object | null {
     return this.history.joinToken;
   }
@@ -372,6 +353,7 @@ export class DocumentController {
   undo(): void {
     const step = this.history.undo();
     if (!step) return;
+    if (step.action.length === 0) return this.report_empty_step(step, "undo");
 
     let outcome: ApplyTransactionResult | null;
 
@@ -398,6 +380,7 @@ export class DocumentController {
   redo(): void {
     const step = this.history.redo();
     if (!step) return;
+    if (step.action.length === 0) return this.report_empty_step(step, "redo");
 
     try {
       if (this.apply_history_patches(step, "redo")?.status !== "applied")
@@ -406,6 +389,10 @@ export class DocumentController {
       this.history.restoreRedo();
       throw error;
     }
+  }
+
+  private report_empty_step({ name, shortened }: HistoryStep, direction: "undo" | "redo"): void {
+    this.options.onHistoryApplied([], { direction, name, shortened });
   }
 
   getHistoryResourceStats(): HistoryResourceStats {
@@ -427,156 +414,86 @@ export class DocumentController {
     if (this.history.lastRedo === join) this.history.discardUndone();
   }
 
-  /** The state `patches` change, so that {@link rollBack} can put it back. */
-  captureRollback(patches: readonly DocumentOp[]): RollbackCapture {
-    return this.capture_inverses(patches);
+  /** Collects what undoes a transaction while the store applies it. */
+  inverses(purpose: "undo" | "rollback"): TransactionInverses {
+    return new TransactionInverses((operations) => this.read_inverses(operations), purpose);
   }
 
-  /**
-   * Hand `apply` the operations that put back what `applied` changed, last
-   * operation first, then free the capture. The store calls it when the
-   * engine refuses an operation after these applied.
-   */
+  /** Undoes the operations that applied before the engine refused one. */
   rollBack(
-    captured: RollbackCapture,
+    inverses: TransactionInverses,
     applied: readonly DocumentOp[],
-    apply: (patches: DocumentOp[]) => void,
+    apply: (patches: DocumentOp[], unread: readonly Range[]) => void,
   ): void {
-    const action: HistoryAction = [];
+    const { action, unread } = inverses.take(applied);
     const preparation = new TransactionPreparation();
     try {
-      for (let index = applied.length - 1; index >= 0; index--) {
-        const patch = applied[index];
-        const items = patch && captured.get(patch);
-        if (!items) continue;
-        captured.delete(patch);
-        for (const part of items) {
-          action.push("kind" in part ? part : { kind: "patches", patches: [part] });
-        }
-      }
-      apply(materializeHistoryAction(action, preparation));
+      apply(materializeHistoryAction(action, preparation), unread);
     } finally {
       preparation.dispose();
-      for (const part of action) if (part.kind === "rangeSnapshot") part.dispose();
-      this.dispose_inverses(captured);
+      disposeParts(action);
     }
-  }
-
-  disposeRollback(captured: RollbackCapture): void {
-    this.dispose_inverses(captured);
   }
 
   private store_apply(
     patches: DocumentOp[],
     reason: CommitReason,
     admitted: AdmittedTransactionResources | undefined,
+    inverses?: TransactionInverses,
   ): ApplyTransactionResult {
-    return this.options.store.applyTransaction(
-      withAdmittedTransactionResources({ patches }, admitted),
-      { commitReason: reason },
-    );
+    const transaction = withAdmittedTransactionResources({ patches }, admitted);
+    return this.apply_reading_inverses(transaction, { commitReason: reason }, inverses);
   }
 
-  /**
-   * Excel's sheet always has room for a pivot: a pivot output that runs
-   * past the last row or column grows the sheet, in the transaction that
-   * set the pivot, instead of showing #SPILL!.
-   */
+  private apply_reading_inverses(
+    transaction: Transaction,
+    options: TransactionApplicationOptions,
+    inverses: TransactionInverses | undefined,
+  ): ApplyTransactionResult {
+    const { store } = this.options;
+    if (!inverses) return store.applyTransaction(transaction, options);
+    if (storeEngine(store)) {
+      const reading: InverseApplicationOptions = { ...options, inverses };
+      return store.applyTransaction(transaction, reading);
+    }
+    // A store of the host's own calls nothing back, so it is read before the transaction.
+    for (const [index, patch] of transaction.patches.entries()) inverses.before([patch], index);
+    return store.applyTransaction(transaction, options);
+  }
+
+  /** Excel grows the sheet for a pivot that runs past its edge, instead of showing #SPILL!. */
   private apply_pivot_growth(
     applied: readonly DocumentOp[],
     reason: CommitReason,
   ): { inverse: HistoryAction; applied: readonly DocumentOp[] } {
     const growth = this.options.fitPivotOutputs?.(applied) ?? [];
     if (growth.length === 0) return { inverse: [], applied: [] };
-    const captured = this.capture_inverses(growth);
-    const outcome = this.store_apply(growth, reason, undefined);
+    const inverses = this.inverses("undo");
+    const outcome = this.store_apply(growth, reason, undefined, inverses);
     if (outcome.status !== "applied") {
-      this.dispose_inverses(captured);
+      inverses.dispose();
       return { inverse: [], applied: [] };
     }
     const grown = outcome.transaction.patches;
-    return { inverse: this.take_applied_inverses(growth, captured, grown), applied: grown };
+    return { inverse: inverses.take(grown).action, applied: grown };
   }
 
-  private capture_inverses(
-    patches: readonly DocumentOp[],
-  ): Map<DocumentOp, Array<DocumentOp | HistoryPart>> {
-    const captured = new Map<DocumentOp, Array<DocumentOp | HistoryPart>>();
-    try {
-      // With several operations, the cells of the `set` operations are read in
-      // one batch per sheet.
-      if (patches.length > 1) {
-        const sets_by_sheet = new Map<SheetId, Array<Extract<DocumentOp, { op: "set" }>>>();
-        for (const patch of patches) {
-          if (patch.op !== "set") continue;
-          const sets = sets_by_sheet.get(patch.addr.sheet) ?? [];
-          sets.push(patch);
-          sets_by_sheet.set(patch.addr.sheet, sets);
-        }
-
-        if (storeEngine(this.options.store)) {
-          for (const [sheet, sets] of sets_by_sheet) {
-            const cells = this.snapshot_set_batch(sheet, sets);
-            for (const [index, patch] of sets.entries()) {
-              const cell = cells[index];
-              if (!cell) throw new Error("Missing captured inverse cell");
-              captured.set(patch, [cell]);
-            }
-          }
-        }
-      }
-
-      for (const patch of patches) {
-        if (!captured.has(patch)) {
-          captured.set(patch, [...this.inverse_patch(patch), ...this.pivot_restores(patch)]);
-        }
-      }
-      return captured;
-    } catch (error) {
-      this.dispose_inverses(captured);
-      throw error;
+  private read_inverses(operations: readonly DocumentOp[]): CapturedInverse[] {
+    const { store } = this.options;
+    const sets = operations.length > 1 ? operations.filter((patch) => patch.op === "set") : [];
+    const sheet = sets[0]?.addr.sheet;
+    if (sheet !== undefined && sets.every(({ addr }) => addr.sheet === sheet)) {
+      const inverses = new HistoryCells(store).sets(sheet, sets);
+      // Partly loaded sets are read one by one, which names the unread cells.
+      if (inverses) return inverses.map((part) => ({ kind: "complete", parts: [part] }));
     }
+    return operations.map((patch) => {
+      const cells = new HistoryCells(store);
+      return cells.inverse([...this.inverse_patch(patch, cells), ...this.pivot_restores(patch)]);
+    });
   }
 
-  private dispose_inverses(captured: Map<DocumentOp, Array<DocumentOp | HistoryPart>>): void {
-    for (const inverse of captured.values()) {
-      for (const part of inverse) {
-        if ("kind" in part && part.kind === "rangeSnapshot") part.dispose();
-      }
-    }
-  }
-
-  private take_applied_inverses(
-    patches: readonly DocumentOp[],
-    captured: Map<DocumentOp, Array<DocumentOp | HistoryPart>>,
-    applied: readonly DocumentOp[],
-  ): HistoryAction {
-    const applied_set = new Set(applied);
-    const inverse: HistoryAction = [];
-
-    for (const patch of patches) {
-      const items = captured.get(patch);
-      if (!items) continue;
-
-      captured.delete(patch);
-
-      if (!applied_set.has(patch)) {
-        for (const part of items) {
-          if ("kind" in part && part.kind === "rangeSnapshot") part.dispose();
-        }
-
-        continue;
-      }
-
-      for (const part of items) {
-        inverse.push("kind" in part ? part : { kind: "patches", patches: [part] });
-      }
-    }
-
-    return inverse;
-  }
-
-  private rollback_replay(action: HistoryAction): void {
+  private rollback_replay({ action, unread }: AppliedInverse): void {
     this.history.seal();
     const preparation = new TransactionPreparation();
     try {
@@ -590,12 +507,13 @@ export class DocumentController {
         { source: "remote" },
       );
       if (outcome.status !== "applied") throw new Error("Durable replay rollback failed");
+      storeEngine(this.options.store)?.forgetCells(unread);
     } finally {
       preparation.dispose();
     }
   }
 
-  private inverse_patch(patch: DocumentOp): Array<DocumentOp | HistoryPart> {
+  private inverse_patch(patch: DocumentOp, cells: HistoryCells): InversePart[] {
     // A transaction that adds rows can also write them, as a paste past the
     // sheet's end does. Those rows need no restore, because undoing the added
     // rows removes them, and they cannot be read before the transaction.
@@ -614,82 +532,22 @@ export class DocumentController {
           patch.op === "setRange"
             ? { ...patch, range, cells: patch.cells.filter((cell) => cell.rowOffset <= last) }
             : { ...patch, range },
+          cells,
         );
       }
     }
     switch (patch.op) {
       case "set":
-        return [this.snapshot_cell(patch.addr)];
+        return cells.cells(patch.addr.sheet, [patch.addr]);
 
-      case "setRange": {
-        const engine = storeEngine(this.options.store);
-        const width = Math.abs(patch.range.end.col - patch.range.start.col) + 1;
-        const height = Math.abs(patch.range.end.row - patch.range.start.row) + 1;
-
-        if (
-          engine &&
-          (patch.cells.length !== width * height ||
-            patch.cells.some((cell) => cell.rowOffset >= height || cell.colOffset >= width))
-        ) {
-          const row_start = Math.min(patch.range.start.row, patch.range.end.row);
-          const col_start = Math.min(patch.range.start.col, patch.range.end.col);
-          const captured = engine.captureCells(
-            patch.range.sheet,
-            patch.cells.map((cell) => ({
-              row: row_start + cell.rowOffset,
-              col: col_start + cell.colOffset,
-            })),
-          );
-
-          return [
-            {
-              op: "setRange",
-              range: patch.range,
-              cells: patch.cells.map((cell, index) => {
-                const previous = captured[index];
-                if (!previous) throw new Error("Missing captured sparse inverse cell");
-
-                return {
-                  rowOffset: cell.rowOffset,
-                  colOffset: cell.colOffset,
-                  value: previous.value,
-                  style: previous.style,
-                };
-              }),
-            },
-          ];
-        }
-
-        const captured = this.snapshot_range_cells(patch.range);
-        return [
-          {
-            op: "setRange",
-            range: patch.range,
-            cells: patch.cells.map((cell) => {
-              const previous = captured[cell.rowOffset * width + cell.colOffset];
-              if (!previous) throw new Error("Missing captured dense inverse cell");
-
-              return { ...cell, value: previous.value, style: previous.style };
-            }),
-          },
-        ];
-      }
+      case "setRange":
+        return cells.listed(patch);
 
       case "setBlock":
       case "restoreBlock":
       case "setRangeStyle":
-      case "clearRange": {
-        const compact = this.compact_history_part(patch.range);
-        return compact
-          ? [compact]
-          : [
-              {
-                op: "setRange",
-                range: patch.range,
-                cells: this.snapshot_range_cells(patch.range),
-              },
-            ];
-      }
+      case "clearRange":
+        return cells.range(patch.range);
 
       case "addRows":
         return [{ ...patch, op: "removeRows" }];
@@ -704,21 +562,12 @@ export class DocumentController {
                 end: { row: patch.at + patch.count - 1, col: sheet.columns.length - 1 },
               }
             : null;
-        const compact = range ? this.compact_history_part(range) : null;
-        const charts = this.chart_restores(patch.sheet, { includeOwned: true });
-        return compact
-          ? [
-              { ...patch, op: "addRows" },
-              compact,
-              ...charts,
-              ...this.auto_filter_restore(patch.sheet),
-            ]
-          : [
-              { ...patch, op: "addRows" },
-              ...this.snapshot_rows(patch.sheet, patch.at, patch.count),
-              ...charts,
-              ...this.auto_filter_restore(patch.sheet),
-            ];
+        return [
+          { ...patch, op: "addRows" },
+          ...(range ? cells.range(range) : []),
+          ...this.chart_restores(patch.sheet, { includeOwned: true }),
+          ...this.auto_filter_restore(patch.sheet),
+        ];
       }
 
       case "moveRows":
@@ -730,13 +579,13 @@ export class DocumentController {
             count: patch.count,
             to: patch.from,
           },
-          ...this.move_losses(patch),
+          ...this.move_losses(patch, cells),
           // A partly moved source range does not map back exactly.
           ...this.chart_restores(patch.sheet, { includeOwned: true }),
         ];
 
       case "permuteRows":
-        return this.inverse_permutation(patch);
+        return this.inverse_permutation(patch, cells);
 
       case "addColumns":
         return [
@@ -760,34 +609,18 @@ export class DocumentController {
               }
             : null;
 
-        const compact = range ? this.compact_history_part(range) : null;
-        const charts = this.chart_restores(patch.sheet, { includeOwned: true });
-
-        return compact
-          ? [
-              {
-                op: "addColumns",
-                sheet: patch.sheet,
-                at: patch.at,
-                columns: this.snapshot_columns(patch.sheet, patch.at, patch.count),
-                ...(patch.atEnd ? { atEnd: true } : {}),
-              },
-              compact,
-              ...charts,
-              ...this.auto_filter_restore(patch.sheet),
-            ]
-          : [
-              {
-                op: "addColumns",
-                sheet: patch.sheet,
-                at: patch.at,
-                columns: this.snapshot_columns(patch.sheet, patch.at, patch.count),
-                ...(patch.atEnd ? { atEnd: true } : {}),
-              },
-              ...this.snapshot_column_cells(patch.sheet, patch.at, patch.count),
-              ...charts,
-              ...this.auto_filter_restore(patch.sheet),
-            ];
+        return [
+          {
+            op: "addColumns",
+            sheet: patch.sheet,
+            at: patch.at,
+            columns: this.snapshot_columns(patch.sheet, patch.at, patch.count),
+            ...(patch.atEnd ? { atEnd: true } : {}),
+          },
+          ...(range ? cells.range(range) : []),
+          ...this.chart_restores(patch.sheet, { includeOwned: true }),
+          ...this.auto_filter_restore(patch.sheet),
+        ];
       }
 
       case "moveColumns":
@@ -799,13 +632,13 @@ export class DocumentController {
             count: patch.count,
             to: patch.from,
           },
-          ...this.move_losses(patch),
+          ...this.move_losses(patch, cells),
           // A partly moved source range does not map back exactly.
           ...this.chart_restores(patch.sheet, { includeOwned: true }),
         ];
 
       case "moveCells":
-        return this.inverse_move_cells(patch);
+        return this.inverse_move_cells(patch, cells);
 
       case "setColumn": {
         const sheet = this.sheet_by_id(patch.sheet);
@@ -840,7 +673,11 @@ export class DocumentController {
       case "addMerge":
         return [
           { op: "removeMerge", sheet: patch.sheet, merge: patch.merge },
-          ...this.snapshot_cells_in_merge(patch.sheet, patch.merge),
+          ...cells.range({
+            sheet: patch.sheet,
+            start: { row: patch.merge.r0, col: patch.merge.c0 },
+            end: { row: patch.merge.r1, col: patch.merge.c1 },
+          }),
         ];
 
       case "removeMerge":
@@ -850,14 +687,13 @@ export class DocumentController {
         return [{ op: "removeSheet", sheet: patch.sheet.id }];
 
       case "removeSheet": {
-        const snapshot = this.snapshotSheet(patch.sheet);
+        const snapshot = this.sheet_snapshot(patch.sheet, cells);
         if (!snapshot) return [];
         // The snapshot carries the sheet's own charts; other sheets' charts need theirs back.
         return [
           { op: "addSheet", sheet: snapshot },
-          ...this.snapshot_external_formula_and_refs(patch.sheet),
+          ...this.snapshot_external_formula_and_refs(patch.sheet, cells),
           ...this.chart_restores(patch.sheet, { includeOwned: false }),
-          // Removing the sheet turns references to it in names and rule formulas into #REF!.
           ...removedSheetRestores(this.options.store.getWorkbook(), snapshot),
         ];
       }
@@ -881,7 +717,7 @@ export class DocumentController {
         // sources again after moving back restores the text exactly.
         return [
           { op: "moveSheet", sheet: patch.sheet, to: from },
-          ...this.snapshot_span_formulas(),
+          ...this.snapshot_span_formulas(cells),
         ];
       }
 
@@ -905,6 +741,7 @@ export class DocumentController {
             sheet: patch.table.range.sheet,
             tableId: patch.table.id,
           },
+          ...this.auto_filter_restore(patch.table.range.sheet),
         ];
 
       case "updateTable": {
@@ -915,8 +752,6 @@ export class DocumentController {
         const previous: WorkbookTablePatch = {};
         if (patch.patch.name !== undefined) previous.name = table.name;
         if (patch.patch.range !== undefined) previous.range = structuredClone(table.range);
-        // Turning the AutoFilter or the header row off drops the column
-        // filters (`dropInactiveTableFilters`), so undo puts them back.
         if (
           patch.patch.columns !== undefined ||
           patch.patch.autoFilter === null ||
@@ -962,6 +797,8 @@ export class DocumentController {
       case "setSheetMeta": {
         const sheet = this.sheet_by_id(patch.sheet);
         if (!sheet) return [];
+        // A table put over the sheet's AutoFilter brings it back when the table goes.
+        const { filters, autoFilter: auto_filter } = under_table(sheet) ? {} : patch.patch;
 
         return [
           {
@@ -985,11 +822,11 @@ export class DocumentController {
                   ? undefined
                   : (sheet.sortKeys?.map((key) => ({ ...key })) ?? []),
               filters:
-                patch.patch.filters === undefined
+                filters === undefined
                   ? undefined
                   : (sheet.filters?.map(([col, filter]) => [col, structuredClone(filter)]) ?? []),
               autoFilter:
-                patch.patch.autoFilter === undefined
+                auto_filter === undefined
                   ? undefined
                   : sheet.autoFilter
                     ? structuredClone(sheet.autoFilter)
@@ -1028,8 +865,6 @@ export class DocumentController {
         );
       }
 
-      // Media is never removed, so adding it needs no undo; a picture's undo
-      // adds its media back, for a document whose saved copy left it out.
       case "addMedia":
         return [];
 
@@ -1216,8 +1051,6 @@ export class DocumentController {
       case "setPivot":
       case "removePivot": {
         const sheet = this.sheet_by_id(patch.sheet);
-        // A sheet created in this batch is removed by the addSheet inverse,
-        // with all its pivots. A later removePivot would target a missing sheet.
         if (!sheet) return [];
 
         const id = patch.op === "setPivot" ? patch.pivot.id : patch.id;
@@ -1243,11 +1076,7 @@ export class DocumentController {
     }
   }
 
-  /**
-   * Pivots an edit rewrites, restored with their definitions from before it.
-   * They follow the structural inverse, so anchors and sources are back in
-   * bounds when the restore is validated. The store applies the same plan.
-   */
+  /** They follow the structural inverse, so that anchors and sources are back in bounds. */
   private pivot_restores(patch: DocumentOp): DocumentOp[] {
     const sheets = this.options.store.getWorkbook().sheets;
     const plan = planPivotEdit(patch, sheets);
@@ -1259,150 +1088,33 @@ export class DocumentController {
     }));
   }
 
-  private compact_history_part(range: Range): HistoryPart | null {
-    const snapshot = this.options.loadable?.captureRangeHistory(range);
-    if (!snapshot) return null;
-    return {
-      kind: "rangeSnapshot",
-      range: snapshot.range,
-      byteLength: snapshot.byteLength,
-      toPatch: (target, preparation) => snapshot.toDocumentOp(target, preparation),
-      dispose: () => snapshot.dispose(),
-    };
-  }
-
-  private snapshot_rows(sheet_id: SheetId, at: number, count: number): DocumentOp[] {
-    const sheet = this.sheet_by_id(sheet_id);
-    if (!sheet) return [];
-
-    const patches: DocumentOp[] = [];
-    const end = Math.min(sheet.rowCount, at + count);
-    for (let row = at; row < end; row++) {
-      for (let col = 0; col < sheet.columns.length; col++) {
-        patches.push(this.snapshot_cell({ sheet: sheet_id, row, col }));
-      }
-    }
-    return patches;
-  }
-
   private snapshot_columns(sheet_id: SheetId, at: number, count: number): Column[] {
     const sheet = this.sheet_by_id(sheet_id);
     if (!sheet) return [];
     return sheet.columns.slice(at, at + count).map((column) => ({ ...column }));
   }
 
-  private snapshot_column_cells(sheet_id: SheetId, at: number, count: number): DocumentOp[] {
-    const sheet = this.sheet_by_id(sheet_id);
-    if (!sheet) return [];
-
-    const patches: DocumentOp[] = [];
-    const end = Math.min(sheet.columns.length, at + count);
-    for (let row = 0; row < sheet.rowCount; row++) {
-      for (let col = at; col < end; col++) {
-        patches.push(this.snapshot_cell({ sheet: sheet_id, row, col }));
-      }
-    }
-    return patches;
-  }
-
-  private snapshot_set_batch(
-    sheet: SheetId,
-    sets: readonly Extract<DocumentOp, { op: "set" }>[],
-  ): Array<Extract<DocumentOp, { op: "set" }>> {
-    const engine = storeEngine(this.options.store);
-    // Custom stores without an engine retain their scalar snapshot contract.
-    if (!engine) return sets.map((patch) => this.snapshot_cell(patch.addr));
-
-    const first = sets[0];
-    if (!first) return [];
-
-    let row_start = first.addr.row;
-    let row_end = row_start;
-    let col_start = first.addr.col;
-    let col_end = col_start;
-    for (const { addr } of sets) {
-      row_start = Math.min(row_start, addr.row);
-      row_end = Math.max(row_end, addr.row);
-      col_start = Math.min(col_start, addr.col);
-      col_end = Math.max(col_end, addr.col);
-    }
-
-    const width = col_end - col_start + 1;
-    const dense =
-      sets.length === (row_end - row_start + 1) * width &&
-      sets.every(
-        ({ addr }, index) =>
-          addr.row === row_start + Math.floor(index / width) &&
-          addr.col === col_start + (index % width),
-      );
-    const range = {
-      sheet,
-      start: { row: row_start, col: col_start },
-      end: { row: row_end, col: col_end },
-    };
-    const captured_range = dense ? this.capture_range_cells(range) : null;
-
-    // Per-operation inverses retain only applied cells when a batch partially
-    // succeeds; the range resource itself cannot represent that subset.
-    if (captured_range) {
-      return sets.map((patch, offset) => {
-        const cell = captured_range[offset];
-        if (!cell) throw new Error("Missing captured dense inverse cell");
-
-        // `{}` clears a style the write adds; an omitted style would keep it.
-        return { op: "set", addr: patch.addr, value: cell.value, style: cell.style ?? {} };
-      });
-    }
-
-    const captured = engine.captureCells(
-      sheet,
-      sets.map((patch) => patch.addr),
-    );
-    return sets.map((patch, index) => {
-      const cell = captured[index];
-      if (!cell) throw new Error("Missing captured inverse cell");
-
-      return { op: "set", addr: patch.addr, value: cell.value, style: cell.style };
-    });
-  }
-
-  /**
-   * The inverse order moves every row back. A formula whose adjusted text
-   * lost a reference (`#REF!`) cannot be adjusted back, so its cell is
-   * captured before the sort and restored after the inverse order.
-   */
-  private inverse_permutation(patch: PermuteRowsOperation): DocumentOp[] {
+  /** A formula that lost a reference to `#REF!` cannot be adjusted back, so its cell is captured. */
+  private inverse_permutation(patch: PermuteRowsOperation, cells: HistoryCells): DocumentOp[] {
     const engine = storeEngine(this.options.store);
     const reverse = engine?.invertedPermutation(patch);
     if (!engine || !reverse) return [];
 
     const losses = engine.permuteRowsLosses(patch);
-    return [reverse, ...losses.map((addr) => this.snapshot_cell(addr))];
+    return [reverse, ...cells.cells(patch.range.sheet, losses)];
   }
 
-  /**
-   * A formula whose range lost a moved row or column at its edge does not
-   * get it back from the move back, so its cell is captured before the move
-   * and restored after the move back.
-   */
+  /** A range that lost a moved row or column at its edge does not get it back from the move back. */
   private move_losses(
     patch: Extract<DocumentOp, { op: "moveRows" | "moveColumns" }>,
-  ): Extract<DocumentOp, { op: "set" }>[] {
-    const engine = storeEngine(this.options.store);
-    return engine ? engine.moveLosses(patch).map((addr) => this.snapshot_cell(addr)) : [];
+    cells: HistoryCells,
+  ): DocumentOp[] {
+    const losses = storeEngine(this.options.store)?.moveLosses(patch) ?? [];
+    return losses.flatMap((addr) => cells.cells(addr.sheet, [addr]));
   }
 
-  /**
-   * The move back, then what it cannot restore: the cells both blocks held,
-   * the notes, hyperlinks, validation rules and merged cells of the cells
-   * the block landed on, the conditional formats of both sheets, and the
-   * formulas elsewhere whose reference became `#REF!` or lost an edge. Each
-   * block is captured before the move.
-   * A shift moves back by the opposite shift; its cells and items are those
-   * from the first block to the last, the cells a deletion closes included,
-   * and the merged cells it restores are those of the deleted cells.
-   */
-  private inverse_move_cells(patch: MoveCellsOperation): Array<DocumentOp | HistoryPart> {
+  /** The move back, then what it cannot restore: what the block landed on, and formulas that lost a reference. */
+  private inverse_move_cells(patch: MoveCellsOperation, cells: HistoryCells): InversePart[] {
     const move = cellBlockMove(patch);
     const { from, to } = move;
     const blocks = move.shift ? movedCellBounds(patch) : [to, from];
@@ -1424,7 +1136,7 @@ export class DocumentController {
         to: { sheet: from.sheet, ...from.start },
         ...(move.shift ? { shift: true as const } : {}),
       },
-      ...blocks.map((block) => this.block_cells(block)),
+      ...blocks.flatMap((block) => cells.range(block)),
       ...(sheet?.notes ?? [])
         .filter((note) => meets_target({ sheet: to.sheet, start: note.addr, end: note.addr }))
         .map((note): DocumentOp => ({
@@ -1449,118 +1161,21 @@ export class DocumentController {
         })),
       ...formats,
       ...(sheet?.merges ?? [])
-        .filter(
-          (merge) =>
-            deleted !== null &&
-            rangesIntersect(deleted, {
-              sheet: to.sheet,
-              start: { row: merge.r0, col: merge.c0 },
-              end: { row: merge.r1, col: merge.c1 },
-            }),
-        )
+        .filter((merge) => {
+          const cells = {
+            sheet: to.sheet,
+            start: { row: merge.r0, col: merge.c0 },
+            end: { row: merge.r1, col: merge.c1 },
+          };
+          // The move back returns the merges that went along with the block.
+          const went_along = move.shift !== true && rangesIntersect(from, cells);
+          return deleted !== null && rangesIntersect(deleted, cells) && !went_along;
+        })
         .map((merge): DocumentOp => ({ op: "addMerge", sheet: to.sheet, merge: { ...merge } })),
-      ...(engine?.moveCellsLosses(patch) ?? []).map((addr) => this.snapshot_cell(addr)),
+      ...(engine?.moveCellsLosses(patch) ?? []).flatMap((addr) => cells.cells(addr.sheet, [addr])),
     ];
   }
 
-  /** The cells of `block` as they are now, as one history part. */
-  private block_cells(block: Range): DocumentOp | HistoryPart {
-    return (
-      this.compact_history_part(block) ?? {
-        op: "setRange",
-        range: block,
-        cells: this.snapshot_range_cells(block),
-      }
-    );
-  }
-
-  private snapshot_cell(addr: CellAddress): Extract<DocumentOp, { op: "set" }> {
-    const formula = this.options.loadable?.getFormula(addr) ?? this.options.store.getFormula(addr);
-    const ref_target = this.options.store.getRefTarget(addr);
-    const cell = this.options.store.getCell(addr);
-    const owner = this.options.store.getSpillAnchor(addr);
-    const is_spill_child = owner !== null && (owner.row !== addr.row || owner.col !== addr.col);
-    const value: CellValue = formula
-      ? { kind: "formula", src: formula }
-      : ref_target
-        ? { kind: "ref", target: ref_target }
-        : { kind: "literal", value: is_spill_child ? null : cell.resolved };
-    return { op: "set", addr, value, style: cell.style };
-  }
-
-  private capture_range_cells(range: Range): SnapshotCell[] | null {
-    const snapshot = storeEngine(this.options.store)?.captureRangeHistory(range);
-    if (!snapshot) return null;
-
-    let block: Extract<DocumentOp, { op: "setBlock" }>["block"];
-    try {
-      block = snapshot.toDocumentOp(range).block;
-    } finally {
-      snapshot.dispose();
-    }
-
-    const sources = packedSources(block);
-    return block.values.map((_, offset) => {
-      const style_id = block.styleIds?.[offset];
-
-      return {
-        rowOffset: Math.floor(offset / block.colCount),
-        colOffset: offset % block.colCount,
-        value: packedCellValue(block, sources, offset),
-        style: style_id === undefined ? undefined : block.styleTable?.[style_id],
-      };
-    });
-  }
-
-  private snapshot_range_cells(range: Range): SnapshotCell[] {
-    const captured = this.capture_range_cells(range);
-    if (captured) return captured;
-
-    // Custom stores and unavailable range captures retain their scalar snapshot contract.
-    const r0 = Math.min(range.start.row, range.end.row);
-    const r1 = Math.max(range.start.row, range.end.row);
-    const c0 = Math.min(range.start.col, range.end.col);
-    const c1 = Math.max(range.start.col, range.end.col);
-    const cells: SnapshotCell[] = [];
-    for (let row = r0; row <= r1; row++) {
-      for (let col = c0; col <= c1; col++) {
-        const patch = this.snapshot_cell({ sheet: range.sheet, row, col });
-        cells.push({
-          rowOffset: row - r0,
-          colOffset: col - c0,
-          value: patch.value,
-          style: patch.style,
-        });
-      }
-    }
-
-    return cells;
-  }
-
-  private snapshot_cells_in_merge(sheet: SheetId, merge: MergeRange): DocumentOp[] {
-    const patches: Array<Extract<DocumentOp, { op: "set" }>> = [];
-    const r0 = Math.min(merge.r0, merge.r1);
-    const r1 = Math.max(merge.r0, merge.r1);
-    const c0 = Math.min(merge.c0, merge.c1);
-    const c1 = Math.max(merge.c0, merge.c1);
-
-    for (let row = r0; row <= r1; row++) {
-      for (let col = c0; col <= c1; col++) {
-        patches.push({
-          op: "set",
-          addr: { sheet, row, col },
-          value: { kind: "literal", value: null },
-        });
-      }
-    }
-
-    return this.snapshot_set_batch(sheet, patches);
-  }
-
-  /**
-   * The sheet's AutoFilter and column filters as they are, for the inverse of
-   * an edit that can shrink or drop them, such as deleting its header row.
-   */
   private auto_filter_restore(sheet_id: SheetId): DocumentOp[] {
     const sheet = this.sheet_by_id(sheet_id);
     if (!sheet?.autoFilter) return [];
@@ -1577,12 +1192,7 @@ export class DocumentController {
     ];
   }
 
-  /**
-   * Pre-edit definitions of every chart a structural edit of `sheet` may
-   * rewrite, and of the slicers and timelines anchored on it, set back after
-   * the structure is restored so undo returns them exactly. `includeOwned`
-   * false skips the objects anchored on `sheet`, which its snapshot carries.
-   */
+  /** `includeOwned: false` skips the objects anchored on `sheet`, which its snapshot carries. */
   private chart_restores(
     sheet: SheetId,
     { includeOwned: include_owned }: { includeOwned: boolean },
@@ -1599,7 +1209,6 @@ export class DocumentController {
       for (const slicer of owner.slicers ?? []) {
         restores.push({ op: "setSlicer", sheet, slicer: structuredClone(slicer) });
       }
-      // A deleted row or column collapses the corners it held; undo puts them back.
       for (const [index, picture] of (owner.pictures ?? []).entries()) {
         restores.push({ op: "setPicture", sheet, picture: structuredClone(picture), index });
       }
@@ -1607,25 +1216,17 @@ export class DocumentController {
     return restores;
   }
 
-  /** The whole sheet as a snapshot, as `addSheet` takes it back, or null when there is none. */
-  snapshotSheet(id: SheetId): SheetSnapshot | null {
+  snapshotSheet(id: SheetId): SheetSnapshot | UnloadedIssue | null {
+    const cells = new HistoryCells(this.options.store);
+    const snapshot = this.sheet_snapshot(id, cells);
+    return incompleteIssue(cells.inverse([]), 0) ?? snapshot;
+  }
+
+  private sheet_snapshot(id: SheetId, history: HistoryCells): SheetSnapshot | null {
     const sheet = this.sheet_by_id(id);
     if (!sheet) return null;
 
-    const engine = storeEngine(this.options.store);
-    const cells: SnapshotCell[] = engine?.captureSheetCells(id) ?? [];
-    // Custom stores without an engine retain their scalar snapshot contract.
-    if (!engine) {
-      for (let row = 0; row < sheet.rowCount; row++) {
-        for (let col = 0; col < sheet.columns.length; col++) {
-          const patch = this.snapshot_cell({ sheet: id, row, col });
-          const literal_empty = patch.value.kind === "literal" && patch.value.value === null;
-          if (literal_empty && Object.keys(patch.style ?? {}).length === 0) continue;
-          cells.push({ rowOffset: row, colOffset: col, value: patch.value, style: patch.style });
-        }
-      }
-    }
-
+    const cells = history.sheet(sheet);
     const row_meta: Array<[number, { height?: number; hidden?: boolean }]> = [];
     const rows = new Set([
       ...(sheet.rowHeights?.keys() ?? []),
@@ -1687,11 +1288,15 @@ export class DocumentController {
     };
   }
 
-  private snapshot_external_formula_and_refs(removed_sheet: SheetId): DocumentOp[] {
+  private snapshot_external_formula_and_refs(
+    removed_sheet: SheetId,
+    cells: HistoryCells,
+  ): DocumentOp[] {
+    const { store } = this.options;
+    const engine = storeEngine(store);
     const patches: DocumentOp[] = [];
-    for (const sheet of this.options.store.getWorkbook().sheets) {
+    for (const sheet of store.getWorkbook().sheets) {
       if (sheet.id === removed_sheet) continue;
-      const engine = storeEngine(this.options.store);
       if (engine) {
         const sources = engine.captureSheetSources(sheet.id);
         const offsets = new Set([
@@ -1701,24 +1306,16 @@ export class DocumentController {
         const addresses = [...offsets]
           .sort((left, right) => left - right)
           .map((offset) => ({
-            sheet: sheet.id,
             row: Math.floor(offset / sheet.columns.length),
             col: offset % sheet.columns.length,
           }));
-        const captured = engine.captureCells(sheet.id, addresses);
-        for (const [index, addr] of addresses.entries()) {
-          const cell = captured[index];
-          if (!cell) throw new Error("Missing external source snapshot");
-
-          patches.push({ op: "set", addr, value: cell.value, style: cell.style });
-        }
+        patches.push(...cells.cells(sheet.id, addresses));
       } else {
-        // Custom stores without an engine retain their scalar source discovery contract.
         for (let row = 0; row < sheet.rowCount; row++) {
           for (let col = 0; col < sheet.columns.length; col++) {
             const addr = { sheet: sheet.id, row, col };
-            if (this.options.store.getFormula(addr) || this.options.store.getRefTarget(addr)) {
-              patches.push(this.snapshot_cell(addr));
+            if (store.getFormula(addr) || store.getRefTarget(addr)) {
+              patches.push(...cells.cells(sheet.id, [addr]));
             }
           }
         }
@@ -1741,41 +1338,22 @@ export class DocumentController {
     return patches;
   }
 
-  private snapshot_span_formulas(): DocumentOp[] {
+  private snapshot_span_formulas(cells: HistoryCells): DocumentOp[] {
     const engine = storeEngine(this.options.store);
     if (!engine) return [];
-    const patches: DocumentOp[] = [];
-    for (const sheet of this.options.store.getWorkbook().sheets) {
-      const cells = engine.sheetSpanFormulaCells(sheet.id);
-      if (cells.length === 0) continue;
-      const captured = engine.captureCells(sheet.id, cells);
-      for (const [index, cell] of cells.entries()) {
-        const source = captured[index];
-        if (!source) throw new Error("Missing 3-D formula source snapshot");
-        patches.push({
-          op: "set",
-          addr: { sheet: sheet.id, row: cell.row, col: cell.col },
-          value: source.value,
-          style: source.style,
-        });
-      }
-    }
-    return patches;
+    return this.options.store
+      .getWorkbook()
+      .sheets.flatMap(({ id }) => cells.cells(id, engine.sheetSpanFormulaCells(id)));
   }
 
-  /**
-   * Rebase undo history past the row and column edits of one applied
-   * transaction. A deleted pivot anchor falls back inside the sheet as it stood
-   * right after its own edit, and later edits in the batch may resize the sheet
-   * again, so each edit's extent is recovered from the final one.
-   */
+  /** Moves the steps past the row and column edits a peer made; a deleted anchor falls back inside the sheet as it stood after its own edit. */
   private rebase_history_for(
     patches: readonly DocumentOp[],
     defer?: (edit: AxisResize, extent: number) => void,
   ): void {
     const extents = new Map<SheetId, { row: number; col: number }>();
     for (const patch of patches) {
-      const edit = axis_resize(patch);
+      const edit = isResizeOperation(patch) ? axisResize(patch) : null;
       if (!edit) continue;
 
       let extent = extents.get(edit.sheet);
@@ -1788,7 +1366,7 @@ export class DocumentController {
     }
 
     for (const patch of patches) {
-      const edit = axis_resize(patch);
+      const edit = isResizeOperation(patch) ? axisResize(patch) : null;
       const extent = edit && extents.get(edit.sheet);
       if (!edit || !extent) continue;
 
@@ -1806,8 +1384,15 @@ export class DocumentController {
     let outcome: ApplyTransactionResult;
     const preparation = new TransactionPreparation();
     try {
-      const patches = materializeHistoryAction(step.action, preparation);
+      const patches = placedAtEnds(
+        materializeHistoryAction(step.action, preparation),
+        (id, axis) => {
+          const sheet = this.sheet_by_id(id);
+          return axis === "row" ? sheet?.rowCount : sheet?.columns.length;
+        },
+      );
       if (patches.length === 0) return null;
+
       const fitted = this.fit_history_patches(patches, preparation);
       outcome = this.commit(fitted.patches, reason, fitted.admitted);
     } finally {
@@ -1815,24 +1400,15 @@ export class DocumentController {
       this.applying_history = false;
     }
     if (outcome.status !== "applied") return outcome;
-    this.rebase_history_for(outcome.transaction.patches);
     this.options.onHistoryApplied(outcome.transaction.patches, {
       direction: reason,
       name: step.name,
+      shortened: step.shortened,
     });
     return outcome;
   }
 
-  /**
-   * Undo and redo restore old state, which can be much larger than the edit.
-   * A restore above the transaction limits first becomes compact
-   * `restoreBlock` operations, which keeps it one transaction and one server
-   * version. If it is still too large, its blocks are split into pieces that
-   * each fit one version, and the pieces become one atomic batch: one store
-   * commit, one history step, one `change` event, and an all-or-nothing
-   * multi-version commit in sync. The returned measurement lets the commit
-   * skip a second walk of the payload.
-   */
+  /** A restore can be larger than its edit: past the limits it becomes an atomic batch of `restoreBlock` pieces. */
   private fit_history_patches(
     patches: DocumentOp[],
     preparation: TransactionPreparation,
@@ -1917,7 +1493,6 @@ export class DocumentController {
     };
   }
 
-  /** Whether the combined block compression estimate fits one transaction. */
   private compact_restore_may_fit(patches: readonly DocumentOp[]): boolean {
     let estimate = 0;
     for (const patch of patches) {
@@ -1926,13 +1501,15 @@ export class DocumentController {
     return estimate <= this.transaction_resource_limits.maxEncodedBytes;
   }
 
-  /**
-   * A host transaction returns this rejection to its caller. Undo and redo have
-   * no caller to read it, so they report it through `mutation-rejected`, as the
-   * admission and store rejections already do.
-   */
+  /** Undo and redo have no caller to read the result, so they report it through `mutation-rejected`. */
   private reject_resources(issue: MutationIssue): ApplyTransactionResult {
     if (this.applying_history) this.options.onMutationRejected([issue]);
+    return { status: "rejected", epoch: this.options.epoch(), issues: [issue] };
+  }
+
+  refuseUnloaded(issue: UnloadedIssue, reason: CommitReason): ApplyTransactionResult {
+    this.options.onMutationRejected([issue]);
+    this.options.onUnloadedRefused?.(issue, reason);
     return { status: "rejected", epoch: this.options.epoch(), issues: [issue] };
   }
 
@@ -1940,10 +1517,7 @@ export class DocumentController {
     return this.options.store.getWorkbook().sheets.find((sheet) => sheet.id === id) ?? null;
   }
 
-  /**
-   * `range` cut to the rows its sheet has now, or null when it starts past
-   * them. A range written upward (end above start) is kept as it is.
-   */
+  /** `range` cut to the rows its sheet has now; null when it starts past them. */
   private existing_rows(range: Range): Range | null {
     const row_count = this.sheet_by_id(range.sheet)?.rowCount;
     if (row_count === undefined || range.start.row > range.end.row || range.end.row < row_count) {
@@ -1954,10 +1528,13 @@ export class DocumentController {
   }
 }
 
-/**
- * Rejections by the fixed transaction and server-version limits, which no
- * retry can pass.
- */
+function under_table({ autoFilter: auto_filter, tables }: Sheet): boolean {
+  return (
+    auto_filter !== undefined &&
+    (tables ?? []).some(({ range }) => rangesIntersect(range, auto_filter.range))
+  );
+}
+
 function exceeds_transaction_limit(issue: MutationIssue): boolean {
   return (
     issue.kind === "resource-limit" &&
@@ -1965,22 +1542,6 @@ function exceeds_transaction_limit(issue: MutationIssue): boolean {
       issue.resource === "encoded-bytes" ||
       issue.resource === "batch-versions")
   );
-}
-
-/** The row or column count change `patch` makes; null for any other operation. */
-function axis_resize(patch: DocumentOp): AxisResize | null {
-  switch (patch.op) {
-    case "addRows":
-      return { sheet: patch.sheet, axis: "row", at: patch.at, delta: patch.count };
-    case "removeRows":
-      return { sheet: patch.sheet, axis: "row", at: patch.at, delta: -patch.count };
-    case "addColumns":
-      return { sheet: patch.sheet, axis: "col", at: patch.at, delta: patch.columns.length };
-    case "removeColumns":
-      return { sheet: patch.sheet, axis: "col", at: patch.at, delta: -patch.count };
-    default:
-      return null;
-  }
 }
 
 function previous_column_patch(column: Column, changed: Partial<Column>): Partial<Column> {
@@ -1991,11 +1552,6 @@ function previous_column_patch(column: Column, changed: Partial<Column>): Partia
   return previous;
 }
 
-/**
- * Inverse of setting or removing one entry of a keyed collection: put back
- * the entry the edit replaced, or remove the entry a set added. Removing an
- * entry that did not exist needs no inverse.
- */
 function entry_inverse<T>(
   previous: T | undefined,
   restore: (entry: T) => DocumentOp,
