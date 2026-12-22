@@ -1,0 +1,185 @@
+use sheetwrite_base::number_conversion::u32_from_usize;
+use sheetwrite_base::JsonKind;
+
+use crate::address::A1Reference;
+use crate::edits::cell_input::{name_of, CellInputs};
+use crate::edits::result::Problems;
+use crate::problem::{Problem, ProblemCode};
+use crate::record::{choice, entries_from_json, Choice, Fields, Input, RecordError};
+
+choice! {
+    EditAction {
+        WriteCells = "writeCells",
+        ClearCells = "clearCells",
+        EnterText = "enterText",
+        SetCellStyle = "setCellStyle",
+        InsertCells = "insertCells",
+        DeleteCells = "deleteCells",
+        MoveCells = "moveCells",
+        SortRows = "sortRows",
+        SetColumnLayout = "setColumnLayout",
+        SetRowLayout = "setRowLayout",
+        SetSheetObject = "setSheetObject",
+        RemoveSheetObject = "removeSheetObject",
+        SetDefinedName = "setDefinedName",
+        RemoveDefinedName = "removeDefinedName",
+        AddSheet = "addSheet",
+        UpdateSheetSettings = "updateSheetSettings",
+        RemoveSheet = "removeSheet",
+        UpdateWorkbookSettings = "updateWorkbookSettings",
+    }
+}
+
+#[derive(Clone, Debug)]
+pub enum Edit {
+    /// A target of one cell is the first cell of a block.
+    WriteCells {
+        target: A1Reference,
+        values: CellInputs,
+    },
+    /// Leaves styles, notes and everything else in place.
+    ClearCells { target: A1Reference },
+    /// Planning refuses it by its name.
+    NotSupported(EditAction),
+}
+
+const ACTION_CHARACTERS_MAX: usize = 64;
+
+/// Why an entry of the list is no edit.
+enum UnknownAction {
+    /// What stands there, with its article.
+    NoEdit(&'static str),
+    None,
+    Word(String),
+}
+
+impl Edit {
+    pub const COUNT_MAX: usize = 10_000;
+
+    fn read(input: &mut Input<'_, '_>) -> Result<Self, UnknownAction> {
+        if input.kind() != Some(JsonKind::Object) {
+            return Err(UnknownAction::NoEdit(name_of(input.kind())));
+        }
+
+        let word = input.text_of_member("action").ok_or(UnknownAction::None)?;
+        let action = EditAction::from_word(&word).ok_or_else(|| {
+            let shown = word.chars().take(ACTION_CHARACTERS_MAX).collect();
+            UnknownAction::Word(shown)
+        })?;
+
+        Ok(match action {
+            EditAction::WriteCells => {
+                let fields = Fields::open(input, &["action", "target", "values"]);
+                Self::WriteCells {
+                    target: fields.field("target"),
+                    values: fields.read("values", CellInputs::read),
+                }
+            }
+            EditAction::ClearCells => {
+                let fields = Fields::open(input, &["action", "target"]);
+                Self::ClearCells {
+                    target: fields.field("target"),
+                }
+            }
+            EditAction::EnterText
+            | EditAction::SetCellStyle
+            | EditAction::InsertCells
+            | EditAction::DeleteCells
+            | EditAction::MoveCells
+            | EditAction::SortRows
+            | EditAction::SetColumnLayout
+            | EditAction::SetRowLayout
+            | EditAction::SetSheetObject
+            | EditAction::RemoveSheetObject
+            | EditAction::SetDefinedName
+            | EditAction::RemoveDefinedName
+            | EditAction::AddSheet
+            | EditAction::UpdateSheetSettings
+            | EditAction::RemoveSheet
+            | EditAction::UpdateWorkbookSettings => Self::NotSupported(action),
+        })
+    }
+}
+
+/// Reads a list of edits.
+///
+/// # Errors
+///
+/// One problem for each edit that can't be read.
+pub fn edits_from_json(text: &str) -> Result<Vec<Edit>, Problems> {
+    let entries = entries_from_json(text, Edit::COUNT_MAX, Edit::read)
+        .map_err(|error| Problems::first_of(vec![unreadable("edits", &error)]))?;
+
+    let mut edits = Vec::with_capacity(entries.len());
+    let mut problems = Vec::new();
+    for (index, entry) in entries.into_iter().enumerate() {
+        let place = format!("edits[{index}]");
+        let problem = match entry {
+            Ok(Ok(edit)) => {
+                edits.push(edit);
+                continue;
+            }
+            Ok(Err(unknown)) => unknown_edit(&place, &unknown),
+            Err(error) => unreadable(&place, &error),
+        };
+        problems.push(problem.in_edit(u32_from_usize(index)));
+    }
+
+    if problems.is_empty() {
+        Ok(edits)
+    } else {
+        Err(Problems::first_of(problems))
+    }
+}
+
+fn unknown_edit(place: &str, unknown: &UnknownAction) -> Problem {
+    let message = match unknown {
+        UnknownAction::NoEdit(given) => format!("{place} is {given}, not an edit."),
+        UnknownAction::None => format!("{place} has no action."),
+        UnknownAction::Word(word) => format!("{place}.action is \"{word}\", which doesn't exist."),
+    };
+
+    Problem::new(ProblemCode::UnknownEdit, message)
+}
+
+/// `place` is that of the edit, or of the list.
+fn unreadable(place: &str, error: &RecordError) -> Problem {
+    let invalid = |message: String| Problem::new(ProblemCode::InvalidEdit, message);
+    let at = |field: &str| {
+        let separator = if field.is_empty() { "" } else { "." };
+        format!("{place}{separator}{field}")
+    };
+
+    match error {
+        RecordError::NotJson => invalid("The text is not JSON.".to_owned()),
+        RecordError::NotLoaded => invalid(format!("{place} needs code that isn't loaded yet.")),
+        RecordError::MissingField(field) => invalid(format!("{} is missing.", at(field))),
+        RecordError::InvalidField(field) if field.is_empty() => invalid(format!(
+            "{place} is not a list, such as [{{\"action\": …}}]."
+        )),
+        RecordError::InvalidField(field) => invalid(format!(
+            "{} is twice there, or has the wrong type.",
+            at(field)
+        )),
+        RecordError::Explained { field, reason } => invalid(format!("{} {reason}.", at(field))),
+        RecordError::InvalidAddress {
+            field,
+            error: reason,
+        } => Problem::new(
+            ProblemCode::InvalidAddress,
+            format!("{}: {reason}", at(field)),
+        )
+        .with_hint(reason.hint()),
+        RecordError::TooManyEntries { field, count_max } => {
+            invalid(format!("{} has more than {count_max} entries.", at(field)))
+        }
+        RecordError::UnknownField { field, known } => Problem::new(
+            ProblemCode::UnknownField,
+            format!("{} doesn't exist.", at(field)),
+        )
+        .with_hint(format!("The fields there are {}.", known.join(", "))),
+    }
+}
+
+#[cfg(test)]
+mod tests;

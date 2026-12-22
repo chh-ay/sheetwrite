@@ -636,11 +636,9 @@ describe("SheetwriteStore", () => {
     store.on("change", (event) => {
       if (event.transaction.patches.length === 0) volatile_events += 1;
     });
-    const now = new Date("2026-07-13T18:00:00.000Z");
-    const serial = now.getTime() / 86_400_000 + 25_569;
-    store.recalculateVolatile(now);
-    expect(store.getCell({ sheet: "summary", row: 0, col: 2 }).resolved).toBe(Math.floor(serial));
-    expect(store.getCell({ sheet: "summary", row: 0, col: 3 }).resolved).toBe(serial);
+    store.recalculateVolatile(new Date(2026, 6, 13, 18));
+    expect(store.getCell({ sheet: "summary", row: 0, col: 2 }).resolved).toBe(46_216);
+    expect(store.getCell({ sheet: "summary", row: 0, col: 3 }).resolved).toBe(46_216.75);
     expect(volatile_events).toBe(1);
 
     store.applyTransaction({

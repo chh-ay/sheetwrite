@@ -45,3 +45,11 @@ fn merge(
         *next += 1;
     }
 }
+
+/// Whether no two of `count` things are equal.
+pub(crate) fn are_different(count: usize, compare: &dyn Fn(usize, usize) -> Ordering) -> bool {
+    let positions = sorted_positions(count, compare);
+    let mut neighbours = positions.iter().zip(positions.iter().skip(1));
+
+    neighbours.all(|(&one, &other)| compare(one, other) != Ordering::Equal)
+}

@@ -26,6 +26,8 @@ use std::fmt;
 
 use sheetwrite_base::{JsonError, JsonKind, JsonReader};
 
+use crate::address::AddressError;
+
 const UNKNOWN_FIELD_CHARACTERS_MAX: usize = 64;
 
 /// A field is named by its path, such as `output.startCell.cell`. The path of
@@ -36,11 +38,24 @@ pub enum RecordError {
     MissingField(String),
     /// The field holds a value it can't have, or occurs twice.
     InvalidField(String),
+    InvalidAddress {
+        field: String,
+        error: AddressError,
+    },
+    /// The reason says what the field holds and what it can hold, as the rest of
+    /// a sentence that starts with the field.
+    Explained {
+        field: String,
+        reason: String,
+    },
     TooManyEntries {
         field: String,
         count_max: usize,
     },
-    UnknownField(String),
+    UnknownField {
+        field: String,
+        known: Vec<&'static str>,
+    },
     /// The code for an object isn't there yet. The same text can be read
     /// once it is.
     NotLoaded,
@@ -53,9 +68,10 @@ impl RecordError {
         match self {
             Self::NotJson => "not-json",
             Self::MissingField(_) => "missing-field",
-            Self::InvalidField(_) => "invalid-field",
+            Self::InvalidField(_) | Self::Explained { .. } => "invalid-field",
+            Self::InvalidAddress { .. } => "invalid-address",
             Self::TooManyEntries { .. } => "too-many-entries",
-            Self::UnknownField(_) => "unknown-field",
+            Self::UnknownField { .. } => "unknown-field",
             Self::NotLoaded => "not-loaded",
         }
     }
@@ -67,8 +83,10 @@ impl RecordError {
             Self::NotJson | Self::NotLoaded => None,
             Self::MissingField(field)
             | Self::InvalidField(field)
+            | Self::InvalidAddress { field, .. }
+            | Self::Explained { field, .. }
             | Self::TooManyEntries { field, .. }
-            | Self::UnknownField(field) => Some(field),
+            | Self::UnknownField { field, .. } => Some(field),
         }
     }
 }
@@ -124,6 +142,60 @@ pub fn from_json_with<T: Record>(text: &str, code: OnDemandCode) -> Result<T, Re
 struct Fault {
     first: Cell<Option<RecordError>>,
     code: OnDemandCode,
+}
+
+/// Each entry of a list, or the first fault in it.
+pub(crate) type ReadEntries<T> = Vec<Result<T, RecordError>>;
+
+/// Reads or skips one entry of a list.
+type EntryReader<'r, 'a> = dyn FnMut(&mut Input<'a, '_>) + 'r;
+
+/// The entries of a list, each with its own first fault. The path of a field
+/// starts at its entry.
+pub(crate) fn entries_from_json<T>(
+    text: &str,
+    count_max: usize,
+    read: impl Fn(&mut Input<'_, '_>) -> T,
+) -> Result<ReadEntries<T>, RecordError> {
+    let mut list = JsonReader::new(text.as_bytes());
+    if list.skip().and_then(|()| list.end()).is_err() {
+        return Err(RecordError::NotJson);
+    }
+
+    list = JsonReader::new(text.as_bytes());
+    if list.enter_array().is_err() {
+        return Err(RecordError::InvalidField(String::new()));
+    }
+
+    let mut entries = Vec::new();
+    while list.next_element() == Ok(true) {
+        if entries.len() == count_max {
+            return Err(RecordError::TooManyEntries {
+                field: String::new(),
+                count_max,
+            });
+        }
+
+        let fault = Fault {
+            first: Cell::new(None),
+            code: OnDemandCode::Loaded,
+        };
+        let value = read(&mut Input {
+            json: list.clone(),
+            path: Path {
+                parent: None,
+                step: Step::Whole,
+            },
+            fault: &fault,
+        });
+        entries.push(fault.first.into_inner().map_or(Ok(value), Err));
+
+        if list.skip().is_err() {
+            break;
+        }
+    }
+
+    Ok(entries)
 }
 
 #[must_use]
@@ -198,6 +270,58 @@ impl<'a> Input<'a, '_> {
         });
     }
 
+    pub(crate) fn refuse_address(&self, error: AddressError) {
+        keep_first(self.fault, || RecordError::InvalidAddress {
+            field: self.path.to_string(),
+            error,
+        });
+    }
+
+    pub(crate) fn explain(&self, reason: impl FnOnce() -> String) {
+        keep_first(self.fault, || RecordError::Explained {
+            field: self.path.to_string(),
+            reason: reason(),
+        });
+    }
+
+    pub(crate) fn has_fault(&self) -> bool {
+        let fault = self.fault.first.take();
+        let has_fault = fault.is_some();
+        self.fault.first.set(fault);
+        has_fault
+    }
+
+    /// Reads from the same place on its own.
+    pub(crate) fn copy(&self) -> Self {
+        Self {
+            json: self.json.clone(),
+            path: self.path,
+            fault: self.fault,
+        }
+    }
+
+    pub(crate) fn skip(&mut self) {
+        let skipped = self.json.skip();
+        self.or_refuse(skipped);
+    }
+
+    /// The text in one member of the object that is read next, without reading
+    /// the object.
+    pub(crate) fn text_of_member(&self, name: &str) -> Option<Cow<'a, str>> {
+        let mut json = self.json.clone();
+        json.enter_object().ok()?;
+
+        while let Some(key) = json.next_key().ok()? {
+            if key == name {
+                return json.string().ok();
+            }
+
+            json.skip().ok()?;
+        }
+
+        None
+    }
+
     pub(crate) fn kind(&mut self) -> Option<JsonKind> {
         self.json.kind().ok()
     }
@@ -222,22 +346,30 @@ impl<'a> Input<'a, '_> {
     /// A list of more than `count_max` entries is refused.
     pub(crate) fn list<T: Record>(&mut self, count_max: usize) -> Vec<T> {
         let mut entries = Vec::new();
+        self.each_entry(count_max, &mut |entry| entries.push(T::read(entry)));
+
+        entries
+    }
+
+    pub(crate) fn each_entry(&mut self, count_max: usize, read: &mut EntryReader<'_, 'a>) {
         if self.json.enter_array().is_err() {
             self.refuse();
-            return entries;
+            return;
         }
 
-        while self.has_entry(entries.len(), count_max) {
+        let mut count = 0;
+        while self.has_entry(count, count_max) {
             let mut entry = Input {
                 json: self.json.clone(),
                 path: Path {
                     parent: Some(&self.path),
-                    step: Step::Entry(entries.len()),
+                    step: Step::Entry(count),
                 },
                 fault: self.fault,
             };
             let is_null = entry.is_null();
-            entries.push(T::read(&mut entry));
+            read(&mut entry);
+            count += 1;
 
             // Reading `null` as "left out" leaves it unread.
             if is_null {
@@ -247,8 +379,6 @@ impl<'a> Input<'a, '_> {
                 self.json = entry.json;
             }
         }
-
-        entries
     }
 
     /// Whether another entry follows the `count` before it. Exists once, not
@@ -325,10 +455,7 @@ impl<'a, 'f> Fields<'a, 'f> {
                     RecordError::InvalidField(fields.path_of(name).to_string())
                 }),
                 Some(&name) => fields.values.push((name, input.json.clone())),
-                None => keep_first(input.fault, || {
-                    let shown: String = key.chars().take(UNKNOWN_FIELD_CHARACTERS_MAX).collect();
-                    RecordError::UnknownField(shown)
-                }),
+                None => fields.refuse_unknown(&key, names),
             }
 
             if input.json.skip().is_err() {
@@ -339,8 +466,30 @@ impl<'a, 'f> Fields<'a, 'f> {
         fields
     }
 
+    fn refuse_unknown(&self, key: &str, names: &[&'static str]) {
+        keep_first(self.fault, || {
+            let shown: String = key.chars().take(UNKNOWN_FIELD_CHARACTERS_MAX).collect();
+            let path = self.path.to_string();
+            let separator = if path.is_empty() { "" } else { "." };
+
+            RecordError::UnknownField {
+                field: format!("{path}{separator}{shown}"),
+                known: names.to_vec(),
+            }
+        });
+    }
+
     pub(crate) fn field<T: Record>(&self, name: &'static str) -> T {
         T::read(&mut self.input_of(name, T::CAN_BE_LEFT_OUT))
+    }
+
+    /// For a value that is only read. It can't be left out.
+    pub(crate) fn read<T>(
+        &self,
+        name: &'static str,
+        read: impl FnOnce(&mut Input<'a, '_>) -> T,
+    ) -> T {
+        read(&mut self.input_of(name, false))
     }
 
     /// Apart from [`Self::field`], so that this code exists once and not for

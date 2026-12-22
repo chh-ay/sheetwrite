@@ -32,7 +32,7 @@ const READY_TIMEOUT_MS = 20_000;
 const SETTLE_MS = 250;
 /**
  * A page takes a few seconds. One without a result by then gets a second try
- * in a new browser page, then it is recorded as failed. `page.evaluate` has no
+ * in a new browser, then it is recorded as failed. `page.evaluate` has no
  * time limit of its own, so a page that stops would hold the sweep forever.
  */
 const PAGE_LIMIT_MS = 60_000;
@@ -91,7 +91,7 @@ const widths =
   process.env.SWEEP_WIDTHS?.split(",") ?? (CHECKS_ONLY ? Object.keys(WIDTHS) : CAPTURE_WIDTHS);
 const themes = process.env.SWEEP_THEMES?.split(",") ?? THEMES;
 
-const browser = await launch(engine);
+let browser = await launch(engine);
 
 async function open_page(width, theme) {
   const context = await open_context(browser, width, theme);
@@ -198,8 +198,10 @@ for (const width of widths) {
             : "; its scripts no longer run";
           report_stuck(tries < MAX_TRIES ? `${entry.error}. Trying once more.` : entry.error);
 
-          // A page whose script never returns may not answer the close either.
-          open.context.close().catch(() => {});
+          // A stuck page may not answer the close either. The whole browser
+          // goes: one that stopped drawing gives a new page no frames.
+          browser.close().catch(() => {});
+          browser = await launch(engine);
           open = await open_page(width, theme);
         }
       }
