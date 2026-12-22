@@ -33,7 +33,8 @@ impl Areas {
 
     /// The cells that `pieces` makes of each area, in as few areas as joining
     /// neighbours gives. `None` when no cell is left. The pieces must not
-    /// overlap, as those of one edit never do.
+    /// overlap, as those of one edit never do. They can be too many: the caller
+    /// asks [`Self::are_too_many`].
     pub(crate) fn replaced<I>(&self, pieces: impl Fn(Area) -> I) -> Option<Self>
     where
         I: IntoIterator<Item = Area>,
@@ -44,6 +45,10 @@ impl Areas {
         }
 
         (!joined.is_empty()).then_some(Self(joined))
+    }
+
+    pub(crate) const fn are_too_many(&self) -> bool {
+        self.0.len() > Self::COUNT_MAX
     }
 }
 

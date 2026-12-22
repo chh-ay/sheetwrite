@@ -1,185 +1,95 @@
-use std::borrow::Cow;
-use std::collections::BTreeMap;
-
 use crate::change::SheetId;
-use crate::merge::Merge;
-use crate::moved_cells::{AfterMove, MovedCells};
-use crate::note::Note;
-use crate::object::{DocumentObject, ObjectType};
-use crate::object_change::{ObjectChange, ObjectChanges, ObjectKey};
-use crate::object_id::{ObjectId, ObjectScope};
+use crate::moved_cells::{AfterMove, MoveRefusal, MovedCells};
+use crate::object::DocumentObject;
+use crate::object_change::{ObjectChanges, ObjectKey};
+use crate::object_id::ObjectScope;
+use crate::object_refusal::ObjectRefusal;
+use crate::objects::Objects;
+use crate::rules;
 
-/// What a workbook contains besides the content of its cells. Its objects are
-/// in the order of their ids, so that every peer has them in the same order.
+/// What a workbook contains besides the content of its cells.
 #[derive(Clone, Debug, Default)]
 pub struct Document {
-    objects: BTreeMap<ScopeAndType, ObjectsById>,
+    objects: Objects,
 }
 
-type ScopeAndType = (ObjectScope, ObjectType);
-type ObjectsById = BTreeMap<ObjectId, DocumentObject>;
-
+/// What moving cells did to the objects.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum ObjectRefusal {
-    NotFound(ObjectKey),
-    OverlapsMerge(ObjectKey),
-    /// The edit would move only a part of the merge.
-    TearsMerge(ObjectKey),
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct MovePlan {
-    pub changes: ObjectChanges,
-    /// What an undo still has to put back after it has moved the cells back.
+pub struct MovedObjects {
+    /// The changed objects as they were before.
+    pub previous: ObjectChanges,
+    /// What an undo has to change after it has moved the cells back.
     pub not_restored_by_moving_back: ObjectChanges,
 }
 
 impl Document {
-    pub fn objects(
-        &self,
-        scope: &ObjectScope,
-        object_type: ObjectType,
-    ) -> impl Iterator<Item = &DocumentObject> {
-        let by_id = self.objects.get(&(scope.clone(), object_type));
-        by_id.into_iter().flat_map(BTreeMap::values)
-    }
-
     #[must_use]
-    pub fn object(&self, key: &ObjectKey) -> Option<&DocumentObject> {
-        let by_id = self.objects.get(&(key.scope.clone(), key.object_type))?;
-        by_id.get(&key.id)
+    pub const fn objects(&self) -> &Objects {
+        &self.objects
     }
 
-    /// What the changes, made one after the other, do together. It is worked out
-    /// before anything changes, so a refusal leaves no trace.
-    pub fn plan_changes(&self, changes: Vec<ObjectChange>) -> Result<ObjectChanges, ObjectRefusal> {
-        let mut planned = ObjectChanges::default();
-        let mut trial = Cow::Borrowed(self);
-        let mut remaining = changes.into_iter().peekable();
-        while let Some(change) = remaining.next() {
-            let step = trial.plan_change(change)?;
-            if remaining.peek().is_some() {
-                trial.to_mut().apply(step.clone());
+    /// Makes all the changes, or none of them if the workbook would break a
+    /// rule. Returns the changes that undo these, which are empty when nothing
+    /// is different.
+    pub fn change(&mut self, changes: ObjectChanges) -> Result<ObjectChanges, ObjectRefusal> {
+        let removed = changes.iter().filter(|(_, object)| object.is_none());
+        for (key, _) in removed {
+            if self.objects.object(key).is_none() {
+                return Err(ObjectRefusal::NotFound(key.clone()));
             }
-
-            planned.0.extend(step.0);
         }
 
-        planned
+        let mut previous = self.objects.apply(changes);
+        if let Err(refusal) = rules::check(&self.objects, &previous) {
+            self.objects.apply(previous);
+            return Err(refusal);
+        }
+
+        previous
             .0
-            .retain(|key, object| self.object(key) != object.as_ref());
-        Ok(planned)
+            .retain(|key, object| self.objects.object(key) != object.as_ref());
+        Ok(previous)
     }
 
-    fn plan_change(&self, change: ObjectChange) -> Result<ObjectChanges, ObjectRefusal> {
-        match change {
-            ObjectChange::Remove(key) if self.object(&key).is_none() => {
-                Err(ObjectRefusal::NotFound(key))
-            }
-            ObjectChange::Remove(key) => Ok(ObjectChanges(BTreeMap::from([(key, None)]))),
-            ObjectChange::Put { scope, object } => {
-                let mut changes = match &object {
-                    DocumentObject::Note(note) => self.without_note_on_the_same_cell(&scope, note),
-                    DocumentObject::Merge(merge) => self.check_overlap(&scope, merge)?,
-                    DocumentObject::Link(_) | DocumentObject::ProtectedRange(_) => {
-                        ObjectChanges::default()
-                    }
-                };
-                changes
-                    .0
-                    .insert(ObjectKey::of(&object, &scope), Some(object));
-
-                Ok(changes)
-            }
-        }
-    }
-
-    fn without_note_on_the_same_cell(&self, scope: &ObjectScope, note: &Note) -> ObjectChanges {
-        let replaced = self.objects(scope, ObjectType::Note).filter(|other| {
-            matches!(other, DocumentObject::Note(on) if on.cell == note.cell && on.id != note.id)
-        });
-
-        ObjectChanges(
-            replaced
-                .map(|other| (ObjectKey::of(other, scope), None))
-                .collect(),
-        )
-    }
-
-    fn check_overlap(
-        &self,
-        scope: &ObjectScope,
-        merge: &Merge,
-    ) -> Result<ObjectChanges, ObjectRefusal> {
-        let area = merge.area.area();
-        let overlapped = self.objects(scope, ObjectType::Merge).find(|other| {
-            matches!(other, DocumentObject::Merge(on)
-                if on.id != merge.id && on.area.area().intersects(area))
-        });
-
-        overlapped.map_or_else(
-            || Ok(ObjectChanges::default()),
-            |other| Err(ObjectRefusal::OverlapsMerge(ObjectKey::of(other, scope))),
-        )
-    }
-
-    /// What moving cells does to every object, also worked out before anything
-    /// changes.
-    pub fn plan_moved_cells(&self, moved: &MovedCells<'_>) -> Result<MovePlan, ObjectRefusal> {
+    /// Makes the objects follow their cells, or changes nothing if one can't.
+    /// Objects that keep the rules also keep them when their cells move.
+    pub fn move_cells(&mut self, moved: &MovedCells<'_>) -> Result<MovedObjects, ObjectRefusal> {
         let changes = self.changes_of_move(moved)?;
-        let mut trial = Cow::Borrowed(self);
-        let mut keys: Vec<_> = changes.0.keys().cloned().collect();
-        if !changes.is_empty() {
-            trial.to_mut().apply(changes.clone());
-        }
+        let previous = self.objects.apply(changes);
 
-        // Cells that were moved whole also move back whole. If a merge were
-        // torn after all, every changed object would be put back.
-        let back = trial.changes_of_move(&moved.reversed()).unwrap_or_default();
-        // Moving back can change an object that the move itself left as it was.
-        if !back.is_empty() {
-            keys.extend(back.0.keys().cloned());
-            trial.to_mut().apply(back);
-        }
+        let back = match self.changes_of_move(&moved.reversed()) {
+            Ok(back) => back,
+            // An edit that can't be undone isn't made.
+            Err(refusal) => {
+                self.objects.apply(previous);
+                return Err(refusal);
+            }
+        };
 
-        let not_restored = keys.into_iter().filter_map(|key| {
-            let original = self.object(&key);
-            (trial.object(&key) != original).then(|| (key, original.cloned()))
-        });
-
-        Ok(MovePlan {
-            changes,
-            not_restored_by_moving_back: ObjectChanges(not_restored.collect()),
-        })
-    }
-
-    /// Returns the changes that undo these.
-    pub fn apply(&mut self, changes: ObjectChanges) -> ObjectChanges {
-        let undo = changes.0.into_iter().map(|(key, object)| {
-            let by_id = self
-                .objects
-                .entry((key.scope.clone(), key.object_type))
-                .or_default();
-            let original = match object {
-                Some(new) => by_id.insert(key.id.clone(), new),
-                None => by_id.remove(&key.id),
+        // Moving back can also change an object that the move left as it was.
+        let changed_by_either = previous.0.keys().chain(back.0.keys());
+        let not_restored = changed_by_either.filter_map(|key| {
+            let object_in = |changes: &ObjectChanges| match changes.0.get(key) {
+                Some(changed) => changed.clone(),
+                None => self.objects.object(key).cloned(),
             };
 
-            (key, original)
+            let original = object_in(&previous);
+            (object_in(&back) != original).then(|| (key.clone(), original))
         });
+        let not_restored_by_moving_back = ObjectChanges(not_restored.collect());
 
-        ObjectChanges(undo.collect())
+        Ok(MovedObjects {
+            previous,
+            not_restored_by_moving_back,
+        })
     }
 
     fn changes_of_move(&self, moved: &MovedCells<'_>) -> Result<ObjectChanges, ObjectRefusal> {
         let mut changes = ObjectChanges::default();
         let mut arrivals = Vec::new();
-        let objects = self
-            .objects
-            .iter()
-            .flat_map(|((scope, _), by_id)| by_id.values().map(move |object| (scope, object)));
 
-        for (scope, object) in objects {
+        for (scope, object) in self.objects.all() {
             match object.after_move(scope, moved) {
                 AfterMove::Same => {}
                 AfterMove::Changed {
@@ -189,8 +99,12 @@ impl Document {
                     changes.0.insert(ObjectKey::of(object, scope), on_own_sheet);
                     arrivals.extend(on_target_sheet);
                 }
-                AfterMove::Refused => {
-                    return Err(ObjectRefusal::TearsMerge(ObjectKey::of(object, scope)));
+                AfterMove::Refused(refusal) => {
+                    let key = ObjectKey::of(object, scope);
+                    return Err(match refusal {
+                        MoveRefusal::Torn => ObjectRefusal::TearsMerge(key),
+                        MoveRefusal::TooManyAreas => ObjectRefusal::TooManyAreas(key),
+                    });
                 }
             }
         }
@@ -219,7 +133,7 @@ impl Document {
         for number in 2.. {
             let there = match changes.0.get(&key) {
                 Some(changed) => changed.as_ref(),
-                None => self.object(&key),
+                None => self.objects.object(&key),
             };
 
             let Some(other) = there else { break };

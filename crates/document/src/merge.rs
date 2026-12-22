@@ -62,7 +62,7 @@ impl FollowsCells for Merge {
                 on_own_sheet: on_own_sheet.and_then(with_area),
                 on_target_sheet: on_target_sheet.and_then(with_area),
             },
-            AfterMove::Refused => AfterMove::Refused,
+            AfterMove::Refused(refusal) => AfterMove::Refused(refusal),
         }
     }
 }

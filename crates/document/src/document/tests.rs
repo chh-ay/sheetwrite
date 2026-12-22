@@ -1,6 +1,8 @@
-use sheetwrite_base::{Area, Axis, CellPos, Col, Cut, LineMove, LineShift, Lines, Row, Shift};
+use sheetwrite_base::{
+    Area, Axis, CellPos, Col, Cut, LineMove, LineShift, Lines, PartShift, Row, Shift,
+};
 
-use super::{Document, ObjectRefusal};
+use super::Document;
 use crate::areas::Areas;
 use crate::change::{SheetArea, SheetId};
 use crate::link::{Link, LinkTarget};
@@ -10,7 +12,9 @@ use crate::note::{Note, NoteText};
 use crate::object::{DocumentObject, ObjectType};
 use crate::object_change::{ObjectChange, ObjectChanges, ObjectKey};
 use crate::object_id::{ObjectId, ObjectScope};
+use crate::object_refusal::ObjectRefusal;
 use crate::protected_range::ProtectedRange;
+use crate::rules;
 use crate::short_text::ShortText;
 
 fn cell(row: u32, column: u32) -> CellPos {
@@ -81,9 +85,14 @@ fn key(scope: &ObjectScope, object_type: ObjectType, name: &str) -> ObjectKey {
     }
 }
 
-fn change(document: &mut Document, changes: Vec<ObjectChange>) -> ObjectChanges {
-    let planned = document.plan_changes(changes).unwrap();
-    document.apply(planned)
+fn changes(list: Vec<ObjectChange>) -> ObjectChanges {
+    ObjectChanges::new(list).unwrap()
+}
+
+fn with(list: Vec<ObjectChange>) -> Document {
+    let mut document = Document::default();
+    document.change(changes(list)).unwrap();
+    document
 }
 
 fn listed(
@@ -91,7 +100,8 @@ fn listed(
     scope: &ObjectScope,
     object_type: ObjectType,
 ) -> Vec<DocumentObject> {
-    document.objects(scope, object_type).cloned().collect()
+    let objects = document.objects().iter(scope, object_type);
+    objects.cloned().collect()
 }
 
 fn all(document: &Document) -> Vec<(ObjectScope, DocumentObject)> {
@@ -115,107 +125,166 @@ fn all(document: &Document) -> Vec<(ObjectScope, DocumentObject)> {
 }
 
 #[test]
-fn a_new_note_replaces_the_one_on_its_cell_and_undo_brings_it_back() {
+fn a_change_can_be_undone_and_made_again() {
     let sheet = on_sheet("s1");
-    let mut document = Document::default();
-    change(
-        &mut document,
-        vec![
-            put_on(&sheet, note("old", cell(1, 1))),
-            put_on(&sheet, note("other", cell(2, 1))),
-        ],
-    );
+    let mut document = with(vec![
+        put_on(&sheet, note("old", cell(1, 1))),
+        put_on(&sheet, note("other", cell(2, 1))),
+    ]);
     let before = all(&document);
 
-    let undo = change(&mut document, vec![put_on(&sheet, note("new", cell(1, 1)))]);
+    let replace = changes(vec![
+        ObjectChange::Remove(key(&sheet, ObjectType::Note, "old")),
+        put_on(&sheet, note("new", cell(1, 1))),
+    ]);
+    let undo = document.change(replace).unwrap();
     let expected = [note("new", cell(1, 1)), note("other", cell(2, 1))];
     assert_eq!(listed(&document, &sheet, ObjectType::Note), expected);
 
-    let redo = document.apply(undo);
+    let redo = document.change(undo).unwrap();
     assert_eq!(all(&document), before);
 
-    document.apply(redo);
+    document.change(redo).unwrap();
     assert_eq!(listed(&document, &sheet, ObjectType::Note), expected);
+}
+
+#[test]
+fn a_cell_has_one_note() {
+    let sheet = on_sheet("s1");
+    let mut document = with(vec![
+        put_on(&sheet, note("n1", cell(1, 1))),
+        put_on(&sheet, note("n2", cell(2, 1))),
+    ]);
+    let before = all(&document);
+
+    let second = changes(vec![put_on(&sheet, note("n3", cell(1, 1)))]);
+    let in_the_way = key(&sheet, ObjectType::Note, "n1");
+    assert_eq!(
+        document.change(second),
+        Err(ObjectRefusal::CellHasNote(in_the_way))
+    );
+    assert_eq!(all(&document), before);
+
+    let swapped = changes(vec![
+        put_on(&sheet, note("n1", cell(2, 1))),
+        put_on(&sheet, note("n2", cell(1, 1))),
+    ]);
+    assert!(document.change(swapped).is_ok());
 }
 
 #[test]
 fn a_merge_may_not_overlap_another_but_may_replace_itself() {
     let sheet = on_sheet("s1");
-    let mut document = Document::default();
-    change(
-        &mut document,
-        vec![put_on(&sheet, merge("m1", area((0, 0), (1, 1))))],
-    );
+    let mut document = with(vec![put_on(&sheet, merge("m1", area((0, 0), (1, 1))))]);
 
     let overlapping = merge("m2", area((1, 1), (2, 2)));
-    let refusal = document.plan_changes(vec![put_on(&sheet, overlapping.clone())]);
+    let refusal = document.change(changes(vec![put_on(&sheet, overlapping.clone())]));
     let first = key(&sheet, ObjectType::Merge, "m1");
     assert_eq!(refusal, Err(ObjectRefusal::OverlapsMerge(first)));
 
     let elsewhere = vec![put_on(&on_sheet("s2"), overlapping)];
-    assert!(document.plan_changes(elsewhere).is_ok());
+    assert!(document.change(changes(elsewhere)).is_ok());
+
     let grown = vec![put_on(&sheet, merge("m1", area((0, 0), (5, 5))))];
-    assert!(document.plan_changes(grown).is_ok());
+    assert!(document.change(changes(grown)).is_ok());
 }
 
 #[test]
-fn changes_made_together_see_the_ones_before_them() {
+fn the_order_of_changes_made_together_never_matters() {
     let sheet = on_sheet("s1");
-    let mut document = Document::default();
-    change(
-        &mut document,
-        vec![put_on(&sheet, merge("m1", area((0, 0), (1, 1))))],
-    );
-    let before = all(&document);
-
     let first = key(&sheet, ObjectType::Merge, "m1");
     let second = merge("m2", area((1, 1), (2, 2)));
-    let undo = change(
-        &mut document,
-        vec![
-            ObjectChange::Remove(first.clone()),
-            put_on(&sheet, second.clone()),
-        ],
+    let mut in_order = vec![ObjectChange::Remove(first), put_on(&sheet, second.clone())];
+
+    for _ in 0..2 {
+        let mut document = with(vec![put_on(&sheet, merge("m1", area((0, 0), (1, 1))))]);
+        document.change(changes(in_order.clone())).unwrap();
+        let merges = listed(&document, &sheet, ObjectType::Merge);
+        assert_eq!(merges, std::slice::from_ref(&second));
+
+        in_order.reverse();
+    }
+
+    let twice = vec![in_order[0].clone(), in_order[0].clone()];
+    assert_eq!(ObjectChanges::new(twice), None);
+}
+
+#[test]
+fn a_change_says_when_it_does_nothing() {
+    let sheet = on_sheet("s1");
+    let mut document = with(vec![put_on(&sheet, note("n1", cell(1, 1)))]);
+
+    let same = changes(vec![put_on(&sheet, note("n1", cell(1, 1)))]);
+    assert_eq!(document.change(same), Ok(ObjectChanges::default()));
+
+    let missing = key(&sheet, ObjectType::Link, "n1");
+    let removed = changes(vec![ObjectChange::Remove(missing.clone())]);
+    assert_eq!(
+        document.change(removed),
+        Err(ObjectRefusal::NotFound(missing))
     );
-    assert_eq!(listed(&document, &sheet, ObjectType::Merge), [second]);
+}
 
-    document.apply(undo);
-    assert_eq!(all(&document), before);
+#[test]
+fn an_undo_that_a_newer_change_is_in_the_way_of_is_refused() {
+    let sheet = on_sheet("s1");
+    let mut document = with(vec![put_on(&sheet, merge("m1", area((0, 0), (1, 1))))]);
 
-    let refused = document.plan_changes(vec![
-        ObjectChange::Remove(first.clone()),
-        ObjectChange::Remove(first.clone()),
-    ]);
-    assert_eq!(refused, Err(ObjectRefusal::NotFound(first)));
-
-    let put_and_removed = document
-        .plan_changes(vec![
-            put_on(&sheet, note("n1", cell(1, 1))),
-            ObjectChange::Remove(key(&sheet, ObjectType::Note, "n1")),
-            put_on(&sheet, merge("m1", area((0, 0), (1, 1)))),
-        ])
+    let removed = ObjectChange::Remove(key(&sheet, ObjectType::Merge, "m1"));
+    let undo = document.change(changes(vec![removed])).unwrap();
+    let newer = merge("m2", area((1, 1), (2, 2)));
+    document
+        .change(changes(vec![put_on(&sheet, newer.clone())]))
         .unwrap();
-    assert!(
-        put_and_removed.is_empty(),
-        "nothing is different afterwards"
+
+    let in_the_way = key(&sheet, ObjectType::Merge, "m2");
+    assert_eq!(
+        document.change(undo),
+        Err(ObjectRefusal::OverlapsMerge(in_the_way))
     );
+    assert_eq!(listed(&document, &sheet, ObjectType::Merge), [newer]);
+}
+
+#[test]
+fn merges_put_together_are_refused_exactly_when_two_of_them_overlap() {
+    let sheet = on_sheet("s1");
+    let mut random = Random(3);
+    let mut refused_count = 0;
+    for round in 0..2_000 {
+        let areas: Vec<_> = (0..random.below(9))
+            .map(|_| {
+                let (row, column) = (random.below(12), random.below(12));
+                let last = (row + random.below(4), column + 1 + random.below(4));
+                area((row, column), last)
+            })
+            .collect();
+
+        let overlaps = areas.iter().enumerate().any(|(position, one)| {
+            let later = areas.iter().skip(position + 1);
+            later.copied().any(|other| one.intersects(other))
+        });
+
+        let numbered = areas.iter().enumerate();
+        let put = numbered.map(|(number, at)| put_on(&sheet, merge(&format!("m{number}"), *at)));
+        let refusal = Document::default().change(changes(put.collect())).err();
+        assert_eq!(refusal.is_some(), overlaps, "round {round}: {areas:?}");
+        refused_count += u32::from(overlaps);
+    }
+
+    assert!((500..1_500).contains(&refused_count), "{refused_count}");
 }
 
 #[test]
 fn an_object_of_the_workbook_stays_when_cells_move() {
-    let mut document = Document::default();
     let object = note("n1", cell(1, 1));
-    change(
-        &mut document,
-        vec![put_on(&ObjectScope::Workbook, object.clone())],
-    );
+    let mut document = with(vec![put_on(&ObjectScope::Workbook, object.clone())]);
 
-    let moved = MovedCells::OnSheet {
-        sheet_id: &SheetId::new("s1").unwrap(),
-        shift: Shift::Lines(LineShift::Remove(Lines::new(Axis::Row, 0, 5).unwrap())),
-    };
-    let plan = document.plan_moved_cells(&moved).unwrap();
-    assert!(plan.changes.is_empty());
+    let shift = Shift::Lines(LineShift::Remove(Lines::new(Axis::Row, 0, 5).unwrap()));
+    let sheet_id = SheetId::new("s1").unwrap();
+    let moved = document
+        .move_cells(&MovedCells::on_sheet(&sheet_id, shift))
+        .unwrap();
+    assert!(moved.previous.is_empty());
 
     let notes = listed(&document, &ObjectScope::Workbook, ObjectType::Note);
     assert_eq!(notes, [object]);
@@ -224,16 +293,14 @@ fn an_object_of_the_workbook_stays_when_cells_move() {
 #[test]
 fn notes_on_neighbouring_rows_all_move_when_a_row_is_inserted() {
     let sheet = on_sheet("s1");
-    let mut document = Document::default();
     let notes = (0..5).map(|row| put_on(&sheet, note(&format!("n{row}"), cell(row, 0))));
-    change(&mut document, notes.collect());
+    let mut document = with(notes.collect());
 
-    let moved = MovedCells::OnSheet {
-        sheet_id: &SheetId::new("s1").unwrap(),
-        shift: Shift::Lines(LineShift::Insert(Lines::new(Axis::Row, 1, 1).unwrap())),
-    };
-    let plan = document.plan_moved_cells(&moved).unwrap();
-    document.apply(plan.changes);
+    let shift = Shift::Lines(LineShift::Insert(Lines::new(Axis::Row, 1, 1).unwrap()));
+    let sheet_id = SheetId::new("s1").unwrap();
+    document
+        .move_cells(&MovedCells::on_sheet(&sheet_id, shift))
+        .unwrap();
 
     let expected: Vec<_> = [0, 2, 3, 4, 5]
         .into_iter()
@@ -244,27 +311,41 @@ fn notes_on_neighbouring_rows_all_move_when_a_row_is_inserted() {
 }
 
 #[test]
+fn a_refused_move_leaves_every_object_where_it_was() {
+    let sheet = on_sheet("s1");
+    let mut document = with(vec![
+        put_on(&sheet, note("n1", cell(8, 3))),
+        put_on(&sheet, merge("m1", area((2, 2), (2, 3)))),
+    ]);
+    let before = all(&document);
+
+    let part = PartShift::new(
+        LineShift::Remove(Lines::new(Axis::Row, 0, 1).unwrap()),
+        Lines::new(Axis::Column, 3, 1).unwrap(),
+    );
+    let sheet_id = SheetId::new("s1").unwrap();
+    let refusal = document.move_cells(&MovedCells::on_sheet(&sheet_id, Shift::Part(part.unwrap())));
+
+    let torn = key(&sheet, ObjectType::Merge, "m1");
+    assert_eq!(refusal, Err(ObjectRefusal::TearsMerge(torn)));
+    assert_eq!(all(&document), before);
+}
+
+#[test]
 fn a_range_cut_in_two_across_sheets_is_one_again_when_its_cells_come_back() {
     let (sheet, other) = (on_sheet("s1"), on_sheet("s2"));
     let whole = range("p1", "Totals", vec![area((2, 2), (5, 3))]);
     // It has the id on the other sheet, so the part gets a new one there.
     let resident = range("p1", "Taxes", vec![area((0, 0), (1, 0))]);
-    let mut document = Document::default();
-    change(
-        &mut document,
-        vec![
-            put_on(&sheet, whole.clone()),
-            put_on(&other, resident.clone()),
-        ],
-    );
+    let mut document = with(vec![
+        put_on(&sheet, whole.clone()),
+        put_on(&other, resident.clone()),
+    ]);
 
-    let there = MovedCells::ToOtherSheet {
-        source_sheet_id: &SheetId::new("s1").unwrap(),
-        target_sheet_id: &SheetId::new("s2").unwrap(),
-        cut: Cut::new(area((2, 2), (3, 3)), cell(8, 5)).unwrap(),
-    };
-    let plan = document.plan_moved_cells(&there).unwrap();
-    document.apply(plan.changes);
+    let (source_id, target_id) = (SheetId::new("s1").unwrap(), SheetId::new("s2").unwrap());
+    let cut = Cut::new(area((2, 2), (3, 3)), cell(8, 5)).unwrap();
+    let there = MovedCells::cut(&source_id, &target_id, cut);
+    let moved = document.move_cells(&there).unwrap();
 
     let ranges = |document: &Document, scope: &ObjectScope| {
         listed(document, scope, ObjectType::ProtectedRange)
@@ -274,9 +355,8 @@ fn a_range_cut_in_two_across_sheets_is_one_again_when_its_cells_come_back() {
     assert_eq!(ranges(&document, &sheet), [rest]);
     assert_eq!(ranges(&document, &other), [resident.clone(), part]);
 
-    let back = document.plan_moved_cells(&there.reversed()).unwrap();
-    document.apply(back.changes);
-    document.apply(plan.not_restored_by_moving_back);
+    document.move_cells(&there.reversed()).unwrap();
+    document.change(moved.not_restored_by_moving_back).unwrap();
     assert_eq!(ranges(&document, &sheet), [whole]);
     assert_eq!(ranges(&document, &other), [resident]);
 }
@@ -327,14 +407,24 @@ impl Random {
     fn shift(&mut self) -> Shift {
         let axis = [Axis::Row, Axis::Column][usize::from(self.below(2) == 1)];
         let lines = Lines::new(axis, self.below(10), 1 + self.below(3)).unwrap();
-        match self.below(4) {
+        match self.below(6) {
             0 => Shift::Lines(LineShift::Insert(lines)),
             1 => Shift::Lines(LineShift::Remove(lines)),
             2 => {
                 let to = self.below(10);
                 Shift::Lines(LineShift::Move(LineMove::new(lines, to).unwrap()))
             }
-            _ => Shift::Cut(self.cut()),
+            3 => Shift::Cut(self.cut()),
+            kind => {
+                let across = Lines::new(axis.other(), self.below(8), 1 + self.below(5)).unwrap();
+                let shift = if kind == 4 {
+                    LineShift::Insert(lines)
+                } else {
+                    LineShift::Remove(lines)
+                };
+
+                Shift::Part(PartShift::new(shift, across).unwrap())
+            }
         }
     }
 
@@ -344,54 +434,54 @@ impl Random {
     }
 }
 
-/// Whatever an edit does to the objects, moving the cells back and then putting
-/// back what the plan kept gives the document from before.
+/// Whatever an edit does to the objects, moving the cells back and then changing
+/// what the move reported gives the document from before.
 #[test]
 fn undoing_a_move_restores_every_object() {
     let mut random = Random(9);
     let (sheet, other) = (SheetId::new("s1").unwrap(), SheetId::new("s2").unwrap());
     let (mut refused_count, mut kept_count, mut across_count) = (0, 0, 0);
+    let mut overlap_count = 0;
     for round in 0..4_000 {
         let mut document = Document::default();
         for _ in 0..random.below(12) {
             let scope = ObjectScope::Sheet(random.sheet_id());
             let object = random.object();
-            if let Ok(planned) = document.plan_changes(vec![put_on(&scope, object)]) {
-                document.apply(planned);
-            }
+            // One that overlaps an earlier one is refused and left out.
+            overlap_count += u32::from(
+                document
+                    .change(changes(vec![put_on(&scope, object)]))
+                    .is_err(),
+            );
         }
 
         let before = all(&document);
 
         let moved = if random.below(3) == 0 {
             across_count += 1;
-            MovedCells::ToOtherSheet {
-                source_sheet_id: &sheet,
-                target_sheet_id: &other,
-                cut: random.cut(),
-            }
+            MovedCells::cut(&sheet, &other, random.cut())
         } else {
-            MovedCells::OnSheet {
-                sheet_id: &sheet,
-                shift: random.shift(),
-            }
+            MovedCells::on_sheet(&sheet, random.shift())
         };
 
-        let Ok(plan) = document.plan_moved_cells(&moved) else {
+        let Ok(objects) = document.move_cells(&moved) else {
+            assert_eq!(all(&document), before, "round {round}: {moved:?}");
             refused_count += 1;
             continue;
         };
 
-        kept_count += u32::from(!plan.not_restored_by_moving_back.is_empty());
-        document.apply(plan.changes);
+        assert!(rules::check(document.objects(), &objects.previous).is_ok());
+        kept_count += u32::from(!objects.not_restored_by_moving_back.is_empty());
 
-        let back = document.plan_moved_cells(&moved.reversed()).unwrap();
-        document.apply(back.changes);
-        document.apply(plan.not_restored_by_moving_back);
+        document.move_cells(&moved.reversed()).unwrap();
+        document
+            .change(objects.not_restored_by_moving_back)
+            .unwrap();
         assert_eq!(all(&document), before, "round {round}: {moved:?}");
     }
 
     assert!(refused_count > 100, "{refused_count}");
     assert!(kept_count > 100, "{kept_count}");
     assert!(across_count > 1_000, "{across_count}");
+    assert!(overlap_count > 100, "{overlap_count}");
 }

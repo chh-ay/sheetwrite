@@ -196,7 +196,9 @@ impl FollowsCells for Link {
                 on_own_sheet: Some(with_areas(self.areas.clone())),
                 on_target_sheet: None,
             },
-            changed @ (AfterMove::Changed { .. } | AfterMove::Refused) => changed.map(with_areas),
+            changed @ (AfterMove::Changed { .. } | AfterMove::Refused(_)) => {
+                changed.map(with_areas)
+            }
         }
     }
 }

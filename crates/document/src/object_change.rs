@@ -41,6 +41,23 @@ impl ObjectChanges {
     /// As many cells as a column has: no set of changes needs more.
     pub const COUNT_MAX: usize = 1_048_576;
 
+    /// `None` when the list changes one object twice.
+    #[must_use]
+    pub fn new(list: Vec<ObjectChange>) -> Option<Self> {
+        let count = list.len();
+        let changes: BTreeMap<_, _> = list
+            .into_iter()
+            .map(|change| match change {
+                ObjectChange::Put { scope, object } => {
+                    (ObjectKey::of(&object, &scope), Some(object))
+                }
+                ObjectChange::Remove(key) => (key, None),
+            })
+            .collect();
+
+        (changes.len() == count).then_some(Self(changes))
+    }
+
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
@@ -48,6 +65,18 @@ impl ObjectChanges {
 
     pub fn iter(&self) -> impl Iterator<Item = (&ObjectKey, Option<&DocumentObject>)> {
         self.0.iter().map(|(key, object)| (key, object.as_ref()))
+    }
+
+    pub(crate) fn keys_by_scope(
+        &self,
+        object_type: ObjectType,
+    ) -> BTreeMap<&ObjectScope, Vec<&ObjectKey>> {
+        let mut by_scope: BTreeMap<_, Vec<_>> = BTreeMap::new();
+        for key in self.0.keys().filter(|key| key.object_type == object_type) {
+            by_scope.entry(&key.scope).or_default().push(key);
+        }
+
+        by_scope
     }
 }
 
@@ -115,22 +144,8 @@ fn write_change(
 /// A list, in the order of the keys.
 impl Record for ObjectChanges {
     fn read(input: &mut Input<'_, '_>) -> Self {
-        let list: Vec<ObjectChange> = input.list(Self::COUNT_MAX);
-        let count = list.len();
-        let changes: BTreeMap<_, _> = list
-            .into_iter()
-            .map(|change| match change {
-                ObjectChange::Put { scope, object } => {
-                    (ObjectKey::of(&object, &scope), Some(object))
-                }
-                ObjectChange::Remove(key) => (key, None),
-            })
-            .collect();
-        if changes.len() != count {
-            input.refuse();
-        }
-
-        Self(changes)
+        let list = input.list(Self::COUNT_MAX);
+        input.checked(Self::new(list), Self::default)
     }
 
     fn write(&self, out: &mut String) {

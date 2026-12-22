@@ -4,7 +4,7 @@ use sheetwrite_base::{
     Area, Axis, CellPos, Col, Cut, LineMove, LineShift, Lines, PartShift, Row, Shift,
 };
 
-use super::{AfterMove, MovedCells};
+use super::{AfterMove, MoveRefusal, MovedCells};
 use crate::areas::Areas;
 use crate::change::{SheetArea, SheetId};
 use crate::link::{Link, LinkTarget};
@@ -64,10 +64,18 @@ fn cut(source: &str, to: &str) -> Cut {
     Cut::new(area(source), cell(to)).unwrap()
 }
 
-/// Deletes C1 and moves the cells below it up.
-fn shift_up_in_column_c() -> Shift {
-    let across = Lines::new(Axis::Column, 2, 1).unwrap();
-    Shift::Part(PartShift::new(LineShift::Remove(rows(1, 1)), across).unwrap())
+/// Deletes the cells and moves those below them up.
+fn delete_and_shift_up(cells: &str) -> Shift {
+    let deleted = area(cells);
+    let shift = LineShift::Remove(deleted.lines(Axis::Row));
+    Shift::Part(PartShift::new(shift, deleted.lines(Axis::Column)).unwrap())
+}
+
+/// Deletes the cells and moves those to the right of them left.
+fn delete_and_shift_left(cells: &str) -> Shift {
+    let deleted = area(cells);
+    let shift = LineShift::Remove(deleted.lines(Axis::Column));
+    Shift::Part(PartShift::new(shift, deleted.lines(Axis::Row)).unwrap())
 }
 
 fn id() -> ObjectId {
@@ -134,20 +142,9 @@ fn cells_of_object(object: &DocumentObject) -> BTreeSet<CellPos> {
 fn after(object: &DocumentObject, edit: Edit) -> Covered {
     let (sheet, other) = (SheetId::new("s1").unwrap(), SheetId::new("s2").unwrap());
     let moved = match edit {
-        Here(shift) => MovedCells::OnSheet {
-            sheet_id: &sheet,
-            shift,
-        },
-        ToOther(cut) => MovedCells::ToOtherSheet {
-            source_sheet_id: &sheet,
-            target_sheet_id: &other,
-            cut,
-        },
-        FromOther(cut) => MovedCells::ToOtherSheet {
-            source_sheet_id: &other,
-            target_sheet_id: &sheet,
-            cut,
-        },
+        Here(shift) => MovedCells::on_sheet(&sheet, shift),
+        ToOther(cut) => MovedCells::cut(&sheet, &other, cut),
+        FromOther(cut) => MovedCells::cut(&other, &sheet, cut),
     };
 
     let cells = |kept: Option<&DocumentObject>| kept.map(cells_of_object).unwrap_or_default();
@@ -161,7 +158,7 @@ fn after(object: &DocumentObject, edit: Edit) -> Covered {
             cells(on_own_sheet.as_ref()),
             cells(on_target_sheet.as_ref()),
         ]),
-        AfterMove::Refused => None,
+        AfterMove::Refused(_) => None,
     }
 }
 
@@ -188,7 +185,7 @@ fn a_protected_range_follows_its_cells() {
         (Here(move_rows(3, 3, 10)), "C3:D5,C9:D9"),
         (Here(move_rows(10, 10, 5)), "C3:D4,C6:D7"),
         (Here(move_rows(2, 7, 12)), "C7:D10"),
-        (Here(shift_up_in_column_c()), "C2:C5,D3:D6"),
+        (Here(delete_and_shift_up("C1")), "C2:C5,D3:D6"),
         (ToOther(cut("C3:D6", "F9")), " / F9:G12"),
         (ToOther(cut("C3:D4", "F9")), "C5:D6 / F9:G10"),
         // Excel keeps C3:D6, which takes the protection from the moved row.
@@ -214,7 +211,7 @@ fn a_link_follows_its_cells() {
         // pasted over, and takes it from those that had it.
         (Here(Shift::Cut(cut("C3:C4", "F9"))), "D3:D4,F9:F10"),
         (Here(Shift::Cut(cut("A9", "C3"))), "C4,D3:D4"),
-        (Here(shift_up_in_column_c()), "C2:C3,D3:D4"),
+        (Here(delete_and_shift_up("C1")), "C2:C3,D3:D4"),
         (Here(move_rows(4, 4, 10)), "C3:D3,C9:D9"),
     ];
 
@@ -244,9 +241,17 @@ fn a_merge_stays_whole_or_the_edit_is_refused() {
         ("C3:D6", Here(move_rows(10, 10, 5)), "refused"),
         ("C3:D4", Here(Shift::Cut(cut("F3", "D4"))), "refused"),
         ("C3:D4", Here(Shift::Cut(cut("F3:G3", "C3"))), "refused"),
-        ("C3:D4", Here(shift_up_in_column_c()), "refused"),
+        ("C3:D4", Here(delete_and_shift_up("C1")), "refused"),
         ("C3:D4", ToOther(cut("C3:C4", "F9")), "refused"),
         ("C3:D4", FromOther(cut("F3", "D4")), "refused"),
+        // Not recorded: the deleted cells are a part of the merge.
+        ("C3:E3", Here(delete_and_shift_up("E3")), "refused"),
+        ("C3:D3", Here(delete_and_shift_up("D3")), "refused"),
+        ("B1:B3", Here(delete_and_shift_left("B1")), "refused"),
+        // Not recorded: the merge moves whole, or not at all.
+        ("C3:D4", Here(delete_and_shift_up("C1:D1")), "C2:D3"),
+        ("C3:D4", Here(delete_and_shift_up("D5")), "C3:D4"),
+        ("C3:D4", Here(Shift::Cut(cut("D4:E5", "D4"))), "C3:D4"),
     ];
 
     for (at, edit, expected) in cases {
@@ -259,7 +264,7 @@ fn a_merge_stays_whole_or_the_edit_is_refused() {
 #[test]
 fn a_note_follows_its_cell() {
     let cases = [
-        (Here(shift_up_in_column_c()), "C2"),
+        (Here(delete_and_shift_up("C1")), "C2"),
         (Here(remove(3, 3)), ""),
         (Here(Shift::Cut(cut("F3", "C3"))), ""),
         (ToOther(cut("C3", "F9")), " / F9"),
@@ -288,14 +293,11 @@ fn a_link_points_to_its_target_cells_wherever_they_go() {
         match item.after_move(&ObjectScope::Sheet(SheetId::new("s3").unwrap()), moved) {
             AfterMove::Same => item.target,
             AfterMove::Changed { on_own_sheet, .. } => on_own_sheet.unwrap().target,
-            AfterMove::Refused => panic!("a link never refuses an edit"),
+            AfterMove::Refused(_) => panic!("a link never refuses an edit"),
         }
     };
 
-    let here = |shift| MovedCells::OnSheet {
-        sheet_id: &sheet,
-        shift,
-    };
+    let here = |shift| MovedCells::on_sheet(&sheet, shift);
 
     assert_eq!(target_after(&here(insert(3, 4))), on(&sheet, "A7"));
     assert_eq!(target_after(&here(remove(5, 5))), LinkTarget::Broken);
@@ -305,11 +307,7 @@ fn a_link_points_to_its_target_cells_wherever_they_go() {
         on(&sheet, "F9")
     );
 
-    let to_other = MovedCells::ToOtherSheet {
-        source_sheet_id: &sheet,
-        target_sheet_id: &other,
-        cut: cut("A5", "F9"),
-    };
+    let to_other = MovedCells::cut(&sheet, &other, cut("A5", "F9"));
 
     assert_eq!(target_after(&to_other), on(&other, "F9"));
 }
@@ -394,10 +392,7 @@ fn after_many_moves_the_areas_cover_exactly_the_cells_they_covered() {
                 expected.extend(inserted_inside(item.areas.as_slice(), lines));
             }
 
-            let moved = MovedCells::OnSheet {
-                sheet_id: &sheet,
-                shift,
-            };
+            let moved = MovedCells::on_sheet(&sheet, shift);
 
             match item.after_move(&ObjectScope::Sheet(sheet.clone()), &moved) {
                 AfterMove::Same => {}
@@ -411,7 +406,7 @@ fn after_many_moves_the_areas_cover_exactly_the_cells_they_covered() {
                     assert!(expected.is_empty(), "{shift:?}");
                     break;
                 }
-                AfterMove::Refused => panic!("a protected range never refuses an edit"),
+                AfterMove::Refused(_) => panic!("a protected range never refuses an edit"),
             }
 
             let areas = item.areas.as_slice();
@@ -462,10 +457,7 @@ fn neighbouring_pieces_become_one_area_again() {
     let mut item = range("C3:D6");
     let there_and_back = [("C3:D4", "F9"), ("F9:G10", "C3")];
     for (source, to) in there_and_back {
-        let moved = MovedCells::OnSheet {
-            sheet_id: &sheet,
-            shift: Shift::Cut(cut(source, to)),
-        };
+        let moved = MovedCells::on_sheet(&sheet, Shift::Cut(cut(source, to)));
 
         let AfterMove::Changed {
             on_own_sheet: Some(after),
@@ -479,4 +471,28 @@ fn neighbouring_pieces_become_one_area_again() {
     }
 
     assert_eq!(item, range("C3:D6"));
+}
+
+/// Every other cell of a column is moved away, one by one.
+#[test]
+fn an_edit_that_leaves_too_many_areas_is_refused() {
+    let sheet = SheetId::new("s1").unwrap();
+    let scope = ObjectScope::Sheet(sheet.clone());
+    let single = |row: u32| {
+        let at = CellPos {
+            row: Row::new(row * 2).unwrap(),
+            col: Col::new(0).unwrap(),
+        };
+        Area::new(at, at)
+    };
+
+    let full = u32::try_from(Areas::COUNT_MAX).unwrap();
+    let mut item = range("A1");
+    let mut all_areas: Vec<_> = (0..full - 1).map(single).collect();
+    all_areas.push(area("F1:F3"));
+    item.areas = Areas::new(all_areas).unwrap();
+
+    let moved = MovedCells::on_sheet(&sheet, Shift::Cut(cut("F2", "H9")));
+    let refused = AfterMove::Refused(MoveRefusal::TooManyAreas);
+    assert_eq!(item.after_move(&scope, &moved), refused);
 }
