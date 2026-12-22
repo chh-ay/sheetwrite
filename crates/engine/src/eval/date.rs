@@ -34,7 +34,8 @@ pub(crate) struct YearMonthDay {
 /// TypeScript store converts its date the same way, so both agree in every time
 /// zone.
 pub(super) fn host_clock_serial() -> f64 {
-    local_milliseconds() / MILLISECONDS_PER_DAY + UNIX_EPOCH_SERIAL as f64
+    // Whole milliseconds, so only the division rounds, as in core's `dateToSerial`.
+    (local_milliseconds() + UNIX_EPOCH_SERIAL as f64 * MILLISECONDS_PER_DAY) / MILLISECONDS_PER_DAY
 }
 
 /// The days from 1970-01-01 to a date of the real (proleptic Gregorian)

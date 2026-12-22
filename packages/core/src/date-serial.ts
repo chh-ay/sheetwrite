@@ -38,8 +38,10 @@ export const FICTIONAL_LEAP_DAY_SERIAL = 60;
  */
 export function dateToSerial(date: Date): number {
   const milliseconds = date.getTime();
-  const serial = (milliseconds - EPOCH_MS) / MS_PER_DAY;
-  return milliseconds >= LEAP_BUG_CUTOFF_MS ? serial + 1 : serial;
+  const leap_day = milliseconds >= LEAP_BUG_CUTOFF_MS ? MS_PER_DAY : 0;
+
+  // Whole milliseconds, so only the division rounds, as in the engine's clock.
+  return (milliseconds - EPOCH_MS + leap_day) / MS_PER_DAY;
 }
 
 /**
