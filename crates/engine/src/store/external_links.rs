@@ -19,18 +19,13 @@ impl CellStore {
         row_count: usize,
     ) -> Result<u32, String> {
         let name = format!("[{book}]{sheet}");
-        if let Some(&existing) = self.sheet_lookup.get(&sheet_name_key(&name)) {
+        if let Some(existing) = self.tabs.called(&name) {
             return Ok(existing.raw());
         }
 
-        // Fix the tab order as it is before the add: a link sheet is not a
-        // tab, so it must stay out of that order.
-        let tabs = self.tab_order().into_owned();
         let handle = self.try_add_sheet(n_cols, row_count)?;
-        self.sheet_order = Some(Box::new(tabs));
         let key = sheet_name_key(&name);
-        self.sheet_lookup.insert(key.clone(), handle);
-        self.sheet_names[handle] = name;
+        self.tabs.link(handle, name, key.clone());
         self.relink_external_sheet(&key, Some(handle));
 
         Ok(handle.raw())
@@ -38,7 +33,7 @@ impl CellStore {
 
     pub fn remove_external_sheet(&mut self, book: &str, sheet: &str) -> bool {
         let key = sheet_name_key(&format!("[{book}]{sheet}"));
-        let Some(&handle) = self.sheet_lookup.get(&key) else {
+        let Some(&handle) = self.tabs.by_name().get(&key) else {
             return false;
         };
 
@@ -55,7 +50,7 @@ impl CellStore {
     fn relink_external_sheet(&mut self, key: &str, handle: Option<SheetHandle>) {
         let mut affected = Vec::new();
         for (formula_sheet, data) in SheetHandle::enumerate(self.sheets.iter_mut()) {
-            if !self.sheet_alive[formula_sheet] {
+            if !self.tabs.is_live(formula_sheet) {
                 continue;
             }
 
@@ -63,7 +58,7 @@ impl CellStore {
             let names = NameScope::new(&self.bindings, formula_sheet);
             data.formulas
                 .rewrite_entries(&mut self.formula_slots, |_, entry| {
-                    changed |= entry.relink_sheet(key, handle, names, &self.sheet_names);
+                    changed |= entry.relink_sheet(key, handle, names, self.tabs.names());
                 });
             if changed {
                 data.formulas.mark_all_dirty();

@@ -4284,7 +4284,7 @@ export class GridImpl implements Grid {
         column.numberLocale,
       );
 
-    return { address, text, format: column.type };
+    return { address, text, format: column.type, numberLocale: column.numberLocale };
   }
 
   scrollToCell(addr: CellAddress): void {

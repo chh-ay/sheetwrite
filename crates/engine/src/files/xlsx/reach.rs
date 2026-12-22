@@ -79,7 +79,7 @@ impl Reach {
             let has_room = store.resize_rows(sheet.raw(), reach.size.rows)
                 && store.resize_columns(sheet.raw(), reach.size.columns);
             if reach.is_exceeded || !has_room {
-                let name = store.sheet_names[sheet].clone();
+                let name = store.tabs.names()[sheet].clone();
                 problems.push(LoadProblem::FarReference(name));
             }
         }
