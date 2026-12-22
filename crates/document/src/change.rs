@@ -4,6 +4,7 @@ use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_base::{Axis, CellPos, Cut, Shift};
 
 use crate::cell_block::CellBlock;
+use crate::edits::workbook::{CellStep, NoRoom};
 use crate::ids::SheetId;
 use crate::object::change::ObjectChanges;
 use crate::sheet_area::SheetArea;
@@ -78,7 +79,35 @@ pub enum Change {
         sheet: SheetId,
         cells: ScatteredCells,
     },
+    /// Empties the cells and keeps their styles.
+    ClearCells(SheetArea),
     Objects(ObjectChanges),
+}
+
+impl From<CellStep> for Change {
+    fn from(step: CellStep) -> Self {
+        match step {
+            CellStep::Write { area, block } => Self::Cells {
+                first: area.area.first(),
+                sheet: area.sheet_id,
+                block,
+            },
+            CellStep::Clear(area) => Self::ClearCells(area),
+        }
+    }
+}
+
+/// Why changes can't be made. Then none of them is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ChangeRefusal {
+    /// It can work later, when changes are saved or memory is free.
+    NoRoom(NoRoom),
+    /// It can work later, when the sheet is brought back.
+    NoSuchSheet(SheetId),
+    /// The sheet is too small now.
+    OutsideSheet(SheetArea),
+    /// It moves cells or changes objects, which isn't done here. It never works.
+    NotOnlyCells,
 }
 
 /// The reverse change, then objects and cells: each is written in terms of the

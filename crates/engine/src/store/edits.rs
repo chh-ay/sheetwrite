@@ -2,6 +2,7 @@
 //! workbook.
 
 mod held_cells;
+mod made_changes;
 pub(crate) mod rule_formulas;
 mod tried_values;
 pub(crate) mod workbook_view;

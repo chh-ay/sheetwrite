@@ -6,14 +6,14 @@ use sheetwrite_document::{BlockCell, CellBlock, CellOffset, CellStep, NoRoom, Sh
 
 use crate::cell_move::area_between;
 use crate::cells::{payload_num, payload_str_id};
-use crate::convert::usize_from_u32;
+use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::sheet::SheetData;
 use crate::store::CellStore;
 use crate::types::{
     string_from_pool_ref, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_FORMULA, KIND_NUMBER, KIND_STRING,
 };
 
-type CountedCells<'s> = FxHashSet<(&'s SheetId, (u32, u32))>;
+pub(super) type CountedCells<'s> = FxHashSet<(&'s SheetId, (u32, u32))>;
 
 /// Down each column.
 pub(super) fn cells_of(area: Area) -> impl Iterator<Item = (u32, u32)> {
@@ -128,33 +128,70 @@ impl CellStore {
 
     pub(super) fn check_room_for(&self, steps: &[CellStep]) -> Result<(), NoRoom> {
         let mut counted = FxHashSet::default();
-        steps
-            .iter()
-            .try_for_each(|step| self.check_room_on_sheet(step.area(), &mut counted))
+
+        for step in steps {
+            let area = step.area();
+            match step {
+                CellStep::Write { .. } => {
+                    self.check_room_on_sheet(&area.sheet_id, cells_of(area.area), &mut counted)?;
+                }
+                CellStep::Clear(_) => {
+                    let filled = self.filled_cells(area);
+                    self.check_room_on_sheet(&area.sheet_id, filled, &mut counted)?;
+                }
+            }
+        }
+
+        Ok(())
+    }
+
+    /// The cells with content of their own. A clear changes no others.
+    pub(super) fn filled_cells(&self, area: &SheetArea) -> impl Iterator<Item = (u32, u32)> + '_ {
+        let [r0, c0, r1, c1] = places_of(area.area);
+        let data = self.sheet_data(area);
+
+        data.into_iter().flat_map(move |sheet| {
+            let cells = &sheet.cells;
+            let has_source = |row, column| {
+                cells
+                    .loaded_source_at(row, column)
+                    .is_some_and(|(kind, _)| kind != KIND_EMPTY)
+            };
+            (c0..=c1).flat_map(move |column| {
+                cells
+                    .filled_rows(column, r0..r1 + 1)
+                    .filter(move |row| has_source(*row, column))
+                    .map(move |row| (u32_from_usize(row), u32_from_usize(column)))
+            })
+        })
     }
 
     /// `counted` has the cells of the earlier steps: a cell counts once.
-    fn check_room_on_sheet<'s>(
+    pub(super) fn check_room_on_sheet<'s>(
         &self,
-        area: &'s SheetArea,
+        sheet_id: &'s SheetId,
+        written: impl Iterator<Item = (u32, u32)>,
         counted: &mut CountedCells<'s>,
     ) -> Result<(), NoRoom> {
-        let Some(cells) = self.sheet_data(area).map(|data| &data.cells) else {
+        let sheet = self.sheet_with_id(sheet_id);
+        let Some(cells) = sheet
+            .and_then(|handle| self.sheets.get(handle.index()))
+            .map(|data| &data.cells)
+        else {
             return Ok(());
         };
         let Some(count_max) = cells.unsaved_cells_max() else {
             return Ok(());
         };
 
-        let of_sheet = counted.iter().filter(|(id, _)| **id == area.sheet_id);
+        let of_sheet = counted.iter().filter(|(id, _)| *id == sheet_id);
         let held = cells.paged_stats().map_or(0, |stats| stats.dirty_cells);
         let mut count = held + of_sheet.count();
         let is_unsaved =
             |(row, column)| cells.is_cell_dirty(usize_from_u32(row), usize_from_u32(column));
 
-        // A clear can name millions of cells, so this stops at the first too many.
-        for cell in cells_of(area.area).filter(|cell| !is_unsaved(*cell)) {
-            count += usize::from(counted.insert((&area.sheet_id, cell)));
+        for cell in written.filter(|cell| !is_unsaved(*cell)) {
+            count += usize::from(counted.insert((sheet_id, cell)));
             if count > count_max {
                 return Err(NoRoom::UnsavedCells { count_max });
             }
