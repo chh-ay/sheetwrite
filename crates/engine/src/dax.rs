@@ -66,7 +66,7 @@ const STACK_CHECK_LEVELS: u32 = 8;
 /// the DAX module asks about its own stack.
 #[inline(always)]
 fn too_deep(depth: u32) -> bool {
-    depth > MAX_DEPTH || crate::stack::family_low()
+    depth > MAX_DEPTH || (depth.is_multiple_of(STACK_CHECK_LEVELS) && crate::stack::family_low())
 }
 
 impl DaxError {

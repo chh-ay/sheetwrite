@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use super::lexer::Operator;
 use super::model::{ColumnId, Model, TableIndex};
-use super::parser::{parse, BinaryOperator, Node, NodeId, Syntax, UnaryOperator};
+use super::parser::{parse, parse_inside, BinaryOperator, Node, NodeId, Syntax, UnaryOperator};
 use super::{too_deep, DaxError};
 use crate::calc::{lookup_func, Ast, Func};
 use crate::convert::{u16_from_usize, u32_from_usize, usize_from_u32};
