@@ -1014,7 +1014,7 @@ it("adds a Highlight Cells rule from Excel's dialog, its typed formula written f
   menu.open();
   press(menu.row("Highlight Cells Rules"));
   press(menu.row("Greater Than…"));
-  const dialog = await highlight_dialog(host, "Greater Than");
+  const dialog = await opened_dialog(host, "Greater Than");
   const value = dialog.querySelector<HTMLInputElement>("input");
   if (value === null) throw new Error("no value box");
   const ok = [...dialog.querySelectorAll("button")].find((button) => button.textContent === "OK");
@@ -1026,8 +1026,7 @@ it("adds a Highlight Cells rule from Excel's dialog, its typed formula written f
 
   value.value = "=B3";
   ok?.click();
-  for (let turn = 0; turn < 8; turn += 1) await Promise.resolve();
-  expect(dialog.isConnected).toBe(false);
+  await closed(dialog);
   expect(menu.rules()).toEqual([
     {
       range: area(0, 0, 2, 0),
@@ -1050,7 +1049,7 @@ it("previews a rule on the sheet while its dialog is open: Cancel clears it, OK 
     menu.open();
     press(menu.row("Highlight Cells Rules"));
     press(menu.row("Greater Than…"));
-    const dialog = await highlight_dialog(host, "Greater Than");
+    const dialog = await opened_dialog(host, "Greater Than");
     const value = dialog.querySelector<HTMLInputElement>("input");
     if (value === null) throw new Error("no value box");
     value.value = typed;
@@ -1064,13 +1063,13 @@ it("previews a rule on the sheet while its dialog is open: Cancel clears it, OK 
   expect([fill_at(0), fill_at(1), fill_at(2)]).toEqual([undefined, "#FFC7CE", "#FFC7CE"]);
   expect(menu.rules()).toEqual([]);
   dialog_button(cancelled, "Cancel").click();
-  for (let turn = 0; turn < 8; turn += 1) await Promise.resolve();
+  await closed(cancelled);
   expect([fill_at(1), fill_at(2)]).toEqual([undefined, undefined]);
 
   const accepted = await greater_than("2");
   expect([fill_at(1), fill_at(2)]).toEqual([undefined, "#FFC7CE"]);
   dialog_button(accepted, "OK").click();
-  for (let turn = 0; turn < 8; turn += 1) await Promise.resolve();
+  await closed(accepted);
   expect(menu.rules().map((rule) => rule.when)).toEqual([
     { kind: "compare", operator: "greaterThan", value: 2 },
   ]);
@@ -1088,7 +1087,7 @@ it("opens Greater Than, Less Than, Between and Equal To on values from the selec
     menu.open();
     press(menu.row("Highlight Cells Rules"));
     press(menu.row(row));
-    return highlight_dialog(host, title);
+    return opened_dialog(host, title);
   };
   const boxes = (dialog: HTMLDialogElement): string[] =>
     [...dialog.querySelectorAll<HTMLInputElement>("input")].map((box) => box.value);
@@ -1108,7 +1107,7 @@ it("opens Greater Than, Less Than, Between and Equal To on values from the selec
     const dialog = await opened(row, title);
     expect(boxes(dialog)).toEqual([...values]);
     dialog_button(dialog, "Cancel").click();
-    for (let turn = 0; turn < 8; turn += 1) await Promise.resolve();
+    await closed(dialog);
   }
 });
 
@@ -1136,43 +1135,24 @@ it("drills a submenu in place of its menu, with Back, on a touch screen", async 
   }
 });
 
-/**
- * The rule dialogs load on first use, with the grid's dialog code: wait for
- * those chunks and the dialog they open.
- */
-async function rule_dialogs_loaded(): Promise<void> {
-  await Promise.all([
-    import("../src/conditional-rules-dialog.js"),
-    import("../src/dialog.js"),
-    import("../src/dialog-fields.js"),
-  ]);
-  for (let turn = 0; turn < 12; turn += 1) await Promise.resolve();
+/** The topmost dialog, once it is `title`: a dialog's code loads on first use. */
+async function opened_dialog(host: HTMLElement, title: string): Promise<HTMLDialogElement> {
+  for (let turn = 0; turn < 500; turn += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const dialog = [...host.querySelectorAll("dialog")].at(-1);
+    const heading = dialog?.querySelector(".sheetwrite-dialog-title")?.textContent;
+    if (dialog?.open && heading === title) return dialog;
+  }
+  throw new Error(`"${title}" is not open`);
 }
 
-/**
- * A Highlight Cells Rules dialog, once it opens: it loads on first use, with
- * the grid's dialog code, after it reads the selection's numbers.
- */
-async function highlight_dialog(host: HTMLElement, title: string): Promise<HTMLDialogElement> {
-  await Promise.all([
-    import("../src/conditional-format-dialog.js"),
-    import("../src/dialog.js"),
-    import("../src/selection-summary.js"),
-  ]);
-  const open = () =>
-    [...host.querySelectorAll("dialog")].find(
-      (dialog) =>
-        dialog.open && dialog.querySelector(".sheetwrite-dialog-title")?.textContent === title,
-    );
-  for (let turn = 0; turn < 100 && open() === undefined; turn += 1) await Promise.resolve();
-  return top_dialog(host, title);
-}
-
-function top_dialog(host: HTMLElement, title: string): HTMLDialogElement {
-  const dialog = [...host.querySelectorAll("dialog")].at(-1);
-  const heading = dialog?.querySelector(".sheetwrite-dialog-title")?.textContent;
-  if (dialog === undefined || heading !== title) throw new Error(`"${title}" is not open`);
-  return dialog;
+/** Waits until `dialog` is gone and what it changed is applied. */
+async function closed(dialog: HTMLDialogElement): Promise<void> {
+  for (let turn = 0; turn < 500; turn += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    if (!dialog.isConnected) return;
+  }
+  throw new Error("the dialog is still open");
 }
 
 function dialog_button(dialog: HTMLElement, label: string): HTMLButtonElement {
@@ -1194,8 +1174,7 @@ it("adds a rule from New Rule…, nesting Format Cells, its formula written for 
   });
   menu.open();
   press(menu.row("New Rule…"));
-  await rule_dialogs_loaded();
-  const dialog = top_dialog(host, "New Formatting Rule");
+  const dialog = await opened_dialog(host, "New Formatting Rule");
   const formula_type = [...dialog.querySelectorAll<HTMLElement>('[role="option"]')].find(
     (option) => option.textContent === "Use a formula to determine which cells to format",
   );
@@ -1205,9 +1184,7 @@ it("adds a rule from New Rule…, nesting Format Cells, its formula written for 
 
   // Format… opens Format Cells over the rule dialog, which stays open.
   dialog_button(dialog, "Format…").click();
-  await import("../src/format-cells.js");
-  for (let turn = 0; turn < 12; turn += 1) await Promise.resolve();
-  const format = top_dialog(host, "Format Cells");
+  const format = await opened_dialog(host, "Format Cells");
   dialog_button(format, "Cancel").click();
   expect(format.isConnected).toBe(false);
   expect(dialog.isConnected).toBe(true);
@@ -1218,8 +1195,7 @@ it("adds a rule from New Rule…, nesting Format Cells, its formula written for 
   );
   formula.value = "=A3>1";
   dialog_button(dialog, "OK").click();
-  for (let turn = 0; turn < 8; turn += 1) await Promise.resolve();
-  expect(dialog.isConnected).toBe(false);
+  await closed(dialog);
   expect(menu.rules()).toEqual([
     { range: area(0, 0, 2, 0), when: { kind: "formula", source: "=A1>1" }, style: {} },
   ]);
@@ -1228,8 +1204,7 @@ it("adds a rule from New Rule…, nesting Format Cells, its formula written for 
   menu.open();
   press(menu.row("Data Bars"));
   press(menu.row("More Rules…"));
-  await rule_dialogs_loaded();
-  const more = top_dialog(host, "New Formatting Rule");
+  const more = await opened_dialog(host, "New Formatting Rule");
   expect(more.querySelector('[aria-label="Format Style"]')?.textContent).toContain("Data Bar");
   dialog_button(more, "Cancel").click();
 });
@@ -1246,8 +1221,7 @@ it("manages rules as Excel's Rules Manager: order, Applies to, Stop If True, del
   select(0, 0);
   menu.open();
   press(menu.row("Manage Rules…"));
-  await rule_dialogs_loaded();
-  const dialog = top_dialog(host, "Conditional Formatting Rules Manager");
+  const dialog = await opened_dialog(host, "Conditional Formatting Rules Manager");
   const rows = () => [...dialog.querySelectorAll<HTMLElement>('[role="row"]')].slice(1);
   const rule_names = () =>
     rows().map((line) => line.querySelector('[role="gridcell"]')?.textContent);
@@ -1277,8 +1251,7 @@ it("manages rules as Excel's Rules Manager: order, Applies to, Stop If True, del
   stop?.click();
 
   dialog_button(dialog, "OK").click();
-  for (let turn = 0; turn < 8; turn += 1) await Promise.resolve();
-  expect(dialog.isConnected).toBe(false);
+  await closed(dialog);
   expect(menu.rules()).toEqual([
     { range: area(0, 1), when: { kind: "formula", source: "=B1>4" }, style: { italic: true } },
     {
@@ -1348,17 +1321,14 @@ it("keeps every rule type as it is through Edit Formatting Rule and OK, and dupl
   select(0, 0);
   menu.open();
   press(menu.row("Manage Rules…"));
-  await rule_dialogs_loaded();
-  const manager = top_dialog(host, "Conditional Formatting Rules Manager");
+  const manager = await opened_dialog(host, "Conditional Formatting Rules Manager");
   const rows = () => [...manager.querySelectorAll<HTMLElement>('[role="row"]')].slice(1);
   for (let index = 0; index < rules.length; index += 1) {
     rows()[index]?.click();
     dialog_button(manager, "Edit Rule…").click();
-    for (let turn = 0; turn < 4; turn += 1) await Promise.resolve();
-    const editor = top_dialog(host, "Edit Formatting Rule");
+    const editor = await opened_dialog(host, "Edit Formatting Rule");
     dialog_button(editor, "OK").click();
-    for (let turn = 0; turn < 4; turn += 1) await Promise.resolve();
-    expect(editor.isConnected).toBe(false);
+    await closed(editor);
   }
   rows()[0]?.click();
   dialog_button(manager, "Duplicate Rule").click();
