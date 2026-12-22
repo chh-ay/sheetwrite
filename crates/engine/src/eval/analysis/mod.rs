@@ -296,7 +296,7 @@ const FAMILIES: &[Family] = &[
         names: aggregate::NAMES,
         module: Module::Math,
         reference_cells: NO_REFERENCE_CELLS,
-        value_args: |_| ValueArgs::at(&[0]),
+        value_args: |_| ValueArgs::at(&[0, 1]),
         evaluate: None,
         evaluate_ast: Some(ast_hook!(aggregate_ast: aggregate::evaluate_ast)),
         array: None,

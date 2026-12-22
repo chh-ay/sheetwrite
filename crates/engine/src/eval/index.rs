@@ -16,8 +16,9 @@ use crate::store::CellStore;
 use crate::types::{CellRange, EvalResult, FormulaError, FormulaResult, Value};
 
 use super::areas::IndexArea;
+use super::argument::Reference;
 use super::array::static_integer;
-use super::lookup::integer_arg;
+use super::lookup::{integer_arg, positive_index};
 use super::matrix::{optional_ast, EvalMatrix};
 use super::range_view::{ArrayView, RangeView, ValueRows};
 use super::{EvalAt, EvalPass};
@@ -164,21 +165,25 @@ impl CellStore {
         value
     }
 
-    /// INDEX where a reference must be, as in `A1:INDEX(B1:B9,3)`: the cells
-    /// it selects in its reference area, counted over the whole written
-    /// area. An area that is no reference is `#VALUE!`, and a position
-    /// outside the area `#REF!`.
+    /// INDEX of a reference: positions count over the whole written area.
     pub(super) fn index_reference(
         &self,
         arguments: &[Ast],
+        source: &Reference,
         at: EvalAt,
         pass: &mut EvalPass<'_>,
     ) -> FormulaResult<CellRange> {
-        let IndexArea::Range(area) =
-            self.index_area(&arguments[0], arguments.get(AREA_ARG), at.deeper(), pass)?
-        else {
+        if !(MIN_ARGS..=MAX_ARGS).contains(&arguments.len()) {
             return Err(FormulaError::Value);
+        }
+
+        let area_index = match optional_ast(arguments, AREA_ARG) {
+            None => 0,
+            Some(area_arg) => {
+                positive_index(&self.eval_ast(area_arg, at.sheet, pass, at.depth + 1))?
+            }
         };
+        let area = *source.areas().get(area_index).ok_or(FormulaError::Ref)?;
         self.selected_range(area, arguments, at, pass)
     }
 

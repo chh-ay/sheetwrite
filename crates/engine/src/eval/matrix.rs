@@ -1,7 +1,7 @@
 //! Matrix values and AST-to-range conversion helpers.
 
-use crate::calc::{Ast, Func, NameId, SHEET_COLS, SHEET_ROWS};
-use crate::convert::usize_from_u32;
+use crate::calc::{ArrayLiteral, Ast, Func, NameId, SHEET_COLS, SHEET_ROWS};
+use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::sheet_handle::SheetHandle;
 use crate::store::names::NameScope;
 use crate::store::CellStore;
@@ -78,6 +78,13 @@ impl EvalMatrix {
             .into_iter()
             .next()
             .unwrap_or(Value::Blank)
+    }
+
+    pub(super) fn into_node(mut self) -> Ast {
+        Ast::Array(Box::new(ArrayLiteral {
+            columns: u32_from_usize(self.columns),
+            values: std::mem::take(&mut self.values).into(),
+        }))
     }
 }
 

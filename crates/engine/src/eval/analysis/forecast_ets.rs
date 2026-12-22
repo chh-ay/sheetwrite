@@ -2,24 +2,14 @@
 //! FORECAST.ETS.STAT: Excel's additive exponential-smoothing forecasts.
 //!
 //! Microsoft documents the arguments of these functions but not the
-//! algorithm. Every rule here was verified bit for bit against Excel
-//! 16.0.20625; the experiment log, each rule with the inputs and Excel's
-//! outputs behind it, is on issue #384.
-//!
-//! FORECAST.ETS, FORECAST.ETS.STAT and FORECAST.ETS.SEASONALITY match Excel
-//! bit for bit on all 174 recorded values and on 99.9% of 6,250 random
-//! series (random walks, trends, seasons of 2 to 24, gaps, duplicate dates,
-//! monthly dates); seasonality detection agrees on all 12,704 random and
-//! designed series tested. Known gaps:
+//! algorithm. The experiments behind each rule are on issue #384. Known gaps:
 //! - FORECAST.ETS.CONFINT can differ from Excel in the last one to three
 //!   digits, because Excel's normal quantile uses its own algorithm;
-//! - with three or more values on one date, AVERAGE and SUM aggregation can
-//!   add them in another order than Excel and differ in the last digit;
-//! - a few in ten thousand results differ in the last digit for reasons not
-//!   found;
+//! - a target 2,147,483,647.5 steps out differs from the tenth digit on;
 //! - a timeline with points off the step grid, and the step FORECAST.ETS.STAT
 //!   shows for quarterly and yearly dates.
 
+mod date_order;
 mod detection;
 mod model;
 mod series;
