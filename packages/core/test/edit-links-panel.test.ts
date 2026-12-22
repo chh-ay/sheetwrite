@@ -90,8 +90,7 @@ async function setup(external_links?: ExternalLink[], resolve?: ExternalLinkReso
     command.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 }));
     await loadPanels(grid);
     await import(PANEL_MODULE);
-    await Promise.resolve();
-    await Promise.resolve();
+    while (host.querySelector(".sheetwrite-panel-skeleton") !== null) await Bun.sleep(1);
   };
   const control = <T extends HTMLElement>(key: string): T => {
     const element = host.querySelector<T>(`.sheetwrite-panel [data-focus-key="${key}"]`);
