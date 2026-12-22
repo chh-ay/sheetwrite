@@ -1,5 +1,5 @@
 import type { CompareResult } from "./compare.js";
-import type { FindingGroup } from "./findings.js";
+import { type FindingGroup, isKnownBefore } from "./findings.js";
 import { cellName, inputFact } from "./observe.js";
 import { CHECKS, type CheckName, type Step } from "./types.js";
 
@@ -7,15 +7,11 @@ const CASES_SHOWN = 3;
 const STEP_TEXT_LIMIT = 400;
 const LISTED = 60;
 
-/** Whether a build may replace the older one: everything it changes is approved, and it adds no failure. */
+/** Whether a build may replace the older one: everything it changes is approved, and it adds no fault. */
 export function isClean({ groups, notExamined: not_examined }: CompareResult): boolean {
   return (
-    Object.keys(not_examined).every((key) => key.startsWith("inconsistency")) &&
-    groups.every(({ symptom, approval }) =>
-      symptom.kind === "difference"
-        ? approval !== undefined
-        : symptom.sides.length > 1 || symptom.sides[0] === "before",
-    )
+    not_examined.every(({ symptom }) => isKnownBefore(symptom)) &&
+    groups.every(({ symptom, approval }) => approval !== undefined || isKnownBefore(symptom))
   );
 }
 
@@ -49,7 +45,7 @@ function group_text(group: FindingGroup, index: number): string {
       : kind === "failure"
         ? `${what} in ${sides.join(" and ")}: ${change}`
         : `${what}: ${change}`;
-  const [left, right] = kind === "inconsistency" ? ["expected", "shown"] : ["before", "after"];
+  const [left, right] = kind === "difference" ? ["before", "after"] : ["expected", "shown"];
 
   return [
     `### ${index + 1}. ${title}`,
@@ -109,7 +105,7 @@ export function reportText(result: CompareResult): string {
   return [
     "# Engine comparison",
     "",
-    `${isClean(result) ? "Clean" : "Not clean"}: ${result.cases} cases, ${result.steps} steps compared.`,
+    `${isClean(result) ? "Clean" : "Not clean"}: ${result.cases} cases, ${result.steps} steps compared, ${result.stepsNotCompared} not compared after an earlier difference, crash or hang.`,
     "",
     `- Engines: ${result.engines.before} before, ${result.engines.after} after`,
     `- Exports only in the older build: ${only(before.exports, after.exports)}; only in the newer: ${only(after.exports, before.exports)}`,
@@ -121,9 +117,7 @@ export function reportText(result: CompareResult): string {
     ),
     `- Approved differences that matched nothing: ${listed(result.unusedApprovals)}`,
     "",
-    ...Object.entries(not_examined).map(
-      ([key, count]) => `- Not examined: ${count} more of ${key}`,
-    ),
+    ...not_examined.map(({ key, count }) => `- Not examined: ${count} more of ${key}`),
     "",
     section(
       "Differences",

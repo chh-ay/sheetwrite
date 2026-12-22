@@ -58,9 +58,14 @@ const LAST_DIGITS = 1e-11;
 /** Steps every case has, which say nothing about the cause. */
 const SETUP: ReadonlySet<StepOp> = new Set(["sheet", "write", "text"]);
 
-/** What a symptom looks like, whichever build shows it. */
-export function symptomKey({ kind, what, change }: Symptom): string {
-  return [kind, what, change].join(" | ");
+/** What a symptom looks like and which builds show it: one build's own fault is never another's. */
+export function symptomKey({ kind, what, change, sides }: Symptom): string {
+  return [kind, what, change, sides.join("+")].join(" | ");
+}
+
+/** Whether the older build has it too, so that the newer one adds nothing. */
+export function isKnownBefore({ kind, sides }: Pick<Symptom, "kind" | "sides">): boolean {
+  return kind !== "difference" && sides.includes("before");
 }
 
 /** What kind of value a fact is, with an error's own name. */
@@ -81,26 +86,37 @@ function change_of(before: string | undefined, after: string | undefined): strin
   return close ? "number, last digits" : "number → another number";
 }
 
-function difference_at(step: number, before: Observation, after: Observation): Symptom | undefined {
-  for (const aspect of ASPECTS) {
-    const labels = differingLabels(before[aspect], after[aspect]);
-    const [where] = labels;
-    if (where === undefined) continue;
-    const [left, right] = [before[aspect][where], after[aspect][where]];
+/** The first place of each kind of change in each aspect, so one difference never hides another. */
+function differences_at(step: number, before: Observation, after: Observation): Symptom[] {
+  const symptoms = ASPECTS.flatMap((aspect) =>
+    differingLabels(before[aspect], after[aspect]).map((where): Symptom => {
+      const [left, right] = [before[aspect][where], after[aspect][where]];
 
-    return {
-      kind: "difference",
-      what: aspect,
-      change: aspect === "values" || aspect === "saved" ? change_of(left, right) : "differs",
-      sides: ["before", "after"],
-      step,
-      where,
-      before: left ?? "nothing",
-      after: right ?? "nothing",
-    };
+      return {
+        kind: "difference",
+        what: aspect,
+        change: aspect === "values" || aspect === "saved" ? change_of(left, right) : "differs",
+        sides: ["before", "after"],
+        step,
+        where,
+        before: left ?? "nothing",
+        after: right ?? "nothing",
+      };
+    }),
+  );
+
+  return first_of_each(symptoms);
+}
+
+function first_of_each(symptoms: readonly Symptom[]): Symptom[] {
+  const first = new Map<string, Symptom>();
+
+  for (const symptom of symptoms) {
+    const key = symptomKey(symptom);
+    if (!first.has(key)) first.set(key, symptom);
   }
 
-  return undefined;
+  return [...first.values()];
 }
 
 /** The steps at which the builds' observations differ, by their hashes. */
@@ -117,71 +133,66 @@ export function differences(runs: Runs, steps: readonly number[]): Symptom[] {
   return steps.flatMap((step) => {
     const before = runs.before.details[step];
     const after = runs.after.details[step];
-    const symptom = before && after && difference_at(step, before, after);
-    return symptom ? [symptom] : [];
+    return before && after ? differences_at(step, before, after) : [];
   });
 }
 
-function both_sides(symptoms: readonly Symptom[]): Symptom[] {
-  const merged = new Map<string, Symptom>();
-  for (const symptom of symptoms) {
-    const key = [symptom.kind, symptom.what, symptom.change, symptom.step].join("|");
-    const known = merged.get(key);
-    if (known)
-      known.sides = SIDES.filter((side) => [...known.sides, ...symptom.sides].includes(side));
-    else merged.set(key, { ...symptom });
-  }
+/** Marks what both builds show at the same step and place, with the same values, as shared. */
+function with_sides(symptoms: Record<Side, readonly Symptom[]>): Symptom[] {
+  const place = ({ kind, what, change, step, where, before, after }: Symptom) =>
+    JSON.stringify([kind, what, change, step, where, before, after]);
+  const places = {
+    before: new Set(symptoms.before.map(place)),
+    after: new Set(symptoms.after.map(place)),
+  };
 
-  return [...merged.values()];
+  const sided = SIDES.flatMap((side) =>
+    symptoms[side].map((symptom) => ({
+      ...symptom,
+      sides: SIDES.filter((other) => places[other].has(place(symptom))),
+    })),
+  );
+
+  return first_of_each(sided);
 }
 
 export function failures(runs: Runs): Symptom[] {
-  return both_sides(
-    SIDES.flatMap((side) => {
-      const { failure } = runs[side];
-      if (!failure) return [];
+  const failure_in = (side: Side): Symptom[] => {
+    const { failure } = runs[side];
+    if (!failure) return [];
 
-      return [
-        {
-          kind: "failure" as const,
-          what: failure.kind,
-          change: failure.message.replaceAll(/\d+/g, "n"),
-          sides: [side],
-          step: failure.step,
-          where: "",
-          before: side === "before" ? failure.message : "",
-          after: side === "after" ? failure.message : "",
-        },
-      ];
-    }),
-  );
+    return [
+      {
+        kind: "failure",
+        what: failure.kind,
+        change: failure.message.replaceAll(/\d+/g, "n"),
+        sides: [side],
+        step: failure.step,
+        where: "",
+        before: "",
+        after: failure.message,
+      },
+    ];
+  };
+
+  return with_sides({ before: failure_in("before"), after: failure_in("after") });
 }
 
-/** The first fact of each check that failed in each build. */
+/** The checks of a build against itself that failed; `before` is the expected fact. */
 export function inconsistencies(runs: Runs): Symptom[] {
-  return both_sides(
-    SIDES.flatMap((side) => {
-      const seen = new Set<string>();
-      return runs[side].inconsistencies.flatMap(({ step, check, where, expected, actual }) => {
-        if (seen.has(check)) return [];
-        seen.add(check);
-        const change = check === "report" ? "not reported" : change_of(expected, actual);
+  const failed_in = (side: Side): Symptom[] =>
+    runs[side].inconsistencies.map(({ step, check, where, expected, actual }) => ({
+      kind: "inconsistency",
+      what: check,
+      change: check === "report" ? "not reported" : change_of(expected, actual),
+      sides: [side],
+      step,
+      where,
+      before: expected,
+      after: actual,
+    }));
 
-        return [
-          {
-            kind: "inconsistency" as const,
-            what: check,
-            change,
-            sides: [side],
-            step,
-            where,
-            before: expected,
-            after: actual,
-          },
-        ];
-      });
-    }),
-  );
+  return with_sides({ before: failed_in("before"), after: failed_in("after") });
 }
 
 /** Every formula a case enters, in a cell or a name. */
@@ -210,14 +221,20 @@ function case_functions(steps: readonly Step[]): string[] {
   return [...new Set(names)].sort();
 }
 
-/** Findings whose smallest cases use the same functions and edits, with the same symptom. */
-export function groupFindings(findings: readonly Finding[]): FindingGroup[] {
+/**
+ * Findings whose smallest cases use the same functions and edits, with the
+ * same symptom. `approved` names the approval of a group, before groups merge:
+ * an approved one never takes in another that nobody approved.
+ */
+export function groupFindings(
+  findings: readonly Finding[],
+  approved: (group: FindingGroup) => string | undefined,
+): FindingGroup[] {
   const groups = new Map<string, FindingGroup>();
   for (const { caseId: case_id, steps, symptom } of findings) {
     const functions = case_functions(steps);
     const edits = [...new Set(steps.map(({ op }) => op))].filter((op) => !SETUP.has(op)).sort();
-    const sides = symptom.sides.join("+");
-    const key = [symptomKey(symptom), sides, functions.join(","), edits.join(",")].join(" | ");
+    const key = [symptomKey(symptom), functions.join(","), edits.join(",")].join(" | ");
     const group = groups.get(key);
 
     if (!group) {
@@ -243,6 +260,11 @@ export function groupFindings(findings: readonly Finding[]): FindingGroup[] {
     }
   }
 
+  for (const group of groups.values()) {
+    const approval = approved(group);
+    if (approval !== undefined) group.approval = approval;
+  }
+
   return merge_supersets([...groups.values()]);
 }
 
@@ -259,7 +281,7 @@ function merge_supersets(groups: FindingGroup[]): FindingGroup[] {
       (other) =>
         size(other) > 0 &&
         symptomKey(other.symptom) === symptomKey(group.symptom) &&
-        String(other.symptom.sides) === String(group.symptom.sides) &&
+        other.approval === group.approval &&
         other.functions.every((name) => group.functions.includes(name)) &&
         other.edits.every((op) => group.edits.includes(op)),
     );

@@ -108,7 +108,8 @@ await Bun.write(report, reportText(result));
 await Bun.write(join(options.out, "report.json"), JSON.stringify(result, null, 2));
 const count = (kind: string) => result.groups.filter(({ symptom }) => symptom.kind === kind).length;
 console.log(
-  `${isClean(result) ? "Clean" : "Not clean"}: ${result.cases} cases, ${result.steps} steps; ` +
+  `${isClean(result) ? "Clean" : "Not clean"}: ${result.cases} cases, ` +
+    `${result.steps} steps, ${result.stepsNotCompared} not compared; ` +
     `${count("difference")} kinds of difference, ${count("failure")} of crash or hang, ` +
     `${count("inconsistency")} of inconsistency. See ${report}.`,
 );

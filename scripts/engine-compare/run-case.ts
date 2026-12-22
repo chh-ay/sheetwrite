@@ -34,7 +34,8 @@ const OUTSIDE_HISTORY: ReadonlySet<StepOp> = new Set([
   "tick",
   "transfer",
 ]);
-const SHOWN_PER_CHECK = 5;
+/** Facts one check keeps at a step; the number of the rest is kept, so builds still differ by it. */
+const KEPT_PER_CHECK = 50;
 const SINGLE_READS = 40;
 const RANDOM_FUNCTION = /\bRAND(?:BETWEEN|ARRAY)?\(/i;
 const CLOCK_FUNCTION = /\b(?:NOW|TODAY)\(/i;
@@ -177,40 +178,46 @@ export class CaseRunner {
     for (const aspect of aspects) this.compare_facts(check, expected[aspect], this.current[aspect]);
   }
 
-  /** Records where `actual` differs, for the first step of the case at which `check` fails. */
+  /** Records every place where `actual` differs. */
   private compare_facts(check: CheckName, expected: Facts, actual: Facts): void {
-    if (this.inconsistencies.some((found) => found.check === check && found.step !== this.step)) {
-      return;
+    const found = differingLabels(expected, actual).map((label) => ({
+      where: label,
+      expected: expected[label] ?? "nothing",
+      actual: actual[label] ?? "nothing",
+    }));
+
+    this.record(check, found);
+  }
+
+  private record(check: CheckName, found: readonly Omit<Inconsistency, "step" | "check">[]): void {
+    const { step } = this;
+
+    for (const fact of found.slice(0, KEPT_PER_CHECK)) {
+      this.inconsistencies.push({ step, check, ...fact });
     }
 
-    for (const label of differingLabels(expected, actual).slice(0, SHOWN_PER_CHECK)) {
-      this.inconsistencies.push({
-        step: this.step,
-        check,
-        where: label,
-        expected: expected[label] ?? "nothing",
-        actual: actual[label] ?? "nothing",
-      });
+    if (found.length > KEPT_PER_CHECK) {
+      const actual = `${found.length - KEPT_PER_CHECK} more places`;
+      this.inconsistencies.push({ step, check, where: "", expected: "", actual });
     }
   }
 
   private check_report(step: Step, before: Observation): void {
-    for (const label of differingLabels(before.values, this.current.values)) {
+    const missed = differingLabels(before.values, this.current.values).filter((label) => {
       const [sheet = "", address = ""] = label.split("!");
       const [row, col] = cellAddress(address);
       // The host knows the cells it wrote; the report is about the ones that followed.
-      if (writes_cell(step, Number(sheet), row, col)) continue;
-      if (this.driver.report.covers(Number(sheet), row, col)) continue;
-      this.inconsistencies.push({
-        step: this.step,
-        check: "report",
-        where: label,
-        expected: `reported: ${before.values[label] ?? "nothing"} became ${this.current.values[label] ?? "nothing"}`,
-        actual: "not reported",
-      });
+      if (writes_cell(step, Number(sheet), row, col)) return false;
+      return !this.driver.report.covers(Number(sheet), row, col);
+    });
 
-      return;
-    }
+    const found = missed.map((label) => ({
+      where: label,
+      expected: `reported: ${before.values[label] ?? "nothing"} became ${this.current.values[label] ?? "nothing"}`,
+      actual: "not reported",
+    }));
+
+    this.record("report", found);
   }
 
   /** The preview of a step that enters one formula, taken before it is entered. */

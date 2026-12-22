@@ -17,7 +17,7 @@ export interface Approval {
     aspect: string;
     /** The change, as the report names it; left out, any change of the aspect. */
     change?: string;
-    /** Functions the smallest case must use, all of them. */
+    /** The functions the smallest case uses: these and no others. */
     functions?: string[];
     /** A regular expression one of the case's formulas must match. */
     formula?: string;
@@ -66,10 +66,10 @@ export function approvalFor(
 ): Approval | undefined {
   if (symptom.kind !== "difference") return undefined;
   return approvals.find(({ match }) => {
-    const { aspect, change, functions: needed = [], formula } = match;
+    const { aspect, change, functions: needed, formula } = match;
     if (aspect !== symptom.what || (change !== undefined && change !== symptom.change))
       return false;
-    if (!needed.every((name) => functions.includes(name))) return false;
+    if (needed && [...new Set(needed)].sort().join() !== functions.join()) return false;
     if (formula === undefined) return true;
     const pattern = new RegExp(formula, "i");
     return caseFormulas(example).some((text) => pattern.test(text));

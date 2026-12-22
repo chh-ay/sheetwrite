@@ -50,14 +50,22 @@ interface ExcelTally {
   changed: { caseId: string; formula: string; excel: string; before: string; after: string }[];
 }
 
+/** Findings of one symptom and subject that were counted and not made small. */
+export interface NotExamined {
+  key: string;
+  symptom: Pick<Symptom, "kind" | "sides">;
+  count: number;
+}
+
 export interface CompareResult {
   engines: Record<Side, string>;
   cases: number;
   steps: number;
   surfaces: Record<Side, Surface>;
   groups: FindingGroup[];
-  /** Findings nobody made small, by symptom. */
-  notExamined: Record<string, number>;
+  /** Steps nobody compared, because the case had differed, crashed or hung before them. */
+  stepsNotCompared: number;
+  notExamined: NotExamined[];
   excel: ExcelTally;
   coverage: CoverageSummary;
   unusedApprovals: string[];
@@ -135,6 +143,7 @@ class Comparison {
   };
 
   private steps = 0;
+  private steps_not_compared = 0;
 
   constructor(
     private readonly plan: Plan,
@@ -159,6 +168,7 @@ class Comparison {
         engines: this.settings.engines,
         cases: makers.length,
         steps: this.steps,
+        stepsNotCompared: this.steps_not_compared,
         surfaces,
         groups,
         notExamined: not_examined,
@@ -203,13 +213,17 @@ class Comparison {
     const runs = await pair.run(steps, { details: excel ? [excel.step] : [] });
     if (excel) this.tally_excel(made, excel, runs);
     for (const side of SIDES) this.coverage.addCalled(runs[side].called);
-    const ran = Math.min(...SIDES.map((side) => runs[side].hashes.length));
-    this.steps += ran;
+    const ran = steps_run(runs);
     this.coverage.addSteps(steps.slice(0, ran));
+
+    const [differs = ran] = made.setup === undefined ? differingSteps(runs) : [];
+    const compared = Math.min(ran, differs + 1);
+    this.steps += compared;
+    this.steps_not_compared += ran - compared;
 
     const shown = await this.symptoms(pair, made, runs);
     const found = this.settings.changesOnly
-      ? shown.filter(({ kind, sides }) => kind === "difference" || sides.length === 1)
+      ? shown.filter(({ kind, sides }) => kind === "difference" || sides.length < SIDES.length)
       : shown;
     const findings = found.map((symptom) => ({
       caseId: made.id,
@@ -239,7 +253,13 @@ class Comparison {
   ): Promise<Finding[]> {
     const { setup, steps } = made;
     const failed = SIDES.flatMap((side) => runs[side].failure ?? []);
-    if (setup === undefined || failed.length === 0 || pair.hangsOften) return [];
+    if (failed.length === 0) return [];
+
+    if (setup === undefined || pair.hangsOften) {
+      this.steps_not_compared += Math.max(0, steps.length - steps_run(runs) - 1);
+      return [];
+    }
+
     const lone = steps.slice(setup);
     const known = Math.min(...failed.map(({ step }) => step));
     let parts: Step[][];
@@ -284,8 +304,9 @@ class Comparison {
    */
   private async examine(
     findings: Finding[],
-  ): Promise<{ groups: FindingGroup[]; not_examined: Record<string, number> }> {
+  ): Promise<{ groups: FindingGroup[]; not_examined: NotExamined[] }> {
     const { examined, approvals } = this.settings;
+    const approved = (group: FindingGroup) => approvalFor(group, approvals)?.id;
     const waiting = new Map<string, Finding[]>();
 
     for (const finding of findings) {
@@ -312,18 +333,13 @@ class Comparison {
       batch = batch.filter(
         ([key, list]) =>
           list.length > 0 &&
-          groupFindings(small.get(key) ?? []).every((group) => approvalFor(group, approvals)),
+          groupFindings(small.get(key) ?? [], approved).every(({ approval }) => approval),
       );
     }
 
-    const groups = groupFindings([...small.values()].flat());
-    for (const group of groups) {
-      const approval = approvalFor(group, approvals);
-      if (approval) group.approval = approval.id;
-    }
-
-    const not_examined = Object.fromEntries(
-      [...waiting].filter(([, list]) => list.length > 0).map(([key, list]) => [key, list.length]),
+    const groups = groupFindings([...small.values()].flat(), approved);
+    const not_examined = [...waiting].flatMap(([key, [first, ...more]]) =>
+      first ? [{ key, symptom: first.symptom, count: more.length + 1 }] : [],
     );
 
     return { groups, not_examined };
@@ -334,7 +350,8 @@ class Comparison {
     const wanted = symptomKey(finding.symptom);
     const wishes: RunWishes = {
       checks: kind === "inconsistency" ? [what as CheckName] : kind === "failure" ? ALL_CHECKS : [],
-      ...(kind === "difference" ? {} : { only: sides.at(-1) }),
+      // What one build shows alone must stay its own while the case gets smaller, so both run.
+      ...(kind !== "difference" && sides.length === SIDES.length ? { only: "after" as const } : {}),
       ...(what === "hang" ? { timeoutMs: HANG_SHRINK_TIMEOUT_MS } : {}),
     };
 
@@ -359,6 +376,11 @@ class Comparison {
     const change = `${finding.symptom.change}, not every time`;
     return { ...finding, symptom: { ...finding.symptom, change } };
   }
+}
+
+/** The steps both builds got through. */
+function steps_run(runs: Runs): number {
+  return Math.min(...SIDES.map((side) => runs[side].hashes.length));
 }
 
 /** The steps of a case that show `symptom`: up to its step, or its own step where steps stand alone. */
