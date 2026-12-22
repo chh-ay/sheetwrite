@@ -312,17 +312,23 @@ function failure(error: unknown): string {
   return message ? `${text} (${message})` : text;
 }
 
+/** An argument as text, without reading objects of an engine that has ended. */
+function given_text(value: unknown): unknown {
+  if (ArrayBuffer.isView(value)) return shown(value);
+  if (typeof value === "bigint") return `${value}n`;
+  return typeof value === "object" && !Array.isArray(value) && value !== null ? "object" : value;
+}
+
 /** Calls the export once; a trap breaks the instance, so another takes over. */
 async function call(entry: Export, index: number): Promise<{ result: unknown; state: string }> {
   const random = new Random(Number(options.seed), `${entry.owner}.${entry.name}.${index}`);
   draws = index + 1;
   const { store, sheets } = workbook();
   let called: unknown;
+  let args: unknown[] = [];
 
   try {
-    const args = entry.parameters.map((parameter) =>
-      argument_for(random, parameter, store, sheets),
-    );
+    args = entry.parameters.map((parameter) => argument_for(random, parameter, store, sheets));
     const outputs = fill_batch(random, entry.parameters, args);
     // In half of the calls the store has seen another edit before.
     if (random.chance(0.5)) {
@@ -352,7 +358,8 @@ async function call(entry: Export, index: number): Promise<{ result: unknown; st
     const locked =
       error instanceof Error && /recursive use|while it was borrowed/.test(error.message);
     if (!locked && !(error instanceof WebAssembly.RuntimeError)) throw error;
-    const result = `the engine ended: ${called ? `${JSON.stringify(called)}, then ` : ""}${failure(error)}`;
+    const given = JSON.stringify(args.map(given_text));
+    const result = `the engine ended: ${called ? `${JSON.stringify(called)}, then ` : ""}${failure(error)}, called with ${given}`;
     engine = (await loader.createEngine()) as Engine;
     return { result, state: "" };
   }
