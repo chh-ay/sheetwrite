@@ -54,6 +54,9 @@ mod range_view;
 mod recompute;
 mod reference;
 pub(crate) mod regex_patterns;
+mod settled_columns;
+#[cfg(test)]
+mod settled_columns_tests;
 mod shape;
 mod stale_readers;
 mod statistic_args;

@@ -15,8 +15,8 @@ use crate::types::{CellRange, FormulaError, Value, KIND_EMPTY};
 
 #[cfg(test)]
 thread_local! {
-    /// Tests turn literal-column reads off to compare the kernels that use
-    /// them with the cell-by-cell walk.
+    /// Tests turn literal and settled columns off to compare the searches and
+    /// kernels that use them with the cell-by-cell walk.
     pub(crate) static LITERAL_COLUMNS_OFF: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
@@ -120,6 +120,16 @@ impl<'a> RangeReader<'a> {
     /// where literals go through `eval_at` and fail. Call it before reading.
     pub(crate) fn literal_columns(&self) -> Option<super::range_view::LiteralColumns<'a>> {
         self.view.literal_columns()
+    }
+
+    /// The range's results, when [`CellStore::settled_columns`] keeps them.
+    pub(crate) fn settled_columns(
+        &self,
+        pass: &mut EvalPass<'_>,
+    ) -> Option<std::rc::Rc<super::settled_columns::SettledColumns>> {
+        self.view
+            .store
+            .settled_columns(self.view.written, self.view.depth, pass)
     }
 
     /// The next value in row-major order, or `None` once the range is spent.

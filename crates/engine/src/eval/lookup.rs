@@ -2,13 +2,15 @@
 //!
 //! A lookup range of literal sources is searched where it is stored: each
 //! entry is read from its kind byte and payload, and text from the string
-//! pool, so no copy of the range is built. Any other range is evaluated into
-//! values for that one lookup. When several formulas read one range, its
-//! search state lives in pass state, indexed by range group.
+//! pool, so no copy of the range is built. When several formulas read one
+//! range, its search state lives in pass state, indexed by range group. So do
+//! the results of such a range with formulas in it, once they are settled. Any
+//! other range is evaluated into values for that one lookup.
 
 use std::cell::OnceCell;
 use std::cmp::Ordering;
 use std::ops::Range;
+use std::rc::Rc;
 
 use crate::cells::{payload_num, CellStorage, RawCells};
 use crate::sheet_handle::SheetHandle;
@@ -22,6 +24,7 @@ use super::argument::{Argument, Reference};
 use super::criteria::WildcardPattern;
 use super::info::error_number;
 use super::lift::LiftedCall;
+use super::settled_columns::SettledColumns;
 use super::value::{case_hash, differ_only_in_case, number_from_value};
 use sheetwrite_base::compare_texts;
 
@@ -89,6 +92,19 @@ pub(super) enum ListPart {
     FirstColumn = 1,
     /// Row 0, left to right (`HLOOKUP`).
     FirstRow = 2,
+}
+
+impl ListPart {
+    /// The distance between two entries of this part, and their number, in cells
+    /// that stand column after column, each `column_length` long.
+    const fn in_columns(self, rows: usize, columns: usize, column_length: usize) -> (usize, usize) {
+        match self {
+            Self::FirstColumn => (1, rows),
+            Self::FirstRow => (column_length, columns),
+            Self::Whole if rows == 1 => (column_length, columns),
+            Self::Whole => (1, rows * columns),
+        }
+    }
 }
 
 /// Where XLOOKUP found its key: the position in its lookup array, none when
@@ -351,12 +367,16 @@ impl SearchList for ListView<'_> {
 pub(crate) struct LookupStates {
     slots: Vec<u32>,
     states: Vec<(u32, LookupRangeState)>,
+    /// Whether a state holds settled columns.
+    has_settled: bool,
 }
 
 /// What one pass knows about a lookup range: its storage check and the
 /// search state of its list.
 #[derive(Default)]
 pub(crate) struct LookupRangeState {
+    /// The results of a range with formulas, kept under [`ListPart::Whole`].
+    settled: Option<Rc<SettledColumns>>,
     pub(super) source: Option<FormulaResult<Option<StorageRange>>>,
     pub(super) search: SearchState,
 }
@@ -390,9 +410,37 @@ impl LookupStates {
         &mut self.states[slot].1
     }
 
+    /// The settled columns kept for `group`.
+    pub(super) fn settled(&mut self, group: usize, groups: usize) -> Option<&Rc<SettledColumns>> {
+        if !self.has_settled {
+            return None;
+        }
+        self.get(group, groups, ListPart::Whole).settled.as_ref()
+    }
+
+    /// Keeps the settled columns of `group` until a settled result changes.
+    pub(super) fn keep_settled(
+        &mut self,
+        group: usize,
+        groups: usize,
+        columns: Rc<SettledColumns>,
+    ) {
+        self.get(group, groups, ListPart::Whole).settled = Some(columns);
+        self.has_settled = true;
+    }
+
+    /// Drops the settled columns, with every state, since the searches of a list
+    /// with formulas rest on them.
+    pub(crate) fn forget_settled(&mut self) {
+        if self.has_settled {
+            self.clear();
+        }
+    }
+
     /// Drops this pass's states; the slot array stays for the next pass.
     pub(crate) fn clear(&mut self) {
         self.states.clear();
+        self.has_settled = false;
     }
 
     /// Frees the state list's capacity after a wide pass. [`Self::clear`]
@@ -408,6 +456,9 @@ impl LookupStates {
             let indexes = [&state.search.equal, &state.search.letters];
             for index in indexes.into_iter().filter_map(OnceCell::get) {
                 index.add_memory_stats(stats);
+            }
+            if let Some(columns) = &state.settled {
+                columns.add_memory_stats(stats);
             }
         }
     }
@@ -437,6 +488,12 @@ enum LookupArg {
         range: StorageRange,
         /// The pass state of a range several formulas read.
         shared: Option<(usize, usize)>,
+        written: WrittenShape,
+    },
+    /// The settled results of a range several formulas read.
+    Settled {
+        columns: Rc<SettledColumns>,
+        group: (usize, usize),
         written: WrittenShape,
     },
     Values {
@@ -476,16 +533,19 @@ impl WrittenShape {
 }
 
 impl LookupArg {
-    const fn shape(&self) -> (usize, usize) {
+    fn shape(&self) -> (usize, usize) {
         match self {
             Self::Storage { range, .. } => (range.rows, range.columns),
+            Self::Settled { columns, .. } => (columns.rows, columns.columns),
             Self::Values { rows, columns, .. } => (*rows, *columns),
         }
     }
 
     const fn written(&self) -> WrittenShape {
         match self {
-            Self::Storage { written, .. } | Self::Values { written, .. } => *written,
+            Self::Storage { written, .. }
+            | Self::Settled { written, .. }
+            | Self::Values { written, .. } => *written,
         }
     }
 
@@ -495,6 +555,7 @@ impl LookupArg {
         if row >= rows || column >= columns {
             return None;
         }
+
         match self {
             Self::Storage { range, .. } => {
                 let cells = &store.sheets[range.sheet].cells;
@@ -506,6 +567,14 @@ impl LookupArg {
                     }
                     None => cells.source_at(index),
                 };
+                Some(super::literal_cell_value(&store.strings, kind, payload))
+            }
+            Self::Settled {
+                columns: settled, ..
+            } => {
+                let RawCells { kinds, payloads } = settled.raw();
+                let index = column * rows + row;
+                let (kind, payload) = (kinds[index], payloads[index]);
                 Some(super::literal_cell_value(&store.strings, kind, payload))
             }
             Self::Values { values, .. } => values.get(row * columns + column).cloned(),
@@ -895,6 +964,24 @@ impl CellStore {
         found
     }
 
+    /// The list of `count` cells from `first` on, each `step` after the last.
+    const fn raw_list<'a>(
+        &'a self,
+        RawCells { kinds, payloads }: RawCells<'a>,
+        (first, step, count): (usize, usize, usize),
+        written_len: usize,
+    ) -> ListView<'a> {
+        ListView::Storage {
+            kinds,
+            payloads,
+            strings: &self.strings,
+            first,
+            step,
+            len: count,
+            written_len,
+        }
+    }
+
     /// Searches the `part` list of `arg`: in place for a stored range, with
     /// its pass state when several formulas read it.
     fn search_list(
@@ -913,12 +1000,7 @@ impl CellStore {
                 written,
             } => {
                 let cells = &self.sheets[range.sheet].cells;
-                let (step, count) = match part {
-                    ListPart::FirstColumn => (1, range.rows),
-                    ListPart::FirstRow => (range.row_count, range.columns),
-                    ListPart::Whole if range.rows == 1 => (range.row_count, range.columns),
-                    ListPart::Whole => (1, range.rows * range.columns),
-                };
+                let (step, count) = part.in_columns(range.rows, range.columns, range.row_count);
                 let state = shared.map(|(group, groups)| {
                     &pass.results.lookup_states().get(group, groups, part).search
                 });
@@ -933,17 +1015,23 @@ impl CellStore {
                     };
                     return find_match(&list, key, search, state, pattern);
                 };
-                let RawCells { kinds, payloads } = sources.raw();
-                let list = ListView::Storage {
-                    kinds,
-                    payloads,
-                    strings: &self.strings,
-                    first: range.first,
-                    step,
-                    len: count,
-                    written_len: written.len(part),
-                };
+                let entries = (range.first, step, count);
+                let list = self.raw_list(sources.raw(), entries, written.len(part));
                 find_match(&list, key, search, state, pattern)
+            }
+            LookupArg::Settled {
+                columns,
+                group: (group, groups),
+                written,
+            } => {
+                let (step, count) = part.in_columns(columns.rows, columns.columns, columns.rows);
+                let list = self.raw_list(columns.raw(), (0, step, count), written.len(part));
+                let state = &pass
+                    .results
+                    .lookup_states()
+                    .get(*group, *groups, part)
+                    .search;
+                find_match(&list, key, search, Some(state), pattern)
             }
             LookupArg::Values {
                 rows,
@@ -1007,6 +1095,14 @@ impl CellStore {
                 return Ok(LookupArg::Storage {
                     range,
                     shared,
+                    written,
+                });
+            }
+            if let (Some(group), Some(columns)) = (shared, self.settled_columns(range, depth, pass))
+            {
+                return Ok(LookupArg::Settled {
+                    columns,
+                    group,
                     written,
                 });
             }

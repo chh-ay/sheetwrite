@@ -875,6 +875,9 @@ pub(crate) struct FormulaResults {
     pub(crate) order: Vec<FormulaId>,
     /// On or behind a circular reference, and not written yet.
     pub(crate) circular: Vec<FormulaId>,
+    /// Whether the formulas of the pass and all spills are known, and no loop
+    /// iterates: a settled result then stays as it is.
+    has_final_inputs: bool,
     /// Whether `order` and `circular` list the formulas of the pass.
     pub(crate) ordered: bool,
     work: FormulaWork,
@@ -1001,9 +1004,26 @@ impl FormulaResults {
         self.settled.insert(id);
     }
 
+    /// Whether what formulas read can no longer change once it is settled.
+    pub(crate) const fn has_final_inputs(&self) -> bool {
+        self.has_final_inputs
+    }
+
+    /// From here on, the pass only evaluates the formulas it has selected.
+    pub(crate) const fn finish_inputs(&mut self) {
+        self.has_final_inputs = true;
+    }
+
+    /// Settled columns hold only settled results, so they go with one.
+    fn forget_settled(&mut self, id: FormulaId) {
+        if self.settled.remove(id) {
+            self.lookups.forget_settled();
+        }
+    }
+
     /// Forgets `id`'s result for this pass, so it is evaluated again.
     pub(crate) fn unsettle(&mut self, id: FormulaId) {
-        self.settled.remove(id);
+        self.forget_settled(id);
         if self.pulled_bits.remove(id) {
             self.pulled.retain(|&(pulled, _)| pulled != id);
         }
@@ -1039,7 +1059,7 @@ impl FormulaResults {
     /// pulls, iteration and spill anchors use it, so it stays out of line.
     #[inline(never)]
     pub(crate) fn pull(&mut self, id: FormulaId, value: EvalResult) {
-        self.settled.remove(id);
+        self.forget_settled(id);
         if self.pulled_bits.insert(id) {
             self.pulled.push((id, value));
         } else if let Some(current) = self.pulled_mut(id) {
@@ -1239,6 +1259,7 @@ impl FormulaResults {
         self.order.clear();
         self.circular.clear();
         self.ordered = false;
+        self.has_final_inputs = false;
         self.range_sums.sums.clear();
         self.range_sums.last = None;
         self.lookups.clear();
