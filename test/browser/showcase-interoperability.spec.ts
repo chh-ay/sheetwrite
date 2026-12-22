@@ -261,7 +261,7 @@ test("File › Import CSV previews a file, fits a phone and replaces the workboo
   });
 
   const dialog = page.getByRole("dialog", { name: "Prices.csv" });
-  await expect(dialog.getByRole("button", { name: "Delimiter" })).toContainText("Semicolon");
+  await expect(dialog.getByRole("combobox", { name: "Delimiter" })).toContainText("Semicolon");
   await expect(dialog.getByRole("row").nth(3)).toContainText("00123");
   // The dialog measures the window while it still grows, which must not widen it.
   await expect
