@@ -4,8 +4,8 @@ use std::path::{Path, PathBuf};
 
 use sheetwrite_xlsx::{
     copy_workbook, CellAddress, CellRange, ErrorKind, Formula, FormulaKind, Limit, Limits, Row,
-    SharedStrings, SheetEvent, SheetSource, Value, Workbook, WorkbookReader, WriteOptions,
-    XmlFault, ZipFault,
+    SharedStrings, SheetEvent, SheetSource, Value, WorkbookReader, WriteOptions, XmlFault,
+    ZipFault,
 };
 
 /// A cell with its text owned and its shared string resolved, so that two
@@ -62,7 +62,9 @@ fn workbooks() -> Vec<PathBuf> {
 /// Everything the reader reports of a workbook.
 #[derive(Debug, PartialEq)]
 struct Contents {
-    workbook: Workbook,
+    /// The workbook part, the styles and what each worksheet says besides
+    /// its rows, as `Debug` spells them.
+    records: String,
     sheets: Vec<Vec<Read>>,
 }
 
@@ -98,6 +100,7 @@ fn read_all(bytes: &[u8]) -> Contents {
     let mut reader = WorkbookReader::open(bytes, Limits::DEFAULT).unwrap();
     let strings = reader.shared_strings().unwrap();
     let workbook = reader.workbook().clone();
+    let mut records = format!("{workbook:?} {:?}", reader.styles().unwrap());
     let mut sheets = Vec::new();
     for index in 0..u32::try_from(workbook.sheets.len()).unwrap() {
         let mut events = Vec::new();
@@ -105,14 +108,15 @@ fn read_all(bytes: &[u8]) -> Contents {
             while let Some(event) = sheet.next_event().unwrap() {
                 events.push(owned(event, &strings));
             }
+            records.push_str(&format!(" {:?}", sheet.worksheet()));
         }
         sheets.push(events);
     }
-    Contents { workbook, sheets }
+    Contents { records, sheets }
 }
 
 /// A workbook that is read, written and read again shows the same sheets,
-/// names, rows, cells, values and formulas: nothing the reader reports is
+/// names, styles, columns, rows, cells, values and formulas: nothing the reader reports is
 /// lost or changed by the writer. Runs over every fixture in the repository.
 #[test]
 fn every_fixture_reads_the_same_after_a_round_trip() {

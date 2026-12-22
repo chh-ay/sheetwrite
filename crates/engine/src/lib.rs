@@ -96,6 +96,8 @@ pub use stack::set_family_stack;
 #[cfg(feature = "analysis")]
 pub use store::pivots::{PivotFields, PivotOutput};
 pub use store::range_transfer::{RangeSnapshot, SourceSnapshot};
+#[cfg(feature = "xlsx-import")]
+pub use store::sheets::xlsx::XlsxWorkbook;
 pub use store::{CellOut, CellSnapshot, CellStore};
 pub use window::WindowView;
 

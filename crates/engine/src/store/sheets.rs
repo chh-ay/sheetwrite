@@ -4,9 +4,7 @@
 use super::*;
 
 #[cfg(feature = "xlsx-import")]
-mod xlsx_export;
-#[cfg(feature = "xlsx-import")]
-mod xlsx_import;
+pub(crate) mod xlsx;
 
 #[wasm_bindgen]
 impl CellStore {

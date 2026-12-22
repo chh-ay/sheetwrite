@@ -3,6 +3,7 @@
 //! XML, and a worksheet is most of what an import waits for: this reader
 //! gives a million cells in less time than `quick-xml` takes to tokenize them.
 
+pub(crate) mod markup;
 pub(crate) mod reader;
 pub(crate) mod tag;
 pub(crate) mod text;

@@ -1,23 +1,18 @@
-//! Experimental: the store's sheets written as an XLSX file by the
-//! `sheetwrite-xlsx` writer, inside the lazily loaded `xlsx` family. Each
-//! cell goes from the store to the worksheet's XML with no JavaScript copy:
-//! its value, or its formula with the result the store calculated.
+//! The store's sheets written as an XLSX file. Each cell goes from the store
+//! to the worksheet's XML with no JavaScript copy: its value, or its formula
+//! with the result the store calculated.
 //!
 //! The store's link sheets go out as the file's links to other workbooks,
 //! with their values, and formulas name a linked book by its number.
-//!
-//! Not written yet: styles, column widths, merges, names and the other
-//! parts of a workbook.
 
 use super::*;
 use crate::calc::is_external_sheet;
-use crate::convert::u32_from_usize;
 use crate::eval::always_calculated_formulas;
 use crate::float_text::{shortest_digits, NumberText};
 use crate::formula_slots::FormulaWork;
 use crate::formula_xlsx::{cell_formula_to_xlsx, changed_books};
 use sheetwrite_xlsx::{
-    Cell, CellAddress, CellRange, ExternalBook, ExternalCell, ExternalSheet, ExternalValue,
+    Cell, CellAddress, CopiedPart, ExternalBook, ExternalCell, ExternalSheet, ExternalValue,
     Formula, FormulaKind, SheetEvent, SheetInfo, SheetSink, StringTable, Value as FileValue,
     Visibility, WorkbookWriter, WriteOptions, DYNAMIC_ARRAY_CELL_METADATA,
 };
@@ -32,17 +27,22 @@ const LAST_COLUMN: u32 = 16_383;
 
 #[wasm_bindgen]
 impl CellStore {
-    /// Experimental: writes `sheets`, in that order, as an XLSX file:
-    /// values, formulas and their results. `level` is the deflate level, 0
-    /// to 10; any other value takes the default.
-    #[wasm_bindgen(js_name = exportXlsxCells)]
-    pub fn export_xlsx_cells(&mut self, sheets: &[u32], level: u8) -> Result<Vec<u8>, JsError> {
+    /// Experimental: writes the sheets of `workbook` as an XLSX file: the
+    /// store's values, formulas and results, and what `workbook` keeps
+    /// besides them. `level` is the deflate level, 0 to 10; any other value
+    /// takes the default.
+    #[wasm_bindgen(js_name = exportXlsx)]
+    pub fn export_xlsx_file(
+        &mut self,
+        workbook: &XlsxWorkbook,
+        level: u8,
+    ) -> Result<Vec<u8>, JsError> {
         let compression_level = if level <= 10 { level } else { LEVEL_DEFAULT };
         let options = WriteOptions {
             compression_level,
             number_text,
         };
-        self.export_xlsx(sheets, options)
+        self.export_xlsx(workbook, options)
             .map_err(|error| JsError::new(failure_code(&error)))
     }
 }
@@ -50,7 +50,7 @@ impl CellStore {
 impl CellStore {
     fn export_xlsx(
         &mut self,
-        sheets: &[u32],
+        file: &XlsxWorkbook,
         options: WriteOptions,
     ) -> Result<Vec<u8>, sheetwrite_xlsx::Error> {
         let index = self.graph.ensure_index(&self.sheets, &self.formula_slots);
@@ -65,20 +65,42 @@ impl CellStore {
             spellings: FxHashMap::default(),
             always,
         };
-        for &raw in sheets {
-            let handle = SheetHandle::from_raw(raw);
+        let properties = file.workbook.properties.clone();
+        writer.properties(file.workbook.namespaces.clone(), properties);
+        let mut written = Vec::with_capacity(file.sheets.len());
+        for (index, sheet) in file.sheets.iter().enumerate() {
+            let handle = SheetHandle::from_raw(sheet.handle);
             let Some(data) = self.sheets.get(handle.index()) else {
                 continue;
             };
+            let saved = file.workbook.sheets.get(index);
             let info = SheetInfo {
                 name: self.sheet_names[handle].clone(),
-                visibility: Visibility::Visible,
+                visibility: saved.map_or(Visibility::Visible, |known| known.visibility),
             };
             let mut sink = writer.sheet(info)?;
-            self.write_sheet_cells(data, &mut shared, &mut sink)?;
+            sink.describe(sheet.worksheet.clone());
+            let from = WrittenSheet {
+                data,
+                styled: file.styles.is_some(),
+            };
+            if let Some(range) = used_range(from, sheet.dimension) {
+                sink.event(&SheetEvent::Dimension(range))?;
+            }
+            self.write_sheet_rows(from, &sheet.rows, &mut shared, &mut sink)?;
             sink.finish()?;
+            written.push(handle);
         }
         writer.shared_strings(shared.table.strings())?;
+        if let Some(styles) = &file.styles {
+            writer.styles(styles)?;
+        }
+        if let Some(theme) = &file.theme {
+            writer.copy_part(CopiedPart::Theme, &mut theme.as_slice())?;
+        }
+        for name in self.exported_names(file, &written, &mut shared.links) {
+            writer.defined_name(name);
+        }
         if shared.dynamic_arrays {
             writer.dynamic_array_metadata()?;
         }
@@ -152,26 +174,35 @@ impl CellStore {
         cells
     }
 
-    /// Every cell of `data` with a value or a formula, row by row.
-    fn write_sheet_cells(
+    /// Every row of `rows`, and every cell of `data` with a value, a formula
+    /// or, when `styled`, a format, row by row.
+    fn write_sheet_rows(
         &self,
-        data: &SheetData,
+        from: WrittenSheet<'_>,
+        rows: &[Row],
         shared: &mut SharedText,
         sink: &mut impl SheetSink,
     ) -> Result<(), sheetwrite_xlsx::Error> {
+        let mut described = rows.iter().peekable();
+        let data = from.data;
         for row in 0..data.cells.row_count() {
+            let index = u32_from_usize(row);
+            if let Some(attributes) = described.next_if(|next| next.index == index) {
+                sink.event(&SheetEvent::Row(*attributes))?;
+            }
             for column in 0..data.cells.n_cols() {
-                self.write_cell(data, (row, column), shared, sink)?;
+                self.write_cell(from, (row, column), shared, sink)?;
             }
         }
-        Ok(())
+        described.try_for_each(|row| sink.event(&SheetEvent::Row(*row)))
     }
 
-    /// The cell at `at`, unless it holds neither a value nor a formula. A
-    /// cell a spill covers holds the spilled value, as Excel saves it.
+    /// The cell at `at`, unless it holds no value, no formula and, when
+    /// `styled`, no format. A cell a spill covers holds the spilled value, as
+    /// Excel saves it.
     fn write_cell(
         &self,
-        data: &SheetData,
+        WrittenSheet { data, styled }: WrittenSheet<'_>,
         (row, column): (usize, usize),
         shared: &mut SharedText,
         sink: &mut impl SheetSink,
@@ -182,19 +213,21 @@ impl CellStore {
             column: u32_from_usize(column),
         };
         let (kind, payload) = data.cells.source_at(index);
+        let style = Some(data.cells.style_at(index)).filter(|&style| styled && style != 0);
         let mut cell_metadata = 0;
         let (value, formula) = match (kind, cell_key(row, column)) {
             (KIND_FORMULA, None) => return Ok(()),
             (KIND_EMPTY, key) => {
                 let spilled = key.and_then(|cell| data.spill.owner(cell)).is_some();
-                let Some((kind, payload)) =
-                    data.cells.calculated_cell_at(index).filter(|_| spilled)
-                else {
-                    return Ok(());
-                };
-                let value =
-                    self.literal_value(kind, payload, &mut shared.table, &mut shared.by_pool_id);
-                (value, None)
+                match data.cells.calculated_cell_at(index).filter(|_| spilled) {
+                    Some((kind, payload)) => {
+                        let strings = (&mut shared.table, &mut shared.by_pool_id);
+                        let value = self.literal_value(kind, payload, strings.0, strings.1);
+                        (value, None)
+                    }
+                    None if style.is_some() => (FileValue::Blank, None),
+                    None => return Ok(()),
+                }
             }
             (KIND_FORMULA, Some(key)) => {
                 let id = data.formulas.id(key);
@@ -238,7 +271,7 @@ impl CellStore {
         };
         let cell = Cell {
             address,
-            style: None,
+            style,
             value,
             formula,
             cell_metadata,
@@ -279,11 +312,7 @@ impl CellStore {
             }
         };
         let spelled = changed.as_deref().unwrap_or(&source);
-        let links = &mut shared.links;
-        let numbered = changed_books(spelled, |book, sheet| {
-            let (index, _) = links.place(book, sheet);
-            Some((index + 1).to_string())
-        });
+        let numbered = numbered_books(spelled, &mut shared.links);
         let text = &mut shared.formula;
         text.clear();
         text.push_str(numbered.as_deref().unwrap_or(spelled));
@@ -332,6 +361,31 @@ impl CellStore {
     }
 }
 
+/// `source` with each linked book it names by its number in `links`, `None` when it names none.
+fn numbered_books(source: &str, links: &mut LinkedBooks) -> Option<String> {
+    changed_books(source, |book, sheet| {
+        let (index, _) = links.place(book, sheet);
+        Some((index + 1).to_string())
+    })
+}
+
+/// A name's formula as the file writes it, without its `=`.
+pub(super) fn file_spelling(source: &str, links: &mut LinkedBooks) -> String {
+    let (changed, _) = cell_formula_to_xlsx(source);
+    let spelled = changed.as_deref().unwrap_or(source);
+    let numbered = numbered_books(spelled, links);
+    let text = numbered.as_deref().unwrap_or(spelled);
+    text.strip_prefix('=').unwrap_or(text).to_owned()
+}
+
+/// The cells of the sheet being written.
+#[derive(Clone, Copy)]
+struct WrittenSheet<'a> {
+    data: &'a SheetData,
+    /// Whether the file has the styles that the cells name.
+    styled: bool,
+}
+
 /// The shared strings being written, the index each pool string got, and
 /// the formula text of the cell being written.
 struct SharedText {
@@ -358,7 +412,7 @@ const SPELLINGS_MAX: usize = 4096;
 
 /// The workbooks the file links to; a formula names one by its place here, plus one.
 #[derive(Default)]
-struct LinkedBooks {
+pub(super) struct LinkedBooks {
     books: Vec<LinkedBook>,
 }
 
@@ -465,4 +519,50 @@ fn failure_code(error: &sheetwrite_xlsx::Error) -> &'static str {
         sheetwrite_xlsx::ErrorKind::Format(_) => "xlsx-format",
         sheetwrite_xlsx::ErrorKind::Limit(_) => "xlsx-limit",
     }
+}
+
+/// The smallest range that holds `known` and every cell that is written;
+/// `None` for a sheet with neither.
+fn used_range(
+    WrittenSheet { data, styled }: WrittenSheet<'_>,
+    known: Option<CellRange>,
+) -> Option<CellRange> {
+    let used = |row: usize, column: usize| {
+        let index = data.cells.index(row, column);
+        let shown = || data.cells.calculated_cell_at(index);
+        data.cells.source_at(index).0 != KIND_EMPTY
+            || (styled && data.cells.style_at(index) != 0)
+            || shown().is_some_and(|(kind, _)| kind != KIND_EMPTY)
+    };
+    let columns = data.cells.n_cols();
+    let mut range = known;
+    for row in 0..data.cells.row_count() {
+        let Some(first) = (0..columns).position(|column| used(row, column)) else {
+            continue;
+        };
+        let last = (first..columns).rfind(|&column| used(row, column));
+        let index = u32_from_usize(row);
+        let (left, right) = (u32_from_usize(first), u32_from_usize(last.unwrap_or(first)));
+        let have = range.unwrap_or(CellRange {
+            first: CellAddress {
+                row: index,
+                column: left,
+            },
+            last: CellAddress {
+                row: index,
+                column: right,
+            },
+        });
+        range = Some(CellRange {
+            first: CellAddress {
+                row: have.first.row.min(index),
+                column: have.first.column.min(left),
+            },
+            last: CellAddress {
+                row: have.last.row.max(index),
+                column: have.last.column.max(right),
+            },
+        });
+    }
+    range
 }

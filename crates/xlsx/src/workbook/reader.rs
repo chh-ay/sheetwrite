@@ -2,19 +2,17 @@
 //! then hands out one streamed reader per sheet.
 
 use super::external::{read_link, ExternalBook};
-use super::{CopiedPart, DefinedName, SheetInfo, Visibility, Workbook};
+use super::{CopiedPart, SheetEntry, SheetInfo, Visibility, Workbook, WorkbookFields};
 use crate::convert::usize_from_u32;
 use crate::error::{FormatFault, Limit, Result, ZipFault};
 use crate::io::{Input, RandomAccess};
 use crate::limits::Limits;
-use crate::number::parse_index;
-use crate::opc::{attribute_text, read_relationships, relationships_part, Relationship};
-use crate::schema::MAIN_NAMESPACES;
+use crate::opc::{read_relationships, relationships_part, Relationship};
+use crate::record::{read_root, Namespaces};
 use crate::sheet::reader::SheetReader;
 use crate::strings::SharedStrings;
-use crate::xml::reader::{Token, XmlReader};
-use crate::xml::tag::{declares_namespace, local_name, Attributes};
-use crate::xml::text::{decode_escapes, decode_text, push_utf8};
+use crate::styles::StylesPart;
+use crate::xml::reader::XmlReader;
 use crate::zip::reader::{Archive, EntryReader, Inflation};
 
 /// The reader of one part of an open workbook, inflated through the archive's buffers.
@@ -36,20 +34,6 @@ pub struct WorkbookReader<R> {
     relationships: Vec<Relationship>,
 }
 
-/// A sheet of the workbook part before its relationship is resolved.
-struct ListedSheet {
-    info: SheetInfo,
-    relationship_id: String,
-}
-
-/// What the workbook part lists, before its relationships are resolved.
-#[derive(Default)]
-struct Listed {
-    sheets: Vec<ListedSheet>,
-    /// The `r:id` of each `<externalReference>`, in order.
-    links: Vec<String>,
-}
-
 impl<R: RandomAccess> WorkbookReader<R> {
     /// Opens the package in `file` and reads its workbook part.
     pub fn open(file: R, limits: Limits) -> Result<Self> {
@@ -64,27 +48,29 @@ impl<R: RandomAccess> WorkbookReader<R> {
 
         let entry = archive.find(part).ok_or(ZipFault::MissingPart)?;
         let mut xml = XmlReader::new(archive.read(entry)?, part, &limits);
-        let mut workbook = Workbook::default();
-        let listed =
-            read_workbook(&mut xml, &mut workbook, &limits).map_err(|error| xml.locate(error))?;
+        let (namespaces, listed) =
+            read_workbook(&mut xml, &limits).map_err(|error| xml.locate(error))?;
 
         let link_entries = listed
-            .links
+            .external_references
             .iter()
-            .map(|id| {
+            .map(|reference| {
+                let id = reference.relationship.as_deref().unwrap_or_default();
                 let related = relationships
                     .iter()
-                    .find(|relationship| relationship.id == *id);
+                    .find(|relationship| relationship.id == id);
                 related
                     .filter(|relationship| relationship.is("externalLink"))
                     .and_then(|relationship| archive.find(&relationship.target))
             })
             .collect();
+        let mut sheets = Vec::with_capacity(listed.sheets.len());
         let mut sheet_entries = Vec::with_capacity(listed.sheets.len());
         for sheet in listed.sheets {
+            let (info, relationship_id) = listed_sheet(sheet)?;
             let relationship = relationships
                 .iter()
-                .find(|relationship| relationship.id == sheet.relationship_id)
+                .find(|relationship| relationship.id == relationship_id)
                 .ok_or(FormatFault::Relationship)?;
             let worksheet = relationship.is("worksheet");
             let entry = archive.find(&relationship.target);
@@ -92,8 +78,14 @@ impl<R: RandomAccess> WorkbookReader<R> {
                 return Err(ZipFault::MissingPart.into());
             }
             sheet_entries.push(entry.filter(|_| worksheet));
-            workbook.sheets.push(sheet.info);
+            sheets.push(info);
         }
+        let workbook = Workbook {
+            namespaces,
+            properties: listed.properties,
+            sheets,
+            defined_names: listed.defined_names,
+        };
         Ok(Self {
             archive,
             limits,
@@ -153,6 +145,15 @@ impl<R: RandomAccess> WorkbookReader<R> {
         }
     }
 
+    /// Reads the styles part; `None` when the workbook has none.
+    pub fn styles(&mut self) -> Result<Option<StylesPart>> {
+        let Some(entry) = self.related_entry("styles") else {
+            return Ok(None);
+        };
+        let part = self.archive.entries()[entry].name().to_owned();
+        StylesPart::read(self.archive.read(entry)?, &part, &self.limits).map(Some)
+    }
+
     /// Streams the bytes of a part this crate copies and does not read.
     pub fn copied_part(&mut self, part: CopiedPart) -> Result<Option<PartReader<'_, R>>> {
         let name = match part {
@@ -188,165 +189,41 @@ fn read_part_relationships<R: RandomAccess>(
     }
 }
 
-/// The element the workbook reader is inside.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Place {
-    Document,
-    Workbook,
-    Sheets,
-    ExternalReferences,
-    DefinedNames,
-    DefinedName,
-}
-
+/// Reads the workbook part and checks it against the limits. Every sheet and
+/// every defined name must have a name.
 fn read_workbook<I: Input>(
     xml: &mut XmlReader<I>,
-    workbook: &mut Workbook,
     limits: &Limits,
-) -> Result<Listed> {
-    let mut place = Place::Document;
-    let mut listed = Listed::default();
-    loop {
-        let token = xml.next()?;
-        let (name, raw) = match token {
-            Token::Start { name } => (xml.bytes(name), xml.attributes()),
-            Token::End => {
-                place = close(place, xml.depth(), workbook);
-                continue;
-            }
-            Token::Text(span) => {
-                if let Some(formula) = open_formula(place, workbook) {
-                    decode_text(xml.bytes(span), formula)?;
-                }
-                continue;
-            }
-            Token::Literal(span) => {
-                if let Some(formula) = open_formula(place, workbook) {
-                    push_utf8(xml.bytes(span), formula)?;
-                }
-                continue;
-            }
-            Token::Finish => return Ok(listed),
-        };
-        match (place, xml.depth(), local_name(name)) {
-            (Place::Document, _, b"workbook")
-                if declares_namespace(name, raw.clone(), MAIN_NAMESPACES) =>
-            {
-                place = Place::Workbook;
-            }
-            (Place::Document, ..) => return Err(FormatFault::Root.into()),
-            (Place::Workbook, 2, b"workbookPr") => workbook.date_1904 = parse_date_1904(raw),
-            (Place::Workbook, 2, b"sheets") => place = Place::Sheets,
-            (Place::Workbook, 2, b"externalReferences") => place = Place::ExternalReferences,
-            (Place::ExternalReferences, 3, b"externalReference") => {
-                if listed.links.len() >= usize_from_u32(limits.sheets_max) {
-                    return Err(Limit::Sheets.into());
-                }
-                let id = raw
-                    .clone()
-                    .find(|attribute| local_name(attribute.name) == b"id");
-                listed.links.push(match id {
-                    Some(attribute) => attribute_text(attribute.value)?,
-                    None => String::new(),
-                });
-            }
-            (Place::Workbook, 2, b"definedNames") => place = Place::DefinedNames,
-            (Place::Sheets, 3, b"sheet") => {
-                if listed.sheets.len() >= usize_from_u32(limits.sheets_max) {
-                    return Err(Limit::Sheets.into());
-                }
-                listed.sheets.push(parse_sheet(raw)?);
-            }
-            (Place::DefinedNames, 3, b"definedName") => {
-                if workbook.defined_names.len() >= usize_from_u32(limits.defined_names_max) {
-                    return Err(Limit::DefinedNames.into());
-                }
-                workbook.defined_names.push(parse_defined_name(raw)?);
-                place = Place::DefinedName;
-            }
-            _ => {}
-        }
+) -> Result<(Namespaces, WorkbookFields)> {
+    let mut fields = WorkbookFields::default();
+    let namespaces = read_root("workbook", &mut fields, xml)?;
+    let sheets_max = usize_from_u32(limits.sheets_max);
+    if fields.sheets.len() > sheets_max || fields.external_references.len() > sheets_max {
+        return Err(Limit::Sheets.into());
     }
-}
-
-/// The formula text of the `<definedName>` the reader is inside, if it is inside one.
-fn open_formula(place: Place, workbook: &mut Workbook) -> Option<&mut String> {
-    let defined = workbook.defined_names.last_mut()?;
-    (place == Place::DefinedName).then_some(&mut defined.formula)
-}
-
-/// The place after an end tag left the reader `depth` elements deep.
-fn close(place: Place, depth: usize, workbook: &mut Workbook) -> Place {
-    match (place, depth) {
-        (Place::DefinedName, 2) => {
-            if let Some(defined) = workbook.defined_names.last_mut() {
-                decode_escapes(&mut defined.formula, 0);
-            }
-            Place::DefinedNames
-        }
-        (Place::Sheets | Place::ExternalReferences | Place::DefinedNames, 1) => Place::Workbook,
-        (Place::Workbook, 0) => Place::Document,
-        (inside, _) => inside,
+    if fields.defined_names.len() > usize_from_u32(limits.defined_names_max) {
+        return Err(Limit::DefinedNames.into());
     }
-}
-
-fn parse_date_1904(mut attributes: Attributes<'_>) -> bool {
-    let written = attributes.find(|attribute| attribute.name == b"date1904");
-    written.is_some_and(|attribute| {
-        attribute.value == b"1" || attribute.value.eq_ignore_ascii_case(b"true")
-    })
-}
-
-fn parse_sheet(attributes: Attributes<'_>) -> Result<ListedSheet> {
-    let (mut written_name, mut written_id) = (None, None);
-    let mut visibility = Visibility::Visible;
-    for attribute in attributes {
-        let value = attribute.value;
-        match attribute.name {
-            b"name" => written_name = Some(attribute_text(value)?),
-            b"state" => {
-                visibility = match value {
-                    b"hidden" => Visibility::Hidden,
-                    b"veryHidden" => Visibility::VeryHidden,
-                    _ => Visibility::Visible,
-                };
-            }
-            b"sheetId" => {}
-            qualified if local_name(qualified) == b"id" => {
-                written_id = Some(attribute_text(value)?);
-            }
-            _ => {}
-        }
-    }
-    let (Some(name), Some(relationship_id)) = (written_name, written_id) else {
-        return Err(FormatFault::Attribute.into());
-    };
-    Ok(ListedSheet {
-        info: SheetInfo { name, visibility },
-        relationship_id,
-    })
-}
-
-fn parse_defined_name(attributes: Attributes<'_>) -> Result<DefinedName> {
-    let mut defined = DefinedName {
-        name: String::new(),
-        formula: String::new(),
-        sheet: None,
-        hidden: false,
-    };
-    for attribute in attributes {
-        let value = attribute.value;
-        match attribute.name {
-            b"name" => defined.name = attribute_text(value)?,
-            b"localSheetId" => {
-                defined.sheet = Some(parse_index(value).ok_or(FormatFault::Attribute)?);
-            }
-            b"hidden" => defined.hidden = value == b"1" || value.eq_ignore_ascii_case(b"true"),
-            _ => {}
-        }
-    }
-    if defined.name.is_empty() {
+    let unnamed = |name: &Option<String>| name.as_ref().is_none_or(String::is_empty);
+    if fields
+        .defined_names
+        .iter()
+        .any(|defined| unnamed(&defined.name))
+    {
         return Err(FormatFault::Attribute.into());
     }
-    Ok(defined)
+    Ok((namespaces, fields))
+}
+
+/// The sheet a `<sheet>` lists, and the id of the relationship to its part.
+fn listed_sheet(entry: SheetEntry) -> Result<(SheetInfo, String)> {
+    let (Some(name), Some(relationship)) = (entry.name, entry.relationship) else {
+        return Err(FormatFault::Attribute.into());
+    };
+    let visibility = match entry.state.as_deref() {
+        Some("hidden") => Visibility::Hidden,
+        Some("veryHidden") => Visibility::VeryHidden,
+        Some(_) | None => Visibility::Visible,
+    };
+    Ok((SheetInfo { name, visibility }, relationship))
 }

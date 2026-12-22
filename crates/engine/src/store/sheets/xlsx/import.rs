@@ -1,27 +1,23 @@
-//! Experimental: an XLSX file's cells read straight into the store by the
-//! `sheetwrite-xlsx` reader, inside the lazily loaded `xlsx` family, so no
-//! JavaScript runs between the file's bytes and the cells. The shared
+//! An XLSX file's cells read straight into the store, so no JavaScript runs
+//! between the file's bytes and the cells. The shared
 //! strings are interned once and text cells carry their pool ids; shared
 //! formulas expand through the engine's copy rule; a sheet grows as cells
 //! arrive past its size.
 //!
 //! Linked workbooks come in as the store's link sheets, with the values the
-//! file saved, and formulas name them by file name.
-//!
-//! Not read here, unlike today's TypeScript import: styles (a cell keeps the
-//! file's style index), merges, column widths, defined names (a link's own
-//! included), tables and the other parts of a workbook.
+//! file saved, and formulas name them by file name. A cell's style is the
+//! place of its format in the file's stylesheet, which the
+//! [`XlsxWorkbook`] keeps.
 
 use super::*;
 use crate::calc::translate_relative_refs;
 use crate::cells::StyledCell;
-use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::formula_rewrite::rewrite_references;
 use crate::formula_xlsx::{cell_formula_from_xlsx, changed_books};
 use sheetwrite_xlsx::{
-    Cell, CellAddress, CellRange, ErrorKind, ExternalBook, ExternalCell, ExternalSheet,
-    ExternalValue, FormulaKind, Limits, SheetEvent, SheetSource, Value as FileValue,
-    WorkbookReader,
+    Cell, CellAddress, CopiedPart, ErrorKind, ExternalBook, ExternalCell, ExternalSheet,
+    ExternalValue, FormulaKind, Input, Limits, RandomAccess, SheetEvent, SheetReader, SheetSource,
+    Value as FileValue, WorkbookReader,
 };
 
 /// Rows of one block written at once: a block's cells stay a few MiB for a
@@ -37,6 +33,11 @@ const LINK_SHEET_AREA_MAX: usize = 5_000_000;
 /// Excel's sheet edges, which a sheet never grows past.
 const ROWS_MAX: usize = 1_048_576;
 const COLUMNS_MAX: usize = 16_384;
+/// Bytes of a kept part read at a time.
+const PART_CHUNK_BYTES: usize = 16 * 1024;
+
+/// The bytes of a part kept as it is; `None` when the file has none.
+type KeptPart = Option<Vec<u8>>;
 
 /// Why an import stopped: the reader's error code, or the store's refusal.
 type ImportError = String;
@@ -45,8 +46,8 @@ type ImportError = String;
 impl CellStore {
     /// Experimental: reads every sheet of the XLSX `file` into new sheets of
     /// the store, named as in the file, and recalculates them.
-    #[wasm_bindgen(js_name = importXlsxCells)]
-    pub fn import_xlsx_cells(&mut self, file: &[u8]) -> Result<Vec<u32>, JsError> {
+    #[wasm_bindgen(js_name = importXlsx)]
+    pub fn import_xlsx_file(&mut self, file: &[u8]) -> Result<XlsxWorkbook, JsError> {
         self.import_xlsx(file).map_err(|error| JsError::new(&error))
     }
 }
@@ -54,15 +55,14 @@ impl CellStore {
 impl CellStore {
     /// Reads `file` as one page load: its cells are stored values, not edits,
     /// so a circular formula keeps the value the file saved for it.
-    fn import_xlsx(&mut self, file: &[u8]) -> Result<Vec<u32>, ImportError> {
+    fn import_xlsx(&mut self, file: &[u8]) -> Result<XlsxWorkbook, ImportError> {
         self.begin_page_load();
-        let sheets = self.read_xlsx(file);
+        let workbook = self.read_xlsx(file);
         self.commit_sources();
-        sheets
+        workbook
     }
 
-    fn read_xlsx(&mut self, file: &[u8]) -> Result<Vec<u32>, ImportError> {
-        let code = |error: sheetwrite_xlsx::Error| failure_code(error.kind()).to_owned();
+    fn read_xlsx(&mut self, file: &[u8]) -> Result<XlsxWorkbook, ImportError> {
         let limits = Limits {
             cells_max: u64::MAX,
             ..Limits::DEFAULT
@@ -83,24 +83,72 @@ impl CellStore {
             books: Vec::new(),
         };
         tables.books = self.import_external_links(&links, &tables)?;
-        // Every sheet is named before any formula is read, so a reference to a later sheet binds.
-        let mut handles = Vec::with_capacity(reader.workbook().sheets.len());
+        let mut imported = XlsxWorkbook {
+            workbook: reader.workbook().clone(),
+            styles: reader.styles().map_err(code)?,
+            theme: read_part(&mut reader, CopiedPart::Theme)?,
+            ..XlsxWorkbook::default()
+        };
+        // Every sheet and every name is there before any formula is read, so
+        // a reference to a later sheet and a use of a name bind at once.
         for info in &reader.workbook().sheets {
             let handle = self.try_add_sheet(INITIAL_COLUMNS, BLOCK_ROWS)?;
             self.name_imported_sheet(handle, &info.name)?;
-            handles.push(handle);
+            imported.sheets.push(XlsxSheet {
+                handle: handle.raw(),
+                ..XlsxSheet::default()
+            });
         }
-        for (index, &handle) in handles.iter().enumerate() {
-            let Some(mut source) = reader.sheet(u32_from_usize(index)).map_err(code)? else {
-                continue;
-            };
-            let mut sink = StoreSink::new(self, handle, &tables);
-            while let Some(event) = source.next_event().map_err(code)? {
-                sink.event(&event)?;
+        self.import_names(&mut imported, &tables.books);
+        for (index, sheet) in (0..).zip(&mut imported.sheets) {
+            if let Some(mut source) = reader.sheet(index).map_err(code)? {
+                self.import_sheet(sheet, &mut source, &tables)?;
             }
-            sink.flush()?;
         }
-        Ok(handles.iter().map(|handle| handle.raw()).collect())
+        Ok(imported)
+    }
+
+    /// Reads one worksheet: its cells into the store, the rest into `sheet`.
+    fn import_sheet<I: Input>(
+        &mut self,
+        sheet: &mut XlsxSheet,
+        source: &mut SheetReader<I>,
+        tables: &ImportTables,
+    ) -> Result<(), ImportError> {
+        let handle = SheetHandle::from_raw(sheet.handle);
+        let mut sink = StoreSink::new(self, handle, tables);
+        while let Some(event) = source.next_event().map_err(code)? {
+            match event {
+                SheetEvent::Row(row) if row != Row::plain(row.index) => sheet.rows.push(row),
+                SheetEvent::Dimension(range) => sheet.dimension = Some(range),
+                SheetEvent::Row(_) | SheetEvent::Cell(_) => {}
+            }
+            sink.event(&event)?;
+        }
+        sink.flush()?;
+        sheet.worksheet = source.worksheet().clone();
+        self.hide_rows(sheet)
+    }
+
+    /// Hides the rows the file hides, which SUBTOTAL and AGGREGATE can leave out.
+    fn hide_rows(&mut self, sheet: &XlsxSheet) -> Result<(), ImportError> {
+        let mut hidden: Vec<u32> = Vec::new();
+        for row in sheet.rows.iter().filter(|row| row.hidden) {
+            match hidden.last_mut() {
+                Some(last) if *last + 1 == row.index => *last = row.index,
+                Some(_) | None => hidden.extend([row.index, row.index]),
+            }
+        }
+        let Some(&last) = hidden.last() else {
+            return Ok(());
+        };
+        let handle = SheetHandle::from_raw(sheet.handle);
+        self.grow_sheet(handle, usize_from_u32(last) + 1, 1)?;
+        if self.set_row_visibility(sheet.handle, &hidden, None) {
+            Ok(())
+        } else {
+            Err("xlsx-import-hidden-rows".to_owned())
+        }
     }
 
     /// Adds the sheets of the workbooks `links` names, with their saved
@@ -225,6 +273,28 @@ impl CellStore {
             Ok(())
         } else {
             Err(refused())
+        }
+    }
+}
+
+fn code(error: sheetwrite_xlsx::Error) -> ImportError {
+    failure_code(error.kind()).to_owned()
+}
+
+/// The bytes of a part the file keeps as it is.
+fn read_part<R: RandomAccess>(
+    reader: &mut WorkbookReader<R>,
+    part: CopiedPart,
+) -> Result<KeptPart, ImportError> {
+    let Some(mut input) = reader.copied_part(part).map_err(code)? else {
+        return Ok(None);
+    };
+    let mut bytes = Vec::new();
+    let mut chunk = vec![0; PART_CHUNK_BYTES];
+    loop {
+        match input.read(&mut chunk).map_err(code)? {
+            0 => return Ok(Some(bytes)),
+            count => bytes.extend_from_slice(&chunk[..count]),
         }
     }
 }
@@ -598,7 +668,7 @@ fn grown_edge(have: usize, needed: usize, max: usize) -> usize {
 /// `=` and the editor spelling of an XLSX formula's text: functions as the
 /// editor names them, and linked workbooks by file name instead of by
 /// their number in `books`.
-fn editor_spelling(text: &str, dynamic_array: bool, books: &[Option<String>]) -> String {
+pub(super) fn editor_spelling(text: &str, dynamic_array: bool, books: &[Option<String>]) -> String {
     let linked = if books.is_empty() {
         None
     } else {

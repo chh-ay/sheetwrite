@@ -6,8 +6,11 @@ use super::{Cell, Formula, FormulaKind, Row, SheetEvent, SheetSink, Value};
 use crate::error::{FormatFault, Result};
 use crate::io::Output;
 use crate::number::{push_number, push_whole, NumberText};
+use crate::record::Children;
 use crate::reference::{push_cell, push_range, CellRange};
-use crate::schema::{MAIN_NAMESPACE, XML_DECLARATION};
+use crate::schema::XML_DECLARATION;
+use crate::worksheet::Worksheet;
+use crate::xml::markup::Markup;
 use crate::xml::text::push_escaped;
 use crate::zip::writer::ZipWriter;
 
@@ -18,6 +21,9 @@ const FLUSH_BYTES: usize = 64 * 1024;
 pub struct SheetWriter<'a, O> {
     zip: &'a mut ZipWriter<O>,
     xml: Vec<u8>,
+    worksheet: Worksheet,
+    /// The range the sheet's cells lie in; one that arrives after the first row is left out.
+    dimension: Option<CellRange>,
     /// Whether `<sheetData>` is open: what precedes it can no longer be written.
     in_sheet_data: bool,
     /// The index of the open `<row>`.
@@ -41,14 +47,11 @@ impl<'a, O: Output> SheetWriter<'a, O> {
     /// Starts the worksheet in the entry `zip` has open; numbers that are
     /// not whole are spelled by `number_text`.
     pub(crate) fn new(zip: &'a mut ZipWriter<O>, number_text: NumberText) -> Self {
-        let mut xml = Vec::with_capacity(FLUSH_BYTES + FLUSH_BYTES);
-        xml.extend_from_slice(XML_DECLARATION.as_bytes());
-        xml.extend_from_slice(b"<worksheet xmlns=\"");
-        xml.extend_from_slice(MAIN_NAMESPACE.as_bytes());
-        xml.extend_from_slice(b"\">");
         Self {
             zip,
-            xml,
+            xml: Vec::with_capacity(FLUSH_BYTES + FLUSH_BYTES),
+            worksheet: Worksheet::default(),
+            dimension: None,
             in_sheet_data: false,
             open_row: None,
             next_row: 0,
@@ -57,30 +60,46 @@ impl<'a, O: Output> SheetWriter<'a, O> {
         }
     }
 
+    /// Sets what the worksheet says besides its rows. What the format puts
+    /// before the rows is written with the first of them, so a copy can
+    /// describe the sheet once it has read that far.
+    pub fn describe(&mut self, worksheet: Worksheet) {
+        self.worksheet = worksheet;
+    }
+
     /// Ends the worksheet and its entry.
     pub fn finish(mut self) -> Result<()> {
         self.close_row();
-        self.open_sheet_data();
+        self.open_sheet_data()?;
         self.xml.extend_from_slice(b"</sheetData></worksheet>");
         self.zip.write(&self.xml)?;
         self.zip.end()
     }
 
-    fn open_sheet_data(&mut self) {
-        if !self.in_sheet_data {
-            self.in_sheet_data = true;
-            self.xml.extend_from_slice(b"<sheetData>");
+    /// Writes what comes before the rows, once.
+    fn open_sheet_data(&mut self) -> Result<()> {
+        if self.in_sheet_data {
+            return Ok(());
         }
-    }
-
-    /// Writes `<dimension>`, which the format places before the rows; a
-    /// range that arrives after the first row is left out.
-    fn write_dimension(&mut self, range: CellRange) {
-        if !self.in_sheet_data {
-            self.xml.extend_from_slice(b"<dimension ref=\"");
-            push_range(&mut self.xml, range);
-            self.xml.extend_from_slice(b"\"/>");
+        self.in_sheet_data = true;
+        let mut opening = std::mem::take(&mut self.xml);
+        opening.extend_from_slice(XML_DECLARATION.as_bytes());
+        let mut markup = Markup::after(opening, self.number_text);
+        let worksheet = &self.worksheet;
+        worksheet.namespaces.push_root("worksheet", &mut markup)?;
+        worksheet
+            .properties
+            .push_children("sheetPr", None, &mut markup)?;
+        if let Some(range) = self.dimension {
+            let mut element = b"<dimension ref=\"".to_vec();
+            push_range(&mut element, range);
+            element.extend_from_slice(b"\"/>");
+            markup.raw(&element);
         }
+        worksheet.head.push_fields(&mut markup)?;
+        self.xml = markup.finish();
+        self.xml.extend_from_slice(b"<sheetData>");
+        Ok(())
     }
 
     fn close_row(&mut self) {
@@ -94,7 +113,7 @@ impl<'a, O: Output> SheetWriter<'a, O> {
             return Err(FormatFault::Order.into());
         }
         self.close_row();
-        self.open_sheet_data();
+        self.open_sheet_data()?;
         if self.xml.len() >= FLUSH_BYTES {
             self.zip.write(&self.xml)?;
             self.xml.clear();
@@ -110,7 +129,7 @@ impl<O: Output> SheetSink for SheetWriter<'_, O> {
     fn event(&mut self, event: &SheetEvent<'_>) -> Result<()> {
         match event {
             SheetEvent::Dimension(range) => {
-                self.write_dimension(*range);
+                self.dimension = Some(*range);
                 Ok(())
             }
             SheetEvent::Row(row) => self.open_row(row),

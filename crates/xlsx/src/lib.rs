@@ -30,6 +30,9 @@ macro_rules! assert_size {
     };
 }
 
+#[macro_use]
+mod record;
+
 mod convert;
 mod crc32;
 mod error;
@@ -42,7 +45,9 @@ mod reference;
 mod schema;
 mod sheet;
 mod strings;
+pub mod styles;
 mod workbook;
+pub mod worksheet;
 mod xml;
 mod zip;
 
@@ -63,6 +68,9 @@ pub use number::NumberText;
 pub use problem::Problem;
 pub use problem::ProblemCode;
 pub use problem::Severity;
+pub use record::Namespaces;
+pub use record::RawElement;
+pub use record::Valued;
 pub use reference::CellAddress;
 pub use reference::CellRange;
 pub use sheet::reader::SheetReader;
@@ -92,6 +100,7 @@ pub use workbook::DefinedName;
 pub use workbook::SheetInfo;
 pub use workbook::Visibility;
 pub use workbook::Workbook;
+pub use workbook::WorkbookProperties;
 pub use zip::reader::Archive;
 pub use zip::reader::Entry;
 pub use zip::reader::EntryReader;
@@ -112,7 +121,7 @@ pub fn copy_workbook<R: RandomAccess, O: Output>(
     for (index, info) in (0_u32..).zip(workbook.sheets) {
         let mut sink = writer.sheet(info)?;
         if let Some(mut source) = reader.sheet(index)? {
-            source.copy_to(&mut sink)?;
+            copy_sheet(&mut source, &mut sink)?;
         }
         sink.finish()?;
     }
@@ -120,14 +129,37 @@ pub fn copy_workbook<R: RandomAccess, O: Output>(
     if strings.count() > 0 {
         writer.shared_strings(&strings)?;
     }
-    for part in [CopiedPart::Styles, CopiedPart::Theme] {
-        if let Some(mut input) = reader.copied_part(part)? {
-            writer.copy_part(part, &mut input)?;
-        }
+    if let Some(styles) = reader.styles()? {
+        writer.styles(&styles)?;
+    }
+    if let Some(mut input) = reader.copied_part(CopiedPart::Theme)? {
+        writer.copy_part(CopiedPart::Theme, &mut input)?;
     }
     for name in workbook.defined_names {
         writer.defined_name(name);
     }
-    writer.set_date_1904(workbook.date_1904);
+    writer.properties(workbook.namespaces, workbook.properties);
     writer.finish()
+}
+
+/// Copies one sheet: its rows and cells, and what the worksheet says besides them.
+fn copy_sheet<I: Input, O: Output>(
+    source: &mut SheetReader<I>,
+    sink: &mut SheetWriter<'_, O>,
+) -> Result<()> {
+    let mut described = false;
+    while let Some(event) = source.next_event()? {
+        match event {
+            SheetEvent::Row(row) if !described => {
+                described = true;
+                sink.describe(source.worksheet().clone());
+                sink.event(&SheetEvent::Row(row))?;
+            }
+            SheetEvent::Dimension(_) | SheetEvent::Row(_) | SheetEvent::Cell(_) => {
+                sink.event(&event)?;
+            }
+        }
+    }
+    sink.describe(source.worksheet().clone());
+    Ok(())
 }

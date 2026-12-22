@@ -1738,7 +1738,7 @@ impl CellStore {
 
     /// Define a transferred name without binding formulas, which the
     /// transfer has not read yet.
-    #[cfg(any(target_arch = "wasm32", test))]
+    #[cfg(any(target_arch = "wasm32", test, feature = "xlsx-import"))]
     pub(super) fn insert_transferred_named_formula(
         &mut self,
         scope: Option<SheetHandle>,
@@ -1836,12 +1836,12 @@ impl CellStore {
 
 /// A new defined name the workbook cannot take: it is not formula-safe, a
 /// table has it, or its sheet is gone.
-struct UnusableName;
+pub(super) struct UnusableName;
 
 impl CellStore {
     /// The scope of a new defined name `name`: `None` for the workbook (a
     /// negative `scope`), else the live sheet handle.
-    fn defined_name_scope(
+    pub(super) fn defined_name_scope(
         &self,
         name: &str,
         scope: i32,

@@ -1,16 +1,14 @@
 //! XLSX files read into the store and written from it.
 
 use super::*;
+use sheetwrite_xlsx::styles::{CellFormat, StylesPart};
 use sheetwrite_xlsx::{
-    Cell, CellAddress, ExternalBook, ExternalCell, ExternalSheet, ExternalValue, Formula,
-    FormulaKind, SheetEvent, SheetInfo, SheetSink, Value, Visibility, WorkbookWriter, WriteOptions,
+    Cell, CellAddress, DefinedName, ExternalBook, ExternalCell, ExternalSheet, ExternalValue,
+    Formula, FormulaKind, Limits, Row, SheetEvent, SheetInfo, SheetSink, Value, Visibility,
+    WorkbookReader, WorkbookWriter, WriteOptions,
 };
 
 /// A one-sheet file whose rows hold the numbers of `rows`, with no `<dimension>`.
-#[expect(
-    clippy::unwrap_used,
-    reason = "a test fixture: a failed write is a failed test"
-)]
 fn file_of_numbers(rows: &[&[f64]]) -> Vec<u8> {
     let mut writer = WorkbookWriter::new(Vec::new(), &WriteOptions::DEFAULT);
     let info = SheetInfo {
@@ -56,10 +54,6 @@ const fn formula_cell(address: CellAddress, text: &str, value: f64, always: bool
 /// A file whose one sheet holds the formulas `formulas` in column A, as a
 /// file spells them, and which links to `Budget 2024.xlsx`, whose sheet
 /// `Annual` saved 1,200 in C10 and 300 in C11.
-#[expect(
-    clippy::unwrap_used,
-    reason = "a test fixture: a failed write is a failed test"
-)]
 fn file_with_link(formulas: &[&str]) -> Vec<u8> {
     let mut writer = WorkbookWriter::new(Vec::new(), &WriteOptions::DEFAULT);
     let info = SheetInfo {
@@ -106,7 +100,7 @@ fn file_with_link(formulas: &[&str]) -> Vec<u8> {
 fn a_linked_workbook_reads_its_saved_values_and_writes_back() {
     let file = file_with_link(&["[1]Annual!C10", "SUM('[1]Annual'!C10:C11)", "\"[1]\"&A1"]);
     let mut store = CellStore::new();
-    let sheets = store.import_xlsx_cells(&file).ok().unwrap();
+    let sheets = store.import_xlsx_file(&file).ok().unwrap();
     let check = |store: &CellStore, sheet: u32| {
         assert_eq!(
             formula_text(store, sheet, 0, 0),
@@ -120,12 +114,12 @@ fn a_linked_workbook_reads_its_saved_values_and_writes_back() {
         assert_eq!(number(store, sheet, 1, 0), 1500.0);
         assert_eq!(formula_text(store, sheet, 2, 0), "=\"[1]\"&A1");
     };
-    check(&store, sheets[0]);
+    check(&store, sheets.sheet_handles()[0]);
 
-    let written = store.export_xlsx_cells(&sheets, 4).ok().unwrap();
+    let written = store.export_xlsx_file(&sheets, 4).ok().unwrap();
     let mut again = CellStore::new();
-    let read = again.import_xlsx_cells(&written).ok().unwrap();
-    check(&again, read[0]);
+    let read = again.import_xlsx_file(&written).ok().unwrap();
+    check(&again, read.sheet_handles()[0]);
 }
 
 /// A circular formula shows the value the file saved for it, as in Excel,
@@ -150,11 +144,96 @@ fn a_circular_formula_keeps_its_saved_value_through_a_file() {
     let mut file = writer.finish().unwrap();
     for _ in 0..2 {
         let mut store = CellStore::new();
-        let sheets = store.import_xlsx_cells(&file).ok().unwrap();
-        let shown = [0, 1, 2].map(|column| number(&store, sheets[0], 0, column));
+        let sheets = store.import_xlsx_file(&file).ok().unwrap();
+        let shown = [0, 1, 2].map(|column| number(&store, sheets.sheet_handles()[0], 0, column));
         assert_eq!(shown, [3.0, 3.0, 6.0]);
-        file = store.export_xlsx_cells(&sheets, 4).ok().unwrap();
+        file = store.export_xlsx_file(&sheets, 4).ok().unwrap();
     }
+}
+
+/// A file whose sheet `Data` holds 1, 2 and 3 in column A, the second in a
+/// hidden row, a formatted empty cell in B1, and formulas in column C that
+/// read the hidden row and the names `Total` and `Twice`.
+fn file_with_names_and_styles() -> Vec<u8> {
+    let mut writer = WorkbookWriter::new(Vec::new(), &WriteOptions::DEFAULT);
+    let info = SheetInfo {
+        name: "Data".to_owned(),
+        visibility: Visibility::Visible,
+    };
+    let mut sheet = writer.sheet(info).unwrap();
+    let formulas = ["SUBTOTAL(109,A1:A3)", "SUM(Total)", "Twice(A3)"];
+    for (row, formula) in (0_u32..).zip(formulas) {
+        let hidden = Row {
+            hidden: row == 1,
+            ..Row::plain(row)
+        };
+        sheet.event(&SheetEvent::Row(hidden)).unwrap();
+        let at = |column| CellAddress { row, column };
+        let blank = Cell {
+            address: at(1),
+            style: Some(1),
+            value: Value::Blank,
+            formula: None,
+            cell_metadata: 0,
+            value_metadata: 0,
+        };
+        let number = Cell {
+            address: at(0),
+            style: None,
+            value: Value::Number(f64::from(row + 1)),
+            ..blank
+        };
+        sheet.event(&SheetEvent::Cell(number)).unwrap();
+        if row == 0 {
+            sheet.event(&SheetEvent::Cell(blank)).unwrap();
+        }
+        let computed = formula_cell(at(2), formula, 0.0, false);
+        sheet.event(&SheetEvent::Cell(computed)).unwrap();
+    }
+    sheet.finish().unwrap();
+    let mut styles = StylesPart::default();
+    let percent = CellFormat {
+        number_format: Some(9),
+        ..CellFormat::default()
+    };
+    styles.sheet.cell_formats = vec![CellFormat::default(), percent];
+    writer.styles(&styles).unwrap();
+    let defined = |name: &str, formula: &str| DefinedName {
+        name: Some(name.to_owned()),
+        comment: Some("kept".to_owned()),
+        formula: formula.to_owned(),
+        ..DefinedName::default()
+    };
+    writer.defined_name(defined("Total", "Data!$A$1:$A$3"));
+    writer.defined_name(defined("Twice", "_xlfn.LAMBDA(_xlpm.x,_xlpm.x*2)"));
+    writer.finish().unwrap()
+}
+
+/// Formulas read the names and hidden rows of a file, and an export writes
+/// both again with the cells' formats; a name follows its sheet's new name.
+#[test]
+fn names_hidden_rows_and_formats_survive_a_file() {
+    let mut file = file_with_names_and_styles();
+    for name in ["Data", "Facts"] {
+        let mut store = CellStore::new();
+        let workbook = store.import_xlsx_file(&file).ok().unwrap();
+        let sheet = workbook.sheet_handles()[0];
+        let shown = [0, 1, 2].map(|row| number(&store, sheet, row, 2));
+        assert_eq!(shown, [4.0, 6.0, 6.0]);
+        assert_eq!(store.cell_style_id(sheet, 0, 1), 1);
+        assert!(store.rename_sheet(sheet, name, "Facts"));
+        file = store.export_xlsx_file(&workbook, 4).ok().unwrap();
+    }
+    let reader = WorkbookReader::open(file.as_slice(), Limits::DEFAULT).unwrap();
+    let names: Vec<_> = reader.workbook().defined_names.iter().collect();
+    let formulas: Vec<_> = names.iter().map(|name| name.formula.as_str()).collect();
+    assert_eq!(
+        formulas,
+        ["Facts!$A$1:$A$3", "_xlfn.LAMBDA(_xlpm.x,_xlpm.x*2)"]
+    );
+    assert!(names
+        .iter()
+        .all(|name| name.comment.as_deref() == Some("kept")));
 }
 
 /// Numbers that are not whole are written with the engine's own digits,
@@ -174,15 +253,15 @@ fn numbers_read_back_as_written() {
     ];
     let mut store = CellStore::new();
     let sheets = store
-        .import_xlsx_cells(&file_of_numbers(&[&numbers]))
+        .import_xlsx_file(&file_of_numbers(&[&numbers]))
         .ok()
         .unwrap();
-    let written = store.export_xlsx_cells(&sheets, 4).ok().unwrap();
+    let written = store.export_xlsx_file(&sheets, 4).ok().unwrap();
     let mut again = CellStore::new();
-    let read = again.import_xlsx_cells(&written).ok().unwrap();
+    let read = again.import_xlsx_file(&written).ok().unwrap();
     for (column, &expected) in numbers.iter().enumerate() {
         assert_eq!(
-            number(&again, read[0], 0, column).to_bits(),
+            number(&again, read.sheet_handles()[0], 0, column).to_bits(),
             expected.to_bits()
         );
     }
@@ -193,31 +272,42 @@ fn a_row_wider_than_the_sheet_keeps_every_cell() {
     let wide: Vec<f64> = (0..40).map(f64::from).collect();
     let file = file_of_numbers(&[&[1.0], &wide, &[2.0]]);
     let mut store = CellStore::new();
-    let sheets = store.import_xlsx_cells(&file).ok().unwrap();
-    assert_eq!(number(&store, sheets[0], 0, 0), 1.0);
+    let sheets = store.import_xlsx_file(&file).ok().unwrap();
+    assert_eq!(number(&store, sheets.sheet_handles()[0], 0, 0), 1.0);
     for (column, &expected) in wide.iter().enumerate() {
-        assert_eq!(number(&store, sheets[0], 1, column), expected);
+        assert_eq!(
+            number(&store, sheets.sheet_handles()[0], 1, column),
+            expected
+        );
     }
-    assert_eq!(number(&store, sheets[0], 2, 0), 2.0);
+    assert_eq!(number(&store, sheets.sheet_handles()[0], 2, 0), 2.0);
 }
 
 #[test]
 fn a_written_file_reads_back_with_its_formulas_and_spills() {
     let mut store = CellStore::new();
     let sheets = store
-        .import_xlsx_cells(&file_of_numbers(&[&[2.0, 3.0]]))
+        .import_xlsx_file(&file_of_numbers(&[&[2.0, 3.0]]))
         .ok()
         .unwrap();
-    let sheet = sheets[0];
+    let sheet = sheets.sheet_handles()[0];
     store.set_formula(sheet, 0, 2, "=A1*B1", 0);
     store.set_formula(sheet, 1, 0, "=SEQUENCE(3)", 0);
-    let file = store.export_xlsx_cells(&sheets, 4).ok().unwrap();
+    let file = store.export_xlsx_file(&sheets, 4).ok().unwrap();
 
     let mut again = CellStore::new();
-    let read = again.import_xlsx_cells(&file).ok().unwrap();
-    assert_eq!(formula_text(&again, read[0], 0, 2), "=A1*B1");
-    assert_eq!(number(&again, read[0], 0, 2), 6.0);
-    assert_eq!(formula_text(&again, read[0], 1, 0), "=SEQUENCE(3)");
-    let spilled: Vec<f64> = (1..4).map(|row| number(&again, read[0], row, 0)).collect();
+    let read = again.import_xlsx_file(&file).ok().unwrap();
+    assert_eq!(
+        formula_text(&again, read.sheet_handles()[0], 0, 2),
+        "=A1*B1"
+    );
+    assert_eq!(number(&again, read.sheet_handles()[0], 0, 2), 6.0);
+    assert_eq!(
+        formula_text(&again, read.sheet_handles()[0], 1, 0),
+        "=SEQUENCE(3)"
+    );
+    let spilled: Vec<f64> = (1..4)
+        .map(|row| number(&again, read.sheet_handles()[0], row, 0))
+        .collect();
     assert_eq!(spilled, [1.0, 2.0, 3.0]);
 }

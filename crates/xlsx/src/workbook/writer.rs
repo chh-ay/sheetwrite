@@ -4,18 +4,24 @@
 //! is known.
 
 use super::external::{push_link, ExternalBook};
-use super::{CopiedPart, DefinedName, SheetInfo, Visibility, Workbook};
+use super::{
+    CopiedPart, DefinedName, PartReference, SheetEntry, SheetInfo, Visibility, Workbook,
+    WorkbookFields, WorkbookProperties,
+};
+use crate::convert::u32_from_usize;
 use crate::error::{Limit, Result};
 use crate::io::{Input, Output};
-use crate::number::{number_text, push_whole, NumberText};
+use crate::number::{number_text, NumberText};
 use crate::opc::{push_content_types, push_relationships, relationships_part};
+use crate::record::Namespaces;
 use crate::schema::{
-    MAIN_NAMESPACE, RELATIONSHIPS, SHARED_STRINGS_CONTENT, SHARED_STRINGS_PART, STYLES_CONTENT,
-    THEME_CONTENT, WORKBOOK_CONTENT, WORKBOOK_PART, WORKSHEET_CONTENT, XML_DECLARATION,
+    SHARED_STRINGS_CONTENT, SHARED_STRINGS_PART, STYLES_CONTENT, THEME_CONTENT, WORKBOOK_CONTENT,
+    WORKBOOK_PART, WORKSHEET_CONTENT, XML_DECLARATION,
 };
 use crate::sheet::writer::SheetWriter;
 use crate::strings::SharedStrings;
-use crate::xml::text::push_escaped;
+use crate::styles::StylesPart;
+use crate::xml::markup::Markup;
 use crate::zip::writer::ZipWriter;
 
 /// Bytes of a copied part handed to the deflater at a time.
@@ -148,6 +154,14 @@ impl<O: Output> WorkbookWriter<O> {
         Ok(())
     }
 
+    /// Writes the styles that cells, rows and columns name by place.
+    pub fn styles(&mut self, styles: &StylesPart) -> Result<()> {
+        let mut xml = styles.write(self.number_text)?;
+        self.write_part(STYLES.part, &mut xml)?;
+        self.related.push(STYLES);
+        Ok(())
+    }
+
     /// Copies a part from `input` as it is.
     pub fn copy_part<I: Input>(&mut self, part: CopiedPart, input: &mut I) -> Result<()> {
         let related = match part {
@@ -194,9 +208,10 @@ impl<O: Output> WorkbookWriter<O> {
         self.workbook.defined_names.push(name);
     }
 
-    /// Sets whether the workbook counts dates from 1904.
-    pub const fn set_date_1904(&mut self, date_1904: bool) {
-        self.workbook.date_1904 = date_1904;
+    /// Sets the properties of the workbook as a whole, and the prefixes its part declares.
+    pub fn properties(&mut self, namespaces: Namespaces, properties: Option<WorkbookProperties>) {
+        self.workbook.namespaces = namespaces;
+        self.workbook.properties = properties;
     }
 
     /// Writes the workbook part, the relationships, the content types and
@@ -206,11 +221,11 @@ impl<O: Output> WorkbookWriter<O> {
         if sheet_count == 0 {
             return Err(Limit::Sheets.into());
         }
-        let mut xml = Vec::new();
-        push_workbook(&mut xml, &self.workbook, self.external_links);
+        let workbook = std::mem::take(&mut self.workbook);
+        let mut xml = workbook_xml(workbook, self.external_links, self.number_text)?;
         self.write_part(WORKBOOK_PART, &mut xml)?;
 
-        // The links' relationships follow the sheets', as `push_workbook` numbers them.
+        // The links' relationships follow the sheets', as `workbook_xml` numbers them.
         let sheet_targets: Vec<String> = (1..=sheet_count)
             .map(|number| format!("worksheets/sheet{number}.xml"))
             .collect();
@@ -266,66 +281,33 @@ fn link_part(number: usize) -> String {
 }
 
 /// The workbook part; its `links` links take the relationships after the sheets'.
-fn push_workbook(xml: &mut Vec<u8>, workbook: &Workbook, links: usize) {
-    xml.extend_from_slice(XML_DECLARATION.as_bytes());
-    xml.extend_from_slice(b"<workbook xmlns=\"");
-    xml.extend_from_slice(MAIN_NAMESPACE.as_bytes());
-    xml.extend_from_slice(b"\" xmlns:r=\"");
-    xml.extend_from_slice(RELATIONSHIPS.as_bytes());
-    xml.extend_from_slice(b"\">");
-    if workbook.date_1904 {
-        xml.extend_from_slice(b"<workbookPr date1904=\"1\"/>");
-    }
-    xml.extend_from_slice(b"<sheets>");
-    for (number, sheet) in (1_u64..).zip(&workbook.sheets) {
-        xml.extend_from_slice(b"<sheet name=\"");
-        push_escaped(xml, &sheet.name);
-        xml.extend_from_slice(b"\" sheetId=\"");
-        push_whole(xml, number);
-        let state: &[u8] = match sheet.visibility {
-            Visibility::Visible => b"",
-            Visibility::Hidden => b"\" state=\"hidden",
-            Visibility::VeryHidden => b"\" state=\"veryHidden",
+fn workbook_xml(workbook: Workbook, links: usize, number_text: NumberText) -> Result<Vec<u8>> {
+    let sheet_count = u32_from_usize(workbook.sheets.len());
+    let sheets = (1_u32..).zip(workbook.sheets).map(|(number, sheet)| {
+        let state = match sheet.visibility {
+            Visibility::Visible => None,
+            Visibility::Hidden => Some("hidden".to_owned()),
+            Visibility::VeryHidden => Some("veryHidden".to_owned()),
         };
-        xml.extend_from_slice(state);
-        xml.extend_from_slice(b"\" r:id=\"rId");
-        push_whole(xml, number);
-        xml.extend_from_slice(b"\"/>");
-    }
-    xml.extend_from_slice(b"</sheets>");
-    if links > 0 {
-        xml.extend_from_slice(b"<externalReferences>");
-        let sheets = u64::try_from(workbook.sheets.len()).unwrap_or(u64::MAX);
-        for number in (1..).take(links) {
-            xml.extend_from_slice(b"<externalReference r:id=\"rId");
-            push_whole(xml, sheets.saturating_add(number));
-            xml.extend_from_slice(b"\"/>");
+        SheetEntry {
+            name: Some(sheet.name),
+            sheet_id: Some(number),
+            state,
+            relationship: Some(format!("rId{number}")),
         }
-        xml.extend_from_slice(b"</externalReferences>");
-    }
-    if !workbook.defined_names.is_empty() {
-        xml.extend_from_slice(b"<definedNames>");
-        for defined in &workbook.defined_names {
-            push_defined_name(xml, defined);
-        }
-        xml.extend_from_slice(b"</definedNames>");
-    }
-    xml.extend_from_slice(b"</workbook>");
-}
-
-fn push_defined_name(xml: &mut Vec<u8>, defined: &DefinedName) {
-    xml.extend_from_slice(b"<definedName name=\"");
-    push_escaped(xml, &defined.name);
-    xml.push(b'"');
-    if let Some(sheet) = defined.sheet {
-        xml.extend_from_slice(b" localSheetId=\"");
-        push_whole(xml, u64::from(sheet));
-        xml.push(b'"');
-    }
-    if defined.hidden {
-        xml.extend_from_slice(b" hidden=\"1\"");
-    }
-    xml.push(b'>');
-    push_escaped(xml, &defined.formula);
-    xml.extend_from_slice(b"</definedName>");
+    });
+    let references = (sheet_count + 1..).take(links).map(|number| PartReference {
+        relationship: Some(format!("rId{number}")),
+    });
+    let fields = WorkbookFields {
+        properties: workbook.properties,
+        sheets: sheets.collect(),
+        external_references: references.collect(),
+        defined_names: workbook.defined_names,
+    };
+    let mut markup = Markup::new(XML_DECLARATION, number_text);
+    workbook.namespaces.push_root("workbook", &mut markup)?;
+    fields.push_fields(&mut markup)?;
+    markup.end("workbook");
+    Ok(markup.finish())
 }

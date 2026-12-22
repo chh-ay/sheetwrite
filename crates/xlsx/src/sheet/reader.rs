@@ -19,8 +19,10 @@ use crate::io::Input;
 use crate::limits::Limits;
 use crate::number::{parse_index, parse_number, parse_unsigned};
 use crate::problem::{report, Problem, ProblemCode};
+use crate::record::Namespaces;
 use crate::reference::{parse_cell, parse_range, CellAddress, CellRange};
 use crate::schema::MAIN_NAMESPACES;
+use crate::worksheet::Worksheet;
 use crate::xml::reader::{Span, Token, XmlReader};
 use crate::xml::tag::{declares_namespace, local_name, Attribute, Attributes};
 use crate::xml::text::{decode_escapes, decode_text, push_utf8};
@@ -153,6 +155,8 @@ pub struct SheetReader<I> {
     dimension_met: bool,
     /// Whether the part's bytes outside its rows are kept; see [`Self::keep_frame`].
     keeps_frame: bool,
+    /// What was read of the worksheet outside its rows.
+    worksheet: Worksheet,
     /// The elements held before the child of `sheetData` being read; see `XmlReader::release_elements`.
     held_before_row: u64,
     row: Row,
@@ -182,6 +186,7 @@ impl<I: Input> SheetReader<I> {
             sheet_data_met: false,
             dimension_met: false,
             keeps_frame: false,
+            worksheet: Worksheet::default(),
             held_before_row: 0,
             row: Row::plain(0),
             row_style_unreadable: false,
@@ -211,6 +216,13 @@ impl<I: Input> SheetReader<I> {
         self.keeps_frame = true;
         self.xml.keep(true);
         self
+    }
+
+    /// What the worksheet says besides its rows, as far as it was read: at
+    /// the first row, all that comes before the rows. Empty with
+    /// [`Self::keep_frame`], which gives it as markup.
+    pub const fn worksheet(&self) -> &Worksheet {
+        &self.worksheet
     }
 
     /// The frame kept so far, as a whole worksheet: at a row, the part up
@@ -273,6 +285,7 @@ impl<I: Input> SheetReader<I> {
             (Place::Inline, b"t") => Place::InlineText,
             (Place::Inline, b"r") => Place::Run,
             (Place::Run, b"t") => Place::RunText,
+            (Place::Worksheet, _) if !self.keeps_frame => return self.read_worksheet_child(name),
             (place, element) => {
                 let phonetic = place == Place::Inline && matches!(element, b"rPh" | b"phoneticPr");
                 return self.skip(place, phonetic);
@@ -280,6 +293,17 @@ impl<I: Input> SheetReader<I> {
         };
         self.place = place;
         self.enter(place, name)
+    }
+
+    /// Reads a child of the worksheet that is not its rows.
+    #[cold]
+    #[inline(never)]
+    fn read_worksheet_child(&mut self, name: Span) -> Result<Option<Emit>> {
+        let element = String::from_utf8_lossy(local_name(self.xml.bytes(name))).into_owned();
+        if !self.worksheet.read_child(&element, &mut self.xml)? {
+            self.xml.skip_element()?;
+        }
+        Ok(None)
     }
 
     /// Passes over an element the reader keeps nothing of; `phonetic` says it is a phonetic guide.
@@ -330,6 +354,7 @@ impl<I: Input> SheetReader<I> {
                 if !declares_namespace(self.xml.bytes(name), attributes, MAIN_NAMESPACES) {
                     return Err(FormatFault::Root.into());
                 }
+                self.worksheet.namespaces = Namespaces::read(&self.xml)?;
             }
             Place::SheetData => {
                 self.sheet_data_met = true;

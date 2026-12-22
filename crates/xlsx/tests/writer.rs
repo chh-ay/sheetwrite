@@ -4,9 +4,9 @@ use std::io::Cursor;
 
 use sheetwrite_xlsx::{
     Cell, CellAddress, CellRange, DefinedName, ErrorKind, ExternalBook, ExternalCell,
-    ExternalSheet, ExternalValue, FormatFault, Formula, FormulaKind, Limits, Row, Seekable,
-    SheetEvent, SheetInfo, SheetSink, SheetSource, StringTable, Value, Visibility, Workbook,
-    WorkbookReader, WorkbookWriter, WriteOptions,
+    ExternalSheet, ExternalValue, FormatFault, Formula, FormulaKind, Limits, Namespaces, Row,
+    Seekable, SheetEvent, SheetInfo, SheetSink, SheetSource, StringTable, Value, Visibility,
+    WorkbookProperties, WorkbookReader, WorkbookWriter, WriteOptions,
 };
 
 const fn cell(row: u32, column: u32, value: Value<'_>) -> Cell<'_> {
@@ -141,16 +141,17 @@ fn workbook_parts_read_back_as_written() {
 
     let names = [
         DefinedName {
-            name: "Rates".to_owned(),
+            name: Some("Rates".to_owned()),
+            comment: Some("first\nsecond\t\"third\"".to_owned()),
             formula: "'Q&A'!$A$1:$B$2".to_owned(),
-            sheet: None,
-            hidden: false,
+            ..DefinedName::default()
         },
         DefinedName {
-            name: "_xlnm.Print_Area".to_owned(),
+            name: Some("_xlnm.Print_Area".to_owned()),
             formula: "Hidden!$A$1".to_owned(),
             sheet: Some(1),
-            hidden: true,
+            hidden: Some(true),
+            ..DefinedName::default()
         },
     ];
     let sheets = [
@@ -169,7 +170,11 @@ fn workbook_parts_read_back_as_written() {
     for name in &names {
         writer.defined_name(name.clone());
     }
-    writer.set_date_1904(true);
+    let properties = WorkbookProperties {
+        date_1904: Some(true),
+        ..WorkbookProperties::default()
+    };
+    writer.properties(Namespaces::default(), Some(properties));
     let links = linked_books();
     for book in &links {
         writer.external_link(book).unwrap();
@@ -178,12 +183,10 @@ fn workbook_parts_read_back_as_written() {
 
     let file = Seekable::new(Cursor::new(package)).unwrap();
     let mut reader = WorkbookReader::open(file, Limits::DEFAULT).unwrap();
-    let expected = Workbook {
-        sheets: sheets.to_vec(),
-        defined_names: names.to_vec(),
-        date_1904: true,
-    };
-    assert_eq!(reader.workbook(), &expected);
+    let read = reader.workbook();
+    assert_eq!(read.sheets, sheets);
+    assert_eq!(format!("{:?}", read.defined_names), format!("{names:?}"));
+    assert!(read.date_1904());
     let strings = reader.shared_strings().unwrap();
     assert_eq!(
         [strings.get(0), strings.get(1), strings.get(2)],

@@ -273,6 +273,18 @@ impl<I: Input> XmlReader<I> {
         Ok(())
     }
 
+    /// Reads the rest of the element whose start tag was the last token and
+    /// gives its bytes, both tags included. Not while the part is kept
+    /// ([`Self::keep`]).
+    pub(crate) fn keep_element(&mut self) -> Result<Vec<u8>> {
+        debug_assert!(self.keep_from.is_none(), "the part is not kept as a whole");
+        self.keep_from = Some(self.tag_start);
+        self.skip_element()?;
+        self.copy_kept();
+        self.keep_from = None;
+        Ok(std::mem::take(&mut self.kept))
+    }
+
     /// Whether an end tag follows the last token directly.
     pub(crate) fn at_end_tag(&self) -> bool {
         self.window[self.start..self.end].starts_with(b"</")

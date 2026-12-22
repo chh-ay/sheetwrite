@@ -110,8 +110,7 @@
   "xlsx": {
     "paths": [
       "formula_xlsx::",
-      "store::sheets::xlsx_import::",
-      "store::sheets::xlsx_export::",
+      "store::sheets::xlsx::",
       "sheetwrite_xlsx::",
       "miniz_oxide::"
     ],
@@ -119,10 +118,10 @@
       "^convertXlsxFormulas",
       "^exportXlsxFormulas",
       "^xlsxArrayFormulas",
-      "^cellstore_importXlsxCells\\b",
-      "^cellstore_exportXlsxCells\\b",
-      "xlsx_import::",
-      "xlsx_export::",
+      "^cellstore_importXlsx\\b",
+      "^cellstore_exportXlsx\\b",
+      "^xlsxworkbook_",
+      "sheets::xlsx::",
       "sheetwrite_xlsx::"
     ],
     "bit": 10

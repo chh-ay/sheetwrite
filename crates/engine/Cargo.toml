@@ -16,13 +16,13 @@ analysis = ["host-functions", "dep:regex-lite"]
 # engine is built with `analysis`, so it carries them.
 host-functions = []
 # Experimental: an XLSX file's cells read straight into the store inside the
-# lazily loaded `xlsx` family (store/sheets/xlsx_import.rs). Off in every shipped build.
+# lazily loaded `xlsx` family (store/sheets/xlsx.rs). Off in every shipped build.
 xlsx-import = ["dep:sheetwrite-xlsx"]
 
 [dependencies]
 # The JavaScript exports: `#[wasm_bindgen]` on `CellStore` and the `store/` modules.
 wasm-bindgen = "0.2"
-# store/sheets/xlsx_import.rs: the reader of the `xlsx-import` feature.
+# store/sheets/xlsx.rs: the reader and writer of the `xlsx-import` feature.
 sheetwrite-xlsx = { path = "../xlsx", version = "0.0.0", optional = true }
 regex-lite = { version = "0.1.9", optional = true, default-features = false, features = ["std", "string"] }
 # `FxHashMap` and `FxHashSet` wherever a hash map is justified.
