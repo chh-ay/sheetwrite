@@ -4,10 +4,12 @@ use sheetwrite_base::{Area, CellError, CellPos, Col, Row};
 
 use crate::cell_block::{BlockSize, CellBlock};
 use crate::edits::apply::Permissions;
+use crate::edits::cell_input::CellInput;
 use crate::formula::{Formula, FormulaReferences};
 use crate::ids::{ObjectId, SheetId};
 use crate::protected_range::ProtectedRange;
 use crate::sheet_area::SheetArea;
+use crate::validation_rule::ValidationRule;
 
 /// One step of a planned list of edits. They go in order: a later one may write
 /// a cell again.
@@ -70,6 +72,32 @@ pub enum LockState {
     NotLoaded,
 }
 
+/// A cell and the value that an edit writes to it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TriedCell<'v> {
+    pub at: CellPos,
+    pub value: CellInput<'v>,
+}
+
+/// The result of a formula in a validation rule.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum RuleValue {
+    Number(f64),
+    True,
+    False,
+    /// A text, an error or nothing.
+    Other,
+    NotLoaded,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RuleAnswer {
+    Passes,
+    Fails,
+    /// It depends on a cell that isn't loaded from the data source.
+    NotLoaded,
+}
+
 /// Whether an edit goes into the list of what the user can undo.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UndoList {
@@ -97,7 +125,8 @@ pub trait EditedWorkbook {
     /// in it depends on the cell it is in. `false` for a name, a table, several
     /// sheets, another workbook, a formula that can't be read, and functions such
     /// as `INDIRECT`, `OFFSET`, `ROW` and `COLUMN`. When in doubt, it is `false`:
-    /// a lock then closes all cells of its range.
+    /// a lock then closes all cells of its range. So answer from a list of the
+    /// functions that are safe, and a new one is `false` until someone adds it.
     fn names_all_it_reads(&self, formula: &Formula) -> bool;
 
     /// Whether the formula says the same for all cells of a row. `false` is right
@@ -113,6 +142,29 @@ pub trait EditedWorkbook {
         written_at: CellPos,
         area: Area,
     ) -> Vec<LockState>;
+
+    fn validation_rules(&self, sheet_id: &SheetId) -> Vec<&ValidationRule>;
+
+    /// What the formula of a rule, written for `written_at`, gives in each of the
+    /// cells, as if that cell already held its new value.
+    fn rule_values(
+        &self,
+        sheet_id: &SheetId,
+        formula: &Formula,
+        written_at: CellPos,
+        cells: &[TriedCell<'_>],
+    ) -> Vec<RuleValue>;
+
+    /// Whether each new value is in the list that `source` names, a range or a name.
+    /// Values compare as texts without regard to case, and a source that names no
+    /// cells has none.
+    fn list_answers(
+        &self,
+        sheet_id: &SheetId,
+        source: &Formula,
+        written_at: CellPos,
+        cells: &[TriedCell<'_>],
+    ) -> Vec<RuleAnswer>;
 
     /// Cells of the areas that writing to them, or clearing them, may not change.
     /// All areas of a clear come together: with its formula, a spill can go.

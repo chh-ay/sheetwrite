@@ -15,9 +15,12 @@ use crate::edits::open_cells::open_cells;
 use crate::edits::problems::{closed_problems, fixed_problem, no_room_problem};
 use crate::edits::result::EditStatus;
 use crate::edits::target::{cells_of, sheet_of, Refusal, Target};
+use crate::edits::validation::{active_rules, failing_cells, NewContent};
+use crate::edits::value_problems::value_problems;
 use crate::edits::workbook::{area_of_block, CellStep, EditedSheet, EditedWorkbook, NoRoom};
 use crate::problem::{Problem, ProblemCode};
 use crate::sheet_area::SheetArea;
+use crate::validation_rule::AlertStyle;
 
 /// As many as the largest sheet that the engine holds in memory.
 const CELLS_MAX: u64 = 20_000_000;
@@ -80,6 +83,12 @@ struct Planner<'w> {
 impl Planner<'_> {
     fn report(&mut self, problem: Problem) {
         self.plan.problems.push(problem.in_edit(self.edit_index));
+    }
+
+    fn report_all(&mut self, problems: Vec<Problem>) {
+        for problem in problems {
+            self.report(problem);
+        }
     }
 
     fn add(&mut self, edit: Edit) -> Result<(), Refusal> {
@@ -146,7 +155,7 @@ impl Planner<'_> {
         let all = area_of_sheet(sheet.size);
         for area in address.areas() {
             if let Some(inside) = all.and_then(|cells| cells.intersection(*area)) {
-                let open = self.open_cells(&sheet, inside);
+                let open = self.open_cells(&sheet, inside, NewContent::Cleared);
                 is_all_there &= open == [inside];
                 pieces.extend(open);
                 areas.push(SheetArea {
@@ -201,7 +210,8 @@ impl Planner<'_> {
         value: &CellInput<'static>,
     ) -> Result<bool, Refusal> {
         self.check_size(target)?;
-        let pieces = self.open_cells(target.sheet, target.area);
+        let value_at = |_| Some(value.borrowed());
+        let pieces = self.open_cells(target.sheet, target.area, NewContent::Values(&value_at));
         let mut is_all_there = pieces == [target.area];
 
         self.check_fixed_cells(target.sheet, &pieces, false)?;
@@ -254,7 +264,8 @@ impl Planner<'_> {
     /// As [`Self::write_one`].
     fn write_block(&mut self, target: &Target<'_>, block: CellBlock) -> Result<bool, Refusal> {
         self.check_size(target)?;
-        let pieces = self.open_cells(target.sheet, target.area);
+        let value_at = |at| cell_of(&block, target.area, at).and_then(CellInput::from_block);
+        let pieces = self.open_cells(target.sheet, target.area, NewContent::Values(&value_at));
         self.check_fixed_cells(target.sheet, &pieces, false)?;
 
         for piece in &pieces {
@@ -345,31 +356,58 @@ impl Planner<'_> {
         Ok(())
     }
 
-    /// The parts of the area that the caller may change. Reports the others,
-    /// which refuse the list unless the caller wants to skip them.
-    fn open_cells(&mut self, sheet: &EditedSheet, area: Area) -> Vec<Area> {
-        let is_skipping = self.options.on_refused_cell == OnRefusedCell::Skip;
+    /// The parts of the area that take the new content. Reports the others, which
+    /// refuse the list unless the caller wants to skip them.
+    fn open_cells(
+        &mut self,
+        sheet: &EditedSheet,
+        area: Area,
+        content: NewContent<'_>,
+    ) -> Vec<Area> {
+        let formulas = self.workbook.formula_references();
         let target = Target { sheet, area };
         let mut closed = Vec::new();
-        let mut problems = Vec::new();
 
         for range in closed_ranges(self.workbook, self.options, &sheet.sheet_id) {
             let places = closed_cells(self.workbook, &sheet.sheet_id, range, area);
-            let formulas = self.workbook.formula_references();
-            problems.extend(closed_problems(range, &target, &places, formulas));
             closed.extend(places.iter().map(|place| place.area));
-        }
-        if is_skipping {
-            // What is left out doesn't stop the rest.
-            problems = problems.into_iter().map(Problem::as_warning).collect();
+            self.refuse(closed_problems(range, &target, &places, formulas));
         }
 
-        self.is_refused |= !closed.is_empty() && !is_skipping;
-        for problem in problems {
-            self.report(problem);
+        // Nobody wants to hear about a value that isn't written anyway.
+        let open = open_cells(area, &closed);
+        let closed_count = closed.len();
+        for active in active_rules(self.workbook, &sheet.sheet_id) {
+            let places = failing_cells(self.workbook, &sheet.sheet_id, active, &open, content);
+            let problems = value_problems(active, &target, &places, content, formulas);
+            match active.rule.alert.style {
+                AlertStyle::Stop => {
+                    closed.extend(places.iter().map(|place| place.area));
+                    self.refuse(problems);
+                }
+                AlertStyle::Warning | AlertStyle::Information => {
+                    self.report_all(problems);
+                }
+            }
         }
 
-        open_cells(area, &closed)
+        if closed.len() == closed_count {
+            open
+        } else {
+            open_cells(area, &closed)
+        }
+    }
+
+    /// For cells that stay as they are. What is left out doesn't stop the rest.
+    fn refuse(&mut self, problems: Vec<Problem>) {
+        let is_skipping = self.options.on_refused_cell == OnRefusedCell::Skip;
+        self.is_refused |= !problems.is_empty() && !is_skipping;
+
+        self.report_all(if is_skipping {
+            problems.into_iter().map(Problem::as_warning).collect()
+        } else {
+            problems
+        });
     }
 
     fn check_fixed_cells(

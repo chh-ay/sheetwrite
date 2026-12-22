@@ -1,6 +1,7 @@
 mod locked_rows;
 pub(in crate::edits) mod model;
 mod random_lists;
+mod validated_values;
 
 use std::borrow::Cow;
 use std::collections::BTreeSet;
@@ -13,7 +14,8 @@ use crate::edits::apply::{check_edits, EditOptions, Permissions};
 use crate::edits::edit::edits_from_json;
 use crate::edits::result::{EditResult, EditStatus};
 use crate::edits::workbook::{
-    CalculatedCells, CellStep, EditedSheet, EditedWorkbook, LockState, NoRoom,
+    CalculatedCells, CellStep, EditedSheet, EditedWorkbook, LockState, NoRoom, RuleAnswer,
+    RuleValue, TriedCell,
 };
 use crate::formula::{Formula, FormulaReferences};
 use crate::ids::SheetId;
@@ -22,6 +24,7 @@ use crate::protected_range::ProtectedRange;
 use crate::record::from_json;
 use crate::sheet_area::SheetArea;
 use crate::short_text::ShortText;
+use crate::validation_rule::ValidationRule;
 use model::{area, clear, skipping, write, Model, TOTALS};
 
 fn with_permission(permission: &str) -> EditOptions {
@@ -268,6 +271,30 @@ impl EditedWorkbook for Huge {
         area: Area,
     ) -> Vec<LockState> {
         self.0.lock_states(sheet_id, lock, written_at, area)
+    }
+
+    fn validation_rules(&self, sheet_id: &SheetId) -> Vec<&ValidationRule> {
+        self.0.validation_rules(sheet_id)
+    }
+
+    fn rule_values(
+        &self,
+        sheet_id: &SheetId,
+        formula: &Formula,
+        written_at: CellPos,
+        cells: &[TriedCell<'_>],
+    ) -> Vec<RuleValue> {
+        self.0.rule_values(sheet_id, formula, written_at, cells)
+    }
+
+    fn list_answers(
+        &self,
+        sheet_id: &SheetId,
+        source: &Formula,
+        written_at: CellPos,
+        cells: &[TriedCell<'_>],
+    ) -> Vec<RuleAnswer> {
+        self.0.list_answers(sheet_id, source, written_at, cells)
     }
 
     fn fixed_cells(

@@ -11,9 +11,9 @@ use crate::object::ObjectType;
 use crate::problem::{Problem, ProblemCode, ProblemObject};
 use crate::protected_range::ProtectedRange;
 
-/// A protected range with more refused places than this gives one problem that
+/// A protected range or a rule with more refused places than this gives one problem that
 /// counts them.
-const PLACES_LISTED_MAX: usize = 1_000;
+pub(super) const PLACES_LISTED_MAX: usize = 1_000;
 
 pub(super) fn closed_problems(
     range: &ProtectedRange,

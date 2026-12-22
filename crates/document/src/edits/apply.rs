@@ -7,8 +7,8 @@ use crate::record::{checked_list, choice, record};
 use crate::short_text::ShortText;
 
 choice! {
-    /// What to do about a cell that a permission refuses. Any other failure
-    /// refuses the whole list.
+    /// What to do about a cell that a permission or a validation rule refuses.
+    /// Any other failure refuses the whole list.
     OnRefusedCell {
         RejectBatch = "rejectBatch",
         /// Leaves the cell as it is and names it in the result.

@@ -285,7 +285,7 @@ fn a_check_of_a_clear_names_the_closed_cells_of_a_selection() {
 #[test]
 fn a_cell_without_an_answer_stays_locked() {
     let mut model = Model {
-        lock_answer_count_max: 2,
+        answer_count_max: 2,
         ..with_locked_rows(&[]).protect(ROWS)
     };
 

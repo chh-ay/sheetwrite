@@ -8,11 +8,12 @@ use sheetwrite_base::{Area, CellError, CellPos, Col, Row};
 use super::super::{cells_of, offset_in};
 use crate::cell_block::{BlockCell, BlockSize, CellBlock};
 use crate::edits::apply::{apply_edits, EditOptions, OnRefusedCell, Permissions};
+use crate::edits::cell_input::CellInput;
 use crate::edits::edit::edits_from_json;
 use crate::edits::result::EditResult;
 use crate::edits::workbook::{
     CalculatedCells, CellStep, EditableWorkbook, EditedSheet, EditedWorkbook, LockState, NoRoom,
-    UndoList,
+    RuleAnswer, RuleValue, TriedCell, UndoList,
 };
 use crate::formula::a1_text::A1Text;
 use crate::formula::{EndFromCell, Formula, FormulaReferences};
@@ -20,6 +21,7 @@ use crate::ids::{ObjectId, SheetId};
 use crate::protected_range::ProtectedRange;
 use crate::record::from_json;
 use crate::sheet_area::SheetArea;
+use crate::validation_rule::ValidationRule;
 
 /// A lock that names a range and still depends on the row it is in.
 pub(in crate::edits) const READS_BY_ROW: &str = "=INDEX($A:$A,ROW())=1";
@@ -43,6 +45,7 @@ pub(in crate::edits) struct Model {
     pub(in crate::edits) undo: Vec<Cells>,
     pub(in crate::edits) revision: u32,
     pub(in crate::edits) protected: Vec<ProtectedRange>,
+    pub(in crate::edits) rules: Vec<ValidationRule>,
     pub(in crate::edits) pivot: Option<Area>,
     pub(in crate::edits) spill: Option<Area>,
     pub(in crate::edits) unsaved_cells_max: usize,
@@ -50,8 +53,8 @@ pub(in crate::edits) struct Model {
     pub(in crate::edits) permissions: Permissions,
     /// Whether locks are asked once for each row.
     pub(in crate::edits) knows_same_rows: bool,
-    /// Only so many cells get an answer about their lock.
-    pub(in crate::edits) lock_answer_count_max: usize,
+    /// Only so many cells get an answer about their lock or their new value.
+    pub(in crate::edits) answer_count_max: usize,
 }
 
 impl Default for Model {
@@ -62,13 +65,14 @@ impl Default for Model {
             undo: Vec::new(),
             revision: 7,
             protected: Vec::new(),
+            rules: Vec::new(),
             pivot: None,
             spill: None,
             unsaved_cells_max: 1_000,
             has_memory: true,
             permissions: Permissions::new(Vec::new()).unwrap(),
             knows_same_rows: true,
-            lock_answer_count_max: usize::MAX,
+            answer_count_max: usize::MAX,
         }
     }
 }
@@ -94,6 +98,12 @@ pub(in crate::edits) fn text_of(cell: BlockCell<'_>) -> Option<String> {
         | BlockCell::Error(_)
         | BlockCell::NotLoaded => Some(format!("{cell:?}")),
     }
+}
+
+/// From what a cell holds as text. `None` when that is no number.
+pub(in crate::edits) fn number_in(held: &str) -> Option<f64> {
+    let digits = held.strip_prefix("Number(")?.strip_suffix(')')?;
+    digits.parse().ok()
 }
 
 /// `None` for a blank cell.
@@ -151,6 +161,53 @@ impl Model {
     pub(in crate::edits) fn protect(mut self, json: &str) -> Self {
         self.protected.push(from_json(json).unwrap());
         self
+    }
+
+    pub(in crate::edits) fn validate(mut self, json: &str) -> Self {
+        self.rules.push(from_json(json).unwrap());
+        self
+    }
+
+    /// Understands `=A1` and one comparison with a number, such as `=A1>5`. A
+    /// blank cell counts as 0.
+    fn rule_value(
+        &self,
+        sheet_id: &SheetId,
+        formula: &Formula,
+        written_at: CellPos,
+        cell: &TriedCell<'_>,
+    ) -> RuleValue {
+        let references = self
+            .formula_references()
+            .references_from(formula, written_at);
+        let read = references[0].seen_from(cell.at).area().unwrap().first();
+        let read_place = place(sheet_id, read);
+        if self.not_loaded.contains(&read_place) {
+            return RuleValue::NotLoaded;
+        }
+
+        let held = match (&cell.value, self.cells.get(&read_place)) {
+            (CellInput::Number(number), _) if read == cell.at => Some(*number),
+            (CellInput::Blank, _) if read == cell.at => Some(0.0),
+            _ if read == cell.at => None,
+            (_, None) => Some(0.0),
+            (_, Some(text)) => number_in(text),
+        };
+        let Some(number) = held else {
+            return RuleValue::Other;
+        };
+
+        let compared = formula.as_str()[1..].split_once(['=', '>']);
+        let Some((_, bound)) = compared else {
+            return RuleValue::Number(number);
+        };
+        let is_equality = formula.as_str()[1..].contains('=');
+        let limit: f64 = bound.parse().unwrap();
+        if is_equality && number.to_bits() == limit.to_bits() || !is_equality && number > limit {
+            RuleValue::True
+        } else {
+            RuleValue::False
+        }
     }
 
     pub(in crate::edits) fn make(&mut self, step: CellStep) {
@@ -270,7 +327,65 @@ impl EditedWorkbook for Model {
     ) -> Vec<LockState> {
         cells_of(area)
             .map(|at| self.lock_state(sheet_id, lock, written_at, at))
-            .take(self.lock_answer_count_max)
+            .take(self.answer_count_max)
+            .collect()
+    }
+
+    fn validation_rules(&self, sheet_id: &SheetId) -> Vec<&ValidationRule> {
+        let is_here = sheet_id.as_str() == "s1";
+        self.rules.iter().filter(|_| is_here).collect()
+    }
+
+    fn rule_values(
+        &self,
+        sheet_id: &SheetId,
+        formula: &Formula,
+        written_at: CellPos,
+        cells: &[TriedCell<'_>],
+    ) -> Vec<RuleValue> {
+        let tried = cells.iter();
+        tried
+            .map(|cell| self.rule_value(sheet_id, formula, written_at, cell))
+            .take(self.answer_count_max)
+            .collect()
+    }
+
+    fn list_answers(
+        &self,
+        sheet_id: &SheetId,
+        source: &Formula,
+        written_at: CellPos,
+        cells: &[TriedCell<'_>],
+    ) -> Vec<RuleAnswer> {
+        let references = self
+            .formula_references()
+            .references_from(source, written_at);
+        let tried = cells.iter();
+
+        tried
+            .map(|cell| {
+                let list = references[0].seen_from(cell.at).area().unwrap();
+                let places: Vec<Place> = cells_of(list).map(|at| place(sheet_id, at)).collect();
+                let wanted = match &cell.value {
+                    CellInput::Number(number) => format!("Number({number:?})"),
+                    CellInput::Text(text) => format!("Text({text:?})"),
+                    CellInput::Bool(is_true) => format!("Bool({is_true})"),
+                    CellInput::Blank | CellInput::Formula(_) | CellInput::Error(_) => {
+                        unreachable!("a list isn't asked about {cell:?}")
+                    }
+                };
+
+                if places.iter().any(|one| self.not_loaded.contains(one)) {
+                    RuleAnswer::NotLoaded
+                } else if places
+                    .iter()
+                    .any(|one| self.cells.get(one) == Some(&wanted))
+                {
+                    RuleAnswer::Passes
+                } else {
+                    RuleAnswer::Fails
+                }
+            })
             .collect()
     }
 
