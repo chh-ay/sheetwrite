@@ -3,6 +3,7 @@
 //! Analysis ToolPak functions lift an array but refuse a range:
 //! `EDATE(C1:C2,1)` is one `#VALUE!`, `EDATE(+C1:C2,1)` runs twice.
 
+use std::borrow::Cow;
 use std::rc::Rc;
 
 use crate::calc::{value_args, ArrayLiteral, Ast, Func, Shape};
@@ -13,7 +14,7 @@ use crate::types::{FormulaError, FormulaResult, Value};
 use super::analysis::lambda::{call_produces_array, parameter_reference};
 use super::array::{ast_produces_array, call_shape, Shapes};
 use super::branches::branches_are_lifted;
-use super::matrix::{add_text_bytes, range_from_ast, EvalMatrix};
+use super::matrix::{add_text_bytes, count_cells_built, range_from_ast, EvalMatrix};
 use super::operators::Operand;
 use super::reference::is_runtime_reference;
 use super::shape::SizeBound;
@@ -109,6 +110,15 @@ impl ValueArgs {
     }
 }
 
+/// Steps one lifted call may take, so that `LARGE(list,SEQUENCE(1048576))`
+/// or `SEQUENCE(SEQUENCE(1048576))` ends in `#NUM!` instead of running for
+/// hours: one for each cell of the arrays every element reads, and
+/// [`BUILT_CELL_STEPS`] for each cell of the arrays the elements build. A
+/// VLOOKUP of 20,000 values in a computed table of 20,000 rows fits.
+const LIFT_STEP_LIMIT: usize = 1 << 30;
+/// Computing one array cell takes up to four times as long as reading one.
+const BUILT_CELL_STEPS: usize = 4;
+
 /// Whether a call of `func` with `args` is lifted: an argument that takes
 /// one value is an array. Most calls have no array argument, and this
 /// answers them inline in the shape check, from the arguments' own checks
@@ -184,6 +194,15 @@ struct LiftedCall<'a> {
     args: &'a [Ast],
     sheet: SheetHandle,
     depth: usize,
+}
+
+/// The arguments that the calls of all elements share.
+struct SharedArguments<'a> {
+    /// Every argument as written, except that the array of one that is not
+    /// lifted is computed.
+    arguments: Cow<'a, [Ast]>,
+    /// How many cells these arrays hold.
+    cells: usize,
 }
 
 impl CellStore {
@@ -299,13 +318,15 @@ impl CellStore {
             }
             operands.push(operand);
         }
+
+        let shared = self.shared_arguments(arguments, &operands, at, pass);
         if (rows, columns) == (1, 1)
             && arguments.iter().zip(&operands).all(|(argument, operand)| {
                 !matches!(operand, Some(Operand::Array(_)))
                     || self.gives_one_value(argument, at, pass)
             })
         {
-            let element = element_args(arguments, &operands, 0, 0);
+            let element = element_args(&shared.arguments, &operands, 0, 0);
             if returns_array(func, &element, pass.shapes(self.name_scope(sheet))) {
                 return self.eval_array_function(func, &element, at, pass);
             }
@@ -315,14 +336,74 @@ impl CellStore {
         let mut bytes = operand_bytes + cells * size_of::<Value>();
         let mut values = Vec::with_capacity(cells);
         let positions = (0..rows).flat_map(|row| (0..columns).map(move |column| (row, column)));
+        let mut steps = 0_usize;
         for (row, column) in positions {
-            let element = element_args(arguments, &operands, row, column);
-            let value = self.eval_ast(&Ast::call(func, element), sheet, pass, depth + 1);
+            let element = element_args(&shared.arguments, &operands, row, column);
+            let (value, built) = count_cells_built(|| {
+                self.eval_ast(&Ast::call(func, element), sheet, pass, depth + 1)
+            });
+
+            // A call that copies the shared arrays builds nothing new by it.
+            let computed = built.saturating_sub(shared.cells);
+            steps = steps
+                .saturating_add(shared.cells)
+                .saturating_add(computed.saturating_mul(BUILT_CELL_STEPS));
+            if steps > LIFT_STEP_LIMIT {
+                return Err(FormulaError::Num);
+            }
             add_text_bytes(&mut bytes, &value)?;
             values.push(value);
         }
 
         Ok(EvalMatrix::new(rows, columns, values))
+    }
+
+    fn shared_arguments<'a>(
+        &self,
+        arguments: &'a [Ast],
+        operands: &[Option<Operand>],
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> SharedArguments<'a> {
+        let mut shared = SharedArguments {
+            arguments: Cow::Borrowed(arguments),
+            cells: 0,
+        };
+        for (index, (argument, operand)) in arguments.iter().zip(operands).enumerate() {
+            if operand.is_some() {
+                continue;
+            }
+
+            if let Ast::Array(constant) = argument {
+                shared.cells += constant.values.len();
+                continue;
+            }
+
+            if let Some(matrix) = self.computed_array(argument, at, pass) {
+                shared.cells += matrix.values.len();
+                shared.arguments.to_mut()[index] = matrix.into_node();
+            }
+        }
+
+        shared
+    }
+
+    /// The array an argument computes, evaluated once instead of in the call
+    /// for each element. `None` for a value, a reference, and an array that
+    /// fails.
+    fn computed_array(
+        &self,
+        argument: &Ast,
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> Option<EvalMatrix> {
+        let shapes = pass.shapes(self.name_scope(at.sheet));
+        if !ast_produces_array(argument, shapes) || self.gives_reference(argument, at, pass) {
+            return None;
+        }
+
+        self.eval_dynamic_array(argument, at.sheet, pass, at.depth + 1)?
+            .ok()
     }
 
     /// The whole array of a function that [returns one](returns_array).
@@ -378,6 +459,7 @@ impl CellStore {
             }
             Ast::Neg(inner, _) | Ast::Pos(inner, _) | Ast::Percent(inner, _) => one(inner),
             Ast::Bin(_, left, right, _) | Ast::Cmp(_, left, right, _) => one(left) && one(right),
+            Ast::Chain(chain, _) => chain.operands().all(one),
             Ast::Func(
                 Func::Transpose
                 | Func::If

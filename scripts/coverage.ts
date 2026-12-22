@@ -59,6 +59,10 @@ const RUST_CRATES = [
     directory: "crates/queries",
   },
   {
+    name: "delimited",
+    directory: "crates/delimited",
+  },
+  {
     name: "xlsx",
     directory: "crates/xlsx",
   },

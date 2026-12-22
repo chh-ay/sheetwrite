@@ -55,11 +55,36 @@ const SUBTOTAL_CHOICES = choices(
   ),
 );
 
+const AGGREGATE_FUNCTIONS = [
+  "AVERAGE",
+  "COUNT",
+  "COUNTA",
+  "MAX",
+  "MIN",
+  "PRODUCT",
+  "STDEV.S",
+  "STDEV.P",
+  "SUM",
+  "VAR.S",
+  "VAR.P",
+  "MEDIAN",
+  "MODE.SNGL",
+  "LARGE",
+  "SMALL",
+  "PERCENTILE.INC",
+  "QUARTILE.INC",
+  "PERCENTILE.EXC",
+  "QUARTILE.EXC",
+];
+
 /**
  * Choices by function name and argument position. CELL lists only the
  * `info_type` values the engine reads.
  */
 export const ARGUMENT_CHOICES: Readonly<Record<string, Readonly<Record<number, Choices>>>> = {
+  AGGREGATE: {
+    0: choices(AGGREGATE_FUNCTIONS.map((name, index) => [String(index + 1), name] as const)),
+  },
   CELL: {
     0: choices([
       ['"address"', "Reference of the first cell in reference, as text"],

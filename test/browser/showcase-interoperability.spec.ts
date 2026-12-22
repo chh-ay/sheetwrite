@@ -70,7 +70,7 @@ function sheet_names(page: Page): Promise<string[] | undefined> {
 function imported_cell(page: Page, row: number, col: number): Promise<unknown> {
   return page.evaluate(
     ([at, column]) =>
-      window.__sheetwriteInteropGrid?.store.getCell({ sheet: "imported", row: at, col: column })
+      window.__sheetwriteInteropGrid?.store.getCell({ sheet: "sheet-1", row: at, col: column })
         .resolved,
     [row, col] as const,
   );
@@ -256,9 +256,8 @@ test("one run stops every hostile file and limit in the browser", async ({ page 
   await expect(page.getByTestId("interop-abort-report")).toContainText("AbortError");
   await expect(page.getByTestId("interop-cellcap-report")).toContainText("XlsxResourceError");
   await expect(page.getByTestId("interop-cellcap-report")).toContainText("maxCells");
-  await expect(page.getByTestId("interop-csvcap-report")).toContainText(
-    "DelimitedTextResourceError",
-  );
+  await expect(page.getByTestId("interop-csvcap-report")).toContainText("resource-limit");
+  await expect(page.getByTestId("interop-csvcap-report")).toContainText("maxCells");
   await expect(figure).toContainText(`${HOSTILE_TEST_IDS.length}`);
   await expect(figure).toContainText("attacks stopped in this run");
   await expect(page.getByTestId("interop-lab-security")).toContainText(
@@ -269,7 +268,7 @@ test("one run stops every hostile file and limit in the browser", async ({ page 
   expect(await fitsViewport(page)).toBe(true);
 });
 
-test("a chosen CSV file rebuilds the live workbench, and the 0.5.0 streamed CSV demo loads 200,000 sales records", async ({
+test("a chosen CSV file rebuilds the live workbench, and the CSV demo opens 200,000 sales records", async ({
   page,
 }) => {
   await boot_interop(page);
@@ -279,15 +278,15 @@ test("a chosen CSV file rebuilds the live workbench, and the 0.5.0 streamed CSV 
     buffer: Buffer.from("customer,units,revenue\nAlder Design,12,3400\nHarbor Studio,7,2050"),
   });
   await expect(page.getByTestId("interop-status")).toContainText("Loaded: quarter-sales.csv");
-  await expect(page.getByTestId("interop-file-report")).toContainText("6 stored cells");
-  await expect.poll(() => imported_cell(page, 0, 0)).toBe("Alder Design");
-  await expect.poll(() => imported_cell(page, 1, 2)).toBe(2050);
+  await expect(page.getByTestId("interop-file-report")).toContainText("9 stored cells");
+  await expect.poll(() => imported_cell(page, 1, 0)).toBe("Alder Design");
+  await expect.poll(() => imported_cell(page, 2, 2)).toBe(2050);
 
   await page.getByTestId("interop-bulk-import").click();
   await expect(page.getByTestId("interop-bulk-report")).toContainText("200,000 rows × 10 columns", {
     timeout: 30_000,
   });
-  await expect(page.getByTestId("interop-bulk-report")).toContainText(/\d+ ms CSV parse/u);
+  await expect(page.getByTestId("interop-bulk-report")).toContainText(/\d+ ms to open/u);
   await expect(page.getByTestId("interop-status")).toContainText("Loaded: Generated sales ledger", {
     timeout: 30_000,
   });
@@ -295,10 +294,10 @@ test("a chosen CSV file rebuilds the live workbench, and the 0.5.0 streamed CSV 
     const grid = window.__sheetwriteInteropGrid;
     if (!grid) throw new Error("The imported Grid is not available");
     return {
-      rows: grid.store.getWorkbook().sheets.find((sheet) => sheet.id === "imported")?.rowCount,
-      order: grid.store.getCell({ sheet: "imported", row: 199_999, col: 0 }).resolved,
-      net: grid.store.getCell({ sheet: "imported", row: 199_999, col: 9 }).resolved,
+      rows: grid.store.getWorkbook().sheets[0]?.rowCount,
+      order: grid.store.getCell({ sheet: "sheet-1", row: 200_000, col: 0 }).resolved,
+      net: grid.store.getCell({ sheet: "sheet-1", row: 200_000, col: 9 }).resolved,
     };
   });
-  expect(last_order).toEqual({ rows: 200_000, order: "OP-299999", net: 17_835 });
+  expect(last_order).toEqual({ rows: 200_001, order: "OP-299999", net: 17_835 });
 });

@@ -14,7 +14,6 @@
         "formula_slots",
         "sheet",
         "store",
-        "tables",
         "types"
       ],
       "derived": ["cells", "types"],
@@ -62,7 +61,7 @@
         "types",
         "window"
       ],
-      "tables": ["calc", "store", "types"],
+      "tables": ["calc", "types"],
       "transfer": ["types"],
       "types": ["calc", "cell_move", "eval", "formula_rewrite", "store"],
       "window": [

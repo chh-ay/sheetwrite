@@ -129,6 +129,10 @@ fn losses_list_the_formulas_a_move_back_cannot_restore() {
         store.move_losses(data, false, 3, 1, 5).cells(),
         [summary, 0, 0]
     );
+    assert_eq!(
+        store.move_losses(data, false, 3, 1, 2).cells(),
+        [summary, 0, 0]
+    );
 }
 
 #[test]

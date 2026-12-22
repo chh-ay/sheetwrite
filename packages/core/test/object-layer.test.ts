@@ -74,7 +74,7 @@ function mount_grid(options: Partial<GridOptions> = {}, workbook = makeWorkbook(
   Object.defineProperty(host, "clientWidth", { value: 800, configurable: true });
   Object.defineProperty(host, "clientHeight", { value: 400, configurable: true });
   document.body.appendChild(host);
-  const grid = new GridImpl(host, { workbook, config: { tabs: false }, ...options });
+  const grid = new GridImpl(host, { config: { tabs: false }, ...options, workbook });
   hosts.set(grid, host);
   return grid;
 }

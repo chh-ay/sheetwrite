@@ -33,6 +33,7 @@ import type { CellAddress, Range, Selection } from "../types/coordinates.js";
 import type { CellInputSnapshot, Grid } from "../types/grid.js";
 import { definedRange, type NamedRangeDefinition } from "./defined-range.js";
 import { commitCellInput } from "./grid-binding.js";
+import { nameBoxDivider } from "./name-box-divider.js";
 import type { NameList } from "./name-list.js";
 
 /** A mounted shell piece: its root element plus an idempotent teardown. */
@@ -294,6 +295,10 @@ function grid_focus(grid: Grid, focus_grid: (() => void) | undefined): () => voi
  * Its arrow, or Alt+Down, lists the defined names and tables; choosing one
  * goes to it, also on another sheet.
  *
+ * The three dots after it change its width, by dragging or with the arrow
+ * keys. The width stays until the page closes, also for name boxes made
+ * later. A touch screen has no dots.
+ *
  * @param host - Element the name box is appended to.
  * @param grid - The grid the name box reads and selects in.
  * @param options - The accessible label, and how to return focus to the grid.
@@ -329,6 +334,7 @@ export function createNameBox(
   );
 
   const box = h("div", "sheetwrite-field sheetwrite-name-box", input, arrow);
+  box.append(nameBoxDivider(box));
 
   let committed = "";
   let dirty = false;

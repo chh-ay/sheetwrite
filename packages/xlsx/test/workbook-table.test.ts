@@ -21,6 +21,7 @@ import {
   range,
   sheet,
   sheetAt,
+  valuesOf,
   withoutSidecar,
 } from "./workbook-fixtures.js";
 
@@ -352,6 +353,48 @@ describe("native XLSX workbook tables", () => {
       expect(warnings.map(({ code }): string => code)).toEqual([...expected_warnings]);
     },
   );
+
+  it("writes the table references of a table as Excel saves them, and reads them back as it shows them", async () => {
+    const name = "Price [net]";
+    const cells = [
+      ["Qty", name, formula("=SUM(T)")],
+      [2, 5, formula("=T[@Qty]*T[@[Price '[net']]]")],
+      [3, formula("=[@Qty]*2"), formula("=SUM(T[[#Data],[Qty]:[Price '[net']]])")],
+      ["Total", formula("=SUBTOTAL(109,[Price '[net']])")],
+    ];
+    const source = book([
+      sheet("s", "Data", cells, {
+        tables: [
+          {
+            id: "t",
+            name: "T",
+            range: range("s", 0, 0, 3, 1),
+            columns: [
+              { id: "q", name: "Qty" },
+              { id: "p", name },
+            ],
+            headerRow: true,
+            totalsRow: true,
+          },
+        ],
+      }),
+    ]);
+    const bytes = await backend.toXlsxWorkbook(source);
+    const worksheet_xml = partText(bytes, "xl/worksheets/sheet1.xml");
+    expect([...worksheet_xml.matchAll(/<f[^>]*>(.*?)<\/f>/gsu)].map((match) => match[1])).toEqual([
+      "SUM(T[])",
+      "T[[#This Row],[Qty]]*T[[#This Row],[Price &apos;[net&apos;]]]",
+      "T[[#This Row],[Qty]]*2",
+      "SUM(T[[#Data],[Qty]:[Price &apos;[net&apos;]]])",
+      "SUBTOTAL(109,T[Price &apos;[net&apos;]])",
+    ]);
+    expect(partText(bytes, TABLE_PART)).toContain(' name="Price [net]" totalsRowFunction="sum"');
+    const again = await backend.fromXlsxWorkbook(withoutSidecar(bytes));
+    expect(sheetAt(again).tables?.[0]?.columns[1]?.name).toBe(name);
+    expect(valuesOf(again).filter(({ kind }) => kind === "formula")).toEqual(
+      cells.flat().filter((cell) => typeof cell === "object"),
+    );
+  });
 
   it("keeps a line break in a header, which Excel compares with the header cell", async () => {
     const name = "Unit\nprice";

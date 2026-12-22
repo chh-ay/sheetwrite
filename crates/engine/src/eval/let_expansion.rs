@@ -1,11 +1,10 @@
 //! LET expansion: a LET call written out as one expression tree whose
 //! binding uses carry the slot their value is kept in.
 
-use crate::calc::{Ast, Func};
+use crate::calc::{Ast, Func, LAMBDA_CALL};
 use crate::store::CellStore;
 use crate::types::{FormulaError, FormulaResult, Value};
 
-use super::analysis;
 use super::lift::literal;
 use super::matrix::range_from_ast;
 use super::{EvalAt, EvalPass, LET_BINDING_LIMIT, LET_EXPANDED_NODE_LIMIT};
@@ -237,7 +236,7 @@ impl ValueWriter {
 
                 if let Some(callee) = named_lambda {
                     let arguments = std::mem::take(&mut call.args);
-                    call.name = analysis::lambda::CALL.into();
+                    call.name = LAMBDA_CALL.into();
                     call.args = std::iter::once(callee).chain(arguments).collect();
                 }
                 Ok(())
@@ -316,6 +315,7 @@ fn used_let_name(ast: &Ast) -> Option<&str> {
         | Ast::Neg(..)
         | Ast::Pos(..)
         | Ast::Percent(..)
+        | Ast::Chain(..)
         | Ast::LetSlot { .. }
         | Ast::Array { .. }
         | Ast::Parameter { .. }
@@ -443,7 +443,7 @@ impl<'a> LetExpansion<'a> {
         let mut invocation = vec![self.expand_binding(binding, lambdas)?];
         invocation.extend(self.expand_list(arguments, lambdas)?);
         Ok(Ast::UnknownFunc(Box::new(crate::calc::UnknownCall {
-            name: analysis::lambda::CALL.into(),
+            name: LAMBDA_CALL.into(),
             args: invocation.into(),
         })))
     }
@@ -495,6 +495,7 @@ impl<'a> LetExpansion<'a> {
             Ast::Neg(inner, _) => Ast::neg(Box::new(self.expand_node(inner, lambdas)?)),
             Ast::Pos(inner, _) => Ast::pos(Box::new(self.expand_node(inner, lambdas)?)),
             Ast::Percent(inner, _) => Ast::percent(Box::new(self.expand_node(inner, lambdas)?)),
+            Ast::Chain(chain, _) => chain.try_map(|operand| self.expand_node(operand, lambdas))?,
             other => other.clone(),
         })
     }
@@ -545,6 +546,7 @@ fn shift_parameters(ast: &mut Ast, by: u16) {
             | Ast::Neg(..)
             | Ast::Pos(..)
             | Ast::Percent(..)
+            | Ast::Chain(..)
             | Ast::LetName { .. }
             | Ast::Array(_) => {
                 ast.fold_children_mut(&mut |child| {
