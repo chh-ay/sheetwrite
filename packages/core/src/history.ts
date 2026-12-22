@@ -1,4 +1,3 @@
-import { sliceBlock } from "./atomic-batch.js";
 import {
   type AxisChange,
   type AxisResize,
@@ -22,15 +21,24 @@ import {
 } from "./history-formulas.js";
 import { type PeerItems, withoutItemsOfPeer, withoutMovedItems } from "./history-items.js";
 import { editedCells, isAxisEdit, movedBlock, movedCellBounds } from "./operation-facts.js";
+import { areasAfter, movesAreas, withArea } from "./others-cells.js";
 import { pivotAxisPlan, pivotSpanAfterMove, rebasePivot } from "./pivot.js";
-import { cellCount, piecesAfterChange, type RangePiece, wholeRange } from "./range-pieces.js";
+import {
+  blockPiece,
+  cellCount,
+  columnCount,
+  operationPieces,
+  piecesAfterChange,
+  type RangePiece,
+  wholeRange,
+} from "./range-pieces.js";
 import { decodeRestoreBlock } from "./restore-block.js";
 import { rowOrderAfter } from "./row-order.js";
 import type { MoveCellsOperation } from "./store/move-cells.js";
 import { normalizedRange } from "./store/ranges.js";
 import type { TransactionPreparation } from "./transaction-preparation.js";
 import type { CellAddress, Range, SheetId } from "./types/coordinates.js";
-import type { CommitReason, DocumentOp, SnapshotCell } from "./types/document.js";
+import type { CommitReason, DocumentOp } from "./types/document.js";
 import type { PivotDefinition } from "./types/pivot.js";
 
 export type HistoryPart =
@@ -63,6 +71,10 @@ interface UndoEntry {
   given_up?: boolean;
   /** A peer edited the document since `undo` and `redo` were read from it. */
   others_wrote?: boolean;
+  /** The cells where peers wrote since, on the sheet that the step applies to next. */
+  others_cells?: readonly Range[];
+  /** Why the last undo of the step was refused. */
+  refusal?: string;
 }
 
 /** An entry undo or redo applies: the parts to apply and the step's name. */
@@ -74,6 +86,12 @@ export interface HistoryStep {
   readonly givenUp?: boolean;
   /** A peer edited since: see {@link UndoManager.replaceOpposite}. */
   readonly othersWrote?: boolean | undefined;
+  /** See {@link spareOthersCells}. */
+  readonly othersCells?: readonly Range[] | undefined;
+  /** How many cells it left alone, because someone else has written them since. */
+  readonly spared?: number;
+  /** Why the last undo of the step was refused. */
+  readonly refusal?: string | undefined;
 }
 
 /** Excel's undo-list names for the commits that say what they did. */
@@ -383,6 +401,12 @@ export class UndoManager {
     for (let index = entries.length - 1; index >= 0 && change.edits.length > 0; index--) {
       const entry = entries[index];
       if (!entry) continue;
+      if (entry.others_cells) {
+        const { edits } = change;
+        entry.others_cells = entry.others_cells.flatMap((area) =>
+          pieces_after([wholeRange(area)], edits).map(({ range }) => range),
+        );
+      }
       const size = entry_size(entry);
       const passed = rebase(entry, change);
       if (!passed) {
@@ -524,6 +548,8 @@ export class UndoManager {
       name: entry.name,
       shortened: entry.shortened === true,
       othersWrote: entry.others_wrote,
+      othersCells: entry.others_cells,
+      refusal: entry.refusal,
     };
   }
 
@@ -531,6 +557,55 @@ export class UndoManager {
   restoreUndo(): void {
     const entry = this.redo_stack.pop();
     if (entry) this.push_undo(entry);
+  }
+
+  /**
+   * Someone else wrote these cells. Each step keeps them where they are on the
+   * sheet that it applies to, so they go back from step to step.
+   */
+  keepOthersCells(written: readonly Range[]): void {
+    for (const entries of [this.undo_stack, this.redo_stack]) {
+      let areas = written;
+
+      for (const entry of [...entries].reverse()) {
+        if (areas.length === 0) break;
+        entry.others_cells = areas.reduce(withArea, entry.others_cells ?? []);
+
+        const parts =
+          entries === this.undo_stack
+            ? entry.undo
+            : [{ kind: "patches" as const, patches: entry.redo }];
+        for (const part of parts) {
+          if (part.kind === "patches") {
+            areas = moving_operations(part.patches).reduce(areasAfter, areas);
+          }
+        }
+      }
+    }
+  }
+
+  /** The step that undo or redo just applied left out what others wrote, for good. */
+  spare(direction: "undo" | "redo", action: HistoryAction): void {
+    if (direction === "undo") {
+      const entry = this.redo_stack.at(-1);
+      if (!entry) return;
+      entry.undo = action;
+      if (action.length === 0) entry.redo = [];
+      return;
+    }
+
+    const entry = this.pop_undo();
+    if (!entry) return;
+    const redo = materializeHistoryAction(action);
+    if (redo.length === 0) dispose_entry(entry);
+    this.push_undo({ ...entry, redo, undo: redo.length === 0 ? [] : entry.undo });
+  }
+
+  /** Undo of the step was refused; it stays on the undo stack, with the reason. */
+  refuseUndo(reason: string): void {
+    this.restoreUndo();
+    const entry = this.undo_stack.at(-1);
+    if (entry) entry.refusal = reason;
   }
 
   /** Someone else's edit applied. */
@@ -549,6 +624,7 @@ export class UndoManager {
       if (entry) {
         entry.redo = materializeHistoryAction(opposite);
         delete entry.others_wrote;
+        delete entry.others_cells;
       }
       dispose_parts(opposite);
       return;
@@ -557,7 +633,8 @@ export class UndoManager {
     const entry = this.pop_undo();
     if (!entry) return;
     dispose_entry(entry);
-    this.push_undo({ ...entry, undo: opposite, others_wrote: false });
+    const { others_wrote: _wrote, others_cells: _cells, ...own } = entry;
+    this.push_undo({ ...own, undo: opposite });
   }
 
   /** Whether the step taken last from the undo stack put cells in other places. */
@@ -596,6 +673,8 @@ export class UndoManager {
       name: entry.name,
       shortened: entry.shortened === true,
       othersWrote: entry.others_wrote,
+      othersCells: entry.others_cells,
+      refusal: entry.refusal,
     };
   }
 
@@ -757,6 +836,18 @@ function moves_cells(operation: DocumentOp): boolean {
     operation.op === "removeSheet" ||
     operation.op === "renameSheet"
   );
+}
+
+/** The operations of a list that move cells, looked up again with every edit of someone else. */
+const moving = new WeakMap<readonly DocumentOp[], readonly DocumentOp[]>();
+
+function moving_operations(patches: readonly DocumentOp[]): readonly DocumentOp[] {
+  let found = moving.get(patches);
+  if (!found) {
+    found = patches.filter(movesAreas);
+    moving.set(patches, found);
+  }
+  return found;
 }
 
 function dispose_parts(action: HistoryAction): void {

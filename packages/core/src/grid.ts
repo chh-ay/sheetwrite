@@ -3095,7 +3095,7 @@ export class GridImpl implements Grid {
    */
   private show_history_step(
     patches: readonly DocumentOp[],
-    { direction, name, shortened }: ReportedStep,
+    { direction, name, shortened, spared }: ReportedStep,
   ): void {
     const sheet = this.active_sheet;
     const flash: Range[] = [];
@@ -3124,7 +3124,7 @@ export class GridImpl implements Grid {
         ? null
         : { sheet, start: { row: top, col: left }, end: { row: bottom, col: right } };
     for (const fn of this.listeners["history-step"]) {
-      fn({ direction, step: name, range, shortened });
+      fn({ direction, step: name, range, shortened, spared });
     }
   }
 

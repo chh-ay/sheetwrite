@@ -1,5 +1,6 @@
 //! Formulas as text: checking, colouring, rewriting and converting them for Excel files.
 
+use sheetwrite_base::{Area, CellPos, Col, Row};
 use wasm_bindgen::prelude::*;
 
 use crate::cell_store::CellStore;
@@ -83,6 +84,52 @@ pub fn range_after_cell_move(
     shift: bool,
 ) -> Option<Vec<u32>> {
     sheetwrite_engine::range_after_cell_move(range, block, shift)
+}
+
+/// The cells of a range outside other ranges of the same sheet: what undo
+/// still writes of a range when someone else has written in it since.
+#[wasm_bindgen(
+    js_name = rangeWithout,
+    return_description = "First row, first column, last row and last column of each part that is left, one after the other."
+)]
+#[must_use]
+pub fn range_without(
+    #[wasm_bindgen(param_description = "First row, first column, last row and last column.")]
+    range: &[u32],
+    #[wasm_bindgen(param_description = "The same four numbers for each range to leave out.")]
+    holes: &[u32],
+) -> Vec<u32> {
+    let mut left = areas_of(range);
+    for hole in areas_of(holes) {
+        left = left
+            .into_iter()
+            .flat_map(|area| area.without(hole))
+            .collect();
+    }
+
+    left.into_iter()
+        .flat_map(|area| [area.first(), area.last()])
+        .flat_map(|cell| [cell.row.index(), cell.col.index()])
+        .collect()
+}
+
+fn areas_of(corners: &[u32]) -> Vec<Area> {
+    let cell = |row, col| {
+        Some(CellPos {
+            row: Row::new(row)?,
+            col: Col::new(col)?,
+        })
+    };
+
+    corners
+        .chunks_exact(4)
+        .filter_map(|corner| {
+            let &[top, left, bottom, right] = corner else {
+                return None;
+            };
+            Some(Area::new(cell(top, left)?, cell(bottom, right)?))
+        })
+        .collect()
 }
 
 /// Follow edits of one sheet in every reference to that sheet, as the
