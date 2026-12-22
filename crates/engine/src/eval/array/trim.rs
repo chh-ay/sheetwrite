@@ -3,17 +3,21 @@
 
 use std::ops::Range;
 
-use crate::calc::Ast;
+use crate::calc::{Ast, Func};
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{CellRange, FormulaError, FormulaResult, Value};
 
+use super::super::argument::ReferenceCall;
 use super::super::lookup::integer_arg;
 use super::super::matrix::{optional_ast, EvalMatrix};
 use super::super::value::number_from_value;
 use super::super::{EvalAt, EvalPass};
 use super::{transformed_axis_bound, transformed_axis_start};
+
+/// The rows or columns kept, as indexes.
+type Span = Range<usize>;
 
 /// TRIMRANGE trim mode bits; [`CellStore::eval_trim_range`] gives the modes.
 const TRIM_LEADING: u8 = 1;
@@ -39,7 +43,8 @@ impl CellStore {
         }
 
         let source = self.eval_array_matrix_arg(&arguments[0], sheet, pass, depth + 1)?;
-        let (rows, columns) = self.trimmed_axes(arguments, &source, sheet, pass, depth)?;
+        let (rows, columns) =
+            self.trimmed_axes(arguments, &source, EvalAt::new(sheet, depth), pass)?;
         let mut values = Vec::new();
 
         values.try_reserve_exact((rows.end - rows.start) * (columns.end - columns.start))?;
@@ -71,7 +76,7 @@ impl CellStore {
             return Err(FormulaError::Value);
         }
         let cells = self.eval_range_matrix(source, pass, at.depth + 1)?;
-        let (rows, columns) = self.trimmed_axes(arguments, &cells, at.sheet, pass, at.depth)?;
+        let (rows, columns) = self.trimmed_axes(arguments, &cells, at, pass)?;
         Ok(CellRange::new(
             source.sheet,
             source.row_start + u32_from_usize(rows.start),
@@ -102,12 +107,11 @@ impl CellStore {
         &self,
         arguments: &[Ast],
         source: &EvalMatrix,
-        sheet: SheetHandle,
+        at: EvalAt,
         pass: &mut EvalPass<'_>,
-        depth: usize,
-    ) -> FormulaResult<(Range<usize>, Range<usize>)> {
-        let trim_rows = self.trim_mode(optional_ast(arguments, 1), sheet, pass, depth)?;
-        let trim_cols = self.trim_mode(optional_ast(arguments, 2), sheet, pass, depth)?;
+    ) -> FormulaResult<(Span, Span)> {
+        let trim_rows = self.trim_mode(optional_ast(arguments, 1), at, pass)?;
+        let trim_cols = self.trim_mode(optional_ast(arguments, 2), at, pass)?;
         let filled = |row: usize, column: usize| {
             !matches!(source.get(row, column), Some(Value::Blank) | None)
         };
@@ -133,14 +137,14 @@ impl CellStore {
     fn trim_mode(
         &self,
         mode_arg: Option<&Ast>,
-        sheet: SheetHandle,
+        at: EvalAt,
         pass: &mut EvalPass<'_>,
-        depth: usize,
     ) -> Result<u8, FormulaError> {
         let Some(argument) = mode_arg else {
             return Ok(TRIM_BOTH);
         };
-        let mode = number_from_value(&self.eval_ast(argument, sheet, pass, depth + 1))?.trunc();
+        let mode =
+            number_from_value(&self.eval_ast(argument, at.sheet, pass, at.depth + 1))?.trunc();
 
         if !(0.0..=f64::from(TRIM_BOTH)).contains(&mode) {
             return Err(FormulaError::Value);
@@ -149,16 +153,19 @@ impl CellStore {
         Ok(mode as u8)
     }
 
-    /// The part of `source` that TAKE keeps, or DROP with `drop`, which stays
-    /// a reference as in Excel.
+    /// The part of `source` that `call`, a TAKE or a DROP, keeps. It stays a
+    /// reference as in Excel.
     pub(in crate::eval) fn cut_reference(
         &self,
-        arguments: &[Ast],
+        call: ReferenceCall<'_>,
         source: CellRange,
-        drop: bool,
         at: EvalAt,
         pass: &mut EvalPass<'_>,
     ) -> FormulaResult<CellRange> {
+        let ReferenceCall {
+            func, arguments, ..
+        } = call;
+        let drop = func == Func::Drop;
         if !(2..=3).contains(&arguments.len()) {
             return Err(FormulaError::Value);
         }
@@ -195,12 +202,7 @@ impl CellStore {
 }
 
 /// The rows or columns that TRIMRANGE keeps, as a range of indexes.
-const fn trimmed_span(
-    length: usize,
-    first_filled: usize,
-    last_filled: usize,
-    mode: u8,
-) -> Range<usize> {
+const fn trimmed_span(length: usize, first_filled: usize, last_filled: usize, mode: u8) -> Span {
     let start = if mode & TRIM_LEADING != 0 {
         first_filled
     } else {

@@ -5,7 +5,7 @@ use crate::calc::{Ast, Func};
 use crate::row_visibility::SkippedRows;
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
-use crate::types::{EvalResult, FormulaError, Value};
+use crate::types::{CellRange, EvalResult, FormulaError, Value};
 
 use super::super::argument::{Argument, Reference};
 use super::super::functions::{apply_func, FuncAccumulator};
@@ -208,33 +208,38 @@ fn push_reference(
     context: &mut Context<'_, '_>,
     values: &mut FuncAccumulator,
 ) -> Result<(), FormulaError> {
-    let store = context.store;
     let mut count = 0;
     for &area in reference.areas() {
-        let view = RangeView::new(store, area, context.depth + 1)?;
-        let (rows, columns) = view.shape();
-        values.reserve(rows * columns)?;
-        count += rows * columns;
-
-        let data = view.data;
-        let mut hidden = options.skipped.hidden_rows(data);
-        for (row, sheet_row) in (0..rows).zip(area.row_start..) {
-            let is_hidden = hidden.skips(sheet_row);
-            for (column, sheet_column) in (0..columns).zip(area.col_start..) {
-                let is_skipped = is_hidden
-                    || options.skipped.skips_cell(
-                        data,
-                        sheet_row,
-                        sheet_column,
-                        &store.formula_slots,
-                    );
-                values.push_range(if is_skipped {
-                    Value::Blank
-                } else {
-                    options.kept(view.cell(row, column, context.pass))
-                })?;
-            }
-        }
+        count += push_area(area, options, context, values)?;
     }
     values.finish_arg_with_missing(count, 1, false)
+}
+
+/// The cells of `area`, and how many they are.
+fn push_area(
+    area: CellRange,
+    options: &Options,
+    context: &mut Context<'_, '_>,
+    values: &mut FuncAccumulator,
+) -> Result<usize, FormulaError> {
+    let store = context.store;
+    let view = RangeView::new(store, area, context.depth + 1)?;
+    let (rows, columns) = view.shape();
+    values.reserve(rows * columns)?;
+
+    let Options { skipped, .. } = options;
+    let mut hidden = skipped.hidden_rows(view.data);
+    for (row, sheet_row) in (0..rows).zip(area.row_start..) {
+        let is_hidden = hidden.skips(sheet_row);
+        for (column, sheet_column) in (0..columns).zip(area.col_start..) {
+            let is_skipped = is_hidden
+                || skipped.skips_cell(view.data, sheet_row, sheet_column, &store.formula_slots);
+            values.push_range(if is_skipped {
+                Value::Blank
+            } else {
+                options.kept(view.cell(row, column, context.pass))
+            })?;
+        }
+    }
+    Ok(rows * columns)
 }

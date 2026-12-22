@@ -95,6 +95,14 @@ impl Argument {
     }
 }
 
+/// A call that can return a reference, and its parts.
+#[derive(Clone, Copy)]
+pub(super) struct ReferenceCall<'a> {
+    node: &'a Ast,
+    pub(super) func: Func,
+    pub(super) arguments: &'a [Ast],
+}
+
 /// The argument whose cells a call of `func` returns some of, when that
 /// argument is a reference.
 #[expect(
@@ -193,11 +201,8 @@ impl CellStore {
         Argument::Value(self.eval_ast(argument, sheet, pass, depth))
     }
 
-    /// [`Self::eval_argument`] of a node that [`can_be_reference`].
-    #[expect(
-        clippy::wildcard_enum_match_arm,
-        reason = "every other node is a written reference, which `eval_argument` resolves first, or a value"
-    )]
+    /// [`Self::eval_argument`] of a node that [`can_be_reference`]. A written
+    /// reference doesn't reach it.
     fn eval_returned_reference(
         &self,
         argument: &Ast,
@@ -235,10 +240,15 @@ impl CellStore {
                 &mut |body, inner, pass| self.eval_argument(body, inner, pass),
             ),
             Ast::Func(func, arguments, _) => {
-                if source_argument(*func).is_some() {
-                    return self.eval_selection(argument, at, pass);
+                let call = ReferenceCall {
+                    node: argument,
+                    func: *func,
+                    arguments,
+                };
+                match source_argument(*func).and_then(|source| arguments.get(source)) {
+                    Some(source) => self.eval_selection(call, source, at, pass),
+                    None => self.eval_reference_call(call, at, pass),
                 }
-                self.eval_reference_call(argument, *func, arguments, at, pass)
             }
             _ => self.eval_computed(argument, at, pass),
         }
@@ -252,12 +262,15 @@ impl CellStore {
     )]
     fn eval_reference_call(
         &self,
-        call: &Ast,
-        func: Func,
-        arguments: &[Ast],
+        call: ReferenceCall<'_>,
         at: EvalAt,
         pass: &mut EvalPass<'_>,
     ) -> Argument {
+        let ReferenceCall {
+            node,
+            func,
+            arguments,
+        } = call;
         match func {
             runtime if is_runtime_reference(runtime) => {
                 Argument::range(self.runtime_range(runtime, arguments, at.deeper(), pass))
@@ -285,7 +298,7 @@ impl CellStore {
                 Ok(ExpandedLet { ast, .. })
                     if !can_be_reference(&ast, self.name_scope(at.sheet)) =>
                 {
-                    self.eval_computed(call, at, pass)
+                    self.eval_computed(node, at, pass)
                 }
                 Ok(ExpandedLet { ast, slots }) => {
                     let enclosing = pass.results.let_frame_mut().open_expanded(slots);
@@ -300,7 +313,7 @@ impl CellStore {
                 Some(Ok(Ast::Missing)) => Argument::Value(Value::Number(0.0)),
                 Some(Ok(returned)) => self.eval_argument(returned, at.deeper(), pass),
                 Some(Err(value)) => Argument::Value(value),
-                None => self.eval_computed(call, at, pass),
+                None => self.eval_computed(node, at, pass),
             },
         }
     }
@@ -324,48 +337,52 @@ impl CellStore {
     }
 
     /// INDEX, TAKE, DROP, TRIMRANGE or XLOOKUP, which returns part of its
-    /// source argument: a reference when that is one, else values. The
+    /// argument `source`: a reference when that is one, else values. The
     /// source is evaluated once, and the call reads what it gave.
-    fn eval_selection(&self, call: &Ast, at: EvalAt, pass: &mut EvalPass<'_>) -> Argument {
-        let Ast::Func(func, arguments, _) = call else {
-            return self.eval_computed(call, at, pass);
-        };
-        let Some(source) = source_argument(*func) else {
-            return self.eval_computed(call, at, pass);
-        };
-        let Some(written) = arguments.get(source) else {
-            return self.eval_computed(call, at, pass);
-        };
-
-        if let Some(range) = range_from_ast(written, self.name_scope(at.sheet)) {
-            return self.selected_reference(*func, arguments, Reference::Range(range), at, pass);
-        }
-        let evaluated = match self.eval_argument(written, at.deeper(), pass) {
+    fn eval_selection(
+        &self,
+        call: ReferenceCall<'_>,
+        source: &Ast,
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> Argument {
+        let evaluated = match self.eval_argument(source, at.deeper(), pass) {
             Argument::Reference(reference) => {
-                return self.selected_reference(*func, arguments, reference, at, pass);
+                return self.selected_reference(call, reference, at, pass);
             }
             // `DROP(INDEX(A1:A3,9),1)` is INDEX's #REF!.
             Argument::Value(Value::Error(error)) => return Argument::error(error),
-            evaluated => evaluated,
+            evaluated @ (Argument::Array(_) | Argument::Value(_)) => evaluated.into_node(),
         };
-        let mut resolved = arguments.clone();
-        resolved[source] = evaluated.into_node();
-        self.eval_computed(&Ast::call(*func, resolved), at, pass)
+        let resolved = call
+            .arguments
+            .iter()
+            .map(|argument| {
+                if std::ptr::eq(argument, source) {
+                    evaluated.clone()
+                } else {
+                    argument.clone()
+                }
+            })
+            .collect();
+        self.eval_computed(&Ast::call(call.func, resolved), at, pass)
     }
 
-    /// The part of `source` that a call of `func` returns.
+    /// The part of `source` that `call` returns.
     #[expect(
         clippy::wildcard_enum_match_arm,
         reason = "`source_argument` lists the functions that reach here"
     )]
     fn selected_reference(
         &self,
-        func: Func,
-        arguments: &[Ast],
+        call: ReferenceCall<'_>,
         source: Reference,
         at: EvalAt,
         pass: &mut EvalPass<'_>,
     ) -> Argument {
+        let ReferenceCall {
+            func, arguments, ..
+        } = call;
         if func == Func::Index {
             return Argument::range(self.index_reference(arguments, &source, at, pass));
         }
@@ -375,9 +392,7 @@ impl CellStore {
         match func {
             Func::XLookup => self.xlookup_reference(arguments, range, at, pass),
             Func::TrimRange => Argument::range(self.trim_reference(arguments, range, at, pass)),
-            _ => {
-                Argument::range(self.cut_reference(arguments, range, func == Func::Drop, at, pass))
-            }
+            _ => Argument::range(self.cut_reference(call, range, at, pass)),
         }
     }
 }
