@@ -1,0 +1,99 @@
+use std::collections::BTreeMap;
+
+use super::names::{folded, NamesInUse};
+use super::{other_than_changed, workbook_key};
+use crate::object::{DocumentObject, ObjectType};
+use crate::object_change::ObjectChanges;
+use crate::object_id::{ObjectId, ObjectKey, ObjectScope};
+use crate::object_refusal::ObjectRefusal;
+use crate::objects::Objects;
+use crate::saved_query::SavedQuery;
+
+const COUNT_MAX: usize = 1_024;
+
+pub(crate) fn check(objects: &Objects, changed: &ObjectChanges) -> Result<(), ObjectRefusal> {
+    let is_concerned = changed
+        .iter()
+        .any(|(key, _)| key.object_type == ObjectType::SavedQuery);
+    if !is_concerned {
+        return Ok(());
+    }
+
+    let queries: Vec<(&SavedQuery, ObjectKey)> = objects
+        .iter(&ObjectScope::Workbook, ObjectType::SavedQuery)
+        .filter_map(|object| match object {
+            DocumentObject::SavedQuery(query) => Some((query, workbook_key(object))),
+            _ => None,
+        })
+        .collect();
+    if queries.len() > COUNT_MAX {
+        return Err(ObjectRefusal::TooMany(ObjectType::SavedQuery));
+    }
+
+    let mut names = NamesInUse::new(changed);
+    let mut output_tables = BTreeMap::new();
+    for (query, key) in &queries {
+        names.add(folded(query.name.as_str()), key.clone())?;
+
+        let Some(output) = &query.output else {
+            continue;
+        };
+
+        if let Some(other) = output_tables.insert(&output.table_id, key.clone()) {
+            return Err(ObjectRefusal::OutputTableTaken(other_than_changed(
+                changed,
+                other,
+                key.clone(),
+            )));
+        }
+    }
+
+    check_joins(&queries)
+}
+
+/// Every query can run once all queries it joins have run.
+fn check_joins(queries: &[(&SavedQuery, ObjectKey)]) -> Result<(), ObjectRefusal> {
+    let mut unmet_joins: BTreeMap<&ObjectId, usize> =
+        queries.iter().map(|(query, _)| (&query.id, 0)).collect();
+    let mut joined_by: BTreeMap<&ObjectId, Vec<&ObjectId>> = BTreeMap::new();
+
+    for (query, key) in queries {
+        for joined in query.joined_query_ids() {
+            if !unmet_joins.contains_key(joined) {
+                return Err(ObjectRefusal::JoinsMissingQuery {
+                    query: key.clone(),
+                    missing_id: joined.clone(),
+                });
+            }
+
+            joined_by.entry(joined).or_default().push(&query.id);
+            *unmet_joins.entry(&query.id).or_default() += 1;
+        }
+    }
+
+    let mut ready: Vec<&ObjectId> = unmet_joins
+        .iter()
+        .filter_map(|(id, count)| (*count == 0).then_some(*id))
+        .collect();
+    while let Some(id) = ready.pop() {
+        unmet_joins.remove(id);
+        for reader in joined_by.remove(id).unwrap_or_default() {
+            if let Some(count) = unmet_joins.get_mut(reader) {
+                *count -= 1;
+                if *count == 0 {
+                    ready.push(reader);
+                }
+            }
+        }
+    }
+
+    let waits_forever = queries
+        .iter()
+        .find(|(query, _)| unmet_joins.contains_key(&query.id));
+    waits_forever.map_or(Ok(()), |(_, key)| {
+        Err(ObjectRefusal::JoinsItself(key.clone()))
+    })
+}
+
+#[cfg(test)]
+mod tests;
