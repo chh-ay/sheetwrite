@@ -1,5 +1,5 @@
 {
-  "reason": "First load and primary: CI's sizes of develop at c5cc8fb42 (first load 479,100 B, primary 465,305 B), plus the growth of the merge batch with #2179, #2180, #2181 and #2189, measured on one machine before and after it (first load 4,215 B, primary 4,178 B), plus the fixed headroom of 2,048 B that pull requests share. Most of that growth is lookups and positions that follow Excel for lists: #2181 about 3,450 B, #2179 about 1,700 B; #2180 gives some back. The xlsx budget is its 15,883 B with #2137, for the spelling of table references and the reading of old-style array constants, plus the headroom. The other budgets are those of #2136. A pull request doesn't edit this file; after each merge batch that used headroom, one pull request resets every budget and rewrites this reason.",
+  "reason": "First load and primary: CI's sizes of develop at c5cc8fb42 (first load 479,100 B, primary 465,305 B), plus the growth of the merge batch with #2179, #2180, #2181 and #2189, measured on one machine before and after it (first load 4,215 B, primary 4,178 B), plus the fixed headroom of 2,048 B that pull requests share. Most of that growth is lookups and positions that follow Excel for lists: #2181 about 3,450 B, #2179 about 1,700 B; #2180 gives some back. The xlsx budget is its 15,883 B with #2137, for the spelling of table references and the reading of old-style array constants, plus the headroom. The csv budget is its 35,242 B with #2210, for the preview of a CSV file and its warnings, plus about 200 B. The other budgets are those of #2136. A pull request doesn't edit this file; after each merge batch that used headroom, one pull request resets every budget and rewrites this reason.",
   "engine": {
     "firstLoadBrotliBytes": 485363,
     "modules": {
@@ -19,7 +19,7 @@
       "functions": 4260,
       "dax": 55536,
       "forecast": 22219,
-      "csv": 33431
+      "csv": 35450
     }
   }
 }
