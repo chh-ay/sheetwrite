@@ -2,8 +2,9 @@ use sheetwrite_base::Area;
 
 use crate::areas::Areas;
 use crate::ids::{ObjectId, ObjectScope};
-use crate::moved_cells::{AfterMove, FollowsCells, MovedCells};
-use crate::record::{choice, record};
+use crate::moved_cells::{AfterMove, FollowsCells, MovedCells, WithoutMissingSheets};
+use crate::record::{choice, record, Choice};
+use crate::tabs::Tabs;
 
 choice! {
     /// Excel's error checking rules, those too that only a file's list of
@@ -63,6 +64,10 @@ impl FollowsCells for IgnoredWarnings {
         moved
             .follow_unmoved_content(scope, &self.areas)
             .map(|areas| self.with_areas(areas))
+    }
+
+    fn without_missing_sheets(&self, _tabs: &Tabs) -> WithoutMissingSheets<Self> {
+        WithoutMissingSheets::Same
     }
 }
 

@@ -65,9 +65,12 @@
    relative to primitives.css, inside a shell or not. */
 .sheetwrite-field.sheetwrite-name-box {
   flex: none;
+  position: relative;
   align-self: flex-start;
   gap: 0;
-  width: calc(4 * var(--sheetwrite-size-control));
+  /* The user's own width, from its divider (name-box-divider.ts). */
+  width: var(--sheetwrite-name-box-width, calc(4 * var(--sheetwrite-size-control)));
+  max-width: 50%;
   padding: 0;
   /* The field fills the box up to its arrow, so its text needs no nudge. */
   --sheetwrite-edge-label: 0px;
@@ -85,9 +88,54 @@
   color: var(--sheetwrite-color-text-secondary);
 }
 
+/* Excel's three dots, in the row's gap after the box. */
+.sheetwrite-name-box-divider {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 100%;
+  width: var(--sheetwrite-space-sm);
+  border-radius: var(--sheetwrite-radius-xs);
+  color: var(--sheetwrite-color-text-tertiary);
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.sheetwrite-name-box-divider::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  margin-block: auto;
+  height: calc(3 * var(--sheetwrite-space-xs));
+  background: radial-gradient(
+      circle,
+      currentColor var(--sheetwrite-hairline),
+      transparent calc(1.5 * var(--sheetwrite-hairline))
+    )
+    center / 100% var(--sheetwrite-space-xs);
+}
+
+.sheetwrite-name-box-divider:is([data-dragging], :focus-visible) {
+  color: var(--sheetwrite-color-text-accent);
+}
+
+@media (hover: hover) {
+  .sheetwrite-name-box-divider:hover {
+    color: var(--sheetwrite-color-text-accent);
+  }
+}
+
+.sheetwrite-name-box-divider:focus-visible {
+  outline: var(--sheetwrite-focus-width) solid var(--sheetwrite-focus-color);
+  outline-offset: calc(-1 * var(--sheetwrite-hairline));
+}
+
 @media (pointer: coarse) {
   .sheetwrite-field.sheetwrite-name-box {
     width: calc(2.5 * var(--sheetwrite-size-control));
+  }
+
+  .sheetwrite-name-box-divider {
+    display: none;
   }
 
   .sheetwrite-field-input.sheetwrite-shell-namebox {

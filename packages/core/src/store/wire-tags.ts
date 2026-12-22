@@ -26,6 +26,8 @@ export const ERROR_SENTINELS: readonly string[] = [
   "#GETTING_DATA",
   "#NULL!",
   "#BUSY!",
+  // A formula that waits. Only the engine gives a cell this slot.
+  "#GETTING_DATA",
 ];
 
 /** Column filter kinds read by `filterRowsMulti` (`FILTER_*` in crates/engine/src/query/filter.rs). */

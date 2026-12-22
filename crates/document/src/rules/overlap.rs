@@ -2,12 +2,10 @@ use sheetwrite_base::Area;
 
 use super::other_than_changed;
 use crate::object::change::{ObjectChanges, ObjectKey};
-use crate::object::{DocumentObject, ObjectType};
-use crate::objects::Objects;
+use crate::object::DocumentObject;
+use crate::object_type::ObjectType;
+use crate::objects::{exclusive_area, Objects};
 use crate::sorted_positions::sorted_positions;
-
-/// `None` for an object of another type.
-pub(super) type AreaOf = fn(&DocumentObject) -> Option<Area>;
 
 struct Placed<'a> {
     area: Area,
@@ -20,23 +18,21 @@ pub(super) fn object_in_the_way(
     objects: &Objects,
     previous: &ObjectChanges,
     object_type: ObjectType,
-    area_of: AreaOf,
 ) -> Option<ObjectKey> {
     previous.scopes(object_type).into_iter().find_map(|scope| {
         let changed = previous.keys(scope, object_type);
         let changed_rows = changed
-            .filter_map(|key| area_of(objects.object(key)?))
-            .map(|area| (first_row(area), last_row(area)))
-            .reduce(|one, other| (one.0.min(other.0), one.1.max(other.1)));
-        let (first, last) = changed_rows?;
+            .filter_map(|key| exclusive_area(objects.object(key)?))
+            .map(|area| [first_row(area), last_row(area)])
+            .reduce(|one, other| [one[0].min(other[0]), one[1].max(other[1])]);
 
         // Only a changed object can overlap another one.
         let near: Vec<_> = objects
-            .iter(scope, object_type)
+            .on_rows(scope, object_type, changed_rows?)
+            .into_iter()
             .filter_map(|object| {
-                let area = area_of(object)?;
-                let is_near = first <= last_row(area) && first_row(area) <= last;
-                is_near.then_some(Placed { area, object })
+                let area = exclusive_area(object)?;
+                Some(Placed { area, object })
             })
             .collect();
 

@@ -6,10 +6,11 @@
 //! Formulas are read as source text and written back through the same
 //! source-replacement path that packed block writes use, so this module does
 //! not depend on how the store keeps formulas.
+//! Another client can move cells no page has brought here; they stay unread where they land.
+
+use std::ops::Range;
 
 use rustc_hash::FxHashMap;
-
-use wasm_bindgen::prelude::*;
 
 use crate::calc::{lines_of, rewrite_axis, AxisEdit, StructuralEdit as _};
 use crate::cell_area::area_at;
@@ -20,23 +21,49 @@ use crate::graph::DirtyRect;
 use crate::row_order::order_targets;
 use crate::sheet_handle::SheetHandle;
 use crate::store::lost_formulas::MoveLosses;
-use crate::store::objects::REFUSED_BY_OBJECT;
+use crate::store::objects::{ObjectMove, REFUSED_BY_OBJECT};
 use crate::store::{CellStore, RangeWriteAt, BLOCK_INVALID, BLOCK_OK, BLOCK_RESOURCE_LIMIT};
 use crate::types::{cell_key, CellKey, FormulaEntry, KIND_EMPTY, KIND_FORMULA};
 use sheetwrite_base::{LineMove, LineShift, Shift};
 
 /// The cells of one moved column, read before any cell is written: their
 /// storage, and the sources of their formulas keyed by target cell.
+#[derive(Default)]
 pub(crate) struct MovedColumn {
     pub(crate) slots: Vec<StyledCell>,
     pub(crate) sources: FxHashMap<CellKey, FormulaEntry>,
+    unread: Vec<Range<usize>>,
+}
+
+impl MovedColumn {
+    pub(crate) fn with_capacity(rows: usize) -> Self {
+        Self {
+            slots: Vec::with_capacity(rows),
+            ..Self::default()
+        }
+    }
+
+    pub(crate) fn blank(rows: usize) -> Self {
+        Self {
+            slots: vec![StyledCell::EMPTY; rows],
+            ..Self::default()
+        }
+    }
+
+    pub(crate) fn push_unread(&mut self) {
+        let slot = self.slots.len();
+        self.slots.push(StyledCell::EMPTY);
+        match self.unread.last_mut() {
+            Some(run) if run.end == slot => run.end += 1,
+            _ => self.unread.push(slot..slot + 1),
+        }
+    }
 }
 
 /// Status of a permutation that moves part of a spill range, which Excel
 /// rejects with "You can't change part of an array."
 pub(crate) const PERMUTE_PARTIAL_SPILL: u32 = 4;
 
-/// The rectangle whose rows a permutation moves.
 #[derive(Clone, Copy)]
 struct PermutedBlock {
     sheet: SheetHandle,
@@ -46,18 +73,10 @@ struct PermutedBlock {
     columns: usize,
 }
 
-#[wasm_bindgen]
 impl CellStore {
-    /// Move the rows of a rectangle: target row offset `i` gets the cells of
-    /// source row offset `order[i]`, for the `columns` columns from `start_col`.
-    /// `order` must be a permutation of `0..order.len()`. Status: `0`
-    /// success, `1` invalid shape, bounds or order, `3` resource limit (dirty
-    /// capacity, or a cell write that failed), `4` a spill range that the
-    /// rectangle moves only in part, `5` an object that refuses the move.
-    #[wasm_bindgen(js_name = permuteRows)]
     #[expect(
         clippy::too_many_arguments,
-        reason = "a WebAssembly export: JavaScript passes the block and its order as plain arguments, without building an object per call"
+        reason = "takes its JavaScript export's flat arguments"
     )]
     pub fn permute_rows(
         &mut self,
@@ -92,11 +111,14 @@ impl CellStore {
             return BLOCK_RESOURCE_LIMIT;
         }
 
-        let area = area_at(
+        let Some(area) = area_at(
             (u32_from_usize(start_row), u32_from_usize(start_col)),
             (u32_from_usize(block.rows), u32_from_usize(columns)),
-        );
-        if !area.is_some_and(|rows| self.objects_follow_sort(handle, rows, order)) {
+        ) else {
+            return BLOCK_INVALID;
+        };
+        let (sheets, cells) = ([handle; 2], ObjectMove::Sort(area, order));
+        if !self.objects_follow(sheets, cells) {
             return REFUSED_BY_OBJECT;
         }
 
@@ -108,33 +130,19 @@ impl CellStore {
         }
     }
 
-    /// Move `count` whole rows from row `from`, so that the first of them is
-    /// row `to` after the move, as Excel's Cut and Insert Cut Cells moves
-    /// rows. Each cell keeps its value, style and formula, and every
-    /// reference in the workbook follows the cells it names. Status: `0`
-    /// success, `1` invalid rows, `3` resource limit (dirty capacity, or a
-    /// cell write that failed), `5` an object that refuses the move.
-    #[wasm_bindgen(js_name = moveRows)]
     pub fn move_rows(&mut self, sheet: u32, from: usize, count: usize, to: usize) -> u32 {
         let handle = SheetHandle::from_raw(sheet);
         self.move_block(handle, false, (from, count, to))
     }
 
-    /// Column counterpart of [`CellStore::move_rows`].
-    #[wasm_bindgen(js_name = moveCols)]
     pub fn move_cols(&mut self, sheet: u32, from: usize, count: usize, to: usize) -> u32 {
         let handle = SheetHandle::from_raw(sheet);
         self.move_block(handle, true, (from, count, to))
     }
 
-    /// The formulas, at their cells before the move, and the names that a move
-    /// back does not restore: a range that loses a moved row or column at its
-    /// edge does not get it back. Undo restores them from a capture. Pass
-    /// `columns` for a column move.
-    #[wasm_bindgen(js_name = moveLosses)]
     #[expect(
         clippy::too_many_arguments,
-        reason = "a WebAssembly export: JavaScript passes the move as numbers, without building an object per call"
+        reason = "takes its JavaScript export's flat arguments"
     )]
     pub fn move_losses(
         &self,
@@ -160,15 +168,9 @@ impl CellStore {
         })
     }
 
-    /// Offsets, row-major in the rectangle before the move, of the formula
-    /// cells whose adjusted text the inverse order cannot restore: a
-    /// reference that leaves the sheet becomes `#REF!`. Undo restores these
-    /// cells from a capture, so their order does not matter. An invalid
-    /// shape or order gives no offsets.
-    #[wasm_bindgen(js_name = permuteRowsLosses)]
     #[expect(
         clippy::too_many_arguments,
-        reason = "a WebAssembly export: JavaScript passes the block and its order as plain arguments, without building an object per call"
+        reason = "takes its JavaScript export's flat arguments"
     )]
     pub fn permute_rows_losses(
         &self,
@@ -203,8 +205,6 @@ impl CellStore {
         losses
     }
 
-    /// Whether the formula at (`row`, `column`) of `sheet`, moved by
-    /// `row_delta` rows and back, has other text than before.
     fn loses_text_on_sort(
         &self,
         sheet: SheetHandle,
@@ -218,19 +218,10 @@ impl CellStore {
         sort_formula(&moved, -row_delta) != text
     }
 
-    /// Where each row of `order` goes: entry `i` is the new row offset of
-    /// source row offset `i`, which is also the order that moves every row
-    /// back. Empty when `order` is not a permutation of `0..order.len()`.
-    #[wasm_bindgen(js_name = rowOrderTargets)]
     pub fn row_order_targets(&self, order: &[u32]) -> Vec<u32> {
         order_targets(order).unwrap_or_default()
     }
 
-    /// Excel's current region around a cell, as `[top, left, bottom, right]`:
-    /// the smallest rectangle that holds the cell and is bounded by empty rows
-    /// and columns (cells that touch it at a corner count). The quick sort
-    /// sorts this region. Empty for a cell outside the sheet.
-    #[wasm_bindgen(js_name = currentRegion)]
     pub fn current_region(&self, sheet: u32, row: usize, column: usize) -> Vec<u32> {
         let handle = SheetHandle::from_raw(sheet);
         let Some(data) = self.sheets.get(handle.index()) else {
@@ -268,8 +259,6 @@ impl CellStore {
     }
 }
 
-/// How far a sort moves the row from source offset `source` to target
-/// offset `target`, when its formulas are adjusted for the move.
 const fn sorted_row_delta(adjust: bool, target: usize, source: u32) -> i32 {
     if adjust {
         target as i32 - source as i32
@@ -279,8 +268,6 @@ const fn sorted_row_delta(adjust: bool, target: usize, source: u32) -> i32 {
 }
 
 impl CellStore {
-    /// Whether the rectangle lies on the sheet and `order` names each of its
-    /// rows exactly once.
     fn permutation_fits(&self, block: PermutedBlock, order: &[u32]) -> bool {
         let Some(data) = self.sheets.get(block.sheet.index()) else {
             return false;
@@ -299,9 +286,7 @@ impl CellStore {
         fits && order_targets(order).is_some()
     }
 
-    /// Excel moves a spill range only with its anchor, and only when the
-    /// spill stays inside one row. A spill that covers more rows of the
-    /// rectangle, or whose anchor lies outside it, cannot move.
+    /// Excel moves a spill range only with its anchor, and only when it stays inside one row.
     fn spills_move_whole(&self, block: PermutedBlock) -> bool {
         let Some(rect) = DirtyRect::new(
             block.start_row,
@@ -329,10 +314,6 @@ impl CellStore {
         whole
     }
 
-    /// Move the rows of `block` by `order`, column by column. With `adjust`,
-    /// a moved formula is adjusted for the move of its own row, as a sort
-    /// does; without it, its text is kept. Returns false when the store
-    /// cannot take a write.
     fn permute_block_rows(
         &mut self,
         block: PermutedBlock,
@@ -340,10 +321,7 @@ impl CellStore {
         revision: Option<u64>,
         adjust: bool,
     ) -> bool {
-        let mut moved = MovedColumn {
-            slots: Vec::with_capacity(block.rows),
-            sources: FxHashMap::default(),
-        };
+        let mut moved = MovedColumn::with_capacity(block.rows);
         for column in block.start_col..block.start_col + block.columns {
             moved.slots.clear();
             for (target, &source) in order.iter().enumerate() {
@@ -363,16 +341,14 @@ impl CellStore {
                 start: (block.start_row, column),
                 revision,
             };
-            if !self.write_moved_column(at, std::mem::take(&mut moved.sources), &moved.slots) {
+            if !self.write_moved_column(at, &mut moved) {
                 return false;
             }
         }
         true
     }
 
-    /// Move whole columns from `start`: target column offset `i` gets the
-    /// cells of source column offset `order[i]`. Every moved column is read
-    /// before any is written, since a column can be the target of another.
+    /// Every moved column is read before any is written: one can be the target of another.
     fn permute_columns(
         &mut self,
         sheet: SheetHandle,
@@ -383,10 +359,7 @@ impl CellStore {
         let rows = self.sheets[sheet].cells.row_count();
         let mut columns = Vec::with_capacity(order.len());
         for (target, &source) in order.iter().enumerate() {
-            let mut column = MovedColumn {
-                slots: Vec::with_capacity(rows),
-                sources: FxHashMap::default(),
-            };
+            let mut column = MovedColumn::with_capacity(rows);
             for row in 0..rows {
                 self.read_moved_cell(
                     sheet,
@@ -398,26 +371,67 @@ impl CellStore {
             columns.push(column);
         }
 
-        columns.into_iter().enumerate().all(|(offset, column)| {
+        columns.iter_mut().enumerate().all(|(offset, column)| {
             let at = RangeWriteAt {
                 sheet,
                 start: (0, start + offset),
                 revision,
             };
-            self.write_moved_column(at, column.sources, &column.slots)
+            self.write_moved_column(at, column)
         })
     }
 
-    /// Write the moved cells of one column from `at`: `slots` holds their
-    /// storage and `sources` their formulas. One writer serves row, column and
-    /// cell moves, so the block writer is compiled once for them.
-    pub(crate) fn write_moved_column(
-        &mut self,
-        at: RangeWriteAt,
-        sources: FxHashMap<CellKey, FormulaEntry>,
-        slots: &[StyledCell],
-    ) -> bool {
-        self.replace_range_sources(at, (slots.len(), 1), sources, |row, _| slots[row])
+    /// One writer serves row, column and cell moves, so the block writer is compiled once for them.
+    pub(crate) fn write_moved_column(&mut self, at: RangeWriteAt, moved: &mut MovedColumn) -> bool {
+        let RangeWriteAt {
+            sheet,
+            start: (start_row, column),
+            revision,
+        } = at;
+        let MovedColumn {
+            slots,
+            sources,
+            unread,
+        } = moved;
+        let mut read_from = 0;
+        for run in std::mem::take(unread) {
+            let read = read_from..run.start;
+            read_from = run.end;
+            let run_sources = read
+                .clone()
+                .filter_map(|slot| sources.remove_entry(&cell_key(start_row + slot, column)?))
+                .collect();
+            let run_at = RangeWriteAt {
+                sheet,
+                start: (start_row + read.start, column),
+                revision,
+            };
+            let run_slots = &slots[read];
+            if !self.replace_range_sources(run_at, (run_slots.len(), 1), run_sources, |row, _| {
+                run_slots[row]
+            }) {
+                return false;
+            }
+            self.unload_range(
+                sheet.raw(),
+                start_row + run.start,
+                column,
+                start_row + run.end - 1,
+                column,
+            );
+        }
+        let rest = &slots[read_from..];
+        let rest_at = RangeWriteAt {
+            sheet,
+            start: (start_row + read_from, column),
+            revision,
+        };
+        self.replace_range_sources(
+            rest_at,
+            (rest.len(), 1),
+            std::mem::take(sources),
+            |row, _| rest[row],
+        )
     }
 
     /// Read the cell at the first address that moves to the second: its
@@ -430,8 +444,12 @@ impl CellStore {
         row_delta: i32,
         column: &mut MovedColumn,
     ) {
-        let MovedColumn { slots, sources } = column;
         let data = &self.sheets[sheet];
+        if self.is_loading_page() && !data.cells.is_loaded(source_row, source_col) {
+            column.push_unread();
+            return;
+        }
+        let MovedColumn { slots, sources, .. } = column;
         let index = data.cells.index(source_row, source_col);
         let kind = data.cells.source_kind_at(index);
         let style = data.cells.style_at(index);
@@ -468,9 +486,7 @@ impl CellStore {
         })
     }
 
-    /// Move `count` rows or, with `columns`, columns from `from` to `to`:
-    /// the references first, then the cells, which read the text of each
-    /// moved formula with its references already moved.
+    /// References move first: the cells read the text of their formulas with it.
     fn move_block(
         &mut self,
         sheet: SheetHandle,
@@ -520,7 +536,8 @@ impl CellStore {
             return BLOCK_RESOURCE_LIMIT;
         }
 
-        if !self.objects_follow_shift(sheet, Shift::Lines(LineShift::Move(moved))) {
+        let cells = ObjectMove::Shift(Shift::Lines(LineShift::Move(moved)));
+        if !self.objects_follow([sheet; 2], cells) {
             return REFUSED_BY_OBJECT;
         }
 
@@ -562,7 +579,6 @@ fn moved_order(start: usize, span: usize, shift: LineShift) -> Vec<u32> {
     order
 }
 
-/// A rectangle of cells, inclusive on every edge.
 struct Region {
     top: usize,
     left: usize,

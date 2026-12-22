@@ -91,12 +91,15 @@ fn written_reference(node: &Ast, own_sheet: SheetHandle) -> Option<Reference> {
         Ast::AbsRange(sheet, top, left, bottom, right, flags) => {
             Reference::new(sheet.handle, (top, left), (bottom, right), Some(flags))
         }
-        Ast::Structured(table) => Reference::new(
-            table.sheet,
-            (table.row_start, table.column),
-            (table.row_end, table.column),
-            None,
-        ),
+        Ast::Structured(table) => {
+            let cells = table.cells().ok()?;
+            Reference::new(
+                cells.sheet,
+                (cells.row_start, cells.col_start),
+                (cells.row_end, cells.col_end),
+                None,
+            )
+        }
         _ => None,
     }
 }

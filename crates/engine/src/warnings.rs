@@ -7,7 +7,6 @@ mod references;
 
 use sheetwrite_base::{Area, Axis};
 use sheetwrite_document::WarningRule;
-use wasm_bindgen::prelude::*;
 
 use crate::calc::{is_moved_copy, Ast, Func, NodeTest};
 use crate::cells::payload_str_id;
@@ -74,12 +73,10 @@ const FORMULA_WARNINGS: [Warning; 5] = [
     Warning::EmptyReference,
 ];
 
-#[wasm_bindgen]
 impl CellStore {
     /// The warning of each cell, row by row, as a number of `Warning` or 0.
-    /// `rules` has bit `1 << number` for each rule that is on. `undefined`
+    /// `rules` has bit `1 << number` for each rule that is on. `None`
     /// until the warnings family has loaded; the call asks for it.
-    #[wasm_bindgen(js_name = getWarnings)]
     #[must_use]
     pub fn get_warnings(
         &self,

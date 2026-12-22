@@ -1,14 +1,17 @@
+use std::rc::Rc;
+
 use sheetwrite_base::{Area, CellPos};
 
 use crate::ids::{ObjectId, ObjectScope};
-use crate::moved_cells::{AfterMove, FollowsCells, MovedCells};
+use crate::moved_cells::{AfterMove, FollowsCells, MovedCells, WithoutMissingSheets};
 use crate::record::{record, write_string, Input, Record};
+use crate::tabs::Tabs;
 use crate::text_rules::is_within;
 
 /// At least one character, because a cell whose note is empty has no note, and
 /// at most as many as Excel lets a cell hold.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct NoteText(Box<str>);
+pub struct NoteText(Rc<str>);
 
 impl NoteText {
     pub const UNITS_MAX: usize = 32_767;
@@ -16,11 +19,11 @@ impl NoteText {
     #[must_use]
     pub fn new(text: &str) -> Option<Self> {
         let is_valid = !text.is_empty() && is_within(text, Self::UNITS_MAX);
-        is_valid.then(|| Self(Box::from(text)))
+        is_valid.then(|| Self(Rc::from(text)))
     }
 
     #[must_use]
-    pub const fn as_str(&self) -> &str {
+    pub fn as_str(&self) -> &str {
         &self.0
     }
 }
@@ -28,7 +31,7 @@ impl NoteText {
 impl Record for NoteText {
     fn read(input: &mut Input<'_, '_>) -> Self {
         let text = input.string();
-        input.checked(Self::new(&text), || Self(Box::default()))
+        input.checked(Self::new(&text), || Self(Rc::from("")))
     }
 
     fn write(&self, out: &mut String) {
@@ -48,6 +51,10 @@ record! {
 }
 
 impl FollowsCells for Note {
+    fn without_missing_sheets(&self, _tabs: &Tabs) -> WithoutMissingSheets<Self> {
+        WithoutMissingSheets::Same
+    }
+
     fn after_move(&self, scope: &ObjectScope, moved: &MovedCells<'_>) -> AfterMove<Self> {
         moved
             .follow_whole(scope, Area::new(self.cell, self.cell))

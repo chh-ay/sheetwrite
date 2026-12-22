@@ -1,9 +1,11 @@
 use crate::document::Document;
-use crate::ids::{ObjectId, ObjectScope};
+use crate::ids::{ObjectId, ObjectScope, SheetId};
 use crate::object::change::ObjectKey;
 use crate::object::change::{ObjectChange, ObjectChanges};
 use crate::object::refusal::ObjectRefusal;
-use crate::object::{DocumentObject, ObjectType};
+use crate::object::DocumentObject;
+use crate::object_type::ObjectType;
+use crate::on_demand_object::OnDemandObject;
 use crate::record::{from_json, Record};
 
 fn key(object_type: ObjectType, id: &str) -> ObjectKey {
@@ -37,31 +39,31 @@ fn relationship(id: &str, link: &str) -> ObjectChange {
     let (from, to) = active_link.split_once('>').unwrap();
     let (foreign, primary) = (column(from), column(to));
 
-    put(DocumentObject::Relationship(read(&format!(
+    put(OnDemandObject::Relationship(read(&format!(
         r#"{{"id":"{id}","foreignKey":{foreign},"primaryKey":{primary},"inactive":{is_inactive}}}"#
-    ))))
+    )))
+    .into())
 }
 
 fn measure(id: &str, name: &str) -> ObjectChange {
-    put(DocumentObject::Measure(read(&format!(
+    put(OnDemandObject::Measure(read(&format!(
         r#"{{"id":"{id}","name":"{name}","tableId":"t","formula":"=1"}}"#
-    ))))
+    )))
+    .into())
 }
 
 fn calculated_column(id: &str, table: &str, name: &str) -> ObjectChange {
-    put(DocumentObject::CalculatedColumn(read(&format!(
+    put(OnDemandObject::CalculatedColumn(read(&format!(
         r#"{{"id":"{id}","name":"{name}","tableId":"{table}","formula":"=1","position":0}}"#
-    ))))
+    )))
+    .into())
 }
 
 fn hierarchy(id: &str, table: &str, name: &str) -> ObjectChange {
-    put(DocumentObject::Hierarchy(read(&format!(
+    put(OnDemandObject::Hierarchy(read(&format!(
         r#"{{"id":"{id}","name":"{name}","tableId":"{table}","levels":["a"]}}"#
-    ))))
-}
-
-fn change(document: &mut Document, changes: Vec<ObjectChange>) -> Option<ObjectRefusal> {
-    document.change(ObjectChanges::new(changes).unwrap()).err()
+    )))
+    .into())
 }
 
 #[test]
@@ -85,9 +87,9 @@ fn relationships_leave_one_way_between_two_tables() {
     ] {
         let mut document = Document::default();
         let first = vec![relationship("r1", "a.x>b.x"), relationship("r2", "b.x>c.x")];
-        assert_eq!(change(&mut document, first), None);
+        assert_eq!(document.refusal_of(first), None);
 
-        let refusal = change(&mut document, vec![relationship("new", link)]);
+        let refusal = document.refusal_of(vec![relationship("new", link)]);
         assert_eq!(refusal, expected, "{link}");
     }
 }
@@ -100,7 +102,7 @@ fn a_name_means_one_thing_where_a_formula_reads_it() {
         calculated_column("c1", "t", "Net"),
         hierarchy("h1", "t", "Place"),
     ];
-    assert_eq!(change(&mut document, first), None);
+    assert_eq!(document.refusal_of(first), None);
 
     let taken = |object_type, id| Some(ObjectRefusal::NameTaken(key(object_type, id)));
     let by_measure = taken(ObjectType::Measure, "m1");
@@ -122,25 +124,40 @@ fn a_name_means_one_thing_where_a_formula_reads_it() {
     ] {
         let text = format!("{added:?}");
         let mut tried = document.clone();
-        assert_eq!(change(&mut tried, vec![added]), expected, "{text}");
+        assert_eq!(tried.refusal_of(vec![added]), expected, "{text}");
     }
 }
 
 #[test]
 fn two_measures_can_trade_names_in_one_change() {
     let mut document = Document::default();
-    change(&mut document, vec![measure("m1", "A"), measure("m2", "B")]);
+    document.refusal_of(vec![measure("m1", "A"), measure("m2", "B")]);
 
     let traded = vec![measure("m1", "B"), measure("m2", "A")];
-    assert_eq!(change(&mut document, traded), None);
+    assert_eq!(document.refusal_of(traded), None);
 }
 
 #[test]
 fn a_workbook_holds_at_most_1024_measures() {
     let mut document = Document::default();
     let many = (0..1_024).map(|index| measure(&format!("m{index}"), &format!("M{index}")));
-    assert_eq!(change(&mut document, many.collect()), None);
+    assert_eq!(document.refusal_of(many.collect()), None);
 
-    let one_more = change(&mut document, vec![measure("more", "More")]);
+    let one_more = document.refusal_of(vec![measure("more", "More")]);
     assert_eq!(one_more, Some(ObjectRefusal::TooMany(ObjectType::Measure)));
+}
+
+/// The rules look at the workbook only.
+#[test]
+fn a_measure_can_not_be_put_on_a_sheet() {
+    let sheet = ObjectScope::Sheet(SheetId::new("s1").unwrap());
+    let ObjectChange::Put { object, .. } = measure("m1", "Total") else {
+        panic!("not a put");
+    };
+
+    let on_sheet = ObjectChange::Put {
+        scope: sheet,
+        object,
+    };
+    assert_eq!(ObjectChanges::new(vec![on_sheet]), None);
 }

@@ -488,7 +488,13 @@ export const API_MEMBER_TASKS: Readonly<Record<string, readonly ApiMemberTask[]>
     },
     {
       task: "Files",
-      members: ["importWorkbook", "exportXlsx", "confirmXlsxExport", "exportCsv", "exportSnapshot"],
+      members: [
+        "importWorkbook",
+        "exportXlsx",
+        "confirmXlsxExport",
+        "downloadCsv",
+        "exportSnapshot",
+      ],
     },
     {
       task: "Display and controls",

@@ -8,7 +8,6 @@
 //! JavaScript string and of the caret in a text field.
 
 use crate::calc::{first_parse_error, lex_token, Tok};
-use wasm_bindgen::prelude::wasm_bindgen;
 
 /// The `u32` fields per token; [`formula_tokens`] lists them.
 const TOKEN_FIELDS: usize = 4;
@@ -166,25 +165,8 @@ impl<'a> Utf16Offsets<'a> {
     }
 }
 
-/// The tokens of formula text: four `u32` per token, `kind`, `from` and `to`
-/// (UTF-16 offsets into `source`) and `space` (1 when whitespace comes before the
-/// token). A leading `=` is not a token. The lexer never stops at an error:
-/// text it cannot read is a bad token, and an open quote or bracket runs to
-/// the end of the text.
-///
-/// `kind` is 0 number, 1 text, 2 `TRUE` or `FALSE` as a value, 3 error
-/// constant, 4 name (a function, reference, defined name, table or sheet),
-/// 5 quoted sheet name, 6 table reference in brackets, 7 operator, 8 `:`,
-/// 9 `!`, 10 `#`, 11 `,`, 12 `;`, 13 `(`, 14 `)`, 15 `{`, 16 `}`, 17 bad text.
-#[wasm_bindgen(
-    js_name = formulaTokens,
-    return_description = "Four numbers per token, in text order: kind, start, end and space."
-)]
 #[must_use]
-pub fn formula_tokens(
-    #[wasm_bindgen(param_description = "Formula text, with or without the leading `=`.")]
-    source: &str,
-) -> Vec<u32> {
+pub fn formula_tokens(source: &str) -> Vec<u32> {
     let tokens = lex_tolerant(source);
     let mut offsets = Utf16Offsets::new(source);
     let mut packed = Vec::with_capacity(tokens.len() * TOKEN_FIELDS);
@@ -212,7 +194,6 @@ pub fn formula_tokens(
 
 /// The first syntax error of a formula, as the engine's parser finds it.
 #[derive(Debug)]
-#[wasm_bindgen]
 pub struct FormulaSyntaxError {
     from: u32,
     to: u32,
@@ -220,45 +201,22 @@ pub struct FormulaSyntaxError {
     message: String,
 }
 
-#[wasm_bindgen]
 impl FormulaSyntaxError {
-    /// The UTF-16 offset where the marked text starts.
-    #[wasm_bindgen(getter, js_name = from)]
     #[must_use]
-    #[expect(
-        clippy::missing_const_for_fn,
-        reason = "wasm_bindgen exports cannot be const"
-    )]
-    pub fn from(&self) -> u32 {
+    pub const fn from(&self) -> u32 {
         self.from
     }
 
-    /// The UTF-16 offset where the marked text ends.
-    #[wasm_bindgen(getter, js_name = to)]
     #[must_use]
-    #[expect(
-        clippy::missing_const_for_fn,
-        reason = "wasm_bindgen exports cannot be const"
-    )]
-    pub fn to(&self) -> u32 {
+    pub const fn to(&self) -> u32 {
         self.to
     }
 
-    /// The text ends before the formula is complete: a value, a `)` or `}`,
-    /// or a closing quote or bracket is missing at the end. Typing on
-    /// usually completes it.
-    #[wasm_bindgen(getter, js_name = incomplete)]
     #[must_use]
-    #[expect(
-        clippy::missing_const_for_fn,
-        reason = "wasm_bindgen exports cannot be const"
-    )]
-    pub fn incomplete(&self) -> bool {
+    pub const fn incomplete(&self) -> bool {
         self.incomplete
     }
 
-    /// The parser or lexer's explanation of the marked syntax error.
-    #[wasm_bindgen(getter, js_name = message)]
     #[must_use]
     pub fn message(&self) -> String {
         self.message.clone()
@@ -315,17 +273,8 @@ fn first_error(source: &str) -> Option<ByteSyntaxError> {
     })
 }
 
-/// The first syntax error in formula text, or `undefined` when the engine's
-/// parser reads the whole formula. A leading `=` is optional, as for a cell.
-#[wasm_bindgen(
-    js_name = checkFormulaSyntax,
-    return_description = "The first syntax error, with its UTF-16 span and message; `undefined` when the formula parses."
-)]
 #[must_use]
-pub fn check_formula_syntax(
-    #[wasm_bindgen(param_description = "Formula text, with or without the leading `=`.")]
-    source: &str,
-) -> Option<FormulaSyntaxError> {
+pub fn check_formula_syntax(source: &str) -> Option<FormulaSyntaxError> {
     let ByteSyntaxError {
         start,
         end,

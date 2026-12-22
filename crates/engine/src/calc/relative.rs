@@ -74,7 +74,8 @@ impl MovedCopy {
             | (Ast::SheetSpan(_), Ast::SheetSpan(_)) => self.holds_elsewhere(source, copy),
             // `[@Amount]` holds the row of its formula.
             (Ast::Structured(one), Ast::Structured(other)) => {
-                (one.table, one.section, one.column) == (other.table, other.section, other.column)
+                (one.table, one.section, one.columns())
+                    == (other.table, other.section, other.columns())
             }
             (Ast::Func(func, arguments, _), Ast::Func(copy_func, copy_arguments, _)) => {
                 func == copy_func && are_same(arguments, copy_arguments)
@@ -250,6 +251,7 @@ fn add_relative_reach(ast: &Ast, depth: usize, reach: &mut (u32, u32)) {
         | Ast::Neg(..)
         | Ast::Pos(..)
         | Ast::Percent(..)
+        | Ast::Chain(..)
         | Ast::Num(_)
         | Ast::Str(_)
         | Ast::Bool(_)
@@ -485,6 +487,7 @@ fn translate_relative_refs_inner(ast: &mut Ast, translation: Translation) -> boo
         | Ast::Neg(..)
         | Ast::Pos(..)
         | Ast::Percent(..)
+        | Ast::Chain(..)
         | Ast::Lambda(_) => {
             ast.fold_children_mut(&mut translate_child);
             true

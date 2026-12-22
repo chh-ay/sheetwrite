@@ -11,9 +11,9 @@ import {
   type WorkflowJob,
 } from "./workflow-contract.js";
 
-// The guard test runs about 40 real git commands in a temporary repository.
-// They take about 5 s on a loaded machine, which is Bun's default test limit.
-const GIT_REPOSITORY_TEST_TIMEOUT_MS = 30_000;
+// The guard test starts about 40 real processes in a temporary repository.
+// CI needs 0.3 s for them, a developer's machine under full load 25 s.
+const GIT_REPOSITORY_TEST_TIMEOUT_MS = 120_000;
 
 const root = resolve(import.meta.dir, "..");
 const workflow_sources = {
@@ -178,28 +178,32 @@ describe("CI and release workflow contracts", () => {
     GIT_REPOSITORY_TEST_TIMEOUT_MS,
   );
 
-  it("fails Required CI when required docs, browser, UI sweep or Rust checks do not pass", () => {
+  it("lets Required CI pass only when every picked job passed and the rule skipped the others", () => {
     const required = job("ci", "required");
     const gate = required.steps?.find((step) => step.name === "Require every CI branch");
     if (!gate?.run) throw new Error("Missing Required CI gate command");
     const gate_command = gate.run;
+    /** The results of the jobs behind each answer of Changed Paths. */
+    const jobs_of = {
+      UNIT_REQUIRED: ["UNIT_COVERAGE", "UNIT", "STATIC"],
+      RUST_REQUIRED: ["RUST"],
+      BENCH_REQUIRED: ["BENCH"],
+      ARTIFACTS_REQUIRED: ["ARTIFACT_BUILD"],
+      CONSUMERS_REQUIRED: ["PACKED", "BUNDLERS"],
+      SIZE_REQUIRED: ["SIZE"],
+      DOCS_REQUIRED: ["DOCS"],
+      BROWSER_REQUIRED: ["BROWSER"],
+      SWEEP_REQUIRED: ["SWEEP"],
+    } as const;
+    const all = (names: readonly string[], value: string) =>
+      Object.fromEntries(names.map((name) => [name, value]));
+    const always = ["CHANGES", "PREFLIGHT"];
     const env = {
-      PREFLIGHT: "success",
-      UNIT_COVERAGE: "success",
-      UNIT: "success",
-      RUST: "success",
-      STATIC: "success",
-      BENCH: "success",
-      ARTIFACT_BUILD: "success",
-      PACKED: "success",
-      BUNDLERS: "success",
-      SIZE: "success",
-      DOCS: "success",
-      BROWSER: "success",
-      SWEEP: "success",
-      DOCS_REQUIRED: "true",
-      RUST_REQUIRED: "true",
+      ...all([...always, ...Object.values(jobs_of).flat()], "success"),
+      ...all(Object.keys(jobs_of), "true"),
     };
+    // The step's own variables, so a job added to the gate has to be added here.
+    expect(Object.keys(gate.env ?? {}).sort()).toEqual(Object.keys(env).sort());
     const exit_code = (overrides: Readonly<Record<string, string>>): number | null =>
       Bun.spawnSync(["bash", "-e", "-c", gate_command], {
         env: { ...env, ...overrides },
@@ -207,19 +211,20 @@ describe("CI and release workflow contracts", () => {
         stderr: "pipe",
       }).exitCode;
     expect(exit_code({})).toBe(0);
-    for (const result of ["failure", "skipped", "cancelled"]) {
-      expect(exit_code({ DOCS: result })).not.toBe(0);
-      expect(exit_code({ BROWSER: result })).not.toBe(0);
-      expect(exit_code({ SWEEP: result })).not.toBe(0);
-      expect(exit_code({ RUST: result })).not.toBe(0);
+
+    for (const [required, jobs] of Object.entries(jobs_of)) {
+      expect([required, exit_code({ [required]: "false", ...all(jobs, "skipped") })]).toEqual([
+        required,
+        0,
+      ]);
+      // Changed Paths gave no answer.
+      expect(exit_code({ [required]: "", ...all(jobs, "skipped") })).not.toBe(0);
+      expect(exit_code({ [required]: "false" })).not.toBe(0);
     }
-    expect(
-      exit_code({ DOCS_REQUIRED: "false", DOCS: "skipped", BROWSER: "skipped", SWEEP: "skipped" }),
-    ).toBe(0);
-    expect(exit_code({ DOCS_REQUIRED: "false" })).not.toBe(0);
-    expect(exit_code({ RUST_REQUIRED: "false", RUST: "skipped" })).toBe(0);
-    expect(exit_code({ RUST_REQUIRED: "false" })).not.toBe(0);
-    expect(exit_code({ RUST_REQUIRED: "", RUST: "skipped" })).not.toBe(0);
+
+    for (const name of [...always, ...Object.values(jobs_of).flat()])
+      for (const result of ["failure", "skipped", "cancelled", ""])
+        expect([name, result, exit_code({ [name]: result })]).not.toEqual([name, result, 0]);
   });
   it("rejects every missing Vercel credential before invoking the deployment CLI", () => {
     const run = step_run(job("docs", "deploy"), "Deploy prebuilt production docs");

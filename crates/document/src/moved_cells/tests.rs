@@ -14,6 +14,7 @@ use crate::merge::{Merge, MergeArea};
 use crate::moved_cells::FollowsCells;
 use crate::note::{Note, NoteText};
 use crate::object::DocumentObject;
+use crate::on_demand_object::OnDemandObject;
 use crate::protected_range::ProtectedRange;
 use crate::short_text::ShortText;
 use crate::sorted_rows::SortedRows;
@@ -138,14 +139,28 @@ fn cells_of_object(object: &DocumentObject) -> BTreeSet<CellPos> {
         DocumentObject::Link(link) => cells_of(link.areas.as_slice()),
         DocumentObject::Merge(merge) => cells_of(&[merge.area.area()]),
         DocumentObject::ProtectedRange(range) => cells_of(range.areas.as_slice()),
-        DocumentObject::Relationship(_)
-        | DocumentObject::Measure(_)
-        | DocumentObject::CalculatedColumn(_)
-        | DocumentObject::DateTable(_)
-        | DocumentObject::Hierarchy(_)
-        | DocumentObject::StoredTable(_)
-        | DocumentObject::SavedQuery(_)
-        | DocumentObject::IgnoredWarnings(_) => panic!("{object:?} isn't tested here"),
+        DocumentObject::IgnoredWarnings(_) => panic!("{object:?} isn't tested here"),
+        DocumentObject::OnDemand(on_demand) => match on_demand.object() {
+            // They float over the cells; `anchor/tests.rs` has their cases.
+            OnDemandObject::Picture(_)
+            | OnDemandObject::Chart(_)
+            | OnDemandObject::Slicer(_)
+            | OnDemandObject::Timeline(_) => BTreeSet::new(),
+            OnDemandObject::SparklineGroup(group) => {
+                let sparklines = group.sparklines.as_slice().iter();
+                sparklines.map(|sparkline| sparkline.cell).collect()
+            }
+            OnDemandObject::NamedView(_)
+            | OnDemandObject::Relationship(_)
+            | OnDemandObject::Measure(_)
+            | OnDemandObject::CalculatedColumn(_)
+            | OnDemandObject::DateTable(_)
+            | OnDemandObject::Hierarchy(_)
+            | OnDemandObject::StoredTable(_)
+            | OnDemandObject::SavedQuery(_)
+            | OnDemandObject::Pivot(_)
+            | OnDemandObject::DashboardItem(_) => panic!("{object:?} is on no cells"),
+        },
     }
 }
 

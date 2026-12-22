@@ -1,0 +1,281 @@
+use crate::ids::SheetId;
+use crate::record::{choice, record};
+use crate::sheet_name::SheetName;
+
+choice! {
+    SheetVisibility {
+        Visible = "visible",
+        Hidden = "hidden",
+        /// Excel's Unhide dialog doesn't list it.
+        VeryHidden = "veryHidden",
+    }
+}
+
+record! {
+    Tab {
+        sheet_id: SheetId = "sheetId",
+        name: SheetName = "name",
+        visibility: SheetVisibility = "visibility",
+    }
+}
+
+/// The sheets of a workbook in the order of their tabs. Ids and names are each
+/// used once, and a workbook that has sheets shows at least one.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Tabs(Vec<Tab>);
+
+/// `place` counts from 0, among all tabs, hidden ones too.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TabChange {
+    Add {
+        place: usize,
+        tab: Tab,
+    },
+    Remove {
+        sheet_id: SheetId,
+    },
+    Rename {
+        sheet_id: SheetId,
+        name: SheetName,
+    },
+    /// `place` is where the tab is afterwards.
+    Move {
+        sheet_id: SheetId,
+        place: usize,
+    },
+    Show {
+        sheet_id: SheetId,
+        visibility: SheetVisibility,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TabRefusal {
+    NotFound(SheetId),
+    IdInUse(SheetId),
+    /// The sheet that has the name.
+    NameInUse(SheetId),
+    /// There is no such place among the tabs.
+    NoSuchPlace(usize),
+    NoVisibleSheet,
+    TooManySheets,
+}
+
+impl TabRefusal {
+    pub(crate) const NOT_FOUND: &str = "sheet-not-found";
+
+    /// The stable name of the reason, for programs.
+    #[must_use]
+    pub const fn code(&self) -> &'static str {
+        match self {
+            Self::NotFound(_) => Self::NOT_FOUND,
+            Self::IdInUse(_) => "sheet-id-in-use",
+            Self::NameInUse(_) => "sheet-name-in-use",
+            Self::NoSuchPlace(_) => "no-such-place",
+            Self::NoVisibleSheet => "no-visible-sheet",
+            Self::TooManySheets => "too-many-sheets",
+        }
+    }
+
+    /// The sheet that is missing or in the way.
+    #[must_use]
+    pub const fn sheet_id(&self) -> Option<&SheetId> {
+        match self {
+            Self::NotFound(sheet_id) | Self::IdInUse(sheet_id) | Self::NameInUse(sheet_id) => {
+                Some(sheet_id)
+            }
+            Self::NoSuchPlace(_) | Self::NoVisibleSheet | Self::TooManySheets => None,
+        }
+    }
+}
+
+impl Tabs {
+    /// Excel has no limit of its own, and nobody finds a tab among this many.
+    pub const COUNT_MAX: usize = 10_000;
+
+    #[must_use]
+    pub fn as_slice(&self) -> &[Tab] {
+        &self.0
+    }
+
+    #[must_use]
+    pub fn tab(&self, sheet_id: &SheetId) -> Option<&Tab> {
+        self.0.iter().find(|tab| tab.sheet_id == *sheet_id)
+    }
+
+    #[must_use]
+    pub fn place(&self, sheet_id: &SheetId) -> Option<usize> {
+        self.0.iter().position(|tab| tab.sheet_id == *sheet_id)
+    }
+
+    /// `key` is what `sheet_name_key` gives for a name.
+    #[must_use]
+    pub fn sheet_id_of_name_key(&self, key: &str) -> Option<&SheetId> {
+        let named = self.0.iter().find(|tab| tab.name.key() == key);
+        named.map(|tab| &tab.sheet_id)
+    }
+
+    /// The tabs of `Sheet1:Sheet3!A1`, hidden ones too. The two sheets may come
+    /// in either order. `None` when one of them isn't in the workbook.
+    #[must_use]
+    pub fn between(&self, one: &SheetId, other: &SheetId) -> Option<&[Tab]> {
+        let (one_place, other_place) = (self.place(one)?, self.place(other)?);
+        self.0
+            .get(one_place.min(other_place)..=one_place.max(other_place))
+    }
+
+    /// Makes the changes in their order and returns those that undo them. The
+    /// tabs only have to be valid after all of them, so two sheets can swap
+    /// names. A refusal leaves everything as it was.
+    pub fn change(&mut self, changes: Vec<TabChange>) -> Result<Vec<TabChange>, TabRefusal> {
+        let mut undo = Vec::with_capacity(changes.len());
+        let mut outcome = Ok(());
+        for change in changes {
+            if let Some(sheet_id) = added_again(&change, &undo) {
+                outcome = Err(TabRefusal::IdInUse(sheet_id));
+                break;
+            }
+
+            match self.apply(change) {
+                Ok(previous) => undo.push(previous),
+                Err(refusal) => {
+                    outcome = Err(refusal);
+                    break;
+                }
+            }
+        }
+
+        undo.reverse();
+        match outcome.and_then(|()| self.check(&undo)) {
+            Ok(()) => Ok(undo),
+            Err(refusal) => {
+                self.take_back(undo);
+                Err(refusal)
+            }
+        }
+    }
+
+    fn take_back(&mut self, undo: Vec<TabChange>) {
+        for change in undo {
+            let taken_back = self.apply(change);
+            debug_assert!(taken_back.is_ok(), "the undo of a change that was made");
+        }
+    }
+
+    /// Checks only what the change itself needs, and leaves the names alone.
+    fn apply(&mut self, change: TabChange) -> Result<TabChange, TabRefusal> {
+        match change {
+            TabChange::Add { place, tab } => {
+                // Before the search, which takes long among so many.
+                if self.0.len() >= Self::COUNT_MAX {
+                    return Err(TabRefusal::TooManySheets);
+                }
+
+                if self.tab(&tab.sheet_id).is_some() {
+                    return Err(TabRefusal::IdInUse(tab.sheet_id));
+                }
+
+                if place > self.0.len() {
+                    return Err(TabRefusal::NoSuchPlace(place));
+                }
+
+                let sheet_id = tab.sheet_id.clone();
+                self.0.insert(place, tab);
+                Ok(TabChange::Remove { sheet_id })
+            }
+            TabChange::Remove { sheet_id } => {
+                let place = self.known_place(&sheet_id)?;
+                let tab = self.0.remove(place);
+                Ok(TabChange::Add { place, tab })
+            }
+            TabChange::Rename { sheet_id, name } => {
+                let place = self.known_place(&sheet_id)?;
+                let previous = std::mem::replace(&mut self.0[place].name, name);
+                Ok(TabChange::Rename {
+                    sheet_id,
+                    name: previous,
+                })
+            }
+            TabChange::Move { sheet_id, place } => {
+                let from = self.known_place(&sheet_id)?;
+                if place >= self.0.len() {
+                    return Err(TabRefusal::NoSuchPlace(place));
+                }
+
+                let tab = self.0.remove(from);
+                self.0.insert(place, tab);
+                Ok(TabChange::Move {
+                    sheet_id,
+                    place: from,
+                })
+            }
+            TabChange::Show {
+                sheet_id,
+                visibility,
+            } => {
+                let place = self.known_place(&sheet_id)?;
+                let previous = std::mem::replace(&mut self.0[place].visibility, visibility);
+                Ok(TabChange::Show {
+                    sheet_id,
+                    visibility: previous,
+                })
+            }
+        }
+    }
+
+    fn known_place(&self, sheet_id: &SheetId) -> Result<usize, TabRefusal> {
+        self.place(sheet_id)
+            .ok_or_else(|| TabRefusal::NotFound(sheet_id.clone()))
+    }
+
+    /// `undo` takes back the changes that led here.
+    fn check(&self, undo: &[TabChange]) -> Result<(), TabRefusal> {
+        let is_visible = |tab: &Tab| tab.visibility == SheetVisibility::Visible;
+        if !self.0.is_empty() && !self.0.iter().any(is_visible) {
+            return Err(TabRefusal::NoVisibleSheet);
+        }
+
+        if !self.has_name_twice() {
+            return Ok(());
+        }
+
+        // Only a new name can be another sheet's.
+        let newly_named = undo.iter().filter_map(|change| match change {
+            TabChange::Remove { sheet_id } | TabChange::Rename { sheet_id, .. } => {
+                self.tab(sheet_id)
+            }
+            TabChange::Add { .. } | TabChange::Move { .. } | TabChange::Show { .. } => None,
+        });
+        for tab in newly_named {
+            let mut others = self.0.iter().filter(|other| other.sheet_id != tab.sheet_id);
+            if let Some(other) = others.find(|other| other.name.key() == tab.name.key()) {
+                return Err(TabRefusal::NameInUse(other.sheet_id.clone()));
+            }
+        }
+
+        Ok(())
+    }
+
+    /// Sorted, because a file can bring thousands of sheets in one change.
+    fn has_name_twice(&self) -> bool {
+        let mut keys: Vec<&str> = self.0.iter().map(|tab| tab.name.key()).collect();
+        keys.sort_unstable();
+        keys.windows(2).any(|pair| pair[0] == pair[1])
+    }
+}
+
+/// The sheet that `change` adds although the changes before it removed it: the
+/// new sheet would get what was on the old one.
+fn added_again(change: &TabChange, undo: &[TabChange]) -> Option<SheetId> {
+    let TabChange::Add { tab: added, .. } = change else {
+        return None;
+    };
+
+    let was_removed = undo.iter().any(
+        |before| matches!(before, TabChange::Add { tab, .. } if tab.sheet_id == added.sheet_id),
+    );
+    was_removed.then(|| added.sheet_id.clone())
+}
+
+#[cfg(test)]
+mod tests;

@@ -9,22 +9,15 @@ import { addBlankRows } from "./blank-lines.js";
 import { cellErrorCode } from "./cell-error.js";
 import { parseCellEntry } from "./cell-input.js";
 import { isCellFontFamily, isCellVerticalAlign, sanitizeCellStyle } from "./cell-style-fields.js";
+import { commitRefusalReason, copyRefusalReason } from "./clipboard-refusals.js";
 import {
-  commitRefusalReason,
-  copyRefusalReason,
-  pasteTooLargeReason,
-} from "./clipboard-refusals.js";
-import {
-  type ClipboardCell,
-  type ClipboardSnapshot,
-  neutralizeInjection,
+  assertPasteBytes,
+  countPasteRow,
   parseTsv,
+  PasteTooLargeError,
   rowsToTsv,
-} from "./clipboard.js";
-import {
-  DEFAULT_DELIMITED_TEXT_RESOURCE_LIMITS,
-  DelimitedTextResourceError,
-} from "./delimited-text.js";
+} from "./clipboard-text.js";
+import type { ClipboardCell, ClipboardSnapshot } from "./clipboard.js";
 import {
   cloneCellHyperlink,
   createHyperlinkId,
@@ -68,7 +61,6 @@ import type {
 import type { ClipboardOutcome, PasteSpecialOptions } from "./types/grid.js";
 import type { ResolvedCell, Store } from "./types/store.js";
 import type { ApplyTransactionResult, ChangeEvent } from "./types/transaction.js";
-import { utf8ByteLength } from "./utf8.js";
 import {
   failingValidationRule,
   ValidationBudgetError,
@@ -255,50 +247,12 @@ const EMPTY: ClipboardPayload = { kind: "outcome", outcome: "empty" };
 export const SHEETWRITE_CLIPBOARD_MIME = "application/x-sheetwrite+json";
 const SHEETWRITE_WEB_CLIPBOARD_FORMAT = `web ${SHEETWRITE_CLIPBOARD_MIME}`;
 
-/**
- * Pasted HTML and another grid's payload are held to the limits pasted text
- * is: the text's bytes before it is parsed, and its rows, columns and cells
- * while they are read.
- */
-const PASTE_LIMITS = DEFAULT_DELIMITED_TEXT_RESOURCE_LIMITS;
-
-/** Refuse pasted `text` larger than pasted text may be, before it is parsed. */
-function check_paste_bytes(text: string): void {
-  const bytes = utf8ByteLength(text, PASTE_LIMITS.maxInputBytes);
-  if (bytes > PASTE_LIMITS.maxInputBytes) {
-    throw new DelimitedTextResourceError(
-      "maxInputBytes",
-      PASTE_LIMITS.maxInputBytes,
-      bytes,
-      "parse",
-    );
-  }
-}
-
-/**
- * The cells read once row `rows` (counting from 1) adds its `columns` cells
- * to the `cells` before it. Refuses a row past the limits pasted text has.
- */
-function count_paste_row(rows: number, columns: number, cells: number): number {
-  if (rows > PASTE_LIMITS.maxRows) {
-    throw new DelimitedTextResourceError("maxRows", PASTE_LIMITS.maxRows, rows, "parse");
-  }
-  if (columns > PASTE_LIMITS.maxColumns) {
-    throw new DelimitedTextResourceError("maxColumns", PASTE_LIMITS.maxColumns, columns, "parse");
-  }
-  const total = cells + columns;
-  if (total > PASTE_LIMITS.maxCells) {
-    throw new DelimitedTextResourceError("maxCells", PASTE_LIMITS.maxCells, total, "parse");
-  }
-  return total;
-}
-
-/** `parse()`, or the limit it reached. */
-function limited<T>(parse: () => T): T | DelimitedTextResourceError {
+/** `parse()`, or why the paste is too large for it. */
+function limited<T>(parse: () => T): T | PasteTooLargeError {
   try {
     return parse();
   } catch (error) {
-    if (error instanceof DelimitedTextResourceError) return error;
+    if (error instanceof PasteTooLargeError) return error;
     throw error;
   }
 }
@@ -394,13 +348,13 @@ function format_style(number_format: string): CellStyle {
 
 /**
  * Text from elsewhere read as typed input for the target column: a formula
- * lands as inert text, and in a `general` column a number gets the format
+ * is stored as its text and never runs, and in a `general` column a number gets the format
  * Excel's General gives it (`12%` in `0%`).
  */
 function parse_external_input(source: string, type: Sheet["columns"][number]["type"]): CellWrite {
   const parsed = parseCellEntry(source, type);
   const { value, numberFormat: number_format } = parsed;
-  if (value.kind === "formula") return { value: { kind: "literal", value: `'${value.src}` } };
+  if (value.kind === "formula") return { value: { kind: "literal", value: source } };
   // A paste reads many cells; the parsed entry is the write when it has no format.
   return number_format === undefined ? parsed : { value, style: format_style(number_format) };
 }
@@ -474,7 +428,7 @@ function clipboard_html(snapshot: ClipboardSnapshot, token: string): string {
               ? "TRUE"
               : "FALSE"
             : String(cell.resolved);
-      html += `<td${style_attr}>${escape_html(neutralizeInjection(text))}</td>`;
+      html += `<td${style_attr}>${escape_html(text)}</td>`;
     }
 
     html += "</tr>";
@@ -497,10 +451,10 @@ function clipboard_json(snapshot: ClipboardSnapshot, token: string): string {
 
 /**
  * Another grid's payload, or null when it is not one.
- * @throws {@link DelimitedTextResourceError} when it is larger than pasted text may be.
+ * @throws {@link PasteTooLargeError}
  */
 function parse_clipboard_json(text: string): TrustedClipboard | null {
-  check_paste_bytes(text);
+  assertPasteBytes(text);
   try {
     const value = JSON.parse(text) as {
       version?: unknown;
@@ -533,7 +487,7 @@ function parse_clipboard_json(text: string): TrustedClipboard | null {
     let cell_count = 0;
     for (const input_row of value.cells) {
       if (!Array.isArray(input_row)) return null;
-      cell_count = count_paste_row(cells.length + 1, input_row.length, cell_count);
+      cell_count = countPasteRow(cells.length + 1, input_row.length, cell_count);
       const row: ClipboardCell[] = [];
       for (const input_cell of input_row) {
         if (!input_cell || typeof input_cell !== "object") return null;
@@ -585,7 +539,7 @@ function parse_clipboard_json(text: string): TrustedClipboard | null {
       },
     };
   } catch (error) {
-    if (error instanceof DelimitedTextResourceError) throw error;
+    if (error instanceof PasteTooLargeError) throw error;
     return null;
   }
 }
@@ -744,11 +698,11 @@ function excel_text_cell(cell: Element, classes: Set<string> | null): boolean {
 
 /**
  * The table in pasted HTML, or null when it holds none.
- * @throws {@link DelimitedTextResourceError} when it is larger than pasted text may be.
+ * @throws {@link PasteTooLargeError}
  */
 function parse_clipboard_html(html: string, values_only: boolean): CellWrite[][] | null {
   if (typeof DOMParser === "undefined") return null;
-  check_paste_bytes(html);
+  assertPasteBytes(html);
   const document = new DOMParser().parseFromString(html, "text/html");
   const table = document.querySelector("table");
   if (!table) return null;
@@ -760,7 +714,7 @@ function parse_clipboard_html(html: string, values_only: boolean): CellWrite[][]
   )) {
     const cells = row.querySelectorAll(":scope > th, :scope > td");
     if (cells.length === 0) continue;
-    cell_count = count_paste_row(grid.length + 1, cells.length, cell_count);
+    cell_count = countPasteRow(grid.length + 1, cells.length, cell_count);
     const values: CellWrite[] = [];
     for (const cell of cells) {
       const formula = values_only ? null : spreadsheet_formula(cell);
@@ -1106,8 +1060,8 @@ export class ClipboardController {
     try {
       return await paste;
     } catch (error) {
-      if (!(error instanceof DelimitedTextResourceError)) throw error;
-      this.deps.onPasteRefused?.(pasteTooLargeReason(error));
+      if (!(error instanceof PasteTooLargeError)) throw error;
+      this.deps.onPasteRefused?.(error.message);
       return "rejected";
     }
   }
@@ -1286,7 +1240,7 @@ export class ClipboardController {
     // A rich format past the pasted-text limits gives way to the next one,
     // as Excel's large HTML gives way to its text; with none left, the paste
     // is refused as too large a text is.
-    let too_large: DelimitedTextResourceError | undefined;
+    let too_large: PasteTooLargeError | undefined;
 
     if (typeof clipboard.read === "function") {
       try {
@@ -1310,7 +1264,7 @@ export class ClipboardController {
               leading === this.ended_cut_token ||
               leading === this.trusted?.token);
           const envelope = own ? null : limited(() => parse_clipboard_json(json));
-          if (envelope instanceof DelimitedTextResourceError) {
+          if (envelope instanceof PasteTooLargeError) {
             too_large ??= envelope;
             continue;
           }
@@ -1338,14 +1292,14 @@ export class ClipboardController {
         if (picture) return { kind: "picture", ...picture };
         if (html !== null) {
           const grid = limited(() => parse_clipboard_html(html, values_only));
-          if (grid instanceof DelimitedTextResourceError) too_large ??= grid;
+          if (grid instanceof PasteTooLargeError) too_large ??= grid;
           else if (grid) return { kind: "html", grid };
         }
         if (text !== null && text.length > 0) return { kind: "text", text };
         if (too_large) throw too_large;
         if (text !== null) return EMPTY;
       } catch (error) {
-        if (error instanceof DelimitedTextResourceError) throw error;
+        if (error instanceof PasteTooLargeError) throw error;
         rich_read_failed = true;
       }
     }

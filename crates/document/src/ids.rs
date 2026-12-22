@@ -47,24 +47,19 @@ pub enum ObjectScope {
 
 /// The id of a note, a link or another object, in files and between peers.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct ObjectId(Box<str>);
+pub struct ObjectId(Rc<str>);
 
 impl ObjectId {
     /// `None` for an id that is empty, too long, has white space at an end or
     /// holds a control character.
     #[must_use]
     pub fn new(id: &str) -> Option<Self> {
-        is_id(id, ID_UNITS_MAX).then(|| Self(Box::from(id)))
+        is_id(id, ID_UNITS_MAX).then(|| Self(Rc::from(id)))
     }
 
     #[must_use]
-    pub const fn as_str(&self) -> &str {
+    pub fn as_str(&self) -> &str {
         &self.0
-    }
-
-    /// Sorts before every id, and is none itself.
-    pub(crate) fn before_all() -> Self {
-        Self(Box::default())
     }
 
     /// `n1` becomes `n1-2`. Every peer makes the same one.
@@ -75,14 +70,14 @@ impl ObjectId {
             start.pop();
         }
 
-        Self((start + &ending).into_boxed_str())
+        Self(Rc::from(start + &ending))
     }
 }
 
 impl Record for ObjectId {
     fn read(input: &mut Input<'_, '_>) -> Self {
         let id = input.string();
-        input.checked(Self::new(&id), || Self(Box::default()))
+        input.checked(Self::new(&id), || Self(Rc::from("")))
     }
 
     fn write(&self, out: &mut String) {

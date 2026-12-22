@@ -1442,7 +1442,7 @@ const CORE_PATH_HEADLINES = [
 ] as const;
 
 /**
- * "one fromCsv import of …" reads as a label without the leading count. The
+ * "one openCsv import of …" reads as a label without the leading count. The
  * first word can be an identifier, so its case stays as written.
  */
 function scenario_label(unit: string): string {

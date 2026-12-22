@@ -9,7 +9,6 @@ use crate::eval::statistics::percentile;
 use crate::eval::ConditionalPlace;
 use crate::formula_slots::{FormulaResults, FormulaStore};
 use crate::sheet_handle::SheetHandle;
-use wasm_bindgen::prelude::*;
 
 use crate::calc::{relative_reach, translate_relative_refs, Ast, Func, SHEET_COLS, SHEET_ROWS};
 use crate::cells::{
@@ -17,7 +16,7 @@ use crate::cells::{
 };
 use crate::memory::{MemoryOwnerStats, StoreMemoryStats, SHEET_INDEXES_METADATA};
 use crate::query::find::TextNeedle;
-use crate::sheet::{formula_error_with_entry, SheetData};
+use crate::sheet::{formula_error_kind, formula_error_with_entry, SheetData};
 use crate::store::CellStore;
 use crate::types::{
     cell_key, FormulaError, StringStorage, Value, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_FORMULA,
@@ -161,6 +160,7 @@ fn same_across_row(ast: &Ast) -> bool {
         | Ast::Neg(..)
         | Ast::Pos(..)
         | Ast::Percent(..)
+        | Ast::Chain(..)
         | Ast::LetSlot { .. } => !ast.any_child(&mut |child| !same_across_row(child)),
         Ast::Num(_)
         | Ast::Str(_)
@@ -508,34 +508,10 @@ fn cond_pred(
     })
 }
 
-#[wasm_bindgen]
 impl CellStore {
-    /// Replace a sheet's conditional-format rules. Packed columnar encoding,
-    /// one entry per rule: `kinds` 0 gt / 1 lt / 2 eqNum / 3 eqStr / 4 eqEmpty /
-    /// 5 contains / 6 boolean formula / 7 top or bottom / 8 above or below
-    /// average / 9 duplicate or unique / 10 colour scale, data bar or icon
-    /// set; `bounds` = normalized `[r0, c0, r1, c1]` per rule; `nums` carries
-    /// the numeric operand (the rank of a top rule, the standard deviations
-    /// of an average rule); `strs` the text/formula operand; `flags` bit 0 =
-    /// match-case for `contains`, bit 1 = stop-if-true, bit 2 = percent,
-    /// bit 3 = bottom or below, bit 4 = or equal, bit 5 = unique.
-    /// `thresholds` holds, for each kind-10 rule in order, its threshold
-    /// count and then a kind and a value per threshold (see the
-    /// `THRESHOLD_*` kinds); `threshold_formulas` has one source per
-    /// threshold, empty where the value is a number. `areas` holds, for
-    /// every rule in order, its area count and then `[r0, c0, r1, c1]` per
-    /// area: 0 for a rule over its `bounds` alone; for a rule over several
-    /// areas (Excel's `sqref`), `bounds` is their bounding box and the first
-    /// area's top-left is the cell its formulas are written for.
-    ///
-    /// Formula strings are parsed once here, never once per visible cell.
-    /// Rules of unknown kind are left out. A formula over
-    /// `MAX_CONDITIONAL_FORMULA_BYTES`, or one with a syntax error, reads as
-    /// `#REF!`, so its rule is never true.
-    #[wasm_bindgen(js_name = setConditionalRules)]
     #[expect(
         clippy::too_many_arguments,
-        reason = "a WebAssembly export: JavaScript passes the rules as flat typed arrays, without building an object per rule"
+        reason = "takes its JavaScript export's flat arguments"
     )]
     pub fn set_conditional_rules(
         &mut self,
@@ -625,12 +601,7 @@ fn next_areas(input: &mut impl Iterator<Item = u32>) -> Box<[[u32; 4]]> {
     areas.into_boxed_slice()
 }
 
-#[wasm_bindgen]
 impl CellStore {
-    /// One bulk read of a rectangular window for the renderer. Returns
-    /// contiguous packed cell data (row-major over `rows x columns`) with pool IDs
-    /// and window-local formula-error strings, avoiding per-cell boundary reads.
-    #[wasm_bindgen(js_name = getWindow)]
     pub fn get_window(
         &self,
         sheet: u32,
@@ -682,9 +653,6 @@ impl CellStore {
         WindowView::new(self.strings.epoch, cells, cond)
     }
 
-    /// Bulk read of an explicit row list (sorted/filtered views) — same output
-    /// shape as `get_window`, rows taken from `rows` rather than a range.
-    #[wasm_bindgen(js_name = getWindowRows)]
     pub fn get_window_rows(&self, sheet: u32, rows: &[u32], columns: &[u32]) -> WindowView {
         let handle = SheetHandle::from_raw(sheet);
         let Some(data) = self.sheets.get(handle.index()) else {
@@ -789,7 +757,7 @@ struct WindowCells {
     /// Window-local formula-error sentinels, indexed by the local string ids.
     strings: Vec<String>,
     style_dict: Vec<u32>,
-    error_slots: [i32; FormulaError::COUNT],
+    error_slots: [i32; FormulaError::SHOWN_COUNT],
 }
 
 // A zeroed kind is an empty cell, and the all-ones bytes the pool and local
@@ -831,7 +799,7 @@ impl WindowCells {
             style_index_start,
             strings: Vec::new(),
             style_dict: vec![NO_STYLE_ID],
-            error_slots: [-1i32; FormulaError::COUNT],
+            error_slots: [-1i32; FormulaError::SHOWN_COUNT],
         })
     }
 
@@ -851,7 +819,7 @@ impl WindowCells {
             style_index_start: START,
             strings: Vec::new(),
             style_dict: vec![NO_STYLE_ID],
-            error_slots: [-1i32; FormulaError::COUNT],
+            error_slots: [-1i32; FormulaError::SHOWN_COUNT],
         }
     }
 
@@ -920,7 +888,7 @@ impl WindowCells {
                 let entry = key.and_then(|cell| sheet.formulas.get(cell, slots));
                 let error = key.and_then(|cell| formula_error_with_entry(sheet, cell, entry));
                 if let Some(found) = error {
-                    self.set_error(slot, (found, KIND_STRING));
+                    self.set_error(slot, (found, formula_error_kind(found)));
                 } else {
                     self.set_kind(slot, KIND_NUMBER);
                     self.write(self.numbers_start, slot, payload_num(payload).to_le_bytes());
@@ -1044,7 +1012,7 @@ fn local_style_index(style_id: u32, style_dict: &mut Vec<u32>) -> u32 {
 /// Window-local index of an error's sentinel, with one slot per `FormulaError`.
 fn local_error_index(
     error: FormulaError,
-    slots: &mut [i32; FormulaError::COUNT],
+    slots: &mut [i32; FormulaError::SHOWN_COUNT],
     strings: &mut Vec<String>,
 ) -> i32 {
     let slot = &mut slots[error.slot()];
@@ -1251,7 +1219,6 @@ const WINDOW_PACKED_HEADER_BYTES: usize = 10 * size_of::<u32>();
 
 /// A bulk window of resolved cells, row-major over `n_rows x n_cols`.
 #[derive(Debug)]
-#[wasm_bindgen]
 pub struct WindowView {
     string_pool_epoch: u32,
     n_rows: u32,
@@ -1286,63 +1253,30 @@ fn align_to_8(value: usize) -> Option<usize> {
     value.checked_add(7).map(|end| end & !7)
 }
 
-#[wasm_bindgen]
 impl WindowView {
-    /// The string pool epoch the window was read in. Its string ids are
-    /// valid only within that epoch (see `CellStore::string_pool_epoch`).
-    #[wasm_bindgen(js_name = stringPoolEpoch)]
     #[must_use]
-    #[expect(
-        clippy::missing_const_for_fn,
-        reason = "wasm_bindgen exports cannot be const"
-    )]
-    pub fn string_pool_epoch(&self) -> u32 {
+    pub const fn string_pool_epoch(&self) -> u32 {
         self.string_pool_epoch
     }
 
-    /// Rows in the window.
-    ///
-    /// @enginePublic Result dimensions let engine hosts interpret a window without core.
-    #[wasm_bindgen(getter, js_name = nRows)]
     #[must_use]
-    #[expect(
-        clippy::missing_const_for_fn,
-        reason = "wasm_bindgen exports cannot be const"
-    )]
-    pub fn n_rows(&self) -> u32 {
+    pub const fn n_rows(&self) -> u32 {
         self.n_rows
     }
 
-    /// Columns in the window.
-    ///
-    /// @enginePublic Result dimensions let engine hosts interpret a window without core.
-    #[wasm_bindgen(getter, js_name = nCols)]
     #[must_use]
-    #[expect(
-        clippy::missing_const_for_fn,
-        reason = "wasm_bindgen exports cannot be const"
-    )]
-    pub fn n_cols(&self) -> u32 {
+    pub const fn n_cols(&self) -> u32 {
         self.n_cols
     }
 
-    /// Consume the complete fixed-width window payload. The returned
-    /// `Uint8Array` is copied by wasm-bindgen into JS-owned memory.
-    #[wasm_bindgen(js_name = takePacked)]
     pub fn take_packed(&mut self) -> Vec<u8> {
         std::mem::take(&mut self.packed)
     }
 
-    /// Consume formula-error sentinel strings referenced by the packed data.
-    #[wasm_bindgen(js_name = takeStrings)]
     pub fn take_strings(&mut self) -> Vec<String> {
         std::mem::take(&mut self.strings)
     }
 
-    /// Consume the thresholds the window resolved for its colour scales,
-    /// data bars and icon sets: each one's threshold values in the order of
-    /// the rules that reach the window, NaN where the range has no number.
-    #[wasm_bindgen(js_name = takeConditionalValues)]
     pub fn take_conditional_values(&mut self) -> Vec<f64> {
         std::mem::take(&mut self.conditional_values)
     }

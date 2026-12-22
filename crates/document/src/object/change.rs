@@ -1,12 +1,15 @@
-use std::collections::BTreeMap;
+use std::cmp::Ordering;
 
 use sheetwrite_base::Shift;
 
 use crate::ids::SheetId;
 use crate::ids::{ObjectId, ObjectScope};
 use crate::moved_cells::{AfterMove, MovedCells};
-use crate::object::{DocumentObject, ObjectType};
+use crate::object::shared::SharedObject;
+use crate::object::DocumentObject;
+use crate::object_type::ObjectType;
 use crate::record::{Fields, Input, ObjectWriter, Record};
+use crate::sorted_positions::sorted_positions;
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct ObjectKey {
@@ -44,10 +47,13 @@ pub enum ObjectChange {
     Remove(ObjectKey),
 }
 
-/// Objects as they are afterwards; `None` for one that goes. They change
-/// together, so two notes can trade places.
+/// `None` for an object that goes.
+pub(crate) type ChangedObject = (ObjectKey, Option<SharedObject>);
+
+/// Objects as they are afterwards. They change together, so two notes can trade
+/// places. In the order of the keys, each of them once.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct ObjectChanges(pub(crate) BTreeMap<ObjectKey, Option<DocumentObject>>);
+pub struct ObjectChanges(Vec<ChangedObject>);
 
 impl ObjectChanges {
     /// As many cells as a column has: no set of changes needs more.
@@ -58,36 +64,129 @@ impl ObjectChanges {
     /// unknown rule.
     #[must_use]
     pub fn new(list: Vec<ObjectChange>) -> Option<Self> {
-        let mut changes = Self::default();
+        let mut changes = Vec::with_capacity(list.len());
         for change in list {
-            let (key, object) = match change {
+            let entry = match change {
                 ObjectChange::Put { scope, object } => {
-                    (ObjectKey::of(&object, &scope), Some(object))
+                    (ObjectKey::of(&object, &scope), Some(object.into()))
                 }
                 ObjectChange::Remove(key) => (key, None),
             };
 
+            let (key, object) = &entry;
             let has_unknown_rule = matches!(
-                &object,
+                object.as_deref(),
                 Some(DocumentObject::IgnoredWarnings(ignored)) if ignored.rule().is_none()
             );
-            let is_possible = key.object_type.can_be_on(&key.scope) && !has_unknown_rule;
-            let is_second = changes.0.insert(key, object).is_some();
-            if !is_possible || is_second {
+            if has_unknown_rule || !key.object_type.can_be_on(&key.scope) {
                 return None;
             }
+
+            changes.push(entry);
         }
 
-        Some(changes)
+        if !is_in_order(&changes) {
+            let order = sorted_positions(changes.len(), &|one, other| {
+                changes[one].0.cmp(&changes[other].0)
+            });
+            changes = order.into_iter().map(|at| changes[at].clone()).collect();
+        }
+
+        is_in_order(&changes).then_some(Self(changes))
     }
 
     #[must_use]
-    pub fn is_empty(&self) -> bool {
+    pub const fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
 
     pub fn iter(&self) -> impl Iterator<Item = (&ObjectKey, Option<&DocumentObject>)> {
-        self.0.iter().map(|(key, object)| (key, object.as_ref()))
+        self.0.iter().map(|(key, object)| (key, object.as_deref()))
+    }
+
+    /// `None` when the object doesn't change.
+    pub(crate) fn get(&self, key: &ObjectKey) -> Option<&Option<SharedObject>> {
+        let place = self.place(key).ok()?;
+        self.0.get(place).map(|(_, object)| object)
+    }
+
+    pub(crate) const fn as_mut_slice(&mut self) -> &mut [ChangedObject] {
+        self.0.as_mut_slice()
+    }
+
+    /// Adds a change whose key comes after all others.
+    pub(crate) fn push(&mut self, key: ObjectKey, object: Option<SharedObject>) {
+        debug_assert!(
+            self.0.last().is_none_or(|(last, _)| *last < key),
+            "the keys are in order"
+        );
+        self.0.push((key, object));
+    }
+
+    pub(crate) fn put(&mut self, key: ObjectKey, object: SharedObject) {
+        match self.place(&key) {
+            Ok(place) => self.0[place].1 = Some(object),
+            Err(place) => self.0.insert(place, (key, Some(object))),
+        }
+    }
+
+    pub(crate) fn retain(&mut self, keep: impl Fn(&ObjectKey, Option<&SharedObject>) -> bool) {
+        self.0.retain(|(key, object)| keep(key, object.as_ref()));
+    }
+
+    /// Both together. An object that is in both stays as it is here.
+    pub(crate) fn joined_with(self, others: Self) -> Self {
+        if self.is_empty() {
+            return others;
+        }
+
+        let mut all = Vec::with_capacity(self.0.len() + others.0.len());
+        let mut rest = others.0.into_iter().peekable();
+        for entry in self.0 {
+            while let Some(other) = rest.next_if(|(key, _)| *key < entry.0) {
+                all.push(other);
+            }
+
+            rest.next_if(|(key, _)| *key == entry.0);
+            all.push(entry);
+        }
+
+        all.extend(rest);
+        Self(all)
+    }
+
+    /// Goes through the objects that change in one of the two, in order.
+    pub(crate) fn side_by_side(
+        &self,
+        other: &Self,
+        mut visit: impl FnMut(&ObjectKey, [Change<'_>; 2]),
+    ) {
+        let (mut one_rest, mut other_rest) = (self.0.iter().peekable(), other.0.iter().peekable());
+        loop {
+            let order = match (one_rest.peek(), other_rest.peek()) {
+                (Some((one, _)), Some((another, _))) => one.cmp(another),
+                (Some(_), None) => Ordering::Less,
+                (None, Some(_)) => Ordering::Greater,
+                (None, None) => return,
+            };
+
+            let from_one = if order.is_le() { one_rest.next() } else { None };
+            let from_other = if order.is_ge() {
+                other_rest.next()
+            } else {
+                None
+            };
+            if let Some((key, _)) = from_one.or(from_other) {
+                visit(
+                    key,
+                    [from_one, from_other].map(|entry| entry.map(|(_, object)| object)),
+                );
+            }
+        }
+    }
+
+    fn place(&self, key: &ObjectKey) -> Result<usize, usize> {
+        self.0.binary_search_by(|(other, _)| other.cmp(key))
     }
 
     /// These changes after a later edit of one sheet, as an undo step needs them
@@ -100,18 +199,18 @@ impl ObjectChanges {
 
         for (key, change) in self.0 {
             let Some(object) = change else {
-                after.0.insert(key, None);
+                after.push(key, None);
                 continue;
             };
 
             let followed = match object.after_move(&key.scope, &moved) {
                 AfterMove::Same => Some(object),
-                AfterMove::Changed { on_own_sheet, .. } => on_own_sheet,
+                AfterMove::Changed { on_own_sheet, .. } => on_own_sheet.map(SharedObject::from),
                 AfterMove::Refused(_) => None,
             };
 
             if followed.is_some() {
-                after.0.insert(key, followed);
+                after.push(key, followed);
             }
         }
 
@@ -120,8 +219,11 @@ impl ObjectChanges {
 
     /// The scopes in which objects of this type change, each once.
     pub(crate) fn scopes(&self, object_type: ObjectType) -> Vec<&ObjectScope> {
-        let keys = self.0.keys().filter(|key| key.object_type == object_type);
-        let mut scopes: Vec<_> = keys.map(|key| &key.scope).collect();
+        let keys = self.0.iter().map(|(key, _)| key);
+        let mut scopes: Vec<_> = keys
+            .filter(|key| key.object_type == object_type)
+            .map(|key| &key.scope)
+            .collect();
         scopes.dedup();
         scopes
     }
@@ -132,9 +234,18 @@ impl ObjectChanges {
         object_type: ObjectType,
     ) -> impl Iterator<Item = &'a ObjectKey> {
         self.0
-            .keys()
+            .iter()
+            .map(|(key, _)| key)
             .filter(move |key| key.is_in(scope, object_type))
     }
+}
+
+/// What becomes of an object in one of two lists of changes: `None` when it isn't
+/// in that list, `Some(None)` when it goes.
+pub(crate) type Change<'a> = Option<&'a Option<SharedObject>>;
+
+fn is_in_order(changes: &[ChangedObject]) -> bool {
+    changes.windows(2).all(|pair| pair[0].0 < pair[1].0)
 }
 
 /// `{"type":"note","sheetId":"s1","put":{…}}` or

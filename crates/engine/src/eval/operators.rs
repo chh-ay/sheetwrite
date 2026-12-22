@@ -2,7 +2,7 @@
 
 use std::cmp::Ordering;
 
-use crate::calc::{Ast, CmpOp, Op};
+use crate::calc::{Ast, BinaryOperator, ChainStep, CmpOp, Op, OperatorChain};
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{FormulaError, Value, FORMULA_RECURSION_LIMIT};
@@ -96,6 +96,19 @@ pub(super) enum Operand {
 }
 
 impl Operand {
+    /// `op` applied to every element.
+    fn with_unary(self, op: UnaryOp) -> Self {
+        match self {
+            Self::Scalar(value) => Self::Scalar(unary(op, &value)),
+            Self::Array(mut matrix) => {
+                for value in &mut matrix.values {
+                    *value = unary(op, value);
+                }
+                Self::Array(matrix)
+            }
+        }
+    }
+
     /// The bytes the operand holds, charged against the array byte budget.
     pub(super) fn bytes(&self) -> usize {
         match self {
@@ -157,6 +170,11 @@ impl CellStore {
         }
     }
 
+    /// An operator node with an array operand, element by element.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "every other node is no operator"
+    )]
     pub(super) fn eval_operator_array(
         &self,
         ast: &Ast,
@@ -167,144 +185,127 @@ impl CellStore {
         if depth > FORMULA_RECURSION_LIMIT {
             return Err(FormulaError::Num);
         }
-        if let Ast::Pos(inner, _) = ast {
+
+        let mut operand = |inner: &Ast| self.operator_operand(inner, sheet, pass, depth + 1);
+        let result = match ast {
+            Ast::Bin(op, left, right, _) => {
+                self.operator_bound(left, right, sheet).refuse_too_large()?;
+                let operator = BinaryOperator::Arithmetic(*op);
+                combined(operator, &operand(left)?, &operand(right)?)?
+            }
+            Ast::Cmp(op, left, right, _) => {
+                self.operator_bound(left, right, sheet).refuse_too_large()?;
+                let operator = BinaryOperator::Comparison(*op);
+                combined(operator, &operand(left)?, &operand(right)?)?
+            }
             // Excel's unary plus returns its operand unchanged: text stays text.
-            return match self.operator_operand(inner, sheet, pass, depth + 1)? {
-                Operand::Array(matrix) => Ok(matrix),
-                Operand::Scalar(value) => Ok(EvalMatrix::new(1, 1, vec![value])),
-            };
-        }
-        if let Some((op, inner)) = unary_parts(ast) {
-            let mut matrix = match self.operator_operand(inner, sheet, pass, depth + 1)? {
-                Operand::Array(matrix) => matrix,
-                Operand::Scalar(value) => {
-                    return Ok(EvalMatrix::new(1, 1, vec![unary(op, &value)]));
-                }
-            };
-            for value in &mut matrix.values {
-                *value = unary(op, value);
-            }
-            return Ok(matrix);
-        }
-        let Some((operator, left_ast, right_ast)) = binary_parts(ast) else {
-            return Err(FormulaError::Value);
+            Ast::Pos(inner, _) => operand(inner)?,
+            Ast::Neg(inner, _) => operand(inner)?.with_unary(UnaryOp::Neg),
+            Ast::Percent(inner, _) => operand(inner)?.with_unary(UnaryOp::Percent),
+            Ast::Chain(chain, _) => self.eval_chain_operand(chain, sheet, pass, depth)?,
+            _ => return Err(FormulaError::Value),
         };
-        self.operator_bound(left_ast, right_ast, sheet)
-            .refuse_too_large()?;
 
-        let left = self.operator_operand(left_ast, sheet, pass, depth + 1)?;
-        let right = self.operator_operand(right_ast, sheet, pass, depth + 1)?;
-        let (left_rows, left_cols) = left.shape();
-        let (right_rows, right_cols) = right.shape();
-        let rows = left_rows.max(right_rows);
-        let columns = left_cols.max(right_cols);
-        let operand_bytes = left
-            .bytes()
-            .checked_add(right.bytes())
-            .ok_or(FormulaError::Num)?;
-        let cells = EvalMatrix::validate_shape(rows, columns, 1, operand_bytes)?;
-        let mut bytes = operand_bytes + cells * size_of::<Value>();
-        let mut values = Vec::with_capacity(cells);
-        for row in 0..rows {
-            for column in 0..columns {
-                let value = match (left.at(row, column), right.at(row, column)) {
-                    (Some(left_cell), Some(right_cell)) => match operator {
-                        BinaryOperator::Arithmetic(op) => binary(op, left_cell, || right_cell),
-                        BinaryOperator::Comparison(op) => comparison(op, left_cell, right_cell),
-                    },
-                    _ => Value::Error(FormulaError::Na),
-                };
-                add_text_bytes(&mut bytes, &value)?;
-                values.push(value);
-            }
+        Ok(match result {
+            Operand::Array(matrix) => matrix,
+            Operand::Scalar(value) => EvalMatrix::new(1, 1, vec![value]),
+        })
+    }
+
+    /// The steps of a chain with an array operand, one after another.
+    fn eval_chain_operand(
+        &self,
+        chain: &OperatorChain,
+        sheet: SheetHandle,
+        pass: &mut EvalPass<'_>,
+        depth: usize,
+    ) -> Result<Operand, FormulaError> {
+        self.chain_bound(chain, sheet).refuse_too_large()?;
+
+        let mut result = self.operator_operand(&chain.first, sheet, pass, depth + 1)?;
+        for step in &chain.steps {
+            result = match step {
+                ChainStep::Binary(operator, operand) => {
+                    let right = self.operator_operand(operand, sheet, pass, depth + 1)?;
+                    combined(*operator, &result, &right)?
+                }
+                ChainStep::Neg => result.with_unary(UnaryOp::Neg),
+                ChainStep::Pos => result,
+                ChainStep::Percent => result.with_unary(UnaryOp::Percent),
+            };
         }
-        Ok(EvalMatrix::new(rows, columns, values))
+
+        Ok(result)
+    }
+
+    /// The value of a chain of operators whose operands are single values.
+    /// Out of line, so `eval_ast` stays small; the name's suffix keeps
+    /// wasm-opt from inlining it back.
+    #[inline(never)]
+    pub(super) fn eval_chain_family(
+        &self,
+        chain: &OperatorChain,
+        sheet: SheetHandle,
+        pass: &mut EvalPass<'_>,
+        depth: usize,
+    ) -> Value {
+        let mut value = self.eval_ast(&chain.first, sheet, pass, depth + 1);
+        for step in &chain.steps {
+            value = match step {
+                ChainStep::Binary(BinaryOperator::Arithmetic(op), right) => {
+                    binary(*op, &value, || self.eval_ast(right, sheet, pass, depth + 1))
+                }
+                ChainStep::Binary(BinaryOperator::Comparison(op), right) => {
+                    let right_value = self.eval_ast(right, sheet, pass, depth + 1);
+                    comparison(*op, &value, &right_value)
+                }
+                ChainStep::Neg => unary(UnaryOp::Neg, &value),
+                ChainStep::Pos => value,
+                ChainStep::Percent => unary(UnaryOp::Percent, &value),
+            };
+        }
+
+        value
     }
 }
 
-#[derive(Clone, Copy)]
-enum BinaryOperator {
-    Arithmetic(Op),
-    Comparison(CmpOp),
-}
-
-fn unary_parts(ast: &Ast) -> Option<(UnaryOp, &Ast)> {
-    match ast {
-        Ast::Neg(inner, _) => Some((UnaryOp::Neg, inner.as_ref())),
-        Ast::Percent(inner, _) => Some((UnaryOp::Percent, inner.as_ref())),
-        Ast::Pos(..)
-        | Ast::Num(_)
-        | Ast::Str(_)
-        | Ast::Bool(_)
-        | Ast::Error(_)
-        | Ast::Missing
-        | Ast::Name(_)
-        | Ast::DefinedName(..)
-        | Ast::UnresolvedStructured(_)
-        | Ast::Structured(_)
-        | Ast::Cell(..)
-        | Ast::SheetCell(..)
-        | Ast::AbsCell(..)
-        | Ast::Range(..)
-        | Ast::SheetRange(..)
-        | Ast::AbsRange(..)
-        | Ast::SheetSpan(_)
-        | Ast::InvalidRef
-        | Ast::Func(..)
-        | Ast::UnknownFunc(..)
-        | Ast::Bin(..)
-        | Ast::Cmp(..)
-        | Ast::LetSlot { .. }
-        | Ast::LetName { .. }
-        | Ast::Array { .. }
-        | Ast::Parameter { .. }
-        | Ast::Lambda(_)
-        | Ast::RegexPattern(_) => None,
+/// `left operator right`, element by element. A single row, column or value
+/// repeats to the other operand's shape; a cell outside an operand is `#N/A`.
+fn combined(
+    operator: BinaryOperator,
+    left: &Operand,
+    right: &Operand,
+) -> Result<Operand, FormulaError> {
+    let apply = |left_value: &Value, right_value: &Value| match operator {
+        BinaryOperator::Arithmetic(op) => binary(op, left_value, || right_value),
+        BinaryOperator::Comparison(op) => comparison(op, left_value, right_value),
+    };
+    if let (Operand::Scalar(left_value), Operand::Scalar(right_value)) = (left, right) {
+        return Ok(Operand::Scalar(apply(left_value, right_value)));
     }
-}
 
-/// A binary operator node's operator and its left and right operands.
-type BinaryParts<'a> = (BinaryOperator, &'a Ast, &'a Ast);
+    let (left_rows, left_cols) = left.shape();
+    let (right_rows, right_cols) = right.shape();
+    let rows = left_rows.max(right_rows);
+    let columns = left_cols.max(right_cols);
+    let operand_bytes = left
+        .bytes()
+        .checked_add(right.bytes())
+        .ok_or(FormulaError::Num)?;
+    let cells = EvalMatrix::validate_shape(rows, columns, 1, operand_bytes)?;
 
-fn binary_parts(ast: &Ast) -> Option<BinaryParts<'_>> {
-    match ast {
-        Ast::Bin(op, left, right, _) => Some((
-            BinaryOperator::Arithmetic(*op),
-            left.as_ref(),
-            right.as_ref(),
-        )),
-        Ast::Cmp(op, left, right, _) => Some((
-            BinaryOperator::Comparison(*op),
-            left.as_ref(),
-            right.as_ref(),
-        )),
-        Ast::Num(_)
-        | Ast::Str(_)
-        | Ast::Bool(_)
-        | Ast::Error(_)
-        | Ast::Missing
-        | Ast::Name(_)
-        | Ast::DefinedName(..)
-        | Ast::UnresolvedStructured(_)
-        | Ast::Structured(_)
-        | Ast::Cell(..)
-        | Ast::SheetCell(..)
-        | Ast::AbsCell(..)
-        | Ast::Range(..)
-        | Ast::SheetRange(..)
-        | Ast::AbsRange(..)
-        | Ast::SheetSpan(_)
-        | Ast::InvalidRef
-        | Ast::Func(..)
-        | Ast::UnknownFunc(..)
-        | Ast::Neg(..)
-        | Ast::Pos(..)
-        | Ast::Percent(..)
-        | Ast::LetSlot { .. }
-        | Ast::LetName { .. }
-        | Ast::Array { .. }
-        | Ast::Parameter { .. }
-        | Ast::Lambda(_)
-        | Ast::RegexPattern(_) => None,
+    let mut bytes = operand_bytes + cells * size_of::<Value>();
+    let mut values = Vec::with_capacity(cells);
+    for row in 0..rows {
+        for column in 0..columns {
+            let value = match (left.at(row, column), right.at(row, column)) {
+                (Some(left_cell), Some(right_cell)) => apply(left_cell, right_cell),
+                _ => Value::Error(FormulaError::Na),
+            };
+            add_text_bytes(&mut bytes, &value)?;
+            values.push(value);
+        }
     }
+
+    Ok(Operand::Array(EvalMatrix::new(rows, columns, values)))
 }

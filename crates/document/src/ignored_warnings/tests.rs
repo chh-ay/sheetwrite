@@ -7,7 +7,8 @@ use crate::ids::{ObjectId, ObjectScope, SheetId};
 use crate::ignored_warnings::IgnoredWarnings;
 use crate::moved_cells::MovedCells;
 use crate::object::change::{ObjectChange, ObjectChanges};
-use crate::object::{DocumentObject, ObjectType};
+use crate::object::DocumentObject;
+use crate::object_type::ObjectType;
 use crate::sorted_rows::SortedRows;
 
 fn cell(row: u32, column: u32) -> CellPos {
@@ -37,9 +38,9 @@ fn ignoring(id: &str, areas: Vec<Area>) -> Option<ObjectChanges> {
 }
 
 fn document(areas: Vec<Area>) -> Document {
-    let mut document = Document::default();
+    let mut document = Document::with_sheets(&["s1", "s2"]);
     document
-        .change(ignoring("numberAsText", areas).unwrap())
+        .change(ignoring("numberAsText", areas).unwrap().into())
         .unwrap();
     document
 }
@@ -68,7 +69,10 @@ fn after_move(moved: &MovedCells<'_>) -> Vec<Area> {
     let after = ignored(&document);
 
     document
-        .move_cells(&moved.reversed(), objects.not_restored_by_moving_back)
+        .move_cells(
+            &moved.reversed(),
+            objects.not_restored_by_moving_back.objects,
+        )
         .unwrap();
     assert_eq!(ignored(&document), ignored(&before), "undone");
     after
@@ -123,7 +127,7 @@ fn new_content_clears_the_cells_written() {
     let undo = document.cells_written(&sheet_id(), &[rows(2, 2), rows(9, 9)]);
     assert_eq!(ignored(&document), [rows(1, 1), rows(3, 3)]);
 
-    document.change(undo).unwrap();
+    document.change(undo.into()).unwrap();
     assert_eq!(ignored(&document), [rows(1, 3)]);
 
     let _ = document.cells_written(&sheet_id(), &[rows(0, 9)]);

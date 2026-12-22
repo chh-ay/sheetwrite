@@ -1,18 +1,6 @@
 //! Host functions: formula names that the host registers at run time on one
 //! store. Formulas keep only their source text, so a workbook that names a
 //! function the host did not register evaluates it to `#NAME?`.
-//!
-//! The native build has no JavaScript adapter, so only the engine tests call
-//! the accessors of `CustomArgument` and the install, insert and remove
-//! methods; the WASM adapter uses them to register functions and to write each
-//! argument's shape and values into the flat argument buffers.
-#![cfg_attr(
-    not(target_arch = "wasm32"),
-    allow(
-        dead_code,
-        reason = "only the WASM adapter calls these outside the engine tests"
-    )
-)]
 
 use super::matrix::EvalMatrix;
 use super::place::current_formula_origin;
@@ -27,39 +15,62 @@ use std::rc::Rc;
 /// One evaluated argument: a scalar is a 1 x 1 block. Values are row-major.
 /// It owns the evaluated matrix, so the matrix memory counter keeps the
 /// values until the host function returns.
-pub(crate) struct CustomArgument {
+pub struct CustomArgument {
     block: EvalMatrix,
 }
 
 impl CustomArgument {
-    pub(crate) const fn rows(&self) -> usize {
+    #[must_use]
+    pub const fn rows(&self) -> usize {
         self.block.rows
     }
 
-    pub(crate) const fn columns(&self) -> usize {
+    #[must_use]
+    pub const fn columns(&self) -> usize {
         self.block.columns
     }
 
-    pub(crate) fn values(&self) -> &[Value] {
+    #[must_use]
+    pub fn values(&self) -> &[Value] {
         &self.block.values
+    }
+}
+
+/// A summary: the values can fill a whole range.
+impl std::fmt::Debug for CustomArgument {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("CustomArgument")
+            .field("rows", &self.rows())
+            .field("columns", &self.columns())
+            .finish_non_exhaustive()
     }
 }
 
 /// The formula a host function call comes from: its sheet, and its cell, or
 /// nothing for an expression that no cell holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct CustomCallOrigin {
-    pub(crate) sheet: SheetHandle,
-    pub(crate) cell: Option<CellKey>,
+pub struct CustomCallOrigin {
+    pub sheet: SheetHandle,
+    pub cell: Option<CellKey>,
 }
 
-pub(crate) type CustomImplementation = Rc<dyn Fn(&[CustomArgument], CustomCallOrigin) -> Value>;
+pub type CustomImplementation = Rc<dyn Fn(&[CustomArgument], CustomCallOrigin) -> Value>;
 
-pub(crate) struct CustomFunction {
-    pub(crate) implementation: CustomImplementation,
+pub struct CustomFunction {
+    pub implementation: CustomImplementation,
     /// A volatile function recalculates on every edit and on the host clock
     /// barrier, as RAND does.
-    pub(crate) volatile: bool,
+    pub volatile: bool,
+}
+
+impl std::fmt::Debug for CustomFunction {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("CustomFunction")
+            .field("volatile", &self.volatile)
+            .finish_non_exhaustive()
+    }
 }
 
 pub(crate) type CustomFunctions = FxHashMap<String, CustomFunction>;
@@ -68,7 +79,7 @@ impl CellStore {
     /// Adds or replaces a host function, then recalculates the workbook.
     /// Returns `false`, and changes nothing, when
     /// [`Self::insert_custom_function`] refuses the name.
-    pub(crate) fn install_custom_function(&mut self, name: &str, function: CustomFunction) -> bool {
+    pub fn install_custom_function(&mut self, name: &str, function: CustomFunction) -> bool {
         let installed = self.insert_custom_function(name, function);
         if installed {
             self.recompute_after_custom_change();
@@ -86,11 +97,7 @@ impl CellStore {
     /// function. A name that is also a cell reference (`A1`, `R1C1`) is refused
     /// as in Excel, because a sheet with more columns would read it as a
     /// reference.
-    pub(crate) fn insert_custom_function(
-        &mut self,
-        raw_name: &str,
-        function: CustomFunction,
-    ) -> bool {
+    pub fn insert_custom_function(&mut self, raw_name: &str, function: CustomFunction) -> bool {
         let name = raw_name.to_ascii_uppercase();
         let is_call = matches!(
             parse(&format!("={name}()")),
@@ -107,7 +114,7 @@ impl CellStore {
     }
 
     /// Removes a host function. Its callers then show `#NAME?`.
-    pub(crate) fn remove_custom_function(&mut self, name: &str) -> bool {
+    pub fn remove_custom_function(&mut self, name: &str) -> bool {
         let removed = self
             .custom_functions
             .as_mut()
@@ -117,6 +124,13 @@ impl CellStore {
         }
 
         removed
+    }
+
+    /// Recalculates the formulas that call the host functions `names`, and
+    /// their dependents, once the host holds results of async calls.
+    pub fn recalculate_custom_callers(&mut self, names: &[String]) {
+        self.reset_recalculation();
+        self.keeping_circular_values(|store| store.recompute_custom_callers(names));
     }
 
     /// The dependency graph does not record which formulas call which host
@@ -308,6 +322,7 @@ fn calls_custom(ast: &Ast, names: NameScope<'_>, depth: usize, functions: &[Stri
         Ast::Func(_, arguments, _) => any(arguments),
         Ast::Bin(_, left, right, _) | Ast::Cmp(_, left, right, _) => deeper(left) || deeper(right),
         Ast::Neg(inner, _) | Ast::Pos(inner, _) | Ast::Percent(inner, _) => deeper(inner),
+        Ast::Chain(chain, _) => chain.operands().any(deeper),
         Ast::LetSlot { expression, .. } => deeper(expression),
         Ast::DefinedName(id, _) => names.read(*id).formula().is_some_and(deeper),
         Ast::Num(_)
@@ -331,225 +346,6 @@ fn calls_custom(ast: &Ast, names: NameScope<'_>, depth: usize, functions: &[Stri
         | Ast::Parameter { .. }
         | Ast::RegexPattern(_) => false,
         Ast::Lambda(definition) => deeper(&definition.body),
-    }
-}
-
-/// The JavaScript side decodes arguments and checks results in
-/// `@sheetwrite/core/functions`, so the engine glue that every bundle loads
-/// gains one method and one import, and no conversion helpers.
-#[cfg(target_arch = "wasm32")]
-mod javascript {
-    use super::{CellStore, CustomArgument, CustomCallOrigin, CustomFunction, FormulaError, Value};
-    use crate::convert::u32_from_usize;
-    use std::rc::Rc;
-    use wasm_bindgen::prelude::*;
-
-    /// Cell kinds in the flat argument buffers; `@sheetwrite/core/functions`
-    /// reads the same codes.
-    const KIND_BLANK: u8 = 0;
-    const KIND_NUMBER: u8 = 1;
-    const KIND_TEXT: u8 = 2;
-    const KIND_BOOLEAN: u8 = 3;
-
-    /// The row the wrapper receives for a call that no cell holds.
-    const NO_ORIGIN: u32 = u32::MAX;
-
-    /// The errors a host function may return, as Excel's custom functions
-    /// may, and `#BUSY!` while an async function has not returned.
-    const HOST_ERRORS: [FormulaError; 8] = [
-        FormulaError::Null,
-        FormulaError::DivZero,
-        FormulaError::Value,
-        FormulaError::Ref,
-        FormulaError::Name,
-        FormulaError::Num,
-        FormulaError::Na,
-        FormulaError::Busy,
-    ];
-
-    #[wasm_bindgen]
-    extern "C" {
-        /// A host function wrapped by `@sheetwrite/core/functions`.
-        type HostCallback;
-
-        /// Calls the wrapper with every argument in flat buffers: `[rows,
-        /// cols]` per argument, then one kind and one number per cell, and
-        /// the text of text cells joined, with the end offset of each; then
-        /// the sheet handle, row and column of the calling formula, with
-        /// `NO_ORIGIN` as the row when no cell holds it. The wrapper returns
-        /// the result as a tagged string: `n` and a number, `s` and a text,
-        /// `b1` or `b0`, `e` and an error such as `#N/A` (`e` alone for
-        /// `#VALUE!`), or nothing for an empty result.
-        #[wasm_bindgen(method, js_name = call)]
-        fn invoke(
-            this: &HostCallback,
-            context: &JsValue,
-            shapes: &[u32],
-            kinds: &[u8],
-            numbers: &[f64],
-            text: &str,
-            text_ends: &[u32],
-            sheet: u32,
-            row: u32,
-            column: u32,
-        ) -> Option<String>;
-    }
-
-    struct FlatArguments {
-        shapes: Vec<u32>,
-        kinds: Vec<u8>,
-        numbers: Vec<f64>,
-        text: String,
-        text_ends: Vec<u32>,
-    }
-
-    impl FlatArguments {
-        fn new(arguments: &[CustomArgument]) -> Self {
-            let cells = arguments
-                .iter()
-                .map(|argument| argument.values().len())
-                .sum();
-            let mut flat = Self {
-                shapes: Vec::with_capacity(arguments.len() * 2),
-                kinds: Vec::with_capacity(cells),
-                numbers: Vec::with_capacity(cells),
-                text: String::new(),
-                text_ends: Vec::new(),
-            };
-            for argument in arguments {
-                flat.push_argument(argument);
-            }
-
-            flat
-        }
-
-        /// Appends `argument`'s shape and its values.
-        fn push_argument(&mut self, argument: &CustomArgument) {
-            self.shapes.extend([
-                u32_from_usize(argument.rows()),
-                u32_from_usize(argument.columns()),
-            ]);
-            for value in argument.values() {
-                self.push(value);
-            }
-        }
-
-        fn push(&mut self, value: &Value) {
-            let (kind, number) = match value {
-                Value::Blank => (KIND_BLANK, 0.0),
-                Value::Number(number) => (KIND_NUMBER, *number),
-                Value::Bool(boolean) => (KIND_BOOLEAN, f64::from(u8::from(*boolean))),
-                Value::Text(text) => {
-                    self.push_text(text);
-                    (KIND_TEXT, 0.0)
-                }
-                // Errors propagate before the call, so no argument holds one.
-                Value::Error(error) => {
-                    self.push_text(error.shown_text());
-                    (KIND_TEXT, 0.0)
-                }
-            };
-            self.kinds.push(kind);
-            self.numbers.push(number);
-        }
-
-        fn push_text(&mut self, text: &str) {
-            self.text.push_str(text);
-            // UTF-16 offsets, because the wrapper slices a JavaScript string.
-            let end = self.text_ends.last().copied().unwrap_or_default()
-                + u32_from_usize(text.encode_utf16().count());
-            self.text_ends.push(end);
-        }
-    }
-
-    /// A tag the wrapper did not write is `#VALUE!`, so no result can stop
-    /// recalculation.
-    fn value_from_tagged(result: Option<String>) -> Value {
-        let Some(tagged) = result else {
-            return Value::Blank;
-        };
-
-        let (tag, body) = tagged.split_at(tagged.chars().next().map_or(0, char::len_utf8));
-        match (tag, body) {
-            ("n", number) => number
-                .parse()
-                .map_or(Value::Error(FormulaError::Value), Value::number),
-            ("s", text) => Value::text(text.to_owned()),
-            ("b", "1") => Value::Bool(true),
-            ("b", "0") => Value::Bool(false),
-            ("e", code) => Value::Error(
-                HOST_ERRORS
-                    .into_iter()
-                    .find(|error| error.shown_text() == code)
-                    .unwrap_or(FormulaError::Value),
-            ),
-            _ => Value::Error(FormulaError::Value),
-        }
-    }
-
-    fn host_function(callback: HostCallback, volatile: bool) -> CustomFunction {
-        CustomFunction {
-            implementation: Rc::new(move |arguments, origin: CustomCallOrigin| {
-                let flat = FlatArguments::new(arguments);
-                let (row, column) = origin.cell.unwrap_or((NO_ORIGIN, NO_ORIGIN));
-                value_from_tagged(callback.invoke(
-                    &JsValue::UNDEFINED,
-                    &flat.shapes,
-                    &flat.kinds,
-                    &flat.numbers,
-                    &flat.text,
-                    &flat.text_ends,
-                    origin.sheet.raw(),
-                    row,
-                    column,
-                ))
-            }),
-            volatile,
-        }
-    }
-
-    #[wasm_bindgen]
-    impl CellStore {
-        /// Adds, replaces or removes (`callback` absent) a host function.
-        /// `recalculate` is `false` only for a store that takes over the
-        /// calculated values of another after a memory release. Returns
-        /// `false` when the name cannot be a host function name, or when a
-        /// removed name was not registered. One method keeps the engine glue
-        /// that every bundle loads small.
-        #[wasm_bindgen(js_name = setHostFunction)]
-        #[expect(
-            clippy::fn_params_excessive_bools,
-            reason = "wasm-bindgen export: the host passes `volatile` and `recalculate` as JavaScript booleans"
-        )]
-        pub fn set_host_function(
-            &mut self,
-            name: &str,
-            callback: Option<js_sys::Function>,
-            volatile: bool,
-            recalculate: bool,
-        ) -> bool {
-            let Some(host_callback) = callback else {
-                return self.remove_custom_function(name);
-            };
-
-            let function = host_function(host_callback.unchecked_into(), volatile);
-            if recalculate {
-                self.install_custom_function(name, function)
-            } else {
-                self.insert_custom_function(name, function)
-            }
-        }
-
-        /// Recalculates the formulas that call the host functions `names`, one
-        /// name per line, and their dependents, once the host holds results of
-        /// async calls. One string keeps the glue to the string passing that
-        /// every bundle already loads.
-        #[wasm_bindgen(js_name = recalculateHostCallers)]
-        pub fn recalculate_host_callers(&mut self, names: &str) {
-            let functions: Vec<String> = names.lines().map(str::to_owned).collect();
-            self.reset_recalculation();
-            self.keeping_circular_values(|store| store.recompute_custom_callers(&functions));
-        }
     }
 }
 

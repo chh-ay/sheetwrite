@@ -62,7 +62,7 @@ describe("ContextMenu", () => {
       ["showAllColumns", "showColumns"],
       ["autoFitColumn", "autoFitColumns"],
       ["clearFilter", "clearFilter"],
-      ["exportCsv", "exportCsv"],
+      ["downloadCsv", "downloadCsv"],
       ["exportXlsx", "exportXlsx"],
       ["insertCells", "insertCells"],
       ["deleteCells", "deleteCells"],

@@ -6,7 +6,7 @@ use crate::calc::{
     invalidate_sheet_refs, refresh_sheet_spans, refresh_table_refs, relink_sheet_refs,
     rename_sheet_refs, resolve_structured_refs, Ast, Func, LostReferences, NameId, ParseFeatures,
     RangeFlags, RefFlags, SheetResolver, SheetSpanRef, SpanPlacer, StructuralEdit, TableRefresh,
-    UnresolvedStructuredRef, WrittenNames,
+    WrittenNames, WrittenTableRef,
 };
 use crate::cell_move::{move_cell_refs, CellMove};
 use crate::convert::{u32_from_usize, usize_from_u32};
@@ -20,7 +20,6 @@ use std::borrow::Cow;
 use std::rc::Rc;
 
 // Open branches still use these paths and the old name of `CellError`.
-#[cfg(any(target_arch = "wasm32", test))]
 pub(crate) use sheetwrite_base::is_source_kind;
 pub(crate) use sheetwrite_base::CellError as FormulaError;
 pub(crate) use sheetwrite_base::KIND_BOOL;
@@ -45,7 +44,7 @@ pub(crate) const RANGE_CELL_LIMIT: u64 = 4 * crate::calc::SHEET_ROWS as u64;
 /// parser.
 pub(crate) const MAX_FUNCTION_ARGS: usize = 255;
 
-pub(crate) type CellKey = (u32, u32);
+pub type CellKey = (u32, u32);
 
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub(crate) struct AbsCellKey {
@@ -73,7 +72,7 @@ pub(crate) type EvalResult = Value;
 pub(crate) type FormulaResult<T> = Result<T, FormulaError>;
 
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) enum Value {
+pub enum Value {
     Number(f64),
     Text(Rc<str>),
     Bool(bool),
@@ -89,7 +88,8 @@ assert_size!(Value, wasm32: 16, native: 24);
 assert_size!(Option<EvalResult>, wasm32: 16, native: 24);
 
 impl Value {
-    pub(crate) const fn number(value: f64) -> Self {
+    #[must_use]
+    pub const fn number(value: f64) -> Self {
         if value.is_finite() {
             Self::Number(crate::convert::flush_subnormal(value))
         } else {
@@ -97,7 +97,7 @@ impl Value {
         }
     }
 
-    pub(crate) fn text(text: impl Into<Rc<str>>) -> Self {
+    pub fn text(text: impl Into<Rc<str>>) -> Self {
         Self::Text(text.into())
     }
 }
@@ -193,13 +193,13 @@ impl ReadSet {
             Ast::AbsRange(sheet, r0, c0, r1, c1, flags) => {
                 self.push_range(placed_range(sheet.handle, (*r0, *c0), (*r1, *c1), *flags));
             }
-            Ast::Structured(reference) => self.push_range(CellRange::new(
-                reference.sheet,
-                reference.row_start,
-                reference.column,
-                reference.row_end,
-                reference.column,
-            )),
+            // A reference to rows its table lacks is an error until an edit
+            // of the table refreshes it.
+            Ast::Structured(reference) => {
+                if let Ok(range) = reference.cells() {
+                    self.push_range(range);
+                }
+            }
             Ast::SheetSpan(span) => self.push_span(span, shift),
             // AREAS reads the shape of its reference, never its cells, so a
             // dependency on them would only invent cycles and wasted work.
@@ -241,6 +241,9 @@ impl ReadSet {
             Ast::Neg(inner, _) | Ast::Pos(inner, _) | Ast::Percent(inner, _) => {
                 self.collect(inner, names, shift);
             }
+            Ast::Chain(chain, _) => chain
+                .operands()
+                .for_each(|operand| self.collect(operand, names, shift)),
             Ast::Lambda(definition) => self.collect(&definition.body, names, shift),
         }
     }
@@ -360,6 +363,7 @@ fn ast_is_plain(ast: &Ast) -> bool {
             ast_is_plain(left) && ast_is_plain(right)
         }
         Ast::Neg(inner, _) | Ast::Pos(inner, _) | Ast::Percent(inner, _) => ast_is_plain(inner),
+        Ast::Chain(chain, _) => chain.operands().all(ast_is_plain),
         _ => false,
     }
 }
@@ -739,7 +743,6 @@ impl FormulaEntry {
     /// and cached flags. Only the tree is prepared again (name shapes, LET
     /// names) with the flags that come from the parse; the caller sets the
     /// carried flags. Deriving the reads again would discard runtime reads.
-    #[cfg(any(target_arch = "wasm32", test))]
     pub(crate) fn transferred_source(
         mut ast: Option<Ast>,
         source: String,
@@ -838,10 +841,9 @@ impl FormulaEntry {
     pub(crate) fn bind_tables(&mut self, at: AbsCellKey, names: NameScope<'_>) -> Option<Self> {
         let ast = self.ast.as_mut()?;
         let tables = names.tables();
-        let bind =
-            |reference: &UnresolvedStructuredRef, sheet: SheetHandle, row: u32, column: u32| {
-                tables.bind(reference.written(), AbsCellKey { sheet, row, column })
-            };
+        let bind = |written: &WrittenTableRef<'_>, sheet: SheetHandle, row: u32, column: u32| {
+            tables.bind(written, AbsCellKey { sheet, row, column })
+        };
         if !resolve_structured_refs(ast, at.sheet, at.row, at.column, &bind) {
             return None;
         }

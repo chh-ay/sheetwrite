@@ -35,13 +35,44 @@ env:
   MBX_LEARNED_INCREMENTAL: "0"
 
 jobs:
+  # Picks the jobs a pull request's changed paths can break. A push to develop runs all of them.
+  changes:
+    name: Changed Paths
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      rust: ${{ steps.paths.outputs.rust }}
+      artifacts: ${{ steps.paths.outputs.artifacts }}
+      unit: ${{ steps.paths.outputs.unit }}
+      size: ${{ steps.paths.outputs.size }}
+      consumers: ${{ steps.paths.outputs.consumers }}
+      bench: ${{ steps.paths.outputs.bench }}
+      docs: ${{ steps.paths.outputs.docs }}
+      browser: ${{ steps.paths.outputs.browser }}
+      browser_shards: ${{ steps.paths.outputs.browser_shards }}
+      browser_total: ${{ steps.paths.outputs.browser_total }}
+      sweep: ${{ steps.paths.outputs.sweep }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # A pull request's merge commit and its parents.
+          fetch-depth: 2
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - name: Pick the jobs
+        id: paths
+        env:
+          # `cargo metadata` only reads the manifests: the runner's own Cargo does.
+          RUSTUP_TOOLCHAIN: stable
+        run: bun scripts/ci-paths.ts | tee -a "$GITHUB_OUTPUT"
+
   preflight:
     name: Preflight
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    outputs:
-      docs_required: ${{ steps.paths.outputs.docs_required }}
-      rust_required: ${{ steps.paths.outputs.rust_required }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -63,11 +94,6 @@ jobs:
         with:
           path: ~/.bun/install/cache
           key: bun-${{ runner.os }}-${{ runner.arch }}-${{ env.BUN_VERSION }}-${{ hashFiles('bun.lock') }}
-      - name: Classify documentation and Rust impact
-        id: paths
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: bun scripts/ci-paths.ts >> "$GITHUB_OUTPUT"
       - name: Install dependencies
         run: bun install --frozen-lockfile
       - name: Install pinned Rust toolchain
@@ -142,7 +168,8 @@ jobs:
   # the jobs below split the rest so that none waits on another.
   unit-coverage:
     name: Unit Tests & Coverage
-    needs: artifact-build
+    needs: [changes, artifact-build]
+    if: needs.changes.outputs.unit == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -197,7 +224,8 @@ jobs:
 
   unit-tests:
     name: Unit Tests
-    needs: artifact-build
+    needs: [changes, artifact-build]
+    if: needs.changes.outputs.unit == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -243,10 +271,8 @@ jobs:
 
   rust-coverage:
     name: Rust Tests & Coverage
-    # Skipped only when scripts/ci-paths.ts proves that no changed path is one
-    # the crates or this job read, such as a docs-only change.
-    needs: preflight
-    if: needs.preflight.outputs.rust_required == 'true'
+    needs: [changes, preflight]
+    if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -287,7 +313,8 @@ jobs:
 
   static-checks:
     name: Type Checks & Generated Docs
-    needs: artifact-build
+    needs: [changes, artifact-build]
+    if: needs.changes.outputs.unit == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -336,7 +363,8 @@ jobs:
 
   bench-smoke:
     name: Benchmark Smoke
-    needs: artifact-build
+    needs: [changes, artifact-build]
+    if: needs.changes.outputs.bench == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -394,6 +422,8 @@ jobs:
 
   artifact-build:
     name: Canonical Artifacts
+    needs: changes
+    if: needs.changes.outputs.artifacts == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
@@ -480,7 +510,8 @@ jobs:
 
   packed-consumers:
     name: Packed Consumers (${{ matrix.bun }} Bun)
-    needs: artifact-build
+    needs: [changes, artifact-build]
+    if: needs.changes.outputs.consumers == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
@@ -548,7 +579,8 @@ jobs:
 
   bundler-consumers:
     name: Bundler Consumers
-    needs: artifact-build
+    needs: [changes, artifact-build]
+    if: needs.changes.outputs.consumers == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -608,7 +640,8 @@ jobs:
 
   delivery-size:
     name: Delivery Size
-    needs: artifact-build
+    needs: [changes, artifact-build]
+    if: needs.changes.outputs.size == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -678,8 +711,8 @@ jobs:
     # Builds the committed tree: Delivery Size checks the size report and Type
     # Checks & Generated Docs type-checks the docs app and checks generated docs,
     # both in parallel with this build.
-    needs: [preflight, artifact-build]
-    if: needs.preflight.outputs.docs_required == 'true'
+    needs: [changes, preflight, artifact-build]
+    if: needs.changes.outputs.docs == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -750,8 +783,9 @@ jobs:
           key: ${{ steps.bun-downloads.outputs.cache-primary-key }}
 
   browser-smoke:
-    name: Browser Smoke (${{ matrix.shard }}/${{ strategy.job-total }})
-    needs: [artifact-build, docs-build]
+    name: Browser Smoke (${{ matrix.shard }}/${{ needs.changes.outputs.browser_total }})
+    needs: [changes, artifact-build, docs-build]
+    if: needs.changes.outputs.browser == 'true'
     runs-on: ubuntu-latest
     # The image ships the browsers and their system libraries. Installing them
     # with apt on every run took up to the whole timeout on slow mirrors.
@@ -763,7 +797,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: ${{ fromJSON(needs.changes.outputs.browser_shards) }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -806,7 +840,7 @@ jobs:
           DOCS_OUTPUT_DIR: .vercel/output/static
           PLAYWRIGHT_JSON_OUTPUT_FILE: test-results/browser-timings.json
         run: |
-          bun scripts/browser-shards.ts ${{ matrix.shard }}/${{ strategy.job-total }} test-results/browser-shard.txt
+          bun scripts/browser-shards.ts ${{ matrix.shard }}/${{ needs.changes.outputs.browser_total }} test-results/browser-shard.txt
           bun run test:browser --workers=2 --test-list test-results/browser-shard.txt --reporter=dot,github,json
       # `bun scripts/browser-shards.ts --record` reads these to refresh the times.
       - name: Upload test timings
@@ -834,12 +868,13 @@ jobs:
     # 390 in WebKit too, for Safari's phone layout. A finding that
     # scripts/ui-sweep/known-findings.json does not list fails the job.
     name: UI Sweep (${{ matrix.part }})
-    needs: [artifact-build, docs-build]
+    needs: [changes, artifact-build, docs-build]
+    if: needs.changes.outputs.sweep == 'true'
     runs-on: ubuntu-latest
     container:
       image: mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe
       options: --user 1001
-    timeout-minutes: 15
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
@@ -917,6 +952,7 @@ jobs:
     # The job ends as "cancelled" there, which doesn't satisfy the branch protection.
     if: ${{ !cancelled() }}
     needs:
+      - changes
       - preflight
       - unit-coverage
       - unit-tests
@@ -935,6 +971,7 @@ jobs:
     steps:
       - name: Require every CI branch
         env:
+          CHANGES: ${{ needs.changes.result }}
           PREFLIGHT: ${{ needs.preflight.result }}
           UNIT_COVERAGE: ${{ needs.unit-coverage.result }}
           UNIT: ${{ needs.unit-tests.result }}
@@ -948,31 +985,40 @@ jobs:
           DOCS: ${{ needs.docs-build.result }}
           BROWSER: ${{ needs.browser-smoke.result }}
           SWEEP: ${{ needs.ui-sweep.result }}
-          DOCS_REQUIRED: ${{ needs.preflight.outputs.docs_required }}
-          RUST_REQUIRED: ${{ needs.preflight.outputs.rust_required }}
+          UNIT_REQUIRED: ${{ needs.changes.outputs.unit }}
+          RUST_REQUIRED: ${{ needs.changes.outputs.rust }}
+          BENCH_REQUIRED: ${{ needs.changes.outputs.bench }}
+          ARTIFACTS_REQUIRED: ${{ needs.changes.outputs.artifacts }}
+          CONSUMERS_REQUIRED: ${{ needs.changes.outputs.consumers }}
+          SIZE_REQUIRED: ${{ needs.changes.outputs.size }}
+          DOCS_REQUIRED: ${{ needs.changes.outputs.docs }}
+          BROWSER_REQUIRED: ${{ needs.changes.outputs.browser }}
+          SWEEP_REQUIRED: ${{ needs.changes.outputs.sweep }}
         run: |
-          test "$PREFLIGHT" = success
-          test "$UNIT_COVERAGE" = success
-          test "$UNIT" = success
-          test "$STATIC" = success
-          test "$BENCH" = success
-          test "$ARTIFACT_BUILD" = success
-          test "$PACKED" = success
-          test "$BUNDLERS" = success
-          test "$SIZE" = success
-          if [ "$DOCS_REQUIRED" = "true" ]; then
-            test "$DOCS" = success
-            test "$BROWSER" = success
-            test "$SWEEP" = success
-          else
-            test "$DOCS_REQUIRED" = "false"
-            test "$DOCS" = skipped
-            test "$BROWSER" = skipped
-            test "$SWEEP" = skipped
-          fi
-          if [ "$RUST_REQUIRED" = "true" ]; then
-            test "$RUST" = success
-          else
-            test "$RUST_REQUIRED" = "false"
-            test "$RUST" = skipped
-          fi
+          # A picked job must pass. Any other must be skipped, and by the rule:
+          # without the rule's answer, a skipped job fails the check.
+          expect() {
+            case "$2" in
+              true) wanted=success ;;
+              false) wanted=skipped ;;
+              *) echo "$1: Changed Paths didn't say whether it is needed"; exit 1 ;;
+            esac
+            if [ "$3" != "$wanted" ]; then
+              echo "$1: $3, expected $wanted"
+              exit 1
+            fi
+          }
+          expect "Changed Paths" true "$CHANGES"
+          expect "Preflight" true "$PREFLIGHT"
+          expect "Unit Tests & Coverage" "$UNIT_REQUIRED" "$UNIT_COVERAGE"
+          expect "Unit Tests" "$UNIT_REQUIRED" "$UNIT"
+          expect "Type Checks & Generated Docs" "$UNIT_REQUIRED" "$STATIC"
+          expect "Rust Tests & Coverage" "$RUST_REQUIRED" "$RUST"
+          expect "Benchmark Smoke" "$BENCH_REQUIRED" "$BENCH"
+          expect "Canonical Artifacts" "$ARTIFACTS_REQUIRED" "$ARTIFACT_BUILD"
+          expect "Packed Consumers" "$CONSUMERS_REQUIRED" "$PACKED"
+          expect "Bundler Consumers" "$CONSUMERS_REQUIRED" "$BUNDLERS"
+          expect "Delivery Size" "$SIZE_REQUIRED" "$SIZE"
+          expect "Production Docs" "$DOCS_REQUIRED" "$DOCS"
+          expect "Browser Smoke" "$BROWSER_REQUIRED" "$BROWSER"
+          expect "UI Sweep" "$SWEEP_REQUIRED" "$SWEEP"

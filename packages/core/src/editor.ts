@@ -226,6 +226,8 @@ export class EditController {
   private tearing_down = false;
   private ref_start = -1;
   private ref_end = -1;
+  /** Text a reference picked at `caret` needs in front of it, such as the comma before its argument. */
+  private before_reference: { readonly text: string; readonly caret: number } | null = null;
   private readonly assist: FormulaAssist | null;
   private assist_attached = false;
   // The textarea's line height and insets: read on the first multi-line sizing
@@ -331,7 +333,8 @@ export class EditController {
     ta.addEventListener("blur", this.on_blur);
     ta.addEventListener("input", this.on_input);
 
-    if (opts.focus) ta.focus();
+    // The grid scrolls its cells itself; the browser would scroll its box.
+    if (opts.focus) ta.focus({ preventScroll: true });
     if (opts.selectAll) {
       ta.select();
     } else {
@@ -427,7 +430,7 @@ export class EditController {
       ta.blur();
       this.refocusing = false;
     }
-    ta.focus();
+    ta.focus({ preventScroll: true });
   };
 
   /** The focus left the picker: the edit stays open in the editor or another edit surface, else commits. */
@@ -463,15 +466,16 @@ export class EditController {
   }
 
   /**
-   * Show `value`, typed in another edit surface, with that surface's caret.
-   * Changes nothing while the editor itself has focus: its own text wins.
+   * Show `value`, typed in another edit surface or written by Insert Function,
+   * with that surface's caret. `beforeReference` as in `EditDraftChannel`.
    */
-  setText(value: string, selectionStart: number, selectionEnd: number): void {
+  setText(value: string, selectionStart: number, selectionEnd: number, beforeReference = ""): void {
     const ta = this.textarea;
-    if (!ta || this.isFocused) return;
+    if (!ta) return;
+    // The other surface moved its caret, so the next pick goes there.
+    this.ref_start = -1;
     if (ta.value !== value) {
       ta.value = value;
-      this.ref_start = -1;
       this.completion = null;
       // Mirrored text resizes only when it gains or loses a line or outgrows
       // its box, so typing in the other surface lays this one out rarely.
@@ -479,6 +483,8 @@ export class EditController {
       this.picker?.sync(value);
     }
     ta.setSelectionRange(selectionStart, selectionEnd);
+    this.before_reference =
+      beforeReference === "" ? null : { text: beforeReference, caret: selectionStart };
     this.report_mode();
   }
 
@@ -575,9 +581,14 @@ export class EditController {
     return this.textarea?.value ?? "";
   }
 
-  /** Where the next typed character goes; null while the editor is closed. */
-  get caret(): number | null {
-    return this.textarea?.selectionEnd ?? null;
+  focus(): void {
+    this.textarea?.focus();
+  }
+
+  /** The text, the caret where the next typed character goes, and whether a pick changed it last. */
+  get draft(): { readonly text: string; readonly caret: number; readonly isPointing: boolean } {
+    const caret = this.textarea?.selectionEnd ?? 0;
+    return { text: this.value, caret, isPointing: this.isPointing };
   }
 
   /**
@@ -590,11 +601,15 @@ export class EditController {
     if (!ta) return;
     const start = this.ref_start >= 0 ? this.ref_start : (ta.selectionStart ?? ta.value.length);
     const end = this.ref_start >= 0 ? this.ref_end : (ta.selectionEnd ?? start);
-    ta.value = ta.value.slice(0, start) + ref + ta.value.slice(end);
-    this.ref_start = start;
-    this.ref_end = start + ref.length;
+    const needed = this.before_reference;
+    const before = needed !== null && needed.caret === start ? needed.text : "";
+    this.before_reference = null;
+
+    ta.value = ta.value.slice(0, start) + before + ref + ta.value.slice(end);
+    this.ref_start = start + before.length;
+    this.ref_end = this.ref_start + ref.length;
     ta.setSelectionRange(this.ref_end, this.ref_end);
-    if (!is_edit_surface(document.activeElement)) ta.focus();
+    if (!is_edit_surface(document.activeElement)) ta.focus({ preventScroll: true });
     this.resize();
     if (this.assist_attached) this.assist?.update();
     this.opts?.onText(ta.value);
@@ -641,6 +656,7 @@ export class EditController {
     const ta = this.textarea;
     if (!ta) return;
     this.ref_start = -1;
+    this.before_reference = null;
     this.completion = null;
     if (!this.composing) {
       if (typed_text(event)) this.auto_complete(ta);
@@ -749,7 +765,7 @@ export class EditController {
     const show = (): void => {
       if (this.textarea !== ta) return;
       this.refusing = false;
-      field.focus();
+      field.focus({ preventScroll: true });
       field.setSelectionRange(problem.from + offset, problem.to + offset);
     };
     const message = this.opts?.onRefuse?.(problem.message);

@@ -26,25 +26,25 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use rustc_hash::FxHashMap;
-use wasm_bindgen::prelude::*;
 
 pub(crate) mod shapes;
 mod size;
+mod tables;
 mod uses;
 
 use size::definition_size;
 use uses::{
     follows_names, holds_lambda, is_positional, name_use, name_users_family, reference_target,
-    used_names, walk, NameUse, NameUses,
+    used_names, walk, ChangedNames, NameUse, NameUses,
 };
 
-use super::{workbook_name_key, CellStore};
+use super::CellStore;
 use crate::calc::{
     bind_defined_names, carry_bounds, for_each_table_ref, invalidate_sheet_refs, is_external_sheet,
     parse, parse_name, relative_reach, rename_sheet_refs, resolve_structured_refs, rewrite_axis,
-    sheet_name_key, sheet_name_needs_quotes, translate_name_refs, write_sheet_name, ArrayLiteral,
-    Ast, AxisEdit, NameId, NamedRangeRef, NodeVisit, RangeFlags, RefFlags, SheetRef, WrittenNames,
-    SHEET_COLS, SHEET_ROWS,
+    sheet_name_key, sheet_name_needs_quotes, translate_name_refs, workbook_name_key,
+    write_sheet_name, ArrayLiteral, Ast, AxisEdit, NameId, NamedRangeRef, NodeVisit, RangeFlags,
+    RefFlags, SheetRef, WrittenNames, SHEET_COLS, SHEET_ROWS,
 };
 use crate::cell_area::area_between;
 use crate::cell_move::{move_cell_refs, CellMove, Fate};
@@ -360,15 +360,14 @@ pub(super) struct SheetFacts(Vec<(SheetHandle, NameFacts)>);
 
 impl Definition {
     /// A name defined by `source`, parsed and sheet-resolved into `ast`, before
-    /// the bind pass fills its expression, shape and facts.
+    /// the bind pass fills its expression and what is worked out from it.
     fn parsed(name: String, source: String, ast: Ast) -> Self {
-        let positional = is_positional(&ast);
         Self {
             name,
             source,
             ast,
             expression: Ast::Missing,
-            positional,
+            positional: false,
             nodes: Cell::new(None),
             follows_names: true,
             plain: false,
@@ -820,6 +819,7 @@ impl<'a> NameScope<'a> {
                 | Ast::Neg(..)
                 | Ast::Pos(..)
                 | Ast::Percent(..)
+                | Ast::Chain(..)
                 | Ast::LetName { .. }
                 | Ast::Array { .. } => return expression,
             };
@@ -1044,7 +1044,7 @@ impl NameTable {
         found
     }
 
-    fn id(&self, key: &str) -> Option<NameId> {
+    pub(super) fn id(&self, key: &str) -> Option<NameId> {
         self.parts.as_deref()?.ids.get(key).copied()
     }
 
@@ -1313,6 +1313,7 @@ fn add_definition_memory(definition: &DefinedName, metadata: &mut MemoryOwnerSta
 /// from it.
 fn set_bound_expression(formula: &mut Definition, expression: Ast) {
     formula.expression = expression;
+    formula.positional = is_positional(&formula.expression);
     let mut reads_tables = false;
     for_each_table_ref(&formula.expression, &mut |_| reads_tables = true);
     formula.follows_names = follows_names(&formula.expression);
@@ -1356,9 +1357,9 @@ impl Definition {
             sheet,
             row,
             column,
-            &|reference, at, at_row, at_col| {
+            &|written, at, at_row, at_col| {
                 tables.bind(
-                    reference.written(),
+                    written,
                     AbsCellKey {
                         sheet: at,
                         row: at_row,
@@ -1393,15 +1394,7 @@ impl Definition {
     }
 }
 
-#[wasm_bindgen]
 impl CellStore {
-    /// Define `name` in `scope` (a sheet handle, or -1 for the workbook) as
-    /// `source`, a formula with its leading `=` whose relative references
-    /// are relative to A1. It replaces a range or formula of the same name
-    /// and scope. Rejects a name that is not formula-safe or that a table
-    /// has, a removed scope sheet, and a formula that does not parse or
-    /// names a missing sheet.
-    #[wasm_bindgen(js_name = setNamedFormula)]
     pub fn set_named_formula(&mut self, name: &str, scope: i32, source: &str) -> bool {
         let Ok(name_scope) = self.defined_name_scope(name, scope) else {
             return false;
@@ -1426,10 +1419,6 @@ impl CellStore {
         true
     }
 
-    /// The formula of the defined name `name` in `scope` (-1 for the
-    /// workbook), or nothing when the name holds no formula there. A sheet
-    /// rename, a sheet removal or a row or column edit can rewrite it.
-    #[wasm_bindgen(js_name = namedFormulaSource)]
     pub fn named_formula_source(&self, name: &str, scope: i32) -> Option<String> {
         let name_scope = u32::try_from(scope).ok().map(SheetHandle::from_raw);
         match self
@@ -1445,14 +1434,28 @@ impl CellStore {
 
 impl CellStore {
     /// Bind the defined names of a formula on `formula_sheet`: each name
-    /// becomes its table id, and a call of a name that holds a formula
-    /// becomes a call of that formula's value. LET and LAMBDA names stay.
-    /// Each use's shape is left clear for [`shapes::mark`].
-    pub(super) fn bind_formula_names(&self, ast: Ast, formula_sheet: SheetHandle) -> Ast {
+    /// becomes its table id, the name of a workbook table becomes a reference
+    /// to that table, and a call of a name that holds a formula becomes a
+    /// call of that formula's value. LET and LAMBDA names stay. Each use's
+    /// shape is left clear for [`shapes::mark`].
+    /// `reads_tables` is set when a name stands for a table.
+    pub(super) fn bind_formula_names(
+        &self,
+        ast: Ast,
+        formula_sheet: SheetHandle,
+        reads_tables: &mut bool,
+    ) -> Ast {
         let table = &self.bindings.names;
         bind_defined_names(ast, &mut |name, call| {
             if let Some(id) = (!call).then(|| self.sheet_qualified_name(name)).flatten() {
                 return Some(Ast::DefinedName(id, false));
+            }
+            if let Some(whole) = (!call)
+                .then(|| self.whole_table(name, formula_sheet))
+                .flatten()
+            {
+                *reads_tables = true;
+                return Some(whole);
             }
             let key = workbook_name_key(name);
             if call {
@@ -1493,21 +1496,6 @@ impl CellStore {
         NameScope::new(&self.bindings, sheet)
     }
 
-    /// Add to `changed` the names whose formula has a table reference: a
-    /// table edit changes how the formulas that use them read.
-    pub(super) fn add_names_over_tables(&self, changed: &mut Vec<String>) {
-        for (_, spelling, definition) in self.bindings.names.definitions() {
-            let DefinedName::Formula(formula) = definition else {
-                continue;
-            };
-            let mut uses_table = false;
-            for_each_table_ref(&formula.ast, &mut |_| uses_table = true);
-            if uses_table {
-                changed.push(workbook_name_key(spelling));
-            }
-        }
-    }
-
     /// Add to `changed` every name whose formula uses a name in it, directly
     /// or through other names.
     fn add_names_using(&self, changed: &mut Vec<String>) {
@@ -1525,8 +1513,9 @@ impl CellStore {
     /// and flags again from their trees, which hold only the names' ids; the
     /// dependency index patches their reads and they recalculate. A formula
     /// whose tree a change does alter is parsed again from its text: one
-    /// that calls a changed name or holds one unbound, and one that reads a
-    /// changed name and has a LET, whose tree is resolved in place.
+    /// that calls a changed name or holds one unbound, one that reads a name
+    /// a new table took, and one that reads a changed name and has a LET,
+    /// whose tree is resolved in place.
     pub(super) fn rebind_name_users(&mut self, mut changed: Vec<String>) {
         if changed.is_empty() {
             return;
@@ -1538,6 +1527,11 @@ impl CellStore {
         // A sheet-qualified use reads its name, so it changes with it.
         let qualified = table.qualified_uses_of(&ids);
         ids.extend(qualified);
+        let changed_names = ChangedNames {
+            ids: &ids,
+            tables: &self.table_names_among(&ids),
+            keys: &changed,
+        };
         let mut users = Vec::new();
         for (sheet, data) in SheetHandle::enumerate(self.sheets.iter()) {
             if !self.is_live(sheet) {
@@ -1550,7 +1544,7 @@ impl CellStore {
             });
             for (formula, ast) in asts {
                 let callable = |id: NameId| self.bindings.names.holds_formula(id, sheet);
-                let parse_again = match name_use(ast, &ids, &changed, &callable) {
+                let parse_again = match name_use(ast, &changed_names, &callable) {
                     NameUse::None => continue,
                     NameUse::Read => false,
                     NameUse::Bound => true,
@@ -1613,7 +1607,8 @@ impl CellStore {
         }
         let mut bound = Vec::with_capacity(written.len());
         for (at, sheet, ast) in written {
-            let mut expression = self.bind_formula_names(ast, sheet);
+            // The bound tree is walked for its tables below.
+            let mut expression = self.bind_formula_names(ast, sheet, &mut false);
             // A named LAMBDA reads its parameters from the call frame, like
             // one written in a formula.
             crate::eval::analysis::lambda::resolve_parameters(&mut expression);
@@ -1777,7 +1772,6 @@ impl CellStore {
 
     /// Define a transferred name without binding formulas, which the
     /// transfer has not read yet.
-    #[cfg(any(target_arch = "wasm32", test))]
     pub(super) fn insert_transferred_named_formula(
         &mut self,
         scope: Option<SheetHandle>,
@@ -1800,18 +1794,10 @@ impl CellStore {
     }
 }
 
-#[wasm_bindgen]
 impl CellStore {
-    /// Define `name` in `scope` (a sheet handle, or -1 for the workbook) as
-    /// the cells `row_start..=row_end`, `col_start..=col_end` of `sheet`.
-    /// It replaces a range or formula of the same name and scope, and the
-    /// formulas that use the name are bound again. Rejects a name that is
-    /// not formula-safe or that a table has, a removed sheet, and a range
-    /// outside the sheet.
-    #[wasm_bindgen(js_name = setNamedRange)]
     #[expect(
         clippy::too_many_arguments,
-        reason = "wasm-bindgen export: JS passes flat scalars and typed arrays"
+        reason = "takes its JavaScript export's flat arguments"
     )]
     pub fn set_named_range(
         &mut self,
@@ -1854,9 +1840,6 @@ impl CellStore {
         true
     }
 
-    /// Remove the defined name `name` in `scope` (-1 for the workbook),
-    /// whether it refers to a range or holds a formula.
-    #[wasm_bindgen(js_name = removeNamedRange)]
     pub fn remove_named_range(&mut self, name: &str, scope: i32) -> bool {
         let key = workbook_name_key(name);
         if !self

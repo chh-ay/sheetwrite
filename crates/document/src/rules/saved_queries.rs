@@ -1,18 +1,17 @@
-use std::collections::{BTreeMap, BTreeSet};
-
-use super::names::{folded, NamesInUse};
-use super::{other_than_changed, workbook_key};
+use super::names::{check_names, folded, NamedObject};
+use super::other_than_changed;
 use crate::ids::{ObjectId, ObjectScope};
-use crate::object::change::ObjectChanges;
-use crate::object::change::ObjectKey;
+use crate::object::change::{ObjectChanges, ObjectKey};
 use crate::object::refusal::ObjectRefusal;
-use crate::object::{DocumentObject, ObjectType};
+use crate::object_type::ObjectType;
 use crate::objects::Objects;
+use crate::on_demand_object::OnDemandObject;
+use crate::repeats::first_repeat;
 use crate::saved_query::SavedQuery;
 
 const COUNT_MAX: usize = 1_024;
 
-pub(crate) fn check(objects: &Objects, previous: &ObjectChanges) -> Result<(), ObjectRefusal> {
+pub(super) fn check(objects: &Objects, previous: &ObjectChanges) -> Result<(), ObjectRefusal> {
     let is_concerned = previous
         .iter()
         .any(|(key, _)| key.object_type == ObjectType::SavedQuery);
@@ -20,96 +19,125 @@ pub(crate) fn check(objects: &Objects, previous: &ObjectChanges) -> Result<(), O
         return Ok(());
     }
 
-    let queries: Vec<(&SavedQuery, ObjectKey)> = objects
-        .iter(&ObjectScope::Workbook, ObjectType::SavedQuery)
-        .filter_map(|object| {
-            let DocumentObject::SavedQuery(query) = object else {
-                return None;
-            };
+    let mut queries = Vec::new();
+    let mut named = Vec::new();
+    for object in objects.iter(&ObjectScope::Workbook, ObjectType::SavedQuery) {
+        let Some(OnDemandObject::SavedQuery(query)) = object.on_demand() else {
+            continue;
+        };
 
-            Some((query, workbook_key(object)))
-        })
-        .collect();
+        queries.push(query.as_ref());
+        named.push(NamedObject {
+            table_id: None,
+            name: folded(query.name.as_str()),
+            scope: &ObjectScope::Workbook,
+            object,
+        });
+    }
+
     if queries.len() > COUNT_MAX {
         return Err(ObjectRefusal::TooMany(ObjectType::SavedQuery));
     }
 
-    let mut names = NamesInUse::new(previous);
-    let mut output_tables = BTreeMap::new();
-    for (query, key) in &queries {
-        names.add(folded(query.name.as_str()), key.clone())?;
-
-        let Some(output) = &query.output else {
-            continue;
-        };
-
-        if let Some(other) = output_tables.insert(&output.table_id, key.clone()) {
-            return Err(ObjectRefusal::OutputTableTaken(other_than_changed(
-                previous,
-                other,
-                key.clone(),
-            )));
-        }
-    }
-
+    check_names(&named, previous)?;
+    check_outputs(&queries, previous)?;
     check_joins(&queries)
 }
 
-/// Every query can run once all queries it joins have run.
-fn check_joins(queries: &[(&SavedQuery, ObjectKey)]) -> Result<(), ObjectRefusal> {
-    let mut unmet_joins: BTreeMap<&ObjectId, usize> =
-        queries.iter().map(|(query, _)| (&query.id, 0)).collect();
-    let mut joined_by: BTreeMap<&ObjectId, Vec<&ObjectId>> = BTreeMap::new();
-
-    for (query, key) in queries {
-        for joined in query.joined_query_ids() {
-            if !unmet_joins.contains_key(joined) {
-                return Err(ObjectRefusal::JoinsMissingQuery {
-                    query: key.clone(),
-                    missing_id: joined.clone(),
-                });
-            }
-
-            joined_by.entry(joined).or_default().push(&query.id);
-            *unmet_joins.entry(&query.id).or_default() += 1;
-        }
+fn key_of(query: &SavedQuery) -> ObjectKey {
+    ObjectKey {
+        scope: ObjectScope::Workbook,
+        object_type: ObjectType::SavedQuery,
+        id: query.id.clone(),
     }
+}
 
-    let mut ready: Vec<&ObjectId> = unmet_joins
+fn check_outputs(queries: &[&SavedQuery], previous: &ObjectChanges) -> Result<(), ObjectRefusal> {
+    let outputs: Vec<(&ObjectId, &SavedQuery)> = queries
         .iter()
-        .filter_map(|(id, count)| (*count == 0).then_some(*id))
+        .filter_map(|query| Some((&query.output.as_ref()?.table_id, *query)))
         .collect();
-    while let Some(id) = ready.pop() {
-        unmet_joins.remove(id);
-        for reader in joined_by.remove(id).unwrap_or_default() {
-            let Some(count) = unmet_joins.get_mut(reader) else {
-                continue;
+    let same_table = first_repeat(outputs.len(), &|one, other| {
+        outputs[one].0.cmp(outputs[other].0)
+    });
+
+    same_table.map_or(Ok(()), |(one, other)| {
+        let key_at = |position: usize| key_of(outputs[position].1);
+        let in_the_way = other_than_changed(previous, key_at(one), key_at(other));
+        Err(ObjectRefusal::OutputTableTaken(in_the_way))
+    })
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Visit {
+    Never,
+    /// What it joins is being followed.
+    Open,
+    Done,
+}
+
+/// Every query can run once all queries it joins have run. `queries` are in the
+/// order of their ids.
+fn check_joins(queries: &[&SavedQuery]) -> Result<(), ObjectRefusal> {
+    let mut joined_positions: Vec<Vec<usize>> = Vec::with_capacity(queries.len());
+    for query in queries {
+        let mut joined = Vec::new();
+        for id in query.joined_query_ids() {
+            let Ok(position) = queries.binary_search_by(|other| other.id.cmp(id)) else {
+                return Err(ObjectRefusal::JoinsMissingQuery {
+                    query: key_of(query),
+                    missing_id: id.clone(),
+                });
             };
 
-            *count -= 1;
-            if *count == 0 {
-                ready.push(reader);
-            }
+            joined.push(position);
         }
+
+        joined_positions.push(joined);
     }
 
-    // What is left waits for a cycle or is in one. Following the joins ends in it.
-    let waiting: BTreeMap<_, _> = queries
-        .iter()
-        .filter(|(query, _)| unmet_joins.contains_key(&query.id))
-        .map(|(query, key)| (&query.id, (*query, key)))
-        .collect();
-    let mut followed = BTreeSet::new();
-    let mut current = waiting.values().next();
-    while let Some((query, key)) = current {
-        if !followed.insert(&query.id) {
-            return Err(ObjectRefusal::JoinsItself((*key).clone()));
+    let mut visits = vec![Visit::Never; queries.len()];
+    for start in 0..queries.len() {
+        if let Some(in_cycle) = follow_joins(start, &joined_positions, &mut visits) {
+            return Err(ObjectRefusal::JoinsItself(key_of(queries[in_cycle])));
         }
-
-        current = query.joined_query_ids().find_map(|id| waiting.get(id));
     }
 
     Ok(())
+}
+
+/// A query in a cycle that `start` leads to. A list in place of recursion,
+/// because a chain can be as long as there are queries.
+fn follow_joins(
+    start: usize,
+    joined_positions: &[Vec<usize>],
+    visits: &mut [Visit],
+) -> Option<usize> {
+    if visits[start] != Visit::Never {
+        return None;
+    }
+
+    visits[start] = Visit::Open;
+    let mut path = vec![(start, 0)];
+    while let Some((position, next)) = path.last_mut() {
+        let Some(&joined) = joined_positions[*position].get(*next) else {
+            visits[*position] = Visit::Done;
+            path.pop();
+            continue;
+        };
+
+        *next += 1;
+        match visits[joined] {
+            Visit::Open => return Some(joined),
+            Visit::Done => {}
+            Visit::Never => {
+                visits[joined] = Visit::Open;
+                path.push((joined, 0));
+            }
+        }
+    }
+
+    None
 }
 
 #[cfg(test)]

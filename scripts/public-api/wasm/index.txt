@@ -185,6 +185,43 @@ class CellStore
     static importMemoryState: (bytes: Uint8Array) => CellStore
   }
 
+class CsvExport
+  class CsvExport {
+    [Symbol.dispose]: () => void;
+    free: () => void;
+    names: (names: string[]) => void;
+    problems: () => Uint32Array;
+    rows: (store: CellStore, sheet: number, rows: Uint32Array | number[]) => number;
+    take: () => Uint8Array;
+    static create: (store: CellStore, sheet: number, delimiter: number, encoding: number, has_line_feed_only: boolean, has_mark: boolean, content: number, prefix_formula_like_text: boolean, columns: Uint32Array | number[], locales: string[], codes: string[], style_codes: Uint32Array | number[], column_codes: Uint32Array | number[], column_tags: Uint32Array | number[]) => CsvExport | undefined
+  }
+
+class CsvImport
+  class CsvImport {
+    constructor(delimiter: number, encoding: number, convert: number, quoted: number, signs: string, date_order: number, short_date: string, columns: Uint8Array | number[], first_rows: number, limits: Uint32Array | number[]);
+    [Symbol.dispose]: () => void;
+    finish: () => CsvSheet;
+    free: () => void;
+    push: (bytes: Uint8Array | number[]) => void;
+    rowsRead: () => number;
+    stop: () => CsvSheet
+  }
+
+class CsvSheet
+  class CsvSheet {
+    [Symbol.dispose]: () => void;
+    attach: (store: CellStore, sheet: number, styles: Uint32Array | number[]) => void;
+    columns: () => Uint32Array;
+    firstRowLengths: () => Uint32Array;
+    firstTexts: () => string[];
+    formats: () => string[];
+    found: () => Uint32Array;
+    free: () => void;
+    problems: () => Uint32Array;
+    size: () => Uint32Array;
+    usedFormats: () => number
+  }
+
 class DistinctColumn
   class DistinctColumn {
     [Symbol.dispose]: () => void;
@@ -214,7 +251,8 @@ type EngineFamily
     | "memory"
     | "functions"
     | "dax"
-    | "forecast";
+    | "forecast"
+    | "csv";
 
 type EngineInstance
   export type EngineInstance = Omit<typeof WasmExports, "default"> & {
@@ -252,6 +290,12 @@ class FormulaSyntaxError
     to: number
   }
 
+interface FormulaTables
+  export interface FormulaTables {
+    readonly names?: readonly string[];
+    readonly holder?: string;
+  }
+
 type InitInput
   export type InitInput = RequestInfo
     | URL
@@ -265,6 +309,9 @@ interface InitOutput
     readonly __wbg_cellout_free: (a: number, b: number) => void;
     readonly __wbg_cellsnapshot_free: (a: number, b: number) => void;
     readonly __wbg_cellstore_free: (a: number, b: number) => void;
+    readonly __wbg_csvexport_free: (a: number, b: number) => void;
+    readonly __wbg_csvimport_free: (a: number, b: number) => void;
+    readonly __wbg_csvsheet_free: (a: number, b: number) => void;
     readonly __wbg_distinctcolumn_free: (a: number, b: number) => void;
     readonly __wbg_formulasyntaxerror_free: (a: number, b: number) => void;
     readonly __wbg_lostformulas_free: (a: number, b: number) => void;
@@ -290,10 +337,16 @@ interface InitOutput
     readonly cellsnapshot_textIndex: (a: number) => [number,
       number];
     readonly cellstore_acknowledgeRevision: (a: number, b: bigint) => void;
-    readonly cellstore_addExternalSheet: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => number;
-    readonly cellstore_addPagedSheet: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
+    readonly cellstore_addExternalSheet: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number,
+      number,
+      number];
+    readonly cellstore_addPagedSheet: (a: number, b: number, c: number, d: number, e: number, f: number) => [number,
+      number,
+      number];
     readonly cellstore_addRows: (a: number, b: number, c: number, d: number) => number;
-    readonly cellstore_addSheet: (a: number, b: number, c: number) => number;
+    readonly cellstore_addSheet: (a: number, b: number, c: number) => [number,
+      number,
+      number];
     readonly cellstore_admitSourceRange: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
     readonly cellstore_aggregate: (a: number, b: number, c: number, d: number) => number;
     readonly cellstore_alwaysCalculatedCells: (a: number) => [number,
@@ -328,6 +381,8 @@ interface InitOutput
     readonly cellstore_distinctValues: (a: number, b: number, c: number, d: number) => number;
     readonly cellstore_distinctValuesInRows: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => number;
     readonly cellstore_exportMemoryState: (a: number) => [number,
+      number,
+      number,
       number];
     readonly cellstore_filterRows: (a: number, b: number, c: number, d: number, e: number) => [number,
       number];
@@ -346,8 +401,12 @@ interface InitOutput
     readonly cellstore_getCell: (a: number, b: number, c: number, d: number) => number;
     readonly cellstore_getWindow: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
     readonly cellstore_getWindowRows: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
-    readonly cellstore_importMemoryState: (a: any) => number;
-    readonly cellstore_importRangeMemoryState: (a: number, b: any, c: number, d: number, e: number) => number;
+    readonly cellstore_importMemoryState: (a: any) => [number,
+      number,
+      number];
+    readonly cellstore_importRangeMemoryState: (a: number, b: any, c: number, d: number, e: number) => [number,
+      number,
+      number];
     readonly cellstore_insertCols: (a: number, b: number, c: number, d: number) => number;
     readonly cellstore_isLocalPaged: (a: number, b: number) => number;
     readonly cellstore_isPaged: (a: number, b: number) => number;
@@ -363,7 +422,9 @@ interface InitOutput
     readonly cellstore_moveRows: (a: number, b: number, c: number, d: number, e: number) => number;
     readonly cellstore_namedFormulaSource: (a: number, b: number, c: number, d: number) => [number,
       number];
-    readonly cellstore_new: () => number;
+    readonly cellstore_new: () => [number,
+      number,
+      number];
     readonly cellstore_pagedDirtyCoordinates: (a: number, b: number) => [number,
       number];
     readonly cellstore_pagedStats: (a: number, b: number) => [number,
@@ -478,10 +539,47 @@ interface InitOutput
     readonly cellstore_wasmCommittedBytes: (a: number) => number;
     readonly checkDaxSyntax: (a: number, b: number) => number;
     readonly checkFormulaSyntax: (a: number, b: number) => number;
-    readonly convertXlsxFormulas: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: any) => [number,
+    readonly convertXlsxFormulas: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: any) => [number,
       number,
       number,
       number];
+    readonly csvUsedSize: (a: number, b: number, c: number, d: number, e: number, f: number) => [number,
+      number];
+    readonly csvexport_create: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number, r: number, s: number, t: number) => number;
+    readonly csvexport_names: (a: number, b: number, c: number) => void;
+    readonly csvexport_problems: (a: number) => [number,
+      number];
+    readonly csvexport_rows: (a: number, b: number, c: number, d: number, e: number) => number;
+    readonly csvexport_take: (a: number) => [number,
+      number];
+    readonly csvimport_finish: (a: number) => [number,
+      number,
+      number];
+    readonly csvimport_new: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number) => [number,
+      number,
+      number];
+    readonly csvimport_push: (a: number, b: number, c: number) => [number,
+      number];
+    readonly csvimport_rowsRead: (a: number) => number;
+    readonly csvimport_stop: (a: number) => [number,
+      number,
+      number];
+    readonly csvsheet_attach: (a: number, b: number, c: number, d: number, e: number) => void;
+    readonly csvsheet_columns: (a: number) => [number,
+      number];
+    readonly csvsheet_firstRowLengths: (a: number) => [number,
+      number];
+    readonly csvsheet_firstTexts: (a: number) => [number,
+      number];
+    readonly csvsheet_formats: (a: number) => [number,
+      number];
+    readonly csvsheet_found: (a: number) => [number,
+      number];
+    readonly csvsheet_problems: (a: number) => [number,
+      number];
+    readonly csvsheet_size: (a: number) => [number,
+      number];
+    readonly csvsheet_usedFormats: (a: number) => number;
     readonly distinctcolumn_takeCounts: (a: number) => [number,
       number];
     readonly distinctcolumn_takeKinds: (a: number) => [number,
@@ -496,7 +594,7 @@ interface InitOutput
       number];
     readonly distinctcolumn_takeTexts: (a: number) => [number,
       number];
-    readonly exportXlsxFormulas: (a: number, b: number, c: number, d: number, e: number, f: number, g: any, h: number, i: number, j: any) => [number,
+    readonly exportXlsxFormulas: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: any, l: number, m: number, n: any) => [number,
       number,
       number,
       number];
@@ -585,8 +683,8 @@ interface InitOutput
     readonly __wbindgen_free: (a: number, b: number, c: number) => void;
     readonly __wbindgen_externrefs: WebAssembly.Table;
     readonly __externref_drop_slice: (a: number, b: number) => void;
-    readonly __externref_table_alloc: () => number;
     readonly __externref_table_dealloc: (a: number) => void;
+    readonly __externref_table_alloc: () => number;
     readonly __wbindgen_start: () => void;
   }
 
@@ -680,13 +778,16 @@ function checkFormulaSyntax
     | undefined
 
 function convertXlsxFormulas
-  (joined: string, ends: Uint32Array | number[], exporting: boolean, legacy: boolean, changed_indices: Uint32Array): string[]
+  (joined: string, ends: Uint32Array | number[], exporting: boolean, legacy: boolean, table_names: string[], table: string, changed_indices: Uint32Array): string[]
 
 function createEngine
   (source?: EngineSource | WebAssembly.Module): Promise<EngineInstance>
 
+function csvUsedSize
+  (store: CellStore, sheet: number, columns: Uint32Array | number[], rows?: Uint32Array | number[] | null): Uint32Array
+
 function exportXlsxFormulas
-  (joined: string, ends: Uint32Array | number[], changed_indices: Uint32Array, dynamic_arrays: Uint8Array): string[]
+  (joined: string, ends: Uint32Array | number[], table_names: string[], table: string, changed_indices: Uint32Array, dynamic_arrays: Uint8Array): string[]
 
 variable families
   {
@@ -703,16 +804,16 @@ function formulaTokens
   (source: string): Uint32Array
 
 function formulasForXlsxExport
-  (engine: Pick<typeof WasmExports, "exportXlsxFormulas">, formulas: readonly string[]): {
+  (engine: Pick<typeof WasmExports, "exportXlsxFormulas">, formulas: readonly string[], tables?: FormulaTables): {
     formulas: string[];
     arrayIndices: Uint32Array;
   }
 
 function formulasFromXlsx
-  (engine: Pick<typeof WasmExports, "convertXlsxFormulas">, formulas: readonly string[], legacy?: boolean): string[]
+  (engine: Pick<typeof WasmExports, "convertXlsxFormulas">, formulas: readonly string[], legacy?: boolean, tables?: FormulaTables): string[]
 
 function formulasToXlsx
-  (engine: Pick<typeof WasmExports, "convertXlsxFormulas">, formulas: readonly string[]): string[]
+  (engine: Pick<typeof WasmExports, "convertXlsxFormulas">, formulas: readonly string[], tables?: FormulaTables): string[]
 
 function functionNames
   (): string[]

@@ -11,9 +11,11 @@ mod positions;
 mod shapes;
 
 pub(crate) use choice::choice;
+pub(crate) use choice::Choice;
 pub(crate) use numbers::decimal_number;
 pub(crate) use numbers::whole_number;
 pub(crate) use numbers::write_number;
+pub(crate) use numbers::write_whole_number;
 pub(crate) use shapes::checked_list;
 pub(crate) use shapes::checked_text;
 pub(crate) use shapes::one_of;
@@ -39,6 +41,9 @@ pub enum RecordError {
         count_max: usize,
     },
     UnknownField(String),
+    /// The code for an object isn't there yet. The same text can be read
+    /// once it is.
+    NotLoaded,
 }
 
 impl RecordError {
@@ -51,6 +56,7 @@ impl RecordError {
             Self::InvalidField(_) => "invalid-field",
             Self::TooManyEntries { .. } => "too-many-entries",
             Self::UnknownField(_) => "unknown-field",
+            Self::NotLoaded => "not-loaded",
         }
     }
 
@@ -58,7 +64,7 @@ impl RecordError {
     #[must_use]
     pub fn field(&self) -> Option<&str> {
         match self {
-            Self::NotJson => None,
+            Self::NotJson | Self::NotLoaded => None,
             Self::MissingField(field)
             | Self::InvalidField(field)
             | Self::TooManyEntries { field, .. }
@@ -80,13 +86,28 @@ pub trait Record: Sized {
     }
 }
 
+/// Whether the code of `on_demand_object.rs` is there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OnDemandCode {
+    Loaded,
+    NotLoaded,
+}
+
 pub fn from_json<T: Record>(text: &str) -> Result<T, RecordError> {
+    from_json_with(text, OnDemandCode::Loaded)
+}
+
+/// [`from_json`] in a browser, where the code for some objects can be missing.
+pub fn from_json_with<T: Record>(text: &str, code: OnDemandCode) -> Result<T, RecordError> {
     let mut whole = JsonReader::new(text.as_bytes());
     if whole.skip().and_then(|()| whole.end()).is_err() {
         return Err(RecordError::NotJson);
     }
 
-    let fault = Cell::new(None);
+    let fault = Fault {
+        first: Cell::new(None),
+        code,
+    };
     let value = T::read(&mut Input {
         json: JsonReader::new(text.as_bytes()),
         path: Path {
@@ -96,7 +117,13 @@ pub fn from_json<T: Record>(text: &str) -> Result<T, RecordError> {
         fault: &fault,
     });
 
-    fault.into_inner().map_or(Ok(value), Err)
+    fault.first.into_inner().map_or(Ok(value), Err)
+}
+
+/// What all parts of a text share while it is read.
+struct Fault {
+    first: Cell<Option<RecordError>>,
+    code: OnDemandCode,
 }
 
 #[must_use]
@@ -147,7 +174,7 @@ impl Path<'_> {
 pub struct Input<'a, 'f> {
     json: JsonReader<'a>,
     path: Path<'f>,
-    fault: &'f Cell<Option<RecordError>>,
+    fault: &'f Fault,
 }
 
 impl fmt::Debug for Input<'_, '_> {
@@ -184,6 +211,14 @@ impl<'a> Input<'a, '_> {
         self.or_refuse(read)
     }
 
+    /// The place of the word that is read here; 0 after a fault.
+    #[inline(never)]
+    pub(crate) fn place_in(&mut self, words: &[&str]) -> usize {
+        let word = self.string();
+        let place = words.iter().position(|known| *known == word);
+        self.checked(place, || 0)
+    }
+
     /// A list of more than `count_max` entries is refused.
     pub(crate) fn list<T: Record>(&mut self, count_max: usize) -> Vec<T> {
         let mut entries = Vec::new();
@@ -192,25 +227,7 @@ impl<'a> Input<'a, '_> {
             return entries;
         }
 
-        loop {
-            match self.json.next_element() {
-                Ok(true) => {}
-                Ok(false) => break,
-                // The entry before wasn't read to its end, as it had the wrong type.
-                Err(_) => {
-                    self.refuse();
-                    break;
-                }
-            }
-
-            if entries.len() == count_max {
-                keep_first(self.fault, || RecordError::TooManyEntries {
-                    field: self.path.to_string(),
-                    count_max,
-                });
-                break;
-            }
-
+        while self.has_entry(entries.len(), count_max) {
             let mut entry = Input {
                 json: self.json.clone(),
                 path: Path {
@@ -234,6 +251,28 @@ impl<'a> Input<'a, '_> {
         entries
     }
 
+    /// Whether another entry follows the `count` before it. Exists once, not
+    /// again for each type of entry.
+    #[inline(never)]
+    fn has_entry(&mut self, count: usize, count_max: usize) -> bool {
+        match self.json.next_element() {
+            Ok(true) if count < count_max => true,
+            Ok(true) => {
+                keep_first(self.fault, || RecordError::TooManyEntries {
+                    field: self.path.to_string(),
+                    count_max,
+                });
+                false
+            }
+            Ok(false) => false,
+            // The entry before wasn't read to its end, as it had the wrong type.
+            Err(_) => {
+                self.refuse();
+                false
+            }
+        }
+    }
+
     fn or_refuse<T: Default>(&self, read: Result<T, JsonError>) -> T {
         self.checked(read.ok(), T::default)
     }
@@ -255,16 +294,16 @@ pub(crate) fn write_list<'r, T: Record + 'r>(
     out.push(']');
 }
 
-fn keep_first(fault: &Cell<Option<RecordError>>, error: impl FnOnce() -> RecordError) {
-    let first = fault.take().unwrap_or_else(error);
-    fault.set(Some(first));
+fn keep_first(fault: &Fault, error: impl FnOnce() -> RecordError) {
+    let first = fault.first.take().unwrap_or_else(error);
+    fault.first.set(Some(first));
 }
 
 /// The members of one object, by the names its record knows.
 pub(crate) struct Fields<'a, 'f> {
     values: Vec<(&'static str, JsonReader<'a>)>,
     path: Path<'f>,
-    fault: &'f Cell<Option<RecordError>>,
+    fault: &'f Fault,
 }
 
 impl<'a, 'f> Fields<'a, 'f> {
@@ -301,26 +340,43 @@ impl<'a, 'f> Fields<'a, 'f> {
     }
 
     pub(crate) fn field<T: Record>(&self, name: &'static str) -> T {
+        T::read(&mut self.input_of(name, T::CAN_BE_LEFT_OUT))
+    }
+
+    /// Apart from [`Self::field`], so that this code exists once and not for
+    /// every type of field.
+    #[inline(never)]
+    fn input_of(&self, name: &'static str, can_be_left_out: bool) -> Input<'a, '_> {
         let path = self.path_of(name);
         let json = self.value(name).unwrap_or_else(|| {
-            if !T::CAN_BE_LEFT_OUT {
+            if !can_be_left_out {
                 keep_first(self.fault, || RecordError::MissingField(path.to_string()));
             }
 
             JsonReader::new(b"null")
         });
 
-        T::read(&mut Input {
+        Input {
             json,
             path,
             fault: self.fault,
-        })
+        }
     }
 
     pub(crate) fn refuse(&self, name: &'static str) {
         keep_first(self.fault, || {
             RecordError::InvalidField(self.path_of(name).to_string())
         });
+    }
+
+    /// Refuses the text when the code isn't there.
+    pub(crate) fn has_on_demand_code(&self) -> bool {
+        let is_loaded = self.fault.code == OnDemandCode::Loaded;
+        if !is_loaded {
+            keep_first(self.fault, || RecordError::NotLoaded);
+        }
+
+        is_loaded
     }
 
     pub(crate) fn has(&self, name: &str) -> bool {
@@ -356,9 +412,14 @@ impl<'o> ObjectWriter<'o> {
 
     pub(crate) fn field(&mut self, name: &str, value: &impl Record) {
         if !value.is_left_out() {
-            self.name(name);
-            value.write(self.out);
+            self.field_always(name, value);
         }
+    }
+
+    /// Writes the field also when its value can be left out.
+    pub(crate) fn field_always(&mut self, name: &str, value: &impl Record) {
+        self.name(name);
+        value.write(self.out);
     }
 
     pub(crate) fn string(&mut self, name: &str, text: &str) {
@@ -436,17 +497,6 @@ impl Record for bool {
 
     fn is_left_out(&self) -> bool {
         !self
-    }
-}
-
-impl Record for u32 {
-    fn read(input: &mut Input<'_, '_>) -> Self {
-        let number = input.whole_number();
-        input.checked(number, || 0)
-    }
-
-    fn write(&self, out: &mut String) {
-        out.push_str(&self.to_string());
     }
 }
 

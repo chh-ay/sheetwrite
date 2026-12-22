@@ -2,60 +2,37 @@
 //! they cause in formulas, defined names and tables.
 
 use super::lost_formulas::{CellBefore, LostFormulas, LostSources};
+use super::objects::ObjectMove;
 use super::*;
 use crate::calc::{carry_bounds, inserted_or_removed, AxisEdit};
 use crate::eval::place::FormulaOriginGuard;
 use sheetwrite_base::{Axis, LineMove, LineShift, Lines, Shift};
 
-#[wasm_bindgen]
 impl CellStore {
-    /// Insert `count` rows at `at`. Returns the formulas that undo has to
-    /// write again; `undefined`, changing nothing, when the sheet is missing or
-    /// cannot hold the rows.
-    #[wasm_bindgen(js_name = addRows)]
     pub fn add_rows(&mut self, sheet: u32, at: usize, count: usize) -> Option<LostFormulas> {
         self.insert_lines(SheetHandle::from_raw(sheet), Axis::Row, at, count)
             .map(LostFormulas::new)
     }
 
-    /// Remove `count` rows from `at`, as many as the sheet has. Returns the
-    /// formulas outside them that undo has to write again; `undefined`, changing
-    /// nothing, when the sheet is missing or the edit is refused.
-    #[wasm_bindgen(js_name = removeRows)]
     pub fn remove_rows(&mut self, sheet: u32, at: usize, count: usize) -> Option<LostFormulas> {
         self.remove_lines(SheetHandle::from_raw(sheet), Axis::Row, at, count)
             .map(LostFormulas::new)
     }
 
-    /// Insert `count` columns at `at`. Returns the formulas that undo has
-    /// to write again; `undefined`, changing nothing, when the sheet is missing
-    /// or cannot hold the columns.
-    #[wasm_bindgen(js_name = insertCols)]
     pub fn insert_cols(&mut self, sheet: u32, at: usize, count: usize) -> Option<LostFormulas> {
         self.insert_lines(SheetHandle::from_raw(sheet), Axis::Column, at, count)
             .map(LostFormulas::new)
     }
 
-    /// Remove `count` columns from `at`, as many as the sheet has. Returns the
-    /// formulas outside them that undo has to write again; `undefined`, changing
-    /// nothing, when the sheet is missing or the edit is refused.
-    #[wasm_bindgen(js_name = removeCols)]
     pub fn remove_cols(&mut self, sheet: u32, at: usize, count: usize) -> Option<LostFormulas> {
         self.remove_lines(SheetHandle::from_raw(sheet), Axis::Column, at, count)
             .map(LostFormulas::new)
     }
 
-    /// Sets the number of rows of a sheet by adding or taking the last ones.
-    /// Unlike `addRows` and `removeRows` there, this changes no reference.
-    /// Returns `false`, changing nothing, when a row to take holds something or
-    /// the sheet cannot hold the new ones.
-    #[wasm_bindgen(js_name = resizeRows)]
     pub fn resize_rows(&mut self, sheet: u32, length: usize) -> bool {
         self.resize_sheet(SheetHandle::from_raw(sheet), Axis::Row, length)
     }
 
-    /// `resizeRows` for columns.
-    #[wasm_bindgen(js_name = resizeColumns)]
     pub fn resize_columns(&mut self, sheet: u32, length: usize) -> bool {
         self.resize_sheet(SheetHandle::from_raw(sheet), Axis::Column, length)
     }
@@ -132,7 +109,8 @@ impl CellStore {
             Axis::Column => (cells.row_count(), new_length),
         };
         let shift = inserted_or_removed(lines, inserted);
-        if !self.objects_follow_shift(sheet, Shift::Lines(shift)) {
+        let (sheets, moved_cells) = ([sheet; 2], ObjectMove::Shift(Shift::Lines(shift)));
+        if !self.objects_follow(sheets, moved_cells) {
             return None;
         }
 
@@ -271,7 +249,7 @@ impl CellStore {
         self.rebind_name_users(changed);
         self.shift_pivots(sheet, removed);
         // Whole lines at the end tear no merge, so no object refuses.
-        self.objects_follow_shift(sheet, Shift::Lines(removed));
+        self.objects_follow([sheet; 2], ObjectMove::Shift(Shift::Lines(removed)));
     }
 
     /// Follows a change of the rows or columns of `edited_sheet` in every

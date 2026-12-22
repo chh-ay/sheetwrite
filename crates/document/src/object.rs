@@ -1,64 +1,58 @@
 pub(crate) mod change;
 pub(crate) mod refusal;
+pub(crate) mod shared;
 
-use crate::data_model::{
-    CalculatedColumn, DateTable, Hierarchy, Measure, Relationship, StoredTable,
-};
 use crate::ids::{ObjectId, ObjectScope};
 use crate::ignored_warnings::IgnoredWarnings;
+use crate::images::ImageId;
 use crate::link::Link;
 use crate::merge::Merge;
-use crate::moved_cells::{AfterMove, FollowsCells, MovedCells};
+use crate::moved_cells::{AfterMove, FollowsCells, MovedCells, WithoutMissingSheets};
 use crate::note::Note;
+use crate::object_type::ObjectType;
+use crate::on_demand_object::{read_family, BoxedOnDemandObject, OnDemandObject};
 use crate::protected_range::ProtectedRange;
-use crate::record::{choice, Fields, ObjectWriter, Record};
-use crate::saved_query::SavedQuery;
+use crate::record::{Fields, ObjectWriter, Record};
+use crate::tabs::Tabs;
 
-/// Each type is a `record!` with a field `id: ObjectId`, implements
-/// `FollowsCells` and says where its objects can be: `on Sheet`, `on Workbook`
-/// or `on Sheet | Workbook`.
-macro_rules! document_objects {
-    ($($variant:ident = $name:literal on $($scope:ident)|+),* $(,)?) => {
-        choice! {
-            #[derive(PartialOrd, Ord)]
-            ObjectType {
-                $($variant = $name),*
-            }
-        }
-
+/// The types whose code is always there. Each is a `record!` with a field
+/// `id: ObjectId` and implements `FollowsCells`. The others are in
+/// `on_demand_object.rs`.
+macro_rules! resident_objects {
+    ($($variant:ident),* $(,)?) => {
         #[derive(Clone, Debug, PartialEq, Eq)]
         pub enum DocumentObject {
-            $($variant($variant)),*
+            $($variant($variant),)*
+            OnDemand(BoxedOnDemandObject),
         }
 
         impl ObjectType {
-            pub(crate) const fn can_be_on(self, scope: &ObjectScope) -> bool {
-                match self {
-                    $(Self::$variant => {
-                        matches!(scope, $(ObjectScope::$scope { .. })|+)
-                    }),*
-                }
+            pub(crate) const fn is_on_demand(self) -> bool {
+                !matches!(self, $(Self::$variant)|*)
             }
         }
 
         impl DocumentObject {
             #[must_use]
-            pub const fn object_type(&self) -> ObjectType {
+            pub fn object_type(&self) -> ObjectType {
                 match self {
-                    $(Self::$variant(_) => ObjectType::$variant),*
+                    $(Self::$variant(_) => ObjectType::$variant,)*
+                    Self::OnDemand(object) => object.object_type(),
                 }
             }
 
             #[must_use]
-            pub const fn id(&self) -> &ObjectId {
+            pub fn id(&self) -> &ObjectId {
                 match self {
-                    $(Self::$variant(object) => &object.id),*
+                    $(Self::$variant(object) => &object.id,)*
+                    Self::OnDemand(object) => object.id(),
                 }
             }
 
             pub(crate) fn set_id(&mut self, id: ObjectId) {
                 match self {
-                    $(Self::$variant(object) => object.id = id),*
+                    $(Self::$variant(object) => object.id = id,)*
+                    Self::OnDemand(object) => object.set_id(id),
                 }
             }
 
@@ -70,7 +64,19 @@ macro_rules! document_objects {
                 match self {
                     $(Self::$variant(object) => {
                         object.after_move(scope, moved).map(Self::$variant)
-                    }),*
+                    })*
+                    Self::OnDemand(object) => object.after_move(scope, moved).map(Self::OnDemand),
+                }
+            }
+
+            pub(crate) fn without_missing_sheets(&self, tabs: &Tabs) -> WithoutMissingSheets<Self> {
+                match self {
+                    $(Self::$variant(object) => {
+                        object.without_missing_sheets(tabs).map(Self::$variant)
+                    })*
+                    Self::OnDemand(object) => {
+                        object.without_missing_sheets(tabs).map(Self::OnDemand)
+                    }
                 }
             }
 
@@ -81,6 +87,9 @@ macro_rules! document_objects {
                     $((Self::$variant(object), Self::$variant(other)) => {
                         object.joined_with(other).map(Self::$variant)
                     })*
+                    (Self::OnDemand(object), Self::OnDemand(other)) => {
+                        object.joined_with(other).map(Self::OnDemand)
+                    }
                     _ => None,
                 }
             }
@@ -90,37 +99,63 @@ macro_rules! document_objects {
                 object_type: ObjectType,
                 name: &'static str,
             ) -> Self {
-                match object_type {
-                    $(ObjectType::$variant => Self::$variant(fields.field(name))),*
-                }
+                let on_demand = match object_type {
+                    $(ObjectType::$variant => return Self::$variant(fields.field(name)),)*
+                    _ if fields.has_on_demand_code() => read_family(fields, object_type, name),
+                    _ => None,
+                };
+
+                // Without the code the read has failed, and any object will do.
+                on_demand.map_or_else(|| Self::Note(fields.field(name)), Self::OnDemand)
             }
 
             pub(crate) fn write(&self, out: &mut String) {
                 match self {
-                    $(Self::$variant(object) => object.write(out)),*
+                    $(Self::$variant(object) => object.write(out),)*
+                    Self::OnDemand(object) => object.write(out),
                 }
             }
 
             pub(crate) fn write_field(&self, writer: &mut ObjectWriter<'_>, name: &str) {
                 match self {
-                    $(Self::$variant(object) => writer.field(name, object)),*
+                    $(Self::$variant(object) => writer.field(name, object),)*
+                    Self::OnDemand(object) => object.write_field(writer, name),
                 }
             }
         }
     };
 }
 
-document_objects! {
-    Note = "note" on Sheet,
-    Link = "link" on Sheet,
-    Merge = "merge" on Sheet,
-    ProtectedRange = "protectedRange" on Sheet,
-    IgnoredWarnings = "ignoredWarnings" on Sheet,
-    Relationship = "relationship" on Workbook,
-    Measure = "measure" on Workbook,
-    CalculatedColumn = "calculatedColumn" on Workbook,
-    DateTable = "dateTable" on Workbook,
-    Hierarchy = "hierarchy" on Workbook,
-    StoredTable = "storedTable" on Workbook,
-    SavedQuery = "savedQuery" on Workbook,
+resident_objects! {
+    Note,
+    Link,
+    Merge,
+    ProtectedRange,
+    IgnoredWarnings,
+}
+
+impl From<OnDemandObject> for DocumentObject {
+    fn from(object: OnDemandObject) -> Self {
+        Self::OnDemand(BoxedOnDemandObject::new(object))
+    }
+}
+
+impl DocumentObject {
+    #[must_use]
+    pub fn on_demand(&self) -> Option<&OnDemandObject> {
+        if let Self::OnDemand(object) = self {
+            Some(object.object())
+        } else {
+            None
+        }
+    }
+
+    /// The image that is needed to show it.
+    pub(crate) fn image_id(&self) -> Option<ImageId> {
+        if let Self::OnDemand(object) = self {
+            object.image_id()
+        } else {
+            None
+        }
+    }
 }

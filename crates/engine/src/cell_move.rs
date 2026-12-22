@@ -10,9 +10,6 @@
 //! the block holds every used cell from the inserted or deleted cells to the
 //! sheet's edge in their columns (rows, for a move along a row).
 
-use rustc_hash::FxHashMap;
-use wasm_bindgen::prelude::*;
-
 use crate::calc::{sheet_name_needs_quotes, Ast, RangeFlags, SheetRef};
 use crate::cell_area::{area_at, area_between};
 use crate::cells::StyledCell;
@@ -20,7 +17,7 @@ use crate::graph::DirtyRect;
 use crate::permute::{MovedColumn, PERMUTE_PARTIAL_SPILL};
 use crate::sheet_handle::SheetHandle;
 use crate::store::lost_formulas::MoveLosses;
-use crate::store::objects::REFUSED_BY_OBJECT;
+use crate::store::objects::{ObjectMove, REFUSED_BY_OBJECT};
 use crate::store::{CellStore, RangeWriteAt, BLOCK_INVALID, BLOCK_OK, BLOCK_RESOURCE_LIMIT};
 use crate::types::{cell_key, FormulaEntry, KIND_FORMULA};
 use sheetwrite_base::{
@@ -131,6 +128,15 @@ impl CellMove {
             && row - at.row < self.rows
             && column >= at.column
             && column - at.column < self.columns
+    }
+
+    const fn block(&self, at: BlockAt) -> DirtyRect {
+        DirtyRect {
+            row_start: at.row,
+            col_start: at.column,
+            row_end: at.row + self.rows - 1,
+            col_end: at.column + self.columns - 1,
+        }
     }
 
     /// Whether the cell is in the source block or the target block, or, for
@@ -310,24 +316,10 @@ fn rehome_ref(node: &mut Ast, edit: &CellMove) -> bool {
     true
 }
 
-#[wasm_bindgen]
 impl CellStore {
-    /// Move the `rows` by `columns` block whose top-left cell is `row`, `column` of
-    /// `sheet` so that it lands at `to_row`, `to_col` of `to_sheet`, as
-    /// Excel's Cut and Paste does. The block keeps its values, styles and
-    /// formulas, the cells it lands on are replaced, the cells it leaves are
-    /// emptied, and references follow the cells (see the module docs).
-    /// With `shift`, the move is Excel's Insert or Delete with Shift cells
-    /// along one axis of one sheet: references follow that rule instead, and
-    /// a deletion also empties the cells between where the block lands and
-    /// where it starts.
-    /// Status: `0` success, `1` invalid block, `3` resource limit (dirty
-    /// capacity, or a cell write that failed), `4` a block that holds cells
-    /// of a spill range without its formula, `5` an object that refuses the move.
-    #[wasm_bindgen(js_name = moveCells)]
     #[expect(
         clippy::too_many_arguments,
-        reason = "a WebAssembly export: JavaScript passes the block as numbers, without building an object per call"
+        reason = "takes its JavaScript export's flat arguments"
     )]
     pub fn move_cells(
         &mut self,
@@ -358,13 +350,16 @@ impl CellStore {
         }
 
         let revision = self.local_dirty_revision();
-        if revision.is_some()
-            && !(self.can_dirty(edit.from, &edit) && self.can_dirty(edit.to, &edit))
-        {
+        if revision.is_some() && !self.can_dirty(&edit) {
             return BLOCK_RESOURCE_LIMIT;
         }
 
-        if !self.objects_follow(&edit) {
+        let sheets = [edit.from.sheet, edit.to.sheet];
+        let cells = match edit.follows {
+            Shift::Cut(cut) => ObjectMove::Cut(cut),
+            shift @ (Shift::Lines(_) | Shift::Part(_)) => ObjectMove::Shift(shift),
+        };
+        if !self.objects_follow(sheets, cells) {
             return REFUSED_BY_OBJECT;
         }
 
@@ -380,13 +375,9 @@ impl CellStore {
         }
     }
 
-    /// The formulas outside both blocks and the names that the move back does not
-    /// restore: a reference that became `#REF!`, or a range whose edge moved.
-    /// Undo restores them, and both blocks, from a capture.
-    #[wasm_bindgen(js_name = moveCellsLosses)]
     #[expect(
         clippy::too_many_arguments,
-        reason = "a WebAssembly export: JavaScript passes the block as numbers, without building an object per call"
+        reason = "takes its JavaScript export's flat arguments"
     )]
     pub fn move_cells_losses(
         &self,
@@ -421,15 +412,6 @@ impl CellStore {
 }
 
 impl CellStore {
-    fn objects_follow(&mut self, edit: &CellMove) -> bool {
-        match edit.follows {
-            Shift::Cut(cut) => self.objects_follow_cut([edit.from.sheet, edit.to.sheet], cut),
-            shift @ (Shift::Lines(_) | Shift::Part(_)) => {
-                self.objects_follow_shift(edit.from.sheet, shift)
-            }
-        }
-    }
-
     /// The move of a block, when both blocks lie on live sheets; a shift
     /// also needs one sheet, one axis, and every cell between the blocks.
     #[inline(never)]
@@ -480,8 +462,7 @@ impl CellStore {
         })
     }
 
-    /// Whether the block lies on a live sheet whose cells are all loaded
-    /// over it.
+    /// A local edit needs its cells loaded; one another client made moves unread cells unread.
     fn block_fits(
         &self,
         sheet: SheetHandle,
@@ -502,40 +483,33 @@ impl CellStore {
             && column
                 .checked_add(columns)
                 .is_some_and(|end| end <= sheet_cols);
-        let loaded = !data.cells.is_paged()
-            || (row..row + rows).all(|source_row| {
-                (column..column + columns)
-                    .all(|source_column| data.cells.is_loaded(source_row, source_column))
-            });
-        fits && loaded
+        fits && (self.is_loading_page()
+            || data
+                .cells
+                .range_fully_loaded(row, column, row + rows - 1, column + columns - 1))
     }
 
-    fn can_dirty(&self, at: BlockAt, edit: &CellMove) -> bool {
-        self.sheets[at.sheet].cells.can_dirty_rect(
-            at.row as usize,
-            at.column as usize,
-            edit.rows as usize,
-            edit.columns as usize,
-        )
+    /// Both blocks count together, so that the move changes every cell or none.
+    fn can_dirty(&self, edit: &CellMove) -> bool {
+        let (from, to) = (edit.block(edit.from), edit.block(edit.to));
+        let cells = &self.sheets[edit.from.sheet].cells;
+        if edit.is_shift() {
+            return cells.can_dirty_rects(&[from.union(to)]);
+        }
+        if edit.from.sheet == edit.to.sheet {
+            return cells.can_dirty_rects(&[from, to]);
+        }
+        cells.can_dirty_rects(&[from]) && self.sheets[edit.to.sheet].cells.can_dirty_rects(&[to])
     }
 
-    /// Excel moves a spill range with its formula: every spill range that
-    /// meets the source block has its formula in the block, and spills again
-    /// where the formula lands.
+    /// Excel moves a spill range only with its formula. A formula that shows `#SPILL!` holds
+    /// no range, so the cell in its way can move.
     fn spills_inside(&self, edit: &CellMove) -> bool {
-        let from = edit.from;
-        let Some(rect) = DirtyRect::new(
-            from.row as usize,
-            from.column as usize,
-            (from.row + edit.rows - 1) as usize,
-            (from.column + edit.columns - 1) as usize,
-        ) else {
-            return false;
-        };
-        let spill = &self.sheets[from.sheet].spill;
+        let rect = edit.block(edit.from);
+        let spill = &self.sheets[edit.from.sheet].spill;
         let mut inside = true;
         spill.for_each_anchor_intersecting(&[rect], |anchor| {
-            inside &= edit.holds(from, from.sheet, anchor.0, anchor.1);
+            inside &= rect.contains(anchor) || spill.installed(anchor).is_none();
         });
         inside
     }
@@ -553,38 +527,33 @@ impl CellStore {
             if start >= from.row {
                 return true;
             }
-            let empty = vec![StyledCell::EMPTY; (from.row - start) as usize];
+            let mut empty = MovedColumn::blank((from.row - start) as usize);
             return (from.column..from.column + edit.columns).all(|column| {
                 let at = RangeWriteAt {
                     sheet,
                     start: (start as usize, column as usize),
                     revision,
                 };
-                self.write_moved_column(at, FxHashMap::default(), &empty)
+                self.write_moved_column(at, &mut empty)
             });
         }
         let start = to.column + edit.columns;
-        let empty = vec![StyledCell::EMPTY; edit.rows as usize];
+        let mut empty = MovedColumn::blank(edit.rows as usize);
         (start..from.column).all(|column| {
             let at = RangeWriteAt {
                 sheet,
                 start: (from.row as usize, column as usize),
                 revision,
             };
-            self.write_moved_column(at, FxHashMap::default(), &empty)
+            self.write_moved_column(at, &mut empty)
         })
     }
 
-    /// Read every column of the source block, then empty the source block and
-    /// write the target column by column, so blocks that overlap move whole.
-    /// See [`CellStore::write_moved_column`] for why the writer is shared.
+    /// The whole block is read before any cell is written, so that blocks can overlap.
     fn move_block_cells(&mut self, edit: &CellMove, revision: Option<u64>) -> bool {
         let mut moved_columns = Vec::with_capacity(edit.columns as usize);
         for column in 0..edit.columns {
-            let mut moved = MovedColumn {
-                slots: Vec::with_capacity(edit.rows as usize),
-                sources: FxHashMap::default(),
-            };
+            let mut moved = MovedColumn::with_capacity(edit.rows as usize);
             for row in 0..edit.rows {
                 self.read_cell_to_move(edit, (row, column), &mut moved);
             }
@@ -592,24 +561,26 @@ impl CellStore {
         }
 
         let (from, to) = (edit.from, edit.to);
-        let empty = vec![StyledCell::EMPTY; edit.rows as usize];
+        let mut empty = MovedColumn::blank(edit.rows as usize);
         let cleared = (from.column..from.column + edit.columns).all(|column| {
             let at = RangeWriteAt {
                 sheet: from.sheet,
                 start: (from.row as usize, column as usize),
                 revision,
             };
-            self.write_moved_column(at, FxHashMap::default(), &empty)
+            self.write_moved_column(at, &mut empty)
         });
         cleared
-            && (to.column..).zip(moved_columns).all(|(column, moved)| {
-                let at = RangeWriteAt {
-                    sheet: to.sheet,
-                    start: (to.row as usize, column as usize),
-                    revision,
-                };
-                self.write_moved_column(at, moved.sources, &moved.slots)
-            })
+            && (to.column..)
+                .zip(&mut moved_columns)
+                .all(|(column, moved)| {
+                    let at = RangeWriteAt {
+                        sheet: to.sheet,
+                        start: (to.row as usize, column as usize),
+                        revision,
+                    };
+                    self.write_moved_column(at, moved)
+                })
     }
 
     /// Read the cell at `offset` in the source block: its storage goes to
@@ -621,10 +592,14 @@ impl CellStore {
         (row_offset, col_offset): (u32, u32),
         moved_column: &mut MovedColumn,
     ) {
-        let MovedColumn { slots, sources } = moved_column;
         let (from, to) = (edit.from, edit.to);
         let data = &self.sheets[from.sheet];
         let (row, column) = (from.row + row_offset, from.column + col_offset);
+        if !data.cells.is_loaded(row as usize, column as usize) {
+            moved_column.push_unread();
+            return;
+        }
+        let MovedColumn { slots, sources, .. } = moved_column;
         let index = data.cells.index(row as usize, column as usize);
         let kind = data.cells.source_kind_at(index);
         let style = data.cells.style_at(index);

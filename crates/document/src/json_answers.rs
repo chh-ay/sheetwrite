@@ -1,15 +1,18 @@
-use crate::document::{Document, MovedObjects};
+use crate::document::{Document, DocumentRefusal, MovedObjects};
 use crate::ids::{ObjectScope, SheetId};
-use crate::object::change::ObjectChanges;
-use crate::object::refusal::ObjectRefusal;
-use crate::object::ObjectType;
-use crate::record::{from_json, to_json, write_string, ObjectWriter, Record, RecordError};
+use crate::object::change::{ObjectChanges, ObjectKey};
+use crate::object_type::ObjectType;
+use crate::record::OnDemandCode;
+use crate::record::{
+    from_json_with, to_json, write_string, Choice, ObjectWriter, Record, RecordError,
+};
+use crate::tabs::TabRefusal;
 
 /// Why nothing was changed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ChangeError {
     Unreadable(RecordError),
-    Refused(ObjectRefusal),
+    Refused(DocumentRefusal),
 }
 
 impl From<RecordError> for ChangeError {
@@ -18,16 +21,27 @@ impl From<RecordError> for ChangeError {
     }
 }
 
-impl From<ObjectRefusal> for ChangeError {
-    fn from(refusal: ObjectRefusal) -> Self {
+impl From<DocumentRefusal> for ChangeError {
+    fn from(refusal: DocumentRefusal) -> Self {
         Self::Refused(refusal)
     }
 }
 
 impl Document {
-    /// [`Self::change`] with changes as JSON.
+    /// [`Self::change_tabs_and_objects`] with changes of objects as JSON.
     pub fn change_from_json(&mut self, changes: &str) -> Result<ObjectChanges, ChangeError> {
-        Ok(self.change(from_json(changes)?)?)
+        self.change_from_json_with(changes, OnDemandCode::Loaded)
+    }
+
+    /// [`Self::change_from_json`] in a browser, see [`from_json_with`].
+    pub fn change_from_json_with(
+        &mut self,
+        changes: &str,
+        code: OnDemandCode,
+    ) -> Result<ObjectChanges, ChangeError> {
+        let objects: ObjectChanges = from_json_with(changes, code)?;
+        let (_, undo) = self.change_tabs_and_objects(Vec::new(), objects)?;
+        Ok(undo)
     }
 }
 
@@ -90,8 +104,8 @@ fn write_changed_places(out: &mut String, changed: &ObjectChanges) {
 #[must_use]
 pub fn document_as_changes(document: &Document) -> String {
     let mut changes = ObjectChanges::default();
-    for (key, object) in document.objects().all() {
-        changes.0.insert(key.clone(), Some(object.clone()));
+    for (scope, object) in document.objects().all() {
+        changes.push(ObjectKey::of(object, scope), Some(object.clone()));
     }
 
     to_json(&changes)
@@ -133,7 +147,17 @@ pub fn refusal_answer(error: &ChangeError) -> String {
                 refused.string("field", field);
             }
         }
-        ChangeError::Refused(refusal) => {
+        ChangeError::Refused(DocumentRefusal::Tab(refusal)) => {
+            refused.string("code", refusal.code());
+            if let Some(sheet_id) = refusal.sheet_id() {
+                refused.field("sheetId", sheet_id);
+            }
+        }
+        ChangeError::Refused(DocumentRefusal::NoSuchSheet(sheet_id)) => {
+            refused.string("code", TabRefusal::NOT_FOUND);
+            refused.field("sheetId", sheet_id);
+        }
+        ChangeError::Refused(DocumentRefusal::Object(refusal)) => {
             refused.string("code", refusal.code());
             if let Some(key) = refusal.object() {
                 refused.field("type", &key.object_type);

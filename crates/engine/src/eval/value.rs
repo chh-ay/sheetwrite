@@ -18,6 +18,7 @@ use super::number_format::{
 pub(super) use text_value::read_date_time;
 pub(super) use text_value::read_number;
 
+pub(crate) mod text_entry;
 mod text_value;
 pub(crate) use text_value::{has_short_year, is_number_text};
 

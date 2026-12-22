@@ -1,10 +1,12 @@
-use crate::document::Document;
-use crate::ids::{ObjectId, ObjectScope};
+use crate::document::{Document, DocumentChanges, DocumentRefusal};
+use crate::ids::{ObjectId, ObjectScope, SheetId};
 use crate::object::change::ObjectKey;
 use crate::object::change::{ObjectChange, ObjectChanges};
 use crate::object::refusal::ObjectRefusal;
-use crate::object::{DocumentObject, ObjectType};
+use crate::object_type::ObjectType;
+use crate::on_demand_object::OnDemandObject;
 use crate::record::from_json;
+use crate::tabs::TabChange;
 
 fn key(id: &str) -> ObjectKey {
     ObjectKey {
@@ -26,7 +28,7 @@ fn query_with(id: &str, name: &str, joins: &[&str], output: &str) -> ObjectChang
 
     ObjectChange::Put {
         scope: ObjectScope::Workbook,
-        object: DocumentObject::SavedQuery(from_json(&json).unwrap()),
+        object: OnDemandObject::SavedQuery(from_json(&json).unwrap()).into(),
     }
 }
 
@@ -41,8 +43,29 @@ fn query_into(id: &str, table: &str) -> ObjectChange {
     query_with(id, id, &[], &output)
 }
 
-fn change(document: &mut Document, changes: Vec<ObjectChange>) -> Option<ObjectRefusal> {
-    document.change(ObjectChanges::new(changes).unwrap()).err()
+#[test]
+fn a_query_keeps_no_place_on_a_removed_sheet() {
+    let mut document = Document::with_sheets(&["s1", "s2"]);
+    assert_eq!(document.refusal_of(vec![query_into("a", "t1")]), None);
+
+    let before = document.clone();
+    let undo = document
+        .change(DocumentChanges {
+            tabs: vec![TabChange::Remove {
+                sheet_id: SheetId::new("s1").unwrap(),
+            }],
+            ..DocumentChanges::default()
+        })
+        .unwrap();
+    let has_output = |document: &Document| {
+        document.objects().all().any(
+            |(_, object)| matches!(object.on_demand(), Some(OnDemandObject::SavedQuery(query)) if query.output.is_some()),
+        )
+    };
+    assert!(has_output(&before) && !has_output(&document));
+
+    document.change(undo).unwrap();
+    assert_eq!(document, before);
 }
 
 #[test]
@@ -51,16 +74,16 @@ fn queries_that_join_each_other_can_come_in_any_order() {
         vec![query("a", &["b"]), query("b", &["c"]), query("c", &[])],
         vec![query("c", &[]), query("b", &["c"]), query("a", &["b"])],
     ] {
-        assert_eq!(change(&mut Document::default(), changes), None);
+        assert_eq!(Document::with_sheets(&["s1"]).refusal_of(changes), None);
     }
 }
 
 #[test]
 fn a_query_that_another_one_joins_cannot_be_removed() {
-    let mut document = Document::default();
-    change(&mut document, vec![query("a", &["b"]), query("b", &[])]);
+    let mut document = Document::with_sheets(&["s1"]);
+    document.refusal_of(vec![query("a", &["b"]), query("b", &[])]);
 
-    let refusal = change(&mut document, vec![ObjectChange::Remove(key("b"))]);
+    let refusal = document.refusal_of(vec![ObjectChange::Remove(key("b"))]);
     let expected = ObjectRefusal::JoinsMissingQuery {
         query: key("a"),
         missing_id: ObjectId::new("b").unwrap(),
@@ -71,7 +94,7 @@ fn a_query_that_another_one_joins_cannot_be_removed() {
         ObjectChange::Remove(key("a")),
         ObjectChange::Remove(key("b")),
     ];
-    assert_eq!(change(&mut document, both), None);
+    assert_eq!(document.refusal_of(both), None);
 }
 
 #[test]
@@ -83,26 +106,54 @@ fn a_refused_cycle_names_a_query_in_it() {
         query("c", &["b"]),
         query("d", &[]),
     ];
-    let refusal = change(&mut Document::default(), cycle);
+    let refusal = Document::with_sheets(&["s1"]).refusal_of(cycle);
     assert_eq!(refusal, Some(ObjectRefusal::JoinsItself(key("b"))));
 
-    let itself = change(&mut Document::default(), vec![query("a", &["a"])]);
+    let itself = Document::with_sheets(&["s1"]).refusal_of(vec![query("a", &["a"])]);
     assert_eq!(itself, Some(ObjectRefusal::JoinsItself(key("a"))));
 }
 
 #[test]
 fn a_name_and_an_output_table_belong_to_one_query() {
-    let mut document = Document::default();
-    change(
-        &mut document,
-        vec![query_with("a", "Größe", &[], ""), query_into("b", "t1")],
-    );
+    let mut document = Document::with_sheets(&["s1"]);
+    document.refusal_of(vec![
+        query_with("a", "Größe", &[], ""),
+        query_into("b", "t1"),
+    ]);
 
-    let same_name = change(&mut document, vec![query_with("c", "GRÖSSE", &[], "")]);
+    let same_name = document.refusal_of(vec![query_with("c", "GRÖSSE", &[], "")]);
     assert_eq!(same_name, None);
-    let same_name = change(&mut document, vec![query_with("d", "GRÖßE", &[], "")]);
+    let same_name = document.refusal_of(vec![query_with("d", "GRÖßE", &[], "")]);
     assert_eq!(same_name, Some(ObjectRefusal::NameTaken(key("a"))));
 
-    let same_table = change(&mut document, vec![query_into("e", "t1")]);
+    let same_table = document.refusal_of(vec![query_into("e", "t1")]);
     assert_eq!(same_table, Some(ObjectRefusal::OutputTableTaken(key("b"))));
+}
+
+#[test]
+fn a_query_does_not_load_to_a_missing_sheet() {
+    let mut document = Document::with_sheets(&["s2"]);
+    let to_missing_sheet = ObjectChanges::new(vec![query_into("a", "t1")]).unwrap();
+
+    let refusal = DocumentRefusal::NoSuchSheet(SheetId::new("s1").unwrap());
+    let before = document.clone();
+    assert_eq!(document.change(to_missing_sheet.into()), Err(refusal));
+    assert_eq!(document, before);
+
+    assert_eq!(document.refusal_of(vec![query("a", &[])]), None);
+}
+
+/// The rules look at the workbook only.
+#[test]
+fn a_query_can_not_be_put_on_a_sheet() {
+    let sheet = ObjectScope::Sheet(SheetId::new("s1").unwrap());
+    let ObjectChange::Put { object, .. } = query("a", &["a"]) else {
+        panic!("not a put");
+    };
+
+    let on_sheet = ObjectChange::Put {
+        scope: sheet,
+        object,
+    };
+    assert_eq!(ObjectChanges::new(vec![on_sheet]), None);
 }

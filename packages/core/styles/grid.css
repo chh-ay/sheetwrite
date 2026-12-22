@@ -541,6 +541,8 @@
   --sheetwrite-date-inset: var(--sheetwrite-space-lg);
   --sheetwrite-date-reach: calc(var(--sheetwrite-pad-inline) + var(--sheetwrite-hairline));
   --sheetwrite-date-cell: var(--sheetwrite-size-control);
+  /* The column of week numbers, where the calendar has one. */
+  --sheetwrite-date-week: 0px;
   /* What a text button's box adds above and below its line, which the
      first and last rows give back, so its text sits the inset from the
      border as at the sides. */
@@ -556,12 +558,16 @@
   box-sizing: border-box;
   /* A time picker is as wide as a calendar, so every picker is one width. */
   min-width: calc(
-    7 * var(--sheetwrite-date-cell) + 2 * var(--sheetwrite-date-inset) + 2 *
-      var(--sheetwrite-hairline)
+    var(--sheetwrite-date-week) + 7 * var(--sheetwrite-date-cell) + 2 *
+      var(--sheetwrite-date-inset) + 2 * var(--sheetwrite-hairline)
   );
   padding: var(--sheetwrite-date-inset);
   font: var(--sheetwrite-font);
   font-variant-numeric: tabular-nums;
+}
+
+.sheetwrite-date-picker[data-weeks] {
+  --sheetwrite-date-week: calc(var(--sheetwrite-unit-length) * 7);
 }
 
 .sheetwrite-date-picker-head,
@@ -616,7 +622,10 @@
   margin: 0;
   overflow: visible;
   padding-block: var(--sheetwrite-date-inset);
-  padding-inline: max(0px, (100% - 7 * var(--sheetwrite-date-cell)) / 2);
+  padding-inline: max(
+    0px,
+    (100% - var(--sheetwrite-date-week) - 7 * var(--sheetwrite-date-cell)) / 2
+  );
   border-width: var(--sheetwrite-hairline) 0 0;
   border-radius: var(--sheetwrite-radius-overlay, var(--sheetwrite-radius-lg))
     var(--sheetwrite-radius-overlay, var(--sheetwrite-radius-lg)) 0 0;
@@ -625,6 +634,15 @@
 .sheetwrite-date-picker[data-sheet]
   :is(.sheetwrite-date-picker-title, .sheetwrite-date-picker-action) {
   padding-inline: 0;
+}
+
+/* With week numbers the calendar takes a screen narrower than its 336 px from
+   edge to edge, so there the rows of text keep their own distance to it. */
+@media (max-width: 351px) {
+  .sheetwrite-date-picker[data-sheet][data-weeks]
+    :is(.sheetwrite-date-picker-head, .sheetwrite-date-picker-foot, .sheetwrite-date-picker-time) {
+    padding-inline: var(--sheetwrite-space-sm);
+  }
 }
 
 .sheetwrite-date-picker-title {
@@ -649,8 +667,19 @@
   grid-auto-rows: var(--sheetwrite-date-cell);
 }
 
+/* On a 320 px phone the days give the week numbers a little of their width. */
+.sheetwrite-date-picker[data-weeks] .sheetwrite-date-picker-days {
+  grid-template-columns: var(--sheetwrite-date-week) repeat(
+      7,
+      minmax(0, var(--sheetwrite-date-cell))
+    );
+}
+
 .sheetwrite-date-picker-months {
-  grid-template-columns: repeat(3, calc(7 * var(--sheetwrite-date-cell) / 3));
+  grid-template-columns: repeat(
+    3,
+    minmax(0, calc((var(--sheetwrite-date-week) + 7 * var(--sheetwrite-date-cell)) / 3))
+  );
   grid-auto-rows: var(--sheetwrite-date-cell);
 }
 
@@ -660,10 +689,17 @@
   display: contents;
 }
 
-.sheetwrite-date-picker-weekday {
+.sheetwrite-date-picker-weekday,
+.sheetwrite-date-picker-week-number {
   display: grid;
   place-items: center;
   color: var(--sheetwrite-color-text-secondary);
+}
+
+/* The rule keeps the numbers apart from the days of the months beside, which are as grey. */
+.sheetwrite-date-picker-week-number {
+  border-inline-end: var(--sheetwrite-hairline) solid var(--sheetwrite-color-divider);
+  font-size: var(--sheetwrite-text-label);
 }
 
 .sheetwrite-date-picker-day,
@@ -1321,7 +1357,8 @@
 }
 
 /* The answers share one width, as Excel's OK and Cancel do, at least a
-   whole target. */
+   whole target. Function Arguments, a panel, answers in the same form. */
+.sheetwrite-arguments-foot .sheetwrite-button,
 .sheetwrite-dialog-buttons > .sheetwrite-button {
   min-width: max(var(--sheetwrite-size-control), calc(var(--sheetwrite-unit-length) * 20));
 }
@@ -1544,6 +1581,42 @@
 .sheetwrite-dialog-listbox > .sheetwrite-row {
   padding-inline: var(--sheetwrite-list-cell-inline);
   border-radius: 0;
+}
+
+/* Insert Function: the list keeps its height while a search shortens it, and
+   the text about the function has room for two lines, so nothing jumps. */
+.sheetwrite-insert-function-list .sheetwrite-dialog-listbox {
+  --sheetwrite-rows: 7;
+
+  box-sizing: content-box;
+  height: calc(var(--sheetwrite-rows) * var(--sheetwrite-size-row));
+  scroll-snap-type: y mandatory;
+}
+
+.sheetwrite-insert-function-list .sheetwrite-row {
+  flex: none;
+  scroll-snap-align: start;
+}
+
+/* Firefox has no such button, and the browser's own colour is hard to see in a dark theme. */
+.sheetwrite-dialog-section .sheetwrite-input[type="search"]::-webkit-search-cancel-button {
+  display: none;
+}
+
+.sheetwrite-insert-function-syntax,
+.sheetwrite-insert-function-description {
+  min-height: 1lh;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.sheetwrite-insert-function-syntax {
+  font-weight: var(--sheetwrite-weight-strong);
+}
+
+.sheetwrite-insert-function-description {
+  min-height: 2lh;
+  color: var(--sheetwrite-color-text-secondary);
 }
 
 /* A dialog's tabs: labels on one line over a divider, the shown tab in

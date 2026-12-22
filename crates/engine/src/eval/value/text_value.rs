@@ -12,6 +12,7 @@ use sheetwrite_base::ExcelDecimal;
 use crate::convert::flush_subnormal;
 
 use super::super::date::{exact_date, excel_date_parts, host_clock_serial};
+use super::text_entry::{Entry, EntryFormat};
 
 /// Text that reads as this magnitude or more is text: `9.99999999999999E307`
 /// is a number and `1E308` is not.
@@ -34,20 +35,28 @@ pub(in crate::eval) fn read_number(text: &str) -> Option<f64> {
     read_dressed(trimmed)
 }
 
+/// The order of the parts of a date in digits that doesn't start with a
+/// four-digit year.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DateOrder {
+    MonthDayYear,
+    DayMonthYear,
+    YearMonthDay,
+}
+
 /// The serial `text` reads as when it is a date, a time, or both, the
 /// forms DATEVALUE and TIMEVALUE take: a number, a currency amount or a
 /// fraction is `None` (Excel 16.0: `DATEVALUE("45000")` is `#VALUE!`).
 pub(in crate::eval) fn read_date_time(text: &str) -> Option<f64> {
-    date_and_time(&folded_digits(text.trim_matches(' ')))
+    let folded = folded_digits(text.trim_matches(' '));
+    date_and_time(&folded, DateOrder::MonthDayYear).map(|entry| entry.number)
 }
 
 /// Whether `text` reads as a number that isn't a date or a time.
 pub(crate) fn is_number_text(text: &str) -> bool {
     let trimmed = text.trim_matches(' ');
 
-    decimal(trimmed)
-        .or_else(|| dressed_number(&folded_digits(trimmed)))
-        .is_some()
+    decimal(trimmed).is_some() || dressed_number(&folded_digits(trimmed)).is_some()
 }
 
 /// Whether `text` is a date with a day and a year of one or two digits. Excel
@@ -69,12 +78,14 @@ pub(crate) fn has_short_year(text: &str) -> bool {
 #[inline(never)]
 fn read_dressed(trimmed: &str) -> Option<f64> {
     let folded = folded_digits(trimmed);
-    dressed_number(&folded).or_else(|| date_and_time(&folded))
+    dressed_number(&folded)
+        .or_else(|| date_and_time(&folded, DateOrder::MonthDayYear))
+        .map(|entry| entry.number)
 }
 
 /// A decimal in Rust float syntax, kept to 15 significant digits, within
 /// the range Excel reads from text.
-fn decimal(text: &str) -> Option<f64> {
+pub(super) fn decimal(text: &str) -> Option<f64> {
     match ExcelDecimal::read(text)? {
         ExcelDecimal::Zero => zero_exponent_fits(text).then_some(0.0),
         ExcelDecimal::TooSmall(number) => (number.abs() >= MAGNITUDE_SMALLEST).then_some(0.0),
@@ -100,7 +111,7 @@ const NATIVE_ZEROS: [u32; 17] = [
 ];
 
 /// `text` with native digits as ASCII ones (`١٢٣` is 123, `1٢3` too).
-fn folded_digits(text: &str) -> Cow<'_, str> {
+pub(super) fn folded_digits(text: &str) -> Cow<'_, str> {
     if text.is_ascii() {
         return Cow::Borrowed(text);
     }
@@ -124,10 +135,18 @@ fn native_digit(character: char) -> Option<char> {
 #[derive(Default)]
 struct Dress {
     negative: Option<bool>,
-    currency: bool,
+    currency: Option<Currency>,
     open: bool,
     close: bool,
     percent: bool,
+}
+
+/// A currency mark and its place, which a cell's format repeats.
+#[derive(Clone, Copy)]
+enum Currency {
+    Dollar,
+    EuroBefore,
+    EuroAfter,
 }
 
 impl Dress {
@@ -138,7 +157,8 @@ impl Dress {
         let taken = match mark {
             '+' | '-' => !self.open && self.negative.replace(mark == '-').is_none(),
             '(' => self.negative.is_none() && !std::mem::replace(&mut self.open, true),
-            '$' | '€' => !std::mem::replace(&mut self.currency, true),
+            '$' => self.currency.replace(Currency::Dollar).is_none(),
+            '€' => self.currency.replace(Currency::EuroBefore).is_none(),
             '%' => !std::mem::replace(&mut self.percent, true),
             _ => return Some(false),
         };
@@ -150,7 +170,7 @@ impl Dress {
     fn take_suffix(&mut self, mark: char) -> Option<bool> {
         let taken = match mark {
             ')' => self.open && !std::mem::replace(&mut self.close, true),
-            '€' => !std::mem::replace(&mut self.currency, true),
+            '€' => self.currency.replace(Currency::EuroAfter).is_none(),
             '%' => !std::mem::replace(&mut self.percent, true),
             _ => return Some(false),
         };
@@ -159,7 +179,7 @@ impl Dress {
 
     /// `unsigned` with these marks; a currency and `%` never combine.
     fn apply(&self, unsigned: f64) -> Option<f64> {
-        if self.open != self.close || (self.currency && self.percent) {
+        if self.open != self.close || (self.currency.is_some() && self.percent) {
             return None;
         }
         let scaled = if self.percent {
@@ -174,11 +194,43 @@ impl Dress {
             scaled
         })
     }
+
+    /// The format Excel gives a cell whose entry has these marks around
+    /// `body`: an exponent wins, then a fraction, the marks and a group
+    /// separator.
+    fn format(&self, body: &str) -> EntryFormat {
+        let has_decimals = body.contains('.');
+        let pick = |whole, decimals| if has_decimals { decimals } else { whole };
+        if body.contains(['e', 'E']) {
+            return EntryFormat::Scientific;
+        }
+
+        if let Some((_, denominator)) = body.split_once('/') {
+            return if denominator.len() > 1 {
+                EntryFormat::FractionTwoDigits
+            } else {
+                EntryFormat::Fraction
+            };
+        }
+
+        match self.currency {
+            Some(Currency::Dollar) => pick(EntryFormat::Dollar, EntryFormat::DollarDecimals),
+            Some(Currency::EuroBefore) => {
+                pick(EntryFormat::EuroBefore, EntryFormat::EuroBeforeDecimals)
+            }
+            Some(Currency::EuroAfter) => {
+                pick(EntryFormat::EuroAfter, EntryFormat::EuroAfterDecimals)
+            }
+            None if self.percent => pick(EntryFormat::Percent, EntryFormat::PercentDecimals),
+            None if body.contains(',') => pick(EntryFormat::Grouped, EntryFormat::GroupedDecimals),
+            None => EntryFormat::General,
+        }
+    }
 }
 
 /// A decimal number or a whole number and a fraction, with its marks
 /// (`($1,234.50)`, `-€5`, `(5)%`, `$1 1/2`).
-fn dressed_number(text: &str) -> Option<f64> {
+pub(super) fn dressed_number(text: &str) -> Option<Entry> {
     let mut dress = Dress::default();
     let mut body = text;
     loop {
@@ -202,7 +254,10 @@ fn dressed_number(text: &str) -> Option<f64> {
     } else {
         grouped_decimal(body)?
     };
-    dress.apply(unsigned)
+    Some(Entry {
+        number: dress.apply(unsigned)?,
+        format: dress.format(body),
+    })
 }
 
 /// An unsigned decimal with optional `,` group separators (`1,234.5`).
@@ -419,20 +474,27 @@ fn word_token(text: &str) -> Option<(Token, usize)> {
 }
 
 /// A date, a time, or a date and a time in either order.
-fn date_and_time(text: &str) -> Option<f64> {
+pub(super) fn date_and_time(text: &str, order: DateOrder) -> Option<Entry> {
     let mut list = [NO_TOKEN; TOKEN_LIMIT];
     let count = tokens(text, &mut list)?;
     let placed = list.get(..count)?;
     let Some(start) = time_start(placed) else {
-        return date(placed);
+        return date(placed, order);
     };
     let (time, end) = time_of_day(placed, start)?;
     let day = match (placed.get(..start)?, placed.get(end..)?) {
-        ([], []) => 0.0,
-        (date_tokens, []) | ([], date_tokens) => date(date_tokens)?,
+        ([], []) => return Some(time),
+        (date_tokens, []) | ([], date_tokens) => date(date_tokens, order)?,
         _ => return None,
     };
-    Some(day + time)
+    Some(Entry {
+        number: day.number + time.number,
+        format: if time.format == EntryFormat::TimeFraction {
+            EntryFormat::TimeFraction
+        } else {
+            EntryFormat::ShortDateTime
+        },
+    })
 }
 
 /// Where a time starts: the hour before the first `:`, or before an AM or
@@ -461,7 +523,7 @@ struct Clock {
 
 /// The time at `start` as a fraction of a day, and the index after it.
 /// `1:`, `1:30:` and `1 : 30` are times; AM or PM follows a space.
-fn time_of_day(placed: &[Placed], start: usize) -> Option<(f64, usize)> {
+fn time_of_day(placed: &[Placed], start: usize) -> Option<(Entry, usize)> {
     let mut clock = Clock::default();
     let mut index = start;
     clock.parts[0] = Some(placed.get(index)?.number()?);
@@ -496,7 +558,12 @@ fn time_of_day(placed: &[Placed], start: usize) -> Option<(f64, usize)> {
         clock.meridiem = Some(*meridiem);
         index += 1;
     }
-    Some((clock.day_fraction()?, index))
+    let time = Entry {
+        number: clock.day_fraction()?,
+        format: clock.format(),
+    };
+
+    Some((time, index))
 }
 
 /// The most digits of an hour, minute or whole second (`00000:00` is text).
@@ -541,6 +608,30 @@ impl Clock {
             + self.fraction.map_or(0.0, rounded_milliseconds);
         Some(milliseconds / MILLISECONDS_PER_DAY)
     }
+
+    /// The format Excel gives a cell with this time. `9:60` is a time that
+    /// no format shows as typed, so its cell stays General.
+    fn format(&self) -> EntryFormat {
+        let [hours, minutes, seconds] = self.parts;
+        let past = |part: Option<Digits>, limit| part.is_some_and(|digits| digits.value >= limit);
+        if self.fraction.is_some() {
+            EntryFormat::TimeFraction
+        } else if past(minutes, 60) || past(seconds, 60) {
+            EntryFormat::General
+        } else if self.meridiem.is_some() {
+            if seconds.is_some() {
+                EntryFormat::ClockTimeSeconds
+            } else {
+                EntryFormat::ClockTime
+            }
+        } else if past(hours, 24) {
+            EntryFormat::LongTime
+        } else if seconds.is_some() {
+            EntryFormat::TimeSeconds
+        } else {
+            EntryFormat::Time
+        }
+    }
 }
 
 fn clock_part(part: Option<Digits>) -> Option<f64> {
@@ -560,7 +651,7 @@ fn rounded_milliseconds(fraction: Digits) -> f64 {
 
 /// A date in digits (`1/31/2024`, `2024-1-31`, `1/31`, `12/2024`) or with a
 /// month name (`Jan 15, 2024`, `15-Jan-2024`, `15 Jan`, `Jan-2024`).
-fn date(placed: &[Placed]) -> Option<f64> {
+fn date(placed: &[Placed], order: DateOrder) -> Option<Entry> {
     if placed
         .iter()
         .any(|item| matches!(item.token, Token::Month(_)))
@@ -571,13 +662,30 @@ fn date(placed: &[Placed]) -> Option<f64> {
         [first, before_second, second, before_third, third]
             if before_second.separates() && before_third.separates() =>
         {
-            digit_date(first.number()?, second.number()?, third.number()?)
+            Some(Entry {
+                number: digit_date(first.number()?, second.number()?, third.number()?, order)?,
+                format: EntryFormat::ShortDate,
+            })
         }
-        [month, separator, day_or_year] if separator.separates() => {
-            month_day_or_year(month_number(month.number()?)?, day_or_year.number()?)
+        [first, separator, second] if separator.separates() => {
+            two_part_date(first.number()?, second.number()?, order)
         }
         _ => None,
     }
+}
+
+/// A date of two numbers: a day of this year, or a month and a year.
+fn two_part_date(first: Digits, second: Digits, order: DateOrder) -> Option<Entry> {
+    if order == DateOrder::DayMonthYear {
+        let day_first = month_number(second).zip(day_number(first));
+        if let Some(entry) = day_first.and_then(|(month, day)| day_of_this_year(month, day)) {
+            return Some(entry);
+        }
+
+        return month_of_year(month_number(first)?, second);
+    }
+
+    month_day_or_year(month_number(first)?, second)
 }
 
 /// A year of four digits (1900–9999) or of one or two: 0–29 are 2000–2029,
@@ -600,24 +708,41 @@ fn day_number(digits: Digits) -> Option<i64> {
     (digits.count <= 2).then(|| i64::from(digits.value))
 }
 
-/// Year, month and day when the year comes first in four digits, else
-/// month, day and year.
-fn digit_date(first: Digits, second: Digits, third: Digits) -> Option<f64> {
-    if first.count == 4 {
-        return exact_date(year(first)?, month_number(second)?, day_number(third)?);
-    }
-    exact_date(year(third)?, month_number(first)?, day_number(second)?)
+/// Year, month and day when the year comes first in four digits, else the
+/// parts in `order`.
+fn digit_date(first: Digits, second: Digits, third: Digits, order: DateOrder) -> Option<f64> {
+    let (year_part, month, day) = match order {
+        _ if first.count == 4 => (first, second, third),
+        DateOrder::MonthDayYear => (third, first, second),
+        DateOrder::DayMonthYear => (third, second, first),
+        DateOrder::YearMonthDay => (first, second, third),
+    };
+
+    exact_date(year(year_part)?, month_number(month)?, day_number(day)?)
 }
 
 /// A month and a number: the day in this year when it is one (`Jan 15`,
 /// `2/28`), else the year, on the month's first day (`Jan-32` is January
 /// 1932, `12/2024` December 2024, and `2/29` is February 2029 in a year
 /// without that day).
-fn month_day_or_year(month: i64, number: Digits) -> Option<f64> {
-    if let Some(serial) = day_number(number).and_then(|day| exact_date(this_year()?, month, day)) {
-        return Some(serial);
-    }
-    exact_date(year(number)?, month, 1)
+fn month_day_or_year(month: i64, number: Digits) -> Option<Entry> {
+    day_number(number)
+        .and_then(|day| day_of_this_year(month, day))
+        .or_else(|| month_of_year(month, number))
+}
+
+fn day_of_this_year(month: i64, day: i64) -> Option<Entry> {
+    Some(Entry {
+        number: exact_date(this_year()?, month, day)?,
+        format: EntryFormat::DayMonth,
+    })
+}
+
+fn month_of_year(month: i64, number: Digits) -> Option<Entry> {
+    Some(Entry {
+        number: exact_date(year(number)?, month, 1)?,
+        format: EntryFormat::MonthYear,
+    })
 }
 
 fn this_year() -> Option<i64> {
@@ -680,7 +805,7 @@ fn short_year_date(placed: &[Placed]) -> Option<f64> {
 /// The words and numbers of a date with a month name, without the `/` and
 /// `-` between them; each may stand alone between two of them, and `,`
 /// only between a day and the year after it.
-fn named_date(placed: &[Placed]) -> Option<f64> {
+fn named_date(placed: &[Placed]) -> Option<Entry> {
     let mut items = [NO_TOKEN; 4];
     let mut count = 0;
     let mut separated = false;
@@ -697,19 +822,26 @@ fn named_date(placed: &[Placed]) -> Option<f64> {
         separated = false;
     }
     let has_separator = count < placed.len();
+    let full_date = |year_part: Placed, month: u8, day: Placed| {
+        let number = exact_date(
+            year(year_part.number()?)?,
+            i64::from(month),
+            day_number(day.number()?)?,
+        )?;
+        Some(Entry {
+            number,
+            format: EntryFormat::DayMonthYear,
+        })
+    };
     match *items.get(..count)? {
         [day, Placed {
             token: Token::Month(month),
             ..
-        }, year_item] => exact_date(
-            year(year_item.number()?)?,
-            i64::from(month),
-            day_number(day.number()?)?,
-        ),
+        }, year_item] => full_date(year_item, month, day),
         [day, Placed {
             token: Token::Month(month),
             ..
-        }] => exact_date(this_year()?, i64::from(month), day_number(day.number()?)?),
+        }] => day_of_this_year(i64::from(month), day_number(day.number()?)?),
         [Placed {
             token: Token::Month(month),
             ..
@@ -723,11 +855,7 @@ fn named_date(placed: &[Placed]) -> Option<f64> {
         }, year_item]
             if !has_separator && year_item.spaced =>
         {
-            exact_date(
-                year(year_item.number()?)?,
-                i64::from(month),
-                day_number(day.number()?)?,
-            )
+            full_date(year_item, month, day)
         }
         _ => None,
     }

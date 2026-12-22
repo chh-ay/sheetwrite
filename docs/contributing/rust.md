@@ -1,10 +1,13 @@
 # Rust code
 
 These rules cover the Rust crates: what they all share (`crates/base`), what a
-workbook contains (`crates/document`), the engine (`crates/engine`), the
-version-history kernel (`crates/history`) and the query steps
-(`crates/queries`). They all compile to WebAssembly and run on one
-thread inside a page or a Node process. The engine is the reason people pick
+workbook contains (`crates/document`), the CSV and TSV reader and writer
+(`crates/delimited`), the engine (`crates/engine`), its JavaScript exports
+(`crates/wasm`), the version-history kernel (`crates/history`), the query steps
+(`crates/queries`), Excel files (`crates/xlsx`) and the `sheetwrite` program
+(`crates/command-line`). All but the program compile to WebAssembly and run on
+one thread inside a page or a Node process. The engine also builds and tests as
+a plain Rust library, without any JavaScript dependency. It is the reason people pick
 Sheetwrite, so speed, code size and predictable failure come before
 convenience. The decision behind them is on #325.
 
@@ -20,8 +23,8 @@ bun scripts/check-engine-exports.ts  # after build:packages: callers of generate
 - **One lint set.** The root `Cargo.toml` holds the workspace's lint tables,
   and each crate takes them with `[lints]` and `workspace = true`;
   `bun scripts/rust-lint.ts` fails when a crate sets lints of its own. The repo
-  root also holds the one `.clippy.toml` and `.rustfmt.toml` that all three
-  crates use.
+  root also holds the one `.clippy.toml` and `.rustfmt.toml` that all crates
+  use.
 - **Every build is linted.** Clippy runs on the native build with tests and
   on the shipped WASM library.
 - **Counts can only go down.** Lints that still have violations are set to
@@ -36,7 +39,7 @@ bun scripts/check-engine-exports.ts  # after build:packages: callers of generate
   to record the lower counts, so slack from fixed warnings never outlives one
   batch. The shape ceilings in `scripts/rust-shape-exceptions.json` work the
   same way: they only go down, and the same batch update lowers them.
-- **Deny once clean.** When a lint reaches zero in all three crates, set it to
+- **Deny once clean.** When a lint reaches zero in all crates, set it to
   `deny` in the workspace table. The lint groups and every lint without warnings
   are denied already.
 - **Builds have no warnings.** CI builds the packages and runs the Rust tests
@@ -82,7 +85,15 @@ bun scripts/check-engine-exports.ts  # after build:packages: callers of generate
   a file over its cap, move an area out of it into its own module, in its own
   pull request.
 
-The existing Type Checks & Generated Docs job checks engine exports. Every
+The engine's exports are in `crates/wasm`, one file per topic. An export has a
+JavaScript name, its docs and the conversions, and calls `sheetwrite_engine`
+in one line; what it does is decided there. An export that can fail returns
+`Result<_, JsError>`, and wasm-bindgen throws the error once the store is free
+again. Never throw from inside Rust (`throw_str`, `unwrap_throw`): that leaves
+the store borrowed, and every later call on it fails. `bun run lint:rust`
+refuses it.
+
+The existing Type Checks & Generated Docs job checks these exports. Every
 exported Rust function and method names its JavaScript binding with an
 explicit camelCase `js_name`; constructors are the exception. The check also
 resolves the built default, full, history and query declarations against
@@ -99,7 +110,7 @@ distinguishable from a small fixed result in a source check.
 
 ## Fast builds
 
-An engine build spends its time in two places: compiling the three crates
+An engine build spends its time in two places: compiling the crates
 (into the workspace's one `target/`) and running `wasm-opt` inside `wasm-pack`. Two
 caches cover them. Neither changes what the build writes: the packaged `.wasm`
 files are byte-identical with and without them.
@@ -129,9 +140,9 @@ shell, including non-interactive ones (`.zshenv` for zsh; on macOS it is
 too. `command -v cargo` shows which one runs; `MBX_DISABLE=1` turns mbx off for
 one command. Check reuse by building the engine in a second checkout: the
 build summary (`mbx[cache]: N hits, …`) should report hits for every
-dependency and for the history and query crates. The engine crate itself
-always compiles, in every checkout: mbx never caches a workspace library with
-both `cdylib` and `rlib` crate types.
+dependency and for the history and query crates. The exports crate itself
+(`crates/wasm`) always compiles, in every checkout: mbx never caches a
+workspace library with both `cdylib` and `rlib` crate types.
 
 **Never build the engine incrementally.** Outside CI, mbx by default compiles
 a workspace crate it has seen change with its own incremental state, and it
@@ -144,7 +155,7 @@ turns that off for every build. The engine builds (`build-rust` in
 `scripts/wasm-pack.ts`) also turn incremental compilation off in Cargo and in
 mbx for themselves, and fail when mbx reports an incremental compilation
 anyway (`scripts/engine-release-build.ts`). A plain `cargo build --release` in
-`crates/engine` has no such guard, so keep the setting off.
+`crates/wasm` has no such guard, so keep the setting off.
 
 mbx moves each checkout's `target/` into its cache directory and leaves a
 `target` link behind, which it prunes within the budget. Checkout tools that

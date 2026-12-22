@@ -1,16 +1,17 @@
 //! Tables on sheets aren't objects yet. Until they are, the engine checks that
 //! the tables and columns named here exist.
 
-use std::collections::BTreeMap;
-
-use super::names::{folded, NamesInUse};
-use super::{other_than_changed, workbook_key};
+use super::names::{check_names, folded, NamedObject};
+use super::other_than_changed;
 use crate::data_model::Relationship;
 use crate::ids::{ObjectId, ObjectScope};
-use crate::object::change::ObjectChanges;
+use crate::object::change::{ObjectChanges, ObjectKey};
 use crate::object::refusal::ObjectRefusal;
-use crate::object::{DocumentObject, ObjectType};
+use crate::object_type::ObjectType;
 use crate::objects::Objects;
+use crate::on_demand_object::OnDemandObject;
+use crate::repeats::first_repeat;
+use crate::sorted_positions::sorted_positions;
 
 const MODEL_TYPES: [ObjectType; 6] = [
     ObjectType::Relationship,
@@ -40,7 +41,7 @@ pub(crate) fn check(objects: &Objects, previous: &ObjectChanges) -> Result<(), O
         }
     }
 
-    check_names(objects, previous)?;
+    check_model_names(objects, previous)?;
 
     if is_concerned(ObjectType::Relationship) {
         check_relationships(objects, previous)?;
@@ -51,139 +52,158 @@ pub(crate) fn check(objects: &Objects, previous: &ObjectChanges) -> Result<(), O
 
 /// A formula writes a measure as `[Name]` and a column as `Table[Name]`, or
 /// also `[Name]` in its own table. So a measure shares its name with neither.
-fn check_names(objects: &Objects, previous: &ObjectChanges) -> Result<(), ObjectRefusal> {
-    let mut measures = NamesInUse::new(previous);
-    let mut column_names = BTreeMap::new();
-    let mut in_table = NamesInUse::new(previous);
-    let mut stored_tables = NamesInUse::new(previous);
+fn check_model_names(objects: &Objects, previous: &ObjectChanges) -> Result<(), ObjectRefusal> {
+    let mut measures = Vec::new();
+    let mut columns = Vec::new();
+    let mut in_tables = Vec::new();
+    let mut stored_tables = Vec::new();
 
-    for object in MODEL_TYPES
-        .into_iter()
-        .flat_map(|object_type| objects.iter(&ObjectScope::Workbook, object_type))
-    {
-        let key = || workbook_key(object);
-        match object {
-            DocumentObject::Measure(measure) => {
-                measures.add(folded(measure.name.as_str()), key())?;
-            }
-            DocumentObject::CalculatedColumn(column) => {
-                let name = folded(column.name.as_str());
-                column_names.insert(name.clone(), key());
-                in_table.add((column.table_id.clone(), name), key())?;
-            }
-            DocumentObject::Hierarchy(hierarchy) => {
-                let name = folded(hierarchy.name.as_str());
-                in_table.add((hierarchy.table_id.clone(), name), key())?;
-            }
-            DocumentObject::StoredTable(table) => {
-                stored_tables.add(folded(table.name.as_str()), key())?;
-            }
-            DocumentObject::Relationship(_)
-            | DocumentObject::DateTable(_)
-            | DocumentObject::SavedQuery(_)
-            | DocumentObject::Note(_)
-            | DocumentObject::Link(_)
-            | DocumentObject::Merge(_)
-            | DocumentObject::ProtectedRange(_)
-            | DocumentObject::IgnoredWarnings(_) => {}
+    for (_, object) in objects.of_types(&MODEL_TYPES) {
+        let named = |table_id, name| NamedObject {
+            table_id,
+            name: folded(name),
+            scope: &ObjectScope::Workbook,
+            object,
+        };
+
+        if let Some(OnDemandObject::Measure(measure)) = object.on_demand() {
+            measures.push(named(None, measure.name.as_str()));
+        } else if let Some(OnDemandObject::CalculatedColumn(column)) = object.on_demand() {
+            let name = column.name.as_str();
+            columns.push(named(None, name));
+            in_tables.push(named(Some(&column.table_id), name));
+        } else if let Some(OnDemandObject::Hierarchy(hierarchy)) = object.on_demand() {
+            in_tables.push(named(Some(&hierarchy.table_id), hierarchy.name.as_str()));
+        } else if let Some(OnDemandObject::StoredTable(table)) = object.on_demand() {
+            stored_tables.push(named(None, table.name.as_str()));
+        } else {
+            // Relationships and date tables have no name.
         }
     }
 
-    for (name, column_key) in column_names {
-        measures.check_free(&name, &column_key)?;
+    for named in [&measures, &in_tables, &stored_tables] {
+        check_names(named, previous)?;
+    }
+
+    // Columns of two tables can have the same name, so this isn't one list.
+    let by_name = sorted_positions(columns.len(), &|one, other| {
+        columns[one].name.cmp(&columns[other].name)
+    });
+    for measure in &measures {
+        let found = by_name.binary_search_by(|&column| columns[column].name.cmp(&measure.name));
+        if let Ok(position) = found {
+            let column = columns[by_name[position]].key();
+            let in_the_way = other_than_changed(previous, column, measure.key());
+            return Err(ObjectRefusal::NameTaken(in_the_way));
+        }
     }
 
     Ok(())
 }
 
 fn check_relationships(objects: &Objects, previous: &ObjectChanges) -> Result<(), ObjectRefusal> {
-    let mut by_columns = BTreeMap::new();
-    let mut active_by_tables = BTreeMap::new();
-    let mut paths = TablePaths::default();
+    let key_of = |relationship: &Relationship| ObjectKey {
+        scope: ObjectScope::Workbook,
+        object_type: ObjectType::Relationship,
+        id: relationship.id.clone(),
+    };
 
-    let all = objects
-        .iter(&ObjectScope::Workbook, ObjectType::Relationship)
-        .filter_map(|object| {
-            let DocumentObject::Relationship(relationship) = object else {
-                return None;
-            };
+    let mut old = Vec::new();
+    let mut new = Vec::new();
+    for object in objects.iter(&ObjectScope::Workbook, ObjectType::Relationship) {
+        let Some(OnDemandObject::Relationship(relationship)) = object.on_demand() else {
+            continue;
+        };
 
-            Some((relationship, workbook_key(object)))
-        });
-
-    // The ones that were there first: a cycle is then closed by a changed one.
-    let (new, old): (Vec<_>, Vec<_>) = all.partition(|(_, key)| previous.0.contains_key(key));
-
-    for (relationship, key) in old.into_iter().chain(new) {
-        let Relationship {
-            foreign_key,
-            primary_key,
-            is_inactive,
-            ..
-        } = relationship;
-        if foreign_key.table_id == primary_key.table_id {
+        let key = key_of(relationship);
+        if relationship.foreign_key.table_id == relationship.primary_key.table_id {
             return Err(ObjectRefusal::RelatesTableToItself(key));
         }
 
-        if let Some(other) = by_columns.insert((foreign_key, primary_key), key.clone()) {
-            return Err(ObjectRefusal::ColumnsAlreadyRelated(other_than_changed(
-                previous, other, key,
-            )));
-        }
-
-        if *is_inactive {
-            continue;
-        }
-
-        let (foreign, primary) = (&foreign_key.table_id, &primary_key.table_id);
-        let tables = (foreign.min(primary), foreign.max(primary));
-        if let Some(other) = active_by_tables.insert(tables, key.clone()) {
-            return Err(ObjectRefusal::TablesAlreadyRelated(other_than_changed(
-                previous, other, key,
-            )));
-        }
-
-        if !paths.connect(foreign, primary) {
-            return Err(ObjectRefusal::ClosesRelationshipCycle(key));
-        }
+        let list = if previous.get(&key).is_some() {
+            &mut new
+        } else {
+            &mut old
+        };
+        list.push(relationship);
     }
 
-    Ok(())
+    // The ones that were there first: a cycle is then closed by a changed one.
+    old.append(&mut new);
+    let all = old;
+
+    let columns_of = |position: usize| (&all[position].foreign_key, &all[position].primary_key);
+    let same_columns = first_repeat(all.len(), &|one, other| {
+        columns_of(one).cmp(&columns_of(other))
+    });
+    if let Some((one, _)) = same_columns {
+        return Err(ObjectRefusal::ColumnsAlreadyRelated(key_of(all[one])));
+    }
+
+    let active: Vec<&Relationship> = all
+        .into_iter()
+        .filter(|relationship| !relationship.is_inactive)
+        .collect();
+    let same_tables = first_repeat(active.len(), &|one, other| {
+        tables_of(active[one]).cmp(&tables_of(active[other]))
+    });
+    if let Some((one, _)) = same_tables {
+        return Err(ObjectRefusal::TablesAlreadyRelated(key_of(active[one])));
+    }
+
+    closes_cycle(&active).map_or(Ok(()), |relationship| {
+        Err(ObjectRefusal::ClosesRelationshipCycle(key_of(relationship)))
+    })
 }
 
-/// Which tables a filter can reach from each other, over any number of
-/// relationships and in either direction.
-#[derive(Default)]
-struct TablePaths<'a> {
-    /// A table that leads to the one standing for its whole group.
-    towards_group: BTreeMap<&'a ObjectId, &'a ObjectId>,
+/// In the order of their ids, whichever side they are on.
+fn tables_of(relationship: &Relationship) -> [&ObjectId; 2] {
+    let foreign = &relationship.foreign_key.table_id;
+    let primary = &relationship.primary_key.table_id;
+
+    if foreign < primary {
+        [foreign, primary]
+    } else {
+        [primary, foreign]
+    }
 }
 
-impl<'a> TablePaths<'a> {
-    /// `false` when a path between the two exists already.
-    fn connect(&mut self, one: &'a ObjectId, other: &'a ObjectId) -> bool {
-        let (group, other_group) = (self.group_of(one), self.group_of(other));
-        if group == other_group {
-            return false;
-        }
+/// The first one between two tables that a filter can reach from each other
+/// already, over any number of relationships and in either direction.
+fn closes_cycle<'r>(relationships: &[&'r Relationship]) -> Option<&'r Relationship> {
+    let ends: Vec<&ObjectId> = relationships.iter().copied().flat_map(tables_of).collect();
+    let by_id = sorted_positions(ends.len(), &|one, other| ends[one].cmp(ends[other]));
 
-        self.towards_group.insert(group, other_group);
-        true
+    // Each end leads to another one of its group, or to itself.
+    let mut leads_to: Vec<usize> = (0..ends.len()).collect();
+    for (&one, &next) in by_id.iter().zip(by_id.iter().skip(1)) {
+        if ends[one] == ends[next] {
+            leads_to[next] = leads_to[one];
+        }
     }
 
-    fn group_of(&mut self, table: &'a ObjectId) -> &'a ObjectId {
-        let mut group = table;
-        while let Some(next) = self.towards_group.get(group) {
-            group = next;
+    for (position, &relationship) in relationships.iter().enumerate() {
+        let one = group_of(&mut leads_to, position * 2);
+        let other = group_of(&mut leads_to, position * 2 + 1);
+        if one == other {
+            return Some(relationship);
         }
 
-        // The next search for this table takes one step.
-        if group != table {
-            self.towards_group.insert(table, group);
-        }
-
-        group
+        leads_to[one] = other;
     }
+
+    None
+}
+
+const fn group_of(leads_to: &mut [usize], end: usize) -> usize {
+    let mut group = end;
+    while leads_to[group] != group {
+        group = leads_to[group];
+    }
+
+    // The next search for this end takes one step.
+    leads_to[end] = group;
+    group
 }
 
 #[cfg(test)]

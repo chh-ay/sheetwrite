@@ -12,7 +12,6 @@
 //! before the first engine call.
 
 use std::cell::Cell;
-use wasm_bindgen::prelude::wasm_bindgen;
 
 use crate::eval::not_loaded;
 use crate::sheet_handle::SheetHandle;
@@ -37,14 +36,18 @@ pub(crate) enum Module {
     Dax = 13,
     /// `FORECAST.ETS` and its interval, seasonality and statistics.
     Forecast = 14,
+    /// The objects a sheet can be shown without, in
+    /// `crates/document/src/on_demand_object.rs`.
+    /// 15 is `csv`, which the engine never asks for itself.
+    Objects = 16,
     /// Background error checking: the green triangles.
-    Warnings = 15,
+    Warnings = 17,
 }
 
 impl Module {
     #[expect(
         clippy::as_conversions,
-        reason = "a fieldless enum's discriminant needs `as`, and the variants run 0 to 15"
+        reason = "a fieldless enum's discriminant needs `as`, and the variants run 0 to 17"
     )]
     pub(crate) const fn bit(self) -> u32 {
         1 << self as u32
@@ -62,45 +65,40 @@ thread_local! {
 /// pending, so the loader fetches it, and the formula that asked waits for it.
 #[inline]
 pub(crate) fn is_resident(module: Module) -> bool {
-    if RESIDENT.with(Cell::get) & module.bit() != 0 {
-        return true;
+    let is_loaded = is_loaded(module);
+    if !is_loaded {
+        request(module);
     }
-    note_pending(module);
-    false
+
+    is_loaded
 }
 
+/// [`is_resident`] without asking for the module.
+#[inline]
+pub(crate) fn is_loaded(module: Module) -> bool {
+    RESIDENT.with(Cell::get) & module.bit() != 0
+}
+
+/// Has the loader fetch the module after this engine call.
 #[cold]
 #[inline(never)]
-fn note_pending(module: Module) {
+pub(crate) fn request(module: Module) {
     PENDING.with(|pending| pending.set(pending.get() | module.bit()));
     not_loaded::wait();
 }
 
-/// Sets which families are resident. The loader of a split engine passes the
-/// families it instantiated with the primary, before the first other call.
-/// Only the package's loader calls it, so its type is not published.
-#[wasm_bindgen(js_name = setResidentFamilies, skip_typescript)]
 pub fn set_resident_families(mask: u32) {
     RESIDENT.with(|resident| resident.set(mask));
     PENDING.with(|pending| pending.set(pending.get() & !mask));
 }
 
-/// Returns and clears the families that engine calls needed while they were
-/// not resident, one bit per family. Only the package's loader calls it.
-#[wasm_bindgen(js_name = takePendingFamilies, skip_typescript)]
 #[must_use]
 pub fn take_pending_families() -> u32 {
     let resident = RESIDENT.with(Cell::get);
     PENDING.with(|pending| pending.replace(0)) & !resident
 }
 
-#[wasm_bindgen]
 impl CellStore {
-    /// Recalculates the formulas that show `#GETTING_DATA`, and the model
-    /// pivots when `mask` holds the DAX family, after the loader made the
-    /// families in `mask` resident. Their dependents follow, as after an edit.
-    /// A formula that waits for another family asks for it again.
-    #[wasm_bindgen(js_name = recalculateFamilies)]
     pub fn recalculate_families(&mut self, mask: u32) {
         self.reset_recalculation();
         let mut seeds = Vec::new();

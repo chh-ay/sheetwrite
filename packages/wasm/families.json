@@ -105,6 +105,15 @@
     "requires": ["stats"],
     "bit": 14
   },
+  "objects": {
+    "paths": [],
+    "entries": [
+      "^<sheetwrite_document::on_demand_object::OnDemandObject as sheetwrite_document::on_demand_object::OnDemand>::",
+      "^core::ptr::drop_glue::<sheetwrite_document::on_demand_object::OnDemandObject>$",
+      "^sheetwrite_document::(on_demand_object::read|rules::check_on_demand)_family$"
+    ],
+    "bit": 16
+  },
   "warnings": {
     "paths": [
       "warnings::",
@@ -114,7 +123,7 @@
       "eval::value::text_value::has_short_year"
     ],
     "entries": ["CellStore>::warnings_family$"],
-    "bit": 15
+    "bit": 17
   },
   "xlsx": {
     "paths": ["formula_xlsx::"],
@@ -132,5 +141,15 @@
     "paths": [],
     "entries": ["^cellstore_setHostFunction\\b"],
     "bit": 12
+  },
+  "csv": {
+    "paths": [
+      "files::csv::",
+      "sheetwrite_delimited::",
+      "store::bulk_load::",
+      "eval::value::text_entry::"
+    ],
+    "entries": ["^(__wbg_)?csv(import|sheet|export)_", "^csvUsedSize\\b"],
+    "bit": 15
   }
 }

@@ -1,6 +1,7 @@
 //! Formula text to `Ast`.
 
 use super::*;
+pub(crate) use sheetwrite_base::sheet_name_key;
 
 /// A parsed formula and the resolution steps it needs, or the parse error.
 pub(crate) type ParseResult = Result<(Ast, ParseFeatures), String>;
@@ -15,7 +16,7 @@ pub(crate) type SpanPlacer<'a> = dyn Fn(&mut SheetSpanRef) -> bool + 'a;
 /// Binds a table reference to a table slot while the formula is parsed.
 /// `None` keeps the reference unbound, an error when read, until a table
 /// edit binds it.
-pub(crate) type TableBinder<'a> = dyn Fn(WrittenTableRef<'_>) -> Option<StructuredRef> + 'a;
+pub(crate) type TableBinder<'a> = dyn Fn(&WrittenTableRef<'_>) -> Option<StructuredRef> + 'a;
 
 /// Which resolution steps a parsed formula needs: each is set when the
 /// formula holds a node that the step rewrites, so ingest skips the others.
@@ -48,29 +49,41 @@ pub(crate) struct ParsedFormula {
     pub(crate) features: ParseFeatures,
 }
 
-/// Binary operator levels, loosest first. A comparison does not chain.
+/// Binary operator levels, loosest first.
 const COMPARISON: u8 = 1;
 const CONCATENATION: u8 = 2;
 const ADDITION: u8 = 3;
 const MULTIPLICATION: u8 = 4;
 const POWER: u8 = 5;
 
-#[derive(Clone, Copy)]
-enum BinaryOperator {
-    Cmp(CmpOp),
-    Op(Op),
+/// `operand` under `steps`, signs or percents, the nearest first. Up to two
+/// stay nested nodes, so `-1` and `--A1` read as such to code that looks for
+/// them; more are one [`Ast::Chain`].
+fn with_unary_steps(operand: Ast, steps: Vec<ChainStep>) -> Ast {
+    if steps.len() > 2 {
+        return Ast::chain(operand, steps.into());
+    }
+
+    steps.into_iter().fold(operand, |inner, step| match step {
+        ChainStep::Neg => Ast::neg(Box::new(inner)),
+        ChainStep::Pos => Ast::pos(Box::new(inner)),
+        ChainStep::Percent => Ast::percent(Box::new(inner)),
+        ChainStep::Binary(operator, right) => {
+            Ast::binary(operator, Box::new(inner), Box::new(right))
+        }
+    })
 }
 
 #[inline]
 const fn binary_operator(tok: &Tok<'_>) -> Option<(u8, BinaryOperator)> {
     Some(match tok {
-        Tok::Cmp(op) => (COMPARISON, BinaryOperator::Cmp(*op)),
-        Tok::Op('&') => (CONCATENATION, BinaryOperator::Op(Op::Concat)),
-        Tok::Op('+') => (ADDITION, BinaryOperator::Op(Op::Add)),
-        Tok::Op('-') => (ADDITION, BinaryOperator::Op(Op::Sub)),
-        Tok::Op('*') => (MULTIPLICATION, BinaryOperator::Op(Op::Mul)),
-        Tok::Op('/') => (MULTIPLICATION, BinaryOperator::Op(Op::Div)),
-        Tok::Op('^') => (POWER, BinaryOperator::Op(Op::Pow)),
+        Tok::Cmp(op) => (COMPARISON, BinaryOperator::Comparison(*op)),
+        Tok::Op('&') => (CONCATENATION, BinaryOperator::Arithmetic(Op::Concat)),
+        Tok::Op('+') => (ADDITION, BinaryOperator::Arithmetic(Op::Add)),
+        Tok::Op('-') => (ADDITION, BinaryOperator::Arithmetic(Op::Sub)),
+        Tok::Op('*') => (MULTIPLICATION, BinaryOperator::Arithmetic(Op::Mul)),
+        Tok::Op('/') => (MULTIPLICATION, BinaryOperator::Arithmetic(Op::Div)),
+        Tok::Op('^') => (POWER, BinaryOperator::Arithmetic(Op::Pow)),
         Tok::Num(_)
         | Tok::Str(_)
         | Tok::Ident(..)
@@ -176,8 +189,7 @@ impl<'a> Parser<'a, '_> {
     }
 
     /// Operands joined by binary operators of level `min_level` or tighter.
-    /// Each level is left-associative; a comparison takes one right operand
-    /// and ends the expression.
+    /// Each level is left-associative.
     fn binary_at(&mut self, min_level: u8, depth: usize) -> Result<Ast, String> {
         let mut left = self.postfix_at(depth)?;
 
@@ -187,19 +199,40 @@ impl<'a> Parser<'a, '_> {
             }
 
             let _ = self.next();
-            let right = Box::new(self.binary_at(level + 1, depth)?);
-            let left_operand = Box::new(left);
-            left = match operator {
-                BinaryOperator::Cmp(op) => Ast::cmp(op, left_operand, right),
-                BinaryOperator::Op(op) => Ast::bin(op, left_operand, right),
-            };
+            let right = self.binary_at(level + 1, depth)?;
 
-            if level == COMPARISON {
-                break;
-            }
+            left = if self.operator_at_level(level).is_some() {
+                self.chain_at(left, ChainStep::Binary(operator, right), level, depth)?
+            } else {
+                Ast::binary(operator, Box::new(left), Box::new(right))
+            };
         }
 
         Ok(left)
+    }
+
+    /// The next token when it is a binary operator of exactly `level`.
+    fn operator_at_level(&mut self, level: u8) -> Option<BinaryOperator> {
+        let (next_level, operator) = self.peek().and_then(binary_operator)?;
+        (next_level == level).then_some(operator)
+    }
+
+    /// The operators of `level` that follow `first` and `step`, as one node.
+    fn chain_at(
+        &mut self,
+        first: Ast,
+        step: ChainStep,
+        level: u8,
+        depth: usize,
+    ) -> Result<Ast, String> {
+        let mut steps = vec![step];
+        while let Some(operator) = self.operator_at_level(level) {
+            let _ = self.next();
+            let operand = self.binary_at(level + 1, depth)?;
+            steps.push(ChainStep::Binary(operator, operand));
+        }
+
+        Ok(Ast::chain(first, steps.into()))
     }
 
     /// An operand and its suffixes: argument lists that call it, then `%`.
@@ -215,12 +248,14 @@ impl<'a> Parser<'a, '_> {
     }
 
     #[cold]
-    fn percent_suffix(&mut self, mut value: Ast) -> Ast {
+    fn percent_suffix(&mut self, value: Ast) -> Ast {
+        let mut steps = Vec::new();
         while matches!(self.peek(), Some(Tok::Op('%'))) {
             let _ = self.next();
-            value = Ast::percent(Box::new(value));
+            steps.push(ChainStep::Percent);
         }
-        value
+
+        with_unary_steps(value, steps)
     }
 
     /// `value` called with the argument lists after it, as in
@@ -252,7 +287,7 @@ impl<'a> Parser<'a, '_> {
             self.close_paren()?;
             self.features.names = true;
             value = Ast::UnknownFunc(Box::new(UnknownCall {
-                name: "$LAMBDA_CALL".into(),
+                name: LAMBDA_CALL.into(),
                 args: arguments.into(),
             }));
         }
@@ -272,20 +307,30 @@ impl<'a> Parser<'a, '_> {
     fn unary_at(&mut self, depth: usize) -> Result<Ast, String> {
         Self::guard_depth(depth)?;
 
-        if let Some(Tok::Op(peeked @ ('+' | '-'))) = self.peek() {
-            let sign = *peeked;
-            let _ = self.next();
-            let inner = Box::new(self.unary_at(depth + 1)?);
-            return Ok(if sign == '-' {
-                Ast::neg(inner)
-            } else {
-                Ast::pos(inner)
-            });
+        if matches!(self.peek(), Some(Tok::Op('+' | '-'))) {
+            return self.signed_at(depth);
         }
         if matches!(self.peek(), Some(Tok::Op('@'))) {
             return self.single_at(depth);
         }
         self.reference_at(depth)
+    }
+
+    /// The signs before an operand, and the operand.
+    fn signed_at(&mut self, depth: usize) -> Result<Ast, String> {
+        let mut signs = Vec::new();
+        while let Some(Tok::Op(sign @ ('+' | '-'))) = self.peek() {
+            signs.push(if *sign == '-' {
+                ChainStep::Neg
+            } else {
+                ChainStep::Pos
+            });
+            let _ = self.next();
+        }
+
+        let operand = self.unary_at(depth)?;
+        signs.reverse();
+        Ok(with_unary_steps(operand, signs))
     }
 
     /// A range and the ranges it intersects with. Intersection binds
@@ -365,6 +410,11 @@ impl<'a> Parser<'a, '_> {
     #[cold]
     fn single_at(&mut self, depth: usize) -> Result<Ast, String> {
         let _ = self.next();
+        // Intersecting a single value again changes nothing: `@@A1` is `@A1`.
+        while matches!(self.peek(), Some(Tok::Op('@'))) {
+            let _ = self.next();
+        }
+
         let operand = self.reference_at(depth + 1)?;
         Ok(Ast::call(Func::Single, (vec![operand]).into()))
     }
@@ -535,25 +585,21 @@ impl<'a> Parser<'a, '_> {
         Ok(value)
     }
 
-    fn structured_ref(&mut self, raw: &str, table_name: Option<&str>) -> Result<Ast, String> {
+    fn structured_ref(
+        &mut self,
+        brackets: &'a str,
+        table: Option<Cow<'a, str>>,
+    ) -> Result<Ast, String> {
         self.features.table_refs = true;
-        let (section, column_name) = structured_parts(raw)?;
         let written = WrittenTableRef {
-            table: table_name,
-            column: column_name,
-            section,
+            table,
+            brackets: read_brackets(brackets, TableSpelling::Typed)?,
         };
         let bound = self
             .sheets
-            .and_then(|binding| (binding.bind_table)(written));
+            .and_then(|binding| (binding.bind_table)(&written));
         Ok(bound.map_or_else(
-            || {
-                Ast::UnresolvedStructured(Box::new(UnresolvedStructuredRef {
-                    table_name: table_name.map(str::to_owned),
-                    column_name: column_name.to_owned(),
-                    section,
-                }))
-            },
+            || Ast::UnresolvedStructured(Box::new(written.into_owned())),
             Ast::Structured,
         ))
     }
@@ -562,7 +608,7 @@ impl<'a> Parser<'a, '_> {
     /// of an external reference (`[Budget.xlsx]Annual!C10`), kept as a sheet
     /// reference whose name holds the workbook. Otherwise it is a table
     /// reference of the current table.
-    fn structured_or_external_at(&mut self, raw: String) -> Result<Ast, String> {
+    fn structured_or_external_at(&mut self, raw: &'a str) -> Result<Ast, String> {
         let names_sheet = matches!(self.cursor.peek_at(0), Some(Tok::Ident(_, false)))
             && matches!(self.cursor.peek_at(1), Some(Tok::Bang));
         if !names_sheet {
@@ -571,9 +617,9 @@ impl<'a> Parser<'a, '_> {
                 && matches!(self.cursor.peek_at(1), Some(Tok::Ident(_, false)));
             if names_name {
                 let _ = self.next();
-                return self.qualified_name_at(raw);
+                return self.qualified_name_at(raw.to_owned());
             }
-            return self.structured_ref(&raw, None);
+            return self.structured_ref(raw, None);
         }
 
         let Some(Tok::Ident(sheet, _)) = self.next() else {
@@ -590,7 +636,7 @@ impl<'a> Parser<'a, '_> {
                 let Some(Tok::Structured(raw)) = self.next() else {
                     unreachable!("peeked structured token");
                 };
-                return self.structured_ref(&raw, Some(&name));
+                return self.structured_ref(raw, Some(name));
             }
             Some(Tok::Colon) => {
                 // A cell such as `A1` names no sheet: `A1:Sheet2!A3` is the
@@ -1010,22 +1056,6 @@ fn end_array_row(columns: &mut usize, row_len: usize) -> Result<(), String> {
     Ok(())
 }
 
-/// The lookup key of a sheet name: the name without case. For a sheet of
-/// another workbook, the folder before `[` is left out, so
-/// `C:\Reports\[Budget.xlsx]Annual` finds the link `[Budget.xlsx]Annual`.
-pub(crate) fn sheet_name_key(name: &str) -> String {
-    let book_and_sheet = name.rfind('[').map_or(name, |start| &name[start..]);
-    // ASCII names, the common case, fold byte by byte; `char::to_lowercase`
-    // gives the same text for them.
-    if book_and_sheet.is_ascii() {
-        return book_and_sheet.to_ascii_lowercase();
-    }
-    book_and_sheet
-        .chars()
-        .flat_map(char::to_lowercase)
-        .collect()
-}
-
 /// The lookup key of a defined name of another workbook, from the text a
 /// formula writes: `Budget.xlsx!Total`, `'C:\Reports\Budget.xlsx'!Total`,
 /// `[Budget.xlsx]!Total` and `'C:\Reports\[Budget.xlsx]'!Total` all give
@@ -1047,6 +1077,23 @@ pub(crate) fn external_name_key(text: &str) -> Option<String> {
         format!("[{book}]!{name}")
     };
     Some(key.to_uppercase())
+}
+
+/// The lookup key of a defined name: the name without case. A name of a
+/// linked workbook, such as `Budget.xlsx!Total`, has the key of
+/// `external_name_key`, so every spelling of it finds the same name.
+pub(crate) fn workbook_name_key(value: &str) -> String {
+    external_name_key(value).unwrap_or_else(|| value.to_uppercase())
+}
+
+/// Whether two table or column names are the same name, as
+/// `workbook_name_key` compares them, without building the keys for the
+/// usual ASCII names.
+pub(crate) fn same_name(left: &str, right: &str) -> bool {
+    if left.is_ascii() && right.is_ascii() && !left.contains('!') && !right.contains('!') {
+        return left.eq_ignore_ascii_case(right);
+    }
+    workbook_name_key(left) == workbook_name_key(right)
 }
 
 /// Whether a sheet reference names a sheet of another workbook:

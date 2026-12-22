@@ -339,7 +339,7 @@ describe("hyperlink policy", () => {
       const first = workbook.sheets[0];
       if (first === undefined) throw new Error("expected the fixture's sheet");
       first.hyperlinks = [external_link()];
-      return { ...mount_grid({ workbook, ...options }), workbook };
+      return { ...mount_grid({ ...options, workbook }), workbook };
     }
 
     /** The centre of cell A1 on the scroller, where the grid has no toolbar. */

@@ -39,11 +39,15 @@ const RUST_CRATES = [
     directory: "crates/base",
   },
   {
+    name: "command-line",
+    directory: "crates/command-line",
+  },
+  {
     name: "document",
     directory: "crates/document",
   },
   {
-    name: "wasm",
+    name: "engine",
     directory: "crates/engine",
   },
   {
@@ -53,6 +57,10 @@ const RUST_CRATES = [
   {
     name: "queries",
     directory: "crates/queries",
+  },
+  {
+    name: "delimited",
+    directory: "crates/delimited",
   },
   {
     name: "xlsx",
