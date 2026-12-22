@@ -89,10 +89,13 @@ export function withFollowedFormulas(operation: DocumentOp, change: FormulaChang
       const { block, range } = operation;
       if (!block.formulas?.length) return operation;
 
-      const formulas = block.formulas.map(([offset, source]): [number, string] => [
-        offset,
-        follow(source, range.sheet),
-      ]);
+      const formulas = block.formulas.map(
+        ([offset, source, ...array]): NonNullable<typeof block.formulas>[number] => [
+          offset,
+          follow(source, range.sheet),
+          ...array,
+        ],
+      );
       return { ...operation, block: { ...block, formulas } };
     }
 

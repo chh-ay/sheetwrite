@@ -326,10 +326,10 @@ export function sliceBlock(
       : null;
   };
 
-  const formulas: Array<[number, string]> = [];
-  for (const [offset, source] of block.formulas ?? []) {
+  const formulas: NonNullable<PackedCellBlock["formulas"]> = [];
+  for (const [offset, ...formula] of block.formulas ?? []) {
     const target = in_band(offset);
-    if (target !== null) formulas.push([target, source]);
+    if (target !== null) formulas.push([target, ...formula]);
   }
 
   const errors: Array<[number, CellErrorCode]> = [];

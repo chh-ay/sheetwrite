@@ -120,7 +120,7 @@ import {
 import { formulaNameKey } from "../name-key.js";
 import { numberFormatDateKind } from "../number-format-kind.js";
 import { movedCellBounds, patchSheetId, pivotWrittenRange } from "../operation-facts.js";
-import { packedCellValue, packedSources } from "../packed-cell.js";
+import { formulaValue, packedCellValue, packedSources } from "../packed-cell.js";
 import {
   MAX_PICTURES_PER_SHEET,
   MAX_WORKBOOK_MEDIA,
@@ -154,6 +154,14 @@ import {
 } from "../pivot.js";
 import { cloneColumnFilter, cloneJsonValue } from "../plain-data.js";
 import { consumeSourceSnapshot, type RangeSourceProjection } from "../reference.js";
+import {
+  arrayEdits,
+  REFUSED_ARRAY_WITHOUT_AREA,
+  REFUSED_PART_OF_ARRAY,
+  SheetArrays,
+  writesArray,
+  writesArraysWhole,
+} from "../array-formulas.js";
 import { forgetRemovedSheet } from "../removed-sheet.js";
 import { renameSheetInRules } from "../renamed-sheet.js";
 import {
@@ -1760,13 +1768,13 @@ export class StoreDataEngine {
 
     const formula_coordinates = resource.formulaOffsets();
     const formula_sources = resource.formulaSources();
-    const formulas: Array<[number, string]> = new Array(formula_sources.length);
+    const arrays = this.arrays_of(range.sheet);
+    const formulas: NonNullable<PackedCellBlock["formulas"]> = new Array(formula_sources.length);
     for (let index = 0; index < formula_sources.length; index++) {
-      const coordinate = index * 2;
-      formulas[index] = [
-        formula_coordinates[coordinate]! * cols + formula_coordinates[coordinate + 1]!,
-        formula_sources[index]!,
-      ];
+      const row = formula_coordinates[index * 2]!;
+      const col = formula_coordinates[index * 2 + 1]!;
+      const array = arrays.sizeAt(range.start.row + row, range.start.col + col);
+      formulas[index] = [row * cols + col, formula_sources[index]!, ...(array ? [array] : [])];
     }
 
     let disposed = false;
@@ -2877,6 +2885,7 @@ export class StoreDataEngine {
       formulas.set(offset, source);
     }
 
+    const arrays = this.arrays_of(sheet);
     const cells = captured.values.map((value, index): SnapshotCell => {
       const row = captured.coordinates[index * 2];
       const col = captured.coordinates[index * 2 + 1];
@@ -2889,7 +2898,7 @@ export class StoreDataEngine {
         rowOffset: row,
         colOffset: col,
         value: formula
-          ? { kind: "formula", src: formula }
+          ? formulaValue(formula, arrays.sizeAt(row, col))
           : error !== undefined
             ? { kind: "error", error }
             : { kind: "literal", value },
@@ -3204,6 +3213,7 @@ export class StoreDataEngine {
       columns.set(coordinate.col, indices);
     }
 
+    const arrays = this.arrays_of(sheet);
     const groups = new Map<string, { rows: number[]; cols: number[] }>();
     for (const [row, columns] of by_row) {
       const cols = [...columns.keys()].sort((left, right) => left - right);
@@ -3236,7 +3246,7 @@ export class StoreDataEngine {
 
             cell.isSpillChild = Boolean(spill_derived[offset]);
             cell.value = formula
-              ? { kind: "formula", src: formula }
+              ? formulaValue(formula, arrays.sizeAt(row, col))
               : spill_derived[offset]
                 ? { kind: "literal", value: null }
                 : literal_value(cell);
@@ -3393,7 +3403,7 @@ export class StoreDataEngine {
     const { textBuf: text_buf, textOffsets: text_offsets } = packTexts(texts);
     this.note_range_mutation_ffi(cell_count);
 
-    return (
+    const written =
       this.wasm.setBlockPacked(
         this.sheets.handleOf(bounds.sheet),
         bounds.start.row,
@@ -3407,8 +3417,68 @@ export class StoreDataEngine {
         wasm_styles,
         Uint32Array.from(formulas, ([offset]) => offset),
         formulas.map(([, source]) => source),
-      ) === 0
+      ) === 0;
+
+    return (
+      written &&
+      this.mark_arrays(
+        bounds,
+        formulas.map(([offset, , array]) => ({ offset, array })),
+      )
     );
+  }
+
+  /** Gives each written formula that is an array formula its area; the others spill. */
+  private mark_arrays(
+    bounds: Range,
+    formulas: readonly { readonly offset: number; readonly array?: ArraySize }[],
+  ): boolean {
+    const cols = bounds.end.col - bounds.start.col + 1;
+    const handle = this.sheets.handleOf(bounds.sheet);
+
+    return formulas.every(({ offset, array }) => {
+      if (!array) return true;
+      const row = bounds.start.row + Math.floor(offset / cols);
+      const col = bounds.start.col + (offset % cols);
+      return this.wasm.setArrayArea(handle, row, col, array.rows, array.cols);
+    });
+  }
+
+  /** The array formulas of a sheet that were entered with Ctrl+Shift+Enter. */
+  private arrays_of(sheet: SheetId): SheetArrays {
+    return new SheetArrays(this.wasm.arrayAreas(this.sheets.handleOf(sheet)));
+  }
+
+  /** Whether a sheet that `patches` change has an array formula, or gets one. */
+  touchesArrays(patches: readonly DocumentOp[]): boolean {
+    const checked = new Set<SheetId>();
+    const has_arrays = (sheet: SheetId | null): boolean => {
+      if (sheet === null || checked.has(sheet) || !this.sheets.find(sheet)) return false;
+
+      checked.add(sheet);
+      return this.wasm.arrayAreas(this.sheets.handleOf(sheet)).length > 0;
+    };
+
+    return patches.some(
+      (patch) =>
+        writesArray(patch) ||
+        has_arrays(patchSheetId(patch)) ||
+        (patch.op === "moveCells" && has_arrays(patch.to.sheet)),
+    );
+  }
+
+  /** Why `operations`, one operation or a run of `set`s, may not change array formulas so. */
+  private array_refusal(operations: readonly DocumentOp[]): string | null {
+    const cuts_array = arrayEdits(operations).some(({ sheet, corners, refusesWhole }) => {
+      if (!this.sheets.find(sheet)) return false;
+      if (refusesWhole) return this.arrays_of(sheet).reachesInto(corners);
+
+      const handle = this.sheets.handleOf(sheet);
+      return this.wasm.partlyEditedArray(handle, Uint32Array.from(corners)).length > 0;
+    });
+    if (cuts_array) return REFUSED_PART_OF_ARRAY;
+
+    return writesArraysWhole(operations) ? null : REFUSED_ARRAY_WITHOUT_AREA;
   }
 
   private write_sparse_block(
@@ -3429,6 +3499,7 @@ export class StoreDataEngine {
     const styles = new Uint32Array(cells.length);
     const formula_offsets: number[] = [];
     const formula_sources: string[] = [];
+    const arrays: { offset: number; array: ArraySize }[] = [];
 
     for (let index = 0; index < cells.length; index++) {
       const cell = cells[index]!;
@@ -3438,6 +3509,7 @@ export class StoreDataEngine {
       if (cell.value.kind === "formula") {
         formula_offsets.push(cell.offset);
         formula_sources.push(cell.value.src);
+        if (cell.value.array) arrays.push({ offset: cell.offset, array: cell.value.array });
         const saved = cell.saved;
         if (saved?.kind === "error") write_error_wire(kinds, numbers, index, saved.error);
         else if (saved !== undefined) {
@@ -3457,7 +3529,7 @@ export class StoreDataEngine {
 
     this.note_range_mutation_ffi(cells.length);
 
-    return (
+    const written =
       this.wasm.setSparseBlock(
         this.sheets.handleOf(bounds.sheet),
         bounds.start.row,
@@ -3472,8 +3544,9 @@ export class StoreDataEngine {
         styles,
         Uint32Array.from(formula_offsets),
         formula_sources,
-      ) === 0
-    );
+      ) === 0;
+
+    return written && this.mark_arrays(bounds, arrays);
   }
 
   /** Writes `run` with one engine call; see `setRunAt`. */
@@ -3557,6 +3630,7 @@ export class StoreDataEngine {
     patches: readonly DocumentOp[],
     {
       remoteLoad,
+      checksArrays = false,
       captureChanges,
       captureDetailedChanges = false,
       trustedHistory = false,
@@ -3565,6 +3639,8 @@ export class StoreDataEngine {
       afterApply,
     }: {
       remoteLoad: boolean;
+      /** Refuse an operation that changes part of an array formula's area; see `touchesArrays`. */
+      checksArrays?: boolean;
       captureChanges: boolean;
       captureDetailedChanges?: boolean;
       trustedHistory?: boolean;
@@ -3596,9 +3672,25 @@ export class StoreDataEngine {
       const writes_runs = this.storage_options.storage !== "paged";
       let single_until = 0;
       let announced_until = 0;
+      let checked_until = 0;
       for (let operation_index = 0; operation_index < patches.length; operation_index++) {
         const patch = patches[operation_index];
         if (patch === undefined) continue;
+
+        if (checksArrays && operation_index >= checked_until) {
+          checked_until = endOfSets(patches, operation_index);
+          const message = this.array_refusal(patches.slice(operation_index, checked_until));
+          if (message !== null) {
+            refused = {
+              kind: "invalid-operation",
+              severity: "error",
+              operationIndex: operation_index,
+              message,
+            };
+            break;
+          }
+        }
+
         if (beforeApply && operation_index >= announced_until) {
           announced_until = endOfSets(patches, operation_index);
           const operations = patches.slice(operation_index, announced_until);

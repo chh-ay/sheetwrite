@@ -1168,7 +1168,10 @@ export class SheetwriteStore implements Store {
 
     const remote_load = source === "remote" && options.localReplay !== true;
     // All or nothing: when the engine refuses an operation, the ones before it are rolled back.
-    const prefix = rollbackPrefix(effective_tx.patches);
+    // Undo, redo and replays in several versions put arrays back whole, but in bands that cut them.
+    const checks_arrays =
+      !isAtomicBatch(tx.patches) && this.engine.touchesArrays(effective_tx.patches);
+    const prefix = rollbackPrefix(effective_tx.patches, checks_arrays);
     const inverses =
       requested_inverses ??
       (prefix > 0 ? this.rollback_controller().inverses("rollback") : undefined);
@@ -1176,6 +1179,7 @@ export class SheetwriteStore implements Store {
     try {
       effects = this.engine.applyPatches(effective_tx.patches, {
         remoteLoad: remote_load,
+        checksArrays: checks_arrays,
         captureChanges: this.listeners.size > 0,
         captureDetailedChanges: this.detailed_change_capture,
         trustedHistory:

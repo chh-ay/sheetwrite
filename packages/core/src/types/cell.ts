@@ -479,7 +479,24 @@ export type CellErrorCode =
 export type CellValue =
   | { kind: "literal"; value: CellScalar }
   | { kind: "error"; error: CellErrorCode }
-  | { kind: "formula"; src: string };
+  | {
+      kind: "formula";
+      src: string;
+      /**
+       * For an array formula entered with Ctrl+Shift+Enter: the cells its result fills, from this
+       * cell on. It never spills beyond them, and the other cells of the area stay empty in the
+       * document. Without it, a result of several cells spills.
+       */
+      array?: ArraySize;
+    };
+
+/** The rows and columns that an array formula entered with Ctrl+Shift+Enter fills. */
+export interface ArraySize {
+  /** At least 1. */
+  rows: number;
+  /** At least 1. */
+  cols: number;
+}
 
 /** Schema and default presentation for one workbook column. */
 export interface Column {

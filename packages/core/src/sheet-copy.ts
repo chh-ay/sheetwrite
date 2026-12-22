@@ -137,7 +137,7 @@ function copy_sheet(
     cells: block.cells.map((cell) => {
       const { value } = cell;
       if (value.kind === "formula")
-        return { ...cell, value: { kind: "formula", src: rewrite(value.src) } };
+        return { ...cell, value: { ...value, src: rewrite(value.src) } };
       return structuredClone(cell);
     }),
   }));

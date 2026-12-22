@@ -6,6 +6,7 @@ import {
   validateWorkbookSnapshot,
   WORKBOOK_SCHEMA_VERSION,
 } from "../document-protocol.js";
+import { formulaValue } from "../packed-cell.js";
 import { cloneJsonValue } from "../plain-data.js";
 import { CheckedSnapshot, claimOpenedSnapshot } from "../snapshot-check.js";
 import type { CellStyle, CellValue } from "../types/cell.js";
@@ -170,7 +171,7 @@ export class StoreSnapshotCodec {
         const style = persisted.styles[index] ?? {};
         const error = persisted.errors.get(index);
         const value: CellValue = formula
-          ? { kind: "formula", src: formula }
+          ? formulaValue(formula, persisted.arrays.sizeAt(row, col))
           : error !== undefined
             ? { kind: "error", error }
             : { kind: "literal", value: persisted.values[index] ?? null };

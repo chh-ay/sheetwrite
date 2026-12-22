@@ -1,4 +1,5 @@
 import type { CellStore, SourceSnapshot, WindowView } from "@sheetwrite/wasm";
+import { SheetArrays } from "../array-formulas.js";
 
 import { cellErrorCode } from "../cell-error.js";
 import type { ConditionalPaint } from "../conditional-draw.js";
@@ -232,6 +233,7 @@ export interface PersistedCellView {
   readonly styles: readonly CellStyle[];
   readonly formulaOffsets: Uint32Array;
   readonly formulaSources: readonly string[];
+  readonly arrays: SheetArrays;
   /** The typed error constant of each cell that holds one, by its offset. */
   readonly errors: ReadonlyMap<number, CellErrorCode>;
 }
@@ -438,6 +440,7 @@ export class StoreWindowReader {
       styles,
       formulaOffsets: Uint32Array.from(formula_offsets),
       formulaSources: formula_sources,
+      arrays: new SheetArrays(this.wasm.arrayAreas(this.sheets.handleOf(sheet))),
       errors,
     };
   }

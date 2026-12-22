@@ -157,6 +157,7 @@ fn argument_position(name: &str, func: Option<Func>, index: usize, call: Positio
     let takes_value = match name {
         "INDIRECT" | "TRANSPOSE" => true,
         "INDEX" | "OFFSET" => index > 0,
+        "REDUCE" | "SCAN" => false,
         _ => func.is_some_and(|known| value_args(known).takes(index)),
     };
     if !takes_value {

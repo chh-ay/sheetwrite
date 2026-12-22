@@ -6,6 +6,7 @@
 // state. Callers: the store and its data engine, the document controller, the
 // codec, persistence and the history archive.
 
+import { isArraySize } from "./array-formulas.js";
 import { isBase64Text } from "./base64-text.js";
 import { cellErrorCode } from "./cell-error.js";
 import {
@@ -1330,6 +1331,8 @@ function is_restore_block_shape(
   );
 }
 
+const ARRAY_SIZE_REFUSED = "An array formula's area needs rows and cols of at least 1";
+
 export const REFERENCE_VALUE_REFUSED =
   'A cell can\'t hold a "ref" value. Write a formula that names the cell, such as { kind: "formula", src: "=Data!A1" }';
 
@@ -1348,6 +1351,10 @@ function validate_cell_value_shape(
   }
   if (kind === "formula") {
     checkField(cell_value, path, errors, "src", "string");
+    const array = ownValue(cell_value, "array");
+    if (array !== undefined && !isArraySize(array)) {
+      invalid(errors, `${path}.array`, ARRAY_SIZE_REFUSED);
+    }
     return;
   }
   if (kind === "ref") {
@@ -2224,7 +2231,9 @@ function is_valid_walked_cell(
       ? scalar(read(value, "value"))
       : kind === "error"
         ? cellErrorCode(String(read(value, "error"))) === read(value, "error")
-        : kind === "formula" && typeof read(value, "src") === "string";
+        : kind === "formula" &&
+          typeof read(value, "src") === "string" &&
+          (read(value, "array") === undefined || isArraySize(read(value, "array")));
   if (!valid) return false;
 
   const style = read(entry, "style");
@@ -2611,13 +2620,14 @@ const OPERATION_SCHEMA_BY_KIND: ReadonlyMap<string, OperationSchema> = new Map(
 
 /** What a packed block's tuples hold, and the name of their offset, as messages say them. */
 const BLOCK_TUPLE_NAMES = {
-  formulas: ["source", "Formula"],
+  formulas: ["source, array?", "Formula"],
   errors: ["error", "Error"],
 } as const;
 
 /**
  * A packed block's `[offset, value]` tuples under `key`: each offset lies in
- * the block and no other tuple of the block names it.
+ * the block and no other tuple of the block names it. A formula's tuple can
+ * end with the area of an array formula.
  */
 function validate_block_tuples(
   block: PlainRecord,
@@ -2631,7 +2641,8 @@ function validate_block_tuples(
   if (value === undefined) return;
   arrayAt(value, `${path}.${key}`, errors)?.forEach((entry, index) => {
     const entry_path = `${path}.${key}[${index}]`;
-    if (!Array.isArray(entry) || entry.length !== 2) {
+    const has_array = key === "formulas" && Array.isArray(entry) && entry.length === 3;
+    if (!Array.isArray(entry) || (entry.length !== 2 && !has_array)) {
       const item = BLOCK_TUPLE_NAMES[key][0];
       invalid(errors, entry_path, `Block ${key} must be [offset, ${item}] tuples`);
       return;
@@ -2652,6 +2663,8 @@ function validate_block_tuples(
 
     if (key === "formulas" && typeof entry[1] !== "string") {
       invalid(errors, `${entry_path}[1]`, "Formula source must be a string");
+    } else if (has_array && entry[2] !== undefined && !isArraySize(entry[2])) {
+      invalid(errors, `${entry_path}[2]`, ARRAY_SIZE_REFUSED);
     } else if (
       key === "errors" &&
       (typeof entry[1] !== "string" || cellErrorCode(entry[1]) !== entry[1])

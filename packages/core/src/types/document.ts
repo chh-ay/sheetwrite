@@ -660,8 +660,11 @@ export interface PackedCellBlock {
   colCount: number;
   /** One value per cell, row by row: cell (r, c) is at `r * colCount + c`. */
   values: CellScalar[];
-  /** Cells that hold a formula, as row-major offset and source text such as `=A1*2`. */
-  formulas?: Array<[offset: number, source: string]>;
+  /**
+   * Cells that hold a formula, as row-major offset and source text such as `=A1*2`. An array
+   * formula entered with Ctrl+Shift+Enter also has the size of its area.
+   */
+  formulas?: Array<[offset: number, source: string, array?: ArraySize]>;
   /**
    * Cells that hold a typed error constant, such as `#N/A`, as row-major
    * offset and the error. Its entry in `values` is the error's text.
