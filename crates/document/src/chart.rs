@@ -34,6 +34,7 @@ pub use series::ChartSeries;
 pub use series::OwnPlot;
 pub use series::PivotChartData;
 pub use series::PivotSeries;
+pub use series::PivotSeriesItems;
 pub use series::PivotSeriesList;
 pub use series::PlotType;
 pub use series::SeriesFormat;
