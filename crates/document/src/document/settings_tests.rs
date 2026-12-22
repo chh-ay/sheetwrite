@@ -4,6 +4,7 @@ use super::tests::{area, cell, changes, id, link, note, on_sheet, pivot, put_on,
 use super::{Document, DocumentChanges, DocumentRefusal};
 use crate::areas::Areas;
 use crate::change::SheetArea;
+use crate::filter::{DynamicFilter, FilterCondition};
 use crate::frozen_panes::{FrozenColumnCount, FrozenPanes, FrozenRowCount};
 use crate::ids::{ObjectScope, SheetId};
 use crate::line_runs::LineRuns;
@@ -11,7 +12,9 @@ use crate::line_settings::{ColumnPatch, HeightInPoints, HeightSource, RowHeight,
 use crate::line_settings::{GroupDepth, WidthInDigits};
 use crate::link::LinkTarget;
 use crate::moved_cells::MovedCells;
-use crate::named_view::{HiddenRow, NamedView, ViewFilters};
+use crate::named_view::{
+    NamedView, SheetCondition, SheetConditions, SheetViewFilter, ViewFilter, ViewFilters,
+};
 use crate::object::change::ObjectChange;
 use crate::object::refusal::ObjectRefusal;
 use crate::object::DocumentObject;
@@ -261,7 +264,6 @@ fn views_of_a_sheet_have_different_names() {
             id: id(view_id),
             name: ShortText::new(name).unwrap(),
             filters: ViewFilters::new(Vec::new()).unwrap(),
-            hidden_rows: LineRuns::default(),
         })
     };
 
@@ -320,13 +322,24 @@ impl Random {
     }
 
     fn view(&mut self) -> DocumentObject {
-        let row = HiddenRow { is_hidden: true };
-        let hidden_rows = LineRuns::new([(self.lines(Axis::Row), row)]).unwrap();
+        let filter = self.filter();
+        let conditions = filter
+            .columns()
+            .as_slice()
+            .iter()
+            .map(|own| SheetCondition {
+                column: own.column,
+                condition: FilterCondition::Dynamic(DynamicFilter::Today),
+            });
+        let sheet = SheetViewFilter {
+            conditions: SheetConditions::new(conditions.collect()).unwrap(),
+            sort_keys: filter.sort_keys().clone(),
+        };
+
         DocumentObject::NamedView(NamedView {
             id: id("v1"),
             name: ShortText::new("Mine").unwrap(),
-            filters: ViewFilters::new(vec![self.filter()]).unwrap(),
-            hidden_rows,
+            filters: ViewFilters::new(vec![ViewFilter::Sheet(sheet)]).unwrap(),
         })
     }
 

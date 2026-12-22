@@ -4,6 +4,7 @@
 // in the panel chunk (panel-controller.ts), which loads on first use; the
 // dialogs are a chunk of their own (pivot-dialogs.ts).
 
+import { findPivot } from "../find-pivot.js";
 import { dialogCodeOf } from "../grid-dialogs.js";
 import type { GridImpl } from "../grid.js";
 import { pivotFieldFiltered } from "../pivot-buttons.js";
@@ -96,11 +97,7 @@ export function pivotUiFor(grid: Grid): PivotGridUi {
     },
     chartFields(chart) {
       // Read in place: a copy of the pivot would clone its saved output.
-      const sheet = grid.getActiveSheet();
-      const pivot = grid.store
-        .getWorkbook()
-        .sheets.find((candidate) => candidate.id === sheet)
-        ?.pivots?.find((candidate) => candidate.id === chart.pivot);
+      const pivot = findPivot(grid.store.getWorkbook().sheets, chart.pivot)?.pivot;
       if (pivot === undefined) return [];
       const names = storeEngine(grid.store)?.pivotSourceFieldNames(pivot) ?? [];
       const button = (axis: "rows" | "columns") => (field: number) => ({

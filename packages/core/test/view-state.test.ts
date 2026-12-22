@@ -44,13 +44,13 @@ function sorted_view(
     sortRowsMulti: () => order,
   } as unknown as CellStore;
   const view = new StoreViewState(wasm, sheet_registry(document, [["s1", 0]]));
-  view.metadataChanged("s1");
+  view.filtersChanged("s1");
   return {
     workbook: document,
     view,
     setOrder(next) {
       order = Uint32Array.from(next);
-      view.metadataChanged("s1");
+      view.filtersChanged("s1");
     },
   };
 }
@@ -84,7 +84,7 @@ describe("StoreViewState packed inverse index", () => {
     sheet.sortKeys = [];
     sheet.rowGroups = [{ start: 2, end: 4, collapsed: true }];
     const view = new StoreViewState({} as CellStore, sheet_registry(document, [["s1", 0]]));
-    view.metadataChanged("s1");
+    view.hiddenRowsChanged("s1");
 
     expect(Array.from(view.order("s1") ?? [])).toEqual([0, 1, 5]);
     expect(view.viewRowOf("s1", 0)).toBe(0);
