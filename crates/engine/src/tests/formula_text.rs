@@ -6,7 +6,7 @@ use crate::calc::{parse, WrittenNames};
 use crate::formula_rewrite::write_references;
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
-use crate::tests::support::{set_header_table, tree_address};
+use crate::tests::support::{number, set_header_table, string, tree_address};
 use crate::types::AbsCellKey;
 
 const COLS: usize = 4;
@@ -245,6 +245,31 @@ fn overwritten_and_moved_pending_formulas_do_not_leave_stale_sheet_users() {
         "late binding installed graph reads"
     );
     assert_eq!(store.get_cell(report, 1, 1).num(), 33.0);
+}
+
+#[test]
+fn a_formula_names_a_sheet_by_its_name_and_not_by_its_id() {
+    let mut store = CellStore::new();
+    let data = store.add_sheet(1, 1);
+    let report = store.add_sheet(1, 3);
+    store.set_sheet_name(data, "sheet1", "Sheet1");
+    store.set_sheet_name(report, "report", "Report");
+    store.set_number(data, 0, 0, 111.0, 0);
+    assert!(store.rename_sheet(data, "sheet1", "Data"));
+    let formulas = ["=sheet1!A1", "=Sheet1!A1", "=INDIRECT(\"sheet1!A1\")"];
+    enter(&mut store, report, &formulas);
+    store.recompute(report);
+    for row in 0..formulas.len() {
+        assert_eq!(string(&store, report, row, 0).as_deref(), Some("#REF!"));
+    }
+
+    let second = store.add_sheet(1, 1);
+    store.set_number(second, 0, 0, 222.0, 0);
+    store.set_sheet_name(second, "second", "Sheet1");
+    store.recompute(report);
+    for row in 0..formulas.len() {
+        assert_eq!(number(&store, report, row, 0), 222.0);
+    }
 }
 
 /// Table Sales over A1:B`last_row + 1` of `sheet`, with a header row and

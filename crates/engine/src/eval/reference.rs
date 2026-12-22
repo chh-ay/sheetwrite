@@ -24,9 +24,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use crate::calc::{
-    parse_a1, sheet_name_key, write_col, Ast, CellRef, Func, RangeFlags, RefFlags, SheetRef,
-};
+use crate::calc::{parse_a1, write_col, Ast, CellRef, Func, RangeFlags, RefFlags, SheetRef};
 use crate::sheet_handle::SheetHandle;
 use crate::store::names::NameScope;
 use crate::store::CellStore;
@@ -607,11 +605,7 @@ impl CellStore {
                     .strip_prefix('\'')
                     .and_then(|value| value.strip_suffix('\''));
                 let title = unquoted.unwrap_or(qualifier).replace("''", "'");
-                let sheet = self
-                    .sheet_ids
-                    .get(&title)
-                    .or_else(|| self.sheet_lookup.get(&sheet_name_key(&title)))?;
-                (*sheet, name)
+                (self.sheet_called(&title)?, name)
             }
             None => (formula_sheet, text),
         };
