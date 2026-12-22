@@ -274,6 +274,20 @@ export class SelectionModel {
     return { kind: "range", range: to_range(rect), ...active(rect.r0, rect.c0) };
   }
 
+  /** The selected rectangle that holds the active cell, the last of several; null without a selection. */
+  get activeRect(): SelRect | null {
+    const active = this.anchor;
+    if (active === null) return null;
+    const region = this.regions.findLast(
+      ({ rect }) =>
+        rect.r0 <= active.row &&
+        active.row <= rect.r1 &&
+        rect.c0 <= active.col &&
+        active.col <= rect.c1,
+    );
+    return region?.rect ?? null;
+  }
+
   forEachRect(cb: (rect: SelRect) => void): void {
     for (const region of this.regions) cb(region.rect);
   }

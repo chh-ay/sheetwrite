@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 import { expect, test } from "./fixtures.js";
 
@@ -47,12 +47,30 @@ async function expect_ready(page: Page, cell: string, text: string): Promise<voi
   await expect(page.getByRole("button", { name: "Enter" })).toBeDisabled();
 }
 
-for (const pointer of ["mouse", "finger"] as const) {
+/** Presses the middle of `button` with a pen, which only Chromium's protocol can send. */
+async function pen_press(page: Page, button: Locator): Promise<void> {
+  const box = await button.boundingBox();
+  if (box === null) throw new Error("the button is not shown");
+  const session = await page.context().newCDPSession(page);
+  const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  for (const type of ["mousePressed", "mouseReleased"] as const) {
+    await session.send("Input.dispatchMouseEvent", {
+      ...at,
+      type,
+      button: "left",
+      clickCount: 1,
+      pointerType: "pen",
+    });
+  }
+}
+
+for (const pointer of ["mouse", "finger", "pen"] as const) {
   test.describe(`by ${pointer}`, () => {
     test.use({ hasTouch: pointer === "finger" });
 
     for (const place of ["cell", "bar"] as const) {
-      test(`Cancel drops and Enter stores an edit typed in the ${place} @fixture @portability`, async ({
+      const tags = pointer === "pen" ? "@fixture" : "@fixture @portability";
+      test(`Cancel drops and Enter stores an edit typed in the ${place} ${tags}`, async ({
         page,
       }) => {
         await open_at_a1(page);
@@ -62,7 +80,8 @@ for (const pointer of ["mouse", "finger"] as const) {
         };
         const press = async (name: string): Promise<void> => {
           const button = page.getByRole("button", { name });
-          if (pointer === "finger") await button.tap();
+          if (pointer === "pen") await pen_press(page, button);
+          else if (pointer === "finger") await button.tap();
           else await button.click();
         };
 

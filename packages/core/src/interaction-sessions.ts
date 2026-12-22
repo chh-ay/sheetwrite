@@ -1315,7 +1315,7 @@ export class InteractionSessions {
    */
   commitEdit(navigate?: EditNavigate): boolean {
     if (this.active_editor !== this.editor) return true;
-    const rect = this.active_rect();
+    const rect = this.deps.selection().activeRect;
     const has_several = rect !== null && (rect.r0 !== rect.r1 || rect.c0 !== rect.c1);
     return this.editor.commit(navigate ?? (has_several ? "down" : "none"));
   }
@@ -2416,7 +2416,7 @@ export class InteractionSessions {
     if (!focus) return;
     const run = this.tab_run;
     this.tab_run = null;
-    const rect = this.active_rect();
+    const rect = selection.activeRect;
     if (rect === null || (rect.r0 === rect.r1 && rect.c0 === rect.c1)) {
       const in_run = run !== null && run.row === focus.row && run.col === focus.col;
       const start = in_run ? run.start : focus.col;
@@ -2451,19 +2451,6 @@ export class InteractionSessions {
     this.deps.emitSelection();
     this.deps.scrollToCell({ sheet: this.deps.activeSheet(), row, col });
     this.deps.scheduleRender();
-  }
-
-  /** The selected rectangle that holds the active cell, or null without a selection. */
-  private active_rect(): SelRect | null {
-    const focus = this.deps.selection().focusCell;
-    if (!focus) return null;
-    let found: SelRect | null = null;
-    this.deps.selection().forEachRect((r) => {
-      if (r.r0 <= focus.row && focus.row <= r.r1 && r.c0 <= focus.col && focus.col <= r.c1) {
-        found = r;
-      }
-    });
-    return found;
   }
 
   /**
@@ -2510,7 +2497,7 @@ export class InteractionSessions {
       c1: this.deps.lastCol(),
     };
     const region = this.current_region(focus);
-    const current = this.active_rect();
+    const current = this.deps.selection().activeRect;
     const same =
       current !== null &&
       current.r0 === region.r0 &&
