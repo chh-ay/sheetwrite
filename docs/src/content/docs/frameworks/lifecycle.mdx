@@ -245,16 +245,16 @@ An animated placeholder inside the grid would redraw every loading cell on every
 
 Before its rows arrive, a cell shows a still bar about 60% of the cell wide, in `--sheetwrite-skeleton` (the text color at 12% over the cell). It does so in both [ways of keeping data-source rows](/docs/features/data/datasources/#storage):
 
-- **Dense** (the default): an empty cell in rows the data source has not sent yet. A cell edited before its rows arrive shows its value.
+- **Dense** (the default): an empty cell in rows the data source has not sent yet.
 - **Paged** (`datasourceStorage: { mode: "paged" }`): a cell not loaded yet, and a formula that reads one, instead of the `#GETTING_DATA` text.
 
-Only what is drawn changes. `getCell`, copy and export still return what the store holds: an empty cell in dense storage, the `#GETTING_DATA` error value in paged storage.
+Only what is drawn changes. `getCell` still returns what the store holds: an empty cell in dense storage, the `#GETTING_DATA` error value in paged storage. The grid refuses to [edit or copy a cell](/docs/features/data/datasources/#editing-cells-that-are-still-loading) before its rows arrive.
 
 For assistive technology, the grid's `role="grid"` element carries `aria-busy="true"` while the rows it shows wait on `getRows`, and drops it when they arrive. A loading cell reads as "Loading".
 
 ### React to loading
 
-The `loading-change` event fires when the rows the grid shows start or stop waiting on `getRows`, with `{ sheet, waiting }`. It fires once per change, a microtask after it, so a listener added right after `createGrid` hears the first wait.
+The `loading-change` event fires when the rows the grid shows start or stop waiting on `getRows`, with `{ sheet, waiting }`. It fires once per change, a microtask after it, so a listener added right after `createGrid` hears the first wait. When a request fails, the rows keep waiting until the grid [gives them up](/docs/features/data/datasources/#when-a-request-fails).
 
 <Tabs sync="framework" label="Framework">
   <Tab title="Vanilla">
@@ -307,7 +307,7 @@ grid.on("loading-change", ({ waiting }) => {
   </Tab>
 </Tabs>
 
-To ask about particular cells, the store has `getCellLoadState(address)`: `"unloaded"`, `"loaded-empty"`, `"loaded-value"` or `"local-edit"`. It reports a cell as `"unloaded"` while the grid shows it loading, in both modes. On a dense sheet, that is an empty cell of the active sheet whose row has not loaded yet. A dense store without a data source reports every cell as loaded. A paged store also has `isRangeFullyLoaded(range)`.
+To ask about particular cells, the store has `getCellLoadState(address)`: `"unloaded"`, `"loaded-empty"`, `"loaded-value"` or `"local-edit"`. It reports a cell as `"unloaded"` while the grid shows it loading, in both modes. On a dense sheet, that is an empty cell whose row has not loaded yet. A dense store without a data source reports every cell as loaded. A paged store also has `isRangeFullyLoaded(range)`.
 
 ## When Sheetwrite fails to start
 

@@ -704,7 +704,7 @@ function apply_one_block(
           if (
             change.newValue.kind !== "literal" ||
             change.newValue.value !== probe_base + offset ||
-            change.oldValue.kind !== "literal" ||
+            change.oldValue?.kind !== "literal" ||
             change.oldValue.value !== probe_previous_base + offset
           ) {
             probe_mismatches += 1;

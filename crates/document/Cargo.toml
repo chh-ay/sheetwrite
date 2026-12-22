@@ -1,0 +1,18 @@
+[package]
+name = "sheetwrite-document"
+version = "0.8.1"
+edition = "2021"
+license = "MIT"
+description = "What a Sheetwrite workbook contains, and the changes made to it."
+repository = "https://github.com/chh-ay/sheetwrite"
+publish = false
+
+[lib]
+name = "sheetwrite_document"
+
+[dependencies]
+# Positions, cell kinds, cell errors and conversions, in every module.
+sheetwrite-base = { path = "../base" }
+
+[lints]
+workspace = true

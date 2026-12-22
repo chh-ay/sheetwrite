@@ -1,0 +1,401 @@
+//! What an argument evaluates to. Whether it is a reference depends on its
+//! value, not on how it is written: `INDEX(A1:B4,0,1)`, `IF(TRUE,A1:A4)` and a
+//! LAMBDA parameter bound to a range are, `+A1:A4` and `IFERROR(A1:A4,0)` aren't.
+
+use crate::calc::{Ast, Func};
+use crate::store::names::NameScope;
+use crate::store::CellStore;
+use crate::types::{CellRange, FormulaError, FormulaResult, Value, FORMULA_RECURSION_LIMIT};
+
+use super::areas::intersected_cell;
+use super::array::ast_produces_array;
+use super::matrix::{intersection_range, range_from_ast, EvalMatrix};
+use super::place::current_formula_origin;
+use super::reference::{is_runtime_reference, range_ast};
+use super::{EvalAt, EvalPass};
+
+pub(super) enum Reference {
+    Range(CellRange),
+    Union(Vec<CellRange>),
+}
+
+impl Reference {
+    pub(super) fn areas(&self) -> &[CellRange] {
+        match self {
+            Self::Range(range) => std::slice::from_ref(range),
+            Self::Union(areas) => areas,
+        }
+    }
+}
+
+/// An error is a [`Value`].
+pub(super) enum Argument {
+    Reference(Reference),
+    Array(EvalMatrix),
+    Value(Value),
+}
+
+impl Argument {
+    pub(super) const fn error(error: FormulaError) -> Self {
+        Self::Value(Value::Error(error))
+    }
+
+    fn range(range: FormulaResult<CellRange>) -> Self {
+        range.map_or_else(Self::error, |found| {
+            Self::Reference(Reference::Range(found))
+        })
+    }
+
+    pub(super) fn into_reference(self) -> FormulaResult<Reference> {
+        match self {
+            Self::Reference(reference) => Ok(reference),
+            Self::Value(Value::Error(error)) => Err(error),
+            Self::Array(_)
+            | Self::Value(Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Blank) => {
+                Err(FormulaError::Value)
+            }
+        }
+    }
+
+    /// `@argument`
+    pub(super) fn intersected(self) -> Self {
+        match self {
+            Self::Reference(Reference::Range(range)) => Self::range(
+                intersected_cell(range, current_formula_origin())
+                    .map(|(row, column)| CellRange::new(range.sheet, row, column, row, column))
+                    .ok_or(FormulaError::Value),
+            ),
+            Self::Reference(Reference::Union(_)) => Self::error(FormulaError::Value),
+            Self::Array(matrix) => Self::Value(matrix.into_first()),
+            Self::Value(value) => Self::Value(value),
+        }
+    }
+
+    fn into_node(self) -> Ast {
+        match self {
+            Self::Reference(Reference::Range(range)) => range_ast(range),
+            Self::Reference(Reference::Union(areas)) => {
+                Ast::call(Func::Union, areas.into_iter().map(range_ast).collect())
+            }
+            Self::Array(matrix) => matrix.into_node(),
+            Self::Value(value) => super::lift::literal(&value),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct ReferenceCall<'a> {
+    node: &'a Ast,
+    pub(super) func: Func,
+    pub(super) arguments: &'a [Ast],
+}
+
+/// The argument whose cells a call of `func` returns some of, when that
+/// argument is a reference.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "every other function returns values, or one of its arguments whole"
+)]
+const fn source_argument(func: Func) -> Option<usize> {
+    match func {
+        Func::Index | Func::Take | Func::Drop | Func::TrimRange => Some(0),
+        Func::XLookup => Some(2),
+        _ => None,
+    }
+}
+
+/// Whether `argument` of a call of `func` chooses which cells of the source
+/// the call returns.
+fn is_position(func: Func, argument: usize) -> bool {
+    if func == Func::XLookup {
+        matches!(argument, 0 | 4 | 5)
+    } else {
+        argument != 0
+    }
+}
+
+/// `false` is certain, `true` isn't.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "every other node and function gives an array or a value; listing the other Ast and Func variants adds nothing"
+)]
+fn can_be_reference(ast: &Ast, names: NameScope<'_>) -> bool {
+    match ast {
+        Ast::Cell(..)
+        | Ast::AbsCell(..)
+        | Ast::SheetCell(_)
+        | Ast::Range(..)
+        | Ast::AbsRange(..)
+        | Ast::SheetRange(_)
+        | Ast::Structured(_)
+        | Ast::Parameter { .. }
+        | Ast::InvalidRef => true,
+        Ast::DefinedName(id, _) => {
+            let name = names.read(*id);
+            name.range().is_some()
+                || name
+                    .with_formula(|formula| can_be_reference(formula, names))
+                    .unwrap_or_default()
+        }
+
+        Ast::LetSlot { expression, .. } => can_be_reference(expression, names),
+        Ast::UnknownFunc(call) => call.name == super::analysis::lambda::CALL,
+        Ast::Func(func, arguments, _) => {
+            if let Some(source) = source_argument(*func) {
+                return arguments
+                    .get(source)
+                    .is_some_and(|argument| can_be_reference(argument, names));
+            }
+
+            match func {
+                Func::AnchorArray | Func::Union | Func::Intersect | Func::Single => true,
+                Func::Let | Func::If | Func::Ifs | Func::Switch | Func::Choose => arguments
+                    .iter()
+                    .any(|argument| can_be_reference(argument, names)),
+                runtime => is_runtime_reference(*runtime),
+            }
+        }
+        _ => false,
+    }
+}
+
+impl CellStore {
+    /// Evaluates `argument` once, without reading a reference's cells.
+    pub(super) fn eval_argument(
+        &self,
+        argument: &Ast,
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> Argument {
+        if at.depth > FORMULA_RECURSION_LIMIT {
+            return Argument::error(FormulaError::Num);
+        }
+
+        let names = self.name_scope(at.sheet);
+        if let Some(range) = range_from_ast(argument, names) {
+            return Argument::range(Ok(range));
+        }
+
+        if !can_be_reference(argument, names) {
+            return self.eval_computed(argument, at, pass);
+        }
+
+        self.eval_returned_reference(argument, at, pass)
+    }
+
+    fn eval_computed(&self, argument: &Ast, at: EvalAt, pass: &mut EvalPass<'_>) -> Argument {
+        let EvalAt { sheet, depth } = at;
+        if ast_produces_array(argument, pass.shapes(self.name_scope(sheet))) {
+            if let Some(result) = self.eval_dynamic_array(argument, sheet, pass, depth) {
+                return result
+                    .and_then(|matrix| matrix.validate_copies(2).map(|()| matrix))
+                    .map_or_else(Argument::error, Argument::Array);
+            }
+        }
+
+        Argument::Value(self.eval_ast(argument, sheet, pass, depth))
+    }
+
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "every other node gives an array or a value"
+    )]
+    fn eval_returned_reference(
+        &self,
+        argument: &Ast,
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> Argument {
+        match argument {
+            Ast::InvalidRef | Ast::SheetCell(_) | Ast::SheetRange(_) => {
+                Argument::error(FormulaError::Ref)
+            }
+
+            Ast::LetSlot { expression, .. } => self.eval_argument(expression, at.deeper(), pass),
+            Ast::DefinedName(id, _) => {
+                let formula = self.name_scope(at.sheet).read(*id).placed_formula();
+                match formula {
+                    Some(expression) => self.eval_argument(&expression, at.deeper(), pass),
+                    None => self.eval_computed(argument, at, pass),
+                }
+            }
+
+            Ast::Parameter { .. } => {
+                match super::analysis::lambda::parameter_reference(
+                    pass.results.call_frame(),
+                    argument,
+                ) {
+                    Some(range) => Argument::range(Ok(range)),
+                    None => self.eval_computed(argument, at, pass),
+                }
+            }
+            Ast::UnknownFunc(call) => super::analysis::lambda::call_argument(
+                self,
+                &call.args,
+                at,
+                pass,
+                &mut |body, inner, pass| self.eval_argument(body, inner, pass),
+            ),
+            Ast::Func(func, arguments, _) => {
+                let call = ReferenceCall {
+                    node: argument,
+                    func: *func,
+                    arguments,
+                };
+
+                match source_argument(*func).and_then(|source| arguments.get(source)) {
+                    Some(source) => self.eval_selection(call, source, at, pass),
+                    None => self.eval_reference_call(call, at, pass),
+                }
+            }
+            _ => self.eval_computed(argument, at, pass),
+        }
+    }
+
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "`can_be_reference` lists the functions that reach here; the rest are the branching functions"
+    )]
+    fn eval_reference_call(
+        &self,
+        call: ReferenceCall<'_>,
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> Argument {
+        let ReferenceCall {
+            node,
+            func,
+            arguments,
+        } = call;
+        match func {
+            runtime if is_runtime_reference(runtime) => {
+                Argument::range(self.runtime_range(runtime, arguments, at.deeper(), pass))
+            }
+            Func::AnchorArray => Argument::range(
+                range_from_ast(
+                    &self.spill_reference(arguments, at.sheet),
+                    self.name_scope(at.sheet),
+                )
+                .ok_or(FormulaError::Ref),
+            ),
+            Func::Union => self
+                .union_areas(arguments, at.deeper(), pass)
+                .map_or_else(Argument::error, |areas| {
+                    Argument::Reference(Reference::Union(areas))
+                }),
+            Func::Intersect => {
+                Argument::range(intersection_range(arguments, self.name_scope(at.sheet)))
+            }
+            Func::Single => match arguments {
+                [operand] => self.eval_argument(operand, at.deeper(), pass).intersected(),
+                _ => Argument::error(FormulaError::Value),
+            },
+            Func::Let => {
+                let returned =
+                    self.with_expanded_let(arguments, at.deeper(), pass, |tree, pass| {
+                        can_be_reference(&tree, self.name_scope(at.sheet))
+                            .then(|| self.eval_argument(&tree, at.deeper(), pass))
+                    });
+
+                match returned {
+                    Ok(Some(evaluated)) => evaluated,
+                    Ok(None) => self.eval_computed(node, at, pass),
+                    Err(error) => Argument::error(error),
+                }
+            }
+            branching => match self.returned_argument(branching, arguments, at, pass) {
+                // As in Excel, an empty branch gives 0.
+                Some(Ok(Ast::Missing)) => Argument::Value(Value::Number(0.0)),
+                Some(Ok(returned)) => self.eval_argument(returned, at.deeper(), pass),
+                Some(Err(value)) => Argument::Value(value),
+                None => self.eval_computed(node, at, pass),
+            },
+        }
+    }
+
+    fn union_areas(
+        &self,
+        parts: &[Ast],
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> FormulaResult<Vec<CellRange>> {
+        let mut areas = Vec::with_capacity(parts.len());
+        for part in parts {
+            match self.eval_argument(part, at, pass).into_reference()? {
+                Reference::Range(range) => areas.push(range),
+                Reference::Union(inner) => areas.extend(inner),
+            }
+        }
+
+        Ok(areas)
+    }
+
+    /// A call that returns part of its argument `source`.
+    fn eval_selection(
+        &self,
+        call: ReferenceCall<'_>,
+        source: &Ast,
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> Argument {
+        // Excel returns one reference for each position of an array, which a
+        // `Reference` can't hold. The first one alone would be a wrong total.
+        let shapes = pass.shapes(self.name_scope(at.sheet));
+        if call.arguments.iter().enumerate().any(|(index, argument)| {
+            is_position(call.func, index) && ast_produces_array(argument, shapes)
+        }) {
+            return self.eval_computed(call.node, at, pass);
+        }
+
+        let evaluated = match self.eval_argument(source, at.deeper(), pass) {
+            Argument::Reference(reference) => {
+                return self.selected_reference(call, reference, at, pass);
+            }
+            // `DROP(INDEX(A1:A3,9),1)` is INDEX's #REF!.
+            Argument::Value(Value::Error(error)) => return Argument::error(error),
+            evaluated @ (Argument::Array(_) | Argument::Value(_)) => evaluated.into_node(),
+        };
+
+        let resolved = call
+            .arguments
+            .iter()
+            .map(|argument| {
+                if std::ptr::eq(argument, source) {
+                    evaluated.clone()
+                } else {
+                    argument.clone()
+                }
+            })
+            .collect();
+        self.eval_computed(&Ast::call(call.func, resolved), at, pass)
+    }
+
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "`source_argument` lists the functions that reach here"
+    )]
+    fn selected_reference(
+        &self,
+        call: ReferenceCall<'_>,
+        source: Reference,
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> Argument {
+        let ReferenceCall {
+            func, arguments, ..
+        } = call;
+        if func == Func::Index {
+            return Argument::range(self.index_reference(arguments, &source, at, pass));
+        }
+
+        let Reference::Range(range) = source else {
+            return Argument::error(FormulaError::Value);
+        };
+
+        match func {
+            Func::XLookup => self.xlookup_reference(arguments, range, at, pass),
+            Func::TrimRange => Argument::range(self.trim_reference(arguments, range, at, pass)),
+            _ => Argument::range(self.cut_reference(call, range, at, pass)),
+        }
+    }
+}

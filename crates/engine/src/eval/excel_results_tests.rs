@@ -757,6 +757,17 @@ fn byte_width_and_baht_functions() {
     ]);
 }
 
+#[test]
+fn offset_sizes() {
+    assert_results(&[
+        ("=SUM(OFFSET(Data!A3,0,0,-2))", "5"),
+        ("=SUM(OFFSET(Data!B3,0,0,-2,-2))", "55"),
+        ("=ROW(OFFSET(Data!A3,0,0,-1.9))", "3"),
+        ("=ROWS(OFFSET(Data!A3,0,0,-0.5))", "2"),
+        ("=OFFSET(Data!A3,0,0,-4)", "#REF!"),
+    ]);
+}
+
 /// The examples of the IS, SHEET, SHEETS, INFO, FORMULATEXT, ISFORMULA,
 /// HYPERLINK and CELL pages.
 #[expect(clippy::too_many_lines, reason = "one table of formula cases")]

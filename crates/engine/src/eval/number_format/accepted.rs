@@ -25,11 +25,13 @@ fn is_known_bracket(inside: &str) -> bool {
 #[derive(Default)]
 struct SectionParts {
     digits: bool,
+    point: bool,
     general: bool,
     text: bool,
     date: bool,
     elapsed: bool,
-    meridiem: bool,
+    /// AM/PM after an elapsed unit; before one, Excel takes it.
+    late_meridiem: bool,
     colon: bool,
 }
 
@@ -39,6 +41,7 @@ impl SectionParts {
         if !is_elapsed_unit(inside) {
             return is_known_bracket(inside);
         }
+
         let is_first = !self.elapsed;
         self.elapsed = true;
         self.date = true;
@@ -48,85 +51,104 @@ impl SectionParts {
     const fn conflict(&self, number: usize) -> bool {
         (self.digits && (self.text || self.date || self.colon || number == MAX_SECTIONS))
             || (self.general && self.text)
-            || (self.elapsed && self.meridiem)
+            || self.late_meridiem
     }
+}
+
+/// Whether a decimal point after `previous` still belongs to a date or time.
+const fn continues_date(previous: char) -> bool {
+    is_date_letter(previous)
+        || matches!(
+            previous.to_ascii_lowercase(),
+            'a' | 'b' | 'e' | 'g' | ':' | ']'
+        )
+}
+
+const fn is_date_code(ch: char) -> bool {
+    is_date_letter(ch)
+        || matches!(ch, 'b' | 'e' | 'G' | 'g')
+        || (!ch.is_ascii() && (ch.is_lowercase() || ch.is_uppercase()))
 }
 
 /// True of codes TEXT refuses, such as `0 kg` without quotes.
 pub(in crate::eval) fn is_malformed(code: &str) -> bool {
     let mut number = 1;
     let mut parts = SectionParts::default();
-    let mut rest = code;
+    let mut chars = code.chars();
     let mut previous = None;
-    while let Some(ch) = rest.chars().next() {
-        let at = rest;
-        rest = &rest[ch.len_utf8()..];
-        let mut skip_char = || match rest.chars().next() {
-            Some(skipped) => {
-                rest = &rest[skipped.len_utf8()..];
-                true
-            }
-            None => false,
+    loop {
+        let at = chars.as_str();
+        let Some(ch) = chars.next() else {
+            return parts.conflict(number);
         };
         let starts_with = |word: &str| {
             at.get(..word.len())
                 .is_some_and(|start| start.eq_ignore_ascii_case(word))
         };
+
         match ch {
-            '"' => rest = rest.split_once('"').map_or("", |(_, after)| after),
-            '\\' => _ = skip_char(),
+            '"' => _ = chars.any(|next| next == '"'),
+            '\\' => _ = chars.next(),
             '_' | '*' => {
-                if !skip_char() {
+                if chars.next().is_none() {
                     return true;
                 }
             }
             '[' => {
-                let Some((inside, after)) = rest.split_once(']') else {
+                let bracket = chars.as_str();
+                let Some(end) = bracket.find(']') else {
                     return true;
                 };
-                if !parts.accept_bracket(inside) {
+                if !parts.accept_bracket(&bracket[..end]) {
                     return true;
                 }
-                rest = after;
-                previous = Some(']');
+
+                // A color or a condition leaves the section at its start.
+                if parts.elapsed {
+                    previous = Some(']');
+                }
+                chars = bracket[end + 1..].chars();
                 continue;
             }
             ';' => {
-                number += 1;
-                if parts.conflict(number - 1) || parts.text || number > MAX_SECTIONS {
+                if parts.conflict(number) || parts.text || number == MAX_SECTIONS {
                     return true;
                 }
+
+                number += 1;
                 parts = SectionParts::default();
             }
             '@' => parts.text = true,
-            // The fraction of `ss.00` belongs to the seconds.
-            '.' if matches!(previous, Some('s' | 'S' | ']')) && parts.date => {
-                rest = rest.trim_start_matches('0');
+            // Not digits of a number: `ss.00`, and `h.0` writes its zero as it is.
+            '.' if parts.date && previous.is_some_and(continues_date) => {
+                while chars.as_str().starts_with('0') {
+                    chars.next();
+                }
             }
             '0' | '#' | '?' => parts.digits = true,
             ':' => parts.colon = true,
-            '/' if matches!(previous, None | Some(';')) && rest.starts_with('0') => return true,
-            _ if starts_with("general") => {
+            '/' if matches!(previous, None | Some(';')) => return true,
+            '.' => parts.point = true,
+            'G' | 'g' if starts_with("general") => {
                 parts.general = true;
-                rest = &at["general".len()..];
+                chars = at["general".len()..].chars();
             }
-            _ if starts_with("am/pm") || starts_with("a/p") => {
-                parts.meridiem = true;
+            'A' | 'a' if starts_with("am/pm") || starts_with("a/p") => {
+                parts.late_meridiem = parts.elapsed;
                 parts.date = true;
-                rest = &at[if starts_with("a/p") { 3 } else { 5 }..];
+                chars = at[if starts_with("a/p") { 3 } else { 5 }..].chars();
             }
-            'E' | 'e' if rest.starts_with(['+', '-']) => {
-                if !rest[1..].starts_with(['0', '#', '?']) {
+            'E' | 'e' if chars.as_str().starts_with(['+', '-']) => {
+                let has_mantissa = parts.digits || parts.point;
+                let digit = chars.clone().nth(1);
+                if !has_mantissa || !matches!(digit, Some('0' | '#' | '?')) {
                     return true;
                 }
             }
             'N' | 'n' | 'E' | 'B' => return true,
-            'b' | 'e' => parts.date = true,
-            _ if is_date_letter(ch) || matches!(ch, 'g' | 'G') => parts.date = true,
-            _ if !ch.is_ascii() && (ch.is_lowercase() || ch.is_uppercase()) => parts.date = true,
-            _ => {}
+            _ => parts.date |= is_date_code(ch),
         }
+
         previous = Some(ch);
     }
-    parts.conflict(number)
 }

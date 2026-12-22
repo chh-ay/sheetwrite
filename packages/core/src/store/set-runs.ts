@@ -15,6 +15,17 @@ export interface SetRun {
 /** The engine reads block offsets as 32-bit integers. */
 const MAX_BLOCK_CELLS = 2 ** 32;
 
+/** Past the `set`s from `patches[start]` on one sheet, or past that one operation. */
+export function endOfSets(patches: readonly DocumentOp[], start: number): number {
+  const first = patches[start];
+  let end = start + 1;
+  if (first?.op !== "set") return end;
+  for (let next = patches[end]; next?.op === "set"; next = patches[++end]) {
+    if (next.addr.sheet !== first.addr.sheet) break;
+  }
+  return end;
+}
+
 /**
  * The run of `set` operations from `patches[start]` that one sparse block
  * write takes: on one sheet, each cell in bounds and written once. A

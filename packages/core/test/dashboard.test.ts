@@ -14,6 +14,7 @@ import {
 } from "../src/index.js";
 import { rebaseDocumentOperations } from "../src/sync-entry.js";
 import { installCanvasTestStubs } from "../src/testing.js";
+import { dashboardShown } from "./fixtures.js";
 
 beforeAll(async () => {
   await initSheetwrite({ addons: [dashboardsAddon()] });
@@ -212,8 +213,8 @@ async function mount_view() {
   );
   expect(grid.applyTransaction({ patches: cells }).status).toBe("applied");
   grid.setActiveSheet("dash");
-  await import("../src/dashboard/dashboard-view.js");
-  await Promise.resolve();
+  await dashboardShown(host);
+
   const labelled = (label: string) => {
     const found = host.querySelector<HTMLElement>(`.sheetwrite-dashboard [aria-label="${label}"]`);
     if (found === null) throw new Error(`nothing labelled ${label}`);

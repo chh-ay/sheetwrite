@@ -64,7 +64,7 @@ fn nested_subtotals_and_errors_in_hidden_rows_are_skipped() {
 
     assert_eq!(
         results(&store, sheet, 3),
-        ["30", "30", FormulaError::DivZero.sentinel()]
+        ["30", "30", FormulaError::DivZero.shown_text()]
     );
 }
 
@@ -131,6 +131,46 @@ fn aggregate_odd_options_skip_rows_hidden_by_hand_or_by_a_filter() {
         results(&store, sheet, formulas.len()),
         ["143", "143", "143", "143", "303", "303", "120"]
     );
+}
+
+#[test]
+fn a_returned_reference_leaves_out_hidden_rows_and_nested_subtotals() {
+    let formulas = [
+        "=SUBTOTAL(109,INDEX(A1:B5,0,1))",
+        "=SUBTOTAL(109,IF(TRUE,A1:A5))",
+        "=SUBTOTAL(109,CHOOSE(2,B1:B5,A1:A5))",
+        "=SUBTOTAL(109,TAKE(A1:A9,5))",
+        "=SUBTOTAL(109,XLOOKUP(1,B1:B2,A1:A2,A1:A5))",
+        "=SUBTOTAL(109,(A1:A2,A3:A5))",
+        "=SUBTOTAL(109,A1:.A9)",
+        "=AGGREGATE(9,1,OFFSET(INDEX(A1:B5,1,1),0,0,5))",
+        "=AGGREGATE(9,1,LET(r,A1:A5,r))",
+        "=SUM(BYROW(A1:A5,LAMBDA(r,SUBTOTAL(109,r))))",
+        "=AGGREGATE(9,1,IFERROR(A1:A5,0))",
+        "=AGGREGATE(9,1,A1:A5*1)",
+        "=AGGREGATE(9,1,TAKE(A1:A5,{1;2}))",
+        "=AGGREGATE(9,1,XLOOKUP({1;2},B1:B5,A1:A5))",
+    ];
+
+    let mut expected = ["143"; 14];
+    expected[10..].fill(FormulaError::Value.shown_text());
+
+    let mut store = CellStore::new();
+    let sheet = store.add_sheet(4, formulas.len());
+    for (row, value) in [120.0, 10.0, 150.0, 23.0].into_iter().enumerate() {
+        store.set_number(sheet, row, DATA_COLUMN, value, 0);
+    }
+
+    store.set_formula(sheet, 4, DATA_COLUMN, "=SUBTOTAL(9,A1:A4)", 0);
+    for (row, formula) in formulas.iter().enumerate() {
+        store.set_formula(sheet, row, FORMULA_COLUMN, formula, 0);
+    }
+
+    store.commit_sources();
+
+    assert!(store.set_row_visibility(sheet, &[1, 2], None));
+
+    assert_eq!(results(&store, sheet, formulas.len()), expected);
 }
 
 /// Excel passes a range to a LAMBDA as a reference, so SUBTOTAL and

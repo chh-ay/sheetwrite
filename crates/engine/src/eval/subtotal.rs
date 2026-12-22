@@ -12,13 +12,10 @@ use crate::types::{
     RANGE_CELL_LIMIT,
 };
 
-use super::areas::has_areas;
-use super::array::ast_produces_array;
 use super::math::{SubtotalCode, SubtotalFold};
-use super::matrix::{argument_range, range_from_ast};
 use super::range_view::{CellSink, RangeView};
 use super::value::number_from_value;
-use super::EvalPass;
+use super::{EvalAt, EvalPass};
 use crate::formula_slots::FormulaStore;
 use crate::row_visibility::{HiddenRowCursor, SkippedRows};
 use crate::sheet::SheetData;
@@ -124,38 +121,36 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> EvalResult {
-        let mut reader = SubtotalReader {
-            store: self,
-            sheet,
-            skipped: SkippedCells {
-                rows: Some(SkippedRows::Filtered),
-                nested_subtotals: true,
-            },
-            fold: SubtotalFold::new(9),
-            folding: false,
-            cells: 0,
+        let Some((code_arg, references)) = arguments.split_first() else {
+            return Value::Error(FormulaError::Value);
         };
 
-        let mut code = Err(FormulaError::Value);
-        for (index, argument) in arguments.iter().enumerate() {
-            let first = match reader.argument(index, argument, pass, depth) {
-                Ok(first) => first,
-                Err(error) => return Value::Error(error),
-            };
-            if index >= MAX_FUNCTION_ARGS {
-                return Value::Error(FormulaError::Value);
-            }
-            if index == 0 {
-                code = subtotal_code(&first, matches!(argument, Ast::Missing));
-                let (function, rows) = code.unwrap_or((9, SkippedRows::Filtered));
-                reader.fold = SubtotalFold::new(function);
-                reader.skipped.rows = Some(rows);
-                reader.folding = true;
-            }
+        if references.is_empty() || arguments.len() > MAX_FUNCTION_ARGS {
+            return Value::Error(FormulaError::Value);
         }
 
-        if arguments.len() < 2 {
-            return Value::Error(FormulaError::Value);
+        let first = self.eval_ast(code_arg, sheet, pass, depth + 1);
+        if matches!(first, Value::Error(_)) {
+            return first;
+        }
+
+        // A code that is no function is reported once every argument is read.
+        let code = subtotal_code(&first, matches!(code_arg, Ast::Missing));
+        let (function, rows) = code.unwrap_or((9, SkippedRows::Filtered));
+        let mut reader = SubtotalReader {
+            store: self,
+            skipped: SkippedCells {
+                rows: Some(rows),
+                nested_subtotals: true,
+            },
+            fold: SubtotalFold::new(function),
+            cells: 0,
+        };
+        let at = EvalAt::new(sheet, depth + 1);
+        for argument in references {
+            if let Err(error) = reader.argument(argument, at, pass) {
+                return Value::Error(error);
+            }
         }
         match code {
             Ok(_) => reader.fold.finish(),
@@ -164,69 +159,37 @@ impl CellStore {
     }
 }
 
-/// The arguments of one SUBTOTAL call, read in order.
 struct SubtotalReader<'a> {
     store: &'a CellStore,
-    sheet: SheetHandle,
-    /// What the references after the code leave out.
     skipped: SkippedCells,
     fold: SubtotalFold,
-    /// Whether values go into `fold`: every argument after the code.
-    folding: bool,
     /// Cells of the call so far, against the accumulator's limit.
     cells: u64,
 }
 
-/// A sink that keeps nothing, for the code argument's cells.
-struct Discard;
-
-impl CellSink for Discard {
-    fn number(&mut self, _number: f64) {}
-
-    fn other(&mut self) {}
-}
-
 impl SubtotalReader<'_> {
-    /// Argument `index`, read as the function accumulator reads it. Returns
-    /// its first value.
     fn argument(
         &mut self,
-        index: usize,
         argument: &Ast,
+        at: EvalAt,
         pass: &mut EvalPass<'_>,
-        depth: usize,
-    ) -> Result<Value, FormulaError> {
-        // A cell after the code is a one-cell reference, so its row can be
-        // hidden.
-        let names = self.store.name_scope(self.sheet);
-        let written = if index > 0 && matches!(argument, Ast::Cell(..) | Ast::AbsCell(..)) {
-            range_from_ast(argument, names)
-        } else {
-            argument_range(argument, names)
-        };
-        // A LAMBDA's parameter bound to a range is that range, as in Excel.
-        let reference = written.or_else(|| {
-            super::analysis::lambda::parameter_reference(pass.results.call_frame(), argument)
-        });
-        if let Some(range) = reference {
-            return self.range(range, index > 0, pass, depth + 1);
+    ) -> Result<(), FormulaError> {
+        let reference = self
+            .store
+            .eval_argument(argument, at, pass)
+            .into_reference()?;
+        for &area in reference.areas() {
+            self.range(area, pass, at.depth)?;
         }
-        if has_areas(argument, names) {
-            return self.areas(argument, pass, depth + 1);
-        }
-        self.value(argument, pass, depth)
+        Ok(())
     }
 
-    /// One range, with the checks of the accumulator's range read. With
-    /// `skips`, the rows and nested subtotals that SUBTOTAL leaves out are
-    /// left unread. Returns the first value of the range.
     fn range(
         &mut self,
         range: CellRange,
-        skips: bool,
         pass: &mut EvalPass<'_>,
         depth: usize,
-    ) -> Result<Value, FormulaError> {
+    ) -> Result<(), FormulaError> {
         if depth > FORMULA_RECURSION_LIMIT {
             return Err(FormulaError::Num);
         }
@@ -235,7 +198,7 @@ impl SubtotalReader<'_> {
         let (rows, columns) = view.shape();
         // A product past usize is past the limit too, so saturating is exact.
         let cells = u64::try_from(rows.saturating_mul(columns)).unwrap_or(u64::MAX);
-        if cells > RANGE_CELL_LIMIT || self.cells.saturating_add(cells) > RANGE_CELL_LIMIT {
+        if self.cells.saturating_add(cells) > RANGE_CELL_LIMIT {
             return Err(FormulaError::Num);
         }
         self.cells += cells;
@@ -243,100 +206,14 @@ impl SubtotalReader<'_> {
         let data = &self.store.sheets[range.sheet];
         let skipped = self.skipped;
         let slots = &self.store.formula_slots;
-        let mut hidden = if skips {
-            skipped.hidden_rows(data)
-        } else {
-            HiddenRowCursor::default()
-        };
         let skips_formula = |row: usize, column: usize| {
-            skips && skipped.skips_cell(data, u32_from_usize(row), u32_from_usize(column), slots)
+            skipped.skips_cell(data, u32_from_usize(row), u32_from_usize(column), slots)
         };
-        if self.folding {
-            view.scan_visible(&mut hidden, skips_formula, pass, &mut self.fold)?;
-            return Ok(Value::Blank);
-        }
-        view.scan_visible(&mut hidden, skips_formula, pass, &mut Discard)?;
-        Ok(view.cell(0, 0, pass))
-    }
-
-    /// A union or 3-D reference, area by area, none of it skipped. Returns
-    /// the first value of the first area.
-    fn areas(
-        &mut self,
-        reference: &Ast,
-        pass: &mut EvalPass<'_>,
-        depth: usize,
-    ) -> Result<Value, FormulaError> {
-        let mut first = None;
-        for area in self
-            .store
-            .area_ranges(Func::Subtotal, reference, self.sheet, depth)
-        {
-            let (range, range_depth) = area?;
-            let value = self.range(range, false, pass, range_depth)?;
-            first.get_or_insert(value);
-        }
-        if let Some(value) = first {
-            return Ok(value);
-        }
-
-        // Every sheet of the span is smaller than the range: one blank keeps
-        // the argument.
-        self.count(1)?;
-        Ok(Value::Blank)
-    }
-
-    /// An array or one value.
-    fn value(
-        &mut self,
-        argument: &Ast,
-        pass: &mut EvalPass<'_>,
-        depth: usize,
-    ) -> Result<Value, FormulaError> {
-        if ast_produces_array(argument, pass.shapes(self.store.name_scope(self.sheet))) {
-            if let Some(result) =
-                self.store
-                    .eval_dynamic_array(argument, self.sheet, pass, depth + 1)
-            {
-                let matrix = result?;
-                matrix.validate_copies(2)?;
-                self.fold_array(&matrix.values)?;
-                return Ok(matrix.values.first().map_or(Value::Blank, Clone::clone));
-            }
-        }
-
-        let value = self.store.eval_ast(argument, self.sheet, pass, depth + 1);
-        if let Value::Error(error) = value {
-            return Err(error);
-        }
-        self.count(1)?;
-        if self.folding {
-            self.fold.push(&value, false);
-        }
-        Ok(value)
-    }
-
-    /// Counts and folds the values of an array argument, in order; the
-    /// first error among them is the result.
-    fn fold_array(&mut self, values: &[Value]) -> Result<(), FormulaError> {
-        for value in values {
-            if let Value::Error(error) = value {
-                return Err(*error);
-            }
-            self.count(1)?;
-            if self.folding {
-                self.fold.push(value, true);
-            }
-        }
-        Ok(())
-    }
-
-    /// `cells` more cells, against the accumulator's limit.
-    const fn count(&mut self, cells: u64) -> Result<(), FormulaError> {
-        if self.cells.saturating_add(cells) > RANGE_CELL_LIMIT {
-            return Err(FormulaError::Num);
-        }
-        self.cells += cells;
-        Ok(())
+        view.scan_visible(
+            &mut skipped.hidden_rows(data),
+            skips_formula,
+            pass,
+            &mut self.fold,
+        )
     }
 }

@@ -4,12 +4,11 @@
 //! references (`A1#`), and the shape and spill-budget checks made before
 //! evaluation.
 
-use std::cmp::Ordering;
-
 use rustc_hash::FxHashMap;
 use std::rc::Rc;
 
 use crate::calc::{Ast, Func};
+use crate::convert::usize_from_u32;
 use crate::sheet_handle::SheetHandle;
 use crate::store::names::NameScope;
 use crate::store::CellStore;
@@ -26,13 +25,14 @@ use super::matrix::{
 use super::range_view::{RowReader, ValueRows};
 use super::reference::{is_runtime_reference, RewriteAt, RewriteScope};
 use super::shape::{ArrayShape, Extent};
-use super::value::{bool_from_value, compare_sorted, number_from_value};
+use super::value::{bool_from_value, number_from_value};
 use super::{EvalAt, EvalPass};
 
 mod items;
 mod produces;
-mod sort_keys;
+pub(super) mod sort_keys;
 mod spill_reference;
+mod trim;
 
 use items::{item_hash, items_equal};
 pub(crate) use produces::ast_produces_array;
@@ -42,6 +42,7 @@ pub(crate) use produces::node_shape;
 pub(crate) use produces::produces_array_with;
 pub(super) use produces::static_integer;
 pub(crate) use produces::Shapes;
+use sort_keys::order_by_keys;
 
 fn sequence_shape(arguments: &[Ast]) -> FormulaResult<ArrayShape> {
     if arguments.is_empty() || arguments.len() > 4 {
@@ -193,6 +194,37 @@ fn charge_after_evaluation(error: FormulaError) -> Result<usize, FormulaError> {
     } else {
         Err(error)
     }
+}
+
+/// Refuses a sort whose keys and comparisons would pass the limits of one formula.
+fn check_sort_work(
+    rows: usize,
+    columns: usize,
+    sorts_columns: bool,
+    keys: usize,
+) -> Result<(), FormulaError> {
+    let items = if sorts_columns { columns } else { rows };
+    let extra = size_of::<Option<&Value>>()
+        .checked_mul(keys)
+        .and_then(|key_bytes| key_bytes.checked_add(size_of::<usize>()))
+        .and_then(|item_bytes| item_bytes.checked_mul(items))
+        .ok_or(FormulaError::Num)?;
+    EvalMatrix::validate_shape(rows, columns, 2, extra)?;
+
+    if items < 2 {
+        return Ok(());
+    }
+
+    let rounds = usize::BITS as usize - items.leading_zeros() as usize;
+    let comparisons = items
+        .checked_mul(rounds)
+        .and_then(|per_key| per_key.checked_mul(keys))
+        .ok_or(FormulaError::Num)?;
+    if comparisons > SPILL_MAX_RECOMPUTE_CELLS {
+        return Err(FormulaError::Num);
+    }
+
+    Ok(())
 }
 
 impl CellStore {
@@ -618,17 +650,9 @@ impl CellStore {
             Ast::Func(Func::TrimRange, arguments, _) => {
                 self.eval_trim_range(arguments, sheet, pass, depth + 1)
             }
-            // An array argument lifts SEQUENCE like any function that takes
-            // values; see `lift::value_args`.
-            Ast::Func(Func::Sequence, arguments, _)
-                if !super::lift::lifts(
-                    Func::Sequence,
-                    arguments,
-                    pass.shapes(self.name_scope(sheet)),
-                ) =>
-            {
-                self.eval_sequence(arguments, sheet, pass, depth + 1)
-            }
+            Ast::Func(Func::Sequence, arguments, _) => self
+                .eval_lifted_family(ast, sheet, pass, depth + 1)
+                .unwrap_or_else(|| self.eval_sequence(arguments, sheet, pass, depth + 1)),
             // Out of line; `eval_branches_family` says why.
             Ast::Func(
                 Func::If | Func::IfError | Func::IfNa | Func::Ifs | Func::Switch | Func::Choose,
@@ -763,10 +787,10 @@ impl CellStore {
                 return Err(FormulaError::Loading);
             }
             Ast::Func(func @ Func::Analysis(id), arguments, _) => {
-                let shapes = pass.shapes(self.name_scope(formula_sheet));
-                if super::lift::lifts(*func, arguments, shapes) {
-                    return self.lifted_shape(*func, arguments, formula_sheet, pass);
+                if let Some(shape) = self.lifted_shape(*func, arguments, formula_sheet, pass) {
+                    return shape;
                 }
+                let shapes = pass.shapes(self.name_scope(formula_sheet));
                 let Some(hooks) = super::analysis::array_hooks(*id, arguments, shapes) else {
                     return Err(FormulaError::Value);
                 };
@@ -843,14 +867,10 @@ impl CellStore {
                     cells: source.cells,
                 });
             }
-            Ast::Func(Func::Sequence, arguments, _)
-                if !super::lift::lifts(
-                    Func::Sequence,
-                    arguments,
-                    pass.shapes(self.name_scope(formula_sheet)),
-                ) =>
-            {
-                return sequence_shape(arguments)
+            Ast::Func(Func::Sequence, arguments, _) => {
+                return self
+                    .lifted_shape(Func::Sequence, arguments, formula_sheet, pass)
+                    .unwrap_or_else(|| sequence_shape(arguments));
             }
             Ast::Func(
                 Func::If | Func::IfError | Func::IfNa | Func::Ifs | Func::Switch | Func::Choose,
@@ -888,14 +908,10 @@ impl CellStore {
                 };
                 return ArrayShape::of(output_rows, output_cols);
             }
-            Ast::Func(func, arguments, _)
-                if super::lift::lifts(
-                    *func,
-                    arguments,
-                    pass.shapes(self.name_scope(formula_sheet)),
-                ) =>
-            {
-                return self.lifted_shape(*func, arguments, formula_sheet, pass);
+            Ast::Func(func, arguments, _) => {
+                if let Some(shape) = self.lifted_shape(*func, arguments, formula_sheet, pass) {
+                    return shape;
+                }
             }
             _ => {}
         }
@@ -1081,29 +1097,16 @@ impl CellStore {
             columns: array_cols,
             ..
         } = self.source_shape(&arguments[0], sheet, pass)?;
-        let item_bound = if by_col { array_cols } else { array_rows };
-        // The sort order and each item's key.
-        let extra = item_bound
-            .checked_mul(size_of::<usize>() + size_of::<Option<&Value>>())
-            .ok_or(FormulaError::Num)?;
-        EvalMatrix::validate_shape(array_rows, array_cols, 2, extra)?;
-        let comparisons = if item_bound < 2 {
-            0
-        } else {
-            let log = usize::BITS as usize - item_bound.leading_zeros() as usize;
-            item_bound.checked_mul(log).ok_or(FormulaError::Num)?
-        };
-        if comparisons > SPILL_MAX_RECOMPUTE_CELLS {
-            return Err(FormulaError::Num);
-        }
+        check_sort_work(array_rows, array_cols, by_col, 1)?;
+
         let array = self.eval_rows_arg(&arguments[0], sheet, pass, depth + 1)?;
         array.validate_copies(2)?;
         let (array_rows, array_cols) = array.shape();
         let dimension = if by_col { array_rows } else { array_cols };
         let sort_keys = self.sort_keys(arguments, dimension, EvalAt::new(sheet, depth), pass)?;
+        check_sort_work(array_rows, array_cols, by_col, sort_keys.len())?;
 
         let item_count = if by_col { array_cols } else { array_rows };
-        let mut indices: Vec<usize> = (0..item_count).collect();
         // One lookup per item instead of two per comparison.
         let reader = array.reader();
         let mut key_values = Vec::with_capacity(item_count * sort_keys.len());
@@ -1114,27 +1117,19 @@ impl CellStore {
                 reader.value(row, column).unwrap_or(&Value::Blank)
             }));
         }
-        let item_keys = |item: usize| &key_values[item * sort_keys.len()..];
-        indices.sort_by(|&left, &right| {
-            sort_keys
-                .iter()
-                .zip(item_keys(left).iter().zip(item_keys(right)))
-                .map(|(key, (left_value, right_value))| {
-                    compare_sorted(left_value, right_value, key.is_descending)
-                })
-                .find(|ordering| ordering.is_ne())
-                .unwrap_or(Ordering::Equal)
-        });
+        let descending: Vec<bool> = sort_keys.iter().map(|key| key.is_descending).collect();
+        let order = order_by_keys(&key_values, &descending);
+
         if !by_col {
-            return Ok(array.pick(indices.into_iter()));
+            return Ok(array.pick(order.into_iter().map(usize_from_u32)));
         }
 
         // `ValueRows` picks only rows, so reordered columns are copied.
         let matrix = array.into_matrix();
         let mut values = Vec::with_capacity(matrix.values.len());
         for row in 0..matrix.rows {
-            for &column in &indices {
-                values.push(matrix.values[row * matrix.columns + column].clone());
+            for &column in &order {
+                values.push(matrix.values[row * matrix.columns + usize_from_u32(column)].clone());
             }
         }
         Ok(ValueRows::matrix(EvalMatrix::new(
@@ -1228,81 +1223,7 @@ impl CellStore {
         Ok(EvalMatrix::new(source.columns, source.rows, values))
     }
 
-    /// `TRIMRANGE(range, [trim_rows], [trim_cols])`: the range without its
-    /// leading and trailing blank rows and columns. Each trim argument is 0
-    /// (none), 1 (leading), 2 (trailing) or 3 (both, the default). A range
-    /// with no value left is `#REF!`, as in Excel.
-    #[inline(never)]
-    fn eval_trim_range(
-        &self,
-        arguments: &[Ast],
-        sheet: SheetHandle,
-        pass: &mut EvalPass<'_>,
-        depth: usize,
-    ) -> Result<EvalMatrix, FormulaError> {
-        super::branches::check_stack(pass)?;
-        if !(1..=3).contains(&arguments.len()) {
-            return Err(FormulaError::Value);
-        }
-
-        let source = self.eval_array_matrix_arg(&arguments[0], sheet, pass, depth + 1)?;
-        let trim_rows = self.trim_mode(optional_ast(arguments, 1), sheet, pass, depth)?;
-        let trim_cols = self.trim_mode(optional_ast(arguments, 2), sheet, pass, depth)?;
-        let filled = |row: usize, column: usize| {
-            !matches!(source.get(row, column), Some(Value::Blank) | None)
-        };
-        let filled_rows: Vec<usize> = (0..source.rows)
-            .filter(|&row| (0..source.columns).any(|column| filled(row, column)))
-            .collect();
-        let filled_cols: Vec<usize> = (0..source.columns)
-            .filter(|&column| (0..source.rows).any(|row| filled(row, column)))
-            .collect();
-        let (Some(&first_row), Some(&last_row)) = (filled_rows.first(), filled_rows.last()) else {
-            return Err(FormulaError::Ref);
-        };
-        let (Some(&first_col), Some(&last_col)) = (filled_cols.first(), filled_cols.last()) else {
-            return Err(FormulaError::Ref);
-        };
-        let rows = trimmed_span(source.rows, first_row, last_row, trim_rows);
-        let columns = trimmed_span(source.columns, first_col, last_col, trim_cols);
-        let mut values = Vec::new();
-
-        values.try_reserve_exact((rows.end - rows.start) * (columns.end - columns.start))?;
-
-        for row in rows.clone() {
-            for column in columns.clone() {
-                values.push(source.get(row, column).cloned().unwrap_or(Value::Blank));
-            }
-        }
-
-        Ok(EvalMatrix::new(
-            rows.end - rows.start,
-            columns.end - columns.start,
-            values,
-        ))
-    }
-
-    /// A TRIMRANGE trim argument, truncated to a whole number. `#VALUE!` outside 0 to 3.
-    fn trim_mode(
-        &self,
-        mode_arg: Option<&Ast>,
-        sheet: SheetHandle,
-        pass: &mut EvalPass<'_>,
-        depth: usize,
-    ) -> Result<u8, FormulaError> {
-        let Some(argument) = mode_arg else {
-            return Ok(TRIM_BOTH);
-        };
-        let mode = number_from_value(&self.eval_ast(argument, sheet, pass, depth + 1))?.trunc();
-
-        if !(0.0..=f64::from(TRIM_BOTH)).contains(&mode) {
-            return Err(FormulaError::Value);
-        }
-
-        Ok(mode as u8)
-    }
-
-    fn eval_sequence(
+    pub(super) fn eval_sequence(
         &self,
         arguments: &[Ast],
         sheet: SheetHandle,
@@ -1540,32 +1461,6 @@ fn runtime_reference_bound(
         }
         estimate => estimate,
     }
-}
-
-/// TRIMRANGE trim mode bits; [`CellStore::eval_trim_range`] gives the modes.
-const TRIM_LEADING: u8 = 1;
-const TRIM_TRAILING: u8 = 2;
-const TRIM_BOTH: u8 = TRIM_LEADING | TRIM_TRAILING;
-
-/// The rows or columns that TRIMRANGE keeps, as a range of indexes.
-const fn trimmed_span(
-    length: usize,
-    first_filled: usize,
-    last_filled: usize,
-    mode: u8,
-) -> std::ops::Range<usize> {
-    let start = if mode & TRIM_LEADING != 0 {
-        first_filled
-    } else {
-        0
-    };
-    let end = if mode & TRIM_TRAILING != 0 {
-        last_filled + 1
-    } else {
-        length
-    };
-
-    start..end
 }
 
 #[cfg(test)]

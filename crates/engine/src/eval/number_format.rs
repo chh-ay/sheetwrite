@@ -13,7 +13,9 @@ use crate::float_text::rounded_digits;
 use crate::types::FormulaError;
 
 mod accepted;
+mod section_choice;
 pub(super) use accepted::is_malformed;
+use section_choice::{section_for, Choice};
 
 /// Significant decimal digits that Excel keeps for a number.
 const SIGNIFICANT_DIGITS: u32 = 15;
@@ -225,8 +227,13 @@ pub(super) fn significant_bounds(magnitude: f64) -> (f64, f64) {
     if magnitude == 0.0 {
         return (0.0, 0.0);
     }
+
     let rounded = rounded_digits(magnitude, SIGNIFICANT_DIGITS);
     let center = significant(magnitude);
+    if center.is_infinite() {
+        return (magnitude, f64::MAX);
+    }
+
     // Just below a power of ten the last digit is worth a tenth.
     let half_above = 0.5 * 10.0f64.powi(rounded.exponent - 14);
     let half_below = if rounded.digits == 1 {
@@ -520,6 +527,7 @@ fn parse_section(code: &str) -> Option<Section<'_>> {
                 if super::date::is_elapsed_unit(inside) {
                     return None;
                 }
+
                 let symbol = bracket_symbol(inside);
                 if symbol.is_empty() {
                     continue;
@@ -625,8 +633,10 @@ fn format_number_shown(
     code: &str,
     shown: Shown<'_>,
 ) -> Result<Option<String>, FormulaError> {
-    let Some((part, value)) = section_for(number, code) else {
-        return Ok(Some(shown_general(number, shown)));
+    let (part, value) = match section_for(number, code) {
+        Choice::Section(part, value) => (part, value),
+        Choice::General => return Ok(Some(shown_general(number, shown))),
+        Choice::Nothing => return Err(FormulaError::Value),
     };
     if let Some(fraction) = Fraction::parse(part) {
         return Ok(Some(fraction.render(value, shown.group())));
@@ -645,13 +655,23 @@ pub(super) fn format_text(text: &str, code: &str) -> String {
     if (count < MAX_SECTIONS && !shows_text) || section.eq_ignore_ascii_case("General") {
         return text.into();
     }
+
     let mut shown = String::with_capacity(section.len() + text.len());
     let mut chars = section.chars();
     while let Some(ch) = chars.next() {
         match ch {
             '@' => shown.push_str(text),
-            '"' => shown.extend(chars.by_ref().take_while(|&next| next != '"')),
-            '\\' => shown.extend(chars.next()),
+            '"' => {
+                let quoted = chars.as_str();
+                let end = quoted.find('"').unwrap_or(quoted.len());
+                shown.push_str(&quoted[..end]);
+                chars = quoted.get(end + 1..).unwrap_or_default().chars();
+            }
+            '\\' => {
+                if let Some(next) = chars.next() {
+                    shown.push(next);
+                }
+            }
             '_' => {
                 chars.next();
                 shown.push(' ');
@@ -660,7 +680,7 @@ pub(super) fn format_text(text: &str, code: &str) -> String {
                 chars.next();
             }
             '[' => {
-                chars.by_ref().find(|&next| next == ']');
+                chars.any(|next| next == ']');
             }
             _ => shown.push(ch),
         }
@@ -676,8 +696,10 @@ const GENERAL_WIDTH: usize = 11;
 /// Excel cannot show as `#`, which fills the cell.
 pub(super) fn cell_number_text(number: f64, code: &str, shown: Shown<'_>) -> String {
     let general = || shown_general(number, shown);
-    let Some((part, value)) = section_for(number, code) else {
-        return general();
+    let (part, value) = match section_for(number, code) {
+        Choice::Section(part, value) => (part, value),
+        Choice::General => return general(),
+        Choice::Nothing => return "#".into(),
     };
     if let Some(fraction) = Fraction::parse(part) {
         return fraction.render(value, shown.group());
@@ -691,10 +713,38 @@ pub(super) fn cell_number_text(number: f64, code: &str, shown: Shown<'_>) -> Str
     render(&section, value, shown).unwrap_or_default()
 }
 
-/// TEXT, too, shows General as a standard-width cell does.
+/// TEXT shows General as a standard-width cell does, small numbers apart.
 fn shown_general(number: f64, shown: Shown<'_>) -> String {
-    let text = cell_general_text(number, GENERAL_WIDTH).unwrap_or_default();
+    let small = if shown.is_for_cell() {
+        None
+    } else {
+        exact_small_text(number)
+    };
+    let text = small
+        .or_else(|| cell_general_text(number, GENERAL_WIDTH))
+        .unwrap_or_default();
+
     text.replacen('.', shown.decimal(), 1)
+}
+
+/// A number below 0.0001 in full, when all its digits fit the standard width:
+/// TEXT writes `0.000015`, where a cell shows `1.5E-05`.
+fn exact_small_text(number: f64) -> Option<String> {
+    const LARGEST_POINT: i32 = -4;
+    let decimal = Decimal::of(number);
+    let is_small = (-(GENERAL_WIDTH as i32)..=LARGEST_POINT).contains(&decimal.point);
+    if decimal.is_zero() || !is_small {
+        return None;
+    }
+
+    let mut text = String::new();
+    push_plain(&decimal, &mut text);
+    let fits = text.len() <= GENERAL_WIDTH;
+    if decimal.negative {
+        text.insert(0, '-');
+    }
+
+    fits.then_some(text)
 }
 
 /// A number as Excel's General format shows it in a cell `width` characters
@@ -749,166 +799,6 @@ fn general_scientific(decimal: &Decimal, width: usize) -> Option<String> {
             );
             (text.len() <= width).then_some(text)
         })
-}
-
-/// The section of `code` that shows `number`, and the value it shows;
-/// `None` for the Text format, `@` alone, which shows a number as General
-/// would.
-fn section_for(number: f64, code: &str) -> Option<(&str, f64)> {
-    let (all_parts, mut count) = sections(code);
-    // A last section that holds `@` is the text section, which numbers skip.
-    // `contains` is a fast byte search; most codes have no `@`.
-    if count < MAX_SECTIONS && code.contains('@') && has_text_placeholder(all_parts[count - 1]) {
-        if count == 1 {
-            return None;
-        }
-        count -= 1;
-    }
-    let parts = &all_parts[..count];
-    // `contains` is a fast byte search; most codes have no brackets.
-    let conditional = if code.contains('[') {
-        conditional_section(parts, number)
-    } else {
-        None
-    };
-    Some(conditional.unwrap_or_else(|| match (parts.len(), number) {
-        (1, _) => (parts[0], number),
-        (_, value) if value < 0.0 => (parts[1], number.abs()),
-        (2.., value) if value == 0.0 && parts.len() >= 3 => (parts[2], number),
-        _ => (parts[0], number),
-    }))
-}
-
-/// The section that a code with a condition, such as `[>=100]`, chooses
-/// for `number`, and the value it shows; `None` when no section has a
-/// condition. Of the first two sections, the first whose condition `number`
-/// meets wins. Otherwise the third wins when both have conditions, the
-/// second when only the first has one, and the first when it has none or no
-/// other section exists. A section that only negative numbers meet shows the
-/// magnitude, as the negative section does; the others keep the sign. The
-/// first section does this only when more sections follow. The grid's
-/// formatter chooses the same way.
-fn conditional_section<'a>(parts: &[&'a str], number: f64) -> Option<(&'a str, f64)> {
-    if !parts.iter().any(|part| section_condition(part).is_some()) {
-        return None;
-    }
-    let first_part = *parts.first()?;
-    let first = section_condition(first_part);
-    let second_part = parts.get(1).copied();
-    let second = second_part.and_then(section_condition);
-    if let Some(condition) = first.filter(|condition| condition.meets(number)) {
-        let negative = parts.len() > 1 && condition.only_negative();
-        return Some((first_part, if negative { -number } else { number }));
-    }
-    if let (Some(part), Some(condition)) = (second_part, second) {
-        if condition.meets(number) {
-            return Some((
-                part,
-                if condition.only_negative() {
-                    -number
-                } else {
-                    number
-                },
-            ));
-        }
-    }
-    let part = match (first, second) {
-        (Some(_), Some(_)) => parts.get(2).copied().unwrap_or(first_part),
-        (Some(_), None) => second_part.unwrap_or(first_part),
-        (None, _) => first_part,
-    };
-    Some((part, number))
-}
-
-/// A comparison in a section's brackets, such as `[<=100]`.
-#[derive(Clone, Copy)]
-struct Condition {
-    operator: Comparison,
-    operand: f64,
-}
-
-#[derive(Clone, Copy)]
-enum Comparison {
-    Less,
-    LessOrEqual,
-    Greater,
-    GreaterOrEqual,
-    Equal,
-    NotEqual,
-}
-
-impl Condition {
-    /// Reads the text inside the brackets: an operator, optional spaces and
-    /// a decimal number, such as `>=100` or `<-2.5`.
-    fn parse(content: &str) -> Option<Self> {
-        const OPERATORS: [(&str, Comparison); 6] = [
-            ("<=", Comparison::LessOrEqual),
-            (">=", Comparison::GreaterOrEqual),
-            ("<>", Comparison::NotEqual),
-            ("<", Comparison::Less),
-            (">", Comparison::Greater),
-            ("=", Comparison::Equal),
-        ];
-        let (operator, rest) = OPERATORS.iter().find_map(|&(text, operator)| {
-            content.strip_prefix(text).map(|rest| (operator, rest))
-        })?;
-        let number = rest.trim_start();
-        let is_decimal = !number.starts_with('+')
-            && number.bytes().all(|byte| {
-                byte.is_ascii_digit() || matches!(byte, b'.' | b'-' | b'+' | b'e' | b'E')
-            });
-        let operand = number.parse().ok().filter(|_| is_decimal)?;
-        Some(Self { operator, operand })
-    }
-
-    fn meets(self, value: f64) -> bool {
-        match self.operator {
-            Comparison::Less => value < self.operand,
-            Comparison::LessOrEqual => value <= self.operand,
-            Comparison::Greater => value > self.operand,
-            Comparison::GreaterOrEqual => value >= self.operand,
-            Comparison::Equal => value == self.operand,
-            Comparison::NotEqual => value != self.operand,
-        }
-    }
-
-    fn only_negative(self) -> bool {
-        match self.operator {
-            Comparison::Less => self.operand <= 0.0,
-            Comparison::LessOrEqual | Comparison::Equal => self.operand < 0.0,
-            Comparison::Greater | Comparison::GreaterOrEqual | Comparison::NotEqual => false,
-        }
-    }
-}
-
-/// The first condition among the brackets of `section`; colors and other
-/// brackets are skipped.
-fn section_condition(section: &str) -> Option<Condition> {
-    let mut rest = section;
-    loop {
-        let inside = &rest[bracket_start(rest)? + 1..];
-        let close = inside.find(']')?;
-        if let Some(condition) = Condition::parse(&inside[..close]) {
-            return Some(condition);
-        }
-        rest = &inside[close + 1..];
-    }
-}
-
-/// Where the first `[` outside quotes and escapes is.
-fn bracket_start(section: &str) -> Option<usize> {
-    let mut quoted = false;
-    let mut escaped = false;
-    section.char_indices().find_map(|(index, ch)| {
-        let open = !quoted && !escaped && ch == '[';
-        match ch {
-            _ if escaped => escaped = false,
-            '\\' if !quoted => escaped = true,
-            '"' => quoted = !quoted,
-            _ => {}
-        }
-        open.then_some(index)
-    })
 }
 
 /// Whether a section holds `@`, the text placeholder, outside quotes and escapes.
@@ -1101,6 +991,21 @@ struct Digits<'a> {
 }
 
 /// An integer digit, or the locale's group separator for [`grouped`]'s `,`.
+/// `.0` has no place for whole digits and writes them all the same.
+const fn unplaced_integer<'a>(integer: &'a [u8], layout: &Layout) -> &'a [u8] {
+    if layout.integer_placeholders == 0 {
+        integer
+    } else {
+        &[]
+    }
+}
+
+fn push_integer(integer: &[u8], group: &str, text: &mut String) {
+    for &byte in integer {
+        push_integer_byte(byte, group, text);
+    }
+}
+
 fn push_integer_byte(byte: u8, group: &str, text: &mut String) {
     if byte == b',' {
         text.push_str(group);
@@ -1120,6 +1025,7 @@ fn write_tokens(section: &Section<'_>, layout: &Layout, digits: &Digits<'_>, tex
     let mut integer_slot = 0usize;
     let mut fraction_slot = 0usize;
     let mut exponent_written = false;
+    let mut unplaced = unplaced_integer(integer, layout);
     let mut after_point = false;
     let mut in_exponent = false;
 
@@ -1143,9 +1049,7 @@ fn write_tokens(section: &Section<'_>, layout: &Layout, digits: &Digits<'_>, tex
             }
             Token::Digit(placeholder) => {
                 if integer_slot == 0 {
-                    integer[..overflow]
-                        .iter()
-                        .for_each(|&byte| push_integer_byte(byte, digits.group, text));
+                    push_integer(&integer[..overflow], digits.group, text);
                 }
                 if integer_slot >= missing {
                     push_integer_byte(
@@ -1162,6 +1066,7 @@ fn write_tokens(section: &Section<'_>, layout: &Layout, digits: &Digits<'_>, tex
                 integer_slot += 1;
             }
             Token::Point => {
+                push_integer(std::mem::take(&mut unplaced), digits.group, text);
                 after_point = true;
                 if !fraction.is_empty() || layout.fraction_digits > 0 {
                     text.push_str(digits.decimal);

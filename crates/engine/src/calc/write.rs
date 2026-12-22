@@ -26,8 +26,8 @@ pub(crate) fn excel_quotes_sheet_name(name: &str) -> bool {
         .and_then(|rest| rest.split_once(']'))
         .unwrap_or(("", name));
     let is_plain = |ch: char| ch.is_alphanumeric() || matches!(ch, '_' | '\\' | '.' | '?');
-    !book.chars().all(is_plain)
-        || !sheet.chars().all(is_plain)
+    let has_only_plain = [book, sheet].iter().all(|part| part.chars().all(is_plain));
+    !has_only_plain
         || sheet.starts_with(|first: char| first.is_ascii_digit() || matches!(first, '.' | '?'))
         || sheet.eq_ignore_ascii_case("TRUE")
         || sheet.eq_ignore_ascii_case("FALSE")
@@ -42,6 +42,7 @@ fn starts_like_r1c1(name: &str) -> bool {
         if digits == 0 {
             return None;
         }
+
         let has_fraction = text[digits..]
             .strip_prefix('.')
             .is_some_and(|rest| rest.starts_with(|next: char| next.is_ascii_digit()));
@@ -144,7 +145,7 @@ pub(crate) fn write_ast_with_names(ast: &Ast, out: &mut String, names: &WrittenN
         Ast::Num(value) => out.push_str(NumberText::of(*value).as_str()),
         Ast::Str(value) => write_text(value, out),
         Ast::Bool(value) => out.push_str(if *value { "TRUE" } else { "FALSE" }),
-        Ast::Error(error) => out.push_str(error.sentinel()),
+        Ast::Error(error) => out.push_str(error.shown_text()),
         Ast::Name(name) | Ast::LetName { name, .. } | Ast::Parameter { name, .. } => {
             out.push_str(name)
         }
@@ -363,7 +364,7 @@ fn write_array_literal(array: &ArrayLiteral, out: &mut String) {
             Value::Number(number) => out.push_str(NumberText::of(*number).as_str()),
             Value::Text(text) => write_text(text, out),
             Value::Bool(flag) => out.push_str(if *flag { "TRUE" } else { "FALSE" }),
-            Value::Error(error) => out.push_str(error.sentinel()),
+            Value::Error(error) => out.push_str(error.shown_text()),
             Value::Blank => {}
         }
     }

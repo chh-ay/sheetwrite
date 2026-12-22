@@ -152,7 +152,7 @@ function reference_guards(
     const addresses = [...offsets]
       .sort((left, right) => left - right)
       .map((offset) => ({ row: Math.floor(offset / width), col: offset % width }));
-    const cells = engine.captureCells(sheet.id, addresses);
+    const cells = engine.captureCells(sheet.id, addresses, []);
 
     addresses.forEach((address, index) => {
       const cell = cells[index];

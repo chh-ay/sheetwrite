@@ -346,10 +346,7 @@ export function runSharedAdapterLifecycleContract(adapter: string, mount: MountA
       const events: string[] = [];
       const exported = Promise.withResolvers<void>();
       const workbook = makeConformanceWorkbook();
-      const locked = { sheet: "lifecycle", row: 0, col: 0 };
-      present(workbook.sheets[0], "sheet").protectedRanges = [
-        { id: "locked", range: { sheet: "lifecycle", start: locked, end: locked } },
-      ];
+      const unloaded = { sheet: "lifecycle", row: 0, col: 0 };
       let requests = 0;
       // A synchronous throw from the first request must still reach the mounted adapter.
       const datasource: DataSource = {
@@ -381,7 +378,7 @@ export function runSharedAdapterLifecycleContract(adapter: string, mount: MountA
       });
       try {
         const value = { kind: "literal" as const, value: "rejected" };
-        grid.applyTransaction({ patches: [{ op: "set", addr: locked, value }] });
+        grid.applyTransaction({ patches: [{ op: "set", addr: unloaded, value }] });
         grid.actions.exportXlsx();
         await exported.promise;
         await waitFor(() => events.length === 4);
@@ -393,7 +390,7 @@ export function runSharedAdapterLifecycleContract(adapter: string, mount: MountA
         "datasource datasource-request-failed",
         "export export-failed",
         "fallback worker",
-        "mutation protection",
+        "mutation incomplete-data",
       ]);
       await mounted.unmount();
     });

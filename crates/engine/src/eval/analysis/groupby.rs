@@ -2,6 +2,7 @@ use rustc_hash::FxHashMap;
 use std::cmp::Ordering;
 
 use super::super::calc_reason::CalcReason;
+use super::super::lift::ValueArgs;
 use super::super::matrix::{optional_ast, EvalMatrix, SPILL_MAX_BYTES, SPILL_MAX_RECOMPUTE_CELLS};
 use super::super::shape::{ArrayShape, Extent};
 use super::super::value::{bool_from_value, compare_sorted, number_from_value, text_from_value};
@@ -24,6 +25,16 @@ family_functions! {
     PERCENTOF,
     PIVOTBY,
 }
+
+/// The sort order can list several fields, so it isn't one value.
+pub(super) const fn value_args(function: Function) -> ValueArgs {
+    match function {
+        Function::GROUPBY => ValueArgs::at(&[3, 4, 7]),
+        Function::PIVOTBY => ValueArgs::at(&[4, 5, 7]),
+        Function::PERCENTOF => ValueArgs::NONE,
+    }
+}
+
 const AGGREGATORS: &[&str] = &[
     "ARRAYTOTEXT",
     "AVERAGE",
@@ -195,6 +206,7 @@ fn key_or_error(value: &Value) -> Result<KeyPart, FormulaError> {
     if let Value::Error(error) = value {
         return Ok(KeyPart::Error(*error));
     }
+
     key_part(value)
 }
 
@@ -385,6 +397,7 @@ impl Axis {
             &aggregates[right_ancestor][column],
             *code < 0,
         );
+
         value_order.is_ne().then_some(value_order)
     }
 
@@ -575,7 +588,7 @@ impl Aggregator {
                 rows: column_values.len(),
                 columns: 1,
                 values: column_values,
-                reference: None,
+                source: None,
             }
         };
         context.charge(rows.len() + if self.arity == 2 { total_rows.len() } else { 0 })?;

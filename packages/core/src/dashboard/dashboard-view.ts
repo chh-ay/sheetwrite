@@ -4,7 +4,7 @@
 // then arrow keys). Each drop or arrow step is one `setDashboardItem`, so it
 // is one undo step. This module loads as its own chunk.
 
-import { LOADING_VALUE } from "../canvas-paint.js";
+import { LOADING_VALUE } from "../cell-error.js";
 import { cellScalarToText } from "../cell-input.js";
 import { createChartRenderer } from "../chart-backend.js";
 import { setPivotChartViews } from "../charts-live.js";

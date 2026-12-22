@@ -320,7 +320,7 @@ fn format_text(values: &FuncAccumulator) -> Value {
     let Some(value) = values.arg_value(0) else {
         return Value::Error(FormulaError::Value);
     };
-    let format = match text_arg(values, 1, None) {
+    let format = match text_arg(values, 1, Some("")) {
         Ok(format) => format,
         Err(error) => return Value::Error(error),
     };
@@ -722,6 +722,7 @@ fn typed_number(text: &str, decimal: char, group: Option<char>) -> Result<f64, F
     if group.is_some_and(|separator| fraction.contains(separator)) {
         return Err(FormulaError::Value);
     }
+
     let mut written: String = whole
         .chars()
         .filter(|&ch| !ch.is_whitespace() && Some(ch) != group)
@@ -730,6 +731,7 @@ fn typed_number(text: &str, decimal: char, group: Option<char>) -> Result<f64, F
         written.push('.');
         written.extend(fraction.chars().filter(|ch| !ch.is_whitespace()));
     }
+
     read_number(&written).ok_or(FormulaError::Value)
 }
 

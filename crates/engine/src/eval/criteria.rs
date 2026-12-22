@@ -5,13 +5,13 @@ use std::rc::Rc;
 
 use crate::calc::{Ast, CmpOp, Func, SHEET_COLS, SHEET_ROWS};
 use crate::cells::RawCells;
-use crate::convert::excel_decimal;
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{
     CellRange, EvalResult, FormulaError, Value, FORMULA_RECURSION_LIMIT, KIND_NUMBER,
 };
 
+use super::info::{error_from_text, error_number};
 use super::matrix::{range_from_ast, EvalMatrix};
 use super::range_criteria::{CriteriaFold, CriteriaRead};
 use super::range_reader::RangeReader;
@@ -20,7 +20,7 @@ use super::wildcard::Wildcard;
 use super::{EvalAt, EvalPass};
 
 #[derive(Debug)]
-pub(super) enum Operand {
+pub(super) enum CriterionOperand {
     Number(NumberBand),
     /// Empty text also matches an empty cell.
     Text(Rc<str>),
@@ -39,7 +39,7 @@ pub(super) enum Operand {
 #[derive(Debug)]
 pub(crate) struct Criterion {
     op: CmpOp,
-    operand: Operand,
+    operand: CriterionOperand,
 }
 
 impl Criterion {
@@ -56,13 +56,13 @@ impl Criterion {
     pub(crate) fn parse(value: Value) -> Result<Self, FormulaError> {
         let operand = match value {
             Value::Text(text) => return Self::parse_text(&text),
-            Value::Number(number) => Operand::Number(NumberBand::around(number)),
-            Value::Bool(flag) => Operand::Bool(flag),
-            Value::Blank => Operand::Number(NumberBand::around(0.0)),
+            Value::Number(number) => CriterionOperand::Number(NumberBand::around(number)),
+            Value::Bool(flag) => CriterionOperand::Bool(flag),
+            Value::Blank => CriterionOperand::Number(NumberBand::around(0.0)),
             Value::Error(
                 error @ (FormulaError::Loading | FormulaError::Busy | FormulaError::Circular),
             ) => return Err(error),
-            Value::Error(error) => Operand::Error(error),
+            Value::Error(error) => CriterionOperand::Error(error),
         };
         Ok(Self {
             op: CmpOp::Eq,
@@ -78,19 +78,21 @@ impl Criterion {
         let written = operand.trim();
         let criterion = Self::of_operand(op_text, written)?;
         let typed = match criterion.operand {
-            Operand::Nothing => None,
-            Operand::Pattern(_) => return Ok(criterion),
+            CriterionOperand::Nothing => None,
+            CriterionOperand::Pattern(_) => return Ok(criterion),
             _ if criterion.op != CmpOp::Eq => return Ok(criterion),
             // A date or a percentage is only its text here.
-            Operand::Number(_) if excel_decimal(written).is_none() => None,
-            typed @ (Operand::Number(_) | Operand::Bool(_) | Operand::Error(_)) => {
-                Some(Box::new(typed))
+            CriterionOperand::Number(_) if sheetwrite_base::excel_decimal(written).is_none() => {
+                None
             }
-            Operand::Text(_) | Operand::Shown { .. } => None,
+            typed @ (CriterionOperand::Number(_)
+            | CriterionOperand::Bool(_)
+            | CriterionOperand::Error(_)) => Some(Box::new(typed)),
+            CriterionOperand::Text(_) | CriterionOperand::Shown { .. } => None,
         };
         Ok(Self {
             op: criterion.op,
-            operand: Operand::Shown {
+            operand: CriterionOperand::Shown {
                 written: written.into(),
                 typed,
             },
@@ -105,18 +107,18 @@ impl Criterion {
     fn of_operand(written_op: Option<CmpOp>, written: &str) -> Result<Self, FormulaError> {
         let op = written_op.unwrap_or(CmpOp::Eq);
         let operand = if written.is_empty() && written_op.is_some() {
-            Operand::Nothing
+            CriterionOperand::Nothing
         } else if let Some(typed) = typed_operand(written) {
             typed
         } else if matches!(op, CmpOp::Eq | CmpOp::Ne) {
             let pattern = Wildcard::parse(written)?;
             if pattern.has_wildcards() {
-                Operand::Pattern(pattern)
+                CriterionOperand::Pattern(pattern)
             } else {
-                Operand::Text(written.into())
+                CriterionOperand::Text(written.into())
             }
         } else {
-            Operand::Text(written.into())
+            CriterionOperand::Text(written.into())
         };
         Ok(Self { op, operand })
     }
@@ -126,11 +128,11 @@ impl Criterion {
             (Value::Number(number), _) => self.matches_number(*number),
             (Value::Text(text), _) => self.matches_text(text),
             (Value::Blank, _) => self.matches_blank(),
-            (Value::Bool(flag), Operand::Bool(operand)) => {
+            (Value::Bool(flag), CriterionOperand::Bool(operand)) => {
                 ordering_matches(flag.cmp(operand), self.op)
             }
-            (Value::Error(error), Operand::Error(operand)) => {
-                let ordering = error.excel_number().cmp(&operand.excel_number());
+            (Value::Error(error), CriterionOperand::Error(operand)) => {
+                let ordering = error_number(*error).cmp(&error_number(*operand));
                 ordering_matches(ordering, self.op)
             }
             (Value::Bool(_) | Value::Error(_), _) => self.matches_other_type(),
@@ -139,12 +141,16 @@ impl Criterion {
 
     fn matches_blank(&self) -> bool {
         let is_empty_operand = match &self.operand {
-            Operand::Nothing => true,
-            Operand::Text(written) | Operand::Shown { written, .. } => written.is_empty(),
-            Operand::Number(_) | Operand::Pattern(_) | Operand::Bool(_) | Operand::Error(_) => {
-                false
+            CriterionOperand::Nothing => true,
+            CriterionOperand::Text(written) | CriterionOperand::Shown { written, .. } => {
+                written.is_empty()
             }
+            CriterionOperand::Number(_)
+            | CriterionOperand::Pattern(_)
+            | CriterionOperand::Bool(_)
+            | CriterionOperand::Error(_) => false,
         };
+
         if is_empty_operand {
             self.op == CmpOp::Eq
         } else {
@@ -152,8 +158,8 @@ impl Criterion {
         }
     }
 
-    fn typed_operand(&self) -> &Operand {
-        if let Operand::Shown {
+    fn typed_operand(&self) -> &CriterionOperand {
+        if let CriterionOperand::Shown {
             typed: Some(typed), ..
         } = &self.operand
         {
@@ -168,20 +174,20 @@ impl Criterion {
     }
 
     /// `None` when every finite number gets the same answer.
-    pub(super) const fn number_comparison(&self) -> Option<(CmpOp, NumberBand)> {
-        match self.operand {
-            Operand::Number(band) => Some((self.op, band)),
-            Operand::Text(_)
-            | Operand::Pattern(_)
-            | Operand::Bool(_)
-            | Operand::Error(_)
-            | Operand::Nothing
-            | Operand::Shown { .. } => None,
+    pub(super) fn number_comparison(&self) -> Option<(CmpOp, NumberBand)> {
+        match self.typed_operand() {
+            CriterionOperand::Number(band) => Some((self.op, *band)),
+            CriterionOperand::Text(_)
+            | CriterionOperand::Pattern(_)
+            | CriterionOperand::Bool(_)
+            | CriterionOperand::Error(_)
+            | CriterionOperand::Nothing
+            | CriterionOperand::Shown { .. } => None,
         }
     }
 
     pub(crate) fn matches_number(&self, number: f64) -> bool {
-        if let Operand::Number(band) = self.typed_operand() {
+        if let CriterionOperand::Number(band) = self.typed_operand() {
             ordering_matches(band.compare(number), self.op)
         } else {
             self.matches_other_type()
@@ -191,20 +197,21 @@ impl Criterion {
     pub(crate) fn matches_text(&self, text: &str) -> bool {
         match &self.operand {
             // `<>10` keeps the text "10", and `>9` skips it.
-            Operand::Number(band) if self.op == CmpOp::Eq => {
+            CriterionOperand::Number(band) if self.op == CmpOp::Eq => {
                 criteria_number(text).is_some_and(|number| band.compare(number).is_eq())
             }
-            Operand::Pattern(pattern) => pattern.matches(text) == (self.op == CmpOp::Eq),
-            Operand::Text(operand) => {
+            CriterionOperand::Pattern(pattern) => pattern.matches(text) == (self.op == CmpOp::Eq),
+            CriterionOperand::Text(operand) => {
                 ordering_matches(compare_text_case_insensitive(text, operand), self.op)
             }
-            Operand::Shown { written, .. } => {
+            CriterionOperand::Shown { written, .. } => {
                 let ordering = compare_text_case_insensitive(text.trim(), written);
                 ordering_matches(ordering, self.op)
             }
-            Operand::Number(_) | Operand::Bool(_) | Operand::Error(_) | Operand::Nothing => {
-                self.matches_other_type()
-            }
+            CriterionOperand::Number(_)
+            | CriterionOperand::Bool(_)
+            | CriterionOperand::Error(_)
+            | CriterionOperand::Nothing => self.matches_other_type(),
         }
     }
 
@@ -251,17 +258,19 @@ fn split_operator(raw: &str) -> (Option<CmpOp>, &str) {
     }
 }
 
-pub(super) fn typed_operand(written: &str) -> Option<Operand> {
+pub(super) fn typed_operand(written: &str) -> Option<CriterionOperand> {
     if written.eq_ignore_ascii_case("TRUE") {
-        return Some(Operand::Bool(true));
+        return Some(CriterionOperand::Bool(true));
     }
+
     if written.eq_ignore_ascii_case("FALSE") {
-        return Some(Operand::Bool(false));
+        return Some(CriterionOperand::Bool(false));
     }
+
     if let Some(number) = criteria_number(written) {
-        return Some(Operand::Number(NumberBand::around(number)));
+        return Some(CriterionOperand::Number(NumberBand::around(number)));
     }
-    FormulaError::from_sentinel(written).map(Operand::Error)
+    error_from_text(written).map(CriterionOperand::Error)
 }
 
 /// Every form of a number has a digit, so most text skips the reader.

@@ -107,6 +107,34 @@ Full-sheet queries and exports report incomplete data until all required pages a
 
 Before its rows arrive, a cell shows a static placeholder bar in both storage modes, and the grid emits `loading-change` while the rows it shows wait on `getRows`. [Loading states and skeletons](/docs/frameworks/lifecycle/#loading-states-and-skeletons) shows how unloaded cells look and read, how to size the host and show a skeleton before the grid mounts, and how to follow load state.
 
+## Editing cells that are still loading
+
+The grid does not change a cell before its rows arrive: undo could not put back a value it never read, and your server would receive a blank instead. Typing, pasting, filling, clearing, formatting, merging, moving and sorting over such a cell change nothing. The grid says why beside the active cell, or in a notice when the cells are elsewhere. Copying cells that are still loading is refused the same way.
+
+`grid.applyTransaction` returns `status: "rejected"` with an issue of kind `incomplete-data`. Its `ranges` name the cells to wait for, at most 64 ranges. Load them, then apply the same transaction again:
+
+```ts prelude="core" partial="requires a mounted grid with a datasource" title="Wait for the cells an edit needs"
+import type { DocumentOp, Range } from "@sheetwrite/core";
+
+async function applyOnceLoaded(
+  patches: DocumentOp[],
+  load: (ranges: Range[]) => Promise<void>,
+) {
+  const result = grid.applyTransaction({ patches });
+  if (result.status !== "rejected") return result;
+  const missing = result.issues.flatMap((issue) =>
+    issue.kind === "incomplete-data" ? issue.ranges : [],
+  );
+  if (missing.length === 0) return result;
+  await load(missing);
+  return grid.applyTransaction({ patches });
+}
+```
+
+- Rows, columns and sheets that the user adds are blank and can be edited at once.
+- Deleting a sheet with cells that are still loading is allowed. As in Excel, it cannot be undone, and it clears the undo history. Delete in the sheet tab menu says so and asks first; `grid.removeSheet` does not ask.
+- `store.applyTransaction` has no undo, so it still writes values into cells that are not loaded. For such a cell, `oldValue` of the change is `null`.
+
 ## Cells that visible formulas read
 
 A visible formula can read cells outside the visible window. For example, a variance column can read a plan column far to the right. The grid asks the engine which same-sheet cells the painted formulas read, also through other formulas, and requests those cells with the window. This includes frozen bands, overscan, and merge anchors reached by the paint plan. The formula then resolves instead of staying `#GETTING_DATA`.
@@ -125,11 +153,33 @@ The grid requests rows ahead of the scroll before they come into view. It measur
 - During a fast fling or a scrollbar drag the view passes the rows next to it before a request could return. The grid requests the rows where the view will be when the request returns instead, and aborts requests for rows it has already passed.
 - On a paged sheet, prefetched cells stay within the `cacheBytes` budget left beside the visible cells.
 
+## When a request fails
+
+When `getRows` throws, rejects or returns a malformed page, the grid emits `datasource-error` and asks for the same rows again after 1, 2, 4, 8 and 16 seconds, as long as it still needs them. Repaints and selection changes in between do not send more requests; scrolling asks only for rows that newly come into view or into the prefetch range. After the last try the rows are given up.
+
+- The event's `retryInMs` is the pause before the next try, or `null` when the grid does not ask again by itself. Show a "Try again" button then.
+- `grid.refresh()` asks at once for all failed rows. Rows that were given up are also asked for when the user scrolls away and comes back.
+- For a failure that will not go away, such as a missing permission, throw an error with `retryable: false`.
+- Set `retry: false` on the datasource when `getRows` has its own retries.
+- While a next try is planned, the rows still count as loading for `loading-change`.
+
+```ts prelude="core" partial="requires a mounted grid with a datasource" title="Offer another try"
+const banner = document.querySelector<HTMLElement>("#load-error");
+const try_again = document.querySelector<HTMLButtonElement>("#try-again");
+
+grid.on("datasource-error", ({ retryInMs }) => {
+  if (banner && retryInMs === null) banner.hidden = false;
+});
+try_again?.addEventListener("click", () => {
+  if (banner) banner.hidden = true;
+  grid.refresh();
+});
+```
+
 ## Edge cases and limits
 
 - Formulas, references and styles that arrive in a page do not emit change events.
-- A short page marks only the returned rows loaded.
-- A malformed range emits `datasource-error` and stays retryable.
+- A short page marks only the returned rows loaded. A page without any of the requested rows is asked for once more, then reported as an error and not tried again.
 - Resetting or destroying the grid aborts outstanding requests.
 - A late page never overwrites a cell edited after that request began.
 

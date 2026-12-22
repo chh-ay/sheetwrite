@@ -388,6 +388,7 @@ fn sorts_put_errors_after_values_and_empty_cells_last() {
             ),
         ],
     );
+
     assert_spills_with(
         &[
             ("A1", "1"),

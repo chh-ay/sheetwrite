@@ -161,7 +161,7 @@ impl FormulaPreview {
             Value::Error(error) => (
                 FormulaPreviewKind::Error,
                 0.0,
-                Some(error.sentinel().to_owned()),
+                Some(error.shown_text().to_owned()),
             ),
         };
         Self {
@@ -219,7 +219,7 @@ impl CellStore {
         let preview = self.preview_formula(SheetHandle::from_raw(sheet), row, column, source);
         let reason = super::calc_reason::take_calc_reason();
         let shows_calc = preview.kind == FormulaPreviewKind::Error
-            && preview.text.as_deref() == Some(FormulaError::Calc.sentinel());
+            && preview.text.as_deref() == Some(FormulaError::Calc.shown_text());
         if !shows_calc {
             return 0;
         }

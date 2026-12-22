@@ -3,7 +3,7 @@ import { describe, expect, it } from "bun:test";
 import { XlsxResourceError } from "@sheetwrite/core";
 
 import { createCodecContext } from "../src/resources.js";
-import { encodeXstring, escapeXml, XmlBuffer } from "../src/xml.js";
+import { encodeXstring, escapeXml, XmlBuffer, xstringAttribute } from "../src/xml.js";
 
 describe("XML text encoding", () => {
   it("encodes forbidden units and literal escape text as ST_Xstring", () => {
@@ -27,6 +27,12 @@ describe("XML text encoding", () => {
     expect(escapeXml("&&")).toBe("&amp;&amp;");
     expect(escapeXml("IF(C1>500,1)")).toBe("IF(C1&gt;500,1)");
     expect(escapeXml("plain text")).toBe("plain text");
+  });
+
+  it("escapes tabs and line breaks in attributes, where XML reads them as spaces", () => {
+    expect(xstringAttribute("a\tb\r\n<_x000A_>")).toBe(
+      "a_x0009_b_x000D__x000A_&lt;_x005F_x000A_&gt;",
+    );
   });
 });
 

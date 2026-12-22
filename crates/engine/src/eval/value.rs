@@ -10,6 +10,7 @@ use crate::types::{
     KIND_NUMBER, KIND_STRING,
 };
 
+use super::info::error_number;
 use super::number_format::{
     coerced_text, format_number, format_text, general_text, is_malformed, significant,
     significant_bounds,
@@ -17,7 +18,6 @@ use super::number_format::{
 pub(super) use text_value::read_date_time;
 pub(super) use text_value::read_number;
 
-mod errors;
 mod text_value;
 
 /// The calculated-slot encoding of a result value; text joins the pool.
@@ -74,7 +74,7 @@ pub(super) fn cached_formula_value(
         KIND_BOOL => Value::Bool(payload_num(payload) != 0.0),
         KIND_EMPTY => Value::Blank,
         KIND_NUMBER => Value::number(payload_num(payload)),
-        KIND_ERROR => Value::Error(FormulaError::of_payload(payload)),
+        KIND_ERROR => Value::Error(FormulaError::from_calculated_or_value_error(payload)),
         _ => unreachable!("unsupported calculated scalar kind: {kind}"),
     }
 }
@@ -226,12 +226,13 @@ pub(super) fn compare_sorted(left: &Value, right: &Value, is_descending: bool) -
         (Value::Blank, _) => return Ordering::Greater,
         (_, Value::Blank) => return Ordering::Less,
         (Value::Error(left_error), Value::Error(right_error)) => {
-            left_error.excel_number().cmp(&right_error.excel_number())
+            error_number(*left_error).cmp(&error_number(*right_error))
         }
         _ => {
             compare_values(left, right).unwrap_or_else(|_| value_rank(left).cmp(&value_rank(right)))
         }
     };
+
     if is_descending {
         ascending.reverse()
     } else {
@@ -248,6 +249,7 @@ pub(super) fn compare_operands(
     let (Value::Number(left), Value::Number(right)) = (left_value, right_value) else {
         return compare_values(left_value, right_value);
     };
+
     let distance = (left - right).abs();
     // One unit of the 15th digit is at most 1E-14 of the number.
     let ordering = if distance == 0.0 || distance > right.abs() * 1.1e-14 {
@@ -255,6 +257,7 @@ pub(super) fn compare_operands(
     } else {
         compare_significant(*left, *right)
     };
+
     ordering.ok_or(FormulaError::Num)
 }
 
@@ -305,6 +308,7 @@ pub(super) fn whole_number_operand(value: &Value) -> Result<Option<f64>, Formula
     if matches!(value, Value::Bool(_)) {
         return Err(FormulaError::Value);
     }
+
     aggregate_number(value, false)
 }
 
@@ -327,5 +331,6 @@ pub(super) fn format_basic_text(value: &Value, format: &str) -> Result<String, F
         Value::Bool(flag) => return Ok(format_text(boolean_text(*flag), format)),
         Value::Error(error) => return Err(*error),
     };
+
     Ok(format_number(number, format)?.unwrap_or_else(|| general_text(number)))
 }

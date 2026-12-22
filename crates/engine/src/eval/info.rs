@@ -4,9 +4,9 @@
 //! CELL and ISREF describe a referenced cell instead of computing with its
 //! value.
 
+use super::argument::Argument;
 use super::matrix::{add_text_bytes, optional_ast, range_from_ast, EvalMatrix};
 use super::place::current_formula_origin;
-use super::reference::is_runtime_reference;
 use super::{address_text, EvalAt, EvalPass};
 use crate::calc::{sheet_name_key, Ast, Func};
 use crate::convert::{f64_from_usize, usize_from_u32};
@@ -75,12 +75,7 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Result<AbsCellKey, FormulaError> {
-        // A union's first area, as Excel reads `FORMULATEXT((A1,B1))`.
-        if let Ast::Func(Func::Union, areas, _) = reference {
-            let first = areas.first().ok_or(FormulaError::Value)?;
-            return self.reference_cell(first, sheet, pass, depth + 1);
-        }
-        let range = self.operand_reference(reference, EvalAt::new(sheet, depth + 1), pass)?;
+        let range = self.first_area(reference, EvalAt::new(sheet, depth + 1), pass)?;
 
         let target = range.sheet;
         let in_bounds = self.is_live(target)
@@ -153,7 +148,7 @@ impl CellStore {
         let [reference] = arguments else {
             return Err(FormulaError::Value);
         };
-        let area = self.formula_info_area(reference, at, pass)?;
+        let area = self.first_area(reference, at, pass)?;
         if !self.is_live(area.sheet) {
             return Err(FormulaError::Ref);
         }
@@ -179,33 +174,19 @@ impl CellStore {
         Ok(EvalMatrix::new(rows, columns, values))
     }
 
-    /// The area FORMULATEXT and ISFORMULA read: a reference, the first area
-    /// of a union, or the range of `A1#`.
-    #[expect(
-        clippy::wildcard_enum_match_arm,
-        reason = "the last arm hands every other expression to range_from_ast, which finds no range in a non-reference"
-    )]
-    fn formula_info_area(
+    /// The first area of a union, as Excel reads `FORMULATEXT((A1,B1))`.
+    fn first_area(
         &self,
         reference: &Ast,
         at: EvalAt,
         pass: &mut EvalPass<'_>,
     ) -> Result<CellRange, FormulaError> {
-        match reference {
-            Ast::Func(Func::Union, areas, _) => {
-                self.formula_info_area(areas.first().ok_or(FormulaError::Value)?, at, pass)
-            }
-            Ast::Func(Func::AnchorArray, anchor, _) => {
-                self.formula_info_area(&self.spill_reference(anchor, at.sheet), at, pass)
-            }
-            Ast::Func(func, call_args, _) if is_runtime_reference(*func) => {
-                self.runtime_range(*func, call_args, at.deeper(), pass)
-            }
-            Ast::InvalidRef | Ast::SheetCell(..) | Ast::SheetRange(..) => Err(FormulaError::Ref),
-            expression => {
-                range_from_ast(expression, self.name_scope(at.sheet)).ok_or(FormulaError::Value)
-            }
-        }
+        let evaluated = self.eval_argument(reference, at, pass).into_reference()?;
+        evaluated
+            .areas()
+            .first()
+            .copied()
+            .ok_or(FormulaError::Value)
     }
 
     /// `HYPERLINK(link, [friendly])` evaluates to its display value: the
@@ -300,11 +281,7 @@ impl CellStore {
 
     /// ISREF: a cell, range, union or intersection reference, or a call that
     /// returns one (OFFSET, INDIRECT, INDEX, XLOOKUP, IF, CHOOSE, LET, TAKE,
-    /// DROP). As in Excel, a 3-D reference and `A1#` are not.
-    #[expect(
-        clippy::wildcard_enum_match_arm,
-        reason = "every other node is a reference only when the area count or the range operator's operand rule finds one; listing the other Ast variants adds nothing"
-    )]
+    /// DROP, TRIMRANGE). As in Excel, a 3-D reference and `A1#` are not.
     fn is_reference(
         &self,
         value: &Ast,
@@ -312,18 +289,11 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> bool {
-        match value {
-            Ast::SheetSpan(_) | Ast::Func(Func::AnchorArray, ..) => false,
-            Ast::Func(Func::Take | Func::Drop, arguments, _) => arguments
-                .first()
-                .is_some_and(|array| self.is_reference(array, sheet, pass, depth + 1)),
-            _ => {
-                self.area_count(value, sheet, pass, depth + 1).is_ok()
-                    || self
-                        .operand_reference(value, EvalAt::new(sheet, depth + 1), pass)
-                        .is_ok()
-            }
-        }
+        !matches!(value, Ast::Func(Func::AnchorArray, ..))
+            && matches!(
+                self.eval_argument(value, EvalAt::new(sheet, depth + 1), pass),
+                Argument::Reference(_)
+            )
     }
 
     /// SHEET([value]): the tab position of the formula's sheet, of a
@@ -549,6 +519,33 @@ fn position_argument(func: Func, arguments: &[Ast]) -> Option<usize> {
     }
 }
 
+/// `None` for an error Excel does not number.
+pub(super) const fn error_number(error: FormulaError) -> Option<u8> {
+    match error {
+        FormulaError::Null => Some(1),
+        FormulaError::DivZero => Some(2),
+        FormulaError::Value => Some(3),
+        FormulaError::Ref => Some(4),
+        FormulaError::Name => Some(5),
+        FormulaError::Num => Some(6),
+        FormulaError::Na => Some(7),
+        FormulaError::Loading => Some(8),
+        FormulaError::Spill => Some(9),
+        FormulaError::Calc => Some(14),
+        FormulaError::Busy | FormulaError::Circular => None,
+    }
+}
+
+pub(super) fn error_from_text(text: &str) -> Option<FormulaError> {
+    if !text.starts_with('#') {
+        return None;
+    }
+
+    (0..FormulaError::COUNT as u64)
+        .filter_map(FormulaError::from_stored)
+        .find(|error| error.shown_text().eq_ignore_ascii_case(text))
+}
+
 /// ERROR.TYPE and ISNONTEXT read error values instead of passing them on.
 /// ERROR.TYPE numbers errors as Excel does; a value that is not an error,
 /// or an error Excel does not number, is `#N/A`.
@@ -558,12 +555,13 @@ fn value_information(func: Func, value: Value) -> Value {
     }
 
     let number = match value {
-        Value::Error(error) => error.excel_number(),
-        Value::Text(text) if super::text::is_long_text(&text) => FormulaError::Value.excel_number(),
+        Value::Error(error) => error_number(error),
+        Value::Text(text) if super::text::is_long_text(&text) => error_number(FormulaError::Value),
         Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Blank => None,
     };
+
     number.map_or(Value::Error(FormulaError::Na), |code| {
-        Value::number(f64::from(code))
+        Value::Number(f64::from(code))
     })
 }
 

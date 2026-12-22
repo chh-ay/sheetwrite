@@ -4,6 +4,62 @@ export interface RowBand {
   end: number;
 }
 
+export function rowsIntersect(a: RowBand, b: RowBand): boolean {
+  return a.start < b.end && b.start < a.end;
+}
+
+/** Whether two ascending column lists share a column. */
+export function columnsIntersect(a: readonly number[], b: readonly number[]): boolean {
+  let left = 0;
+  let right = 0;
+  while (left < a.length && right < b.length) {
+    const left_column = a[left]!;
+    const right_column = b[right]!;
+    if (left_column === right_column) return true;
+    if (left_column < right_column) left += 1;
+    else right += 1;
+  }
+  return false;
+}
+
+/** How many of the ascending `columns` the ascending `wanted` also holds. */
+export function sharedColumns(columns: readonly number[], wanted: readonly number[]): number {
+  let shared = 0;
+  let left = 0;
+  let right = 0;
+  while (left < columns.length && right < wanted.length) {
+    const left_column = columns[left] ?? 0;
+    const right_column = wanted[right] ?? 0;
+    if (left_column === right_column) {
+      shared += 1;
+      left += 1;
+      right += 1;
+    } else if (left_column < right_column) {
+      left += 1;
+    } else {
+      right += 1;
+    }
+  }
+  return shared;
+}
+
+/** Whether the ascending `superset` holds every one of the ascending `columns`. */
+export function columnsSubset(columns: readonly number[], superset: readonly number[]): boolean {
+  let candidate = 0;
+  let available = 0;
+  while (candidate < columns.length && available < superset.length) {
+    if (columns[candidate] === superset[available]) {
+      candidate += 1;
+      available += 1;
+    } else if (columns[candidate]! > superset[available]!) {
+      available += 1;
+    } else {
+      return false;
+    }
+  }
+  return candidate === columns.length;
+}
+
 /** Sorted, disjoint half-open intervals. */
 export class SparseIntervals {
   private readonly bands: RowBand[] = [];
@@ -56,13 +112,7 @@ export class SparseIntervals {
   add(start: number, end: number): void {
     if (start >= end) return;
 
-    let index = 0;
-    while (
-      index < this.bands.length &&
-      (this.bands[index]?.end ?? Number.POSITIVE_INFINITY) < start
-    )
-      index += 1;
-
+    let index = index_ending_after(this.bands, start - 1);
     let next_start = start;
     let next_end = end;
     const first = index;
@@ -84,19 +134,39 @@ export class SparseIntervals {
   remove(start: number, end: number): void {
     if (start >= end) return;
 
-    const next: RowBand[] = [];
-
-    for (const band of this.bands) {
-      if (band.end <= start || band.start >= end) {
-        next.push(band);
-        continue;
-      }
-
-      if (band.start < start) next.push({ start: band.start, end: start });
-      if (band.end > end) next.push({ start: end, end: band.end });
+    const first = index_ending_after(this.bands, start);
+    const kept: RowBand[] = [];
+    let last = first;
+    for (let band = this.bands[last]; band && band.start < end; band = this.bands[++last]) {
+      if (band.start < start) kept.push({ start: band.start, end: start });
+      if (band.end > end) kept.push({ start: end, end: band.end });
     }
+    if (last > first) this.bands.splice(first, last - first, ...kept);
+  }
 
-    this.bands.splice(0, this.bands.length, ...next);
+  insert(at: number, count: number): void {
+    const bands = this.bands.splice(0);
+    for (const { start, end } of bands) {
+      if (start >= at) this.bands.push({ start: start + count, end: end + count });
+      else if (end <= at) this.bands.push({ start, end });
+      else this.bands.push({ start, end: at }, { start: at + count, end: end + count });
+    }
+  }
+
+  delete(at: number, count: number): void {
+    this.remove(at, at + count);
+    const bands = this.bands.splice(0);
+    for (const { start, end } of bands) {
+      const shift = start >= at ? count : 0;
+      this.add(start - shift, end - shift);
+    }
+  }
+
+  move(from: number, count: number, to: number): void {
+    const moved = this.intersections(from, from + count);
+    this.delete(from, count);
+    this.insert(to, count);
+    for (const { start, end } of moved) this.add(start - from + to, end - from + to);
   }
 
   forEachGap(start: number, end: number, visit: (start: number, end: number) => void): void {
@@ -171,6 +241,23 @@ export class SparseColumnIntervals {
     return true;
   }
 
+  changeRows(change: (rows: SparseIntervals) => void): void {
+    for (const [column, rows] of this.columns) {
+      change(rows);
+      if (rows.bandCount === 0) this.columns.delete(column);
+    }
+  }
+
+  /** `null` drops a column. */
+  remapColumns(remap: (column: number) => number | null): void {
+    const columns = [...this.columns];
+    this.columns.clear();
+    for (const [column, rows] of columns) {
+      const index = remap(column);
+      if (index !== null) this.columns.set(index, rows);
+    }
+  }
+
   firstRectangle(): { start: number; end: number; columns: number[] } | null {
     const first_column = [...this.columns.keys()].sort((a, b) => a - b)[0];
     if (first_column === undefined) return null;
@@ -239,6 +326,20 @@ class SparseOwnerIntervals {
     this.bands.splice(insert_at, 0, { start, end, owner });
   }
 
+  /** Takes the rows of `[start, end)` from `owner`, which keeps its other rows. */
+  release(owner: number, start: number, end: number): void {
+    for (let index = this.bands.length - 1; index >= 0; index -= 1) {
+      const band = this.bands[index];
+      if (band?.owner !== owner || band.start >= end || band.end <= start) continue;
+
+      const kept: OwnerBand[] = [];
+      if (band.start < start) kept.push({ start: band.start, end: start, owner });
+      if (band.end > end) kept.push({ start: end, end: band.end, owner });
+
+      this.bands.splice(index, 1, ...kept);
+    }
+  }
+
   removeOwner(owner: number): void {
     for (let index = this.bands.length - 1; index >= 0; index -= 1) {
       if (this.bands[index]?.owner === owner) this.bands.splice(index, 1);
@@ -279,6 +380,10 @@ export class SparseColumnOwners {
 
       rows.add(start, end, owner);
     }
+  }
+
+  release(owner: number, columns: readonly number[], start: number, end: number): void {
+    for (const column of columns) this.columns.get(column)?.release(owner, start, end);
   }
 
   remove(owner: number, columns: readonly number[]): void {
@@ -487,6 +592,10 @@ export class SparseColumnVisibleWaits {
 }
 
 function band_at_or_after<T extends RowBand>(bands: readonly T[], row: number): T | undefined {
+  return bands[index_ending_after(bands, row)];
+}
+
+function index_ending_after(bands: readonly RowBand[], row: number): number {
   let low = 0;
   let high = bands.length;
 
@@ -497,5 +606,5 @@ function band_at_or_after<T extends RowBand>(bands: readonly T[], row: number): 
     else high = middle;
   }
 
-  return bands[low];
+  return low;
 }

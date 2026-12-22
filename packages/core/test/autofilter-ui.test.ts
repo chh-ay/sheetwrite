@@ -6,6 +6,7 @@ import { GridImpl, initSheetwrite } from "../src/grid.js";
 import { SheetwriteStore } from "../src/store.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import type { CellScalar, WorkbookSnapshot } from "../src/types.js";
+import { eventually } from "./fixtures.js";
 
 const ACTIONS_MODULE = "../src/autofilter-actions.js";
 let restore_stubs: () => void;
@@ -111,11 +112,11 @@ async function loaded(): Promise<void> {
   await Promise.resolve();
 }
 
-async function dropdown(): Promise<HTMLElement> {
-  await loaded();
-  const dialog = document.querySelector<HTMLElement>('[role="dialog"]');
-  if (!dialog) throw new Error("the dropdown did not open");
-  return dialog;
+function dropdown(): Promise<HTMLElement> {
+  return eventually(
+    () => document.querySelector<HTMLElement>('[role="dialog"]'),
+    "the dropdown opens",
+  );
 }
 
 /**
@@ -172,9 +173,7 @@ describe("AutoFilter in the grid", () => {
     expect(grid.getCommandState("filter").activity).toBe("active");
 
     // Alt+Down on B1 opens the Qty header's dropdown.
-    for (let tick = 0; tick < 10 && !document.querySelector('[role="dialog"]'); tick++) {
-      await loaded();
-    }
+    await eventually(() => document.querySelector('[role="dialog"]'), "the dropdown opens");
     const dialog = await dropdown();
     expect(dialog.getAttribute("aria-label")).toBe("Filter Qty");
     const list = dialog.querySelector<HTMLElement>('[role="listbox"]');

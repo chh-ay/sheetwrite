@@ -4,16 +4,16 @@
 //! of the result. Otherwise `shape` gives a size that the limits accept and
 //! `bound` gives an upper bound of cells.
 
-use std::cmp::Ordering;
-
+use super::super::array::sort_keys::order_by_keys;
 use super::super::array::{ast_produces_array, Shapes};
 use super::super::calc_reason::CalcReason;
+use super::super::lift::ValueArgs;
 use super::super::matrix::{
     optional_ast, range_from_ast, EvalMatrix, SPILL_MAX_BYTES, SPILL_MAX_CELLS, SPILL_MAX_COLS,
     SPILL_MAX_RECOMPUTE_CELLS, SPILL_MAX_ROWS, UNKNOWN_SIZE_PRECHARGE,
 };
 use super::super::shape::{ArrayShape, Extent};
-use super::super::value::{bool_from_value, compare_sorted, number_from_value};
+use super::super::value::{bool_from_value, number_from_value};
 use super::super::{EvalAt, EvalPass};
 use crate::calc::{Ast, Func, SheetRef, SheetSpanRef};
 use crate::convert::usize_from_u32;
@@ -31,6 +31,19 @@ family_functions! {
     VSTACK,
     WRAPCOLS,
     WRAPROWS,
+}
+
+/// EXPAND's padding is not lifted.
+pub(super) const fn value_args(function: Function) -> ValueArgs {
+    match function {
+        Function::EXPAND
+        | Function::TOCOL
+        | Function::TOROW
+        | Function::WRAPCOLS
+        | Function::WRAPROWS => ValueArgs::at(&[1, 2]),
+        Function::SORTBY => ValueArgs::every_second_from(2),
+        Function::HSTACK | Function::VSTACK => ValueArgs::NONE,
+    }
 }
 
 /// Largest TOCOL and TOROW `ignore` code: 1 skips blanks, 2 skips errors, 3 skips both.
@@ -426,11 +439,9 @@ impl Evaluation<'_, '_> {
         )
     }
 
-    /// A computed error is the result; an error in a cell or an array is an element.
+    /// A computed error is the result; an error in a cell or an array, and the
+    /// `#CALC!` of a LAMBDA, is an element.
     fn source(&mut self, ast: &Ast) -> Result<EvalMatrix, FormulaError> {
-        if matches!(ast, Ast::Missing) {
-            return Err(FormulaError::Value);
-        }
         if is_array_argument(ast, self.pass.shapes(self.store.name_scope(self.sheet))) {
             self.store
                 .eval_matrix_arg(ast, self.sheet, self.pass, self.depth + 1)
@@ -438,9 +449,14 @@ impl Evaluation<'_, '_> {
             let value = self
                 .store
                 .eval_ast(ast, self.sheet, self.pass, self.depth + 1);
-            if let Value::Error(error) = value {
-                return Err(error);
+            let is_lambda = matches!(
+                self.store.name_scope(self.sheet).bound_value(ast),
+                Ast::Lambda(_)
+            );
+            if let (Value::Error(error), false) = (&value, is_lambda) {
+                return Err(*error);
             }
+
             Ok(EvalMatrix::new(1, 1, vec![value]))
         }
     }
@@ -468,6 +484,10 @@ impl Inputs {
             bytes: 0,
         };
         for ast in sources(function, arguments) {
+            if matches!(ast, Ast::Missing) && function != Function::EXPAND {
+                return Err(FormulaError::Value);
+            }
+
             let Some(span) = stacked_span(function, ast) else {
                 inputs.add(evaluation.source(ast)?)?;
                 continue;
@@ -698,23 +718,19 @@ fn sort_by(
         return Err(FormulaError::Num);
     }
 
-    let order = super::sorted_positions(item_count, &mut |left, right| {
-        keys.iter()
-            .map(|key| {
-                let values = &key.values.values;
-                compare_sorted(&values[left], &values[right], key.is_descending)
-            })
-            .find(|ordering| ordering.is_ne())
-            .unwrap_or(Ordering::Equal)
-    });
+    let key_values: Vec<&Value> = (0..item_count)
+        .flat_map(|item| keys.iter().map(move |key| &key.values.values[item]))
+        .collect();
+    let descending: Vec<bool> = keys.iter().map(|key| key.is_descending).collect();
+    let order = order_by_keys(&key_values, &descending);
 
     let mut output = inputs.reserve(source.rows, source.columns)?;
     for row in 0..source.rows {
         for column in 0..source.columns {
             let (from_row, from_col) = if sorts_rows {
-                (order[row], column)
+                (usize_from_u32(order[row]), column)
             } else {
-                (row, order[column])
+                (row, usize_from_u32(order[column]))
             };
             output.push(&source.values[from_row * source.columns + from_col])?;
         }
