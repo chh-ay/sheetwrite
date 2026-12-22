@@ -51,6 +51,14 @@ enum Cut {
 }
 
 impl Cut {
+    fn of(func: Func) -> Self {
+        if func == Func::Drop {
+            Self::Drop
+        } else {
+            Self::Take
+        }
+    }
+
     /// The indexes kept on an axis of `size`; a negative count is counted
     /// from the end.
     fn kept(self, size: usize, requested: Option<i64>) -> FormulaResult<Range<usize>> {
@@ -379,17 +387,15 @@ impl CellStore {
                         .and_then(T::rows),
                 )
             }
-            Ast::Func(Func::Take, arguments, _) => {
-                return Some(
-                    self.eval_cut(Cut::Take, arguments, EvalAt::new(sheet, depth + 1), pass)
-                        .and_then(T::rows),
-                )
-            }
-            Ast::Func(Func::Drop, arguments, _) => {
-                return Some(
-                    self.eval_cut(Cut::Drop, arguments, EvalAt::new(sheet, depth + 1), pass)
-                        .and_then(T::rows),
-                )
+            Ast::Func(func @ (Func::Take | Func::Drop), arguments, _) => {
+                let Some(lifted) = self.eval_lifted_family(ast, sheet, pass, depth + 1) else {
+                    return Some(
+                        self.eval_cut(*func, arguments, EvalAt::new(sheet, depth + 1), pass)
+                            .and_then(T::rows),
+                    );
+                };
+
+                lifted
             }
             // Rarely used dynamic-array built-ins live in the array family;
             // see `families.json`.
@@ -414,9 +420,9 @@ impl CellStore {
             Ast::Func(Func::Transpose, arguments, _) => {
                 self.eval_transpose(arguments, sheet, pass, depth + 1)
             }
-            Ast::Func(Func::TrimRange, arguments, _) => {
-                self.eval_trim_range(arguments, sheet, pass, depth + 1)
-            }
+            Ast::Func(Func::TrimRange, arguments, _) => self
+                .eval_lifted_family(ast, sheet, pass, depth + 1)
+                .unwrap_or_else(|| self.eval_trim_range(arguments, sheet, pass, depth + 1)),
             Ast::Func(Func::Sequence, arguments, _) => self
                 .eval_lifted_family(ast, sheet, pass, depth + 1)
                 .unwrap_or_else(|| self.eval_sequence(arguments, sheet, pass, depth + 1)),
@@ -425,9 +431,9 @@ impl CellStore {
                 Func::If | Func::IfError | Func::IfNa | Func::Ifs | Func::Switch | Func::Choose,
                 ..,
             ) => self.eval_branches_family(ast, sheet, pass, depth + 1)?,
-            Ast::Func(Func::Index, arguments, _) if index_selects_whole_axis(arguments) => {
-                self.eval_index_array(arguments, sheet, pass, depth + 1)
-            }
+            Ast::Func(Func::Index, arguments, _) if index_selects_whole_axis(arguments) => self
+                .eval_lifted_family(ast, sheet, pass, depth + 1)
+                .unwrap_or_else(|| self.eval_index_array(arguments, sheet, pass, depth + 1)),
             Ast::Func(func @ (Func::FormulaText | Func::IsFormula), arguments, _)
                 if ast_produces_array(ast, pass.shapes(self.name_scope(sheet))) =>
             {
@@ -443,7 +449,7 @@ impl CellStore {
     /// An array function's source as rows. One value, from a cell or a
     /// scalar expression, is a 1 × 1 array, as Excel reads `TRANSPOSE(A1)`
     /// or `SORT(5)`.
-    fn eval_rows_arg(
+    pub(super) fn eval_rows_arg(
         &self,
         ast: &Ast,
         sheet: SheetHandle,
@@ -799,13 +805,15 @@ impl CellStore {
         integer_arg(&Value::Number(clamped)).map(|requested| Some(i64::from(requested)))
     }
 
-    fn eval_cut(
+    /// `func` is TAKE or DROP.
+    pub(super) fn eval_cut(
         &self,
-        cut: Cut,
+        func: Func,
         arguments: &[Ast],
         at: EvalAt,
         pass: &mut EvalPass<'_>,
     ) -> Result<ValueRows, FormulaError> {
+        let cut = Cut::of(func);
         let EvalAt { sheet, depth } = at;
         if !(2..=3).contains(&arguments.len()) {
             return Err(FormulaError::Value);

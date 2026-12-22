@@ -431,3 +431,70 @@ fn a_scalar_condition_evaluates_only_the_branch_it_takes() {
         ("500500".to_owned(), 1)
     );
 }
+
+/// A list as a count of TAKE, DROP and TRIMRANGE or as a position of INDEX runs
+/// the call once for each element, which keeps the first value of its result.
+/// A part of a range is a reference, which no element can hold: `#VALUE!`, after
+/// any error of the call. Verified in Excel 16.0.20625.
+#[test]
+fn a_list_of_counts_or_positions_runs_the_call_for_each_element() {
+    let data: &[&[&str]] = &[
+        &["4", "7", "p"],
+        &["6", "9", "q"],
+        &["4", "11", "r"],
+        &["8", "13", "s"],
+        &["5", "10"],
+        &["7", "12"],
+    ];
+    let cases: Vec<(String, &str)> = [
+        ("DROP({4,7;6,9;4,11},{1;2})", "{6;4}"),
+        ("TAKE({4,7;6,9;4,11},{1;2})", "{4;4}"),
+        ("TAKE(A1:B4*1,{1;2})", "{4;4}"),
+        ("TAKE({1,2,3;4,5,6},-1,{1,-1})", "{4,6}"),
+        ("DROP(A1:B6,{0},1)", "{#VALUE!}"),
+        ("DROP(A1:B6,1,{1})", "{#VALUE!}"),
+        ("DROP(A1:B6,{1234},1)", "{#CALC!}"),
+        ("TAKE(A1:B6,{0},1)", "{#CALC!}"),
+        ("TAKE(A1:B6,{1},1)", "{#VALUE!}"),
+        (
+            "DROP(A1:B6,{1;2},{1,-1})",
+            "{#VALUE!,#VALUE!;#VALUE!,#VALUE!}",
+        ),
+        ("TAKE(A1:B6,{1;#N/A},1)", "{#VALUE!;#N/A}"),
+        ("TRIMRANGE(A1:B9,{0;1})", "{#VALUE!;#VALUE!}"),
+        ("TRIMRANGE(A1:B9,0,{0;#N/A})", "{#VALUE!;#N/A}"),
+        ("TRIMRANGE(+A1:B9,{1;2})", "{4;4}"),
+        ("INDEX(A1:B4,{1;2},0)", "{4;6}"),
+        ("INDEX(A1:B4,{1;3},)", "{4;4}"),
+        ("INDEX(A1:B4,{0;1},2)", "{7;7}"),
+        ("INDEX(A1:B4,{1;3},2)", "{7;11}"),
+        ("INDEX(A1:B4,{1;3},{1,2})", "{4,7;4,11}"),
+        ("INDEX(A1:C4,{1;2;3},{1;2})", "{4;9;#N/A}"),
+        ("INDEX(A1:A4,{1;9;-1;2})", "{4;#REF!;#VALUE!;6}"),
+        ("INDEX(A1:A4,{1;#N/A;2})", "{4;#N/A;6}"),
+        ("INDEX(SORT(A1:B4,2,-1),SEQUENCE(2),{1,2})", "{8,13;4,11}"),
+        ("INDEX((A1:A4,B1:B4),{1;2},1,{1,2})", "{4,7;6,9}"),
+        ("INDEX(,0,1)", "#VALUE!"),
+        ("INDEX(A1:B4,{1;3})", "{#REF!;#REF!}"),
+        ("INDEX(A1:B6,{1},1)", "{4}"),
+        ("MAP(INDEX(A1:B4,{1;2},0),LAMBDA(v,SUM(v)))", "{4;6}"),
+        ("SORT(TRIMRANGE(A1:B9,{0;1}))", "{#VALUE!;#VALUE!}"),
+    ]
+    .into_iter()
+    .map(|(call, expected)| (format!("=ARRAYTOTEXT({call},1)"), expected))
+    .collect();
+    assert_results_on(data, &cases);
+}
+
+/// The source is calculated once and shared: with a copy or a sort for each
+/// element, this would read 400 million values.
+#[test]
+fn every_position_of_a_list_reads_one_shared_source() {
+    assert_results_on(
+        &[],
+        &[(
+            "=SUM(INDEX(SORT(SEQUENCE(20000),,-1),SEQUENCE(20000)))",
+            "200010000",
+        )],
+    );
+}

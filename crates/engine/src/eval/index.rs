@@ -20,7 +20,7 @@ use super::argument::Reference;
 use super::array::static_integer;
 use super::lookup::{integer_arg, positive_index};
 use super::matrix::{optional_ast, EvalMatrix};
-use super::range_view::{ArrayView, RangeView, ValueRows};
+use super::range_view::{ArrayView, RangeView};
 use super::{EvalAt, EvalPass};
 
 const ROW_ARG: usize = 1;
@@ -91,7 +91,8 @@ impl CellStore {
         at: EvalAt,
         pass: &mut EvalPass<'_>,
     ) -> FormulaResult<IndexArea<'a>> {
-        if !(MIN_ARGS..=MAX_ARGS).contains(&arguments.len()) {
+        let has_area = !matches!(arguments.first(), None | Some(Ast::Missing));
+        if !has_area || !(MIN_ARGS..=MAX_ARGS).contains(&arguments.len()) {
             return Err(FormulaError::Value);
         }
 
@@ -110,9 +111,9 @@ impl CellStore {
         let EvalAt { sheet, depth } = at;
         let matrix = match indexed {
             IndexArea::Range(range) => ArrayView::Range(RangeView::new(self, range, depth + 1)?),
-            IndexArea::Expression(area) => ArrayView::Rows(ValueRows::matrix(
-                self.eval_matrix_arg(area, sheet, pass, depth + 1)?,
-            )),
+            IndexArea::Expression(area) => {
+                ArrayView::Rows(self.eval_rows_arg(area, sheet, pass, depth + 1)?)
+            }
         };
         let (rows, columns) = matrix.shape();
         let first = position(&self.eval_ast(&arguments[ROW_ARG], sheet, pass, depth + 1))?;
@@ -120,7 +121,7 @@ impl CellStore {
         let (row, column) = match col_arg(arguments) {
             None if rows == 1 => (1, first),
             None if columns == 1 => (first, 1),
-            None => return Err(FormulaError::Value),
+            None => return Err(FormulaError::Ref),
             Some(column) => (
                 first,
                 position(&self.eval_ast(column, sheet, pass, depth + 1))?,
@@ -141,28 +142,44 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> EvalResult {
-        let at = EvalAt::new(sheet, depth);
-        let located = self
-            .called_area(arguments, at, pass)
-            .and_then(|indexed| self.index_target(indexed, arguments, at, pass));
-        let target = match located {
-            Ok(target) => target,
-            Err(error) => return Value::Error(error),
-        };
-        let Some(Selection { rows, columns }) = target.selection() else {
-            return Value::Error(FormulaError::Ref);
-        };
-        if rows.len() != 1 || columns.len() != 1 {
-            return Value::Error(FormulaError::Value);
+        self.first_selected(arguments, EvalAt::new(sheet, depth), pass, |selection| {
+            selection.rows.len() == 1 && selection.columns.len() == 1
+        })
+        .unwrap_or_else(Value::Error)
+    }
+
+    /// INDEX for one element of a list of positions: the first selected cell.
+    pub(super) fn eval_index_element(
+        &self,
+        arguments: &[Ast],
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> EvalResult {
+        self.first_selected(arguments, at, pass, |_| true)
+            .unwrap_or_else(Value::Error)
+    }
+
+    fn first_selected(
+        &self,
+        arguments: &[Ast],
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+        accepts: fn(&Selection) -> bool,
+    ) -> FormulaResult<Value> {
+        let indexed = self.called_area(arguments, at, pass)?;
+        let target = self.index_target(indexed, arguments, at, pass)?;
+        let selection = target.selection().ok_or(FormulaError::Ref)?;
+        if !accepts(&selection) {
+            return Err(FormulaError::Value);
         }
 
+        let Selection { rows, columns } = selection;
         let value = target.matrix.cell(rows.start, columns.start, pass);
         if let Value::Text(text) = &value {
-            if let Err(error) = EvalMatrix::validate_shape(1, 1, 1, text.len()) {
-                return Value::Error(error);
-            }
+            EvalMatrix::validate_shape(1, 1, 1, text.len())?;
         }
-        value
+
+        Ok(value)
     }
 
     /// INDEX of a reference: positions count over the whole written area.
@@ -202,7 +219,7 @@ impl CellStore {
         let (row, column) = match col_arg(arguments) {
             None if rows == 1 => (1, first),
             None if columns == 1 => (first, 1),
-            None => return Err(FormulaError::Value),
+            None => return Err(FormulaError::Ref),
             Some(column) => (first, position_of(column)?),
         };
         let axis = |position: usize, start: u32, count: u32| match u32::try_from(position) {

@@ -3,6 +3,7 @@
 //! Analysis ToolPak functions lift an array but refuse a range:
 //! `EDATE(C1:C2,1)` is one `#VALUE!`, `EDATE(+C1:C2,1)` runs twice.
 
+use std::borrow::Cow;
 use std::rc::Rc;
 
 use crate::calc::{value_args, ArrayLiteral, Ast, Func, Shape};
@@ -11,10 +12,13 @@ use crate::store::CellStore;
 use crate::types::{FormulaError, FormulaResult, Value};
 
 use super::analysis::lambda::{call_produces_array, parameter_reference};
+use super::argument::{Argument, Reference};
 use super::array::{ast_produces_array, call_shape, Shapes};
 use super::branches::branches_are_lifted;
+use super::index::index_selects_whole_axis;
 use super::matrix::{add_text_bytes, range_from_ast, EvalMatrix};
 use super::operators::Operand;
+use super::range_view::ValueRows;
 use super::reference::is_runtime_reference;
 use super::shape::SizeBound;
 use super::{expand_let_ast, EvalAt, EvalPass, FORMULA_RECURSION_LIMIT};
@@ -230,7 +234,9 @@ impl CellStore {
 
         // An array function given one value in each of them gives its whole array.
         let can_give_own_array = bound.known().is_none_or(|extent| extent.cells() == 1);
-        if can_give_own_array && returns_array(func, arguments, Shapes::top(self.name_scope(sheet)))
+        if can_give_own_array
+            && (func == Func::Index
+                || returns_array(func, arguments, Shapes::top(self.name_scope(sheet))))
         {
             return SizeBound::UNKNOWN;
         }
@@ -299,13 +305,15 @@ impl CellStore {
             }
             operands.push(operand);
         }
+
+        let shared = self.shared_arguments(arguments, &operands, at, pass);
         if (rows, columns) == (1, 1)
             && arguments.iter().zip(&operands).all(|(argument, operand)| {
                 !matches!(operand, Some(Operand::Array(_)))
                     || self.gives_one_value(argument, at, pass)
             })
         {
-            let element = element_args(arguments, &operands, 0, 0);
+            let element = element_args(&shared, &operands, 0, 0);
             if returns_array(func, &element, pass.shapes(self.name_scope(sheet))) {
                 return self.eval_array_function(func, &element, at, pass);
             }
@@ -315,9 +323,18 @@ impl CellStore {
         let mut bytes = operand_bytes + cells * size_of::<Value>();
         let mut values = Vec::with_capacity(cells);
         let positions = (0..rows).flat_map(|row| (0..columns).map(move |column| (row, column)));
+        let source = self.selected_source(func, &shared, at, pass);
         for (row, column) in positions {
-            let element = element_args(arguments, &operands, row, column);
-            let value = self.eval_ast(&Ast::call(func, element), sheet, pass, depth + 1);
+            let element = element_args(&shared, &operands, row, column);
+            let value = if selects_from_source(func) {
+                let selecting = LiftedCall {
+                    args: &element,
+                    ..call
+                };
+                self.selected_element(selecting, source.as_ref(), pass)
+            } else {
+                self.eval_ast(&Ast::call(func, element), sheet, pass, depth + 1)
+            };
             add_text_bytes(&mut bytes, &value)?;
             values.push(value);
         }
@@ -325,7 +342,103 @@ impl CellStore {
         Ok(EvalMatrix::new(rows, columns, values))
     }
 
+    /// The arguments for the call of every element, with the arrays of those
+    /// that are not lifted computed.
+    fn shared_arguments<'a>(
+        &self,
+        arguments: &'a [Ast],
+        operands: &[Option<Operand>],
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> Cow<'a, [Ast]> {
+        let mut shared = Cow::Borrowed(arguments);
+        for (index, (argument, operand)) in arguments.iter().zip(operands).enumerate() {
+            if operand.is_some() || matches!(argument, Ast::Array(_)) {
+                continue;
+            }
+
+            if let Some(matrix) = self.computed_array(argument, at, pass) {
+                shared.to_mut()[index] = matrix.into_node();
+            }
+        }
+
+        shared
+    }
+
+    /// The array an argument computes, evaluated once instead of in the call
+    /// for each element. `None` for a value, a reference, and an array that
+    /// fails.
+    fn computed_array(
+        &self,
+        argument: &Ast,
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> Option<EvalMatrix> {
+        let shapes = pass.shapes(self.name_scope(at.sheet));
+        if !ast_produces_array(argument, shapes) || self.gives_reference(argument, at, pass) {
+            return None;
+        }
+
+        self.eval_dynamic_array(argument, at.sheet, pass, at.depth + 1)?
+            .ok()
+    }
+
+    /// The reference that TAKE, DROP or TRIMRANGE returns a part of.
+    fn selected_source(
+        &self,
+        func: Func,
+        arguments: &[Ast],
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> Option<Reference> {
+        if func == Func::Index || !selects_from_source(func) {
+            return None;
+        }
+
+        let source = arguments.first()?;
+        self.gives_reference(source, at, pass)
+            .then(|| self.eval_argument(source, at.deeper(), pass))?
+            .into_reference()
+            .ok()
+    }
+
+    /// One element of a call that [selects](selects_from_source): the first
+    /// value of its own result. A reference cannot be an element, so it is
+    /// `#VALUE!`, after any error of the call.
+    fn selected_element(
+        &self,
+        call: LiftedCall<'_>,
+        source: Option<&Reference>,
+        pass: &mut EvalPass<'_>,
+    ) -> Value {
+        let LiftedCall {
+            func,
+            args: element,
+            sheet,
+            depth,
+        } = call;
+        let at = EvalAt::new(sheet, depth);
+        if func == Func::Index {
+            return self.eval_index_element(element, at.deeper(), pass);
+        }
+
+        let Some(reference) = source else {
+            return self
+                .eval_array_function(func, element, at, pass)
+                .map_or_else(Value::Error, EvalMatrix::into_first);
+        };
+
+        match self.selection_of((func, element), reference, at.deeper(), pass) {
+            Argument::Value(value) => value,
+            Argument::Reference(_) | Argument::Array(_) => Value::Error(FormulaError::Value),
+        }
+    }
+
     /// The whole array of a function that [returns one](returns_array).
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "no other core function returns an array and takes one value"
+    )]
     fn eval_array_function(
         &self,
         func: Func,
@@ -333,12 +446,21 @@ impl CellStore {
         at: EvalAt,
         pass: &mut EvalPass<'_>,
     ) -> Result<EvalMatrix, FormulaError> {
-        if func == Func::Sequence {
-            return self.eval_sequence(element, at.sheet, pass, at.depth + 1);
-        }
-        // No other core function returns an array and takes one value.
-        let Func::Analysis(id) = func else {
-            return Err(FormulaError::Value);
+        let id = match func {
+            Func::Sequence => return self.eval_sequence(element, at.sheet, pass, at.depth + 1),
+            Func::Take | Func::Drop => {
+                return self
+                    .eval_cut(func, element, at.deeper(), pass)
+                    .map(ValueRows::into_matrix)
+            }
+            Func::TrimRange => {
+                return self.eval_trim_range(element, at.sheet, pass, at.depth + 1);
+            }
+            Func::Index => {
+                return self.eval_index_array(element, at.sheet, pass, at.depth + 1);
+            }
+            Func::Analysis(id) => id,
+            _ => return Err(FormulaError::Value),
         };
         let shapes = pass.shapes(self.name_scope(at.sheet));
         let hooks = super::analysis::array_hooks(id, element, shapes).ok_or(FormulaError::Value)?;
@@ -426,6 +548,15 @@ impl CellStore {
                 .is_some_and(|picked| self.gives_reference(picked, at.deeper(), pass));
         }
 
+        if let Ast::Func(func, arguments, _) = ast {
+            // A lifted call gives an array of values.
+            if selects_from_source(*func)
+                && lifts(*func, arguments, pass.shapes(self.name_scope(at.sheet)))
+            {
+                return false;
+            }
+        }
+
         let mut inner = |argument: &Ast| self.gives_reference(argument, at.deeper(), pass);
 
         match ast {
@@ -436,7 +567,7 @@ impl CellStore {
             Ast::Func(Func::Let, arguments, _) => {
                 expand_let_ast(arguments).is_ok_and(|expanded| inner(&expanded.ast))
             }
-            Ast::Func(Func::Index | Func::Take | Func::Drop | Func::TrimRange, arguments, _) => {
+            Ast::Func(func, arguments, _) if selects_from_source(*func) => {
                 arguments.first().is_some_and(inner)
             }
             Ast::Func(func, ..) => {
@@ -448,11 +579,24 @@ impl CellStore {
     }
 }
 
+/// Whether `func` returns a part of its first argument, which stays a reference
+/// when that is one. An element of such a call reads one value of the source,
+/// not all of it, except that TRIMRANGE looks for its last values.
+const fn selects_from_source(func: Func) -> bool {
+    matches!(
+        func,
+        Func::Index | Func::Take | Func::Drop | Func::TrimRange
+    )
+}
+
 /// Whether a call of `func` returns an array of its own, not one value: a
 /// function that does so without any argument, or a family's array hooks.
 fn returns_array(func: Func, arguments: &[Ast], shapes: Shapes<'_>) -> bool {
     if let Func::Analysis(id) = func {
         return super::analysis::array_hooks(id, arguments, shapes).is_some();
+    }
+    if func == Func::Index {
+        return index_selects_whole_axis(arguments);
     }
     call_shape(func, &[]) == Shape::Array
 }
