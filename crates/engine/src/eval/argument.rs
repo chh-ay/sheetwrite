@@ -118,6 +118,7 @@ fn can_be_reference(ast: &Ast, names: NameScope<'_>) -> bool {
         | Ast::AbsRange(..)
         | Ast::SheetRange(_)
         | Ast::Structured(_)
+        | Ast::Parameter { .. }
         | Ast::InvalidRef => true,
         Ast::DefinedName(id, _) => {
             let name = names.read(*id);
@@ -127,7 +128,6 @@ fn can_be_reference(ast: &Ast, names: NameScope<'_>) -> bool {
                     .unwrap_or_default()
         }
         Ast::LetSlot { expression, .. } => can_be_reference(expression, names),
-        Ast::Parameter { .. } => true,
         Ast::UnknownFunc(call) => call.name == super::analysis::lambda::CALL,
         Ast::Func(func, arguments, _) => {
             if let Some(source) = source_argument(*func) {
@@ -180,6 +180,10 @@ impl CellStore {
         Argument::Value(self.eval_ast(argument, sheet, pass, depth))
     }
 
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "every other node gives an array or a value"
+    )]
     fn eval_returned_reference(
         &self,
         argument: &Ast,
