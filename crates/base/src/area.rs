@@ -93,6 +93,27 @@ impl Span {
     pub(crate) const fn meets(self, other: Self) -> bool {
         self.first <= other.last && other.first <= self.last
     }
+
+    pub(crate) fn intersection(self, other: Self) -> Option<Self> {
+        self.meets(other).then(|| Self {
+            first: self.first.max(other.first),
+            last: self.last.min(other.last),
+        })
+    }
+
+    pub(crate) fn before(self, line: u32) -> Option<Self> {
+        (self.first < line).then(|| Self {
+            last: self.last.min(line - 1),
+            ..self
+        })
+    }
+
+    pub(crate) fn from(self, line: u32) -> Option<Self> {
+        (line <= self.last).then(|| Self {
+            first: self.first.max(line),
+            ..self
+        })
+    }
 }
 
 /// A rectangle of at least one cell; its last row and column belong to it.
@@ -168,6 +189,40 @@ impl Area {
                 last: self.last.col.0,
             },
         }
+    }
+
+    #[must_use]
+    pub fn intersection(self, other: Self) -> Option<Self> {
+        let rows = self.span(Axis::Row).intersection(other.span(Axis::Row))?;
+        let columns = self
+            .span(Axis::Column)
+            .intersection(other.span(Axis::Column))?;
+        Some(
+            self.with_span(Axis::Row, rows)
+                .with_span(Axis::Column, columns),
+        )
+    }
+
+    /// Up to four areas that together hold the cells outside `hole`.
+    #[must_use]
+    pub fn without(self, hole: Self) -> Vec<Self> {
+        let Some(hole) = self.intersection(hole) else {
+            return vec![self];
+        };
+        let mut pieces = Vec::new();
+        let mut middle = self;
+        for axis in [Axis::Row, Axis::Column] {
+            let (span, inner) = (middle.span(axis), hole.span(axis));
+            let around = [span.before(inner.first), span.from(inner.last + 1)];
+            pieces.extend(
+                around
+                    .into_iter()
+                    .flatten()
+                    .map(|rest| middle.with_span(axis, rest)),
+            );
+            middle = middle.with_span(axis, inner);
+        }
+        pieces
     }
 
     #[inline]
