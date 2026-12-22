@@ -42,7 +42,11 @@ fn patterns_keep_programs_only_up_to_a_limit() {
 
     let mut large: Vec<_> = (50_000..50_030).map(&mut keep).collect();
     let kept = large.iter().filter(|pattern| pattern.kept(false).is_some());
-    assert_eq!(kept.count(), KEPT_SIZE_MAX / 50_030);
+    assert_eq!(
+        kept.count(),
+        20,
+        "a program has a little over 50,000 states"
+    );
 
     // A formula that is deleted makes room again.
     large.clear();

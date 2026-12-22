@@ -180,12 +180,8 @@ fn faulty_unsupported_and_huge_patterns_are_refused() {
 /// their marks would take 180 MB.
 #[test]
 fn many_groups_do_not_fill_the_memory() {
-    let program = compile(
-        &format!("{}(?:a?){{1500}}b", "()".repeat(15_000)),
-        false,
-        &mut 100_000,
-    );
-    let program = program.expect("the pattern has 40,000 states");
+    let pattern = format!("{}(?:a?){{1500}}b", "()".repeat(15_000));
+    let program = compile(&pattern, false, &mut 100_000).expect("the pattern has 40,000 states");
     let text = "a".repeat(3_000) + "b";
     let mut search = Search::new(&program, &text, Detail::Groups, usize::MAX);
 

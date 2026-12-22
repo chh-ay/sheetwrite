@@ -247,7 +247,7 @@ impl Builder {
         Ok(id)
     }
 
-    fn grow(&mut self, by: usize) -> Result<(), PatternRefused> {
+    const fn grow(&mut self, by: usize) -> Result<(), PatternRefused> {
         if by > self.size_max - self.size {
             return Err(PatternRefused);
         }
