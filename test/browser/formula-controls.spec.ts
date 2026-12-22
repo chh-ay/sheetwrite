@@ -143,6 +143,13 @@ test("Insert Function starts a formula from the function list, and Cancel leaves
 
   await page.getByRole("button", { name: "Cancel" }).click();
   await expect_ready(page, "first", "Widget");
+
+  // In a bar that already has the focus on an empty cell, too.
+  await page.keyboard.press("Delete");
+  await page.locator(".sheetwrite-shell-formula").click();
+  await page.getByRole("button", { name: "Insert Function" }).click();
+  await expect(page.getByRole("option", { name: "AVERAGE", exact: true })).toBeAttached();
+  await expect(page.locator(".sheetwrite-shell-formula")).toHaveValue("=");
 });
 
 test("the name box lists the sheet's names, then the tables, and goes to one @fixture", async ({

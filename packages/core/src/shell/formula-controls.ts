@@ -770,13 +770,12 @@ export function createFormulaBar(
   grid: Grid,
   options: FormulaBarOptions = {},
 ): FormulaBarPiece {
-  const label = options.label ?? "Formula bar";
   const input = h("textarea", {
     rows: 1,
     wrap: "off",
     "aria-multiline": "true",
     class: "sheetwrite-field-input sheetwrite-shell-formula",
-    "aria-label": label,
+    "aria-label": options.label ?? "Formula bar",
     autocomplete: "off",
     spellcheck: false,
   });
@@ -808,12 +807,7 @@ export function createFormulaBar(
   );
   const bar = h(
     "div",
-    {
-      class: "sheetwrite-field sheetwrite-formula-bar",
-      role: "group",
-      "aria-label": label,
-      [EDIT_SURFACE_ATTRIBUTE]: "",
-    },
+    { class: "sheetwrite-field sheetwrite-formula-bar", [EDIT_SURFACE_ATTRIBUTE]: "" },
     cancel_button,
     enter_button,
     function_button,
@@ -929,24 +923,23 @@ export function createFormulaBar(
    * as Excel opens it in Function Arguments; other typed text stays as it is.
    */
   const insert_function = (): void => {
-    if (edit === "none") {
-      const is_formula = input.value.startsWith("=");
-      input.focus();
-      if (is_formula) {
-        const end = input.value.lastIndexOf(")");
-        const caret = end < 0 ? input.value.length : end;
-        input.setSelectionRange(caret, caret);
-        assist.update();
-        return;
-      }
-      input.value = "=";
-      on_input();
-    } else if (!input.value.startsWith("=")) return;
+    const text = input.value;
+    const is_formula = text.startsWith("=");
+    const is_stored = edit === "none";
+    if (!is_formula && !is_stored && text !== "") return;
 
-    const caret = draft?.caret() ?? input.selectionEnd;
+    const last_call_end = text.lastIndexOf(")");
+    let caret = draft?.caret() ?? input.selectionEnd;
+    if (is_stored) caret = last_call_end < 0 ? text.length : last_call_end;
     input.focus();
+    if (!is_formula) {
+      input.value = "=";
+      caret = 1;
+      on_input();
+    }
     input.setSelectionRange(caret, caret);
-    assist.listFunctions();
+    if (is_formula && is_stored) assist.update();
+    else assist.listFunctions();
   };
 
   const on_focus = (): void => {
