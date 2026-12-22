@@ -31,8 +31,6 @@ mod scalar;
 mod tables;
 mod time;
 
-use wasm_bindgen::prelude::wasm_bindgen;
-
 use crate::families::{is_resident, Module};
 use crate::types::FormulaError;
 
@@ -79,42 +77,13 @@ fn check_syntax(text: &str) -> bool {
     })
 }
 
-/// Whether formula text is DAX that Excel's data model evaluates, as its
-/// measure dialog checks a formula: DAX syntax and functions; names are not
-/// resolved. `undefined` until the DAX family has loaded; the call asks for it.
-#[wasm_bindgen(
-    js_name = checkDaxSyntax,
-    return_description = "`true` when the text is DAX with known functions, `false` when not, `undefined` while the DAX family loads."
-)]
-#[expect(unreachable_pub, reason = "wasm_bindgen exports need `pub`")]
 #[must_use]
-pub fn check_dax_syntax(
-    #[wasm_bindgen(param_description = "Formula text, with or without the leading `=`.")]
-    text: &str,
-) -> Option<bool> {
+pub fn check_dax_syntax(text: &str) -> Option<bool> {
     is_resident(Module::Dax).then(|| dax_syntax_family(text))
 }
 
-/// Renames a table, a column or a measure in a DAX formula, as Excel
-/// updates the model's formulas.
-#[wasm_bindgen(
-    js_name = renameDaxReference,
-    return_description = "The renamed formula; `undefined` when the text is not DAX or while the DAX family loads."
-)]
-#[expect(unreachable_pub, reason = "wasm_bindgen exports need `pub`")]
 #[must_use]
-pub fn rename_dax_reference(
-    #[wasm_bindgen(param_description = "Formula text.")] source: &str,
-    #[wasm_bindgen(
-        param_description = "Table whose references change; empty, with a `column`, means `[Name]` references without a table."
-    )]
-    table: &str,
-    #[wasm_bindgen(
-        param_description = "Column or measure to rename; empty renames the table itself."
-    )]
-    column: &str,
-    #[wasm_bindgen(param_description = "The new name.")] to: &str,
-) -> Option<String> {
+pub fn rename_dax_reference(source: &str, table: &str, column: &str, to: &str) -> Option<String> {
     if !is_resident(Module::Dax) {
         return None;
     }

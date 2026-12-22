@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 
 import { familyManifest, manifestText, type FamilyRules } from "./engine-family-manifest.js";
 
-const CRATE = "sheetwrite_wasm[0123456789abcdef]";
+const CRATE = "sheetwrite_engine[0123456789abcdef]";
 
 const RULES: FamilyRules = {
   finance: { paths: ["eval::analysis::finance::"], bit: 1 },
@@ -92,9 +92,9 @@ describe("familyManifest", () => {
   });
 
   it("reads crate disambiguators of fewer than 16 hex digits", () => {
-    const short_crate = GRAPH.replaceAll(CRATE, "sheetwrite_wasm[123456789abcdef]");
+    const short_crate = GRAPH.replaceAll(CRATE, "sheetwrite_engine[123456789abcdef]");
     expect(familyManifest(short_crate, RULES).families.get("math")).toEqual([
-      MATH_HOOK.replace(CRATE, "sheetwrite_wasm[123456789abcdef]"),
+      MATH_HOOK.replace(CRATE, "sheetwrite_engine[123456789abcdef]"),
     ]);
   });
 

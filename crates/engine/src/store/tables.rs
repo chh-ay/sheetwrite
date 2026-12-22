@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::spill::SpillRange;
+use crate::tables::same_name;
 
 const MAX_TABLES: usize = 1_024;
 const MAX_TABLE_COLUMNS: usize = 16_384;
@@ -16,6 +17,19 @@ const MAX_TABLE_ID_UNITS: usize = 128;
 /// they are now; `None` leaves it unchanged.
 type TableRebind<'a> =
     dyn Fn(&mut FormulaEntry, AbsCellKey, NameScope<'_>) -> Option<FormulaEntry> + 'a;
+
+/// Whether an edit gave the table or one of its columns the same name in
+/// another case.
+fn only_case_differs(previous: &Table, table: &Table) -> bool {
+    let respelled = |old: &str, new: &str| old != new && same_name(old, new);
+    respelled(&previous.name, &table.name)
+        || table.columns.iter().any(|column| {
+            previous
+                .columns
+                .iter()
+                .any(|old| old.id == column.id && respelled(&old.name, &column.name))
+        })
+}
 
 /// `reference`, made when the table in `slot` was `previous`, as a reference
 /// to the same column of the table `names` holds now, found by its stable
@@ -96,22 +110,11 @@ fn table_columns(
     Some(columns)
 }
 
-#[wasm_bindgen]
 impl CellStore {
-    /// Add the table `id`, or replace it, over the cells
-    /// `row_start..=row_end`, `col_start..=col_end` of `sheet`: one column
-    /// per entry of `column_ids`, named by `column_names`, with an optional
-    /// header row and totals row. The formulas that use the table, or that
-    /// waited for a table of this name, are bound again. Rejects an empty
-    /// or over-long id or name, a name that is not formula-safe or that a
-    /// defined name or another table has, a removed sheet, a range outside
-    /// the sheet or whose width differs from the column count, repeated
-    /// column ids or names, and a range that overlaps another table.
-    #[wasm_bindgen(js_name = setTable)]
     #[expect(
         clippy::too_many_arguments,
         clippy::fn_params_excessive_bools,
-        reason = "wasm-bindgen export: JS passes flat scalars, typed arrays and booleans"
+        reason = "takes its JavaScript export's flat arguments"
     )]
     pub fn set_table(
         &mut self,
@@ -195,9 +198,6 @@ impl CellStore {
         true
     }
 
-    /// Remove the table `id`. Its references in formulas become `#REF!`.
-    /// Returns whether the table existed.
-    #[wasm_bindgen(js_name = removeTable)]
     pub fn remove_table(&mut self, id: &str) -> bool {
         let Some(slot) = self.bindings.tables.with_id(id).map(|(slot, _)| slot) else {
             return false;
@@ -218,7 +218,7 @@ impl CellStore {
     /// the dependency index and they recalculate. A defined name's formula
     /// uses tables through expansions the index does not list, so the users
     /// of such names are bound again too.
-    fn after_table_edit(&mut self, slot: u16, replaced: Option<&Table>) {
+    pub(super) fn after_table_edit(&mut self, slot: u16, replaced: Option<&Table>) {
         self.recheck_spills_at(slot, replaced);
 
         if let Some(previous) = replaced {
@@ -278,11 +278,23 @@ impl CellStore {
             .get(slot)
             .is_some_and(|table| rows_only_grew(previous, table));
         let users = self.formula_slots.table_users(slot, own_rows);
+        let respelled = self
+            .bindings
+            .tables
+            .get(slot)
+            .is_some_and(|table| only_case_differs(previous, table));
+        let renamed = if respelled { users.clone() } else { Vec::new() };
         self.rebind_table_users(users, &|entry, _, names| {
             let refresh =
                 |reference: &StructuredRef| refreshed_reference(names, slot, previous, reference);
             entry.refresh_table(slot, names, &refresh)
         });
+        let names = NameScope::new(&self.bindings, SheetHandle::NONE).written(&self.sheet_names);
+        for formula in renamed {
+            if let Some(entry) = self.formula_slots.get_mut(formula) {
+                entry.respell(&names);
+            }
+        }
     }
 
     /// Give each of `formulas` the entry `rebind` makes of it, if any, through

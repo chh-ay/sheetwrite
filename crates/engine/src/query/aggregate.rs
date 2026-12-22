@@ -59,11 +59,7 @@ impl NumericAccumulator {
     }
 }
 
-#[wasm_bindgen]
 impl CellStore {
-    /// Column aggregate over numeric cells. op: 0 sum, 1 avg, 2 min, 3 max;
-    /// 4, or any other op, counts.
-    #[wasm_bindgen(js_name = aggregate)]
     pub fn aggregate(&self, sheet: u32, column: usize, op: u8) -> f64 {
         let handle = SheetHandle::from_raw(sheet);
         let Some(data) = self.sheets.get(handle.index()) else {
