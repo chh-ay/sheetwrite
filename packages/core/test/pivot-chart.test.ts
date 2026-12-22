@@ -141,10 +141,10 @@ function snapshot(pivot: PivotDefinition): WorkbookSnapshot {
   };
 }
 
-function mount(pivot: PivotDefinition = sales_pivot()): Grid {
+function mount(pivot: PivotDefinition = sales_pivot(), workbook = snapshot(pivot)): Grid {
   const host = document.createElement("div");
   document.body.appendChild(host);
-  const grid = createGridFromSnapshot(host, snapshot(pivot));
+  const grid = createGridFromSnapshot(host, workbook);
   grids.push(grid);
   return grid;
 }
@@ -166,21 +166,21 @@ function leaf_sums(orders: readonly Order[], labels: readonly string[]): (number
  * The chart's view once the pivot views are computed. The first resolve
  * loads them, and a change event names the chart when they are ready.
  */
-async function loaded_view(grid: Grid): Promise<ChartView | null> {
+async function loaded_view(grid: Grid, sheet = "report"): Promise<ChartView | null> {
   const { promise: ready, resolve } = Promise.withResolvers<void>();
   const stop = subscribeChartChanges(grid.store, (event) => {
-    if (!event.charts.some((chart) => chart.sheet === "report" && chart.id === CHART.id)) return;
+    if (!event.charts.some((chart) => chart.sheet === sheet && chart.id === CHART.id)) return;
     stop();
     resolve();
   });
-  resolveChartView(grid.store, "report", CHART.id);
+  resolveChartView(grid.store, sheet, CHART.id);
   await ready;
-  return view(grid);
+  return view(grid, sheet);
 }
 
 /** The chart's view now. */
-function view(grid: Grid): ChartView | null {
-  return resolveChartView(grid.store, "report", CHART.id);
+function view(grid: Grid, sheet = "report"): ChartView | null {
+  return resolveChartView(grid.store, sheet, CHART.id);
 }
 
 /**
@@ -317,6 +317,39 @@ describe("a chart over a worksheet pivot", () => {
     const report = grid.store.getWorkbook().sheets.find((sheet) => sheet.id === "report");
     expect(report?.charts).toEqual([CHART]);
     expect(report?.pivots?.map((pivot) => pivot.id)).toEqual(["sales"]);
+  });
+
+  it("shows a pivot on another sheet, and follows its filter and its source", async () => {
+    const workbook = snapshot(sales_pivot());
+    const [data, report] = workbook.sheets;
+    if (data === undefined || report === undefined) throw new Error("two sheets expected");
+    const { pivots: _, ...plain } = report;
+    const charts = { ...plain, id: "charts", name: "Charts", order: 1, charts: [CHART] };
+    // Before the pivot's own sheet, so nothing depends on the order of the sheets.
+    const grid = mount(undefined, {
+      ...workbook,
+      sheets: [data, charts, { ...report, order: 2, charts: [] }],
+    });
+    const labels = leaf_labels(ORDERS);
+    expect(points(await loaded_view(grid, "charts"))).toEqual([
+      [labels, leaf_sums(ORDERS, labels)],
+    ]);
+
+    const kept = ORDERS.filter(([region]) => region !== "North");
+    const filtered = sales_pivot({ filters: [{ field: REGION, values: ["East", "West"] }] });
+    expect(grid.setPivot(filtered, "report").status).toBe("applied");
+    const kept_points = [[leaf_labels(kept), leaf_sums(kept, leaf_labels(kept))]];
+    expect(points(view(grid, "charts"))).toEqual(kept_points);
+
+    // A row above the source moves its range, which the chart's copy of the pivot reads.
+    const moved = grid.store.applyTransaction({
+      patches: [{ op: "addRows", sheet: "data", at: 0, count: 1 }],
+    });
+    expect(moved.status).toBe("applied");
+    expect(points(view(grid, "charts"))).toEqual(kept_points);
+
+    grid.store.applyTransaction({ patches: [{ op: "removePivot", sheet: "report", id: "sales" }] });
+    expect(points(view(grid, "charts"))).toEqual([]);
   });
 
   it("plots a measure as the pivot computes it for each item", async () => {

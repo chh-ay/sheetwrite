@@ -14,6 +14,7 @@ import { engineFieldItems } from "./panels/pivot-items.js";
 import { setSortOrder } from "./panels/pivot-model.js";
 import type { PivotFieldButton } from "./pivot-buttons.js";
 import { sourceDataRange } from "./pivot-source-cells.js";
+import { findPivot } from "./pivot.js";
 import { storeEngine } from "./store/engine-registry.js";
 import type { CellScalar } from "./types/cell.js";
 import type { PivotDefinition } from "./types/pivot.js";
@@ -95,11 +96,12 @@ function pivot_request(
   at: DropdownAnchor | undefined,
 ): AutoFilterMenuRequest | null {
   const { grid } = host;
-  const sheet = host.sheet();
-  const pivot = sheet.pivots?.find((candidate) => candidate.id === button.pivot);
+  // A chart's field button can belong to a pivot on another sheet.
+  const owner = findPivot(grid.store.getWorkbook().sheets, button.pivot);
   const field = button.fields[choice];
   const anchor = at ?? host.anchor(button.row, button.col);
-  if (!pivot || field === undefined || !anchor) return null;
+  if (!owner || field === undefined || !anchor) return null;
+  const { sheet, pivot } = owner;
 
   // The source's field names, which every engine reads, as the field list shows them.
   const engine = storeEngine(grid.store);

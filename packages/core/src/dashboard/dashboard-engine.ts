@@ -8,6 +8,7 @@ import { compareScalars } from "../panels/pivot-model.js";
 import { pivotValueNumberFormat } from "../pivot-calculations.js";
 import type { PivotLabelLayout } from "../pivot-labels.js";
 import { sourceDataRange } from "../pivot-source-cells.js";
+import { findPivot } from "../pivot.js";
 import { storeEngine } from "../store/engine-registry.js";
 import type { PivotStyleLayout } from "../store/pivot-status.js";
 import {
@@ -147,7 +148,7 @@ export function pivotChartViewOf(store: Store, owner: SheetId, chart: ChartDefin
     reader === undefined
       ? null
       : pivotOutputOf(store, owner, hiddenPivotIndex(store, owner, reader));
-  const pivot = sheet?.pivots?.find((candidate) => candidate.id === chart.pivot);
+  const pivot = findPivot(store.getWorkbook().sheets, chart.pivot)?.pivot;
   const axis_formats = pivot ? (storeEngine(store)?.pivotAxisFormats(pivot) ?? null) : null;
   // Each value field's format as its cells show it, a Show Values As share's
   // percentage included, as an Excel PivotChart's axis is linked to its source.

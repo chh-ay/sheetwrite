@@ -9,6 +9,7 @@
 // pivots its slicers and timelines read their items or dates from.
 
 import { baseTable, relatedTables, withModelField } from "../panels/pivot-model.js";
+import { findPivot } from "../pivot.js";
 import { slicerPivots } from "../slicers.js";
 import type { CellScalar } from "../types/cell.js";
 import type {
@@ -325,7 +326,7 @@ export function worksheetPayload(
   const all = [...pivots];
   const unplaced = () => ({ row: 0, col: UNPLACED_COL + all.length - pivots.length });
   for (const chart of sheet.charts ?? []) {
-    const pivot = pivots.find((candidate) => candidate.id === chart.pivot);
+    const pivot = findPivot(sheets, chart.pivot)?.pivot;
     if (pivot === undefined) continue;
 
     let index = copies.get(pivot.id);

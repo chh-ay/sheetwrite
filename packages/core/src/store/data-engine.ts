@@ -671,6 +671,18 @@ function rebase_validation_rules(
   );
 }
 
+/**
+ * Whether the engine computes pivots for `sheet`: its own, or the hidden
+ * copies its charts and slicers read, whose pivots can be on other sheets.
+ */
+function computes_pivots(sheet: Sheet): boolean {
+  return Boolean(
+    sheet.pivots?.length ||
+    sheet.slicers?.length ||
+    sheet.charts?.some((chart) => chart.pivot !== undefined),
+  );
+}
+
 /** A store failure caused by the workbook, options or call the host gave. */
 function store_failure(
   code: SheetwriteErrorCode,
@@ -1270,10 +1282,16 @@ export class StoreDataEngine {
     }
   }
 
-  /** Marks the sheets of the slicers and timelines that filter `pivot`: their hidden pivots read its filters. */
-  private mark_slicer_sheets(pivot: string): void {
+  /** Marks the sheets whose charts, slicers or timelines read `pivot`: their hidden pivots copy it. */
+  private mark_reading_sheets(pivot: string): void {
     for (const { sheet, slicer } of workbookSlicers(this.workbook.sheets)) {
       if (slicer.pivots.includes(pivot)) this.pivot_sheets_dirty.add(sheet);
+    }
+
+    for (const sheet of this.workbook.sheets) {
+      if (sheet.charts?.some((chart) => chart.pivot === pivot)) {
+        this.pivot_sheets_dirty.add(sheet.id);
+      }
     }
   }
 
@@ -2656,7 +2674,7 @@ export class StoreDataEngine {
       // refuses leaves its pivots showing their errors.
       if (has_model) this.sync_relationships(model);
       for (const sheet of this.workbook.sheets) {
-        if (sheet.pivots?.length) this.sync_pivots(sheet);
+        if (computes_pivots(sheet)) this.sync_pivots(sheet);
       }
     } finally {
       this.commit_engine_sources();
@@ -3778,7 +3796,10 @@ export class StoreDataEngine {
         }
         if (rewrites.length > 0) {
           applyPivotRewrites(this.workbook.sheets, rewrites);
-          for (const rewrite of rewrites) this.pivot_sheets_dirty.add(rewrite.owner);
+          for (const rewrite of rewrites) {
+            this.pivot_sheets_dirty.add(rewrite.owner);
+            this.mark_reading_sheets(rewrite.after.id);
+          }
         }
 
         applied_patches.push(patch);
@@ -4687,7 +4708,7 @@ export class StoreDataEngine {
         const pivot = clonePivot(patch.pivot);
         sheet.pivots = upsertById(sheet.pivots ?? [], pivot);
         this.pivot_sheets_dirty.add(sheet.id);
-        this.mark_slicer_sheets(pivot.id);
+        this.mark_reading_sheets(pivot.id);
         return true;
       }
 
@@ -4698,7 +4719,7 @@ export class StoreDataEngine {
         // Free the output now, not at the barrier: a later write in the same
         // batch may target the cells, and the engine refuses writes into output.
         this.sync_pivots(sheet);
-        this.mark_slicer_sheets(patch.id);
+        this.mark_reading_sheets(patch.id);
         return true;
       }
 
@@ -5584,6 +5605,7 @@ export class StoreDataEngine {
       if (!sheetChartsFit(charts, sheet, [...this.workbook.sheets, sheet])) return false;
 
       sheet.charts = charts;
+      if (computes_pivots(sheet)) this.pivot_sheets_dirty.add(sheet.id);
     }
 
     try {
@@ -5614,6 +5636,7 @@ export class StoreDataEngine {
 
       sheet.pivots = snapshot.pivots.map(clonePivot);
       this.pivot_sheets_dirty.add(sheet.id);
+      for (const pivot of sheet.pivots) this.mark_reading_sheets(pivot.id);
     }
 
     // Slicers name pivots of any sheet, this one's included.
@@ -5731,6 +5754,8 @@ export class StoreDataEngine {
     for (const owner of this.workbook.sheets) {
       if (forgetRemovedSheet(owner, removed)) this.window_reader.conditionalRulesChanged(owner.id);
     }
+
+    for (const pivot of removed.pivots ?? []) this.mark_reading_sheets(pivot.id);
 
     // A chart keeps a source on a removed sheet as an explicit `#REF!`.
     this.rewrite_charts((chart) => invalidateChartSheet(chart, sheet_id));
@@ -6268,7 +6293,7 @@ export class StoreDataEngine {
         throw new Error("Sheetwrite: the replacement engine refused the relationships");
       }
       for (const sheet of this.workbook.sheets) {
-        if (sheet.pivots?.length) this.sync_pivots(sheet, replacement);
+        if (computes_pivots(sheet)) this.sync_pivots(sheet, replacement);
       }
       // Installing definitions marks pivots dirty, so commit the replacement's
       // sources to calculate them before it becomes observable. A workbook

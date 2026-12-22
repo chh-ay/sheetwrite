@@ -416,7 +416,8 @@ export interface ChartDefinition {
   /** The data series, in drawing order; empty when `pivot` is set. */
   series: ChartSeries[];
   /**
-   * The ID of a pivot on the same sheet whose result the chart shows. It works
+   * The ID of a pivot on any sheet whose result the chart shows. On a
+   * dashboard it is one of the dashboard's own pivots. It works
    * as an Excel PivotChart does: the leaf row items are the categories, the
    * outer row items are the outer category levels, and each value field (for
    * each column item) is a series. Subtotals and grand totals are never points.
