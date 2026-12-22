@@ -59,7 +59,7 @@ import type {
   RuntimeResourceSnapshot,
   TransientResourcePeak,
 } from "./resource-accounting.js";
-import { scanCells } from "./scan-cells.js";
+import { cellAddresses, searchStore } from "./scan-cells.js";
 import {
   applySheetLifecycleOperation,
   createSheetLifecycleState,
@@ -1074,14 +1074,7 @@ export class SheetwriteStore implements Store {
       lookIn?: "formulas" | "values";
     } = {},
   ): CellAddress[] {
-    const flat = this.searchCellsFlat(sheet, query, opts);
-    const out: CellAddress[] = [];
-
-    for (let i = 0; i + 1 < flat.length; i += 2) {
-      out.push({ sheet, row: flat[i]!, col: flat[i + 1]! });
-    }
-
-    return out;
+    return cellAddresses(sheet, this.searchCellsFlat(sheet, query, opts));
   }
 
   /** Like `searchCells`, as one flat `[row, col, row, col, ...]` array. */
@@ -1095,10 +1088,7 @@ export class SheetwriteStore implements Store {
       lookIn?: "formulas" | "values";
     } = {},
   ): Uint32Array {
-    if (this.engine.hasSearchCode()) return this.engine.searchCellsFlat(sheet, query, opts);
-
-    this.engine.requireCompleteQuery(sheet);
-    return scanCells(this, this.engine.sheets.sheetMeta(sheet), query, opts, false);
+    return searchStore(this, this.engine, sheet, query, opts);
   }
 
   /** Removes the sheet's view sort and filters as one change; a no-op when there are none. */

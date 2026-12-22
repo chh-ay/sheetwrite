@@ -6,7 +6,9 @@ import {
   isFilledText,
 } from "./find-formatted-texts.js";
 import { findMatcher } from "./search-replace.js";
+import type { StoreDataEngine } from "./store/data-engine.js";
 import type { CellScalar } from "./types/cell.js";
+import type { CellAddress, SheetId } from "./types/coordinates.js";
 import type { Sheet } from "./types/document.js";
 import type { Store } from "./types/store.js";
 
@@ -86,4 +88,31 @@ export function scanCells(
   }
 
   return Uint32Array.from(pairs);
+}
+
+/**
+ * The cells of `store` that match, from its engine's search, or from
+ * {@link scanCells} until the engine's search code has loaded.
+ */
+export function searchStore(
+  store: Store,
+  engine: StoreDataEngine,
+  sheet: SheetId,
+  query: string,
+  opts: FindScanOptions,
+): Uint32Array {
+  if (engine.hasSearchCode()) return engine.searchCellsFlat(sheet, query, opts);
+
+  engine.requireCompleteQuery(sheet);
+  return scanCells(store, engine.sheets.sheetMeta(sheet), query, opts, false);
+}
+
+/** The addresses of `[row, col, ...]` pairs on `sheet`. */
+export function cellAddresses(sheet: SheetId, pairs: Uint32Array): CellAddress[] {
+  const addresses: CellAddress[] = [];
+  for (let i = 0; i + 1 < pairs.length; i += 2) {
+    addresses.push({ sheet, row: pairs[i]!, col: pairs[i + 1]! });
+  }
+
+  return addresses;
 }

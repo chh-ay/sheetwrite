@@ -2795,7 +2795,10 @@ export class StoreDataEngine {
     return this.view.dataEdge(sheet, row, col, dRow, dCol);
   }
 
-  /** The cells that Find's `query` matches as row-major `[row, col, ...]` pairs. Needs `hasSearchCode`. */
+  /**
+   * The cells that Find's `query` matches as row-major `[row, col, ...]` pairs.
+   * Needs {@link hasSearchCode}; `searchStore` in `scan-cells.ts` works without.
+   */
   searchCellsFlat(sheet: SheetId, query: string, opts: FindScanOptions = {}): Uint32Array {
     this.requireCompleteQuery(sheet);
     const handle = this.sheets.handleOf(sheet);

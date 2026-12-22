@@ -1,6 +1,11 @@
 import { cellScalarToText, parseCellInput } from "./cell-input.js";
 import { getEngine, isEngineFamilyLoaded, onEngineFamilies } from "./engine.js";
-import { type FindLookIn, formattedNumberText, isFilledText } from "./find-formatted-texts.js";
+import {
+  type FindLookIn,
+  type FindScanOptions,
+  formattedNumberText,
+  isFilledText,
+} from "./find-formatted-texts.js";
 import { scanCells } from "./scan-cells.js";
 import { scheduleFrame } from "./scope.js";
 import { findMatcher, replaceInText } from "./search-replace.js";
@@ -1169,7 +1174,7 @@ export class SearchController {
 
     // A store without the engine, or an engine whose code for this is still loading.
     if (this.deps.loadable) storeEngine(this.deps.loadable)?.requireCompleteQuery(sheet_id);
-    const scan = { ...opts, lookIn: look_in };
+    const scan: FindScanOptions = { ...opts, lookIn: look_in };
     const pairs = scanCells(this.deps.store, this.deps.sheet(sheet_id), query, scan, true);
     this.answered_in_javascript = true;
     return pairs;
