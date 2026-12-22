@@ -15,7 +15,7 @@ import { listStep } from "./list-step.js";
 import { fillsScreen, fitPopup, type PopupPlacement, popupPosition } from "./menu-surface.js";
 import { menuRow } from "./menu.js";
 import { leave, setMotionOrigin } from "./motion.js";
-import { formatNumber } from "./number-format.js";
+import { formatNumber } from "./number-texts.js";
 import { compareScalars } from "./panels/pivot-model.js";
 import { checkIconStyles, checkStylePart } from "./style-parts.js";
 import type { CellScalar, ColumnFilter, DynamicDateFilter, FilterCondition } from "./types/cell.js";

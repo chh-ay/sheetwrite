@@ -69,6 +69,7 @@ mod row_order;
 mod row_visibility;
 mod sheet;
 mod sheet_handle;
+mod shown_numbers;
 mod slab_id;
 mod sort_text;
 mod sorting;
@@ -117,6 +118,8 @@ pub use formula_tokens::{check_formula_syntax, formula_tokens, FormulaSyntaxErro
 pub use formula_xlsx::{convert_xlsx_formulas, export_xlsx_formulas, xlsx_array_formulas};
 pub use query::distinct::DistinctColumn;
 pub use sheet_handle::SheetHandle;
+pub use shown_numbers::NumberFormat;
+pub use shown_numbers::NumberFormatter;
 pub use stack::set_family_stack;
 pub use store::lost_formulas::LostFormulas;
 pub use store::lost_formulas::MoveLosses;

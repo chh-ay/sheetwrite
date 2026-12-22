@@ -5,7 +5,7 @@
 // chart never shows a total as a point.
 
 import { MAX_CHART_POINTS, MAX_CHART_SERIES } from "../chart-definition.js";
-import { formatNumber } from "../number-format.js";
+import { formatNumber } from "../number-texts.js";
 import type { PivotAxisFormats } from "../pivot-labels.js";
 import type { CellScalar } from "../types/cell.js";
 import type {
