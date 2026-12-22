@@ -17,12 +17,22 @@ mod excel_decimal_tests;
 #[cfg(test)]
 mod shift_tests;
 
-pub use area::{Area, Axis, CellPos, Col, Row, Span};
+pub use area::Area;
+pub use area::Axis;
+pub use area::CellPos;
+pub use area::Col;
+pub use area::Row;
+pub use area::Span;
 pub use cell_error::CellError;
 pub use cell_kind::CellKind;
 pub use excel_decimal::excel_decimal;
 pub use excel_decimal::ExcelDecimal;
-pub use shift::{Carried, Cut, LineShift, Lines, Shift};
+pub use shift::Carried;
+pub use shift::Cut;
+pub use shift::LineMove;
+pub use shift::LineShift;
+pub use shift::Lines;
+pub use shift::Shift;
 
 // These go when the engine's storage takes a `CellKind`.
 pub use cell_kind::is_source_kind;
