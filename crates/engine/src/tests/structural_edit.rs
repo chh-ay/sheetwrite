@@ -50,6 +50,19 @@ fn a_row_insert_whose_cell_count_overflows_changes_nothing() {
     assert_unchanged(&store, sheet, reader);
 }
 
+#[test]
+fn a_sheet_without_columns_has_a_row_limit_too() {
+    let mut store = CellStore::new();
+    let empty = store.add_sheet(0, ROWS);
+    let reader = store.add_sheet(COLS, ROWS);
+    store.set_sheet_name(empty, "grid", "Grid");
+    store.set_formula(reader, 0, 0, "=Grid!A1048576", 0);
+
+    assert!(store.add_rows(empty, 0, 1));
+    assert!(!store.add_rows(empty, 0, MAX_LOCAL_PAGED_CELLS));
+    assert_eq!(store.row_count(empty), ROWS + 1);
+}
+
 /// The dense cells of the two sheets of [`sheet_with_reference`].
 const BOTH_SHEETS: usize = 2 * COLS * ROWS;
 
