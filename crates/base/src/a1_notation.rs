@@ -183,15 +183,72 @@ pub fn read_written_area(text: &str) -> Option<Area> {
     (written == text).then_some(area)
 }
 
-/// Whether a formula must quote the sheet `name`, as in `'Q1 Sales'!A1`.
+/// Whether a formula must quote the sheet `name`, as in `'Q1 Sales'!A1`. The
+/// parser reads characters other than ASCII letters, digits and `_` only in
+/// quotes, so more names need them here than in Excel.
 #[must_use]
 pub fn sheet_name_needs_quotes(name: &str) -> bool {
-    let is_plain = name.starts_with(|first: char| first.is_ascii_alphabetic() || first == '_')
+    let is_plain = !name.is_empty()
         && name
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_');
 
-    !is_plain || matches!(AreaEnd::read(name), Some(AreaEnd::Cell { .. }))
+    !is_plain || excel_quotes_sheet_name(name)
+}
+
+/// Excel quotes a name that could be read as something else, such as a cell.
+#[must_use]
+pub fn excel_quotes_sheet_name(name: &str) -> bool {
+    let (book, sheet) = name
+        .strip_prefix('[')
+        .and_then(|rest| rest.split_once(']'))
+        .unwrap_or(("", name));
+    let is_plain = |ch: char| ch.is_alphanumeric() || matches!(ch, '_' | '\\' | '.' | '?');
+    let has_only_plain = [book, sheet].iter().all(|part| part.chars().all(is_plain));
+
+    !has_only_plain
+        || sheet.starts_with(|first: char| first.is_ascii_digit() || matches!(first, '.' | '?'))
+        || sheet.eq_ignore_ascii_case("TRUE")
+        || sheet.eq_ignore_ascii_case("FALSE")
+        || matches!(AreaEnd::read(sheet), Some(AreaEnd::Cell { .. }))
+        || starts_like_r1c1(sheet)
+}
+
+fn starts_like_r1c1(name: &str) -> bool {
+    /// `None` without a number.
+    fn index(text: &str, axis: Axis) -> Option<bool> {
+        let digits = text.bytes().take_while(u8::is_ascii_digit).count();
+        if digits == 0 {
+            return None;
+        }
+
+        let has_fraction = text[digits..]
+            .strip_prefix('.')
+            .is_some_and(|rest| rest.starts_with(|next: char| next.is_ascii_digit()));
+        let is_index = text[..digits]
+            .parse()
+            .is_ok_and(|number| (1..=axis.length()).contains(&number));
+        Some(is_index && !has_fraction)
+    }
+
+    if ["R", "C", "RC"]
+        .iter()
+        .any(|bare| name.eq_ignore_ascii_case(bare))
+    {
+        return true;
+    }
+
+    let after_row = match name.strip_prefix(['R', 'r']) {
+        Some(rest) => match index(rest, Axis::Row) {
+            Some(is_row) => return is_row,
+            None => rest,
+        },
+        None => name,
+    };
+    after_row
+        .strip_prefix(['C', 'c'])
+        .and_then(|rest| index(rest, Axis::Column))
+        .unwrap_or(false)
 }
 
 /// Writes the sheet `name`, without the `!` after it.

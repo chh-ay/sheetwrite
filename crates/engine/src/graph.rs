@@ -12,9 +12,7 @@ use crate::memory::{
 };
 use crate::sheet::SheetData;
 use crate::sheet_handle::SheetHandle;
-use crate::store::names::NameScope;
 use crate::transfer::Writer;
-#[cfg(any(target_arch = "wasm32", test))]
 use crate::transfer::{Reader, TransferResult};
 use crate::types::{AbsCellKey, CellKey, FormulaEntry};
 
@@ -563,7 +561,6 @@ impl SheetFormulas {
     }
 
     /// A transfer stores each formula it reads at its cell.
-    #[cfg(any(target_arch = "wasm32", test))]
     pub(crate) fn insert(
         &mut self,
         key: CellKey,
@@ -641,27 +638,28 @@ impl SheetFormulas {
         slots.retire(id)
     }
 
-    /// Applies `rewrite` to every entry in place, keeping each id, and
+    /// Applies `rewrite` to every entry and its cell in place, keeping each id, and
     /// recounts the volatile and SUBTOTAL formulas. Each entry that uses a
     /// defined name is rewritten as the formula at its cell, so a name placed
     /// by the cell that reads it is read there.
     pub(crate) fn rewrite_entries(
         &mut self,
         slots: &mut FormulaStore,
-        mut rewrite: impl FnMut(&mut FormulaEntry),
+        mut rewrite: impl FnMut(CellKey, &mut FormulaEntry),
     ) {
         let mut volatile_count = 0;
         let mut subtotal_count = 0;
         for id in self.ids() {
-            let origin = slots.location(id).map(|at| (at.row, at.column));
+            let cell = slots
+                .location(id)
+                .map(|at| (at.row, at.column))
+                .unwrap_or_default();
             let Some(entry) = slots.get_mut(id) else {
                 continue;
             };
             {
-                let _origin = entry
-                    .uses_names()
-                    .then(|| FormulaOriginGuard::push(origin.unwrap_or_default()));
-                rewrite(entry);
+                let _origin = entry.uses_names().then(|| FormulaOriginGuard::push(cell));
+                rewrite(cell, entry);
             }
             slots.track(id);
             volatile_count += usize::from(slots.is_volatile(id));
@@ -671,103 +669,10 @@ impl SheetFormulas {
         self.subtotal_count = subtotal_count;
     }
 
-    /// Moves entries at or below `at` down by `count` rows on this sheet
-    /// (`names.sheet`), rewriting their same-sheet references, and dirties
-    /// the whole sheet. Only a formula that uses a defined name is moved as
-    /// the formula at its new cell, to place a name relative to the cell.
-    pub(crate) fn insert_rows(
-        &mut self,
-        names: NameScope<'_>,
-        at: u32,
-        count: u32,
-        slots: &mut FormulaStore,
-    ) {
-        self.move_entries(slots, |(row, column), entry| {
-            let moved_row = if row >= at {
-                row.saturating_add(count)
-            } else {
-                row
-            };
-            let _origin = entry
-                .uses_names()
-                .then(|| FormulaOriginGuard::push((moved_row, column)));
-            entry.shift_rows(at, i64::from(count), names, names.sheet);
-            Some((moved_row, column))
-        });
-    }
-
-    /// Drops entries in rows `at..at + count`, moves later entries up, rewrites
-    /// same-sheet references, and dirties the whole sheet.
-    pub(crate) fn delete_rows(
-        &mut self,
-        names: NameScope<'_>,
-        at: u32,
-        count: u32,
-        slots: &mut FormulaStore,
-    ) {
-        let end = at.saturating_add(count);
-        self.move_entries(slots, |(row, column), entry| {
-            if row >= at && row < end {
-                return None;
-            }
-            let moved_row = if row >= end { row - count } else { row };
-            let _origin = entry
-                .uses_names()
-                .then(|| FormulaOriginGuard::push((moved_row, column)));
-            entry.shift_rows(at, -i64::from(count), names, names.sheet);
-            Some((moved_row, column))
-        });
-    }
-
-    /// Column counterpart of [`Self::insert_rows`].
-    pub(crate) fn insert_cols(
-        &mut self,
-        names: NameScope<'_>,
-        at: u32,
-        count: u32,
-        slots: &mut FormulaStore,
-    ) {
-        self.move_entries(slots, |(row, column), entry| {
-            let moved_col = if column >= at {
-                column.saturating_add(count)
-            } else {
-                column
-            };
-            let _origin = entry
-                .uses_names()
-                .then(|| FormulaOriginGuard::push((row, moved_col)));
-            entry.shift_cols(at, i64::from(count), names, names.sheet);
-            Some((row, moved_col))
-        });
-    }
-
-    /// Column counterpart of [`Self::delete_rows`].
-    pub(crate) fn delete_cols(
-        &mut self,
-        names: NameScope<'_>,
-        at: u32,
-        count: u32,
-        slots: &mut FormulaStore,
-    ) {
-        let end = at.saturating_add(count);
-        self.move_entries(slots, |(row, column), entry| {
-            if column >= at && column < end {
-                return None;
-            }
-            let moved_col = if column >= end {
-                column - count
-            } else {
-                column
-            };
-            let _origin = entry
-                .uses_names()
-                .then(|| FormulaOriginGuard::push((row, moved_col)));
-            entry.shift_cols(at, -i64::from(count), names, names.sheet);
-            Some((row, moved_col))
-        });
-    }
-
-    fn move_entries(
+    /// Moves every entry to the cell that `relocate` gives for its own, drops the
+    /// ones it gives none for, and dirties the whole sheet. `relocate` can change
+    /// the entry.
+    pub(crate) fn move_entries(
         &mut self,
         slots: &mut FormulaStore,
         mut relocate: impl FnMut(CellKey, &mut FormulaEntry) -> Option<CellKey>,
@@ -1007,7 +912,6 @@ impl SheetFormulas {
         }
     }
 
-    #[cfg(any(target_arch = "wasm32", test))]
     pub(crate) fn read_transfer(input: &mut Reader<'_>) -> TransferResult<Self> {
         let dirty = match input.u32()? {
             0 => DirtyState::All,
@@ -1168,7 +1072,6 @@ impl FormulaGraph {
         out.u64(self.epoch);
     }
 
-    #[cfg(any(target_arch = "wasm32", test))]
     pub(crate) fn read_transfer(input: &mut Reader<'_>) -> TransferResult<Self> {
         Ok(Self {
             epoch: input.u64()?,
@@ -1181,6 +1084,7 @@ impl FormulaGraph {
 mod tests {
     use super::DirtyCells;
     use crate::store::CellStore;
+    use crate::tests::support::test_clock;
 
     /// Every occupied formula slot is the formula indexed at its location,
     /// and no sheet indexes more formulas than there are occupied slots.
@@ -1227,13 +1131,13 @@ mod tests {
         store.clear_cell(data, 5, 2, 0);
         assert_slots_indexed(&store, "clear");
 
-        assert!(store.add_rows(data, 2, 3));
+        assert!(store.add_rows(data, 2, 3).is_some());
         assert_slots_indexed(&store, "row insert");
-        assert!(store.remove_rows(data, 10, 2));
+        assert!(store.remove_rows(data, 10, 2).is_some());
         assert_slots_indexed(&store, "row delete");
-        assert!(store.insert_cols(data, 1, 1));
+        assert!(store.insert_cols(data, 1, 1).is_some());
         assert_slots_indexed(&store, "column insert");
-        assert!(store.remove_cols(data, 4, 1));
+        assert!(store.remove_cols(data, 4, 1).is_some());
         assert_slots_indexed(&store, "column delete");
 
         store.move_rows(data, 0, 2, 12);
@@ -1251,7 +1155,8 @@ mod tests {
         assert_slots_indexed(&store, "names and renames");
 
         let bytes = store.export_memory_state();
-        let mut restored = CellStore::read_memory_state(&bytes).expect("same-build transfer");
+        let mut restored =
+            CellStore::read_memory_state(test_clock(), &bytes).expect("same-build transfer");
         assert_slots_indexed(&restored, "transfer");
 
         assert!(restored.remove_sheet(other));

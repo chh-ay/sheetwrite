@@ -5,7 +5,7 @@ use crate::types::{EvalResult, FormulaError, Value};
 
 use super::functions::{bool_arg, integer_arg, require_arity, text_arg, FuncAccumulator};
 use super::preview_limits;
-use super::value::{format_basic_text, number_from_text, text_from_value};
+use super::value::{format_basic_text, number_from_text, read_number, text_from_value};
 use super::wildcard::Wildcard;
 
 const MAX_TEXT_OUTPUT_BYTES: usize = 16 * 1024 * 1024;
@@ -320,19 +320,11 @@ fn format_text(values: &FuncAccumulator) -> Value {
     let Some(value) = values.arg_value(0) else {
         return Value::Error(FormulaError::Value);
     };
-    let format = match text_arg(values, 1, None) {
+    let format = match text_arg(values, 1, Some("")) {
         Ok(format) => format,
         Err(error) => return Value::Error(error),
     };
-    // An empty cell is the number 0 here, as in Excel: TEXT of an empty cell
-    // with "0.00" is "0.00", and with a date code it is day 0 of 1900.
-    let zero = Value::Number(0.0);
-    let shown = if matches!(value, Value::Blank) {
-        &zero
-    } else {
-        value
-    };
-    match format_basic_text(shown, &format) {
+    match format_basic_text(value, &format) {
         Ok(text) if text.encode_utf16().count() > TEXT_RESULT_LIMIT => {
             Value::Error(FormulaError::Value)
         }
@@ -715,12 +707,32 @@ fn number_value(values: &FuncAccumulator) -> Value {
     let Some(Separators { decimal, group }) = number_separators(&decimal_text, &group_text) else {
         return Value::Error(FormulaError::Value);
     };
-    // The NUMBERVALUE page: empty text is 0, and spaces are ignored.
     if text.trim().is_empty() {
         return Value::number(0.0);
     }
-    parse_number(&text, decimal, group, InnerSpaces::Ignore)
-        .map_or_else(Value::Error, Value::number)
+    match parse_number(&text, decimal, group, InnerSpaces::Ignore) {
+        Err(FormulaError::Value) => typed_number(&text, decimal, group),
+        parsed => parsed,
+    }
+    .map_or_else(Value::Error, Value::number)
+}
+
+fn typed_number(text: &str, decimal: char, group: Option<char>) -> Result<f64, FormulaError> {
+    let (whole, fraction) = text.split_once(decimal).unwrap_or((text, ""));
+    if group.is_some_and(|separator| fraction.contains(separator)) {
+        return Err(FormulaError::Value);
+    }
+
+    let mut written: String = whole
+        .chars()
+        .filter(|&ch| !ch.is_whitespace() && Some(ch) != group)
+        .collect();
+    if text.contains(decimal) {
+        written.push('.');
+        written.extend(fraction.chars().filter(|ch| !ch.is_whitespace()));
+    }
+
+    read_number(&written).ok_or(FormulaError::Value)
 }
 
 struct Separators {

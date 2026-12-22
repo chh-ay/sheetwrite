@@ -323,7 +323,7 @@ fn references_follow_deleted_table_columns() {
             store.set_formula(sheet, row, 4, source, 0);
         }
 
-        assert!(store.remove_cols(sheet, deleted, 1));
+        assert!(store.remove_cols(sheet, deleted, 1).is_some());
         columns.remove(deleted);
         assert!(set_header_table(
             &mut store,

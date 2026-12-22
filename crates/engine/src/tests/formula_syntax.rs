@@ -2,10 +2,10 @@
 //! rows, the sheet limits of cell references, and the range operator and
 //! trim references.
 
-use super::support::xorshift;
+use super::support::{shift_cols, shift_rows, xorshift};
 use crate::calc::{
-    parse, read_brackets, serialize, shift_cols, shift_rows, translate_relative_refs,
-    write_table_ref, Ast, TableBrackets, TableColumns, TableRows, TableSpelling, WrittenTableRef,
+    parse, read_brackets, serialize, translate_relative_refs, write_table_ref, Ast, TableBrackets,
+    TableColumns, TableRows, TableSpelling, WrittenTableRef,
 };
 use crate::formula_xlsx::convert_xlsx_formulas;
 use crate::sheet_handle::SheetHandle;
@@ -68,6 +68,25 @@ fn references_stay_inside_the_sheet_limits() {
         after_row_edit("=SUM(A5:A1048575)", 0, 5),
         "=SUM(A10:A1048576)"
     );
+
+    // Excel 16: a range that reaches the last row keeps reaching it.
+    for (source, inserted, removed) in [
+        (
+            "=SUM(A5:A1048576)",
+            "=SUM(A6:A1048576)",
+            "=SUM(A4:A1048576)",
+        ),
+        (
+            "=SUM(A5:A1048575)",
+            "=SUM(A6:A1048576)",
+            "=SUM(A4:A1048574)",
+        ),
+        ("=SUM(A:A)", "=SUM(A:A)", "=SUM(A:A)"),
+        ("=A1048576", "=#REF!", "=A1048575"),
+    ] {
+        assert_eq!(after_row_edit(source, 0, 1), inserted, "{source}");
+        assert_eq!(after_row_edit(source, 0, -1), removed, "{source}");
+    }
 
     let mut ast = parse("=A1048576").unwrap();
     translate_relative_refs(&mut ast, 1, 0);
@@ -181,8 +200,8 @@ fn awkward_name(seed: &mut u32) -> String {
 /// One formula in the other spelling, in a workbook with the table `Sales`.
 fn in_other_spelling(source: &str, exporting: bool) -> String {
     let end = u32::try_from(source.encode_utf16().count()).unwrap();
-    let names = vec!["Sales".to_owned()];
-    convert_xlsx_formulas(source, &[end], exporting, false, names, "", &mut [0])
+    let names = ["Sales".to_owned()];
+    convert_xlsx_formulas(source, &[end], exporting, false, &names, "", &mut [0])
         .unwrap_or_else(|_| panic!("{source}"))
         .pop()
         .unwrap_or_else(|| source.to_owned())

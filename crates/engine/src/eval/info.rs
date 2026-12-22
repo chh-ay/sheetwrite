@@ -527,6 +527,16 @@ pub(super) const fn error_number(error: FormulaError) -> Option<u8> {
     }
 }
 
+pub(super) fn error_from_text(text: &str) -> Option<FormulaError> {
+    if !text.starts_with('#') {
+        return None;
+    }
+
+    (0..FormulaError::COUNT as u64)
+        .filter_map(FormulaError::from_stored)
+        .find(|error| error.shown_text().eq_ignore_ascii_case(text))
+}
+
 /// ERROR.TYPE and ISNONTEXT read error values instead of passing them on.
 /// ERROR.TYPE numbers errors as Excel does; a value that is not an error,
 /// or an error Excel does not number, is `#N/A`.

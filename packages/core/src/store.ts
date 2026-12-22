@@ -1166,7 +1166,6 @@ export class SheetwriteStore implements Store {
       if (unloaded) return { status: "rejected", epoch: this.epoch, issues: [unloaded] };
     }
 
-    const has_listeners = this.listeners.size > 0;
     const remote_load = source === "remote" && options.localReplay !== true;
     // All or nothing: when the engine refuses an operation, the ones before it are rolled back.
     const prefix = rollbackPrefix(effective_tx.patches);
@@ -1177,7 +1176,7 @@ export class SheetwriteStore implements Store {
     try {
       effects = this.engine.applyPatches(effective_tx.patches, {
         remoteLoad: remote_load,
-        captureChanges: has_listeners,
+        captureChanges: this.listeners.size > 0,
         captureDetailedChanges: this.detailed_change_capture,
         trustedHistory:
           admitted_resources !== undefined &&
@@ -1189,6 +1188,7 @@ export class SheetwriteStore implements Store {
           inverses &&
           ((operations, index) =>
             requested_inverses || index < prefix ? inverses.before(operations, index) : null),
+        afterApply: inverses && ((operation, restores) => inverses.after(operation, restores)),
       });
     } catch (error) {
       inverses?.dispose();
@@ -1232,7 +1232,7 @@ export class SheetwriteStore implements Store {
     // A formula of this commit may call a family that is not loaded yet.
     requestEngineFamilies();
 
-    if (has_listeners) {
+    if (this.listeners.size > 0) {
       const event: ChangeEvent = {
         transaction,
         changes: effects.changes ?? [],
