@@ -64,6 +64,12 @@ const fn continues_date(previous: char) -> bool {
         )
 }
 
+fn is_date_code(ch: char) -> bool {
+    is_date_letter(ch)
+        || matches!(ch, 'b' | 'e' | 'G' | 'g')
+        || (!ch.is_ascii() && (ch.is_lowercase() || ch.is_uppercase()))
+}
+
 /// True of codes TEXT refuses, such as `0 kg` without quotes.
 pub(in crate::eval) fn is_malformed(code: &str) -> bool {
     let mut number = 1;
@@ -140,10 +146,7 @@ pub(in crate::eval) fn is_malformed(code: &str) -> bool {
                 }
             }
             'N' | 'n' | 'E' | 'B' => return true,
-            'b' | 'e' | 'G' | 'g' => parts.date = true,
-            _ if is_date_letter(ch) => parts.date = true,
-            _ if !ch.is_ascii() && (ch.is_lowercase() || ch.is_uppercase()) => parts.date = true,
-            _ => {}
+            _ => parts.date |= is_date_code(ch),
         }
 
         previous = Some(ch);

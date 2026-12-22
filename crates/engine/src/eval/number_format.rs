@@ -991,6 +991,15 @@ struct Digits<'a> {
 }
 
 /// An integer digit, or the locale's group separator for [`grouped`]'s `,`.
+/// `.0` has no place for whole digits and writes them all the same.
+const fn unplaced_integer<'a>(integer: &'a [u8], layout: &Layout) -> &'a [u8] {
+    if layout.integer_placeholders == 0 {
+        integer
+    } else {
+        &[]
+    }
+}
+
 fn push_integer(integer: &[u8], group: &str, text: &mut String) {
     for &byte in integer {
         push_integer_byte(byte, group, text);
@@ -1016,6 +1025,7 @@ fn write_tokens(section: &Section<'_>, layout: &Layout, digits: &Digits<'_>, tex
     let mut integer_slot = 0usize;
     let mut fraction_slot = 0usize;
     let mut exponent_written = false;
+    let mut unplaced = unplaced_integer(integer, layout);
     let mut after_point = false;
     let mut in_exponent = false;
 
@@ -1056,11 +1066,7 @@ fn write_tokens(section: &Section<'_>, layout: &Layout, digits: &Digits<'_>, tex
                 integer_slot += 1;
             }
             Token::Point => {
-                // `.0` has no place for whole digits and writes them all the same.
-                if !after_point && layout.integer_placeholders == 0 {
-                    push_integer(integer, digits.group, text);
-                }
-
+                push_integer(std::mem::take(&mut unplaced), digits.group, text);
                 after_point = true;
                 if !fraction.is_empty() || layout.fraction_digits > 0 {
                     text.push_str(digits.decimal);
