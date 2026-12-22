@@ -514,6 +514,15 @@ fn every_element_of_a_list_reads_one_shared_source() {
                 "=ROWS(TRIMRANGE(F1:F20000,MOD(SEQUENCE(20000),4)))",
                 "20000",
             ),
+            // A source that fails as a whole gives its error to every element.
+            (
+                "=SUM(--ISERROR(INDEX(FILTER(SEQUENCE(20000),SEQUENCE(20000)<0),SEQUENCE(20000))))",
+                "20000",
+            ),
+            (
+                "=SUM(ERROR.TYPE(INDEX(FILTER(SEQUENCE(3),SEQUENCE(3)<0),{1;#N/A})))",
+                "28",
+            ),
         ],
     );
 }

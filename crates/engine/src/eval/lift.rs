@@ -181,6 +181,14 @@ fn element_args(
         .collect()
 }
 
+struct SharedArguments<'a> {
+    /// Every argument as written, except that the array of one that is not
+    /// lifted is computed.
+    arguments: Cow<'a, [Ast]>,
+    /// The error of a first argument whose array fails as a whole.
+    source_error: Option<FormulaError>,
+}
+
 #[derive(Clone, Copy)]
 struct LiftedCall<'a> {
     func: Func,
@@ -312,7 +320,7 @@ impl CellStore {
                     || self.gives_one_value(argument, at, pass)
             })
         {
-            let element = element_args(&shared, &operands, 0, 0);
+            let element = element_args(&shared.arguments, &operands, 0, 0);
             if returns_array(func, &element, pass.shapes(self.name_scope(sheet))) {
                 return self.eval_array_function(func, &element, at, pass);
             }
@@ -322,21 +330,24 @@ impl CellStore {
         let mut bytes = operand_bytes + cells * size_of::<Value>();
         let mut values = Vec::with_capacity(cells);
         let positions = (0..rows).flat_map(|row| (0..columns).map(move |column| (row, column)));
-        let source = match shared.first() {
+        let source = match shared.arguments.first() {
             Some(argument) if selects_from_source(func) && func != Func::Index => {
                 Some(self.listed_source(func, argument, at, pass))
             }
             _ => None,
         };
         for (row, column) in positions {
-            let element = element_args(&shared, &operands, row, column);
+            let element = element_args(&shared.arguments, &operands, row, column);
             let value = match &source {
                 Some(listed) => listed
                     .as_ref()
                     .map_err(|&error| error)
                     .and_then(|once| self.first_of_listed(once, &element, at.deeper(), pass))
                     .unwrap_or_else(Value::Error),
-                None if func == Func::Index => self.eval_index_element(&element, at.deeper(), pass),
+                None if func == Func::Index => shared.source_error.map_or_else(
+                    || self.eval_index_element(&element, at.deeper(), pass),
+                    Value::Error,
+                ),
                 None => self.eval_ast(&Ast::call(func, element), sheet, pass, depth + 1),
             };
             add_text_bytes(&mut bytes, &value)?;
@@ -346,23 +357,27 @@ impl CellStore {
         Ok(EvalMatrix::new(rows, columns, values))
     }
 
-    /// The arguments for the call of every element, with the arrays of those
-    /// that are not lifted computed.
+    /// The arguments for the call of every element.
     fn shared_arguments<'a>(
         &self,
         arguments: &'a [Ast],
         operands: &[Option<Operand>],
         at: EvalAt,
         pass: &mut EvalPass<'_>,
-    ) -> Cow<'a, [Ast]> {
-        let mut shared = Cow::Borrowed(arguments);
+    ) -> SharedArguments<'a> {
+        let mut shared = SharedArguments {
+            arguments: Cow::Borrowed(arguments),
+            source_error: None,
+        };
         for (index, (argument, operand)) in arguments.iter().zip(operands).enumerate() {
             if operand.is_some() || matches!(argument, Ast::Array(_)) {
                 continue;
             }
 
-            if let Some(matrix) = self.computed_array(argument, at, pass) {
-                shared.to_mut()[index] = matrix.into_node();
+            match self.computed_array(argument, at, pass) {
+                Some(Ok(matrix)) => shared.arguments.to_mut()[index] = matrix.into_node(),
+                Some(Err(error)) if index == 0 => shared.source_error = Some(error),
+                Some(Err(_)) | None => {}
             }
         }
 
@@ -370,21 +385,19 @@ impl CellStore {
     }
 
     /// The array an argument computes, evaluated once instead of in the call
-    /// for each element. `None` for a value, a reference, and an array that
-    /// fails.
+    /// for each element. `None` for a value and a reference.
     fn computed_array(
         &self,
         argument: &Ast,
         at: EvalAt,
         pass: &mut EvalPass<'_>,
-    ) -> Option<EvalMatrix> {
+    ) -> Option<FormulaResult<EvalMatrix>> {
         let shapes = pass.shapes(self.name_scope(at.sheet));
         if !ast_produces_array(argument, shapes) || self.gives_reference(argument, at, pass) {
             return None;
         }
 
-        self.eval_dynamic_array(argument, at.sheet, pass, at.depth + 1)?
-            .ok()
+        self.eval_dynamic_array(argument, at.sheet, pass, at.depth + 1)
     }
 
     /// The whole array of a function that [returns one](returns_array).
