@@ -631,6 +631,11 @@ impl FormulaEntry {
     /// reference (OFFSET, INDIRECT). Both kinds share this flag and the
     /// spill-resolution path, so the entry needs no extra field, and
     /// formulas without these calls skip that path.
+    /// Whether OFFSET or INDIRECT choose cells that it reads.
+    pub(crate) const fn reads_at_runtime(&self) -> bool {
+        self.volatile() && self.has_spill_refs()
+    }
+
     pub(crate) const fn has_spill_refs(&self) -> bool {
         self.flags & Self::SPILL_REFS != 0
     }

@@ -1,6 +1,6 @@
 //! Recalculation results that must not drift when the pass order or the place
 //! that holds results changes: dependency order against formula entry order,
-//! cycles and depth errors, iteration, volatile draws, spills, runtime
+//! cycles, iteration, volatile draws, spills, runtime
 //! references and text results. Formulas are entered after the formulas that
 //! read them, so the pass cannot rely on entry order. Each scenario lists every
 //! formula cell's shown value after the first recalculation and after an edit.

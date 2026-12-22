@@ -8,7 +8,6 @@
 //! the ones `recompute_formulas` calls are `#[inline(always)]`, so the pass
 //! stays one WebAssembly function.
 
-use super::dependency::DepthWalkInputs;
 use super::matrix::count_cells_built;
 use super::place::FormulaOriginGuard;
 use super::*;
@@ -99,10 +98,7 @@ impl CellStore {
             return;
         }
 
-        let found_cycle = self
-            .graph
-            .index()
-            .is_some_and(|index| self.seed_depth_errors(index, &affected, &mut memo, false));
+        let found_cycle = self.order_affected(&affected, &mut memo, false);
 
         if self
             .graph
@@ -122,7 +118,7 @@ impl CellStore {
             return;
         }
 
-        self.flush_seeded(&mut memo);
+        self.flush_circular(&mut memo);
         if let Some(limits) = self.iteration.as_deref().copied().filter(|_| found_cycle) {
             self.settle_circular_references(&affected, &mut memo, limits, false);
         }
@@ -142,10 +138,7 @@ impl CellStore {
             return;
         }
 
-        let found_cycle = self.graph.index().is_some_and(|index| {
-            let additional = self.iteration.is_some();
-            self.seed_depth_errors(index, &affected, &mut memo, additional)
-        });
+        let found_cycle = self.order_affected(&affected, &mut memo, self.iteration.is_some());
         self.evaluate_selected(&affected, &mut memo, found_cycle);
 
         self.finish_recompute(settle.seeded_sheets.iter().copied(), Some(&affected));
@@ -183,29 +176,26 @@ impl CellStore {
         }
     }
 
-    /// Seeds the depth errors of `affected`: with `additional`, only the
-    /// formulas the last seeding did not reach. Returns whether a cycle was
-    /// found.
+    /// Orders `affected` for the evaluation. Returns whether a circular
+    /// reference was found; with `keeps_results`, its formulas that iteration
+    /// settled before the spills keep their values.
     #[inline(always)]
-    fn seed_depth_errors(
+    fn order_affected(
         &self,
-        index: &DepIndex,
         affected: &FormulaWork,
         memo: &mut FormulaResults,
-        additional: bool,
+        keeps_results: bool,
     ) -> bool {
-        let inputs = DepthWalkInputs {
-            sheets: &self.sheets,
-            slots: &self.formula_slots,
-            affected,
-            index,
-            circular: &self.circular,
-        };
-        if additional {
-            seed_additional_depth_errors(inputs, memo)
-        } else {
-            seed_dependency_depth_errors(inputs, memo)
-        }
+        self.graph.index().is_some_and(|index| {
+            let inputs = OrderInputs {
+                sheets: &self.sheets,
+                slots: &self.formula_slots,
+                affected,
+                index,
+                circular: &self.circular,
+            };
+            order_formulas(inputs, memo, keeps_results)
+        })
     }
 
     /// Evaluates the spilling anchors of `affected` in cell order, round after
@@ -251,8 +241,8 @@ impl CellStore {
                 round.spill_changes,
                 settle,
             );
-            self.seed_depth_errors(index, affected, memo, self.iteration.is_some());
-            self.flush_seeded(memo);
+            self.order_affected(affected, memo, self.iteration.is_some());
+            self.flush_circular(memo);
         }
     }
 
@@ -917,29 +907,30 @@ impl CellStore {
         }
     }
 
-    /// Writes the errors the depth walk seeded. With iteration on, circular
-    /// results wait in the pulled list: the component pass replaces them and
+    /// Writes the results of the circular formulas. In an iterating pass they
+    /// wait in the pulled list instead: the component pass replaces them and
     /// starts from the values the cells held before this pass.
-    fn flush_seeded(&mut self, results: &mut FormulaResults) {
-        if !results.seeded.is_empty() {
-            self.write_seeded(results);
+    fn flush_circular(&mut self, results: &mut FormulaResults) {
+        if !results.circular.is_empty() {
+            self.write_circular_results(results);
         }
     }
 
     #[inline(never)]
-    fn write_seeded(&mut self, results: &mut FormulaResults) {
-        let mut seeded = std::mem::take(&mut results.seeded);
+    fn write_circular_results(&mut self, results: &mut FormulaResults) {
+        let mut circular = std::mem::take(&mut results.circular);
         let iterating = self.iteration.is_some();
-        for &(id, error) in &seeded {
-            if iterating && error == FormulaError::Circular {
-                results.pull(id, Value::Error(error));
+        for &id in &circular {
+            let result = Value::Error(FormulaError::Circular);
+            if iterating {
+                results.pull(id, result);
             } else {
-                self.settle_result(id, Value::Error(error), results);
+                self.settle_result(id, result, results);
             }
         }
         // Hand the emptied buffer back, so the next pass reuses its capacity.
-        seeded.clear();
-        results.seeded = seeded;
+        circular.clear();
+        results.circular = circular;
     }
 
     /// Evaluates every selected formula once, each after the formulas it
@@ -950,7 +941,7 @@ impl CellStore {
         results: &mut FormulaResults,
         found_cycle: bool,
     ) {
-        self.flush_seeded(results);
+        self.flush_circular(results);
         match self.iteration.as_deref().copied() {
             Some(limits) if found_cycle => {
                 self.settle_circular_references(affected, results, limits, true)
@@ -958,8 +949,7 @@ impl CellStore {
             _ => self.flush_pulled(results),
         }
         if results.ordered {
-            // The walk lists every selected formula it did not resolve to an
-            // error, and those errors are already written.
+            // Without the circular formulas, whose results are written.
             let order = std::mem::take(&mut results.order);
             for &id in &order {
                 self.evaluate_one(id, affected, results);
@@ -980,7 +970,7 @@ impl CellStore {
         affected: &FormulaWork,
         results: &mut FormulaResults,
     ) {
-        // Between top-level formulas only iteration's seeded cycles wait in
+        // Between top-level formulas only iteration's circular formulas wait in
         // the pulled list, so most checks need only the settled bit.
         if results.is_settled(id) || (results.has_pulled() && results.has(id)) {
             return;

@@ -1,7 +1,7 @@
 //! Iterative calculation, Excel's treatment of circular references when the
 //! workbook turns it on.
 //!
-//! The depth walk already marks every formula on or behind a circular
+//! The order walk already marks every formula on or behind a circular
 //! reference as circular, so workbooks without one never reach this module.
 //! With iteration on, those formulas are split once into strongly connected
 //! components and evaluated in dependency order: a circular component is swept
@@ -238,7 +238,7 @@ impl CellStore {
     }
 
     /// Whether the formula's result is one value. A spilling formula keeps
-    /// the circular result the depth walk seeded: the spill loop installed its range
+    /// the circular result the order walk gave it: the spill loop installed its range
     /// before the scalar formulas settle. A runtime reference that resolved
     /// to one cell owns no range and iterates like any scalar formula.
     fn is_scalar_formula(&self, key: AbsCellKey) -> bool {
@@ -254,12 +254,12 @@ impl CellStore {
         })
     }
 
-    /// Settles the formulas that the depth walk marked circular. A circular
+    /// Settles the formulas that the order walk marked circular. A circular
     /// component of scalar formulas iterates; one with a spilling formula
     /// stays circular and shows 0. The formulas that only read a component run once,
     /// when `evaluate_readers` is set. Before spill installation the caller
     /// leaves them unevaluated: they may read spill cells that do not exist
-    /// yet. The depth walk's circular results are still pulled, not written,
+    /// yet. Their circular results are still pulled, not written,
     /// so the cells hold the values each component starts from.
     #[inline(never)]
     pub(super) fn settle_circular_references(
