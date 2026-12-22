@@ -1194,7 +1194,7 @@ const RIBBON_TABS: readonly RibbonTabSpec[] = [
         icon: "exportCsv",
         layout: "flow",
         controls: [
-          button("Export CSV", "exportCsv", (grid) => grid.actions.exportCsv(), "exportCsv", {
+          button("Export CSV", "exportCsv", (grid) => grid.actions.downloadCsv(), "downloadCsv", {
             flags: EXPORT,
           }),
           {

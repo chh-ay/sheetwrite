@@ -29,7 +29,7 @@ const GRID_CONFIG: GridConfig = {
     { action: "paste" },
     { action: "clearFilter", label: "Clear analysis filter" },
     { action: "separator" },
-    { action: "exportCsv", label: "Export analysis CSV" },
+    { action: "downloadCsv", label: "Export analysis CSV" },
     { action: "exportXlsx", label: "Export analysis workbook" },
   ],
 };

@@ -1,7 +1,6 @@
 import type {
   ColumnFilter,
   SheetSnapshot,
-  SnapshotCell,
   WorkbookTableTotalsFunction,
   WorkbookTableXmlElement,
 } from "@sheetwrite/core";
@@ -205,22 +204,29 @@ function totals_of_cell(
   sheet: SheetSnapshot,
   table: WrittenTable,
   column: WrittenTable["columns"][number],
-  value: SnapshotCell["value"] | undefined,
+  cell: AbsoluteCell | undefined,
   context: XlsxCodecContext,
 ): ColumnTotals {
-  if (value === undefined) return {};
+  if (cell === undefined) return {};
+  const { value } = cell.source;
   if (value.kind === "literal") {
     if (value.value === null) return {};
     if (typeof value.value === "string") return { label: value.value };
     return VALUE_TOTALS;
   }
   if (value.kind === "error") return VALUE_TOTALS;
-  const saved = savedFormula(sheet, value, context);
+  const saved = savedFormula(sheet, value, cell, context);
   if (saved.kind !== "formula") return VALUE_TOTALS;
   const call = /^SUBTOTAL\((\d+),(.*)\)$/su.exec(saved.text);
-  const listed =
-    call?.[2] === `${table.name}[${column.name}]` ? TOTALS_SUBTOTALS.get(call[1] ?? "") : undefined;
+
+  // A file puts `'` before these characters of a column name in a reference,
+  // and brackets of its own around a name with a space at either end.
+  const escaped = column.name.replace(/[[\]#']/gu, "'$&");
+  const reference = /^ | $/u.test(escaped) ? `[${escaped}]` : escaped;
+  const own_column = `${table.name}[${reference}]`;
+  const listed = call?.[2] === own_column ? TOTALS_SUBTOTALS.get(call[1] ?? "") : undefined;
   if (listed !== undefined) return { function: listed };
+
   return {
     function: "custom",
     formula: {
@@ -300,10 +306,10 @@ export function tableXml(
       appendTableRule(xml, formula, styles);
     }
   };
-  const values = new Map(lastRow.map((cell) => [cell.col, cell.source.value]));
+  const cells = new Map(lastRow.map((cell) => [cell.col, cell]));
   for (const [index, column] of table.columns.entries()) {
     const totals = table.totalsRow
-      ? totals_of_cell(sheet, table, column, values.get(table.range.start.col + index), context)
+      ? totals_of_cell(sheet, table, column, cells.get(table.range.start.col + index), context)
       : stored_totals(column);
     const name = ` name="${xstringAttribute(column.name)}"`;
     const query_field = queryTableFieldIds

@@ -31,15 +31,6 @@ export { dateToSerial, parseDateInput, serialToDate } from "./date-serial.js";
 export { shortDateFormat } from "./general-entry.js";
 
 export {
-  DEFAULT_DELIMITED_TEXT_RESOURCE_LIMITS,
-  type DelimitedTextOperation,
-  type DelimitedTextOptions,
-  DelimitedTextOptionsError,
-  DelimitedTextResourceError,
-  type DelimitedTextResourceLimits,
-} from "./delimited-text.js";
-
-export {
   DEFAULT_MAX_CHANGE,
   DEFAULT_MAX_ITERATIONS,
   DEFAULT_SNAPSHOT_RESOURCE_LIMITS,
@@ -85,15 +76,10 @@ export {
   type SheetwriteErrorOptions,
 } from "./errors.js";
 
-export {
-  downloadBytes,
-  fromCsv,
-  parseCsv,
-  toCsv,
-  toCsvStream,
-  toTsv,
-  toTsvStream,
-} from "./export.js";
+export { type CsvOpenOptions, openCsv, type OpenedCsv, previewCsv } from "./csv/read-csv.js";
+export { exportCsv } from "./csv/write-csv.js";
+
+export { downloadBytes } from "./download.js";
 export { MAX_EXTERNAL_SHEET_AREA } from "./external-link.js";
 export {
   fromXlsxTable,
@@ -305,6 +291,19 @@ export type {
   ContextMenuContext,
   ContextMenuItem,
   ContextMenuItems,
+  CsvColumn,
+  CsvColumnType,
+  CsvEncoding,
+  CsvExportOptions,
+  CsvExportReport,
+  CsvExport,
+  CsvLimits,
+  CsvPreview,
+  CsvPreviewOptions,
+  CsvProgress,
+  CsvReadOptions,
+  CsvReadReport,
+  CsvSource,
   CustomColumnFilter,
   Dashboard,
   DashboardBox,
@@ -328,6 +327,7 @@ export type {
   DataValidationCondition,
   DataValidationOperand,
   DataValidationRule,
+  DatePickerOptions,
   DocumentOp,
   DynamicDateFilter,
   ExternalLink,
@@ -408,6 +408,8 @@ export type {
   PivotValueFilter,
   PivotValueOp,
   PresenceOverlay,
+  Problem,
+  ProblemCode,
   ProtectedRange,
   ProtectionRequest,
   ProtectionResolver,

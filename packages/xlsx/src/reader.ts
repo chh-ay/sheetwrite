@@ -24,7 +24,15 @@ import {
 } from "./data-model.js";
 import { type ChartReader, readDrawings } from "./drawing-read.js";
 import { FALLBACK_DEFAULT_FONT } from "./format.js";
-import { convertFormulaSources, ruleFormulaSpelling, workbookFormulaSources } from "./formula.js";
+import {
+  addFormulaSource,
+  convertFormulaSources,
+  type FormulaSources,
+  formulaSpelling,
+  formulaTable,
+  ruleFormulaSpelling,
+  workbookFormulaSources,
+} from "./formula.js";
 import { OpcPackage, relationshipTypeMatches } from "./opc.js";
 import { readPivotSlicers } from "./pivot-slicers.js";
 import { readPivots } from "./pivot.js";
@@ -98,46 +106,51 @@ function import_formula_sources(
   dynamic_arrays: ReadonlySet<SnapshotCell>,
 ): void {
   const named_ranges = snapshot.workbook.namedRanges ?? [];
-  const plain_sources = new Set<string>();
-  const legacy_sources = new Set<string>();
-  for (const sheet of snapshot.sheets) {
-    for (const block of sheet.cells) {
-      for (const cell of block.cells) {
-        if (cell.value.kind !== "formula") continue;
-        (dynamic_arrays.has(cell) ? plain_sources : legacy_sources).add(cell.value.src);
+  const plain_sources: FormulaSources = new Map();
+  const legacy_sources: FormulaSources = new Map();
+  /** Each cell formula's value, whether it is a legacy one, and its table. */
+  const cell_formulas = function* () {
+    for (const sheet of snapshot.sheets) {
+      for (const block of sheet.cells) {
+        for (const cell of block.cells) {
+          const { value } = cell;
+          if (value.kind !== "formula") continue;
+          const row = block.startRow + cell.rowOffset;
+          const col = block.startCol + cell.colOffset;
+          const table = formulaTable(sheet, value.src, row, col);
+          yield { value, table, legacy: !dynamic_arrays.has(cell) };
+        }
       }
     }
+  };
+
+  for (const { value, table, legacy } of cell_formulas()) {
+    addFormulaSource(legacy ? legacy_sources : plain_sources, value.src, table);
+  }
+  for (const sheet of snapshot.sheets) {
     for (const rule of sheet.conditionalFormats ?? []) {
       mapPredicateFormulas(rule.when, (formula) => {
-        plain_sources.add(formula);
+        addFormulaSource(plain_sources, formula);
         return formula;
       });
     }
   }
   for (const named of named_ranges) {
-    if (named.formula !== undefined) plain_sources.add(named.formula);
+    if (named.formula !== undefined) addFormulaSource(plain_sources, named.formula);
   }
 
-  const plain = convertFormulaSources(engine, [...plain_sources], "import");
-  const legacy = convertFormulaSources(engine, [...legacy_sources], "import-legacy");
+  const plain = convertFormulaSources(engine, plain_sources, "import");
+  const legacy_spellings = convertFormulaSources(engine, legacy_sources, "import-legacy");
+  for (const { value, table, legacy } of cell_formulas()) {
+    value.src = formulaSpelling(legacy ? legacy_spellings : plain, value.src, table);
+  }
   for (const sheet of snapshot.sheets) {
-    for (const block of sheet.cells) {
-      for (const cell of block.cells) {
-        if (cell.value.kind !== "formula") continue;
-        const source = (dynamic_arrays.has(cell) ? plain : legacy).get(cell.value.src);
-        if (source === undefined) throw new Error("Missing imported cell formula");
-        cell.value.src = source;
-      }
-    }
     for (const rule of sheet.conditionalFormats ?? []) {
       rule.when = mapPredicateFormulas(rule.when, (formula) => ruleFormulaSpelling(plain, formula));
     }
   }
   for (const named of named_ranges) {
-    if (named.formula === undefined) continue;
-    const source = plain.get(named.formula);
-    if (source === undefined) throw new Error("Missing imported defined-name formula");
-    named.formula = source;
+    if (named.formula !== undefined) named.formula = formulaSpelling(plain, named.formula);
   }
 }
 
@@ -261,7 +274,7 @@ async function import_workbook_formulas(
   if (
     shared_formulas.length === 0 &&
     named_ranges.length === 0 &&
-    workbookFormulaSources(snapshot).length === 0
+    workbookFormulaSources(snapshot).size === 0
   ) {
     return;
   }

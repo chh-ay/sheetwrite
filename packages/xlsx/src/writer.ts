@@ -29,7 +29,7 @@ import {
   externalLinkPartXml,
 } from "./external-links.js";
 import { MAIN_NS, META_MARKER, META_STEM, RELATIONSHIPS_NS, sheetPrintName } from "./format.js";
-import { exportWorkbookFormulas } from "./formula.js";
+import { exportWorkbookFormulas, formulaSpelling } from "./formula.js";
 import type { ModelPivotParts } from "./model/model-pivot.js";
 import {
   type ContentTypeOverride,
@@ -390,9 +390,7 @@ function workbook_xml(
           : ordered.findIndex((candidate) => candidate.id === named.scope);
       let source: string;
       if (named.range === undefined) {
-        const converted = context.formulas?.get(named.formula);
-        if (converted === undefined) throw new Error("Defined-name formula was not converted");
-        source = converted.replace(/^=/, "");
+        source = formulaSpelling(context.formulas, named.formula).replace(/^=/, "");
         source = context.externalFormula?.(source) ?? source;
       } else {
         const range = named.range;
@@ -714,7 +712,8 @@ function* write_workbook_parts(
   });
   // A defined name can name a book that no cell names, so its link is known before the parts.
   for (const named of snapshot.workbook.namedRanges ?? []) {
-    if (named.range === undefined) links.fileFormula(context.formulas?.get(named.formula) ?? "");
+    if (named.range === undefined)
+      links.fileFormula(formulaSpelling(context.formulas, named.formula));
   }
   const workbook_extra = hook?.workbookXml?.(extra_ids);
   const external_references = [...(workbook_extra?.externalReferences ?? [])];

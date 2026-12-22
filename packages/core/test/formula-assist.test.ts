@@ -338,6 +338,51 @@ describe("fixes for live errors", () => {
     named.dispose();
   });
 
+  it("spells a table column that needs escapes as Excel does", async () => {
+    const workbook = makeWorkbook(6);
+    const sheet = workbook.sheets[0];
+    if (sheet === undefined) throw new Error("the fixture has no sheet");
+    const columns = ["It's", "a@b", "Time: start"].map((name) => ({ id: name, name }));
+    const source = new SheetwriteStore({
+      ...workbook,
+      sheets: [
+        {
+          ...sheet,
+          tables: [
+            {
+              id: "t",
+              name: "Sales",
+              range: { sheet: "s1", start: { row: 0, col: 0 }, end: { row: 3, col: 2 } },
+              headerRow: true,
+              totalsRow: false,
+              columns,
+            },
+          ],
+        },
+      ],
+    });
+    const { textarea } = begin_edit(source);
+    const fix = () => document.querySelector<HTMLButtonElement>(".sheetwrite-formula-fix");
+    await type_until_listed(textarea, "=SU", "SUM");
+
+    for (const [typed, fixed] of [
+      ["=SUM(Sales[It's])", "=SUM(Sales[It''s])"],
+      ["=SUM(Sales[a@b])*2", "=SUM(Sales[a'@b])*2"],
+      ["=[@a@b]", "=[@[a'@b]]"],
+      ["=[@Time: start]", "=[@[Time: start]]"],
+    ] as const) {
+      type(textarea, typed);
+      expect(fix()?.textContent).toStartWith("Write [");
+      textarea.dispatchEvent(keydown("Tab"));
+      expect(textarea.value).toBe(fixed);
+      expect(fix()).toBeNull();
+    }
+
+    type(textarea, "=SUM(Sales[Time: start])");
+    expect(fix()).toBeNull();
+    source.dispose();
+  });
+
   it("commits the fixed formula on Enter, as without a fix", async () => {
     const { textarea, state } = begin_edit();
     await type_until_listed(textarea, "=SU", "SUM");

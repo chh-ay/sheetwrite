@@ -426,8 +426,6 @@ variable SHEETWRITE_ERROR_CODES
     "export-failed",
     "xlsx-import-failed",
     "optional-backend-unavailable",
-    "delimited-text-resource-limit",
-    "delimited-text-invalid-limit",
     "xlsx-resource-limit",
     "resource-limit",
     "invalid-snapshot",
@@ -488,11 +486,8 @@ variable SHEETWRITE_ERROR_OPERATIONS
     "renderer-worker",
     "xlsx-import",
     "xlsx-export",
-    "delimited-parse",
-    "delimited-import",
-    "delimited-encode",
-    "delimited-export",
-    "delimited-options",
+    "csv-import",
+    "csv-export",
     "snapshot-validate",
     "snapshot-allocate",
     "persistence",
@@ -526,8 +521,6 @@ class SheetwriteError
       | "commit-rejected"
       | "conflict"
       | "datasource-request-failed"
-      | "delimited-text-invalid-limit"
-      | "delimited-text-resource-limit"
       | "engine-failed"
       | "export-failed"
       | "future-distance-limit"
@@ -580,12 +573,9 @@ class SheetwriteError
     operation: "chart-view"
       | "comment"
       | "create-grid"
+      | "csv-export"
+      | "csv-import"
       | "datasource-request"
-      | "delimited-encode"
-      | "delimited-export"
-      | "delimited-import"
-      | "delimited-options"
-      | "delimited-parse"
       | "engine"
       | "external-link"
       | "history"

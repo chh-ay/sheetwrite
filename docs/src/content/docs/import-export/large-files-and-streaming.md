@@ -64,13 +64,13 @@ Replace the counting consumer with your real writable destination to save bytes.
 
 | Function | Input | Result |
 | --- | --- | --- |
-| `toCsvStream(sheet, store, options?)` | Visible table view | `ReadableStream<Uint8Array>`. |
-| `toTsvStream(range, store, options?)` | A range in data order, ignoring view sorts and filters | `ReadableStream<Uint8Array>`. |
+| `openCsv(source, options?)` | A `File`, `Blob` or stream, read in parts | A workbook. |
+| `exportCsv(workbook, options?)` | A sheet's view, all of it, or a range | `stream`, a `ReadableStream<Uint8Array>`. |
 | `toXlsxTableStream(workbook, store, options?)` | Active-sheet table | `ReadableStream<Uint8Array>`. |
 | `toXlsxWorkbookStream(snapshot, options?)` | Workbook snapshot | `ReadableStream<Uint8Array>`. |
 | `fromXlsxWorkbookFile(file, options?)` | A `File` or `Blob`, read in parts | `Promise<WorkbookSnapshot>`. |
 
-CSV/TSV remain core-only; XLSX needs the add-on: `initSheetwrite({ addons: [xlsxAddon()] })`. Existing string and `Uint8Array` APIs remain available.
+CSV and TSV need only the core package; XLSX needs the add-on: `initSheetwrite({ addons: [xlsxAddon()] })`.
 
 Both XLSX imports, from bytes and from a Blob, keep the ZIP directory and read each worksheet a small decompressed chunk at a time. Neither builds a whole-worksheet string or XML tree. Snapshot cells are built as rows stream, with one cell representation rather than a second parsed record. The snapshot still holds **every imported cell**: streaming is not a lazy or constant-memory workbook store.
 
@@ -113,7 +113,7 @@ Hard resource bounds are checked before unsafe decompression or allocation. Exce
 
 ## Abort
 
-An abort is not a failure. After `signal` fires, every import and export call rejects (and every stream errors) with `signal.reason` itself, not with a `SheetwriteError`. CSV and TSV parsing and export do the same with `DelimitedTextOptions.signal`, checked once per 1,024 records and once per store window. An aborted import keeps no partial snapshot, and an aborted export does not change the store. Compare the rejection with the reason to tell an abort from a failure:
+An abort is not a failure. After `signal` fires, every import and export call rejects (and every stream errors) with `signal.reason` itself, not with a `SheetwriteError`. `openCsv` and `exportCsv` do the same with their `signal`, checked at least once per 64 KB of the file. An aborted import keeps no partial snapshot, and an aborted export does not change the store. Compare the rejection with the reason to tell an abort from a failure:
 
 ```ts compile title="Tell an abort from a failure"
 import { fromXlsxWorkbook, isSheetwriteError, initSheetwrite } from "@sheetwrite/core";

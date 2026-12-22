@@ -333,6 +333,28 @@ export function extractGridOptions(source: Record<string, unknown>): GridOptions
   return options as GridOptions;
 }
 
+function is_plain_object(value: unknown): value is Record<string, unknown> {
+  return (
+    typeof value === "object" && value !== null && Object.getPrototypeOf(value) === Object.prototype
+  );
+}
+
+/**
+ * Whether an option changed. The settings of `rowSelection` and `datePicker`
+ * are plain data that components write inline, a new object on every render,
+ * so they compare by their fields.
+ */
+function is_changed(key: keyof GridOptions, previous: GridOptions, next: GridOptions): boolean {
+  const before: unknown = previous[key];
+  const after: unknown = next[key];
+  if (before === after) return false;
+  if (key !== "rowSelection" && key !== "datePicker") return true;
+  if (!is_plain_object(before) || !is_plain_object(after)) return true;
+
+  const fields = new Set([...Object.keys(before), ...Object.keys(after)]);
+  return [...fields].some((field) => before[field] !== after[field]);
+}
+
 /**
  * Returns the first reset-sensitive adapter input that changed, if any.
  *
@@ -344,7 +366,7 @@ export function getGridResetReason(
   next: GridOptions,
 ): GridResetReason | null {
   for (const key of GRID_OPTION_KEYS) {
-    if (GRID_OPTION_POLICY[key] !== "reset" || previous[key] === next[key]) continue;
+    if (GRID_OPTION_POLICY[key] !== "reset" || !is_changed(key, previous, next)) continue;
     return key === "renderer" || key === "workerUrl" || key === "renderers"
       ? "renderer-reset"
       : "input-reset";
