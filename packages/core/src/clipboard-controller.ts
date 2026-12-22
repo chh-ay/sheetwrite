@@ -17,7 +17,7 @@ import {
 } from "./clipboard-text.js";
 import { parseClipboardValue, shiftValue } from "./clipboard-value.js";
 import type { ClipboardCell, ClipboardSnapshot } from "./clipboard.js";
-import { copiedArrays } from "./copied-arrays.js";
+import { copiedArrays, isInArray, styleOnly } from "./copied-arrays.js";
 import {
   cloneCellHyperlink,
   createHyperlinkId,
@@ -175,6 +175,8 @@ export interface ClipboardControllerDeps {
 interface CellWrite {
   value: CellValue;
   style?: CellStyle;
+  /** Only the format is pasted: `value` is what the cell holds already. */
+  keepsContent?: true;
   /**
    * The source marks the cell as text, as Excel's Text format does, so it
    * pastes as text and not as a typed entry.
@@ -1488,13 +1490,16 @@ export class ClipboardController {
   /** A target cell as it is before a paste: its content, value and format. */
   private target_cell(view_row: number, col: number): TargetCell {
     const addr = { sheet: this.deps.activeSheet(), row: this.deps.toDataRow(view_row), col };
-    const resolved = this.deps.store.getCell(addr);
-    const formula = this.deps.store.getFormula(addr);
+    const { store } = this.deps;
+    const resolved = store.getCell(addr);
+    const formula = store.getFormula(addr);
+    const owner = store.getSpillAnchor(addr);
+    const is_spilled = owner !== null && (owner.row !== addr.row || owner.col !== addr.col);
     return {
       value:
         formula !== null
           ? { kind: "formula", src: formula }
-          : { kind: "literal", value: resolved.resolved },
+          : { kind: "literal", value: is_spilled ? null : resolved.resolved },
       resolved: resolved.resolved,
       style: resolved.style,
     };
@@ -1817,6 +1822,9 @@ export class ClipboardController {
           return write && check.admits(write, addr) ? write : null;
         }
       : cell_at;
+    // An array formula's cells keep their content whole, so only their format is written.
+    const is_style_only = (write: CellWrite, row: number, col: number): boolean =>
+      write.keepsContent === true && isInArray(this.deps.store, { sheet: active_sheet, row, col });
     const col_indices = this.deps.colIndices();
     const start_pos = col_indices.indexOf(focus.col);
     if (start_pos < 0) return null;
@@ -1890,7 +1898,7 @@ export class ClipboardController {
           }
 
           const write = write_at(row, col, target_col);
-          if (!write) {
+          if (!write || is_style_only(write, data_row_at(row), target_col)) {
             can_pack = false;
             break;
           }
@@ -1968,6 +1976,7 @@ export class ClipboardController {
     // columns: one operation however many cells, so a paste over a filtered
     // range or a merge stays within the transaction's operation limit.
     const cells: { row: number; col: number; write: CellWrite }[] = [];
+    const styles: DocumentOp[] = [];
     for (let r = 0; r < height; r++) {
       const width = width_at(r);
       for (let c = 0; c < width; c++) {
@@ -1980,12 +1989,20 @@ export class ClipboardController {
 
         const write = write_at(r, c, target_col);
         if (!write) continue;
-        cells.push({ row: data_row_at(r), col: target_col, write });
+
+        const data_row = data_row_at(r);
+        if (is_style_only(write, data_row, target_col)) {
+          const addr = { sheet: active_sheet, row: data_row, col: target_col };
+          styles.push(...styleOnly(addr, write.style ?? {}));
+          continue;
+        }
+
+        cells.push({ row: data_row, col: target_col, write });
       }
     }
 
     const result = this.deps.commit(
-      [...grow, ...sparse_cells_patch(active_sheet, cells), ...extra_patches],
+      [...grow, ...sparse_cells_patch(active_sheet, cells), ...styles, ...extra_patches],
       "paste",
     );
     check?.report();

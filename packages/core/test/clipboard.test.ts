@@ -356,6 +356,85 @@ describe("ClipboardController", () => {
     },
   );
 
+  // Recorded from Excel 16.0, there with the array in D1:D4.
+  describe("Paste Special with an array formula", () => {
+    const with_array = () => {
+      const h = clipboard_harness();
+      for (const [index, value] of [1, 2, 3, 4].entries()) h.set(index, 0, value);
+      h.apply([
+        {
+          op: "setBlock",
+          range: { sheet: "s1", start: { row: 0, col: 1 }, end: { row: 3, col: 1 } },
+          block: {
+            rowCount: 4,
+            colCount: 1,
+            values: [null, null, null, null],
+            formulas: [[0, "=$A$1:$A$4*2", { rows: 4, cols: 1 }]],
+          },
+        },
+      ]);
+      const column = (col: number) => [0, 1, 2, 3].map((row) => h.value(row, col));
+      return { ...h, column };
+    };
+
+    it("pastes only formats onto a part of it", async () => {
+      const h = with_array();
+      h.set(0, 2, 5, { numberFormat: "0.00", bold: true });
+      await h.copy(0, 2);
+
+      expect(await h.pasteSpecial({ paste: "formats" }, 1, 1)).toBe("done");
+
+      expect(h.style(1, 1)).toMatchObject({ numberFormat: "0.00", bold: true });
+      expect(h.style(0, 1).bold).toBeUndefined();
+      expect(h.column(1)).toEqual([2, 4, 6, 8]);
+      expect(h.formula(0, 1)).toBe("=$A$1:$A$4*2");
+    });
+
+    it("pastes the values it shows, also over the whole array, but not over a part", async () => {
+      const h = with_array();
+      await h.copy(0, 1, 3, 1);
+
+      expect(await h.pasteSpecial({ paste: "values" }, 0, 2)).toBe("done");
+      expect(h.column(2)).toEqual([2, 4, 6, 8]);
+      expect(h.formula(0, 2)).toBeNull();
+
+      await h.copy(1, 1);
+      expect(await h.pasteSpecial({ paste: "values" }, 1, 1)).toBe("rejected");
+      expect(h.formula(0, 1)).toBe("=$A$1:$A$4*2");
+
+      await h.copy(0, 1, 3, 1);
+      expect(await h.pasteSpecial({ paste: "values" }, 0, 1)).toBe("done");
+      expect([h.formula(0, 1), ...h.column(1)]).toEqual([null, 2, 4, 6, 8]);
+    });
+
+    it("turns its area when transposed", async () => {
+      const h = with_array();
+      await h.copy(0, 1, 3, 1);
+
+      expect(await h.pasteSpecial({ transpose: true }, 5, 0)).toBe("done");
+
+      expect([0, 1, 2, 3].map((col) => h.value(5, col))).toEqual([2, 2, 2, 2]);
+      expect([0, 1, 2, 3].map((col) => h.formula(5, col))).toEqual([
+        "=$A$1:$A$4*2",
+        null,
+        null,
+        null,
+      ]);
+    });
+  });
+
+  it("pastes only formats onto a spilled cell without blocking the spill", async () => {
+    const h = clipboard_harness();
+    h.set(0, 1, "=SEQUENCE(3)");
+    h.set(0, 2, 5, { bold: true });
+    await h.copy(0, 2);
+
+    expect(await h.pasteSpecial({ paste: "formats" }, 1, 1)).toBe("done");
+
+    expect([0, 1, 2].map((row) => h.value(row, 1))).toEqual([1, 2, 3]);
+    expect(h.style(1, 1).bold).toBe(true);
+  });
+
   it("marks the captured source when selection changes during the clipboard write", async () => {
     const h = clipboard_harness();
     const { promise: pending_write, resolve: finish_write } = Promise.withResolvers<void>();

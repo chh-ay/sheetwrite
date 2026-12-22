@@ -7,6 +7,7 @@ import { cellA1, colToA1, shiftA1Refs } from "./a1.js";
 import type { ClipboardCell } from "./clipboard.js";
 import type { DialogHost } from "./dialog-host.js";
 import { h } from "./dom.js";
+import { formulaValue } from "./packed-cell.js";
 import type { CellRef } from "./selection.js";
 import type { CellScalar, CellStyle, CellValue } from "./types/cell.js";
 import type { Range } from "./types/coordinates.js";
@@ -72,6 +73,8 @@ export interface TargetCell {
 export interface PasteWrite {
   readonly value: CellValue;
   readonly style: CellStyle;
+  /** Only the format is pasted: `value` is what the cell holds already. */
+  readonly keepsContent?: true;
 }
 
 /** The copied block, row by row; a cell may depend on the target column it lands in. */
@@ -222,20 +225,29 @@ export function planPasteSpecial(
       let value: CellValue;
       if (parts.content === null) value = target().value;
       else if (parts.content === "values" || origin === null) {
+        // A cell that a formula in another cell fills holds nothing but shows its value.
         value =
-          cell.value.kind === "formula" ? { kind: "literal", value: cell.resolved } : cell.value;
+          cell.value.kind === "error" ? cell.value : { kind: "literal", value: cell.resolved };
       } else if (cell.value.kind === "formula") {
         // Each copy shifts by its own offset; a transposed cell by its own move.
         const d_row = origin.delta.row + repeat.row + row - source_row;
         const d_col = origin.delta.col + repeat.col + col - source_col;
-        value = { ...cell.value, src: shiftA1Refs(cell.value.src, d_row, d_col) };
+        const { array } = cell.value;
+        value = formulaValue(
+          shiftA1Refs(cell.value.src, d_row, d_col),
+          array && transpose ? { rows: array.cols, cols: array.rows } : array,
+        );
       } else value = cell.value;
       if (operation !== "none" && parts.content !== null) {
         const combined = combine(operation, target(), value, cell.resolved);
         if (combined === null) return null;
         value = combined;
       }
-      return { value, style: style_of(parts, cell.style, target) };
+      return {
+        value,
+        style: style_of(parts, cell.style, target),
+        ...(parts.content === null ? { keepsContent: true as const } : {}),
+      };
     },
   };
 }

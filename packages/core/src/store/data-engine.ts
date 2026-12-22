@@ -24,10 +24,13 @@ import { cellA1, type FormulaAxisEdit } from "../a1.js";
 import {
   arrayEdits,
   asCorners,
+  type Corners,
   cornersOf,
   holdsSeveral,
+  mergeCorners,
   overlaps,
   REFUSED_ARRAY_WITHOUT_AREA,
+  REFUSED_IN_MERGE,
   REFUSED_IN_TABLE,
   REFUSED_PART_OF_ARRAY,
   SheetArrays,
@@ -3486,13 +3489,17 @@ export class StoreDataEngine {
     if (areas.length === 0) return null;
 
     const sheet = this.sheets.find(patchSheetId(operations[0]!) ?? "");
-    const tables = sheet?.tables?.map((table) => cornersOf(table.range)) ?? [];
-    const in_table = areas.some(
-      (area) => holdsSeveral(area) && tables.some((table) => overlaps(area, table)),
-    );
-    return in_table
-      ? { message: REFUSED_IN_TABLE, index: operations.findIndex(writesArray) }
-      : null;
+    const several = areas.filter(holdsSeveral);
+    const meets = (other: Corners): boolean => several.some((area) => overlaps(area, other));
+    const index = operations.findIndex(writesArray);
+    if (sheet?.tables?.some((table) => meets(cornersOf(table.range)))) {
+      return { message: REFUSED_IN_TABLE, index };
+    }
+    if (sheet?.merges?.some((merge) => meets(mergeCorners(merge)))) {
+      return { message: REFUSED_IN_MERGE, index };
+    }
+
+    return null;
   }
 
   private write_sparse_block(

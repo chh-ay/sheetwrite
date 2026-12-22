@@ -1,6 +1,7 @@
 import { afterEach, beforeAll, describe, expect, it } from "bun:test";
 
 import { DocumentController } from "../src/document-controller.js";
+import { FillController } from "../src/fill-controller.js";
 import { initSheetwrite } from "../src/grid.js";
 import { SheetwriteStore } from "../src/store.js";
 import type { CellScalar, CellValue, DocumentOp, Range, WorkbookTable } from "../src/types.js";
@@ -57,6 +58,15 @@ function table(from: string, to: string): DocumentOp {
     columns: [{ id: "c", name: "Column1" }],
   };
   return { op: "addTable", table: definition };
+}
+
+function merge(from: string, to: string): DocumentOp {
+  const { start, end } = range(from, to);
+  return {
+    op: "addMerge",
+    sheet: "s1",
+    merge: { r0: start.row, c0: start.col, r1: end.row, c1: end.col },
+  };
 }
 
 /** Rows 1 to 4 in reverse, as a descending sort does. */
@@ -154,6 +164,9 @@ describe("an edit of an array formula entered with Ctrl+Shift+Enter", () => {
     ["sorting through it", reverse_rows("A1", "D4")],
     ["a smaller array inside it", enter_array("D1", "=A1:A2", 2)],
     ["a table over it", table("D1", "D4"), IN_TABLE],
+    ["merging all of it", merge("D1", "D4")],
+    ["merging a part of it", merge("D2", "D3")],
+    ["merging more than it", merge("D1", "E4")],
   ];
 
   for (const [name, edit, message = PART_OF_ARRAY] of refused) {
@@ -258,6 +271,7 @@ describe("an edit of an array formula entered with Ctrl+Shift+Enter", () => {
       "F",
       [1, null, null, null, null, null],
     ],
+    ["merging an array in one cell", [merge("F1", "G1")], "F", [1, null, null, null, null, null]],
     ["a value beside an array in one cell", [set("G1", 9)], "F", [1, null, null, null, null, null]],
   ];
 
@@ -307,6 +321,16 @@ describe("entering an array formula", () => {
     expect(column(store, "G")).toEqual([null, 3, null, null, null, null]);
   });
 
+  it("over merged cells is refused", () => {
+    const { store } = setup();
+    store.applyTransaction({ patches: [merge("G1", "G2")] });
+
+    expect(store.applyTransaction({ patches: [enter_array("G1", "=A1:A3", 3)] })).toMatchObject({
+      status: "rejected",
+      issues: [{ message: "Array formulas aren't valid in merged cells." }],
+    });
+  });
+
   it("needs all cells of its area, so that undo puts back what was there", () => {
     const { store } = setup();
     const first: CellValue = { kind: "formula", src: "=A1:A2", array: { rows: 2, cols: 1 } };
@@ -318,5 +342,79 @@ describe("entering an array formula", () => {
       "applied",
     );
     expect(column(store, "G")).toEqual([1, 2, null, null, null, null]);
+  });
+});
+
+// Recorded from Excel 16.0, where a fill repeats an array and cuts the last copy at its end.
+describe("filling from an array formula", () => {
+  const rect = (from: string, to: string) => {
+    const { start, end } = range(from, to);
+    return { r0: start.row, c0: start.col, r1: end.row, c1: end.col };
+  };
+  const cases: [name: string, from: string[], to: string[], arrays: Record<string, unknown>][] = [
+    ["to the right", ["D1", "D4"], ["D1", "E4"], { E1: ["=B1:B4*2", 4] }],
+    ["down by its whole height", ["D1", "D4"], ["D1", "D8"], { D5: ["=A5:A8*2", 4] }],
+    ["down by half its height", ["D1", "D4"], ["D1", "D6"], { D5: ["=A5:A8*2", 2] }],
+    ["a part of it to the right", ["D2", "D3"], ["D2", "E3"], { E2: ["=B2:B5*2", 2] }],
+    [
+      "one cell to the right",
+      ["F1", "F1"],
+      ["F1", "H1"],
+      { G1: ["=TRANSPOSE(B1:B4)", 1], H1: ["=TRANSPOSE(C1:C4)", 1] },
+    ],
+  ];
+
+  function fill_controller() {
+    const { store, controller } = setup();
+    const fill = new FillController({
+      store,
+      loadable: store,
+      activeSheet: () => "s1",
+      sheet: () => store.getWorkbook().sheets[0]!,
+      toDataRow: (row) => row,
+      rowSpan: (first, last) => ({ first, last }),
+      readOnly: () => false,
+      commit: (patches, reason) => controller.commit(patches, reason),
+      refuseUnloaded: () => {},
+      undo: () => controller.undo(),
+      customLists: () => [],
+    });
+    return { store, fill };
+  }
+
+  function arrays(store: SheetwriteStore): Record<string, unknown> {
+    const cells = store.exportSnapshot().sheets[0]!.cells.flatMap((block) => block.cells);
+    return Object.fromEntries(
+      cells.flatMap(({ value, ...at }) =>
+        value.kind === "formula" && value.array
+          ? [[`${COLUMNS[at.colOffset]}${at.rowOffset + 1}`, [value.src, value.array.rows]]]
+          : [],
+      ),
+    );
+  }
+
+  for (const [name, from, to, expected] of cases) {
+    it(name, () => {
+      const { store, fill } = fill_controller();
+      // `$` keeps the reference where it is, so F1 gets a relative one here.
+      const src = "=TRANSPOSE(A1:A4)";
+      store.applyTransaction({
+        patches: [set("F1", { kind: "formula", src, array: { rows: 1, cols: 1 } })],
+      });
+      const before = arrays(store);
+
+      expect(fill.fill(rect(from[0]!, from[1]!), rect(to[0]!, to[1]!))).toBe(true);
+
+      expect(arrays(store)).toEqual({ ...before, ...expected });
+    });
+  }
+
+  it("into a part of it is refused", () => {
+    const { store, fill } = fill_controller();
+    const before = store.exportSnapshot();
+
+    expect(fill.fill(rect("C2", "C2"), rect("C2", "D2"))).toBe(false);
+
+    expect(store.exportSnapshot()).toEqual(before);
   });
 });

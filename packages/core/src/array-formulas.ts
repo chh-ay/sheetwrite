@@ -1,7 +1,7 @@
 import { EXCEL_COLUMNS, EXCEL_ROWS } from "./defined-name.js";
 import { packedCellValue, packedSources } from "./packed-cell.js";
 import type { ArraySize, CellValue } from "./types/cell.js";
-import type { Range, SheetId } from "./types/coordinates.js";
+import type { MergeRange, Range, SheetId } from "./types/coordinates.js";
 import type { DocumentOp } from "./types/document.js";
 
 /** Excel's message when an edit would change some cells of an array and leave others. */
@@ -9,6 +9,9 @@ export const REFUSED_PART_OF_ARRAY = "You can't change part of an array.";
 
 /** Excel's message when an array of several cells and a table would overlap. */
 export const REFUSED_IN_TABLE = "Multi-cell array formulas aren't allowed in tables.";
+
+/** Excel's message when an array of several cells is entered over merged cells. */
+export const REFUSED_IN_MERGE = "Array formulas aren't valid in merged cells.";
 
 /** Why a write of an array formula without the rest of its area is refused. */
 export const REFUSED_ARRAY_WITHOUT_AREA =
@@ -113,7 +116,7 @@ export interface ArrayEdit {
   readonly sheet: SheetId;
   /** First row, first column, last row and last column of each area, as the engine takes them. */
   readonly corners: readonly number[];
-  /** The area, where not even a whole array of several cells may lie in it: a sort, or a table. */
+  /** The area, where not even a whole array of several cells may lie in it: a sort, a merge or a table. */
   readonly whole?: Corners;
   /** Excel's message, where it is not the usual one. */
   readonly message?: string;
@@ -161,12 +164,7 @@ function edits_of(patch: DocumentOp): ArrayEdit[] {
       return [{ sheet: patch.range.sheet, corners: [], whole: cornersOf(patch.range) }];
 
     case "addMerge":
-      return [
-        {
-          sheet: patch.sheet,
-          corners: [patch.merge.r0, patch.merge.c0, patch.merge.r1, patch.merge.c1],
-        },
-      ];
+      return [{ sheet: patch.sheet, corners: [], whole: mergeCorners(patch.merge) }];
 
     case "addTable":
       return [table_edit(patch.table.range)];
@@ -199,6 +197,11 @@ function edits_of(patch: DocumentOp): ArrayEdit[] {
     default:
       return [];
   }
+}
+
+/** The corners of merged cells. */
+export function mergeCorners({ r0, c0, r1, c1 }: MergeRange): Corners {
+  return [r0, c0, r1, c1];
 }
 
 function table_edit(range: Range): ArrayEdit {

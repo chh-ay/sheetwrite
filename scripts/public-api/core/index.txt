@@ -42,6 +42,12 @@ type ApplyTransactionResult
       | "read-only";
   };
 
+interface ArraySize
+  export interface ArraySize {
+    rows: number;
+    cols: number;
+  }
+
 interface AutoFilter
   export interface AutoFilter {
     range: Range;
@@ -372,7 +378,8 @@ type CellValue
   }
     | {
     kind: "formula";
-    src: string
+    src: string;
+    array?: ArraySize;
   };
 
 type CellVerticalAlign
@@ -3070,7 +3077,8 @@ interface PackedCellBlock
     colCount: number;
     values: CellScalar[];
     formulas?: Array<[offset: number,
-      source: string]>;
+      source: string,
+      array?: ArraySize]>;
     errors?: Array<[offset: number,
       error: CellErrorCode]>;
     styleTable?: CellStyle[];

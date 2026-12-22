@@ -5,6 +5,7 @@
 
 import { shiftA1Refs } from "./a1.js";
 import { cellDisplayText } from "./cell-input.js";
+import { type CopiedArray, copiedArrays, isInArray, styleOnly } from "./copied-arrays.js";
 import type { CustomList } from "./custom-lists.js";
 import {
   detectFillSeries,
@@ -68,6 +69,8 @@ interface FillCell {
   readonly resolved: CellScalar;
   readonly style: CellStyle;
   readonly formula: string | null;
+  /** The copied array formula the cell lies in, placed in the source rectangle. */
+  readonly array?: CopiedArray;
   /** Whether the cell shows a date or only a time, which sets how one cell steps. */
   readonly kind: "date" | "time" | null;
 }
@@ -158,7 +161,7 @@ export class FillController {
     const end = output_of(source.rect, rows.target) ?? output;
     const row = vertical && end.r0 < source.rect.r0 ? end.r0 : end.r1;
     const col = !vertical && end.c0 < source.rect.c0 ? end.c0 : end.c1;
-    const write = this.write(plan, row, col);
+    const write = this.write(plan, end, row, col);
     if (write.value.kind === "error") return write.value.error;
     return write.value.kind === "literal"
       ? cellDisplayText(write.value.value, write.style.numberFormat)
@@ -294,18 +297,44 @@ export class FillController {
     }
     const columns = this.deps.sheet().columns;
     const unread: Range[] = [];
+    const arrays = this.array_cells(rect, data_row);
     return {
       rect,
       dataRow: data_row,
       unread,
       cells: this.read_cells(coordinates, unread).map((cell, index) => ({
         ...cell,
+        ...arrays.get(index),
         kind:
           columns[coordinates[index]?.col ?? -1]?.type === "date"
             ? "date"
             : numberFormatDateKind(cell.style.numberFormat),
       })),
     };
+  }
+
+  /** The source's cells that array formulas fill, by their place in it. */
+  private array_cells(
+    rect: SelRect,
+    data_row: (row: number) => number,
+  ): Map<number, Pick<FillCell, "formula" | "array">> {
+    const width = rect.c1 - rect.c0 + 1;
+    const rows = Array.from({ length: rect.r1 - rect.r0 + 1 }, (_, index) =>
+      data_row(rect.r0 + index),
+    );
+    const cells = new Map<number, Pick<FillCell, "formula" | "array">>();
+
+    const columns = { first: rect.c0, last: rect.c1 };
+    for (const array of copiedArrays(this.deps.store, this.deps.activeSheet(), rows, columns)) {
+      const { src, array: size } = array.value;
+      for (let row = array.row; row < array.row + size.rows; row++) {
+        for (let col = array.col; col < array.col + size.cols; col++) {
+          cells.set(row * width + col, { formula: src, array });
+        }
+      }
+    }
+
+    return cells;
   }
 
   /** The cells at `coordinates` (data rows), as one engine read when the store has one. */
@@ -377,7 +406,12 @@ export class FillController {
    * What the fill writes into cell (`row`, `col`) in the plan's rows, with the
    * format of the source cell it repeats.
    */
-  private write(plan: FillPlan, row: number, col: number): { value: CellValue; style: CellStyle } {
+  private write(
+    plan: FillPlan,
+    output: SelRect,
+    row: number,
+    col: number,
+  ): { value: CellValue; style: CellStyle } {
     const { rect, vertical } = plan;
     // The source cell this target repeats; series steps count along the fill axis.
     const rows = rect.r1 - rect.r0 + 1;
@@ -393,6 +427,10 @@ export class FillController {
     // Fill copies the source cell's format along with its value, as in Excel.
     if (step.kind === "value")
       return { value: { kind: "literal", value: step.value }, style: cell.style };
+    if (cell.array) {
+      const value = this.array_copy(plan, output, cell.array, { from_row, from_col, row, col });
+      return { value, style: cell.style };
+    }
     // A typed error repeats as the error, not as its text.
     if (cell.value.kind === "error") return { value: cell.value, style: cell.style };
     if (cell.formula === null) {
@@ -402,6 +440,33 @@ export class FillController {
     return {
       value: { kind: "formula", src: shiftA1Refs(cell.formula, d_row, col - from_col) },
       style: cell.style,
+    };
+  }
+
+  /**
+   * What a cell of a repeated array formula gets, as in Excel: each copy is an array of its own,
+   * cut where the fill ends. Its first cell holds the formula, and the others stay empty.
+   */
+  private array_copy(
+    plan: FillPlan,
+    output: SelRect,
+    array: CopiedArray,
+    at: { from_row: number; from_col: number; row: number; col: number },
+  ): CellValue {
+    const down = at.from_row - plan.rect.r0 - array.row;
+    const right = at.from_col - plan.rect.c0 - array.col;
+    const is_first = (down === 0 || at.row === output.r0) && (right === 0 || at.col === output.c0);
+    if (!is_first) return { kind: "literal", value: null };
+
+    const { src, array: size } = array.value;
+    const moved_down = plan.dataRow(at.row) - plan.dataRow(plan.rect.r0 + array.row);
+    return {
+      kind: "formula",
+      src: shiftA1Refs(src, moved_down, at.col - plan.rect.c0 - array.col),
+      array: {
+        rows: Math.min(size.rows - down, output.r1 - at.row + 1),
+        cols: Math.min(size.cols - right, output.c1 - at.col + 1),
+      },
     };
   }
 
@@ -455,12 +520,15 @@ export class FillController {
     for (let r = output.r0; r <= output.r1; r++) {
       const data_row = data_rows[r - output.r0] ?? first_row;
       for (let c = output.c0; c <= output.c1; c++) {
-        const write = this.write(plan, r, c);
+        const write = this.write(plan, output, r, c);
         const own = existing?.[(r - output.r0) * width + c - output.c0];
         const value = keep === "formats" && own ? own.value : write.value;
         const style = keep === "values" && own ? own.style : write.style;
-        if (scalar_writes) {
-          patches.push({ op: "set", addr: { sheet, row: data_row, col: c }, value, style });
+        const addr = { sheet, row: data_row, col: c };
+        if (keep === "formats" && isInArray(this.deps.store, addr)) {
+          patches.push(...styleOnly(addr, style));
+        } else if (scalar_writes) {
+          patches.push({ op: "set", addr, value, style });
         } else {
           cells.push({ rowOffset: data_row - start_row, colOffset: c - output.c0, value, style });
         }
@@ -479,7 +547,9 @@ export class FillController {
     this.changing = true;
     try {
       const outcome = this.deps.commit(
-        scalar_writes ? [...patches, ...rules] : [{ op: "setRange", range, cells }, ...rules],
+        cells.length > 0
+          ? [{ op: "setRange", range, cells }, ...patches, ...rules]
+          : [...patches, ...rules],
         "fill",
       );
       return outcome.status === "applied";

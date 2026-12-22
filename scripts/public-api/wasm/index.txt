@@ -44,6 +44,7 @@ class CellStore
     admitSourceRange: (sheet: number, r0: number, c0: number, r1: number, c1: number) => boolean;
     aggregate: (sheet: number, column: number, op: number) => number;
     alwaysCalculatedCells: () => Uint32Array;
+    arrayAreas: (sheet: number) => Uint32Array;
     beginMutation: () => bigint;
     beginPageLoad: () => void;
     beginRemoteLoad: () => void;
@@ -97,6 +98,7 @@ class CellStore
     namedFormulaSource: (name: string, scope: number) => string | undefined;
     pagedDirtyCoordinates: (sheet: number) => Float64Array;
     pagedStats: (sheet: number) => Float64Array;
+    partlyEditedArray: (sheet: number, edited: Uint32Array | number[]) => Uint32Array;
     permuteRows: (sheet: number, start_row: number, start_col: number, columns: number, order: Uint32Array | number[]) => number;
     permuteRowsLosses: (sheet: number, start_row: number, start_col: number, columns: number, order: Uint32Array | number[]) => Uint32Array;
     persistedCellData: (sheet: number) => Float64Array;
@@ -141,6 +143,7 @@ class CellStore
     rowCount: (sheet: number) => number;
     rowOrderTargets: (order: Uint32Array | number[]) => Uint32Array;
     search: (sheet: number, columns: Uint32Array | number[], query: string, case_insensitive: boolean, whole_cell: boolean, formulas: boolean) => Uint32Array;
+    setArrayArea: (sheet: number, row: number, column: number, rows: number, columns: number) => boolean;
     setBlockPacked: (sheet: number, start_row: number, start_col: number, rows: number, columns: number, kinds: Uint8Array | number[], numbers: Float64Array | number[], text_buf: Uint8Array | number[], text_offsets: Uint32Array | number[], styles: Uint32Array | number[], formula_offsets: Uint32Array | number[], formula_sources: string[]) => number;
     setBool: (sheet: number, row: number, column: number, value: boolean, style: number) => void;
     setColumnBlockPacked: (sheet: number, start_row: number, start_col: number, rows: number, columns: number, kinds: Uint8Array | number[], numbers: Float64Array | number[], text_buf: Uint8Array | number[], text_offsets: Uint32Array | number[], styles: Uint32Array | number[], formula_offsets: Uint32Array | number[], formula_sources: string[]) => number;
@@ -347,6 +350,8 @@ interface InitOutput
     readonly cellstore_aggregate: (a: number, b: number, c: number, d: number) => number;
     readonly cellstore_alwaysCalculatedCells: (a: number) => [number,
       number];
+    readonly cellstore_arrayAreas: (a: number, b: number) => [number,
+      number];
     readonly cellstore_beginMutation: (a: number) => bigint;
     readonly cellstore_beginPageLoad: (a: number) => void;
     readonly cellstore_beginRemoteLoad: (a: number) => void;
@@ -423,6 +428,8 @@ interface InitOutput
       number];
     readonly cellstore_pagedStats: (a: number, b: number) => [number,
       number];
+    readonly cellstore_partlyEditedArray: (a: number, b: number, c: number, d: number) => [number,
+      number];
     readonly cellstore_permuteRows: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => number;
     readonly cellstore_permuteRowsLosses: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number,
       number];
@@ -483,6 +490,7 @@ interface InitOutput
       number];
     readonly cellstore_search: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => [number,
       number];
+    readonly cellstore_setArrayArea: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
     readonly cellstore_setBlockPacked: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number, r: number, s: number, t: number) => number;
     readonly cellstore_setBool: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly cellstore_setColumnBlockPacked: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number, r: number, s: number, t: number) => number;

@@ -1,16 +1,16 @@
 import { shiftA1Refs } from "./a1.js";
 import { type Corners, sizeOf } from "./array-formulas.js";
-import { formulaValue } from "./packed-cell.js";
 import { storeEngine } from "./store/engine-registry.js";
-import type { CellValue } from "./types/cell.js";
-import type { SheetId } from "./types/coordinates.js";
+import type { ArraySize, CellStyle } from "./types/cell.js";
+import type { CellAddress, SheetId } from "./types/coordinates.js";
+import type { DocumentOp } from "./types/document.js";
 import type { Store } from "./types/store.js";
 
-/** The first cell of a copied array, by its place among the copied rows and columns. */
-interface CopiedArray {
+/** A copied array: its first cell, by its place among the copied rows and columns. */
+export interface CopiedArray {
   readonly row: number;
   readonly col: number;
-  readonly value: CellValue;
+  readonly value: { readonly kind: "formula"; readonly src: string; readonly array: ArraySize };
 }
 
 /**
@@ -43,7 +43,11 @@ export function copiedArrays(
       copied.push({
         row: start + part[0] - first_row,
         col: part[1] - cols.first,
-        value: formulaValue(shiftA1Refs(src, part[0] - top, part[1] - left), sizeOf(part)),
+        value: {
+          kind: "formula",
+          src: shiftA1Refs(src, part[0] - top, part[1] - left),
+          array: sizeOf(part),
+        },
       });
     }
   }
@@ -57,5 +61,19 @@ function intersection(one: Corners, other: Corners): Corners {
     Math.max(one[1], other[1]),
     Math.min(one[2], other[2]),
     Math.min(one[3], other[3]),
+  ];
+}
+
+/** Whether the cell lies in an array formula of several cells, whose content can't change alone. */
+export function isInArray(store: Store, { sheet, row, col }: CellAddress): boolean {
+  return storeEngine(store)?.arraysOf(sheet).reachesInto([row, col, row, col]) ?? false;
+}
+
+/** Gives a cell exactly `style` and leaves its content alone, as pasting or filling formats does. */
+export function styleOnly({ sheet, row, col }: CellAddress, style: CellStyle): DocumentOp[] {
+  const range = { sheet, start: { row, col }, end: { row, col } };
+  return [
+    { op: "setRangeStyle", range, style: null },
+    { op: "setRangeStyle", range, style },
   ];
 }
