@@ -78,10 +78,10 @@ import {
   watchEngineFamilies,
 } from "./store/engine-family-watchers.js";
 import {
+  exchangeStoreEngines,
   forgetLiveStoreEngine,
   registerHostCallerRecalculation,
   registerStoreEngine,
-  replaceStoreEngine,
 } from "./store/engine-registry.js";
 import { StoreMutationPolicy } from "./store/mutation-policy.js";
 import { addRowGroup, collapseRowGroup, removeRowGroup } from "./store/ranges.js";
@@ -363,18 +363,35 @@ export class SheetwriteStore implements Store {
   replaceSnapshot(snapshot: WorkbookSnapshot): void {
     this.assert_engine_running();
 
-    const replacement = SheetwriteStore.fromSnapshot(snapshot, {
-      protectionResolver: this.protection_resolver,
-      mutationPolicy: this.mutation_policy,
-      transactionResourceLimits: this.transaction_resource_limits,
-    });
+    this.takeOver(
+      SheetwriteStore.fromSnapshot(snapshot, {
+        protectionResolver: this.protection_resolver,
+        mutationPolicy: this.mutation_policy,
+        transactionResourceLimits: this.transaction_resource_limits,
+      }),
+    );
+  }
+
+  /**
+   * Holds the workbook of `filled` from now on, with this store's own policies,
+   * listeners and host functions. `filled` gets the previous workbook in
+   * exchange and is disposed, so whoever still has it can't reach the new one.
+   */
+  takeOver(filled: SheetwriteStore): void {
+    this.assert_engine_running();
+    filled.assert_engine_running();
 
     const previous = this.engine;
-    replaceStoreEngine(this, replacement);
-    this.data_engine = replacement.data_engine;
-    this.workbook = replacement.workbook;
-    this.document_id = replacement.document_id;
-    this.document_version = replacement.document_version;
+    exchangeStoreEngines(this, filled);
+    this.data_engine = filled.data_engine;
+    filled.data_engine = previous;
+
+    const previous_workbook = this.workbook;
+    this.workbook = filled.workbook;
+    filled.workbook = previous_workbook;
+
+    this.document_id = filled.document_id;
+    this.document_version = filled.document_version;
     this.epoch += 1;
     this.policy = new StoreMutationPolicy(
       this.engine.sheets,
@@ -382,14 +399,22 @@ export class SheetwriteStore implements Store {
       () => this.engine.validationReads,
       (pivot) => this.pivot_refusal(pivot),
     );
-    replaceStoreXlsxSource(this, replacement);
-    // `this` now recalculates the replacement's engine and takes its stored rows.
-    forgetEngineFamilies(replacement.family_watcher);
-    this.stored_tables = replacement.stored_tables?.rehost(this.stored_table_host());
+    replaceStoreXlsxSource(this, filled);
+    // `this` now recalculates the filled store's engine and takes its stored rows.
+    forgetEngineFamilies(filled.family_watcher);
+
+    this.stored_tables = filled.stored_tables?.rehost(this.stored_table_host());
     this.data_engine.storedRowsLost = () => this.load_stored_tables();
     if (this.stored_tables === undefined) this.load_stored_tables();
 
-    previous.dispose();
+    try {
+      this.data_engine.takeHostFunctions(previous);
+    } catch (error) {
+      throw this.stop_on_trap(error);
+    }
+
+    forgetLiveStoreEngine(filled);
+    filled.dispose();
   }
 
   setProtectionResolver(
