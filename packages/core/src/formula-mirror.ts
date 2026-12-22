@@ -136,7 +136,17 @@ export class TextMirror {
   sync(): void {
     const box = boxIn(this.field, layerParent(this.field));
     const style = this.layer.style;
-    style.lineHeight = this.line_height(getComputedStyle(this.field));
+    const field_style = getComputedStyle(this.field);
+    style.lineHeight = this.line_height(field_style);
+    if (this.field instanceof HTMLTextAreaElement) {
+      // An expanded formula bar wraps its text, beside a classic scrollbar once it scrolls.
+      const borders =
+        Number.parseFloat(field_style.borderLeftWidth) +
+        Number.parseFloat(field_style.borderRightWidth);
+      const scrollbar_width = this.field.offsetWidth - this.field.clientWidth - borders;
+      style.whiteSpace = field_style.whiteSpace;
+      style.paddingRight = `${Number.parseFloat(field_style.paddingRight) + Math.max(0, scrollbar_width)}px`;
+    }
     style.left = `${box.left}px`;
     style.top = `${box.top}px`;
     style.width = `${box.width}px`;

@@ -53,7 +53,7 @@ test("selecting the Lookup pivot opens PivotTable Fields, as the hint says", asy
   await expect(page.locator(".sw-showcase__try-how:visible").first()).toContainText(
     "PivotTable Fields",
   );
-  await page.getByRole("textbox", { name: "Cell reference" }).fill("K2");
+  await page.getByRole("combobox", { name: "Cell reference" }).fill("K2");
   await page.keyboard.press("Enter");
   await expect(page.getByText("PivotTable Fields", { exact: true }).last()).toBeVisible();
 });

@@ -33,7 +33,7 @@ async function region_slicer(page: Page): Promise<void> {
   );
   if (!anchor) throw new Error("the Summary sheet has no slicer");
   // Selecting the slicer's anchor cell scrolls its top into view.
-  const name_box = page.getByRole("textbox", { name: "Cell reference" });
+  const name_box = page.getByRole("combobox", { name: "Cell reference" });
   await name_box.fill(`${String.fromCharCode(65 + anchor.col)}${anchor.row + 1}`);
   await name_box.press("Enter");
   await nextFrames(page);
@@ -67,7 +67,7 @@ async function select_region_slicer(page: Page, right: number): Promise<void> {
     SUMMARY,
   );
   if (!anchor) throw new Error("the Summary sheet has no slicer");
-  const name_box = page.getByRole("textbox", { name: "Cell reference" });
+  const name_box = page.getByRole("combobox", { name: "Cell reference" });
   await name_box.fill(`${String.fromCharCode(65 + anchor.col + right)}${anchor.row + 9}`);
   await name_box.press("Enter");
   const touch = await page.evaluate(() => matchMedia("(pointer: coarse)").matches);

@@ -179,8 +179,8 @@ function model_pivot(row_field: RowFieldId, with_share: boolean): PivotDefinitio
 
 /** GETPIVOTDATA formulas beside the pivot: the grand totals, by data field name. */
 const PIVOT_READS = [
-  { label: "Revenue", src: `=GETPIVOTDATA("Revenue",$A$1)`, format: MONEY },
-  { label: "Orders", src: `=GETPIVOTDATA("Orders",$A$1)`, format: "#,##0" },
+  { label: "Revenue", src: `=GETPIVOTDATA("Revenue",A1)`, format: MONEY },
+  { label: "Orders", src: `=GETPIVOTDATA("Orders",A1)`, format: "#,##0" },
 ] as const;
 
 /** Report columns that hold money: the pivot's Revenue and Average order values. */

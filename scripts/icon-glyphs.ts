@@ -1506,5 +1506,7 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
         "M3 10.5h7.5m3 0H21M3 13.5h7.5m3 0H21M10.5 3v7.5m0 3V21M13.5 3v7.5m0 3V21",
       ],
     ],
+    // The formula bar's Enter, a check drawn as large as Close, its Cancel.
+    ["enterFormula", ["m4.5 12.5 5 5L19.5 7"]],
   ],
 ];

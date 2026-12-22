@@ -6,6 +6,7 @@ interface FormulaBarOptions
 
 interface FormulaBarPiece
   export interface FormulaBarPiece {
+    readonly field: HTMLTextAreaElement;
     setReadOnly(readOnly: boolean): void;
     destroy(): void;
     readonly element: HTMLElement;
@@ -15,6 +16,13 @@ interface NameBoxOptions
   export interface NameBoxOptions {
     focusGrid?: () => void;
     label?: string;
+  }
+
+interface NameBoxPiece
+  export interface NameBoxPiece {
+    readonly field: HTMLInputElement;
+    destroy(): void;
+    readonly element: HTMLElement;
   }
 
 interface RibbonOptions
@@ -67,7 +75,7 @@ function createFormulaBar
   (host: HTMLElement, grid: Grid, options?: FormulaBarOptions): FormulaBarPiece
 
 function createNameBox
-  (host: HTMLElement, grid: Grid, options?: NameBoxOptions): ShellPiece
+  (host: HTMLElement, grid: Grid, options?: NameBoxOptions): NameBoxPiece
 
 function createRibbon
   (host: HTMLElement, grid: Grid, options?: RibbonOptions): ShellPiece
