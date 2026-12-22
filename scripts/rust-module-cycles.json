@@ -1,10 +1,33 @@
 {
   "engine": [
     {
-      "calc": ["eval", "sorting", "store", "tables", "types"],
-      "cell_move": ["calc", "cells", "graph", "permute", "store", "types"],
-      "cells": ["calc", "derived", "graph", "sorting", "transfer", "types"],
-      "data_model": ["eval", "types"],
+      "calc": [
+        "eval",
+        "sorting",
+        "store",
+        "tables",
+        "types"
+      ],
+      "cell_move": [
+        "calc",
+        "cells",
+        "graph",
+        "permute",
+        "store",
+        "types"
+      ],
+      "cells": [
+        "calc",
+        "derived",
+        "graph",
+        "sorting",
+        "transfer",
+        "types"
+      ],
+      "data_model": [
+        "eval",
+        "types"
+      ],
       "dax": [
         "calc",
         "cells",
@@ -17,7 +40,10 @@
         "tables",
         "types"
       ],
-      "derived": ["cells", "types"],
+      "derived": [
+        "cells",
+        "types"
+      ],
       "eval": [
         "calc",
         "cells",
@@ -31,14 +57,57 @@
         "store",
         "types"
       ],
-      "families": ["calc", "eval", "store", "types"],
-      "formula_rewrite": ["calc", "cell_move", "store", "types"],
-      "formula_slots": ["calc", "eval", "sheet", "types"],
-      "graph": ["eval", "formula_slots", "sheet", "store", "transfer", "types"],
-      "permute": ["calc", "cells", "formula_rewrite", "graph", "store", "types"],
-      "pivot": ["eval", "sorting", "store", "types"],
-      "query": ["cells", "eval", "families", "formula_slots", "sheet", "sorting", "store", "types"],
-      "row_visibility": ["transfer"],
+      "families": [
+        "eval",
+        "store"
+      ],
+      "formula_rewrite": [
+        "calc",
+        "cell_move",
+        "store",
+        "types"
+      ],
+      "formula_slots": [
+        "calc",
+        "eval",
+        "sheet",
+        "types"
+      ],
+      "graph": [
+        "eval",
+        "formula_slots",
+        "sheet",
+        "store",
+        "transfer",
+        "types"
+      ],
+      "permute": [
+        "calc",
+        "cells",
+        "formula_rewrite",
+        "graph",
+        "store",
+        "types"
+      ],
+      "pivot": [
+        "eval",
+        "sorting",
+        "store",
+        "types"
+      ],
+      "query": [
+        "cells",
+        "eval",
+        "families",
+        "formula_slots",
+        "sheet",
+        "sorting",
+        "store",
+        "types"
+      ],
+      "row_visibility": [
+        "transfer"
+      ],
       "sheet": [
         "cells",
         "formula_slots",
@@ -49,8 +118,17 @@
         "transfer",
         "types"
       ],
-      "sorting": ["formula_slots", "types"],
-      "spill": ["calc", "cells", "graph", "transfer", "types"],
+      "sorting": [
+        "formula_slots",
+        "types"
+      ],
+      "spill": [
+        "calc",
+        "cells",
+        "graph",
+        "transfer",
+        "types"
+      ],
       "store": [
         "calc",
         "cell_move",
@@ -71,9 +149,21 @@
         "types",
         "window"
       ],
-      "tables": ["calc", "store", "types"],
-      "transfer": ["types"],
-      "types": ["calc", "cell_move", "eval", "formula_rewrite", "store"],
+      "tables": [
+        "calc",
+        "store",
+        "types"
+      ],
+      "transfer": [
+        "types"
+      ],
+      "types": [
+        "calc",
+        "cell_move",
+        "eval",
+        "formula_rewrite",
+        "store"
+      ],
       "window": [
         "calc",
         "cells",
@@ -89,14 +179,28 @@
   ],
   "queries": [
     {
-      "budget": ["column"],
-      "column": ["budget", "mixed", "wire"],
-      "mixed": ["column"],
-      "wire": ["mixed"]
+      "budget": [
+        "column"
+      ],
+      "column": [
+        "budget",
+        "mixed",
+        "wire"
+      ],
+      "mixed": [
+        "column"
+      ],
+      "wire": [
+        "mixed"
+      ]
     },
     {
-      "column_input": ["transport"],
-      "transport": ["column_input"]
+      "column_input": [
+        "transport"
+      ],
+      "transport": [
+        "column_input"
+      ]
     }
   ]
 }
