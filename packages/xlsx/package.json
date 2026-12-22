@@ -55,7 +55,7 @@
     "provenance": true
   },
   "scripts": {
-    "build": "rm -rf dist && bun ../../scripts/wasm-pack.ts build ../../crates/xlsx-wasm --target web --out-dir ../../packages/xlsx/pkg && bun build.ts && tsc -p tsconfig.build.json && bun ../../scripts/package-dist.ts .",
+    "build": "rm -rf dist && tsc -p tsconfig.build.json && bun ../../scripts/package-dist.ts .",
     "prepublishOnly": "bun run build",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },

@@ -24,7 +24,6 @@ const GENERATED_OUTPUTS = [
   "packages/wasm/pkg-split",
   "packages/wasm/pkg-history",
   "packages/queries/pkg",
-  "packages/xlsx/pkg",
   "packages/queries/dist",
   "packages/core/dist",
   "packages/xlsx/dist",

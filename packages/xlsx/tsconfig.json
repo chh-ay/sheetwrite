@@ -4,5 +4,6 @@
     "noEmit": true,
     "types": ["bun"]
   },
-  "include": ["src", "test", "build.ts"]
+  "include": ["src", "test"],
+  "exclude": ["test/module-reader"]
 }

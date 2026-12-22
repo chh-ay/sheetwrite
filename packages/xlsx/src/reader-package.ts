@@ -7,7 +7,6 @@ import { readExternalLinks, type ImportedExternalLinks } from "./external-links.
 import { MAIN_NAMESPACES, META_STEM } from "./format.js";
 import { OpcPackage, type OpcRelationship, relationshipTypeMatches } from "./opc.js";
 import { isRetainedRelationship } from "./preservation.js";
-import { readModuleSharedStrings } from "./reader-module.js";
 import { parseSheet } from "./reader-sheet.js";
 import { metadataFromSheet } from "./reader-sidecar.js";
 import type { ParsedSheet, WorkbookSheetReference, ReaderResourceUsage } from "./reader-types.js";
@@ -127,8 +126,12 @@ export async function loadWorkbookPackage(
   package_file.release(style_parts);
 
   let shared_strings: string[];
-  if (context.moduleReader) {
-    shared_strings = await readModuleSharedStrings(package_file, shared_strings_part, context);
+  if (context.sheetDataReader) {
+    shared_strings = await context.sheetDataReader.readSharedStrings(
+      package_file,
+      shared_strings_part,
+      context,
+    );
   } else {
     if (shared_strings_part) await package_file.load([shared_strings_part]);
     shared_strings = parseSharedStrings(package_file, shared_strings_part, context);

@@ -101,6 +101,16 @@ export interface WorksheetRows {
   readonly maxCol: number;
 }
 
+/** A reader of the parts that hold a workbook's cells: the shared strings and the worksheets. */
+export interface SheetDataReader {
+  readonly readSharedStrings: (
+    packageFile: OpcPackage,
+    part: string | undefined,
+    context: XlsxCodecContext,
+  ) => Promise<string[]>;
+  readonly ingestWorksheetRows: typeof ingestWorksheetRows;
+}
+
 /** What a reader found on a `<row>`, already read as numbers and flags. */
 export interface RowAttributes {
   /** Height in points; not a positive finite number when the row has none. */
@@ -476,7 +486,7 @@ class XmlCellSource implements CellSource {
     readonly sharedStrings: readonly string[],
     readonly sheet: string,
     readonly date1904: boolean,
-  ) { }
+  ) {}
 
   /** Moves on to `cell`, at `address`. */
   at(cell: SheetCell, address: string): this {

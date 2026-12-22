@@ -85,7 +85,7 @@ export function createFamilyLoader(source) {
         continue;
       }
       for (const name of names)
-        install(instance, name, /** @type {WebAssembly.Module} */(compiled.get(name)));
+        install(instance, name, /** @type {WebAssembly.Module} */ (compiled.get(name)));
       instance.exports.setResidentFamilies(mask);
     }
   }
@@ -129,7 +129,7 @@ export function createFamilyLoader(source) {
     for (const [index, name] of wanted.entries()) {
       in_flight.delete(name);
       if (compiled.has(name)) continue;
-      compiled.set(name, /** @type {WebAssembly.Module} */(modules[index]));
+      compiled.set(name, /** @type {WebAssembly.Module} */ (modules[index]));
       arrived.push(name);
     }
     if (arrived.length === 0) return 0;

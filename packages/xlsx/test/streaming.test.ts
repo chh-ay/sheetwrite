@@ -542,7 +542,7 @@ describe.each([ONE_STEP_PARSE_BYTES, ONE_STEP_PARSE_BYTES + 1])(
   "at a declared worksheet size of %d bytes",
   (size) => {
     // The reader module reads every worksheet through one path; this checks the TypeScript reader's choice.
-    it.skipIf(createCodecContext("import").moduleReader)(
+    it.skipIf(createCodecContext("import").sheetDataReader !== undefined)(
       "reads the cells on the path that the size selects",
       async () => {
         const buffered = spyOn(ZipReader.prototype, "read");

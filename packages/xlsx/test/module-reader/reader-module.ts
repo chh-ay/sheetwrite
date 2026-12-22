@@ -2,17 +2,16 @@ import type { CellValue } from "@sheetwrite/core";
 import type { XlsxResourceLimits } from "@sheetwrite/core";
 import { cellA1, XlsxResourceError } from "@sheetwrite/core/codec";
 
-import type * as XlsxModule from "../pkg/sheetwrite_xlsx_wasm.js";
-import { MAIN_NAMESPACES } from "./format.js";
-import type { OpcPackage } from "./opc.js";
+import { MAIN_NAMESPACES } from "../../src/format.js";
+import type { OpcPackage } from "../../src/opc.js";
 import {
   type CellSource,
   type FormulaSource,
   type WorksheetRows,
   WorksheetCellSink,
-} from "./reader-rows.js";
-import type { ReaderResourceUsage, WorkbookSheetReference } from "./reader-types.js";
-import { ModuleCellValue, type SavedCellValue } from "./reader-types.js";
+} from "../../src/reader-rows.js";
+import type { ReaderResourceUsage, WorkbookSheetReference } from "../../src/reader-types.js";
+import { ModuleCellValue, type SavedCellValue } from "../../src/reader-types.js";
 import {
   literalFromModuleCell,
   MODULE_CELL_FORMULA,
@@ -20,11 +19,17 @@ import {
   MODULE_VALUE_MASK,
   type ModuleLiteralScope,
   parseUnsigned,
-} from "./reader-values.js";
-import { boundedErrorText, checkAbort, emitWarning, type XlsxCodecContext } from "./resources.js";
-import type { ParsedCellStyle, ParsedStyles } from "./styles.js";
-import { assertXmlRoot, parseXml, type XmlElement } from "./xml.js";
-import { normalizePartName, type ZipEntry } from "./zip.js";
+} from "../../src/reader-values.js";
+import {
+  boundedErrorText,
+  checkAbort,
+  emitWarning,
+  type XlsxCodecContext,
+} from "../../src/resources.js";
+import type { ParsedCellStyle, ParsedStyles } from "../../src/styles.js";
+import { assertXmlRoot, parseXml, type XmlElement } from "../../src/xml.js";
+import { normalizePartName, type ZipEntry } from "../../src/zip.js";
+import type * as XlsxModule from "./pkg/sheetwrite_xlsx_wasm.js";
 
 type Bindings = typeof XlsxModule;
 
@@ -51,7 +56,7 @@ const SHARED_STRINGS_PHONETIC_TEXT = 2;
 
 let bindings: Promise<Bindings> | undefined;
 
-/** The module, compiled on first use: no import loads it unless the module reader is on. */
+/** The module, compiled on first use. */
 function load_module(): Promise<Bindings> {
   bindings ??= instantiate();
   return bindings;
@@ -66,8 +71,8 @@ interface FileHost {
 
 async function instantiate(): Promise<Bindings> {
   // Dynamic, so the glue and the module load only for an import that takes this path.
-  const glue = await import("../pkg/sheetwrite_xlsx_wasm.js");
-  const url = new URL("../pkg/sheetwrite_xlsx_wasm_bg.wasm", import.meta.url);
+  const glue = await import("./pkg/sheetwrite_xlsx_wasm.js");
+  const url = new URL("./pkg/sheetwrite_xlsx_wasm_bg.wasm", import.meta.url);
   // Node's fetch takes no file URL; Node and Bun read the file, a browser fetches it.
   // Typed by hand: the package builds without Node's types, and a browser has no `process`.
   const node_process: FileHost["process"] = Reflect.get(globalThis, "process");
@@ -372,11 +377,11 @@ function ingest_batch(
         formula_source.hasRef = r0 !== NO_RANGE;
         formula_source.area = formula_source.hasRef
           ? {
-            r0,
-            c0: formula_fields[fields + 2]!,
-            r1: formula_fields[fields + 3]!,
-            c1: formula_fields[fields + 4]!,
-          }
+              r0,
+              c0: formula_fields[fields + 2]!,
+              r1: formula_fields[fields + 3]!,
+              c1: formula_fields[fields + 4]!,
+            }
           : undefined;
         formula_source.text = next_text();
         formula++;

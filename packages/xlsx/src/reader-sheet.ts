@@ -14,7 +14,6 @@ import { parseAutoFilter, rowMetaShownByFilter } from "./reader-autofilter.js";
 import { parseColumns } from "./reader-columns.js";
 import { parseComments } from "./reader-comments.js";
 import { parseHyperlinks } from "./reader-hyperlinks.js";
-import { ingestModuleWorksheetRows } from "./reader-module.js";
 import { ingestWorksheetRows } from "./reader-rows.js";
 import { hasConditionalFormats, parseConditionalFormats, parseValidation } from "./reader-rules.js";
 import { parseTables, parseSortState } from "./reader-tables.js";
@@ -95,7 +94,7 @@ export async function parseSheet(
     collapsedRows: collapsed_rows,
     maxRow: row_maximum,
     maxCol: col_maximum,
-  } = await (context.moduleReader ? ingestModuleWorksheetRows : ingestWorksheetRows)(
+  } = await (context.sheetDataReader?.ingestWorksheetRows ?? ingestWorksheetRows)(
     packageFile,
     reference,
     styles,

@@ -196,16 +196,16 @@ function drop_refused_formulas(
           kept === undefined
             ? null
             : literalFromSaved(
-              kept.cell,
-              kept.style,
-              {
-                sharedStrings: saved.sharedStrings,
-                context,
-                sheet: sheet.name,
-                date1904: saved.date1904,
-              },
-              address,
-            );
+                kept.cell,
+                kept.style,
+                {
+                  sharedStrings: saved.sharedStrings,
+                  context,
+                  sheet: sheet.name,
+                  date1904: saved.date1904,
+                },
+                address,
+              );
         cell.value = value ?? { kind: "literal", value: null };
       }
     }
@@ -327,8 +327,8 @@ async function workbook_data_model(
   // The worksheet tables a model fills are named by connections to the model.
   const filled = connections
     ? await import("./model/model-keep.js").then(({ modelFilledTables: filled_tables }) =>
-      filled_tables(loaded, connections, context),
-    )
+        filled_tables(loaded, connections, context),
+      )
     : undefined;
   const tables = readExcelModelTables(workbook_root, connections, sheets, filled);
   const stored = with_stored_tables ? await stored_tables(excel_part?.bytes, tables, context) : [];

@@ -21,7 +21,7 @@ packages/wasm/pkg-split/
 packages/wasm/pkg-history/
 crates/engine/target-analysis/
 packages/queries/pkg/
-packages/xlsx/pkg/
+packages/xlsx/test/module-reader/pkg/
 
 # Generated from repository sources by the core build (scripts/function-metadata.ts)
 # and `bun run docs:generate` (scripts/docs-cli.ts). Keep the docs paths in step
