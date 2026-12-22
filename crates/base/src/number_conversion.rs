@@ -1,6 +1,5 @@
 //! The one home of `as`, which can truncate, wrap, drop a sign or round without
-//! saying so. Each name says what happens to a value that doesn't fit; nothing
-//! here panics in a release build.
+//! saying so. Each function says what happens to a value that doesn't fit.
 
 use crate::CellError;
 
