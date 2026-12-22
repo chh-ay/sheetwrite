@@ -572,14 +572,9 @@ impl SheetFormulas {
         self.replace(key, Some(entry), sheet, slots);
     }
 
-    /// Removes the formula at `key`, if any, and retires its id. A retired id
-    /// is not reused until the pending graph edits own the removed formula's
-    /// reads.
-    pub(crate) fn remove(&mut self, key: CellKey, slots: &mut FormulaStore) {
-        self.replace(key, None, SheetHandle::from_raw(0), slots);
-    }
-
-    /// Stores `entry` at `key`, or removes the formula there for `None`.
+    /// Stores `entry` at `key`, or removes the formula there for `None` and
+    /// retires its id. A retired id is not reused until the pending graph
+    /// edits own the removed formula's reads.
     fn replace(
         &mut self,
         key: CellKey,

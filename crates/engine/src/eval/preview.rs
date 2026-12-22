@@ -367,6 +367,7 @@ impl CellStore {
             results: &mut results,
         };
 
+        let calculation = super::not_loaded::Calculation::start();
         let resolved = self.resolve_spill_refs(ast, sheet, &mut pass, 0);
         let (status, result, shape) =
             if ast_produces_array(&resolved, pass.shapes(self.name_scope(sheet))) {
@@ -388,7 +389,7 @@ impl CellStore {
         // The preview shows what the cell would show: 0 for a reference to an empty cell.
         let value = super::cell_value(result);
 
-        if value == Value::Error(FormulaError::Loading) {
+        if calculation.waits() || value == Value::Error(FormulaError::Loading) {
             return FormulaPreview::unavailable(FormulaPreviewStatus::Loading);
         }
         if let Value::Text(text) = &value {

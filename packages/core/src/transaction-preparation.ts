@@ -11,9 +11,7 @@ export interface PreparedRestore {
   block: PackedCellBlock;
   range: Range;
   errors?: readonly unknown[];
-  requiredSheets: readonly string[];
   containsFormula: boolean;
-  containsReference: boolean;
 }
 
 // Sidecars are visible only while their owning synchronous application is live.
@@ -90,9 +88,7 @@ function prepare(
     stamp: revision,
     block,
     range: normalizedRange(operation.range),
-    requiredSheets: [],
     containsFormula: false,
-    containsReference: false,
   };
 }
 
@@ -202,11 +198,7 @@ export class TransactionPreparation {
 }
 
 function record_block_facts(prepared: PreparedRestore): void {
-  prepared.requiredSheets = [
-    ...new Set((prepared.block.refs ?? []).map(([, target]) => target.sheet)),
-  ];
   prepared.containsFormula = (prepared.block.formulas?.length ?? 0) > 0;
-  prepared.containsReference = (prepared.block.refs?.length ?? 0) > 0;
 }
 
 export function preparedRestore<E>(

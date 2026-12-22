@@ -67,7 +67,7 @@ describe("DocumentController", () => {
           {
             op: "set",
             addr: reference,
-            value: { kind: "ref", target: formula },
+            value: { kind: "formula", src: "=A1" },
             style: { italic: true },
           },
         ],
@@ -93,7 +93,7 @@ describe("DocumentController", () => {
       controller.undo();
 
       expect(store.getFormula(formula)).toBe("=SEQUENCE(3)");
-      expect(store.getRefTarget(reference)).toEqual(formula);
+      expect(store.getFormula(reference)).toBe("=A1");
       expect(store.getCell(formula).style).toEqual({ bold: true });
       expect(store.getCell(reference).style).toEqual({ italic: true });
       expect(store.getCell({ ...formula, row: 2 }).resolved).toBe(3);
@@ -191,7 +191,7 @@ describe("DocumentController", () => {
                 value: { kind: "formula", src: "=SEQUENCE(3)" },
                 style: { bold: true },
               },
-              { op: "set", addr: reference, value: { kind: "ref", target: formula } },
+              { op: "set", addr: reference, value: { kind: "formula", src: "=A1" } },
             ],
           }).status,
         ).toBe("applied");
@@ -218,7 +218,7 @@ describe("DocumentController", () => {
             target.getVisibleWindow("s1", { start: 0, end: row_count }, [0, 1, 2]).values,
           ).toEqual(expected);
           expect(target.getFormula(formula)).toBe("=SEQUENCE(3)");
-          expect(target.getRefTarget(reference)).toEqual(formula);
+          expect(target.getFormula(reference)).toBe("=A1");
           expect(target.getCell(formula).style).toEqual({ bold: true });
           expect(target.getCell({ sheet: "s1", row: 127, col: 2 }).style).toEqual({ italic: true });
         }

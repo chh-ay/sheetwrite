@@ -406,7 +406,7 @@ function dirty_patches(count: number, row_count: number): DocumentOp[] {
         return {
           op: "set",
           addr,
-          value: { kind: "ref", target: { sheet: "s1", row: 0, col: 0 } },
+          value: { kind: "formula", src: "=A1" },
           style,
         };
       default:
@@ -427,18 +427,18 @@ function verify_dirty_semantics(
 ): void {
   const string_patch = patches[1];
   const formula_patch = patches[2];
-  const ref_patch = patches[3];
+  const reference_patch = patches[3];
   if (
     string_patch?.op !== "set" ||
     formula_patch?.op !== "set" ||
-    ref_patch?.op !== "set" ||
+    reference_patch?.op !== "set" ||
     store.getCell(string_patch.addr).resolved !== "dirty-1" ||
     store.getFormula(formula_patch.addr) !== "=2+1" ||
     store.getCell(formula_patch.addr).resolved !== 3 ||
-    store.getRefTarget(ref_patch.addr)?.row !== 0 ||
+    store.getFormula(reference_patch.addr) !== "=A1" ||
     store.getCell(string_patch.addr).style.italic !== true
   ) {
-    throw new Error("dirty rich-cell read/formula/ref/style semantics changed");
+    throw new Error("dirty rich-cell read/formula/style semantics changed");
   }
 
   load_datasource_page(store, "s1", string_patch.addr.row, [
@@ -510,9 +510,7 @@ function verify_dirty_semantics(
         ? {
             ...patch,
             addr: { ...patch.addr, row: 0, col: index },
-            ...(patch.value.kind === "ref"
-              ? { value: { ...patch.value, target: { sheet: "s1", row: 1, col: 0 } } }
-              : {}),
+            ...(index === 3 ? { value: { kind: "formula" as const, src: "=A2" } } : {}),
           }
         : patch,
     ),
@@ -526,9 +524,9 @@ function verify_dirty_semantics(
   if (
     restored.getCell({ sheet: "s1", row: 0, col: 1 }).resolved !== "dirty-1" ||
     restored.getFormula({ sheet: "s1", row: 0, col: 2 }) !== "=2+1" ||
-    restored.getRefTarget({ sheet: "s1", row: 0, col: 3 })?.row !== 1
+    restored.getFormula({ sheet: "s1", row: 0, col: 3 }) !== "=A2"
   ) {
-    throw new Error("dirty values/formulas/refs did not survive snapshot persistence");
+    throw new Error("dirty values/formulas did not survive snapshot persistence");
   }
   restored.dispose();
   persisted.dispose();

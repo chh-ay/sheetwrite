@@ -860,38 +860,6 @@ impl CellStore {
         out
     }
 
-    /// Packed `[source_sheet, source_row, source_col, ...]` of each formula
-    /// that is only a reference to a cell of `target_sheet`. `None` when there
-    /// are more than `max_entries`, so the list stays bounded for the host.
-    #[wasm_bindgen(js_name = referencesTargeting)]
-    pub fn references_targeting(&self, target_sheet: u32, max_entries: usize) -> Option<Vec<u32>> {
-        let target_handle = SheetHandle::from_raw(target_sheet);
-        if !self.is_live(target_handle) {
-            return Some(Vec::new());
-        }
-        let mut sources = Vec::new();
-        let live_sheets = SheetHandle::enumerate(self.sheets.iter())
-            .filter(|&(sheet, _)| self.sheet_alive[sheet]);
-        let formulas = live_sheets.flat_map(|(sheet, data)| {
-            data.formulas
-                .iter(&self.formula_slots)
-                .map(move |((row, column), entry)| (sheet, row, column, entry))
-        });
-        for (source_sheet, row, column, entry) in formulas {
-            if entry
-                .reference_target(source_sheet)
-                .is_none_or(|target| target.sheet != target_handle)
-            {
-                continue;
-            }
-            if sources.len().div_euclid(3) >= max_entries {
-                return None;
-            }
-            sources.extend_from_slice(&[source_sheet.raw(), row, column]);
-        }
-        Some(sources)
-    }
-
     /// Remap styles over a rectangle using parallel old/new id tables.
     #[wasm_bindgen(js_name = remapRangeStyles)]
     #[expect(
@@ -1157,25 +1125,7 @@ impl CellStore {
             .get(handle.index())?
             .formulas
             .get(key, &self.formula_slots)?;
-        entry
-            .is_formula()
-            .then(|| entry.source(&self.written_names()).into_owned())
-    }
-
-    /// `[sheet, row, column]` of the cell that the formula at `row`, `column` of
-    /// `sheet` refers to, when the formula is only a reference to one cell;
-    /// `None` otherwise.
-    #[wasm_bindgen(js_name = referenceTarget)]
-    pub fn reference_target(&self, sheet: u32, row: usize, column: usize) -> Option<Vec<u32>> {
-        let handle = SheetHandle::from_raw(sheet);
-        let key = cell_key(row, column)?;
-        let target = self
-            .sheets
-            .get(handle.index())?
-            .formulas
-            .get(key, &self.formula_slots)?
-            .reference_target(handle)?;
-        Some(vec![target.sheet.raw(), target.row, target.column])
+        Some(entry.source(&self.written_names()).into_owned())
     }
 
     /// The pool strings for `ids`, in order; an empty string for `NO_STRING`
