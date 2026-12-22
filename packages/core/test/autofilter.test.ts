@@ -326,6 +326,72 @@ describe("AutoFilter", () => {
     expect(shown(store)).toEqual([null, "four", "two and a half", "three"]);
   });
 
+  describe("undo of a removed row after someone else's row edit", () => {
+    const over_five = (rows: (readonly CellScalar[])[]) => {
+      const { grid, store } = mount(snapshot(rows));
+      grid.setColumnFilter(1, { kind: "compare", op: "gt", value: 5 });
+
+      return { grid, store };
+    };
+
+    it("shows a row that matches, though they removed a hidden one at the same place", () => {
+      const { grid, store } = over_five([
+        ["low", 1],
+        ["mine", 11],
+        ["high", 12],
+      ]);
+
+      grid.removeRows(1);
+      grid.applyRemoteOperations([{ op: "removeRows", sheet: "s1", at: 0, count: 1 }]);
+      grid.undo();
+      expect(shown(store)).toEqual(["mine", "high"]);
+    });
+
+    it("hides a row that doesn't match, though they removed a shown one at the same place", () => {
+      const { grid, store } = over_five([
+        ["mine", 1],
+        ["theirs", 11],
+        ["high", 12],
+      ]);
+
+      grid.removeRows(0);
+      grid.applyRemoteOperations([{ op: "removeRows", sheet: "s1", at: 0, count: 1 }]);
+      grid.undo();
+      expect(shown(store)).toEqual(["high"]);
+    });
+
+    it("doesn't take an earlier removal for the one it undoes, once they added a row", () => {
+      const { grid, store } = over_five([
+        ["top", 10],
+        ["last removed", 11],
+        ["first removed", 1],
+        ["high", 12],
+      ]);
+
+      grid.removeRows(2);
+      grid.removeRows(1);
+      grid.applyRemoteOperations([{ op: "addRows", sheet: "s1", at: 0, count: 1 }]);
+      grid.undo();
+      expect(shown(store)).toEqual([null, "top", "last removed", "high"]);
+    });
+
+    it("leaves rows alone that their undo brings back", () => {
+      const { grid, store } = over_five([
+        ["mine", 1],
+        ["high", 12],
+      ]);
+
+      grid.removeRows(0);
+      grid.applyRemoteOperations([{ op: "addRows", sheet: "s1", at: 0, count: 1 }], {
+        commitReason: "undo",
+      });
+      expect(shown(store)).toEqual([null, "high"]);
+
+      grid.undo();
+      expect(shown(store)).toEqual([null, "high"]);
+    });
+  });
+
   it("moves with inserted rows and columns, and goes with its header row", () => {
     const { grid } = mount();
     grid.setAutoFilter(RANGE);

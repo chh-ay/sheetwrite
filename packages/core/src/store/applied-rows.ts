@@ -8,6 +8,13 @@ export type RowEdit =
   /** `remap` gives each row its new place. */
   | { readonly kind: "move"; readonly remap: (row: number) => number | null };
 
+/**
+ * Whose edit a transaction makes. An `undo`, or taking back a refused
+ * transaction, brings rows back instead of adding new ones. When someone else
+ * undoes, that is an edit of theirs.
+ */
+export type EditOrigin = "own" | "undo" | "someone-else";
+
 /** A block of removed rows: which of them showed, and where. */
 export interface RemovedRows {
   /** The first row's place right after it was removed. */

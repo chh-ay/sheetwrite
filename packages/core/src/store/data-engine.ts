@@ -259,6 +259,7 @@ import {
   validWorkbookTable,
   workbookTableNameKey,
 } from "../workbook-table.js";
+import type { EditOrigin } from "./applied-rows.js";
 import { dropInactiveTableFilters, tableHidesRows } from "./autofilter.js";
 import { decodePreview, type FormulaPreview, PREVIEW_FIELDS } from "./formula-preview-result.js";
 import {
@@ -3536,7 +3537,7 @@ export class StoreDataEngine {
       captureChanges,
       captureDetailedChanges = false,
       trustedHistory = false,
-      undoes = false,
+      origin,
       replayPivotSources = false,
       beforeApply,
       afterApply,
@@ -3545,8 +3546,7 @@ export class StoreDataEngine {
       captureChanges: boolean;
       captureDetailedChanges?: boolean;
       trustedHistory?: boolean;
-      /** The patches undo an edit, so rows they insert are ones that were there before. */
-      undoes?: boolean;
+      origin: EditOrigin;
       replayPivotSources?: boolean;
       /** Runs just before `operations`, one operation or a run of `set`s, apply; an issue refuses them. */
       beforeApply?: (operations: readonly DocumentOp[], index: number) => UnloadedIssue | null;
@@ -3568,7 +3568,7 @@ export class StoreDataEngine {
 
     if (remoteLoad) this.wasm.beginRemoteLoad();
     try {
-      this.view.startTransaction(undoes);
+      this.view.startTransaction(origin);
       if (replayPivotSources) this.release_replayed_pivot_outputs(patches);
       // Consecutive `set` operations make one engine write. A run the engine
       // refuses, which writes nothing, falls back to a write per operation.
@@ -3670,7 +3670,7 @@ export class StoreDataEngine {
       else this.commit_engine_sources();
     }
 
-    if (undoes) this.finish_undo();
+    if (origin === "undo") this.finish_undo();
 
     return {
       appliedPatches: applied_patches,

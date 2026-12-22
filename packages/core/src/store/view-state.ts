@@ -8,6 +8,7 @@ import type { SheetId } from "../types/coordinates.js";
 import type { RowGroup, Sheet, SortKey } from "../types/document.js";
 import type { ResourceOwnerBytes } from "../types/store.js";
 import {
+  type EditOrigin,
   keptAfterEdit,
   keptWithRestored,
   type RemovedRows,
@@ -58,7 +59,7 @@ const MAX_REMOVED = 100;
 /**
  * Takes the record of the rows that an undo inserts. Undo goes back step by
  * step, so the rows have the numbers from right after their removal, and later
- * records are used up. An edit by someone else can leave no match.
+ * records are used up. There is no record from before someone else's row edit.
  */
 function take_removed(
   removed: RemovedRows[],
@@ -157,6 +158,8 @@ export class StoreViewState {
   private readonly row_index_by_sheet = new Map<SheetId, PackedRowIndex>();
   private readonly state_by_sheet = new Map<SheetId, ViewState>();
   private readonly engine_hidden_rows: EngineHiddenRows;
+
+  private origin: EditOrigin = "own";
 
   /**
    * While an undo runs: each sheet whose rows or columns it changed, with the
@@ -331,6 +334,9 @@ export class StoreViewState {
     }
 
     this.take_hidden_rows(state, this.sheets.sheetMeta(sheet));
+    // Their edit moves rows, so a place no longer says which removal it was.
+    if (this.origin === "someone-else") state.removed = [];
+
     const { kept, sorted } = state.applied;
     const undone = this.rows_undone;
     const removed =
@@ -340,7 +346,7 @@ export class StoreViewState {
       undone!.set(sheet, rowsCarried(undone!.get(sheet) ?? EMPTY_U32, edit));
     } else {
       // An undo takes records in turn; one of its own would stand in the way.
-      if (edit.kind === "remove" && !undone && (kept || sorted)) {
+      if (edit.kind === "remove" && this.origin === "own" && (kept || sorted)) {
         state.removed.push(removedRows(kept, sorted, edit.at, edit.count));
         if (state.removed.length > MAX_REMOVED) state.removed.shift();
       }
@@ -356,9 +362,10 @@ export class StoreViewState {
     this.show_or_apply(sheet, state);
   }
 
-  /** With `undoes`, the operations up to {@link finishUndo} bring back rows instead of adding new ones. */
-  startTransaction(undoes: boolean): void {
-    this.rows_undone = undoes ? new Map() : null;
+  /** Says whose the operations up to the next transaction are; an undo ends with {@link finishUndo}. */
+  startTransaction(origin: EditOrigin): void {
+    this.origin = origin;
+    this.rows_undone = origin === "undo" ? new Map() : null;
   }
 
   /** The filters and the sort decide on the rows that the undo brought back; the others stay. */
