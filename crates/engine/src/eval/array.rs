@@ -616,7 +616,7 @@ impl CellStore {
                 self.eval_trim_range(arguments, sheet, pass, depth + 1)
             }
             // An array argument lifts SEQUENCE like any function that takes
-            // values; see `lift::value_args`.
+            // values; see `eval/lift.rs`.
             Ast::Func(Func::Sequence, arguments, _)
                 if !super::lift::lifts(
                     Func::Sequence,

@@ -13,11 +13,19 @@ use crate::types::{EvalResult, FormulaError, Value};
 use super::super::array::ast_produces_array;
 use super::super::matrix::{optional_ast, range_from_ast};
 use super::super::number_format::{round_decimal, significant, Rounding};
-use super::super::{EvalAt, EvalPass};
+use super::super::{EvalAt, EvalPass, ValueArgs};
 
 family_functions! {
     #[expect(clippy::upper_case_acronyms, reason = "variants spell the Excel names")]
     EUROCONVERT,
+}
+
+/// No argument takes one value for the engine to lift: the add-in reads each
+/// one itself.
+pub(super) const fn value_args(function: Function) -> ValueArgs {
+    match function {
+        Function::EUROCONVERT => ValueArgs::NONE,
+    }
 }
 
 /// One currency: its ISO code, units per euro and the decimals a converted

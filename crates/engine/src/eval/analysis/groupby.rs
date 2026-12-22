@@ -3,6 +3,7 @@ use rustc_hash::FxHashMap;
 use std::cmp::Ordering;
 
 use super::super::calc_reason::CalcReason;
+use super::super::lift::ValueArgs;
 use super::super::matrix::{optional_ast, EvalMatrix, SPILL_MAX_BYTES, SPILL_MAX_RECOMPUTE_CELLS};
 use super::super::shape::{ArrayShape, Extent};
 use super::super::value::{bool_from_value, compare_values, number_from_value, text_from_value};
@@ -25,6 +26,18 @@ family_functions! {
     PERCENTOF,
     PIVOTBY,
 }
+
+/// The arguments of `function` that take one value: whether there are
+/// headers, how deep the totals go and how the fields relate. The sort order
+/// can list several fields, and the filter is an array.
+pub(super) const fn value_args(function: Function) -> ValueArgs {
+    match function {
+        Function::GROUPBY => ValueArgs::at(&[3, 4, 7]),
+        Function::PIVOTBY => ValueArgs::at(&[4, 5, 7]),
+        Function::PERCENTOF => ValueArgs::NONE,
+    }
+}
+
 const AGGREGATORS: &[&str] = &[
     "ARRAYTOTEXT",
     "AVERAGE",

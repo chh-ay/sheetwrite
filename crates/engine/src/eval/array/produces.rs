@@ -303,7 +303,7 @@ pub(crate) fn call_shape(func: Func, arguments: &[Ast]) -> Shape {
             .first()
             .map_or(Shape::Scalar, |reference| node_shape(first_area(reference))),
         _ => {
-            let value_args = crate::eval::lift::value_args(func);
+            let value_args = crate::calc::value_args(func);
             Shape::any(
                 arguments
                     .iter()

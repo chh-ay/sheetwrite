@@ -1,6 +1,7 @@
 //! Built-in function names: the `Func` registry and name lookup.
 
 use super::*;
+use crate::eval::ValueArgs;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Func {
@@ -329,7 +330,7 @@ pub(super) fn registered_name_cmp(registered: &str, input: &str) -> Ordering {
 
 macro_rules! define_function_registry {
     (
-        canonical { $($variant:ident => $canonical:literal;)+ }
+        canonical { $($variant:ident => $canonical:literal, $value_args:expr;)+ }
     ) => {
         const FUNCTION_NAMES: &[(&str, Func)] = &[
             $(($canonical, Func::$variant),)+
@@ -399,6 +400,29 @@ macro_rules! define_function_registry {
                 Func::Analysis(id) => crate::eval::analysis::profile(id),
             }
         }
+
+        /// The arguments of `func` that take one value, as the registry
+        /// declares them; each analysis family declares its own functions.
+        #[cfg_attr(
+            not(feature = "analysis"),
+            expect(
+                clippy::missing_const_for_fn,
+                reason = "with the analysis feature it reads the family table, which a const fn cannot"
+            )
+        )]
+        pub(crate) fn value_args(func: Func) -> ValueArgs {
+            match func {
+                $(Func::$variant => const { $value_args },)+
+                Func::AnchorArray
+                | Func::Union
+                | Func::Intersect
+                | Func::Single
+                | Func::RangeOp
+                | Func::TrimRef(_) => ValueArgs::NONE,
+                #[cfg(feature = "analysis")]
+                Func::Analysis(id) => crate::eval::analysis::value_args(id),
+            }
+        }
     };
 }
 
@@ -425,217 +449,223 @@ pub(crate) fn function_names() -> Vec<String> {
     sorted
 }
 
+// Each built-in function: its variant, its name in formulas, and the arguments
+// that take one value, where an array or a range runs the function once for
+// each element (`eval/lift.rs`). `ValueArgs::NONE` says that every argument
+// takes a range, an array or a reference as a whole, or that the function
+// reads arrays by a rule of its own (IF, CHOOSE, LET, CHOOSEROWS). The names
+// are sorted as `registered_name_cmp` orders them.
 define_function_registry! {
     canonical {
-        ToNumber => "N";
-        ToText => "T";
-        Fv => "FV";
-        If => "IF";
-        Ln => "LN";
-        Na => "NA";
-        Or => "OR";
-        Pi => "PI";
-        Pv => "PV";
-        Abs => "ABS";
-        And => "AND";
-        Cos => "COS";
-        Cot => "COT";
-        Csc => "CSC";
-        Day => "DAY";
-        Exp => "EXP";
-        Gcd => "GCD";
-        Ifs => "IFS";
-        Int => "INT";
-        Irr => "IRR";
-        Lcm => "LCM";
-        Len => "LEN";
-        Let => "LET";
-        Log => "LOG";
-        Max => "MAX";
-        Mid => "MID";
-        Min => "MIN";
-        Mod => "MOD";
-        Not => "NOT";
-        Now => "NOW";
-        Npv => "NPV";
-        Odd => "ODD";
-        Pmt => "PMT";
-        Row => "ROW";
-        Sec => "SEC";
-        Sin => "SIN";
-        Sum => "SUM";
-        Tan => "TAN";
-        Xor => "XOR";
-        Acos => "ACOS";
-        Acot => "ACOT";
-        Asin => "ASIN";
-        Atan => "ATAN";
-        Base => "BASE";
-        Cell => "CELL";
-        Char => "CHAR";
-        Code => "CODE";
-        Cosh => "COSH";
-        Coth => "COTH";
-        Csch => "CSCH";
-        Date => "DATE";
-        Days => "DAYS";
-        Drop => "DROP";
-        Even => "EVEN";
-        Find => "FIND";
-        Hour => "HOUR";
-        IfNa => "IFNA";
-        Info => "INFO";
-        Ipmt => "IPMT";
-        IsNa => "ISNA";
-        Left => "LEFT";
-        MaxA => "MAXA";
-        MinA => "MINA";
-        Ppmt => "PPMT";
-        Rand => "RAND";
-        Rate => "RATE";
-        Rept => "REPT";
-        Rows => "ROWS";
-        Sech => "SECH";
-        Sign => "SIGN";
-        Sinh => "SINH";
-        Sort => "SORT";
-        Sqrt => "SQRT";
-        Take => "TAKE";
-        Tanh => "TANH";
-        Text => "TEXT";
-        Time => "TIME";
-        Trim => "TRIM";
-        True => "TRUE";
-        Type => "TYPE";
-        VarA => "VARA";
-        Year => "YEAR";
-        Acosh => "ACOSH";
-        Acoth => "ACOTH";
-        Areas => "AREAS";
-        Asinh => "ASINH";
-        Atan2 => "ATAN2";
-        Atanh => "ATANH";
-        Clean => "CLEAN";
-        Count => "COUNT";
-        EDate => "EDATE";
-        Exact => "EXACT";
-        False => "FALSE";
-        Floor => "FLOOR";
-        Index => "INDEX";
-        IsErr => "ISERR";
-        IsOdd => "ISODD";
-        IsRef => "ISREF";
-        Large => "LARGE";
-        Log10 => "LOG10";
-        Lower => "LOWER";
-        Match => "MATCH";
-        Month => "MONTH";
-        Power => "POWER";
-        Right => "RIGHT";
-        Roman => "ROMAN";
-        Round => "ROUND";
-        Sheet => "SHEET";
-        Small => "SMALL";
-        SumIf => "SUMIF";
-        Today => "TODAY";
-        Trunc => "TRUNC";
-        Upper => "UPPER";
-        Value => "VALUE";
-        VarP => "VAR.P";
-        VarS => "VAR.S";
-        VarPA => "VARPA";
-        Arabic => "ARABIC";
-        Choose => "CHOOSE";
-        Column => "COLUMN";
-        Concat => "CONCAT";
-        Correl => "CORREL";
-        CountA => "COUNTA";
-        Filter => "FILTER";
-        IsEven => "ISEVEN";
-        IsText => "ISTEXT";
-        Lookup => "LOOKUP";
-        MaxIfs => "MAXIFS";
-        Median => "MEDIAN";
-        MinIfs => "MINIFS";
-        Minute => "MINUTE";
-        MRound => "MROUND";
-        Offset => "OFFSET";
-        Proper => "PROPER";
-        Search => "SEARCH";
-        Second => "SECOND";
-        Sheets => "SHEETS";
-        StdevA => "STDEVA";
-        SumIfs => "SUMIFS";
-        Switch => "SWITCH";
-        Unique => "UNIQUE";
-        XMatch => "XMATCH";
-        Address => "ADDRESS";
-        Average => "AVERAGE";
-        Ceiling => "CEILING";
-        Columns => "COLUMNS";
-        CountIf => "COUNTIF";
-        Days360 => "DAYS360";
-        Decimal => "DECIMAL";
-        Degrees => "DEGREES";
-        EOMonth => "EOMONTH";
-        GeoMean => "GEOMEAN";
-        HLookup => "HLOOKUP";
-        IfError => "IFERROR";
-        IsBlank => "ISBLANK";
-        IsError => "ISERROR";
-        Product => "PRODUCT";
-        Radians => "RADIANS";
-        RankEq => "RANK.EQ";
-        Replace => "REPLACE";
-        RoundUp => "ROUNDUP";
-        StdevP => "STDEV.P";
-        StdevS => "STDEV.S";
-        StdevPA => "STDEVPA";
-        UniChar => "UNICHAR";
-        Unicode => "UNICODE";
-        VLookup => "VLOOKUP";
-        Weekday => "WEEKDAY";
-        WeekNum => "WEEKNUM";
-        Workday => "WORKDAY";
-        XLookup => "XLOOKUP";
-        AverageA => "AVERAGEA";
-        CountIfs => "COUNTIFS";
-        Indirect => "INDIRECT";
-        IsNumber => "ISNUMBER";
-        Quotient => "QUOTIENT";
-        Sequence => "SEQUENCE";
-        Subtotal => "SUBTOTAL";
-        TextJoin => "TEXTJOIN";
-        YearFrac => "YEARFRAC";
-        AverageIf => "AVERAGEIF";
-        DateValue => "DATEVALUE";
-        Hyperlink => "HYPERLINK";
-        IsFormula => "ISFORMULA";
-        IsLogical => "ISLOGICAL";
-        IsNonText => "ISNONTEXT";
-        ModeSngl => "MODE.SNGL";
-        RoundDown => "ROUNDDOWN";
-        TimeValue => "TIMEVALUE";
-        Transpose => "TRANSPOSE";
-        TrimRange => "TRIMRANGE";
-        AverageIfs => "AVERAGEIFS";
-        ChooseCols => "CHOOSECOLS";
-        ChooseRows => "CHOOSEROWS";
-        CountBlank => "COUNTBLANK";
-        ErrorType => "ERROR.TYPE";
-        Substitute => "SUBSTITUTE";
-        SumProduct => "SUMPRODUCT";
-        Concatenate => "CONCATENATE";
-        FormulaText => "FORMULATEXT";
-        IsoCeiling => "ISO.CEILING";
-        NetworkDays => "NETWORKDAYS";
-        NumberValue => "NUMBERVALUE";
-        RandBetween => "RANDBETWEEN";
-        CovarianceP => "COVARIANCE.P";
-        CovarianceS => "COVARIANCE.S";
-        QuartileInc => "QUARTILE.INC";
-        FloorPrecise => "FLOOR.PRECISE";
-        PercentileInc => "PERCENTILE.INC";
-        CeilingPrecise => "CEILING.PRECISE";
+        ToNumber => "N", ValueArgs::NONE;
+        ToText => "T", ValueArgs::NONE;
+        Fv => "FV", ValueArgs::ALL;
+        If => "IF", ValueArgs::NONE;
+        Ln => "LN", ValueArgs::ALL;
+        Na => "NA", ValueArgs::NONE;
+        Or => "OR", ValueArgs::NONE;
+        Pi => "PI", ValueArgs::NONE;
+        Pv => "PV", ValueArgs::ALL;
+        Abs => "ABS", ValueArgs::ALL;
+        And => "AND", ValueArgs::NONE;
+        Cos => "COS", ValueArgs::ALL;
+        Cot => "COT", ValueArgs::ALL;
+        Csc => "CSC", ValueArgs::ALL;
+        Day => "DAY", ValueArgs::ALL;
+        Exp => "EXP", ValueArgs::ALL;
+        Gcd => "GCD", ValueArgs::NONE;
+        Ifs => "IFS", ValueArgs::NONE;
+        Int => "INT", ValueArgs::ALL;
+        Irr => "IRR", ValueArgs::at(&[1]);
+        Lcm => "LCM", ValueArgs::NONE;
+        Len => "LEN", ValueArgs::ALL;
+        Let => "LET", ValueArgs::NONE;
+        Log => "LOG", ValueArgs::ALL;
+        Max => "MAX", ValueArgs::NONE;
+        Mid => "MID", ValueArgs::ALL;
+        Min => "MIN", ValueArgs::NONE;
+        Mod => "MOD", ValueArgs::ALL;
+        Not => "NOT", ValueArgs::ALL;
+        Now => "NOW", ValueArgs::NONE;
+        Npv => "NPV", ValueArgs::at(&[0]);
+        Odd => "ODD", ValueArgs::ALL;
+        Pmt => "PMT", ValueArgs::ALL;
+        Row => "ROW", ValueArgs::NONE;
+        Sec => "SEC", ValueArgs::ALL;
+        Sin => "SIN", ValueArgs::ALL;
+        Sum => "SUM", ValueArgs::NONE;
+        Tan => "TAN", ValueArgs::ALL;
+        Xor => "XOR", ValueArgs::NONE;
+        Acos => "ACOS", ValueArgs::ALL;
+        Acot => "ACOT", ValueArgs::ALL;
+        Asin => "ASIN", ValueArgs::ALL;
+        Atan => "ATAN", ValueArgs::ALL;
+        Base => "BASE", ValueArgs::ALL;
+        Cell => "CELL", ValueArgs::at(&[0]);
+        Char => "CHAR", ValueArgs::ALL;
+        Code => "CODE", ValueArgs::ALL;
+        Cosh => "COSH", ValueArgs::ALL;
+        Coth => "COTH", ValueArgs::ALL;
+        Csch => "CSCH", ValueArgs::ALL;
+        Date => "DATE", ValueArgs::ALL;
+        Days => "DAYS", ValueArgs::ALL;
+        Drop => "DROP", ValueArgs::NONE;
+        Even => "EVEN", ValueArgs::ALL;
+        Find => "FIND", ValueArgs::ALL;
+        Hour => "HOUR", ValueArgs::ALL;
+        IfNa => "IFNA", ValueArgs::NONE;
+        Info => "INFO", ValueArgs::at(&[0]);
+        Ipmt => "IPMT", ValueArgs::ALL;
+        IsNa => "ISNA", ValueArgs::ALL;
+        Left => "LEFT", ValueArgs::ALL;
+        MaxA => "MAXA", ValueArgs::NONE;
+        MinA => "MINA", ValueArgs::NONE;
+        Ppmt => "PPMT", ValueArgs::ALL;
+        Rand => "RAND", ValueArgs::NONE;
+        Rate => "RATE", ValueArgs::ALL;
+        Rept => "REPT", ValueArgs::ALL;
+        Rows => "ROWS", ValueArgs::NONE;
+        Sech => "SECH", ValueArgs::ALL;
+        Sign => "SIGN", ValueArgs::ALL;
+        Sinh => "SINH", ValueArgs::ALL;
+        Sort => "SORT", ValueArgs::NONE;
+        Sqrt => "SQRT", ValueArgs::ALL;
+        Take => "TAKE", ValueArgs::NONE;
+        Tanh => "TANH", ValueArgs::ALL;
+        Text => "TEXT", ValueArgs::ALL;
+        Time => "TIME", ValueArgs::ALL;
+        Trim => "TRIM", ValueArgs::ALL;
+        True => "TRUE", ValueArgs::NONE;
+        Type => "TYPE", ValueArgs::NONE;
+        VarA => "VARA", ValueArgs::NONE;
+        Year => "YEAR", ValueArgs::ALL;
+        Acosh => "ACOSH", ValueArgs::ALL;
+        Acoth => "ACOTH", ValueArgs::ALL;
+        Areas => "AREAS", ValueArgs::NONE;
+        Asinh => "ASINH", ValueArgs::ALL;
+        Atan2 => "ATAN2", ValueArgs::ALL;
+        Atanh => "ATANH", ValueArgs::ALL;
+        Clean => "CLEAN", ValueArgs::ALL;
+        Count => "COUNT", ValueArgs::NONE;
+        EDate => "EDATE", ValueArgs::ALL.refusing_ranges();
+        Exact => "EXACT", ValueArgs::ALL;
+        False => "FALSE", ValueArgs::NONE;
+        Floor => "FLOOR", ValueArgs::ALL;
+        Index => "INDEX", ValueArgs::NONE;
+        IsErr => "ISERR", ValueArgs::ALL;
+        IsOdd => "ISODD", ValueArgs::ALL.refusing_ranges();
+        IsRef => "ISREF", ValueArgs::NONE;
+        Large => "LARGE", ValueArgs::at(&[1]);
+        Log10 => "LOG10", ValueArgs::ALL;
+        Lower => "LOWER", ValueArgs::ALL;
+        Match => "MATCH", ValueArgs::at(&[0, 2]);
+        Month => "MONTH", ValueArgs::ALL;
+        Power => "POWER", ValueArgs::ALL;
+        Right => "RIGHT", ValueArgs::ALL;
+        Roman => "ROMAN", ValueArgs::ALL;
+        Round => "ROUND", ValueArgs::ALL;
+        Sheet => "SHEET", ValueArgs::NONE;
+        Small => "SMALL", ValueArgs::at(&[1]);
+        SumIf => "SUMIF", ValueArgs::at(&[1]);
+        Today => "TODAY", ValueArgs::NONE;
+        Trunc => "TRUNC", ValueArgs::ALL;
+        Upper => "UPPER", ValueArgs::ALL;
+        Value => "VALUE", ValueArgs::ALL;
+        VarP => "VAR.P", ValueArgs::NONE;
+        VarS => "VAR.S", ValueArgs::NONE;
+        VarPA => "VARPA", ValueArgs::NONE;
+        Arabic => "ARABIC", ValueArgs::ALL;
+        Choose => "CHOOSE", ValueArgs::NONE;
+        Column => "COLUMN", ValueArgs::NONE;
+        Concat => "CONCAT", ValueArgs::NONE;
+        Correl => "CORREL", ValueArgs::NONE;
+        CountA => "COUNTA", ValueArgs::NONE;
+        Filter => "FILTER", ValueArgs::NONE;
+        IsEven => "ISEVEN", ValueArgs::ALL.refusing_ranges();
+        IsText => "ISTEXT", ValueArgs::ALL;
+        Lookup => "LOOKUP", ValueArgs::at(&[0]);
+        MaxIfs => "MAXIFS", ValueArgs::every_second_from(2);
+        Median => "MEDIAN", ValueArgs::NONE;
+        MinIfs => "MINIFS", ValueArgs::every_second_from(2);
+        Minute => "MINUTE", ValueArgs::ALL;
+        MRound => "MROUND", ValueArgs::ALL.refusing_ranges();
+        Offset => "OFFSET", ValueArgs::NONE;
+        Proper => "PROPER", ValueArgs::ALL;
+        Search => "SEARCH", ValueArgs::ALL;
+        Second => "SECOND", ValueArgs::ALL;
+        Sheets => "SHEETS", ValueArgs::NONE;
+        StdevA => "STDEVA", ValueArgs::NONE;
+        SumIfs => "SUMIFS", ValueArgs::every_second_from(2);
+        Switch => "SWITCH", ValueArgs::NONE;
+        Unique => "UNIQUE", ValueArgs::NONE;
+        XMatch => "XMATCH", ValueArgs::at(&[0, 2, 3]);
+        Address => "ADDRESS", ValueArgs::ALL;
+        Average => "AVERAGE", ValueArgs::NONE;
+        Ceiling => "CEILING", ValueArgs::ALL;
+        Columns => "COLUMNS", ValueArgs::NONE;
+        CountIf => "COUNTIF", ValueArgs::at(&[1]);
+        Days360 => "DAYS360", ValueArgs::ALL;
+        Decimal => "DECIMAL", ValueArgs::ALL;
+        Degrees => "DEGREES", ValueArgs::ALL;
+        EOMonth => "EOMONTH", ValueArgs::ALL.refusing_ranges();
+        GeoMean => "GEOMEAN", ValueArgs::NONE;
+        HLookup => "HLOOKUP", ValueArgs::at(&[0, 2, 3]);
+        IfError => "IFERROR", ValueArgs::NONE;
+        IsBlank => "ISBLANK", ValueArgs::ALL;
+        IsError => "ISERROR", ValueArgs::ALL;
+        Product => "PRODUCT", ValueArgs::NONE;
+        Radians => "RADIANS", ValueArgs::ALL;
+        RankEq => "RANK.EQ", ValueArgs::at(&[0, 2]);
+        Replace => "REPLACE", ValueArgs::ALL;
+        RoundUp => "ROUNDUP", ValueArgs::ALL;
+        StdevP => "STDEV.P", ValueArgs::NONE;
+        StdevS => "STDEV.S", ValueArgs::NONE;
+        StdevPA => "STDEVPA", ValueArgs::NONE;
+        UniChar => "UNICHAR", ValueArgs::ALL;
+        Unicode => "UNICODE", ValueArgs::ALL;
+        VLookup => "VLOOKUP", ValueArgs::at(&[0, 2, 3]);
+        Weekday => "WEEKDAY", ValueArgs::ALL;
+        WeekNum => "WEEKNUM", ValueArgs::ALL.refusing_ranges();
+        Workday => "WORKDAY", ValueArgs::at(&[0, 1]).refusing_ranges();
+        XLookup => "XLOOKUP", ValueArgs::at(&[0, 4, 5]);
+        AverageA => "AVERAGEA", ValueArgs::NONE;
+        CountIfs => "COUNTIFS", ValueArgs::every_second_from(1);
+        Indirect => "INDIRECT", ValueArgs::NONE;
+        IsNumber => "ISNUMBER", ValueArgs::ALL;
+        Quotient => "QUOTIENT", ValueArgs::ALL.refusing_ranges();
+        Sequence => "SEQUENCE", ValueArgs::ALL;
+        Subtotal => "SUBTOTAL", ValueArgs::at(&[0]);
+        TextJoin => "TEXTJOIN", ValueArgs::at(&[1]);
+        YearFrac => "YEARFRAC", ValueArgs::ALL.refusing_ranges();
+        AverageIf => "AVERAGEIF", ValueArgs::at(&[1]);
+        DateValue => "DATEVALUE", ValueArgs::ALL;
+        Hyperlink => "HYPERLINK", ValueArgs::ALL;
+        IsFormula => "ISFORMULA", ValueArgs::NONE;
+        IsLogical => "ISLOGICAL", ValueArgs::ALL;
+        IsNonText => "ISNONTEXT", ValueArgs::ALL;
+        ModeSngl => "MODE.SNGL", ValueArgs::NONE;
+        RoundDown => "ROUNDDOWN", ValueArgs::ALL;
+        TimeValue => "TIMEVALUE", ValueArgs::ALL;
+        Transpose => "TRANSPOSE", ValueArgs::NONE;
+        TrimRange => "TRIMRANGE", ValueArgs::NONE;
+        AverageIfs => "AVERAGEIFS", ValueArgs::every_second_from(2);
+        ChooseCols => "CHOOSECOLS", ValueArgs::NONE;
+        ChooseRows => "CHOOSEROWS", ValueArgs::NONE;
+        CountBlank => "COUNTBLANK", ValueArgs::NONE;
+        ErrorType => "ERROR.TYPE", ValueArgs::ALL;
+        Substitute => "SUBSTITUTE", ValueArgs::ALL;
+        SumProduct => "SUMPRODUCT", ValueArgs::NONE;
+        Concatenate => "CONCATENATE", ValueArgs::ALL;
+        FormulaText => "FORMULATEXT", ValueArgs::NONE;
+        IsoCeiling => "ISO.CEILING", ValueArgs::ALL;
+        NetworkDays => "NETWORKDAYS", ValueArgs::at(&[0, 1]).refusing_ranges();
+        NumberValue => "NUMBERVALUE", ValueArgs::ALL;
+        RandBetween => "RANDBETWEEN", ValueArgs::ALL.refusing_ranges();
+        CovarianceP => "COVARIANCE.P", ValueArgs::NONE;
+        CovarianceS => "COVARIANCE.S", ValueArgs::NONE;
+        QuartileInc => "QUARTILE.INC", ValueArgs::at(&[1]);
+        FloorPrecise => "FLOOR.PRECISE", ValueArgs::ALL;
+        PercentileInc => "PERCENTILE.INC", ValueArgs::at(&[1]);
+        CeilingPrecise => "CEILING.PRECISE", ValueArgs::ALL;
     }
 }
