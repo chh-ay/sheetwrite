@@ -248,6 +248,7 @@ export class SheetwriteStore implements Store {
     this.recalculate_engine(() => this.data_engine.recalculateFamilies(mask));
   /** Reads the rows of the workbook's stored tables into the engine; made for the first workbook that has them. */
   private stored_tables: StoredTableLoader | undefined;
+  private model_rows: Promise<void> = Promise.resolve();
 
   /** Creates a store for `workbook`, filled from `data` when given; too large a workbook throws. */
   constructor(
@@ -798,6 +799,15 @@ export class SheetwriteStore implements Store {
     return listed ? { status: "loading" } : undefined;
   }
 
+  /**
+   * Resolves when the rows of the stored tables are read, or can't be.
+   *
+   * @internal
+   */
+  modelRowsRead(): Promise<void> {
+    return this.model_rows;
+  }
+
   /** What the stored table loader reads and calls on this store. */
   private stored_table_host(): StoredTableHost {
     return {
@@ -811,17 +821,17 @@ export class SheetwriteStore implements Store {
   private load_stored_tables(): void {
     this.data_engine.storedRowsLost = () => this.load_stored_tables();
     if (this.stored_tables) {
-      this.stored_tables.load(this.workbook.dataModel, this.workbook.xlsxSource);
+      this.model_rows = this.stored_tables.load(this.workbook.dataModel, this.workbook.xlsxSource);
       return;
     }
     if (!this.workbook.dataModel?.storedTables?.length) return;
     // Only a workbook with stored tables loads their reader. A failed load
     // stays a rejected promise for the host's unhandled-rejection path.
-    void import("./store/stored-tables.js").then(({ StoredTableLoader }) => {
+    this.model_rows = import("./store/stored-tables.js").then(({ StoredTableLoader }) => {
       const host = this.stored_table_host();
       if (host.disposed()) return;
       this.stored_tables ??= new StoredTableLoader(host);
-      this.stored_tables.load(this.workbook.dataModel, this.workbook.xlsxSource);
+      return this.stored_tables.load(this.workbook.dataModel, this.workbook.xlsxSource);
     });
   }
 

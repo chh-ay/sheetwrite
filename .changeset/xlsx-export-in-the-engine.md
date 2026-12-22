@@ -1,0 +1,16 @@
+---
+"@sheetwrite/core": minor
+"@sheetwrite/xlsx": minor
+"@sheetwrite/wasm": minor
+---
+
+XLSX export writes the cells straight from the engine, a few rows at a time. A large workbook takes about half the time, and the page keeps reacting while the file is made. If the workbook changes meanwhile, the export starts again, so a file never mixes two states.
+
+A file has more of what the grid shows:
+
+- An export waits for functions and data model rows that are still loading. Before, their formulas and pivot tables could be missing their values.
+- A plain `WorkbookSnapshot` is exported with the results of its formulas.
+- A pivot table's cells are its current output alone. Before, rows of an older, longer output could stay below it, and the label in its corner was missing.
+- A formula whose text result reads like an error, such as `"#VALUE!"`, stays a text.
+
+The options `compression` and `resourceLimits.maxSharedStrings` are gone. Every export gives the same bytes in every runtime, as `"deterministic"` did, and is faster than `"native"` was. `resourceLimits.maxOutputBytes` counts the bytes of the finished file.

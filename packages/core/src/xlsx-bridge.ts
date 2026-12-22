@@ -463,6 +463,13 @@ function sheet_formula_values(
 /** An export that the user's edits restarted this often goes on from a copy of the cells. */
 const RESTARTS_MAX = 2;
 
+/** Waits for what the workbook's formulas and pivot tables still need to show their results. */
+async function calculated(input: WorkbookSnapshot | Pick<Grid, "exportSnapshot">): Promise<void> {
+  const store = "store" in input ? input.store : input;
+  if (store instanceof SheetwriteStore) await store.modelRowsRead();
+  await requestedFamiliesLoaded();
+}
+
 /** The bytes of one state of the workbook: an edit meanwhile restarts the export. */
 async function unchanged_workbook_bytes(
   backend: XlsxWorkbookBackend,
@@ -472,7 +479,7 @@ async function unchanged_workbook_bytes(
   for (let restarts = 0; ; restarts++) {
     // Checked before the snapshot is built, which is the largest step on this side.
     options?.signal?.throwIfAborted();
-    await requestedFamiliesLoaded();
+    await calculated(input);
     options?.signal?.throwIfAborted();
     const source = workbook_snapshot_of(input);
     const { store } = source;
@@ -556,6 +563,8 @@ export function toXlsxWorkbookStream(
   const source = workbook_snapshot_of(input);
   const stream = backend.toXlsxWorkbookStream.bind(backend);
   async function* chunks(): AsyncGenerator<Uint8Array> {
+    await calculated(input);
+    // Bytes that are read can't be taken back, so a stream goes on from a copy of the cells.
     yield* stream(source.snapshot, options, await with_engine_content(source));
   }
   return readableBytes(chunks(), (error) =>

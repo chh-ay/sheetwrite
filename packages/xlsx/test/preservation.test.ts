@@ -58,12 +58,28 @@ function links_of(name: string, bytes: Uint8Array): string[] {
     .sort();
 }
 
-/** The content of every part, by name. */
-function part_contents(bytes: Uint8Array): Map<string, Uint8Array | string[]> {
+/** Compression method, CRC and compressed payload of every entry, read straight from the ZIP records. */
+function raw_entries(bytes: Uint8Array) {
+  const entries = new Map<string, { method: number; crc32: number; data: Uint8Array }>();
+  patchEntries(bytes, ({ view, central, local, name }) => {
+    const start = local + 30 + view.getUint16(local + 26, true) + view.getUint16(local + 28, true);
+    entries.set(name, {
+      method: view.getUint16(central + 10, true),
+      crc32: view.getUint32(central + 16, true),
+      data: bytes.subarray(start, start + view.getUint32(central + 20, true)),
+    });
+  });
+  expect(entries.size).toBeGreaterThan(0);
+  return entries;
+}
+
+/** Every part as it lies in the file, compressed; of a relationships part, what it says. */
+function kept_parts(bytes: Uint8Array) {
+  const parts = unzipSync(bytes);
   return new Map(
-    Object.entries(unzipSync(bytes)).map(([name, content]) => [
+    [...raw_entries(bytes)].map(([name, entry]) => [
       name,
-      name.endsWith(".rels") ? links_of(name, content) : content,
+      name.endsWith(".rels") ? links_of(name, parts[name] ?? new Uint8Array()) : entry,
     ]),
   );
 }
@@ -237,18 +253,21 @@ describe("XLSX unmodelled-part preservation", () => {
       ],
     ],
     ["preserve-CustomXMLMappings.xlsx", ["xl/xmlMaps.xml", "xl/tables/tableSingleCells1.xml"]],
-  ])("keeps the bytes of %s parts and a valid package on open and save", async (file, parts) => {
-    const original = await load(file);
-    const snapshot = await fromXlsxWorkbook(original);
-    const saved = await toXlsxWorkbook(snapshot);
-    const before = part_contents(original);
-    const after = part_contents(saved);
-    for (const part of parts) expect(after.get(part)).toEqual(before.get(part));
-    expect(packageProblems(saved)).toEqual([]);
-    const names = (entry: WorkbookSnapshot) =>
-      entry.workbook.xlsxSource?.parts.map((part) => part.name).sort();
-    expect(names(await fromXlsxWorkbook(saved))).toEqual(names(snapshot));
-  });
+  ])(
+    "keeps the compressed bytes of %s parts and a valid package on open and save",
+    async (file, parts) => {
+      const original = await load(file);
+      const snapshot = await fromXlsxWorkbook(original);
+      const saved = await toXlsxWorkbook(snapshot);
+      const before = kept_parts(original);
+      const after = kept_parts(saved);
+      for (const part of parts) expect(after.get(part)).toEqual(before.get(part));
+      expect(packageProblems(saved)).toEqual([]);
+      const names = (entry: WorkbookSnapshot) =>
+        entry.workbook.xlsxSource?.parts.map((part) => part.name).sort();
+      expect(names(await fromXlsxWorkbook(saved))).toEqual(names(snapshot));
+    },
+  );
 
   it("writes pivot caches after calcPr with ids that resolve", async () => {
     const saved = await toXlsxWorkbook(await fromXlsxWorkbook(await load(OPAQUE_PIVOT_SAMPLE)));
@@ -287,7 +306,7 @@ describe("XLSX unmodelled-part preservation", () => {
       '<pivotTable tabId="3" name="PivotTable1"/>',
     );
     for (const part of ["xl/slicers/slicer1.xml", DRAWING]) {
-      expect(part_contents(saved).get(part)).toEqual(part_contents(original).get(part));
+      expect(kept_parts(saved).get(part)).toEqual(kept_parts(original).get(part));
     }
     expect(partText(saved, "xl/workbook.xml")).toContain(
       '<ext uri="{BBE1A952-AA13-448e-AADC-164F8A28A991}"',
@@ -317,8 +336,8 @@ describe("XLSX unmodelled-part preservation", () => {
     expect(unzipSync(saved)["xl/queryTables/queryTable1.xml"]).toEqual(
       unzipSync(original)["xl/queryTables/queryTable1.xml"],
     );
-    expect(part_contents(saved).get("xl/connections.xml")).toEqual(
-      part_contents(original).get("xl/connections.xml"),
+    expect(kept_parts(saved).get("xl/connections.xml")).toEqual(
+      kept_parts(original).get("xl/connections.xml"),
     );
     const table = partText(saved, "xl/tables/table1.xml");
     expect(table).toContain('tableType="queryTable"');
@@ -339,7 +358,7 @@ describe("XLSX unmodelled-part preservation", () => {
       const store = await edited_store(original, "value", "addRows");
       const saved = await toXlsxWorkbook(store);
       for (const kept of [part, "xl/theme/theme1.xml"]) {
-        expect(part_contents(saved).get(kept)).toEqual(part_contents(original).get(kept));
+        expect(kept_parts(saved).get(kept)).toEqual(kept_parts(original).get(kept));
       }
       expect(packageProblems(saved)).toEqual([]);
       store.dispose();

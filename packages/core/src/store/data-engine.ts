@@ -85,6 +85,7 @@ import {
   REFERENCE_VALUE_REFUSED,
 } from "../document-protocol.js";
 import {
+  availableEngine,
   getEngine,
   isEngineFamilyLoaded,
   isEngineLoaded as isLoaded,
@@ -5997,7 +5998,8 @@ export class StoreDataEngine {
 
   /** Each column with a style that a cell of it has, two numbers for each. */
   xlsxColumnStyles(sheet: SheetId): Uint32Array {
-    return getEngine().xlsxColumnStyles(this.wasm, this.sheets.handleOf(sheet));
+    // An export can run on a borrowed engine, before core has loaded one.
+    return availableEngine().xlsxColumnStyles(this.wasm, this.sheets.handleOf(sheet));
   }
 
   startXlsxSheet(
