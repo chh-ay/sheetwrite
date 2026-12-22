@@ -91,6 +91,7 @@ use crate::types::{
 };
 
 use areas::has_areas;
+use argument::{Argument, Reference};
 use array::dynamic_recompute_within_limit;
 pub(crate) use array::{ast_produces_array, call_shape, node_shape, produces_array_with, Shapes};
 pub(crate) use criteria::{sum_range_extent, Criterion};
@@ -1310,6 +1311,13 @@ impl CellStore {
                             Extent::CELL
                         }
                     }
+                } else if let Some(passed) =
+                    self.passed_argument(func, argument, EvalAt::new(sheet, depth + 1), pass)
+                {
+                    match self.push_passed_argument(&passed, pass, depth + 1, &mut values) {
+                        Ok(shape) => shape,
+                        Err(error) => break 'collect Err(error),
+                    }
                 } else {
                     let value = self.eval_ast(argument, sheet, pass, depth + 1);
                     if let (Value::Error(error), false) = (&value, keeps_errors) {
@@ -1350,6 +1358,43 @@ impl CellStore {
         };
         values.finish_call();
         result
+    }
+
+    /// Adds an argument that [`Self::passed_argument`] evaluated to `values`.
+    #[inline(never)]
+    fn push_passed_argument(
+        &self,
+        passed: &Argument,
+        pass: &mut EvalPass<'_>,
+        depth: usize,
+        values: &mut FuncAccumulator,
+    ) -> FormulaResult<Extent> {
+        match passed {
+            Argument::Reference(Reference::Range(area)) => {
+                self.eval_range_values(*area, pass, depth, values)
+            }
+            Argument::Reference(Reference::Union(areas)) => {
+                let read = areas.iter().map(|&area| Ok((area, depth))).collect();
+                self.eval_area_values(read, pass, values)
+            }
+            Argument::Array(matrix) => {
+                for value in &matrix.values {
+                    if let (Value::Error(error), false) = (value, values.keeps_errors()) {
+                        return Err(*error);
+                    }
+                    values.push_range(value.clone())?;
+                }
+                Ok(Extent {
+                    rows: matrix.rows,
+                    columns: matrix.columns,
+                })
+            }
+            Argument::Value(Value::Error(error)) if !values.keeps_errors() => Err(*error),
+            Argument::Value(value) => {
+                values.push_scalar(value.clone())?;
+                Ok(Extent::CELL)
+            }
+        }
     }
 
     /// An analysis function's call when its family evaluates it: `#GETTING_DATA`

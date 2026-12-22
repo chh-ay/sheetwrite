@@ -4,10 +4,11 @@
 use std::ops::Range;
 
 use super::areas::has_areas;
+use super::argument::Argument;
 use super::functions::{treats_cell_as_reference, ReductionFold};
 use super::range_reader::RangeReader;
 use super::value::aggregate_number;
-use super::{literal_cell_value, produces_array_with, EvalPass, Shapes};
+use super::{literal_cell_value, produces_array_with, EvalAt, EvalPass, Shapes};
 
 use crate::calc::{Ast, Func};
 use crate::cells::{payload_num, CellStorage, RawCells};
@@ -82,8 +83,20 @@ impl CellStore {
             let result = match sum_scalar_or_range(argument, names, || pass.shapes(names))? {
                 SumArg::Range(range) => self.fold_range(range, &mut fold, pass, depth).map(|_| ()),
                 SumArg::Scalar { reference } => {
-                    let value = self.eval_ast(argument, sheet, pass, depth);
-                    push_sum_scalar(&value, reference, &mut fold, &mut deferred)
+                    let at = EvalAt::new(sheet, depth);
+                    match self.passed_argument(Func::Sum, argument, at, pass) {
+                        Some(passed) => self.fold_passed_argument(
+                            &passed,
+                            &mut fold,
+                            &mut deferred,
+                            pass,
+                            depth,
+                        ),
+                        None => {
+                            let value = self.eval_ast(argument, sheet, pass, depth);
+                            push_sum_scalar(&value, reference, &mut fold, &mut deferred)
+                        }
+                    }
                 }
             };
             if let Err(error) = result {
@@ -95,6 +108,28 @@ impl CellStore {
             Some(error) => Value::Error(error),
             None => fold.finish(),
         })
+    }
+
+    /// Folds an argument that [`Self::passed_argument`] evaluated.
+    fn fold_passed_argument(
+        &self,
+        passed: &Argument,
+        fold: &mut ReductionFold,
+        deferred: &mut Option<FormulaError>,
+        pass: &mut EvalPass<'_>,
+        depth: usize,
+    ) -> Result<(), FormulaError> {
+        match passed {
+            Argument::Reference(reference) => reference
+                .areas()
+                .iter()
+                .try_for_each(|&area| self.fold_range(area, fold, pass, depth).map(|_| ())),
+            Argument::Array(matrix) => matrix
+                .values
+                .iter()
+                .try_for_each(|value| push_cell(fold, value)),
+            Argument::Value(value) => push_sum_scalar(value, false, fold, deferred),
+        }
     }
 
     /// One range's `SUM`. Formulas over the same literal-only range in a pass

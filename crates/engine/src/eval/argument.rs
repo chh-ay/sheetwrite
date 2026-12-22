@@ -9,6 +9,7 @@ use crate::types::{CellRange, FormulaError, FormulaResult, Value, FORMULA_RECURS
 
 use super::areas::intersected_cell;
 use super::array::ast_produces_array;
+use super::functions::treats_cell_as_reference;
 use super::matrix::{intersection_range, range_from_ast, EvalMatrix};
 use super::place::current_formula_origin;
 use super::reference::{is_runtime_reference, range_ast, reference_ast};
@@ -160,6 +161,30 @@ fn can_be_reference(ast: &Ast, names: NameScope<'_>) -> bool {
 }
 
 impl CellStore {
+    /// An argument of `func` that a call, a LET name, a defined name or a
+    /// LAMBDA parameter may pass on as a reference, for the functions that read
+    /// a cell unlike a value: with an empty A1, `=AVERAGE(5,IF(TRUE,A1))` is 5
+    /// and `=AVERAGE(5,)` is 2.5. `None` for any other argument.
+    pub(super) fn passed_argument(
+        &self,
+        func: Func,
+        argument: &Ast,
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> Option<Argument> {
+        let is_passed = matches!(
+            argument,
+            Ast::Func(..)
+                | Ast::LetSlot { .. }
+                | Ast::DefinedName(..)
+                | Ast::Parameter { .. }
+                | Ast::UnknownFunc(_)
+        ) && treats_cell_as_reference(func)
+            && can_be_reference(argument, self.name_scope(at.sheet));
+
+        is_passed.then(|| self.eval_argument(argument, at, pass))
+    }
+
     /// Evaluates `argument` once, without reading a reference's cells.
     pub(super) fn eval_argument(
         &self,

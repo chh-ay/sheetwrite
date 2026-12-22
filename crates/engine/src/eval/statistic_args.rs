@@ -21,6 +21,7 @@ use crate::types::{
 };
 
 use super::areas::has_areas;
+use super::argument::{Argument, Reference};
 use super::array::ast_produces_array;
 use super::functions::{treats_cell_as_reference, FuncAccumulator};
 use super::matrix::argument_range;
@@ -28,7 +29,7 @@ use super::preview_limits::RangeRead;
 use super::range_view::{NumberSink, RangeView};
 use super::statistics::{self, NumberStatistic, PairedCell, PairedKind, PairedMoments};
 use super::value::aggregate_number;
-use super::EvalPass;
+use super::{EvalAt, EvalPass};
 
 /// The cells of the arguments, in argument order.
 enum Cells {
@@ -463,7 +464,18 @@ impl Reader<'_> {
             }
         }
 
-        let value = self.store.eval_ast(argument, self.sheet, pass, depth + 1);
+        let at = EvalAt::new(self.sheet, depth + 1);
+        let value = match self.store.passed_argument(self.func, argument, at, pass) {
+            Some(Argument::Reference(reference)) => {
+                return self.passed_reference(&reference, pass, depth + 1);
+            }
+            Some(Argument::Array(matrix)) => {
+                self.push_matrix_values(&matrix.values)?;
+                return Ok(matrix.into_first());
+            }
+            Some(Argument::Value(value)) => value,
+            None => self.store.eval_ast(argument, self.sheet, pass, depth + 1),
+        };
         if let Value::Error(error) = value {
             return Err(error);
         }
@@ -472,6 +484,22 @@ impl Reader<'_> {
         self.values.count_cells(1)?;
         self.values.push_value(&value, from_range);
         Ok(value)
+    }
+
+    /// The cells of a reference that a call passed on. Returns its first value.
+    fn passed_reference(
+        &mut self,
+        reference: &Reference,
+        pass: &mut EvalPass<'_>,
+        depth: usize,
+    ) -> Result<Value, FormulaError> {
+        let mut first = None;
+        for &area in reference.areas() {
+            let value = self.range(area, pass, depth)?;
+            first.get_or_insert(value);
+        }
+
+        Ok(first.unwrap_or(Value::Blank))
     }
 
     /// Pushes the `values` of an array argument; the first error stops.

@@ -1,9 +1,9 @@
 //! Arguments written empty, as in `=ROUND(2.5,)`, against Excel 16.0.20625.
 
-use super::assert_results;
+use super::{assert_results, data_workbook};
 use crate::formula_tokens::check_formula_syntax;
 use crate::store::CellStore;
-use crate::tests::support::{shown, write_cells};
+use crate::tests::support::{assert_formulas, shown, write_cells};
 
 /// One call per line, with one argument left empty: the formula, the columns
 /// of its result, and the cells Excel shows, row by row, tab-separated. For a
@@ -99,7 +99,7 @@ fn a_call_with_one_empty_argument_gives_what_excel_gives() {
 }
 
 /// An empty argument is a value of its own, also when a branch, LET or LAMBDA
-/// passes it on. An empty cell is none: a list skips it.
+/// passes it on.
 #[test]
 fn an_empty_value_stays_empty_where_it_is_passed_on() {
     assert_results(&[
@@ -114,9 +114,53 @@ fn an_empty_value_stays_empty_where_it_is_passed_on() {
         ("=LET(a,,COUNTA(a))", "1"),
         ("=LAMBDA(a,b,AVERAGE(a,b))(5,)", "2.5"),
         ("=LET(a,IF(TRUE,),AVERAGE(5,a))", "2.5"),
-        ("=AVERAGE(5,Data!F9)", "5"),
-        ("=COUNTA(Data!F9)", "0"),
-        ("=LET(a,Data!F9,AVERAGE(5,a))", "5"),
-        ("=SUM(MAP(Data!F8:F9,LAMBDA(cell,COUNTA(cell))))", "0"),
     ]);
+}
+
+/// A function that hands on a reference keeps an empty cell one that a list
+/// skips, and TRUE in a cell one that SUM skips. A function that makes a value
+/// of the cell gives an empty value, which counts as 0, or a typed TRUE.
+#[test]
+fn a_cell_that_is_passed_on_stays_a_cell() {
+    const CELL: &str = "Data!F9";
+    const HANDED_ON: &[&str] = &[
+        "CELL",
+        "(CELL)",
+        "@CELL",
+        "IF(TRUE,CELL)",
+        "IFS(TRUE,CELL)",
+        "SWITCH(1,1,CELL)",
+        "CHOOSE(1,CELL)",
+        "INDEX(CELL,1)",
+        "XLOOKUP(1,Data!A1,CELL)",
+        "LET(a,CELL,a)",
+        "LAMBDA(a,a)(CELL)",
+    ];
+    const MADE_A_VALUE: &[&str] = &["+CELL", "IFERROR(CELL,1)", "IFNA(CELL,1)"];
+
+    let mut cases = Vec::new();
+    for (arguments, average, sum) in [(HANDED_ON, "5", "5"), (MADE_A_VALUE, "2.5", "6")] {
+        for argument in arguments {
+            let empty = argument.replace("CELL", CELL);
+            cases.push((format!("=AVERAGE(5,{empty})"), average));
+            cases.push((format!("=MEDIAN(5,{empty})"), average));
+            let flag = argument.replace("CELL", "Data!F1");
+            cases.push((format!("=SUM(5,{flag})"), sum));
+        }
+    }
+    for (formula, expected) in [
+        ("=LET(a,Data!F9,AVERAGE(5,a))", "5"),
+        ("=LET(a,Data!F1,SUM(5,a))", "5"),
+        ("=LAMBDA(a,AVERAGE(5,a))(Data!F9)", "5"),
+        ("=COUNT(VLOOKUP(1,Data!A1:F1,5,FALSE))", "1"),
+        ("=COUNTA(LOOKUP(1,Data!A1,Data!E1))", "1"),
+        ("=ISBLANK(VLOOKUP(1,Data!A1:F1,5,FALSE))", "TRUE"),
+    ] {
+        cases.push((formula.to_owned(), expected));
+    }
+
+    let (mut store, report) = data_workbook(2, cases.len());
+    let data = report + 1;
+    store.set_bool(data, 0, 5, true, 0);
+    assert_formulas(&mut store, report, 0, &cases);
 }
