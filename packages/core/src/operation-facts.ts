@@ -116,6 +116,12 @@ export function editedCells(patch: DocumentOp): Range | null {
   }
 }
 
+/** The sheets where `patch` moves cells between rows or columns that stay. */
+export function movedCellSheets(patch: DocumentOp): readonly SheetId[] {
+  if (patch.op === "permuteRows") return [patch.range.sheet];
+  return patch.op === "moveCells" ? [patch.range.sheet, patch.to.sheet] : [];
+}
+
 /** What must be loaded before `patch` applies. The switch is exhaustive: a new operation states its need. */
 export function cellsReadToApply(patch: DocumentOp): readonly Range[] | "sheet" {
   switch (patch.op) {

@@ -14,6 +14,10 @@ const PLAIN_NUMBERS: Range<f64> = 1e-9..1e21;
 /// The first entry of the workbook's `metadata.xml`, by which Excel knows a formula that spills.
 const SPILL_MARK: &str = " cm=\"1\"";
 
+/// Without these, Excel shows the saved `#VALUE!` of a blocked spill for good. With them it shows
+/// `#SPILL!`, and the result once there is room.
+const BLOCKED_SPILL: &str = " aca=\"1\" ca=\"1\"";
+
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct WrittenCell<'a> {
     pub(crate) at: CellPos,
@@ -97,7 +101,7 @@ pub(crate) fn write_cell(xml: &mut String, prefix: &str, cell: &WrittenCell<'_>)
 
     xml.push('>');
     if let Some(formula) = &cell.formula {
-        write_formula(xml, prefix, formula);
+        write_formula(xml, prefix, formula, cell.value);
     }
 
     write_value(xml, prefix, cell.value);
@@ -115,7 +119,12 @@ const fn type_attribute(value: WrittenValue<'_>) -> &'static str {
     }
 }
 
-fn write_formula(xml: &mut String, prefix: &str, formula: &WrittenFormula<'_>) {
+fn write_formula(
+    xml: &mut String,
+    prefix: &str,
+    formula: &WrittenFormula<'_>,
+    result: WrittenValue<'_>,
+) {
     let (text, array_area, shared) = match *formula {
         WrittenFormula::Xml(whole) => {
             xml.push_str(whole);
@@ -138,6 +147,11 @@ fn write_formula(xml: &mut String, prefix: &str, formula: &WrittenFormula<'_>) {
         }
         None if array_area.is_some() => xml.push_str(" t=\"array\""),
         None => {}
+    }
+
+    let is_spilling = matches!(formula, WrittenFormula::Spilling { .. });
+    if is_spilling && result == WrittenValue::Error(CellError::Spill) {
+        xml.push_str(BLOCKED_SPILL);
     }
 
     if let Some(area) = array_area {
@@ -187,9 +201,12 @@ fn write_value(xml: &mut String, prefix: &str, value: WrittenValue<'_>) {
     }
 }
 
-/// The shortest text that reads back as the same number.
+/// The shortest text that reads back as the same number. Excel has no subnormal numbers and takes
+/// them for 0.
 fn push_number(xml: &mut String, number: f64) {
-    let _infallible = if number == 0.0 || PLAIN_NUMBERS.contains(&number.abs()) {
+    let _infallible = if number.is_subnormal() {
+        write!(xml, "0")
+    } else if number == 0.0 || PLAIN_NUMBERS.contains(&number.abs()) {
         write!(xml, "{number}")
     } else {
         write!(xml, "{number:E}")
@@ -218,6 +235,7 @@ const fn saved_error(error: CellError) -> &'static str {
         | CellError::Na
         | CellError::Loading
         | CellError::Null
+        | CellError::GettingData
         | CellError::Circular => error.shown_text(),
     }
 }

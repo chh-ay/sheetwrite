@@ -52,7 +52,6 @@ fn every_number_reads_back_the_same() {
         1e-9,
         1e-10,
         1.5e300,
-        5e-324,
         f64::MAX,
         f64::MIN_POSITIVE,
         1e20,
@@ -63,6 +62,9 @@ fn every_number_reads_back_the_same() {
     let cells = numbers.map(|number| (None, WrittenValue::Number(number)));
 
     assert_eq!(read_back(&cells), numbers.map(|number| number.to_string()));
+
+    let subnormal = (None, WrittenValue::Number(5e-324));
+    assert_eq!(read_back(&[subnormal]), ["0"], "as Excel reads it");
 }
 
 #[test]
@@ -100,6 +102,7 @@ fn other_values_read_back_as_excel_saves_them() {
         WrittenValue::Bool(true),
         WrittenValue::Bool(false),
         WrittenValue::Error(CellError::Na),
+        WrittenValue::Error(CellError::GettingData),
         WrittenValue::Error(CellError::Spill),
         WrittenValue::Error(CellError::Calc),
         WrittenValue::SharedText(1),
@@ -107,7 +110,16 @@ fn other_values_read_back_as_excel_saves_them() {
 
     assert_eq!(
         read_back(&cells.map(|value| (None, value))),
-        ["blank", "true", "false", "#N/A", "#VALUE!", "#VALUE!", "\"one \""]
+        [
+            "blank",
+            "true",
+            "false",
+            "#N/A",
+            "#GETTING_DATA",
+            "#VALUE!",
+            "#VALUE!",
+            "\"one \""
+        ]
     );
 }
 
@@ -154,6 +166,28 @@ fn every_kind_of_formula_reads_back() {
             format!("={text} shared 3 -> 1"),
             "= shared 3 -> 1".to_owned()
         ]
+    );
+}
+
+#[test]
+fn a_blocked_spill_is_marked_so_that_excel_tries_again() {
+    let mut xml = String::new();
+    let at = position(0, FIRST_COLUMN);
+    let cell = WrittenCell {
+        at,
+        style: 0,
+        other_attributes: "",
+        formula: Some(WrittenFormula::Spilling {
+            area: Area::new(at, at),
+            text: "_xlfn.SEQUENCE(3)",
+        }),
+        value: WrittenValue::Error(CellError::Spill),
+    };
+    write_cell(&mut xml, "", &cell);
+    assert_eq!(
+        xml,
+        "<c r=\"A1\" cm=\"1\" t=\"e\"><f t=\"array\" aca=\"1\" ca=\"1\" ref=\"A1\">\
+         _xlfn.SEQUENCE(3)</f><v>#VALUE!</v></c>"
     );
 }
 

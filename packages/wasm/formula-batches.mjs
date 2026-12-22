@@ -32,14 +32,23 @@ function joined_sources(formulas) {
  * @param {readonly string[]} formulas
  * @param {boolean} exporting
  * @param {boolean} legacy
+ * @param {import("./loader.js").FormulaTables} [tables]
  * @returns {string[]}
  */
-function convert_formulas(engine, formulas, exporting, legacy) {
+function convert_formulas(engine, formulas, exporting, legacy, { names = [], holder = "" } = {}) {
   if (formulas.length === 0) return [];
 
   const { joined, ends } = joined_sources(formulas);
   const indices = new Uint32Array(formulas.length);
-  const converted = engine.convertXlsxFormulas(joined, ends, exporting, legacy, indices);
+  const converted = engine.convertXlsxFormulas(
+    joined,
+    ends,
+    exporting,
+    legacy,
+    [...names],
+    holder,
+    indices,
+  );
 
   return with_changes(formulas, converted, indices);
 }
@@ -71,10 +80,11 @@ function with_changes(formulas, changed, indices) {
  *
  * @param {Pick<typeof import("./pkg/sheetwrite_wasm.js"), "convertXlsxFormulas">} engine
  * @param {readonly string[]} formulas
+ * @param {import("./loader.js").FormulaTables} [tables]
  * @returns {string[]}
  */
-export function formulasToXlsx(engine, formulas) {
-  return convert_formulas(engine, formulas, true, false);
+export function formulasToXlsx(engine, formulas, tables) {
+  return convert_formulas(engine, formulas, true, false, tables);
 }
 
 /**
@@ -83,10 +93,11 @@ export function formulasToXlsx(engine, formulas) {
  * @param {Pick<typeof import("./pkg/sheetwrite_wasm.js"), "convertXlsxFormulas">} engine
  * @param {readonly string[]} formulas
  * @param {boolean} [legacy] Cell formulas without dynamic-array metadata, read with implicit intersection.
+ * @param {import("./loader.js").FormulaTables} [tables]
  * @returns {string[]}
  */
-export function formulasFromXlsx(engine, formulas, legacy = false) {
-  return convert_formulas(engine, formulas, false, legacy);
+export function formulasFromXlsx(engine, formulas, legacy = false, tables) {
+  return convert_formulas(engine, formulas, false, legacy, tables);
 }
 
 /**
@@ -109,15 +120,16 @@ export function arrayFormulaIndices(engine, formulas) {
  *
  * @param {Pick<typeof import("./pkg/sheetwrite_wasm.js"), "exportXlsxFormulas">} engine
  * @param {readonly string[]} formulas
+ * @param {import("./loader.js").FormulaTables} [tables]
  * @returns {{ formulas: string[], arrayIndices: Uint32Array }}
  */
-export function formulasForXlsxExport(engine, formulas) {
+export function formulasForXlsxExport(engine, formulas, { names = [], holder = "" } = {}) {
   if (formulas.length === 0) return { formulas: [], arrayIndices: new Uint32Array() };
 
   const { joined, ends } = joined_sources(formulas);
   const indices = new Uint32Array(formulas.length);
   const dynamic = new Uint8Array(formulas.length);
-  const changed = engine.exportXlsxFormulas(joined, ends, indices, dynamic);
+  const changed = engine.exportXlsxFormulas(joined, ends, [...names], holder, indices, dynamic);
 
   let array_count = 0;
   for (const flag of dynamic) array_count += flag;

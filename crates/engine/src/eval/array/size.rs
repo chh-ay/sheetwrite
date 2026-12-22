@@ -3,7 +3,7 @@
 //!
 //! The walk is as deep as the formula, which the parser limits.
 
-use crate::calc::{Ast, Func, Shape};
+use crate::calc::{Ast, Func, OperatorChain, Shape};
 use crate::convert::usize_from_u32;
 use crate::eval::expand_let_ast;
 use crate::eval::lift::lifts;
@@ -127,6 +127,16 @@ impl CellStore {
             .covering(self.argument_bound(right, sheet))
     }
 
+    pub(in crate::eval) fn chain_bound(
+        &self,
+        chain: &OperatorChain,
+        sheet: SheetHandle,
+    ) -> SizeBound {
+        chain.operands().fold(SizeBound::CELL, |covered, operand| {
+            covered.covering(self.argument_bound(operand, sheet))
+        })
+    }
+
     /// For arguments that are one error value when they are refused.
     pub(in crate::eval) fn broadcast_bound<'a>(
         &self,
@@ -159,6 +169,7 @@ impl CellStore {
             Ast::Neg(inner, _) | Ast::Pos(inner, _) | Ast::Percent(inner, _) => {
                 self.argument_bound(inner, sheet)
             }
+            Ast::Chain(chain, _) => self.chain_bound(chain, sheet),
             Ast::Func(func, arguments, _) => {
                 if lifts(*func, arguments, Shapes::top(names)) {
                     return self.lifted_bound(*func, arguments, sheet);
