@@ -1135,24 +1135,18 @@ it("drills a submenu in place of its menu, with Back, on a touch screen", async 
   }
 });
 
-/** The topmost dialog, once it is `title`: a dialog's code loads on first use. */
-async function opened_dialog(host: HTMLElement, title: string): Promise<HTMLDialogElement> {
-  for (let turn = 0; turn < 500; turn += 1) {
-    await new Promise((resolve) => setTimeout(resolve, 0));
+/** The topmost dialog, once it is `title`. */
+function opened_dialog(host: HTMLElement, title: string): Promise<HTMLDialogElement> {
+  return eventually(() => {
     const dialog = [...host.querySelectorAll("dialog")].at(-1);
     const heading = dialog?.querySelector(".sheetwrite-dialog-title")?.textContent;
-    if (dialog?.open && heading === title) return dialog;
-  }
-  throw new Error(`"${title}" is not open`);
+
+    return heading === title && dialog?.open && dialog;
+  }, `"${title}" opens`);
 }
 
-/** Waits until `dialog` is gone and what it changed is applied. */
 async function closed(dialog: HTMLDialogElement): Promise<void> {
-  for (let turn = 0; turn < 500; turn += 1) {
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    if (!dialog.isConnected) return;
-  }
-  throw new Error("the dialog is still open");
+  await eventually(() => !dialog.isConnected, "the dialog closes");
 }
 
 function dialog_button(dialog: HTMLElement, label: string): HTMLButtonElement {
