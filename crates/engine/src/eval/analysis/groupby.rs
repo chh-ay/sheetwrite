@@ -191,6 +191,13 @@ struct AggregateCell<'a> {
     column: usize,
 }
 
+fn key_or_error(value: &Value) -> Result<KeyPart, FormulaError> {
+    if let Value::Error(error) = value {
+        return Ok(KeyPart::Error(*error));
+    }
+    key_part(value)
+}
+
 impl Axis {
     fn build(
         context: &mut Context<'_, '_>,
@@ -227,11 +234,7 @@ impl Axis {
                 let bucket = buckets
                     .entry(GroupKey {
                         parent,
-                        key: if let Value::Error(error) = value {
-                            KeyPart::Error(*error)
-                        } else {
-                            key_part(value)?
-                        },
+                        key: key_or_error(value)?,
                     })
                     .or_default();
                 let group = group_in_bucket(&mut groups, bucket, values, parent, context)?;

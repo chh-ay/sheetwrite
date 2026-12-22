@@ -22,20 +22,18 @@ impl CellStore {
         at: EvalAt,
         pass: &mut EvalPass<'_>,
     ) -> Result<Vec<SortKey>, FormulaError> {
-        let mut operand = |index: usize| match optional_ast(arguments, index) {
-            Some(ast) => self.operator_operand(ast, at.sheet, pass, at.depth),
-            None => Ok(Operand::Scalar(Value::Number(1.0))),
-        };
         // A single error is the result; an error inside an array is a wrong key.
-        let mut keys = |index: usize| {
-            let keys = operand(index)?;
-            if let Operand::Scalar(Value::Error(error)) = keys {
-                return Err(error);
+        let mut operand = |index: usize| {
+            let Some(ast) = optional_ast(arguments, index) else {
+                return Ok(Operand::Scalar(Value::Number(1.0)));
+            };
+            match self.operator_operand(ast, at.sheet, pass, at.depth)? {
+                Operand::Scalar(Value::Error(error)) => Err(error),
+                values @ (Operand::Scalar(_) | Operand::Array(_)) => Ok(values),
             }
-            Ok(keys)
         };
-        let sort_index = keys(1)?;
-        let sort_order = keys(2)?;
+        let sort_index = operand(1)?;
+        let sort_order = operand(2)?;
         let (index_rows, index_columns) = sort_index.shape();
         let positions = sort_index.values();
         let orders = sort_order.values();

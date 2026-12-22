@@ -20,7 +20,6 @@ fn is_known_bracket(inside: &str) -> bool {
                 .parse()
                 .is_ok_and(|color: u8| (1..=COLOR_COUNT).contains(&color))
         })
-        || is_elapsed_unit(inside)
 }
 
 #[derive(Default)]
@@ -35,6 +34,17 @@ struct SectionParts {
 }
 
 impl SectionParts {
+    /// Refuses an unknown bracket and a second elapsed unit.
+    fn accept_bracket(&mut self, inside: &str) -> bool {
+        if !is_elapsed_unit(inside) {
+            return is_known_bracket(inside);
+        }
+        let is_first = !self.elapsed;
+        self.elapsed = true;
+        self.date = true;
+        is_first
+    }
+
     const fn conflict(&self, number: usize) -> bool {
         (self.digits && (self.text || self.date || self.colon || number == MAX_SECTIONS))
             || (self.general && self.text)
@@ -64,9 +74,7 @@ pub(in crate::eval) fn is_malformed(code: &str) -> bool {
         };
         match ch {
             '"' => rest = rest.split_once('"').map_or("", |(_, after)| after),
-            '\\' => {
-                skip_char();
-            }
+            '\\' => _ = skip_char(),
             '_' | '*' => {
                 if !skip_char() {
                     return true;
@@ -76,12 +84,9 @@ pub(in crate::eval) fn is_malformed(code: &str) -> bool {
                 let Some((inside, after)) = rest.split_once(']') else {
                     return true;
                 };
-                let elapsed = is_elapsed_unit(inside);
-                if !is_known_bracket(inside) || (elapsed && parts.elapsed) {
+                if !parts.accept_bracket(inside) {
                     return true;
                 }
-                parts.elapsed |= elapsed;
-                parts.date |= elapsed;
                 rest = after;
                 previous = Some(']');
                 continue;
