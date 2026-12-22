@@ -110,7 +110,7 @@ impl RichErrors {
                         let value = number(tag, b"i").and_then(|index| values.0.get(index));
                         fill_last(&mut entries, value.copied().flatten());
                     }
-                    b"rc" if number(tag, b"t") == rich_type => {
+                    b"rc" if rich_type.is_some() && number(tag, b"t") == rich_type => {
                         let entry = number(tag, b"v").and_then(|index| entries.get(index));
                         fill_last(&mut errors.0, entry.copied().flatten());
                     }

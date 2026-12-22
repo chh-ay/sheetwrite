@@ -557,7 +557,8 @@ fn reads_the_newer_errors() {
     let cells: String = [1, 2, 3, 4, 9]
         .map(|rich_value| format!("<c t=\"e\" vm=\"{rich_value}\"><v>#VALUE!</v></c>"))
         .concat();
-    let sheet = format!("<sheetData><row r=\"1\">{cells}</row></sheetData>");
+    let other = "<c t=\"e\" vm=\"3\"><v>#N/A</v></c>";
+    let sheet = format!("<sheetData><row r=\"1\">{cells}{other}</row></sheetData>");
 
     let values = "<rv s=\"1\"><v>8</v><v>0</v></rv><rv s=\"0\"><v>8</v><v>13</v></rv>\
                   <rv s=\"2\"><v>13</v></rv>";
@@ -604,7 +605,8 @@ fn reads_the_newer_errors() {
             "0,1 0 #CALC!",
             "0,2 0 #SPILL!",
             "0,3 0 #VALUE!",
-            "0,4 0 #VALUE!"
+            "0,4 0 #VALUE!",
+            "0,5 0 #N/A"
         ]
     );
 }
@@ -623,7 +625,7 @@ fn read_column_settings(columns: &str) -> Result<Vec<ColumnSettings>> {
 fn reads_columns_as_the_file_has_them() {
     let columns = |first, last| Lines::between(Axis::Column, first, last).unwrap();
     let read = read_column_settings(
-        "<col min=\"1\" max=\"2\" width=\"11.42578125\" style=\"1\" customWidth=\"1\"/>\
+        "<col min=\"1\" max=\"2\" width=\"11.42578125\" style=\"1\" customWidth=\"1\"/></cols><cols>\
          <col min=\"4\" max=\"16384\" width=\"0\" hidden=\"1\" bestFit=\"1\" outlineLevel=\"7\" \
           collapsed=\"1\"/>",
     );

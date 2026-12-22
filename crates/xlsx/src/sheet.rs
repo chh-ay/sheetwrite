@@ -196,7 +196,8 @@ impl<'a, I: Input> SheetReader<'a, I> {
                     return Ok(());
                 }
                 Token::Start(tag) if tag.local_name() == b"cols" => {
-                    self.columns = read_columns(&mut self.xml, self.shared.cell_format_count)?;
+                    let format_count = self.shared.cell_format_count;
+                    read_columns(&mut self.xml, format_count, &mut self.columns)?;
                 }
                 Token::Start(tag) => {
                     let rest = self.skipped.add_sheet_element(tag);
@@ -356,11 +357,9 @@ impl<'a, I: Input> SheetReader<'a, I> {
             return self.tiles.set(cell.at, cell.style, Value::Blank, None);
         }
 
-        let rich_error = self
-            .shared
-            .rich_errors
-            .get(cell.rich_value)
-            .filter(|_| cell.kind == CellType::Error);
+        let rich_error = self.shared.rich_errors.get(cell.rich_value).filter(|_| {
+            cell.kind == CellType::Error && self.value == CellError::Value.shown_text()
+        });
         if tag.is_none() && cell.rich_value > 0 && rich_error.is_none() {
             self.skipped.add_rich_value();
         }

@@ -4,6 +4,7 @@
 use super::sheet_size::SheetSize;
 use super::LoadProblem;
 use crate::calc::{SHEET_COLS, SHEET_ROWS};
+use crate::convert::usize_from_u32;
 use crate::sheet_handle::SheetHandle;
 use crate::store::bulk_load::LoadedFormula;
 use crate::store::CellStore;
@@ -11,6 +12,9 @@ use crate::types::CellRange;
 
 /// Formulas read the part of a larger range past the sheet's end as blank, so its start is enough.
 const WHOLE_RANGE_CELLS_MAX: u64 = 100_000;
+
+/// A tenth of what the store holds for all sheets together. The rest is for rows to come.
+const BLANK_CELLS_MAX: usize = 2_000_000;
 
 /// The size that each sheet of the store needs for the formulas that read it.
 pub(super) struct Reach {
@@ -55,19 +59,6 @@ impl Reach {
         reach
     }
 
-    /// Makes room for columns that nothing reads yet, if that leaves the sheet small enough.
-    pub(super) fn widen(&mut self, sheet: SheetHandle, column: u32) {
-        let Some(reach) = self.sheets.get_mut(sheet.index()) else {
-            return;
-        };
-
-        let mut size = reach.size;
-        size.reach(0, column);
-        if size.cells() <= self.cells_max {
-            reach.size = size;
-        }
-    }
-
     /// Leaves out a cell that doesn't fit, so that nearer ones still get their room.
     fn extend(&mut self, sheet: SheetHandle, row: u32, column: u32) {
         let Some(reach) = self.sheets.get_mut(sheet.index()) else {
@@ -104,5 +95,19 @@ fn corner_to_reach(range: &CellRange) -> (u32, u32) {
         (range.row_end, range.col_end)
     } else {
         (range.row_start, range.col_start)
+    }
+}
+
+/// Makes each sheet as wide as its column settings. Nothing reads those columns yet, so every
+/// formula has its room first, and a sheet that would take too much stays as it is.
+pub(super) fn widen(store: &mut CellStore, last_columns: impl Iterator<Item = (SheetHandle, u32)>) {
+    let mut spare = BLANK_CELLS_MAX;
+    for (sheet, last_column) in last_columns {
+        let cells = &store.sheets[sheet].cells;
+        let width = usize_from_u32(last_column) + 1;
+        let added = width.saturating_sub(cells.n_cols()) * cells.row_count();
+        if (1..=spare).contains(&added) && store.resize_columns(sheet.raw(), width) {
+            spare -= added;
+        }
     }
 }

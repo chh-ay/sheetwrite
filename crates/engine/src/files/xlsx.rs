@@ -27,7 +27,7 @@ use sheetwrite_xlsx::{DefinedName, Limits, Table, WorkbookReader};
 
 use self::date_shift::DateShift;
 use self::linked_workbooks::LinkedWorkbooks;
-use self::reach::Reach;
+use self::reach::{widen, Reach};
 use self::sheet::LoadedSheet;
 use crate::store::bulk_load::LoadRefusal;
 use crate::store::CellStore;
@@ -194,13 +194,11 @@ impl LoadedWorkbook {
             .unzip();
 
         // The sheets of the file have no cells yet, so none has to move.
-        let mut reach = Reach::of(&formulas, store, self.cells_max);
-        for (last_set, handle) in set_columns.into_iter().zip(&handles) {
-            if let Some(column) = last_set {
-                reach.widen(*handle, column);
-            }
-        }
+        let reach = Reach::of(&formulas, store, self.cells_max);
         reach.make_room(store, &mut problems);
+        let set = handles.iter().zip(set_columns);
+        let last_columns = set.filter_map(|(handle, column)| Some((*handle, column?)));
+        widen(store, last_columns);
 
         for (content, handle) in contents.into_iter().zip(&handles) {
             content.attach(store, *handle, styles);

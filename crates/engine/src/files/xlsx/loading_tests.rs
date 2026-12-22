@@ -475,17 +475,19 @@ fn a_spill_saved_as_one_cell_fills_the_blank_cells_beside_it() {
     assert_eq!(filled, ["1", "2", "2", "4"]);
 }
 
-/// `INDIRECT` finds its cell only while calculating.
+/// `INDIRECT` finds its cell only while calculating. The circular formula keeps its saved result.
 #[test]
 fn a_sheet_is_as_wide_as_its_column_settings() {
-    let rows = "<row r=\"1\"><c r=\"A1\"><f>INDIRECT(\"H1\")</f><v>0</v></c></row>";
+    let rows = "<row r=\"1\"><c r=\"A1\"><f>INDIRECT(\"H1\")+2</f><v>2</v></c>\
+         <c r=\"B1\"><f>B1+1</f><v>7</v></c><c r=\"C1\"><f>B1*2</f><v>14</v></c></row>";
     let extras = Extras {
         before_cells: "<cols><col min=\"8\" max=\"8\" width=\"12\"/></cols>",
         ..Extras::default()
     };
 
     let (store, attached) = load(write_workbook_with(&[rows], &extras));
-    assert_eq!(shown(&store, attached.sheets[0], 0, 0), "0");
+    let results = [0, 1, 2].map(|column| shown(&store, attached.sheets[0], 0, column));
+    assert_eq!(results, ["2", "7", "14"]);
 }
 
 /// Day 0 of such a workbook is 1 January 1904. Style 1 is a date, 2 elapsed hours, 0 no format.
@@ -496,10 +498,10 @@ fn dates_that_count_from_1904_move_to_1900() {
          <c r=\"E1\"><f>A1=DATE(1904,1,2)</f><v>1</v></c><c r=\"F1\"><f>YEAR(Start)</f><v>1904</v></c>\
          <c r=\"G1\" s=\"1\"><f>G1</f><v>7</v></c></row>";
     let extras = Extras {
-        settings: "date1904=\"1\"",
-        names: "<definedName name=\"Start\">Sheet1!$A$1</definedName>",
         cell_formats: "<numFmts><numFmt numFmtId=\"200\" formatCode=\"[h]:mm\"/></numFmts>\
              <cellXfs><xf/><xf numFmtId=\"14\"/><xf numFmtId=\"200\"/></cellXfs>",
+        names: "<definedName name=\"Start\">Sheet1!$A$1</definedName>",
+        settings: "date1904=\"1\"",
         ..Extras::default()
     };
 
@@ -507,6 +509,24 @@ fn dates_that_count_from_1904_move_to_1900() {
     let shown_cells = (0..7).map(|column| shown(&store, attached.sheets[0], 0, column));
     let expected = ["1463", "1.5", "1", "1493", "true", "1904", "1469"];
     assert_eq!(shown_cells.collect::<Vec<_>>(), expected);
+}
+
+/// The store has room for 20,000,000 cells on all sheets together.
+#[test]
+fn blank_columns_take_no_room_from_the_formulas_of_other_sheets() {
+    let rows = "<row r=\"1\"><c r=\"B1\"><f>S500+1</f><v>1</v></c></row>";
+    let extras = Extras {
+        before_cells: "<cols><col min=\"1\" max=\"16384\" width=\"12\"/></cols>",
+        ..Extras::default()
+    };
+
+    let (store, attached) = load(write_workbook_with(&[rows; 3], &extras));
+    let results = attached
+        .sheets
+        .iter()
+        .map(|sheet| shown(&store, *sheet, 0, 1));
+    assert_eq!(results.collect::<Vec<_>>(), ["1", "1", "1"]);
+    assert_eq!(attached.problems, []);
 }
 
 /// A sheet of 16,384 columns and 100,000 rows would have too many cells.

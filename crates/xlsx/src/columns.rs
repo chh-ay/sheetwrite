@@ -36,13 +36,13 @@ pub struct ColumnWidth {
     pub is_fitted: bool,
 }
 
-/// Reads the open `<cols>` up to its end tag. Where two runs overlap, the later one counts.
+/// Adds the runs of the open `<cols>`, up to its end tag. A sheet can have several `<cols>`, and
+/// where two runs overlap, the later one counts.
 pub(crate) fn read_columns(
     xml: &mut XmlReader<impl Input>,
     cell_format_count: u32,
-) -> Result<Vec<ColumnSettings>> {
-    let mut runs = Vec::new();
-
+    runs: &mut Vec<ColumnSettings>,
+) -> Result<()> {
     loop {
         match xml.next_token()? {
             Token::Start(_) if runs.len() == RUNS_MAX => {
@@ -54,7 +54,7 @@ pub(crate) fn read_columns(
                 xml.skip_element()?;
             }
             Token::Start(_) => xml.skip_element()?,
-            Token::End | Token::Finish => return Ok(runs),
+            Token::End | Token::Finish => return Ok(()),
             Token::Text(_) => {}
         }
     }
