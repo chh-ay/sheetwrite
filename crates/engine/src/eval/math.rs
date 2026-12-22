@@ -499,27 +499,6 @@ impl SubtotalFold {
         }
     }
 
-    /// One value, read from a reference when `from_range`.
-    pub(super) fn push(&mut self, value: &Value, from_range: bool) {
-        if self.error.is_some() {
-            return;
-        }
-        match self.function {
-            2 => match aggregate_number(value, from_range) {
-                Ok(Some(_)) => self.count += 1,
-                Ok(None) => {}
-                Err(_) if from_range && matches!(value, Value::Error(_)) => {}
-                Err(error) => self.error = Some(error),
-            },
-            3 => self.count += usize::from(!matches!(value, Value::Blank)),
-            _ => match aggregate_number(value, from_range) {
-                Ok(Some(number)) => self.add(number),
-                Ok(None) => {}
-                Err(error) => self.error = Some(error),
-            },
-        }
-    }
-
     /// A reference cell holding `number`, without building a value.
     #[inline]
     pub(super) fn push_number(&mut self, number: f64) {

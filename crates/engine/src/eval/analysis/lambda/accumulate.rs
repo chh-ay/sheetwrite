@@ -40,7 +40,7 @@ pub(super) fn reduce(
     };
     let array = context.source(source)?;
     let mut accumulator = if matches!(initial, Ast::Missing) {
-        Slot::element(Value::Blank)
+        Slot::element(Value::Blank, None)
     } else {
         context.bind(initial)?
     };
@@ -53,9 +53,9 @@ pub(super) fn reduce(
     // one-value parameters it is decided once: walking it for each element
     // cost the reduce-lambda gate rows 14%.
     let mut scalar_call_is_array = None;
-    for value in &array.values {
-        let element = Slot::element(value.clone());
-        let is_scalar_call = matches!((&accumulator, &element), (Slot::Value(_), Slot::Value(_)));
+    for index in 0..array.matrix.values.len() {
+        let element = array.element(index);
+        let is_scalar_call = matches!((&accumulator, &element), (Slot::Value(..), Slot::Value(..)));
         slots.push(accumulator);
         slots.push(element);
         context.enter_call(&callee, &mut slots)?;
@@ -72,7 +72,7 @@ pub(super) fn reduce(
                 .body_matrix(body)
                 .map(|matrix| Slot::array(matrix, None))
         } else {
-            Ok(Slot::element(context.body_scalar(body)))
+            Ok(Slot::element(context.body_scalar(body), None))
         };
         context.leave_call();
         accumulator = result?;
@@ -84,7 +84,7 @@ pub(super) fn reduce(
             values,
             ..
         } => Ok(EvalMatrix::new(rows, columns, values.to_vec())),
-        Slot::Value(value) | Slot::OneCell(value) => Ok(EvalMatrix::new(1, 1, vec![value])),
+        Slot::Value(value, _) | Slot::OneCell(value, _) => Ok(EvalMatrix::new(1, 1, vec![value])),
         Slot::Missing => Ok(EvalMatrix::new(1, 1, vec![Value::Blank])),
         Slot::Closure { .. } => Err(CalcReason::Lambda.error()),
         Slot::Shaped { .. } => Err(FormulaError::Value),
@@ -103,13 +103,18 @@ pub(super) fn scan(
     let array = context.source(source)?;
     let mut accumulator = context.scalar(initial);
     let callee = context.callee(function)?;
-    let mut results = Vec::with_capacity(array.values.len());
+    let count = array.matrix.values.len();
+    let mut results = Vec::with_capacity(count);
     let mut slots = Vec::with_capacity(2);
-    for value in &array.values {
-        slots.push(Slot::element(accumulator));
-        slots.push(Slot::element(value.clone()));
+    for index in 0..count {
+        slots.push(Slot::element(accumulator, None));
+        slots.push(array.element(index));
         accumulator = context.invoke(&callee, &mut slots)?;
         results.push(accumulator.clone());
     }
-    Ok(EvalMatrix::new(array.rows, array.columns, results))
+    Ok(EvalMatrix::new(
+        array.matrix.rows,
+        array.matrix.columns,
+        results,
+    ))
 }
