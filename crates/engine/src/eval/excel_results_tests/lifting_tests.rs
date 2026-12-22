@@ -188,7 +188,43 @@ const LIFTED_FUNCTION_RESULTS: &[SpillCase<'static>] = &[
         &["10", "20"],
     ),
     ("=RANK.EQ(Data!B1:B2,Data!B1:B3)", 1, &["3", "2"]),
+    ("=SUM(SUMIFS(Data!B1:B3,Data!A1:A3,{1,3}))", 1, &["40"]),
+    (
+        "=SUMIFS(Data!B1:B3,Data!A1:A3,Data!A2:A3)",
+        1,
+        &["20", "30"],
+    ),
+    (
+        "=COUNTIFS(Data!A1:A3,{1,2},Data!B1:B3,{10;20})",
+        2,
+        &["1", "0", "0", "1"],
+    ),
+    (
+        "=AVERAGEIFS(Data!B1:B3,Data!A1:A3,{1,9})",
+        2,
+        &["10", "#DIV/0!"],
+    ),
+    (
+        "=MAXIFS(Data!B1:B3,Data!A1:A3,{\">1\",\"<3\"})",
+        2,
+        &["30", "20"],
+    ),
+    (
+        "=MINIFS(Data!B1:B3,Data!A1:A3,{\">1\",\"<3\"})",
+        2,
+        &["20", "10"],
+    ),
+    (LATE_CRITERION, 2, &["10", "30"]),
+    ("=CONCATENATE({\"a\",\"b\"},\"c\")", 2, &["ac", "bc"]),
+    ("=XLOOKUP(3,{3,1,3},{7,8,9},,0,{1,-1})", 2, &["7", "9"]),
+    ("=XMATCH(3,{3,1,3},0,{1,-1})", 2, &["1", "3"]),
 ];
+
+const LATE_CRITERION: &str = "=SUMIFS(Data!B1:B3,\
+    Data!A1:A3,\">0\",Data!A1:A3,\">0\",Data!A1:A3,\">0\",\
+    Data!A1:A3,\">0\",Data!A1:A3,\">0\",Data!A1:A3,\">0\",\
+    Data!A1:A3,\">0\",Data!A1:A3,\">0\",Data!A1:A3,\">0\",\
+    Data!A1:A3,{1,3})";
 
 /// TEXTBEFORE's delimiters aren't lifted: Microsoft documents an array there
 /// as "any of them". The other rows are not yet checked in Excel.
@@ -225,6 +261,9 @@ const LIFTED_ANALYSIS_FUNCTION_RESULTS: &[SpillCase<'static>] = &[
     ("=AGGREGATE(Data!A1:A2,6,Data!B1:B3)", 1, &["20", "3"]),
     ("=VDB(Data!B1:B2,1,10,0,1)", 1, &["2", "4"]),
     ("=BITAND(Data!A1:A2,1)", 1, &["1", "0"]),
+    ("=PROB({1,2,3},{0.2,0.3,0.5},{1,2},3)", 2, &["1", "0.8"]),
+    ("=ARRAYTOTEXT(Data!A1:A3,{0,1})", 2, &["1, 2, 3", "{1;2;3}"]),
+    ("=TOCOL(Data!A1:B2,0,{FALSE,TRUE})", 2, &["1", "1"]),
 ];
 
 #[test]

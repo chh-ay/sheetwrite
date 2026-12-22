@@ -103,7 +103,7 @@ use iteration::IterationPassGuard;
 pub(crate) use let_expansion::expand_let_reachable_ast;
 use let_expansion::{expand_let_ast, valid_let_name, ExpandedLet};
 pub(crate) use let_slots::{resolve_let_names, LetFrame};
-pub(crate) use lift::value_args;
+pub(crate) use lift::ValueArgs;
 pub(crate) use lookup::LookupStates;
 pub(crate) use matrix::range_from_ast as static_range;
 use matrix::{argument_range, range_from_ast, EvalMatrix};
