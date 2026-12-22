@@ -1212,10 +1212,12 @@ export class GridImpl implements Grid {
             for (const fn of this.listeners["loading-change"]) fn(event);
           });
         },
-        onError: (request, cause, retryInMs) => {
+        onError: (request, cause, retry_in_ms) => {
           const error = datasourceRequestError(request, cause);
 
-          for (const fn of this.listeners["datasource-error"]) fn({ request, error, retryInMs });
+          for (const fn of this.listeners["datasource-error"]) {
+            fn({ request, error, retryInMs: retry_in_ms });
+          }
         },
       },
       sheet.rowCount,
