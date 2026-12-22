@@ -4,7 +4,7 @@ use sheetwrite_base::CellPos;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Problem {
     pub kind: ProblemKind,
-    /// The first cell it was found in; `None` in the shared strings and the formats.
+    /// The first cell it was found in; `None` outside the cells of a sheet.
     pub cell: Option<CellPos>,
     pub count: u32,
 }
@@ -27,6 +27,8 @@ pub enum ProblemKind {
     NamedStyle,
     /// Cells whose text was typed after an apostrophe; the text is kept.
     Apostrophe,
+    /// A name that a linked workbook defines.
+    LinkedName,
 }
 
 #[derive(Debug, Default)]
