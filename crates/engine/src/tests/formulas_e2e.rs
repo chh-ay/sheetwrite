@@ -71,23 +71,6 @@ fn whole_sheet_aggregates_read_every_row_and_only_copied_ranges_return_num() {
     );
 }
 
-#[test]
-fn deep_formula_evaluation_returns_num_error() {
-    let mut store = CellStore::new();
-    let sheet = store.add_sheet(2, FORMULA_RECURSION_LIMIT + 5);
-    store.set_number(sheet, 0, 0, 1.0, 0);
-    for row in 1..FORMULA_RECURSION_LIMIT + 4 {
-        let src = format!("=A{row}+1");
-        store.set_formula(sheet, row, 0, &src, 0);
-    }
-    store.recompute(sheet);
-
-    assert_eq!(
-        string(&store, sheet, FORMULA_RECURSION_LIMIT + 3, 0).as_deref(),
-        Some("#NUM!")
-    );
-}
-
 /// Control, lookup, reference and aggregate formulas end to end, with the
 /// edge rules the conformance corpus does not reach: the formula's own
 /// position, LET scopes and unused bindings, lazy CHOOSE, shape mismatches,

@@ -16,8 +16,8 @@ with the arrow keys and press Enter or Space; the command's accessible name is *
 Import replaces the whole workbook, not just the selection. The grid, its ribbon and toolbar,
 your settings and your event listeners stay. The new workbook opens on the sheet it was saved
 on, with the selection and scroll position reset. Undo and redo history is cleared, and the
-import itself cannot be undone, as with Excel's Open command. Save or export the old workbook
-first if you need it.
+import itself cannot be undone, as with Excel's Open command. When the old workbook holds
+something, the command asks first and offers to export it.
 
 </Warning>
 
@@ -39,7 +39,8 @@ declare const file: File;
 await grid.importWorkbook((signal) => fromXlsxWorkbookFile(file, { signal }));
 ```
 
-Pass a snapshot directly with `await grid.importWorkbook(snapshot)`. To read the file
+Pass a snapshot directly with `await grid.importWorkbook(snapshot)`, or a filled
+`SheetwriteStore`, which belongs to the grid from then on. To read the file
 asynchronously, pass a function that receives an `AbortSignal`, and pass that signal on to the
 reader so a newer import can stop it. You can also pass your own signal as the second argument:
 `{ signal: controller.signal }`. A cancelled import never replaces the current workbook, even if
@@ -47,7 +48,8 @@ its result arrives late.
 
 The grid checks and loads the new workbook into a separate store before it swaps it in. Once the
 swap succeeds, it frees everything the old workbook used: its memory in the engine, undo history,
-caches, search results and copied cells.
+caches, search results and copied cells. The grid's
+[custom functions](/docs/features/formulas/custom-functions/) stay, and calculate in the new workbook.
 
 Import works only when the grid created its own store, has no data source and can be edited. A
 grid you gave a store or a data source refuses import, because your code manages those. Import is

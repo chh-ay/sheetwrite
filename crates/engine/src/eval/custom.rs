@@ -36,6 +36,14 @@ impl CustomArgument {
     }
 }
 
+impl PartialEq for CustomArgument {
+    fn eq(&self, other: &Self) -> bool {
+        self.rows() == other.rows()
+            && self.columns() == other.columns()
+            && self.values() == other.values()
+    }
+}
+
 /// A summary: the values can fill a whole range.
 impl std::fmt::Debug for CustomArgument {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -250,7 +258,11 @@ impl CellStore {
             sheet,
             cell: current_formula_origin(),
         };
-        (function.implementation)(&evaluated, origin)
+        pass.results
+            .unfinished
+            .call_host(name, evaluated, |values| {
+                (function.implementation)(values, origin)
+            })
     }
 
     /// A call of a defined name's LAMBDA that was left unbound in the

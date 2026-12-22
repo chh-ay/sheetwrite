@@ -9,6 +9,7 @@ mod calc_reason;
 mod criteria;
 pub(crate) mod custom;
 pub(crate) mod date;
+mod day_count;
 mod dependency;
 #[cfg(test)]
 mod excel_results_tests;
@@ -61,6 +62,7 @@ mod subtotal_tests;
 mod text;
 #[cfg(test)]
 mod text_tests;
+mod unfinished;
 mod value;
 mod wildcard;
 
@@ -101,9 +103,7 @@ pub(crate) use date::YearMonthDay;
 pub(crate) use dependency::{
     always_calculated_formulas, build_dep_index, direct_readers, DepIndex,
 };
-use dependency::{
-    collect_affected_formulas, seed_additional_depth_errors, seed_dependency_depth_errors,
-};
+use dependency::{collect_affected_formulas, order_formulas, OrderInputs};
 use functions::{
     apply_func_inline, empty_is_left_out, treats_cell_as_reference, FuncAccumulator, ReductionFold,
 };
@@ -124,6 +124,7 @@ use shape::Extent;
 use statistic_args::StatisticCall;
 pub(crate) use statistic_args::{OrderedRange, OrderedRanges};
 pub(crate) use subtotal::ast_calls_subtotal;
+pub(crate) use unfinished::UnfinishedFormulas;
 pub(crate) use value::boolean_text;
 pub(crate) use value::calculated_slot;
 pub(crate) use value::compare_text_case_insensitive;
@@ -585,16 +586,9 @@ impl CellStore {
         // A formula this pass settled has its result in its cell already;
         // iteration still records the read.
         if !pass.results.is_settled(id) {
-            // A formula evaluated inside a shifted read, such as a dependency
-            // a defined name reads before the pass has computed it, reads its
-            // own references where they are written. Top-level evaluations
-            // start unshifted.
-            if place::reference_shift() != (0, 0) {
-                return self.eval_unshifted_family(id, pass, depth + 1);
-            }
-            return self.eval_formula_id(id, pass, depth + 1);
+            return self.read_unfinished(id, AbsCellKey::from_local(sheet, key), pass);
         }
-        if self.iteration.is_some() {
+        if self.iteration.is_some() && pass.results.unfinished.is_run_complete() {
             iteration::record_iteration_read(AbsCellKey::from_local(sheet, key));
         }
         // This pass wrote the whole result, errors included, to the
@@ -611,76 +605,8 @@ impl CellStore {
         }
     }
 
-    /// [`Self::eval_formula_id`] under no reference shift. Cold and out of
-    /// line: only a dependency met inside a shifted read needs it, and
-    /// `eval_at` keeps its plain call.
-    #[cold]
-    #[inline(never)]
-    fn eval_unshifted_family(
-        &self,
-        id: FormulaId,
-        pass: &mut EvalPass<'_>,
-        depth: usize,
-    ) -> EvalResult {
-        place::read_shifted((0, 0), || self.eval_formula_id(id, pass, depth))
-    }
-
-    /// Evaluate a selected id without repeating its address-index lookup.
-    pub(crate) fn eval_formula_id(
-        &self,
-        id: FormulaId,
-        pass: &mut EvalPass<'_>,
-        depth: usize,
-    ) -> EvalResult {
-        if depth > FORMULA_RECURSION_LIMIT {
-            return Value::Error(FormulaError::Num);
-        }
-        let Some(key) = self.formula_slots.location(id) else {
-            return Value::Error(FormulaError::Ref);
-        };
-        if pass.results.is_settled(id) {
-            let (row, column) = key.local();
-            return self.eval_at(
-                EvalAt::new(key.sheet, depth),
-                row as usize,
-                column as usize,
-                pass,
-            );
-        }
-        if let Some(result) = pass.results.pulled(id) {
-            if self.iteration.is_some() {
-                iteration::record_iteration_read(key);
-            }
-            if let Value::Error(error) = result {
-                not_loaded::read_error(*error);
-            }
-
-            return result.clone();
-        }
-        if !pass.results.visiting.insert(id) {
-            return self.back_edge_value(key);
-        }
-
-        if self.iteration.is_some() {
-            iteration::enter_runtime_formula(key);
-        }
-        let result = self.eval_formula_body(id, pass, depth);
-        pass.results.visiting.remove(id);
-        pass.results.pull(id, result.clone());
-        if self.iteration.is_some() {
-            self.finish_runtime_formula(key, pass).unwrap_or(result)
-        } else {
-            result
-        }
-    }
-
     /// Evaluates a formula without consulting or filling its pass result.
-    fn eval_formula_body(
-        &self,
-        id: FormulaId,
-        pass: &mut EvalPass<'_>,
-        depth: usize,
-    ) -> EvalResult {
+    fn eval_formula_body(&self, id: FormulaId, pass: &mut EvalPass<'_>) -> EvalResult {
         #[cfg(test)]
         FORMULA_EVALUATIONS.with(|count| count.set(count.get() + 1));
         let Some(key) = self.formula_slots.location(id) else {
@@ -698,16 +624,16 @@ impl CellStore {
         let _origin = place::FormulaOriginGuard::push(local);
         let calculation = not_loaded::Calculation::start();
         let result = if entry.has_spill_refs() {
-            let resolved = self.resolve_spill_refs(ast, sheet, pass, depth + 1);
+            let resolved = self.resolve_spill_refs(ast, sheet, pass, 1);
             if range_from_ast(&resolved, self.name_scope(sheet)).is_some() {
-                self.eval_matrix_arg(&resolved, sheet, pass, depth + 1)
+                self.eval_matrix_arg(&resolved, sheet, pass, 1)
                     .map(EvalMatrix::into_first)
                     .unwrap_or_else(Value::Error)
             } else {
-                self.eval_ast(&resolved, sheet, pass, depth + 1)
+                self.eval_ast(&resolved, sheet, pass, 1)
             }
         } else {
-            self.eval_ast(ast, sheet, pass, depth + 1)
+            self.eval_ast(ast, sheet, pass, 1)
         };
 
         if calculation.waits() {
@@ -1357,12 +1283,22 @@ impl CellStore {
                     if let (Value::Error(error), false) = (&value, keeps_errors) {
                         break 'collect Err(*error);
                     }
-                    let pushed = if matches!(argument, Ast::Cell(..) | Ast::AbsCell(..))
-                        && treats_cell_as_reference(func)
-                    {
-                        values.push_range(value)
-                    } else {
-                        values.push_scalar(value)
+                    let pushed = match argument {
+                        Ast::Cell(..) | Ast::AbsCell(..) if treats_cell_as_reference(func) => {
+                            values.push_range(value)
+                        }
+                        // LET can give an argument left empty, which stays that.
+                        Ast::Func(Func::Let, ..) => values.push_scalar(value),
+                        // `+A1` makes a value of an empty A1, and a list counts
+                        // it as 0. SUMPRODUCT refuses it.
+                        Ast::Pos(..) | Ast::Func(..)
+                            if matches!(value, Value::Blank)
+                                && treats_cell_as_reference(func)
+                                && func != Func::SumProduct =>
+                        {
+                            values.push_scalar(Value::number(0.0))
+                        }
+                        _ => values.push_scalar(value),
                     };
                     if let Err(error) = pushed {
                         break 'collect Err(error);

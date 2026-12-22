@@ -140,7 +140,7 @@ fn an_empty_branch_of_an_array_is_zero() {
 }
 
 /// Excel skips an empty cell in a list, even when the list is that one cell.
-/// `IMPRODUCT` skips only an argument left empty.
+/// For `IMPRODUCT` an empty cell is 0.
 #[test]
 fn one_empty_cell_is_an_empty_list() {
     assert_results(&[
@@ -151,7 +151,16 @@ fn one_empty_cell_is_an_empty_list() {
         ("=ZTEST(IF(TRUE,Data!F9),4)", "#N/A"),
         ("=IMPRODUCT(5,Data!F9)", "0"),
         ("=IMPRODUCT(5,IF(TRUE,Data!F9))", "0"),
+        ("=IMPRODUCT(5,INDIRECT(\"Data!F9\"))", "0"),
+        ("=IMPRODUCT(Data!F7:F9)", "0"),
+        ("=IMPRODUCT(5,+Data!F9)", "0"),
+        ("=PRODUCT(5,+Data!F9)", "0"),
+        ("=SUMPRODUCT(+Data!F9)", "#VALUE!"),
+        // An argument left empty is skipped, also when a call passes it on.
         ("=IMPRODUCT(5,)", "5"),
+        ("=IMPRODUCT(5,IF(TRUE,))", "5"),
+        ("=IMPRODUCT(5,LET(a,,a))", "5"),
+        ("=PRODUCT(5,IF(TRUE,))", "5"),
     ]);
 }
 

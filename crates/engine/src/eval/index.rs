@@ -18,15 +18,10 @@ use crate::types::{CellRange, EvalResult, FormulaError, FormulaResult, Value};
 use super::areas::IndexArea;
 use super::argument::Reference;
 use super::array::static_integer;
-use super::lookup::{integer_arg, positive_index};
+use super::lookup::position_arg;
 use super::matrix::{optional_ast, EvalMatrix};
 use super::range_view::{ArrayView, RangeView};
-use super::value::number_from_value;
 use super::{EvalAt, EvalPass};
-
-/// Excel takes a negative position this close to 0 as 0: -0.000000119 is one,
-/// and -0.00000012 is an error.
-const LOWEST_ZERO: f64 = -1.0 / 8_388_608.0;
 
 const ROW_ARG: usize = 1;
 const COL_ARG: usize = 2;
@@ -86,11 +81,12 @@ impl IndexTarget<'_> {
 /// A non-negative position argument; zero means the whole axis.
 #[expect(clippy::map_err_ignore, reason = "negative positions are #VALUE!")]
 fn position(value: &Value) -> Result<usize, FormulaError> {
-    if number_from_value(value)? < LOWEST_ZERO {
-        return Err(FormulaError::Value);
-    }
+    usize::try_from(position_arg(value)?).map_err(|_| FormulaError::Value)
+}
 
-    usize::try_from(integer_arg(value)?).map_err(|_| FormulaError::Value)
+/// The area number, from 1, as an index from 0.
+pub(super) fn area_index(value: &Value) -> Result<usize, FormulaError> {
+    position(value)?.checked_sub(1).ok_or(FormulaError::Value)
 }
 
 impl CellStore {
@@ -205,13 +201,11 @@ impl CellStore {
             return Err(FormulaError::Value);
         }
 
-        let area_index = match arguments.get(AREA_ARG) {
+        let chosen = match arguments.get(AREA_ARG) {
             None => 0,
-            Some(area_arg) => {
-                positive_index(&self.eval_ast(area_arg, at.sheet, pass, at.depth + 1))?
-            }
+            Some(area_arg) => area_index(&self.eval_ast(area_arg, at.sheet, pass, at.depth + 1))?,
         };
-        let area = *source.areas().get(area_index).ok_or(FormulaError::Ref)?;
+        let area = *source.areas().get(chosen).ok_or(FormulaError::Ref)?;
         self.selected_range(area, arguments, at, pass)
     }
 

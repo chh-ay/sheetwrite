@@ -13,6 +13,10 @@ pub struct ObjectKey {
 }
 
 impl ObjectKey {
+    pub(crate) fn is_in(&self, scope: &ObjectScope, object_type: ObjectType) -> bool {
+        self.object_type == object_type && self.scope == *scope
+    }
+
     pub(crate) fn of(object: &DocumentObject, scope: &ObjectScope) -> Self {
         Self {
             scope: scope.clone(),

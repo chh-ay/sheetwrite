@@ -378,7 +378,7 @@ const FAMILIES: &[Family] = &[
     Family {
         names: complex::NAMES,
         module: Module::Engineering,
-        reference_cells: NO_REFERENCE_CELLS,
+        reference_cells: |id| complex::reads_cells_as_references(complex::Function::of(id)),
         value_args: |id| complex::value_args(complex::Function::of(id)),
         evaluate: Some(scalar_hook!(complex_scalar: complex::evaluate)),
         evaluate_ast: None,

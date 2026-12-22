@@ -41,6 +41,12 @@ family_functions! {
     IMTAN,
 }
 
+/// IMPRODUCT and IMSUM tell an empty cell from an argument left empty. See
+/// [`super::Family::reference_cells`].
+pub(crate) const fn reads_cells_as_references(function: Function) -> bool {
+    matches!(function, Function::IMPRODUCT | Function::IMSUM)
+}
+
 /// The arguments of `function` that take one value: every argument, except
 /// those of IMPRODUCT and IMSUM, which take ranges and arrays. Every one
 /// came from the Analysis ToolPak, so a range there is refused.
@@ -330,14 +336,12 @@ fn fold(is_sum: bool, values: &FuncAccumulator) -> Result<Value, FormulaError> {
     let mut suffix = Suffix(None);
     let mut result = if is_sum { Complex::ZERO } else { Complex::ONE };
 
-    // An argument left empty is skipped, as are the empty cells of a range.
-    // A single empty cell is 0.
-    let written = (0..values.arg_count()).filter(|&index| !values.arg_missing(index));
-    let entries = written
-        .flat_map(|index| values.arg(index).unwrap_or_default())
-        .filter(|entry| !(entry.from_range && matches!(entry.value, Value::Blank)));
+    for entry in values.entries() {
+        // An argument left empty is skipped; an empty cell is 0.
+        if entry.is_empty_argument() {
+            continue;
+        }
 
-    for entry in entries {
         let SuffixedComplex {
             number,
             suffix: entry_suffix,
