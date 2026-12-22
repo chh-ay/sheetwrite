@@ -1,0 +1,332 @@
+//! What is written is read again with the reader of this crate and compared.
+
+mod copies;
+
+use std::io::Cursor;
+
+use sheetwrite_base::{CellError, CellPos};
+
+use crate::address::{parse_area, parse_cell};
+use crate::{
+    ColumnFormula, ColumnTotal, DateSystem, DefinedName, ErrorKind, Limits, LinkedCell,
+    LinkedSheet, LinkedValue, LinkedWorkbook, NewSheet, PackageReader, Result, SheetFault, Table,
+    TableColumn, TotalFunction, Visibility, WorkbookParts, WorkbookReader, WorkbookWriter,
+    WrittenCell, WrittenFormula, WrittenValue,
+};
+
+const PLAIN_SHEET: NewSheet<'_> = NewSheet {
+    name: "Data",
+    visibility: Visibility::Visible,
+    used_area: None,
+    tables: &[],
+};
+
+fn at(address: &str) -> CellPos {
+    parse_cell(address.as_bytes()).unwrap()
+}
+
+fn cell<'a>(address: &str, value: WrittenValue<'a>) -> WrittenCell<'a> {
+    WrittenCell {
+        at: at(address),
+        style: 0,
+        other_attributes: "",
+        formula: None,
+        value,
+    }
+}
+
+fn formula<'a>(address: &str, text: &'a str, value: WrittenValue<'a>) -> WrittenCell<'a> {
+    WrittenCell {
+        formula: Some(WrittenFormula::Normal(text)),
+        ..cell(address, value)
+    }
+}
+
+fn write_sheet(sheet: &NewSheet<'_>, cells: &[WrittenCell<'_>]) -> Result<Vec<u8>> {
+    let mut writer = WorkbookWriter::new(Vec::new()).start_sheet(sheet)?;
+    for written in cells {
+        writer.write_cell(written)?;
+    }
+
+    writer.finish()?.finish(&WorkbookParts::default())
+}
+
+fn open(file: Vec<u8>) -> WorkbookReader<Cursor<Vec<u8>>> {
+    WorkbookReader::open(Cursor::new(file), &Limits::default()).unwrap()
+}
+
+fn part(file: &[u8], name: &str) -> String {
+    let mut package = PackageReader::open(Cursor::new(file), &Limits::default()).unwrap();
+    let mut reader = package.part(name).unwrap();
+    let mut bytes = Vec::new();
+    let mut chunk = [0; 1000];
+    loop {
+        match crate::Input::read(&mut reader, &mut chunk).unwrap() {
+            0 => return String::from_utf8(bytes).unwrap(),
+            count => bytes.extend_from_slice(&chunk[..count]),
+        }
+    }
+}
+
+fn inside<'a>(xml: &'a str, element: &str) -> &'a str {
+    let start = xml.find(&format!("<{element}")).unwrap();
+    let end = xml.rfind(&format!("</{element}>")).unwrap();
+    &xml[start..end + element.len() + 3]
+}
+
+#[test]
+fn a_row_opens_for_its_first_cell_and_equal_texts_are_kept_once() {
+    let cells = [
+        cell("B1", WrittenValue::TypedText("a")),
+        cell("C1", WrittenValue::Number(1.5)),
+        cell("A3", WrittenValue::Blank),
+        cell("A4", WrittenValue::TypedText(" b")),
+        cell("B4", WrittenValue::TypedText("a")),
+        formula("C4", "B4&\"<\"", WrittenValue::ResultText("a<")),
+    ];
+
+    let file = write_sheet(&PLAIN_SHEET, &cells).unwrap();
+
+    assert_eq!(
+        inside(&part(&file, "xl/worksheets/sheet1.xml"), "sheetData"),
+        "<sheetData><row r=\"1\"><c r=\"B1\" t=\"s\"><v>0</v></c><c r=\"C1\"><v>1.5</v></c></row>\
+         <row r=\"4\"><c r=\"A4\" t=\"s\"><v>1</v></c><c r=\"B4\" t=\"s\"><v>0</v></c>\
+         <c r=\"C4\" t=\"str\"><f>B4&amp;&quot;&lt;&quot;</f><v>a&lt;</v></c></row></sheetData>"
+    );
+    assert_eq!(
+        inside(&part(&file, "xl/sharedStrings.xml"), "si"),
+        "<si><t>a</t></si><si><t xml:space=\"preserve\"> b</t></si>"
+    );
+}
+
+#[test]
+fn cells_out_of_order_are_refused() {
+    let one = WrittenValue::Number(1.0);
+    for addresses in [["B1", "A1"], ["A2", "B1"], ["A1", "A1"]] {
+        let fault = write_sheet(&PLAIN_SHEET, &addresses.map(|address| cell(address, one)));
+        assert_eq!(
+            fault.unwrap_err().kind(),
+            ErrorKind::Sheet(SheetFault::RowOrder),
+            "{addresses:?}"
+        );
+    }
+}
+
+#[test]
+fn a_workbook_reads_back_with_its_sheets_names_and_links() {
+    let name = |name: &str, sheet, formula: &str| DefinedName {
+        name: name.to_owned(),
+        sheet,
+        formula: formula.to_owned(),
+        is_hidden: sheet.is_some(),
+        comment: sheet.map(|_| "a \"note\"".to_owned()),
+    };
+    let names = [
+        name("Rate", None, "'A & B'!$A$1&\"<\""),
+        name("Rate", Some(1), "5"),
+        name("_xlnm.Print_Area", Some(0), "'A & B'!$A$1:$B$2"),
+    ];
+    let cell_of = |address: &str, value| LinkedCell {
+        at: at(address),
+        value,
+    };
+    let links = [
+        LinkedWorkbook {
+            address: "Budget%202024.xlsx".to_owned(),
+            sheets: vec![
+                LinkedSheet {
+                    name: "Plan & <Co>".to_owned(),
+                    cells: vec![
+                        cell_of("A1", LinkedValue::Number(1e-10)),
+                        cell_of("B1", LinkedValue::Text(" <a>".to_owned())),
+                        cell_of("A3", LinkedValue::Bool(true)),
+                        cell_of("C3", LinkedValue::Error(CellError::Na)),
+                    ],
+                },
+                LinkedSheet {
+                    name: "Empty".to_owned(),
+                    cells: Vec::new(),
+                },
+            ],
+        },
+        LinkedWorkbook {
+            address: "https://example.com/a?b=1&c=2".to_owned(),
+            sheets: Vec::new(),
+        },
+    ];
+
+    let mut workbook = WorkbookWriter::new(Vec::new());
+    let sheets = [
+        ("A & B", Visibility::Visible),
+        ("Hidden", Visibility::Hidden),
+        ("Deep", Visibility::VeryHidden),
+    ];
+    for (sheet_name, visibility) in sheets {
+        let sheet = NewSheet {
+            name: sheet_name,
+            visibility,
+            ..PLAIN_SHEET
+        };
+        workbook = workbook.start_sheet(&sheet).unwrap().finish().unwrap();
+    }
+    let parts = WorkbookParts {
+        date_system: DateSystem::From1904,
+        names: &names,
+        linked_workbooks: &links,
+        recalculates_on_open: true,
+    };
+    let read = open(workbook.finish(&parts).unwrap());
+
+    let listed: Vec<_> = read
+        .sheets()
+        .iter()
+        .map(|sheet| (sheet.name.as_str(), sheet.visibility))
+        .collect();
+    assert_eq!(listed, sheets);
+    assert_eq!(read.date_system(), DateSystem::From1904);
+    assert_eq!(read.names(), names);
+    assert_eq!(read.linked_workbooks(), links.map(Some));
+    assert_eq!(read.problems().count(), 0);
+}
+
+fn column(name: &str, total: Option<ColumnTotal>) -> TableColumn {
+    TableColumn {
+        name: name.to_owned(),
+        calculated: None,
+        total,
+    }
+}
+
+/// The declaration is taken from the cells, because Excel refuses the workbook where a table says
+/// something else.
+#[test]
+fn a_table_says_of_its_totals_row_what_the_cells_hold() {
+    let own_formula = |text: &str, is_array| {
+        Some(ColumnTotal::Formula(ColumnFormula {
+            text: text.to_owned(),
+            is_array,
+        }))
+    };
+    let two = WrittenValue::Number(2.0);
+    let total = |text| Some(WrittenFormula::Normal(text));
+    let area = parse_area(b"A3").unwrap();
+    let array = Some(WrittenFormula::Array { area, text: "X" });
+    let cases = [
+        (None, WrittenValue::Blank, None),
+        (
+            None,
+            WrittenValue::TypedText("Total\n"),
+            Some(ColumnTotal::Label("Total\n".to_owned())),
+        ),
+        (None, two, Some(ColumnTotal::Function(TotalFunction::Sum))),
+        (
+            total("SUBTOTAL(101,Sales[Net '[EUR']])"),
+            two,
+            Some(ColumnTotal::Function(TotalFunction::Average)),
+        ),
+        (
+            total("SUBTOTAL(101,Sales[Other])"),
+            two,
+            own_formula("SUBTOTAL(101,Sales[Other])", false),
+        ),
+        (total("1&\"<\""), two, own_formula("1&\"<\"", false)),
+        (array, two, own_formula("X", true)),
+    ];
+
+    for (written_formula, value, expected) in cases {
+        let table = Table {
+            sheet: 0,
+            name: "Sales".to_owned(),
+            area: parse_area(b"A1:A3").unwrap(),
+            has_header_row: true,
+            has_totals_row: true,
+            columns: vec![column(
+                "Net [EUR]",
+                Some(ColumnTotal::Function(TotalFunction::Max)),
+            )],
+        };
+        let sheet = NewSheet {
+            tables: std::slice::from_ref(&table),
+            ..PLAIN_SHEET
+        };
+        let cells = [
+            cell("A1", WrittenValue::TypedText("Net [EUR]")),
+            cell("A2", two),
+            WrittenCell {
+                formula: written_formula,
+                ..cell("A3", value)
+            },
+        ];
+
+        let read = open(write_sheet(&sheet, &cells).unwrap());
+
+        let expected_table = Table {
+            columns: vec![column("Net [EUR]", expected)],
+            ..table
+        };
+        assert_eq!(read.tables(), [expected_table]);
+    }
+}
+
+#[test]
+fn a_table_needs_its_column_names_in_the_cells() {
+    let calculated = Some(ColumnFormula {
+        text: "A2*2".to_owned(),
+        is_array: false,
+    });
+    let table = Table {
+        sheet: 0,
+        name: "Sales".to_owned(),
+        area: parse_area(b"A1:B2").unwrap(),
+        has_header_row: true,
+        has_totals_row: false,
+        columns: vec![
+            column("a\nb\tc \"<", None),
+            TableColumn {
+                calculated,
+                ..column("_x000A_", None)
+            },
+        ],
+    };
+    let sheet = NewSheet {
+        tables: std::slice::from_ref(&table),
+        ..PLAIN_SHEET
+    };
+    let first = cell("A1", WrittenValue::TypedText("a\nb\tc \"<"));
+    let second = cell("B1", WrittenValue::TypedText("_x000A_"));
+
+    let file = write_sheet(&sheet, &[first, second]).unwrap();
+    assert!(part(&file, "xl/tables/table1.xml").contains("name=\"a_x000A_b_x0009_c &quot;&lt;\""));
+    assert_eq!(open(file).tables(), std::slice::from_ref(&table));
+
+    let other = cell("B1", WrittenValue::TypedText("Other"));
+    let number = cell("B1", WrittenValue::Number(1.0));
+    for cells in [&[first][..], &[first, other], &[first, number]] {
+        let fault = write_sheet(&sheet, cells).unwrap_err();
+        assert_eq!(fault.kind(), ErrorKind::Sheet(SheetFault::Table));
+    }
+}
+
+#[test]
+fn a_spill_brings_the_part_by_which_excel_knows_it() {
+    let area = parse_area(b"A1:A2").unwrap();
+    let spill = WrittenCell {
+        formula: Some(WrittenFormula::Spilling {
+            area,
+            text: "_xlfn.SEQUENCE(2)",
+        }),
+        ..cell("A1", WrittenValue::Number(1.0))
+    };
+    let has_metadata = |cells: &[WrittenCell<'_>]| {
+        let file = write_sheet(&PLAIN_SHEET, cells).unwrap();
+        let package = PackageReader::open(Cursor::new(file), &Limits::default()).unwrap();
+        let mut names = package.part_names();
+        names.any(|name| name == "xl/metadata.xml")
+    };
+
+    assert!(has_metadata(&[
+        spill,
+        cell("A2", WrittenValue::Number(2.0))
+    ]));
+    assert!(!has_metadata(&[cell("A2", WrittenValue::Number(2.0))]));
+}

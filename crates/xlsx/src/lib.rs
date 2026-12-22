@@ -32,6 +32,7 @@ mod tests;
 mod workbook;
 #[cfg(test)]
 mod workbook_tests;
+mod workbook_writer;
 mod xml;
 mod zip;
 
@@ -64,6 +65,9 @@ pub use sheet::FormulaKind;
 pub use sheet::FormulaText;
 pub use sheet::PlacedBlock;
 pub use sheet::SheetReader;
+pub use sheet::WrittenCell;
+pub use sheet::WrittenFormula;
+pub use sheet::WrittenValue;
 pub use skipped::Skipped;
 pub use skipped::SkippedEffect;
 pub use tables::ColumnFormula;
@@ -75,6 +79,10 @@ pub use workbook::PartSheetReader;
 pub use workbook::Sheet;
 pub use workbook::Visibility;
 pub use workbook::WorkbookReader;
+pub use workbook_writer::NewSheet;
+pub use workbook_writer::SheetWriter;
+pub use workbook_writer::WorkbookParts;
+pub use workbook_writer::WorkbookWriter;
 pub use xml::reader::Token;
 pub use xml::reader::XmlReader;
 pub use xml::tag::Attribute;

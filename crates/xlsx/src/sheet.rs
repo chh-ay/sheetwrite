@@ -1,12 +1,5 @@
 mod filled_columns;
 mod tiles;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the writer and changes inside a file are built on it next"
-    )
-)]
 mod written_cell;
 
 use std::fmt;
@@ -17,6 +10,11 @@ use sheetwrite_document::BlockSize;
 use self::filled_columns::FilledColumns;
 pub use self::tiles::PlacedBlock;
 use self::tiles::{Formula, Tiles, Value};
+pub(crate) use self::written_cell::write_cell;
+pub(crate) use self::written_cell::write_value;
+pub use self::written_cell::WrittenCell;
+pub use self::written_cell::WrittenFormula;
+pub use self::written_cell::WrittenValue;
 use crate::address::{parse_area, parse_cell};
 use crate::date_system::DateSystem;
 use crate::date_text::parse_date;
