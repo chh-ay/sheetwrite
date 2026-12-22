@@ -102,7 +102,8 @@ enum Phase {
 #[derive(Clone, Copy)]
 struct CellTag {
     at: CellPos,
-    style: u32,
+    /// `None` when the cell doesn't say.
+    style: Option<u32>,
     kind: CellType,
     is_marked: bool,
     /// Its value is not in the cell but in a part of its own (`vm`). 0 for a usual cell.
@@ -241,7 +242,7 @@ impl<'a, I: Input> SheetReader<'a, I> {
                 let (row, settings) = parsed.map_err(|fault| self.xml.locate(fault))?;
                 settings.add_to(&mut self.rows);
 
-                self.read_row(row, formulas)
+                self.read_row(row, settings.style, formulas)
             }
             Token::Start(tag) => {
                 self.skipped.add_unknown_element("sheet", tag.local_name());
@@ -287,7 +288,12 @@ impl<'a, I: Input> SheetReader<'a, I> {
         Ok(())
     }
 
-    fn read_row(&mut self, row: Row, formulas: &mut impl FormulaText) -> Result<()> {
+    fn read_row(
+        &mut self,
+        row: Row,
+        row_style: Option<u32>,
+        formulas: &mut impl FormulaText,
+    ) -> Result<()> {
         self.next_row = row.index() + 1;
 
         let mut next_column = 0;
@@ -297,7 +303,9 @@ impl<'a, I: Input> SheetReader<'a, I> {
                     let cell = CellTag::parse(tag, row, next_column)
                         .map_err(|fault| self.xml.locate(fault))?;
                     next_column = cell.at.col.index() + 1;
-                    self.read_cell(cell, formulas)?;
+                    let style = cell.style.or(row_style);
+                    let shown = style.unwrap_or_else(|| self.column_style(cell.at.col.index()));
+                    self.read_cell(cell, shown, formulas)?;
                 }
                 Token::Start(tag) => {
                     self.skipped.add_unknown_element("row", tag.local_name());
@@ -309,7 +317,18 @@ impl<'a, I: Input> SheetReader<'a, I> {
         }
     }
 
-    fn read_cell(&mut self, cell: CellTag, formulas: &mut impl FormulaText) -> Result<()> {
+    fn column_style(&self, column: u32) -> u32 {
+        let mut runs = self.columns.iter().rev();
+        let holder = runs.find(|run| (run.columns.first()..=run.columns.last()).contains(&column));
+        holder.map_or(0, |run| run.style)
+    }
+
+    fn read_cell(
+        &mut self,
+        cell: CellTag,
+        style: u32,
+        formulas: &mut impl FormulaText,
+    ) -> Result<()> {
         self.value.clear();
         self.formula.clear();
         let mut formula = None;
@@ -337,7 +356,7 @@ impl<'a, I: Input> SheetReader<'a, I> {
             }
         }
 
-        self.keep_cell(cell, formula, formulas)
+        self.keep_cell(cell, style, formula, formulas)
     }
 
     fn report_rich(&mut self, rich: Rich, at: CellPos) {
@@ -353,10 +372,11 @@ impl<'a, I: Input> SheetReader<'a, I> {
     fn keep_cell(
         &mut self,
         cell: CellTag,
+        style: u32,
         tag: Option<FormulaTag>,
         formulas: &mut impl FormulaText,
     ) -> Result<()> {
-        if cell.style >= self.shared.cell_format_count {
+        if style >= self.shared.cell_format_count {
             return Err(self.xml.locate(SheetFault::Style));
         }
 
@@ -371,7 +391,7 @@ impl<'a, I: Input> SheetReader<'a, I> {
         // The file has a value here too, but it belongs to the formula that fills the area.
         let is_filled = formula.is_none() && self.filled.contains(cell.at);
         if is_filled {
-            return self.tiles.set(cell.at, cell.style, Value::Blank, None);
+            return self.tiles.set(cell.at, style, Value::Blank, None);
         }
 
         let rich_error = self.shared.rich_errors.get(cell.rich_value).filter(|_| {
@@ -398,11 +418,11 @@ impl<'a, I: Input> SheetReader<'a, I> {
                 .map_err(|fault| self.xml.locate(fault))?,
         };
         let Some(kind) = formula else {
-            let is_plain_blank = cell.style == 0 && matches!(value, Value::Blank);
+            let is_plain_blank = style == 0 && matches!(value, Value::Blank);
             return if is_plain_blank {
                 Ok(())
             } else {
-                self.tiles.set(cell.at, cell.style, value, None)
+                self.tiles.set(cell.at, style, value, None)
             };
         };
 
@@ -425,7 +445,7 @@ impl<'a, I: Input> SheetReader<'a, I> {
             held_spill: area.and_then(size_of),
         };
 
-        self.tiles.set(cell.at, cell.style, value, Some(kept))
+        self.tiles.set(cell.at, style, value, Some(kept))
     }
 }
 
@@ -464,7 +484,7 @@ impl CellTag {
     fn parse(tag: StartTag<'_>, row: Row, next_column: u32) -> Result<Self, SheetFault> {
         let mut written_at = None;
         let mut cell_type = CellType::Number;
-        let mut style = 0;
+        let mut style = None;
         let mut is_marked = false;
         let mut rich_value = 0;
 
@@ -472,7 +492,7 @@ impl CellTag {
             let value = attribute.value.bytes();
             match attribute.name {
                 b"r" => written_at = Some(parse_cell(value).ok_or(SheetFault::Address)?),
-                b"s" => style = parse_index(value).ok_or(SheetFault::Style)?,
+                b"s" => style = Some(parse_index(value).ok_or(SheetFault::Style)?),
                 b"t" => cell_type = CellType::parse(value),
                 b"cm" => is_marked = parse_index(value).is_some_and(|index| index > 0),
                 b"vm" => rich_value = parse_index(value).unwrap_or(0),

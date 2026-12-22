@@ -1,6 +1,6 @@
 import { CheckedSnapshot } from "./snapshot-check.js";
 import { SheetwriteStore } from "./store.js";
-import type { CellBlock, WorkbookSnapshot } from "./types/document.js";
+import type { CellBlock, SheetSnapshot, WorkbookSnapshot } from "./types/document.js";
 import type { SnapshotCells } from "./xlsx-cells.js";
 
 /**
@@ -13,8 +13,22 @@ export function snapshotCells(snapshot: WorkbookSnapshot, cells: SnapshotCells):
   const checked = new CheckedSnapshot({ ...snapshot, workbook }, 0, cells);
   const store = SheetwriteStore.fromSnapshot(checked, { storage: "paged" });
   try {
-    return store.exportSnapshot().sheets.map((sheet) => sheet.cells);
+    const { sheets } = store.exportSnapshot();
+    // Circular formulas, and those that read one, only have the results that the file saved.
+    if (store.circularReferences().length > 0) save_results(store, sheets);
+    return sheets.map((sheet) => sheet.cells);
   } finally {
     store.dispose();
+  }
+}
+
+function save_results(store: SheetwriteStore, sheets: readonly SheetSnapshot[]): void {
+  for (const sheet of sheets) {
+    for (const cell of sheet.cells.flatMap((block) => block.cells)) {
+      if (cell.value.kind !== "formula") continue;
+      const at = { sheet: sheet.id, row: cell.rowOffset, col: cell.colOffset };
+      const { resolved } = store.getCell(at);
+      if (typeof resolved === "number") cell.saved = { kind: "literal", value: resolved };
+    }
   }
 }

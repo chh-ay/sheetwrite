@@ -5,7 +5,7 @@ use std::ops::Range;
 use sheetwrite_base::Area;
 
 use super::{Cells, PlacedCells, SheetLoad};
-use crate::cells::{SourceCell, StyledCell};
+use crate::cells::StyledCell;
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::types::{CellKey, KIND_EMPTY};
 
@@ -26,13 +26,6 @@ fn rows_and_columns(area: Area) -> [Range<usize>; 2] {
 }
 
 impl PlacedCells {
-    fn clear(&mut self, area: Area) {
-        let places: Vec<_> = self.places(area).map(|(place, _)| place).collect();
-        for place in places {
-            self.cells[place] = StyledCell::EMPTY;
-        }
-    }
-
     /// The place of each cell of `area` in `cells`, with its row and column on the sheet.
     fn places(&self, area: Area) -> impl Iterator<Item = (usize, Place)> {
         let [rows, columns] = rows_and_columns(area);
@@ -87,23 +80,6 @@ impl SheetLoad<PlacedCells> {
                     (kind != KIND_EMPTY).then(|| (key((row, column)), cell))
                 });
                 found.collect()
-            }
-        }
-    }
-
-    /// Leaves the cells of `area` without value and format.
-    pub(crate) fn clear(&mut self, area: Area) {
-        let places = self.places(area);
-        match &mut self.cells {
-            Cells::Staged(blocks) => {
-                for block in blocks {
-                    block.clear(area);
-                }
-            }
-            Cells::Paged(cells) => {
-                for (row, column) in places {
-                    cells.write_cell(row, column, SourceCell::new(KIND_EMPTY, 0, 0), None);
-                }
             }
         }
     }

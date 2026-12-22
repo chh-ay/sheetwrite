@@ -114,6 +114,24 @@ export function warnCellProblems(
   }
 }
 
+/** Reports the array formulas that Sheetwrite keeps as formulas that spill. */
+export function warnOldArrays(
+  cells: XlsxCells,
+  place: number,
+  sheet: string,
+  context: XlsxCodecContext,
+): void {
+  for (const { row, col } of cells.oldArrays(place)) {
+    emitWarning(context, {
+      code: "unsupported-feature",
+      message:
+        "Excel array formula (Ctrl+Shift+Enter) was read as a dynamic array that spills from its first cell",
+      sheet,
+      cell: cellA1(row, col),
+    });
+  }
+}
+
 /**
  * The style of each cell format of the file. A cell's style stands over its column's, so where some
  * column sets a number format or `bottom`, a format without them says so itself.
@@ -158,14 +176,14 @@ export function cellsForSnapshot(
     cells,
     sheets: targets,
     styles: whole_styles(sheets, cells.formatCount(), styles),
-    onProblem: (kind, detail) => {
+    onProblem: ({ kind, at, formula }) => {
       if (kind !== "formula") return;
-      const at = detail.lastIndexOf("!");
+      const mark = at.lastIndexOf("!");
       emitWarning(context, {
         code: "formula-loss",
-        message: "A formula was dropped because Excel refuses it; the cell keeps its saved value",
-        sheet: detail.slice(0, at),
-        cell: detail.slice(at + 1),
+        message: `Formula ${formula} can't be calculated here; the cell keeps its saved value`,
+        sheet: at.slice(0, mark),
+        cell: at.slice(mark + 1),
       });
     },
   };

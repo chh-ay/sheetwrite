@@ -17,7 +17,7 @@ import {
 import { OpcPackage, relationshipTypeMatches } from "./opc.js";
 import { isRetainedRelationship } from "./preservation.js";
 import { parseAutoFilter, rowMetaShownByFilter } from "./reader-autofilter.js";
-import { valueCells } from "./reader-cells.js";
+import { valueCells, warnOldArrays } from "./reader-cells.js";
 import { parseColumns } from "./reader-columns.js";
 import { parseComments } from "./reader-comments.js";
 import { parseHyperlinks } from "./reader-hyperlinks.js";
@@ -143,6 +143,7 @@ export function parseSheet(
   let max_row = Math.max(row_maximum, (size?.rows ?? 0) - 1);
   let max_col = (size?.columns ?? 0) - 1;
   const values_in = (area: CellRect) => valueCells(cells, place, area, styles);
+  warnOldArrays(cells, place, reference.name, context);
 
   const dimension = xmlAttribute(
     xmlChild(root, "dimension") ?? {

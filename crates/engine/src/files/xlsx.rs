@@ -30,6 +30,7 @@ pub use sheetwrite_xlsx::ProblemKind;
 use sheetwrite_xlsx::{DefinedName, RowSettings, Table, WorkbookReader};
 
 use self::date_shift::DateShift;
+use self::formulas::SheetTable;
 use self::linked_workbooks::LinkedWorkbooks;
 use self::reach::{widen, Reach};
 use self::sheet::LoadedSheet;
@@ -82,9 +83,13 @@ pub enum LoadProblem {
     LinkedValues(String),
     /// Formulas read cells so far down or right of this sheet that they get `#REF!`.
     FarReference(String),
-    /// A formula that the engine can't read or calculate, by its sheet and cell, such as `Data!B7`.
-    /// The cell has the saved result.
-    Formula(String),
+    /// A formula that the engine can't read or calculate. Its cell has the saved result, or the text
+    /// of the formula if the file has none.
+    Formula {
+        /// Its sheet and cell, such as `Data!B7`.
+        cell: String,
+        text: String,
+    },
 }
 
 /// A cell with a value and no formula, before any store has it.
@@ -142,8 +147,18 @@ impl LoadedWorkbook {
         let mut sheets = Vec::with_capacity(names.len());
         for (index, name) in names.into_iter().enumerate() {
             let mut sheet = LoadedSheet::new(name, options.cells_max);
+            let on_sheet = workbook
+                .tables()
+                .iter()
+                .filter(|table| table.sheet == index);
+            let sheet_tables: Vec<_> = on_sheet
+                .map(|table| SheetTable {
+                    name: table.name.clone(),
+                    area: table.area,
+                })
+                .collect();
             if let Some(mut reader) = workbook.sheet(index)? {
-                sheet.read_family(&mut reader, &links, &dates)?;
+                sheet.read_family(&mut reader, &links, &sheet_tables, &dates)?;
             }
 
             let tables = workbook.tables().iter();
@@ -189,6 +204,13 @@ impl LoadedWorkbook {
         shared.chain(of_sheets)
     }
 
+    /// The first cells of a sheet's array formulas entered with Ctrl+Shift+Enter that fill several
+    /// cells, as row and column.
+    #[must_use]
+    pub fn old_arrays(&self, sheet: usize) -> &[(u32, u32)] {
+        self.sheets.get(sheet).map_or(&[], LoadedSheet::old_arrays)
+    }
+
     /// How many cells of each sheet have a value, a formula or a format of their own.
     pub fn cell_counts(&self) -> impl Iterator<Item = usize> + '_ {
         self.sheets.iter().map(LoadedSheet::cell_count)
@@ -211,13 +233,6 @@ impl LoadedWorkbook {
     pub fn values_in(&self, sheet: usize, area: Area) -> Vec<FoundCell> {
         let sheets = self.sheets.get(sheet).into_iter();
         sheets.flat_map(|loaded| loaded.values_in(area)).collect()
-    }
-
-    /// Leaves an area of a sheet blank, for what draws its cells itself, such as a pivot table.
-    pub fn clear(&mut self, sheet: usize, area: Area) {
-        if let Some(loaded) = self.sheets.get_mut(sheet) {
-            loaded.clear(area);
-        }
     }
 
     /// The part of a sheet without its rows. Empty the second time, and without `keeps_markup`.
@@ -320,8 +335,11 @@ impl LoadedWorkbook {
                 let bound = formulas.bind(store, *handle, styles, &mut unreadable);
 
                 let name = &store.sheet_names[*handle];
-                let cells = unreadable.into_iter();
-                problems.extend(cells.map(|at| LoadProblem::Formula(spell_cell(name, at))));
+                let left_out = unreadable.into_iter();
+                problems.extend(left_out.map(|formula| LoadProblem::Formula {
+                    cell: spell_cell(name, formula.at),
+                    text: formula.text,
+                }));
                 (content, bound)
             })
             .unzip();

@@ -72,6 +72,16 @@ export interface XlsxCellProblem {
 const ROW_NUMBERS = 6;
 const PROBLEM_NUMBERS = 5;
 const PLACE_NUMBERS = 4;
+const LOAD_PROBLEM_TEXTS = 3;
+
+/** Something of the file that a store couldn't take. */
+export interface XlsxLoadProblem {
+  readonly kind: string;
+  /** Its name, or the sheet and cell of a formula, such as `Data!B7`. */
+  readonly at: string;
+  /** The text of a formula, else empty. */
+  readonly formula: string;
+}
 
 /**
  * The cells of an XLSX file, read by the engine and not in a store yet. They lie in the engine's
@@ -193,6 +203,15 @@ export class XlsxCells {
     }
   }
 
+  /** The array formulas entered with Ctrl+Shift+Enter that fill several cells. */
+  oldArrays(sheet: number): { readonly row: number; readonly col: number }[] {
+    const numbers = this.#open.oldArrays(sheet);
+    return Array.from({ length: numbers.length / 2 }, (_, index) => ({
+      row: numbers[2 * index]!,
+      col: numbers[2 * index + 1]!,
+    }));
+  }
+
   problems(): XlsxCellProblem[] {
     const numbers = this.#open.problems();
     return Array.from({ length: numbers.length / PROBLEM_NUMBERS }, (_, index) => {
@@ -209,14 +228,13 @@ export class XlsxCells {
 
   /**
    * Gives the cells to `store`, an object of the same engine. `handles` has the store's sheet for
-   * each sheet of the file, or `undefined` to leave it out. Returns what the store couldn't take,
-   * as pairs of a kind and a name or cell.
+   * each sheet of the file, or `undefined` to leave it out. Returns what the store couldn't take.
    */
   fill(
     store: CellStore,
     handles: readonly (number | undefined)[],
     styles: Uint32Array,
-  ): [kind: string, detail: string][] {
+  ): XlsxLoadProblem[] {
     const file = this.#open;
     // `fill` takes the file, also when it fails.
     this.#file = undefined;
@@ -226,10 +244,10 @@ export class XlsxCells {
         Uint32Array.from(handles, (handle) => handle ?? NONE),
         styles,
       );
-      return Array.from({ length: problems.length / 2 }, (_, index) => [
-        problems[2 * index]!,
-        problems[2 * index + 1]!,
-      ]);
+      return Array.from({ length: problems.length / LOAD_PROBLEM_TEXTS }, (_, index) => {
+        const [kind = "", at = "", formula = ""] = problems.slice(index * LOAD_PROBLEM_TEXTS);
+        return { kind, at, formula };
+      });
     } finally {
       this.#release();
     }
@@ -265,5 +283,5 @@ export interface SnapshotCells {
   /** The whole style of each cell format of the file. */
   readonly styles: readonly (CellStyle | undefined)[];
   /** Hears what the store couldn't take. */
-  readonly onProblem: (kind: string, detail: string) => void;
+  readonly onProblem: (problem: XlsxLoadProblem) => void;
 }

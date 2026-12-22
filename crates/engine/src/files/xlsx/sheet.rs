@@ -4,7 +4,7 @@ use sheetwrite_document::{BlockCell, BlockFormula};
 use sheetwrite_xlsx::{Input, PlacedBlock, Problem, RowSettings, SheetReader, Table};
 
 use super::date_shift::DateShift;
-use super::formulas::{FormulaReader, SheetFormulas};
+use super::formulas::{FormulaReader, SheetFormulas, SheetTable};
 use super::hidden_rows::HiddenRows;
 use super::linked_workbooks::LinkedWorkbooks;
 use super::sheet_size::SheetSize;
@@ -28,6 +28,8 @@ pub(super) struct LoadedSheet {
     markup: Vec<u8>,
     problems: Vec<Problem>,
     column_formats: ColumnFormats,
+    /// Array formulas entered with Ctrl+Shift+Enter that fill several cells.
+    old_arrays: Vec<CellKey>,
 }
 
 /// Each column with each cell format that its cells have.
@@ -76,6 +78,7 @@ impl LoadedSheet {
             markup: Vec::new(),
             problems: Vec::new(),
             column_formats: ColumnFormats::default(),
+            old_arrays: Vec::new(),
         }
     }
 
@@ -85,11 +88,18 @@ impl LoadedSheet {
         &mut self,
         reader: &mut SheetReader<'_, impl Input>,
         links: &LinkedWorkbooks,
+        tables: &[SheetTable],
         dates: &DateShift,
     ) -> Result<(), ImportError> {
-        while let Some(placed) =
-            reader.next_block(&mut FormulaReader::new(&mut self.formulas, links))?
-        {
+        loop {
+            let mut formula_reader = FormulaReader {
+                formulas: &mut self.formulas,
+                links,
+                tables,
+            };
+            let Some(placed) = reader.next_block(&mut formula_reader)? else {
+                break;
+            };
             let cells = self.convert(&placed, dates);
             self.load
                 .place(cells)
@@ -111,6 +121,10 @@ impl LoadedSheet {
 
     pub(super) fn problems(&self) -> &[Problem] {
         &self.problems
+    }
+
+    pub(super) fn old_arrays(&self) -> &[CellKey] {
+        &self.old_arrays
     }
 
     /// How many cells have a value, a formula or a format of their own.
@@ -146,11 +160,6 @@ impl LoadedSheet {
                 },
             })
             .collect()
-    }
-
-    pub(super) fn clear(&mut self, area: Area) {
-        self.load.clear(area);
-        self.formulas.clear(area);
     }
 
     pub(super) fn take_markup(&mut self) -> Vec<u8> {
@@ -258,6 +267,11 @@ impl LoadedSheet {
 
         self.room.reach(at.0, at.1);
         if let Some(filled) = formula.held_spill() {
+            let is_one_cell = filled.rows.get() == 1 && filled.columns.get() == 1;
+            if !is_one_cell && self.formulas.is_old_array(at) {
+                self.old_arrays.push(at);
+            }
+
             let last_row = at.0 + filled.rows.get() - 1;
             self.room.reach(last_row, at.1 + filled.columns.get() - 1);
         }

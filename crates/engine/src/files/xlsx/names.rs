@@ -97,7 +97,7 @@ fn insert(
     }
 
     let text = &*linked.text;
-    let spelled = formula_from_file(text, true);
+    let spelled = formula_from_file(text, true, "");
     store.insert_named_formula(
         shown,
         scope,

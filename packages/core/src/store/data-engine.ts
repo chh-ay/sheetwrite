@@ -5970,7 +5970,7 @@ export class StoreDataEngine {
 
     const problems = cells.fill(this.wasm, handles, style_ids);
     this.commit_engine_sources();
-    for (const [kind, detail] of problems) on_problem(kind, detail);
+    for (const problem of problems) on_problem(problem);
   }
 
   /** Gives the cells of a CSV file to `sheet`, which holds nothing and has at least its size. */

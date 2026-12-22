@@ -805,3 +805,32 @@ fn an_empty_formula_marks_a_cell_that_an_array_fills() {
 
     assert_eq!(cells, ["0,0 0 =X array marked fills 2x1 -> 1"]);
 }
+
+#[test]
+fn a_cell_without_a_format_takes_its_rows_or_else_its_columns() {
+    let sheet = "<cols><col min=\"1\" max=\"3\" style=\"1\"/></cols><sheetData>\
+         <row r=\"1\"><c r=\"A1\"><v>1</v></c><c r=\"B1\" s=\"0\"><v>1</v></c><c r=\"D1\"><v>1</v></c></row>\
+         <row r=\"2\" s=\"0\" customFormat=\"1\"><c r=\"A2\"><v>1</v></c></row></sheetData>";
+    let file = write_workbook(ONE_SHEET, "", sheet);
+    let mut workbook = WorkbookReader::open(Cursor::new(file), &Limits::default()).unwrap();
+    let mut reader = workbook.sheet(0).unwrap().unwrap();
+
+    let mut formats = Vec::new();
+    while let Some(placed) = reader.next_block(&mut Spelled).unwrap() {
+        let columns = placed.block.styles().unwrap().columns();
+        for (column, styles) in (placed.first.col.index()..).zip(columns) {
+            let rows = (placed.first.row.index()..).zip(styles);
+            formats.extend(rows.map(|(row, style)| ((row, column), *style)));
+        }
+    }
+
+    formats.sort_unstable();
+    let found = |at| {
+        formats
+            .iter()
+            .find(|(place, _)| *place == at)
+            .map(|(_, style)| *style)
+    };
+    let shown = [(0, 0), (0, 1), (0, 3), (1, 0)].map(|at| found(at).unwrap_or(0));
+    assert_eq!(shown, [1, 0, 0, 0]);
+}
