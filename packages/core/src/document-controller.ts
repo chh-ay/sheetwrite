@@ -7,6 +7,7 @@ import {
   markAtomicBatch,
   splitOversizedBlocks,
 } from "./atomic-batch.js";
+import { axisResize, type AxisResize, isResizeOperation } from "./axis-resize.js";
 import { readBlockArraysOnce } from "./block-ingress.js";
 import { chartTouchesSheet, cloneChartDefinition } from "./chart-definition.js";
 import { findDashboardItem } from "./dashboard.js";
@@ -33,7 +34,6 @@ import {
 import { SheetwriteError } from "./errors.js";
 import { type CapturedInverse, HistoryCells, type InversePart } from "./history-cells.js";
 import {
-  type AxisResize,
   type HistoryAction,
   type HistoryResourceStats,
   type HistoryStep,
@@ -332,7 +332,6 @@ export class DocumentController {
     }
 
     const recorded = grown.applied.length > 0 ? [...applied, ...grown.applied] : applied;
-    this.rebase_history_for(recorded);
     this.history.push(inverse, recorded, historyStepName(reason, applied), join);
 
     return outcome;
@@ -1329,14 +1328,14 @@ export class DocumentController {
       .sheets.flatMap(({ id }) => cells.cells(id, engine.sheetSpanFormulaCells(id)));
   }
 
-  // A deleted anchor falls back inside the sheet as it stood right after its own edit.
+  /** Moves the steps past the row and column edits a peer made; a deleted anchor falls back inside the sheet as it stood after its own edit. */
   private rebase_history_for(
     patches: readonly DocumentOp[],
     defer?: (edit: AxisResize, extent: number) => void,
   ): void {
     const extents = new Map<SheetId, { row: number; col: number }>();
     for (const patch of patches) {
-      const edit = axis_resize(patch);
+      const edit = isResizeOperation(patch) ? axisResize(patch) : null;
       if (!edit) continue;
 
       let extent = extents.get(edit.sheet);
@@ -1349,7 +1348,7 @@ export class DocumentController {
     }
 
     for (const patch of patches) {
-      const edit = axis_resize(patch);
+      const edit = isResizeOperation(patch) ? axisResize(patch) : null;
       const extent = edit && extents.get(edit.sheet);
       if (!edit || !extent) continue;
 
@@ -1376,7 +1375,6 @@ export class DocumentController {
       this.applying_history = false;
     }
     if (outcome.status !== "applied") return outcome;
-    this.rebase_history_for(outcome.transaction.patches);
     this.options.onHistoryApplied(outcome.transaction.patches, {
       direction: reason,
       name: step.name,
@@ -1511,21 +1509,6 @@ function exceeds_transaction_limit(issue: MutationIssue): boolean {
       issue.resource === "encoded-bytes" ||
       issue.resource === "batch-versions")
   );
-}
-
-function axis_resize(patch: DocumentOp): AxisResize | null {
-  switch (patch.op) {
-    case "addRows":
-      return { sheet: patch.sheet, axis: "row", at: patch.at, delta: patch.count };
-    case "removeRows":
-      return { sheet: patch.sheet, axis: "row", at: patch.at, delta: -patch.count };
-    case "addColumns":
-      return { sheet: patch.sheet, axis: "col", at: patch.at, delta: patch.columns.length };
-    case "removeColumns":
-      return { sheet: patch.sheet, axis: "col", at: patch.at, delta: -patch.count };
-    default:
-      return null;
-  }
 }
 
 function previous_column_patch(column: Column, changed: Partial<Column>): Partial<Column> {
