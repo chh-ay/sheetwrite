@@ -78,14 +78,40 @@ impl Axis {
     }
 }
 
+/// The last number that a [`Row`] or a [`Col`] can have.
+pub(crate) const LAST_LINE: u32 = u32::MAX - 1;
+
 /// Neighbouring rows or neighbouring columns; the last one belongs to it.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct Span {
-    pub first: u32,
-    pub last: u32,
+    pub(crate) first: u32,
+    pub(crate) last: u32,
 }
 
 impl Span {
+    /// `None` when `last` comes before `first` or is no row or column.
+    #[inline]
+    #[must_use]
+    pub const fn new(first: u32, last: u32) -> Option<Self> {
+        if first <= last && last <= LAST_LINE {
+            Some(Self { first, last })
+        } else {
+            None
+        }
+    }
+
+    #[inline]
+    #[must_use]
+    pub const fn first(self) -> u32 {
+        self.first
+    }
+
+    #[inline]
+    #[must_use]
+    pub const fn last(self) -> u32 {
+        self.last
+    }
+
     pub(crate) const fn covers(self, other: Self) -> bool {
         self.first <= other.first && other.last <= self.last
     }

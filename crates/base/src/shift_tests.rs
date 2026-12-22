@@ -1,6 +1,5 @@
-use crate::area::{Area, Axis, CellPos, Col, Row, Span};
-use crate::shift::{Carried, Cut, LineShift, Lines, Shift};
-use std::num::NonZeroU32;
+use crate::area::{Area, Axis, CellPos, Col, Row, Span, LAST_LINE};
+use crate::shift::{Carried, Cut, LineMove, LineShift, Lines, Shift};
 
 const SIZE: u32 = 6;
 
@@ -12,11 +11,11 @@ fn cell(row: u32, column: u32) -> CellPos {
 }
 
 fn lines(axis: Axis, first: u32, count: u32) -> Lines {
-    Lines {
-        axis,
-        first,
-        count: NonZeroU32::new(count).unwrap(),
-    }
+    Lines::new(axis, first, count).unwrap()
+}
+
+fn moved(axis: Axis, (first, count, to): (u32, u32, u32)) -> LineMove {
+    LineMove::new(lines(axis, first, count), to).unwrap()
 }
 
 fn areas(size: u32) -> impl Iterator<Item = Area> {
@@ -44,21 +43,22 @@ fn on_line(at: CellPos, axis: Axis, line: u32) -> CellPos {
 /// Where one line goes, worked out from what each edit means.
 fn line_after(shift: LineShift, line: u32) -> Option<u32> {
     match shift {
-        LineShift::Insert(lines) if line >= lines.first => Some(line + lines.count.get()),
-        LineShift::Remove(lines) if line >= lines.first => {
-            let left = line - lines.first;
-            (left >= lines.count.get()).then(|| line - lines.count.get())
+        LineShift::Insert(lines) if line >= lines.first() => Some(line + lines.count()),
+        LineShift::Remove(lines) if line >= lines.first() => {
+            let left = line - lines.first();
+            (left >= lines.count()).then(|| line - lines.count())
         }
         LineShift::Insert(_) | LineShift::Remove(_) => Some(line),
-        LineShift::Move { lines, to } => {
-            let block = lines.first..lines.first + lines.count.get();
+        LineShift::Move(moved) => {
+            let lines = moved.lines();
+            let block = lines.first()..lines.first() + lines.count();
             let others = (0..4 * SIZE).filter(|other| !block.contains(other));
             let mut order: Vec<u32> = others.collect();
-            let place = usize::try_from(to).unwrap();
+            let place = usize::try_from(moved.landing().first()).unwrap();
             order.splice(place..place, block);
             (0..)
                 .zip(order)
-                .find_map(|(index, moved)| (moved == line).then_some(index))
+                .find_map(|(index, now_here)| (now_here == line).then_some(index))
         }
     }
 }
@@ -70,24 +70,24 @@ fn cell_after(shift: Shift, at: CellPos) -> Option<CellPos> {
         line_after(shift, at.along(axis)).map(|line| on_line(at, axis, line))
     };
     match shift {
-        Shift::Lines(moved) => carried(moved),
+        Shift::Lines(edit) => carried(edit),
         Shift::Part {
-            shift: moved,
+            shift: edit,
             across,
         } => {
-            let beside = at.along(moved.axis().other());
+            let beside = at.along(edit.axis().other());
             if (across.first..=across.last).contains(&beside) {
-                carried(moved)
+                carried(edit)
             } else {
                 Some(at)
             }
         }
         Shift::Cut(cut) => {
-            if cut.from.contains(at) {
-                let (row, col) = (cut.from.first().row.index(), cut.from.first().col.index());
+            let (from, to) = (cut.source(), cut.target().first());
+            if from.contains(at) {
                 return Some(cell(
-                    at.row.index() - row + cut.to.row.index(),
-                    at.col.index() - col + cut.to.col.index(),
+                    at.row.index() - from.first().row.index() + to.row.index(),
+                    at.col.index() - from.first().col.index() + to.col.index(),
                 ));
             }
             (!cut.target().contains(at)).then_some(at)
@@ -111,13 +111,13 @@ fn added_inside(shift: Shift, area: Area) -> Vec<CellPos> {
     else {
         return Vec::new();
     };
-    let axis = added.axis;
-    if area.span(axis).first == added.first {
+    let axis = added.axis();
+    if area.span(axis).first == added.first() {
         return Vec::new();
     }
     let new_lines = added.span();
     cells(area)
-        .filter(|&at| at.along(axis) == added.first && cell_after(shift, at) != Some(at))
+        .filter(|&at| at.along(axis) == added.first() && cell_after(shift, at) != Some(at))
         .flat_map(|at| (new_lines.first..=new_lines.last).map(move |line| on_line(at, axis, line)))
         .collect()
 }
@@ -135,10 +135,7 @@ fn pieces_cover_exactly_the_cells_that_are_left() {
 #[test]
 fn a_cut_takes_its_part_of_an_area_along() {
     let area = |first, last| Area::new(first, last);
-    let cut = Shift::Cut(Cut {
-        from: area(cell(2, 2), cell(3, 3)),
-        to: cell(8, 5),
-    });
+    let cut = Shift::Cut(Cut::new(area(cell(2, 2), cell(3, 3)), cell(8, 5)).unwrap());
     assert_eq!(
         cut.pieces(area(cell(2, 2), cell(5, 3))),
         [area(cell(4, 2), cell(5, 3)), area(cell(8, 5), cell(9, 6))],
@@ -149,15 +146,10 @@ fn a_cut_takes_its_part_of_an_area_along() {
 #[test]
 fn rows_that_leave_an_area_tear_it() {
     let area = Area::new(cell(2, 2), cell(5, 3));
-    let moved = |first, count, to| {
-        Shift::Lines(LineShift::Move {
-            lines: lines(Axis::Row, first, count),
-            to,
-        })
-    };
-    assert_eq!(moved(2, 2, 8).pieces(area).len(), 2);
-    assert_eq!(moved(2, 2, 4).pieces(area), [area]);
-    assert_eq!(moved(7, 2, 3).pieces(area).len(), 2);
+    let pieces = |rows| Shift::Lines(LineShift::Move(moved(Axis::Row, rows))).pieces(area);
+    assert_eq!(pieces((2, 2, 8)).len(), 2);
+    assert_eq!(pieces((2, 2, 4)), [area]);
+    assert_eq!(pieces((7, 2, 3)).len(), 2);
 }
 
 fn bounds(mut places: impl Iterator<Item = CellPos>) -> Option<Area> {
@@ -177,11 +169,11 @@ fn bounds(mut places: impl Iterator<Item = CellPos>) -> Option<Area> {
     }))
 }
 
-fn moves() -> impl Iterator<Item = (Lines, u32)> {
+fn moves() -> impl Iterator<Item = LineMove> {
     let cases = [(0, 1, 4), (1, 2, 3), (3, 2, 0), (4, 1, 1), (2, 3, 1)];
     [Axis::Row, Axis::Column]
         .into_iter()
-        .flat_map(move |axis| cases.map(|(first, count, to)| (lines(axis, first, count), to)))
+        .flat_map(move |axis| cases.map(|case| moved(axis, case)))
 }
 
 fn shifts() -> Vec<Shift> {
@@ -194,14 +186,18 @@ fn shifts() -> Vec<Shift> {
     let parts = edits.iter().flat_map(|&shift| {
         [(0, 0), (1, 3), (2, 5), (0, 5)].map(|(first, last)| Shift::Part {
             shift,
-            across: Span { first, last },
+            across: Span::new(first, last).unwrap(),
         })
     });
-    let moved = moves().map(|(lines, to)| LineShift::Move { lines, to });
     let cuts = areas(3).flat_map(|from| {
-        [cell(0, 0), cell(1, 2), cell(3, 1), cell(4, 4)].map(|to| Shift::Cut(Cut { from, to }))
+        [cell(0, 0), cell(1, 2), cell(3, 1), cell(4, 4)]
+            .map(|to| Shift::Cut(Cut::new(from, to).unwrap()))
     });
-    let whole = edits.iter().copied().chain(moved).map(Shift::Lines);
+    let whole = edits
+        .iter()
+        .copied()
+        .chain(moves().map(LineShift::Move))
+        .map(Shift::Lines);
     whole.chain(parts).chain(cuts).collect()
 }
 
@@ -215,7 +211,7 @@ fn for_each_edit_and_area(check: impl Fn(Shift, Area)) {
 fn an_area_goes_where_its_cells_go() {
     for_each_edit_and_area(|shift, area| {
         // A range follows moved lines by Excel's rule, tested below.
-        if matches!(shift, Shift::Lines(LineShift::Move { .. })) {
+        if matches!(shift, Shift::Lines(LineShift::Move(_))) {
             return;
         }
         let places: Vec<_> = cells(area).map(|at| (at, cell_after(shift, at))).collect();
@@ -233,25 +229,25 @@ fn an_area_goes_where_its_cells_go() {
 
 /// Excel's Insert Cut Cells: an area inside the moved lines goes along, any
 /// other changes as if they were removed and inserted again.
-fn after_move(moved: Lines, to: u32, area: Area) -> Option<Area> {
-    let landing = Lines { first: to, ..moved };
-    if moved.span().covers(area.span(moved.axis)) {
-        let shift = Shift::Lines(LineShift::Move { lines: moved, to });
+fn after_move(moved: LineMove, area: Area) -> Option<Area> {
+    let lines = moved.lines();
+    if lines.span().covers(area.span(lines.axis())) {
+        let shift = Shift::Lines(LineShift::Move(moved));
         return bounds(cells(area).filter_map(|at| cell_after(shift, at)));
     }
-    let removal = Shift::Lines(LineShift::Remove(moved));
+    let removal = Shift::Lines(LineShift::Remove(lines));
     let closed = place(removal.carry(area), area)?;
-    let insertion = Shift::Lines(LineShift::Insert(landing));
+    let insertion = Shift::Lines(LineShift::Insert(moved.landing()));
     place(insertion.carry(closed), closed)
 }
 
 #[test]
 fn moved_lines_change_a_span_as_a_removal_and_an_insertion() {
-    for (moved, to) in moves() {
-        let shift = Shift::Lines(LineShift::Move { lines: moved, to });
+    for moved in moves() {
+        let shift = Shift::Lines(LineShift::Move(moved));
         for area in areas(SIZE) {
             let after = place(shift.carry(area), area);
-            assert_eq!(after, after_move(moved, to, area), "{shift:?} {area:?}");
+            assert_eq!(after, after_move(moved, area), "{shift:?} {area:?}");
         }
     }
 }
@@ -273,4 +269,59 @@ fn the_reversed_edit_brings_every_cell_back() {
                 assert_eq!(cell_after(shift.reversed(), after), Some(at), "{shift:?}");
             });
     }
+}
+
+#[test]
+fn lines_past_the_last_one_are_refused() {
+    let row = Axis::Row;
+    assert!(Lines::new(row, 0, 0).is_none());
+    assert!(Lines::new(row, LAST_LINE, 1).is_some());
+    assert!(Lines::new(row, LAST_LINE, 2).is_none());
+    assert!(Lines::new(row, u32::MAX, 1).is_none());
+    assert!(Lines::new(row, 0, u32::MAX).is_some());
+    assert!(Lines::new(row, 1, u32::MAX).is_none());
+
+    assert!(Span::new(0, LAST_LINE).is_some());
+    assert!(Span::new(0, u32::MAX).is_none());
+    assert!(Span::new(3, 2).is_none());
+
+    let two = lines(row, 0, 2);
+    assert!(LineMove::new(two, LAST_LINE - 1).is_some());
+    assert!(LineMove::new(two, LAST_LINE).is_none());
+
+    let block = Area::new(cell(0, 0), cell(1, 2));
+    assert!(Cut::new(block, cell(LAST_LINE - 1, LAST_LINE - 2)).is_some());
+    assert!(Cut::new(block, cell(LAST_LINE, 0)).is_none());
+    assert!(Cut::new(block, cell(0, LAST_LINE - 1)).is_none());
+}
+
+#[test]
+fn the_last_lines_there_can_be_move_and_come_back() {
+    let span = |first, last| Span::new(first, last).unwrap();
+    let last_two = span(LAST_LINE - 1, LAST_LINE);
+    let whole = span(0, LAST_LINE);
+
+    let to_the_end = LineShift::Move(moved(Axis::Row, (0, 2, LAST_LINE - 1)));
+    assert_eq!(to_the_end.carry(span(0, 1)), Some(last_two));
+    assert_eq!(to_the_end.reversed().carry(last_two), Some(span(0, 1)));
+    assert_eq!(
+        to_the_end.carry(last_two),
+        Some(span(LAST_LINE - 3, LAST_LINE - 2))
+    );
+
+    let insert = LineShift::Insert(lines(Axis::Row, 0, LAST_LINE - 1));
+    assert_eq!(insert.carry(span(0, 1)), Some(last_two));
+    assert_eq!(insert.reversed().carry(last_two), Some(span(0, 1)));
+
+    let everything = LineShift::Remove(lines(Axis::Row, 0, u32::MAX));
+    assert_eq!(everything.carry(whole), None);
+    let all_but_one = LineShift::Remove(lines(Axis::Row, 1, LAST_LINE));
+    assert_eq!(all_but_one.carry(whole), Some(span(0, 0)));
+
+    let block = Area::new(cell(0, 0), cell(1, 1));
+    let corner = cell(LAST_LINE - 1, LAST_LINE - 1);
+    let cut = Shift::Cut(Cut::new(block, corner).unwrap());
+    let landed = Area::new(corner, cell(LAST_LINE, LAST_LINE));
+    assert_eq!(cut.carry(block), Carried::At(landed));
+    assert_eq!(cut.reversed().carry(landed), Carried::At(block));
 }

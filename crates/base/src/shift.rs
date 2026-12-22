@@ -1,27 +1,28 @@
-use crate::area::{Area, Axis, CellPos, Span};
-use std::num::NonZeroU32;
+use crate::area::{Area, Axis, CellPos, Span, LAST_LINE};
 
-/// The last number that a row or a column can have.
-const LAST_LINE: u32 = u32::MAX - 1;
-
-/// Neighbouring rows, or neighbouring columns.
+/// One or more neighbouring rows, or neighbouring columns.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Lines {
-    pub axis: Axis,
-    pub first: u32,
-    pub count: NonZeroU32,
+    axis: Axis,
+    first: u32,
+    count: u32,
+}
+
+/// Lines that move to another place on their sheet.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct LineMove {
+    lines: Lines,
+    to: u32,
 }
 
 /// An edit that moves lines of cells.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum LineShift {
+    /// The sheet refuses an insert that it has no room for. What this moves
+    /// therefore stays far below the last number that a line can have.
     Insert(Lines),
     Remove(Lines),
-    /// `to` is where the first line is after the move.
-    Move {
-        lines: Lines,
-        to: u32,
-    },
+    Move(LineMove),
 }
 
 /// An edit that moves cells within one sheet.
@@ -41,8 +42,8 @@ pub enum Shift {
 /// sheet or on another one.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Cut {
-    pub from: Area,
-    pub to: CellPos,
+    from: Area,
+    to: CellPos,
 }
 
 /// Where an area is after an edit.
@@ -59,11 +60,39 @@ pub enum Carried {
 }
 
 impl Lines {
+    /// `None` for no lines, and for lines past the last one there can be.
+    #[must_use]
+    pub const fn new(axis: Axis, first: u32, count: u32) -> Option<Self> {
+        if count == 0 || first > LAST_LINE || count - 1 > LAST_LINE - first {
+            return None;
+        }
+        Some(Self { axis, first, count })
+    }
+
+    #[inline]
+    #[must_use]
+    pub const fn axis(self) -> Axis {
+        self.axis
+    }
+
+    #[inline]
+    #[must_use]
+    pub const fn first(self) -> u32 {
+        self.first
+    }
+
+    #[inline]
+    #[must_use]
+    pub const fn count(self) -> u32 {
+        self.count
+    }
+
+    #[inline]
     #[must_use]
     pub const fn span(self) -> Span {
         Span {
             first: self.first,
-            last: self.first.saturating_add(self.count.get() - 1),
+            last: self.first + (self.count - 1),
         }
     }
 
@@ -78,12 +107,11 @@ impl Lines {
         if line < self.first {
             return line;
         }
-        let moved = line.saturating_add(self.count.get());
-        if moved > LAST_LINE {
-            LAST_LINE
-        } else {
-            moved
-        }
+        debug_assert!(
+            line <= LAST_LINE - self.count,
+            "the sheet has room for the inserted lines"
+        );
+        line + self.count
     }
 
     const fn after_remove(self, span: Span) -> Option<Span> {
@@ -91,22 +119,72 @@ impl Lines {
         if removed.covers(span) {
             return None;
         }
-        let count = self.count.get();
         let first = if span.first < removed.first {
             span.first
         } else if span.first <= removed.last {
             removed.first
         } else {
-            span.first - count
+            span.first - self.count
         };
         let last = if span.last < removed.first {
             span.last
         } else if span.last <= removed.last {
             removed.first - 1
         } else {
-            span.last - count
+            span.last - self.count
         };
         Some(Span { first, last })
+    }
+}
+
+impl LineMove {
+    /// `to` is where the first line is after the move. `None` when the lines
+    /// don't fit there.
+    #[must_use]
+    pub const fn new(lines: Lines, to: u32) -> Option<Self> {
+        match Lines::new(lines.axis, to, lines.count) {
+            Some(_) => Some(Self { lines, to }),
+            None => None,
+        }
+    }
+
+    /// The lines before the move.
+    #[inline]
+    #[must_use]
+    pub const fn lines(self) -> Lines {
+        self.lines
+    }
+
+    /// The same lines after the move.
+    #[inline]
+    #[must_use]
+    pub const fn landing(self) -> Lines {
+        Lines {
+            first: self.to,
+            ..self.lines
+        }
+    }
+
+    const fn reversed(self) -> Self {
+        Self {
+            lines: self.landing(),
+            to: self.lines.first,
+        }
+    }
+
+    const fn carry(self, span: Span) -> Option<Span> {
+        let Self { lines, to } = self;
+        if lines.span().covers(span) {
+            return Some(Span {
+                first: span.first - lines.first + to,
+                last: span.last - lines.first + to,
+            });
+        }
+        // Excel's Insert Cut Cells: as if removed and inserted again.
+        match lines.after_remove(span) {
+            Some(closed) => Some(self.landing().after_insert(closed)),
+            None => None,
+        }
     }
 }
 
@@ -115,7 +193,8 @@ impl LineShift {
     #[must_use]
     pub const fn axis(self) -> Axis {
         match self {
-            Self::Insert(lines) | Self::Remove(lines) | Self::Move { lines, .. } => lines.axis,
+            Self::Insert(lines) | Self::Remove(lines) => lines.axis,
+            Self::Move(moved) => moved.lines.axis,
         }
     }
 
@@ -124,10 +203,7 @@ impl LineShift {
         match self {
             Self::Insert(lines) => Self::Remove(lines),
             Self::Remove(lines) => Self::Insert(lines),
-            Self::Move { lines, to } => Self::Move {
-                lines: Lines { first: to, ..lines },
-                to: lines.first,
-            },
+            Self::Move(moved) => Self::Move(moved.reversed()),
         }
     }
 
@@ -139,19 +215,7 @@ impl LineShift {
         match self {
             Self::Insert(lines) => Some(lines.after_insert(span)),
             Self::Remove(lines) => lines.after_remove(span),
-            Self::Move { lines, to } => {
-                if lines.span().covers(span) {
-                    return Some(Span {
-                        first: span.first - lines.first + to,
-                        last: span.last - lines.first + to,
-                    });
-                }
-                // Excel's Insert Cut Cells: as if removed and inserted again.
-                match lines.after_remove(span) {
-                    Some(closed) => Some(Lines { first: to, ..lines }.after_insert(closed)),
-                    None => None,
-                }
-            }
+            Self::Move(moved) => moved.carry(span),
         }
     }
 
@@ -171,7 +235,7 @@ impl LineShift {
     fn pieces(self, area: Area) -> Vec<Area> {
         let axis = self.axis();
         let span = area.span(axis);
-        let Self::Move { lines, to } = self else {
+        let Self::Move(moved) = self else {
             let carried = self.carry(span);
             return carried
                 .map(|after| area.with_span(axis, after))
@@ -179,17 +243,17 @@ impl LineShift {
                 .collect();
         };
 
-        let moved = span
-            .intersection(lines.span())
+        let landing = moved.landing();
+        let along = span
+            .intersection(moved.lines.span())
             .and_then(|inside| self.carry(inside));
-        let landing = Lines { first: to, ..lines };
-        let closed = lines.after_remove(span);
-        let above = closed.and_then(|rest| rest.before(to));
+        let closed = moved.lines.after_remove(span);
+        let above = closed.and_then(|rest| rest.before(landing.first));
         let below = closed
-            .and_then(|rest| rest.from(to))
+            .and_then(|rest| rest.from(landing.first))
             .map(|rest| landing.after_insert(rest));
         let mut pieces: Vec<Span> = Vec::with_capacity(3);
-        for piece in [above, moved, below].into_iter().flatten() {
+        for piece in [above, along, below].into_iter().flatten() {
             match pieces.last_mut() {
                 Some(last) if last.last + 1 == piece.first => last.last = piece.last,
                 _ => pieces.push(piece),
@@ -286,6 +350,24 @@ impl Shift {
 }
 
 impl Cut {
+    /// `None` when the cells don't fit at `to`.
+    #[must_use]
+    pub const fn new(from: Area, to: CellPos) -> Option<Self> {
+        let last = from.last();
+        let rows = last.row.index() - from.first().row.index();
+        let columns = last.col.index() - from.first().col.index();
+        if rows > LAST_LINE - to.row.index() || columns > LAST_LINE - to.col.index() {
+            return None;
+        }
+        Some(Self { from, to })
+    }
+
+    #[inline]
+    #[must_use]
+    pub const fn source(self) -> Area {
+        self.from
+    }
+
     #[must_use]
     pub const fn target(self) -> Area {
         self.moved(self.from)
