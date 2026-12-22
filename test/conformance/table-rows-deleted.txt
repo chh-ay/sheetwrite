@@ -1,0 +1,46 @@
+# Excel 16.0 build 20625: the table B4:C7, a header and three rows of data, after whole rows are
+# deleted. With totals it is B4:C8. Columns: totals row or not, rows deleted, the table after.
+no-totals 3:4 refused
+no-totals 3:5 refused
+no-totals 3:6 refused
+no-totals 3:7 gone
+no-totals 3:8 gone
+no-totals 4:4 refused
+no-totals 4:5 refused
+no-totals 4:6 refused
+no-totals 4:7 gone
+no-totals 4:8 gone
+no-totals 5:5 B4:C6
+no-totals 5:6 B4:C5
+no-totals 5:7 B4:C5
+no-totals 5:8 B4:C5
+no-totals 6:6 B4:C6
+no-totals 6:7 B4:C5
+no-totals 6:8 B4:C5
+no-totals 7:7 B4:C6
+no-totals 7:8 B4:C6
+totals 3:4 refused
+totals 3:5 refused
+totals 3:6 refused
+totals 3:7 refused
+totals 3:8 gone
+totals 4:4 refused
+totals 4:5 refused
+totals 4:6 refused
+totals 4:7 refused
+totals 4:8 gone
+totals 4:9 gone
+totals 5:5 B4:C7 totals
+totals 5:6 B4:C6 totals
+totals 5:7 B4:C6 totals
+totals 5:8 B4:C5
+totals 5:9 B4:C5
+totals 6:6 B4:C7 totals
+totals 6:7 B4:C6 totals
+totals 6:8 B4:C5
+totals 6:9 B4:C5
+totals 7:7 B4:C7 totals
+totals 7:8 B4:C6
+totals 7:9 B4:C6
+totals 8:8 B4:C7
+totals 8:9 B4:C7
