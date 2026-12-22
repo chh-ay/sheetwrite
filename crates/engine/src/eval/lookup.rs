@@ -169,6 +169,9 @@ fn compare(left_entry: Entry<'_>, right_entry: Entry<'_>) -> Ordering {
 trait SearchList {
     fn len(&self) -> usize;
 
+    /// The length as the formula writes it. Entries from `len` on are empty.
+    fn written_len(&self) -> usize;
+
     fn entry(&self, position: usize) -> Entry<'_>;
 
     /// Dense storage has a faster scan than an entry per position.
@@ -191,12 +194,14 @@ enum ListView<'a> {
         first: usize,
         step: usize,
         len: usize,
+        written_len: usize,
     },
     /// Entry `i` is `values[i * step]`.
     Values {
         values: &'a [Value],
         step: usize,
         len: usize,
+        written_len: usize,
     },
 }
 
@@ -204,6 +209,12 @@ impl SearchList for ListView<'_> {
     fn len(&self) -> usize {
         match self {
             Self::Storage { len: count, .. } | Self::Values { len: count, .. } => *count,
+        }
+    }
+
+    fn written_len(&self) -> usize {
+        match self {
+            Self::Storage { written_len, .. } | Self::Values { written_len, .. } => *written_len,
         }
     }
 
@@ -346,12 +357,39 @@ enum LookupArg {
         range: StorageRange,
         /// The pass state of a range several formulas read.
         shared: Option<(usize, usize)>,
+        written: WrittenShape,
     },
     Values {
         rows: usize,
         columns: usize,
         values: Vec<Value>,
+        written: WrittenShape,
     },
+}
+
+/// The shape of a lookup argument as the formula writes it: `A:A` has 1,048,576
+/// rows, however many the sheet stores.
+#[derive(Clone, Copy)]
+struct WrittenShape {
+    rows: usize,
+    columns: usize,
+}
+
+impl WrittenShape {
+    const fn of(range: CellRange) -> Self {
+        Self {
+            rows: (range.row_end - range.row_start) as usize + 1,
+            columns: (range.col_end - range.col_start) as usize + 1,
+        }
+    }
+
+    const fn len(self, part: ListPart) -> usize {
+        match part {
+            ListPart::FirstColumn => self.rows,
+            ListPart::FirstRow => self.columns,
+            ListPart::Whole => self.rows * self.columns,
+        }
+    }
 }
 
 impl LookupArg {
@@ -585,7 +623,11 @@ impl CellStore {
         let search = query.search;
         let key = Entry::of(query.key);
         match argument {
-            LookupArg::Storage { range, shared } => {
+            LookupArg::Storage {
+                range,
+                shared,
+                written,
+            } => {
                 let cells = &self.sheets[range.sheet].cells;
                 let (step, count) = match part {
                     ListPart::FirstColumn => (1, range.rows),
@@ -603,6 +645,7 @@ impl CellStore {
                         first: range.first,
                         step,
                         len: count,
+                        written_len: written.len(part),
                     };
                     return find_match(&list, key, search, state);
                 };
@@ -614,6 +657,7 @@ impl CellStore {
                     first: range.first,
                     step,
                     len: count,
+                    written_len: written.len(part),
                 };
                 find_match(&list, key, search, state)
             }
@@ -621,6 +665,7 @@ impl CellStore {
                 rows,
                 columns,
                 values,
+                written,
             } => {
                 // The first column is read in place, every `columns`-th value.
                 let (step, count) = match part {
@@ -654,6 +699,7 @@ impl CellStore {
                     values,
                     step,
                     len: count,
+                    written_len: written.len(part),
                 };
                 find_match(&list, key, search, None)
             }
@@ -671,7 +717,9 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
     ) -> Result<LookupArg, FormulaError> {
         let EvalAt { sheet, depth } = at;
-        if let Some(range) = range_from_ast(ast, self.name_scope(sheet)) {
+        let reference = range_from_ast(ast, self.name_scope(sheet));
+        if let Some(range) = reference {
+            let written = WrittenShape::of(range);
             let shared = self
                 .graph
                 .index()
@@ -686,7 +734,11 @@ impl CellStore {
                 None => self.storage_range(range, depth),
             };
             if let Some(range) = source? {
-                return Ok(LookupArg::Storage { range, shared });
+                return Ok(LookupArg::Storage {
+                    range,
+                    shared,
+                    written,
+                });
             }
         }
 
@@ -694,10 +746,13 @@ impl CellStore {
         let rows = matrix.rows;
         let columns = matrix.columns;
         let values = std::mem::take(&mut matrix.values);
+        let written = reference.map_or(WrittenShape { rows, columns }, WrittenShape::of);
+
         Ok(LookupArg::Values {
             rows,
             columns,
             values,
+            written,
         })
     }
 

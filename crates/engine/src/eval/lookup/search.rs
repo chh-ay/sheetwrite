@@ -12,11 +12,16 @@ pub(super) struct PagedList<'a> {
     pub(super) first: usize,
     pub(super) step: usize,
     pub(super) len: usize,
+    pub(super) written_len: usize,
 }
 
 impl SearchList for PagedList<'_> {
     fn len(&self) -> usize {
         self.len
+    }
+
+    fn written_len(&self) -> usize {
+        self.written_len
     }
 
     fn entry(&self, position: usize) -> Entry<'_> {
@@ -354,13 +359,14 @@ fn last_not_above<L: SearchList>(
     walk_limit: usize,
 ) -> Result<Option<usize>, LongWalk> {
     let mut found = None;
-    let (mut start, mut end) = (0, list.len());
+    let (mut start, mut end) = (0, list.written_len());
     while start < end {
         let middle = start + (end - start - 1).div_euclid(2);
+        let stored_end = end.min(list.len());
         let same_type = |position: &usize| list.entry(*position).same_type(key);
-        let walk_end = end.min(middle.saturating_add(walk_limit));
+        let walk_end = stored_end.min(middle.saturating_add(walk_limit));
         let Some(probe) = (middle..walk_end).find(same_type) else {
-            if walk_end < end {
+            if walk_end < stored_end {
                 return Err(LongWalk);
             }
 
