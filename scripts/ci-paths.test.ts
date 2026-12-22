@@ -2,9 +2,26 @@ import { describe, expect, it } from "bun:test";
 import { readdir, readFile } from "node:fs/promises";
 import { dirname, join, relative, resolve } from "node:path";
 
-import { requiresDocumentationBuild, requiresRustTests } from "./ci-paths.js";
+import {
+  type CargoPackage,
+  jobGroups,
+  jobOutputs,
+  linkedCrates,
+  lockedForWasm,
+  type RustLinks,
+} from "./ci-paths.js";
 
 const ROOT = resolve(import.meta.dir, "..");
+const LINKS: RustLinks = {
+  crates: new Set(["base", "engine", "wasm", "document", "xlsx"]),
+  linked: new Set(["base", "engine", "wasm"]),
+  lock_reaches_wasm: false,
+};
+const RUST_ONLY = ["rust"];
+
+const picked = (paths: readonly string[], links: Partial<RustLinks> = {}): string[] =>
+  [...jobGroups(paths, { ...LINKS, ...links })].sort();
+const everything = picked([]);
 
 /** A file the crates compile in: `include_str!("…")` beside the source, or under the crate. */
 const INCLUDE =
@@ -31,34 +48,29 @@ async function included_paths(): Promise<string[]> {
   return included;
 }
 
-describe("documentation CI path classification", () => {
-  it("takes the expensive lane for mixed, unknown, and empty change sets", () => {
-    expect(requiresDocumentationBuild(["README.md", "docs/src/router.tsx"])).toBeTrue();
-    expect(requiresDocumentationBuild(["new-subsystem/config.json"])).toBeTrue();
-    expect(requiresDocumentationBuild([])).toBeTrue();
+describe("the jobs a change needs", () => {
+  it("runs everything for a path no rule knows, alone or beside known ones", () => {
+    for (const paths of [
+      [],
+      ["new-subsystem/config.json"],
+      ["crates/new-crate/src/lib.rs"],
+      ["crates/xlsx/src/lib.rs", "Cargo.toml"],
+      [".changeset/fix.md", ".github/workflows/ci.yml"],
+      ["scripts/workspace-tooling.ts"],
+    ])
+      expect([paths, picked(paths)]).toEqual([paths, everything]);
   });
 
-  it("skips the documentation build for Rust integration test changes only", () => {
-    expect(
-      requiresDocumentationBuild([
-        "crates/engine/tests/allocation.rs",
-        "crates/queries/tests/execution.rs",
-      ]),
-    ).toBeFalse();
-    expect(requiresDocumentationBuild(["crates/engine/src/tests/formulas_e2e.rs"])).toBeTrue();
+  it("runs only the Rust tests for a crate no package contains", () => {
+    expect(picked(["crates/xlsx/src/sheet.rs", "crates/document/src/lib.rs"])).toEqual(RUST_ONLY);
+    expect(picked(["crates/xlsx/src/sheet.rs", "Cargo.lock"])).toEqual(RUST_ONLY);
   });
-});
 
-describe("Rust CI path classification", () => {
-  it("skips the Rust tests only for paths outside the crates and their job", () => {
-    expect(
-      requiresRustTests(["docs/src/router.tsx", "packages/core/src/grid.ts", "README.md"]),
-    ).toBeFalse();
-    expect(requiresRustTests(["docs/src/router.tsx", "crates/engine/src/lib.rs"])).toBeTrue();
-    expect(requiresRustTests(["scripts/coverage.ts"])).toBeTrue();
-    expect(requiresRustTests(["Cargo.lock"])).toBeTrue();
-    expect(requiresRustTests(["new-subsystem/config.json"])).toBeTrue();
-    expect(requiresRustTests([])).toBeTrue();
+  it("runs everything once the WASM links the crate, or a locked dependency of it changed", () => {
+    const linked = new Set([...LINKS.linked, "document"]);
+
+    expect(picked(["crates/document/src/lib.rs"], { linked })).toContain("unit");
+    expect(picked(["Cargo.lock"], { lock_reaches_wasm: true })).toEqual(everything);
   });
 
   it("runs the Rust tests for every file outside the crates that they compile in", async () => {
