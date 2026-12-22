@@ -24,6 +24,7 @@ export function watchEngineFamilies(watcher: FamilyWatcher): void {
         FAMILY_WATCHERS.delete(reference);
         continue;
       }
+
       try {
         live(mask);
       } catch (error) {
@@ -34,6 +35,7 @@ export function watchEngineFamilies(watcher: FamilyWatcher): void {
         });
       }
     }
+
     // A recalculated formula may need another family: `IF` calls the function
     // of the branch it takes only once its condition has a value.
     requestEngineFamilies();

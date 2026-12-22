@@ -13,8 +13,10 @@ struct Loader {
 
 impl Loader {
     fn with_nothing_loaded() -> Self {
+        // Everything loaded also forgets what an earlier test asked for.
+        set_resident_families(u32::MAX);
         set_resident_families(0);
-        let _ = take_pending_families();
+
         Self { loaded: 0 }
     }
 
@@ -23,9 +25,11 @@ impl Loader {
         let requested = take_pending_families();
         self.loaded |= requested;
         set_resident_families(self.loaded);
+
         if requested != 0 {
             store.recalculate_families(requested);
         }
+
         requested != 0
     }
 }
@@ -41,6 +45,7 @@ fn store_with_numbers() -> (CellStore, u32) {
     let mut store = CellStore::new();
     let sheet = store.add_sheet(8, 8);
     write_cells(&mut store, sheet, &[&["1"], &["2"], &["4"], &["8"]]);
+
     (store, sheet)
 }
 
@@ -60,10 +65,12 @@ fn a_formula_waits_for_its_modules_whatever_it_returns_without_them() {
         ("=IFERROR(SUM(LAMBDA(q,q*{1;2})(3)),\"none\")", "9"),
         ("=Waits+1", "2"),
     ];
+
     for &(formula, expected) in CASES {
         let (mut store, sheet) = store_with_numbers();
         assert!(store.set_named_formula("Waits", -1, "=IFERROR(ERFC(0),50)"));
         let mut loader = Loader::with_nothing_loaded();
+
         store.set_formula(sheet, 0, 2, formula, 0);
         store.set_formula(sheet, 0, 4, "=IFERROR(C1&\"!\",\"none\")", 0);
         store.recompute(sheet);
@@ -89,11 +96,13 @@ fn a_formula_that_needs_no_missing_module_does_not_wait() {
     ];
     let (mut store, sheet) = store_with_numbers();
     let _loader = Loader::with_nothing_loaded();
+
     for &(formula, expected) in CASES {
         // One that waits comes first: it must not make the next one wait.
         store.set_formula(sheet, 0, 1, "=ERFC(0)", 0);
         store.set_formula(sheet, 0, 2, formula, 0);
         store.recompute(sheet);
+
         assert_eq!(shown(&store, sheet, 0, 1), WAITING);
         assert_eq!(shown(&store, sheet, 0, 2), expected, "{formula}");
     }
@@ -103,6 +112,7 @@ fn a_formula_that_needs_no_missing_module_does_not_wait() {
 fn a_formula_edited_before_its_module_arrives_is_not_calculated_again() {
     let (mut store, sheet) = store_with_numbers();
     let mut loader = Loader::with_nothing_loaded();
+
     store.set_formula(sheet, 0, 2, "=ERFC(0)", 0);
     store.recompute(sheet);
     store.set_formula(sheet, 0, 2, "=SUM(A1:A4)", 0);
@@ -119,8 +129,10 @@ fn a_formula_edited_before_its_module_arrives_is_not_calculated_again() {
 fn a_formula_asks_again_after_its_module_failed_to_load() {
     let (mut store, sheet) = store_with_numbers();
     let mut loader = Loader::with_nothing_loaded();
+
     store.set_formula(sheet, 0, 2, "=IFERROR(ERFC(A1-1),\"none\")", 0);
     store.recompute(sheet);
+
     let failed = take_pending_families();
     assert_ne!(failed, 0);
     assert_eq!(shown(&store, sheet, 0, 2), WAITING);
@@ -135,6 +147,7 @@ fn a_formula_asks_again_after_its_module_failed_to_load() {
 fn a_conditional_rule_does_not_match_until_its_module_has_loaded() {
     let (mut store, sheet) = store_with_numbers();
     let mut loader = Loader::with_nothing_loaded();
+
     // True for 1 and 2 only; without the module it would be true everywhere.
     store.set_conditional_rules(
         sheet,
@@ -147,9 +160,11 @@ fn a_conditional_rule_does_not_match_until_its_module_has_loaded() {
         Vec::new(),
         &[],
     );
+
     let matches = |shown_store: &CellStore| {
         decode_window(shown_store.get_window(sheet, 0, 4, &[0])).cond_matches
     };
+
     assert_eq!(matches(&store), [0, 0, 0, 0]);
     assert!(loader.load_requested(&mut store));
     assert_eq!(matches(&store), [1, 1, 0, 0]);

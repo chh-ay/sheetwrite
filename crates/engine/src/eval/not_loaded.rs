@@ -21,6 +21,7 @@ thread_local! {
 #[inline(never)]
 pub(crate) fn wait() -> FormulaError {
     MET.with(|met| met.set(true));
+
     FormulaError::Loading
 }
 
@@ -44,6 +45,7 @@ pub(super) fn read(value: Value) -> Value {
     if matches!(value, Value::Error(FormulaError::Loading)) {
         wait();
     }
+
     value
 }
 
@@ -70,6 +72,7 @@ impl Calculation {
         if MET.with(Cell::get) {
             return Err(FormulaError::Loading);
         }
+
         MET.with(|met| met.set(self.reader_waits));
         result
     }
