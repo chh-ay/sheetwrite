@@ -3,6 +3,8 @@ pub(crate) mod relationships;
 use std::fmt;
 use std::io::{Read, Seek, Write};
 
+use rustc_hash::FxHashSet;
+
 use self::relationships::{
     parse_relationships, relationships_part_name, NewRelationships, Relationship, Target,
 };
@@ -75,7 +77,11 @@ pub struct PackageWriter<W> {
 
 struct Contents {
     types: Vec<PartType>,
+    /// In small letters, because names that differ only there are the same.
+    names: FxHashSet<String>,
     relationships: NewRelationships,
+    /// The targets of the parts so far.
+    needed_parts: FxHashSet<String>,
 }
 
 struct PartType {
@@ -97,7 +103,9 @@ impl<W: Write> PackageWriter<W> {
             archive: ArchiveWriter::new(output),
             contents: Contents {
                 types: Vec::new(),
+                names: FxHashSet::default(),
                 relationships: NewRelationships::default(),
+                needed_parts: FxHashSet::default(),
             },
         }
     }
@@ -111,7 +119,8 @@ impl<W: Write> PackageWriter<W> {
     /// Excel opens no file with a part name outside ASCII, so such a name is refused.
     pub fn start_part(mut self, name: &str, content_type: &str) -> Result<NewPart<W>> {
         check_part_name(name).map_err(|error| error.at(name, None))?;
-        if !name.is_ascii() {
+        let is_new = self.contents.names.insert(name.to_ascii_lowercase());
+        if !name.is_ascii() || !is_new {
             return Err(Error::from(ZipFault::Name).at(name, None));
         }
 
@@ -128,7 +137,14 @@ impl<W: Write> PackageWriter<W> {
         })
     }
 
-    pub fn finish(self) -> Result<W> {
+    /// Fails when something refers to a part that wasn't written.
+    pub fn finish(mut self) -> Result<W> {
+        self.contents.need(None);
+        let mut needed = self.contents.needed_parts.iter();
+        if let Some(missing) = needed.find(|name| !self.contents.names.contains(*name)) {
+            return Err(Error::from(PackageFault::MissingPart).at(missing, None));
+        }
+
         let types = self.contents.types_xml();
         write_relationships(self.archive, "", &self.contents.relationships)
             .and_then(|archive| write_entry(archive, CONTENT_TYPES_ENTRY.to_owned(), &types))?
@@ -147,7 +163,13 @@ impl<W: Write> NewPart<W> {
         self.relationships.add(kind, target)
     }
 
-    pub fn finish(self) -> Result<PackageWriter<W>> {
+    /// The same for a part whose XML has its ids already.
+    pub fn relate_with_id(&mut self, relationship: Relationship) -> Result<()> {
+        self.relationships.add_with_id(relationship)
+    }
+
+    pub fn finish(mut self) -> Result<PackageWriter<W>> {
+        self.contents.need(Some(&self.relationships));
         let archive = self.entry.finish()?;
         Ok(PackageWriter {
             archive: write_relationships(archive, &self.name, &self.relationships)?,
@@ -157,6 +179,13 @@ impl<W: Write> NewPart<W> {
 }
 
 impl Contents {
+    /// Notes the parts that a part refers to, or without one the package itself.
+    fn need(&mut self, of_part: Option<&NewRelationships>) {
+        let relationships = of_part.unwrap_or(&self.relationships);
+        self.needed_parts
+            .extend(relationships.target_parts().map(str::to_ascii_lowercase));
+    }
+
     fn types_xml(&self) -> String {
         let mut xml = format!(
             "{XML_DECLARATION}<Types xmlns=\"{CONTENT_TYPES_NAMESPACE}\">\

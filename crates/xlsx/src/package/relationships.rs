@@ -108,34 +108,57 @@ fn parse_relationship(tag: StartTag<'_>, source: &str) -> Result<Relationship, P
 }
 
 #[derive(Debug, Default)]
-pub(super) struct NewRelationships(Vec<Relationship>);
+pub(super) struct NewRelationships {
+    listed: Vec<Relationship>,
+    ids: FxHashSet<String>,
+}
 
 impl NewRelationships {
     pub(super) fn add(&mut self, kind: &str, target: Target) -> Result<String> {
-        match &target {
+        let id = format!("rId{}", self.listed.len() + 1);
+        self.add_with_id(Relationship {
+            id: id.clone(),
+            kind: kind.to_owned(),
+            target,
+        })?;
+
+        Ok(id)
+    }
+
+    /// Adds one whose id the XML of its part already has. Fails for an id that is taken.
+    pub(super) fn add_with_id(&mut self, relationship: Relationship) -> Result<()> {
+        match &relationship.target {
             Target::Part(name) => check_part_name(name)?,
             Target::Unusable(_) => return Err(PackageFault::Relationship.into()),
             Target::Location(_) | Target::External(_) => {}
         }
 
-        let id = format!("rId{}", self.0.len() + 1);
-        self.0.push(Relationship {
-            id: id.clone(),
-            kind: kind.to_owned(),
-            target,
-        });
+        if !self.ids.insert(relationship.id.clone()) {
+            return Err(PackageFault::Relationship.into());
+        }
 
-        Ok(id)
+        self.listed.push(relationship);
+        Ok(())
+    }
+
+    /// The parts that the package needs for them.
+    pub(super) fn target_parts(&self) -> impl Iterator<Item = &str> {
+        self.listed
+            .iter()
+            .filter_map(|relationship| match &relationship.target {
+                Target::Part(name) => Some(name.as_str()),
+                Target::Location(_) | Target::External(_) | Target::Unusable(_) => None,
+            })
     }
 
     pub(super) fn xml(&self) -> Option<String> {
-        if self.0.is_empty() {
+        if self.listed.is_empty() {
             return None;
         }
 
         let mut xml = format!("{XML_DECLARATION}<Relationships xmlns=\"{NAMESPACE}\">");
 
-        for relationship in &self.0 {
+        for relationship in &self.listed {
             xml.push_str("<Relationship Id=\"");
             push_escaped(&mut xml, &relationship.id);
             xml.push_str("\" Type=\"");

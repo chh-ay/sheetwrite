@@ -2,25 +2,29 @@
 //! reader refuses a file, and those of Excel.
 
 use rustc_hash::FxHashSet;
-use sheetwrite_base::{Area, Row};
+use sheetwrite_base::{Area, Axis};
 use sheetwrite_document::{SheetName, Style};
 
-use super::NewWorkbook;
+use super::{CellFormats, NewWorkbook};
 use crate::defined_names::DefinedName;
 use crate::error::{Error, Result, SheetFault};
 use crate::linked_workbooks::LinkedWorkbook;
+use crate::rows::RowSettings;
 use crate::tables::{Table, TakenNames};
 use crate::workbook::Visibility;
 
 /// Excel opens no workbook with more.
 const FORMATS_MAX: usize = 65_490;
 
-pub(super) fn check_workbook(workbook: &NewWorkbook<'_>) -> Result<()> {
+pub(super) fn check_workbook(workbook: &NewWorkbook) -> Result<()> {
     check_sheets(workbook)?;
     check_names(workbook)?;
     check_tables(workbook)?;
-    check_links(workbook.linked_workbooks)?;
-    check_formats(workbook.cell_formats)
+    check_links(&workbook.linked_workbooks)?;
+    match &workbook.cell_formats {
+        CellFormats::Listed(formats) => check_formats(formats),
+        CellFormats::Part(_) => Ok(()),
+    }
 }
 
 #[cold]
@@ -28,18 +32,18 @@ fn refused(fault: SheetFault, subject: String) -> Error {
     Error::from(fault).about(subject)
 }
 
-fn check_sheets(workbook: &NewWorkbook<'_>) -> Result<()> {
+fn check_sheets(workbook: &NewWorkbook) -> Result<()> {
     let mut keys = FxHashSet::default();
-    for sheet in workbook.sheets {
+    for sheet in &workbook.sheets {
         let is_new =
-            SheetName::new(sheet.name).is_ok_and(|name| keys.insert(name.key().to_owned()));
+            SheetName::new(&sheet.name).is_ok_and(|name| keys.insert(name.key().to_owned()));
         if !is_new {
             let subject = format!("the sheet \"{}\"", sheet.name);
             return Err(refused(SheetFault::SheetName, subject));
         }
 
-        if !are_rows_in_order(sheet.hidden_rows) {
-            let subject = format!("the hidden rows of the sheet {}", sheet.name);
+        if !are_rows_in_order(&sheet.rows) {
+            let subject = format!("the row settings of the sheet {}", sheet.name);
             return Err(refused(SheetFault::RowOrder, subject));
         }
     }
@@ -52,17 +56,16 @@ fn check_sheets(workbook: &NewWorkbook<'_>) -> Result<()> {
     Ok(())
 }
 
-fn are_rows_in_order(runs: &[[u32; 2]]) -> bool {
-    let are_forward = runs.iter().all(|[first, last]| first <= last);
-    let are_apart = runs.windows(2).all(|pair| pair[0][1] < pair[1][0]);
-    let last_row = runs.last().map_or(0, |run| run[1]);
-
-    are_forward && are_apart && Row::new(last_row).is_some()
+fn are_rows_in_order(runs: &[RowSettings]) -> bool {
+    runs.iter().all(|run| run.rows.axis() == Axis::Row)
+        && runs
+            .windows(2)
+            .all(|pair| pair[0].rows.last() < pair[1].rows.first())
 }
 
-fn check_names(workbook: &NewWorkbook<'_>) -> Result<()> {
+fn check_names(workbook: &NewWorkbook) -> Result<()> {
     let mut keys = FxHashSet::default();
-    for defined in workbook.names {
+    for defined in &workbook.names {
         let is_complete = !defined.name.is_empty()
             && defined.has_formula()
             && defined.has_sheet(workbook.sheets.len());
@@ -75,10 +78,10 @@ fn check_names(workbook: &NewWorkbook<'_>) -> Result<()> {
     Ok(())
 }
 
-fn check_tables(workbook: &NewWorkbook<'_>) -> Result<()> {
-    let mut taken_names = TakenNames::of(workbook.names);
+fn check_tables(workbook: &NewWorkbook) -> Result<()> {
+    let mut taken_names = TakenNames::of(&workbook.names);
     let mut areas: Vec<Vec<Area>> = vec![Vec::new(); workbook.sheets.len()];
-    for table in workbook.tables {
+    for table in &workbook.tables {
         let on_sheet = areas.get_mut(table.sheet);
         let is_apart = on_sheet.is_some_and(|others| {
             let is_free = !others.iter().any(|other| other.intersects(table.area));
