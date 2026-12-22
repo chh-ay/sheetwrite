@@ -9,8 +9,8 @@ const base_source = (file: string) =>
 it("gives each cell kind the value the engine gives it", () => {
   const engine_kinds = Object.fromEntries(
     Array.from(
-      base_source("cell_kind.rs").matchAll(/^pub const (KIND_\w+): u8 = (\d+);$/gm),
-      ([, name, value]) => [name, Number(value)],
+      base_source("cell_kind.rs").matchAll(/^ {4}(\w+) = (\d+),$/gm),
+      ([, name, value]) => [`KIND_${name?.toUpperCase()}`, Number(value)],
     ),
   );
   const script_kinds = Object.fromEntries(
@@ -18,7 +18,7 @@ it("gives each cell kind the value the engine gives it", () => {
   );
 
   expect(Object.keys(engine_kinds)).not.toHaveLength(0);
-  expect(script_kinds).toEqual(engine_kinds);
+  expect<object>(script_kinds).toEqual(engine_kinds);
 });
 
 it("lists the engine's errors in the order of their slots", () => {

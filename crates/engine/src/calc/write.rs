@@ -99,7 +99,7 @@ pub(crate) fn write_ast_with_names(ast: &Ast, out: &mut String, names: &WrittenN
         Ast::Num(value) => out.push_str(NumberText::of(*value).as_str()),
         Ast::Str(value) => write_text(value, out),
         Ast::Bool(value) => out.push_str(if *value { "TRUE" } else { "FALSE" }),
-        Ast::Error(error) => out.push_str(error.sentinel()),
+        Ast::Error(error) => out.push_str(error.shown_text()),
         Ast::Name(name) | Ast::LetName { name, .. } | Ast::Parameter { name, .. } => {
             out.push_str(name)
         }
@@ -318,7 +318,7 @@ fn write_array_literal(array: &ArrayLiteral, out: &mut String) {
             Value::Number(number) => out.push_str(NumberText::of(*number).as_str()),
             Value::Text(text) => write_text(text, out),
             Value::Bool(flag) => out.push_str(if *flag { "TRUE" } else { "FALSE" }),
-            Value::Error(error) => out.push_str(error.sentinel()),
+            Value::Error(error) => out.push_str(error.shown_text()),
             Value::Blank => {}
         }
     }
