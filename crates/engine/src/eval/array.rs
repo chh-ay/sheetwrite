@@ -440,12 +440,23 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Result<ValueRows, FormulaError> {
-        match self.eval_rows(ast, sheet, pass, depth + 1) {
-            Some(rows) => rows,
-            None => self
+        let Some(evaluated) = self.eval_rows(ast, sheet, pass, depth + 1) else {
+            return self
                 .eval_one_value(ast, sheet, pass, depth)
-                .map(ValueRows::matrix),
+                .map(ValueRows::matrix);
+        };
+
+        let rows = evaluated?;
+        if let (ValueRows::Matrix(matrix), Ast::Func(func, arguments, _)) = (&rows, ast) {
+            // A call run once, for an argument that failed as a whole, is one value.
+            if let [Value::Error(error)] = matrix.values.as_slice() {
+                if super::lift::lifts(*func, arguments, pass.shapes(self.name_scope(sheet))) {
+                    return Err(*error);
+                }
+            }
         }
+
+        Ok(rows)
     }
 
     /// `ast` as a 1 × 1 array. A computed error is the array's error, and an

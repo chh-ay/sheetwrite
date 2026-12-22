@@ -16,6 +16,7 @@ fn sizes_count_before_an_error_in_a_value() {
             ("=UNIQUE(1/0,NA())", "#DIV/0!"),
             ("=SORT(1/0,NA())", "#DIV/0!"),
             ("=UNIQUE(ABS(MMULT(1/0,1)),NA())", "#DIV/0!"),
+            ("=COUNTA(ABS(MMULT(1/0,1)),6)", "2"),
             ("=MMULT(2,LAMBDA(x,x))", "#VALUE!"),
             ("=ISFORMULA(DROP(A1,1))", "#CALC!"),
             ("=FORECAST.ETS.STAT(12,4,-5,2,\"x\",9)", "#VALUE!"),

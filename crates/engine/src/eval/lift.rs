@@ -322,15 +322,6 @@ impl CellStore {
             values.push(value);
         }
 
-        // Without an array left, the call is one value and its error the result.
-        let is_one_value = operands
-            .iter()
-            .flatten()
-            .all(|operand| matches!(operand, Operand::Scalar(_)));
-        if let ([Value::Error(error)], true) = (values.as_slice(), is_one_value) {
-            return Err(*error);
-        }
-
         Ok(EvalMatrix::new(rows, columns, values))
     }
 
