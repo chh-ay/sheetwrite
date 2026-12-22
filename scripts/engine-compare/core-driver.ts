@@ -78,16 +78,6 @@ function sheet_text(sheet: Omit<SheetSnapshot, "cells">): string {
   return JSON.stringify({ ...sheet, ...Object.fromEntries(sorted) });
 }
 
-/** A saved sheet as text, the same for any order of the lists above. */
-function sheet_text(sheet: Omit<SheetSnapshot, "cells">): string {
-  const sorted = UNORDERED.flatMap((key) => {
-    const items = sheet[key]?.map((item) => JSON.stringify(item)).sort();
-    return items ? [[key, items]] : [];
-  });
-
-  return JSON.stringify({ ...sheet, ...Object.fromEntries(sorted) });
-}
-
 function new_columns(count: number, prefix: string): Column[] {
   return Array.from({ length: count }, (_, index) => ({
     key: `${prefix}${index}`,
