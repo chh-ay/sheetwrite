@@ -19,33 +19,23 @@ use crate::types::{
 
 use super::criteria::WildcardPattern;
 use super::info::error_number;
-use super::value::{compare_text_case_insensitive, number_from_value};
+use super::value::{compare_text_case_insensitive, number_from_value, rounded_down};
 
 mod search;
 
 use search::{find_match, find_stored_number, Occurrence, PagedList, Search, SearchState};
 
-/// A position or count argument. Excel truncates its fraction, so
-/// `CHOOSE(1.5,…)` picks the first choice.
+/// A position, a count or a mode. Excel rounds it down, so `CHOOSE(1.5,…)`
+/// picks the first choice and a row of -0.1 is as wrong as one of -1.
 pub(super) fn integer_arg(value: &Value) -> Result<i32, FormulaError> {
-    let number = number_from_value(value)?.trunc();
+    let number = rounded_down(number_from_value(value)?);
     if number < f64::from(i32::MIN) || number > f64::from(i32::MAX) {
         return Err(FormulaError::Value);
     }
     Ok(number as i32)
 }
 
-/// An argument that selects one of a few modes, such as a match type. Only
-/// a whole number names a mode; an argument error is returned unchanged.
-pub(super) fn option_code(value: &Value) -> Result<i32, FormulaError> {
-    let number = number_from_value(value)?;
-    if number.fract() != 0.0 || number < f64::from(i32::MIN) || number > f64::from(i32::MAX) {
-        return Err(FormulaError::Value);
-    }
-    Ok(number as i32)
-}
-
-/// A 1-based position, truncated, as a 0-based index.
+/// A 1-based position, rounded down, as a 0-based index.
 pub(super) fn positive_index(value: &Value) -> Result<usize, FormulaError> {
     let index = integer_arg(value)?;
     if index <= 0 {
@@ -478,15 +468,17 @@ impl CellStore {
                     return Err(FormulaError::Na);
                 }
                 // Left empty, as in `MATCH(4,A1:A6,)`, it is 0; left out, 1.
+                // Only its sign counts: 0.5 and 5 are 1.
                 let mode = arguments
                     .get(2)
                     .map(|argument| scalar(argument, pass))
-                    .map_or(Ok(1), |value| option_code(&value));
-                let search = match mode? {
-                    1 => Search::LastNotAbove,
-                    -1 => Search::LastNotBelow,
-                    0 => Search::exact_or_wildcard(&key),
-                    _ => return Err(FormulaError::Value),
+                    .map_or(Ok(1.0), |value| number_from_value(&value))?;
+                let search = if mode > 0.0 {
+                    Search::LastNotAbove
+                } else if mode < 0.0 {
+                    Search::LastNotBelow
+                } else {
+                    Search::exact_or_wildcard(&key)
                 };
                 let query = LookupQuery { key: &key, search };
                 self.search_lookup_arg(&lookup, ListPart::Whole, query, pass)

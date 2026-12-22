@@ -774,6 +774,7 @@ pub(crate) const fn accepts_union(id: u16) -> bool {
 /// Whether the function itself decides which argument's error it shows.
 pub(super) fn keeps_errors(id: u16) -> bool {
     matches!(family(id).module, Module::Forecast)
+        || matches!(id, SUMX2MY2_ID | SUMX2PY2_ID | SUMXMY2_ID)
 }
 
 /// Returns the positions `0..count` in stable sorted order.

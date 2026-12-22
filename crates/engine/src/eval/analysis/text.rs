@@ -11,7 +11,7 @@ use super::super::lift::ValueArgs;
 use super::super::matrix::{optional_ast, range_from_ast, EvalMatrix, SPILL_MAX_CELLS};
 use super::super::number_format::{format_number, general_text, round_decimal, Rounding};
 use super::super::text::limited_text;
-use super::super::value::{bool_from_value, number_from_value, text_from_value};
+use super::super::value::{bool_from_value, number_from_value, rounded_down, text_from_value};
 use super::super::Shapes;
 use super::super::{EvalAt, EvalPass};
 use crate::calc::Ast;
@@ -197,7 +197,9 @@ fn mode(
     arguments: &[Ast],
     index: usize,
 ) -> Result<bool, FormulaError> {
-    match number_from_value(&context.scalar(arguments, index, Value::number(0.0)))? {
+    match number_from_value(&context.scalar(arguments, index, Value::number(0.0)))
+        .map(rounded_down)?
+    {
         0.0 => Ok(false),
         1.0 => Ok(true),
         _ => Err(FormulaError::Value),
@@ -712,7 +714,8 @@ fn extract(context: &mut Context<'_, '_>, arguments: &[Ast]) -> Result<EvalMatri
     arity(arguments, 2, 4)?;
     let text = context.text(arguments, 0, "")?;
     let pattern = context.text(arguments, 1, "")?;
-    let return_mode = number_from_value(&context.scalar(arguments, 2, Value::number(0.0)))?;
+    let return_mode =
+        number_from_value(&context.scalar(arguments, 2, Value::number(0.0))).map(rounded_down)?;
     if !matches!(return_mode, 0.0 | 1.0 | 2.0) {
         return Err(FormulaError::Value);
     }
@@ -732,6 +735,9 @@ fn extract(context: &mut Context<'_, '_>, arguments: &[Ast]) -> Result<EvalMatri
             values.push(Value::text(
                 captures.get(0).ok_or(FormulaError::Na)?.as_str(),
             ));
+        } else if captures.len() == 1 {
+            // Mode 2 gives the capture groups, and the pattern has none.
+            return Err(FormulaError::Value);
         } else {
             for index in 1..captures.len() {
                 values.push(Value::text(
@@ -743,12 +749,7 @@ fn extract(context: &mut Context<'_, '_>, arguments: &[Ast]) -> Result<EvalMatri
     if values.is_empty() {
         return Err(FormulaError::Na);
     }
-    let (rows, columns) = if return_mode == 2.0 {
-        (1, values.len())
-    } else {
-        (values.len(), 1)
-    };
-    checked_matrix(rows, columns, values)
+    checked_matrix(1, values.len(), values)
 }
 
 fn checked_matrix(

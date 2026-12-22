@@ -329,8 +329,8 @@ impl CellStore {
     }
 
     /// SHEETS([reference]): every sheet of the workbook, or the sheets a
-    /// reference covers. A value that is not a reference is `#REF!`, after
-    /// its own error.
+    /// reference covers. A value that is not a reference is `#N/A`, after its
+    /// own error.
     fn sheet_count(
         &self,
         arguments: &[Ast],
@@ -346,7 +346,7 @@ impl CellStore {
                 return match self.eval_ast(value, sheet, pass, depth + 1) {
                     Value::Error(error) => Err(error),
                     Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Blank => {
-                        Err(FormulaError::Ref)
+                        Err(FormulaError::Na)
                     }
                 };
             }
@@ -590,6 +590,14 @@ impl CellStore {
         ) {
             if arguments.len() != 1 {
                 return Value::Error(FormulaError::Value);
+            }
+            if func == Func::Type
+                && matches!(
+                    self.name_scope(sheet).bound_value(&arguments[0]),
+                    Ast::Lambda(_)
+                )
+            {
+                return Value::Number(128.0);
             }
             // TYPE of a range or of any expression that makes an array is 64,
             // as Excel gives for `=TYPE(ABS(C1:C2))` (verified in Excel 16.0.20625).

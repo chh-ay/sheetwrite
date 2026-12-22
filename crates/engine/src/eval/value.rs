@@ -153,6 +153,19 @@ pub(super) fn number_from_value(value: &Value) -> Result<f64, FormulaError> {
     }
 }
 
+/// Excel rounds a position, a mode or a part of a date down, so -0.1 is as
+/// wrong as -1. A negative number that only rounding error keeps from zero is
+/// zero: `INDEX(A1:A6,-1E-7)` is the whole column, with -1E-6 it is `#VALUE!`.
+pub(super) fn rounded_down(number: f64) -> f64 {
+    const ROUNDING_ERROR: f64 = 5e-7;
+
+    if (-ROUNDING_ERROR..0.0).contains(&number) {
+        0.0
+    } else {
+        number.floor()
+    }
+}
+
 pub(super) fn bool_from_value(value: &Value) -> Result<bool, FormulaError> {
     match value {
         Value::Bool(flag) => Ok(*flag),

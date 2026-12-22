@@ -515,9 +515,9 @@ fn analysis_text_functions() {
             ("=FIXED(1,128)", "#VALUE!"),
             ("=DOLLAR(1,2,TRUE)", "#VALUE!"),
             ("=VALUETOTEXT(1,2)", "#VALUE!"),
-            ("=VALUETOTEXT(1,0.5)", "#VALUE!"),
-            (r#"=REGEXEXTRACT("a","a",1.5)"#, "#VALUE!"),
-            (r#"=REGEXTEST("a","a",0.5)"#, "#VALUE!"),
+            ("=VALUETOTEXT(1,0.5)", "1"),
+            (r#"=REGEXEXTRACT("a","a",1.5)"#, "a"),
+            (r#"=REGEXTEST("a","a",0.5)"#, "TRUE"),
             ("=ARRAYTOTEXT(A1:A2,2)", "#VALUE!"),
             ("=ERROR.TYPE(VALUETOTEXT(REPT(\"a\",32767),1))", "14"),
             (
@@ -542,7 +542,7 @@ fn analysis_text_functions() {
             ("=REGEXEXTRACT(\"\u{a0} \",\"\\s+\")", " "),
             (
                 r#"=ARRAYTOTEXT(REGEXEXTRACT("DylanWilliams","[A-Z][a-z]+",1),1)"#,
-                r#"{"Dylan";"Williams"}"#,
+                r#"{"Dylan","Williams"}"#,
             ),
             (
                 r#"=ARRAYTOTEXT(REGEXEXTRACT("12-ab","([0-9]+)-([a-z]+)",2),1)"#,

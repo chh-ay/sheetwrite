@@ -11,14 +11,14 @@ use super::functions::{
     bool_arg, integer_arg, number_arg, require_arity, text_arg, FuncAccumulator,
 };
 use super::number_locale::Shown;
-use super::value::{number_from_text, number_from_value, read_date_time};
+use super::value::{number_from_text, number_from_value, read_date_time, rounded_down};
 
 const UNIX_EPOCH_SERIAL: i64 = 25_569;
 const SECONDS_PER_DAY: i64 = 86_400;
 const MIN_SUPPORTED_SERIAL: i64 = -693_960;
 const MAX_DATE_SERIAL: i64 = 2_958_465;
 const MAX_DATE_SCAN: usize = MAX_DATE_SERIAL as usize + 1;
-const MAX_TIME_COMPONENT: i64 = 32_767;
+const MAX_DATE_TIME_PART: i64 = 32_767;
 const MILLISECONDS_PER_DAY: f64 = (SECONDS_PER_DAY * 1_000) as f64;
 
 /// A calendar date. Excel's dates include day 0 of January 1900 and
@@ -824,12 +824,12 @@ fn actual_actual_yearfrac(start: i64, end: i64) -> Result<f64, FormulaError> {
         year: start_year,
         month: start_month,
         day: start_day,
-    } = date_parts(start as f64).ok_or(FormulaError::Num)?;
+    } = excel_date_parts(start as f64).ok_or(FormulaError::Num)?;
     let YearMonthDay {
         year: end_year,
         month: end_month,
         day: end_day,
-    } = date_parts(end as f64).ok_or(FormulaError::Num)?;
+    } = excel_date_parts(end as f64).ok_or(FormulaError::Num)?;
     let days = (end - start) as f64;
     if start_year == end_year
         || (end_year == start_year + 1 && (end_month, end_day) <= (start_month, start_day))
@@ -844,7 +844,12 @@ fn actual_actual_yearfrac(start: i64, end: i64) -> Result<f64, FormulaError> {
     let years = end_year - start_year + 1;
     let mut calendar_days = 0i64;
     for year in start_year..=end_year {
-        calendar_days += if is_leap_year(year) { 366 } else { 365 };
+        // 1900 counts 365 days here, although Excel's calendar has a February 29.
+        calendar_days += if is_leap_year(year) && year != 1900 {
+            366
+        } else {
+            365
+        };
     }
     Ok(days / (calendar_days as f64 / years as f64))
 }
@@ -858,12 +863,12 @@ fn days_360(start: i64, end: i64, european: bool) -> Result<i64, FormulaError> {
         year: start_year,
         month: start_month,
         day: mut start_day,
-    } = date_parts(start as f64).ok_or(FormulaError::Num)?;
+    } = excel_date_parts(start as f64).ok_or(FormulaError::Num)?;
     let YearMonthDay {
         year: end_year,
         month: end_month,
         day: mut end_day,
-    } = date_parts(end as f64).ok_or(FormulaError::Num)?;
+    } = excel_date_parts(end as f64).ok_or(FormulaError::Num)?;
     if european {
         start_day = start_day.min(30);
         end_day = end_day.min(30);
@@ -886,6 +891,8 @@ fn days_360(start: i64, end: i64, european: bool) -> Result<i64, FormulaError> {
     Ok((end_year - start_year) * 360 + (end_month - start_month) * 30 + end_day - start_day)
 }
 
+/// YEARFRAC(start, end, [basis]). The order of the two dates makes no
+/// difference: the result is never below zero.
 fn yearfrac(values: &FuncAccumulator) -> Result<f64, FormulaError> {
     require_arity(values, 2, 3)?;
     let start = serial_date_arg(values, 0)?;
@@ -894,43 +901,34 @@ fn yearfrac(values: &FuncAccumulator) -> Result<f64, FormulaError> {
     if !(0..=4).contains(&basis) {
         return Err(FormulaError::Num);
     }
-    let (lower, upper, sign) = if start <= end {
-        (start, end, 1.0)
-    } else {
-        (end, start, -1.0)
-    };
-    let fraction = match basis {
+    let (lower, upper) = (start.min(end), start.max(end));
+    Ok(match basis {
         0 => days_360(lower, upper, false)? as f64 / 360.0,
         1 => actual_actual_yearfrac(lower, upper)?,
         2 => (upper - lower) as f64 / 360.0,
         3 => (upper - lower) as f64 / 365.0,
         4 => days_360(lower, upper, true)? as f64 / 360.0,
         _ => unreachable!(),
-    };
-    Ok(fraction * sign)
+    })
+}
+
+/// A part of DATE or TIME: a minute of -2.5 is -3.
+fn date_time_part(values: &FuncAccumulator, index: usize) -> Result<f64, FormulaError> {
+    number_arg(values, index, None).map(rounded_down)
 }
 
 fn time_function(values: &FuncAccumulator) -> Result<f64, FormulaError> {
     require_arity(values, 3, 3)?;
-    let hour = integer_arg(values, 0, None)?;
-    let minute = integer_arg(values, 1, None)?;
-    let second = integer_arg(values, 2, None)?;
-    if !(0..=MAX_TIME_COMPONENT).contains(&hour)
-        || !(0..=MAX_TIME_COMPONENT).contains(&minute)
-        || !(0..=MAX_TIME_COMPONENT).contains(&second)
-    {
+    let hour = date_time_part(values, 0)?;
+    let minute = date_time_part(values, 1)?;
+    let second = date_time_part(values, 2)?;
+    let limit = MAX_DATE_TIME_PART as f64;
+    let total = hour * 3_600.0 + minute * 60.0 + second;
+    // One part can be negative as long as the time is not.
+    if hour.max(minute).max(second) > limit || total < 0.0 {
         return Err(FormulaError::Num);
     }
-    let total = hour
-        .checked_mul(3_600)
-        .and_then(|value| {
-            minute
-                .checked_mul(60)
-                .and_then(|minute_seconds| value.checked_add(minute_seconds))
-        })
-        .and_then(|value| value.checked_add(second))
-        .ok_or(FormulaError::Num)?;
-    Ok(total.rem_euclid(SECONDS_PER_DAY) as f64 / SECONDS_PER_DAY as f64)
+    Ok(total.rem_euclid(SECONDS_PER_DAY as f64) / SECONDS_PER_DAY as f64)
 }
 
 #[expect(
@@ -940,7 +938,12 @@ fn time_function(values: &FuncAccumulator) -> Result<f64, FormulaError> {
 fn time_component(values: &FuncAccumulator, component: Func) -> Result<f64, FormulaError> {
     require_arity(values, 1, 1)?;
     let serial = temporal_serial(values.arg_value(0).ok_or(FormulaError::Value)?)?;
-    let total_seconds = (serial.rem_euclid(1.0) * SECONDS_PER_DAY as f64 + 1e-9).floor() as i64;
+    if serial >= (MAX_DATE_SERIAL + 1) as f64 {
+        return Err(FormulaError::Num);
+    }
+    // To the nearest second; one that rounds up to 24:00 is 0:00.
+    let seconds = (serial.rem_euclid(1.0) * SECONDS_PER_DAY as f64).round() as i64;
+    let total_seconds = rem_floor_nonnegative(seconds, SECONDS_PER_DAY);
     Ok(match component {
         Func::Hour => div_floor_nonnegative(total_seconds, 3_600),
         Func::Minute => div_floor_nonnegative(rem_floor_nonnegative(total_seconds, 3_600), 60),
@@ -994,11 +997,23 @@ pub(super) fn apply(func: Func, values: &FuncAccumulator) -> Option<EvalResult> 
 /// DATE(year, month, day); `#NUM!` for a date before the calendar starts.
 fn date_function(values: &FuncAccumulator) -> Result<f64, FormulaError> {
     require_arity(values, 3, 3)?;
-    let serial = date_serial(
-        integer_arg(values, 0, None)?,
-        integer_arg(values, 1, None)?,
-        integer_arg(values, 2, None)?,
-    )?;
+    let year = integer_arg(values, 0, None)?;
+    let limit = MAX_DATE_TIME_PART as f64;
+    // A month or day outside 16 bits reads as the largest one, also below zero.
+    let part = |index| {
+        date_time_part(values, index).map(|number| {
+            if (-limit - 1.0..=limit).contains(&number) {
+                number as i64
+            } else {
+                MAX_DATE_TIME_PART
+            }
+        })
+    };
+    let (month, day) = (part(1)?, part(2)?);
+    if month == MAX_DATE_TIME_PART {
+        return Err(FormulaError::Num);
+    }
+    let serial = date_serial(year, month, day)?;
     // The calendar starts at serial 0, so a date before it is no date.
     if serial < 0.0 {
         return Err(FormulaError::Num);
