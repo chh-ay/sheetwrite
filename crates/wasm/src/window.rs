@@ -63,30 +63,6 @@ impl CellStore {
         )
     }
 
-    /// The number formats and locales the window shows a sheet's numbers in:
-    /// the distinct codes, and by style id and by column a code's index plus
-    /// one, 0 for none; the locales packed as `findTextsFormats` takes them.
-    /// False, keeping the ones before, when an index points past its table.
-    #[wasm_bindgen(js_name = setShownFormats)]
-    pub fn set_shown_formats(
-        &mut self,
-        sheet: u32,
-        locales: Vec<String>,
-        codes: Vec<String>,
-        style_codes: Vec<u32>,
-        column_codes: Vec<u32>,
-        column_tags: Vec<u32>,
-    ) -> bool {
-        self.0.set_shown_formats(
-            sheet,
-            locales,
-            codes,
-            style_codes,
-            column_codes,
-            column_tags,
-        )
-    }
-
     /// One bulk read of a rectangular window for the renderer. Returns
     /// contiguous packed cell data (row-major over `rows x columns`) with pool IDs
     /// and window-local formula-error strings, avoiding per-cell boundary reads.

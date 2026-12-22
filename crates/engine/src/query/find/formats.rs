@@ -6,7 +6,7 @@
 
 use super::*;
 use crate::eval::number_locale::{formula_bar_shows, NumberLocales};
-use crate::shown_formats::{FormatTable, ShownFormats};
+use crate::shown_numbers::{locale_of, LOCALE_FIELDS};
 use std::cell::RefCell;
 
 thread_local! {
@@ -24,7 +24,11 @@ pub(super) struct FindFormats {
     store: usize,
     sheet: SheetHandle,
     generation: u64,
-    formats: ShownFormats,
+    locales: NumberLocales,
+    /// Each locale's tag, by locale index.
+    tags: Vec<String>,
+    /// The distinct format codes in use.
+    codes: Vec<String>,
     /// The ASCII characters, folded to lower case, a number shown with each
     /// code can hold ([`code_alphabet`]); `None` for a code that can show
     /// any, such as a date's month names.
@@ -33,46 +37,90 @@ pub(super) struct FindFormats {
     /// any code but General, and under Look in: Formulas only a code the
     /// formula bar writes (a date, a time or a percentage).
     shows: Vec<bool>,
+    /// A style's code index plus one, by style id; 0 for a style without a
+    /// number format, whose cells take their column's.
+    style_codes: Vec<u32>,
     /// Whether any style's code shows a formatted text.
     any_style_shows: bool,
+    /// A column's own code index plus one; 0 for General.
+    column_codes: Vec<u32>,
+    /// A column's locale index plus one; 0 for US English.
+    column_tags: Vec<u32>,
     /// Look in: Formulas, which compares the formula bar's text.
     formulas: bool,
 }
 
+/// The table the host passes for one sheet.
+struct FormatTable {
+    locales: Vec<String>,
+    codes: Vec<String>,
+    style_codes: Vec<u32>,
+    column_codes: Vec<u32>,
+    column_tags: Vec<u32>,
+    formulas: bool,
+}
+
 impl FindFormats {
-    fn new(store: &CellStore, sheet: SheetHandle, formats: ShownFormats, formulas: bool) -> Self {
+    /// The formats of `sheet` of `store`, or `None` when an index points
+    /// past its table or the locale table is not whole.
+    fn new(store: &CellStore, sheet: SheetHandle, table: FormatTable) -> Option<Self> {
+        let (rows, rest) = table.locales.as_chunks::<LOCALE_FIELDS>();
+        if !rest.is_empty() {
+            return None;
+        }
+        let in_table = |index: u32, length: usize| usize_from_u32(index) <= length;
+        let tag_count = rows.len();
+        let codes = &table.codes;
+        if !table
+            .style_codes
+            .iter()
+            .chain(&table.column_codes)
+            .all(|&index| in_table(index, codes.len()))
+            || !table
+                .column_tags
+                .iter()
+                .all(|&index| in_table(index, tag_count))
+        {
+            return None;
+        }
         // US English's separators, and each passed locale's decimal and group.
-        let separators = formats
-            .separators()
+        let separators = rows
             .iter()
+            .flat_map(|row| [&row[1], &row[2]])
             .fold(ascii_set(".,"), |set, text| set | ascii_set(text));
-        let alphabets = formats
-            .codes()
+        let alphabets = codes
             .iter()
-            .map(|code| code_alphabet(code, formulas).map(|set| set | separators))
+            .map(|code| code_alphabet(code, table.formulas).map(|set| set | separators))
             .collect();
-        let shows: Vec<bool> = formats
-            .codes()
+        let tags = rows.iter().map(|row| row[0].clone()).collect();
+        let locales = rows.iter().map(|row| (row[0].clone(), locale_of(row)));
+        let shows: Vec<bool> = codes
             .iter()
-            .map(|code| !is_general(code) && (!formulas || formula_bar_shows(code)))
+            .map(|code| !is_general(code) && (!table.formulas || formula_bar_shows(code)))
             .collect();
-        let any_style_shows = formats
-            .style_codes()
-            .iter()
-            .any(|&index| index_shows(&shows, index));
+        let code_shows = |index: u32| {
+            index
+                .checked_sub(1)
+                .is_some_and(|code| shows[usize_from_u32(code)])
+        };
+        let any_style_shows = table.style_codes.iter().any(|&index| code_shows(index));
         let generation = GENERATIONS.get() + 1;
         GENERATIONS.set(generation);
-
-        Self {
+        Some(Self {
             store: std::ptr::from_ref(store).addr(),
             sheet,
             generation,
-            formats,
+            locales: NumberLocales::new(locales),
+            tags,
+            codes: table.codes,
             alphabets,
             shows,
+            style_codes: table.style_codes,
             any_style_shows,
-            formulas,
-        }
+            column_codes: table.column_codes,
+            column_tags: table.column_tags,
+            formulas: table.formulas,
+        })
     }
 
     /// Numbers the table: every [`CellStore::find_texts_formats`] call gives
@@ -95,10 +143,9 @@ impl FindFormats {
 
     /// Whether `column`'s own number format shows a formatted text.
     pub(super) fn column_shows(&self, column: usize) -> bool {
-        self.formats
-            .column_codes()
+        self.column_codes
             .get(column)
-            .is_some_and(|&index| index_shows(&self.shows, index))
+            .is_some_and(|&index| self.index_shows(index))
     }
 
     /// Whether any cell of `column` can be compared by a formatted text: the
@@ -110,9 +157,8 @@ impl FindFormats {
     /// Whether a number in a cell of style `style_id` in `column` is compared
     /// by a formatted text, which [`Self::text`] writes.
     pub(super) fn formatted(&self, style_id: u32, column: usize) -> bool {
-        self.formats
-            .code_index(style_id, column)
-            .is_some_and(|index| self.shows[index])
+        self.code_index(style_id, column)
+            .is_some_and(|index| self.index_shows(index))
     }
 
     /// The text Find compares for `number` in a cell of style `style_id` in
@@ -123,16 +169,15 @@ impl FindFormats {
     /// text (Excel's Find matches `-1`, never `#`, in such a cell).
     pub(super) fn text(&self, number: f64, style_id: u32, column: usize) -> Option<FormattedText> {
         let index = self
-            .formats
             .code_index(style_id, column)
-            .filter(|&index| self.shows[index])?;
-        let text = find_text_family(
-            self.formats.locales(),
-            number,
-            &self.formats.codes()[index],
-            self.formats.tag(column),
-            self.formulas,
-        )?;
+            .filter(|&index| self.index_shows(index))?;
+        let code = self.codes[usize_from_u32(index - 1)].as_str();
+        let tag = self
+            .column_tags
+            .get(column)
+            .and_then(|&tag| tag.checked_sub(1))
+            .map(|tag| self.tags[usize_from_u32(tag)].as_str());
+        let text = find_text_family(&self.locales, number, code, tag, self.formulas)?;
         // A date Excel cannot show is written as one `#`, the cell's fill.
         Some(if text == "#" {
             FormattedText::Filled
@@ -141,23 +186,30 @@ impl FindFormats {
         })
     }
 
+    /// The code index plus one of a cell: its style's, else its column's.
+    fn code_index(&self, style_id: u32, column: usize) -> Option<u32> {
+        match self.style_codes.get(usize_from_u32(style_id)) {
+            Some(&index) if index != 0 => Some(index),
+            _ => self.column_codes.get(column).copied(),
+        }
+    }
+
     /// Whether the text a number shows in a cell of style `style_id` in
     /// `column` can't hold one of the characters in `chars`, an
     /// [`ascii_set`]: a query holding one can't match it.
     pub(super) fn rules_out(&self, style_id: u32, column: usize, chars: u128) -> bool {
-        self.formats
-            .code_index(style_id, column)
-            .and_then(|index| self.alphabets[index])
+        self.code_index(style_id, column)
+            .and_then(|index| index.checked_sub(1))
+            .and_then(|code| self.alphabets[usize_from_u32(code)])
             .is_some_and(|alphabet| chars & !alphabet != 0)
     }
-}
 
-/// Whether the code at the host's `index`, which counts from 1, shows a
-/// formatted text; 0 is General.
-fn index_shows(shows: &[bool], index: u32) -> bool {
-    index
-        .checked_sub(1)
-        .is_some_and(|code| shows[usize_from_u32(code)])
+    /// Whether the code at `index` plus one shows a formatted text; 0 is General.
+    fn index_shows(&self, index: u32) -> bool {
+        index
+            .checked_sub(1)
+            .is_some_and(|code| self.shows[usize_from_u32(code)])
+    }
 }
 
 /// The ASCII characters of `text`, folded to lower case, one bit each.
@@ -220,16 +272,10 @@ const fn is_general(code: &str) -> bool {
 /// the locales and the codes, and replacing the sheet's table, is its code
 /// too. Whether the table was whole and is set.
 #[inline(never)]
-fn find_formats_family(
-    store: &CellStore,
-    sheet: SheetHandle,
-    table: FormatTable,
-    formulas: bool,
-) -> bool {
-    let Some(shown) = ShownFormats::new(table) else {
+fn find_formats_family(store: &CellStore, sheet: SheetHandle, table: FormatTable) -> bool {
+    let Some(formats) = FindFormats::new(store, sheet, table) else {
         return false;
     };
-    let formats = FindFormats::new(store, sheet, shown, formulas);
     FIND_FORMATS.with_borrow_mut(|tables| {
         // One store searches at a time: another's tables are stale.
         tables.retain(|kept| kept.store == formats.store && kept.sheet != formats.sheet);
@@ -325,6 +371,7 @@ impl CellStore {
             style_codes,
             column_codes,
             column_tags,
+            formulas,
         };
         // A table of General alone formats nothing: with no table set, none
         // is kept or dropped, and the text family isn't needed.
@@ -338,7 +385,7 @@ impl CellStore {
         if formats_any && !crate::families::is_resident(crate::families::Module::Text) {
             return false;
         }
-        find_formats_family(self, SheetHandle::from_raw(sheet), table, formulas)
+        find_formats_family(self, SheetHandle::from_raw(sheet), table)
     }
 }
 

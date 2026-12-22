@@ -8,7 +8,6 @@ use crate::formula_slots::FormulaStore;
 use crate::graph::SheetFormulas;
 use crate::memory::StoreMemoryStats;
 use crate::row_visibility::RowVisibility;
-use crate::shown_formats::ShownFormats;
 use crate::spill::SpillState;
 use crate::transfer::Writer;
 use crate::transfer::{Reader, TransferResult};
@@ -20,8 +19,6 @@ pub(crate) struct SheetData {
     pub(crate) formulas: SheetFormulas,
     pub(crate) spill: SpillState,
     pub(crate) visibility: RowVisibility,
-    /// What the window shows numbers in; `None` until the host passes it.
-    pub(crate) shown_formats: Option<Box<ShownFormats>>,
 }
 
 impl SheetData {
@@ -67,7 +64,6 @@ impl SheetData {
             formulas: SheetFormulas::default(),
             spill: SpillState::default(),
             visibility: RowVisibility::default(),
-            shown_formats: None,
         }
     }
 
@@ -208,7 +204,6 @@ impl SheetData {
             formulas: SheetFormulas::read_transfer(input)?,
             spill: SpillState::read_transfer(input)?,
             visibility: RowVisibility::read_transfer(input)?,
-            shown_formats: None,
         })
     }
 }

@@ -1,0 +1,49 @@
+//! What cells show for their numbers.
+
+use sheetwrite_engine::NumberFormat;
+use wasm_bindgen::prelude::*;
+
+/// Shows numbers as cells do. It belongs to no workbook.
+#[wasm_bindgen]
+#[derive(Debug, Default)]
+pub struct NumberFormatter(sheetwrite_engine::NumberFormatter);
+
+#[wasm_bindgen]
+impl NumberFormatter {
+    #[wasm_bindgen(constructor)]
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Replaces the locales with those of `packed`, as `findTextsFormats`
+    /// takes them. US English needs none. False when the table is not whole.
+    #[wasm_bindgen(js_name = setLocales)]
+    pub fn set_locales(&mut self, packed: Vec<String>) -> bool {
+        self.0.set_locales(&packed)
+    }
+
+    /// The texts of `numbers`. `indices` names each number's format: a code
+    /// of `codes`, empty for General, with the locale at the same place in
+    /// `locales`, empty for US English.
+    ///
+    /// Returns where each text ends as little-endian `u32` counted in UTF-16
+    /// units, then a byte per number with Excel's color number of its format
+    /// section, 1 to 56, or 0, then all texts as UTF-8. A text of one `#`
+    /// fills its cell.
+    #[must_use]
+    pub fn show(
+        &self,
+        numbers: &[f64],
+        indices: &[u32],
+        codes: Vec<String>,
+        locales: Vec<String>,
+    ) -> Vec<u8> {
+        let formats: Vec<NumberFormat<'_>> = codes
+            .iter()
+            .zip(&locales)
+            .map(|(code, locale)| NumberFormat { code, locale })
+            .collect();
+        self.0.show(numbers, indices, &formats)
+    }
+}
