@@ -7,6 +7,7 @@ use crate::convert::{div_floor_nonnegative, rem_floor_nonnegative};
 use crate::types::FormulaError;
 use crate::types::{EvalResult, Value};
 
+use super::day_count::{days_360_worksheet, Basis, Date};
 use super::functions::{
     bool_arg, integer_arg, number_arg, require_arity, text_arg, FuncAccumulator,
 };
@@ -171,22 +172,53 @@ fn temporal_serial(value: &Value) -> Result<f64, FormulaError> {
     }
 }
 
+/// The day of a date argument, whatever its time of day.
 fn serial_date_arg(values: &FuncAccumulator, index: usize) -> Result<i64, FormulaError> {
+    day_of(date_number_arg(values, index)?)
+}
+
+/// The day that WEEKDAY and DAYS360 see.
+fn shown_date_arg(values: &FuncAccumulator, index: usize) -> Result<i64, FormulaError> {
+    day_of(to_nearest_second(date_number_arg(values, index)?))
+}
+
+/// DAY, MONTH, YEAR, WEEKDAY and DAYS360 round the time to a whole second, so
+/// half a second before midnight is the next day. YEARFRAC, WEEKNUM and the
+/// coupon functions don't. A negative number stays one, which is no date
+/// (verified in Excel 16.0.20625).
+fn to_nearest_second(serial: f64) -> f64 {
+    if serial < 0.0 {
+        return serial;
+    }
+
+    serial + 0.5 / SECONDS_PER_DAY as f64
+}
+
+fn day_of(serial: f64) -> Result<i64, FormulaError> {
+    let day = serial.floor();
+
+    if !(0.0..=MAX_DATE_SERIAL as f64).contains(&day) {
+        return Err(FormulaError::Num);
+    }
+
+    Ok(day as i64)
+}
+
+fn date_number_arg(values: &FuncAccumulator, index: usize) -> Result<f64, FormulaError> {
     let value = values.arg_value(index).ok_or(FormulaError::Value)?;
+
     let number = match value {
         Value::Text(text) => number_from_text(text)?,
         Value::Number(_) | Value::Bool(_) | Value::Blank | Value::Error(_) => {
             number_from_value(value)?
         }
     };
-    if !number.is_finite() {
-        return Err(FormulaError::Num);
+
+    if number.is_finite() {
+        Ok(number)
+    } else {
+        Err(FormulaError::Num)
     }
-    let serial = number.floor();
-    if !(0.0..=MAX_DATE_SERIAL as f64).contains(&serial) {
-        return Err(FormulaError::Num);
-    }
-    Ok(serial as i64)
 }
 
 /// The month names end to end, with where each ends: one byte string and a
@@ -573,20 +605,6 @@ fn date_text(
     })
 }
 
-/// The days of a month as serials count them, with February 1900's 29th.
-const fn days_in_month(year: i64, month: i64) -> i64 {
-    if year == 1900 && month == 2 {
-        return 29;
-    }
-    calendar_days_in_month(year, month)
-}
-
-/// Whether serials give `year` a February 29th: every real leap year, and
-/// 1900.
-const fn is_leap_year(year: i64) -> bool {
-    year == 1900 || is_real_leap_year(year)
-}
-
 pub(crate) const fn is_real_leap_year(year: i64) -> bool {
     year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
 }
@@ -847,108 +865,18 @@ fn networkdays(values: &FuncAccumulator) -> Result<f64, FormulaError> {
     Ok((count * sign) as f64)
 }
 
-fn interval_has_leap_day(start: i64, end: i64) -> bool {
-    let start_year = date_parts(start as f64).map_or(0, |date| date.year);
-    let end_year = date_parts(end as f64).map_or(0, |date| date.year);
-    (start_year..=end_year).any(|year| {
-        is_leap_year(year)
-            && exact_date(year, 2, 29)
-                .is_some_and(|serial| serial as i64 >= start && (serial as i64) < end)
-    })
-}
-
-fn actual_actual_yearfrac(start: i64, end: i64) -> Result<f64, FormulaError> {
-    if start == end {
-        return Ok(0.0);
-    }
-    let YearMonthDay {
-        year: start_year,
-        month: start_month,
-        day: start_day,
-    } = date_parts(start as f64).ok_or(FormulaError::Num)?;
-    let YearMonthDay {
-        year: end_year,
-        month: end_month,
-        day: end_day,
-    } = date_parts(end as f64).ok_or(FormulaError::Num)?;
-    let days = (end - start) as f64;
-    if start_year == end_year
-        || (end_year == start_year + 1 && (end_month, end_day) <= (start_month, start_day))
-    {
-        let divisor = if interval_has_leap_day(start, end) {
-            366.0
-        } else {
-            365.0
-        };
-        return Ok(days / divisor);
-    }
-    let years = end_year - start_year + 1;
-    let mut calendar_days = 0i64;
-    for year in start_year..=end_year {
-        calendar_days += if is_leap_year(year) { 366 } else { 365 };
-    }
-    Ok(days / (calendar_days as f64 / years as f64))
-}
-
-const fn is_last_day_of_february(year: i64, month: i64, day: i64) -> bool {
-    month == 2 && day == days_in_month(year, month)
-}
-
-fn days_360(start: i64, end: i64, european: bool) -> Result<i64, FormulaError> {
-    let YearMonthDay {
-        year: start_year,
-        month: start_month,
-        day: mut start_day,
-    } = date_parts(start as f64).ok_or(FormulaError::Num)?;
-    let YearMonthDay {
-        year: end_year,
-        month: end_month,
-        day: mut end_day,
-    } = date_parts(end as f64).ok_or(FormulaError::Num)?;
-    if european {
-        start_day = start_day.min(30);
-        end_day = end_day.min(30);
-    } else {
-        let start_last_feb = is_last_day_of_february(start_year, start_month, start_day);
-        let end_last_feb = is_last_day_of_february(end_year, end_month, end_day);
-        if start_last_feb {
-            start_day = 30;
-        }
-        if start_last_feb && end_last_feb {
-            end_day = 30;
-        }
-        if end_day == 31 && start_day >= 30 {
-            end_day = 30;
-        }
-        if start_day == 31 {
-            start_day = 30;
-        }
-    }
-    Ok((end_year - start_year) * 360 + (end_month - start_month) * 30 + end_day - start_day)
-}
-
+/// `YEARFRAC(start, end, [basis])`: a share of a year, whatever the order of
+/// the dates.
 fn yearfrac(values: &FuncAccumulator) -> Result<f64, FormulaError> {
     require_arity(values, 2, 3)?;
-    let start = serial_date_arg(values, 0)?;
-    let end = serial_date_arg(values, 1)?;
-    let basis = integer_arg(values, 2, Some(0))?;
-    if !(0..=4).contains(&basis) {
-        return Err(FormulaError::Num);
-    }
-    let (lower, upper, sign) = if start <= end {
-        (start, end, 1.0)
-    } else {
-        (end, start, -1.0)
-    };
-    let fraction = match basis {
-        0 => days_360(lower, upper, false)? as f64 / 360.0,
-        1 => actual_actual_yearfrac(lower, upper)?,
-        2 => (upper - lower) as f64 / 360.0,
-        3 => (upper - lower) as f64 / 365.0,
-        4 => days_360(lower, upper, true)? as f64 / 360.0,
-        _ => unreachable!(),
-    };
-    Ok(fraction * sign)
+
+    // Excel reads the basis before the dates.
+    let basis = Basis::from_number(number_arg(values, 2, Some(0.0))?)?;
+    let start = Date::from_serial(serial_date_arg(values, 0)? as f64)?;
+    let end = Date::from_serial(serial_date_arg(values, 1)? as f64)?;
+    let (first, last) = (start.min(end), start.max(end));
+
+    Ok(basis.days(first, last) / basis.year_days(first, last))
 }
 
 fn time_function(values: &FuncAccumulator) -> Result<f64, FormulaError> {
@@ -999,7 +927,7 @@ pub(super) fn apply(func: Func, values: &FuncAccumulator) -> Option<EvalResult> 
         Func::Date => date_function(values),
         Func::DateValue => date_value_function(values),
         Func::Day | Func::Month | Func::Year => require_arity(values, 1, 1).and_then(|_| {
-            let serial = number_arg(values, 0, None)?;
+            let serial = to_nearest_second(number_arg(values, 0, None)?);
             let YearMonthDay { year, month, day } =
                 excel_date_parts(serial).ok_or(FormulaError::Num)?;
             Ok(match func {
@@ -1071,10 +999,7 @@ fn time_value_function(values: &FuncAccumulator) -> Result<f64, FormulaError> {
 /// `WEEKDAY(serial, [return_type])`.
 fn weekday_function(values: &FuncAccumulator) -> Result<f64, FormulaError> {
     require_arity(values, 1, 2)?;
-    Ok(weekday_number(
-        serial_date_arg(values, 0)?,
-        integer_arg(values, 1, Some(1))?,
-    )? as f64)
+    Ok(weekday_number(shown_date_arg(values, 0)?, integer_arg(values, 1, Some(1))?)? as f64)
 }
 
 /// `WEEKNUM(serial, [return_type])`.
@@ -1086,12 +1011,16 @@ fn week_num_function(values: &FuncAccumulator) -> Result<f64, FormulaError> {
     )? as f64)
 }
 
-/// DAYS360(start, end, [european]).
+/// `DAYS360(start, end, [european])`.
 fn days_360_function(values: &FuncAccumulator) -> Result<f64, FormulaError> {
     require_arity(values, 2, 3)?;
-    Ok(days_360(
-        serial_date_arg(values, 0)?,
-        serial_date_arg(values, 1)?,
-        bool_arg(values, 2, Some(false))?,
-    )? as f64)
+
+    let start = Date::from_serial(shown_date_arg(values, 0)? as f64)?;
+    let end = Date::from_serial(shown_date_arg(values, 1)? as f64)?;
+
+    Ok(if bool_arg(values, 2, Some(false))? {
+        Basis::EuropeanThirty.days(start, end)
+    } else {
+        days_360_worksheet(start, end)
+    })
 }

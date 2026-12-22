@@ -5,7 +5,7 @@
     "regression": "Sheetwrite solves the least-squares fit with a different decomposition and summation order from Excel's, so the last digits of the coefficients and statistics differ; with values near 1E300 the intercept differs entirely.",
     "correlation": "Sheetwrite sums the deviations in a different order from Excel, so the last digit can differ.",
     "financial-iteration": "Excel stops its iteration at its own tolerance and Sheetwrite at the last digits, so the results differ in the last digits, or by more where Excel stops early (XIRR by up to 6E-8 of the rate); with several roots, or a root Excel does not reach, one of them can return another root or #NUM!.",
-    "yield": "Excel's YIELD stops its iteration at its own tolerance, so the last digits differ; with one coupon period left and basis 2 it counts the period in actual days, and the results differ by about 2E-5.",
+    "yield": "Excel's YIELD stops its iteration at its own tolerance, so the last digits differ.",
     "math-library": "Sheetwrite's math library rounds some sines, cosines, tangents, hyperbolic functions and arccosines differently from Excel's, by one unit in the last place.",
     "atan2-overflow": "Excel returns #NUM! when y/x overflows, as in ATAN2(1E-300,1E300); Sheetwrite returns the angle, pi/2.",
     "filterxml-one-node": "FILTERXML of one node returns a one-cell array, so TYPE of it is 64; in Excel it is the node's value.",
@@ -4994,7 +4994,7 @@
       },
       "sheetwrite": {
         "type": "number",
-        "value": 0.09733195117169394
+        "value": 0.09735345649251285
       },
       "reason": "yield"
     },
