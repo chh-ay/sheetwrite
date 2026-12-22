@@ -147,15 +147,13 @@ fn calculate(function: Function, values: &FuncAccumulator) -> FormulaResult<f64>
             rank_average(&numbers, target, ascending)
         }
         Function::PEARSON => paired_fit(values)?.correlation(),
-        Function::RSQ => paired_fit(values)?
-            .correlation()
-            .map(|correlation| correlation * correlation),
+        Function::RSQ => paired_fit(values)?.determination(),
         Function::SLOPE => paired_fit(values)?.slope(),
         Function::INTERCEPT => paired_fit(values)?.intercept(),
         Function::STEYX => paired_fit(values)?.standard_error(),
         Function::FORECAST | Function::FORECAST_LINEAR => {
             require_arity(values, 3, 3)?;
-            let known = number_arg(values, 0, None)?;
+            let known = number_arg(values, 0, Some(0.0))?;
             let fit = Fit::from_pairs(
                 values.arg(2).unwrap_or_default(),
                 values.arg(1).unwrap_or_default(),
@@ -378,7 +376,9 @@ fn rank_average(numbers: &[f64], target: f64, ascending: bool) -> FormulaResult<
     Ok(before as f64 + (ties as f64 + 1.0) / 2.0)
 }
 
-/// Least-squares fit of y on x over the pairs where both values are numbers.
+/// The sums behind a least-squares fit of y on x, over the pairs where both
+/// values are numbers. They are added as Excel adds them, which decides the
+/// last digits: first both means, then the deviations from them.
 struct Fit {
     count: f64,
     mean_x: f64,
@@ -389,45 +389,69 @@ struct Fit {
 }
 
 impl Fit {
+    /// Excel looks at each argument of one value first, `ys` before `xs`,
+    /// then compares the sizes, and only then meets errors in the cells.
     fn from_pairs(xs: &[FuncValue], ys: &[FuncValue]) -> Result<Self, FormulaError> {
+        for cells in [ys, xs] {
+            match cells {
+                [FuncValue {
+                    value: Value::Blank,
+                    ..
+                }] => return Err(FormulaError::Value),
+                [FuncValue {
+                    value: Value::Error(error),
+                    ..
+                }] => return Err(*error),
+                _ => {}
+            }
+        }
+
         if xs.len() != ys.len() {
             return Err(FormulaError::Na);
         }
+        let mut count = 0.0;
+        let mut sum_x = 0.0;
+        let mut sum_y = 0.0;
+        for (x_cell, y_cell) in xs.iter().zip(ys) {
+            match (&y_cell.value, &x_cell.value) {
+                (Value::Error(error), _) | (_, Value::Error(error)) => return Err(*error),
+                (Value::Number(y_value), Value::Number(x_value)) => {
+                    count += 1.0;
+                    sum_x += x_value;
+                    sum_y += y_value;
+                }
+                _ => {}
+            }
+        }
+
+        if count < 1.0 {
+            return Err(FormulaError::DivZero);
+        }
+
         let mut fit = Self {
-            count: 0.0,
-            mean_x: 0.0,
-            mean_y: 0.0,
+            count,
+            mean_x: sum_x / count,
+            mean_y: sum_y / count,
             sxx: 0.0,
             syy: 0.0,
             sxy: 0.0,
         };
         for (x_cell, y_cell) in xs.iter().zip(ys) {
-            match (&x_cell.value, &y_cell.value) {
-                (Value::Error(error), _) | (_, Value::Error(error)) => return Err(*error),
-                (Value::Number(x_value), Value::Number(y_value))
-                    if x_value.is_finite() && y_value.is_finite() =>
-                {
-                    fit.count += 1.0;
-                    let dx = x_value - fit.mean_x;
-                    let dy = y_value - fit.mean_y;
-                    fit.mean_x += dx / fit.count;
-                    fit.mean_y += dy / fit.count;
-                    fit.sxx += dx * (x_value - fit.mean_x);
-                    fit.syy += dy * (y_value - fit.mean_y);
-                    fit.sxy += dx * (y_value - fit.mean_y);
-                }
-                (Value::Number(_), Value::Number(_)) => return Err(FormulaError::Num),
-                _ => {}
+            if let (Value::Number(x_value), Value::Number(y_value)) = (&x_cell.value, &y_cell.value)
+            {
+                let dx = x_value - fit.mean_x;
+                let dy = y_value - fit.mean_y;
+                fit.sxx += dx * dx;
+                fit.syy += dy * dy;
+                fit.sxy += dx * dy;
             }
         }
+
         Ok(fit)
     }
 
     fn slope(&self) -> FormulaResult<f64> {
-        if self.count < 1.0 || self.sxx <= 0.0 {
-            return Err(FormulaError::DivZero);
-        }
-        Ok(self.sxy / self.sxx)
+        Ok(self.sxy / divisor(self.sxx)?)
     }
 
     fn intercept(&self) -> FormulaResult<f64> {
@@ -435,17 +459,48 @@ impl Fit {
     }
 
     fn correlation(&self) -> FormulaResult<f64> {
-        if self.count < 2.0 || self.sxx <= 0.0 || self.syy <= 0.0 {
-            return Err(FormulaError::DivZero);
-        }
-        Ok((self.sxy / (self.sxx * self.syy).sqrt()).clamp(-1.0, 1.0))
+        self.correlation_over(self.count)
+    }
+
+    /// The squared correlation. Excel uses sample deviations here and
+    /// population ones in PEARSON, which changes the last digits.
+    fn determination(&self) -> FormulaResult<f64> {
+        let correlation = self.correlation_over(self.count - 1.0)?;
+
+        Ok(correlation * correlation)
+    }
+
+    /// The covariance over both standard deviations, each sum divided by
+    /// `size`. Rounding can take it just past 1, as in Excel.
+    fn correlation_over(&self, size: f64) -> FormulaResult<f64> {
+        let deviation_x = (divisor(self.sxx)? / size).sqrt();
+        let deviation_y = (divisor(self.syy)? / size).sqrt();
+
+        Ok(self.sxy / size / (deviation_x * deviation_y))
     }
 
     fn standard_error(&self) -> FormulaResult<f64> {
-        if self.count < 3.0 || self.sxx <= 0.0 {
+        if self.count < 3.0 {
             return Err(FormulaError::DivZero);
         }
-        let residual = (self.syy - self.sxy * self.sxy / self.sxx).max(0.0);
+
+        let residual = self.syy - self.sxy * self.sxy / divisor(self.sxx)?;
+        if residual < f64::MIN_POSITIVE {
+            return Ok(0.0);
+        }
+
         Ok((residual / (self.count - 2.0)).sqrt())
+    }
+}
+
+/// A sum of squares to divide by. Excel gives `#NUM!` for one too large for a
+/// number, and takes one below the smallest normal number for zero.
+const fn divisor(sum: f64) -> FormulaResult<f64> {
+    if !sum.is_finite() {
+        Err(FormulaError::Num)
+    } else if sum.is_normal() {
+        Ok(sum)
+    } else {
+        Err(FormulaError::DivZero)
     }
 }

@@ -3,7 +3,7 @@ import { afterEach, beforeAll, describe, expect, it, spyOn } from "bun:test";
 import { getEngine } from "../src/engine.js";
 import { initSheetwrite } from "../src/grid.js";
 import { SheetwriteStore } from "../src/store.js";
-import type { Workbook } from "../src/types.js";
+import type { DocumentOp, Workbook } from "../src/types.js";
 import { makeColumnarData, makeWorkbook, sheet } from "./fixtures.js";
 
 beforeAll(async () => {
@@ -95,6 +95,36 @@ describe("SUBTOTAL over hidden rows", () => {
     store.setGroupCollapsed("s1", 3, false);
     store.showRows("s1");
     expect(subtotals(store)).toEqual([153, 153]);
+  });
+
+  it("shows the same rows whether hiding shares a transaction with other edits or not", () => {
+    const hide = (row: number, hidden: boolean): DocumentOp => ({
+      op: "setRowMeta",
+      sheet: "s1",
+      row,
+      meta: { hidden },
+    });
+    const edits: DocumentOp[] = [
+      hide(1, true),
+      hide(2, true),
+      { op: "removeRows", sheet: "s1", at: 0, count: 1 },
+      hide(4, true),
+      {
+        op: "setSheetMeta",
+        sheet: "s1",
+        patch: { rowGroups: [{ start: 2, end: 2, collapsed: true }] },
+      },
+      { op: "moveRows", sheet: "s1", from: 0, count: 1, to: 4 },
+      hide(0, false),
+    ];
+
+    const [at_once, one_by_one] = [store_with_subtotals(), store_with_subtotals()];
+    at_once.applyTransaction({ patches: edits });
+    for (const edit of edits) one_by_one.applyTransaction({ patches: [edit] });
+
+    expect(visible_data_rows(at_once, "s1")).toEqual(visible_data_rows(one_by_one, "s1"));
+    expect(visible_data_rows(at_once, "s1")).toEqual([0, 2]);
+    expect(subtotals(at_once)).toEqual(subtotals(one_by_one));
   });
 
   it("reads the hidden rows and filters that the workbook was loaded with", () => {

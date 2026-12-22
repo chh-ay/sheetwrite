@@ -98,10 +98,11 @@ pub(crate) use criteria::{sum_range_extent, Criterion};
 pub(crate) use date::excel_date_parts;
 use date::host_clock_serial;
 pub(crate) use date::YearMonthDay;
-pub(crate) use dependency::{always_calculated_formulas, build_dep_index, DepIndex};
+pub(crate) use dependency::{
+    always_calculated_formulas, build_dep_index, direct_readers, DepIndex,
+};
 use dependency::{
-    collect_affected_formulas, direct_readers, seed_additional_depth_errors,
-    seed_dependency_depth_errors,
+    collect_affected_formulas, seed_additional_depth_errors, seed_dependency_depth_errors,
 };
 use functions::{
     apply_func_inline, empty_is_left_out, treats_cell_as_reference, FuncAccumulator, ReductionFold,
@@ -1298,15 +1299,16 @@ impl CellStore {
                             shape
                         }
                         // An array that fails as a whole is one error, given directly.
-                        // `#NUM!` can also be a size that the engine refuses.
+                        // `#NUM!` can also be a size that the engine refuses, which
+                        // the counting functions must not count.
                         Some(Err(error))
                             if keeps_errors
                                 && !matches!(
                                     error,
-                                    FormulaError::Loading
-                                        | FormulaError::Circular
-                                        | FormulaError::Num
-                                ) =>
+                                    FormulaError::Loading | FormulaError::Circular
+                                )
+                                && (error != FormulaError::Num
+                                    || matches!(func, Func::Analysis(_))) =>
                         {
                             if let Err(full) = values.push_scalar(Value::Error(error)) {
                                 break 'collect Err(full);

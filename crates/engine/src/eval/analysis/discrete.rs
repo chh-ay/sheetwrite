@@ -5,9 +5,8 @@
 use super::super::functions::{ensure, require_arity, FuncAccumulator};
 use super::arguments::{bool_arg, number_arg};
 use super::distributions::{
-    beta_probability, binomial_inverse, hypergeometric_mass, log_gamma, negative_binomial_mass,
+    beta_probability, binomial_inverse, log_gamma, negative_binomial_mass, Hypergeometric,
 };
-use super::whole_steps;
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
 family_functions! {
@@ -84,10 +83,9 @@ fn binomial_at_most(successes: f64, trials: f64, probability: f64) -> FormulaRes
     beta_probability(1.0 - probability, trials - successes, successes + 1.0)
 }
 
-/// `BINOM.INV(trials, probability_s, alpha)` and `CRITBINOM`. Both the
-/// probability and alpha must be strictly between 0 and 1 (verified in Excel
-/// 16.0.20625).
-pub(super) fn binomial_inverse_arguments(values: &FuncAccumulator) -> FormulaResult<f64> {
+/// `BINOM.INV(trials, probability_s, alpha)`: unlike `CRITBINOM`, the
+/// probability must be strictly between 0 and 1, as alpha must for both.
+fn binomial_inverse_arguments(values: &FuncAccumulator) -> FormulaResult<f64> {
     require_arity(values, 3, 3)?;
 
     let trials = number_arg(values, 0, None)?.trunc();
@@ -102,58 +100,36 @@ pub(super) fn binomial_inverse_arguments(values: &FuncAccumulator) -> FormulaRes
 
 /// `HYPGEOM.DIST(sample_s, number_sample, population_s, number_pop,
 /// cumulative)`, and `HYPGEOMDIST` without `cumulative`. All counts are
-/// truncated.
+/// rounded down, so -0.002 is out of range. Excel gives 0 or 1 for more
+/// successes than the sample can hold, and refuses counts from 2^31 - 1 on.
 pub(super) fn hypergeometric(values: &FuncAccumulator, has_cumulative: bool) -> FormulaResult<f64> {
+    const COUNT_LIMIT: f64 = 2_147_483_647.0;
     let arity = if has_cumulative { 5 } else { 4 };
 
     require_arity(values, arity, arity)?;
 
-    let sample_successes = number_arg(values, 0, None)?;
-    let sample_size = number_arg(values, 1, None)?;
-    let population_successes = number_arg(values, 2, None)?;
-    let population_size = number_arg(values, 3, None)?.trunc();
-    let is_cumulative = has_cumulative && bool_arg(values, 4, None)?;
-
-    // Before the fraction is cut: -0.002 is negative, not 0.
-    ensure(sample_successes >= 0.0 && sample_size >= 0.0 && population_successes >= 0.0)?;
-
-    let sample_successes = sample_successes.trunc();
-    let sample_size = sample_size.trunc();
-    let population_successes = population_successes.trunc();
-    let lowest = (sample_size - population_size + population_successes).max(0.0);
-
-    ensure(population_size > 0.0)?;
-    ensure(sample_size <= population_size)?;
-    ensure(population_successes <= population_size)?;
-
-    // Excel takes an empty sample, or a population without successes, and
-    // gives a success in it the probability 0.
-    let is_impossible = sample_size == 0.0 || population_successes == 0.0;
-    if is_impossible && sample_successes > 0.0 {
-        return Ok(if is_cumulative { 1.0 } else { 0.0 });
-    }
-    ensure(sample_successes <= sample_size.min(population_successes))?;
-    ensure(sample_successes >= lowest)?;
-
-    let mass = |successes: f64| {
-        hypergeometric_mass(
-            successes,
-            sample_size,
-            population_successes,
-            population_size,
-        )
+    let count = number_arg(values, 0, None)?.floor();
+    let distribution = Hypergeometric {
+        sample: number_arg(values, 1, None)?.floor(),
+        successes: number_arg(values, 2, None)?.floor(),
+        population: number_arg(values, 3, None)?.floor(),
     };
+    let is_cumulative = has_cumulative && bool_arg(values, 4, None)?;
+    let Hypergeometric {
+        sample,
+        successes,
+        population,
+    } = distribution;
 
-    if !is_cumulative {
-        return Ok(mass(sample_successes));
-    }
+    ensure((0.0..COUNT_LIMIT).contains(&count))?;
+    ensure(population > 0.0 && population < COUNT_LIMIT)?;
+    ensure((0.0..=population).contains(&sample) && (0.0..=population).contains(&successes))?;
 
-    let mut total = 0.0;
-    for step in 0..whole_steps(lowest, sample_successes) {
-        total += mass(lowest + step as f64);
-    }
-
-    Ok(total.min(1.0))
+    Ok(if is_cumulative {
+        distribution.at_most(count)
+    } else {
+        distribution.mass(count)
+    })
 }
 
 /// `NEGBINOM.DIST(number_f, number_s, probability_s, cumulative)`, and
@@ -173,11 +149,15 @@ pub(super) fn negative_binomial(
     let probability = number_arg(values, 2, None)?;
     let is_cumulative = has_cumulative && bool_arg(values, 3, None)?;
 
-    ensure(probability > 0.0 && probability < 1.0)?;
+    ensure((0.0..=1.0).contains(&probability))?;
     ensure(failures >= 0.0 && successes >= 1.0)?;
 
     if !is_cumulative {
         return Ok(negative_binomial_mass(failures, successes, probability));
+    }
+
+    if probability == 0.0 || probability == 1.0 {
+        return Ok(probability);
     }
 
     beta_probability(probability, successes, failures + 1.0)

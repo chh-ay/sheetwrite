@@ -60,10 +60,8 @@ fn legacy_statistics_names() {
         // success is C(2,1) 0.5^3 = 1/4.
         ("=HYPGEOMDIST(2,3,4,10)", "~0.300000000000"),
         ("=NEGBINOMDIST(1,2,0.5)", "~0.250000000000"),
-        // Recorded in Excel 16.0.20625: a certain or impossible success.
-        ("=NEGBINOMDIST(2,4,1)", "#NUM!"),
-        ("=NEGBINOMDIST(2,4,0)", "#NUM!"),
-        ("=CRITBINOM(10,1,0.3)", "#NUM!"),
+        ("=NEGBINOMDIST(0,3,1)", "1"),
+        ("=NEGBINOMDIST(2,3,0)", "0"),
         // With probability 1/2 and 4 trials the cumulative probabilities are
         // 1/16, 5/16, 11/16, 15/16 and 1.
         ("=CRITBINOM(4,0.5,0.0625)", "0"),
@@ -79,12 +77,11 @@ fn legacy_statistics_names() {
         ("=CRITBINOM(4,0.5,-0.5)", "#NUM!"),
         ("=CRITBINOM(4,0.5,0)", "#NUM!"),
         ("=CRITBINOM(4,0.5,1)", "#NUM!"),
-        ("=HYPGEOMDIST(5,4,8,20)", "#NUM!"),
+        ("=HYPGEOMDIST(5,4,8,20)", "0"),
         ("=HYPGEOMDIST(1,21,8,20)", "#NUM!"),
-        // Recorded in Excel 16.0.20625: no success to draw, or no draw.
         ("=HYPGEOMDIST(1,4,0,20)", "0"),
-        ("=HYPGEOMDIST(1,0,8,20)", "0"),
-        ("=HYPGEOMDIST(0,15,8,20)", "#NUM!"),
+        ("=HYPGEOMDIST(1,-0.002,8,20)", "#NUM!"),
+        ("=HYPGEOMDIST(0,15,8,20)", "0"),
         ("=LOGNORMDIST(0,3.5,1.2)", "#NUM!"),
         ("=LOGNORMDIST(4,3.5,0)", "#NUM!"),
         ("=NEGBINOMDIST(-1,5,0.25)", "#NUM!"),
@@ -319,6 +316,7 @@ fn discrete_distribution_functions() {
             "=BINOM.INV(2^60,0.9999999999999999,0.5)",
             "~1.15292150460685E+18",
         ),
+        ("=CRITBINOM(2^60,1,0.5)", "~1.15292150460685E+18"),
         ("=HYPGEOM.DIST(1,4,8,20,TRUE)", "0.4654±0.00005"),
         ("=HYPGEOM.DIST(1,4,8,20,FALSE)", "0.3633±0.00005"),
         ("=NEGBINOM.DIST(10,5,0.25,TRUE)", "0.3135141±0.00000005"),
@@ -333,9 +331,113 @@ fn discrete_distribution_functions() {
         ("=BINOM.DIST.RANGE(4,0.5,3,2)", "#NUM!"),
         ("=BINOM.INV(6,0,0.75)", "#NUM!"),
         ("=BINOM.INV(6,0.5,1)", "#NUM!"),
-        ("=HYPGEOM.DIST(5,4,8,20,TRUE)", "#NUM!"),
+        ("=HYPGEOM.DIST(5,4,8,20,TRUE)", "1"),
         ("=NEGBINOM.DIST(1,0,0.5,TRUE)", "#NUM!"),
     ]);
+}
+
+/// Every digit as recorded from Excel, which adds the deviations from both
+/// means. Columns C to E hold numbers whose squares are too large and too
+/// small.
+#[test]
+fn regression_matches_excel_to_the_last_digit() {
+    assert_results_on(
+        &[
+            &["47", "59", "1E+160", "1E-160", "1"],
+            &["72", "95", "2E+160", "2E-160", "4"],
+            &["95", "26", "3E+160", "3E-160", "2"],
+            &["", "", "5E+160", "5E-160", "7"],
+        ],
+        &[
+            ("=FORECAST.LINEAR(96.5,B1:B3,A1:A3)", "43.4720936957779"),
+            ("=FORECAST(17.39,B1:B3,A1:A3)", "95.42663678426837"),
+            ("=SLOPE(B1:B3,A1:A3)", "-0.6567379988432621"),
+            ("=INTERCEPT(B1:B3,A1:A3)", "106.8473105841527"),
+            ("=PEARSON(B1:B3,A1:A3)", "-0.45684947883941796"),
+            ("=RSQ(B1:B3,A1:A3)", "0.20871144631584784"),
+            ("=STEYX(B1:B3,A1:A3)", "43.41485154731789"),
+            ("=SLOPE(E1:E4,C1:C4)", "#NUM!"),
+            ("=SLOPE(E1:E4,D1:D4)", "#DIV/0!"),
+            ("=STEYX(D1:D4,E1:E4)", "0"),
+        ],
+    );
+}
+
+/// Which error Excel shows: an argument of one value first, then different
+/// sizes, then an error in the cells. An omitted x is 0.
+#[test]
+fn regression_checks_values_then_sizes_then_cells() {
+    assert_results_on(
+        &[
+            &["1", "3", "3", "", "1"],
+            &["2", "7", "7", "", "2"],
+            &["3", "4", "4", "", "3"],
+            &["4", "8", "8", "", "4"],
+            &["5", "6", "=NOSUCHNAME", "", "=1/0"],
+            &["6", "9", "9", "", "6"],
+            &["7", "5", "5", "", "7"],
+            &["8", "11", "11", "", "8"],
+        ],
+        &[
+            ("=FORECAST.LINEAR(,B1:B8,A1:A8)", "3.4642857142857144"),
+            ("=FORECAST.LINEAR(NA(),1/0,A1:A8)", "#N/A"),
+            ("=FORECAST.LINEAR(1/0,D1,A1:A8)", "#DIV/0!"),
+            ("=FORECAST.LINEAR(9,D1,A1:A8)", "#VALUE!"),
+            ("=FORECAST.LINEAR(9,B1:B8,)", "#VALUE!"),
+            ("=FORECAST.LINEAR(9,C1:C7,A1:A8)", "#N/A"),
+            ("=FORECAST.LINEAR(9,C1:C8,1/0)", "#DIV/0!"),
+            ("=SLOPE(,1/0)", "#VALUE!"),
+            ("=SLOPE(1/0,)", "#DIV/0!"),
+            ("=RSQ(C1:C8,A1:A7)", "#N/A"),
+            ("=RSQ(C1:C8,A1:A8)", "#NAME?"),
+            ("=SLOPE(C1:C8,E1:E8)", "#NAME?"),
+            ("=SLOPE(E1:E8,C1:C8)", "#DIV/0!"),
+            // An array that fails as a whole is one error.
+            ("=FORECAST.LINEAR(NA(),MMULT(A1:A2,B1:B3),A1:A8)", "#N/A"),
+            ("=COUNT(MMULT(A1:A2,B1:B3),B1:B3)", "3"),
+            // A size the engine refuses is no error to count, but it doesn't
+            // hide an earlier argument's error either.
+            ("=COUNT(SEQUENCE(1048576,2))", "#NUM!"),
+            ("=COUNTA(SEQUENCE(1048576,20))", "#NUM!"),
+            ("=FORECAST.LINEAR(9,1/0,SEQUENCE(1048576,2))", "#DIV/0!"),
+            ("=STEYX(D1:D8,A1:A8)", "#DIV/0!"),
+        ],
+    );
+}
+
+/// Values recorded in Excel, except where a hand calculation is given. The
+/// work must not follow the counts: `HYPGEOM.DIST` once added up a mass for
+/// each success, over ten seconds here.
+#[test]
+fn large_counts_take_no_longer() {
+    const CASES: &[(&str, &str)] = &[
+        ("=HYPGEOM.DIST(1E7,2E7,2E7,4E7,TRUE)", "~0.50012615662"),
+        ("=HYPGEOM.DIST(1E8,2E8,2E8,4E8,TRUE)", "~0.50003989422"),
+        // A half, and half the mass sqrt(8 / (2 pi 2E9)) of the middle count.
+        ("=HYPGEOM.DIST(5E8,1E9,1E9,2E9,TRUE)", "~0.50001784124"),
+        ("=HYPGEOM.DIST(0,10,20,2147483646,TRUE)", "~0.99999990686"),
+        ("=HYPGEOM.DIST(1E9,2E9,2E9,4E9,TRUE)", "#NUM!"),
+        ("=HYPGEOMDIST(1E6,2E6,2E6,4E6)", "~0.0007978844111"),
+        ("=BINOM.DIST(5,2147483646,1E-9,TRUE)", "~0.977506"),
+        ("=BINOM.DIST.RANGE(2147483646,1E-9,5)", "~0.044445"),
+        ("=BINOM.INV(1E9,0.5,0.3)", "499991708"),
+        ("=CRITBINOM(2147483646,1E-9,0.5)", "2"),
+        ("=NEGBINOM.DIST(2147483647,5,1E-9,TRUE)", "~0.066939"),
+        ("=POISSON.DIST(1E6,1E6,TRUE)", "~0.500265961"),
+        ("=CHISQ.INV(0.5,2E6)", "~1999999.33333"),
+        ("=F.INV(0.3,1E8,1E8)", "~0.99989512"),
+        ("=BETA.INV(0.3,1E8,1E8)", "~0.499981459"),
+        ("=T.INV(0.2,1E6)", "~-0.84162159"),
+        // The products pass the largest number.
+        ("=PERMUT(1E9,1E8)", "#NUM!"),
+        ("=COMBIN(1E9,5E8)", "#NUM!"),
+    ];
+    const TIME_EACH: std::time::Duration = std::time::Duration::from_millis(50);
+
+    let start = std::time::Instant::now();
+    assert_results(CASES);
+
+    assert!(start.elapsed() < TIME_EACH * CASES.len() as u32);
 }
 
 /// The examples of SKEW to RANK.AVG, their domain and shape errors, and

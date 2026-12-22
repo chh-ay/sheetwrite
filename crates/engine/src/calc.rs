@@ -64,7 +64,7 @@ use std::{borrow::Cow, cmp::Ordering, rc::Rc};
 
 /// Bounds syntax recursion below the evaluator limit because each parenthesized
 /// expression traverses the complete precedence stack.
-const PARSE_RECURSION_LIMIT: usize = 64;
+pub(crate) const PARSE_RECURSION_LIMIT: usize = 64;
 
 pub(crate) const SHEET_ROWS: u32 = 1_048_576;
 /// The last column is `XFD`.

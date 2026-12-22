@@ -682,6 +682,13 @@ const STDEV_ID: u16 = known_id("STDEV");
 const STDEVP_ID: u16 = known_id("STDEVP");
 const VAR_ID: u16 = known_id("VAR");
 const VARP_ID: u16 = known_id("VARP");
+const FORECAST_ID: u16 = known_id("FORECAST");
+const FORECAST_LINEAR_ID: u16 = known_id("FORECAST.LINEAR");
+const INTERCEPT_ID: u16 = known_id("INTERCEPT");
+const PEARSON_ID: u16 = known_id("PEARSON");
+const RSQ_ID: u16 = known_id("RSQ");
+const SLOPE_ID: u16 = known_id("SLOPE");
+const STEYX_ID: u16 = known_id("STEYX");
 
 pub(crate) fn name(id: u16) -> &'static str {
     FAMILIES[usize::from(id >> FAMILY_SHIFT)].names[usize::from(id & NAME_MASK)]
@@ -774,6 +781,16 @@ pub(crate) const fn accepts_union(id: u16) -> bool {
 /// Whether the function itself decides which argument's error it shows.
 pub(super) fn keeps_errors(id: u16) -> bool {
     matches!(family(id).module, Module::Forecast)
+        || matches!(
+            id,
+            FORECAST_ID
+                | FORECAST_LINEAR_ID
+                | INTERCEPT_ID
+                | PEARSON_ID
+                | RSQ_ID
+                | SLOPE_ID
+                | STEYX_ID
+        )
 }
 
 /// Returns the positions `0..count` in stable sorted order.

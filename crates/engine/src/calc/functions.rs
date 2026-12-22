@@ -475,7 +475,7 @@ define_function_registry! {
         Csch => "CSCH", ValueArgs::ALL;
         Date => "DATE", ValueArgs::ALL;
         Days => "DAYS", ValueArgs::ALL;
-        Drop => "DROP", ValueArgs::NONE;
+        Drop => "DROP", ValueArgs::at(&[1, 2]);
         Even => "EVEN", ValueArgs::ALL;
         Find => "FIND", ValueArgs::ALL;
         Hour => "HOUR", ValueArgs::ALL;
@@ -496,7 +496,7 @@ define_function_registry! {
         Sinh => "SINH", ValueArgs::ALL;
         Sort => "SORT", ValueArgs::NONE;
         Sqrt => "SQRT", ValueArgs::ALL;
-        Take => "TAKE", ValueArgs::NONE;
+        Take => "TAKE", ValueArgs::at(&[1, 2]);
         Tanh => "TANH", ValueArgs::ALL;
         Text => "TEXT", ValueArgs::ALL;
         Time => "TIME", ValueArgs::ALL;
@@ -517,7 +517,7 @@ define_function_registry! {
         Exact => "EXACT", ValueArgs::ALL;
         False => "FALSE", ValueArgs::NONE;
         Floor => "FLOOR", ValueArgs::ALL;
-        Index => "INDEX", ValueArgs::NONE;
+        Index => "INDEX", ValueArgs::at(&[1, 2, 3]);
         IsErr => "ISERR", ValueArgs::ALL;
         IsOdd => "ISODD", ValueArgs::ALL.of_tool_pak();
         IsRef => "ISREF", ValueArgs::NONE;
@@ -613,7 +613,7 @@ define_function_registry! {
         RoundDown => "ROUNDDOWN", ValueArgs::ALL;
         TimeValue => "TIMEVALUE", ValueArgs::ALL;
         Transpose => "TRANSPOSE", ValueArgs::NONE;
-        TrimRange => "TRIMRANGE", ValueArgs::NONE;
+        TrimRange => "TRIMRANGE", ValueArgs::at(&[1, 2]);
         AverageIfs => "AVERAGEIFS", ValueArgs::every_second_from(2);
         ChooseCols => "CHOOSECOLS", ValueArgs::NONE;
         ChooseRows => "CHOOSEROWS", ValueArgs::NONE;

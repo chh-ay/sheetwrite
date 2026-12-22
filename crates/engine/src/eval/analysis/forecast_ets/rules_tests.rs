@@ -372,6 +372,15 @@ const RULE_CASES: &[SeriesCase] = &[
             ("=FORECAST.ETS.STAT(B1:B8,A1:A8,-7.5,\"x\",1,1)", "#VALUE!"),
             ("=FORECAST.ETS(\"x\",B1:B8,A1:A8,1/0,1,1)", "#VALUE!"),
             ("=FORECAST.ETS(9,INT(1/0),A1:A8,\"x\",1,1)", "#DIV/0!"),
+            (
+                "=FORECAST.ETS(NA(),MINVERSE({1,1;1,1}),{1;2;3;4;5;6})",
+                "#N/A",
+            ),
+            (
+                "=FORECAST.ETS.SEASONALITY(NA(),MINVERSE({1,1;1,1}))",
+                "#N/A",
+            ),
+            ("=FORECAST.ETS(7,MINVERSE({1,1;1,1}),NA())", "#NUM!"),
         ],
     },
     // R15: seasonality, completion, aggregation and statistic codes are not truncated; the
