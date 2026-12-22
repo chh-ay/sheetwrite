@@ -194,10 +194,12 @@ impl SpillRange {
         (self.col_end - self.anchor.1) as usize + 1
     }
 
-    /// Row by row from the anchor.
-    pub(crate) fn cell_keys(self) -> impl Iterator<Item = CellKey> {
+    /// Row by row.
+    pub(crate) fn cells_below_anchor(self) -> Vec<CellKey> {
         (self.anchor.0..=self.row_end)
-            .flat_map(move |row| (self.anchor.1..=self.col_end).map(move |column| (row, column)))
+            .flat_map(|row| (self.anchor.1..=self.col_end).map(move |column| (row, column)))
+            .skip(1)
+            .collect()
     }
 
     /// The anchor included.

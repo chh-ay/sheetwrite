@@ -51,28 +51,25 @@ impl RuntimeReads {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum RuntimeRead {
-    Exact,
-    Possible,
-}
-
 type Block = (SheetHandle, u32, u32);
 
-/// `None` for a range over more than [`INDEXED_BLOCKS`].
-fn blocks_of(range: CellRange) -> Option<impl Iterator<Item = Block>> {
+/// Passes the blocks of `range` to `visit`, unless there are more than
+/// [`INDEXED_BLOCKS`]. Returns whether it did.
+fn for_each_block(range: CellRange, visit: &mut dyn FnMut(Block)) -> bool {
     let rows = range.row_start.div_euclid(BLOCK_ROWS)..=range.row_end.div_euclid(BLOCK_ROWS);
     let columns =
         range.col_start.div_euclid(BLOCK_COLUMNS)..=range.col_end.div_euclid(BLOCK_COLUMNS);
     let row_count = rows.end() - rows.start() + 1;
     let column_count = columns.end() - columns.start() + 1;
-    (row_count.saturating_mul(column_count) <= INDEXED_BLOCKS).then(|| {
-        rows.flat_map(move |row| {
-            columns
-                .clone()
-                .map(move |column| (range.sheet, row, column))
-        })
-    })
+    if row_count.saturating_mul(column_count) > INDEXED_BLOCKS {
+        return false;
+    }
+    for row in rows {
+        for column in columns.clone() {
+            visit((range.sheet, row, column));
+        }
+    }
+    true
 }
 
 struct HostCall {
@@ -87,16 +84,22 @@ struct Run {
     host_calls: usize,
 }
 
+/// What the last run of a formula did.
+#[derive(Default)]
+struct RunRecord {
+    reads: RuntimeReads,
+    host_calls: Vec<HostCall>,
+}
+
 #[derive(Default)]
 pub(crate) struct RunRecords {
     /// The evaluation path, innermost last.
     running: Vec<Run>,
-    reads: FxHashMap<FormulaId, RuntimeReads>,
+    finished: FxHashMap<FormulaId, RunRecord>,
     /// Entries of earlier runs stay, so a lookup checks the formula's ranges.
     blocks: FxHashMap<Block, Vec<FormulaId>>,
     /// Formulas with a runtime range over too many blocks.
     wide_readers: Vec<FormulaId>,
-    host_calls: FxHashMap<FormulaId, Vec<HostCall>>,
 }
 
 impl RunRecords {
@@ -118,20 +121,15 @@ impl RunRecords {
             debug_assert!(false, "a run ends only after it began");
             return;
         };
-        if reads.ranges.is_empty() {
-            self.reads.remove(&formula);
-            return;
-        }
         for &range in &reads.ranges {
-            let Some(blocks) = blocks_of(range) else {
-                add_reader(&mut self.wide_readers, formula);
-                continue;
-            };
-            for block in blocks {
+            let is_indexed = for_each_block(range, &mut |block| {
                 add_reader(self.blocks.entry(block).or_default(), formula);
+            });
+            if !is_indexed {
+                add_reader(&mut self.wide_readers, formula);
             }
         }
-        self.reads.insert(formula, reads);
+        self.finished.entry(formula).or_default().reads = reads;
     }
 
     pub(super) fn read(&mut self, range: CellRange) {
@@ -141,43 +139,37 @@ impl RunRecords {
     }
 
     pub(super) fn reads_of(&self, formula: FormulaId) -> &[CellRange] {
-        self.reads
+        self.finished
             .get(&formula)
-            .map(|reads| reads.ranges.as_slice())
+            .map(|record| record.reads.ranges.as_slice())
             .unwrap_or_default()
     }
 
-    /// A formula can come more than once.
-    pub(super) fn for_each_reader(
-        &self,
-        cells: CellRange,
-        mut visit: impl FnMut(FormulaId, RuntimeRead),
-    ) {
-        let mut visit_if_read = |&formula: &FormulaId| {
-            if let Some(reads) = self.reads.get(&formula).filter(|reads| reads.meets(cells)) {
-                let certainty = if reads.is_merged {
-                    RuntimeRead::Possible
-                } else {
-                    RuntimeRead::Exact
-                };
-                visit(formula, certainty);
+    /// Passes each formula that read a cell of `cells` to `visit`, perhaps more
+    /// than once, and whether it certainly did.
+    pub(super) fn for_each_reader(&self, cells: CellRange, visit: &mut dyn FnMut(FormulaId, bool)) {
+        if self.blocks.is_empty() && self.wide_readers.is_empty() {
+            return;
+        }
+        let mut visit_readers = |readers: &[FormulaId]| {
+            for &formula in readers {
+                let record = self.finished.get(&formula);
+                if let Some(reads) = record.map(|record| &record.reads) {
+                    if reads.meets(cells) {
+                        visit(formula, !reads.is_merged);
+                    }
+                }
             }
         };
-        if self.reads.is_empty() {
-            return;
+        visit_readers(&self.wide_readers);
+        let is_indexed = for_each_block(cells, &mut |block| {
+            visit_readers(self.blocks.get(&block).map_or(&[], Vec::as_slice));
+        });
+        if !is_indexed {
+            for readers in self.blocks.values() {
+                visit_readers(readers);
+            }
         }
-        let Some(blocks) = blocks_of(cells) else {
-            self.reads.keys().for_each(visit_if_read);
-            return;
-        };
-        for block in blocks {
-            self.blocks
-                .get(&block)
-                .into_iter()
-                .flatten()
-                .for_each(&mut visit_if_read);
-        }
-        self.wide_readers.iter().for_each(visit_if_read);
     }
 
     /// The result of the same call at the same place in the formula's last run.
@@ -187,7 +179,11 @@ impl RunRecords {
         arguments: &[CustomArgument],
     ) -> Option<Value> {
         let run = self.running.last_mut()?;
-        let call = self.host_calls.get(&run.formula)?.get(run.host_calls)?;
+        let call = self
+            .finished
+            .get(&run.formula)?
+            .host_calls
+            .get(run.host_calls)?;
         let is_same = call.name == name
             && call.arguments.len() == arguments.len()
             && call
@@ -211,7 +207,7 @@ impl RunRecords {
         let Some(run) = self.running.last_mut() else {
             return;
         };
-        let calls = self.host_calls.entry(run.formula).or_default();
+        let calls = &mut self.finished.entry(run.formula).or_default().host_calls;
         calls.truncate(run.host_calls);
         calls.push(HostCall {
             name: name.to_owned(),

@@ -130,7 +130,7 @@ impl OrderedRanges {
         self.entries.push((group as u32, range));
     }
 
-    pub(crate) fn forget(&mut self, is_kept: &impl Fn(u32) -> bool) {
+    pub(crate) fn forget(&mut self, is_kept: &dyn Fn(u32) -> bool) {
         for (group, _) in &mut self.entries {
             if !is_kept(*group) {
                 *group = FORGOTTEN_GROUP;

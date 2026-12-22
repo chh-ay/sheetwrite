@@ -27,12 +27,11 @@ pub(super) use dirty_walk::collect_affected_formulas;
 pub(super) use dirty_walk::collect_covered_readers;
 pub(super) use dirty_walk::collect_spill_readers;
 pub(super) use dirty_walk::KnownLoops;
-pub(super) use dirty_walk::SpillChange;
 pub(super) use dirty_walk::SpillReaders;
 pub(super) use dirty_walk::WalkInputs;
 use node_states::NodeStates;
 pub(super) use spill_loop::loop_members;
-pub(super) use spill_loop::LoopMember;
+pub(super) use spill_loop::FormulaCell;
 
 /// Queued formula changes always patch the index below this count. Above it, a
 /// batch changing more than `1 / PATCH_FORMULA_DIVISOR` of the workbook's

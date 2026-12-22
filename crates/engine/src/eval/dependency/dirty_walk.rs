@@ -5,7 +5,7 @@
 use super::*;
 use crate::convert::usize_from_u32;
 use crate::eval::info::reads_own_value;
-use crate::eval::run_records::{RunRecords, RuntimeRead};
+use crate::eval::run_records::RunRecords;
 use crate::eval::{cells_bounds, range_union, spilled_cells};
 use crate::types::CellKey;
 
@@ -57,54 +57,50 @@ pub(in crate::eval) struct SpillReaders {
     pub(in crate::eval) closes_loop: bool,
 }
 
-pub(in crate::eval) struct SpillChange<'a> {
-    pub(in crate::eval) spill: FormulaId,
-    pub(in crate::eval) anchor: AbsCellKey,
-    pub(in crate::eval) cells: &'a [CellKey],
-    pub(in crate::eval) runs: &'a RunRecords,
-}
-
-/// The formulas that the changed cells of `change` reach, not past those for
-/// which `stops` holds.
+/// The formulas that `formula` and `cells`, which it filled or cleared, reach,
+/// not past those for which `stops` holds.
 pub(in crate::eval) fn collect_spill_readers(
     inputs: WalkInputs<'_>,
-    change: &SpillChange<'_>,
-    still_runs: impl Fn(FormulaId) -> bool,
+    runs: &RunRecords,
+    formula: FormulaCell,
+    cells: &[CellKey],
+    stops: &dyn Fn(FormulaId) -> bool,
 ) -> SpillReaders {
-    let mut readers = with_group_marks(inputs.index, |fired| {
-        let mut walk = ReaderWalk::new(inputs, Some(change.runs), FormulaWork::default(), fired);
-        walk.read_changed_cells(change);
-        walk.drop_position_read(change);
-        walk.finish_spill_readers(change.spill, &still_runs)
+    let stops_here = |id| id == formula.id || stops(id);
+    let (mut readers, possible) = with_group_marks(inputs.index, |fired| {
+        let mut walk = ReaderWalk::new(inputs, Some(runs), FormulaWork::default(), fired);
+        walk.read_changed_cells(formula.cell, cells);
+        walk.drop_position_read(formula, cells);
+        walk.finish_spill_readers(formula.id, &stops_here)
     });
 
     // Only a bounding range says that these read a changed cell, which proves
     // no loop: one that leads back to the spill keeps its value.
-    for possible in std::mem::take(&mut readers.possible) {
-        let behind = with_group_marks(inputs.index, |fired| {
-            let reached = std::iter::once(possible).collect();
-            ReaderWalk::new(inputs, Some(change.runs), reached, fired)
-                .finish_spill_readers(change.spill, &still_runs)
+    for id in possible {
+        let (mut behind, _) = with_group_marks(inputs.index, |fired| {
+            let mut reached = FormulaWork::default();
+            reached.insert(id);
+            ReaderWalk::new(inputs, Some(runs), reached, fired)
+                .finish_spill_readers(formula.id, &stops_here)
         });
-        if !behind.readers.closes_loop {
-            readers.readers.changed.extend(behind.readers.changed);
-            readers.readers.waiting.extend(behind.readers.waiting);
+        if !behind.closes_loop {
+            readers.changed.append(&mut behind.changed);
+            readers.waiting.append(&mut behind.waiting);
         }
     }
-    readers.readers
+    readers
 }
 
 /// `spills` and the formulas that read a cell one of them covers now,
 /// directly or through other formulas and spills.
 pub(in crate::eval) fn collect_covered_readers(
     inputs: WalkInputs<'_>,
-    spills: impl IntoIterator<Item = FormulaId>,
+    spills: FormulaWork,
 ) -> Vec<FormulaId> {
     with_group_marks(inputs.index, |fired| {
-        let reached = spills.into_iter().collect();
-        let mut walk = ReaderWalk::new(inputs, None, reached, fired);
-        walk.follow_covered_cells(0, 0, &|_| false);
-        walk.reached.into_iter().collect()
+        let mut walk = ReaderWalk::new(inputs, None, spills, fired);
+        walk.follow_covered_cells(0, &|_| false);
+        walk.reached.ids().collect()
     })
 }
 
@@ -168,13 +164,8 @@ struct ReaderWalk<'a> {
     fired: &'a mut GroupMarks,
 }
 
-struct SpillReaderWalk {
-    readers: SpillReaders,
-    possible: Vec<FormulaId>,
-}
-
 impl<'a> ReaderWalk<'a> {
-    fn new(
+    const fn new(
         inputs: WalkInputs<'a>,
         runs: Option<&'a RunRecords>,
         reached: FormulaWork,
@@ -202,7 +193,7 @@ impl<'a> ReaderWalk<'a> {
         self.follow_readers_until(&|_| false);
     }
 
-    fn follow_readers_until(&mut self, stops: &impl Fn(FormulaId) -> bool) {
+    fn follow_readers_until(&mut self, stops: &dyn Fn(FormulaId) -> bool) {
         let mut cursor = 0;
         while let Some(id) = self.reached.id_at(cursor) {
             cursor += 1;
@@ -215,15 +206,10 @@ impl<'a> ReaderWalk<'a> {
         }
     }
 
-    /// `first` is the first reached formula whose covered cells count,
-    /// `first_unread` the first whose own readers are not reached yet.
-    fn follow_covered_cells(
-        &mut self,
-        first: usize,
-        first_unread: usize,
-        stops: &impl Fn(FormulaId) -> bool,
-    ) {
-        let mut cursor = first;
+    /// `first_unread` is the first reached formula whose own readers are not
+    /// reached yet.
+    fn follow_covered_cells(&mut self, first_unread: usize, stops: &dyn Fn(FormulaId) -> bool) {
+        let mut cursor = 0;
         while let Some(id) = self.reached.id_at(cursor) {
             let is_unread = cursor >= first_unread;
             cursor += 1;
@@ -247,8 +233,7 @@ impl<'a> ReaderWalk<'a> {
     }
 
     /// The anchor stands for the whole spill in `A1#`.
-    fn read_changed_cells(&mut self, change: &SpillChange<'_>) {
-        let &SpillChange { anchor, cells, .. } = change;
+    fn read_changed_cells(&mut self, anchor: AbsCellKey, cells: &[CellKey]) {
         self.readers(anchor);
         let Some(bounds) = cells_bounds(anchor.sheet, cells) else {
             return;
@@ -267,58 +252,51 @@ impl<'a> ReaderWalk<'a> {
 
     /// `=ROWS(A1:A9)*SEQUENCE(3)` in A1 reads only the positions of its own
     /// cells, so it is no loop.
-    fn drop_position_read(&mut self, change: &SpillChange<'_>) {
-        let &SpillChange {
-            spill,
-            anchor,
-            cells,
-            ..
-        } = change;
-        if !self.reached.contains(spill) {
+    fn drop_position_read(&mut self, formula: FormulaCell, cells: &[CellKey]) {
+        if !self.reached.contains(formula.id) {
             return;
         }
-        let own_cells = cells_bounds(anchor.sheet, cells)
-            .map_or(CellRange::cell(anchor), |bounds| {
-                range_union(bounds, CellRange::cell(anchor))
-            });
+        let anchor = CellRange::cell(formula.cell);
+        let own_cells = cells_bounds(formula.cell.sheet, cells)
+            .map_or(anchor, |bounds| range_union(bounds, anchor));
         let reads_value = self
             .slots
-            .get(spill)
+            .get(formula.id)
             .and_then(|entry| entry.ast.as_ref())
             .is_none_or(|ast| reads_own_value(ast, own_cells));
         if !reads_value {
             let reached = std::mem::take(&mut self.reached);
-            self.reached = reached.into_iter().filter(|&id| id != spill).collect();
+            for id in reached.ids().filter(|&id| id != formula.id) {
+                self.reached.insert(id);
+            }
         }
     }
 
+    /// Returns the readers, and those reached only through a bounding range.
     fn finish_spill_readers(
         mut self,
         spill: FormulaId,
-        still_runs: &impl Fn(FormulaId) -> bool,
-    ) -> SpillReaderWalk {
-        let stops = |id| id == spill || still_runs(id);
-        self.follow_readers_until(&stops);
+        stops: &dyn Fn(FormulaId) -> bool,
+    ) -> (SpillReaders, Vec<FormulaId>) {
+        self.follow_readers_until(stops);
         let changed_count = self.reached.len();
-        self.follow_covered_cells(0, changed_count, &stops);
+        self.follow_covered_cells(changed_count, stops);
 
-        let closes_loop = self.reached.contains(spill);
-        let reached: Vec<FormulaId> = self.reached.into_iter().collect();
-        let unsettled = |ids: &[FormulaId]| {
-            ids.iter()
-                .copied()
-                .filter(|&id| !stops(id))
-                .collect::<Vec<_>>()
+        let mut readers = SpillReaders {
+            closes_loop: self.reached.contains(spill),
+            ..SpillReaders::default()
         };
-        let (changed, waiting) = reached.split_at(changed_count);
-        SpillReaderWalk {
-            readers: SpillReaders {
-                changed: unsettled(changed),
-                waiting: unsettled(waiting),
-                closes_loop,
-            },
-            possible: self.possible,
+        for (position, id) in self.reached.ids().enumerate() {
+            if stops(id) {
+                continue;
+            }
+            if position < changed_count {
+                readers.changed.push(id);
+            } else {
+                readers.waiting.push(id);
+            }
         }
+        (readers, self.possible)
     }
 
     fn seed_spills_over_dirty_cells(&mut self, sheet: SheetHandle) {
@@ -373,9 +351,13 @@ impl<'a> ReaderWalk<'a> {
         let Some(runs) = self.runs else {
             return;
         };
-        runs.for_each_reader(cells, |reader, certainty| match certainty {
-            RuntimeRead::Exact => _ = self.reached.insert(reader),
-            RuntimeRead::Possible => self.possible.push(reader),
+        let (reached, possible) = (&mut self.reached, &mut self.possible);
+        runs.for_each_reader(cells, &mut |reader, is_certain| {
+            if is_certain {
+                reached.insert(reader);
+            } else {
+                possible.push(reader);
+            }
         });
     }
 

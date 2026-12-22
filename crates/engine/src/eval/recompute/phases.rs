@@ -1,6 +1,6 @@
 use rustc_hash::FxHashMap;
 
-use crate::formula_slots::FormulaId;
+use crate::formula_slots::{FormulaId, FormulaWork};
 use crate::types::FormulaError;
 
 /// What is left to do for a formula in a pass that orders spills.
@@ -32,28 +32,38 @@ impl Phase {
 /// which "selected and without a result yet" does not say enough.
 #[derive(Default)]
 pub(super) struct FormulaPhases {
-    phases: FxHashMap<FormulaId, Phase>,
+    phases: FxHashMap<FormulaId, (Phase, usize)>,
     unsettled: usize,
 }
 
 impl FormulaPhases {
     pub(super) fn get(&self, id: FormulaId) -> Option<Phase> {
-        self.phases.get(&id).copied()
+        self.phases.get(&id).map(|&(phase, _)| phase)
     }
 
     pub(super) fn set(&mut self, id: FormulaId, phase: Phase) {
-        let before = self.phases.insert(id, phase);
-        self.count_change(before, Some(phase));
+        let (stored, _) = self.phases.entry(id).or_insert((Phase::Settled, 0));
+        let before = std::mem::replace(stored, phase);
+        self.count_change(before, phase);
+    }
+
+    /// Counts a run of `id` and returns how many there were.
+    pub(super) fn count_run(&mut self, id: FormulaId) -> usize {
+        self.phases.get_mut(&id).map_or(0, |(_, runs)| {
+            *runs += 1;
+            *runs
+        })
     }
 
     pub(super) fn forget(&mut self, id: FormulaId) {
-        let before = self.phases.remove(&id);
-        self.count_change(before, None);
+        if let Some((before, _)) = self.phases.remove(&id) {
+            self.count_change(before, Phase::Settled);
+        }
     }
 
-    fn count_change(&mut self, before: Option<Phase>, after: Option<Phase>) {
-        self.unsettled += usize::from(after.is_some_and(Phase::is_unsettled));
-        self.unsettled -= usize::from(before.is_some_and(Phase::is_unsettled));
+    fn count_change(&mut self, before: Phase, after: Phase) {
+        self.unsettled += usize::from(after.is_unsettled());
+        self.unsettled -= usize::from(before.is_unsettled());
     }
 
     pub(super) fn is_finished(&self, id: FormulaId) -> bool {
@@ -68,10 +78,13 @@ impl FormulaPhases {
         self.unsettled
     }
 
-    pub(super) fn unsettled_ids(&self) -> impl Iterator<Item = FormulaId> + '_ {
-        self.phases
-            .iter()
-            .filter(|(_, phase)| phase.is_unsettled())
-            .map(|(&id, _)| id)
+    pub(super) fn unsettled_ids(&self) -> FormulaWork {
+        let mut ids = FormulaWork::default();
+        for (&id, &(phase, _)) in &self.phases {
+            if phase.is_unsettled() {
+                ids.insert(id);
+            }
+        }
+        ids
     }
 }

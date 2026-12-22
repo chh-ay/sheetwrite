@@ -876,6 +876,8 @@ pub(crate) struct FormulaResults {
     lookups: crate::eval::LookupStates,
     /// Only in a pass that orders spills, where a formula can run again.
     pub(crate) runs: Option<Box<crate::eval::RunRecords>>,
+    /// Array cells the pass evaluated, against its limit.
+    pub(crate) spill_work: usize,
     /// The sweep of the loop that iterates now, 0 outside one.
     pub(crate) sweep: u32,
     /// Pass state most passes never use. Boxed and created on first use, so
@@ -1217,10 +1219,11 @@ impl FormulaResults {
         self.range_sums.last = None;
         self.lookups.clear();
         self.runs = None;
+        self.spill_work = 0;
         self.scratch = None;
     }
 
-    pub(crate) fn forget_shared_ranges(&mut self, meets: impl Fn(usize) -> bool) {
+    pub(crate) fn forget_shared_ranges(&mut self, meets: &dyn Fn(usize) -> bool) {
         let is_kept = |group: u32| !meets(crate::convert::usize_from_u32(group));
         self.range_sums.last = None;
         for sum in &mut self.range_sums.sums {

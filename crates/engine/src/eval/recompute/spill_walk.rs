@@ -7,10 +7,8 @@
 //! - for OFFSET and INDIRECT, every pending spill whose own reads are known.
 //!
 //! A wait of the last two kinds can contradict the first. The walk then drops
-//! it ([`SpillOrder::drop_possible_wait`]): the reader runs without that spill,
+//! it ([`SpillPass::drop_possible_wait`]): the reader runs without that spill,
 //! and again if the spill does change what it read.
-
-use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::pending_spills::{PendingSpills, SpillNode};
 use super::phases::{FormulaPhases, Phase};
@@ -24,40 +22,50 @@ use crate::spill::VacatedSpill;
 use crate::store::CellStore;
 use crate::types::{AbsCellKey, CellKey, CellRange, FormulaEntry, KIND_EMPTY};
 
-pub(super) struct PassState<'a> {
+pub(super) struct SpillPass<'a> {
     pub(super) affected: &'a mut FormulaWork,
     pub(super) results: &'a mut FormulaResults,
-}
-
-#[derive(Default)]
-pub(super) struct SpillOrder {
     pub(super) pending: PendingSpills,
     pub(super) phases: FormulaPhases,
     /// Whether formulas outside the pass that read spilled cells have a phase.
-    covered_readers_known: bool,
+    pub(super) covered_readers_known: bool,
     /// Whether a loop can close without a changed cell: an edit changed what some
     /// formula reads, or a formula that ended a loop runs.
     may_close_loops: bool,
     /// The formulas in `path`.
     visiting: FormulaBits,
     path: Vec<Frame>,
-    /// Ranges whose formulas are all settled.
-    scanned: FxHashSet<CellRange>,
-    pub(super) run_counts: FxHashMap<FormulaId, usize>,
+    settled_ranges: SettledRanges,
     pub(super) open_loops: Vec<OpenLoop>,
     /// Spills that a formula may have read before they ran.
     pub(super) dropped: Vec<SpillNode>,
-    /// Array cells evaluated, against the limit of the pass.
-    pub(super) spill_work: usize,
     /// Reused by every run.
     pub(super) vacated: VacatedSpill,
-    pub(super) changed_sheets: FxHashSet<SheetHandle>,
+    pub(super) changed_sheets: Vec<SheetHandle>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum PassScope {
-    Everything,
-    Affected,
+/// The ranges several formulas read whose own formulas are all settled, so only
+/// the first reader scans them.
+#[derive(Default)]
+struct SettledRanges {
+    /// By range group: the round in which it was settled.
+    rounds: Vec<u32>,
+    round: u32,
+}
+
+impl SettledRanges {
+    fn contains(&self, group: usize) -> bool {
+        self.rounds.get(group) == Some(&(self.round + 1))
+    }
+
+    fn insert(&mut self, group: usize, groups: usize) {
+        self.rounds.resize(groups, 0);
+        self.rounds[group] = self.round + 1;
+    }
+
+    const fn clear(&mut self) {
+        self.round += 1;
+    }
 }
 
 struct Frame {
@@ -91,48 +99,65 @@ impl ReadCursor {
 enum Wait {
     Formula(FormulaId, AbsCellKey),
     Spill(SpillNode),
-    Nothing,
 }
 
-impl SpillOrder {
+impl<'a> SpillPass<'a> {
     pub(super) fn new(
-        spills: Vec<SpillNode>,
+        affected: &'a mut FormulaWork,
+        results: &'a mut FormulaResults,
         seeds: &[SheetHandle],
-        scope: PassScope,
         may_close_loops: bool,
     ) -> Self {
-        let mut order = Self {
-            covered_readers_known: scope == PassScope::Everything,
+        Self {
+            affected,
+            results,
+            pending: PendingSpills::default(),
+            phases: FormulaPhases::default(),
+            covered_readers_known: false,
             may_close_loops,
-            ..Self::default()
-        };
-        order.changed_sheets.extend(seeds);
-        for &spill in &spills {
-            order.phases.set(spill.id, Phase::Due);
+            visiting: FormulaBits::default(),
+            path: Vec::new(),
+            settled_ranges: SettledRanges::default(),
+            open_loops: Vec::new(),
+            dropped: Vec::new(),
+            vacated: VacatedSpill::default(),
+            changed_sheets: seeds.to_vec(),
         }
-        order.pending.offer(spills);
-        order
     }
 
-    fn is_unsettled(&self, id: FormulaId, pass: &PassState<'_>) -> bool {
-        self.phases
-            .get(id)
-            .map_or_else(|| awaits_result(id, pass), Phase::is_unsettled)
+    pub(super) fn add_spills(&mut self, spills: Vec<SpillNode>) {
+        for &spill in &spills {
+            self.phases.set(spill.id, Phase::Due);
+        }
+        self.pending.offer(spills);
     }
 
-    fn still_runs(&self, id: FormulaId, pass: &PassState<'_>) -> bool {
-        self.phases
-            .get(id)
-            .map_or_else(|| awaits_result(id, pass), Phase::runs)
+    /// Whether the pass selected `id` and has no result of it yet.
+    fn awaits_result(&self, id: FormulaId) -> bool {
+        self.affected.contains(id) && !self.results.has(id)
+    }
+
+    fn is_unsettled(&self, id: FormulaId) -> bool {
+        match self.phases.get(id) {
+            Some(phase) => phase.is_unsettled(),
+            None => self.awaits_result(id),
+        }
+    }
+
+    fn still_runs(&self, id: FormulaId) -> bool {
+        match self.phases.get(id) {
+            Some(phase) => phase.runs(),
+            None => self.awaits_result(id),
+        }
     }
 
     /// It runs later in any case, or no more.
-    pub(super) fn ignores_changes(&self, id: FormulaId, pass: &PassState<'_>) -> bool {
-        self.phases.is_finished(id) || self.still_runs(id, pass)
+    pub(super) fn ignores_changes(&self, id: FormulaId) -> bool {
+        self.phases.is_finished(id) || self.still_runs(id)
     }
 
-    pub(super) fn make_due(&mut self, id: FormulaId, spill: Option<SpillNode>) {
-        match spill {
+    pub(super) fn make_due(&mut self, id: FormulaId, node: Option<SpillNode>) {
+        match node {
             Some(spill) => {
                 self.phases.set(id, Phase::Due);
                 self.offer(spill);
@@ -141,11 +166,11 @@ impl SpillOrder {
         }
     }
 
-    pub(super) fn may_change(&mut self, id: FormulaId, spill: Option<SpillNode>) {
+    pub(super) fn may_change(&mut self, id: FormulaId, node: Option<SpillNode>) {
         if !self.phases.get(id).is_some_and(Phase::is_unsettled) {
             self.phases.set(id, Phase::MayChange);
         }
-        if let Some(spill) = spill {
+        if let Some(spill) = node {
             self.offer(spill);
         }
     }
@@ -153,26 +178,39 @@ impl SpillOrder {
     /// A spill on the path runs when the walk gets back to it.
     fn offer(&mut self, spill: SpillNode) {
         if !self.visiting.contains(spill.id) {
-            self.pending.offer([spill]);
+            self.pending.offer(vec![spill]);
         }
     }
 
     pub(super) fn restart_reads(&mut self) {
-        self.scanned.clear();
+        self.settled_ranges.clear();
         for frame in &mut self.path {
             frame.cursor = ReadCursor::default();
         }
     }
 
-    fn enter(&mut self, frame: Frame) {
-        if let Some(spill) = frame.spill {
+    pub(super) fn note_changed_sheet(&mut self, sheet: SheetHandle) {
+        if !self.changed_sheets.contains(&sheet) {
+            self.changed_sheets.push(sheet);
+        }
+    }
+
+    fn enter(&mut self, formula: FormulaId, node: Option<SpillNode>, is_certain: bool) {
+        if let Some(spill) = node {
             self.pending.take(spill);
         }
         if let Some(below) = self.path.last_mut() {
             below.has_waited = true;
         }
-        self.visiting.insert(frame.formula);
-        self.path.push(frame);
+        self.visiting.insert(formula);
+        self.path.push(Frame {
+            formula,
+            spill: node,
+            is_certain,
+            cursor: ReadCursor::default(),
+            has_waited: false,
+            put_off: Vec::new(),
+        });
     }
 
     /// `target` is on the path and waits for the formula on top. Drops the lowest
@@ -190,10 +228,14 @@ impl SpillOrder {
             return false;
         };
         self.dropped.extend(self.path[above + dropped].spill);
-        for frame in self.path.split_off(above + dropped) {
+        while self.path.len() > above + dropped {
+            let Some(frame) = self.path.pop() else {
+                break;
+            };
             self.visiting.remove(frame.formula);
-            let spills = frame.spill.into_iter().chain(frame.put_off);
-            self.path[target_at].put_off.extend(spills);
+            let put_off = &mut self.path[target_at].put_off;
+            put_off.extend(frame.spill);
+            put_off.extend(frame.put_off);
         }
         true
     }
@@ -205,11 +247,7 @@ impl SpillOrder {
     }
 }
 
-fn awaits_result(id: FormulaId, pass: &PassState<'_>) -> bool {
-    pass.affected.contains(id) && !pass.results.has(id)
-}
-
-fn reads_at_runtime(entry: &FormulaEntry) -> bool {
+const fn reads_at_runtime(entry: &FormulaEntry) -> bool {
     entry.volatile() && entry.has_spill_refs()
 }
 
@@ -246,81 +284,59 @@ impl CellStore {
         })
     }
 
-    pub(super) fn settle_spills(&mut self, pass: &mut PassState<'_>, order: &mut SpillOrder) {
+    pub(super) fn settle_spills(&mut self, pass: &mut SpillPass<'_>) {
         loop {
-            while let Some(spill) = order.pending.first() {
-                order.enter(Frame {
-                    formula: spill.id,
-                    spill: Some(spill),
-                    is_certain: true,
-                    cursor: ReadCursor::default(),
-                    has_waited: false,
-                    put_off: Vec::new(),
-                });
-                self.settle_path(pass, order);
+            while let Some(spill) = pass.pending.first() {
+                pass.enter(spill.id, Some(spill), true);
+                self.settle_path(pass);
             }
-            if !self.decide_loop(pass, order) {
+            if !self.decide_loop(pass) {
                 return;
             }
         }
     }
 
-    fn settle_path(&mut self, pass: &mut PassState<'_>, order: &mut SpillOrder) {
-        loop {
-            let (formula, cell, spill, is_certain) = match self.next_wait(pass, order) {
-                Wait::Formula(id, cell) => (id, cell, self.spill_node(id), true),
-                Wait::Spill(spill) => (spill.id, spill.anchor, Some(spill), false),
-                Wait::Nothing => {
-                    let Some(frame) = order.path.pop() else {
-                        return;
-                    };
-                    self.settle_frame(frame, pass, order);
-                    if order.path.is_empty() {
-                        return;
-                    }
+    fn settle_path(&mut self, pass: &mut SpillPass<'_>) {
+        while !pass.path.is_empty() {
+            let (formula, cell, node, is_certain) = match self.next_wait(pass) {
+                Some(Wait::Formula(id, cell)) => (id, cell, self.spill_node(id), true),
+                Some(Wait::Spill(spill)) => (spill.id, spill.anchor, Some(spill), false),
+                None => {
+                    self.settle_top(pass);
                     continue;
                 }
             };
-            if !order.visiting.contains(formula) {
-                order.enter(Frame {
-                    formula,
-                    spill,
-                    is_certain,
-                    cursor: ReadCursor::default(),
-                    has_waited: false,
-                    put_off: Vec::new(),
-                });
-            } else if !order.drop_possible_wait(formula) {
+            if !pass.visiting.contains(formula) {
+                pass.enter(formula, node, is_certain);
+            } else if !pass.drop_possible_wait(formula) {
                 // The depth walk gave formulas that read each other their result.
-                order.skip_read(cell);
+                pass.skip_read(cell);
             } else {
                 // The new top of the path looks for its next wait.
             }
         }
     }
 
-    fn settle_frame(&mut self, frame: Frame, pass: &mut PassState<'_>, order: &mut SpillOrder) {
-        let runs = order.still_runs(frame.formula, pass);
-        order.visiting.remove(frame.formula);
-        order.pending.offer(frame.put_off);
-        if !runs {
-            match frame.spill {
-                Some(spill) => order.phases.set(spill.id, Phase::Settled),
-                None => order.phases.forget(frame.formula),
-            }
+    fn settle_top(&mut self, pass: &mut SpillPass<'_>) {
+        let Some(frame) = pass.path.pop() else {
             return;
-        }
+        };
+        pass.visiting.remove(frame.formula);
+        pass.pending.offer(frame.put_off);
+        let runs = pass.still_runs(frame.formula);
         match frame.spill {
-            Some(spill) => {
-                let is_loop_known = self.run_spill(spill, pass, order);
+            Some(spill) if runs => {
+                let is_loop_known = self.run_spill(spill, pass);
                 if !is_loop_known
-                    && order.may_close_loops
+                    && pass.may_close_loops
                     && (frame.has_waited || self.reads_own_cells(spill))
                 {
-                    order.dropped.push(spill);
+                    pass.dropped.push(spill);
                 }
             }
-            None => self.evaluate_one(frame.formula, pass.affected, pass.results),
+            Some(spill) => pass.phases.set(spill.id, Phase::Settled),
+            None if runs => self.evaluate_one(frame.formula, pass.affected, pass.results),
+            None => pass.phases.forget(frame.formula),
         }
     }
 
@@ -339,42 +355,29 @@ impl CellStore {
                 .any(|&read| ranges_intersect(read, own))
     }
 
-    fn next_wait(&self, pass: &PassState<'_>, order: &mut SpillOrder) -> Wait {
-        let Some(frame) = order.path.last() else {
-            return Wait::Nothing;
-        };
+    /// What the formula on top of the path waits for next.
+    fn next_wait(&self, pass: &mut SpillPass<'_>) -> Option<Wait> {
+        let frame = pass.path.last()?;
         let (formula, mut cursor) = (frame.formula, frame.cursor);
-        let Some(entry) = self.formula_slots.get(formula) else {
-            return Wait::Nothing;
-        };
-        let reads = &entry.reads;
-        let wait = loop {
-            let Some(&cell) = reads.cells.get(cursor.read) else {
-                break Wait::Nothing;
-            };
+        let entry = self.formula_slots.get(formula)?;
+        let mut wait = None;
+        while let Some(&cell) = entry.reads.cells.get(cursor.read) {
             // After a skipped formula the cursor is past the cell.
-            let found = if cursor.from == (0, 0) {
-                self.cell_wait(cell, formula, pass, order)
-            } else {
-                Wait::Nothing
-            };
-            if !matches!(found, Wait::Nothing) {
-                break found;
+            if cursor.from == (0, 0) {
+                wait = self.cell_wait(cell, formula, pass);
+            }
+            if wait.is_some() {
+                break;
             }
             cursor.next_read();
-        };
-        let wait = match wait {
-            Wait::Nothing => self.range_wait(formula, &mut cursor, pass, order),
-            found @ (Wait::Formula(..) | Wait::Spill(_)) => found,
-        };
-        let wait = match wait {
-            Wait::Nothing if reads_at_runtime(entry) => order
-                .pending
-                .first_known()
-                .map_or(Wait::Nothing, Wait::Spill),
-            found @ (Wait::Nothing | Wait::Formula(..) | Wait::Spill(_)) => found,
-        };
-        if let Some(top) = order.path.last_mut() {
+        }
+        if wait.is_none() {
+            wait = self.range_wait(formula, entry, &mut cursor, pass);
+        }
+        if wait.is_none() && reads_at_runtime(entry) {
+            wait = pass.pending.first_known().map(Wait::Spill);
+        }
+        if let Some(top) = pass.path.last_mut() {
             top.cursor = cursor;
         }
         wait
@@ -384,87 +387,79 @@ impl CellStore {
         &self,
         cell: AbsCellKey,
         reader: FormulaId,
-        pass: &PassState<'_>,
-        order: &mut SpillOrder,
-    ) -> Wait {
-        let Some(sheet) = self.sheets.get(cell.sheet.index()) else {
-            return Wait::Nothing;
-        };
+        pass: &mut SpillPass<'_>,
+    ) -> Option<Wait> {
+        let sheet = self.sheets.get(cell.sheet.index())?;
         if let Some(id) = sheet.formulas.id(cell.local()) {
-            if !order.covered_readers_known && !pass.affected.contains(id) {
-                self.know_waiting(order);
+            if !pass.affected.contains(id) {
+                self.know_covered_readers(pass);
             }
-            return if id != reader && order.is_unsettled(id, pass) {
-                Wait::Formula(id, cell)
-            } else {
-                Wait::Nothing
-            };
+            return (id != reader && pass.is_unsettled(id)).then_some(Wait::Formula(id, cell));
         }
         if !is_free(&sheet.cells, cell) {
-            return Wait::Nothing;
+            return None;
         }
-        if !order.covered_readers_known && sheet.spill.owner(cell.local()).is_some() {
-            self.know_waiting(order);
+        if sheet.spill.owner(cell.local()).is_some() {
+            self.know_covered_readers(pass);
         }
-        order
-            .pending
+        pass.pending
             .reaching(CellRange::cell(cell))
-            .map_or(Wait::Nothing, Wait::Spill)
+            .map(Wait::Spill)
     }
 
     fn range_wait(
         &self,
         reader: FormulaId,
+        entry: &FormulaEntry,
         cursor: &mut ReadCursor,
-        pass: &PassState<'_>,
-        order: &mut SpillOrder,
-    ) -> Wait {
-        let Some(entry) = self.formula_slots.get(reader) else {
-            return Wait::Nothing;
-        };
+        pass: &mut SpillPass<'_>,
+    ) -> Option<Wait> {
         let cell_count = entry.reads.cells.len();
         while let Some(&range) = entry.reads.ranges.get(cursor.read - cell_count) {
-            if order.scanned.contains(&range) {
+            let shared = self
+                .graph
+                .index()
+                .and_then(|index| index.shared_range_group(range));
+            if shared.is_some_and(|(group, _)| pass.settled_ranges.contains(group)) {
                 cursor.next_read();
                 continue;
             }
-            if !order.covered_readers_known && self.holds_spilled_cell(range) {
-                self.know_waiting(order);
+            if self.holds_spilled_cell(range) {
+                self.know_covered_readers(pass);
             }
-            if let Some((cell, id)) = self.unsettled_in(range, reader, cursor, pass, order) {
+            if let Some((cell, id)) = self.unsettled_in(range, reader, cursor.from, pass) {
                 cursor.from = cell;
-                return Wait::Formula(id, AbsCellKey::from_local(range.sheet, cell));
+                return Some(Wait::Formula(id, AbsCellKey::from_local(range.sheet, cell)));
             }
-            if let Some(spill) = order.pending.reaching(range) {
-                return Wait::Spill(spill);
+            if let Some(spill) = pass.pending.reaching(range) {
+                return Some(Wait::Spill(spill));
             }
-            order.scanned.insert(range);
+            if let Some((group, groups)) = shared {
+                pass.settled_ranges.insert(group, groups);
+            }
             cursor.next_read();
         }
-        Wait::Nothing
+        None
     }
 
     fn unsettled_in(
         &self,
         range: CellRange,
         reader: FormulaId,
-        cursor: &ReadCursor,
-        pass: &PassState<'_>,
-        order: &mut SpillOrder,
+        from: CellKey,
+        pass: &mut SpillPass<'_>,
     ) -> Option<(CellKey, FormulaId)> {
         let formulas = &self.sheets.get(range.sheet.index())?.formulas;
-        let may_wait =
-            |order: &SpillOrder, id| !order.covered_readers_known && !pass.affected.contains(id);
-        let found = formulas.find_in(range, cursor.from, |_, id| {
-            id != reader && (order.is_unsettled(id, pass) || may_wait(order, id))
+        let (cell, id) = formulas.find_in(range, from, &|id| {
+            id != reader
+                && (pass.is_unsettled(id)
+                    || !pass.covered_readers_known && !pass.affected.contains(id))
         })?;
-        if !may_wait(order, found.1) {
-            return Some(found);
+        if pass.is_unsettled(id) {
+            return Some((cell, id));
         }
-        self.know_waiting(order);
-        formulas.find_in(range, found.0, |_, id| {
-            id != reader && order.is_unsettled(id, pass)
-        })
+        self.know_covered_readers(pass);
+        formulas.find_in(range, cell, &|id| id != reader && pass.is_unsettled(id))
     }
 
     fn holds_spilled_cell(&self, range: CellRange) -> bool {
@@ -473,18 +468,19 @@ impl CellStore {
             .is_some_and(|sheet| sheet.spill.owns_any_of(range))
     }
 
-    /// Called when the walk first meets a formula outside the pass.
-    fn know_waiting(&self, order: &mut SpillOrder) {
+    /// Gives formulas outside the pass a phase, once the walk meets one.
+    fn know_covered_readers(&self, pass: &mut SpillPass<'_>) {
         // Nothing else that the only unsettled spill reads can change.
-        if order.phases.unsettled_count() == 1 && !order.may_close_loops {
+        let is_alone = pass.phases.unsettled_count() == 1 && !pass.may_close_loops;
+        if pass.covered_readers_known || is_alone {
             return;
         }
-        order.covered_readers_known = true;
+        pass.covered_readers_known = true;
         let Some(inputs) = self.walk_inputs() else {
             return;
         };
-        for reader in collect_covered_readers(inputs, order.phases.unsettled_ids()) {
-            order.may_change(reader, self.spill_node(reader));
+        for reader in collect_covered_readers(inputs, pass.phases.unsettled_ids()) {
+            pass.may_change(reader, self.spill_node(reader));
         }
     }
 }

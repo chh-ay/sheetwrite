@@ -6,9 +6,9 @@
 
 use super::pending_spills::SpillNode;
 use super::phases::Phase;
-use super::spill_walk::{PassState, SpillOrder};
+use super::spill_walk::SpillPass;
 use crate::eval::{
-    cells_bounds, collect_spill_readers, ranges_intersect, RunRecords, SpillChange, SpillReaders,
+    cells_bounds, collect_spill_readers, ranges_intersect, FormulaCell, RunRecords, SpillReaders,
 };
 use crate::formula_slots::{FormulaId, FormulaResults, FormulaWork};
 use crate::sheet_handle::SheetHandle;
@@ -28,19 +28,21 @@ pub(super) struct SpillOutcome {
     pub(super) cells: Vec<CellKey>,
 }
 
+/// A spill whose changed cells lead back to it.
 pub(super) struct OpenLoop {
     pub(super) spill: SpillNode,
     /// Not yet seen by the readers.
     pub(super) cells: Vec<CellKey>,
 }
 
-impl SpillOrder {
+impl SpillPass<'_> {
     pub(super) fn take_open_loop(&mut self, spill: FormulaId) -> Vec<CellKey> {
         self.open_loops
             .iter()
             .position(|open| open.spill.id == spill)
-            .map(|position| self.open_loops.swap_remove(position).cells)
-            .unwrap_or_default()
+            .map_or_else(Vec::new, |position| {
+                self.open_loops.swap_remove(position).cells
+            })
     }
 }
 
@@ -49,21 +51,30 @@ impl CellStore {
         &mut self,
         spill: SpillNode,
         outcome: &SpillOutcome,
-        pass: &mut PassState<'_>,
-        order: &mut SpillOrder,
+        pass: &mut SpillPass<'_>,
     ) {
         // A one-cell spill releases only its anchor, which keeps its formula.
         let released = outcome.released.filter(|range| !range.is_anchor_only());
         if let Some(range) = released {
-            self.offer_blocked_spills(spill.anchor, range, pass, order);
+            self.offer_blocked_spills(spill.anchor, range, pass);
         }
-        if !outcome.cells.is_empty() {
-            let sheet = spill.anchor.sheet;
-            self.record_recalculated_cells(sheet, &outcome.cells);
-            let dirty = outcome.cells.iter().copied();
-            self.sheets[sheet].formulas.mark_cells_dirty(dirty);
-            order.changed_sheets.insert(sheet);
+        self.note_changed_cells(spill.anchor.sheet, &outcome.cells, pass);
+    }
+
+    pub(super) fn note_changed_cells(
+        &mut self,
+        sheet: SheetHandle,
+        cells: &[CellKey],
+        pass: &mut SpillPass<'_>,
+    ) {
+        if cells.is_empty() {
+            return;
         }
+        self.record_recalculated_cells(sheet, cells);
+        self.sheets[sheet]
+            .formulas
+            .mark_cells_dirty(cells.iter().copied());
+        pass.note_changed_sheet(sheet);
     }
 
     /// Returns whether every cell the spill holds reached its readers.
@@ -71,8 +82,7 @@ impl CellStore {
         &mut self,
         spill: SpillNode,
         outcome: SpillOutcome,
-        pass: &mut PassState<'_>,
-        order: &mut SpillOrder,
+        pass: &mut SpillPass<'_>,
     ) -> bool {
         let SpillOutcome {
             resized,
@@ -80,18 +90,18 @@ impl CellStore {
             cells,
             ..
         } = outcome;
-        let held = self.sheets[spill.anchor.sheet]
+        let installed = self.sheets[spill.anchor.sheet]
             .spill
             .installed(spill.anchor.local());
-        let has_seen_all = held.is_none_or(|range| {
+        let has_seen_all = installed.is_none_or(|range| {
             cells.iter().filter(|&&cell| range.contains(cell)).count() + 1 >= range.cells()
         });
         if !resized && !value_changed && cells.is_empty() {
             return has_seen_all;
         }
-        let readers = self.spill_readers(spill.id, spill.anchor, &cells, pass, order);
-        if readers.closes_loop && !order.phases.is_finished(spill.id) {
-            order.open_loops.push(OpenLoop { spill, cells });
+        let readers = self.spill_readers(spill.formula(), &cells, pass);
+        if readers.closes_loop && !pass.phases.is_finished(spill.id) {
+            pass.open_loops.push(OpenLoop { spill, cells });
             return true;
         }
         // Only a formula that ran can have left the sum of a range, and it is
@@ -99,7 +109,7 @@ impl CellStore {
         if readers.changed.iter().any(|&id| pass.results.has(id)) {
             self.forget_changed_ranges(spill.anchor.sheet, &cells, pass.results);
         }
-        self.run_again(readers, pass, order);
+        self.run_again(readers, pass);
         has_seen_all
     }
 
@@ -107,62 +117,53 @@ impl CellStore {
         &self,
         anchor: AbsCellKey,
         released: SpillRange,
-        pass: &mut PassState<'_>,
-        order: &mut SpillOrder,
+        pass: &mut SpillPass<'_>,
     ) {
         let blocked = self.sheets[anchor.sheet]
             .spill
             .anchors_colliding_with(anchor.local(), released);
         for other in blocked {
-            let other_anchor = AbsCellKey::from_local(anchor.sheet, other);
-            let Some(id) = self.formula_id(other_anchor) else {
+            let Some(id) = self.formula_id(AbsCellKey::from_local(anchor.sheet, other)) else {
                 continue;
             };
-            if order.phases.is_finished(id) {
-                continue;
+            if !pass.phases.is_finished(id) {
+                pass.affected.insert(id);
+                pass.make_due(id, self.spill_node(id));
             }
-            pass.affected.insert(id);
-            order.make_due(id, self.spill_node(id));
         }
     }
 
-    /// The formulas behind `anchor` and `cells` that a change makes a difference to.
+    /// The formulas behind `formula` and `cells` that a change makes a
+    /// difference to.
     pub(super) fn spill_readers(
         &self,
-        id: FormulaId,
-        anchor: AbsCellKey,
+        formula: FormulaCell,
         cells: &[CellKey],
-        pass: &PassState<'_>,
-        order: &SpillOrder,
+        pass: &SpillPass<'_>,
     ) -> SpillReaders {
-        let Some(runs) = pass.results.runs.as_deref() else {
-            return SpillReaders::default();
-        };
-        self.readers_of(id, anchor, cells, runs, |id| {
-            order.ignores_changes(id, pass)
-        })
+        pass.results
+            .runs
+            .as_deref()
+            .map_or_else(SpillReaders::default, |runs| {
+                self.readers_of(formula, cells, runs, &|id| pass.ignores_changes(id))
+            })
     }
 
     pub(super) fn readers_of(
         &self,
-        id: FormulaId,
-        anchor: AbsCellKey,
+        formula: FormulaCell,
         cells: &[CellKey],
         runs: &RunRecords,
-        stops: impl Fn(FormulaId) -> bool,
+        stops: &dyn Fn(FormulaId) -> bool,
     ) -> SpillReaders {
-        let Some(inputs) = self.walk_inputs() else {
-            return SpillReaders::default();
-        };
-        let change = SpillChange {
-            spill: id,
-            anchor,
-            cells,
-            runs,
-        };
-        collect_spill_readers(inputs, &change, stops)
+        self.walk_inputs()
+            .map_or_else(SpillReaders::default, |inputs| {
+                collect_spill_readers(inputs, runs, formula, cells, stops)
+            })
     }
 
+    /// Drops the sums and lookups the pass kept of ranges that hold a changed
+    /// cell.
     pub(super) fn forget_changed_ranges(
         &self,
         sheet: SheetHandle,
@@ -172,71 +173,53 @@ impl CellStore {
         let (Some(bounds), Some(index)) = (cells_bounds(sheet, cells), self.graph.index()) else {
             return;
         };
-        results.forget_shared_ranges(|group| {
+        results.forget_shared_ranges(&|group| {
             index
                 .group_range(group)
                 .is_some_and(|range| ranges_intersect(range, bounds))
         });
     }
 
-    pub(super) fn run_again(
-        &mut self,
-        readers: SpillReaders,
-        pass: &mut PassState<'_>,
-        order: &mut SpillOrder,
-    ) {
-        let SpillReaders {
-            changed, waiting, ..
-        } = readers;
-        if changed.is_empty() && waiting.is_empty() {
+    pub(super) fn run_again(&mut self, readers: SpillReaders, pass: &mut SpillPass<'_>) {
+        if readers.changed.is_empty() && readers.waiting.is_empty() {
             return;
         }
         let mut joined = FormulaWork::default();
-        for id in changed {
+        for id in readers.changed {
             if pass.affected.insert(id) {
                 joined.insert(id);
             }
             pass.results.unsettle(id);
-            order.make_due(id, self.spill_node(id));
+            pass.make_due(id, self.spill_node(id));
         }
-        for id in waiting {
-            order.may_change(id, self.spill_node(id));
+        for id in readers.waiting {
+            pass.may_change(id, self.spill_node(id));
         }
-        order.restart_reads();
-        if !joined.is_empty() {
-            self.seed_joined_formulas(&joined, pass, order);
-        }
-    }
-
-    /// The depth walk that began the pass did not see the formulas that `joined`
-    /// it, nor the circular references among them.
-    fn seed_joined_formulas(
-        &mut self,
-        joined: &FormulaWork,
-        pass: &mut PassState<'_>,
-        order: &mut SpillOrder,
-    ) {
-        let Some(index) = self.graph.index() else {
+        pass.restart_reads();
+        if joined.is_empty() {
             return;
-        };
+        }
+        // The depth walk that began the pass did not see the formulas that joined
+        // it, nor the circular references among them.
         let additional = self.iteration.is_some();
-        self.seed_depth_errors(index, joined, pass.affected, pass.results, additional);
-        self.refuse_seeded_spills(pass.results, order);
+        self.seed_depth_errors(&joined, pass.affected, pass.results, additional);
+        self.refuse_seeded_spills(pass);
         self.flush_seeded(pass.results);
     }
 
-    pub(super) fn refuse_seeded_spills(&self, results: &FormulaResults, order: &mut SpillOrder) {
+    pub(super) fn refuse_seeded_spills(&self, pass: &mut SpillPass<'_>) {
         // Iteration can still settle the circular formulas they read.
         if self.iteration.is_some() {
             return;
         }
-        let spills = results.seeded.iter().filter(|&&(id, _)| {
-            self.formula_slots
+        for &(id, error) in &pass.results.seeded {
+            if self
+                .formula_slots
                 .get(id)
                 .is_some_and(FormulaEntry::produces_array)
-        });
-        for &(id, error) in spills {
-            order.phases.set(id, Phase::Refused(error));
+            {
+                pass.phases.set(id, Phase::Refused(error));
+            }
         }
     }
 }

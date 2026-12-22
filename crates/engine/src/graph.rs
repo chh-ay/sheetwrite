@@ -455,7 +455,7 @@ impl SheetFormulas {
         &self,
         range: CellRange,
         from: CellKey,
-        mut wanted: impl FnMut(CellKey, FormulaId) -> bool,
+        wanted: &dyn Fn(FormulaId) -> bool,
     ) -> Option<(CellKey, FormulaId)> {
         let first_column = self
             .columns
@@ -479,7 +479,7 @@ impl SheetFormulas {
                 .map(|&(row, id)| ((row, column.column), id))
                 .skip_while(|&((row, _), _)| row < row_start)
                 .take_while(|&((row, _), _)| row <= range.row_end)
-                .find(|&(key, id)| wanted(key, id));
+                .find(|&(_, id)| wanted(id));
             if found.is_some() {
                 return found;
             }

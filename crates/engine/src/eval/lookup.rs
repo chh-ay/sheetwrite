@@ -294,7 +294,7 @@ impl LookupStates {
         &mut self.states[slot].1
     }
 
-    pub(crate) fn forget(&mut self, is_kept: &impl Fn(u32) -> bool) {
+    pub(crate) fn forget(&mut self, is_kept: &dyn Fn(u32) -> bool) {
         for (key, state) in &mut self.states {
             if *key != FORGOTTEN_GROUP && !is_kept(key.div_euclid(LIST_PARTS as u32)) {
                 *key = FORGOTTEN_GROUP;

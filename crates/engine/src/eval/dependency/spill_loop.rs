@@ -6,7 +6,7 @@ use crate::eval::{ranges_intersect, spilled_cells, RunRecords};
 use crate::types::CellKey;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in crate::eval) struct LoopMember {
+pub(in crate::eval) struct FormulaCell {
     pub(in crate::eval) id: FormulaId,
     pub(in crate::eval) cell: AbsCellKey,
 }
@@ -16,9 +16,9 @@ pub(in crate::eval) struct LoopMember {
 pub(in crate::eval) fn loop_members(
     inputs: WalkInputs<'_>,
     runs: &RunRecords,
-    start: LoopMember,
+    start: FormulaCell,
     reached: &[FormulaId],
-) -> Vec<LoopMember> {
+) -> Vec<FormulaCell> {
     let mut remaining = FormulaBits::default();
     for &id in reached {
         remaining.insert(id);
@@ -35,7 +35,7 @@ pub(in crate::eval) fn loop_members(
     };
 
     let mut next = 0;
-    while let Some(&LoopMember { id, .. }) = walk.members.get(next) {
+    while let Some(&FormulaCell { id, .. }) = walk.members.get(next) {
         next += 1;
         let Some(entry) = inputs.slots.get(id) else {
             continue;
@@ -48,12 +48,15 @@ pub(in crate::eval) fn loop_members(
         }
     }
 
-    let mut members = walk.members;
-    members.sort_unstable_by_key(|member| {
-        let AbsCellKey { sheet, row, column } = member.cell;
-        (sheet, row, column)
-    });
-    members
+    let mut cells: Vec<AbsCellKey> = walk.members.iter().map(|member| member.cell).collect();
+    sort_cells_row_major(&mut cells);
+    let formula_at = |cell: AbsCellKey| {
+        let id = inputs.sheets[cell.sheet.index()]
+            .formulas
+            .id(cell.local())?;
+        Some(FormulaCell { id, cell })
+    };
+    cells.into_iter().filter_map(formula_at).collect()
 }
 
 fn installed_range(inputs: WalkInputs<'_>, id: FormulaId) -> Option<CellRange> {
@@ -67,7 +70,7 @@ struct LoopWalk<'a> {
     inputs: WalkInputs<'a>,
     remaining: FormulaBits,
     spills: Vec<(FormulaId, CellRange)>,
-    members: Vec<LoopMember>,
+    members: Vec<FormulaCell>,
 }
 
 impl LoopWalk<'_> {
@@ -76,7 +79,7 @@ impl LoopWalk<'_> {
             let mut from: CellKey = (0, 0);
             while let Some(((row, column), id)) = sheet
                 .formulas
-                .find_in(range, from, |_, id| self.remaining.contains(id))
+                .find_in(range, from, &|id| self.remaining.contains(id))
             {
                 self.add(id);
                 from = (row + 1, column);
@@ -98,7 +101,7 @@ impl LoopWalk<'_> {
             return;
         }
         if let Some(cell) = self.inputs.slots.location(id) {
-            self.members.push(LoopMember { id, cell });
+            self.members.push(FormulaCell { id, cell });
         }
     }
 }

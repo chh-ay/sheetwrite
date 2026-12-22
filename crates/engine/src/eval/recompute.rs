@@ -20,7 +20,7 @@ mod spill_run;
 mod spill_walk;
 
 use pending_spills::SpillNode;
-use spill_walk::{PassScope, PassState, SpillOrder};
+use spill_walk::SpillPass;
 
 impl CellStore {
     /// Recalculates the formulas that the dirty cells of the `seeds` sheets
@@ -67,9 +67,7 @@ impl CellStore {
         if !self.loop_ends.is_empty() {
             may_close_loops |= self.forget_loop_ends(&affected);
         }
-        let found_cycle = self.graph.index().is_some_and(|index| {
-            self.seed_depth_errors(index, &affected, &affected, &mut memo, false)
-        });
+        let found_cycle = self.seed_depth_errors(&affected, &affected, &mut memo, false);
         let spills = self.affected_spills(&affected);
         if spills.is_empty() {
             if self.independent_pass() {
@@ -79,15 +77,9 @@ impl CellStore {
             }
             self.finish_recompute(seeds.iter().copied(), Some(&affected));
         } else {
-            let formulas: usize = self.sheets.iter().map(|sheet| sheet.formulas.len()).sum();
-            let scope = if affected.len() == formulas {
-                PassScope::Everything
-            } else {
-                PassScope::Affected
-            };
-            let order = SpillOrder::new(spills, seeds, scope, may_close_loops);
-            let changed_sheets = self.run_spills(order, &mut affected, &mut memo);
-            self.finish_recompute(changed_sheets.into_iter(), Some(&affected));
+            let pass = SpillPass::new(&mut affected, &mut memo, seeds, may_close_loops);
+            let changed_sheets = self.run_spills(spills, pass);
+            self.finish_recompute(changed_sheets, Some(&affected));
         }
         memo.finish(affected);
         self.formula_results = Some(memo);
@@ -108,32 +100,27 @@ impl CellStore {
             .collect()
     }
 
+    /// Runs `spills` with what they read, then the other formulas. Returns the
+    /// sheets with dirty cells.
     #[inline(never)]
-    fn run_spills(
-        &mut self,
-        mut order: SpillOrder,
-        affected: &mut FormulaWork,
-        results: &mut FormulaResults,
-    ) -> Vec<SheetHandle> {
-        results.runs = Some(Box::default());
-        self.refuse_seeded_spills(results, &mut order);
-        self.flush_seeded(results);
-        if let Some(limits) = self
-            .iteration
-            .as_deref()
-            .copied()
-            .filter(|_| results.has_pulled())
-        {
-            self.settle_circular_references(affected, results, limits, false);
+    fn run_spills(&mut self, spills: Vec<SpillNode>, mut pass: SpillPass<'_>) -> Vec<SheetHandle> {
+        let formulas: usize = self.sheets.iter().map(|sheet| sheet.formulas.len()).sum();
+        pass.covered_readers_known = pass.affected.len() == formulas;
+        pass.add_spills(spills);
+        pass.results.runs = Some(Box::default());
+        self.refuse_seeded_spills(&mut pass);
+        self.flush_seeded(pass.results);
+        let limits = self.iteration.as_deref().copied();
+        if let Some(limits) = limits.filter(|_| pass.results.has_pulled()) {
+            self.settle_circular_references(pass.affected, pass.results, limits, false);
         }
-        self.settle_spills(&mut PassState { affected, results }, &mut order);
+        self.settle_spills(&mut pass);
 
-        let found_cycle = self.graph.index().is_some_and(|index| {
-            let additional = self.iteration.is_some();
-            self.seed_depth_errors(index, affected, affected, results, additional)
-        });
-        self.evaluate_selected(affected, results, found_cycle);
-        order.changed_sheets.into_iter().collect()
+        let additional = self.iteration.is_some();
+        let found_cycle =
+            self.seed_depth_errors(pass.affected, pass.affected, pass.results, additional);
+        self.evaluate_selected(pass.affected, pass.results, found_cycle);
+        pass.changed_sheets
     }
 
     /// With `additional`, seeds only formulas without a result. Returns whether a
@@ -141,12 +128,14 @@ impl CellStore {
     #[inline(always)]
     fn seed_depth_errors(
         &self,
-        index: &DepIndex,
         walked: &FormulaWork,
         affected: &FormulaWork,
         memo: &mut FormulaResults,
         additional: bool,
     ) -> bool {
+        let Some(index) = self.graph.index() else {
+            return false;
+        };
         let inputs = DepthWalkInputs {
             sheets: &self.sheets,
             slots: &self.formula_slots,

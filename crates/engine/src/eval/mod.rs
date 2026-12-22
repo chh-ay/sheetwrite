@@ -91,8 +91,8 @@ pub(crate) use date::YearMonthDay;
 pub(crate) use dependency::{always_calculated_formulas, build_dep_index, DepIndex};
 use dependency::{
     collect_affected_formulas, collect_covered_readers, collect_spill_readers, loop_members,
-    seed_additional_depth_errors, seed_dependency_depth_errors, KnownLoops, LoopMember,
-    SpillChange, SpillReaders, WalkInputs,
+    seed_additional_depth_errors, seed_dependency_depth_errors, FormulaCell, KnownLoops,
+    SpillReaders, WalkInputs,
 };
 use functions::{apply_func_inline, treats_cell_as_reference, FuncAccumulator, ReductionFold};
 pub(crate) use iteration::IterationLimits;
@@ -355,6 +355,21 @@ fn address_text(
 }
 
 /// The bounding range of some cells of one sheet, or `None` without cells.
+struct FormulaRun<'a> {
+    is_recorded: bool,
+    _origin: place::FormulaOriginGuard,
+    _draws: Option<random::FormulaDraws<'a>>,
+}
+
+impl FormulaRun<'_> {
+    #[inline(always)]
+    fn end(self, pass: &mut EvalPass<'_>) {
+        if let Some(runs) = pass.results.runs.as_mut().filter(|_| self.is_recorded) {
+            runs.end();
+        }
+    }
+}
+
 const fn spilled_cells(sheet: SheetHandle, spill: SpillRange) -> CellRange {
     let (row, column) = spill.anchor;
     CellRange::new(sheet, row, column, spill.row_end, spill.col_end)
@@ -583,10 +598,8 @@ impl CellStore {
         let Some(ast) = &entry.ast else {
             return Value::Error(entry.source_error().unwrap_or(FormulaError::Value));
         };
-        let result = self.run_recorded(id, key, entry, pass, |pass| {
-            if !entry.has_spill_refs() {
-                return self.eval_ast(ast, sheet, pass, depth + 1);
-            }
+        let run = self.begin_run(id, key, entry, pass);
+        let result = if entry.has_spill_refs() {
             let resolved = self.resolve_spill_refs(ast, sheet, pass, depth + 1);
             if range_from_ast(&resolved, self.name_scope(sheet)).is_some() {
                 self.eval_matrix_arg(&resolved, sheet, pass, depth + 1)
@@ -595,34 +608,40 @@ impl CellStore {
             } else {
                 self.eval_ast(&resolved, sheet, pass, depth + 1)
             }
-        });
+        } else {
+            self.eval_ast(ast, sheet, pass, depth + 1)
+        };
+        run.end(pass);
         cell_value(result)
     }
 
+    /// Every evaluation of a formula runs between this and [`FormulaRun::end`].
     #[inline(always)]
-    fn run_recorded<R>(
+    fn begin_run(
         &self,
         id: FormulaId,
         cell: AbsCellKey,
         entry: &FormulaEntry,
         pass: &mut EvalPass<'_>,
-        evaluate: impl FnOnce(&mut EvalPass<'_>) -> R,
-    ) -> R {
+    ) -> FormulaRun<'_> {
         #[cfg(test)]
         FORMULA_EVALUATIONS.with(|count| count.set(count.get() + 1));
-        let _origin = place::FormulaOriginGuard::push(cell.local());
-        let _draws = entry
-            .volatile()
-            .then(|| self.random.formula_draws(cell, pass.results.sweep));
-        let is_recorded = pass.results.runs.is_some() && RunRecords::keeps(entry);
-        if let Some(runs) = pass.results.runs.as_mut().filter(|_| is_recorded) {
+        let records = pass
+            .results
+            .runs
+            .as_mut()
+            .filter(|_| RunRecords::keeps(entry));
+        let is_recorded = records.is_some();
+        if let Some(runs) = records {
             runs.begin(id);
         }
-        let result = evaluate(pass);
-        if let Some(runs) = pass.results.runs.as_mut().filter(|_| is_recorded) {
-            runs.end();
+        FormulaRun {
+            is_recorded,
+            _origin: place::FormulaOriginGuard::push(cell.local()),
+            _draws: entry
+                .volatile()
+                .then(|| self.random.formula_draws(cell, pass.results.sweep)),
         }
-        result
     }
 
     /// Evaluate a conditional-format rule's or a measure's parsed expression
