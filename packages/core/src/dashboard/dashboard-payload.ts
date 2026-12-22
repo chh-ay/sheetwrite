@@ -134,10 +134,10 @@ const UNPLACED_COL = 2 ** 30;
  * leaves them out. A field's own settings for them do not apply either.
  */
 function chart_copy(pivot: PivotDefinition, id: string): PivotDefinition {
-  const fields = pivot.fields?.map(({ field, name, itemOrder }) => ({
+  const fields = pivot.fields?.map(({ field, name, itemOrder: item_order }) => ({
     field,
     ...(name === undefined ? {} : { name }),
-    ...(itemOrder === undefined ? {} : { itemOrder }),
+    ...(item_order === undefined ? {} : { itemOrder: item_order }),
   }));
 
   return {
