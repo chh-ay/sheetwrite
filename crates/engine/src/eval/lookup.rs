@@ -676,25 +676,10 @@ impl CellStore {
                     ),
                     ListPart::FirstRow => (1, (*columns).min(values.len())),
                 };
-                // Unlike other errors, one that a later pass resolves stops the lookup.
-                let pending =
-                    values
-                        .iter()
-                        .step_by(step)
-                        .take(count)
-                        .find_map(|value| match value {
-                            Value::Error(
-                                error @ (FormulaError::Loading | FormulaError::Circular),
-                            ) => Some(*error),
-                            Value::Error(_)
-                            | Value::Number(_)
-                            | Value::Text(_)
-                            | Value::Bool(_)
-                            | Value::Blank => None,
-                        });
-                if let Some(error) = pending {
+                if let Some(error) = pending_error(values.iter().step_by(step).take(count)) {
                     return Err(error);
                 }
+
                 let list = ListView::Values {
                     values,
                     step,
@@ -895,6 +880,15 @@ impl CellStore {
             row_count: cells.row_count(),
         }))
     }
+}
+
+/// An error that a later pass resolves. It stops a lookup, where any other error
+/// is an entry that the search passes over.
+fn pending_error<'a>(mut values: impl Iterator<Item = &'a Value>) -> Option<FormulaError> {
+    values.find_map(|value| match value {
+        Value::Error(error @ (FormulaError::Loading | FormulaError::Circular)) => Some(*error),
+        Value::Error(_) | Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Blank => None,
+    })
 }
 
 /// A found 0-based index as `MATCH` and `XMATCH` show it, 1-based, or
