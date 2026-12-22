@@ -109,7 +109,6 @@ fn hidden_rows_move_with_inserted_and_deleted_rows() {
 
 /// AGGREGATE's odd options skip rows hidden by hand or by a filter; option 4
 /// and option 6 do not.
-#[cfg(feature = "analysis")]
 #[test]
 fn aggregate_odd_options_skip_rows_hidden_by_hand_or_by_a_filter() {
     let formulas = [
@@ -138,7 +137,6 @@ fn aggregate_odd_options_skip_rows_hidden_by_hand_or_by_a_filter() {
 /// the reference, so its hidden rows and nested subtotals stay out. IFERROR
 /// and arithmetic return values, which AGGREGATE refuses (verified in Excel
 /// 16.0.20625).
-#[cfg(feature = "analysis")]
 #[test]
 fn a_returned_reference_leaves_out_hidden_rows_and_nested_subtotals() {
     let formulas = [
@@ -177,7 +175,6 @@ fn a_returned_reference_leaves_out_hidden_rows_and_nested_subtotals() {
 
 /// Excel passes a range to a LAMBDA as a reference, so SUBTOTAL and
 /// AGGREGATE of the parameter skip the rows a filter hides, named or not.
-#[cfg(feature = "analysis")]
 #[test]
 fn a_lambda_reads_a_range_parameter_without_its_hidden_rows() {
     let formulas = [

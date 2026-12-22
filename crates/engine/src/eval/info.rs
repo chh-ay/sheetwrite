@@ -407,7 +407,7 @@ impl CellStore {
 /// so either counts as a read.
 #[expect(
     clippy::wildcard_enum_match_arm,
-    reason = "Ast has variants that exist only with the analysis feature, so a full list differs by build; every other node is checked through its children"
+    reason = "every other node is checked through its children"
 )]
 pub(crate) fn reads_own_value(ast: &Ast, own: AbsCellKey) -> bool {
     match ast {
@@ -461,7 +461,7 @@ pub(crate) fn reads_own_value(ast: &Ast, own: AbsCellKey) -> bool {
 /// other arguments and any other expression do.
 #[expect(
     clippy::wildcard_enum_match_arm,
-    reason = "Ast has variants that exist only with the analysis feature; every other expression is read for its value"
+    reason = "every other expression is read for its value"
 )]
 fn reference_reads_own_value(argument: &Ast, own: AbsCellKey) -> bool {
     match argument {

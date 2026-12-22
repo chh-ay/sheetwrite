@@ -142,9 +142,7 @@ fn can_be_reference(ast: &Ast, names: NameScope<'_>) -> bool {
                     .unwrap_or_default()
         }
         Ast::LetSlot { expression, .. } => can_be_reference(expression, names),
-        #[cfg(feature = "analysis")]
         Ast::Parameter { .. } => true,
-        #[cfg(feature = "analysis")]
         Ast::UnknownFunc(call) => call.name == super::analysis::lambda::CALL,
         Ast::Func(func, arguments, _) => {
             if let Some(source) = source_argument(*func) {
@@ -221,7 +219,6 @@ impl CellStore {
                     None => self.eval_computed(argument, at, pass),
                 }
             }
-            #[cfg(feature = "analysis")]
             Ast::Parameter { .. } => {
                 match super::analysis::lambda::parameter_reference(
                     pass.results.call_frame(),
@@ -231,7 +228,6 @@ impl CellStore {
                     None => self.eval_computed(argument, at, pass),
                 }
             }
-            #[cfg(feature = "analysis")]
             Ast::UnknownFunc(call) => super::analysis::lambda::call_argument(
                 self,
                 &call.args,

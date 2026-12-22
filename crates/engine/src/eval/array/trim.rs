@@ -94,7 +94,6 @@ impl CellStore {
         at: EvalAt,
         pass: &mut EvalPass<'_>,
     ) -> FormulaResult<CellRange> {
-        #[cfg(feature = "analysis")]
         if !crate::families::is_resident(crate::families::Module::Array) {
             return Err(FormulaError::Loading);
         }

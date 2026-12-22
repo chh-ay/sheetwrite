@@ -1,0 +1,183 @@
+{
+  "engine": [
+    {
+      "calc": [
+        "convert",
+        "eval",
+        "float_text",
+        "memory",
+        "sheet_handle",
+        "sorting",
+        "store",
+        "tables",
+        "types"
+      ],
+      "cell_move": ["calc", "cells", "graph", "permute", "sheet_handle", "store", "types"],
+      "cells": [
+        "calc",
+        "convert",
+        "derived",
+        "graph",
+        "memory",
+        "slab_id",
+        "sorting",
+        "transfer",
+        "types"
+      ],
+      "convert": ["types"],
+      "data_model": ["eval", "types"],
+      "dax": [
+        "calc",
+        "cells",
+        "convert",
+        "data_model",
+        "eval",
+        "families",
+        "formula_slots",
+        "sheet",
+        "sheet_handle",
+        "store",
+        "tables",
+        "types"
+      ],
+      "derived": ["cells", "types"],
+      "eval": [
+        "calc",
+        "cells",
+        "convert",
+        "families",
+        "float_text",
+        "formula_slots",
+        "graph",
+        "memory",
+        "row_visibility",
+        "sheet",
+        "sheet_handle",
+        "sorting",
+        "spill",
+        "stack",
+        "store",
+        "types"
+      ],
+      "families": ["calc", "eval", "sheet_handle", "store", "types"],
+      "float_text": ["convert"],
+      "formula_rewrite": ["calc", "cell_move", "sheet_handle", "store", "types"],
+      "formula_slots": ["calc", "convert", "eval", "memory", "sheet", "sheet_handle", "types"],
+      "graph": [
+        "eval",
+        "formula_slots",
+        "memory",
+        "sheet",
+        "sheet_handle",
+        "store",
+        "transfer",
+        "types"
+      ],
+      "memory": ["convert"],
+      "permute": [
+        "calc",
+        "cells",
+        "formula_rewrite",
+        "graph",
+        "row_order",
+        "sheet_handle",
+        "store",
+        "types"
+      ],
+      "pivot": ["convert", "eval", "float_text", "sorting", "store", "types"],
+      "query": [
+        "cells",
+        "convert",
+        "eval",
+        "families",
+        "float_text",
+        "formula_slots",
+        "sheet",
+        "sheet_handle",
+        "sort_text",
+        "sorting",
+        "store",
+        "types"
+      ],
+      "row_order": ["convert"],
+      "row_visibility": ["memory", "transfer"],
+      "sheet": [
+        "cells",
+        "formula_slots",
+        "graph",
+        "memory",
+        "row_visibility",
+        "spill",
+        "store",
+        "transfer",
+        "types"
+      ],
+      "sheet_handle": ["convert"],
+      "slab_id": ["convert"],
+      "sort_text": ["convert"],
+      "sorting": ["convert", "formula_slots", "sheet_handle", "types"],
+      "spill": ["calc", "cells", "convert", "graph", "memory", "transfer", "types"],
+      "stack": ["convert"],
+      "store": [
+        "calc",
+        "cell_move",
+        "cells",
+        "convert",
+        "data_model",
+        "dax",
+        "eval",
+        "families",
+        "formula_rewrite",
+        "formula_slots",
+        "graph",
+        "memory",
+        "pivot",
+        "sheet",
+        "sheet_handle",
+        "sorting",
+        "spill",
+        "tables",
+        "transfer",
+        "types",
+        "window"
+      ],
+      "tables": ["calc", "convert", "sheet_handle", "store", "types"],
+      "transfer": ["slab_id", "types"],
+      "types": [
+        "calc",
+        "cell_move",
+        "convert",
+        "eval",
+        "formula_rewrite",
+        "memory",
+        "sheet_handle",
+        "store"
+      ],
+      "window": [
+        "calc",
+        "cells",
+        "eval",
+        "formula_slots",
+        "memory",
+        "query",
+        "sheet",
+        "sheet_handle",
+        "sorting",
+        "store",
+        "types"
+      ]
+    }
+  ],
+  "queries": [
+    {
+      "budget": ["column"],
+      "column": ["budget", "mixed", "wire"],
+      "mixed": ["column"],
+      "wire": ["mixed"]
+    },
+    {
+      "column_input": ["transport"],
+      "transport": ["column_input"]
+    }
+  ]
+}

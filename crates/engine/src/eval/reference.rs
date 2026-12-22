@@ -160,10 +160,9 @@ pub(super) fn ast_contains_runtime_ref(ast: &Ast, names: NameScope<'_>) -> bool 
         | Ast::SheetSpan(_)
         | Ast::InvalidRef
         | Ast::LetName { .. }
-        | Ast::Array { .. } => false,
-        #[cfg(feature = "analysis")]
-        Ast::Parameter { .. } | Ast::RegexPattern(_) => false,
-        #[cfg(feature = "analysis")]
+        | Ast::Array { .. }
+        | Ast::Parameter { .. }
+        | Ast::RegexPattern(_) => false,
         Ast::Lambda(definition) => contains(&definition.body),
     }
 }
@@ -398,15 +397,10 @@ impl CellStore {
                     *ast = node;
                 }
             }
-            Ast::Func(Func::Let, arguments, _) => {
+            Ast::Func(Func::Let | Func::Analysis(_), arguments, _) => {
                 self.rewrite_deferred(arguments, sheet, pass, depth)
             }
             Ast::UnknownFunc(call) => self.rewrite_deferred(&mut call.args, sheet, pass, depth),
-            #[cfg(feature = "analysis")]
-            Ast::Func(Func::Analysis(_), arguments, _) => {
-                self.rewrite_deferred(arguments, sheet, pass, depth)
-            }
-            #[cfg(feature = "analysis")]
             Ast::Lambda(definition) => {
                 let body = &mut Rc::make_mut(definition).body;
                 self.rewrite_deferred(std::slice::from_mut(body), sheet, pass, depth);
@@ -450,7 +444,6 @@ impl CellStore {
                     false
                 });
             }
-            #[cfg(feature = "analysis")]
             Ast::Parameter { .. } | Ast::RegexPattern(_) => {}
         }
     }
@@ -664,9 +657,10 @@ impl CellStore {
             | Ast::Percent(..)
             | Ast::LetSlot { .. }
             | Ast::LetName { .. }
-            | Ast::Array { .. } => None,
-            #[cfg(feature = "analysis")]
-            Ast::Parameter { .. } | Ast::Lambda(_) | Ast::RegexPattern(_) => None,
+            | Ast::Array { .. }
+            | Ast::Parameter { .. }
+            | Ast::Lambda(_)
+            | Ast::RegexPattern(_) => None,
         }
     }
 }

@@ -233,9 +233,10 @@ pub(super) fn written_range(ast: &Ast, names: NameScope<'_>) -> Option<CellRange
         | Ast::Percent(..)
         | Ast::LetSlot { .. }
         | Ast::LetName { .. }
-        | Ast::Array { .. } => None,
-        #[cfg(feature = "analysis")]
-        Ast::Parameter { .. } | Ast::Lambda(_) | Ast::RegexPattern(_) => None,
+        | Ast::Array { .. }
+        | Ast::Parameter { .. }
+        | Ast::Lambda(_)
+        | Ast::RegexPattern(_) => None,
     }
 }
 
@@ -243,7 +244,7 @@ pub(super) fn written_range(ast: &Ast, names: NameScope<'_>) -> Option<CellRange
 /// defined name of a range. A lone cell, a LET value or a formula is not.
 #[expect(
     clippy::wildcard_enum_match_arm,
-    reason = "Ast has variants that exist only with the analysis feature, so a full list differs between builds; every other node is not a written range"
+    reason = "every other node is not a written range"
 )]
 pub(crate) fn is_range_argument(argument: &Ast, names: NameScope<'_>) -> bool {
     match argument {
@@ -291,9 +292,10 @@ pub(super) fn argument_range(argument: &Ast, names: NameScope<'_>) -> Option<Cel
         | Ast::Percent(..)
         | Ast::LetSlot { .. }
         | Ast::LetName { .. }
-        | Ast::Array { .. } => None,
-        #[cfg(feature = "analysis")]
-        Ast::Parameter { .. } | Ast::Lambda(_) | Ast::RegexPattern(_) => None,
+        | Ast::Array { .. }
+        | Ast::Parameter { .. }
+        | Ast::Lambda(_)
+        | Ast::RegexPattern(_) => None,
     }
 }
 
@@ -390,9 +392,10 @@ fn node_range(ast: &Ast, names: NameScope<'_>) -> Option<CellRange> {
         | Ast::Pos(..)
         | Ast::Percent(..)
         | Ast::LetName { .. }
-        | Ast::Array { .. } => None,
-        #[cfg(feature = "analysis")]
-        Ast::Parameter { .. } | Ast::Lambda(_) | Ast::RegexPattern(_) => None,
+        | Ast::Array { .. }
+        | Ast::Parameter { .. }
+        | Ast::Lambda(_)
+        | Ast::RegexPattern(_) => None,
     }
 }
 
@@ -457,7 +460,6 @@ pub(crate) fn intersection_range(
                 | Ast::LetSlot { .. }
                 | Ast::LetName { .. }
                 | Ast::Array { .. } => FormulaError::Value,
-                #[cfg(feature = "analysis")]
                 Ast::Parameter { .. } | Ast::Lambda(_) | Ast::RegexPattern(_) => {
                     FormulaError::Value
                 }
