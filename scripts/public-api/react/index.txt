@@ -113,7 +113,7 @@ interface Grid
     downloadCsv(filename: string, options?: CsvExportOptions): Promise<CsvExportReport>;
     exportXlsx(filename: string): Promise<void>;
     confirmXlsxExport(warnings: readonly XlsxWorkbookWarning[]): Promise<boolean>;
-    importWorkbook(source: WorkbookSnapshot | ((signal: AbortSignal) => Promise<WorkbookSnapshot>), options?: {
+    importWorkbook(source: WorkbookSource, options?: {
       signal?: AbortSignal;
     }): Promise<void>;
     search(query: string, opts?: SearchOptions): SearchResult;

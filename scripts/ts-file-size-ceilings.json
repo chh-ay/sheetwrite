@@ -18,5 +18,26 @@
     "packages/core/src/types/grid.ts": 2320,
     "packages/xlsx/src/pivot.ts": 2986
   },
-  "raises": []
+  "raises": [
+    {
+      "file": "packages/core/src/grid.ts",
+      "lines": 7301,
+      "reason": "the importCsv command beside importXlsx; its work is in workbook-io"
+    },
+    {
+      "file": "packages/core/src/store.ts",
+      "lines": 1601,
+      "reason": "a store takes over a filled one, which exchanges its private fields"
+    },
+    {
+      "file": "packages/core/src/store/data-engine.ts",
+      "lines": 6518,
+      "reason": "host functions move to the engine of the workbook taken over"
+    },
+    {
+      "file": "packages/core/src/types/grid.ts",
+      "lines": 2345,
+      "reason": "importCsv and the workbook sources importWorkbook takes, with their docs"
+    }
+  ]
 }

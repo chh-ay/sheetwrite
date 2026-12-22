@@ -169,7 +169,7 @@ fn rows_past_the_limit_are_left_out_on_request() {
 #[test]
 fn the_used_size_ends_at_the_last_value() {
     // A small sheet is one block of cells, a large one has pages.
-    for row_count in [100, MAX_DENSE_CELLS / 5 + 1] {
+    for row_count in [100, MAX_DENSE_CELLS.div_ceil(5) + 1] {
         let mut store = CellStore::new();
         let sheet = SheetHandle::from_raw(store.add_sheet(5, row_count));
         assert_eq!(used_size(&store, sheet, &[0, 1, 2, 3, 4], None), (0, 0));
