@@ -66,7 +66,6 @@ impl<'a> Joined<'a> {
         })
     }
 
-    /// The previous binding is the table it keeps or the other one.
     fn filtering(arguments: &'a [Expr], previous: &str) -> Outcome<Self> {
         const FUNCTION: &str = "Table.NestedJoin";
 

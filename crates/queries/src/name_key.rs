@@ -14,8 +14,7 @@ pub(crate) fn nfc(name: &str) -> Cow<'_, str> {
     }
 }
 
-/// Orders two NFC names as if every character were upper-cased. Compares the characters without
-/// building upper-case copies.
+/// Orders two NFC names as if every character were upper-cased.
 pub(crate) fn compare_upper(left: &str, right: &str) -> Ordering {
     left.chars()
         .flat_map(char::to_uppercase)

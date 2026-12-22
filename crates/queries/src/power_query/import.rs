@@ -129,6 +129,7 @@ impl ColumnIds {
             })
             .collect()
     }
+
     fn fresh(&mut self, name: &str, budget: &ColumnBudget) -> Outcome<String> {
         let mut id = name.to_owned();
         let mut suffix = 2;
@@ -286,47 +287,40 @@ pub fn import_section(text: &str) -> Result<SectionImport, &'static str> {
     };
     let mut section = SectionImport::default();
     let mut outputs: Vec<(String, Batch)> = Vec::new();
-    // By member position: where the output of an imported member stands in `outputs`, and why
-    // another stays as text.
-    let mut output_positions: Vec<Option<usize>> = vec![None; members.len()];
-    let mut refusals: Vec<Option<Refusal>> = members.iter().map(|_| None).collect();
+    // The index in `outputs` of each member, or why it stays as text; `None` before its turn.
+    let mut results: Vec<Option<Outcome<usize>>> = members.iter().map(|_| None).collect();
 
     for position in dependency_order(&named) {
-        let (Some(member), Some(mentions), Some(slot)) = (
-            members.get(position),
-            named.get(position),
-            refusals.get_mut(position),
-        ) else {
+        let (Some(member), Some(mentions)) = (members.get(position), named.get(position)) else {
             continue;
         };
         let inputs = Inputs {
             outputs: &outputs,
             named: mentions
                 .iter()
-                .filter_map(|other| outputs.get((*output_positions.get(*other)?)?))
+                .filter_map(|other| results.get(*other)?.as_ref()?.as_ref().ok())
+                .filter_map(|output| outputs.get(*output))
                 .map(|entry| &entry.1)
                 .collect(),
         };
 
-        match import_member(member, &inputs, &budget) {
-            Ok(imported) => {
-                if let Some(output) = output_positions.get_mut(position) {
-                    *output = Some(outputs.len());
-                }
-                let query = section.queries.len();
-                let losses = imported.losses.into_iter();
-                section
-                    .losses
-                    .extend(losses.map(|(step, code)| Loss { query, step, code }));
-                outputs.push((imported.query.id.clone(), imported.output));
-                section.queries.push(imported.query);
-            }
-            Err(refusal) => *slot = Some(refusal),
+        let result = import_member(member, &inputs, &budget).map(|imported| {
+            let query = outputs.len();
+            let losses = imported.losses.into_iter();
+            section
+                .losses
+                .extend(losses.map(|(step, code)| Loss { query, step, code }));
+            outputs.push((imported.query.id.clone(), imported.output));
+            section.queries.push(imported.query);
+            query
+        });
+        if let Some(slot) = results.get_mut(position) {
+            *slot = Some(result);
         }
     }
 
-    for (member, slot) in members.into_iter().zip(refusals) {
-        if let Some(refusal) = slot {
+    for (member, result) in members.into_iter().zip(results) {
+        if let Some(Err(refusal)) = result {
             section.unsupported.push(Unsupported {
                 member: member.name,
                 reason: refusal.reason,

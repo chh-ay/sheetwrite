@@ -54,8 +54,7 @@ impl Expr {
         }
     }
 
-    /// The content of this node. The caller takes responsibility for it, but not for the nodes
-    /// inside it, which stay unread until they are read themselves.
+    /// Marks this node only: the nodes inside it stay unread.
     pub(crate) fn read(&self) -> &Kind {
         self.is_read.set(true);
         &self.kind
@@ -82,8 +81,7 @@ impl Expr {
         self.call().map(|(_, arguments)| arguments)
     }
 
-    /// The name to report for this expression: its function, or the name it is. It decides
-    /// nothing about the content, so the node stays unread.
+    /// For reports, so the node stays unread.
     pub(crate) fn function_name(&self) -> &str {
         match &self.kind {
             Kind::Identifier(name) => name,
