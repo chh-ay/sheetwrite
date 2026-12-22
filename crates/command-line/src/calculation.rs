@@ -3,6 +3,7 @@ use sheetwrite_base::number_conversion::{u32_from_usize, usize_from_u32};
 use sheetwrite_base::{Area, CellPos, Col, Row};
 use sheetwrite_document::{A1Reference, BlockCell, Problem, ProblemCode};
 use sheetwrite_engine::CellStore;
+use sheetwrite_xlsx::SkippedEffect;
 
 use crate::arguments::CalculationArguments;
 use crate::cell_content::CellContent;
@@ -114,7 +115,12 @@ fn missing_content(workbook: &WorkbookFile) -> Vec<Problem> {
 
     let mut found: Vec<MissingContent<'_>> = Vec::new();
     for (content, sheet_name) in of_workbook.chain(of_sheets) {
-        if !content.can_change_results {
+        let can_change_results = match content.effect {
+            SkippedEffect::NoFormula => false,
+            SkippedEffect::FormulasWith { function } => workbook.has_formula_with(function),
+            SkippedEffect::AnyFormula => true,
+        };
+        if !can_change_results {
             continue;
         }
 

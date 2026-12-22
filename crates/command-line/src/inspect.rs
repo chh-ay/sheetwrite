@@ -4,7 +4,7 @@ use serde::Serialize;
 use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_base::{Area, Axis};
 use sheetwrite_document::{A1Reference, BlockCell, Problem, ProblemCode};
-use sheetwrite_xlsx::{Skipped, Visibility};
+use sheetwrite_xlsx::{Skipped, SkippedEffect, Visibility};
 
 use crate::arguments::InspectArguments;
 use crate::cell_content::CellContent;
@@ -102,7 +102,7 @@ impl NotRead {
         Self {
             name: content.name.to_string(),
             count: content.count,
-            can_change_results: content.can_change_results,
+            can_change_results: content.effect != SkippedEffect::NoFormula,
         }
     }
 }

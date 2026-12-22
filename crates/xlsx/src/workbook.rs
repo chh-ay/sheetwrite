@@ -67,15 +67,13 @@ impl<F: Read + Seek> WorkbookReader<F> {
             .sheets
             .iter()
             .filter_map(|sheet| sheet.part.as_deref());
-        let read_parts: Vec<&str> = sheet_parts
+        let read_parts: FxHashSet<String> = sheet_parts
             .chain(strings_part)
             .chain([main_part.as_str()])
+            .map(str::to_ascii_lowercase)
             .collect();
         for name in package.part_names() {
-            if !read_parts
-                .iter()
-                .any(|part| part.eq_ignore_ascii_case(name))
-            {
+            if !read_parts.contains(&name.to_ascii_lowercase()) {
                 listed.skipped.add_part(name);
             }
         }

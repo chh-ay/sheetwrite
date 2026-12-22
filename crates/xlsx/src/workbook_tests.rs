@@ -6,7 +6,8 @@ use sheetwrite_document::{BlockCell, CellOffset};
 
 use crate::{
     DateSystem, Error, ErrorKind, FileFormula, FormulaKind, FormulaText, Limits, PackageFault,
-    PackageWriter, ProblemKind, Result, SheetFault, Skipped, Target, Visibility, WorkbookReader,
+    PackageWriter, ProblemKind, Result, SheetFault, Skipped, SkippedEffect, Target, Visibility,
+    WorkbookReader,
 };
 
 const OFFICE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -420,7 +421,8 @@ fn says_what_it_skipped_and_what_that_can_change() {
         "<workbookPr date1904=\"1\"/>{ONE_SHEET}<definedNames>\
          <definedName name=\"_xlnm.Print_Area\">A!$A$1</definedName>\
          <definedName name=\"Rate\">A!$A$1</definedName><definedName name=\"Tax\">2</definedName>\
-         </definedNames><calcPr calcId=\"1\" iterate=\"1\" fullPrecision=\"0\"/><novelty/>"
+         </definedNames><calcPr calcId=\"1\" iterate=\"1\" fullPrecision=\"0\"/><novelty/>\
+         <extLst><ext uri=\"{{b58b0392-4F1F-4190-BB64-5DF3571DCE5F}}\"/><ext uri=\"new\"/></extLst>"
     );
     let sheet_xml = "<sheetFormatPr defaultRowHeight=\"15\"/><cols><col min=\"1\"/></cols>\
          <sheetData><row r=\"1\" hidden=\"1\"><c r=\"A1\" t=\"e\" vm=\"1\"><v>#VALUE!</v></c>\
@@ -431,7 +433,11 @@ fn says_what_it_skipped_and_what_that_can_change() {
     let mut workbook = WorkbookReader::open(Cursor::new(file), &Limits::default()).unwrap();
     let spell = |skipped: &[Skipped]| -> Vec<String> {
         let line = |content: &Skipped| {
-            let mark = if content.can_change_results { "!" } else { "" };
+            let mark = match content.effect {
+                SkippedEffect::NoFormula => "",
+                SkippedEffect::FormulasWith { .. } => "?",
+                SkippedEffect::AnyFormula => "!",
+            };
             format!("{}{mark} {}", content.name, content.count)
         };
         skipped.iter().map(line).collect()
@@ -446,6 +452,7 @@ fn says_what_it_skipped_and_what_that_can_change() {
             "iterative calculation! 1",
             "calculation with displayed precision! 1",
             "the unknown workbook element <novelty>! 1",
+            "the unknown extension new! 1",
         ]
     );
 
@@ -462,4 +469,30 @@ fn says_what_it_skipped_and_what_that_can_change() {
             "the unknown sheet element <novelty>! 1",
         ]
     );
+}
+
+#[test]
+fn names_only_so_many_kinds_of_unknown_content() {
+    let elements: String = (0..50_000).map(|index| format!("<x{index}/>")).collect();
+    let file = write_workbook(&format!("{ONE_SHEET}{elements}<x7/>"), "", "");
+
+    let workbook = WorkbookReader::open(Cursor::new(file), &Limits::default()).unwrap();
+
+    let counts: Vec<u32> = workbook
+        .skipped()
+        .iter()
+        .map(|content| content.count)
+        .collect();
+    assert_eq!((counts.len(), counts[7], counts[100]), (101, 2, 49_900));
+}
+
+#[test]
+fn an_empty_formula_marks_a_cell_that_an_array_fills() {
+    let (cells, _problems) = read_sheet(
+        "<row r=\"1\"><c r=\"A1\" cm=\"1\"><f t=\"array\" aca=\"1\" ref=\"A1:A2\" ca=\"1\">X</f>\
+         <v>1</v></c></row><row r=\"2\"><c r=\"A2\"><f ca=\"1\"/><v>2</v></c></row>",
+    )
+    .unwrap();
+
+    assert_eq!(cells, ["0,0 0 =X array marked fills 2x1 -> 1"]);
 }

@@ -52,6 +52,7 @@ pub use sheet::FormulaText;
 pub use sheet::PlacedBlock;
 pub use sheet::SheetReader;
 pub use skipped::Skipped;
+pub use skipped::SkippedEffect;
 pub use workbook::PartSheetReader;
 pub use workbook::Sheet;
 pub use workbook::Visibility;

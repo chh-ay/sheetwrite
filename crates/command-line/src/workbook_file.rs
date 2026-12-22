@@ -5,7 +5,7 @@ use std::path::Path;
 use sheetwrite_base::{Area, CellPos, Col, Row};
 use sheetwrite_document::{BlockCell, CellOffset, Problem, ProblemCode};
 use sheetwrite_xlsx::{
-    Error, Limits, PlacedBlock, ProblemKind, Skipped, Visibility, WorkbookReader,
+    Error, Limits, PlacedBlock, ProblemKind, Skipped, SkippedEffect, Visibility, WorkbookReader,
 };
 
 use crate::arguments::FileArguments;
@@ -73,6 +73,19 @@ impl WorkbookFile {
         })
     }
 
+    pub(crate) fn has_formula_with(&self, function: &str) -> bool {
+        let call = format!("{function}(");
+        self.sheets
+            .iter()
+            .flat_map(FileSheet::cells)
+            .any(|(_, cell)| {
+                let BlockCell::Formula(formula) = cell else {
+                    return false;
+                };
+                formula.text().to_uppercase().contains(&call)
+            })
+    }
+
     pub(crate) fn formula_count(&self) -> usize {
         self.sheets.iter().map(|sheet| sheet.counts.formulas).sum()
     }
@@ -118,18 +131,18 @@ fn read_workbook(path: &Path, limits: &Limits) -> Result<WorkbookFile, Error> {
 
 /// What the reader kept in another form counts as not read.
 const fn not_kept(problem: &sheetwrite_xlsx::Problem) -> Skipped {
-    let (name, can_change_results) = match problem.kind {
-        ProblemKind::RichText => ("formats inside a text", false),
-        ProblemKind::PhoneticText => ("phonetic guides", false),
-        ProblemKind::DateText => ("dates in an unknown form", true),
-        ProblemKind::UnknownError => ("unknown error values", true),
-        ProblemKind::DataTable => ("what-if data tables", true),
+    let (name, effect) = match problem.kind {
+        ProblemKind::RichText => ("formats inside a text", SkippedEffect::NoFormula),
+        ProblemKind::PhoneticText => ("phonetic guides", SkippedEffect::NoFormula),
+        ProblemKind::DateText => ("dates in an unknown form", SkippedEffect::AnyFormula),
+        ProblemKind::UnknownError => ("unknown error values", SkippedEffect::AnyFormula),
+        ProblemKind::DataTable => ("what-if data tables", SkippedEffect::AnyFormula),
     };
 
     Skipped {
         name: Cow::Borrowed(name),
         count: problem.count,
-        can_change_results,
+        effect,
     }
 }
 
