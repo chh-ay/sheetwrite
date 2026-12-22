@@ -25,7 +25,7 @@ use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashMap;
 
 mod order;
 pub(crate) mod shapes;
@@ -36,8 +36,8 @@ mod uses;
 use order::FormulaPosition;
 use size::{levels, read_size};
 use uses::{
-    follows_names, holds_lambda, is_positional, name_use, name_users_family, reference_target,
-    used_names, walk, ChangedNames, NameUse, NameUses,
+    add_users, follows_names, holds_lambda, is_positional, name_use, name_users_family,
+    reference_target, walk, ChangedNames, NameUse,
 };
 
 use super::CellStore;
@@ -1274,30 +1274,6 @@ impl NameTable {
         }
     }
 
-    /// Adds to `changed` every name whose formula uses a name in it, directly
-    /// or through other names.
-    fn add_users(&self, changed: &mut Vec<String>) {
-        let mut users: FxHashMap<String, Vec<String>> = FxHashMap::default();
-        for (_, spelling, definition) in self.definitions() {
-            let DefinedName::Formula(formula) = definition else {
-                continue;
-            };
-            let mut uses = NameUses::default();
-            used_names(&formula.ast, &mut uses);
-            for name in uses.names {
-                let own = users.entry(workbook_name_key(name)).or_default();
-                own.push(workbook_name_key(spelling));
-            }
-        }
-        let mut added: FxHashSet<String> = changed.iter().cloned().collect();
-        let mut next = 0;
-        while let Some(name) = changed.get(next) {
-            next += 1;
-            let found = users.remove(name).unwrap_or_default();
-            changed.extend(found.into_iter().filter(|user| added.insert(user.clone())));
-        }
-    }
-
     fn add_memory(&self, metadata: &mut MemoryOwnerStats) {
         let Some(parts) = self.parts.as_deref() else {
             return;
@@ -1547,7 +1523,7 @@ impl CellStore {
             return;
         }
         self.bind_name_definitions();
-        self.bindings.names.add_users(&mut changed);
+        add_users(&self.bindings.names, &mut changed);
         let table = self.bindings.names.settled();
         let mut ids: Vec<NameId> = changed.iter().filter_map(|key| table.id(key)).collect();
         // A sheet-qualified use reads its name, so it changes with it.
