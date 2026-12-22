@@ -7,7 +7,8 @@ use std::cell::Cell;
 use crate::sheet_handle::SheetHandle;
 use crate::store::names::NAME_READS;
 use crate::store::CellStore;
-use crate::tests::support::{evaluations, number, string as text, tree_address};
+use crate::tests::support::tree_address;
+use crate::tests::support::{evaluations, number, shown as shown_text, string as text};
 
 /// `sheet` as the scope argument of the name functions, where -1 is the
 /// workbook.
@@ -110,6 +111,36 @@ fn a_chain_of_names_that_doubles_at_each_step_is_bounded() {
     assert_eq!(text(&store, sheet, 1, 3).as_deref(), Some("#NUM!"));
 }
 
+#[test]
+fn a_spill_shrinks_with_the_name_it_reads() {
+    for (formula, wide, one) in [
+        ("=Values", ["20", "30", "40"], "20"),
+        ("=Values*2", ["40", "60", "80"], "40"),
+        ("=IF(TRUE,Values)", ["20", "30", "40"], "20"),
+        ("=LET(v,Values,v+1)", ["21", "31", "41"], "21"),
+    ] {
+        let mut store = CellStore::new();
+        let sheet = store.add_sheet(4, 6);
+        store.set_sheet_name(sheet, "data", "Data");
+        for (row, value) in [(1, 20.0), (2, 30.0), (3, 40.0)] {
+            store.set_number(sheet, row, 1, value, 0);
+        }
+        assert!(store.set_named_formula("Values", -1, "=Data!$B$2:$B$4"));
+        store.set_formula(sheet, 1, 3, formula, 0);
+        store.commit_sources();
+        let shown = |store: &CellStore| [1, 2, 3].map(|row| shown_text(store, sheet, row, 3));
+        assert_eq!(shown(&store), wide, "{formula}");
+
+        assert!(store.set_named_formula("Values", -1, "=Data!$B$2"));
+        store.commit_sources();
+        assert_eq!(shown(&store), [one, "", ""], "{formula}, one cell");
+
+        assert!(store.set_named_formula("Values", -1, "=Data!$B$2:$B$4"));
+        store.commit_sources();
+        assert_eq!(shown(&store), wide, "{formula}, three again");
+    }
+}
+
 /// Defines `Step_0` as 1 and `count` names after it, each with `formula` of
 /// the name before it, and returns what the cells show that read `shown`.
 fn shown_through_names(
@@ -135,7 +166,7 @@ fn shown_through_names(
         store.set_formula(sheet, row, 3, &format!("=Step_{step}"), 0);
     }
     store.commit_sources();
-    [0, 1].map(|row| super::support::shown(&store, sheet, row, 3))
+    [0, 1].map(|row| shown_text(&store, sheet, row, 3))
 }
 
 #[test]
