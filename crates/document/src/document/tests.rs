@@ -15,7 +15,9 @@ use crate::object::change::{ObjectChange, ObjectChanges, ObjectKey};
 use crate::object::refusal::ObjectRefusal;
 use crate::object::{DocumentObject, ObjectType};
 use crate::protected_range::ProtectedRange;
+use crate::record::{from_json, to_json};
 use crate::rules;
+use crate::saved_query::QueryStartCell;
 use crate::short_text::ShortText;
 
 fn cell(row: u32, column: u32) -> CellPos {
@@ -71,6 +73,18 @@ fn link(name: &str, at: Area, target: LinkTarget) -> DocumentObject {
     })
 }
 
+fn query(name: &str, sheet_id: SheetId, start: CellPos) -> DocumentObject {
+    let json = format!(
+        r#"{{"id":"{name}","name":"{name}","source":{{"host":{{"sourceId":"s","columns":[{{"id":"a","name":"A","type":"text"}}]}}}},"steps":[],"output":{{"tableId":"{name}","tableName":"T","startCell":{}}}}}"#,
+        to_json(&QueryStartCell {
+            sheet_id,
+            cell: start,
+        })
+    );
+
+    DocumentObject::SavedQuery(from_json(&json).unwrap())
+}
+
 fn put_on(scope: &ObjectScope, object: DocumentObject) -> ObjectChange {
     ObjectChange::Put {
         scope: scope.clone(),
@@ -111,6 +125,7 @@ fn all(document: &Document) -> Vec<(ObjectScope, DocumentObject)> {
         ObjectType::Link,
         ObjectType::Merge,
         ObjectType::ProtectedRange,
+        ObjectType::SavedQuery,
     ];
     let scopes = [on_sheet("s1"), on_sheet("s2"), ObjectScope::Workbook];
 
@@ -455,6 +470,11 @@ fn undoing_a_move_restores_every_object() {
                     .is_err(),
             );
         }
+
+        let start = cell(random.below(12), random.below(8));
+        let with_output = query("q", random.sheet_id(), start);
+        let put_query = put_on(&ObjectScope::Workbook, with_output);
+        document.change(changes(vec![put_query])).unwrap();
 
         let before = all(&document);
 
