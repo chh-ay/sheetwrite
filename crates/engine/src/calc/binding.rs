@@ -254,10 +254,12 @@ fn bind_names_in(ast: &mut Ast, resolve: &mut NameBinder<'_>, locals: &mut Vec<B
         Ast::Func(Func::Analysis(crate::eval::analysis::LAMBDA_ID), arguments, _) => {
             let outer = locals.len();
             if let Some((body, parameters)) = arguments.split_last_mut() {
-                locals.extend(parameters.iter().filter_map(|parameter| match parameter {
-                    Ast::Name(name) => Some(name.clone()),
-                    _ => None,
-                }));
+                locals.extend(
+                    parameters
+                        .iter()
+                        .filter_map(Ast::declared_parameter)
+                        .map(Box::from),
+                );
                 bind_names_in(body, resolve, locals);
             }
             locals.truncate(outer);

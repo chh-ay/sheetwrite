@@ -212,10 +212,22 @@ impl ArrayLiteral {
 /// closure that holds it clones a handle instead of the body.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct LambdaDefinition {
-    /// The parameter declarations as written (`Ast::Name`), for writing
-    /// the formula back.
+    /// The parameter declarations as written ([`Ast::declared_parameter`]),
+    /// for writing the formula back.
     pub(crate) parameters: Box<[Ast]>,
     pub(crate) body: Ast,
+}
+
+impl LambdaDefinition {
+    /// Whether a call may pass `count` arguments: only parameters in
+    /// brackets can be left out.
+    pub(crate) fn accepts(&self, count: usize) -> bool {
+        self.parameters.get(count..).is_some_and(|omitted| {
+            omitted
+                .iter()
+                .all(|parameter| !matches!(parameter, Ast::Name(_)))
+        })
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -445,6 +457,29 @@ impl NodeShape {
 }
 
 impl Ast {
+    /// The name that this LAMBDA parameter declares: `x`, or `[x]` for one
+    /// that a call can leave out, which parses as a column of a table.
+    pub(crate) fn declared_parameter(&self) -> Option<&str> {
+        if let Self::Name(name) = self {
+            return Some(name);
+        }
+        let Self::UnresolvedStructured(written) = self else {
+            return None;
+        };
+        let WrittenTableRef {
+            table: None,
+            brackets:
+                TableBrackets {
+                    rows: TableRows::Unwritten,
+                    columns: TableColumns::One(name),
+                },
+        } = written.as_ref()
+        else {
+            return None;
+        };
+        Some(name)
+    }
+
     pub(crate) fn call(func: Func, arguments: Box<[Self]>) -> Self {
         let shape = NodeShape(crate::eval::call_shape(func, &arguments));
         Self::Func(func, arguments, shape)

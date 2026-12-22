@@ -22,7 +22,9 @@ mod table_references;
 mod trim_refs;
 
 use old_style_reading::LegacyReading;
-use prefixes::{future_prefix, is_eta_lambda, strip_prefix};
+use prefixes::{
+    future_prefix, is_eta_lambda, strip_optional_prefix, strip_prefix, OPTIONAL_PREFIX,
+};
 use table_references::{
     bare_table_at, row_of_column, table_ref_from_xlsx, table_ref_to_xlsx, FormulaTables,
 };
@@ -451,6 +453,14 @@ fn changed_names_from_xlsx(source: &str, tables: &FormulaTables<'_>) -> Option<S
             previous = end;
             continue;
         }
+        if let Some(optional) = strip_optional_prefix(name) {
+            let output = changed_output(&mut result, source, previous, token.start);
+            output.push('[');
+            output.push_str(optional);
+            output.push(']');
+            previous = token.end;
+            continue;
+        }
         let bare = strip_prefix(name);
         if bare.len() == name.len() {
             continue;
@@ -497,7 +507,8 @@ fn push_bindings<'a>(
         if (!lambda && position % 2 != 0) || stop != start + 1 {
             continue;
         }
-        let Some(parameter) = identifier(&tokens[start]) else {
+        let optional = lambda.then(|| optional_parameter(&tokens[start])).flatten();
+        let Some(parameter) = identifier(&tokens[start]).or(optional) else {
             continue;
         };
         let scope_start = if lambda {
@@ -563,6 +574,18 @@ fn bindings<'a>(tokens: &'a [Spanned<'_>]) -> Vec<Binding<'a>> {
         }
     }
     bindings
+}
+
+/// The name of a LAMBDA parameter in brackets, `[b]`, which a call can leave
+/// out.
+fn optional_parameter<'a>(token: &'a Spanned<'_>) -> Option<&'a str> {
+    let Ok(Tok::Structured(text)) = &token.tok else {
+        return None;
+    };
+    let name = text.strip_prefix('[')?.strip_suffix(']')?.trim();
+    name.chars()
+        .all(|character| character.is_alphanumeric() || character == '_')
+        .then_some(name)
 }
 
 /// Whether token `index` is the LET or LAMBDA name `name`.
@@ -635,6 +658,15 @@ fn changed_names_in(
         if token.start < previous {
             continue;
         }
+        if let Some(name) = optional_parameter(token)
+            .filter(|_| bindings.iter().any(|binding| binding.declaration == index))
+        {
+            let output = changed_output(&mut result, source, previous, token.start);
+            output.push_str(OPTIONAL_PREFIX);
+            output.push_str(name);
+            previous = token.end;
+            continue;
+        }
         let reference = trim_ref_to_xlsx(source, tokens, index + 1)
             .or_else(|| table_ref_to_xlsx(source, tokens, index, tables));
         if let Some(Respelled { start, end, text }) = reference {
@@ -677,7 +709,7 @@ fn changed_names_in(
         } else {
             ""
         };
-        if prefix.is_empty() || name.starts_with(prefix) {
+        if prefix.is_empty() || name.starts_with(prefix) || strip_optional_prefix(name).is_some() {
             continue;
         }
         let output = changed_output(&mut result, source, previous, token.start);
@@ -1001,6 +1033,10 @@ mod tests {
                 "=_xlfn.LAMBDA(_xlpm.value,_xlfn.LET(_xlpm.value,2,_xlpm.value))+value",
             ),
             ("=LAMBDA(fn,fn(2))", "=_xlfn.LAMBDA(_xlpm.fn,_xlpm.fn(2))"),
+            (
+                "=LAMBDA(a,[b],IF(ISOMITTED(b),a,a+b))(1)",
+                "=_xlfn.LAMBDA(_xlpm.a,_xlop.b,IF(_xlfn.ISOMITTED(_xlpm.b),_xlpm.a,_xlpm.a+_xlpm.b))(1)",
+            ),
             (
                 "=SUM(A1)+FILTER(A1:A3,A1:A3>0)",
                 "=SUM(A1)+_xlfn._xlws.FILTER(A1:A3,A1:A3>0)",
