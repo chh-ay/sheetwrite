@@ -15,7 +15,7 @@ use sheetwrite_engine::SheetHandle;
 use wasm_bindgen::prelude::*;
 
 use crate::cell_store::CellStore;
-use crate::javascript::javascript_error;
+use crate::javascript::{chosen_clock, javascript_error};
 
 /// The numbers both sides use for an encoding, by position.
 const ENCODINGS: [Encoding; 4] = [
@@ -128,7 +128,6 @@ impl CsvImport {
         clippy::too_many_arguments,
         reason = "a WebAssembly export: JavaScript passes the settings as plain arguments, without building an object for one call per file"
     )]
-    #[must_use]
     pub fn new(
         delimiter: u8,
         encoding: u8,
@@ -140,7 +139,7 @@ impl CsvImport {
         columns: &[u8],
         first_rows: usize,
         limits: &[u32],
-    ) -> Self {
+    ) -> Result<Self, JsError> {
         let mut separators = signs.chars();
         let conventions = Conventions {
             decimal: separators.next().unwrap_or('.'),
@@ -168,7 +167,7 @@ impl CsvImport {
             },
         };
 
-        let import = Import::new(ImportOptions {
+        let options = ImportOptions {
             read,
             convert: match convert {
                 1 => Convert::LikeExcel,
@@ -184,12 +183,12 @@ impl CsvImport {
             },
             first_rows_max: first_rows,
             cells_max: limit(3),
-        });
+        };
 
-        Self {
-            import,
+        Ok(Self {
+            import: Import::new(options, chosen_clock()?),
             conventions,
-        }
+        })
     }
 
     /// Reads the file's next bytes. Throws `limit row column` when the file

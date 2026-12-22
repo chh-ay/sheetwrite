@@ -72,11 +72,13 @@ impl EntryFormat {
     ];
 
     /// Its place in [`Self::ALL`].
+    #[must_use]
     pub const fn index(self) -> u32 {
         self as u32
     }
 
     /// Empty for General.
+    #[must_use]
     pub fn code(self, conventions: &Conventions) -> Cow<'static, str> {
         Cow::Borrowed(match self {
             Self::General => "",
@@ -107,7 +109,7 @@ impl EntryFormat {
         })
     }
 
-    pub const fn is_date(self) -> bool {
+    pub(crate) const fn is_date(self) -> bool {
         matches!(
             self,
             Self::ShortDate
@@ -118,7 +120,7 @@ impl EntryFormat {
         )
     }
 
-    pub const fn is_time(self) -> bool {
+    pub(crate) const fn is_time(self) -> bool {
         matches!(
             self,
             Self::Time
@@ -148,7 +150,7 @@ pub struct Conventions {
 const GROUP_DIGITS: usize = 3;
 
 impl Conventions {
-    pub fn us() -> Self {
+    pub(crate) fn us() -> Self {
         Self {
             decimal: '.',
             group: ',',
@@ -163,7 +165,7 @@ impl Conventions {
     }
 
     /// `None` when a sign of `text` is in no number of this locale.
-    pub fn us_number<'a>(&self, text: &'a str) -> Option<Cow<'a, str>> {
+    pub(crate) fn us_number<'a>(&self, text: &'a str) -> Option<Cow<'a, str>> {
         if self.has_us_signs() || !text.contains(|sign: char| self.is_number_sign(sign)) {
             return Some(Cow::Borrowed(text));
         }

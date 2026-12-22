@@ -6,6 +6,7 @@ use sheetwrite_delimited::{
 use super::column::{Column, ColumnRequest};
 use super::field::{convert, convert_typed, is_identifier, Convert, FieldValue};
 use crate::cells::{encode_num, StyledCell};
+use crate::clock::ChosenClock;
 use crate::eval::text_entry::{Conventions, EntryFormat};
 use crate::formula_tokens::check_formula_syntax;
 use crate::sheet_handle::SheetHandle;
@@ -60,7 +61,9 @@ impl std::fmt::Debug for Import {
 }
 
 impl Import {
-    pub fn new(options: ImportOptions) -> Self {
+    /// A date without a year gets this year, so the clock must be chosen by now.
+    #[must_use]
+    pub fn new(options: ImportOptions, _clock: ChosenClock) -> Self {
         Self {
             reader: Reader::new(options.read),
             cells: CellSink::new(options),
@@ -71,6 +74,7 @@ impl Import {
         self.reader.push(bytes, &mut self.cells)
     }
 
+    #[must_use]
     pub const fn rows_read(&self) -> usize {
         self.reader.rows()
     }
@@ -102,35 +106,43 @@ impl std::fmt::Debug for LoadedFile {
 }
 
 impl LoadedFile {
+    #[must_use]
     pub const fn size(&self) -> (usize, usize) {
         (self.cells.load.rows(), self.cells.load.columns())
     }
 
+    #[must_use]
     pub const fn encoding(&self) -> (Encoding, EncodingSource) {
         self.reader.encoding()
     }
 
     /// `None` when a preview stopped within the sample.
+    #[must_use]
     pub const fn dialect(&self) -> Option<Dialect> {
         self.cells.dialect
     }
 
+    #[must_use]
     pub const fn problems(&self) -> Option<&Problems> {
         self.reader.problems()
     }
 
+    #[must_use]
     pub fn columns(&self) -> &[Column] {
         &self.cells.columns
     }
 
+    #[must_use]
     pub const fn long_texts(&self) -> &Occurrences {
         &self.cells.long_texts
     }
 
+    #[must_use]
     pub const fn used_formats(&self) -> u32 {
         self.cells.used_formats
     }
 
+    #[must_use]
     pub fn first_rows(&self) -> &[Vec<String>] {
         &self.cells.first_rows
     }

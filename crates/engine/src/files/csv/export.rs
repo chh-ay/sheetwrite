@@ -138,6 +138,7 @@ impl Export {
         }
     }
 
+    #[must_use]
     pub const fn pending_bytes(&self) -> usize {
         self.writer.pending_bytes()
     }
@@ -146,10 +147,12 @@ impl Export {
         self.writer.take()
     }
 
+    #[must_use]
     pub const fn formula_like(&self) -> &Occurrences {
         &self.formula_like
     }
 
+    #[must_use]
     pub const fn missing_characters(&self) -> &Occurrences {
         self.writer.missing_characters()
     }

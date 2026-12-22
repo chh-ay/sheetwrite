@@ -65,7 +65,7 @@ pub struct Column {
     format: EntryFormat,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ColumnSummary {
     /// `None` for a column of blanks.
     pub column_type: Option<ColumnType>,
@@ -101,6 +101,7 @@ impl Column {
         self.kinds[kind.slot()].add(place);
     }
 
+    #[must_use]
     pub fn summary(&self) -> ColumnSummary {
         let column_type = match self.request {
             ColumnRequest::Typed(column_type) => Some(column_type),

@@ -14,6 +14,7 @@ use crate::query::find::formats::FormatTable;
 use crate::sheet_handle::SheetHandle;
 use crate::store::bulk_load::LoadRefusal;
 use crate::store::CellStore;
+use crate::tests::support::test_clock;
 use crate::types::{FormulaError, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_NUMBER, KIND_STRING};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -52,7 +53,7 @@ fn options() -> ImportOptions {
 }
 
 fn read(bytes: &[u8], options: ImportOptions) -> LoadedFile {
-    let mut import = Import::new(options);
+    let mut import = Import::new(options, test_clock());
     import.push(bytes).expect("the file is within the limits");
     import.finish().expect("the file is within the limits")
 }
@@ -299,7 +300,7 @@ fn any_split_of_the_bytes_reads_the_same() {
     let file = "é,\"x\r\ny\"\r\n1.5,\"a\"\"b\"\n00123,7%\n";
     let whole = read_cells(file.as_bytes(), options());
     for at in 0..=file.len() {
-        let mut import = Import::new(options());
+        let mut import = Import::new(options(), test_clock());
         for part in <[&[u8]; 2]>::from(file.as_bytes().split_at(at)) {
             import.push(part).expect("the file is within the limits");
         }
@@ -313,10 +314,11 @@ fn any_split_of_the_bytes_reads_the_same() {
 
 #[test]
 fn a_sheet_that_holds_too_much_is_refused_and_leaves_the_store_as_it_was() {
-    let mut import = Import::new(ImportOptions {
+    let few_cells = ImportOptions {
         cells_max: 5,
         ..options()
-    });
+    };
+    let mut import = Import::new(few_cells, test_clock());
 
     import
         .push(b"1,2,3\n4,5,6\n")
@@ -326,7 +328,7 @@ fn a_sheet_that_holds_too_much_is_refused_and_leaves_the_store_as_it_was() {
 
     let mut rows = options();
     rows.read.limits.rows_max = 1;
-    let mut import = Import::new(rows);
+    let mut import = Import::new(rows, test_clock());
     import.push(b"1\n2\n").expect("a sample is only kept");
     let Err(ReadError::TooLarge { limit, place }) = import.finish() else {
         panic!("the second row is one too many");
