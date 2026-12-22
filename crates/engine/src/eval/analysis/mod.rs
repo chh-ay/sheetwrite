@@ -179,6 +179,7 @@ pub(super) mod math;
 mod matrices;
 mod phonetic;
 mod pivot_data;
+mod probability;
 mod random_array;
 mod regression;
 mod reshape;
