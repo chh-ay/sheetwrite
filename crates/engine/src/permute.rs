@@ -20,7 +20,7 @@ use crate::row_order::order_targets;
 use crate::sheet_handle::SheetHandle;
 use crate::store::{CellStore, RangeWriteAt, BLOCK_INVALID, BLOCK_OK, BLOCK_RESOURCE_LIMIT};
 use crate::types::{cell_key, AbsCellKey, CellKey, FormulaEntry, KIND_EMPTY, KIND_FORMULA};
-use sheetwrite_base::LineShift;
+use sheetwrite_base::{LineMove, LineShift};
 
 /// The cells of one moved column, read before any cell is written: their
 /// storage, and the sources of their formula and reference cells keyed by
@@ -139,10 +139,11 @@ impl CellStore {
         count: u32,
         to: u32,
     ) -> Vec<u32> {
-        let Some(lines) = lines_of(columns, from, count) else {
+        let Some(moved) = lines_of(columns, from, count).and_then(|lines| LineMove::new(lines, to))
+        else {
             return Vec::new();
         };
-        let shift = LineShift::Move { lines, to };
+        let shift = LineShift::Move(moved);
         self.formula_losses(&|_, _, _| false, &|ast, formula_sheet| {
             let edit = AxisEdit {
                 shift,
@@ -498,7 +499,9 @@ impl CellStore {
         if !fits {
             return BLOCK_INVALID;
         }
-        let Some(lines) = lines_of(columns, u32_from_usize(from), u32_from_usize(count)) else {
+        let Some(moved) = lines_of(columns, u32_from_usize(from), u32_from_usize(count))
+            .and_then(|lines| LineMove::new(lines, u32_from_usize(to)))
+        else {
             return BLOCK_INVALID;
         };
         if from == to {
@@ -507,7 +510,6 @@ impl CellStore {
 
         let start = from.min(to);
         let span = from.max(to) + count - start;
-        let landing = u32_from_usize(to);
         let (rect_start, rect_size) = if columns {
             ((0, start), (rows, span))
         } else {
@@ -525,8 +527,8 @@ impl CellStore {
             return BLOCK_RESOURCE_LIMIT;
         }
 
-        self.move_references(sheet, lines, landing);
-        let order = moved_order(start, span, LineShift::Move { lines, to: landing });
+        self.move_references(sheet, moved);
+        let order = moved_order(start, span, LineShift::Move(moved));
         let written = rect_size.0 == 0
             || rect_size.1 == 0
             || if columns {

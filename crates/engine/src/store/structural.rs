@@ -4,9 +4,7 @@
 use super::*;
 use crate::calc::{carry_bounds, inserted_or_removed, AxisEdit};
 use crate::change::{Before, LostSources};
-use sheetwrite_base::Axis;
-use sheetwrite_base::{LineShift, Lines};
-use std::num::NonZeroU32;
+use sheetwrite_base::{Axis, LineMove, LineShift, Lines};
 
 #[wasm_bindgen]
 impl CellStore {
@@ -96,14 +94,10 @@ impl CellStore {
         new_length: usize,
         inserted: bool,
     ) -> Option<Before> {
-        let Some(line_count) = NonZeroU32::new(u32::try_from(count).ok()?) else {
+        if count == 0 {
             return Some(Before::default());
-        };
-        let lines = Lines {
-            axis,
-            first: u32::try_from(at).ok()?,
-            count: line_count,
-        };
+        }
+        let lines = Lines::new(axis, u32::try_from(at).ok()?, u32::try_from(count).ok()?)?;
         let cells = &self.sheets[sheet].cells;
         let (rows, columns) = match axis {
             Axis::Row => (new_length, cells.n_cols()),
@@ -131,19 +125,18 @@ impl CellStore {
         Some(before)
     }
 
-    /// Follows `lines` of `sheet` that move, the first of them to `to`, in
-    /// every formula, defined name and table of the workbook. The cells
-    /// themselves move afterwards. Returns what moving them back would not
-    /// restore.
-    pub(crate) fn move_references(&mut self, sheet: SheetHandle, lines: Lines, to: u32) -> Before {
+    /// Follows whole rows or columns of `sheet` that move, in every formula,
+    /// defined name and table of the workbook. The cells themselves move
+    /// afterwards. Returns what moving them back would not restore.
+    pub(crate) fn move_references(&mut self, sheet: SheetHandle, moved: LineMove) -> Before {
         let mut before = Before::default();
-        self.follow_lines(sheet, LineShift::Move { lines, to }, &mut before);
+        self.follow_lines(sheet, LineShift::Move(moved), &mut before);
 
         // Saved pivot output and pivot sources move as a delete where the
         // block was and an insert where it lands; core sends the moved
         // definitions again.
-        self.shift_pivots(sheet, LineShift::Remove(lines));
-        self.shift_pivots(sheet, LineShift::Insert(Lines { first: to, ..lines }));
+        self.shift_pivots(sheet, LineShift::Remove(moved.lines()));
+        self.shift_pivots(sheet, LineShift::Insert(moved.landing()));
         before
     }
 
@@ -153,7 +146,9 @@ impl CellStore {
     /// Returns `false`, changing nothing, when the new size passes the
     /// local-cell limit or the move to local pages fails.
     fn begin_structural_edit(&mut self, sheet: SheetHandle, rows: usize, columns: usize) -> bool {
-        let cells = rows.saturating_mul(columns);
+        // A sheet without columns has no cells to count, but its rows are limited
+        // all the same.
+        let cells = rows.max(1).saturating_mul(columns.max(1));
         let data = &self.sheets[sheet];
         // Dense sheets share the dense-cell limit across the workbook; a
         // dense sheet that would pass it continues in local pages.
@@ -179,7 +174,7 @@ impl CellStore {
     /// still at its cell. Adds what the change back would not restore to
     /// `before`.
     fn follow_lines(&mut self, edited_sheet: SheetHandle, shift: LineShift, before: &mut Before) {
-        let cells_moved = !matches!(shift, LineShift::Move { .. });
+        let cells_moved = !matches!(shift, LineShift::Move(_));
         for (formula_sheet, sheet) in SheetHandle::enumerate(self.sheets.iter_mut()) {
             if !(cells_moved && formula_sheet == edited_sheet) {
                 let names = NameScope::new(&self.bindings, formula_sheet);

@@ -70,10 +70,11 @@ pub(super) fn attempt_cut(data: &SheetData, attempt: SpillRange, installed: bool
 /// as core moves it.
 pub(super) fn shift_anchor(index: u32, shift: LineShift, length_after: usize) -> u32 {
     shift.carry_line(index).unwrap_or_else(|| {
-        let (LineShift::Insert(lines) | LineShift::Remove(lines) | LineShift::Move { lines, .. }) =
-            shift;
+        let (LineShift::Insert(lines) | LineShift::Remove(lines)) = shift else {
+            return index;
+        };
         let last_line = u32_from_usize(length_after.saturating_sub(1));
-        lines.first.min(last_line)
+        lines.first().min(last_line)
     })
 }
 

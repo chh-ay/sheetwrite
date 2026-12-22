@@ -18,7 +18,7 @@ use crate::cell_move::{move_cell_refs, CellMove};
 use crate::sheet_handle::SheetHandle;
 use crate::store::names::NameTable;
 use crate::types::FormulaError;
-use sheetwrite_base::LineShift;
+use sheetwrite_base::{LineMove, LineShift};
 
 /// Move the relative references of a copied formula by the distance from
 /// its source cell to its target cell. Absolute parts stay; a reference
@@ -113,10 +113,11 @@ pub fn move_formula_axis(
     )]
     to: u32,
 ) -> String {
-    let Some(lines) = lines_of(columns, from, count) else {
+    let Some(moved) = lines_of(columns, from, count).and_then(|lines| LineMove::new(lines, to))
+    else {
         return source.to_owned();
     };
-    rewrite_own_sheet(source, LineShift::Move { lines, to })
+    rewrite_own_sheet(source, LineShift::Move(moved))
 }
 
 /// Follow a block of cells cut and pasted on the formula's own sheet, as

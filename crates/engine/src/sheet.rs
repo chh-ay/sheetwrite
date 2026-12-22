@@ -16,8 +16,7 @@ use crate::transfer::Writer;
 #[cfg(any(target_arch = "wasm32", test))]
 use crate::transfer::{Reader, TransferResult};
 use crate::types::{CellKey, FormulaEntry, FormulaError, KIND_ERROR, KIND_STRING};
-use sheetwrite_base::Axis;
-use sheetwrite_base::Lines;
+use sheetwrite_base::{Axis, Lines};
 
 pub(crate) struct SheetData {
     pub(crate) cells: CellStorage,
@@ -145,9 +144,9 @@ impl SheetData {
         slots: &mut FormulaStore,
         lost: &mut LostSources<'_>,
     ) -> Result<(), String> {
-        let (first, count) = (lines.first, lines.count.get());
+        let (first, count) = (lines.first(), lines.count());
         let (start, size) = (usize_from_u32(first), usize_from_u32(count));
-        match (lines.axis, inserted) {
+        match (lines.axis(), inserted) {
             (Axis::Row, true) => self.cells.insert_rows(start, size)?,
             (Axis::Row, false) => self.cells.delete_rows(start, size)?,
             (Axis::Column, true) => self.cells.insert_cols(start, size)?,
@@ -159,7 +158,7 @@ impl SheetData {
             edited_sheet: names.sheet,
         };
         self.formulas.shift_lines(&edit, names, slots, lost);
-        match (lines.axis, inserted) {
+        match (lines.axis(), inserted) {
             (Axis::Row, true) => self.visibility.insert_rows(first, count),
             (Axis::Row, false) => self.visibility.delete_rows(first, count),
             (Axis::Column, _) => {}

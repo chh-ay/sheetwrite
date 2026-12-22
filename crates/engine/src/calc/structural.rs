@@ -1,9 +1,7 @@
 //! Rewriting references when rows or columns are inserted, removed or moved.
 
 use super::*;
-use sheetwrite_base::{Axis, Span};
-use sheetwrite_base::{LineShift, Lines};
-use std::num::NonZeroU32;
+use sheetwrite_base::{Axis, LineShift, Lines, Span};
 
 /// The rows or columns that a sheet has at most.
 pub(super) const fn sheet_length(axis: Axis) -> u32 {
@@ -13,16 +11,11 @@ pub(super) const fn sheet_length(axis: Axis) -> u32 {
     }
 }
 
-/// `count` rows, or columns, from `first`; `None` for none.
+/// `count` rows, or columns, from `first`; `None` for none and for lines that
+/// can't exist.
 pub(crate) const fn lines_of(columns: bool, first: u32, count: u32) -> Option<Lines> {
-    let Some(some) = NonZeroU32::new(count) else {
-        return None;
-    };
-    Some(Lines {
-        axis: if columns { Axis::Column } else { Axis::Row },
-        first,
-        count: some,
-    })
+    let axis = if columns { Axis::Column } else { Axis::Row };
+    Lines::new(axis, first, count)
 }
 
 /// The insertion or the removal of `lines`.
@@ -36,16 +29,12 @@ pub(crate) const fn inserted_or_removed(lines: Lines, inserted: bool) -> LineShi
 
 /// Moves the inclusive bounds of a range with its lines; `false`, leaving
 /// them, when the edit removes them all.
-pub(crate) const fn carry_bounds(shift: LineShift, first: &mut u32, last: &mut u32) -> bool {
-    let Some(span) = shift.carry(Span {
-        first: *first,
-        last: *last,
-    }) else {
-        return false;
-    };
-    *first = span.first;
-    *last = span.last;
-    true
+pub(crate) fn carry_bounds(shift: LineShift, first: &mut u32, last: &mut u32) -> bool {
+    let after = Span::new(*first, *last).and_then(|span| shift.carry(span));
+    if let Some(span) = after {
+        (*first, *last) = (span.first(), span.last());
+    }
+    after.is_some()
 }
 
 /// An edit that inserts, removes or moves cells, as one reference sees it.
@@ -164,25 +153,19 @@ enum Along<'a> {
 }
 
 impl Along<'_> {
-    const fn span(&self) -> Span {
+    fn span(&self) -> Option<Span> {
         match self {
-            Self::Index(index) => Span {
-                first: **index,
-                last: **index,
-            },
-            Self::Span(first, last) => Span {
-                first: **first,
-                last: **last,
-            },
+            Self::Index(index) => Span::new(**index, **index),
+            Self::Span(first, last) => Span::new(**first, **last),
         }
     }
 
     const fn set(self, span: Span) {
         match self {
-            Self::Index(index) => *index = span.first,
+            Self::Index(index) => *index = span.first(),
             Self::Span(first, last) => {
-                *first = span.first;
-                *last = span.last;
+                *first = span.first();
+                *last = span.last();
             }
         }
     }
@@ -193,7 +176,9 @@ impl StructuralEdit for AxisEdit {
         let Some(along) = self.along(node) else {
             return false;
         };
-        let before = along.span();
+        let Some(before) = along.span() else {
+            return false;
+        };
         // Most references move as a whole or not at all.
         if let Some(after) = self.moved_whole(before) {
             along.set(after);
@@ -272,18 +257,18 @@ impl AxisEdit {
     #[inline]
     fn moved_whole(&self, span: Span) -> Option<Span> {
         let (lines, first_moved) = match self.shift {
-            LineShift::Insert(lines) => (lines, lines.first),
-            LineShift::Remove(lines) => (lines, lines.span().last.saturating_add(1)),
-            LineShift::Move { .. } => return None,
+            LineShift::Insert(lines) => (lines, lines.first()),
+            LineShift::Remove(lines) => (lines, lines.span().last() + 1),
+            LineShift::Move(_) => return None,
         };
-        if span.last < lines.first {
+        if span.last() < lines.first() {
             return Some(span);
         }
-        if span.first < first_moved {
+        if span.first() < first_moved {
             return None;
         }
         let after = self.shift.carry(span)?;
-        (after.last < sheet_length(lines.axis)).then_some(after)
+        (after.last() < sheet_length(lines.axis())).then_some(after)
     }
 
     /// Where the lines of a reference are after the edit. A whole column or
@@ -292,14 +277,11 @@ impl AxisEdit {
     #[inline]
     fn moved(&self, span: Span) -> Option<Span> {
         let end = sheet_length(self.shift.axis()) - 1;
-        if span.first == 0 && span.last == end {
+        if span.first() == 0 && span.last() == end {
             return Some(span);
         }
         let after = self.shift.carry(span)?;
-        (after.first <= end).then(|| Span {
-            last: after.last.min(end),
-            ..after
-        })
+        Span::new(after.first(), after.last().min(end))
     }
 }
 
