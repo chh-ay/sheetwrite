@@ -1,11 +1,7 @@
 import { cellScalarToText, parseCellInput } from "./cell-input.js";
-import { getEngine, onEngineFamilies } from "./engine.js";
-import {
-  type FindLookIn,
-  findsFilledDate,
-  formattedNumberText,
-  isFilledText,
-} from "./find-formatted-texts.js";
+import { getEngine, isEngineFamilyLoaded, onEngineFamilies } from "./engine.js";
+import { type FindLookIn, formattedNumberText, isFilledText } from "./find-formatted-texts.js";
+import { scanCells } from "./scan-cells.js";
 import { scheduleFrame } from "./scope.js";
 import { findMatcher, replaceInText } from "./search-replace.js";
 import type { SelRect } from "./selection.js";
@@ -389,7 +385,9 @@ export class SearchController {
   private session: FindSession | null = null;
   /** Each sheet's last number formats sent to the engine ({@link formats_signature}). */
   private readonly sent_formats = new Map<SheetId, string>();
-  /** Stops waiting for the engine's text family; null while not waiting. */
+  /** Whether the open search read cells in JavaScript, so the engine's code runs it again. */
+  private answered_in_javascript = false;
+  /** Stops waiting for engine code; null while not waiting. */
   private stop_family_wait: (() => void) | null = null;
 
   constructor(deps: SearchControllerDeps) {
@@ -428,13 +426,24 @@ export class SearchController {
     this.schedule_prefill();
   }
 
-  /** Starts the engine's number texts of `sheet`; whether it writes any (a paged sheet has none). */
+  /**
+   * Starts the engine's number texts of `sheet`; whether it writes any. A paged
+   * sheet has none, and the engine's search code may still be loading.
+   */
   private start_engine_texts(sheet: SheetId): boolean {
     const engine = this.deps.loadable ? storeEngine(this.deps.loadable) : undefined;
-    if (!engine || engine.isPaged(sheet)) {
+    if (!engine) return false;
+
+    if (!engine.hasSearchCode()) {
+      this.go_on_when_code_arrives();
+      return false;
+    }
+
+    if (engine.isPaged(sheet)) {
       this.end_engine_texts();
       return false;
     }
+
     this.send_formats(sheet, this.look_in());
     engine.findTextsStart(sheet);
     return true;
@@ -442,7 +451,8 @@ export class SearchController {
 
   /** Drops the engine's number texts, and the number formats it dropped with them. */
   private end_engine_texts(): void {
-    if (this.deps.loadable) storeEngine(this.deps.loadable)?.findTextsEnd();
+    const engine = this.deps.loadable ? storeEngine(this.deps.loadable) : undefined;
+    if (isEngineFamilyLoaded("search")) engine?.findTextsEnd();
     this.sent_formats.clear();
   }
 
@@ -459,6 +469,12 @@ export class SearchController {
   private send_formats(sheet: SheetId, look_in: FindLookIn): boolean {
     const engine = this.deps.loadable ? storeEngine(this.deps.loadable) : undefined;
     if (!engine) return false;
+
+    if (!engine.hasSearchCode()) {
+      this.go_on_when_code_arrives();
+      return false;
+    }
+
     const signature = formats_signature(
       this.deps.sheet(sheet),
       engine.styleTable().length,
@@ -468,7 +484,7 @@ export class SearchController {
     // The engine formats numbers with its text family; until that arrives a
     // search reads the cells in JavaScript, and the formats go once it does.
     if (!engine.findTextsFormats(sheet, look_in)) {
-      this.retry_formats_on_text_family();
+      this.go_on_when_code_arrives();
       return false;
     }
     this.sent_formats.set(sheet, signature);
@@ -480,14 +496,33 @@ export class SearchController {
     return true;
   }
 
-  /** Sends the session's formats again, and writes its texts, once the engine's text family arrives. */
-  private retry_formats_on_text_family(): void {
+  /**
+   * Goes on once engine code arrives, the search code or the text family's: with
+   * the session's texts, and with the open search, which JavaScript answered.
+   * The two agree except for `?` on an emoji and percentages above 1e21.
+   */
+  private go_on_when_code_arrives(): void {
     if (this.stop_family_wait) return;
     this.stop_family_wait = onEngineFamilies(() => {
       this.stop_family_wait?.();
       this.stop_family_wait = null;
-      this.refresh_texts();
+
+      const session = this.session;
+      if (session?.writes) {
+        this.refresh_texts();
+      } else if (session) {
+        session.writes = this.start_engine_texts(session.sheet);
+        this.schedule_prefill();
+      }
+
+      if (this.search_query && this.answered_in_javascript) this.search_again();
     });
+  }
+
+  /** The grid is gone: engine code that still arrives changes nothing. */
+  destroy(): void {
+    this.stop_family_wait?.();
+    this.stop_family_wait = null;
   }
 
   private schedule_prefill(): void {
@@ -552,8 +587,7 @@ export class SearchController {
   ): void {
     this.refresh_texts();
     if (!this.search_query) return;
-    const previous = this.found;
-    const only = previous.sheets.length === 1 ? previous.sheets[0] : undefined;
+    const only = this.found.sheets.length === 1 ? this.found.sheets[0] : undefined;
     if (
       independentCells &&
       this.search_opts.within !== "workbook" &&
@@ -562,6 +596,13 @@ export class SearchController {
       patches.every((patch) => this.preserves_match_membership(patch, activeSheet, only.set))
     )
       return;
+    this.search_again();
+  }
+
+  /** Runs the search again, keeping the active match and the scroll position. */
+  private search_again(): void {
+    this.answered_in_javascript = false;
+    const previous = this.found;
     const next = this.scan_all(this.search_query, this.search_opts);
     // Retain the match identity and row index when only values changed.
     if (same_matches(next, previous)) return;
@@ -621,6 +662,7 @@ export class SearchController {
   search(query: string, opts: SearchOptions = {}): SearchResult {
     this.search_query = query;
     this.search_opts = opts;
+    this.answered_in_javascript = false;
     this.search_matcher = findMatcher(query, opts);
     const active_sheet = this.deps.activeSheet();
     const sheet = opts.sheet ?? active_sheet;
@@ -1125,47 +1167,12 @@ export class SearchController {
       return this.deps.loadable.searchCellsFlat(sheet_id, query, { ...opts, lookIn: look_in });
     }
 
-    // Otherwise (a store without the engine, or an engine whose text family
-    // is still loading) bulk-read the sheet and scan in JS.
-    const sheet = this.deps.sheet(sheet_id);
-    const cols = opts.columns ?? sheet.columns.map((_, i) => i);
-    const matches = findMatcher(query, opts);
-    const finds_filled = findsFilledDate(query, opts);
-    const formulas = look_in === "formulas";
-    const pairs: number[] = [];
-    if (sheet.rowCount === 0 || cols.length === 0) return new Uint32Array(0);
-
-    // Matches are data addresses. A custom store's visible window can follow its
-    // own sort or filter, so read canonical data rows when the store offers them.
-    const rows = { start: 0, end: sheet.rowCount };
-    const view =
-      this.deps.store.getDataWindow?.(sheet_id, rows, cols) ??
-      this.deps.store.getVisibleWindow(sheet_id, rows, cols);
-    const n = cols.length;
-    for (let r = 0; r < sheet.rowCount; r++) {
-      for (let c = 0; c < n; c++) {
-        const index = r * n + c;
-        const v = view.values[index];
-        if (v === null || v === undefined || v === "") continue;
-        const column = sheet.columns[cols[c]!];
-        const formula = formulas
-          ? this.deps.store.getFormula({ sheet: sheet_id, row: r, col: cols[c]! })
-          : null;
-        const shown = formattedNumberText(
-          v,
-          view.styles[view.styleIds[index] ?? 0]?.numberFormat ?? column?.numberFormat,
-          column?.numberLocale,
-          look_in,
-        );
-        // A date Excel fills with `#` is found only by a query of `#`.
-        const found =
-          formula === null && shown !== null && isFilledText(shown)
-            ? finds_filled
-            : matches(formula ?? shown ?? String(v));
-        if (found) pairs.push(r, cols[c]!);
-      }
-    }
-    return Uint32Array.from(pairs);
+    // A store without the engine, or an engine whose code for this is still loading.
+    if (this.deps.loadable) storeEngine(this.deps.loadable)?.requireCompleteQuery(sheet_id);
+    const scan = { ...opts, lookIn: look_in };
+    const pairs = scanCells(this.deps.store, this.deps.sheet(sheet_id), query, scan, true);
+    this.answered_in_javascript = true;
+    return pairs;
   }
 
   /**

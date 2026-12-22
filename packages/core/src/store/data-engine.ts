@@ -2795,17 +2795,7 @@ export class StoreDataEngine {
     return this.view.dataEdge(sheet, row, col, dRow, dCol);
   }
 
-  /** Cells that Find's `query` matches, scanned in WASM and returned row-major. */
-  searchCells(sheet: SheetId, query: string, opts: FindScanOptions = {}): CellAddress[] {
-    const flat = this.searchCellsFlat(sheet, query, opts);
-    const out: CellAddress[] = [];
-    for (let i = 0; i + 1 < flat.length; i += 2) {
-      out.push({ sheet, row: flat[i]!, col: flat[i + 1]! });
-    }
-    return out;
-  }
-
-  /** Flat row-major `[row, col, ...]` pairs for internal consumers that must not allocate cells. */
+  /** The cells that Find's `query` matches as row-major `[row, col, ...]` pairs. Needs `hasSearchCode`. */
   searchCellsFlat(sheet: SheetId, query: string, opts: FindScanOptions = {}): Uint32Array {
     this.requireCompleteQuery(sheet);
     const handle = this.sheets.handleOf(sheet);
@@ -2819,6 +2809,13 @@ export class StoreDataEngine {
       opts.wholeCell ?? false,
       opts.lookIn !== "values",
     );
+  }
+
+  /** Whether the code of `searchCells` and `findTexts…` is there; asks for it when it isn't. */
+  hasSearchCode(): boolean {
+    const is_loaded = isEngineFamilyLoaded("search");
+    if (!is_loaded) requestEngineFamily("search");
+    return is_loaded;
   }
 
   /**
