@@ -1,7 +1,6 @@
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
-use rustc_hash::FxHashSet;
 use sheetwrite_base::{Area, Axis, CellPos, Col, LineMove, LineShift, Lines, Row};
 
 use super::kept_cells::KeptCells;
@@ -413,10 +412,7 @@ fn cells_that_others_wrote_move_with_their_rows_until_the_way_back_is_new() {
     else {
         panic!("the step can be undone");
     };
-    assert_eq!(
-        others_cells[&sheet],
-        FxHashSet::from_iter([rows(5, 5), rows(6, 6)])
-    );
+    assert_eq!(others_cells.on_sheet(&sheet), [rows(5, 5), rows(6, 6)]);
     assert!(is_others_after);
 
     steps.finish(Outcome::Applied {

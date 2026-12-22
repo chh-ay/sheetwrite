@@ -4,8 +4,8 @@ use std::rc::Rc;
 
 use sheetwrite_base::number_conversion::{u32_from_usize, usize_from_u32};
 use sheetwrite_document::{
-    ActionId, AfterRefusal, Direction, NewStep, NextTry, OthersLines, Outcome, Refusal, SheetArea,
-    SheetId, StepId, StepLimits, StepPart, TakenStep,
+    ActionId, AfterRefusal, Direction, NewStep, NextTry, OthersCells, OthersLines, Outcome,
+    Refusal, SheetArea, SheetId, StepId, StepLimits, StepPart, TakenStep,
 };
 use wasm_bindgen::prelude::*;
 
@@ -290,22 +290,22 @@ impl UndoSteps {
         }
     }
 
-    /// The sheets with cells from `othersWrote`, in any order.
+    /// The sheets with cells from `othersWrote`.
     #[wasm_bindgen(js_name = othersSheets)]
     #[must_use]
     pub fn others_sheets(&self, step: u32) -> Vec<String> {
         let cells = self.0.others_cells(StepId::from_number(step));
-        let sheets = cells.into_iter().flatten();
-        sheets.map(|(sheet, _)| sheet.as_str().to_owned()).collect()
+        let sheets = cells.map(OthersCells::sheets).into_iter().flatten();
+        sheets.map(|sheet| sheet.as_str().to_owned()).collect()
     }
 
-    /// The cells from `othersWrote` on a sheet: four numbers for each area, in any
-    /// order.
+    /// The cells from `othersWrote` on a sheet: four numbers for each area, from the
+    /// top.
     #[wasm_bindgen(js_name = othersCells)]
     #[must_use]
     pub fn others_cells(&self, step: u32, sheet_id: &str) -> Vec<u32> {
         let cells = self.0.others_cells(StepId::from_number(step));
-        let areas = SheetId::new(sheet_id).and_then(|sheet| cells?.get(&sheet));
+        let areas = SheetId::new(sheet_id).and_then(|sheet| Some(cells?.on_sheet(&sheet)));
         corners_of(areas.into_iter().flatten().copied())
     }
 

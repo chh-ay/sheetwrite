@@ -6,15 +6,16 @@
 
 mod bytes;
 pub(crate) mod kept_cells;
+pub(crate) mod others_cells;
 
 use std::rc::Rc;
 
-use rustc_hash::{FxHashMap, FxHashSet};
-use sheetwrite_base::{Area, LineShift};
+use sheetwrite_base::LineShift;
 
 use crate::ids::SheetId;
 use crate::sheet_area::SheetArea;
 use kept_cells::KeptCells;
+use others_cells::OthersCells;
 
 /// The person's own action, held outside of this crate under this number.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -134,10 +135,6 @@ enum StepState {
     /// Someone else moved the cells that it moved, so nothing can apply it.
     GivenUp,
 }
-
-/// Where others wrote, by sheet. Someone may write the same cells for hours, so
-/// each area is in it once.
-pub type OthersCells = FxHashMap<SheetId, FxHashSet<Area>>;
 
 #[derive(Debug)]
 struct Step {
@@ -307,7 +304,7 @@ impl UndoSteps {
             work: new,
             state: StepState::CanApply { refusal: None },
             is_shortened: false,
-            others_cells: FxHashMap::default(),
+            others_cells: OthersCells::default(),
             is_others_after: false,
         });
     }
@@ -443,7 +440,7 @@ impl UndoSteps {
         let is_empty = done.as_ref().is_some_and(Vec::is_empty);
         let new_way_back = if is_empty { Some(Vec::new()) } else { way_back };
         if new_way_back.is_some() {
-            step.others_cells = FxHashMap::default();
+            step.others_cells = OthersCells::default();
             step.is_others_after = false;
         }
 
@@ -568,21 +565,15 @@ impl UndoSteps {
     pub fn others_wrote(&mut self, id: StepId, areas: impl IntoIterator<Item = SheetArea>) {
         if let Some(step) = self.step_mut(id) {
             for SheetArea { sheet_id, area } in areas {
-                step.others_cells.entry(sheet_id).or_default().insert(area);
+                step.others_cells.add(sheet_id, area);
             }
         }
     }
 
     /// Moves the cells that others wrote, as [`Self::others_wrote`] got them.
     pub fn move_others_cells(&mut self, id: StepId, lines: &OthersLines) {
-        let step = self.step_mut(id);
-        let Some(areas) = step.and_then(|own| own.others_cells.get_mut(&lines.sheet)) else {
-            return;
-        };
-
-        for edit in &lines.edits {
-            let parts = areas.iter().flat_map(|area| edit.split(*area));
-            *areas = parts.map(|(_, after)| after).collect();
+        if let Some(step) = self.step_mut(id) {
+            step.others_cells.follow_lines(lines);
         }
     }
 
