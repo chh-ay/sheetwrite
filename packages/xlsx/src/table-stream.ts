@@ -8,7 +8,13 @@ import type {
 } from "@sheetwrite/core";
 
 import { assertResource, checkAbort, type XlsxCodecContext } from "./resources.js";
-import { joined, streamWorkbook, type AbsoluteCell, type WorkbookWriteHook } from "./writer.js";
+import {
+  checkedSnapshot,
+  joined,
+  streamWorkbook,
+  type AbsoluteCell,
+  type WorkbookWriteHook,
+} from "./writer.js";
 
 const WINDOW_CELLS = 64 * 1024;
 const WINDOW_ROWS = 4096;
@@ -212,7 +218,9 @@ export async function* streamTable(
   context: XlsxCodecContext,
 ): AsyncGenerator<Uint8Array> {
   const source = table_source(workbook, store, context);
-  if (source) yield* streamWorkbook(source.snapshot, context, () => source.hook, {}, undefined);
+  if (!source) return;
+  const snapshot = checkedSnapshot(source.snapshot, context);
+  yield* streamWorkbook(snapshot, context, () => source.hook, {}, undefined);
 }
 
 export async function writeTable(...input: Parameters<typeof streamTable>): Promise<Uint8Array> {

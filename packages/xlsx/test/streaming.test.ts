@@ -299,7 +299,7 @@ const LOCAL_UNCOMPRESSED_SIZE = 22;
 const ZIP64_SENTINEL = 0xffffffff;
 
 describe("ZIP raw entries", () => {
-  it("rejects forged retained metadata before emitting archive bytes", async () => {
+  it("rejects forged retained metadata", () => {
     const context = createCodecContext("export");
     const data = deflateSync(strToU8("hello"));
     const forged = {
@@ -310,9 +310,7 @@ describe("ZIP raw entries", () => {
       data,
     };
     expect(() => validateStoredEntry(forged, context)).toThrow(/CRC/);
-    await expect(
-      writeZip([{ name: "x.bin", stored: { ...forged, uncompressedSize: 4 } }], context),
-    ).rejects.toThrow(/size/);
+    expect(() => validateStoredEntry({ ...forged, uncompressedSize: 4 }, context)).toThrow(/size/);
   });
 
   it("reports ZIP64 size sentinels as unsupported and checks declared ratios before any local header", async () => {

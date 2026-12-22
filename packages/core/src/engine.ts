@@ -295,12 +295,37 @@ export function isEngineFamilyLoaded(name: EngineFamily): boolean {
  */
 export function requestEngineFamilies(): void {
   if (!engine_instance) return;
-  families.loadPending().catch(report_family_failure);
+  watch_family_load(families.loadPending());
 }
 
 /** Starts loading `name` without waiting, as {@link requestEngineFamilies} does. */
 export function requestEngineFamily(name: EngineFamily): void {
-  families.load([name]).catch(report_family_failure);
+  watch_family_load(families.load([name]));
+}
+
+const family_loads = new Set<Promise<unknown>>();
+
+function watch_family_load(load: Promise<unknown>): void {
+  family_loads.add(load);
+  load.catch(report_family_failure).finally(() => family_loads.delete(load));
+}
+
+/**
+ * Resolves when no formula waits for a family any more, or when a family failed to load. A formula
+ * that recalculates with a new family can ask for the next one.
+ */
+export async function requestedFamiliesLoaded(): Promise<void> {
+  try {
+    let arrived: number;
+    do {
+      const under_way = [...family_loads];
+      await Promise.all(under_way);
+      for (const load of under_way) family_loads.delete(load);
+      arrived = await families.loadPending();
+    } while (arrived !== 0 || family_loads.size > 0);
+  } catch (error) {
+    report_family_failure(error);
+  }
 }
 
 function report_family_failure(error: unknown): void {

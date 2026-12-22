@@ -1,6 +1,6 @@
 import { resolveChartView } from "./charts-live.js";
 import { isDashboard } from "./dashboard.js";
-import { hasCause, loadEngineFamilies } from "./engine.js";
+import { hasCause, loadEngineFamilies, requestedFamiliesLoaded } from "./engine.js";
 import { errorMessage } from "./error-text.js";
 import { normalizeSheetwriteError, SheetwriteError } from "./errors.js";
 import { readableBytes } from "./export-stream.js";
@@ -471,6 +471,8 @@ async function unchanged_workbook_bytes(
 ): Promise<Uint8Array> {
   for (let restarts = 0; ; restarts++) {
     // Checked before the snapshot is built, which is the largest step on this side.
+    options?.signal?.throwIfAborted();
+    await requestedFamiliesLoaded();
     options?.signal?.throwIfAborted();
     const source = workbook_snapshot_of(input);
     const { store } = source;

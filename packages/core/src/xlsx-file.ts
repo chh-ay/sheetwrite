@@ -7,6 +7,7 @@ import {
   engineGeneration,
   holdEngine,
   loadEngineFamilies,
+  requestedFamiliesLoaded,
 } from "./engine.js";
 import type { SheetwriteStore } from "./store.js";
 import type { StoreDataEngine } from "./store/data-engine.js";
@@ -106,9 +107,11 @@ export async function storeOfSnapshot(snapshot: WorkbookSnapshot): Promise<Sheet
   const { SheetwriteStore } = await import("./store.js");
   // What the workbook keeps of the file it came from isn't about its cells.
   const { xlsxSource: _source, ...workbook } = snapshot.workbook;
-  return buildOnLentEngine(availableEngine(), () =>
+  const store = buildOnLentEngine(availableEngine(), () =>
     SheetwriteStore.fromSnapshot({ ...snapshot, workbook }, { storage: "paged" }),
   );
+  await requestedFamiliesLoaded();
+  return store;
 }
 
 /** Gives a formula's text another form, or `undefined` to leave it. */

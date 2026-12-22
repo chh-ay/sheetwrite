@@ -9,7 +9,12 @@ import { borrowEngine, storeOfSnapshot } from "@sheetwrite/core/codec";
 import { admitPreserved, keptDataModelFresh, preparePreserved } from "./preservation.js";
 import { readCheckedWorkbook, readWorkbook } from "./reader.js";
 import { createCodecContext, type XlsxCodecContext, xlsxFailure } from "./resources.js";
-import { joined, streamWorkbook, type WorkbookWriteHookResolver } from "./writer.js";
+import {
+  checkedSnapshot,
+  joined,
+  streamWorkbook,
+  type WorkbookWriteHookResolver,
+} from "./writer.js";
 
 /**
  * Whether the workbook has a data model to write: relationships, measures,
@@ -74,7 +79,7 @@ async function with_engine<T>(import_workbook: () => Promise<T>): Promise<T> {
 }
 
 async function* workbook_bytes(
-  snapshot: WorkbookSnapshot,
+  input: WorkbookSnapshot,
   options: XlsxWorkbookOptions | undefined,
   export_context: XlsxWorkbookExportContext = {},
 ): AsyncGenerator<Uint8Array> {
@@ -82,6 +87,7 @@ async function* workbook_bytes(
   let copy: Awaited<ReturnType<typeof storeOfSnapshot>> | undefined;
   try {
     const context = createCodecContext("export", options);
+    const snapshot = checkedSnapshot(input, context);
     const hook = await write_hook(snapshot, context, export_context.sourceTracked === true);
     copy = export_context.store ? undefined : await storeOfSnapshot(snapshot);
     const store = export_context.store ?? copy;

@@ -73,6 +73,8 @@ const COMMENTS_CONTENT = "application/vnd.openxmlformats-officedocument.spreadsh
 const VML_CONTENT = "application/vnd.openxmlformats-officedocument.vmlDrawing";
 const TABLE_CONTENT = "application/vnd.openxmlformats-officedocument.spreadsheetml.table+xml";
 const META_CHUNK = 30_000;
+/** The most bytes that a stream gives at once. */
+const CHUNK_BYTES = 64 * 1024;
 /** Cells of a sheet without a store that go to the engine at once. */
 const PLAIN_GROUP_CELLS = 4096;
 
@@ -535,7 +537,11 @@ class PartList {
   }
 }
 
-function checked_snapshot(snapshot: WorkbookSnapshot, context: XlsxCodecContext): WorkbookSnapshot {
+/** `snapshot` after every check and repair, before anything reads its cells. */
+export function checkedSnapshot(
+  snapshot: WorkbookSnapshot,
+  context: XlsxCodecContext,
+): WorkbookSnapshot {
   preflight_snapshot(snapshot, context);
   if (snapshot.sheets.length === 0)
     throw new RangeError("Sheetwrite: XLSX export requires at least one sheet");
@@ -811,17 +817,16 @@ function* plain_groups(
 }
 
 /**
- * The bytes of the file, made while they are read. `store` has the cells of `input`; it isn't
- * needed when a hook gives the rows.
+ * The bytes of the file, made while they are read. `snapshot` comes from `checkedSnapshot`, and
+ * `store` has its cells; it isn't needed when a hook gives the rows.
  */
 export async function* streamWorkbook(
-  input: WorkbookSnapshot,
+  snapshot: WorkbookSnapshot,
   context: XlsxCodecContext,
   resolve_hook: WorkbookWriteHookResolver | undefined,
   content: XlsxWorkbookExportContext,
   store: Store | undefined,
 ): AsyncGenerator<Uint8Array> {
-  const snapshot = checked_snapshot(input, context);
   const [formulas, write_charts] = await Promise.all([
     exportWorkbookFormulas(snapshot),
     load_chart_writer(snapshot, content),
@@ -834,23 +839,24 @@ export async function* streamWorkbook(
 
   const file = await XlsxFile.open(store, has_macros);
   let size = 0;
-  const taken = (): Uint8Array => {
+  function* taken(): Generator<Uint8Array> {
     const bytes = file.take();
     size += bytes.length;
     assertResource(context, "maxOutputBytes", size);
-    return bytes;
-  };
+    for (let start = 0; start < bytes.length; start += CHUNK_BYTES) {
+      yield bytes.subarray(start, start + CHUNK_BYTES);
+    }
+  }
   try {
     const turns = new PageTurns();
     for (const _ of write_workbook(file, snapshot, file_context, write_charts, hook, content)) {
-      if (!turns.isOver) continue;
-      const bytes = taken();
-      if (bytes.length > 0) yield bytes;
-      await turns.pause();
       checkAbort(context);
+      if (!turns.isOver) continue;
+      yield* taken();
+      await turns.pause();
       file.assertUnchanged();
     }
-    yield taken();
+    yield* taken();
   } finally {
     file.dispose();
   }
