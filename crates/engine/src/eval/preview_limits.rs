@@ -9,7 +9,6 @@ use std::cell::Cell;
 
 use crate::sheet::SheetData;
 use crate::types::{FormulaError, LITERAL_KIND_BITS};
-#[cfg(feature = "analysis")]
 use crate::types::{KIND_EMPTY, KIND_NUMBER};
 
 /// Cells a preview reads through typed scans of kind and payload arrays.
@@ -132,7 +131,6 @@ pub(super) enum RangeRead {
     /// spill cells are evaluated one by one.
     Typed,
     /// Only number literals and empty cells bypass per-cell evaluation.
-    #[cfg(feature = "analysis")]
     Numbers,
     /// Every cell is read one by one.
     Cells,
@@ -183,7 +181,6 @@ fn charge_range(
             .iter()
             .filter(|&&kind| match read {
                 RangeRead::Typed => kind & !LITERAL_KIND_BITS != 0,
-                #[cfg(feature = "analysis")]
                 RangeRead::Numbers => !matches!(kind, KIND_EMPTY | KIND_NUMBER),
                 RangeRead::Cells => true,
             })
@@ -214,13 +211,6 @@ pub(super) fn array(cells: usize) -> Result<(), FormulaError> {
 }
 
 /// Charges `steps` LAMBDA calls.
-#[cfg_attr(
-    not(feature = "analysis"),
-    expect(
-        dead_code,
-        reason = "only the full engine's LAMBDA helpers charge calls"
-    )
-)]
 #[inline]
 pub(super) fn work(steps: usize) -> Result<(), FormulaError> {
     if active() {

@@ -651,9 +651,7 @@ impl LegacyWalk<'_, '_> {
             return self.primary(first, last, inner);
         }
         // An intersection such as `A1:C3 B2:D4`, of references only.
-        if matches!(inner, Position::Value | Position::InnerValue)
-            && self.reads_many(first, last)
-        {
+        if matches!(inner, Position::Value | Position::InnerValue) && self.reads_many(first, last) {
             self.record(first, last, true);
         }
         Some(())
@@ -1719,7 +1717,6 @@ mod tests {
         });
     }
 
-    #[cfg(feature = "analysis")]
     #[test]
     fn filterxml_where_arrays_are_taken_is_saved_as_a_dynamic_array() {
         let xlsx = "=TYPE(_xlfn.FILTERXML(\"<r><a>1</a><a>2</a></r>\",\"//a\"))";

@@ -226,12 +226,8 @@ const LATE_CRITERION: &str = "=SUMIFS(Data!B1:B3,\
     Data!A1:A3,\">0\",Data!A1:A3,\">0\",Data!A1:A3,\">0\",\
     Data!A1:A3,{1,3})";
 
-/// The full engine's functions under the same rule; each family declares
-/// which of its arguments take one value. Microsoft Support, "TEXTBEFORE
-/// function": an array of delimiters means any of them, so that argument is
-/// not lifted (documented). Every other row applies the same rule and is not
-/// yet checked in Excel.
-#[cfg(feature = "analysis")]
+/// TEXTBEFORE's delimiters aren't lifted: Microsoft documents an array there
+/// as "any of them". The other rows are not yet checked in Excel.
 const LIFTED_ANALYSIS_FUNCTION_RESULTS: &[SpillCase<'static>] = &[
     ("=TEXTBEFORE(\"a-b;c\",{\"-\",\";\"})", 1, &["a", ""]),
     // Unverified: the rule above, for functions Microsoft doesn't show.
@@ -273,7 +269,6 @@ const LIFTED_ANALYSIS_FUNCTION_RESULTS: &[SpillCase<'static>] = &[
 #[test]
 fn functions_that_take_one_value_run_once_for_each_element() {
     assert_spills(LIFTED_FUNCTION_RESULTS);
-    #[cfg(feature = "analysis")]
     assert_spills(LIFTED_ANALYSIS_FUNCTION_RESULTS);
 }
 
@@ -301,8 +296,6 @@ const TOOLPAK_FUNCTION_RESULTS: &[SpillCase<'static>] = &[
     ("=NETWORKDAYS(Data!A1:A2,10)", 1, &["#VALUE!", ""]),
 ];
 
-/// The full engine's Analysis ToolPak functions under the same rule.
-#[cfg(feature = "analysis")]
 const TOOLPAK_ANALYSIS_FUNCTION_RESULTS: &[SpillCase<'static>] = &[
     ("=IMABS(Data!A1:A2)", 1, &["#VALUE!", ""]),
     ("=IMABS({3;4})", 1, &["3", "4"]),
@@ -338,7 +331,6 @@ const TOOLPAK_ANALYSIS_FUNCTION_RESULTS: &[SpillCase<'static>] = &[
 #[test]
 fn toolpak_functions_refuse_a_range_and_lift_an_array() {
     assert_spills(TOOLPAK_FUNCTION_RESULTS);
-    #[cfg(feature = "analysis")]
     assert_spills(TOOLPAK_ANALYSIS_FUNCTION_RESULTS);
 }
 

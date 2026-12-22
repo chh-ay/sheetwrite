@@ -23,7 +23,7 @@ family_functions! {
 /// reads too.
 #[expect(
     clippy::wildcard_enum_match_arm,
-    reason = "Ast has variants that exist only with the analysis feature, so a full list differs between builds; every other node is checked through its children"
+    reason = "every other node is checked through its children"
 )]
 pub(crate) fn ast_calls_pivot_data(ast: &Ast, names: NameScope<'_>) -> bool {
     match ast {

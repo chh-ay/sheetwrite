@@ -4,7 +4,6 @@
 use crate::calc::{Ast, Func};
 use crate::types::{FormulaError, FormulaResult};
 
-#[cfg(feature = "analysis")]
 use super::analysis;
 use super::{LET_BINDING_LIMIT, LET_EXPANDED_NODE_LIMIT};
 
@@ -86,9 +85,10 @@ fn used_let_name(ast: &Ast) -> Option<&str> {
         | Ast::Pos(..)
         | Ast::Percent(..)
         | Ast::LetSlot { .. }
-        | Ast::Array { .. } => None,
-        #[cfg(feature = "analysis")]
-        Ast::Parameter { .. } | Ast::Lambda(_) | Ast::RegexPattern(_) => None,
+        | Ast::Array { .. }
+        | Ast::Parameter { .. }
+        | Ast::Lambda(_)
+        | Ast::RegexPattern(_) => None,
     }
 }
 
@@ -114,7 +114,7 @@ impl<'a> LetExpansion<'a> {
 
     #[expect(
         clippy::wildcard_enum_match_arm,
-        reason = "two Ast variants exist only with the analysis feature, so a full list differs by build; every node other than a name rejects the LET"
+        reason = "every node other than a name rejects the LET"
     )]
     fn expand_args(&mut self, arguments: &'a [Ast], lambdas: u16) -> Result<Ast, FormulaError> {
         if arguments.len() < 3
@@ -191,7 +191,6 @@ impl<'a> LetExpansion<'a> {
             });
         }
         self.count_node()?;
-        #[cfg(feature = "analysis")]
         if let Ast::UnknownFunc(call) = ast {
             if let Some(binding) = self.binding(&call.name) {
                 return self.expand_bound_call(binding, &call.args, lambdas);
@@ -202,7 +201,6 @@ impl<'a> LetExpansion<'a> {
 
     /// A call of a LET-bound LAMBDA by its name, as a call of the expanded
     /// LAMBDA with the expanded arguments.
-    #[cfg(feature = "analysis")]
     fn expand_bound_call(
         &mut self,
         binding: LetBinding<'a>,
@@ -228,11 +226,14 @@ impl<'a> LetExpansion<'a> {
             .collect()
     }
 
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "every other node has no children to expand"
+    )]
     fn expand_children(&mut self, ast: &'a Ast, lambdas: u16) -> Result<Ast, FormulaError> {
         Ok(match ast {
             // The body sits one LAMBDA deeper; the expansion is this tree's own
             // definition.
-            #[cfg(feature = "analysis")]
             Ast::Lambda(definition) => {
                 let body = self.expand_node(&definition.body, lambdas + 1)?;
                 Ast::Lambda(std::rc::Rc::new(crate::calc::LambdaDefinition {
@@ -268,7 +269,6 @@ impl<'a> LetExpansion<'a> {
 
 /// Makes the parameter uses in `ast` that reach outside it reach `by`
 /// LAMBDAs further out, for a copy placed under `by` more LAMBDAs.
-#[cfg(feature = "analysis")]
 fn shift_parameters(ast: &mut Ast, by: u16) {
     fn shift(ast: &mut Ast, by: u16, inside: u16) {
         match ast {
@@ -316,6 +316,3 @@ fn shift_parameters(ast: &mut Ast, by: u16) {
         shift(ast, by, 0);
     }
 }
-
-#[cfg(not(feature = "analysis"))]
-const fn shift_parameters(_ast: &mut Ast, _by: u16) {}
