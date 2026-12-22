@@ -48,6 +48,7 @@ pub(crate) fn convert_typed(
             .or_else(|| {
                 read_entry(text, conventions)
                     .filter(|entry| !entry.format.is_date() && !entry.format.is_time())
+                    .filter(|_| groups_by_thousands(text, conventions))
                     .map(FieldValue::Entry)
             }),
         ColumnType::Date => typed_date(text, conventions).map(FieldValue::Entry),
@@ -166,7 +167,7 @@ fn safe(text: &str, conventions: &Conventions) -> FieldValue {
         }
         Shape::Identifier => FieldValue::Text,
         Shape::Other => read_entry(text, conventions)
-            .filter(|entry| is_unmistakable(trimmed, entry.format))
+            .filter(|entry| is_unmistakable(trimmed, entry.format, conventions))
             .map_or(FieldValue::Text, FieldValue::Entry),
     }
 }
@@ -282,8 +283,24 @@ fn exact_number(text: &str, conventions: &Conventions) -> Option<Entry> {
     })
 }
 
+/// Excel reads `3,14159` as 314159, but it is a decimal of another locale.
+fn groups_by_thousands(text: &str, conventions: &Conventions) -> bool {
+    let Some(number) = conventions.us_number(text) else {
+        return true;
+    };
+    let whole = number.split('.').next().unwrap_or_default();
+    let Some((first, others)) = whole.split_once(',') else {
+        return true;
+    };
+    let digits = |group: &str| group.bytes().take_while(u8::is_ascii_digit).count();
+    let first = first.trim_start_matches(|sign: char| !sign.is_ascii_digit());
+    (1..=3).contains(&digits(first))
+        && !first.starts_with('0')
+        && others.split(',').all(|group| digits(group) == 3)
+}
+
 /// `1/2` and `Jan-26` have no year, `4:3` is a ratio, `(5)` a list number.
-fn is_unmistakable(text: &str, format: EntryFormat) -> bool {
+fn is_unmistakable(text: &str, format: EntryFormat, conventions: &Conventions) -> bool {
     match format {
         EntryFormat::General
         | EntryFormat::Scientific
@@ -300,7 +317,9 @@ fn is_unmistakable(text: &str, format: EntryFormat) -> bool {
         | EntryFormat::EuroBefore
         | EntryFormat::EuroBeforeDecimals
         | EntryFormat::EuroAfter
-        | EntryFormat::EuroAfterDecimals => !text.starts_with('+'),
+        | EntryFormat::EuroAfterDecimals => {
+            !text.starts_with('+') && groups_by_thousands(text, conventions)
+        }
         EntryFormat::ShortDate | EntryFormat::ShortDateTime | EntryFormat::DayMonthYear => {
             longest_digit_run(text) == YEAR_DIGITS
         }

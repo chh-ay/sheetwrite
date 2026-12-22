@@ -10,6 +10,8 @@ private = { ignore = true }
 
 [bans]
 wildcards = "deny"
+# Our own crates are unpublished and always built together.
+allow-wildcard-paths = true
 
 [sources]
 unknown-registry = "deny"

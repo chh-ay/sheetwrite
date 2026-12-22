@@ -61,14 +61,14 @@ A preview cancels the stream it reads. Open a new one for the import.
 
 ## What fields become
 
-By default, numbers, dates with a year, times, percentages, amounts, `TRUE` and `FALSE` are converted. Text that may be an identifier stays exact: `00123`, 16 digits or more, `2E3`, `MARCH1`. When a column starts with identifiers, all of it stays text.
+By default, numbers, dates with a year, times, percentages, amounts, `TRUE` and `FALSE` are converted. Text that may be an identifier stays exact: `00123`, 16 digits or more, `2E3`, `MARCH1`. When a column starts with identifiers, all of it stays text. A number whose separators don't fit the `locale` stays text too: `3,14159` in `en-US` is not 314159.
 
 | Option | Effect |
 | --- | --- |
 | `convert: "excel"` | Reads every field as Excel does when it opens the file: `00123` becomes 123, and text that starts with `=` becomes a formula. |
 | `convert: "text"` | Keeps every field as text. |
 | `columns: ["text", "number", "date", "boolean", "auto", "skip"]` | Sets the type of each column by position. A field that doesn't fit stays text and is reported. |
-| `locale: "de-DE"` | Reads `1.234,5` and `31.12.2024` as that locale writes them. The default is `en-US`. |
+| `locale: "de-DE"` | Reads `1.234,5` and `31.12.2024` as that locale writes them. The default is `en-US`. Month names are read in English, and formulas as `=SUM(1.5,2)`, in every locale. |
 | `quotedText: "text"` | Keeps every quoted field as text, also `"1,234.50"`, whose comma needs the quotes. |
 | `quotedText: "convert"` | Ignores quotes, as Excel does. `convert: "excel"` implies it. |
 

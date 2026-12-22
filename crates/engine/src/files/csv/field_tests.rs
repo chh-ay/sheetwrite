@@ -72,6 +72,10 @@ fn safe_keeps_text_that_excel_damages() {
         "1E400",
         "2024-01-02T03:04:05Z",
         "192.168.0.1",
+        "3,14159",
+        "0,333",
+        "1234,567",
+        "$3,14159",
         "",
         " ",
         "-",
@@ -141,6 +145,12 @@ fn a_column_type_takes_every_form_of_its_type() {
         ("1/2/2024", ColumnType::Number, None),
         ("n/a", ColumnType::Number, None),
         (
+            "1,234",
+            ColumnType::Number,
+            Some(number(1234.0, EntryFormat::Grouped)),
+        ),
+        ("3,14159", ColumnType::Number, None),
+        (
             "2024-01-02T12:00:00",
             ColumnType::Date,
             Some(number(45_293.5, EntryFormat::ShortDateTime)),
@@ -161,5 +171,12 @@ fn a_column_type_takes_every_form_of_its_type() {
 fn a_locale_decides_the_decimal_sign() {
     let value = convert("1234,5", Convert::Safe, &german());
     assert_eq!(value, number(1234.5, EntryFormat::General));
-    assert_eq!(convert("1.5", Convert::Safe, &german()), FieldValue::Text);
+    assert_eq!(
+        convert("1.234,5", Convert::Safe, &german()),
+        number(1234.5, EntryFormat::GroupedDecimals)
+    );
+    for text in ["1.5", "3.14159"] {
+        let value = convert(text, Convert::Safe, &german());
+        assert_eq!(value, FieldValue::Text, "{text:?}");
+    }
 }
