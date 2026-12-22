@@ -612,17 +612,9 @@ impl CellStore {
             Ast::Func(Func::TrimRange, arguments, _) => {
                 self.eval_trim_range(arguments, sheet, pass, depth + 1)
             }
-            // An array argument lifts SEQUENCE like any function that takes
-            // values; see `eval/lift.rs`.
-            Ast::Func(Func::Sequence, arguments, _)
-                if !super::lift::lifts(
-                    Func::Sequence,
-                    arguments,
-                    pass.shapes(self.name_scope(sheet)),
-                ) =>
-            {
-                self.eval_sequence(arguments, sheet, pass, depth + 1)
-            }
+            Ast::Func(Func::Sequence, arguments, _) => self
+                .eval_lifted_family(ast, sheet, pass, depth + 1)
+                .unwrap_or_else(|| self.eval_sequence(arguments, sheet, pass, depth + 1)),
             // Out of line; `eval_branches_family` says why.
             Ast::Func(
                 Func::If | Func::IfError | Func::IfNa | Func::Ifs | Func::Switch | Func::Choose,
@@ -757,10 +749,10 @@ impl CellStore {
                 return Err(FormulaError::Loading);
             }
             Ast::Func(func @ Func::Analysis(id), arguments, _) => {
-                let shapes = pass.shapes(self.name_scope(formula_sheet));
-                if super::lift::lifts(*func, arguments, shapes) {
-                    return self.lifted_shape(*func, arguments, formula_sheet, pass);
+                if let Some(shape) = self.lifted_shape(*func, arguments, formula_sheet, pass) {
+                    return shape;
                 }
+                let shapes = pass.shapes(self.name_scope(formula_sheet));
                 let Some(hooks) = super::analysis::array_hooks(*id, arguments, shapes) else {
                     return Err(FormulaError::Value);
                 };
@@ -835,14 +827,10 @@ impl CellStore {
                     cells: source.cells,
                 });
             }
-            Ast::Func(Func::Sequence, arguments, _)
-                if !super::lift::lifts(
-                    Func::Sequence,
-                    arguments,
-                    pass.shapes(self.name_scope(formula_sheet)),
-                ) =>
-            {
-                return sequence_shape(arguments)
+            Ast::Func(Func::Sequence, arguments, _) => {
+                return self
+                    .lifted_shape(Func::Sequence, arguments, formula_sheet, pass)
+                    .unwrap_or_else(|| sequence_shape(arguments));
             }
             Ast::Func(
                 Func::If | Func::IfError | Func::IfNa | Func::Ifs | Func::Switch | Func::Choose,
@@ -880,14 +868,10 @@ impl CellStore {
                 };
                 return ArrayShape::of(output_rows, output_cols);
             }
-            Ast::Func(func, arguments, _)
-                if super::lift::lifts(
-                    *func,
-                    arguments,
-                    pass.shapes(self.name_scope(formula_sheet)),
-                ) =>
-            {
-                return self.lifted_shape(*func, arguments, formula_sheet, pass);
+            Ast::Func(func, arguments, _) => {
+                if let Some(shape) = self.lifted_shape(*func, arguments, formula_sheet, pass) {
+                    return shape;
+                }
             }
             _ => {}
         }
@@ -1320,7 +1304,7 @@ impl CellStore {
         Ok(mode as u8)
     }
 
-    fn eval_sequence(
+    pub(super) fn eval_sequence(
         &self,
         arguments: &[Ast],
         sheet: SheetHandle,
