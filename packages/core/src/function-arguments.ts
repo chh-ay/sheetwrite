@@ -2,6 +2,7 @@
 // its arguments and put together again. No DOM, so it is tested on its own.
 
 import { argumentOf, callArguments, callParts, type FormulaToken } from "./formula-analysis.js";
+import { numberedBefore } from "./functions/signature.js";
 import type { FormulaArgumentMetadata, FormulaFunctionMetadata } from "./functions/types.js";
 
 /** Arguments Excel allows in one call. */
@@ -70,14 +71,27 @@ export function callText({ before, args, after }: EditedCall): string {
   return `${before}${args.join(",")}${after}`;
 }
 
-/** Where argument `index` stands in the formula, without the spaces around it. */
-export function argumentSpan(call: EditedCall, index: number): { from: number; to: number } {
+/** Where an argument stands in the formula, and the commas it needs first when the call lacks it. */
+export interface ArgumentSpan {
+  readonly from: number;
+  readonly to: number;
+  readonly commas: string;
+}
+
+/** Where argument `index` stands in the formula, without the spaces around it; behind the last one when the call lacks it. */
+export function argumentSpan(call: EditedCall, index: number): ArgumentSpan {
+  const lacking = index - call.args.length + 1;
+  if (lacking > 0) {
+    const end = call.before.length + call.args.join(",").length;
+    return { from: end, to: end, commas: ",".repeat(lacking) };
+  }
+
   let start = call.before.length;
   for (const argument of call.args.slice(0, index)) start += argument.length + 1;
 
   const raw = call.args[index] ?? "";
   const from = start + (raw.length - raw.trimStart().length);
-  return { from, to: from + raw.trim().length };
+  return { from, to: from + raw.trim().length, commas: "" };
 }
 
 /**
@@ -104,6 +118,11 @@ function repeated_names({ name, paired }: FormulaArgumentMetadata): string[] {
   return paired === true ? name.split(", ") : [name];
 }
 
+/** `text` with no-break spaces that keep `0 = exact` and `* and ?` from splitting at a line's end. */
+function unbroken(text: string | undefined): string | undefined {
+  return text?.replaceAll(" = ", "\u00A0=\u00A0").replaceAll(/ (?=[*?])/g, "\u00A0");
+}
+
 /**
  * What argument `index` of a call of `fn` is. After an argument that repeats,
  * the same place can hold the function's last one, such as the calculation of
@@ -115,21 +134,23 @@ export function argumentMeanings(fn: FormulaFunctionMetadata, index: number): Ar
 
   const repeating = fn.arguments.findIndex((argument) => argument.repeating === true);
   if (repeating < 0 || index < repeating) {
-    return [{ name: metadata.name, description: metadata.description }];
+    return [{ name: metadata.name, description: unbroken(metadata.description) }];
   }
 
   const names = repeated_names(metadata);
   const at = index - repeating;
   const part = at % names.length;
+  const name = names[part] ?? metadata.name;
+  const number = numberedBefore(fn, metadata) + Math.floor(at / names.length) + 1;
   const meaning = {
-    name: `${names[part] ?? metadata.name}${Math.floor(at / names.length) + 1}`,
-    description: part === 0 ? metadata.description : metadata.pairDescription,
+    name: `${name}${number}`,
+    description: unbroken(part === 0 ? metadata.description : metadata.pairDescription),
   };
 
   const last = fn.arguments[repeating + 1];
   const can_be_last = part === 0 && (at > 0 || metadata.optional === true);
   if (last === undefined || !can_be_last) return [meaning];
-  return [meaning, { name: last.name, description: last.description }];
+  return [meaning, { name: last.name, description: unbroken(last.description) }];
 }
 
 /**

@@ -250,7 +250,7 @@ test("leaving either step of Insert Function takes back only what it wrote @fixt
   await expect_ready(page, "first", "=1+2+TODAY()");
 });
 
-test("an argument that was only visited is not stored, also by the bar's Enter @fixture @portability", async ({
+test("a visited argument writes no comma until a picked cell fills it @fixture @portability", async ({
   page,
 }) => {
   await open_at_a1(page);
@@ -259,8 +259,14 @@ test("an argument that was only visited is not stored, also by the bar's Enter @
   await page.keyboard.press("Shift+F3");
   const panel = page.getByRole("complementary", { name: "Function Arguments" });
   await panel.getByRole("textbox").nth(2).focus();
-  await expect(page.locator(".sheetwrite-shell-formula")).toHaveValue("=IF(1=2,5,)");
+  const bar = page.locator(".sheetwrite-shell-formula");
+  await expect(bar).toHaveValue("=IF(1=2,5)");
 
+  await drag_over_a1_a2(page);
+  await expect(bar).toHaveValue("=IF(1=2,5,A1:A2)");
+
+  await panel.getByRole("textbox").nth(2).fill("");
+  await expect(bar).toHaveValue("=IF(1=2,5)");
   await page.getByRole("button", { name: "Enter" }).click();
   await expect(panel).toBeHidden();
   await expect_ready(page, "first", "=IF(1=2,5)");

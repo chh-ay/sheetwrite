@@ -71,6 +71,13 @@ describe("one call of a formula", () => {
     expect(callText(call).slice(from, to)).toBe("B2");
   });
 
+  it("points behind the last argument for one the call lacks, with the commas a picked cell needs", () => {
+    const call = call_in("=VLOOKUP(A1)", "VLOOKUP");
+
+    expect(argumentSpan(call, 3)).toEqual({ from: 11, to: 11, commas: ",,," });
+    expect(argumentSpan(call, 0)).toEqual({ from: 9, to: 11, commas: "" });
+  });
+
   it.each([
     ["=SUM(", "=SUM()"],
     ["=IF(1,SUM(A1", "=IF(1,SUM(A1))"],
@@ -90,6 +97,24 @@ describe("the fields of a call", () => {
     expect(names(sum, 1)).toEqual(["number1!", "number2"]);
     expect(names(sum, 3)).toEqual(["number1!", "number2", "number3", "number4"]);
     expect(names(sum, 255)).toHaveLength(255);
+  });
+
+  it("goes on numbering after arguments the function names one by one", () => {
+    const aggregate = function_with(
+      { name: "ref1" },
+      { name: "ref2", optional: true },
+      { name: "ref", repeating: true, optional: true },
+    );
+
+    expect(names(aggregate, 3)).toEqual(["ref1!", "ref2", "ref3", "ref4"]);
+  });
+
+  it("keeps a value and its meaning on one line", () => {
+    const lookup = function_with({ name: "mode", description: "0 = exact, 2 = with * and ?." });
+
+    expect(argumentMeanings(lookup, 0)[0]?.description).toBe(
+      "0\u00A0=\u00A0exact, 2\u00A0=\u00A0with\u00A0* and\u00A0?.",
+    );
   });
 
   it("explains each part of a pair, and the last argument where it can end the call", () => {

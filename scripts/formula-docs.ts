@@ -229,7 +229,8 @@ function snake_case(name: string): string {
  * [range_lookup])`. A repeating argument takes the name of its first
  * occurrence without the number (`number1` is `number`), a repeating pair
  * both names (`criteria_range, criteria`), and an argument after the
- * repeating one the name at the same place from the end of the line.
+ * repeating one the name at the same place from the end of the line. One the
+ * line only hints at with an ellipsis goes on with the name before it.
  */
 function excel_argument_names(args: readonly FormulaArgument[], syntax: string): string[] {
   const parts = syntax_arguments(
@@ -244,7 +245,7 @@ function excel_argument_names(args: readonly FormulaArgument[], syntax: string):
   return args.map((argument, index) => {
     if (repeating < 0 || index < repeating) return single(parts[index], argument);
     if (index > repeating) return single(parts[parts.length - (args.length - index)], argument);
-    if (argument.repeat !== "paired") return single(parts[index], argument, true);
+    if (argument.repeat !== "paired") return single(parts[index] ?? parts.at(-1), argument, true);
 
     const part = parts[index] ?? "";
     const pair = part.includes(",")
