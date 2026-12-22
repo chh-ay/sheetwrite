@@ -43,7 +43,7 @@ export interface CompareSettings {
 }
 
 /** How the recorded Excel results compare with each build, over the checks that have one. */
-export interface ExcelTally {
+interface ExcelTally {
   checks: number;
   agree: Record<Side, number>;
   /** The checks where only one build agrees with Excel. */

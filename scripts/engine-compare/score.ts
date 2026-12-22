@@ -12,7 +12,7 @@ export const OUTCOMES = [
   "crash",
   "hang",
 ] as const;
-export type Outcome = (typeof OUTCOMES)[number];
+type Outcome = (typeof OUTCOMES)[number];
 
 export interface RowScore {
   outcome: Outcome;
@@ -27,6 +27,7 @@ const RELATIVE_ROUNDING = 1e-9;
 const NEAR_ZERO = 1e-15;
 const DECIMAL_NUMBER = /-?\d+\.\d+(?:E[-+]?\d+)?/g;
 const CELLS_SHOWN = 12;
+const PATIENT_TIMEOUT_MS = 120_000;
 
 /** The number of doubles between two numbers. */
 function binary_distance(left: number, right: number): number {
@@ -44,7 +45,7 @@ function is_rounding(left: number, right: number): boolean {
 }
 
 /** The outcome for one cell; a text counts as rounding when only its decimal numbers do. */
-export function scoreCell(excel: string | null, shown: string | null): Omit<RowScore, "shown"> {
+function score_cell(excel: string | null, shown: string | null): Omit<RowScore, "shown"> {
   if (excel === shown) return { outcome: "identical", distance: 0 };
   const different = { outcome: "different" as const, distance: 0 };
   if (excel === null || shown === null) return different;
@@ -85,7 +86,7 @@ function score_row(row: RecordedRow, reading: AreaReading): RowScore {
     for (const [right, excel] of line.entries()) {
       const label = `${row.sheet}!${cellName(row.row + down, row.col + right)}`;
       const shown = reading.values[label] ?? null;
-      const score = { ...scoreCell(excel, shown), shown: "" };
+      const score = { ...score_cell(excel, shown), shown: "" };
       if (cells.length < CELLS_SHOWN) cells.push(shown ?? "blank");
       if (isWorse(score, worst)) worst = score;
     }
@@ -103,6 +104,7 @@ async function score_rows(
   recorded: RecordedCase,
   rows: readonly RecordedRow[],
   scores: Map<string, RowScore>,
+  timeout_ms?: number,
 ): Promise<void> {
   const { setup, steps, independent } = recorded;
   const own = independent ? rows.flatMap(({ step }) => steps[step] ?? []) : steps;
@@ -112,7 +114,7 @@ async function score_rows(
     rect: { row, col, rows: values.length, cols: values[0]?.length ?? 1 },
   }));
   const request = { steps: [...setup, ...own], details: [], checks: [], window: true, areas };
-  const { readings = [], failure } = await engine.run(request);
+  const { readings = [], failure } = await engine.run(request, timeout_ms);
   for (const [index, reading] of readings.entries()) {
     const row = rows[index];
     if (row) scores.set(row.id, score_row(row, reading));
@@ -124,6 +126,11 @@ async function score_rows(
     const middle = Math.ceil(left.length / 2);
     await score_rows(engine, recorded, left.slice(0, middle), scores);
     await score_rows(engine, recorded, left.slice(middle), scores);
+    return;
+  }
+  if (failure.kind === "hang" && timeout_ms === undefined) {
+    // On a busy machine a slow formula passes the limit in one build and not in the other.
+    await score_rows(engine, recorded, left, scores, PATIENT_TIMEOUT_MS);
     return;
   }
   const failed = independent ? 1 : left.length;

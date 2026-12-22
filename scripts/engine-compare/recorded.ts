@@ -93,7 +93,7 @@ function rect_of({ start, end }: Range): Rect {
 }
 
 /** A workbook the repository holds as the steps that load it, in the order the grid loads one. */
-export function workbookSteps(snapshot: WorkbookSnapshot): Step[] {
+function workbook_steps(snapshot: WorkbookSnapshot): Step[] {
   const { sheets, workbook } = snapshot;
   const index = new Map(sheets.map(({ id }, position) => [id, position]));
   const position = (id: string): number => index.get(id) ?? 0;
@@ -186,7 +186,7 @@ export async function readWorkbooks(
       try {
         const bytes = new Uint8Array(await readFile(join(root, folder, file)));
         const snapshot = await sheetwriteWorkbookBackend.fromXlsxWorkbook(bytes);
-        workbooks.push({ name, steps: workbookSteps(snapshot) });
+        workbooks.push({ name, steps: workbook_steps(snapshot) });
       } catch (error) {
         refused.push(`${name}: ${error instanceof Error ? error.message : String(error)}`);
       }

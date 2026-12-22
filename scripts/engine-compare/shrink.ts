@@ -206,7 +206,7 @@ class Shrinker {
     formula: string,
     enter: (shorter: string) => Promise<boolean>,
   ): Promise<string> {
-    for (const candidate of smallerFormulas(formula)) {
+    for (const candidate of smaller_formulas(formula)) {
       if (this.exhausted) return formula;
       if (await enter(candidate)) return this.shorten(candidate, enter);
     }
@@ -255,7 +255,7 @@ function without_sheet(steps: readonly Step[], gone: number): Step[] {
 }
 
 /** Simpler formulas made from `formula`: a part in place of the whole, and shorter parts. */
-export function* smallerFormulas(formula: string): Generator<string> {
+function* smaller_formulas(formula: string): Generator<string> {
   const tree = parseFormula(formula);
   if (!tree) return;
   const nodes = [...formulaNodes(tree)];

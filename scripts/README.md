@@ -159,6 +159,17 @@ a script nobody will run.
   writes the workbook a maintainer calculates in desktop Excel, and
   `compatibility:excel:read` records the results Excel saved; see
   [the compatibility formulas check](../docs/contributing/excel-checks/compatibility-formulas.md).
+- **`engine-compare.ts` shows what a change does to results.** It runs two built
+  `packages/wasm` folders, such as a release and a branch, on the same recorded
+  and generated workbooks, formulas and edits, and compares everything the
+  engine shows after each step. A difference comes with the smallest workbook
+  that still shows it. A change that is meant to give other results adds each
+  one to `engine-compare/approved/`, one JSON file with the reason and Excel's
+  result. A change to the engine's exports updates `engine-compare/driver.ts`
+  with it: a build inside a checkout is driven by that checkout's own driver.
+- **`excel-score.ts` counts how often a build agrees with recorded Excel
+  results**, function by function. With two builds it lists the rows that got
+  better and worse.
 - **`release:*` assumes a clean tree and specific artifact layouts.** Running it
   casually produces confusing local state. Contributors only ever need
   `bunx changeset` to add a changelog entry.

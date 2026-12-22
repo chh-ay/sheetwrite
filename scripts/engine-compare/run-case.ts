@@ -62,7 +62,7 @@ export function differingLabels(left: Facts, right: Facts): string[] {
   );
 }
 
-export function hashObservation(observation: Observation): string[] {
+function hash_observation(observation: Observation): string[] {
   return ASPECTS.map((aspect) => {
     const facts = observation[aspect];
     const lines = Object.keys(facts)
@@ -134,7 +134,7 @@ export class CaseRunner {
     const depth = this.driver.undoDepth;
     this.driver.apply(step);
     this.current = this.driver.observe();
-    this.run.hashes.push(hashObservation(this.current));
+    this.run.hashes.push(hash_observation(this.current));
     if (this.wanted.details.has(this.step)) this.run.details[this.step] = this.current;
     if (preview !== undefined) this.check_preview(step, preview);
     if (this.checks("report") && IN_PLACE.has(step.op)) this.check_report(step, before);
