@@ -11,7 +11,7 @@ convenience. The decision behind them is on #325.
 ## Checks
 
 ```bash
-bun run lint:rust                    # rustfmt, then Clippy against the baseline
+bun run lint:rust                    # rustfmt, crate and module dependencies, then Clippy against the baseline
 bun scripts/rust-lint.ts --report    # warning counts per lint and crate, as a table
 bun scripts/rust-lint.ts --update    # record lower counts and shape ceilings after a fix
 bun scripts/check-engine-exports.ts  # after build:packages: callers of generated bindings
@@ -45,6 +45,15 @@ bun scripts/check-engine-exports.ts  # after build:packages: callers of generate
   `[lints]` tables, and `scripts/rust-lint.ts` turns it back into a warning
   for its Clippy runs (`COUNTED_RUSTC_LINTS`), so the baseline counts it like
   a Clippy lint until it reaches zero and is denied.
+- **Crates and modules keep their layers.** `scripts/check-crate-dependencies.ts`
+  lists the crates each crate may depend on, and which crates may use a
+  JavaScript binding such as `wasm-bindgen`. A new crate adds its row. Inside a
+  crate, modules that depend on each other in a circle can't be read, tested or
+  replaced alone, so a cycle may only shrink. `scripts/rust-module-cycles.json`
+  lists today's cycles and who uses whom in them. The check names the lines
+  that pull another module in, or that add a use between two modules already
+  there. Pass what a lower module needs into it instead of naming the higher one.
+  After a batch of merges, `--update` records the cycles that became smaller.
 - **Spelling and dependencies.** The same check runs `typos` over the crate
   sources (`.typos.toml` lists the Excel function names it would flag) and
   `cargo deny` for the licenses, bans and sources of every dependency
@@ -206,11 +215,7 @@ What the lint set asks for, and how to satisfy it here.
   count, and `excel_integer` applies Excel's rule for whole-number arguments:
   drop the fraction toward zero, and `#NUM!` outside `i64`. Lossless widening
   between integer types uses `From`; a fallible narrowing that the caller can
-  handle uses `TryFrom`. The history kernel and the query steps keep their
-  own `convert.rs` with only the functions they call, copied unchanged: they
-  have no `FormulaError`, they build as separate modules, and an unused
-  function is a compiler warning, so sharing one file would mean dead code
-  in two of the three crates.
+  handle uses `TryFrom`.
 - **Integer division names its rounding.** Integer `/` is counted in the
   baseline and `%` is denied; Clippy lets a remainder compared with zero
   through (`year % 4 == 0`), where the sign rule cannot matter. Use

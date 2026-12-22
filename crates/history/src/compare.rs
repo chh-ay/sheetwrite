@@ -2,8 +2,10 @@
 //! version. Sources are compared, not calculated values: a formula whose
 //! result changed but whose source did not is not a change.
 
-use crate::convert::usize_from_u32;
-use crate::transfer::{Block, KIND_EMPTY, KIND_FORMULA, KIND_STRING};
+use sheetwrite_base::cell_kind::{KIND_EMPTY, KIND_FORMULA, KIND_STRING};
+use sheetwrite_base::number_conversion::usize_from_u32;
+
+use crate::transfer::Block;
 
 /// The literal value, or whether the cell holds a literal or a formula, changed.
 pub(crate) const VALUE: u8 = 1;

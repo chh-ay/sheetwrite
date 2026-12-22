@@ -13,5 +13,10 @@ pub mod number_conversion;
 /// Where cells and areas go when an edit moves cells.
 pub mod shift;
 
+#[cfg(test)]
+mod area_tests;
+#[cfg(test)]
+mod shift_tests;
+
 pub use area::{Area, Axis, CellPos, Col, Row, Span};
 pub use cell_error::CellError;
