@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::fs::{self, OpenOptions};
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::{self, Cursor, Write};
 use std::path::{Path, PathBuf};
 
@@ -24,6 +25,30 @@ use crate::workbook_file::{FileSheet, WorkbookFile};
 pub(crate) struct SaveTarget {
     path: PathBuf,
     is_source: bool,
+}
+
+/// Stands for a workbook with a list of edits. Fails if the caller has seen the preview of another.
+pub(crate) fn checked_preview_id(
+    workbook: &WorkbookFile,
+    edits: &str,
+    asked: &SaveArguments,
+) -> Result<String, Failure> {
+    // It only has to notice a change, so a short one is enough. The keys of this hasher are
+    // constant, so each run of the program gives the same id.
+    let mut hasher = DefaultHasher::new();
+    workbook.bytes.hash(&mut hasher);
+    edits.hash(&mut hasher);
+    let preview_id = format!("{:016x}", hasher.finish());
+
+    match &asked.preview_id {
+        Some(seen) if *seen != preview_id => {
+            let message = "The workbook or the edits are not those of the preview.";
+            let problem = Problem::new(ProblemCode::FileChanged, message)
+                .with_hint("Make a new preview, and use its id.");
+            Err(Failure::new(ExitStatus::Refused, vec![problem]))
+        }
+        Some(_) | None => Ok(preview_id),
+    }
 }
 
 impl SaveTarget {

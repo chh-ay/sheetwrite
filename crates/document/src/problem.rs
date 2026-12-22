@@ -45,6 +45,8 @@ choice! {
         NotChecked = "not-checked",
         FileExists = "file-exists",
         FileChanged = "file-changed",
+        TimeLimit = "time-limit",
+        AnswerTooLarge = "answer-too-large",
     }
 }
 
@@ -77,7 +79,9 @@ impl ProblemCode {
             | Self::NotLoaded
             | Self::NoRoom
             | Self::FileExists
-            | Self::FileChanged => ProblemSeverity::Error,
+            | Self::FileChanged
+            | Self::TimeLimit
+            | Self::AnswerTooLarge => ProblemSeverity::Error,
             Self::CircularReference | Self::SavedResultDiffers | Self::NotChecked => {
                 ProblemSeverity::Warning
             }
@@ -129,6 +133,8 @@ impl ProblemCode {
             Self::NotChecked => "Look at the cells in Excel.",
             Self::FileExists => "Choose another name for the new file.",
             Self::FileChanged => "Run the command again, with the file as it is now.",
+            Self::TimeLimit => "Ask for less at once, or allow more time.",
+            Self::AnswerTooLarge => "Ask for fewer cells.",
         }
     }
 }

@@ -6,7 +6,7 @@ use crate::arguments::RecalculationArguments;
 use crate::calculation::{CalculatedFormula, Calculation, ResultKind};
 use crate::cell_content::CellContent;
 use crate::report::{write_json_line, ExitStatus, Failure, Outcome, Report};
-use crate::saved_workbook::SaveTarget;
+use crate::saved_workbook::{checked_preview_id, SaveTarget};
 use crate::workbook_file::WorkbookFile;
 
 /// What a recalculation changes in the file.
@@ -14,6 +14,8 @@ use crate::workbook_file::WorkbookFile;
 #[serde(rename_all = "camelCase")]
 struct RecalculationReport {
     file: String,
+    /// Stands for this workbook without an edit: `--preview-id` takes it.
+    preview_id: String,
     /// `null` when nothing was saved.
     saved_to: Option<String>,
     #[serde(flatten)]
@@ -48,6 +50,7 @@ pub(crate) fn run(asked: &RecalculationArguments) -> Result<Outcome, Failure> {
     let source = &asked.calculation.source;
     let target = SaveTarget::of(source, &asked.save)?;
     let workbook = WorkbookFile::open(source)?;
+    let preview_id = checked_preview_id(&workbook, "", &asked.save)?;
     let calculation = Calculation::of(&workbook, &asked.calculation)
         .map_err(|problems| Failure::new(ExitStatus::Refused, problems))?;
 
@@ -57,6 +60,7 @@ pub(crate) fn run(asked: &RecalculationArguments) -> Result<Outcome, Failure> {
     };
     let report = RecalculationReport {
         file: workbook.name.clone(),
+        preview_id,
         saved_to,
         results: ChangedResults::of(&calculation, asked.calculation.limit),
     };

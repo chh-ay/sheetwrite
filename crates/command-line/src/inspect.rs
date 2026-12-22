@@ -1,7 +1,7 @@
 use std::io::{self, Write};
 
 use serde::Serialize;
-use sheetwrite_base::number_conversion::usize_from_u32;
+use sheetwrite_base::number_conversion::{u32_from_usize, usize_from_u32};
 use sheetwrite_base::{Area, Axis};
 use sheetwrite_document::{A1Reference, Problem, ProblemCode};
 use sheetwrite_xlsx::{Skipped, SkippedEffect, Visibility};
@@ -9,7 +9,7 @@ use sheetwrite_xlsx::{Skipped, SkippedEffect, Visibility};
 use crate::arguments::InspectArguments;
 use crate::cell_content::CellContent;
 use crate::report::{counted, write_json_line, ExitStatus, Failure, Outcome, Report};
-use crate::workbook_file::{FileSheet, WorkbookFile};
+use crate::workbook_file::{moved, FileSheet, WorkbookFile};
 
 /// A whole sheet of blanks could be asked for, and each cell takes memory.
 const SHOWN_CELLS_MAX: usize = 1_000_000;
@@ -51,10 +51,14 @@ struct CellsReport {
 }
 
 #[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 struct RangeReport {
     /// What was asked for, without the rows and columns past the last used cell.
     range: String,
     rows: Vec<Vec<CellContent>>,
+    /// The rest, where `--max-bytes` ended the output.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    not_shown: Option<String>,
 }
 
 pub(crate) fn run(asked: &InspectArguments) -> Result<Outcome, Failure> {
@@ -111,6 +115,7 @@ fn read_cells(workbook: WorkbookFile, asked: &InspectArguments) -> Result<CellsR
     let wrong_arguments = |problem| Failure::new(ExitStatus::WrongArguments, vec![problem]);
     let mut ranges = Vec::new();
     let mut shown_count = 0;
+    let mut bytes_left = asked.max_bytes.unwrap_or(usize::MAX);
 
     for text in &asked.ranges {
         let FoundRange { sheet, areas } = find_range(&workbook, text).map_err(wrong_arguments)?;
@@ -124,9 +129,15 @@ fn read_cells(workbook: WorkbookFile, asked: &InspectArguments) -> Result<CellsR
                 return Err(wrong_arguments(problem));
             }
 
+            let range = shown.unwrap_or(area);
+            let mut rows = shown.map_or_else(Vec::new, |part| rows_of(sheet, part, asked.formulas));
+            let row_count = rows.len();
+            rows.truncate(fitting_rows(&rows, &mut bytes_left));
+            let rest = rows_after(range, rows.len()).filter(|_| rows.len() < row_count);
             ranges.push(RangeReport {
-                range: A1Reference::new(Some(&sheet.name), shown.unwrap_or(area)).to_string(),
-                rows: shown.map_or_else(Vec::new, |part| rows_of(sheet, part, asked.formulas)),
+                range: A1Reference::new(Some(&sheet.name), range).to_string(),
+                rows,
+                not_shown: rest.map(|part| A1Reference::new(Some(&sheet.name), part).to_string()),
             });
         }
     }
@@ -135,6 +146,28 @@ fn read_cells(workbook: WorkbookFile, asked: &InspectArguments) -> Result<CellsR
         file: workbook.name,
         ranges,
     })
+}
+
+/// How many rows fit into `bytes_left` as JSON, the one that goes past it included, so that each
+/// call shows something new. Takes their size away.
+fn fitting_rows(rows: &[Vec<CellContent>], bytes_left: &mut usize) -> usize {
+    let mut count = 0;
+    for row in rows {
+        if *bytes_left == 0 {
+            break;
+        }
+
+        let size = serde_json::to_string(row).map_or(usize::MAX, |json| json.len());
+        *bytes_left = bytes_left.saturating_sub(size);
+        count += 1;
+    }
+
+    count
+}
+
+fn rows_after(range: Area, row_count: usize) -> Option<Area> {
+    let first = moved(range.first(), u32_from_usize(row_count), 0)?;
+    (first.row <= range.last().row).then(|| Area::new(first, range.last()))
 }
 
 struct FoundRange<'a> {
@@ -251,6 +284,10 @@ impl Report for CellsReport {
             for row in &range.rows {
                 let cells: Vec<String> = row.iter().map(ToString::to_string).collect();
                 writeln!(output, "{}", cells.join("\t"))?;
+            }
+
+            if let Some(rest) = &range.not_shown {
+                writeln!(output, "not shown: {rest} (--max-bytes)")?;
             }
         }
 

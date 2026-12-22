@@ -11,6 +11,7 @@ mod edited_workbook;
 mod formula_text;
 mod formula_tokens;
 mod inspect;
+mod mcp;
 mod moment;
 mod recalculate;
 mod report;
@@ -42,6 +43,13 @@ pub fn run(
     };
 
     let result = match &arguments.command {
+        Command::Mcp(asked) => {
+            // The server talks over the standard streams itself. Only its failure is told here.
+            return mcp::run(asked).unwrap_or_else(|failure| {
+                let written = write_failure(&failure, false, output, messages);
+                written.unwrap_or(ExitStatus::FileFailed)
+            });
+        }
         Command::Inspect(asked) => inspect::run(asked),
         Command::Validate(asked) => validate::run(asked),
         Command::Recalc(asked) => recalculate::run(asked),
@@ -79,7 +87,9 @@ fn write_outcome(
     output: &mut impl Write,
 ) -> io::Result<ExitStatus> {
     if is_json {
-        outcome.report.write_json(output)?;
+        let mut json = Vec::new();
+        outcome.report.write_json(&mut json)?;
+        output.write_all(&json)?;
     } else {
         let mut text = Vec::new();
         outcome.report.write_text(&mut text)?;

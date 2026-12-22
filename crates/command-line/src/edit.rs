@@ -3,7 +3,7 @@ use std::path::Path;
 
 use serde::Serialize;
 use sheetwrite_document::{
-    apply_edits, edits_from_json, Edit, EditOptions, EditStatus, Problem, ProblemCode,
+    apply_edits, edits_from_json, EditOptions, EditStatus, Problem, ProblemCode,
 };
 
 use crate::arguments::EditArguments;
@@ -13,7 +13,7 @@ use crate::recalculate::ChangedResults;
 use crate::report::{
     counted, write_json_line, write_problems, ExitStatus, Failure, Outcome, ProblemList, Report,
 };
-use crate::saved_workbook::SaveTarget;
+use crate::saved_workbook::{checked_preview_id, SaveTarget};
 use crate::workbook_file::WorkbookFile;
 
 /// The names by which the reader lists what it doesn't read.
@@ -26,6 +26,8 @@ const PIVOT_TABLES: &str = "pivot tables";
 #[serde(rename_all = "camelCase")]
 struct EditReport {
     file: String,
+    /// Stands for this workbook with these edits: `--preview-id` takes it.
+    preview_id: String,
     /// `null` when nothing was saved.
     saved_to: Option<String>,
     status: &'static str,
@@ -47,9 +49,13 @@ struct WrittenCell {
 pub(crate) fn run(asked: &EditArguments) -> Result<Outcome, Failure> {
     let source = &asked.calculation.source;
     let target = SaveTarget::of(source, &asked.save)?;
-    let edits = read_edits(&asked.edits)?;
+    let list = read_list(&asked.edits)?;
+    let edits = edits_from_json(&list).map_err(|problems| {
+        Failure::new(ExitStatus::WrongArguments, problems.as_slice().to_vec())
+    })?;
     let mut workbook = WorkbookFile::open(source)?;
 
+    let preview_id = checked_preview_id(&workbook, &list, &asked.save)?;
     let result = apply_edits(edits, &mut workbook, &EditOptions::default());
     let mut problems = result.problems.as_slice().to_vec();
     if result.status == EditStatus::Refused {
@@ -84,6 +90,7 @@ pub(crate) fn run(asked: &EditArguments) -> Result<Outcome, Failure> {
     let written = written_cells(&workbook, asked.calculation.limit);
     let report = EditReport {
         file: workbook.name.clone(),
+        preview_id,
         saved_to,
         status: if is_changed { "changed" } else { "unchanged" },
         problems: ProblemList(problems),
@@ -99,7 +106,7 @@ pub(crate) fn run(asked: &EditArguments) -> Result<Outcome, Failure> {
     })
 }
 
-fn read_edits(path: &Path) -> Result<Vec<Edit>, Failure> {
+fn read_list(path: &Path) -> Result<String, Failure> {
     let is_standard_input = path.as_os_str() == "-";
     let text = if is_standard_input {
         let mut typed = String::new();
@@ -108,13 +115,11 @@ fn read_edits(path: &Path) -> Result<Vec<Edit>, Failure> {
         std::fs::read_to_string(path)
     };
 
-    let list = text.map_err(|error| {
+    text.map_err(|error| {
         let message = format!("{}: {error}", path.display());
         let problem = Problem::new(ProblemCode::FileAccess, message);
         Failure::new(ExitStatus::FileFailed, vec![problem])
-    })?;
-    edits_from_json(&list)
-        .map_err(|problems| Failure::new(ExitStatus::WrongArguments, problems.as_slice().to_vec()))
+    })
 }
 
 /// A table keeps the names of its columns outside the cells too. Excel repairs a workbook in which

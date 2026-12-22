@@ -3,7 +3,7 @@ name = "sheetwrite-command-line"
 version = "0.8.1"
 edition = "2021"
 license = "MIT"
-description = "The sheetwrite program: inspect, validate and recalculate Excel workbooks."
+description = "The sheetwrite program: inspect, validate, recalculate and edit Excel workbooks."
 repository = "https://github.com/chh-ay/sheetwrite"
 publish = false
 
@@ -22,6 +22,11 @@ jiff = { version = "0.2", default-features = false, features = ["std", "tz-syste
 # The JSON output (`report.rs`). A `Problem` writes its own JSON, which `raw_value` takes over.
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }
+# The Model Context Protocol (`mcp.rs`). Without its "transport-io" feature, because that brings code
+# for sockets; the server reads and writes the standard streams itself. The exact version, because
+# the protocol still changes.
+rmcp = { version = "=3.14.0", default-features = false, features = ["server"] }
+tokio = { version = "1", default-features = false, features = ["io-std", "rt", "sync", "time"] }
 # Shared formulas by their number (`formula_text.rs`), circular cells (`calculation.rs`).
 rustc-hash = "2"
 # Cell positions, errors and number conversions.

@@ -32,6 +32,11 @@ pub(crate) enum Command {
     ///
     /// Without --output or --in-place it only shows what would change.
     Edit(EditArguments),
+    /// Let an AI agent use these commands, as a server of the Model Context Protocol
+    ///
+    /// It talks over standard input and output, and reaches only the workbooks in the given
+    /// folders. Nothing is fetched from the network.
+    Mcp(ServerArguments),
 }
 
 #[derive(Debug, Args)]
@@ -51,6 +56,10 @@ pub(crate) struct InspectArguments {
 
     /// Cells to show, such as "Data!A1:C20" or "'My sheet'!B:B"
     pub(crate) ranges: Vec<String>,
+
+    /// End the output of cells after the row that reaches this size, and name the rest
+    #[arg(long, value_name = "COUNT", requires = "ranges")]
+    pub(crate) max_bytes: Option<usize>,
 
     /// Show formulas instead of their results
     #[arg(long, requires = "ranges")]
@@ -85,6 +94,25 @@ pub(crate) struct EditArguments {
 }
 
 #[derive(Debug, Args)]
+pub(crate) struct ServerArguments {
+    /// A folder whose workbooks the agent may read; can be given several times
+    #[arg(long = "folder", value_name = "FOLDER", required = true)]
+    pub(crate) folders: Vec<PathBuf>,
+
+    /// Let the agent save new files in these folders
+    #[arg(long)]
+    pub(crate) allow_writes: bool,
+
+    /// Let the agent also replace a workbook with its changed version
+    #[arg(long, requires = "allow_writes")]
+    pub(crate) allow_in_place: bool,
+
+    /// Stop a call after this many seconds
+    #[arg(long, value_name = "SECONDS", default_value_t = 30)]
+    pub(crate) time_limit: u64,
+}
+
+#[derive(Debug, Args)]
 pub(crate) struct SaveArguments {
     /// Save the workbook as a new file
     #[arg(long, value_name = "FILE", conflicts_with = "in_place")]
@@ -93,6 +121,11 @@ pub(crate) struct SaveArguments {
     /// Save the workbook in its own file
     #[arg(long)]
     pub(crate) in_place: bool,
+
+    /// Go on only if the workbook and the edits are those of an earlier run, whose JSON output has
+    /// this "previewId"
+    #[arg(long, value_name = "ID")]
+    pub(crate) preview_id: Option<String>,
 }
 
 #[derive(Debug, Args)]

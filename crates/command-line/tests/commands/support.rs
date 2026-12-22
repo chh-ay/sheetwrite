@@ -104,10 +104,13 @@ pub(crate) fn run(arguments: &[&str]) -> Ran {
     }
 }
 
-/// The report without the file's path, which differs from machine to machine.
+/// The report without the file's path, which differs from machine to machine, and without the id of
+/// the preview, which stands for the bytes of the file.
 pub(crate) fn run_for_json(arguments: &[&str]) -> (i32, Value) {
     let ran = run(&[arguments, &["--json"]].concat());
     let mut report: Value = serde_json::from_str(&ran.output).unwrap();
-    report.as_object_mut().unwrap().remove("file");
+    let fields = report.as_object_mut().unwrap();
+    fields.remove("file");
+    fields.remove("previewId");
     (ran.exit_code, report)
 }
