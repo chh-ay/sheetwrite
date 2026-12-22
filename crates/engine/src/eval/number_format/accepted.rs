@@ -133,6 +133,14 @@ impl SectionParts {
         is_first
     }
 
+    /// Refuses a second exponent, and one without digits on both sides.
+    /// `rest` starts with the exponent's sign.
+    fn accept_exponent(&mut self, rest: &str) -> bool {
+        let is_first = !std::mem::replace(&mut self.exponent, true);
+        let has_digit = rest[1..].starts_with(['0', '#', '?']);
+        is_first && has_digit && (self.digits || self.point)
+    }
+
     const fn conflict(&self, number: usize) -> bool {
         (self.digits && (self.text || self.date || self.colon))
             || (number == MAX_SECTIONS && (self.digits || self.date))
@@ -231,13 +239,9 @@ pub(in crate::eval) fn is_malformed(code: &str) -> bool {
                 chars = at[if starts_with("a/p") { 3 } else { 5 }..].chars();
             }
             'E' | 'e' if chars.as_str().starts_with(['+', '-']) => {
-                let has_mantissa = parts.digits || parts.point;
-                let digit = chars.clone().nth(1);
-                if parts.exponent || !has_mantissa || !matches!(digit, Some('0' | '#' | '?')) {
+                if !parts.accept_exponent(chars.as_str()) {
                     return true;
                 }
-
-                parts.exponent = true;
             }
             'N' | 'n' | 'E' | 'B' => return true,
             _ => {
