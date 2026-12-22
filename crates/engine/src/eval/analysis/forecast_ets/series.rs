@@ -5,6 +5,7 @@
 //! family's documentation).
 
 use super::super::sorted_positions;
+use super::date_order::{sort_by_date, Point};
 use crate::convert::{div_floor, excel_integer, f64_from_usize, rem_floor};
 use crate::eval::date::{date_parts, date_serial};
 use crate::eval::functions::FuncValue;
@@ -67,16 +68,7 @@ pub(super) struct Series {
     months: Option<i64>,
 }
 
-/// Timeline values and the values beside them: the kept pairs in their
-/// order, then the distinct timeline values with their aggregates.
-struct Points {
-    times: Vec<f64>,
-    /// The value, or NaN for a text or logical value COUNTA counts.
-    values: Vec<f64>,
-}
-
 impl Series {
-    /// Reads `values` against `timeline`, which must be the same size.
     pub(super) fn read(
         values: &[FuncValue],
         timeline: &[FuncValue],
@@ -86,12 +78,13 @@ impl Series {
         if values.len() != timeline.len() {
             return Err(FormulaError::Na);
         }
-        let pairs = kept_pairs(values, timeline, aggregation)?;
-        if pairs.times.len() < 2 {
+        let mut points = kept_points(values, timeline, aggregation)?;
+        if points.len() < 2 {
             return Err(FormulaError::DivZero);
         }
-        let points = aggregate_points(&pairs, aggregation);
-        let times = &points.times;
+        sort_by_date(&mut points);
+        let dates = aggregate_dates(&points, aggregation);
+        let times: Vec<f64> = dates.iter().map(|date| date.time).collect();
         let (Some(&first), Some(&last)) = (times.first(), times.last()) else {
             return Err(FormulaError::Num);
         };
@@ -106,13 +99,13 @@ impl Series {
             })
             .collect();
         let step = most_common(&gaps);
-        let month_steps = monthly_step(times, &gaps);
+        let month_steps = monthly_step(&times, &gaps);
         let positions = match &month_steps {
             Some(steps) => month_positions(steps)?,
-            None => step_positions(times, first, step)?,
+            None => step_positions(&times, first, step)?,
         };
         let unit = if month_steps.is_some() { 1.0 } else { step };
-        let values = filled_grid(&positions, &points.values, completion, unit)?;
+        let values = filled_grid(&positions, &dates, completion, unit)?;
         Ok(Self {
             values,
             step,
@@ -187,17 +180,12 @@ fn steps_as_number(steps: i64) -> FormulaResult<f64> {
     Ok(f64::from(narrow))
 }
 
-/// The pairs whose timeline value is a number and whose value is a number,
-/// or for COUNTA any value but a blank. The first error in either stops.
-fn kept_pairs(
+fn kept_points(
     values: &[FuncValue],
     timeline: &[FuncValue],
     aggregation: Aggregation,
-) -> FormulaResult<Points> {
-    let mut pairs = Points {
-        times: Vec::with_capacity(values.len()),
-        values: Vec::with_capacity(values.len()),
-    };
+) -> FormulaResult<Vec<Point>> {
+    let mut points = Vec::with_capacity(values.len());
     for (value, time_cell) in values.iter().zip(timeline) {
         if let Value::Error(error) = value.value {
             return Err(error);
@@ -214,40 +202,26 @@ fn kept_pairs(
                 continue
             }
         };
-        pairs.times.push(time);
-        pairs.values.push(kept);
+        points.push(Point { time, value: kept });
     }
-    Ok(pairs)
+    Ok(points)
 }
 
-/// The distinct timeline values in ascending order, and each one's
-/// aggregated value.
-fn aggregate_points(pairs: &Points, aggregation: Aggregation) -> Points {
-    let order = sorted_positions(pairs.times.len(), &mut |left, right| {
-        pairs.times[left].total_cmp(&pairs.times[right])
-    });
-    let mut points = Points {
-        times: Vec::new(),
-        values: Vec::new(),
-    };
+fn aggregate_dates(points_by_date: &[Point], aggregation: Aggregation) -> Vec<Point> {
     let mut group = Vec::new();
-    let mut start = 0;
-    while start < order.len() {
-        let time = pairs.times[order[start]];
-        group.clear();
-        let mut end = start;
-        while end < order.len() && pairs.times[order[end]] == time {
-            group.push(pairs.values[order[end]]);
-            end += 1;
-        }
-        points.times.push(time);
-        points.values.push(aggregate(&mut group, aggregation));
-        start = end;
-    }
-    points
+    points_by_date
+        .chunk_by(|earlier, later| earlier.time == later.time)
+        .filter_map(|date| {
+            group.clear();
+            group.extend(date.iter().map(|point| point.value));
+            date.first().map(|point| Point {
+                time: point.time,
+                value: aggregate(&mut group, aggregation),
+            })
+        })
+        .collect()
 }
 
-/// The aggregate of one date's values, in the order they appear.
 fn aggregate(group: &mut [f64], aggregation: Aggregation) -> f64 {
     let count = f64_from_usize(group.len());
     match aggregation {
@@ -270,9 +244,9 @@ fn aggregate(group: &mut [f64], aggregation: Aggregation) -> f64 {
     }
 }
 
-/// The sum of `values`, added in order.
+/// Excel adds from the last value to the first.
 fn total(values: &[f64]) -> f64 {
-    values.iter().fold(0.0, |sum, value| sum + value)
+    values.iter().rfold(0.0, |sum, value| sum + value)
 }
 
 /// The most common of `gaps`; of equally common ones, the smallest.
@@ -366,25 +340,23 @@ fn step_positions(times: &[f64], first: f64, step: f64) -> FormulaResult<Vec<usi
     Ok(positions)
 }
 
-/// The values on a grid of steps, missing steps filled; `#NUM!` when more
-/// than 30% of the steps have no point. `unit` is the timeline length of a
-/// step, which interpolation works in.
+/// `unit` is the timeline length of a step.
 fn filled_grid(
     positions: &[usize],
-    points: &[f64],
+    dates: &[Point],
     completion: Completion,
     unit: f64,
 ) -> FormulaResult<Vec<f64>> {
     let length = positions.iter().copied().max().map_or(0, |last| last + 1);
     let size = f64_from_usize(length);
     let allowed = MISSING_SHARE * size + MISSING_SLACK;
-    if f64_from_usize(length.saturating_sub(points.len())) > allowed {
+    if f64_from_usize(length.saturating_sub(dates.len())) > allowed {
         return Err(FormulaError::Num);
     }
     let mut grid = vec![f64::NAN; length];
-    for (&position, &point) in positions.iter().zip(points) {
+    for (&position, date) in positions.iter().zip(dates) {
         if let Some(slot) = grid.get_mut(position) {
-            *slot = point;
+            *slot = date.value;
         }
     }
     let missing = grid.iter().filter(|value| value.is_nan()).count();

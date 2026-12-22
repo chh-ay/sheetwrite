@@ -13,6 +13,7 @@ import type {
   Workbook,
   WorkbookTable,
 } from "../src/types.js";
+import { eventually } from "./fixtures.js";
 
 let restore: () => void;
 const grids: GridImpl[] = [];
@@ -148,6 +149,13 @@ async function setup(xlsx_source?: Workbook["xlsxSource"], data_model?: Workbook
     const patch: DocumentOp = { op: "addTable", table: definition };
     expect(grid.applyTransaction({ patches: [patch] }).status).toBe("applied");
   };
+
+  const panel_shown = () =>
+    eventually(
+      () => host.querySelector(".sheetwrite-panel-skeleton") === null,
+      "the panel's code loads",
+    );
+
   /** Runs a Data command, or the entry `item` of its menu. */
   const open_panel = async (command: string, item?: string) => {
     open_tab("Data");
@@ -162,7 +170,7 @@ async function setup(xlsx_source?: Workbook["xlsxSource"], data_model?: Workbook
       press(entry);
     }
     await loadPanels(grid);
-    await Promise.resolve();
+    await panel_shown();
   };
   const input = <T extends HTMLElement = HTMLInputElement>(focus_key: string): T => {
     const element = host.querySelector<T>(`[data-focus-key="${focus_key}"]`);
@@ -189,8 +197,7 @@ async function setup(xlsx_source?: Workbook["xlsxSource"], data_model?: Workbook
     press(command_button(id));
     await loadPanels(grid);
     await import(QUERY_PANEL_MODULE);
-    await Promise.resolve();
-    await Promise.resolve();
+    await panel_shown();
   };
   const button_labelled = (label: string): HTMLButtonElement => {
     const found = [...host.querySelectorAll<HTMLButtonElement>(".sheetwrite-panel button")].find(
