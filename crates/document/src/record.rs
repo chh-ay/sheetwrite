@@ -5,7 +5,12 @@
 //! The first fault is kept and checked at the end. An early return at each
 //! field made the WebAssembly code of all objects more than twice as large.
 
+mod choice;
+mod numbers;
 mod positions;
+
+pub(crate) use choice::choice;
+pub(crate) use numbers::{decimal_number, whole_number, write_number};
 
 use std::borrow::Cow;
 use std::cell::Cell;
@@ -132,6 +137,10 @@ impl<'a> Input<'a, '_> {
         keep_first(self.fault, || {
             RecordError::InvalidField(self.path.to_string())
         });
+    }
+
+    pub(crate) fn is_null(&mut self) -> bool {
+        self.json.kind() == Ok(JsonKind::Null)
     }
 
     pub(crate) fn string(&mut self) -> Cow<'a, str> {
@@ -354,7 +363,7 @@ impl Record for bool {
     const CAN_BE_LEFT_OUT: Self = true;
 
     fn read(input: &mut Input<'_, '_>) -> Self {
-        if input.json.kind() == Ok(JsonKind::Null) {
+        if input.is_null() {
             return false;
         }
 
@@ -386,7 +395,7 @@ impl<T: Record> Record for Option<T> {
     const CAN_BE_LEFT_OUT: bool = true;
 
     fn read(input: &mut Input<'_, '_>) -> Self {
-        (input.json.kind() != Ok(JsonKind::Null)).then(|| T::read(input))
+        (!input.is_null()).then(|| T::read(input))
     }
 
     fn write(&self, out: &mut String) {
@@ -412,7 +421,15 @@ macro_rules! record {
         }
 
         impl $crate::record::Record for $record {
+            /// When every field can be left out, so can the whole record.
+            const CAN_BE_LEFT_OUT: bool =
+                true $(&& <$type as $crate::record::Record>::CAN_BE_LEFT_OUT)*;
+
             fn read(input: &mut $crate::record::Input<'_, '_>) -> Self {
+                if Self::CAN_BE_LEFT_OUT && input.is_null() {
+                    return Self { $($field: $crate::record::Record::read(input)),* };
+                }
+
                 let fields = $crate::record::Fields::open(input, &[$($name),*]);
                 Self { $($field: fields.field($name)),* }
             }
@@ -421,6 +438,11 @@ macro_rules! record {
                 let mut object = $crate::record::ObjectWriter::open(out);
                 $(object.field($name, &self.$field);)*
                 object.close();
+            }
+
+            fn is_left_out(&self) -> bool {
+                Self::CAN_BE_LEFT_OUT
+                    $(&& $crate::record::Record::is_left_out(&self.$field))*
             }
         }
     };
