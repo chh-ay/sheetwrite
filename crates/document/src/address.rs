@@ -8,8 +8,9 @@ use sheetwrite_base::Area;
 /// The longest formula Excel takes, which bounds the number of areas too.
 const TEXT_UNITS_MAX: usize = 8_192;
 
-/// Characters that Excel allows in no sheet name.
-const REFUSED_IN_SHEET_NAMES: [char; 7] = [':', '\\', '/', '?', '*', '[', ']'];
+/// Characters that Excel allows in no sheet name, besides those that a
+/// reference to several sheets or to another workbook has there.
+const REFUSED_IN_SHEET_NAMES: [char; 4] = ['\\', '/', '?', '*'];
 
 /// Cells as people and formulas write them: `Data!B2:C5`, `'My sheet'!A:A`,
 /// `Data!1:3` or `A1:B2,D4`. The sheet is still a name here; the workbook says
@@ -42,6 +43,9 @@ impl A1Reference {
         }
         if text.encode_utf16().count() > TEXT_UNITS_MAX {
             return Err(AddressError::TooLong);
+        }
+        if text.trim_start().starts_with('=') {
+            return Err(AddressError::Formula);
         }
 
         let mut unread = WrittenArea::read(text)?;
@@ -152,6 +156,11 @@ impl<'a> SheetPrefix<'a> {
             });
         };
 
+        // The `!` of `#REF!` ends no sheet name.
+        if name.eq_ignore_ascii_case("#REF") {
+            return Err(AddressError::DeletedCells);
+        }
+
         let on_sheet = Self {
             name: Some(name.to_owned()),
             cells,
@@ -169,6 +178,8 @@ impl<'a> SheetPrefix<'a> {
 
     fn with_valid_name(self) -> Result<Self, AddressError> {
         match self.name {
+            Some(name) if name.contains(['[', ']']) => Err(AddressError::OtherWorkbook),
+            Some(name) if name.contains(':') => Err(AddressError::SeveralSheets),
             Some(name) if name.is_empty() || name.contains(REFUSED_IN_SHEET_NAMES) => {
                 Err(AddressError::SheetName(name))
             }
@@ -200,6 +211,9 @@ fn read_quoted(text: &str) -> Result<SheetPrefix<'_>, AddressError> {
 }
 
 fn read_area(text: &str) -> Result<Area, AddressError> {
+    if text.eq_ignore_ascii_case("#REF!") {
+        return Err(AddressError::DeletedCells);
+    }
     let Some((start, end)) = text.split_once(':') else {
         return match read_end(text)? {
             cell @ AreaEnd::Cell { .. } => cell.area_to(cell),
@@ -235,6 +249,11 @@ fn read_end(text: &str) -> Result<AreaEnd, AddressError> {
 pub enum AddressError {
     Empty,
     TooLong,
+    /// It starts with `=`.
+    Formula,
+    /// `#REF!`, which a formula shows for cells that are gone.
+    DeletedCells,
+    OtherWorkbook,
     /// A sheet name that starts with `'` doesn't end with `'!`.
     OpenQuote,
     /// Empty, or with a character that no sheet name has.
@@ -255,6 +274,9 @@ impl AddressError {
         match self {
             Self::Empty => "addressEmpty",
             Self::TooLong => "addressTooLong",
+            Self::Formula => "addressIsFormula",
+            Self::DeletedCells => "addressDeletedCells",
+            Self::OtherWorkbook => "addressOtherWorkbook",
             Self::OpenQuote => "sheetNameOpenQuote",
             Self::SheetName(_) => "sheetNameInvalid",
             Self::UnquotedSheetName(_) => "sheetNameNeedsQuotes",
@@ -275,6 +297,11 @@ impl AddressError {
                     .to_owned()
             }
             Self::TooLong => "Name fewer areas at once.".to_owned(),
+            Self::Formula => "Leave out the =.".to_owned(),
+            Self::DeletedCells => "Name cells that are still there.".to_owned(),
+            Self::OtherWorkbook => {
+                "Leave out the workbook's name, and use the workbook that has the cells.".to_owned()
+            }
             Self::OpenQuote => {
                 "Write the sheet name as 'My sheet'!A1, and each ' inside it twice.".to_owned()
             }
@@ -305,6 +332,11 @@ impl fmt::Display for AddressError {
                 formatter,
                 "The address is longer than {TEXT_UNITS_MAX} characters."
             ),
+            Self::Formula => formatter.write_str("This is a formula, not an address."),
+            Self::DeletedCells => formatter.write_str("#REF! stands for cells that were deleted."),
+            Self::OtherWorkbook => {
+                formatter.write_str("The address names cells of another workbook.")
+            }
             Self::OpenQuote => formatter.write_str("The quoted sheet name doesn't end with '!."),
             Self::SheetName(name) if name.is_empty() => {
                 formatter.write_str("There is no sheet name before the !.")
