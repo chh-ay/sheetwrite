@@ -7,7 +7,6 @@
 
 use rustc_hash::FxHashMap;
 
-#[cfg(any(target_arch = "wasm32", test))]
 use crate::calc::SHEET_COLS;
 use crate::calc::SHEET_ROWS;
 use crate::cells::CellStorage;
@@ -15,7 +14,6 @@ use crate::convert::usize_from_u32;
 use crate::graph::{DirtyRect, SheetFormulas};
 use crate::memory::{StoreMemoryStats, SPILL_BLOCKERS, SPILL_OWNERS, SPILL_RANGES};
 use crate::transfer::Writer;
-#[cfg(any(target_arch = "wasm32", test))]
 use crate::transfer::{Reader, TransferResult};
 use crate::types::{CellKey, FormulaError, KIND_EMPTY};
 
@@ -1007,7 +1005,6 @@ impl SpillState {
         }
     }
 
-    #[cfg(any(target_arch = "wasm32", test))]
     pub(crate) fn read_transfer(input: &mut Reader<'_>) -> TransferResult<Self> {
         let mut state = Self::default();
 

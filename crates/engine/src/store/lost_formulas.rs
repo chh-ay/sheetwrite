@@ -4,8 +4,6 @@
 //! edits by the same rules, so only the few that don't end where they started
 //! are kept.
 
-use wasm_bindgen::prelude::wasm_bindgen;
-
 use super::names::NameScope;
 use super::CellStore;
 use crate::calc::{Ast, LostReferences, StructuralEdit, WrittenNames};
@@ -29,7 +27,6 @@ pub(crate) struct CellBefore {
 
 /// The formulas outside the edited cells that undoing an edit has to write
 /// again, because the edit back does not restore them.
-#[wasm_bindgen]
 #[derive(Debug)]
 pub struct LostFormulas {
     cells: Vec<CellBefore>,
@@ -41,10 +38,7 @@ impl LostFormulas {
     }
 }
 
-#[wasm_bindgen]
 impl LostFormulas {
-    /// Three numbers for each cell: its sheet, row and column before the edit.
-    #[wasm_bindgen(js_name = cells)]
     #[must_use]
     pub fn cells(&self) -> Vec<u32> {
         self.cells
@@ -53,8 +47,6 @@ impl LostFormulas {
             .collect()
     }
 
-    /// The text of each formula, in the order of the cells.
-    #[wasm_bindgen(js_name = sources)]
     #[must_use]
     pub fn sources(&self) -> Vec<String> {
         self.cells.iter().map(|cell| cell.source.clone()).collect()
@@ -113,25 +105,18 @@ impl<'a> LostSources<'a> {
 
 /// What undoing a move has to write again, because the move back does not
 /// restore it.
-#[wasm_bindgen]
 #[derive(Debug, Default)]
 pub struct MoveLosses {
     cells: Vec<u32>,
     names: Vec<String>,
 }
 
-#[wasm_bindgen]
 impl MoveLosses {
-    /// Three numbers for each formula cell: its sheet, row and column.
-    #[wasm_bindgen(js_name = cells)]
     #[must_use]
     pub fn cells(&self) -> Vec<u32> {
         self.cells.clone()
     }
 
-    /// Each defined name after its sheet and a line break; the sheet is empty
-    /// for a name of the workbook.
-    #[wasm_bindgen(js_name = names)]
     #[must_use]
     pub fn names(&self) -> Vec<String> {
         self.names.clone()

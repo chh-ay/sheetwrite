@@ -1,12 +1,9 @@
 //! Same-build instance migration; never exposed as the document persistence format.
 
 use super::*;
-#[cfg(any(target_arch = "wasm32", test))]
 use crate::calc::{is_external_sheet, NamedRangeRef};
 use crate::transfer::Writer;
-#[cfg(any(target_arch = "wasm32", test))]
-use crate::transfer::{Reader, TransferInput, TransferResult};
-#[cfg(any(target_arch = "wasm32", test))]
+use crate::transfer::{Reader, TransferResult, TransferSource};
 use crate::types::{CellRange, ReadSet};
 
 const STORE_TAG: u32 = 0x3352_4d53;
@@ -22,7 +19,6 @@ fn write_names(out: &mut Writer, names: &FxHashMap<String, SheetHandle>) {
 /// Read a sheet handle and check that it names one of the `sheets`
 /// transferred sheets, so a malformed transfer fails while it is read
 /// instead of panicking after the store is published.
-#[cfg(any(target_arch = "wasm32", test))]
 // One shared check instead of a copy at every handle the decoder reads.
 #[inline(never)]
 fn sheet_handle(input: &mut Reader<'_>, sheets: usize) -> TransferResult<SheetHandle> {
@@ -34,7 +30,6 @@ fn sheet_handle(input: &mut Reader<'_>, sheets: usize) -> TransferResult<SheetHa
     Ok(handle)
 }
 
-#[cfg(any(target_arch = "wasm32", test))]
 fn read_names(
     input: &mut Reader<'_>,
     sheets: usize,
@@ -70,7 +65,6 @@ pub(super) fn write_formula(out: &mut Writer, entry: &FormulaEntry, names: &Writ
     }
 }
 
-#[cfg(any(target_arch = "wasm32", test))]
 impl CellStore {
     pub(super) fn read_transfer_formula(
         &self,
@@ -235,10 +229,14 @@ impl CellStore {
         Ok(())
     }
 
-    pub(crate) fn read_memory_state(bytes: TransferInput<'_>) -> TransferResult<Self> {
+    /// Takes no seed: the bytes hold the state of the store's random numbers.
+    pub fn read_memory_state(
+        clock: ChosenClock,
+        bytes: &dyn TransferSource,
+    ) -> Result<Self, String> {
         let mut input = Reader::new(bytes, STORE_TAG)?;
 
-        let mut store = Self::new();
+        let mut store = Self::for_host(clock, 0);
         store.strings = input.strings()?;
         store.strings.epoch = store.strings.epoch.wrapping_add(1);
 
@@ -376,13 +374,12 @@ impl CellStore {
     }
 }
 
-#[wasm_bindgen]
 impl CellStore {
-    /// Export only live state, not allocator slack or a dependency-index cache.
-    #[wasm_bindgen(js_name = exportMemoryState)]
-    pub fn export_memory_state(&self) -> Vec<u8> {
+    /// Everything the store holds, for [`Self::read_memory_state`]. Fails while a
+    /// page is loading or a change is being applied.
+    pub fn memory_state(&self) -> Result<Vec<u8>, &'static str> {
         if self.loading_page != 0 || self.active_mutation_revision.is_some() {
-            wasm_bindgen::throw_str("engine memory release requires an idle store");
+            return Err("engine memory release requires an idle store");
         }
 
         // Every field is named, so a new one is written here or left out on purpose.
@@ -459,7 +456,7 @@ impl CellStore {
         self.write_sheets(&mut out);
         self.write_circular(&mut out);
 
-        out.0
+        Ok(out.0)
     }
 
     fn write_sheets(&self, out: &mut Writer) {
@@ -489,19 +486,12 @@ impl CellStore {
         }
         out.u32(self.circular_revision);
     }
-
-    /// Import into a fresh instance; failure never mutates the source store.
-    #[cfg(target_arch = "wasm32")]
-    #[wasm_bindgen(js_name = importMemoryState)]
-    #[must_use]
-    pub fn import_memory_state(bytes: js_sys::Uint8Array) -> Self {
-        Self::read_memory_state(bytes).unwrap_or_else(|error| wasm_bindgen::throw_str(&error))
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tests::support::test_clock;
 
     #[test]
     fn pivot_memory_transfer_rebuilds_from_resent_definition_without_formula_sources() {
@@ -531,7 +521,8 @@ mod tests {
         assert_eq!(original.get_cell(output, 1, 1).num(), 7.0);
 
         let bytes = original.export_memory_state();
-        let mut replacement = CellStore::read_memory_state(&bytes).expect("same-build transfer");
+        let mut replacement =
+            CellStore::read_memory_state(test_clock(), &bytes).expect("same-build transfer");
 
         assert!(replacement.sheets[SheetHandle::from_raw(output)]
             .formulas
@@ -559,7 +550,7 @@ mod tests {
 
         let cached_time = original.get_cell(0, 1, 1).num();
         let bytes = original.export_memory_state();
-        let mut replacement = CellStore::read_memory_state(&bytes).unwrap();
+        let mut replacement = CellStore::read_memory_state(test_clock(), &bytes).unwrap();
 
         assert_eq!(replacement.get_cell(0, 0, 0).style(), 7);
         assert_eq!(replacement.get_cell(0, 0, 1).num(), 42.0);
@@ -582,8 +573,10 @@ mod tests {
         original.set_formula(0, 0, 1, "=A1+1", 0);
         original.set_formula(0, 1, 1, "=1+1", 0);
         original.recompute_changed();
+
         let mut replacement =
-            CellStore::read_memory_state(&original.export_memory_state()).expect("it transfers");
+            CellStore::read_memory_state(test_clock(), &original.export_memory_state())
+                .expect("it transfers");
 
         for store in [&mut original, &mut replacement] {
             store.set_formula(0, 0, 2, "=A1+5", 0);
@@ -615,7 +608,7 @@ mod tests {
         assert!(original.set_row_visibility(0, &[0, 0], Some(vec![0, 1, 3])));
 
         let mut replacement =
-            CellStore::read_memory_state(&original.export_memory_state()).unwrap();
+            CellStore::read_memory_state(test_clock(), &original.export_memory_state()).unwrap();
         replacement.set_number(0, 1, 0, 8.0, 0);
         replacement.recompute_changed();
         assert_eq!(replacement.get_cell(0, 0, 1).num(), 8.0);
@@ -641,7 +634,7 @@ mod tests {
         assert_eq!(original.get_cell(summary, 0, 0).num(), 101.0);
 
         let mut replacement =
-            CellStore::read_memory_state(&original.export_memory_state()).unwrap();
+            CellStore::read_memory_state(test_clock(), &original.export_memory_state()).unwrap();
         replacement.set_number(1, 0, 0, 20.0, 0);
         replacement.recompute_changed();
         assert_eq!(replacement.get_cell(summary, 0, 0).num(), 101.0);
@@ -658,7 +651,7 @@ mod tests {
         let cached_draw = original.get_cell(0, 0, 1).num();
 
         let bytes = original.export_memory_state();
-        let mut replacement = CellStore::read_memory_state(&bytes).unwrap();
+        let mut replacement = CellStore::read_memory_state(test_clock(), &bytes).unwrap();
         for store in [&mut original, &mut replacement] {
             store.set_number(0, 0, 0, 1.0, 0);
             store.recompute_changed();
@@ -682,7 +675,7 @@ mod tests {
         assert_eq!(original.get_cell(0, 0, 0).num(), 3.0);
 
         let mut replacement =
-            CellStore::read_memory_state(&original.export_memory_state()).unwrap();
+            CellStore::read_memory_state(test_clock(), &original.export_memory_state()).unwrap();
         replacement.set_number(0, 0, 1, 2.0, 0);
         replacement.recompute_changed();
         assert_eq!(replacement.get_cell(0, 0, 0).num(), 9.0);
@@ -695,7 +688,7 @@ mod tests {
         original.add_sheet(2, 2);
 
         let mut replacement =
-            CellStore::read_memory_state(&original.export_memory_state()).unwrap();
+            CellStore::read_memory_state(test_clock(), &original.export_memory_state()).unwrap();
         let local = replacement.add_sheet(2, 3);
         assert!(
             replacement.is_local_paged(local),
@@ -718,7 +711,7 @@ mod tests {
         crate::tests::support::write_number_column(&mut original, 0, 0, 0, &vec![1.0; EDIT_ROWS]);
 
         let mut replacement =
-            CellStore::read_memory_state(&original.export_memory_state()).unwrap();
+            CellStore::read_memory_state(test_clock(), &original.export_memory_state()).unwrap();
 
         assert_eq!(
             replacement.get_cell(0, 0, 2).string().as_deref(),
@@ -740,7 +733,7 @@ mod tests {
         let bytes = original.export_memory_state();
 
         for length in 0..bytes.len() {
-            assert!(CellStore::read_memory_state(&bytes[..length]).is_err());
+            assert!(CellStore::read_memory_state(test_clock(), &&bytes[..length]).is_err());
         }
     }
 
@@ -776,7 +769,7 @@ mod tests {
         let first_handle = prefix.0.len();
         bytes[first_handle..first_handle + 4].copy_from_slice(&MISSING_SHEET.to_le_bytes());
 
-        assert!(CellStore::read_memory_state(&bytes).is_err());
+        assert!(CellStore::read_memory_state(test_clock(), &bytes).is_err());
     }
 
     #[test]
@@ -798,13 +791,13 @@ mod tests {
             vec!["Amount".into()],
         ));
         let bytes = original.export_memory_state();
-        assert!(CellStore::read_memory_state(&bytes).is_ok());
+        assert!(CellStore::read_memory_state(test_clock(), &bytes).is_ok());
 
         // A named range's sheet follows its name; a table's follows its name.
         for marker in [b"Budget".as_slice(), b"Sales".as_slice()] {
             let mut tampered = bytes.clone();
             patch_u32_after(&mut tampered, marker, MISSING_SHEET);
-            assert!(CellStore::read_memory_state(&tampered).is_err());
+            assert!(CellStore::read_memory_state(test_clock(), &tampered).is_err());
         }
     }
 
@@ -820,7 +813,7 @@ mod tests {
         original.recompute_changed();
 
         let mut replacement =
-            CellStore::read_memory_state(&original.export_memory_state()).unwrap();
+            CellStore::read_memory_state(test_clock(), &original.export_memory_state()).unwrap();
         replacement.set_number(annual, 0, 0, 9.0, 0);
         replacement.recompute_changed();
         assert_eq!(replacement.get_cell(report, 0, 0).num(), 9.0);

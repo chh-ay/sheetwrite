@@ -20,7 +20,6 @@ use std::borrow::Cow;
 use std::rc::Rc;
 
 // Open branches still use these paths and the old name of `CellError`.
-#[cfg(any(target_arch = "wasm32", test))]
 pub(crate) use sheetwrite_base::is_source_kind;
 pub(crate) use sheetwrite_base::CellError as FormulaError;
 pub(crate) use sheetwrite_base::KIND_BOOL;
@@ -45,7 +44,7 @@ pub(crate) const RANGE_CELL_LIMIT: u64 = 4 * crate::calc::SHEET_ROWS as u64;
 /// parser.
 pub(crate) const MAX_FUNCTION_ARGS: usize = 255;
 
-pub(crate) type CellKey = (u32, u32);
+pub type CellKey = (u32, u32);
 
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub(crate) struct AbsCellKey {
@@ -73,7 +72,7 @@ pub(crate) type EvalResult = Value;
 pub(crate) type FormulaResult<T> = Result<T, FormulaError>;
 
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) enum Value {
+pub enum Value {
     Number(f64),
     Text(Rc<str>),
     Bool(bool),
@@ -89,7 +88,8 @@ assert_size!(Value, wasm32: 16, native: 24);
 assert_size!(Option<EvalResult>, wasm32: 16, native: 24);
 
 impl Value {
-    pub(crate) const fn number(value: f64) -> Self {
+    #[must_use]
+    pub const fn number(value: f64) -> Self {
         if value.is_finite() {
             Self::Number(crate::convert::flush_subnormal(value))
         } else {
@@ -97,7 +97,7 @@ impl Value {
         }
     }
 
-    pub(crate) fn text(text: impl Into<Rc<str>>) -> Self {
+    pub fn text(text: impl Into<Rc<str>>) -> Self {
         Self::Text(text.into())
     }
 }
@@ -739,7 +739,6 @@ impl FormulaEntry {
     /// and cached flags. Only the tree is prepared again (name shapes, LET
     /// names) with the flags that come from the parse; the caller sets the
     /// carried flags. Deriving the reads again would discard runtime reads.
-    #[cfg(any(target_arch = "wasm32", test))]
     pub(crate) fn transferred_source(
         mut ast: Option<Ast>,
         source: String,

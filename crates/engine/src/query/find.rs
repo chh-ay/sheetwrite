@@ -7,19 +7,11 @@ mod formats;
 mod number_texts;
 mod scan;
 
-#[wasm_bindgen]
 impl CellStore {
-    /// Cell coordinates that Find's `query` matches, as a flat
-    /// `[row, column, ...]` list. `query` takes Excel's wildcards: `*`, `?` and
-    /// `~`. With `formulas`, a formula cell matches by its formula text, as in
-    /// Excel's "Look in: Formulas"; otherwise every cell matches by its value.
-    /// The list is row-major, then by column number, so search navigation
-    /// runs top-to-bottom, left-to-right.
-    #[wasm_bindgen(js_name = search)]
     #[expect(
         clippy::too_many_arguments,
         clippy::fn_params_excessive_bools,
-        reason = "a WebAssembly export: JavaScript passes the sheet, columns, query and three flags as plain arguments, without building an object per call"
+        reason = "takes its JavaScript export's flat arguments"
     )]
     pub fn search(
         &self,

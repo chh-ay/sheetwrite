@@ -75,6 +75,24 @@ fn data_edge_follows_google_ctrl_arrow_semantics() {
     assert_eq!(store.data_edge(sheet, 50, 0, 1, 0), 0);
 }
 
+/// Any app can call `Grid.dataEdge`, so a call without a direction has to end,
+/// on a filled cell and on an empty one.
+#[test]
+fn data_edge_without_a_direction_stays_where_it_is() {
+    let mut store = CellStore::new();
+    let sheet = store.add_sheet(3, 4);
+    store.set_string(sheet, 1, 2, "x", 0);
+
+    for row in [1, 3] {
+        assert_eq!(store.data_edge(sheet, row, 2, 0, 0), 2, "row {row}");
+        assert_eq!(
+            store.data_edge_ordered(sheet, &[0, 1, 2, 3], row, 2, 0, 0),
+            2,
+            "row {row} in a view order"
+        );
+    }
+}
+
 /// A formula is data whatever it returns: Excel's Ctrl+Arrow stops at a
 /// formula that shows nothing (`=""`), and the scan in a view order agrees.
 #[test]

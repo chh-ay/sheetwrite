@@ -1,7 +1,5 @@
 //! Bounded commit output for chart tracking, collected from existing pass work.
 
-use wasm_bindgen::prelude::*;
-
 use super::CellStore;
 use crate::cells::CellStorage;
 use crate::convert::{u32_from_usize, usize_from_u32};
@@ -149,19 +147,11 @@ fn may_be_vacated(cells: &CellStorage, rect: DirtyRect) -> bool {
     })
 }
 
-#[wasm_bindgen]
 impl CellStore {
-    /// Enable bounded recalculation reporting while a chart tracker is attached.
-    /// Disabling releases its storage. Enabling starts with an empty report.
-    #[wasm_bindgen(js_name = setRecalculationTracking)]
     pub fn set_recalculation_tracking(&mut self, enabled: bool) {
         self.recalculation = enabled.then(|| Box::new(Recalculation::default()));
     }
 
-    /// Rectangles waiting in the report: `-1` when tracking is off or the
-    /// report overflowed (refresh conservatively), otherwise the count. Core
-    /// asks this first so a commit with nothing to report crosses no array.
-    #[wasm_bindgen(js_name = recalculatedRectCount)]
     #[must_use]
     pub fn recalculated_rect_count(&self) -> i32 {
         self.recalculation
@@ -172,13 +162,6 @@ impl CellStore {
             })
     }
 
-    /// Take `[sheet, row_start, row_end, col_start, col_end]` half-open rectangles
-    /// accumulated since `beginMutation`, standalone `recompute` or `recomputeVolatile`.
-    /// Includes selected formulas (even when their value stayed equal), changed
-    /// spill/pivot cells and dirty source seeds, which also hold detached spill cells.
-    /// Empty after overflow or with tracking off; check `recalculatedRectCount` first.
-    /// Taking clears the report but retains its capacity for the next commit.
-    #[wasm_bindgen(js_name = recalculatedRects)]
     pub fn recalculated_rects(&mut self) -> Vec<u32> {
         let Some(changes) = self.recalculation.as_deref_mut() else {
             return Vec::new();
