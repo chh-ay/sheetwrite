@@ -97,7 +97,7 @@ impl CellStore {
         self.sheet_names[handle] = name.to_owned();
         self.sheet_ids.insert(id.to_owned(), handle);
         self.sheet_lookup.insert(name_key, handle);
-        let affected = self.bind_pending_sheet_formulas(id, name);
+        let affected = self.bind_pending_sheet_formulas(name);
         if !affected.is_empty() {
             self.recompute_seed_sheets(&affected);
         }
@@ -142,7 +142,7 @@ impl CellStore {
         let old_name = std::mem::replace(&mut self.sheet_names[handle], name.to_owned());
         self.sheet_lookup.insert(name_key, handle);
         self.rename_sheet_in_named_formulas(handle, &old_name, name);
-        for pending_sheet in self.bind_pending_sheet_formulas(id, name) {
+        for pending_sheet in self.bind_pending_sheet_formulas(name) {
             if !affected.contains(&pending_sheet) {
                 affected.push(pending_sheet);
             }
@@ -412,14 +412,11 @@ impl CellStore {
         (!held_by_other).then_some(name_key)
     }
 
-    /// Binds the formulas that wait for a sheet with this `id` or `name`, and
-    /// returns the sheets that hold them. Only formulas whose retained tree
-    /// names the sheet are visited, through the unresolved-sheet index. The
-    /// index holds stable formula ids, so it stays correct when formulas move
-    /// between cells.
-    fn bind_pending_sheet_formulas(&mut self, id: &str, name: &str) -> Vec<SheetHandle> {
-        let keys = [sheet_name_key(name), sheet_name_key(id)];
-        let users = self.formula_slots.unresolved_sheet_users(&keys);
+    /// Binds the formulas that wait for a sheet called `name`, and returns the sheets that hold them.
+    fn bind_pending_sheet_formulas(&mut self, name: &str) -> Vec<SheetHandle> {
+        let users = self
+            .formula_slots
+            .unresolved_sheet_users(&[sheet_name_key(name)]);
         if users.is_empty() {
             return Vec::new();
         }
@@ -458,17 +455,12 @@ impl CellStore {
         order: &[SheetHandle],
     ) -> Option<FormulaEntry> {
         let entry = self.formula_slots.get_mut(formula)?;
-        let ids = &self.sheet_ids;
         let lookup = &self.sheet_lookup;
         let names = NameScope::new(&self.bindings, location.sheet);
         crate::eval::place::with_formula_origin((location.row, location.column), || {
             entry.bind_sheets(
                 names,
-                &|name| {
-                    ids.get(name)
-                        .or_else(|| lookup.get(&sheet_name_key(name)))
-                        .copied()
-                },
+                &|name| lookup.get(&sheet_name_key(name)).copied(),
                 &|span| place_span(span, order),
             )
         })
@@ -481,19 +473,17 @@ impl CellStore {
         self.sheet_alive.get(sheet.index()) == Some(&true)
     }
 
-    /// Resolve a sheet id or case-insensitive name to its stable handle.
-    pub(super) fn sheet_handle(&self, name: &str) -> Option<SheetHandle> {
-        self.sheet_ids
-            .get(name)
-            .or_else(|| self.sheet_lookup.get(&sheet_name_key(name)))
-            .copied()
+    /// A sheet's id is no name: a formula that read one would mean another sheet
+    /// once a sheet takes that name.
+    pub(crate) fn sheet_called(&self, name: &str) -> Option<SheetHandle> {
+        self.sheet_lookup.get(&sheet_name_key(name)).copied()
     }
 
     /// Binds the sheet references of a tree parsed outside a cell, such as a
     /// defined name or a measure, in place. Returns `#REF!` when the tree
     /// names a local sheet that does not exist.
     pub(super) fn resolve_sheets(&self, mut ast: Ast) -> Result<Ast, FormulaError> {
-        bind_sheet_refs(&mut ast, &|name| self.sheet_handle(name), &|span| {
+        bind_sheet_refs(&mut ast, &|name| self.sheet_called(name), &|span| {
             place_span(span, &self.tab_order())
         });
         if has_unresolved_local_sheets(&ast) {

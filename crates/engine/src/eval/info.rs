@@ -8,7 +8,7 @@ use super::matrix::{add_text_bytes, optional_ast, range_from_ast, EvalMatrix};
 use super::place::current_formula_origin;
 use super::reference::is_runtime_reference;
 use super::{address_text, EvalAt, EvalPass};
-use crate::calc::{sheet_name_key, Ast, Func};
+use crate::calc::{Ast, Func};
 use crate::convert::{f64_from_usize, usize_from_u32};
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
@@ -344,7 +344,7 @@ impl CellStore {
                 Some(range) => range.sheet,
                 None => match self.eval_ast(value, sheet, pass, depth + 1) {
                     Value::Error(error) => return Err(error),
-                    Value::Text(name) => self.sheet_named(&name).ok_or(FormulaError::Na)?,
+                    Value::Text(name) => self.sheet_called(&name).ok_or(FormulaError::Na)?,
                     Value::Number(_) | Value::Bool(_) | Value::Blank => {
                         return Err(FormulaError::Na)
                     }
@@ -358,15 +358,6 @@ impl CellStore {
             .position(|&handle| handle == target)
             .map(|index| Value::number(f64_from_usize(index + 1)))
             .ok_or(FormulaError::Ref)
-    }
-
-    /// The live sheet whose name matches `name`, ignoring case as Excel
-    /// does.
-    fn sheet_named(&self, name: &str) -> Option<SheetHandle> {
-        self.sheet_lookup
-            .get(&sheet_name_key(name))
-            .copied()
-            .filter(|&handle| self.is_live(handle))
     }
 
     /// SHEETS([reference]): every sheet of the workbook, or the sheets a
