@@ -449,8 +449,7 @@ impl CellStore {
             // Rebuilt when needed.
             formula_results: _,
             _formula_templates: _,
-            #[cfg(feature = "analysis")]
-                regex_patterns: _,
+            regex_patterns: _,
             // Off in an idle store.
             loading_page: _,
             remote_load: _,
@@ -459,13 +458,10 @@ impl CellStore {
             // The host sends these to the new store again.
             recalculation: _,
             conditional_rules: _,
-            #[cfg(feature = "host-functions")]
-                custom_functions: _,
+            custom_functions: _,
             pivots: _,
-            #[cfg(feature = "analysis")]
-                relationships: _,
-            #[cfg(feature = "analysis")]
-                stored_tables: _,
+            relationships: _,
+            stored_tables: _,
         } = self;
 
         let mut out = Writer::new(STORE_TAG);
