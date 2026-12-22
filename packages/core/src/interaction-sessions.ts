@@ -1064,8 +1064,7 @@ export class InteractionSessions {
     const opens_list =
       validation_rule !== undefined &&
       (condition?.kind === "list" ? list !== undefined : initial === undefined);
-    // The custom-editor host and the list dropdown load on first use; an
-    // edit that needs one starts once its code is here.
+    // Custom editors and lists load on first use; the edit starts once their code is here.
     let lazy_editor: LazyModule<unknown> | null = null;
     if (custom) lazy_editor = focus ? customEditorModule : null;
     else if (opens_list) lazy_editor = validationEditorModule;
