@@ -137,20 +137,18 @@ describe("canonical workspace graph", () => {
 
     expect(BUILD_NODES[0]?.command).toEqual(["bun", "scripts/workspace-tooling.ts", "build-rust"]);
     expect(RUST_BUILD_NODES).toHaveLength(wasm_pack_builds.length);
-    // The engine's wasm-pack build reuses the cargo build only when the features and the
-    // link map path its build script passes to the linker are the same.
+    // The engine's wasm-pack build reuses the cargo build only when the link map path its
+    // build script passes to the linker is the same.
+    const link_map = /SHEETWRITE_LINK_MAP=(\S+)/;
     const wasm_pack =
       wasm_pack_builds.find(
-        ([name, command]) => name === "@sheetwrite/wasm" && command.includes("--features"),
+        ([name, command]) => name === "@sheetwrite/wasm" && link_map.test(command),
       )?.[1] ?? "";
     const cargo = RUST_BUILD_NODES.find((node) => node.id === "cargo:@sheetwrite/wasm");
     if (cargo === undefined) throw new Error("No cargo build for @sheetwrite/wasm");
-    const cargo_command = cargo.command.join(" ");
-    for (const setting of [/--features (\S+)/, /SHEETWRITE_LINK_MAP=(\S+)/]) {
-      const expected = setting.exec(wasm_pack)?.[1] ?? "";
-      expect(expected).not.toBe("");
-      expect(setting.exec(cargo_command)?.[1]).toBe(expected);
-    }
+    const expected = link_map.exec(wasm_pack)?.[1] ?? "";
+    expect(expected).not.toBe("");
+    expect(link_map.exec(cargo.command.join(" "))?.[1]).toBe(expected);
   });
 });
 

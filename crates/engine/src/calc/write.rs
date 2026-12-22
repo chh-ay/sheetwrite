@@ -100,8 +100,9 @@ pub(crate) fn write_ast_with_names(ast: &Ast, out: &mut String, names: &WrittenN
         Ast::Str(value) => write_text(value, out),
         Ast::Bool(value) => out.push_str(if *value { "TRUE" } else { "FALSE" }),
         Ast::Error(error) => out.push_str(error.sentinel()),
-        Ast::Name(name) => out.push_str(name),
-        Ast::LetName { name, .. } => out.push_str(name),
+        Ast::Name(name) | Ast::LetName { name, .. } | Ast::Parameter { name, .. } => {
+            out.push_str(name)
+        }
         Ast::DefinedName(id, _) => {
             if let Some(table) = names.names {
                 table.write_spelling(*id, names.sheets, out);
@@ -138,11 +139,7 @@ pub(crate) fn write_ast_with_names(ast: &Ast, out: &mut String, names: &WrittenN
         }
         Ast::SheetSpan(span) => write_sheet_span(span, names, out),
         Ast::Missing => {}
-        #[cfg(feature = "analysis")]
-        Ast::Parameter { name, .. } => out.push_str(name),
-        #[cfg(feature = "analysis")]
         Ast::Lambda(definition) => write_lambda(definition, out, names),
-        #[cfg(feature = "analysis")]
         Ast::RegexPattern(pattern) => write_text(pattern.text(), out),
         Ast::InvalidRef => out.push_str("#REF!"),
         Ast::Array(array) => write_array_literal(array, out),
@@ -158,7 +155,6 @@ pub(crate) fn write_ast_with_names(ast: &Ast, out: &mut String, names: &WrittenN
             write_implicit_intersection(&arguments[0], out, names);
         }
         Ast::Func(func, arguments, _) => write_call(func_name(*func), arguments, out, names),
-        #[cfg(feature = "analysis")]
         Ast::UnknownFunc(call) if call.name == crate::eval::analysis::lambda::CALL => {
             write_lambda_call(&call.args, out, names);
         }
@@ -349,7 +345,6 @@ fn write_call(name: &str, arguments: &[Ast], out: &mut String, names: &WrittenNa
 }
 
 /// Writes a LAMBDA as `LAMBDA(parameter,...,body)`.
-#[cfg(feature = "analysis")]
 #[inline]
 fn write_lambda(definition: &LambdaDefinition, out: &mut String, names: &WrittenNames<'_>) {
     out.push_str(func_name(Func::Analysis(crate::eval::analysis::LAMBDA_ID)));
@@ -364,7 +359,6 @@ fn write_lambda(definition: &LambdaDefinition, out: &mut String, names: &Written
 
 /// Writes an immediate call of a lambda, whose first argument is the
 /// callee, as `callee(arg,...)`.
-#[cfg(feature = "analysis")]
 #[inline]
 fn write_lambda_call(arguments: &[Ast], out: &mut String, names: &WrittenNames<'_>) {
     if let Some(callee) = arguments.first() {

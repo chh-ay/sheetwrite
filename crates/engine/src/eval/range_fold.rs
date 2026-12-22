@@ -369,7 +369,6 @@ fn sum_scalar_or_range<'s>(
         | Ast::LetSlot { .. }
         | Ast::LetName { .. }
         | Ast::Array { .. } => Some(SumArg::Scalar { reference: false }),
-        #[cfg(feature = "analysis")]
         Ast::Parameter { .. } | Ast::Lambda(_) | Ast::RegexPattern(_) => {
             Some(SumArg::Scalar { reference: false })
         }

@@ -16,13 +16,6 @@ use crate::types::FormulaError;
 /// Why a formula returned `#CALC!`, as the sub-types Excel 16.0 writes for
 /// the error.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(
-    not(feature = "analysis"),
-    expect(
-        dead_code,
-        reason = "only the analysis functions (LAMBDA, BYROW, MAP) return two of the reasons"
-    )
-)]
 pub(crate) enum CalcReason {
     /// A function needed one value per cell and got an array, as
     /// `=BYROW(A1:A2,LAMBDA(r,SEQUENCE(2)))`.
