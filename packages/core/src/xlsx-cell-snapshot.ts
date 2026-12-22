@@ -10,7 +10,8 @@ import type { SnapshotCells } from "./xlsx-cells.js";
  */
 export function snapshotCells(snapshot: WorkbookSnapshot, cells: SnapshotCells): CellBlock[][] {
   const { xlsxSource: _source, ...workbook } = snapshot.workbook;
-  const checked = new CheckedSnapshot({ ...snapshot, workbook }, 0, cells);
+  const sheets = snapshot.sheets.map(formula_sheet);
+  const checked = new CheckedSnapshot({ ...snapshot, workbook, sheets }, 0, cells);
   const store = SheetwriteStore.fromSnapshot(checked, { storage: "paged" });
   try {
     const { sheets } = store.exportSnapshot();
@@ -20,6 +21,22 @@ export function snapshotCells(snapshot: WorkbookSnapshot, cells: SnapshotCells):
   } finally {
     store.dispose();
   }
+}
+
+/** What cells and formulas need of a sheet. The rest isn't checked yet, so a store could refuse it. */
+function formula_sheet(sheet: SheetSnapshot): SheetSnapshot {
+  const { id, name, order, kind, dashboard, rowCount: row_count, columns, tables } = sheet;
+  return {
+    id,
+    name,
+    order,
+    ...(kind === undefined ? {} : { kind }),
+    ...(dashboard === undefined ? {} : { dashboard }),
+    rowCount: row_count,
+    columns,
+    ...(tables === undefined ? {} : { tables }),
+    cells: [],
+  };
 }
 
 function save_results(store: SheetwriteStore, sheets: readonly SheetSnapshot[]): void {

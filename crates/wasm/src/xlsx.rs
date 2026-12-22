@@ -43,6 +43,7 @@ const fn problem_code(kind: ProblemKind) -> u32 {
         ProblemKind::MacroName => 8,
         ProblemKind::ProgramLink => 9,
         ProblemKind::UnknownTotal => 10,
+        ProblemKind::OverlappingArray => 11,
     }
 }
 

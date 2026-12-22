@@ -37,7 +37,7 @@ import { readPivotSlicers } from "./pivot-slicers.js";
 import { readPivots } from "./pivot.js";
 import { capturePreserved } from "./preservation.js";
 import { buildWorkbookSheets } from "./reader-assembly.js";
-import { cellsForSnapshot } from "./reader-cells.js";
+import { cellsForSnapshot, trimCellStyles } from "./reader-cells.js";
 import {
   loadWorkbookPackage,
   readSourceSheets,
@@ -513,7 +513,11 @@ async function assemble_loaded(
     context,
   );
   const goes_to_store = cells_go_to === "store" && !needs_cells(loaded, resolved_metadata);
-  if (!goes_to_store) await addSnapshotCells(snapshot, cells);
+  if (!goes_to_store) {
+    await addSnapshotCells(snapshot, cells);
+    trimCellStyles(sheets);
+  }
+
   restoreSidecarFields(snapshot, resolved_metadata);
 
   await load_workbook_objects(

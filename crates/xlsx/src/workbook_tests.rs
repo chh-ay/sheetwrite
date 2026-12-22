@@ -252,10 +252,10 @@ fn leaves_out_the_values_that_formulas_fill_in() {
     assert_eq!(problems, [ProblemKind::DataTable]);
 }
 
-/// Excel opens such a file. One of the two formulas can't spill there.
+/// Excel opens such a file. The second formula can't spill there, so its cells keep their values.
 #[test]
-fn areas_may_overlap() {
-    let (cells, _problems) = read_sheet(
+fn the_first_of_two_overlapping_areas_wins() {
+    let (cells, problems) = read_sheet(
         "<row r=\"1\"><c r=\"B1\"><f t=\"array\" ref=\"B1:B3\">X</f></c></row>\
          <row r=\"2\"><c r=\"A2\"><f t=\"array\" ref=\"A2:C2\">Y</f></c><c r=\"B2\"><v>1</v></c>\
          <c r=\"C2\"><v>2</v></c></row>\
@@ -267,11 +267,13 @@ fn areas_may_overlap() {
         cells,
         [
             "0,1 0 =X array fills 3x1 -> blank",
-            "1,0 0 =Y array fills 1x3 -> blank",
+            "1,0 0 =Y array -> blank",
+            "1,2 0 2",
             "2,0 0 3",
             "2,2 0 5",
         ]
     );
+    assert_eq!(problems, [ProblemKind::OverlappingArray]);
 }
 
 #[test]

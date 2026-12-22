@@ -328,6 +328,7 @@ const fn not_kept(problem: &sheetwrite_xlsx::Problem) -> Skipped {
         ProblemKind::MacroName => ("names of macros", SkippedEffect::AnyFormula),
         ProblemKind::ProgramLink => ("links to running programs", SkippedEffect::AnyFormula),
         ProblemKind::UnknownTotal => ("unknown totals of tables", SkippedEffect::NoFormula),
+        ProblemKind::OverlappingArray => ("overlapping array formulas", SkippedEffect::AnyFormula),
     };
 
     Skipped {

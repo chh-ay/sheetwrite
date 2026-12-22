@@ -15,6 +15,9 @@ import type { ParsedStyles } from "./styles.js";
 /** Rows times columns of one sheet that a store can hold. */
 const SHEET_CELLS_MAX = 20_000_000;
 
+/** The number of a link that the engine didn't read, as a file writes it: `[1]`. */
+const READS_LINK = /\[\d+\]/;
+
 /** Reads the cells of the file. The caller has to `dispose` them, or give them to a store. */
 export async function readCells(
   data: Blob | ArrayBuffer | Uint8Array,
@@ -42,6 +45,11 @@ function cells_failure(error: unknown, context: XlsxCodecContext): unknown {
       SHEET_CELLS_MAX + 1,
       context.operation,
     );
+  }
+
+  if (error.message.includes("nested too deeply")) {
+    const { maxXmlDepth: limit } = context.limits;
+    return new XlsxResourceError("maxXmlDepth", limit, limit + 1, context.operation);
   }
 
   return error.message.startsWith("file ") ? file_failure(error.message.slice(5)) : error;
@@ -91,6 +99,10 @@ const PROBLEM_WARNINGS: Partial<
   dataTable: [
     "unsupported-feature",
     "Excel data table was kept as the values it saved, which do not recalculate",
+  ],
+  overlappingArray: [
+    "unsupported-feature",
+    "Dynamic array overlaps another spill; the values saved in its cells were kept",
   ],
 };
 
@@ -180,11 +192,39 @@ export function cellsForSnapshot(
       if (kind !== "formula") return;
       const mark = at.lastIndexOf("!");
       emitWarning(context, {
-        code: "formula-loss",
+        code: READS_LINK.test(formula) ? "external-formula" : "formula-loss",
         message: `Formula ${formula} can't be calculated here; the cell keeps its saved value`,
         sheet: at.slice(0, mark),
         cell: at.slice(mark + 1),
       });
     },
   };
+}
+
+/**
+ * Takes out of the cells' styles what their column says anyway, since each cell format has one
+ * style for all columns. Blank cells that said nothing else go too.
+ */
+export function trimCellStyles(sheets: readonly SheetSnapshot[]): void {
+  for (const { cells: blocks, columns } of sheets) {
+    for (const block of blocks) {
+      block.cells = block.cells.filter((cell) => {
+        const { style, value } = cell;
+        if (style === undefined) return true;
+
+        const column = columns[block.startCol + cell.colOffset];
+        const is_text = value.kind === "literal" && typeof value.value !== "number";
+        const { numberFormat: format } = style;
+        const says_general = format === "General" && (is_text || !column?.numberFormat);
+        if (says_general || format === column?.numberFormat) delete style.numberFormat;
+        if (style.verticalAlign === "middle" && column?.cellStyle?.verticalAlign !== "bottom") {
+          delete style.verticalAlign;
+        }
+        if (Object.keys(style).length > 0) return true;
+
+        delete cell.style;
+        return value.kind !== "literal" || value.value !== null;
+      });
+    }
+  }
 }

@@ -57,6 +57,7 @@ const PROBLEM_KINDS = [
   "macroName",
   "programLink",
   "unknownTotal",
+  "overlappingArray",
 ] as const;
 
 /** Something that was read, but not kept as the file has it. */
