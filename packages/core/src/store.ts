@@ -84,7 +84,7 @@ import { addRowGroup, collapseRowGroup, removeRowGroup } from "./store/ranges.js
 import { type SheetDimensions, SheetGrowth } from "./store/sheet-growth.js";
 import { decodeWorkbookSnapshot, freezeXlsxSource } from "./store/snapshot-codec.js";
 import type { StoredTableHost, StoredTableLoader } from "./store/stored-tables.js";
-import type { UnloadedCells } from "./store/unloaded-cells.js";
+import { UnloadedCells } from "./store/unloaded-cells.js";
 import {
   clearViewPatch,
   columnFilterPatch,
@@ -674,11 +674,13 @@ export class SheetwriteStore implements Store {
 
   /**
    * Copies one range for undo; the caller must dispose the copy when it is
-   * dropped. `UnloadedCells` names the cells the datasource has not delivered
-   * yet, which no copy can hold; `null` means the range is outside its sheet.
+   * dropped. `null` when the range is outside its sheet. Throws
+   * {@link IncompleteDataError} when the datasource has not delivered all of it.
    */
-  captureRangeHistory(input: Range): CompactRangeHistory | UnloadedCells | null {
-    return this.engine.captureRangeHistory(input);
+  captureRangeHistory(input: Range): CompactRangeHistory | null {
+    const captured = this.engine.captureRangeHistory(input);
+    if (captured instanceof UnloadedCells) throw this.engine.incompleteDataError(input.sheet);
+    return captured;
   }
 
   /** The workbook model: its sheets, columns and metadata, without cell values. */

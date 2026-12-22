@@ -3217,6 +3217,9 @@ export class GridImpl implements Grid {
       return;
     }
     this.refused_edit = { addr, message };
+    // The user can have scrolled away from the cell they typed into.
+    const focus = this.selection.focusCell;
+    if (focus) this.scrollToCell({ sheet: this.active_sheet, ...focus });
     this.schedule_render();
   }
 

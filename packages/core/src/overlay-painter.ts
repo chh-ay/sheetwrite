@@ -526,6 +526,8 @@ export class OverlayPainter {
   private last_presence_version = -1;
   private last_cut_version = -1;
   private last_flash_version = -1;
+  /** Why the active cell's last edit was refused, as this paint shows it. */
+  private last_refused: string | null = null;
   private last_search_version = -1;
   private last_geometry_version = -1;
   private last_paint_notes: readonly CellNote[] | undefined;
@@ -826,8 +828,10 @@ export class OverlayPainter {
     const fill_c1 = fill ? fill.c1 : 0;
     const fill_tip = this.deps.fillTip();
     const auto_fill_target = this.deps.autoFillTarget();
+    const refused = this.deps.refusedEdit();
 
     if (
+      refused === this.last_refused &&
       theme === this.last_paint_theme &&
       content_top === this.last_content_top &&
       scroll_left === this.last_scroll_left &&
@@ -873,6 +877,7 @@ export class OverlayPainter {
     this.last_presence_version = this.presence_version;
     this.last_cut_version = this.cut_version;
     this.last_flash_version = this.flash_version;
+    this.last_refused = refused;
     this.last_search_version = search_version;
     this.last_geometry_version = geometry_version;
     this.last_paint_notes = notes;
@@ -2101,7 +2106,7 @@ export class OverlayPainter {
   ): void {
     const focus = this.deps.selection().focusCell;
     const rule = focus ? this.deps.validationRuleAt(focus.row, focus.col) : undefined;
-    const refused = this.deps.refusedEdit();
+    const refused = this.last_refused;
     const cell =
       focus && (rule || refused !== null)
         ? this.deps.screenRect(focus.row, focus.col, content_top, scroll_left)
@@ -2153,8 +2158,12 @@ export class OverlayPainter {
       card.replaceChildren(h("strong", { hidden: !title }, title), h("span", null, message));
     }
     card.style.left = `${Math.round(cell.x + cell.w / 2)}px`;
-    card.style.top = `${Math.round(cell.y + cell.h + INPUT_MESSAGE_GAP)}px`;
     if (!card.isConnected) this.popups.appendChild(card);
+    // Below the cell, or above it when the box would leave the grid.
+    const below = cell.y + cell.h + INPUT_MESSAGE_GAP;
+    const height = card.offsetHeight;
+    const above = cell.y - INPUT_MESSAGE_GAP - height;
+    card.style.top = `${Math.round(below + height > client_h && above > 0 ? above : below)}px`;
   }
 
   /**

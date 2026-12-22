@@ -286,6 +286,8 @@ export class CellLoads {
         this.follow_axis_edit(patch);
         return;
       default: {
+        // The engine clears no cell of a paged sheet that it holds nothing for.
+        if (this.paged && patch.op === "clearRange") return;
         const range = pivotWrittenRange(patch);
         const known = range && blanks.get(range.sheet);
         if (!known) return;
@@ -293,6 +295,29 @@ export class CellLoads {
         this.written(known, start.col, end.col + 1, start.row, end.row + 1);
       }
     }
+  }
+
+  /**
+   * The cells of a paged sheet in `range` that are blank because they were
+   * made here. The engine holds none of them, so what reads or formats them
+   * writes them first.
+   */
+  madeBlanks({ sheet, start, end }: Range): Range[] {
+    const known = this.paged ? this.blanks?.get(sheet) : undefined;
+    if (!known) return [];
+    const made: Range[] = [];
+    for (let col = start.col; col <= end.col; col++) {
+      for (const rows of known.rows(col)?.intersections(start.row, end.row + 1) ?? []) {
+        made.push({ sheet, start: { row: rows.start, col }, end: { row: rows.end - 1, col } });
+      }
+    }
+    return made;
+  }
+
+  /** The engine now holds the cells of `range`, which {@link madeBlanks} listed. */
+  blanksWritten({ sheet, start, end }: Range): void {
+    const known = this.blanks?.get(sheet);
+    if (known) this.written(known, start.col, end.col + 1, start.row, end.row + 1);
   }
 
   /** Make the cells of `range` unread again, as a rollback of a write over them must. */

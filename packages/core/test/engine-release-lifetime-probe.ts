@@ -8,7 +8,6 @@ import assert from "node:assert/strict";
 
 import { getEngine } from "../src/engine.js";
 import { initSheetwrite, releaseEngineMemory, SheetwriteStore } from "../src/index.js";
-import { UnloadedCells } from "../src/store/unloaded-cells.js";
 import { collectUntilFreed } from "./collect-garbage.js";
 import { makeWorkbook } from "./fixtures.js";
 
@@ -18,9 +17,7 @@ const store = new SheetwriteStore(makeWorkbook(2));
 const disposed = new SheetwriteStore(makeWorkbook(2));
 const range = { sheet: "s1", start: { row: 0, col: 0 }, end: { row: 1, col: 1 } };
 const snapshot = disposed.captureRangeHistory(range);
-if (!snapshot || snapshot instanceof UnloadedCells) {
-  throw new Error("Expected a compact history resource");
-}
+if (!snapshot) throw new Error("Expected a compact history resource");
 
 disposed.dispose();
 

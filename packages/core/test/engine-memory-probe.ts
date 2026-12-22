@@ -10,7 +10,6 @@ import { getEngine } from "../src/engine.js";
 import { initSheetwrite } from "../src/grid.js";
 import { releaseEngineMemory } from "../src/index.js";
 import { SheetwriteStore } from "../src/store.js";
-import { UnloadedCells } from "../src/store/unloaded-cells.js";
 import type { DataSourcePage, DocumentOp } from "../src/types.js";
 import { makeWorkbook } from "./fixtures.js";
 
@@ -77,7 +76,7 @@ dense.applyTransaction({
 });
 
 const history = dense.captureRangeHistory(range);
-if (!history || history instanceof UnloadedCells) throw new Error("Expected compact history");
+if (!history) throw new Error("Expected compact history");
 
 const edit: DocumentOp = { op: "set", addr: address, value: { kind: "literal", value: "unsaved" } };
 paged.applyTransaction({ patches: [edit] });
@@ -230,7 +229,6 @@ for (const keep_history of [false, true]) {
   await releaseEngineMemory();
   const store = new SheetwriteStore(makeWorkbook(million_rows), source);
   const retained = keep_history ? store.captureRangeHistory(entire_sheet) : null;
-  assert(!(retained instanceof UnloadedCells));
 
   try {
     store.applyTransaction({

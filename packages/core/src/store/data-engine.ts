@@ -1946,6 +1946,21 @@ export class StoreDataEngine {
     return this.paged_dirty_preflight?.issue(patches, this.resource_operation) ?? null;
   }
 
+  /** The error of a read over cells of `sheet` that no page has brought yet. */
+  incompleteDataError(sheet: SheetId): IncompleteDataError {
+    const meta = this.sheets.sheetMeta(sheet);
+    const total_cells = meta.rowCount * meta.columns.length;
+    let loaded_cells = total_cells;
+    for (const { start, end } of this.loads.inSheet(meta, Number.POSITIVE_INFINITY)?.ranges ?? []) {
+      loaded_cells -= (end.row - start.row + 1) * (end.col - start.col + 1);
+    }
+    return new IncompleteDataError(sheet, {
+      status: "incomplete",
+      loadedCells: loaded_cells,
+      totalCells: total_cells,
+    });
+  }
+
   /** Throw `IncompleteDataError` while a paged sheet has unloaded cells a query would need. */
   requireCompleteQuery(sheet: SheetId): void {
     const capability = this.queryCapability(sheet);
@@ -3231,6 +3246,7 @@ export class StoreDataEngine {
     const handle = this.sheets.handles.get(bounds.sheet);
     const order = decodeRowOrder(patch);
     if (handle === undefined || !order) return [];
+    this.load_made_blanks(patch);
 
     const cols = bounds.end.col - bounds.start.col + 1;
     const offsets = this.wasm.permuteRowsLosses(
@@ -3286,6 +3302,7 @@ export class StoreDataEngine {
     const handle = this.sheets.handles.get(from.sheet);
     const to_handle = this.sheets.handles.get(to.sheet);
     if (handle === undefined || to_handle === undefined) return [];
+    this.load_made_blanks(patch);
 
     const records = this.wasm.moveCellsLosses(
       handle,
@@ -4058,6 +4075,35 @@ export class StoreDataEngine {
     return target === null || !isDashboard(this.sheets.find(target));
   }
 
+  /** Load the blank cells made here that `patch` reads, as a page would, before its losses are asked for. */
+  private load_made_blanks(patch: MoveCellsOperation | PermuteRowsOperation): void {
+    if (this.made_blanks_of(patch).length === 0) return;
+    this.wasm.beginPageLoad();
+    try {
+      this.write_made_blanks(patch);
+    } finally {
+      this.commit_engine_sources();
+    }
+  }
+
+  /** The cells `patch` reads that are blank because they were made here; see {@link CellLoads.madeBlanks}. */
+  private made_blanks_of(patch: DocumentOp): Range[] {
+    const read = cellsReadToApply(patch);
+    return read === "sheet" ? [] : read.flatMap((range) => this.loads.madeBlanks(range));
+  }
+
+  private write_made_blanks(patch: DocumentOp): boolean {
+    return this.made_blanks_of(patch).every((made) => {
+      const cells = Array.from({ length: made.end.row - made.start.row + 1 }, (_, offset) => ({
+        offset,
+        value: { kind: "literal", value: null } as const,
+      }));
+      if (!this.write_sparse_block(made, cells)) return false;
+      this.loads.blanksWritten(made);
+      return true;
+    });
+  }
+
   private apply_patch(
     patch: DocumentOp,
     changes: ChangeEvent["changes"] | null,
@@ -4065,6 +4111,12 @@ export class StoreDataEngine {
     trusted_history = false,
   ): boolean {
     if (!this.sheet_takes(patch)) return false;
+    if (
+      (patch.op === "setRangeStyle" || patch.op === "permuteRows" || patch.op === "moveCells") &&
+      !this.write_made_blanks(patch)
+    ) {
+      return false;
+    }
 
     switch (patch.op) {
       case "set": {
