@@ -280,6 +280,35 @@ fn shown_after_write(mut store: CellStore, formula: &str, value: &CellInput<'_>)
     }
 }
 
+/// Rules written for B2 and asked in B4, and whether a sheet with a data source
+/// can tell. `Own` is that cell, `Whole` a range over it, and `Beside` lies in
+/// another column.
+const RULES_FOR_B2: [(&str, bool); 23] = [
+    ("=B2>A2", true),
+    ("=LEN(B2)", true),
+    ("=B2", true),
+    ("=Data!B2+1", true),
+    ("=ISTEXT($B2)", true),
+    ("=ISBLANK(B2)", true),
+    ("=A2", true),
+    ("=SUM($A$1:$A$8)", true),
+    ("=COUNTIF($A$1:$A$8,B2)=1", true),
+    ("=MATCH(B2,$A$1:$A$8,0)", true),
+    ("=B2>Beside", true),
+    ("=SUM(Beside)", true),
+    ("=COUNTIF($B$1:$B$8,B2)=1", false),
+    ("=COUNTIF(B2,\">5\")=1", false),
+    ("=COUNTBLANK(B2)=0", false),
+    ("=ROW(B2)=4", false),
+    ("=SUBTOTAL(9,B2)>5", false),
+    ("=ISREF(B2)", false),
+    ("=SUM(B2,A2)", false),
+    ("=Own>5", false),
+    ("=INDIRECT(\"B4\")>5", false),
+    ("=COUNTIF(Whole,B2)=1", false),
+    ("=OFFSET(A2,0,1)>5", false),
+];
+
 #[test]
 fn a_rule_sees_the_new_value_as_if_it_were_written() {
     let fill = |store: &mut CellStore| {
@@ -312,33 +341,7 @@ fn a_rule_sees_the_new_value_as_if_it_were_written() {
         CellInput::Blank,
     ];
 
-    // Written for B2, asked in B4. `Own` is that cell, `Whole` a range over it, and
-    // `Beside` lies in another column.
-    for (formula, is_told_when_paged) in [
-        ("=B2>A2", true),
-        ("=LEN(B2)", true),
-        ("=B2", true),
-        ("=Data!B2+1", true),
-        ("=ISTEXT($B2)", true),
-        ("=ISBLANK(B2)", true),
-        ("=A2", true),
-        ("=SUM($A$1:$A$8)", true),
-        ("=COUNTIF($A$1:$A$8,B2)=1", true),
-        ("=MATCH(B2,$A$1:$A$8,0)", true),
-        ("=B2>Beside", true),
-        ("=SUM(Beside)", true),
-        ("=COUNTIF($B$1:$B$8,B2)=1", false),
-        ("=COUNTIF(B2,\">5\")=1", false),
-        ("=COUNTBLANK(B2)=0", false),
-        ("=ROW(B2)=4", false),
-        ("=SUBTOTAL(9,B2)>5", false),
-        ("=ISREF(B2)", false),
-        ("=SUM(B2,A2)", false),
-        ("=Own>5", false),
-        ("=INDIRECT(\"B4\")>5", false),
-        ("=COUNTIF(Whole,B2)=1", false),
-        ("=OFFSET(A2,0,1)>5", false),
-    ] {
+    for (formula, is_told_when_paged) in RULES_FOR_B2 {
         let rule = Formula::new(formula).unwrap();
         let in_cell = translate_formula(formula, 2, 0);
 
