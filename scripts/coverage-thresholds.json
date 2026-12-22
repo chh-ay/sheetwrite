@@ -181,6 +181,14 @@
       "reason": "Type definitions only, with no code to run; the parser that builds them is covered in calc/"
     },
     {
+      "path": "crates/engine/src/javascript.rs",
+      "reason": "Compiled only for WebAssembly, which native coverage never sees; the package tests run it"
+    },
+    {
+      "path": "crates/engine/src/javascript/host_functions.rs",
+      "reason": "Compiled only for WebAssembly, which native coverage never sees; the custom function tests run it"
+    },
+    {
       "path": "crates/engine/src/lib.rs",
       "reason": "Module wiring only; behavior is covered through crate contract tests"
     }
