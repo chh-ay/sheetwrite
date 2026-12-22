@@ -95,23 +95,18 @@ fn offsets(size: BlockSize) -> impl Iterator<Item = CellOffset> {
 }
 
 fn all_a_reader_sees(block: &CellBlock) -> Vec<String> {
-    let Some(size) = block.size() else {
-        return Vec::new();
-    };
-    let mut lines = vec![format!("{size:?} {:?}", block.parts())];
-    lines.extend(offsets(size).map(|at| {
-        let source = match block.cell(at) {
-            Some(BlockCell::Formula(formula)) => format!(
-                "{} {:?} {:?}",
-                formula.text(),
-                formula.held_spill(),
-                formula.saved().map(shown)
-            ),
-            Some(cell) => shown(cell),
-            None => "no content".to_owned(),
-        };
-        format!("{at:?} {source} {:?}", block.style(at))
-    }));
+    let mut lines = vec![format!("{:?}", block.size())];
+    if let Some(content) = block.content() {
+        lines.extend(content.columns().flatten().map(shown));
+    }
+    if let Some(styles) = block.styles() {
+        lines.extend(
+            styles
+                .columns()
+                .flatten()
+                .map(|style| format!("style {style}")),
+        );
+    }
 
     lines
 }

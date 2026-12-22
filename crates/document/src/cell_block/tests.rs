@@ -26,13 +26,31 @@ fn a_block_keeps_each_cell_at_its_place() {
     let content = block.content().unwrap();
     let styles = block.styles().unwrap();
 
-    assert!(matches!(block.cell(at(1, 0)), Some(BlockCell::Text("Zoë"))));
-    assert!(matches!(block.cell(at(0, 2)), Some(BlockCell::Number(number)) if number == 2.5));
-    assert!(matches!(block.cell(at(0, 1)), Some(BlockCell::Blank)));
-    assert_eq!(block.style(at(1, 2)), Some(7));
-    assert_eq!(block.style(at(0, 2)), Some(0));
-    assert!(block.cell(at(2, 0)).is_none());
-    assert!(block.cell(at(0, 3)).is_none());
+    assert!(matches!(
+        content.cell(at(1, 0)),
+        Some(BlockCell::Text("Zoë"))
+    ));
+    assert!(matches!(content.cell(at(0, 2)), Some(BlockCell::Number(number)) if number == 2.5));
+    assert!(matches!(content.cell(at(0, 1)), Some(BlockCell::Blank)));
+    assert_eq!(styles.style(at(1, 2)), Some(7));
+    assert_eq!(styles.style(at(0, 2)), Some(0));
+    assert!(content.cell(at(2, 0)).is_none());
+    assert!(content.cell(at(0, 3)).is_none());
+
+    let column_lengths: Vec<_> = content.columns().map(Iterator::count).collect();
+    assert_eq!(column_lengths, [2, 2, 2]);
+    let expected = [
+        BlockCell::Blank,
+        BlockCell::Text("Zoë"),
+        BlockCell::Blank,
+        BlockCell::Blank,
+        BlockCell::Number(2.5),
+        BlockCell::Blank,
+    ];
+    let mut pairs = content.columns().flatten().zip(&expected);
+    assert!(pairs.all(|(cell, expected_cell)| cell.same_source(expected_cell)));
+    let styles_by_column: Vec<_> = styles.columns().collect();
+    assert_eq!(styles_by_column, [[0, 0], [0, 0], [0, 7]]);
 }
 
 #[test]
