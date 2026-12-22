@@ -352,7 +352,7 @@ impl CellStore {
 
         let evaluated = match self.eval_argument(source, at.deeper(), pass) {
             Argument::Reference(reference) => {
-                return self.selected_reference(call, &reference, at, pass);
+                return self.selected_reference(call, reference, at, pass);
             }
             // `DROP(INDEX(A1:A3,9),1)` is INDEX's #REF!.
             Argument::Value(Value::Error(error)) => return Argument::error(error),
@@ -373,22 +373,6 @@ impl CellStore {
         self.eval_computed(&Ast::call(call.func, resolved), at, pass)
     }
 
-    /// What TAKE, DROP or TRIMRANGE selects of `source`, its first argument.
-    pub(super) fn selection_of(
-        &self,
-        (func, arguments): (Func, &[Ast]),
-        source: &Reference,
-        at: EvalAt,
-        pass: &mut EvalPass<'_>,
-    ) -> Argument {
-        let call = ReferenceCall {
-            node: &arguments[0],
-            func,
-            arguments,
-        };
-        self.selected_reference(call, source, at, pass)
-    }
-
     #[expect(
         clippy::wildcard_enum_match_arm,
         reason = "`source_argument` lists the functions that reach here"
@@ -396,7 +380,7 @@ impl CellStore {
     fn selected_reference(
         &self,
         call: ReferenceCall<'_>,
-        source: &Reference,
+        source: Reference,
         at: EvalAt,
         pass: &mut EvalPass<'_>,
     ) -> Argument {
@@ -404,10 +388,10 @@ impl CellStore {
             func, arguments, ..
         } = call;
         if func == Func::Index {
-            return Argument::range(self.index_reference(arguments, source, at, pass));
+            return Argument::range(self.index_reference(arguments, &source, at, pass));
         }
 
-        let &Reference::Range(range) = source else {
+        let Reference::Range(range) = source else {
             return Argument::error(FormulaError::Value);
         };
 

@@ -12,7 +12,6 @@ use crate::store::CellStore;
 use crate::types::{FormulaError, FormulaResult, Value};
 
 use super::analysis::lambda::{call_produces_array, parameter_reference};
-use super::argument::{Argument, Reference};
 use super::array::{ast_produces_array, call_shape, Shapes};
 use super::branches::branches_are_lifted;
 use super::index::index_selects_whole_axis;
@@ -341,30 +340,38 @@ impl CellStore {
         let mut bytes = operand_bytes + cells * size_of::<Value>();
         let mut values = Vec::with_capacity(cells);
         let positions = (0..rows).flat_map(|row| (0..columns).map(move |column| (row, column)));
-        let source = self.selected_source(func, &shared.arguments, at, pass);
+        let source = match shared.arguments.first() {
+            Some(argument) if selects_from_source(func) && func != Func::Index => {
+                Some(self.listed_source(func, argument, at, pass))
+            }
+            _ => None,
+        };
         let mut steps = 0_usize;
         for (row, column) in positions {
             let element = element_args(&shared.arguments, &operands, row, column);
-            let (value, built) = count_cells_built(|| {
-                if selects_from_source(func) {
-                    let selecting = LiftedCall {
-                        args: &element,
-                        ..call
-                    };
-                    self.selected_element(selecting, source.as_ref(), pass)
-                } else {
-                    self.eval_ast(&Ast::call(func, element), sheet, pass, depth + 1)
-                }
-            });
+            let value = match &source {
+                Some(listed) => listed
+                    .as_ref()
+                    .map_err(|&error| error)
+                    .and_then(|once| self.first_of_listed(once, &element, at.deeper(), pass))
+                    .unwrap_or_else(Value::Error),
+                None if func == Func::Index => self.eval_index_element(&element, at.deeper(), pass),
+                None => {
+                    let (value, built) = count_cells_built(|| {
+                        self.eval_ast(&Ast::call(func, element), sheet, pass, depth + 1)
+                    });
 
-            // A call that copies the shared arrays builds nothing new by it.
-            let computed = built.saturating_sub(shared.cells);
-            steps = steps
-                .saturating_add(shared.cells)
-                .saturating_add(computed.saturating_mul(BUILT_CELL_STEPS));
-            if steps > LIFT_STEP_LIMIT {
-                return Err(FormulaError::Num);
-            }
+                    // A call that copies the shared arrays builds nothing new by it.
+                    let computed = built.saturating_sub(shared.cells);
+                    steps = steps
+                        .saturating_add(shared.cells)
+                        .saturating_add(computed.saturating_mul(BUILT_CELL_STEPS));
+                    if steps > LIFT_STEP_LIMIT {
+                        return Err(FormulaError::Num);
+                    }
+                    value
+                }
+            };
             add_text_bytes(&mut bytes, &value)?;
             values.push(value);
         }
@@ -420,57 +427,6 @@ impl CellStore {
 
         self.eval_dynamic_array(argument, at.sheet, pass, at.depth + 1)?
             .ok()
-    }
-
-    /// The reference that TAKE, DROP or TRIMRANGE returns a part of.
-    fn selected_source(
-        &self,
-        func: Func,
-        arguments: &[Ast],
-        at: EvalAt,
-        pass: &mut EvalPass<'_>,
-    ) -> Option<Reference> {
-        if func == Func::Index || !selects_from_source(func) {
-            return None;
-        }
-
-        let source = arguments.first()?;
-        self.gives_reference(source, at, pass)
-            .then(|| self.eval_argument(source, at.deeper(), pass))?
-            .into_reference()
-            .ok()
-    }
-
-    /// One element of a call that [selects](selects_from_source): the first
-    /// value of its own result. A reference cannot be an element, so it is
-    /// `#VALUE!`, after any error of the call.
-    fn selected_element(
-        &self,
-        call: LiftedCall<'_>,
-        source: Option<&Reference>,
-        pass: &mut EvalPass<'_>,
-    ) -> Value {
-        let LiftedCall {
-            func,
-            args: element,
-            sheet,
-            depth,
-        } = call;
-        let at = EvalAt::new(sheet, depth);
-        if func == Func::Index {
-            return self.eval_index_element(element, at.deeper(), pass);
-        }
-
-        let Some(reference) = source else {
-            return self
-                .eval_array_function(func, element, at, pass)
-                .map_or_else(Value::Error, EvalMatrix::into_first);
-        };
-
-        match self.selection_of((func, element), reference, at.deeper(), pass) {
-            Argument::Value(value) => value,
-            Argument::Reference(_) | Argument::Array(_) => Value::Error(FormulaError::Value),
-        }
     }
 
     /// The whole array of a function that [returns one](returns_array).
@@ -568,7 +524,7 @@ impl CellStore {
         clippy::wildcard_enum_match_arm,
         reason = "every other node and function gives an array or a value"
     )]
-    fn gives_reference(&self, ast: &Ast, at: EvalAt, pass: &mut EvalPass<'_>) -> bool {
+    pub(super) fn gives_reference(&self, ast: &Ast, at: EvalAt, pass: &mut EvalPass<'_>) -> bool {
         if range_from_ast(ast, self.name_scope(at.sheet)).is_some() {
             return true;
         }
@@ -624,8 +580,8 @@ impl CellStore {
 }
 
 /// Whether `func` returns a part of its first argument, which stays a reference
-/// when that is one. An element of such a call reads one value of the source,
-/// not all of it, except that TRIMRANGE looks for its last values.
+/// when that is one. An element of such a call reads one value of the source, not
+/// all of it.
 const fn selects_from_source(func: Func) -> bool {
     matches!(
         func,

@@ -509,16 +509,36 @@ fn a_list_of_counts_or_positions_runs_the_call_for_each_element() {
     assert_results_on(data, &cases);
 }
 
-/// The source is calculated once and shared, and an element reads one value of
-/// it. Charged with the whole source for each element, this would pass the step
-/// limit of a lifted call and be `#NUM!`.
+/// The source is calculated once and each element reads one value of it: with a
+/// copy or a scan for each element, these would read 400 million values each.
+/// 40,000 positions would also pass the step limit of a lifted call if each
+/// element were charged for the whole source.
 #[test]
-fn every_position_of_a_list_reads_one_shared_source() {
+fn every_element_of_a_list_reads_one_shared_source() {
     assert_results_on(
         &[],
-        &[(
-            "=SUM(INDEX(SORT(SEQUENCE(40000),,-1),SEQUENCE(40000)))",
-            "800020000",
-        )],
+        &[
+            (
+                "=SUM(INDEX(SORT(SEQUENCE(40000),,-1),SEQUENCE(40000)))",
+                "800020000",
+            ),
+            ("=SUM(TAKE(SEQUENCE(20000),-SEQUENCE(20000)))", "200010000"),
+            (
+                "=SUM(DROP(SEQUENCE(20000),SEQUENCE(20000,,0)))",
+                "200010000",
+            ),
+            (
+                "=SUM(DROP(SEQUENCE(20000,2),SEQUENCE(20000,,0),1))",
+                "400020000",
+            ),
+            (
+                "=SUM(TRIMRANGE(SEQUENCE(20000),MOD(SEQUENCE(20000),4)))",
+                "20000",
+            ),
+            (
+                "=ROWS(TRIMRANGE(F1:F20000,MOD(SEQUENCE(20000),4)))",
+                "20000",
+            ),
+        ],
     );
 }
