@@ -429,9 +429,7 @@ fn with_formula_source<R>(cell: FilterCell<'_>, visit: impl FnOnce(&str) -> R) -
     }
     let key = key_for_index(sheet, index)?;
     let entry = sheet.formulas.get(key, &store.formula_slots)?;
-    entry
-        .is_formula()
-        .then(|| visit(&entry.source(&store.written_names())))
+    Some(visit(&entry.source(&store.written_names())))
 }
 
 /// Calls `visit` with the text a value search compares for `cell`, the same

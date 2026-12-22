@@ -75,12 +75,17 @@ describe("Grid worksheet lifecycle", () => {
           range: { sheet: "one", start: { row: 1, col: 0 }, end: { row: 1, col: 0 } },
           style: { italic: true },
         },
-        { op: "set", addr: outgoing, value: { kind: "ref", target }, style: { italic: true } },
+        {
+          op: "set",
+          addr: outgoing,
+          value: { kind: "formula", src: "=Two!A1" },
+          style: { italic: true },
+        },
         { op: "set", addr: external_formula, value: { kind: "formula", src: "='One'!A2+1" } },
         {
           op: "set",
           addr: incoming,
-          value: { kind: "ref", target: { ...anchor, row: 2 } },
+          value: { kind: "formula", src: "=One!A3" },
           style: { underline: true },
         },
       ],
@@ -99,8 +104,8 @@ describe("Grid worksheet lifecycle", () => {
       resolved: 2,
       style: { italic: true },
     });
-    expect(grid.store.getRefTarget(outgoing)).toEqual(target);
-    expect(grid.store.getRefTarget(incoming)).toEqual({ ...anchor, row: 2 });
+    expect(grid.store.getFormula(outgoing)).toBe("=Two!A1");
+    expect(grid.store.getFormula(incoming)).toBe("=One!A3");
     expect(grid.store.getFormula(external_formula)).toBe("='One'!A2+1");
     expect(grid.store.getCell(external_formula).resolved).toBe(3);
     expect(grid.store.getCell(incoming)).toMatchObject({ resolved: 3, style: { underline: true } });
@@ -110,9 +115,8 @@ describe("Grid worksheet lifecycle", () => {
     grid.destroy();
   });
 
-  // The undo of a range edit keeps its reference cells' targets in the
-  // engine, by sheet handle. A sheet that is removed and comes back has to
-  // keep its handle, or that undo finds no target and does nothing.
+  // A sheet that is removed and comes back keeps its engine handle, so an
+  // undo recorded before the removal still finds its cells.
   it.each([
     {
       by: "the undo of its removal",
@@ -142,8 +146,8 @@ describe("Grid worksheet lifecycle", () => {
     grid.applyTransaction({
       patches: [
         { op: "set", addr: target, value: { kind: "literal", value: 7 } },
-        { op: "set", addr: across, value: { kind: "ref", target } },
-        { op: "set", addr: within, value: { kind: "ref", target } },
+        { op: "set", addr: across, value: { kind: "formula", src: "=Two!A1" } },
+        { op: "set", addr: within, value: { kind: "formula", src: "=Two!A1" } },
       ],
     });
     for (const addr of [across, within]) {
@@ -168,7 +172,7 @@ describe("Grid worksheet lifecycle", () => {
 
     for (const addr of [across, within]) {
       expect(grid.store.getCell(addr).style?.bold).toBeUndefined();
-      expect(grid.store.getRefTarget(addr)).toEqual(target);
+      expect(grid.store.getFormula(addr)).toBe("=Two!A1");
     }
     grid.destroy();
   });

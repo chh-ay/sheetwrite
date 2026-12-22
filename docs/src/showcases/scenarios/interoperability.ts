@@ -722,12 +722,6 @@ export async function roundTripWorkbook(
       Object.is(after.value, value.value)
     ) {
       cells_matched++;
-    } else if (
-      value.kind === "ref" &&
-      after?.kind === "ref" &&
-      JSON.stringify(value.target) === JSON.stringify(after.target)
-    ) {
-      cells_matched++;
     }
   }
   const structure_matches = (

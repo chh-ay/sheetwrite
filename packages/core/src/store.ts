@@ -38,7 +38,6 @@ import {
   getEngine,
   isEngineTrap,
   loadEngineFamilies,
-  onEngineFamilies,
   requestEngineFamilies,
   stopEngine,
 } from "./engine.js";
@@ -74,6 +73,11 @@ import {
   type SheetwriteStoreOptions as StoreDataEngineOptions,
 } from "./store/data-engine.js";
 import {
+  type FamilyWatcher,
+  forgetEngineFamilies,
+  watchEngineFamilies,
+} from "./store/engine-family-watchers.js";
+import {
   forgetLiveStoreEngine,
   registerHostCallerRecalculation,
   registerStoreEngine,
@@ -93,7 +97,7 @@ import {
 import { withoutStaleXlsxGraphs } from "./store/xlsx-graphs.js";
 import { setTransactionStorageRevision } from "./transaction-admission.js";
 import type { InverseApplicationOptions, TransactionInverses } from "./transaction-inverses.js";
-import { preparedRestore, TransactionPreparation } from "./transaction-preparation.js";
+import { TransactionPreparation } from "./transaction-preparation.js";
 import { rollbackPrefix } from "./transaction-rollback.js";
 import type { CellScalar, Column, ColumnFilter } from "./types/cell.js";
 import type { CellAddress, Range, SheetId } from "./types/coordinates.js";
@@ -239,7 +243,7 @@ export class SheetwriteStore implements Store {
   private document_version?: number;
   /** Engine generation at construction; a different current value means the instance stopped. */
   private readonly generation = engineGeneration();
-  /** Held by this store alone; {@link FAMILY_WATCHERS} holds it weakly. */
+  /** Held by this store alone; {@link watchEngineFamilies} holds it weakly. */
   private readonly family_watcher: FamilyWatcher = (mask) =>
     this.recalculate_engine(() => this.data_engine.recalculateFamilies(mask));
   /** Reads the rows of the workbook's stored tables into the engine; made for the first workbook that has them. */
@@ -296,7 +300,7 @@ export class SheetwriteStore implements Store {
     registerHostCallerRecalculation(this, (names) =>
       this.recalculate_engine(() => this.data_engine.recalculateHostCallers(names)),
     );
-    watch_engine_families(this.family_watcher);
+    watchEngineFamilies(this.family_watcher);
     // Loading a workbook can call functions of families not loaded yet.
     requestEngineFamilies();
   }
@@ -380,7 +384,7 @@ export class SheetwriteStore implements Store {
     );
     replaceStoreXlsxSource(this, replacement);
     // `this` now recalculates the replacement's engine and takes its stored rows.
-    forget_engine_families(replacement.family_watcher);
+    forgetEngineFamilies(replacement.family_watcher);
     this.stored_tables = replacement.stored_tables?.rehost(this.stored_table_host());
     this.data_engine.storedRowsLost = () => this.load_stored_tables();
     if (this.stored_tables === undefined) this.load_stored_tables();
@@ -703,10 +707,6 @@ export class SheetwriteStore implements Store {
   /** Owning dynamic-array formula cell, or null when `addr` is not spilled. */
   getSpillAnchor(addr: CellAddress): CellAddress | null {
     return this.engine.getSpillAnchor(addr);
-  }
-
-  getRefTarget(addr: CellAddress): CellAddress | null {
-    return this.engine.getRefTarget(addr);
   }
 
   circularReferences(): readonly (readonly CellAddress[])[] {
@@ -1392,7 +1392,7 @@ export class SheetwriteStore implements Store {
 
   /** Frees the engine memory this store holds; do not use the store afterwards. */
   dispose(): void {
-    forget_engine_families(this.family_watcher);
+    forgetEngineFamilies(this.family_watcher);
     // A stopped instance can throw from any call, even `free`. Its linear
     // memory goes with the instance when the last of its stores is collected.
     if (this.generation !== engineGeneration()) return;
@@ -1504,12 +1504,6 @@ export class SheetwriteStore implements Store {
 /** Every sheet a new sheet's snapshot refers to, which must exist once it is added. */
 function added_sheet_references(sheet: SheetSnapshot): SheetId[] {
   const required_sheets: SheetId[] = [];
-  for (const block of sheet.cells) {
-    for (const cell of block.cells) {
-      if (cell.value.kind === "ref") required_sheets.push(cell.value.target.sheet);
-    }
-  }
-
   for (const rule of sheet.conditionalFormats ?? []) {
     required_sheets.push(rule.range.sheet);
   }
@@ -1548,21 +1542,7 @@ function required_operation_sheets(operation: DocumentOp, include_primary: boole
   const primary_sheet = patchSheetId(operation);
   if (include_primary && primary_sheet !== null) required_sheets.push(primary_sheet);
 
-  if (operation.op === "set" && operation.value.kind === "ref") {
-    required_sheets.push(operation.value.target.sheet);
-  } else if (operation.op === "setRange") {
-    for (const cell of operation.cells) {
-      if (cell.value.kind === "ref") required_sheets.push(cell.value.target.sheet);
-    }
-  } else if (operation.op === "setBlock" || operation.op === "restoreBlock") {
-    if (operation.op === "restoreBlock") {
-      required_sheets.push(
-        ...preparedRestore(operation, validateDocumentOperationShape).requiredSheets,
-      );
-    } else {
-      for (const [, target] of operation.block.refs ?? []) required_sheets.push(target.sheet);
-    }
-  } else if (operation.op === "setNamedRange") {
+  if (operation.op === "setNamedRange") {
     if (operation.namedRange.range) required_sheets.push(operation.namedRange.range.sheet);
     if (operation.namedRange.scope !== undefined) {
       required_sheets.push(operation.namedRange.scope);
@@ -1593,45 +1573,4 @@ function required_operation_sheets(operation: DocumentOp, include_primary: boole
   }
 
   return required_sheets;
-}
-
-/** Told the bits of the engine families that arrive. */
-type FamilyWatcher = (mask: number) => void;
-
-/**
- * The family watcher of each store, held weakly so a store stays collectable;
- * a collected store's entry goes at the next arrival.
- */
-const FAMILY_WATCHERS = new Set<WeakRef<FamilyWatcher>>();
-let watching_families = false;
-
-function watch_engine_families(watcher: FamilyWatcher): void {
-  FAMILY_WATCHERS.add(new WeakRef(watcher));
-  if (watching_families) return;
-
-  watching_families = true;
-  onEngineFamilies((mask) => {
-    for (const reference of FAMILY_WATCHERS) {
-      const live = reference.deref();
-      if (live === undefined) {
-        FAMILY_WATCHERS.delete(reference);
-        continue;
-      }
-      try {
-        live(mask);
-      } catch (error) {
-        // One store's failure must not keep the others waiting; report it as
-        // an uncaught error instead.
-        queueMicrotask(() => {
-          throw error;
-        });
-      }
-    }
-  });
-}
-
-function forget_engine_families(watcher: FamilyWatcher): void {
-  for (const reference of FAMILY_WATCHERS) {
-    if (reference.deref() === watcher) FAMILY_WATCHERS.delete(reference);
-  }
 }

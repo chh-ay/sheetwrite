@@ -156,23 +156,17 @@ export interface CellBlock {
   formulaOffsets?: Uint32Array;
   /** The formula of each cell in `formulaOffsets`, with its `=`. */
   formulaSources?: string[];
-  /** The offset in the block of each cell that is a reference to another cell. */
-  referenceOffsets?: Uint32Array;
-  /** Three numbers for each cell in `referenceOffsets`: the sheet, row and column it refers to. */
-  referenceTargets?: Uint32Array;
 }
 
 /**
  * Some cells of one rectangle, for {@link setSparseCells}. Each array holds
  * one entry per written cell, in the order of `offsets`.
  */
-export interface SparseCellBlock extends Omit<CellBlock, "formulaOffsets" | "referenceOffsets"> {
+export interface SparseCellBlock extends Omit<CellBlock, "formulaOffsets"> {
   /** The row-major offset in the rectangle of each written cell: `row * cols + col`. */
   offsets: Uint32Array;
   /** The offset of each formula cell; each is also in `offsets`. */
   formulaOffsets?: Uint32Array;
-  /** The offset of each reference cell; each is also in `offsets`. */
-  referenceOffsets?: Uint32Array;
 }
 
 /**
