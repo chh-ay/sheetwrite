@@ -4,16 +4,19 @@
 //! Each function follows its Microsoft Support page for arguments and
 //! errors. Dates are truncated serials, `frequency` is 1, 2 or 4, and
 //! `basis` selects one of Excel's day-count bases.
+//!
+//! The first argument with an error gives the result. Some functions read
+//! their last argument before the others, as Excel does (verified in Excel
+//! 16.0.20625).
 
-mod day_count;
+mod coupons;
 mod odd;
-
-pub(super) use day_count::{Basis, Date};
 
 use super::super::functions::{ensure, require_arity, FuncAccumulator};
 use super::arguments::{bool_arg, number_arg};
+use crate::eval::day_count::{actual_days, days_360_us, Basis, Date, MONTHS_PER_YEAR};
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
-use day_count::{period_months, Coupons};
+use coupons::{period_months, Coupons};
 
 family_functions! {
     #[expect(clippy::upper_case_acronyms, reason = "variants spell the Excel names")]
@@ -56,7 +59,6 @@ const BILL_YEAR_DAYS: f64 = 360.0;
 const BILL_HALF_YEAR_DAYS: f64 = 182.0;
 const DAYS_PER_YEAR: f64 = 365.0;
 const DAYS_PER_LEAP_YEAR: f64 = 366.0;
-const MONTHS_PER_YEAR: i64 = 12;
 const YIELD_GUESS: f64 = 0.05;
 /// The same iteration limit as XIRR and RATE.
 const SOLVER_MAX_ITERATIONS: usize = 100;
@@ -149,9 +151,9 @@ fn coupon(function: Function, values: &FuncAccumulator) -> FormulaResult<f64> {
     Ok(if function == Function::COUPDAYBS {
         basis.days(coupons.excel_previous(), coupons.settlement)
     } else if function == Function::COUPDAYS {
-        basis.period_days(coupons.previous, coupons.next, frequency)
+        basis.period_days(coupons.previous, coupons.same_day_next(), frequency)
     } else if function == Function::COUPDAYSNC {
-        basis.days_after_settlement(coupons)
+        coupons.days_after_settlement(basis)
     } else if function == Function::COUPNCD {
         coupons.next.serial()
     } else if function == Function::COUPPCD {
@@ -168,6 +170,7 @@ fn coupon(function: Function, values: &FuncAccumulator) -> FormulaResult<f64> {
 fn accrued_interest(values: &FuncAccumulator) -> FormulaResult<f64> {
     require_arity(values, 6, 8)?;
 
+    let is_from_issue = bool_arg(values, 7, Some(true))?;
     let issue = date_arg(values, 0)?;
     let first_interest = date_arg(values, 1)?;
     let settlement = date_arg(values, 2)?;
@@ -175,124 +178,173 @@ fn accrued_interest(values: &FuncAccumulator) -> FormulaResult<f64> {
     let par = number_arg(values, 4, Some(DEFAULT_PAR))?;
     let frequency = frequency_arg(values, 5)?;
     let basis = basis_arg(values, 6)?;
-    let from_issue = bool_arg(values, 7, Some(true))?;
 
-    ensure(rate > 0.0 && par > 0.0 && issue < settlement)?;
+    ensure(rate > 0.0 && par > 0.0 && issue < settlement && first_interest > Date::DAY_ZERO)?;
 
-    let schedule = Schedule {
-        anchor: first_interest,
+    let accrual = Accrual {
+        issue,
+        first_interest,
+        settlement,
         frequency,
         basis,
-    };
-    ensure(!schedule.reaches_before_excel_dates(issue))?;
-
-    let periods = if settlement <= first_interest {
-        schedule.first_period_share(issue, settlement)
-    } else {
-        let before = if from_issue {
-            schedule.first_period_share(issue, first_interest)
-        } else {
-            0.0
-        };
-
-        before + schedule.regular_periods(settlement)
+        is_from_issue,
     };
 
-    Ok(par * rate / frequency * periods)
+    Ok(par * rate / frequency * accrual.periods()?)
 }
 
-/// Coupon periods counted from a first interest date.
-struct Schedule {
-    anchor: Date,
+/// The interest periods of ACCRINT, which `first_interest` sets in both
+/// directions.
+struct Accrual {
+    issue: Date,
+    first_interest: Date,
+    settlement: Date,
     frequency: f64,
     basis: Basis,
+    /// `calc_method`. FALSE leaves out the whole periods before the first
+    /// interest date.
+    is_from_issue: bool,
 }
 
-impl Schedule {
-    const fn months(&self) -> i64 {
-        period_months(self.frequency)
-    }
+/// An interest period, from one coupon date to the next.
+#[derive(Clone, Copy)]
+struct Period {
+    start: Date,
+    end: Date,
+}
 
-    const fn is_month_end(&self) -> bool {
-        self.anchor.is_last_day_of_month()
-    }
-
-    /// Whether the quasi-coupon period that holds `issue` starts before
-    /// serial 0, which makes ACCRINT #NUM! (verified in Excel 16.0.20625).
-    fn reaches_before_excel_dates(&self, issue: Date) -> bool {
-        let months = self.months();
-        let is_month_end = self.is_month_end();
-        let mut start = self.anchor;
-        while start > issue {
-            start = start.add_months(-months, is_month_end);
-        }
-        start < Date::DAY_ZERO
-    }
-
-    /// The coupon periods from `issue` to `end`, where `end` is on or
-    /// before the first interest date. The period that ends at the first
-    /// interest date counts its days up to `end`; each earlier quasi-coupon
-    /// period counts as a whole, except the one that holds the issue date,
-    /// which counts its days from the issue date.
-    fn first_period_share(&self, issue: Date, end: Date) -> f64 {
-        let months = self.months();
-        let is_month_end = self.is_month_end();
-        let previous = self.anchor.add_months(-months, is_month_end);
-        let start = previous.max(issue);
-        let length = self
+impl Accrual {
+    fn periods(&self) -> FormulaResult<f64> {
+        let mut first = Period {
+            start: self.step(self.first_interest, -1),
+            end: self.first_interest,
+        };
+        let period_days = self
             .basis
-            .period_days(previous, self.anchor, self.frequency);
-        let mut share = self.basis.days(start, end) / length;
-        let mut next = previous;
+            .period_days(first.start, first.end, self.frequency);
 
-        while next > issue {
-            let earlier = next.add_months(-months, is_month_end);
+        // A first interest date that has passed at issue stands for the first
+        // coupon date after the issue.
+        while first.end <= self.issue {
+            first = Period {
+                start: first.end,
+                end: self.next_date(first.end)?,
+            };
+        }
 
-            share += if issue <= earlier {
-                1.0
-            } else {
-                self.basis.days(issue, next) / self.quasi_period_days(earlier, next)
+        // The order of the additions gives Excel's last digit most often.
+        let to_first_interest =
+            self.add_periods_before(first.start, self.share_of(first, period_days))?;
+
+        Ok(to_first_interest + self.periods_after(first.end, period_days)?)
+    }
+
+    fn step(&self, date: Date, periods: i64) -> Date {
+        date.add_months(
+            periods * period_months(self.frequency),
+            self.first_interest.is_last_day_of_month(),
+        )
+    }
+
+    /// The coupon date after `date`. Counting from the issue date needs each
+    /// one, so there a date after the year 9999 is `#NUM!`.
+    fn next_date(&self, date: Date) -> FormulaResult<Date> {
+        let next = self.step(date, 1);
+
+        ensure(!(self.is_from_issue && next.is_after_excel_dates()))?;
+
+        Ok(next)
+    }
+
+    /// Adds the periods from the issue date to `end` to `held`: a share of
+    /// the one that holds the issue date, and the whole ones after it. `#NUM!`
+    /// when one of them starts before serial 0 (verified in Excel 16.0.20625).
+    fn add_periods_before(&self, end: Date, held: f64) -> FormulaResult<f64> {
+        let mut period = Period { start: end, end };
+        let mut periods = held;
+
+        while period.start > self.issue {
+            period = Period {
+                start: self.step(period.start, -1),
+                end: period.start,
             };
 
-            next = earlier;
+            periods += if period.start < self.issue {
+                self.basis.days(self.issue, period.end) / self.early_period_days(period)
+            } else if self.is_from_issue {
+                1.0
+            } else {
+                0.0
+            };
         }
 
-        share
+        ensure(period.start >= Date::DAY_ZERO)?;
+
+        Ok(periods)
     }
 
-    /// The length of a quasi-coupon period before the first interest date,
-    /// as Excel counts it for each basis. US 30/360 changes both dates;
-    /// actual/360 counts 30/360 days with only the start date changed.
-    fn quasi_period_days(&self, previous: Date, next: Date) -> f64 {
-        match self.basis {
-            Basis::UsThirty => day_count::days_360_us(previous, next, true),
-            Basis::Actual360 => day_count::days_360_us(previous, next, false),
-            Basis::Actual365 => DAYS_PER_YEAR / self.frequency,
-            Basis::ActualActual | Basis::EuropeanThirty => self.basis.days(previous, next),
+    /// The length of a period before the first interest date, as Excel counts
+    /// it for each basis.
+    fn early_period_days(&self, period: Period) -> f64 {
+        if self.basis == Basis::EuropeanThirty {
+            self.basis.days(period.start, period.end)
+        } else {
+            self.basis
+                .period_days(period.start, period.end, self.frequency)
         }
     }
 
-    /// The coupon periods from the first interest date to `settlement`,
-    /// which is after it: whole periods, then the share of the period that
-    /// holds the settlement date.
-    fn regular_periods(&self, settlement: Date) -> f64 {
-        let months = self.months();
-        let is_month_end = self.is_month_end();
-        let mut previous = self.anchor;
+    /// The share of the first interest period, up to the settlement date.
+    /// `period_days` is the length of the period before `first_interest`.
+    fn share_of(&self, period: Period, period_days: f64) -> f64 {
+        let start = period.start.max(self.issue);
+
+        if self.settlement <= period.end {
+            return self.basis.days(start, self.settlement) / period_days;
+        }
+
+        if self.is_from_issue {
+            return if start == period.start {
+                1.0
+            } else {
+                self.basis.days(start, period.end)
+                    / self
+                        .basis
+                        .period_days(period.start, period.end, self.frequency)
+            };
+        }
+
+        let days = if self.basis == Basis::UsThirty {
+            days_360_us(start, period.end, true)
+        } else {
+            self.basis.days(start, period.end)
+        };
+
+        days / period_days
+    }
+
+    /// The periods from `date` to the settlement date. From the issue date,
+    /// Excel counts whole periods and the days of the last one; otherwise it
+    /// divides all days at once.
+    fn periods_after(&self, date: Date, period_days: f64) -> FormulaResult<f64> {
+        if self.settlement <= date {
+            return Ok(0.0);
+        }
+
+        let mut start = date;
         let mut periods = 0.0;
 
-        loop {
-            let next = previous.add_months(months, is_month_end);
+        if self.is_from_issue {
+            let mut end = self.next_date(start)?;
 
-            if next >= settlement {
-                let length = self.basis.period_days(previous, next, self.frequency);
-
-                return periods + self.basis.days(previous, settlement) / length;
+            while end < self.settlement {
+                periods += 1.0;
+                start = end;
+                end = self.next_date(start)?;
             }
-
-            periods += 1.0;
-            previous = next;
         }
+
+        Ok(periods + self.basis.days(start, self.settlement) / period_days)
     }
 }
 
@@ -326,29 +378,44 @@ struct Bond {
     accrued_days: f64,
     /// Days in the coupon period that holds the settlement date.
     period_days: f64,
+    /// Days from settlement to the next coupon date.
+    days_to_coupon: f64,
+    /// The length of the last coupon period in YIELD: its real days when the
+    /// basis counts real days against a year of 360 or 365.
+    last_period_days: f64,
 }
 
 impl Bond {
     fn read(values: &FuncAccumulator, frequency_index: usize) -> FormulaResult<(Self, f64)> {
+        let basis = basis_arg(values, frequency_index + 1)?;
         let settlement = date_arg(values, 0)?;
         let maturity = date_arg(values, 1)?;
         let rate = number_arg(values, 2, None)?;
         let yield_or_price = number_arg(values, 3, None)?;
         let redemption = number_arg(values, 4, None)?;
         let frequency = frequency_arg(values, frequency_index)?;
-        let basis = basis_arg(values, frequency_index + 1)?;
 
         ensure(settlement < maturity)?;
 
         let coupons = Coupons::find(settlement, maturity, frequency);
         ensure(!coupons.starts_before_excel_dates())?;
+
+        let accrued_days = coupons.days_before_settlement(basis);
+        let days_to_coupon = basis.days(settlement, coupons.next);
+        let period_days = basis.period_days(coupons.previous, coupons.next, frequency);
+
         let bond = Self {
             rate,
             redemption,
             frequency,
             coupons: coupons.remaining,
-            accrued_days: basis.days_before_settlement(coupons),
-            period_days: basis.period_days(coupons.previous, coupons.next, frequency),
+            accrued_days,
+            period_days,
+            days_to_coupon,
+            last_period_days: match basis {
+                Basis::Actual360 | Basis::Actual365 => accrued_days + days_to_coupon,
+                Basis::UsThirty | Basis::ActualActual | Basis::EuropeanThirty => period_days,
+            },
         };
 
         Ok((bond, yield_or_price))
@@ -377,10 +444,10 @@ impl Bond {
         }
 
         let base = 1.0 + annual_yield / self.frequency;
-        let mut value = self.redemption / base.powf(self.coupons - 1.0 + remaining);
+        let mut value = self.redemption / growth(base, self.coupons - 1.0 + remaining);
 
         for index in 1..=self.coupons as u64 {
-            value += coupon / base.powf(index as f64 - 1.0 + remaining);
+            value += coupon / growth(base, index as f64 - 1.0 + remaining);
         }
 
         value - accrued
@@ -412,10 +479,10 @@ fn bond_yield(values: &FuncAccumulator) -> FormulaResult<f64> {
 
     if bond.coupons <= 1.0 {
         let coupon = bond.rate / bond.frequency;
-        let accrued = bond.accrued_days / bond.period_days * coupon;
-        let growth = (bond.redemption / FACE_VALUE + coupon) / (price / FACE_VALUE + accrued) - 1.0;
+        let accrued = bond.accrued_days / bond.last_period_days * coupon;
+        let gain = (bond.redemption / FACE_VALUE + coupon) / (price / FACE_VALUE + accrued) - 1.0;
 
-        return Ok(growth * bond.frequency / bond.remaining_share());
+        return Ok(gain * bond.frequency * bond.last_period_days / bond.days_to_coupon);
     }
 
     solve(
@@ -442,17 +509,17 @@ fn duration(values: &FuncAccumulator, is_modified: bool) -> FormulaResult<f64> {
     let coupons = Coupons::find(settlement, maturity, frequency);
     ensure(!coupons.starts_before_excel_dates())?;
     let period_days = basis.period_days(coupons.previous, coupons.next, frequency);
-    let remaining = 1.0 - basis.days_before_settlement(coupons) / period_days;
+    let remaining = 1.0 - coupons.days_before_settlement(basis) / period_days;
     let last_time = remaining + coupons.remaining - 1.0;
     let base = annual_yield / frequency + 1.0;
-    let redemption = FACE_VALUE / base.powf(last_time);
+    let redemption = FACE_VALUE / growth(base, last_time);
     let coupon = FACE_VALUE * rate / frequency;
     let mut weighted = last_time * redemption;
     let mut total = redemption;
 
     for index in 1..=coupons.remaining as u64 {
         let time = index as f64 - 1.0 + remaining;
-        let value = coupon / base.powf(time);
+        let value = coupon / growth(base, time);
 
         weighted += value * time;
         total += value;
@@ -473,11 +540,11 @@ fn duration(values: &FuncAccumulator, is_modified: bool) -> FormulaResult<f64> {
 fn discounted(function: Function, values: &FuncAccumulator) -> FormulaResult<f64> {
     require_arity(values, 4, 5)?;
 
+    let basis = basis_arg(values, 4)?;
     let settlement = date_arg(values, 0)?;
     let maturity = date_arg(values, 1)?;
     let first = number_arg(values, 2, None)?;
     let second = number_arg(values, 3, None)?;
-    let basis = basis_arg(values, 4)?;
 
     ensure(settlement < maturity && first > 0.0 && second > 0.0)?;
 
@@ -504,12 +571,12 @@ fn discounted(function: Function, values: &FuncAccumulator) -> FormulaResult<f64
 fn interest_at_maturity(values: &FuncAccumulator, is_price: bool) -> FormulaResult<f64> {
     require_arity(values, 5, 6)?;
 
+    let basis = basis_arg(values, 5)?;
     let settlement = date_arg(values, 0)?;
     let maturity = date_arg(values, 1)?;
     let issue = date_arg(values, 2)?;
     let rate = number_arg(values, 3, None)?;
     let yield_or_price = number_arg(values, 4, None)?;
-    let basis = basis_arg(values, 5)?;
 
     let is_valid_quote = if is_price {
         yield_or_price >= 0.0
@@ -552,7 +619,7 @@ fn treasury_bill(function: Function, values: &FuncAccumulator) -> FormulaResult<
     ensure(maturity <= settlement.add_months(MONTHS_PER_YEAR, false))?;
     ensure(rate_or_price > 0.0)?;
 
-    let days = day_count::actual_days(settlement, maturity);
+    let days = actual_days(settlement, maturity);
 
     if function == Function::TBILLPRICE {
         let price = FACE_VALUE * (1.0 - rate_or_price * days / BILL_YEAR_DAYS);
@@ -586,6 +653,19 @@ fn bond_equivalent(discount: f64, days: f64) -> FormulaResult<f64> {
     ensure(discriminant >= 0.0 && linear != 0.0)?;
 
     Ok(2.0 * (discriminant.sqrt() - share) / linear)
+}
+
+/// What one unit grows to over `periods`. NaN when that is too large for a
+/// number: Excel gives `#NUM!` then, where dividing by infinity would drop the
+/// payment.
+fn growth(base: f64, periods: f64) -> f64 {
+    let value = base.powf(periods);
+
+    if value.is_infinite() {
+        f64::NAN
+    } else {
+        value
+    }
 }
 
 fn sign(number: f64) -> i8 {

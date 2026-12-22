@@ -1,8 +1,10 @@
-import { afterEach, beforeAll, beforeEach, expect, it, spyOn } from "bun:test";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, spyOn } from "bun:test";
 
 import { expectDifferent, expectSame } from "../../../test/expect-same.js";
+import { openCsv } from "../src/csv/read-csv.js";
 import { createGrid, initSheetwrite } from "../src/grid.js";
 import { MemoryPersistenceAdapter } from "../src/persistence.js";
+import { SheetwriteStore } from "../src/store.js";
 import { storeEngine } from "../src/store/engine-registry.js";
 import { SyncCoordinator } from "../src/sync.js";
 import { installCanvasTestStubs } from "../src/testing.js";
@@ -133,6 +135,94 @@ it("releases the old engine storage after replacement", async () => {
   expect(released.jsOwners).toEqual([]);
 });
 
+describe("importing a filled store", () => {
+  const filled_store = (): SheetwriteStore => SheetwriteStore.fromSnapshot(IMPORTED);
+  const is_freed = (store: SheetwriteStore): boolean => storeEngine(store)?.isDisposed ?? true;
+
+  it("shows its workbook, which the old owner can no longer free or change", async () => {
+    const filled = filled_store();
+    const old = storeEngine(grid.store);
+
+    await grid.importWorkbook(async () => filled);
+    filled.dispose();
+
+    expect(grid.getActiveSheet()).toBe("new");
+    expect(grid.store.getCell({ sheet: "new", row: 0, col: 0 }).resolved).toBe(42);
+    expect(old?.isDisposed).toBe(true);
+    expect(is_freed(filled)).toBe(true);
+    expect(filled.getWorkbook().sheets.map((sheet) => sheet.id)).toEqual(["s1"]);
+
+    grid.applyTransaction({
+      patches: [
+        {
+          op: "set",
+          addr: { sheet: "new", row: 0, col: 0 },
+          value: { kind: "literal", value: 43 },
+        },
+      ],
+    });
+    grid.actions.undo();
+    expect(grid.store.getCell({ sheet: "new", row: 0, col: 0 }).resolved).toBe(42);
+  });
+
+  it("frees a store that arrives after the import was cancelled", async () => {
+    const started = Promise.withResolvers<void>();
+    const loaded = Promise.withResolvers<SheetwriteStore>();
+    const controller = new AbortController();
+    const before = grid.exportSnapshot();
+    const load = () => {
+      started.resolve();
+      return loaded.promise;
+    };
+    const pending = grid
+      .importWorkbook(load, { signal: controller.signal })
+      .catch((error: unknown) => error);
+    await started.promise;
+    controller.abort();
+    await pending;
+
+    const late = filled_store();
+    loaded.resolve(late);
+    await loaded.promise;
+    await Promise.resolve();
+
+    expect(is_freed(late)).toBe(true);
+    expect(grid.exportSnapshot()).toEqual(before);
+  });
+
+  it("frees a store it refuses, but never the one it shows", async () => {
+    const sync = new SyncCoordinator(grid, new MemoryPersistenceAdapter(), {
+      documentId: "sync-doc",
+      serverVersion: 0,
+      initialConnection: "online",
+    });
+    const refused = filled_store();
+    await expect(grid.importWorkbook(refused)).rejects.toMatchObject({ code: "unavailable" });
+    expect(is_freed(refused)).toBe(true);
+    sync.destroy();
+
+    // Freed already, and the grid's own.
+    for (const store of [refused, grid.store]) {
+      await expect(grid.importWorkbook(store)).rejects.toMatchObject({
+        code: "unavailable",
+        operation: "workbook-import",
+      });
+    }
+    expect(storeEngine(grid.store)?.isDisposed).toBe(false);
+  });
+
+  it("opens a CSV file", async () => {
+    await grid.importWorkbook(async (signal) => {
+      const opened = await openCsv("name,amount\nPen,1.5\n", { signal, sheetName: "Prices" });
+      return opened.workbook;
+    });
+
+    const [sheet] = grid.store.getWorkbook().sheets;
+    expect(sheet?.name).toBe("Prices");
+    expect(grid.store.getCell({ sheet: grid.getActiveSheet(), row: 1, col: 1 }).resolved).toBe(1.5);
+  });
+});
+
 it.each(["online", "offline"] as const)(
   "blocks replacement while a %s collaboration session is attached",
   async (initial_connection) => {
@@ -203,14 +293,18 @@ it("stops an old-document summary before it can read the replacement", async () 
   observe.mockRestore();
 });
 
-it("offers the accessible File command only with a backend and imports the chosen file", async () => {
+it("offers the accessible XLSX command only with a backend, and asks before the chosen file replaces the workbook", async () => {
   grid.setConfig({ ribbon: true });
   await elementAdded(host, ".sheetwrite-ribbon", HTMLDivElement);
   const file_tab = [...host.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(
     (tab) => tab.textContent === "File",
   );
   if (!file_tab) throw new Error("Expected File tab");
-  expect(file_tab.hidden).toBe(true);
+  file_tab.click();
+  // Core reads CSV files itself.
+  const shown = (label: string) => host.querySelector(`[aria-label="${label}"]:not([hidden])`);
+  expect(shown("Import CSV")).not.toBeNull();
+  expect(shown("Import XLSX")).toBeNull();
 
   setXlsxWorkbookBackend({
     name: "picker-test",
@@ -238,7 +332,11 @@ it("offers the accessible File command only with a backend and imports the chose
   Object.defineProperty(picker, "files", {
     value: { item: () => new File(["xlsx"], "book.xlsx") },
   });
+  const question_added = elementAdded(host, "dialog", HTMLDialogElement);
   picker.dispatchEvent(new Event("change"));
+  const question = await question_added;
+  expect(grid.getActiveSheet()).toBe("s1");
+  question.querySelector<HTMLButtonElement>(".sheetwrite-dialog-default")?.click();
   await imported.promise;
   stop();
   expect(grid.store.getCell({ sheet: "new", row: 0, col: 0 }).resolved).toBe(42);

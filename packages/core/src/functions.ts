@@ -52,8 +52,8 @@ export type {
   FormulaScalar,
 } from "./functions/types.js";
 
-/** Registries by engine, so a store that never registers a function holds none. */
-const registries = new WeakMap<StoreDataEngine, HostFunctionRegistry>();
+/** Registries by store, so a store that never registers a function holds none. */
+const registries = new WeakMap<Store, HostFunctionRegistry>();
 
 function engine_of(store: Store): StoreDataEngine {
   const engine = storeEngine(store);
@@ -67,8 +67,8 @@ function engine_of(store: Store): StoreDataEngine {
   return engine;
 }
 
-function registry_of(engine: StoreDataEngine): HostFunctionRegistry | undefined {
-  const registry = registries.get(engine);
+function registry_of(store: Store): HostFunctionRegistry | undefined {
+  const registry = registries.get(store);
   registry?.assertIdle();
 
   return registry;
@@ -106,19 +106,16 @@ function register_functions(
   if (functions.length === 0) return undefined;
 
   const engine = engine_of(store);
-  let registry = registry_of(engine);
+  let registry = registry_of(store);
   if (registry === undefined) {
-    const calls_host = {
+    const created = new HostFunctionRegistry({
       recalculate: (names: readonly string[]) => recalculateHostCallers(store, names),
+      // Asked again each time: an import gives the store another engine.
       formulaAt: (cell: CellAddress) =>
-        engine.sheets.handles.has(cell.sheet) ? store.getFormula(cell) : null,
-    };
-    const created = new HostFunctionRegistry(
-      calls_host,
-      (handle) => engine.sheets.idsByHandle[handle],
-    );
+        engine_of(store).sheets.handles.has(cell.sheet) ? store.getFormula(cell) : null,
+    });
     engine.installHostFunctions(created);
-    registries.set(engine, created);
+    registries.set(store, created);
     store.on("change", () => created.calls.afterChange());
     registry = created;
   }
@@ -181,10 +178,7 @@ function show_running_calls(grid: Grid, calls: AsyncCalls): () => void {
  * @returns A promise that resolves when the calls have settled.
  */
 export function whenFormulasCalculated(store: Store): Promise<void> {
-  const engine = storeEngine(store);
-  const registry = engine === null ? undefined : registries.get(engine);
-
-  return registry === undefined ? Promise.resolve() : registry.calls.whenIdle();
+  return registries.get(store)?.calls.whenIdle() ?? Promise.resolve();
 }
 
 /**

@@ -14,6 +14,7 @@ const SUM_SHOWN = 109;
 const COUNT_SHOWN = 103;
 /** The cells a sheet of the engine can hold in memory. */
 const SHEET_CELLS = 20_000_000;
+const CELL_RANGE = /^\$?[A-Z]{1,3}\$?\d+(?::\$?[A-Z]{1,3}\$?\d+)?$/i;
 
 type RecordedValue =
   | { n: string; bits: string }
@@ -148,6 +149,7 @@ class GroupSteps {
   readonly steps: Step[] = [];
   readonly heights: number[] = [];
   private readonly sheets: string[] = [];
+  private readonly edited: { rows: number; cols: number };
   private tables = 0;
 
   constructor(private readonly group: RecordedGroup) {
@@ -162,21 +164,19 @@ class GroupSteps {
       cols = Math.max(cols, col);
     }
 
-    for (const { spill } of group.results) {
-      if (spill === undefined) continue;
-      const area = rect_of(spill);
-      rows = Math.max(rows, area.row + area.rows);
-      cols = Math.max(cols, area.col + area.cols);
+    for (const { spill, values } of group.results) {
+      const area = spill === undefined ? { ...at, rows: 1, cols: 1 } : rect_of(spill);
+      rows = Math.max(rows, area.row + area.rows, at.row + (values?.length ?? 1));
+      cols = Math.max(cols, area.col + area.cols, at.col + (values?.[0]?.length ?? 1));
     }
 
+    this.edited = this.edited_size();
     this.add_sheet(group.sheet ?? "Sheet1", rows, cols);
     for (const [name, cells] of Object.entries(group.sheets ?? {})) {
       const places = Object.keys(cells).map(cellAddress);
-      this.add_sheet(
-        name,
-        Math.max(0, ...places.map(([row]) => row)),
-        Math.max(0, ...places.map(([, col]) => col)),
-      );
+      const bottom = Math.max(0, ...places.map(([row]) => row));
+      const right = Math.max(0, ...places.map(([, col]) => col));
+      this.add_sheet(name, bottom, right);
     }
 
     for (const [name, refers_to] of Object.entries(group.names ?? {})) {
@@ -192,6 +192,36 @@ class GroupSteps {
 
     for (const table of group.tables ?? []) this.add_table(table);
     if (group.hiddenRows) this.hide(0, group.hiddenRows);
+  }
+
+  /**
+   * The size every sheet needs for the edits: all cells an edit or a reading
+   * names, and the rows and columns that edits delete. Edits rename and add
+   * sheets, so it is one size for all.
+   */
+  private edited_size(): { rows: number; cols: number } {
+    let [rows, cols, lost_rows, lost_cols] = [0, 0, 0, 0];
+    const cover = (range: unknown, more = { rows: 0, cols: 0 }) => {
+      if (typeof range !== "string" || !CELL_RANGE.test(range)) return;
+      const area = rect_of(range);
+      rows = Math.max(rows, area.row + area.rows + more.rows);
+      cols = Math.max(cols, area.col + area.cols + more.cols);
+    };
+
+    for (const step of this.group.steps ?? []) {
+      for (const address of Object.keys(step.cells ?? {})) cover(address);
+      cover(step.range);
+      cover(step.from);
+      if (step.op === "cut") cover(step.to, rect_of(String(step.from)));
+      if (step.op === "deleteRows") lost_rows += lines_of(String(step.range)).count;
+      if (step.op === "deleteColumns") lost_cols += lines_of(String(step.range)).count;
+    }
+
+    for (const { watched = [] } of this.group.after ?? []) {
+      for (const { range } of watched) cover(range);
+    }
+
+    return { rows: rows + lost_rows, cols: cols + lost_cols };
   }
 
   private own_cells(): Map<[number, number], RecordedInput> {
@@ -215,8 +245,12 @@ class GroupSteps {
 
   private add_sheet(name: string, rows: number, cols: number): void {
     this.sheets.push(name);
-    const width = cols + SPARE_CELLS;
-    const height = Math.min(rows + SPARE_CELLS, Math.floor(SHEET_CELLS / width));
+    const width = Math.max(cols, this.edited.cols) + SPARE_CELLS;
+    const wanted = Math.max(rows, this.edited.rows) + SPARE_CELLS;
+    const height = Math.min(wanted, Math.floor(SHEET_CELLS / width));
+    if (height < this.edited.rows) {
+      throw new NotReproduced("an edit on more cells than a sheet in memory can hold");
+    }
     this.steps.push({ op: "sheet", name, rows: height, cols: width, storage: "dense" });
     this.heights.push(height);
   }

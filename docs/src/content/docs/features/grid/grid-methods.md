@@ -154,10 +154,7 @@ interface Grid {
   downloadCsv(filename: string, options?: CsvExportOptions): Promise<CsvExportReport>;
   exportXlsx(filename: string): Promise<void>;
   confirmXlsxExport(warnings: readonly XlsxWorkbookWarning[]): Promise<boolean>;
-  importWorkbook(
-    source: WorkbookSnapshot | ((signal: AbortSignal) => Promise<WorkbookSnapshot>),
-    options?: { signal?: AbortSignal },
-  ): Promise<void>;
+  importWorkbook(source: WorkbookSource, options?: { signal?: AbortSignal }): Promise<void>;
   exportSnapshot(): WorkbookSnapshot;
   applyRemoteOperations(operations: readonly DocumentOp[], options?: RemoteOperationOptions): ApplyTransactionResult;
 

@@ -1,22 +1,22 @@
-//! Calendar dates, Excel's five day-count bases and coupon dates.
+//! Calendar dates and Excel's five day-count bases, for YEARFRAC, DAYS360
+//! and the financial functions.
 //!
 //! The rules follow Excel's results, which differ from the textbook rules in
-//! some places. The 30/360 US rule changes the end date in two ways, and
-//! coupon dates step back from maturity one period at a time, so a day that
-//! a short month clamps stays clamped.
+//! some places. The 30/360 US rule changes the end date in two ways.
 
-use super::super::super::date::{
-    calendar_days_in_month, date_parts, date_serial, days_from_civil, is_real_leap_year,
+use super::date::{
+    calendar_days_in_month, date_serial, days_from_civil, excel_date_parts, is_real_leap_year,
     YearMonthDay,
 };
 use crate::types::FormulaError;
 
-const MONTHS_PER_YEAR: i64 = 12;
+pub(crate) const MONTHS_PER_YEAR: i64 = 12;
 const DAYS_PER_30_360_YEAR: f64 = 360.0;
 const DAYS_PER_YEAR: f64 = 365.0;
 const DAYS_PER_LEAP_YEAR: f64 = 366.0;
 const DAYS_PER_30_360_MONTH: i64 = 30;
 const FEBRUARY: i64 = 2;
+const LAST_YEAR: i64 = 9_999;
 
 /// Excel's day-count bases, the `basis` argument from 0 to 4.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -34,10 +34,10 @@ pub(crate) enum Basis {
 }
 
 impl Basis {
-    /// Reads a `basis` argument. Excel truncates it, and a value outside 0
-    /// to 4 is `#NUM!`.
+    /// Reads a `basis` argument. Excel rounds it down, so -0.1 is outside 0 to
+    /// 4 too, which is `#NUM!`.
     pub(crate) fn from_number(value: f64) -> Result<Self, FormulaError> {
-        let basis = value.trunc();
+        let basis = value.floor();
 
         if !(0.0..=4.0).contains(&basis) {
             return Err(FormulaError::Num);
@@ -83,26 +83,6 @@ impl Basis {
             }
         }
     }
-
-    /// The days from the previous coupon date to the settlement date.
-    pub(crate) fn days_before_settlement(self, coupons: Coupons) -> f64 {
-        self.days(coupons.previous, coupons.settlement)
-    }
-
-    /// The days from the settlement date to the next coupon date. The US
-    /// 30/360 rule counts the whole period with both dates changed, so this
-    /// is not always `days(settlement, next)`.
-    pub(crate) fn days_after_settlement(self, coupons: Coupons) -> f64 {
-        match self {
-            Self::UsThirty => {
-                days_360_us(coupons.previous, coupons.next, true)
-                    - days_360_us(coupons.previous, coupons.settlement, false)
-            }
-            Self::ActualActual | Self::Actual360 | Self::Actual365 | Self::EuropeanThirty => {
-                self.days(coupons.settlement, coupons.next)
-            }
-        }
-    }
 }
 
 /// A calendar date. Fields are in year, month, day order, so the derived
@@ -128,21 +108,13 @@ impl Date {
         day: 1,
     };
 
-    /// Reads a date serial. Excel truncates the time of day. A negative
-    /// serial is not a date and is `#VALUE!`; serial 0 is 1900-01-00
-    /// (verified in Excel 16.0.20625).
+    /// Reads a date serial and drops the time of day. Serial 0 is 1900-01-00.
+    /// Any other number outside Excel's dates is `#NUM!` (verified in Excel
+    /// 16.0.20625).
     #[inline(never)]
     pub(crate) fn from_serial(serial: f64) -> Result<Self, FormulaError> {
-        let whole = serial.trunc();
-
-        if whole < 0.0 {
-            return Err(FormulaError::Value);
-        }
-        if whole < 1.0 {
-            return Ok(Self::DAY_ZERO);
-        }
-
-        let YearMonthDay { year, month, day } = date_parts(whole).ok_or(FormulaError::Value)?;
+        let YearMonthDay { year, month, day } =
+            excel_date_parts(serial.floor()).ok_or(FormulaError::Num)?;
 
         Ok(Self { year, month, day })
     }
@@ -163,6 +135,11 @@ impl Date {
         days_from_civil(self.year, self.month, self.day)
     }
 
+    /// The calendar months from `self` to `later`, whatever their days.
+    pub(crate) const fn months_until(self, later: Self) -> i64 {
+        (later.year - self.year) * MONTHS_PER_YEAR + later.month - self.month
+    }
+
     pub(crate) const fn month(self) -> i64 {
         self.month
     }
@@ -173,6 +150,10 @@ impl Date {
 
     pub(crate) const fn is_last_day_of_month(self) -> bool {
         self.day == calendar_days_in_month(self.year, self.month)
+    }
+
+    pub(crate) const fn is_after_excel_dates(self) -> bool {
+        self.year > LAST_YEAR
     }
 
     pub(crate) const fn is_leap_year(self) -> bool {
@@ -209,59 +190,6 @@ impl Date {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct Coupons {
-    pub(crate) previous: Date,
-    pub(crate) settlement: Date,
-    pub(crate) next: Date,
-    /// The number of coupons payable from settlement to maturity.
-    pub(crate) remaining: f64,
-}
-
-impl Coupons {
-    /// Steps back from `maturity` one coupon period at a time to the last
-    /// coupon date on or before `settlement`. A maturity on the last day of
-    /// a month keeps every coupon on the last day of its month.
-    pub(crate) fn find(settlement: Date, maturity: Date, frequency: f64) -> Self {
-        let months = period_months(frequency);
-        let is_month_end = maturity.is_last_day_of_month();
-        let mut previous = maturity;
-        let mut next = settlement;
-
-        while previous > settlement {
-            next = previous;
-            previous = previous.add_months(-months, is_month_end);
-        }
-
-        let elapsed_months =
-            (maturity.year - previous.year) * MONTHS_PER_YEAR + maturity.month - previous.month;
-
-        Self {
-            previous,
-            settlement,
-            next,
-            remaining: elapsed_months as f64 * frequency / MONTHS_PER_YEAR as f64,
-        }
-    }
-
-    /// Whether the previous coupon date falls before serial 0, so the
-    /// coupon count and the bond functions that need it are #NUM! (verified
-    /// in Excel 16.0.20625).
-    pub(crate) fn starts_before_excel_dates(self) -> bool {
-        self.previous < Date::DAY_ZERO
-    }
-
-    /// The previous coupon date as COUPPCD and COUPDAYBS see it: no earlier
-    /// than serial 0.
-    pub(crate) fn excel_previous(self) -> Date {
-        self.previous.max(Date::DAY_ZERO)
-    }
-}
-
-pub(crate) const fn period_months(frequency: f64) -> i64 {
-    crate::convert::div_floor_nonnegative(MONTHS_PER_YEAR, frequency as i64)
-}
-
 pub(crate) fn actual_days(start: Date, end: Date) -> f64 {
     end.serial() - start.serial()
 }
@@ -294,6 +222,32 @@ pub(crate) const fn days_360_us(start: Date, end: Date, change_both: bool) -> f6
     if start_day == 31 || start.is_last_day_of_february() {
         start_day = DAYS_PER_30_360_MONTH;
     }
+
+    days_360(start, start_day, end, end_day)
+}
+
+/// DAYS360's US rule. It differs from the `basis` argument's: a start on the
+/// last day of February, the 29th in 1900, counts as the 30th before the end
+/// date is looked at, and an end in February keeps its day (verified in Excel
+/// 16.0.20625).
+pub(crate) fn days_360_worksheet(start: Date, end: Date) -> f64 {
+    let is_february_end = if start.year == Date::DAY_ZERO.year {
+        start.month == FEBRUARY && start.day == 29
+    } else {
+        start.is_last_day_of_february()
+    };
+
+    let start_day = if is_february_end {
+        DAYS_PER_30_360_MONTH
+    } else {
+        start.day.min(DAYS_PER_30_360_MONTH)
+    };
+
+    let end_day = if start_day == DAYS_PER_30_360_MONTH {
+        end.day.min(DAYS_PER_30_360_MONTH)
+    } else {
+        end.day
+    };
 
     days_360(start, start_day, end, end_day)
 }
