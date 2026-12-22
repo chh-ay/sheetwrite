@@ -349,11 +349,17 @@ impl Reference {
     }
 
     /// Whether the reference, as `source` spells it, reads the same as
-    /// `written`, which is in Excel's spelling.
-    fn names_same_cells(&self, source: &str, written: &str) -> bool {
+    /// `node`, which is `written` in Excel's spelling.
+    fn names_same_cells(&self, node: &Ast, source: &str, written: &str) -> bool {
         let Some(ast) = &self.ast else {
             return same_name(&source[self.start..self.end], written);
         };
+        // The usual reference that an edit moved needs no text to tell.
+        if let (Some(typed), Some(current)) = (corners(ast), corners(node)) {
+            if typed != current {
+                return false;
+            }
+        }
         let mut coordinates = String::new();
         write_ast(ast, &mut coordinates);
         written
@@ -366,6 +372,19 @@ impl Reference {
     /// Whether the text ends with the spill suffix `#`.
     const fn spills(&self) -> bool {
         matches!(self.ast, Some(Ast::Func(Func::AnchorArray, ..)))
+    }
+}
+
+/// The first and last row and column of a cell or range reference.
+const fn corners(ast: &Ast) -> Option<[u32; 4]> {
+    match ast {
+        Ast::Cell(row, column, _) | Ast::AbsCell(_, row, column, _) => {
+            Some([*row, *column, *row, *column])
+        }
+        Ast::Range(r0, c0, r1, c1, _) | Ast::AbsRange(_, r0, c0, r1, c1, _) => {
+            Some([*r0, *c0, *r1, *c1])
+        }
+        _ => None,
     }
 }
 
@@ -465,6 +484,10 @@ pub(crate) fn write_references_as(
         {
             return;
         }
+        // The usual reference that no edit moved.
+        if spelling == Spelling::Typed && !span.qualified && span.ast.as_ref() == Some(node) {
+            return;
+        }
         let kept = out.len();
         out.push_str(&source[copied..span.start]);
         let written = out.len();
@@ -475,7 +498,8 @@ pub(crate) fn write_references_as(
             out.push('#');
         }
         let same = out[written..] == source[span.start..span.end]
-            || (spelling == Spelling::Typed && span.names_same_cells(source, &out[written..]));
+            || (spelling == Spelling::Typed
+                && span.names_same_cells(node, source, &out[written..]));
         if same {
             out.truncate(kept);
         } else {

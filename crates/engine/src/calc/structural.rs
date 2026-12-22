@@ -26,11 +26,15 @@ impl Axis {
 
 /// An edit that inserts, removes or moves cells, as one reference sees it.
 pub(crate) trait StructuralEdit {
-    /// Follows the edit in the reference `node`. Returns whether it changed.
-    fn follow(&self, node: &mut Ast) -> bool;
+    /// Follows the edit in the reference `node`, and passes it to `lost` as it
+    /// was when the edit back would not restore it. A reference the edit leaves
+    /// alone can be one of them: moving the last row of `A1:A3` up one keeps
+    /// the range, and moving it back takes the row out. Returns whether the
+    /// reference changed.
+    fn follow(&self, node: &mut Ast, lost: &mut LostReferences) -> bool;
 
-    /// Follows the edit that puts the cells back where they were.
-    fn follow_back(&self, node: &mut Ast) -> bool;
+    /// The edit that puts the cells back where they were.
+    fn reversed(&self) -> Self;
 }
 
 /// The references of one tree that an edit and the edit back do not leave as
@@ -47,6 +51,14 @@ pub(crate) struct LostReferences {
 impl LostReferences {
     pub(crate) const fn is_empty(&self) -> bool {
         self.lost.is_empty()
+    }
+
+    /// Keeps `reference`, the one the walk is at. Out of line: few references
+    /// are lost.
+    #[cold]
+    #[inline(never)]
+    fn keep(&mut self, reference: &Ast) {
+        self.lost.push((self.passed, reference.clone()));
     }
 
     /// Gives `ast`, the tree after the edit, the references it had before.
@@ -92,9 +104,7 @@ const fn is_movable_reference(ast: &Ast) -> bool {
 }
 
 /// Follows `edit` in every reference of `ast` and adds the ones the edit back
-/// does not restore to `lost`. A reference that `edit` leaves alone can be one
-/// of them: moving the last row of `A1:A3` up one keeps the range, and moving
-/// it back takes the row out. Returns whether any reference changed.
+/// does not restore to `lost`. Returns whether any reference changed.
 pub(crate) fn follow_edit(
     ast: &mut Ast,
     edit: &impl StructuralEdit,
@@ -103,24 +113,14 @@ pub(crate) fn follow_edit(
     if !is_movable_reference(ast) {
         return ast.fold_children_mut(&mut |child| follow_edit(child, edit, lost));
     }
-
-    let before = ast.clone();
-    let changed = edit.follow(ast);
-    let mut back = ast.clone();
-    edit.follow_back(&mut back);
-    if back != before {
-        lost.lost.push((lost.passed, before));
-    }
+    let changed = edit.follow(ast, lost);
     lost.passed += 1;
     changed
 }
 
 /// Follows the edit back in every reference of `ast`.
 pub(crate) fn follow_edit_back(ast: &mut Ast, edit: &impl StructuralEdit) -> bool {
-    if is_movable_reference(ast) {
-        return edit.follow_back(ast);
-    }
-    ast.fold_children_mut(&mut |child| follow_edit_back(child, edit))
+    follow_edit(ast, &edit.reversed(), &mut LostReferences::default())
 }
 
 /// What a row or column edit does to the indices of its axis.
@@ -175,40 +175,59 @@ pub(crate) struct AxisEdit {
     pub(crate) edited_sheet: SheetHandle,
 }
 
+/// The coordinates of a reference along the edited axis.
+enum Along<'a> {
+    Index(&'a mut u32),
+    Span(&'a mut u32, &'a mut u32),
+}
+
 impl StructuralEdit for AxisEdit {
-    fn follow(&self, node: &mut Ast) -> bool {
-        let on_edited_sheet = self.formula_sheet == self.edited_sheet;
-        let moved = match node {
-            Ast::Cell(row, column, _) if on_edited_sheet => {
-                self.move_index(self.axis.pick(row, column))
-            }
-            Ast::AbsCell(sheet, row, column, _) if sheet.handle == self.edited_sheet => {
-                self.move_index(self.axis.pick(row, column))
-            }
-            Ast::Range(r0, c0, r1, c1, _) if on_edited_sheet => {
-                self.move_span(self.axis.pick(r0, c0), self.axis.pick(r1, c1))
-            }
-            Ast::AbsRange(sheet, r0, c0, r1, c1, _) if sheet.handle == self.edited_sheet => {
-                self.move_span(self.axis.pick(r0, c0), self.axis.pick(r1, c1))
-            }
-            Ast::Structured(reference) if reference.sheet == self.edited_sheet => match self.axis {
-                Axis::Row => self.move_span(&mut reference.row_start, &mut reference.row_end),
-                Axis::Col => self.move_index(&mut reference.column),
-            },
-            _ => Moved::Unchanged,
+    fn follow(&self, node: &mut Ast, lost: &mut LostReferences) -> bool {
+        let Some(along) = self.along(node) else {
+            return false;
         };
-        if moved == Moved::Deleted {
-            *node = Ast::InvalidRef;
+        let (before, after, back) = match &along {
+            Along::Index(index) => {
+                let after = self.moved_index(**index);
+                let back = after.and_then(|moved| self.reversed().moved_index(moved));
+                (
+                    (**index, **index),
+                    after.map(|moved| (moved, moved)),
+                    back.map(|moved| (moved, moved)),
+                )
+            }
+            Along::Span(start, end) => {
+                let span = (**start, **end);
+                let after = self.moved_span(span);
+                let back = after.and_then(|moved| self.reversed().moved_span(moved));
+                (span, after, back)
+            }
+        };
+        if back == Some(before) {
+            if after == Some(before) {
+                return false;
+            }
+        } else {
+            lost.keep(node);
         }
-        moved != Moved::Unchanged
+
+        let Some((start, end)) = after else {
+            *node = Ast::InvalidRef;
+            return true;
+        };
+        match self.along(node) {
+            Some(Along::Index(index)) => *index = start,
+            Some(Along::Span(first, last)) => (*first, *last) = (start, end),
+            None => {}
+        }
+        after != Some(before)
     }
 
-    fn follow_back(&self, node: &mut Ast) -> bool {
+    fn reversed(&self) -> Self {
         Self {
             change: self.change.reversed(),
             ..*self
         }
-        .follow(node)
     }
 }
 
@@ -238,14 +257,6 @@ pub(crate) fn move_refs(
     )
 }
 
-/// What a row or column edit did to one reference.
-#[derive(PartialEq)]
-enum Moved {
-    Unchanged,
-    Changed,
-    Deleted,
-}
-
 impl AxisEdit {
     /// Where the edit puts the cell at `key` of the edited sheet; `None` when
     /// it removes the cell. A cell pushed past the last row or column keeps
@@ -257,42 +268,54 @@ impl AxisEdit {
         }
     }
 
-    /// A cell pushed past the last row or column is deleted, as in Excel.
-    fn move_index(self, coord: &mut u32) -> Moved {
-        match self
-            .change
-            .index(*coord)
-            .filter(|&index| index < self.axis.len())
-        {
-            Some(shifted) if shifted == *coord => Moved::Unchanged,
-            Some(shifted) => {
-                *coord = shifted;
-                Moved::Changed
+    /// The coordinates of `node` that the edit can change; `None` for a
+    /// reference to another sheet and for `#REF!`.
+    #[inline]
+    fn along<'a>(&self, node: &'a mut Ast) -> Option<Along<'a>> {
+        let on_edited_sheet = self.formula_sheet == self.edited_sheet;
+        match node {
+            Ast::Cell(row, column, _) if on_edited_sheet => {
+                Some(Along::Index(self.axis.pick(row, column)))
             }
-            None => Moved::Deleted,
+            Ast::AbsCell(sheet, row, column, _) if sheet.handle == self.edited_sheet => {
+                Some(Along::Index(self.axis.pick(row, column)))
+            }
+            Ast::Range(r0, c0, r1, c1, _) if on_edited_sheet => {
+                Some(Along::Span(self.axis.pick(r0, c0), self.axis.pick(r1, c1)))
+            }
+            Ast::AbsRange(sheet, r0, c0, r1, c1, _) if sheet.handle == self.edited_sheet => {
+                Some(Along::Span(self.axis.pick(r0, c0), self.axis.pick(r1, c1)))
+            }
+            Ast::Structured(reference) if reference.sheet == self.edited_sheet => {
+                Some(match self.axis {
+                    Axis::Row => Along::Span(&mut reference.row_start, &mut reference.row_end),
+                    Axis::Col => Along::Index(&mut reference.column),
+                })
+            }
+            _ => None,
         }
     }
 
-    /// A whole column or row keeps spanning its axis. Another range whose
-    /// end is pushed past the sheet edge stops at the last row or column.
-    fn move_span(self, start: &mut u32, end: &mut u32) -> Moved {
-        let last = self.axis.len() - 1;
-        if *start == 0 && *end == last {
-            return Moved::Unchanged;
-        }
+    /// Where the cell at `index` is after the edit. A cell pushed past the
+    /// last row or column is deleted, as in Excel.
+    #[inline]
+    fn moved_index(&self, index: u32) -> Option<u32> {
+        self.change
+            .index(index)
+            .filter(|&moved| moved < self.axis.len())
+    }
 
-        match self.change.span((*start, *end)) {
-            Some((shifted_start, unclamped_end)) if shifted_start <= last => {
-                let shifted_end = unclamped_end.min(last);
-                if (shifted_start, shifted_end) == (*start, *end) {
-                    return Moved::Unchanged;
-                }
-                *start = shifted_start;
-                *end = shifted_end;
-                Moved::Changed
-            }
-            _ => Moved::Deleted,
+    /// Where a range is after the edit. A whole column or row keeps spanning
+    /// its axis. Another range whose end is pushed past the sheet edge stops at
+    /// the last row or column.
+    #[inline]
+    fn moved_span(&self, (start, end): (u32, u32)) -> Option<(u32, u32)> {
+        let last = self.axis.len() - 1;
+        if start == 0 && end == last {
+            return Some((start, end));
         }
+        let (moved_start, moved_end) = self.change.span((start, end))?;
+        (moved_start <= last).then_some((moved_start, moved_end.min(last)))
     }
 }
 
