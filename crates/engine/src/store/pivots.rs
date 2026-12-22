@@ -31,10 +31,10 @@ use crate::pivot::calc::CalculatedField;
 use crate::pivot::grouping::{DatePart, FieldGroup, GroupBounds, GroupRule, ItemGroup};
 use crate::pivot::show_as::{BaseItem, BaseLevel, ShowAs};
 use crate::pivot::{
-    source_fields, Aggregation, CellArea, CellPath, Collapsed, DateFilter, ItemName, ItemOrder,
-    LabelFilter, LevelOptions, OutputOptions, PivotCache, PivotDefinition, PivotFilter,
-    PivotLayout, PivotSource, PivotValue, ValueFilter, ValueRule, ValueSort, CALC_FIELD_BASE,
-    GROUP_FIELD_BASE,
+    source_fields, Aggregation, CellArea, CellPath, Changes, Collapsed, DateFilter, ItemName,
+    ItemOrder, LabelFilter, LevelOptions, MustRebuild, OutputOptions, PivotCache, PivotDefinition,
+    PivotFilter, PivotLayout, PivotSource, PivotValue, SourceChange, UpdatedCache, ValueFilter,
+    ValueRule, ValueSort, CALC_FIELD_BASE, GROUP_FIELD_BASE,
 };
 use crate::sheet::SheetData;
 use crate::sheet_handle::SheetHandle;
@@ -218,50 +218,9 @@ struct Pending {
     rows: Vec<u32>,
 }
 
-/// What [`Pending::apply`] did to a kept cache.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum CacheUpdate {
-    /// The cache has to be built again.
-    Rebuild,
-    /// The cache took the work; `regrouped` when a row moved to other
-    /// groups, or the groups or filters changed.
-    Updated { regrouped: bool },
-}
-
 impl Pending {
     const fn is_empty(&self) -> bool {
         !self.rebuild && !self.headers && !self.readmit && !self.refilter && self.rows.is_empty()
-    }
-
-    /// Brings the `kept` cache, built for `definition` over the same source
-    /// bounds, up to date with this work on `source`. It has to be built
-    /// again when value filters and automatic grouping bounds depend on the
-    /// whole source, a calculated field resolves its names against the
-    /// headers, and a cache may fail to take its new filters.
-    fn apply(
-        &mut self,
-        kept: Option<&mut PivotCache>,
-        definition: &PivotDefinition,
-        source: &impl PivotSource,
-    ) -> CacheUpdate {
-        let Some(cache) = kept else {
-            return CacheUpdate::Rebuild;
-        };
-        if self.rebuild || definition.rebuilds_on_edit(self.headers) {
-            return CacheUpdate::Rebuild;
-        }
-        if self.headers {
-            cache.update_headers(source);
-        }
-        if self.refilter && !cache.refilter(definition, source) {
-            return CacheUpdate::Rebuild;
-        }
-        self.rows.sort_unstable();
-        self.rows.dedup();
-        let moved = cache.update_rows(&self.rows, source);
-        CacheUpdate::Updated {
-            regrouped: moved || self.headers || self.refilter,
-        }
     }
 
     /// Marks the work done, keeping the row buffer's capacity for the next
@@ -299,21 +258,15 @@ struct Pivot {
 // retained several times over per sheet with pivots. Only the shipped
 // target is pinned: native test builds carry test-only fields.
 #[cfg(target_arch = "wasm32")]
-assert_size!(Pivot, 1300);
+assert_size!(Pivot, 1288);
 
 impl Pivot {
-    /// Whether `next` changes only the row filters of this pivot, so its
-    /// cache can take them with [`PivotCache::refilter`]. Value filters rank
-    /// every item, so a pivot with them is rebuilt, and so is a cache that
-    /// groups few rows, which builds faster than the refilter pass.
+    /// Whether `next` changes only the row filters of this pivot, which its
+    /// cache can take.
     fn refilters_to(&self, next: &SheetPivot) -> bool {
         self.saved.source == next.source
             && self.saved.anchor == next.anchor
-            && next.definition.value_filters.is_empty()
-            && self
-                .cache
-                .as_ref()
-                .is_some_and(|cache| !cache.groups_few_rows())
+            && self.cache.is_some()
             && self.saved.definition.same_but_row_filters(&next.definition)
     }
 
@@ -1277,16 +1230,18 @@ impl CellStore {
         let refreshed = self.refresh_pivot_cache(pivot);
         pivot.pending.clear();
         footprints[index].source = pivot.source;
-        if let Err(error) = refreshed {
-            footprints[index].attempt = None;
-            return self.show_pivot_error(owner, pivot, error, None);
-        }
+        let changes = match refreshed {
+            Ok(changes) => changes,
+            Err(error) => {
+                footprints[index].attempt = None;
+                return self.show_pivot_error(owner, pivot, error, None);
+            }
+        };
 
-        let Some(cache) = pivot.cache.as_mut() else {
+        let Some(cache) = pivot.cache.as_ref() else {
             return self.show_pivot_error(owner, pivot, FormulaError::Ref, None);
         };
         if let Some(error) = cache.error() {
-            cache.clear_changes();
             footprints[index].attempt = None;
             return self.show_pivot_error(owner, pivot, error, None);
         }
@@ -1306,12 +1261,10 @@ impl CellStore {
                     == SpillRange::new(anchor, layout.rows, layout.columns)
         });
         if let Some(layout) = intact {
-            if let Some(offsets) = cache.take_changes(layout) {
+            if let Some(offsets) = cache.changed_offsets(layout, &changes) {
                 let at = AbsCellKey::from_local(owner, anchor);
                 return self.write_pivot_cells(at, cache, layout, &offsets);
             }
-        } else {
-            cache.clear_changes();
         }
 
         let laid_out = match self.pivot_layout(cache, &pivot.saved.source) {
@@ -1402,10 +1355,11 @@ impl CellStore {
         *related = rects.into_boxed_slice();
     }
 
-    /// Builds the cache when the definition or the source bounds changed,
-    /// otherwise updates the pending rows and headers. Leaves the pending
-    /// work for the caller to clear.
-    fn refresh_pivot_cache(&self, pivot: &mut Pivot) -> Result<(), FormulaError> {
+    /// Updates the pivot's cache with its pending work, which the caller
+    /// clears, or builds it. The pivot has no cache until this succeeds, so
+    /// pending work is never cleared under a cache that did not take it.
+    fn refresh_pivot_cache(&self, pivot: &mut Pivot) -> Result<Changes, FormulaError> {
+        let kept = pivot.cache.take();
         for value in &pivot.saved.definition.values {
             let missing = value.measure.as_ref();
             if missing.is_some_and(|id| self.measure_by_id(id).is_none()) {
@@ -1415,7 +1369,6 @@ impl CellStore {
         let mut source = match self.read_pivot_source(&pivot.saved.source) {
             Ok(source) => source,
             Err(error) => {
-                pivot.cache = None;
                 pivot.source = None;
                 // A failed model still reads its tables, so fixing a key or
                 // a missing table must wake it.
@@ -1446,28 +1399,33 @@ impl CellStore {
             .model
             .as_ref()
             .is_some_and(|model| model.reads_calculated);
-        let kept = pivot
-            .cache
-            .as_mut()
-            .filter(|_| !reads_calculated && pivot.source == Some(rect));
-        let (pending, definition) = (&mut pivot.pending, &pivot.saved.definition);
+        let must_build = pivot.pending.rebuild || reads_calculated || pivot.source != Some(rect);
         let base_rows = usize_from_u32(rect.rows);
-        if !update_kept_cache(kept, pending, definition, &mut source, base_rows) {
-            // Free the old cache before building the new one, and leave
-            // `None` when the build fails.
-            pivot.cache = None;
-            pivot.source = Some(rect);
+        pivot.source = Some(rect);
+        let (pending, definition) = (&mut pivot.pending, &pivot.saved.definition);
+        let updated = kept
+            .filter(|_| !must_build)
+            .ok_or(MustRebuild)
+            .and_then(|cache| update_cache(cache, pending, definition, &mut source, base_rows));
+        let UpdatedCache { cache, changes } = if let Ok(current) = updated {
+            current
+        } else {
+            // The old cache is gone, so its memory is free for the new one.
             if let Some(model) = source.model.as_mut() {
-                model.list_items(&pivot.saved.definition);
+                model.list_items(definition);
             }
-            let mut cache = PivotCache::build(&pivot.saved.definition, &source)?;
-            cache.name_measures(|id| {
+            let mut built = PivotCache::build(definition, &source)?;
+            built.name_measures(|id| {
                 self.measure_by_id(id)
                     .map(|measure| measure.to.column.clone())
             });
-            pivot.cache = Some(cache);
-        }
-        Ok(())
+            UpdatedCache {
+                cache: built,
+                changes: Changes::Layout,
+            }
+        };
+        pivot.cache = Some(cache);
+        Ok(changes)
     }
 
     /// Writes the changed `offsets` of the output installed at `at` in place.
@@ -1478,14 +1436,8 @@ impl CellStore {
         layout: &PivotLayout,
         offsets: &[usize],
     ) -> bool {
-        // Changes are value cells below the header rows: the anchor is a
-        // header cell, and a changed header forces a relayout instead.
-        debug_assert!(
-            offsets
-                .iter()
-                .all(|&offset| offset >= layout.header_rows * layout.columns),
-            "a changed offset inside the header rows"
-        );
+        // The anchor shows a caption that only a new layout changes.
+        debug_assert!(!offsets.contains(&0), "a changed offset at the anchor");
 
         let values = offsets
             .iter()
@@ -1674,50 +1626,64 @@ impl CellStore {
     }
 }
 
-/// Brings `kept`, a cache over the same source bounds, up to date with the
-/// `pending` work on `source`, whose base has `base_rows` data rows;
-/// `false` when it has to be built again for `definition`. A model's item
+/// `cache`, built over the same source bounds, with the `pending` work on
+/// `source`, whose base has `base_rows` data rows. A model's item
 /// combinations are the cache's rows after the base rows. They stay while
 /// no updated row moves to other items, and are listed again in place when
 /// one does; another number of them builds anew.
-fn update_kept_cache(
-    kept: Option<&mut PivotCache>,
+fn update_cache(
+    cache: PivotCache,
     pending: &mut Pending,
     definition: &PivotDefinition,
     source: &mut StoreSource<'_>,
     base_rows: usize,
-) -> bool {
-    let Some(cache) = kept else {
-        return false;
-    };
-    let Some(item_rows) = cache.source_rows().checked_sub(base_rows) else {
-        return false;
-    };
+) -> Result<UpdatedCache, MustRebuild> {
+    let item_rows = (cache.source_rows())
+        .checked_sub(base_rows)
+        .ok_or(MustRebuild)?;
     let follows = match source.model.as_mut() {
         Some(model) => {
             model.keep_item_rows(item_rows);
             model.items_follow_rows()
         }
         None if item_rows == 0 => true,
-        None => return false,
+        None => return Err(MustRebuild),
     };
-    let CacheUpdate::Updated { regrouped } = pending.apply(Some(&mut *cache), definition, source)
-    else {
-        return false;
+    let &mut Pending {
+        refilter: filters_changed,
+        headers: headers_changed,
+        ref mut rows,
+        ..
+    } = pending;
+    let change = SourceChange {
+        definition,
+        filters_changed,
+        headers_changed,
+        rows,
     };
+    let updated = cache.update(change, source)?;
+    let regrouped = updated.changes.regrouped() || filters_changed || headers_changed;
     let Some(model) = source.model.as_mut().filter(|_| regrouped || !follows) else {
-        return true;
+        return Ok(updated);
     };
     model.list_items(definition);
     if model.item_rows() != item_rows {
-        return false;
+        return Err(MustRebuild);
     }
     // The pending rows are done: their buffer lists the combinations.
-    let rows = &mut pending.rows;
     rows.clear();
     rows.extend((base_rows..base_rows + item_rows).map(u32_from_usize));
-    cache.update_rows(rows, source);
-    true
+    let change = SourceChange {
+        definition,
+        filters_changed: false,
+        headers_changed: false,
+        rows,
+    };
+    let listed = updated.cache.update(change, source)?;
+    Ok(UpdatedCache {
+        cache: listed.cache,
+        changes: updated.changes.followed_by(listed.changes),
+    })
 }
 
 /// One row or column insert or delete on `sheet`, as pivots move with it.

@@ -1,8 +1,129 @@
-//! Incremental updates of a pivot cache: source rows that changed enter and
-//! leave their groups, filters re-run over the rows whose items they hide or
-//! show, and the row-by-column pair slots follow.
+//! The one way a pivot cache changes after its build: [`PivotCache::update`]
+//! takes edited source rows, changed headers and new row filters together.
+//! They become one list of rows to replace, and each row on it leaves its
+//! groups with the values it had and enters again with the ones it has now.
 
 use super::*;
+use crate::convert::{u32_from_usize, usize_from_u32};
+
+/// The cache is gone; only a build from the source brings the pivot back.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct MustRebuild;
+
+/// What changed since a pivot's cache was built or last updated.
+pub(crate) struct SourceChange<'a> {
+    /// Differs from the definition the cache was built for in its row
+    /// filters alone, and only with `filters_changed`.
+    pub(crate) definition: &'a PivotDefinition,
+    pub(crate) filters_changed: bool,
+    pub(crate) headers_changed: bool,
+    /// Edited source rows, in any order and possibly repeated.
+    pub(crate) rows: &'a mut Vec<u32>,
+}
+
+/// What an update changed in the output.
+#[must_use = "the installed output is out of date until these changes are written"]
+#[derive(Debug)]
+pub(crate) enum Changes {
+    /// Groups, their labels or the headers: the output needs a new layout.
+    Layout,
+    /// Only the aggregates of `pairs`, which may repeat.
+    Cells {
+        pairs: Vec<(u32, u32)>,
+        moved_rows: bool,
+    },
+}
+
+impl Changes {
+    const fn none() -> Self {
+        Self::Cells {
+            pairs: Vec::new(),
+            moved_rows: false,
+        }
+    }
+
+    /// Whether any row is in other groups than before.
+    pub(crate) const fn regrouped(&self) -> bool {
+        match self {
+            Self::Layout => true,
+            Self::Cells { moved_rows, .. } => *moved_rows,
+        }
+    }
+
+    pub(crate) fn followed_by(self, later: Self) -> Self {
+        match (self, later) {
+            (
+                Self::Cells {
+                    mut pairs,
+                    moved_rows,
+                },
+                Self::Cells {
+                    pairs: later_pairs,
+                    moved_rows: later_moved,
+                },
+            ) => {
+                pairs.extend(later_pairs);
+                Self::Cells {
+                    pairs,
+                    moved_rows: moved_rows || later_moved,
+                }
+            }
+            (Self::Layout, _) | (_, Self::Layout) => Self::Layout,
+        }
+    }
+
+    fn need_layout_if(&mut self, is_needed: bool) {
+        if is_needed {
+            *self = Self::Layout;
+        }
+    }
+
+    const fn record_move(&mut self) {
+        if let Self::Cells { moved_rows, .. } = self {
+            *moved_rows = true;
+        }
+    }
+
+    #[inline(always)]
+    fn record_pair(&mut self, row_group: u32, col_group: u32) {
+        if let Self::Cells { pairs, .. } = self {
+            pairs.push((row_group, col_group));
+        }
+    }
+}
+
+pub(crate) struct UpdatedCache {
+    pub(crate) cache: PivotCache,
+    pub(crate) changes: Changes,
+}
+
+/// Source rows to replace, ascending and each once: a row that is both
+/// edited and moved by a filter must leave its groups a single time.
+struct StaleRows<'a>(Cow<'a, [u32]>);
+
+impl<'a> StaleRows<'a> {
+    fn new(rows: &'a mut Vec<u32>) -> Self {
+        rows.sort_unstable();
+        rows.dedup();
+        Self(Cow::Borrowed(rows))
+    }
+
+    /// Adds the rows below `count` that `is_stale` names. It runs for every
+    /// row, those already listed included.
+    fn and(&self, count: usize, mut is_stale: impl FnMut(usize) -> bool) -> StaleRows<'static> {
+        let mut listed = self.0.iter().peekable();
+        let rows = (0..count)
+            .filter(|&row| {
+                let is_listed = listed
+                    .next_if(|&&next| usize_from_u32(next) == row)
+                    .is_some();
+                is_stale(row) || is_listed
+            })
+            .map(u32_from_usize)
+            .collect();
+        StaleRows(Cow::Owned(rows))
+    }
+}
 
 /// The pairs of a source row's groups that [`PivotCache::apply_row`] updates.
 #[derive(Clone, Copy)]
@@ -13,181 +134,179 @@ pub(super) enum PairLevels {
 }
 
 impl PivotCache {
-    /// Replaces the contribution of each row in `rows` (ascending, no
-    /// repeats, inside the source the cache was built from) with its current
-    /// values. With value filters, the twin updates the same rows and ranks
-    /// the items again; only when the items a filter hides change does every
-    /// source row whose item came in or went out update too. Returns whether
-    /// a row moved to other groups, or the groups changed.
-    pub(crate) fn update_rows(&mut self, rows: &[u32], source: &impl PivotSource) -> bool {
+    /// The cache after `change`, equal to one built new from `source`, which
+    /// has the rows the cache was built from. By value, so an update that
+    /// fails or stops halfway leaves no cache to read.
+    pub(crate) fn update(
+        mut self,
+        change: SourceChange<'_>,
+        source: &impl PivotSource,
+    ) -> Result<UpdatedCache, MustRebuild> {
+        let SourceChange {
+            definition,
+            filters_changed,
+            headers_changed,
+            rows,
+        } = change;
+        if definition.rebuilds_on_edit(headers_changed) {
+            return Err(MustRebuild);
+        }
+        let is_past_source = |field| field >= source.width();
+        if filters_changed && definition.max_field().is_some_and(is_past_source) {
+            return Err(MustRebuild);
+        }
+        let filters = filters_changed.then(|| definition.with_grouped_fields(self.source_width));
         let groups = Rc::clone(&self.groups);
-        self.update_grouped_rows(rows, &GroupedSource::new(source, &groups))
+        // Through the grouped source only: one more instantiation of the row
+        // updates for the plain source changed how the build loop inlined,
+        // and cost a build about 5%.
+        let grouped = GroupedSource::new(source, &groups);
+        let edited = StaleRows::new(rows);
+        let changes = self.take_in(filters.as_ref(), headers_changed, &edited, &grouped)?;
+        Ok(UpdatedCache {
+            cache: self,
+            changes,
+        })
     }
 
-    /// The number of source rows the cache was built from and updates.
     pub(crate) const fn source_rows(&self) -> usize {
         self.row_leaf.len()
     }
 
-    /// Whether this cache groups so few source rows that building it again
-    /// costs less than [`Self::refilter`]'s pass over every source row, as
-    /// after a click that keeps one slicer item.
-    pub(crate) fn groups_few_rows(&self) -> bool {
-        let grouped_rows = self.row_axis.groups[ROOT as usize].rows as usize;
-        grouped_rows * FEW_GROUPED_ROWS_DIVISOR < self.row_leaf.len()
+    /// `filters` is the resolved definition with the new row filters.
+    fn take_in(
+        &mut self,
+        filters: Option<&PivotDefinition>,
+        headers_changed: bool,
+        edited: &StaleRows<'_>,
+        source: &impl PivotSource,
+    ) -> Result<Changes, MustRebuild> {
+        let mut changes = Changes::none();
+        if headers_changed {
+            changes.need_layout_if(self.read_headers(source));
+        }
+        let ranked = self.rank_again(filters, edited, source)?;
+        let mut stale = ranked.as_ref().unwrap_or(edited);
+        let refiltered;
+        if let Some(next) = filters {
+            refiltered = self.refilter(next, stale, source)?;
+            stale = &refiltered;
+        }
+        self.replace_rows(stale, source, &mut changes);
+        Ok(changes)
     }
 
-    /// Takes the row filters of `next` (keep-lists, date ranges and label
-    /// filters, grouped fields numbered as saved) in one pass over the
-    /// source rows. When few rows change, only they leave or enter their
-    /// groups: ticking one more item of a multi-select slicer moves that
-    /// item's rows. When a move would cost more than grouping the rows left,
-    /// the cache is built again from that pass without testing the filters
-    /// a second time. The rest of `next` must equal the cache's definition,
-    /// and neither has value filters. Returns `false` when that build fails;
-    /// the caller then builds the cache from scratch, which reports the error.
-    pub(crate) fn refilter(&mut self, next: &PivotDefinition, source: &impl PivotSource) -> bool {
-        if next
-            .max_field()
-            .is_some_and(|field| field >= source.width())
-        {
-            return false;
+    /// Ranks the items of the value filters again and marks the rows of those
+    /// now hidden. When other items are hidden than before, returns `edited`
+    /// with every row of an item that came in or went out.
+    fn rank_again(
+        &mut self,
+        filters: Option<&PivotDefinition>,
+        edited: &StaleRows<'_>,
+        source: &impl PivotSource,
+    ) -> Result<Option<StaleRows<'static>>, MustRebuild> {
+        let Some(ranking) = self.ranking.as_deref_mut() else {
+            return Ok(None);
+        };
+        let Ranking { twin, hidden } = ranking;
+        let changes = twin.take_in(filters, false, edited, source)?;
+        // Too many groups is the pivot's error, which only a build reports.
+        if twin.group_count() > MAX_PIVOT_GROUPS {
+            return Err(MustRebuild);
         }
-        let resolved = next.with_grouped_fields(self.source_width);
-        self.definition.filters.clone_from(&resolved.filters);
-        self.definition
-            .date_filters
-            .clone_from(&resolved.date_filters);
+        let now_hidden = twin.hidden_groups(&self.definition.value_filters);
+        // With new groups an id may name another item than before, and new
+        // row filters bring unedited rows into items already hidden.
+        let same_rows = filters.is_none()
+            && matches!(changes, Changes::Cells { .. })
+            && now_hidden == *hidden;
+        *hidden = now_hidden;
+        let value_filtered = &mut self.value_filtered;
+        let mut flips = |row: usize| {
+            let is_left_out = twin.left_out(row, hidden);
+            std::mem::replace(&mut value_filtered[row], is_left_out) != is_left_out
+        };
+        if same_rows {
+            for &row in edited.0.iter() {
+                flips(usize_from_u32(row));
+            }
+            return Ok(None);
+        }
+        Ok(Some(edited.and(twin.row_leaf.len(), flips)))
+    }
+
+    /// Takes the row filters of `next` and returns `stale` with every row they
+    /// decide differently about. Fails when a build costs less than moving
+    /// those rows, or when other fields filter the report.
+    fn refilter(
+        &mut self,
+        next: &PivotDefinition,
+        stale: &StaleRows<'_>,
+        source: &impl PivotSource,
+    ) -> Result<StaleRows<'static>, MustRebuild> {
+        let grouped_rows = usize_from_u32(self.row_axis.groups[usize_from_u32(ROOT)].rows);
+        if grouped_rows * FEW_GROUPED_ROWS_DIVISOR < self.row_leaf.len() {
+            return Err(MustRebuild);
+        }
+        self.definition.filters.clone_from(&next.filters);
+        self.definition.date_filters.clone_from(&next.date_filters);
         self.definition
             .label_filters
-            .clone_from(&resolved.label_filters);
+            .clone_from(&next.label_filters);
         self.has_row_filters = self.definition.has_row_filters();
-        // Report filters keep a bit per source row and filter. When the
-        // filters that are report filters change, the caller builds anew.
         if report_filters(&self.definition) != self.pages {
-            return false;
+            return Err(MustRebuild);
         }
-        let groups = Rc::clone(&self.groups);
-        // Through the grouped source only, as edits read it: one more
-        // instantiation of the row updates for the plain source changed how
-        // the build loop inlined, and cost a build about 5%.
-        self.refilter_rows(
-            &resolved,
-            &GroupedSource::new(source, &groups),
-            Rc::clone(&groups),
-        )
-    }
-
-    /// [`Self::refilter`] of a `resolved` definition, read from `source`
-    /// with the cache's `groups`.
-    fn refilter_rows(
-        &mut self,
-        resolved: &PivotDefinition,
-        source: &impl PivotSource,
-        groups: Rc<[FieldGroup]>,
-    ) -> bool {
-        // A row passed the old filters when it entered its groups or holds
-        // a key error.
-        let has_key_errors = !self.key_errors.is_empty();
-        let passed = |cache: &Self, row: usize| {
-            cache.row_leaf[row] != NO_GROUP
-                || (has_key_errors && cache.key_errors.contains_key(&(row as u32)))
-        };
-        let mut left_out = vec![false; self.row_leaf.len()];
-        let (mut kept, mut moved) = (0, 0);
         let has_pages = !self.pages.is_empty();
-        for (row, is_left_out) in left_out.iter_mut().enumerate() {
-            // A report filter's new items change which rows it leaves out.
+        let mut kept = 0;
+        let moved = stale.and(self.row_leaf.len(), |row| {
             if has_pages {
                 self.track_pages(row, source);
             }
             let passes = self.passes_filters(row, source);
-            *is_left_out = !passes;
             kept += usize::from(passes);
-            moved += usize::from(passed(self, row) != passes);
+            passes != self.holds(row)
+        });
+        if moved.0.len() * MOVE_COST > kept {
+            return Err(MustRebuild);
         }
-        if moved * MOVE_COST <= kept {
-            // Listed only now: a rebuild needs no list of the moved rows.
-            let moved_rows: Vec<u32> = (0..left_out.len())
-                .filter(|&row| passed(self, row) == left_out[row])
-                .map(|row| row as u32)
-                .collect();
-            self.update_grouped_rows(&moved_rows, source);
-            return true;
-        }
-        // Same value fields, so the measure names the store gave them stay.
-        let outputs = std::mem::take(&mut self.outputs);
-        // Free the old rows before the build allocates new ones, as a build
-        // from scratch does; a failed build leaves the caller to rebuild.
-        self.row_leaf = Vec::new();
-        self.col_leaf = Vec::new();
-        self.contribution_kinds = Vec::new();
-        self.contribution_payloads = Vec::new();
-        self.pairs = FxHashMap::default();
-        self.pair_rows = Vec::new();
-        let Ok(mut rebuilt) = Self::build_leaving_out(resolved, source, groups, left_out) else {
-            return false;
-        };
-        // The pass decided the rows; later edits test the filters again.
-        rebuilt.value_filtered = Vec::new();
-        rebuilt.outputs = outputs;
-        *self = rebuilt;
-        true
+        Ok(moved)
     }
 
-    /// [`Self::update_rows`] from a source with the grouped fields.
-    fn update_grouped_rows(&mut self, rows: &[u32], source: &impl PivotSource) -> bool {
-        let Some(mut ranking) = self.ranking.take() else {
-            return self.update_source_rows(rows, source);
-        };
-        ranking.twin.update_grouped_rows(rows, source);
-        // A group created or removed may reuse an id, so ids then compare
-        // nothing: every row checks its state.
-        let regrouped = std::mem::replace(&mut ranking.twin.relayout, false);
-        let hidden = ranking.twin.hidden_groups(&self.definition.value_filters);
-        let changed: Vec<u32> = if !regrouped && hidden == ranking.hidden {
-            rows.to_vec()
-        } else {
-            (0..self.value_filtered.len() as u32)
-                .filter(|&row| {
-                    rows.binary_search(&row).is_ok()
-                        || ranking.twin.left_out(row as usize, &hidden)
-                            != self.value_filtered[row as usize]
-                })
-                .collect()
-        };
-        ranking.hidden = hidden;
-        for &row in &changed {
-            self.value_filtered[row as usize] =
-                ranking.twin.left_out(row as usize, &ranking.hidden);
-        }
-        self.ranking = Some(ranking);
-        self.update_source_rows(&changed, source)
+    /// Whether `row` passed the filters when it was last read. A key error
+    /// keeps a row that passed out of its groups.
+    fn holds(&self, row: usize) -> bool {
+        self.row_leaf[row] != NO_GROUP
+            || (!self.key_errors.is_empty() && self.key_errors.contains_key(&u32_from_usize(row)))
     }
 
-    /// [`Self::update_rows`] of a cache without value filters, or of the
-    /// rows whose filter state a value-filtered cache has set.
-    fn update_source_rows(&mut self, rows: &[u32], source: &impl PivotSource) -> bool {
+    /// The cache keeps what each row contributed, so a row leaves its groups
+    /// with its old values, whatever `source` holds now.
+    fn replace_rows(
+        &mut self,
+        rows: &StaleRows<'_>,
+        source: &impl PivotSource,
+        changes: &mut Changes,
+    ) {
         let mut row_orphans = Vec::new();
         let mut col_orphans = Vec::new();
-        let mut moved = false;
-        for &row in rows {
-            let index = row as usize;
+        for &row in rows.0.iter() {
+            let index = usize_from_u32(row);
             self.track_pages(index, source);
-            let keys_read = match self.update_values(index, source) {
+            let keys_read = match self.update_values(index, source, changes) {
                 RowUpdate::InPlace => continue,
                 RowUpdate::KeysRead => true,
                 RowUpdate::Skipped => false,
             };
             let row_leaf = self.row_leaf[index];
             let col_leaf = self.col_leaf[index];
-            self.remove_row(index);
-            if keys_read {
-                self.enter_checked_row(index, source);
-            } else {
-                self.add_row(index, source);
+            self.remove_row(index, changes);
+            if self.enter_row(index, source, keys_read, changes) {
+                self.apply_row(index, true, PairLevels::Every, changes);
             }
-            moved |= self.row_leaf[index] != row_leaf || self.col_leaf[index] != col_leaf;
+            if self.row_leaf[index] != row_leaf || self.col_leaf[index] != col_leaf {
+                changes.record_move();
+            }
 
             // Keep the old axis membership until the replacement enters:
             // changing a singleton's value must not destroy its layout.
@@ -197,46 +316,42 @@ impl PivotCache {
 
             let kept_row = self.row_leaf[index];
             let kept_col = self.col_leaf[index];
-            self.relayout |= self
-                .row_axis
-                .leave(row_leaf, row, kept_row, &mut row_orphans);
-            self.relayout |= self
-                .col_axis
-                .leave(col_leaf, row, kept_col, &mut col_orphans);
+            changes.need_layout_if(
+                self.row_axis
+                    .leave(row_leaf, row, kept_row, &mut row_orphans),
+            );
+            changes.need_layout_if(
+                self.col_axis
+                    .leave(col_leaf, row, kept_col, &mut col_orphans),
+            );
         }
 
         // Later rows of the batch still had their old groups while earlier
         // rows left, so find new label rows only now.
-        self.relayout |=
+        let relabeled_row =
             self.row_axis
                 .adopt_donors(&row_orphans, &self.row_leaf, &self.definition.rows, source);
-        self.relayout |= self.col_axis.adopt_donors(
+        let relabeled_column = self.col_axis.adopt_donors(
             &col_orphans,
             &self.col_leaf,
             &self.definition.columns,
             source,
         );
-        moved || self.relayout
+        changes.need_layout_if(relabeled_row || relabeled_column);
     }
 
-    /// Reads the headers again; a changed header changes the output labels.
-    /// Calculated fields keep their names, after the source's headers.
-    pub(crate) fn update_headers(&mut self, source: &impl PivotSource) {
-        let groups = Rc::clone(&self.groups);
-        let grouped = GroupedSource::new(source, &groups);
-        for (field, header) in self.headers.iter_mut().enumerate().take(grouped.width()) {
-            let current = grouped.header(field);
+    /// Returns whether a header changed. The names of calculated fields follow
+    /// the source's headers and stay.
+    fn read_headers(&mut self, source: &impl PivotSource) -> bool {
+        let mut changed = false;
+        for (field, header) in self.headers.iter_mut().enumerate().take(source.width()) {
+            let current = source.header(field);
             if *header != current {
                 *header = current;
-                self.relayout = true;
+                changed = true;
             }
         }
-    }
-
-    fn add_row(&mut self, row: usize, source: &impl PivotSource) {
-        if self.enter_row(row, source, false) {
-            self.apply_row(row, true, PairLevels::Every);
-        }
+        changed
     }
 
     /// Groups `row` on both axes and records its contributions, without
@@ -248,6 +363,7 @@ impl PivotCache {
         row: usize,
         source: &impl PivotSource,
         keys_ready: bool,
+        changes: &mut Changes,
     ) -> bool {
         if !keys_ready {
             if !self.passes_filters(row, source) {
@@ -265,7 +381,7 @@ impl PivotCache {
         let (row_leaf, row_changed) = self.row_axis.enter(row_keys, row as u32);
         let (col_leaf, col_changed) = self.col_axis.enter(col_keys, row as u32);
         self.keys = keys;
-        self.relayout |= row_changed || col_changed;
+        changes.need_layout_if(row_changed || col_changed);
         self.row_leaf[row] = row_leaf;
         self.col_leaf[row] = col_leaf;
 
@@ -342,14 +458,19 @@ impl PivotCache {
     /// out and the new ones in with one lookup, where leaving and entering
     /// the groups looks every pair up twice. Any other row changes nothing;
     /// see [`RowUpdate`] for what it leaves behind.
-    fn update_values(&mut self, row: usize, source: &impl PivotSource) -> RowUpdate {
+    fn update_values(
+        &mut self,
+        row: usize,
+        source: &impl PivotSource,
+        changes: &mut Changes,
+    ) -> RowUpdate {
         let (row_leaf, col_leaf) = (self.row_leaf[row], self.col_leaf[row]);
         let values = self.definition.values.len();
         if values > IN_PLACE_VALUES || row_leaf == NO_GROUP || !self.passes_filters(row, source) {
             return RowUpdate::Skipped;
         }
         if self.read_keys(row, source).is_err() {
-            // The caller's `add_row` reads the keys again and records the error.
+            // The caller's `enter_row` reads the keys again and records the error.
             return RowUpdate::Skipped;
         }
         let (row_keys, col_keys) = self.keys.split_at(self.definition.rows.len());
@@ -368,13 +489,18 @@ impl PivotCache {
                 &mut self.texts,
             );
         }
-        self.replace_contributions(row, &contributions[..values]);
+        self.replace_contributions(row, &contributions[..values], changes);
         RowUpdate::InPlace
     }
 
     /// Swaps `row`'s recorded contributions for `contributions` in every
     /// pair on its paths, then records them.
-    fn replace_contributions(&mut self, row: usize, contributions: &[(u8, u64)]) {
+    fn replace_contributions(
+        &mut self,
+        row: usize,
+        contributions: &[(u8, u64)],
+        changes: &mut Changes,
+    ) {
         let mut row_path = std::mem::take(&mut self.row_path);
         let mut col_path = std::mem::take(&mut self.col_path);
         self.row_axis.path(self.row_leaf[row], &mut row_path);
@@ -383,6 +509,7 @@ impl PivotCache {
         for &row_group in &row_path {
             for &col_group in &col_path {
                 self.replace_pair_contributions(row, (row_group, col_group), contributions);
+                changes.record_pair(row_group, col_group);
             }
         }
         self.row_path = row_path;
@@ -428,27 +555,16 @@ impl PivotCache {
                 self.aggregate_updates += 2;
             }
         }
-        if !self.relayout {
-            self.changed_pairs.push((row_group, col_group));
-        }
     }
 
-    /// Enters `row`, whose keys the filter check left in `self.keys` free
-    /// of errors, without a second read.
-    fn enter_checked_row(&mut self, row: usize, source: &impl PivotSource) {
-        if self.enter_row(row, source, true) {
-            self.apply_row(row, true, PairLevels::Every);
-        }
-    }
-
-    fn remove_row(&mut self, row: usize) {
+    fn remove_row(&mut self, row: usize, changes: &mut Changes) {
         if self.key_errors.remove(&(row as u32)).is_some() {
             return;
         }
         if self.row_leaf[row] == NO_GROUP {
             return;
         }
-        self.apply_row(row, false, PairLevels::Every);
+        self.apply_row(row, false, PairLevels::Every, changes);
 
         let values = self.definition.values.len();
         for (index, value) in self.definition.values.iter().enumerate() {
@@ -471,7 +587,13 @@ impl PivotCache {
     /// column groups that `levels` names. The build shares this loop instead
     /// of a loop of its own, so the always-inlined pair lookup and aggregate
     /// update are not expanded into one more loop body.
-    pub(super) fn apply_row(&mut self, row: usize, adding: bool, levels: PairLevels) {
+    pub(super) fn apply_row(
+        &mut self,
+        row: usize,
+        adding: bool,
+        levels: PairLevels,
+        changes: &mut Changes,
+    ) {
         let mut row_path = std::mem::take(&mut self.row_path);
         let mut col_path = std::mem::take(&mut self.col_path);
         if matches!(levels, PairLevels::Every) {
@@ -487,6 +609,7 @@ impl PivotCache {
         for &row_group in &row_path {
             for &col_group in &col_path {
                 self.apply_pair(row, (row_group, col_group), adding);
+                changes.record_pair(row_group, col_group);
             }
         }
 
@@ -518,11 +641,6 @@ impl PivotCache {
         }
         if !adding {
             self.release_pair(row_group, col_group, slot);
-        }
-        // A relayout writes every group; retaining per-row changes during a
-        // build would otherwise grow with the source.
-        if !self.relayout {
-            self.changed_pairs.push((row_group, col_group));
         }
     }
 
