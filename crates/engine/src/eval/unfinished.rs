@@ -20,6 +20,8 @@ struct Unfinished {
     is_started: bool,
     /// Read after a placeholder, so perhaps not read at all.
     is_guess: bool,
+    /// How many results waited to be written when it started.
+    pulled_before: usize,
     host_calls: Vec<HostCall>,
 }
 
@@ -82,6 +84,7 @@ impl UnfinishedFormulas {
                     id,
                     is_started: false,
                     is_guess: position > 0,
+                    pulled_before: 0,
                     host_calls: Vec::new(),
                 });
             }
@@ -130,10 +133,14 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
     ) -> EvalResult {
         let results = &mut *pass.results;
+        if self.iteration.is_some()
+            && results.pulled(id).is_some()
+            && results.unfinished.is_run_complete()
+            && !self.join_loop_of(cell, &mut results.unfinished)
+        {
+            return PLACEHOLDER;
+        }
         if let Some(result) = results.pulled(id) {
-            if self.iteration.is_some() && results.unfinished.is_run_complete() {
-                iteration::record_iteration_read(cell);
-            }
             if let Value::Error(error) = result {
                 super::not_loaded::read_error(*error);
             }
@@ -158,6 +165,22 @@ impl CellStore {
         }
 
         self.back_edge_value(cell)
+    }
+
+    /// Puts the reader of `cell`, which has a result, into the loop that `cell`
+    /// still waits for. `false` when only a guess leads from the loop to the
+    /// reader.
+    fn join_loop_of(&self, cell: AbsCellKey, unfinished: &mut UnfinishedFormulas) -> bool {
+        if let Some(head) = iteration::open_loop_of(cell) {
+            let head_id = self.formula_id(head);
+            unfinished.refuted_guess = head_id.and_then(|id| unfinished.guess_after(id));
+            if unfinished.refuted_guess.is_some() {
+                return false;
+            }
+            iteration::join_loop_from(head);
+        }
+        iteration::record_iteration_read(cell);
+        true
     }
 
     /// The result of the started formula `id`, after everything it reads. It is
@@ -194,12 +217,14 @@ impl CellStore {
         affected: &FormulaWork,
         results: &mut FormulaResults,
     ) {
+        let pulled_before = results.pulled_count();
         let unfinished = &mut results.unfinished;
         let enclosing_floor = std::mem::replace(&mut unfinished.floor, unfinished.stack.len());
         unfinished.stack.push(Unfinished {
             id: reader,
             is_started: true,
             is_guess: false,
+            pulled_before,
             host_calls: std::mem::take(&mut unfinished.host_calls),
         });
         unfinished.queue_missing();
@@ -207,7 +232,7 @@ impl CellStore {
         while results.unfinished.stack.len() > first_waiting {
             self.advance_top(affected, results);
             if results.unfinished.refuted_guess.is_some() {
-                self.drop_from(first_waiting, results);
+                self.drop_from(first_waiting, pulled_before, results);
             }
         }
 
@@ -222,10 +247,14 @@ impl CellStore {
 
     /// Runs the top formula once, and finishes it unless it lacks a value.
     fn advance_top(&mut self, affected: &FormulaWork, results: &mut FormulaResults) {
+        let pulled_count = results.pulled_count();
         let Some(top) = results.unfinished.stack.last_mut() else {
             return;
         };
         let id = top.id;
+        if !top.is_started {
+            top.pulled_before = pulled_count;
+        }
         results.unfinished.calls_made = 0;
         results.unfinished.host_calls = std::mem::take(&mut top.host_calls);
         if !std::mem::replace(&mut top.is_started, true) {
@@ -238,11 +267,12 @@ impl CellStore {
 
         let result = self.eval_formula_body(id, &mut EvalPass { affected, results });
         let unfinished = &mut results.unfinished;
+        if let Some(top) = unfinished.stack.last_mut() {
+            top.host_calls = std::mem::take(&mut unfinished.host_calls);
+        }
         if unfinished.is_run_complete() {
             unfinished.stack.pop();
             self.finish_formula(id, result, affected, results);
-        } else if let Some(top) = unfinished.stack.last_mut() {
-            top.host_calls = std::mem::take(&mut unfinished.host_calls);
         }
 
         let unfinished = &mut results.unfinished;
@@ -251,7 +281,8 @@ impl CellStore {
             // does read it.
             Some(guess) if guess > unfinished.floor => {
                 unfinished.refuted_guess = None;
-                self.drop_from(guess, results);
+                let pulled_before = unfinished.stack[guess].pulled_before;
+                self.drop_from(guess, pulled_before, results);
             }
             Some(_) => {}
             None => unfinished.queue_missing(),
@@ -259,8 +290,15 @@ impl CellStore {
     }
 
     /// Takes the formulas from `position` up off the stack, as if they had not
-    /// started.
-    fn drop_from(&self, position: usize, results: &mut FormulaResults) {
+    /// started. Of the results after the first `pulled_before`, those that still
+    /// wait for a loop go too.
+    fn drop_from(&self, position: usize, pulled_before: usize, results: &mut FormulaResults) {
+        for id in results.pulled_since(pulled_before) {
+            let cell = self.formula_slots.location(id);
+            if cell.is_some_and(iteration::leave_pending_loop) {
+                results.unsettle(id);
+            }
+        }
         let dropped = results.unfinished.stack.drain(position..);
         for entry in dropped.filter(|entry| entry.is_started) {
             results.visiting.remove(entry.id);

@@ -1052,6 +1052,15 @@ impl FormulaResults {
         Some((id, value))
     }
 
+    pub(crate) const fn pulled_count(&self) -> usize {
+        self.pulled.len()
+    }
+
+    /// The formulas whose results came to wait after the first `count`.
+    pub(crate) fn pulled_since(&self, count: usize) -> Vec<FormulaId> {
+        self.pulled.iter().skip(count).map(|&(id, _)| id).collect()
+    }
+
     /// Whether any result waits to be written.
     #[inline]
     pub(crate) const fn has_pulled(&self) -> bool {

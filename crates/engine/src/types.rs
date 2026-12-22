@@ -222,13 +222,7 @@ impl ReadSet {
             Ast::Func(Func::SumIf | Func::AverageIf, arguments, _) if arguments.len() == 3 => {
                 self.collect_conditional_sum(arguments, names, shift);
             }
-            // As in Excel, a formula may name its own cell here, and a running
-            // balance does: `=OFFSET(B2,-1,0)+A2` in B2.
-            Ast::Func(Func::Offset, arguments, _)
-                if arguments.first().is_some_and(is_written_address) =>
-            {
-                self.collect_all(&arguments[1..], names, shift);
-            }
+            Ast::Func(Func::Offset, arguments, _) => self.collect_offset(arguments, names, shift),
             Ast::Func(Func::Intersect, operands, _) => {
                 self.collect_intersection(operands, names, shift);
             }
@@ -250,6 +244,17 @@ impl ReadSet {
             }
             Ast::Lambda(definition) => self.collect(&definition.body, names, shift),
         }
+    }
+
+    /// OFFSET doesn't read the cell it starts from. As in Excel, a formula may
+    /// name its own cell there, and a running balance does:
+    /// `=OFFSET(B2,-1,0)+A2` in B2.
+    fn collect_offset(&mut self, arguments: &[Ast], names: NameScope<'_>, shift: (u32, u32)) {
+        let read = match arguments.split_first() {
+            Some((start, rest)) if is_written_address(start) => rest,
+            _ => arguments,
+        };
+        self.collect_all(read, names, shift);
     }
 
     /// Add the reads of each of `children`; see [`Self::collect`].

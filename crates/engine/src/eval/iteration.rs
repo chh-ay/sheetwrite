@@ -81,6 +81,9 @@ struct BackEdges {
     path: Vec<AbsCellKey>,
     pending: FxHashSet<AbsCellKey>,
     active: Option<ActiveComponent>,
+    /// The formula that [`CellStore::resweep_member`] runs, which has left the
+    /// path.
+    swept: Option<AbsCellKey>,
 }
 
 struct ActiveComponent {
@@ -142,8 +145,58 @@ pub(super) fn leave_runtime_formula() {
     });
 }
 
+/// The lowest formula on the path that waits for the same loop as `key`, when
+/// `key` has a result but its loop isn't settled. Its reader is in that loop.
+pub(super) fn open_loop_of(key: AbsCellKey) -> Option<AbsCellKey> {
+    BACK_EDGES.with(|slot| {
+        let state = slot.borrow();
+        let edges = state.as_ref()?;
+        if !edges.pending.contains(&key) {
+            return None;
+        }
+        let waits = |member: &&AbsCellKey| edges.pending.contains(*member);
+        edges.path.iter().find(waits).copied()
+    })
+}
+
+/// Joins the formulas on the path from `head` up into one pending loop. Whether
+/// the pass iterates.
+pub(super) fn join_loop_from(head: AbsCellKey) -> bool {
+    BACK_EDGES.with(|slot| {
+        let mut state = slot.borrow_mut();
+        let Some(edges) = state.as_mut() else {
+            return false;
+        };
+        if let Some(start) = edges.path.iter().position(|&member| member == head) {
+            edges.pending.extend(edges.path[start..].iter().copied());
+        }
+        true
+    })
+}
+
+/// Takes `key` out of the pending loops. Whether it was in one.
+pub(super) fn leave_pending_loop(key: AbsCellKey) -> bool {
+    BACK_EDGES.with(|slot| {
+        let mut state = slot.borrow_mut();
+        state
+            .as_mut()
+            .is_some_and(|edges| edges.pending.remove(&key))
+    })
+}
+
+/// Sets the formula that is swept once more, and returns the one before.
+fn replace_swept(key: Option<AbsCellKey>) -> Option<AbsCellKey> {
+    BACK_EDGES.with(|slot| {
+        let mut state = slot.borrow_mut();
+        let edges = state.as_mut()?;
+        std::mem::replace(&mut edges.swept, key)
+    })
+}
+
 /// A formula pulled through a runtime read joins the active component only if
 /// its evaluation reads a member back. Ordinary upstream formulas stay cached.
+/// A pulled loop is swept once more by itself, and there a formula also reads
+/// the members that had not joined when it first ran.
 /// Only iterating passes call it, so it stays out of the read path.
 #[inline(never)]
 pub(super) fn record_iteration_read(key: AbsCellKey) {
@@ -158,7 +211,8 @@ pub(super) fn record_iteration_read(key: AbsCellKey) {
         if !active.members.contains(&key) {
             return;
         }
-        for &reader in &edges.path {
+
+        for &reader in edges.path.iter().chain(&edges.swept) {
             if active.members.insert(reader) {
                 active.joined.push(reader);
             }
@@ -184,17 +238,7 @@ impl CellStore {
     /// The value a runtime reference reads from a formula still on the
     /// evaluation path: its previous value while the pass iterates.
     pub(super) fn back_edge_value(&self, key: AbsCellKey) -> EvalResult {
-        let iterating = BACK_EDGES.with(|slot| {
-            let mut state = slot.borrow_mut();
-            let Some(edges) = state.as_mut() else {
-                return false;
-            };
-            if let Some(start) = edges.path.iter().position(|&member| member == key) {
-                edges.pending.extend(edges.path[start..].iter().copied());
-            }
-            true
-        });
-        if iterating {
+        if join_loop_from(key) {
             self.starting_value(key)
         } else {
             Value::Error(FormulaError::Circular)
@@ -423,7 +467,9 @@ impl CellStore {
         limits: IterationLimits,
     ) -> Option<bool> {
         let id = self.formula_id(member)?;
+        let enclosing = replace_swept(Some(member));
         let next = self.run_formula(id, affected, results);
+        replace_swept(enclosing);
         if !results.unfinished.is_run_complete() {
             return None;
         }
