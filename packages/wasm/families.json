@@ -131,7 +131,7 @@
       "store::bulk_load::",
       "eval::value::text_entry::"
     ],
-    "entries": ["^csvimport_", "^csvsheet_", "^csvexport_", "^csvUsedSize\\b"],
+    "entries": ["^(__wbg_)?csv(import|sheet|export)_", "^csvUsedSize\\b"],
     "bit": 15
   }
 }

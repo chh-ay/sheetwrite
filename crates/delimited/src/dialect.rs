@@ -55,7 +55,10 @@ pub(crate) fn separator_line(text: &str) -> Option<(u8, usize)> {
 #[derive(Default)]
 struct FieldCounts {
     current: usize,
-    counts: Vec<usize>,
+    records: usize,
+
+    /// How many records have as many fields as the index says.
+    records_with: Vec<usize>,
 }
 
 impl RecordSink for FieldCounts {
@@ -68,10 +71,16 @@ impl RecordSink for FieldCounts {
 
     fn end_record(&mut self) -> Result<(), Self::Refusal> {
         let fields = std::mem::take(&mut self.current);
-        if fields > 0 {
-            self.counts.push(fields);
+        if fields == 0 {
+            return Ok(());
         }
 
+        if self.records_with.len() <= fields {
+            self.records_with.resize(fields + 1, 0);
+        }
+
+        self.records += 1;
+        self.records_with[fields] += 1;
         Ok(())
     }
 }
@@ -121,30 +130,24 @@ fn split_by(sample: &str, is_whole: bool, delimiter: u8, limits: Limits) -> Spli
     let mut fields = FieldCounts::default();
     let mut scanner = Scanner::new(delimiter, QuotedBreak::Text, limits);
     let scanned = scanner.scan(sample, &mut fields).and_then(|()| {
-        if is_whole || fields.counts.is_empty() {
+        if is_whole || fields.records == 0 {
             scanner.finish(&mut fields)
         } else {
             Ok(())
         }
     });
 
-    let mut counts = match scanned {
-        Ok(()) => fields.counts,
+    let counts = match scanned {
+        Ok(()) => fields,
         // A character that splits the sample past the limits is not its delimiter.
-        Err(ReadError::TooLarge { .. }) => Vec::new(),
+        Err(ReadError::TooLarge { .. }) => FieldCounts::default(),
         Err(ReadError::Refused(refusal)) => match refusal {},
     };
 
-    counts.sort_unstable();
-    let alike = counts
-        .chunk_by(|left, right| left == right)
-        .filter(|run| run.first().is_some_and(|&fields_each| fields_each > 1))
-        .map(<[usize]>::len)
-        .max()
-        .unwrap_or(0);
+    let with_several_fields = counts.records_with.iter().skip(2);
     Split {
         delimiter,
-        alike,
-        records: counts.len(),
+        alike: with_several_fields.copied().max().unwrap_or(0),
+        records: counts.records,
     }
 }
