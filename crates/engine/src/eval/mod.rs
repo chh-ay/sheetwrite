@@ -99,7 +99,10 @@ use dependency::{
     collect_affected_formulas, direct_readers, seed_additional_depth_errors,
     seed_dependency_depth_errors,
 };
-use functions::{apply_func_inline, treats_cell_as_reference, FuncAccumulator, ReductionFold};
+use functions::{
+    apply_func_inline, reads_omitted_as_zero, treats_cell_as_reference, FuncAccumulator,
+    ReductionFold,
+};
 pub(crate) use iteration::IterationLimits;
 use iteration::IterationPassGuard;
 pub(crate) use let_expansion::expand_let_reachable_ast;
@@ -1315,7 +1318,11 @@ impl CellStore {
                         }
                     }
                 } else {
-                    let value = self.eval_ast(argument, sheet, pass, depth + 1);
+                    let value = if matches!(argument, Ast::Missing) && reads_omitted_as_zero(func) {
+                        Value::Number(0.0)
+                    } else {
+                        self.eval_ast(argument, sheet, pass, depth + 1)
+                    };
                     if let (Value::Error(error), false) = (&value, counts_errors) {
                         break 'collect Err(*error);
                     }

@@ -355,6 +355,9 @@ fn multinomial(values: &FuncAccumulator) -> FormulaResult<f64> {
     if values.arg_count() == 0 {
         return Err(FormulaError::Value);
     }
+    if values.arg_missing(0) {
+        return Err(FormulaError::Na);
+    }
     let mut total = 0.0;
     let mut result = 1.0;
     for entry in values.entries() {

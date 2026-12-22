@@ -396,6 +396,10 @@ fn gcd_lcm(values: &FuncAccumulator, lcm: bool) -> Value {
     if values.arg_count() == 0 {
         return Value::Error(FormulaError::Value);
     }
+    // Excel skips an empty argument, except the first.
+    if values.arg_missing(0) {
+        return Value::Error(FormulaError::Na);
+    }
     let mut result = if lcm { 1u64 } else { 0u64 };
     let mut found = false;
     for entry in values.entries() {

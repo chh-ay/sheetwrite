@@ -11,7 +11,9 @@ use crate::types::{
     EvalResult, FormulaError, Value, KIND_EMPTY, KIND_NUMBER, MAX_FUNCTION_ARGS, RANGE_CELL_LIMIT,
 };
 
-use super::value::{aggregate_number, bool_from_value, number_from_value, text_from_value};
+use super::value::{
+    aggregate_number, bool_from_value, number_from_text, number_from_value, text_from_value,
+};
 use super::{date, financial, math, statistics, text};
 
 const _: () = assert!(
@@ -503,6 +505,7 @@ fn logical_reduce(func: Func, values: &FuncAccumulator) -> Value {
             (Value::Text(_) | Value::Blank, true) => continue,
             (written, _) => match bool_from_value(written) {
                 Ok(flag) => flag,
+                Err(_) if matches!(written, Value::Text(_)) => continue,
                 Err(error) => return Value::Error(error),
             },
         };
@@ -748,7 +751,12 @@ fn count_numeric(values: &FuncAccumulator) -> u64 {
     values
         .entries()
         .iter()
-        .filter(|entry| matches!(entry.value, Value::Number(value) if value.is_finite()))
+        .filter(|entry| match &entry.value {
+            Value::Number(number) => number.is_finite(),
+            Value::Bool(_) => !entry.from_range,
+            Value::Text(text) => !entry.from_range && number_from_text(text).is_ok(),
+            Value::Blank | Value::Error(_) => false,
+        })
         .count() as u64
 }
 
@@ -883,6 +891,23 @@ pub(super) fn numeric_entries<'a>(
         }
     }
     Ok(numbers)
+}
+
+/// Whether an argument left empty, as in `AVERAGE(5,)`, is the number 0. The
+/// other functions skip it or read it as their default.
+pub(super) const fn reads_omitted_as_zero(func: Func) -> bool {
+    matches!(
+        func,
+        Func::Sum
+            | Func::Average
+            | Func::Min
+            | Func::Max
+            | Func::Count
+            | Func::CountA
+            | Func::And
+            | Func::Or
+            | Func::Xor
+    )
 }
 
 /// Whether `func` reads a one-cell argument as a reference, as Excel does
