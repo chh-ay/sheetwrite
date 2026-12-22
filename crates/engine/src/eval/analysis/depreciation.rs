@@ -6,6 +6,7 @@ use super::super::lift::ValueArgs;
 use super::super::math::excel_power_of;
 use super::arguments::{bool_arg, number_arg};
 use super::securities::{Basis, Date};
+use super::whole_steps;
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
 family_functions! {
@@ -32,12 +33,14 @@ const SINGLE_PERIODS: f64 = 1_048_576.0;
 const DAYS_PER_YEAR: f64 = 365.0;
 const DAYS_PER_LEAP_YEAR: f64 = 366.0;
 /// AMORDEGRC rounds each result to a whole number after rounding it to
-/// 13 decimal places, as Excel does.
-const ROUNDING_SCALE: f64 = 1e13;
+/// 12 decimal places, as Excel does.
+const ROUNDING_SCALE: f64 = 1e12;
 /// AMORDEGRC takes half of the remaining value when two years of the
 /// asset's life remain, within this tolerance.
 const LIFE_TOLERANCE: f64 = 1e-4;
 const LAST_TWO_YEARS: f64 = 2.0;
+/// AMORDEGRC refuses a life of this many years or fewer.
+const SHORTEST_LIFE: f64 = 2.0;
 const FEBRUARY: i64 = 2;
 const LAST_SHARED_FEBRUARY_DAY: i64 = 28;
 
@@ -114,7 +117,7 @@ impl Asset {
     /// The value left after `periods` whole periods of declining balance,
     /// down to the salvage value.
     fn declined(&self, periods: f64) -> f64 {
-        (self.cost * excel_power_of(1.0 - self.declining_rate(), periods)).max(self.salvage)
+        (self.cost * (periods * (-self.declining_rate()).ln_1p()).exp()).max(self.salvage)
     }
 
     /// Declining balance only: the sum of DDB over the periods, the first and
@@ -122,11 +125,11 @@ impl Asset {
     fn declining_between(&self, start: f64, end: f64) -> f64 {
         let rate = self.declining_rate();
         let mut total = 0.0;
-        let mut elapsed = start.floor();
-        let single_end = elapsed + SINGLE_PERIODS;
+        let first = start.floor();
 
-        while elapsed < end {
-            if elapsed >= single_end {
+        for step in 0..whole_steps(first + 1.0, end.ceil()) {
+            let elapsed = first + step as f64;
+            if elapsed - first >= SINGLE_PERIODS {
                 let whole_end = end.floor();
                 total += self.declined(elapsed) - self.declined(whole_end);
                 return total
@@ -139,7 +142,6 @@ impl Asset {
                 break;
             }
             total += depreciation * period_share(elapsed, start, end);
-            elapsed += 1.0;
         }
 
         total
@@ -153,9 +155,9 @@ impl Asset {
         let rate = self.declining_rate();
         let mut value = self.cost;
         let mut total = 0.0;
-        let mut elapsed = 0.0;
 
-        while elapsed < end {
+        for step in 0..whole_steps(1.0, end.ceil()) {
+            let elapsed = step as f64;
             let left = value - self.salvage;
             let declining = (value * rate).min(left);
             let straight_line = left / (self.life - elapsed);
@@ -174,7 +176,6 @@ impl Asset {
                 total += declining * period_share(elapsed, start, end);
             }
             value -= declining;
-            elapsed += 1.0;
         }
 
         total
@@ -183,6 +184,10 @@ impl Asset {
     /// [`Self::switching_between`] from `elapsed` periods on, where the asset
     /// is worth `value` and still declines: the value at each end of the
     /// request, from one power each.
+    #[expect(
+        clippy::while_float,
+        reason = "a bisection: every step moves one end to a whole number between them, so it ends"
+    )]
     fn long_switching(&self, value: f64, elapsed: f64, start: f64, end: f64) -> f64 {
         let rate = self.declining_rate();
         let declined =
@@ -233,6 +238,10 @@ fn period_share(elapsed: f64, start: f64, end: f64) -> f64 {
 /// additions one by one give. While the sum stays between two powers of two,
 /// every addition rounds to the same step, so all of them are one product:
 /// `VDB(1000,10,1E7,0,1E7)` keeps the rounding error Excel's sum has.
+#[expect(
+    clippy::while_float,
+    reason = "every step takes at least 1 off `count` or leaves `total` as it was, which returns"
+)]
 fn add_repeatedly(mut total: f64, term: f64, mut count: f64) -> f64 {
     let power_of = |sum: f64| f64::from_bits(sum.to_bits() & f64::INFINITY.to_bits());
 
@@ -296,9 +305,9 @@ fn french_depreciation(values: &FuncAccumulator, is_degressive: bool) -> Formula
     };
 
     if is_degressive {
-        let life = 1.0 / rate;
-
-        ensure(!(0.0..=3.0).contains(&life) && !(4.0..=5.0).contains(&life))?;
+        // Microsoft's page also refuses a life of 2 to 3 and of 4 to 5
+        // years; Excel calculates both.
+        ensure(1.0 / rate > SHORTEST_LIFE)?;
 
         Ok(asset.degressive(period, rate))
     } else {
@@ -418,7 +427,7 @@ impl FrenchAsset {
         let mut depreciation = balance.remaining;
         let mut year = 1.0;
 
-        for _ in 0..last_year.min(SINGLE_PERIODS) as u64 {
+        for _ in 0..whole_steps(1.0, last_year.min(SINGLE_PERIODS)) {
             depreciation = balance.depreciate(year);
             year += 1.0;
         }
@@ -428,7 +437,7 @@ impl FrenchAsset {
             balance.remaining *= ((resumed - year) * (-period_rate).ln_1p()).exp();
             year = resumed;
         }
-        for step in 0..=(last_year - year).max(-1.0) as i64 {
+        for step in 0..whole_steps(year, last_year) {
             depreciation = balance.depreciate(year + step as f64);
         }
 

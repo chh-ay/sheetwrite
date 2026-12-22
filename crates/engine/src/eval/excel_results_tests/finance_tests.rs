@@ -120,7 +120,10 @@ fn security_functions() {
         ("=DOLLARFR(1.02,-1)", "#NUM!"),
         ("=ISPMT(0.1,1,0,1000)", "#DIV/0!"),
         ("=VDB(2400,300,10,2,1)", "#NUM!"),
-        ("=AMORDEGRC(2400,39679,39813,300,1,0.22)", "#NUM!"),
+        ("=AMORDEGRC(2400,39679,39813,300,1,0.5)", "#NUM!"),
+        // Microsoft's page calls these lives, 5 and 2.9 years, errors.
+        ("=AMORDEGRC(2400,39679,39813,300,1,0.2,1)", "820"),
+        ("=AMORDEGRC(2400,39679,39813,300,0,0.35,4)", "459"),
         ("=AMORLINC(2400,39679,39813,300,1,0.15,2)", "#NUM!"),
         // Verified in Excel 16.0.20625: serial 0 is a settlement date, a
         // coupon date before 1900 stops at serial 0 in COUPPCD and COUPDAYBS
@@ -281,4 +284,31 @@ fn finance_functions() {
             ("=VDB(100,300,10,0,1,2,TRUE)", "0"),
         ],
     );
+}
+
+/// Long lives, recorded in Excel 16.0.20625, to the last digit up to a
+/// million periods. The last two lives are longer than Excel runs in a
+/// reasonable time: their whole depreciation is the cost less the salvage.
+#[cfg(feature = "analysis")]
+#[test]
+fn depreciation_over_long_lives() {
+    assert_results(&[
+        ("=VDB(1000,10,1E6,0,1E6)", "990.0000000000532"),
+        ("=VDB(1000,10,1E6,1E6-10,1E6)", "0.007154759688697672"),
+        ("=VDB(1000,10,1E3,1E3/3,1E3/2,2,TRUE)", "145.56347185101544"),
+        ("=DDB(1000,10,1E6,1E6/2)", "0.0007357596181264272"),
+        (
+            "=AMORLINC(1000,39679,39813,0,1E6,1E-6,1)",
+            "0.0006338965163363922",
+        ),
+        ("=AMORLINC(1000,1,2,0,1E9,1E-9)", "0.0000010000000000000002"),
+        ("=AMORDEGRC(1000,39679,39813,0,1E6,1E-6,1)", "0"),
+        // A period below 1 gives the value left after the first one, and a
+        // rate of 0 is no rate.
+        ("=AMORDEGRC(1000,39679,39813,0,0.5,0.1,1)", "908"),
+        ("=AMORDEGRC(1000,39679,39813,0,1,0,1)", "#NUM!"),
+        ("=AMORLINC(1000,39679,39813,0,1,0,1)", "#NUM!"),
+        ("=VDB(1000,10,1E12,0,1E12)", "990±0.000001"),
+        ("=VDB(1000,10,1E12,0,1E12,2,TRUE)", "864.6647168±0.0000001"),
+    ]);
 }
