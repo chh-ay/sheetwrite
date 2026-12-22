@@ -74,7 +74,7 @@ export function cellEditText(
 
   for (const code of DATE_EDIT_CODES) {
     const text = formatNumber(value, code);
-    if (parseDateInput(text) === value) return text;
+    if (parseTypedNumber(text, type, locale) === value) return text;
   }
 
   return cellScalarToText(value);
@@ -182,8 +182,7 @@ export interface ParsedEntry {
  *   times become numbers, with the format that shows them as typed: `12%` is
  *   0.12 in `0%`. A leading apostrophe keeps the rest as text.
  * - A `number`, `currency` or `date` column reads the same numbers and keeps its
- *   own format. A `date` column also reads what {@link parseDateInput} does, a
- *   `currency` column amounts such as `($ 1,234.50)`.
+ *   own format.
  * - Anything else is text, as typed.
  *
  * The engine reads the text, so call `await initSheetwrite()` once before.
@@ -280,11 +279,7 @@ function read_entry(raw: string, type: CellFormat, typed: TypedTexts, index: num
   // The engine doesn't take `#GETTING_DATA` for an error that is typed.
   const trimmed = raw.trim();
   const error = cellErrorCode(trimmed);
-  if (error !== null) return { value: { kind: "error", error } };
-
-  const number =
-    type === "date" ? parseDateInput(trimmed) : type === "currency" ? parseAmount(trimmed) : null;
-  return literal(number ?? raw);
+  return error === null ? literal(raw) : { value: { kind: "error", error } };
 }
 
 function literal(value: CellScalar): ParsedEntry {

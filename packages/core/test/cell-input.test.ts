@@ -34,6 +34,9 @@ describe("parseCellEntry", () => {
     ["not-a-date", "date", undefined, "not-a-date"],
     ["($ 1,234.50)", "currency", undefined, -1234.5],
     ["USD 12", "currency", undefined, "USD 12"],
+    // Recorded in Excel: a comma that doesn't group thousands makes text.
+    ["59,00", "currency", undefined, "59,00"],
+    ["-60,1", "currency", undefined, "-60,1"],
     // Excel reads a percentage, date or time in any number format.
     ["12%", "number", "0%", 0.12],
     ["1/5/2025", "number", "m/d/yyyy", 45_662],
