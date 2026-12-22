@@ -15,6 +15,7 @@ use crate::cells::{
     encode_num, encode_str_id, payload_num, payload_str_id, DirtyRowWrite, PagedShape, SourceCell,
     DEFAULT_MAX_PAGED_DIRTY_CELLS, DEFAULT_PAGE_CHUNK_ROWS, MAX_DENSE_CELLS, MAX_LOCAL_PAGED_CELLS,
 };
+use crate::clock::ChosenClock;
 use crate::eval::{IterationLimits, RandomSource};
 use crate::formula_slots::{FormulaBits, FormulaId, FormulaResults, FormulaStore};
 use crate::graph::{DirtyRect, FormulaGraph};
@@ -246,12 +247,10 @@ impl std::fmt::Debug for CellStore {
     }
 }
 
-#[wasm_bindgen]
 impl CellStore {
-    /// An empty workbook with no sheets.
-    #[wasm_bindgen(constructor)]
+    /// RAND's values follow from `seed`: two stores with one seed show the same.
     #[must_use]
-    pub fn new() -> Self {
+    pub fn for_host(_clock: ChosenClock, seed: u64) -> Self {
         Self {
             sheets: Vec::new(),
             sheet_names: Vec::new(),
@@ -276,7 +275,7 @@ impl CellStore {
             mutation_revision: 0,
             active_mutation_revision: None,
             volatile_serial: 0.0,
-            random: RandomSource::from_host(),
+            random: RandomSource::from_state(seed),
             spill_owner_cell_limit: MAX_SPILL_OWNER_CELLS,
             dense_cell_limit: MAX_DENSE_CELLS,
             local_paged_cell_limit: MAX_LOCAL_PAGED_CELLS,
@@ -310,7 +309,10 @@ impl CellStore {
                 .unwrap_or_else(|| self.next_mutation_revision()),
         )
     }
+}
 
+#[wasm_bindgen]
+impl CellStore {
     /// Each cell payload of `snapshot` read as a number, row-major. Only
     /// number and boolean cells give meaningful values, and typed errors,
     /// whose number is their error slot.
@@ -1420,12 +1422,6 @@ impl CellStore {
             text_index,
             strings,
         })
-    }
-}
-
-impl Default for CellStore {
-    fn default() -> Self {
-        Self::new()
     }
 }
 

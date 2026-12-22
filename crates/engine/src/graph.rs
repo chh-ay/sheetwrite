@@ -14,7 +14,6 @@ use crate::sheet::SheetData;
 use crate::sheet_handle::SheetHandle;
 use crate::store::names::NameScope;
 use crate::transfer::Writer;
-#[cfg(any(target_arch = "wasm32", test))]
 use crate::transfer::{Reader, TransferResult};
 use crate::types::{AbsCellKey, CellKey, FormulaEntry};
 
@@ -563,7 +562,6 @@ impl SheetFormulas {
     }
 
     /// A transfer stores each formula it reads at its cell.
-    #[cfg(any(target_arch = "wasm32", test))]
     pub(crate) fn insert(
         &mut self,
         key: CellKey,
@@ -1012,7 +1010,6 @@ impl SheetFormulas {
         }
     }
 
-    #[cfg(any(target_arch = "wasm32", test))]
     pub(crate) fn read_transfer(input: &mut Reader<'_>) -> TransferResult<Self> {
         let dirty = match input.u32()? {
             0 => DirtyState::All,
@@ -1173,7 +1170,6 @@ impl FormulaGraph {
         out.u64(self.epoch);
     }
 
-    #[cfg(any(target_arch = "wasm32", test))]
     pub(crate) fn read_transfer(input: &mut Reader<'_>) -> TransferResult<Self> {
         Ok(Self {
             epoch: input.u64()?,
@@ -1186,6 +1182,7 @@ impl FormulaGraph {
 mod tests {
     use super::DirtyCells;
     use crate::store::CellStore;
+    use crate::tests::support::test_clock;
 
     /// Every occupied formula slot is the formula indexed at its location,
     /// and no sheet indexes more formulas than there are occupied slots.
@@ -1256,7 +1253,8 @@ mod tests {
         assert_slots_indexed(&store, "names and renames");
 
         let bytes = store.export_memory_state();
-        let mut restored = CellStore::read_memory_state(&bytes).expect("same-build transfer");
+        let mut restored =
+            CellStore::read_memory_state(test_clock(), &bytes).expect("same-build transfer");
         assert_slots_indexed(&restored, "transfer");
 
         assert!(restored.remove_sheet(other));

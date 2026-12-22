@@ -1738,7 +1738,6 @@ impl CellStore {
 
     /// Define a transferred name without binding formulas, which the
     /// transfer has not read yet.
-    #[cfg(any(target_arch = "wasm32", test))]
     pub(super) fn insert_transferred_named_formula(
         &mut self,
         scope: Option<SheetHandle>,

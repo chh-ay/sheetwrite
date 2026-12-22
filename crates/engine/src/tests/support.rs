@@ -3,6 +3,18 @@
 
 use super::*;
 
+const TEST_SEED: u64 = 0x5EED_5EED_5EED_5EED;
+
+pub(crate) fn test_clock() -> ChosenClock {
+    ChosenClock::choose(&SYSTEM_CLOCK).expect("no test chooses another clock")
+}
+
+impl CellStore {
+    pub(crate) fn new() -> Self {
+        Self::for_host(test_clock(), TEST_SEED)
+    }
+}
+
 /// Loads numeric fixture data with the packed column writer.
 pub(crate) fn write_number_column(
     store: &mut CellStore,

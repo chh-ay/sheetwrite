@@ -43,7 +43,6 @@ const _: () = assert!(
 
 /// Whether `kind` is a source kind a cell can hold: a literal or a formula.
 /// Transfers check every kind they import with it.
-#[cfg(any(target_arch = "wasm32", test))]
 pub(crate) const fn is_source_kind(kind: u8) -> bool {
     kind <= KIND_ERROR || kind == KIND_FORMULA
 }
@@ -62,7 +61,7 @@ pub(crate) const RANGE_CELL_LIMIT: u64 = 4 * crate::calc::SHEET_ROWS as u64;
 /// parser.
 pub(crate) const MAX_FUNCTION_ARGS: usize = 255;
 
-pub(crate) type CellKey = (u32, u32);
+pub type CellKey = (u32, u32);
 
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub(crate) struct AbsCellKey {
@@ -90,7 +89,7 @@ pub(crate) type EvalResult = Value;
 pub(crate) type FormulaResult<T> = Result<T, FormulaError>;
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub(crate) enum FormulaError {
+pub enum FormulaError {
     DivZero,
     Ref,
     Num,
@@ -132,7 +131,8 @@ impl FormulaError {
     /// Marks a circular formula's cell during a pass; no error has the slot.
     pub(crate) const CIRCULAR_PAYLOAD: u64 = 11;
 
-    pub(crate) const fn sentinel(self) -> &'static str {
+    #[must_use]
+    pub const fn sentinel(self) -> &'static str {
         match self {
             Self::DivZero => "#DIV/0!",
             Self::Ref => "#REF!",
@@ -200,7 +200,7 @@ impl FormulaError {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) enum Value {
+pub enum Value {
     Number(f64),
     Text(Rc<str>),
     Bool(bool),
@@ -216,7 +216,8 @@ assert_size!(Value, wasm32: 16, native: 24);
 assert_size!(Option<EvalResult>, wasm32: 16, native: 24);
 
 impl Value {
-    pub(crate) const fn number(value: f64) -> Self {
+    #[must_use]
+    pub const fn number(value: f64) -> Self {
         if value.is_finite() {
             Self::Number(crate::convert::flush_subnormal(value))
         } else {
@@ -224,7 +225,7 @@ impl Value {
         }
     }
 
-    pub(crate) fn text(text: impl Into<Rc<str>>) -> Self {
+    pub fn text(text: impl Into<Rc<str>>) -> Self {
         Self::Text(text.into())
     }
 }
@@ -759,7 +760,6 @@ impl FormulaEntry {
 
     /// Mark the entry as a plain reference ([`Self::reference`]), as a
     /// transferred formula records it.
-    #[cfg(any(target_arch = "wasm32", test))]
     pub(crate) const fn set_reference(&mut self, reference: bool) {
         self.set_flag(Self::REFERENCE, reference);
     }
@@ -878,7 +878,6 @@ impl FormulaEntry {
     /// and cached flags. Only the tree is prepared again (name shapes, LET
     /// names) with the flags that come from the parse; the caller sets the
     /// carried flags. Deriving the reads again would discard runtime reads.
-    #[cfg(any(target_arch = "wasm32", test))]
     pub(crate) fn transferred_source(
         mut ast: Option<Ast>,
         source: String,

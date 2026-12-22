@@ -1,8 +1,7 @@
 use super::*;
 use crate::cells::StyledCell;
 use crate::transfer::Writer;
-#[cfg(any(target_arch = "wasm32", test))]
-use crate::transfer::{Reader, TransferInput, TransferResult};
+use crate::transfer::{Reader, TransferResult, TransferSource};
 
 const RANGE_TAG: u32 = 0x32484d53;
 
@@ -36,7 +35,6 @@ impl RangeSnapshot {
 
 /// Check each cell's source kind, and that each string payload names a
 /// string of the range's own pool, before any cell reaches the store.
-#[cfg(any(target_arch = "wasm32", test))]
 fn check_range_cells(kind: &[u8], payload: &[u64], strings: usize) -> TransferResult<()> {
     let kinds_valid = kind
         .iter()
@@ -52,15 +50,15 @@ fn check_range_cells(kind: &[u8], payload: &[u64], strings: usize) -> TransferRe
     Ok(())
 }
 
-#[cfg(any(target_arch = "wasm32", test))]
 impl CellStore {
-    fn read_range_memory(
+    /// The range starts at (`row_start`, `col_start`), which `bytes` don't hold.
+    pub fn read_range_memory(
         &self,
-        bytes: TransferInput<'_>,
+        bytes: &dyn TransferSource,
         sheet: SheetHandle,
         row_start: u32,
         col_start: u32,
-    ) -> TransferResult<RangeSnapshot> {
+    ) -> Result<RangeSnapshot, String> {
         let mut input = Reader::new(bytes, RANGE_TAG)?;
         let rows = input.usize()?;
         let columns = input.usize()?;
@@ -113,26 +111,6 @@ impl CellStore {
             formulas,
             strings,
         })
-    }
-}
-
-#[wasm_bindgen]
-impl CellStore {
-    /// Rebuilds a range snapshot from the bytes `exportMemoryState` wrote, for
-    /// the range that starts at row `row_start`, column `col_start` of `sheet`.
-    /// Throws when the bytes are not a valid range transfer.
-    #[cfg(target_arch = "wasm32")]
-    #[wasm_bindgen(js_name = importRangeMemoryState)]
-    pub fn import_range_memory_state(
-        &self,
-        bytes: js_sys::Uint8Array,
-        sheet: u32,
-        row_start: u32,
-        col_start: u32,
-    ) -> RangeSnapshot {
-        let handle = SheetHandle::from_raw(sheet);
-        self.read_range_memory(bytes, handle, row_start, col_start)
-            .unwrap_or_else(|error| wasm_bindgen::throw_str(&error))
     }
 }
 

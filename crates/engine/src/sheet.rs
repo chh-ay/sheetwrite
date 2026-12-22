@@ -10,7 +10,6 @@ use crate::row_visibility::RowVisibility;
 use crate::spill::SpillState;
 use crate::store::names::NameScope;
 use crate::transfer::Writer;
-#[cfg(any(target_arch = "wasm32", test))]
 use crate::transfer::{Reader, TransferResult};
 use crate::types::{CellKey, FormulaEntry, FormulaError, KIND_ERROR, KIND_STRING};
 
@@ -224,7 +223,6 @@ impl SheetData {
         self.visibility.write_transfer(out);
     }
 
-    #[cfg(any(target_arch = "wasm32", test))]
     pub(crate) fn read_transfer(input: &mut Reader<'_>) -> TransferResult<Self> {
         Ok(Self {
             cells: CellStorage::read_transfer(input)?,
