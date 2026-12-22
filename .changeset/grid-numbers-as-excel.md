@@ -15,4 +15,13 @@ The grid shows numbers and dates with the same rules as `TEXT`, Find and CSV fil
 
 **Breaking:** `formatNumber`, and `renderChartSvg` of `@sheetwrite/charts/svg`, need a loaded engine. Call `await initSheetwrite()` once before you use them; until then they throw an error that says so. The React, Vue and Svelte components load the engine when they mount.
 
+```ts
+import { renderChartSvg } from "@sheetwrite/charts/svg";
+import { formatNumber, initSheetwrite } from "@sheetwrite/core";
+
+await initSheetwrite(); // new: once, before the first call
+formatNumber(1234.5, "#,##0.00");
+renderChartSvg(view, { width: 320, height: 200 });
+```
+
 **Breaking:** `¤` in a number format shows as `¤`, as in Excel. It showed `$`. Write the currency sign you want, such as `[$€-407]`.

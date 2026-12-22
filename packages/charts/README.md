@@ -68,7 +68,9 @@ The drawing code is its own entry, `@sheetwrite/charts/svg`. Import it only wher
 
 ```ts
 import { renderChartSvg } from "@sheetwrite/charts/svg";
+import { initSheetwrite } from "@sheetwrite/core";
 
+await initSheetwrite();
 host.replaceChildren(renderChartSvg(view, { width: 320, height: 200 }));
 ```
 

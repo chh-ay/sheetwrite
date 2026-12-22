@@ -1,9 +1,9 @@
 {
-  "reason": "First load and primary: CI's sizes of #2194 merged with develop at 440d060b2 (first load 486,177 B, primary 472,323 B), plus the fixed headroom of 2,048 B that pull requests share. The growth since c5cc8fb42 is lookups and positions that follow Excel for lists (#2201), number formats, undo and PivotCharts (#2207), and formula chains as long as the sheet (#2194). The xlsx budget is its 15,883 B with #2137, for the spelling of table references and the reading of old-style array constants, plus the headroom. The csv budget is its 35,242 B with #2210, for the preview of a CSV file and its warnings, plus about 200 B. The pivot budget is its 109,354 B with #2206, which gives a collapsed item a line for each value, plus about 500 B. The other budgets are those of #2136. A pull request doesn't edit this file; after each merge batch that used headroom, one pull request resets every budget and rewrites this reason.",
+  "reason": "First load and primary: develop at f2d6aaf32 with the grid on the engine's number formatter (#2217), measured as CI does (first load 496,650 B, primary 482,523 B), plus the fixed headroom of 2,048 B that pull requests share. The growth is that formatter: the first frame needs it, so it moves here from the text module, and core's JavaScript formatter goes. The xlsx budget is its 15,883 B with #2137, for the spelling of table references and the reading of old-style array constants, plus the headroom. The csv budget is its 35,242 B with #2210, for the preview of a CSV file and its warnings, plus about 200 B. The pivot budget is its 109,354 B with #2206, which gives a collapsed item a line for each value, plus about 500 B. The other budgets are those of #2136. A pull request doesn't edit this file; after each merge batch that used headroom, one pull request resets every budget and rewrites this reason.",
   "engine": {
-    "firstLoadBrotliBytes": 488225,
+    "firstLoadBrotliBytes": 498698,
     "modules": {
-      "primary": 474371,
+      "primary": 484571,
       "stats": 27472,
       "finance": 19164,
       "engineering": 15029,
