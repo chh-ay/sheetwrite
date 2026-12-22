@@ -136,7 +136,7 @@ fn validate_finds_errors_circles_and_results_that_are_out_of_date() {
     let ran = run(&["validate", &fine]);
     assert_eq!(
         (ran.exit_code, ran.output.as_str()),
-        (0, "No problems in 1 formulas.\n")
+        (0, "No problems in 1 formula.\n")
     );
 }
 

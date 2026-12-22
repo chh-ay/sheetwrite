@@ -8,7 +8,7 @@ use sheetwrite_xlsx::{Skipped, Visibility};
 
 use crate::arguments::InspectArguments;
 use crate::cell_content::CellContent;
-use crate::report::{write_json_line, ExitStatus, Failure, Outcome, Report};
+use crate::report::{counted, write_json_line, ExitStatus, Failure, Outcome, Report};
 use crate::workbook_file::{FileSheet, WorkbookFile};
 
 /// A whole sheet of blanks could be asked for, and each cell takes memory.
@@ -207,8 +207,11 @@ impl Report for WorkbookReport {
             let used = sheet.used_range.as_deref().unwrap_or("empty");
             writeln!(
                 output,
-                "  {}{hidden}: {used}, {} cells, {} formulas, {} errors",
-                sheet.name, sheet.cell_count, sheet.formula_count, sheet.error_count
+                "  {}{hidden}: {used}, {}, {}, {}",
+                sheet.name,
+                counted(sheet.cell_count, "cell"),
+                counted(sheet.formula_count, "formula"),
+                counted(sheet.error_count, "error")
             )?;
             write_not_read(&sheet.not_read, "    ", output)?;
         }

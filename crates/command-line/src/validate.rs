@@ -9,7 +9,7 @@ use crate::arguments::CalculationArguments;
 use crate::calculation::{CalculatedFormula, Calculation, ResultKind};
 use crate::cell_content::CellContent;
 use crate::report::{
-    write_json_line, write_problems, ExitStatus, Failure, Outcome, ProblemList, Report,
+    counted, write_json_line, write_problems, ExitStatus, Failure, Outcome, ProblemList, Report,
 };
 use crate::workbook_file::WorkbookFile;
 
@@ -177,8 +177,8 @@ impl Report for ValidationReport {
         }
 
         if self.problems.0.is_empty() {
-            let count = self.formula_count;
-            writeln!(output, "No problems in {count} formulas.")?;
+            let formulas = counted(self.formula_count, "formula");
+            writeln!(output, "No problems in {formulas}.")?;
         }
 
         Ok(())

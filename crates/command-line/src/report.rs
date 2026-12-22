@@ -86,6 +86,12 @@ impl Serialize for ProblemList {
     }
 }
 
+/// `1 formula`, `2 formulas`.
+pub(crate) fn counted(count: usize, noun: &str) -> String {
+    let ending = if count == 1 { "" } else { "s" };
+    format!("{count} {noun}{ending}")
+}
+
 /// One line per problem, and the hint once after the problems that share it.
 pub(crate) fn write_problems(problems: &[Problem], output: &mut dyn Write) -> io::Result<()> {
     for (position, problem) in problems.iter().enumerate() {
