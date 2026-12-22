@@ -522,44 +522,31 @@ impl CellStore {
                 });
             }
         };
-        let mut integer = |index: usize, default: i64| -> Result<i64, FormulaError> {
-            match arguments.get(index) {
-                None | Some(Ast::Missing) => Ok(default),
-                Some(expression) => {
-                    offset_count(&self.eval_ast(expression, sheet, pass, depth + 1))
-                }
+        let mut number = |index: usize| match arguments.get(index) {
+            None | Some(Ast::Missing) => Ok(None),
+            Some(expression) => {
+                number_from_value(&self.eval_ast(expression, sheet, pass, depth + 1)).map(Some)
             }
         };
-        let rows = integer(1, 0)?;
-        let columns = integer(2, 0)?;
-        let height = integer(3, i64::from(source.row_end - source.row_start) + 1)?;
-        let width = integer(4, i64::from(source.col_end - source.col_start) + 1)?;
-        if height <= 0 || width <= 0 {
-            return Err(FormulaError::Value);
-        }
-
-        let row = i64::from(source.row_start)
-            .checked_add(rows)
-            .ok_or(FormulaError::Ref)?;
-        let column = i64::from(source.col_start)
-            .checked_add(columns)
-            .ok_or(FormulaError::Ref)?;
-        let row_end = row.checked_add(height - 1).ok_or(FormulaError::Ref)?;
-        let col_end = column.checked_add(width - 1).ok_or(FormulaError::Ref)?;
-        if row < 0
-            || column < 0
-            || row_end >= SPILL_MAX_ROWS as i64
-            || col_end >= SPILL_MAX_COLS as i64
-        {
-            return Err(FormulaError::Ref);
-        }
-
+        let (rows, columns, height, width) = (number(1)?, number(2)?, number(3)?, number(4)?);
+        let (row_start, row_end) = offset_span(
+            (source.row_start, source.row_end),
+            rows,
+            height,
+            SPILL_MAX_ROWS,
+        )?;
+        let (col_start, col_end) = offset_span(
+            (source.col_start, source.col_end),
+            columns,
+            width,
+            SPILL_MAX_COLS,
+        )?;
         Ok(CellRange::new(
             source.sheet,
-            row as u32,
-            column as u32,
-            row_end as u32,
-            col_end as u32,
+            row_start,
+            col_start,
+            row_end,
+            col_end,
         ))
     }
 
@@ -918,12 +905,24 @@ impl CellStore {
     }
 }
 
-/// An `OFFSET` count or size from its argument's `value`, truncated;
-/// `#REF!` outside `i64`.
-fn offset_count(value: &Value) -> Result<i64, FormulaError> {
-    let number = number_from_value(value)?.trunc();
-    if number < i64::MIN as f64 || number >= i64::MAX as f64 {
+/// The first and last row (or column) of OFFSET's result, from those of its base.
+/// A negative size runs up or left from the shifted first one, and a size
+/// between -1 and 1 takes two.
+fn offset_span(
+    (first, last): (u32, u32),
+    shift: Option<f64>,
+    size: Option<f64>,
+    limit: usize,
+) -> Result<(u32, u32), FormulaError> {
+    let start = f64::from(first) + shift.unwrap_or(0.0).trunc();
+    let end = match size {
+        None => start + f64::from(last - first),
+        Some(size) if size == 0.0 => return Err(FormulaError::Ref),
+        Some(size) => start + size.trunc() - size.signum(),
+    };
+    let (low, high) = (start.min(end), start.max(end));
+    if low < 0.0 || high >= limit as f64 {
         return Err(FormulaError::Ref);
     }
-    Ok(number as i64)
+    Ok((low as u32, high as u32))
 }
