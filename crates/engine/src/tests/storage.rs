@@ -139,9 +139,7 @@ fn range_sheet_and_name_edits_with_missing_targets_are_refused() {
                 &[0],
                 &[0],
                 &[],
-                Vec::new(),
-                &[],
-                &[],
+                Vec::new()
             ),
             store::BLOCK_INVALID
         );

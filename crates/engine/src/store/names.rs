@@ -1441,7 +1441,7 @@ impl CellStore {
         if is_external_sheet(&sheet_name) {
             return None;
         }
-        let sheet = self.sheet_handle(&sheet_name)?;
+        let sheet = self.sheet_called(&sheet_name)?;
         if !self.is_live(sheet) {
             return None;
         }

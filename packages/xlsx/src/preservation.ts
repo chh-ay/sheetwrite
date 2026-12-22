@@ -170,11 +170,7 @@ export function sheetDigest(sheet: SheetSnapshot, scope: "layout" | "values" = "
       mix(block.startCol + cell.colOffset);
       let text: string | undefined;
       if (value.kind === "formula") text = value.src;
-      else if (value.kind === "ref") {
-        text = value.target.sheet;
-        mix(value.target.row);
-        mix(value.target.col);
-      } else if (value.kind === "error") text = value.error;
+      else if (value.kind === "error") text = value.error;
       else if (typeof value.value === "string") text = value.value;
       else if (typeof value.value === "number") {
         number_scratch[0] = value.value;
@@ -185,15 +181,13 @@ export function sheetDigest(sheet: SheetSnapshot, scope: "layout" | "values" = "
       const tag =
         value.kind === "formula"
           ? 1
-          : value.kind === "ref"
-            ? 2
-            : value.kind === "error"
-              ? 6
-              : typeof value.value === "string"
-                ? 3
-                : typeof value.value === "number"
-                  ? 4
-                  : 5;
+          : value.kind === "error"
+            ? 6
+            : typeof value.value === "string"
+              ? 3
+              : typeof value.value === "number"
+                ? 4
+                : 5;
       mix(tag);
       if (text !== undefined) {
         mix(text.length);

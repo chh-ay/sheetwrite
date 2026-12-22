@@ -183,18 +183,24 @@ pub(crate) fn text_from_value(value: &Value) -> Result<Cow<'_, str>, FormulaErro
     }
 }
 
-/// Case-insensitive text order. ASCII text folds byte by byte without
-/// allocating, which is the common case for sheet text; anything else uses
-/// the lowercase mapping, whose length can change.
+/// Case-insensitive text order. ASCII folds byte by byte up to the first
+/// difference, without allocating. Another character before it needs the
+/// lowercase mapping, whose length can change.
 pub(crate) fn compare_text_case_insensitive(left: &str, right: &str) -> Ordering {
-    if left.is_ascii() && right.is_ascii() {
-        return left
-            .bytes()
-            .map(|byte| byte.to_ascii_lowercase())
-            .cmp(right.bytes().map(|byte| byte.to_ascii_lowercase()));
+    for (left_byte, right_byte) in left.bytes().zip(right.bytes()) {
+        if !left_byte.is_ascii() || !right_byte.is_ascii() {
+            return left.to_lowercase().cmp(&right.to_lowercase());
+        }
+
+        let ordering = left_byte
+            .to_ascii_lowercase()
+            .cmp(&right_byte.to_ascii_lowercase());
+        if ordering.is_ne() {
+            return ordering;
+        }
     }
 
-    left.to_lowercase().cmp(&right.to_lowercase())
+    left.len().cmp(&right.len())
 }
 
 pub(super) fn compare_values(
@@ -225,6 +231,9 @@ pub(super) fn compare_sorted(left: &Value, right: &Value, is_descending: bool) -
         (Value::Blank, Value::Blank) => return Ordering::Equal,
         (Value::Blank, _) => return Ordering::Greater,
         (_, Value::Blank) => return Ordering::Less,
+        (Value::Text(left_text), Value::Text(right_text)) => {
+            compare_text_case_insensitive(left_text, right_text)
+        }
         (Value::Error(left_error), Value::Error(right_error)) => {
             error_number(*left_error).cmp(&error_number(*right_error))
         }

@@ -26,6 +26,17 @@ pub(in crate::eval) fn order_by_keys(values: &[&Value], descending: &[bool]) -> 
         if let Some(numbers) = numbers_only(values) {
             return positions_by_number(&numbers, is_descending);
         }
+
+        let mut order: Vec<u32> = (0..u32_from_usize(values.len())).collect();
+        sort_indices_by(&mut order, &mut |left, right| {
+            compare_sorted(
+                values[usize_from_u32(left)],
+                values[usize_from_u32(right)],
+                is_descending,
+            )
+        });
+
+        return order;
     }
 
     let items = values.len().checked_div(descending.len()).unwrap_or(0);
