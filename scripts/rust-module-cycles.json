@@ -12,15 +12,7 @@
         "tables",
         "types"
       ],
-      "cell_move": [
-        "calc",
-        "cells",
-        "graph",
-        "permute",
-        "sheet_handle",
-        "store",
-        "types"
-      ],
+      "cell_move": ["calc", "cells", "graph", "permute", "sheet_handle", "store", "types"],
       "cells": [
         "calc",
         "convert",
@@ -32,13 +24,8 @@
         "transfer",
         "types"
       ],
-      "convert": [
-        "types"
-      ],
-      "data_model": [
-        "eval",
-        "types"
-      ],
+      "convert": ["types"],
+      "data_model": ["eval", "types"],
       "dax": [
         "calc",
         "cells",
@@ -52,10 +39,7 @@
         "store",
         "types"
       ],
-      "derived": [
-        "cells",
-        "types"
-      ],
+      "derived": ["cells", "types"],
       "eval": [
         "calc",
         "cells",
@@ -74,32 +58,10 @@
         "store",
         "types"
       ],
-      "families": [
-        "calc",
-        "eval",
-        "sheet_handle",
-        "store",
-        "types"
-      ],
-      "float_text": [
-        "convert"
-      ],
-      "formula_rewrite": [
-        "calc",
-        "cell_move",
-        "sheet_handle",
-        "store",
-        "types"
-      ],
-      "formula_slots": [
-        "calc",
-        "convert",
-        "eval",
-        "memory",
-        "sheet",
-        "sheet_handle",
-        "types"
-      ],
+      "families": ["calc", "eval", "sheet_handle", "store", "types"],
+      "float_text": ["convert"],
+      "formula_rewrite": ["calc", "cell_move", "sheet_handle", "store", "types"],
+      "formula_slots": ["calc", "convert", "eval", "memory", "sheet", "sheet_handle", "types"],
       "graph": [
         "eval",
         "formula_slots",
@@ -110,9 +72,7 @@
         "transfer",
         "types"
       ],
-      "memory": [
-        "convert"
-      ],
+      "memory": ["convert"],
       "permute": [
         "calc",
         "cells",
@@ -123,14 +83,7 @@
         "store",
         "types"
       ],
-      "pivot": [
-        "convert",
-        "eval",
-        "float_text",
-        "sorting",
-        "store",
-        "types"
-      ],
+      "pivot": ["convert", "eval", "float_text", "sorting", "store", "types"],
       "query": [
         "cells",
         "convert",
@@ -145,13 +98,8 @@
         "store",
         "types"
       ],
-      "row_order": [
-        "convert"
-      ],
-      "row_visibility": [
-        "memory",
-        "transfer"
-      ],
+      "row_order": ["convert"],
+      "row_visibility": ["memory", "transfer"],
       "sheet": [
         "cells",
         "formula_slots",
@@ -163,33 +111,12 @@
         "transfer",
         "types"
       ],
-      "sheet_handle": [
-        "convert"
-      ],
-      "slab_id": [
-        "convert"
-      ],
-      "sort_text": [
-        "convert"
-      ],
-      "sorting": [
-        "convert",
-        "formula_slots",
-        "sheet_handle",
-        "types"
-      ],
-      "spill": [
-        "calc",
-        "cells",
-        "convert",
-        "graph",
-        "memory",
-        "transfer",
-        "types"
-      ],
-      "stack": [
-        "convert"
-      ],
+      "sheet_handle": ["convert"],
+      "slab_id": ["convert"],
+      "sort_text": ["convert"],
+      "sorting": ["convert", "formula_slots", "sheet_handle", "types"],
+      "spill": ["calc", "cells", "convert", "graph", "memory", "transfer", "types"],
+      "stack": ["convert"],
       "store": [
         "calc",
         "cell_move",
@@ -213,16 +140,8 @@
         "types",
         "window"
       ],
-      "tables": [
-        "calc",
-        "convert",
-        "sheet_handle",
-        "types"
-      ],
-      "transfer": [
-        "slab_id",
-        "types"
-      ],
+      "tables": ["calc", "convert", "sheet_handle", "types"],
+      "transfer": ["slab_id", "types"],
       "types": [
         "calc",
         "cell_move",
@@ -250,28 +169,14 @@
   ],
   "queries": [
     {
-      "budget": [
-        "column"
-      ],
-      "column": [
-        "budget",
-        "mixed",
-        "wire"
-      ],
-      "mixed": [
-        "column"
-      ],
-      "wire": [
-        "mixed"
-      ]
+      "budget": ["column"],
+      "column": ["budget", "mixed", "wire"],
+      "mixed": ["column"],
+      "wire": ["mixed"]
     },
     {
-      "column_input": [
-        "transport"
-      ],
-      "transport": [
-        "column_input"
-      ]
+      "column_input": ["transport"],
+      "transport": ["column_input"]
     }
   ]
 }
