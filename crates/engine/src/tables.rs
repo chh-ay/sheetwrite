@@ -8,7 +8,6 @@ use std::cell::Cell;
 use crate::calc::{StructuredRef, TableSection};
 use crate::convert::u16_from_usize;
 use crate::sheet_handle::SheetHandle;
-use crate::spill::SpillRange;
 use crate::store::workbook_name_key;
 use crate::types::AbsCellKey;
 
@@ -154,19 +153,6 @@ impl TableSlots {
 
     pub(crate) fn with_id(&self, id: &str) -> Option<(u16, &Table)> {
         self.iter().find(|(_, table)| table.id == id)
-    }
-
-    /// Whether a spill over `range` of `sheet` starts in a table or reaches
-    /// one. A result of one cell never does.
-    pub(crate) fn block_spill(&self, sheet: SheetHandle, range: SpillRange) -> bool {
-        !range.is_anchor_only()
-            && self.iter().any(|(_, table)| {
-                table.sheet == sheet
-                    && table.row_start <= range.row_end
-                    && table.row_end >= range.anchor.0
-                    && table.col_start <= range.col_end
-                    && table.col_end >= range.anchor.1
-            })
     }
 
     /// Live tables in slot order.

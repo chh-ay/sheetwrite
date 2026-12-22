@@ -2,6 +2,7 @@
 //! it changes.
 
 use super::*;
+use crate::spill::SpillRange;
 
 const MAX_TABLES: usize = 1_024;
 const MAX_TABLE_COLUMNS: usize = 16_384;
@@ -232,6 +233,19 @@ impl CellStore {
         let mut changed = Vec::new();
         self.add_names_over_tables(&mut changed);
         self.rebind_name_users(changed);
+    }
+
+    /// Whether a spill over `range` of `sheet` starts in a table or reaches
+    /// one, which Excel refuses. A result of one cell is no spill.
+    pub(crate) fn spill_meets_table(&self, sheet: SheetHandle, range: SpillRange) -> bool {
+        !range.is_anchor_only()
+            && self.bindings.tables.iter().any(|(_, table)| {
+                table.sheet == sheet
+                    && table.row_start <= range.row_end
+                    && table.row_end >= range.anchor.0
+                    && table.col_start <= range.col_end
+                    && table.col_end >= range.anchor.1
+            })
     }
 
     /// Recalculates the spills that meet the table in `slot`, or met it when

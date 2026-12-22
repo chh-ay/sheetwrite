@@ -805,9 +805,9 @@ impl CellStore {
             return Vec::new();
         };
 
-        let in_table = self.bindings.tables.block_spill(sheet, range);
+        let meets_table = self.spill_meets_table(sheet, range);
         let data = &mut self.sheets[sheet];
-        if in_table {
+        if meets_table {
             data.spill.register_attempt(range);
             data.spill.compact(&mut data.cells);
             results.pull(id, Value::Error(FormulaError::Spill));
