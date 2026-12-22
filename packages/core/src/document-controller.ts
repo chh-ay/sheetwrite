@@ -56,7 +56,7 @@ import {
 import type { PermuteRowsOperation } from "./row-order.js";
 import { cloneQuery, findQuery } from "./saved-query.js";
 import { storeEngine } from "./store/engine-registry.js";
-import { cellBlockMove, type MoveCellsOperation, shiftDeletedCells } from "./store/move-cells.js";
+import { cellBlockMove, type MoveCellsOperation } from "./store/move-cells.js";
 import { rangesIntersect } from "./store/ranges.js";
 import type { UnloadedIssue } from "./store/unloaded-cells.js";
 import {
@@ -1120,13 +1120,15 @@ export class DocumentController {
     return losses.flatMap((addr) => cells.cells(addr.sheet, [addr]));
   }
 
-  /** The move back, then what it cannot restore: what the block landed on, and formulas that lost a reference. */
+  /**
+   * The move back, then what it cannot restore: the cells and rules the block landed on, and
+   * formulas that lost a reference. The engine says which notes, links and merges come back.
+   */
   private inverse_move_cells(patch: MoveCellsOperation, cells: HistoryCells): InversePart[] {
     const move = cellBlockMove(patch);
     const { from, to } = move;
     const blocks = move.shift ? movedCellBounds(patch) : [to, from];
     const landed = blocks[0]!;
-    const deleted = move.shift ? shiftDeletedCells(move) : to;
     const engine = storeEngine(this.options.store);
     const sheet = this.sheet_by_id(to.sheet);
     const meets_target = (range: Range) => rangesIntersect(range, landed);
@@ -1144,21 +1146,6 @@ export class DocumentController {
         ...(move.shift ? { shift: true as const } : {}),
       },
       ...blocks.flatMap((block) => cells.range(block)),
-      ...(sheet?.notes ?? [])
-        .filter((note) => meets_target({ sheet: to.sheet, start: note.addr, end: note.addr }))
-        .map((note): DocumentOp => ({
-          op: "setNote",
-          addr: { ...note.addr },
-          text: note.text,
-          visible: note.visible === true,
-        })),
-      ...(sheet?.hyperlinks ?? [])
-        .filter((link) => meets_target(link.range))
-        .map((link): DocumentOp => ({
-          op: "setHyperlink",
-          sheet: to.sheet,
-          hyperlink: cloneCellHyperlink(link),
-        })),
       ...(sheet?.validationRules ?? [])
         .filter((rule) => meets_target(rule.range))
         .map((rule): DocumentOp => ({
@@ -1167,18 +1154,6 @@ export class DocumentController {
           rule: cloneJsonValue(rule),
         })),
       ...formats,
-      ...(sheet?.merges ?? [])
-        .filter((merge) => {
-          const cells = {
-            sheet: to.sheet,
-            start: { row: merge.r0, col: merge.c0 },
-            end: { row: merge.r1, col: merge.c1 },
-          };
-          // The move back returns the merges that went along with the block.
-          const went_along = move.shift !== true && rangesIntersect(from, cells);
-          return deleted !== null && rangesIntersect(deleted, cells) && !went_along;
-        })
-        .map((merge): DocumentOp => ({ op: "addMerge", sheet: to.sheet, merge: { ...merge } })),
       ...(engine?.moveCellsLosses(patch) ?? []).flatMap((addr) => cells.cells(addr.sheet, [addr])),
     ];
   }

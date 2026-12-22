@@ -1,15 +1,16 @@
 import type { LostFormulas } from "@sheetwrite/wasm";
 
 /**
- * What rows and columns carry besides their cells: row heights, merges, notes,
- * hyperlinks, rules, protected ranges and defined names. They follow inserted
- * and deleted rows and columns here, and undo gets back what the edit took.
+ * What rows and columns carry besides their cells: row heights, rules and
+ * defined names. They follow inserted and deleted rows and columns here, and
+ * undo gets back what the edit took. Notes, hyperlinks, merges and protected
+ * ranges follow in the engine, see `sheet-objects.ts`.
  */
 import { type FormulaAxisEdit, formulaAfterLines, remapFormulaA1Refs } from "../a1.js";
 import { axisResize, type ResizeOperation } from "../axis-resize.js";
 import { ruleThroughEdit } from "../conditional-format.js";
-import type { CellHyperlink, ConditionalFormatRule } from "../types/cell.js";
-import type { MergeRange, Range, SheetId } from "../types/coordinates.js";
+import type { ConditionalFormatRule } from "../types/cell.js";
+import type { SheetId } from "../types/coordinates.js";
 import type {
   DataValidationRule,
   DocumentOp,
@@ -37,33 +38,6 @@ export interface LineEdit {
   readonly axis: SheetAxis;
   readonly remap: Remap;
   readonly formulas: FormulaAxisEdit;
-}
-
-function rebase_hyperlink_axis(
-  hyperlink: CellHyperlink,
-  edited_sheet: SheetId,
-  axis: SheetAxis,
-  remap: (index: number) => number | null,
-): CellHyperlink | null {
-  const rebase_range = (range: Range): Range | null =>
-    range.sheet === edited_sheet ? rebaseRangeSpan(range, axis, remap) : range;
-
-  const range = rebase_range(hyperlink.range);
-  if (!range) return null;
-  if (hyperlink.target.kind === "external") {
-    return range === hyperlink.range ? hyperlink : { ...hyperlink, range };
-  }
-
-  const target_range = rebase_range(hyperlink.target.range);
-  if (!target_range) return null;
-  return {
-    ...hyperlink,
-    range,
-    target:
-      target_range === hyperlink.target.range
-        ? hyperlink.target
-        : { kind: "internal", range: target_range },
-  };
 }
 
 /** Row heights, hidden rows and row groups after a row insert or delete. */
@@ -96,55 +70,10 @@ export function rebaseRowMeta(meta: Sheet, remap: (row: number) => number | null
     .filter((group): group is RowGroup => group !== null);
 }
 
-/** `merge` after the edit; null when none of its cells, or only one, is left. */
-export function rebaseMerge(merge: MergeRange, axis: SheetAxis, remap: Remap): MergeRange | null {
-  const rows = axis === "row" ? remapSpan(merge.r0, merge.r1, remap) : [merge.r0, merge.r1];
-  const columns = axis === "column" ? remapSpan(merge.c0, merge.c1, remap) : [merge.c0, merge.c1];
-  if (!rows || !columns) return null;
-
-  const [r0, r1] = [rows[0]!, rows[1]!];
-  const [c0, c1] = [columns[0]!, columns[1]!];
-
-  return r0 === r1 && c0 === c1 ? null : { ...merge, r0, c0, r1, c1 };
-}
-
 /** Frozen rows or columns after an axis edit: up to the last frozen index that survives. */
 function frozen_count_after(count: number, remap: (index: number) => number | null): number {
   const boundary = remapSpan(0, count - 1, remap);
   return boundary ? boundary[1] + 1 : 0;
-}
-
-/** Notes on `sheet` moved along `axis`; a note whose cell is removed is dropped. */
-export function rebaseNotes(
-  notes: NonNullable<Sheet["notes"]>,
-  sheet: SheetId,
-  axis: SheetAxis,
-  remap: (index: number) => number | null,
-): NonNullable<Sheet["notes"]> {
-  const key = axis === "row" ? "row" : "col";
-  const rebased: NonNullable<Sheet["notes"]> = [];
-  for (const note of notes) {
-    if (note.addr.sheet !== sheet) {
-      rebased.push(note);
-      continue;
-    }
-
-    const index = remap(note.addr[key]);
-    if (index !== null) rebased.push({ ...note, addr: { ...note.addr, [key]: index } });
-  }
-  return rebased;
-}
-
-/** Hyperlinks rebased with `rebase_hyperlink_axis`, dropping the removed ones. */
-export function rebaseHyperlinks(
-  hyperlinks: readonly CellHyperlink[],
-  sheet: SheetId,
-  axis: SheetAxis,
-  remap: (index: number) => number | null,
-): CellHyperlink[] {
-  return hyperlinks
-    .map((hyperlink) => rebase_hyperlink_axis(hyperlink, sheet, axis, remap))
-    .filter((hyperlink): hyperlink is CellHyperlink => hyperlink !== null);
 }
 
 /**
@@ -219,17 +148,13 @@ function name_after(
   return { ...rest, formula: "=#REF!" };
 }
 
-/** Moves everything but cells and tables in `workbook` with the edited lines. */
+/** Moves the row heights, rules, frozen lines and names of `workbook` with the edited lines. */
 export function followLines(workbook: Workbook, edit: LineEdit): void {
   const { sheet: id, axis, remap, formulas } = edit;
   const sheet = workbook.sheets.find((candidate) => candidate.id === id);
   if (!sheet) return;
 
   if (axis === "row") rebaseRowMeta(sheet, remap);
-
-  sheet.merges = sheet.merges
-    ?.map((merge) => rebaseMerge(merge, axis, remap))
-    .filter((merge): merge is MergeRange => merge !== null);
 
   sheet.conditionalFormats =
     sheet.conditionalFormats &&
@@ -239,21 +164,12 @@ export function followLines(workbook: Workbook, edit: LineEdit): void {
     sheet.validationRules &&
     rebaseValidationRules(sheet.validationRules, id, axis, remap, formulas);
 
-  sheet.protectedRanges =
-    sheet.protectedRanges && rebaseRangeItems(sheet.protectedRanges, id, axis, remap);
-
-  sheet.notes = sheet.notes && rebaseNotes(sheet.notes, id, axis, remap);
-
   if (axis === "row" && sheet.frozenRows) {
     sheet.frozenRows = frozen_count_after(sheet.frozenRows, remap);
   }
 
   if (axis === "column" && sheet.frozenCols) {
     sheet.frozenCols = frozen_count_after(sheet.frozenCols, remap);
-  }
-
-  for (const owner of workbook.sheets) {
-    owner.hyperlinks = owner.hyperlinks && rebaseHyperlinks(owner.hyperlinks, id, axis, remap);
   }
 
   workbook.namedRanges = workbook.namedRanges?.map((name) => name_after(name, sheet.name, edit));
@@ -276,18 +192,6 @@ function lost<T>(
   const held = new Map(back?.map((item) => [key(item), item]));
 
   return (before ?? []).filter((item) => !same(item, held.get(key(item))));
-}
-
-const merge_key = (merge: MergeRange): string => `${merge.r0},${merge.c0},${merge.r1},${merge.c1}`;
-
-function lost_merges(before: Sheet, back: Sheet): DocumentOp[] {
-  const missing = lost(before.merges, back.merges, merge_key);
-  const wrong = lost(back.merges, before.merges, merge_key);
-
-  return [
-    ...wrong.map((merge): DocumentOp => ({ op: "removeMerge", sheet: before.id, merge })),
-    ...missing.map((merge): DocumentOp => ({ op: "addMerge", sheet: before.id, merge })),
-  ];
 }
 
 function lost_row_meta(before: Sheet, back: Sheet): DocumentOp[] {
@@ -375,26 +279,12 @@ function lost_items(before: Workbook, after: Workbook, undoing: LineEdit): Docum
       namedRange: name,
     })),
     ...lost_row_meta(sheet, sheet_back),
-    ...lost_merges(sheet, sheet_back),
     ...lost_sheet_meta(sheet, sheet_back),
     ...lost(sheet.validationRules, sheet_back.validationRules, by_id).map((rule): DocumentOp => ({
       op: "setValidationRule",
       sheet: id,
       rule,
     })),
-    ...lost(sheet.protectedRanges, sheet_back.protectedRanges, by_id).map((range): DocumentOp => ({
-      op: "setProtectedRange",
-      sheet: id,
-      protectedRange: range,
-    })),
-    ...lost(sheet.notes, sheet_back.notes, (note) => `${note.addr.row},${note.addr.col}`).map(
-      (note): DocumentOp => ({ op: "setNote", ...note }),
-    ),
-    ...before.sheets.flatMap((owner, index) =>
-      lost(owner.hyperlinks, back.sheets[index]?.hyperlinks, by_id).map(
-        (hyperlink): DocumentOp => ({ op: "setHyperlink", sheet: owner.id, hyperlink }),
-      ),
-    ),
   ];
 }
 

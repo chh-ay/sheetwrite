@@ -70,7 +70,13 @@ import {
 } from "./picture.js";
 import { validateSnapshotPivots } from "./pivot-references.js";
 import { clonePivot, validatePivotShape } from "./pivot.js";
-import { compareCodeUnits, isPlainRecord, ownValue, type PlainRecord } from "./plain-data.js";
+import {
+  compareCodeUnits,
+  isPlainRecord,
+  MAX_ITEM_RANGES,
+  ownValue,
+  type PlainRecord,
+} from "./plain-data.js";
 import { ROW_ORDER_ENCODING } from "./row-order.js";
 import { validateSavedQueriesShape, validateSavedQueryShape } from "./saved-query.js";
 import { MAX_SLICERS_PER_SHEET, sanitizeSlicer, slicerAdmitted } from "./slicers.js";

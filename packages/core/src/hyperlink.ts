@@ -84,7 +84,9 @@ function sanitize_target(value: unknown): HyperlinkTarget | null {
       ? { kind: "external", url: target.url }
       : null;
   }
+  if (target.kind === "broken") return { kind: "broken" };
   if (target.kind !== "internal") return null;
+
   const range = sanitizeRange(target.range);
   return range ? { kind: "internal", range } : null;
 }
@@ -181,9 +183,15 @@ export function resolveHyperlinkTarget(
   if (sanitized.kind === "external") {
     return { kind: "external", href: sanitized.url };
   }
-  const range = sanitized.range;
-  const sheet = workbook.sheets.find((candidate) => candidate.id === range.sheet);
-  if (!sheet || range.end.row >= sheet.rowCount || range.end.col >= sheet.columns.length) {
+
+  const range = sanitized.kind === "internal" ? sanitized.range : null;
+  const sheet = workbook.sheets.find((candidate) => candidate.id === range?.sheet);
+  if (
+    !range ||
+    !sheet ||
+    range.end.row >= sheet.rowCount ||
+    range.end.col >= sheet.columns.length
+  ) {
     throw new SheetwriteError(
       "unsafe-hyperlink",
       "hyperlink-activate",
@@ -191,7 +199,7 @@ export function resolveHyperlinkTarget(
         "hyperlink-internal-target-unavailable",
         "Sheetwrite: internal hyperlink target is unavailable",
       ),
-      { context: { targetSheet: range.sheet } },
+      range ? { context: { targetSheet: range.sheet } } : {},
     );
   }
   return {

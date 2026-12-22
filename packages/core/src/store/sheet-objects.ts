@@ -279,6 +279,9 @@ export class SheetObjects {
 
     this.read_changed(moved.changed);
 
+    // A removed sheet comes back with its own objects.
+    const is_here = ({ sheetId }: ObjectChange) => this.sheets.find(sheetId) !== undefined;
+
     return {
       sheetsWithNewBlockers: new Set(
         moved.changed
@@ -286,8 +289,8 @@ export class SheetObjects {
           .map(({ sheetId }) => sheetId),
       ),
       restores: [
-        ...(moved.afterMovingBack ?? []).flatMap((change) => this.removal(change)),
-        ...moved.undo.flatMap((change) => put_operation(change)),
+        ...(moved.afterMovingBack ?? []).filter(is_here).flatMap(remove_operation),
+        ...moved.undo.filter(is_here).flatMap(put_operation),
       ],
     };
   }
@@ -344,23 +347,6 @@ export class SheetObjects {
     return list === undefined ? [] : (JSON.parse(list) as ObjectTypes[Type][]);
   }
 
-  /** What takes away an object as moving its cells back leaves it. */
-  private removal(change: ObjectChange): DocumentOp[] {
-    if (!("put" in change)) return [];
-
-    const sheet = change.sheetId;
-    switch (change.type) {
-      case "note":
-        return [{ op: "setNote", addr: note_of(sheet, change.put).addr, text: null }];
-      case "merge":
-        return [{ op: "removeMerge", sheet, merge: merge_of(change.put) }];
-      case "link":
-        return [{ op: "removeHyperlink", sheet, id: change.put.id }];
-      case "protectedRange":
-        return [{ op: "removeProtectedRange", sheet, id: change.put.id }];
-    }
-  }
-
   private new_note(addr: CellAddress, text: string, shown: boolean): NoteObject {
     return { id: this.next_id(), cell: position(addr), text, ...(shown ? { shown } : {}) };
   }
@@ -370,6 +356,23 @@ export class SheetObjects {
     this.last_id += 1;
 
     return this.last_id.toString().padStart(12, "0");
+  }
+}
+
+/** What takes away an object as moving its cells back leaves it. */
+function remove_operation(change: ObjectChange): DocumentOp[] {
+  if (!("put" in change)) return [];
+
+  const sheet = change.sheetId;
+  switch (change.type) {
+    case "note":
+      return [{ op: "setNote", addr: note_of(sheet, change.put).addr, text: null }];
+    case "merge":
+      return [{ op: "removeMerge", sheet, merge: merge_of(change.put) }];
+    case "link":
+      return [{ op: "removeHyperlink", sheet, id: change.put.id }];
+    case "protectedRange":
+      return [{ op: "removeProtectedRange", sheet, id: change.put.id }];
   }
 }
 

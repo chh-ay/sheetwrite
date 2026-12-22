@@ -1277,13 +1277,13 @@ function mutation_ranges(operation: DocumentOp): Range[] {
       ];
 
     case "setHyperlink":
-      return [operation.hyperlink.range];
+      return operation.hyperlink.ranges;
 
     case "setValidationRule":
       return [operation.rule.range];
 
     case "setProtectedRange":
-      return [operation.protectedRange.range];
+      return operation.protectedRange.ranges;
 
     case "setNamedRange":
       return operation.namedRange.range ? [operation.namedRange.range] : [];

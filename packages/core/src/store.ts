@@ -1515,7 +1515,7 @@ function added_sheet_references(sheet: SheetSnapshot): SheetId[] {
   }
 
   for (const hyperlink of sheet.hyperlinks ?? []) {
-    required_sheets.push(hyperlink.range.sheet);
+    for (const range of hyperlink.ranges) required_sheets.push(range.sheet);
     if (hyperlink.target.kind === "internal") {
       required_sheets.push(hyperlink.target.range.sheet);
     }
@@ -1526,7 +1526,7 @@ function added_sheet_references(sheet: SheetSnapshot): SheetId[] {
   }
 
   for (const entry of sheet.protectedRanges ?? []) {
-    required_sheets.push(entry.range.sheet);
+    for (const range of entry.ranges) required_sheets.push(range.sheet);
   }
 
   for (const note of sheet.notes ?? []) required_sheets.push(note.addr.sheet);

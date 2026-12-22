@@ -391,7 +391,7 @@ export function fullSheetRange(sheet: Sheet): Range {
   };
 }
 
-const bounds_by_list = new WeakMap<readonly { range: Range }[], Uint32Array>();
+const bounds_by_list = new WeakMap<object, Uint32Array>();
 
 /**
  * The corners of each item's range, normalized, four numbers per item, as
