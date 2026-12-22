@@ -60,7 +60,10 @@ pub(crate) use cell_path::{CellArea, CellPath};
 pub(crate) use layout::Form;
 use layout::{page_words, report_filters, Siblings};
 pub(crate) use layout::{Collapsed, ItemName, ItemOrder, LevelOptions, OutputOptions, PivotLayout};
-pub(crate) use update::{Changes, MustRebuild, SourceChange, UpdatedCache};
+pub(crate) use update::Changes;
+pub(crate) use update::MustRebuild;
+pub(crate) use update::SourceChange;
+pub(crate) use update::UpdatedCache;
 
 /// Row and column groups one pivot may hold; more gives `#NUM!`.
 pub(crate) const MAX_PIVOT_GROUPS: usize = 100_000;
