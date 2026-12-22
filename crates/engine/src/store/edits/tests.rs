@@ -288,6 +288,11 @@ fn a_rule_sees_the_new_value_as_if_it_were_written() {
             store.set_number(0, at, 0, f64::from(row), 0);
             store.set_number(0, at, 1, f64::from(row % 3), 0);
         }
+        for (name, row, column, last_row) in
+            [("Own", 3, 1, 3), ("Whole", 0, 1, 7), ("Beside", 2, 0, 2)]
+        {
+            assert!(store.set_named_range(name, -1, 0, row, column, last_row, column));
+        }
     };
     let dense = || {
         let mut store = store();
@@ -307,7 +312,8 @@ fn a_rule_sees_the_new_value_as_if_it_were_written() {
         CellInput::Blank,
     ];
 
-    // Written for B2, asked in B4.
+    // Written for B2, asked in B4. `Own` is that cell, `Whole` a range over it, and
+    // `Beside` lies in another column.
     for (formula, is_told_when_paged) in [
         ("=B2>A2", true),
         ("=LEN(B2)", true),
@@ -317,7 +323,21 @@ fn a_rule_sees_the_new_value_as_if_it_were_written() {
         ("=ISBLANK(B2)", true),
         ("=A2", true),
         ("=SUM($A$1:$A$8)", true),
+        ("=COUNTIF($A$1:$A$8,B2)=1", true),
+        ("=MATCH(B2,$A$1:$A$8,0)", true),
+        ("=B2>Beside", true),
+        ("=SUM(Beside)", true),
         ("=COUNTIF($B$1:$B$8,B2)=1", false),
+        ("=COUNTIF(B2,\">5\")=1", false),
+        ("=COUNTBLANK(B2)=0", false),
+        ("=ROW(B2)=4", false),
+        ("=SUBTOTAL(9,B2)>5", false),
+        ("=ISREF(B2)", false),
+        ("=SUM(B2,A2)", false),
+        ("=Own>5", false),
+        ("=INDIRECT(\"B4\")>5", false),
+        ("=COUNTIF(Whole,B2)=1", false),
+        ("=OFFSET(A2,0,1)>5", false),
     ] {
         let rule = Formula::new(formula).unwrap();
         let in_cell = translate_formula(formula, 2, 0);
@@ -369,6 +389,7 @@ fn a_list_follows_the_cell_and_compares_texts() {
     store.set_string(0, 1, 5, "Yes", 0);
     store.set_formula(0, 2, 5, "=1=1", 0);
     assert!(store.set_named_range("Choices", -1, 0, 0, 5, 2, 5));
+    store.set_string(0, 0, 6, "Choices", 0);
 
     let document = document(&[]);
     let permissions = Permissions::new(Vec::new()).unwrap();
@@ -401,7 +422,15 @@ fn a_list_follows_the_cell_and_compares_texts() {
         CellInput::Number(3.0),
         CellInput::Bool(false),
     ];
-    for source in ["=$F$1:$F$3", "=Choices", "=Data!$F:$F"] {
+    for source in [
+        "=$F$1:$F$3",
+        "=Choices",
+        "=Data!$F:$F",
+        "=INDIRECT($G$1)",
+        "=OFFSET($F$1,0,0,3,1)",
+        "=IF($G$1=\"Choices\",$F$1:$F$3,$A$1:$A$3)",
+        "=$F$1:INDEX($F:$F,3)",
+    ] {
         assert_eq!(
             answers(source, &values),
             [Passes, Passes, Passes, Fails, Fails],
@@ -417,7 +446,12 @@ fn a_list_follows_the_cell_and_compares_texts() {
         answers("=$F2", &values),
         [Fails, Fails, Fails, Fails, Fails]
     );
+    assert_eq!(
+        answers("=INDIRECT(\"F\"&ROW())", &values),
+        [Passes, Passes, Passes, Fails, Fails]
+    );
     assert_eq!(answers("=Gone", &values), [Fails; 5]);
+    assert_eq!(answers("=INDIRECT(\"Gone\")", &values), [Fails; 5]);
 }
 
 #[test]
@@ -475,4 +509,35 @@ fn a_cell_that_is_not_loaded_holds_nothing_we_know() {
         assert_eq!(view.is_blank(&cells), is_known);
         assert_eq!(view.cells_not_loaded(&cells).is_none(), is_known);
     }
+}
+
+/// It must not count the cells of all earlier edits again for each one.
+#[test]
+fn many_edits_need_room_together() {
+    let document = document(&[]);
+    let mut store = paged_store(4, |_| ());
+    let list = |edits: Vec<String>| {
+        let inner: Vec<&str> = edits
+            .iter()
+            .map(|one| one.trim_matches(['[', ']']))
+            .collect();
+        format!("[{}]", inner.join(","))
+    };
+
+    let four = list(
+        (1..=4)
+            .map(|row| write(&format!("Data!A{row}"), "1"))
+            .collect(),
+    );
+    assert_eq!(
+        check(&mut store, &document, &four).status,
+        EditStatus::Changed
+    );
+    let five = list(
+        (1..=5)
+            .map(|row| write(&format!("Data!A{row}"), "1"))
+            .collect(),
+    );
+    let refused = check(&mut store, &document, &five);
+    assert_eq!(codes(&refused), [(ProblemCode::NoRoom, String::new())]);
 }

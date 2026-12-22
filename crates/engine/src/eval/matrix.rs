@@ -2,10 +2,11 @@
 
 use crate::calc::{ArrayLiteral, Ast, Func, NameId, SHEET_COLS, SHEET_ROWS};
 use crate::convert::{u32_from_usize, usize_from_u32};
+use crate::formula_slots::{FormulaResults, FormulaWork};
 use crate::sheet_handle::SheetHandle;
 use crate::store::names::NameScope;
 use crate::store::CellStore;
-use crate::types::{CellRange, FormulaError, Value};
+use crate::types::{CellKey, CellRange, FormulaError, Value};
 
 use super::place::{placed_cell, placed_range};
 use super::{range_view, EvalPass};
@@ -489,6 +490,31 @@ pub(crate) fn intersection_range(
 }
 
 impl CellStore {
+    /// The values that an expression such as `INDIRECT(A1)` gives in the cell, row
+    /// by row. The error can be that something isn't loaded.
+    pub(crate) fn values_named_by(
+        &self,
+        ast: &Ast,
+        sheet: SheetHandle,
+        cell: CellKey,
+    ) -> Result<Vec<Value>, FormulaError> {
+        let affected = FormulaWork::default();
+        let mut results = FormulaResults::default();
+        let mut pass = EvalPass {
+            affected: &affected,
+            results: &mut results,
+        };
+        let _origin = super::place::FormulaOriginGuard::push(cell);
+        let calculation = super::not_loaded::Calculation::start();
+        let resolved = self.resolve_spill_refs(ast, sheet, &mut pass, 0);
+        let matrix = self.eval_matrix_arg(&resolved, sheet, &mut pass, 0);
+
+        if calculation.waits() {
+            return Err(FormulaError::Loading);
+        }
+        matrix.map(|mut found| std::mem::take(&mut found.values))
+    }
+
     pub(super) fn eval_matrix_arg(
         &self,
         ast: &Ast,

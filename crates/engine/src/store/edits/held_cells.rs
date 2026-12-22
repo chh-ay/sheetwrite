@@ -1,6 +1,6 @@
 //! What cells hold now, compared with what an edit writes.
 
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 use sheetwrite_base::{Area, CellError, CellPos};
 use sheetwrite_document::{BlockCell, CellBlock, CellOffset, CellStep, NoRoom, SheetArea, SheetId};
 
@@ -13,7 +13,8 @@ use crate::types::{
     string_from_pool_ref, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_FORMULA, KIND_NUMBER, KIND_STRING,
 };
 
-type CountedCells<'s> = FxHashSet<(&'s SheetId, (u32, u32))>;
+/// By sheet, so that a long list of steps isn't counted again for each one.
+type CountedCells<'s> = FxHashMap<&'s SheetId, FxHashSet<(u32, u32)>>;
 
 /// Down each column.
 pub(super) fn cells_of(area: Area) -> impl Iterator<Item = (u32, u32)> {
@@ -127,7 +128,7 @@ impl CellStore {
     }
 
     pub(super) fn check_room_for(&self, steps: &[CellStep]) -> Result<(), NoRoom> {
-        let mut counted = FxHashSet::default();
+        let mut counted = CountedCells::default();
         steps
             .iter()
             .try_for_each(|step| self.check_room_on_sheet(step.area(), &mut counted))
@@ -146,16 +147,15 @@ impl CellStore {
             return Ok(());
         };
 
-        let of_sheet = counted.iter().filter(|(id, _)| **id == area.sheet_id);
         let held = cells.paged_stats().map_or(0, |stats| stats.dirty_cells);
-        let mut count = held + of_sheet.count();
+        let of_sheet = counted.entry(&area.sheet_id).or_default();
         let is_unsaved =
             |(row, column)| cells.is_cell_dirty(usize_from_u32(row), usize_from_u32(column));
 
         // A clear can name millions of cells, so this stops at the first too many.
         for cell in cells_of(area.area).filter(|cell| !is_unsaved(*cell)) {
-            count += usize::from(counted.insert((&area.sheet_id, cell)));
-            if count > count_max {
+            of_sheet.insert(cell);
+            if held + of_sheet.len() > count_max {
                 return Err(NoRoom::UnsavedCells { count_max });
             }
         }
