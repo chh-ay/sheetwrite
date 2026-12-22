@@ -161,12 +161,7 @@ impl SkippedList {
         loop {
             match xml.next_token()? {
                 Token::Start(tag) => {
-                    match rest {
-                        Rest::Whole => {}
-                        Rest::Entries(content_of) => self.add(content_of(tag)),
-                        Rest::Extensions(known) => self.add_extension(tag, known),
-                    }
-
+                    self.add_entry(&rest, tag);
                     xml.skip_element()?;
                 }
                 Token::End | Token::Finish => return Ok(()),
@@ -175,9 +170,17 @@ impl SkippedList {
         }
     }
 
+    fn add_entry(&mut self, list: &Rest, tag: StartTag<'_>) {
+        match list {
+            Rest::Whole => {}
+            Rest::Entries(content_of) => self.add(content_of(tag)),
+            Rest::Extensions(known) => self.add_extension(tag, known),
+        }
+    }
+
     fn add_extension(&mut self, tag: StartTag<'_>, known: &[KnownExtension]) {
-        let address = tag.attribute(b"uri").map(|uri| uri.decode());
-        let address = address.unwrap_or_default();
+        let written = tag.attribute(b"uri").map(|uri| uri.decode());
+        let address = written.unwrap_or_default();
         let found = known
             .iter()
             .find(|(own, _)| own.eq_ignore_ascii_case(&address));
