@@ -13,7 +13,6 @@ mod csv;
 mod execute;
 mod group;
 mod join;
-mod json;
 mod keys;
 #[expect(
     clippy::min_ident_chars,
