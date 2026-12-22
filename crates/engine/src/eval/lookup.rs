@@ -18,11 +18,12 @@ use crate::types::{
 };
 
 use super::criteria::WildcardPattern;
+use super::info::error_number;
 use super::value::{compare_text_case_insensitive, number_from_value};
 
 mod search;
 
-use search::{find_match, storage_number_scan, PagedList, SearchState};
+use search::{find_match, find_stored_number, Occurrence, PagedList, Search, SearchState};
 
 /// A position or count argument. Excel truncates its fraction, so
 /// `CHOOSE(1.5,…)` picks the first choice.
@@ -76,7 +77,7 @@ pub(super) struct XlookupFound {
 #[derive(Clone, Copy)]
 struct LookupQuery<'a> {
     key: &'a Value,
-    modes: LookupModes,
+    search: Search,
 }
 
 /// Search states per range group: one for each part.
@@ -84,7 +85,7 @@ const LIST_PARTS: usize = 3;
 
 /// One list entry, borrowed from storage or from a value.
 #[derive(Clone, Copy)]
-pub(super) enum Entry<'a> {
+enum Entry<'a> {
     Blank,
     Number(f64),
     Text(&'a str),
@@ -132,71 +133,61 @@ impl<'a> Entry<'a> {
         }
     }
 
+    /// The place of the entry's type in the order of [`compare`].
     const fn rank(self) -> u8 {
         match self {
-            Self::Blank => 0,
-            Self::Number(_) => 1,
-            Self::Text(_) => 2,
-            Self::Bool(_) => 3,
-            Self::Error(_) => 4,
+            Self::Number(_) => 0,
+            Self::Text(_) => 1,
+            Self::Bool(_) => 2,
+            Self::Error(_) => 3,
+            Self::Blank => 4,
         }
     }
 
-    /// The text a wildcard sees: empty cells, numbers and logical values never
-    /// match, even `*` (Excel 16.0.20625), and an error matches its sentinel
-    /// such as `#N/A`.
-    const fn wildcard_text(self) -> Option<&'a str> {
-        match self {
-            Self::Text(text) => Some(text),
-            Self::Error(error) => Some(error.sentinel()),
-            Self::Blank | Self::Number(_) | Self::Bool(_) => None,
-        }
+    const fn same_type(self, other: Self) -> bool {
+        self.rank() == other.rank()
     }
 }
 
-/// The lookup order of two entries: text without case, an error on either
-/// side fails, and otherwise the order of `compare_values`.
-fn compare(left_entry: Entry<'_>, right_entry: Entry<'_>) -> Result<Ordering, FormulaError> {
+/// The one order of all entries that lookups follow, as Excel does: numbers,
+/// then text without case, FALSE, TRUE, errors by their number, and last the
+/// empty cells. Only entries of one type are equal, so 0 finds no empty cell
+/// and no FALSE (checked on 1,008 XMATCH calls over sorted and mixed lists in
+/// Excel 16.0.20625).
+fn compare(left_entry: Entry<'_>, right_entry: Entry<'_>) -> Ordering {
     match (left_entry, right_entry) {
-        (Entry::Text(left), Entry::Text(right)) => Ok(compare_text_case_insensitive(left, right)),
-        (Entry::Error(error), _) | (_, Entry::Error(error)) => Err(error),
-        (Entry::Blank, Entry::Blank) => Ok(Ordering::Equal),
-        (Entry::Blank, Entry::Number(right)) => 0.0f64.partial_cmp(&right).ok_or(FormulaError::Num),
-        (Entry::Number(left), Entry::Blank) => left.partial_cmp(&0.0).ok_or(FormulaError::Num),
-        (Entry::Blank, Entry::Text(right)) => Ok("".cmp(right)),
-        (Entry::Text(left), Entry::Blank) => Ok(left.cmp("")),
-        (Entry::Blank, Entry::Bool(right)) => Ok(false.cmp(&right)),
-        (Entry::Bool(left), Entry::Blank) => Ok(left.cmp(&false)),
+        // No entry is NaN: storage reads one as `#NUM!`.
         (Entry::Number(left), Entry::Number(right)) => {
-            left.partial_cmp(&right).ok_or(FormulaError::Num)
+            left.partial_cmp(&right).unwrap_or(Ordering::Equal)
         }
-        (Entry::Bool(left), Entry::Bool(right)) => Ok(left.cmp(&right)),
-        _ => Ok(left_entry.rank().cmp(&right_entry.rank())),
+        (Entry::Text(left), Entry::Text(right)) => compare_text_case_insensitive(left, right),
+        (Entry::Bool(left), Entry::Bool(right)) => left.cmp(&right),
+        (Entry::Error(left), Entry::Error(right)) => error_number(left).cmp(&error_number(right)),
+        _ => left_entry.rank().cmp(&right_entry.rank()),
     }
 }
 
 /// What every search reads: a list's length and its entries by position.
 /// Each list type gets its own copy of the searches, so the dense loops
 /// stay as tight as they are without paged sheets.
-pub(super) trait SearchList {
+trait SearchList {
     fn len(&self) -> usize;
 
     fn entry(&self, position: usize) -> Entry<'_>;
 
-    /// [`exact_match`]'s plain scan for a finite number key, when the list
-    /// has a faster one than an entry per position.
-    fn number_scan(
-        &self,
-        _key: f64,
-        _search_reverse: bool,
-    ) -> Option<FormulaResult<Option<usize>>> {
-        None
+    /// The first or last entry that is the number `key`. Dense storage has a
+    /// faster scan than an entry per position.
+    fn find_number(&self, key: f64, occurrence: Occurrence) -> Option<usize> {
+        occurrence.find(
+            self.len(),
+            |position| matches!(self.entry(position), Entry::Number(number) if number == key),
+        )
     }
 }
 
 /// A search list: a dense range's literal sources read in place, or values.
 /// Matching on the list kind per entry keeps one copy of every search.
-pub(super) enum ListView<'a> {
+enum ListView<'a> {
     /// Entry `i` is the slot `first + i * step` of a dense sheet's sources.
     Storage {
         kinds: &'a [u8],
@@ -239,10 +230,31 @@ impl SearchList for ListView<'_> {
         }
     }
 
-    fn number_scan(&self, key: f64, search_reverse: bool) -> Option<FormulaResult<Option<usize>>> {
+    fn find_number(&self, key: f64, occurrence: Occurrence) -> Option<usize> {
         match self {
-            Self::Storage { .. } => Some(storage_number_scan(self, key, search_reverse)),
-            Self::Values { .. } => None,
+            Self::Storage {
+                kinds,
+                payloads,
+                first,
+                step,
+                len: count,
+                ..
+            } => {
+                let cells = *first..first + (count - 1) * step + 1;
+                find_stored_number(
+                    RawCells {
+                        kinds: &kinds[cells.clone()],
+                        payloads: &payloads[cells],
+                    },
+                    *step,
+                    key,
+                    occurrence,
+                )
+            }
+            Self::Values { values, step, .. } => occurrence.find(
+                self.len(),
+                |position| matches!(&values[position * step], Value::Number(number) if *number == key),
+            ),
         }
     }
 }
@@ -308,7 +320,7 @@ impl LookupStates {
         stats.add_vec::<u32>(self.slots.len(), self.slots.capacity());
         stats.add_vec::<(u32, LookupRangeState)>(self.states.len(), self.states.capacity());
         for (_, state) in &self.states {
-            if let Some(Some(index)) = state.search.exact.get() {
+            if let Some(index) = state.search.exact.get() {
                 index.add_memory_stats(stats);
             }
         }
@@ -328,7 +340,7 @@ pub(crate) struct StorageRange {
 }
 
 use super::matrix::{optional_ast, range_from_ast, EvalMatrix, SPILL_MAX_BYTES};
-use super::{bool_from_value, lookup_modes, EvalAt, EvalPass, LookupModes};
+use super::{bool_from_value, EvalAt, EvalPass};
 use crate::calc::{Ast, Func};
 use crate::store::CellStore;
 use crate::types::{CellRange, EvalResult, FORMULA_RECURSION_LIMIT, LITERAL_KIND_BITS};
@@ -426,7 +438,7 @@ impl CellStore {
                 if !(2..=3).contains(&arguments.len()) {
                     return Err(FormulaError::Value);
                 }
-                let key = short_key(scalar(&arguments[0], pass))?;
+                let key = classic_key(scalar(&arguments[0], pass))?;
                 let lookup = self.lookup_arg(&arguments[1], at.deeper(), ListPart::Whole, pass)?;
                 let (lookup_rows, lookup_cols) = lookup.shape();
                 if lookup_rows != 1 && lookup_cols != 1 {
@@ -435,25 +447,15 @@ impl CellStore {
                 let mode = optional_ast(arguments, 2)
                     .map(|argument| scalar(argument, pass))
                     .map_or(Ok(1), |value| option_code(&value));
-                let (match_mode, search_mode) = match mode? {
-                    1 => (-1, HALVING_ASCENDING),
-                    -1 => (1, -HALVING_ASCENDING),
-                    0 => (exact_match_mode(&key), 1),
+                let search = match mode? {
+                    1 => Search::LastNotAbove,
+                    -1 => Search::LastNotBelow,
+                    0 => Search::exact_or_wildcard(&key),
                     _ => return Err(FormulaError::Value),
                 };
-                self.search_lookup_arg(
-                    &lookup,
-                    ListPart::Whole,
-                    LookupQuery {
-                        key: &key,
-                        modes: LookupModes {
-                            match_mode,
-                            search_mode,
-                        },
-                    },
-                    pass,
-                )
-                .map(position_value)
+                let query = LookupQuery { key: &key, search };
+                self.search_lookup_arg(&lookup, ListPart::Whole, query, pass)
+                    .map(position_value)
             }
             Func::XMatch => {
                 if !(2..=4).contains(&arguments.len()) {
@@ -468,14 +470,14 @@ impl CellStore {
                 if lookup_rows != 1 && lookup_cols != 1 {
                     return Err(FormulaError::Value);
                 }
-                let modes = lookup_modes(
+                let search = Search::of_modes(
                     optional_ast(arguments, 2).map(|argument| scalar(argument, pass)),
                     optional_ast(arguments, 3).map(|argument| scalar(argument, pass)),
                 )?;
                 self.search_lookup_arg(
                     &lookup,
                     ListPart::Whole,
-                    LookupQuery { key: &key, modes },
+                    LookupQuery { key: &key, search },
                     pass,
                 )
                 .map(position_value)
@@ -484,7 +486,7 @@ impl CellStore {
                 if !(3..=4).contains(&arguments.len()) {
                     return Err(FormulaError::Value);
                 }
-                let key = short_key(scalar(&arguments[0], pass))?;
+                let key = classic_key(scalar(&arguments[0], pass))?;
                 let part = if func == Func::VLookup {
                     ListPart::FirstColumn
                 } else {
@@ -496,18 +498,12 @@ impl CellStore {
                     Some(argument) => bool_from_value(&scalar(argument, pass))?,
                     None => true,
                 };
-                let (match_mode, search_mode) = if sorted {
-                    (NEXT_SMALLER, HALVING_ASCENDING)
+                let search = if sorted {
+                    Search::LastNotAbove
                 } else {
-                    (exact_match_mode(&key), 1)
+                    Search::exact_or_wildcard(&key)
                 };
-                let query = LookupQuery {
-                    key: &key,
-                    modes: LookupModes {
-                        match_mode,
-                        search_mode,
-                    },
-                };
+                let query = LookupQuery { key: &key, search };
                 let Some(found) = self.search_lookup_arg(&table, part, query, pass)? else {
                     return Ok(Value::Error(FormulaError::Na));
                 };
@@ -560,14 +556,14 @@ impl CellStore {
         if lookup_rows != 1 && lookup_cols != 1 {
             return Err(FormulaError::Value);
         }
-        let modes = lookup_modes(
+        let search = Search::of_modes(
             optional_ast(arguments, 4).map(|argument| scalar(argument, pass)),
             optional_ast(arguments, 5).map(|argument| scalar(argument, pass)),
         )?;
         let position = self.search_lookup_arg(
             &lookup,
             ListPart::Whole,
-            LookupQuery { key: &key, modes },
+            LookupQuery { key: &key, search },
             pass,
         )?;
         Ok(XlookupFound {
@@ -586,14 +582,8 @@ impl CellStore {
         query: LookupQuery<'_>,
         pass: &mut EvalPass<'_>,
     ) -> Result<Option<usize>, FormulaError> {
-        let LookupQuery {
-            key,
-            modes:
-                LookupModes {
-                    match_mode,
-                    search_mode,
-                },
-        } = query;
+        let search = query.search;
+        let key = Entry::of(query.key);
         match argument {
             LookupArg::Storage { range, shared } => {
                 let cells = &self.sheets[range.sheet].cells;
@@ -604,7 +594,7 @@ impl CellStore {
                     ListPart::Whole => (1, range.rows * range.columns),
                 };
                 let state = shared.map(|(group, groups)| {
-                    &mut pass.results.lookup_states().get(group, groups, part).search
+                    &pass.results.lookup_states().get(group, groups, part).search
                 });
                 let Some(sources) = cells.dense_sources() else {
                     let list = PagedList {
@@ -614,7 +604,7 @@ impl CellStore {
                         step,
                         len: count,
                     };
-                    return find_match(&list, key, match_mode, search_mode, state);
+                    return find_match(&list, key, search, state);
                 };
                 let RawCells { kinds, payloads } = sources.raw();
                 let list = ListView::Storage {
@@ -625,7 +615,7 @@ impl CellStore {
                     step,
                     len: count,
                 };
-                find_match(&list, key, match_mode, search_mode, state)
+                find_match(&list, key, search, state)
             }
             LookupArg::Values {
                 rows,
@@ -641,12 +631,32 @@ impl CellStore {
                     ),
                     ListPart::FirstRow => (1, (*columns).min(values.len())),
                 };
+                // A value the pass can't give yet stops the lookup, where any
+                // other error is an entry it passes over.
+                let pending =
+                    values
+                        .iter()
+                        .step_by(step)
+                        .take(count)
+                        .find_map(|value| match value {
+                            Value::Error(
+                                error @ (FormulaError::Loading | FormulaError::Circular),
+                            ) => Some(*error),
+                            Value::Error(_)
+                            | Value::Number(_)
+                            | Value::Text(_)
+                            | Value::Bool(_)
+                            | Value::Blank => None,
+                        });
+                if let Some(error) = pending {
+                    return Err(error);
+                }
                 let list = ListView::Values {
                     values,
                     step,
                     len: count,
                 };
-                find_match(&list, key, match_mode, search_mode, None)
+                find_match(&list, key, search, None)
             }
         }
     }
@@ -841,26 +851,16 @@ fn position_value(found: Option<usize>) -> Value {
     })
 }
 
-/// The match mode of an exact `MATCH`, `VLOOKUP` or `HLOOKUP`: text with `*`,
-/// `?` or `~` is a wildcard pattern, as `XMATCH` match mode 2 reads it, and
-/// any other key matches exactly. Approximate matches compare a pattern as
-/// plain text (Excel 16.0.20625).
-fn exact_match_mode(key: &Value) -> i32 {
-    if matches!(key, Value::Text(text) if text.contains(['*', '?', '~'])) {
-        WILDCARD_MATCH
-    } else {
-        0
-    }
-}
-
-/// The lookup value of `MATCH`, `LOOKUP`, `VLOOKUP` and `HLOOKUP`: an error stays that
-/// error, and Excel refuses long text with `#VALUE!` (`XLOOKUP` and `XMATCH`
-/// take it).
-fn short_key(key: Value) -> Result<Value, FormulaError> {
+/// The lookup value of `MATCH`, `LOOKUP`, `VLOOKUP` and `HLOOKUP`: an error
+/// stays that error, an empty cell is 0 (to `XLOOKUP` and `XMATCH` it is an
+/// empty cell), and Excel refuses long text with `#VALUE!` (`XLOOKUP` and
+/// `XMATCH` take it).
+fn classic_key(key: Value) -> Result<Value, FormulaError> {
     match key {
         Value::Error(error) => Err(error),
         Value::Text(text) if super::text::is_long_text(&text) => Err(FormulaError::Value),
-        short @ (Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Blank) => Ok(short),
+        Value::Blank => Ok(Value::Number(0.0)),
+        usable @ (Value::Number(_) | Value::Text(_) | Value::Bool(_)) => Ok(usable),
     }
 }
 
@@ -914,18 +914,6 @@ fn add_literal_text(
     Ok(true)
 }
 
-/// Next smaller match by binary search over an ascending list, as
-/// `VLOOKUP` with `range_lookup` TRUE.
-const NEXT_SMALLER: i32 = -1;
-/// The search mode of MATCH 1, VLOOKUP and HLOOKUP with TRUE, and LOOKUP:
-/// Excel's halving over the key's type ([`binary_approximate`]); negative
-/// for MATCH -1 over a descending list. XMATCH's and XLOOKUP's binary modes
-/// (2 and -2) keep their own rules.
-const HALVING_ASCENDING: i32 = 3;
-/// The wildcard match mode of XLOOKUP and XMATCH (2), which exact `MATCH`,
-/// `VLOOKUP` and `HLOOKUP` take for a text pattern.
-const WILDCARD_MATCH: i32 = 2;
-
 impl CellStore {
     /// `LOOKUP(lookup_value, lookup_vector, [result_vector])` and
     /// `LOOKUP(lookup_value, array)`. The search finds the largest value at
@@ -956,7 +944,7 @@ impl CellStore {
             return Err(FormulaError::Value);
         }
 
-        let key = short_key(self.eval_ast(&arguments[0], sheet, pass, depth + 1))?;
+        let key = classic_key(self.eval_ast(&arguments[0], sheet, pass, depth + 1))?;
         let list = self.lookup_arg(
             &arguments[1],
             EvalAt::new(sheet, depth + 1),
@@ -977,10 +965,7 @@ impl CellStore {
                     ListPart::Whole,
                     LookupQuery {
                         key: &key,
-                        modes: LookupModes {
-                            match_mode: NEXT_SMALLER,
-                            search_mode: HALVING_ASCENDING,
-                        },
+                        search: Search::LastNotAbove,
                     },
                     pass,
                 )?
@@ -1011,10 +996,7 @@ impl CellStore {
                 part,
                 LookupQuery {
                     key: &key,
-                    modes: LookupModes {
-                        match_mode: NEXT_SMALLER,
-                        search_mode: HALVING_ASCENDING,
-                    },
+                    search: Search::LastNotAbove,
                 },
                 pass,
             )?
