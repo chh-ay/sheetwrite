@@ -1,5 +1,5 @@
-use rustc_hash::FxHashMap;
-use sheetwrite_base::CellPos;
+use rustc_hash::{FxHashMap, FxHashSet};
+use sheetwrite_base::{Area, CellPos};
 use sheetwrite_xlsx::{FileFormula, FormulaKind, FormulaText};
 
 use super::linked_workbooks::LinkedWorkbooks;
@@ -17,6 +17,7 @@ use crate::types::{CellKey, FormulaEntry};
 pub(super) struct SheetFormulas {
     formulas: Vec<(CellKey, Source)>,
     saved: FxHashMap<CellKey, Saved>,
+    cleared: FxHashSet<CellKey>,
 }
 
 #[derive(Debug)]
@@ -87,6 +88,18 @@ impl SheetFormulas {
         self.saved.insert(at, Saved { style, result });
     }
 
+    /// The first cell of a shared formula may go too: its text stays for the others.
+    pub(super) fn clear(&mut self, area: Area) {
+        let is_inside = |(row, column): CellKey| {
+            let (first, last) = (area.first(), area.last());
+            (first.row.index()..=last.row.index()).contains(&row)
+                && (first.col.index()..=last.col.index()).contains(&column)
+        };
+        self.cleared
+            .extend(self.saved.keys().copied().filter(|at| is_inside(*at)));
+        self.saved.retain(|at, _| !is_inside(*at));
+    }
+
     /// Reads the formulas against the sheets, names and tables that are in the store. One that the
     /// engine can't read goes to `unreadable`, and its saved result stays as a plain value.
     pub(super) fn bind(
@@ -116,6 +129,10 @@ impl SheetFormulas {
                     .get(&group)
                     .and_then(|first| first.copied_to(store, sheet, at)),
             };
+
+            if self.cleared.contains(&at) {
+                continue;
+            }
 
             let Saved { style, result } = self.saved.remove(&at).unwrap_or_default();
             let is_unreadable = entry.as_ref().is_none_or(|parsed| parsed.ast.is_none());

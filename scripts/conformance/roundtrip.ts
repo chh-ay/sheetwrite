@@ -8,6 +8,7 @@ import {
   DEFAULT_MAX_CHANGE,
   DEFAULT_MAX_ITERATIONS,
 } from "../../packages/core/src/document-protocol.js";
+import { compareCodeUnits } from "../../packages/core/src/plain-data.js";
 import type { WorkbookSnapshot, XlsxSourceGraph } from "../../packages/core/src/types/document.js";
 import type { XlsxWorkbookWarning } from "../../packages/core/src/types/xlsx.js";
 import { sheetwriteWorkbookBackend } from "../../packages/xlsx/src/workbook.js";
@@ -98,31 +99,18 @@ export function workbookFeatureState(snapshot: WorkbookSnapshot): unknown {
             ...(cell.style === undefined ? {} : { style: cell.style }),
           })),
         );
-        const hyperlinks = sheet.hyperlinks?.map(({ id: _generated_id, style, ...link }) => {
-          // Relationship ids are import-local identities, not workbook behavior.
-          // LibreOffice stores link presentation in cell fonts instead of link
-          // metadata. Compare that presentation, never discard a missing style.
-          // WindowReader.mergeHyperlinkStyles gives explicit cell fonts priority
-          // over link defaults, so this move preserves the painted result.
-          if (style === undefined) return link;
-          const r0 = Math.min(link.range.start.row, link.range.end.row);
-          const r1 = Math.max(link.range.start.row, link.range.end.row);
-          const c0 = Math.min(link.range.start.col, link.range.end.col);
-          const c1 = Math.max(link.range.start.col, link.range.end.col);
-          let covered = 0;
-          for (const cell of comparable_cells) {
-            if (cell.row < r0 || cell.row > r1 || cell.col < c0 || cell.col > c1) continue;
-            cell.style = { ...cell.style, ...style };
-            covered += 1;
-          }
-          return covered === (r1 - r0 + 1) * (c1 - c0 + 1) ? link : { ...link, style };
-        });
+        // Relationship ids are import-local identities, not workbook behavior.
+        const hyperlinks = sheet.hyperlinks
+          ?.map(({ id: _generated_id, ...link }) => link)
+          .sort((left, right) =>
+            compareCodeUnits(JSON.stringify(left.ranges), JSON.stringify(right.ranges)),
+          );
         return {
           ...metadata,
           visibility: sheet.visibility ?? "visible",
           columns,
           tables: sorted_ranges(sheet.tables),
-          hyperlinks: sorted_ranges(hyperlinks),
+          hyperlinks,
           conditionalFormats: sorted_ranges(sheet.conditionalFormats),
           cells: comparable_cells.sort(
             (left, right) => left.row - right.row || left.col - right.col,
@@ -233,14 +221,13 @@ function sheetwrite_workbook(): WorkbookSnapshot {
         hyperlinks: [
           {
             id: "report-link",
-            range: { sheet: "data", start: { row: 1, col: 0 }, end: { row: 1, col: 0 } },
+            ranges: [{ sheet: "data", start: { row: 1, col: 0 }, end: { row: 1, col: 0 } }],
             target: { kind: "external", url: "https://example.com/report" },
             display: "Report",
-            style: { color: "#123456", underline: true },
           },
           {
             id: "summary-link",
-            range: { sheet: "data", start: { row: 1, col: 1 }, end: { row: 1, col: 1 } },
+            ranges: [{ sheet: "data", start: { row: 1, col: 1 }, end: { row: 1, col: 1 } }],
             target: {
               kind: "internal",
               range: {

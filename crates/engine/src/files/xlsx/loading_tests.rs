@@ -1,9 +1,12 @@
 use std::io::Cursor;
 
+use sheetwrite_base::{Area, CellPos, Col, Row};
 use sheetwrite_xlsx::Limits;
 
 use super::test_workbook::{write_workbook, write_workbook_with, Extras, MAIN};
-use super::{AttachedWorkbook, ImportError, ImportOptions, LoadProblem, LoadedWorkbook};
+use super::{
+    AttachedWorkbook, FoundValue, ImportError, ImportOptions, LoadProblem, LoadedWorkbook,
+};
 use crate::cells::{payload_num, payload_str_id};
 use crate::formula_rewrite::translate_formula;
 use crate::sheet_handle::SheetHandle;
@@ -13,6 +16,7 @@ use crate::types::{FormulaError, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_NUMBER,
 
 fn read(file: Vec<u8>, cells_max: usize) -> Result<LoadedWorkbook, ImportError> {
     let options = ImportOptions {
+        keeps_markup: true,
         cells_max,
         limits: Limits::default(),
     };
@@ -600,5 +604,71 @@ fn formulas_read_what_a_linked_workbook_had_last() {
         [LoadProblem::LinkedValues(
             "[Budget 2024.xlsx]Far".to_owned()
         )]
+    );
+}
+
+/// Once with a sheet small enough to stay in blocks, once with one that goes to pages.
+#[test]
+fn gives_and_clears_an_area_before_the_store_has_it() {
+    for last_row in ["", "<row r=\"900000\"><c r=\"T900000\"><v>9</v></c></row>"] {
+        let rows = format!(
+            "<row r=\"1\"><c r=\"A1\" t=\"str\"><v>Region</v></c><c r=\"B1\"><v>2.5</v></c></row>\
+             <row r=\"2\"><c r=\"A2\" t=\"b\"><v>1</v></c>\
+             <c r=\"B2\"><f t=\"shared\" ref=\"B2:C2\" si=\"0\">B1*2</f><v>5</v></c>\
+             <c r=\"C2\"><f t=\"shared\" si=\"0\"/><v>0</v></c></row>{last_row}"
+        );
+        let mut workbook = read(write_workbook(&[&rows]), 20_000_000).unwrap();
+        let cell = |row, column| CellPos {
+            row: Row::new(row).unwrap(),
+            col: Col::new(column).unwrap(),
+        };
+        let area = Area::new(cell(0, 0), cell(1, 1));
+
+        let mut found = workbook.values_in(0, area);
+        found.sort_by_key(|cell| cell.at);
+        let found: Vec<_> = found
+            .into_iter()
+            .map(|cell| (cell.at, cell.value))
+            .collect();
+        assert_eq!(
+            found,
+            [
+                ((0, 0), FoundValue::Text("Region".to_owned())),
+                ((0, 1), FoundValue::Number(2.5)),
+                ((1, 0), FoundValue::Bool(true)),
+            ]
+        );
+
+        workbook.clear(0, area);
+        assert_eq!(workbook.values_in(0, area), []);
+        let mut store = CellStore::new();
+        let sheet = workbook.attach(&mut store, &[]).unwrap().sheets[0];
+        assert_eq!(formula(&store, sheet, 1, 1), None);
+        assert_eq!(formula(&store, sheet, 1, 2).as_deref(), Some("=C1*2"));
+        assert_eq!(shown(&store, sheet, 0, 0), "");
+    }
+}
+
+/// As the browser does it, where the grid creates the sheets.
+#[test]
+fn fills_sheets_that_are_there_already() {
+    let file = write_workbook(&[
+        "<row r=\"2\"><c r=\"C2\"><f>Sheet2!A1*2</f><v>1</v></c></row>",
+        "<row r=\"1\"><c r=\"A1\"><v>4</v></c></row>",
+    ]);
+
+    let mut store = CellStore::new();
+    let sheets = ["Sheet1", "Sheet2"].map(|name| {
+        let sheet = store.try_add_sheet(1, 1).unwrap().raw();
+        assert!(store.set_sheet_name(sheet, name, name));
+        sheet
+    });
+    let filled = read(file, 1000).unwrap().fill(&mut store, &sheets, &[0]);
+
+    assert_eq!(filled.unwrap(), []);
+    assert_eq!(shown(&store, sheets[0], 1, 2), "8");
+    assert_eq!(
+        formula(&store, sheets[0], 1, 2).as_deref(),
+        Some("=Sheet2!A1*2")
     );
 }

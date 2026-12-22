@@ -47,7 +47,8 @@ use crate::calc::{
     write_sheet_name, ArrayLiteral, Ast, AxisEdit, NameId, NamedRangeRef, NodeVisit, RangeFlags,
     RefFlags, SheetRef, WrittenNames, SHEET_COLS, SHEET_ROWS,
 };
-use crate::cell_move::{area_between, move_cell_refs, CellMove, Fate};
+use crate::cell_area::area_between;
+use crate::cell_move::{move_cell_refs, CellMove, Fate};
 use crate::eval::place::{current_formula_origin, read_shifted, shifted_cell, shifted_range};
 use crate::formula_rewrite::{write_references_as, Spelling};
 use crate::formula_slots::{FormulaId, FormulaStore};

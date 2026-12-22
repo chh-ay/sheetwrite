@@ -1,18 +1,19 @@
+use sheetwrite_base::Area;
 use sheetwrite_document::{BlockCell, BlockFormula};
-use sheetwrite_xlsx::{Input, PlacedBlock, SheetReader, Table};
+use sheetwrite_xlsx::{Input, PlacedBlock, RowSettings, SheetReader, Table};
 
 use super::date_shift::DateShift;
 use super::formulas::{FormulaReader, SheetFormulas};
 use super::hidden_rows::HiddenRows;
 use super::linked_workbooks::LinkedWorkbooks;
 use super::sheet_size::SheetSize;
-use super::{cell_values, ImportError};
-use crate::cells::StyledCell;
+use super::{cell_values, FoundCell, FoundValue, ImportError};
+use crate::cells::{payload_num, payload_str_id, StyledCell};
 use crate::convert::usize_from_u32;
 use crate::sheet_handle::SheetHandle;
 use crate::store::bulk_load::{LoadRefusal, PlacedCells, SavedResult, SheetLoad};
 use crate::store::CellStore;
-use crate::types::{CellKey, KIND_EMPTY, KIND_STRING};
+use crate::types::{CellKey, FormulaError, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_STRING};
 
 pub(super) struct LoadedSheet {
     name: String,
@@ -22,6 +23,8 @@ pub(super) struct LoadedSheet {
     room: SheetSize,
     last_set_column: Option<u32>,
     hidden: HiddenRows,
+    rows: Vec<RowSettings>,
+    markup: Vec<u8>,
 }
 
 impl std::fmt::Debug for LoadedSheet {
@@ -42,10 +45,14 @@ impl LoadedSheet {
             room: SheetSize::ONE_CELL,
             last_set_column: None,
             hidden: HiddenRows::default(),
+            rows: Vec::new(),
+            markup: Vec::new(),
         }
     }
 
-    pub(super) fn read(
+    /// Apart, or the browser's build puts the whole import into one function.
+    #[inline(never)]
+    pub(super) fn read_family(
         &mut self,
         reader: &mut SheetReader<'_, impl Input>,
         links: &LinkedWorkbooks,
@@ -67,12 +74,53 @@ impl LoadedSheet {
             .map(|run| [run.rows.first(), run.rows.last()])
             .collect();
         self.hidden.filtered_areas.extend(reader.filtered_area());
+        self.rows = reader.rows().to_vec();
+        self.markup = reader.take_markup();
         Ok(())
+    }
+
+    pub(super) fn rows(&self) -> &[RowSettings] {
+        &self.rows
+    }
+
+    pub(super) fn values_in(&self, area: Area) -> Vec<FoundCell> {
+        let cells = self.load.values_in(area).into_iter();
+        cells
+            .map(|(at, cell)| FoundCell {
+                at,
+                format: cell.style,
+                value: match cell.kind {
+                    KIND_STRING => {
+                        let text = self.load.text_of(payload_str_id(cell.payload));
+                        FoundValue::Text(text.to_owned())
+                    }
+                    KIND_ERROR => {
+                        let error = FormulaError::from_calculated_or_value_error(cell.payload);
+                        FoundValue::Error(error.shown_text())
+                    }
+                    KIND_BOOL => FoundValue::Bool(payload_num(cell.payload) != 0.0),
+                    _ => FoundValue::Number(payload_num(cell.payload)),
+                },
+            })
+            .collect()
+    }
+
+    pub(super) fn clear(&mut self, area: Area) {
+        self.load.clear(area);
+        self.formulas.clear(area);
+    }
+
+    pub(super) fn take_markup(&mut self) -> Vec<u8> {
+        std::mem::take(&mut self.markup)
     }
 
     /// The last column with a width or format of its own.
     pub(super) const fn last_set_column(&self) -> Option<u32> {
         self.last_set_column
+    }
+
+    pub(super) fn name(&self) -> &str {
+        &self.name
     }
 
     pub(super) fn add_table(&mut self, table: &Table) {
@@ -190,7 +238,25 @@ impl LoadedSheet {
         Ok(handle)
     }
 
-    fn size(&self) -> SheetSize {
+    /// Makes a sheet of the store large enough, if it isn't yet.
+    pub(super) fn make_room(
+        &self,
+        store: &mut CellStore,
+        sheet: SheetHandle,
+    ) -> Result<(), ImportError> {
+        let cells = &store.sheets[sheet].cells;
+        let needed = self.size().covering(cells.row_count(), cells.n_cols());
+        let has_room = store.resize_rows(sheet.raw(), needed.rows)
+            && store.resize_columns(sheet.raw(), needed.columns);
+        if !has_room {
+            let refusal = LoadRefusal::OutOfMemory;
+            return Err(ImportError::Sheet(self.name.clone(), refusal));
+        }
+
+        Ok(())
+    }
+
+    pub(super) fn size(&self) -> SheetSize {
         self.room.covering(self.load.rows(), self.load.columns())
     }
 

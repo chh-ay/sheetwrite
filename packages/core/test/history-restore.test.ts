@@ -215,6 +215,43 @@ describe("restore a range", () => {
     await expect(pending).rejects.toMatchObject({ code: "invalid-scope" });
     expect(alice.grid.store.getWorkbook().sheets[0]?.merges).toHaveLength(1);
   });
+
+  const cells = (...rows: number[]) =>
+    rows.map((row) => ({ sheet: "data", start: { row, col: 1 }, end: { row, col: 1 } }));
+  const link = (url: string, ...rows: number[]) => ({
+    id: "link",
+    ranges: cells(...rows),
+    target: { kind: "external" as const, url: `https://example.com/${url}` },
+  });
+  // Row 0 is restored. The link is on rows 0 and 3, or on one of them.
+  it.each([
+    ["goes from the restored cell only", null, link("a", 0, 3), [link("a", 3)]],
+    ["comes back to the restored cell only", link("a", 0, 3), link("a", 3), [link("a", 3, 0)]],
+    ["comes back beside nothing", link("a", 0, 3), null, [link("a", 0)]],
+    [
+      "keeps its new address elsewhere",
+      link("a", 0, 3),
+      link("b", 0, 3),
+      [link("b", 3), { ...link("a", 0), id: "link-2" }],
+    ],
+    ["stays as it is outside", null, link("a", 3), [link("a", 3)]],
+  ])("a link %s", async (_, before, now, expected) => {
+    const { archive, alice } = await session();
+    const put = (hyperlink: ReturnType<typeof link>): DocumentOp => ({
+      op: "setHyperlink",
+      sheet: "data",
+      hyperlink,
+    });
+    if (before) await edit(alice, [put(before)]);
+    const version = await archive.saveVersion("Links", "alice", 0);
+    await edit(alice, [
+      set("data", 0, 0, 100),
+      now ? put(now) : { op: "removeHyperlink", sheet: "data", id: "link" },
+    ]);
+
+    await restore(archive, alice, version.id, { kind: "range", range: cells(0)[0]! });
+    expect(alice.grid.store.getWorkbook().sheets[0]?.hyperlinks).toEqual(expected);
+  });
 });
 
 describe("restore a sheet", () => {

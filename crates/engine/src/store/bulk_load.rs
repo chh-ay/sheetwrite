@@ -2,6 +2,7 @@
 //! and texts to itself until [`SheetLoad::attach`]: nothing reads or edits a
 //! half-filled sheet, and dropping the load leaves no trace.
 
+mod areas;
 mod formulas;
 mod placed_cells;
 
@@ -101,6 +102,10 @@ impl<B: Block> SheetLoad<B> {
 
     pub(crate) fn text(&mut self, text: &str) -> u64 {
         encode_str_id(self.strings.intern(text))
+    }
+
+    pub(crate) fn text_of(&self, id: u32) -> &str {
+        self.strings.get(id).unwrap_or_default()
     }
 
     pub(crate) const fn rows(&self) -> usize {
