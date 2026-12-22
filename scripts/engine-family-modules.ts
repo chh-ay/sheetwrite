@@ -30,7 +30,8 @@ const OPCODE_END = 0x0b;
 const BASE36 = 36;
 const DATA_INPUT =
   /^\s*([0-9a-f]+)\s+[0-9a-f]+\s+([0-9a-f]+)\s+\S.*:\(\.(?:rodata|data)\b[^)]*\)$/u;
-const CONSTANT = /i32\.const (-?\d+)/gu;
+/** An address stands alone, or in the offset of a load or store. */
+const CONSTANT = /(?:i32\.const |\boffset=)(-?\d+)/gu;
 const FUNCTION_START = /^ \(func /mu;
 const SHARED_STACK_IMPORT = /\(import "[^"]+" "[^"]+" \(global \$__stack_pointer \(mut i32\)\)\)/u;
 const STACK_TOP_IMPORT = '(import "env" "stack_top" (global $stack_top i32))';
@@ -175,7 +176,7 @@ function data_image(primary: Uint8Array): { start: number; memory: Uint8Array } 
 
 /**
  * The data objects only one family uses. wasm-split moves functions, not data; an object that
- * the code of exactly one family names (an `i32.const` inside it), and that no data word
+ * the code of exactly one family names (an address inside it), and that no data word
  * points into, can go with that family: the family writes it when it is instantiated, before
  * any of its code runs, and the primary carries zeros there.
  */

@@ -3,7 +3,12 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { binaryenTool, familyModule, withoutRestoreChecks } from "./engine-family-modules.js";
+import {
+  binaryenTool,
+  familyData,
+  familyModule,
+  withoutRestoreChecks,
+} from "./engine-family-modules.js";
 
 /**
  * Installs the pinned binaryen in a process of its own when no binaryen is at hand. The test
@@ -59,6 +64,44 @@ function assembled(text: string): Uint8Array {
     rmSync(directory, { recursive: true, force: true });
   }
 }
+
+describe("familyData", () => {
+  const TABLE = 1_024;
+  const OWN = 1_044;
+  /** wasm-ld's map lists the address, the load address, the size and the alignment, in hex. */
+  const link_map = [
+    `     ${TABLE.toString(16)}      ${TABLE.toString(16)}       13     1 miniz.o:(.rodata.ORDER)`,
+    `     ${OWN.toString(16)}      ${OWN.toString(16)}        4     1 export.o:(.rodata.OWN)`,
+  ].join("\n");
+  const reads = (...addresses: string[]) =>
+    assembled(
+      `(module (import "env" "memory" (memory 1)) (func (export "read") (param i32) (result i32) ${addresses.map((address) => `(drop ${address})`).join(" ")} (i32.const 0)))`,
+    );
+
+  it("leaves a table in the primary when a second family reads it through a load's offset", () => {
+    const primary = assembled(
+      `(module (memory (export "memory") 1) (data (i32.const ${TABLE}) "0123456789abcdefghi") (data (i32.const ${OWN}) "mine") (func))`,
+    );
+    const moved = familyData(
+      link_map,
+      primary,
+      new Map([
+        ["import", reads(`(i32.load8_u offset=${TABLE} (local.get 0))`)],
+        [
+          "export",
+          reads(
+            `(i32.load8_u (i32.add (local.get 0) (i32.const ${TABLE})))`,
+            `(i32.load8_u offset=${OWN} (local.get 0))`,
+          ),
+        ],
+      ]),
+    );
+
+    expect([...moved].map(([family, data]) => [family, data.map(({ offset }) => offset)])).toEqual([
+      ["export", [OWN]],
+    ]);
+  });
+});
 
 describe("familyModule", () => {
   beforeAll(install_binaryen, 120_000);
