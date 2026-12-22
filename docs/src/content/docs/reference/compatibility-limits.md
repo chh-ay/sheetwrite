@@ -120,7 +120,7 @@ See [persistence and recovery](/docs/features/data/persistence/) and [document o
 
 | Resource | Default and unit | Why / evidence class | Behavior at or above the boundary | Supported override |
 | --- | --- | --- | --- | --- |
-| `maxRows` | 1,048,576 rows | Compatibility: Excel's worksheet height | Row 1,048,577 fails | `limits.maxRows` |
+| `maxRows` | 1,048,576 rows | Compatibility: Excel's worksheet height | Row 1,048,577 fails, or is left out with `rowsPastLimit: "leaveOut"` | `limits.maxRows` |
 | `maxColumns` | 16,384 fields in one row | Compatibility: Excel's worksheet width | Field 16,385 in one row fails | `limits.maxColumns` |
 | `maxCells` | 20,000,000 cells, rows times columns | Resource defense: the most one local sheet holds | A file that needs more fails | `limits.maxCells`, together with the store's `maxLocalPagedCells` |
 | `maxFieldUtf8Bytes` | 1 MiB of UTF-8 per field | Resource defense: an unclosed quote must not take the whole file into one cell | One byte above the ceiling fails | `limits.maxFieldUtf8Bytes` |

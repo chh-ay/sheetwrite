@@ -67,6 +67,17 @@ impl<'t> CellInput<'t> {
         }
     }
 
+    pub(super) fn borrowed(&self) -> CellInput<'_> {
+        match self {
+            Self::Blank => CellInput::Blank,
+            Self::Number(number) => CellInput::Number(*number),
+            Self::Bool(is_true) => CellInput::Bool(*is_true),
+            Self::Text(text) => CellInput::Text(Cow::Borrowed(text)),
+            Self::Formula(text) => CellInput::Formula(Cow::Borrowed(text)),
+            Self::Error(error) => CellInput::Error(*error),
+        }
+    }
+
     fn into_owned(self) -> CellInput<'static> {
         match self {
             Self::Blank => CellInput::Blank,

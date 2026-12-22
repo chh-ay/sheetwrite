@@ -7,7 +7,8 @@ use sheetwrite_base::{Area, CellPos};
 
 use super::super::cells_of;
 use super::model::{
-    area, clear, place, skipping, write, Cells, Model, Place, COLUMN_COUNT, ROW_COUNT, TOTALS,
+    area, clear, number_in, place, skipping, write, Cells, Model, Place, COLUMN_COUNT,
+    READS_BY_ROW, READS_THE_NEXT_ROW, ROW_COUNT, TOTALS,
 };
 use crate::address::A1Reference;
 use crate::document::tests::Random;
@@ -23,6 +24,9 @@ struct Expected {
     cells: Cells,
     /// Cells of protected ranges that an edit names.
     skipped: BTreeSet<Place>,
+    /// Open cells whose new value a rule refuses, and those it only warns about.
+    invalid: BTreeSet<Place>,
+    warned: BTreeSet<Place>,
     /// An edit would change a pivot table, or has a formula that can't be read.
     has_fault: bool,
     /// Some allowed cell of some edit differed from what it held then.
@@ -139,6 +143,71 @@ impl RandomEdit {
     }
 }
 
+/// A validation rule, and by itself which new contents break it.
+struct RandomRule {
+    id: &'static str,
+    json: &'static str,
+    /// With the cells before the list, the cell, its new content as text, and
+    /// whether the edit is a clear.
+    is_broken: IsBroken,
+}
+
+type IsBroken = fn(&Model, CellPos, Option<&str>, bool) -> bool;
+
+const RULES: [RandomRule; 4] = [
+    RandomRule {
+        id: "ones",
+        json: r#"{"id":"ones","areas":["A1:B3","D7:E8"],"alert":{"style":"stop"},"condition":{"list":{"items":{"values":[1]}}}}"#,
+        is_broken: |_, at, new, _| {
+            let is_inside = area((0, 0), (2, 1)).contains(at) || area((6, 3), (7, 4)).contains(at);
+            is_inside && new == Some("Number(2.0)")
+        },
+    },
+    RandomRule {
+        id: "small",
+        json: r#"{"id":"small","areas":["C2:F5"],"refuseBlank":true,"alert":{"style":"stop"},"condition":{"wholeNumber":{"compare":{"less":2}}}}"#,
+        is_broken: |_, at, new, _| {
+            area((1, 2), (4, 5)).contains(at) && matches!(new, None | Some("Number(2.0)"))
+        },
+    },
+    RandomRule {
+        id: "own",
+        json: r#"{"id":"own","areas":["B5:C8"],"refuseBlank":true,"alert":{"style":"stop"},"condition":{"formula":"=B5=1"}}"#,
+        is_broken: |_, at, new, is_clear| {
+            let is_wrong = new == Some("Number(2.0)") || new.is_none() && !is_clear;
+            area((4, 1), (7, 2)).contains(at) && is_wrong
+        },
+    },
+    RandomRule {
+        id: "warns",
+        json: r#"{"id":"warns","areas":["A1:D8"],"alert":{"style":"warning"},"condition":{"decimal":{"compare":{"equal":"=$F1"}}}}"#,
+        is_broken: |model, at, new, _| {
+            let held = model.cells.get(&("s1".to_owned(), at.row.index(), 5));
+            let bound = held.map_or(Some(0.0), |text| number_in(text));
+            let given = new.and_then(number_in);
+            at.col.index() < 4 && given.zip(bound).is_some_and(|(one, other)| one != other)
+        },
+    },
+];
+
+/// The ids of the rules that the new content of the cell breaks.
+fn broken_rules(model: &Model, edit: &RandomEdit, at: CellPos) -> Vec<&'static str> {
+    if edit.sheet_id != "s1" {
+        return Vec::new();
+    }
+
+    let formula = || Some("=(".to_owned());
+    let new = edit.content_at(at).unwrap_or_else(|()| formula());
+    let is_used = |id: &str| model.rules.iter().any(|rule| rule.id.as_str() == id);
+
+    RULES
+        .iter()
+        .filter(|rule| is_used(rule.id))
+        .filter(|rule| (rule.is_broken)(model, at, new.as_deref(), edit.is_clear))
+        .map(|rule| rule.id)
+        .collect()
+}
+
 fn expected(model: &Model, edits: &[RandomEdit]) -> Expected {
     let mut expected = Expected {
         cells: model.cells.clone(),
@@ -157,6 +226,15 @@ fn expected(model: &Model, edits: &[RandomEdit]) -> Expected {
 
             if edit.sheet_id == "s1" && model.is_closed(at) {
                 expected.skipped.insert(place);
+                holds_all = false;
+                continue;
+            }
+            let broken = broken_rules(model, edit, at);
+            if broken.contains(&"warns") {
+                expected.warned.insert(place.clone());
+            }
+            if broken.iter().any(|id| *id != "warns") {
+                expected.invalid.insert(place);
                 holds_all = false;
                 continue;
             }
@@ -198,8 +276,20 @@ fn random_model(random: &mut Random) -> Model {
     }
 
     if random.below(3) > 0 {
-        let other = r#"{"id":"r2","areas":["C1:C3","E5:F8"]}"#;
-        model = model.protect(TOTALS).protect(other);
+        // Locks by row, by column, and one that can't be trusted.
+        let locks = ["", "=$A1=1", "=C$1=1", READS_THE_NEXT_ROW, READS_BY_ROW];
+        let lock = match locks[usize_from_u32(random.below(5))] {
+            "" => String::new(),
+            formula => format!(r#","lockedWhen":"{formula}""#),
+        };
+        let other = format!(r#"{{"id":"r2","areas":["C1:C3","E5:F8"]{lock}}}"#);
+        model = model.protect(TOTALS).protect(&other);
+        model.knows_same_rows = random.below(2) == 0;
+    }
+    for rule in &RULES {
+        if random.below(3) == 0 {
+            model = model.validate(rule.json);
+        }
     }
     // One inside a protected range, and one partly outside.
     model.pivot = match random.below(8) {
@@ -211,13 +301,13 @@ fn random_model(random: &mut Random) -> Model {
     model
 }
 
-/// The cells that the result names as protected.
-fn skipped_places(result: &EditResult) -> BTreeSet<Place> {
+/// The cells that the result names with this code.
+fn places_with(code: ProblemCode, result: &EditResult) -> BTreeSet<Place> {
     let sheet_id = SheetId::new("s1").unwrap();
     let skipped = result.problems.as_slice().iter();
 
     skipped
-        .filter(|problem| problem.code == ProblemCode::Protected)
+        .filter(|problem| problem.code == code)
         .flat_map(|problem| problem.location.as_ref().unwrap().areas())
         .flat_map(|area| cells_of(*area))
         .map(|at| place(&sheet_id, at))
@@ -236,7 +326,8 @@ fn assert_as_expected(
 
     // A refused list leaves the undo list and the revision alone too.
     let is_skipping = options.on_refused_cell == OnRefusedCell::Skip;
-    let is_refused = expected.has_fault || !is_skipping && !expected.skipped.is_empty();
+    let is_refused = expected.has_fault
+        || !is_skipping && !(expected.skipped.is_empty() && expected.invalid.is_empty());
     let status = match (is_refused, expected.has_change) {
         (true, _) => EditStatus::Refused,
         (false, true) => EditStatus::Changed,
@@ -251,7 +342,13 @@ fn assert_as_expected(
     }
 
     if !is_refused {
-        assert_eq!(skipped_places(&result), expected.skipped, "{json}");
+        for (code, places) in [
+            (ProblemCode::Protected, &expected.skipped),
+            (ProblemCode::Validation, &expected.invalid),
+            (ProblemCode::ValidationAlert, &expected.warned),
+        ] {
+            assert_eq!(&places_with(code, &result), places, "{json}");
+        }
 
         let reported = result.problems.as_slice().iter();
         let unchanged: BTreeSet<u32> = reported

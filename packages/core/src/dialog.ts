@@ -160,12 +160,13 @@ export function openDialog(grid: DialogSurface, options: DialogOptions): Dialog 
 
   // A fixed box's containing block leaves out the window's scroll bar, or the
   // gutter `scrollbar-gutter: stable` keeps for it, so the dialog would sit
-  // half of it off the window's centre. Measure it and reach over it.
+  // half of it off the window's centre. Measure it and reach over it. The
+  // styles give the laid out width; the box on screen is still growing.
   const place = (): void => {
     element.style.removeProperty("--sheetwrite-dialog-gutter");
     const style = getComputedStyle(element);
     const block =
-      element.getBoundingClientRect().width +
+      Number.parseFloat(style.width) +
       Number.parseFloat(style.marginLeft) +
       Number.parseFloat(style.marginRight);
     const gutter = window.innerWidth - block;

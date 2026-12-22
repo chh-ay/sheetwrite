@@ -1,11 +1,15 @@
 pub(crate) mod change;
 pub(crate) mod refusal;
 
+use crate::areas::Areas;
 use crate::chart::Chart;
+use crate::conditional_format::ConditionalFormat;
 use crate::dashboard_item::DashboardItem;
 use crate::data_model::{
     CalculatedColumn, DateTable, Hierarchy, Measure, Relationship, StoredTable,
 };
+use crate::defined_name::DefinedName;
+use crate::formula::FormulaChange;
 use crate::ids::{ObjectId, ObjectScope};
 use crate::images::ImageId;
 use crate::link::Link;
@@ -20,7 +24,9 @@ use crate::record::{choice, Fields, ObjectWriter};
 use crate::saved_query::SavedQuery;
 use crate::slicer::{Slicer, Timeline};
 use crate::sparkline::SparklineGroup;
+use crate::table::Table;
 use crate::tabs::Tabs;
+use crate::validation_rule::ValidationRule;
 
 /// Each type is a `record!` with a field `id: ObjectId`, implements
 /// `FollowsCells` and says where its objects can be: `on Sheet`, `on Workbook`
@@ -91,6 +97,24 @@ macro_rules! document_objects {
                 }
             }
 
+            pub(crate) fn rule_areas(&self) -> Option<&Areas> {
+                match self {
+                    $(Self::$variant(object) => object.rule_areas()),*
+                }
+            }
+
+            pub(crate) fn with_formulas(
+                &self,
+                areas: Option<Areas>,
+                change: &mut FormulaChange<'_>,
+            ) -> Option<Self> {
+                match self {
+                    $(Self::$variant(object) => {
+                        object.with_formulas(areas, change).map(Self::$variant)
+                    }),*
+                }
+            }
+
             /// The object that these two were before a cut took a part of it to
             /// another sheet; `None` when they are not two parts of one.
             pub(crate) fn joined_with(&self, part: &Self) -> Option<Self> {
@@ -137,6 +161,10 @@ document_objects! {
     Link(Link) = "link" on Sheet,
     Merge(Merge) = "merge" on Sheet,
     ProtectedRange(ProtectedRange) = "protectedRange" on Sheet,
+    ValidationRule(Box<ValidationRule>) = "validationRule" on Sheet,
+    ConditionalFormat(Box<ConditionalFormat>) = "conditionalFormat" on Sheet,
+    Table(Box<Table>) = "table" on Sheet,
+    DefinedName(Box<DefinedName>) = "name" on Sheet | Workbook,
     NamedView(NamedView) = "namedView" on Sheet,
     Picture(Box<Picture>) = "picture" on Sheet,
     SparklineGroup(Box<SparklineGroup>) = "sparklineGroup" on Sheet,
@@ -153,3 +181,6 @@ document_objects! {
     SavedQuery(Box<SavedQuery>) = "savedQuery" on Workbook,
     Pivot(Box<Pivot>) = "pivot" on Workbook,
 }
+
+#[cfg(test)]
+mod rule_json_tests;
