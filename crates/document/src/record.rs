@@ -8,11 +8,15 @@
 mod choice;
 mod numbers;
 mod positions;
+mod shapes;
 
 pub(crate) use choice::choice;
 pub(crate) use numbers::decimal_number;
 pub(crate) use numbers::whole_number;
 pub(crate) use numbers::write_number;
+pub(crate) use shapes::checked_list;
+pub(crate) use shapes::checked_text;
+pub(crate) use shapes::one_of;
 
 use std::borrow::Cow;
 use std::cell::Cell;
@@ -139,6 +143,10 @@ impl<'a> Input<'a, '_> {
         keep_first(self.fault, || {
             RecordError::InvalidField(self.path.to_string())
         });
+    }
+
+    pub(crate) fn kind(&mut self) -> Option<JsonKind> {
+        self.json.kind().ok()
     }
 
     pub(crate) fn is_null(&mut self) -> bool {

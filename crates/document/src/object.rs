@@ -1,6 +1,9 @@
 pub(crate) mod change;
 pub(crate) mod refusal;
 
+use crate::data_model::{
+    CalculatedColumn, DateTable, Hierarchy, Measure, Relationship, StoredTable,
+};
 use crate::ids::{ObjectId, ObjectScope};
 use crate::link::Link;
 use crate::merge::Merge;
@@ -8,6 +11,7 @@ use crate::moved_cells::{AfterMove, FollowsCells, MovedCells};
 use crate::note::Note;
 use crate::protected_range::ProtectedRange;
 use crate::record::{choice, Fields, ObjectWriter};
+use crate::saved_query::SavedQuery;
 
 /// Each type is a `record!` with a field `id: ObjectId`, implements
 /// `FollowsCells` and says where its objects can be: `on Sheet`, `on Workbook`
@@ -104,4 +108,11 @@ document_objects! {
     Link = "link" on Sheet,
     Merge = "merge" on Sheet,
     ProtectedRange = "protectedRange" on Sheet,
+    Relationship = "relationship" on Workbook,
+    Measure = "measure" on Workbook,
+    CalculatedColumn = "calculatedColumn" on Workbook,
+    DateTable = "dateTable" on Workbook,
+    Hierarchy = "hierarchy" on Workbook,
+    StoredTable = "storedTable" on Workbook,
+    SavedQuery = "savedQuery" on Workbook,
 }

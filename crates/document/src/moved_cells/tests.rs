@@ -138,6 +138,13 @@ fn cells_of_object(object: &DocumentObject) -> BTreeSet<CellPos> {
         DocumentObject::Link(link) => cells_of(link.areas.as_slice()),
         DocumentObject::Merge(merge) => cells_of(&[merge.area.area()]),
         DocumentObject::ProtectedRange(range) => cells_of(range.areas.as_slice()),
+        DocumentObject::Relationship(_)
+        | DocumentObject::Measure(_)
+        | DocumentObject::CalculatedColumn(_)
+        | DocumentObject::DateTable(_)
+        | DocumentObject::Hierarchy(_)
+        | DocumentObject::StoredTable(_)
+        | DocumentObject::SavedQuery(_) => panic!("{object:?} is on no cells"),
     }
 }
 
