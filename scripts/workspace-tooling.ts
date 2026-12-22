@@ -268,6 +268,10 @@ const PRE_BUILD_VERIFICATION_NODES: readonly CommandNode[] = [
     cwd: "crates/engine",
   },
   {
+    id: "test:rust:base",
+    command: ["cargo", "test", "--manifest-path", "crates/base/Cargo.toml"],
+  },
+  {
     id: "test:rust:history",
     command: ["cargo", "test", "--manifest-path", "crates/history/Cargo.toml"],
   },

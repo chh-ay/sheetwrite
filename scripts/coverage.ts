@@ -33,6 +33,10 @@ const TYPESCRIPT_ROOTS = [
 const TYPESCRIPT_EXTENSIONS = new Set([".ts", ".tsx", ".svelte"]);
 const RUST_CRATES = [
   {
+    name: "base",
+    directory: "crates/base",
+  },
+  {
     name: "wasm",
     directory: "crates/engine",
   },
