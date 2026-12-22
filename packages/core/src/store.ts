@@ -92,7 +92,7 @@ import {
 } from "./store/view-patches.js";
 import { withoutStaleXlsxGraphs } from "./store/xlsx-graphs.js";
 import { setTransactionStorageRevision } from "./transaction-admission.js";
-import { takeRequestedInverses, type TransactionInverses } from "./transaction-inverses.js";
+import type { InverseApplicationOptions, TransactionInverses } from "./transaction-inverses.js";
 import { preparedRestore, TransactionPreparation } from "./transaction-preparation.js";
 import { rollbackPrefix } from "./transaction-rollback.js";
 import type { CellScalar, Column, ColumnFilter } from "./types/cell.js";
@@ -1088,7 +1088,11 @@ export class SheetwriteStore implements Store {
 
   applyTransaction(
     tx: Transaction,
-    reasonOrOptions: CommitReason | TransactionApplicationOptions = {},
+    reasonOrOptions?: CommitReason | TransactionApplicationOptions,
+  ): ApplyTransactionResult;
+  applyTransaction(
+    tx: Transaction,
+    reasonOrOptions: CommitReason | InverseApplicationOptions = {},
   ): ApplyTransactionResult {
     this.assert_engine_running();
     // Each setBlock's `values` and `styleIds` are read once into private
@@ -1114,7 +1118,7 @@ export class SheetwriteStore implements Store {
   /** Admission, policy, application and notification for one transaction, in that order. */
   private apply_prepared_transaction(
     tx: Transaction,
-    reason_or_options: CommitReason | TransactionApplicationOptions,
+    reason_or_options: CommitReason | InverseApplicationOptions,
     preparation: TransactionPreparation,
   ): ApplyTransactionResult {
     // A transaction built and measured by an engine layer carries its resource
@@ -1124,7 +1128,6 @@ export class SheetwriteStore implements Store {
       ? atomicBatchLimits(this.transaction_resource_limits)
       : this.transaction_resource_limits;
     const admitted_resources = takeAdmittedTransactionResources(tx);
-    const requested_inverses = takeRequestedInverses(tx);
     const resource_resolution = resolveTransactionResourceValidation(
       tx.patches,
       limits,
@@ -1137,6 +1140,7 @@ export class SheetwriteStore implements Store {
       typeof reason_or_options === "string"
         ? { commitReason: reason_or_options }
         : reason_or_options;
+    const requested_inverses = options.inverses;
     const commit_reason = options.commitReason ?? "api";
     const source = options.source ?? "local";
     if (tx.epoch !== undefined && tx.epoch !== this.epoch) {

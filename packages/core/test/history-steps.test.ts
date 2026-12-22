@@ -76,6 +76,7 @@ function open_document() {
     );
   };
   return {
+    store,
     controller,
     reported,
     values,
@@ -293,6 +294,16 @@ describe("undo and redo step by step", () => {
     controller.undo();
     controller.undo();
     expect(values()).toEqual([1, ...left.slice(1)]);
+    close();
+  });
+
+  test("an edit through a host's wrapper of applyTransaction can be undone", () => {
+    const { store, controller, values, edit, close } = open_document();
+    const apply = store.applyTransaction.bind(store);
+    store.applyTransaction = (transaction, options) => apply({ ...transaction }, options);
+    edit(type_number(0, 40));
+    controller.undo();
+    expect(values()[0]).toBe(1);
     close();
   });
 
