@@ -339,6 +339,8 @@ const DOCKED_PANEL_GAP = 1;
 /** Excel's question before it deletes a sheet that holds data, with Sheetwrite's name. */
 const DELETE_SHEET_MESSAGE =
   "Sheetwrite will permanently delete this sheet. Do you want to continue?";
+const DELETE_LOADING_SHEET_MESSAGE =
+  "Some cells of this sheet are still loading. Sheetwrite will permanently delete the sheet, and you can't undo this or your earlier changes. Do you want to continue?";
 const GRID_COMMANDS: readonly GridCommandName[] = [
   "bold",
   "italic",
@@ -4759,23 +4761,18 @@ export class GridImpl implements Grid {
     });
   }
 
-  /**
-   * The Delete and the menu commands of a sheet tab bar, `tabs()`: the
-   * grid's own or the spreadsheet shell's. As in Excel, Delete removes a sheet
-   * that holds data only after the user answers Delete to "… will permanently
-   * delete this sheet", and an empty sheet at once. Move or Copy is a modal
-   * dialog, so the menu closes under it.
-   */
+  /** Delete and the menu commands of a sheet tab bar; as in Excel, Delete asks unless the sheet is empty. */
   private sheet_tab_actions(tabs: () => SheetTabs | null): SheetTabActions {
     return {
       remove: (id) => {
-        if (!this.sheet_has_data(id)) return this.removeSheet(id);
+        const contents = this.sheet_contents(id);
+        if (contents === "blank") return this.removeSheet(id);
         void this.open_dialog(
           import("./dialog.js"),
           (dialogs, host) =>
             dialogs.confirmDialog(host, {
               title: "Delete Sheet",
-              message: DELETE_SHEET_MESSAGE,
+              message: contents === "loading" ? DELETE_LOADING_SHEET_MESSAGE : DELETE_SHEET_MESSAGE,
               ok: "Delete",
             }).result,
         ).then((confirmed) => {
@@ -4800,16 +4797,17 @@ export class GridImpl implements Grid {
     };
   }
 
-  /** Whether sheet `id` holds a value or formula; a store without an engine is assumed to. */
-  private sheet_has_data(id: SheetId): boolean {
+  /** A store without an engine is assumed to hold data. */
+  private sheet_contents(id: SheetId): "blank" | "data" | "loading" {
     const engine = storeEngine(this.store);
-    if (!engine) return true;
+    if (!engine) return "data";
     const unread: Range[] = [];
     const cells = engine.captureSheetCells(id, unread);
-    if (unread.length > 0) return true;
-    return cells.some(
+    if (unread.length > 0) return "loading";
+    const has_data = cells.some(
       ({ value }) => value.kind !== "literal" || (value.value !== null && value.value !== ""),
     );
+    return has_data ? "data" : "blank";
   }
 
   /**

@@ -4,19 +4,31 @@ import type { CellStore } from "@sheetwrite/wasm";
 
 import { rangeA1 } from "../a1.js";
 import { LOADING_VALUE } from "../cell-error.js";
-import { SparseColumnIntervals } from "../datasource-intervals.js";
+import { type RowBand, SparseColumnIntervals } from "../datasource-intervals.js";
 import {
   type AxisEditOp,
   cellsReadToApply,
   movedCellBounds,
   patchSheetId,
-  pivotWrittenRange,
 } from "../operation-facts.js";
 import type { Range, SheetId } from "../types/coordinates.js";
 import type { DataSourceColumnBand } from "../types/data.js";
-import type { DocumentOp, MutationIssue, Sheet, SheetSnapshot } from "../types/document.js";
+import type {
+  DocumentOp,
+  MutationIssue,
+  Sheet,
+  SheetSnapshot,
+  SnapshotCell,
+} from "../types/document.js";
 import type { QueryCapability, ResolvedCell } from "../types/store.js";
-import { deleteRemap, insertRemap, moveRemap, normalizedRange, rangeInSheet } from "./ranges.js";
+import {
+  cellRange,
+  deleteRemap,
+  insertRemap,
+  moveRemap,
+  normalizedRange,
+  rangeInSheet,
+} from "./ranges.js";
 import type { SheetRegistry } from "./sheet-registry.js";
 import { CELL_STATE_LOADED_EMPTY, CELL_STATE_UNLOADED } from "./wire-tags.js";
 
@@ -173,10 +185,10 @@ export class CellLoads {
 
   within(input: Range, limit = MAX_UNLOADED_RANGES): UnloadedCells | null {
     const { sheet, start, end } = normalizedRange(input);
-    const { blanks, paged } = this;
+    const { blanks } = this;
     if (blanks === null || this.complete.has(sheet)) return null;
     const handle = this.sheets.handleOf(sheet);
-    if (paged && this.wasm.rangeFullyLoaded(handle, start.row, start.col, end.row, end.col)) {
+    if (this.paged && this.wasm.rangeFullyLoaded(handle, start.row, start.col, end.row, end.col)) {
       return null;
     }
 
@@ -184,22 +196,22 @@ export class CellLoads {
     const found = new RangeCollector(sheet, limit);
     for (let col = start.col; col <= end.col && !found.isFull; col++) {
       const rows = known?.rows(col);
+      if (rows?.covers(start.row, end.row + 1)) {
+        found.endColumn(col);
+        continue;
+      }
       const missing = (from: number, to: number): void => {
+        if (from >= to) return;
         if (rows) rows.forEachGap(from, to, (first, last) => found.add(col, first, last));
         else found.add(col, from, to);
       };
-      if (paged) {
-        const spans = this.wasm.loadedSpans(handle, start.row, end.row + 1, col);
-        let cursor = start.row;
-        for (let index = 0; index + 1 < spans.length; index += 2) {
-          const span_start = spans[index] ?? cursor;
-          if (span_start > cursor) missing(cursor, span_start);
-          cursor = spans[index + 1] ?? cursor;
-        }
-        if (cursor <= end.row) missing(cursor, end.row + 1);
-      } else if (!rows?.covers(start.row, end.row + 1)) {
-        this.for_each_blank_run(sheet, col, start.row, end.row + 1, missing);
+      const spans = this.wasm.readSpans(handle, start.row, end.row + 1, col);
+      let cursor = start.row;
+      for (let index = 0; index < spans.length && !found.isFull; index += 2) {
+        missing(cursor, spans[index]!);
+        cursor = spans[index + 1]!;
       }
+      missing(cursor, end.row + 1);
       found.endColumn(col);
     }
     return found.result();
@@ -217,7 +229,6 @@ export class CellLoads {
     limit = MAX_UNLOADED_RANGES,
   ): UnloadedCells | null {
     if (this.blanks === null || this.complete.has(sheet)) return null;
-    if (this.paged && this.wasm.isFullyLoaded(this.sheets.handleOf(sheet))) return null;
     const unread = cells.filter(({ row, col }) => this.isUnread(sheet, row, col));
     unread.sort((left, right) => left.col - right.col || left.row - right.row);
     const found = new RangeCollector(sheet, limit);
@@ -284,14 +295,25 @@ export class CellLoads {
         return;
       case "setRange": {
         const known = blanks.get(patch.range.sheet);
-        const { start, end } = normalizedRange(patch.range);
-        const columns = column_indices(start.col, end.col + 1);
-        if (!known || (!this.paged && known.covers(start.row, end.row + 1, columns))) return;
-        for (const { rowOffset: row_offset, colOffset: col_offset } of patch.cells) {
-          const row = start.row + row_offset;
-          const col = start.col + col_offset;
-          this.written(known, col, col + 1, row, row + 1);
+        const { start } = normalizedRange(patch.range);
+        if (!known) return;
+        for (const [column, runs] of row_runs(patch.cells)) {
+          const col = start.col + column;
+          for (const rows of runs) {
+            this.written(known, col, col + 1, start.row + rows.start, start.row + rows.end);
+          }
         }
+        return;
+      }
+      case "set":
+      case "setBlock":
+      case "restoreBlock":
+      case "clearRange": {
+        // Clearing writes blank cells that the engine of a paged sheet knows as edits.
+        if (patch.op === "clearRange" && (this.paged || patch.contents === false)) return;
+        this.blanksWritten(
+          patch.op === "set" ? cellRange(patch.addr) : normalizedRange(patch.range),
+        );
         return;
       }
       case "addRows":
@@ -302,14 +324,56 @@ export class CellLoads {
       case "moveColumns":
         this.follow_axis_edit(patch);
         return;
-      default: {
-        if (this.paged && patch.op === "clearRange") return;
-        const range = pivotWrittenRange(patch);
-        const known = range && blanks.get(range.sheet);
-        if (!known) return;
-        const { start, end } = normalizedRange(range);
-        this.written(known, start.col, end.col + 1, start.row, end.row + 1);
-      }
+      case "setRangeStyle":
+      case "setSheetMeta":
+      case "updateTable":
+      case "setNote":
+      case "setColumn":
+      case "setRowMeta":
+      case "addMerge":
+      case "removeMerge":
+      case "removeSheet":
+      case "renameSheet":
+      case "moveSheet":
+      case "setSheetVisibility":
+      case "addTable":
+      case "removeTable":
+      case "setValidationRule":
+      case "removeValidationRule":
+      case "setHyperlink":
+      case "removeHyperlink":
+      case "setProtectedRange":
+      case "removeProtectedRange":
+      case "setNamedRange":
+      case "removeNamedRange":
+      case "setCalculation":
+      case "setExternalLinks":
+      case "setRelationship":
+      case "removeRelationship":
+      case "setMeasure":
+      case "removeMeasure":
+      case "setDateTable":
+      case "removeDateTable":
+      case "setCalculatedColumn":
+      case "removeCalculatedColumn":
+      case "setHierarchy":
+      case "removeHierarchy":
+      case "setQuery":
+      case "removeQuery":
+      case "setChart":
+      case "removeChart":
+      case "setPivot":
+      case "removePivot":
+      case "setSlicer":
+      case "removeSlicer":
+      case "addMedia":
+      case "setPicture":
+      case "removePicture":
+      case "setDashboardItem":
+      case "removeDashboardItem":
+        return;
+      default:
+        patch satisfies never;
     }
   }
 
@@ -421,23 +485,19 @@ export class CellLoads {
       blanks?.get(sheet)?.remove(column_indices(start.col, end.col + 1), start.row, end.row + 1);
     }
   }
+}
 
-  private for_each_blank_run(
-    sheet: SheetId,
-    col: number,
-    start: number,
-    end: number,
-    visit: (start: number, end: number) => void,
-  ): void {
-    const handle = this.sheets.handleOf(sheet);
-    let run_start = start;
-    for (let row = start; row < end; row++) {
-      if (this.wasm.cellState(handle, row, col) === CELL_STATE_LOADED_EMPTY) continue;
-      if (row > run_start) visit(run_start, row);
-      run_start = row + 1;
-    }
-    if (run_start < end) visit(run_start, end);
+/** The rows of `cells` in runs, by column; cells come row by row. */
+function row_runs(cells: readonly SnapshotCell[]): Map<number, RowBand[]> {
+  const columns = new Map<number, RowBand[]>();
+  for (const { rowOffset: row, colOffset: col } of cells) {
+    let runs = columns.get(col);
+    if (!runs) columns.set(col, (runs = []));
+    const last = runs.at(-1);
+    if (last?.end === row) last.end = row + 1;
+    else runs.push({ start: row, end: row + 1 });
   }
+  return columns;
 }
 
 function column_indices(start: number, end: number): number[] {

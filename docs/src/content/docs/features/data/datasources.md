@@ -132,7 +132,7 @@ async function applyOnceLoaded(
 ```
 
 - Rows, columns and sheets that the user adds are blank and can be edited at once.
-- Deleting a sheet with cells that are still loading is allowed. As in Excel, it cannot be undone, and it clears the undo history.
+- Deleting a sheet with cells that are still loading is allowed. As in Excel, it cannot be undone, and it clears the undo history. Delete in the sheet tab menu says so and asks first; `grid.removeSheet` does not ask.
 - `store.applyTransaction` has no undo, so it still writes values into cells that are not loaded. For such a cell, `oldValue` of the change is `null`.
 
 ## Cells that visible formulas read
