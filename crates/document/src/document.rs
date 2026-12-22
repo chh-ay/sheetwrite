@@ -1,9 +1,9 @@
 use crate::change::SheetId;
 use crate::moved_cells::{AfterMove, MoveRefusal, MovedCells};
+use crate::object::change::{ObjectChanges, ObjectKey};
+use crate::object::id::ObjectScope;
+use crate::object::refusal::ObjectRefusal;
 use crate::object::DocumentObject;
-use crate::object_change::{ObjectChanges, ObjectKey};
-use crate::object_id::ObjectScope;
-use crate::object_refusal::ObjectRefusal;
 use crate::objects::Objects;
 use crate::rules;
 

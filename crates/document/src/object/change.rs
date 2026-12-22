@@ -1,8 +1,8 @@
 use std::collections::BTreeMap;
 
 use crate::change::SheetId;
+use crate::object::id::{ObjectId, ObjectScope};
 use crate::object::{DocumentObject, ObjectType};
-use crate::object_id::{ObjectId, ObjectScope};
 use crate::record::{Fields, Input, ObjectWriter, Record};
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]

@@ -1,7 +1,7 @@
 use sheetwrite_base::{Area, CellPos};
 
 use crate::moved_cells::{AfterMove, FollowsCells, MovedCells};
-use crate::object_id::{ObjectId, ObjectScope};
+use crate::object::id::{ObjectId, ObjectScope};
 use crate::record::{record, write_string, Input, Record};
 use crate::text_rules::is_within;
 

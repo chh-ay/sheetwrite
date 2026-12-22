@@ -1,9 +1,9 @@
 use std::collections::BTreeMap;
 
 use crate::note::Note;
+use crate::object::change::{ObjectChanges, ObjectKey};
+use crate::object::refusal::ObjectRefusal;
 use crate::object::{DocumentObject, ObjectType};
-use crate::object_change::{ObjectChanges, ObjectKey};
-use crate::object_refusal::ObjectRefusal;
 use crate::objects::Objects;
 
 /// A cell has one note at most.

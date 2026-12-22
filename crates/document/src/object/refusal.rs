@@ -1,4 +1,4 @@
-use crate::object_change::ObjectKey;
+use crate::object::change::ObjectKey;
 
 /// Why a change isn't made. Each names the object that is in the way.
 #[derive(Clone, Debug, PartialEq, Eq)]

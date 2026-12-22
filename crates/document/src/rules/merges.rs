@@ -3,10 +3,10 @@ use std::collections::BTreeMap;
 use sheetwrite_base::Area;
 
 use crate::merge::Merge;
+use crate::object::change::{ObjectChanges, ObjectKey};
+use crate::object::id::ObjectScope;
+use crate::object::refusal::ObjectRefusal;
 use crate::object::{DocumentObject, ObjectType};
-use crate::object_change::{ObjectChanges, ObjectKey};
-use crate::object_id::ObjectScope;
-use crate::object_refusal::ObjectRefusal;
 use crate::objects::Objects;
 
 /// Merges don't overlap.

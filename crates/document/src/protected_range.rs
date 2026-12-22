@@ -1,6 +1,6 @@
 use crate::areas::Areas;
 use crate::moved_cells::{AfterMove, FollowsCells, MovedCells};
-use crate::object_id::{ObjectId, ObjectScope};
+use crate::object::id::{ObjectId, ObjectScope};
 use crate::record::record;
 use crate::short_text::ShortText;
 

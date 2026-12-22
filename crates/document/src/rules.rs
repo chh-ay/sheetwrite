@@ -4,8 +4,8 @@
 mod merges;
 mod notes;
 
-use crate::object_change::ObjectChanges;
-use crate::object_refusal::ObjectRefusal;
+use crate::object::change::ObjectChanges;
+use crate::object::refusal::ObjectRefusal;
 use crate::objects::Objects;
 
 /// `previous` holds the changed objects as they were before.

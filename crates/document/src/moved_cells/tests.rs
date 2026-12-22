@@ -11,8 +11,8 @@ use crate::link::{Link, LinkTarget};
 use crate::merge::{Merge, MergeArea};
 use crate::moved_cells::FollowsCells;
 use crate::note::{Note, NoteText};
+use crate::object::id::{ObjectId, ObjectScope};
 use crate::object::DocumentObject;
-use crate::object_id::{ObjectId, ObjectScope};
 use crate::protected_range::ProtectedRange;
 use crate::short_text::ShortText;
 

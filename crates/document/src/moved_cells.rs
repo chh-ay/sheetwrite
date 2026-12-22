@@ -2,7 +2,7 @@ use sheetwrite_base::{Area, Carried, Cut, CutAway, LineShift, PartShift, Shift};
 
 use crate::areas::Areas;
 use crate::change::{SheetArea, SheetId};
-use crate::object_id::ObjectScope;
+use crate::object::id::ObjectScope;
 
 /// What moving cells makes of an object. An object that is on no cells and
 /// points to none stays as it is.

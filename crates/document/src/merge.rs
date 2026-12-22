@@ -1,7 +1,7 @@
 use sheetwrite_base::{Area, CellPos};
 
 use crate::moved_cells::{AfterMove, FollowsCells, MovedCells};
-use crate::object_id::{ObjectId, ObjectScope};
+use crate::object::id::{ObjectId, ObjectScope};
 use crate::record::{record, Input, Record};
 
 /// More than one cell: Excel drops a merge that is down to a single one.
