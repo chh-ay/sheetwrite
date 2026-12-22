@@ -1,4 +1,4 @@
-use sheetwrite_base::{Area, Axis, CellPos, Col, Cut, LineShift, Lines, Row, Shift};
+use sheetwrite_base::{Area, Axis, CellPos, Col, Cut, LineMove, LineShift, Lines, Row, Shift};
 
 use super::{Sparkline, SparklineGroup, Sparklines};
 use crate::cell_reference::{CellReference, ReferencedAreas};
@@ -106,6 +106,35 @@ fn rows_inserted_inside_a_group_fill_it_down_as_in_excel() {
         let inserted = LineShift::Insert(rows(first, last));
         assert_eq!(after(&mixed, "group", inserted), expected, "{first}:{last}");
     }
+}
+
+/// Recorded in Excel 16 with Insert Cut Cells. Rows inserted that way get none.
+#[test]
+fn sparklines_follow_moved_rows_as_in_excel() {
+    let on_own_sheet = |row: u32| Sparkline {
+        source: CellReference::Areas(
+            ReferencedAreas::new(vec![Some(SheetArea {
+                sheet_id: SheetId::new("group").unwrap(),
+                area: Area::new(cell(row, 3), cell(row, 5)),
+            })])
+            .unwrap(),
+        ),
+        ..sparkline(row, row)
+    };
+    let group = group((5..=14).map(on_own_sheet).collect());
+    let moved = |first: u32, last: u32, to: u32| {
+        let moved = LineMove::new(rows(first, last), to - 1).unwrap();
+        after(&group, "group", LineShift::Move(moved))
+    };
+
+    assert_eq!(
+        moved(7, 8, 28),
+        "5:5 6:6 7:7 8:8 9:9 10:10 11:11 12:12 28:28 29:29"
+    );
+    assert_eq!(
+        moved(30, 31, 8),
+        "5:5 6:6 7:7 10:10 11:11 12:12 13:13 14:14 15:15 16:16"
+    );
 }
 
 #[test]

@@ -122,6 +122,8 @@ export interface DashboardItemExport {
   readonly headerRows?: number;
   /** For a pivot's output: the columns at the left that hold row labels. */
   readonly labelCols?: number;
+  /** For a pivot's output: the columns below its report filter rows, which can be wider. */
+  readonly reportCols?: number;
   /** A chart item's resolved view; the export writes it as a chart with literal data. */
   readonly chart?: ChartView;
 }

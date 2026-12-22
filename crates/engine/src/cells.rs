@@ -375,6 +375,21 @@ impl CellStorage {
         }
     }
 
+    /// Replaces each style id with the one `styles` has at its place; an id
+    /// past the list stays.
+    pub(crate) fn remap_styles(&mut self, styles: &[u32]) {
+        let remap = |style: &mut u32| {
+            if let Some(&id) = styles.get(*style as usize) {
+                *style = id;
+            }
+        };
+
+        self.style.iter_mut().for_each(remap);
+        if let Some(paged) = &mut self.paged {
+            paged.visit_styles_mut(remap);
+        }
+    }
+
     /// A dense sheet, or an error when the grid passes [`MAX_DENSE_CELLS`].
     /// Whether a sheet goes dense or local is the store's choice, against its
     /// workbook-wide limits.
@@ -420,6 +435,18 @@ impl CellStorage {
             paged: Some(Box::new(PagedStorage::new_local(LOCAL_PAGE_CHUNK_ROWS)?)),
             dense_calculated_cells: 0,
         })
+    }
+
+    /// Gives a local sheet more rows and columns. Pages are found by row and
+    /// column, so the cells it holds stay where they are.
+    pub(crate) fn grow_local(&mut self, n_cols: usize, row_count: usize) {
+        self.changed();
+        debug_assert!(
+            self.is_local_paged(),
+            "a dense sheet's cells move with its size"
+        );
+        self.n_cols = self.n_cols.max(n_cols);
+        self.row_count = self.row_count.max(row_count);
     }
 
     pub(crate) fn new_paged(shape: PagedShape) -> Result<Self, String> {
@@ -652,7 +679,7 @@ impl CellStorage {
     pub(crate) fn calculated_error_at(&self, index: usize) -> Option<FormulaError> {
         let (kind, payload) = self.calculated_cell_at(index)?;
         (kind == KIND_ERROR)
-            .then(|| FormulaError::from_stored(payload))
+            .then(|| FormulaError::from_calculated(payload))
             .flatten()
     }
 
@@ -732,9 +759,13 @@ impl CellStorage {
     }
 
     pub(crate) fn can_dirty_rect(&self, r0: usize, c0: usize, rows: usize, columns: usize) -> bool {
+        DirtyRect::of_block(r0, c0, rows, columns).is_none_or(|rect| self.can_dirty_rects(&[rect]))
+    }
+
+    pub(crate) fn can_dirty_rects(&self, overlapping: &[DirtyRect]) -> bool {
         self.paged
             .as_ref()
-            .is_none_or(|paged| paged.can_dirty_rect(r0, c0, rows, columns))
+            .is_none_or(|paged| paged.can_dirty_rects(overlapping))
     }
 
     /// Reserves the dirty overlay for every cell of `rect` under `revision`.

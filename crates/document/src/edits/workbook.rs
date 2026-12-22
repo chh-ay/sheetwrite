@@ -1,0 +1,135 @@
+use std::borrow::Cow;
+
+use sheetwrite_base::{Area, CellPos, Col, Row};
+
+use crate::cell_block::{BlockSize, CellBlock};
+use crate::ids::{ObjectId, SheetId};
+use crate::protected_range::ProtectedRange;
+use crate::sheet_area::SheetArea;
+
+/// One step of a planned list of edits. They go in order: a later one may write
+/// a cell again.
+#[derive(Clone, Debug)]
+pub enum CellStep {
+    /// The block has the size of the area.
+    Write {
+        area: SheetArea,
+        block: Box<CellBlock>,
+    },
+    /// Empties the cells and keeps their styles.
+    Clear(SheetArea),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EditedSheet {
+    pub sheet_id: SheetId,
+    /// As its tab shows it.
+    pub name: String,
+    pub size: BlockSize,
+}
+
+/// Calculated cells that an edit can't change one by one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CalculatedCells {
+    Pivot {
+        id: ObjectId,
+        area: Area,
+    },
+    /// What a formula spills into these cells, its own cell included.
+    Spill {
+        area: Area,
+    },
+}
+
+/// What the store can't take in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoRoom {
+    /// A sheet that loads from a data source keeps this many changed cells
+    /// until they are saved.
+    UnsavedCells {
+        count_max: usize,
+    },
+    /// The workbook holds as many formulas as it can.
+    Formulas,
+    Memory,
+}
+
+/// What planning asks of a workbook. It changes nothing.
+pub trait EditedWorkbook {
+    fn local_revision(&self) -> u32;
+
+    /// By the name as someone typed it, in capital or small letters.
+    fn sheet(&self, typed_name: &str) -> Option<EditedSheet>;
+
+    fn protected_ranges(&self, sheet_id: &SheetId) -> Vec<&ProtectedRange>;
+
+    /// Cells of the areas that writing to them, or clearing them, may not change.
+    /// All areas of a clear come together: with its formula, a spill can go.
+    fn fixed_cells(
+        &self,
+        sheet_id: &SheetId,
+        areas: &[Area],
+        is_clear: bool,
+    ) -> Option<CalculatedCells>;
+
+    /// The first cells of the area that aren't loaded from the data source.
+    fn cells_not_loaded(&self, area: &SheetArea) -> Option<Area>;
+
+    /// Whether the cells hold exactly this. A cell that isn't loaded holds
+    /// nothing we know, so the answer is `false`.
+    fn holds(&self, area: &SheetArea, block: &CellBlock) -> bool;
+
+    /// As [`Self::holds`], for blank cells.
+    fn is_blank(&self, area: &SheetArea) -> bool;
+
+    /// The formula in cell `at` that says what `text` says in `written_at`.
+    ///
+    /// # Errors
+    ///
+    /// What is wrong with a formula that can't be read, as a sentence.
+    fn formula_at<'t>(
+        &self,
+        sheet_id: &SheetId,
+        text: &'t str,
+        written_at: CellPos,
+        at: CellPos,
+    ) -> Result<Cow<'t, str>, String>;
+
+    /// Asked once for all steps, because together they can need more room than
+    /// there is.
+    ///
+    /// # Errors
+    ///
+    /// What there is no room for.
+    fn check_room(&self, steps: &[CellStep]) -> Result<(), NoRoom>;
+}
+
+pub trait EditableWorkbook: EditedWorkbook {
+    /// Makes all steps, as one entry in the undo list and one new revision.
+    ///
+    /// # Errors
+    ///
+    /// Memory can end although there was room. Then nothing has changed.
+    fn apply(&mut self, steps: Vec<CellStep>) -> Result<(), NoRoom>;
+}
+
+impl CellStep {
+    #[must_use]
+    pub const fn area(&self) -> &SheetArea {
+        match self {
+            Self::Write { area, .. } | Self::Clear(area) => area,
+        }
+    }
+}
+
+/// `None` when it goes past Excel's last row or column.
+pub(super) fn area_of_block(first: CellPos, size: BlockSize) -> Option<Area> {
+    let last_row = first.row.index().checked_add(size.rows.get() - 1)?;
+    let last_column = first.col.index().checked_add(size.columns.get() - 1)?;
+    let last = CellPos {
+        row: Row::new(last_row)?,
+        col: Col::new(last_column)?,
+    };
+
+    Some(Area::new(first, last))
+}

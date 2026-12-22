@@ -216,7 +216,8 @@
   background-color: var(--sheetwrite-color-danger-pressed);
 }
 
-/* On a touch screen a dialog's buttons paint a lighter box than the
+/* On a touch screen a dialog's buttons, and Function Arguments' OK and
+   Cancel, paint a lighter box than the
    pointer's target, as Excel's phone dialogs and Fluent's touch controls
    do. The box is the target less a slack on each side (36 px of 44), and
    its radius follows from that height. A transparent ::before spans the
@@ -227,7 +228,8 @@
    pressed and checked buttons keep theirs. A button with a chevron is a
    picker, such as a colour, and keeps the look of the lists beside it. */
 @media (pointer: coarse) {
-  .sheetwrite-modal .sheetwrite-button:not(:has(> .sheetwrite-chevron)) {
+  :is(.sheetwrite-modal, .sheetwrite-arguments-foot)
+    .sheetwrite-button:not(:has(> .sheetwrite-chevron)) {
     --sheetwrite-touch-hit: var(--sheetwrite-target);
     --sheetwrite-size-control: calc(
       var(--sheetwrite-touch-hit) - 2 * var(--sheetwrite-touch-slack)
@@ -243,7 +245,8 @@
     position: relative;
   }
 
-  .sheetwrite-modal .sheetwrite-button:not(:has(> .sheetwrite-chevron))::before {
+  :is(.sheetwrite-modal, .sheetwrite-arguments-foot)
+    .sheetwrite-button:not(:has(> .sheetwrite-chevron))::before {
     content: "";
     position: absolute;
     inset: min(0px, (100% - var(--sheetwrite-touch-hit)) / 2);
@@ -251,11 +254,11 @@
 
   /* A field inside a button's label (More Colors…'s colour box) is painted
      after the ::before, so a tap on it reaches the field itself. */
-  .sheetwrite-modal .sheetwrite-button > input {
+  :is(.sheetwrite-modal, .sheetwrite-arguments-foot) .sheetwrite-button > input {
     position: relative;
   }
 
-  .sheetwrite-modal
+  :is(.sheetwrite-modal, .sheetwrite-arguments-foot)
     .sheetwrite-button:not(
       [data-variant],
       [aria-pressed="true"],
@@ -267,7 +270,7 @@
     box-shadow: none;
   }
 
-  .sheetwrite-modal
+  :is(.sheetwrite-modal, .sheetwrite-arguments-foot)
     .sheetwrite-button:not(
       [data-variant],
       [aria-pressed="true"],
@@ -1496,7 +1499,7 @@ tr.sheetwrite-row > th {
 .sheetwrite-input:focus-visible,
 .sheetwrite-textarea:focus-visible,
 .sheetwrite-select:focus-visible,
-.sheetwrite-field:focus-within {
+.sheetwrite-field:focus-within:where(:not(:has(> [role="separator"]:focus))) {
   border-color: var(--sheetwrite-focus-color);
   outline: var(--sheetwrite-hairline) solid var(--sheetwrite-focus-color);
   outline-offset: 0;

@@ -3,6 +3,7 @@ import {
   getEngine,
   hasCause,
   isEngineLoaded,
+  waitForEngineHolders,
   isEngineTrap,
   loadEngineFamilies,
   prepareEngineInstance,
@@ -71,6 +72,8 @@ async function release(): Promise<EngineMemoryReleaseReport> {
 
   for (;;) {
     const waits: Promise<void>[] = [];
+    const holders = waitForEngineHolders();
+    if (holders) waits.push(holders);
 
     for (const engine of liveStoreEngines(engineGeneration())) {
       const wait = engine.waitForPageLoads();

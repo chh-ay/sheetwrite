@@ -72,7 +72,7 @@ use crate::sheet_area::SheetArea;
 use crate::sheet_cell::SheetCell;
 use crate::tabs::Tabs;
 
-const AXIS_FIELD_COUNT_MAX: usize = 256;
+pub(crate) const AXIS_FIELD_COUNT_MAX: usize = 256;
 
 checked_text! {
     /// Any text: the name of a column can hold a line break.
@@ -118,7 +118,10 @@ impl FollowsCells for Pivot {
     fn without_missing_sheets(&self, tabs: &Tabs) -> WithoutMissingSheets<Self> {
         let own_sheet_id = &self.start_cell.sheet_id;
         if tabs.tab(own_sheet_id).is_none() {
-            return WithoutMissingSheets::OnMissingSheet(own_sheet_id.clone());
+            return WithoutMissingSheets::OnMissingSheet {
+                sheet_id: own_sheet_id.clone(),
+                left: None,
+            };
         }
 
         match &self.source {

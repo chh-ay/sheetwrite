@@ -167,6 +167,11 @@ a script nobody will run.
   one to `engine-compare/approved/`, one JSON file with the reason and Excel's
   result. A change to the engine's exports updates `engine-compare/driver.ts`
   with it: a build inside a checkout is driven by that checkout's own driver.
+- **`core-edits.ts` checks core's own undo, redo and reload** on the same
+  generated edits, through the real document of a built `@sheetwrite/core`, and
+  with `--peer` while another person edits. `export-calls.ts` calls every export
+  of a built engine with generated arguments. Each writes one line per case or
+  call, so two builds are compared by their files.
 - **`excel-score.ts` counts how often a build agrees with recorded Excel
   results**, function by function. With two builds it lists the rows that got
   better and worse. The recordings aren't in the repository. Each JSON file has

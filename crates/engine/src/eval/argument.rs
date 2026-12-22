@@ -2,7 +2,7 @@
 //! value, not on how it is written: `INDEX(A1:B4,0,1)`, `IF(TRUE,A1:A4)` and a
 //! LAMBDA parameter bound to a range are, `+A1:A4` and `IFERROR(A1:A4,0)` aren't.
 
-use crate::calc::{Ast, Func};
+use crate::calc::{Ast, Func, LAMBDA_CALL};
 use crate::store::names::NameScope;
 use crate::store::CellStore;
 use crate::types::{CellRange, FormulaError, FormulaResult, Value, FORMULA_RECURSION_LIMIT};
@@ -11,8 +11,8 @@ use super::areas::intersected_cell;
 use super::array::ast_produces_array;
 use super::matrix::{intersection_range, range_from_ast, EvalMatrix};
 use super::place::current_formula_origin;
-use super::reference::{is_runtime_reference, range_ast};
-use super::{expand_let_ast, EvalAt, EvalPass, ExpandedLet};
+use super::reference::{is_runtime_reference, range_ast, reference_ast};
+use super::{EvalAt, EvalPass};
 
 pub(super) enum Reference {
     Range(CellRange),
@@ -71,9 +71,9 @@ impl Argument {
         }
     }
 
-    fn into_node(self) -> Ast {
+    pub(super) fn into_node(self) -> Ast {
         match self {
-            Self::Reference(Reference::Range(range)) => range_ast(range),
+            Self::Reference(Reference::Range(range)) => reference_ast(range),
             Self::Reference(Reference::Union(areas)) => {
                 Ast::call(Func::Union, areas.into_iter().map(range_ast).collect())
             }
@@ -139,7 +139,7 @@ fn can_be_reference(ast: &Ast, names: NameScope<'_>) -> bool {
         }
 
         Ast::LetSlot { expression, .. } => can_be_reference(expression, names),
-        Ast::UnknownFunc(call) => call.name == super::analysis::lambda::CALL,
+        Ast::UnknownFunc(call) => call.name == LAMBDA_CALL,
         Ast::Func(func, arguments, _) => {
             if let Some(source) = source_argument(*func) {
                 return arguments
@@ -210,6 +210,9 @@ impl CellStore {
             Ast::InvalidRef | Ast::SheetCell(_) | Ast::SheetRange(_) => {
                 Argument::error(FormulaError::Ref)
             }
+
+            // Its table has no such rows; `range_from_ast` found the others.
+            Ast::Structured(reference) => Argument::range(reference.cells()),
 
             Ast::LetSlot { expression, .. } => self.eval_argument(expression, at.deeper(), pass),
             Ast::DefinedName(id, _) => {
@@ -290,21 +293,19 @@ impl CellStore {
                 [operand] => self.eval_argument(operand, at.deeper(), pass).intersected(),
                 _ => Argument::error(FormulaError::Value),
             },
-            Func::Let => match expand_let_ast(arguments) {
-                Ok(ExpandedLet { ast, .. })
-                    if !can_be_reference(&ast, self.name_scope(at.sheet)) =>
-                {
-                    self.eval_computed(node, at, pass)
-                }
+            Func::Let => {
+                let returned =
+                    self.with_expanded_let(arguments, at.deeper(), pass, |tree, tree_pass| {
+                        can_be_reference(&tree, self.name_scope(at.sheet))
+                            .then(|| self.eval_argument(&tree, at.deeper(), tree_pass))
+                    });
 
-                Ok(ExpandedLet { ast, slots }) => {
-                    let enclosing = pass.results.let_frame_mut().open_expanded(slots);
-                    let evaluated = self.eval_argument(&ast, at.deeper(), pass);
-                    pass.results.let_frame_mut().close_expanded(enclosing);
-                    evaluated
+                match returned {
+                    Ok(Some(evaluated)) => evaluated,
+                    Ok(None) => self.eval_computed(node, at, pass),
+                    Err(error) => Argument::error(error),
                 }
-                Err(error) => Argument::error(error),
-            },
+            }
             branching => match self.returned_argument(branching, arguments, at, pass) {
                 // As in Excel, an empty branch gives 0.
                 Some(Ok(Ast::Missing)) => Argument::Value(Value::Number(0.0)),

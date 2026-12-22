@@ -141,8 +141,13 @@ pub enum AfterMove<T> {
 pub(crate) enum WithoutMissingSheets<T> {
     Same,
     Changed(T),
-    /// The object belongs to the workbook, but its own place is on this sheet.
-    OnMissingSheet(SheetId),
+    /// The object belongs to the workbook, but its own place is on a missing
+    /// sheet, so it can't be put there.
+    OnMissingSheet {
+        sheet_id: SheetId,
+        /// What stays when that sheet is removed.
+        left: Option<T>,
+    },
 }
 
 impl<T> WithoutMissingSheets<T> {
@@ -150,7 +155,10 @@ impl<T> WithoutMissingSheets<T> {
         match self {
             Self::Same => WithoutMissingSheets::Same,
             Self::Changed(object) => WithoutMissingSheets::Changed(change(object)),
-            Self::OnMissingSheet(sheet_id) => WithoutMissingSheets::OnMissingSheet(sheet_id),
+            Self::OnMissingSheet { sheet_id, left } => WithoutMissingSheets::OnMissingSheet {
+                sheet_id,
+                left: left.map(change),
+            },
         }
     }
 }

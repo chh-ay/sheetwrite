@@ -2128,7 +2128,7 @@ function location_attributes(
   const top = pivot.anchor.row + above;
   const { saved, output } = placement;
   const body_rows = output ? output.cells.length - above : 0;
-  const body_cols = output ? Math.max(0, ...output.cells.map((row) => row.length)) : 0;
+  const body_cols = output?.reportCols ?? 0;
   if (
     output?.headerRows !== undefined &&
     output.labelCols !== undefined &&

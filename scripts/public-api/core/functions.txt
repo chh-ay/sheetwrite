@@ -24,10 +24,12 @@ interface FormulaArgumentChoice
 interface FormulaArgumentMetadata
   export interface FormulaArgumentMetadata {
     readonly name: string;
+    readonly description?: string;
     readonly types: readonly string[];
     readonly optional?: boolean;
     readonly repeating?: boolean;
     readonly paired?: boolean;
+    readonly pairDescription?: string;
     readonly refusesValues?: true
       | "first";
     readonly choices?: readonly FormulaArgumentChoice[];
@@ -123,6 +125,7 @@ interface FormulaFunctionMetadata
   export interface FormulaFunctionMetadata {
     readonly name: string;
     readonly description: string;
+    readonly category?: string;
     readonly arguments: readonly FormulaArgumentMetadata[];
     readonly returnKind: string;
     readonly examples?: readonly string[];

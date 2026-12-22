@@ -8,6 +8,7 @@ import { DEFAULT_COL_WIDTH } from "./blank-lines.js";
 import { h } from "./dom.js";
 import { adaptiveRowHeaderWidth, DEFAULT_THEME } from "./grid.js";
 import { ribbonIsCompact } from "./ribbon/ribbon-metrics.js";
+import { isStore } from "./store/engine-registry.js";
 import { resolveActiveSheet } from "./store/ranges.js";
 import type { GridOptions } from "./types/grid.js";
 
@@ -64,7 +65,11 @@ export function gridSkeletonStyle(
   options: GridSkeletonOptions = {},
   width = Number.POSITIVE_INFINITY,
 ): Record<string, string> {
-  const { workbook, config } = options;
+  const { config } = options;
+  const workbook =
+    options.workbook && isStore(options.workbook)
+      ? options.workbook.getWorkbook()
+      : options.workbook;
   const theme = { ...DEFAULT_THEME, ...options.theme };
   const sheet = workbook
     ? workbook.sheets.find(

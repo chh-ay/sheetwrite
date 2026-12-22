@@ -52,11 +52,6 @@ export class FormulaAssist {
     if (this.field?.value.startsWith("=") === true) void this.load();
   }
 
-  /** List every function at the caret of the attached field, before a name is typed. */
-  listFunctions(): void {
-    void this.load().then((help) => help.listFunctions());
-  }
-
   /** Keys for the open function list; false while the help is not loaded. */
   handleKeyDown(event: KeyboardEvent): boolean {
     return this.help?.handleKeyDown(event) ?? false;
