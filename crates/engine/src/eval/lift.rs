@@ -13,6 +13,7 @@ use crate::types::{FormulaError, FormulaResult, Value};
 use super::analysis::lambda::{call_produces_array, parameter_reference};
 use super::array::{ast_produces_array, call_shape, xlookup_returns_array, Shapes};
 use super::branches::branches_are_lifted;
+use super::lookup::integer_arg;
 use super::matrix::{add_text_bytes, range_from_ast, EvalMatrix};
 use super::operators::Operand;
 use super::reference::is_runtime_reference;
@@ -178,6 +179,32 @@ fn element_args(
         .collect()
 }
 
+/// The argument of `VLOOKUP` and `HLOOKUP` that numbers the columns or rows
+/// to return.
+const TABLE_NUMBERS: usize = 2;
+
+/// The arguments of `VLOOKUP` and `HLOOKUP` besides the numbers that take one
+/// value: the key, and whether the table is sorted. When one of them is an
+/// array, only the first of the numbers counts.
+const TABLE_KEYS: [usize; 2] = [0, 3];
+
+const fn is_table_lookup(func: Func) -> bool {
+    matches!(func, Func::VLookup | Func::HLookup)
+}
+
+/// The first of several column or row numbers. One that is no number names a
+/// column past every table, so a found key gives `#REF!` and a missing one
+/// `#N/A`.
+fn first_table_number(numbers: &EvalMatrix) -> Value {
+    let past_every_table = Value::Number(f64::from(i32::MAX));
+    numbers
+        .values
+        .first()
+        .filter(|number| integer_arg(number).is_ok())
+        .cloned()
+        .unwrap_or(past_every_table)
+}
+
 #[derive(Clone, Copy)]
 struct LiftedCall<'a> {
     func: Func,
@@ -241,9 +268,22 @@ impl CellStore {
     ) -> FormulaResult<Option<ArrayShape>> {
         let value_args = value_args(func);
         let at = EvalAt::new(formula_sheet, 0);
+        let mut skipped = None;
+        if is_table_lookup(func) {
+            for index in TABLE_KEYS {
+                let Some(argument) = arguments.get(index) else {
+                    continue;
+                };
+                let shape = self.operand_shape(argument, false, at, pass)?;
+                if self.is_array_operand(argument, (shape.rows, shape.columns), at, pass) {
+                    skipped = Some(TABLE_NUMBERS);
+                }
+            }
+        }
+
         let (mut rows, mut columns) = (1, 1);
         for (index, argument) in arguments.iter().enumerate() {
-            if value_args.takes(index) {
+            if value_args.takes(index) && skipped != Some(index) {
                 let shape =
                     self.operand_shape(argument, value_args.refuses_range(index), at, pass)?;
                 rows = rows.max(shape.rows);
@@ -284,6 +324,49 @@ impl CellStore {
         }
 
         Ok(shape)
+    }
+
+    /// Whether an argument of that shape makes its call run once per element.
+    fn is_array_operand(
+        &self,
+        argument: &Ast,
+        shape: (usize, usize),
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> bool {
+        shape != (1, 1) || !self.gives_one_value(argument, at, pass)
+    }
+
+    /// Settles the column or row numbers of `VLOOKUP` and `HLOOKUP` when they
+    /// are an array: with one key, the whole call's result; with several, the
+    /// first number stands for them all.
+    fn eval_table_numbers(
+        &self,
+        call: LiftedCall<'_>,
+        operands: &mut [Option<Operand>],
+        pass: &mut EvalPass<'_>,
+    ) -> Option<Result<EvalMatrix, FormulaError>> {
+        let at = EvalAt::new(call.sheet, call.depth);
+        let has_several_keys = TABLE_KEYS.into_iter().any(|index| {
+            operands.get(index).is_some_and(|key| {
+                key.as_ref().is_some_and(|operand| {
+                    matches!(operand, Operand::Array(_))
+                        && self.is_array_operand(&call.args[index], operand.shape(), at, pass)
+                })
+            })
+        });
+        let Some(Some(Operand::Array(numbers))) = operands.get(TABLE_NUMBERS) else {
+            return None;
+        };
+
+        if has_several_keys {
+            let first = first_table_number(numbers);
+            operands[TABLE_NUMBERS] = Some(Operand::Scalar(first));
+            return None;
+        }
+
+        let element = element_args(call.args, operands, 0, 0);
+        Some(self.lookup_numbers(call.func, &element, numbers, at, pass))
     }
 
     /// One argument that takes one value, evaluated once for every element:
@@ -328,22 +411,32 @@ impl CellStore {
         let value_args = value_args(func);
         let at = EvalAt::new(sheet, depth);
         let mut operands = Vec::with_capacity(arguments.len());
-        let (mut rows, mut columns, mut operand_bytes) = (1, 1, 0_usize);
+        let mut operand_bytes = 0_usize;
         for (index, argument) in arguments.iter().enumerate() {
             let lifted = value_args.takes(index) && !matches!(argument, Ast::Missing);
             let operand = lifted
                 .then(|| self.lifted_operand(argument, value_args.refuses_range(index), at, pass))
                 .transpose()?;
             if let Some(evaluated) = &operand {
-                let (operand_rows, operand_cols) = evaluated.shape();
-                rows = rows.max(operand_rows);
-                columns = columns.max(operand_cols);
                 operand_bytes = operand_bytes
                     .checked_add(evaluated.bytes())
                     .ok_or(FormulaError::Num)?;
             }
             operands.push(operand);
         }
+
+        if is_table_lookup(func) {
+            if let Some(result) = self.eval_table_numbers(call, &mut operands, pass) {
+                return result;
+            }
+        }
+
+        let (rows, columns) = operands.iter().flatten().map(Operand::shape).fold(
+            (1, 1),
+            |(rows, columns), (operand_rows, operand_columns)| {
+                (rows.max(operand_rows), columns.max(operand_columns))
+            },
+        );
         if (rows, columns) == (1, 1)
             && arguments.iter().zip(&operands).all(|(argument, operand)| {
                 !matches!(operand, Some(Operand::Array(_)))
@@ -395,7 +488,12 @@ impl CellStore {
     /// Whether one element of `argument` is one value to Excel. A one-cell
     /// reference is, and so is what a function or an operator makes of it; a
     /// one-element array such as `{1}` is an array.
-    fn gives_one_value(&self, argument: &Ast, at: EvalAt, pass: &mut EvalPass<'_>) -> bool {
+    pub(super) fn gives_one_value(
+        &self,
+        argument: &Ast,
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> bool {
         let shapes = pass.shapes(self.name_scope(at.sheet));
         if at.depth > FORMULA_RECURSION_LIMIT || !ast_produces_array(argument, shapes) {
             return true;
@@ -451,7 +549,7 @@ impl CellStore {
         clippy::wildcard_enum_match_arm,
         reason = "every other node and function gives an array or a value"
     )]
-    fn gives_reference(&self, ast: &Ast, at: EvalAt, pass: &mut EvalPass<'_>) -> bool {
+    pub(super) fn gives_reference(&self, ast: &Ast, at: EvalAt, pass: &mut EvalPass<'_>) -> bool {
         if range_from_ast(ast, self.name_scope(at.sheet)).is_some() {
             return true;
         }

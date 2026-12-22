@@ -319,3 +319,145 @@ fn xlookup_returns_the_whole_row_or_column() {
         ],
     );
 }
+
+/// Recorded in Excel 16.0.20625.
+#[test]
+fn table_lookups_read_several_columns_after_one_search() {
+    const CELLS: Cells<'_> = &[
+        ("A1", "4"),
+        ("A2", "6"),
+        ("A3", "4"),
+        ("A4", "8"),
+        ("A5", "5"),
+        ("A6", "7"),
+        ("B1", "7"),
+        ("B2", "9"),
+        ("B3", "11"),
+        ("B4", "13"),
+        ("B5", "10"),
+        ("B6", "12"),
+    ];
+    assert_spills_with(
+        CELLS,
+        &[],
+        &[
+            ("=VLOOKUP(4,A1:B6,{1;2},FALSE)", 2, &["4", "", "7", ""]),
+            ("=VLOOKUP(4,A1:B6,{1,2},FALSE)", 2, &["4", "7", "", ""]),
+            ("=VLOOKUP(99,A1:B6,{1;2},FALSE)", 2, &["#N/A", "", "", ""]),
+            ("=VLOOKUP(4,A1:B6,{1;3},FALSE)", 2, &["#REF!", "", "", ""]),
+            ("=VLOOKUP(4,A1:B6,{1;0},FALSE)", 2, &["#VALUE!", "", "", ""]),
+            (
+                "=VLOOKUP(4,A1:B6,{1;#N/A},FALSE)",
+                2,
+                &["#REF!", "", "", ""],
+            ),
+            (
+                "=VLOOKUP({4;99},A1:B6,{1,2},FALSE)",
+                2,
+                &["4", "", "#N/A", ""],
+            ),
+            ("=VLOOKUP({4;6},A1:B6,{1;2},FALSE)", 2, &["4", "", "6", ""]),
+            ("=VLOOKUP({4},A1:B6,{1;2},FALSE)", 2, &["4", "", "", ""]),
+            ("=VLOOKUP(99,A1:B6,0,FALSE)", 2, &["#N/A", "", "", ""]),
+            ("=HLOOKUP(4,A1:B6,{1;7},FALSE)", 2, &["#REF!", "", "", ""]),
+        ],
+    );
+    assert_results_with(
+        CELLS,
+        &[],
+        &[
+            ("=SUM(VLOOKUP({4;8},A1:B6,{1,2},FALSE))", "12"),
+            ("=COUNT(VLOOKUP(4,A1:B6,{1;3},FALSE))", "0"),
+        ],
+    );
+}
+
+/// Recorded in Excel 16.0.20625.
+#[test]
+fn a_computed_value_as_the_lookup_list() {
+    const CELLS: Cells<'_> = &[
+        ("A1", "4"),
+        ("A2", "6"),
+        ("A3", "4"),
+        ("A4", "8"),
+        ("A5", "5"),
+        ("A6", "7"),
+        ("B1", "7"),
+        ("B2", "9"),
+        ("B3", "11"),
+        ("B4", "13"),
+        ("B5", "10"),
+        ("B6", "12"),
+    ];
+    assert_spills_with(
+        CELLS,
+        &[],
+        &[("=HLOOKUP(7,5,{1;2},TRUE)", 2, &["#N/A", "", "", ""])],
+    );
+    assert_results_with(
+        CELLS,
+        &[],
+        &[
+            ("=VLOOKUP(5,A5,1,FALSE)", "5"),
+            ("=VLOOKUP(5,SUM(A5),1,FALSE)", "#N/A"),
+            ("=VLOOKUP(5,\"x\",1,FALSE)", "#VALUE!"),
+            ("=VLOOKUP(5,1/0,1,FALSE)", "#DIV/0!"),
+            ("=MATCH(5,SUM(A5),0)", "#N/A"),
+            ("=XMATCH(5,SUM(A5))", "1"),
+            ("=LOOKUP(5,SUM(A5))", "5"),
+            ("=XLOOKUP(5,SUM(A5),5)", "5"),
+            ("=XLOOKUP(5,\"x\",5)", "#N/A"),
+            ("=LOOKUP(4,)", "#VALUE!"),
+            ("=MATCH(4,)", "#N/A"),
+        ],
+    );
+}
+
+/// Recorded in Excel 16.0.20625.
+#[test]
+fn holidays_are_dates_or_blank() {
+    const CELLS: Cells<'_> = &[
+        ("A1", "45001"),
+        ("A2", "=TRUE"),
+        ("A3", "45003"),
+        ("B1", "45001"),
+        ("B2", "=FALSE"),
+        ("E1", "45001"),
+        ("F1", "45001"),
+        ("F2", "=\"\""),
+    ];
+    assert_results_with(
+        CELLS,
+        &[],
+        &[
+            ("=NETWORKDAYS(45000,45010,A1:A3)", "#VALUE!"),
+            ("=NETWORKDAYS(45000,45010,B1:B2)", "#VALUE!"),
+            ("=NETWORKDAYS(45000,45010,E1:E3)", "7"),
+            ("=NETWORKDAYS(45000,45010,F1:F2)", "#VALUE!"),
+            ("=NETWORKDAYS(45000,45010,\"\")", "#VALUE!"),
+            ("=NETWORKDAYS(45000,45010,{45001;\"45002\"})", "6"),
+            ("=NETWORKDAYS(45000,45010,A1:A3+0)", "7"),
+            ("=NETWORKDAYS.INTL(45000,45010,1,A1:A3)", "#VALUE!"),
+            ("=NETWORKDAYS.INTL(45000,45010,1,B1:B2)", "#VALUE!"),
+            ("=NETWORKDAYS.INTL(45000,45010,1,E1:E3)", "7"),
+            ("=NETWORKDAYS.INTL(45000,45010,1,F1:F2)", "#VALUE!"),
+            ("=NETWORKDAYS.INTL(45000,45010,1,\"\")", "#VALUE!"),
+            ("=NETWORKDAYS.INTL(45000,45010,1,{45001;\"45002\"})", "6"),
+            ("=NETWORKDAYS.INTL(45000,45010,1,A1:A3+0)", "7"),
+            ("=WORKDAY(45000,5,A1:A3)", "#VALUE!"),
+            ("=WORKDAY(45000,5,B1:B2)", "#VALUE!"),
+            ("=WORKDAY(45000,5,E1:E3)", "45008"),
+            ("=WORKDAY(45000,5,F1:F2)", "#VALUE!"),
+            ("=WORKDAY(45000,5,\"\")", "#VALUE!"),
+            ("=WORKDAY(45000,5,{45001;\"45002\"})", "45009"),
+            ("=WORKDAY(45000,5,A1:A3+0)", "45008"),
+            ("=WORKDAY.INTL(45000,5,1,A1:A3)", "#VALUE!"),
+            ("=WORKDAY.INTL(45000,5,1,B1:B2)", "#VALUE!"),
+            ("=WORKDAY.INTL(45000,5,1,E1:E3)", "45008"),
+            ("=WORKDAY.INTL(45000,5,1,F1:F2)", "#VALUE!"),
+            ("=WORKDAY.INTL(45000,5,1,\"\")", "#VALUE!"),
+            ("=WORKDAY.INTL(45000,5,1,{45001;\"45002\"})", "45009"),
+            ("=WORKDAY.INTL(45000,5,1,A1:A3+0)", "45008"),
+        ],
+    );
+}

@@ -1268,6 +1268,19 @@ impl CellStore {
                             }
                             shape
                         }
+                        // An array that fails as a whole is one error to count.
+                        Some(Err(error))
+                            if counts_errors
+                                && !matches!(
+                                    error,
+                                    FormulaError::Loading | FormulaError::Circular
+                                ) =>
+                        {
+                            if let Err(full) = values.push_range(Value::Error(error)) {
+                                break 'collect Err(full);
+                            }
+                            Extent::CELL
+                        }
                         Some(Err(error)) => break 'collect Err(error),
                         None => {
                             let value = self.eval_ast(argument, sheet, pass, depth + 1);
