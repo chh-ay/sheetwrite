@@ -2,6 +2,7 @@
 // No runtime values live here.
 
 import type {
+  ArraySize,
   CellErrorCode,
   CellHyperlink,
   CellScalar,

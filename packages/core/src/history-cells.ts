@@ -10,6 +10,7 @@ import type { CellValue } from "./types/cell.js";
 import type { CellAddress, Range, SheetId } from "./types/coordinates.js";
 import type { DocumentOp, Sheet, SnapshotCell } from "./types/document.js";
 import type { Store } from "./types/store.js";
+import { subtractRanges } from "./validation-transfer.js";
 
 export type InversePart = DocumentOp | HistoryPart;
 
@@ -99,6 +100,17 @@ export class HistoryCells {
         dispose: () => snapshot.dispose(),
       },
     ];
+  }
+
+  /**
+   * The cells of `range` outside `cut`. Where they are no rectangle, they come as one run of cells:
+   * two blocks could each hold a part of one array formula.
+   */
+  outside(range: Range, cut: Range): InversePart[] {
+    const pieces = subtractRanges(range, [cut]);
+    return pieces.length > 1
+      ? this.cells(range.sheet, pieces.flatMap(addresses_of))
+      : pieces.flatMap((piece) => this.range(piece));
   }
 
   listed({ range, cells }: SetRangeOperation): InversePart[] {

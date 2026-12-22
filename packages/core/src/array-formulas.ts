@@ -7,6 +7,9 @@ import type { DocumentOp } from "./types/document.js";
 /** Excel's message when an edit would change some cells of an array and leave others. */
 export const REFUSED_PART_OF_ARRAY = "You can't change part of an array.";
 
+/** Excel's message when an array of several cells and a table would overlap. */
+export const REFUSED_IN_TABLE = "Multi-cell array formulas aren't allowed in tables.";
+
 /** Why a write of an array formula without the rest of its area is refused. */
 export const REFUSED_ARRAY_WITHOUT_AREA =
   "An array formula must be written together with all the cells of its area, and these must be empty.";
@@ -16,6 +19,24 @@ const LAST_COLUMN = EXCEL_COLUMNS - 1;
 
 /** Four corners per area, as the engine lists them: first row, first column, last row, last column. */
 const CORNERS = 4;
+
+/** First row, first column, last row and last column of an area. */
+export type Corners = readonly [top: number, left: number, bottom: number, right: number];
+
+/** The four numbers from `index` on of a list that the engine gave. */
+export function asCorners(list: Uint32Array, index = 0): Corners {
+  return [list[index]!, list[index + 1]!, list[index + 2]!, list[index + 3]!];
+}
+
+export function overlaps(one: Corners, other: Corners): boolean {
+  return (
+    one[0] <= other[2] && other[0] <= one[2] && one[1] <= other[3] && other[1] <= one[3]
+  );
+}
+
+export function holdsSeveral([top, left, bottom, right]: Corners): boolean {
+  return top !== bottom || left !== right;
+}
 
 /** The array formulas of one sheet that were entered with Ctrl+Shift+Enter. */
 export class SheetArrays {
@@ -36,19 +57,12 @@ export class SheetArrays {
     return undefined;
   }
 
-  /** Whether an array of several cells reaches into the area with these corners. */
-  reachesInto([top, left, bottom, right]: readonly number[]): boolean {
+  /** Whether an array of several cells reaches into `area`. */
+  reachesInto(area: Corners): boolean {
     const { corners } = this;
     for (let index = 0; index < corners.length; index += CORNERS) {
-      const first_row = corners[index]!;
-      const first_col = corners[index + 1]!;
-      const last_row = corners[index + 2]!;
-      const last_col = corners[index + 3]!;
-      if (first_row === last_row && first_col === last_col) continue;
-
-      const apart =
-        first_row > bottom! || last_row < top! || first_col > right! || last_col < left!;
-      if (!apart) return true;
+      const array = asCorners(corners, index);
+      if (holdsSeveral(array) && overlaps(array, area)) return true;
     }
 
     return false;
@@ -83,8 +97,10 @@ export interface ArrayEdit {
   readonly sheet: SheetId;
   /** First row, first column, last row and last column of each area, as the engine takes them. */
   readonly corners: readonly number[];
-  /** Whether an array of several cells may not even lie wholly inside: a sort, or a table. */
-  readonly refusesWhole?: true;
+  /** The area, where not even a whole array of several cells may lie in it: a sort, or a table. */
+  readonly whole?: Corners;
+  /** Excel's message, where it is not the usual one. */
+  readonly message?: string;
 }
 
 /**
@@ -97,7 +113,7 @@ export function arrayEdits(operations: readonly DocumentOp[]): ArrayEdit[] {
 
   if (first.op === "set") {
     const corners = operations.flatMap((patch) =>
-      patch.op === "set" ? corners_of({ start: patch.addr, end: patch.addr }) : [],
+      patch.op === "set" ? cornersOf({ start: patch.addr, end: patch.addr }) : [],
     );
     return [{ sheet: first.addr.sheet, corners }];
   }
@@ -113,25 +129,30 @@ function edits_of(patch: DocumentOp): ArrayEdit[] {
       const left = Math.min(start.col, end.col);
       const corners = patch.cells.flatMap(({ rowOffset, colOffset }) => {
         const cell = { row: top + rowOffset, col: left + colOffset };
-        return corners_of({ start: cell, end: cell });
+        return cornersOf({ start: cell, end: cell });
       });
       return [{ sheet, corners }];
     }
 
     case "setBlock":
     case "restoreBlock":
-      return [{ sheet: patch.range.sheet, corners: corners_of(patch.range) }];
+      return [{ sheet: patch.range.sheet, corners: cornersOf(patch.range) }];
 
     case "clearRange":
       return (patch.contents ?? true)
-        ? [{ sheet: patch.range.sheet, corners: corners_of(patch.range) }]
+        ? [{ sheet: patch.range.sheet, corners: cornersOf(patch.range) }]
         : [];
 
     case "permuteRows":
-      return [{ sheet: patch.range.sheet, corners: corners_of(patch.range), refusesWhole: true }];
+      return [{ sheet: patch.range.sheet, corners: [], whole: cornersOf(patch.range) }];
 
     case "addMerge":
-      return [{ sheet: patch.sheet, corners: corners_of(patch.merge) }];
+      return [
+        {
+          sheet: patch.sheet,
+          corners: [patch.merge.r0, patch.merge.c0, patch.merge.r1, patch.merge.c1],
+        },
+      ];
 
     case "addTable":
       return [table_edit(patch.table.range)];
@@ -167,12 +188,12 @@ function edits_of(patch: DocumentOp): ArrayEdit[] {
 }
 
 function table_edit(range: Range): ArrayEdit {
-  return { sheet: range.sheet, corners: corners_of(range), refusesWhole: true };
+  return { sheet: range.sheet, corners: [], whole: cornersOf(range), message: REFUSED_IN_TABLE };
 }
 
 /** The cells that move, and those they land on; an array that moves whole may land on itself. */
 function moved_edits({ range, to, shift }: Extract<DocumentOp, { op: "moveCells" }>): ArrayEdit[] {
-  const [top, left, bottom, right] = corners_of(range);
+  const [top, left, bottom, right] = cornersOf(range);
   const from = [top, left, bottom, right];
   const target = [to.row, to.col, to.row + bottom - top, to.col + right - left];
   const moved: ArrayEdit = { sheet: range.sheet, corners: from };
@@ -196,9 +217,7 @@ function landing_line({ from, count, to }: { from: number; count: number; to: nu
   return to > from ? to + count : to;
 }
 
-type Corners = [top: number, left: number, bottom: number, right: number];
-
-function corners_of({ start, end }: Pick<Range, "start" | "end">): Corners {
+export function cornersOf({ start, end }: Pick<Range, "start" | "end">): Corners {
   return [
     Math.min(start.row, end.row),
     Math.min(start.col, end.col),
@@ -221,43 +240,60 @@ function columns_of(first: number, count = EXCEL_COLUMNS - first): Corners {
 }
 
 /**
- * Whether every array formula that `operations` write comes with all the cells of its area, the
- * others empty. Undo then puts back the whole area, not only the cell with the formula.
+ * The areas of the array formulas that `operations` write, or null when one comes without all the
+ * cells of its area, the others empty. Undo then puts back the whole area, not only the cell with
+ * the formula.
  */
-export function writesArraysWhole(operations: readonly DocumentOp[]): boolean {
-  if (!operations.some(writesArray)) return true;
+export function writtenAreas(operations: readonly DocumentOp[]): Corners[] | null {
+  if (!operations.some(writesArray)) return [];
 
-  const cells = new Map<string, CellValue>();
-  const write = (row: number, col: number, value: CellValue): void => {
-    cells.set(`${row}:${col}`, value);
-  };
-
-  for (const patch of operations) {
-    if (patch.op === "set") write(patch.addr.row, patch.addr.col, patch.value);
-    if (patch.op === "setRange") {
-      for (const cell of patch.cells) write(cell.rowOffset, cell.colOffset, cell.value);
-    }
-    if (patch.op === "setBlock") {
-      const sources = packedSources(patch.block);
-      patch.block.values.forEach((_, offset) => {
-        const row = Math.floor(offset / patch.block.colCount);
-        write(row, offset % patch.block.colCount, packedCellValue(patch.block, sources, offset));
-      });
-    }
-  }
-
+  const cells = written_cells(operations);
+  const areas: Corners[] = [];
   for (const [key, value] of cells) {
     if (value.kind !== "formula" || !value.array) continue;
     const [row, col] = key.split(":").map(Number) as [number, number];
     const { rows, cols } = value.array;
 
     // An area of more cells than were written can't be whole; don't walk it.
-    if (rows * cols > cells.size) return false;
+    if (rows * cols > cells.size) return null;
     for (let offset = 1; offset < rows * cols; offset++) {
-      const covered = cells.get(`${row + Math.floor(offset / cols)}:${col + (offset % cols)}`);
-      if (covered?.kind !== "literal" || covered.value !== null) return false;
+      const covered = cells.get(cell_key(row + Math.floor(offset / cols), col + (offset % cols)));
+      if (covered?.kind !== "literal" || covered.value !== null) return null;
+    }
+
+    areas.push([row, col, row + rows - 1, col + cols - 1]);
+  }
+
+  return areas;
+}
+
+/** The value of every cell that `operations` write, by its row and column. */
+function written_cells(operations: readonly DocumentOp[]): Map<string, CellValue> {
+  const cells = new Map<string, CellValue>();
+
+  for (const patch of operations) {
+    if (patch.op === "set") {
+      cells.set(cell_key(patch.addr.row, patch.addr.col), patch.value);
+    } else if (patch.op === "setRange") {
+      const [top, left] = cornersOf(patch.range);
+      for (const { rowOffset, colOffset, value } of patch.cells) {
+        cells.set(cell_key(top + rowOffset, left + colOffset), value);
+      }
+    } else if (patch.op === "setBlock") {
+      const [top, left] = cornersOf(patch.range);
+      const { block } = patch;
+      const sources = packedSources(block);
+      for (let offset = 0; offset < block.values.length; offset++) {
+        const row = top + Math.floor(offset / block.colCount);
+        const col = left + (offset % block.colCount);
+        cells.set(cell_key(row, col), packedCellValue(block, sources, offset));
+      }
     }
   }
 
-  return true;
+  return cells;
+}
+
+function cell_key(row: number, col: number): string {
+  return `${row}:${col}`;
 }

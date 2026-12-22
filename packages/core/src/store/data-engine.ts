@@ -156,11 +156,16 @@ import { cloneColumnFilter, cloneJsonValue } from "../plain-data.js";
 import { consumeSourceSnapshot, type RangeSourceProjection } from "../reference.js";
 import {
   arrayEdits,
+  asCorners,
+  cornersOf,
+  holdsSeveral,
+  overlaps,
   REFUSED_ARRAY_WITHOUT_AREA,
+  REFUSED_IN_TABLE,
   REFUSED_PART_OF_ARRAY,
   SheetArrays,
   writesArray,
-  writesArraysWhole,
+  writtenAreas,
 } from "../array-formulas.js";
 import { forgetRemovedSheet } from "../removed-sheet.js";
 import { renameSheetInRules } from "../renamed-sheet.js";
@@ -201,6 +206,7 @@ import {
 import { StyleDictionary } from "../style-dictionary.js";
 import { preparedHistoryBlock, type TransactionPreparation } from "../transaction-preparation.js";
 import type {
+  ArraySize,
   CellErrorCode,
   CellFormat,
   CellHyperlink,
@@ -1774,7 +1780,9 @@ export class StoreDataEngine {
       const row = formula_coordinates[index * 2]!;
       const col = formula_coordinates[index * 2 + 1]!;
       const array = arrays.sizeAt(range.start.row + row, range.start.col + col);
-      formulas[index] = [row * cols + col, formula_sources[index]!, ...(array ? [array] : [])];
+      const offset = row * cols + col;
+      const source = formula_sources[index]!;
+      formulas[index] = array ? [offset, source, array] : [offset, source];
     }
 
     let disposed = false;
@@ -3467,18 +3475,46 @@ export class StoreDataEngine {
     );
   }
 
-  /** Why `operations`, one operation or a run of `set`s, may not change array formulas so. */
-  private array_refusal(operations: readonly DocumentOp[]): string | null {
-    const cuts_array = arrayEdits(operations).some(({ sheet, corners, refusesWhole }) => {
-      if (!this.sheets.find(sheet)) return false;
-      if (refusesWhole) return this.arrays_of(sheet).reachesInto(corners);
+  /**
+   * Why `operations`, one operation or a run of `set`s, may not change array formulas so, and which
+   * of them is the first at fault.
+   */
+  private array_refusal(
+    operations: readonly DocumentOp[],
+  ): { message: string; index: number } | null {
+    for (const { sheet, corners, whole, message = REFUSED_PART_OF_ARRAY } of arrayEdits(
+      operations,
+    )) {
+      if (!this.sheets.find(sheet)) continue;
+      if (whole) {
+        if (this.arrays_of(sheet).reachesInto(whole)) return { message, index: 0 };
+        continue;
+      }
 
       const handle = this.sheets.handleOf(sheet);
-      return this.wasm.partlyEditedArray(handle, Uint32Array.from(corners)).length > 0;
-    });
-    if (cuts_array) return REFUSED_PART_OF_ARRAY;
+      const cut = this.wasm.partlyEditedArray(handle, Uint32Array.from(corners));
+      if (cut.length === 0) continue;
 
-    return writesArraysWhole(operations) ? null : REFUSED_ARRAY_WITHOUT_AREA;
+      const index = operations.findIndex(
+        (patch) => patch.op === "set" && overlaps(cornersOf({ start: patch.addr, end: patch.addr }), asCorners(cut)),
+      );
+      return { message, index: Math.max(0, index) };
+    }
+
+    const areas = writtenAreas(operations);
+    if (!areas) {
+      return { message: REFUSED_ARRAY_WITHOUT_AREA, index: operations.findIndex(writesArray) };
+    }
+    if (areas.length === 0) return null;
+
+    const sheet = this.sheets.find(patchSheetId(operations[0]!) ?? "");
+    const tables = sheet?.tables?.map((table) => cornersOf(table.range)) ?? [];
+    const in_table = areas.some(
+      (area) => holdsSeveral(area) && tables.some((table) => overlaps(area, table)),
+    );
+    return in_table
+      ? { message: REFUSED_IN_TABLE, index: operations.findIndex(writesArray) }
+      : null;
   }
 
   private write_sparse_block(
@@ -3679,13 +3715,13 @@ export class StoreDataEngine {
 
         if (checksArrays && operation_index >= checked_until) {
           checked_until = endOfSets(patches, operation_index);
-          const message = this.array_refusal(patches.slice(operation_index, checked_until));
-          if (message !== null) {
+          const issue = this.array_refusal(patches.slice(operation_index, checked_until));
+          if (issue) {
             refused = {
               kind: "invalid-operation",
               severity: "error",
-              operationIndex: operation_index,
-              message,
+              operationIndex: operation_index + issue.index,
+              message: issue.message,
             };
             break;
           }

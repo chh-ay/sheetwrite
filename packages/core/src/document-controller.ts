@@ -1133,8 +1133,7 @@ export class DocumentController {
   private inverse_move_cells(patch: MoveCellsOperation, cells: HistoryCells): InversePart[] {
     const move = cellBlockMove(patch);
     const { from, to } = move;
-    const blocks = move.shift ? movedCellBounds(patch) : [to, from];
-    const landed = blocks[0]!;
+    const landed = move.shift ? movedCellBounds(patch)[0]! : to;
     const deleted = move.shift ? shiftDeletedCells(move) : to;
     const sheet = this.sheet_by_id(to.sheet);
     const meets_target = (range: Range) => rangesIntersect(range, landed);
@@ -1151,7 +1150,9 @@ export class DocumentController {
         to: { sheet: from.sheet, ...from.start },
         ...(move.shift ? { shift: true as const } : {}),
       },
-      ...blocks.flatMap((block) => cells.range(block)),
+      ...(move.shift
+        ? movedCellBounds(patch).flatMap((block) => cells.range(block))
+        : [...cells.outside(to, from), ...cells.range(from)]),
       ...(sheet?.notes ?? [])
         .filter((note) => meets_target({ sheet: to.sheet, start: note.addr, end: note.addr }))
         .map((note): DocumentOp => ({
