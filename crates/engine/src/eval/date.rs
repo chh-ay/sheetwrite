@@ -450,11 +450,23 @@ pub(super) fn format_date_serial(
     }
 }
 
+/// Whether the decimal point at `at` starts a fraction of seconds, as in
+/// `s.0` and `[ss].00`.
+fn follows_seconds(code: &[u8], at: usize) -> bool {
+    let before = &code[..at];
+    code.get(at + 1) == Some(&b'0')
+        && before.strip_suffix(b"]").unwrap_or(before).ends_with(b"s")
+}
+
 /// The text of `serial` with a date or time section, and whether Excel can
 /// show it; `None` when the section has no date or time code. An unshowable
 /// serial is written as serial 0 or the last date, only to find the codes.
+///
+/// A section whose only code is elapsed time (`[h]`) counts from zero, not
+/// from a date: it shows a negative serial with its sign, and has no last
+/// day.
 fn date_text(serial: f64, section: &str, locale: &Shown<'_>) -> Option<(String, bool)> {
-    let written_serial = serial.max(0.0);
+    let written_serial = serial.abs();
     let mut short = [0u8; SHORT_CODE_LEN];
     let mut long = Vec::new();
     let code = lowercase(section, &mut short, &mut long);
@@ -462,8 +474,8 @@ fn date_text(serial: f64, section: &str, locale: &Shown<'_>) -> Option<(String, 
     let is_twelve_hour =
         (0..code.len()).any(|at| code[at] == b'a' && meridiem_len(&code[at..]) > 0);
     let fraction_digits = (0..code.len())
-        .find(|&at| code[at] == b's' && code[at..].starts_with(b"s.0"))
-        .map_or(0, |at| run_len(code, at + 2).min(MAX_SECOND_DIGITS));
+        .find(|&at| code[at] == b'.' && follows_seconds(code, at))
+        .map_or(0, |at| run_len(code, at + 1).min(MAX_SECOND_DIGITS));
     let fraction_scale = 10u64.pow(fraction_digits as u32);
     let units = (written_serial * SECONDS_PER_DAY as f64 * fraction_scale as f64).round() as u64;
     let seconds = units.div_euclid(fraction_scale);
@@ -476,6 +488,7 @@ fn date_text(serial: f64, section: &str, locale: &Shown<'_>) -> Option<(String, 
 
     let mut shown = Vec::with_capacity(code.len() + SHOWN_EXTRA_LEN);
     let mut has_code = false;
+    let mut has_date_code = fraction_digits > 0;
     let mut after_hour = false;
     let mut index = 0;
     while index < code.len() {
@@ -525,12 +538,22 @@ fn date_text(serial: f64, section: &str, locale: &Shown<'_>) -> Option<(String, 
         }
         if is_code {
             has_code = true;
+            has_date_code |= byte != b'[';
             after_hour = is_hour;
         }
         index += used;
     }
     let text = String::from_utf8(shown).ok()?;
-    has_code.then_some((text, in_range))
+    if !has_code {
+        return None;
+    }
+    Some(if has_date_code {
+        (text, in_range)
+    } else if serial < 0.0 {
+        (format!("-{text}"), true)
+    } else {
+        (text, true)
+    })
 }
 
 /// The days of a month as serials count them, with February 1900's 29th.

@@ -1170,9 +1170,12 @@ impl CellStore {
         };
         let sort_index = operand(1)?;
         let sort_order = operand(2)?;
+        let (index_rows, index_columns) = sort_index.shape();
         let positions = sort_index.values();
         let orders = sort_order.values();
-        if orders.len() != 1 && orders.len() != positions.len() {
+        if index_rows.min(index_columns) != 1
+            || (orders.len() != 1 && orders.len() != positions.len())
+        {
             return Err(FormulaError::Value);
         }
         positions

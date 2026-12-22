@@ -90,8 +90,12 @@ fn helper_shape(
             if arguments.len() < 2 {
                 return Err(FormulaError::Value);
             }
-            let ArrayShape { rows, columns, .. } = source_shape(context, &arguments[0])?;
-            (rows, columns)
+            let mut extent = (0, 0);
+            for source in &arguments[..arguments.len() - 1] {
+                let ArrayShape { rows, columns, .. } = source_shape(context, source)?;
+                extent = (rows.max(extent.0), columns.max(extent.1));
+            }
+            extent
         }
         Invocation::Helper(Function::SCAN) => {
             if arguments.len() != 3 {

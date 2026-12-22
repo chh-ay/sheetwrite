@@ -699,11 +699,17 @@ impl<'a, 'p> Context<'a, 'p> {
 
     /// The array a helper walks: a single value is a 1×1 array, as Excel
     /// reads `MAP(3,LAMBDA(a,a+1))`. [`source_shape`] sizes it the same way.
+    /// A computed error ends the helper, while a cell with an error is an
+    /// element like any other: with an error in A1, `MAP(A1,LAMBDA(x,1))` is
+    /// 1 and `MAP(1/0,LAMBDA(x,1))` is `#DIV/0!`.
     fn source(&mut self, expression: &Ast) -> Result<EvalMatrix, FormulaError> {
         if ast_produces_array(expression, self.shapes()) {
             return self.matrix(expression);
         }
-        Ok(EvalMatrix::new(1, 1, vec![self.scalar(expression)]))
+        match self.scalar(expression) {
+            Value::Error(error) if range_from_ast(expression, self.names()).is_none() => Err(error),
+            value => Ok(EvalMatrix::new(1, 1, vec![value])),
+        }
     }
 
     fn dimension(&mut self, expression: &Ast) -> Result<usize, FormulaError> {
@@ -1089,8 +1095,9 @@ fn make_array(
     Ok(EvalMatrix::new(rows, columns, values))
 }
 
-/// MAP(array, ..., lambda): the lambda over the elements at each position of
-/// arrays of one shape.
+/// MAP(array, ..., lambda): the lambda over the elements at each position.
+/// The result covers every array, and a position that one of them lacks is
+/// `#N/A` without a call, as in Excel.
 fn map(context: &mut Context<'_, '_>, arguments: &[Ast]) -> Result<EvalMatrix, FormulaError> {
     if arguments.len() < 2 {
         return Err(FormulaError::Value);
@@ -1100,31 +1107,35 @@ fn map(context: &mut Context<'_, '_>, arguments: &[Ast]) -> Result<EvalMatrix, F
         .iter()
         .map(|argument| context.source(argument))
         .collect::<Result<Vec<_>, _>>()?;
-    let first = arrays.first().ok_or(FormulaError::Value)?;
-    if arrays.iter().any(|array| !first.same_shape(array)) {
-        return Err(FormulaError::Value);
-    }
-    if first
-        .values
-        .len()
+    let rows = arrays.iter().map(|array| array.rows).max().unwrap_or(0);
+    let columns = arrays.iter().map(|array| array.columns).max().unwrap_or(0);
+    let cells = EvalMatrix::validate_shape(rows, columns, arrays.len() + 1, 0)?;
+    if cells
         .checked_mul(arrays.len())
         .is_none_or(|work| work > SPILL_MAX_RECOMPUTE_CELLS)
     {
         return Err(FormulaError::Num);
     }
-    EvalMatrix::validate_shape(first.rows, first.columns, arrays.len() + 1, 0)?;
     let callee = context.callee(function)?;
-    let mut values = Vec::with_capacity(first.values.len());
+    let mut values = Vec::with_capacity(cells);
     let mut slots = Vec::with_capacity(arrays.len());
-    for index in 0..first.values.len() {
-        slots.extend(
-            arrays
-                .iter()
-                .map(|array| Slot::element(array.values[index].clone())),
-        );
-        values.push(context.invoke(&callee, &mut slots)?);
+    for row in 0..rows {
+        for column in 0..columns {
+            slots.extend(
+                arrays
+                    .iter()
+                    .map_while(|array| array.get(row, column))
+                    .map(|value| Slot::element(value.clone())),
+            );
+            if slots.len() < arrays.len() {
+                slots.clear();
+                values.push(Value::Error(FormulaError::Na));
+                continue;
+            }
+            values.push(context.invoke(&callee, &mut slots)?);
+        }
     }
-    Ok(EvalMatrix::new(first.rows, first.columns, values))
+    Ok(EvalMatrix::new(rows, columns, values))
 }
 
 /// BYROW or BYCOL(array, lambda): the lambda over each row, or each column,

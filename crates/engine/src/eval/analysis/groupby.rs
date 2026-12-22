@@ -5,7 +5,7 @@ use std::cmp::Ordering;
 use super::super::calc_reason::CalcReason;
 use super::super::matrix::{optional_ast, EvalMatrix, SPILL_MAX_BYTES, SPILL_MAX_RECOMPUTE_CELLS};
 use super::super::shape::{ArrayShape, Extent};
-use super::super::value::{bool_from_value, compare_values, number_from_value, text_from_value};
+use super::super::value::{bool_from_value, compare_sorted, number_from_value, text_from_value};
 use super::super::Shapes;
 use super::super::{EvalAt, EvalPass};
 use super::lambda::Slot;
@@ -228,7 +228,10 @@ impl Axis {
                 let bucket = buckets
                     .entry(GroupKey {
                         parent,
-                        key: key_part(value)?,
+                        key: match value {
+                            Value::Error(error) => KeyPart::Error(*error),
+                            _ => key_part(value)?,
+                        },
                     })
                     .or_default();
                 let group = group_in_bucket(&mut groups, bucket, values, parent, context)?;
@@ -284,15 +287,6 @@ impl Axis {
             .and_then(|work| work.checked_mul(if order.hierarchy { self.width } else { 1 }))
             .ok_or(FormulaError::Num)?;
         context.charge(comparisons)?;
-        let value_columns = order
-            .sort
-            .iter()
-            .filter_map(|code| (code.unsigned_abs() as usize).checked_sub(self.width + 1));
-        for column in value_columns {
-            for aggregate in aggregates {
-                compare_values(&aggregate[column], &aggregate[column])?;
-            }
-        }
         let positions = super::sorted_positions(self.order.len(), &mut |left, right| {
             self.compare_groups(&order, aggregates, self.order[left], self.order[right])
         });
@@ -305,7 +299,7 @@ impl Axis {
 
     /// The order of two groups: totals before or after the groups they
     /// total, and otherwise by `order`'s sort codes, within parents when the
-    /// axis is a hierarchy. Sort values were checked comparable in `sort`.
+    /// axis is a hierarchy.
     fn compare_groups(
         &self,
         order: &AxisOrder<'_>,
@@ -352,7 +346,8 @@ impl Axis {
                 .find(|code| code.unsigned_abs() as usize == field + 1)
                 .copied()
                 .unwrap_or(1);
-            let order = compare_group_values(&left_fields[field], &right_fields[field]);
+            let order =
+                compare_sorted(&left_fields[field], &right_fields[field], direction < 0);
             if order == Ordering::Equal {
                 continue;
             }
@@ -362,14 +357,7 @@ impl Axis {
             if let Some(value_order) = self.ancestor_value_order(sort, aggregates, pair, field) {
                 return Some(value_order);
             }
-            // A blank key stays last whichever way its field sorts.
-            let blank = matches!(left_fields[field], Value::Blank)
-                || matches!(right_fields[field], Value::Blank);
-            return Some(if direction < 0 && !blank {
-                order.reverse()
-            } else {
-                order
-            });
+            return Some(order);
         }
         None
     }
@@ -390,20 +378,12 @@ impl Axis {
         let column = (code.unsigned_abs() as usize).checked_sub(self.width + 1)?;
         let left_ancestor = self.ancestor(left_index, field + 1);
         let right_ancestor = self.ancestor(right_index, field + 1);
-        // The sort values were checked for errors, so the comparison cannot fail.
-        let value_order = compare_values(
+        let value_order = compare_sorted(
             &aggregates[left_ancestor][column],
             &aggregates[right_ancestor][column],
-        )
-        .unwrap_or(Ordering::Equal);
-        if value_order == Ordering::Equal {
-            return None;
-        }
-        Some(if *code < 0 {
-            value_order.reverse()
-        } else {
-            value_order
-        })
+            *code < 0,
+        );
+        value_order.is_ne().then_some(value_order)
     }
 
     /// Two groups of a flat axis, by each sort code in turn: a field or a
@@ -427,26 +407,10 @@ impl Axis {
                     &aggregates[right_index][column - self.width],
                 )
             };
-            // The sort values were checked for errors, so the comparison cannot
-            // fail. A blank key stays last whichever way its field sorts.
-            let (order, blank) = if column < self.width {
-                let blank =
-                    matches!(left_value, Value::Blank) || matches!(right_value, Value::Blank);
-                (compare_group_values(left_value, right_value), blank)
-            } else {
-                (
-                    compare_values(left_value, right_value).unwrap_or(Ordering::Equal),
-                    false,
-                )
-            };
-            if order == Ordering::Equal {
-                continue;
+            let order = compare_sorted(left_value, right_value, code < 0);
+            if order.is_ne() {
+                return order;
             }
-            return if code < 0 && !blank {
-                order.reverse()
-            } else {
-                order
-            };
         }
         Ordering::Equal
     }

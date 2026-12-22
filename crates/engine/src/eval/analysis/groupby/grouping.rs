@@ -5,7 +5,7 @@
 
 use std::cmp::Ordering;
 
-use super::super::super::value::{aggregate_number, compare_values};
+use super::super::super::value::{aggregate_number, compare_sorted};
 use crate::types::{FormulaError, Value};
 
 /// The label of a subtotal or grand-total row or column.
@@ -20,10 +20,11 @@ pub(crate) enum KeyPart {
     Number(u64),
     Text(String),
     Bool(bool),
+    Error(FormulaError),
 }
 
-/// The bucket of one key value. An error value cannot be a key: the
-/// grouping reports it instead.
+/// The bucket of one key value of a pivot table, which takes no error value
+/// as a key; GROUPBY and PIVOTBY group errors as [`KeyPart::Error`].
 pub(crate) fn key_part(value: &Value) -> Result<KeyPart, FormulaError> {
     Ok(match value {
         Value::Blank => KeyPart::Blank,
@@ -37,16 +38,10 @@ pub(crate) fn key_part(value: &Value) -> Result<KeyPart, FormulaError> {
     })
 }
 
-/// Orders two key values that [`key_part`] accepted: numbers, then text
-/// without case, then booleans, and a blank last.
+/// Orders two key values as SORT does: numbers, then text without case, then
+/// booleans, then errors, and a blank last.
 pub(crate) fn compare_group_values(left: &Value, right: &Value) -> Ordering {
-    match (left, right) {
-        (Value::Blank, Value::Blank) => Ordering::Equal,
-        (Value::Blank, _) => Ordering::Greater,
-        (_, Value::Blank) => Ordering::Less,
-        // `key_part` rejected error values, so the comparison cannot fail.
-        _ => compare_values(left, right).unwrap_or(Ordering::Equal),
-    }
+    compare_sorted(left, right, false)
 }
 
 /// Whether `candidate` is a key value equal to `item` without case.

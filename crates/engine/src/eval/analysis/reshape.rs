@@ -429,7 +429,13 @@ impl Evaluation<'_, '_> {
         )
     }
 
+    /// A source array. An argument left empty is no array, and a computed
+    /// error is the result; an error in a cell or an array is an element
+    /// (`VSTACK(0,1/0)` is `#DIV/0!`).
     fn source(&mut self, ast: &Ast) -> Result<EvalMatrix, FormulaError> {
+        if matches!(ast, Ast::Missing) {
+            return Err(FormulaError::Value);
+        }
         if is_array_argument(ast, self.pass.shapes(self.store.name_scope(self.sheet))) {
             self.store
                 .eval_matrix_arg(ast, self.sheet, self.pass, self.depth + 1)
@@ -437,6 +443,9 @@ impl Evaluation<'_, '_> {
             let value = self
                 .store
                 .eval_ast(ast, self.sheet, self.pass, self.depth + 1);
+            if let Value::Error(error) = value {
+                return Err(error);
+            }
             Ok(EvalMatrix::new(1, 1, vec![value]))
         }
     }

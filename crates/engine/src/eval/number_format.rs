@@ -641,7 +641,8 @@ fn format_number_shown(
 pub(super) fn format_text(text: &str, code: &str) -> String {
     let (parts, count) = sections(code);
     let section = parts[count - 1];
-    if count < MAX_SECTIONS && !has_text_placeholder(section) {
+    let shows_text = has_text_placeholder(section);
+    if (count < MAX_SECTIONS && !shows_text) || section.eq_ignore_ascii_case("General") {
         return text.into();
     }
     let mut shown = String::with_capacity(section.len() + text.len());
