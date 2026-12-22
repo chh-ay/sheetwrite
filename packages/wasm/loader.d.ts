@@ -107,7 +107,6 @@ export type EngineFamily =
   | "pivot"
   | "xlsx"
   | "memory"
-  | "functions"
   | "dax"
   | "forecast"
   | "csv";

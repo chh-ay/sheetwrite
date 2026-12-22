@@ -119,11 +119,6 @@
     ],
     "bit": 11
   },
-  "functions": {
-    "paths": [],
-    "entries": ["^cellstore_setHostFunction\\b"],
-    "bit": 12
-  },
   "csv": {
     "paths": [
       "files::csv::",
