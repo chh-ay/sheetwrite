@@ -427,14 +427,14 @@ impl CellStore {
 
         // Every field is named, so a new one is written here or left out on purpose.
         let Self {
-            sheets,
+            sheets: _, // `write_sheets` below
             sheet_names,
             sheet_alive,
             sheet_order: _, // `tab_order` below
             sheet_lookup,
             sheet_ids,
             strings,
-            formula_slots,
+            formula_slots: _, // as `sheets`
             graph,
             mutation_revision,
             volatile_serial,
@@ -443,9 +443,9 @@ impl CellStore {
             dense_cell_limit,
             local_paged_cell_limit,
             iteration,
-            circular,
-            circular_revision,
-            bindings: _, // `write_defined_names` and `write_tables` below
+            circular: _,          // `write_circular` below
+            circular_revision: _, // as `circular`
+            bindings: _,          // `write_defined_names` and `write_tables` below
             // Rebuilt when needed.
             formula_results: _,
             _formula_templates: _,
@@ -496,30 +496,38 @@ impl CellStore {
             out.u32(limits.max_iterations());
             out.u64(limits.max_change().to_bits());
         }
-        out.usize(sheets.len());
-        for (sheet, data) in SheetHandle::enumerate(sheets.iter()) {
-            data.write_transfer(&mut out);
+        self.write_sheets(&mut out);
+        self.write_circular(&mut out);
+
+        out.0
+    }
+
+    fn write_sheets(&self, out: &mut Writer) {
+        out.usize(self.sheets.len());
+        for (sheet, data) in SheetHandle::enumerate(self.sheets.iter()) {
+            data.write_transfer(out);
             out.usize(data.formulas.len());
-            for ((row, column), entry) in data.formulas.iter(formula_slots) {
+            for ((row, column), entry) in data.formulas.iter(&self.formula_slots) {
                 out.u32(row);
                 out.u32(column);
-                write_formula(&mut out, entry, sheet, &self.written_names());
+                write_formula(out, entry, sheet, &self.written_names());
             }
         }
+    }
 
-        let circular_cells: Vec<_> = circular
+    fn write_circular(&self, out: &mut Writer) {
+        let cells: Vec<_> = self
+            .circular
             .ids()
-            .filter_map(|id| formula_slots.location(id))
+            .filter_map(|id| self.formula_slots.location(id))
             .collect();
-        out.usize(circular_cells.len());
-        for cell in circular_cells {
+        out.usize(cells.len());
+        for cell in cells {
             out.u32(cell.sheet.raw());
             out.u32(cell.row);
             out.u32(cell.column);
         }
-        out.u32(*circular_revision);
-
-        out.0
+        out.u32(self.circular_revision);
     }
 
     /// Import into a fresh instance; failure never mutates the source store.
