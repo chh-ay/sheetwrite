@@ -256,12 +256,12 @@ impl Accrual {
         Ok(next)
     }
 
-    /// Adds the periods from the issue date to `end` to `periods`: a share of
+    /// Adds the periods from the issue date to `end` to `held`: a share of
     /// the one that holds the issue date, and the whole ones after it. `#NUM!`
     /// when one of them starts before serial 0 (verified in Excel 16.0.20625).
-    fn add_periods_before(&self, end: Date, periods: f64) -> FormulaResult<f64> {
+    fn add_periods_before(&self, end: Date, held: f64) -> FormulaResult<f64> {
         let mut period = Period { start: end, end };
-        let mut periods = periods;
+        let mut periods = held;
 
         while period.start > self.issue {
             period = Period {
@@ -321,15 +321,15 @@ impl Accrual {
         days / period_days
     }
 
-    /// The periods from `start` to the settlement date. From the issue date,
+    /// The periods from `date` to the settlement date. From the issue date,
     /// Excel counts whole periods and the days of the last one; otherwise it
     /// divides all days at once.
-    fn periods_after(&self, start: Date, period_days: f64) -> FormulaResult<f64> {
-        if self.settlement <= start {
+    fn periods_after(&self, date: Date, period_days: f64) -> FormulaResult<f64> {
+        if self.settlement <= date {
             return Ok(0.0);
         }
 
-        let mut start = start;
+        let mut start = date;
         let mut periods = 0.0;
 
         if self.is_from_issue {
