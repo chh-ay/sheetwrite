@@ -108,14 +108,14 @@ describe("texts of host data", () => {
   });
 });
 
-function workbook(rowCount: number): Workbook {
+function workbook(row_count: number): Workbook {
   return {
     activeSheet: "s",
     sheets: [
       {
         id: "s",
         name: "Order list",
-        rowCount,
+        rowCount: row_count,
         columns: [
           { key: "price", header: "Price", width: 100, type: "currency" },
           { key: "due", header: "Due", width: 100, type: "date" },

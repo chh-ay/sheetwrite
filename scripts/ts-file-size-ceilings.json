@@ -18,5 +18,16 @@
     "packages/core/src/types/grid.ts": 2371,
     "packages/xlsx/src/pivot.ts": 2984
   },
-  "raises": []
+  "raises": [
+    {
+      "file": "packages/core/src/grid.ts",
+      "lines": 7365,
+      "reason": "The grid event `data-problem`: its listeners and the store option that feeds it."
+    },
+    {
+      "file": "packages/core/src/types/grid.ts",
+      "lines": 2374,
+      "reason": "The grid event `data-problem`."
+    }
+  ]
 }

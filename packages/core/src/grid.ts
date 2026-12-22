@@ -105,7 +105,7 @@ import {
   registerSelectedSlicer,
   registerTableCommands,
 } from "./grid-dialogs.js";
-import { warnDataProblem } from "./host-data.js";
+import { announceDataProblem } from "./host-data.js";
 import { hyperlinkAt, resolveHyperlinkTarget, sanitizeCellHyperlink } from "./hyperlink.js";
 import { type InteractionDependencies, InteractionSessions } from "./interaction-sessions.js";
 import { Keymap } from "./keymap.js";
@@ -279,7 +279,6 @@ import type {
 import type { Notice, NoticeOptions, ProgressOptions, ProgressTask } from "./types/notice.js";
 import type { PictureRef, SheetPicture } from "./types/picture.js";
 import type { PivotDefinition, PivotResultView, PivotSourceField } from "./types/pivot.js";
-import type { Problem } from "./types/problem.js";
 import type { CellRenderer, FilterHeaderSpan, Renderer, Theme } from "./types/render.js";
 import type { SheetSlicer } from "./types/slicer.js";
 import type { Store, VisibleWindowView } from "./types/store.js";
@@ -1116,7 +1115,8 @@ export class GridImpl implements Grid {
         protectionResolver: opts.protectionResolver,
         mutationPolicy: opts.mutationPolicy,
         transactionResourceLimits: this.transaction_resource_limits,
-        onDataProblem: (problem) => this.report_data_problem(problem),
+        onDataProblem: (problem) =>
+          announceDataProblem(problem, this.listeners["data-problem"], this.lifetime),
       });
 
     this.loadable = this.store instanceof SheetwriteStore ? this.store : null;
@@ -2472,15 +2472,6 @@ export class GridImpl implements Grid {
     this.skeleton.remove();
     this.skeleton = null;
     this.host.removeAttribute("aria-busy");
-  }
-
-  /** The store may load in the constructor, before a host can listen. */
-  private report_data_problem(problem: Problem): void {
-    warnDataProblem(problem);
-    queueMicrotask(() => {
-      if (this.lifetime.closed) return;
-      for (const fn of this.listeners["data-problem"]) fn(problem);
-    });
   }
 
   private emit_renderer_fallback(error: unknown): void {

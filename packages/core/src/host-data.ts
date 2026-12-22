@@ -179,6 +179,22 @@ export class UnreadTexts {
   }
 }
 
+/**
+ * Tells the console, and then a grid's listeners: the store may load in the
+ * grid's constructor, before a host can listen.
+ */
+export function announceDataProblem(
+  problem: Problem,
+  listeners: ReadonlySet<(problem: Problem) => void>,
+  lifetime: { readonly closed: boolean },
+): void {
+  warnDataProblem(problem);
+  queueMicrotask(() => {
+    if (lifetime.closed) return;
+    for (const listener of listeners) listener(problem);
+  });
+}
+
 /** Tells a developer about a problem that no one listens for. */
 export function warnDataProblem({ at, count, message, hint }: Problem): void {
   const others = count === undefined ? "" : ` (${count} cells)`;

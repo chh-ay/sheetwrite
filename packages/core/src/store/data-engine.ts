@@ -80,7 +80,6 @@ import {
   isValidCalculationSettings,
   type SnapshotResourceLimits,
   storedCalculationSettings,
-  REFERENCE_VALUE_REFUSED,
 } from "../document-protocol.js";
 import {
   getEngine,
@@ -110,7 +109,7 @@ import {
 } from "../find-formatted-texts.js";
 import type { FormulaFunctionMetadata } from "../functions/types.js";
 import { DEFAULT_DISTINCT_VALUES_LIMIT } from "../grid-constants.js";
-import { HostTexts, type HostValue, UnreadTexts, warnDataProblem } from "../host-data.js";
+import { HostTexts, UnreadTexts, warnDataProblem } from "../host-data.js";
 import {
   cloneCellHyperlink,
   MAX_HYPERLINKS_PER_SHEET,
@@ -209,13 +208,7 @@ import type {
   TableColumnRef,
   TableRelationship,
 } from "../types/data-model.js";
-import type {
-  AggregateOp,
-  ColumnarData,
-  DataCell,
-  DataSourceColumnBand,
-  RowData,
-} from "../types/data.js";
+import type { AggregateOp, ColumnarData, DataSourceColumnBand, RowData } from "../types/data.js";
 import type {
   CalculationSettings,
   DocumentOp,
@@ -281,6 +274,7 @@ import {
   type MoveCellsOperation,
   pushesOffSheet,
 } from "./move-cells.js";
+import { hostValue, readPageCells } from "./page-cells.js";
 import { PagedDirtyPreflight } from "./paged-dirty-preflight.js";
 import {
   MERGED_CELLS_SORT_MESSAGE,
@@ -5867,54 +5861,18 @@ export class StoreDataEngine {
 
     const block_start = columns[0]!.start;
     const block_end = columns[columns.length - 1]!.end;
-    const block_width = block_end - block_start;
 
-    const host_texts = columns.flatMap(({ start: from, end }) =>
-      meta.columns.slice(from, end).map((column) => new HostTexts(column.type)),
-    );
-    const cells: Array<{ offset: number; value: CellValue; style?: CellStyle }> = [];
     const address: CellAddress = { sheet, row: start, col: block_start };
-    for (let row_offset = 0; row_offset < row_count; row_offset++) {
-      address.row = start + row_offset;
-      const row = rows[row_offset]!;
-      let place = 0;
-      for (const band of columns) {
-        for (let col = band.start; col < band.end; col++) {
-          const texts = host_texts[place++]!;
-          address.col = col;
-          if (protect?.(address)) continue;
-          const data_cell = row[meta.columns[col]!.key];
-          const wrapped = is_styled_data_cell(data_cell) ? data_cell : undefined;
-
-          const given = host_value(data_cell);
-          const source = typeof given === "string" ? texts.add(cells.length, given) : given;
-          const value: CellValue =
-            source && typeof source === "object"
-              ? source
-              : { kind: "literal", value: source ?? null };
-          cells.push({
-            offset: row_offset * block_width + col - block_start,
-            value,
-            style: wrapped?.style,
-          });
-        }
-      }
-    }
-
-    let place = 0;
-    for (const band of columns) {
-      for (let col = band.start; col < band.end; col++) {
-        const unread = new UnreadTexts(meta.columns[col]!.type);
-        host_texts[place++]!.read((index, value) => {
-          const cell = cells[index]!;
-          cell.value = { kind: "literal", value };
-          if (typeof value === "string") {
-            unread.note(value, start + Math.floor(cell.offset / block_width));
-          }
-        });
-        this.report_unread(meta, col, unread);
-      }
-    }
+    const cells = readPageCells(
+      meta.columns,
+      { start, bands: columns, rows, rowCount: row_count },
+      (row, col) => {
+        address.row = row;
+        address.col = col;
+        return protect?.(address) ?? false;
+      },
+      (col, unread) => this.report_unread(meta, col, unread),
+    );
 
     this.loads.pageLoaded(sheet, columns, start, start + row_count);
     if (cells.length === 0) return;
@@ -6227,7 +6185,7 @@ export class StoreDataEngine {
           continue;
         }
 
-        const given = host_value(cell);
+        const given = hostValue(cell);
         const value = typeof given === "string" ? host_texts.add(row, given) : given;
         if (value === null || typeof value !== "object") {
           write_columnar_value(kinds, numbers, texts, offset, value);
@@ -6370,33 +6328,6 @@ function consume_cell_snapshots(
   } finally {
     snapshot.free();
   }
-}
-
-/** Whether a data cell is the `{ value, style }` form rather than a bare value. */
-function is_styled_data_cell(
-  value: DataCell | undefined,
-): value is { value: CellValue; style?: CellStyle } {
-  return value !== null && typeof value === "object" && !("kind" in value) && "value" in value;
-}
-
-function data_cell_value(value: DataCell | undefined): CellScalar | CellValue | undefined {
-  return is_styled_data_cell(value) ? value.value : value;
-}
-
-/** A value of host data out of its `{ value, style }` and `{ kind: "literal" }` forms. */
-function host_value(cell: DataCell | undefined): HostValue {
-  const value = data_cell_value(cell);
-  if (value === null || typeof value !== "object") return value;
-  if (value.kind === "literal") return value.value;
-  // Host data is untyped at run time, and an unknown kind would load as a blank cell.
-  if ((value.kind as string) === "ref") {
-    throw store_failure(
-      "invalid-argument",
-      errorMessage("store-reference-value-refused", `Sheetwrite: ${REFERENCE_VALUE_REFUSED}`),
-    );
-  }
-
-  return value;
 }
 
 /** The engine's number for the kind of a trial value: 0 blank, 1 number, 2 text, 3 logical. */
