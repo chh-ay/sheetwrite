@@ -159,6 +159,7 @@ pub(crate) fn refresh_sheet_spans(ast: &mut Ast, order: &[SheetHandle], names: &
         | Ast::Neg(..)
         | Ast::Pos(..)
         | Ast::Percent(..)
+        | Ast::Chain(..)
         | Ast::LetSlot { .. }
         | Ast::LetName { .. }
         | Ast::Array { .. } => {

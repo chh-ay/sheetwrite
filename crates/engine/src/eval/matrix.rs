@@ -234,6 +234,7 @@ pub(super) fn written_range(ast: &Ast, names: NameScope<'_>) -> Option<CellRange
         | Ast::Neg(..)
         | Ast::Pos(..)
         | Ast::Percent(..)
+        | Ast::Chain(..)
         | Ast::LetSlot { .. }
         | Ast::LetName { .. }
         | Ast::Array { .. }
@@ -287,6 +288,7 @@ pub(super) fn argument_range(argument: &Ast, names: NameScope<'_>) -> Option<Cel
         | Ast::Neg(..)
         | Ast::Pos(..)
         | Ast::Percent(..)
+        | Ast::Chain(..)
         | Ast::LetSlot { .. }
         | Ast::LetName { .. }
         | Ast::Array { .. }
@@ -382,6 +384,7 @@ fn node_range(ast: &Ast, names: NameScope<'_>) -> Option<CellRange> {
         | Ast::Neg(..)
         | Ast::Pos(..)
         | Ast::Percent(..)
+        | Ast::Chain(..)
         | Ast::LetName { .. }
         | Ast::Array { .. }
         | Ast::Parameter { .. }
@@ -448,6 +451,7 @@ pub(crate) fn intersection_range(
                 | Ast::Neg(..)
                 | Ast::Pos(..)
                 | Ast::Percent(..)
+                | Ast::Chain(..)
                 | Ast::LetSlot { .. }
                 | Ast::LetName { .. }
                 | Ast::Array { .. } => FormulaError::Value,

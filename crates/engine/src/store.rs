@@ -842,7 +842,7 @@ impl CellStore {
 
         // An error, typed or a formula's result, reads as its sentinel text.
         let shown_error = if kind == KIND_ERROR {
-            FormulaError::from_stored(payload)
+            FormulaError::from_calculated(payload)
         } else if source_kind == KIND_FORMULA {
             key.and_then(|cell| formula_error_at(data, cell, &self.formula_slots))
         } else {

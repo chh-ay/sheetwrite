@@ -229,7 +229,7 @@ fn each_error_has_a_fixed_number_in_the_bytes() {
         CellError::Na,
         CellError::Spill,
         CellError::Calc,
-        CellError::Loading,
+        CellError::GettingData,
         CellError::Null,
         CellError::Busy,
     ];

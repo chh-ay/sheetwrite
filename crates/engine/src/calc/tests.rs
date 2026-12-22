@@ -4,7 +4,7 @@ use super::*;
 #[test]
 fn operator_precedence_is_excel_compatible_and_errors_stay_explicit() {
     assert_eq!(serialize(&parse("=-1^2").unwrap()), "=(-(1)^2)");
-    assert_eq!(serialize(&parse("=2^3^2").unwrap()), "=((2^3)^2)");
+    assert_eq!(serialize(&parse("=2^3^2").unwrap()), "=(2^3^2)");
     assert_eq!(serialize(&parse("=1&2+3").unwrap()), "=(1&(2+3))");
     assert_eq!(serialize(&parse("=2^2%").unwrap()), "=(2^(2)%)");
     assert!(parse("=%2").is_err());

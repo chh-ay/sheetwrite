@@ -251,7 +251,12 @@ impl CellStore {
             return Some(Err(FormulaError::Num));
         }
         let result = match ast {
-            Ast::Bin(..) | Ast::Cmp(..) | Ast::Neg(..) | Ast::Pos(..) | Ast::Percent(..)
+            Ast::Bin(..)
+            | Ast::Cmp(..)
+            | Ast::Neg(..)
+            | Ast::Pos(..)
+            | Ast::Percent(..)
+            | Ast::Chain(..)
                 if ast_produces_array(ast, pass.shapes(self.name_scope(sheet))) =>
             {
                 self.eval_operator_array(ast, sheet, pass, depth + 1)

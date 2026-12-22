@@ -48,6 +48,7 @@ pub(crate) fn rename_sheet_refs(ast: &mut Ast, handle: SheetHandle, name: &str) 
         | Ast::Neg(..)
         | Ast::Pos(..)
         | Ast::Percent(..)
+        | Ast::Chain(..)
         | Ast::LetSlot { .. }
         | Ast::LetName { .. }
         | Ast::Array { .. } => {

@@ -277,6 +277,11 @@ pub(crate) enum Ast {
     Neg(Box<Self>, NodeShape),
     Pos(Box<Self>, NodeShape),
     Percent(Box<Self>, NodeShape),
+    /// Three or more operators in a row without brackets, such as `1+2-3+4`,
+    /// `---1` or `1%%%`. Nested, each operator would be one level of the
+    /// tree, and a long formula would overflow the stack of every walk; as
+    /// one node the tree is only as deep as the formula's brackets.
+    Chain(Box<OperatorChain>, NodeShape),
     /// One use of a LET binding in an expanded tree. `slot` identifies the
     /// binding for the evaluation in progress, so its expression is evaluated
     /// at most once however many uses the expansion has; `expression` stays
@@ -343,11 +348,92 @@ impl Shape {
     }
 }
 
+/// A binary operator of either kind.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum BinaryOperator {
+    Arithmetic(Op),
+    Comparison(CmpOp),
+}
+
+/// The operators of [`Ast::Chain`], applied to `first` one after another. The
+/// parser puts operators of one kind in a chain: binary ones of one
+/// precedence level, signs (the sign next to the operand first), or `%`.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct OperatorChain {
+    pub(crate) first: Ast,
+    pub(crate) steps: Box<[ChainStep]>,
+}
+
+/// One operator of an [`OperatorChain`], with its right operand if it has one.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum ChainStep {
+    Binary(BinaryOperator, Ast),
+    Neg,
+    Pos,
+    Percent,
+}
+
+impl OperatorChain {
+    /// The operands from left to right.
+    pub(crate) fn operands(&self) -> impl Iterator<Item = &Ast> {
+        let right_operands = self.steps.iter().filter_map(|step| match step {
+            ChainStep::Binary(_, operand) => Some(operand),
+            ChainStep::Neg | ChainStep::Pos | ChainStep::Percent => None,
+        });
+
+        std::iter::once(&self.first).chain(right_operands)
+    }
+
+    fn operands_mut(&mut self) -> impl Iterator<Item = &mut Ast> {
+        let right_operands = self.steps.iter_mut().filter_map(|step| match step {
+            ChainStep::Binary(_, operand) => Some(operand),
+            ChainStep::Neg | ChainStep::Pos | ChainStep::Percent => None,
+        });
+
+        std::iter::once(&mut self.first).chain(right_operands)
+    }
+
+    /// Whether a run of signs negates its operand, or `None` for a chain of
+    /// other operators.
+    pub(crate) fn negates(&self) -> Option<bool> {
+        self.steps
+            .iter()
+            .try_fold(false, |negated, step| match step {
+                ChainStep::Neg => Some(!negated),
+                ChainStep::Pos => Some(negated),
+                ChainStep::Percent | ChainStep::Binary(..) => None,
+            })
+    }
+
+    /// This chain with `change` of each operand in its place.
+    pub(crate) fn try_map<'a, E>(
+        &'a self,
+        mut change: impl FnMut(&'a Ast) -> Result<Ast, E>,
+    ) -> Result<Ast, E> {
+        let first = change(&self.first)?;
+        let mut steps = Vec::with_capacity(self.steps.len());
+        for step in &self.steps {
+            steps.push(match step {
+                ChainStep::Binary(operator, right) => ChainStep::Binary(*operator, change(right)?),
+                ChainStep::Neg => ChainStep::Neg,
+                ChainStep::Pos => ChainStep::Pos,
+                ChainStep::Percent => ChainStep::Percent,
+            });
+        }
+
+        Ok(Ast::chain(first, steps.into()))
+    }
+
+    fn shape(&self) -> NodeShape {
+        NodeShape(Shape::any(self.operands().map(Ast::shape)))
+    }
+}
+
 /// The [`Shape`] of a call or operator node, decided once when the node is
 /// built, so the shape check ([`crate::eval::ast_produces_array`]) answers
 /// a static node without walking it. Only the builders in this module make
 /// one ([`Ast::call`], [`Ast::bin`], [`Ast::cmp`], [`Ast::neg`],
-/// [`Ast::pos`], [`Ast::percent`]), so no builder can leave it out or set
+/// [`Ast::pos`], [`Ast::percent`], [`Ast::chain`]), so no builder can leave it out or set
 /// it by hand.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct NodeShape(Shape);
@@ -394,6 +480,21 @@ impl Ast {
         Self::Percent(inner, shape)
     }
 
+    /// `left operator right`.
+    pub(crate) fn binary(operator: BinaryOperator, left: Box<Self>, right: Box<Self>) -> Self {
+        match operator {
+            BinaryOperator::Arithmetic(op) => Self::bin(op, left, right),
+            BinaryOperator::Comparison(op) => Self::cmp(op, left, right),
+        }
+    }
+
+    /// `steps` applied to `first`, an array when any operand is.
+    pub(crate) fn chain(first: Self, steps: Box<[ChainStep]>) -> Self {
+        let chain = OperatorChain { first, steps };
+        let shape = chain.shape();
+        Self::Chain(Box::new(chain), shape)
+    }
+
     /// This node's [`Shape`]: the one a call or operator was built with,
     /// and for any other node the one its kind gives.
     pub(crate) fn shape(&self) -> Shape {
@@ -414,6 +515,7 @@ impl Ast {
             Self::Neg(inner, shape) | Self::Pos(inner, shape) | Self::Percent(inner, shape) => {
                 *shape = NodeShape(inner.shape());
             }
+            Self::Chain(chain, shape) => *shape = chain.shape(),
             Self::Num(_)
             | Self::Str(_)
             | Self::Bool(_)
@@ -467,6 +569,7 @@ impl Ast {
                 test(left) || test(right)
             }
             Self::Neg(inner, _) | Self::Pos(inner, _) | Self::Percent(inner, _) => test(inner),
+            Self::Chain(chain, _) => chain.operands().any(test),
             Self::LetSlot { expression, .. } => test(expression),
             Self::Parameter { .. }
             | Self::RegexPattern(_)
@@ -514,6 +617,9 @@ impl Ast {
                 visit(left) | visit(right)
             }
             Self::Neg(inner, _) | Self::Pos(inner, _) | Self::Percent(inner, _) => visit(inner),
+            Self::Chain(chain, _) => chain
+                .operands_mut()
+                .fold(false, |changed, operand| visit(operand) | changed),
             Self::LetSlot { expression, .. } => visit(expression),
             Self::Parameter { .. }
             | Self::RegexPattern(_)
@@ -607,6 +713,13 @@ impl Ast {
             }
             Self::Neg(inner, _) | Self::Pos(inner, _) | Self::Percent(inner, _) => {
                 add_boxed_ast_memory(inner, out);
+            }
+            Self::Chain(chain, _) => {
+                let bytes = size_of::<OperatorChain>() + size_of_val(&*chain.steps);
+                out.add_payload(bytes, bytes);
+                for operand in chain.operands() {
+                    operand.heap_memory_stats(out);
+                }
             }
             Self::LetSlot { expression, .. } => add_boxed_ast_memory(expression, out),
             Self::Array(array) => add_array_memory(array, out),

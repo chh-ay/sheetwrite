@@ -17,6 +17,7 @@ use crate::types::{
 };
 
 use super::matrix::{EvalMatrix, SPILL_MAX_BYTES};
+use super::not_loaded;
 use super::preview_limits::{self, RangeRead};
 use super::shape::Extent;
 use super::{string_from_pool_ref, EvalAt, EvalPass, LiteralSources};
@@ -170,7 +171,7 @@ impl<'a> RangeView<'a> {
         let sheet_row = self.row_start + row;
         let sheet_col = self.col_start + column;
         if !self.data.cells.is_loaded(sheet_row, sheet_col) {
-            return Value::Error(FormulaError::Loading);
+            return Value::Error(not_loaded::cell());
         }
 
         let literals = LiteralSources::new(self.data, self.depth);
@@ -225,7 +226,7 @@ impl<'a> RangeView<'a> {
         if self.data.cells.is_loaded(row, column) {
             Ok(())
         } else {
-            Err(FormulaError::Loading)
+            Err(not_loaded::cell())
         }
     }
 

@@ -110,6 +110,7 @@ pub(crate) fn write_ast_with_names(ast: &Ast, out: &mut String, names: &WrittenN
         Ast::Neg(inner, _) => write_unary("-(", inner, ")", out, names),
         Ast::Pos(inner, _) => write_unary("+(", inner, ")", out, names),
         Ast::Percent(inner, _) => write_unary("(", inner, ")%", out, names),
+        Ast::Chain(chain, _) => write_chain(chain, out, names),
     }
 }
 
@@ -351,7 +352,10 @@ fn write_intersection(operands: &[Ast], out: &mut String, names: &WrittenNames<'
         }
         // A signed or percent operand needs its own parentheses, or the sign
         // or `%` would apply to the whole intersection when parsed again.
-        let signed = matches!(operand, Ast::Neg(..) | Ast::Pos(..) | Ast::Percent(..));
+        let signed = matches!(
+            operand,
+            Ast::Neg(..) | Ast::Pos(..) | Ast::Percent(..) | Ast::Chain(..)
+        );
         if signed {
             out.push('(');
         }
@@ -419,7 +423,11 @@ fn write_implicit_intersection(operand: &Ast, out: &mut String, names: &WrittenN
     // intersection operand needs its own parentheses.
     let grouped = matches!(
         operand,
-        Ast::Neg(..) | Ast::Pos(..) | Ast::Percent(..) | Ast::Func(Func::Intersect, ..)
+        Ast::Neg(..)
+            | Ast::Pos(..)
+            | Ast::Percent(..)
+            | Ast::Chain(..)
+            | Ast::Func(Func::Intersect, ..)
     );
     if grouped {
         out.push('(');
@@ -427,6 +435,38 @@ fn write_implicit_intersection(operand: &Ast, out: &mut String, names: &WrittenN
     write_ast_with_names(operand, out, names);
     if grouped {
         out.push(')');
+    }
+}
+
+/// Writes a chain with one pair of parentheses, whatever its length:
+/// `(a+b-c)`, `---(a)` or `(a)%%%`.
+#[inline(never)]
+fn write_chain(chain: &OperatorChain, out: &mut String, names: &WrittenNames<'_>) {
+    for step in chain.steps.iter().rev() {
+        match step {
+            ChainStep::Neg => out.push('-'),
+            ChainStep::Pos => out.push('+'),
+            ChainStep::Percent | ChainStep::Binary(..) => {}
+        }
+    }
+
+    out.push('(');
+    write_ast_with_names(&chain.first, out, names);
+    for step in &chain.steps {
+        if let ChainStep::Binary(operator, operand) = step {
+            out.push_str(match operator {
+                BinaryOperator::Arithmetic(op) => op_symbol(*op),
+                BinaryOperator::Comparison(op) => cmp_symbol(*op),
+            });
+            write_ast_with_names(operand, out, names);
+        }
+    }
+    out.push(')');
+
+    for step in &chain.steps {
+        if matches!(step, ChainStep::Percent) {
+            out.push('%');
+        }
     }
 }
 
