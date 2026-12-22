@@ -6904,10 +6904,14 @@ export class GridImpl implements Grid {
     const range = typeof options.scope === "object" ? options.scope.range : undefined;
     const sheet = range?.sheet ?? options.sheet ?? this.active_sheet;
     // A data grid shows its columns' names, a spreadsheet only their letters.
-    const names =
-      this.presentation === "data-grid" && range === undefined && sheet === this.active_sheet
-        ? visibleColumns(this.sheet()).map((column) => this.column_header(column))
-        : undefined;
+    let { headerRow: header_row } = options;
+    if (this.presentation === "data-grid" && !range && sheet === this.active_sheet) {
+      const { columns } = this.sheet();
+      const written =
+        options.scope === "allUsedCells" ? columns.keys() : visibleColumns(this.sheet());
+      header_row ??= Array.from(written, (column) => this.column_header(column));
+    }
+
     // Destroy aborts the export; its listeners on the signal go with this scope.
     const run = (this.document_operations ??= new ScopeSlot(this.lifetime)).current().child();
     try {
@@ -6916,7 +6920,7 @@ export class GridImpl implements Grid {
       return await download_csv(
         this,
         filename,
-        { headerRow: names, ...options, sheet },
+        { ...options, headerRow: header_row, sheet },
         run,
         this.lifetime,
       );

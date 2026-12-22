@@ -29,7 +29,6 @@ function too_large(resource: keyof CsvLimits, limit: number, cell: string, hint:
   );
 }
 
-/** The engine's `limit row column` as an error a caller can act on. */
 /** The engine's refusals: what the file passes, and the row and column. */
 const REFUSAL = /^(rows|columns|field|quote|cells|memory) (\d+) (\d+)$/;
 

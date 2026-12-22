@@ -247,6 +247,27 @@ describe("files of other programs", () => {
   });
 });
 
+/** The text of each file that `run` downloads from a grid in its host. */
+async function downloads(run: (host: HTMLElement) => Promise<void>): Promise<string[]> {
+  const restore = installCanvasTestStubs();
+  const files: Blob[] = [];
+  const create = spyOn(URL, "createObjectURL").mockImplementation((file) => {
+    files.push(file as Blob);
+    return "blob:test";
+  });
+
+  const host = document.createElement("div");
+  document.body.append(host);
+  try {
+    await run(host);
+    return await Promise.all(files.map(async (file) => (await file.text()).replace("\ufeff", "")));
+  } finally {
+    create.mockRestore();
+    host.remove();
+    restore();
+  }
+}
+
 describe("a grid of an opened file", () => {
   it("shows the file's cells and leaves the workbook to its owner", async () => {
     const restore = installCanvasTestStubs();
@@ -266,32 +287,42 @@ describe("a grid of an opened file", () => {
   });
 
   it("downloads column names only where the grid shows them", async () => {
-    const restore = installCanvasTestStubs();
-    const files: Blob[] = [];
-    const create = spyOn(URL, "createObjectURL").mockImplementation((file) => {
-      files.push(file as Blob);
-      return "blob:test";
-    });
-
-    const host = document.createElement("div");
-    document.body.append(host);
-    try {
-      using store = store_of([["Ada", 1]]);
+    using store = store_of([["Ada", 1]]);
+    const texts = await downloads(async (host) => {
       for (const presentation of ["data-grid", "spreadsheet"] as const) {
         const grid = createGrid(host, { workbook: store, presentation });
         await grid.downloadCsv("people.csv");
         grid.destroy();
       }
+    });
+    expect(texts).toEqual(["Column 0,Column 1\r\nAda,1\r\n", "Ada,1\r\n"]);
+  });
 
-      const texts = await Promise.all(
-        files.map(async (file) => (await file.text()).replace("\ufeff", "")),
-      );
-      expect(texts).toEqual(["Column 0,Column 1\r\nAda,1\r\n", "Ada,1\r\n"]);
-    } finally {
-      create.mockRestore();
-      host.remove();
-      restore();
-    }
+  it("names the columns that the scope writes", async () => {
+    using store = store_of([["Ada", 1, "x"]]);
+    const texts = await downloads(async (host) => {
+      const grid = createGrid(host, { workbook: store, presentation: "data-grid" });
+      grid.hideColumns([1]);
+      await grid.downloadCsv("people.csv");
+      await grid.downloadCsv("people.csv", { scope: "allUsedCells", headerRow: undefined });
+      grid.destroy();
+    });
+    expect(texts).toEqual([
+      "Column 0,Column 2\r\nAda,x\r\n",
+      "Column 0,Column 1,Column 2\r\nAda,1,x\r\n",
+    ]);
+  });
+
+  it("downloads nothing once the caller's signal is aborted", async () => {
+    using store = store_of([["Ada", 1]]);
+    const reason = new Error("not any more");
+    const texts = await downloads(async (host) => {
+      const grid = createGrid(host, { workbook: store });
+      const download = grid.downloadCsv("people.csv", { signal: AbortSignal.abort(reason) });
+      await expect(download).rejects.toBe(reason);
+      grid.destroy();
+    });
+    expect(texts).toEqual([]);
   });
 });
 
