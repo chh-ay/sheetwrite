@@ -110,6 +110,7 @@ pub(crate) fn write_cell(xml: &mut String, prefix: &str, cell: &WrittenCell<'_>)
 
 const fn type_attribute(value: WrittenValue<'_>) -> &'static str {
     match value {
+        WrittenValue::Number(number) if !number.is_finite() => " t=\"e\"",
         WrittenValue::Blank | WrittenValue::Number(_) => "",
         WrittenValue::Bool(_) => " t=\"b\"",
         WrittenValue::Error(_) => " t=\"e\"",
@@ -180,11 +181,22 @@ fn write_value(xml: &mut String, prefix: &str, value: WrittenValue<'_>) {
         let open_tags = ["<", prefix, "is><", prefix, "t xml:space=\"preserve\">"];
         push_parts(xml, &open_tags);
     } else {
-        push_parts(xml, &["<", prefix, "v>"]);
+        push_parts(xml, &["<", prefix, "v"]);
+        let has_outer_space =
+            matches!(value, WrittenValue::ResultText(text) if text.trim() != text);
+        xml.push_str(if has_outer_space {
+            " xml:space=\"preserve\">"
+        } else {
+            ">"
+        });
     }
 
     match value {
         WrittenValue::Blank => {}
+        // Excel has neither infinity nor NaN.
+        WrittenValue::Number(number) if !number.is_finite() => {
+            xml.push_str(CellError::Num.shown_text());
+        }
         WrittenValue::Number(number) => push_number(xml, number),
         WrittenValue::Bool(is_true) => xml.push(if is_true { '1' } else { '0' }),
         WrittenValue::Error(error) => xml.push_str(saved_error(error)),
