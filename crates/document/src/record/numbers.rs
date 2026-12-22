@@ -35,6 +35,39 @@ impl Record for u8 {
     }
 }
 
+/// A whole number with limits.
+macro_rules! whole_number {
+    ($(#[$attribute:meta])* $number:ident($type:ty), $least:literal..=$most:literal) => {
+        $(#[$attribute])*
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+        pub struct $number($type);
+
+        impl $number {
+            #[must_use]
+            pub fn new(number: $type) -> Option<Self> {
+                ($least..=$most).contains(&number).then_some(Self(number))
+            }
+
+            #[must_use]
+            pub const fn get(self) -> $type {
+                self.0
+            }
+        }
+
+        impl $crate::record::Record for $number {
+            fn read(input: &mut $crate::record::Input<'_, '_>) -> Self {
+                let number = input.whole_number().and_then(Self::new);
+                input.checked(number, || Self($least))
+            }
+
+            fn write(&self, out: &mut String) {
+                $crate::record::write_number(out, f64::from(self.0));
+            }
+        }
+    };
+}
+pub(crate) use whole_number;
+
 /// A finite number with limits. Equal ones have the same bits: there is no
 /// negative zero.
 macro_rules! decimal_number {

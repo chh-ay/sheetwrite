@@ -6,5 +6,9 @@ decimal_number!(
     f64::MIN..=f64::MAX
 );
 
+impl FiniteNumber {
+    pub(crate) const ZERO: Self = Self(0.0);
+}
+
 #[cfg(test)]
 mod tests;
