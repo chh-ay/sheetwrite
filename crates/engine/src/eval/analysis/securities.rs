@@ -269,11 +269,13 @@ impl Accrual {
                 end: period.start,
             };
 
-            if period.start < self.issue {
-                periods += self.basis.days(self.issue, period.end) / self.early_period_days(period);
+            periods += if period.start < self.issue {
+                self.basis.days(self.issue, period.end) / self.early_period_days(period)
             } else if self.is_from_issue {
-                periods += 1.0;
-            }
+                1.0
+            } else {
+                0.0
+            };
         }
 
         ensure(period.start >= Date::DAY_ZERO)?;
