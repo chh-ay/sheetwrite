@@ -33,6 +33,9 @@ const OFFICE_RELATIONSHIPS: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const SPREADSHEET_TYPES: &str = "application/vnd.openxmlformats-officedocument.spreadsheetml";
 
+/// XML goes to the output once there is this much of it.
+const BUFFER_BYTES: usize = 64 * 1024;
+
 /// Excel's own text for formulas that spill. Without this part it reads them as old formulas and
 /// shows `=@SEQUENCE(3)`.
 const SPILL_METADATA: &str = concat!(
@@ -141,13 +144,11 @@ impl<W: Write> WorkbookWriter<W> {
         let formats = formats_xml(parts.cell_formats)?;
         package = write_part(package, FORMATS.name, FORMATS.content_type, &formats)?;
         let mut side_parts = vec![FORMATS];
-        if let Some(xml) = contents.strings.finish() {
-            package = write_part(
-                package,
-                SHARED_STRINGS.name,
-                SHARED_STRINGS.content_type,
-                &xml,
-            )?;
+        if !contents.strings.is_empty() {
+            let kind = content_type(SHARED_STRINGS.content_type);
+            let mut part = package.start_part(SHARED_STRINGS.name, &kind)?;
+            contents.strings.write(&mut part)?;
+            package = part.finish()?;
             side_parts.push(SHARED_STRINGS);
         }
         if contents.has_spills {

@@ -8,16 +8,13 @@ use sheetwrite_base::a1_notation::write_area;
 use sheetwrite_base::{Area, CellPos, Row};
 
 use super::tables::{NewTable, TableRow};
-use super::{content_type, relationship, root, Contents, WorkbookWriter};
+use super::{content_type, relationship, root, Contents, WorkbookWriter, BUFFER_BYTES};
 use crate::error::{Result, SheetFault};
 use crate::package::relationships::Target;
 use crate::package::NewPart;
 use crate::sheet::{write_cell, WrittenCell, WrittenFormula, WrittenValue};
 use crate::tables::Table;
 use crate::workbook::Visibility;
-
-/// The XML goes to the output once there is this much of it.
-const BUFFER_BYTES: usize = 64 * 1024;
 
 #[derive(Debug, Clone, Copy)]
 pub struct NewSheet<'a> {

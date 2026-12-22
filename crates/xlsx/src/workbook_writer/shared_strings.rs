@@ -1,10 +1,13 @@
 use std::hash::{BuildHasher, BuildHasherDefault};
+use std::io::Write;
 
 use rustc_hash::{FxHashMap, FxHasher};
 use sheetwrite_base::number_conversion::{u32_from_usize, usize_from_u32};
 
-use super::root;
+use super::{root, BUFFER_BYTES};
+use crate::error::Result;
 use crate::escaped_text::push_cell_text;
+use crate::package::NewPart;
 
 /// The texts of a new workbook, each kept once.
 #[derive(Default)]
@@ -39,14 +42,18 @@ impl NewSharedStrings {
         index
     }
 
-    /// The part with all texts, or `None` without a text.
-    pub(super) fn finish(&self) -> Option<String> {
-        if self.ends.is_empty() {
-            return None;
-        }
+    pub(super) const fn is_empty(&self) -> bool {
+        self.ends.is_empty()
+    }
 
+    pub(super) fn write<W: Write>(&self, part: &mut NewPart<W>) -> Result<()> {
         let mut xml = root("sst");
         for index in 0..self.ends.len() {
+            if xml.len() >= BUFFER_BYTES {
+                part.write(xml.as_bytes())?;
+                xml.clear();
+            }
+
             let text = self.get(index);
             let is_trimmed = text.trim() == text && !text.contains('\n');
             xml.push_str(if is_trimmed {
@@ -59,7 +66,7 @@ impl NewSharedStrings {
         }
 
         xml.push_str("</sst>");
-        Some(xml)
+        part.write(xml.as_bytes())
     }
 
     fn get(&self, index: usize) -> &str {
