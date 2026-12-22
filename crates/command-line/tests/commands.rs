@@ -339,17 +339,54 @@ fn a_name_of_the_workbook_is_not_called_unknown() {
 }
 
 #[test]
+fn recalc_refuses_a_formula_with_a_name_of_excels_own() {
+    let names = "<definedNames>\
+                 <definedName name=\"_xlnm.Print_Area\" localSheetId=\"0\">Data!$A$1</definedName>\
+                 </definedNames>";
+    for (formula, exit_code) in [
+        ("SUM(Data!_xlnm.Print_Area)", 4),
+        ("IFERROR(SUM(_xlnm.Print_Area),0)", 4),
+        ("SUM(INDIRECT(\"Print_Area\"))", 4),
+        ("SUM(A1)", 0),
+    ] {
+        let path = write_workbook(&Written {
+            file_name: "excels-own-name.xlsx",
+            after_sheets: names,
+            sheets: &[(
+                "Data",
+                &format!(
+                    "<sheetData><row r=\"1\"><c r=\"A1\"><v>5</v></c>\
+                     <c r=\"B1\"><f>{formula}</f><v>5</v></c></row></sheetData>"
+                ),
+            )],
+            table: None,
+        });
+
+        let ran = run(&["recalc", path.to_str().unwrap()]);
+
+        assert_eq!(ran.exit_code, exit_code, "{formula}: {}", ran.output);
+    }
+}
+
+#[test]
 fn recalc_refuses_a_chain_of_formulas_that_is_too_long_for_the_engine() {
-    // The first row reads the second and so on, so no formula finds its input finished.
+    // The first row reads the second and so on, so no formula finds its input finished. Each also
+    // reads a true #NUM!, which must not hide the wrong ones.
     let rows: String = (1..300)
         .map(|row| {
             let (next, result) = (row + 1, 301 - row);
-            format!("<row r=\"{row}\"><c r=\"A{row}\"><f>A{next}+1</f><v>{result}</v></c></row>")
+            format!(
+                "<row r=\"{row}\"><c r=\"A{row}\"><f>A{next}+COUNT($C$300:$C$301)+1</f>\
+                 <v>{result}</v></c></row>"
+            )
         })
         .collect();
     let path = one_sheet(
         "chain.xlsx",
-        &format!("{rows}<row r=\"300\"><c r=\"A300\"><v>1</v></c></row>"),
+        &format!(
+            "{rows}<row r=\"300\"><c r=\"A300\"><v>1</v></c>\
+             <c r=\"C300\" t=\"e\"><f>SQRT(-1)</f><v>#NUM!</v></c></row>"
+        ),
     );
 
     let (exit_code, report) = run_for_json(&["recalc", &path]);

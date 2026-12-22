@@ -8,7 +8,8 @@ use sheetwrite_base::number_conversion::u32_from_usize;
 use sheetwrite_base::{Area, CellPos, Col, Row};
 use sheetwrite_document::{BlockCell, CellOffset, Problem, ProblemCode};
 use sheetwrite_xlsx::{
-    Error, Limits, PlacedBlock, ProblemKind, Skipped, SkippedEffect, Visibility, WorkbookReader,
+    DefinedName, Error, Limits, PlacedBlock, ProblemKind, Skipped, SkippedEffect, Visibility,
+    WorkbookReader,
 };
 
 use crate::arguments::FileArguments;
@@ -127,13 +128,29 @@ fn read_workbook(path: &Path, limits: &Limits) -> Result<WorkbookFile, Error> {
     let mut skipped = workbook.skipped().to_vec();
     skipped.extend(workbook.problems().map(not_kept));
     let own_names = names_defined_by(&workbook);
-    let defined_names = workbook.names().iter();
-    let name_count = defined_names
-        .filter(|defined| !defined.name.starts_with("_xlnm."))
-        .count();
-    skipped.extend(not_calculated("defined names", name_count));
+    let names = workbook.names();
+    let excels_own_count = names.iter().filter(|name| is_excels_own(name)).count();
     let link_count = workbook.linked_workbooks().len();
-    skipped.extend(not_calculated("links to other workbooks", link_count));
+    for (name, count, effect) in [
+        (
+            "defined names",
+            names.len() - excels_own_count,
+            SkippedEffect::AnyFormula,
+        ),
+        // A formula that uses one directly has a name that this program doesn't know.
+        (
+            "print areas, print titles and filter ranges",
+            excels_own_count,
+            SkippedEffect::FormulasWith(&["INDIRECT"]),
+        ),
+        (
+            "links to other workbooks",
+            link_count,
+            SkippedEffect::AnyFormula,
+        ),
+    ] {
+        skipped.extend(not_calculated(name, count, effect));
+    }
     let table_sheets: Vec<usize> = workbook.tables().iter().map(|table| table.sheet).collect();
 
     let listed = workbook.sheets().to_vec();
@@ -159,8 +176,11 @@ fn read_workbook(path: &Path, limits: &Limits) -> Result<WorkbookFile, Error> {
         }
 
         let on_sheet = table_sheets.iter().filter(|place| **place == index);
-        read.skipped
-            .extend(not_calculated("tables", on_sheet.count()));
+        read.skipped.extend(not_calculated(
+            "tables",
+            on_sheet.count(),
+            SkippedEffect::AnyFormula,
+        ));
         read.measure();
         sheets.push(read);
     }
@@ -173,8 +193,16 @@ fn read_workbook(path: &Path, limits: &Limits) -> Result<WorkbookFile, Error> {
     })
 }
 
+/// Excel keeps print areas, print titles and filters under names of its own.
+fn is_excels_own(defined: &DefinedName) -> bool {
+    defined.name.to_ascii_lowercase().starts_with("_xlnm.")
+}
+
 fn names_defined_by<F: Read + Seek>(workbook: &WorkbookReader<F>) -> FxHashSet<String> {
-    let names = workbook.names().iter().map(|defined| &defined.name);
+    let defined_names = workbook.names().iter();
+    let names = defined_names
+        .filter(|defined| !is_excels_own(defined))
+        .map(|defined| &defined.name);
     let tables = workbook.tables().iter().map(|table| &table.name);
     // Formulas refer to a linked workbook by its number, `[1]` for the first.
     let links = (1..=workbook.linked_workbooks().len()).map(|number| format!("[{number}]"));
@@ -188,11 +216,11 @@ fn names_defined_by<F: Read + Seek>(workbook: &WorkbookReader<F>) -> FxHashSet<S
 
 /// Content that was read but that the engine doesn't get yet, so formulas with it can't be
 /// calculated.
-fn not_calculated(name: &'static str, count: usize) -> Option<Skipped> {
+fn not_calculated(name: &'static str, count: usize, effect: SkippedEffect) -> Option<Skipped> {
     (count > 0).then(|| Skipped {
         name: Cow::Borrowed(name),
         count: u32_from_usize(count),
-        effect: SkippedEffect::AnyFormula,
+        effect,
     })
 }
 

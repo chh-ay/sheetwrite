@@ -6,11 +6,10 @@ use sheetwrite_engine::CellStore;
 
 use crate::arguments::CalculationArguments;
 use crate::cell_content::CellContent;
-use crate::formula_tokens::FormulaTokens;
 use crate::moment::{stop_clock_at, Moment};
 use crate::sheet_size::sizes_of_sheets;
 use crate::uncalculable::reasons_not_to_calculate;
-use crate::workbook_file::{FileSheet, SheetIndexes, WorkbookFile};
+use crate::workbook_file::{FileSheet, WorkbookFile};
 
 /// How far the clock is moved to find results that follow it: days back to files of the nineties,
 /// and forward. Each step also draws new random numbers.
@@ -18,6 +17,10 @@ const CLOCK_STEPS_IN_DAYS: [f64; 8] = [0.37, 1.5, -1.0, 40.0, -400.0, -3_000.0, 
 
 /// Style 0 is the default; styles don't change a result.
 const NO_STYLE: u32 = 0;
+
+/// The engine gives `#NUM!` to a cell once more formulas than this read each other in a row. Excel
+/// has no such limit.
+const LONGEST_CHAIN: usize = 256;
 
 /// Every formula of a workbook with the result of the file and ours.
 #[derive(Debug)]
@@ -55,10 +58,6 @@ pub(crate) enum ResultKind {
 }
 
 impl CalculatedFormula<'_> {
-    const fn engine_cell(&self) -> EngineCell {
-        [self.sheet_index, self.at.row.index(), self.at.col.index()]
-    }
-
     pub(crate) fn location(&self) -> A1Reference {
         A1Reference::new(Some(&self.sheet.name), Area::new(self.at, self.at))
     }
@@ -92,7 +91,7 @@ impl<'a> Calculation<'a> {
         let circles = circles_of(&store.circular_references());
         calculation.formulas = compare_results(workbook, &store, &circles);
 
-        if let Some(chain) = too_long_chain(&mut store, workbook, &calculation.formulas) {
+        if let Some(chain) = possible_long_chain(&calculation.formulas) {
             return Err(vec![chain]);
         }
 
@@ -219,70 +218,22 @@ fn compare_results<'a>(
     formulas
 }
 
-/// The engine gives `#NUM!` to a cell once more than 256 formulas read each other in a row, and
-/// Excel has no such limit. Entered again, the first such cell reads finished results only and is
-/// calculated, so its result changes.
-fn too_long_chain(
-    store: &mut CellStore,
-    workbook: &WorkbookFile,
-    formulas: &[CalculatedFormula<'_>],
-) -> Option<Problem> {
-    let out_of_range: FxHashSet<EngineCell> = formulas
-        .iter()
-        .filter(|formula| formula.calculated == CellContent::Error(CellError::Num))
-        .map(CalculatedFormula::engine_cell)
-        .collect();
-    if out_of_range.is_empty() {
+/// A new `#NUM!` may come from a chain that is too long. It may also be a true result, but the two
+/// look the same, so the workbook is refused.
+fn possible_long_chain(formulas: &[CalculatedFormula<'_>]) -> Option<Problem> {
+    if formulas.len() <= LONGEST_CHAIN {
         return None;
     }
 
-    let sheet_indexes = workbook.sheet_indexes();
-    let suspects = formulas
-        .iter()
-        .filter(|formula| out_of_range.contains(&formula.engine_cell()))
-        .filter(|formula| !reads_one_of(formula, &out_of_range, &sheet_indexes));
-    for formula in suspects {
-        let [sheet, row, column] = formula.engine_cell().map(usize_from_u32);
-        store.set_formula(u32_from_usize(sheet), row, column, formula.text, NO_STYLE);
-        store.commit_sources();
-
-        if read_result(store, formula.sheet_index, formula.at) != formula.calculated {
-            let message = "More than 256 formulas read each other in a row up to this cell, which \
-                           this program can't calculate yet.";
-            let problem = Problem::new(ProblemCode::NotCalculated, message);
-            return Some(problem.at(formula.location()));
-        }
-    }
-
-    None
-}
-
-fn reads_one_of(
-    formula: &CalculatedFormula<'_>,
-    cells: &FxHashSet<EngineCell>,
-    sheet_indexes: &SheetIndexes,
-) -> bool {
-    let references = FormulaTokens::of(formula.text).references();
-    references.iter().any(|reference| {
-        let own_index = usize_from_u32(formula.sheet_index);
-        let Some(sheet_index) = sheet_indexes
-            .sheet_of(reference, own_index)
-            .map(u32_from_usize)
-        else {
-            return false;
-        };
-
-        let (first, last) = (reference.area.first(), reference.area.last());
-        if first == last {
-            return cells.contains(&[sheet_index, first.row.index(), first.col.index()]);
-        }
-
-        cells.iter().any(|[sheet, row, column]| {
-            *sheet == sheet_index
-                && (first.row.index()..=last.row.index()).contains(row)
-                && (first.col.index()..=last.col.index()).contains(column)
-        })
-    })
+    let is_suspect = |formula: &&CalculatedFormula<'_>| {
+        formula.calculated == CellContent::Error(CellError::Num) && formula.kind != ResultKind::Same
+    };
+    let suspect = formulas.iter().find(is_suspect)?;
+    let message = format!(
+        "This cell gives #NUM! here. If more than {LONGEST_CHAIN} formulas read each other in a \
+         row up to it, that is wrong: this program can't calculate such a chain yet."
+    );
+    Some(Problem::new(ProblemCode::NotCalculated, message).at(suspect.location()))
 }
 
 fn find_changing_results(
