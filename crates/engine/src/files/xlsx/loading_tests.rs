@@ -607,6 +607,48 @@ fn formulas_read_what_a_linked_workbook_had_last() {
     );
 }
 
+/// Once with a sheet small enough to stay in blocks, once with one that goes to pages.
+#[test]
+fn gives_and_clears_an_area_before_the_store_has_it() {
+    for last_row in ["", "<row r=\"900000\"><c r=\"T900000\"><v>9</v></c></row>"] {
+        let rows = format!(
+            "<row r=\"1\"><c r=\"A1\" t=\"str\"><v>Region</v></c><c r=\"B1\"><v>2.5</v></c></row>\
+             <row r=\"2\"><c r=\"A2\" t=\"b\"><v>1</v></c>\
+             <c r=\"B2\"><f t=\"shared\" ref=\"B2:C2\" si=\"0\">B1*2</f><v>5</v></c>\
+             <c r=\"C2\"><f t=\"shared\" si=\"0\"/><v>0</v></c></row>{last_row}"
+        );
+        let mut workbook = read(write_workbook(&[&rows]), 20_000_000).unwrap();
+        let cell = |row, column| CellPos {
+            row: Row::new(row).unwrap(),
+            col: Col::new(column).unwrap(),
+        };
+        let area = Area::new(cell(0, 0), cell(1, 1));
+
+        let mut found = workbook.values_in(0, area);
+        found.sort_by_key(|cell| cell.at);
+        let found: Vec<_> = found
+            .into_iter()
+            .map(|cell| (cell.at, cell.value))
+            .collect();
+        assert_eq!(
+            found,
+            [
+                ((0, 0), FoundValue::Text("Region".to_owned())),
+                ((0, 1), FoundValue::Number(2.5)),
+                ((1, 0), FoundValue::Bool(true)),
+            ]
+        );
+
+        workbook.clear(0, area);
+        assert_eq!(workbook.values_in(0, area), []);
+        let mut store = CellStore::new();
+        let sheet = workbook.attach(&mut store, &[]).unwrap().sheets[0];
+        assert_eq!(formula(&store, sheet, 1, 1), None);
+        assert_eq!(formula(&store, sheet, 1, 2).as_deref(), Some("=C1*2"));
+        assert_eq!(shown(&store, sheet, 0, 0), "");
+    }
+}
+
 /// As the browser does it, where the grid creates the sheets.
 #[test]
 fn fills_sheets_that_are_there_already() {

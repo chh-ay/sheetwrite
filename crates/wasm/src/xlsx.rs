@@ -130,6 +130,33 @@ impl XlsxImport {
         .collect()
     }
 
+    /// The values in an area of a sheet, in no fixed order; formulas aren't among them.
+    #[wasm_bindgen(js_name = valuesIn)]
+    pub fn values_in(&self, sheet: usize, area: &[u32]) -> Result<XlsxValues, JsError> {
+        let mut values = XlsxValues::default();
+        for cell in self.workbook.values_in(sheet, parse_area(area)?) {
+            let (kind, number, text) = match cell.value {
+                FoundValue::Number(number) => (0, number, None),
+                FoundValue::Bool(is_true) => (1, f64::from(u8::from(is_true)), None),
+                FoundValue::Text(text) => (2, 0.0, Some(text)),
+                FoundValue::Error(text) => (3, 0.0, Some(text.to_owned())),
+            };
+            values
+                .places
+                .extend([cell.at.0, cell.at.1, cell.format, kind]);
+            values.numbers.push(number);
+            values.texts.extend(text);
+        }
+
+        Ok(values)
+    }
+
+    /// Leaves an area blank, for what draws its cells itself, such as a pivot table.
+    pub fn clear(&mut self, sheet: usize, area: &[u32]) -> Result<(), JsError> {
+        self.workbook.clear(sheet, parse_area(area)?);
+        Ok(())
+    }
+
     /// The part of a sheet without its rows, for what the engine doesn't read. Empty the second
     /// time.
     #[wasm_bindgen(js_name = takeMarkup)]
