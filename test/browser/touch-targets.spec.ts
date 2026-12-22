@@ -263,6 +263,74 @@ test.describe("on a touch screen", () => {
     expect(await painted()).toBe(resting);
   });
 
+  test("a tap anywhere on a row number or column letter selects it, beside the freeze bars too @portability", async ({
+    page,
+  }) => {
+    await page.goto("/showcases/spreadsheet/");
+    await spreadsheetShowcaseReady(page);
+    await expect(page.locator(".sheetwrite-freeze-grip").first()).toBeAttached();
+    const scroller = page.locator(".sheetwrite-scroller").first();
+    await scroller.evaluate((element) => element.scrollIntoView({ block: "center" }));
+
+    const taps = async (): Promise<string[]> => {
+      const box = await scroller.boundingBox();
+      if (box === null) throw new Error("The grid must have a scroller");
+      const headers = await page.evaluate(
+        ([left, top, width, height]) => {
+          const grid = window.__sheetwriteSpreadsheetGrid;
+          const edges = (from: number, to: number, line: (at: number) => number | undefined) => {
+            const found = new Map<number, number[]>();
+            for (let at = Math.ceil(from); at < to; at++) {
+              const index = line(at);
+              if (index !== undefined) found.set(index, [...(found.get(index) ?? []), at]);
+            }
+            return [...found];
+          };
+          return {
+            rows: edges(top, top + height, (y) => grid?.getCellAtPoint(left + width / 2, y)?.row),
+            columns: edges(
+              left,
+              left + width,
+              (x) => grid?.getCellAtPoint(x, top + height / 2)?.col,
+            ),
+          };
+        },
+        [box.x, box.y, box.width, box.height] as const,
+      );
+      const missed: string[] = [];
+      const tap = async (x: number, y: number, kind: "row" | "column", index: number) => {
+        await page.evaluate(() => {
+          const grid = window.__sheetwriteSpreadsheetGrid;
+          const sheet = grid?.getActiveSheet();
+          if (sheet) grid?.setSelection({ kind: "cell", addr: { sheet, row: 6, col: 1 } });
+        });
+        await page.touchscreen.tap(x, y);
+        const selection = await page.evaluate(() =>
+          window.__sheetwriteSpreadsheetGrid?.getSelection(),
+        );
+        const got =
+          selection?.kind === "row"
+            ? selection.row
+            : selection?.kind === "column"
+              ? selection.col
+              : null;
+        if (selection?.kind !== kind || got !== index) missed.push(`${kind} ${index} at ${x},${y}`);
+      };
+      for (const [row, ys] of headers.rows.slice(0, 4))
+        for (const y of [ys[4], ys[Math.floor(ys.length / 2)], ys.at(-5)])
+          if (y !== undefined) await tap(box.x + 16, y, "row", row);
+      for (const [column, xs] of headers.columns.slice(0, 2))
+        for (const x of [xs[Math.floor(xs.length / 2)], xs.at(-5)])
+          if (x !== undefined && xs.length > 40) await tap(x, box.y + 8, "column", column);
+      return missed;
+    };
+
+    expect(await taps()).toEqual([]);
+    await page.evaluate(() => window.__sheetwriteSpreadsheetGrid?.setFrozen(1, 0));
+    await nextFrames(page);
+    expect(await taps()).toEqual([]);
+  });
+
   test("ribbon tab row targets reach 44 px, sheet tab controls 24 px, and none overlap", async ({
     page,
   }) => {

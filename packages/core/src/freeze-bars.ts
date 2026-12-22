@@ -9,6 +9,7 @@
 import { cellPadding } from "./canvas-paint.js";
 import { h } from "./dom.js";
 import type { GeometryLayoutController } from "./geometry-layout-controller.js";
+import { TAP_SLOP } from "./grid-constants.js";
 import type { Theme } from "./types/render.js";
 
 /** What the freeze bars need from the grid. */
@@ -28,6 +29,8 @@ type Axis = "rows" | "columns";
 
 /** Room the frozen panes leave the body: one row or column of the theme's size. */
 const BODY_ROOM_COLUMNS = 64;
+/** How far past the line a finger grabs a grip, as grid.css sizes its target: the rest is the header's. */
+const TOUCH_REACH = 12;
 /** The gap between the drag's dashed line and its tip. */
 const TIP_GAP = 4;
 /** A row tip's inset from the grid's edge: the row header's padding, as its numbers have. */
@@ -214,24 +217,39 @@ export class FreezeBars {
 
   private start_drag(event: PointerEvent, axis: Axis): void {
     if (event.button !== 0) return;
+    const is_touch = event.pointerType === "touch";
     // The browser moves a touch near the line onto the grip, the nearest
-    // control, even from the line's frozen side, where the last frozen row's
-    // or column's resize grip is; a press there goes on to the grid.
-    if (this.offset_at(axis, event) < this.edge(axis, this.frozen(axis))) {
-      this.host.scroller.dispatchEvent(new PointerEvent("pointerdown", event));
+    // control: from the frozen side, where the last frozen row's or column's
+    // resize grip is, and from the row numbers or column letters past the
+    // strip. A press there goes on to the grid.
+    const past = this.offset_at(axis, event) - this.edge(axis, this.frozen(axis));
+    if (past < 0 || (is_touch && past > TOUCH_REACH)) {
+      this.press_grid(event);
       return;
     }
     event.preventDefault();
     event.stopPropagation();
     const grip = this.grips[axis];
     grip.setPointerCapture(event.pointerId);
-    grip.dataset.active = "";
     const start = this.frozen(axis);
     let count = start;
-    write_max(grip, this.max(axis));
-    this.preview(axis, count, false);
+    // A finger drags once it has moved further than a tap: a tap on the
+    // strip selects the row or column under it.
+    let is_dragging = false;
+    const drag = (): void => {
+      is_dragging = true;
+      grip.dataset.active = "";
+      write_max(grip, this.max(axis));
+      this.preview(axis, count, false);
+    };
+    if (!is_touch) drag();
 
     const move = (moved: PointerEvent): void => {
+      if (!is_dragging) {
+        const travel = Math.hypot(moved.clientX - event.clientX, moved.clientY - event.clientY);
+        if (travel <= TAP_SLOP) return;
+        drag();
+      }
       const next = this.nearest(axis, this.offset_at(axis, moved));
       if (next === count) return;
       const is_freezing_more = next > count;
@@ -250,7 +268,12 @@ export class FreezeBars {
       if (drop && count !== start) this.freeze(axis, count);
       else this.sync();
     };
-    const on_up = (): void => end(true);
+    const on_up = (lifted: PointerEvent): void => {
+      end(true);
+      if (is_dragging) return;
+      this.press_grid(event);
+      this.host.scroller.dispatchEvent(new PointerEvent("pointerup", lifted));
+    };
     const on_cancel = (): void => end(false);
     // Escape during a drag puts the freeze back, as Escape ends a drag elsewhere in the grid.
     const on_escape = (key: KeyboardEvent): void => {
@@ -264,6 +287,12 @@ export class FreezeBars {
     grip.addEventListener("pointerup", on_up);
     grip.addEventListener("pointercancel", on_cancel);
     grip.addEventListener("keydown", on_escape, true);
+  }
+
+  /** Hand a press on the grip to the grid under it, which keeps the focus where it was. */
+  private press_grid(event: PointerEvent): void {
+    event.preventDefault();
+    this.host.scroller.dispatchEvent(new PointerEvent("pointerdown", event));
   }
 
   /**

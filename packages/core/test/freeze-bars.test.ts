@@ -48,13 +48,19 @@ function grip(host: HTMLElement, axis: "rows" | "columns"): HTMLDivElement {
   return element;
 }
 
-function press(target: HTMLElement, type: string, client_x: number, client_y: number): void {
+function press(
+  target: HTMLElement,
+  type: string,
+  client_x: number,
+  client_y: number,
+  pointer_type = "mouse",
+): void {
   target.dispatchEvent(
     new PointerEvent(type, {
       clientX: client_x,
       clientY: client_y,
       pointerId: 1,
-      pointerType: "mouse",
+      pointerType: pointer_type,
       button: 0,
       buttons: type === "pointerup" ? 0 : 1,
       bubbles: true,
@@ -95,6 +101,30 @@ describe("freeze bars", () => {
     press(rows, "pointerdown", x, three_rows + 1);
     press(rows, "pointermove", x, three_rows + 2 * DEFAULT_THEME.rowHeight);
     rows.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(workbook.sheets[0]?.frozenRows).toBe(3);
+  });
+
+  it("leaves the row numbers to a finger, except for a drag that starts on its own strip", async () => {
+    const { host, workbook } = await mount();
+    const rows = grip(host, "rows");
+    const x = DEFAULT_THEME.rowHeaderWidth / 2;
+    const { headerHeight: top, rowHeight: row } = DEFAULT_THEME;
+    const swipe = (from: number, to: number): void => {
+      press(rows, "pointerdown", x, from, "touch");
+      press(rows, "pointermove", x, to, "touch");
+      press(rows, "pointerup", x, to, "touch");
+    };
+
+    // A tap on the strip, and one past it that the browser moves onto the grip.
+    for (const y of [top + 4, top + row - 6]) {
+      grid?.setSelection({ kind: "cell", addr: { sheet: "s1", row: 5, col: 1 } });
+      swipe(y, y);
+      expect(grid?.getSelection()).toMatchObject({ kind: "row", row: 0 });
+    }
+
+    swipe(top + row - 6, top + 3 * row);
+    expect(workbook.sheets[0]?.frozenRows ?? 0).toBe(0);
+    swipe(top + 4, top + 3 * row);
     expect(workbook.sheets[0]?.frozenRows).toBe(3);
   });
 

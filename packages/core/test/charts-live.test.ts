@@ -547,7 +547,7 @@ describe("chart identities and resolution", () => {
       { op: "setChart", sheet: "other", chart: chart("clock", range("other", 1, 2, 1, 2)) },
     ]);
     events.length = 0;
-    store.recalculateVolatile(new Date("2024-01-02T00:00:00Z"));
+    store.recalculateVolatile(new Date(2024, 0, 2));
     expect(events[0]?.charts).toEqual([{ sheet: "other", id: "clock" }]);
     expect(resolveChartView(store, "other", "clock")?.series[0]?.values).toEqual([45293]);
     events.length = 0;

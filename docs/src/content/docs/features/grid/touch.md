@@ -67,7 +67,8 @@ For `pointerType: "touch"` the policy is:
 | Tap on a column header | Select the column. |
 | Drag starting on a plain cell | **Native scroll**. The grid neither captures the pointer nor calls `preventDefault`. |
 | Drag starting on the fill handle | Drag-to-fill (pointer captured). On a touch screen the handle is a round grip, and a finger within 22 px of it grabs it; a tap there that drags no fill selects the tapped cell. |
-| Drag starting on a row/column resize boundary | Resize (pointer captured). |
+| Drag starting on a row/column resize boundary | Resize (pointer captured). A tap there selects the row or column. |
+| Drag starting on a freeze bar | Freeze up to where it is dropped (pointer captured). The bar takes a finger on its line and 12 px past it; a tap there selects the row or column. |
 | Drag starting on the border of a multi-cell selection (±6px band) | Extend the selection (pointer captured). |
 | Double-tap on a cell | Begin editing (the browser's synthesized `dblclick`). |
 | Tap on the active cell | Open the cell menu as Excel mobile's action bar, once the double-tap window (300 ms) has passed. As in Excel for iPad, where a tap opens a cell's Edit menu ([Excel for iPad touch guide](https://support.microsoft.com/en-us/excel/excel-for-ipad-touch-guide)). |

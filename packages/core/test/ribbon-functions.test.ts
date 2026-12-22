@@ -131,18 +131,25 @@ async function open_arguments(formula: string) {
   await settled();
   grid.actions.insertFunction();
 
-  const panel = await elementAdded(host, ".sheetwrite-panel", HTMLElement);
+  await elementAdded(host, ".sheetwrite-panel", HTMLElement);
   const field = (index: number): HTMLInputElement => {
-    const input = panel.querySelectorAll<HTMLInputElement>("input")[index];
+    const input = host.querySelectorAll<HTMLInputElement>(".sheetwrite-panel input")[index];
     if (input === undefined) throw new Error(`no field ${index}`);
     return input;
   };
   const store = (): string | null => {
-    [...panel.querySelectorAll("button")].find((button) => button.textContent === "OK")?.click();
+    [...host.querySelectorAll<HTMLButtonElement>(".sheetwrite-panel button")]
+      .find((button) => button.textContent === "OK")
+      ?.click();
     if (host.querySelector("textarea.sheetwrite-editor") !== null) throw new Error("OK refused it");
     return grid.store.getFormula(cell);
   };
-  return { field, store };
+  const press_again = async (): Promise<void> => {
+    grid.actions.insertFunction();
+    await settled();
+    await settled();
+  };
+  return { field, store, press_again };
 }
 
 // `=VLOOKUP(3,A1:B4,2,)` asks for an exact match, `=VLOOKUP(3,A1:B4,2)` for the next smaller one.
@@ -173,6 +180,17 @@ it("Function Arguments takes back only the commas it added", async () => {
   type(field(5), "");
 
   expect(store()).toBe("=XLOOKUP(1,A1:A2,)");
+});
+
+it("Insert Function pressed again leaves the arguments of the same call as they are", async () => {
+  const { field, store, press_again } = await open_arguments("=VLOOKUP(3,A1:B4,2)");
+  const last = field(3);
+  type(last, "FALSE");
+  await press_again();
+
+  expect(field(3) === last).toBe(true);
+  type(field(3), "");
+  expect(store()).toBe("=VLOOKUP(3,A1:B4,2)");
 });
 
 it("Insert Function does nothing in a cell the user moved to while its code loaded", async () => {

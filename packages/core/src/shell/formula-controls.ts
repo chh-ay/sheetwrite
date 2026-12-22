@@ -333,15 +333,15 @@ export function createNameBox(
     h("span", { class: "sheetwrite-chevron", "aria-hidden": "true" }),
   );
 
+  const lifetime = new Scope();
   const box = h("div", "sheetwrite-field sheetwrite-name-box", input, arrow);
-  box.append(nameBoxDivider(box));
+  box.append(nameBoxDivider(box, lifetime));
 
   let committed = "";
   let dirty = false;
   let list: NameList | null = null;
   /** The field shows a name the keys moved to in the list, which nobody typed or chose. */
   let browsed = false;
-  const lifetime = new Scope();
   const focus_grid = grid_focus(grid, options.focusGrid);
 
   // Excel's alert, read out as it opens; OK gives the keys back to the name
