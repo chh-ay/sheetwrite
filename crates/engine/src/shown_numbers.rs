@@ -45,12 +45,14 @@ fn spaced_date(text: &str, conventions: &Conventions) -> Option<Entry> {
         return None;
     }
 
+    let FieldValue::Entry(entry) = convert(trimmed, Convert::LikeExcel, conventions) else {
+        return None;
+    };
+
     let is_one_word = trimmed.bytes().all(|byte| byte.is_ascii_alphanumeric());
-    match convert(trimmed, Convert::LikeExcel, conventions) {
-        FieldValue::Entry(entry) if entry.format == EntryFormat::MonthYear && is_one_word => None,
-        FieldValue::Entry(entry) if entry.format.is_date() || entry.format.is_time() => Some(entry),
-        _ => None,
-    }
+    let joins_year = entry.format == EntryFormat::MonthYear && is_one_word;
+    let is_date = entry.format.is_date() || entry.format.is_time();
+    (is_date && !joins_year).then_some(entry)
 }
 
 /// Splits after `units` UTF-16 units, or at the end of a shorter text.
