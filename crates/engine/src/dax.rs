@@ -33,7 +33,8 @@ mod time;
 
 use wasm_bindgen::prelude::wasm_bindgen;
 
-use crate::families::{is_resident, Module};
+use crate::families::is_resident;
+use crate::loadable_module::Module;
 use crate::types::FormulaError;
 
 /// Why a DAX formula cannot be evaluated. Each maps to the error value its

@@ -26,7 +26,7 @@ use super::super::shape::{ArrayShape, Extent};
 use super::super::value::number_from_value;
 use super::super::{calc_reason::CalcReason, EvalAt, EvalPass};
 use crate::calc::{Ast, Func, LambdaDefinition};
-use crate::families::Module;
+use crate::loadable_module::Module;
 use crate::memory::MemoryOwnerStats;
 use crate::store::names::{InPlace, NameScope};
 use crate::store::CellStore;
@@ -38,23 +38,14 @@ mod accumulate;
 mod resolve;
 mod shape;
 
-use accumulate::{reduce, reduce_produces_array, scan};
+pub(crate) use accumulate::reduce_produces_array;
+use accumulate::{reduce, scan};
 pub(crate) use resolve::resolve_parameters;
 use resolve::valid_parameters;
 pub(crate) use shape::bound;
 pub(in crate::eval) use shape::shape;
 
-family_functions! {
-    #[expect(clippy::upper_case_acronyms, reason = "variants spell the Excel names")]
-    BYCOL,
-    BYROW,
-    ISOMITTED,
-    LAMBDA,
-    MAKEARRAY,
-    MAP,
-    REDUCE,
-    SCAN,
-}
+pub(super) use crate::calc::family::Lambda as Function;
 
 /// The name of the call that runs a LAMBDA value, `f(2)` or `LAMBDA(x,x)(2)`.
 pub(crate) const CALL: &str = "$LAMBDA_CALL";
@@ -68,8 +59,8 @@ pub(crate) enum Invocation {
 }
 
 impl Invocation {
-    pub(crate) fn of(id: u16) -> Self {
-        Self::Helper(Function::of(id))
+    pub(crate) fn of(function: Func) -> Self {
+        Self::Helper(Function::of(function))
     }
 }
 
@@ -514,28 +505,9 @@ const fn parameter_slot_shape(slot: &Slot) -> Option<Extent> {
     }
 }
 
-pub(crate) fn produces_array(
-    invocation: Invocation,
-    arguments: &[Ast],
-    shapes: Shapes<'_>,
-) -> bool {
-    match invocation {
-        Invocation::Helper(
-            Function::MAP
-            | Function::SCAN
-            | Function::BYROW
-            | Function::BYCOL
-            | Function::MAKEARRAY,
-        ) => true,
-        Invocation::Call => call_produces_array(arguments, shapes),
-        Invocation::Helper(Function::REDUCE) => reduce_produces_array(arguments, shapes),
-        Invocation::Helper(Function::ISOMITTED | Function::LAMBDA) => false,
-    }
-}
-
 /// Whether a call's body produces an array with these arguments: each
 /// parameter is an array exactly when its argument is.
-fn call_produces_array<'a>(arguments: &'a [Ast], shapes: Shapes<'a>) -> bool {
+pub(crate) fn call_produces_array<'a>(arguments: &'a [Ast], shapes: Shapes<'a>) -> bool {
     if shapes.nesting >= CALL_DEPTH_LIMIT {
         return false;
     }

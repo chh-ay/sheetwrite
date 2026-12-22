@@ -52,7 +52,7 @@ fn resolve_in(ast: &mut Ast, scopes: &mut Vec<Scope>) {
                 *ast = parameter(name, found);
             }
         }
-        Ast::Func(Func::Analysis(crate::eval::analysis::LAMBDA_ID), arguments, _) => {
+        Ast::Func(Func::LAMBDA, arguments, _) => {
             if let Some(definition) = resolve_lambda(arguments, scopes) {
                 *ast = definition;
             }

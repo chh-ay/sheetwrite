@@ -25,7 +25,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use crate::calc::{
-    parse_a1, sheet_name_key, write_col, Ast, CellRef, Func, RangeFlags, RefFlags, SheetRef,
+    parse_a1, sheet_name_key, write_col, Ast, CellRef, Func, Gives, RangeFlags, RefFlags, SheetRef,
 };
 use crate::sheet_handle::SheetHandle;
 use crate::store::names::NameScope;
@@ -119,10 +119,7 @@ impl RewriteScope {
 /// INDIRECT, the range operator (`A1:INDEX(B1:B9,3)`) and the trim
 /// references (`A1:.B9`).
 pub(super) const fn is_runtime_reference(func: Func) -> bool {
-    matches!(
-        func,
-        Func::Offset | Func::Indirect | Func::RangeOp | Func::TrimRef(_)
-    )
+    matches!(func.behaviour().gives, Gives::RangeAtRun) && !matches!(func, Func::AnchorArray)
 }
 
 /// Whether `ast` resolves a reference at run time ([`is_runtime_reference`]),
@@ -281,8 +278,10 @@ impl CellStore {
             Func::Offset => self.offset_reference(arguments, sheet, pass, depth)?,
             Func::Indirect => self.indirect_reference(arguments, sheet, pass, depth)?,
             Func::RangeOp => self.range_operator_range(arguments, at, pass)?,
-            Func::TrimRef(edges) => self.trimmed_range(arguments, edges, sheet)?,
-            _ => return Err(FormulaError::Ref),
+            _ => match func.trim_edges() {
+                Some(edges) => self.trimmed_range(arguments, edges, sheet)?,
+                None => return Err(FormulaError::Ref),
+            },
         };
 
         if range.row_end as usize >= SPILL_MAX_ROWS || range.col_end as usize >= SPILL_MAX_COLS {
@@ -396,7 +395,7 @@ impl CellStore {
                     *ast = node;
                 }
             }
-            Ast::Func(Func::Let | Func::Analysis(_), arguments, _) => {
+            Ast::Func(func, arguments, _) if *func == Func::Let || func.family().is_some() => {
                 self.rewrite_deferred(arguments, sheet, pass, depth)
             }
             Ast::UnknownFunc(call) => self.rewrite_deferred(&mut call.args, sheet, pass, depth),
@@ -741,7 +740,7 @@ impl CellStore {
     ) -> EvalResult {
         let EvalAt { sheet, depth } = at;
         match func {
-            Func::Offset | Func::Indirect | Func::RangeOp | Func::TrimRef(_) => {
+            _ if is_runtime_reference(func) => {
                 self.eval_runtime_reference(func, arguments, at, pass)
             }
             Func::Intersect => self.eval_intersection(arguments, sheet, pass, depth),

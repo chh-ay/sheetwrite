@@ -14,40 +14,18 @@
 use std::cell::Cell;
 use wasm_bindgen::prelude::wasm_bindgen;
 
-use crate::calc::{Ast, Func};
+use crate::calc::Ast;
+use crate::loadable_module::{Module, ModuleSet};
 use crate::sheet_handle::SheetHandle;
 use crate::store::names::NameScope;
 use crate::store::CellStore;
 use crate::types::FORMULA_RECURSION_LIMIT;
 
-/// A family's module; its value is its bit in the resident and pending masks.
-/// Bit 10 is the XLSX formula conversion, whose exports only `@sheetwrite/xlsx`
-/// calls; it loads that family before it converts, so the engine never asks.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Module {
-    Stats = 0,
-    Finance = 1,
-    Engineering = 2,
-    Math = 3,
-    Array = 4,
-    Lambda = 5,
-    Text = 6,
-    Dates = 7,
-    Database = 8,
-    Pivot = 9,
-    /// DAX: the measures of model pivots.
-    Dax = 13,
-    /// `FORECAST.ETS` and its interval, seasonality and statistics.
-    Forecast = 14,
-}
-
-impl Module {
-    #[expect(
-        clippy::as_conversions,
-        reason = "a fieldless enum's discriminant needs `as`, and the variants run 0 to 14"
-    )]
-    pub(crate) const fn bit(self) -> u32 {
-        1 << self as u32
+/// Lets the loader fetch `modules` before the first evaluation needs them.
+pub(crate) fn request(modules: ModuleSet) {
+    let missing = modules.bits() & !RESIDENT.with(Cell::get);
+    if missing != 0 {
+        PENDING.with(|pending| pending.set(pending.get() | missing));
     }
 }
 
@@ -135,12 +113,8 @@ fn calls_family(ast: &Ast, mask: u32, names: NameScope<'_>, depth: usize) -> boo
         return true;
     }
     if let Ast::Func(func, ..) = ast {
-        let module = if let Func::Analysis(id) = func {
-            Some(crate::eval::analysis::module(*id))
-        } else {
-            builtin_family(*func)
-        };
-        if module.is_some_and(|family| family.bit() & mask != 0) {
+        let module = func.declaration().module;
+        if module.is_some_and(|known| known.bit() & mask != 0) {
             return true;
         }
     }
@@ -151,61 +125,4 @@ fn calls_family(ast: &Ast, mask: u32, names: NameScope<'_>, depth: usize) -> boo
             .is_some_and(|expression| calls_family(expression, mask, names, depth + 1));
     }
     ast.any_child(&mut |child| calls_family(child, mask, names, depth + 1))
-}
-
-/// The family whose module holds a built-in's code, for the built-ins that
-/// `wasm-split` moves out of the primary: no measured workload or first-load
-/// profile calls them. The branching built-ins are listed for their array
-/// path only; a family's arrival recalculates every formula that names one,
-/// which also covers the formulas that hid `#GETTING_DATA` behind `IFERROR`.
-const fn builtin_family(func: Func) -> Option<Module> {
-    if matches!(
-        func,
-        Func::Transpose
-            | Func::ChooseCols
-            | Func::ChooseRows
-            | Func::TrimRange
-            | Func::If
-            | Func::IfError
-            | Func::IfNa
-            | Func::Ifs
-            | Func::Switch
-            | Func::Choose
-    ) {
-        return Some(Module::Array);
-    }
-    if matches!(
-        func,
-        Func::Sin
-            | Func::Cos
-            | Func::Tan
-            | Func::Cot
-            | Func::Csc
-            | Func::Sec
-            | Func::Asin
-            | Func::Acos
-            | Func::Atan
-            | Func::Atan2
-            | Func::Acot
-            | Func::Sinh
-            | Func::Cosh
-            | Func::Tanh
-            | Func::Coth
-            | Func::Csch
-            | Func::Sech
-            | Func::Asinh
-            | Func::Acosh
-            | Func::Atanh
-            | Func::Acoth
-            | Func::Degrees
-            | Func::Radians
-            | Func::Roman
-            | Func::Arabic
-            | Func::Base
-            | Func::Decimal
-    ) {
-        Some(Module::Math)
-    } else {
-        None
-    }
 }

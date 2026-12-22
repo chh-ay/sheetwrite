@@ -7,9 +7,6 @@
  * formula contract inventory, the reference text, the compatibility test set
  * and the engine source, so a page cannot drift from what the engine runs.
  */
-import { readdir, readFile } from "node:fs/promises";
-import { join } from "node:path";
-
 import { repositorySourceUrl } from "../docs/src/lib/repository.js";
 import { compareReviewedObservation } from "./conformance/compare.js";
 import type {
@@ -18,6 +15,7 @@ import type {
   ConformanceResult,
   ReviewedObservation,
 } from "./conformance/types.js";
+import { readFunctionDeclarations } from "./function-declarations.js";
 
 /** One argument as the page lists it, under Excel's name for it. */
 interface FunctionPageArgument {
@@ -432,47 +430,14 @@ export function renderFunctionPage(input: FunctionPageInput): string {
   return `${lines.join("\n").trimEnd()}\n`;
 }
 
-/** A `family_functions!` entry: `DATEDIF,` or `NETWORKDAYS_INTL = "NETWORKDAYS.INTL",`. */
-const FAMILY_FUNCTION = /^\s*([A-Z][A-Z0-9_]*)\s*(?:=\s*"([^"]+)")?\s*,/gmu;
-const FAMILY_FUNCTIONS_CALL = /family_functions!\s*\{([\s\S]*?)\n\}/gu;
-const ANALYSIS_DIRECTORY = "crates/engine/src/eval/analysis";
-
-/**
- * The engine family of every function a family module holds, by Excel name.
- * Each module under `eval/analysis` names its functions in `family_functions!`,
- * and `packages/wasm/families.json` puts the module in a family by its path.
- * A function in no family module is in the primary module.
- */
+/** The engine family of every function that loads with one, by Excel name. */
 export async function engineFamiliesByFunction(
   repositoryRoot: string,
 ): Promise<ReadonlyMap<string, string>> {
-  const rules: unknown = JSON.parse(
-    await readFile(join(repositoryRoot, "packages/wasm/families.json"), "utf8"),
+  const declarations = await readFunctionDeclarations(repositoryRoot);
+  return new Map(
+    declarations.flatMap(({ name, family }) => (family === undefined ? [] : [[name, family]])),
   );
-  if (typeof rules !== "object" || rules === null)
-    throw new Error("families.json is not an object");
-  const family_of_module = new Map<string, string>();
-  for (const [family, rule] of Object.entries(rules)) {
-    const paths: unknown =
-      typeof rule === "object" && rule !== null && "paths" in rule ? rule.paths : undefined;
-    if (!Array.isArray(paths)) throw new Error(`families.json ${family} has no paths`);
-    for (const path of paths) if (typeof path === "string") family_of_module.set(path, family);
-  }
-
-  const directory = join(repositoryRoot, ANALYSIS_DIRECTORY);
-  const families = new Map<string, string>();
-  for (const file of (await readdir(directory)).filter((entry) => entry.endsWith(".rs")).sort()) {
-    const family = family_of_module.get(`eval::analysis::${file.replace(/\.rs$/u, "")}::`);
-    if (family === undefined) continue;
-    const source = await readFile(join(directory, file), "utf8");
-    for (const [, body = ""] of source.matchAll(FAMILY_FUNCTIONS_CALL)) {
-      for (const [, identifier = "", spelled] of body.matchAll(FAMILY_FUNCTION)) {
-        const excel_name = spelled ?? identifier;
-        if (!families.has(excel_name)) families.set(excel_name, family);
-      }
-    }
-  }
-  return families;
 }
 
 /** The checks of each function in the compatibility test set, by function name, in test-set order. */

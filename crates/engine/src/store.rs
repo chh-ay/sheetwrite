@@ -1732,6 +1732,7 @@ impl CellStore {
             &|span| place_span(span, &self.tab_order()),
             &|written| self.bindings.tables.bind(written, at),
         )?;
+        crate::families::request(features.modules);
 
         if features.names {
             ast = self.bind_formula_names(ast, formula_sheet);

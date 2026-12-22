@@ -10,31 +10,14 @@ use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
-use super::super::lift::ValueArgs;
 use super::super::matrix::EvalMatrix;
 use super::super::shape::ArrayShape;
 use super::super::value::{number_from_text, text_from_value};
-use super::super::Shapes;
 use super::super::{EvalAt, EvalPass};
 use evaluate::{Evaluator, Failure};
 use xml::{is_xml_space, Document, Kind};
 
-family_functions! {
-    #[expect(clippy::upper_case_acronyms, reason = "variants spell the Excel names")]
-    ENCODEURL,
-    FILTERXML,
-}
-
-/// Both functions take one value in each argument, so an array there runs
-/// them once for each element.
-pub(super) const fn value_args(_: Function) -> ValueArgs {
-    ValueArgs::ALL
-}
-
-/// FILTERXML lists the nodes it finds; ENCODEURL returns one text.
-pub(super) const fn produces_array(function: Function, _: &[Ast], _: Shapes<'_>) -> bool {
-    matches!(function, Function::FILTERXML)
-}
+pub(super) use crate::calc::family::Web as Function;
 
 /// The longest text ENCODEURL returns; one character longer is `#VALUE!`.
 const MAX_ENCODED_CHARS: usize = 32_766;

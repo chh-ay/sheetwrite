@@ -7,7 +7,6 @@ use crate::store::CellStore;
 use crate::types::{CellRange, FORMULA_RECURSION_LIMIT, KIND_EMPTY, KIND_NUMBER};
 
 use super::super::functions::{require_arity, FuncAccumulator};
-use super::super::lift::ValueArgs;
 use super::super::matrix::{is_range_argument, range_from_ast};
 use super::super::range_reader::RangeReader;
 use super::super::value::aggregate_number;
@@ -15,56 +14,7 @@ use super::super::{EvalAt, EvalPass};
 use super::arguments::number_arg;
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
-family_functions! {
-    #[expect(
-        non_camel_case_types,
-        clippy::upper_case_acronyms,
-        reason = "variants spell the Excel names, with `_` for `.`"
-    )]
-    CEILING_MATH = "CEILING.MATH",
-    COMBIN,
-    COMBINA,
-    FACT,
-    FACTDOUBLE,
-    FLOOR_MATH = "FLOOR.MATH",
-    MULTINOMIAL,
-    PERMUT,
-    PERMUTATIONA,
-    SERIESSUM,
-    SQRTPI,
-    SUMSQ,
-    SUMX2MY2,
-    SUMX2PY2,
-    SUMXMY2,
-}
-
-/// The arguments of `function` that take one value: every argument, except
-/// the number lists and the coefficients of SERIESSUM. FACTDOUBLE, SERIESSUM
-/// and SQRTPI came from the Analysis ToolPak, so a range there is refused.
-pub(super) const fn value_args(function: Function) -> ValueArgs {
-    match function {
-        Function::SERIESSUM => ValueArgs::at(&[0, 1, 2]).refusing_ranges(),
-        Function::MULTINOMIAL
-        | Function::SUMSQ
-        | Function::SUMX2MY2
-        | Function::SUMX2PY2
-        | Function::SUMXMY2 => ValueArgs::NONE,
-        Function::FACTDOUBLE | Function::SQRTPI => ValueArgs::ALL.refusing_ranges(),
-        Function::CEILING_MATH
-        | Function::COMBIN
-        | Function::COMBINA
-        | Function::FACT
-        | Function::FLOOR_MATH
-        | Function::PERMUT
-        | Function::PERMUTATIONA => ValueArgs::ALL,
-    }
-}
-
-/// Functions whose arguments are number lists. See
-/// [`super::Family::reference_cells`] for what this changes.
-pub(crate) const fn reads_cells_as_references(function: Function) -> bool {
-    matches!(function, Function::MULTINOMIAL | Function::SUMSQ)
-}
+pub(super) use crate::calc::family::Math as Function;
 
 /// The largest arguments whose results are finite IEEE doubles.
 const MAX_FACTORIAL_ARGUMENT: f64 = 170.0;

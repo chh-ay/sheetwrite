@@ -1113,7 +1113,7 @@ impl CellStore {
     /// Pending changes wait, recorded, while the pivot family is not resident.
     pub(crate) fn settle_pivots(&mut self) {
         if self.pivots.as_deref().is_none_or(PivotRegistry::is_idle)
-            || !crate::families::is_resident(crate::families::Module::Pivot)
+            || !crate::families::is_resident(crate::loadable_module::Module::Pivot)
         {
             return;
         }

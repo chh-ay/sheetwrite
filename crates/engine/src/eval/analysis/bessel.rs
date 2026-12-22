@@ -22,13 +22,7 @@ use super::super::functions::{require_arity, FuncAccumulator};
 use super::arguments::number_arg;
 use crate::types::{EvalResult, FormulaError, Value};
 
-family_functions! {
-    #[expect(clippy::upper_case_acronyms, reason = "variants spell the Excel names")]
-    BESSELI,
-    BESSELJ,
-    BESSELK,
-    BESSELY,
-}
+pub(super) use crate::calc::family::Bessel as Function;
 
 /// J and Y switch from the rational functions to the asymptotic form here.
 const ASYMPTOTIC_START: f64 = 8.0;

@@ -5,7 +5,7 @@
 
 use std::rc::Rc;
 
-use crate::calc::{value_args, ArrayLiteral, Ast, Func};
+use crate::calc::{Argument, ArrayLiteral, Ast, Func};
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{CellRange, FormulaError, FormulaResult, Value};
@@ -14,82 +14,9 @@ use super::array::{ast_produces_array, Shapes};
 use super::index::index_selects_whole_axis;
 use super::matrix::{add_text_bytes, range_from_ast, EvalMatrix};
 use super::operators::Operand;
+use super::reference::is_runtime_reference;
 use super::shape::ArrayShape;
 use super::{EvalAt, EvalPass, FORMULA_RECURSION_LIMIT};
-
-/// The first of the two bits that stand for every later argument, one for the
-/// even places and one for the odd ones.
-const FIRST_REPEATED: usize = u16::BITS as usize - 2;
-
-/// Bit `i` of `positions` is argument `i`; the last two bits repeat, for the up
-/// to 255 arguments of SUMIFS. `refuses_ranges`: a range there is `#VALUE!`.
-#[derive(Clone, Copy)]
-pub(crate) struct ValueArgs {
-    positions: u16,
-    refuses_ranges: bool,
-}
-
-impl ValueArgs {
-    /// No argument: the function is never lifted.
-    pub(crate) const NONE: Self = Self::of(0);
-    /// Every argument, however many the call has.
-    pub(crate) const ALL: Self = Self::of(u16::MAX);
-
-    const fn of(positions: u16) -> Self {
-        Self {
-            positions,
-            refuses_ranges: false,
-        }
-    }
-
-    /// Each position is below [`FIRST_REPEATED`].
-    pub(crate) const fn at(positions: &[usize]) -> Self {
-        let mut bits = 0;
-        let mut next = 0;
-        while next < positions.len() {
-            bits |= 1 << positions[next];
-            next += 1;
-        }
-        Self::of(bits)
-    }
-
-    pub(crate) const fn every_second_from(first: usize) -> Self {
-        const EVEN_ARGUMENTS: u16 = 0x5555;
-        Self::of(EVEN_ARGUMENTS << first)
-    }
-
-    /// The same arguments but the one at `index`, which is below
-    /// [`FIRST_REPEATED`].
-    pub(super) const fn without(self, index: usize) -> Self {
-        Self {
-            positions: self.positions & !(1 << index),
-            refuses_ranges: self.refuses_ranges,
-        }
-    }
-
-    /// The same arguments for an Analysis ToolPak function: a reference to
-    /// more than one cell in one of them makes the call `#VALUE!`.
-    pub(crate) const fn refusing_ranges(self) -> Self {
-        Self {
-            positions: self.positions,
-            refuses_ranges: true,
-        }
-    }
-
-    pub(super) const fn is_none(self) -> bool {
-        self.positions == 0
-    }
-
-    /// Whether the argument at `index` takes one value.
-    pub(crate) const fn takes(self, index: usize) -> bool {
-        let bit = if index < FIRST_REPEATED {
-            index
-        } else {
-            FIRST_REPEATED + (index & 1)
-        };
-        self.positions & (1 << bit) != 0
-    }
-}
 
 /// Whether a call of `func` with `args` is lifted: an argument that takes
 /// one value is an array. Most calls have no array argument, and this
@@ -109,16 +36,14 @@ pub(super) fn lifts(func: Func, arguments: &[Ast], shapes: Shapes<'_>) -> bool {
 /// so the common case stays small.
 #[inline(never)]
 fn array_at_value_arg(func: Func, arguments: &[Ast], first: usize, shapes: Shapes<'_>) -> bool {
-    let value_args = value_args(func);
-    value_args.takes(first)
-        || (!value_args.is_none()
-            && arguments
-                .iter()
-                .enumerate()
-                .skip(first + 1)
-                .any(|(index, argument)| {
-                    value_args.takes(index) && ast_produces_array(argument, shapes)
-                }))
+    func.argument(first).runs_once_for_each()
+        || arguments
+            .iter()
+            .enumerate()
+            .skip(first + 1)
+            .any(|(index, argument)| {
+                func.argument(index).runs_once_for_each() && ast_produces_array(argument, shapes)
+            })
 }
 
 /// The argument that gives the scalar path `value`. Blank and errors have no
@@ -205,13 +130,12 @@ impl CellStore {
         formula_sheet: SheetHandle,
         pass: &mut EvalPass<'_>,
     ) -> FormulaResult<ArrayShape> {
-        let value_args = value_args(func);
-        if self.refuses_a_range(value_args, arguments, EvalAt::new(formula_sheet, 0), pass) {
+        if self.refuses_a_range(func, arguments, EvalAt::new(formula_sheet, 0), pass) {
             return Err(FormulaError::Value);
         }
         let (mut rows, mut columns) = (1, 1);
         for (index, argument) in arguments.iter().enumerate() {
-            if value_args.takes(index) {
+            if func.argument(index).runs_once_for_each() {
                 let shape = self.argument_shape(argument, formula_sheet, pass)?;
                 rows = rows.max(shape.rows);
                 columns = columns.max(shape.columns);
@@ -251,14 +175,14 @@ impl CellStore {
             sheet,
             depth,
         } = call;
-        let value_args = value_args(func);
-        if self.refuses_a_range(value_args, arguments, EvalAt::new(sheet, depth), pass) {
+        if self.refuses_a_range(func, arguments, EvalAt::new(sheet, depth), pass) {
             return Err(FormulaError::Value);
         }
         let mut operands = Vec::with_capacity(arguments.len());
         let (mut rows, mut columns, mut operand_bytes) = (1, 1, 0_usize);
         for (index, argument) in arguments.iter().enumerate() {
-            let lifted = value_args.takes(index) && !matches!(argument, Ast::Missing);
+            let lifted =
+                func.argument(index).runs_once_for_each() && !matches!(argument, Ast::Missing);
             let operand = lifted.then(|| self.lifted_operand(argument, sheet, pass, depth));
             if let Some(evaluated) = &operand {
                 let (operand_rows, operand_cols) = evaluated.shape();
@@ -284,20 +208,17 @@ impl CellStore {
         Ok(EvalMatrix::new(rows, columns, values))
     }
 
-    /// Whether an Analysis ToolPak call gets a reference to more than one
-    /// cell in an argument that takes one value, which makes the whole call
-    /// `#VALUE!`.
     fn refuses_a_range(
         &self,
-        value_args: ValueArgs,
+        func: Func,
         call_args: &[Ast],
         at: EvalAt,
         pass: &mut EvalPass<'_>,
     ) -> bool {
-        value_args.refuses_ranges
-            && call_args.iter().enumerate().any(|(index, argument)| {
-                value_args.takes(index) && self.refers_to_several_cells(argument, at.deeper(), pass)
-            })
+        call_args.iter().enumerate().any(|(index, argument)| {
+            func.argument(index) == Argument::ToolPak
+                && self.refers_to_several_cells(argument, at.deeper(), pass)
+        })
     }
 
     /// Whether `argument` evaluates to a reference to more than one cell: a
@@ -324,7 +245,7 @@ impl CellStore {
         };
         match func {
             Func::Union | Func::AnchorArray => true,
-            Func::Offset | Func::Indirect | Func::RangeOp | Func::TrimRef(_) => self
+            _ if is_runtime_reference(*func) => self
                 .runtime_range(*func, call_args, at.deeper(), pass)
                 .is_ok_and(covers_several_cells),
             Func::Index => index_selects_whole_axis(call_args),

@@ -7,49 +7,19 @@ use regex_lite::{Captures, Regex};
 use super::super::regex_patterns::build_regex;
 
 use super::super::calc_reason::CalcReason;
-use super::super::lift::ValueArgs;
 use super::super::matrix::{optional_ast, range_from_ast, EvalMatrix, SPILL_MAX_CELLS};
 use super::super::number_format::{format_number, general_text, round_decimal, Rounding};
 use super::super::shape::ArrayShape;
 use super::super::text::limited_text;
 use super::super::value::{bool_from_value, number_from_value, text_from_value};
-use super::super::Shapes;
 use super::super::{EvalAt, EvalPass};
 use crate::calc::Ast;
 use crate::convert::{excel_integer, f64_from_i64};
 use crate::store::CellStore;
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
-family_functions! {
-    #[expect(clippy::upper_case_acronyms, reason = "variants spell the Excel names")]
-    ARRAYTOTEXT,
-    DOLLAR,
-    FIXED,
-    REGEXEXTRACT,
-    REGEXREPLACE,
-    REGEXTEST,
-    TEXTAFTER,
-    TEXTBEFORE,
-    TEXTSPLIT,
-    USDOLLAR,
-    VALUETOTEXT,
-}
+pub(super) use crate::calc::family::Text as Function;
 
-/// An array of delimiters is a list to match any of, so it isn't lifted.
-pub(super) const fn value_args(function: Function) -> ValueArgs {
-    match function {
-        Function::DOLLAR
-        | Function::FIXED
-        | Function::REGEXEXTRACT
-        | Function::REGEXREPLACE
-        | Function::REGEXTEST
-        | Function::USDOLLAR
-        | Function::VALUETOTEXT => ValueArgs::ALL,
-        Function::TEXTAFTER | Function::TEXTBEFORE => ValueArgs::at(&[0, 2, 3, 4, 5]),
-        Function::TEXTSPLIT => ValueArgs::at(&[0, 3, 4]),
-        Function::ARRAYTOTEXT => ValueArgs::at(&[1]),
-    }
-}
 const MAX_TEXT_CHARS: usize = 32_767;
 const MAX_TEXT_BYTES: usize = MAX_TEXT_CHARS * 4;
 const MAX_MATCH_WORK: usize = 2_000_000;
@@ -847,10 +817,6 @@ pub(super) fn evaluate_ast(
         arguments,
     )
     .unwrap_or_else(Value::Error)
-}
-
-pub(super) const fn produces_array(function: Function, _args: &[Ast], _: Shapes<'_>) -> bool {
-    matches!(function, Function::TEXTSPLIT | Function::REGEXEXTRACT)
 }
 
 pub(super) fn evaluate_matrix(

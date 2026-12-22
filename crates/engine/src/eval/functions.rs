@@ -265,7 +265,6 @@ pub(super) fn apply_func(func: Func, values: &FuncAccumulator) -> EvalResult {
 )]
 pub(super) fn apply_func_inline(func: Func, values: &FuncAccumulator) -> EvalResult {
     match func {
-        Func::Analysis(id) => super::analysis::evaluate_scalar(id, values),
         Func::Count => Value::number(count_numeric(values) as f64),
         Func::CountA => Value::number(
             values
@@ -442,7 +441,7 @@ pub(super) fn apply_func_inline(func: Func, values: &FuncAccumulator) -> EvalRes
         | Func::Rate
         | Func::Ipmt
         | Func::Ppmt => financial_family(func, values),
-        _ => Value::Error(FormulaError::Value),
+        _ => super::analysis::evaluate_scalar(func, values),
     }
 }
 
@@ -458,7 +457,7 @@ fn math_family(func: Func, values: &FuncAccumulator) -> EvalResult {
 /// calls them, so `wasm-split` moves them out of the primary module.
 #[inline]
 fn math_family_resident() -> bool {
-    crate::families::is_resident(crate::families::Module::Math)
+    crate::families::is_resident(crate::loadable_module::Module::Math)
 }
 
 #[inline(never)]
@@ -883,50 +882,4 @@ pub(super) fn numeric_entries<'a>(
         }
     }
     Ok(numbers)
-}
-
-/// Whether `func` reads a one-cell argument as a reference, as Excel does
-/// for a function whose argument takes a range: text and logical values in
-/// the cell follow the function's rule for ranges, not for typed values.
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "every other function reads the cell's value; listing them all would only repeat the registry"
-)]
-pub(super) fn treats_cell_as_reference(func: Func) -> bool {
-    match func {
-        Func::Sum
-        | Func::Average
-        | Func::Min
-        | Func::Max
-        | Func::Count
-        | Func::CountA
-        | Func::Product
-        | Func::SumProduct
-        | Func::And
-        | Func::Or
-        | Func::Xor
-        | Func::Median
-        | Func::ModeSngl
-        | Func::Large
-        | Func::Small
-        | Func::PercentileInc
-        | Func::QuartileInc
-        | Func::StdevS
-        | Func::StdevP
-        | Func::VarS
-        | Func::VarP
-        | Func::GeoMean
-        | Func::CountBlank
-        | Func::Npv
-        | Func::Irr
-        | Func::AverageA
-        | Func::MaxA
-        | Func::MinA
-        | Func::StdevA
-        | Func::StdevPA
-        | Func::VarA
-        | Func::VarPA => true,
-        Func::Analysis(id) => super::analysis::treats_cell_as_reference(id),
-        _ => false,
-    }
 }

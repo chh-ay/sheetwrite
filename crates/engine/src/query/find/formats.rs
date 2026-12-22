@@ -424,7 +424,7 @@ impl CellStore {
         // The formatter and the table are the text family's code: a table
         // with a format waits for it. A table is set only while it is
         // resident.
-        if formats_any && !crate::families::is_resident(crate::families::Module::Text) {
+        if formats_any && !crate::families::is_resident(crate::loadable_module::Module::Text) {
             return false;
         }
         find_formats_family(self, SheetHandle::from_raw(sheet), table)

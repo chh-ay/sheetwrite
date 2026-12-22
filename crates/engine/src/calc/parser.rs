@@ -1,6 +1,7 @@
 //! Formula text to `Ast`.
 
 use super::*;
+use crate::loadable_module::ModuleSet;
 
 /// A parsed formula and the resolution steps it needs, or the parse error.
 pub(crate) type ParseResult = Result<(Ast, ParseFeatures), String>;
@@ -39,6 +40,8 @@ pub(crate) struct ParseFeatures {
     /// A REGEX function call, whose literal pattern the store's formulas
     /// share. Without one, no walk of the tree looks for patterns.
     pub(crate) regex: bool,
+    /// The modules that hold the called functions' code.
+    pub(crate) modules: ModuleSet,
 }
 
 /// A formula parsed with its sheets and tables bound, and the resolution
@@ -672,9 +675,10 @@ impl<'a> Parser<'a, '_> {
 
     /// The arguments of a call to `name` after its `(`.
     fn call_at(&mut self, name: Cow<'a, str>, depth: usize) -> Result<Ast, String> {
-        let func = lookup_func(name.as_ref());
-        if let Some(Func::Analysis(id)) = func {
-            self.note_analysis_call(id);
+        let func = Func::named(name.as_ref());
+        if let Some((known, family)) = func.and_then(|known| Some((known, known.family()?))) {
+            self.features.modules.insert(family.module());
+            self.note_family_call(known);
         }
         let first = self.args.len();
         let mut more = !matches!(self.peek(), Some(Tok::RParen));
@@ -715,14 +719,13 @@ impl<'a> Parser<'a, '_> {
         })
     }
 
-    const fn note_analysis_call(&mut self, id: u16) {
-        use crate::eval::analysis::{GETPIVOTDATA_ID, LAMBDA_ID};
-
-        match id {
-            LAMBDA_ID => self.features.lambdas = true,
-            GETPIVOTDATA_ID => self.features.pivot_data = true,
-            _ if crate::eval::regex_patterns::is_regex_function(id) => self.features.regex = true,
-            _ => {}
+    const fn note_family_call(&mut self, func: Func) {
+        if matches!(func, Func::LAMBDA) {
+            self.features.lambdas = true;
+        } else if matches!(func, Func::GETPIVOTDATA) {
+            self.features.pivot_data = true;
+        } else if crate::eval::regex_patterns::is_regex_function(func) {
+            self.features.regex = true;
         }
     }
 
@@ -991,7 +994,7 @@ fn is_trim_function(name: &str) -> bool {
 /// `range` without the blank edges `edges` names: a trim reference.
 fn trimmed(edges: TrimEdges, range: Ast) -> Ast {
     let arguments: Box<[Ast]> = Box::new([range]);
-    Ast::call(Func::TrimRef(edges), arguments)
+    Ast::call(edges.function(), arguments)
 }
 
 fn missing_area_end(after: &str) -> String {
@@ -1074,10 +1077,10 @@ pub(crate) fn parse_with_features(source: &str) -> ParseResult {
     parse_source(source, None)
 }
 
-/// [`parse`] for the formula of a defined name, where a comma outside
-/// parentheses is the union operator.
-pub(crate) fn parse_name(source: &str) -> Result<Ast, String> {
-    parse_body_with(formula_body(source), None, Parser::name_expr).map(|(ast, _)| ast)
+/// [`parse_with_features`] for the formula of a defined name, where a comma
+/// outside parentheses is the union operator.
+pub(crate) fn parse_name(source: &str) -> ParseResult {
+    parse_body_with(formula_body(source), None, Parser::name_expr)
 }
 
 /// [`parse_with_features`], binding sheet names to their stable handles,
@@ -1158,12 +1161,13 @@ fn parse_body_with<'a, 's>(
     Ok((ast, parser.features))
 }
 
-/// The first error of the parser in `toks`, which end with [`Tok::End`], and
+/// The modules that the functions called in `toks` need, and the first error
+/// of the parser in `toks`, which end with [`Tok::End`], with
 /// the index of the token it marks: the token that the parser read last, or
 /// the first token after a complete formula. `None` when the tokens form one
 /// formula. This is the parse of `parse` on tokens from formula help's
 /// tolerant lexer, so formula help reports exactly what the parser rejects.
-pub(crate) fn first_parse_error(toks: Vec<Tok<'_>>) -> Option<(String, usize)> {
+pub(crate) fn first_parse_error(toks: Vec<Tok<'_>>) -> (ModuleSet, Option<(String, usize)>) {
     let mut parser = Parser {
         cursor: Cursor::over_tokens(toks),
         features: ParseFeatures::default(),
@@ -1173,11 +1177,12 @@ pub(crate) fn first_parse_error(toks: Vec<Tok<'_>>) -> Option<(String, usize)> {
 
     let result = parser.expr();
     let read = parser.cursor.consumed;
-    match result {
+    let error = match result {
         Ok(_) => match parser.peek() {
             None | Some(Tok::End) => None,
             Some(tok) => Some((trailing_token_error(tok), read)),
         },
         Err(message) => Some((message, read.saturating_sub(1))),
-    }
+    };
+    (parser.features.modules, error)
 }

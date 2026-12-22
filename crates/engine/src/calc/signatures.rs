@@ -1,133 +1,13 @@
-//! The argument counts Excel takes for each built-in function, and the
-//! arguments where it refuses a value. Excel refuses such a formula when it
-//! is entered and removes it from a workbook it opens, so the parser refuses
-//! it too: a call with too few or too many arguments, an incomplete pair
-//! (`=COUNTIFS(A1:A9)`), or a value where a reference must be
-//! (`=COUNTIF(1,1)`, `=ROW({1})`). The table comes from the formula contract
-//! inventory, which formula help reads for typed entry:
-//! `bun scripts/formula-signatures.ts` writes `signature_table.rs`, and lint
-//! fails when it is stale.
+//! Which calls Excel refuses when they are entered: too few or too many
+//! arguments, an incomplete pair (`=COUNTIFS(A1:A9)`), or a value where a
+//! reference must be (`=COUNTIF(1,1)`). It also removes such a formula from a
+//! workbook it opens.
 
 use super::*;
 use crate::convert::rem_floor;
 
-/// No index: no repeating argument.
-const NO_INDEX: u8 = u8::MAX;
-/// `max` of a function whose arguments repeat without a limit of their own.
-const UNBOUNDED: u8 = u8::MAX;
-/// The functions whose result can be a reference, so Excel takes a call of
-/// one where an argument must be a reference, with the reference operators'
-/// own calls. Verified in Excel 16.0.20625 for every argument the signature
-/// table marks, COUNTIF's range, DSUM's database and OFFSET's reference
-/// among them: calls of these are taken, and calls of SUM, SEQUENCE,
-/// IFERROR, IFNA, FILTER, SORT, UNIQUE, CHOOSEROWS, VSTACK, EXPAND, MAP,
-/// SCAN, VLOOKUP, LOOKUP and HYPERLINK are refused. The range operator and
-/// the trim references are references too (`=COUNTIF(A1:A2:A3,">1")`,
-/// `=COUNTIF(C1:.C8,">1")`). Sorted, for a binary search.
-const REFERENCE_RESULTS: [&str; 22] = [
-    "ANCHORARRAY",
-    "CHOOSE",
-    "DROP",
-    "IF",
-    "IFS",
-    "INDEX",
-    "INDIRECT",
-    "INTERSECT",
-    "LAMBDA",
-    "LET",
-    "OFFSET",
-    "RANGE",
-    "REDUCE",
-    "SINGLE",
-    "SWITCH",
-    "TAKE",
-    "TRIMRANGE",
-    "UNION",
-    "XLOOKUP",
-    "_TRO_ALL",
-    "_TRO_LEADING",
-    "_TRO_TRAILING",
-];
-
-/// The arguments one built-in function takes, as Excel checks them at entry.
-#[derive(Clone, Copy, Debug)]
-pub(super) struct Signature {
-    min: u8,
-    /// Most arguments, or [`UNBOUNDED`].
-    max: u8,
-    /// For arguments that come in complete pairs: the count of the other
-    /// arguments, which the argument count minus it must leave even.
-    pairs_offset: Option<u8>,
-    /// Bit `i` set: argument `i`, before the repeating one, refuses a value.
-    fixed_references: u32,
-    /// Index of the repeating argument, or [`NO_INDEX`].
-    repeat_from: u8,
-    /// Arguments in one repetition: 2 for a pair, else 1.
-    repeat_width: u8,
-    /// Bit `j` set: argument `j` of each repetition refuses a value.
-    repeat_references: u8,
-}
-
-include!("signature_table.rs");
-
-/// How the registered upper-case name `registered` sorts against the
-/// upper-case `name`, as `registered_name_cmp` sorts them, at compile time.
-const fn name_order(registered: &[u8], name: &[u8]) -> Ordering {
-    if registered.len() != name.len() {
-        return if registered.len() < name.len() {
-            Ordering::Less
-        } else {
-            Ordering::Greater
-        };
-    }
-    let mut at = 0;
-    while at < registered.len() {
-        if registered[at] != name[at] {
-            return if registered[at] < name[at] {
-                Ordering::Less
-            } else {
-                Ordering::Greater
-            };
-        }
-        at += 1;
-    }
-    Ordering::Equal
-}
-
-/// The index in `PROFILES` of the shape of the function spelled `name`, upper
-/// case; 0, which checks nothing, for a name the inventory does not list.
-/// Only constants call it, so the names never ship.
-pub(crate) const fn profile_of(name: &str) -> u8 {
-    let mut low = 0;
-    let mut high = PROFILE_BY_NAME.len();
-    while low < high {
-        let middle = low + ((high - low) >> 1);
-        let (registered, profile) = PROFILE_BY_NAME[middle];
-        match name_order(registered.as_bytes(), name.as_bytes()) {
-            Ordering::Less => low = middle + 1,
-            Ordering::Greater => high = middle,
-            Ordering::Equal => return profile,
-        }
-    }
-    0
-}
-
-impl Signature {
-    fn refuses_value(self, index: usize) -> bool {
-        let repeat_from = usize::from(self.repeat_from);
-        if self.repeat_from == NO_INDEX || index < repeat_from {
-            return index < 32 && self.fixed_references & (1 << index) != 0;
-        }
-        let offset = rem_floor(index - repeat_from, usize::from(self.repeat_width.max(1)));
-        self.repeat_references & (1 << offset) != 0
-    }
-}
-
-/// Whether `ast` can never be a reference, so Excel refuses it where an
-/// argument must be one: a constant, an array constant, an arithmetic, text
-/// or comparison operator, even on references (`A1:A3+0`), or a call of a
-/// function whose result is never a reference (`SEQUENCE(3)`). References,
-/// names, the reference operators and calls of [`REFERENCE_RESULTS`] may be.
+/// Whether `ast` can never be a reference: a value, an operator's result, even
+/// of references (`A1:A3+0`), or a call that never gives one.
 #[expect(
     clippy::wildcard_enum_match_arm,
     reason = "every other node is a reference, a name or a call whose result is not known"
@@ -144,40 +24,47 @@ pub(super) fn cannot_be_reference(ast: &Ast) -> bool {
         | Ast::Percent(..)
         | Ast::Bin(..)
         | Ast::Cmp(..) => true,
-        Ast::Func(func, _, _) => REFERENCE_RESULTS.binary_search(&func_name(*func)).is_err(),
+        Ast::Func(func, _, _) => !func.behaviour().may_be_reference,
         _ => false,
     }
 }
 
-/// Why Excel refuses a call of the built-in function `func` with
-/// `arguments` when it is entered; `None` when it takes the call or `func`
-/// has no shape.
+enum Refusal {
+    TooFew(usize),
+    TooMany(usize),
+    NeedsReference,
+    HalfPair,
+}
+
+/// Why Excel refuses a call of `func` with `arguments` when it is entered.
 pub(super) fn entry_refusal(func: Func, arguments: &[Ast]) -> Option<String> {
-    let profile = func_profile(func);
-    if profile == 0 {
+    let Declaration {
+        spelling,
+        arguments: declared,
+        ..
+    } = func.declaration();
+    if matches!(spelling, Spelling::Operator) {
         return None;
     }
-    let signature = PROFILES.get(usize::from(profile))?;
     let count = arguments.len();
-    let pairs_broken = signature.pairs_offset.is_some_and(|offset| {
-        count >= usize::from(offset) && rem_floor(count - usize::from(offset), 2) != 0
-    });
-    let too_many = signature.max != UNBOUNDED && count > usize::from(signature.max);
-    let value_at = arguments
-        .iter()
-        .enumerate()
-        .position(|(position, argument)| {
-            signature.refuses_value(position) && cannot_be_reference(argument)
-        });
-    if count >= usize::from(signature.min) && !too_many && !pairs_broken && value_at.is_none() {
+    let least = declared.required.len();
+    let most = least + declared.optional.len();
+    let refusal = if count < least {
+        Refusal::TooFew(least)
+    } else if count > most && declared.repeated == Repeated::Never {
+        Refusal::TooMany(most)
+    } else if arguments.iter().enumerate().any(|(index, argument)| {
+        declared.at(index).refuses_value() && cannot_be_reference(argument)
+    }) {
+        Refusal::NeedsReference
+    } else if matches!(declared.repeated, Repeated::Complete(list)
+        if count > most && rem_floor(count - most, list.len()) != 0)
+    {
+        Refusal::HalfPair
+    } else {
         return None;
-    }
-    Some(refusal_message(
-        func_name(func),
-        *signature,
-        count,
-        value_at,
-    ))
+    };
+    Some(refusal_message(func.name(), &refusal))
 }
 
 /// The column of `C`, the R1C1 column marker, read as A1 letters.
@@ -204,10 +91,9 @@ const fn refused_as_name(row: u32, column: u32, flags: RefFlags) -> bool {
 /// other call. Verified in Excel 16.0.20625: `=LET(C1,1,2)` is refused,
 /// `=LET(A1,1,2)` and `=LET(R1C1,1,2)` are taken.
 pub(super) fn binding_name_refusal(func: Func, arguments: &[Ast]) -> Option<String> {
-    let lambda = func == Func::Analysis(crate::eval::analysis::LAMBDA_ID);
     let step = if func == Func::Let {
         2
-    } else if lambda {
+    } else if func == Func::LAMBDA {
         1
     } else {
         return None;
@@ -217,34 +103,22 @@ pub(super) fn binding_name_refusal(func: Func, arguments: &[Ast]) -> Option<Stri
         .iter()
         .step_by(step)
         .any(|name| matches!(name, Ast::Cell(row, column, flags) if refused_as_name(*row, *column, *flags)))
-        .then(|| format!("{} needs a name here, not a cell reference.", func_name(func)))
+        .then(|| format!("{} needs a name here, not a cell reference.", func.name()))
 }
 
-/// The message of a refused call, built only once the call is refused.
 #[cold]
 #[inline(never)]
-fn refusal_message(
-    name: &str,
-    signature: Signature,
-    count: usize,
-    value_at: Option<usize>,
-) -> String {
-    let plural = |count: u8| if count == 1 { "argument" } else { "arguments" };
-    if count < usize::from(signature.min) {
-        format!(
-            "{name} needs at least {} {}.",
-            signature.min,
-            plural(signature.min)
-        )
-    } else if signature.max != UNBOUNDED && count > usize::from(signature.max) {
-        format!(
-            "{name} takes at most {} {}.",
-            signature.max,
-            plural(signature.max)
-        )
-    } else if value_at.is_some() {
-        format!("{name} needs a reference here, such as A1:A10, not a value.")
-    } else {
-        format!("{name} takes its last arguments in pairs.")
+fn refusal_message(name: &str, refusal: &Refusal) -> String {
+    let arguments = |count: usize| {
+        let noun = if count == 1 { "argument" } else { "arguments" };
+        format!("{count} {noun}")
+    };
+    match refusal {
+        Refusal::TooFew(least) => format!("{name} needs at least {}.", arguments(*least)),
+        Refusal::TooMany(most) => format!("{name} takes at most {}.", arguments(*most)),
+        Refusal::NeedsReference => {
+            format!("{name} needs a reference here, such as A1:A10, not a value.")
+        }
+        Refusal::HalfPair => format!("{name} takes its last arguments in pairs."),
     }
 }

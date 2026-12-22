@@ -150,11 +150,13 @@ pub(crate) fn write_ast_with_names(ast: &Ast, out: &mut String, names: &WrittenN
         Ast::Func(Func::Union, areas, _) => write_union(areas, out, names),
         Ast::Func(Func::Intersect, operands, _) => write_intersection(operands, out, names),
         Ast::Func(Func::RangeOp, operands, _) => write_range_chain(operands, out, names),
-        Ast::Func(Func::TrimRef(edges), range, _) => write_trim_ref(*edges, range, out, names),
         Ast::Func(Func::Single, arguments, _) if arguments.len() == 1 => {
             write_implicit_intersection(&arguments[0], out, names);
         }
-        Ast::Func(func, arguments, _) => write_call(func_name(*func), arguments, out, names),
+        Ast::Func(func, arguments, _) => match func.trim_edges() {
+            Some(edges) => write_trim_ref(edges, arguments, out, names),
+            None => write_call(func.name(), arguments, out, names),
+        },
         Ast::UnknownFunc(call) if call.name == crate::eval::analysis::lambda::CALL => {
             write_lambda_call(&call.args, out, names);
         }
@@ -347,7 +349,7 @@ fn write_call(name: &str, arguments: &[Ast], out: &mut String, names: &WrittenNa
 /// Writes a LAMBDA as `LAMBDA(parameter,...,body)`.
 #[inline]
 fn write_lambda(definition: &LambdaDefinition, out: &mut String, names: &WrittenNames<'_>) {
-    out.push_str(func_name(Func::Analysis(crate::eval::analysis::LAMBDA_ID)));
+    out.push_str(Func::LAMBDA.name());
     out.push('(');
     for parameter in &definition.parameters {
         write_ast_with_names(parameter, out, names);
@@ -411,7 +413,8 @@ fn write_range_chain(operands: &[Ast], out: &mut String, names: &WrittenNames<'_
             None => matches!(operand, Ast::Func(Func::Intersect | Func::Single, ..)),
             Some(before) => {
                 out.push(':');
-                matches!(operand, Ast::Func(Func::Intersect | Func::TrimRef(_), ..))
+                matches!(operand, Ast::Func(func, ..)
+                    if *func == Func::Intersect || func.trim_edges().is_some())
                     || (is_lone_cell(before) && matches!(operand, Ast::Cell(..) | Ast::Range(..)))
             }
         };

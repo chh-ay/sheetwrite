@@ -4,7 +4,7 @@
 use std::ops::Range;
 
 use super::areas::has_areas;
-use super::functions::{treats_cell_as_reference, ReductionFold};
+use super::functions::ReductionFold;
 use super::range_reader::RangeReader;
 use super::value::aggregate_number;
 use super::{literal_cell_value, produces_array_with, EvalPass, Shapes};
@@ -346,7 +346,7 @@ fn sum_scalar_or_range<'s>(
             None => Some(SumArg::Scalar { reference: false }),
         },
         Ast::Cell(..) | Ast::AbsCell(..) => Some(SumArg::Scalar {
-            reference: treats_cell_as_reference(Func::Sum),
+            reference: Func::Sum.behaviour().cell_is_range,
         }),
         Ast::Missing | Ast::Func(Func::Union | Func::Intersect, ..) | Ast::SheetSpan(_) => None,
         _ if produces_array_with(argument, &shapes) => None,

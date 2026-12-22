@@ -2,182 +2,19 @@
 //! `_xlws.` before a future function, `_xlpm.` before a LET or LAMBDA name,
 //! and `_xleta.` before a function passed by its name.
 
-use crate::calc::{lookup_func, parse_a1, Tok};
+use crate::calc::{parse_a1, Func, Spelling, Tok};
 use crate::formula_tokens::Spanned;
 
-// MS-XLSX §2.2.3 and §2.2.2 extend ISO/IEC 29500-1 §18.17.2.4:
-// future functions use `_xlfn.`, worksheet-only functions also use `_xlws.`,
-// and LET bindings and LAMBDA parameters use `_xlpm.` (parameter-name). A
-// function passed by its name, an eta-reduced LAMBDA such as `SUM` in
-// `GROUPBY(A1:A9,B1:B9,SUM)`, is `_xleta.SUM`: without the prefix Excel reads
-// a defined name and shows `#NAME?`.
-// https://learn.microsoft.com/en-us/openspecs/office_standards/ms-xlsx/5d1b6d44-6fc1-4ecd-8fef-0b27406cc2bf
-// https://learn.microsoft.com/en-us/openspecs/office_standards/ms-xlsx/3d025add-118d-4413-9856-ab65712ec1b0
-const FUTURE_FUNCTIONS: &[&str] = &[
-    "ACOT",
-    "ACOTH",
-    "AGGREGATE",
+/// Future functions (MS-XLSX 2.2.3) that the engine doesn't have.
+const FUTURE_FUNCTIONS_WITHOUT_CODE: &[&str] = &[
     "ANCHORARRAY",
-    "ARABIC",
-    "ARRAYTOTEXT",
-    "BASE",
-    "BETA.DIST",
-    "BETA.INV",
-    "BINOM.DIST",
-    "BINOM.DIST.RANGE",
-    "BINOM.INV",
-    "BITAND",
-    "BITLSHIFT",
-    "BITOR",
-    "BITRSHIFT",
-    "BITXOR",
-    "BYCOL",
-    "BYROW",
-    "CEILING.MATH",
-    "CEILING.PRECISE",
-    "CHISQ.DIST",
-    "CHISQ.DIST.RT",
-    "CHISQ.INV",
-    "CHISQ.INV.RT",
-    "CHISQ.TEST",
-    "CHOOSECOLS",
-    "CHOOSEROWS",
-    "COMBINA",
-    "CONCAT",
-    "CONFIDENCE.NORM",
-    "CONFIDENCE.T",
-    "COT",
-    "COTH",
-    "COVARIANCE.P",
-    "COVARIANCE.S",
-    "CSC",
-    "CSCH",
-    "DAYS",
-    "DECIMAL",
-    "DROP",
-    "ENCODEURL",
-    "ERF.PRECISE",
-    "ERFC.PRECISE",
-    "EXPAND",
-    "EXPON.DIST",
-    "F.DIST",
-    "F.DIST.RT",
-    "F.INV",
-    "F.INV.RT",
-    "F.TEST",
     "FIELDVALUE",
-    "FILTERXML",
-    "FLOOR.MATH",
-    "FLOOR.PRECISE",
-    "FORECAST.ETS",
-    "FORECAST.ETS.CONFINT",
-    "FORECAST.ETS.SEASONALITY",
-    "FORECAST.ETS.STAT",
-    "FORECAST.LINEAR",
-    "FORMULATEXT",
-    "GAMMA",
-    "GAMMA.DIST",
-    "GAMMA.INV",
-    "GAMMALN.PRECISE",
-    "GAUSS",
-    "GROUPBY",
-    "HSTACK",
-    "HYPGEOM.DIST",
-    "IFNA",
-    "IFS",
-    "IMCOSH",
-    "IMCOT",
-    "IMCSC",
-    "IMCSCH",
-    "IMSEC",
-    "IMSECH",
-    "IMSINH",
-    "IMTAN",
-    "ISFORMULA",
-    "ISOMITTED",
-    "ISOWEEKNUM",
-    "LAMBDA",
-    "LET",
-    "LOGNORM.DIST",
-    "LOGNORM.INV",
-    "MAKEARRAY",
-    "MAP",
-    "MAXIFS",
-    "MINIFS",
-    "MODE.MULT",
-    "MODE.SNGL",
-    "MUNIT",
-    "NEGBINOM.DIST",
-    "NORM.DIST",
-    "NORM.INV",
-    "NORM.S.DIST",
-    "NORM.S.INV",
-    "NUMBERVALUE",
-    "PDURATION",
-    "PERCENTILE.EXC",
-    "PERCENTILE.INC",
-    "PERCENTOF",
-    "PERCENTRANK.EXC",
-    "PERCENTRANK.INC",
-    "PERMUTATIONA",
-    "PHI",
-    "PIVOTBY",
-    "POISSON.DIST",
     "PQSOURCE",
     "PYTHON_STR",
     "PYTHON_TYPE",
     "PYTHON_TYPENAME",
-    "QUARTILE.EXC",
-    "QUARTILE.INC",
     "QUERYSTRING",
-    "RANDARRAY",
-    "RANK.AVG",
-    "RANK.EQ",
-    "REDUCE",
-    "REGEXEXTRACT",
-    "REGEXREPLACE",
-    "REGEXTEST",
-    "RRI",
-    "SCAN",
-    "SEC",
-    "SECH",
-    "SEQUENCE",
-    "SHEET",
-    "SHEETS",
-    "SKEW.P",
-    "SORTBY",
-    "STDEV.P",
-    "STDEV.S",
-    "SWITCH",
-    "T.DIST",
-    "T.DIST.2T",
-    "T.DIST.RT",
-    "T.INV",
-    "T.INV.2T",
-    "T.TEST",
-    "TAKE",
-    "TEXTAFTER",
-    "TEXTBEFORE",
-    "TEXTJOIN",
-    "TEXTSPLIT",
-    "TOCOL",
-    "TOROW",
-    "TRIMRANGE",
-    "UNICHAR",
-    "UNICODE",
-    "UNIQUE",
-    "VALUETOTEXT",
-    "VAR.P",
-    "VAR.S",
-    "VSTACK",
     "WEBSERVICE",
-    "WEIBULL.DIST",
-    "WRAPCOLS",
-    "WRAPROWS",
-    "XLOOKUP",
-    "XMATCH",
-    "XOR",
-    "Z.TEST",
 ];
 
 pub(super) fn strip_prefix(name: &str) -> &str {
@@ -213,27 +50,21 @@ pub(super) fn is_eta_lambda(tokens: &[Spanned<'_>], index: usize, bare: &str) ->
         && !bare.eq_ignore_ascii_case("TRUE")
         && !bare.eq_ignore_ascii_case("FALSE")
         && parse_a1(bare).is_none()
-        && lookup_func(bare).is_some()
+        && Func::named(bare).is_some()
 }
 
-/// The XLSX prefix of a call of the function `bare`: `_xlfn._xlws.` for a
-/// worksheet-only future function, `_xlfn.` for another future function.
+/// The prefix of a call of the function `bare` in an XLSX file.
 pub(super) fn future_prefix(bare: &str) -> &'static str {
-    if ["FILTER", "SORT", "PY"]
-        .iter()
-        .any(|function| function.eq_ignore_ascii_case(bare))
-    {
-        "_xlfn._xlws."
-    } else if FUTURE_FUNCTIONS
-        .binary_search_by(|function| {
-            function
-                .bytes()
-                .cmp(bare.bytes().map(|byte| byte.to_ascii_uppercase()))
-        })
-        .is_ok()
-    {
-        "_xlfn."
-    } else {
-        ""
+    const WORKSHEET: &str = "_xlfn._xlws.";
+    const FUTURE: &str = "_xlfn.";
+    let is_one_of = |names: &[&str]| names.iter().any(|name| name.eq_ignore_ascii_case(bare));
+
+    match Func::named(bare).map(|func| func.declaration().spelling) {
+        Some(Spelling::Name | Spelling::Operator) => "",
+        Some(Spelling::Future) => FUTURE,
+        Some(Spelling::FutureWorksheet) => WORKSHEET,
+        None if is_one_of(&["PY"]) => WORKSHEET,
+        None if is_one_of(FUTURE_FUNCTIONS_WITHOUT_CODE) => FUTURE,
+        None => "",
     }
 }

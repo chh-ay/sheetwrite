@@ -139,8 +139,8 @@ impl PatternIndex {
     /// Replaces the literal pattern arguments of the REGEX calls in `ast`
     /// with shared pattern nodes.
     pub(crate) fn bind(&mut self, ast: &mut Ast) {
-        if let Ast::Func(Func::Analysis(id), arguments, _) = ast {
-            if is_regex_function(*id) {
+        if let Ast::Func(func, arguments, _) = ast {
+            if is_regex_function(*func) {
                 self.bind_pattern(arguments);
             }
         }
@@ -173,13 +173,11 @@ impl PatternIndex {
     }
 }
 
-/// Whether the analysis function `id` is a REGEX function, whose literal
-/// pattern the store's formulas share. The parser records such a call, so
-/// installing other formulas skips the pattern walk.
-pub(crate) const fn is_regex_function(id: u16) -> bool {
-    use super::analysis::{REGEXEXTRACT_ID, REGEXREPLACE_ID, REGEXTEST_ID};
-
-    matches!(id, REGEXTEST_ID | REGEXREPLACE_ID | REGEXEXTRACT_ID)
+pub(crate) const fn is_regex_function(func: Func) -> bool {
+    matches!(
+        func,
+        Func::REGEXTEST | Func::REGEXREPLACE | Func::REGEXEXTRACT
+    )
 }
 
 /// `regex-lite` folds case for ASCII only, so a case-insensitive pattern with

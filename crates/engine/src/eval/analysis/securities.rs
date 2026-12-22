@@ -15,35 +15,7 @@ use super::arguments::{bool_arg, number_arg};
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 use day_count::{period_months, Coupons};
 
-family_functions! {
-    #[expect(clippy::upper_case_acronyms, reason = "variants spell the Excel names")]
-    ACCRINT,
-    ACCRINTM,
-    COUPDAYBS,
-    COUPDAYS,
-    COUPDAYSNC,
-    COUPNCD,
-    COUPNUM,
-    COUPPCD,
-    DISC,
-    DURATION,
-    INTRATE,
-    MDURATION,
-    ODDFPRICE,
-    ODDFYIELD,
-    ODDLPRICE,
-    ODDLYIELD,
-    PRICE,
-    PRICEDISC,
-    PRICEMAT,
-    RECEIVED,
-    TBILLEQ,
-    TBILLPRICE,
-    TBILLYIELD,
-    YIELD,
-    YIELDDISC,
-    YIELDMAT,
-}
+pub(super) use crate::calc::family::Securities as Function;
 
 /// Prices and yields are per 100 of face value.
 const FACE_VALUE: f64 = 100.0;

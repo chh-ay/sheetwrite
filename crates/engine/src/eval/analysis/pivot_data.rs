@@ -9,15 +9,11 @@ use crate::store::names::{NameFacts, NameScope};
 use crate::store::CellStore;
 use crate::types::{FormulaError, Value};
 
-use super::super::lift::ValueArgs;
 use super::super::matrix::range_from_ast;
 use super::super::value::text_from_value;
 use super::super::{EvalAt, EvalPass, EvalResult};
 
-family_functions! {
-    #[expect(clippy::upper_case_acronyms, reason = "variants spell the Excel names")]
-    GETPIVOTDATA,
-}
+pub(super) use crate::calc::family::PivotData as Function;
 
 /// Whether `ast` calls GETPIVOTDATA anywhere, through the defined names it
 /// reads too.
@@ -27,7 +23,7 @@ family_functions! {
 )]
 pub(crate) fn ast_calls_pivot_data(ast: &Ast, names: NameScope<'_>) -> bool {
     match ast {
-        Ast::Func(Func::Analysis(super::GETPIVOTDATA_ID), ..) => true,
+        Ast::Func(Func::GETPIVOTDATA, ..) => true,
         Ast::DefinedName(id, _) => names.facts(*id).has(NameFacts::CALLS_PIVOT_DATA),
         _ => ast.any_child(&mut |child| ast_calls_pivot_data(child, names)),
     }
@@ -37,12 +33,6 @@ pub(crate) fn ast_calls_pivot_data(ast: &Ast, names: NameScope<'_>) -> bool {
 const FIXED_ARGUMENTS: usize = 2;
 /// Excel takes at most 126 field and item pairs.
 const MAX_PAIRS: usize = 126;
-/// Every argument but the pivot reference takes one value, so an array or a
-/// range of data fields, fields or items gives one value for each element:
-/// `GETPIVOTDATA("Sales",A3,"Region",{"East","West"})` returns both regions'
-/// sales side by side (verified in Excel 16.0.20625).
-pub(super) const VALUE_ARGS: ValueArgs = ValueArgs::ALL.without(1);
-
 pub(crate) fn evaluate_ast(
     store: &CellStore,
     _: Function,

@@ -69,7 +69,7 @@ use std::cmp::Ordering;
 use std::fmt::Write;
 use std::ops::Range;
 
-use crate::calc::{write_col, Ast, Func, NameId, SHEET_COLS, SHEET_ROWS};
+use crate::calc::{family, write_col, Ast, Family, Func, NameId, SHEET_COLS, SHEET_ROWS};
 use crate::cells::{encode_num, encode_str_id, payload_num, payload_str_id, DenseSourceRun};
 use crate::formula_slots::{FormulaId, FormulaResults, FormulaStore, FormulaWork};
 use crate::graph::DirtySeeds;
@@ -97,13 +97,12 @@ use dependency::{
     collect_affected_formulas, direct_readers, seed_additional_depth_errors,
     seed_dependency_depth_errors,
 };
-use functions::{apply_func_inline, treats_cell_as_reference, FuncAccumulator, ReductionFold};
+use functions::{apply_func_inline, FuncAccumulator, ReductionFold};
 pub(crate) use iteration::IterationLimits;
 use iteration::IterationPassGuard;
 pub(crate) use let_expansion::expand_let_reachable_ast;
 use let_expansion::{expand_let_ast, valid_let_name, ExpandedLet};
 pub(crate) use let_slots::{resolve_let_names, LetFrame};
-pub(crate) use lift::ValueArgs;
 use lookup::option_code;
 pub(crate) use lookup::LookupStates;
 pub(crate) use matrix::range_from_ast as static_range;
@@ -1030,8 +1029,9 @@ impl CellStore {
             return Value::Error(FormulaError::Num);
         }
 
-        if let Func::Analysis(id) = func {
-            if let Some(result) = self.eval_analysis_call_family(id, arguments, at, pass) {
+        if let Some(family) = func.family() {
+            if let Some(result) = self.eval_analysis_call_family(func, family, arguments, at, pass)
+            {
                 return result;
             }
         }
@@ -1064,7 +1064,9 @@ impl CellStore {
             Func::Offset
             | Func::Indirect
             | Func::RangeOp
-            | Func::TrimRef(_)
+            | Func::TrimLeading
+            | Func::TrimTrailing
+            | Func::TrimBoth
             | Func::Intersect
             | Func::Single
             | Func::Union
@@ -1306,7 +1308,7 @@ impl CellStore {
                                 break 'collect Err(*error);
                             }
                             let pushed = if matches!(argument, Ast::Cell(..) | Ast::AbsCell(..))
-                                && treats_cell_as_reference(func)
+                                && func.behaviour().cell_is_range
                             {
                                 values.push_range(value)
                             } else {
@@ -1324,7 +1326,7 @@ impl CellStore {
                         break 'collect Err(*error);
                     }
                     let pushed = if matches!(argument, Ast::Cell(..) | Ast::AbsCell(..))
-                        && treats_cell_as_reference(func)
+                        && func.behaviour().cell_is_range
                     {
                         values.push_range(value)
                     } else {
@@ -1364,34 +1366,33 @@ impl CellStore {
     #[inline(never)]
     fn eval_analysis_call_family(
         &self,
-        id: u16,
+        func: Func,
+        family: Family,
         arguments: &[Ast],
         at: EvalAt,
         pass: &mut EvalPass<'_>,
     ) -> Option<EvalResult> {
         let EvalAt { sheet, depth } = at;
-        if !analysis::resident(id) {
+        if !analysis::resident(family) {
             return Some(Value::Error(FormulaError::Loading));
         }
-        let family = analysis::family(id);
-        if let Some(hooks) = &family.array {
-            if (hooks.produces_array)(id, arguments, pass.shapes(self.name_scope(sheet))) {
-                let matrix = (hooks.evaluate)(self, id, arguments, at, pass)
-                    .and_then(|matrix| matrix.validate_copies(1).map(|()| matrix));
-                return Some(matrix.map_or_else(Value::Error, EvalMatrix::into_first));
-            }
+        let shapes = pass.shapes(self.name_scope(sheet));
+        if let Some(hooks) = analysis::array_hooks(func, arguments, shapes) {
+            let matrix = (hooks.evaluate)(self, func, arguments, at, pass)
+                .and_then(|matrix| matrix.validate_copies(1).map(|()| matrix));
+            return Some(matrix.map_or_else(Value::Error, EvalMatrix::into_first));
         }
-        if let Some(evaluate) = family.evaluate_ast {
-            return Some(evaluate(self, id, arguments, at, pass));
+        if let Some(evaluate) = analysis::evaluators(family).evaluate_ast {
+            return Some(evaluate(self, func, arguments, at, pass));
         }
-        match id {
-            analysis::SUMSQ_ID => {
+        match func {
+            Func::SUMSQ => {
                 analysis::math::streamed_sum_squares(self, arguments, sheet, pass, depth + 1)
             }
-            analysis::SUMX2MY2_ID | analysis::SUMX2PY2_ID | analysis::SUMXMY2_ID => {
+            Func::SUMX2MY2 | Func::SUMX2PY2 | Func::SUMXMY2 => {
                 analysis::math::streamed_paired_squares(
                     self,
-                    analysis::math::Function::of(id),
+                    family::Math::of(func),
                     arguments,
                     at.deeper(),
                     pass,

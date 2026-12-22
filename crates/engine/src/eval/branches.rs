@@ -215,7 +215,7 @@ impl CellStore {
             return None;
         }
         // The array path is part of the array family; see `families.json`.
-        if !crate::families::is_resident(crate::families::Module::Array) {
+        if !crate::families::is_resident(crate::loadable_module::Module::Array) {
             return Some(Err(FormulaError::Loading));
         }
         Some(self.eval_branches(call, sheet, pass, depth))

@@ -9,7 +9,6 @@ use crate::calc::{Tok, TrimEdges};
 use crate::formula_tokens::Spanned;
 
 const FUTURE_PREFIX: &str = "_xlfn.";
-const EVERY_EDGES: [TrimEdges; 3] = [TrimEdges::Leading, TrimEdges::Trailing, TrimEdges::Both];
 
 /// A trim reference written again: the bytes of the source it replaces and
 /// its text in the other spelling.
@@ -30,9 +29,9 @@ fn edges_named(name: &str) -> Option<TrimEdges> {
     if !prefix.eq_ignore_ascii_case(FUTURE_PREFIX) {
         return None;
     }
-    EVERY_EDGES
+    TrimEdges::ALL
         .into_iter()
-        .find(|edges| edges.excel_name().eq_ignore_ascii_case(bare))
+        .find(|edges| edges.function().name().eq_ignore_ascii_case(bare))
 }
 
 /// The byte where the reference whose first end is token `first` starts:
@@ -69,7 +68,7 @@ pub(super) fn trim_ref_to_xlsx(
     let range_end = source.get(last.start..last.end)?;
     let mut text = String::with_capacity(source.len());
     text.push_str(FUTURE_PREFIX);
-    text.push_str(edges.excel_name());
+    text.push_str(edges.function().name());
     text.push('(');
     text.push_str(range_start);
     text.push(':');

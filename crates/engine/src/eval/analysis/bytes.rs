@@ -9,19 +9,7 @@ use super::super::functions::{apply_func, require_arity, text_arg, FuncAccumulat
 use crate::calc::Func;
 use crate::types::{EvalResult, Value};
 
-family_functions! {
-    #[expect(clippy::upper_case_acronyms, reason = "variants spell the Excel names")]
-    ASC,
-    BAHTTEXT,
-    DBCS,
-    FINDB,
-    LEFTB,
-    LENB,
-    MIDB,
-    REPLACEB,
-    RIGHTB,
-    SEARCHB,
-}
+pub(super) use crate::calc::family::Bytes as Function;
 
 pub(crate) fn evaluate(function: Function, values: &FuncAccumulator) -> EvalResult {
     let character_function = match function {

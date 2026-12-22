@@ -245,18 +245,19 @@ impl CellStore {
                     )
                 })
             }
-            Ast::Func(Func::Analysis(id), ..) if !super::analysis::resident(*id) => {
-                Some(Err(FormulaError::Loading))
-            }
-            Ast::Func(func @ Func::Analysis(id), arguments, _) => {
+            Ast::Func(func, arguments, _) if func.family().is_some() => {
+                let family = func.family()?;
+                if !super::analysis::resident(family) {
+                    return Some(Err(FormulaError::Loading));
+                }
                 let names = self.name_scope(formula_sheet);
                 if super::lift::lifts(*func, arguments, pass.shapes(names)) {
                     return Some(self.lifted_bound(ast, formula_sheet, pass));
                 }
-                let hooks = super::analysis::array_hooks(*id, arguments, pass.shapes(names))?;
+                let hooks = super::analysis::array_hooks(*func, arguments, pass.shapes(names))?;
                 Some(runtime_reference_bound(
                     ast,
-                    (hooks.bound)(self, *id, arguments, formula_sheet, pass),
+                    (hooks.bound)(self, *func, arguments, formula_sheet, pass),
                     names,
                 ))
             }
@@ -495,19 +496,18 @@ impl CellStore {
                     pass,
                 )
             }
-            Ast::Func(Func::Analysis(id), ..) if !super::analysis::resident(*id) => {
-                Err(FormulaError::Loading)
-            }
             // An array in a value argument lifts even a function that returns
             // an array of its own (TEXTSPLIT, MUNIT, MAKEARRAY): each element
             // keeps the top-left value of its own result, as SEQUENCE does.
-            Ast::Func(func @ Func::Analysis(id), arguments, _) => {
+            Ast::Func(func, arguments, _) if func.family().is_some() => {
                 let shapes = pass.shapes(self.name_scope(sheet));
-                if super::lift::lifts(*func, arguments, shapes) {
+                if !super::analysis::resident(func.family()?) {
+                    Err(FormulaError::Loading)
+                } else if super::lift::lifts(*func, arguments, shapes) {
                     self.eval_lifted_family(ast, sheet, pass, depth + 1)?
                 } else {
-                    let hooks = super::analysis::array_hooks(*id, arguments, shapes)?;
-                    (hooks.evaluate)(self, *id, arguments, EvalAt::new(sheet, depth + 1), pass)
+                    let hooks = super::analysis::array_hooks(*func, arguments, shapes)?;
+                    (hooks.evaluate)(self, *func, arguments, EvalAt::new(sheet, depth + 1), pass)
                 }
             }
             Ast::Range(..) | Ast::AbsRange(..) | Ast::Structured(..) => {
@@ -591,7 +591,7 @@ impl CellStore {
             Ast::Func(
                 Func::ChooseCols | Func::ChooseRows | Func::Transpose | Func::TrimRange,
                 ..,
-            ) if !crate::families::is_resident(crate::families::Module::Array) => {
+            ) if !crate::families::is_resident(crate::loadable_module::Module::Array) => {
                 Err(FormulaError::Loading)
             }
             Ast::Func(Func::ChooseCols, arguments, _) => {
@@ -753,18 +753,21 @@ impl CellStore {
                     pass,
                 );
             }
-            Ast::Func(Func::Analysis(id), ..) if !super::analysis::resident(*id) => {
-                return Err(FormulaError::Loading);
-            }
-            Ast::Func(func @ Func::Analysis(id), arguments, _) => {
+            Ast::Func(func, arguments, _) if func.family().is_some() => {
+                if func
+                    .family()
+                    .is_some_and(|family| !super::analysis::resident(family))
+                {
+                    return Err(FormulaError::Loading);
+                }
                 let shapes = pass.shapes(self.name_scope(formula_sheet));
                 if super::lift::lifts(*func, arguments, shapes) {
                     return self.lifted_shape(*func, arguments, formula_sheet, pass);
                 }
-                let Some(hooks) = super::analysis::array_hooks(*id, arguments, shapes) else {
+                let Some(hooks) = super::analysis::array_hooks(*func, arguments, shapes) else {
                     return Err(FormulaError::Value);
                 };
-                let shape = (hooks.shape)(self, *id, arguments, formula_sheet, pass)?;
+                let shape = (hooks.shape)(self, *func, arguments, formula_sheet, pass)?;
                 if ArrayShape::of(shape.rows, shape.columns)? != shape {
                     return Err(FormulaError::Value);
                 }

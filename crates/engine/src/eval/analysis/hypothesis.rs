@@ -5,37 +5,10 @@ use super::super::functions::ensure;
 use super::super::functions::{
     number_arg, numeric_entries, require_arity, FuncAccumulator, FuncValue,
 };
-use super::super::lift::ValueArgs;
 use super::distributions::{f_probability, gamma_probability, normal_cdf, student_tail};
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value, RANGE_CELL_LIMIT};
 
-family_functions! {
-    #[expect(
-        non_camel_case_types,
-        clippy::upper_case_acronyms,
-        reason = "variants spell the Excel names, with `_` for `.`"
-    )]
-    CHISQ_TEST = "CHISQ.TEST",
-    CHITEST,
-    F_TEST = "F.TEST",
-    FTEST,
-    T_TEST = "T.TEST",
-    TTEST,
-    Z_TEST = "Z.TEST",
-    ZTEST,
-}
-
-/// The arguments of `function` that take one value: the tails and type of
-/// T.TEST, and `x` and sigma of Z.TEST. The samples are ranges or arrays.
-pub(super) const fn value_args(function: Function) -> ValueArgs {
-    match function {
-        Function::CHISQ_TEST | Function::CHITEST | Function::F_TEST | Function::FTEST => {
-            ValueArgs::NONE
-        }
-        Function::T_TEST | Function::TTEST => ValueArgs::at(&[2, 3]),
-        Function::Z_TEST | Function::ZTEST => ValueArgs::at(&[1, 2]),
-    }
-}
+pub(super) use crate::calc::family::Hypothesis as Function;
 
 const ONE_TAIL: f64 = 1.0;
 const TWO_TAILS: f64 = 2.0;

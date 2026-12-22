@@ -12,21 +12,12 @@ use super::super::matrix::{optional_ast, EvalMatrix};
 use super::super::random::draw_between;
 use super::super::shape::ArrayShape;
 use super::super::value::{bool_from_value, number_from_value};
-use super::super::Shapes;
 use super::super::{EvalAt, EvalPass};
 use crate::formula_slots::{FormulaResults, FormulaWork};
 
-family_functions! {
-    #[expect(clippy::upper_case_acronyms, reason = "variants spell the Excel names")]
-    RANDARRAY,
-}
+pub(super) use crate::calc::family::RandomArray as Function;
 
 const MAX_ARGUMENTS: usize = 5;
-
-/// RANDARRAY always returns an array: `TYPE(RANDARRAY())` is 64 in Excel.
-pub(crate) const fn produces_array(_: Function, _: &[Ast], _: Shapes<'_>) -> bool {
-    true
-}
 
 /// The largest row count; a larger one is `#VALUE!`. A column count past
 /// the sheet is `#SPILL!` instead, after every other check.

@@ -13,19 +13,9 @@ use crate::types::{EvalResult, FormulaError, Value};
 use super::super::array::ast_produces_array;
 use super::super::matrix::{optional_ast, range_from_ast};
 use super::super::number_format::{round_decimal, significant, Rounding};
-use super::super::{EvalAt, EvalPass, ValueArgs};
+use super::super::{EvalAt, EvalPass};
 
-family_functions! {
-    #[expect(clippy::upper_case_acronyms, reason = "variants spell the Excel names")]
-    EUROCONVERT,
-}
-
-/// The add-in reads each argument itself.
-pub(super) const fn value_args(function: Function) -> ValueArgs {
-    match function {
-        Function::EUROCONVERT => ValueArgs::NONE,
-    }
-}
+pub(super) use crate::calc::family::Euro as Function;
 
 /// One currency: its ISO code, units per euro and the decimals a converted
 /// amount is rounded to, as the add-in's table lists them. Latvia, Lithuania,

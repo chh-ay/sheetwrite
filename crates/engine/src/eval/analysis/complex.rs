@@ -6,73 +6,11 @@
 //! when no argument has one.
 
 use super::super::functions::{require_arity, text_arg, FuncAccumulator};
-use super::super::lift::ValueArgs;
 use super::super::number_format::general_text;
 use super::arguments::number_arg;
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value, MAX_FUNCTION_ARGS};
 
-family_functions! {
-    #[expect(clippy::upper_case_acronyms, reason = "variants spell the Excel names")]
-    COMPLEX,
-    IMABS,
-    IMAGINARY,
-    IMARGUMENT,
-    IMCONJUGATE,
-    IMCOS,
-    IMCOSH,
-    IMCOT,
-    IMCSC,
-    IMCSCH,
-    IMDIV,
-    IMEXP,
-    IMLN,
-    IMLOG10,
-    IMLOG2,
-    IMPOWER,
-    IMPRODUCT,
-    IMREAL,
-    IMSEC,
-    IMSECH,
-    IMSIN,
-    IMSINH,
-    IMSQRT,
-    IMSUB,
-    IMSUM,
-    IMTAN,
-}
-
-/// The arguments of `function` that take one value: every argument, except
-/// those of IMPRODUCT and IMSUM, which take ranges and arrays. Every one
-/// came from the Analysis ToolPak, so a range there is refused.
-pub(super) const fn value_args(function: Function) -> ValueArgs {
-    match function {
-        Function::IMPRODUCT | Function::IMSUM => ValueArgs::NONE,
-        Function::COMPLEX
-        | Function::IMABS
-        | Function::IMAGINARY
-        | Function::IMARGUMENT
-        | Function::IMCONJUGATE
-        | Function::IMCOS
-        | Function::IMCOSH
-        | Function::IMCOT
-        | Function::IMCSC
-        | Function::IMCSCH
-        | Function::IMDIV
-        | Function::IMEXP
-        | Function::IMLN
-        | Function::IMLOG10
-        | Function::IMLOG2
-        | Function::IMPOWER
-        | Function::IMREAL
-        | Function::IMSEC
-        | Function::IMSECH
-        | Function::IMSIN
-        | Function::IMSINH
-        | Function::IMSQRT
-        | Function::IMSUB
-        | Function::IMTAN => ValueArgs::ALL.refusing_ranges(),
-    }
-}
+pub(super) use crate::calc::family::Complex as Function;
 
 const DEFAULT_SUFFIX: char = 'i';
 

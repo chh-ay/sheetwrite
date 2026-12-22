@@ -2,7 +2,7 @@
 //! decides, before anything is evaluated: the checks every argument and
 //! every spill decision start from.
 
-use crate::calc::{Ast, Func, Shape};
+use crate::calc::{Ast, Func, Gives, Shape};
 
 use crate::eval::index::index_selects_whole_axis;
 
@@ -54,7 +54,7 @@ pub(crate) fn produces_array_with<'a>(ast: &Ast, shapes: impl FnOnce() -> Shapes
 /// [`Shape`] was decided when it was built answers without a walk; the
 /// rest are decided here.
 #[expect(clippy::wildcard_enum_match_arm, reason = "no other node is an array")]
-fn node_produces_array(ast: &Ast, _shapes: Shapes<'_>) -> bool {
+fn node_produces_array(ast: &Ast, shapes: Shapes<'_>) -> bool {
     match ast {
         Ast::Func(_, _, shape)
         | Ast::Bin(_, _, _, shape)
@@ -66,60 +66,29 @@ fn node_produces_array(ast: &Ast, _shapes: Shapes<'_>) -> bool {
         {
             shape.get() == Shape::Array
         }
-        Ast::Func(
-            Func::AnchorArray
-            | Func::Offset
-            | Func::Indirect
-            | Func::RangeOp
-            | Func::TrimRef(_)
-            | Func::Intersect
-            | Func::Filter
-            | Func::Sort
-            | Func::Unique
-            | Func::Transpose
-            | Func::Sequence
-            | Func::Take
-            | Func::Drop
-            | Func::ChooseCols
-            | Func::ChooseRows
-            | Func::TrimRange,
-            ..,
-        )
-        | Ast::Range(..)
-        | Ast::AbsRange(..)
-        | Ast::Array(_) => true,
-        // LAMBDA parameters, calls and the analysis functions whose shape is
-        // decided when asked take one call out of line.
-        Ast::Parameter { .. } | Ast::UnknownFunc(_) | Ast::Func(Func::Analysis(_), ..) => {
-            analysis_produces_array_family(ast, _shapes)
-        }
+        Ast::Range(..) | Ast::AbsRange(..) | Ast::Array(_) => true,
+        Ast::Parameter { .. } | Ast::UnknownFunc(_) => lambda_produces_array_family(ast, shapes),
         Ast::DefinedName(_, produces_array) => *produces_array,
         Ast::Structured(reference) => reference.row_start != reference.row_end,
-        Ast::LetSlot { expression, .. } => ast_produces_array(expression, _shapes),
+        Ast::LetSlot { expression, .. } => ast_produces_array(expression, shapes),
         Ast::Bin(_, left, right, _) | Ast::Cmp(_, left, right, _) => {
-            ast_produces_array(left, _shapes) || ast_produces_array(right, _shapes)
+            ast_produces_array(left, shapes) || ast_produces_array(right, shapes)
         }
         Ast::Neg(inner, _) | Ast::Pos(inner, _) | Ast::Percent(inner, _) => {
-            ast_produces_array(inner, _shapes)
+            ast_produces_array(inner, shapes)
         }
-        Ast::Func(Func::Let, arguments, _) => arguments
-            .iter()
-            .any(|argument| ast_produces_array(argument, _shapes)),
-        Ast::Func(Func::Index, arguments, _) => index_selects_whole_axis(arguments),
-        Ast::Func(Func::FormulaText | Func::IsFormula, arguments, _) => arguments
-            .first()
-            .is_some_and(|reference| ast_produces_array(first_area(reference), _shapes)),
-        // A selecting argument that is an array lifts the call; an array in
-        // another argument is what the call can return.
-        Ast::Func(
-            Func::If | Func::IfError | Func::IfNa | Func::Ifs | Func::Switch | Func::Choose,
-            arguments,
-            _,
-        ) => arguments
-            .iter()
-            .any(|argument| ast_produces_array(argument, _shapes)),
-        // A function that takes one value, given an array there.
-        Ast::Func(func, arguments, _) => crate::eval::lift::lifts(*func, arguments, _shapes),
+        Ast::Func(func, arguments, _) => match func.behaviour().gives {
+            Gives::Array | Gives::RangeAtRun => true,
+            Gives::OneValue => crate::eval::lift::lifts(*func, arguments, shapes),
+            Gives::WhatArgumentsGive => arguments
+                .iter()
+                .any(|argument| ast_produces_array(argument, shapes)),
+            Gives::Selection => index_selects_whole_axis(arguments),
+            Gives::OneForEachCell => arguments
+                .first()
+                .is_some_and(|reference| ast_produces_array(first_area(reference), shapes)),
+            Gives::WhatLambdaGives => lambda_produces_array_family(ast, shapes),
+        },
         _ => false,
     }
 }
@@ -129,20 +98,15 @@ fn node_produces_array(ast: &Ast, _shapes: Shapes<'_>) -> bool {
 #[inline(never)]
 #[expect(
     clippy::wildcard_enum_match_arm,
-    reason = "only LAMBDA parameters, calls of a name and analysis calls reach here"
+    reason = "only LAMBDA parameters, calls of a name and REDUCE reach here"
 )]
-fn analysis_produces_array_family(ast: &Ast, shapes: Shapes<'_>) -> bool {
+fn lambda_produces_array_family(ast: &Ast, shapes: Shapes<'_>) -> bool {
+    use crate::eval::analysis::lambda::{call_produces_array, reduce_produces_array, CALL};
     match ast {
         Ast::Parameter { depth, index, .. } => shapes.parameter_is_array(*depth, *index),
-        Ast::UnknownFunc(call) if call.name == crate::eval::analysis::lambda::CALL => {
-            crate::eval::analysis::lambda::produces_array(
-                crate::eval::analysis::lambda::Invocation::Call,
-                &call.args,
-                shapes,
-            )
-        }
-        Ast::Func(func @ Func::Analysis(id), arguments, _) => {
-            crate::eval::analysis::array_hooks(*id, arguments, shapes).is_some()
+        Ast::UnknownFunc(call) if call.name == CALL => call_produces_array(&call.args, shapes),
+        Ast::Func(func, arguments, _) => {
+            reduce_produces_array(arguments, shapes)
                 || crate::eval::lift::lifts(*func, arguments, shapes)
         }
         _ => false,
@@ -237,55 +201,23 @@ pub(in crate::eval) fn static_integer(ast: Option<&Ast>) -> Option<i64> {
 }
 
 /// The [`Shape`] of a call of `func` with `args`, decided once when the call
-/// is built ([`Ast::call`]). It follows `node_produces_array` arm by arm:
-/// OFFSET, INDIRECT, `A1#` and a family with array hooks are decided when
-/// asked, the array functions are arrays, LET and the branch functions are
-/// arrays when an argument is, INDEX when it selects a whole row or column,
-/// and every other function when an argument that takes one value is.
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "every other function's shape comes from its arguments; listing them all would only repeat the registry"
-)]
+/// is built ([`Ast::call`]). It follows `node_produces_array` arm by arm.
 pub(crate) fn call_shape(func: Func, arguments: &[Ast]) -> Shape {
-    match func {
-        Func::AnchorArray | Func::Offset | Func::Indirect | Func::RangeOp | Func::TrimRef(_) => {
-            Shape::Dynamic
-        }
-        Func::Analysis(id) if crate::eval::analysis::family(id).array.is_some() => Shape::Dynamic,
-        Func::Intersect
-        | Func::Filter
-        | Func::Sort
-        | Func::Unique
-        | Func::Transpose
-        | Func::Sequence
-        | Func::Take
-        | Func::Drop
-        | Func::ChooseCols
-        | Func::ChooseRows
-        | Func::TrimRange => Shape::Array,
-        Func::Let
-        | Func::If
-        | Func::IfError
-        | Func::IfNa
-        | Func::Ifs
-        | Func::Switch
-        | Func::Choose => Shape::any(arguments.iter().map(node_shape)),
-        Func::Index if index_selects_whole_axis(arguments) => Shape::Array,
-        Func::Index => Shape::Scalar,
-        // One result for each cell of the reference, or of a union's first
-        // area.
-        Func::FormulaText | Func::IsFormula => arguments
+    match func.behaviour().gives {
+        Gives::RangeAtRun | Gives::WhatLambdaGives => Shape::Dynamic,
+        Gives::Array => Shape::Array,
+        Gives::OneValue => Shape::any(
+            arguments
+                .iter()
+                .enumerate()
+                .filter(|&(index, _)| func.argument(index).runs_once_for_each())
+                .map(|(_, argument)| node_shape(argument)),
+        ),
+        Gives::WhatArgumentsGive => Shape::any(arguments.iter().map(node_shape)),
+        Gives::Selection if index_selects_whole_axis(arguments) => Shape::Array,
+        Gives::Selection => Shape::Scalar,
+        Gives::OneForEachCell => arguments
             .first()
             .map_or(Shape::Scalar, |reference| node_shape(first_area(reference))),
-        _ => {
-            let value_args = crate::calc::value_args(func);
-            Shape::any(
-                arguments
-                    .iter()
-                    .enumerate()
-                    .filter(|&(index, _)| value_args.takes(index))
-                    .map(|(_, argument)| node_shape(argument)),
-            )
-        }
     }
 }

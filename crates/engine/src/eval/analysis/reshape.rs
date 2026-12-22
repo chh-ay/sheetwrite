@@ -8,7 +8,6 @@ use std::cmp::Ordering;
 
 use super::super::array::{ast_produces_array, Shapes};
 use super::super::calc_reason::CalcReason;
-use super::super::lift::ValueArgs;
 use super::super::matrix::{
     optional_ast, range_from_ast, EvalMatrix, SPILL_MAX_BYTES, SPILL_MAX_CELLS, SPILL_MAX_COLS,
     SPILL_MAX_RECOMPUTE_CELLS, SPILL_MAX_ROWS, UNKNOWN_SIZE_PRECHARGE,
@@ -16,36 +15,13 @@ use super::super::matrix::{
 use super::super::shape::{ArrayShape, Extent};
 use super::super::value::{bool_from_value, compare_values, number_from_value};
 use super::super::{EvalAt, EvalPass};
-use crate::calc::{Ast, Func, SheetRef, SheetSpanRef};
+use crate::calc::{Ast, Family, SheetRef, SheetSpanRef};
 use crate::convert::usize_from_u32;
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{FormulaError, FormulaResult, Value, MAX_FUNCTION_ARGS};
 
-family_functions! {
-    #[expect(clippy::upper_case_acronyms, reason = "variants spell the Excel names")]
-    EXPAND,
-    HSTACK,
-    SORTBY,
-    TOCOL,
-    TOROW,
-    VSTACK,
-    WRAPCOLS,
-    WRAPROWS,
-}
-
-/// EXPAND's padding is not lifted.
-pub(super) const fn value_args(function: Function) -> ValueArgs {
-    match function {
-        Function::EXPAND
-        | Function::TOCOL
-        | Function::TOROW
-        | Function::WRAPCOLS
-        | Function::WRAPROWS => ValueArgs::at(&[1, 2]),
-        Function::SORTBY => ValueArgs::every_second_from(2),
-        Function::HSTACK | Function::VSTACK => ValueArgs::NONE,
-    }
-}
+pub(super) use crate::calc::family::Reshape as Function;
 
 /// Largest TOCOL and TOROW `ignore` code: 1 skips blanks, 2 skips errors, 3 skips both.
 const MAX_IGNORE_CODE: f64 = 3.0;
@@ -167,14 +143,6 @@ enum Estimate {
     Unknown,
 }
 
-/// The reshape function an analysis `id` names, or `None` for an id of
-/// another family.
-fn reshape_function(id: u16) -> Option<Function> {
-    const FAMILY: u16 = super::known_id(NAMES[0]) >> super::FAMILY_SHIFT;
-
-    (id >> super::FAMILY_SHIFT == FAMILY).then(|| Function::of(id))
-}
-
 /// Rows and columns of a source argument, or `None` when only evaluation can
 /// tell.
 fn source_extent(
@@ -186,8 +154,9 @@ fn source_extent(
     if !is_array_argument(ast, pass.shapes(store.name_scope(sheet))) {
         return Ok(Some(Extent::CELL));
     }
-    if let Ast::Func(Func::Analysis(id), arguments, _) = ast {
-        if let Some(function) = reshape_function(*id) {
+    if let Ast::Func(func, arguments, _) = ast {
+        if func.family() == Some(Family::Reshape) {
+            let function = Function::of(*func);
             return Ok(match estimate(store, function, arguments, sheet, pass)? {
                 Estimate::Exact { rows, columns } => Some(Extent { rows, columns }),
                 Estimate::Approximate { .. } | Estimate::Unknown => None,
@@ -378,10 +347,6 @@ fn wrap_estimate(function: Function, arguments: &[Ast], is_vector: bool, cells: 
             }
         }
     }
-}
-
-pub(super) const fn produces_array(_: Function, _: &[Ast], _: Shapes<'_>) -> bool {
-    true
 }
 
 pub(super) fn shape(

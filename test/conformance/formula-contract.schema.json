@@ -81,7 +81,7 @@
       "required": ["sourcePath", "dispatch", "caseSensitive", "spellingPattern"],
       "properties": {
         "sourcePath": { "$ref": "#/$defs/path" },
-        "dispatch": { "const": "lookup_func(name.as_ref())" },
+        "dispatch": { "const": "Func::named(name.as_ref())" },
         "caseSensitive": { "const": false },
         "spellingPattern": { "const": "^[A-Z][A-Z0-9.]*$" }
       }

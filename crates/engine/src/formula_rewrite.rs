@@ -480,7 +480,7 @@ fn for_each_reference(
         | Ast::UnresolvedStructured(_)
         | Ast::Structured(_)
         | Ast::InvalidRef
-        | Ast::Func(Func::TrimRef(_), ..) => visit(ast),
+        | Ast::Func(Func::TrimLeading | Func::TrimTrailing | Func::TrimBoth, ..) => visit(ast),
         Ast::Name(name) if names && name.contains('!') => visit(ast),
         Ast::DefinedName(id, _)
             if names && table.is_some_and(|names_table| names_table.is_written_qualified(*id)) =>
@@ -503,7 +503,7 @@ fn for_each_reference(
 fn is_deleted(reference: &Ast) -> bool {
     match reference {
         Ast::InvalidRef => true,
-        Ast::Func(Func::AnchorArray | Func::TrimRef(_), inner, _) => {
+        Ast::Func(func, inner, _) if *func == Func::AnchorArray || func.trim_edges().is_some() => {
             matches!(inner.as_ref(), [Ast::InvalidRef])
         }
         _ => false,
@@ -735,7 +735,7 @@ fn written_range_at(
     } = area(start, end)?;
     let range = Ast::Range(r0, c0, r1, c1, flags);
     let reference = match edges {
-        Some(trim) => Ast::call(Func::TrimRef(trim), Box::new([range])),
+        Some(trim) => Ast::call(trim.function(), Box::new([range])),
         None => range,
     };
     Some((reference, end_index + 1))

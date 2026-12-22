@@ -22,7 +22,7 @@ use crate::types::{
 
 use super::areas::has_areas;
 use super::array::ast_produces_array;
-use super::functions::{treats_cell_as_reference, FuncAccumulator};
+use super::functions::FuncAccumulator;
 use super::matrix::argument_range;
 use super::preview_limits::RangeRead;
 use super::range_view::{NumberSink, RangeView};
@@ -478,7 +478,7 @@ impl Reader<'_> {
         if let Value::Error(error) = value {
             return Err(error);
         }
-        let from_range = treats_cell_as_reference(self.func)
+        let from_range = self.func.behaviour().cell_is_range
             && matches!(argument, Ast::Cell(..) | Ast::AbsCell(..));
         self.values.count_cells(1)?;
         self.values.push_value(&value, from_range);

@@ -9,7 +9,7 @@
 //! every other position gives `#VALUE!`, as a union does in Excel. A defined
 //! name whose formula is a union (`Data!$A$1,Data!$A$3`) reads as that union.
 
-use crate::calc::{Ast, Func, NameId, SheetSpanRef};
+use crate::calc::{Areas, Ast, Func, NameId, SheetSpanRef};
 use crate::sheet_handle::SheetHandle;
 use crate::store::names::{NameFacts, NameScope};
 use crate::store::CellStore;
@@ -56,58 +56,6 @@ pub(super) fn has_areas(argument: &Ast, names: NameScope<'_>) -> bool {
 #[inline]
 fn is_union_name(id: NameId, names: NameScope<'_>) -> bool {
     names.facts(id).has(NameFacts::UNION)
-}
-
-/// The functions that Excel lets read a 3-D reference.
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "every other function refuses a 3-D reference; listing them all would only repeat the registry"
-)]
-const fn accepts_sheet_span(func: Func) -> bool {
-    match func {
-        Func::Sum
-        | Func::Average
-        | Func::Count
-        | Func::CountA
-        | Func::Max
-        | Func::Min
-        | Func::Product
-        | Func::StdevS
-        | Func::StdevP
-        | Func::VarS
-        | Func::VarP
-        | Func::AverageA
-        | Func::MaxA
-        | Func::MinA
-        | Func::StdevA
-        | Func::StdevPA
-        | Func::VarA
-        | Func::VarPA => true,
-        Func::Analysis(id) => super::analysis::accepts_sheet_span(id),
-        _ => false,
-    }
-}
-
-/// The functions that read a union as one list of values. Functions that pair
-/// cells by position, such as SUMPRODUCT and CORREL, need one range, so a
-/// union there is `#VALUE!`, as in Excel.
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "every other function follows its 3-D reference rule; listing them all would only repeat the registry"
-)]
-const fn accepts_union(func: Func) -> bool {
-    match func {
-        Func::Small
-        | Func::Large
-        | Func::RankEq
-        | Func::Median
-        | Func::ModeSngl
-        | Func::PercentileInc
-        | Func::QuartileInc
-        | Func::GeoMean => true,
-        Func::Analysis(id) => super::analysis::accepts_union(id),
-        _ => accepts_sheet_span(func),
-    }
 }
 
 /// The cell of `range` that implicit intersection reads for a formula at
@@ -356,10 +304,12 @@ impl CellStore {
         }
 
         match reference {
-            Ast::Func(Func::Union, areas, _) if accepts_union(func) => {
+            Ast::Func(Func::Union, areas, _) if func.behaviour().areas != Areas::One => {
                 self.union_area_ranges(func, areas, sheet, depth)
             }
-            Ast::SheetSpan(span) if accepts_sheet_span(func) => self.sheet_span_ranges(span, depth),
+            Ast::SheetSpan(span) if func.behaviour().areas == Areas::UnionAndSheets => {
+                self.sheet_span_ranges(span, depth)
+            }
             Ast::DefinedName(id, _) => self.name_area_ranges(func, *id, sheet, depth),
             Ast::Func(Func::Intersect, operands, _) => {
                 vec![Err(intersection_range(operands, self.name_scope(sheet))

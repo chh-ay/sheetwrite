@@ -8,7 +8,7 @@ use super::*;
 /// accumulator becomes an array only through the body, so that body
 /// produces one already (`REDUCE(1,{1,2,3},LAMBDA(a,b,SEQUENCE(b)))` has 3
 /// rows in Excel).
-pub(super) fn reduce_produces_array<'a>(arguments: &'a [Ast], shapes: Shapes<'a>) -> bool {
+pub(crate) fn reduce_produces_array<'a>(arguments: &'a [Ast], shapes: Shapes<'a>) -> bool {
     if shapes.nesting >= CALL_DEPTH_LIMIT {
         return false;
     }

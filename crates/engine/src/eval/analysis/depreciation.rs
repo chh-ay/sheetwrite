@@ -2,28 +2,12 @@
 //! accounting system (`AMORDEGRC`, `AMORLINC`).
 
 use super::super::functions::{ensure, require_arity, FuncAccumulator};
-use super::super::lift::ValueArgs;
 use super::arguments::{bool_arg, number_arg};
 use super::securities::{Basis, Date};
 use super::whole_steps;
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
-family_functions! {
-    #[expect(clippy::upper_case_acronyms, reason = "variants spell the Excel names")]
-    AMORDEGRC,
-    AMORLINC,
-    VDB,
-}
-
-/// The arguments of `function` that take one value: every argument.
-/// AMORDEGRC and AMORLINC came from the Analysis ToolPak, so a range there
-/// is refused; VDB runs once for each cell of one.
-pub(super) const fn value_args(function: Function) -> ValueArgs {
-    match function {
-        Function::AMORDEGRC | Function::AMORLINC => ValueArgs::ALL.refusing_ranges(),
-        Function::VDB => ValueArgs::ALL,
-    }
-}
+pub(super) use crate::calc::family::Depreciation as Function;
 
 const DEFAULT_FACTOR: f64 = 2.0;
 /// VDB sums one term per period. A larger end period is `#NUM!`, so one

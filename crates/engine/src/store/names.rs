@@ -1369,10 +1369,7 @@ impl CellStore {
         let Ok(name_scope) = self.defined_name_scope(name, scope) else {
             return false;
         };
-        let Some(ast) = parse_name(source)
-            .ok()
-            .and_then(|ast| self.resolve_sheets(ast).ok())
-        else {
+        let Some(ast) = self.parse_definition(source) else {
             return false;
         };
 
@@ -1725,6 +1722,13 @@ impl CellStore {
 
     /// Define a transferred name without binding formulas, which the
     /// transfer has not read yet.
+    /// The tree of a defined name's formula, with its sheets bound.
+    fn parse_definition(&self, source: &str) -> Option<Ast> {
+        let (ast, features) = parse_name(source).ok()?;
+        crate::families::request(features.modules);
+        self.resolve_sheets(ast).ok()
+    }
+
     #[cfg(any(target_arch = "wasm32", test))]
     pub(super) fn insert_transferred_named_formula(
         &mut self,
@@ -1732,9 +1736,8 @@ impl CellStore {
         name: String,
         source: String,
     ) -> Result<(), String> {
-        let ast = parse_name(&source)
-            .ok()
-            .and_then(|ast| self.resolve_sheets(ast).ok())
+        let ast = self
+            .parse_definition(&source)
             .ok_or("invalid transferred defined name")?;
         let key = workbook_name_key(&name);
         let definition = Definition::parsed(name.clone(), source, ast);

@@ -9,29 +9,12 @@ use crate::store::CellStore;
 use crate::types::{cell_key, CellRange, FormulaError, Value};
 
 use super::super::criteria::Criterion;
-use super::super::lift::ValueArgs;
 use super::super::matrix::{range_from_ast, EvalMatrix};
 use super::super::place::FormulaOriginGuard;
 use super::super::value::{compare_text_case_insensitive, plain_number};
 use super::super::{EvalAt, EvalPass, EvalResult};
 
-family_functions! {
-    #[expect(clippy::upper_case_acronyms, reason = "variants spell the Excel names")]
-    DAVERAGE,
-    DCOUNT,
-    DCOUNTA,
-    DGET,
-    DMAX,
-    DMIN,
-    DPRODUCT,
-    DSTDEV,
-    DSTDEVP,
-    DSUM,
-    DVAR,
-    DVARP,
-}
-
-pub(super) const VALUE_ARGS: ValueArgs = ValueArgs::at(&[1]).refusing_ranges();
+pub(super) use crate::calc::family::Database as Function;
 
 const ARGUMENT_COUNT: usize = 3;
 type CriteriaRows<'a> = Vec<Vec<Condition<'a>>>;

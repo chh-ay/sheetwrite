@@ -6,7 +6,7 @@
 //! dynamic arrays. The conversion works on the lexer's tokens, so it lives
 //! beside the lexer, not in the workbook transport.
 
-use crate::calc::{lookup_func, parse, parse_a1, value_args, Ast, Func, TableSection, Tok};
+use crate::calc::{parse, parse_a1, Argument, Ast, Func, Gives, TableSection, Tok};
 use crate::eval::{ast_produces_array, Shapes};
 use crate::formula_tokens::{lex_tolerant, Spanned};
 use crate::sheet_handle::SheetHandle;
@@ -344,96 +344,21 @@ impl Position {
     }
 }
 
-/// Excel's functions that can return a range of several cells whatever their
-/// arguments; legacy evaluation intersects each call at a value position, as
-/// `=@INDEX(A1:A10,B1)` shows ([functions that return ranges or
-/// arrays](https://support.microsoft.com/en-us/office/excel-functions-that-return-ranges-or-arrays-7d1970e2-cbaa-4279-b59c-b9dd3900fc69)).
-const REFERENCE_FUNCTIONS: [&str; 3] = ["INDEX", "INDIRECT", "OFFSET"];
-
-/// A function's name, then the first and last index of its arguments that
-/// Excel evaluates as arrays.
-type ArrayArguments = (&'static str, u8, u8);
-
-/// The arguments that Excel evaluates as arrays even in a legacy formula, so
-/// nothing inside them is intersected: SUMPRODUCT's, the matrix and paired
-/// statistics functions', LOOKUP's vectors and INDEX's array (the
-/// array-class parameters of Excel's function table).
-const ARRAY_ARGUMENTS: [ArrayArguments; 38] = [
-    ("AGGREGATE", 2, u8::MAX),
-    ("CHISQ.TEST", 0, u8::MAX),
-    ("CHITEST", 0, u8::MAX),
-    ("CORREL", 0, u8::MAX),
-    ("COVAR", 0, u8::MAX),
-    ("COVARIANCE.P", 0, u8::MAX),
-    ("COVARIANCE.S", 0, u8::MAX),
-    ("F.TEST", 0, u8::MAX),
-    ("FORECAST", 1, u8::MAX),
-    ("FORECAST.LINEAR", 1, u8::MAX),
-    ("FREQUENCY", 0, u8::MAX),
-    ("FTEST", 0, u8::MAX),
-    ("GROWTH", 0, 2),
-    ("INDEX", 0, 0),
-    ("INTERCEPT", 0, u8::MAX),
-    ("IRR", 0, 0),
-    ("LINEST", 0, 2),
-    ("LOGEST", 0, 2),
-    ("LOOKUP", 1, u8::MAX),
-    ("MDETERM", 0, u8::MAX),
-    ("MINVERSE", 0, u8::MAX),
-    ("MIRR", 0, 0),
-    ("MMULT", 0, u8::MAX),
-    ("MODE", 0, u8::MAX),
-    ("MODE.MULT", 0, u8::MAX),
-    ("MODE.SNGL", 0, u8::MAX),
-    ("PEARSON", 0, u8::MAX),
-    ("PROB", 0, 1),
-    ("RSQ", 0, u8::MAX),
-    ("SLOPE", 0, u8::MAX),
-    ("STEYX", 0, u8::MAX),
-    ("SUMPRODUCT", 0, u8::MAX),
-    ("SUMX2MY2", 0, u8::MAX),
-    ("SUMX2PY2", 0, u8::MAX),
-    ("SUMXMY2", 0, u8::MAX),
-    ("T.TEST", 0, 1),
-    ("TREND", 0, 2),
-    ("TTEST", 0, 1),
-];
-
-/// Whether Excel evaluates the argument at `index` of a call of `name` as an
-/// array ([`ARRAY_ARGUMENTS`]).
-fn array_argument(name: &str, index: usize) -> bool {
-    ARRAY_ARGUMENTS.iter().any(|&(function, first, last)| {
-        function == name && usize::from(first) <= index && index <= usize::from(last)
-    })
-}
-
-/// Where the argument at `index` of a call of `name` stands when the call
-/// stands at `call`. A branch of IF, CHOOSE, IFS, SWITCH, IFERROR or IFNA is
-/// what the call returns, so it stands where the call does.
-fn argument_position(name: &str, func: Option<Func>, index: usize, call: Position) -> Position {
-    if call == Position::Array || array_argument(name, index) {
+/// Where the argument at `index` of a call stands when the call stands at
+/// `call`.
+fn argument_position(func: Option<Func>, index: usize, call: Position) -> Position {
+    if call == Position::Array {
         return Position::Array;
     }
-    let branch = match name {
-        "IF" | "CHOOSE" | "SWITCH" => index > 0,
-        "IFS" => index % 2 == 1,
-        "IFERROR" | "IFNA" => true,
-        _ => false,
-    };
-    if branch {
-        return call;
-    }
-    let takes_value = match name {
-        // A legacy TRANSPOSE intersects its argument: Excel shows
-        // `=SUM(TRANSPOSE(@A1:B2))` and computes #VALUE!.
-        "IF" | "CHOOSE" | "SWITCH" | "IFS" | "INDIRECT" | "TRANSPOSE" => true,
-        "INDEX" | "OFFSET" => index > 0,
-        _ => func.is_some_and(|known| value_args(known).takes(index)),
-    };
-    if takes_value {
-        Position::Value
-    } else {
-        Position::Reference
+    match func.map_or(Argument::Range, |known| known.argument(index)) {
+        Argument::Array | Argument::ReferenceArray => Position::Array,
+        Argument::Branch => call,
+        Argument::Value
+        | Argument::ToolPak
+        | Argument::Selector
+        | Argument::First
+        | Argument::MarkedRange => Position::Value,
+        Argument::Range | Argument::FirstUnmarked | Argument::Reference => Position::Reference,
     }
 }
 
@@ -659,10 +584,10 @@ impl LegacyWalk<'_, '_> {
 
     /// The call of `name` from `start` to `end`.
     fn call(&mut self, name: &str, start: usize, end: usize, position: Position) -> Option<()> {
-        let func = lookup_func(name);
+        let func = Func::named(name);
         let arguments = self.view.arguments(start + 2, end - 1)?;
         for (index, &(first, last)) in arguments.iter().enumerate() {
-            self.expression(first, last, argument_position(name, func, index, position))?;
+            self.expression(first, last, argument_position(func, index, position))?;
         }
 
         // Legacy evaluation keeps only the first node of FILTERXML, even
@@ -680,7 +605,10 @@ impl LegacyWalk<'_, '_> {
     /// cells, or an operand that can stand for more than one value.
     fn intersects(&self, start: usize, end: usize) -> bool {
         if let Some(name) = self.view.called_name(start) {
-            if REFERENCE_FUNCTIONS.contains(&name.as_str()) {
+            let selects_cells = Func::named(&name).is_some_and(|func| {
+                matches!(func.behaviour().gives, Gives::Selection | Gives::RangeAtRun)
+            });
+            if selects_cells {
                 return true;
             }
             // In Excel, ROW and COLUMN of a range give one number per row or

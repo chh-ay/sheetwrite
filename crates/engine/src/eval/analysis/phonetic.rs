@@ -8,18 +8,9 @@ use crate::calc::Ast;
 use crate::store::CellStore;
 use crate::types::{EvalResult, FormulaError, Value};
 
-use super::super::{EvalAt, EvalPass, ValueArgs};
+use super::super::{EvalAt, EvalPass};
 
-family_functions! {
-    #[expect(clippy::upper_case_acronyms, reason = "variants spell the Excel names")]
-    PHONETIC,
-}
-
-pub(super) const fn value_args(function: Function) -> ValueArgs {
-    match function {
-        Function::PHONETIC => ValueArgs::NONE,
-    }
-}
+pub(super) use crate::calc::family::Phonetic as Function;
 
 pub(crate) const fn evaluate_ast(
     _: &CellStore,

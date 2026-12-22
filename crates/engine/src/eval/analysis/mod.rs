@@ -1,59 +1,9 @@
 //! The function families that load on demand.
 
-/// Declares a family's functions once: the `NAMES` the registry looks names
-/// up in, and the `Function` enum the family's evaluators match. List the
-/// functions in ASCII order of their names, because `lookup` binary-searches
-/// `NAMES`. A name defaults to its variant's spelling; a name with dots
-/// gives it after `=`. A function's registry index is its position in both
-/// lists, so an id always names the same variant.
-macro_rules! family_functions {
-    ($(#[$attribute:meta])* $($function:ident $(= $name:literal)?,)+) => {
-        pub(crate) const NAMES: &[&str] = &[
-            $(family_functions!(@name $function $(= $name)?)),+
-        ];
-
-        /// The functions of this family, in the order of [`NAMES`].
-        $(#[$attribute])*
-        #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-        pub(crate) enum Function {
-            $($function),+
-        }
-
-        impl Function {
-            const ALL: &'static [Self] = &[$(Self::$function),+];
-
-            /// The function a registry id of this family names. Every such
-            /// id indexes this family's `NAMES`, so it indexes `ALL` too.
-            pub(crate) fn of(id: u16) -> Self {
-                Self::ALL[usize::from(id & super::NAME_MASK)]
-            }
-
-            /// The registered name: `NAMES` at this function's index.
-            pub(crate) const fn name(self) -> &'static str {
-                NAMES[self as usize]
-            }
-        }
-
-        impl std::fmt::Display for Function {
-            fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                out.write_str(self.name())
-            }
-        }
-    };
-    (@name $function:ident = $name:literal) => {
-        $name
-    };
-    (@name $function:ident) => {
-        stringify!($function)
-    };
-}
-
 // Each hook macro declares its hooks as functions of a module named by its
 // first argument, `<family>_<kind>`, so a hook keeps a name that says its
 // family in the built module: `eval::analysis::FAMILIES::finance_scalar::evaluate`.
-// The `wasm-split` manifest moves the evaluators by those names; the
-// `produces_array` hooks answer shape questions before a family is resident,
-// so they stay closures in the primary.
+// The `wasm-split` manifest moves the evaluators by those names.
 
 macro_rules! scalar_hook {
     ($hooks:ident: $family:ident::$evaluate:ident) => {{
@@ -61,10 +11,10 @@ macro_rules! scalar_hook {
             use super::*;
 
             pub(in crate::eval::analysis) fn evaluate(
-                id: u16,
+                func: Func,
                 values: &FuncAccumulator,
             ) -> EvalResult {
-                $family::$evaluate($family::Function::of(id), values)
+                $family::$evaluate($family::Function::of(func), values)
             }
         }
         let evaluator: ScalarEvaluator = $hooks::evaluate;
@@ -85,7 +35,7 @@ macro_rules! ast_hook {
 
             pub(in crate::eval::analysis) fn evaluate(
                 store: &CellStore,
-                id: u16,
+                func: Func,
                 arguments: &[Ast],
                 at: EvalAt,
                 pass: &mut EvalPass<'_>,
@@ -93,7 +43,7 @@ macro_rules! ast_hook {
                 if stack_low(pass) {
                     return EvalResult::Error(FormulaError::Num);
                 }
-                $family::$evaluate(store, <$input>::of(id), arguments, at, pass)
+                $family::$evaluate(store, <$input>::of(func), arguments, at, pass)
             }
         }
         let evaluator: AstEvaluator = $hooks::evaluate;
@@ -101,8 +51,7 @@ macro_rules! ast_hook {
     }};
 }
 
-/// The array hooks of `family`: its `produces_array`, `shape` and `bound`,
-/// and `evaluate`, each given the typed function as `ast_hook!` gives it.
+/// The array hooks of `family`: its `shape`, `bound` and `evaluate`, each given the typed function as `ast_hook!` gives it.
 macro_rules! array_hooks {
     ($hooks:ident: $family:ident::$evaluate:ident) => {
         array_hooks!($hooks: $family::$evaluate, $family::Function)
@@ -113,7 +62,7 @@ macro_rules! array_hooks {
 
             pub(in crate::eval::analysis) fn shape(
                 store: &CellStore,
-                id: u16,
+                func: Func,
                 arguments: &[Ast],
                 sheet: SheetHandle,
                 pass: &mut EvalPass<'_>,
@@ -121,12 +70,12 @@ macro_rules! array_hooks {
                 if stack_low(pass) {
                     return Err(FormulaError::Num);
                 }
-                $family::shape(store, <$input>::of(id), arguments, sheet, pass)
+                $family::shape(store, <$input>::of(func), arguments, sheet, pass)
             }
 
             pub(in crate::eval::analysis) fn bound(
                 store: &CellStore,
-                id: u16,
+                func: Func,
                 arguments: &[Ast],
                 sheet: SheetHandle,
                 pass: &mut EvalPass<'_>,
@@ -134,12 +83,12 @@ macro_rules! array_hooks {
                 if stack_low(pass) {
                     return Err(FormulaError::Num);
                 }
-                $family::bound(store, <$input>::of(id), arguments, sheet, pass)
+                $family::bound(store, <$input>::of(func), arguments, sheet, pass)
             }
 
             pub(in crate::eval::analysis) fn evaluate(
                 store: &CellStore,
-                id: u16,
+                func: Func,
                 arguments: &[Ast],
                 at: EvalAt,
                 pass: &mut EvalPass<'_>,
@@ -147,13 +96,10 @@ macro_rules! array_hooks {
                 if stack_low(pass) {
                     return Err(FormulaError::Num);
                 }
-                $family::$evaluate(store, <$input>::of(id), arguments, at, pass)
+                $family::$evaluate(store, <$input>::of(func), arguments, at, pass)
             }
         }
         ArrayHooks {
-            produces_array: |id, arguments, shapes| {
-                $family::produces_array(<$input>::of(id), arguments, shapes)
-            },
             shape: $hooks::shape,
             bound: $hooks::bound,
             evaluate: $hooks::evaluate,
@@ -203,14 +149,12 @@ mod text;
 mod units;
 mod web;
 
-use crate::calc::{profile_of, Ast};
-use crate::families::Module;
+use crate::calc::{Ast, Family, Func, Gives};
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
 use super::functions::FuncAccumulator;
-use super::lift::ValueArgs;
 use super::matrix::EvalMatrix;
 use super::shape::ArrayShape;
 use super::{EvalAt, EvalPass};
@@ -237,545 +181,265 @@ pub(super) const fn strict_number(value: &Value) -> Result<f64, FormulaError> {
     }
 }
 
-pub(super) type ScalarEvaluator = fn(u16, &FuncAccumulator) -> EvalResult;
-pub(super) type AstEvaluator = fn(&CellStore, u16, &[Ast], EvalAt, &mut EvalPass<'_>) -> EvalResult;
+pub(super) type ScalarEvaluator = fn(Func, &FuncAccumulator) -> EvalResult;
+pub(super) type AstEvaluator =
+    fn(&CellStore, Func, &[Ast], EvalAt, &mut EvalPass<'_>) -> EvalResult;
 pub(super) type MatrixEvaluator =
-    fn(&CellStore, u16, &[Ast], EvalAt, &mut EvalPass<'_>) -> Result<EvalMatrix, FormulaError>;
+    fn(&CellStore, Func, &[Ast], EvalAt, &mut EvalPass<'_>) -> Result<EvalMatrix, FormulaError>;
 
 /// Shape and bound hooks receive the pass that asks, so work they share with
 /// the evaluation that follows, such as compiled regex programs, is done once.
 pub(super) type ShapeEvaluator =
-    fn(&CellStore, u16, &[Ast], SheetHandle, &mut EvalPass<'_>) -> FormulaResult<ArrayShape>;
+    fn(&CellStore, Func, &[Ast], SheetHandle, &mut EvalPass<'_>) -> FormulaResult<ArrayShape>;
 pub(super) type BoundEvaluator =
-    fn(&CellStore, u16, &[Ast], SheetHandle, &mut EvalPass<'_>) -> Result<usize, FormulaError>;
-
-pub(super) type ArrayTest = fn(u16, &[Ast], super::array::Shapes<'_>) -> bool;
+    fn(&CellStore, Func, &[Ast], SheetHandle, &mut EvalPass<'_>) -> Result<usize, FormulaError>;
 
 /// Array hooks must use the same shape, byte and work limits as built-in arrays.
 pub(super) struct ArrayHooks {
-    pub(super) produces_array: ArrayTest,
     pub(super) shape: ShapeEvaluator,
     pub(super) bound: BoundEvaluator,
     pub(super) evaluate: MatrixEvaluator,
 }
 
-pub(super) struct Family {
-    /// ASCII uppercase spellings in ASCII order, so that `lookup` can binary-search them.
-    pub(super) names: &'static [&'static str],
-    /// The module `wasm-split` moves the family's evaluators into.
-    pub(super) module: Module,
-    /// Whether a function's single-cell arguments are references, like
-    /// `SUM(A1)`: text and logical values in the cell are ignored instead of
-    /// converted.
-    pub(super) reference_cells: fn(u16) -> bool,
-    /// The arguments of a function that take one value, so that an array
-    /// there runs the function once for each element (`eval/lift.rs`).
-    pub(super) value_args: fn(u16) -> ValueArgs,
+/// The code of one family; `functions/table.rs` has everything else about it.
+pub(super) struct Evaluators {
+    family: Family,
     pub(super) evaluate: Option<ScalarEvaluator>,
     /// Runs before accumulator coercion and retains the original arguments.
     pub(super) evaluate_ast: Option<AstEvaluator>,
     pub(super) array: Option<ArrayHooks>,
 }
 
-/// A family where no function reads single-cell arguments as references.
-const NO_REFERENCE_CELLS: fn(u16) -> bool = |_| false;
-/// A family whose functions take one value in every argument.
-const EVERY_ARGUMENT: fn(u16) -> ValueArgs = |_| ValueArgs::ALL;
-/// A family of Analysis ToolPak functions that take one value in every
-/// argument and refuse a range there (`eval/lift.rs`).
-const EVERY_TOOLPAK_ARGUMENT: fn(u16) -> ValueArgs = |_| ValueArgs::ALL.refusing_ranges();
-
-/// The arguments of a LAMBDA-family function that take one value:
-/// MAKEARRAY's row and column counts and REDUCE's initial value. A range
-/// there runs the call once for each cell, and each element keeps the
-/// top-left value of its own result (verified in Excel 16.0.20625). The
-/// other arguments are arrays and LAMBDAs.
-const fn lambda_value_args(function: lambda::Function) -> ValueArgs {
-    use lambda::Function;
-    match function {
-        Function::MAKEARRAY => ValueArgs::at(&[0, 1]),
-        Function::REDUCE => ValueArgs::at(&[0]),
-        Function::BYCOL
-        | Function::BYROW
-        | Function::ISOMITTED
-        | Function::LAMBDA
-        | Function::MAP
-        | Function::SCAN => ValueArgs::NONE,
-    }
-}
-
-const FAMILIES: &[Family] = &[
-    Family {
-        names: groupby::NAMES,
-        module: Module::Array,
-        reference_cells: NO_REFERENCE_CELLS,
-        value_args: |id| groupby::value_args(groupby::Function::of(id)),
+const FAMILIES: [Evaluators; Family::ALL.len()] = [
+    Evaluators {
+        family: Family::Groupby,
         evaluate: None,
         evaluate_ast: Some(ast_hook!(groupby_ast: groupby::evaluate_ast)),
         array: Some(array_hooks!(groupby_array: groupby::evaluate_matrix)),
     },
-    Family {
-        names: aggregate::NAMES,
-        module: Module::Math,
-        reference_cells: NO_REFERENCE_CELLS,
-        value_args: |_| ValueArgs::at(&[0]),
+    Evaluators {
+        family: Family::Aggregate,
         evaluate: None,
         evaluate_ast: Some(ast_hook!(aggregate_ast: aggregate::evaluate_ast)),
         array: None,
     },
-    Family {
-        names: database::NAMES,
-        module: Module::Database,
-        reference_cells: NO_REFERENCE_CELLS,
-        value_args: |_| database::VALUE_ARGS,
+    Evaluators {
+        family: Family::Database,
         evaluate: None,
         evaluate_ast: Some(ast_hook!(database_ast: database::evaluate_ast)),
         array: None,
     },
-    Family {
-        names: dates::NAMES,
-        module: Module::Dates,
-        reference_cells: NO_REFERENCE_CELLS,
-        value_args: |id| dates::value_args(dates::Function::of(id)),
+    Evaluators {
+        family: Family::Dates,
         evaluate: Some(scalar_hook!(dates_scalar: dates::evaluate)),
         evaluate_ast: None,
         array: None,
     },
-    Family {
-        names: descriptive::NAMES,
-        module: Module::Stats,
-        reference_cells: |id| descriptive::reads_cells_as_references(descriptive::Function::of(id)),
-        value_args: |id| descriptive::value_args(descriptive::Function::of(id)),
+    Evaluators {
+        family: Family::Descriptive,
         evaluate: Some(scalar_hook!(descriptive_scalar: descriptive::evaluate)),
         evaluate_ast: None,
         array: None,
     },
-    Family {
-        names: distributions::NAMES,
-        module: Module::Stats,
-        reference_cells: NO_REFERENCE_CELLS,
-        value_args: EVERY_ARGUMENT,
+    Evaluators {
+        family: Family::Distributions,
         evaluate: Some(scalar_hook!(distributions_scalar: distributions::evaluate)),
         evaluate_ast: None,
         array: None,
     },
-    Family {
-        names: compatibility::NAMES,
-        module: Module::Stats,
-        reference_cells: |id| {
-            compatibility::reads_cells_as_references(compatibility::Function::of(id))
-        },
-        value_args: |id| compatibility::value_args(compatibility::Function::of(id)),
+    Evaluators {
+        family: Family::Compatibility,
         evaluate: Some(scalar_hook!(compatibility_scalar: compatibility::evaluate)),
         evaluate_ast: None,
         array: None,
     },
-    Family {
-        names: discrete::NAMES,
-        module: Module::Stats,
-        reference_cells: NO_REFERENCE_CELLS,
-        value_args: EVERY_ARGUMENT,
+    Evaluators {
+        family: Family::Discrete,
         evaluate: Some(scalar_hook!(discrete_scalar: discrete::evaluate)),
         evaluate_ast: None,
         array: None,
     },
-    Family {
-        names: hypothesis::NAMES,
-        module: Module::Stats,
-        reference_cells: NO_REFERENCE_CELLS,
-        value_args: |id| hypothesis::value_args(hypothesis::Function::of(id)),
+    Evaluators {
+        family: Family::Hypothesis,
         evaluate: Some(scalar_hook!(hypothesis_scalar: hypothesis::evaluate)),
         evaluate_ast: None,
         array: None,
     },
-    Family {
-        names: engineering::NAMES,
-        module: Module::Engineering,
-        reference_cells: NO_REFERENCE_CELLS,
-        value_args: |id| engineering::value_args(engineering::Function::of(id)),
+    Evaluators {
+        family: Family::Engineering,
         evaluate: Some(scalar_hook!(engineering_scalar: engineering::evaluate)),
         evaluate_ast: None,
         array: None,
     },
-    Family {
-        names: complex::NAMES,
-        module: Module::Engineering,
-        reference_cells: NO_REFERENCE_CELLS,
-        value_args: |id| complex::value_args(complex::Function::of(id)),
+    Evaluators {
+        family: Family::Complex,
         evaluate: Some(scalar_hook!(complex_scalar: complex::evaluate)),
         evaluate_ast: None,
         array: None,
     },
-    Family {
-        names: bessel::NAMES,
-        module: Module::Engineering,
-        reference_cells: NO_REFERENCE_CELLS,
-        value_args: EVERY_TOOLPAK_ARGUMENT,
+    Evaluators {
+        family: Family::Bessel,
         evaluate: Some(scalar_hook!(bessel_scalar: bessel::evaluate)),
         evaluate_ast: None,
         array: None,
     },
-    Family {
-        names: units::NAMES,
-        module: Module::Engineering,
-        reference_cells: NO_REFERENCE_CELLS,
-        value_args: EVERY_TOOLPAK_ARGUMENT,
+    Evaluators {
+        family: Family::Units,
         evaluate: Some(scalar_hook!(units_scalar: units::evaluate)),
         evaluate_ast: None,
         array: None,
     },
-    Family {
-        names: bytes::NAMES,
-        module: Module::Text,
-        reference_cells: NO_REFERENCE_CELLS,
-        value_args: EVERY_ARGUMENT,
+    Evaluators {
+        family: Family::Bytes,
         evaluate: Some(scalar_hook!(bytes_scalar: bytes::evaluate)),
         evaluate_ast: None,
         array: None,
     },
-    Family {
-        names: finance::NAMES,
-        module: Module::Finance,
-        reference_cells: NO_REFERENCE_CELLS,
-        value_args: |id| finance::value_args(finance::Function::of(id)),
+    Evaluators {
+        family: Family::Finance,
         evaluate: Some(scalar_hook!(finance_scalar: finance::evaluate)),
         evaluate_ast: None,
         array: None,
     },
-    Family {
-        names: euro::NAMES,
-        module: Module::Finance,
-        reference_cells: NO_REFERENCE_CELLS,
-        value_args: |id| euro::value_args(euro::Function::of(id)),
+    Evaluators {
+        family: Family::Euro,
         evaluate: None,
         evaluate_ast: Some(ast_hook!(euro_ast: euro::evaluate_ast)),
         array: None,
     },
-    Family {
-        names: depreciation::NAMES,
-        module: Module::Finance,
-        reference_cells: NO_REFERENCE_CELLS,
-        value_args: |id| depreciation::value_args(depreciation::Function::of(id)),
+    Evaluators {
+        family: Family::Depreciation,
         evaluate: Some(scalar_hook!(depreciation_scalar: depreciation::evaluate)),
         evaluate_ast: None,
         array: None,
     },
-    Family {
-        names: securities::NAMES,
-        module: Module::Finance,
-        reference_cells: NO_REFERENCE_CELLS,
-        value_args: EVERY_TOOLPAK_ARGUMENT,
+    Evaluators {
+        family: Family::Securities,
         evaluate: Some(scalar_hook!(securities_scalar: securities::evaluate)),
         evaluate_ast: None,
         array: None,
     },
-    Family {
-        names: math::NAMES,
-        module: Module::Math,
-        reference_cells: |id| math::reads_cells_as_references(math::Function::of(id)),
-        value_args: |id| math::value_args(math::Function::of(id)),
+    Evaluators {
+        family: Family::Math,
         evaluate: Some(scalar_hook!(math_scalar: math::evaluate)),
         evaluate_ast: None,
         array: None,
     },
-    Family {
-        names: matrices::NAMES,
-        module: Module::Math,
-        reference_cells: NO_REFERENCE_CELLS,
-        value_args: |id| matrices::value_args(matrices::Function::of(id)),
+    Evaluators {
+        family: Family::Matrices,
         evaluate: None,
         evaluate_ast: Some(ast_hook!(matrices_ast: matrices::evaluate_ast)),
         array: Some(array_hooks!(matrices_array: matrices::evaluate_matrix)),
     },
-    Family {
-        names: random_array::NAMES,
-        module: Module::Math,
-        reference_cells: NO_REFERENCE_CELLS,
-        value_args: EVERY_ARGUMENT,
+    Evaluators {
+        family: Family::RandomArray,
         evaluate: None,
         evaluate_ast: Some(ast_hook!(random_array_ast: random_array::evaluate_ast)),
         array: Some(array_hooks!(random_array_array: random_array::evaluate_matrix)),
     },
-    Family {
-        names: regression::NAMES,
-        module: Module::Stats,
-        reference_cells: |id| regression::reads_cells_as_references(regression::Function::of(id)),
-        value_args: |id| regression::value_args(regression::Function::of(id)),
+    Evaluators {
+        family: Family::Regression,
         evaluate: Some(scalar_hook!(regression_scalar: regression::evaluate)),
         evaluate_ast: None,
         array: Some(array_hooks!(regression_array: regression::evaluate_array)),
     },
-    Family {
-        names: text::NAMES,
-        module: Module::Text,
-        reference_cells: NO_REFERENCE_CELLS,
-        value_args: |id| text::value_args(text::Function::of(id)),
+    Evaluators {
+        family: Family::Text,
         evaluate: None,
         evaluate_ast: Some(ast_hook!(text_ast: text::evaluate_ast)),
         array: Some(array_hooks!(text_array: text::evaluate_matrix)),
     },
-    Family {
-        names: web::NAMES,
-        module: Module::Text,
-        reference_cells: NO_REFERENCE_CELLS,
-        value_args: |id| web::value_args(web::Function::of(id)),
+    Evaluators {
+        family: Family::Web,
         evaluate: None,
         evaluate_ast: Some(ast_hook!(web_ast: web::evaluate_ast)),
         array: Some(array_hooks!(web_array: web::evaluate_matrix)),
     },
-    Family {
-        names: phonetic::NAMES,
-        module: Module::Text,
-        reference_cells: NO_REFERENCE_CELLS,
-        value_args: |id| phonetic::value_args(phonetic::Function::of(id)),
+    Evaluators {
+        family: Family::Phonetic,
         evaluate: None,
         evaluate_ast: Some(ast_hook!(phonetic_ast: phonetic::evaluate_ast)),
         array: None,
     },
-    Family {
-        names: reshape::NAMES,
-        module: Module::Array,
-        reference_cells: NO_REFERENCE_CELLS,
-        value_args: |id| reshape::value_args(reshape::Function::of(id)),
+    Evaluators {
+        family: Family::Reshape,
         evaluate: None,
         evaluate_ast: None,
         array: Some(array_hooks!(reshape_array: reshape::evaluate)),
     },
-    Family {
-        names: pivot_data::NAMES,
-        module: Module::Pivot,
-        reference_cells: NO_REFERENCE_CELLS,
-        value_args: |_| pivot_data::VALUE_ARGS,
+    Evaluators {
+        family: Family::PivotData,
         evaluate: None,
         evaluate_ast: Some(ast_hook!(pivot_data_ast: pivot_data::evaluate_ast)),
         array: None,
     },
-    Family {
-        names: lambda::NAMES,
-        module: Module::Lambda,
-        reference_cells: NO_REFERENCE_CELLS,
-        value_args: |id| lambda_value_args(lambda::Function::of(id)),
+    Evaluators {
+        family: Family::Lambda,
         evaluate: None,
         evaluate_ast: Some(ast_hook!(lambda_ast: lambda::evaluate, lambda::Invocation)),
         array: Some(array_hooks!(lambda_array: lambda::evaluate_matrix, lambda::Invocation)),
     },
-    Family {
-        names: forecast_ets::NAMES,
-        module: Module::Forecast,
-        reference_cells: NO_REFERENCE_CELLS,
-        value_args: |id| forecast_ets::value_args(forecast_ets::Function::of(id)),
+    Evaluators {
+        family: Family::ForecastEts,
         evaluate: Some(scalar_hook!(forecast_ets_scalar: forecast_ets::evaluate)),
         evaluate_ast: None,
         array: None,
     },
 ];
 
-const FAMILY_SHIFT: u32 = 8;
-const NAME_MASK: u16 = 0xff;
-
 const _: () = {
-    assert!(
-        FAMILIES.len() <= 256,
-        "a family index fits in the 8 bits above FAMILY_SHIFT"
-    );
-    let mut family = 0;
-    while family < FAMILIES.len() {
+    let mut at = 0;
+    while at < FAMILIES.len() {
         assert!(
-            FAMILIES[family].names.len() <= 256,
-            "a name index fits in NAME_MASK"
+            FAMILIES[at].family.index() == Family::ALL[at].index(),
+            "FAMILIES follows the order of functions/table.rs"
         );
-        family += 1;
+        at += 1;
     }
 };
 
-/// The number of analysis functions, every family's names together.
-const NAME_COUNT: usize = {
-    let mut count = 0;
-    let mut family = 0;
-    while family < FAMILIES.len() {
-        count += FAMILIES[family].names.len();
-        family += 1;
-    }
-    count
-};
-
-/// Where each family's names start in `NAME_PROFILES`.
-const FIRST_NAMES: [usize; FAMILIES.len()] = {
-    let mut first = [0; FAMILIES.len()];
-    let mut family = 1;
-    while family < FAMILIES.len() {
-        first[family] = first[family - 1] + FAMILIES[family - 1].names.len();
-        family += 1;
-    }
-    first
-};
-
-/// Each analysis function's argument shape (`calc::profile_of`), family by
-/// family; found from the names at compile time, so no name ships with it.
-static NAME_PROFILES: [u8; NAME_COUNT] = {
-    let mut profiles = [0; NAME_COUNT];
-    let mut family = 0;
-    while family < FAMILIES.len() {
-        let mut index = 0;
-        while index < FAMILIES[family].names.len() {
-            profiles[FIRST_NAMES[family] + index] = profile_of(FAMILIES[family].names[index]);
-            index += 1;
-        }
-        family += 1;
-    }
-    profiles
-};
-
-/// The index of analysis function `id`'s argument shape; 0 checks nothing.
-pub(crate) fn profile(id: u16) -> u8 {
-    FIRST_NAMES
-        .get(usize::from(id >> FAMILY_SHIFT))
-        .and_then(|first| NAME_PROFILES.get(first + usize::from(id & NAME_MASK)))
-        .copied()
-        .unwrap_or(0)
+pub(super) fn evaluators(family: Family) -> &'static Evaluators {
+    &FAMILIES[family.index()]
 }
 
-pub(crate) fn value_args(id: u16) -> ValueArgs {
-    (family(id).value_args)(id)
-}
-
-// Finds the registry id of `input` at compile time, so the named ids below stay right when
-// families or names move. An unregistered name panics, which fails the build.
-#[expect(
-    clippy::panic,
-    reason = "only constants call it, so an unregistered name fails the build; the engine never runs it"
-)]
-const fn known_id(input: &str) -> u16 {
-    let mut family = 0;
-
-    while family < FAMILIES.len() {
-        let mut index = 0;
-
-        while index < FAMILIES[family].names.len() {
-            let candidate = FAMILIES[family].names[index].as_bytes();
-            let requested = input.as_bytes();
-            let mut byte = 0;
-
-            while byte < candidate.len()
-                && byte < requested.len()
-                && candidate[byte] == requested[byte]
-            {
-                byte += 1;
-            }
-
-            if byte == candidate.len() && byte == requested.len() {
-                return ((family as u16) << FAMILY_SHIFT) | index as u16;
-            }
-
-            index += 1;
-        }
-
-        family += 1;
-    }
-
-    panic!("analysis name is not registered");
-}
-
-pub(crate) const AGGREGATE_ID: u16 = known_id("AGGREGATE");
-pub(crate) const SUMSQ_ID: u16 = known_id("SUMSQ");
-pub(crate) const SUMX2MY2_ID: u16 = known_id("SUMX2MY2");
-pub(crate) const SUMX2PY2_ID: u16 = known_id("SUMX2PY2");
-pub(crate) const SUMXMY2_ID: u16 = known_id("SUMXMY2");
-pub(crate) const LAMBDA_ID: u16 = known_id("LAMBDA");
-/// RANDARRAY draws from the store's generator, so it is volatile like RAND.
-pub(crate) const RANDARRAY_ID: u16 = known_id("RANDARRAY");
-/// `GETPIVOTDATA` reads pivot output through no reference; a pivot update
-/// recalculates it (see `CellStore::settle_pivots`).
-pub(crate) const GETPIVOTDATA_ID: u16 = known_id("GETPIVOTDATA");
-pub(crate) const PERCENTILE_EXC_ID: u16 = known_id("PERCENTILE.EXC");
-pub(crate) const QUARTILE_EXC_ID: u16 = known_id("QUARTILE.EXC");
-pub(crate) const REGEXEXTRACT_ID: u16 = known_id("REGEXEXTRACT");
-pub(crate) const REGEXREPLACE_ID: u16 = known_id("REGEXREPLACE");
-pub(crate) const REGEXTEST_ID: u16 = known_id("REGEXTEST");
-const MODE_ID: u16 = known_id("MODE");
-const STDEV_ID: u16 = known_id("STDEV");
-const STDEVP_ID: u16 = known_id("STDEVP");
-const VAR_ID: u16 = known_id("VAR");
-const VARP_ID: u16 = known_id("VARP");
-
-pub(crate) fn name(id: u16) -> &'static str {
-    FAMILIES[usize::from(id >> FAMILY_SHIFT)].names[usize::from(id & NAME_MASK)]
-}
-
-pub(crate) fn lookup(input: &str) -> Option<u16> {
-    // Compare bytes without allocating an uppercase copy of the input.
-    FAMILIES
-        .iter()
-        .enumerate()
-        .find_map(|(family_index, family)| {
-            family
-                .names
-                .binary_search_by(|name| {
-                    name.bytes()
-                        .cmp(input.bytes().map(|byte| byte.to_ascii_uppercase()))
-                })
-                .ok()
-                .map(|index| ((family_index as u16) << FAMILY_SHIFT) | index as u16)
-        })
-}
-
-pub(crate) fn names() -> impl Iterator<Item = &'static str> {
-    FAMILIES
-        .iter()
-        .flat_map(|family| family.names.iter().copied())
-}
-
-pub(super) fn family(id: u16) -> &'static Family {
-    &FAMILIES[usize::from(id >> FAMILY_SHIFT)]
-}
-
-/// Whether the module of `id`'s family is resident. Every call into a
-/// family's evaluators asks first: the evaluators of a family that is not
-/// resident are placeholders until the loader instantiates its module.
+/// Every call into a family's evaluators asks first: until the loader
+/// instantiates the family's module, they are placeholders.
 #[inline]
-pub(crate) fn resident(id: u16) -> bool {
-    crate::families::is_resident(family(id).module)
+pub(crate) fn resident(family: Family) -> bool {
+    crate::families::is_resident(family.module())
 }
 
-pub(crate) fn module(id: u16) -> Module {
-    family(id).module
-}
-
-/// The array hooks of the family of `id` when they evaluate this call as an
-/// array; `None` for a family without them or a call they leave scalar.
+/// The array hooks of `func`'s family when the call gives an array without
+/// running once for each element of an argument.
 pub(super) fn array_hooks(
-    id: u16,
+    func: Func,
     arguments: &[Ast],
     shapes: super::array::Shapes<'_>,
 ) -> Option<&'static ArrayHooks> {
-    family(id)
+    let gives_array = match func.behaviour().gives {
+        Gives::Array => true,
+        Gives::WhatLambdaGives => lambda::reduce_produces_array(arguments, shapes),
+        Gives::OneValue
+        | Gives::WhatArgumentsGive
+        | Gives::Selection
+        | Gives::OneForEachCell
+        | Gives::RangeAtRun => false,
+    };
+    evaluators(func.family()?)
         .array
         .as_ref()
-        .filter(|hooks| (hooks.produces_array)(id, arguments, shapes))
+        .filter(|_| gives_array)
 }
 
-pub(super) fn evaluate_scalar(id: u16, values: &FuncAccumulator) -> EvalResult {
-    family(id)
+pub(super) fn evaluate_scalar(func: Func, values: &FuncAccumulator) -> EvalResult {
+    let Some(family) = func.family() else {
+        return Value::Error(FormulaError::Value);
+    };
+    evaluators(family)
         .evaluate
         .map_or(Value::Error(FormulaError::Name), |evaluate| {
-            evaluate(id, values)
+            evaluate(func, values)
         })
-}
-
-pub(super) fn treats_cell_as_reference(id: u16) -> bool {
-    (family(id).reference_cells)(id)
-}
-
-/// Whether the function reads every sheet of a 3-D reference, as `STDEV.S`
-/// does.
-pub(crate) const fn accepts_sheet_span(id: u16) -> bool {
-    matches!(id, STDEV_ID | STDEVP_ID | VAR_ID | VARP_ID)
-}
-
-/// Whether the function reads a union as one list of values, as `MODE.SNGL`
-/// does.
-pub(crate) const fn accepts_union(id: u16) -> bool {
-    matches!(id, MODE_ID | STDEV_ID | STDEVP_ID | VAR_ID | VARP_ID)
 }
 
 /// Returns the positions `0..count` in stable sorted order.

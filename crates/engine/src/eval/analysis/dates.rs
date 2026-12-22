@@ -2,35 +2,11 @@ use crate::convert::{div_floor_nonnegative, rem_floor_nonnegative};
 
 use super::super::date::{date_parts, date_serial, iso_week_number, YearMonthDay};
 use super::super::functions::{require_arity, text_arg, FuncAccumulator};
-use super::super::lift::ValueArgs;
 use super::super::value::{number_from_text, number_from_value};
 use super::arguments::integer_arg;
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
-family_functions! {
-    #[expect(
-        non_camel_case_types,
-        clippy::upper_case_acronyms,
-        reason = "variants spell the Excel names, with `_` for `.`"
-    )]
-    DATEDIF,
-    ISOWEEKNUM,
-    NETWORKDAYS_INTL = "NETWORKDAYS.INTL",
-    WORKDAY_INTL = "WORKDAY.INTL",
-}
-
-/// The arguments of `function` that take one value: every argument, except
-/// the holidays of NETWORKDAYS.INTL and WORKDAY.INTL, which are a range.
-/// Those two follow the Analysis ToolPak's WORKDAY and refuse a range
-/// in a value argument.
-pub(super) const fn value_args(function: Function) -> ValueArgs {
-    match function {
-        Function::DATEDIF | Function::ISOWEEKNUM => ValueArgs::ALL,
-        Function::NETWORKDAYS_INTL | Function::WORKDAY_INTL => {
-            ValueArgs::at(&[0, 1, 2]).refusing_ranges()
-        }
-    }
-}
+pub(super) use crate::calc::family::Dates as Function;
 
 const MAX_SERIAL: i64 = 2_958_465;
 const DAYS_PER_WEEK: i64 = 7;

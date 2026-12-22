@@ -1,8 +1,7 @@
 //! Least-squares arrays, FREQUENCY, MODE.MULT, PROB and legacy statistical names.
 
-use super::super::array::{ast_produces_array, Shapes};
+use super::super::array::ast_produces_array;
 use super::super::functions::{numeric_entries, require_arity, FuncAccumulator};
-use super::super::lift::ValueArgs;
 use super::super::matrix::{optional_ast, EvalMatrix, SPILL_MAX_RECOMPUTE_CELLS};
 use super::super::shape::{ArrayShape, Extent};
 use super::super::statistics;
@@ -18,50 +17,7 @@ use crate::store::CellStore;
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value, MAX_FUNCTION_ARGS};
 use std::cmp::Ordering;
 
-family_functions! {
-    #[expect(
-        non_camel_case_types,
-        clippy::upper_case_acronyms,
-        reason = "variants spell the Excel names, with `_` for `.`"
-    )]
-    FREQUENCY,
-    GROWTH,
-    LINEST,
-    LOGEST,
-    MODE_MULT = "MODE.MULT",
-    PERCENTILE,
-    PERCENTRANK,
-    PROB,
-    QUARTILE,
-    RANK,
-    TREND,
-}
-
-pub(super) const fn value_args(function: Function) -> ValueArgs {
-    match function {
-        Function::PERCENTILE | Function::QUARTILE => ValueArgs::at(&[1]),
-        Function::PERCENTRANK => ValueArgs::at(&[1, 2]),
-        Function::RANK => ValueArgs::at(&[0, 2]),
-        Function::PROB => ValueArgs::at(&[2, 3]),
-        Function::FREQUENCY
-        | Function::GROWTH
-        | Function::LINEST
-        | Function::LOGEST
-        | Function::MODE_MULT
-        | Function::TREND => ValueArgs::NONE,
-    }
-}
-
-/// PERCENTILE, QUARTILE and PERCENTRANK read their data as PERCENTILE.INC
-/// does: text in a one-cell reference is skipped, so `PERCENTILE(A1,0.3)` is
-/// #NUM! when A1 holds text (verified in Excel 16.0.20625). See
-/// [`super::Family::reference_cells`].
-pub(crate) const fn reads_cells_as_references(function: Function) -> bool {
-    matches!(
-        function,
-        Function::PERCENTILE | Function::QUARTILE | Function::PERCENTRANK
-    )
-}
+pub(super) use crate::calc::family::Regression as Function;
 
 const STATS_ROWS: usize = 5;
 const PROBABILITY_TOLERANCE: f64 = 1e-12;
@@ -114,18 +70,6 @@ fn probability(values: &FuncAccumulator) -> Result<f64, FormulaError> {
         .filter(|(outcome, _)| **outcome >= lower && **outcome <= upper)
         .map(|(_, probability)| probability)
         .sum())
-}
-
-pub(crate) const fn produces_array(function: Function, _: &[Ast], _: Shapes<'_>) -> bool {
-    matches!(
-        function,
-        Function::FREQUENCY
-            | Function::GROWTH
-            | Function::LINEST
-            | Function::LOGEST
-            | Function::MODE_MULT
-            | Function::TREND
-    )
 }
 
 fn argument_shape(

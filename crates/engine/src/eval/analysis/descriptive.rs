@@ -3,82 +3,9 @@
 use super::super::functions::{
     integer_arg, number_arg, numeric_entries, require_arity, FuncAccumulator, FuncValue,
 };
-use super::super::lift::ValueArgs;
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value, RANGE_CELL_LIMIT};
 
-family_functions! {
-    #[expect(
-        non_camel_case_types,
-        clippy::upper_case_acronyms,
-        reason = "variants spell the Excel names, with `_` for `.`"
-    )]
-    AVEDEV,
-    DEVSQ,
-    FORECAST,
-    FORECAST_LINEAR = "FORECAST.LINEAR",
-    HARMEAN,
-    INTERCEPT,
-    KURT,
-    PEARSON,
-    PERCENTILE_EXC = "PERCENTILE.EXC",
-    PERCENTRANK_EXC = "PERCENTRANK.EXC",
-    PERCENTRANK_INC = "PERCENTRANK.INC",
-    QUARTILE_EXC = "QUARTILE.EXC",
-    RANK_AVG = "RANK.AVG",
-    RSQ,
-    SKEW,
-    SKEW_P = "SKEW.P",
-    SLOPE,
-    STEYX,
-    TRIMMEAN,
-}
-
-/// The arguments of `function` that take one value: `x` of FORECAST, `k` of
-/// PERCENTILE.EXC, `quart` of QUARTILE.EXC, the percent of TRIMMEAN, `x` and
-/// the significance of PERCENTRANK, and the number and order of RANK.AVG.
-/// The data are ranges or arrays.
-pub(super) const fn value_args(function: Function) -> ValueArgs {
-    match function {
-        Function::FORECAST | Function::FORECAST_LINEAR => ValueArgs::at(&[0]),
-        Function::PERCENTILE_EXC | Function::QUARTILE_EXC | Function::TRIMMEAN => {
-            ValueArgs::at(&[1])
-        }
-        Function::PERCENTRANK_EXC | Function::PERCENTRANK_INC => ValueArgs::at(&[1, 2]),
-        Function::RANK_AVG => ValueArgs::at(&[0, 2]),
-        Function::AVEDEV
-        | Function::DEVSQ
-        | Function::HARMEAN
-        | Function::INTERCEPT
-        | Function::KURT
-        | Function::PEARSON
-        | Function::RSQ
-        | Function::SKEW
-        | Function::SKEW_P
-        | Function::SLOPE
-        | Function::STEYX => ValueArgs::NONE,
-    }
-}
-
-/// Functions whose arguments are number lists, or whose first argument is
-/// one (the data of TRIMMEAN, PERCENTILE.EXC, QUARTILE.EXC and PERCENTRANK):
-/// text in a one-cell reference there is ignored, as in a range. See
-/// [`super::Family::reference_cells`] for what this changes.
-pub(crate) const fn reads_cells_as_references(function: Function) -> bool {
-    matches!(
-        function,
-        Function::AVEDEV
-            | Function::DEVSQ
-            | Function::HARMEAN
-            | Function::KURT
-            | Function::SKEW
-            | Function::SKEW_P
-            | Function::TRIMMEAN
-            | Function::PERCENTILE_EXC
-            | Function::QUARTILE_EXC
-            | Function::PERCENTRANK_EXC
-            | Function::PERCENTRANK_INC
-    )
-}
+pub(super) use crate::calc::family::Descriptive as Function;
 
 pub(crate) fn evaluate(function: Function, values: &FuncAccumulator) -> EvalResult {
     calculate(function, values).map_or_else(Value::Error, |number| {

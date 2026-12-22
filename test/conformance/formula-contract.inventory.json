@@ -4,7 +4,7 @@
   "version": 1,
   "parserRules": {
     "sourcePath": "crates/engine/src/calc/functions.rs",
-    "dispatch": "lookup_func(name.as_ref())",
+    "dispatch": "Func::named(name.as_ref())",
     "caseSensitive": false,
     "spellingPattern": "^[A-Z][A-Z0-9.]*$"
   },

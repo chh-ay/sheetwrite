@@ -225,7 +225,7 @@ impl CellStore {
         to_table: String,
         to_column: String,
     ) -> Vec<u32> {
-        if !crate::families::is_resident(crate::families::Module::Pivot) {
+        if !crate::families::is_resident(crate::loadable_module::Module::Pivot) {
             return Vec::new();
         }
         self.relationship_key_status_family(from_table, from_column, to_table, to_column)

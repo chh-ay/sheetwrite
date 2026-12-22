@@ -1,13 +1,14 @@
 import { createHash } from "node:crypto";
-import { access, readdir, readFile } from "node:fs/promises";
+import { access, readFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+
+import { type FunctionDeclaration, readFunctionDeclarations } from "./function-declarations.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPOSITORY_ROOT = resolve(HERE, "..");
 const INVENTORY_PATH = "test/conformance/formula-contract.inventory.json";
 const SCHEMA_PATH = "test/conformance/formula-contract.schema.json";
-const ANALYSIS_PATH = "crates/engine/src/eval/analysis";
 const REQUIRED_TARGET_HASH = "3efef696839478b92b59a004537f9ede7fa803f9749042bb830b664086495e80";
 const UNSUPPORTED_CATEGORY_HASH =
   "fa5b4a1826ac9c1773cc274767ad3a865b53379fa4b59031f00b72c4fff3168b";
@@ -226,66 +227,88 @@ function compare_name_sets(
   if (extra.length > 0) issues.push(`${label}: unexpected ${extra.join(", ")}`);
 }
 
-function extract_parser_spellings(source: string): string[] {
-  const registry = source.match(
-    /define_function_registry!\s*\{\s*canonical\s*\{([\s\S]*?)\n\s*\}\s*\}/,
-  );
-  if (!registry?.[1]) {
-    throw new Error("formula parser registry not found");
-  }
-
-  const spellings: string[] = [];
-  for (const line of registry[1].split("\n")) {
-    if (line.trim().length === 0) continue;
-    const match = line.match(
-      /^\s*[A-Za-z][A-Za-z0-9_]*\s*=>\s*"([A-Z][A-Z0-9.]*)",\s*ValueArgs::.+;$/,
-    );
-    if (!match?.[1]) throw new Error(`unrecognized formula parser canonical arm: ${line.trim()}`);
-    spellings.push(match[1]);
-  }
-  if (spellings.length === 0) {
-    throw new Error("formula parser registry has no canonical arms");
-  }
-  return spellings;
+interface SignatureArgument {
+  readonly required: boolean;
+  readonly repeat: "once" | "repeat" | "paired";
+  /** `true`, or `"first"` for a pair whose first argument alone refuses a value. */
+  readonly refusesValues?: boolean | "first";
 }
 
-/**
- * Canonical names of the functions that `calls_volatile` in the engine treats
- * as volatile. Reading the engine source keeps the published metadata in step
- * with what the engine recalculates, instead of a second hand-written list.
- */
-export function extractVolatileFunctions(typesSource: string, calcSource: string): string[] {
-  const arm = typesSource.match(
-    /fn calls_volatile\(ast: &Ast\) -> bool \{\s*matches!\(\s*ast,\s*Ast::Func\(\s*([^)]*?),\s*\.\.,?\s*\)/,
+interface SignatureProfile {
+  readonly arguments: readonly SignatureArgument[];
+  /** `false` for an add-in function, which Excel enters with any arguments. */
+  readonly entryChecked?: boolean;
+}
+
+/** What Excel checks when a call is entered, as text, so that a difference reads as one. */
+function entry_check(
+  least: number,
+  most: number,
+  pairs: boolean,
+  refuses_value: (index: number) => boolean,
+): string {
+  const shown = Math.min(most, least + 6);
+  const references = Array.from({ length: shown }, (_, index) => index).filter(refuses_value);
+  const count = `${least} to ${most === Infinity ? "any number of" : most} arguments`;
+  return `${count}${pairs ? " in complete pairs" : ""}, references at [${references.join(", ")}]`;
+}
+
+function inventory_entry_check({ arguments: args, entryChecked }: SignatureProfile): string {
+  if (entryChecked === false) return entry_check(0, Infinity, false, () => false);
+  const at = args.findIndex((argument) => argument.repeat !== "once");
+  const repeating = args[at];
+  const paired = repeating?.repeat === "paired";
+  const least = args.reduce(
+    (count, { required, repeat }) => count + (required ? (repeat === "paired" ? 2 : 1) : 0),
+    0,
   );
-  const variants = arm?.[1]?.split("|").map((entry) => entry.trim().replace(/^Func::/, ""));
-  if (!variants || variants.some((variant) => !/^[A-Za-z][A-Za-z0-9_]*$/.test(variant))) {
-    throw new Error("volatile function list not found in calls_volatile");
-  }
-
-  // `calls_volatile` also takes every function that `Func::draws_random`
-  // names; family functions are named there by their registry id constants.
-  const family = calcSource.match(/fn draws_random\(self\) -> bool \{([\s\S]*?)\n {4}\}/);
-  const family_names = [
-    ...(family?.[1] ?? "").matchAll(/analysis::([A-Z][A-Z0-9_]*)_ID\b/g),
-  ].flatMap((match) => (match[1] === undefined ? [] : [match[1].replaceAll("_", ".")]));
-  if (family_names.length === 0) {
-    throw new Error("volatile family functions not found in Func::draws_random");
-  }
-
-  const canonical = new Map<string, string>();
-  for (const match of calcSource.matchAll(
-    /^\s*([A-Za-z][A-Za-z0-9_]*)\s*=>\s*"([A-Z][A-Z0-9.]*)",\s*ValueArgs::.+;$/gm,
-  )) {
-    if (match[1] && match[2]) canonical.set(match[1], match[2]);
-  }
-
-  const builtin = variants.map((variant) => {
-    const name = canonical.get(variant);
-    if (name === undefined) throw new Error(`volatile function ${variant} has no canonical name`);
-    return name;
+  // Excel needs complete pairs only when nothing optional can take the place of a missing half.
+  const pairs =
+    paired && repeating.required && args.every(({ required }, index) => index === at || required);
+  return entry_check(least, repeating === undefined ? args.length : Infinity, pairs, (index) => {
+    if (repeating === undefined || index < at) return args[index]?.refusesValues === true;
+    const second = paired && (index - at) % 2 === 1;
+    return repeating.refusesValues === true || (repeating.refusesValues === "first" && !second);
   });
-  return [...builtin, ...family_names];
+}
+
+function engine_entry_check({ required, optional, repeated }: FunctionDeclaration): string {
+  const fixed = [...required, ...optional];
+  const { kind, list } = repeated;
+  const most = kind === "Never" ? fixed.length : Infinity;
+  return entry_check(required.length, most, kind === "Complete", (index) => {
+    const argument = fixed[index] ?? list[(index - fixed.length) % list.length];
+    return argument?.startsWith("Reference") ?? false;
+  });
+}
+
+function validate_signatures(
+  inventory: JsonObject,
+  declarations: readonly FunctionDeclaration[],
+  issues: string[],
+): void {
+  const { signatureProfiles: profiles, functions } = inventory as unknown as {
+    readonly signatureProfiles: Record<string, SignatureProfile>;
+    readonly functions: readonly {
+      readonly canonical: string;
+      readonly aliases?: readonly string[];
+      readonly signature: string;
+    }[];
+  };
+  const by_name = new Map(declarations.map((declaration) => [declaration.name, declaration]));
+  for (const { canonical, aliases = [], signature } of functions) {
+    const profile = profiles[signature];
+    if (profile === undefined) continue;
+    const expected = inventory_entry_check(profile);
+    for (const name of [canonical, ...aliases]) {
+      const declaration = by_name.get(name);
+      if (declaration === undefined) continue;
+      const actual = engine_entry_check(declaration);
+      if (actual !== expected) {
+        issues.push(`${name}: the engine takes ${actual}; the inventory says ${expected}`);
+      }
+    }
+  }
 }
 
 function validate_references_and_names(inventory: JsonObject, issues: string[]): void {
@@ -483,52 +506,6 @@ function validate_portable_formula_semantics(inventory: JsonObject, issues: stri
   }
 }
 
-interface AnalysisSources {
-  readonly registry: string;
-  readonly families: ReadonlyMap<string, string>;
-}
-
-async function read_analysis_sources(root: string): Promise<AnalysisSources> {
-  const directory = resolve(root, ANALYSIS_PATH);
-  const files = (await readdir(directory)).filter((file) => file.endsWith(".rs")).sort();
-  const sources = await Promise.all(
-    files.map(async (file) => [file, await readFile(resolve(directory, file), "utf8")] as const),
-  );
-  const families = new Map<string, string>();
-  let registry = "";
-  for (const [file, source] of sources) {
-    if (file === "mod.rs") registry = source;
-    else families.set(file.slice(0, -".rs".length), source);
-  }
-  return { registry, families };
-}
-
-/** Each `analysis/<family>.rs` must declare its functions once and be registered in `mod.rs`. */
-function extract_analysis_spellings(sources: AnalysisSources, issues: string[]): string[] {
-  const spellings: string[] = [];
-  if (sources.families.size === 0) issues.push("analysis family registry not found");
-  for (const [family, source] of sources.families) {
-    const declared = new RegExp(`^(?:pub(?:\\([^)]*\\))?\\s+)?mod ${family};$`, "m").test(
-      sources.registry,
-    );
-    if (!declared || !sources.registry.includes(`names: ${family}::NAMES,`)) {
-      issues.push(`analysis family ${family} is not registered in ${ANALYSIS_PATH}/mod.rs`);
-    }
-    // `family_functions! { BESSELJ, CHISQ_DIST = "CHISQ.DIST", ... }`: a
-    // variant spells its own name unless a dotted name follows `=`.
-    const block = source.match(/^family_functions!\s*\{([\s\S]*?)^\}/m);
-    const names = [
-      ...(block?.[1] ?? "").matchAll(/^\s*([A-Z][A-Z0-9_]*)(?:\s*=\s*"([A-Z][A-Z0-9.]*)")?,/gm),
-    ].flatMap(([, variant, dotted]) => dotted ?? variant ?? []);
-    if (names.length === 0) issues.push(`analysis family ${family} has no family_functions table`);
-    spellings.push(...names);
-  }
-  if (new Set(spellings).size !== spellings.length) {
-    issues.push("analysis family registries contain duplicate spellings");
-  }
-  return spellings;
-}
-
 function validate_formula_contract_data(inventory: unknown, schema: unknown): string[] {
   const issues = [
     ...validate_closed_schema(schema),
@@ -543,11 +520,10 @@ export async function validateFormulaContractRepository(
   root = REPOSITORY_ROOT,
   inventoryOverride?: unknown,
 ): Promise<FormulaContractValidation> {
-  const [schema_source, inventory_source, parser_source, analysis_sources] = await Promise.all([
+  const [schema_source, inventory_source, declarations] = await Promise.all([
     readFile(resolve(root, SCHEMA_PATH), "utf8"),
     inventoryOverride === undefined ? readFile(resolve(root, INVENTORY_PATH), "utf8") : undefined,
-    readFile(resolve(root, "crates/engine/src/calc/functions.rs"), "utf8"),
-    read_analysis_sources(root),
+    readFunctionDeclarations(root),
   ]);
   let schema: unknown;
   let inventory: unknown = inventoryOverride;
@@ -582,22 +558,14 @@ export async function validateFormulaContractRepository(
       };
     }
   }
-  issues.push(...validate_formula_contract_data(inventory, schema));
+  const data_issues = validate_formula_contract_data(inventory, schema);
+  issues.push(...data_issues);
 
-  let parser_spellings: string[] = [];
   let assist_spellings = new Set<string>();
-  try {
-    parser_spellings = extract_parser_spellings(parser_source);
-  } catch (error) {
-    issues.push(`parser drift extraction failed: ${String(error)}`);
+  const engine_spellings = new Set(declarations.map(({ name }) => name));
+  if (is_object(inventory) && data_issues.length === 0) {
+    validate_signatures(inventory, declarations, issues);
   }
-  if (new Set(parser_spellings).size !== parser_spellings.length) {
-    issues.push("parser drift extraction found duplicate spellings");
-  }
-  const engine_spellings = new Set([
-    ...parser_spellings,
-    ...extract_analysis_spellings(analysis_sources, issues),
-  ]);
   if (is_object(inventory)) {
     const names = inventory_names(inventory);
     compare_name_sets(engine_spellings, names, "engine/inventory drift", issues);

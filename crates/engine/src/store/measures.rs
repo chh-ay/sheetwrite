@@ -617,7 +617,7 @@ impl CellStore {
         base: &str,
         fields: &[ColumnRef],
     ) -> Vec<MeasureValue> {
-        if crate::families::is_resident(crate::families::Module::Dax) {
+        if crate::families::is_resident(crate::loadable_module::Module::Dax) {
             return dax_measure_cells_family(self, cache, layout, base, fields);
         }
         let mut output = Vec::new();

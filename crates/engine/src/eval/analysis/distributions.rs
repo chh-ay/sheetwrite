@@ -2,50 +2,7 @@ use super::super::functions::{ensure, require_arity, FuncAccumulator};
 use super::arguments::{bool_arg, number_arg};
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
-family_functions! {
-    #[expect(
-        non_camel_case_types,
-        clippy::upper_case_acronyms,
-        reason = "variants spell the Excel names, with `_` for `.`"
-    )]
-    BETA_DIST = "BETA.DIST",
-    BETA_INV = "BETA.INV",
-    BINOM_DIST = "BINOM.DIST",
-    CHISQ_DIST = "CHISQ.DIST",
-    CHISQ_DIST_RT = "CHISQ.DIST.RT",
-    CHISQ_INV = "CHISQ.INV",
-    CHISQ_INV_RT = "CHISQ.INV.RT",
-    CONFIDENCE_NORM = "CONFIDENCE.NORM",
-    CONFIDENCE_T = "CONFIDENCE.T",
-    EXPON_DIST = "EXPON.DIST",
-    F_DIST = "F.DIST",
-    F_DIST_RT = "F.DIST.RT",
-    F_INV = "F.INV",
-    F_INV_RT = "F.INV.RT",
-    FISHER,
-    FISHERINV,
-    GAMMA,
-    GAMMA_DIST = "GAMMA.DIST",
-    GAMMA_INV = "GAMMA.INV",
-    GAMMALN,
-    GAMMALN_PRECISE = "GAMMALN.PRECISE",
-    GAUSS,
-    LOGNORM_DIST = "LOGNORM.DIST",
-    LOGNORM_INV = "LOGNORM.INV",
-    NORM_DIST = "NORM.DIST",
-    NORM_INV = "NORM.INV",
-    NORM_S_DIST = "NORM.S.DIST",
-    NORM_S_INV = "NORM.S.INV",
-    PHI,
-    POISSON_DIST = "POISSON.DIST",
-    STANDARDIZE,
-    T_DIST = "T.DIST",
-    T_DIST_2T = "T.DIST.2T",
-    T_DIST_RT = "T.DIST.RT",
-    T_INV = "T.INV",
-    T_INV_2T = "T.INV.2T",
-    WEIBULL_DIST = "WEIBULL.DIST",
-}
+pub(super) use crate::calc::family::Distributions as Function;
 
 const MAX_ITERATIONS: usize = 10_000;
 const MAX_INVERSE_ITERATIONS: usize = 1_100;
@@ -1002,13 +959,15 @@ pub(super) fn negative_binomial_mass(failures: f64, successes: f64, probability:
 
 #[cfg(test)]
 mod tests {
-    use super::NAMES;
+    use crate::calc::{Family, Func};
     use crate::eval::excel_results_tests::DISTRIBUTION_EXAMPLES;
 
-    /// A function added to this family needs its published example too.
     #[test]
     fn every_function_has_a_published_example() {
-        for name in NAMES {
+        let functions = Func::ALL
+            .iter()
+            .filter(|function| function.family() == Some(Family::Distributions));
+        for name in functions.map(|function| function.name()) {
             let call = format!("={name}(");
             assert!(
                 DISTRIBUTION_EXAMPLES

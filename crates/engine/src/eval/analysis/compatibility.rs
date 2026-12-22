@@ -6,7 +6,6 @@
 
 use super::super::functions::ensure;
 use super::super::functions::{apply_func, require_arity, FuncAccumulator};
-use super::super::lift::ValueArgs;
 use super::arguments::number_arg;
 use super::discrete;
 use super::distributions::{
@@ -15,85 +14,7 @@ use super::distributions::{
 use crate::calc::Func;
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
-family_functions! {
-    #[expect(clippy::upper_case_acronyms, reason = "variants spell the Excel names")]
-    BETADIST,
-    BETAINV,
-    BINOMDIST,
-    CHIDIST,
-    CHIINV,
-    CONFIDENCE,
-    COVAR,
-    CRITBINOM,
-    EXPONDIST,
-    FDIST,
-    FINV,
-    GAMMADIST,
-    GAMMAINV,
-    HYPGEOMDIST,
-    LOGINV,
-    LOGNORMDIST,
-    MODE,
-    NEGBINOMDIST,
-    NORMDIST,
-    NORMINV,
-    NORMSDIST,
-    NORMSINV,
-    POISSON,
-    STDEV,
-    STDEVP,
-    TDIST,
-    TINV,
-    VAR,
-    VARP,
-    WEIBULL,
-}
-
-/// The arguments of `function` that take one value: every argument of the
-/// distributions, none of the functions over number lists.
-pub(super) const fn value_args(function: Function) -> ValueArgs {
-    match function {
-        Function::COVAR
-        | Function::MODE
-        | Function::STDEV
-        | Function::STDEVP
-        | Function::VAR
-        | Function::VARP => ValueArgs::NONE,
-        Function::BETADIST
-        | Function::BETAINV
-        | Function::BINOMDIST
-        | Function::CHIDIST
-        | Function::CHIINV
-        | Function::CONFIDENCE
-        | Function::CRITBINOM
-        | Function::EXPONDIST
-        | Function::FDIST
-        | Function::FINV
-        | Function::GAMMADIST
-        | Function::GAMMAINV
-        | Function::HYPGEOMDIST
-        | Function::LOGINV
-        | Function::LOGNORMDIST
-        | Function::NEGBINOMDIST
-        | Function::NORMDIST
-        | Function::NORMINV
-        | Function::NORMSDIST
-        | Function::NORMSINV
-        | Function::POISSON
-        | Function::TDIST
-        | Function::TINV
-        | Function::WEIBULL => ValueArgs::ALL,
-    }
-}
-
-/// Functions whose arguments are number lists. See
-/// [`super::Family::reference_cells`] for what this changes.
-pub(crate) const fn reads_cells_as_references(function: Function) -> bool {
-    matches!(
-        function,
-        Function::MODE | Function::STDEV | Function::STDEVP | Function::VAR | Function::VARP
-    )
-}
+pub(super) use crate::calc::family::Compatibility as Function;
 
 const ONE_TAIL: f64 = 1.0;
 const TWO_TAILS: f64 = 2.0;

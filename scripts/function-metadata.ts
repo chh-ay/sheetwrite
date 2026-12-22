@@ -4,27 +4,22 @@
  * Formula. The core build, typecheck and unit tests run this first, so the
  * table always matches the formula contract inventory and the engine source.
  */
-import { readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
-import { extractVolatileFunctions } from "./formula-contract.js";
 import {
   loadFormulaContractInventory,
   loadFormulaReferenceEntries,
   renderFunctionMetadata,
 } from "./formula-docs.js";
+import { readFunctionDeclarations } from "./function-declarations.js";
 import { writeIfChanged } from "./script-io.js";
 
 /** Repository-relative path of the generated table. */
 const FUNCTION_METADATA_PATH = "packages/core/src/generated/function-metadata.ts";
 
-/** The functions the engine source marks volatile. */
 export async function engineVolatileFunctions(repositoryRoot: string): Promise<Set<string>> {
-  const [engine_types, engine_calc] = await Promise.all([
-    readFile(join(repositoryRoot, "crates/engine/src/types.rs"), "utf8"),
-    readFile(join(repositoryRoot, "crates/engine/src/calc/functions.rs"), "utf8"),
-  ]);
-  return new Set(extractVolatileFunctions(engine_types, engine_calc));
+  const declarations = await readFunctionDeclarations(repositoryRoot);
+  return new Set(declarations.flatMap(({ name, volatile }) => (volatile ? name : [])));
 }
 
 /** Renders the table from the formula contract inventory, the engine's volatile functions and Excel's syntax lines. */

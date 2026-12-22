@@ -2,14 +2,12 @@ use rustc_hash::FxHashMap;
 use std::cmp::Ordering;
 
 use super::super::calc_reason::CalcReason;
-use super::super::lift::ValueArgs;
 use super::super::matrix::{optional_ast, EvalMatrix, SPILL_MAX_BYTES, SPILL_MAX_RECOMPUTE_CELLS};
 use super::super::shape::{ArrayShape, Extent};
 use super::super::value::{bool_from_value, compare_values, number_from_value, text_from_value};
-use super::super::Shapes;
 use super::super::{EvalAt, EvalPass};
 use super::lambda::Slot;
-use crate::calc::{lookup_func, Ast, Func};
+use crate::calc::{Ast, Func};
 use crate::sheet_handle::SheetHandle;
 use crate::store::names::NameScope;
 use crate::store::CellStore;
@@ -19,21 +17,7 @@ use grouping::{compare_group_values, key_part, range_number, KeyPart, TOTAL_LABE
 /// This module is not a family, so the function registry does not list it.
 pub(crate) mod grouping;
 
-family_functions! {
-    #[expect(clippy::upper_case_acronyms, reason = "variants spell the Excel names")]
-    GROUPBY,
-    PERCENTOF,
-    PIVOTBY,
-}
-
-/// The sort order can list several fields, so it isn't one value.
-pub(super) const fn value_args(function: Function) -> ValueArgs {
-    match function {
-        Function::GROUPBY => ValueArgs::at(&[3, 4, 7]),
-        Function::PIVOTBY => ValueArgs::at(&[4, 5, 7]),
-        Function::PERCENTOF => ValueArgs::NONE,
-    }
-}
+pub(super) use crate::calc::family::Groupby as Function;
 
 const AGGREGATORS: &[&str] = &[
     "ARRAYTOTEXT",
@@ -44,7 +28,7 @@ const AGGREGATORS: &[&str] = &[
     "MAX",
     "MEDIAN",
     "MIN",
-    Function::PERCENTOF.name(),
+    Func::PERCENTOF.name(),
     "PRODUCT",
     "STDEV.P",
     "STDEV.S",
@@ -544,12 +528,12 @@ impl Aggregator {
             if !AGGREGATORS.contains(&label.as_str()) {
                 return Err(FormulaError::Value);
             }
-            let arity = if label == Function::PERCENTOF.name() {
+            let arity = if label == Func::PERCENTOF.name() {
                 2
             } else {
                 1
             };
-            let Some(function) = lookup_func(&label) else {
+            let Some(function) = Func::named(&label) else {
                 return Err(FormulaError::Value);
             };
             let arguments = ["values", "total"][..arity]
@@ -595,7 +579,7 @@ impl Aggregator {
         if self.label == "SUM" {
             return context.sum_rows(values, rows, column);
         }
-        if self.label == Function::PERCENTOF.name() {
+        if self.label == Func::PERCENTOF.name() {
             let subset = context.sum_rows(values, rows, column)?;
             let total = context.sum_rows(values, total_rows, column)?;
             return Ok(
@@ -637,10 +621,6 @@ impl Aggregator {
             Err(FormulaError::Value)
         }
     }
-}
-
-pub(crate) fn produces_array(function: Function, _: &[Ast], _: Shapes<'_>) -> bool {
-    function != Function::PERCENTOF
 }
 
 pub(crate) const fn shape(

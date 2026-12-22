@@ -1,7 +1,7 @@
 //! AGGREGATE applies a built-in aggregate after it removes error values,
 //! hidden rows, and nested SUBTOTAL or AGGREGATE results, as its options say.
 
-use crate::calc::{Ast, Func};
+use crate::calc::{Ast, Func, Gives};
 use crate::row_visibility::SkippedRows;
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
@@ -13,10 +13,7 @@ use super::super::subtotal::SkippedCells;
 use super::super::value::number_from_value;
 use super::super::{EvalAt, EvalPass};
 
-family_functions! {
-    #[expect(clippy::upper_case_acronyms, reason = "variants spell the Excel names")]
-    AGGREGATE,
-}
+pub(super) use crate::calc::family::Aggregate as Function;
 
 const FUNCTION_ARGUMENT: usize = 0;
 const OPTIONS_ARGUMENT: usize = 1;
@@ -65,8 +62,8 @@ const fn operation(function_number: i64) -> Option<Func> {
         15 => Func::Small,
         16 => Func::PercentileInc,
         17 => Func::QuartileInc,
-        18 => Func::Analysis(super::PERCENTILE_EXC_ID),
-        19 => Func::Analysis(super::QUARTILE_EXC_ID),
+        18 => Func::PERCENTILE_EXC,
+        19 => Func::QUARTILE_EXC,
         _ => return None,
     })
 }
@@ -126,11 +123,8 @@ fn aggregate(arguments: &[Ast], context: &mut Context<'_, '_>) -> Result<Value, 
     let options = Options::from_code(context.code(optional_ast(arguments, OPTIONS_ARGUMENT), 0)?)
         .ok_or(FormulaError::Value)?;
     let func = operation(function_number).ok_or(FormulaError::Value)?;
-    // PERCENTILE.EXC and QUARTILE.EXC live in the stats family.
-    if let Func::Analysis(id) = func {
-        if !super::resident(id) {
-            return Err(FormulaError::Loading);
-        }
+    if func.family().is_some_and(|family| !super::resident(family)) {
+        return Err(FormulaError::Loading);
     }
     let array_form = function_number >= FIRST_ARRAY_FORM_FUNCTION;
     if array_form && arguments.len() != ARRAY_FORM_ARGUMENT_COUNT {
@@ -178,13 +172,8 @@ fn push_data(
     let names = context.store.name_scope(context.sheet);
     let range = range_from_ast(ast, names)
         .or_else(|| super::lambda::parameter_reference(context.pass.results.call_frame(), ast));
-    let is_runtime_reference = matches!(
-        ast,
-        Ast::Func(
-            Func::Offset | Func::Indirect | Func::RangeOp | Func::TrimRef(_) | Func::AnchorArray,
-            ..
-        )
-    );
+    let is_runtime_reference =
+        matches!(ast, Ast::Func(func, ..) if func.behaviour().gives == Gives::RangeAtRun);
     if range.is_none() && data.requires_reference && !is_runtime_reference {
         return Err(FormulaError::Value);
     }

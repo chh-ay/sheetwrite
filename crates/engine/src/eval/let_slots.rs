@@ -18,7 +18,7 @@
 use std::ptr;
 use std::rc::Rc;
 
-use crate::calc::{Ast, Func};
+use crate::calc::{Ast, Func, Gives};
 use crate::convert::usize_from_u32;
 use crate::memory::MemoryOwnerStats;
 use crate::sheet_handle::SheetHandle;
@@ -100,8 +100,8 @@ fn nested_lets_scalar(ast: &Ast, names: NameScope<'_>) -> bool {
     let nested = |child: &Ast| nested_lets_scalar(child, names);
     match ast {
         Ast::Func(Func::Let, arguments, _) => lets_have_scalar_bindings(arguments, names),
-        Ast::Func(Func::Analysis(_), ..) | Ast::UnknownFunc(_) | Ast::Lambda(_) => false,
-        Ast::Func(_, arguments, _) => arguments.iter().all(nested),
+        Ast::UnknownFunc(_) | Ast::Lambda(_) => false,
+        Ast::Func(func, arguments, _) => func.family().is_none() && arguments.iter().all(nested),
         Ast::Bin(_, left, right, _) | Ast::Cmp(_, left, right, _) => nested(left) && nested(right),
         Ast::Neg(inner, _) | Ast::Pos(inner, _) | Ast::Percent(inner, _) => nested(inner),
         _ => true,
@@ -190,22 +190,13 @@ fn call_has_scalar_result(call: &Ast, names: NameScope<'_>) -> bool {
     let Ast::Func(func, arguments, _) = call else {
         return false;
     };
-    if matches!(func, Func::Analysis(_)) {
-        return false;
-    }
-    if matches!(
-        func,
-        Func::Intersect
-            | Func::Union
-            | Func::Index
-            | Func::Choose
-            | Func::Offset
-            | Func::Indirect
-            | Func::RangeOp
-            | Func::TrimRef(_)
-            | Func::AnchorArray
-            | Func::Let
-    ) {
+    if func.family().is_some()
+        || func.behaviour().gives == Gives::RangeAtRun
+        || matches!(
+            func,
+            Func::Intersect | Func::Union | Func::Index | Func::Choose | Func::Let
+        )
+    {
         return false;
     }
     !ast_produces_array(call, super::Shapes::top(names))

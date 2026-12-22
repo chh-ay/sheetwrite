@@ -297,7 +297,9 @@ fn first_error(source: &str) -> Option<ByteSyntaxError> {
     }
 
     toks.push(Tok::End);
-    let (message, index) = first_parse_error(toks)?;
+    let (modules, error) = first_parse_error(toks);
+    crate::families::request(modules);
+    let (message, index) = error?;
     Some(match spans.get(index) {
         Some(span) => ByteSyntaxError {
             start: span.start,

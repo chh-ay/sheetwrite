@@ -54,7 +54,7 @@ use crate::memory::MemoryOwnerStats;
 use crate::sheet_handle::SheetHandle;
 use crate::tables::{TableSlots, WrittenTableRef};
 use crate::types::{FormulaError, Value, FORMULA_RECURSION_LIMIT};
-use std::{borrow::Cow, cmp::Ordering, rc::Rc};
+use std::{borrow::Cow, rc::Rc};
 
 /// Bounds syntax recursion below the evaluator limit because each parenthesized
 /// expression traverses the complete precedence stack.
@@ -89,7 +89,6 @@ pub(crate) use parser::*;
 pub(crate) use refs::*;
 pub(crate) use relative::*;
 pub(crate) use rename::*;
-pub(crate) use signatures::profile_of;
 pub(crate) use structural::*;
 pub(crate) use template::*;
 pub(crate) use write::*;

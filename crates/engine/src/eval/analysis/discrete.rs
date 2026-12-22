@@ -10,13 +10,7 @@ use super::distributions::{
 use super::whole_steps;
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
-family_functions! {
-    #[expect(non_camel_case_types, reason = "variants spell the Excel names, with `_` for `.`")]
-    BINOM_DIST_RANGE = "BINOM.DIST.RANGE",
-    BINOM_INV = "BINOM.INV",
-    HYPGEOM_DIST = "HYPGEOM.DIST",
-    NEGBINOM_DIST = "NEGBINOM.DIST",
-}
+pub(super) use crate::calc::family::Discrete as Function;
 
 pub(crate) fn evaluate(function: Function, values: &FuncAccumulator) -> EvalResult {
     let result = match function {

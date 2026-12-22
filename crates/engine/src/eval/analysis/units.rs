@@ -12,10 +12,7 @@ use super::super::functions::{require_arity, text_arg, FuncAccumulator};
 use super::arguments::number_arg;
 use crate::types::{EvalResult, FormulaError, Value};
 
-family_functions! {
-    #[expect(clippy::upper_case_acronyms, reason = "variants spell the Excel names")]
-    CONVERT,
-}
+pub(super) use crate::calc::family::Units as Function;
 
 /// Excel's unit groups. Units of different groups do not convert.
 #[derive(Clone, Copy)]

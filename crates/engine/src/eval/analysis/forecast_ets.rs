@@ -34,30 +34,11 @@ mod verified_tests;
 use self::model::Fit;
 use self::series::{Aggregation, Completion, Series};
 use super::super::functions::{require_arity, FuncAccumulator};
-use super::super::lift::ValueArgs;
 use super::arguments::number_arg;
 use crate::convert::{excel_integer, f64_from_usize};
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
-family_functions! {
-    #[expect(non_camel_case_types, reason = "variants spell the Excel names, with `_` for `.`")]
-    FORECAST_ETS = "FORECAST.ETS",
-    FORECAST_ETS_CONFINT = "FORECAST.ETS.CONFINT",
-    FORECAST_ETS_SEASONALITY = "FORECAST.ETS.SEASONALITY",
-    FORECAST_ETS_STAT = "FORECAST.ETS.STAT",
-}
-
-/// The arguments that take one value: the target, the confidence level,
-/// the statistic and the seasonality, completion and aggregation codes.
-/// The values and timeline are ranges or arrays.
-pub(super) const fn value_args(function: Function) -> ValueArgs {
-    match function {
-        Function::FORECAST_ETS => ValueArgs::at(&[0, 3, 4, 5]),
-        Function::FORECAST_ETS_CONFINT => ValueArgs::at(&[0, 3, 4, 5, 6]),
-        Function::FORECAST_ETS_SEASONALITY => ValueArgs::at(&[2, 3]),
-        Function::FORECAST_ETS_STAT => ValueArgs::at(&[2, 3, 4, 5]),
-    }
-}
+pub(super) use crate::calc::family::ForecastEts as Function;
 
 pub(crate) fn evaluate(function: Function, values: &FuncAccumulator) -> EvalResult {
     calculate(function, values).map_or_else(Value::Error, Value::number)

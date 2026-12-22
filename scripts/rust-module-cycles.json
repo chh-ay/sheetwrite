@@ -59,7 +59,7 @@
         "store",
         "types"
       ],
-      "families": ["calc", "eval", "sheet_handle", "store", "types"],
+      "families": ["calc", "sheet_handle", "store", "types"],
       "float_text": ["convert"],
       "formula_rewrite": ["calc", "cell_move", "sheet_handle", "store", "types"],
       "formula_slots": ["calc", "convert", "eval", "memory", "sheet", "sheet_handle", "types"],

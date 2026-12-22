@@ -1,55 +1,9 @@
 use super::super::functions::{require_arity, FuncAccumulator, FuncValue};
-use super::super::lift::ValueArgs;
 use super::super::value::aggregate_number;
 use super::arguments::{integer_arg, number_arg};
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
-family_functions! {
-    #[expect(clippy::upper_case_acronyms, reason = "variants spell the Excel names")]
-    CUMIPMT,
-    CUMPRINC,
-    DB,
-    DDB,
-    DOLLARDE,
-    DOLLARFR,
-    EFFECT,
-    FVSCHEDULE,
-    ISPMT,
-    MIRR,
-    NOMINAL,
-    NPER,
-    PDURATION,
-    RRI,
-    SLN,
-    SYD,
-    XIRR,
-    XNPV,
-}
-
-/// The arguments of `function` that take one value: every argument, except
-/// the schedules, cash flows and dates, which are ranges or arrays. The
-/// functions that came from the Analysis ToolPak refuse a range there.
-pub(super) const fn value_args(function: Function) -> ValueArgs {
-    match function {
-        Function::FVSCHEDULE | Function::XNPV => ValueArgs::at(&[0]).refusing_ranges(),
-        Function::MIRR => ValueArgs::at(&[1, 2]),
-        Function::XIRR => ValueArgs::at(&[2]).refusing_ranges(),
-        Function::CUMIPMT
-        | Function::CUMPRINC
-        | Function::DOLLARDE
-        | Function::DOLLARFR
-        | Function::EFFECT
-        | Function::NOMINAL => ValueArgs::ALL.refusing_ranges(),
-        Function::DB
-        | Function::DDB
-        | Function::ISPMT
-        | Function::NPER
-        | Function::PDURATION
-        | Function::RRI
-        | Function::SLN
-        | Function::SYD => ValueArgs::ALL,
-    }
-}
+pub(super) use crate::calc::family::Finance as Function;
 
 const DAYS_PER_YEAR: f64 = 365.0;
 const MONTHS_PER_YEAR: f64 = 12.0;

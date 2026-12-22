@@ -4,9 +4,9 @@
 use crate::calc::{
     bind_sheet_refs, has_unresolved_local_sheets, invalidate_sheet_refs, move_refs,
     refresh_sheet_spans, refresh_table_refs, relink_sheet_refs, rename_sheet_refs,
-    resolve_structured_refs, shift_cols, shift_rows, Ast, Func, NameId, ParseFeatures, RangeFlags,
-    RefFlags, SheetRef, SheetResolver, SheetSpanRef, SpanPlacer, TableRefresh,
-    UnresolvedStructuredRef, WrittenNames,
+    resolve_structured_refs, shift_cols, shift_rows, Again, Ast, Func, Gives, NameId,
+    ParseFeatures, RangeFlags, RefFlags, SheetRef, SheetResolver, SheetSpanRef, SpanPlacer,
+    TableRefresh, UnresolvedStructuredRef, WrittenNames,
 };
 use crate::cell_move::{move_cell_refs, CellMove};
 use crate::convert::{u32_from_usize, usize_from_u32};
@@ -501,19 +501,7 @@ fn ast_is_volatile(ast: &Ast) -> bool {
 }
 
 const fn calls_volatile(ast: &Ast) -> bool {
-    matches!(
-        ast,
-        Ast::Func(
-            Func::Today
-                | Func::Now
-                | Func::Offset
-                | Func::Indirect
-                | Func::Sheet
-                | Func::Sheets
-                | Func::Info,
-            ..
-        )
-    ) || matches!(ast, Ast::Func(func, ..) if func.draws_random())
+    matches!(ast, Ast::Func(func, ..) if !matches!(func.behaviour().again, Again::Never))
 }
 
 /// [`ast_is_volatile`] of a formula that may use a defined name: a name's
@@ -564,13 +552,7 @@ fn ast_contains_spill_ref(ast: &Ast) -> bool {
 }
 
 const fn calls_spill_ref(ast: &Ast) -> bool {
-    matches!(
-        ast,
-        Ast::Func(
-            Func::AnchorArray | Func::Offset | Func::Indirect | Func::RangeOp | Func::TrimRef(_),
-            ..
-        )
-    )
+    matches!(ast, Ast::Func(func, ..) if matches!(func.behaviour().gives, Gives::RangeAtRun))
 }
 
 /// [`ast_contains_spill_ref`] of a formula that may use a defined name: a

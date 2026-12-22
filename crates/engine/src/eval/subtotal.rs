@@ -32,7 +32,7 @@ use crate::sheet::SheetData;
 pub(crate) fn ast_calls_subtotal(ast: &Ast, names: NameScope<'_>) -> bool {
     let calls = move |child: &Ast| ast_calls_subtotal(child, names);
     match ast {
-        Ast::Func(Func::Subtotal | Func::Analysis(super::analysis::AGGREGATE_ID), ..) => true,
+        Ast::Func(Func::Subtotal | Func::AGGREGATE, ..) => true,
         Ast::Func(_, arguments, _) => arguments.iter().any(calls),
         Ast::Lambda(definition) => calls(&definition.body),
         Ast::UnknownFunc(call) => {

@@ -406,6 +406,7 @@ const fn keeps_tree(features: ParseFeatures) -> bool {
         lambdas,
         pivot_data: _,
         regex: _,
+        modules: _,
     } = features;
     !(names || table_refs || detached_sheets || lambdas)
 }

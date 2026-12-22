@@ -9,7 +9,7 @@ use super::lexer::Operator;
 use super::model::{ColumnId, Model, TableIndex};
 use super::parser::{parse, BinaryOperator, Node, NodeId, Syntax, UnaryOperator};
 use super::DaxError;
-use crate::calc::{lookup_func, Ast, Func};
+use crate::calc::{Ast, Func};
 use crate::convert::{u16_from_usize, u32_from_usize, usize_from_u32};
 
 /// Index of an expression in [`Program::expressions`].
@@ -749,7 +749,7 @@ impl Binder<'_, '_> {
         let shared = WORKSHEET_FUNCTIONS
             .iter()
             .any(|known| known.eq_ignore_ascii_case(name));
-        let func: Func = lookup_func(name)
+        let func: Func = Func::named(name)
             .filter(|_| shared)
             .ok_or(DaxError::UnknownFunction)?;
         let parameters: Box<[Ast]> = (0..arguments.len())
