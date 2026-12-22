@@ -1,6 +1,7 @@
 //! Row and column inserts that the store cannot hold, and growth past the
 //! dense limit into local pages.
 
+use crate::calc::{SHEET_COLS, SHEET_ROWS};
 use crate::cells::{PagedShape, MAX_DENSE_CELLS, MAX_LOCAL_PAGED_CELLS};
 use crate::store::CellStore;
 
@@ -127,13 +128,17 @@ fn host_storage_limits_above_the_engine_ceilings_are_capped() {
     let mut store = CellStore::new();
     store.set_storage_limits(usize::MAX, usize::MAX);
 
-    let local = store.add_sheet(1, MAX_DENSE_CELLS + 1);
+    let columns = 20;
+    let local = store.add_sheet(columns, MAX_DENSE_CELLS.div_euclid(columns) + 1);
     assert!(
         store.is_local_paged(local),
         "past the engine's dense ceiling"
     );
     assert!(store
-        .try_add_sheet(1, MAX_LOCAL_PAGED_CELLS - MAX_DENSE_CELLS)
+        .try_add_sheet(
+            columns,
+            (MAX_LOCAL_PAGED_CELLS - MAX_DENSE_CELLS).div_euclid(columns)
+        )
         .is_err());
 }
 
@@ -220,4 +225,33 @@ fn a_shrink_removes_what_lies_past_the_end() {
     store.commit_sources();
     assert_eq!(store.formula_source(sheet, 3, 1), None);
     assert_eq!(store.get_cell(reader, 1, 0).num(), 0.0);
+}
+
+#[test]
+fn a_sheet_is_never_larger_than_excels() {
+    let (rows, columns) = (SHEET_ROWS as usize, SHEET_COLS as usize);
+    let paged = |n_cols, row_count| PagedShape {
+        n_cols,
+        row_count,
+        chunk_rows: 0,
+        byte_budget: 0,
+        max_dirty_cells: 0,
+    };
+    let mut store = CellStore::new();
+    // Without columns no cell counts toward the other limits.
+    assert!(store.try_add_sheet(0, rows + 1).is_err());
+    assert!(store.try_add_sheet(columns + 1, 1).is_err());
+    assert!(store.try_add_paged_sheet(paged(1, rows + 1)).is_err());
+    assert!(store.try_add_paged_sheet(paged(columns + 1, 1)).is_err());
+
+    for tallest in [
+        store.try_add_sheet(0, rows).unwrap(),
+        store.try_add_paged_sheet(paged(1, rows)).unwrap(),
+    ] {
+        assert!(!store.add_rows(tallest.raw(), 0, 1));
+        assert_eq!(store.row_count(tallest.raw()), rows);
+    }
+    let widest = store.try_add_sheet(columns, 1).unwrap();
+    assert!(!store.insert_cols(widest.raw(), 0, 1));
+    assert_eq!(store.col_count(widest.raw()), columns);
 }

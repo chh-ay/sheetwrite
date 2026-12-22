@@ -175,9 +175,12 @@ impl CellStore {
     /// Checks that the sheet can take its new size, and moves a dense sheet
     /// to local pages when the new size passes the dense-cell limit. Then
     /// detaches spills and drops calculated values, which the edit moves.
-    /// Returns `false`, changing nothing, when the new size passes the
-    /// local-cell limit or the move to local pages fails.
+    /// Returns `false`, changing nothing, when the new size passes Excel's
+    /// sheet or the local-cell limit, or the move to local pages fails.
     fn begin_structural_edit(&mut self, sheet: SheetHandle, rows: usize, columns: usize) -> bool {
+        if sheets::check_sheet_size(rows, columns).is_err() {
+            return false;
+        }
         let cells = rows.saturating_mul(columns);
         let data = &self.sheets[sheet];
         // Dense sheets share the dense-cell limit across the workbook; a
