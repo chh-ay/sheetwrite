@@ -642,7 +642,7 @@ fn format_number_shown(
         return Ok(Some(fraction.render(value, shown.group())));
     }
     let Some(section) = parse_section(part) else {
-        return super::date::format_date_serial(value, part, shown);
+        return super::date::format_date_serial(number, part, shown);
     };
     render(&section, value, shown).map(Some)
 }
@@ -705,7 +705,7 @@ pub(super) fn cell_number_text(number: f64, code: &str, shown: Shown<'_>) -> Str
         return fraction.render(value, shown.group());
     }
     let Some(section) = parse_section(part) else {
-        return match super::date::format_date_serial(value, part, shown) {
+        return match super::date::format_date_serial(number, part, shown) {
             Ok(text) => text.unwrap_or_else(general),
             Err(_) => "#".into(),
         };
@@ -872,7 +872,9 @@ fn render(section: &Section<'_>, value: f64, shown: Shown<'_>) -> Result<String,
     }
 
     let mut text = String::new();
-    if rounded.negative && !rounded.is_zero() {
+    // Without places for digits, nothing shows that the number is zero.
+    let shows_digits = layout.integer_placeholders + layout.fraction_digits > 0;
+    if rounded.negative && !(shows_digits && rounded.is_zero()) {
         text.push('-');
     }
     write_tokens(
@@ -1068,9 +1070,7 @@ fn write_tokens(section: &Section<'_>, layout: &Layout, digits: &Digits<'_>, tex
             Token::Point => {
                 push_integer(std::mem::take(&mut unplaced), digits.group, text);
                 after_point = true;
-                if !fraction.is_empty() || layout.fraction_digits > 0 {
-                    text.push_str(digits.decimal);
-                }
+                text.push_str(digits.decimal);
             }
             Token::Exponent { always_signed } => {
                 in_exponent = true;

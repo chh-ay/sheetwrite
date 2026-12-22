@@ -439,7 +439,8 @@ fn lowercase<'b>(
 /// `Ok(None)` when the section has no date or time code. A negative serial,
 /// or one that rounds past 31 December 9999, is `#VALUE!`, as in Excel,
 /// whose cell fills with `#` instead (read off in Excel 16.0). `m` and `mm`
-/// are minutes right after an hour or right before a second.
+/// are minutes after an hour or a second, also with a day between them, and
+/// right before a second.
 pub(super) fn format_date_serial(
     serial: f64,
     section: &str,
@@ -483,19 +484,20 @@ fn date_text(serial: f64, section: &str, locale: &Shown<'_>) -> Option<(String, 
     let mut shown = Vec::with_capacity(code.len() + SHOWN_EXTRA_LEN);
     let mut has_code = false;
     let mut has_date_code = fraction_digits > 0;
-    let mut after_hour = false;
+    // Whether the next `m` or `mm` means minutes.
+    let mut after_time = false;
     let mut index = 0;
     while index < code.len() {
         let byte = code[index];
         let run = run_len(code, index);
         let mut used = run;
         let mut is_code = b"ymdhs".contains(&byte);
-        let mut is_hour = byte == b'h';
+        let mut is_time = matches!(byte, b'h' | b's');
         let mut text: &[u8] = b"";
         let number = match byte {
             b'y' if run <= 2 => Some((year as u64 % 100, 2)),
             b'y' => Some((year as u64, 4)),
-            b'm' if run <= 2 && (after_hour || second_follows(&code[index + run..])) => {
+            b'm' if run <= 2 && (after_time || second_follows(&code[index + run..])) => {
                 Some((day_seconds.div_euclid(SECONDS_PER_MINUTE) % 60, run))
             }
             b'm' if run <= 2 => Some((month as u64, run)),
@@ -517,12 +519,17 @@ fn date_text(serial: f64, section: &str, locale: &Shown<'_>) -> Option<(String, 
                 let unit = elapsed_unit(&code[index + 1..end]);
                 used = end + 1 - index;
                 is_code = unit != 0;
-                is_hour = unit == SECONDS_PER_HOUR;
+                is_time = unit == SECONDS_PER_HOUR;
                 is_code.then(|| (seconds.div_euclid(unit), end - index - 1))
             }
             _ => {
                 let separator = locale.date_separator().as_bytes();
                 (text, used) = text_part(section.as_bytes(), code, index, hour < 12, separator);
+                // `AM/PM` alone makes the section a time.
+                if byte == b'a' && meridiem_len(&code[index..]) > 0 {
+                    has_code = true;
+                    has_date_code = true;
+                }
                 None
             }
         };
@@ -533,7 +540,7 @@ fn date_text(serial: f64, section: &str, locale: &Shown<'_>) -> Option<(String, 
         if is_code {
             has_code = true;
             has_date_code |= byte != b'[';
-            after_hour = is_hour;
+            after_time = is_time || (after_time && byte != b'm');
         }
         index += used;
     }

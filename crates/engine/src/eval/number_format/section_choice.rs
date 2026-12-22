@@ -44,8 +44,7 @@ pub(super) fn section_for(number: f64, code: &str) -> Choice<'_> {
 /// first whose condition `number` meets wins. Otherwise the third wins when
 /// both have conditions, the second when only the first has one, and the
 /// first when it has none. A section that only negative numbers meet shows the
-/// magnitude, as the negative section does; the others keep the sign. The
-/// first section does this only when more sections follow.
+/// magnitude, as the negative section does; the others keep the sign.
 fn conditional_section<'a>(parts: &[&'a str], number: f64) -> Option<Choice<'a>> {
     if !parts.iter().any(|part| section_condition(part).is_some()) {
         return None;
@@ -55,22 +54,11 @@ fn conditional_section<'a>(parts: &[&'a str], number: f64) -> Option<Choice<'a>>
     let second_part = parts.get(1).copied();
     let second = second_part.and_then(section_condition);
     if let Some(condition) = first.filter(|condition| condition.meets(number)) {
-        let negative = parts.len() > 1 && condition.only_negative();
-        return Some(Choice::Section(
-            first_part,
-            if negative { -number } else { number },
-        ));
+        return Some(Choice::Section(first_part, condition.shown(number)));
     }
     if let (Some(part), Some(condition)) = (second_part, second) {
         if condition.meets(number) {
-            return Some(Choice::Section(
-                part,
-                if condition.only_negative() {
-                    -number
-                } else {
-                    number
-                },
-            ));
+            return Some(Choice::Section(part, condition.shown(number)));
         }
     }
 
@@ -134,11 +122,18 @@ impl Condition {
         }
     }
 
-    fn only_negative(self) -> bool {
-        match self.operator {
+    /// The value the section shows for `number`, which meets the condition.
+    fn shown(self, number: f64) -> f64 {
+        let is_only_negative = match self.operator {
             Comparison::Less => self.operand <= 0.0,
             Comparison::LessOrEqual | Comparison::Equal => self.operand < 0.0,
             Comparison::Greater | Comparison::GreaterOrEqual | Comparison::NotEqual => false,
+        };
+
+        if is_only_negative {
+            -number
+        } else {
+            number
         }
     }
 }
