@@ -34,7 +34,7 @@ enum Moved {
 
 /// What a row or column edit does to the indices of its axis.
 #[derive(Clone, Copy)]
-pub(crate) enum AxisChange {
+enum AxisChange {
     /// `delta` rows or columns inserted (positive) or deleted (negative) at `at`.
     Shift { at: u32, delta: i64 },
     /// `count` rows or columns moved from `from`. `to` is the first index of
@@ -131,22 +131,6 @@ pub(crate) fn shift_cols(
             change: AxisChange::Shift { at, delta },
             formula_sheet,
             edited_sheet,
-        },
-    )
-}
-
-/// Rewrite the references of a formula on the sheet that `change` edits.
-/// The formula's sheet and the edited sheet both count as handle 0, so pass
-/// a tree whose references name no sheet. Returns whether any reference
-/// changed.
-pub(crate) fn rewrite_own_sheet_axis(ast: &mut Ast, axis: Axis, change: AxisChange) -> bool {
-    rewrite_axis(
-        ast,
-        AxisEdit {
-            axis,
-            change,
-            formula_sheet: SheetHandle::from_raw(0),
-            edited_sheet: SheetHandle::from_raw(0),
         },
     )
 }

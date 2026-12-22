@@ -1,0 +1,3212 @@
+{
+  "peers": {
+    "inserts a row above": {
+      "op": "addRows",
+      "sheet": "data",
+      "at": 1,
+      "count": 1
+    },
+    "inserts two rows in the middle": {
+      "op": "addRows",
+      "sheet": "data",
+      "at": 5,
+      "count": 2
+    },
+    "deletes row 2": {
+      "op": "removeRows",
+      "sheet": "data",
+      "at": 1,
+      "count": 1
+    },
+    "deletes row 8": {
+      "op": "removeRows",
+      "sheet": "data",
+      "at": 7,
+      "count": 1
+    },
+    "inserts a column before": {
+      "op": "addColumns",
+      "sheet": "data",
+      "at": 0,
+      "columns": [
+        {
+          "key": "new",
+          "header": "New",
+          "width": 80,
+          "type": "number"
+        }
+      ]
+    },
+    "deletes column B": {
+      "op": "removeColumns",
+      "sheet": "data",
+      "at": 1,
+      "count": 1
+    },
+    "renames the other sheet": {
+      "op": "renameSheet",
+      "sheet": "other",
+      "name": "Plan B"
+    }
+  },
+  "edits": [
+    {
+      "name": "a reference typed",
+      "before": [],
+      "steps": [
+        [
+          {
+            "op": "set",
+            "addr": {
+              "sheet": "data",
+              "row": 5,
+              "col": 2
+            },
+            "value": {
+              "kind": "formula",
+              "src": "=B8*2"
+            }
+          }
+        ]
+      ]
+    },
+    {
+      "name": "a reference cleared",
+      "before": [
+        {
+          "op": "set",
+          "addr": {
+            "sheet": "data",
+            "row": 5,
+            "col": 2
+          },
+          "value": {
+            "kind": "formula",
+            "src": "=B8*2"
+          }
+        }
+      ],
+      "steps": [
+        [
+          {
+            "op": "clearRange",
+            "range": {
+              "sheet": "data",
+              "start": {
+                "row": 5,
+                "col": 2
+              },
+              "end": {
+                "row": 5,
+                "col": 2
+              }
+            }
+          }
+        ]
+      ]
+    },
+    {
+      "name": "a range typed",
+      "before": [],
+      "steps": [
+        [
+          {
+            "op": "set",
+            "addr": {
+              "sheet": "data",
+              "row": 5,
+              "col": 2
+            },
+            "value": {
+              "kind": "formula",
+              "src": "=SUM(B3:B9)"
+            }
+          }
+        ]
+      ]
+    },
+    {
+      "name": "a range cleared",
+      "before": [
+        {
+          "op": "set",
+          "addr": {
+            "sheet": "data",
+            "row": 5,
+            "col": 2
+          },
+          "value": {
+            "kind": "formula",
+            "src": "=SUM(B3:B9)"
+          }
+        }
+      ],
+      "steps": [
+        [
+          {
+            "op": "clearRange",
+            "range": {
+              "sheet": "data",
+              "start": {
+                "row": 5,
+                "col": 2
+              },
+              "end": {
+                "row": 5,
+                "col": 2
+              }
+            }
+          }
+        ]
+      ]
+    },
+    {
+      "name": "an absolute reference with the sheet's own name typed",
+      "before": [],
+      "steps": [
+        [
+          {
+            "op": "set",
+            "addr": {
+              "sheet": "data",
+              "row": 5,
+              "col": 2
+            },
+            "value": {
+              "kind": "formula",
+              "src": "=Data!$B$8"
+            }
+          }
+        ]
+      ]
+    },
+    {
+      "name": "an absolute reference with the sheet's own name cleared",
+      "before": [
+        {
+          "op": "set",
+          "addr": {
+            "sheet": "data",
+            "row": 5,
+            "col": 2
+          },
+          "value": {
+            "kind": "formula",
+            "src": "=Data!$B$8"
+          }
+        }
+      ],
+      "steps": [
+        [
+          {
+            "op": "clearRange",
+            "range": {
+              "sheet": "data",
+              "start": {
+                "row": 5,
+                "col": 2
+              },
+              "end": {
+                "row": 5,
+                "col": 2
+              }
+            }
+          }
+        ]
+      ]
+    },
+    {
+      "name": "a reference to another sheet typed",
+      "before": [],
+      "steps": [
+        [
+          {
+            "op": "set",
+            "addr": {
+              "sheet": "data",
+              "row": 5,
+              "col": 2
+            },
+            "value": {
+              "kind": "formula",
+              "src": "=Other!B8"
+            }
+          }
+        ]
+      ]
+    },
+    {
+      "name": "a reference to another sheet cleared",
+      "before": [
+        {
+          "op": "set",
+          "addr": {
+            "sheet": "data",
+            "row": 5,
+            "col": 2
+          },
+          "value": {
+            "kind": "formula",
+            "src": "=Other!B8"
+          }
+        }
+      ],
+      "steps": [
+        [
+          {
+            "op": "clearRange",
+            "range": {
+              "sheet": "data",
+              "start": {
+                "row": 5,
+                "col": 2
+              },
+              "end": {
+                "row": 5,
+                "col": 2
+              }
+            }
+          }
+        ]
+      ]
+    },
+    {
+      "name": "a reference from another sheet typed",
+      "before": [],
+      "steps": [
+        [
+          {
+            "op": "set",
+            "addr": {
+              "sheet": "other",
+              "row": 5,
+              "col": 2
+            },
+            "value": {
+              "kind": "formula",
+              "src": "=SUM(Data!B3:B9)+B8"
+            }
+          }
+        ]
+      ]
+    },
+    {
+      "name": "a reference from another sheet cleared",
+      "before": [
+        {
+          "op": "set",
+          "addr": {
+            "sheet": "other",
+            "row": 5,
+            "col": 2
+          },
+          "value": {
+            "kind": "formula",
+            "src": "=SUM(Data!B3:B9)+B8"
+          }
+        }
+      ],
+      "steps": [
+        [
+          {
+            "op": "clearRange",
+            "range": {
+              "sheet": "other",
+              "start": {
+                "row": 5,
+                "col": 2
+              },
+              "end": {
+                "row": 5,
+                "col": 2
+              }
+            }
+          }
+        ]
+      ]
+    },
+    {
+      "name": "a pasted block with formulas",
+      "before": [],
+      "steps": [
+        [
+          {
+            "op": "setBlock",
+            "range": {
+              "sheet": "data",
+              "start": {
+                "row": 4,
+                "col": 2
+              },
+              "end": {
+                "row": 6,
+                "col": 2
+              }
+            },
+            "block": {
+              "rowCount": 3,
+              "colCount": 1,
+              "values": [null, null, null],
+              "formulas": [
+                [0, "=B8"],
+                [2, "=B9"]
+              ]
+            }
+          }
+        ]
+      ]
+    },
+    {
+      "name": "a list of cells with formulas",
+      "before": [],
+      "steps": [
+        [
+          {
+            "op": "setRange",
+            "range": {
+              "sheet": "data",
+              "start": {
+                "row": 4,
+                "col": 2
+              },
+              "end": {
+                "row": 6,
+                "col": 2
+              }
+            },
+            "cells": [
+              {
+                "rowOffset": 0,
+                "colOffset": 0,
+                "value": {
+                  "kind": "formula",
+                  "src": "=B8"
+                }
+              },
+              {
+                "rowOffset": 2,
+                "colOffset": 0,
+                "value": {
+                  "kind": "formula",
+                  "src": "=B9"
+                }
+              }
+            ]
+          }
+        ]
+      ]
+    },
+    {
+      "name": "many cells with formulas cleared",
+      "before": [
+        {
+          "op": "setBlock",
+          "range": {
+            "sheet": "data",
+            "start": {
+              "row": 4,
+              "col": 2
+            },
+            "end": {
+              "row": 6,
+              "col": 2
+            }
+          },
+          "block": {
+            "rowCount": 3,
+            "colCount": 1,
+            "values": [null, null, null],
+            "formulas": [
+              [0, "=B8"],
+              [2, "=B9"]
+            ]
+          }
+        }
+      ],
+      "steps": [
+        [
+          {
+            "op": "clearRange",
+            "range": {
+              "sheet": "data",
+              "start": {
+                "row": 0,
+                "col": 0
+              },
+              "end": {
+                "row": 13,
+                "col": 3
+              }
+            }
+          }
+        ]
+      ]
+    },
+    {
+      "name": "a sheet with formulas deleted",
+      "before": [
+        {
+          "op": "set",
+          "addr": {
+            "sheet": "other",
+            "row": 5,
+            "col": 2
+          },
+          "value": {
+            "kind": "formula",
+            "src": "=Data!B8*2"
+          }
+        },
+        {
+          "op": "set",
+          "addr": {
+            "sheet": "other",
+            "row": 6,
+            "col": 2
+          },
+          "value": {
+            "kind": "formula",
+            "src": "=B8"
+          }
+        }
+      ],
+      "steps": [
+        [
+          {
+            "op": "removeSheet",
+            "sheet": "other"
+          }
+        ]
+      ],
+      "impossibleAfter": ["renames the other sheet"]
+    },
+    {
+      "name": "a name with a formula deleted",
+      "before": [
+        {
+          "op": "setNamedRange",
+          "namedRange": {
+            "name": "Total",
+            "formula": "=SUM(Data!$B$3:$B$9)"
+          }
+        }
+      ],
+      "steps": [
+        [
+          {
+            "op": "removeNamedRange",
+            "name": "Total"
+          }
+        ]
+      ]
+    },
+    {
+      "name": "a pasted block with a reference to another sheet",
+      "before": [],
+      "steps": [
+        [
+          {
+            "op": "setBlock",
+            "range": {
+              "sheet": "data",
+              "start": {
+                "row": 4,
+                "col": 2
+              },
+              "end": {
+                "row": 4,
+                "col": 2
+              }
+            },
+            "block": {
+              "rowCount": 1,
+              "colCount": 1,
+              "values": [null],
+              "formulas": [[0, "=Other!B8"]]
+            }
+          }
+        ]
+      ]
+    },
+    {
+      "name": "many cells that read another sheet cleared",
+      "before": [
+        {
+          "op": "set",
+          "addr": {
+            "sheet": "data",
+            "row": 5,
+            "col": 2
+          },
+          "value": {
+            "kind": "formula",
+            "src": "=Other!B8"
+          }
+        }
+      ],
+      "steps": [
+        [
+          {
+            "op": "clearRange",
+            "range": {
+              "sheet": "data",
+              "start": {
+                "row": 0,
+                "col": 0
+              },
+              "end": {
+                "row": 13,
+                "col": 3
+              }
+            }
+          }
+        ]
+      ]
+    },
+    {
+      "name": "a formula cleared, then its sheet renamed",
+      "before": [
+        {
+          "op": "set",
+          "addr": {
+            "sheet": "data",
+            "row": 5,
+            "col": 2
+          },
+          "value": {
+            "kind": "formula",
+            "src": "=Data!B8*2"
+          }
+        }
+      ],
+      "steps": [
+        [
+          {
+            "op": "clearRange",
+            "range": {
+              "sheet": "data",
+              "start": {
+                "row": 5,
+                "col": 2
+              },
+              "end": {
+                "row": 5,
+                "col": 2
+              }
+            }
+          }
+        ],
+        [
+          {
+            "op": "renameSheet",
+            "sheet": "data",
+            "name": "Sales"
+          }
+        ]
+      ]
+    },
+    {
+      "name": "cells cleared, then their sheet renamed",
+      "before": [
+        {
+          "op": "set",
+          "addr": {
+            "sheet": "data",
+            "row": 5,
+            "col": 2
+          },
+          "value": {
+            "kind": "formula",
+            "src": "=Data!B8*2"
+          }
+        }
+      ],
+      "steps": [
+        [
+          {
+            "op": "clearRange",
+            "range": {
+              "sheet": "data",
+              "start": {
+                "row": 0,
+                "col": 0
+              },
+              "end": {
+                "row": 13,
+                "col": 3
+              }
+            }
+          }
+        ],
+        [
+          {
+            "op": "renameSheet",
+            "sheet": "data",
+            "name": "Sales"
+          }
+        ]
+      ]
+    },
+    {
+      "name": "a note added",
+      "before": [],
+      "steps": [
+        [
+          {
+            "op": "setNote",
+            "addr": {
+              "sheet": "data",
+              "row": 5,
+              "col": 1
+            },
+            "text": "Check this"
+          }
+        ]
+      ],
+      "failsInTypeScript": [
+        "inserts a row above",
+        "inserts two rows in the middle",
+        "deletes row 2",
+        "inserts a column before"
+      ]
+    },
+    {
+      "name": "a note removed",
+      "before": [
+        {
+          "op": "setNote",
+          "addr": {
+            "sheet": "data",
+            "row": 5,
+            "col": 1
+          },
+          "text": "Check this"
+        }
+      ],
+      "steps": [
+        [
+          {
+            "op": "setNote",
+            "addr": {
+              "sheet": "data",
+              "row": 5,
+              "col": 1
+            },
+            "text": null
+          }
+        ]
+      ],
+      "failsInTypeScript": [
+        "inserts a row above",
+        "inserts two rows in the middle",
+        "deletes row 2",
+        "inserts a column before",
+        "deletes column B"
+      ]
+    },
+    {
+      "name": "a merge added",
+      "before": [],
+      "steps": [
+        [
+          {
+            "op": "addMerge",
+            "sheet": "data",
+            "merge": {
+              "r0": 4,
+              "c0": 1,
+              "r1": 8,
+              "c1": 2
+            }
+          }
+        ]
+      ],
+      "failsInTypeScript": [
+        "inserts a row above",
+        "inserts two rows in the middle",
+        "deletes row 2",
+        "deletes row 8",
+        "inserts a column before",
+        "deletes column B"
+      ]
+    },
+    {
+      "name": "a merge removed",
+      "before": [
+        {
+          "op": "addMerge",
+          "sheet": "data",
+          "merge": {
+            "r0": 4,
+            "c0": 1,
+            "r1": 8,
+            "c1": 2
+          }
+        }
+      ],
+      "steps": [
+        [
+          {
+            "op": "removeMerge",
+            "sheet": "data",
+            "merge": {
+              "r0": 4,
+              "c0": 1,
+              "r1": 8,
+              "c1": 2
+            }
+          }
+        ]
+      ],
+      "failsInTypeScript": [
+        "inserts a row above",
+        "inserts two rows in the middle",
+        "deletes row 2",
+        "deletes row 8",
+        "inserts a column before",
+        "deletes column B"
+      ]
+    },
+    {
+      "name": "a row height",
+      "before": [],
+      "steps": [
+        [
+          {
+            "op": "setRowMeta",
+            "sheet": "data",
+            "row": 5,
+            "meta": {
+              "height": 50
+            }
+          }
+        ]
+      ],
+      "failsInTypeScript": [
+        "inserts a row above",
+        "inserts two rows in the middle",
+        "deletes row 2"
+      ]
+    },
+    {
+      "name": "a hidden row",
+      "before": [],
+      "steps": [
+        [
+          {
+            "op": "setRowMeta",
+            "sheet": "data",
+            "row": 5,
+            "meta": {
+              "hidden": true
+            }
+          }
+        ]
+      ],
+      "failsInTypeScript": [
+        "inserts a row above",
+        "inserts two rows in the middle",
+        "deletes row 2"
+      ]
+    },
+    {
+      "name": "a column width",
+      "before": [],
+      "steps": [
+        [
+          {
+            "op": "setColumn",
+            "sheet": "data",
+            "col": 2,
+            "patch": {
+              "width": 222
+            }
+          }
+        ]
+      ],
+      "failsInTypeScript": ["inserts a column before", "deletes column B"]
+    },
+    {
+      "name": "a link added",
+      "before": [],
+      "steps": [
+        [
+          {
+            "op": "setHyperlink",
+            "sheet": "data",
+            "hyperlink": {
+              "id": "link",
+              "range": {
+                "sheet": "data",
+                "start": {
+                  "row": 4,
+                  "col": 1
+                },
+                "end": {
+                  "row": 8,
+                  "col": 2
+                }
+              },
+              "target": {
+                "kind": "external",
+                "url": "https://example.com/"
+              }
+            }
+          }
+        ]
+      ],
+      "failsInTypeScript": [
+        "inserts a row above",
+        "inserts two rows in the middle",
+        "deletes row 2",
+        "deletes row 8",
+        "inserts a column before",
+        "deletes column B"
+      ]
+    },
+    {
+      "name": "a link removed",
+      "before": [
+        {
+          "op": "setHyperlink",
+          "sheet": "data",
+          "hyperlink": {
+            "id": "link",
+            "range": {
+              "sheet": "data",
+              "start": {
+                "row": 4,
+                "col": 1
+              },
+              "end": {
+                "row": 8,
+                "col": 2
+              }
+            },
+            "target": {
+              "kind": "external",
+              "url": "https://example.com/"
+            }
+          }
+        }
+      ],
+      "steps": [
+        [
+          {
+            "op": "removeHyperlink",
+            "sheet": "data",
+            "id": "link"
+          }
+        ]
+      ],
+      "failsInTypeScript": [
+        "inserts a row above",
+        "inserts two rows in the middle",
+        "deletes row 2",
+        "deletes row 8",
+        "inserts a column before",
+        "deletes column B"
+      ]
+    },
+    {
+      "name": "a link to cells added",
+      "before": [],
+      "steps": [
+        [
+          {
+            "op": "setHyperlink",
+            "sheet": "other",
+            "hyperlink": {
+              "id": "link",
+              "range": {
+                "sheet": "other",
+                "start": {
+                  "row": 1,
+                  "col": 1
+                },
+                "end": {
+                  "row": 1,
+                  "col": 1
+                }
+              },
+              "target": {
+                "kind": "internal",
+                "range": {
+                  "sheet": "data",
+                  "start": {
+                    "row": 4,
+                    "col": 1
+                  },
+                  "end": {
+                    "row": 8,
+                    "col": 2
+                  }
+                }
+              }
+            }
+          }
+        ]
+      ],
+      "failsInTypeScript": [
+        "inserts a row above",
+        "inserts two rows in the middle",
+        "deletes row 2",
+        "deletes row 8",
+        "inserts a column before",
+        "deletes column B"
+      ]
+    },
+    {
+      "name": "a link to cells removed",
+      "before": [
+        {
+          "op": "setHyperlink",
+          "sheet": "other",
+          "hyperlink": {
+            "id": "link",
+            "range": {
+              "sheet": "other",
+              "start": {
+                "row": 1,
+                "col": 1
+              },
+              "end": {
+                "row": 1,
+                "col": 1
+              }
+            },
+            "target": {
+              "kind": "internal",
+              "range": {
+                "sheet": "data",
+                "start": {
+                  "row": 4,
+                  "col": 1
+                },
+                "end": {
+                  "row": 8,
+                  "col": 2
+                }
+              }
+            }
+          }
+        }
+      ],
+      "steps": [
+        [
+          {
+            "op": "removeHyperlink",
+            "sheet": "other",
+            "id": "link"
+          }
+        ]
+      ],
+      "failsInTypeScript": [
+        "inserts a row above",
+        "inserts two rows in the middle",
+        "deletes row 2",
+        "deletes row 8",
+        "inserts a column before",
+        "deletes column B"
+      ]
+    },
+    {
+      "name": "a validation rule added",
+      "before": [],
+      "steps": [
+        [
+          {
+            "op": "setValidationRule",
+            "sheet": "data",
+            "rule": {
+              "id": "rule",
+              "range": {
+                "sheet": "data",
+                "start": {
+                  "row": 4,
+                  "col": 1
+                },
+                "end": {
+                  "row": 8,
+                  "col": 2
+                }
+              },
+              "condition": {
+                "kind": "list",
+                "source": "=$A$5:$A$9"
+              },
+              "policy": "warn"
+            }
+          }
+        ]
+      ],
+      "failsInTypeScript": [
+        "inserts a row above",
+        "inserts two rows in the middle",
+        "deletes row 2",
+        "deletes row 8",
+        "inserts a column before",
+        "deletes column B"
+      ]
+    },
+    {
+      "name": "a validation rule removed",
+      "before": [
+        {
+          "op": "setValidationRule",
+          "sheet": "data",
+          "rule": {
+            "id": "rule",
+            "range": {
+              "sheet": "data",
+              "start": {
+                "row": 4,
+                "col": 1
+              },
+              "end": {
+                "row": 8,
+                "col": 2
+              }
+            },
+            "condition": {
+              "kind": "list",
+              "source": "=$A$5:$A$9"
+            },
+            "policy": "warn"
+          }
+        }
+      ],
+      "steps": [
+        [
+          {
+            "op": "removeValidationRule",
+            "sheet": "data",
+            "id": "rule"
+          }
+        ]
+      ],
+      "failsInTypeScript": [
+        "inserts a row above",
+        "inserts two rows in the middle",
+        "deletes row 2",
+        "deletes row 8",
+        "inserts a column before",
+        "deletes column B"
+      ]
+    },
+    {
+      "name": "a protected range added",
+      "before": [],
+      "steps": [
+        [
+          {
+            "op": "setProtectedRange",
+            "sheet": "data",
+            "protectedRange": {
+              "id": "lock",
+              "range": {
+                "sheet": "data",
+                "start": {
+                  "row": 4,
+                  "col": 1
+                },
+                "end": {
+                  "row": 8,
+                  "col": 2
+                }
+              }
+            }
+          }
+        ]
+      ],
+      "failsInTypeScript": [
+        "inserts a row above",
+        "inserts two rows in the middle",
+        "deletes row 2",
+        "deletes row 8",
+        "inserts a column before",
+        "deletes column B"
+      ]
+    },
+    {
+      "name": "a protected range removed",
+      "before": [
+        {
+          "op": "setProtectedRange",
+          "sheet": "data",
+          "protectedRange": {
+            "id": "lock",
+            "range": {
+              "sheet": "data",
+              "start": {
+                "row": 4,
+                "col": 1
+              },
+              "end": {
+                "row": 8,
+                "col": 2
+              }
+            }
+          }
+        }
+      ],
+      "steps": [
+        [
+          {
+            "op": "removeProtectedRange",
+            "sheet": "data",
+            "id": "lock"
+          }
+        ]
+      ],
+      "failsInTypeScript": [
+        "inserts a row above",
+        "inserts two rows in the middle",
+        "deletes row 2",
+        "deletes row 8",
+        "inserts a column before",
+        "deletes column B"
+      ]
+    },
+    {
+      "name": "a name for a range added",
+      "before": [],
+      "steps": [
+        [
+          {
+            "op": "setNamedRange",
+            "namedRange": {
+              "name": "Area",
+              "range": {
+                "sheet": "data",
+                "start": {
+                  "row": 4,
+                  "col": 1
+                },
+                "end": {
+                  "row": 8,
+                  "col": 2
+                }
+              }
+            }
+          }
+        ]
+      ],
+      "failsInTypeScript": [
+        "inserts a row above",
+        "inserts two rows in the middle",
+        "deletes row 2",
+        "deletes row 8",
+        "inserts a column before",
+        "deletes column B"
+      ]
+    },
+    {
+      "name": "a name for a range removed",
+      "before": [
+        {
+          "op": "setNamedRange",
+          "namedRange": {
+            "name": "Area",
+            "range": {
+              "sheet": "data",
+              "start": {
+                "row": 4,
+                "col": 1
+              },
+              "end": {
+                "row": 8,
+                "col": 2
+              }
+            }
+          }
+        }
+      ],
+      "steps": [
+        [
+          {
+            "op": "removeNamedRange",
+            "name": "Area"
+          }
+        ]
+      ],
+      "failsInTypeScript": [
+        "inserts a row above",
+        "inserts two rows in the middle",
+        "deletes row 2",
+        "deletes row 8",
+        "inserts a column before",
+        "deletes column B"
+      ]
+    },
+    {
+      "name": "a conditional format added",
+      "before": [],
+      "steps": [
+        [
+          {
+            "op": "setSheetMeta",
+            "sheet": "data",
+            "patch": {
+              "conditionalFormats": [
+                {
+                  "id": "format",
+                  "range": {
+                    "sheet": "data",
+                    "start": {
+                      "row": 4,
+                      "col": 1
+                    },
+                    "end": {
+                      "row": 8,
+                      "col": 2
+                    }
+                  },
+                  "when": {
+                    "kind": "formula",
+                    "source": "=$A5>50"
+                  },
+                  "style": {
+                    "bold": true
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      ],
+      "failsInTypeScript": [
+        "inserts a row above",
+        "inserts two rows in the middle",
+        "deletes row 2",
+        "deletes row 8",
+        "inserts a column before",
+        "deletes column B"
+      ]
+    },
+    {
+      "name": "a conditional format removed",
+      "before": [
+        {
+          "op": "setSheetMeta",
+          "sheet": "data",
+          "patch": {
+            "conditionalFormats": [
+              {
+                "id": "format",
+                "range": {
+                  "sheet": "data",
+                  "start": {
+                    "row": 4,
+                    "col": 1
+                  },
+                  "end": {
+                    "row": 8,
+                    "col": 2
+                  }
+                },
+                "when": {
+                  "kind": "formula",
+                  "source": "=$A5>50"
+                },
+                "style": {
+                  "bold": true
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "steps": [
+        [
+          {
+            "op": "setSheetMeta",
+            "sheet": "data",
+            "patch": {
+              "conditionalFormats": []
+            }
+          }
+        ]
+      ],
+      "failsInTypeScript": [
+        "inserts a row above",
+        "inserts two rows in the middle",
+        "deletes row 2",
+        "deletes row 8",
+        "inserts a column before",
+        "deletes column B"
+      ]
+    },
+    {
+      "name": "an AutoFilter added",
+      "before": [],
+      "steps": [
+        [
+          {
+            "op": "setSheetMeta",
+            "sheet": "data",
+            "patch": {
+              "autoFilter": {
+                "range": {
+                  "sheet": "data",
+                  "start": {
+                    "row": 4,
+                    "col": 1
+                  },
+                  "end": {
+                    "row": 8,
+                    "col": 2
+                  }
+                }
+              }
+            }
+          }
+        ]
+      ],
+      "failsInTypeScript": [
+        "inserts a row above",
+        "inserts two rows in the middle",
+        "deletes row 2",
+        "deletes row 8",
+        "inserts a column before",
+        "deletes column B"
+      ]
+    },
+    {
+      "name": "an AutoFilter removed",
+      "before": [
+        {
+          "op": "setSheetMeta",
+          "sheet": "data",
+          "patch": {
+            "autoFilter": {
+              "range": {
+                "sheet": "data",
+                "start": {
+                  "row": 4,
+                  "col": 1
+                },
+                "end": {
+                  "row": 8,
+                  "col": 2
+                }
+              }
+            }
+          }
+        }
+      ],
+      "steps": [
+        [
+          {
+            "op": "setSheetMeta",
+            "sheet": "data",
+            "patch": {
+              "autoFilter": null
+            }
+          }
+        ]
+      ],
+      "failsInTypeScript": [
+        "inserts a row above",
+        "inserts two rows in the middle",
+        "deletes row 2",
+        "deletes row 8",
+        "inserts a column before",
+        "deletes column B"
+      ]
+    },
+    {
+      "name": "frozen rows added",
+      "before": [
+        {
+          "op": "setSheetMeta",
+          "sheet": "data",
+          "patch": {
+            "frozenRows": 2
+          }
+        }
+      ],
+      "steps": [
+        [
+          {
+            "op": "setSheetMeta",
+            "sheet": "data",
+            "patch": {
+              "frozenRows": 6
+            }
+          }
+        ]
+      ],
+      "failsInTypeScript": [
+        "inserts a row above",
+        "inserts two rows in the middle",
+        "deletes row 2"
+      ]
+    },
+    {
+      "name": "frozen rows removed",
+      "before": [
+        {
+          "op": "setSheetMeta",
+          "sheet": "data",
+          "patch": {
+            "frozenRows": 6
+          }
+        }
+      ],
+      "steps": [
+        [
+          {
+            "op": "setSheetMeta",
+            "sheet": "data",
+            "patch": {
+              "frozenRows": 0
+            }
+          }
+        ]
+      ],
+      "failsInTypeScript": [
+        "inserts a row above",
+        "inserts two rows in the middle",
+        "deletes row 2"
+      ]
+    },
+    {
+      "name": "frozen columns added",
+      "before": [
+        {
+          "op": "setSheetMeta",
+          "sheet": "data",
+          "patch": {
+            "frozenCols": 1
+          }
+        }
+      ],
+      "steps": [
+        [
+          {
+            "op": "setSheetMeta",
+            "sheet": "data",
+            "patch": {
+              "frozenCols": 2
+            }
+          }
+        ]
+      ],
+      "failsInTypeScript": ["inserts a column before", "deletes column B"]
+    },
+    {
+      "name": "frozen columns removed",
+      "before": [
+        {
+          "op": "setSheetMeta",
+          "sheet": "data",
+          "patch": {
+            "frozenCols": 2
+          }
+        }
+      ],
+      "steps": [
+        [
+          {
+            "op": "setSheetMeta",
+            "sheet": "data",
+            "patch": {
+              "frozenCols": 0
+            }
+          }
+        ]
+      ],
+      "failsInTypeScript": ["inserts a column before", "deletes column B"]
+    },
+    {
+      "name": "a row group added",
+      "before": [],
+      "steps": [
+        [
+          {
+            "op": "setSheetMeta",
+            "sheet": "data",
+            "patch": {
+              "rowGroups": [
+                {
+                  "start": 4,
+                  "end": 8,
+                  "collapsed": false
+                }
+              ]
+            }
+          }
+        ]
+      ],
+      "failsInTypeScript": [
+        "inserts a row above",
+        "inserts two rows in the middle",
+        "deletes row 2",
+        "deletes row 8"
+      ]
+    },
+    {
+      "name": "a row group removed",
+      "before": [
+        {
+          "op": "setSheetMeta",
+          "sheet": "data",
+          "patch": {
+            "rowGroups": [
+              {
+                "start": 4,
+                "end": 8,
+                "collapsed": false
+              }
+            ]
+          }
+        }
+      ],
+      "steps": [
+        [
+          {
+            "op": "setSheetMeta",
+            "sheet": "data",
+            "patch": {
+              "rowGroups": []
+            }
+          }
+        ]
+      ],
+      "failsInTypeScript": [
+        "inserts a row above",
+        "inserts two rows in the middle",
+        "deletes row 2",
+        "deletes row 8"
+      ]
+    },
+    {
+      "name": "a chart added",
+      "before": [],
+      "steps": [
+        [
+          {
+            "op": "setChart",
+            "sheet": "data",
+            "chart": {
+              "id": "chart",
+              "kind": "column",
+              "anchor": {
+                "row": 5,
+                "col": 2,
+                "offsetX": 0,
+                "offsetY": 0,
+                "width": 100,
+                "height": 100
+              },
+              "series": [
+                {
+                  "values": {
+                    "sheet": "data",
+                    "start": {
+                      "row": 4,
+                      "col": 1
+                    },
+                    "end": {
+                      "row": 8,
+                      "col": 1
+                    }
+                  },
+                  "categories": {
+                    "sheet": "data",
+                    "start": {
+                      "row": 4,
+                      "col": 0
+                    },
+                    "end": {
+                      "row": 8,
+                      "col": 0
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      ],
+      "failsInTypeScript": [
+        "inserts a row above",
+        "inserts two rows in the middle",
+        "deletes row 2",
+        "deletes row 8",
+        "inserts a column before",
+        "deletes column B"
+      ]
+    },
+    {
+      "name": "a chart removed",
+      "before": [
+        {
+          "op": "setChart",
+          "sheet": "data",
+          "chart": {
+            "id": "chart",
+            "kind": "column",
+            "anchor": {
+              "row": 5,
+              "col": 2,
+              "offsetX": 0,
+              "offsetY": 0,
+              "width": 100,
+              "height": 100
+            },
+            "series": [
+              {
+                "values": {
+                  "sheet": "data",
+                  "start": {
+                    "row": 4,
+                    "col": 1
+                  },
+                  "end": {
+                    "row": 8,
+                    "col": 1
+                  }
+                },
+                "categories": {
+                  "sheet": "data",
+                  "start": {
+                    "row": 4,
+                    "col": 0
+                  },
+                  "end": {
+                    "row": 8,
+                    "col": 0
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "steps": [
+        [
+          {
+            "op": "removeChart",
+            "sheet": "data",
+            "id": "chart"
+          }
+        ]
+      ],
+      "failsInTypeScript": [
+        "inserts a row above",
+        "inserts two rows in the middle",
+        "deletes row 2",
+        "deletes row 8",
+        "inserts a column before",
+        "deletes column B"
+      ]
+    },
+    {
+      "name": "a chart on another sheet added",
+      "before": [],
+      "steps": [
+        [
+          {
+            "op": "setChart",
+            "sheet": "other",
+            "chart": {
+              "id": "chart",
+              "kind": "column",
+              "anchor": {
+                "row": 5,
+                "col": 2,
+                "offsetX": 0,
+                "offsetY": 0,
+                "width": 100,
+                "height": 100
+              },
+              "series": [
+                {
+                  "values": {
+                    "sheet": "data",
+                    "start": {
+                      "row": 4,
+                      "col": 1
+                    },
+                    "end": {
+                      "row": 8,
+                      "col": 1
+                    }
+                  },
+                  "categories": {
+                    "sheet": "data",
+                    "start": {
+                      "row": 4,
+                      "col": 0
+                    },
+                    "end": {
+                      "row": 8,
+                      "col": 0
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      ],
+      "failsInTypeScript": [
+        "inserts a row above",
+        "inserts two rows in the middle",
+        "deletes row 2",
+        "deletes row 8",
+        "inserts a column before",
+        "deletes column B"
+      ]
+    },
+    {
+      "name": "a chart on another sheet removed",
+      "before": [
+        {
+          "op": "setChart",
+          "sheet": "other",
+          "chart": {
+            "id": "chart",
+            "kind": "column",
+            "anchor": {
+              "row": 5,
+              "col": 2,
+              "offsetX": 0,
+              "offsetY": 0,
+              "width": 100,
+              "height": 100
+            },
+            "series": [
+              {
+                "values": {
+                  "sheet": "data",
+                  "start": {
+                    "row": 4,
+                    "col": 1
+                  },
+                  "end": {
+                    "row": 8,
+                    "col": 1
+                  }
+                },
+                "categories": {
+                  "sheet": "data",
+                  "start": {
+                    "row": 4,
+                    "col": 0
+                  },
+                  "end": {
+                    "row": 8,
+                    "col": 0
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "steps": [
+        [
+          {
+            "op": "removeChart",
+            "sheet": "other",
+            "id": "chart"
+          }
+        ]
+      ],
+      "failsInTypeScript": [
+        "inserts a row above",
+        "inserts two rows in the middle",
+        "deletes row 2",
+        "deletes row 8",
+        "inserts a column before",
+        "deletes column B"
+      ]
+    },
+    {
+      "name": "a chart moved",
+      "before": [
+        {
+          "op": "setChart",
+          "sheet": "data",
+          "chart": {
+            "id": "chart",
+            "kind": "column",
+            "anchor": {
+              "row": 5,
+              "col": 2,
+              "offsetX": 0,
+              "offsetY": 0,
+              "width": 100,
+              "height": 100
+            },
+            "series": [
+              {
+                "values": {
+                  "sheet": "data",
+                  "start": {
+                    "row": 4,
+                    "col": 1
+                  },
+                  "end": {
+                    "row": 8,
+                    "col": 1
+                  }
+                },
+                "categories": {
+                  "sheet": "data",
+                  "start": {
+                    "row": 4,
+                    "col": 0
+                  },
+                  "end": {
+                    "row": 8,
+                    "col": 0
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "steps": [
+        [
+          {
+            "op": "setChart",
+            "sheet": "data",
+            "chart": {
+              "id": "chart",
+              "kind": "column",
+              "anchor": {
+                "row": 6,
+                "col": 2,
+                "offsetX": 0,
+                "offsetY": 0,
+                "width": 100,
+                "height": 100
+              },
+              "series": [
+                {
+                  "values": {
+                    "sheet": "data",
+                    "start": {
+                      "row": 4,
+                      "col": 1
+                    },
+                    "end": {
+                      "row": 8,
+                      "col": 1
+                    }
+                  },
+                  "categories": {
+                    "sheet": "data",
+                    "start": {
+                      "row": 4,
+                      "col": 0
+                    },
+                    "end": {
+                      "row": 8,
+                      "col": 0
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      ],
+      "failsInTypeScript": [
+        "inserts a row above",
+        "inserts two rows in the middle",
+        "deletes row 2",
+        "deletes row 8",
+        "inserts a column before",
+        "deletes column B"
+      ]
+    },
+    {
+      "name": "a picture added",
+      "before": [
+        {
+          "op": "addMedia",
+          "media": {
+            "id": "sha256-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "type": "image/png",
+            "data": "iVBORw0KGgoAAAANSUhEUgAAAAQAAAACAAAAAAAAAAAA",
+            "width": 4,
+            "height": 2
+          }
+        }
+      ],
+      "steps": [
+        [
+          {
+            "op": "setPicture",
+            "sheet": "data",
+            "picture": {
+              "id": "picture",
+              "media": "sha256-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "anchor": {
+                "kind": "twoCell",
+                "from": {
+                  "row": 4,
+                  "col": 1,
+                  "offsetX": 0,
+                  "offsetY": 0
+                },
+                "to": {
+                  "row": 8,
+                  "col": 2,
+                  "offsetX": 0,
+                  "offsetY": 0
+                }
+              }
+            }
+          }
+        ]
+      ],
+      "failsInTypeScript": [
+        "inserts a row above",
+        "inserts two rows in the middle",
+        "deletes row 2",
+        "deletes row 8",
+        "inserts a column before",
+        "deletes column B"
+      ]
+    },
+    {
+      "name": "a picture removed",
+      "before": [
+        {
+          "op": "addMedia",
+          "media": {
+            "id": "sha256-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "type": "image/png",
+            "data": "iVBORw0KGgoAAAANSUhEUgAAAAQAAAACAAAAAAAAAAAA",
+            "width": 4,
+            "height": 2
+          }
+        },
+        {
+          "op": "setPicture",
+          "sheet": "data",
+          "picture": {
+            "id": "picture",
+            "media": "sha256-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "anchor": {
+              "kind": "twoCell",
+              "from": {
+                "row": 4,
+                "col": 1,
+                "offsetX": 0,
+                "offsetY": 0
+              },
+              "to": {
+                "row": 8,
+                "col": 2,
+                "offsetX": 0,
+                "offsetY": 0
+              }
+            }
+          }
+        }
+      ],
+      "steps": [
+        [
+          {
+            "op": "removePicture",
+            "sheet": "data",
+            "id": "picture"
+          }
+        ]
+      ],
+      "failsInTypeScript": [
+        "inserts a row above",
+        "inserts two rows in the middle",
+        "deletes row 2",
+        "deletes row 8",
+        "inserts a column before",
+        "deletes column B"
+      ]
+    },
+    {
+      "name": "a table added",
+      "before": [],
+      "steps": [
+        [
+          {
+            "op": "addTable",
+            "table": {
+              "id": "orders",
+              "name": "Orders",
+              "range": {
+                "sheet": "data",
+                "start": {
+                  "row": 4,
+                  "col": 1
+                },
+                "end": {
+                  "row": 8,
+                  "col": 2
+                }
+              },
+              "columns": [
+                {
+                  "id": "b",
+                  "name": "Region"
+                },
+                {
+                  "id": "c",
+                  "name": "Amount"
+                }
+              ],
+              "headerRow": true,
+              "totalsRow": false
+            }
+          }
+        ]
+      ],
+      "failsInTypeScript": ["deletes column B"]
+    },
+    {
+      "name": "a table removed",
+      "before": [
+        {
+          "op": "addTable",
+          "table": {
+            "id": "orders",
+            "name": "Orders",
+            "range": {
+              "sheet": "data",
+              "start": {
+                "row": 4,
+                "col": 1
+              },
+              "end": {
+                "row": 8,
+                "col": 2
+              }
+            },
+            "columns": [
+              {
+                "id": "b",
+                "name": "Region"
+              },
+              {
+                "id": "c",
+                "name": "Amount"
+              }
+            ],
+            "headerRow": true,
+            "totalsRow": false
+          }
+        }
+      ],
+      "steps": [
+        [
+          {
+            "op": "removeTable",
+            "sheet": "data",
+            "tableId": "orders"
+          }
+        ]
+      ],
+      "failsInTypeScript": ["deletes column B"]
+    },
+    {
+      "name": "a pivot added",
+      "before": [
+        {
+          "op": "addSheet",
+          "sheet": {
+            "id": "report",
+            "name": "Report",
+            "order": 2,
+            "rowCount": 20,
+            "columns": [
+              {
+                "key": "a",
+                "header": "a",
+                "width": 80,
+                "type": "general"
+              },
+              {
+                "key": "b",
+                "header": "b",
+                "width": 80,
+                "type": "general"
+              },
+              {
+                "key": "c",
+                "header": "c",
+                "width": 80,
+                "type": "general"
+              },
+              {
+                "key": "d",
+                "header": "d",
+                "width": 80,
+                "type": "general"
+              }
+            ],
+            "cells": []
+          }
+        }
+      ],
+      "steps": [
+        [
+          {
+            "op": "setPivot",
+            "sheet": "report",
+            "pivot": {
+              "id": "pivot",
+              "name": "Pivot",
+              "source": {
+                "range": {
+                  "sheet": "data",
+                  "start": {
+                    "row": 4,
+                    "col": 1
+                  },
+                  "end": {
+                    "row": 8,
+                    "col": 2
+                  }
+                }
+              },
+              "anchor": {
+                "row": 1,
+                "col": 0
+              },
+              "rows": [0],
+              "columns": [],
+              "values": [
+                {
+                  "field": 1,
+                  "aggregation": "SUM"
+                }
+              ]
+            }
+          }
+        ]
+      ]
+    },
+    {
+      "name": "a pivot removed",
+      "before": [
+        {
+          "op": "addSheet",
+          "sheet": {
+            "id": "report",
+            "name": "Report",
+            "order": 2,
+            "rowCount": 20,
+            "columns": [
+              {
+                "key": "a",
+                "header": "a",
+                "width": 80,
+                "type": "general"
+              },
+              {
+                "key": "b",
+                "header": "b",
+                "width": 80,
+                "type": "general"
+              },
+              {
+                "key": "c",
+                "header": "c",
+                "width": 80,
+                "type": "general"
+              },
+              {
+                "key": "d",
+                "header": "d",
+                "width": 80,
+                "type": "general"
+              }
+            ],
+            "cells": []
+          }
+        },
+        {
+          "op": "setPivot",
+          "sheet": "report",
+          "pivot": {
+            "id": "pivot",
+            "name": "Pivot",
+            "source": {
+              "range": {
+                "sheet": "data",
+                "start": {
+                  "row": 4,
+                  "col": 1
+                },
+                "end": {
+                  "row": 8,
+                  "col": 2
+                }
+              }
+            },
+            "anchor": {
+              "row": 1,
+              "col": 0
+            },
+            "rows": [0],
+            "columns": [],
+            "values": [
+              {
+                "field": 1,
+                "aggregation": "SUM"
+              }
+            ]
+          }
+        }
+      ],
+      "steps": [
+        [
+          {
+            "op": "removePivot",
+            "sheet": "report",
+            "id": "pivot"
+          }
+        ]
+      ]
+    },
+    {
+      "name": "a slicer added",
+      "before": [
+        {
+          "op": "addSheet",
+          "sheet": {
+            "id": "report",
+            "name": "Report",
+            "order": 2,
+            "rowCount": 20,
+            "columns": [
+              {
+                "key": "a",
+                "header": "a",
+                "width": 80,
+                "type": "general"
+              },
+              {
+                "key": "b",
+                "header": "b",
+                "width": 80,
+                "type": "general"
+              },
+              {
+                "key": "c",
+                "header": "c",
+                "width": 80,
+                "type": "general"
+              },
+              {
+                "key": "d",
+                "header": "d",
+                "width": 80,
+                "type": "general"
+              }
+            ],
+            "cells": []
+          }
+        },
+        {
+          "op": "setPivot",
+          "sheet": "report",
+          "pivot": {
+            "id": "pivot",
+            "name": "Pivot",
+            "source": {
+              "range": {
+                "sheet": "data",
+                "start": {
+                  "row": 4,
+                  "col": 1
+                },
+                "end": {
+                  "row": 8,
+                  "col": 2
+                }
+              }
+            },
+            "anchor": {
+              "row": 1,
+              "col": 0
+            },
+            "rows": [0],
+            "columns": [],
+            "values": [
+              {
+                "field": 1,
+                "aggregation": "SUM"
+              }
+            ]
+          }
+        }
+      ],
+      "steps": [
+        [
+          {
+            "op": "setSlicer",
+            "sheet": "data",
+            "slicer": {
+              "kind": "slicer",
+              "id": "slicer",
+              "name": "Region",
+              "anchor": {
+                "row": 5,
+                "col": 2,
+                "offsetX": 0,
+                "offsetY": 0,
+                "width": 100,
+                "height": 100
+              },
+              "pivots": ["pivot"],
+              "field": 0
+            }
+          }
+        ]
+      ],
+      "failsInTypeScript": [
+        "inserts a row above",
+        "inserts two rows in the middle",
+        "deletes row 2",
+        "inserts a column before",
+        "deletes column B"
+      ]
+    },
+    {
+      "name": "a slicer removed",
+      "before": [
+        {
+          "op": "addSheet",
+          "sheet": {
+            "id": "report",
+            "name": "Report",
+            "order": 2,
+            "rowCount": 20,
+            "columns": [
+              {
+                "key": "a",
+                "header": "a",
+                "width": 80,
+                "type": "general"
+              },
+              {
+                "key": "b",
+                "header": "b",
+                "width": 80,
+                "type": "general"
+              },
+              {
+                "key": "c",
+                "header": "c",
+                "width": 80,
+                "type": "general"
+              },
+              {
+                "key": "d",
+                "header": "d",
+                "width": 80,
+                "type": "general"
+              }
+            ],
+            "cells": []
+          }
+        },
+        {
+          "op": "setPivot",
+          "sheet": "report",
+          "pivot": {
+            "id": "pivot",
+            "name": "Pivot",
+            "source": {
+              "range": {
+                "sheet": "data",
+                "start": {
+                  "row": 4,
+                  "col": 1
+                },
+                "end": {
+                  "row": 8,
+                  "col": 2
+                }
+              }
+            },
+            "anchor": {
+              "row": 1,
+              "col": 0
+            },
+            "rows": [0],
+            "columns": [],
+            "values": [
+              {
+                "field": 1,
+                "aggregation": "SUM"
+              }
+            ]
+          }
+        },
+        {
+          "op": "setSlicer",
+          "sheet": "data",
+          "slicer": {
+            "kind": "slicer",
+            "id": "slicer",
+            "name": "Region",
+            "anchor": {
+              "row": 5,
+              "col": 2,
+              "offsetX": 0,
+              "offsetY": 0,
+              "width": 100,
+              "height": 100
+            },
+            "pivots": ["pivot"],
+            "field": 0
+          }
+        }
+      ],
+      "steps": [
+        [
+          {
+            "op": "removeSlicer",
+            "sheet": "data",
+            "id": "slicer"
+          }
+        ]
+      ],
+      "failsInTypeScript": [
+        "inserts a row above",
+        "inserts two rows in the middle",
+        "deletes row 2",
+        "inserts a column before",
+        "deletes column B"
+      ]
+    },
+    {
+      "name": "a dashboard chart added",
+      "before": [
+        {
+          "op": "addSheet",
+          "sheet": {
+            "id": "dash",
+            "name": "Dash",
+            "order": 2,
+            "kind": "dashboard",
+            "dashboard": {
+              "items": []
+            },
+            "rowCount": 0,
+            "columns": [],
+            "cells": []
+          }
+        }
+      ],
+      "steps": [
+        [
+          {
+            "op": "setChart",
+            "sheet": "dash",
+            "chart": {
+              "id": "chart",
+              "kind": "column",
+              "anchor": {
+                "row": 0,
+                "col": 0,
+                "offsetX": 0,
+                "offsetY": 0,
+                "width": 100,
+                "height": 100
+              },
+              "series": [
+                {
+                  "values": {
+                    "sheet": "data",
+                    "start": {
+                      "row": 4,
+                      "col": 1
+                    },
+                    "end": {
+                      "row": 8,
+                      "col": 1
+                    }
+                  },
+                  "categories": {
+                    "sheet": "data",
+                    "start": {
+                      "row": 4,
+                      "col": 0
+                    },
+                    "end": {
+                      "row": 8,
+                      "col": 0
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "op": "setDashboardItem",
+            "sheet": "dash",
+            "item": {
+              "id": "item",
+              "box": {
+                "x": 0,
+                "y": 0,
+                "w": 6,
+                "h": 6
+              },
+              "kind": "chart",
+              "chart": "chart"
+            }
+          }
+        ]
+      ],
+      "failsInTypeScript": [
+        "inserts a row above",
+        "inserts two rows in the middle",
+        "deletes row 2",
+        "deletes row 8",
+        "inserts a column before",
+        "deletes column B"
+      ]
+    },
+    {
+      "name": "a dashboard with a chart deleted",
+      "before": [
+        {
+          "op": "addSheet",
+          "sheet": {
+            "id": "dash",
+            "name": "Dash",
+            "order": 2,
+            "kind": "dashboard",
+            "dashboard": {
+              "items": []
+            },
+            "rowCount": 0,
+            "columns": [],
+            "cells": []
+          }
+        },
+        {
+          "op": "setChart",
+          "sheet": "dash",
+          "chart": {
+            "id": "chart",
+            "kind": "column",
+            "anchor": {
+              "row": 0,
+              "col": 0,
+              "offsetX": 0,
+              "offsetY": 0,
+              "width": 100,
+              "height": 100
+            },
+            "series": [
+              {
+                "values": {
+                  "sheet": "data",
+                  "start": {
+                    "row": 4,
+                    "col": 1
+                  },
+                  "end": {
+                    "row": 8,
+                    "col": 1
+                  }
+                },
+                "categories": {
+                  "sheet": "data",
+                  "start": {
+                    "row": 4,
+                    "col": 0
+                  },
+                  "end": {
+                    "row": 8,
+                    "col": 0
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "op": "setDashboardItem",
+          "sheet": "dash",
+          "item": {
+            "id": "item",
+            "box": {
+              "x": 0,
+              "y": 0,
+              "w": 6,
+              "h": 6
+            },
+            "kind": "chart",
+            "chart": "chart"
+          }
+        }
+      ],
+      "steps": [
+        [
+          {
+            "op": "removeSheet",
+            "sheet": "dash"
+          }
+        ]
+      ],
+      "failsInTypeScript": [
+        "inserts a row above",
+        "inserts two rows in the middle",
+        "deletes row 2",
+        "deletes row 8",
+        "inserts a column before",
+        "deletes column B",
+        "renames the other sheet"
+      ]
+    },
+    {
+      "name": "rows inserted",
+      "before": [],
+      "steps": [
+        [
+          {
+            "op": "addRows",
+            "sheet": "data",
+            "at": 4,
+            "count": 2
+          }
+        ]
+      ],
+      "peerWithout": {
+        "inserts two rows in the middle": {
+          "op": "addRows",
+          "sheet": "data",
+          "at": 4,
+          "count": 2
+        },
+        "deletes row 8": {
+          "op": "removeRows",
+          "sheet": "data",
+          "at": 5,
+          "count": 1
+        }
+      }
+    },
+    {
+      "name": "rows deleted",
+      "before": [],
+      "steps": [
+        [
+          {
+            "op": "removeRows",
+            "sheet": "data",
+            "at": 4,
+            "count": 2
+          }
+        ]
+      ],
+      "peerWithout": {
+        "inserts two rows in the middle": {
+          "op": "addRows",
+          "sheet": "data",
+          "at": 7,
+          "count": 2
+        },
+        "deletes row 8": {
+          "op": "removeRows",
+          "sheet": "data",
+          "at": 9,
+          "count": 1
+        }
+      }
+    },
+    {
+      "name": "rows moved down",
+      "before": [],
+      "steps": [
+        [
+          {
+            "op": "moveRows",
+            "sheet": "data",
+            "from": 3,
+            "count": 2,
+            "to": 8
+          }
+        ]
+      ],
+      "peerWithout": {
+        "inserts two rows in the middle": {
+          "op": "addRows",
+          "sheet": "data",
+          "at": 7,
+          "count": 2
+        },
+        "deletes row 8": {
+          "op": "removeRows",
+          "sheet": "data",
+          "at": 9,
+          "count": 1
+        }
+      },
+      "failsInTypeScript": [
+        "inserts a row above",
+        "inserts two rows in the middle",
+        "deletes row 2",
+        "deletes row 8"
+      ]
+    },
+    {
+      "name": "a value typed before rows moved down",
+      "before": [],
+      "steps": [
+        [
+          {
+            "op": "set",
+            "addr": {
+              "sheet": "data",
+              "row": 5,
+              "col": 1
+            },
+            "value": {
+              "kind": "literal",
+              "value": 999
+            }
+          }
+        ],
+        [
+          {
+            "op": "moveRows",
+            "sheet": "data",
+            "from": 3,
+            "count": 2,
+            "to": 8
+          }
+        ]
+      ],
+      "peerWithout": {
+        "inserts two rows in the middle": {
+          "op": "addRows",
+          "sheet": "data",
+          "at": 7,
+          "count": 2
+        },
+        "deletes row 8": {
+          "op": "removeRows",
+          "sheet": "data",
+          "at": 9,
+          "count": 1
+        }
+      },
+      "failsInTypeScript": [
+        "inserts a row above",
+        "inserts two rows in the middle",
+        "deletes row 2",
+        "deletes row 8"
+      ]
+    },
+    {
+      "name": "rows moved up",
+      "before": [],
+      "steps": [
+        [
+          {
+            "op": "moveRows",
+            "sheet": "data",
+            "from": 7,
+            "count": 3,
+            "to": 3
+          }
+        ]
+      ],
+      "peerWithout": {
+        "inserts two rows in the middle": {
+          "op": "addRows",
+          "sheet": "data",
+          "at": 9,
+          "count": 2
+        },
+        "deletes row 8": {
+          "op": "removeRows",
+          "sheet": "data",
+          "at": 4,
+          "count": 1
+        }
+      },
+      "failsInTypeScript": [
+        "inserts a row above",
+        "inserts two rows in the middle",
+        "deletes row 2",
+        "deletes row 8"
+      ]
+    },
+    {
+      "name": "a value typed before rows moved up",
+      "before": [],
+      "steps": [
+        [
+          {
+            "op": "set",
+            "addr": {
+              "sheet": "data",
+              "row": 5,
+              "col": 1
+            },
+            "value": {
+              "kind": "literal",
+              "value": 999
+            }
+          }
+        ],
+        [
+          {
+            "op": "moveRows",
+            "sheet": "data",
+            "from": 7,
+            "count": 3,
+            "to": 3
+          }
+        ]
+      ],
+      "peerWithout": {
+        "inserts two rows in the middle": {
+          "op": "addRows",
+          "sheet": "data",
+          "at": 9,
+          "count": 2
+        },
+        "deletes row 8": {
+          "op": "removeRows",
+          "sheet": "data",
+          "at": 4,
+          "count": 1
+        }
+      },
+      "failsInTypeScript": [
+        "inserts a row above",
+        "inserts two rows in the middle",
+        "deletes row 2",
+        "deletes row 8"
+      ]
+    },
+    {
+      "name": "a sort",
+      "before": [],
+      "steps": [
+        [
+          {
+            "op": "permuteRows",
+            "range": {
+              "sheet": "data",
+              "start": {
+                "row": 3,
+                "col": 0
+              },
+              "end": {
+                "row": 8,
+                "col": 3
+              }
+            },
+            "encoding": "u32le-base64-v1",
+            "order": "BQAAAAQAAAADAAAAAgAAAAEAAAAAAAAA"
+          }
+        ]
+      ],
+      "peerWithout": {
+        "deletes row 8": {
+          "op": "removeRows",
+          "sheet": "data",
+          "at": 4,
+          "count": 1
+        }
+      },
+      "failsInTypeScript": ["inserts two rows in the middle", "deletes row 8"]
+    },
+    {
+      "name": "a value typed before a sort",
+      "before": [],
+      "steps": [
+        [
+          {
+            "op": "set",
+            "addr": {
+              "sheet": "data",
+              "row": 5,
+              "col": 1
+            },
+            "value": {
+              "kind": "literal",
+              "value": 999
+            }
+          }
+        ],
+        [
+          {
+            "op": "permuteRows",
+            "range": {
+              "sheet": "data",
+              "start": {
+                "row": 3,
+                "col": 0
+              },
+              "end": {
+                "row": 8,
+                "col": 3
+              }
+            },
+            "encoding": "u32le-base64-v1",
+            "order": "BQAAAAQAAAADAAAAAgAAAAEAAAAAAAAA"
+          }
+        ]
+      ],
+      "peerWithout": {
+        "deletes row 8": {
+          "op": "removeRows",
+          "sheet": "data",
+          "at": 4,
+          "count": 1
+        }
+      },
+      "failsInTypeScript": ["inserts two rows in the middle", "deletes row 8"]
+    },
+    {
+      "name": "a column moved",
+      "before": [],
+      "steps": [
+        [
+          {
+            "op": "moveColumns",
+            "sheet": "data",
+            "from": 1,
+            "count": 1,
+            "to": 3
+          }
+        ]
+      ],
+      "peerWithout": {
+        "deletes column B": {
+          "op": "removeColumns",
+          "sheet": "data",
+          "at": 2,
+          "count": 1
+        }
+      },
+      "failsInTypeScript": ["inserts a column before", "deletes column B"]
+    },
+    {
+      "name": "a value typed before a column moved",
+      "before": [],
+      "steps": [
+        [
+          {
+            "op": "set",
+            "addr": {
+              "sheet": "data",
+              "row": 5,
+              "col": 1
+            },
+            "value": {
+              "kind": "literal",
+              "value": 999
+            }
+          }
+        ],
+        [
+          {
+            "op": "moveColumns",
+            "sheet": "data",
+            "from": 1,
+            "count": 1,
+            "to": 3
+          }
+        ]
+      ],
+      "peerWithout": {
+        "deletes column B": {
+          "op": "removeColumns",
+          "sheet": "data",
+          "at": 2,
+          "count": 1
+        }
+      },
+      "failsInTypeScript": ["inserts a column before", "deletes column B"]
+    },
+    {
+      "name": "cells moved",
+      "before": [],
+      "steps": [
+        [
+          {
+            "op": "moveCells",
+            "range": {
+              "sheet": "data",
+              "start": {
+                "row": 4,
+                "col": 1
+              },
+              "end": {
+                "row": 6,
+                "col": 1
+              }
+            },
+            "to": {
+              "sheet": "data",
+              "row": 9,
+              "col": 1
+            }
+          }
+        ]
+      ],
+      "failsInTypeScript": [
+        "inserts a row above",
+        "inserts two rows in the middle",
+        "deletes row 2",
+        "deletes row 8",
+        "inserts a column before",
+        "deletes column B"
+      ]
+    },
+    {
+      "name": "a value typed before cells moved",
+      "before": [],
+      "steps": [
+        [
+          {
+            "op": "set",
+            "addr": {
+              "sheet": "data",
+              "row": 5,
+              "col": 1
+            },
+            "value": {
+              "kind": "literal",
+              "value": 999
+            }
+          }
+        ],
+        [
+          {
+            "op": "moveCells",
+            "range": {
+              "sheet": "data",
+              "start": {
+                "row": 4,
+                "col": 1
+              },
+              "end": {
+                "row": 6,
+                "col": 1
+              }
+            },
+            "to": {
+              "sheet": "data",
+              "row": 9,
+              "col": 1
+            }
+          }
+        ]
+      ],
+      "failsInTypeScript": [
+        "inserts a row above",
+        "inserts two rows in the middle",
+        "deletes row 2",
+        "deletes row 8",
+        "inserts a column before",
+        "deletes column B"
+      ]
+    },
+    {
+      "name": "cells inserted",
+      "before": [],
+      "steps": [
+        [
+          {
+            "op": "moveCells",
+            "range": {
+              "sheet": "data",
+              "start": {
+                "row": 4,
+                "col": 1
+              },
+              "end": {
+                "row": 9,
+                "col": 1
+              }
+            },
+            "to": {
+              "sheet": "data",
+              "row": 6,
+              "col": 1
+            },
+            "shift": true
+          }
+        ]
+      ],
+      "failsInTypeScript": [
+        "inserts a row above",
+        "inserts two rows in the middle",
+        "deletes row 2",
+        "deletes row 8",
+        "inserts a column before",
+        "deletes column B"
+      ]
+    },
+    {
+      "name": "a value typed before cells inserted",
+      "before": [],
+      "steps": [
+        [
+          {
+            "op": "set",
+            "addr": {
+              "sheet": "data",
+              "row": 5,
+              "col": 1
+            },
+            "value": {
+              "kind": "literal",
+              "value": 999
+            }
+          }
+        ],
+        [
+          {
+            "op": "moveCells",
+            "range": {
+              "sheet": "data",
+              "start": {
+                "row": 4,
+                "col": 1
+              },
+              "end": {
+                "row": 9,
+                "col": 1
+              }
+            },
+            "to": {
+              "sheet": "data",
+              "row": 6,
+              "col": 1
+            },
+            "shift": true
+          }
+        ]
+      ],
+      "failsInTypeScript": [
+        "inserts a row above",
+        "inserts two rows in the middle",
+        "deletes row 2",
+        "deletes row 8",
+        "inserts a column before",
+        "deletes column B"
+      ]
+    }
+  ]
+}

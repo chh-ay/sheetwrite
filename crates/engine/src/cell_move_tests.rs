@@ -181,8 +181,10 @@ fn a_spill_moves_with_its_formula_and_a_move_that_does_not_fit_changes_nothing()
 #[test]
 fn formula_text_follows_a_block_moved_on_its_sheet() {
     // A1:B3 lands on D10:E12, as a conditional-format rule's formula reads it.
-    let moved =
-        |source: &str| crate::formula_rewrite::move_formula_cells(source, 0, 0, 3, 2, 9, 3, false);
+    let moved = |source: &str| {
+        let edit = [6, 0, 0, 3, 2, 9, 3];
+        crate::formula_rewrite::formula_after_edit(source, "Data", true, &edit)
+    };
     assert_eq!(moved("=A1>B1+$C$1"), "=D10>E10+$C$1");
     assert_eq!(moved("=SUM(A1:B3)"), "=SUM(D10:E12)");
     assert_eq!(moved("=D11*2"), "=#REF!*2");

@@ -29,6 +29,7 @@ use crate::permute::{MovedColumn, PERMUTE_PARTIAL_SPILL};
 use crate::sheet_handle::SheetHandle;
 use crate::store::{CellStore, RangeWriteAt, BLOCK_INVALID, BLOCK_OK, BLOCK_RESOURCE_LIMIT};
 use crate::types::{cell_key, CellRange, FormulaEntry, KIND_FORMULA};
+use sheetwrite_base::{Area, Axis, CellPos, Col, LineShift, Lines, PartShift, Row, Shift};
 
 /// One corner of a block: its sheet and its top-left cell.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -64,35 +65,56 @@ enum Fate {
     Lost,
 }
 
-impl CellMove {
-    /// A move of the block at `row`, `column` to `to_row`, `to_col` on the sheet
-    /// that a formula's unqualified references name; `shift` as in
-    /// [`CellMove::shift`].
-    pub(crate) const fn on_own_sheet(
-        (row, column): (u32, u32),
-        (rows, columns): (u32, u32),
-        (to_row, to_col): (u32, u32),
-        shift: bool,
-    ) -> Self {
-        Self {
-            from: BlockAt {
-                sheet: SheetHandle::from_raw(0),
-                row,
-                column,
-            },
-            to: BlockAt {
-                sheet: SheetHandle::from_raw(0),
-                row: to_row,
-                column: to_col,
-            },
-            rows,
-            columns,
-            from_quoted: false,
-            to_quoted: false,
-            shift,
-        }
-    }
+/// The area between two corners, each a row and a column; `None` past Excel's
+/// sheet.
+pub(crate) const fn area_between(first: (u32, u32), last: (u32, u32)) -> Option<Area> {
+    let (Some(top), Some(left), Some(bottom), Some(right)) = (
+        Row::new(first.0),
+        Col::new(first.1),
+        Row::new(last.0),
+        Col::new(last.1),
+    ) else {
+        return None;
+    };
+    Some(Area::new(
+        CellPos {
+            row: top,
+            col: left,
+        },
+        CellPos {
+            row: bottom,
+            col: right,
+        },
+    ))
+}
 
+/// `rows` by `columns` cells from (`row`, `column`); `None` for none and for
+/// cells past Excel's sheet.
+pub(crate) fn area_at((row, column): (u32, u32), (rows, columns): (u32, u32)) -> Option<Area> {
+    let last_row = Lines::new(Axis::Row, row, rows)?.last();
+    let last_column = Lines::new(Axis::Column, column, columns)?.last();
+    area_between((row, column), (last_row, last_column))
+}
+
+/// How references follow a block that Excel's Insert or Delete with Shift
+/// cells moves: as inserted or removed lines, but only beside the block.
+pub(crate) fn shifted_cells(source: Area, to: CellPos) -> Option<Shift> {
+    let from = source.first();
+    let (axis, start, landing) = if from.col == to.col {
+        (Axis::Row, from.row.index(), to.row.index())
+    } else {
+        (Axis::Column, from.col.index(), to.col.index())
+    };
+    let lines = Lines::new(axis, start.min(landing), start.abs_diff(landing))?;
+    let edit = if landing > start {
+        LineShift::Insert(lines)
+    } else {
+        LineShift::Remove(lines)
+    };
+    PartShift::new(edit, source.lines(axis.other())).map(Shift::Part)
+}
+
+impl CellMove {
     /// The move that puts the block back.
     pub(crate) const fn reversed(&self) -> Self {
         Self {
