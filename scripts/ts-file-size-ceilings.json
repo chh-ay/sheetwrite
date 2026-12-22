@@ -277,12 +277,12 @@
     },
     {
       "file": "packages/core/src/types/grid.ts",
-      "lines": 2286,
-      "reason": "history-step's shortened"
+      "lines": 2294,
+      "reason": "Insert Function: GridActions.insertFunction and its shortcut"
     },
     {
       "file": "packages/core/src/types/grid.ts",
-      "lines": 2300,
+      "lines": 2308,
       "reason": "DatePickerOptions: week numbers by ISO or by locale"
     }
   ]

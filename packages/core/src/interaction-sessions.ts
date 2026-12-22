@@ -184,6 +184,8 @@ export interface InteractionDependencies {
    * sheets, `sheet-commands.ts`.
    */
   keyCommand: (command: CellCommand | SheetKey) => void;
+  /** Run a built-in key that also works during an edit; false when `event` is none. */
+  editKey: (event: KeyboardEvent) => boolean;
   /** Hold a key pressed while lazily loaded UI's code loads; false when none loads. */
   holdKey: (e: KeyboardEvent) => boolean;
   /** Whether the host leaves AutoComplete on (`GridConfig.autoComplete`), read per edit. */
@@ -1193,7 +1195,8 @@ export class InteractionSessions {
       onCommit: (value, navigate) => this.finish_edit(data_addr, value, navigate),
       onCancel: () => this.end_editor(),
       onText: (value) => this.deps.editDraft.text(value),
-      onShortcut: (event) => this.run_custom_shortcut(event, true),
+      finishText: this.deps.editDraft.finish,
+      onShortcut: (event) => this.run_custom_shortcut(event, true) || this.deps.editKey(event),
       onPoint: (d_row, d_col, extend) => this.point_by(edit_cell, d_row, d_col, extend),
       complete: this.completion(edit_cell.row, edit_cell.col, initial !== undefined),
       onMode: () => this.report_cell_mode(),
@@ -1303,9 +1306,9 @@ export class InteractionSessions {
     return true;
   }
 
-  /** The caret in the cell editor's text; null while it is closed. */
-  get editCaret(): number | null {
-    return this.active_editor === this.editor ? this.editor.caret : null;
+  /** The cell editor while it is open; null for a custom editor. */
+  get openEditor(): EditController | null {
+    return this.active_editor === this.editor && this.editor.isEditing ? this.editor : null;
   }
 
   /**
@@ -2191,7 +2194,9 @@ export class InteractionSessions {
           break;
 
         case "editNote":
-          this.deps.grid.actions.editNote();
+        case "insertFunction":
+        case "createTable":
+          this.deps.grid.actions[action]();
           break;
 
         case "bold":
@@ -2229,10 +2234,6 @@ export class InteractionSessions {
 
         case "toggleFilter":
           this.deps.grid.actions.toggleAutoFilter();
-          break;
-
-        case "createTable":
-          this.deps.grid.actions.createTable();
           break;
 
         default:

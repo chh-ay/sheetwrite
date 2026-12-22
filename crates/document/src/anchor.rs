@@ -131,26 +131,30 @@ impl Span {
     fn after_shift(&self, shift: LineShift) -> Option<Self> {
         let axis = shift.axis();
         let ends = self.ends(axis);
+        let is_gone = matches!(shift, LineShift::Remove(removed) if lies_in(ends, removed));
 
-        let after = match shift {
-            LineShift::Insert(inserted) => with_inserted(ends, inserted),
-            LineShift::Remove(removed) if goes_with(ends, removed) => return None,
-            LineShift::Remove(removed) => ends.map(|end| closed(end, removed)),
-            LineShift::Move(moved) if holds_end(moved.from(), ends[1]) => {
-                ends.map(|end| translated(end, moved.from(), moved.landing()))
-            }
-            LineShift::Move(moved) => {
-                let without = ends.map(|end| closed(end, moved.from()));
-                with_inserted(without, moved.landing())
-            }
-        };
-
-        Some(self.with_ends(axis, after))
+        (!is_gone).then(|| self.with_ends(axis, after_shift(ends, shift)))
     }
 }
 
 /// Where an object starts and ends along one axis.
 type Ends = [Place; 2];
+
+/// An object goes along with moved lines only when all of it lies in them.
+/// Otherwise they are removed and inserted.
+fn after_shift(ends: Ends, shift: LineShift) -> Ends {
+    match shift {
+        LineShift::Insert(inserted) => with_inserted(ends, inserted),
+        LineShift::Remove(removed) => ends.map(|end| closed(end, removed)),
+        LineShift::Move(moved) if lies_in(ends, moved.from()) => {
+            ends.map(|end| translated(end, moved.from(), moved.landing()))
+        }
+        LineShift::Move(moved) => {
+            let without = ends.map(|end| closed(end, moved.from()));
+            with_inserted(without, moved.landing())
+        }
+    }
+}
 
 /// An object that ends at the edge where the lines are inserted stays.
 fn with_inserted([start, end]: Ends, inserted: Lines) -> Ends {
@@ -163,10 +167,10 @@ fn with_inserted([start, end]: Ends, inserted: Lines) -> Ends {
     ]
 }
 
-/// Whether the object goes when these lines are removed. One without a height
-/// on their edge stays.
-fn goes_with([start, end]: Ends, removed: Lines) -> bool {
-    let (first_edge, last_edge) = (start_of(removed), end_of(removed));
+/// Whether all of the object lies in these lines. One without a height on their
+/// edge doesn't.
+fn lies_in([start, end]: Ends, lines: Lines) -> bool {
+    let (first_edge, last_edge) = (start_of(lines), end_of(lines));
 
     start >= first_edge && end <= last_edge && end > first_edge && start < last_edge
 }
@@ -217,29 +221,33 @@ const fn translated((line, offset): Place, source: Lines, target: Lines) -> Plac
     }
 }
 
-impl AnchorAtCell {
-    fn after_shift(&self, shift: LineShift) -> Self {
-        let axis = shift.axis();
-        let place = self.corner.place(axis);
+/// A new sheet's row of 20 pixels and column of 64.
+const USUAL_ROW_HEIGHT: u64 = 190_500;
+const USUAL_COLUMN_WIDTH: u64 = 609_600;
 
-        let after = match shift {
-            LineShift::Insert(inserted) => opened(place, inserted, place.0 >= inserted.first()),
-            LineShift::Remove(removed) => closed(place, removed),
-            LineShift::Move(moved) if holds_start(moved.from(), place) => {
-                translated(place, moved.from(), moved.landing())
-            }
-            LineShift::Move(moved) => {
-                let without = closed(place, moved.from());
-                opened(
-                    without,
-                    moved.landing(),
-                    without.0 >= moved.landing().first(),
-                )
-            }
+impl AnchorAtCell {
+    /// The end is an estimate, as if all lines had their usual size: the document
+    /// doesn't know how high a row is that fits its text.
+    fn ends(&self, axis: Axis) -> Ends {
+        let start = self.corner.place(axis);
+        let (length, usual) = match axis {
+            Axis::Row => (self.size.height, USUAL_ROW_HEIGHT),
+            Axis::Column => (self.size.width, USUAL_COLUMN_WIDTH),
         };
 
+        let distance = start.1.get() + length.get();
+        let line = u64::from(start.0) + distance.div_euclid(usual);
+        let end = Emu::new(distance % usual).unwrap_or_default();
+
+        [start, (u32::try_from(line).unwrap_or(u32::MAX), end)]
+    }
+
+    fn after_shift(&self, shift: LineShift) -> Self {
+        let axis = shift.axis();
+        let [start, _] = after_shift(self.ends(axis), shift);
+
         Self {
-            corner: self.corner.clone().with_place(axis, after),
+            corner: self.corner.clone().with_place(axis, start),
             size: self.size.clone(),
         }
     }
@@ -268,14 +276,16 @@ impl Anchor {
         }
     }
 
-    /// Excel asks for the bottom right corner. That of an object with a size of
-    /// its own depends on the widths and heights, so until they are here its
-    /// top left corner decides.
+    /// Excel asks only for the bottom right corner.
     pub(crate) fn follows_cut(&self, source: &[Lines; 2]) -> bool {
-        source.iter().all(|&lines| match self {
-            Self::Span(span) => holds_end(lines, span.to.place(lines.axis())),
-            Self::Cell(cell) => holds_start(lines, cell.corner.place(lines.axis())),
-            Self::Fixed(_) => false,
+        source.iter().all(|&lines| {
+            let [_, end] = match self {
+                Self::Span(span) => span.ends(lines.axis()),
+                Self::Cell(cell) => cell.ends(lines.axis()),
+                Self::Fixed(_) => return false,
+            };
+
+            holds_end(lines, end)
         })
     }
 

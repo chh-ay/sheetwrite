@@ -179,7 +179,7 @@ Snapshots, history and collaboration keep only the formula text. A store loaded 
 
 ## In the ribbon and toolbar
 
-In a grid with custom functions, the ribbon's **Formulas** tab shows **Insert Function**, and the toolbar shows the same command. It lists the custom functions with their signature and description; a pick starts `=NAME(` in the focus cell. Formula autocomplete and the argument guide list custom functions with the built-in functions; see [Formula help](/docs/features/formulas/formula-help/). See [Toolbar and ribbon](/docs/features/grid/toolbar-and-ribbon/#ribbon).
+[Insert Function](/docs/features/grid/editing-and-clipboard/#insert-function) lists custom functions with the built-in ones, under **Custom** or the `category` in their metadata, and asks for their arguments. Formula autocomplete and the argument guide list custom functions with the built-in functions; see [Formula help](/docs/features/formulas/formula-help/). See [Toolbar and ribbon](/docs/features/grid/toolbar-and-ribbon/#ribbon).
 
 ## Function metadata
 
@@ -188,7 +188,8 @@ In a grid with custom functions, the ribbon's **Formulas** tab shows **Insert Fu
 | Field | Meaning |
 | --- | --- |
 | `name` | Upper-case function name. |
-| `description` | One sentence about the function. For a built-in function, it names the function family. |
+| `description` | One sentence about what the function returns. |
+| `category` | Optional. The category Insert Function lists the function in, such as `Financial`. |
 | `arguments` | `name`, `types`, `optional` and `repeating` for each argument. |
 | `returnKind` | The kind of result, for example `number` or `text`. |
 | `examples` | Optional example formulas. |

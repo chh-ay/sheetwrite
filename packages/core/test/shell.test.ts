@@ -14,6 +14,7 @@ import type { Grid, Selection, Workbook } from "../src/types.js";
 import {
   answerDialog,
   elementAdded,
+  eventually,
   makeColumnarData,
   makeWorkbook,
   mountHost,
@@ -693,9 +694,8 @@ describe("createSpreadsheetShell", () => {
     });
 
     expect(ready).toEqual([shell.grid]);
-    // The shell toolbar loads lazily: wait for its module, then for the mount callback.
-    await import("../src/shell/toolbar-factory.js");
-    for (let turn = 0; turn < 8; turn += 1) await Promise.resolve();
+    await eventually(() => host.querySelector('[role="toolbar"]'), "the toolbar's code loads");
+
     // One toolbar and one tab list: the grid's own built-ins are suppressed.
     expect(host.querySelectorAll('[role="toolbar"]')).toHaveLength(1);
     expect(host.querySelectorAll('[role="tablist"]')).toHaveLength(1);
