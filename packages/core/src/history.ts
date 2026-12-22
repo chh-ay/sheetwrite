@@ -541,6 +541,10 @@ export class UndoManager {
 
     if (entry.given_up) return given_up_step(entry);
 
+    // It counts for this undo only: a later one may be refused anew.
+    const { refusal } = entry;
+    delete entry.refusal;
+
     this.redo_stack.push(entry);
     return {
       action: entry.undo,
@@ -548,7 +552,7 @@ export class UndoManager {
       shortened: entry.shortened === true,
       othersWrote: entry.others_wrote,
       othersCells: entry.others_cells?.list(),
-      refusal: entry.refusal,
+      refusal,
     };
   }
 
@@ -673,7 +677,6 @@ export class UndoManager {
       shortened: entry.shortened === true,
       othersWrote: entry.others_wrote,
       othersCells: entry.others_cells?.list(),
-      refusal: entry.refusal,
     };
   }
 

@@ -255,6 +255,40 @@ test("an undo that the sheet refuses twice for the same reason is given up", () 
   expect(controller.canUndo).toBe(false);
 });
 
+test("undo is refused for a cell in the first of two rows that I inserted at once", () => {
+  const { me, peer, controller, cells, messages } = open_document();
+  me(clear(area(0, 0, 9, 3)));
+  const before = cells();
+  // My second insert puts the first one on row 9.
+  me(insert_rows(8, 1), insert_rows(2, 1));
+  peer(type(9, 1, "theirs"));
+  const state = cells();
+
+  controller.undo();
+  expect(cells()).toEqual(state);
+  expect(messages).toHaveLength(1);
+  expect(messages[0]).toContain("Data!B10 holds what someone else wrote");
+
+  peer(clear(area(9, 1, 9, 1)));
+  controller.undo();
+  expect(cells()).toEqual(before);
+});
+
+test("a refusal counts only until the undo has worked", () => {
+  const { me, peer, controller, value } = open_document();
+  me(insert_rows(3, 1));
+  peer(type(3, 1, "theirs"));
+  controller.undo();
+  peer(clear(area(3, 1, 3, 1)));
+  controller.undo();
+  controller.redo();
+
+  peer(type(3, 1, "theirs"));
+  controller.undo();
+  expect(value(3, 1)).toBe("theirs");
+  expect(controller.canUndo).toBe(true);
+});
+
 test("a refused undo works once the other person takes their merge away", () => {
   const { me, peer, controller, cells, messages } = open_document();
   const before = cells();
