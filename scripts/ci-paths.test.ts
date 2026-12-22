@@ -73,10 +73,100 @@ describe("the jobs a change needs", () => {
     expect(picked(["Cargo.lock"], { lock_reaches_wasm: true })).toEqual(everything);
   });
 
+  it("samples the browser tests for the engine, and runs all jobs for its exports", () => {
+    expect(picked(["crates/engine/src/lib.rs"])).toEqual([
+      "browser-sample",
+      "rust",
+      "size",
+      "unit",
+    ]);
+    expect(picked(["crates/wasm/src/lib.rs"])).toEqual(everything);
+  });
+
+  it("adds up the jobs of all paths", () => {
+    const both = picked(["crates/engine/src/lib.rs", "docs/src/router.tsx"]);
+
+    expect(both).toContain("rust");
+    expect(both).toContain("browser");
+    expect(both).toContain("sweep");
+    expect(both).not.toContain("consumers");
+  });
+
   it("runs the Rust tests for every file outside the crates that they compile in", async () => {
     const included = (await included_paths()).filter((path) => !path.startsWith("crates/"));
 
     expect(included).toContain("packages/xlsx/src/model/dax-functions.ts");
-    for (const path of included) expect([path, requiresRustTests([path])]).toEqual([path, true]);
+    for (const path of included)
+      expect([path, picked([path]).includes("rust")]).toEqual([path, true]);
+  });
+});
+
+describe("the outputs", () => {
+  it("builds what the picked jobs open", () => {
+    expect(jobOutputs(new Set(["rust"]))).toMatchObject({ artifacts: "false", docs: "false" });
+    expect(jobOutputs(new Set(["unit"]))).toMatchObject({ artifacts: "true", docs: "false" });
+    expect(jobOutputs(new Set(["sweep"]))).toMatchObject({ artifacts: "true", docs: "true" });
+  });
+
+  it("names one shard for the sample and every shard for the whole suite", () => {
+    expect(jobOutputs(new Set(["browser-sample"]))).toMatchObject({
+      browser: "true",
+      browser_shards: "[1]",
+      docs: "true",
+    });
+    expect(jobOutputs(new Set(["browser-sample", "browser"]))).toMatchObject({
+      browser_shards: "[1,2,3,4,5,6]",
+      browser_total: "6",
+    });
+  });
+});
+
+describe("what the WASM links", () => {
+  const crate = (folder: string, dependencies: CargoPackage["dependencies"]): CargoPackage => ({
+    name: `sheetwrite-${folder}`,
+    manifest_path: `/repo/crates/${folder}/Cargo.toml`,
+    dependencies,
+  });
+  const on = (folder: string, kind: string | null = null) => ({
+    name: `sheetwrite-${folder}`,
+    kind,
+  });
+
+  it("follows normal and build dependencies, not those of tests", () => {
+    const { linked, crates } = linkedCrates([
+      crate("wasm", [on("engine"), on("tables", "build"), { name: "serde", kind: null }]),
+      crate("engine", [on("base"), on("xlsx", "dev")]),
+      crate("base", []),
+      crate("tables", []),
+      crate("xlsx", [on("base")]),
+    ]);
+
+    expect([...linked].sort()).toEqual(["base", "engine", "tables", "wasm"]);
+    expect(crates.has("xlsx")).toBeTrue();
+  });
+
+  it("sees a changed package in Cargo.lock only where the WASM reaches it", () => {
+    const lock = (serde: string, zip: string) => `
+[[package]]
+name = "sheetwrite-wasm"
+version = "0.0.0"
+dependencies = ["serde"]
+
+[[package]]
+name = "sheetwrite-xlsx"
+version = "0.0.0"
+dependencies = ["zip"]
+
+[[package]]
+name = "serde"
+version = "${serde}"
+
+[[package]]
+name = "zip"
+version = "${zip}"
+`;
+
+    expect(lockedForWasm(lock("1.0.0", "2.0.0"))).toBe(lockedForWasm(lock("1.0.0", "3.0.0")));
+    expect(lockedForWasm(lock("1.0.0", "2.0.0"))).not.toBe(lockedForWasm(lock("1.0.1", "2.0.0")));
   });
 });
