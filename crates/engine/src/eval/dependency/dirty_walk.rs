@@ -49,7 +49,7 @@ pub(crate) fn always_calculated_formulas(
                 .map(move |cell| AbsCellKey::from_local(sheet, cell))
         })
         .collect();
-    let components = circular_components(sheets, slots, index, &formulas);
+    let components = circular_components(sheets, slots, index, &formulas, &ChosenReads::default());
     let mut seeds: Vec<AbsCellKey> = Vec::new();
     for (sheet, data) in SheetHandle::enumerate(sheets.iter()) {
         if data.formulas.has_volatile() {

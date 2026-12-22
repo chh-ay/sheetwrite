@@ -28,6 +28,7 @@ const LOOKUP_MATCH_MODE = choices([
   ["-1", "Exact match or next smaller item"],
   ["1", "Exact match or next larger item"],
   ["2", "Wildcard character match"],
+  ["3", "Regex match"],
 ]);
 const LOOKUP_SEARCH_MODE = choices([
   ["1", "Search first-to-last"],

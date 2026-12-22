@@ -1,4 +1,5 @@
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
+use std::ops::Range;
 
 use miniz_oxide::deflate::core::{compress, CompressorOxide, TDEFLFlush, TDEFLStatus};
 use miniz_oxide::deflate::CompressionLevel;
@@ -14,6 +15,8 @@ use crate::error::{Result, ZipFault};
 use crate::part_name::compare_part_names;
 
 const COMPRESSED_BYTES: usize = 64 * 1024;
+/// Where a record of the directory says at which byte the entry's local header starts.
+const RECORD_LOCAL_OFFSET: Range<usize> = 42..46;
 /// ZIP 2.0, the first version with deflate.
 const VERSION: u16 = 20;
 /// 1980-01-01 00:00, the earliest a ZIP file can say, so equal workbooks give equal bytes.
@@ -24,18 +27,28 @@ const MODIFIED: u32 = 0x0021_0000;
 pub(crate) struct ArchiveWriter<W> {
     output: W,
     offset: u64,
-    written: Vec<Written>,
+    written: Vec<WrittenEntry>,
     compressor: Box<CompressorOxide>,
     compressed: Vec<u8>,
     tables: ChecksumTables,
 }
 
-struct Written {
-    name: String,
-    checksum: u32,
-    compressed_bytes: u32,
-    inflated_bytes: u32,
-    local_offset: u32,
+struct WrittenEntry {
+    /// `None` for a folder of a copied archive.
+    name: Option<String>,
+    /// What the archive's directory says about it.
+    record: Vec<u8>,
+}
+
+/// An entry of another archive, to be copied byte for byte.
+pub(crate) struct CopiedEntry<'a, R> {
+    pub(crate) name: Option<String>,
+    pub(crate) record: &'a [u8],
+    /// Its local header, its data and what follows them.
+    pub(crate) bytes: R,
+    pub(crate) byte_count: u64,
+    /// Where in `bytes` the local header starts.
+    pub(crate) header_offset: u64,
 }
 
 /// An archive with an open entry; [`Self::finish`] gives the archive back.
@@ -65,7 +78,10 @@ impl<W: Write> ArchiveWriter<W> {
 
     /// Starts an entry under `name` as it stands in the archive: a part's name percent-encoded.
     pub(crate) fn start(mut self, name: String) -> Result<EntryWriter<W>> {
-        let repeated = |entry: &Written| compare_part_names(&entry.name, &name).is_eq();
+        let repeated = |entry: &WrittenEntry| {
+            let written_name = entry.name.as_ref();
+            written_name.is_some_and(|written| compare_part_names(written, &name).is_eq())
+        };
         if self.written.iter().any(repeated) {
             return Err(ZipFault::Name.into());
         }
@@ -91,24 +107,33 @@ impl<W: Write> ArchiveWriter<W> {
         })
     }
 
+    /// Copies an entry. Only its place in the archive changes.
+    pub(crate) fn copy(&mut self, entry: CopiedEntry<'_, impl Read>) -> Result<()> {
+        let local_offset = zip_size(self.offset + entry.header_offset)?;
+        let mut record = entry.record.to_vec();
+        if let Some(field) = record.get_mut(RECORD_LOCAL_OFFSET) {
+            field.copy_from_slice(&local_offset.to_le_bytes());
+        }
+
+        let mut bytes = entry.bytes.take(entry.byte_count);
+        let copied = io::copy(&mut bytes, &mut self.output)?;
+        if copied != entry.byte_count {
+            return Err(ZipFault::Truncated.into());
+        }
+
+        self.offset += copied;
+        self.written.push(WrittenEntry {
+            name: entry.name,
+            record,
+        });
+        Ok(())
+    }
+
     pub(crate) fn finish(mut self) -> Result<W> {
         let directory_offset = zip_size(self.offset)?;
         let mut directory = Vec::new();
-
         for entry in &self.written {
-            directory.extend_from_slice(&DIRECTORY_SIGNATURE.to_le_bytes());
-            directory.extend_from_slice(&VERSION.to_le_bytes());
-            push_shared_fields(
-                &mut directory,
-                entry.checksum,
-                entry.compressed_bytes,
-                entry.inflated_bytes,
-            );
-            push_name_length(&mut directory, &entry.name)?;
-            // No extra field, comment, second disk or file attributes.
-            directory.extend_from_slice(&[0; 12]);
-            directory.extend_from_slice(&entry.local_offset.to_le_bytes());
-            directory.extend_from_slice(entry.name.as_bytes());
+            directory.extend_from_slice(&entry.record);
         }
 
         let directory_bytes = zip_size(u64_from_usize(directory.len()))?;
@@ -168,24 +193,32 @@ impl<W: Write> EntryWriter<W> {
 
     pub(crate) fn finish(mut self) -> Result<ArchiveWriter<W>> {
         self.archive.deflate(&[], TDEFLFlush::Finish)?;
-        let entry = Written {
-            name: self.name,
-            checksum: self.checksum.value(),
-            compressed_bytes: zip_size(self.archive.offset - self.data_offset)?,
-            inflated_bytes: zip_size(self.inflated_bytes)?,
-            local_offset: self.local_offset,
-        };
+        let checksum = self.checksum.value();
+        let compressed_bytes = zip_size(self.archive.offset - self.data_offset)?;
+        let inflated_bytes = zip_size(self.inflated_bytes)?;
 
         let descriptor = [
             DESCRIPTOR_SIGNATURE,
-            entry.checksum,
-            entry.compressed_bytes,
-            entry.inflated_bytes,
+            checksum,
+            compressed_bytes,
+            inflated_bytes,
         ];
-
         self.archive
             .emit(descriptor.map(u32::to_le_bytes).as_flattened())?;
-        self.archive.written.push(entry);
+
+        let mut record = DIRECTORY_SIGNATURE.to_le_bytes().to_vec();
+        record.extend_from_slice(&VERSION.to_le_bytes());
+        push_shared_fields(&mut record, checksum, compressed_bytes, inflated_bytes);
+        push_name_length(&mut record, &self.name)?;
+        // No extra field, comment, second disk or file attributes.
+        record.extend_from_slice(&[0; 12]);
+        record.extend_from_slice(&self.local_offset.to_le_bytes());
+        record.extend_from_slice(self.name.as_bytes());
+
+        self.archive.written.push(WrittenEntry {
+            name: Some(self.name),
+            record,
+        });
         Ok(self.archive)
     }
 }

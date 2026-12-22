@@ -1,0 +1,446 @@
+//! Runs the built program with lists of edits and checks its output and the files it writes.
+
+// Clippy lets only test code unwrap, and it knows that code by this attribute.
+#[cfg(test)]
+#[path = "commands/support.rs"]
+mod support;
+
+#[cfg(test)]
+#[path = "edits/files.rs"]
+mod files;
+
+use std::fs;
+use std::path::PathBuf;
+
+use serde_json::{json, Value};
+
+use crate::files::{new_path, sheet_xml, write_edits};
+use crate::support::{one_sheet, run, run_for_json, write_workbook, Written};
+
+const ROWS: &str = "<row r=\"1\"><c r=\"A1\"><v>1</v></c><c r=\"B1\"><f>A1+1</f><v>2</v></c></row>\
+                    <row r=\"2\"><c r=\"A2\"><v>2</v></c><c r=\"B2\"><f>B1*A2</f><v>4</v></c></row>";
+
+#[test]
+fn edits_show_every_changed_cell_and_save_only_when_asked() {
+    let book = one_sheet("edit-preview.xlsx", ROWS);
+    let original = fs::read(&book).unwrap();
+    let edits = write_edits(
+        "edit-preview.json",
+        &json!([
+            {"action": "writeCells", "target": "data!A1", "values": 5},
+            {"action": "writeCells", "target": "Data!C1:C2", "values": "=B1&\"<\""},
+            {"action": "clearCells", "target": "Data!A2"},
+        ]),
+    );
+    let expected = |saved_to: Value| {
+        json!({
+            "savedTo": saved_to, "status": "changed", "problems": [],
+            "writtenCount": 4, "omittedWrittenCount": 0,
+            "written": [
+                {"cell": "Data!A1", "before": 1, "after": 5},
+                {"cell": "Data!C1", "before": null, "after": "=B1&\"<\""},
+                {"cell": "Data!A2", "before": 2, "after": null},
+                {"cell": "Data!C2", "before": null, "after": "=B2&\"<\""},
+            ],
+            "results": {
+                "now": "2026-01-01T00:00:00", "seed": 0, "formulaCount": 4, "changedCount": 4,
+                "changesByItselfCount": 0, "circularCount": 0, "omittedCount": 0,
+                "changes": [
+                    {"cell": "Data!B1", "formula": "=A1+1", "saved": 2, "calculated": 6},
+                    {"cell": "Data!C1", "formula": "=B1&\"<\"", "saved": null, "calculated": "6<"},
+                    {"cell": "Data!B2", "formula": "=B1*A2", "saved": 4, "calculated": 0},
+                    {"cell": "Data!C2", "formula": "=B2&\"<\"", "saved": null, "calculated": "0<"},
+                ],
+            },
+        })
+    };
+
+    let command = [
+        "edit",
+        &book,
+        "--edits",
+        &edits,
+        "--now",
+        "2026-01-01T00:00",
+    ];
+    assert_eq!(run_for_json(&command), (0, expected(Value::Null)));
+
+    let output = new_path("edit-saved.xlsx");
+    let save = [&command[..], &["--output", &output]].concat();
+    assert_eq!(run_for_json(&save), (0, expected(json!(output))));
+    assert!(sheet_xml(&output).ends_with(
+        "<sheetData><row r=\"1\"><c r=\"A1\"><v>5</v></c><c r=\"B1\"><f>A1+1</f><v>6</v></c>\
+         <c r=\"C1\" t=\"str\"><f>B1&amp;&quot;&lt;&quot;</f><v>6&lt;</v></c></row>\
+         <row r=\"2\"><c r=\"B2\"><f>B1*A2</f><v>0</v></c>\
+         <c r=\"C2\" t=\"str\"><f>B2&amp;&quot;&lt;&quot;</f><v>0&lt;</v></c></row></sheetData></worksheet>"
+    ));
+    assert_eq!(
+        fs::read(&book).unwrap(),
+        original,
+        "the workbook itself stays"
+    );
+
+    let again = run(&save);
+    assert_eq!(again.exit_code, 4);
+    assert!(
+        again.messages.contains("exists already"),
+        "{}",
+        again.messages
+    );
+}
+
+#[test]
+fn recalc_and_edit_can_save_in_place() {
+    let stale = ROWS.replace("<v>4</v>", "<v>99</v>");
+    let book = one_sheet("in-place.xlsx", &stale);
+
+    assert_eq!(run(&["recalc", &book, "--in-place"]).exit_code, 0);
+    assert!(sheet_xml(&book).contains("<f>B1*A2</f><v>4</v>"));
+
+    let edits = write_edits(
+        "in-place.json",
+        &json!([{"action": "writeCells", "target": "Data!A2", "values": 10}]),
+    );
+    assert_eq!(
+        run(&["edit", &book, "--edits", &edits, "--in-place"]).exit_code,
+        0
+    );
+    assert!(sheet_xml(&book).contains("<f>B1*A2</f><v>20</v>"));
+
+    let bytes = fs::read(&book).unwrap();
+    let ran = run(&["edit", &book, "--edits", &edits, "--in-place"]);
+    assert_eq!(ran.exit_code, 0);
+    assert!(ran.output.contains("Nothing to save"), "{}", ran.output);
+    assert_eq!(fs::read(&book).unwrap(), bytes);
+}
+
+/// Each refusal leaves no new file.
+#[test]
+fn what_cannot_be_done_is_refused_with_its_reason() {
+    let array = "<row r=\"1\"><c r=\"A1\"><f t=\"array\" ref=\"A1:A2\">{1;2}</f><v>1</v></c></row>\
+                 <row r=\"2\"><c r=\"A2\"><v>2</v></c></row>";
+    let write = |target: &str, values: Value| json!([{"action": "writeCells", "target": target, "values": values}]);
+
+    for (name, rows, edits, exit_code, code) in [
+        (
+            "array",
+            array,
+            write("Data!A2", json!(5)),
+            4,
+            "splits-spill",
+        ),
+        (
+            "sheet",
+            ROWS,
+            write("Other!A2", json!(5)),
+            4,
+            "sheet-not-found",
+        ),
+        (
+            "syntax",
+            ROWS,
+            write("Data!A2", json!("=SUM(")),
+            4,
+            "formula-syntax",
+        ),
+        (
+            "dynamic",
+            ROWS,
+            write("Data!D1", json!("=SEQUENCE(3)")),
+            4,
+            "edit-not-supported",
+        ),
+        (
+            "unknown",
+            ROWS,
+            json!([{"action": "paint"}]),
+            2,
+            "unknown-edit",
+        ),
+        (
+            "macro",
+            ROWS,
+            write("Data!D1", json!("=MYMACRO(1)")),
+            4,
+            "unknown-name",
+        ),
+    ] {
+        let book = one_sheet(&format!("refused-{name}.xlsx"), rows);
+        let list = write_edits(&format!("refused-{name}.json"), &edits);
+        let output = new_path(&format!("refused-{name}-saved.xlsx"));
+
+        let (exit, report) = run_for_json(&["edit", &book, "--edits", &list, "--output", &output]);
+
+        assert_eq!(
+            (exit, &report["problems"][0]["code"]),
+            (exit_code, &json!(code)),
+            "{name}"
+        );
+        assert!(!PathBuf::from(&output).exists(), "{name}");
+    }
+}
+
+#[test]
+fn a_protected_sheet_is_changed_only_when_asked() {
+    let book = write_workbook(&Written {
+        file_name: "protected.xlsx",
+        after_sheets: "",
+        sheets: &[(
+            "Data",
+            &format!("<sheetData>{ROWS}</sheetData><sheetProtection sheet=\"1\"/>"),
+        )],
+        table: None,
+    });
+    let edits = write_edits(
+        "protected.json",
+        &json!([{"action": "writeCells", "target": "Data!A1", "values": 5}]),
+    );
+    let command = ["edit", book.to_str().unwrap(), "--edits", &edits];
+
+    let (exit_code, report) = run_for_json(&command);
+    assert_eq!(
+        (exit_code, &report["problems"][0]["code"]),
+        (4, &json!("protected"))
+    );
+
+    let asked = [&command[..], &["--ignore-protection"]].concat();
+    assert_eq!(run(&asked).exit_code, 0);
+}
+
+#[test]
+fn the_column_names_of_a_table_stay() {
+    let book = write_workbook(&Written {
+        file_name: "table-header.xlsx",
+        after_sheets: "",
+        sheets: &[(
+            "Data",
+            "<sheetData><row r=\"1\"><c r=\"B1\" t=\"str\"><v>Price</v></c></row></sheetData>",
+        )],
+        table: Some(
+            "ref=\"B1:B2\"><tableColumns count=\"1\"><tableColumn id=\"1\" name=\"Price\"/>\
+             </tableColumns>",
+        ),
+    });
+
+    for (target, exit_code) in [("Data!B1", 4), ("Data!B2", 0), ("Data!C1", 0)] {
+        let edits = write_edits(
+            "table-header.json",
+            &json!([{"action": "writeCells", "target": target, "values": "New"}]),
+        );
+        let ran = run(&["edit", book.to_str().unwrap(), "--edits", &edits]);
+        assert_eq!(ran.exit_code, exit_code, "{target}: {}", ran.messages);
+    }
+}
+
+/// Excel shows only the part of the result that fits the area.
+#[test]
+fn recalc_refuses_an_old_array_formula_whose_result_has_another_size() {
+    for (name, formula, area, exit_code) in [
+        ("fits", "{1;2}", "C1:C2", 0),
+        ("one-cell", "{1;2}", "C1", 4),
+        ("too-small", "{1;2;3}", "C1:C2", 4),
+        ("one-value", "SUM({1;2})", "C1", 0),
+    ] {
+        let book = one_sheet(
+            &format!("old-array-{name}.xlsx"),
+            &format!(
+                "<row r=\"1\"><c r=\"C1\"><f t=\"array\" ref=\"{area}\">{formula}</f><v>1</v></c></row>"
+            ),
+        );
+
+        assert_eq!(run(&["recalc", &book]).exit_code, exit_code, "{name}");
+    }
+}
+
+#[test]
+fn a_new_file_keeps_the_ending_of_the_workbook() {
+    let book = one_sheet("ending.xlsx", ROWS);
+
+    let in_capitals = new_path("ending-in-capitals.XLSX");
+    assert_eq!(
+        run(&["recalc", &book, "--output", &in_capitals]).exit_code,
+        0
+    );
+
+    let ran = run(&["recalc", &book, "--output", &new_path("ending.xlsm")]);
+
+    assert_eq!(ran.exit_code, 2);
+    assert!(
+        ran.messages.contains("needs the ending .xlsx"),
+        "{}",
+        ran.messages
+    );
+}
+
+/// A wrong result in the file, such as 99 for `1+1`, stands for one where the engine differs from
+/// Excel: an edit of another cell must not replace it.
+#[test]
+fn an_edit_writes_only_the_results_that_it_changes() {
+    let rows = "<row r=\"1\"><c r=\"A1\"><v>1</v></c><c r=\"B1\"><f>A1*2</f><v>2</v></c>\
+                <c r=\"C1\"><f>1+1</f><v>99</v></c>\
+                <c r=\"D1\"><f t=\"array\" ref=\"D1:D2\">{1;2}</f><v>7</v></c>\
+                <c r=\"E1\"><f>A1+C1</f><v>100</v></c></row>\
+                <row r=\"2\"><c r=\"C2\"><f>C1*A2</f><v>98</v></c><c r=\"D2\"><v>8</v></c></row>";
+    let book = one_sheet("unreached.xlsx", rows);
+    let edits = write_edits(
+        "unreached.json",
+        &json!([{"action": "writeCells", "target": "Data!A1", "values": 5}]),
+    );
+    let output = new_path("unreached-saved.xlsx");
+
+    let (exit_code, report) =
+        run_for_json(&["edit", &book, "--edits", &edits, "--output", &output]);
+
+    assert_eq!(
+        (exit_code, &report["results"]["changedCount"]),
+        (0, &json!(2))
+    );
+    let saved = rows
+        .replace(
+            "<v>1</v></c><c r=\"B1\"><f>A1*2</f><v>2</v>",
+            "<v>5</v></c><c r=\"B1\"><f>A1*2</f><v>10</v>",
+        )
+        .replace("<v>100</v>", "<v>7</v>");
+    let xml = sheet_xml(&output);
+    assert!(xml.contains(&saved), "{xml}");
+}
+
+/// Before the edit, `SUMM` can't be calculated here.
+#[test]
+fn a_corrected_formula_reaches_the_cells_that_read_it() {
+    let rows = "<row r=\"1\"><c r=\"A1\" t=\"e\"><f>SUMM(1,2)</f><v>#NAME?</v></c>\
+                <c r=\"B1\" t=\"e\"><f>A1+1</f><v>#NAME?</v></c>\
+                <c r=\"C1\"><f>1+1</f><v>99</v></c></row>";
+    let book = one_sheet("corrected.xlsx", rows);
+    let edits = write_edits(
+        "corrected.json",
+        &json!([{"action": "writeCells", "target": "Data!A1", "values": "=SUM(1,2)"}]),
+    );
+    let output = new_path("corrected-saved.xlsx");
+
+    let ran = run(&["edit", &book, "--edits", &edits, "--output", &output]);
+
+    assert_eq!(ran.exit_code, 0, "{}", ran.messages);
+    let xml = sheet_xml(&output);
+    assert!(
+        xml.contains(
+            "<c r=\"A1\"><f>SUM(1,2)</f><v>3</v></c><c r=\"B1\"><f>A1+1</f><v>4</v></c>\
+             <c r=\"C1\"><f>1+1</f><v>99</v></c>"
+        ),
+        "{xml}"
+    );
+}
+
+/// An edit would go in beside the old cell, which this and other programs then read.
+#[test]
+fn a_row_with_cells_out_of_order_or_twice_is_refused() {
+    for (name, cells) in [
+        ("order", "<c r=\"B1\"><v>2</v></c><c r=\"A1\"><v>1</v></c>"),
+        ("twice", "<c r=\"A1\"><v>1</v></c><c r=\"A1\"><v>2</v></c>"),
+    ] {
+        let book = one_sheet(
+            &format!("cells-{name}.xlsx"),
+            &format!("<row r=\"1\">{cells}</row>"),
+        );
+        let edits = write_edits(
+            &format!("cells-{name}.json"),
+            &json!([{"action": "writeCells", "target": "Data!A1", "values": 9}]),
+        );
+        let output = new_path(&format!("cells-{name}-saved.xlsx"));
+
+        let ran = run(&["edit", &book, "--edits", &edits, "--output", &output]);
+
+        assert_eq!(ran.exit_code, 4, "{name}");
+        assert!(ran.messages.contains("not in order"), "{}", ran.messages);
+        assert!(!PathBuf::from(&output).exists(), "{name}");
+    }
+}
+
+#[test]
+fn a_read_only_file_is_not_replaced() {
+    let book = one_sheet("read-only.xlsx", &ROWS.replace("<v>4</v>", "<v>99</v>"));
+    let original = fs::read(&book).unwrap();
+    let mut permissions = fs::metadata(&book).unwrap().permissions();
+    permissions.set_readonly(true);
+    fs::set_permissions(&book, permissions).unwrap();
+
+    let ran = run(&["recalc", &book, "--in-place"]);
+
+    assert_eq!(ran.exit_code, 4);
+    assert!(ran.messages.contains("read-only"), "{}", ran.messages);
+    assert_eq!(fs::read(&book).unwrap(), original);
+    fs::remove_file(&book).unwrap();
+}
+
+/// The file's 100 stands for a result of Excel where the engine gets another one. A new result built
+/// on the engine's own is saved, but not in silence.
+#[test]
+fn a_new_result_is_doubtful_where_the_old_one_already_differed() {
+    let rows = "<row r=\"1\"><c r=\"A1\"><v>1</v></c><c r=\"B1\"><f>1+1</f><v>99</v></c>\
+                <c r=\"C1\"><f>A1+B1</f><v>100</v></c><c r=\"D1\"><f>A1*2</f><v>2</v></c>\
+                <c r=\"E1\"><f>F1+A1</f><v>0</v></c><c r=\"F1\"><f>E1</f><v>0</v></c></row>";
+    let book = one_sheet("doubtful.xlsx", rows);
+    let edits = write_edits(
+        "doubtful.json",
+        &json!([{"action": "writeCells", "target": "Data!A1", "values": 2}]),
+    );
+
+    let (exit_code, report) = run_for_json(&["edit", &book, "--edits", &edits]);
+
+    assert_eq!(exit_code, 0);
+    let problems: Vec<_> = report["problems"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|problem| (&problem["code"], &problem["message"]))
+        .collect();
+    assert_eq!(
+        problems,
+        [
+            (
+                &json!("saved-result-differs"),
+                &json!(
+                    "Before the edits this program already got 3 where the file has 100, so the new \
+                     result 4 may be wrong too."
+                )
+            ),
+            (
+                &json!("circular-reference"),
+                &json!("The formula is part of a circular reference and keeps its old result.")
+            ),
+        ]
+    );
+}
+
+/// `NOW()` differs from the file at any time, which says nothing about the engine.
+#[test]
+fn a_new_formula_is_doubtful_where_the_file_has_other_results() {
+    let rows = "<row r=\"1\"><c r=\"A1\"><f>NOW()</f><v>1</v></c>\
+                <c r=\"B1\"><f>1+1</f><v>99</v></c></row>";
+    let book = one_sheet("doubtful-new.xlsx", rows);
+
+    for (values, messages) in [
+        (json!(5), vec![]),
+        (
+            json!("=B1*2"),
+            vec![
+                "This program gets 2 where the file has 99, so a new formula that reads this cell \
+                 may have a wrong result.",
+            ],
+        ),
+    ] {
+        let edits = write_edits(
+            "doubtful-new.json",
+            &json!([{"action": "writeCells", "target": "Data!C1", "values": values}]),
+        );
+
+        let (exit_code, report) = run_for_json(&["edit", &book, "--edits", &edits]);
+
+        assert_eq!(exit_code, 0);
+        let problems = report["problems"].as_array().unwrap().iter();
+        let found: Vec<_> = problems
+            .map(|problem| problem["message"].as_str().unwrap())
+            .collect();
+        assert_eq!(found, messages);
+    }
+}
