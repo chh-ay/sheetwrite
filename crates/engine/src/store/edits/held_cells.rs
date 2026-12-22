@@ -1,8 +1,7 @@
 //! What cells hold now, compared with what an edit writes.
 
-use rustc_hash::{FxHashMap, FxHashSet};
 use sheetwrite_base::{Area, CellError, CellPos};
-use sheetwrite_document::{BlockCell, CellBlock, CellOffset, CellStep, NoRoom, SheetArea, SheetId};
+use sheetwrite_document::{BlockCell, CellBlock, CellOffset, SheetArea};
 
 use crate::cell_area::area_between;
 use crate::cells::{payload_num, payload_str_id};
@@ -13,8 +12,8 @@ use crate::types::{
     string_from_pool_ref, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_FORMULA, KIND_NUMBER, KIND_STRING,
 };
 
-/// By sheet, so that a long list of steps isn't counted again for each one.
-pub(super) type CountedCells<'s> = FxHashMap<&'s SheetId, FxHashSet<(u32, u32)>>;
+/// The row and the column.
+pub(super) type Place = (u32, u32);
 
 /// Down each column.
 pub(super) fn cells_of(area: Area) -> impl Iterator<Item = (u32, u32)> {
@@ -127,25 +126,6 @@ impl CellStore {
         self.sheets.get(self.sheet_with_id(&area.sheet_id)?.index())
     }
 
-    pub(super) fn check_room_for(&self, steps: &[CellStep]) -> Result<(), NoRoom> {
-        let mut counted = CountedCells::default();
-
-        for step in steps {
-            let area = step.area();
-            match step {
-                CellStep::Write { .. } => {
-                    self.check_room_on_sheet(&area.sheet_id, cells_of(area.area), &mut counted)?;
-                }
-                CellStep::Clear(_) => {
-                    let filled = self.filled_cells(area);
-                    self.check_room_on_sheet(&area.sheet_id, filled, &mut counted)?;
-                }
-            }
-        }
-
-        Ok(())
-    }
-
     /// The cells with content of their own. A clear changes no others.
     pub(super) fn filled_cells(&self, area: &SheetArea) -> impl Iterator<Item = (u32, u32)> + '_ {
         let [r0, c0, r1, c1] = places_of(area.area);
@@ -165,38 +145,5 @@ impl CellStore {
                     .map(move |row| (u32_from_usize(row), u32_from_usize(column)))
             })
         })
-    }
-
-    /// `counted` has the cells of the earlier steps: a cell counts once.
-    pub(super) fn check_room_on_sheet<'s>(
-        &self,
-        sheet_id: &'s SheetId,
-        written: impl Iterator<Item = (u32, u32)>,
-        counted: &mut CountedCells<'s>,
-    ) -> Result<(), NoRoom> {
-        let sheet = self.sheet_with_id(sheet_id);
-        let Some(cells) = sheet
-            .and_then(|handle| self.sheets.get(handle.index()))
-            .map(|data| &data.cells)
-        else {
-            return Ok(());
-        };
-        let Some(count_max) = cells.unsaved_cells_max() else {
-            return Ok(());
-        };
-
-        let held = cells.paged_stats().map_or(0, |stats| stats.dirty_cells);
-        let of_sheet = counted.entry(sheet_id).or_default();
-        let is_unsaved =
-            |(row, column)| cells.is_cell_dirty(usize_from_u32(row), usize_from_u32(column));
-
-        for cell in written.filter(|cell| !is_unsaved(*cell)) {
-            of_sheet.insert(cell);
-            if held + of_sheet.len() > count_max {
-                return Err(NoRoom::UnsavedCells { count_max });
-            }
-        }
-
-        Ok(())
     }
 }

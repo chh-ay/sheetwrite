@@ -1,7 +1,7 @@
 use sheetwrite_base::{Area, CellPos, Col, Row};
 use sheetwrite_document::{
     BlockParts, BlockSize, CellBlock, CellBlockBuilder, CellOffset, CellSource, Change,
-    ChangeRefusal, NewFormula, NoRoom, SheetArea, SheetId, Undo,
+    ChangeRefusal, NewFormula, NoRoom, ScatteredCells, SheetArea, SheetId, Undo,
 };
 
 use crate::store::CellStore;
@@ -223,28 +223,33 @@ fn changes_do_what_single_writes_do_and_undo_and_redo_lead_back_and_forth() {
 
             for _ in 0..4 {
                 by_cell.begin_mutation();
-                let changes = (0..=random.below(3))
+                let changes: Vec<_> = (0..=random.below(3))
                     .map(|_| random_change(&mut random, &mut by_cell))
                     .collect();
                 by_cell.commit_sources();
 
-                undos.push(store.make_changes(changes).unwrap());
+                undos.push(store.make_changes(&changes).unwrap().undo);
                 assert_eq!(seen(&store), seen(&by_cell), "round {round}");
                 states.push(seen(&store));
             }
 
             // All the way back, forth, and back again.
             for _ in 0..2 {
-                for step in (0..undos.len()).rev() {
-                    undos[step] = take_back(&mut store, &undos[step]);
-                    assert_eq!(seen(&store), states[step], "undo, round {round}");
-                }
-                for step in 0..undos.len() {
-                    undos[step] = take_back(&mut store, &undos[step]);
-                    assert_eq!(seen(&store), states[step + 1], "redo, round {round}");
-                }
+                go_back_and_forth(&mut store, &mut undos, &states);
             }
         }
+    }
+}
+
+/// `states` has what is seen before the first change and after each.
+fn go_back_and_forth(store: &mut CellStore, undos: &mut [Undo], states: &[Vec<String>]) {
+    for (undo, before) in undos.iter_mut().zip(&states[..states.len() - 1]).rev() {
+        *undo = take_back(store, undo);
+        assert_eq!(&seen(store), before, "undo");
+    }
+    for (redo, after) in undos.iter_mut().zip(&states[1..]) {
+        *redo = take_back(store, redo);
+        assert_eq!(&seen(store), after, "redo");
     }
 }
 
@@ -260,14 +265,14 @@ fn store_with_same_start(unsaved_max: Option<usize>, one: &mut CellStore) -> Cel
 
 /// Makes the undo, and gives what takes that back again.
 fn take_back(store: &mut CellStore, undo: &Undo) -> Undo {
-    store.make_changes(undo.changes().to_vec()).unwrap()
+    store.make_changes(undo.changes()).unwrap().undo
 }
 
 #[test]
 fn an_undo_brings_back_what_is_there_now_and_not_what_the_edit_saw() {
     let mut store = store(None);
     let one = |number| block(1, 1, &[Content::Number(number)], None);
-    let undo = store.make_changes(vec![cells((0, 0), one(1.0))]).unwrap();
+    let undo = store.make_changes(&[cells((0, 0), one(1.0))]).unwrap().undo;
 
     // Someone else writes the cell in between.
     store.set_number(0, 0, 0, 7.0, 0);
@@ -296,6 +301,14 @@ fn a_refused_list_changes_nothing() {
         ),
         (
             store(None),
+            Change::ScatteredCells {
+                sheet: sheet_id(),
+                cells: ScatteredCells::new(vec![at(1, 1), at(ROWS, 0)], two.clone()).unwrap(),
+            },
+            ChangeRefusal::OutsideSheet(area((ROWS, 0), (ROWS, 0))),
+        ),
+        (
+            store(None),
             Change::ClearCells(elsewhere.clone()),
             ChangeRefusal::NoSuchSheet(elsewhere.sheet_id),
         ),
@@ -306,8 +319,8 @@ fn a_refused_list_changes_nothing() {
         ),
     ] {
         let before = seen(&store);
-        let outcome = store.make_changes(vec![good.clone(), bad]);
-        assert_eq!(outcome.err(), Some(refusal));
+        let outcome = store.make_changes(&[good.clone(), bad]);
+        assert_eq!(outcome.map(|made| made.revision).err(), Some(refusal));
         assert_eq!(seen(&store), before);
     }
 }
@@ -319,7 +332,7 @@ fn cells_that_were_not_loaded_are_not_loaded_after_the_undo() {
     let before = seen(&store);
     let write = block(2, 1, &[Content::Number(1.0), Content::Text("a")], None);
 
-    let undo = store.make_changes(vec![cells((3, 3), write)]).unwrap();
+    let undo = store.make_changes(&[cells((3, 3), write)]).unwrap().undo;
     assert_eq!(store.get_cell(0, 3, 3).num(), 1.0);
     let redo = take_back(&mut store, &undo);
     assert_eq!(seen(&store), before);
@@ -337,15 +350,70 @@ fn a_clear_needs_room_only_for_filled_cells() {
     load_all(&mut store);
 
     let undo = store
-        .make_changes(vec![Change::ClearCells(area(
-            (0, 0),
-            (ROWS - 1, COLUMNS - 1),
-        ))])
-        .unwrap();
+        .make_changes(&[Change::ClearCells(area((0, 0), (ROWS - 1, COLUMNS - 1)))])
+        .unwrap()
+        .undo;
     assert_eq!(store.paged_dirty_coordinates(0).len(), 4);
     take_back(&mut store, &undo);
     assert_eq!(
         store.get_cell(0, 1, 1).string().as_deref(),
         Some("from the file")
     );
+}
+
+/// A data source names one number when it has saved, whatever the list did.
+#[test]
+fn a_list_is_saved_as_one() {
+    let mut store = store(Some(9));
+    load_all(&mut store);
+    let two = |number| {
+        let content = Content::Number(number);
+        block(2, 1, &[content, content], None)
+    };
+
+    let changes = [
+        cells((3, 1), two(1.0)),
+        cells((4, 1), two(2.0)),
+        Change::ClearCells(area((0, 0), (0, 1))),
+    ];
+    let made = store.make_changes(&changes).unwrap();
+    assert_eq!(store.paged_dirty_coordinates(0).len(), 2 * 4);
+
+    store.acknowledge_revision(made.revision);
+    assert!(store.paged_dirty_coordinates(0).is_empty());
+}
+
+/// An undo of colours must not bring back a number that someone else replaced.
+#[test]
+fn an_undo_leaves_the_parts_alone_that_the_change_did_not_write() {
+    let mut store = store(None);
+    store.set_number(0, 0, 0, 1.0, 3);
+    let size = BlockSize::new(1, 1).unwrap();
+    let mut colours = CellBlockBuilder::new(size, BlockParts::Styles).unwrap();
+    colours
+        .set_style(CellOffset { row: 0, column: 0 }, 7)
+        .unwrap();
+
+    let undo = store
+        .make_changes(&[cells((0, 0), colours.finish())])
+        .unwrap()
+        .undo;
+    assert_eq!(store.cell_style_id(0, 0, 0), 7);
+    store.set_number(0, 0, 0, 2.0, 7);
+    take_back(&mut store, &undo);
+    assert_eq!(
+        (store.get_cell(0, 0, 0).num(), store.cell_style_id(0, 0, 0)),
+        (2.0, 3)
+    );
+}
+
+#[test]
+fn formulas_are_counted_before_the_first_is_written() {
+    let mut store = store(None);
+    let count_max = usize::try_from(u32::MAX).unwrap();
+    assert!(store.formula_slots.can_allocate_all(count_max));
+
+    store.set_formula(0, 0, 0, "=1", 0);
+    assert!(store.formula_slots.can_allocate_all(count_max - 1));
+    assert!(!store.formula_slots.can_allocate_all(count_max));
 }

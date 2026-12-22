@@ -394,6 +394,11 @@ impl FormulaStore {
         }
     }
 
+    /// The same for a list of writes. Slots that are free already don't count.
+    pub(crate) const fn can_allocate_all(&self, count: usize) -> bool {
+        count <= (NO_FREE_SLOT as usize).saturating_sub(self.locations.len())
+    }
+
     /// Every occupied slot with its location, for invariant checks.
     #[cfg(test)]
     pub(crate) fn occupied(&self) -> impl Iterator<Item = (FormulaId, AbsCellKey)> + '_ {
