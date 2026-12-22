@@ -100,6 +100,15 @@ optimistic; your code decides when to call `sendNext`, `flush`, or `retry`.
 `applied` and `duplicate` responses acknowledge the matching operations and
 remove that mutation. A transport error leaves the immutable record pending.
 
+`flush` resolves to `{ status: "saved" }` once no local edit is waiting, or to
+`{ status: "waiting", reason }` when some still are: `"offline"`, `"conflict"`,
+`"sending"` or `"destroyed"`. It rejects when a request fails.
+
+Local edits are sent with or without a remote subscription. When the remote
+source fails or ends by itself, `sync.state.connection` becomes `"error"`,
+`connectionError` says why, and an `error` event fires. Call `subscribe` again
+to receive remote edits; `setOnline(true)` does not restart the source.
+
 An HTTP adapter can stay transport-neutral at the core boundary:
 
 ```ts prelude="collaboration" partial="requires surrounding host state" title="Partial example"

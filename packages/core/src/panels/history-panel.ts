@@ -187,12 +187,17 @@ class HistoryPanel {
     const { connection } = this.sync.state;
     const pending = this.sync.pendingCount;
     const changes = pending === 1 ? "1 change" : `${pending} changes`;
-    const online = connection === "online";
+    const online = connection !== "offline" && connection !== "destroyed";
 
     if (pending === 0) {
-      this.pending.textContent = online
-        ? "Connected. All changes are saved."
-        : "Offline. All changes are saved.";
+      if (connection === "error") {
+        this.pending.textContent =
+          "Your changes are saved. Changes from other people are not arriving.";
+      } else {
+        this.pending.textContent = online
+          ? "Connected. All changes are saved."
+          : "Offline. All changes are saved.";
+      }
     } else {
       this.pending.textContent = online
         ? `Saving ${changes}. New versions include them once they are saved.`
@@ -207,9 +212,9 @@ class HistoryPanel {
       return;
     }
     this.status.textContent = "Saving your latest changes…";
-    await this.sync?.flush();
+    const result = await this.sync?.flush();
     this.lifetime.signal.throwIfAborted();
-    if (this.sync && (this.sync.pendingCount > 0 || this.sync.state.activity !== "idle")) {
+    if (result?.status === "waiting") {
       throw new Error(
         "The version was not saved because some changes have not synced yet. Try again once they are saved.",
       );
