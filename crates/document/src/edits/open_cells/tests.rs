@@ -1,3 +1,4 @@
+use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_base::{Area, CellPos, Col, Row};
 
 use super::open_cells;
@@ -55,4 +56,28 @@ fn rows_that_are_open_alike_stay_together() {
             area((8, 9), (0, 3))
         ]
     );
+}
+
+/// Each column is closed down to a row of its own, in a random order. Starting
+/// all columns again at each of these rows would give hundreds of thousands of
+/// parts.
+#[test]
+fn a_part_goes_on_when_only_other_columns_change() {
+    let mut random = Random(3);
+    let count = 1_000;
+    let mut depths: Vec<u32> = (0..count).collect();
+    for place in (1..count).rev() {
+        depths.swap(
+            usize_from_u32(place),
+            usize_from_u32(random.below(place + 1)),
+        );
+    }
+
+    let closed: Vec<Area> = (0..)
+        .zip(&depths)
+        .map(|(column, &depth)| area((0, depth), (column, column)))
+        .collect();
+    let part_count = open_cells(area((0, 2_000), (0, count - 1)), &closed).len();
+
+    assert!(part_count <= 3 * closed.len(), "{part_count} parts");
 }
