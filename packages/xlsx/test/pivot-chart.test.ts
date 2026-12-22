@@ -121,6 +121,22 @@ it.each(["colors-1-start", "combo-1-start", "values-1-start"])(
   },
 );
 
+it.each(["colors-1-start", "combo-1-start", "values-1-start"])(
+  "lists the rows and columns of the PivotTable in %s as Excel saved them",
+  async (name) => {
+    const original = await excel_file(name);
+    const lists_of = (bytes: Uint8Array) => {
+      const table = partNames(bytes).find((part) => /pivotTables\/[^/]+\.xml$/u.test(part)) ?? "";
+      return partText(bytes, table).match(/<(rowItems|colItems) .*?<\/\1>/gu);
+    };
+
+    // Excel's refresh drops the chart's series formats without these lists.
+    const exported = await toXlsxWorkbook(await fromXlsxWorkbook(original));
+    expect(lists_of(exported)).toHaveLength(2);
+    expect(lists_of(exported)).toEqual(lists_of(original));
+  },
+);
+
 it("ties each series format to its item in the PivotTable, which Excel's refresh reads", async () => {
   const bytes = await toXlsxWorkbook(await fromXlsxWorkbook(await excel_file("colors-1-start")));
   const part = (pattern: RegExp) =>

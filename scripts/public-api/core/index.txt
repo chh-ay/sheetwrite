@@ -1227,6 +1227,8 @@ interface DashboardItemExport
     readonly numberFormats: readonly (readonly (string | null)[])[];
     readonly headerRows?: number;
     readonly labelCols?: number;
+    readonly rowLines?: readonly PivotAxisLine[];
+    readonly columnLines?: readonly PivotAxisLine[];
     readonly chart?: ChartView;
   }
 
@@ -3129,6 +3131,15 @@ type PivotAggregation
     | "STDEVP"
     | "VAR"
     | "VARP";
+
+interface PivotAxisLine
+  export interface PivotAxisLine {
+    readonly kind: "item"
+      | "total"
+      | "blank";
+    readonly items: readonly CellScalar[];
+    readonly value: number | null;
+  }
 
 interface PivotCalculatedField
   export interface PivotCalculatedField {

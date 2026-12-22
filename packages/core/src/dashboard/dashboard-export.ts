@@ -11,6 +11,7 @@ import { resolveChartView, setPivotChartViews } from "../charts-live.js";
 import { isDashboard } from "../dashboard.js";
 import { pivotValueNumberFormat } from "../pivot-calculations.js";
 import type { SheetwriteStore } from "../store.js";
+import { storeEngine } from "../store/engine-registry.js";
 import type { CellScalar } from "../types/cell.js";
 import type { ChartView } from "../types/chart.js";
 import type { SheetId } from "../types/coordinates.js";
@@ -161,14 +162,32 @@ function pivot_output_content(
   };
 }
 
+/** The rows and columns of the pivot at `index` on `sheet`, which Excel needs to format its chart. */
+function axis_lines(
+  store: SheetwriteStore,
+  sheet: SheetId,
+  index: number,
+): Pick<DashboardItemExport, "rowLines" | "columnLines"> {
+  const engine = storeEngine(store);
+  return {
+    rowLines: engine?.pivotAxisLines(sheet, index, true),
+    columnLines: engine?.pivotAxisLines(sheet, index, false),
+  };
+}
+
 /**
  * The current output of each worksheet pivot that the engine computed, by
  * sheet; each item's `id` is a pivot ID and its cells start at the pivot's
  * anchor. A pivot with an error or no output is left out.
  */
 export function worksheetPivotExports(store: SheetwriteStore): DashboardExport[] {
+  const { sheets } = store.getWorkbook();
+  const charted = new Set(
+    sheets.flatMap((sheet) => (sheet.charts ?? []).map(({ pivot }) => pivot)),
+  );
+
   const exports: DashboardExport[] = [];
-  for (const sheet of store.getWorkbook().sheets) {
+  for (const sheet of sheets) {
     if (isDashboard(sheet) || !sheet.pivots?.length) continue;
     const items: DashboardItemExport[] = [];
     for (const [index, pivot] of sheet.pivots.entries()) {
@@ -176,7 +195,12 @@ export function worksheetPivotExports(store: SheetwriteStore): DashboardExport[]
       if (result?.status !== "ok" || result.cells.length === 0) continue;
       const formats = pivot.values.map((value) => pivotValueNumberFormat(value) ?? null);
       const label_at = pivotLabelFormatsOf(store, sheet.id, index, result);
-      items.push({ id: pivot.id, ...pivot_output_content(result, formats, label_at) });
+      const content = pivot_output_content(result, formats, label_at);
+      items.push({
+        id: pivot.id,
+        ...content,
+        ...(charted.has(pivot.id) ? axis_lines(store, sheet.id, index) : {}),
+      });
     }
     if (items.length > 0) exports.push({ sheet: sheet.id, items });
   }

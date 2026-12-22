@@ -54,6 +54,7 @@ import {
   relationshipTypeMatches,
 } from "./opc.js";
 import { type PivotAreaFields, sortScopeXml, VALUES_REFERENCE } from "./pivot-area.js";
+import { axisItemsXml } from "./pivot-axis-items.js";
 import { chartFormatsXml, chartsOfPivot, type PivotTableChart } from "./pivot-chart-formats.js";
 import type { ChartedPivot } from "./pivot-chart-source.js";
 import { readPivotSeries } from "./pivot-columns-read.js";
@@ -2548,12 +2549,16 @@ function pivot_table_xml(
     for (const field of row_fields) xml.append(`<field x="${field}"/>`);
     xml.append("</rowFields>");
   }
+  const row_axis = { fields: pivot.rows, valuesAt: row_fields.indexOf(VALUES_FIELD) };
+  xml.append(axisItemsXml("rowItems", row_axis, placement.output?.rowLines ?? [], areas));
   const column_fields = with_values(pivot.columns.map(cache_of), pivot.valuesOnRows !== true);
   if (column_fields.length > 0) {
     xml.append(`<colFields count="${column_fields.length}">`);
     for (const field of column_fields) xml.append(`<field x="${field}"/>`);
     xml.append("</colFields>");
   }
+  const column_axis = { fields: pivot.columns, valuesAt: column_fields.indexOf(VALUES_FIELD) };
+  xml.append(axisItemsXml("colItems", column_axis, placement.output?.columnLines ?? [], areas));
   if (pages.length > 0) {
     xml.append(`<pageFields count="${pages.length}">`);
     for (const field of pages) xml.append(`<pageField fld="${field}" hier="-1"/>`);

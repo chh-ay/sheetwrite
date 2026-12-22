@@ -230,6 +230,7 @@ import type {
 } from "../types/document.js";
 import type { SheetPicture } from "../types/picture.js";
 import type {
+  PivotAxisLine,
   PivotDefinition,
   PivotFieldType,
   PivotResultView,
@@ -367,8 +368,11 @@ const QUERY_DETAIL_ROWS = 1;
 const QUERY_EXPAND_BUTTONS = 2;
 const QUERY_CALCULATED_COLUMN = 3;
 const QUERY_FIELD_ITEMS = 4;
+const QUERY_AXIS_LINES = 5;
 /** Info words of a cell path before the item fields: area, slot, axis, depth, page, item counts. */
 const CELL_PATH_HEADER = 7;
+/** The kinds of an axis line, by their code in `QUERY_AXIS_LINES`. */
+const PIVOT_LINE_KINDS: readonly PivotAxisLine["kind"][] = ["item", "total", "blank"];
 /** Words per +/- button from `pivotExpandButtons`: row, column, collapsed, depth. */
 const BUTTON_STRIDE = 4;
 
@@ -2171,6 +2175,29 @@ export class StoreDataEngine {
   pivotColumnItems(sheet: SheetId, index: number, row: number, col: number): CellScalar[] {
     const { info, keys } = this.output_cell_path(sheet, index, row, col);
     return keys.slice(info[5] ?? 0);
+  }
+
+  /**
+   * Every data row (`on_rows`) or value column of the pivot at `index` in a
+   * sheet's payload, in output order.
+   */
+  pivotAxisLines(sheet: SheetId, index: number, on_rows: boolean): PivotAxisLine[] {
+    const handle = this.sheets.handleOf(sheet);
+    const words = this.query_scalars(handle, index, QUERY_AXIS_LINES, on_rows ? 1 : 0, 0) ?? [];
+
+    const lines: PivotAxisLine[] = [];
+    for (let at = 0; at < words.length;) {
+      // Each line leads with its kind, slot + 1 and item count.
+      const [kind, slot, count] = [Number(words[at]), Number(words[at + 1]), Number(words[at + 2])];
+      const start = at + 3;
+      at = start + count;
+      lines.push({
+        kind: PIVOT_LINE_KINDS[kind] ?? "item",
+        items: words.slice(start, at),
+        value: slot === 0 ? null : slot - 1,
+      });
+    }
+    return lines;
   }
 
   private output_cell_path(

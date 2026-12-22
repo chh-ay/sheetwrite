@@ -383,6 +383,7 @@ export type {
   PictureMediaType,
   PictureRef,
   PivotAggregation,
+  PivotAxisLine,
   PivotCalculatedField,
   PivotCollapsed,
   PivotDateFilter,

@@ -113,10 +113,11 @@ impl CellStore {
     /// `pivot_detail_rows`) or `QUERY_EXPAND_BUTTONS` (the +/- buttons in
     /// output rows `at[0]..at[1]`; see `pivot_expand_buttons`), or
     /// `QUERY_CALCULATED_COLUMN` (the values of calculated column `at[0]`,
-    /// which need the DAX family; see `calculated_column_output`), or
+    /// which need the DAX family; see `calculated_column_output`),
     /// `QUERY_FIELD_ITEMS` (at most `at[1]` distinct values of model source
-    /// field `at[0]`; see `pivot_field_items`).
-    /// One export in the pivot family answers all five. No cells for another
+    /// field `at[0]`; see `pivot_field_items`) or `QUERY_AXIS_LINES` (every
+    /// row, or every column with `at[0]` 0; see `pivot_axis_lines`).
+    /// One export in the pivot family answers all six. No cells for another
     /// query, for `at` without two numbers, or while the pivot has no layout.
     #[wasm_bindgen(js_name = pivotQuery)]
     pub fn pivot_query(&self, sheet: u32, index: usize, query: u32, at: &[u32]) -> PivotOutput {

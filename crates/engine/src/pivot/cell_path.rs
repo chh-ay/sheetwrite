@@ -353,6 +353,31 @@ impl PivotCache {
         path
     }
 
+    /// The data rows (`on_rows`) or value columns of `layout`, in output
+    /// order: each line's kind, its value field when Σ Values is on the axis,
+    /// and its items as [`Self::group_items`] gives them. None for an empty
+    /// report.
+    pub(crate) fn axis_lines<'a>(
+        &'a self,
+        layout: &'a PivotLayout,
+        on_rows: bool,
+    ) -> impl Iterator<Item = (LineKind, Option<usize>, Vec<(usize, &'a Value)>)> {
+        let lines: &[Line] = if layout.placeholder {
+            &[]
+        } else if on_rows {
+            &layout.row_lines
+        } else {
+            &layout.col_lines
+        };
+        lines.iter().map(move |line| {
+            (
+                line.kind,
+                line.slot(),
+                self.group_items(on_rows, line.group),
+            )
+        })
+    }
+
     /// The items of `group` on the row axis (`on_rows`) or the column axis:
     /// each ancestor's field, as the definition names it, and key, outermost
     /// first. Empty for a grand total.
