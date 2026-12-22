@@ -867,6 +867,7 @@ describe("rows whose request failed", () => {
   beforeEach(() => {
     jest.useFakeTimers();
   });
+
   afterEach(() => {
     jest.useRealTimers();
   });
@@ -917,15 +918,19 @@ describe("rows whose request failed", () => {
       controller.updateViewport(0, 4, [0]);
       await flush_request();
     };
+
     await repaint();
+
     for (const [index, pause] of [1_000, 2_000, 4_000, 8_000, 16_000].entries()) {
       jest.advanceTimersByTime(pause - 1);
       await repaint();
       expect(source.asked).toHaveLength(index + 1);
+
       jest.advanceTimersByTime(1);
       await flush_request();
       expect(source.asked).toHaveLength(index + 2);
     }
+
     expect(source.pauses).toEqual([1_000, 2_000, 4_000, 8_000, 16_000, null]);
     expect(source.waiting).toEqual([true, false]);
 

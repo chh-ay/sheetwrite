@@ -1214,6 +1214,7 @@ export class GridImpl implements Grid {
         },
         onError: (request, cause, retryInMs) => {
           const error = datasourceRequestError(request, cause);
+
           for (const fn of this.listeners["datasource-error"]) fn({ request, error, retryInMs });
         },
       },

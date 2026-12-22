@@ -7,6 +7,7 @@ import type { DataSource, DataSourceErrorEvent } from "./types/data.js";
 
 /** Pauses before each new try. Rows that still fail after the last one are given up. */
 const RETRY_PAUSES_MS = [1_000, 2_000, 4_000, 8_000, 16_000];
+
 /** Column bands copied into an error's context; a wide request can hold thousands. */
 const MAX_ERROR_COLUMN_BANDS = 64;
 
@@ -23,6 +24,7 @@ export function retryPause(
   failures: number,
 ): number | null {
   if (datasource.retry === false || is_final(error)) return null;
+
   return RETRY_PAUSES_MS[failures - 1] ?? null;
 }
 
@@ -56,9 +58,11 @@ export class FailedRequests<Request extends { readonly id: number }> {
 
   givenUp(): Request[] {
     const requests: Request[] = [];
+
     for (const { request, timer } of this.held.values()) {
       if (timer === undefined) requests.push(request);
     }
+
     return requests;
   }
 }
@@ -77,6 +81,7 @@ export function datasourceRequestError(
   if (isSheetwriteError(error) && error.code !== "datasource-request-failed") {
     return normalizeSheetwriteError(error, "datasource-request-failed", "datasource-request");
   }
+
   return new SheetwriteError(
     "datasource-request-failed",
     "datasource-request",

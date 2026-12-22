@@ -454,6 +454,7 @@ export class DatasourceController {
         });
       }
     }
+
     for (const { columns, start, end } of this.failed.givenUp()) {
       this.visible_wait_started.discard(columns, start, end);
     }
@@ -653,6 +654,7 @@ export class DatasourceController {
   /** Asks now for all rows whose request failed, also those that were given up. */
   retryFailed(): void {
     for (const request of this.failed.all()) this.ask_again(request, 0);
+
     this.drain_demand();
   }
 
@@ -1015,6 +1017,7 @@ export class DatasourceController {
             this.drop(failed);
             continue;
           }
+
           const request = failed ?? this.requests.get(owner_band.owner);
           if (request) {
             if (demand.durableOrigin) request.durableDemand = true;
@@ -1197,12 +1200,15 @@ export class DatasourceController {
   /** Holds the rows of a failed request until their next try, and reports the failure. */
   private fail_request(datasource: DataSource, request: ActiveRequest, error: unknown): void {
     const pause = retryPause(datasource, error, request.failures + 1);
+
     this.end_request(request);
     this.failed.add(request, pause);
+
     if (pause === null) {
       this.visible_wait_started.discard(request.columns, request.start, request.end);
       this.sync_visible_wait();
     }
+
     this.options.onError(request_without_signal(request), error, pause);
   }
 
@@ -1787,10 +1793,13 @@ export class DatasourceController {
 
   private abort_request(request: ActiveRequest, reason: AbortReason): void {
     const was_out = this.is_out(request);
+
     this.drop(request);
     this.visible_wait_started.discard(request.columns, request.start, request.end);
     this.sync_visible_wait();
+
     if (!was_out) return;
+
     request.controller.abort();
     this.telemetry.aborts += 1;
     if (reason === "reversal") this.telemetry.reversalAborts += 1;
@@ -1809,6 +1818,7 @@ export class DatasourceController {
   /** Frees what a request holds while it is out: its slot, its revision and the engine's count. */
   private end_request(request: ActiveRequest): void {
     if (!this.is_out(request)) return;
+
     this.requests.delete(request.id);
     if (this.options.loadable) storeEngine(this.options.loadable)?.endPageRequest();
     request.releaseRevision();
