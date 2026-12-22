@@ -3,9 +3,9 @@
 
 use super::super::functions::{ensure, require_arity, FuncAccumulator};
 use super::super::lift::ValueArgs;
+use super::super::math::excel_power_of;
 use super::arguments::{bool_arg, number_arg};
 use super::securities::{Basis, Date};
-use super::whole_steps;
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
 family_functions! {
@@ -26,9 +26,9 @@ pub(super) const fn value_args(function: Function) -> ValueArgs {
 }
 
 const DEFAULT_FACTOR: f64 = 2.0;
-/// VDB sums one term per period. A larger end period is `#NUM!`, so one
-/// call cannot run without bound.
-const MAX_PERIODS: f64 = 1_000_000.0;
+/// How many periods run one by one, with the rounding Excel's own loop has.
+/// The later periods of a longer life are one step, so no life runs long.
+const SINGLE_PERIODS: f64 = 1_048_576.0;
 const DAYS_PER_YEAR: f64 = 365.0;
 const DAYS_PER_LEAP_YEAR: f64 = 366.0;
 /// AMORDEGRC rounds each result to a whole number after rounding it to
@@ -73,7 +73,7 @@ fn variable_declining_balance(values: &FuncAccumulator) -> FormulaResult<f64> {
 
     ensure(asset.cost >= 0.0 && asset.salvage >= 0.0)?;
     ensure(asset.life > 0.0 && asset.factor > 0.0)?;
-    ensure(start >= 0.0 && start <= end && end <= asset.life && end <= MAX_PERIODS)?;
+    ensure(start >= 0.0 && start <= end && end <= asset.life)?;
 
     if asset.salvage > asset.cost {
         return Ok(asset.appreciation_between(start, end, no_switch));
@@ -106,112 +106,168 @@ impl Asset {
         (self.cost - self.salvage) * first_period_share
     }
 
-    /// The declining balance depreciation of one whole period, as DDB.
-    fn declining_balance(&self, cost: f64, period: f64) -> f64 {
-        let full_rate = self.factor / self.life;
-
-        let (rate, before) = if full_rate >= 1.0 {
-            (1.0, if period == 1.0 { cost } else { 0.0 })
-        } else {
-            (full_rate, cost * (1.0 - full_rate).powf(period - 1.0))
-        };
-
-        let after = cost * (1.0 - rate).powf(period);
-        let depreciation = if after < self.salvage {
-            before - self.salvage
-        } else {
-            before - after
-        };
-
-        depreciation.max(0.0)
+    /// The share of its value an asset loses in each declining period.
+    fn declining_rate(&self) -> f64 {
+        (self.factor / self.life).min(1.0)
     }
 
-    /// Declining balance only, with the first and last periods cut to the
-    /// requested fractions.
+    /// The value left after `periods` whole periods of declining balance,
+    /// down to the salvage value.
+    fn declined(&self, periods: f64) -> f64 {
+        (self.cost * excel_power_of(1.0 - self.declining_rate(), periods)).max(self.salvage)
+    }
+
+    /// Declining balance only: the sum of DDB over the periods, the first and
+    /// last cut to the requested fractions.
     fn declining_between(&self, start: f64, end: f64) -> f64 {
-        let whole_start = start.floor();
-        let whole_end = end.ceil();
+        let rate = self.declining_rate();
         let mut total = 0.0;
-        let first_period = whole_start + 1.0;
+        let mut elapsed = start.floor();
+        let single_end = elapsed + SINGLE_PERIODS;
 
-        for step in 0..whole_steps(first_period, whole_end) {
-            let period = first_period + step as f64;
-            let mut term = self.declining_balance(self.cost, period);
-
-            if period == whole_start + 1.0 {
-                term *= end.min(whole_start + 1.0) - start;
-            } else if period == whole_end {
-                term *= end + 1.0 - whole_end;
-            } else {
-                // A whole period between the ends counts in full.
+        while elapsed < end {
+            if elapsed >= single_end {
+                let whole_end = end.floor();
+                total += self.declined(elapsed) - self.declined(whole_end);
+                return total
+                    + (self.declined(whole_end) - self.declined(end.ceil())) * (end - whole_end);
             }
 
-            total += term;
+            let value = self.cost * excel_power_of(1.0 - rate, elapsed);
+            let depreciation = (value * rate).min(value - self.salvage);
+            if depreciation <= 0.0 {
+                break;
+            }
+            total += depreciation * period_share(elapsed, start, end);
+            elapsed += 1.0;
         }
 
         total
     }
 
-    /// Declining balance that switches to straight line when straight line
-    /// gives more. Fractions at either end are taken from whole periods.
+    /// Declining balance until straight line over the periods left gives
+    /// more, which it then does to the end of the life. The value left is
+    /// carried from period to period and the straight-line periods are one
+    /// product, which gives Excel's bits (verified in Excel 16.0.20625).
     fn switching_between(&self, start: f64, end: f64) -> f64 {
-        let whole_start = start.floor();
-        let whole_end = end.ceil();
-        let mut part = 0.0;
-
-        if start != whole_start {
-            part += (start - whole_start) * self.period_after(whole_start);
-        }
-
-        if end != whole_end {
-            part += (whole_end - end) * self.period_after(whole_end - 1.0);
-        }
-
-        let remaining = self.cost - self.switching_total(self.cost, self.life, whole_start);
-
-        self.switching_total(remaining, self.life - whole_start, whole_end - whole_start) - part
-    }
-
-    /// The switching depreciation of the one whole period after `periods`.
-    fn period_after(&self, periods: f64) -> f64 {
-        let remaining = self.cost - self.switching_total(self.cost, self.life, periods);
-
-        self.switching_total(remaining, self.life - periods, 1.0)
-    }
-
-    /// The switching depreciation of the first `periods` periods of an
-    /// asset with value `cost` and `life_left` periods to go.
-    fn switching_total(&self, cost: f64, life_left: f64, periods: f64) -> f64 {
-        let whole_periods = periods.ceil();
-        let mut left_to_depreciate = cost - self.salvage;
-        // The straight-line amount from the period it passes the declining
-        // balance on: it holds for every later period.
-        let mut switched: Option<f64> = None;
+        let rate = self.declining_rate();
+        let mut value = self.cost;
         let mut total = 0.0;
+        let mut elapsed = 0.0;
 
-        for step in 0..whole_steps(1.0, whole_periods) {
-            let period = 1.0 + step as f64;
-            let mut term = if let Some(straight_line) = switched {
-                straight_line
-            } else {
-                let declining = self.declining_balance(cost, period);
-                let straight_line = left_to_depreciate / (life_left - (period - 1.0));
-                switched = (straight_line > declining).then_some(straight_line);
-                // Once switched, what is left is not read again.
-                let term = switched.unwrap_or(declining);
-                left_to_depreciate -= term;
-                term
-            };
+        while elapsed < end {
+            let left = value - self.salvage;
+            let declining = (value * rate).min(left);
+            let straight_line = left / (self.life - elapsed);
 
-            if period == whole_periods {
-                term *= periods + 1.0 - whole_periods;
+            if straight_line > declining {
+                return total + straight_line * (end - start.max(elapsed));
+            }
+            if declining <= 0.0 {
+                break;
+            }
+            if elapsed >= SINGLE_PERIODS {
+                return total + self.long_switching(value, elapsed, start, end);
             }
 
-            total += term;
+            if elapsed + 1.0 > start {
+                total += declining * period_share(elapsed, start, end);
+            }
+            value -= declining;
+            elapsed += 1.0;
         }
 
         total
     }
+
+    /// [`Self::switching_between`] from `elapsed` periods on, where the asset
+    /// is worth `value` and still declines: the value at each end of the
+    /// request, from one power each.
+    fn long_switching(&self, value: f64, elapsed: f64, start: f64, end: f64) -> f64 {
+        let rate = self.declining_rate();
+        let declined =
+            |after: f64| (value * ((after - elapsed) * (-rate).ln_1p()).exp()).max(self.salvage);
+        let switches = |after: f64| {
+            let left = declined(after) - self.salvage;
+            left / (self.life - after) > declined(after) * rate || left <= 0.0
+        };
+
+        // Once straight line gives more it always does, so a bisection finds
+        // the first such period.
+        let (mut before, mut switch) = (elapsed, end.ceil());
+        while switch - before > 1.0 {
+            let middle = (before + (switch - before) / 2.0).floor();
+            if middle <= before || middle >= switch {
+                break;
+            }
+            if switches(middle) {
+                switch = middle;
+            } else {
+                before = middle;
+            }
+        }
+
+        let lost_by = |periods: f64| {
+            let whole = periods.floor().min(switch);
+            let left = declined(whole);
+            let next_loss = if whole < switch {
+                left - declined(whole + 1.0)
+            } else if whole < self.life {
+                (left - self.salvage) / (self.life - whole)
+            } else {
+                0.0
+            };
+            value - left + next_loss * (periods - whole)
+        };
+        lost_by(end) - lost_by(start.max(elapsed))
+    }
+}
+
+/// The part of the whole period after `elapsed` periods that lies between
+/// `start` and `end`.
+fn period_share(elapsed: f64, start: f64, end: f64) -> f64 {
+    end.min(elapsed + 1.0) - start.max(elapsed)
+}
+
+/// `total` after adding `term` to it `count` times, bit for bit what the
+/// additions one by one give. While the sum stays between two powers of two,
+/// every addition rounds to the same step, so all of them are one product:
+/// `VDB(1000,10,1E7,0,1E7)` keeps the rounding error Excel's sum has.
+fn add_repeatedly(mut total: f64, term: f64, mut count: f64) -> f64 {
+    let power_of = |sum: f64| f64::from_bits(sum.to_bits() & f64::INFINITY.to_bits());
+
+    while count >= 1.0 {
+        let before = total;
+        total += term;
+        count -= 1.0;
+        if total == before {
+            return total;
+        }
+
+        // An addition that is a tie rounds to an even sum. From there on
+        // every tie rounds the same way, so the step is only fixed after
+        // one addition between the same two powers.
+        let power = power_of(total);
+        if power != power_of(before) {
+            continue;
+        }
+        let step = (total + term) - total;
+        let bound = if (step > 0.0) == (total > 0.0) {
+            2.0 * power.max(f64::MIN_POSITIVE / 2.0)
+        } else {
+            power
+        };
+        let steps = ((bound.copysign(total) - total) / step - 1.0)
+            .floor()
+            .min(count);
+
+        if steps >= 1.0 {
+            total += steps * step;
+            count -= steps;
+        }
+    }
+
+    total
 }
 
 /// AMORDEGRC and AMORLINC(cost, `date_purchased`, `first_period`, salvage,
@@ -228,7 +284,7 @@ fn french_depreciation(values: &FuncAccumulator, is_degressive: bool) -> Formula
     let basis = Basis::from_number(number_arg(values, 6, Some(0.0))?)?;
 
     ensure(cost >= 0.0 && salvage >= 0.0 && salvage < cost)?;
-    ensure(period >= 0.0 && rate >= 0.0 && purchased < first_period)?;
+    ensure(period >= 0.0 && rate > 0.0 && purchased < first_period)?;
     ensure(basis != Basis::Actual360)?;
 
     let asset = FrenchAsset {
@@ -315,15 +371,19 @@ impl FrenchAsset {
             return first;
         }
 
-        let mut depreciation = rate * self.cost;
-        let mut left = self.cost - self.salvage - first;
-
-        for _ in 0..whole_steps(1.0, period) {
-            depreciation = depreciation.min(left);
-            left = (left - depreciation).max(0.0);
+        let depreciation = rate * self.cost;
+        let whole_periods = period.floor();
+        if whole_periods == 0.0 {
+            return depreciation;
         }
 
-        depreciation
+        let left = add_repeatedly(
+            self.cost - self.salvage - first,
+            -depreciation,
+            whole_periods - 1.0,
+        );
+
+        depreciation.min(left).max(0.0)
     }
 
     /// AMORDEGRC: a declining rate scaled by a coefficient for the asset
@@ -336,7 +396,7 @@ impl FrenchAsset {
             return 0.0;
         }
 
-        let mut period_rate = rate * life_coefficient(whole_life);
+        let period_rate = rate * life_coefficient(whole_life);
         let (unrounded_first, life) = self.first_depreciation(period_rate, whole_life);
         let first = excel_round(unrounded_first);
 
@@ -344,33 +404,64 @@ impl FrenchAsset {
             return first;
         }
 
-        let mut remaining = self.cost - first;
-        let mut depreciation = 0.0;
+        let last_year = period.floor();
+        // Years count from the second.
+        let halving_year = life - LAST_TWO_YEARS - 1.0;
+        let mut balance = DegressiveBalance {
+            remaining: self.cost - first,
+            salvage: self.salvage,
+            rate: period_rate,
+            halving_year,
+        };
+        // A period between 0 and 1 gives the value left after the first
+        // (verified in Excel 16.0.20625).
+        let mut depreciation = balance.remaining;
+        let mut year = 1.0;
 
-        // Each step depreciates one year, counted from the second.
-        for step in 0..whole_steps(1.0, period) {
-            let counted = 2.0 + step as f64;
+        for _ in 0..last_year.min(SINGLE_PERIODS) as u64 {
+            depreciation = balance.depreciate(year);
+            year += 1.0;
+        }
 
-            let is_last_two_years = (life - counted - LAST_TWO_YEARS).abs() < LIFE_TOLERANCE;
-            let declining = if is_last_two_years {
-                remaining * 0.5
-            } else {
-                period_rate * remaining
-            };
-
-            if is_last_two_years {
-                period_rate = 1.0;
-            }
-
-            depreciation = if remaining < self.salvage {
-                (remaining - self.salvage).max(0.0)
-            } else {
-                declining
-            };
-            remaining -= depreciation;
+        let resumed = last_year.min(halving_year);
+        if resumed > year {
+            balance.remaining *= ((resumed - year) * (-period_rate).ln_1p()).exp();
+            year = resumed;
+        }
+        for step in 0..=(last_year - year).max(-1.0) as i64 {
+            depreciation = balance.depreciate(year + step as f64);
         }
 
         excel_round(depreciation)
+    }
+}
+
+/// The value AMORDEGRC has left to depreciate, year by year.
+struct DegressiveBalance {
+    remaining: f64,
+    salvage: f64,
+    rate: f64,
+    /// The first of the last two years of the life.
+    halving_year: f64,
+}
+
+impl DegressiveBalance {
+    /// The depreciation of `year`, taken off what remains.
+    fn depreciate(&mut self, year: f64) -> f64 {
+        let is_halving = (self.halving_year - year).abs() < LIFE_TOLERANCE;
+        let declining = self.remaining * if is_halving { 0.5 } else { self.rate };
+
+        if is_halving {
+            self.rate = 1.0;
+        }
+
+        let depreciation = if self.remaining < self.salvage {
+            0.0
+        } else {
+            declining
+        };
+        self.remaining -= depreciation;
+        depreciation
     }
 }
 

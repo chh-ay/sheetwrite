@@ -2,6 +2,7 @@
 
 use super::super::functions::{require_arity, FuncAccumulator, FuncValue};
 use super::super::lift::ValueArgs;
+use super::super::math::excel_power_of;
 use super::super::value::aggregate_number;
 use super::arguments::{integer_arg, number_arg};
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
@@ -276,7 +277,7 @@ fn depreciation(arguments: &FuncAccumulator, is_fixed: bool) -> FormulaResult<f6
         if whole_period == 1.0 {
             return Ok(first);
         }
-        let depreciation = (cost - first) * (1.0 - rate).powf(whole_period - 2.0) * rate;
+        let depreciation = (cost - first) * excel_power_of(1.0 - rate, whole_period - 2.0) * rate;
         Ok(if whole_period > life {
             depreciation * (MONTHS_PER_YEAR - month) / MONTHS_PER_YEAR
         } else {
@@ -298,7 +299,7 @@ fn depreciation(arguments: &FuncAccumulator, is_fixed: bool) -> FormulaResult<f6
                 0.0
             }
         } else {
-            cost * (1.0 - rate).powf(period - 1.0)
+            cost * excel_power_of(1.0 - rate, period - 1.0)
         };
         Ok((previous * rate).min(previous - salvage).max(0.0))
     }
