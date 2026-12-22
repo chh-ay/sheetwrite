@@ -10,7 +10,9 @@ mod numbers;
 mod positions;
 
 pub(crate) use choice::choice;
-pub(crate) use numbers::{decimal_number, write_number};
+pub(crate) use numbers::decimal_number;
+pub(crate) use numbers::whole_number;
+pub(crate) use numbers::write_number;
 
 use std::borrow::Cow;
 use std::cell::Cell;
