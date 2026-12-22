@@ -353,6 +353,18 @@ const TOOLPAK_ANALYSIS_FUNCTION_RESULTS: &[SpillCase<'static>] = &[
         &["#VALUE!", ""],
     ),
     ("=NETWORKDAYS.INTL(Data!A1:A2,10)", 1, &["#VALUE!", ""]),
+    ("=WORKDAY.INTL(45000,5,Data!A1:A2)", 1, &["45007", "45007"]),
+    (
+        "=WORKDAY.INTL(45000,5,LET(x,Data!A1:A2,x))",
+        1,
+        &["45007", "45007"],
+    ),
+    (
+        "=IMABS(IFS({TRUE;FALSE},Data!A1:A2,TRUE,3))",
+        1,
+        &["1", "3"],
+    ),
+    ("=EDATE(SWITCH(1,1,Data!A1:A2),1)", 1, &["#VALUE!", ""]),
     ("=FACTDOUBLE(Data!A1:A2)", 1, &["#VALUE!", ""]),
     ("=ERF.PRECISE(Data!A1:A2)", 1, &["#VALUE!", ""]),
     (
