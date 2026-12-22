@@ -19,34 +19,17 @@ use crate::store::names::{shapes, InPlace, NameFacts, NameScope};
 use std::borrow::Cow;
 use std::rc::Rc;
 
-// TypeScript mirrors these values in packages/core/src/store/wire-tags.ts;
-// packages/core/test/wire-tags.test.ts checks that the two agree.
-pub(crate) const KIND_EMPTY: u8 = 0;
-pub(crate) const KIND_NUMBER: u8 = 1;
-pub(crate) const KIND_STRING: u8 = 2;
-pub(crate) const KIND_BOOL: u8 = 3;
-/// An error value: a typed error constant such as `#N/A` as a cell's source,
-/// or a formula's error result as a resolved value. The payload is the
-/// [`FormulaError::slot`].
-pub(crate) const KIND_ERROR: u8 = 4;
-pub(crate) const KIND_FORMULA: u8 = 8;
-
-/// The bits the literal kinds use: every literal kind is at most this value,
-/// and every other kind (a formula, or a calculated slot) sets a higher bit,
-/// so one OR over a run of kind bytes tells whether it holds only literals.
-pub(crate) const LITERAL_KIND_BITS: u8 = 0b111;
-const _: () = assert!(
-    KIND_EMPTY | KIND_NUMBER | KIND_STRING | KIND_BOOL | KIND_ERROR == LITERAL_KIND_BITS
-        && KIND_FORMULA & !LITERAL_KIND_BITS != 0,
-    "literal kinds fit in LITERAL_KIND_BITS and the formula kind does not"
-);
-
-/// Whether `kind` is a source kind a cell can hold: a literal or a formula.
-/// Transfers check every kind they import with it.
+// Open branches still use these paths and the old name of `CellError`.
 #[cfg(any(target_arch = "wasm32", test))]
-pub(crate) const fn is_source_kind(kind: u8) -> bool {
-    kind <= KIND_ERROR || kind == KIND_FORMULA
-}
+pub(crate) use sheetwrite_base::is_source_kind;
+pub(crate) use sheetwrite_base::CellError as FormulaError;
+pub(crate) use sheetwrite_base::KIND_BOOL;
+pub(crate) use sheetwrite_base::KIND_EMPTY;
+pub(crate) use sheetwrite_base::KIND_ERROR;
+pub(crate) use sheetwrite_base::KIND_FORMULA;
+pub(crate) use sheetwrite_base::KIND_NUMBER;
+pub(crate) use sheetwrite_base::KIND_STRING;
+pub(crate) use sheetwrite_base::LITERAL_KIND_BITS;
 
 pub(crate) const NO_STRING: u32 = u32::MAX;
 /// Bounds dependency/evaluation recursion; deeper formulas resolve to `#NUM!`.
@@ -88,116 +71,6 @@ impl AbsCellKey {
 pub(crate) type EvalResult = Value;
 
 pub(crate) type FormulaResult<T> = Result<T, FormulaError>;
-
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub(crate) enum FormulaError {
-    DivZero,
-    Ref,
-    Num,
-    Value,
-    Name,
-    Na,
-    Spill,
-    Calc,
-    Loading,
-    Null,
-    /// `#BUSY!`: an async host function has not returned yet, as in Excel.
-    Busy,
-    /// On or behind a circular reference while iteration is off: no Excel
-    /// error, it stops the loop's readers in a pass, and no cell keeps it
-    /// past one; the cell shows 0, as in Excel.
-    Circular,
-}
-
-// Every error value is one byte, so `Value::Error` adds nothing to `Value`.
-assert_size!(FormulaError, 1);
-
-/// A count or size past what its integer type holds: Excel shows `#NUM!`, as
-/// for any result too large to compute.
-impl From<std::num::TryFromIntError> for FormulaError {
-    fn from(_: std::num::TryFromIntError) -> Self {
-        Self::Num
-    }
-}
-
-/// A result whose memory cannot be reserved is too large to hold: `#NUM!`.
-impl From<std::collections::TryReserveError> for FormulaError {
-    fn from(_: std::collections::TryReserveError) -> Self {
-        Self::Num
-    }
-}
-
-impl FormulaError {
-    pub(crate) const COUNT: usize = 11;
-    /// Marks a circular formula's cell during a pass; no error has the slot.
-    pub(crate) const CIRCULAR_PAYLOAD: u64 = 11;
-
-    pub(crate) const fn sentinel(self) -> &'static str {
-        match self {
-            Self::DivZero => "#DIV/0!",
-            Self::Ref => "#REF!",
-            Self::Num => "#NUM!",
-            Self::Value => "#VALUE!",
-            Self::Name => "#NAME?",
-            Self::Na => "#N/A",
-            Self::Spill => "#SPILL!",
-            Self::Calc => "#CALC!",
-            Self::Loading => "#GETTING_DATA",
-            Self::Null => "#NULL!",
-            Self::Busy => "#BUSY!",
-            Self::Circular => "0",
-        }
-    }
-
-    /// Dense index of the error, from 0 to `COUNT - 1`. A calculated error
-    /// result stores it as its payload, and [`FormulaEntry`] stores it in its
-    /// flags. [`Self::Circular`], which no cell keeps past a pass, takes
-    /// `COUNT`, so [`Self::from_slot`] reads no stored payload as it.
-    pub(crate) const fn slot(self) -> usize {
-        match self {
-            Self::DivZero => 0,
-            Self::Ref => 1,
-            Self::Num => 2,
-            Self::Value => 3,
-            Self::Name => 4,
-            Self::Na => 5,
-            Self::Spill => 6,
-            Self::Calc => 7,
-            Self::Loading => 8,
-            Self::Null => 9,
-            Self::Busy => 10,
-            Self::Circular => Self::COUNT,
-        }
-    }
-
-    pub(crate) const fn from_slot(slot: u64) -> Option<Self> {
-        match slot {
-            0 => Some(Self::DivZero),
-            1 => Some(Self::Ref),
-            2 => Some(Self::Num),
-            3 => Some(Self::Value),
-            4 => Some(Self::Name),
-            5 => Some(Self::Na),
-            6 => Some(Self::Spill),
-            7 => Some(Self::Calc),
-            8 => Some(Self::Loading),
-            9 => Some(Self::Null),
-            10 => Some(Self::Busy),
-            _ => None,
-        }
-    }
-
-    /// The error a `KIND_ERROR` payload names. Every writer stores a valid
-    /// slot; a payload that names none reads as `#VALUE!`. A pass marks a
-    /// circular cell with [`Self::Circular`]'s slot until it ends.
-    pub(crate) const fn of_payload(payload: u64) -> Self {
-        match Self::from_slot(payload) {
-            Some(error) => error,
-            None if payload == Self::CIRCULAR_PAYLOAD => Self::Circular,
-            None => Self::Value,
-        }
-    }
-}
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Value {
@@ -739,7 +612,7 @@ impl FormulaEntry {
 
         encoded
             .checked_sub(1)
-            .and_then(|slot| FormulaError::from_slot(u64::from(slot)))
+            .and_then(|slot| FormulaError::from_stored(u64::from(slot)))
     }
 
     pub(crate) fn set_source_error(&mut self, error: Option<FormulaError>) {

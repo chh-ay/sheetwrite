@@ -432,16 +432,6 @@ impl CellStore {
             .map_or_else(Vec::new, |data| data.cells.dirty_coordinates())
     }
 
-    /// Whether every cell of `sheet` is loaded. True for a sheet that is not
-    /// paged; false when the sheet does not exist.
-    #[wasm_bindgen(js_name = isFullyLoaded)]
-    pub fn is_fully_loaded(&self, sheet: u32) -> bool {
-        let handle = SheetHandle::from_raw(sheet);
-        self.sheets
-            .get(handle.index())
-            .is_some_and(|data| data.cells.is_fully_loaded())
-    }
-
     /// Whether every cell from (`r0`, `c0`) to (`r1`, `c1`), both inclusive, of
     /// `sheet` is loaded. True for a sheet that is not paged; false when the
     /// sheet does not exist.
@@ -659,7 +649,7 @@ impl CellStore {
         style: u32,
     ) -> bool {
         let handle = SheetHandle::from_raw(sheet);
-        if FormulaError::from_slot(slot.into()).is_none() {
+        if FormulaError::from_stored(slot.into()).is_none() {
             return false;
         }
         let revision = self.local_dirty_revision();
@@ -1005,7 +995,7 @@ impl CellStore {
             return CellOut {
                 kind: KIND_STRING,
                 num: 0.0,
-                string: Some(FormulaError::Loading.sentinel().to_owned()),
+                string: Some(FormulaError::Loading.shown_text().to_owned()),
                 style: 0,
             };
         }
@@ -1025,7 +1015,7 @@ impl CellStore {
 
         // An error, typed or a formula's result, reads as its sentinel text.
         let shown_error = if kind == KIND_ERROR {
-            FormulaError::from_slot(payload)
+            FormulaError::from_stored(payload)
         } else if source_kind == KIND_FORMULA {
             key.and_then(|cell| formula_error_at(data, cell, &self.formula_slots))
         } else {
@@ -1041,7 +1031,7 @@ impl CellStore {
                     KIND_STRING
                 },
                 num: 0.0,
-                string: Some(error.sentinel().to_owned()),
+                string: Some(error.shown_text().to_owned()),
                 style: data.cells.style_at(index),
             };
         }

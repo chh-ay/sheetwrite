@@ -44,7 +44,7 @@ pub(super) fn cell_error(
     slots: &FormulaStore,
 ) -> Option<FormulaError> {
     match sheet.cells.kind_at(index) {
-        KIND_ERROR => Some(FormulaError::of_payload(
+        KIND_ERROR => Some(FormulaError::from_calculated_or_value_error(
             sheet.cells.resolved_payload_at(index),
         )),
         KIND_FORMULA => {
@@ -107,11 +107,11 @@ pub(super) fn resolved_text<'a>(
     match sheet.cells.kind_at(index) {
         KIND_BOOL => Some(boolean_text(sheet.cells.num_at(index) != 0.0)),
         KIND_STRING => string_from_pool_ref(strings, sheet.cells.str_id_at(index)),
-        KIND_ERROR => cell_error(sheet, index, slots).map(FormulaError::sentinel),
+        KIND_ERROR => cell_error(sheet, index, slots).map(FormulaError::shown_text),
         KIND_FORMULA => match resolve_formula_cell(sheet, index, slots)? {
             FormulaShows::Bool(value) => Some(boolean_text(value)),
             FormulaShows::Text(id) => string_from_pool_ref(strings, id),
-            FormulaShows::Error(error) => Some(error.sentinel()),
+            FormulaShows::Error(error) => Some(error.shown_text()),
             FormulaShows::Blank | FormulaShows::Number(_) => None,
         },
         _ => None,
