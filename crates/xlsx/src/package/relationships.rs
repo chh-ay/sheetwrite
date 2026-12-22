@@ -115,7 +115,13 @@ pub(super) struct NewRelationships {
 
 impl NewRelationships {
     pub(super) fn add(&mut self, kind: &str, target: Target) -> Result<String> {
-        let id = format!("rId{}", self.listed.len() + 1);
+        // One of the ids kept from another file can have this number already.
+        let mut number = self.listed.len() + 1;
+        while self.ids.contains(&format!("rId{number}")) {
+            number += 1;
+        }
+
+        let id = format!("rId{number}");
         self.add_with_id(Relationship {
             id: id.clone(),
             kind: kind.to_owned(),

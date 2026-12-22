@@ -1,7 +1,6 @@
 use std::fmt;
 use std::io::Write;
 use std::iter::Peekable;
-use std::ops::RangeInclusive;
 use std::vec;
 
 use rustc_hash::FxHashSet;
@@ -54,25 +53,22 @@ impl NewSheet {
 /// Each row that has settings.
 #[derive(Debug)]
 struct SettledRows {
-    runs: vec::IntoIter<RowSettings>,
-    open_run: Option<(RangeInclusive<u32>, RowSettings)>,
+    runs: Peekable<vec::IntoIter<RowSettings>>,
+    next_row: u32,
 }
 
 impl Iterator for SettledRows {
     type Item = (u32, RowSettings);
 
     fn next(&mut self) -> Option<Self::Item> {
-        loop {
-            if let Some((rows, settings)) = &mut self.open_run {
-                if let Some(row) = rows.next() {
-                    return Some((row, *settings));
-                }
-            }
-
-            let settings = self.runs.next()?;
-            let rows = settings.rows.first()..=settings.rows.last();
-            self.open_run = Some((rows, settings));
+        let settings = *self.runs.peek()?;
+        let row = self.next_row.max(settings.rows.first());
+        if row == settings.rows.last() {
+            self.runs.next();
         }
+
+        self.next_row = row + 1;
+        Some((row, settings))
     }
 }
 
@@ -111,10 +107,11 @@ impl<W: Write> SheetWriter<W> {
         // The sheet is written once, so its settings and pieces can move out.
         let sheet = &mut workbook.sheets[index];
         let settled_rows = SettledRows {
-            runs: std::mem::take(&mut sheet.rows).into_iter(),
-            open_run: None,
+            runs: std::mem::take(&mut sheet.rows).into_iter().peekable(),
+            next_row: 0,
         };
         let SheetPieces {
+            properties,
             before_cells,
             after_cells,
             extensions,
@@ -123,6 +120,7 @@ impl<W: Write> SheetWriter<W> {
         let ids = relate_all(&mut part, relationships)?;
 
         let mut xml = root("worksheet");
+        xml.push_str(&ids.put_into(&properties)?);
         if let Some(area) = sheet.used_area {
             xml.push_str("<dimension ref=\"");
             write_area(area, &mut xml);
@@ -131,8 +129,8 @@ impl<W: Write> SheetWriter<W> {
         xml.push_str(&ids.put_into(&before_cells)?);
         xml.push_str("<sheetData>");
 
-        let tables = workbook.tables.iter();
-        let on_sheet = tables.filter(|table| table.sheet == index);
+        let on_sheet = workbook.tables.iter().filter(|table| table.sheet == index);
+        let tables = on_sheet.map(NewTable::new).collect();
         let format_count = match &workbook.cell_formats {
             CellFormats::Listed(formats) => Some(formats.len().max(1)),
             CellFormats::Part(_) => None,
@@ -140,6 +138,7 @@ impl<W: Write> SheetWriter<W> {
 
         Ok(Self {
             part,
+            workbook,
             index,
             format_count,
             ids,
@@ -152,9 +151,8 @@ impl<W: Write> SheetWriter<W> {
             settled_rows: settled_rows.peekable(),
             filled_areas: Vec::new(),
             shared_formulas: FxHashSet::default(),
-            tables: on_sheet.map(NewTable::new).collect(),
+            tables,
             tables_in_row: Vec::new(),
-            workbook,
         })
     }
 
@@ -333,9 +331,9 @@ impl<W: Write> SheetWriter<W> {
     }
 
     /// Leaves the tag open.
-    fn push_row_tag(&mut self, row: u32, settings: Option<&RowSettings>) {
+    fn push_row_tag(&mut self, row: u32, known: Option<&RowSettings>) {
         self.xml.push_str(&format!("<row r=\"{}\"", row + 1));
-        let Some(settings) = settings else {
+        let Some(settings) = known else {
             return;
         };
 

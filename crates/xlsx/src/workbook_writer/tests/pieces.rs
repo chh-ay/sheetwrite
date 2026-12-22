@@ -1,0 +1,140 @@
+//! What another writer adds to a workbook: elements around the cells and whole parts.
+
+use super::{cell, open, part, plain_sheet, write_sheet};
+use crate::package::relationships::{Relationship, Target};
+use crate::{
+    CellFormats, ExtraPart, NewRelationship, NewSheet, NewWorkbook, SheetPieces, WorkbookPieces,
+    WrittenValue,
+};
+
+const DRAWING: &str = "xl/drawings/drawing1.xml";
+
+fn drawing() -> NewRelationship {
+    NewRelationship {
+        name: "drawing".to_owned(),
+        kind: "http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing"
+            .to_owned(),
+        target: Target::Part(DRAWING.to_owned()),
+    }
+}
+
+fn sheet_with_drawing() -> NewSheet {
+    NewSheet {
+        used_area: crate::address::parse_area(b"A1:B2"),
+        pieces: SheetPieces {
+            properties: "<sheetPr/>".to_owned(),
+            before_cells: "<sheetViews/>".to_owned(),
+            after_cells: "<drawing r:id=\"\u{1}drawing\u{1}\"/>".to_owned(),
+            extensions: "<ext/>".to_owned(),
+            relationships: vec![drawing()],
+        },
+        ..plain_sheet()
+    }
+}
+
+#[test]
+fn pieces_of_a_sheet_stand_in_the_order_of_the_format() {
+    let workbook = NewWorkbook {
+        sheets: vec![sheet_with_drawing()],
+        cell_formats: CellFormats::Part("<styleSheet/>".to_owned()),
+        pieces: WorkbookPieces {
+            views: "<bookViews/>".to_owned(),
+            names: "<definedName name=\"A\">1</definedName>".to_owned(),
+            calculation: " iterate=\"1\"".to_owned(),
+            after_calculation: "<pivotCaches/>".to_owned(),
+            ..WorkbookPieces::default()
+        },
+        ..NewWorkbook::default()
+    };
+    let mut sheet = workbook
+        .write_to(Vec::new())
+        .unwrap()
+        .start_sheet()
+        .unwrap();
+    sheet
+        .write_cell(&cell("A1", WrittenValue::Number(1.0)))
+        .unwrap();
+    let extra = ExtraPart {
+        name: DRAWING.to_owned(),
+        content_type: "application/vnd.openxmlformats-officedocument.drawing+xml".to_owned(),
+        ..ExtraPart::default()
+    };
+    let workbook = sheet.finish().unwrap();
+    let file = workbook
+        .add_part(extra, b"<xdr/>")
+        .unwrap()
+        .finish()
+        .unwrap();
+
+    let in_order = |xml: &str, elements: &[&str]| {
+        let places: Vec<_> = elements.iter().map(|element| xml.find(element)).collect();
+        assert!(places.iter().all(Option::is_some), "{xml}");
+        assert!(places.is_sorted(), "{xml}");
+    };
+    in_order(
+        &part(&file, "xl/worksheets/sheet1.xml"),
+        &[
+            "<sheetPr/>",
+            "<dimension ",
+            "<sheetViews/>",
+            "<sheetData>",
+            "<drawing r:id=\"rId",
+            "<extLst><ext/>",
+        ],
+    );
+    in_order(
+        &part(&file, "xl/workbook.xml"),
+        &[
+            "<bookViews/>",
+            "<sheets>",
+            "<definedName ",
+            "<calcPr iterate=\"1\"/>",
+            "<pivotCaches/>",
+        ],
+    );
+    assert_eq!(part(&file, "xl/styles.xml"), "<styleSheet/>");
+    assert_eq!(part(&file, DRAWING), "<xdr/>");
+}
+
+/// A part kept from another file has its ids already.
+#[test]
+fn new_ids_leave_room_for_kept_ones() {
+    let kept = |id: &str| Relationship {
+        id: id.to_owned(),
+        kind: "image".to_owned(),
+        target: Target::External("https://example.com/a.png".to_owned()),
+    };
+    let extra = |kept_relationships| ExtraPart {
+        name: DRAWING.to_owned(),
+        relationships: vec![NewRelationship {
+            target: Target::External("https://example.com/b.png".to_owned()),
+            ..drawing()
+        }],
+        kept_relationships,
+        ..ExtraPart::default()
+    };
+    let write_part = |part| {
+        let workbook = NewWorkbook {
+            sheets: vec![plain_sheet()],
+            ..NewWorkbook::default()
+        };
+        let sheet = workbook.write_to(Vec::new())?.start_sheet()?;
+        let writer = sheet.finish()?;
+        writer.add_part(part, b"\x01drawing\x01")?.finish()
+    };
+
+    let file = write_part(extra(vec![kept("rId2")])).unwrap();
+    assert_eq!(part(&file, DRAWING), "rId3");
+    assert!(write_part(extra(vec![kept("rId2"), kept("rId2")])).is_err());
+}
+
+/// Such a file is damaged, whatever a program makes of it.
+#[test]
+fn a_relationship_to_a_missing_part_is_refused() {
+    assert!(write_sheet(&sheet_with_drawing(), &[]).is_err());
+    let without = NewSheet {
+        pieces: SheetPieces::default(),
+        ..sheet_with_drawing()
+    };
+    open(write_sheet(&without, &[]).unwrap());
+}

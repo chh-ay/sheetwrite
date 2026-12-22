@@ -248,9 +248,8 @@ impl<W: Write> WorkbookWriter<W> {
             &mut part,
             std::mem::take(&mut workbook.pieces.relationships),
         )?;
-        let xml = workbook_xml(&mut part, &link_names, &workbook)?;
-        let xml = ids.put_into(&xml)?;
-        part.write(xml.as_bytes())?;
+        let marked = workbook_xml(&mut part, &link_names, &workbook)?;
+        part.write(ids.put_into(&marked)?.as_bytes())?;
         part.finish()?.finish()
     }
 }

@@ -12,6 +12,7 @@ use crate::linked_workbooks::LinkedWorkbook;
 use crate::package::relationships::{Relationship, Target};
 use crate::package::PackageReader;
 use crate::problem::{Problem, Problems};
+use crate::rich_errors::{RichErrors, RichValueKinds, RichValues};
 use crate::shared_strings::SharedStrings;
 use crate::sheet::{Shared, SheetReader};
 use crate::skipped::{Skipped, SkippedList};
@@ -22,10 +23,11 @@ use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::StartTag;
 use crate::zip::reader::PartReader;
 
-/// The second is that of files saved as "Strict Open XML".
-const RELATIONSHIPS: [&str; 2] = [
+/// The second is that of files saved as "Strict Open XML", the third that of newer parts.
+const RELATIONSHIPS: [&str; 3] = [
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/",
     "http://purl.oclc.org/ooxml/officeDocument/relationships/",
+    "http://schemas.microsoft.com/office/2017/06/relationships/",
 ];
 
 pub type PartSheetReader<'a, F> = SheetReader<'a, PartReader<'a, F>>;
@@ -38,6 +40,7 @@ pub struct WorkbookReader<F> {
     sheets: Vec<Sheet>,
     date_system: DateSystem,
     strings: SharedStrings,
+    rich_errors: RichErrors,
     styles: Styles,
     names: Vec<DefinedName>,
     tables: Vec<Table>,
@@ -104,6 +107,7 @@ impl<F: Read + Seek> WorkbookReader<F> {
             None => Styles::default(),
         };
 
+        let rich_errors = read_rich_errors(&mut package, &relationships)?;
         let mut problems = listed.problems;
         let tables = read_tables(&mut package, &listed.sheets, &listed.names, &mut problems)?;
         let mut linked_workbooks = Vec::new();
@@ -118,6 +122,7 @@ impl<F: Read + Seek> WorkbookReader<F> {
             sheets: listed.sheets,
             date_system: listed.date_system,
             strings,
+            rich_errors,
             styles,
             names: listed.names,
             tables,
@@ -189,6 +194,7 @@ impl<F: Read + Seek> WorkbookReader<F> {
 
         let shared = Shared {
             strings: &self.strings,
+            rich_errors: &self.rich_errors,
             date_system: self.date_system,
             cell_format_count: self.styles.cell_format_count(),
         };
@@ -351,6 +357,22 @@ fn read_tables<F: Read + Seek>(
     }
 
     Ok(tables)
+}
+
+fn read_rich_errors<F: Read + Seek>(
+    package: &mut PackageReader<F>,
+    relationships: &[Relationship],
+) -> Result<RichErrors> {
+    let parts = related_part(relationships, "sheetMetadata")
+        .zip(related_part(relationships, "rdRichValueStructure"))
+        .zip(related_part(relationships, "rdRichValue"));
+    let Some(((metadata, kinds), values)) = parts else {
+        return Ok(RichErrors::default());
+    };
+
+    let known_kinds = RichValueKinds::read(package.xml(kinds)?)?;
+    let known_values = RichValues::read(package.xml(values)?, &known_kinds)?;
+    RichErrors::read(package.xml(metadata)?, &known_values)
 }
 
 fn related_part<'a>(relationships: &'a [Relationship], kind: &str) -> Option<&'a str> {

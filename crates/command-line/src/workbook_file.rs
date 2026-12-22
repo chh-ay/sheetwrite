@@ -170,11 +170,8 @@ fn read_workbook(path: &Path, limits: &Limits) -> Result<WorkbookFile, Error> {
                 read.blocks.push(block);
             }
 
-            let hidden_rows = cells
-                .hidden_rows()
-                .iter()
-                .map(|[first, last]| last - first + 1);
-            let hidden_count: u32 = hidden_rows.sum();
+            let hidden_rows = cells.rows().iter().filter(|run| run.hides_cells());
+            let hidden_count: u32 = hidden_rows.map(|run| run.rows.count()).sum();
             read.skipped = cells.skipped().to_vec();
             read.skipped.extend(not_calculated(
                 "hidden rows",

@@ -23,7 +23,9 @@ pub struct NewRelationship {
 /// The elements of a sheet beside its cells, in the order of the file format.
 #[derive(Debug, Clone, Default)]
 pub struct SheetPieces {
-    /// Up to `<cols>`.
+    /// `<sheetPr>`.
+    pub properties: String,
+    /// From `<sheetViews>` to `<cols>`.
     pub before_cells: String,
     /// From `<sheetCalcPr>` to `<controls>`.
     pub after_cells: String,
@@ -97,7 +99,6 @@ mod tests {
         let mut ids = Ids::default();
         ids.insert("chart", "rId7".to_owned()).unwrap();
         ids.insert("notes", "rId8".to_owned()).unwrap();
-        assert!(ids.insert("chart", "rId9".to_owned()).is_err());
 
         let numbered = |xml| ids.put_into(xml).map(std::borrow::Cow::into_owned).ok();
         assert_eq!(numbered("<a/>").as_deref(), Some("<a/>"));
@@ -107,5 +108,6 @@ mod tests {
         );
         assert_eq!(numbered("\u{1}other\u{1}"), None);
         assert_eq!(numbered("\u{1}chart"), None);
+        assert!(ids.insert("chart", "rId9".to_owned()).is_err());
     }
 }

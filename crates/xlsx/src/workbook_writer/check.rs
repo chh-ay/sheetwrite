@@ -2,6 +2,7 @@
 //! reader refuses a file, and those of Excel.
 
 use rustc_hash::FxHashSet;
+use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_base::{Area, Axis};
 use sheetwrite_document::{SheetName, Style};
 
@@ -9,7 +10,7 @@ use super::{CellFormats, NewWorkbook};
 use crate::defined_names::DefinedName;
 use crate::error::{Error, Result, SheetFault};
 use crate::linked_workbooks::LinkedWorkbook;
-use crate::rows::RowSettings;
+use crate::rows::{RowSettings, OUTLINE_LEVEL_MAX};
 use crate::tables::{Table, TakenNames};
 use crate::workbook::Visibility;
 
@@ -46,6 +47,16 @@ fn check_sheets(workbook: &NewWorkbook) -> Result<()> {
             let subject = format!("the row settings of the sheet {}", sheet.name);
             return Err(refused(SheetFault::RowOrder, subject));
         }
+
+        let mut rows = sheet.rows.iter();
+        if let Some(run) = rows.find(|run| !are_settings_possible(run, &workbook.cell_formats)) {
+            let subject = format!(
+                "the row {} of the sheet {}",
+                run.rows.first() + 1,
+                sheet.name
+            );
+            return Err(refused(SheetFault::Row, subject));
+        }
     }
 
     let mut sheets = workbook.sheets.iter();
@@ -54,6 +65,19 @@ fn check_sheets(workbook: &NewWorkbook) -> Result<()> {
     }
 
     Ok(())
+}
+
+fn are_settings_possible(run: &RowSettings, formats: &CellFormats) -> bool {
+    let has_height = run
+        .height
+        .is_none_or(|height| height.points.is_finite() && height.points >= 0.0);
+    let has_style = match formats {
+        CellFormats::Listed(listed) => run
+            .style
+            .is_none_or(|style| usize_from_u32(style) < listed.len().max(1)),
+        CellFormats::Part(_) => true,
+    };
+    has_height && has_style && run.outline_level <= OUTLINE_LEVEL_MAX
 }
 
 fn are_rows_in_order(runs: &[RowSettings]) -> bool {
