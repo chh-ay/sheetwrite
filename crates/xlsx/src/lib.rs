@@ -21,6 +21,7 @@ mod part_name;
 mod problem;
 mod shared_strings;
 mod sheet;
+mod skipped;
 mod spreadsheet;
 mod styles;
 #[cfg(test)]
@@ -63,6 +64,8 @@ pub use sheet::FormulaKind;
 pub use sheet::FormulaText;
 pub use sheet::PlacedBlock;
 pub use sheet::SheetReader;
+pub use skipped::Skipped;
+pub use skipped::SkippedEffect;
 pub use tables::ColumnFormula;
 pub use tables::ColumnTotal;
 pub use tables::Table;

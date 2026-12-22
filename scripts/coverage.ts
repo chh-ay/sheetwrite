@@ -39,6 +39,10 @@ const RUST_CRATES = [
     directory: "crates/base",
   },
   {
+    name: "command-line",
+    directory: "crates/command-line",
+  },
+  {
     name: "document",
     directory: "crates/document",
   },
