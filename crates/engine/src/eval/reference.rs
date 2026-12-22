@@ -908,7 +908,7 @@ fn offset_span(
     let start = f64::from(first) + shift.unwrap_or(0.0).trunc();
     let end = match size {
         None => start + f64::from(last - first),
-        Some(size) if size == 0.0 => return Err(FormulaError::Ref),
+        Some(0.0) => return Err(FormulaError::Ref),
         Some(size) => start + size.trunc() - size.signum(),
     };
     let (low, high) = (start.min(end), start.max(end));

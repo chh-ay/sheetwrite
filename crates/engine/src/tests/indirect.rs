@@ -34,7 +34,7 @@ fn offset_indirect_a1_and_r1c1_resolve_absolute_relative_and_quoted_sheet_addres
 #[test]
 fn offset_indirect_errors_reject_invalid_references_and_propagate_input_errors() {
     let mut store = CellStore::new();
-    let sheet = store.add_sheet(4, 24);
+    let sheet = store.add_sheet(4, 32);
     let cases = [
         ("=OFFSET(A1,-1,0)", "#REF!"),
         ("=OFFSET(A1,0,-1)", "#REF!"),
