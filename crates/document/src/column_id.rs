@@ -1,5 +1,5 @@
 use crate::record::checked_text;
-use crate::sheet_object_id::is_within;
+use crate::text_rules::is_within;
 
 /// As long as Excel's longest column name.
 const NAME_UNITS_MAX: usize = 255;

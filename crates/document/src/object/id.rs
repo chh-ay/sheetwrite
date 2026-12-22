@@ -1,23 +1,26 @@
+use crate::change::SheetId;
 use crate::record::{write_string, Input, Record};
+use crate::text_rules::{is_id, is_within};
 
 const ID_UNITS_MAX: usize = 128;
 
-/// The id of a note, a link or another object on a sheet, in files and between
-/// peers. Objects of one type on one sheet have different ids.
+/// Where an object belongs. Its id is its own among those of its type there.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct SheetObjectId(Box<str>);
+pub enum ObjectScope {
+    Workbook,
+    Sheet(SheetId),
+}
 
-impl SheetObjectId {
+/// The id of a note, a link or another object, in files and between peers.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct ObjectId(Box<str>);
+
+impl ObjectId {
     /// `None` for an id that is empty, too long, has white space at an end or
     /// holds a control character.
     #[must_use]
     pub fn new(id: &str) -> Option<Self> {
-        let is_valid = !id.is_empty()
-            && id.trim() == id
-            && !id.contains(char::is_control)
-            && is_within(id, ID_UNITS_MAX);
-
-        is_valid.then(|| Self(Box::from(id)))
+        is_id(id, ID_UNITS_MAX).then(|| Self(Box::from(id)))
     }
 
     #[must_use]
@@ -37,17 +40,10 @@ impl SheetObjectId {
     }
 }
 
-/// Lengths count UTF-16 units, as JavaScript and Excel do.
-pub(crate) fn is_within(text: &str, units_max: usize) -> bool {
-    text.len() <= units_max || text.encode_utf16().count() <= units_max
-}
-
-impl Record for SheetObjectId {
+impl Record for ObjectId {
     fn read(input: &mut Input<'_, '_>) -> Self {
-        Self::new(&input.string()).unwrap_or_else(|| {
-            input.refuse();
-            Self(Box::from("refused"))
-        })
+        let id = input.string();
+        input.checked(Self::new(&id), || Self(Box::default()))
     }
 
     fn write(&self, out: &mut String) {

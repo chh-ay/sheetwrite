@@ -1,5 +1,5 @@
-//! Values that are not a plain list of fields: a text or a list with a rule,
-//! one of some words, and one of some members.
+//! Values that are not a plain list of fields: a text with a rule, a list with
+//! a limit, and one of some members.
 
 use super::{Input, Record};
 
@@ -34,10 +34,8 @@ macro_rules! checked_text {
 
         impl $crate::record::Record for $text {
             fn read(input: &mut $crate::record::Input<'_, '_>) -> Self {
-                Self::new(&input.string()).unwrap_or_else(|| {
-                    input.refuse();
-                    Self(Box::from(""))
-                })
+                let text = input.string();
+                input.checked(Self::new(&text), || Self(Box::default()))
             }
 
             fn write(&self, out: &mut String) {
@@ -48,9 +46,10 @@ macro_rules! checked_text {
 }
 pub(crate) use checked_text;
 
-/// `checked_list! { Name of Item: is_valid }`, where `is_valid` takes a `&[Item]`.
+/// `checked_list! { Name of Item, up to COUNT_MAX, if is_valid }`, where
+/// `is_valid` takes a `&[Item]` and can be left out.
 macro_rules! checked_list {
-    ($(#[$attribute:meta])* $list:ident of $item:ty: $is_valid:expr $(,)?) => {
+    ($(#[$attribute:meta])* $list:ident of $item:ty, up to $count_max:expr $(, if $is_valid:expr)? $(,)?) => {
         $(#[$attribute])*
         #[derive(Clone, Debug, PartialEq, Eq)]
         pub struct $list(Vec<$item>);
@@ -58,7 +57,8 @@ macro_rules! checked_list {
         impl $list {
             #[must_use]
             pub fn new(items: Vec<$item>) -> Option<Self> {
-                $is_valid(&items).then_some(Self(items))
+                let is_valid = items.len() <= $count_max $(&& $is_valid(&items))?;
+                is_valid.then_some(Self(items))
             }
 
             #[must_use]
@@ -69,56 +69,17 @@ macro_rules! checked_list {
 
         impl $crate::record::Record for $list {
             fn read(input: &mut $crate::record::Input<'_, '_>) -> Self {
-                let items = <Vec<$item> as $crate::record::Record>::read(input);
-
-                Self::new(items).unwrap_or_else(|| {
-                    input.refuse();
-                    Self(Vec::new())
-                })
+                let items = input.list($count_max);
+                input.checked(Self::new(items), || Self(Vec::new()))
             }
 
             fn write(&self, out: &mut String) {
-                self.0.write(out);
+                $crate::record::write_list(out, &self.0);
             }
         }
     };
 }
 pub(crate) use checked_list;
-
-macro_rules! words {
-    ($(#[$attribute:meta])* $words:ident {
-        $first:ident = $first_name:literal
-        $(, $(#[$word_attribute:meta])* $word:ident = $name:literal)* $(,)?
-    }) => {
-        $(#[$attribute])*
-        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-        pub enum $words {
-            $first,
-            $($(#[$word_attribute])* $word),*
-        }
-
-        impl $crate::record::Record for $words {
-            fn read(input: &mut $crate::record::Input<'_, '_>) -> Self {
-                match &*input.string() {
-                    $first_name => Self::$first,
-                    $($name => Self::$word,)*
-                    _ => {
-                        input.refuse();
-                        Self::$first
-                    }
-                }
-            }
-
-            fn write(&self, out: &mut String) {
-                $crate::record::write_string(out, match self {
-                    Self::$first => $first_name,
-                    $(Self::$word => $name),*
-                });
-            }
-        }
-    };
-}
-pub(crate) use words;
 
 /// An object with exactly one of these members, which says what it is. The
 /// first variant stands in after a fault, so it must not hold the type itself.

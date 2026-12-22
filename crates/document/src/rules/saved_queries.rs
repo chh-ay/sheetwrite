@@ -2,17 +2,18 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::names::{folded, NamesInUse};
 use super::{other_than_changed, workbook_key};
+use crate::object::change::ObjectChanges;
+use crate::object::change::ObjectKey;
+use crate::object::id::{ObjectId, ObjectScope};
+use crate::object::refusal::ObjectRefusal;
 use crate::object::{DocumentObject, ObjectType};
-use crate::object_change::ObjectChanges;
-use crate::object_id::{ObjectId, ObjectKey, ObjectScope};
-use crate::object_refusal::ObjectRefusal;
 use crate::objects::Objects;
 use crate::saved_query::SavedQuery;
 
 const COUNT_MAX: usize = 1_024;
 
-pub(crate) fn check(objects: &Objects, changed: &ObjectChanges) -> Result<(), ObjectRefusal> {
-    let is_concerned = changed
+pub(crate) fn check(objects: &Objects, previous: &ObjectChanges) -> Result<(), ObjectRefusal> {
+    let is_concerned = previous
         .iter()
         .any(|(key, _)| key.object_type == ObjectType::SavedQuery);
     if !is_concerned {
@@ -21,16 +22,19 @@ pub(crate) fn check(objects: &Objects, changed: &ObjectChanges) -> Result<(), Ob
 
     let queries: Vec<(&SavedQuery, ObjectKey)> = objects
         .iter(&ObjectScope::Workbook, ObjectType::SavedQuery)
-        .filter_map(|object| match object {
-            DocumentObject::SavedQuery(query) => Some((query, workbook_key(object))),
-            _ => None,
+        .filter_map(|object| {
+            let DocumentObject::SavedQuery(query) = object else {
+                return None;
+            };
+
+            Some((query, workbook_key(object)))
         })
         .collect();
     if queries.len() > COUNT_MAX {
         return Err(ObjectRefusal::TooMany(ObjectType::SavedQuery));
     }
 
-    let mut names = NamesInUse::new(changed);
+    let mut names = NamesInUse::new(previous);
     let mut output_tables = BTreeMap::new();
     for (query, key) in &queries {
         names.add(folded(query.name.as_str()), key.clone())?;
@@ -41,7 +45,7 @@ pub(crate) fn check(objects: &Objects, changed: &ObjectChanges) -> Result<(), Ob
 
         if let Some(other) = output_tables.insert(&output.table_id, key.clone()) {
             return Err(ObjectRefusal::OutputTableTaken(other_than_changed(
-                changed,
+                previous,
                 other,
                 key.clone(),
             )));
@@ -78,17 +82,19 @@ fn check_joins(queries: &[(&SavedQuery, ObjectKey)]) -> Result<(), ObjectRefusal
     while let Some(id) = ready.pop() {
         unmet_joins.remove(id);
         for reader in joined_by.remove(id).unwrap_or_default() {
-            if let Some(count) = unmet_joins.get_mut(reader) {
-                *count -= 1;
-                if *count == 0 {
-                    ready.push(reader);
-                }
+            let Some(count) = unmet_joins.get_mut(reader) else {
+                continue;
+            };
+
+            *count -= 1;
+            if *count == 0 {
+                ready.push(reader);
             }
         }
     }
 
     // What is left waits for a cycle or is in one. Following the joins ends in it.
-    let waiting: BTreeMap<&ObjectId, (&SavedQuery, &ObjectKey)> = queries
+    let waiting: BTreeMap<_, _> = queries
         .iter()
         .filter(|(query, _)| unmet_joins.contains_key(&query.id))
         .map(|(query, key)| (&query.id, (*query, key)))

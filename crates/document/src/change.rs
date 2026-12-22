@@ -5,15 +5,24 @@ use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_base::{Area, Axis, CellPos, Cut, Shift};
 
 use crate::cell_block::CellBlock;
+use crate::text_rules::is_id;
+
+const UNITS_MAX: usize = 128;
 
 /// The id in files and between peers, not the engine's live handle.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct SheetId(Rc<str>);
 
 impl SheetId {
+    /// `None` for an id that is empty, longer than 128 UTF-16 units, has white
+    /// space at an end or holds a control character.
     #[must_use]
-    pub fn new(id: &str) -> Self {
-        Self(Rc::from(id))
+    pub fn new(id: &str) -> Option<Self> {
+        is_id(id, UNITS_MAX).then(|| Self(Rc::from(id)))
+    }
+
+    pub(crate) fn stand_in() -> Self {
+        Self(Rc::from(""))
     }
 
     #[must_use]

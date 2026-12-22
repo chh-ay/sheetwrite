@@ -1,7 +1,8 @@
 use sheetwrite_base::JsonKind;
 
 use crate::column_id::ColumnId;
-use crate::record::{checked_list, one_of, record, words, FiniteNumber, Input, Record};
+use crate::finite_number::FiniteNumber;
+use crate::record::{checked_list, choice, one_of, record, Input, Record};
 
 /// Each level takes two of the 128 levels that the JSON reader allows, and the
 /// document around a query needs some. A deeper condition could be saved but
@@ -10,12 +11,10 @@ const DEPTH_MAX: usize = 48;
 const CONDITION_COUNT_MAX: usize = 16_384;
 
 checked_list! {
-    QueryConditions of QueryCondition: |conditions: &[QueryCondition]| {
-        conditions.len() <= CONDITION_COUNT_MAX
-    }
+    QueryConditions of QueryCondition, up to CONDITION_COUNT_MAX
 }
 
-words! {
+choice! {
     QueryOperator {
         Equal = "equal",
         NotEqual = "notEqual",

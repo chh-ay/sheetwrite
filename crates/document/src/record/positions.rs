@@ -10,10 +10,8 @@ const FIRST_CELL: CellPos = match (Row::new(0), Col::new(0)) {
 
 impl Record for Row {
     fn read(input: &mut Input<'_, '_>) -> Self {
-        Self::new(u32::read(input)).unwrap_or_else(|| {
-            input.refuse();
-            FIRST_CELL.row
-        })
+        let index = u32::read(input);
+        input.checked(Self::new(index), || FIRST_CELL.row)
     }
 
     fn write(&self, out: &mut String) {
@@ -23,10 +21,8 @@ impl Record for Row {
 
 impl Record for Col {
     fn read(input: &mut Input<'_, '_>) -> Self {
-        Self::new(u32::read(input)).unwrap_or_else(|| {
-            input.refuse();
-            FIRST_CELL.col
-        })
+        let index = u32::read(input);
+        input.checked(Self::new(index), || FIRST_CELL.col)
     }
 
     fn write(&self, out: &mut String) {
@@ -86,11 +82,7 @@ impl Record for SheetArea {
 impl Record for SheetId {
     fn read(input: &mut Input<'_, '_>) -> Self {
         let id = input.string();
-        if id.is_empty() {
-            input.refuse();
-        }
-
-        Self::new(&id)
+        input.checked(Self::new(&id), Self::stand_in)
     }
 
     fn write(&self, out: &mut String) {

@@ -1,8 +1,9 @@
 use crate::document::Document;
+use crate::object::change::ObjectKey;
+use crate::object::change::{ObjectChange, ObjectChanges};
+use crate::object::id::{ObjectId, ObjectScope};
+use crate::object::refusal::ObjectRefusal;
 use crate::object::{DocumentObject, ObjectType};
-use crate::object_change::{ObjectChange, ObjectChanges};
-use crate::object_id::{ObjectId, ObjectKey, ObjectScope};
-use crate::object_refusal::ObjectRefusal;
 use crate::record::from_json;
 
 fn key(id: &str) -> ObjectKey {
@@ -66,7 +67,10 @@ fn a_query_that_another_one_joins_cannot_be_removed() {
     };
     assert_eq!(refusal, Some(expected));
 
-    let both = vec![ObjectChange::Remove(key("a")), ObjectChange::Remove(key("b"))];
+    let both = vec![
+        ObjectChange::Remove(key("a")),
+        ObjectChange::Remove(key("b")),
+    ];
     assert_eq!(change(&mut document, both), None);
 }
 

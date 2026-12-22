@@ -53,28 +53,40 @@ fn a_formula_starts_with_an_equals_sign_and_has_a_limit() {
 
 #[test]
 fn a_refusal_names_the_field() {
-    let refused = |json: &str, field| {
+    let refused = |json: &str, field: &str| {
         let whole = from_json::<Hierarchy>(json).err();
-        assert_eq!(whole, Some(RecordError::InvalidField(field)), "{json}");
+        let expected = RecordError::InvalidField(field.to_owned());
+        assert_eq!(whole, Some(expected), "{json}");
     };
-    let too_many: Vec<String> = (0..65).map(|level| format!("\"{level}\"")).collect();
 
     refused(&HIERARCHY.replace("Place", "[Place]"), "name");
-    for levels in ["", "\"a\",\"a\"", "\"\"", &too_many.join(",")] {
-        refused(&HIERARCHY.replace("\"a\",\"b\"", levels), "levels");
+    for (levels, field) in [
+        ("", "levels"),
+        ("\"a\",\"a\"", "levels"),
+        ("\"\"", "levels[0]"),
+    ] {
+        refused(&HIERARCHY.replace("\"a\",\"b\"", levels), field);
     }
+
+    let too_many: Vec<String> = (0..65).map(|level| format!("\"{level}\"")).collect();
+    let json = HIERARCHY.replace("\"a\",\"b\"", &too_many.join(","));
+    let expected = RecordError::TooManyEntries {
+        field: "levels".to_owned(),
+        count_max: 64,
+    };
+    assert_eq!(from_json::<Hierarchy>(&json).err(), Some(expected));
 
     for (old, new, field) in [
         ("Day\",\"name", "Net \",\"name", "columns"),
-        ("currency", "money", "type"),
-        ("#,##0.00", "", "numberFormat"),
+        ("currency", "money", "columns[0].type"),
+        ("#,##0.00", "", "columns[0].numberFormat"),
         (":2,", ":-2,", "rowCount"),
         (":2,", ":2147483648,", "rowCount"),
     ] {
         let json = STORED_TABLE.replace(old, new);
         assert_eq!(
             from_json::<StoredTable>(&json).err(),
-            Some(RecordError::InvalidField(field)),
+            Some(RecordError::InvalidField(field.to_owned())),
             "{json}"
         );
     }

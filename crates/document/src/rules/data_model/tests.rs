@@ -1,8 +1,9 @@
 use crate::document::Document;
+use crate::object::change::ObjectKey;
+use crate::object::change::{ObjectChange, ObjectChanges};
+use crate::object::id::{ObjectId, ObjectScope};
+use crate::object::refusal::ObjectRefusal;
 use crate::object::{DocumentObject, ObjectType};
-use crate::object_change::{ObjectChange, ObjectChanges};
-use crate::object_id::{ObjectId, ObjectKey, ObjectScope};
-use crate::object_refusal::ObjectRefusal;
 use crate::record::{from_json, Record};
 
 fn key(object_type: ObjectType, id: &str) -> ObjectKey {

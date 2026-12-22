@@ -1,5 +1,10 @@
+use sheetwrite_base::{Area, Axis, CellPos, Col, Cut, LineShift, Lines, Row, Shift};
+
 use super::{PublicLocator, QueryCondition, QueryConditions, QuerySource, QuerySteps, SavedQuery};
+use crate::change::SheetId;
 use crate::column_id::ColumnId;
+use crate::moved_cells::{AfterMove, FollowsCells, MovedCells};
+use crate::object::id::ObjectScope;
 use crate::record::{from_json, to_json, RecordError};
 use crate::saved_query::QueryStep;
 
@@ -13,7 +18,7 @@ fn host() -> String {
     format!(r#"{{"host":{{"sourceId":"s","columns":{COLUMNS}}}}}"#)
 }
 
-fn refused_field(json: &str) -> &'static str {
+fn refused_field(json: &str) -> String {
     match from_json::<SavedQuery>(json) {
         Err(RecordError::InvalidField(field)) => field,
         other => panic!("{other:?}: {json}"),
@@ -76,38 +81,45 @@ fn a_value_no_query_can_have_is_refused() {
         r#"{"select":null}"#,
         r#"{"select":["a"],"filter":{"isNull":"a"}}"#,
     ] {
-        assert_eq!(refused_field(&query(&host(), step)), "steps", "{step}");
+        assert_eq!(refused_field(&query(&host(), step)), "steps[0]", "{step}");
     }
 
     for (step, field) in [
-        (r#"{"select":[""]}"#, "select"),
+        (r#"{"select":[""]}"#, "select[0]"),
         (
             r#"{"filter":{"compare":{"columnId":"a","operator":"equal","value":1e999}}}"#,
-            "value",
+            "filter.compare.value",
         ),
         (
             r#"{"filter":{"compare":{"columnId":"a","operator":"equal","value":[]}}}"#,
-            "value",
+            "filter.compare.value",
         ),
         (
             r#"{"group":{"keyColumnIds":[],"aggregates":[{"id":"n","name":"N","summary":{"rowCount":false}}]}}"#,
-            "rowCount",
+            "group.aggregates[0].summary.rowCount",
         ),
     ] {
-        assert_eq!(refused_field(&query(&host(), step)), field, "{step}");
+        let expected = format!("steps[0].{field}");
+        assert_eq!(refused_field(&query(&host(), step)), expected, "{step}");
     }
 
     for delimiter in ["", ";;", "é", "\\n", "\\\"", "\\u0000"] {
         let source = format!(
             r#"{{"csv":{{"sourceId":"s","columns":{COLUMNS},"delimiter":"{delimiter}"}}}}"#
         );
-        assert_eq!(refused_field(&query(&source, "")), "delimiter", "{source}");
+        let field = refused_field(&query(&source, ""));
+        assert_eq!(field, "source.csv.delimiter", "{source}");
     }
 
     let no_columns = r#"{"host":{"sourceId":"s","columns":[]}}"#;
     assert!(from_json::<QuerySource>(no_columns).is_err());
     let too_many = vec![r#"{"select":["a"]}"#; 257].join(",");
-    assert_eq!(refused_field(&query(&host(), &too_many)), "steps");
+    let expected = RecordError::TooManyEntries {
+        field: "steps".to_owned(),
+        count_max: 256,
+    };
+    let refused = from_json::<SavedQuery>(&query(&host(), &too_many)).err();
+    assert_eq!(refused, Some(expected));
 }
 
 #[test]
@@ -153,5 +165,50 @@ fn a_locator_names_no_user() {
         "sales",
     ] {
         assert!(PublicLocator::new(allowed).is_some(), "{allowed}");
+    }
+}
+
+fn cell(row: u32, column: u32) -> CellPos {
+    CellPos {
+        row: Row::new(row).unwrap(),
+        col: Col::new(column).unwrap(),
+    }
+}
+
+/// A place is a sheet, a row and a column.
+#[test]
+fn the_start_cell_follows_its_cell_or_stays() {
+    let (own, other) = (SheetId::new("s1").unwrap(), SheetId::new("s2").unwrap());
+    let rows = |first, last| Lines::between(Axis::Row, first, last).unwrap();
+    let insert = Shift::Lines(LineShift::Insert(rows(0, 1)));
+    let remove = Shift::Lines(LineShift::Remove(rows(3, 3)));
+    let cut = |from: CellPos, to: CellPos| Cut::new(Area::new(from, from), to).unwrap();
+    let (start, far) = (cell(3, 2), cell(8, 5));
+
+    for (moved, new_place) in [
+        (MovedCells::on_sheet(&own, insert), Some(("s1", 5, 2))),
+        (MovedCells::on_sheet(&other, insert), None),
+        (
+            MovedCells::cut(&own, &other, cut(start, far)),
+            Some(("s2", 8, 5)),
+        ),
+        // Its cell is gone, but the output table can still be there.
+        (MovedCells::on_sheet(&own, remove), None),
+        (MovedCells::cut(&other, &own, cut(far, start)), None),
+    ] {
+        let place = |(sheet, row, column): (&str, u32, u32)| {
+            let output = format!(
+                r#","output":{{"tableId":"t1","tableName":"Sales","startCell":{{"sheetId":"{sheet}","cell":{{"rowIndex":{row},"columnIndex":{column}}}}}}}}}"#
+            );
+            let json = query(&host(), "").replace("[]}", &format!("[]{output}"));
+            from_json::<SavedQuery>(&json).unwrap()
+        };
+
+        let after = place(("s1", 3, 2)).after_move(&ObjectScope::Workbook, &moved);
+        let expected = new_place.map_or(AfterMove::Same, |followed| AfterMove::Changed {
+            on_own_sheet: Some(place(followed)),
+            on_target_sheet: None,
+        });
+        assert_eq!(after, expected, "{moved:?}");
     }
 }

@@ -1,11 +1,28 @@
-use sheetwrite_base::{Area, Carried, Cut, CutAway, LineShift, Shift};
+use sheetwrite_base::{Area, Carried, Cut, CutAway, LineShift, PartShift, Shift};
 
 use crate::areas::Areas;
 use crate::change::{SheetArea, SheetId};
+use crate::object::id::ObjectScope;
+
+/// What moving cells makes of an object. An object that is on no cells and
+/// points to none stays as it is.
+pub(crate) trait FollowsCells: Clone {
+    fn after_move(&self, _scope: &ObjectScope, _moved: &MovedCells<'_>) -> AfterMove<Self> {
+        AfterMove::Same
+    }
+
+    /// Whole again, if these are two parts of one object on two sheets.
+    fn joined_with(&self, _part: &Self) -> Option<Self> {
+        None
+    }
+}
 
 /// An edit that moves cells, with the sheets it touches.
 #[derive(Clone, Copy, Debug)]
-pub enum MovedCells<'a> {
+pub struct MovedCells<'a>(Movement<'a>);
+
+#[derive(Clone, Copy, Debug)]
+enum Movement<'a> {
     OnSheet {
         sheet_id: &'a SheetId,
         shift: Shift,
@@ -17,7 +34,14 @@ pub enum MovedCells<'a> {
     },
 }
 
-/// What becomes of an item, or of its cells, when cells move.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MoveRefusal {
+    /// Only a part of a merge would move.
+    Torn,
+    TooManyAreas,
+}
+
+/// What becomes of an object, or of its cells, when cells move.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[must_use]
 pub enum AfterMove<T> {
@@ -28,8 +52,7 @@ pub enum AfterMove<T> {
         /// The part that was cut to the other sheet.
         on_target_sheet: Option<T>,
     },
-    /// The edit would tear apart what can't be torn, such as a merge.
-    Refused,
+    Refused(MoveRefusal),
 }
 
 impl<T> AfterMove<T> {
@@ -43,7 +66,7 @@ impl<T> AfterMove<T> {
                 on_own_sheet: on_own_sheet.map(&change),
                 on_target_sheet: on_target_sheet.map(&change),
             },
-            Self::Refused => AfterMove::Refused,
+            Self::Refused(refusal) => AfterMove::Refused(refusal),
         }
     }
 
@@ -76,20 +99,39 @@ enum EffectOnSheet {
     PastedOver(Cut),
 }
 
-impl MovedCells<'_> {
-    /// The edit that brings the cells back.
+impl<'a> MovedCells<'a> {
     #[must_use]
-    pub const fn reversed(&self) -> Self {
-        match *self {
-            Self::OnSheet { sheet_id, shift } => Self::OnSheet {
-                sheet_id,
-                shift: shift.reversed(),
-            },
-            Self::ToOtherSheet {
+    pub const fn on_sheet(sheet_id: &'a SheetId, shift: Shift) -> Self {
+        Self(Movement::OnSheet { sheet_id, shift })
+    }
+
+    /// Cells cut from one sheet and pasted on another one, or on the same.
+    #[must_use]
+    pub fn cut(source_sheet_id: &'a SheetId, target_sheet_id: &'a SheetId, cut: Cut) -> Self {
+        if source_sheet_id == target_sheet_id {
+            Self::on_sheet(source_sheet_id, Shift::Cut(cut))
+        } else {
+            Self(Movement::ToOtherSheet {
                 source_sheet_id,
                 target_sheet_id,
                 cut,
-            } => Self::ToOtherSheet {
+            })
+        }
+    }
+
+    /// The edit that brings the cells back.
+    #[must_use]
+    pub const fn reversed(&self) -> Self {
+        Self(match self.0 {
+            Movement::OnSheet { sheet_id, shift } => Movement::OnSheet {
+                sheet_id,
+                shift: shift.reversed(),
+            },
+            Movement::ToOtherSheet {
+                source_sheet_id,
+                target_sheet_id,
+                cut,
+            } => Movement::ToOtherSheet {
                 source_sheet_id: target_sheet_id,
                 target_sheet_id: source_sheet_id,
                 cut: match Shift::Cut(cut).reversed() {
@@ -97,25 +139,25 @@ impl MovedCells<'_> {
                     Shift::Lines(_) | Shift::Part(_) => cut,
                 },
             },
-        }
+        })
     }
 
     pub(crate) const fn target_sheet_id(&self) -> Option<&SheetId> {
-        match self {
-            Self::OnSheet { .. } => None,
-            Self::ToOtherSheet {
+        match self.0 {
+            Movement::OnSheet { .. } => None,
+            Movement::ToOtherSheet {
                 target_sheet_id, ..
             } => Some(target_sheet_id),
         }
     }
 
     fn effect_on(&self, sheet_id: &SheetId) -> Option<EffectOnSheet> {
-        match *self {
-            Self::OnSheet {
+        match self.0 {
+            Movement::OnSheet {
                 sheet_id: edited,
                 shift,
             } => (sheet_id == edited).then_some(EffectOnSheet::Shift(shift)),
-            Self::ToOtherSheet {
+            Movement::ToOtherSheet {
                 source_sheet_id,
                 target_sheet_id,
                 cut,
@@ -129,9 +171,16 @@ impl MovedCells<'_> {
         }
     }
 
+    fn effect_in(&self, scope: &ObjectScope) -> Option<EffectOnSheet> {
+        match scope {
+            ObjectScope::Workbook => None,
+            ObjectScope::Sheet(sheet_id) => self.effect_on(sheet_id),
+        }
+    }
+
     /// The areas follow their cells piece by piece.
-    pub(crate) fn follow_areas(&self, sheet_id: &SheetId, areas: &Areas) -> AfterMove<Areas> {
-        let after = match self.effect_on(sheet_id) {
+    pub(crate) fn follow_areas(&self, scope: &ObjectScope, areas: &Areas) -> AfterMove<Areas> {
+        let after = match self.effect_in(scope) {
             None => return AfterMove::Same,
             Some(EffectOnSheet::Shift(shift)) => {
                 AfterMove::on_own_sheet(areas.replaced(|area| shift.pieces(area)))
@@ -145,35 +194,36 @@ impl MovedCells<'_> {
             }
         };
 
-        after.unless_same(areas)
+        let has_too_many = matches!(
+            &after,
+            AfterMove::Changed { on_own_sheet, on_target_sheet }
+                if [on_own_sheet, on_target_sheet].into_iter().flatten().any(Areas::are_too_many)
+        );
+
+        if has_too_many {
+            AfterMove::Refused(MoveRefusal::TooManyAreas)
+        } else {
+            after.unless_same(areas)
+        }
     }
 
     /// The cells of `area` stay together, or the edit is refused.
-    pub(crate) fn follow_whole(&self, sheet_id: &SheetId, area: Area) -> AfterMove<Area> {
-        let after = match self.effect_on(sheet_id) {
+    pub(crate) fn follow_whole(&self, scope: &ObjectScope, area: Area) -> AfterMove<Area> {
+        let after = match self.effect_in(scope) {
             None => return AfterMove::Same,
-            Some(EffectOnSheet::Shift(Shift::Lines(LineShift::Move(moved)))) => {
-                let (from, lines) = (moved.from(), area.lines(moved.from().axis()));
-                let holds = |line| from.first() <= line && line <= from.last();
-                let is_outside = lines.last() < from.first() || from.last() < lines.first();
-                if from == moved.landing() {
-                    AfterMove::Same
-                } else if is_outside || (holds(lines.first()) && holds(lines.last())) {
-                    whole(&Shift::Lines(LineShift::Move(moved)).pieces(area))
-                } else {
-                    AfterMove::Refused
-                }
-            }
+            Some(EffectOnSheet::Shift(Shift::Lines(shift))) => after_line_shift(shift, area),
+            Some(EffectOnSheet::Shift(Shift::Part(part))) => after_part_shift(part, area),
             Some(EffectOnSheet::Shift(Shift::Cut(cut))) => {
-                if cut.source().covers(area) {
+                if cut.source() == cut.target() {
+                    AfterMove::Same
+                } else if cut.source().covers(area) {
                     AfterMove::on_own_sheet(cut.moved_part(area))
                 } else if cut.source().intersects(area) {
-                    AfterMove::Refused
+                    AfterMove::Refused(MoveRefusal::Torn)
                 } else {
                     pasted_over(cut, area)
                 }
             }
-            Some(EffectOnSheet::Shift(shift)) => whole(&shift.pieces(area)),
             Some(EffectOnSheet::CutAway(cut)) => {
                 if cut.source().covers(area) {
                     AfterMove::Changed {
@@ -181,7 +231,7 @@ impl MovedCells<'_> {
                         on_target_sheet: cut.moved_part(area),
                     }
                 } else if cut.source().intersects(area) {
-                    AfterMove::Refused
+                    AfterMove::Refused(MoveRefusal::Torn)
                 } else {
                     AfterMove::Same
                 }
@@ -208,16 +258,12 @@ impl MovedCells<'_> {
                 Carried::At(followed) => Some(on(sheet_id, followed)),
                 Carried::Gone => None,
             },
-            Some(EffectOnSheet::CutAway(cut)) => match (cut.cut_away(*area), self) {
-                (
-                    CutAway::Taken(followed),
-                    Self::ToOtherSheet {
-                        target_sheet_id, ..
-                    },
-                ) => Some(on(target_sheet_id, followed)),
-                (CutAway::Taken(followed) | CutAway::Left(followed), _) => {
-                    Some(on(sheet_id, followed))
+            Some(EffectOnSheet::CutAway(cut)) => match cut.cut_away(*area) {
+                CutAway::Taken(followed) => {
+                    let target_sheet_id = self.target_sheet_id().unwrap_or(sheet_id);
+                    Some(on(target_sheet_id, followed))
                 }
+                CutAway::Left(followed) => Some(on(sheet_id, followed)),
             },
             Some(EffectOnSheet::PastedOver(cut)) => {
                 cut.paste_over(*area).map(|followed| on(sheet_id, followed))
@@ -226,11 +272,38 @@ impl MovedCells<'_> {
     }
 }
 
-const fn whole(pieces: &[Area]) -> AfterMove<Area> {
-    match pieces {
+fn after_line_shift(shift: LineShift, area: Area) -> AfterMove<Area> {
+    if let LineShift::Move(moved) = shift {
+        let (from, lines) = (moved.from(), area.lines(moved.from().axis()));
+        if from == moved.landing() {
+            return AfterMove::Same;
+        }
+
+        if from.meets(lines) && !from.covers(lines) {
+            return AfterMove::Refused(MoveRefusal::Torn);
+        }
+    }
+
+    match Shift::Lines(shift).pieces(area).as_slice() {
         [] => AfterMove::on_own_sheet(None),
         [piece] => AfterMove::on_own_sheet(Some(*piece)),
-        _ => AfterMove::Refused,
+        _ => AfterMove::Refused(MoveRefusal::Torn),
+    }
+}
+
+/// Where the shift reaches only a part of the area's width, the area must be
+/// one that nothing moves in.
+fn after_part_shift(part: PartShift, area: Area) -> AfterMove<Area> {
+    let (across, beside) = (part.across(), area.lines(part.across().axis()));
+    if !across.meets(beside) {
+        return AfterMove::Same;
+    }
+
+    let after = after_line_shift(part.shift(), area).unless_same(&area);
+    if across.covers(beside) || after == AfterMove::Same {
+        after
+    } else {
+        AfterMove::Refused(MoveRefusal::Torn)
     }
 }
 
@@ -238,7 +311,7 @@ const fn pasted_over(cut: Cut, area: Area) -> AfterMove<Area> {
     if cut.target().covers(area) {
         AfterMove::on_own_sheet(None)
     } else if cut.target().intersects(area) {
-        AfterMove::Refused
+        AfterMove::Refused(MoveRefusal::Torn)
     } else {
         AfterMove::Same
     }

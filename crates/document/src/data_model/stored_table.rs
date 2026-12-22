@@ -1,9 +1,10 @@
 use std::collections::BTreeSet;
 
 use crate::column_id::{is_a_name, ColumnId, ColumnName};
+use crate::moved_cells::FollowsCells;
 use crate::number_format_code::NumberFormatCode;
-use crate::record::{checked_list, checked_text, record, words, Input, Record};
-use crate::sheet_object_id::SheetObjectId;
+use crate::object::id::ObjectId;
+use crate::record::{checked_list, checked_text, choice, record, Input, Record};
 
 const COLUMN_COUNT_MAX: usize = 16_384;
 
@@ -12,7 +13,7 @@ checked_text! {
     ExcelTableId: is_a_name
 }
 
-words! {
+choice! {
     StoredColumnType {
         Text = "text",
         WholeNumber = "wholeNumber",
@@ -51,10 +52,8 @@ impl StoredRowCount {
 
 impl Record for StoredRowCount {
     fn read(input: &mut Input<'_, '_>) -> Self {
-        Self::new(u32::read(input)).unwrap_or_else(|| {
-            input.refuse();
-            Self(0)
-        })
+        let count = u32::read(input);
+        input.checked(Self::new(count), || Self(0))
     }
 
     fn write(&self, out: &mut String) {
@@ -63,10 +62,10 @@ impl Record for StoredRowCount {
 }
 
 checked_list! {
-    StoredColumns of StoredColumn: |columns: &[StoredColumn]| {
+    StoredColumns of StoredColumn, up to COLUMN_COUNT_MAX, if |columns: &[StoredColumn]| {
         let different: BTreeSet<_> = columns.iter().map(|column| &column.id).collect();
 
-        columns.len() <= COLUMN_COUNT_MAX && different.len() == columns.len()
+        different.len() == columns.len()
     }
 }
 
@@ -75,10 +74,12 @@ record! {
     /// no sheet. Nothing here edits its rows: they stay in the kept part of the
     /// Excel file.
     StoredTable {
-        id: SheetObjectId = "id",
+        id: ObjectId = "id",
         name: ColumnName = "name",
         row_count: StoredRowCount = "rowCount",
         columns: StoredColumns = "columns",
         excel_table_id: ExcelTableId = "excelTableId",
     }
 }
+
+impl FollowsCells for StoredTable {}

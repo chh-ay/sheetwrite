@@ -1,0 +1,167 @@
+use std::collections::BTreeMap;
+
+use crate::change::SheetId;
+use crate::object::id::{ObjectId, ObjectScope};
+use crate::object::{DocumentObject, ObjectType};
+use crate::record::{Fields, Input, ObjectWriter, Record};
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct ObjectKey {
+    pub scope: ObjectScope,
+    pub object_type: ObjectType,
+    pub id: ObjectId,
+}
+
+impl ObjectKey {
+    pub(crate) fn of(object: &DocumentObject, scope: &ObjectScope) -> Self {
+        Self {
+            scope: scope.clone(),
+            object_type: object.object_type(),
+            id: object.id().clone(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ObjectChange {
+    /// In place of the object with its id, if there is one.
+    Put {
+        scope: ObjectScope,
+        object: DocumentObject,
+    },
+    Remove(ObjectKey),
+}
+
+/// Objects as they are afterwards; `None` for one that goes. They change
+/// together, so two notes can trade places.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ObjectChanges(pub(crate) BTreeMap<ObjectKey, Option<DocumentObject>>);
+
+impl ObjectChanges {
+    /// As many cells as a column has: no set of changes needs more.
+    pub const COUNT_MAX: usize = 1_048_576;
+
+    /// `None` when the list changes one object twice.
+    #[must_use]
+    pub fn new(list: Vec<ObjectChange>) -> Option<Self> {
+        let count = list.len();
+        let changes: BTreeMap<_, _> = list
+            .into_iter()
+            .map(|change| match change {
+                ObjectChange::Put { scope, object } => {
+                    (ObjectKey::of(&object, &scope), Some(object))
+                }
+                ObjectChange::Remove(key) => (key, None),
+            })
+            .collect();
+
+        (changes.len() == count).then_some(Self(changes))
+    }
+
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = (&ObjectKey, Option<&DocumentObject>)> {
+        self.0.iter().map(|(key, object)| (key, object.as_ref()))
+    }
+
+    pub(crate) fn keys_by_scope(
+        &self,
+        object_type: ObjectType,
+    ) -> BTreeMap<&ObjectScope, Vec<&ObjectKey>> {
+        let mut by_scope: BTreeMap<_, Vec<_>> = BTreeMap::new();
+        for key in self.0.keys().filter(|key| key.object_type == object_type) {
+            by_scope.entry(&key.scope).or_default().push(key);
+        }
+
+        by_scope
+    }
+}
+
+/// `{"type":"note","sheetId":"s1","put":{…}}` or
+/// `{"type":"note","sheetId":"s1","remove":"n1"}`. Without a sheet, the object
+/// belongs to the workbook.
+impl Record for ObjectChange {
+    fn read(input: &mut Input<'_, '_>) -> Self {
+        let fields = Fields::open(input, &["type", "sheetId", "put", "remove"]);
+        let object_type = fields.field("type");
+        let sheet_id: Option<SheetId> = fields.field("sheetId");
+        let scope = sheet_id.map_or(ObjectScope::Workbook, ObjectScope::Sheet);
+
+        // With both, the change is refused below.
+        let removed_id: Option<ObjectId> = fields.field("remove");
+        match removed_id {
+            Some(id) if !fields.has("put") => Self::Remove(ObjectKey {
+                scope,
+                object_type,
+                id,
+            }),
+            removed => {
+                if removed.is_some() {
+                    input.refuse();
+                }
+
+                Self::Put {
+                    scope,
+                    object: DocumentObject::read_field(&fields, object_type, "put"),
+                }
+            }
+        }
+    }
+
+    fn write(&self, out: &mut String) {
+        match self {
+            Self::Put { scope, object } => {
+                write_change(out, scope, object.object_type(), Ok(object));
+            }
+            Self::Remove(key) => write_change(out, &key.scope, key.object_type, Err(&key.id)),
+        }
+    }
+}
+
+fn write_change(
+    out: &mut String,
+    scope: &ObjectScope,
+    object_type: ObjectType,
+    object_or_removed_id: Result<&DocumentObject, &ObjectId>,
+) {
+    let mut writer = ObjectWriter::open(out);
+    writer.field("type", &object_type);
+    if let ObjectScope::Sheet(sheet_id) = scope {
+        writer.field("sheetId", sheet_id);
+    }
+
+    match object_or_removed_id {
+        Ok(object) => object.write_field(&mut writer, "put"),
+        Err(id) => writer.field("remove", id),
+    }
+
+    writer.close();
+}
+
+/// A list, in the order of the keys.
+impl Record for ObjectChanges {
+    fn read(input: &mut Input<'_, '_>) -> Self {
+        let list = input.list(Self::COUNT_MAX);
+        input.checked(Self::new(list), Self::default)
+    }
+
+    fn write(&self, out: &mut String) {
+        out.push('[');
+        for (position, (key, object)) in self.iter().enumerate() {
+            if position > 0 {
+                out.push(',');
+            }
+
+            let object_or_removed_id = object.ok_or(&key.id);
+            write_change(out, &key.scope, key.object_type, object_or_removed_id);
+        }
+
+        out.push(']');
+    }
+}
+
+#[cfg(test)]
+mod tests;

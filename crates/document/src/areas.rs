@@ -1,17 +1,18 @@
 use sheetwrite_base::{Area, Axis};
 
-use crate::record::{Input, Record};
+use crate::record::{write_list, Input, Record};
 
-/// At least one area, none of them overlapping: the cells of a link or of a
-/// protected range.
+/// The cells of a link or of a protected range: 1 to 1,024 areas, none of them
+/// overlapping.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Areas(Vec<Area>);
 
 impl Areas {
-    /// `None` when there is no area or two of them overlap.
+    pub const COUNT_MAX: usize = 1_024;
+
     #[must_use]
     pub fn new(areas: Vec<Area>) -> Option<Self> {
-        let is_valid = !areas.is_empty() && !has_overlap(&areas);
+        let is_valid = (1..=Self::COUNT_MAX).contains(&areas.len()) && !has_overlap(&areas);
         is_valid.then_some(Self(areas))
     }
 
@@ -32,7 +33,8 @@ impl Areas {
 
     /// The cells that `pieces` makes of each area, in as few areas as joining
     /// neighbours gives. `None` when no cell is left. The pieces must not
-    /// overlap, as those of one edit never do.
+    /// overlap, as those of one edit never do. They can be too many: the caller
+    /// asks [`Self::are_too_many`].
     pub(crate) fn replaced<I>(&self, pieces: impl Fn(Area) -> I) -> Option<Self>
     where
         I: IntoIterator<Item = Area>,
@@ -43,6 +45,10 @@ impl Areas {
         }
 
         (!joined.is_empty()).then_some(Self(joined))
+    }
+
+    pub(crate) const fn are_too_many(&self) -> bool {
+        self.0.len() > Self::COUNT_MAX
     }
 }
 
@@ -92,15 +98,11 @@ fn union(one: Area, other: Area) -> Option<Area> {
 
 impl Record for Areas {
     fn read(input: &mut Input<'_, '_>) -> Self {
-        let areas: Vec<Area> = Vec::read(input);
-        if areas.is_empty() || has_overlap(&areas) {
-            input.refuse();
-        }
-
-        Self(areas)
+        let areas = input.list(Self::COUNT_MAX);
+        input.checked(Self::new(areas), || Self(Vec::new()))
     }
 
     fn write(&self, out: &mut String) {
-        self.0.write(out);
+        write_list(out, &self.0);
     }
 }

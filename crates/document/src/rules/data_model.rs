@@ -6,10 +6,10 @@ use std::collections::BTreeMap;
 use super::names::{folded, NamesInUse};
 use super::{other_than_changed, workbook_key};
 use crate::data_model::Relationship;
+use crate::object::change::ObjectChanges;
+use crate::object::id::{ObjectId, ObjectScope};
+use crate::object::refusal::ObjectRefusal;
 use crate::object::{DocumentObject, ObjectType};
-use crate::object_change::ObjectChanges;
-use crate::object_id::{ObjectId, ObjectScope};
-use crate::object_refusal::ObjectRefusal;
 use crate::objects::Objects;
 
 const MODEL_TYPES: [ObjectType; 6] = [
@@ -23,9 +23,9 @@ const MODEL_TYPES: [ObjectType; 6] = [
 
 const COUNT_MAX: usize = 1_024;
 
-pub(crate) fn check(objects: &Objects, changed: &ObjectChanges) -> Result<(), ObjectRefusal> {
+pub(crate) fn check(objects: &Objects, previous: &ObjectChanges) -> Result<(), ObjectRefusal> {
     let is_concerned = |object_type| {
-        changed
+        previous
             .iter()
             .any(|(key, _)| key.object_type == object_type)
     };
@@ -40,10 +40,10 @@ pub(crate) fn check(objects: &Objects, changed: &ObjectChanges) -> Result<(), Ob
         }
     }
 
-    check_names(objects, changed)?;
+    check_names(objects, previous)?;
 
     if is_concerned(ObjectType::Relationship) {
-        check_relationships(objects, changed)?;
+        check_relationships(objects, previous)?;
     }
 
     Ok(())
@@ -51,11 +51,11 @@ pub(crate) fn check(objects: &Objects, changed: &ObjectChanges) -> Result<(), Ob
 
 /// A formula writes a measure as `[Name]` and a column as `Table[Name]`, or
 /// also `[Name]` in its own table. So a measure shares its name with neither.
-fn check_names(objects: &Objects, changed: &ObjectChanges) -> Result<(), ObjectRefusal> {
-    let mut measures = NamesInUse::new(changed);
+fn check_names(objects: &Objects, previous: &ObjectChanges) -> Result<(), ObjectRefusal> {
+    let mut measures = NamesInUse::new(previous);
     let mut column_names = BTreeMap::new();
-    let mut in_table = NamesInUse::new(changed);
-    let mut stored_tables = NamesInUse::new(changed);
+    let mut in_table = NamesInUse::new(previous);
+    let mut stored_tables = NamesInUse::new(previous);
 
     for object in MODEL_TYPES
         .into_iter()
@@ -95,22 +95,23 @@ fn check_names(objects: &Objects, changed: &ObjectChanges) -> Result<(), ObjectR
     Ok(())
 }
 
-fn check_relationships(objects: &Objects, changed: &ObjectChanges) -> Result<(), ObjectRefusal> {
+fn check_relationships(objects: &Objects, previous: &ObjectChanges) -> Result<(), ObjectRefusal> {
     let mut by_columns = BTreeMap::new();
     let mut active_by_tables = BTreeMap::new();
     let mut paths = TablePaths::default();
 
     let all = objects
         .iter(&ObjectScope::Workbook, ObjectType::Relationship)
-        .filter_map(|object| match object {
-            DocumentObject::Relationship(relationship) => {
-                Some((relationship, workbook_key(object)))
-            }
-            _ => None,
+        .filter_map(|object| {
+            let DocumentObject::Relationship(relationship) = object else {
+                return None;
+            };
+
+            Some((relationship, workbook_key(object)))
         });
 
     // The ones that were there first: a cycle is then closed by a changed one.
-    let (new, old): (Vec<_>, Vec<_>) = all.partition(|(_, key)| changed.contains(key));
+    let (new, old): (Vec<_>, Vec<_>) = all.partition(|(_, key)| previous.0.contains_key(key));
 
     for (relationship, key) in old.into_iter().chain(new) {
         let Relationship {
@@ -125,7 +126,7 @@ fn check_relationships(objects: &Objects, changed: &ObjectChanges) -> Result<(),
 
         if let Some(other) = by_columns.insert((foreign_key, primary_key), key.clone()) {
             return Err(ObjectRefusal::ColumnsAlreadyRelated(other_than_changed(
-                changed, other, key,
+                previous, other, key,
             )));
         }
 
@@ -137,7 +138,7 @@ fn check_relationships(objects: &Objects, changed: &ObjectChanges) -> Result<(),
         let tables = (foreign.min(primary), foreign.max(primary));
         if let Some(other) = active_by_tables.insert(tables, key.clone()) {
             return Err(ObjectRefusal::TablesAlreadyRelated(other_than_changed(
-                changed, other, key,
+                previous, other, key,
             )));
         }
 

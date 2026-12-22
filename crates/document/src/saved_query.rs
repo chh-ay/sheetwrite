@@ -20,12 +20,13 @@ pub use step::{
     QuerySteps, QuerySummary, QueryTypeChange, QueryUnpivot,
 };
 
-use sheetwrite_base::CellPos;
+use sheetwrite_base::{Area, CellPos};
 
-use crate::change::SheetId;
+use crate::change::{SheetArea, SheetId};
 use crate::column_id::is_a_name;
+use crate::moved_cells::{AfterMove, FollowsCells, MovedCells};
+use crate::object::id::{ObjectId, ObjectScope};
 use crate::record::{checked_text, record};
-use crate::sheet_object_id::SheetObjectId;
 
 checked_text! {
     /// Two queries of a workbook have different names, also without case.
@@ -47,7 +48,7 @@ record! {
     /// The first refresh creates the table. From then on, the table's own place
     /// counts, and the name and start cell only if it is removed.
     QueryOutput {
-        table_id: SheetObjectId = "tableId",
+        table_id: ObjectId = "tableId",
         table_name: QueryTableName = "tableName",
         start_cell: QueryStartCell = "startCell",
     }
@@ -55,7 +56,7 @@ record! {
 
 record! {
     SavedQuery {
-        id: SheetObjectId = "id",
+        id: ObjectId = "id",
         name: QueryName = "name",
         source: QuerySource = "source",
         steps: QuerySteps = "steps",
@@ -65,7 +66,7 @@ record! {
 }
 
 impl SavedQuery {
-    pub fn joined_query_ids(&self) -> impl Iterator<Item = &SheetObjectId> {
+    pub fn joined_query_ids(&self) -> impl Iterator<Item = &ObjectId> {
         self.steps.as_slice().iter().filter_map(|step| match step {
             QueryStep::Join(join) => Some(&join.query_id),
             QueryStep::Filter(_)
@@ -75,6 +76,46 @@ impl SavedQuery {
             | QueryStep::Group(_)
             | QueryStep::Unpivot(_) => None,
         })
+    }
+}
+
+impl FollowsCells for SavedQuery {
+    fn after_move(&self, _scope: &ObjectScope, moved: &MovedCells<'_>) -> AfterMove<Self> {
+        let Some(output) = &self.output else {
+            return AfterMove::Same;
+        };
+
+        let QueryStartCell { sheet_id, cell } = &output.start_cell;
+        let start = SheetArea {
+            sheet_id: sheet_id.clone(),
+            area: Area::new(*cell, *cell),
+        };
+
+        // A start cell that is gone keeps its place: the table may still be
+        // there without its first column, and the query must go on filling it.
+        let Some(followed) = moved.follow_reference(&start) else {
+            return AfterMove::Same;
+        };
+
+        if followed == start {
+            return AfterMove::Same;
+        }
+
+        let start_cell = QueryStartCell {
+            sheet_id: followed.sheet_id,
+            cell: followed.area.first(),
+        };
+
+        AfterMove::Changed {
+            on_own_sheet: Some(Self {
+                output: Some(QueryOutput {
+                    start_cell,
+                    ..output.clone()
+                }),
+                ..self.clone()
+            }),
+            on_target_sheet: None,
+        }
     }
 }
 

@@ -1,7 +1,7 @@
 use super::locator::PublicLocator;
 use crate::column_id::{is_a_name, ColumnId, ColumnName};
 use crate::record::{
-    checked_list, checked_text, one_of, record, words, write_string, Input, Record,
+    checked_list, checked_text, choice, one_of, record, write_list, write_string, Input, Record,
 };
 
 /// As many as a sheet has.
@@ -13,7 +13,7 @@ checked_text! {
     SourceId: is_a_name
 }
 
-words! {
+choice! {
     QueryColumnType {
         Number = "number",
         Logical = "logical",
@@ -35,8 +35,8 @@ record! {
 }
 
 checked_list! {
-    QueryColumns of QueryColumn: |columns: &[QueryColumn]| {
-        (1..=COLUMN_COUNT_MAX).contains(&columns.len())
+    QueryColumns of QueryColumn, up to COLUMN_COUNT_MAX, if |columns: &[QueryColumn]| {
+        !columns.is_empty()
     }
 }
 
@@ -72,10 +72,7 @@ impl Record for Delimiter {
             _ => None,
         };
 
-        delimiter.unwrap_or_else(|| {
-            input.refuse();
-            Self::COMMA
-        })
+        input.checked(delimiter, || Self::COMMA)
     }
 
     fn write(&self, out: &mut String) {
@@ -108,16 +105,15 @@ impl Record for RecordPath {
     const CAN_BE_LEFT_OUT: bool = true;
 
     fn read(input: &mut Input<'_, '_>) -> Self {
-        let members = Option::read(input).unwrap_or_default();
+        if input.is_null() {
+            return Self::default();
+        }
 
-        Self::new(members).unwrap_or_else(|| {
-            input.refuse();
-            Self::default()
-        })
+        Self(input.list(PATH_LENGTH_MAX))
     }
 
     fn write(&self, out: &mut String) {
-        self.0.write(out);
+        write_list(out, &self.0);
     }
 
     fn is_left_out(&self) -> bool {

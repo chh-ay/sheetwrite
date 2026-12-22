@@ -1,5 +1,5 @@
 use crate::record::checked_text;
-use crate::sheet_object_id::is_within;
+use crate::text_rules::is_within;
 
 const LOCATOR_UNITS_MAX: usize = 8_192;
 

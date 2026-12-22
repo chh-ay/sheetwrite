@@ -1,27 +1,25 @@
 use super::condition::QueryCondition;
 use super::source::{QueryColumnType, COLUMN_COUNT_MAX};
 use crate::column_id::{ColumnId, ColumnName};
-use crate::record::{checked_list, one_of, record, words, Input, Record};
-use crate::sheet_object_id::SheetObjectId;
+use crate::object::id::ObjectId;
+use crate::record::{checked_list, choice, one_of, record, Input, Record};
 
 const STEP_COUNT_MAX: usize = 256;
 
 checked_list! {
-    QueryColumnIds of ColumnId: |ids: &[ColumnId]| ids.len() <= COLUMN_COUNT_MAX
+    QueryColumnIds of ColumnId, up to COLUMN_COUNT_MAX
 }
 
 checked_list! {
-    QueryRenames of QueryRename: |renames: &[QueryRename]| renames.len() <= COLUMN_COUNT_MAX
+    QueryRenames of QueryRename, up to COLUMN_COUNT_MAX
 }
 
 checked_list! {
-    QueryJoinKeys of QueryJoinKey: |keys: &[QueryJoinKey]| keys.len() <= COLUMN_COUNT_MAX
+    QueryJoinKeys of QueryJoinKey, up to COLUMN_COUNT_MAX
 }
 
 checked_list! {
-    QueryAggregates of QueryAggregate: |aggregates: &[QueryAggregate]| {
-        aggregates.len() <= COLUMN_COUNT_MAX
-    }
+    QueryAggregates of QueryAggregate, up to COLUMN_COUNT_MAX
 }
 
 record! {
@@ -40,7 +38,7 @@ record! {
     }
 }
 
-words! {
+choice! {
     QueryJoinKind {
         Inner = "inner",
         Left = "left",
@@ -65,7 +63,7 @@ record! {
 record! {
     /// This query is the left side. Null matches null.
     QueryJoin {
-        query_id: SheetObjectId = "queryId",
+        query_id: ObjectId = "queryId",
         kind: QueryJoinKind = "kind",
         keys: QueryJoinKeys = "keys",
     }
@@ -77,11 +75,8 @@ pub struct Chosen;
 
 impl Record for Chosen {
     fn read(input: &mut Input<'_, '_>) -> Self {
-        if !bool::read(input) {
-            input.refuse();
-        }
-
-        Self
+        let is_chosen = bool::read(input);
+        input.checked(is_chosen.then_some(Self), || Self)
     }
 
     fn write(&self, out: &mut String) {
@@ -148,11 +143,9 @@ one_of! {
 
 checked_list! {
     /// In the order they run. The query engine checks that the columns exist.
-    QuerySteps of QueryStep: |steps: &[QueryStep]| {
-        let has_readable_conditions = steps.iter().all(|step| {
+    QuerySteps of QueryStep, up to STEP_COUNT_MAX, if |steps: &[QueryStep]| {
+        steps.iter().all(|step| {
             !matches!(step, QueryStep::Filter(condition) if !condition.fits_in_a_file())
-        });
-
-        steps.len() <= STEP_COUNT_MAX && has_readable_conditions
+        })
     }
 }

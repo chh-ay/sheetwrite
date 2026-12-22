@@ -2,17 +2,18 @@ use std::collections::BTreeSet;
 
 use super::ModelName;
 use crate::column_id::ColumnId;
+use crate::moved_cells::FollowsCells;
+use crate::object::id::ObjectId;
 use crate::record::{checked_list, record};
-use crate::sheet_object_id::SheetObjectId;
 
 const LEVEL_COUNT_MAX: usize = 64;
 
 checked_list! {
     /// Outermost first, each column once.
-    HierarchyLevels of ColumnId: |levels: &[ColumnId]| {
+    HierarchyLevels of ColumnId, up to LEVEL_COUNT_MAX, if |levels: &[ColumnId]| {
         let different: BTreeSet<_> = levels.iter().collect();
 
-        (1..=LEVEL_COUNT_MAX).contains(&levels.len()) && different.len() == levels.len()
+        !levels.is_empty() && different.len() == levels.len()
     }
 }
 
@@ -20,9 +21,11 @@ record! {
     /// A pivot takes its levels as fields in one go. A level whose column is
     /// gone is skipped.
     Hierarchy {
-        id: SheetObjectId = "id",
+        id: ObjectId = "id",
         name: ModelName = "name",
-        table_id: SheetObjectId = "tableId",
+        table_id: ObjectId = "tableId",
         levels: HierarchyLevels = "levels",
     }
 }
+
+impl FollowsCells for Hierarchy {}

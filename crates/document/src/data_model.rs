@@ -17,8 +17,9 @@ pub use stored_table::{
 };
 
 use crate::column_id::{is_a_name, ColumnId};
+use crate::object::id::ObjectId;
 use crate::record::{checked_text, record};
-use crate::sheet_object_id::{is_within, SheetObjectId};
+use crate::text_rules::is_within;
 
 const FORMULA_UNITS_MAX: usize = 8_192;
 
@@ -38,8 +39,9 @@ checked_text! {
 
 record! {
     /// A column of a table on a sheet, or of a stored table.
+    #[derive(PartialOrd, Ord)]
     ModelColumn {
-        table_id: SheetObjectId = "tableId",
+        table_id: ObjectId = "tableId",
         column_id: ColumnId = "columnId",
     }
 }
