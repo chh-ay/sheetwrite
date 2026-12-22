@@ -1,9 +1,14 @@
 //! What the parts of a workbook have in common.
 
+use std::borrow::Cow;
+
+use sheetwrite_base::CellError;
+
 use crate::error::{PackageFault, Result, XmlFault};
 use crate::escaped_text::decode_escapes;
 use crate::input::Input;
 use crate::xml::reader::{Token, XmlReader};
+use crate::xml::tag::StartTag;
 
 /// The second is that of files saved as "Strict Open XML".
 const NAMESPACES: [&str; 2] = [
@@ -17,15 +22,31 @@ pub(crate) fn check_root(xml: &mut XmlReader<impl Input>, name: &[u8]) -> Result
         return Err(xml.locate(XmlFault::Syntax));
     };
 
-    let is_root = root.local_name() == name
-        && root
-            .declared_namespace()
-            .is_some_and(|namespace| NAMESPACES.contains(&&*namespace.decode()));
-    if is_root {
+    if is_root(root, name) {
         Ok(())
     } else {
         Err(xml.locate(PackageFault::Root))
     }
+}
+
+pub(crate) fn is_root(tag: StartTag<'_>, name: &[u8]) -> bool {
+    let namespace = tag.declared_namespace();
+    tag.local_name() == name
+        && namespace.is_some_and(|written| NAMESPACES.contains(&&*written.decode()))
+}
+
+/// The value of `r:id`, whose prefix is the file's choice.
+pub(crate) fn relationship_id(tag: StartTag<'_>) -> Option<Cow<'_, str>> {
+    let mut attributes = tag.attributes();
+    let id = attributes.find(|attribute| attribute.name.ends_with(b":id"))?;
+    Some(id.value.decode())
+}
+
+pub(crate) fn parse_error(text: &str) -> Option<CellError> {
+    (0..)
+        .map_while(CellError::from_stored)
+        .filter(|error| *error != CellError::Busy)
+        .find(|error| error.shown_text() == text)
 }
 
 #[derive(Debug, Clone, Copy, Default)]
