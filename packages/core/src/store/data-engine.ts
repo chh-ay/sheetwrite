@@ -262,7 +262,6 @@ import {
   LineRecord,
   rebaseConditionalFormats,
   rebaseHyperlinks,
-  cutsMerge,
   rebaseMerge,
   rebaseNotes,
   rebaseRowMeta,
@@ -4933,9 +4932,6 @@ export class StoreDataEngine {
 
     if (!(sheet.tables ?? []).every((table) => staysWholeAfterMove(table.range, axis, patch))) {
       return this.refuse(REFUSED_OWNED);
-    }
-    if (sheet.merges?.some((merge) => cutsMerge(merge, axis, patch))) {
-      return this.refuse(REFUSED_MERGE);
     }
 
     const move_at = moveRemap(patch.from, patch.count, patch.to);

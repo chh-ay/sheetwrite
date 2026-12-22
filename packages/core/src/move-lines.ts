@@ -194,6 +194,10 @@ export function moveBlock(host: MoveLinesHost, block: LineBlock, gap: number): b
   const { axis, first, last } = block;
   if (gap >= first && gap <= last + 1) return false;
   if (gap < 0 || gap > lineCount(geometry, axis)) return false;
+  if (cutsMergedCell(host, block)) {
+    host.notify("We can't do that to a merged cell.");
+    return false;
+  }
 
   const count = last - first + 1;
   const from = sheet_line(geometry, axis, first);
