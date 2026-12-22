@@ -25,7 +25,7 @@ pub(in crate::eval) struct WalkInputs<'a> {
 pub(in crate::eval) fn collect_affected_formulas(
     inputs: WalkInputs<'_>,
     seeds: &[SheetHandle],
-    circular: &FormulaBits,
+    loops: KnownLoops<'_>,
     affected: FormulaWork,
 ) -> FormulaWork {
     with_group_marks(inputs.index, |fired| {
@@ -34,12 +34,21 @@ pub(in crate::eval) fn collect_affected_formulas(
             walk.seed_sheet(seed);
             walk.seed_spills_over_dirty_cells(seed);
         }
-        if !circular.is_empty() && !walk.reached.is_empty() {
-            walk.seed_circular_spills(circular);
-        }
+        walk.seed_loops(loops);
         walk.follow_readers();
         walk.reached
     })
+}
+
+/// What the last pass left of circular references.
+#[derive(Clone, Copy)]
+pub(in crate::eval) struct KnownLoops<'a> {
+    /// The formulas that show a circular reference.
+    pub(in crate::eval) circular: &'a FormulaBits,
+    /// The ordinary formulas that end a loop through a spill.
+    pub(in crate::eval) ends: &'a FormulaBits,
+    /// Whether an edit since then changed what some formula reads.
+    pub(in crate::eval) reads_changed: bool,
 }
 
 /// The formulas that a settled spill's changed cells reach.
@@ -355,9 +364,16 @@ impl<'a> ReaderWalk<'a> {
         }
     }
 
-    fn seed_circular_spills(&mut self, circular: &FormulaBits) {
+    /// Seeds the formulas whose loop this pass can break without a changed
+    /// cell that they read. A circular spill registers no range, so an edit
+    /// inside the one it wants does not reach it either.
+    fn seed_loops(&mut self, loops: KnownLoops<'_>) {
+        if loops.reads_changed {
+            self.reached.extend(loops.ends.ids());
+        }
         let slots = self.slots;
-        let spills = circular
+        let spills = loops
+            .circular
             .ids()
             .filter(|&id| slots.get(id).is_some_and(FormulaEntry::produces_array));
         self.reached.extend(spills);

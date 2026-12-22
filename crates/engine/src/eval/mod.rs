@@ -93,9 +93,9 @@ use date::host_clock_serial;
 pub(crate) use date::YearMonthDay;
 pub(crate) use dependency::{always_calculated_formulas, build_dep_index, DepIndex};
 use dependency::{
-    collect_affected_formulas, collect_covered_readers, collect_spill_readers,
-    seed_additional_depth_errors, seed_dependency_depth_errors, SpillChange, SpillReaders,
-    WalkInputs,
+    collect_affected_formulas, collect_covered_readers, collect_spill_readers, loop_members,
+    seed_additional_depth_errors, seed_dependency_depth_errors, KnownLoops, LoopMember,
+    SpillChange, SpillReaders, WalkInputs,
 };
 use functions::{apply_func_inline, treats_cell_as_reference, FuncAccumulator, ReductionFold};
 pub(crate) use iteration::IterationLimits;

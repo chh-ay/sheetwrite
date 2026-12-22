@@ -22,7 +22,7 @@ use crate::convert::usize_from_u32;
 use crate::sheet::formula_error_with_entry;
 use crate::sorting::sort_cells_row_major;
 use crate::store::CellStore;
-use crate::types::{AbsCellKey, EvalResult, FormulaError, Value};
+use crate::types::{AbsCellKey, EvalResult, FormulaError, Value, KIND_NUMBER};
 
 use super::dependency::circular_components;
 use super::value::cached_formula_value;
@@ -57,6 +57,15 @@ impl IterationLimits {
 
     pub(crate) const fn max_change(self) -> f64 {
         self.max_change
+    }
+
+    /// [`Self::moved`] for two stored values.
+    pub(super) fn slot_moved(self, previous: (u8, u64), next: (u8, u64)) -> bool {
+        if previous.0 == KIND_NUMBER && next.0 == KIND_NUMBER {
+            let value = |slot: (u8, u64)| Value::Number(f64::from_bits(slot.1));
+            return self.moved(&value(previous), &value(next));
+        }
+        previous != next
     }
 
     /// Whether a value moved by more than the maximum change. Only numbers
@@ -160,6 +169,15 @@ fn take_joined_members(members: &mut Vec<AbsCellKey>) -> bool {
     })
 }
 
+/// Appends one loop to the runs [`CellStore::circular_loops`] returns.
+fn push_loop(runs: &mut Vec<u32>, mut cells: Vec<AbsCellKey>) {
+    sort_cells_row_major(&mut cells);
+    runs.push(u32::try_from(cells.len()).unwrap_or(u32::MAX));
+    for cell in cells {
+        runs.extend([cell.sheet.raw(), cell.row, cell.column]);
+    }
+}
+
 impl CellStore {
     /// The value a runtime reference reads from a formula still on the
     /// evaluation path: its previous value while the pass iterates.
@@ -204,7 +222,7 @@ impl CellStore {
     /// in row-major order. A formula that only reads a loop is in none of them.
     pub(crate) fn circular_loops(&mut self) -> Vec<u32> {
         let mut runs = Vec::new();
-        if self.circular.is_empty() {
+        if self.circular.is_empty() && self.loop_ends.is_empty() {
             return runs;
         }
         // Removed formulas leave the set before their ids are freed.
@@ -218,15 +236,15 @@ impl CellStore {
         for (members, circular) in
             circular_components(&self.sheets, &self.formula_slots, index, &cyclic).iter()
         {
-            if !circular {
-                continue;
+            if circular {
+                push_loop(&mut runs, members.to_vec());
             }
-            let mut cells = members.to_vec();
-            sort_cells_row_major(&mut cells);
-            runs.push(u32::try_from(cells.len()).unwrap_or(u32::MAX));
-            for cell in cells {
-                runs.extend([cell.sheet.raw(), cell.row, cell.column]);
-            }
+        }
+        for members in self.loops_through_spills() {
+            push_loop(
+                &mut runs,
+                members.iter().map(|member| member.cell).collect(),
+            );
         }
         runs
     }
@@ -363,7 +381,7 @@ impl CellStore {
     /// Evaluates `key` once in a sweep of [`Self::iterate_component`] and
     /// settles its new value. Whether the value moved less than `limits`
     /// allow.
-    fn sweep_member(
+    pub(super) fn sweep_member(
         &mut self,
         key: AbsCellKey,
         affected: &FormulaWork,

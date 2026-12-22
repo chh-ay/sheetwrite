@@ -64,6 +64,14 @@ impl VacatedSpill {
         self.range
     }
 
+    /// What `cell` held in the vacated spill, `None` when it owned no such
+    /// cell or the cell held nothing.
+    pub(crate) fn value_at(&self, cell: CellKey) -> Option<(u8, u64)> {
+        let range = self.range.filter(|range| range.contains(cell))?;
+        let value = *self.values.get(Self::offset(range, cell))?;
+        (value != NOT_OWNED && value != NO_VALUE).then_some(value)
+    }
+
     fn reset(&mut self, range: Option<SpillRange>) {
         self.range = range;
         self.owned_cells = 0;
@@ -511,6 +519,17 @@ impl SpillState {
     #[inline]
     pub(crate) fn owner(&self, cell: CellKey) -> Option<CellKey> {
         self.owners.as_deref()?.owner(cell)
+    }
+
+    /// Whether a spill holds a cell of `range`.
+    pub(crate) fn owns_any_of(&self, range: CellRange) -> bool {
+        self.owners.as_deref().is_some_and(|owners| {
+            owners.owns_any_of(SpillRange {
+                anchor: (range.row_start, range.col_start),
+                row_end: range.row_end,
+                col_end: range.col_end,
+            })
+        })
     }
 
     /// The range `anchor`'s last result needs, installed or blocked.

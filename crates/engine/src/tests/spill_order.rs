@@ -215,6 +215,135 @@ fn spills_and_their_readers_settle_on_a_paged_sheet() {
     check(paged_sheet);
 }
 
+/// Enters each formula in a commit of its own, or all in one.
+fn enter_loop(inputs: &[(&str, &str)], iterates: bool, stepwise: bool) -> (CellStore, u32) {
+    let mut store = CellStore::new();
+    let sheet = dense_sheet(&mut store);
+    assert!(store.set_iterative_calculation(iterates, 100, 0.001));
+    if stepwise {
+        for input in inputs {
+            enter(&mut store, sheet, std::slice::from_ref(input));
+        }
+    } else {
+        enter(&mut store, sheet, inputs);
+    }
+    (store, sheet)
+}
+
+/// Loops through a spill as Excel 16.0 shows them, without iterative
+/// calculation and with it (100 iterations, 0.001).
+#[test]
+fn a_loop_through_a_spill_shows_what_excel_shows() {
+    let cases: &[(&[(&str, &str)], [&str; 2])] = &[
+        (
+            &[("A1", "=SEQUENCE(3)+B1*0"), ("B1", "=A2")],
+            ["1 2 3 | 0 |  | ", "1 2 3 | 2 |  | "],
+        ),
+        (
+            &[("A1", "=SEQUENCE(2)+B1"), ("B1", "=A2/2")],
+            [
+                "1 2 | 0 |  | ",
+                "2.9990234375 3.9990234375 | 1.99951171875 |  | ",
+            ],
+        ),
+        (
+            &[
+                ("A1", "=SEQUENCE(2)+D1*0"),
+                ("B1", "=A2"),
+                ("C1", "=SEQUENCE(2)+B1*0"),
+                ("D1", "=C2"),
+            ],
+            ["1 2 | 2 | 1 2 | 0", "1 2 | 2 | 1 2 | 2"],
+        ),
+        (
+            &[
+                ("A1", "=SEQUENCE(3)+C1*0"),
+                ("B1", "=A2+1"),
+                ("C1", "=B1*2"),
+            ],
+            ["1 2 3 | 3 | 0 | ", "1 2 3 | 3 | 6 | "],
+        ),
+    ];
+    for &(inputs, expected) in cases {
+        for (iterates, expected) in [false, true].into_iter().zip(expected) {
+            for stepwise in [false, true] {
+                let (store, sheet) = enter_loop(inputs, iterates, stepwise);
+                let columns = ["A1", "B1", "C1", "D1"].map(|top| column_from(&store, sheet, top));
+                assert_eq!(
+                    columns.join(" | "),
+                    expected,
+                    "{inputs:?}, iterates {iterates}, stepwise {stepwise}"
+                );
+            }
+        }
+    }
+}
+
+/// Loops of nothing but spills. With iterative calculation they grow by the
+/// same step 100 times, as in Excel when the formulas are entered one by one.
+#[test]
+fn a_loop_of_spills_shows_what_excel_shows() {
+    let two: &[(&str, &str)] = &[("A1", "=SEQUENCE(2)+C2"), ("C1", "=SEQUENCE(2)+A2")];
+    let itself: &[(&str, &str)] = &[("A1", "=SEQUENCE(3)+A2")];
+    let cases = [
+        (two, false, false, ["1 2", "3 4"]),
+        (two, false, true, ["1 2", "3 4"]),
+        (two, true, true, ["401 402", "403 404"]),
+        (itself, false, true, ["1 2 3", ""]),
+        (itself, true, true, ["201 202 203", ""]),
+    ];
+    for (inputs, iterates, stepwise, expected) in cases {
+        let (store, sheet) = enter_loop(inputs, iterates, stepwise);
+        let columns = ["A1", "C1"].map(|top| column_from(&store, sheet, top));
+        assert_eq!(columns, expected, "{inputs:?}, iterates {iterates}");
+    }
+}
+
+#[test]
+fn a_loop_through_a_spill_is_listed_until_an_edit_breaks_it() {
+    let inputs = [("A1", "=SEQUENCE(3)+B1*0"), ("B1", "=A2"), ("E1", "=B1+5")];
+    let (mut store, sheet) = enter_loop(&inputs, false, true);
+    assert_eq!(shown(&store, sheet, 0, 4), "5");
+    assert_eq!(
+        store.circular_references(),
+        vec![2, sheet, 0, 0, sheet, 0, 1]
+    );
+    enter(&mut store, sheet, &[("B1", "5")]);
+    assert_eq!(column_from(&store, sheet, "A1"), "1 2 3");
+    assert_eq!(shown(&store, sheet, 0, 4), "10");
+    assert!(store.circular_references().is_empty());
+}
+
+/// Excel leaves contested cells to the spill that holds them, in whichever
+/// order the two were entered, until it gives them up.
+#[test]
+fn a_spill_keeps_the_cells_it_holds() {
+    let wide = ("A2", "=SEQUENCE(1,E1)");
+    let tall = ("B1", "=SEQUENCE(3)");
+    for (holder, other) in [(wide, tall), (tall, wide)] {
+        let mut store = CellStore::new();
+        let sheet = dense_sheet(&mut store);
+        enter(&mut store, sheet, &[("E1", "3")]);
+        enter(&mut store, sheet, &[holder]);
+        enter(&mut store, sheet, &[other]);
+        let shows = |store: &CellStore, (cell, _): (&str, &str)| {
+            let (row, column) = position(cell);
+            shown(store, sheet, row, column)
+        };
+        assert_eq!(shows(&store, holder), "1");
+        assert_eq!(shows(&store, other), "#SPILL!");
+        store.recompute_all_sheets();
+        assert_eq!(shows(&store, other), "#SPILL!");
+
+        // The wide spill shrinks to one cell and grows back.
+        enter(&mut store, sheet, &[("E1", "1")]);
+        assert_eq!(column_from(&store, sheet, "B1"), "1 2 3");
+        enter(&mut store, sheet, &[("E1", "3")]);
+        assert_eq!(shows(&store, wide), "#SPILL!");
+        assert_eq!(column_from(&store, sheet, "B1"), "1 2 3");
+    }
+}
+
 #[test]
 fn a_spill_whose_source_is_deleted_releases_its_cells() {
     for removes_sheet in [false, true] {

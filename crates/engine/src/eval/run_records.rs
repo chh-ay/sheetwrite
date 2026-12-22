@@ -159,6 +159,14 @@ impl RunRecords {
         }
     }
 
+    /// The ranges the last run of `formula` read at runtime.
+    pub(super) fn reads_of(&self, formula: FormulaId) -> &[CellRange] {
+        self.reads
+            .get(&formula)
+            .map(|reads| reads.ranges.as_slice())
+            .unwrap_or_default()
+    }
+
     /// Passes each formula whose last run read a cell of `cells` at runtime
     /// to `visit`. A formula can come more than once.
     pub(super) fn for_each_reader(

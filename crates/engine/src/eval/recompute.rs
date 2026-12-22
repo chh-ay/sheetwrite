@@ -14,11 +14,12 @@ use crate::convert::usize_from_u32;
 
 mod pending_spills;
 mod spill_changes;
+mod spill_loops;
 mod spill_run;
 mod spill_walk;
 
 use pending_spills::SpillNode;
-use spill_walk::{PassState, SpillOrder};
+use spill_walk::{PassScope, PassState, SpillOrder};
 
 impl CellStore {
     /// Recalculates the formulas that the dirty cells of the `seeds` sheets
@@ -40,6 +41,7 @@ impl CellStore {
         if !self.circular.is_empty() {
             self.forget_removed_circular_formulas();
         }
+        let mut may_close_loops = self.graph.take_reads_changed();
         let index = self.graph.ensure_index(&self.sheets, &self.formula_slots);
         self.formula_slots.release_retired();
         let inputs = WalkInputs {
@@ -47,8 +49,12 @@ impl CellStore {
             slots: &self.formula_slots,
             index,
         };
-        let mut affected =
-            collect_affected_formulas(inputs, seeds, &self.circular, memo.take_work());
+        let loops = KnownLoops {
+            circular: &self.circular,
+            ends: &self.loop_ends,
+            reads_changed: may_close_loops,
+        };
+        let mut affected = collect_affected_formulas(inputs, seeds, loops, memo.take_work());
 
         if affected.is_empty() {
             self.finish_recompute(seeds.iter().copied(), None);
@@ -57,6 +63,9 @@ impl CellStore {
             return;
         }
 
+        if !self.loop_ends.is_empty() {
+            may_close_loops |= self.forget_loop_ends(&affected);
+        }
         let found_cycle = self.graph.index().is_some_and(|index| {
             self.seed_depth_errors(index, &affected, &affected, &mut memo, false)
         });
@@ -69,7 +78,14 @@ impl CellStore {
             }
             self.finish_recompute(seeds.iter().copied(), Some(&affected));
         } else {
-            let changed_sheets = self.run_spills(spills, seeds, &mut affected, &mut memo);
+            let formulas: usize = self.sheets.iter().map(|sheet| sheet.formulas.len()).sum();
+            let scope = if affected.len() == formulas {
+                PassScope::Everything
+            } else {
+                PassScope::Affected
+            };
+            let order = SpillOrder::new(spills, seeds, scope, may_close_loops);
+            let changed_sheets = self.run_spills(order, &mut affected, &mut memo);
             self.finish_recompute(changed_sheets.into_iter(), Some(&affected));
         }
         memo.finish(affected);
@@ -91,19 +107,17 @@ impl CellStore {
             .collect()
     }
 
-    /// Runs a pass that recalculates `spills`: first the spills with what
+    /// Runs a pass that recalculates spills: first those of `order` with what
     /// they read, then every other formula. Returns the sheets whose dirty
     /// cells the pass used or added.
     #[inline(never)]
     fn run_spills(
         &mut self,
-        spills: Vec<SpillNode>,
-        seeds: &[SheetHandle],
+        mut order: SpillOrder,
         affected: &mut FormulaWork,
         results: &mut FormulaResults,
     ) -> Vec<SheetHandle> {
         results.runs = Some(Box::default());
-        let mut order = SpillOrder::new(spills, seeds);
         self.refuse_seeded_spills(results, &mut order);
         self.flush_seeded(results);
         // Only an iterating pass leaves circular results to settle here.
@@ -329,8 +343,9 @@ impl CellStore {
         self.graph.invalidate();
         self.formula_slots = FormulaStore::default();
         self.formula_results = None;
-        if !self.circular.is_empty() {
+        if !self.circular.is_empty() || !self.loop_ends.is_empty() {
             self.circular = crate::formula_slots::FormulaBits::default();
+            self.loop_ends = crate::formula_slots::FormulaBits::default();
             self.circular_revision = self.circular_revision.wrapping_add(1);
         }
     }

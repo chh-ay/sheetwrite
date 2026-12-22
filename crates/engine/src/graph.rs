@@ -1105,6 +1105,9 @@ pub(crate) struct FormulaGraph {
     /// Counts invalidations, so each value names one built index.
     epoch: u64,
     index: Option<DepIndex>,
+    /// Whether an edit changed what some formula reads since the last pass
+    /// asked.
+    reads_changed: bool,
 }
 
 impl FormulaGraph {
@@ -1112,6 +1115,12 @@ impl FormulaGraph {
     pub(crate) fn invalidate(&mut self) {
         self.epoch += 1;
         self.index = None;
+        self.reads_changed = true;
+    }
+
+    /// Whether an edit changed what some formula reads since the last call.
+    pub(crate) const fn take_reads_changed(&mut self) -> bool {
+        std::mem::replace(&mut self.reads_changed, false)
     }
 
     /// Stores `entry` at the cell `at` of the sheet's `formulas`, or removes
@@ -1166,6 +1175,7 @@ impl FormulaGraph {
         if unchanged {
             return;
         }
+        self.reads_changed = true;
         let Some(index) = &mut self.index else {
             return;
         };
@@ -1216,6 +1226,7 @@ impl FormulaGraph {
         Ok(Self {
             epoch: input.u64()?,
             index: None,
+            reads_changed: true,
         })
     }
 }

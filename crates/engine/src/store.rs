@@ -203,7 +203,10 @@ pub struct CellStore {
     /// that does not recalculate one still reads it as circular, so a
     /// formula entered later that reads a loop shows 0 too, as in Excel.
     pub(crate) circular: FormulaBits,
-    /// Counts the changes of `circular`, so the host reads the loops again
+    /// The ordinary formulas that show 0 because they end a circular reference
+    /// through a spill's cells. Their 0 is a value like any other.
+    pub(crate) loop_ends: FormulaBits,
+    /// Counts the changes of `circular` and `loop_ends`, so the host reads the loops again
     /// only after one.
     pub(crate) circular_revision: u32,
     /// Whether the running pass keeps the value each circular formula holds
@@ -282,6 +285,7 @@ impl CellStore {
             local_paged_cell_limit: MAX_LOCAL_PAGED_CELLS,
             iteration: None,
             circular: FormulaBits::default(),
+            loop_ends: FormulaBits::default(),
             circular_revision: 0,
             keep_circular_values: false,
             pivots: None,

@@ -23,7 +23,7 @@ use super::pending_spills::{PendingSpills, SpillNode};
 use super::spill_changes::OpenLoop;
 use crate::cells::CellStorage;
 use crate::convert::usize_from_u32;
-use crate::eval::{collect_covered_readers, WalkInputs};
+use crate::eval::{collect_covered_readers, ranges_intersect, WalkInputs};
 use crate::formula_slots::{FormulaBits, FormulaId, FormulaResults, FormulaWork};
 use crate::sheet_handle::SheetHandle;
 use crate::spill::VacatedSpill;
@@ -44,8 +44,11 @@ pub(super) struct SpillOrder {
     /// they read, directly or through other formulas.
     waiting: FormulaBits,
     /// Whether `waiting` holds the readers of what the pending spills cover.
-    /// Found when the walk first meets a formula outside the pass.
+    /// Found when the walk first meets a formula or spill outside the pass.
     waiting_is_known: bool,
+    /// Whether a spill can be in a loop although no cell of it changes: an edit
+    /// changed what some formula reads, or a formula that ended a loop runs.
+    may_close_loops: bool,
     /// The spills that have their result for this pass.
     pub(super) ran: FormulaBits,
     /// The formulas in `path`.
@@ -56,13 +59,26 @@ pub(super) struct SpillOrder {
     scanned: FxHashSet<CellRange>,
     /// Errors that stand in place of a spill's result: circular references.
     pub(super) refused: FxHashMap<FormulaId, FormulaError>,
+    /// Formulas that run no more in this pass, whatever they read: the refused
+    /// ones, and those that ended a loop.
+    pub(super) finished: FormulaBits,
     pub(super) run_counts: FxHashMap<FormulaId, usize>,
     pub(super) open_loops: Vec<OpenLoop>,
+    /// The spills that a formula ran without, although it may read their cells.
+    /// Each can be in a loop.
+    pub(super) dropped: Vec<SpillNode>,
     /// Cells of the arrays this pass has evaluated, against its limit.
     pub(super) spill_work: usize,
     /// What the spill that runs now held before, reused by every spill.
     pub(super) vacated: VacatedSpill,
     pub(super) changed_sheets: FxHashSet<SheetHandle>,
+}
+
+/// Which formulas of the workbook a pass recalculates.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum PassScope {
+    Everything,
+    Affected,
 }
 
 /// A formula on the walk's path.
@@ -74,6 +90,9 @@ struct Frame {
     /// that it spills into.
     is_certain: bool,
     cursor: ReadCursor,
+    /// Whether another formula ran for this one, and so without its cells when
+    /// it spills.
+    has_waited: bool,
     /// Spills that need this formula; offered again once it is settled.
     put_off: Vec<SpillNode>,
 }
@@ -103,8 +122,19 @@ enum Wait {
 }
 
 impl SpillOrder {
-    pub(super) fn new(spills: Vec<SpillNode>, seeds: &[SheetHandle]) -> Self {
-        let mut order = Self::default();
+    /// The order of a pass that recalculates `spills`; `scope` says whether
+    /// formulas outside the pass exist.
+    pub(super) fn new(
+        spills: Vec<SpillNode>,
+        seeds: &[SheetHandle],
+        scope: PassScope,
+        may_close_loops: bool,
+    ) -> Self {
+        let mut order = Self {
+            waiting_is_known: scope == PassScope::Everything,
+            may_close_loops,
+            ..Self::default()
+        };
         order.changed_sheets.extend(seeds);
         order.pending.offer(spills);
         order
@@ -127,9 +157,23 @@ impl SpillOrder {
         }
     }
 
+    /// Puts `error` in place of the result of `spill` for the rest of the pass.
+    pub(super) fn refuse(&mut self, spill: FormulaId, error: FormulaError) {
+        self.refused.insert(spill, error);
+        self.finished.insert(spill);
+    }
+
     /// Lets `formula` wait: it runs only when a cell it reads changes.
     pub(super) fn wait_for_change(&mut self, formula: FormulaId) {
         self.waiting.insert(formula);
+    }
+
+    /// Lets formulas wait for `spill` again. One on the path runs, or keeps its
+    /// value, when the walk gets back to it.
+    pub(super) fn offer(&mut self, spill: SpillNode) {
+        if !self.visiting.contains(spill.id) {
+            self.pending.offer([spill]);
+        }
     }
 
     /// Looks at every read on the path again, after settled formulas became
@@ -144,6 +188,9 @@ impl SpillOrder {
     fn enter(&mut self, frame: Frame) {
         if let Some(spill) = frame.spill {
             self.pending.take(spill);
+        }
+        if let Some(below) = self.path.last_mut() {
+            below.has_waited = true;
         }
         self.visiting.insert(frame.formula);
         self.path.push(frame);
@@ -165,6 +212,7 @@ impl SpillOrder {
         else {
             return false;
         };
+        self.dropped.extend(self.path[above + dropped].spill);
         for frame in self.path.split_off(above + dropped) {
             self.visiting.remove(frame.formula);
             let spills = frame.spill.into_iter().chain(frame.put_off);
@@ -231,6 +279,7 @@ impl CellStore {
                     spill: Some(spill),
                     is_certain: true,
                     cursor: ReadCursor::default(),
+                    has_waited: false,
                     put_off: Vec::new(),
                 });
                 self.settle_path(pass, order);
@@ -263,6 +312,7 @@ impl CellStore {
                     spill: spill.filter(|_| order.pending.contains(formula)),
                     is_certain,
                     cursor: ReadCursor::default(),
+                    has_waited: false,
                     put_off: Vec::new(),
                 });
             } else if !order.drop_possible_wait(formula) {
@@ -286,9 +336,32 @@ impl CellStore {
             return;
         }
         match frame.spill {
-            Some(spill) => self.run_spill(spill, pass, order),
+            Some(spill) => {
+                let is_loop_known = self.run_spill(spill, pass, order);
+                if !is_loop_known
+                    && order.may_close_loops
+                    && (frame.has_waited || self.reads_own_cells(spill))
+                {
+                    order.dropped.push(spill);
+                }
+            }
             None => self.evaluate_one(frame.formula, pass.affected, pass.results),
         }
+    }
+
+    fn reads_own_cells(&self, spill: SpillNode) -> bool {
+        let anchor = spill.anchor;
+        let installed = self.sheets[anchor.sheet].spill.installed(anchor.local());
+        let (Some(range), Some(entry)) = (installed, self.formula_slots.get(spill.id)) else {
+            return false;
+        };
+        let own = range.on_sheet(anchor.sheet);
+        entry.reads.cells.iter().any(|&cell| own.contains(cell))
+            || entry
+                .reads
+                .ranges
+                .iter()
+                .any(|&read| ranges_intersect(read, own))
     }
 
     /// The first wait of the formula on top of the path.
@@ -344,7 +417,9 @@ impl CellStore {
             return Wait::Nothing;
         };
         if let Some(id) = sheet.formulas.id(cell.local()) {
-            self.know_waiting(id, pass, order);
+            if !order.waiting_is_known && !pass.affected.contains(id) {
+                self.know_waiting(order);
+            }
             return if id != reader && order.is_unsettled(id, pass) {
                 Wait::Formula(id, cell)
             } else {
@@ -353,6 +428,9 @@ impl CellStore {
         }
         if !is_free(&sheet.cells, cell) {
             return Wait::Nothing;
+        }
+        if !order.waiting_is_known && sheet.spill.owner(cell.local()).is_some() {
+            self.know_waiting(order);
         }
         order
             .pending
@@ -376,6 +454,9 @@ impl CellStore {
             if order.scanned.contains(&range) {
                 cursor.next_read();
                 continue;
+            }
+            if !order.waiting_is_known && self.holds_spilled_cell(range) {
+                self.know_waiting(order);
             }
             if let Some((cell, id)) = self.unsettled_in(range, reader, cursor, pass, order) {
                 cursor.from = cell;
@@ -409,17 +490,24 @@ impl CellStore {
         if !may_wait(order, found.1) {
             return Some(found);
         }
-        self.know_waiting(found.1, pass, order);
+        self.know_waiting(order);
         formulas.find_in(range, found.0, |_, id| {
             id != reader && order.is_unsettled(id, pass)
         })
     }
 
-    /// Finds which formulas outside the pass read cells of the pending spills
-    /// when `id` is the first formula outside it that the walk meets.
-    fn know_waiting(&self, id: FormulaId, pass: &PassState<'_>, order: &mut SpillOrder) {
-        // The only pending spill is the one the walk serves now.
-        if order.waiting_is_known || pass.affected.contains(id) || order.pending.has_one() {
+    fn holds_spilled_cell(&self, range: CellRange) -> bool {
+        self.sheets
+            .get(range.sheet.index())
+            .is_some_and(|sheet| sheet.spill.owns_any_of(range))
+    }
+
+    /// Finds which formulas outside the pass read cells of the pending spills,
+    /// when the walk first meets one outside it.
+    fn know_waiting(&self, order: &mut SpillOrder) {
+        // The walk serves the only pending spill now: nothing else it reads
+        // can change, and without a changed read it closes no loop.
+        if order.pending.has_one() && !order.may_close_loops {
             return;
         }
         order.waiting_is_known = true;
@@ -433,7 +521,7 @@ impl CellStore {
             match self.spill_node(reader) {
                 Some(spill) => {
                     order.ran.insert(reader);
-                    order.pending.offer([spill]);
+                    order.offer(spill);
                 }
                 None => order.wait_for_change(reader),
             }

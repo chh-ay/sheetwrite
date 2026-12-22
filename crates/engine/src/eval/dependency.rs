@@ -20,16 +20,19 @@ mod circular;
 mod direct_reads;
 mod dirty_walk;
 mod node_states;
+mod spill_loop;
 
 pub(super) use circular::circular_components;
 pub(crate) use dirty_walk::always_calculated_formulas;
 pub(super) use dirty_walk::collect_affected_formulas;
 pub(super) use dirty_walk::collect_covered_readers;
 pub(super) use dirty_walk::collect_spill_readers;
+pub(super) use dirty_walk::KnownLoops;
 pub(super) use dirty_walk::SpillChange;
 pub(super) use dirty_walk::SpillReaders;
 pub(super) use dirty_walk::WalkInputs;
 use node_states::NodeStates;
+pub(super) use spill_loop::{loop_members, LoopMember};
 
 /// Queued formula changes always patch the index below this count. Above it, a
 /// batch changing more than `1 / PATCH_FORMULA_DIVISOR` of the workbook's

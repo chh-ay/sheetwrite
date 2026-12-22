@@ -36,35 +36,55 @@ fn one_value(result: Value) -> FormulaResult<SpillResult> {
 
 impl CellStore {
     /// Runs `spill`, installs what it gives, and lets the formulas its cells
-    /// reach follow.
+    /// reach follow. Returns whether that shows if the spill is in a loop: a
+    /// loop can run through a cell that did not change.
     pub(super) fn run_spill(
         &mut self,
         spill: SpillNode,
         pass: &mut PassState<'_>,
         order: &mut SpillOrder,
-    ) {
+    ) -> bool {
+        order.ran.insert(spill.id);
+        let undelivered = order.take_open_loop(spill.id);
+        let refusal = self.refusal(spill, order);
+        let mut outcome = self.refresh_spill(spill, refusal, pass, order);
+        self.publish_spill(spill, &outcome, pass, order);
+        outcome.cells.extend(undelivered);
+        self.follow_spill(spill, outcome, pass, order)
+    }
+
+    /// Calculates `spill` and installs its result, or `refusal` in its place.
+    pub(super) fn refresh_spill(
+        &mut self,
+        spill: SpillNode,
+        refusal: Option<FormulaError>,
+        pass: &mut PassState<'_>,
+        order: &mut SpillOrder,
+    ) -> SpillOutcome {
         let SpillNode { id, anchor, .. } = spill;
         let local = anchor.local();
         let value_before = self.settled_slot(spill, pass.results);
-        order.ran.insert(id);
-        order.open_loops.retain(|open| open.spill.id != id);
-        let data = &mut self.sheets[anchor.sheet];
-        data.spill
-            .vacate(local, &mut data.cells, &mut order.vacated);
         pass.results.unsettle(id);
-
-        let changed = if self
+        // Calculated while the spill still holds its cells: a formula that
+        // iterates over them starts from their values.
+        let result = self
             .formula_slots
             .get(id)
             .is_some_and(FormulaEntry::produces_array)
-        {
-            if self.iteration.is_some() {
-                iteration::enter_runtime_formula(anchor);
-            }
-            let result = match self.refusal(spill, order) {
-                Some(error) => Err(error),
-                None => self.evaluate_spill(spill, pass, &mut order.spill_work),
-            };
+            .then(|| {
+                if self.iteration.is_some() {
+                    iteration::enter_runtime_formula(anchor);
+                }
+                match refusal {
+                    Some(error) => Err(error),
+                    None => self.evaluate_spill(spill, pass, &mut order.spill_work),
+                }
+            });
+        let data = &mut self.sheets[anchor.sheet];
+        data.spill
+            .vacate(local, &mut data.cells, &mut order.vacated);
+
+        let changed = if let Some(result) = result {
             let changed = self.install_spill_result(anchor, result, &order.vacated, pass.results);
             self.finish_iterating_spill(spill, pass);
             changed
@@ -83,15 +103,41 @@ impl CellStore {
         let installed_range = self.sheets[anchor.sheet].spill.installed(local);
         let mut cells = order.vacated.cleared_outside(installed_range);
         cells.extend(changed);
-        let value_changed =
-            value_before.is_some() && value_before != self.settled_slot(spill, pass.results);
-        let outcome = SpillOutcome {
+        let value = self.settled_slot(spill, pass.results);
+        let resized = installed_range != vacated_range;
+        SpillOutcome {
             released: vacated_range.filter(|range| installed_range != Some(*range)),
-            resized: installed_range != vacated_range,
-            value_changed,
+            resized,
+            value_changed: value_before.is_some() && value_before != value,
+            moved: resized || self.has_moved(anchor, value_before, &cells, &order.vacated),
             cells,
+        }
+    }
+
+    /// Whether, in an iterating pass, a cell of the spill at `anchor` moved by
+    /// more than the maximum change. `cells` are those that changed.
+    fn has_moved(
+        &self,
+        anchor: AbsCellKey,
+        value_before: Option<(u8, u64)>,
+        cells: &[CellKey],
+        vacated: &VacatedSpill,
+    ) -> bool {
+        let Some(limits) = self.iteration.as_deref() else {
+            return false;
         };
-        self.follow_spill(spill, outcome, pass, order);
+        let moved =
+            |cell: AbsCellKey, before: Option<(u8, u64)>| match (before, self.shown_slot(cell)) {
+                (Some(before), Some(now)) => limits.slot_moved(before, now),
+                (before, now) => before != now,
+            };
+        moved(anchor, value_before)
+            || cells.iter().any(|&cell| {
+                moved(
+                    AbsCellKey::from_local(anchor.sheet, cell),
+                    vacated.value_at(cell),
+                )
+            })
     }
 
     /// The value the anchor of `spill` shows, when a formula of this pass can
@@ -100,12 +146,13 @@ impl CellStore {
         if !results.is_settled(spill.id) {
             return None;
         }
-        self.anchor_slot(spill.anchor)
+        self.shown_slot(spill.anchor)
     }
 
-    fn anchor_slot(&self, anchor: AbsCellKey) -> Option<(u8, u64)> {
-        let cells = &self.sheets.get(anchor.sheet.index())?.cells;
-        let (row, column) = anchor.position();
+    /// The value a cell shows for its formula or the spill that covers it.
+    pub(super) fn shown_slot(&self, cell: AbsCellKey) -> Option<(u8, u64)> {
+        let cells = &self.sheets.get(cell.sheet.index())?.cells;
+        let (row, column) = cell.position();
         cells
             .contains_cell(row, column)
             .then(|| cells.calculated_cell_at(cells.index(row, column)))
@@ -116,7 +163,7 @@ impl CellStore {
     /// neither its size nor its values are final.
     pub(super) fn waits_for_data(&self, anchor: AbsCellKey) -> bool {
         let loading = u64::try_from(FormulaError::Loading.slot()).ok();
-        self.anchor_slot(anchor)
+        self.shown_slot(anchor)
             .is_some_and(|(kind, payload)| kind == KIND_ERROR && Some(payload) == loading)
     }
 
@@ -128,14 +175,14 @@ impl CellStore {
         if let Some(&error) = order.refused.get(&spill.id) {
             return Some(error);
         }
-        let runs_allowed = order.ran.count() + 1;
+        let runs_allowed = order.ran.count() + order.finished.count() + 1;
         let runs = order.run_counts.entry(spill.id).or_insert(0);
         *runs += 1;
         if *runs <= runs_allowed {
             return None;
         }
         debug_assert!(false, "a spill keeps changing what it reads");
-        order.refused.insert(spill.id, FormulaError::Num);
+        order.refuse(spill.id, FormulaError::Num);
         Some(FormulaError::Num)
     }
 
