@@ -242,7 +242,6 @@ pub(in crate::eval) fn static_integer(ast: Option<&Ast>) -> Option<i64> {
         | Ast::Bin(..)
         | Ast::Cmp(..)
         | Ast::Percent(..)
-        | Ast::Chain(..)
         | Ast::LetSlot { .. }
         | Ast::LetName { .. }
         | Ast::Array { .. }
