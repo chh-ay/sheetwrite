@@ -319,10 +319,10 @@ fn refuses_a_sheet_that_is_too_large() {
 
     for far in far_cells {
         let refused = read(write_workbook(&[first, far]), 1000).unwrap_err();
-        let ImportError::Sheet(name, LoadRefusal::TooManyCells) = refused else {
+        let ImportError::Sheet(name, LoadRefusal::TooManyCells { rows_that_fit }) = refused else {
             panic!("unexpected {refused:?}");
         };
-        assert_eq!(name, "Sheet2");
+        assert_eq!((name.as_str(), rows_that_fit), ("Sheet2", 38));
     }
 }
 

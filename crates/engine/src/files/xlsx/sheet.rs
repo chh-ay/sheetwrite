@@ -70,9 +70,12 @@ impl LoadedSheet {
     }
 
     pub(super) fn check_size(&self, cells_max: usize) -> Result<(), ImportError> {
-        if self.size().cells() > cells_max {
-            let name = self.name.clone();
-            return Err(ImportError::Sheet(name, LoadRefusal::TooManyCells));
+        let size = self.size();
+        if size.cells() > cells_max {
+            let refusal = LoadRefusal::TooManyCells {
+                rows_that_fit: cells_max / size.columns,
+            };
+            return Err(ImportError::Sheet(self.name.clone(), refusal));
         }
 
         Ok(())

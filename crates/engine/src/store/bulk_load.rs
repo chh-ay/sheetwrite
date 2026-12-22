@@ -184,9 +184,11 @@ impl SheetLoad {
         let columns = self.columns.max(needed.1);
         let size = rows.saturating_mul(columns);
         if size > self.cells_max {
-            return Err(LoadRefusal::TooManyCells {
-                rows_that_fit: self.rows_that_fit(&block),
-            });
+            let rows_that_fit = match &block {
+                Staged::Rows { block: rows, .. } => self.rows_that_fit(rows),
+                Staged::Placed(_) => self.cells_max / columns,
+            };
+            return Err(LoadRefusal::TooManyCells { rows_that_fit });
         }
 
         self.rows = rows;

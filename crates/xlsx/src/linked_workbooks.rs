@@ -97,15 +97,7 @@ impl LinkedWorkbook {
                         cells: Vec::new(),
                         is_unread: false,
                     }),
-                    b"sheetData" => {
-                        let place = tag.attribute(b"sheetId");
-                        let index = place.and_then(|written| parse_index(written.bytes()));
-                        current = index.map_or(usize::MAX, usize_from_u32);
-
-                        if let Some(sheet) = sheets.get_mut(current) {
-                            sheet.is_unread = has_flag(tag, b"refreshError");
-                        }
-                    }
+                    b"sheetData" => current = open_sheet(&mut sheets, tag),
                     b"cell" => {
                         let place = tag.attribute(b"r");
                         let at = place.and_then(|written| parse_cell(written.bytes()));
@@ -164,6 +156,19 @@ impl ValueType {
             Some(_) | None => Self::Number,
         }
     }
+}
+
+/// The place of the sheet that a `<sheetData>` belongs to.
+fn open_sheet(sheets: &mut [LinkedSheet], tag: StartTag<'_>) -> usize {
+    let place = tag.attribute(b"sheetId");
+    let index = place.and_then(|written| parse_index(written.bytes()));
+    let current = index.map_or(usize::MAX, usize_from_u32);
+
+    if let Some(sheet) = sheets.get_mut(current) {
+        sheet.is_unread = has_flag(tag, b"refreshError");
+    }
+
+    current
 }
 
 /// Reads the open `<cell>` up to its end tag. `None` for a blank one.
