@@ -193,25 +193,7 @@ impl<'a> Input<'a, '_> {
             return entries;
         }
 
-        loop {
-            match self.json.next_element() {
-                Ok(true) => {}
-                Ok(false) => break,
-                // The entry before wasn't read to its end, as it had the wrong type.
-                Err(_) => {
-                    self.refuse();
-                    break;
-                }
-            }
-
-            if entries.len() == count_max {
-                keep_first(self.fault, || RecordError::TooManyEntries {
-                    field: self.path.to_string(),
-                    count_max,
-                });
-                break;
-            }
-
+        while self.has_entry(entries.len(), count_max) {
             let mut entry = Input {
                 json: self.json.clone(),
                 path: Path {
@@ -233,6 +215,28 @@ impl<'a> Input<'a, '_> {
         }
 
         entries
+    }
+
+    /// Whether another entry follows the `count` before it. Exists once, not
+    /// again for each type of entry.
+    #[inline(never)]
+    fn has_entry(&mut self, count: usize, count_max: usize) -> bool {
+        match self.json.next_element() {
+            Ok(true) if count < count_max => true,
+            Ok(true) => {
+                keep_first(self.fault, || RecordError::TooManyEntries {
+                    field: self.path.to_string(),
+                    count_max,
+                });
+                false
+            }
+            Ok(false) => false,
+            // The entry before wasn't read to its end, as it had the wrong type.
+            Err(_) => {
+                self.refuse();
+                false
+            }
+        }
     }
 
     fn or_refuse<T: Default>(&self, read: Result<T, JsonError>) -> T {
@@ -302,20 +306,26 @@ impl<'a, 'f> Fields<'a, 'f> {
     }
 
     pub(crate) fn field<T: Record>(&self, name: &'static str) -> T {
+        T::read(&mut self.input(name, T::CAN_BE_LEFT_OUT))
+    }
+
+    /// Exists once, not again for each type of field.
+    #[inline(never)]
+    fn input(&self, name: &'static str, can_be_left_out: bool) -> Input<'a, '_> {
         let path = self.path_of(name);
         let json = self.value(name).unwrap_or_else(|| {
-            if !T::CAN_BE_LEFT_OUT {
+            if !can_be_left_out {
                 keep_first(self.fault, || RecordError::MissingField(path.to_string()));
             }
 
             JsonReader::new(b"null")
         });
 
-        T::read(&mut Input {
+        Input {
             json,
             path,
             fault: self.fault,
-        })
+        }
     }
 
     pub(crate) fn refuse(&self, name: &'static str) {

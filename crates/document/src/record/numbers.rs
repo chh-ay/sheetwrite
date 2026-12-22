@@ -11,12 +11,18 @@ impl Input<'_, '_> {
 
     /// `None` for a number with a fraction or one that `T` can't hold.
     pub(crate) fn whole_number<T: TryFrom<i64>>(&mut self) -> Option<T> {
+        T::try_from(self.integer()?).ok()
+    }
+
+    /// Exists once, not again for each type of number.
+    #[inline(never)]
+    fn integer(&mut self) -> Option<i64> {
         let number = self.number();
         if number.fract() != 0.0 {
             return None;
         }
 
-        T::try_from(excel_integer(number).ok()?).ok()
+        excel_integer(number).ok()
     }
 }
 
