@@ -77,10 +77,10 @@ fn legacy_statistics_names() {
         ("=CRITBINOM(4,0.5,-0.5)", "#NUM!"),
         ("=CRITBINOM(4,0.5,0)", "#NUM!"),
         ("=CRITBINOM(4,0.5,1)", "#NUM!"),
-        ("=HYPGEOMDIST(5,4,8,20)", "#NUM!"),
+        ("=HYPGEOMDIST(5,4,8,20)", "0"),
         ("=HYPGEOMDIST(1,21,8,20)", "#NUM!"),
-        ("=HYPGEOMDIST(1,4,0,20)", "#NUM!"),
-        ("=HYPGEOMDIST(0,15,8,20)", "#NUM!"),
+        ("=HYPGEOMDIST(1,4,0,20)", "0"),
+        ("=HYPGEOMDIST(0,15,8,20)", "0"),
         ("=LOGNORMDIST(0,3.5,1.2)", "#NUM!"),
         ("=LOGNORMDIST(4,3.5,0)", "#NUM!"),
         ("=NEGBINOMDIST(-1,5,0.25)", "#NUM!"),
@@ -330,9 +330,44 @@ fn discrete_distribution_functions() {
         ("=BINOM.DIST.RANGE(4,0.5,3,2)", "#NUM!"),
         ("=BINOM.INV(6,0,0.75)", "#NUM!"),
         ("=BINOM.INV(6,0.5,1)", "#NUM!"),
-        ("=HYPGEOM.DIST(5,4,8,20,TRUE)", "#NUM!"),
+        ("=HYPGEOM.DIST(5,4,8,20,TRUE)", "1"),
         ("=NEGBINOM.DIST(1,0,0.5,TRUE)", "#NUM!"),
     ]);
+}
+
+/// Values recorded in Excel, except where a hand calculation is given. The
+/// work must not follow the counts: `HYPGEOM.DIST` once added up a mass for
+/// each success, over ten seconds here.
+#[test]
+fn large_counts_take_no_longer() {
+    const CASES: &[(&str, &str)] = &[
+        ("=HYPGEOM.DIST(1E7,2E7,2E7,4E7,TRUE)", "~0.50012615662"),
+        ("=HYPGEOM.DIST(1E8,2E8,2E8,4E8,TRUE)", "~0.50003989422"),
+        // A half, and half the mass sqrt(8 / (2 pi 2E9)) of the middle count.
+        ("=HYPGEOM.DIST(5E8,1E9,1E9,2E9,TRUE)", "~0.50001784124"),
+        ("=HYPGEOM.DIST(0,10,20,2147483646,TRUE)", "~0.99999990686"),
+        ("=HYPGEOM.DIST(1E9,2E9,2E9,4E9,TRUE)", "#NUM!"),
+        ("=HYPGEOMDIST(1E6,2E6,2E6,4E6)", "~0.0007978844111"),
+        ("=BINOM.DIST(5,2147483646,1E-9,TRUE)", "~0.977506"),
+        ("=BINOM.DIST.RANGE(2147483646,1E-9,5)", "~0.044445"),
+        ("=BINOM.INV(1E9,0.5,0.3)", "499991708"),
+        ("=CRITBINOM(2147483646,1E-9,0.5)", "2"),
+        ("=NEGBINOM.DIST(2147483647,5,1E-9,TRUE)", "~0.066939"),
+        ("=POISSON.DIST(1E6,1E6,TRUE)", "~0.500265961"),
+        ("=CHISQ.INV(0.5,2E6)", "~1999999.33333"),
+        ("=F.INV(0.3,1E8,1E8)", "~0.99989512"),
+        ("=BETA.INV(0.3,1E8,1E8)", "~0.499981459"),
+        ("=T.INV(0.2,1E6)", "~-0.84162159"),
+        // The products pass the largest number.
+        ("=PERMUT(1E9,1E8)", "#NUM!"),
+        ("=COMBIN(1E9,5E8)", "#NUM!"),
+    ];
+    const TIME_EACH: std::time::Duration = std::time::Duration::from_millis(50);
+
+    let start = std::time::Instant::now();
+    assert_results(CASES);
+
+    assert!(start.elapsed() < TIME_EACH * CASES.len() as u32);
 }
 
 /// The examples of SKEW to RANK.AVG, their domain and shape errors, and

@@ -56,6 +56,7 @@ mod memory;
 mod permute;
 mod pivot;
 mod query;
+mod regular_expression;
 mod row_order;
 mod row_visibility;
 mod sheet;

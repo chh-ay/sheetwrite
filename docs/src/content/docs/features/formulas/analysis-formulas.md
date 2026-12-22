@@ -267,9 +267,9 @@ last argument.
 | `=REGEXTEST(G6, "ship by")` | TRUE |
 | `=ARRAYTOTEXT({"North", "South"})` | North, South |
 
-Regex uses the regex-lite syntax. Patterns with lookaround, backreferences, or
-Unicode classes return `#VALUE!`, never a wrong match. Case-insensitive matching
-folds ASCII letters only.
+Patterns with lookaround, backreferences, or Unicode classes return `#VALUE!`,
+never a wrong match. Case-insensitive matching folds ASCII letters only. A
+pattern that would take too long also returns `#VALUE!`, as in Excel.
 
 ## Reshape arrays
 

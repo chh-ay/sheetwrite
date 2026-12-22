@@ -341,8 +341,8 @@ headroom in that reset.
   "p90: 2 arguments").
 - **`dyn` only on cold paths.** Hot code takes generics or `impl Fn`; trait
   objects are for callbacks that run rarely, where code size matters more.
-- **Build searchers once.** Compile a pattern (`regex-lite`, wildcard
-  matchers) once per range or per formula, not once per cell.
+- **Build searchers once.** Compile a pattern (regular expression, wildcard
+  matcher) once per range or per formula, not once per cell.
 
 ## Review rules
 
