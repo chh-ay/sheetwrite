@@ -6,6 +6,7 @@ import { compareRelocations } from "./wasm-relocations.js";
 const DATA_START = 1_048_576;
 const MEMORY_PAGES = 17;
 const OPCODE_CALL = 0x10;
+const OPCODE_CALL_INDIRECT = 0x11;
 const OPCODE_DROP = 0x1a;
 const OPCODE_I32_CONST = 0x41;
 const OPCODE_I32_LOAD = 0x28;
@@ -52,11 +53,18 @@ interface TestFunction {
   name: string;
   /** Instructions without the final `end`; each leaves nothing on the stack. */
   body: number[];
+  /** Its number in the module's signatures. */
+  signature?: number;
 }
 
-/** A module whose functions take nothing and return nothing, with one data segment. */
-function module(functions: TestFunction[], data: { address: number; bytes: number[] }): Uint8Array {
-  const type = [0x60, 0, 0];
+const TAKES_NOTHING = [0x60, 0, 0];
+const TAKES_A_NUMBER = [0x60, 1, 0x7f, 0];
+
+function module(
+  functions: TestFunction[],
+  data: { address: number; bytes: number[] },
+  signatures = [TAKES_NOTHING],
+): Uint8Array {
   const bodies = functions.map(({ body }) => {
     const code = [0, ...body, OPCODE_END];
     return [...unsigned_leb(code.length), ...code];
@@ -64,8 +72,8 @@ function module(functions: TestFunction[], data: { address: number; bytes: numbe
   const names = vector(functions.map(({ name }, index) => [...unsigned_leb(index), ...text(name)]));
   return new Uint8Array([
     ...[0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00],
-    ...section(1, vector([type])),
-    ...section(3, vector(functions.map(() => [0]))),
+    ...section(1, vector(signatures)),
+    ...section(3, vector(functions.map(({ signature = 0 }) => [signature]))),
     ...section(5, vector([[0, ...unsigned_leb(MEMORY_PAGES)]])),
     ...section(10, vector(bodies)),
     ...section(
@@ -136,6 +144,29 @@ describe("compareRelocations", () => {
 
     expect(report.lines.at(-1)).toStartWith("Same code");
     expect(report.isSameCode).toBe(true);
+  });
+
+  /** One function that calls through the table with its own signature. */
+  const indirect = (signature: number, signatures: number[][]) =>
+    module(
+      [
+        {
+          name: "engine::calc::parse",
+          body: [...load(DATA_START), OPCODE_CALL_INDIRECT, signature, 0],
+          signature,
+        },
+      ],
+      { address: DATA_START, bytes: GREETING },
+      signatures,
+    );
+
+  it("tells signatures apart by their types, not by their numbers", () => {
+    const original = indirect(0, [TAKES_NOTHING, TAKES_A_NUMBER]);
+    const renumbered = indirect(1, [TAKES_A_NUMBER, TAKES_NOTHING]);
+    const changed = indirect(0, [TAKES_A_NUMBER, TAKES_NOTHING]);
+
+    expect(compareRelocations(original, renumbered, []).isSameCode).toBe(true);
+    expect(compareRelocations(original, changed, []).isSameCode).toBe(false);
   });
 
   it.each([

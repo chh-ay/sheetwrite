@@ -528,6 +528,7 @@ function append_sheet_relationships(
   write_charts: SheetChartWriter | undefined,
   slicers: SheetSlicerWrite | undefined,
   pictures: readonly DrawingObject[],
+  by_row: ReadonlyMap<number, readonly AbsoluteCell[]>,
 ): Omit<SheetWriteResult, "dynamicArrays"> & { readonly extensions: readonly string[] } {
   let comments: Uint8Array | undefined;
   let vml: Uint8Array | undefined;
@@ -648,7 +649,15 @@ function append_sheet_relationships(
     const query_table = binding && queryTablePart(table, native_id, binding);
     return {
       part: `xl/tables/table${native_id}.xml`,
-      xml: tableXml(table, native_id, sheet, context, styles, query_table?.fieldIds),
+      xml: tableXml(
+        table,
+        native_id,
+        sheet,
+        context,
+        styles,
+        query_table?.fieldIds,
+        by_row.get(table.range.end.row) ?? [],
+      ),
       ...(query_table
         ? {
             queryTable: {
@@ -767,6 +776,7 @@ export function* writeSheet(
     writeCharts,
     slicers,
     pictures,
+    by_row,
   );
   // CT_Worksheet ends with `<extLst>`, after `<tableParts>`. Excel writes the
   // conditional formats' extension before slicers and timelines.

@@ -1,4 +1,4 @@
-import type { CellScalar, SheetSnapshot } from "@sheetwrite/core";
+import type { CellScalar, SheetSnapshot, SnapshotCell } from "@sheetwrite/core";
 import { cellA1, colToA1 } from "@sheetwrite/core/codec";
 import { formulaCallsExternalData } from "@sheetwrite/core/external-links";
 
@@ -19,6 +19,33 @@ import { encodeXstring, escapeXml } from "./xml.js";
 
 export function quotedSheet(name: string): string {
   return `'${name.replaceAll("'", "''")}'`;
+}
+
+function without_equals(formula: string): string {
+  return formula.startsWith("=") ? formula.slice(1) : formula;
+}
+
+/** How a formula cell is saved. Only `formula` stays a formula in the file. */
+export type SavedFormula =
+  | { readonly kind: "formula"; readonly text: string; readonly array: boolean }
+  | { readonly kind: "external"; readonly text: string }
+  | { readonly kind: "refused"; readonly text: string; readonly reason: string };
+
+export function savedFormula(
+  sheet: SheetSnapshot,
+  value: Extract<SnapshotCell["value"], { kind: "formula" }>,
+  context: XlsxCodecContext,
+): SavedFormula {
+  const typed = without_equals(value.src);
+  if (formulaCallsExternalData(typed)) return { kind: "external", text: typed };
+  const reason = context.refusedFormulas?.get(value.src);
+  if (reason !== undefined) return { kind: "refused", text: typed, reason };
+  const converted = context.formulas?.get(value.src);
+  if (converted === undefined) throw new Error("Cell formula was not converted");
+  let text = without_equals(converted);
+  text = context.externalFormula?.(text) ?? text;
+  text = context.modelFormula?.(text, sheet.name) ?? text;
+  return { kind: "formula", text, array: context.arrayFormulas?.has(value.src) === true };
 }
 
 /** One installed spill and the values it shows, as core computes them for an export. */
@@ -184,22 +211,21 @@ export function cellXml(
   const style_attribute = style_id ? ` s="${style_id}"` : "";
   const value = cell.source.value;
   if (value.kind === "formula") {
-    let formula = value.src.startsWith("=") ? value.src.slice(1) : value.src;
-    if (formulaCallsExternalData(formula)) {
+    const saved = savedFormula(sheet, value, context);
+    if (saved.kind === "external") {
       emitWarning(context, {
         code: "external-formula",
         message: "External-data formula was neutralized as inert text on export",
         sheet: sheet.name,
         cell: reference,
       });
-      return `<c r="${reference}"${style_attribute} t="inlineStr"><is><t xml:space="preserve">${escapeXml(encodeXstring(`=${formula}`))}</t></is></c>`;
+      return `<c r="${reference}"${style_attribute} t="inlineStr"><is><t xml:space="preserve">${escapeXml(encodeXstring(`=${saved.text}`))}</t></is></c>`;
     }
-    const refusal = context.refusedFormulas?.get(value.src);
-    if (refusal !== undefined) {
+    if (saved.kind === "refused") {
       // Excel would remove the formula when it opens the file; it keeps the value.
       emitWarning(context, {
         code: "formula-loss",
-        message: `Formula ${formula} was written as its value because Excel refuses it (${refusal})`,
+        message: `Formula ${saved.text} was written as its value because Excel refuses it (${saved.reason})`,
         sheet: sheet.name,
         cell: reference,
       });
@@ -213,12 +239,7 @@ export function cellXml(
       }
       return literal_xml(reference, style_attribute, current, context);
     }
-    const converted = context.formulas?.get(value.src);
-    if (converted === undefined) throw new Error("Cell formula was not converted");
-    formula = converted.startsWith("=") ? converted.slice(1) : converted;
-    formula = context.externalFormula?.(formula) ?? formula;
-    formula = context.modelFormula?.(formula, sheet.name) ?? formula;
-    const text = escapeXml(encodeXstring(formula));
+    const text = escapeXml(encodeXstring(saved.text));
     const key = spillKey(cell.row, cell.col);
     const spill = arrays.spills.get(key);
     const formula_value = arrays.values.get(key);
@@ -231,7 +252,7 @@ export function cellXml(
     // Excel stores a formula it calculates always with `ca`, and an array one
     // also with `aca`, in this attribute order.
     const always = formula_value?.calculateAlways === true;
-    if (spill === undefined && context.arrayFormulas?.has(value.src) !== true) {
+    if (spill === undefined && !saved.array) {
       return `<c r="${reference}"${style_attribute}${cached.type}${cached.metadata}><f${always ? ' ca="1"' : ""}>${text}</f>${cached.element}</c>`;
     }
     arrays.written = true;

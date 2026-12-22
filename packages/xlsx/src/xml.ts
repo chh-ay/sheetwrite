@@ -972,6 +972,16 @@ export function escapeXml(value: string): string {
   return copied === 0 ? value : output + value.slice(copied);
 }
 
+/**
+ * `value` as the text of an ST_Xstring attribute. XML reads a raw tab or line
+ * break in an attribute as a space, so Excel escapes them there.
+ */
+export function xstringAttribute(value: string): string {
+  return escapeXml(encodeXstring(value)).replace(/[\t\n]/gu, (character) =>
+    character === "\n" ? "_x000A_" : "_x0009_",
+  );
+}
+
 const XML_OUTPUT_CHUNK_BYTES = 64 * 1024;
 
 /** Incrementally bounds generated XML before joining and UTF-8 encoding it. */
