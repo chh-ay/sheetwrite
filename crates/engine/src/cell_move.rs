@@ -15,8 +15,7 @@ use wasm_bindgen::prelude::*;
 
 use crate::calc::{sheet_name_needs_quotes, Ast, RangeFlags, SheetRef};
 use crate::cells::StyledCell;
-use crate::graph::DirtyRect;
-use crate::permute::{MovedColumn, PERMUTE_PARTIAL_SPILL};
+use crate::permute::MovedColumn;
 use crate::sheet_handle::SheetHandle;
 use crate::store::lost_formulas::MoveLosses;
 use crate::store::{CellStore, RangeWriteAt, BLOCK_INVALID, BLOCK_OK, BLOCK_RESOURCE_LIMIT};
@@ -350,9 +349,10 @@ impl CellStore {
     /// along one axis of one sheet: references follow that rule instead, and
     /// a deletion also empties the cells between where the block lands and
     /// where it starts.
+    /// Spilled values belong to their formula: only its cell takes them along,
+    /// and every other cell of the spill moves as an empty one.
     /// Status: `0` success, `1` invalid block, `3` resource limit (dirty
-    /// capacity, or a cell write that failed), `4` a block that holds cells
-    /// of a spill range without its formula.
+    /// capacity, or a cell write that failed).
     #[wasm_bindgen(js_name = moveCells)]
     #[expect(
         clippy::too_many_arguments,
@@ -381,9 +381,6 @@ impl CellStore {
         };
         if edit.from == edit.to {
             return BLOCK_OK;
-        }
-        if !self.spills_inside(&edit) {
-            return PERMUTE_PARTIAL_SPILL;
         }
 
         let revision = self.local_dirty_revision();
@@ -532,27 +529,6 @@ impl CellStore {
             edit.rows as usize,
             edit.columns as usize,
         )
-    }
-
-    /// Excel moves a spill range with its formula: every spill range that
-    /// meets the source block has its formula in the block, and spills again
-    /// where the formula lands.
-    fn spills_inside(&self, edit: &CellMove) -> bool {
-        let from = edit.from;
-        let Some(rect) = DirtyRect::new(
-            from.row as usize,
-            from.column as usize,
-            (from.row + edit.rows - 1) as usize,
-            (from.column + edit.columns - 1) as usize,
-        ) else {
-            return false;
-        };
-        let spill = &self.sheets[from.sheet].spill;
-        let mut inside = true;
-        spill.for_each_anchor_intersecting(&[rect], |anchor| {
-            inside &= edit.holds(from, from.sheet, anchor.0, anchor.1);
-        });
-        inside
     }
 
     /// A deletion that shifts cells up (or left) by more than the block it
