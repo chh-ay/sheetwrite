@@ -83,7 +83,7 @@ impl EditedWorkbook for WorkbookView<'_> {
 
         Some(EditedSheet {
             sheet_id: store.id_of_sheet(handle)?,
-            name: store.sheet_names[handle].clone(),
+            name: store.tabs.names()[handle].clone(),
             size: BlockSize::new(
                 u32_from_usize(cells.row_count()),
                 u32_from_usize(cells.n_cols()),

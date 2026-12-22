@@ -171,7 +171,7 @@ impl CellStore {
         cells: ObjectMove<'_>,
     ) -> bool {
         self.objects
-            .follow(sheets, cells, &self.sheet_lookup, &self.sheet_names)
+            .follow(sheets, cells, self.tabs.by_name(), self.tabs.names())
     }
 
     /// Puts the objects back when their cells couldn't move after all.

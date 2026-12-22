@@ -115,7 +115,7 @@ impl CellStore {
 
         // The name is written with the quotes that the first end asks for.
         let needs_quotes = sheet
-            .and_then(|named| self.sheet_names.get(named.handle.index()))
+            .and_then(|named| self.tabs.names().get(named.handle.index()))
             .is_some_and(|name| sheet_name_needs_quotes(name));
         let start = flags(rows.first, columns.first).with_quoted(needs_quotes);
 
@@ -132,13 +132,13 @@ impl CellStore {
     }
 
     pub(crate) fn id_of_sheet(&self, handle: SheetHandle) -> Option<SheetId> {
-        let mut sheets = self.sheet_ids.iter();
+        let mut sheets = self.tabs.by_id().iter();
         let (id, _) = sheets.find(|(_, held)| **held == handle)?;
         SheetId::new(id)
     }
 
     pub(crate) fn sheet_with_id(&self, sheet_id: &SheetId) -> Option<SheetHandle> {
-        self.sheet_ids.get(sheet_id.as_str()).copied()
+        self.tabs.by_id().get(sheet_id.as_str()).copied()
     }
 
     /// See [`sheetwrite_document::EditedWorkbook::names_all_it_reads`].
