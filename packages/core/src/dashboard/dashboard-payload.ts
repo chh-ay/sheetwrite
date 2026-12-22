@@ -8,8 +8,8 @@
 // chart plots the pivot's leaf items without its totals, and the hidden
 // pivots its slicers and timelines read their items or dates from.
 
-import { baseTable, relatedTables, withModelField } from "../panels/pivot-model.js";
 import { findPivot } from "../find-pivot.js";
+import { baseTable, relatedTables, withModelField } from "../panels/pivot-model.js";
 import { slicerPivots } from "../slicers.js";
 import type { CellScalar } from "../types/cell.js";
 import type {

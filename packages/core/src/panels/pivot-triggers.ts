@@ -4,12 +4,12 @@
 // in the panel chunk (panel-controller.ts), which loads on first use; the
 // dialogs are a chunk of their own (pivot-dialogs.ts).
 
+import { findPivot } from "../find-pivot.js";
 import { dialogCodeOf } from "../grid-dialogs.js";
 import type { GridImpl } from "../grid.js";
 import { pivotFieldFiltered } from "../pivot-buttons.js";
 import { registerPivotDialogs } from "../pivot-dialog-host.js";
 import { type PivotGridUi, pivotAt, placedPivotAt } from "../pivot-ui.js";
-import { findPivot } from "../find-pivot.js";
 import { selectionCell } from "../selection.js";
 import { storeEngine } from "../store/engine-registry.js";
 import type { CellAddress, SheetId } from "../types/coordinates.js";

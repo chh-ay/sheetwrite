@@ -4,11 +4,11 @@
 
 import { isDashboard } from "../dashboard.js";
 import { scanColumnValues } from "../data-window-reads.js";
+import { findPivot } from "../find-pivot.js";
 import { compareScalars } from "../panels/pivot-model.js";
 import { pivotValueNumberFormat } from "../pivot-calculations.js";
 import type { PivotLabelLayout } from "../pivot-labels.js";
 import { sourceDataRange } from "../pivot-source-cells.js";
-import { findPivot } from "../find-pivot.js";
 import { storeEngine } from "../store/engine-registry.js";
 import type { PivotStyleLayout } from "../store/pivot-status.js";
 import {

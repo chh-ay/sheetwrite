@@ -8,13 +8,13 @@ import { type AutoFilterHost, filterColumnKind, filterMenuOf } from "./autofilte
 import type { AutoFilterMenuRequest } from "./autofilter-menu.js";
 import { parseCellInput } from "./cell-input.js";
 import { findMeasure } from "./data-model.js";
+import { findPivot } from "./find-pivot.js";
 import { formatNumber } from "./number-format.js";
 import { pivotValueCaptions } from "./panels/chart-model.js";
 import { engineFieldItems } from "./panels/pivot-items.js";
 import { setSortOrder } from "./panels/pivot-model.js";
 import type { PivotFieldButton } from "./pivot-buttons.js";
 import { sourceDataRange } from "./pivot-source-cells.js";
-import { findPivot } from "./find-pivot.js";
 import { storeEngine } from "./store/engine-registry.js";
 import type { CellScalar } from "./types/cell.js";
 import type { PivotDefinition } from "./types/pivot.js";

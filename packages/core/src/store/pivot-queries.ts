@@ -36,7 +36,7 @@ export function splitCellPath(path: readonly CellScalar[]): {
 export function readAxisLines(words: readonly CellScalar[]): PivotAxisLine[] {
   const lines: PivotAxisLine[] = [];
 
-  for (let at = 0; at < words.length; ) {
+  for (let at = 0; at < words.length;) {
     const [kind, slot, count] = [Number(words[at]), Number(words[at + 1]), Number(words[at + 2])];
     const start = at + 3;
     at = start + count;
