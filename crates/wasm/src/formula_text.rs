@@ -99,30 +99,37 @@ pub fn range_without(
     #[wasm_bindgen(param_description = "The same four numbers for each range to leave out.")]
     holes: &[u32],
 ) -> Vec<u32> {
-    let taken = areas_of(holes);
-    areas_of(range)
-        .into_iter()
-        .flat_map(|area| area.without_all(&taken))
-        .flat_map(|area| [area.first(), area.last()])
-        .flat_map(|cell| [cell.row.index(), cell.col.index()])
-        .collect()
+    let mut left = Vec::new();
+    for area in areas_of(range) {
+        for piece in area.without_all(&areas_of(holes)) {
+            let (first, last) = (piece.first(), piece.last());
+            left.extend_from_slice(&[
+                first.row.index(),
+                first.col.index(),
+                last.row.index(),
+                last.col.index(),
+            ]);
+        }
+    }
+    left
 }
 
 fn areas_of(corners: &[u32]) -> Vec<Area> {
-    let cell = |row, column| {
-        Some(CellPos {
-            row: Row::new(row)?,
-            col: Col::new(column)?,
-        })
-    };
-
-    let (areas, _) = corners.as_chunks();
+    let ranges = corners.as_chunks().0;
+    let mut areas = Vec::with_capacity(ranges.len());
+    for &[top, left, bottom, right] in ranges {
+        if let (Some(first), Some(last)) = (cell_at(top, left), cell_at(bottom, right)) {
+            areas.push(Area::new(first, last));
+        }
+    }
     areas
-        .iter()
-        .filter_map(|&[top, left, bottom, right]| {
-            Some(Area::new(cell(top, left)?, cell(bottom, right)?))
-        })
-        .collect()
+}
+
+fn cell_at(row: u32, column: u32) -> Option<CellPos> {
+    Some(CellPos {
+        row: Row::new(row)?,
+        col: Col::new(column)?,
+    })
 }
 
 /// Follow edits of one sheet in every reference to that sheet, as the

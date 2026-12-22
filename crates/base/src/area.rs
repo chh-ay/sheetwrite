@@ -173,39 +173,33 @@ impl Area {
     /// top to bottom.
     #[must_use]
     pub fn without_all(self, holes: &[Self]) -> Vec<Self> {
-        let mut taken: Vec<Self> = holes
-            .iter()
-            .filter_map(|hole| self.intersection(*hole))
-            .collect();
-        taken.sort_unstable_by_key(|hole| (hole.first.row, hole.first.col));
+        let mut taken = Vec::new();
+        for hole in holes {
+            if let Some(inside) = self.intersection(*hole) {
+                insert_by_start(&mut taken, inside, Axis::Row);
+            }
+        }
 
-        // Between two of these rows, the same holes are met on every row.
-        let mut starts: Vec<u32> = taken
-            .iter()
-            .flat_map(|hole| [hole.first.row.0, hole.last.row.0 + 1])
-            .chain([self.first.row.0])
-            .collect();
-        starts.sort_unstable();
-        starts.dedup();
-
-        let mut pieces = Vec::new();
-        let mut above = 0;
         let mut waiting = taken.into_iter().peekable();
         let mut met: Vec<Self> = Vec::new();
+        let mut pieces = Vec::new();
+        let mut above = 0;
+        let mut first = self.first.row.0;
 
-        for (index, &first) in starts.iter().enumerate() {
-            let last = starts
-                .get(index + 1)
-                .map_or(self.last.row.0, |next| next - 1);
-            if first > last {
-                break;
-            }
-
+        while first <= self.last.row.0 {
             met.retain(|hole| hole.last.row.0 >= first);
             while let Some(hole) = waiting.next_if(|hole| hole.first.row.0 <= first) {
-                met.push(hole);
+                insert_by_start(&mut met, hole, Axis::Column);
             }
-            met.sort_unstable_by_key(|hole| hole.first.col);
+
+            // Up to here, the same holes are met on every row.
+            let mut last = self.last.row.0;
+            for hole in &met {
+                last = last.min(hole.last.row.0);
+            }
+            if let Some(hole) = waiting.peek() {
+                last = last.min(hole.first.row.0 - 1);
+            }
 
             let rows = Lines {
                 axis: Axis::Row,
@@ -217,6 +211,7 @@ impl Area {
             if !join_bands(&mut pieces, above, band) {
                 above = band;
             }
+            first = last + 1;
         }
 
         pieces
@@ -262,6 +257,15 @@ impl Area {
         }
         self
     }
+}
+
+/// Puts `area` where `areas` stay in the order of their first row or column.
+/// Most lists come in that order already, and a library sort would add
+/// kilobytes to the package.
+fn insert_by_start(areas: &mut Vec<Area>, area: Area, axis: Axis) {
+    let start = area.lines(axis).first;
+    let place = areas.partition_point(|other| other.lines(axis).first <= start);
+    areas.insert(place, area);
 }
 
 /// Makes the pieces from `above` longer where those from `band` on have the
