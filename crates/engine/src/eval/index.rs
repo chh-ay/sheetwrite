@@ -174,6 +174,7 @@ impl CellStore {
         if !(MIN_ARGS..=MAX_ARGS).contains(&arguments.len()) {
             return Err(FormulaError::Value);
         }
+
         let area_index = match optional_ast(arguments, AREA_ARG) {
             None => 0,
             Some(area_arg) => {

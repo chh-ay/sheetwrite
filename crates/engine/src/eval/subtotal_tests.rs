@@ -148,20 +148,24 @@ fn a_returned_reference_leaves_out_hidden_rows_and_nested_subtotals() {
         "=SUM(BYROW(A1:A5,LAMBDA(r,SUBTOTAL(109,r))))",
         "=AGGREGATE(9,1,IFERROR(A1:A5,0))",
         "=AGGREGATE(9,1,A1:A5*1)",
+        "=AGGREGATE(9,1,TAKE(A1:A5,{1;2}))",
+        "=AGGREGATE(9,1,XLOOKUP({1;2},B1:B5,A1:A5))",
     ];
-    let mut expected = ["143"; 12];
-    expected[10] = FormulaError::Value.shown_text();
-    expected[11] = FormulaError::Value.shown_text();
+
+    let mut expected = ["143"; 14];
+    expected[10..].fill(FormulaError::Value.shown_text());
 
     let mut store = CellStore::new();
-    let sheet = store.add_sheet(4, 12);
+    let sheet = store.add_sheet(4, formulas.len());
     for (row, value) in [120.0, 10.0, 150.0, 23.0].into_iter().enumerate() {
         store.set_number(sheet, row, DATA_COLUMN, value, 0);
     }
+
     store.set_formula(sheet, 4, DATA_COLUMN, "=SUBTOTAL(9,A1:A4)", 0);
     for (row, formula) in formulas.iter().enumerate() {
         store.set_formula(sheet, row, FORMULA_COLUMN, formula, 0);
     }
+
     store.commit_sources();
 
     assert!(store.set_row_visibility(sheet, &[1, 2], None));

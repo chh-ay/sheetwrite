@@ -120,6 +120,7 @@ impl CellStore {
                 column,
             )
         };
+
         Argument::Reference(Reference::Range(range))
     }
 
