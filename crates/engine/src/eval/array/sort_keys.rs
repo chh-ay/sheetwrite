@@ -27,9 +27,12 @@ impl CellStore {
             None => Ok(Operand::Scalar(Value::Number(1.0))),
         };
         // A single error is the result; an error inside an array is a wrong key.
-        let mut keys = |index: usize| match operand(index)? {
-            Operand::Scalar(Value::Error(error)) => Err(error),
-            keys => Ok(keys),
+        let mut keys = |index: usize| {
+            let keys = operand(index)?;
+            if let Operand::Scalar(Value::Error(error)) = keys {
+                return Err(error);
+            }
+            Ok(keys)
         };
         let sort_index = keys(1)?;
         let sort_order = keys(2)?;

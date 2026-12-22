@@ -32,7 +32,7 @@ pub(super) enum Operand {
     /// are no text.
     Shown {
         written: Rc<str>,
-        typed: Option<Box<Operand>>,
+        typed: Option<Box<Self>>,
     },
 }
 
@@ -77,21 +77,16 @@ impl Criterion {
         let (op_text, operand) = split_operator(text.trim());
         let written = operand.trim();
         let criterion = Self::of_operand(op_text, written)?;
-        let compares_shown_text = match criterion.operand {
-            Operand::Nothing => true,
-            Operand::Pattern(_) => false,
-            _ => criterion.op == CmpOp::Eq,
-        };
-        if !compares_shown_text {
-            return Ok(criterion);
-        }
         let typed = match criterion.operand {
+            Operand::Nothing => None,
+            Operand::Pattern(_) => return Ok(criterion),
+            _ if criterion.op != CmpOp::Eq => return Ok(criterion),
             // A date or a percentage is only its text here.
             Operand::Number(_) if excel_decimal(written).is_none() => None,
             typed @ (Operand::Number(_) | Operand::Bool(_) | Operand::Error(_)) => {
                 Some(Box::new(typed))
             }
-            _ => None,
+            Operand::Text(_) | Operand::Shown { .. } => None,
         };
         Ok(Self {
             op: criterion.op,
@@ -127,37 +122,44 @@ impl Criterion {
     }
 
     pub(crate) fn matches(&self, candidate: &Value) -> bool {
-        match candidate {
-            Value::Number(number) => self.matches_number(*number),
-            Value::Text(text) => self.matches_text(text),
-            Value::Bool(flag) => match self.typed_operand() {
-                Operand::Bool(operand) => ordering_matches(flag.cmp(operand), self.op),
-                _ => self.matches_other_type(),
-            },
-            Value::Blank => match &self.operand {
-                Operand::Nothing => self.op == CmpOp::Eq,
-                Operand::Text(operand)
-                | Operand::Shown {
-                    written: operand, ..
-                } if operand.is_empty() => self.op == CmpOp::Eq,
-                _ => self.matches_other_type(),
-            },
-            Value::Error(error) => match self.typed_operand() {
-                Operand::Error(operand) => {
-                    let ordering = error.excel_number().cmp(&operand.excel_number());
-                    ordering_matches(ordering, self.op)
-                }
-                _ => self.matches_other_type(),
-            },
+        match (candidate, self.typed_operand()) {
+            (Value::Number(number), _) => self.matches_number(*number),
+            (Value::Text(text), _) => self.matches_text(text),
+            (Value::Blank, _) => self.matches_blank(),
+            (Value::Bool(flag), Operand::Bool(operand)) => {
+                ordering_matches(flag.cmp(operand), self.op)
+            }
+            (Value::Error(error), Operand::Error(operand)) => {
+                let ordering = error.excel_number().cmp(&operand.excel_number());
+                ordering_matches(ordering, self.op)
+            }
+            (Value::Bool(_) | Value::Error(_), _) => self.matches_other_type(),
+        }
+    }
+
+    fn matches_blank(&self) -> bool {
+        let is_empty_operand = match &self.operand {
+            Operand::Nothing => true,
+            Operand::Text(written) | Operand::Shown { written, .. } => written.is_empty(),
+            Operand::Number(_) | Operand::Pattern(_) | Operand::Bool(_) | Operand::Error(_) => {
+                false
+            }
+        };
+        if is_empty_operand {
+            self.op == CmpOp::Eq
+        } else {
+            self.matches_other_type()
         }
     }
 
     fn typed_operand(&self) -> &Operand {
-        match &self.operand {
-            Operand::Shown {
-                typed: Some(typed), ..
-            } => typed,
-            other => other,
+        if let Operand::Shown {
+            typed: Some(typed), ..
+        } = &self.operand
+        {
+            typed
+        } else {
+            &self.operand
         }
     }
 
@@ -179,9 +181,10 @@ impl Criterion {
     }
 
     pub(crate) fn matches_number(&self, number: f64) -> bool {
-        match self.typed_operand() {
-            Operand::Number(band) => ordering_matches(band.compare(number), self.op),
-            _ => self.matches_other_type(),
+        if let Operand::Number(band) = self.typed_operand() {
+            ordering_matches(band.compare(number), self.op)
+        } else {
+            self.matches_other_type()
         }
     }
 
@@ -216,10 +219,10 @@ impl Criterion {
         // One loop per operator keeps the operator match out of the loop.
         match op {
             CmpOp::Eq => {
-                count_numbers_where(kinds, numbers, |number| (number >= low) & (number <= high))
+                count_numbers_where(kinds, numbers, |number| (low..=high).contains(&number))
             }
             CmpOp::Ne => {
-                count_numbers_where(kinds, numbers, |number| (number < low) | (number > high))
+                count_numbers_where(kinds, numbers, |number| !(low..=high).contains(&number))
             }
             CmpOp::Lt => count_numbers_where(kinds, numbers, |number| number < low),
             CmpOp::Le => count_numbers_where(kinds, numbers, |number| number <= high),

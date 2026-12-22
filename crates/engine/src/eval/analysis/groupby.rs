@@ -228,9 +228,10 @@ impl Axis {
                 let bucket = buckets
                     .entry(GroupKey {
                         parent,
-                        key: match value {
-                            Value::Error(error) => KeyPart::Error(*error),
-                            _ => key_part(value)?,
+                        key: if let Value::Error(error) = value {
+                            KeyPart::Error(*error)
+                        } else {
+                            key_part(value)?
                         },
                     })
                     .or_default();

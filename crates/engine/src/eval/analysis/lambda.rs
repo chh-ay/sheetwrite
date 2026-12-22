@@ -702,10 +702,13 @@ impl<'a, 'p> Context<'a, 'p> {
         if ast_produces_array(expression, self.shapes()) {
             return self.matrix(expression);
         }
-        match self.scalar(expression) {
-            Value::Error(error) if range_from_ast(expression, self.names()).is_none() => Err(error),
-            value => Ok(EvalMatrix::new(1, 1, vec![value])),
+        let value = self.scalar(expression);
+        if let Value::Error(error) = value {
+            if range_from_ast(expression, self.names()).is_none() {
+                return Err(error);
+            }
         }
+        Ok(EvalMatrix::new(1, 1, vec![value]))
     }
 
     fn dimension(&mut self, expression: &Ast) -> Result<usize, FormulaError> {

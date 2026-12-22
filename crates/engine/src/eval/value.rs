@@ -302,18 +302,19 @@ pub(super) fn aggregate_number(
 
 /// Text in a cell counts when it reads as a number, unlike in SUM.
 pub(super) fn whole_number_operand(value: &Value) -> Result<Option<f64>, FormulaError> {
-    match value {
-        Value::Bool(_) => Err(FormulaError::Value),
-        _ => aggregate_number(value, false),
+    if matches!(value, Value::Bool(_)) {
+        return Err(FormulaError::Value);
     }
+    aggregate_number(value, false)
 }
 
 pub(super) fn format_basic_text(value: &Value, format: &str) -> Result<String, FormulaError> {
     if is_malformed(format) {
-        return match value {
-            Value::Error(error) => Err(*error),
-            _ => Err(FormulaError::Value),
-        };
+        return Err(if let Value::Error(error) = value {
+            *error
+        } else {
+            FormulaError::Value
+        });
     }
     let number = match value {
         Value::Number(number) if number.is_finite() => *number,
