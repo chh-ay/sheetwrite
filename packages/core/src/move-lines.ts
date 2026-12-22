@@ -5,7 +5,7 @@
 
 import type { GeometryLayoutController } from "./geometry-layout-controller.js";
 import type { SelectionModel } from "./selection.js";
-import { cutsMerge } from "./store/line-items.js";
+import { movesPartOfMerge } from "./store/line-items.js";
 import { deleteRemap, insertRemap, moveRemap, remapSpan } from "./store/ranges.js";
 import type { SheetId } from "./types/coordinates.js";
 import type { DocumentOp, Sheet } from "./types/document.js";
@@ -180,7 +180,7 @@ export function shownBlock(
 export function cutsMergedCell(host: MoveLinesHost, block: LineBlock): boolean {
   const held = holdLines(host, block);
   const axis = block.axis === "rows" ? "row" : "column";
-  return host.sheet().merges?.some((merge) => cutsMerge(merge, axis, held)) ?? false;
+  return host.sheet().merges?.some((merge) => movesPartOfMerge(merge, axis, held)) ?? false;
 }
 
 /**

@@ -43,6 +43,7 @@ function open_document() {
     notes: () => (sheet().notes ?? []).map(({ addr, text }) => [addr.row, text]),
     merges: () => (sheet().merges ?? []).map(({ r0, r1 }) => [r0, r1]),
     heights: () => [...(sheet().rowHeights ?? [])],
+    formula: (row: number) => store.getFormula({ sheet: SHEET, row, col: 0 }),
     total: () => store.getWorkbook().namedRanges?.[0]?.range?.start.row,
     close: () => {
       controller.destroy();
@@ -57,6 +58,11 @@ const note = (row: number, text: string): DocumentOp => ({
   op: "setNote",
   addr: { sheet: SHEET, row, col: 0 },
   text,
+});
+const formula = (row: number, src: string): DocumentOp => ({
+  op: "set",
+  addr: { sheet: SHEET, row, col: 0 },
+  value: { kind: "formula", src },
 });
 const merge = (r0: number, r1: number): DocumentOp => ({
   op: "addMerge",
@@ -138,6 +144,26 @@ describe.each(items)("undo of a deleted row with %s", (_name, mine, theirs, read
     expect(read(document)).toEqual(peers);
     document.close();
   });
+});
+
+test("undo follows my cell to the row a peer moved it to, and leaves the peer's cell and note", () => {
+  const document = open_document();
+  document.commit(formula(5, "=5"));
+  document.commit(formula(6, "=6"));
+  document.commit(note(6, "theirs"));
+  document.commit(formula(5, "=55"));
+  document.commit(note(5, "mine"));
+  document.peer({ op: "moveRows", sheet: SHEET, from: 5, count: 1, to: 9 });
+
+  document.undo();
+  document.undo();
+  expect(document.formula(5)).toBe("=6");
+  expect(document.formula(9)).toBe("=5");
+  expect(document.notes()).toEqual([
+    [5, "theirs"],
+    [9, "mine"],
+  ]);
+  document.close();
 });
 
 test("undo keeps a note that a peer wrote in the cell of mine", () => {

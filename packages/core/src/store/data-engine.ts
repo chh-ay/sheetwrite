@@ -21,7 +21,6 @@ import {
 } from "@sheetwrite/wasm";
 
 import { cellA1, type FormulaAxisEdit } from "../a1.js";
-import { isResizeOperation } from "../axis-resize.js";
 import { cellErrorCode } from "../cell-error.js";
 import { parseCellLiteralInput } from "../cell-input.js";
 import {
@@ -29,7 +28,6 @@ import {
   type ChartAxisEdit,
   chartFitsSheets,
   invalidateChartSheet,
-  mapChartSources,
   MAX_CHARTS_PER_SHEET,
   rebaseChartAxis,
   sanitizeChartDefinition,
@@ -76,6 +74,7 @@ import {
   withRelationship,
 } from "../data-model.js";
 import { dateToSerial } from "../date-serial.js";
+import { isDevelopmentBuild } from "../development-build.js";
 import {
   DEFAULT_SNAPSHOT_RESOURCE_LIMITS,
   type DocumentValidationError,
@@ -195,7 +194,6 @@ import { preparedHistoryBlock, type TransactionPreparation } from "../transactio
 import type {
   CellErrorCode,
   CellFormat,
-  CellHyperlink,
   CellScalar,
   CellStyle,
   CellValue,
@@ -204,7 +202,7 @@ import type {
   ConditionalFormatRule,
 } from "../types/cell.js";
 import type { ChartDefinition } from "../types/chart.js";
-import type { CellAddress, MergeRange, Range, SheetId } from "../types/coordinates.js";
+import type { CellAddress, Range, SheetId } from "../types/coordinates.js";
 import type {
   DataModel,
   RelationshipStatus,
@@ -220,13 +218,11 @@ import type {
 } from "../types/data.js";
 import type {
   CalculationSettings,
-  DataValidationRule,
   DocumentOp,
   MutationIssue,
   MutationPolicyMode,
   NamedRangeSnapshot,
   PackedCellBlock,
-  ProtectedRange,
   ProtectionResolver,
   RowGroup,
   Sheet,
@@ -267,28 +263,23 @@ import { dropInactiveTableFilters, tableHidesRows } from "./autofilter.js";
 import { decodePreview, type FormulaPreview, PREVIEW_FIELDS } from "./formula-preview-result.js";
 import {
   followLines,
-  LineRecord,
-  rebaseConditionalFormats,
-  rebaseHyperlinks,
+  lineMove,
+  losesOnlyItsHeader,
+  type MoveLinesOperation,
+  movesPartOfMerge,
   rebaseMerge,
-  rebaseNotes,
-  rebaseRowMeta,
-  rebaseValidationRules,
+  tableAfterMove,
+  tableAfterRows,
+  tableAllowsRowMove,
 } from "./line-items.js";
 import { ListDrafts } from "./list-drafts.js";
 import { dateKeyLines, modelRecords, relationshipStatusOf } from "./model-records.js";
 import {
   cellBlockMove,
-  type CellBlockMove,
-  moveCellRange,
+  followCells,
   type MoveCellsOperation,
-  movedConditionalFormats,
-  movedHyperlinks,
   movedMerges,
-  movedName,
-  movedNotes,
-  type MovedSheetItems,
-  movedValidationRules,
+  pushesOffSheet,
 } from "./move-cells.js";
 import { PagedDirtyPreflight } from "./paged-dirty-preflight.js";
 import {
@@ -309,17 +300,13 @@ import {
   MAX_VALIDATION_RULES,
   mergeCrossesFreeze,
   mergesOverlap,
-  moveRemap,
   normalizedRange,
   normalizeMerge,
   positiveCount,
   rangeBounds,
   rangeInSheet,
   rangesIntersect,
-  rebaseMovedRange,
-  rebaseRangeItems,
   rebaseRangeSpan,
-  rebaseSheetAutoFilter,
   type SheetAxis,
   sameMerge,
   staysWholeAfterMove,
@@ -333,8 +320,9 @@ import {
 } from "./ranges.js";
 import { endOfSets, type SetRun, setRunAt } from "./set-runs.js";
 import { SheetRegistry } from "./sheet-registry.js";
-import { StoreSnapshotCodec } from "./snapshot-codec.js";
+import { reportUnloadableSnapshot, StoreSnapshotCodec } from "./snapshot-codec.js";
 import { sortKeyArguments } from "./sort-key-arguments.js";
+import { isRecorded, UndoRecord } from "./undo-record.js";
 import { CellLoads, type UnloadedIssue } from "./unloaded-cells.js";
 import { type StoreValidationReads, storeValidationReads } from "./validation-reads.js";
 import { StoreViewState } from "./view-state.js";
@@ -488,29 +476,11 @@ function upsertById<T extends { readonly id: string }>(
   return with_entry(items, index, item);
 }
 
-/** Copies of the range-keyed items that a row or column move carries. */
-interface MovedItems {
-  readonly namedRanges: readonly (NamedRangeSnapshot & { range: Range })[];
-  readonly validationRules: readonly DataValidationRule[];
-  readonly protectedRanges: readonly ProtectedRange[];
-  readonly notes: NonNullable<Sheet["notes"]>;
-  readonly conditionalFormats: readonly ConditionalFormatRule[];
-  readonly hyperlinks: ReadonlyArray<readonly [SheetId, readonly CellHyperlink[]]>;
-  readonly tables: readonly WorkbookTable[];
-  readonly charts: ReadonlyMap<Sheet, readonly ChartDefinition[]> | null;
-  readonly slicers: SheetSlicer[] | undefined;
-  readonly pictures: SheetPicture[] | undefined;
-}
-
 /**
  * The rows or columns a move changes: the moved block and the indexes it
  * passes over, across the whole sheet.
  */
-function moved_span_range(
-  sheet: Sheet,
-  patch: Extract<DocumentOp, { op: "moveRows" | "moveColumns" }>,
-  axis: SheetAxis,
-): Range {
+function moved_span_range(sheet: Sheet, patch: MoveLinesOperation, axis: SheetAxis): Range {
   const first = Math.min(patch.from, patch.to);
   const last = Math.max(patch.from, patch.to) + patch.count - 1;
   return axis === "row"
@@ -581,7 +551,12 @@ export interface StoreDataEngineEffects {
 }
 
 /** Refusal messages, in Excel's words where Excel has one. */
+const REFUSED_OFF_SHEET =
+  "To prevent possible loss of data, a note, link or merged cell can't be shifted off the sheet.";
+const REFUSED_IN_TABLE =
+  "You can't rearrange cells within a table this way, because it might affect other table cells in an unexpected way.";
 const REFUSED_OWNED = "This operation would move part of a table or PivotTable.";
+const REFUSED_HEADER = "A table's header row can't be deleted without the rest of the table.";
 const REFUSED_MERGE = "We can't do that to a merged cell.";
 const REFUSED_ENGINE = "The engine refused this operation.";
 const REFUSED_NOT_AT_END = "`atEnd` is only for rows and columns at the end of the sheet.";
@@ -631,9 +606,10 @@ export class StoreDataEngine {
   private readonly view: StoreViewState;
   /** Set by {@link refuse} while one operation applies. */
   private refusal: string | null = null;
+  private own_edit = false;
 
   /** Set while a row or column edit that undo has to take back applies. */
-  private line_record: LineRecord | null = null;
+  private undo_record: UndoRecord | null = null;
   private readonly window_reader: StoreWindowReader;
   private readonly snapshot_codec: StoreSnapshotCodec;
   private readonly paged_dirty_preflight: PagedDirtyPreflight | null;
@@ -642,6 +618,9 @@ export class StoreDataEngine {
   private disposed = false;
   private committed_bytes_after_dispose: number | null = null;
   private readonly spill_blockers_dirty = new Set<SheetId>();
+
+  /** Sheets whose row settings changed since their view was built; see `refresh_row_views`. */
+  private readonly row_views_stale = new Set<SheetId>();
   /** Sheets whose pivots must be sent to the engine before the mutation commits. */
   private readonly pivot_sheets_dirty = new Set<SheetId>();
   /**
@@ -2957,8 +2936,9 @@ export class StoreDataEngine {
   }
 
   /**
-   * What the inverse of `patch` cannot restore: formulas outside the moved cells, and names, that lost
-   * a reference or a row or column at the edge of a range. History reads it before the move applies.
+   * The formulas outside the moved cells, in cells and names, that the inverse of `patch` cannot
+   * restore, because they lost a reference or a row or column at the edge of a range. History reads
+   * them before the move applies.
    */
   moveLosses(patch: Extract<DocumentOp, { op: "moveRows" | "moveColumns" | "moveCells" }>): {
     cells: CellAddress[];
@@ -2977,7 +2957,8 @@ export class StoreDataEngine {
     if (!lost) return { cells: [], names: [] };
 
     const records = lost.cells();
-    const lost_names = new Set(lost.names());
+    // A row or column move gets its names from the `UndoRecord`.
+    const lost_names = new Set(patch.op === "moveCells" ? lost.names() : []);
     lost.free();
 
     const cells: CellAddress[] = [];
@@ -2987,16 +2968,16 @@ export class StoreDataEngine {
       if (sheet !== undefined) cells.push({ sheet, row: row!, col: col! });
     }
 
-    const names = (this.workbook.namedRanges ?? []).filter(({ name, scope }) => {
+    const names = (this.workbook.namedRanges ?? []).filter(({ name, scope, formula }) => {
       const sheet = scope === undefined ? "" : this.sheets.handleOf(scope);
-      return lost_names.has(`${sheet}\n${name}`);
+      return formula !== undefined && lost_names.has(`${sheet}\n${name}`);
     });
 
     return { cells, names };
   }
 
   private lost_by_cut(patch: MoveCellsOperation): MoveLosses | null {
-    const move = cellBlockMove(patch);
+    const move = cellBlockMove(patch, this.workbook);
     const { from, to } = move;
     const handle = this.sheets.handles.get(from.sheet);
     const to_handle = this.sheets.handles.get(to.sheet);
@@ -3557,6 +3538,7 @@ export class StoreDataEngine {
     patches: readonly DocumentOp[],
     {
       remoteLoad,
+      ownEdit = false,
       captureChanges,
       captureDetailedChanges = false,
       trustedHistory = false,
@@ -3565,6 +3547,8 @@ export class StoreDataEngine {
       afterApply,
     }: {
       remoteLoad: boolean;
+      /** A person's new edit here, which Excel's refusals stop: see {@link StoreDataEngine.forbid}. */
+      ownEdit?: boolean;
       captureChanges: boolean;
       captureDetailedChanges?: boolean;
       trustedHistory?: boolean;
@@ -3578,6 +3562,7 @@ export class StoreDataEngine {
     // A check that spans this write reads its lists again after it.
     this.validation_reads_cache?.invalidate();
     this.list_drafts = new ListDrafts();
+    this.own_edit = ownEdit;
     const changes: ChangeEvent["changes"] | null = captureChanges ? [] : null;
     const applied_patches: DocumentOp[] = [];
     let refused: StoreDataEngineEffects["refused"];
@@ -3599,6 +3584,8 @@ export class StoreDataEngine {
       for (let operation_index = 0; operation_index < patches.length; operation_index++) {
         const patch = patches[operation_index];
         if (patch === undefined) continue;
+        if (patch.op !== "setRowMeta") this.refresh_row_views();
+
         if (beforeApply && operation_index >= announced_until) {
           announced_until = endOfSets(patches, operation_index);
           const operations = patches.slice(operation_index, announced_until);
@@ -3626,8 +3613,7 @@ export class StoreDataEngine {
         const pivot_plan = planPivotEdit(patch, this.workbook.sheets);
         const rewrites = pivot_plan ? pivotRewrites(this.workbook.sheets, pivot_plan) : [];
         this.refusal = null;
-        this.line_record =
-          afterApply && isResizeOperation(patch) ? new LineRecord(this.workbook) : null;
+        this.undo_record = afterApply && isRecorded(patch) ? new UndoRecord(this.workbook) : null;
 
         if (!this.apply_patch(patch, changes, captureDetailedChanges, trustedHistory)) {
           if (this.refusal === null) continue;
@@ -3648,8 +3634,8 @@ export class StoreDataEngine {
         applied_patches.push(patch);
         this.loads.follow(patch);
 
-        if (this.line_record && isResizeOperation(patch)) {
-          afterApply?.(patch, this.line_record.finish(patch, this.workbook));
+        if (this.undo_record && isRecorded(patch)) {
+          afterApply?.(patch, this.undo_record.finish(patch, this.workbook));
         }
 
         // A removed sheet has no spill blockers left to rebuild.
@@ -3670,6 +3656,7 @@ export class StoreDataEngine {
         }
       }
 
+      this.refresh_row_views();
       if (has_structural_patch) {
         for (const touched of touched_sheets) this.spill_blockers_dirty.add(touched);
       }
@@ -3693,6 +3680,19 @@ export class StoreDataEngine {
       if (this.view.hasQueuedHiddenRows()) this.flush_hidden_rows_and_commit();
       else this.commit_engine_sources();
     }
+  }
+
+  /**
+   * Builds the view of sheets whose row settings changed. It takes time for every row of the sheet,
+   * so operations on many rows share one: it runs before any other operation, and at the end.
+   */
+  private refresh_row_views(): void {
+    if (this.row_views_stale.size === 0) return;
+
+    for (const sheet of this.row_views_stale) {
+      if (this.sheets.find(sheet)) this.view.metadataChanged(sheet);
+    }
+    this.row_views_stale.clear();
   }
 
   /** Send the queued hidden rows a formula may read, then close the mutation, even when the engine rejects the runs. */
@@ -3999,6 +3999,9 @@ export class StoreDataEngine {
           return this.refuse(REFUSED_NOT_AT_END);
         }
 
+        const loses_a_header = meta.tables?.some((table) => losesOnlyItsHeader(table, patch));
+        if (this.forbid(loses_a_header === true, REFUSED_HEADER)) return false;
+
         const applied = patch.atEnd
           ? this.wasm.resizeRows(handle, patch.at)
           : this.edited_lines(this.wasm.removeRows(handle, patch.at, patch.count));
@@ -4156,7 +4159,7 @@ export class StoreDataEngine {
 
         if (patch.meta?.hidden) sheet.hiddenRows.add(patch.row);
         else sheet.hiddenRows.delete(patch.row);
-        this.view.metadataChanged(patch.sheet);
+        this.row_views_stale.add(patch.sheet);
         return true;
       }
 
@@ -4914,7 +4917,7 @@ export class StoreDataEngine {
    * item (rules, notes, hyperlinks, charts, names) to the moved positions.
    */
   private move_axis(
-    patch: Extract<DocumentOp, { op: "moveRows" | "moveColumns" }>,
+    patch: MoveLinesOperation,
     changes: ChangeEvent["changes"] | null,
     capture_detailed_changes: boolean,
   ): boolean {
@@ -4933,18 +4936,30 @@ export class StoreDataEngine {
 
     if (patch.from === patch.to) return true;
 
-    if (!(sheet.tables ?? []).every((table) => staysWholeAfterMove(table.range, axis, patch))) {
-      return this.refuse(REFUSED_OWNED);
+    const move = lineMove(patch);
+    const tables = sheet.tables ?? [];
+    const breaks_a_table =
+      axis === "row" && !tables.every((table) => tableAllowsRowMove(table, patch));
+    if (this.forbid(breaks_a_table, REFUSED_IN_TABLE)) return false;
+
+    const tables_after = tables.map((table) => tableAfterMove(table, move));
+    const overlap = (one: WorkbookTable, index: number) =>
+      tables_after.slice(index + 1).some((other) => rangesIntersect(one.range, other.range));
+    const splits_a_table =
+      axis === "column" && !tables.every((table) => staysWholeAfterMove(table.range, axis, patch));
+    if (splits_a_table || (breaks_a_table && tables_after.some(overlap))) {
+      return this.refuse(REFUSED_IN_TABLE);
     }
 
-    const move_at = moveRemap(patch.from, patch.count, patch.to);
-    const merges = sheet.merges
-      ?.map((merge) => rebaseMerge(merge, axis, move_at))
-      .filter((merge): merge is MergeRange => merge !== null);
-    if (merges?.some((merge) => mergeCrossesFreeze(sheet, merge)))
-      return this.refuse(REFUSED_MERGE);
+    const cuts_a_merge = sheet.merges?.some((merge) => movesPartOfMerge(merge, axis, patch));
+    if (this.forbid(cuts_a_merge === true, REFUSED_MERGE)) return false;
 
-    const moved = this.capture_moved_items(sheet, axis);
+    const crosses_freeze = sheet.merges?.some((merge) => {
+      const moved = rebaseMerge(merge, axis, move.remap);
+      return moved !== null && mergeCrossesFreeze(sheet, moved);
+    });
+    if (crosses_freeze) return this.refuse(REFUSED_MERGE);
+
     const span = moved_span_range(sheet, patch, axis);
     const rows = span.end.row - span.start.row + 1;
     const cols = span.end.col - span.start.col + 1;
@@ -4961,129 +4976,26 @@ export class StoreDataEngine {
         : this.wasm.moveCols(handle, patch.from, patch.count, patch.to);
     if (status !== 0) return this.refuse(REFUSED_ENGINE);
 
-    if (axis === "row") {
-      rebaseRowMeta(sheet, move_at);
-      this.move_table_rows(sheet, patch);
-    } else {
+    followLines(this.workbook, move);
+    if (sheet.tables) sheet.tables = tables_after;
+    // Formulas that read a table hold its rows as a range, whose edge goes along with a moved row.
+    // The engine binds them to the table again when it gets the table.
+    for (const table of tables_after) this.follow_table(table);
+    if (axis === "column") {
       const columns = sheet.columns.splice(patch.from, patch.count);
       sheet.columns.splice(patch.to, 0, ...columns);
     }
-    if (merges) {
-      sheet.merges = merges;
-      this.spill_blockers_dirty.add(patch.sheet);
-    }
 
-    const restored = this.restore_moved_items(sheet, moved, patch, axis);
+    const { from, count, to } = patch;
+    this.rebase_charts({ kind: "move", sheet: patch.sheet, axis, from, count, to });
     this.refresh_named_formulas();
-    if (sheet.autoFilter) {
-      sheet.autoFilter = { range: rebaseMovedRange(sheet.autoFilter.range, axis, patch) };
-    }
+    this.window_reader.conditionalRulesChanged(patch.sheet);
+    if (sheet.merges) this.spill_blockers_dirty.add(patch.sheet);
+
     if (axis === "row") this.view.rowsChanged(patch.sheet);
-    else this.view.columnsChanged(patch.sheet, move_at);
+    else this.view.columnsChanged(patch.sheet, move.remap);
     if (before_cells && changes) this.push_permuted_changes(span, before_cells, changes);
-    return restored;
-  }
-
-  /** A row move changes each table's rows as it changes a range; see `rebaseMovedRange`. */
-  private move_table_rows(
-    sheet: Sheet,
-    patch: Extract<DocumentOp, { op: "moveRows" | "moveColumns" }>,
-  ): void {
-    if (!sheet.tables) return;
-
-    sheet.tables = sheet.tables.map((table) => {
-      const range = rebaseMovedRange(table.range, "row", patch);
-      if (range === table.range) return table;
-      const next = { ...table, range };
-      this.sync_table(next);
-      return next;
-    });
-  }
-
-  /**
-   * Copies of the range-keyed items a move carries, taken before the move
-   * and put back at the moved positions.
-   */
-  private capture_moved_items(sheet: Sheet, axis: SheetAxis): MovedItems {
-    return {
-      namedRanges: (this.workbook.namedRanges ?? [])
-        .filter(
-          (named_range): named_range is NamedRangeSnapshot & { range: Range } =>
-            named_range.range?.sheet === sheet.id,
-        )
-        .map((named_range) => cloneJsonValue(named_range)),
-      validationRules: cloneJsonValue(sheet.validationRules) ?? [],
-      protectedRanges: cloneJsonValue(sheet.protectedRanges) ?? [],
-      notes: cloneJsonValue(sheet.notes) ?? [],
-      conditionalFormats: cloneJsonValue(sheet.conditionalFormats ?? []),
-      hyperlinks: this.workbook.sheets.map(
-        (owner) => [owner.id, owner.hyperlinks?.map(cloneCellHyperlink) ?? []] as const,
-      ),
-      // Only a column move puts table metadata back; see `restore_moved_tables`.
-      tables: axis === "column" ? cloneJsonValue(sheet.tables ?? []) : [],
-      charts: this.capture_charts(),
-      slicers: sheet.slicers,
-      pictures: sheet.pictures,
-    };
-  }
-
-  private restore_moved_items(
-    sheet: Sheet,
-    moved: MovedItems,
-    patch: Extract<DocumentOp, { op: "moveRows" | "moveColumns" }>,
-    axis: SheetAxis,
-  ): boolean {
-    const move_at = moveRemap(patch.from, patch.count, patch.to);
-    const formula_edit: FormulaAxisEdit = {
-      kind: "move",
-      from: patch.from,
-      count: patch.count,
-      to: patch.to,
-    };
-
-    sheet.validationRules = rebaseValidationRules(
-      moved.validationRules,
-      sheet.id,
-      axis,
-      move_at,
-      formula_edit,
-    );
-    sheet.protectedRanges = rebaseRangeItems(moved.protectedRanges, sheet.id, axis, move_at);
-    sheet.notes = rebaseNotes(moved.notes, sheet.id, axis, move_at);
-    sheet.conditionalFormats = rebaseConditionalFormats(
-      moved.conditionalFormats,
-      sheet.id,
-      axis,
-      move_at,
-      formula_edit,
-    );
-    for (const [owner_id, hyperlinks] of moved.hyperlinks) {
-      const owner = this.sheets.find(owner_id);
-      if (owner) owner.hyperlinks = rebaseHyperlinks(hyperlinks, sheet.id, axis, move_at);
-    }
-
-    if (axis === "column") this.restore_moved_tables(sheet, moved.tables, move_at);
-    this.restore_moved_charts(moved.charts, { ...formula_edit, sheet: sheet.id, axis });
-    if (moved.pictures) {
-      sheet.pictures = rebasePictures(moved.pictures, { ...formula_edit, sheet: sheet.id, axis });
-    }
-    if (moved.slicers) {
-      sheet.slicers = rebaseSlicers(moved.slicers, { ...formula_edit, sheet: sheet.id, axis });
-    }
-    this.window_reader.conditionalRulesChanged(sheet.id);
-    // A named range changes as a formula's range does, so formulas that use
-    // the name and formulas that use the range read the same cells.
-    return moved.namedRanges.every((original) =>
-      this.upsert_moved_named_range({
-        ...original,
-        range: rebaseMovedRange(original.range, axis, patch),
-      }),
-    );
-  }
-
-  private upsert_moved_named_range(named_range: NamedRangeSnapshot): boolean {
-    this.upsert_named_range(named_range);
-    return this.sync_named_range(named_range);
+    return true;
   }
 
   /** Add `named_range`, or replace the definition with its name and scope. */
@@ -5163,7 +5075,7 @@ export class StoreDataEngine {
     changes: ChangeEvent["changes"] | null,
     capture_detailed_changes: boolean,
   ): boolean {
-    const move = cellBlockMove(patch);
+    const move = cellBlockMove(patch, this.workbook);
     const { from, to } = move;
     const from_sheet = this.sheets.find(from.sheet);
     const to_sheet = this.sheets.find(to.sheet);
@@ -5198,6 +5110,8 @@ export class StoreDataEngine {
       return this.refuse(REFUSED_OWNED);
     }
 
+    if (this.forbid(pushesOffSheet(from_sheet, move), REFUSED_OFF_SHEET)) return false;
+
     const merges = movedMerges(from_sheet, to_sheet, move);
     if (!merges || merges.to.some((merge) => mergeCrossesFreeze(to_sheet, merge))) {
       return this.refuse(REFUSED_MERGE);
@@ -5231,11 +5145,22 @@ export class StoreDataEngine {
     );
     if (status !== 0) return this.refuse(REFUSED_ENGINE);
 
-    if (from_sheet.merges || merges.from.length > 0) from_sheet.merges = merges.from;
-    if (to_sheet.merges || merges.to.length > 0) to_sheet.merges = merges.to;
-    this.spill_blockers_dirty.add(from.sheet);
-    this.spill_blockers_dirty.add(to.sheet);
-    this.move_block_items(from_sheet, to_sheet, move);
+    const names_before = this.workbook.namedRanges;
+    followCells(this.workbook, move);
+    this.refresh_named_formulas();
+    if (move.shift) {
+      // The engine lets a named range run past the sheet's last row or column.
+      for (const [index, name] of (this.workbook.namedRanges ?? []).entries()) {
+        if (names_before?.[index]?.range && name !== names_before[index]) {
+          this.sync_named_range(name);
+        }
+      }
+    }
+
+    for (const sheet of new Set([from.sheet, to.sheet])) {
+      this.spill_blockers_dirty.add(sheet);
+      this.window_reader.conditionalRulesChanged(sheet);
+    }
     if (before && changes) {
       for (const block of before) this.push_permuted_changes(block.bounds, block.cells, changes);
     }
@@ -5246,6 +5171,15 @@ export class StoreDataEngine {
   private refuse(message: string): false {
     this.refusal = message;
     return false;
+  }
+
+  /**
+   * Refuses what Excel does not let a person do. An edit that someone else
+   * already made still applies, because their document has it: `broken` tables,
+   * merges and notes then give way.
+   */
+  private forbid(broken: boolean, message: string): boolean {
+    return broken && this.own_edit && !this.refuse(message);
   }
 
   /** Refuses to take away the sheet's last rows or columns, and names a cell there that holds data. */
@@ -5286,43 +5220,6 @@ export class StoreDataEngine {
     );
   }
 
-  /**
-   * Carry the notes, hyperlinks, validation and conditional-format rules,
-   * named ranges and chart sources that a block move takes along.
-   */
-  private move_block_items(from_sheet: Sheet, to_sheet: Sheet, move: CellBlockMove): void {
-    const place = <K extends MovedSheetItems>(key: K, lists: { from: Sheet[K]; to: Sheet[K] }) => {
-      if (from_sheet[key] || lists.from?.length) from_sheet[key] = lists.from;
-      if (to_sheet[key] || lists.to?.length) to_sheet[key] = lists.to;
-    };
-    place("notes", movedNotes(from_sheet.notes ?? [], to_sheet.notes ?? [], move));
-    place(
-      "hyperlinks",
-      movedHyperlinks(from_sheet.hyperlinks ?? [], to_sheet.hyperlinks ?? [], move),
-    );
-    place(
-      "validationRules",
-      movedValidationRules(from_sheet.validationRules ?? [], to_sheet.validationRules ?? [], move),
-    );
-    place(
-      "conditionalFormats",
-      movedConditionalFormats(
-        from_sheet.conditionalFormats ?? [],
-        to_sheet.conditionalFormats ?? [],
-        move,
-      ),
-    );
-    this.window_reader.conditionalRulesChanged(from_sheet.id);
-    if (to_sheet !== from_sheet) this.window_reader.conditionalRulesChanged(to_sheet.id);
-
-    this.rewrite_charts((chart) =>
-      mapChartSources(chart, (range) => moveCellRange(range, move) ?? "#REF!"),
-    );
-    // The engine moved its own copy by the same rule.
-    this.workbook.namedRanges = this.workbook.namedRanges?.map((name) => movedName(name, move));
-    this.refresh_named_formulas();
-  }
-
   /** For listeners that ask for cells (such as a row bridge); others read the operation's range. */
   private push_permuted_changes(
     bounds: Range,
@@ -5348,55 +5245,6 @@ export class StoreDataEngine {
         oldStyle: entry.before?.style,
       });
     }
-  }
-
-  /**
-   * A move runs as remove then add, which drops the moved columns' table
-   * metadata and rebuilds them as new columns. When a table's columns still
-   * form one rectangle after the move, put back its original column objects
-   * (names, totals and calculated-column rules) in moved order and carry its
-   * filter and sort rules with them. A table that would be split, would
-   * overlap another table, or that the engine rejects keeps the remove/add
-   * result, so a move never stops half-applied after its cells moved.
-   */
-  private restore_moved_tables(
-    sheet: Sheet,
-    originals: readonly WorkbookTable[],
-    move_col: (col: number) => number,
-  ): void {
-    let tables = sheet.tables ?? [];
-    for (const original of originals) {
-      const positions = original.columns.map((_column, offset) =>
-        move_col(original.range.start.col + offset),
-      );
-      const start = Math.min(...positions);
-      const end = Math.max(...positions);
-      if (end - start + 1 !== positions.length) continue;
-      const columns = original.columns
-        .map((column, offset) => ({ column, position: positions[offset] ?? start }))
-        .sort((left, right) => left.position - right.position)
-        .map(({ column }) => column);
-      const restored: WorkbookTable = {
-        ...original,
-        columns,
-        range: {
-          ...original.range,
-          start: { ...original.range.start, col: start },
-          end: { ...original.range.end, col: end },
-        },
-      };
-
-      delete restored.autoFilter;
-      delete restored.sortState;
-      Object.assign(restored, remapWorkbookTableRuleColumns(original, move_col, start, end));
-      const others = this.workbook.sheets
-        .flatMap((owner) => (owner === sheet ? tables : (owner.tables ?? [])))
-        .filter((table) => table.id !== original.id);
-      if (!validWorkbookTable(restored, sheet, others) || !this.sync_table(restored)) continue;
-      tables = upsertById(tables, restored);
-    }
-
-    sheet.tables = tables;
   }
 
   /** Keep chart list identity until a rewrite changes at least one definition. */
@@ -5430,31 +5278,6 @@ export class StoreDataEngine {
     const owner = this.sheets.find(edit.sheet);
     if (owner?.slicers) owner.slicers = rebaseSlicers(owner.slicers, edit);
     if (owner?.pictures) owner.pictures = rebasePictures(owner.pictures, edit);
-  }
-
-  /**
-   * The live chart lists before a move. A move runs as remove then add, which
-   * would turn sources inside the moved block into `#REF!`; the lists are
-   * replaced rather than mutated, so these references keep the pre-move state.
-   */
-  private capture_charts(): Map<Sheet, readonly ChartDefinition[]> | null {
-    let captured: Map<Sheet, readonly ChartDefinition[]> | null = null;
-    for (const owner of this.workbook.sheets) {
-      if (!owner.charts?.length) continue;
-      captured ??= new Map();
-      captured.set(owner, owner.charts);
-    }
-    return captured;
-  }
-
-  private restore_moved_charts(
-    originals: ReadonlyMap<Sheet, readonly ChartDefinition[]> | null,
-    edit: Extract<ChartAxisEdit, { kind: "move" }>,
-  ): void {
-    if (!originals) return;
-    for (const [owner, charts] of originals) {
-      owner.charts = charts.map((chart) => rebaseChartAxis(chart, owner.id, edit));
-    }
   }
 
   private add_sheet_snapshot(
@@ -5671,7 +5494,7 @@ export class StoreDataEngine {
   private edited_lines(lost: LostFormulas | undefined): boolean {
     if (!lost) return false;
 
-    this.line_record?.addFormulas(lost, this.sheets.idsByHandle);
+    this.undo_record?.addFormulas(lost, this.sheets.idsByHandle);
     lost.free();
 
     return true;
@@ -5694,7 +5517,6 @@ export class StoreDataEngine {
     followLines(this.workbook, { sheet, axis, remap, formulas });
     meta.tables = this.rebase_tables(meta, axis, remap, edit);
     this.refresh_named_formulas();
-    rebaseSheetAutoFilter(meta, axis, remap);
     this.window_reader.conditionalRulesChanged(sheet);
 
     if (axis === "row") this.view.rowsChanged(sheet);
@@ -5716,29 +5538,35 @@ export class StoreDataEngine {
   ): WorkbookTable[] {
     const tables: WorkbookTable[] = [];
     for (const table of meta.tables ?? []) {
-      const range = rebaseRangeSpan(table.range, axis, remap);
       const next =
-        range &&
-        (axis === "row"
-          ? { ...table, range }
-          : this.rebase_table_columns(table, range, remap, edit));
+        axis === "row"
+          ? tableAfterRows(table, remap)
+          : this.rebase_table_columns(table, remap, edit);
       if (!next) {
         this.wasm.removeTable(table.id);
         continue;
       }
 
       tables.push(next);
-      this.sync_table(next);
+      this.follow_table(next);
     }
     return tables;
   }
 
+  /** Gives the engine a table that followed its lines; a refusal would leave the two with different tables. */
+  private follow_table(table: WorkbookTable): void {
+    if (!this.sync_table(table))
+      throw new Error(`the engine refused the edited table ${table.name}`);
+  }
+
   private rebase_table_columns(
     table: WorkbookTable,
-    range: Range,
     remap: (col: number) => number | null,
     edit: { at: number; delta: number; inserted?: readonly Column[] },
   ): WorkbookTable | null {
+    const range = rebaseRangeSpan(table.range, "column", remap);
+    if (range === null) return null;
+
     let columns = table.columns;
     if (edit.delta > 0 && edit.at > table.range.start.col && edit.at <= table.range.end.col) {
       const added = this.inserted_table_columns(table, edit.inserted ?? []);
@@ -5896,7 +5724,9 @@ export class StoreDataEngine {
     for (const sheet of this.workbook.sheets) {
       this.requireCompleteQuery(sheet.id);
     }
-    return this.snapshot_codec.encode(documentId, documentVersion);
+    const snapshot = this.snapshot_codec.encode(documentId, documentVersion);
+    if (isDevelopmentBuild()) reportUnloadableSnapshot(snapshot);
+    return snapshot;
   }
 
   /** Rewrite resolved formula sheet identity without changing the stable WASM handle. */
