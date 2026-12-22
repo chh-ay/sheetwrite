@@ -1,0 +1,30 @@
+import { downloadBytesIn } from "../download.js";
+import type { Scope } from "../scope.js";
+import type { CsvExportOptions, CsvExportReport } from "../types/csv.js";
+import type { Grid } from "../types/grid.js";
+import { exportCsv } from "./write-csv.js";
+
+/**
+ * Writes a sheet of `grid` and downloads the file. The grid loads this module
+ * on first use and runs it in `run`, which replacing the document or
+ * destroying the grid cancels.
+ */
+export async function downloadCsv(
+  grid: Pick<Grid, "store" | "progress">,
+  filename: string,
+  options: CsvExportOptions,
+  run: Scope,
+  lifetime: Scope,
+): Promise<CsvExportReport> {
+  const progress = grid.progress({ message: `Exporting ${filename}` });
+  try {
+    const file = exportCsv(grid.store, { ...options, signal: run.signal });
+    const blob = await new Response(file.stream).blob();
+    const report = await file.reportAfterRead;
+    run.signal.throwIfAborted();
+    downloadBytesIn(lifetime, blob, filename, "text/csv;charset=utf-8");
+    return report;
+  } finally {
+    progress.done();
+  }
+}

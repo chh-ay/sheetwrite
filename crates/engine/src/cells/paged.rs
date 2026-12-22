@@ -19,6 +19,7 @@ use std::cell::Cell;
 mod columns;
 mod directory;
 mod rows;
+mod styles;
 mod transfer;
 
 use super::{DirtyRowWrite, SourceCell, MAX_PAGE_CHUNK_ROWS};

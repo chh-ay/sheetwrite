@@ -53,6 +53,7 @@ import {
 } from "./circular-references.js";
 import { ClipboardController } from "./clipboard-controller.js";
 import { sameChrome, sameToolbar } from "./config-changes.js";
+import { omittedByViewNotice } from "./csv/omitted-by-view.js";
 import { allCustomLists } from "./custom-lists.js";
 import { isDashboard } from "./dashboard.js";
 import type { DashboardViewHook } from "./dashboard/dashboard-loader.js";
@@ -84,7 +85,6 @@ import {
 } from "./engine.js";
 import { errorMessage } from "./error-text.js";
 import { normalizeSheetwriteError, SheetwriteError, unknownSheetError } from "./errors.js";
-import { downloadBytesIn, toCsv } from "./export.js";
 import type { FindBar } from "./find-bar.js";
 import { GRID_EXIT_HINT } from "./focus-exit.js";
 import { stepFontSizePx, stepNumberFormatDecimals } from "./format-presets.js";
@@ -180,7 +180,7 @@ import { currentRegion, looksLikeHeader } from "./sort-target.js";
 import type { SplitBars, SplitPlacement } from "./split-bars.js";
 import { IncompleteDataError, SHEET_LIFECYCLE_MESSAGES, SheetwriteStore } from "./store.js";
 import { autoFilterBody, filterScopes } from "./store/autofilter.js";
-import { addedSheetId, storeEngine, storeGeneration } from "./store/engine-registry.js";
+import { addedSheetId, isStore, storeEngine, storeGeneration } from "./store/engine-registry.js";
 import type { SortRangePlan } from "./store/permute-rows.js";
 import {
   addRowGroup,
@@ -188,6 +188,7 @@ import {
   rangeContains,
   removeRowGroup,
   resolveActiveSheet,
+  visibleColumns,
   visibleSheetNeighbor,
 } from "./store/ranges.js";
 import { unloadedCellsIssue } from "./store/unloaded-cells.js";
@@ -223,6 +224,7 @@ import type {
   Selection,
   SheetId,
 } from "./types/coordinates.js";
+import type { CsvExportOptions, CsvExportReport } from "./types/csv.js";
 import type { AggregateOp } from "./types/data.js";
 import type {
   AddSheetInput,
@@ -240,6 +242,7 @@ import type {
   SheetSplit,
   SheetVisibility,
   SortKey,
+  Workbook,
   WorkbookSnapshot,
 } from "./types/document.js";
 import type { KeyboardAction, KeyboardOptions } from "./types/grid.js";
@@ -358,7 +361,7 @@ const GRID_COMMANDS: readonly GridCommandName[] = [
   "sortAsc",
   "sortDesc",
   "filter",
-  "exportCsv",
+  "downloadCsv",
   "exportXlsx",
   "importXlsx",
   "versionHistory",
@@ -724,7 +727,15 @@ export function createGrid(host: HTMLElement, opts: GridOptions): Grid {
     );
   }
 
-  return new GridImpl(host, opts);
+  const { workbook } = opts;
+  return isStore(workbook)
+    ? new GridImpl(host, { ...opts, workbook: workbook.getWorkbook() }, workbook)
+    : new GridImpl(host, { ...opts, workbook });
+}
+
+/** Options once the store, when the caller gave one, is apart from its workbook. */
+interface GridImplOptions extends GridOptions {
+  workbook: Workbook;
 }
 
 /** One chunked auto-fit run; its scope cancels the pending frame when it closes. */
@@ -1042,7 +1053,7 @@ export class GridImpl implements Grid {
 
   constructor(
     host: HTMLElement,
-    opts: GridOptions,
+    opts: GridImplOptions,
     store?: Store,
     ownsStore = store === undefined,
   ) {
@@ -6070,7 +6081,7 @@ export class GridImpl implements Grid {
       pasteSpecial: (options) => this.clipboard.pasteSpecial(options),
       pasteVisibleRows: () => this.clipboard.pasteShownRows(),
       clearContents: () => this.clear_selection(),
-      exportCsv: (filename) => void this.export_file("csv", filename ?? "sheetwrite.csv"),
+      downloadCsv: (filename) => this.export_file("csv", filename ?? "sheetwrite.csv"),
       exportXlsx: (filename) => this.export_file("xlsx", filename ?? "sheetwrite.xlsx"),
       importXlsx: async () => {
         // File selection is optional chrome, not part of initial grid delivery.
@@ -6337,7 +6348,7 @@ export class GridImpl implements Grid {
       command === "sortDesc";
     const disabled =
       (selection_required && this.selection.isEmpty) ||
-      (this.read_only && command !== "exportCsv" && command !== "exportXlsx");
+      (this.read_only && command !== "downloadCsv" && command !== "exportXlsx");
     const activity = summary?.[command] ?? 0;
     return {
       disabled,
@@ -6832,11 +6843,14 @@ export class GridImpl implements Grid {
    */
   private async export_file(format: "csv" | "xlsx", filename: string): Promise<void> {
     try {
-      if (format === "csv") this.exportCsv(filename);
-      else await this.exportXlsx(filename);
+      if (format === "csv") {
+        const { omittedByView: omitted_by_view } = await this.downloadCsv(filename);
+        const notice = omittedByViewNotice(filename, omitted_by_view);
+        if (notice) this.action_feedback.show(notice);
+      } else await this.exportXlsx(filename);
     } catch (error) {
       if (this.lifetime.closed) return;
-      const operation = format === "csv" ? "delimited-export" : "xlsx-export";
+      const operation = format === "csv" ? "csv-export" : "xlsx-export";
       const failure = normalizeSheetwriteError(error, "export-failed", operation, { format });
       this.action_feedback.show(`Export failed: ${failure.message}`, "error", {
         label: "Try again",
@@ -6846,7 +6860,7 @@ export class GridImpl implements Grid {
     }
   }
 
-  /** Both export formats write only the active sheet, so only its rows must be loaded. */
+  /** The XLSX export writes only the active sheet, so only its rows must be loaded. */
   private require_complete_sheet(): void {
     const capability = this.loadable?.queryCapability(this.active_sheet);
     if (capability?.status === "incomplete") {
@@ -6854,14 +6868,29 @@ export class GridImpl implements Grid {
     }
   }
 
-  exportCsv(filename: string): void {
-    this.require_complete_sheet();
-    downloadBytesIn(
-      this.lifetime,
-      toCsv(this.sheet(), this.store),
-      filename,
-      "text/csv;charset=utf-8",
-    );
+  async downloadCsv(filename: string, options: CsvExportOptions = {}): Promise<CsvExportReport> {
+    const range = typeof options.scope === "object" ? options.scope.range : undefined;
+    const sheet = range?.sheet ?? options.sheet ?? this.active_sheet;
+    // A data grid shows its columns' names, a spreadsheet only their letters.
+    const names =
+      this.presentation === "data-grid" && range === undefined && sheet === this.active_sheet
+        ? visibleColumns(this.sheet()).map((column) => this.column_header(column))
+        : undefined;
+    // Destroy aborts the export; its listeners on the signal go with this scope.
+    const run = (this.document_operations ??= new ScopeSlot(this.lifetime)).current().child();
+    try {
+      // Export is optional document work, not initial grid code.
+      const { downloadCsv: download_csv } = await import("./csv/download-csv.js");
+      return await download_csv(
+        this,
+        filename,
+        { headerRow: names, ...options, sheet },
+        run,
+        this.lifetime,
+      );
+    } finally {
+      run.close();
+    }
   }
 
   confirmXlsxExport(warnings: readonly XlsxWorkbookWarning[]): Promise<boolean> {

@@ -1,5 +1,5 @@
 import { h } from "./dom.js";
-import { downloadBytesIn } from "./export.js";
+import { downloadBytesIn } from "./download.js";
 import type { RibbonButtonSpec } from "./ribbon/command-spec.js";
 import { Scope } from "./scope.js";
 import type { WorkbookSnapshot } from "./types/document.js";
