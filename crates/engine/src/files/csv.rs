@@ -31,5 +31,5 @@ mod number_text;
 #[cfg(test)]
 mod round_trip_tests;
 
-pub(crate) use field::{convert, convert_typed};
 pub(crate) use field::FieldValue;
+pub(crate) use field::{convert, convert_typed};

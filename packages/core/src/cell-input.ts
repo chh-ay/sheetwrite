@@ -301,7 +301,7 @@ function entry_without_reading(
   const trimmed = raw.trim();
   if (trimmed === "") return literal(null);
   if (number_format === "@") return literal(raw);
-  if (type === "general" && trimmed.startsWith("'")) return literal(trimmed.slice(1));
+  if (type === "general" && raw.startsWith("'")) return literal(trimmed.slice(1));
   return trimmed.length > 1 && trimmed.startsWith("=")
     ? { value: { kind: "formula", src: trimmed } }
     : null;

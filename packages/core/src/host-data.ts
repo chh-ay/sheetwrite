@@ -34,6 +34,24 @@ function is_typed(type: CellFormat): type is TypedColumn {
   return type === "number" || type === "currency" || type === "date";
 }
 
+const MINUS = 0x2d;
+const ZERO = 0x30;
+const NINE = 0x39;
+
+/**
+ * The number of a text such as `-1234.50` or `1e-7`, which JavaScript reads to
+ * the same bit as the engine, so it needn't get there. NaN for any other text.
+ */
+export function plainNumber(text: string): number {
+  const first = text.charCodeAt(0);
+  if (first !== MINUS && !(first >= ZERO && first <= NINE)) return Number.NaN;
+
+  const number = Number(text);
+  // `0x10` is a number in JavaScript only.
+  const is_other_base = first === ZERO && /^0[a-z]/i.test(text);
+  return Number.isFinite(number) && !is_other_base ? number + 0 : Number.NaN;
+}
+
 /** What a text is without its column's help: blank, a boolean or itself. */
 function untyped_value(text: string): CellScalar {
   const trimmed = text.trim();
@@ -43,38 +61,85 @@ function untyped_value(text: string): CellScalar {
   return text;
 }
 
-/**
- * Replaces the texts among `values`, the cells of one column, by what they
- * are in a column of `type`. A text that doesn't fit stays. One that starts
- * with `=` is no formula, so host data can't run anything.
- */
-export function readHostTexts(values: HostValue[], type: CellFormat): void {
-  const typed = is_typed(type);
-  const places: number[] = [];
-  const texts: string[] = [];
-  for (let index = 0; index < values.length; index++) {
-    const value = values[index];
-    if (typeof value !== "string") continue;
+/** What one column's texts are, which the engine reads all at once. */
+export class HostTexts {
+  private readonly typed: boolean;
+  private readonly places: number[] = [];
+  private readonly texts: string[] = [];
+  /** The texts that are read a second time, without what surrounds them. */
+  private readonly originals = new Map<number, string>();
 
-    if (typed) {
-      places.push(index);
-      texts.push(value.trim());
+  constructor(private readonly type: CellFormat) {
+    this.typed = is_typed(type);
+  }
+
+  /** Takes the text of the cell at `place`, and gives its value when it needs no reading. */
+  add(place: number, text: string): CellScalar | undefined {
+    if (!this.typed) return untyped_value(text);
+
+    const number = plainNumber(text);
+    if (!Number.isNaN(number)) return number;
+
+    this.places.push(place);
+    this.texts.push(text);
+    return undefined;
+  }
+
+  /**
+   * Gives `write` the value of each text that {@link add} kept. One that doesn't
+   * fit the column stays text, also one that starts with `=`: host data runs nothing.
+   */
+  read(write: (place: number, value: CellScalar) => void): void {
+    const { places, texts } = this;
+    if (texts.length === 0) return;
+
+    const read = readColumnTexts(CellTexts.from(texts), this.type === "date");
+    // The engine leaves out spaces only; a tab or a line break is rare.
+    const trimmed = new HostTexts(this.type);
+    for (let index = 0; index < places.length; index++) {
+      const kind = read[2 * index];
+      const number = read[2 * index + 1]!;
+      const place = places[index]!;
+      if (kind === ENTRY_NUMBER) write(place, number);
+      else if (kind === ENTRY_BOOLEAN) write(place, number === 1);
+      else this.write_text(place, texts[index]!, trimmed, write);
+    }
+
+    const { originals } = this;
+    trimmed.read((place, value) => {
+      write(place, typeof value === "string" ? (originals.get(place) ?? value) : value);
+    });
+  }
+
+  private write_text(
+    place: number,
+    text: string,
+    trimmed: HostTexts,
+    write: (place: number, value: CellScalar) => void,
+  ): void {
+    const inner = text.trim();
+    if (inner === "") {
+      write(place, null);
+    } else if (inner.length === text.length) {
+      write(place, text);
     } else {
-      values[index] = untyped_value(value);
+      this.originals.set(place, text);
+      trimmed.add(place, inner);
     }
   }
+}
 
-  if (texts.length === 0) return;
-
-  const read = readColumnTexts(CellTexts.from(texts), type === "date");
-  for (let index = 0; index < places.length; index++) {
-    const kind = read[2 * index];
-    const number = read[2 * index + 1] ?? 0;
-    const place = places[index]!;
-    if (kind === ENTRY_NUMBER) values[place] = number;
-    else if (kind === ENTRY_BOOLEAN) values[place] = number === 1;
-    else if (texts[index] === "") values[place] = null;
+/** Replaces the texts among `values`, the cells of one column of `type`, by what they are. */
+export function readHostTexts(values: HostValue[], type: CellFormat): void {
+  const texts = new HostTexts(type);
+  for (let place = 0; place < values.length; place++) {
+    const value = values[place];
+    if (typeof value === "string") values[place] = texts.add(place, value);
   }
+
+  texts.read((place, value) => {
+    values[place] = value;
+  });
 }
 
 /** The texts of one column that don't fit its type. */

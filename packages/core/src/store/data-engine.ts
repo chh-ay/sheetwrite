@@ -91,13 +91,6 @@ import {
 } from "../engine.js";
 import { errorMessage } from "../error-text.js";
 import {
-  type HostValue,
-  readHostTexts,
-  UnreadTexts,
-  warnDataProblem,
-} from "../host-data.js";
-import type { Problem } from "../types/problem.js";
-import {
   datasourceFailure,
   SheetwriteError,
   type SheetwriteErrorCode,
@@ -117,6 +110,7 @@ import {
 } from "../find-formatted-texts.js";
 import type { FormulaFunctionMetadata } from "../functions/types.js";
 import { DEFAULT_DISTINCT_VALUES_LIMIT } from "../grid-constants.js";
+import { HostTexts, type HostValue, UnreadTexts, warnDataProblem } from "../host-data.js";
 import {
   cloneCellHyperlink,
   MAX_HYPERLINKS_PER_SHEET,
@@ -246,6 +240,7 @@ import type {
   PivotResultView,
   PivotSourceField,
 } from "../types/pivot.js";
+import type { Problem } from "../types/problem.js";
 import type { SheetSlicer } from "../types/slicer.js";
 import type {
   CellLoadState,
@@ -5874,33 +5869,25 @@ export class StoreDataEngine {
     const block_end = columns[columns.length - 1]!.end;
     const block_width = block_end - block_start;
 
-    const page = rows.slice(0, row_count);
-    const read_columns = new Map<number, { values: HostValue[]; unread: UnreadTexts }>();
-    for (const band of columns) {
-      for (let col = band.start; col < band.end; col++) {
-        const column = meta.columns[col]!;
-        const values = page.map((row) => host_value(row[column.key]));
-        readHostTexts(values, column.type);
-        read_columns.set(col, { values, unread: new UnreadTexts(column.type) });
-      }
-    }
-
+    const host_texts = columns.flatMap(({ start: from, end }) =>
+      meta.columns.slice(from, end).map((column) => new HostTexts(column.type)),
+    );
     const cells: Array<{ offset: number; value: CellValue; style?: CellStyle }> = [];
     const address: CellAddress = { sheet, row: start, col: block_start };
     for (let row_offset = 0; row_offset < row_count; row_offset++) {
       address.row = start + row_offset;
       const row = rows[row_offset]!;
+      let place = 0;
       for (const band of columns) {
         for (let col = band.start; col < band.end; col++) {
+          const texts = host_texts[place++]!;
           address.col = col;
           if (protect?.(address)) continue;
-          const column = meta.columns[col]!;
-          const data_cell = row[column.key];
+          const data_cell = row[meta.columns[col]!.key];
           const wrapped = is_styled_data_cell(data_cell) ? data_cell : undefined;
 
-          const { values, unread } = read_columns.get(col)!;
-          const source = values[row_offset];
-          unread.note(source, address.row);
+          const given = host_value(data_cell);
+          const source = typeof given === "string" ? texts.add(cells.length, given) : given;
           const value: CellValue =
             source && typeof source === "object"
               ? source
@@ -5914,7 +5901,20 @@ export class StoreDataEngine {
       }
     }
 
-    for (const [col, { unread }] of read_columns) this.report_unread(meta, col, unread);
+    let place = 0;
+    for (const band of columns) {
+      for (let col = band.start; col < band.end; col++) {
+        const unread = new UnreadTexts(meta.columns[col]!.type);
+        host_texts[place++]!.read((index, value) => {
+          const cell = cells[index]!;
+          cell.value = { kind: "literal", value };
+          if (typeof value === "string") {
+            unread.note(value, start + Math.floor(cell.offset / block_width));
+          }
+        });
+        this.report_unread(meta, col, unread);
+      }
+    }
 
     this.loads.pageLoaded(sheet, columns, start, start + row_count);
     if (cells.length === 0) return;
@@ -6216,28 +6216,20 @@ export class StoreDataEngine {
       }
       if (source === undefined) continue;
 
-      const others: number[] = [];
-      const values: HostValue[] = [];
+      const host_texts = new HostTexts(column.type);
       for (let row = 0; row < row_count; row++) {
+        const offset = base + row;
         const cell = source[row];
         // A number, the most common cell, needs no reading.
         if (typeof cell === "number") {
-          kinds[base + row] = KIND_NUMBER;
-          numbers[base + row] = cell;
-        } else {
-          others.push(row);
-          values.push(host_value(cell));
+          kinds[offset] = KIND_NUMBER;
+          numbers[offset] = cell;
+          continue;
         }
-      }
 
-      readHostTexts(values, column.type);
-      const unread = new UnreadTexts(column.type);
-      for (let index = 0; index < others.length; index++) {
-        const row = others[index]!;
-        const value = values[index];
-        const offset = base + row;
+        const given = host_value(cell);
+        const value = typeof given === "string" ? host_texts.add(row, given) : given;
         if (value === null || typeof value !== "object") {
-          unread.note(value, row);
           write_columnar_value(kinds, numbers, texts, offset, value);
         } else if (value.kind === "formula") {
           formulas.push([offset, value.src]);
@@ -6246,6 +6238,11 @@ export class StoreDataEngine {
         }
       }
 
+      const unread = new UnreadTexts(column.type);
+      host_texts.read((row, value) => {
+        if (typeof value === "string") unread.note(value, row);
+        write_columnar_value(kinds, numbers, texts, base + row, value);
+      });
       this.report_unread(meta, col, unread);
     }
 
