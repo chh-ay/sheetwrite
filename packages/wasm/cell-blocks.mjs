@@ -103,8 +103,6 @@ export function setSparseCells(store, sheet, cells) {
     cells.styles ?? new Uint32Array(kinds.length),
     cells.formulaOffsets ?? NO_ENTRIES,
     cells.formulaSources ?? [],
-    cells.referenceOffsets ?? NO_ENTRIES,
-    cells.referenceTargets ?? NO_ENTRIES,
   );
 }
 
@@ -132,8 +130,6 @@ export function setBlockCells(store, sheet, cells) {
     cells.styles ?? new Uint32Array(kinds.length),
     cells.formulaOffsets ?? NO_ENTRIES,
     cells.formulaSources ?? [],
-    cells.referenceOffsets ?? NO_ENTRIES,
-    cells.referenceTargets ?? NO_ENTRIES,
   );
 }
 
@@ -161,7 +157,5 @@ export function setColumnBlockCells(store, sheet, cells) {
     cells.styles ?? new Uint32Array(kinds.length),
     cells.formulaOffsets ?? NO_ENTRIES,
     cells.formulaSources ?? [],
-    cells.referenceOffsets ?? NO_ENTRIES,
-    cells.referenceTargets ?? NO_ENTRIES,
   );
 }

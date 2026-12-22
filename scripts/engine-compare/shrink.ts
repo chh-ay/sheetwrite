@@ -273,7 +273,6 @@ function without_sheet(steps: readonly Step[], gone: number): Step[] {
           return value.filter((sheet) => sheet !== gone).map(moved);
         }
 
-        if (key === "r" && Array.isArray(value)) return [moved(value[0]), value[1], value[2]];
         return value;
       }) as Step,
     ];

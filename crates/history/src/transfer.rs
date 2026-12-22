@@ -9,7 +9,7 @@
 use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_base::CellError;
 
-const RANGE_TAG: u32 = 0x3248_4d53;
+const RANGE_TAG: u32 = 0x3348_4d53;
 
 /// High word of a payload that holds a block-local string ID.
 const STRING_TAG_HIGH: u64 = 0xFFFC_0000;
@@ -247,13 +247,9 @@ pub(crate) fn read_block(bytes: &[u8], block: &mut Block) -> Result<(), InvalidT
     Ok(())
 }
 
-/// Skip the fields after a formula source: reference target, compile state and
-/// read set. The diff compares sources only.
+/// Skip the fields after a formula source: compile state and read set. The
+/// diff compares sources only.
 fn skip_formula_tail(input: &mut Reader<'_>) -> Result<(), InvalidTransfer> {
-    if input.u8()? != 0 {
-        input.skip_words(3)?;
-    }
-
     // Compiled flag, error slot, volatile, spill references and array flags.
     input.u8()?;
     let error = input.u32()?;
@@ -369,7 +365,6 @@ pub(crate) mod tests {
             out.u32(row);
             out.u32(column);
             out.runs(source.as_bytes());
-            out.0.push(0);
             out.0.push(1);
             out.u32(NO_ERROR);
             out.0.extend_from_slice(&[0, 0, 0]);

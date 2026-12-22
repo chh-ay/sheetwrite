@@ -97,8 +97,6 @@ fn edits_on_a_local_sheet_keep_no_dirty_overlay() {
             &[0; 3],
             &[],
             Vec::new(),
-            &[],
-            &[],
         );
         assert_eq!(status, 0);
     }

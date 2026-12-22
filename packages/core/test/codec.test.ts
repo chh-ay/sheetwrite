@@ -50,7 +50,7 @@ const valid: SnapshotCell[] = [
   text,
   formula,
   { rowOffset: 1, colOffset: 0, value: { kind: "literal", value: null }, style: { ...style } },
-  { rowOffset: 1, colOffset: 1, value: { kind: "ref", target: { sheet: "s1", row: 0, col: 1 } } },
+  { rowOffset: 1, colOffset: 1, value: { kind: "formula", src: "=B1" } },
 ];
 /** Two cells with an empty slot between them, as `new Array(n)` leaves one. */
 const holed: unknown[] = [];
@@ -67,8 +67,8 @@ const SNAPSHOTS: readonly [string, unknown[], SnapshotValidationOptions][] = [
   ["an invalid style", [{ ...text, style: { bold: "yes", align: "middle" } }], {}],
   ["an invalid border", [{ ...text, style: { border: { top: { width: -1 } } } }], {}],
   [
-    "a reference to a missing sheet",
-    [{ ...text, value: { kind: "ref", target: { sheet: "gone", row: 0, col: 0 } } }],
+    "a reference value of an earlier version",
+    [{ ...text, value: { kind: "ref", target: { sheet: "s1", row: 0, col: 0 } } }],
     {},
   ],
   ["a cell outside its block", [{ ...formula, rowOffset: 9 }], {}],
