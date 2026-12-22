@@ -17,7 +17,7 @@ import {
   withFollowedFormulas,
 } from "./history-formulas.js";
 import { type StepItem, withoutItemsOfPeer, withoutMovedItems } from "./history-items.js";
-import { editedCells } from "./operation-facts.js";
+import { editedCells, isAxisEdit } from "./operation-facts.js";
 import { pivotAxisPlan, rebasePivot } from "./pivot.js";
 import { cellCount, piecesAfterResize, type RangePiece, wholeRange } from "./range-pieces.js";
 import { decodeRestoreBlock } from "./restore-block.js";
@@ -483,6 +483,25 @@ export class UndoManager {
     if (entry) this.push_undo(entry);
   }
 
+  /** Whether the step taken last from the undo stack put cells in other places. */
+  get undoneMovesCells(): boolean {
+    return this.redo_stack.at(-1)?.redo.some(moves_cells) ?? false;
+  }
+
+  /**
+   * Gives up the step taken last from the undo stack. When it put cells in other places, the steps
+   * before it go too: they would write to the wrong ones.
+   */
+  giveUpUndone(): void {
+    if (this.undoneMovesCells) {
+      for (const entry of this.undo_stack.splice(0)) dispose_entry(entry);
+      this.undo_snapshot_bytes = 0;
+      this.joinable = null;
+    }
+
+    this.discardUndone();
+  }
+
   /** Drop the undo entry moved last, which nothing may apply again. */
   discardUndone(): void {
     const entry = this.redo_stack.pop();
@@ -654,6 +673,18 @@ export function materializeHistoryAction(
     else patches.push(...snapshot_patches(part, preparation));
   }
   return patches;
+}
+
+/** Whether an operation changes on which row, column or sheet cells lie. */
+function moves_cells(operation: DocumentOp): boolean {
+  return (
+    isAxisEdit(operation) ||
+    operation.op === "moveCells" ||
+    operation.op === "permuteRows" ||
+    operation.op === "addSheet" ||
+    operation.op === "removeSheet" ||
+    operation.op === "renameSheet"
+  );
 }
 
 function dispose_entry(entry: UndoEntry): void {

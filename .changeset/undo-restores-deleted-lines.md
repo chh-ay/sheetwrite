@@ -17,7 +17,7 @@ References change as Excel changes them:
 
 Undo never writes over someone else's work: a note, merge, name, rule or setting stays as they wrote it. If they moved its rows or columns in the meantime, undo leaves it out.
 
-An undo that is too large is refused and stays in the list; before, it was thrown away.
+A refused undo stays in the list when it can work later, for example once rows are loaded. One that is too large never can, so it is given up with a message, as before. If it moved cells, the steps before it go too, because they would write to the wrong cells.
 
 Two fixes on the way: a formula that spilled from another sheet and became `#REF!` left its old values below it, and a merge could shrink to a single cell.
 
