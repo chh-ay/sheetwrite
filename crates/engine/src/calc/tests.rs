@@ -276,7 +276,6 @@ fn calls_excel_refuses_at_entry_do_not_parse() {
         assert!(parse(source).is_err(), "{source} should not parse");
     }
     // These functions come with the analysis functions.
-    #[cfg(feature = "analysis")]
     for source in [
         "=TEXTSPLIT(A1)",
         "=REDUCE(A1,A1)",
@@ -324,7 +323,6 @@ fn calls_excel_refuses_at_entry_do_not_parse() {
     ] {
         assert!(parse(source).is_ok(), "{source} should parse");
     }
-    #[cfg(feature = "analysis")]
     for source in [
         "=COUNTIF(IFS(TRUE,A1:A3),1)",
         "=COUNTIF(SWITCH(1,1,A1:A3),1)",
@@ -360,7 +358,6 @@ fn binding_names_that_read_as_r1c1_references_do_not_parse() {
     ] {
         assert!(parse(source).is_err(), "{source} should not parse");
     }
-    #[cfg(feature = "analysis")]
     for source in ["=LAMBDA(C1,1)(2)", "=LAMBDA(C1,(5/9)*(temp-32))"] {
         assert!(parse(source).is_err(), "{source} should not parse");
     }

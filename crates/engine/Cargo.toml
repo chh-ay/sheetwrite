@@ -10,18 +10,13 @@ publish = false
 crate-type = ["cdylib", "rlib"]
 name = "sheetwrite_wasm"
 
-[features]
-analysis = ["host-functions", "dep:regex-lite"]
-# Formulas that call JavaScript functions the host registers. The published
-# engine is built with `analysis`, so it carries them.
-host-functions = []
-
 [dependencies]
+sheetwrite-base = { path = "../base" }
 # The JavaScript exports: `#[wasm_bindgen]` on `CellStore` and the `store/` modules.
 wasm-bindgen = "0.2"
 # REGEXTEST, REGEXEXTRACT and REGEXREPLACE (`eval/regex_patterns.rs`), with
 # the per-pass pattern cache in `formula_slots.rs`.
-regex-lite = { version = "0.1.9", optional = true, default-features = false, features = ["std", "string"] }
+regex-lite = { version = "0.1.9", default-features = false, features = ["std", "string"] }
 # `FxHashMap` and `FxHashSet` wherever a hash map is justified.
 rustc-hash = "2"
 
@@ -38,11 +33,10 @@ js-sys = "=0.3.107"
 # `-O3`: wasm-opt runs passes in order. It takes one pattern, matched against
 # the demangled names wasm-bindgen writes.
 # `--converge` repeats the passes until the module stops shrinking: on the
-# engine after 0.6.1 it took 751 Brotli bytes off the default engine and 1,646
-# off the full one.
+# engine after 0.6.1 it took 1,646 Brotli bytes off.
 [package.metadata.wasm-pack.profile.release]
 # Keep names for the function-size guard in wasm-factory; it removes the name
-# section before either engine is packaged.
+# section before the engine is packaged.
 wasm-opt = ["--no-inline=*_family", "-O3", "--converge", "-g"]
 
 [lints]

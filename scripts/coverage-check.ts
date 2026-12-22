@@ -1,5 +1,7 @@
 import { relative, resolve, sep } from "node:path";
 
+import { definesFunction } from "./rust-modules.js";
+
 export type CoverageLanguage = "typescript" | "rust";
 type CoverageMetricName = "lines" | "functions" | "regions";
 
@@ -506,6 +508,20 @@ export function scoredRuntimePaths(
     excluded.add(exclusion.path);
   }
   return new Set(runtimePaths.filter((path) => !excluded.has(path)));
+}
+
+/**
+ * The scored Rust files that the report must hold. The compiler reports every function it
+ * compiles, reached or not, so only a file without one, such as a list of modules, may be missing.
+ */
+export function expectedRustPaths(
+  scoredPaths: ReadonlySet<string>,
+  reportedPaths: ReadonlySet<string>,
+  sourceOf: (path: string) => string,
+): ReadonlySet<string> {
+  return new Set(
+    [...scoredPaths].filter((path) => reportedPaths.has(path) || definesFunction(sourceOf(path))),
+  );
 }
 
 function assert_counts(counts: CoverageCounts, label: string): void {

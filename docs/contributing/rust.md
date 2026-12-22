@@ -1,8 +1,8 @@
 # Rust code
 
-These rules cover the three Rust crates: the engine (`crates/engine`), the
-version-history kernel (`crates/history`) and the query steps
-(`crates/queries`). They all compile to WebAssembly and run on one
+These rules cover the Rust crates: what they all share (`crates/base`), the
+engine (`crates/engine`), the version-history kernel (`crates/history`) and the
+query steps (`crates/queries`). They all compile to WebAssembly and run on one
 thread inside a page or a Node process. The engine is the reason people pick
 Sheetwrite, so speed, code size and predictable failure come before
 convenience. The decision behind them is on #325.
@@ -10,7 +10,7 @@ convenience. The decision behind them is on #325.
 ## Checks
 
 ```bash
-bun run lint:rust                    # rustfmt, then Clippy against the baseline
+bun run lint:rust                    # rustfmt, crate and module dependencies, then Clippy against the baseline
 bun scripts/rust-lint.ts --report    # warning counts per lint and crate, as a table
 bun scripts/rust-lint.ts --update    # record lower counts and shape ceilings after a fix
 bun scripts/check-engine-exports.ts  # after build:packages: callers of generated bindings
@@ -22,7 +22,7 @@ bun scripts/check-engine-exports.ts  # after build:packages: callers of generate
   root also holds the one `.clippy.toml` and `.rustfmt.toml` that all three
   crates use.
 - **Every build is linted.** Clippy runs on the native build with tests and
-  on the shipped WASM library, with and without the `analysis` feature.
+  on the shipped WASM library.
 - **Counts can only go down.** Lints that still have violations are set to
   `warn` while they are fixed. `scripts/rust-lint-baseline.json` holds their
   count per crate. The check fails when a count rises above it, so a new
@@ -44,6 +44,15 @@ bun scripts/check-engine-exports.ts  # after build:packages: callers of generate
   `[lints]` tables, and `scripts/rust-lint.ts` turns it back into a warning
   for its Clippy runs (`COUNTED_RUSTC_LINTS`), so the baseline counts it like
   a Clippy lint until it reaches zero and is denied.
+- **Crates and modules keep their layers.** `scripts/check-crate-dependencies.ts`
+  lists the crates each crate may depend on, and which crates may use a
+  JavaScript binding such as `wasm-bindgen`. A new crate adds its row. Inside a
+  crate, modules that depend on each other in a circle can't be read, tested or
+  replaced alone, so a cycle may only shrink. `scripts/rust-module-cycles.json`
+  lists today's cycles and who uses whom in them. The check names the lines
+  that pull another module in, or that add a use between two modules already
+  there. Pass what a lower module needs into it instead of naming the higher one.
+  After a batch of merges, `--update` records the cycles that became smaller.
 - **Spelling and dependencies.** The same check runs `typos` over the crate
   sources (`.typos.toml` lists the Excel function names it would flag) and
   `cargo deny` for the licenses, bans and sources of every dependency
@@ -194,26 +203,22 @@ What the lint set asks for, and how to satisfy it here.
   once its lint stops firing, so an exception goes away with its cause;
   `allow` attributes are denied. When the reason is speed or code size, say
   what was measured.
-- **Numbers convert through `convert.rs`.** An `as` cast can truncate, wrap,
+- **Numbers convert through `number_conversion`.** An `as` cast can truncate, wrap,
   drop a sign or round, and says none of it. New code converts through
-  `crates/engine/src/convert.rs`, the one home of `as`. The engine still has
+  `crates/base/src/number_conversion.rs`, the one home of `as`. The engine still has
   older casts, so `as` and the lossy cast lints are `warn` and the baseline
-  holds their count, which only goes down. `convert.rs`'s functions name
+  holds their count, which only goes down. Its functions name
   their rule: `usize_from_u32` widens losslessly (a compile-time assertion
   proves `usize` holds every `u32`), `u32_from_usize` stops debug builds on a
   value that does not fit and saturates in release, `f64_from_usize` widens a
   count, and `excel_integer` applies Excel's rule for whole-number arguments:
   drop the fraction toward zero, and `#NUM!` outside `i64`. Lossless widening
   between integer types uses `From`; a fallible narrowing that the caller can
-  handle uses `TryFrom`. The history kernel and the query steps keep their
-  own `convert.rs` with only the functions they call, copied unchanged: they
-  have no `FormulaError`, they build as separate modules, and an unused
-  function is a compiler warning, so sharing one file would mean dead code
-  in two of the three crates.
+  handle uses `TryFrom`.
 - **Integer division names its rounding.** Integer `/` is counted in the
   baseline and `%` is denied; Clippy lets a remainder compared with zero
   through (`year % 4 == 0`), where the sign rule cannot matter. Use
-  `div_floor` and `rem_floor` from `convert.rs`, or `div_ceil` from the
+  `div_floor` and `rem_floor` from `number_conversion`, or `div_ceil` from the
   standard library; add a helper there when a new rounding is needed.
   Floating-point division is unaffected.
 - **`else if` ends in `else`.** The last `else` handles or asserts the case

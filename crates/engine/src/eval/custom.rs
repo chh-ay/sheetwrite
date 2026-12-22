@@ -255,7 +255,6 @@ impl CellStore {
 
     /// A call of a defined name's LAMBDA that was left unbound in the
     /// formula, because the name held no formula when the formula was bound.
-    #[cfg(feature = "analysis")]
     fn eval_named_lambda_call(
         &self,
         name: &str,
@@ -273,17 +272,6 @@ impl CellStore {
         call.extend_from_slice(arguments);
         let invocation = super::analysis::lambda::Invocation::Call;
         super::analysis::lambda::evaluate(self, invocation, &call, at, pass)
-    }
-
-    #[cfg(not(feature = "analysis"))]
-    fn eval_named_lambda_call(
-        &self,
-        _name: &str,
-        _arguments: &[Ast],
-        _at: EvalAt,
-        _pass: &mut EvalPass<'_>,
-    ) -> Value {
-        Value::Error(FormulaError::Name)
     }
 }
 
@@ -353,10 +341,9 @@ fn calls_custom(ast: &Ast, names: NameScope<'_>, depth: usize, functions: &[Stri
         | Ast::SheetSpan(_)
         | Ast::InvalidRef
         | Ast::LetName { .. }
-        | Ast::Array { .. } => false,
-        #[cfg(feature = "analysis")]
-        Ast::Parameter { .. } | Ast::RegexPattern(_) => false,
-        #[cfg(feature = "analysis")]
+        | Ast::Array { .. }
+        | Ast::Parameter { .. }
+        | Ast::RegexPattern(_) => false,
         Ast::Lambda(definition) => deeper(&definition.body),
     }
 }

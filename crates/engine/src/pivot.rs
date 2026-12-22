@@ -1,5 +1,4 @@
-//! Incremental cache of one pivot table (the full engine's pivot feature; the
-//! `PIVOTBY` formula does not use it).
+//! Incremental cache of one pivot table; the `PIVOTBY` formula has none.
 //!
 //! For each source row the cache keeps the group it belongs to on the row
 //! axis and on the column axis, and the values it contributed. For every pair
@@ -1360,7 +1359,7 @@ impl Partial {
                 Some((TAG_BOOL, payload))
             }
             CONTRIBUTION_ERROR if aggregation.shows_errors() => {
-                let error = FormulaError::from_slot(payload).unwrap_or(FormulaError::Value);
+                let error = FormulaError::from_stored(payload).unwrap_or(FormulaError::Value);
                 self.count_error(row, error, adding);
                 None
             }

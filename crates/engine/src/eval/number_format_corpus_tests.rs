@@ -186,7 +186,7 @@ fn text_outputs(numbers: &[f64], code: &str) -> Vec<String> {
         .map(
             |&number| match format_basic_text(&Value::Number(number), code) {
                 Ok(text) => text,
-                Err(error) => error.sentinel().to_owned(),
+                Err(error) => error.shown_text().to_owned(),
             },
         )
         .collect()
@@ -314,7 +314,6 @@ fn rounding_and_text_formulas_match_their_digest() {
 
 /// FIXED and DOLLAR round first and then format with a generated code;
 /// BAHTTEXT reads the number at two fixed decimals.
-#[cfg(feature = "analysis")]
 #[test]
 fn full_engine_number_text_formulas_match_their_digest() {
     let templates = [

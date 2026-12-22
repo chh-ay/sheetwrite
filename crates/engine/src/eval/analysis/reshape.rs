@@ -1,6 +1,3 @@
-//! Dynamic array reshaping for the full engine: TOCOL, TOROW, WRAPROWS,
-//! WRAPCOLS, EXPAND, HSTACK, VSTACK, and SORTBY.
-//!
 //! `shape` and `bound` read only argument shapes and literal numbers. The
 //! engine calls them before it recalculates cells, so cell values can be out of
 //! date there. When every size argument is a literal, they give the exact size
@@ -11,6 +8,7 @@ use std::cmp::Ordering;
 
 use super::super::array::{ast_produces_array, Shapes};
 use super::super::calc_reason::CalcReason;
+use super::super::lift::ValueArgs;
 use super::super::matrix::{
     optional_ast, range_from_ast, EvalMatrix, SPILL_MAX_BYTES, SPILL_MAX_CELLS, SPILL_MAX_COLS,
     SPILL_MAX_RECOMPUTE_CELLS, SPILL_MAX_ROWS, UNKNOWN_SIZE_PRECHARGE,
@@ -34,6 +32,19 @@ family_functions! {
     VSTACK,
     WRAPCOLS,
     WRAPROWS,
+}
+
+/// EXPAND's padding is not lifted.
+pub(super) const fn value_args(function: Function) -> ValueArgs {
+    match function {
+        Function::EXPAND
+        | Function::TOCOL
+        | Function::TOROW
+        | Function::WRAPCOLS
+        | Function::WRAPROWS => ValueArgs::at(&[1, 2]),
+        Function::SORTBY => ValueArgs::every_second_from(2),
+        Function::HSTACK | Function::VSTACK => ValueArgs::NONE,
+    }
 }
 
 /// Largest TOCOL and TOROW `ignore` code: 1 skips blanks, 2 skips errors, 3 skips both.

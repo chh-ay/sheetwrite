@@ -462,7 +462,6 @@ mod tests {
     use super::*;
     use crate::tests::support::test_clock;
 
-    #[cfg(feature = "analysis")]
     #[test]
     fn pivot_memory_transfer_rebuilds_from_resent_definition_without_formula_sources() {
         use crate::store::pivot_tests::{PivotPayload, SUM};

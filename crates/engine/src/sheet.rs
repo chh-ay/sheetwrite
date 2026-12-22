@@ -38,7 +38,7 @@ impl SheetData {
     ) -> (FormulaError, u8) {
         let typed = self.cells.source_kind_at(self.cells.index(row, column)) == KIND_ERROR;
         let kind = if typed { KIND_ERROR } else { KIND_STRING };
-        (FormulaError::of_payload(payload), kind)
+        (FormulaError::from_calculated_or_value_error(payload), kind)
     }
 
     pub(crate) fn try_new(n_cols: usize, row_count: usize) -> Result<Self, String> {

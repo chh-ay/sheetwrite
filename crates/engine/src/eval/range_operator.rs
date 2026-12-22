@@ -92,7 +92,6 @@ impl CellStore {
         if let Some(range) = range_from_ast(operand, names) {
             return Ok(range);
         }
-        #[cfg(feature = "analysis")]
         if let Some(range) =
             super::analysis::lambda::parameter_reference(pass.results.call_frame(), operand)
         {
@@ -106,7 +105,6 @@ impl CellStore {
                 Ast::LetSlot { expression, .. } => {
                     self.operand_reference(expression, at.deeper(), pass)
                 }
-                #[cfg(feature = "analysis")]
                 Ast::UnknownFunc(call) if call.name == super::analysis::lambda::CALL => {
                     super::analysis::lambda::call_reference(
                         self,

@@ -1,7 +1,6 @@
 //! What the engine takes from JavaScript. Elsewhere only the exports know it,
 //! through `wasm_bindgen` and the errors they throw.
 
-#[cfg(feature = "host-functions")]
 mod host_functions;
 
 use wasm_bindgen::prelude::*;

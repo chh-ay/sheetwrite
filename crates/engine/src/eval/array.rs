@@ -11,7 +11,6 @@ use std::rc::Rc;
 
 use crate::calc::{Ast, Func};
 use crate::sheet_handle::SheetHandle;
-#[cfg(feature = "analysis")]
 use crate::store::names::NameScope;
 use crate::store::CellStore;
 use crate::types::{FormulaError, FormulaResult, Value};
@@ -195,6 +194,10 @@ fn charge_after_evaluation(error: FormulaError) -> Result<usize, FormulaError> {
 }
 
 impl CellStore {
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "every other node has no bound of its own"
+    )]
     pub(super) fn dynamic_array_bound(
         &self,
         ast: &Ast,
@@ -220,14 +223,12 @@ impl CellStore {
                         .map(|shape| shape.cells),
                 )
             }
-            #[cfg(feature = "analysis")]
             Ast::Parameter { depth, index, .. } => {
                 let frame = pass.results.call_frame();
                 let Extent { rows, columns } =
                     super::analysis::lambda::parameter_shape(frame, *depth, *index)?;
                 Some(EvalMatrix::validate_shape(rows, columns, 1, 0))
             }
-            #[cfg(feature = "analysis")]
             Ast::UnknownFunc(call) if call.name == super::analysis::lambda::CALL => {
                 let arguments = &call.args;
                 ast_produces_array(ast, pass.shapes(self.name_scope(formula_sheet))).then(|| {
@@ -244,11 +245,9 @@ impl CellStore {
                     )
                 })
             }
-            #[cfg(feature = "analysis")]
             Ast::Func(Func::Analysis(id), ..) if !super::analysis::resident(*id) => {
                 Some(Err(FormulaError::Loading))
             }
-            #[cfg(feature = "analysis")]
             Ast::Func(func @ Func::Analysis(id), arguments, _) => {
                 let names = self.name_scope(formula_sheet);
                 if super::lift::lifts(*func, arguments, pass.shapes(names)) {
@@ -434,6 +433,10 @@ impl CellStore {
     /// The one array dispatch, built once per result form so that a caller
     /// that wants a matrix gets a computed one as it is, and a row step's
     /// argument keeps the rows of its base.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "every other node is no array expression"
+    )]
     pub(super) fn eval_array<T: ArrayResult>(
         &self,
         ast: &Ast,
@@ -441,7 +444,6 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Option<Result<T, FormulaError>> {
-        #[cfg(feature = "analysis")]
         if super::analysis::stack_low(pass) {
             return Some(Err(FormulaError::Num));
         }
@@ -465,7 +467,6 @@ impl CellStore {
             Ast::InvalidRef => Err(FormulaError::Ref),
             // An array argument shares its values with the call frame, so a
             // row step over it copies none.
-            #[cfg(feature = "analysis")]
             Ast::Parameter { depth, index, .. } => {
                 let frame = pass.results.call_frame();
                 if let Some(super::analysis::lambda::Slot::Array {
@@ -481,7 +482,6 @@ impl CellStore {
                     frame, *depth, *index,
                 )?)
             }
-            #[cfg(feature = "analysis")]
             Ast::UnknownFunc(call) if call.name == super::analysis::lambda::CALL => {
                 let arguments = &call.args;
                 if !ast_produces_array(ast, pass.shapes(self.name_scope(sheet))) {
@@ -495,11 +495,9 @@ impl CellStore {
                     pass,
                 )
             }
-            #[cfg(feature = "analysis")]
             Ast::Func(Func::Analysis(id), ..) if !super::analysis::resident(*id) => {
                 Err(FormulaError::Loading)
             }
-            #[cfg(feature = "analysis")]
             // An array in a value argument lifts even a function that returns
             // an array of its own (TEXTSPLIT, MUNIT, MAKEARRAY): each element
             // keeps the top-left value of its own result, as SEQUENCE does.
@@ -590,7 +588,6 @@ impl CellStore {
             }
             // Rarely used dynamic-array built-ins live in the array family;
             // see `families.json`.
-            #[cfg(feature = "analysis")]
             Ast::Func(
                 Func::ChooseCols | Func::ChooseRows | Func::Transpose | Func::TrimRange,
                 ..,
@@ -616,7 +613,7 @@ impl CellStore {
                 self.eval_trim_range(arguments, sheet, pass, depth + 1)
             }
             // An array argument lifts SEQUENCE like any function that takes
-            // values; see `lift::value_args`.
+            // values; see `eval/lift.rs`.
             Ast::Func(Func::Sequence, arguments, _)
                 if !super::lift::lifts(
                     Func::Sequence,
@@ -697,9 +694,11 @@ impl CellStore {
         }
     }
 
-    /// The shape of an array expression before it is evaluated. `pass` is the
-    /// pass that asks: a LET name reads its binding from the pass's LET frame,
-    /// and the full engine's shape hooks share its compiled regex programs.
+    /// The shape before evaluation. A LET name reads its binding from `pass`.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "every other node takes its shape from the rules below"
+    )]
     pub(super) fn matrix_shape(
         &self,
         ast: &Ast,
@@ -735,7 +734,6 @@ impl CellStore {
                 );
             }
             Ast::InvalidRef => return Err(FormulaError::Ref),
-            #[cfg(feature = "analysis")]
             Ast::Parameter { depth, index, .. } => {
                 let frame = pass.results.call_frame();
                 if let Some(Extent { rows, columns }) =
@@ -744,7 +742,6 @@ impl CellStore {
                     return ArrayShape::of(rows, columns);
                 }
             }
-            #[cfg(feature = "analysis")]
             Ast::UnknownFunc(call) if call.name == super::analysis::lambda::CALL => {
                 let arguments = &call.args;
 
@@ -756,11 +753,9 @@ impl CellStore {
                     pass,
                 );
             }
-            #[cfg(feature = "analysis")]
             Ast::Func(Func::Analysis(id), ..) if !super::analysis::resident(*id) => {
                 return Err(FormulaError::Loading);
             }
-            #[cfg(feature = "analysis")]
             Ast::Func(func @ Func::Analysis(id), arguments, _) => {
                 let shapes = pass.shapes(self.name_scope(formula_sheet));
                 if super::lift::lifts(*func, arguments, shapes) {
@@ -926,11 +921,10 @@ impl CellStore {
             | Ast::Percent(..)
             | Ast::LetSlot { .. }
             | Ast::LetName { .. }
-            | Ast::Array { .. } => {
-                range_from_ast(ast, self.name_scope(formula_sheet)).ok_or(FormulaError::Value)?
-            }
-            #[cfg(feature = "analysis")]
-            Ast::Parameter { .. } | Ast::Lambda(_) | Ast::RegexPattern(_) => {
+            | Ast::Array { .. }
+            | Ast::Parameter { .. }
+            | Ast::Lambda(_)
+            | Ast::RegexPattern(_) => {
                 range_from_ast(ast, self.name_scope(formula_sheet)).ok_or(FormulaError::Value)?
             }
         };
@@ -1553,7 +1547,6 @@ pub(super) fn dynamic_recompute_within_limit(total: usize, next: usize) -> Optio
 /// A LAMBDA body or array helper argument that calls OFFSET or INDIRECT has
 /// no shape before evaluation, so a shape query reports `#VALUE!`. Such a
 /// formula is charged like a bare runtime reference: [`UNKNOWN_SIZE_PRECHARGE`].
-#[cfg(feature = "analysis")]
 fn runtime_reference_bound(
     ast: &Ast,
     bound: Result<usize, FormulaError>,

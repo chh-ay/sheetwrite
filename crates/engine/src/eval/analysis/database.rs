@@ -9,6 +9,7 @@ use crate::store::CellStore;
 use crate::types::{cell_key, CellRange, FormulaError, Value};
 
 use super::super::criteria::Criterion;
+use super::super::lift::ValueArgs;
 use super::super::matrix::{range_from_ast, EvalMatrix};
 use super::super::place::FormulaOriginGuard;
 use super::super::value::{compare_text_case_insensitive, plain_number};
@@ -29,6 +30,8 @@ family_functions! {
     DVAR,
     DVARP,
 }
+
+pub(super) const VALUE_ARGS: ValueArgs = ValueArgs::at(&[1]).refusing_ranges();
 
 const ARGUMENT_COUNT: usize = 3;
 type CriteriaRows<'a> = Vec<Vec<Condition<'a>>>;
@@ -134,7 +137,7 @@ impl RecordFrame {
     /// Places every reference of `node` and its children; whether any moved.
     #[expect(
         clippy::wildcard_enum_match_arm,
-        reason = "Ast has variants that exist only with the analysis feature; every other node is placed through its children"
+        reason = "every other node is placed through its children"
     )]
     fn place(self, node: &mut Ast) -> bool {
         let placed = match node {

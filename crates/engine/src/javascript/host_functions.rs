@@ -101,7 +101,7 @@ impl FlatArguments {
             }
             // Errors propagate before the call, so no argument holds one.
             Value::Error(error) => {
-                self.push_text(error.sentinel());
+                self.push_text(error.shown_text());
                 (KIND_TEXT, 0.0)
             }
         };
@@ -136,7 +136,7 @@ fn value_from_tagged(result: Option<String>) -> Value {
         ("e", code) => Value::Error(
             HOST_ERRORS
                 .into_iter()
-                .find(|error| error.sentinel() == code)
+                .find(|error| error.shown_text() == code)
                 .unwrap_or(FormulaError::Value),
         ),
         _ => Value::Error(FormulaError::Value),

@@ -161,7 +161,7 @@ impl FormulaPreview {
             Value::Error(error) => (
                 FormulaPreviewKind::Error,
                 0.0,
-                Some(error.sentinel().to_owned()),
+                Some(error.shown_text().to_owned()),
             ),
         };
         Self {
@@ -219,7 +219,7 @@ impl CellStore {
         let preview = self.preview_formula(SheetHandle::from_raw(sheet), row, column, source);
         let reason = super::calc_reason::take_calc_reason();
         let shows_calc = preview.kind == FormulaPreviewKind::Error
-            && preview.text.as_deref() == Some(FormulaError::Calc.sentinel());
+            && preview.text.as_deref() == Some(FormulaError::Calc.shown_text());
         if !shows_calc {
             return 0;
         }
@@ -449,18 +449,7 @@ impl SafetyWalk<'_> {
 
     /// A host function is refused. A call the formula left unbound can be a
     /// defined name's LAMBDA, whose formula is walked once.
-    #[cfg_attr(
-        not(feature = "host-functions"),
-        expect(
-            unused_variables,
-            clippy::unused_self,
-            clippy::needless_pass_by_ref_mut,
-            clippy::missing_const_for_fn,
-            reason = "the default engine has no host functions or LAMBDA"
-        )
-    )]
     fn unknown_call_refused(&mut self, name: &str, depth: usize) -> bool {
-        #[cfg(feature = "host-functions")]
         if self
             .store
             .custom_functions
@@ -470,7 +459,6 @@ impl SafetyWalk<'_> {
             return self.refuse(FormulaPreviewStatus::UnsafeFunction);
         }
 
-        #[cfg(feature = "analysis")]
         if let Some(id) = self.store.bindings.names.formula_id(name, self.sheet) {
             // Only walked for what it calls, so its shape is not marked.
             return self.visit(&Ast::DefinedName(id, false), depth + 1);

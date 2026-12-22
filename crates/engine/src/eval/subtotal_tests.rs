@@ -64,7 +64,7 @@ fn nested_subtotals_and_errors_in_hidden_rows_are_skipped() {
 
     assert_eq!(
         results(&store, sheet, 3),
-        ["30", "30", FormulaError::DivZero.sentinel()]
+        ["30", "30", FormulaError::DivZero.shown_text()]
     );
 }
 
@@ -109,7 +109,6 @@ fn hidden_rows_move_with_inserted_and_deleted_rows() {
 
 /// AGGREGATE's odd options skip rows hidden by hand or by a filter; option 4
 /// and option 6 do not.
-#[cfg(feature = "analysis")]
 #[test]
 fn aggregate_odd_options_skip_rows_hidden_by_hand_or_by_a_filter() {
     let formulas = [
@@ -136,7 +135,6 @@ fn aggregate_odd_options_skip_rows_hidden_by_hand_or_by_a_filter() {
 
 /// Excel passes a range to a LAMBDA as a reference, so SUBTOTAL and
 /// AGGREGATE of the parameter skip the rows a filter hides, named or not.
-#[cfg(feature = "analysis")]
 #[test]
 fn a_lambda_reads_a_range_parameter_without_its_hidden_rows() {
     let formulas = [
