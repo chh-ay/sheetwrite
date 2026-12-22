@@ -39,6 +39,7 @@ choice! {
         Protected = "protected",
         PivotOutput = "pivot-output",
         SplitsSpill = "splits-spill",
+        PartOfArray = "part-of-array",
         NotLoaded = "not-loaded",
         NoRoom = "no-room",
         NoChange = "no-change",
@@ -71,6 +72,7 @@ impl ProblemCode {
             | Self::Protected
             | Self::PivotOutput
             | Self::SplitsSpill
+            | Self::PartOfArray
             | Self::NotLoaded
             | Self::NoRoom => ProblemSeverity::Error,
             Self::CircularReference | Self::SavedResultDiffers => ProblemSeverity::Warning,
@@ -116,6 +118,7 @@ impl ProblemCode {
             Self::Protected => "Write to other cells.",
             Self::PivotOutput => "Change the pivot table, or write beside it.",
             Self::SplitsSpill => "Clear the cell that holds the formula.",
+            Self::PartOfArray => "Change all cells of the array together.",
             Self::NotLoaded => "Load the cells, then make the edit again.",
             Self::NoRoom => "Save the changes, or edit fewer cells.",
             Self::NoChange => "Nothing needs to be done.",

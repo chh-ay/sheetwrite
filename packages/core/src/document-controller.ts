@@ -1155,9 +1155,7 @@ export class DocumentController {
         to: { sheet: from.sheet, ...from.start },
         ...(move.shift ? { shift: true as const } : {}),
       },
-      ...(move.shift
-        ? movedCellBounds(patch).flatMap((block) => cells.range(block))
-        : [...cells.outside(to, from), ...cells.range(from)]),
+      ...cells.moved(patch),
       ...(sheet?.notes ?? [])
         .filter((note) => meets_target({ sheet: to.sheet, start: note.addr, end: note.addr }))
         .map((note): DocumentOp => ({

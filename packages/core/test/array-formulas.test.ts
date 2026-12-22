@@ -33,15 +33,15 @@ function set(name: string, value: CellValue | number): DocumentOp {
 const EMPTY: CellValue = { kind: "literal", value: null };
 
 /** An array formula entered with Ctrl+Shift+Enter over `rows` rows of one column. */
-function enterArray(name: string, src: string, rows: number): DocumentOp {
+function enter_array(name: string, src: string, rows: number): DocumentOp {
   const { row, col } = cell(name);
   return {
     op: "setRange",
     range: { sheet: "s1", start: { row, col }, end: { row: row + rows - 1, col } },
-    cells: Array.from({ length: rows }, (_, rowOffset) => ({
-      rowOffset,
+    cells: Array.from({ length: rows }, (_, row_offset) => ({
+      rowOffset: row_offset,
       colOffset: 0,
-      value: rowOffset === 0 ? { kind: "formula", src, array: { rows, cols: 1 } } : EMPTY,
+      value: row_offset === 0 ? { kind: "formula", src, array: { rows, cols: 1 } } : EMPTY,
     })),
   };
 }
@@ -60,7 +60,7 @@ function table(from: string, to: string): DocumentOp {
 }
 
 /** Rows 1 to 4 in reverse, as a descending sort does. */
-function reverseRows(from: string, to: string): DocumentOp {
+function reverse_rows(from: string, to: string): DocumentOp {
   const order = Uint32Array.of(3, 2, 1, 0);
   const bytes = String.fromCharCode(...new Uint8Array(order.buffer));
   return {
@@ -104,7 +104,7 @@ function setup() {
   const filled = store.applyTransaction({
     patches: [
       ...[1, 2, 3, 4].map((value) => set(`A${value}`, value)),
-      enterArray("D1", "=A1:A4*2", 4),
+      enter_array("D1", "=A1:A4*2", 4),
       set("F1", { kind: "formula", src: "=TRANSPOSE($A$1:$A$4)", array: { rows: 1, cols: 1 } }),
     ],
   });
@@ -151,8 +151,8 @@ describe("an edit of an array formula entered with Ctrl+Shift+Enter", () => {
       "copying over its middle",
       { op: "setBlock", range: range("D2"), block: { rowCount: 1, colCount: 1, values: [1] } },
     ],
-    ["sorting through it", reverseRows("A1", "D4")],
-    ["a smaller array inside it", enterArray("D1", "=A1:A2", 2)],
+    ["sorting through it", reverse_rows("A1", "D4")],
+    ["a smaller array inside it", enter_array("D1", "=A1:A2", 2)],
     ["a table over it", table("D1", "D4"), IN_TABLE],
   ];
 
@@ -244,10 +244,10 @@ describe("an edit of an array formula entered with Ctrl+Shift+Enter", () => {
       "D",
       [2, 4, 6, 8, null, null],
     ],
-    ["a larger array over it", [enterArray("D1", "=A1:A5", 5)], "D", [1, 2, 3, 4, 0, null]],
+    ["a larger array over it", [enter_array("D1", "=A1:A5", 5)], "D", [1, 2, 3, 4, 0, null]],
     [
       "sorting an array in one cell",
-      [reverseRows("F1", "F4")],
+      [reverse_rows("F1", "F4")],
       "F",
       [null, null, null, 1, null, null],
     ],
@@ -296,12 +296,12 @@ describe("entering an array formula", () => {
     const { store } = setup();
     store.applyTransaction({ patches: [table("G1", "G4")] });
 
-    expect(store.applyTransaction({ patches: [enterArray("G2", "=A1:A2", 2)] })).toMatchObject({
+    expect(store.applyTransaction({ patches: [enter_array("G2", "=A1:A2", 2)] })).toMatchObject({
       status: "rejected",
       issues: [{ message: IN_TABLE }],
     });
 
-    expect(store.applyTransaction({ patches: [enterArray("G2", "=A3:A4", 1)] }).status).toBe(
+    expect(store.applyTransaction({ patches: [enter_array("G2", "=A3:A4", 1)] }).status).toBe(
       "applied",
     );
     expect(column(store, "G")).toEqual([null, 3, null, null, null, null]);

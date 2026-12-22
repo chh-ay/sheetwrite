@@ -1,6 +1,5 @@
-import { shiftA1Refs } from "./a1.js";
 import { EXCEL_COLUMNS, EXCEL_ROWS } from "./defined-name.js";
-import { formulaValue, packedCellValue, packedSources } from "./packed-cell.js";
+import { packedCellValue, packedSources } from "./packed-cell.js";
 import type { ArraySize, CellValue } from "./types/cell.js";
 import type { Range, SheetId } from "./types/coordinates.js";
 import type { DocumentOp } from "./types/document.js";
@@ -57,7 +56,7 @@ export class SheetArrays {
     if (this.isEmpty) return undefined;
 
     const index = this.starts.get(position(row, col));
-    return index === undefined ? undefined : size_of(asCorners(this.corners, index));
+    return index === undefined ? undefined : sizeOf(asCorners(this.corners, index));
   }
 
   /** The areas of the arrays that reach into `area`. */
@@ -88,81 +87,8 @@ function position(row: number, col: number): number {
   return row * EXCEL_COLUMNS + col;
 }
 
-function size_of([top, left, bottom, right]: Corners): ArraySize {
+export function sizeOf([top, left, bottom, right]: Corners): ArraySize {
   return { rows: bottom - top + 1, cols: right - left + 1 };
-}
-
-/** One copied cell of an array formula, by its place among the copied rows and columns. */
-export interface CopiedArrayCell {
-  readonly row: number;
-  readonly col: number;
-  readonly value: CellValue;
-}
-
-/**
- * What copying gives for the cells of array formulas, as in Excel: an array that is copied whole
- * stays one, and any other copied cell becomes an array of its own, with the references moved by
- * its distance from the array's first cell. `rows` are the copied data rows from `cols.first` on;
- * `source` reads a formula.
- */
-export function copiedArrays(
-  arrays: SheetArrays,
-  rows: readonly number[],
-  cols: { readonly first: number; readonly last: number },
-  source: (row: number, col: number) => string | null,
-): CopiedArrayCell[] {
-  const places = new Map(rows.map((row, index) => [row, index]));
-  const [first_row, last_row] = bounds_of(rows);
-  const area: Corners = [first_row, cols.first, last_row, cols.last];
-  const copied: CopiedArrayCell[] = [];
-
-  for (const array of arrays.within(area)) {
-    const [top, left, bottom, right] = array;
-    const src = source(top, left);
-    if (src === null) continue;
-
-    const size = size_of(array);
-    const first = places.get(top);
-    const whole =
-      first !== undefined &&
-      left >= cols.first &&
-      right <= cols.last &&
-      Array.from({ length: size.rows }, (_, offset) => rows[first + offset]).every(
-        (row, offset) => row === top + offset,
-      );
-
-    if (whole) {
-      copied.push({ row: first, col: left - cols.first, value: formulaValue(src, size) });
-      continue;
-    }
-
-    for (let row = Math.max(top, first_row); row <= Math.min(bottom, last_row); row++) {
-      const place = places.get(row);
-      if (place === undefined) continue;
-
-      for (let col = Math.max(left, cols.first); col <= Math.min(right, cols.last); col++) {
-        copied.push({
-          row: place,
-          col: col - cols.first,
-          value: formulaValue(shiftA1Refs(src, row - top, col - left), { rows: 1, cols: 1 }),
-        });
-      }
-    }
-  }
-
-  return copied;
-}
-
-/** The lowest and the highest of `rows`. */
-function bounds_of(rows: readonly number[]): [first: number, last: number] {
-  let first = Number.POSITIVE_INFINITY;
-  let last = Number.NEGATIVE_INFINITY;
-  for (const row of rows) {
-    first = Math.min(first, row);
-    last = Math.max(last, row);
-  }
-
-  return [first, last];
 }
 
 /** Whether `patch` writes an array formula. */
@@ -202,10 +128,8 @@ export function arrayEdits(operations: readonly DocumentOp[]): ArrayEdit[] {
   if (!first) return [];
 
   if (first.op === "set") {
-    const corners = operations.flatMap((patch) =>
-      patch.op === "set" ? cornersOf({ start: patch.addr, end: patch.addr }) : [],
-    );
-    return [{ sheet: first.addr.sheet, corners }];
+    const cells = operations.flatMap((patch) => (patch.op === "set" ? [patch.addr] : []));
+    return [{ sheet: first.addr.sheet, corners: joined(cells) }];
   }
 
   return edits_of(first);
@@ -217,11 +141,11 @@ function edits_of(patch: DocumentOp): ArrayEdit[] {
       const { sheet, start, end } = patch.range;
       const top = Math.min(start.row, end.row);
       const left = Math.min(start.col, end.col);
-      const corners = patch.cells.flatMap(({ rowOffset, colOffset }) => {
-        const cell = { row: top + rowOffset, col: left + colOffset };
-        return cornersOf({ start: cell, end: cell });
-      });
-      return [{ sheet, corners }];
+      const cells = patch.cells.map((cell) => ({
+        row: top + cell.rowOffset,
+        col: left + cell.colOffset,
+      }));
+      return [{ sheet, corners: joined(cells) }];
     }
 
     case "setBlock":
@@ -317,6 +241,39 @@ export function cornersOf({ start, end }: Pick<Range, "start" | "end">): Corners
 }
 
 /**
+ * The corners of areas that hold exactly `cells`. Cells that follow each other row by row or down
+ * a column join into one area, so a pasted block is one and not an area per cell.
+ */
+function joined(cells: readonly { readonly row: number; readonly col: number }[]): number[] {
+  const areas: [top: number, left: number, bottom: number, right: number][] = [];
+
+  /** Adds the last area to the one before it when it continues that one downwards. */
+  const join_rows = (): void => {
+    const last = areas.at(-1);
+    const above = areas.at(-2);
+    if (!last || !above || last[1] !== above[1] || last[3] !== above[3]) return;
+    if (last[0] !== above[2] + 1) return;
+
+    above[2] = last[2];
+    areas.pop();
+  };
+
+  for (const { row, col } of cells) {
+    const last = areas.at(-1);
+    if (last && last[0] === row && last[2] === row && last[3] + 1 === col) {
+      last[3] = col;
+      continue;
+    }
+
+    join_rows();
+    areas.push([row, col, row, col]);
+  }
+  join_rows();
+
+  return areas.flat();
+}
+
+/**
  * `count` whole rows from `first` on. Without a count, all rows below: an insertion at `first` cuts
  * an array exactly when only a part of it lies there.
  */
@@ -366,8 +323,8 @@ function written_cells(operations: readonly DocumentOp[]): Map<string, CellValue
       cells.set(cell_key(patch.addr.row, patch.addr.col), patch.value);
     } else if (patch.op === "setRange") {
       const [top, left] = cornersOf(patch.range);
-      for (const { rowOffset, colOffset, value } of patch.cells) {
-        cells.set(cell_key(top + rowOffset, left + colOffset), value);
+      for (const cell of patch.cells) {
+        cells.set(cell_key(top + cell.rowOffset, left + cell.colOffset), cell.value);
       }
     } else if (patch.op === "setBlock") {
       const [top, left] = cornersOf(patch.range);

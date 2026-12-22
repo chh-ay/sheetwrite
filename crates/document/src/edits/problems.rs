@@ -80,6 +80,11 @@ pub(super) fn fixed_problem(cells: CalculatedCells, sheet: &EditedSheet) -> Prob
             let message = format!("One formula fills all of {reference}.");
             Problem::new(ProblemCode::SplitsSpill, message).at(reference)
         }
+        CalculatedCells::Array { area } => {
+            let reference = A1Reference::new(Some(&sheet.name), area);
+            let message = "You can't change part of an array.".to_owned();
+            Problem::new(ProblemCode::PartOfArray, message).at(reference)
+        }
     }
 }
 

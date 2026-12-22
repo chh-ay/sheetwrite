@@ -39,6 +39,11 @@ pub enum CalculatedCells {
     Spill {
         area: Area,
     },
+    /// An array formula entered with Ctrl+Shift+Enter that the edit would
+    /// change only in part; see `sheetwrite_base::partly_edited_array`.
+    Array {
+        area: Area,
+    },
 }
 
 /// What the store can't take in.

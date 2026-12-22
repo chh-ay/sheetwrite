@@ -3,7 +3,7 @@
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
-use sheetwrite_base::{Area, CellPos, Col, Row};
+use sheetwrite_base::{partly_edited_array, Area, CellPos, Col, Row};
 
 use super::super::{cells_of, offset_in};
 use crate::cell_block::{BlockCell, BlockSize, CellBlock};
@@ -36,6 +36,7 @@ pub(super) struct Model {
     pub(super) protected: Vec<ProtectedRange>,
     pub(super) pivot: Option<Area>,
     pub(super) spill: Option<Area>,
+    pub(super) array: Option<Area>,
     pub(super) unsaved_cells_max: usize,
     pub(super) has_memory: bool,
 }
@@ -50,6 +51,7 @@ impl Default for Model {
             protected: Vec::new(),
             pivot: None,
             spill: None,
+            array: None,
             unsaved_cells_max: 1_000,
             has_memory: true,
         }
@@ -177,6 +179,10 @@ impl EditedWorkbook for Model {
         if let Some(pivot) = self.pivot.filter(is_hit) {
             let id = ObjectId::new("p1").unwrap();
             return Some(CalculatedCells::Pivot { id, area: pivot });
+        }
+
+        if let Some(area) = partly_edited_array(self.array, areas) {
+            return Some(CalculatedCells::Array { area });
         }
 
         let has_formula = |spill: &Area| areas.iter().any(|area| area.contains(spill.first()));

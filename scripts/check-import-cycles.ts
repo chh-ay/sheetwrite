@@ -51,6 +51,7 @@ const STORE_EDGES: Readonly<Record<string, readonly string[]>> = {
   "snapshot-codec.ts": [
     "../dashboard.ts",
     "../document-protocol.ts",
+    "../packed-cell.ts",
     "../plain-data.ts",
     "../reference.ts",
     // Which snapshots were validated already, so a load does not validate them again.
@@ -89,6 +90,8 @@ const STORE_EDGES: Readonly<Record<string, readonly string[]>> = {
   ],
   "wire-tags.ts": [],
   "window-reader.ts": [
+    // The areas of array formulas, which a saved cell keeps.
+    "../array-formulas.ts",
     // Reads a persisted typed error's code back from its engine slot.
     "../cell-error.ts",
     "../conditional-format.ts",
@@ -296,6 +299,7 @@ export const PUBLIC_TYPE_DOMAINS: Readonly<Record<string, PublicTypeDomain>> = {
     source: "packages/core/src/types/cell.ts",
     dependencies: ["coordinates"],
     exports: [
+      "ArraySize",
       "CellAlign",
       "CellBorder",
       "CellBorders",

@@ -313,6 +313,14 @@ describe("ClipboardController", () => {
       { "0:2": ["=B1:B4*2", 1] },
       [4, null, null, null, null],
     ],
+    [
+      "two of its cells",
+      [1, 1, 2, 1],
+      [1, 2],
+      { "1:2": ["=B2:B5*2", 2] },
+      [null, 8, 12, null, null],
+    ],
+    ["all of it with cells around", [0, 0, 4, 1], [0, 1], { "0:2": ["=B1:B4*2", 4] }, null],
     ["all of it", [0, 1, 3, 1], [1, 2], { "1:2": ["=B2:B5*2", 4] }, [null, 8, 12, 16, 0]],
   ] as const)(
     "copies an array formula entered with Ctrl+Shift+Enter: %s",
@@ -335,13 +343,13 @@ describe("ClipboardController", () => {
       await h.copy(r0, c0, r1, c1);
       expect(await h.paste(row, col)).toBe("done");
 
-      expect([0, 1, 2, 3, 4].map((at) => h.value(at, 2))).toEqual([...shown]);
+      if (shown) expect([0, 1, 2, 3, 4].map((at) => h.value(at, 2))).toEqual([...shown]);
       const written = h.store
         .exportSnapshot()
         .sheets[0]!.cells.flatMap((block) => block.cells)
-        .flatMap(({ rowOffset, colOffset, value }) =>
-          colOffset === 2 && value.kind === "formula"
-            ? [[`${rowOffset}:${colOffset}`, [value.src, value.array?.rows]]]
+        .flatMap(({ value, ...at }) =>
+          at.colOffset === 2 && value.kind === "formula"
+            ? [[`${at.rowOffset}:${at.colOffset}`, [value.src, value.array?.rows]]]
             : [],
         );
       expect(Object.fromEntries(written)).toEqual(arrays);

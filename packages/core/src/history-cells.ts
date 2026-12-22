@@ -2,9 +2,11 @@
 // so an inverse over one is `incomplete` and undo history never takes it.
 
 import type { HistoryPart } from "./history.js";
+import { movedCellBounds } from "./operation-facts.js";
 import { packedCellValue, packedSources } from "./packed-cell.js";
 import type { CapturedCell, StoreDataEngine } from "./store/data-engine.js";
 import { storeEngine } from "./store/engine-registry.js";
+import { cellBlockMove, type MoveCellsOperation } from "./store/move-cells.js";
 import { normalizedRange } from "./store/ranges.js";
 import type { CellValue } from "./types/cell.js";
 import type { CellAddress, Range, SheetId } from "./types/coordinates.js";
@@ -102,11 +104,19 @@ export class HistoryCells {
     ];
   }
 
+  /** What the move `patch` changes; moving the cells back restores the rest. */
+  moved(patch: MoveCellsOperation): InversePart[] {
+    const { from, to, shift } = cellBlockMove(patch);
+    if (shift) return movedCellBounds(patch).flatMap((block) => this.range(block));
+
+    return [...this.outside(to, from), ...this.range(from)];
+  }
+
   /**
    * The cells of `range` outside `cut`. Where they are no rectangle, they come as one run of cells:
    * two blocks could each hold a part of one array formula.
    */
-  outside(range: Range, cut: Range): InversePart[] {
+  private outside(range: Range, cut: Range): InversePart[] {
     const pieces = subtractRanges(range, [cut]);
     return pieces.length > 1
       ? this.cells(range.sheet, pieces.flatMap(addresses_of))

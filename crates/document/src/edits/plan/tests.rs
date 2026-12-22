@@ -177,6 +177,17 @@ fn refuses_to_change_calculated_cells_and_to_clear_unknown_ones() {
         "Data!C3:C5",
     );
 
+    let with_array = Model {
+        array: Some(area((2, 2), (4, 2))),
+        ..Model::default()
+    };
+    assert_refused(
+        &with_array,
+        &write("Data!C4", "1"),
+        ProblemCode::PartOfArray,
+        "Data!C3:C5",
+    );
+
     let loading = Model {
         not_loaded: BTreeSet::from([("s1".to_owned(), 1, 1)]),
         ..Model::default()

@@ -150,6 +150,7 @@ fn expected(model: &Model, edits: &[RandomEdit]) -> Expected {
         let sheet_id = SheetId::new(edit.sheet_id).unwrap();
         let mut holds_all = true;
         let mut is_first_on_cells = true;
+        let mut array_cells = 0;
 
         for at in edit.cells() {
             let place = place(&sheet_id, at);
@@ -161,6 +162,7 @@ fn expected(model: &Model, edits: &[RandomEdit]) -> Expected {
                 continue;
             }
 
+            array_cells += usize::from(model.array.is_some_and(|array| array.contains(at)));
             let is_in_pivot = model.pivot.is_some_and(|pivot| pivot.contains(at));
             let Ok(content) = edit.content_at(at) else {
                 expected.has_fault = true;
@@ -176,6 +178,13 @@ fn expected(model: &Model, edits: &[RandomEdit]) -> Expected {
                 None => expected.cells.remove(&place),
             };
         }
+
+        // All cells of the array change, or none.
+        let is_cut = array_cells > 0
+            && model
+                .array
+                .is_some_and(|all| array_cells < cells_of(all).count());
+        expected.has_fault |= edit.sheet_id == "s1" && is_cut;
 
         match (holds_all, is_first_on_cells) {
             (false, _) => expected.with_change.insert(index),
@@ -205,6 +214,12 @@ fn random_model(random: &mut Random) -> Model {
     model.pivot = match random.below(8) {
         0 => Some(area((4, 4), (5, 5))),
         1 => Some(area((1, 1), (1, 3))),
+        _ => None,
+    };
+    model.array = match random.below(4) {
+        0 => Some(area((0, 0), (1, 0))),
+        1 => Some(area((3, 1), (4, 2))),
+        2 => Some(area((5, 3), (5, 3))),
         _ => None,
     };
 

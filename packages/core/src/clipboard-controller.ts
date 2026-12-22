@@ -4,10 +4,7 @@
 // a paste moves it or something ends it. `GridImpl` creates it; replacing the
 // document cancels the pending cut.
 
-import { shiftA1Refs } from "./a1.js";
-import { type CopiedArrayCell, copiedArrays, isArraySize } from "./array-formulas.js";
 import { addBlankRows } from "./blank-lines.js";
-import { cellErrorCode } from "./cell-error.js";
 import { parseCellEntry } from "./cell-input.js";
 import { isCellFontFamily, isCellVerticalAlign, sanitizeCellStyle } from "./cell-style-fields.js";
 import { commitRefusalReason, copyRefusalReason } from "./clipboard-refusals.js";
@@ -18,7 +15,9 @@ import {
   PasteTooLargeError,
   rowsToTsv,
 } from "./clipboard-text.js";
+import { parseClipboardValue, shiftValue } from "./clipboard-value.js";
 import type { ClipboardCell, ClipboardSnapshot } from "./clipboard.js";
+import { copiedArrays } from "./copied-arrays.js";
 import {
   cloneCellHyperlink,
   createHyperlinkId,
@@ -27,7 +26,6 @@ import {
 } from "./hyperlink.js";
 import { markOwnedArray } from "./json-bytes.js";
 import { editedCells, isAxisEdit } from "./operation-facts.js";
-import { formulaValue } from "./packed-cell.js";
 import {
   conditionalFormatPastePatches,
   copyConditionalFormats,
@@ -511,7 +509,7 @@ function parse_clipboard_json(text: string): TrustedClipboard | null {
           return null;
         }
 
-        const cell_value = parse_clipboard_value(cell.value);
+        const cell_value = parseClipboardValue(cell.value);
         if (!cell_value) return null;
         row.push({
           value: cell_value,
@@ -544,41 +542,6 @@ function parse_clipboard_json(text: string): TrustedClipboard | null {
     if (error instanceof PasteTooLargeError) throw error;
     return null;
   }
-}
-
-function parse_clipboard_value(value: unknown): CellValue | null {
-  if (!value || typeof value !== "object") return null;
-  const candidate = value as {
-    kind?: unknown;
-    value?: unknown;
-    error?: unknown;
-    src?: unknown;
-    array?: unknown;
-    target?: { sheet?: unknown; row?: unknown; col?: unknown };
-  };
-
-  if (candidate.kind === "literal") {
-    const literal = candidate.value;
-    return literal === null ||
-      typeof literal === "string" ||
-      (typeof literal === "number" && Number.isFinite(literal)) ||
-      typeof literal === "boolean"
-      ? { kind: "literal", value: literal }
-      : null;
-  }
-
-  if (candidate.kind === "error") {
-    const error = typeof candidate.error === "string" ? cellErrorCode(candidate.error) : null;
-    return error === candidate.error && error !== null ? { kind: "error", error } : null;
-  }
-
-  if (candidate.kind === "formula") {
-    return typeof candidate.src === "string" && candidate.src.startsWith("=")
-      ? formulaValue(candidate.src, isArraySize(candidate.array) ? candidate.array : undefined)
-      : null;
-  }
-
-  return null;
 }
 
 function create_clipboard_token(): string {
@@ -747,14 +710,6 @@ function value_of_copy(cell: {
   return cell.value.kind === "error"
     ? cell.value
     : { kind: "literal", value: cell.resolved ?? null };
-}
-
-/** Re-anchor a copied value's relative A1 refs by (d_row, d_col); literals pass through. */
-function shift_value(value: CellValue, d_row: number, d_col: number): CellValue {
-  if (value.kind === "formula") {
-    return { ...value, src: shiftA1Refs(value.src, d_row, d_col) };
-  }
-  return value;
 }
 
 /** Whether `patch` moves or removes cells of `sheet`, so a cut there no longer names its cells. */
@@ -1418,7 +1373,7 @@ export class ClipboardController {
         if (values_only) return { value: value_of_copy(cell) };
         // Each repeated copy of a copied block shifts by its own offset, as in Excel.
         return {
-          value: shift_value(cell.value, delta_row + repeat.row, delta_col + repeat.col),
+          value: shiftValue(cell.value, delta_row + repeat.row, delta_col + repeat.col),
           style: cell.style,
         };
       },
@@ -2124,22 +2079,6 @@ export class ClipboardController {
     };
   }
 
-  /** The copied cells of array formulas; see `copiedArrays`. */
-  private copied_arrays(
-    sheet: SheetId,
-    rows: readonly number[],
-    first: number,
-    last: number,
-  ): CopiedArrayCell[] {
-    const { store } = this.deps;
-    const arrays = storeEngine(store)?.arraysOf(sheet);
-    if (!arrays || arrays.isEmpty) return [];
-
-    return copiedArrays(arrays, rows, { first, last }, (row, col) =>
-      store.getFormula({ sheet, row, col }),
-    );
-  }
-
   /**
    * The active cell on a row the view hides, copied or cut alone, as Excel's
    * Copy and Cut take the active cell that Go To left on a hidden row. A cut
@@ -2158,7 +2097,8 @@ export class ClipboardController {
 
     const cell = store.getCell(addr);
     const formula = store.getFormula(addr);
-    const [array_cell] = this.copied_arrays(addr.sheet, [addr.row], addr.col, addr.col);
+    const columns = { first: addr.col, last: addr.col };
+    const [array_cell] = copiedArrays(store, addr.sheet, [addr.row], columns);
     const value: CellValue = array_cell
       ? array_cell.value
       : formula !== null
@@ -2377,7 +2317,8 @@ export class ClipboardController {
     }
 
     const data_rows = cells.map((_, index) => data_row_at(index));
-    for (const copy of this.copied_arrays(active_sheet, data_rows, rect.c0, rect.c1)) {
+    const columns = { first: rect.c0, last: rect.c1 };
+    for (const copy of copiedArrays(this.deps.store, active_sheet, data_rows, columns)) {
       const line = cells[copy.row]!;
       line[copy.col] = { ...line[copy.col]!, value: copy.value };
     }
