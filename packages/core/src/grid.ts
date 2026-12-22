@@ -125,7 +125,7 @@ import type { NoteCell, NotedCell, NotePopover, NotePopoverDependencies } from "
 import { attachNoticeCenter } from "./notices.js";
 import { trimNumberFormatCaches } from "./number-format.js";
 import type { ObjectLayer, ObjectLayerOptions } from "./object-layer.js";
-import { editedCells, isAxisEdit, movedBlock } from "./operation-facts.js";
+import { editedCells, isAxisEdit, movedBlock, movedCellSheets } from "./operation-facts.js";
 import { OverlayPainter } from "./overlay-painter.js";
 import {
   attachPanelTriggers,
@@ -2075,14 +2075,16 @@ export class GridImpl implements Grid {
     const window_changed = this.transaction_affects_window(event.transaction.patches);
     if (window_changed) this.window_content_revision += 1;
 
-    const effects = this.classify_patches(event.transaction.patches);
+    const effects = this.classify_patches(event);
     const view_changed = (effects & VIEW_EFFECTS) !== 0;
     this.follow_session_sheets(event.transaction.patches);
 
     const had_view = this.displayed_has_view;
     this.displayed_has_view = this.loadable?.hasView(this.active_sheet) ?? false;
-    if (effects & RESET_DATASOURCE) {
+    if (effects & (RESET_DATASOURCE | REFETCH_MOVED_CELLS)) {
       this.datasource_controller.reset(this.sheet().rowCount);
+    }
+    if (effects & RESET_DATASOURCE) {
       this.mutation_revisions.clear();
       this.displayed_hidden_rows = new Set(this.sheet().hiddenRows);
     }
@@ -2164,22 +2166,16 @@ export class GridImpl implements Grid {
     if (closed.warn) this.alert(CIRCULAR_REFERENCE_TITLE, CIRCULAR_REFERENCE_WARNING);
   }
 
-  /**
-   * Effect bits a committed change requires of the active sheet's view. Row metadata
-   * edits also update `displayed_hidden_rows`, whose difference from the store
-   * decides whether the view must be rebuilt.
-   */
-  private classify_patches(patches: readonly DocumentOp[]): number {
+  /** Row metadata edits also update `displayed_hidden_rows`, which decides whether the view is rebuilt. */
+  private classify_patches({ source, transaction }: ChangeEvent): number {
     let effects = 0;
 
-    for (const patch of patches) {
+    for (const patch of transaction.patches) {
       if (changesSheetTabs(patch)) effects |= SHEETS_CHANGED;
-      // A block move carries merged cells along.
-      if (
-        patch.op === "moveCells" &&
-        (patch.range.sheet === this.active_sheet || patch.to.sheet === this.active_sheet)
-      ) {
-        effects |= APPLY_LAYOUT;
+      if (movedCellSheets(patch).includes(this.active_sheet)) {
+        // A block move carries merged cells along.
+        if (patch.op === "moveCells") effects |= APPLY_LAYOUT;
+        if (source === "remote") effects |= REFETCH_MOVED_CELLS;
       }
       if (!("sheet" in patch) || patch.sheet !== this.active_sheet) continue;
 
@@ -2210,8 +2206,7 @@ export class GridImpl implements Grid {
 
       if (isAxisEdit(patch)) {
         effects |= RESET_DATASOURCE;
-        // Structure edits can clear query state as well as shift columns/rows.
-        // Keep the previous view state: the store has already removed that query.
+        // The store has already removed a query that the edit cleared.
         if (
           (effects & RECONCILE_VIEW) === 0 &&
           (this.displayed_has_view || (this.loadable?.hasView(this.active_sheet) ?? false))
@@ -7251,6 +7246,8 @@ const SHEETS_CHANGED = 32;
 const RESET_DATASOURCE = 64;
 /** Row heights changed without moving, hiding or showing rows. */
 const RESIZE_ROWS = 128;
+/** A page still on its way has the cells another client moved at their old places. */
+const REFETCH_MOVED_CELLS = 256;
 
 /** Effects that change which cells the view shows or where they sit. */
 const VIEW_EFFECTS = REBUILD_ROWS | RESIZE_ROWS | RECONCILE_VIEW | REBUILD_COLUMNS | APPLY_LAYOUT;

@@ -185,6 +185,21 @@ it("replaces the grid with an input reset when only data changes", () => {
   expect(getGridResetReason(previous, next)).toBe("input-reset");
 });
 
+it("keeps the grid when a render writes the same settings anew, and resets it when they change", () => {
+  const workbook = makeWorkbook(1);
+  const settings = (week_numbers: "iso" | "locale", select_all: "visible" | "all") => ({
+    workbook,
+    datePicker: { weekNumbers: week_numbers },
+    rowSelection: { selectAll: select_all },
+  });
+
+  const previous = settings("iso", "all");
+  expect(getGridResetReason(previous, settings("iso", "all"))).toBeNull();
+  expect(getGridResetReason(previous, settings("locale", "all"))).toBe("input-reset");
+  expect(getGridResetReason(previous, settings("iso", "visible"))).toBe("input-reset");
+  expect(getGridResetReason(previous, { ...previous, datePicker: true })).toBe("input-reset");
+});
+
 it("rejects duplicate keys, empty keys, and empty titles in simple columns", () => {
   const default_rows: Array<Record<string, string>> = [{ name: "A", "": "A" }];
   const valid = { columns: [{ key: "name", title: "Name" }], defaultRows: default_rows };

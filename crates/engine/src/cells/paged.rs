@@ -1074,21 +1074,6 @@ impl PagedStorage {
         self.local || self.is_dirty(row, column) || self.dirty_cells() < self.max_dirty_cells
     }
 
-    pub(super) fn can_dirty_rect(&self, r0: usize, c0: usize, rows: usize, columns: usize) -> bool {
-        if self.local {
-            return true;
-        }
-
-        // The rectangle fits while its clean cells number at most the slots
-        // left; the scan stops at the first one past them.
-        let room = self.max_dirty_cells.saturating_sub(self.dirty_cells());
-        (c0..c0 + columns)
-            .flat_map(|column| (r0..r0 + rows).map(move |row| (row, column)))
-            .filter(|&(row, column)| !self.is_dirty(row, column))
-            .nth(room)
-            .is_none()
-    }
-
     /// Reserves slot and revision-list room for `additional` new dirty cells
     /// and `written` writes under `revision`.
     pub(super) fn reserve_dirty(

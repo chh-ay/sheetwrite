@@ -611,6 +611,7 @@ export const PUBLIC_TYPE_DOMAINS: Readonly<Record<string, PublicTypeDomain>> = {
       "GridCommandState",
       "GridCommandStateChangeEvent",
       "ContextMenuItems",
+      "DatePickerOptions",
       "FormatCellsTab",
       "Grid",
       "GridActions",

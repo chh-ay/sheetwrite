@@ -288,7 +288,7 @@ interface SheetwriteGridProps
     data?: ColumnarData;
     datasource?: DataSource;
     datasourceStorage?: DataSourceStorageOptions;
-    datePicker?: boolean | CellEditor;
+    datePicker?: boolean | DatePickerOptions | CellEditor;
     editors?: Record<string, CellEditor>;
     hyperlinkActivation?: "open"
       | "event-only"

@@ -333,7 +333,8 @@ export class EditController {
     ta.addEventListener("blur", this.on_blur);
     ta.addEventListener("input", this.on_input);
 
-    if (opts.focus) ta.focus();
+    // The grid scrolls its cells itself; the browser would scroll its box.
+    if (opts.focus) ta.focus({ preventScroll: true });
     if (opts.selectAll) {
       ta.select();
     } else {
@@ -429,7 +430,7 @@ export class EditController {
       ta.blur();
       this.refocusing = false;
     }
-    ta.focus();
+    ta.focus({ preventScroll: true });
   };
 
   /** The focus left the picker: the edit stays open in the editor or another edit surface, else commits. */
@@ -607,7 +608,7 @@ export class EditController {
     this.ref_start = start + before.length;
     this.ref_end = this.ref_start + ref.length;
     ta.setSelectionRange(this.ref_end, this.ref_end);
-    if (!is_edit_surface(document.activeElement)) ta.focus();
+    if (!is_edit_surface(document.activeElement)) ta.focus({ preventScroll: true });
     this.resize();
     if (this.assist_attached) this.assist?.update();
     this.opts?.onText(ta.value);
@@ -763,7 +764,7 @@ export class EditController {
     const show = (): void => {
       if (this.textarea !== ta) return;
       this.refusing = false;
-      field.focus();
+      field.focus({ preventScroll: true });
       field.setSelectionRange(problem.from + offset, problem.to + offset);
     };
     const message = this.opts?.onRefuse?.(problem.message);
