@@ -217,7 +217,7 @@ impl<'a> RangeReader<'a> {
 
         let run = self.view.data.cells.tile_run(index, index + 1);
         if !run.is_loaded(index) {
-            return Err(FormulaError::Loading);
+            return Err(super::not_loaded::unread_cell());
         }
 
         if run.source(index).0 == KIND_EMPTY && run.resolved(index).0 == KIND_EMPTY {

@@ -231,7 +231,7 @@ pub(crate) fn settled_cell_value(
         return Value::Error(FormulaError::Ref);
     }
     let Some((source_kind, source_payload)) = sheet.cells.loaded_source_at(row, column) else {
-        return Value::Error(FormulaError::Loading);
+        return Value::Error(not_loaded::unread_cell());
     };
 
     let index = sheet.cells.index(row, column);
@@ -537,7 +537,7 @@ impl CellStore {
         }
 
         let Some((source_kind, source_payload)) = data.cells.loaded_source_at(row, column) else {
-            return Value::Error(FormulaError::Loading);
+            return Value::Error(not_loaded::unread_cell());
         };
 
         let i = data.cells.index(row, column);
@@ -1567,7 +1567,7 @@ impl CellStore {
         let literals = LiteralSources::new(data, depth);
         let mut push_cell = |row: usize, column: usize| -> FormulaResult<()> {
             if !data.cells.is_loaded(row, column) {
-                return Err(FormulaError::Loading);
+                return Err(not_loaded::unread_cell());
             }
             let i = data.cells.index(row, column);
             let value = match literals.and_then(|sources| sources.value_at(&self.strings, i)) {

@@ -130,7 +130,7 @@ impl RangeContext<'_, '_> {
         column: usize,
     ) -> Result<Option<f64>, FormulaError> {
         if !source.cells.is_loaded(row, column) {
-            return Err(FormulaError::Loading);
+            return Err(crate::eval::not_loaded::unread_cell());
         }
         let index = source.cells.index(row, column);
         match source.cells.kind_at(index) {

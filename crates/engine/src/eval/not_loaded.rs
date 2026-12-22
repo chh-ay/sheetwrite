@@ -1,5 +1,5 @@
-//! The rule for a formula that needs something that is not loaded yet, such
-//! as the module with a function's code: it shows `#GETTING_DATA`, whatever it
+//! The rule for a formula that needs something that is not loaded yet, a cell
+//! or the module with a function's code: it shows `#GETTING_DATA`, whatever it
 //! computed without it. An error value alone can't carry that, because
 //! `=IFERROR(ERF(1),0)` would take it for an error of the formula.
 
@@ -23,6 +23,15 @@ thread_local! {
 #[inline(never)]
 pub(crate) fn wait() {
     MET.with(|met| met.set(met.get().wrapping_add(1)));
+}
+
+/// The error of a cell whose page has not arrived. The formula that reads it
+/// waits, so `=IFERROR(SUM(A1:A10),0)` can't show 0 while half the rows are
+/// missing.
+pub(crate) fn unread_cell() -> FormulaError {
+    wait();
+
+    FormulaError::Loading
 }
 
 /// The calculation of one formula, from its start.

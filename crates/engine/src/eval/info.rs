@@ -115,7 +115,7 @@ impl CellStore {
         let data = &self.sheets[cell.sheet];
         let (row, column) = (usize_from_u32(cell.row), usize_from_u32(cell.column));
         if data.cells.contains_cell(row, column) && !data.cells.is_loaded(row, column) {
-            return Err(FormulaError::Loading);
+            return Err(super::not_loaded::unread_cell());
         }
 
         let source = cell_key(row, column)
