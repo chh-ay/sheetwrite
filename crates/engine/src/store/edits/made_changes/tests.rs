@@ -119,7 +119,7 @@ fn block(rows: usize, columns: usize, contents: &[Content], style: Option<u32>) 
 
     for (place, content) in contents.iter().enumerate() {
         let offset = CellOffset {
-            row: index(place / columns),
+            row: index(place.div_euclid(columns)),
             column: index(place % columns),
         };
         let source = match content {
@@ -162,7 +162,10 @@ fn make_by_cell(
     random: &RandomWrite,
 ) {
     for (place, content) in random.contents.iter().enumerate() {
-        let (row, column) = (first.0 + place / columns, first.1 + place % columns);
+        let (row, column) = (
+            first.0 + place.div_euclid(columns),
+            first.1 + place % columns,
+        );
         let style = random
             .style
             .unwrap_or_else(|| store.cell_style_id(0, row, column));

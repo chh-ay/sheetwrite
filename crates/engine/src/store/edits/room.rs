@@ -1,7 +1,8 @@
 //! Whether everything that a list of writes needs fits, before the first of them.
 
 use rustc_hash::{FxHashMap, FxHashSet};
-use sheetwrite_document::{CellBlock, CellStep, NoRoom, SheetArea, SheetId};
+use sheetwrite_base::Area;
+use sheetwrite_document::{CellBlock, CellStep, NoRoom, SheetId};
 
 use super::held_cells::{cells_of, Place};
 use crate::convert::usize_from_u32;
@@ -33,7 +34,7 @@ impl CellStore {
                     self.add_written(&mut room, &area.sheet_id, written)?;
                     self.add_formulas(&mut room, block)?;
                 }
-                CellStep::Clear(area) => self.add_cleared(&mut room, area)?,
+                CellStep::Clear(area) => self.add_cleared(&mut room, &area.sheet_id, area.area)?,
             }
         }
 
@@ -43,9 +44,10 @@ impl CellStore {
     pub(super) fn add_cleared<'s>(
         &self,
         room: &mut NeededRoom<'s>,
-        area: &'s SheetArea,
+        sheet_id: &'s SheetId,
+        area: Area,
     ) -> Result<(), NoRoom> {
-        self.add_written(room, &area.sheet_id, self.filled_cells(area))
+        self.add_written(room, sheet_id, self.filled_cells(sheet_id, area))
     }
 
     pub(super) fn add_formulas(

@@ -1,5 +1,6 @@
 //! Workbook-owned formula entries. Cell addresses locate slots; graph walks use ids.
 
+use crate::convert::usize_from_u32;
 use rustc_hash::FxHashMap;
 
 use crate::calc::{for_each_table_ref, unresolved_sheet_names, Ast, TableRows};
@@ -396,7 +397,7 @@ impl FormulaStore {
 
     /// The same for a list of writes. Slots that are free already don't count.
     pub(crate) const fn can_allocate_all(&self, count: usize) -> bool {
-        count <= (NO_FREE_SLOT as usize).saturating_sub(self.locations.len())
+        count <= usize_from_u32(NO_FREE_SLOT).saturating_sub(self.locations.len())
     }
 
     /// Every occupied slot with its location, for invariant checks.

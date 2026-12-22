@@ -38,7 +38,7 @@ enum WrittenCells<'c> {
     Block(Area, &'c CellBlock),
     Scattered(&'c ScatteredCells),
     /// Those of the area that aren't blank become blank.
-    Cleared(&'c SheetArea),
+    Cleared(Area),
 }
 
 impl CellStore {
@@ -99,7 +99,7 @@ impl CellStore {
             }
             Change::ClearCells(area) => {
                 self.check_inside(&area.sheet_id, area.area)?;
-                (&area.sheet_id, WrittenCells::Cleared(area))
+                (&area.sheet_id, WrittenCells::Cleared(area.area))
             }
             Change::Shift { .. }
             | Change::CutToSheet { .. }
@@ -173,7 +173,7 @@ impl CellStore {
                     self.add_written(&mut room, write.sheet_id, places)?;
                     self.add_formulas(&mut room, cells.block())?;
                 }
-                WrittenCells::Cleared(area) => self.add_cleared(&mut room, area)?,
+                WrittenCells::Cleared(area) => self.add_cleared(&mut room, write.sheet_id, area)?,
             }
         }
 
@@ -195,7 +195,7 @@ impl CellStore {
             }
             WrittenCells::Scattered(cells) => (cells.places().to_vec(), parts_of(cells.block())),
             WrittenCells::Cleared(area) => {
-                let filled = self.filled_cells(area);
+                let filled = self.filled_cells(write.sheet_id, area);
                 let places = filled.filter_map(|at| area_between(at, at).map(Area::first));
                 (places.collect(), BlockParts::Content)
             }
@@ -214,7 +214,7 @@ impl CellStore {
             WrittenCells::Block(area, block) => self.write_block(write.sheet, area, block),
             WrittenCells::Scattered(cells) => self.write_scattered(write.sheet, cells),
             WrittenCells::Cleared(area) => {
-                let filled: Vec<Place> = self.filled_cells(area).collect();
+                let filled: Vec<Place> = self.filled_cells(write.sheet_id, area).collect();
                 for at in filled {
                     let cell = StyledCell {
                         style: self.held_style(write.sheet, at),

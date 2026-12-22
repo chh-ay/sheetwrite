@@ -1,7 +1,7 @@
 //! What cells hold now, compared with what an edit writes.
 
 use sheetwrite_base::{Area, CellError, CellPos};
-use sheetwrite_document::{BlockCell, CellBlock, CellOffset, SheetArea};
+use sheetwrite_document::{BlockCell, CellBlock, CellOffset, SheetArea, SheetId};
 
 use crate::cell_area::area_between;
 use crate::cells::{payload_num, payload_str_id};
@@ -127,12 +127,17 @@ impl CellStore {
     }
 
     /// The cells with content of their own. A clear changes no others.
-    pub(super) fn filled_cells(&self, area: &SheetArea) -> impl Iterator<Item = (u32, u32)> + '_ {
-        let [r0, c0, r1, c1] = places_of(area.area);
-        let data = self.sheet_data(area);
+    pub(super) fn filled_cells(
+        &self,
+        sheet_id: &SheetId,
+        area: Area,
+    ) -> impl Iterator<Item = (u32, u32)> + '_ {
+        let [r0, c0, r1, c1] = places_of(area);
+        let sheet = self.sheet_with_id(sheet_id);
+        let data = sheet.and_then(|handle| self.sheets.get(handle.index()));
 
-        data.into_iter().flat_map(move |sheet| {
-            let cells = &sheet.cells;
+        data.into_iter().flat_map(move |own| {
+            let cells = &own.cells;
             let has_source = |row, column| {
                 cells
                     .loaded_source_at(row, column)
