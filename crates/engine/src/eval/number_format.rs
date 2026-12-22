@@ -700,7 +700,7 @@ pub(crate) fn section_color(number: f64, code: &str) -> u8 {
 }
 
 /// The text section is the fourth, or the last one when it holds `@`.
-pub(super) fn format_text(text: &str, code: &str) -> String {
+pub(crate) fn format_text(text: &str, code: &str) -> String {
     let (parts, count) = sections(code);
     let section = parts[count - 1];
     let shows_text = has_text_placeholder(section);

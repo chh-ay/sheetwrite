@@ -123,7 +123,7 @@ import { type MergeWarning, mergeSelection } from "./merge-command.js";
 import { MutationRevisionIndex, type MutationRevisionStats } from "./mutation-revision-index.js";
 import type { NoteCell, NotedCell, NotePopover, NotePopoverDependencies } from "./note-popover.js";
 import { attachNoticeCenter } from "./notices.js";
-import { trimNumberFormatCaches } from "./number-format.js";
+import { trimNumberTexts } from "./number-texts.js";
 import type { ObjectLayer, ObjectLayerOptions } from "./object-layer.js";
 import { editedCells, isAxisEdit, movedBlock, movedCellSheets } from "./operation-facts.js";
 import { OverlayPainter } from "./overlay-painter.js";
@@ -2883,6 +2883,7 @@ export class GridImpl implements Grid {
       rightToLeft: sheet.rightToLeft === true,
     };
     this.sync_direction();
+    this.read_windows.setColumns(columns);
     this.renderer.setLayout(layout);
     this.dom_overlay.setLayout(layout);
     this.selection.setBounds(this.geometry.rowCount, this.first_col(), this.last_col());
@@ -7187,7 +7188,7 @@ export class GridImpl implements Grid {
       engine.trimMemory();
       this.renderer.trimMemory?.();
     }
-    trimNumberFormatCaches();
+    trimNumberTexts();
     this.measure_context = null;
     this.overlay_painter.trimMemory();
 

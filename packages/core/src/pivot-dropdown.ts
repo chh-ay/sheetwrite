@@ -8,7 +8,7 @@ import { type AutoFilterHost, filterColumnKind, filterMenuOf } from "./autofilte
 import type { AutoFilterMenuRequest } from "./autofilter-menu.js";
 import { parseCellInput } from "./cell-input.js";
 import { findMeasure } from "./data-model.js";
-import { formatNumber } from "./number-format.js";
+import { formatNumber } from "./number-texts.js";
 import { pivotValueCaptions } from "./panels/chart-model.js";
 import { engineFieldItems } from "./panels/pivot-items.js";
 import { setSortOrder } from "./panels/pivot-model.js";

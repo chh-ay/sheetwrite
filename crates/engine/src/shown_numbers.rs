@@ -3,7 +3,7 @@
 //! all texts as one block, so no text crosses the border alone.
 
 use crate::convert::{u32_from_usize, usize_from_u32};
-use crate::eval::number_format::section_color;
+use crate::eval::number_format::{format_text, section_color};
 use crate::eval::number_locale::{NumberLocale, NumberLocales};
 
 const MONTHS: usize = 12;
@@ -45,6 +45,12 @@ impl NumberFormatter {
 
         self.locales = NumberLocales::new(rows.iter().map(|row| (row[0].clone(), locale_of(row))));
         true
+    }
+
+    /// What a cell shows for a text in the format `code`: its text section.
+    #[must_use]
+    pub fn show_text(&self, text: &str, code: &str) -> String {
+        format_text(text, code)
     }
 
     /// The texts of `numbers`, each in the format of `formats` that its index

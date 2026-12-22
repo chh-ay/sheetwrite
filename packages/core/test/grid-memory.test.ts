@@ -1,7 +1,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 
 import { GridImpl, initSheetwrite } from "../src/grid.js";
-import { getNumberFormatResourceStatsForTest } from "../src/number-format.js";
+import { getNumberFormatResourceStatsForTest } from "../src/number-texts.js";
 import { SheetwriteStore } from "../src/store.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import type { Workbook } from "../src/types.js";

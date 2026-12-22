@@ -6,7 +6,7 @@
 // cells to the painted window with its `PaintedWindowTransform`.
 
 import type { AriaMirror } from "./aria-mirror.js";
-import { intersectingMerges, prepareMergeIndex } from "./canvas-paint.js";
+import { intersectingMerges, prepareMergeIndex, themeFontSize } from "./canvas-paint.js";
 import { LOADING_VALUE } from "./cell-error.js";
 import type { DatasourceController } from "./datasource-controller.js";
 import type { DomMergeAnchorRequest, DomOverlay } from "./dom-overlay.js";
@@ -16,7 +16,7 @@ import type { OverlayPainter } from "./overlay-painter.js";
 import { scheduleFrame } from "./scope.js";
 import { storeEngine } from "./store/engine-registry.js";
 import { KIND_STRING, NO_STRING } from "./store/wire-tags.js";
-import type { CellScalar } from "./types/cell.js";
+import type { CellScalar, Column } from "./types/cell.js";
 import type { SheetId } from "./types/coordinates.js";
 import type {
   FilterHeaderSpan,
@@ -26,7 +26,8 @@ import type {
   Theme,
   Viewport,
 } from "./types/render.js";
-import type { Store, VisibleWindowView } from "./types/store.js";
+import type { PaintedWindow, Store, VisibleWindowView } from "./types/store.js";
+import { withNumberTexts } from "./window-numbers.js";
 
 interface CellCoordinate {
   readonly row: number;
@@ -203,10 +204,13 @@ export class ReadWindowController {
   private last_paint_scroller_height = 0;
   /** The scroller scrolled or resized since the last paint. */
   private viewport_moved = true;
-  private last_paint_view: VisibleWindowView | null = null;
-  private cached_pane_views: VisibleWindowView[] = [];
+  private last_paint_view: PaintedWindow | null = null;
+  private cached_pane_views: PaintedWindow[] = [];
+  private columns: readonly Column[] = [];
+  /** The columns whose formats and widths the kept windows' number texts follow. */
+  private numbered_columns: readonly Column[] = this.columns;
   /** The one view the mirror reads without frozen panes, reused across paints. */
-  private readonly mirror_views: VisibleWindowView[] = [];
+  private readonly mirror_views: PaintedWindow[] = [];
   private readonly pane_value_pools: CellScalar[][] = [];
   private cached_dom_merge_anchor_views: VisibleWindowView[] = [];
   private readonly dom_merge_anchor_value_pools: CellScalar[][] = [];
@@ -336,6 +340,11 @@ export class ReadWindowController {
   /** Invalidates pixel/layout paint state without discarding stable data windows. */
   invalidate(): void {
     this.paint_invalidation_epoch += 1;
+  }
+
+  /** The columns windows paint in, at the grid's zoom. */
+  setColumns(columns: readonly Column[]): void {
+    this.columns = columns;
   }
 
   /** Invalidates logical row/column contents or order and all dependent paint state. */
@@ -577,7 +586,10 @@ export class ReadWindowController {
 
     this.update_demand(active_sheet, rows, visible_rows, lead_rows, refresh_data);
 
-    let view: VisibleWindowView;
+    const columns_changed = this.columns !== this.numbered_columns;
+    this.numbered_columns = this.columns;
+
+    let view: PaintedWindow;
     if (use_panes) {
       view = this.paint_panes(
         active_sheet,
@@ -591,6 +603,7 @@ export class ReadWindowController {
         client_height,
         row_geometry,
         refresh_data,
+        columns_changed,
         repaint,
       );
     } else {
@@ -605,6 +618,10 @@ export class ReadWindowController {
         );
       }
 
+      if (columns_changed && !refresh_data && this.last_paint_view) {
+        this.last_paint_view = this.numbered(this.last_paint_view);
+      }
+
       const cached_view = this.last_paint_view;
       if (!cached_view) throw new Error("Sheetwrite: paint window was not resolved");
       view = cached_view;
@@ -614,7 +631,7 @@ export class ReadWindowController {
         const requests = this.options.domOverlay.mergeAnchorRequests(this.dom_merge_source_views);
         const refresh_anchors = this.dom_merge_anchors_need_refresh(requests, refresh_data);
         if (refresh_anchors && requests.length > 0) {
-          view = this.retain_main_view(view);
+          view = { ...this.retain_main_view(view), numbers: view.numbers };
           this.last_paint_view = view;
           this.dom_merge_source_views[0] = view;
         }
@@ -688,8 +705,9 @@ export class ReadWindowController {
     client_height: number,
     body_geometry: { rowTops: Float64Array; rowHeights: Float64Array } | null,
     refresh_data: boolean,
+    columns_changed: boolean,
     repaint: boolean,
-  ): VisibleWindowView {
+  ): PaintedWindow {
     const { geometry } = this.options;
     const theme = this.options.theme();
     const gutter = theme.rowHeaderWidth;
@@ -719,7 +737,7 @@ export class ReadWindowController {
     const pane_view = (
       rows: { start: number; end: number },
       columns: readonly number[],
-    ): VisibleWindowView => {
+    ): PaintedWindow => {
       const slot = panes.length;
       let view = this.cached_pane_views[slot];
       if (refresh_data || !view) {
@@ -729,6 +747,9 @@ export class ReadWindowController {
             slot,
           ),
         );
+        this.cached_pane_views[slot] = view;
+      } else if (columns_changed) {
+        view = this.numbered(view);
         this.cached_pane_views[slot] = view;
       }
 
@@ -1049,9 +1070,15 @@ export class ReadWindowController {
     return marked.length === 0 ? view : encode_loading_cells(view, marked);
   }
 
-  private previewed(view: VisibleWindowView): VisibleWindowView {
+  /** `view` in its final styles, with its numbers' texts. */
+  private previewed(view: VisibleWindowView): PaintedWindow {
     const styled = this.options.regionStyles?.()?.(view) ?? view;
-    return this.options.previewWindow?.()?.(styled) ?? styled;
+    return this.numbered(this.options.previewWindow?.()?.(styled) ?? styled);
+  }
+
+  private numbered(view: VisibleWindowView): PaintedWindow {
+    const font_size = themeFontSize(this.options.theme());
+    return withNumberTexts(view, this.columns, this.options.zoom(), font_size);
   }
 
   private retain_pane_view(view: VisibleWindowView, slot: number): VisibleWindowView {

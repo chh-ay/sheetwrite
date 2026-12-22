@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 
 import { formulaBarText } from "../src/cell-input.js";
-import { formatNumber } from "../src/number-format.js";
+import { formatNumber } from "../src/number-texts.js";
 import { numberLocale } from "../src/number-locales.js";
 
 // The engine's locale formatter reads the same table (number_locale_tests.rs).

@@ -12,8 +12,7 @@ import { automaticTextColor } from "./color-contrast.js";
 import { conditionalDraw } from "./conditional-draw-slot.js";
 import type { ConditionalPaint } from "./conditional-draw.js";
 import type { ExcelTextLayout, TextFrame, TextPaintKit } from "./excel-text-layout.js";
-import { formatGeneral, GENERAL_WIDTH, isGeneralCode } from "./general-format.js";
-import { formatNumber, isDateOutOfRange, numberFormatColor } from "./number-format.js";
+import { formatColor } from "./number-colors.js";
 import { paintCornerCheck, paintRowCheckAt } from "./row-check-paint.js";
 import { farEdgeBand, type PaintDamage, scrollStrip } from "./scroll-strip.js";
 import { KIND_ERROR } from "./store/wire-tags.js";
@@ -27,7 +26,7 @@ import type {
   CellVerticalAlign,
 } from "./types/cell.js";
 import type { CellRenderer, RenderLayout, Theme, Viewport } from "./types/render.js";
-import type { VisibleWindowView } from "./types/store.js";
+import type { PaintedWindow, VisibleWindowView, WindowNumbers } from "./types/store.js";
 
 /** Space between a cell's text and its left and right gridlines, in CSS pixels at zoom 1. */
 const CELL_PAD = 6;
@@ -1192,7 +1191,7 @@ export function paintFreezeDivider(
  */
 export function paintFrame(
   ctx: Ctx,
-  view: VisibleWindowView,
+  view: PaintedWindow,
   layout: RenderLayout,
   theme: Theme,
   viewport: Viewport,
@@ -1318,6 +1317,7 @@ export function paintFrame(
   const job_style: CellStyle[] = new Array(n_cols);
   const job_text_right: (number | undefined)[] = new Array(n_cols);
   const job_col = new Int32Array(n_cols);
+  const job_offset = new Int32Array(n_cols);
   const job_error = new Uint8Array(n_cols);
   const job_geometry = new Float64Array(n_cols * 6);
   // Cells run on under the row gutter, painted over them, so a glyph ending on
@@ -1427,6 +1427,7 @@ export function paintFrame(
       );
       job_text_right[jobs] = text_right;
       job_col[jobs] = col;
+      job_offset[jobs] = i;
       job_error[jobs] = isLoadingCell(view, i) ? JOB_LOADING : error ? JOB_ERROR : 0;
       const at = jobs * 6;
       job_geometry[at] = x;
@@ -1495,6 +1496,8 @@ export function paintFrame(
         layout,
         job_col[job]!,
         job_value[job]!,
+        view.numbers,
+        job_offset[job]!,
         job_style[job]!,
         job_geometry[at]!,
         job_geometry[at + 1]!,
@@ -1698,46 +1701,11 @@ function clip_cell(ctx: Ctx, x: number, y: number, w: number, h: number): void {
   ctx.clip();
 }
 
-/**
- * The text a cell shows before it is fitted to its width: TRUE or FALSE, a
- * number in its format (General when it has none), or the text itself. The
- * canvas paints it and the screen-reader mirror reads it, so both say the
- * same. Numbers come from the formatted-text cache.
- *
- * @param value - The cell's resolved value.
- * @param format - The cell's number-format code, from its style or its column.
- * @param locale - The column's number locale.
- */
-export function cellDisplayText(
-  value: string | number | boolean,
-  format: string | undefined,
-  locale: string | undefined,
-): string {
-  if (typeof value === "boolean") return value ? "TRUE" : "FALSE";
-  return typeof value === "number" ? formatNumber(value, format, locale) : value;
-}
+/** The text of a number that fills its cell with `#`, such as a date Excel cannot show. */
+const FILLED_TEXT = "#";
 
-/**
- * A General number narrowed to fit `available` pixels, as Excel narrows it in
- * a narrow column: fewer decimals, then scientific notation. Null when the
- * format is not General or no form fits, where Excel shows `####`. Only a
- * number that overflows its cell gets here.
- */
-function narrow_general(
-  ctx: Ctx,
-  value: number,
-  format: string | undefined,
-  locale: string | undefined,
-  available: number,
-): string | null {
-  if (!isGeneralCode(format)) return null;
-  for (let width = GENERAL_WIDTH - 1; width > 0; width--) {
-    const text = formatGeneral(value, width, locale);
-    if (text === null) return null;
-    if (ctx.measureText(text).width <= available) return text;
-  }
-  return null;
-}
+/** The room General gives a minus sign, in digits. */
+const MINUS_SIGN_DIGITS = 0.75;
 
 /**
  * Share of the available width a number's digit-width estimate must pass
@@ -1746,27 +1714,36 @@ function narrow_general(
 const OVERFLOW_ESTIMATE_SHARE = 0.8;
 
 /**
- * A number's text as it fits `available` pixels: as formatted when it fits, else
- * narrowed as Excel narrows a General number, else `#` marks, as a date Excel cannot show gets.
+ * A number's text as it fits `available` pixels: as formatted when it fits,
+ * else a run of `#`. A General number takes the longest of its `narrow` texts
+ * that has room. Excel counts its characters there and does not measure them.
  */
 function fitted_number_text(
   ctx: Ctx,
   state: PaintState,
   value: number,
   text: string,
-  format: string | undefined,
-  locale: string | undefined,
+  narrow: readonly string[] | undefined,
   available: number,
 ): string {
   measure_font_digits(ctx, state);
-  if (isDateOutOfRange(text, value, format)) return hash_run(state, available);
+  if (text === FILLED_TEXT) return hash_run(state, available);
+
+  if (narrow !== undefined) {
+    const negative = value < 0;
+    const places = Math.floor(available / state.digitWidth - (negative ? MINUS_SIGN_DIGITS : 0));
+    if (text.length - (negative ? 1 : 0) <= places) return text;
+
+    const shorter = narrow[places - 1] ?? FILLED_TEXT;
+    return shorter === FILLED_TEXT ? hash_run(state, available) : shorter;
+  }
 
   // Most numeric cells are far wider than their text, so the run is measured
   // only when a cached digit-width estimate says it may overflow.
   const may_overflow = text.length * state.digitWidth > available * OVERFLOW_ESTIMATE_SHARE;
-  if (!may_overflow || ctx.measureText(text).width <= available) return text;
-
-  return narrow_general(ctx, value, format, locale, available) ?? hash_run(state, available);
+  return may_overflow && ctx.measureText(text).width > available
+    ? hash_run(state, available)
+    : text;
 }
 
 /**
@@ -1863,6 +1840,11 @@ function effective_style(
   return effective;
 }
 
+/** The size of text without its own, in canvas px. */
+export function themeFontSize(theme: Theme): number {
+  return Number.parseFloat(FONT_PX_RE.exec(theme.font)?.[1] ?? "") || 12;
+}
+
 /** A cell's content: a custom renderer's drawing, or its text. Its fill and borders are painted already. */
 function paint_cell_content(
   ctx: Ctx,
@@ -1870,6 +1852,9 @@ function paint_cell_content(
   layout: RenderLayout,
   col: number,
   value: CellScalar,
+  /** The texts of the window's numbers, and this cell's place in them. */
+  numbers: WindowNumbers,
+  offset: number,
   effective: CellStyle & ConditionalPaint,
   x: number,
   y: number,
@@ -1925,10 +1910,8 @@ function paint_cell_content(
   const effective_font = fontFor(theme, effective, layout.zoom ?? 1, state.fontCache);
   apply_font(ctx, state, effective_font);
   const numeric = typeof value === "number";
-  const number_format = effective.numberFormat ?? column?.numberFormat;
   // Excel paints a number in its format section's color, such as `[Red]`, over the font color.
-  const format_color =
-    numeric && number_format !== undefined ? numberFormatColor(value, number_format) : undefined;
+  const format_color = numeric ? formatColor(numbers.colors[offset] ?? 0) : undefined;
   // Automatic text keeps its contrast with the fill: a gradient's first color, else the cell color.
   const fill_color = effective.gradientFill?.stops[0]?.color ?? effective.backgroundColor;
   apply_fill(
@@ -1949,11 +1932,11 @@ function paint_cell_content(
   // The frame lays out left to right, so on a mirrored one each side swaps.
   const screen_align = cellAlign(effective, value, column?.type);
   const align = state.mirrorDpr === 0 ? screen_align : MIRRORED_ALIGN[screen_align];
-  let text = cellDisplayText(value, number_format, column?.numberLocale);
+  let text = typeof value === "string" ? value : value ? "TRUE" : "FALSE";
+  if (numeric) text = numbers.texts[offset] ?? "";
+  const narrow = numbers.narrow.get(offset);
   const font_px =
-    effective.fontSize === undefined
-      ? Number.parseFloat(FONT_PX_RE.exec(theme.font)?.[1] ?? "") || 12
-      : effective.fontSize * zoom;
+    effective.fontSize === undefined ? themeFontSize(theme) : effective.fontSize * zoom;
   // Text too small to read paints as a mark, before any layout or shaping.
   if (font_px < TEXT_MARK_FONT_PX) {
     paint_text_mark(ctx, effective, align, text, font_px, { x, y, w, h }, zoom);
@@ -1981,8 +1964,7 @@ function paint_cell_content(
           align,
           value,
           text,
-          numberFormat: number_format,
-          numberLocale: column?.numberLocale,
+          narrow,
           x,
           y,
           w,
@@ -2018,8 +2000,7 @@ function paint_cell_content(
           align: screen_align,
           value,
           text,
-          numberFormat: number_format,
-          numberLocale: column?.numberLocale,
+          narrow,
           x: box_x,
           y,
           w: x + w - box_x,
@@ -2046,15 +2027,7 @@ function paint_cell_content(
   const text_w = (text_right === undefined ? w : text_right + pad - x) - indent_px;
   const available_text_width = Math.max(0, text_w - pad * 2);
   if (numeric) {
-    text = fitted_number_text(
-      ctx,
-      state,
-      value,
-      text,
-      number_format,
-      column?.numberLocale,
-      available_text_width,
-    );
+    text = fitted_number_text(ctx, state, value, text, narrow, available_text_width);
   } else if (error) {
     text = fitted_error_text(ctx, state, text, available_text_width);
   }
@@ -2246,8 +2219,8 @@ function text_frame(ctx: Ctx, state: PaintState, theme: Theme, zoom: number): Te
   return {
     fontAt: (style, font_px) =>
       fontFor(theme, { ...style, fontSize: font_px / zoom }, zoom, state.fontCache),
-    fitNumber: (value, text, format, locale, width) =>
-      fitted_number_text(ctx, state, value, text, format, locale, width),
+    fitNumber: (value, text, narrow, width) =>
+      fitted_number_text(ctx, state, value, text, narrow, width),
     hideGridlines: (top, bottom, left, right) => {
       state.textSpans.push({ top, bottom, left, right });
     },

@@ -23,6 +23,13 @@ impl NumberFormatter {
         self.0.set_locales(&packed)
     }
 
+    /// What a cell shows for a text in the format `code`.
+    #[wasm_bindgen(js_name = showText)]
+    #[must_use]
+    pub fn show_text(&self, text: &str, code: &str) -> String {
+        self.0.show_text(text, code)
+    }
+
     /// The texts of `numbers`. `indices` names each number's format: a code
     /// of `codes`, empty for General, with the locale at the same place in
     /// `locales`, empty for US English. `places` gives a General number's

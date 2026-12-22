@@ -7,7 +7,7 @@ import {
   formatNumber,
   numberFormatColor,
   resetNumberFormatResourcesForTest,
-} from "../src/number-format.js";
+} from "../src/number-texts.js";
 
 describe("formatNumber", () => {
   // Excel's General shows up to 11 characters in a standard-width cell, the
