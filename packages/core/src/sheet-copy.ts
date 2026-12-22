@@ -23,21 +23,18 @@ interface SheetCopy {
 }
 
 /**
- * The operations that copy sheet `id` to tab position `index` (default: right
- * after it), named `name` or like `Sales (2)`; null when there is no such sheet.
+ * The operations that copy the sheet `source` to tab position `index`
+ * (default: right after it), named `name` or like `Sales (2)`.
  */
 export function planSheetCopy(
   store: Store,
-  snapshotSheet: (id: SheetId) => SheetSnapshot | null,
-  id: SheetId,
+  source: SheetSnapshot,
   options: { index?: number; name?: string },
-): { readonly sheet: SheetId; readonly operations: DocumentOp[] } | null {
+): { readonly sheet: SheetId; readonly operations: DocumentOp[] } {
   const workbook = store.getWorkbook();
   const taken = takenSheetIds(store);
+  const { id } = source;
   const from = workbook.sheets.findIndex((sheet) => sheet.id === id);
-  const source = from < 0 ? null : snapshotSheet(id);
-  if (!source) return null;
-
   let copy_id = `${id}-copy`;
   for (let suffix = 2; taken.has(copy_id); suffix++) copy_id = `${id}-copy-${suffix}`;
   const name =

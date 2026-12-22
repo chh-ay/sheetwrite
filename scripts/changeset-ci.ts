@@ -25,6 +25,7 @@ const UNPUBLISHED_PACKAGE_PATH =
 /** The published package each Rust crate is built into; its source ships inside that package. */
 const CRATE_PACKAGES: Readonly<Record<string, string>> = {
   "crates/base/": "@sheetwrite/wasm",
+  "crates/document/": "@sheetwrite/wasm",
   "crates/engine/": "@sheetwrite/wasm",
   "crates/history/": "@sheetwrite/wasm",
   "crates/queries/": "@sheetwrite/queries",

@@ -1161,7 +1161,10 @@ describe("paged datasource storage", () => {
       store.applyTransaction({
         patches: [{ op: "setRangeStyle", range, style: { bold: true } }],
       }),
-    ).toMatchObject({ status: "noop", reason: "incomplete-data" });
+    ).toMatchObject({
+      status: "rejected",
+      issues: [{ kind: "incomplete-data", ranges: [range], operationIndex: 0 }],
+    });
     expect(store.getRangeMutationAllocationStats()).toMatchObject({
       documentOperations: 0,
       ffiCalls: 0,

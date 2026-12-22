@@ -9,6 +9,7 @@ import { makeColumnarData, makeWorkbook } from "./fixtures.js";
 const PAST_PROGRESS_DELAY_MS = 450;
 /** Longer than the time progress stays once shown. */
 const PAST_PROGRESS_MIN_MS = 650;
+const FRAME_MS = 16;
 
 /** Moves the faked clock: the progress delay and minimum time are timers. */
 const advance = (milliseconds: number) => vi.advanceTimersByTime(milliseconds);
@@ -110,6 +111,12 @@ describe("progress", () => {
   }
 
   const bar = (host: ParentNode) => host.querySelector<HTMLElement>(".sheetwrite-progress");
+  /** The next frame on the faked clock, which fakes `requestAnimationFrame` too. */
+  const next_faked_frame = async (): Promise<void> => {
+    const frame = next_frame();
+    advance(FRAME_MS);
+    await frame;
+  };
 
   beforeEach(() => {
     vi.useFakeTimers();
@@ -132,7 +139,7 @@ describe("progress", () => {
     const host = mount_shell();
     const task = shell?.grid.progress({ message: "Importing Sales.xlsx", value: 0.2 });
     advance(PAST_PROGRESS_DELAY_MS);
-    await next_frame();
+    await next_faked_frame();
 
     const shown = bar(host);
     expect(shown?.closest(".sheetwrite-shell-bottom-row")).not.toBeNull();
@@ -149,7 +156,7 @@ describe("progress", () => {
     task?.done({ message: "Imported Sales.xlsx.", kind: "success" });
     expect(cards(host).map((card) => card.textContent)).toEqual(["Imported Sales.xlsx."]);
     advance(PAST_PROGRESS_MIN_MS);
-    await next_frame();
+    await next_faked_frame();
     expect(bar(host)).toBeNull();
     expect(live(host, "status")).toBe("Importing Sales.xlsx: done");
   });

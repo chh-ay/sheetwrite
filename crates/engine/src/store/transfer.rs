@@ -329,6 +329,19 @@ impl CellStore {
             store.sheets.push(data);
         }
 
+        for _ in 0..input.count()? {
+            let cell = AbsCellKey {
+                sheet: sheet_handle(&mut input, sheets)?,
+                row: input.u32()?,
+                column: input.u32()?,
+            };
+            let formula = store
+                .formula_id(cell)
+                .ok_or("invalid transferred circular reference")?;
+            store.circular.insert(formula);
+        }
+        store.circular_revision = input.u32()?;
+
         input.finish()?;
 
         Ok(store)
@@ -410,11 +423,50 @@ impl CellStore {
             wasm_bindgen::throw_str("engine memory release requires an idle store");
         }
 
-        let mut out = Writer::new(STORE_TAG);
-        out.strings(&self.strings);
-        out.usize(self.sheet_names.len());
+        // Every field is named, so a new one is written here or left out on purpose.
+        let Self {
+            sheets: _, // `write_sheets` below
+            sheet_names,
+            sheet_alive,
+            sheet_order: _, // `tab_order` below
+            sheet_lookup,
+            sheet_ids,
+            strings,
+            formula_slots: _, // as `sheets`
+            graph,
+            mutation_revision,
+            volatile_serial,
+            random,
+            spill_owner_cell_limit,
+            dense_cell_limit,
+            local_paged_cell_limit,
+            iteration,
+            circular: _,          // `write_circular` below
+            circular_revision: _, // as `circular`
+            bindings: _,          // `write_defined_names` and `write_tables` below
+            // Rebuilt when needed.
+            formula_results: _,
+            _formula_templates: _,
+            regex_patterns: _,
+            // Off in an idle store.
+            loading_page: _,
+            remote_load: _,
+            active_mutation_revision: _,
+            keep_circular_values: _,
+            // The host sends these to the new store again.
+            recalculation: _,
+            conditional_rules: _,
+            custom_functions: _,
+            pivots: _,
+            relationships: _,
+            stored_tables: _,
+        } = self;
 
-        for (name, &alive) in self.sheet_names.iter().zip(&self.sheet_alive) {
+        let mut out = Writer::new(STORE_TAG);
+        out.strings(strings);
+        out.usize(sheet_names.len());
+
+        for (name, &alive) in sheet_names.iter().zip(sheet_alive) {
             out.text(name);
             out.bool(alive);
         }
@@ -425,35 +477,55 @@ impl CellStore {
             out.u32(handle.raw());
         }
 
-        write_names(&mut out, &self.sheet_lookup);
-        write_names(&mut out, &self.sheet_ids);
+        write_names(&mut out, sheet_lookup);
+        write_names(&mut out, sheet_ids);
         self.write_defined_names(&mut out);
         self.write_tables(&mut out);
 
-        self.graph.write_transfer(&mut out);
-        out.u64(self.mutation_revision);
-        out.u64(self.volatile_serial.to_bits());
-        out.u64(self.random.state());
-        out.usize(self.spill_owner_cell_limit);
-        out.usize(self.dense_cell_limit);
-        out.usize(self.local_paged_cell_limit);
-        out.bool(self.iteration.is_some());
-        if let Some(limits) = &self.iteration {
+        graph.write_transfer(&mut out);
+        out.u64(*mutation_revision);
+        out.u64(volatile_serial.to_bits());
+        out.u64(random.state());
+        out.usize(*spill_owner_cell_limit);
+        out.usize(*dense_cell_limit);
+        out.usize(*local_paged_cell_limit);
+        out.bool(iteration.is_some());
+        if let Some(limits) = iteration {
             out.u32(limits.max_iterations());
             out.u64(limits.max_change().to_bits());
         }
+        self.write_sheets(&mut out);
+        self.write_circular(&mut out);
+
+        out.0
+    }
+
+    fn write_sheets(&self, out: &mut Writer) {
         out.usize(self.sheets.len());
         for (sheet, data) in SheetHandle::enumerate(self.sheets.iter()) {
-            data.write_transfer(&mut out);
+            data.write_transfer(out);
             out.usize(data.formulas.len());
             for ((row, column), entry) in data.formulas.iter(&self.formula_slots) {
                 out.u32(row);
                 out.u32(column);
-                write_formula(&mut out, entry, sheet, &self.written_names());
+                write_formula(out, entry, sheet, &self.written_names());
             }
         }
+    }
 
-        out.0
+    fn write_circular(&self, out: &mut Writer) {
+        let cells: Vec<_> = self
+            .circular
+            .ids()
+            .filter_map(|id| self.formula_slots.location(id))
+            .collect();
+        out.usize(cells.len());
+        for cell in cells {
+            out.u32(cell.sheet.raw());
+            out.u32(cell.row);
+            out.u32(cell.column);
+        }
+        out.u32(self.circular_revision);
     }
 }
 
@@ -575,6 +647,31 @@ mod tests {
             CellStore::read_memory_state(test_clock(), &original.export_memory_state())
                 .expect("it transfers");
         assert_eq!(shown(&replacement, home, 0, 0), "");
+    }
+
+    #[test]
+    fn memory_transfer_keeps_circular_references() {
+        let mut original = CellStore::new();
+        original.add_sheet(3, 2);
+        original.set_formula(0, 0, 0, "=B1+1", 0);
+        original.set_formula(0, 0, 1, "=A1+1", 0);
+        original.set_formula(0, 1, 1, "=1+1", 0);
+        original.recompute_changed();
+        let mut replacement =
+            CellStore::read_memory_state(&original.export_memory_state()).expect("it transfers");
+
+        for store in [&mut original, &mut replacement] {
+            store.set_formula(0, 0, 2, "=A1+5", 0);
+            store.recompute_changed();
+        }
+
+        assert_eq!(original.get_cell(0, 0, 2).num(), 0.0);
+        assert_eq!(replacement.get_cell(0, 0, 2).num(), 0.0);
+        assert_eq!(replacement.circular_loops(), original.circular_loops());
+        assert_eq!(
+            replacement.circular_revision(),
+            original.circular_revision()
+        );
     }
 
     #[test]

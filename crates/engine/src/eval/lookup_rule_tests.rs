@@ -13,7 +13,7 @@ const SHARED_COPIES: usize = 4;
 /// Columns: A mixed list, B ascending numbers with duplicates, C ascending
 /// text, D a list with an error, E results, F a list with formula cells, G
 /// descending numbers, H numbers around an infinity, I non-ASCII and mixed
-/// case text. Rows 1-10.
+/// case text, J unsorted with an empty cell in the middle. Rows 1-10.
 fn store() -> (CellStore, u32) {
     let mut store = CellStore::new();
     let sheet = store.add_sheet(12, 20);
@@ -64,6 +64,16 @@ fn store() -> (CellStore, u32) {
 
     store.set_string(sheet, 0, 8, "café", 0);
     store.set_string(sheet, 1, 8, "Key", 0);
+
+    // J: 10, 2, -1, FALSE, blank, 1, 2, 5, 4, 0
+    for (row, value) in [10.0, 2.0, -1.0].into_iter().enumerate() {
+        store.set_number(sheet, row, 9, value, 0);
+    }
+    store.set_bool(sheet, 3, 9, false, 0);
+    for (row, value) in [1.0, 2.0, 5.0, 4.0, 0.0].into_iter().enumerate() {
+        store.set_number(sheet, row + 5, 9, value, 0);
+    }
+
     (store, sheet)
 }
 
@@ -171,6 +181,17 @@ const CASES: &[(&str, &str)] = &[
     ("=MATCH(3,B1:C6,0)", "#N/A"),
     ("=XLOOKUP(99,B1:B6,E1:E6)", "#N/A"),
     ("=XLOOKUP(99,B1:B6,E1:E6,\"none\")", "none"),
+    // An entry of another type in the middle, and an empty last argument.
+    ("=MATCH(0,J1:J10)", "3"),
+    ("=MATCH(3,J1:J10)", "7"),
+    ("=LOOKUP(0,J1:J10,E1:E10)", "30"),
+    ("=VLOOKUP(0,J1:J10,1)", "-1"),
+    ("=MATCH(0,J1:J10,)", "10"),
+    ("=VLOOKUP(0,J1:J10,1,)", "0"),
+    // A list of one cell beside a longer return range.
+    ("=XLOOKUP(4,D2,E1:E6)", "#N/A"),
+    ("=XLOOKUP(4,B1,E1:E6)", "#N/A"),
+    ("=XLOOKUP(4,B1:B2,E1:E6)", "#VALUE!"),
 ];
 
 /// Excel's longest cell text, in bytes for ASCII.

@@ -80,6 +80,7 @@ pub(crate) mod stored_tables;
 mod structural;
 mod tables;
 mod transfer;
+mod unloaded_cells;
 
 pub(crate) use blocks::{BLOCK_INVALID, BLOCK_OK, BLOCK_RESOURCE_LIMIT};
 pub use cell_reads::CellOut;
@@ -431,16 +432,6 @@ impl CellStore {
         self.sheets
             .get(handle.index())
             .map_or_else(Vec::new, |data| data.cells.dirty_coordinates())
-    }
-
-    /// Whether every cell of `sheet` is loaded. True for a sheet that is not
-    /// paged; false when the sheet does not exist.
-    #[wasm_bindgen(js_name = isFullyLoaded)]
-    pub fn is_fully_loaded(&self, sheet: u32) -> bool {
-        let handle = SheetHandle::from_raw(sheet);
-        self.sheets
-            .get(handle.index())
-            .is_some_and(|data| data.cells.is_fully_loaded())
     }
 
     /// Whether every cell from (`r0`, `c0`) to (`r1`, `c1`), both inclusive, of

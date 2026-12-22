@@ -59,7 +59,7 @@ function words(text: string): HTMLSpanElement {
 }
 
 /** One value box of a rule dialog. */
-export interface RuleDialogValue {
+interface RuleDialogValue {
   /** The words before the box ("and" for Between's second); empty for none. */
   readonly label: string;
   readonly value: string;

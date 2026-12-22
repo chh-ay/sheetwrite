@@ -892,6 +892,13 @@ impl CellStorage {
         }
     }
 
+    pub(crate) fn unload_cell(&mut self, row: usize, column: usize) {
+        self.remove_source_calculation(row, column);
+        if let Some(paged) = &mut self.paged {
+            paged.unload(row, column);
+        }
+    }
+
     pub(crate) fn acknowledge_revision(&mut self, revision: u64) {
         self.changed();
         if let Some(paged) = &mut self.paged {

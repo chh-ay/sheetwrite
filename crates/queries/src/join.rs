@@ -115,8 +115,8 @@ impl<'a> JoinOutput<'a> {
         kind: JoinKind,
         limits: &Limits,
     ) -> Result<Self, Diagnostic> {
-        let include_left = !matches!(kind, JoinKind::RightSemi | JoinKind::RightAnti);
-        let include_right = !matches!(kind, JoinKind::LeftSemi | JoinKind::LeftAnti);
+        let include_left = kind.keeps_left();
+        let include_right = kind.keeps_right();
         let mut columns = Vec::new();
 
         if include_left {
