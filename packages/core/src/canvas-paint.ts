@@ -61,7 +61,7 @@ const GRIDLINE_MIN_ZOOM = 0.4;
  * One indent level, in unzoomed CSS pixels: Excel moves text about one
  * character width per level, 9 pixels in its default font at 100 %.
  */
-const INDENT_STEP = 9;
+export const INDENT_STEP = 9;
 
 /** A paint job's value: an error, which keeps its cell. */
 const JOB_ERROR = 1;

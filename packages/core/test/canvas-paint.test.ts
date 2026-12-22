@@ -300,6 +300,14 @@ it.each([
     painted: ["1234.6", "1E+11", "######"],
   },
   {
+    // 115 px wide less the padding and 45 px of indent: 58 px, 8 characters.
+    name: "narrows an indented General number to the room its indent leaves",
+    column: { width: 115, type: "general" as const },
+    values: [1234.56789],
+    styles: [{ indent: 5 }],
+    painted: ["1234.568"],
+  },
+  {
     // Excel 16.0 fills the cell with # at any width for a date it cannot show.
     name: "fills the cell of a date before 1900 or after 9999 with #, however wide",
     column: { width: 150, type: "number" as const, numberFormat: "yyyy-mm-dd" },

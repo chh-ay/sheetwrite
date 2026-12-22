@@ -171,6 +171,29 @@ it("mirrors the painted window with its header, rows, values, notes and focus", 
   expect(grid_cell(host, 1, 0)?.hasAttribute("aria-description")).toBe(false);
 });
 
+it("shows a column's numbers in its new locale and format at once", () => {
+  const { grid, host } = mount();
+  const addr = { sheet: "s1", row: 0, col: 1 };
+  grid.applyTransaction({
+    patches: [{ op: "set", addr, value: { kind: "literal", value: 1234.5 } }],
+  });
+  flush_frames();
+
+  grid.applyTransaction({
+    patches: [
+      {
+        op: "setColumn",
+        sheet: "s1",
+        col: 1,
+        patch: { numberFormat: "#,##0.00", numberLocale: "de-DE" },
+      },
+    ],
+  });
+  flush_frames();
+
+  expect(grid_cell(host, 0, 1)?.textContent).toBe("1.234,50");
+});
+
 it("shows a validation rule's input message beside its selected cell and in its description", () => {
   const { grid, host } = mount();
   grid.setValidationRule({

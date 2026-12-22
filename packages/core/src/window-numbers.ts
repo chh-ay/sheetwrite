@@ -1,6 +1,7 @@
 // Gives a window that is ready to paint the texts of its numbers. The painter
 // and the paint worker only read them, so neither calls the engine.
 
+import { INDENT_STEP } from "./canvas-paint.js";
 import {
   keepNarrowTexts,
   keepNumberText,
@@ -16,8 +17,12 @@ import type { PaintedWindow, VisibleWindowView, WindowNumbers } from "./types/st
 /** A digit's width against its font size, more than any common font has. */
 const WIDEST_DIGIT_EM = 0.75;
 
-/** What a column loses to the text's padding at zoom 1, in CSS pixels. */
-const TEXT_PADDING_PX = 12;
+/**
+ * What a cell's text can lose at zoom 1, in CSS pixels: its padding, a filter
+ * button and a conditional format's icon. A cell without them asks for narrow
+ * texts it may not need; one with them must not lack any.
+ */
+const TEXT_MARGIN_PX = 12 + 22 + 20;
 
 /** The characters General fills when its cell is wide enough. */
 const GENERAL_PLACES = 11;
@@ -72,7 +77,10 @@ export function withNumberTexts(
     const style = styles[style_ids[offset] ?? 0];
     const size = style?.fontSize ?? column?.cellStyle?.fontSize;
     const digit = WIDEST_DIGIT_EM * (size === undefined ? font_px : size * zoom);
-    return text.length * digit > (column?.width ?? 0) - TEXT_PADDING_PX * zoom;
+
+    // Distributed text is indented on both sides.
+    const indent = 2 * INDENT_STEP * (style?.indent ?? column?.cellStyle?.indent ?? 0);
+    return text.length * digit > (column?.width ?? 0) - (TEXT_MARGIN_PX + indent) * zoom;
   };
 
   const missing: NumberCell[] = [];

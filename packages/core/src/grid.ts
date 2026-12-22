@@ -2233,7 +2233,7 @@ export class GridImpl implements Grid {
         patch.op === "addColumns" ||
         patch.op === "removeColumns" ||
         patch.op === "moveColumns" ||
-        (patch.op === "setColumn" && ("width" in patch.patch || "visible" in patch.patch))
+        patch.op === "setColumn"
       ) {
         effects |= REBUILD_COLUMNS;
       }
