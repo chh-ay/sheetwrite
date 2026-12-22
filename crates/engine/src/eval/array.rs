@@ -168,6 +168,8 @@ struct UniqueItems {
     representatives: Vec<Representative>,
     /// Item comparisons so far, bounded by `SPILL_MAX_RECOMPUTE_CELLS`.
     comparisons: usize,
+    /// The text key of the value being hashed, one buffer for all of them.
+    text_key: Vec<u8>,
 }
 
 impl UniqueItems {
@@ -176,6 +178,7 @@ impl UniqueItems {
             buckets: FxHashMap::default(),
             representatives: Vec::with_capacity(items),
             comparisons: 0,
+            text_key: Vec::new(),
         }
     }
 
@@ -189,7 +192,7 @@ impl UniqueItems {
         item: usize,
         by_col: bool,
     ) -> Result<(), FormulaError> {
-        let hash = item_hash(reader, item, by_col);
+        let hash = item_hash(reader, item, by_col, &mut self.text_key);
         let mut position = self.buckets.get(&hash).map(|chain| chain.first);
         while let Some(index) = position {
             let candidate = self.representatives[index];
@@ -521,13 +524,18 @@ impl CellStore {
 
     /// An array function's source as one matrix; one value is a 1 × 1
     /// array, as in [`Self::eval_rows_arg`].
-    fn eval_array_matrix_arg(
+    pub(super) fn eval_array_matrix_arg(
         &self,
         ast: &Ast,
         sheet: SheetHandle,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Result<EvalMatrix, FormulaError> {
+        // An empty argument is no array: `=XLOOKUP(4,,B1:B6)` is `#VALUE!`.
+        if matches!(ast, Ast::Missing) {
+            return Err(FormulaError::Value);
+        }
+
         match self.eval_dynamic_array(ast, sheet, pass, depth + 1) {
             Some(result) => result,
             None => self.eval_one_value(ast, sheet, pass, depth),
@@ -839,6 +847,10 @@ impl CellStore {
         if !(2..=3).contains(&arguments.len()) {
             return Err(FormulaError::Value);
         }
+        if matches!(arguments[0], Ast::Missing) {
+            return Err(FormulaError::Value);
+        }
+
         let source = self.eval_rows_arg(&arguments[0], sheet, pass, depth + 1)?;
         let row_count = self.cut_count(optional_ast(arguments, 1), at, pass)?;
         let column_count = self.cut_count(optional_ast(arguments, 2), at, pass)?;
@@ -1036,7 +1048,7 @@ mod tests {
 
         let hash = |value: &Value| {
             let mut hasher = DefaultHasher::new();
-            hash_item_value(Some(value), &mut hasher);
+            hash_item_value(Some(value), &mut hasher, &mut Vec::new());
             hasher.finish()
         };
         let values = [

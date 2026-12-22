@@ -69,6 +69,13 @@ impl Branching {
         }
     }
 
+    /// The kind of a call that returns one of its arguments as it is. IFERROR
+    /// and IFNA test the value first, and return that.
+    fn of_selecting(func: Func, count: usize) -> Option<Self> {
+        Self::of(func)
+            .filter(|kind| !matches!(kind, Self::IfError | Self::IfNa) && kind.takes(count))
+    }
+
     /// Whether a call takes `count` arguments, as the scalar forms check.
     const fn takes(self, count: usize) -> bool {
         match self {
@@ -227,6 +234,33 @@ impl CellStore {
         Some(self.eval_branches(call, sheet, pass, depth))
     }
 
+    /// The argument that `argument` stands for: `A1` for `IF(TRUE,A1)`, through
+    /// any number of nested calls. `Err` is the value of a call that returns none
+    /// of its arguments, and `None` means that `argument` is no such call. For
+    /// an argument that gives no array.
+    pub(super) fn chosen_argument<'a>(
+        &self,
+        mut argument: &'a Ast,
+        mut at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> Option<Result<&'a Ast, Value>> {
+        let mut chosen = None;
+        while let Ast::Func(func, arguments, _) = argument {
+            let Some(kind) = Branching::of_selecting(*func, arguments.len()) else {
+                break;
+            };
+
+            match self.picked_argument(kind, arguments, at, pass) {
+                Ok(picked) => argument = picked,
+                Err(value) => return Some(Err(value)),
+            }
+            chosen = Some(Ok(argument));
+            at = at.deeper();
+        }
+
+        chosen
+    }
+
     /// The argument a call of `func` returns as it is, a reference too, as
     /// in `A1:IF(B1,A3,A4)`: the branch, choice or result the scalar rule
     /// takes. `None` when the call returns none of its arguments whole: a
@@ -240,21 +274,30 @@ impl CellStore {
         at: EvalAt,
         pass: &mut EvalPass<'_>,
     ) -> Option<Result<&'a Ast, Value>> {
-        let kind = Branching::of(func)?;
-        if matches!(kind, Branching::IfError | Branching::IfNa)
-            || !kind.takes(arguments.len())
-            || kind.lifts(arguments, pass.shapes(self.name_scope(at.sheet)))
-        {
+        let kind = Branching::of_selecting(func, arguments.len())?;
+        if kind.lifts(arguments, pass.shapes(self.name_scope(at.sheet))) {
             return None;
         }
 
+        Some(self.picked_argument(kind, arguments, at, pass))
+    }
+
+    #[inline]
+    fn picked_argument<'a>(
+        &self,
+        kind: Branching,
+        arguments: &'a [Ast],
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> Result<&'a Ast, Value> {
         let picked = kind.pick(arguments, |index| {
             self.eval_ast(&arguments[index], at.sheet, pass, at.depth + 1)
         });
-        Some(match picked {
+
+        match picked {
             Pick::Argument(index) => Ok(&arguments[index]),
             Pick::Value(value) => Err(value),
-        })
+        }
     }
 
     /// A branching `call` as an array: the argument it takes, or the lifted
@@ -323,8 +366,8 @@ impl CellStore {
         self.broadcast_bound(returned, sheet).or_smaller()
     }
 
-    /// One argument of a branching call: an empty argument is 0, as in
-    /// Excel, and any other is its array or its value. An array that fails
+    /// One argument of a branching call: an empty argument stays empty, and
+    /// any other is its array or its value. An array that fails
     /// is that error as a value, which IFERROR and IFNA test and the other
     /// functions return where they take it.
     fn branch_operand(
@@ -335,7 +378,7 @@ impl CellStore {
         depth: usize,
     ) -> Operand {
         if matches!(argument, Ast::Missing) {
-            return Operand::Scalar(Value::Number(0.0));
+            return Operand::Scalar(Value::Blank);
         }
         match self.eval_dynamic_array(argument, sheet, pass, depth + 1) {
             Some(Ok(matrix)) => Operand::Array(matrix),
@@ -360,7 +403,12 @@ impl CellStore {
         let mut operands = Vec::with_capacity(arguments.len());
         let (mut rows, mut columns, mut operand_bytes) = (1, 1, 0_usize);
         for argument in arguments {
-            let operand = self.branch_operand(argument, sheet, pass, depth);
+            // Only a single result stays empty: `=IF({TRUE},)&"x"` is `0x`.
+            let operand = if matches!(argument, Ast::Missing) {
+                Operand::Scalar(Value::number(0.0))
+            } else {
+                self.branch_operand(argument, sheet, pass, depth)
+            };
             let (operand_rows, operand_cols) = operand.shape();
             rows = rows.max(operand_rows);
             columns = columns.max(operand_cols);

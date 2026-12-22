@@ -272,7 +272,7 @@ const NO_REFERENCE_CELLS: fn(u16) -> bool = |_| false;
 const EVERY_ARGUMENT: fn(u16) -> ValueArgs = |_| ValueArgs::ALL;
 /// A family of Analysis ToolPak functions that take one value in every
 /// argument and refuse a range there (`eval/lift.rs`).
-const EVERY_TOOLPAK_ARGUMENT: fn(u16) -> ValueArgs = |_| ValueArgs::ALL.refusing_ranges();
+const EVERY_TOOLPAK_ARGUMENT: fn(u16) -> ValueArgs = |_| ValueArgs::ALL.of_tool_pak();
 
 /// The arguments of a LAMBDA-family function that take one value:
 /// MAKEARRAY's row and column counts and REDUCE's initial value. A range
@@ -371,7 +371,7 @@ const FAMILIES: &[Family] = &[
     Family {
         names: hypothesis::NAMES,
         module: Module::Stats,
-        reference_cells: NO_REFERENCE_CELLS,
+        reference_cells: |id| hypothesis::reads_cells_as_references(hypothesis::Function::of(id)),
         value_args: |id| hypothesis::value_args(hypothesis::Function::of(id)),
         evaluate: Some(scalar_hook!(hypothesis_scalar: hypothesis::evaluate)),
         evaluate_ast: None,
@@ -389,7 +389,7 @@ const FAMILIES: &[Family] = &[
     Family {
         names: complex::NAMES,
         module: Module::Engineering,
-        reference_cells: NO_REFERENCE_CELLS,
+        reference_cells: |id| complex::reads_cells_as_references(complex::Function::of(id)),
         value_args: |id| complex::value_args(complex::Function::of(id)),
         evaluate: Some(scalar_hook!(complex_scalar: complex::evaluate)),
         evaluate_ast: None,
@@ -693,6 +693,7 @@ const STDEV_ID: u16 = known_id("STDEV");
 const STDEVP_ID: u16 = known_id("STDEVP");
 const VAR_ID: u16 = known_id("VAR");
 const VARP_ID: u16 = known_id("VARP");
+const COVAR_ID: u16 = known_id("COVAR");
 const FORECAST_ID: u16 = known_id("FORECAST");
 const FORECAST_LINEAR_ID: u16 = known_id("FORECAST.LINEAR");
 const INTERCEPT_ID: u16 = known_id("INTERCEPT");
@@ -794,7 +795,8 @@ pub(super) fn keeps_errors(id: u16) -> bool {
     matches!(family(id).module, Module::Forecast)
         || matches!(
             id,
-            SUMX2MY2_ID
+            COVAR_ID
+                | SUMX2MY2_ID
                 | SUMX2PY2_ID
                 | SUMXMY2_ID
                 | FORECAST_ID

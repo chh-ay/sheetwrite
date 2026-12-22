@@ -33,15 +33,15 @@ family_functions! {
 /// functions that came from the Analysis ToolPak refuse a range there.
 pub(super) const fn value_args(function: Function) -> ValueArgs {
     match function {
-        Function::FVSCHEDULE | Function::XNPV => ValueArgs::at(&[0]).refusing_ranges(),
+        Function::FVSCHEDULE | Function::XNPV => ValueArgs::at(&[0]).of_tool_pak(),
         Function::MIRR => ValueArgs::at(&[1, 2]),
-        Function::XIRR => ValueArgs::at(&[2]).refusing_ranges(),
+        Function::XIRR => ValueArgs::at(&[2]).of_tool_pak(),
         Function::CUMIPMT
         | Function::CUMPRINC
         | Function::DOLLARDE
         | Function::DOLLARFR
         | Function::EFFECT
-        | Function::NOMINAL => ValueArgs::ALL.refusing_ranges(),
+        | Function::NOMINAL => ValueArgs::ALL.of_tool_pak(),
         Function::DB
         | Function::DDB
         | Function::ISPMT
@@ -129,13 +129,7 @@ fn growth_rate(arguments: &FuncAccumulator) -> FormulaResult<f64> {
     let periods = number_arg(arguments, 0, None)?;
     let present = number_arg(arguments, 1, None)?;
     let future = number_arg(arguments, 2, None)?;
-    if periods <= 0.0 {
-        return Err(FormulaError::Num);
-    }
-    if present == 0.0 {
-        return Err(FormulaError::DivZero);
-    }
-    if future / present < 0.0 {
+    if periods <= 0.0 || present == 0.0 || future / present < 0.0 {
         return Err(FormulaError::Num);
     }
     Ok(((future / present).ln() / periods).exp_m1())

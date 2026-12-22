@@ -1,9 +1,9 @@
 {
-  "reason": "First load and primary: #2196's build in CI (547,035 B and 532,513 B) plus what #2222 adds to it (5,742 B and 5,639 B, the difference between two builds on one machine), plus the fixed headroom of 2,048 B that pull requests share. #2222 brings more formulas to Excel's result, names that can't hang the engine, undo that leaves other people's cells alone, and an app's own functions in the primary module. The objects budget is #2196's. The xlsx budget is its 15,883 B with #2137, for the spelling of table references and the reading of old-style array constants, plus the headroom. The csv budget is its 35,242 B with #2210, for the preview of a CSV file and its warnings, plus about 200 B. The pivot budget is its 110,500 B with #2196, plus 500 B. The other budgets are those of #2136. A pull request doesn't edit this file; after each merge batch that used headroom, one pull request resets every budget and rewrites this reason.",
+  "reason": "First load and primary: #2230's build in CI (566,308 B and 551,579 B) plus the 4,102 B that the next merge batch adds (the difference between two builds on one machine), plus the fixed headroom of 2,048 B that pull requests share. 2,883 B of it are #2198, which reads empty arguments as Excel does; the rest is mostly the faster search for the spills over a cell. The objects budget is #2196's. The xlsx budget is its 15,883 B with #2137, for the spelling of table references and the reading of old-style array constants, plus the headroom. The csv budget is its 35,242 B with #2210, for the preview of a CSV file and its warnings, plus about 200 B. The pivot budget is its 110,500 B with #2196, plus 500 B. The other budgets are those of #2136. A pull request doesn't edit this file; after each merge batch that used headroom, one pull request resets every budget and rewrites this reason.",
   "engine": {
-    "firstLoadBrotliBytes": 554825,
+    "firstLoadBrotliBytes": 572458,
     "modules": {
-      "primary": 540200,
+      "primary": 557729,
       "stats": 27472,
       "finance": 19164,
       "engineering": 15029,

@@ -1,13 +1,10 @@
-//! The formulas of protected ranges and validation rules: which cells they name,
-//! and what a lock says about a cell.
+//! The formulas of protected ranges and validation rules: whether they name all
+//! they read, and what a lock says about a cell.
 
 use sheetwrite_base::{Area, CellError};
-use sheetwrite_document::{
-    Formula, FormulaReference, FormulaReferences, LockState, ReferenceEnd, ReferenceLines, SheetId,
-};
+use sheetwrite_document::{Formula, LockState, SheetId};
 
-use crate::calc::{sheet_name_needs_quotes, Ast, Func, RangeFlags, RefFlags, SheetRef};
-use crate::formula_rewrite::write_references;
+use crate::calc::{Ast, Func};
 use crate::formula_slots::FormulaResults;
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
@@ -18,127 +15,9 @@ use crate::window::{same_across_row, CoveredCell, FormulaRule};
 /// without one.
 const ANY_SHEET: SheetHandle = SheetHandle::from_raw(0);
 
-impl FormulaReferences for CellStore {
-    fn with_references(
-        &self,
-        formula: &str,
-        replace: &mut dyn FnMut(FormulaReference) -> Option<FormulaReference>,
-    ) -> String {
-        let Some(mut ast) = self.parse_formula_entry(formula, ANY_SHEET, 0, 0).ast else {
-            return formula.to_owned();
-        };
-
-        if self.replace_references(&mut ast, replace) {
-            write_references(formula, &ast, &self.written_names())
-        } else {
-            formula.to_owned()
-        }
-    }
-}
-
 impl CellStore {
-    /// Returns whether a reference changed.
-    fn replace_references(
-        &self,
-        node: &mut Ast,
-        replace: &mut dyn FnMut(FormulaReference) -> Option<FormulaReference>,
-    ) -> bool {
-        let Some(before) = self.reference_of(node) else {
-            return node.fold_children_mut(&mut |child| self.replace_references(child, replace));
-        };
-
-        let after = replace(before.clone());
-        let is_changed = after.as_ref() != Some(&before);
-        if is_changed {
-            let written = after.and_then(|reference| self.node_of(&reference, node));
-            *node = written.unwrap_or(Ast::InvalidRef);
-        }
-
-        is_changed
-    }
-
-    /// `None` for a node that isn't a cell or an area of one sheet here.
-    #[expect(
-        clippy::wildcard_enum_match_arm,
-        reason = "every other node names no single area of this workbook"
-    )]
-    fn reference_of(&self, node: &Ast) -> Option<FormulaReference> {
-        let (sheet, [first_row, first_column, last_row, last_column], flags) = match *node {
-            Ast::Cell(row, column, flags) => (None, [row, column, row, column], both(flags)),
-            Ast::Range(r0, c0, r1, c1, flags) => (None, [r0, c0, r1, c1], flags),
-            Ast::AbsCell(sheet, row, column, flags) => {
-                (Some(sheet), [row, column, row, column], both(flags))
-            }
-            Ast::AbsRange(sheet, r0, c0, r1, c1, flags) => (Some(sheet), [r0, c0, r1, c1], flags),
-            _ => return None,
-        };
-        let sheet_id = match sheet {
-            None => None,
-            Some(named) => Some(self.id_of_sheet(named.handle)?),
-        };
-        let end = |line: u32, is_absolute: bool| ReferenceEnd {
-            line,
-            is_relative: !is_absolute,
-        };
-
-        Some(FormulaReference {
-            sheet_id,
-            rows: ReferenceLines {
-                first: end(first_row, flags.start.row_abs()),
-                last: end(last_row, flags.end.row_abs()),
-            },
-            columns: ReferenceLines {
-                first: end(first_column, flags.start.col_abs()),
-                last: end(last_column, flags.end.col_abs()),
-            },
-        })
-    }
-
-    /// The reference as a node of the same kind as `before`. `None` when its sheet
-    /// is gone.
-    fn node_of(&self, reference: &FormulaReference, before: &Ast) -> Option<Ast> {
-        let FormulaReference {
-            sheet_id,
-            rows,
-            columns,
-        } = reference;
-        let flags = |row: ReferenceEnd, column: ReferenceEnd| {
-            RefFlags::new(!row.is_relative, !column.is_relative)
-        };
-        let end = flags(rows.last, columns.last);
-        let sheet = match sheet_id {
-            None => None,
-            Some(id) => Some(SheetRef {
-                handle: self.sheet_with_id(id)?,
-            }),
-        };
-
-        // The name is written with the quotes that the first end asks for.
-        let needs_quotes = sheet
-            .and_then(|named| self.sheet_names.get(named.handle.index()))
-            .is_some_and(|name| sheet_name_needs_quotes(name));
-        let start = flags(rows.first, columns.first).with_quoted(needs_quotes);
-
-        let is_cell = matches!(before, Ast::Cell(..) | Ast::AbsCell(..));
-        let (r0, c0) = (rows.first.line, columns.first.line);
-        let (r1, c1) = (rows.last.line, columns.last.line);
-        let range_flags = RangeFlags { start, end };
-        Some(match (sheet, is_cell) {
-            (None, true) => Ast::Cell(r0, c0, start),
-            (None, false) => Ast::Range(r0, c0, r1, c1, range_flags),
-            (Some(named), true) => Ast::AbsCell(named, r0, c0, start),
-            (Some(named), false) => Ast::AbsRange(named, r0, c0, r1, c1, range_flags),
-        })
-    }
-
-    pub(crate) fn id_of_sheet(&self, handle: SheetHandle) -> Option<SheetId> {
-        let mut sheets = self.sheet_ids.iter();
-        let (id, _) = sheets.find(|(_, held)| **held == handle)?;
-        SheetId::new(id)
-    }
-
     pub(crate) fn sheet_with_id(&self, sheet_id: &SheetId) -> Option<SheetHandle> {
-        self.sheet_ids.get(sheet_id.as_str()).copied()
+        self.tabs.with_id(sheet_id)
     }
 
     /// See [`sheetwrite_document::EditedWorkbook::names_all_it_reads`].
@@ -177,13 +56,6 @@ impl CellStore {
                 lock_state(formula.result_at(self, sheet, covered, &mut results))
             })
             .collect()
-    }
-}
-
-const fn both(flags: RefFlags) -> RangeFlags {
-    RangeFlags {
-        start: flags,
-        end: flags,
     }
 }
 

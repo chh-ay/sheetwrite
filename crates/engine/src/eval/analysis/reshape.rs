@@ -692,7 +692,11 @@ fn expand(
     let rows = expand_size(evaluation.scalar(1), source.rows)?;
     let columns = expand_size(evaluation.scalar(2), source.columns)?;
     let mut values = inputs.reserve(rows, columns)?;
-    let pad = evaluation.pad(3);
+    // Unlike the pad of WRAPROWS, one left empty is an empty value.
+    let pad = match evaluation.args.get(3) {
+        Some(Ast::Missing) => Value::Blank,
+        _ => evaluation.pad(3),
+    };
     for row in 0..rows {
         for column in 0..columns {
             values.push(source.get(row, column).unwrap_or(&pad))?;

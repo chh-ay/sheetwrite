@@ -489,6 +489,9 @@ function setChartThemeColors
 function sheetNameKey
   (name: string): string
 
+function sortScalars
+  (values: Iterable<CellScalar>): CellScalar[]
+
 function validWorkbookTableXmlElement
   (value: unknown, expectedName: string, budget?: {
     nodes: number;

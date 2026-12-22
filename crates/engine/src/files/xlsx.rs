@@ -342,7 +342,7 @@ impl LoadedWorkbook {
                 let mut unreadable = Vec::new();
                 let bound = formulas.bind(store, *handle, styles, &mut unreadable);
 
-                let name = &store.sheet_names[*handle];
+                let name = &store.tabs.names()[*handle];
                 let left_out = unreadable.into_iter();
                 problems.extend(left_out.map(|formula| LoadProblem::Formula {
                     sheet: name.clone(),

@@ -19,8 +19,6 @@ use sheetwrite_document::{
 #[derive(Debug, Default)]
 pub(crate) struct WorkbookObjects {
     document: Document,
-    /// By sheet handle; `None` for a sheet that has no name yet or is gone.
-    sheet_ids: Vec<Option<SheetId>>,
     /// The frozen rows and columns by sheet handle.
     frozen: Vec<(u32, u32)>,
     last_move: LastMove,
@@ -103,31 +101,29 @@ impl CellStore {
         texts: &str,
         shown: &[u32],
     ) -> bool {
-        let Some(sheet_id) = self.objects.sheet_id(SheetHandle::from_raw(sheet)).cloned() else {
+        let Some(sheet_id) = self.tabs.id(SheetHandle::from_raw(sheet)) else {
             return false;
         };
 
         self.objects
             .document
-            .open_notes(&sheet_id, first_id, cells, texts, shown)
+            .open_notes(sheet_id, first_id, cells, texts, shown)
     }
 
     /// Adds the merges of a sheet that is opened, see [`Document::open_merges`].
     pub fn open_merges(&mut self, sheet: u32, first_id: u32, areas: &[u32]) -> bool {
-        let Some(sheet_id) = self.objects.sheet_id(SheetHandle::from_raw(sheet)).cloned() else {
+        let Some(sheet_id) = self.tabs.id(SheetHandle::from_raw(sheet)) else {
             return false;
         };
 
-        self.objects
-            .document
-            .open_merges(&sheet_id, first_id, areas)
+        self.objects.document.open_merges(sheet_id, first_id, areas)
     }
 
     /// The objects of one type on a sheet as a JSON list; `None` for a type or a
     /// sheet that doesn't exist.
     #[must_use]
     pub fn sheet_objects(&self, sheet: u32, object_type: &str) -> Option<String> {
-        let sheet_id = self.objects.sheet_id(SheetHandle::from_raw(sheet))?;
+        let sheet_id = self.tabs.id(SheetHandle::from_raw(sheet))?;
         objects_answer(&self.objects.document, Some(sheet_id), object_type)
     }
 
@@ -136,7 +132,7 @@ impl CellStore {
     /// need more than that; [`Self::sheet_objects`] has everything.
     #[must_use]
     pub fn sheet_object_areas(&self, sheet: u32, object_type: &str) -> Option<Vec<u32>> {
-        let sheet_id = self.objects.sheet_id(SheetHandle::from_raw(sheet))?;
+        let sheet_id = self.tabs.id(SheetHandle::from_raw(sheet))?;
         shifted_areas(&self.objects.document, sheet_id, object_type)
     }
 
@@ -170,8 +166,7 @@ impl CellStore {
         sheets: [SheetHandle; 2],
         cells: ObjectMove<'_>,
     ) -> bool {
-        self.objects
-            .follow(sheets, cells, &self.sheet_lookup, &self.sheet_names)
+        self.objects.follow(&self.tabs, sheets, cells)
     }
 
     /// Puts the objects back when their cells couldn't move after all.
@@ -198,32 +193,37 @@ pub fn object_changes_after_edit(changes: &str, sheet_id: &str, edit: &[u32]) ->
     ))
 }
 
-impl WorkbookObjects {
-    fn sheet_id(&self, sheet: SheetHandle) -> Option<&SheetId> {
-        self.sheet_ids.get(sheet.index())?.as_ref()
+impl CellStore {
+    /// The references in a rule's formula, read the way they follow moved cells.
+    pub(super) const fn object_formulas(&self) -> ObjectFormulas<'_> {
+        ObjectFormulas { tabs: &self.tabs }
     }
+}
 
-    /// Gives a sheet its id and name. Returns `false`, changing nothing, for ones
-    /// that another sheet has.
-    pub(crate) fn name_sheet(&mut self, sheet: SheetHandle, id: &str, name: &str) -> bool {
-        let Some(sheet_id) = SheetId::new(id) else {
-            return false;
-        };
+impl WorkbookObjects {
+    /// Gives the sheet that had the id `earlier` this id and name. Returns `false`,
+    /// changing nothing, for ones that another sheet has.
+    pub(crate) fn name_sheet(
+        &mut self,
+        sheet_id: &SheetId,
+        earlier: Option<&SheetId>,
+        name: &str,
+    ) -> bool {
         let sheet_name = SheetName::kept(name);
 
         let tabs = self.document.tabs();
         let mut changes = Vec::new();
-        if tabs.tab(&sheet_id).is_some() {
+        if tabs.tab(sheet_id).is_some() {
             changes.push(TabChange::Rename {
                 sheet_id: sheet_id.clone(),
                 name: sheet_name,
             });
         } else {
             let mut place = tabs.as_slice().len();
-            if let Some(earlier) = self.sheet_id(sheet) {
+            if let Some(replaced_id) = earlier {
                 place -= 1;
                 changes.push(TabChange::Remove {
-                    sheet_id: earlier.clone(),
+                    sheet_id: replaced_id.clone(),
                 });
             }
 
@@ -237,17 +237,7 @@ impl WorkbookObjects {
             });
         }
 
-        if self.change_tabs(changes).is_err() {
-            return false;
-        }
-
-        let index = sheet.index();
-        if self.sheet_ids.len() <= index {
-            self.sheet_ids.resize(index + 1, None);
-        }
-
-        self.sheet_ids[index] = Some(sheet_id);
-        true
+        self.change_tabs(changes).is_ok()
     }
 
     /// Returns the changes that undo what this did to objects.
@@ -273,12 +263,7 @@ impl WorkbookObjects {
 
     /// Removes the sheet with its objects. [`CellStore::take_moved_objects`]
     /// gives the undo.
-    pub(crate) fn remove_sheet(&mut self, sheet: SheetHandle) {
-        let removed = self.sheet_ids.get_mut(sheet.index()).and_then(Option::take);
-        let Some(sheet_id) = removed else {
-            return;
-        };
-
+    pub(crate) fn remove_sheet(&mut self, sheet_id: SheetId) {
         self.last_move = match self.change_tabs(vec![TabChange::Remove { sheet_id }]) {
             Ok(undo) => LastMove::Moved(MovedObjects {
                 previous: undo.clone(),
@@ -291,6 +276,7 @@ impl WorkbookObjects {
 
     fn merges_across_frozen_lines(
         &self,
+        tabs: &Tabs,
         moved: &MovedObjects,
         sheets: [SheetHandle; 2],
     ) -> Vec<ObjectKey> {
@@ -300,7 +286,7 @@ impl WorkbookObjects {
             };
 
             sheets.into_iter().any(|sheet| {
-                let is_there = self.sheet_id(sheet).is_some_and(|id| key.is_on(id));
+                let is_there = tabs.id(sheet).is_some_and(|id| key.is_on(id));
                 let frozen = self.frozen.get(sheet.index());
                 is_there && frozen.is_some_and(|&lines| is_across(merge.area.area(), lines))
             })
@@ -310,21 +296,11 @@ impl WorkbookObjects {
         changed.filter(|key| crosses(key)).cloned().collect()
     }
 
-    fn follow(
-        &mut self,
-        sheets: [SheetHandle; 2],
-        cells: ObjectMove<'_>,
-        sheet_by_name: &FxHashMap<String, SheetHandle>,
-        sheet_names: &[String],
-    ) -> bool {
+    fn follow(&mut self, tabs: &Tabs, sheets: [SheetHandle; 2], cells: ObjectMove<'_>) -> bool {
         self.last_move = LastMove::Untouched;
 
-        let followed = self.with_moved_cells(sheets, cells, |objects, moved| {
-            let formulas = ObjectFormulas {
-                sheet_by_name,
-                sheet_names,
-                sheet_ids: &objects.sheet_ids,
-            };
+        let formulas = ObjectFormulas { tabs };
+        let followed = self.with_moved_cells(tabs, sheets, cells, |objects, moved| {
             let outcome =
                 objects
                     .document
@@ -333,7 +309,7 @@ impl WorkbookObjects {
                 return Ok(outcome);
             }
 
-            let mut across = objects.merges_across_frozen_lines(&outcome, sheets);
+            let mut across = objects.merges_across_frozen_lines(tabs, &outcome, sheets);
             let Some(merge) = across.pop() else {
                 return Ok(outcome);
             };
@@ -345,11 +321,6 @@ impl WorkbookObjects {
 
             across.push(merge);
             let removed = across.into_iter().map(ObjectChange::Remove).collect();
-            let formulas = ObjectFormulas {
-                sheet_by_name,
-                sheet_names,
-                sheet_ids: &objects.sheet_ids,
-            };
             objects.document.move_objects(
                 moved,
                 ObjectChanges::new(removed).unwrap_or_default(),
@@ -374,27 +345,28 @@ impl WorkbookObjects {
     /// `None` when a sheet has no id, or for an order that isn't one of the rows.
     fn with_moved_cells<T>(
         &mut self,
+        tabs: &Tabs,
         sheets: [SheetHandle; 2],
         cells: ObjectMove<'_>,
         act: impl FnOnce(&mut Self, &MovedCells<'_>) -> T,
     ) -> Option<T> {
-        let source = self.sheet_id(sheets[0])?.clone();
-        let target = self.sheet_id(sheets[1])?.clone();
+        let source = tabs.id(sheets[0])?;
+        let target = tabs.id(sheets[1])?;
 
         Some(match cells {
-            ObjectMove::Shift(shift) => act(self, &MovedCells::on_sheet(&source, shift)),
+            ObjectMove::Shift(shift) => act(self, &MovedCells::on_sheet(source, shift)),
             ObjectMove::MoveLines(moved, made_by) => {
                 let shift = Shift::Lines(LineShift::Move(moved));
-                act(self, &MovedCells::on_sheet(&source, shift).made_by(made_by))
+                act(self, &MovedCells::on_sheet(source, shift).made_by(made_by))
             }
             ObjectMove::ShiftPart(part, last_cell) => {
-                let moved = MovedCells::on_sheet(&source, Shift::Part(part));
+                let moved = MovedCells::on_sheet(source, Shift::Part(part));
                 act(self, &moved.ending_at(last_cell))
             }
-            ObjectMove::Cut(cut) => act(self, &MovedCells::cut(&source, &target, cut)),
+            ObjectMove::Cut(cut) => act(self, &MovedCells::cut(source, target, cut)),
             ObjectMove::Sort(area, order) => {
                 let rows = SortedRows::new(area, &RowOrder::from_permutation(order.to_vec())?)?;
-                act(self, &MovedCells::sort(&source, &rows))
+                act(self, &MovedCells::sort(source, &rows))
             }
         })
     }
