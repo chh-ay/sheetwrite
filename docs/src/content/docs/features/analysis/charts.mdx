@@ -495,9 +495,12 @@ other series take the chart's automatic colors by their place. When you reorder
 the pivot's `values`, update `value` here and `pivotValues`, because both are
 positions.
 
-```ts partial="requires surrounding host state" title="Partial example"
+```ts prelude="core" partial="requires a grid created after initSheetwrite({ addons: [chartsAddon()] }), with a pivot sales-by-region that has a channel field on its columns" title="A PivotChart with a red series and a line on the secondary axis"
 grid.setChart({
-  ...chart,
+  id: "sales-by-channel",
+  kind: "column",
+  anchor: { row: 1, col: 6, offsetX: 0, offsetY: 0, width: 480, height: 288 },
+  series: [],
   pivot: "sales-by-region",
   pivotSeries: [
     { items: ["Online"], value: 0, fill: "#ff0000" },
