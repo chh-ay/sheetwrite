@@ -271,6 +271,7 @@ impl CellStore {
             WrittenCells::Styles(styles) => {
                 let revision = self.edit.next_cell_revision();
                 let cells = &mut self.sheets[write.sheet].cells;
+
                 for (at, style) in styled_cells(styles) {
                     let (row, column) = (usize_from_u32(at.0), usize_from_u32(at.1));
                     let is_written = cells.write_style(row, column, style, revision);
@@ -279,6 +280,7 @@ impl CellStore {
             }
             WrittenCells::Cleared(area) => {
                 let filled: Vec<Place> = self.filled_cells(write.sheet_id, area).collect();
+
                 for at in filled {
                     let cell = StyledCell {
                         style: self.held_style(write.sheet, at),

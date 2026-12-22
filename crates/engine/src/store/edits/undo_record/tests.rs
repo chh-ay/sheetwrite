@@ -53,22 +53,26 @@ fn random_cells(random: &mut Random, offsets: &[u32]) -> Cells {
         formulas: Vec::new(),
     };
     let may_have_formulas = random.below(2) == 0;
+
     for &offset in offsets {
         let kind = [KIND_EMPTY, KIND_NUMBER, KIND_STRING, KIND_BOOL][random.below(4)];
         let is_formula = may_have_formulas && random.below(3) == 0;
         cells.kinds.push(if is_formula { KIND_EMPTY } else { kind });
         cells.numbers.push(f64::from(index(random.below(2))));
+
         if !is_formula && kind == KIND_STRING {
             cells.texts.extend(b"text");
             cells.text_ends.push(index(cells.texts.len()));
         }
         cells.styles.push(index(random.below(3)));
+
         if is_formula {
             let formula = ["=A1+1", "=SUM(B:B)", "=SEQUENCE(2,2)"][random.below(3)];
             cells.formula_offsets.push(offset);
             cells.formulas.push(formula.to_owned());
         }
     }
+
     cells
 }
 
@@ -126,6 +130,7 @@ fn write(store: &mut CellStore, write: &Write) {
             );
             assert_eq!(status, 0);
         }
+
         Write::Sparse { offsets, cells } => {
             let status = store.set_sparse_block(
                 0,
@@ -144,6 +149,7 @@ fn write(store: &mut CellStore, write: &Write) {
             );
             assert_eq!(status, 0);
         }
+
         Write::Clear {
             first,
             last,
@@ -152,6 +158,7 @@ fn write(store: &mut CellStore, write: &Write) {
         } => {
             assert!(store.clear_range(0, first.0, first.1, last.0, last.1, contents, style));
         }
+
         Write::Restyle { first, last } => {
             let old = store.range_style_ids(0, first.0, first.1, last.0, last.1);
             let new: Vec<u32> = old.iter().map(|id| (id + 1) % 4).collect();
