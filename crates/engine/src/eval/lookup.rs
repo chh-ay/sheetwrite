@@ -47,6 +47,12 @@ pub(super) fn positive_index(value: &Value) -> Result<usize, FormulaError> {
     Ok(index as usize - 1)
 }
 
+/// CHOOSE's position. It rounds down like [`positive_index`], but takes
+/// 3-1E-8 for 2.
+pub(super) fn choice_index(value: &Value) -> Result<usize, FormulaError> {
+    positive_index(&Value::Number(number_from_value(value)?.floor()))
+}
+
 /// Which part of a lookup range holds the search list.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum ListPart {
@@ -842,10 +848,10 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
     ) -> Result<Option<usize>, FormulaError> {
         let (Search::Regex(_), Value::Text(text)) = (query.search, query.key) else {
-            return self.search_list(argument, part, query, None, pass);
+            return self.search_list((argument, part), query, None, pass);
         };
         let mut pattern = lookup_pattern_family(pass.results, text)?;
-        let found = self.search_list(argument, part, query, Some(&mut pattern), pass);
+        let found = self.search_list((argument, part), query, Some(&mut pattern), pass);
 
         pattern.return_steps(pass.results);
         found
@@ -855,8 +861,7 @@ impl CellStore {
     /// its pass state when several formulas read it.
     fn search_list(
         &self,
-        argument: &LookupArg,
-        part: ListPart,
+        (argument, part): (&LookupArg, ListPart),
         query: LookupQuery<'_>,
         pattern: Option<&mut LookupPattern>,
         pass: &mut EvalPass<'_>,

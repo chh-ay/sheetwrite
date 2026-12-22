@@ -143,7 +143,6 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
     ) -> FormulaResult<IndexTarget<'a>> {
         let EvalAt { sheet, depth } = at;
-        let is_computed = matches!(indexed, IndexArea::Expression(_));
         let matrix = match indexed {
             IndexArea::Range(range) => ArrayView::Range(RangeView::new(self, range, depth + 1)?),
             IndexArea::Expression(area) => {
@@ -156,7 +155,7 @@ impl CellStore {
         let (row, column) = match col_arg(arguments) {
             None if rows == 1 => (1, first),
             None if columns == 1 => (first, 1),
-            None if is_computed => (first, 0),
+            None if is_computed_table(&arguments[0]) => (first, 0),
             None => return Err(FormulaError::Ref),
             Some(column) => (
                 first,

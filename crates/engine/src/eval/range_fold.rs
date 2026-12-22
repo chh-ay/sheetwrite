@@ -4,7 +4,7 @@
 use std::ops::Range;
 
 use super::areas::has_areas;
-use super::argument::can_be_reference;
+use super::argument::{can_be_reference, may_pass_cell};
 use super::functions::{treats_cell_as_reference, ReductionFold};
 use super::range_reader::RangeReader;
 use super::value::aggregate_number;
@@ -359,7 +359,7 @@ fn sum_scalar_or_range<'s>(
         }),
         Ast::Missing | Ast::Func(Func::Union | Func::Intersect, ..) | Ast::SheetSpan(_) => None,
         _ if produces_array_with(argument, &shapes) => None,
-        _ if can_be_reference(argument, names) => Some(SumArg::Returned),
+        _ if may_pass_cell(argument, names) => Some(SumArg::Returned),
         Ast::Num(_)
         | Ast::Str(_)
         | Ast::Bool(_)

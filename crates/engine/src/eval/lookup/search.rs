@@ -201,10 +201,10 @@ pub(super) fn find_match<L: SearchList>(
             }
         },
         Search::Regex(occurrence) => {
-            let Some(pattern) = pattern else {
+            let Some(program) = pattern else {
                 return Ok(scan(list, key, (Fallback::Nothing, occurrence), shared));
             };
-            return pattern_scan(list, pattern, occurrence);
+            return pattern_scan(list, program, occurrence);
         }
         Search::Scan(fallback, occurrence) => scan(list, key, (fallback, occurrence), shared),
         Search::Binary(fallback, order) => binary_search(list, key, fallback, order),

@@ -19,7 +19,7 @@ use crate::store::CellStore;
 use crate::types::{FormulaError, Value};
 
 use super::array::{ast_produces_array, Shapes};
-use super::lookup::positive_index;
+use super::lookup::choice_index;
 use super::matrix::{add_text_bytes, EvalMatrix};
 use super::operators::Operand;
 use super::shape::SizeBound;
@@ -140,7 +140,7 @@ impl Branching {
             },
             Self::Ifs => pick_ifs(arguments.len(), element),
             Self::Switch => pick_switch(arguments.len(), element),
-            Self::Choose => match positive_index(&element(0)) {
+            Self::Choose => match choice_index(&element(0)) {
                 Ok(position) if position + 1 < arguments.len() => Pick::Argument(position + 1),
                 Ok(_) => Pick::Value(Value::Error(FormulaError::Value)),
                 Err(error) => Pick::Value(Value::Error(error)),
@@ -201,6 +201,9 @@ struct LiftedCall<'a> {
     depth: usize,
 }
 
+/// An argument and where to evaluate it, or the call's own value.
+type ChosenArgument<'a> = Result<(&'a Ast, EvalAt), Value>;
+
 impl CellStore {
     /// An IF, IFERROR, IFNA, IFS, SWITCH or CHOOSE `call` as an array, or
     /// `None` when it is a scalar expression. CHOOSE always answers, so
@@ -225,6 +228,37 @@ impl CellStore {
             return Some(Err(FormulaError::Loading));
         }
         Some(self.eval_branches(call, sheet, pass, depth))
+    }
+
+    /// What `argument`, which makes no array, returns: the argument that IF,
+    /// IFS, SWITCH or CHOOSE picks, through every such call, and where to
+    /// evaluate it. `Err` is a call's own value.
+    pub(super) fn chosen_argument<'a>(
+        &self,
+        argument: &'a Ast,
+        mut at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> ChosenArgument<'a> {
+        let mut chosen = argument;
+        while let Ast::Func(
+            func @ (Func::If | Func::Ifs | Func::Switch | Func::Choose),
+            arguments,
+            _,
+        ) = chosen
+        {
+            let Some(kind) = Branching::of(*func).filter(|kind| kind.takes(arguments.len())) else {
+                break;
+            };
+            let picked = kind.pick(arguments, |index| {
+                self.eval_ast(&arguments[index], at.sheet, pass, at.depth + 1)
+            });
+            chosen = match picked {
+                Pick::Argument(index) => &arguments[index],
+                Pick::Value(value) => return Err(value),
+            };
+            at = at.deeper();
+        }
+        Ok((chosen, at))
     }
 
     /// The argument a call of `func` returns as it is, a reference too, as

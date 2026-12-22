@@ -33,7 +33,7 @@ use crate::store::CellStore;
 use crate::types::{CellRange, EvalResult, FormulaError, Value};
 
 use super::argument::Reference;
-use super::lookup::{integer_arg, positive_index};
+use super::lookup::{choice_index, integer_arg, positive_index};
 use super::matrix::{optional_ast, range_from_ast, EvalMatrix, SPILL_MAX_COLS, SPILL_MAX_ROWS};
 use super::place::{current_formula_origin, read_shifted};
 use super::value::{bool_from_value, number_from_value, text_from_value};
@@ -763,7 +763,7 @@ impl CellStore {
             return Err(FormulaError::Value);
         }
         let index_value = self.eval_ast(&arguments[0], sheet, pass, depth + 1);
-        let position = positive_index(&index_value)?;
+        let position = choice_index(&index_value)?;
         let selected = arguments.get(position + 1).ok_or(FormulaError::Value)?;
         if range_from_ast(selected, self.name_scope(sheet)).is_some() {
             return Ok(self
