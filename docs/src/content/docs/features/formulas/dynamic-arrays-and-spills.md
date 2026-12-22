@@ -97,7 +97,9 @@ When the condition is one value, the function returns the argument it takes, whi
 
 A function that takes one value runs once for each element when it gets an array or a range there, as in Excel, and returns an array of the same shape. For example, `=LEN(A1:A3)` spills three lengths, `=ROUND(B1:B3,{0,1})` spills a three-by-two table, and `=SUM(LEN(A1:A3))` adds the lengths. This covers the math, trigonometry, text, date, logical and IS functions, the financial functions `PV`, `FV`, `PMT`, `IPMT`, `PPMT` and `RATE`, and `RANDBETWEEN`, which draws once for each element.
 
-Arguments that take a range are never expanded. `SUM(A1:A3)` adds the range. In `COUNTIF`, `SUMIF` and `AVERAGEIF` only the criteria expand, in `LARGE`, `SMALL`, `PERCENTILE.INC` and `QUARTILE.INC` only `k`, in `LOOKUP` only the lookup value, and in `MATCH`, `XMATCH`, `VLOOKUP` and `HLOOKUP` the lookup value and the number arguments. For example, `=LARGE(A1:A10,{1,2,3})` returns the three largest values.
+Arguments that take a range are never expanded. `SUM(A1:A3)` adds the range. In `COUNTIF`, `SUMIF` and `AVERAGEIF` only the criteria expand, in `LARGE`, `SMALL`, `PERCENTILE.INC` and `QUARTILE.INC` only `k`, in `LOOKUP` only the lookup value, and in `MATCH`, `XMATCH`, `VLOOKUP` and `HLOOKUP` the lookup value and the number arguments. For example, `=LARGE(A1:A10,{1,2,3})` returns the three largest values. In `INDEX` the positions expand: `=INDEX(SORT(A1:B9,2,-1),SEQUENCE(3),{1,2})` returns the first three rows of the sorted table.
+
+A function that returns an array itself, such as `SEQUENCE`, `TAKE` or `DROP`, gives only the first value of each result when a count is an array or a range: `=SEQUENCE({2,3})` is `{1,1}`. `TAKE`, `DROP` and `TRIMRANGE` of a range give `#VALUE!` there, as in Excel. Give each count as one value.
 
 The arguments expand with the same rules as operators: a single row repeats down, a single column across, and an array with fewer rows or columns than the result, and more than one, gives `#N/A` in the cells outside it. An error stays in its own element: `=ISERROR(A1:A3)` tests each cell.
 
@@ -112,7 +114,7 @@ The functions in the engine's [families](/docs/start/engine-families/) apply the
 - `UNIQUE(array, [by_col], [exactly_once])` preserves first-seen order. `by_col=TRUE` compares columns; `exactly_once=TRUE` keeps only items occurring once. An empty result is `#CALC!`.
 - `TRANSPOSE(array)` swaps rows and columns.
 - `SEQUENCE(rows, [columns], [start], [step])` requires positive integer dimensions and defaults to one column, start `1`, step `1`; values fill row-major.
-- `TAKE`/`DROP(array, rows, [columns])` use positive counts from the start and negative counts from the end. A zero or empty result is `#CALC!`; counts beyond an axis clamp to that axis.
+- `TAKE`/`DROP(array, rows, [columns])` use positive counts from the start and negative counts from the end. A result without rows or columns is `#CALC!`; counts beyond an axis clamp to that axis.
 - `CHOOSECOLS`/`CHOOSEROWS(array, index1, …)` use 1-based positive indices and end-relative negative indices. Repeated indices repeat output axes; zero/out-of-range indices return `#VALUE!`.
 
 Errors inside a returned array stay at their corresponding spill children; a mixed result such

@@ -5,7 +5,7 @@ use crate::record::{checked_list, checked_text, one_of, record};
 use crate::text_rules::is_within;
 
 /// As many levels as Excel's Sort dialog has.
-const KEYS_MAX: usize = 64;
+pub(crate) const KEYS_MAX: usize = 64;
 
 /// Excel keeps a custom list in one text of this length.
 const LIST_ENTRIES_MAX: usize = 255;
@@ -68,7 +68,7 @@ fn are_different(keys: &[SortKey]) -> bool {
 
 impl SortKeys {
     /// Without the keys of columns that are removed or leave `area`.
-    pub(crate) fn after_shift(&self, shift: LineShift, area: Area) -> Self {
+    pub(crate) fn after_shift(&self, shift: LineShift, area: Option<Area>) -> Self {
         let keys = self.as_slice().iter().filter_map(|key| {
             Some(SortKey {
                 column: column_after_shift(key.column, shift, area)?,
@@ -80,11 +80,20 @@ impl SortKeys {
     }
 }
 
-/// `None` for a column that is removed or leaves `area`.
-pub(crate) fn column_after_shift(column: Col, shift: LineShift, area: Area) -> Option<Col> {
-    let columns = area.lines(Axis::Column);
+/// `None` for a column that is removed or leaves `area`. Without an `area` it can
+/// go anywhere on its sheet.
+pub(crate) fn column_after_shift(column: Col, shift: LineShift, area: Option<Area>) -> Option<Col> {
     let index = shift.carry_line(column.index())?;
-    let is_inside = columns.first() <= index && index <= columns.last();
+    let is_inside = area.is_none_or(|own_area| {
+        let columns = own_area.lines(Axis::Column);
+        columns.first() <= index && index <= columns.last()
+    });
 
     is_inside.then(|| Col::new(index)).flatten()
+}
+
+/// Moved columns can change places, so each one finds its own.
+pub(crate) fn insert_by_column<T>(items: &mut Vec<T>, item: T, column_of: impl Fn(&T) -> Col) {
+    let place = items.partition_point(|before| column_of(before) < column_of(&item));
+    items.insert(place, item);
 }

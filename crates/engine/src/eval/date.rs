@@ -1,7 +1,7 @@
 //! Excel serial date conversion, parsing, and formatting.
 
 use crate::calc::Func;
-use crate::clock::unix_milliseconds;
+use crate::clock::local_milliseconds;
 use crate::convert::div_floor;
 use crate::convert::{div_floor_nonnegative, rem_floor_nonnegative};
 use crate::types::FormulaError;
@@ -30,11 +30,12 @@ pub(crate) struct YearMonthDay {
     pub(crate) day: i64,
 }
 
-/// The host's current instant as a UTC serial, the conversion the TypeScript
-/// store uses for `recalculateVolatile`, so both clocks agree to the
-/// millisecond in every host timezone.
+/// What the user's wall clock shows, as a serial. `recalculateVolatile` of the
+/// TypeScript store converts its date the same way, so both agree in every time
+/// zone.
 pub(super) fn host_clock_serial() -> f64 {
-    unix_milliseconds() / MILLISECONDS_PER_DAY + UNIX_EPOCH_SERIAL as f64
+    // Whole milliseconds, so only the division rounds, as in core's `dateToSerial`.
+    (local_milliseconds() + UNIX_EPOCH_SERIAL as f64 * MILLISECONDS_PER_DAY) / MILLISECONDS_PER_DAY
 }
 
 /// The days from 1970-01-01 to a date of the real (proleptic Gregorian)
@@ -232,7 +233,7 @@ const SECONDS_PER_MINUTE: u64 = 60;
 
 /// Bytes that start a date or time code, quoted text, an escape or a
 /// bracket. A run of other bytes is literal text.
-const CODE_BYTES: &[u8] = b"ymdhsa.[\"\\_*/";
+const CODE_BYTES: &[u8] = b"eymdhsa.[\"\\_*/";
 
 /// Whether the next date or time code in `rest` is a second, which makes
 /// an `m` before it minutes.
@@ -246,7 +247,7 @@ fn second_follows(rest: &[u8]) -> bool {
             _ if quoted => {}
             b'\\' => escaped = true,
             b's' => return true,
-            b'y' | b'm' | b'd' | b'h' => return false,
+            b'e' | b'y' | b'm' | b'd' | b'h' => return false,
             _ => {}
         }
     }
@@ -429,14 +430,19 @@ fn lowercase<'b>(
 /// `serial` shown with a date or time format section, as TEXT shows it;
 /// `Ok(None)` when the section has no date or time code. A negative serial,
 /// or one that rounds past 31 December 9999, is `#VALUE!`, as in Excel,
-/// whose cell fills with `#` instead (read off in Excel 16.0). `m` and `mm`
-/// are minutes right after an hour or right before a second.
+/// whose cell fills with `#` instead (read off in Excel 16.0). A negative
+/// section shows its number without the sign, so `is_negative` tells that the
+/// number itself has one; elapsed times such as `[h]` take it. `m` and `mm`
+/// are minutes after an hour or a second, also with a day between them, and
+/// right before a second. After a second they are the month again when the
+/// minutes came before it, as in `mm:ss mm`.
 pub(super) fn format_date_serial(
     serial: f64,
+    is_negative: bool,
     section: &str,
     locale: Shown<'_>,
 ) -> Result<Option<String>, FormulaError> {
-    match date_text(serial, section, &locale) {
+    match date_text(serial, is_negative, section, &locale) {
         None => Ok(None),
         Some((_, false)) => Err(FormulaError::Value),
         Some((text, true)) => Ok(Some(text)),
@@ -448,9 +454,23 @@ fn follows_seconds(code: &[u8], at: usize) -> bool {
     code.get(at + 1) == Some(&b'0') && before.strip_suffix(b"]").unwrap_or(before).ends_with(b"s")
 }
 
+/// What the next `m` or `mm` of a date section means.
+#[derive(Clone, Copy, PartialEq)]
+enum NextM {
+    Month,
+    Minutes,
+    /// The minutes are written, and only another hour brings them back.
+    MonthAgain,
+}
+
 /// `None` when the section has no date or time code; the flag is whether Excel can
 /// show the serial. `[h]` alone counts from zero, so it has a sign and no last day.
-fn date_text(serial: f64, section: &str, locale: &Shown<'_>) -> Option<(String, bool)> {
+fn date_text(
+    serial: f64,
+    is_negative: bool,
+    section: &str,
+    locale: &Shown<'_>,
+) -> Option<(String, bool)> {
     let written_serial = serial.abs();
     let mut short = [0u8; SHORT_CODE_LEN];
     let mut long = Vec::new();
@@ -465,7 +485,7 @@ fn date_text(serial: f64, section: &str, locale: &Shown<'_>) -> Option<(String, 
     let units = (written_serial * SECONDS_PER_DAY as f64 * fraction_scale as f64).round() as u64;
     let seconds = units.div_euclid(fraction_scale);
     let days = seconds.div_euclid(SECONDS_PER_DAY as u64);
-    let in_range = serial >= 0.0 && days <= LAST_DAY;
+    let in_range = !is_negative && days <= LAST_DAY;
     let YearMonthDay { year, month, day } = excel_date_parts(days.min(LAST_DAY) as f64)?;
     let day_seconds = seconds % SECONDS_PER_DAY as u64;
     let hour = day_seconds.div_euclid(SECONDS_PER_HOUR);
@@ -474,21 +494,22 @@ fn date_text(serial: f64, section: &str, locale: &Shown<'_>) -> Option<(String, 
     let mut shown = Vec::with_capacity(code.len() + SHOWN_EXTRA_LEN);
     let mut has_code = false;
     let mut has_date_code = fraction_digits > 0;
-    let mut after_hour = false;
+    let mut next_m = NextM::Month;
     let mut index = 0;
     while index < code.len() {
         let byte = code[index];
         let run = run_len(code, index);
         let mut used = run;
-        let mut is_code = b"ymdhs".contains(&byte);
+        let mut is_code = b"eymdhs".contains(&byte);
         let mut is_hour = byte == b'h';
+        let is_minutes = byte == b'm'
+            && run <= 2
+            && (next_m == NextM::Minutes || second_follows(&code[index + run..]));
         let mut text: &[u8] = b"";
         let number = match byte {
             b'y' if run <= 2 => Some((year as u64 % 100, 2)),
-            b'y' => Some((year as u64, 4)),
-            b'm' if run <= 2 && (after_hour || second_follows(&code[index + run..])) => {
-                Some((day_seconds.div_euclid(SECONDS_PER_MINUTE) % 60, run))
-            }
+            b'y' | b'e' => Some((year as u64, 4)),
+            b'm' if is_minutes => Some((day_seconds.div_euclid(SECONDS_PER_MINUTE) % 60, run)),
             b'm' if run <= 2 => Some((month as u64, run)),
             b'd' if run <= 2 => Some((day as u64, run)),
             b'm' | b'd' => {
@@ -514,6 +535,11 @@ fn date_text(serial: f64, section: &str, locale: &Shown<'_>) -> Option<(String, 
             _ => {
                 let separator = locale.date_separator().as_bytes();
                 (text, used) = text_part(section.as_bytes(), code, index, hour < 12, separator);
+                // `AM/PM` alone makes the section a time.
+                if byte == b'a' && meridiem_len(&code[index..]) > 0 {
+                    has_code = true;
+                    has_date_code = true;
+                }
                 None
             }
         };
@@ -524,7 +550,12 @@ fn date_text(serial: f64, section: &str, locale: &Shown<'_>) -> Option<(String, 
         if is_code {
             has_code = true;
             has_date_code |= byte != b'[';
-            after_hour = is_hour;
+            next_m = match byte {
+                _ if is_hour => NextM::Minutes,
+                b's' if next_m == NextM::Month => NextM::Minutes,
+                b'm' if is_minutes || next_m == NextM::Minutes => NextM::MonthAgain,
+                _ => next_m,
+            };
         }
         index += used;
     }
@@ -678,10 +709,10 @@ fn holiday_serials(values: &FuncAccumulator, index: usize) -> Result<Vec<i64>, F
     for entry in entries {
         let number = match &entry.value {
             Value::Blank => continue,
-            Value::Text(text) if text.trim().is_empty() => continue,
+            Value::Number(number) => *number,
             Value::Text(text) => number_from_text(text)?,
+            Value::Bool(_) => return Err(FormulaError::Value),
             Value::Error(error) => return Err(*error),
-            value @ (Value::Number(_) | Value::Bool(_)) => number_from_value(value)?,
         };
         if !number.is_finite() {
             return Err(FormulaError::Num);
@@ -697,17 +728,27 @@ fn holiday_serials(values: &FuncAccumulator, index: usize) -> Result<Vec<i64>, F
     Ok(sorted)
 }
 
+/// The days that WORKDAY and WORKDAY.INTL move. Unlike the months of EDATE they
+/// round down, so -0.5 is one workday back.
+pub(super) fn workdays_arg(values: &FuncAccumulator) -> Result<i64, FormulaError> {
+    let days = number_arg(values, 1, None)?.floor();
+    if days.abs() > MAX_DATE_SCAN as f64 {
+        return Err(FormulaError::Num);
+    }
+
+    Ok(days as i64)
+}
+
 fn workday(values: &FuncAccumulator) -> Result<f64, FormulaError> {
     require_arity(values, 2, 3)?;
     let current = serial_date_arg(values, 0)?;
-    let days = integer_arg(values, 1, None)?;
-    let mut holidays = holiday_serials(values, 2)?;
+    let days = workdays_arg(values)?;
+    // Excel checks no holiday then: `=WORKDAY(45000,0,"x")` is 45000.
     if days == 0 {
         return Ok(current as f64);
     }
-    if days.unsigned_abs() > MAX_DATE_SCAN as u64 {
-        return Err(FormulaError::Num);
-    }
+
+    let mut holidays = holiday_serials(values, 2)?;
     // Count whole weeks and holidays instead of visiting every calendar day.
     let mut retained = 0;
     for index in 0..holidays.len() {

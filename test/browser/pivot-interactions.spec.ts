@@ -16,7 +16,10 @@ declare global {
 
 const SUMMARY = "summary";
 
-/** The page point over cell `row`, `col` of the Summary sheet, found through the grid's own hit-test. */
+/**
+ * The page point over cell `row`, `col` of the Summary sheet, found through the grid's own hit-test.
+ * It looks from the right, because the hit-test also gives column A for a point over the row numbers.
+ */
 async function point_of(page: Page, row: number, col: number): Promise<{ x: number; y: number }> {
   const point = await page.evaluate(
     ([sheet, target_row, target_col]) => {
@@ -25,10 +28,10 @@ async function point_of(page: Page, row: number, col: number): Promise<{ x: numb
       if (!grid || !host) return null;
       const rect = host.getBoundingClientRect();
       for (let y = rect.top + 4; y < rect.bottom; y += 6) {
-        for (let x = rect.left + 4; x < rect.right; x += 12) {
+        for (let x = rect.right - 4; x > rect.left; x -= 12) {
           const cell = grid.getCellAtPoint(x, y);
           if (cell?.sheet === sheet && cell.row === target_row && cell.col === target_col) {
-            return { x: x + 6, y: y + 3 };
+            return { x: x - 6, y: y + 3 };
           }
         }
       }

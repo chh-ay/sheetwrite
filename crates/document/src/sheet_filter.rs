@@ -2,7 +2,7 @@ use sheetwrite_base::{Area, Axis, Carried, Col, LineShift, PartShift, Shift};
 
 use crate::filter::FilterCondition;
 use crate::record::{checked_list, record, Fields, Input, ObjectWriter, Record};
-use crate::sort_keys::{column_after_shift, SortKeys};
+use crate::sort_keys::{column_after_shift, insert_by_column, SortKeys};
 
 /// Buttons on the first row of an area, and the rows below it that they hide or
 /// order.
@@ -101,7 +101,7 @@ impl SheetFilter {
         Some(Self {
             area,
             columns: self.columns.after_shift(lines, area),
-            sort_keys: self.sort_keys.after_shift(lines, area),
+            sort_keys: self.sort_keys.after_shift(lines, Some(area)),
         })
     }
 
@@ -115,13 +115,12 @@ impl FilterColumns {
     fn after_shift(&self, shift: LineShift, area: Area) -> Self {
         let mut columns: Vec<FilterColumn> = Vec::with_capacity(self.0.len());
         for own in &self.0 {
-            if let Some(column) = column_after_shift(own.column, shift, area) {
-                let place = columns.partition_point(|before| before.column < column);
+            if let Some(column) = column_after_shift(own.column, shift, Some(area)) {
                 let after = FilterColumn {
                     column,
                     ..own.clone()
                 };
-                columns.insert(place, after);
+                insert_by_column(&mut columns, after, |one| one.column);
             }
         }
 

@@ -909,12 +909,13 @@ struct PassRegexes {
     entries: [Option<PassRegex>; PASS_REGEX_CAPACITY],
     /// The entry the next new pattern replaces.
     next: usize,
+    extra_steps: crate::eval::regex_patterns::ExtraSteps,
 }
 
 struct PassRegex {
     pattern: String,
     insensitive: bool,
-    regex: std::rc::Rc<regex_lite::Regex>,
+    regex: std::rc::Rc<crate::regular_expression::Program>,
 }
 
 /// The sums of single-range `SUM` formulas in one pass, by range group id.
@@ -1131,7 +1132,7 @@ impl FormulaResults {
         &self,
         pattern: &str,
         insensitive: bool,
-    ) -> Option<std::rc::Rc<regex_lite::Regex>> {
+    ) -> Option<std::rc::Rc<crate::regular_expression::Program>> {
         self.scratch
             .as_ref()?
             .regexes
@@ -1148,7 +1149,7 @@ impl FormulaResults {
         &mut self,
         pattern: &str,
         insensitive: bool,
-        regex: std::rc::Rc<regex_lite::Regex>,
+        regex: std::rc::Rc<crate::regular_expression::Program>,
     ) {
         let table = &mut self.scratch.get_or_insert_with(Box::default).regexes;
         table.entries[table.next] = Some(PassRegex {
@@ -1157,6 +1158,14 @@ impl FormulaResults {
             regex,
         });
         table.next = (table.next + 1) % PASS_REGEX_CAPACITY;
+    }
+
+    pub(crate) fn extra_regex_steps(&mut self) -> &mut crate::eval::regex_patterns::ExtraSteps {
+        &mut self
+            .scratch
+            .get_or_insert_with(Box::default)
+            .regexes
+            .extra_steps
     }
 
     /// The LET slot frame of this pass, once a LET has created it.

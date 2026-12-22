@@ -4,8 +4,6 @@
 use super::*;
 use crate::calc::{parse, serialize};
 
-/// Half the stack of the browser build.
-const STACK_BYTES: usize = 512 * 1024;
 /// The column the formulas stand in, right of the numbers they read.
 const FORMULA_COLUMN: usize = 1;
 
@@ -41,15 +39,6 @@ fn recorded_cases() -> Vec<(String, String)> {
         .into_iter()
         .map(|(formula, value)| (format!("={formula}"), value))
         .collect()
-}
-
-fn on_a_small_stack(test: fn()) {
-    std::thread::Builder::new()
-        .stack_size(STACK_BYTES)
-        .spawn(test)
-        .expect("create the test thread")
-        .join()
-        .expect("the test must finish on a small stack");
 }
 
 #[test]

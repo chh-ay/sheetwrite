@@ -8,6 +8,7 @@
 // chart plots the pivot's leaf items without its totals, and the hidden
 // pivots its slicers and timelines read their items or dates from.
 
+import { findPivot } from "../find-pivot.js";
 import { baseTable, relatedTables, withModelField } from "../panels/pivot-model.js";
 import { slicerPivots } from "../slicers.js";
 import type { CellScalar } from "../types/cell.js";
@@ -128,15 +129,23 @@ function data_pivot(
 const UNPLACED_COL = 2 ** 30;
 
 /**
- * The copy of `pivot` that a chart reads: without subtotals or totals and
- * with one label column per row field, as an Excel PivotChart leaves totals
- * out.
+ * The copy of `pivot` that a chart reads: without subtotals, totals or blank
+ * lines and with one label column per row field, as an Excel PivotChart
+ * leaves them out. A field's own settings for them do not apply either.
  */
 function chart_copy(pivot: PivotDefinition, id: string): PivotDefinition {
+  const fields = pivot.fields?.map(({ field, name, itemOrder: item_order }) => ({
+    field,
+    ...(name === undefined ? {} : { name }),
+    ...(item_order === undefined ? {} : { itemOrder: item_order }),
+  }));
+
   return {
     ...pivot,
     id,
+    ...(fields === undefined ? {} : { fields }),
     layout: "tabular",
+    blankRows: false,
     subtotals: false,
     rowTotals: false,
     columnTotals: false,
@@ -325,7 +334,7 @@ export function worksheetPayload(
   const all = [...pivots];
   const unplaced = () => ({ row: 0, col: UNPLACED_COL + all.length - pivots.length });
   for (const chart of sheet.charts ?? []) {
-    const pivot = pivots.find((candidate) => candidate.id === chart.pivot);
+    const pivot = findPivot(sheets, chart.pivot)?.pivot;
     if (pivot === undefined) continue;
 
     let index = copies.get(pivot.id);

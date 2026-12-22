@@ -8,6 +8,8 @@ import { expect, siteUrl, test } from "./fixtures.js";
 // fewer scrolls sideways.
 
 const WIDTHS = [1440, 834, 390] as const;
+/** The pages are dealt out to this many tests, which run side by side in a shard's workers. */
+const PARTS = 3;
 /** The widest table that must fit a phone without scrolling. */
 const PHONE_COLUMNS = 3;
 
@@ -50,7 +52,7 @@ function table_defects(max_columns: number): string[] {
 
 /**
  * The pages to check. The 499 function pages share one generated layout, so
- * one per family stands for the rest and keeps each width within its time.
+ * one per family stands for the rest.
  */
 function pages_to_check(paths: readonly string[]): string[] {
   const families = new Set<string>();
@@ -63,26 +65,26 @@ function pages_to_check(paths: readonly string[]): string[] {
   });
 }
 
-// Each width walks every table page in a context of its own, a minute or more
-// in Firefox and WebKit: the widths run side by side in a shard's workers.
 test.describe.configure({ mode: "parallel" });
 
-for (const width of WIDTHS) {
-  test(`table code breaks only between words, and narrow tables fit, at ${width} px @portability`, async ({
+for (let part = 0; part < PARTS; part++) {
+  test(`table code breaks only between words, and narrow tables fit, part ${part + 1} of ${PARTS} @portability`, async ({
     browser,
   }) => {
     test.setTimeout(10 * 60_000);
-    const context = await browser.newContext({
-      baseURL: siteUrl(),
-      viewport: { width, height: 900 },
-    });
+    const context = await browser.newContext({ baseURL: siteUrl() });
+    const paths = pages_to_check(builtPagesMatching(/sw-table-frame/));
     const found: string[] = [];
-    for (const path of pages_to_check(builtPagesMatching(/sw-table-frame/))) {
+    for (const path of paths.filter((_, index) => index % PARTS === part)) {
       const page = await context.newPage();
       await page.goto(path, { waitUntil: "load" });
       await page.evaluate(() => document.fonts.ready);
-      const defects = await page.evaluate(table_defects, width <= 390 ? PHONE_COLUMNS : 0);
-      for (const defect of defects) found.push(`${path}: ${defect}`);
+      // Loading takes most of the time, and only CSS lays out the tables: one load serves every width.
+      for (const width of WIDTHS) {
+        await page.setViewportSize({ width, height: 900 });
+        const defects = await page.evaluate(table_defects, width <= 390 ? PHONE_COLUMNS : 0);
+        for (const defect of defects) found.push(`${path} at ${width} px: ${defect}`);
+      }
       await page.close();
     }
     await context.close();
