@@ -213,6 +213,7 @@ impl CsvImport {
     /// Reads the file's next bytes. Throws `limit row column` when the file
     /// can't be read further: `rows`, `columns`, `field` (too long), `quote`
     /// (too long and its quote still open), `cells` or `memory`.
+    #[wasm_bindgen(js_name = push)]
     pub fn push(&mut self, bytes: &[u8]) -> Result<(), String> {
         self.import.push(bytes).map_err(failure_text)
     }
@@ -229,6 +230,7 @@ impl CsvImport {
     }
 
     /// The file's end. Throws as `push`.
+    #[wasm_bindgen(js_name = finish)]
     pub fn finish(self) -> Result<CsvSheet, String> {
         let file = self.import.finish().map_err(failure_text)?;
         Ok(CsvSheet {
@@ -238,6 +240,7 @@ impl CsvImport {
     }
 
     /// Ends the read here for a preview, without the row that is cut.
+    #[wasm_bindgen(js_name = stop)]
     pub fn stop(self) -> Result<CsvSheet, String> {
         let file = self.import.stop().map_err(refusal_text)?;
         Ok(CsvSheet {
@@ -265,6 +268,7 @@ impl CsvSheet {
     /// `[delimiter, source, encoding, source]`. A delimiter is given, named
     /// by a `sep=` line, agreed by the rows, guessed or not found; an encoding is
     /// given, named by its mark, by the content, or guessed. Both count from 0.
+    #[wasm_bindgen(js_name = found)]
     #[must_use]
     pub fn found(&self) -> Vec<u32> {
         let (encoding, encoding_source) = self.file.encoding();
@@ -283,6 +287,7 @@ impl CsvSheet {
     }
 
     /// `[rows, columns]` of the sheet.
+    #[wasm_bindgen(js_name = size)]
     #[must_use]
     pub fn size(&self) -> Vec<u32> {
         let (rows, columns) = self.file.size();
@@ -292,6 +297,7 @@ impl CsvSheet {
     /// Per column of the file: whether it is left out, its type's number (0
     /// for a column of blanks), its number format's place in `formats`, then
     /// the cells of another kind as `[count, places, row, column, …]`.
+    #[wasm_bindgen(js_name = columns)]
     #[must_use]
     pub fn columns(&self) -> Vec<u32> {
         let mut numbers = Vec::new();
@@ -309,6 +315,7 @@ impl CsvSheet {
     /// Invalid characters, text after a closing quote, a quote never closed,
     /// rows of another length and texts longer than Excel's cells, each as
     /// `[count, places, row, column, …]`.
+    #[wasm_bindgen(js_name = problems)]
     #[must_use]
     pub fn problems(&self) -> Vec<u32> {
         let mut numbers = Vec::new();
@@ -339,6 +346,7 @@ impl CsvSheet {
     }
 
     /// The number format codes a cell can get, General first and empty.
+    #[wasm_bindgen(js_name = formats)]
     #[must_use]
     pub fn formats(&self) -> Vec<String> {
         EntryFormat::ALL
@@ -362,6 +370,7 @@ impl CsvSheet {
     /// Gives the cells to `sheet` of `store`, which holds nothing yet and is
     /// at least as large as `size`. `styles` has the style of each of
     /// `formats`.
+    #[wasm_bindgen(js_name = attach)]
     #[expect(
         clippy::needless_pass_by_value,
         reason = "a WebAssembly export: the copy of the array is Rust's"
@@ -409,6 +418,7 @@ impl CsvExport {
     /// text the cells show, 2 for formulas. `columns` are the sheet's
     /// columns to write. The format table is the one of
     /// `CellStore.findTextsFormats`; `undefined` when it is malformed.
+    #[wasm_bindgen(js_name = create)]
     #[expect(
         clippy::too_many_arguments,
         clippy::fn_params_excessive_bools,
@@ -470,6 +480,7 @@ impl CsvExport {
     }
 
     /// Writes a row of texts, such as the columns' names.
+    #[wasm_bindgen(js_name = names)]
     #[expect(
         clippy::needless_pass_by_value,
         reason = "a WebAssembly export: the copy of the array is Rust's"
@@ -480,12 +491,14 @@ impl CsvExport {
 
     /// Writes `rows` of `sheet`, in the order given. Returns the bytes of
     /// text written and not taken.
+    #[wasm_bindgen(js_name = rows)]
     pub fn rows(&mut self, store: &CellStore, sheet: u32, rows: &[u32]) -> usize {
         self.export.rows(store, SheetHandle::from_raw(sheet), rows);
         self.export.pending_bytes()
     }
 
     /// The file's bytes since the last call.
+    #[wasm_bindgen(js_name = take)]
     pub fn take(&mut self) -> Vec<u8> {
         self.export.take()
     }
@@ -493,6 +506,7 @@ impl CsvExport {
     /// The cells whose text starts like a formula, then those with a
     /// character that the encoding lacks, each as
     /// `[count, places, row, column, …]` by their place in the file.
+    #[wasm_bindgen(js_name = problems)]
     #[must_use]
     pub fn problems(&self) -> Vec<u32> {
         let mut numbers = Vec::new();
