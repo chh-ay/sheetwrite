@@ -14,7 +14,6 @@ use crate::cells::CellStorage;
 use crate::convert::usize_from_u32;
 use crate::graph::{DirtyRect, SheetFormulas};
 use crate::memory::{StoreMemoryStats, SPILL_BLOCKERS, SPILL_OWNERS, SPILL_RANGES};
-use crate::sheet_handle::SheetHandle;
 use crate::transfer::Writer;
 #[cfg(any(target_arch = "wasm32", test))]
 use crate::transfer::{Reader, TransferResult};
@@ -185,16 +184,6 @@ impl SpillRange {
             && self.row_end >= other.anchor.0
             && self.anchor.1 <= other.col_end
             && self.col_end >= other.anchor.1
-    }
-
-    pub(crate) const fn on_sheet(self, sheet: SheetHandle) -> CellRange {
-        CellRange::new(
-            sheet,
-            self.anchor.0,
-            self.anchor.1,
-            self.row_end,
-            self.col_end,
-        )
     }
 
     pub(crate) const fn is_anchor_only(self) -> bool {

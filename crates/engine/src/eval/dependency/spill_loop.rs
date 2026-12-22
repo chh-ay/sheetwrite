@@ -2,7 +2,7 @@
 //! lists them, because which cells a spill covers is a result.
 
 use super::*;
-use crate::eval::RunRecords;
+use crate::eval::{ranges_intersect, spilled_cells, RunRecords};
 use crate::types::CellKey;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -60,7 +60,7 @@ fn installed_range(inputs: WalkInputs<'_>, id: FormulaId) -> Option<CellRange> {
     let anchor = inputs.slots.location(id)?;
     let sheet = inputs.sheets.get(anchor.sheet.index())?;
     let range = sheet.spill.installed(anchor.local())?;
-    Some(range.on_sheet(anchor.sheet))
+    Some(spilled_cells(anchor.sheet, range))
 }
 
 struct LoopWalk<'a> {

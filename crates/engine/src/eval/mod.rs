@@ -73,6 +73,7 @@ use crate::cells::{encode_num, encode_str_id, payload_num, payload_str_id, Dense
 use crate::formula_slots::{FormulaId, FormulaResults, FormulaStore, FormulaWork};
 use crate::sheet::{formula_error_with_entry, SheetData};
 use crate::sheet_handle::SheetHandle;
+use crate::spill::SpillRange;
 use crate::store::names::{InPlace, NameScope};
 use crate::store::CellStore;
 use crate::types::{
@@ -354,6 +355,11 @@ fn address_text(
 }
 
 /// The bounding range of some cells of one sheet, or `None` without cells.
+const fn spilled_cells(sheet: SheetHandle, spill: SpillRange) -> CellRange {
+    let (row, column) = spill.anchor;
+    CellRange::new(sheet, row, column, spill.row_end, spill.col_end)
+}
+
 fn cells_bounds(sheet: SheetHandle, cells: &[(u32, u32)]) -> Option<CellRange> {
     let (&(row, column), rest) = cells.split_first()?;
     let first = CellRange::new(sheet, row, column, row, column);

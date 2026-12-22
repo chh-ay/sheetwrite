@@ -3,8 +3,6 @@
 use std::cell::RefCell;
 use std::cmp::Ordering;
 
-use crate::convert::usize_from_u32;
-use crate::eval::ranges_intersect;
 use crate::formula_slots::{FormulaBits, FormulaId, FormulaResults, FormulaStore, FormulaWork};
 use crate::sheet_handle::SheetHandle;
 
@@ -20,6 +18,7 @@ mod circular;
 mod direct_reads;
 mod dirty_walk;
 mod node_states;
+mod range_readers;
 mod spill_loop;
 
 pub(super) use circular::circular_components;
@@ -32,7 +31,8 @@ pub(super) use dirty_walk::SpillChange;
 pub(super) use dirty_walk::SpillReaders;
 pub(super) use dirty_walk::WalkInputs;
 use node_states::NodeStates;
-pub(super) use spill_loop::{loop_members, LoopMember};
+pub(super) use spill_loop::loop_members;
+pub(super) use spill_loop::LoopMember;
 
 /// Queued formula changes always patch the index below this count. Above it, a
 /// batch changing more than `1 / PATCH_FORMULA_DIVISOR` of the workbook's
@@ -132,20 +132,6 @@ impl ExactBand {
             .get(source)
             .map_or(start, |&(_, end)| end as usize);
         self.readers.get(start..end).unwrap_or_default()
-    }
-
-    fn readers_between(&self, row_start: u32, row_end: u32) -> &[FormulaId] {
-        let readers_before = |source: usize| {
-            source
-                .checked_sub(1)
-                .and_then(|previous| self.sources.get(previous))
-                .map_or(0, |&(_, end)| usize_from_u32(end))
-        };
-        let first = self.sources.partition_point(|&(row, _)| row < row_start);
-        let end = self.sources.partition_point(|&(row, _)| row <= row_end);
-        self.readers
-            .get(readers_before(first)..readers_before(end))
-            .unwrap_or_default()
     }
 
     fn edges(&self) -> impl Iterator<Item = (u32, &[FormulaId])> + '_ {
@@ -398,47 +384,6 @@ impl DepIndex {
             |&(row, _)| row,
         )
         .map_or(&[], |source| band.readers_at(source))
-    }
-
-    /// One reader list for each row band that `range` meets.
-    fn exact_readers_in(
-        &self,
-        range: CellRange,
-        column: u32,
-    ) -> impl Iterator<Item = &[FormulaId]> + '_ {
-        let bands = self
-            .exact
-            .binary_search_by_key(&(range.sheet, column), |stored| {
-                (stored.sheet, stored.column)
-            })
-            .map_or(&[][..], |position| &self.exact[position].bands);
-        let first = bands.partition_point(|band| {
-            band.band < range.row_start.div_euclid(FORMULA_INDEX_PAGE_ROWS)
-        });
-        bands[first..]
-            .iter()
-            .take_while(move |band| band.band <= range.row_end.div_euclid(FORMULA_INDEX_PAGE_ROWS))
-            .map(move |band| band.readers_between(range.row_start, range.row_end))
-    }
-
-    fn groups_meeting(&self, range: CellRange) -> impl Iterator<Item = usize> + '_ {
-        let intervals = self
-            .range_sheets
-            .get(range.sheet.index())
-            .map_or(&[][..], |sheet| &sheet.row_intervals);
-        let end = intervals.partition_point(|interval| interval.start <= range.row_end);
-        // `max_end` covers every interval before it, so the walk back stops at
-        // the first one that no earlier interval passes.
-        intervals[..end]
-            .iter()
-            .rev()
-            .take_while(move |interval| interval.max_end >= range.row_start)
-            .map(|interval| interval.group)
-            .filter(move |&group| {
-                self.range_groups
-                    .get(group)
-                    .is_some_and(|stored| ranges_intersect(stored.range, range))
-            })
     }
 
     fn exact_sources_of(

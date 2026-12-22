@@ -17,7 +17,7 @@ use super::phases::{FormulaPhases, Phase};
 use super::spill_changes::OpenLoop;
 use crate::cells::CellStorage;
 use crate::convert::usize_from_u32;
-use crate::eval::{collect_covered_readers, ranges_intersect, WalkInputs};
+use crate::eval::{collect_covered_readers, ranges_intersect, spilled_cells, WalkInputs};
 use crate::formula_slots::{FormulaBits, FormulaId, FormulaResults, FormulaWork};
 use crate::sheet_handle::SheetHandle;
 use crate::spill::VacatedSpill;
@@ -330,7 +330,7 @@ impl CellStore {
         let (Some(range), Some(entry)) = (installed, self.formula_slots.get(spill.id)) else {
             return false;
         };
-        let own = range.on_sheet(anchor.sheet);
+        let own = spilled_cells(anchor.sheet, range);
         entry.reads.cells.iter().any(|&cell| own.contains(cell))
             || entry
                 .reads

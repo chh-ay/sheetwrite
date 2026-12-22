@@ -3,9 +3,10 @@
 //! calculates always, and the direct readers of a set of cells.
 
 use super::*;
+use crate::convert::usize_from_u32;
 use crate::eval::info::reads_own_value;
 use crate::eval::run_records::{RunRecords, RuntimeRead};
-use crate::eval::{cells_bounds, range_union};
+use crate::eval::{cells_bounds, range_union, spilled_cells};
 use crate::types::CellKey;
 
 #[derive(Clone, Copy)]
@@ -240,7 +241,7 @@ impl<'a> ReaderWalk<'a> {
                 .get(key.sheet.index())
                 .and_then(|sheet| sheet.spill.installed(key.local()));
             if let Some(range) = covered.filter(|range| !range.is_anchor_only()) {
-                self.readers_in(range.on_sheet(key.sheet));
+                self.readers_in(spilled_cells(key.sheet, range));
             }
         }
     }
