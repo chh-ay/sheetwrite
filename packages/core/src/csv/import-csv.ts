@@ -66,7 +66,7 @@ async function open_file(
   host: DialogHost,
   grid: Grid,
   file: File,
-  { options, preview }: CsvImportChoice,
+  { options }: CsvImportChoice,
   run: Scope,
 ): Promise<readonly Problem[] | null> {
   let problems: readonly Problem[] = [];

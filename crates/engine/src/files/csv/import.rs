@@ -185,6 +185,7 @@ impl LoadedFile {
     }
 
     /// The first cell with a zero byte near the start of the file. Text has none, other files do.
+    #[must_use]
     pub const fn zero_byte(&self) -> &Occurrences {
         &self.cells.zero_byte
     }
