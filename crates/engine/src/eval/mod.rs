@@ -183,7 +183,7 @@ fn literal_cell_value(strings: &StringStorage, kind: u8, payload: u64) -> Value 
             .map(Value::text)
             .unwrap_or(Value::Error(FormulaError::Ref)),
         KIND_BOOL => Value::Bool(payload_num(payload) != 0.0),
-        KIND_ERROR => Value::Error(FormulaError::of_payload(payload)),
+        KIND_ERROR => Value::Error(FormulaError::from_calculated_or_value_error(payload)),
         _ => Value::Blank,
     }
 }

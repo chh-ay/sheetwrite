@@ -1050,7 +1050,7 @@ fn local_error_index(
     let slot = &mut slots[error.slot()];
     if *slot < 0 {
         *slot = strings.len() as i32;
-        strings.push(error.sentinel().to_owned());
+        strings.push(error.shown_text().to_owned());
     }
     *slot
 }

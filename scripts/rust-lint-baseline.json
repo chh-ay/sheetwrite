@@ -1,4 +1,5 @@
 {
+  "base": {},
   "wasm": {
     "clippy::as_conversions": 1422,
     "clippy::cast_possible_truncation": 373,

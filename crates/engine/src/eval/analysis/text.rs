@@ -500,7 +500,7 @@ fn serialize(output: &mut String, value: &Value, strict: bool) -> Result<(), For
             output.push('"');
         }
         Value::Text(text) => output.push_str(text),
-        Value::Error(error) => output.push_str(error.sentinel()),
+        Value::Error(error) => output.push_str(error.shown_text()),
         Value::Number(number) if number.is_finite() => {
             output.push_str(&general_text(*number));
         }

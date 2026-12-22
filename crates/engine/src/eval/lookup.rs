@@ -100,7 +100,7 @@ enum Entry<'a> {
 /// JavaScriptCore.
 #[inline(never)]
 fn error_or_blank(kind: u8, payload: u64) -> Option<FormulaError> {
-    (kind == KIND_ERROR).then(|| FormulaError::of_payload(payload))
+    (kind == KIND_ERROR).then(|| FormulaError::from_calculated_or_value_error(payload))
 }
 
 impl<'a> Entry<'a> {

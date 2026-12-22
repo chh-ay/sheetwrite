@@ -6,12 +6,11 @@
 
 mod axis;
 mod compare;
-mod convert;
 mod touch;
 mod transfer;
 
 use axis::{Axis, AxisOp, NONE};
-use convert::{u32_from_usize, usize_from_u32};
+use sheetwrite_base::number_conversion::{u32_from_usize, usize_from_u32};
 use touch::{Touch, Touches};
 use transfer::{read_block, Block};
 use wasm_bindgen::prelude::*;
