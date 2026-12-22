@@ -13,6 +13,8 @@ use self::tiles::{Formula, Tiles, Value};
 pub(crate) use self::written_cell::push_number;
 pub(crate) use self::written_cell::write_cell;
 pub(crate) use self::written_cell::write_value;
+pub use self::written_cell::ErrorReason;
+pub use self::written_cell::SpillObstacle;
 pub use self::written_cell::WrittenCell;
 pub use self::written_cell::WrittenFormula;
 pub use self::written_cell::WrittenValue;

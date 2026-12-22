@@ -26,7 +26,7 @@ impl FormulaText for KindAndText {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-enum Value {
+pub(super) enum Value {
     Blank,
     Number(f64),
     Bool(bool),
@@ -88,6 +88,11 @@ pub(super) fn read_sheets(workbook: &mut OpenWorkbook<'_>) -> Result<Vec<ReadShe
     }
 
     Ok(sheets)
+}
+
+pub(super) fn value_at(sheet: &ReadSheet, at: CellPos) -> Option<&Value> {
+    let mut cells = sheet.cells.iter();
+    cells.find(|cell| cell.at == at).map(|cell| &cell.value)
 }
 
 fn cells_of(placed: &PlacedBlock) -> Vec<Cell> {

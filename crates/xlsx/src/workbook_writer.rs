@@ -8,6 +8,7 @@ mod pieces;
 mod shared_strings;
 mod sheet;
 mod tables;
+mod written_metadata;
 
 use std::fmt;
 use std::io::Write;
@@ -24,6 +25,7 @@ pub use self::pieces::WorkbookPieces;
 use self::shared_strings::NewSharedStrings;
 pub use self::sheet::NewSheet;
 pub use self::sheet::SheetWriter;
+use self::written_metadata::WrittenMetadata;
 use crate::date_system::DateSystem;
 use crate::defined_names::DefinedName;
 use crate::error::{Error, Result, SheetFault, XmlFault};
@@ -42,20 +44,6 @@ const SPREADSHEET_TYPES: &str = "application/vnd.openxmlformats-officedocument.s
 
 /// XML goes to the output once there is this much of it.
 const BUFFER_BYTES: usize = 64 * 1024;
-
-/// Excel's own text for formulas that spill. Without this part it reads them as old formulas and
-/// shows `=@SEQUENCE(3)`.
-const SPILL_METADATA: &str = concat!(
-    "<metadata xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" ",
-    "xmlns:xda=\"http://schemas.microsoft.com/office/spreadsheetml/2017/dynamicarray\">",
-    "<metadataTypes count=\"1\"><metadataType name=\"XLDAPR\" minSupportedVersion=\"120000\" ",
-    "copy=\"1\" pasteAll=\"1\" pasteValues=\"1\" merge=\"1\" splitFirst=\"1\" rowColShift=\"1\" ",
-    "clearFormats=\"1\" clearComments=\"1\" assign=\"1\" coerce=\"1\" cellMeta=\"1\"/></metadataTypes>",
-    "<futureMetadata name=\"XLDAPR\" count=\"1\"><bk><extLst>",
-    "<ext uri=\"{bdbb8cdc-fa1e-496e-a857-3c3f30c029c3}\">",
-    "<xda:dynamicArrayProperties fDynamic=\"1\" fCollapsed=\"0\"/></ext></extLst></bk></futureMetadata>",
-    "<cellMetadata count=\"1\"><bk><rc t=\"1\" v=\"0\"/></bk></cellMetadata></metadata>",
-);
 
 /// The formats that a cell's `style` chooses from. The first is for all cells that name none.
 #[derive(Debug, Clone)]
@@ -129,7 +117,7 @@ struct Contents {
     sheet_count: usize,
     strings: NewSharedStrings,
     table_count: u32,
-    has_spills: bool,
+    metadata: WrittenMetadata,
 }
 
 /// A part beside the sheets that the workbook refers to.
@@ -149,12 +137,6 @@ const SHARED_STRINGS: SidePart = SidePart {
     relationship: "sharedStrings",
     content_type: "sharedStrings",
 };
-const METADATA: SidePart = SidePart {
-    name: "xl/metadata.xml",
-    relationship: "sheetMetadata",
-    content_type: "sheetMetadata",
-};
-
 impl<W: Write> WorkbookWriter<W> {
     /// Starts the next sheet of the workbook. Fails after the last one.
     pub fn start_sheet(mut self) -> Result<SheetWriter<W>> {
@@ -215,10 +197,11 @@ impl<W: Write> WorkbookWriter<W> {
             package = part.finish()?;
             side_parts.push(SHARED_STRINGS);
         }
-        if contents.has_spills {
-            let xml = format!("{XML_DECLARATION}{SPILL_METADATA}");
-            package = write_part(package, METADATA.name, METADATA.content_type, &xml)?;
-            side_parts.push(METADATA);
+        let metadata_parts = contents.metadata.parts();
+        for metadata in &metadata_parts {
+            let mut part = package.start_part(metadata.name, metadata.content_type)?;
+            part.write(metadata.xml.as_bytes())?;
+            package = part.finish()?;
         }
 
         let mut link_names = Vec::with_capacity(workbook.linked_workbooks.len());
@@ -242,6 +225,10 @@ impl<W: Write> WorkbookWriter<W> {
         for side_part in side_parts {
             let target = Target::Part(side_part.name.to_owned());
             part.relate(&relationship(side_part.relationship), target)?;
+        }
+        for metadata in metadata_parts {
+            let target = Target::Part(metadata.name.to_owned());
+            part.relate(&metadata.relationship, target)?;
         }
 
         let ids = relate_all(

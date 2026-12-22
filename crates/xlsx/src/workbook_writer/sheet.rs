@@ -176,13 +176,24 @@ impl<W: Write> SheetWriter<W> {
             noticed.map_err(|fault| self.refused(fault, cell.at))?;
         }
 
-        self.contents.has_spills |= matches!(cell.formula, Some(WrittenFormula::Spilling { .. }));
+        let mut filled = self.filled_areas.iter();
+        let is_result = cell.formula.is_some() || filled.any(|area| area.contains(cell.at));
+        let metadata = &mut self.contents.metadata;
+        metadata.has_spills |= matches!(cell.formula, Some(WrittenFormula::Spilling { .. }));
+        let mark = metadata.value_mark(cell, is_result);
+        let value_mark = mark.map_or_else(String::new, |place| format!(" vm=\"{place}\""));
+
         let value = if let WrittenValue::TypedText(text) = cell.value {
             WrittenValue::SharedText(self.contents.strings.index_of(text))
         } else {
             cell.value
         };
-        write_cell(&mut self.xml, "", &WrittenCell { value, ..*cell });
+        let written = WrittenCell {
+            other_attributes: &value_mark,
+            value,
+            ..*cell
+        };
+        write_cell(&mut self.xml, "", &written);
         Ok(())
     }
 
