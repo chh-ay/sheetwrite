@@ -81,10 +81,6 @@ impl CellStore {
 /// when one of them can't be read or the edit can't exist. `edit` is what
 /// `formulaAfterEdit` takes.
 #[wasm_bindgen(js_name = objectChangesAfterEdit)]
-#[expect(
-    unreachable_pub,
-    reason = "wasm_bindgen exports need `pub`, as in `formula_rewrite.rs`"
-)]
 pub fn object_changes_after_edit(changes: &str, sheet_id: &str, edit: &[u32]) -> Option<String> {
     let saved: ObjectChanges = from_json(changes).ok()?;
     let edited_sheet = SheetId::new(sheet_id)?;

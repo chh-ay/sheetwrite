@@ -189,7 +189,6 @@ import { preparedHistoryBlock, type TransactionPreparation } from "../transactio
 import type {
   CellErrorCode,
   CellFormat,
-  CellHyperlink,
   CellScalar,
   CellStyle,
   CellValue,
@@ -198,7 +197,7 @@ import type {
   ConditionalFormatRule,
 } from "../types/cell.js";
 import type { ChartDefinition } from "../types/chart.js";
-import type { CellAddress, MergeRange, Range, SheetId } from "../types/coordinates.js";
+import type { CellAddress, Range, SheetId } from "../types/coordinates.js";
 import type {
   DataModel,
   RelationshipStatus,
@@ -220,7 +219,6 @@ import type {
   MutationPolicyMode,
   NamedRangeSnapshot,
   PackedCellBlock,
-  ProtectedRange,
   ProtectionResolver,
   RowGroup,
   Sheet,

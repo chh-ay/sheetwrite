@@ -43,7 +43,8 @@ export interface MovedSheetObjects {
   readonly restores: readonly DocumentOp[];
 }
 
-const cell_key = ({ rowIndex, columnIndex }: CellPosition): string => `${rowIndex},${columnIndex}`;
+const cell_key = ({ rowIndex: row_index, columnIndex: column_index }: CellPosition): string =>
+  `${row_index},${column_index}`;
 
 /** The engine's order, so that a list is the same whether it was changed here or read again. */
 const by_id = (one: { id: string }, other: { id: string }): number =>
@@ -106,14 +107,14 @@ export class SheetObjects {
     const shows: (() => void)[] = [];
 
     for (const sheet of sheets) {
-      const sheetId = sheet.id;
+      const sheet_id = sheet.id;
       this.frozenLinesChanged(sheet);
 
       if (sheet.notes?.length) {
         const notes = sheet.notes.map(({ addr, text, visible }) =>
           noteObject(this.next_id(), addr, text, visible === true),
         );
-        for (const put of notes) changes.push({ type: "note", sheetId, put });
+        for (const put of notes) changes.push({ type: "note", sheetId: sheet_id, put });
         shows.push(() => this.show.note(sheet, notes));
       }
 
@@ -122,19 +123,19 @@ export class SheetObjects {
           id: this.next_id(),
           area: mergeArea(merge),
         }));
-        for (const put of merges) changes.push({ type: "merge", sheetId, put });
+        for (const put of merges) changes.push({ type: "merge", sheetId: sheet_id, put });
         shows.push(() => this.show.merge(sheet, merges));
       }
 
       if (sheet.hyperlinks?.length) {
         const links = sheet.hyperlinks.map(linkObject).sort(by_id);
-        for (const put of links) changes.push({ type: "link", sheetId, put });
+        for (const put of links) changes.push({ type: "link", sheetId: sheet_id, put });
         shows.push(() => this.show.link(sheet, links));
       }
 
       if (sheet.protectedRanges?.length) {
         const ranges = sheet.protectedRanges.map(protectedRangeObject).sort(by_id);
-        for (const put of ranges) changes.push({ type: "protectedRange", sheetId, put });
+        for (const put of ranges) changes.push({ type: "protectedRange", sheetId: sheet_id, put });
         shows.push(() => this.show.protectedRange(sheet, ranges));
       }
     }
@@ -153,9 +154,9 @@ export class SheetObjects {
 
   /** Sets the note of a cell, or removes it with an empty text. */
   setNote(addr: CellAddress, text: string, visible: boolean): boolean {
-    const sheetId = addr.sheet;
-    const sheet = this.sheets.sheetMeta(sheetId);
-    const ids = ids_of(this.notes, sheetId);
+    const sheet_id = addr.sheet;
+    const sheet = this.sheets.sheetMeta(sheet_id);
+    const ids = ids_of(this.notes, sheet_id);
     const key = cell_key(cellPosition(addr));
     const known_id = ids.get(key);
     const is_on_cell = (note: { addr: CellAddress }) =>
@@ -163,7 +164,7 @@ export class SheetObjects {
 
     if (text.length === 0) {
       if (known_id === undefined) return false;
-      if (!this.change([{ type: "note", sheetId, remove: known_id }])) return false;
+      if (!this.change([{ type: "note", sheetId: sheet_id, remove: known_id }])) return false;
 
       ids.delete(key);
       sheet.notes = sheet.notes?.filter((note) => !is_on_cell(note));
@@ -172,9 +173,9 @@ export class SheetObjects {
     }
 
     const put = noteObject(known_id ?? this.next_id(), addr, text, visible);
-    if (!this.change([{ type: "note", sheetId, put }])) return false;
+    if (!this.change([{ type: "note", sheetId: sheet_id, put }])) return false;
 
-    const note = noteOf(sheetId, put);
+    const note = noteOf(sheet_id, put);
     ids.set(key, put.id);
     sheet.notes =
       known_id === undefined
@@ -259,21 +260,21 @@ export class SheetObjects {
     const moved = JSON.parse(answer) as Answer;
     if ("refused" in moved) return null;
 
-    for (const { type, sheetId } of moved.changed) {
-      const sheet = this.sheets.find(sheetId);
+    for (const { type, sheetId: sheet_id } of moved.changed) {
+      const sheet = this.sheets.find(sheet_id);
       // An edit can remove the sheet itself.
       if (sheet) this.read(sheet, type);
-      else this.forget(sheetId);
+      else this.forget(sheet_id);
     }
 
     // A removed sheet comes back with its own objects.
-    const is_here = ({ sheetId }: ObjectChange) => this.sheets.find(sheetId) !== undefined;
+    const is_here = (change: ObjectChange) => this.sheets.find(change.sheetId) !== undefined;
 
     return {
       sheetsWithNewBlockers: new Set(
         moved.changed
           .filter(({ type }) => type === "merge" || type === "protectedRange")
-          .map(({ sheetId }) => sheetId),
+          .map((changed) => changed.sheetId),
       ),
       restores: [
         ...(moved.afterMovingBack ?? []).filter(is_here).flatMap(removeOperation),

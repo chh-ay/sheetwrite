@@ -1473,8 +1473,7 @@ function validate_ranges_shape(
   errors: DocumentValidationError[],
 ): void {
   if (!Array.isArray(value) || value.length === 0 || value.length > MAX_ITEM_RANGES) {
-    invalid(errors, path, `Must be a list of 1 to ${MAX_ITEM_RANGES} ranges`);
-    return;
+    return invalid(errors, path, `Must be a list of 1 to ${MAX_ITEM_RANGES} ranges`);
   }
 
   value.forEach((range, index) => validate_range_shape(range, `${path}[${index}]`, errors));
@@ -3145,17 +3144,10 @@ function check_ids_in_sheet(
     if (ids.has(entry.id)) invalid(errors, `${base}[${index}].id`, duplicate, "duplicate-id");
     ids.add(entry.id);
 
-    if ("range" in entry) {
-      if (!rangeInSheet(entry.range, sheet)) {
-        invalid(errors, `${base}[${index}].range`, outside, "out-of-bounds");
-      }
-      return;
-    }
-
-    entry.ranges.forEach((range, area) => {
-      if (!rangeInSheet(range, sheet)) {
-        invalid(errors, `${base}[${index}].ranges[${area}]`, outside, "out-of-bounds");
-      }
+    const has_one = "range" in entry;
+    (has_one ? [entry.range] : entry.ranges).forEach((range, area) => {
+      const place = `${base}[${index}].${has_one ? "range" : `ranges[${area}]`}`;
+      if (!rangeInSheet(range, sheet)) invalid(errors, place, outside, "out-of-bounds");
     });
   });
 }
