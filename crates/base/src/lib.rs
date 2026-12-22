@@ -2,6 +2,9 @@
 //! how numbers convert. It depends on no other crate, reads no clock and knows
 //! no workbook: whether a cell lies on its sheet is the sheet's to say.
 
+/// Cells, areas and sheet names as Excel's formulas write them: `B2`, `A:C`,
+/// `'Q1 Sales'`.
+pub mod a1_notation;
 mod area;
 mod cell_error;
 mod cell_kind;
@@ -12,6 +15,8 @@ mod lines;
 pub mod number_conversion;
 mod shift;
 
+#[cfg(test)]
+mod a1_notation_tests;
 #[cfg(test)]
 mod area_tests;
 #[cfg(test)]
