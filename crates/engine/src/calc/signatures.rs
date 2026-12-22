@@ -204,10 +204,7 @@ const fn refused_as_name(row: u32, column: u32, flags: RefFlags) -> bool {
 /// other call. Verified in Excel 16.0.20625: `=LET(C1,1,2)` is refused,
 /// `=LET(A1,1,2)` and `=LET(R1C1,1,2)` are taken.
 pub(super) fn binding_name_refusal(func: Func, arguments: &[Ast]) -> Option<String> {
-    #[cfg(feature = "analysis")]
     let lambda = func == Func::Analysis(crate::eval::analysis::LAMBDA_ID);
-    #[cfg(not(feature = "analysis"))]
-    let lambda = false;
     let step = if func == Func::Let {
         2
     } else if lambda {

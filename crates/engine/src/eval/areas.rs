@@ -59,6 +59,10 @@ fn is_union_name(id: NameId, names: NameScope<'_>) -> bool {
 }
 
 /// The functions that Excel lets read a 3-D reference.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "every other function refuses a 3-D reference; listing them all would only repeat the registry"
+)]
 const fn accepts_sheet_span(func: Func) -> bool {
     match func {
         Func::Sum
@@ -79,7 +83,6 @@ const fn accepts_sheet_span(func: Func) -> bool {
         | Func::StdevPA
         | Func::VarA
         | Func::VarPA => true,
-        #[cfg(feature = "analysis")]
         Func::Analysis(id) => super::analysis::accepts_sheet_span(id),
         _ => false,
     }
@@ -88,6 +91,10 @@ const fn accepts_sheet_span(func: Func) -> bool {
 /// The functions that read a union as one list of values. Functions that pair
 /// cells by position, such as SUMPRODUCT and CORREL, need one range, so a
 /// union there is `#VALUE!`, as in Excel.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "every other function follows its 3-D reference rule; listing them all would only repeat the registry"
+)]
 const fn accepts_union(func: Func) -> bool {
     match func {
         Func::Small
@@ -98,7 +105,6 @@ const fn accepts_union(func: Func) -> bool {
         | Func::PercentileInc
         | Func::QuartileInc
         | Func::GeoMean => true,
-        #[cfg(feature = "analysis")]
         Func::Analysis(id) => super::analysis::accepts_union(id),
         _ => accepts_sheet_span(func),
     }
@@ -274,7 +280,6 @@ impl CellStore {
             | Ast::Array { .. }) => range_from_ast(other, self.name_scope(sheet))
                 .map(|_| 1)
                 .ok_or(FormulaError::Value),
-            #[cfg(feature = "analysis")]
             other @ (Ast::Parameter { .. } | Ast::Lambda(_) | Ast::RegexPattern(_)) => {
                 range_from_ast(other, self.name_scope(sheet))
                     .map(|_| 1)
@@ -387,7 +392,6 @@ impl CellStore {
             | Ast::LetSlot { .. }
             | Ast::LetName { .. }
             | Ast::Array { .. } => vec![Err(FormulaError::Value)],
-            #[cfg(feature = "analysis")]
             Ast::Parameter { .. } | Ast::Lambda(_) | Ast::RegexPattern(_) => {
                 vec![Err(FormulaError::Value)]
             }
@@ -507,7 +511,6 @@ impl CellStore {
             | Ast::LetSlot { .. }
             | Ast::LetName { .. }
             | Ast::Array { .. } => return Err(FormulaError::Ref),
-            #[cfg(feature = "analysis")]
             Ast::Parameter { .. } | Ast::Lambda(_) | Ast::RegexPattern(_) => {
                 return Err(FormulaError::Ref)
             }
