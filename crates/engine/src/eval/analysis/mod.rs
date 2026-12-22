@@ -274,7 +274,7 @@ const NO_REFERENCE_CELLS: fn(u16) -> bool = |_| false;
 const EVERY_ARGUMENT: fn(u16) -> ValueArgs = |_| ValueArgs::ALL;
 /// A family of Analysis ToolPak functions that take one value in every
 /// argument and refuse a range there (`eval/lift.rs`).
-const EVERY_TOOLPAK_ARGUMENT: fn(u16) -> ValueArgs = |_| ValueArgs::ALL.refusing_ranges();
+const EVERY_TOOLPAK_ARGUMENT: fn(u16) -> ValueArgs = |_| ValueArgs::ALL.of_tool_pak();
 
 /// The arguments of a LAMBDA-family function that take one value:
 /// MAKEARRAY's row and column counts and REDUCE's initial value. A range
@@ -373,7 +373,7 @@ const FAMILIES: &[Family] = &[
     Family {
         names: hypothesis::NAMES,
         module: Module::Stats,
-        reference_cells: NO_REFERENCE_CELLS,
+        reference_cells: |id| hypothesis::reads_cells_as_references(hypothesis::Function::of(id)),
         value_args: |id| hypothesis::value_args(hypothesis::Function::of(id)),
         evaluate: Some(scalar_hook!(hypothesis_scalar: hypothesis::evaluate)),
         evaluate_ast: None,
@@ -391,7 +391,7 @@ const FAMILIES: &[Family] = &[
     Family {
         names: complex::NAMES,
         module: Module::Engineering,
-        reference_cells: NO_REFERENCE_CELLS,
+        reference_cells: |id| complex::reads_cells_as_references(complex::Function::of(id)),
         value_args: |id| complex::value_args(complex::Function::of(id)),
         evaluate: Some(scalar_hook!(complex_scalar: complex::evaluate)),
         evaluate_ast: None,

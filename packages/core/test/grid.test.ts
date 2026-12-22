@@ -133,6 +133,41 @@ function type_into_focused_cell(host: HTMLElement, value: string, key = "F2"): v
 }
 
 describe("Grid editing (Layer 3)", () => {
+  it("stores nothing but the cell's own number when Enter leaves its text alone", () => {
+    const workbook = makeWorkbook(2);
+    const column = workbook.sheets[0]?.columns[1];
+    if (!column) throw new Error("expected the amount column in the fixture");
+    column.numberLocale = "de-DE";
+    const host = mountHost();
+    const grid = createGrid(host, { workbook, data: makeColumnarData(2) });
+    const addr = { sheet: "s1", row: 0, col: 1 };
+    const write = (value: number) =>
+      grid.store.applyTransaction({
+        patches: [{ op: "set", addr, value: { kind: "literal", value } }],
+      });
+    /** Opens the cell on `before` and presses Enter; `meanwhile` is someone else's edit. */
+    const edit = (before: number, meanwhile?: number, typed?: string) => {
+      write(before);
+      grid.setSelection({ kind: "cell", addr });
+      host.dispatchEvent(new KeyboardEvent("keydown", { key: "F2", bubbles: true }));
+      const editor = expect_editor(host);
+      const shown = editor.value;
+      if (meanwhile !== undefined) write(meanwhile);
+      if (typed !== undefined) editor.value = typed;
+      editor.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      return [shown, grid.store.getCell(addr).resolved];
+    };
+
+    expect(edit(1 / 3)).toEqual(["0,333333333333333", 1 / 3]);
+    expect(edit(1.5)).toEqual(["1,5", 1.5]);
+    // Someone else's number stays, also one that shows the same 15 digits.
+    expect(edit(1.5, 7)).toEqual(["1,5", 7]);
+    expect(edit(1 / 3, 0.3333333333333331)).toEqual(["0,333333333333333", 0.3333333333333331]);
+    // What the person typed is stored, and not the other number's further digits.
+    expect(edit(1.5, 1 / 3, "0,333333333333333")).toEqual(["1,5", 0.333333333333333]);
+    grid.destroy();
+  });
+
   it("pastes across hidden columns without changing them and undoes in one step", async () => {
     const workbook = makeWorkbook(2);
     const sheet = workbook.sheets[0];

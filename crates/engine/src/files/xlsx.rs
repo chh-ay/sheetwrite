@@ -186,7 +186,7 @@ impl LoadedWorkbook {
                 let mut unreadable = Vec::new();
                 let bound = formulas.bind(store, *handle, styles, &mut unreadable);
 
-                let name = &store.sheet_names[*handle];
+                let name = &store.tabs.names()[*handle];
                 let cells = unreadable.into_iter();
                 problems.extend(cells.map(|at| LoadProblem::Formula(spell_cell(name, at))));
                 (content, bound)

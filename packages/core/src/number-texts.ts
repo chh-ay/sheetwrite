@@ -5,6 +5,7 @@
 
 import type { EngineInstance, NumberFormatter } from "@sheetwrite/wasm";
 
+import type { CellTexts } from "./cell-texts.js";
 import { availableEngine } from "./engine.js";
 import { formatColor } from "./number-colors.js";
 import { isGeneralCode } from "./number-format-kind.js";
@@ -202,4 +203,56 @@ export function numberFormatColor(value: number, format: string | undefined): st
   return format === undefined
     ? undefined
     : formatColor(shown_number(value, format, undefined).color);
+}
+
+/** What a typed text is, as the engine's `readEntries` numbers it. */
+export const ENTRY_TEXT = 0;
+export const ENTRY_NUMBER = 1;
+export const ENTRY_BOOLEAN = 2;
+
+/** More than there are kinds: a kind and a format share one number. */
+const ENTRY_KINDS = 8;
+
+/**
+ * Texts as Excel reads them when they are typed into cells of a locale, read
+ * in one engine call. A paste asks for each of its cells, so nothing here
+ * creates an object for one.
+ */
+export class TypedTexts {
+  private readonly entries: Float64Array;
+  private readonly formats: readonly string[];
+
+  constructor({ text, spans }: CellTexts, locale = "") {
+    const formatter = formatter_with([locale]);
+    this.entries = formatter.readEntries(text, spans, locale);
+    this.formats = entry_formats_of(formatter, locale);
+  }
+
+  /** {@link ENTRY_NUMBER}, {@link ENTRY_BOOLEAN} or another kind of entry. */
+  kindAt(index: number): number {
+    return (this.entries[2 * index] ?? 0) % ENTRY_KINDS;
+  }
+
+  /** The number of a number, 1 or 0 for TRUE or FALSE. */
+  numberAt(index: number): number {
+    return this.entries[2 * index + 1] ?? 0;
+  }
+
+  /** The format that shows a number as typed; empty for General. */
+  formatAt(index: number): string {
+    return this.formats[Math.floor((this.entries[2 * index] ?? 0) / ENTRY_KINDS)] ?? "";
+  }
+}
+
+const entry_formats = new Map<string, readonly string[]>();
+
+/** The number formats typed text can give a cell of `locale`, which never change. */
+function entry_formats_of(formatter: NumberFormatter, locale: string): readonly string[] {
+  let formats = entry_formats.get(locale);
+  if (formats === undefined) {
+    formats = formatter.entryFormats(locale);
+    entry_formats.set(locale, formats);
+  }
+
+  return formats;
 }

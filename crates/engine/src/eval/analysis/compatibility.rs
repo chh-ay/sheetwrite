@@ -9,9 +9,7 @@ use super::super::functions::{apply_func, require_arity, FuncAccumulator};
 use super::super::lift::ValueArgs;
 use super::arguments::number_arg;
 use super::discrete;
-use super::distributions::{
-    self, beta_probability, binomial_inverse, degrees_arg, normal_cdf, student_tail,
-};
+use super::distributions::{self, beta_probability, degrees_arg, normal_cdf, student_tail};
 use crate::calc::Func;
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
@@ -131,7 +129,7 @@ pub(crate) fn evaluate(function: Function, values: &FuncAccumulator) -> EvalResu
         Function::TINV => return newer(Newer::T_INV_2T),
         Function::WEIBULL => return newer(Newer::WEIBULL_DIST),
         Function::BETADIST => beta_cumulative(values),
-        Function::CRITBINOM => critical_binomial(values),
+        Function::CRITBINOM => discrete::binomial_inverse_arguments(values),
         Function::HYPGEOMDIST => discrete::hypergeometric(values, false),
         Function::LOGNORMDIST => lognormal_cumulative(values),
         Function::NEGBINOMDIST => discrete::negative_binomial(values, false),
@@ -163,21 +161,6 @@ fn beta_cumulative(values: &FuncAccumulator) -> FormulaResult<f64> {
     ensure(point >= lower && point <= upper)?;
 
     beta_probability((point - lower) / (upper - lower), alpha, beta)
-}
-
-/// `CRITBINOM(trials, probability_s, alpha)`. Microsoft's page returns
-/// `#NUM!` for alpha at or outside 0 and 1, and accepts `probability_s`
-/// from 0 to 1.
-fn critical_binomial(values: &FuncAccumulator) -> FormulaResult<f64> {
-    require_arity(values, 3, 3)?;
-    let trials = number_arg(values, 0, None)?.trunc();
-    let probability = number_arg(values, 1, None)?;
-    let criterion = number_arg(values, 2, None)?;
-
-    ensure(trials >= 0.0)?;
-    ensure((0.0..=1.0).contains(&probability) && criterion > 0.0 && criterion < 1.0)?;
-
-    binomial_inverse(trials, probability, criterion)
 }
 
 /// `LOGNORMDIST(x, mean, standard_dev)`: always the cumulative probability.

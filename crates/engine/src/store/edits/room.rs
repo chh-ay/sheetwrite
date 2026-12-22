@@ -70,7 +70,7 @@ impl CellStore {
         sheet_id: &'s SheetId,
         written: impl Iterator<Item = Place>,
     ) -> Result<(), NoRoom> {
-        let sheet = self.sheet_with_id(sheet_id);
+        let sheet = self.tabs.with_id(sheet_id);
         let data = sheet.and_then(|handle| self.sheets.get(handle.index()));
         let Some((cells, count_max)) =
             data.and_then(|own| Some((&own.cells, own.cells.unsaved_cells_max()?)))
@@ -99,7 +99,7 @@ impl CellStore {
     /// memory.
     pub(super) fn reserve_room(&mut self, room: &NeededRoom<'_>, revision: u64) -> bool {
         room.unsaved.iter().all(|(sheet_id, unsaved)| {
-            let sheet = self.sheet_with_id(sheet_id);
+            let sheet = self.tabs.with_id(sheet_id);
             let data = sheet.and_then(|handle| self.sheets.get_mut(handle.index()));
 
             data.is_some_and(|own| {

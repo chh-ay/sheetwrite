@@ -194,11 +194,12 @@ mod tests {
         assert_eq!(owner(&materialized, SPILL_BLOCKERS).2, 0);
 
         // A source write inside the spill obstructs it: the anchor keeps its
-        // attempt, owns nothing, and the run storage is released.
+        // attempt, now listed as incomplete, owns nothing, and the run storage is
+        // released.
         store.set_number(sheet, 500, 1, 7.0, 0);
         store.recompute(sheet);
         let obstructed = store.memory_stats();
-        assert_eq!(owner(&obstructed, SPILL_RANGES).2, 1);
+        assert_eq!(owner(&obstructed, SPILL_RANGES).2, 2);
         assert_eq!(owner(&obstructed, SPILL_OWNERS), (0, 0, 0));
         store.clear_cell(sheet, 500, 1, 0);
         store.recompute(sheet);
@@ -207,7 +208,7 @@ mod tests {
         assert!(store.set_spill_blockers(sheet, &[1, 1, 1, 1]));
         store.recompute(sheet);
         let blocked = store.memory_stats();
-        assert_eq!(owner(&blocked, SPILL_RANGES).2, 1);
+        assert_eq!(owner(&blocked, SPILL_RANGES).2, 2);
         assert_eq!(owner(&blocked, SPILL_OWNERS).2, 0);
         assert_eq!(owner(&blocked, SPILL_BLOCKERS).2, 1);
     }

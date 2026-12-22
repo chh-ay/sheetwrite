@@ -321,18 +321,20 @@ pub(super) fn aggregate_number(
                 number_from_text(text).map(Some)
             }
         }
-        Value::Blank => Ok(None),
+        // An empty cell is skipped, and an empty argument is 0, as in Excel.
+        Value::Blank => Ok((!from_range).then_some(0.0)),
         Value::Error(error) => Err(*error),
     }
 }
 
-/// Text in a cell counts when it reads as a number, unlike in SUM.
+/// Text in a cell counts when it reads as a number, unlike in SUM. Empty cells
+/// and empty arguments are skipped.
 pub(super) fn whole_number_operand(value: &Value) -> Result<Option<f64>, FormulaError> {
-    if matches!(value, Value::Bool(_)) {
-        return Err(FormulaError::Value);
+    match value {
+        Value::Bool(_) => Err(FormulaError::Value),
+        Value::Blank => Ok(None),
+        Value::Number(_) | Value::Text(_) | Value::Error(_) => aggregate_number(value, false),
     }
-
-    aggregate_number(value, false)
 }
 
 pub(super) fn format_basic_text(value: &Value, format: &str) -> Result<String, FormulaError> {
