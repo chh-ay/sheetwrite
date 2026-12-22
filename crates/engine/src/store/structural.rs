@@ -5,7 +5,7 @@ use super::lost_formulas::{CellBefore, LostFormulas, LostSources};
 use super::*;
 use crate::calc::{carry_bounds, inserted_or_removed, AxisEdit};
 use crate::eval::place::FormulaOriginGuard;
-use sheetwrite_base::{Axis, LineMove, LineShift, Lines};
+use sheetwrite_base::{Axis, LineMove, LineShift, Lines, Shift};
 
 #[wasm_bindgen]
 impl CellStore {
@@ -131,11 +131,16 @@ impl CellStore {
             Axis::Row => (new_length, cells.n_cols()),
             Axis::Column => (cells.row_count(), new_length),
         };
-        if !self.begin_structural_edit(sheet, rows, columns) {
+        let shift = inserted_or_removed(lines, inserted);
+        if !self.objects_follow_shift(sheet, Shift::Lines(shift)) {
             return None;
         }
 
-        let shift = inserted_or_removed(lines, inserted);
+        if !self.begin_structural_edit(sheet, rows, columns) {
+            self.take_back_objects();
+            return None;
+        }
+
         let edit = AxisEdit {
             shift,
             formula_sheet: sheet,
@@ -158,6 +163,7 @@ impl CellStore {
             // Memory ran out: the cells and formulas stay where they were, but
             // the spills they showed are detached.
             data.formulas.mark_all_dirty();
+            self.take_back_objects();
             return None;
         }
 
@@ -264,6 +270,8 @@ impl CellStore {
         let changed = self.cut_named_ranges(removed, sheet);
         self.rebind_name_users(changed);
         self.shift_pivots(sheet, removed);
+        // Whole lines at the end tear no merge, so no object refuses.
+        self.objects_follow_shift(sheet, Shift::Lines(removed));
     }
 
     /// Follows a change of the rows or columns of `edited_sheet` in every

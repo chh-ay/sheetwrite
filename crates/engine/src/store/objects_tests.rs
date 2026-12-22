@@ -1,6 +1,7 @@
 use sheetwrite_base::{Area, Axis, CellPos, Col, Cut, LineShift, Lines, Row, Shift};
 
 use crate::sheet_handle::SheetHandle;
+use crate::store::objects::REFUSED_BY_OBJECT;
 use crate::store::CellStore;
 
 fn cell(row: u32, column: u32) -> CellPos {
@@ -52,7 +53,7 @@ fn remove_rows(first: u32, count: u32) -> Shift {
 #[test]
 fn objects_follow_an_edit_and_its_undo() {
     let (mut store, [sheet, _]) = store_with_a_note();
-    assert!(store.objects_follow_shift(sheet, remove_rows(2, 1), ""));
+    assert!(store.objects_follow_shift(sheet, remove_rows(2, 1)));
     assert_eq!(notes(&store, sheet), "[]");
 
     let answer = store.take_moved_objects().unwrap();
@@ -61,20 +62,22 @@ fn objects_follow_an_edit_and_its_undo() {
     assert_eq!(undo, put_note("s1", 2));
     assert_eq!(store.take_moved_objects(), None);
 
-    let Shift::Lines(removed) = remove_rows(2, 1) else {
-        panic!("rows are removed");
-    };
-    assert!(store.objects_follow_shift(sheet, Shift::Lines(removed.reversed()), undo));
+    let undo = undo.to_owned();
+    assert!(store.objects_follow_shift(sheet, remove_rows(2, 1).reversed()));
+    store.change_objects(&undo);
     assert_eq!(notes(&store, sheet), format!("[{}]", note(2)));
 }
 
 #[test]
 fn a_refused_edit_says_why_and_changes_nothing() {
     let (mut store, [sheet, _]) = store_with_a_note();
-    let second_note = put_note("s1", 1).replace("n1", "n2");
-    assert!(!store.objects_follow_shift(sheet, remove_rows(0, 1), &second_note));
+    let merge = r#"[{"type":"merge","sheetId":"s1","put":{"id":"m1","area":{"first":{"rowIndex":4,"columnIndex":0},"last":{"rowIndex":5,"columnIndex":0}}}}]"#;
+    store.change_objects(merge);
 
-    let refusal = r#"{"refused":{"code":"cell-has-note","type":"note","sheetId":"s1","id":"n1"}}"#;
+    let cut = Cut::new(Area::new(cell(5, 0), cell(5, 0)), cell(9, 0)).unwrap();
+    assert!(!store.objects_follow_shift(sheet, Shift::Cut(cut)));
+
+    let refusal = r#"{"refused":{"code":"tears-merge","type":"merge","sheetId":"s1","id":"m1"}}"#;
     assert_eq!(store.take_moved_objects().as_deref(), Some(refusal));
     assert_eq!(notes(&store, sheet), format!("[{}]", note(2)));
 }
@@ -83,7 +86,7 @@ fn a_refused_edit_says_why_and_changes_nothing() {
 fn objects_go_back_when_their_cells_could_not_move() {
     let (mut store, [sheet, other]) = store_with_a_note();
     let cut = Cut::new(Area::new(cell(2, 0), cell(2, 0)), cell(7, 0)).unwrap();
-    assert!(store.objects_follow_cut([sheet, other], cut, ""));
+    assert!(store.objects_follow_cut([sheet, other], cut));
     assert_eq!(notes(&store, other), format!("[{}]", note(7)));
 
     store.take_back_objects();
@@ -96,7 +99,7 @@ fn objects_go_back_when_their_cells_could_not_move() {
 fn notes_follow_a_sort() {
     let (mut store, [sheet, _]) = store_with_a_note();
     let rows = Area::new(cell(1, 0), cell(3, 1));
-    assert!(store.objects_follow_sort(sheet, rows, &[1, 2, 0], ""));
+    assert!(store.objects_follow_sort(sheet, rows, &[1, 2, 0]));
     assert_eq!(notes(&store, sheet), format!("[{}]", note(1)));
 }
 
@@ -116,6 +119,32 @@ fn objects_move_to_another_instance_of_the_engine() {
     let mut other = CellStore::read_memory_state(&store.export_memory_state()).unwrap();
     assert_eq!(notes(&other, sheet), format!("[{}]", note(2)));
 
-    assert!(other.objects_follow_shift(sheet, remove_rows(0, 1), ""));
+    assert!(other.objects_follow_shift(sheet, remove_rows(0, 1)));
     assert_eq!(notes(&other, sheet), format!("[{}]", note(1)));
+}
+
+/// The exports themselves: an edit moves cells and objects, or neither.
+#[test]
+fn cells_and_objects_move_together_or_not_at_all() {
+    let (mut store, [sheet, _]) = store_with_a_note();
+    let raw = sheet.raw();
+    store.change_objects(r#"[{"type":"merge","sheetId":"s1","put":{"id":"m1","area":{"first":{"rowIndex":4,"columnIndex":0},"last":{"rowIndex":5,"columnIndex":0}}}}]"#);
+    store.set_number(raw, 2, 0, 7.0, 0);
+    store.set_number(raw, 5, 0, 8.0, 0);
+
+    assert!(store.add_rows(raw, 0, 1).is_some());
+    assert_eq!(notes(&store, sheet), format!("[{}]", note(3)));
+
+    // Row 7 is the second row of the merge.
+    let refused = [
+        store.move_rows(raw, 6, 1, 10),
+        store.permute_rows(raw, 5, 0, 1, &[1, 0]),
+        store.move_cells(raw, 6, 0, 1, 1, raw, 10, 0, false),
+    ];
+    assert_eq!(refused, [REFUSED_BY_OBJECT; 3]);
+    assert_eq!(store.get_cell(raw, 6, 0).num(), 8.0);
+
+    assert_eq!(store.move_rows(raw, 3, 1, 0), 0);
+    assert_eq!(notes(&store, sheet), format!("[{}]", note(0)));
+    assert_eq!(store.get_cell(raw, 0, 0).num(), 7.0);
 }

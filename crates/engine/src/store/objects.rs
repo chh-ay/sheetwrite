@@ -5,7 +5,7 @@ use super::*;
 use sheetwrite_base::{Area, Cut, Shift};
 use sheetwrite_document::{
     change_answer, document_as_changes, objects_answer, refusal_answer, ChangeError, Document,
-    MovedCells, MovedObjects, RowOrder, SheetId, SortedRows,
+    MovedCells, MovedObjects, ObjectChanges, RowOrder, SheetId, SortedRows,
 };
 
 #[derive(Debug, Default)]
@@ -62,6 +62,10 @@ impl CellStore {
     }
 }
 
+/// The status of an edit that an object refuses, such as a cut through a merge.
+/// `takeMovedObjects` says which.
+pub(crate) const REFUSED_BY_OBJECT: u32 = 5;
+
 /// How cells move, without the ids of the sheets.
 #[derive(Debug)]
 enum ObjectMove<'a> {
@@ -71,17 +75,10 @@ enum ObjectMove<'a> {
 }
 
 impl CellStore {
-    /// Follows cells that move on one sheet, and then makes `changes`, a JSON
-    /// list or an empty text. Returns `false`, changing nothing, when an object
-    /// or a change refuses the edit; the cells must stay then.
-    pub(crate) fn objects_follow_shift(
-        &mut self,
-        sheet: SheetHandle,
-        shift: Shift,
-        changes: &str,
-    ) -> bool {
-        self.objects
-            .follow([sheet; 2], &ObjectMove::Shift(shift), changes)
+    /// Follows cells that move on one sheet. Returns `false`, changing nothing,
+    /// when an object refuses the edit; the cells must stay then.
+    pub(crate) fn objects_follow_shift(&mut self, sheet: SheetHandle, shift: Shift) -> bool {
+        self.objects.follow([sheet; 2], &ObjectMove::Shift(shift))
     }
 
     /// [`Self::objects_follow_shift`] for a block that is cut and pasted.
@@ -89,10 +86,9 @@ impl CellStore {
         &mut self,
         source_and_target: [SheetHandle; 2],
         cut: Cut,
-        changes: &str,
     ) -> bool {
         self.objects
-            .follow(source_and_target, &ObjectMove::Cut(cut), changes)
+            .follow(source_and_target, &ObjectMove::Cut(cut))
     }
 
     /// [`Self::objects_follow_shift`] for the rows of `area` in a new order.
@@ -101,15 +97,11 @@ impl CellStore {
         sheet: SheetHandle,
         area: Area,
         order: &[u32],
-        changes: &str,
     ) -> bool {
         let sorted = RowOrder::from_permutation(order.to_vec())
             .and_then(|row_order| SortedRows::new(area, &row_order));
 
-        sorted.is_some_and(|rows| {
-            self.objects
-                .follow([sheet; 2], &ObjectMove::Sort(&rows), changes)
-        })
+        sorted.is_some_and(|rows| self.objects.follow([sheet; 2], &ObjectMove::Sort(&rows)))
     }
 
     /// Puts the objects back when their cells couldn't move after all.
@@ -174,13 +166,13 @@ impl WorkbookObjects {
         };
     }
 
-    fn follow(&mut self, sheets: [SheetHandle; 2], cells: &ObjectMove<'_>, changes: &str) -> bool {
+    fn follow(&mut self, sheets: [SheetHandle; 2], cells: &ObjectMove<'_>) -> bool {
         self.last_move = LastMove::Untouched;
 
         // A sheet without an id has no objects.
         let ids = sheets.map(|sheet| self.sheet_id(sheet).cloned());
         let [Some(source), Some(target)] = &ids else {
-            return changes.is_empty();
+            return true;
         };
 
         let moved = match *cells {
@@ -189,7 +181,7 @@ impl WorkbookObjects {
             ObjectMove::Sort(rows) => MovedCells::sort(source, rows),
         };
 
-        match self.document.move_cells_with_json(&moved, changes) {
+        match self.document.move_cells(&moved, ObjectChanges::default()) {
             Ok(objects) => {
                 let is_untouched =
                     objects.previous.is_empty() && objects.not_restored_by_moving_back.is_empty();
@@ -200,7 +192,7 @@ impl WorkbookObjects {
                 true
             }
             Err(error) => {
-                self.last_move = LastMove::Refused(error);
+                self.last_move = LastMove::Refused(error.into());
                 false
             }
         }

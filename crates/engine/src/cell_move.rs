@@ -18,6 +18,7 @@ use crate::cells::StyledCell;
 use crate::graph::DirtyRect;
 use crate::permute::{MovedColumn, PERMUTE_PARTIAL_SPILL};
 use crate::sheet_handle::SheetHandle;
+use crate::store::objects::REFUSED_BY_OBJECT;
 use crate::store::{CellStore, RangeWriteAt, BLOCK_INVALID, BLOCK_OK, BLOCK_RESOURCE_LIMIT};
 use crate::types::{cell_key, FormulaEntry, KIND_FORMULA};
 use sheetwrite_base::{
@@ -358,7 +359,7 @@ impl CellStore {
     /// where it starts.
     /// Status: `0` success, `1` invalid block, `3` resource limit (dirty
     /// capacity, or a cell write that failed), `4` a block that holds cells
-    /// of a spill range without its formula.
+    /// of a spill range without its formula, `5` an object that refuses the move.
     #[wasm_bindgen(js_name = moveCells)]
     #[expect(
         clippy::too_many_arguments,
@@ -399,6 +400,10 @@ impl CellStore {
             return BLOCK_RESOURCE_LIMIT;
         }
 
+        if !self.objects_follow(&edit) {
+            return REFUSED_BY_OBJECT;
+        }
+
         self.move_cell_references(&edit);
         let written =
             self.move_block_cells(&edit, revision) && self.clear_shift_gap(&edit, revision);
@@ -407,6 +412,7 @@ impl CellStore {
         if written {
             BLOCK_OK
         } else {
+            self.take_back_objects();
             BLOCK_RESOURCE_LIMIT
         }
     }
@@ -487,6 +493,15 @@ impl CellStore {
             }
         }
         losses
+    }
+
+    fn objects_follow(&mut self, edit: &CellMove) -> bool {
+        match edit.follows {
+            Shift::Cut(cut) => self.objects_follow_cut([edit.from.sheet, edit.to.sheet], cut),
+            shift @ (Shift::Lines(_) | Shift::Part(_)) => {
+                self.objects_follow_shift(edit.from.sheet, shift)
+            }
+        }
     }
 
     /// The move of a block, when both blocks lie on live sheets; a shift

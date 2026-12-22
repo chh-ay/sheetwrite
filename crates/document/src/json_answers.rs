@@ -1,8 +1,7 @@
 use std::collections::BTreeSet;
 
-use crate::document::{Document, MovedObjects};
+use crate::document::Document;
 use crate::ids::{ObjectScope, SheetId};
-use crate::moved_cells::MovedCells;
 use crate::object::change::{ObjectChanges, ObjectKey};
 use crate::object::refusal::ObjectRefusal;
 use crate::object::ObjectType;
@@ -31,21 +30,6 @@ impl Document {
     /// [`Self::change`] with changes as JSON.
     pub fn change_from_json(&mut self, changes: &str) -> Result<ObjectChanges, ChangeError> {
         Ok(self.change(from_json(changes)?)?)
-    }
-
-    /// [`Self::move_cells`] with changes as JSON; an empty text for none.
-    pub fn move_cells_with_json(
-        &mut self,
-        moved: &MovedCells<'_>,
-        changes: &str,
-    ) -> Result<MovedObjects, ChangeError> {
-        let read = if changes.is_empty() {
-            ObjectChanges::default()
-        } else {
-            from_json(changes)?
-        };
-
-        Ok(self.move_cells(moved, read)?)
     }
 }
 

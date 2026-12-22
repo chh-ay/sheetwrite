@@ -12,15 +12,17 @@ use rustc_hash::FxHashMap;
 use wasm_bindgen::prelude::*;
 
 use crate::calc::{lines_of, rewrite_axis, AxisEdit, StructuralEdit as _};
+use crate::cell_move::area_at;
 use crate::cells::StyledCell;
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::formula_rewrite::sort_formula;
 use crate::graph::DirtyRect;
 use crate::row_order::order_targets;
 use crate::sheet_handle::SheetHandle;
+use crate::store::objects::REFUSED_BY_OBJECT;
 use crate::store::{CellStore, RangeWriteAt, BLOCK_INVALID, BLOCK_OK, BLOCK_RESOURCE_LIMIT};
 use crate::types::{cell_key, AbsCellKey, CellKey, FormulaEntry, KIND_EMPTY, KIND_FORMULA};
-use sheetwrite_base::{LineMove, LineShift};
+use sheetwrite_base::{LineMove, LineShift, Shift};
 
 /// The cells of one moved column, read before any cell is written: their
 /// storage, and the sources of their formula and reference cells keyed by
@@ -57,7 +59,7 @@ impl CellStore {
     /// `order` must be a permutation of `0..order.len()`. Status: `0`
     /// success, `1` invalid shape, bounds or order, `3` resource limit (dirty
     /// capacity, or a cell write that failed), `4` a spill range that the
-    /// rectangle moves only in part.
+    /// rectangle moves only in part, `5` an object that refuses the move.
     #[wasm_bindgen(js_name = permuteRows)]
     #[expect(
         clippy::too_many_arguments,
@@ -96,9 +98,18 @@ impl CellStore {
             return BLOCK_RESOURCE_LIMIT;
         }
 
+        let area = area_at(
+            (u32_from_usize(start_row), u32_from_usize(start_col)),
+            (u32_from_usize(block.rows), u32_from_usize(columns)),
+        );
+        if !area.is_some_and(|rows| self.objects_follow_sort(handle, rows, order)) {
+            return REFUSED_BY_OBJECT;
+        }
+
         if self.permute_block_rows(block, order, revision, true) {
             BLOCK_OK
         } else {
+            self.take_back_objects();
             BLOCK_RESOURCE_LIMIT
         }
     }
@@ -108,7 +119,7 @@ impl CellStore {
     /// rows. Each cell keeps its value, style and formula, and every
     /// reference in the workbook follows the cells it names. Status: `0`
     /// success, `1` invalid rows, `3` resource limit (dirty capacity, or a
-    /// cell write that failed).
+    /// cell write that failed), `5` an object that refuses the move.
     #[wasm_bindgen(js_name = moveRows)]
     pub fn move_rows(&mut self, sheet: u32, from: usize, count: usize, to: usize) -> u32 {
         let handle = SheetHandle::from_raw(sheet);
@@ -527,6 +538,10 @@ impl CellStore {
             return BLOCK_RESOURCE_LIMIT;
         }
 
+        if !self.objects_follow_shift(sheet, Shift::Lines(LineShift::Move(moved))) {
+            return REFUSED_BY_OBJECT;
+        }
+
         self.move_references(sheet, moved);
         let order = moved_order(start, span, LineShift::Move(moved));
         let written = rect_size.0 == 0
@@ -547,6 +562,7 @@ impl CellStore {
         if written {
             BLOCK_OK
         } else {
+            self.take_back_objects();
             BLOCK_RESOURCE_LIMIT
         }
     }

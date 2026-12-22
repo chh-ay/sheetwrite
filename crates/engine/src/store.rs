@@ -62,7 +62,7 @@ mod model_source;
 mod time_intelligence_tests;
 pub(crate) use model_source::model_error;
 pub(crate) mod names;
-mod objects;
+pub(crate) mod objects;
 #[cfg(test)]
 mod objects_tests;
 pub(crate) mod pivot_output;
