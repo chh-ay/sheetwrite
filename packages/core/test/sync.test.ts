@@ -791,6 +791,31 @@ describe("sync coordinator", () => {
     }
   });
 
+  it("sends an edit made while a flush of an empty queue is finishing", async () => {
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const grid = createGridFromSnapshot(host, snapshot());
+    const coordinator = new SyncCoordinator(grid, new MemoryPersistenceAdapter(snapshot()), {
+      documentId: "sync-doc",
+      serverVersion: 7,
+    });
+    const left_waiting: number[] = [];
+
+    for (let microtasks = 0; microtasks <= 12; microtasks++) {
+      const earlier = coordinator.flush();
+      for (let index = 0; index < microtasks; index++) await Promise.resolve();
+      grid.applyTransaction({ patches: [local_set(100 + microtasks)] });
+      await coordinator.flush();
+      if (coordinator.pendingCount > 0) left_waiting.push(microtasks);
+      await earlier;
+      await coordinator.flush();
+    }
+
+    expect(left_waiting).toEqual([]);
+    coordinator.destroy();
+    grid.destroy();
+  });
+
   it("creates distinct default mutation IDs on separate page loads in the same millisecond", async () => {
     const now = spyOn(Date, "now").mockReturnValue(1_700_000_000_000);
     const ids: string[] = [];
