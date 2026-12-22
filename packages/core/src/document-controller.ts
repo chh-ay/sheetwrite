@@ -262,7 +262,7 @@ export class DocumentController {
       admitted_patches = materialized_resources.admitted;
     }
 
-    const unloaded = storeEngine(this.options.store)?.unloadedCellsIssue(patches);
+    const unloaded = storeEngine(this.options.store)?.loads.refusal(patches);
     if (unloaded) return this.refuseUnloaded(unloaded, reason);
 
     const admission = this.options.admitTransaction?.(patches);
@@ -520,14 +520,12 @@ export class DocumentController {
       }
 
       for (const [sheet, sets] of sets_by_sheet) {
-        const cells = new HistoryCells(store, purpose);
+        const cells = new HistoryCells(store);
         const inverses = cells.sets(sheet, sets);
         if (inverses) {
           for (const [index, patch] of sets.entries()) {
             captured.set(patch, { kind: "complete", parts: [inverses[index]!] });
           }
-        } else if (purpose === "undo") {
-          return incomplete_issue(cells.inverse([]), patches.indexOf(sets[0]!));
         }
         // A rollback reads the sets of a partly loaded batch one by one below.
       }
@@ -535,7 +533,7 @@ export class DocumentController {
 
     for (const [index, patch] of patches.entries()) {
       if (captured.has(patch)) continue;
-      const cells = new HistoryCells(store, purpose);
+      const cells = new HistoryCells(store);
       const parts = [...this.inverse_patch(patch, cells), ...this.pivot_restores(patch)];
       const inverse = cells.inverse(parts);
       captured.set(patch, inverse);
@@ -1298,7 +1296,7 @@ export class DocumentController {
   }
 
   snapshotSheet(id: SheetId): SheetSnapshot | UnloadedIssue | null {
-    const cells = new HistoryCells(this.options.store, "undo");
+    const cells = new HistoryCells(this.options.store);
     const snapshot = this.sheet_snapshot(id, cells);
     return incomplete_issue(cells.inverse([]), 0) ?? snapshot;
   }

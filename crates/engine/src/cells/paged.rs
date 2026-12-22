@@ -137,11 +137,6 @@ const fn set_bit(bits: &mut [u64], offset: usize) {
     bits[offset.div_euclid(BITS_PER_WORD)] |= 1 << (offset % BITS_PER_WORD);
 }
 
-#[inline]
-const fn clear_bit(bits: &mut [u64], offset: usize) {
-    bits[offset.div_euclid(BITS_PER_WORD)] &= !(1 << (offset % BITS_PER_WORD));
-}
-
 /// One source cell of paged storage as a read finds it: its scalar and
 /// style, whether its page holds it, and whether an edit does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1405,19 +1400,6 @@ impl PagedStorage {
         self.release_dirty_block(cell.block());
         self.free_slot(slot);
         Some(cell)
-    }
-
-    pub(super) fn unload(&mut self, row: usize, column: usize) {
-        self.take_dirty(row, column);
-        let (page, offset) = self.split(row);
-        let id = self.page_id(column, page);
-        if id.is_none() {
-            return;
-        }
-        let clean = self.records[id].clean;
-        if clean.is_some() {
-            clear_bit(&mut self.clean[clean].loaded, offset);
-        }
     }
 
     pub(super) fn mark_clean(&mut self, row: usize, column: usize) -> bool {

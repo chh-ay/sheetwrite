@@ -87,6 +87,7 @@ pub(crate) mod stored_tables;
 mod structural;
 mod tables;
 mod transfer;
+mod unloaded_cells;
 
 pub(crate) use blocks::{BLOCK_INVALID, BLOCK_OK, BLOCK_RESOURCE_LIMIT};
 pub use cell_reads::CellOut;
@@ -890,34 +891,6 @@ impl CellStore {
             self.strings.request_collection();
         }
         true
-    }
-
-    /// Undoes the loaded state a rolled-back write gave cells no page had brought.
-    #[wasm_bindgen(js_name = unloadRange)]
-    pub fn unload_range(&mut self, sheet: u32, r0: usize, c0: usize, r1: usize, c1: usize) {
-        let handle = SheetHandle::from_raw(sheet);
-        let Some(data) = self.sheets.get_mut(handle.index()) else {
-            return;
-        };
-        if r1 >= data.cells.row_count() || c1 >= data.cells.n_cols() || !data.cells.is_paged() {
-            return;
-        }
-        let Some(rect) = DirtyRect::new(r0, c0, r1, c1) else {
-            return;
-        };
-
-        prepare_rect_write(data, rect);
-        for (row, column) in (c0..=c1).flat_map(|column| (r0..=r1).map(move |row| (row, column))) {
-            data.cells.unload_cell(row, column);
-            if let Some(key) = cell_key(row, column) {
-                self.graph.replace_entry(
-                    &mut data.formulas,
-                    &mut self.formula_slots,
-                    AbsCellKey::from_local(handle, key),
-                    None,
-                );
-            }
-        }
     }
 
     /// Unique style ids present in a rectangle; cost stays inside WASM.

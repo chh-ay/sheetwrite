@@ -6,7 +6,6 @@ import { packedCellValue, packedSources } from "./packed-cell.js";
 import type { CapturedCell, StoreDataEngine } from "./store/data-engine.js";
 import { storeEngine } from "./store/engine-registry.js";
 import { normalizedRange } from "./store/ranges.js";
-import { UnloadedCells } from "./store/unloaded-cells.js";
 import type { CellValue } from "./types/cell.js";
 import type { CellAddress, Range, SheetId } from "./types/coordinates.js";
 import type { DocumentOp, Sheet, SnapshotCell } from "./types/document.js";
@@ -25,15 +24,11 @@ export type CapturedInverse =
 type SetOperation = Extract<DocumentOp, { op: "set" }>;
 type SetRangeOperation = Extract<DocumentOp, { op: "setRange" }>;
 
-/** A read for `"undo"` stops at the first unread cell; one for `"rollback"` keeps the loaded cells around it. */
 export class HistoryCells {
   private readonly engine: StoreDataEngine | null;
   private readonly unread: Range[] = [];
 
-  constructor(
-    private readonly store: Store,
-    private readonly purpose: "undo" | "rollback",
-  ) {
+  constructor(private readonly store: Store) {
     this.engine = storeEngine(store);
   }
 
@@ -46,13 +41,13 @@ export class HistoryCells {
   cells(sheet: SheetId, addresses: readonly { row: number; col: number }[]): SetOperation[] {
     if (!this.engine) return addresses.map(({ row, col }) => this.scalar({ sheet, row, col }));
 
-    const captured = this.read(this.engine.captureCells(sheet, addresses, this.partial));
-    return (captured ?? []).map((cell, index) => {
+    return this.engine.captureCells(sheet, addresses, this.unread).map((cell, index) => {
       const { row, col } = addresses[index]!;
       return set_operation({ sheet, row, col }, cell);
     });
   }
 
+  /** `null` when a cell was unread. */
   sets(sheet: SheetId, sets: readonly SetOperation[]): SetOperation[] | null {
     const { engine } = this;
     if (!engine) return sets.map(({ addr }) => this.scalar(addr));
@@ -78,23 +73,13 @@ export class HistoryCells {
           addr.row === row_start + Math.floor(index / width) &&
           addr.col === col_start + (index % width),
       );
-    const block = dense
-      ? read_block(engine, {
-          sheet,
-          start: { row: row_start, col: col_start },
-          end: { row: row_end, col: col_end },
-        })
-      : null;
-    const cells =
-      block ??
-      engine.captureCells(
-        sheet,
-        sets.map(({ addr }) => addr),
-      );
-    if (cells instanceof UnloadedCells) {
-      this.unread.push(...cells.ranges);
-      return null;
-    }
+    const unread: Range[] = [];
+    const start = { row: row_start, col: col_start };
+    const end = { row: row_end, col: col_end };
+    const block = dense ? read_block(engine, { sheet, start, end }, unread) : null;
+    const addresses = sets.map(({ addr }) => addr);
+    const cells = block ?? engine.captureCells(sheet, addresses, unread);
+    if (unread.length > 0) return null;
     return sets.map(({ addr }, index) => {
       const cell = cells[index];
       if (!cell) throw new Error("Missing captured inverse cell");
@@ -103,12 +88,8 @@ export class HistoryCells {
   }
 
   range(range: Range): InversePart[] {
-    const snapshot = this.engine?.captureRangeHistory(range, this.partial);
+    const snapshot = this.engine?.captureRangeHistory(range, this.unread);
     if (!snapshot) return [range_part(range, this.cells(range.sheet, addresses_of(range)))];
-    if (snapshot instanceof UnloadedCells) {
-      this.unread.push(...snapshot.ranges);
-      return [];
-    }
     return [
       {
         kind: "rangeSnapshot",
@@ -128,11 +109,7 @@ export class HistoryCells {
       cells.length === width * height &&
       cells.every((cell) => cell.rowOffset < height && cell.colOffset < width);
     if (is_full && this.engine) {
-      const block = read_block(this.engine, range, this.partial);
-      if (block instanceof UnloadedCells) {
-        this.unread.push(...block.ranges);
-        return [];
-      }
+      const block = read_block(this.engine, range, this.unread);
       if (block) {
         const previous = cells.map((cell) => {
           const before = block[cell.rowOffset * width + cell.colOffset];
@@ -150,7 +127,7 @@ export class HistoryCells {
   }
 
   sheet({ id, rowCount: row_count, columns }: Sheet): SnapshotCell[] {
-    if (this.engine) return this.read(this.engine.captureSheetCells(id, this.partial)) ?? [];
+    if (this.engine) return this.engine.captureSheetCells(id, this.unread);
     if (row_count === 0 || columns.length === 0) return [];
     const range = {
       sheet: id,
@@ -161,16 +138,6 @@ export class HistoryCells {
       ({ value, style }) =>
         value.kind !== "literal" || value.value !== null || Object.keys(style ?? {}).length > 0,
     );
-  }
-
-  private get partial(): Range[] | undefined {
-    return this.purpose === "rollback" ? this.unread : undefined;
-  }
-
-  private read<T>(captured: T | UnloadedCells): T | null {
-    if (!(captured instanceof UnloadedCells)) return captured;
-    this.unread.push(...captured.ranges);
-    return null;
   }
 
   private scalar(addr: CellAddress): SetOperation {
@@ -221,13 +188,9 @@ function addresses_of(input: Range): { row: number; col: number }[] {
   return addresses;
 }
 
-function read_block(
-  engine: StoreDataEngine,
-  range: Range,
-  unread?: Range[],
-): SnapshotCell[] | UnloadedCells | null {
+function read_block(engine: StoreDataEngine, range: Range, unread: Range[]): SnapshotCell[] | null {
   const snapshot = engine.captureRangeHistory(range, unread);
-  if (!snapshot || snapshot instanceof UnloadedCells) return snapshot;
+  if (!snapshot) return null;
 
   let block: Extract<DocumentOp, { op: "setBlock" }>["block"];
   try {

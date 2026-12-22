@@ -148,6 +148,7 @@ import {
   type PaintedWindowTransform,
   ReadWindowController,
 } from "./read-window-controller.js";
+import { RefusedEdit } from "./refused-edit.js";
 import { regionStylesTransform, type StyledRegion } from "./region-styles.js";
 import {
   createRuntimeResourceSnapshot,
@@ -191,7 +192,7 @@ import {
   resolveActiveSheet,
   visibleSheetNeighbor,
 } from "./store/ranges.js";
-import { UnloadedCells, type UnloadedIssue, unloadedCellsIssue } from "./store/unloaded-cells.js";
+import { unloadedCellsIssue } from "./store/unloaded-cells.js";
 import {
   autoFilterPatch,
   clearViewPatch,
@@ -957,7 +958,21 @@ export class GridImpl implements Grid {
   private freeze_bars: FreezeBars | null = null;
   /** Removes the tint of the cells the last undo or redo changed. */
   private flash_timer: number | undefined;
-  private refused_edit: { readonly addr: CellAddress; readonly message: string } | null = null;
+  private readonly refused_edit = new RefusedEdit({
+    activeCell: () => {
+      const focus = this.selection.focusCell;
+      if (!focus) return null;
+      const { row, col } = this.anchor_cell(focus.row, focus.col);
+      return { sheet: this.active_sheet, row: this.to_data_row(row), col };
+    },
+    isLoading: (addr) => this.store.getCellLoadState?.(addr) === "unloaded",
+    revealActiveCell: () => {
+      const focus = this.selection.focusCell;
+      if (focus) this.scrollToCell({ sheet: this.active_sheet, ...focus });
+      this.schedule_render();
+    },
+    notify: (message) => this.action_feedback.show(message, "warning"),
+  });
   private selection: SelectionModel;
   private readonly mutation_revisions = new MutationRevisionIndex();
   /** The open side panel; closing it runs the panel's cleanup. */
@@ -1121,7 +1136,7 @@ export class GridImpl implements Grid {
       },
       // An `api` edit has a caller to read the result, and a paste says why itself.
       onUnloadedRefused: (issue, reason) => {
-        if (reason !== "api" && reason !== "paste") this.show_unloaded_refusal(issue);
+        if (reason !== "api" && reason !== "paste") this.refused_edit.show(issue);
       },
       onHistoryApplied: (patches, step) => {
         this.select_changed_cells(patches);
@@ -1234,9 +1249,6 @@ export class GridImpl implements Grid {
               .map(({ start, end }) => ({ start, end })),
           };
 
-          // The controller's own page checks carry this code without the
-          // request, so they are wrapped once to add it; host failures with
-          // another code keep their identity.
           const failure =
             isSheetwriteError(error) && error.code !== "datasource-request-failed"
               ? normalizeSheetwriteError(error, "datasource-request-failed", "datasource-request")
@@ -1258,7 +1270,7 @@ export class GridImpl implements Grid {
       },
       sheet.rowCount,
     );
-    if (this.has_datasource) storeEngine(this.store)?.awaitPages();
+    if (this.has_datasource) storeEngine(this.store)?.loads.awaitPages();
 
     this.search_controller = new SearchController({
       store: this.store,
@@ -1325,9 +1337,7 @@ export class GridImpl implements Grid {
       pastePicture: async (image, token) =>
         (await this.picture_inputs()).paste(image, token, this.picture_cell()),
       validationReads: () => storeEngine(this.store)?.validationReads,
-      // Excel's cut moves, and its paste writes into, the rows a filter or
-      // Hide Rows hides without a word; say so. Show them clears the filters
-      // and shows the step's hidden rows, as one undo step.
+      // Excel moves or overwrites hidden rows without a word; say so.
       onHiddenRowsMoved: (count, step, spans) => {
         const rows = count === 1 ? "1 hidden row" : `${count} hidden rows`;
         // The rows are the sheet's that is active now; Show them acts on it
@@ -1659,7 +1669,6 @@ export class GridImpl implements Grid {
       cut: () => this.run_keyboard_clipboard(this.clipboard.cut()),
       paste: () => this.run_keyboard_clipboard(this.clipboard.paste()),
       pasteValues: () => this.run_keyboard_clipboard(this.clipboard.pasteValues()),
-      // Ctrl+Alt+V opens Excel's Paste Special dialog.
       pasteSpecial: () => this.run_keyboard_clipboard(this.clipboard.pasteSpecial({ ask: true })),
       commit: (patches, reason) => this.document.commit(patches, reason),
       refuseUnloaded: (cells) => {
@@ -1746,7 +1755,7 @@ export class GridImpl implements Grid {
       searchVersion: () => this.search_controller.version,
       geometryVersion: () => this.read_windows.geometryVersion,
       validationRuleAt: (row, col) => this.validation_rule_at(row, col),
-      refusedEdit: () => this.refused_edit_message(),
+      refusedEdit: () => this.refused_edit.message(),
       pivotButtons: () => this.pivot_field_buttons(),
       pivotExpandButtons: (content_top, height) => this.pivot_expand_buttons(content_top, height),
       scheduleRender: () => this.schedule_render(),
@@ -3206,43 +3215,6 @@ export class GridImpl implements Grid {
       label: "Select them",
       run: () => this.setSelection({ kind: "multi", ranges }),
     });
-  }
-
-  private show_unloaded_refusal({ ranges, message }: UnloadedIssue): void {
-    const addr = this.active_address();
-    if (!addr || !ranges.some((range) => rangeContains(range, addr))) {
-      this.action_feedback.show(message, "warning");
-      return;
-    }
-    this.refused_edit = { addr, message };
-    // The user can have scrolled away from the cell they typed into.
-    const focus = this.selection.focusCell;
-    if (focus) this.scrollToCell({ sheet: this.active_sheet, ...focus });
-    this.schedule_render();
-  }
-
-  private refused_edit_message(): string | null {
-    const refused = this.refused_edit;
-    if (!refused) return null;
-    const { sheet, row, col } = refused.addr;
-    const active = this.active_address();
-    if (
-      active?.sheet === sheet &&
-      active.row === row &&
-      active.col === col &&
-      this.store.getCellLoadState?.(active) === "unloaded"
-    ) {
-      return refused.message;
-    }
-    this.refused_edit = null;
-    return null;
-  }
-
-  private active_address(): CellAddress | null {
-    const focus = this.selection.focusCell;
-    if (!focus) return null;
-    const cell = this.anchor_cell(focus.row, focus.col);
-    return { sheet: this.active_sheet, row: this.to_data_row(cell.row), col: cell.col };
   }
 
   /** The validation rule over the cell at view `row`, `col`, if any; a merge answers for its anchor. */
@@ -4832,8 +4804,9 @@ export class GridImpl implements Grid {
   private sheet_has_data(id: SheetId): boolean {
     const engine = storeEngine(this.store);
     if (!engine) return true;
-    const cells = engine.captureSheetCells(id);
-    if (cells instanceof UnloadedCells) return true;
+    const unread: Range[] = [];
+    const cells = engine.captureSheetCells(id, unread);
+    if (unread.length > 0) return true;
     return cells.some(
       ({ value }) => value.kind !== "literal" || (value.value !== null && value.value !== ""),
     );
@@ -6576,7 +6549,7 @@ export class GridImpl implements Grid {
     options: { hasHeader?: boolean } = {},
   ): ApplyTransactionResult {
     const engine = storeEngine(this.store);
-    const unloaded = engine?.unloadedCells(range);
+    const unloaded = engine?.loads.within(range);
     if (unloaded) return this.document.refuseUnloaded(unloadedCellsIssue(unloaded, 0), "sort");
 
     const plan: SortRangePlan = engine

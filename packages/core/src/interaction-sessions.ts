@@ -258,14 +258,12 @@ export interface InteractionDependencies {
   scrollToCell: (addr: CellAddress) => void;
   /** Follows the link at a sheet address, from Ctrl/Meta-click or a tap; false when none. */
   activateHyperlink: (addr: CellAddress) => boolean;
-  /** Whether a link covers a sheet address. */
   hasHyperlink: (addr: CellAddress) => boolean;
   /** False when the grid's `hyperlinkActivation` is "disabled": the menu offers no Open Hyperlink. */
   canActivateHyperlinks: boolean;
   scheduleRender: () => void;
   undo: () => void;
   redo: () => void;
-  /** Clipboard shortcuts start the action; the grid handles how it ends. */
   copy: () => void;
   cut: () => void;
   paste: () => void;
@@ -273,7 +271,6 @@ export interface InteractionDependencies {
   pasteSpecial: () => void;
   commit: (patches: DocumentOp[], reason: CommitReason) => ApplyTransactionResult;
   refuseUnloaded: (cells: UnloadedCells) => void;
-  /** Runs before a cell editor opens; hides the note card that would cover it. */
   onEditStart: () => void;
   /** Ends the cut that waits for a paste; returns whether there was one. */
   cancelCut: () => boolean;

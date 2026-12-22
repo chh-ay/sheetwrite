@@ -5,12 +5,18 @@ import type { CellStore } from "@sheetwrite/wasm";
 import { rangeA1 } from "../a1.js";
 import { LOADING_VALUE } from "../cell-error.js";
 import { SparseColumnIntervals } from "../datasource-intervals.js";
-import { type AxisEditOp, movedCellBounds, pivotWrittenRange } from "../operation-facts.js";
+import {
+  type AxisEditOp,
+  cellsReadToApply,
+  movedCellBounds,
+  patchSheetId,
+  pivotWrittenRange,
+} from "../operation-facts.js";
 import type { Range, SheetId } from "../types/coordinates.js";
 import type { DataSourceColumnBand } from "../types/data.js";
 import type { DocumentOp, MutationIssue, Sheet, SheetSnapshot } from "../types/document.js";
-import type { ResolvedCell } from "../types/store.js";
-import { deleteRemap, insertRemap, moveRemap, normalizedRange } from "./ranges.js";
+import type { QueryCapability, ResolvedCell } from "../types/store.js";
+import { deleteRemap, insertRemap, moveRemap, normalizedRange, rangeInSheet } from "./ranges.js";
 import type { SheetRegistry } from "./sheet-registry.js";
 import { CELL_STATE_LOADED_EMPTY, CELL_STATE_UNLOADED } from "./wire-tags.js";
 
@@ -34,7 +40,7 @@ export function unloadedCellsIssue(cells: UnloadedCells, operationIndex: number)
     kind: "incomplete-data",
     severity: "error",
     operationIndex,
-    ranges: [...cells.ranges],
+    ranges: cells.ranges.slice(0, MAX_UNLOADED_RANGES),
     message: `${stillLoading(cells)} and can't be changed yet. Try again when the values show.`,
   };
 }
@@ -227,6 +233,42 @@ export class CellLoads {
     return found.result();
   }
 
+  /** Why the first of `patches` that needs unread cells is refused. */
+  refusal(patches: readonly DocumentOp[]): UnloadedIssue | null {
+    for (const [index, patch] of patches.entries()) {
+      const cells = this.missing_for(patch);
+      if (cells) return unloadedCellsIssue(cells, index);
+    }
+    return null;
+  }
+
+  private missing_for(patch: DocumentOp): UnloadedCells | null {
+    const read = cellsReadToApply(patch);
+    if (read === "sheet") {
+      const id = patchSheetId(patch);
+      const sheet = id === null ? undefined : this.sheets.find(id);
+      const handle = sheet && this.sheets.handles.get(sheet.id);
+      return handle !== undefined && this.wasm.isPaged(handle) ? this.inSheet(sheet!) : null;
+    }
+    for (const range of read) {
+      const sheet = this.sheets.find(range.sheet);
+      if (!sheet || !this.sheets.handles.has(range.sheet) || !rangeInSheet(range, sheet)) continue;
+      const cells = this.within(range);
+      if (cells) return cells;
+    }
+    return null;
+  }
+
+  incompleteQuery(sheet: SheetId): Extract<QueryCapability, { status: "incomplete" }> {
+    const meta = this.sheets.sheetMeta(sheet);
+    const total_cells = meta.rowCount * meta.columns.length;
+    let loaded_cells = total_cells;
+    for (const { start, end } of this.inSheet(meta, Number.POSITIVE_INFINITY)?.ranges ?? []) {
+      loaded_cells -= (end.row - start.row + 1) * (end.col - start.col + 1);
+    }
+    return { status: "incomplete", loadedCells: loaded_cells, totalCells: total_cells };
+  }
+
   follow(patch: DocumentOp): void {
     const { blanks } = this;
     if (blanks === null) return;
@@ -272,7 +314,12 @@ export class CellLoads {
   }
 
   /** Blank cells the engine holds nothing for: what reads or formats them writes them first. */
-  madeBlanks({ sheet, start, end }: Range): Range[] {
+  madeBlanksReadBy(patch: DocumentOp): Range[] {
+    const read = cellsReadToApply(patch);
+    return read === "sheet" ? [] : read.flatMap((range) => this.made_blanks(range));
+  }
+
+  private made_blanks({ sheet, start, end }: Range): Range[] {
     const known = this.paged ? this.blanks?.get(sheet) : undefined;
     if (!known) return [];
     const made: Range[] = [];

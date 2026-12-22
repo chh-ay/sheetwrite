@@ -84,7 +84,6 @@ import { addRowGroup, collapseRowGroup, removeRowGroup } from "./store/ranges.js
 import { type SheetDimensions, SheetGrowth } from "./store/sheet-growth.js";
 import { decodeWorkbookSnapshot, freezeXlsxSource } from "./store/snapshot-codec.js";
 import type { StoredTableHost, StoredTableLoader } from "./store/stored-tables.js";
-import { UnloadedCells } from "./store/unloaded-cells.js";
 import {
   clearViewPatch,
   columnFilterPatch,
@@ -678,8 +677,12 @@ export class SheetwriteStore implements Store {
    * {@link IncompleteDataError} when the datasource has not delivered all of it.
    */
   captureRangeHistory(input: Range): CompactRangeHistory | null {
-    const captured = this.engine.captureRangeHistory(input);
-    if (captured instanceof UnloadedCells) throw this.engine.incompleteDataError(input.sheet);
+    const unread: Range[] = [];
+    const captured = this.engine.captureRangeHistory(input, unread);
+    if (unread.length > 0) {
+      captured?.dispose();
+      throw new IncompleteDataError(input.sheet, this.engine.loads.incompleteQuery(input.sheet));
+    }
     return captured;
   }
 
@@ -1153,7 +1156,7 @@ export class SheetwriteStore implements Store {
     }
 
     if (source === "local") {
-      const unloaded = this.engine.unloadedCellsIssue(effective_tx.patches);
+      const unloaded = this.engine.loads.refusal(effective_tx.patches);
       if (unloaded) return { status: "rejected", epoch: this.epoch, issues: [unloaded] };
     }
 
@@ -1250,7 +1253,6 @@ export class SheetwriteStore implements Store {
     };
   }
 
-  /** Put back what the operations before a refused one changed, with no change event. */
   private roll_back(
     applied: readonly DocumentOp[],
     remote_load: boolean,

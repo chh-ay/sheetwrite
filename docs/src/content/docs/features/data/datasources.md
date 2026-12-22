@@ -114,11 +114,20 @@ The grid does not change a cell before its rows arrive: undo could not put back 
 `grid.applyTransaction` returns `status: "rejected"` with an issue of kind `incomplete-data`. Its `ranges` name the cells to wait for, at most 64 ranges. Load them, then apply the same transaction again:
 
 ```ts prelude="core" partial="requires a mounted grid with a datasource" title="Wait for the cells an edit needs"
-const result = grid.applyTransaction({ patches });
-if (result.status === "rejected") {
-  for (const issue of result.issues) {
-    if (issue.kind === "incomplete-data") waitForRanges(issue.ranges);
-  }
+import type { DocumentOp, Range } from "@sheetwrite/core";
+
+async function applyOnceLoaded(
+  patches: DocumentOp[],
+  load: (ranges: Range[]) => Promise<void>,
+) {
+  const result = grid.applyTransaction({ patches });
+  if (result.status !== "rejected") return result;
+  const missing = result.issues.flatMap((issue) =>
+    issue.kind === "incomplete-data" ? issue.ranges : [],
+  );
+  if (missing.length === 0) return result;
+  await load(missing);
+  return grid.applyTransaction({ patches });
 }
 ```
 

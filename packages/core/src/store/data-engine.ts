@@ -111,12 +111,7 @@ import {
 } from "../hyperlink.js";
 import { formulaNameKey } from "../name-key.js";
 import { numberFormatDateKind } from "../number-format-kind.js";
-import {
-  cellsReadToApply,
-  movedCellBounds,
-  patchSheetId,
-  pivotWrittenRange,
-} from "../operation-facts.js";
+import { movedCellBounds, patchSheetId, pivotWrittenRange } from "../operation-facts.js";
 import { packedCellValue, packedSources } from "../packed-cell.js";
 import {
   MAX_PICTURES_PER_SHEET,
@@ -327,12 +322,7 @@ import { type SetRun, setRunAt } from "./set-runs.js";
 import { SheetRegistry } from "./sheet-registry.js";
 import { StoreSnapshotCodec } from "./snapshot-codec.js";
 import { sortKeyArguments } from "./sort-key-arguments.js";
-import {
-  CellLoads,
-  UnloadedCells,
-  type UnloadedIssue,
-  unloadedCellsIssue,
-} from "./unloaded-cells.js";
+import { CellLoads } from "./unloaded-cells.js";
 import { type StoreValidationReads, storeValidationReads } from "./validation-reads.js";
 import { StoreViewState } from "./view-state.js";
 import { StoreWindowReader } from "./window-reader.js";
@@ -846,8 +836,7 @@ export class StoreDataEngine {
   /** Hooks of `@sheetwrite/core/functions`; `undefined` until a host function is registered. */
   hostFunctions: HostFunctionHooks | undefined;
 
-  /** Paged sheets hydrated from a snapshot treat omitted cells as known empty. */
-  private readonly loads: CellLoads;
+  readonly loads: CellLoads;
   private snapshot_authoritative = false;
 
   private readonly range_mutation_stats = {
@@ -1892,22 +1881,6 @@ export class StoreDataEngine {
     this.wasm.pinViewportBands(handle ?? this.sheets.handleOf(sheet), bands);
   }
 
-  awaitPages(): void {
-    this.loads.awaitPages();
-  }
-
-  unloadedCells(range: Range): UnloadedCells | null {
-    return this.loads.within(range);
-  }
-
-  unloadedCellsIssue(patches: readonly DocumentOp[]): UnloadedIssue | null {
-    for (const [index, patch] of patches.entries()) {
-      const cells = this.unloaded_for(patch);
-      if (cells) return unloadedCellsIssue(cells, index);
-    }
-    return null;
-  }
-
   forgetCells(ranges: readonly Range[]): void {
     if (ranges.length === 0) return;
     this.wasm.beginMutation();
@@ -1918,39 +1891,8 @@ export class StoreDataEngine {
     }
   }
 
-  private unloaded_for(patch: DocumentOp): UnloadedCells | null {
-    const read = cellsReadToApply(patch);
-    if (read === "sheet") {
-      const id = patchSheetId(patch);
-      const sheet = id === null ? undefined : this.sheets.find(id);
-      if (!sheet || !this.sheets.handles.has(sheet.id) || !this.isPaged(sheet.id)) return null;
-      return this.loads.inSheet(sheet);
-    }
-    for (const range of read) {
-      const sheet = this.sheets.find(range.sheet);
-      if (!sheet || !this.sheets.handles.has(range.sheet) || !rangeInSheet(range, sheet)) continue;
-      const cells = this.loads.within(range);
-      if (cells) return cells;
-    }
-    return null;
-  }
-
   pagedDirtyCapacityIssue(patches: readonly DocumentOp[]): MutationIssue | null {
     return this.paged_dirty_preflight?.issue(patches, this.resource_operation) ?? null;
-  }
-
-  incompleteDataError(sheet: SheetId): IncompleteDataError {
-    const meta = this.sheets.sheetMeta(sheet);
-    const total_cells = meta.rowCount * meta.columns.length;
-    let loaded_cells = total_cells;
-    for (const { start, end } of this.loads.inSheet(meta, Number.POSITIVE_INFINITY)?.ranges ?? []) {
-      loaded_cells -= (end.row - start.row + 1) * (end.col - start.col + 1);
-    }
-    return new IncompleteDataError(sheet, {
-      status: "incomplete",
-      loadedCells: loaded_cells,
-      totalCells: total_cells,
-    });
   }
 
   /** Throw `IncompleteDataError` while a paged sheet has unloaded cells a query would need. */
@@ -1972,20 +1914,13 @@ export class StoreDataEngine {
     );
   }
 
-  /**
-   * Capture one rectangle in WASM for undo. The returned resource is local to
-   * this store and must be disposed by history when evicted or destroyed.
-   * `unread` takes the cells no page has brought, whose copy means nothing;
-   * without it such a cell makes the answer {@link UnloadedCells}.
-   */
-  captureRangeHistory(input: Range, unread?: Range[]): CompactRangeHistory | UnloadedCells | null {
+  /** The caller disposes the result. `unread` gets the cells no page has brought. */
+  captureRangeHistory(input: Range, unread: Range[]): CompactRangeHistory | null {
     const range = normalizedRange(input);
     const sheet = this.sheets.sheetMeta(range.sheet);
     if (!rangeInSheet(range, sheet)) return null;
 
-    const unloaded = this.loads.within(range, unread && Number.POSITIVE_INFINITY);
-    if (unloaded && !unread) return unloaded;
-    if (unloaded) unread?.push(...unloaded.ranges);
+    unread.push(...(this.loads.within(range, Number.POSITIVE_INFINITY)?.ranges ?? []));
 
     const rows = range.end.row - range.start.row + 1;
     const cols = range.end.col - range.start.col + 1;
@@ -3143,13 +3078,9 @@ export class StoreDataEngine {
   }
 
   /** Persisted cells only: empty space and unstyled spill children need no history payload. */
-  captureSheetCells(sheet: SheetId, unread?: Range[]): SnapshotCell[] | UnloadedCells {
-    const unloaded = this.loads.inSheet(
-      this.sheets.sheetMeta(sheet),
-      unread && Number.POSITIVE_INFINITY,
-    );
-    if (unloaded && !unread) return unloaded;
-    if (unloaded) unread?.push(...unloaded.ranges);
+  captureSheetCells(sheet: SheetId, unread: Range[]): SnapshotCell[] {
+    const meta = this.sheets.sheetMeta(sheet);
+    unread.push(...(this.loads.inSheet(meta, Number.POSITIVE_INFINITY)?.ranges ?? []));
     const captured = this.window_reader.capturePersistedCells(sheet);
     const formulas = new Map<number, string>();
     const references = new Map<number, CellAddress>();
@@ -3228,11 +3159,7 @@ export class StoreDataEngine {
       .some((derived) => derived !== 0);
   }
 
-  /**
-   * Cells, at their address before the move, whose formula a `permute_rows`
-   * operation adjusts in a way that its inverse cannot undo. History captures
-   * them before the operation applies.
-   */
+  /** Cells, at their address before the move, whose adjusted formula the inverse cannot restore. */
   permuteRowsLosses(patch: PermuteRowsOperation): CellAddress[] {
     const bounds = normalizedRange(patch.range);
     const handle = this.sheets.handles.get(bounds.sheet);
@@ -3283,11 +3210,7 @@ export class StoreDataEngine {
     return losses;
   }
 
-  /**
-   * Cells outside both blocks, at their address before the move, whose
-   * formula a move back cannot restore: a reference that became `#REF!` or a
-   * range whose edge moved. History captures them before the move applies.
-   */
+  /** Cells outside both blocks, at their address before the move, whose formula a move back cannot restore. */
   moveCellsLosses(patch: MoveCellsOperation): CellAddress[] {
     const move = cellBlockMove(patch);
     const { from, to } = move;
@@ -3478,47 +3401,13 @@ export class StoreDataEngine {
     return every_record_merged ? height : null;
   }
 
-  /**
-   * Capture resolved cells and serializable sources in input order. Rows with
-   * the same selected columns share a source read, without capturing the empty
-   * bounding rectangle of a sparse selection. `unread` takes the cells no page
-   * has brought, which read as blank; without it such a cell makes the answer
-   * {@link UnloadedCells}.
-   */
+  /** In input order. `unread` gets the cells no page has brought, which read as blank. */
   captureCells(
     sheet: SheetId,
     coordinates: readonly { row: number; col: number }[],
     unread: Range[],
-  ): CapturedCell[];
-  captureCells(
-    sheet: SheetId,
-    coordinates: readonly { row: number; col: number }[],
-    unread?: Range[],
-  ): CapturedCell[] | UnloadedCells;
-  captureCells(
-    sheet: SheetId,
-    coordinates: readonly { row: number; col: number }[],
-    unread?: Range[],
-  ): CapturedCell[] | UnloadedCells {
-    const unloaded = this.loads.among(sheet, coordinates, unread && Number.POSITIVE_INFINITY);
-    if (unloaded && !unread) return unloaded;
-    if (unloaded) unread?.push(...unloaded.ranges);
-    return this.capture_known_cells(sheet, coordinates);
-  }
-
-  captureLoadedCells(
-    sheet: SheetId,
-    coordinates: readonly { row: number; col: number }[],
   ): CapturedCell[] {
-    const captured = this.captureCells(sheet, coordinates);
-    if (captured instanceof UnloadedCells) throw new Error("A loaded cell has no contents");
-    return captured;
-  }
-
-  private capture_known_cells(
-    sheet: SheetId,
-    coordinates: readonly { row: number; col: number }[],
-  ): CapturedCell[] {
+    unread.push(...(this.loads.among(sheet, coordinates, Number.POSITIVE_INFINITY)?.ranges ?? []));
     if (coordinates.length === 0) return [];
 
     const captured = this.captureResolvedCells(sheet, coordinates).map((cell, index) => {
@@ -3616,13 +3505,7 @@ export class StoreDataEngine {
     );
   }
 
-  /**
-   * Previous values of a sparse cell list, read in one batched call.
-   *
-   * Entry `n` belongs to cell `n` of `cells` and matches what `getCell` reports
-   * for that address; the batch exists so a large `setRange` costs one crossing
-   * instead of one per captured cell. A cell no page has brought is `null`.
-   */
+  /** In the order of `cells`; `null` for a cell no page has brought. */
   private capture_sparse_before_cells(
     bounds: Range,
     cells: readonly { rowOffset: number; colOffset: number }[],
@@ -3643,13 +3526,7 @@ export class StoreDataEngine {
     );
   }
 
-  /**
-   * Previous values of one dense block, read in one packed call.
-   *
-   * Each entry is the resolved value and style `getCell` reports for the same
-   * address, so the captured `oldValue`/`oldStyle` payloads match `getCell`,
-   * and the read costs one crossing, not one per cell.
-   */
+  /** What `getCell` reports for each address, read in one crossing. */
   private capture_block_before_cells(
     bounds: Range,
     rows: number,
@@ -3990,7 +3867,6 @@ export class StoreDataEngine {
           single_until = operation_index + run.patches.length;
         }
 
-        // Planned before the edit, from the same rule the undo inverse uses.
         const pivot_plan = planPivotEdit(patch, this.workbook.sheets);
         const rewrites = pivot_plan ? pivotRewrites(this.workbook.sheets, pivot_plan) : [];
         this.refusal = null;
@@ -4067,7 +3943,7 @@ export class StoreDataEngine {
   }
 
   private load_made_blanks(patch: MoveCellsOperation | PermuteRowsOperation): void {
-    if (this.made_blanks_of(patch).length === 0) return;
+    if (this.loads.madeBlanksReadBy(patch).length === 0) return;
     this.wasm.beginPageLoad();
     try {
       this.write_made_blanks(patch);
@@ -4076,13 +3952,8 @@ export class StoreDataEngine {
     }
   }
 
-  private made_blanks_of(patch: DocumentOp): Range[] {
-    const read = cellsReadToApply(patch);
-    return read === "sheet" ? [] : read.flatMap((range) => this.loads.madeBlanks(range));
-  }
-
   private write_made_blanks(patch: DocumentOp): boolean {
-    return this.made_blanks_of(patch).every((made) => {
+    return this.loads.madeBlanksReadBy(patch).every((made) => {
       const cells = Array.from({ length: made.end.row - made.start.row + 1 }, (_, offset) => ({
         offset,
         value: { kind: "literal", value: null } as const,
@@ -5629,10 +5500,7 @@ export class StoreDataEngine {
     this.refresh_named_formulas();
   }
 
-  /**
-   * Cell-level effects of a row permutation, for listeners that ask for them
-   * (such as a row bridge). Other listeners read the operation's range.
-   */
+  /** For listeners that ask for cells (such as a row bridge); others read the operation's range. */
   private push_permuted_changes(
     bounds: Range,
     before_cells: readonly BeforeCell[],
@@ -5641,9 +5509,10 @@ export class StoreDataEngine {
     const loaded = before_cells.filter(
       ({ addr }) => !this.loads.isUnread(addr.sheet, addr.row, addr.col),
     );
-    const after = this.captureLoadedCells(
+    const after = this.captureCells(
       bounds.sheet,
       loaded.map(({ addr }) => addr),
+      [],
     );
     for (const [index, entry] of loaded.entries()) {
       const next = after[index];

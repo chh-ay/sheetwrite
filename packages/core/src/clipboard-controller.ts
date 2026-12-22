@@ -9,6 +9,11 @@ import { cellErrorCode } from "./cell-error.js";
 import { parseCellEntry } from "./cell-input.js";
 import { isCellFontFamily, isCellVerticalAlign, sanitizeCellStyle } from "./cell-style-fields.js";
 import {
+  commitRefusalReason,
+  copyRefusalReason,
+  pasteTooLargeReason,
+} from "./clipboard-refusals.js";
+import {
   type ClipboardCell,
   type ClipboardSnapshot,
   neutralizeInjection,
@@ -41,7 +46,7 @@ import type { CellRef, SelectionModel, SelRect } from "./selection.js";
 import { referenceSheetName } from "./sheet-reference.js";
 import { storeEngine } from "./store/engine-registry.js";
 import { cellRange, rangesIntersect } from "./store/ranges.js";
-import { stillLoading, UnloadedCells } from "./store/unloaded-cells.js";
+import { UnloadedCells } from "./store/unloaded-cells.js";
 import type {
   CellAlign,
   CellErrorCode,
@@ -294,48 +299,6 @@ function limited<T>(parse: () => T): T | DelimitedTextResourceError {
   } catch (error) {
     if (error instanceof DelimitedTextResourceError) return error;
     throw error;
-  }
-}
-
-/**
- * Why a paste larger than a paste may be was refused, as the user reads it.
- * Text is measured only up to its limit, so its size is "more than" the limit.
- */
-function too_large_reason(error: DelimitedTextResourceError): string {
-  const count = (value: number): string => value.toLocaleString("en-US");
-  const megabytes = `${(error.limit / (1024 * 1024)).toLocaleString("en-US", { maximumFractionDigits: 1 })} MB`;
-  switch (error.resource) {
-    case "maxRows":
-      return `this paste has ${count(error.actual)} rows, and a paste can have at most ${count(error.limit)}.`;
-    case "maxColumns":
-      return `this paste has ${count(error.actual)} columns, and a paste can have at most ${count(error.limit)}.`;
-    case "maxCells":
-      return `this paste has ${count(error.actual)} cells, and a paste can have at most ${count(error.limit)}.`;
-    case "maxFieldBytes":
-      return `a cell of this paste has more than ${megabytes} of text, the most a cell can have.`;
-    default:
-      return `this paste has more than ${megabytes} of text, the most a paste can have.`;
-  }
-}
-
-/** Why the grid refused a paste's commit, as the user reads it. */
-function commit_refusal_reason(
-  result: Exclude<ApplyTransactionResult, { status: "applied" }>,
-): string {
-  switch (result.status) {
-    case "rejected": {
-      const message = result.issues[0]?.message ?? "the change was refused";
-      return message.endsWith(".") ? message : `${message}.`;
-    }
-    case "conflict":
-      return "the sheet changed meanwhile. Paste again.";
-    case "noop":
-      switch (result.reason) {
-        case "read-only":
-          return "the sheet is read-only.";
-        default:
-          return "the paste does not fit on the sheet.";
-      }
   }
 }
 
@@ -1070,7 +1033,7 @@ export class ClipboardController {
   }
 
   private refuse_copy(cells: UnloadedCells): ClipboardOutcome {
-    this.deps.onCopyRefused?.(`${stillLoading(cells)}. Copy again when the values show.`);
+    this.deps.onCopyRefused?.(copyRefusalReason(cells));
     return "rejected";
   }
 
@@ -1150,7 +1113,7 @@ export class ClipboardController {
       return await paste;
     } catch (error) {
       if (!(error instanceof DelimitedTextResourceError)) throw error;
-      this.deps.onPasteRefused?.(too_large_reason(error));
+      this.deps.onPasteRefused?.(pasteTooLargeReason(error));
       return "rejected";
     }
   }
@@ -1274,7 +1237,7 @@ export class ClipboardController {
     if (result.status === "applied") return "done";
     if (result.status === "noop" && result.reason === "empty") return "empty";
     this.deps.onPasteRefused?.(
-      result.status === "refused" ? result.reason : commit_refusal_reason(result),
+      result.status === "refused" ? result.reason : commitRefusalReason(result),
     );
     return "rejected";
   }
@@ -2240,7 +2203,7 @@ export class ClipboardController {
     addr: CellAddress,
   ): CapturedClipboard | UnloadedCells | null {
     const { store } = this.deps;
-    const unloaded = storeEngine(store)?.unloadedCells(cellRange(addr));
+    const unloaded = storeEngine(store)?.loads.within(cellRange(addr));
     if (unloaded) return unloaded;
     const owner = store.getSpillAnchor(addr);
     const child = owner !== null && (owner.row !== addr.row || owner.col !== addr.col);
@@ -2292,8 +2255,7 @@ export class ClipboardController {
    * style, plus the source anchor, the TSV those resolved scalars produce, and
    * the rectangle in data rows when they are one block. Without a focus cell,
    * the active cell on a hidden row is captured alone
-   * ({@link capture_hidden_cell}). Returns `null` without a focused rectangle
-   * or a hidden active cell, and the cells that wait when some are still loading.
+   * ({@link capture_hidden_cell}). `null` when there is nothing to copy.
    */
   private capture(cut: boolean): CapturedClipboard | UnloadedCells | null {
     const focus = this.deps.selection().focusCell;
@@ -2402,7 +2364,7 @@ export class ClipboardController {
       const start = { row: data_row_at(index), col: rect.c0 };
       const last_row = contiguous ? last_data_row : start.row;
       const end = { row: last_row, col: rect.c1 };
-      const unloaded = engine.unloadedCells({ sheet: active_sheet, start, end });
+      const unloaded = engine.loads.within({ sheet: active_sheet, start, end });
       if (unloaded) return unloaded;
     }
 

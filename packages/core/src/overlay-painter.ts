@@ -14,6 +14,7 @@ import {
   intersectingMerges,
   prepareMergeIndex,
 } from "./canvas-paint.js";
+import { CellMessageCard } from "./cell-message-card.js";
 import { contrastRatio, relativeLuminance } from "./color-contrast.js";
 import { h } from "./dom.js";
 import type { EditRect } from "./editor.js";
@@ -81,9 +82,6 @@ const PRESENCE_LABEL_SCAN_STEP = 4;
 const AVERAGE_GLYPH_EM = 0.6;
 const NOTE_INDICATOR_SIZE = 8;
 const NOTE_INDICATOR_COLOR = "#f59e0b";
-
-/** Gap between a selected cell and its validation input message. */
-const INPUT_MESSAGE_GAP = 4;
 
 /** Edge of the dropdown arrow beside a selected list cell, in CSS pixels at zoom 1. */
 const LIST_BUTTON_SIZE = 18;
@@ -468,7 +466,7 @@ export class OverlayPainter {
   private presence_hit_count = 0;
   private readonly pointer_target: HTMLElement;
   /** The active cell's validation input message; built when one first shows. */
-  private input_message: HTMLDivElement | null = null;
+  private message_card: CellMessageCard | null = null;
 
   // Threaded into the `forEachRect` selection callback, which cannot take args.
   private paint_content_top = 0;
@@ -2090,10 +2088,8 @@ export class OverlayPainter {
 
   /**
    * What Excel shows beside the active cell of a validation rule: the
-   * dropdown arrow of a list rule, and the input message in a box below the
-   * cell, starting at its middle. Screen readers hear the input message as
-   * the cell's description (`aria-mirror.ts`). The same box says why an edit
-   * of the cell was refused, in place of the input message.
+   * dropdown arrow of a list rule, and the input message in a card. The card
+   * also says why an edit of the cell was refused.
    */
   private paint_validation(
     theme: Theme,
@@ -2116,7 +2112,7 @@ export class OverlayPainter {
       cell.x + cell.w <= theme.rowHeaderWidth ||
       cell.x >= client_w
     ) {
-      this.input_message?.remove();
+      this.message_card?.hide();
       return;
     }
 
@@ -2131,36 +2127,18 @@ export class OverlayPainter {
     }
     const input = rule && hasInputMessage(rule) ? rule : undefined;
     if (refused === null && !input) {
-      this.input_message?.remove();
+      this.message_card?.hide();
       return;
     }
 
-    let card = this.input_message;
-    if (!card) {
-      card = h("div", { class: "sheetwrite-card sheetwrite-input-message" });
-      card.style.position = "absolute";
-      card.style.pointerEvents = "none";
-      this.input_message = card;
-    }
-    const title = refused === null ? (input?.inputTitle ?? "") : "";
-    const message = refused ?? input?.inputMessage ?? "";
-    // An unchanged card is left alone, so a screen reader hears a refusal once.
-    if (card.lastChild?.textContent !== message || card.firstChild?.textContent !== title) {
-      if (refused === null) {
-        card.setAttribute("aria-hidden", "true");
-        card.removeAttribute("role");
-      } else {
-        card.removeAttribute("aria-hidden");
-        card.setAttribute("role", "alert");
-      }
-      card.replaceChildren(h("strong", { hidden: !title }, title), h("span", null, message));
-    }
-    card.style.left = `${Math.round(cell.x + cell.w / 2)}px`;
-    if (!card.isConnected) this.popups.appendChild(card);
-    const below = cell.y + cell.h + INPUT_MESSAGE_GAP;
-    const height = card.offsetHeight;
-    const above = cell.y - INPUT_MESSAGE_GAP - height;
-    card.style.top = `${Math.round(below + height > client_h && above > 0 ? above : below)}px`;
+    this.message_card ??= new CellMessageCard(this.popups);
+    this.message_card.show(
+      refused === null
+        ? { kind: "input", title: input?.inputTitle ?? "", text: input?.inputMessage ?? "" }
+        : { kind: "refusal", title: "", text: refused },
+      cell,
+      client_h,
+    );
   }
 
   /**

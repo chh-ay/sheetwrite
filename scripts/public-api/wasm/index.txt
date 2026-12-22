@@ -179,6 +179,7 @@ class CellStore
     spillDerivedMask: (sheet: number, row_start: number, row_end: number, columns: Uint32Array | number[]) => Uint8Array;
     spillRanges: (sheet: number) => Uint32Array;
     stringPoolEpoch: () => number;
+    unloadRange: (sheet: number, r0: number, c0: number, r1: number, c1: number) => void;
     wasmCommittedBytes: () => number;
     static importMemoryState: (bytes: Uint8Array) => CellStore
   }
@@ -467,6 +468,7 @@ interface InitOutput
     readonly cellstore_spillRanges: (a: number, b: number) => [number,
       number];
     readonly cellstore_stringPoolEpoch: (a: number) => number;
+    readonly cellstore_unloadRange: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly cellstore_wasmCommittedBytes: (a: number) => number;
     readonly checkDaxSyntax: (a: number, b: number) => number;
     readonly checkFormulaSyntax: (a: number, b: number) => number;
