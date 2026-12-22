@@ -78,11 +78,14 @@ const LIST_VALUES_NEEDED: &[&str] = &[
     "TTEST",
 ];
 
+/// A function's name, and the indexes of arguments of it.
+type ArgumentsOf = (&'static str, &'static [u8]);
+
 /// The functions, sorted, that read an empty argument as one left out, and at
 /// which indexes: `=CEILING.MATH(-7.3,)` rounds to a multiple of 1, not of 0.
 /// The functions that return arrays read their options so too, through
 /// `optional_ast`.
-const LEFT_OUT_WHEN_EMPTY: &[(&str, &[u8])] = &[
+const LEFT_OUT_WHEN_EMPTY: &[ArgumentsOf] = &[
     ("ACCRINT", &[4]),
     ("ACCRINTM", &[3]),
     ("BETA.DIST", &[4, 5]),

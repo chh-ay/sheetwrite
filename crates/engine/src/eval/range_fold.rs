@@ -77,26 +77,20 @@ impl CellStore {
             return None;
         }
 
-        let mut fold = ReductionFold::new(Func::Sum)?;
-        let mut deferred = None;
+        let mut sum = MixedSum {
+            fold: ReductionFold::new(Func::Sum)?,
+            deferred: None,
+        };
         for argument in arguments {
             let result = match sum_scalar_or_range(argument, names, || pass.shapes(names))? {
-                SumArg::Range(range) => self.fold_range(range, &mut fold, pass, depth).map(|_| ()),
-                SumArg::Scalar { reference } => {
-                    let at = EvalAt::new(sheet, depth);
-                    match self.passed_argument(Func::Sum, argument, at, pass) {
-                        Some(passed) => self.fold_passed_argument(
-                            &passed,
-                            &mut fold,
-                            &mut deferred,
-                            pass,
-                            depth,
-                        ),
-                        None => {
-                            let value = self.eval_ast(argument, sheet, pass, depth);
-                            push_sum_scalar(&value, reference, &mut fold, &mut deferred)
-                        }
-                    }
+                SumArg::Range(range) => self
+                    .fold_range(range, &mut sum.fold, pass, depth)
+                    .map(|_| ()),
+                SumArg::Scalar { reference: true } => {
+                    sum.push(&self.eval_ast(argument, sheet, pass, depth), true)
+                }
+                SumArg::Scalar { reference: false } => {
+                    self.sum_argument(argument, &mut sum, EvalAt::new(sheet, depth), pass)
                 }
             };
             if let Err(error) = result {
@@ -104,31 +98,34 @@ impl CellStore {
             }
         }
 
-        Some(match deferred {
+        Some(match sum.deferred {
             Some(error) => Value::Error(error),
-            None => fold.finish(),
+            None => sum.fold.finish(),
         })
     }
 
-    /// Folds an argument that [`Self::passed_argument`] evaluated.
-    fn fold_passed_argument(
+    /// Adds one argument that isn't written as a reference. One that a call
+    /// passes on is read as a range.
+    fn sum_argument(
         &self,
-        passed: &Argument,
-        fold: &mut ReductionFold,
-        deferred: &mut Option<FormulaError>,
+        argument: &Ast,
+        sum: &mut MixedSum,
+        at: EvalAt,
         pass: &mut EvalPass<'_>,
-        depth: usize,
     ) -> Result<(), FormulaError> {
-        match passed {
-            Argument::Reference(reference) => reference
-                .areas()
-                .iter()
-                .try_for_each(|&area| self.fold_range(area, fold, pass, depth).map(|_| ())),
-            Argument::Array(matrix) => matrix
+        match self.passed_argument(Func::Sum, argument, at, pass) {
+            None => sum.push(&self.eval_ast(argument, at.sheet, pass, at.depth), false),
+            Some(Argument::Value(value)) => sum.push(&value, false),
+            Some(Argument::Array(matrix)) => matrix
                 .values
                 .iter()
-                .try_for_each(|value| push_cell(fold, value)),
-            Argument::Value(value) => push_sum_scalar(value, false, fold, deferred),
+                .try_for_each(|value| push_cell(&mut sum.fold, value)),
+            Some(Argument::Reference(reference)) => {
+                reference.areas().iter().try_for_each(|&area| {
+                    self.fold_range(area, &mut sum.fold, pass, at.depth)
+                        .map(|_| ())
+                })
+            }
         }
     }
 
@@ -284,25 +281,31 @@ fn push_cell(fold: &mut ReductionFold, value: &Value) -> Result<(), FormulaError
     fold.push(value)
 }
 
-/// Pushes one scalar argument of a mixed `SUM` into `fold`. An error value
-/// stops the sum; an error from a number conversion waits in `deferred`.
-fn push_sum_scalar(
-    value: &Value,
-    reference: bool,
-    fold: &mut ReductionFold,
-    deferred: &mut Option<FormulaError>,
-) -> Result<(), FormulaError> {
-    if let Value::Error(error) = value {
-        return Err(*error);
-    }
-    match aggregate_number(value, reference) {
-        Ok(Some(number)) => fold.push_number(number),
-        Ok(None) => {}
-        Err(error) => {
-            deferred.get_or_insert(error);
+/// A `SUM` of ranges and values while its arguments are read.
+struct MixedSum {
+    fold: ReductionFold,
+    /// The first error from reading a value as a number, which counts only
+    /// once every argument is read.
+    deferred: Option<FormulaError>,
+}
+
+impl MixedSum {
+    /// Adds one value, read from a cell when `from_cell`. An error value stops
+    /// the sum.
+    fn push(&mut self, value: &Value, from_cell: bool) -> Result<(), FormulaError> {
+        if let Value::Error(error) = value {
+            return Err(*error);
         }
+
+        match aggregate_number(value, from_cell) {
+            Ok(Some(number)) => self.fold.push_number(number),
+            Ok(None) => {}
+            Err(error) => {
+                self.deferred.get_or_insert(error);
+            }
+        }
+        Ok(())
     }
-    Ok(())
 }
 
 /// Folds one paged column of numbers and empty cells from its clean pages, as

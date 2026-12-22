@@ -204,10 +204,15 @@ impl CellStore {
                 self.eval_area_values(read, pass, values)
             }
             Argument::Array(matrix) => {
+                let first_error = matrix.values.iter().find_map(|value| match value {
+                    Value::Error(error) => Some(*error),
+                    Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Blank => None,
+                });
+                if let (Some(error), false) = (first_error, values.keeps_errors()) {
+                    return Err(error);
+                }
+
                 for value in &matrix.values {
-                    if let (Value::Error(error), false) = (value, values.keeps_errors()) {
-                        return Err(*error);
-                    }
                     values.push_range(value.clone())?;
                 }
                 Ok(Extent {
