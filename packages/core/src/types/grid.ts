@@ -1393,12 +1393,16 @@ export interface GridEvents {
   /** Emitted after the visible sheet changes (direct call or cross-sheet scroll). */
   "active-sheet": { sheet: SheetId };
   /**
-   * An undo or redo applied a step. `step` names it as Excel's undo list does
-   * ("Typing", "Paste", "Insert Rows"); `range` spans the cells it changed on
-   * the sheet it shows, in sheet rows, or is null when it changed no cells.
-   * The spreadsheet shell's status bar shows it: "Undo: Paste in B2:D9".
+   * An undo or redo applied `step`, named as in Excel's undo list ("Typing", "Paste").
+   * `range` spans the cells it changed on the sheet it shows, in sheet rows; null for none.
+   * `shortened`: someone else deleted cells of the step, so it left those out.
    */
-  "history-step": { direction: "undo" | "redo"; step: string; range: Range | null };
+  "history-step": {
+    direction: "undo" | "redo";
+    step: string;
+    range: Range | null;
+    shortened: boolean;
+  };
   /** The user followed a hyperlink in a cell. */
   "hyperlink-activate": HyperlinkActivationEvent;
   /** Emitted after `setTheme` or `replaceTheme` changes the base theme. Holds a copy. */
@@ -1993,7 +1997,7 @@ export interface Grid extends Disposable {
   removeColumns(at: number, count?: number): void;
   /** Add a sheet with a stable ID (see `AddSheetInput.id`). Returns the transaction's outcome, which your code can act on. */
   addSheet(input: AddSheetInput): SheetLifecycleResult;
-  /** Remove a sheet while preserving at least one visible worksheet. */
+  /** Remove a sheet, without asking first; one visible worksheet always stays. */
   removeSheet(id: SheetId): SheetLifecycleResult;
   /** Rename a sheet; the result reports names that are invalid or already taken. */
   renameSheet(id: SheetId, name: string): SheetLifecycleResult;

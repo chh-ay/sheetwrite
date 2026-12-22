@@ -171,6 +171,60 @@ pub fn move_formula_cells(
     })
 }
 
+/// Where a range that the host keeps itself, such as a chart's source, is after
+/// a block of cells moves: by the rule of the references in formulas.
+#[wasm_bindgen(
+    js_name = rangeAfterCellMove,
+    return_description = "Sheet, first row, first column, last row and last column after the move; empty when all cells of the range were deleted or pasted over; `undefined` when the range keeps its place."
+)]
+#[expect(
+    unreachable_pub,
+    reason = "wasm_bindgen exports need `pub`; re-exporting from the crate root instead grew these four exports by 157 B of code"
+)]
+pub fn range_after_cell_move(
+    #[wasm_bindgen(
+        param_description = "Sheet (0 for the sheet of the block, 1 for another one it moves to), first row, first column, last row and last column."
+    )]
+    range: &[u32],
+    #[wasm_bindgen(
+        param_description = "First row, first column, rows and columns of the block, then the sheet, row and column it moves to."
+    )]
+    block: &[u32],
+    #[wasm_bindgen(param_description = "`true` for Excel's Insert or Delete with Shift cells.")]
+    shift: bool,
+) -> Option<Vec<u32>> {
+    let (
+        &[sheet, first_row, first_col, last_row, last_col],
+        &[row, column, rows, columns, to_sheet, to_row, to_col],
+    ) = (range, block)
+    else {
+        return None;
+    };
+    let at = |sheet, row, column| BlockAt {
+        sheet: SheetHandle::from_raw(sheet),
+        row,
+        column,
+    };
+    let edit = CellMove::new(
+        at(0, row, column),
+        at(to_sheet, to_row, to_col),
+        (rows, columns),
+        shift,
+    )?;
+    let area = area_between((first_row, first_col), (last_row, last_col))?;
+    match edit.fate(SheetHandle::from_raw(sheet), area) {
+        Fate::Kept => None,
+        Fate::Lost => Some(Vec::new()),
+        Fate::Moved(after_sheet, after) => Some(vec![
+            after_sheet.raw(),
+            after.first().row.index(),
+            after.first().col.index(),
+            after.last().row.index(),
+            after.last().col.index(),
+        ]),
+    }
+}
+
 /// A structural edit moves cells, so absolute and relative parts both follow
 /// it. A reference qualified by a sheet name is left to that sheet's edit.
 fn rewrite_own_sheet(source: &str, shift: LineShift) -> String {

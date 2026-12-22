@@ -96,6 +96,13 @@ name = "sheetwrite-base"
 version = "0.8.1"
 
 [[package]]
+name = "sheetwrite-document"
+version = "0.8.1"
+dependencies = [
+ "sheetwrite-base",
+]
+
+[[package]]
 name = "sheetwrite-history"
 version = "0.8.1"
 dependencies = [

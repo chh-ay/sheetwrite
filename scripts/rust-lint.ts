@@ -25,6 +25,7 @@ const shape_exceptions_path = resolve(root, "scripts/rust-shape-exceptions.json"
 
 const CRATES = {
   base: "crates/base",
+  document: "crates/document",
   wasm: "crates/engine",
   history: "crates/history",
   queries: "crates/queries",
@@ -37,6 +38,8 @@ const WASM_TARGET = ["--target", "wasm32-unknown-unknown", "--lib"];
 const CLIPPY_RUNS: readonly { crate: CrateName; args: readonly string[] }[] = [
   { crate: "base", args: ["--all-targets"] },
   { crate: "base", args: WASM_TARGET },
+  { crate: "document", args: ["--all-targets"] },
+  { crate: "document", args: WASM_TARGET },
   { crate: "wasm", args: ["--all-targets"] },
   { crate: "wasm", args: WASM_TARGET },
   { crate: "history", args: ["--all-targets"] },
@@ -161,7 +164,7 @@ async function collect_findings(): Promise<Finding[]> {
 }
 
 function count_findings(findings: readonly Finding[]): Counts {
-  const counts: Counts = { base: {}, wasm: {}, history: {}, queries: {} };
+  const counts: Counts = { base: {}, document: {}, wasm: {}, history: {}, queries: {} };
   for (const { crate, lint } of findings) counts[crate][lint] = (counts[crate][lint] ?? 0) + 1;
   for (const crate of Object.keys(counts) as CrateName[]) {
     counts[crate] = Object.fromEntries(
