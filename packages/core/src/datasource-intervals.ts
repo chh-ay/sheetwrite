@@ -295,6 +295,20 @@ class SparseOwnerIntervals {
     this.bands.splice(insert_at, 0, { start, end, owner });
   }
 
+  /** Takes the rows of `[start, end)` from `owner`, which keeps its other rows. */
+  release(owner: number, start: number, end: number): void {
+    for (let index = this.bands.length - 1; index >= 0; index -= 1) {
+      const band = this.bands[index];
+      if (band?.owner !== owner || band.start >= end || band.end <= start) continue;
+
+      const kept: OwnerBand[] = [];
+      if (band.start < start) kept.push({ start: band.start, end: start, owner });
+      if (band.end > end) kept.push({ start: end, end: band.end, owner });
+
+      this.bands.splice(index, 1, ...kept);
+    }
+  }
+
   removeOwner(owner: number): void {
     for (let index = this.bands.length - 1; index >= 0; index -= 1) {
       if (this.bands[index]?.owner === owner) this.bands.splice(index, 1);
@@ -335,6 +349,10 @@ export class SparseColumnOwners {
 
       rows.add(start, end, owner);
     }
+  }
+
+  release(owner: number, columns: readonly number[], start: number, end: number): void {
+    for (const column of columns) this.columns.get(column)?.release(owner, start, end);
   }
 
   remove(owner: number, columns: readonly number[]): void {

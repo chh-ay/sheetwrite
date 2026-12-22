@@ -455,8 +455,9 @@ export class DatasourceController {
       }
     }
 
-    for (const { columns, start, end } of this.failed.givenUp()) {
-      this.visible_wait_started.discard(columns, start, end);
+    // A failed prefetch still waits here: the view asks for its rows again below.
+    for (const { columns, start, end, priority } of this.failed.givenUp()) {
+      if (priority === "visible") this.visible_wait_started.discard(columns, start, end);
     }
 
     const fully_resident = this.loaded.covers(bounds.start, bounds.end, columns);
@@ -1013,8 +1014,8 @@ export class DatasourceController {
         if (owner_band && owner_band.start <= row) {
           const failed = this.failed.get(owner_band.owner);
           if (failed?.priority === "speculative" && demand.priority === "visible") {
-            // The pause was for rows nobody saw. Now the view needs them.
-            this.drop(failed);
+            // The view needs these rows now. The rest of the prefetch keeps its pause.
+            this.owners.release(failed.id, demand.columns, row, demand.end);
             continue;
           }
 

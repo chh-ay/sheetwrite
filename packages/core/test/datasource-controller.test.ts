@@ -964,16 +964,38 @@ describe("rows whose request failed", () => {
   });
 
   it("are asked for at once when the view reaches rows whose prefetch failed", async () => {
-    const { source, store, controller } = failing_source(1_000);
+    const { source, store, controller } = failing_source(1_000, false);
     controller.updateViewport(0, 10, [0]);
     await flush_request();
     const prefetched = source.asked.filter((start) => start >= 10);
     expect(prefetched.length).toBeGreaterThan(0);
+    expect(source.waiting).toEqual([true, false]);
 
     source.error = undefined;
     controller.updateViewport(10, 20, [0]);
+    expect(source.waiting).toEqual([true, false, true]);
+
     await flush_request();
     expect(store.getCell({ sheet: "s1", row: 10, col: 0 }).resolved).toBe("k0:10");
+    expect(source.waiting).toEqual([true, false, true, false]);
+    controller.destroy();
+    store.dispose();
+  });
+
+  it("are asked for one by one, without the rest of their prefetch, as they scroll into view", async () => {
+    const { source, store, controller } = failing_source(1_000);
+    controller.updateViewport(0, 10, [0]);
+    await flush_request();
+    const before = source.asked.length;
+
+    for (let top = 1; top <= 5; top++) {
+      controller.updateViewport(top, top + 10, [0]);
+      await flush_request();
+    }
+
+    const asked_again = source.asked.slice(before).filter((start) => start < 20);
+    expect(asked_again).toEqual([10, 11, 12, 13, 14]);
+
     controller.destroy();
     store.dispose();
   });

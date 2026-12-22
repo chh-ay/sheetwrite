@@ -127,7 +127,7 @@ The grid requests rows ahead of the scroll before they come into view. It measur
 
 ## When a request fails
 
-When `getRows` throws, rejects or returns a malformed page, the grid emits `datasource-error` and asks for the same rows again after 1, 2, 4, 8 and 16 seconds, as long as it still needs them. Repaints and selection changes in between do not send more requests. After the last try the rows are given up.
+When `getRows` throws, rejects or returns a malformed page, the grid emits `datasource-error` and asks for the same rows again after 1, 2, 4, 8 and 16 seconds, as long as it still needs them. Repaints and selection changes in between do not send more requests; scrolling asks only for rows that newly come into view or into the prefetch range. After the last try the rows are given up.
 
 - The event's `retryInMs` is the pause before the next try, or `null` when the grid does not ask again by itself. Show a "Try again" button then.
 - `grid.refresh()` asks at once for all failed rows. Rows that were given up are also asked for when the user scrolls away and comes back.
