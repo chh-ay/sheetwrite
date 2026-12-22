@@ -1031,9 +1031,9 @@ impl CellStore {
                 at: at.deeper(),
                 scope: RewriteScope::Nested,
             };
-            let value = self.with_expanded_let(arguments, rewrite.at, pass, |tree, pass| {
-                let resolved = self.resolve_let_runtime_refs(arguments, tree, rewrite, pass);
-                self.eval_ast(&resolved, sheet, pass, depth + 1)
+            let value = self.with_expanded_let(arguments, rewrite.at, pass, |tree, tree_pass| {
+                let resolved = self.resolve_let_runtime_refs(arguments, tree, rewrite, tree_pass);
+                self.eval_ast(&resolved, sheet, tree_pass, depth + 1)
             });
             return value.unwrap_or_else(Value::Error);
         }

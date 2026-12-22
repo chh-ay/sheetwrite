@@ -394,24 +394,28 @@ impl LetFrame {
         {
             return self.waiting.get_mut(position).map(|(_, kept)| kept);
         }
+
         let current = self.expanded.get_mut(index)?;
-        if current.owner != owner {
-            let other = std::mem::replace(
-                current,
-                KeptBinding {
-                    owner,
-                    ..KeptBinding::default()
-                },
-            );
-            if is_running(other.owner) {
-                while self
-                    .waiting
-                    .pop_if(|(_, kept)| !is_running(kept.owner))
-                    .is_some()
-                {}
-                self.waiting.push((index, other));
-            }
+        if current.owner == owner {
+            return Some(current);
         }
+
+        let other = std::mem::replace(
+            current,
+            KeptBinding {
+                owner,
+                ..KeptBinding::default()
+            },
+        );
+        if is_running(other.owner) {
+            while self
+                .waiting
+                .pop_if(|(_, kept)| !is_running(kept.owner))
+                .is_some()
+            {}
+            self.waiting.push((index, other));
+        }
+
         Some(current)
     }
 

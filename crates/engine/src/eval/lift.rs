@@ -408,8 +408,8 @@ impl CellStore {
         match argument {
             Ast::LetSlot { expression, .. } => one(expression),
             Ast::Func(Func::Let, arguments, _) => self
-                .with_expanded_let(arguments, at.deeper(), pass, |tree, pass| {
-                    self.gives_one_value(&tree, at.deeper(), pass)
+                .with_expanded_let(arguments, at.deeper(), pass, |tree, tree_pass| {
+                    self.gives_one_value(&tree, at.deeper(), tree_pass)
                 })
                 .unwrap_or(false),
             Ast::UnknownFunc(call) => {
@@ -480,8 +480,8 @@ impl CellStore {
             Ast::Parameter { .. } => parameter_reference(pass.results.call_frame(), ast).is_some(),
             Ast::UnknownFunc(_) => self.eval_argument(ast, at, pass).into_reference().is_ok(),
             Ast::Func(Func::Let, arguments, _) => self
-                .with_expanded_let(arguments, at.deeper(), pass, |tree, pass| {
-                    self.gives_reference(&tree, at.deeper(), pass)
+                .with_expanded_let(arguments, at.deeper(), pass, |tree, tree_pass| {
+                    self.gives_reference(&tree, at.deeper(), tree_pass)
                 })
                 .unwrap_or(false),
             Ast::Func(Func::Index | Func::Take | Func::Drop | Func::TrimRange, arguments, _) => {

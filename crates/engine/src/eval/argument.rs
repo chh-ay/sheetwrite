@@ -292,9 +292,9 @@ impl CellStore {
             },
             Func::Let => {
                 let returned =
-                    self.with_expanded_let(arguments, at.deeper(), pass, |tree, pass| {
+                    self.with_expanded_let(arguments, at.deeper(), pass, |tree, tree_pass| {
                         can_be_reference(&tree, self.name_scope(at.sheet))
-                            .then(|| self.eval_argument(&tree, at.deeper(), pass))
+                            .then(|| self.eval_argument(&tree, at.deeper(), tree_pass))
                     });
 
                 match returned {

@@ -327,8 +327,8 @@ impl CellStore {
             }
             Ast::Func(Func::Let, arguments, _) => {
                 let at = EvalAt::new(formula_sheet, 0);
-                self.with_expanded_let(arguments, at, pass, |tree, pass| {
-                    self.dynamic_array_bound(&tree, formula_sheet, pass)
+                self.with_expanded_let(arguments, at, pass, |tree, tree_pass| {
+                    self.dynamic_array_bound(&tree, formula_sheet, tree_pass)
                 })
                 .unwrap_or(None)
             }
@@ -588,10 +588,12 @@ impl CellStore {
                     at: EvalAt::new(sheet, depth + 1),
                     scope: RewriteScope::Root,
                 };
-                let array = self.with_expanded_let(arguments, rewrite.at, pass, |tree, pass| {
-                    let resolved = self.resolve_let_runtime_refs(arguments, tree, rewrite, pass);
-                    self.eval_array(&resolved, sheet, pass, depth + 1)
-                });
+                let array =
+                    self.with_expanded_let(arguments, rewrite.at, pass, |tree, tree_pass| {
+                        let resolved =
+                            self.resolve_let_runtime_refs(arguments, tree, rewrite, tree_pass);
+                        self.eval_array(&resolved, sheet, tree_pass, depth + 1)
+                    });
                 return array.unwrap_or_else(|error| Some(Err(error)));
             }
             Ast::Func(Func::Filter, arguments, _) => {
@@ -802,8 +804,8 @@ impl CellStore {
             }
             Ast::Func(Func::Let, arguments, _) => {
                 let at = EvalAt::new(formula_sheet, 0);
-                return self.with_expanded_let(arguments, at, pass, |tree, pass| {
-                    self.matrix_shape(&tree, formula_sheet, pass)
+                return self.with_expanded_let(arguments, at, pass, |tree, tree_pass| {
+                    self.matrix_shape(&tree, formula_sheet, tree_pass)
                 })?;
             }
             // The shape of the reference, known now unless OFFSET or INDIRECT
