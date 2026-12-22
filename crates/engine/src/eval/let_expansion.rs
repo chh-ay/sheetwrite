@@ -3,9 +3,10 @@
 
 use crate::calc::{Ast, Func};
 use crate::store::CellStore;
-use crate::types::{FormulaError, FormulaResult};
+use crate::types::{FormulaError, FormulaResult, Value};
 
 use super::analysis;
+use super::lift::literal;
 use super::matrix::range_from_ast;
 use super::{EvalAt, EvalPass, LET_BINDING_LIMIT, LET_EXPANDED_NODE_LIMIT};
 
@@ -110,6 +111,16 @@ impl CellStore {
             || range_from_ast(&expression, names).is_some();
         if stays {
             return expression;
+        }
+
+        // An inner LET can give a LAMBDA, which keeps the values of its names.
+        if let Ast::Func(Func::Let, arguments, _) = &expression {
+            if expand_let_ast(arguments).err() != Some(FormulaError::Value) {
+                return match self.write_calculated_names(arguments, at.deeper(), pass) {
+                    Ok(result) => self.calculated_name(result, at.deeper(), pass),
+                    Err(error) => literal(&Value::Error(error)),
+                };
+            }
         }
 
         self.eval_argument(&expression, at.deeper(), pass)

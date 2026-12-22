@@ -11,7 +11,7 @@ use super::areas::intersected_cell;
 use super::array::ast_produces_array;
 use super::matrix::{intersection_range, range_from_ast, EvalMatrix};
 use super::place::current_formula_origin;
-use super::reference::{is_runtime_reference, range_ast};
+use super::reference::{is_runtime_reference, range_ast, reference_ast};
 use super::{EvalAt, EvalPass};
 
 pub(super) enum Reference {
@@ -73,7 +73,7 @@ impl Argument {
 
     pub(super) fn into_node(self) -> Ast {
         match self {
-            Self::Reference(Reference::Range(range)) => range_ast(range),
+            Self::Reference(Reference::Range(range)) => reference_ast(range),
             Self::Reference(Reference::Union(areas)) => {
                 Ast::call(Func::Union, areas.into_iter().map(range_ast).collect())
             }

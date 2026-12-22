@@ -230,10 +230,39 @@ fn a_long_let_calculates_each_name_once() {
             ),
             589_826.0,
         ),
+        (
+            format!(
+                "=LET({},cell,INDEX(B1:C3,2,1),IFERROR(cell,7)+value_16)",
+                steps("1")
+            ),
+            65_538.0,
+        ),
+        (
+            format!(
+                "=LET({},cell,XLOOKUP(2,B1:B3,C1:C3),cell+ROW(cell)+value_16)",
+                steps("1")
+            ),
+            65_558.0,
+        ),
+        (
+            format!("=LET({},cell,IF(B1>0,B2,B3),cell+value_16)", steps("1")),
+            65_538.0,
+        ),
+        (
+            format!(
+                "=LET({},add,LET(one,1,LAMBDA(x,x+one)),add(3)+value_16)",
+                steps("1")
+            ),
+            65_540.0,
+        ),
     ];
 
     let mut store = CellStore::new();
-    let sheet = store.add_sheet(4, 8);
+    let sheet = store.add_sheet(4, 12);
+    for row in 0..3u32 {
+        store.set_number(sheet, row as usize, 1, f64::from(row + 1), 0);
+        store.set_number(sheet, row as usize, 2, f64::from((row + 1) * 10), 0);
+    }
     for (row, (formula, _)) in cases.iter().enumerate() {
         store.set_formula(sheet, row, 0, formula, 0);
     }
