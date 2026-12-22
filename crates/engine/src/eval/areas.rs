@@ -387,7 +387,7 @@ impl CellStore {
     ) -> Result<IndexArea<'a>, FormulaError> {
         let EvalAt { sheet, depth } = at;
         let index = match area_num {
-            None | Some(Ast::Missing) => 0,
+            None => 0,
             Some(area_ast) => area_index(&self.eval_ast(area_ast, sheet, pass, depth + 1))?,
         };
         self.area_at(reference, index, sheet, depth)

@@ -21,7 +21,7 @@ impl CellStore {
         old_name: &str,
         name: &str,
     ) {
-        let sheets = &self.sheet_names;
+        let sheets = self.tabs.names();
         let formulas = self
             .bindings
             .names
@@ -46,7 +46,7 @@ impl CellStore {
         handle: SheetHandle,
         changed: &mut Vec<String>,
     ) {
-        let sheets = &self.sheet_names;
+        let sheets = self.tabs.names();
         for entry in self.bindings.names.entries_mut() {
             let mut invalidated = false;
             for formula in entry.formulas_mut() {

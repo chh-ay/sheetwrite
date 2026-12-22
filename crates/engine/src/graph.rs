@@ -70,7 +70,7 @@ impl DirtyRect {
         )
     }
 
-    const fn cell(cell: CellKey) -> Self {
+    pub(crate) const fn cell(cell: CellKey) -> Self {
         Self {
             row_start: cell.0,
             col_start: cell.1,
@@ -146,9 +146,7 @@ impl DirtyCells {
         // Fold before growing. Room for as many cells again as survive the
         // fold keeps each fold amortized.
         if length == self.cells.capacity() {
-            self.cells.sort_unstable();
-            self.cells.dedup();
-            self.sorted_len = self.cells.len();
+            self.fold();
             if self.cells.binary_search(&key).is_ok() {
                 return;
             }
@@ -162,66 +160,40 @@ impl DirtyCells {
         self.cells.push(key);
     }
 
-    /// Adds a batch in one step. A batch is usually one ascending run (a
-    /// vacated or reinstalled spill): it either continues the sorted list or
-    /// merges with it in one linear pass, where a binary search per cell
-    /// would not be linear. Any other batch is sorted in with the list.
+    /// Adds a batch, usually one ascending run (a vacated or reinstalled spill),
+    /// without a binary search for each cell.
     fn extend(&mut self, keys: impl IntoIterator<Item = CellKey>) {
-        let start = self.cells.len();
-        let sorted = self.sorted_len == start;
-        let mut ascending = true;
         for key in keys {
-            let last = self.cells.last().copied();
-            if last == Some(key) {
+            if self.cells.last() == Some(&key) {
                 continue;
             }
 
-            if self.cells.len() > start {
-                ascending &= last.is_none_or(|last_key| last_key < key);
+            if self.cells.len() == self.cells.capacity() {
+                self.fold();
+                self.cells.reserve(self.cells.len());
+            }
+            if self.sorted_len == self.cells.len()
+                && self.cells.last().is_none_or(|&last| last < key)
+            {
+                self.sorted_len += 1;
             }
             self.cells.push(key);
         }
+    }
 
-        let (old, new) = self.cells.split_at(start);
-        let continues = match (old.last(), new.first()) {
-            (Some(last), Some(first)) => last < first,
-            _ => true,
-        };
-        if sorted && ascending && !continues {
-            self.cells = merge_unique(old, new);
-        } else if !(sorted && ascending) {
+    /// Sorts the list and drops repeats.
+    #[inline(never)]
+    fn fold(&mut self) {
+        if self.sorted_len < self.cells.len() {
             self.cells.sort_unstable();
             self.cells.dedup();
-        } else {
-            // Appended in order past the old cells: already sorted and unique.
+            self.sorted_len = self.cells.len();
         }
-        self.sorted_len = self.cells.len();
     }
 
     const fn is_empty(&self) -> bool {
         self.cells.is_empty()
     }
-}
-
-/// Merges two ascending, unique lists into one, keeping a cell in both once.
-fn merge_unique(old: &[CellKey], new: &[CellKey]) -> Vec<CellKey> {
-    let mut merged = Vec::with_capacity(old.len() + new.len());
-    let mut old_index = 0;
-    let mut new_index = 0;
-    while let (Some(&old_key), Some(&new_key)) = (old.get(old_index), new.get(new_index)) {
-        if old_key <= new_key {
-            merged.push(old_key);
-            old_index += 1;
-            new_index += usize::from(old_key == new_key);
-        } else {
-            merged.push(new_key);
-            new_index += 1;
-        }
-    }
-
-    merged.extend_from_slice(old.get(old_index..).unwrap_or_default());
-    merged.extend_from_slice(new.get(new_index..).unwrap_or_default());
-    merged
 }
 
 /// What one sheet contributes to the next recompute.
@@ -436,6 +408,26 @@ impl SheetFormulas {
             addresses: FormulaAddresses::new(&self.columns),
             slots,
         }
+    }
+
+    /// The formulas inside `rect`, in the order of [`Self::iter`]. It passes over the
+    /// index pages outside `rect` without reading their formulas.
+    pub(crate) fn iter_in<'a>(
+        &'a self,
+        rect: DirtyRect,
+        slots: &'a FormulaStore,
+    ) -> impl Iterator<Item = (CellKey, &'a FormulaEntry)> {
+        let bands = rect.row_start.div_euclid(FORMULA_INDEX_PAGE_ROWS)
+            ..=rect.row_end.div_euclid(FORMULA_INDEX_PAGE_ROWS);
+        let columns = self.columns.iter();
+
+        columns
+            .filter(move |entry| (rect.col_start..=rect.col_end).contains(&entry.column))
+            .flat_map(|entry| entry.pages.iter().map(move |page| (entry.column, page)))
+            .filter(move |(_, page)| bands.contains(&page.band))
+            .flat_map(|(column, page)| page.cells.iter().map(move |&(row, id)| ((row, column), id)))
+            .filter(move |&(key, _)| rect.contains(key))
+            .filter_map(|(key, id)| Some((key, slots.get(id)?)))
     }
 
     /// The id of every formula of the sheet, without building its address.
@@ -755,7 +747,8 @@ impl SheetFormulas {
     /// formula once costs less than finding the readers of each cell.
     pub(crate) fn mark_peer_cells_dirty(&mut self, keys: impl IntoIterator<Item = CellKey>) {
         self.mark_cells_dirty(keys);
-        if let DirtyState::Cells(cells) = &self.dirty {
+        if let DirtyState::Cells(cells) = &mut self.dirty {
+            cells.fold();
             if cells.cells.len().saturating_mul(FORMULAS_PER_SEEDED_CELL) >= self.count {
                 self.dirty = DirtyState::All;
             }
@@ -772,7 +765,8 @@ impl SheetFormulas {
             return;
         }
 
-        if let DirtyState::Cells(cells) = std::mem::take(&mut self.dirty) {
+        if let DirtyState::Cells(mut cells) = std::mem::take(&mut self.dirty) {
+            cells.fold();
             let mut ranges = vec![rect];
             for cell in cells.cells {
                 Self::add_dirty_rect(&mut ranges, DirtyRect::cell(cell));
@@ -1082,7 +1076,7 @@ impl FormulaGraph {
 
 #[cfg(test)]
 mod tests {
-    use super::DirtyCells;
+    use super::{DirtyCells, DirtyRect};
     use crate::store::CellStore;
     use crate::tests::support::test_clock;
     use sheetwrite_document::MadeBy;
@@ -1171,6 +1165,65 @@ mod tests {
         cells.sort_unstable();
         cells.dedup();
         cells
+    }
+
+    /// Batches that lie above cells already in the list keep every cell, and
+    /// repeats of them do not grow the list.
+    #[test]
+    fn batches_above_earlier_cells_fold_and_keep_every_cell() {
+        let mut cells = DirtyCells::default();
+        let batches: Vec<Vec<_>> = (0..50u32)
+            .map(|spill| (0..20).map(|row| (spill * 20 + row, spill % 4)).collect())
+            .collect();
+        cells.insert((5_000, 0));
+        for _ in 0..30 {
+            for batch in &batches {
+                cells.extend(batch.iter().copied());
+            }
+        }
+
+        let mut expected: Vec<_> = batches.concat();
+        expected.push((5_000, 0));
+        expected.sort_unstable();
+        assert_eq!(distinct(&cells), expected);
+        assert!(cells.cells.len() <= 4 * expected.len());
+    }
+
+    /// The formulas of a rectangle are those a walk of the whole sheet finds in
+    /// it, in the same order, also where it starts or ends inside an index page.
+    #[test]
+    fn formulas_in_a_rectangle_match_a_walk_of_the_sheet() {
+        let mut store = CellStore::new();
+        let sheet = store.add_sheet(12, 1_100);
+        for row in (0..1_100).step_by(3) {
+            for column in [1, 2, 5, 11] {
+                store.set_formula(sheet, row, column, "=1", 0);
+            }
+        }
+
+        let formulas = &store.sheets[crate::sheet_handle::SheetHandle::from_raw(sheet)].formulas;
+        let keys_in = |rect: DirtyRect| -> Vec<(u32, u32)> {
+            formulas
+                .iter_in(rect, &store.formula_slots)
+                .map(|(key, _)| key)
+                .collect()
+        };
+        for (row_start, row_end) in [(0, 0), (1, 2), (3, 3), (250, 260), (256, 511), (700, 1_099)] {
+            for (col_start, col_end) in [(0, 0), (1, 1), (2, 5), (3, 4), (0, 11)] {
+                let rect = DirtyRect {
+                    row_start,
+                    col_start,
+                    row_end,
+                    col_end,
+                };
+                let walked: Vec<_> = formulas.keys().filter(|&key| rect.contains(key)).collect();
+                assert_eq!(
+                    keys_in(rect),
+                    walked,
+                    "rows {row_start}..={row_end}, columns {col_start}..={col_end}"
+                );
+            }
+        }
     }
 
     /// Scattered repeated writes keep every cell and fold duplicates, so the

@@ -359,6 +359,8 @@ fn date_and_time_functions() {
             ("=DAYS(DATE(2024,2,28),DATE(2023,2,28))", "365"),
             ("=YEARFRAC(DATE(2023,2,28),DATE(2024,2,28),1)", "1±1E-15"),
             ("=DAYS360(DATE(2023,2,28),DATE(2024,2,28))", "358"),
+            // Dates are rounded to a whole second: the end is day 1.
+            ("=DAYS360(45000,0.999999)", "-44354"),
             ("=DAYS360(DATE(2024,1,31),DATE(2024,2,29),TRUE)", "29"),
         ],
     );

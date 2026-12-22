@@ -1,9 +1,9 @@
 {
-  "reason": "First load and primary: a build of develop at 0358ba65d with Find's search in a module of its own (558,271 B and 543,509 B), plus the fixed headroom of 2,048 B that pull requests share. The search module took 8,472 B out of the primary one; it is 10,443 B by itself, and the text module grew by 3,222 B. The other modules keep their budgets.",
+  "reason": "First load and primary: a build of develop at 8ad5a6d92 with Find's search in a module of its own (562,349 B and 547,587 B), plus the fixed headroom of 2,048 B that pull requests share. The search module is 10,418 B by itself; it took 8,472 B out of the primary module and added 3,222 B to the text module, measured on 0358ba65d. The other modules keep their budgets.",
   "engine": {
-    "firstLoadBrotliBytes": 560319,
+    "firstLoadBrotliBytes": 564397,
     "modules": {
-      "primary": 545557,
+      "primary": 549635,
       "stats": 27472,
       "finance": 19164,
       "engineering": 15029,
@@ -20,7 +20,7 @@
       "forecast": 22219,
       "csv": 35450,
       "objects": 117031,
-      "search": 12491
+      "search": 12466
     }
   }
 }
