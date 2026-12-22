@@ -125,18 +125,9 @@ export async function loadWorkbookPackage(
   );
   package_file.release(style_parts);
 
-  let shared_strings: string[];
-  if (context.sheetDataReader) {
-    shared_strings = await context.sheetDataReader.readSharedStrings(
-      package_file,
-      shared_strings_part,
-      context,
-    );
-  } else {
-    if (shared_strings_part) await package_file.load([shared_strings_part]);
-    shared_strings = parseSharedStrings(package_file, shared_strings_part, context);
-    if (shared_strings_part) package_file.release([shared_strings_part]);
-  }
+  if (shared_strings_part) await package_file.load([shared_strings_part]);
+  const shared_strings = parseSharedStrings(package_file, shared_strings_part, context);
+  if (shared_strings_part) package_file.release([shared_strings_part]);
 
   // Excel's dynamic arrays are formula cells whose `cm` names this part's metadata.
   if (metadata_part) {

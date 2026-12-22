@@ -4,6 +4,5 @@
     "noEmit": true,
     "types": ["bun"]
   },
-  "include": ["src", "test"],
-  "exclude": ["test/module-reader"]
+  "include": ["src", "test"]
 }

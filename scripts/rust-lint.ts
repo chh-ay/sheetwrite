@@ -28,7 +28,6 @@ const CRATES = {
   history: "crates/history",
   queries: "crates/queries",
   xlsx: "crates/xlsx",
-  "xlsx-wasm": "crates/xlsx-wasm",
 } as const;
 type CrateName = keyof typeof CRATES;
 
@@ -37,18 +36,14 @@ const WASM_TARGET = ["--target", "wasm32-unknown-unknown", "--lib"];
 /** The builds `bun run lint:rust` covers: native with tests, and the shipped WASM library. */
 const CLIPPY_RUNS: readonly { crate: CrateName; args: readonly string[] }[] = [
   { crate: "wasm", args: ["--all-targets"] },
-  { crate: "wasm", args: ["--all-targets", "--features", "analysis"] },
   { crate: "wasm", args: WASM_TARGET },
-  { crate: "wasm", args: [...WASM_TARGET, "--features", "analysis"] },
-  { crate: "wasm", args: [...WASM_TARGET, "--features", "analysis,xlsx-import"] },
+  { crate: "wasm", args: [...WASM_TARGET, "--features", "xlsx-import"] },
   { crate: "history", args: ["--all-targets"] },
   { crate: "history", args: WASM_TARGET },
   { crate: "queries", args: ["--all-targets"] },
   { crate: "queries", args: WASM_TARGET },
   { crate: "xlsx", args: ["--all-targets"] },
   { crate: "xlsx", args: WASM_TARGET },
-  { crate: "xlsx-wasm", args: ["--all-targets"] },
-  { crate: "xlsx-wasm", args: WASM_TARGET },
 ];
 
 type Counts = Record<CrateName, Record<string, number>>;

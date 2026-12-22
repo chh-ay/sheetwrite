@@ -152,48 +152,6 @@ impl<I: Input> XmlReader<I> {
         &self.window[span.start..span.end]
     }
 
-    /// Starts or stops keeping the part's bytes as tokens are read from
-    /// them, comments and white space included; [`Self::take_kept`] gives
-    /// them. What is kept is never more than the part.
-    pub(crate) fn keep(&mut self, keeping: bool) {
-        self.copy_kept();
-        self.keep_from = keeping.then_some(self.start);
-    }
-
-    /// Stops keeping after the start tag just read, and closes its element
-    /// in what is kept, which so stays well formed without the element's
-    /// content.
-    pub(crate) fn keep_without_content(&mut self) {
-        self.keep(false);
-        let name_start = self.open_name_start().filter(|_| !self.end_pending);
-        if let Some(start) = name_start {
-            self.kept.extend_from_slice(b"</");
-            self.kept.extend_from_slice(&self.open_names[start..]);
-            self.kept.push(b'>');
-        }
-    }
-
-    /// A copy of the bytes kept so far, followed by the end tag of the root
-    /// element while it is open: well formed when the elements opened after
-    /// the root were closed in what is kept, as [`Self::keep_without_content`] does.
-    pub(crate) fn kept_with_root_closed(&mut self) -> Vec<u8> {
-        self.copy_kept();
-        let mut copy = self.kept.clone();
-        let root_name_end = self.open.first().map(|root| usize_from_u32(root.name_end));
-        if let Some(name) = root_name_end.and_then(|end| self.open_names.get(..end)) {
-            copy.extend_from_slice(b"</");
-            copy.extend_from_slice(name);
-            copy.push(b'>');
-        }
-        copy
-    }
-
-    /// The bytes kept since the last call.
-    pub(crate) fn take_kept(&mut self) -> Vec<u8> {
-        self.copy_kept();
-        std::mem::take(&mut self.kept)
-    }
-
     /// Copies the kept bytes that are still only in the window.
     fn copy_kept(&mut self) {
         if let Some(from) = self.keep_from {
@@ -274,10 +232,8 @@ impl<I: Input> XmlReader<I> {
     }
 
     /// Reads the rest of the element whose start tag was the last token and
-    /// gives its bytes, both tags included. Not while the part is kept
-    /// ([`Self::keep`]).
+    /// gives its bytes, both tags included.
     pub(crate) fn keep_element(&mut self) -> Result<Vec<u8>> {
-        debug_assert!(self.keep_from.is_none(), "the part is not kept as a whole");
         self.keep_from = Some(self.tag_start);
         self.skip_element()?;
         self.copy_kept();
@@ -366,8 +322,6 @@ impl<I: Input> XmlReader<I> {
             }
             if unread.starts_with(BYTE_ORDER_MARK) {
                 self.start = BYTE_ORDER_MARK.len();
-                // The mark is not part of the text, so it is not kept.
-                self.keep_from = self.keep_from.map(|_| self.start);
                 return Ok(Scan::Skipped);
             }
         }

@@ -12,7 +12,7 @@ convenience. The decision behind them is on #325.
 ## Checks
 
 ```bash
-bun run lint:rust                    # rustfmt, then Clippy against the baseline
+bun run lint:rust                    # rustfmt, crate and module dependencies, then Clippy against the baseline
 bun scripts/rust-lint.ts --report    # warning counts per lint and crate, as a table
 bun scripts/rust-lint.ts --update    # record lower counts and shape ceilings after a fix
 bun scripts/check-engine-exports.ts  # after build:packages: callers of generated bindings
@@ -24,7 +24,7 @@ bun scripts/check-engine-exports.ts  # after build:packages: callers of generate
   root also holds the one `.clippy.toml` and `.rustfmt.toml` that all three
   crates use.
 - **Every build is linted.** Clippy runs on the native build with tests and
-  on the shipped WASM library, with and without the `analysis` feature.
+  on the shipped WASM library.
 - **Counts can only go down.** Lints that still have violations are set to
   `warn` while they are fixed. `scripts/rust-lint-baseline.json` holds their
   count per crate. The check fails when a count rises above it, so a new
@@ -46,6 +46,15 @@ bun scripts/check-engine-exports.ts  # after build:packages: callers of generate
   `[lints]` tables, and `scripts/rust-lint.ts` turns it back into a warning
   for its Clippy runs (`COUNTED_RUSTC_LINTS`), so the baseline counts it like
   a Clippy lint until it reaches zero and is denied.
+- **Crates and modules keep their layers.** `scripts/check-crate-dependencies.ts`
+  lists the crates each crate may depend on, and which crates may use a
+  JavaScript binding such as `wasm-bindgen`. A new crate adds its row. Inside a
+  crate, modules that depend on each other in a circle can't be read, tested or
+  replaced alone, so a cycle may only shrink. `scripts/rust-module-cycles.json`
+  lists today's cycles and who uses whom in them. The check names the lines
+  that pull another module in, or that add a use between two modules already
+  there. Pass what a lower module needs into it instead of naming the higher one.
+  After a batch of merges, `--update` records the cycles that became smaller.
 - **Spelling and dependencies.** The same check runs `typos` over the crate
   sources (`.typos.toml` lists the Excel function names it would flag) and
   `cargo deny` for the licenses, bans and sources of every dependency

@@ -537,12 +537,6 @@ export class ZipReader {
     };
   }
 
-  /** An entry's compressed bytes as they lie in the file, for a reader that inflates them itself. */
-  async compressed(name: string): Promise<{ readonly entry: ZipEntry; readonly data: Uint8Array }> {
-    const entry = this.#entry(name);
-    return { entry, data: await this.#range(entry.dataOffset, entry.compressedSize) };
-  }
-
   async *chunks(name: string): AsyncGenerator<Uint8Array> {
     const entry = this.#entry(name);
     if (entry.method === 0 && entry.compressedSize !== entry.uncompressedSize)

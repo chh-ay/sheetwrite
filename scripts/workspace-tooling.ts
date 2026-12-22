@@ -71,13 +71,13 @@ const cargo_release_node = (id: string, cwd: string, ...extra: string[]): Comman
 
 /**
  * The engine's cargo build, as `@sheetwrite/wasm`'s build runs it inside
- * wasm-pack: with the analysis feature, and with wasm-ld writing the link map
- * the family split reads to `pkg-full/link.map`. The engine's build script
- * passes the map path to the linker, so a cargo build without the same path
+ * wasm-pack, with wasm-ld writing the link map the family split reads to
+ * `pkg-full/link.map`. The engine's build script passes the map path to the
+ * linker, so a cargo build without the same path
  * would be linked again by wasm-pack. It runs in `packages/wasm`, as that
  * build does, so the map path is the same.
  */
-const ENGINE_CARGO_BUILD = `mkdir -p pkg-full && SHEETWRITE_LINK_MAP="$PWD/pkg-full/link.map" exec cargo build --manifest-path ../../crates/engine/Cargo.toml --lib --release --target ${WASM_TARGET} --features \${SHEETWRITE_ENGINE_FEATURES:-analysis}`;
+const ENGINE_CARGO_BUILD = `mkdir -p pkg-full && SHEETWRITE_LINK_MAP="$PWD/pkg-full/link.map" exec cargo build --manifest-path ../../crates/engine/Cargo.toml --lib --release --target ${WASM_TARGET} \${SHEETWRITE_ENGINE_FEATURES:+--features $SHEETWRITE_ENGINE_FEATURES}`;
 
 /**
  * The cargo builds inside the wasm-pack package builds. `build` runs them all
@@ -265,11 +265,6 @@ const PRE_BUILD_VERIFICATION_NODES: readonly CommandNode[] = [
   {
     id: "test:rust",
     command: ["cargo", "test"],
-    cwd: "crates/engine",
-  },
-  {
-    id: "test:rust:analysis",
-    command: ["cargo", "test", "--features", "analysis"],
     cwd: "crates/engine",
   },
   {

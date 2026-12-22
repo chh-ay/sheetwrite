@@ -18,14 +18,11 @@ import {
   XlsxResourceError,
 } from "@sheetwrite/core/codec";
 
-import type { SheetDataReader } from "./reader-rows.js";
 import type { RichErrorCode, RichErrorValues } from "./rich-errors.js";
 import type { SharedStringTable } from "./writer-strings.js";
 
 export interface XlsxCodecContext {
   readonly operation: "import" | "export";
-  /** What reads sheet data in place of this package's own reader; see `useSheetDataReader`. */
-  readonly sheetDataReader: SheetDataReader | undefined;
   readonly limits: Readonly<XlsxResourceLimits>;
   readonly options: XlsxWorkbookOptions | undefined;
   /** Warnings given to `onWarning` so far; see `MAX_WARNINGS`. */
@@ -98,17 +95,6 @@ function positive_limit(
   return value;
 }
 
-let sheet_data_reader: SheetDataReader | undefined;
-
-/**
- * Reads sheet data with `reader` in every codec context made after the call.
- * Only test runs of the experimental reader module call it; the package does
- * not export it, so no host can.
- */
-export function useSheetDataReader(reader: SheetDataReader): void {
-  sheet_data_reader = reader;
-}
-
 /** Resolve and validate every XLSX resource limit before codec work begins. */
 export function createCodecContext(
   operation: "import" | "export",
@@ -140,13 +126,7 @@ export function createCodecContext(
   if (options?.maxCells !== undefined) {
     limits.maxCells = positive_limit(operation, "maxCells", options.maxCells);
   }
-  const context = {
-    operation,
-    sheetDataReader: sheet_data_reader,
-    limits: Object.freeze(limits),
-    options,
-    warningCount: 0,
-  };
+  const context = { operation, limits: Object.freeze(limits), options, warningCount: 0 };
   checkAbort(context);
   return context;
 }

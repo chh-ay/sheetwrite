@@ -153,8 +153,6 @@ pub struct SheetReader<I> {
     /// Whether the part's first `sheetData` and its first `dimension` were met: only they count.
     sheet_data_met: bool,
     dimension_met: bool,
-    /// Whether the part's bytes outside its rows are kept; see [`Self::keep_frame`].
-    keeps_frame: bool,
     /// What was read of the worksheet outside its rows.
     worksheet: Worksheet,
     /// The elements held before the child of `sheetData` being read; see `XmlReader::release_elements`.
@@ -185,7 +183,6 @@ impl<I: Input> SheetReader<I> {
             place: Place::Document,
             sheet_data_met: false,
             dimension_met: false,
-            keeps_frame: false,
             worksheet: Worksheet::default(),
             held_before_row: 0,
             row: Row::plain(0),
@@ -206,38 +203,10 @@ impl<I: Input> SheetReader<I> {
         std::mem::take(&mut self.problems)
     }
 
-    /// Keeps the worksheet's frame as the part is read: every byte of it
-    /// outside the content of its first `sheetData`, which is what holds the
-    /// rows. The columns, merged cells, views, validations and the rest of
-    /// what a worksheet is besides its cells are in there, for a reader of
-    /// that markup. It is as large as the part without its rows.
-    #[must_use]
-    pub fn keep_frame(mut self) -> Self {
-        self.keeps_frame = true;
-        self.xml.keep(true);
-        self
-    }
-
     /// What the worksheet says besides its rows, as far as it was read: at
-    /// the first row, all that comes before the rows. Empty with
-    /// [`Self::keep_frame`], which gives it as markup.
+    /// the first row, all that comes before the rows.
     pub const fn worksheet(&self) -> &Worksheet {
         &self.worksheet
-    }
-
-    /// The frame kept so far, as a whole worksheet: at a row, the part up
-    /// to its rows (views, sizes and columns), with an empty `sheetData` and
-    /// the root's end tag added. A copy; [`Self::take_frame`] still gives
-    /// the whole frame at the end. Empty without [`Self::keep_frame`].
-    pub fn frame_head(&mut self) -> Vec<u8> {
-        self.xml.kept_with_root_closed()
-    }
-
-    /// The frame kept since the last call: after the last event, the whole
-    /// worksheet with an empty `sheetData`, well formed. Empty without
-    /// [`Self::keep_frame`].
-    pub fn take_frame(&mut self) -> Vec<u8> {
-        self.xml.take_kept()
     }
 
     fn advance(&mut self) -> Result<Option<Emit>> {
@@ -285,7 +254,7 @@ impl<I: Input> SheetReader<I> {
             (Place::Inline, b"t") => Place::InlineText,
             (Place::Inline, b"r") => Place::Run,
             (Place::Run, b"t") => Place::RunText,
-            (Place::Worksheet, _) if !self.keeps_frame => return self.read_worksheet_child(name),
+            (Place::Worksheet, _) => return self.read_worksheet_child(name),
             (place, element) => {
                 let phonetic = place == Place::Inline && matches!(element, b"rPh" | b"phoneticPr");
                 return self.skip(place, phonetic);
@@ -356,12 +325,7 @@ impl<I: Input> SheetReader<I> {
                 }
                 self.worksheet.namespaces = Namespaces::read(&self.xml)?;
             }
-            Place::SheetData => {
-                self.sheet_data_met = true;
-                if self.keeps_frame {
-                    self.xml.keep_without_content();
-                }
-            }
+            Place::SheetData => self.sheet_data_met = true,
             Place::Row => {
                 self.held_before_row = self.xml.held_elements().saturating_sub(1);
                 self.next_column = 0;
@@ -473,10 +437,7 @@ impl<I: Input> SheetReader<I> {
                 self.xml.release_elements(self.held_before_row);
                 Place::SheetData
             }
-            Place::SheetData => {
-                self.xml.keep(self.keeps_frame);
-                Place::Worksheet
-            }
+            Place::SheetData => Place::Worksheet,
             Place::Worksheet | Place::Document => Place::Document,
         };
         Ok(None)

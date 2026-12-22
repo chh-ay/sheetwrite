@@ -94,7 +94,7 @@ export async function parseSheet(
     collapsedRows: collapsed_rows,
     maxRow: row_maximum,
     maxCol: col_maximum,
-  } = await (context.sheetDataReader?.ingestWorksheetRows ?? ingestWorksheetRows)(
+  } = await ingestWorksheetRows(
     packageFile,
     reference,
     styles,

@@ -140,14 +140,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "sheetwrite-xlsx-wasm"
-version = "0.0.0"
-dependencies = [
- "sheetwrite-xlsx",
- "wasm-bindgen",
-]
-
-[[package]]
 name = "slab"
 version = "0.4.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"

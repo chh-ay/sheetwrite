@@ -1,17 +1,10 @@
 # One Cargo workspace for the Rust crates: the engine (crates/engine), the
 # version-history kernel (crates/history), the query steps (crates/queries) and
-# the XLSX reader and writer (crates/xlsx) with its WebAssembly module
-# (crates/xlsx-wasm), both experimental: nothing ships them yet.
+# the XLSX reader and writer (crates/xlsx), which nothing ships yet.
 # They share this file's release profile and lint set, one Cargo.lock and one
 # target directory.
 [workspace]
-members = [
-  "crates/engine",
-  "crates/history",
-  "crates/queries",
-  "crates/xlsx",
-  "crates/xlsx-wasm",
-]
+members = ["crates/engine", "crates/history", "crates/queries", "crates/xlsx"]
 resolver = "2"
 
 # Optimize for speed, not size. In interleaved captures at v0.4.0, `"s"`

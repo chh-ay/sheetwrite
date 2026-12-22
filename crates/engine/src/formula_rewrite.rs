@@ -461,7 +461,7 @@ fn has_defined_name(ast: &Ast) -> bool {
 /// writes with a qualifier.
 #[expect(
     clippy::wildcard_enum_match_arm,
-    reason = "Ast has variants that exist only with the analysis feature, so a full list differs between builds; every other node is walked through its children"
+    reason = "every other node is walked through its children"
 )]
 fn for_each_reference(
     ast: &Ast,
@@ -498,7 +498,7 @@ fn for_each_reference(
 
 #[expect(
     clippy::wildcard_enum_match_arm,
-    reason = "Ast has variants that exist only with the analysis feature, so a full list differs between builds; every other node is not a deleted reference"
+    reason = "every other node is not a deleted reference"
 )]
 fn is_deleted(reference: &Ast) -> bool {
     match reference {

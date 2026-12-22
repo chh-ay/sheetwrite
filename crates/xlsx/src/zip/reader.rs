@@ -2,8 +2,6 @@
 //! an entry is then inflated on demand through a 64 KiB staging buffer, so
 //! memory does not grow with the file or with the entry.
 
-use std::borrow::BorrowMut;
-
 use miniz_oxide::inflate::core::inflate_flags::{
     TINFL_FLAG_HAS_MORE_INPUT, TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF,
 };
@@ -59,26 +57,13 @@ impl Entry {
     }
 }
 
-/// What a ZIP directory says of one entry whose compressed bytes a caller
-/// holds on their own, such as a host that read the directory itself.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct StoredEntry {
-    /// Whether the bytes are deflated (method 8); stored bytes (method 0) are the part itself.
-    pub deflated: bool,
-    /// The CRC-32 of the inflated bytes.
-    pub crc32: u32,
-    /// The size of the inflated bytes.
-    pub inflated_bytes: u64,
-}
-
-/// The buffers one entry is inflated through. An archive keeps one set for
-/// all of its entries; an entry read on its own owns its set.
+/// The buffers one entry is inflated through; an archive keeps one set for all of them.
 ///
 /// Deflate inflates into `output` whole, with no ring around it: the output
 /// then needs no masking and no second copy out of the inflater's own
 /// window, which measured 54 ms against 44 ms on a 46 MB worksheet natively.
 /// When `output` is full its last 32 KiB slide to the front.
-pub struct Inflation {
+struct Inflation {
     decompressor: Box<DecompressorOxide>,
     output: Vec<u8>,
     /// Inflated bytes not yet handed out lie in `output[given..produced]`.
@@ -145,12 +130,6 @@ impl Inflation {
             return Err(ZipFault::Deflate.into());
         }
         Ok(consumed)
-    }
-}
-
-impl std::fmt::Debug for Inflation {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.debug_struct("Inflation").finish_non_exhaustive()
     }
 }
 
@@ -225,7 +204,7 @@ impl<R: RandomAccess> Archive<R> {
 
     /// Starts reading the entry at `index`, after checking its local header
     /// against the directory.
-    pub fn read(&mut self, index: usize) -> Result<EntryReader<&mut R, &mut Inflation>> {
+    pub fn read(&mut self, index: usize) -> Result<EntryReader<'_, R>> {
         let entry = self.entries.get(index).ok_or(ZipFault::MissingPart)?;
         let raw_name =
             &self.directory[entry.raw_name_start..entry.raw_name_start + entry.raw_name_bytes];
@@ -236,19 +215,20 @@ impl<R: RandomAccess> Archive<R> {
         if data_offset + u64::from(entry.compressed_bytes) > self.directory_offset {
             return Err(ZipFault::Header.into());
         }
-        let stored = StoredEntry {
+        self.inflation.reset();
+        Ok(EntryReader {
+            file: &mut self.file,
+            inflation: &mut self.inflation,
             deflated: entry.deflated,
-            crc32: entry.crc32,
-            inflated_bytes: u64::from(entry.inflated_bytes),
-        };
-        let compressed_bytes = u64::from(entry.compressed_bytes);
-        Ok(EntryReader::new(
-            &mut self.file,
-            &mut self.inflation,
-            stored,
-            data_offset,
-            compressed_bytes,
-        ))
+            expected_crc32: entry.crc32,
+            expected_bytes: entry.inflated_bytes(),
+            file_offset: data_offset,
+            compressed_left: u64::from(entry.compressed_bytes),
+            staged_start: 0,
+            staged_end: 0,
+            produced_bytes: 0,
+            ended: false,
+        })
     }
 }
 
@@ -430,12 +410,10 @@ fn local_data_offset(header: &[u8], entry: &Entry, raw_name: &[u8]) -> Result<u6
 
 /// The inflated bytes of one entry, as an [`Input`]. Its last read checks the
 /// declared size and CRC-32, so a consumer that reads to the end has read
-/// exactly what the archive promised. `F` is where the compressed bytes are
-/// read from and `B` holds the [`Inflation`] buffers: borrowed from an
-/// [`Archive`], or owned by an entry read on its own.
-pub struct EntryReader<F, B> {
-    file: F,
-    buffers: B,
+/// exactly what the archive promised.
+pub struct EntryReader<'a, R> {
+    file: &'a mut R,
+    inflation: &'a mut Inflation,
     deflated: bool,
     expected_crc32: u32,
     expected_bytes: u64,
@@ -447,7 +425,7 @@ pub struct EntryReader<F, B> {
     ended: bool,
 }
 
-impl<F, B> std::fmt::Debug for EntryReader<F, B> {
+impl<R> std::fmt::Debug for EntryReader<'_, R> {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
             .debug_struct("EntryReader")
@@ -457,43 +435,10 @@ impl<F, B> std::fmt::Debug for EntryReader<F, B> {
     }
 }
 
-impl<F: RandomAccess> EntryReader<F, Inflation> {
-    /// Inflates `data`, the compressed bytes of one entry and nothing else,
-    /// and checks what comes out against `entry`.
-    pub fn stored(data: F, entry: StoredEntry) -> Self {
-        let compressed_bytes = data.size();
-        Self::new(data, Inflation::new(), entry, 0, compressed_bytes)
-    }
-}
-
-impl<F: RandomAccess, B: BorrowMut<Inflation>> EntryReader<F, B> {
-    /// Reads `entry` from `compressed_bytes` of `file` at `data_offset`.
-    fn new(
-        file: F,
-        mut buffers: B,
-        entry: StoredEntry,
-        data_offset: u64,
-        compressed_bytes: u64,
-    ) -> Self {
-        buffers.borrow_mut().reset();
-        Self {
-            file,
-            buffers,
-            deflated: entry.deflated,
-            expected_crc32: entry.crc32,
-            expected_bytes: entry.inflated_bytes,
-            file_offset: data_offset,
-            compressed_left: compressed_bytes,
-            staged_start: 0,
-            staged_end: 0,
-            produced_bytes: 0,
-            ended: false,
-        }
-    }
-
+impl<R: RandomAccess> EntryReader<'_, R> {
     /// Reads the next compressed bytes of the entry into the staging buffer.
     fn stage(&mut self) -> Result<()> {
-        let staging = &mut self.buffers.borrow_mut().staging;
+        let staging = &mut self.inflation.staging;
         let count = usize_from_u64(self.compressed_left).min(staging.len());
         self.file.read_at(self.file_offset, &mut staging[..count])?;
         self.file_offset += u64_from_usize(count);
@@ -506,7 +451,7 @@ impl<F: RandomAccess, B: BorrowMut<Inflation>> EntryReader<F, B> {
     /// Moves staged bytes into `target`; returns the bytes written and whether the entry ended.
     fn decode(&mut self, target: &mut [u8]) -> Result<(usize, bool)> {
         let more_input = self.compressed_left > 0;
-        let inflation = self.buffers.borrow_mut();
+        let inflation = &mut *self.inflation;
         if !self.deflated {
             let staged = &inflation.staging[self.staged_start..self.staged_end];
             let count = staged.len().min(target.len());
@@ -529,14 +474,14 @@ impl<F: RandomAccess, B: BorrowMut<Inflation>> EntryReader<F, B> {
     }
 }
 
-impl<F: RandomAccess, B: BorrowMut<Inflation>> Input for EntryReader<F, B> {
+impl<R: RandomAccess> Input for EntryReader<'_, R> {
     fn read(&mut self, target: &mut [u8]) -> Result<usize> {
         while !self.ended && !target.is_empty() {
             if self.staged_start == self.staged_end && self.compressed_left > 0 {
                 self.stage()?;
             }
             let (count, ended) = self.decode(target)?;
-            let crc32 = &mut self.buffers.borrow_mut().crc32;
+            let crc32 = &mut self.inflation.crc32;
             crc32.update(&target[..count]);
             self.produced_bytes += u64_from_usize(count);
             if self.produced_bytes > self.expected_bytes {

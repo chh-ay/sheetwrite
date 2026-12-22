@@ -89,7 +89,6 @@ pub use workbook::external::ExternalBook;
 pub use workbook::external::ExternalCell;
 pub use workbook::external::ExternalSheet;
 pub use workbook::external::ExternalValue;
-pub use workbook::reader::PartReader;
 pub use workbook::reader::PartSheetReader;
 pub use workbook::reader::WorkbookReader;
 pub use workbook::writer::WorkbookWriter;
@@ -104,8 +103,6 @@ pub use workbook::WorkbookProperties;
 pub use zip::reader::Archive;
 pub use zip::reader::Entry;
 pub use zip::reader::EntryReader;
-pub use zip::reader::Inflation;
-pub use zip::reader::StoredEntry;
 
 /// Copies a workbook from `reader` to `output`: every sheet's rows and cells
 /// stream from the reader into the writer, and the shared strings, the

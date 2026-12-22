@@ -334,7 +334,21 @@ impl ReadSet {
             // AREAS reads the shape of its reference, never its cells, so a
             // dependency on them would only invent cycles and wasted work.
             // A runtime reference inside it is volatile and refreshes anyway.
-            Ast::Func(Func::Areas, ..) => {}
+            Ast::Func(Func::Areas, ..)
+            | Ast::SheetCell(..)
+            | Ast::SheetRange(..)
+            | Ast::InvalidRef
+            | Ast::Str(_)
+            | Ast::Bool(_)
+            | Ast::Error(_)
+            | Ast::Missing
+            | Ast::Name(_)
+            | Ast::LetName { .. }
+            | Ast::UnresolvedStructured(_)
+            | Ast::Num(_)
+            | Ast::Array(_)
+            | Ast::Parameter { .. }
+            | Ast::RegexPattern(_) => {}
             Ast::Func(Func::SumIf | Func::AverageIf, arguments, _) if arguments.len() == 3 => {
                 self.collect_conditional_sum(arguments, names, shift);
             }
@@ -357,21 +371,6 @@ impl ReadSet {
             Ast::Neg(inner, _) | Ast::Pos(inner, _) | Ast::Percent(inner, _) => {
                 self.collect(inner, names, shift);
             }
-            Ast::SheetCell(..)
-            | Ast::SheetRange(..)
-            | Ast::InvalidRef
-            | Ast::Str(_)
-            | Ast::Bool(_)
-            | Ast::Error(_)
-            | Ast::Missing
-            | Ast::Name(_)
-            | Ast::LetName { .. }
-            | Ast::UnresolvedStructured(_)
-            | Ast::Num(_)
-            | Ast::Array(_) => {}
-            #[cfg(feature = "analysis")]
-            Ast::Parameter { .. } | Ast::RegexPattern(_) => {}
-            #[cfg(feature = "analysis")]
             Ast::Lambda(definition) => self.collect(&definition.body, names, shift),
         }
     }
@@ -475,7 +474,7 @@ pub(crate) enum FormulaValueKind {
 /// name, array or LET anywhere in the tree.
 #[expect(
     clippy::wildcard_enum_match_arm,
-    reason = "Ast has variants that exist only with the analysis feature, so a full list differs between builds; every other node is not plain"
+    reason = "every other node is not plain"
 )]
 fn ast_is_plain(ast: &Ast) -> bool {
     match ast {
@@ -551,7 +550,7 @@ fn any_with_names(
 /// [`ast_is_volatile`] is: each rewrite of a formula asks.
 #[expect(
     clippy::wildcard_enum_match_arm,
-    reason = "Ast has variants that exist only with the analysis feature, so a full list differs between builds; every other node is checked through its children"
+    reason = "every other node is checked through its children"
 )]
 #[inline]
 fn ast_contains_let(ast: &Ast) -> bool {
@@ -673,7 +672,6 @@ impl FormulaEntry {
     const TABLE_REFS: u16 = 1 << 10;
     /// The tree may use a defined name: a bare name or an unknown function.
     const NAME_REFS: u16 = 1 << 11;
-    #[cfg(feature = "analysis")]
     const CALLS_PIVOT_DATA: u16 = 1 << 12;
 
     /// Whether the tree holds a table reference, so its tables list it
@@ -796,7 +794,6 @@ impl FormulaEntry {
 
     /// Whether the formula calls GETPIVOTDATA. It reads pivot output that
     /// no reference names, so a pivot update recalculates it.
-    #[cfg(feature = "analysis")]
     pub(crate) const fn calls_pivot_data(&self) -> bool {
         self.flags & Self::CALLS_PIVOT_DATA != 0
     }
@@ -858,7 +855,6 @@ impl FormulaEntry {
             Self::CALLS_SUBTOTAL,
             crate::eval::ast_calls_subtotal(&ast, names),
         );
-        #[cfg(feature = "analysis")]
         entry.set_flag(
             Self::CALLS_PIVOT_DATA,
             (features.pivot_data || features.names)
@@ -912,7 +908,6 @@ impl FormulaEntry {
                 .as_ref()
                 .is_some_and(|tree| crate::eval::ast_calls_subtotal(tree, names)),
         );
-        #[cfg(feature = "analysis")]
         entry.set_flag(
             Self::CALLS_PIVOT_DATA,
             (features.pivot_data || features.names)
@@ -955,7 +950,7 @@ impl FormulaEntry {
 
     #[expect(
         clippy::wildcard_enum_match_arm,
-        reason = "Ast has variants that exist only with the analysis feature, so a full list differs between builds; every other formula has no target cell"
+        reason = "every other formula has no target cell"
     )]
     pub(crate) fn reference_target(&self, formula_sheet: SheetHandle) -> Option<AbsCellKey> {
         if !self.is_reference() {
@@ -1075,7 +1070,6 @@ impl FormulaEntry {
             names: self.uses_names(),
             table_refs: self.uses_tables(),
             detached_sheets: true,
-            #[cfg(feature = "analysis")]
             pivot_data: self.calls_pivot_data(),
             ..ParseFeatures::default()
         };

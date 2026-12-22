@@ -37,7 +37,7 @@ import {
 } from "./reader-package.js";
 import { restoreSidecarFields } from "./reader-sidecar.js";
 import type { SavedFormulaValue, WorkbookSheetReference } from "./reader-types.js";
-import { literalFromSaved } from "./reader-values.js";
+import { literalFromCell } from "./reader-values.js";
 import {
   workbookActiveSheet,
   parseNativeDefinedNames,
@@ -195,16 +195,14 @@ function drop_refused_formulas(
         const value =
           kept === undefined
             ? null
-            : literalFromSaved(
+            : literalFromCell(
                 kept.cell,
+                saved.sharedStrings,
                 kept.style,
-                {
-                  sharedStrings: saved.sharedStrings,
-                  context,
-                  sheet: sheet.name,
-                  date1904: saved.date1904,
-                },
+                context,
+                sheet.name,
                 address,
+                saved.date1904,
               );
         cell.value = value ?? { kind: "literal", value: null };
       }
@@ -230,16 +228,14 @@ function keep_saved_values(
         if (cell.value.kind !== "formula") continue;
         const kept = saved.values.get(cell);
         if (!kept?.always) continue;
-        const value = literalFromSaved(
+        const value = literalFromCell(
           kept.cell,
+          saved.sharedStrings,
           kept.style,
-          {
-            sharedStrings: saved.sharedStrings,
-            context,
-            sheet: sheet.name,
-            date1904: saved.date1904,
-          },
-          kept.address ?? cellA1(block.startRow + cell.rowOffset, block.startCol + cell.colOffset),
+          context,
+          sheet.name,
+          kept.address,
+          saved.date1904,
         );
         if (value?.kind === "literal" || value?.kind === "error") cell.saved = value;
       }
