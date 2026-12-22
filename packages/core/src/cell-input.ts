@@ -1,8 +1,15 @@
 import { cellErrorCode } from "./cell-error.js";
+import { CellTexts } from "./cell-texts.js";
 import { parseDateInput } from "./date-serial.js";
 import { numberFormatDateKind } from "./number-format-kind.js";
 import { numberLocale } from "./number-locales.js";
-import { formatNumber, readTypedText } from "./number-texts.js";
+import {
+  ENTRY_BOOLEAN,
+  ENTRY_NUMBER,
+  ENTRY_TEXT,
+  formatNumber,
+  TypedTexts,
+} from "./number-texts.js";
 import type { CellFormat, CellScalar, CellValue } from "./types/cell.js";
 
 /**
@@ -192,29 +199,88 @@ export function parseCellEntry(
   numberFormat?: string,
   locale?: string,
 ): ParsedEntry {
-  const trimmed = raw.trim();
-  if (trimmed === "") return literal(null);
-  if (numberFormat === "@") return literal(raw);
-  if (type === "general" && trimmed.startsWith("'")) return literal(trimmed.slice(1));
-  if (trimmed.length > 1 && trimmed.startsWith("=")) {
-    return { value: { kind: "formula", src: trimmed } };
-  }
+  const plain = entry_without_reading(raw, type, numberFormat);
+  if (plain !== null) return plain;
 
   // Excel keeps ` TRUE ` as text. A column with a type of its own is lenient.
-  const entry = readTypedText(type === "general" ? raw : trimmed, locale);
-  if (entry.kind === "boolean") return literal(entry.value);
+  const text = type === "general" ? raw : raw.trim();
+  return read_entry(raw, type, new TypedTexts(CellTexts.from([text]), locale), 0);
+}
+
+/** The entries of a pasted block, whose texts one engine call reads. */
+export class PastedEntries {
+  private readonly typed: TypedTexts;
+
+  constructor(private readonly texts: CellTexts) {
+    this.typed = new TypedTexts(texts);
+  }
+
+  /** What the text at `index` makes in a column of `type`, as {@link parseCellEntry}. */
+  at(index: number, type: CellFormat): ParsedEntry {
+    const kind = this.typed.kindAt(index);
+    // A number is one in every column but a text one, so its text isn't needed.
+    if (type !== "text" && kind === ENTRY_NUMBER) return number_entry(type, this.typed, index);
+
+    const raw = this.texts.at(index);
+    // A text that starts with a letter is no blank, formula, error or `'text`.
+    if (type === "general" && kind === ENTRY_TEXT && is_letter(this.texts.firstUnitAt(index))) {
+      return literal(raw);
+    }
+
+    // The block was read with the spaces that a column with a type ignores.
+    if (type !== "general" && raw !== raw.trim()) return parseCellEntry(raw, type);
+
+    return entry_without_reading(raw, type) ?? read_entry(raw, type, this.typed, index);
+  }
+}
+
+/**
+ * Whether a UTF-16 unit is an ASCII letter or lies between the blocks that
+ * have spaces, as nearly every letter of other scripts does.
+ */
+function is_letter(unit: number): boolean {
+  const lower = unit | 0x20;
+  return (
+    (lower >= 0x61 && lower <= 0x7a) ||
+    (unit >= 0xc0 && unit < 0x1680) ||
+    (unit > 0x3000 && unit < 0xfeff)
+  );
+}
+
+function number_entry(type: CellFormat, typed: TypedTexts, index: number): ParsedEntry {
+  const value = typed.numberAt(index);
+  const number_format = type === "general" ? typed.formatAt(index) : "";
+  return number_format === ""
+    ? literal(value)
+    : { value: { kind: "literal", value }, numberFormat: number_format };
+}
+
+/** The entries that need no engine; null for any other text. */
+function entry_without_reading(
+  raw: string,
+  type: CellFormat,
+  number_format?: string,
+): ParsedEntry | null {
+  const trimmed = raw.trim();
+  if (trimmed === "") return literal(null);
+  if (number_format === "@") return literal(raw);
+  if (type === "general" && trimmed.startsWith("'")) return literal(trimmed.slice(1));
+  return trimmed.length > 1 && trimmed.startsWith("=")
+    ? { value: { kind: "formula", src: trimmed } }
+    : null;
+}
+
+/** The entry that `raw` makes, which is the text at `index` of `typed`. */
+function read_entry(raw: string, type: CellFormat, typed: TypedTexts, index: number): ParsedEntry {
+  const kind = typed.kindAt(index);
+  if (kind === ENTRY_BOOLEAN) return literal(typed.numberAt(index) === 1);
+
+  if (kind === ENTRY_NUMBER && type !== "text") return number_entry(type, typed, index);
 
   // The engine doesn't take `#GETTING_DATA` for an error that is typed.
+  const trimmed = raw.trim();
   const error = cellErrorCode(trimmed);
   if (error !== null) return { value: { kind: "error", error } };
-
-  if (type === "text") return literal(raw);
-
-  if (entry.kind === "number") {
-    return type === "general" && entry.numberFormat !== undefined
-      ? { value: { kind: "literal", value: entry.value }, numberFormat: entry.numberFormat }
-      : literal(entry.value);
-  }
 
   const number =
     type === "date" ? parseDateInput(trimmed) : type === "currency" ? parseAmount(trimmed) : null;

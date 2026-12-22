@@ -73,13 +73,28 @@ fn typed_entries_read_as_in_excel() {
         ("=1+1", 4.0, 0.0, ""),
         ("+A1", 0.0, 0.0, ""),
         ("1,,234", 0.0, 0.0, ""),
+        ("Größe 😀", 0.0, 0.0, ""),
+        ("0", 1.0, 0.0, ""),
     ];
 
     let formatter = NumberFormatter::default();
     let formats = formatter.entry_formats("");
-    let read = formatter.read_entries(&cases.map(|(text, ..)| text.to_owned()), "", test_clock());
-    for ((text, kind, number, format), entry) in cases.into_iter().zip(read.chunks(3)) {
+    // Tabs stand between the texts, as in a pasted block.
+    let text = cases.map(|(text, ..)| text).join("\t");
+    let mut start = 0;
+    let spans: Vec<u32> = cases
+        .iter()
+        .flat_map(|(text, ..)| {
+            let end = start + text.encode_utf16().count() as u32;
+            let span = [start, end];
+            start = end + 1;
+            span
+        })
+        .collect();
+
+    let read = formatter.read_entries(&text, &spans, "", test_clock());
+    for ((text, kind, number, format), entry) in cases.into_iter().zip(read.chunks(2)) {
         let index = formats.iter().position(|code| code == format).unwrap();
-        assert_eq!(entry, [kind, number, index as f64], "{text:?}");
+        assert_eq!(entry, [kind + 8.0 * index as f64, number], "{text:?}");
     }
 }

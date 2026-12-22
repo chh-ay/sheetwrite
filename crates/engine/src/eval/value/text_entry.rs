@@ -4,7 +4,9 @@
 use std::borrow::Cow;
 
 pub use super::text_value::DateOrder;
-use super::text_value::{date_and_time, decimal, dressed_number, folded_digits};
+use super::text_value::{
+    date_and_time, decimal, dressed_number, folded_digits, starts_with_date_word,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Entry {
@@ -237,10 +239,25 @@ const fn is_space(sign: char) -> bool {
     matches!(sign, ' ' | '\u{A0}' | '\u{202F}')
 }
 
+/// Whether a number, a date or a time can start as `text` does. The only words
+/// in them are months, AM and PM.
+pub(crate) fn may_start_entry(text: &str) -> bool {
+    let entry = text.trim_start_matches(' ');
+    let starts_with_letter = entry.starts_with(char::is_alphabetic);
+
+    !starts_with_letter || starts_with_date_word(entry)
+}
+
 /// Spaces may surround a number and not a date, as in a file that Excel opens.
 pub(crate) fn read_entry(text: &str, conventions: &Conventions) -> Option<Entry> {
-    let folded = folded_digits(text.trim_matches(' '));
-    if let Some(number) = conventions.us_number(&folded) {
+    let trimmed = text.trim_matches(' ');
+    let folded = folded_digits(trimmed);
+    // No number starts with a letter; a date can start with its month.
+    let starts_with_letter = trimmed.starts_with(|first: char| first.is_ascii_alphabetic());
+    let number = (!starts_with_letter)
+        .then(|| conventions.us_number(&folded))
+        .flatten();
+    if let Some(number) = number {
         if let Some(value) = decimal(&number) {
             let is_scientific = number.contains(['e', 'E']);
             return Some(Entry {

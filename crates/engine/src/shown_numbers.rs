@@ -6,7 +6,7 @@ use crate::clock::ChosenClock;
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::eval::number_format::{format_text, section_color};
 use crate::eval::number_locale::{locale_of, NumberLocales, LOCALE_FIELDS};
-use crate::eval::text_entry::EntryFormat;
+use crate::eval::text_entry::{Conventions, EntryFormat};
 use crate::files::csv::{convert, Convert, FieldValue};
 
 /// What a typed text is, as `read_entries` numbers it.
@@ -18,6 +18,46 @@ enum EntryKind {
     Boolean,
     Error,
     Formula,
+}
+
+/// More than there are kinds, so a kind and a format share one number.
+const ENTRY_KINDS: u32 = 8;
+
+fn read_entry(text: &str, conventions: &Conventions) -> (EntryKind, f64, EntryFormat) {
+    match convert(text, Convert::LikeExcel, conventions) {
+        FieldValue::Entry(entry) => (EntryKind::Number, entry.number, entry.format),
+        FieldValue::Boolean(value) => (EntryKind::Boolean, f64::from(value), EntryFormat::General),
+        FieldValue::Error(_) => (EntryKind::Error, 0.0, EntryFormat::General),
+        FieldValue::Formula if text.starts_with('=') => {
+            (EntryKind::Formula, 0.0, EntryFormat::General)
+        }
+        // A file's `+A1` is a formula. Excel keeps an entered one as text.
+        FieldValue::Formula | FieldValue::Text => (EntryKind::Text, 0.0, EntryFormat::General),
+    }
+}
+
+/// Splits after `units` UTF-16 units, or at the end of a shorter text.
+fn split_at_utf16(text: &str, units: usize) -> (&str, &str) {
+    let is_ascii = text.as_bytes().get(..units).is_some_and(<[u8]>::is_ascii);
+    if is_ascii {
+        return text.split_at(units);
+    }
+
+    let mut left = units;
+    let mut at = 0;
+    while let Some(&first) = text.as_bytes().get(at).filter(|_| left > 0) {
+        // The first byte tells a character's length; four bytes are two units.
+        let (bytes, taken) = match first {
+            0..0x80 => (1, 1),
+            0x80..0xE0 => (2, 1),
+            0xE0..0xF0 => (3, 1),
+            _ => (4, 2),
+        };
+        at += bytes;
+        left = left.saturating_sub(taken);
+    }
+
+    text.split_at(at)
 }
 
 /// A number format: a code, empty for General, and a locale's tag, empty for
@@ -59,35 +99,40 @@ impl NumberFormatter {
         format_text(text, code)
     }
 
-    /// Reads each text as Excel reads it when it is typed into a cell, in the
-    /// signs and the date order of `locale`. Three numbers for each text: its
-    /// kind (0 text, 1 number, 2 boolean, 3 error, 4 formula); its number, or
-    /// 1 and 0 for TRUE and FALSE; and the place of its format in
-    /// [`Self::entry_formats`]. A date without a year is in the clock's year.
+    /// Reads texts as Excel reads them when they are typed into cells, in the
+    /// signs and the date order of `locale`. They are parts of `text`: `spans`
+    /// has where each starts and ends, in order, counted in UTF-16 units.
+    ///
+    /// Two numbers for each text. The first is its kind (0 text, 1 number,
+    /// 2 boolean, 3 error, 4 formula) plus 8 times the place of its format in
+    /// [`Self::entry_formats`]; the second its number, or 1 and 0 for TRUE and
+    /// FALSE. A date without a year is in the clock's year.
     #[must_use]
-    pub fn read_entries(&self, texts: &[String], locale: &str, _clock: ChosenClock) -> Vec<f64> {
+    pub fn read_entries(
+        &self,
+        text: &str,
+        spans: &[u32],
+        locale: &str,
+        _clock: ChosenClock,
+    ) -> Vec<f64> {
         let conventions = self.locales.conventions(locale);
-        texts
-            .iter()
-            .flat_map(|text| {
-                let (kind, number, format) = match convert(text, Convert::LikeExcel, &conventions) {
-                    FieldValue::Entry(entry) => (EntryKind::Number, entry.number, entry.format),
-                    FieldValue::Boolean(value) => {
-                        (EntryKind::Boolean, f64::from(value), EntryFormat::General)
-                    }
-                    FieldValue::Error(_) => (EntryKind::Error, 0.0, EntryFormat::General),
-                    FieldValue::Formula if text.starts_with('=') => {
-                        (EntryKind::Formula, 0.0, EntryFormat::General)
-                    }
-                    // A file's `+A1` is a formula. Excel keeps an entered one as text.
-                    FieldValue::Formula | FieldValue::Text => {
-                        (EntryKind::Text, 0.0, EntryFormat::General)
-                    }
-                };
+        let mut entries = Vec::with_capacity(spans.len());
+        let mut rest = text;
+        let mut passed = 0;
 
-                [f64::from(kind as u8), number, f64::from(format.index())]
-            })
-            .collect()
+        for &[start, end] in spans.as_chunks::<2>().0 {
+            let (_, from_start) =
+                split_at_utf16(rest, usize_from_u32(start.saturating_sub(passed)));
+            let (entry, after) =
+                split_at_utf16(from_start, usize_from_u32(end.saturating_sub(start)));
+            let (kind, number, format) = read_entry(entry, &conventions);
+            entries.push(f64::from(kind as u32 + ENTRY_KINDS * format.index()));
+            entries.push(number);
+            rest = after;
+            passed = end;
+        }
+
+        entries
     }
 
     /// The number formats that typed text can give a cell in `locale`, empty

@@ -7,13 +7,14 @@
 import { shiftA1Refs } from "./a1.js";
 import { addBlankRows } from "./blank-lines.js";
 import { cellErrorCode } from "./cell-error.js";
-import { parseCellEntry } from "./cell-input.js";
+import { PastedEntries } from "./cell-input.js";
 import { isCellFontFamily, isCellVerticalAlign, sanitizeCellStyle } from "./cell-style-fields.js";
+import { CellTexts } from "./cell-texts.js";
 import { commitRefusalReason, copyRefusalReason } from "./clipboard-refusals.js";
 import {
   assertPasteBytes,
   countPasteRow,
-  parseTsv,
+  PastedText,
   PasteTooLargeError,
   rowsToTsv,
 } from "./clipboard-text.js";
@@ -346,50 +347,96 @@ function format_style(number_format: string): CellStyle {
   return style;
 }
 
-/**
- * Text from elsewhere read as typed input for the target column: a formula
- * is stored as its text and never runs, and in a `general` column a number gets the format
- * Excel's General gives it (`12%` in `0%`).
- */
-function parse_external_input(source: string, type: Sheet["columns"][number]["type"]): CellWrite {
-  const parsed = parseCellEntry(source, type);
-  const { value, numberFormat: number_format } = parsed;
-  if (value.kind === "formula") return { value: { kind: "literal", value: source } };
-  // A paste reads many cells; the parsed entry is the write when it has no format.
-  return number_format === undefined ? parsed : { value, style: format_style(number_format) };
+type ColumnFormat = Sheet["columns"][number]["type"];
+
+const EMPTY_CELL: ClipboardCell = {
+  value: { kind: "literal", value: null },
+  resolved: null,
+  style: {},
+};
+
+function clipboard_cell({ value, style }: CellWrite): ClipboardCell {
+  const resolved =
+    value.kind === "literal" ? value.value : value.kind === "error" ? value.error : null;
+  return { value, resolved, style: style ?? {} };
+}
+
+function widest_row(rows: readonly (readonly unknown[])[]): number {
+  return rows.reduce((widest, row) => Math.max(widest, row.length), 0);
+}
+
+/** The writes of cells from elsewhere, whose texts are read as typed input all at once. */
+class ExternalWrites {
+  private readonly entries: PastedEntries;
+
+  constructor(private readonly texts: CellTexts) {
+    this.entries = new PastedEntries(texts);
+  }
+
+  /**
+   * The write of the text at `index` in a column of `type`: a formula is
+   * stored as its text and never runs, and in a `general` column a number gets
+   * the format Excel's General gives it (`12%` in `0%`).
+   */
+  at(index: number, type: ColumnFormat): CellWrite {
+    const entry = this.entries.at(index, type);
+    const { value, numberFormat: number_format } = entry;
+    if (value.kind === "formula") {
+      return { value: { kind: "literal", value: this.texts.at(index) } };
+    }
+
+    // A paste reads many cells; the entry is the write when it has no format.
+    return number_format === undefined ? entry : { value, style: format_style(number_format) };
+  }
+}
+
+/** The cells of another grid or an HTML table, with the writes of their texts. */
+class ExternalCells {
+  private readonly row_starts: readonly number[];
+  private readonly writes: ExternalWrites;
+
+  constructor(private readonly rows: readonly (readonly CellWrite[])[]) {
+    const texts: string[] = [];
+    this.row_starts = rows.map((row) => {
+      const start = texts.length;
+      for (const cell of row) texts.push(external_source(cell) ?? "");
+      return start;
+    });
+    this.writes = new ExternalWrites(CellTexts.from(texts));
+  }
+
+  /**
+   * The write of one cell in a column of `type`. Its formula or text is
+   * re-read as typed input, so an external formula lands as inert text; other
+   * values keep their kind. Undefined past the end of a short row.
+   */
+  at(row: number, col: number, type: ColumnFormat): CellWrite | undefined {
+    const cell = this.rows[row]?.[col];
+    // Excel pastes a cell in its Text format as the text it holds.
+    if (cell === undefined || cell.text) return cell;
+    if (external_source(cell) === null) return { value: cell.value, style: cell.style };
+
+    const read = this.writes.at((this.row_starts[row] ?? 0) + col, type);
+    const style =
+      read.style && cell.style?.numberFormat === undefined
+        ? { ...cell.style, ...read.style }
+        : cell.style;
+    return { value: read.value, style };
+  }
+}
+
+/** The text a cell from elsewhere is read from; null when its value stays. */
+function external_source({ value }: CellWrite): string | null {
+  if (value.kind === "formula") return value.src;
+  return value.kind === "literal" && typeof value.value === "string" ? value.value : null;
 }
 
 /**
  * The type a pasted cell is read for: its column's, or `general` past the
  * sheet's columns, which the paste adds as `general` columns.
  */
-function pasted_column_type(sheet: Sheet, col: number): Sheet["columns"][number]["type"] {
+function pasted_column_type(sheet: Sheet, col: number): ColumnFormat {
   return sheet.columns[col]?.type ?? "general";
-}
-
-/**
- * The write of one cell pasted from another workbook or application. Its
- * formula or text is re-read as typed input for the target column,
- * so an external formula lands as inert text; other values keep their kind.
- */
-function external_cell_write(cell: CellWrite, type: Sheet["columns"][number]["type"]): CellWrite {
-  // Excel pastes a cell in its Text format as the text it holds.
-  if (cell.text) return cell;
-  const value = cell.value;
-  let source: string;
-  if (value.kind === "formula") source = value.src;
-  else if (value.kind === "literal" && typeof value.value === "string") {
-    source = value.value;
-  } else {
-    return { value, style: cell.style };
-  }
-
-  const parsed = parse_external_input(source, type);
-  const style =
-    parsed.style && cell.style?.numberFormat === undefined
-      ? { ...cell.style, ...parsed.style }
-      : cell.style;
-  return { value: parsed.value, style };
 }
 
 function clipboard_html(snapshot: ClipboardSnapshot, token: string): string {
@@ -1144,7 +1191,7 @@ export class ClipboardController {
           this.paste_external_snapshot(payload.snapshot, focus, values_only),
         );
       case "html":
-        return this.run_paste(() => this.paste_external_html(payload.grid, focus));
+        return this.run_paste(() => this.paste_external_cells(payload.grid, focus));
       case "text":
         return this.run_paste(() => this.paste_external(payload.text, focus));
       case "picture":
@@ -1551,51 +1598,44 @@ export class ClipboardController {
     payload: Exclude<ClipboardPayload, { kind: "cut" | "outcome" | "picture" }>,
   ): PasteSourceCells {
     const sheet = this.deps.sheet();
-    const external = (write: CellWrite, target_col: number): ClipboardCell => {
-      const { value, style } = external_cell_write(write, pasted_column_type(sheet, target_col));
-      const resolved =
-        value.kind === "literal" ? value.value : value.kind === "error" ? value.error : null;
-      return { value, resolved, style: style ?? {} };
-    };
-    const rows: readonly (readonly unknown[])[] =
-      payload.kind === "text"
-        ? parseTsv(payload.text)
-        : payload.kind === "html"
-          ? payload.grid
-          : payload.snapshot.cells;
-    const height = rows.length;
-    const width = rows.reduce((widest, row) => Math.max(widest, row.length), 0);
-    switch (payload.kind) {
-      case "internal":
-        return { height, width, cellAt: (row, col) => payload.snapshot.cells[row]?.[col] };
-      case "foreign":
-        return {
-          height,
-          width,
-          cellAt: (row, col, target_col) => {
-            const cell = payload.snapshot.cells[row]?.[col];
-            return cell && external(cell, target_col);
-          },
-        };
-      case "html":
-        return {
-          height,
-          width,
-          cellAt: (row, col, target_col) => {
-            const cell = payload.grid[row]?.[col];
-            return cell && external(cell, target_col);
-          },
-        };
-      case "text":
-        return {
-          height,
-          width,
-          cellAt: (row, col, target_col) => {
-            const text = (rows[row]?.[col] as string | undefined) ?? "";
-            return external({ value: { kind: "literal", value: text } }, target_col);
-          },
-        };
+    if (payload.kind === "internal") {
+      const { cells } = payload.snapshot;
+      return {
+        height: cells.length,
+        width: widest_row(cells),
+        cellAt: (row, col) => cells[row]?.[col],
+      };
     }
+
+    if (payload.kind === "text") {
+      const pasted = PastedText.read(payload.text);
+      const writes = new ExternalWrites(pasted.cells);
+      let width = 0;
+      for (let row = 0; row < pasted.rowCount; row++) width = Math.max(width, pasted.widthAt(row));
+
+      return {
+        height: pasted.rowCount,
+        width,
+        // A short line clears the rest of its row.
+        cellAt: (row, col, target_col) =>
+          col < pasted.widthAt(row)
+            ? clipboard_cell(
+                writes.at(pasted.indexOf(row, col), pasted_column_type(sheet, target_col)),
+              )
+            : EMPTY_CELL,
+      };
+    }
+
+    const rows = payload.kind === "html" ? payload.grid : payload.snapshot.cells;
+    const cells = new ExternalCells(rows);
+    return {
+      height: rows.length,
+      width: widest_row(rows),
+      cellAt: (row, col, target_col) => {
+        const write = cells.at(row, col, pasted_column_type(sheet, target_col));
+        return write && clipboard_cell(write);
+      },
+    };
   }
 
   /** Write a Paste Special of `payload` at `target`, as one undo step. */
@@ -1685,41 +1725,42 @@ export class ClipboardController {
     focus: PasteTarget,
     values_only: boolean,
   ): PasteCommit {
-    const sheet = this.deps.sheet();
+    if (!values_only) return this.paste_external_cells(snapshot.cells, focus);
+
     return this.commit_block(
       focus,
       snapshot.cells.length,
       (row) => snapshot.cells[row]!.length,
-      (row, col, target_col): CellWrite => {
-        const cell = snapshot.cells[row]![col]!;
-        if (values_only) return { value: value_of_copy(cell) };
-        return external_cell_write(cell, pasted_column_type(sheet, target_col));
-      },
+      (row, col): CellWrite => ({ value: value_of_copy(snapshot.cells[row]![col]!) }),
     );
   }
 
-  private paste_external_html(grid: CellWrite[][], focus: PasteTarget): PasteCommit {
+  private paste_external_cells(
+    rows: readonly (readonly CellWrite[])[],
+    focus: PasteTarget,
+  ): PasteCommit {
     const sheet = this.deps.sheet();
+    const cells = new ExternalCells(rows);
     return this.commit_block(
       focus,
-      grid.length,
-      (row) => grid[row]!.length,
-      (row, col, target_col): CellWrite =>
-        external_cell_write(grid[row]![col]!, pasted_column_type(sheet, target_col)),
+      rows.length,
+      (row) => rows[row]!.length,
+      (row, col, target_col) => cells.at(row, col, pasted_column_type(sheet, target_col)) ?? null,
     );
   }
 
   private paste_external(text: string, focus: PasteTarget): PasteCommit {
-    const grid = parseTsv(text);
-    if (grid.length === 0) return null;
-    const sheet = this.deps.sheet();
+    const pasted = PastedText.read(text);
+    if (pasted.rowCount === 0) return null;
 
+    const sheet = this.deps.sheet();
+    const writes = new ExternalWrites(pasted.cells);
     return this.commit_block(
       focus,
-      grid.length,
-      (r) => grid[r]!.length,
-      (r, c, target_col): CellWrite =>
-        parse_external_input(grid[r]?.[c] ?? "", pasted_column_type(sheet, target_col)),
+      pasted.rowCount,
+      (row) => pasted.widthAt(row),
+      (row, col, target_col) =>
+        writes.at(pasted.indexOf(row, col), pasted_column_type(sheet, target_col)),
     );
   }
 

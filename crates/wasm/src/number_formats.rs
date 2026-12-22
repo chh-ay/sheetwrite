@@ -33,12 +33,18 @@ impl NumberFormatter {
     }
 
     /// Reads texts as Excel reads them when they are typed into cells of
-    /// `locale`, empty for US English. Three numbers for each: its kind (0
-    /// text, 1 number, 2 boolean, 3 error, 4 formula), its number, or 1 and 0
-    /// for TRUE and FALSE, and the place of its format in `entryFormats`.
+    /// `locale`, empty for US English. They are parts of `text`: `spans`
+    /// has where each starts and ends, in order. Two numbers for each: its kind (0 text, 1
+    /// number, 2 boolean, 3 error, 4 formula) plus 8 times the place of its
+    /// format in `entryFormats`; and its number, or 1 and 0 for TRUE and FALSE.
     #[wasm_bindgen(js_name = readEntries)]
-    pub fn read_entries(&self, texts: Vec<String>, locale: &str) -> Result<Vec<f64>, JsError> {
-        Ok(self.0.read_entries(&texts, locale, chosen_clock()?))
+    pub fn read_entries(
+        &self,
+        text: &str,
+        spans: &[u32],
+        locale: &str,
+    ) -> Result<Vec<f64>, JsError> {
+        Ok(self.0.read_entries(text, spans, locale, chosen_clock()?))
     }
 
     /// The number formats typed text can give a cell, empty for General.
