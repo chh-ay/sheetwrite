@@ -23,7 +23,7 @@ mod node_states;
 pub(super) use circular::circular_components;
 pub(crate) use dirty_walk::always_calculated_formulas;
 pub(super) use dirty_walk::collect_affected_formulas;
-pub(super) use dirty_walk::direct_readers;
+pub(crate) use dirty_walk::direct_readers;
 use node_states::NodeStates;
 
 /// Queued formula changes always patch the index below this count. Above it, a

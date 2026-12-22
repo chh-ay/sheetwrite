@@ -72,7 +72,7 @@ use crate::record::{checked_list, checked_text, one_of, record};
 use crate::sheet_cell::SheetCell;
 use crate::tabs::Tabs;
 
-const AXIS_FIELD_COUNT_MAX: usize = 256;
+pub(crate) const AXIS_FIELD_COUNT_MAX: usize = 256;
 
 checked_text! {
     /// Any text: the name of a column can hold a line break.

@@ -124,6 +124,14 @@ fn a_pivot_series_has_one_format() {
     let empty_items = r#"{"items":[],"valueField":0}"#;
     assert_eq!(read(&format!("{north},{north}")), repeated);
     assert_eq!(read(&format!("{without_items},{empty_items}")), repeated);
+
+    // One item for each column field, of which a pivot has at most 256.
+    let with_items = |count: usize| {
+        let items = vec!["1"; count].join(",");
+        read(&format!(r#"{{"items":[{items}],"valueField":0}}"#))
+    };
+    assert_eq!(with_items(256), Ok(()));
+    assert!(with_items(257).is_err());
 }
 
 #[test]
