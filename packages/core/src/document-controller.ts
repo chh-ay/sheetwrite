@@ -34,6 +34,7 @@ import {
   withAdmittedTransactionResources,
 } from "./document-protocol.js";
 import { SheetwriteError } from "./errors.js";
+import { sliceInverse } from "./history-slices.js";
 import {
   type AxisResize,
   type HistoryAction,
@@ -63,6 +64,7 @@ import type { CompactRangeHistory } from "./store/data-engine.js";
 import { storeEngine } from "./store/engine-registry.js";
 import { cellBlockMove, type MoveCellsOperation, shiftDeletedCells } from "./store/move-cells.js";
 import { rangesIntersect } from "./store/ranges.js";
+import { rowSlicesBySource } from "./store/row-slices.js";
 import {
   type GridTransactionAdmissionDecision,
   setTransactionReplayRollback,
@@ -553,6 +555,8 @@ export class DocumentController {
   ): HistoryAction {
     const applied_set = new Set(applied);
     const inverse: HistoryAction = [];
+    // Protection can apply some rows of a write as slices in place of the write.
+    const slices_by_source = rowSlicesBySource(applied);
 
     for (const patch of patches) {
       const items = captured.get(patch);
@@ -561,6 +565,8 @@ export class DocumentController {
       captured.delete(patch);
 
       if (!applied_set.has(patch)) {
+        const slices = slices_by_source.get(patch);
+        if (slices) inverse.push(...sliceInverse(items, slices));
         for (const part of items) {
           if ("kind" in part && part.kind === "rangeSnapshot") part.dispose();
         }

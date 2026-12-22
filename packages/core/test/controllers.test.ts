@@ -27,6 +27,75 @@ function controller_for(
 }
 
 describe("DocumentController", () => {
+  it.each<[string, DocumentOp, "paste" | "api"]>([
+    [
+      "a paste",
+      {
+        op: "setBlock",
+        range: { sheet: "s1", start: { row: 0, col: 0 }, end: { row: 4, col: 0 } },
+        block: { rowCount: 5, colCount: 1, values: ["a", "b", "c", "d", "e"] },
+      },
+      "paste",
+    ],
+    [
+      "a range write",
+      {
+        op: "setRange",
+        range: { sheet: "s1", start: { row: 0, col: 0 }, end: { row: 4, col: 0 } },
+        cells: ["a", "b", "c", "d", "e"].map((value, row) => ({
+          rowOffset: row,
+          colOffset: 0,
+          value: { kind: "literal" as const, value },
+        })),
+      },
+      "api",
+    ],
+  ])(
+    "undoes and redoes only the rows that protection allowed in %s",
+    (_name, operation, reason) => {
+      const rows = { sheet: "s1", start: { row: 0, col: 0 }, end: { row: 4, col: 0 } };
+      const workbook = makeWorkbook(5);
+      workbook.sheets[0]!.protectedRanges = [{ id: "rows", range: rows }];
+      const store = new SheetwriteStore(workbook);
+      const kept = ["kept 0", "kept 1", "kept 2", "kept 3", "kept 4"];
+      store.applyTransaction(
+        {
+          patches: kept.map((value, row) => ({
+            op: "set" as const,
+            addr: { sheet: "s1", row, col: 0 },
+            value: { kind: "literal" as const, value },
+          })),
+        },
+        { source: "remote" },
+      );
+      const history_writes: number[] = [];
+      store.setProtectionResolver((request) => {
+        const range = "range" in request.operation ? request.operation.range : null;
+        if (!range) return "deny";
+        if (request.commitReason === "undo" || request.commitReason === "redo") {
+          for (let row = range.start.row; row <= range.end.row; row++) history_writes.push(row);
+        }
+        if (range.start.row !== range.end.row) return "retry-rows";
+        return range.start.row === 2 ? "deny" : "allow";
+      }, "partial");
+      const controller = controller_for(store);
+      const column = () =>
+        kept.map((_, row) => store.getCell({ sheet: "s1", row, col: 0 }).resolved);
+
+      expect(controller.commit([operation], reason).status).toBe("applied");
+      expect(column()).toEqual(["a", "b", "kept 2", "d", "e"]);
+      expect(controller.canUndo).toBe(true);
+
+      controller.undo();
+      expect(column()).toEqual(kept);
+      controller.redo();
+      expect(column()).toEqual(["a", "b", "kept 2", "d", "e"]);
+      expect(history_writes).not.toContain(2);
+      controller.destroy();
+      store.dispose();
+    },
+  );
+
   it("keeps an out-of-range sparse write a no-op without adding history", () => {
     const store = new SheetwriteStore(makeWorkbook(4));
     const controller = controller_for(store);

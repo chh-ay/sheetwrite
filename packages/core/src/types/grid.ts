@@ -1187,7 +1187,11 @@ export interface GridOptions {
    * every submitted operation; this resolver is not an authentication boundary.
    */
   protectionResolver?: ProtectionResolver;
-  /** Atomic rejects the transaction; partial skips denied operation objects. */
+  /**
+   * Atomic rejects the transaction; partial skips denied operation objects.
+   * When the resolver answers `"retry-rows"`, partial also skips only the
+   * denied rows of a paste, range write or clear.
+   */
   mutationPolicy?: MutationPolicyMode;
   /** Overrides inclusive operation-count and encoded-byte ceilings for every atomic mutation. */
   transactionResourceLimits?: Partial<TransactionResourceLimits>;
@@ -2151,7 +2155,9 @@ export interface Grid extends Disposable {
   /**
    * Decide which local edits to protected ranges are allowed; `undefined`
    * removes the policy. `mode` chooses whether a denied operation rejects its
-   * whole transaction (`"atomic"`) or only itself (`"partial"`).
+   * whole transaction (`"atomic"`) or only itself (`"partial"`). An answer of
+   * `"retry-rows"` narrows a denied paste, range write or clear to its denied
+   * rows; see `ProtectionDecision`.
    */
   setProtectionResolver(resolver: ProtectionResolver | undefined, mode?: MutationPolicyMode): void;
   /**

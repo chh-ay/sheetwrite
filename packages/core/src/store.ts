@@ -1323,9 +1323,13 @@ export class SheetwriteStore implements Store {
       return { status: "rejected", epoch: this.epoch, issues: policy.rejections };
     }
 
-    const effective_tx =
-      policy.patches.length === tx.patches.length ? tx : { ...tx, patches: policy.patches };
-    if (this.protection_resolver) {
+    // The policy can drop operations or replace one with row slices, so the
+    // count alone does not say that the transaction is unchanged.
+    const unchanged =
+      policy.patches.length === tx.patches.length &&
+      policy.patches.every((patch, index) => patch === tx.patches[index]);
+    const effective_tx = unchanged ? tx : { ...tx, patches: policy.patches };
+    if (this.protection_resolver || !unchanged) {
       preparation.bind(effective_tx.patches);
 
       // Do not reuse measurements taken before the callbacks ran.
