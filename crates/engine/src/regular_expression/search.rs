@@ -315,7 +315,7 @@ impl Walk<'_> {
                 State::Character(..) | State::Class(..) | State::Match => {
                     threads.add(state)?;
                     // Copying four marks takes about as long as a state.
-                    return self.spend(threads.mark_count / 4);
+                    return self.spend(threads.mark_count.div_euclid(4));
                 }
                 State::Look(look, next) if look.holds(self.text.as_bytes(), at) => next,
                 State::Look(..) => return Ok(()),
