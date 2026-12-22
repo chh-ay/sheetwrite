@@ -5,39 +5,18 @@
     "packages/core/src/canvas-paint.ts": 2596,
     "packages/core/src/clipboard-controller.ts": 2373,
     "packages/core/src/datasource-controller.ts": 1849,
-    "packages/core/src/document-controller.ts": 1589,
-    "packages/core/src/document-protocol.ts": 4173,
-    "packages/core/src/grid.ts": 7298,
+    "packages/core/src/document-controller.ts": 1570,
+    "packages/core/src/document-protocol.ts": 4187,
+    "packages/core/src/grid.ts": 7296,
     "packages/core/src/history-archive.ts": 1518,
-    "packages/core/src/interaction-sessions.ts": 2928,
+    "packages/core/src/interaction-sessions.ts": 2968,
     "packages/core/src/overlay-painter.ts": 2212,
-    "packages/core/src/pivot.ts": 1786,
-    "packages/core/src/store.ts": 1576,
-    "packages/core/src/store/data-engine.ts": 6502,
+    "packages/core/src/pivot.ts": 1790,
+    "packages/core/src/store.ts": 1579,
+    "packages/core/src/store/data-engine.ts": 6347,
     "packages/core/src/sync.ts": 2281,
     "packages/core/src/types/grid.ts": 2320,
     "packages/xlsx/src/pivot.ts": 2986
   },
-  "raises": [
-    {
-      "file": "packages/core/src/grid.ts",
-      "lines": 7300,
-      "reason": "checks datePicker.weekNumbers when the grid is created"
-    },
-    {
-      "file": "packages/core/src/interaction-sessions.ts",
-      "lines": 2968,
-      "reason": "a finger's tap beside a header's edge selects, a drag resizes"
-    },
-    {
-      "file": "packages/core/src/document-controller.ts",
-      "lines": 1607,
-      "reason": "Undo collects what someone else wrote between their row and column edits, so that it can keep it."
-    },
-    {
-      "file": "packages/core/src/pivot.ts",
-      "lines": 1790,
-      "reason": "The undo history uses the pivot's own rule for moved lines."
-    }
-  ]
+  "raises": []
 }

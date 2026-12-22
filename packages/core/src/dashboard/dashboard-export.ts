@@ -16,14 +16,16 @@ import type { ChartView } from "../types/chart.js";
 import type { SheetId } from "../types/coordinates.js";
 import type { DashboardExport, DashboardItem, DashboardItemExport } from "../types/dashboard.js";
 import type { Store } from "../types/store.js";
-import type { PivotOutputRead } from "./dashboard-chart.js";
+import { type PivotLines, type PivotOutputRead, pivotValueAt } from "./dashboard-chart.js";
 import {
   applyPivotViews,
   dashboardItemTitle,
   dashboardsOf,
+  hasValuesOnRows,
   hiddenPivotIndex,
   pivotChartViewOf,
   pivotLabelFormatsOf,
+  pivotLinesOf,
   pivotOutputOf,
   slicerOverridesOf,
   slicerValuesOf,
@@ -53,7 +55,12 @@ function pivot_export(store: Store, sheet: SheetId, item: DashboardItem & { kind
   const content =
     output === null
       ? { cells: [], numberFormats: [] }
-      : pivot_output_content(output, formats, pivotLabelFormatsOf(store, sheet, index, output));
+      : pivot_output_content(
+          output,
+          formats,
+          pivotLinesOf(store, sheet, index, hasValuesOnRows(owner?.pivots?.[index])),
+          pivotLabelFormatsOf(store, sheet, index, output),
+        );
   const caption = dashboardItemTitle(store, sheet, item);
   return {
     cells: captioned(caption, content.cells),
@@ -133,12 +140,13 @@ export function pivotViewExports(store: Store): PivotViewExports {
 
 /**
  * The rows of `output` and the number format of each cell: value cells take
- * their value field's format (data columns cycle through the value fields),
+ * their value field's format,
  * labels their field's source format from `label_at`, as Excel shows them.
  */
 function pivot_output_content(
   output: PivotOutputRead,
   formats: readonly (string | null)[],
+  lines: PivotLines,
   label_at: ((row: number, col: number) => string | undefined) | null,
 ): Pick<
   DashboardItemExport,
@@ -152,7 +160,7 @@ function pivot_output_content(
       Array.from({ length: output.cols }, (_, col) => {
         const value = row >= output.headerRows && col >= output.labelCols;
         if (!value) return label_at?.(row, col) ?? null;
-        return formats[(col - output.labelCols) % formats.length] ?? null;
+        return formats[pivotValueAt(lines, output, row, col)] ?? null;
       }),
     );
   }
@@ -171,8 +179,13 @@ function pivot_output_content(
  * anchor. A pivot with an error or no output is left out.
  */
 export function worksheetPivotExports(store: SheetwriteStore): DashboardExport[] {
+  const { sheets } = store.getWorkbook();
+  const charted = new Set(
+    sheets.flatMap((sheet) => (sheet.charts ?? []).map(({ pivot }) => pivot)),
+  );
+
   const exports: DashboardExport[] = [];
-  for (const sheet of store.getWorkbook().sheets) {
+  for (const sheet of sheets) {
     if (isDashboard(sheet) || !sheet.pivots?.length) continue;
     const items: DashboardItemExport[] = [];
     for (const [index, pivot] of sheet.pivots.entries()) {
@@ -180,7 +193,14 @@ export function worksheetPivotExports(store: SheetwriteStore): DashboardExport[]
       if (result?.status !== "ok" || result.cells.length === 0) continue;
       const formats = pivot.values.map((value) => pivotValueNumberFormat(value) ?? null);
       const label_at = pivotLabelFormatsOf(store, sheet.id, index, result);
-      items.push({ id: pivot.id, ...pivot_output_content(result, formats, label_at) });
+      const is_charted = charted.has(pivot.id);
+      const lines = pivotLinesOf(store, sheet.id, index, is_charted || hasValuesOnRows(pivot));
+      const content = pivot_output_content(result, formats, lines, label_at);
+      items.push({
+        id: pivot.id,
+        ...content,
+        ...(is_charted ? { rowLines: lines.rows, columnLines: lines.columns } : {}),
+      });
     }
     if (items.length > 0) exports.push({ sheet: sheet.id, items });
   }

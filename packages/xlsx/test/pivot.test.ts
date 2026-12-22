@@ -201,6 +201,30 @@ describe("XLSX pivot tables", () => {
     restored.dispose();
   });
 
+  it.each<[string, PivotDefinition["collapsed"], string]>([
+    [
+      "one item",
+      [{ field: 0, items: ["North"] }],
+      '<item x="0"/><item x="1" sd="0"/><item x="2"/>',
+    ],
+    [
+      "every item but one",
+      [{ field: 0, all: true, items: ["North"] }],
+      '<item x="0" sd="0"/><item x="1"/><item x="2" sd="0"/>',
+    ],
+    [
+      "every item",
+      [{ field: 0, all: true }],
+      '<item x="0" sd="0"/><item x="1" sd="0"/><item x="2" sd="0"/>',
+    ],
+  ])("collapses %s in the file, as Excel saves it", async (_name, collapsed, items) => {
+    const pivot = pivot_on({ rows: [0, 1], columns: [], collapsed });
+    const bytes = await toXlsxWorkbook(authored([pivot]));
+
+    // East, North, West.
+    expect(partText(bytes, TABLE_ONE)).toContain(`<items count="4">${items}<item t="default"/>`);
+  });
+
   it("round-trips aggregations, Show Values As shares, totals, subtotals, sorting, layout, style, Enable Show Details, +/- Buttons, blank or logical filters, and label and value filters", async () => {
     const pivot = pivot_on({
       name: "Units by region",
