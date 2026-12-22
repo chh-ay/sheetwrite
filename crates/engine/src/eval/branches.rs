@@ -69,6 +69,13 @@ impl Branching {
         }
     }
 
+    /// The kind of a call that returns one of its arguments as it is. IFERROR
+    /// and IFNA test the value first, and return that.
+    fn of_selecting(func: Func, count: usize) -> Option<Self> {
+        Self::of(func)
+            .filter(|kind| !matches!(kind, Self::IfError | Self::IfNa) && kind.takes(count))
+    }
+
     /// Whether a call takes `count` arguments, as the scalar forms check.
     const fn takes(self, count: usize) -> bool {
         match self {
@@ -229,7 +236,8 @@ impl CellStore {
 
     /// The argument that `argument` stands for: `A1` for `IF(TRUE,A1)`, through
     /// any number of nested calls, and `argument` itself if it is no such call.
-    /// `Err` is the value of a call that returns none of its arguments.
+    /// `Err` is the value of a call that returns none of its arguments. For an
+    /// argument that gives no array.
     pub(super) fn chosen_argument<'a>(
         &self,
         mut argument: &'a Ast,
@@ -237,11 +245,11 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
     ) -> Result<&'a Ast, Value> {
         while let Ast::Func(func, arguments, _) = argument {
-            let Some(returned) = self.returned_argument(*func, arguments, at, pass) else {
+            let Some(kind) = Branching::of_selecting(*func, arguments.len()) else {
                 break;
             };
 
-            argument = returned?;
+            argument = self.picked_argument(kind, arguments, at, pass)?;
             at = at.deeper();
         }
 
@@ -261,21 +269,29 @@ impl CellStore {
         at: EvalAt,
         pass: &mut EvalPass<'_>,
     ) -> Option<Result<&'a Ast, Value>> {
-        let kind = Branching::of(func)?;
-        if matches!(kind, Branching::IfError | Branching::IfNa)
-            || !kind.takes(arguments.len())
-            || kind.lifts(arguments, pass.shapes(self.name_scope(at.sheet)))
-        {
+        let kind = Branching::of_selecting(func, arguments.len())?;
+        if kind.lifts(arguments, pass.shapes(self.name_scope(at.sheet))) {
             return None;
         }
 
+        Some(self.picked_argument(kind, arguments, at, pass))
+    }
+
+    fn picked_argument<'a>(
+        &self,
+        kind: Branching,
+        arguments: &'a [Ast],
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> Result<&'a Ast, Value> {
         let picked = kind.pick(arguments, |index| {
             self.eval_ast(&arguments[index], at.sheet, pass, at.depth + 1)
         });
-        Some(match picked {
+
+        match picked {
             Pick::Argument(index) => Ok(&arguments[index]),
             Pick::Value(value) => Err(value),
-        })
+        }
     }
 
     /// A branching `call` as an array: the argument it takes, or the lifted

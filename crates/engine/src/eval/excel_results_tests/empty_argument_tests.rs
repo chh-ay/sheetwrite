@@ -117,6 +117,41 @@ fn an_empty_value_stays_empty_where_it_is_passed_on() {
         ("=LET(a,,COUNTA(a))", "1"),
         ("=LAMBDA(a,b,AVERAGE(a,b))(5,)", "2.5"),
         ("=LET(a,IF(TRUE,),AVERAGE(5,a))", "2.5"),
+        // A name without a value is an empty argument wherever it is used.
+        ("=LET(a,,CEILING.MATH(-7.3,a))", "-7"),
+        ("=LET(a,,EDATE(45000,a))", "#N/A"),
+        (
+            "=MULTINOMIAL(2,IF(TRUE,(Data!A1:A2,Data!A2:A3)))",
+            "#VALUE!",
+        ),
+    ]);
+}
+
+/// Only a single result stays empty: in an array an empty branch is 0.
+#[test]
+fn an_empty_branch_of_an_array_is_zero() {
+    assert_results(&[
+        ("=AVERAGE(5,IF({TRUE},))", "2.5"),
+        ("=AVERAGE(5,IF({TRUE;TRUE},))", "~1.666666667"),
+        ("=COUNT(IF({TRUE;FALSE},,1))", "2"),
+        ("=CONCAT(CHOOSE({1;2},,5)&\"x\")", "0x5x"),
+        ("=CONCAT(IFERROR({1;2}/0,)&\"x\")", "0x0x"),
+    ]);
+}
+
+/// Excel skips an empty cell in a list, even when the list is that one cell.
+/// `IMPRODUCT` skips only an argument left empty.
+#[test]
+fn one_empty_cell_is_an_empty_list() {
+    assert_results(&[
+        ("=RANK(0,Data!F9)", "#N/A"),
+        ("=RANK.EQ(0,Data!F9)", "#N/A"),
+        ("=RANK.AVG(0,IF(TRUE,Data!F9))", "#N/A"),
+        ("=Z.TEST(Data!F9,4,2)", "#N/A"),
+        ("=ZTEST(IF(TRUE,Data!F9),4)", "#N/A"),
+        ("=IMPRODUCT(5,Data!F9)", "0"),
+        ("=IMPRODUCT(5,IF(TRUE,Data!F9))", "0"),
+        ("=IMPRODUCT(5,)", "5"),
     ]);
 }
 

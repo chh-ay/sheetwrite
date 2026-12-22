@@ -1343,7 +1343,7 @@ impl CellStore {
                     EvalAt::new(sheet, depth + 1),
                     pass,
                 ) {
-                    match self.push_passed_argument(&passed, pass, depth + 1, &mut values) {
+                    match self.push_passed_argument(passed, pass, depth + 1, &mut values) {
                         Ok(shape) => shape,
                         Err(error) => break 'collect Err(error),
                     }

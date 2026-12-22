@@ -69,10 +69,18 @@ fn excel_mod(number: f64, divisor: f64) -> Result<f64, FormulaError> {
     }
 }
 
-/// POWER: `#DIV/0!` for zero to a negative power.
+/// The largest whole exponent that [`excel_power_of`] multiplies out.
+const LARGEST_MULTIPLIED_EXPONENT: f64 = (u32::MAX - 1) as f64;
+
+/// Excel refuses the roots of a negative base from here on. It takes the
+/// 999,999,999th; where between them the limit lies isn't recorded.
+const NEGATIVE_BASE_ROOT_LIMIT: f64 = i32::MAX as f64;
+
+/// POWER and `^`: zero to the power of zero is `#NUM!`, and to a negative power
+/// `#DIV/0!`.
 pub(super) fn excel_power(base: f64, exponent: f64) -> Result<f64, FormulaError> {
     if base != 0.0 {
-        return finite(base.powf(exponent));
+        return finite(excel_power_of(base, exponent));
     }
 
     if exponent > 0.0 {
@@ -84,22 +92,35 @@ pub(super) fn excel_power(base: f64, exponent: f64) -> Result<f64, FormulaError>
     }
 }
 
-/// The largest whole exponent that [`excel_power_of`] multiplies out.
-const LARGEST_MULTIPLIED_EXPONENT: f64 = (u32::MAX - 1) as f64;
-
-/// `base` to `exponent`, for a positive base, with the bits of Excel's
-/// depreciation functions: a whole exponent from 0 is multiplied out by
-/// repeated squaring, and any other goes through the logarithm (verified in
-/// Excel 16.0.20625).
+/// `base`, which isn't 0, to `exponent`, with the bits of Excel (verified in
+/// Excel 16.0.20625). A negative exponent gives the inverse of the positive one.
+/// Not a number for a negative base unless the exponent names an odd root.
 pub(super) fn excel_power_of(base: f64, exponent: f64) -> f64 {
-    let is_multiplied =
-        exponent.fract() == 0.0 && (0.0..=LARGEST_MULTIPLIED_EXPONENT).contains(&exponent);
-    if !is_multiplied {
-        return (exponent * base.ln()).exp();
+    let size = exponent.abs();
+    let power = if size.fract() == 0.0 && size <= LARGEST_MULTIPLIED_EXPONENT {
+        whole_power(base, size as u32)
+    } else if base > 0.0 {
+        fractional_power(base, size)
+    } else if is_odd_root(size) {
+        -fractional_power(-base, size)
+    } else {
+        f64::NAN
+    };
+
+    if exponent < 0.0 {
+        power.recip()
+    } else {
+        power
+    }
+}
+
+/// Multiplied out by repeated squaring, but the powers of 10 are exact.
+fn whole_power(base: f64, exponent: u32) -> f64 {
+    if base == 10.0 {
+        return base.powf(f64::from(exponent));
     }
 
-    // Unsigned, so that shifting always reaches 0.
-    let mut left = exponent as u32;
+    let mut left = exponent;
     let mut square = base;
     let mut power = 1.0;
     while left != 0 {
@@ -110,6 +131,23 @@ pub(super) fn excel_power_of(base: f64, exponent: f64) -> f64 {
         left >>= 1;
     }
     power
+}
+
+/// Through the logarithm, except for the square root.
+fn fractional_power(base: f64, exponent: f64) -> f64 {
+    if exponent == 0.5 {
+        base.sqrt()
+    } else {
+        (exponent * base.ln()).exp()
+    }
+}
+
+/// Whether `exponent` is the inverse of an odd whole number, as 1/3 is and 2/3
+/// isn't. The inverse is read at 15 significant digits, so 0.333333333333333 is
+/// 1/3.
+fn is_odd_root(exponent: f64) -> bool {
+    let root = number_format::significant(exponent.recip()).abs();
+    root % 2.0 == 1.0 && root < NEGATIVE_BASE_ROOT_LIMIT
 }
 
 /// SIGN: 1, -1 or 0.

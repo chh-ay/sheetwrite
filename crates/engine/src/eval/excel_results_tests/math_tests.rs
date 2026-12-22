@@ -111,6 +111,47 @@ fn numeral_functions() {
 
 /// The examples of the trigonometric functions, rounded as published, and
 /// the domain rules of the remarks.
+/// Recorded in Excel 16.0.20625, which gives `^` and `POWER` one rule.
+#[test]
+fn powers_of_zero_and_of_negative_numbers() {
+    const POWERS: &[(&str, &str, &str)] = &[
+        ("0", "0", "#NUM!"),
+        ("0", "-1", "#DIV/0!"),
+        ("0", "0.5", "0"),
+        ("5", "0", "1"),
+        ("-8", "3", "-512"),
+        ("-8", "1/3", "~-2.000000000000"),
+        ("-8", "-1/3", "~-0.500000000000"),
+        ("-8", "0.333333333333333", "~-2.000000000000"),
+        ("-8", "0.33333333333333", "#NUM!"),
+        ("-8", "2/3", "#NUM!"),
+        ("-8", "1/2", "#NUM!"),
+        ("-1", "1/999999999", "-1"),
+        ("-1", "1/2147483647", "#NUM!"),
+        ("-1", "4294967293", "-1"),
+        ("-1", "4294967295", "#NUM!"),
+        ("2", "-1023", "0"),
+    ];
+
+    let cases: Vec<(String, &str)> = POWERS
+        .iter()
+        .flat_map(|&(base, exponent, result)| {
+            [
+                (format!("=({base})^({exponent})"), result),
+                (format!("=POWER({base},{exponent})"), result),
+            ]
+        })
+        .collect();
+    let (mut store, report) = data_workbook(2, cases.len());
+    assert_formulas(&mut store, report, 0, &cases);
+
+    assert_results(&[
+        ("=SUM({0,1}^0)", "#NUM!"),
+        ("=PV(-1,0,100)", "#NUM!"),
+        ("=FV(-1,0,100)", "#NUM!"),
+    ]);
+}
+
 #[test]
 fn trigonometric_functions() {
     assert_results(&[

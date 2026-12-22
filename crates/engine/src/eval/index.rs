@@ -24,8 +24,9 @@ use super::range_view::{ArrayView, RangeView};
 use super::value::number_from_value;
 use super::{EvalAt, EvalPass};
 
-/// Excel takes a negative position this close to 0 as 0; -0.000001 is an error.
-const LOWEST_ZERO: f64 = -1e-7;
+/// Excel takes a negative position this close to 0 as 0: -0.000000119 is one,
+/// and -0.00000012 is an error.
+const LOWEST_ZERO: f64 = -1.0 / 8_388_608.0;
 
 const ROW_ARG: usize = 1;
 const COL_ARG: usize = 2;

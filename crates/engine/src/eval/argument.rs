@@ -116,6 +116,13 @@ fn is_position(func: Func, argument: usize) -> bool {
     }
 }
 
+/// An argument that a call passes on, see [`CellStore::passed_argument`].
+pub(super) enum Passed {
+    /// The value of one cell, which a list reads as such.
+    Cell(Value),
+    Argument(Argument),
+}
+
 /// The argument at `index` of a call of `func`.
 #[derive(Clone, Copy)]
 pub(super) struct ArgumentSlot {
@@ -180,7 +187,7 @@ impl CellStore {
         argument: &Ast,
         at: EvalAt,
         pass: &mut EvalPass<'_>,
-    ) -> Option<Argument> {
+    ) -> Option<Passed> {
         let may_pass = matches!(
             argument,
             Ast::Func(..)
@@ -204,7 +211,7 @@ impl CellStore {
         argument: &Ast,
         at: EvalAt,
         pass: &mut EvalPass<'_>,
-    ) -> Option<Argument> {
+    ) -> Option<Passed> {
         let ArgumentSlot { func, index } = slot;
         let value_args = value_args(func);
         let is_passed = treats_cell_as_reference(func)
@@ -216,27 +223,46 @@ impl CellStore {
 
         // Every other list takes several areas from a call, also where it
         // refuses them written: `=SUMSQ(5,IF(TRUE,(A1:A2,A2:A3)))`.
-        let passed = self.eval_argument(argument, at, pass);
+        let passed = match self.chosen_argument(argument, at, pass) {
+            Ok(cell @ (Ast::Cell(..) | Ast::AbsCell(..))) => {
+                return Some(Passed::Cell(self.eval_ast(cell, at.sheet, pass, at.depth)));
+            }
+            Ok(Ast::Missing) => Argument::Value(Value::Blank),
+            Ok(chosen) => self.eval_argument(chosen, at, pass),
+            Err(value) => Argument::Value(value),
+        };
+
         let is_union = matches!(passed, Argument::Reference(Reference::Union(_)));
-        Some(if is_union && value_args.is_from_tool_pak() {
-            Argument::error(FormulaError::Value)
-        } else {
-            passed
-        })
+        Some(Passed::Argument(
+            if is_union && value_args.is_from_tool_pak() {
+                Argument::error(FormulaError::Value)
+            } else {
+                passed
+            },
+        ))
     }
 
     /// Adds an argument that [`Self::passed_argument`] evaluated to `values`.
     #[inline(never)]
     pub(super) fn push_passed_argument(
         &self,
-        passed: &Argument,
+        passed: Passed,
         pass: &mut EvalPass<'_>,
         depth: usize,
         values: &mut FuncAccumulator,
     ) -> FormulaResult<Extent> {
-        match passed {
+        let argument = match passed {
+            Passed::Cell(Value::Error(error)) if !values.keeps_errors() => return Err(error),
+            Passed::Cell(value) => {
+                values.push_range(value)?;
+                return Ok(Extent::CELL);
+            }
+            Passed::Argument(argument) => argument,
+        };
+
+        match argument {
             Argument::Reference(Reference::Range(area)) => {
-                self.eval_range_values(*area, pass, depth, values)
+                self.eval_range_values(area, pass, depth, values)
             }
             Argument::Reference(Reference::Union(areas)) => {
                 let read = areas.iter().map(|&area| Ok((area, depth))).collect();
@@ -259,9 +285,9 @@ impl CellStore {
                     columns: matrix.columns,
                 })
             }
-            Argument::Value(Value::Error(error)) if !values.keeps_errors() => Err(*error),
+            Argument::Value(Value::Error(error)) if !values.keeps_errors() => Err(error),
             Argument::Value(value) => {
-                values.push_scalar(value.clone())?;
+                values.push_scalar(value)?;
                 Ok(Extent::CELL)
             }
         }

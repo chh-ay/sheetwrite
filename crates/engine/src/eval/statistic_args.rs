@@ -21,7 +21,7 @@ use crate::types::{
 };
 
 use super::areas::has_areas;
-use super::argument::{Argument, ArgumentSlot, Reference};
+use super::argument::{Argument, ArgumentSlot, Passed, Reference};
 use super::array::ast_produces_array;
 use super::functions::{treats_cell_as_reference, FuncAccumulator};
 use super::matrix::argument_range;
@@ -469,22 +469,27 @@ impl Reader<'_> {
             func: self.func,
             index: self.values.args.len(),
         };
-        let value = match self.store.passed_argument(slot, argument, at, pass) {
-            Some(Argument::Reference(reference)) => {
+        let (value, from_range) = match self.store.passed_argument(slot, argument, at, pass) {
+            Some(Passed::Argument(Argument::Reference(reference))) => {
                 return self.passed_reference(&reference, pass, depth + 1);
             }
-            Some(Argument::Array(matrix)) => {
+            Some(Passed::Argument(Argument::Array(matrix))) => {
                 self.push_matrix_values(&matrix.values)?;
                 return Ok(matrix.into_first());
             }
-            Some(Argument::Value(value)) => value,
-            None => self.store.eval_ast(argument, self.sheet, pass, depth + 1),
+            Some(Passed::Argument(Argument::Value(value))) => (value, false),
+            Some(Passed::Cell(value)) => (value, true),
+            None => {
+                let is_cell = matches!(argument, Ast::Cell(..) | Ast::AbsCell(..));
+                (
+                    self.store.eval_ast(argument, self.sheet, pass, depth + 1),
+                    is_cell && treats_cell_as_reference(self.func),
+                )
+            }
         };
         if let Value::Error(error) = value {
             return Err(error);
         }
-        let from_range = treats_cell_as_reference(self.func)
-            && matches!(argument, Ast::Cell(..) | Ast::AbsCell(..));
         self.values.count_cells(1)?;
         self.values.push_value(&value, from_range);
         Ok(value)
