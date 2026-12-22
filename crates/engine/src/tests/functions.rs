@@ -105,6 +105,11 @@ fn argument_errors_and_lazy_branches_in_every_family() {
             ("=COUNTBLANK(0)", "#VALUE!"),
             ("=COUNTIF(D1:D4,1/0)", "1"),
             ("=COUNTIFS()", "#VALUE!"),
+            // One key per item fits the limits; 16,000 keys do not.
+            (
+                "=ROWS(SORT(SEQUENCE(60000),SEQUENCE(1,16000,1,0)))",
+                "#NUM!",
+            ),
             ("=COUNTIFS(A1:A2,\">0\",B1:B3,\">0\")", "#VALUE!"),
             ("=SUMIF(A1:A2)", "#VALUE!"),
             ("=SUMIF(1,\">0\")", "#VALUE!"),

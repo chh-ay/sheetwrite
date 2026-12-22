@@ -29,7 +29,8 @@ struct SectionParts {
     text: bool,
     date: bool,
     elapsed: bool,
-    meridiem: bool,
+    /// AM/PM after an elapsed unit; before one, Excel takes it.
+    late_meridiem: bool,
     colon: bool,
 }
 
@@ -49,8 +50,17 @@ impl SectionParts {
     const fn conflict(&self, number: usize) -> bool {
         (self.digits && (self.text || self.date || self.colon || number == MAX_SECTIONS))
             || (self.general && self.text)
-            || (self.elapsed && self.meridiem)
+            || self.late_meridiem
     }
+}
+
+/// Whether a decimal point after `previous` still belongs to a date or time.
+fn continues_date(previous: char) -> bool {
+    is_date_letter(previous)
+        || matches!(
+            previous.to_ascii_lowercase(),
+            'a' | 'b' | 'e' | 'g' | ':' | ']'
+        )
 }
 
 /// True of codes TEXT refuses, such as `0 kg` without quotes.
@@ -105,8 +115,8 @@ pub(in crate::eval) fn is_malformed(code: &str) -> bool {
                 parts = SectionParts::default();
             }
             '@' => parts.text = true,
-            // The fraction of `ss.00` belongs to the seconds.
-            '.' if matches!(previous, Some('s' | 'S' | ']')) && parts.date => {
+            // Not digits of a number: `ss.00`, and `h.0` writes its zero as it is.
+            '.' if parts.date && previous.is_some_and(continues_date) => {
                 rest = rest.trim_start_matches('0');
             }
             '0' | '#' | '?' => parts.digits = true,
@@ -117,7 +127,7 @@ pub(in crate::eval) fn is_malformed(code: &str) -> bool {
                 rest = &at["general".len()..];
             }
             _ if starts_with("am/pm") || starts_with("a/p") => {
-                parts.meridiem = true;
+                parts.late_meridiem = parts.elapsed;
                 parts.date = true;
                 rest = &at[if starts_with("a/p") { 3 } else { 5 }..];
             }

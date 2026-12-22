@@ -194,6 +194,37 @@ fn charge_after_evaluation(error: FormulaError) -> Result<usize, FormulaError> {
     }
 }
 
+/// Refuses a sort whose keys and comparisons would pass the limits of one formula.
+fn check_sort_work(
+    rows: usize,
+    columns: usize,
+    sorts_columns: bool,
+    keys: usize,
+) -> Result<(), FormulaError> {
+    let items = if sorts_columns { columns } else { rows };
+    let extra = size_of::<Option<&Value>>()
+        .checked_mul(keys)
+        .and_then(|key_bytes| key_bytes.checked_add(size_of::<usize>()))
+        .and_then(|item_bytes| item_bytes.checked_mul(items))
+        .ok_or(FormulaError::Num)?;
+    EvalMatrix::validate_shape(rows, columns, 2, extra)?;
+
+    if items < 2 {
+        return Ok(());
+    }
+
+    let rounds = usize::BITS as usize - items.leading_zeros() as usize;
+    let comparisons = items
+        .checked_mul(rounds)
+        .and_then(|per_key| per_key.checked_mul(keys))
+        .ok_or(FormulaError::Num)?;
+    if comparisons > SPILL_MAX_RECOMPUTE_CELLS {
+        return Err(FormulaError::Num);
+    }
+
+    Ok(())
+}
+
 impl CellStore {
     #[expect(
         clippy::wildcard_enum_match_arm,
@@ -1074,26 +1105,14 @@ impl CellStore {
             columns: array_cols,
             ..
         } = self.source_shape(&arguments[0], sheet, pass)?;
-        let item_bound = if by_col { array_cols } else { array_rows };
-        // The sort order and each item's key.
-        let extra = item_bound
-            .checked_mul(size_of::<usize>() + size_of::<Option<&Value>>())
-            .ok_or(FormulaError::Num)?;
-        EvalMatrix::validate_shape(array_rows, array_cols, 2, extra)?;
-        let comparisons = if item_bound < 2 {
-            0
-        } else {
-            let log = usize::BITS as usize - item_bound.leading_zeros() as usize;
-            item_bound.checked_mul(log).ok_or(FormulaError::Num)?
-        };
-        if comparisons > SPILL_MAX_RECOMPUTE_CELLS {
-            return Err(FormulaError::Num);
-        }
+        check_sort_work(array_rows, array_cols, by_col, 1)?;
+
         let array = self.eval_rows_arg(&arguments[0], sheet, pass, depth + 1)?;
         array.validate_copies(2)?;
         let (array_rows, array_cols) = array.shape();
         let dimension = if by_col { array_rows } else { array_cols };
         let sort_keys = self.sort_keys(arguments, dimension, EvalAt::new(sheet, depth), pass)?;
+        check_sort_work(array_rows, array_cols, by_col, sort_keys.len())?;
 
         let item_count = if by_col { array_cols } else { array_rows };
         // One lookup per item instead of two per comparison.
