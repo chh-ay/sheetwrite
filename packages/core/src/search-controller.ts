@@ -680,8 +680,8 @@ export class SearchController {
   /**
    * Replace the active match, then advance to the next match after it (in
    * search order, wrapping). A formula's text is rewritten unless the search
-   * looks in values; reference cells are skipped. The active pointer still
-   * advances so the caller is never stuck.
+   * looks in values. The active pointer still advances when the match is
+   * skipped, so the caller is never stuck.
    */
   replaceCurrent(replacement: string): SearchResult {
     const target = this.found.at(this.search_active);

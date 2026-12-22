@@ -721,8 +721,8 @@ impl CellStore {
     }
 
     /// Read the cell at `offset` in the source block: its storage goes to
-    /// the column's slots and, for a formula or reference cell, its entry at
-    /// the target to its sources.
+    /// the column's slots and, for a formula, its entry at the target to its
+    /// sources.
     fn read_cell_to_move(
         &self,
         edit: &CellMove,

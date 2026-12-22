@@ -427,7 +427,7 @@ function* write_sheet_rows(
     for (const cell of cells) {
       processed += 1;
       if ((processed & 4_095) === 0) checkAbort(context);
-      xml.append(cellXml(snapshot, sheet, cell, styles, context, arrays));
+      xml.append(cellXml(sheet, cell, styles, context, arrays));
       const chunk = xml.drain();
       if (chunk) yield* chunk;
     }

@@ -581,10 +581,9 @@ impl CellStore {
         )
     }
 
-    /// The entries the formula and reference cells of `snapshot` get when it
-    /// is restored on `sheet` from the cell `(r0, c0)`: formulas parsed again
-    /// there, and references kept. `None` when a cell falls outside the grid
-    /// or a reference names a deleted sheet or a cell past its edge.
+    /// The entries the formulas of `snapshot` get when it is restored on
+    /// `sheet` from the cell `(r0, c0)`, where they are parsed again. `None`
+    /// when a cell falls outside the grid.
     fn restored_sources(
         &self,
         snapshot: &RangeSnapshot,

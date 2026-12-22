@@ -1,4 +1,4 @@
-import type { CellScalar, SheetSnapshot, SnapshotCell, WorkbookSnapshot } from "@sheetwrite/core";
+import type { CellScalar, SheetSnapshot } from "@sheetwrite/core";
 import { cellA1, colToA1 } from "@sheetwrite/core/codec";
 import { formulaCallsExternalData } from "@sheetwrite/core/external-links";
 
@@ -19,13 +19,6 @@ import { encodeXstring, escapeXml } from "./xml.js";
 
 export function quotedSheet(name: string): string {
   return `'${name.replaceAll("'", "''")}'`;
-}
-
-function formula_for_reference(snapshot: WorkbookSnapshot, source: SnapshotCell["value"]): string {
-  if (source.kind !== "ref") throw new TypeError("Sheetwrite: expected reference cell");
-  const target = snapshot.sheets.find((sheet) => sheet.id === source.target.sheet);
-  if (!target) return "#REF!";
-  return `${quotedSheet(target.name)}!${cellA1(source.target.row, source.target.col)}`;
 }
 
 /** One installed spill and the values it shows, as core computes them for an export. */
@@ -178,7 +171,6 @@ function cell_reference(row: number, col: number): string {
  * previews and readers that don't calculate show it.
  */
 export function cellXml(
-  snapshot: WorkbookSnapshot,
   sheet: SheetSnapshot,
   cell: AbsoluteCell,
   styles: StylesRegistry,
@@ -191,13 +183,8 @@ export function cellXml(
   const reference = cell_reference(cell.row, cell.col);
   const style_attribute = style_id ? ` s="${style_id}"` : "";
   const value = cell.source.value;
-  if (value.kind === "formula" || value.kind === "ref") {
-    let formula =
-      value.kind === "formula"
-        ? value.src.startsWith("=")
-          ? value.src.slice(1)
-          : value.src
-        : formula_for_reference(snapshot, value);
+  if (value.kind === "formula") {
+    let formula = value.src.startsWith("=") ? value.src.slice(1) : value.src;
     if (formulaCallsExternalData(formula)) {
       emitWarning(context, {
         code: "external-formula",
@@ -207,7 +194,7 @@ export function cellXml(
       });
       return `<c r="${reference}"${style_attribute} t="inlineStr"><is><t xml:space="preserve">${escapeXml(encodeXstring(`=${formula}`))}</t></is></c>`;
     }
-    const refusal = value.kind === "formula" ? context.refusedFormulas?.get(value.src) : undefined;
+    const refusal = context.refusedFormulas?.get(value.src);
     if (refusal !== undefined) {
       // Excel would remove the formula when it opens the file; it keeps the value.
       emitWarning(context, {
@@ -226,16 +213,14 @@ export function cellXml(
       }
       return literal_xml(reference, style_attribute, current, context);
     }
-    if (value.kind === "formula") {
-      const converted = context.formulas?.get(value.src);
-      if (converted === undefined) throw new Error("Cell formula was not converted");
-      formula = converted.startsWith("=") ? converted.slice(1) : converted;
-      formula = context.externalFormula?.(formula) ?? formula;
-      formula = context.modelFormula?.(formula, sheet.name) ?? formula;
-    }
+    const converted = context.formulas?.get(value.src);
+    if (converted === undefined) throw new Error("Cell formula was not converted");
+    formula = converted.startsWith("=") ? converted.slice(1) : converted;
+    formula = context.externalFormula?.(formula) ?? formula;
+    formula = context.modelFormula?.(formula, sheet.name) ?? formula;
     const text = escapeXml(encodeXstring(formula));
     const key = spillKey(cell.row, cell.col);
-    const spill = value.kind === "formula" ? arrays.spills.get(key) : undefined;
+    const spill = arrays.spills.get(key);
     const formula_value = arrays.values.get(key);
     const cached = cached_value(
       spill === undefined ? formula_value?.value : spill.values[0],
@@ -246,10 +231,7 @@ export function cellXml(
     // Excel stores a formula it calculates always with `ca`, and an array one
     // also with `aca`, in this attribute order.
     const always = formula_value?.calculateAlways === true;
-    if (
-      spill === undefined &&
-      (value.kind !== "formula" || context.arrayFormulas?.has(value.src) !== true)
-    ) {
+    if (spill === undefined && context.arrayFormulas?.has(value.src) !== true) {
       return `<c r="${reference}"${style_attribute}${cached.type}${cached.metadata}><f${always ? ' ca="1"' : ""}>${text}</f>${cached.element}</c>`;
     }
     arrays.written = true;

@@ -471,10 +471,10 @@ export type CellErrorCode =
   | "#GETTING_DATA";
 
 /**
- * A cell's persisted input: a literal, an error constant, a cross-reference,
- * or a formula. An error constant is an error value, as a typed `#N/A` is in
- * Excel; text that reads `#N/A` is a literal. References resolve through the
- * store's reference graph; formulas resolve in the WASM calculation engine.
+ * A cell's persisted input: a literal, an error constant or a formula. An
+ * error constant is an error value, as a typed `#N/A` is in Excel; text that
+ * reads `#N/A` is a literal. To show another cell's value, write a formula
+ * that names it, such as `=Data!A1`.
  */
 export type CellValue =
   | { kind: "literal"; value: CellScalar }

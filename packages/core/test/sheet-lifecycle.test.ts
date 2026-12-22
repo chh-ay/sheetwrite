@@ -115,9 +115,8 @@ describe("Grid worksheet lifecycle", () => {
     grid.destroy();
   });
 
-  // The undo of a range edit keeps its reference cells' targets in the
-  // engine, by sheet handle. A sheet that is removed and comes back has to
-  // keep its handle, or that undo finds no target and does nothing.
+  // A sheet that is removed and comes back keeps its engine handle, so an
+  // undo recorded before the removal still finds its cells.
   it.each([
     {
       by: "the undo of its removal",

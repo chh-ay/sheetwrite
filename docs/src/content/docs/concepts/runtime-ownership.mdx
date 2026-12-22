@@ -126,7 +126,6 @@ interface RequiredStoreMembers {
   getCell(addr: CellAddress): ResolvedCell;
   getFormula(addr: CellAddress): string | null;
   getSpillAnchor(addr: CellAddress): CellAddress | null;
-  getRefTarget(addr: CellAddress): CellAddress | null;
   recalculateVolatile(now?: Date): void;
   getVisibleWindow(
     sheet: SheetId,

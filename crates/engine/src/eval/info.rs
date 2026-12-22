@@ -101,8 +101,7 @@ impl CellStore {
 
     /// FORMULATEXT and ISFORMULA read the formula entry only, never the
     /// referenced value. The reference is still a dependency, so a formula
-    /// that reads its own cell is a cycle. Host-linked reference cells and
-    /// spilled cells hold no formula source.
+    /// that reads its own cell is a cycle. Spilled cells hold no formula source.
     fn formula_at_reference(
         &self,
         func: Func,

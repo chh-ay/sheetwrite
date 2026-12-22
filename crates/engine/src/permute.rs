@@ -21,8 +21,7 @@ use crate::store::{CellStore, RangeWriteAt, BLOCK_INVALID, BLOCK_OK, BLOCK_RESOU
 use crate::types::{cell_key, CellKey, FormulaEntry, KIND_EMPTY, KIND_FORMULA};
 
 /// The cells of one moved column, read before any cell is written: their
-/// storage, and the sources of their formula and reference cells keyed by
-/// target cell.
+/// storage, and the sources of their formulas keyed by target cell.
 pub(crate) struct MovedColumn {
     pub(crate) slots: Vec<StyledCell>,
     pub(crate) sources: FxHashMap<CellKey, FormulaEntry>,
@@ -401,9 +400,8 @@ impl CellStore {
     }
 
     /// Read the cell at the first address that moves to the second: its
-    /// storage goes to the column's slots, and the source of a formula or
-    /// reference cell, adjusted for a sort that moves its row by
-    /// `row_delta`, to its sources.
+    /// storage goes to the column's slots, and the source of a formula,
+    /// adjusted for a sort that moves its row by `row_delta`, to its sources.
     fn read_moved_cell(
         &self,
         sheet: SheetHandle,

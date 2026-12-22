@@ -56,7 +56,7 @@ function make_fake_store(
     getFormula: () => null,
     getSpillAnchor: () => null,
     circularReferences: () => NO_LOOPS,
-    recalculateVolatile: () => { },
+    recalculateVolatile: () => {},
     getVisibleWindow: (sheet, rows, cols) => {
       hooks.onWindow?.();
       const n = Math.max(0, (rows.end - rows.start) * cols.length);
@@ -72,9 +72,9 @@ function make_fake_store(
         styles: [{}],
       };
     },
-    ensureColumns: () => { },
+    ensureColumns: () => {},
     applyTransaction: () => ({ status: "noop", epoch: 0, reason: "empty" }),
-    on: () => () => { },
+    on: () => () => {},
     viewRowCount: (sheet) => workbook.sheets.find((s) => s.id === sheet)?.rowCount ?? 0,
   };
 }
@@ -677,10 +677,10 @@ describe("setBlock arrays at every entry point", () => {
   const entry_points: Array<
     [string, (grid: GridImpl, patches: DocumentOp[]) => ApplyTransactionResult]
   > = [
-      ["grid.applyTransaction", (grid, patches) => grid.applyTransaction({ patches })],
-      ["grid.applyRemoteOperations", (grid, patches) => grid.applyRemoteOperations(patches)],
-      ["store.applyTransaction", (grid, patches) => grid.store.applyTransaction({ patches })],
-    ];
+    ["grid.applyTransaction", (grid, patches) => grid.applyTransaction({ patches })],
+    ["grid.applyRemoteOperations", (grid, patches) => grid.applyRemoteOperations(patches)],
+    ["store.applyTransaction", (grid, patches) => grid.store.applyTransaction({ patches })],
+  ];
 
   for (const [name, apply] of entry_points) {
     it(`${name} reads each values and styleIds entry once and uses that value everywhere`, () => {
@@ -858,7 +858,7 @@ describe("setBlock arrays at every entry point", () => {
         registerGridTransactionAdmission(grid, {
           reserve: (operations) => {
             small_then_over_limit(operations[0]);
-            return { ok: true, reservation: { cancel: () => { }, finish: () => { } } };
+            return { ok: true, reservation: { cancel: () => {}, finish: () => {} } };
           },
         });
       },
@@ -945,7 +945,7 @@ describe("Grid theme contract: setTheme merges, replaceTheme replaces", () => {
     // The font each text was drawn in, read from the context at `fillText`.
     const drawn_fonts = new Map<string, string>();
     const stubbed_get_context = HTMLCanvasElement.prototype.getContext;
-    HTMLCanvasElement.prototype.getContext = function(
+    HTMLCanvasElement.prototype.getContext = function (
       this: HTMLCanvasElement,
       ...args: unknown[]
     ) {
@@ -1805,8 +1805,8 @@ describe("element height cap measurement", () => {
     const scroller = {
       style: { cssText: "" },
       clientHeight: client_height,
-      append: () => { },
-      remove: () => { },
+      append: () => {},
+      remove: () => {},
       _scrollTop: 0,
       get scrollTop() {
         return this._scrollTop;
@@ -1822,7 +1822,7 @@ describe("element height cap measurement", () => {
     };
     let calls = 0;
     return {
-      body: { append: () => { } },
+      body: { append: () => {} },
       createElement: () => (calls++ === 0 ? scroller : sizer),
     } as unknown as Document;
   };

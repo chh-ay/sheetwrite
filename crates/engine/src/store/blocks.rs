@@ -391,28 +391,28 @@ impl PackedBlock<'_> {
     }
 }
 
-/// The formula and reference cells of a checked packed block.
+/// The formula cells of a checked packed block.
 struct PackedSources {
-    /// The source kind of each cell, 1 for a formula and 2 for a reference;
-    /// empty for a block without sources.
-    kinds: Vec<u8>,
-    /// The entry each source cell writes, by cell.
+    /// Whether each cell holds a formula; empty for a block without formulas.
+    is_formula: Vec<bool>,
+    /// The entry each formula cell writes, by cell.
     entries: FxHashMap<CellKey, FormulaEntry>,
 }
 
-/// The source kind of each cell of a packed block, as [`PackedSources`]
+/// Whether each cell of a packed block holds a formula, as [`PackedSources`]
 /// keeps it; `None` when an offset lies outside the block or repeats.
-fn packed_source_kinds(sources: BlockSources<'_>, cell_count: usize) -> Option<Vec<u8>> {
-    sources.distinct_offsets(|offset| (offset as usize) < cell_count)?;
-    // Reads treat a missing entry as a literal.
+fn packed_formula_cells(sources: BlockSources<'_>, cell_count: usize) -> Option<Vec<bool>> {
     if sources.is_empty() {
         return Some(Vec::new());
     }
-    let mut kinds = vec![0u8; cell_count];
+    let mut is_formula = vec![false; cell_count];
     for &offset in sources.formula_offsets {
-        kinds[offset as usize] = 1;
+        let cell = is_formula.get_mut(offset as usize)?;
+        if std::mem::replace(cell, true) {
+            return None;
+        }
     }
-    Some(kinds)
+    Some(is_formula)
 }
 
 impl BlockInputOrder {
@@ -886,9 +886,10 @@ impl CellStore {
         revision: Option<u64>,
     ) -> u32 {
         let PackedSources {
-            kinds: source_kinds,
+            is_formula,
             entries,
         } = sources;
+        let holds_formula = |offset: usize| is_formula.get(offset) == Some(&true);
         // Only string cells read their pool ids, so a block without text,
         // such as an all-number import, allocates none.
         let mut string_ids = if strings.bounds.len() == 1 {
@@ -896,8 +897,7 @@ impl CellStore {
         } else {
             vec![NO_STRING; block.rows * block.columns]
         };
-        let owned = |offset: usize| source_kinds.get(offset).is_some_and(|&source| source != 0);
-        if !self.intern_block_text(block.kinds, strings, &mut string_ids, owned) {
+        if !self.intern_block_text(block.kinds, strings, &mut string_ids, holds_formula) {
             return BLOCK_SOURCE_INVALID;
         }
 
@@ -926,7 +926,7 @@ impl CellStore {
             #[inline(always)]
             |row, column| {
                 let offset = order.index(row, column, rows, columns);
-                if source_kinds.get(offset).is_some_and(|&source| source != 0) {
+                if holds_formula(offset) {
                     return StyledCell::formula(styles[offset]);
                 }
                 let (kind, payload) =
@@ -953,7 +953,7 @@ impl CellStore {
         cell_count: usize,
     ) -> Option<PackedSources> {
         let sources = block.sources;
-        let kinds = packed_source_kinds(sources, cell_count)?;
+        let is_formula = packed_formula_cells(sources, cell_count)?;
         let mut entries = FxHashMap::with_capacity_and_hasher(sources.len(), FxBuildHasher);
         for (&offset, source) in sources.formula_offsets.iter().zip(sources.formula_sources) {
             let key = block.cell_key(offset)?;
@@ -962,7 +962,10 @@ impl CellStore {
                 self.parse_formula_entry(source, block.sheet, key.0, key.1),
             );
         }
-        Some(PackedSources { kinds, entries })
+        Some(PackedSources {
+            is_formula,
+            entries,
+        })
     }
 }
 
