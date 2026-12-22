@@ -476,7 +476,7 @@ impl CellStore {
             Ast::SheetRange(_) => true,
             Ast::LetSlot { expression, .. } => inner(expression),
             Ast::Parameter { .. } => parameter_reference(pass.results.call_frame(), ast).is_some(),
-            Ast::UnknownFunc(_) => self.operand_reference(ast, at, pass).is_ok(),
+            Ast::UnknownFunc(_) => self.eval_argument(ast, at, pass).into_reference().is_ok(),
             Ast::Func(Func::Let, arguments, _) => {
                 expand_let_ast(arguments).is_ok_and(|expanded| inner(&expanded.ast))
             }

@@ -622,6 +622,7 @@ impl HelperSource {
             let column = range.col_start + u32_from_usize(index.rem_euclid(self.matrix.columns));
             CellRange::new(range.sheet, row, column, row, column)
         });
+
         Slot::element(self.matrix.values[index].clone(), source)
     }
 }
@@ -720,11 +721,13 @@ impl<'a, 'p> Context<'a, 'p> {
             matrix: EvalMatrix::new(1, 1, vec![value]),
             range: None,
         };
+
         match evaluated {
             Argument::Reference(reference) => {
                 let &[range] = reference.areas() else {
                     return Err(FormulaError::Value);
                 };
+
                 Ok(HelperSource {
                     matrix: self
                         .store
@@ -804,6 +807,7 @@ impl<'a, 'p> Context<'a, 'p> {
                     Reference::Range(range) => range,
                     Reference::Union(_) => return Err(FormulaError::Value),
                 };
+
                 if is_array {
                     let depth = self.depth + 1;
                     let cells = self.store.eval_range_matrix(source, self.pass, depth)?;
@@ -924,6 +928,7 @@ pub(in crate::eval) fn call_argument(
     if let Err(error) = pass.results.call_frame_mut().enter(at.depth) {
         return Argument::error(error);
     }
+
     let mut context = Context {
         store,
         sheet: at.sheet,
@@ -939,6 +944,7 @@ pub(in crate::eval) fn call_argument(
         }
         Err(error) => Argument::error(error),
     };
+
     context.pass.results.call_frame_mut().exit(at.depth);
     result
 }
@@ -1155,6 +1161,7 @@ fn line_of(range: CellRange, index: usize, by_row: bool) -> CellRange {
         line.col_start += u32_from_usize(index);
         line.col_end = line.col_start;
     }
+
     line
 }
 

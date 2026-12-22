@@ -124,9 +124,11 @@ impl CellStore {
         let Some((code_arg, references)) = arguments.split_first() else {
             return Value::Error(FormulaError::Value);
         };
+
         if references.is_empty() || arguments.len() > MAX_FUNCTION_ARGS {
             return Value::Error(FormulaError::Value);
         }
+
         let first = self.eval_ast(code_arg, sheet, pass, depth + 1);
         if matches!(first, Value::Error(_)) {
             return first;
