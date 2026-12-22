@@ -179,7 +179,9 @@ fn undo_restores_the_formulas_a_deletion_changes_for_good() {
     store.set_formula(summary, 1, 0, "=SUM(Data!A1:A6)", 0);
     store.set_formula(summary, 2, 0, "=Data!A5", 0);
     assert_eq!(
-        store.move_cells_losses(data, 3, 0, 3, 1, data, 1, 0, true),
+        store
+            .move_cells_losses(data, 3, 0, 3, 1, data, 1, 0, true)
+            .cells(),
         [summary, 0, 0],
         "the #REF! only: the inverse insert moves A3 back to A5 and grows A1:A4 back to A1:A6",
     );

@@ -15,10 +15,10 @@ use wasm_bindgen::prelude::*;
 use super::measures::MeasureValue;
 use super::model_layout::LaidOutPivot;
 use super::model_source::ModelSource;
-use super::pivot_output::{attempt_cut, shift_anchor, OutputPlacement, ShiftAxis};
+use super::pivot_output::{attempt_cut, shift_anchor, OutputPlacement};
 use super::relationships::ColumnRef;
 use super::CellStore;
-use crate::calc::shift_range;
+use crate::calc::carry_bounds;
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::eval::{calculated_slot, settled_cell_value};
 use crate::formula_slots::{FormulaStore, FormulaWork};
@@ -37,6 +37,8 @@ use crate::sheet_handle::SheetHandle;
 use crate::spill::SpillRange;
 use crate::tables::{Table, TableColumn};
 use crate::types::{AbsCellKey, CellKey, FormulaError, StringStorage, Value, KIND_EMPTY};
+use sheetwrite_base::Axis;
+use sheetwrite_base::LineShift;
 
 mod payload;
 pub(super) mod source;
@@ -1493,30 +1495,22 @@ impl CellStore {
     /// definitions again; this step only moves the spans and marks the moved
     /// pivots pending. The edit cleared the sheet's spills, so the moved
     /// pivots rebuild and place their output again.
-    pub(crate) fn shift_pivots(
-        &mut self,
-        sheet: SheetHandle,
-        axis: ShiftAxis,
-        at: u32,
-        delta: i64,
-    ) {
-        let extent_after = match axis {
-            ShiftAxis::Rows => self.sheets[sheet].cells.row_count(),
-            ShiftAxis::Cols => self.sheets[sheet].cells.n_cols(),
+    pub(crate) fn shift_pivots(&mut self, sheet: SheetHandle, shift: LineShift) {
+        let extent_after = match shift.axis() {
+            Axis::Row => self.sheets[sheet].cells.row_count(),
+            Axis::Column => self.sheets[sheet].cells.n_cols(),
         };
         let Some(registry) = self.pivots.as_deref_mut() else {
             return;
         };
-        let shift = PivotShift {
+        let edit = PivotShift {
             sheet,
-            axis,
-            at,
-            delta,
+            shift,
             extent_after,
         };
         for (&owner, pivots) in &mut registry.sheets {
             for pivot in pivots {
-                shift.apply(owner, pivot);
+                edit.apply(owner, pivot);
             }
         }
     }
@@ -1687,9 +1681,7 @@ fn update_cache(
 #[derive(Clone, Copy)]
 struct PivotShift {
     sheet: SheetHandle,
-    axis: ShiftAxis,
-    at: u32,
-    delta: i64,
+    shift: LineShift,
     /// The sheet's row or column count after the edit.
     extent_after: usize,
 }
@@ -1699,38 +1691,48 @@ impl PivotShift {
     /// `owner`, and marks it pending when either moved.
     fn apply(self, owner: SheetHandle, pivot: &mut Pivot) {
         let definition = &mut pivot.saved;
-        let mut moved = owner == self.sheet;
-        if let SourceRef::Range {
-            sheet: source_sheet,
-            rows,
-            columns,
-        } = &mut definition.source
-        {
-            if *source_sheet == self.sheet {
-                moved = true;
-                let span = match self.axis {
-                    ShiftAxis::Rows => rows,
-                    ShiftAxis::Cols => columns,
-                };
-                match shift_range(span.0, span.1, self.at, self.delta) {
-                    Some(shifted) => *span = shifted,
-                    None => definition.source = SourceRef::Invalid,
-                }
-            }
-        }
+        let source_moved = self.move_source(&mut definition.source);
+
         if owner == self.sheet {
-            let coordinate = match self.axis {
-                ShiftAxis::Rows => &mut definition.anchor.0,
-                ShiftAxis::Cols => &mut definition.anchor.1,
+            let coordinate = match self.shift.axis() {
+                Axis::Row => &mut definition.anchor.0,
+                Axis::Column => &mut definition.anchor.1,
             };
-            *coordinate = shift_anchor(*coordinate, self.at, self.delta, self.extent_after);
+            *coordinate = shift_anchor(*coordinate, self.shift, self.extent_after);
             pivot.layout = None;
             pivot.attempt = None;
         }
-        if moved {
+
+        if source_moved || owner == self.sheet {
             pivot.pending.rebuild = true;
             pivot.pending.readmit = true;
         }
+    }
+
+    /// Follows the edit in a range source; whether the source is on the edited
+    /// sheet.
+    fn move_source(self, source: &mut SourceRef) -> bool {
+        let SourceRef::Range {
+            sheet,
+            rows,
+            columns,
+        } = source
+        else {
+            return false;
+        };
+        if *sheet != self.sheet {
+            return false;
+        }
+
+        let (first, last) = match self.shift.axis() {
+            Axis::Row => rows,
+            Axis::Column => columns,
+        };
+        if !carry_bounds(self.shift, first, last) {
+            *source = SourceRef::Invalid;
+        }
+
+        true
     }
 }
 
