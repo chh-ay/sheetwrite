@@ -51,8 +51,21 @@ fn misplaced_separators_and_trailing_text_are_refused() {
         assert!(is_json(input), "{input}");
     }
     for input in [
-        "", "[,1]", "[1,]", "[1 2]", "[[]1]", "[1", "{\"a\"}", "{\"a\":}", "{\"a\":1,}", "{a:1}",
-        "[1}", "1 2", "nul", "truex", "\u{feff}1",
+        "",
+        "[,1]",
+        "[1,]",
+        "[1 2]",
+        "[[]1]",
+        "[1",
+        "{\"a\"}",
+        "{\"a\":}",
+        "{\"a\":1,}",
+        "{a:1}",
+        "[1}",
+        "1 2",
+        "nul",
+        "truex",
+        "\u{feff}1",
     ] {
         assert!(!is_json(input), "{input}");
     }

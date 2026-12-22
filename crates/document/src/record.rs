@@ -228,7 +228,7 @@ impl Record for String {
 
 /// Every flag is named so that `false` is the usual case, which is left out.
 impl Record for bool {
-    const CAN_BE_LEFT_OUT: bool = true;
+    const CAN_BE_LEFT_OUT: Self = true;
 
     fn read(input: &mut Input<'_, '_>) -> Self {
         if input.json.kind() == Ok(JsonKind::Null) {

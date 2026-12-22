@@ -4,7 +4,7 @@ use super::{Fields, Input, ObjectWriter, Record};
 use crate::change::SheetId;
 
 const FIRST_CELL: CellPos = match (Row::new(0), Col::new(0)) {
-    (Some(row), Some(col)) => CellPos { row, col },
+    (Some(row), Some(column)) => CellPos { row, col: column },
     _ => unreachable!(),
 };
 

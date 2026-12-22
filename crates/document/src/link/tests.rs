@@ -35,6 +35,7 @@ fn web_addresses_that_run_code_or_hide_something_are_refused() {
         "https://example.com/%7F",
         "mailto:",
         "mailto:?subject=Hi",
+        "mailto://example.com",
         "mailto:zoe@example.com#x",
         "mailto:zoe @example.com",
         too_long.as_str(),
