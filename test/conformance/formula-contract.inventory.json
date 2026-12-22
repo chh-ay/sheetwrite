@@ -7922,8 +7922,9 @@
         "status": "implemented",
         "paths": [
           "crates/engine/src/eval/analysis/securities.rs",
-          "crates/engine/src/eval/analysis/securities/day_count.rs",
-          "crates/engine/src/eval/analysis/securities/odd.rs"
+          "crates/engine/src/eval/analysis/securities/coupons.rs",
+          "crates/engine/src/eval/analysis/securities/odd.rs",
+          "crates/engine/src/eval/day_count.rs"
         ]
       },
       "assist": {
