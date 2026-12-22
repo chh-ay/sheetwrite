@@ -1,7 +1,7 @@
 //! Same-build instance migration; never exposed as the document persistence format.
 
 use super::*;
-use crate::calc::{is_external_sheet, ArraySize, NamedRangeRef};
+use crate::calc::{is_external_sheet, NamedRangeRef};
 use crate::transfer::Writer;
 use crate::transfer::{Reader, TransferResult, TransferSource};
 use crate::types::{CellRange, ReadSet};
