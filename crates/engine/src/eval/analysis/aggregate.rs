@@ -7,8 +7,10 @@ use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{EvalResult, FormulaError, Value};
 
+use super::super::argument::{Argument, Reference};
 use super::super::functions::{apply_func, FuncAccumulator};
-use super::super::matrix::{optional_ast, range_from_ast, EvalMatrix};
+use super::super::matrix::optional_ast;
+use super::super::range_view::RangeView;
 use super::super::subtotal::SkippedCells;
 use super::super::value::number_from_value;
 use super::super::{EvalAt, EvalPass};
@@ -31,7 +33,25 @@ struct Options {
     skipped: SkippedCells,
 }
 
+/// AGGREGATE's two forms, which its function number chooses.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Form {
+    /// Functions 1 to 13: up to 252 references.
+    Reference,
+    /// Functions 14 to 19: one reference or array, and `k`.
+    Array,
+}
+
 impl Options {
+    /// `value`, or a blank for an error these options ignore.
+    fn kept(&self, value: Value) -> Value {
+        if self.ignores_errors && matches!(value, Value::Error(_)) {
+            Value::Blank
+        } else {
+            value
+        }
+    }
+
     /// Options 0 to 3 ignore nested subtotals. Options 2, 3, 6, and 7 ignore
     /// errors. The odd options ignore hidden rows, whether a filter, a
     /// collapsed group or the user hid them.
@@ -111,11 +131,6 @@ impl Context<'_, '_> {
             None => Ok(default),
         }
     }
-
-    fn matrix(&mut self, ast: &Ast) -> Result<EvalMatrix, FormulaError> {
-        self.store
-            .eval_matrix_arg(ast, self.sheet, self.pass, self.depth + 1)
-    }
 }
 
 fn aggregate(arguments: &[Ast], context: &mut Context<'_, '_>) -> Result<Value, FormulaError> {
@@ -132,85 +147,94 @@ fn aggregate(arguments: &[Ast], context: &mut Context<'_, '_>) -> Result<Value, 
             return Err(FormulaError::Loading);
         }
     }
-    let array_form = function_number >= FIRST_ARRAY_FORM_FUNCTION;
-    if array_form && arguments.len() != ARRAY_FORM_ARGUMENT_COUNT {
-        return Err(FormulaError::Value);
-    }
-    let data_end = if array_form {
-        FIRST_DATA_ARGUMENT + 1
+    let form = if function_number >= FIRST_ARRAY_FORM_FUNCTION {
+        Form::Array
     } else {
-        arguments.len()
+        Form::Reference
+    };
+    let data = match form {
+        Form::Array if arguments.len() != ARRAY_FORM_ARGUMENT_COUNT => {
+            return Err(FormulaError::Value)
+        }
+        Form::Array => &arguments[FIRST_DATA_ARGUMENT..=FIRST_DATA_ARGUMENT],
+        Form::Reference => &arguments[FIRST_DATA_ARGUMENT..],
     };
     let mut values = FuncAccumulator::default();
-    for ast in &arguments[FIRST_DATA_ARGUMENT..data_end] {
-        let data = DataSource {
-            ast,
-            requires_reference: !array_form,
-        };
-        push_data(data, &options, context, &mut values)?;
+    for argument in data {
+        push_data(argument, form, &options, context, &mut values)?;
     }
-    if array_form {
+    if form == Form::Array {
         values.push_scalar(context.scalar(&arguments[FIRST_DATA_ARGUMENT + 1]))?;
         values.finish_arg_with_missing(1, 1, false)?;
     }
     Ok(apply_func(func, &values))
 }
 
-/// One data argument of AGGREGATE, and whether it must be a reference: the
-/// reference form (functions 1 to 13) refuses an array or a computed value,
-/// `=AGGREGATE(9,0,{1,2})` and `=AGGREGATE(4,6,A1:A2*1)` are `#VALUE!`, while
-/// the array form takes either (verified in Excel 16.0.20625).
-#[derive(Clone, Copy)]
-struct DataSource<'a> {
-    ast: &'a Ast,
-    requires_reference: bool,
-}
-
-/// Ignored cells become blanks, which every selectable function skips, so the
-/// argument keeps its shape. Only a reference has rows and formulas to skip.
+/// One data argument of AGGREGATE. Functions 1 to 13 read references only:
+/// `=AGGREGATE(9,0,{1,2})` and `=AGGREGATE(4,6,A1:A2*1)` are `#VALUE!`. The
+/// array form takes an array or a value too (verified in Excel 16.0.20625).
+/// An error that is the argument itself is the result, whatever the options.
 fn push_data(
-    data: DataSource<'_>,
+    argument: &Ast,
+    form: Form,
     options: &Options,
     context: &mut Context<'_, '_>,
     values: &mut FuncAccumulator,
 ) -> Result<(), FormulaError> {
-    let ast = data.ast;
-    let names = context.store.name_scope(context.sheet);
-    let range = range_from_ast(ast, names)
-        .or_else(|| super::lambda::parameter_reference(context.pass.results.call_frame(), ast));
-    let is_runtime_reference = matches!(
-        ast,
-        Ast::Func(
-            Func::Offset | Func::Indirect | Func::RangeOp | Func::TrimRef(_) | Func::AnchorArray,
-            ..
-        )
-    );
-    if range.is_none() && data.requires_reference && !is_runtime_reference {
-        return Err(FormulaError::Value);
+    let at = EvalAt::new(context.sheet, context.depth + 1);
+    let evaluated = context.store.eval_argument(argument, at, context.pass);
+    match (form, evaluated) {
+        (_, Argument::Reference(reference)) => push_reference(&reference, options, context, values),
+        (Form::Array, Argument::Array(matrix)) => {
+            values.reserve(matrix.values.len())?;
+            for value in &matrix.values {
+                values.push_range(options.kept(value.clone()))?;
+            }
+            values.finish_arg_with_missing(matrix.rows, matrix.columns, false)
+        }
+        (Form::Array, Argument::Value(value)) if !matches!(value, Value::Error(_)) => {
+            values.push_range(value)?;
+            values.finish_arg_with_missing(1, 1, false)
+        }
+        (Form::Array | Form::Reference, other) => other.into_reference().map(|_| ()),
     }
-    if range.is_none() && !super::super::array::ast_produces_array(ast, context.pass.shapes(names))
-    {
-        return Err(FormulaError::Value);
+}
+
+/// The areas of a reference as one argument. Ignored cells become blanks,
+/// which every selectable function skips, and are not evaluated.
+fn push_reference(
+    reference: &Reference,
+    options: &Options,
+    context: &mut Context<'_, '_>,
+    values: &mut FuncAccumulator,
+) -> Result<(), FormulaError> {
+    let store = context.store;
+    let mut count = 0;
+    for &area in reference.areas() {
+        let view = RangeView::new(store, area, context.depth + 1)?;
+        let (rows, columns) = view.shape();
+        values.reserve(rows * columns)?;
+        count += rows * columns;
+
+        let data = view.data;
+        let mut hidden = options.skipped.hidden_rows(data);
+        for (row, sheet_row) in (0..rows).zip(area.row_start..) {
+            let is_hidden = hidden.skips(sheet_row);
+            for (column, sheet_column) in (0..columns).zip(area.col_start..) {
+                let is_skipped = is_hidden
+                    || options.skipped.skips_cell(
+                        data,
+                        sheet_row,
+                        sheet_column,
+                        &store.formula_slots,
+                    );
+                values.push_range(if is_skipped {
+                    Value::Blank
+                } else {
+                    options.kept(view.cell(row, column, context.pass))
+                })?;
+            }
+        }
     }
-    let matrix = context.matrix(ast)?;
-    let source = range.and_then(|area| Some((area, context.store.sheets.get(area.sheet.index())?)));
-    values.reserve(matrix.values.len())?;
-    let mut hidden = source.map(|(_, sheet)| options.skipped.hidden_rows(sheet));
-    for (index, value) in matrix.values.iter().enumerate() {
-        let is_skipped = source.is_some_and(|(range, sheet)| {
-            let row = range.row_start + index.div_euclid(matrix.columns) as u32;
-            let column = range.col_start + (index % matrix.columns) as u32;
-            hidden.as_mut().is_some_and(|rows| rows.skips(row))
-                || options
-                    .skipped
-                    .skips_cell(sheet, row, column, &context.store.formula_slots)
-        });
-        let is_ignored_error = options.ignores_errors && matches!(value, Value::Error(_));
-        values.push_range(if is_skipped || is_ignored_error {
-            Value::Blank
-        } else {
-            value.clone()
-        })?;
-    }
-    values.finish_arg_with_missing(matrix.rows, matrix.columns, false)
+    values.finish_arg_with_missing(count, 1, false)
 }

@@ -323,7 +323,7 @@ fn array_at_value_arg(func: Func, arguments: &[Ast], first: usize, shapes: Shape
 /// The argument that gives the scalar path `value`. Blank and errors have no
 /// literal of their own: a one-cell array holds them, and the scalar path
 /// reads its one value.
-fn literal(value: &Value) -> Ast {
+pub(super) fn literal(value: &Value) -> Ast {
     match value {
         Value::Number(number) => Ast::Num(*number),
         Value::Text(text) => Ast::Str(Rc::clone(text)),

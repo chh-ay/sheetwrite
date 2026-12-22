@@ -3,6 +3,7 @@
 #[cfg(feature = "analysis")]
 pub(crate) mod analysis;
 mod areas;
+mod argument;
 mod array;
 mod branches;
 mod calc_reason;

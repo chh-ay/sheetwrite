@@ -187,7 +187,7 @@ const fn sheet_ref(handle: SheetHandle) -> SheetRef {
 
 /// A reference this evaluation computed. It names the cells it was computed
 /// for, so it is `$`-fixed and a reference shift does not move it again.
-const fn range_ast(range: CellRange) -> Ast {
+pub(super) const fn range_ast(range: CellRange) -> Ast {
     Ast::AbsRange(
         sheet_ref(range.sheet),
         range.row_start,

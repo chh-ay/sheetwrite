@@ -609,7 +609,7 @@ impl Aggregator {
                 rows: column_values.len(),
                 columns: 1,
                 values: column_values,
-                reference: None,
+                source: None,
             }
         };
         context.charge(rows.len() + if self.arity == 2 { total_rows.len() } else { 0 })?;

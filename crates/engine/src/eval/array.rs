@@ -5,16 +5,18 @@
 //! evaluation.
 
 use std::cmp::Ordering;
+use std::ops::Range;
 
 use rustc_hash::FxHashMap;
 use std::rc::Rc;
 
 use crate::calc::{Ast, Func};
+use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::sheet_handle::SheetHandle;
 #[cfg(feature = "analysis")]
 use crate::store::names::NameScope;
 use crate::store::CellStore;
-use crate::types::{FormulaError, FormulaResult, Value};
+use crate::types::{CellRange, FormulaError, FormulaResult, Value};
 
 use super::calc_reason::CalcReason;
 use super::index::index_selects_whole_axis;
@@ -1270,6 +1272,73 @@ impl CellStore {
         }
 
         let source = self.eval_array_matrix_arg(&arguments[0], sheet, pass, depth + 1)?;
+        let (rows, columns) = self.trimmed_axes(arguments, &source, sheet, pass, depth)?;
+        let mut values = Vec::new();
+
+        values.try_reserve_exact((rows.end - rows.start) * (columns.end - columns.start))?;
+
+        for row in rows.clone() {
+            for column in columns.clone() {
+                values.push(source.get(row, column).cloned().unwrap_or(Value::Blank));
+            }
+        }
+
+        Ok(EvalMatrix::new(
+            rows.end - rows.start,
+            columns.end - columns.start,
+            values,
+        ))
+    }
+
+    /// The part of `source` that TRIMRANGE keeps, which stays a reference as
+    /// in Excel.
+    #[inline(never)]
+    fn eval_trimmed_reference(
+        &self,
+        arguments: &[Ast],
+        source: CellRange,
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> FormulaResult<CellRange> {
+        if !(1..=3).contains(&arguments.len()) {
+            return Err(FormulaError::Value);
+        }
+        let cells = self.eval_range_matrix(source, pass, at.depth + 1)?;
+        let (rows, columns) = self.trimmed_axes(arguments, &cells, at.sheet, pass, at.depth)?;
+        Ok(CellRange::new(
+            source.sheet,
+            source.row_start + u32_from_usize(rows.start),
+            source.col_start + u32_from_usize(columns.start),
+            source.row_start + u32_from_usize(rows.end) - 1,
+            source.col_start + u32_from_usize(columns.end) - 1,
+        ))
+    }
+
+    /// [`Self::eval_trimmed_reference`], once the array family is resident.
+    pub(super) fn trim_reference(
+        &self,
+        arguments: &[Ast],
+        source: CellRange,
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> FormulaResult<CellRange> {
+        #[cfg(feature = "analysis")]
+        if !crate::families::is_resident(crate::families::Module::Array) {
+            return Err(FormulaError::Loading);
+        }
+        self.eval_trimmed_reference(arguments, source, at, pass)
+    }
+
+    /// The rows and columns of `source` that TRIMRANGE keeps, by its trim
+    /// arguments.
+    fn trimmed_axes(
+        &self,
+        arguments: &[Ast],
+        source: &EvalMatrix,
+        sheet: SheetHandle,
+        pass: &mut EvalPass<'_>,
+        depth: usize,
+    ) -> FormulaResult<(Range<usize>, Range<usize>)> {
         let trim_rows = self.trim_mode(optional_ast(arguments, 1), sheet, pass, depth)?;
         let trim_cols = self.trim_mode(optional_ast(arguments, 2), sheet, pass, depth)?;
         let filled = |row: usize, column: usize| {
@@ -1287,22 +1356,9 @@ impl CellStore {
         let (Some(&first_col), Some(&last_col)) = (filled_cols.first(), filled_cols.last()) else {
             return Err(FormulaError::Ref);
         };
-        let rows = trimmed_span(source.rows, first_row, last_row, trim_rows);
-        let columns = trimmed_span(source.columns, first_col, last_col, trim_cols);
-        let mut values = Vec::new();
-
-        values.try_reserve_exact((rows.end - rows.start) * (columns.end - columns.start))?;
-
-        for row in rows.clone() {
-            for column in columns.clone() {
-                values.push(source.get(row, column).cloned().unwrap_or(Value::Blank));
-            }
-        }
-
-        Ok(EvalMatrix::new(
-            rows.end - rows.start,
-            columns.end - columns.start,
-            values,
+        Ok((
+            trimmed_span(source.rows, first_row, last_row, trim_rows),
+            trimmed_span(source.columns, first_col, last_col, trim_cols),
         ))
     }
 
@@ -1421,6 +1477,50 @@ impl CellStore {
             output_cols,
             values,
         )))
+    }
+
+    /// The part of `source` that TAKE keeps, or DROP with `drop`, which stays
+    /// a reference as in Excel.
+    pub(super) fn cut_reference(
+        &self,
+        arguments: &[Ast],
+        source: CellRange,
+        drop: bool,
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> FormulaResult<CellRange> {
+        if !(2..=3).contains(&arguments.len()) {
+            return Err(FormulaError::Value);
+        }
+        let mut kept = |index: usize, start: u32, end: u32| -> FormulaResult<(u32, u32)> {
+            let size = usize_from_u32(end - start) + 1;
+            let Some(count_arg) = optional_ast(arguments, index) else {
+                return Ok((start, end));
+            };
+            let requested = i64::from(integer_arg(&self.scalar_array_arg(
+                count_arg,
+                at.sheet,
+                pass,
+                at.depth + 1,
+            ))?);
+            // DROP of no rows keeps the range whole (verified in Excel
+            // 16.0.20625); TAKE of none is #CALC!.
+            if drop && requested == 0 {
+                return Ok((start, end));
+            }
+            let length = transformed_axis_bound(size, requested, drop)?;
+            let first = start + u32_from_usize(transformed_axis_start(size, requested, drop));
+            Ok((first, first + u32_from_usize(length) - 1))
+        };
+        let (row_start, row_end) = kept(1, source.row_start, source.row_end)?;
+        let (col_start, col_end) = kept(2, source.col_start, source.col_end)?;
+        Ok(CellRange::new(
+            source.sheet,
+            row_start,
+            col_start,
+            row_end,
+            col_end,
+        ))
     }
 
     #[inline(never)]
@@ -1578,7 +1678,7 @@ const fn trimmed_span(
     first_filled: usize,
     last_filled: usize,
     mode: u8,
-) -> std::ops::Range<usize> {
+) -> Range<usize> {
     let start = if mode & TRIM_LEADING != 0 {
         first_filled
     } else {
