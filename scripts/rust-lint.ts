@@ -81,7 +81,7 @@ async function check_workspace_lints(): Promise<void> {
   if (own.length > 0) {
     throw new Error(
       `${own.join(", ")} must take the root Cargo.toml's lint set: ` +
-      "`[lints]` with `workspace = true` and no `[lints.*]` table.",
+        "`[lints]` with `workspace = true` and no `[lints.*]` table.",
     );
   }
 }
@@ -241,7 +241,7 @@ async function run_supply_checks(): Promise<void> {
     await runInherited(command, { cwd: root }).catch((error: unknown) => {
       throw new Error(
         `${error instanceof Error ? error.message : String(error)}; ` +
-        "install the reviewed tools with `bun scripts/install-tools.ts rust-checks`.",
+          "install the reviewed tools with `bun scripts/install-tools.ts rust-checks`.",
       );
     });
   }
@@ -421,7 +421,7 @@ async function check_shape(update: boolean): Promise<void> {
     // grows it is still open; `--update` records the lower ceiling later.
     process.stderr.write(
       `${relative(root, shape_exceptions_path)} allows more than the code needs; ` +
-      `\`--update\` lowers it:\n  ${stale.join("\n  ")}\n`,
+        `\`--update\` lowers it:\n  ${stale.join("\n  ")}\n`,
     );
     return;
   }
@@ -490,7 +490,7 @@ async function main(): Promise<void> {
     }
     throw new Error(
       `Rust lint counts above ${relative(root, baseline_path)}:\n${list(raised)}\n` +
-      "Fix the new warnings shown above.",
+        "Fix the new warnings shown above.",
     );
   }
   if (lowered.length > 0) {
@@ -499,7 +499,7 @@ async function main(): Promise<void> {
     // lower counts.
     process.stderr.write(
       `${relative(root, baseline_path)} allows more than the code has; ` +
-      `\`--update\` lowers it:\n${list(lowered)}\n`,
+        `\`--update\` lowers it:\n${list(lowered)}\n`,
     );
   }
 }

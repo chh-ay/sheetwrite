@@ -1,7 +1,6 @@
 //! The layout: tag, version, size, then each part the block holds. A list with
 //! one entry per cell is written in runs, so blank stretches cost 4 bytes.
 
-use sheetwrite_base::cell_kind::KIND_EMPTY;
 use sheetwrite_base::number_conversion::{div_floor, u32_from_usize, usize_from_u32};
 
 use super::texts::Texts;
@@ -18,7 +17,6 @@ const PARTS_BOTH: u8 = 3;
 /// The lowest bit of a run's header; without it, the run is all zeros.
 const RUN_HAS_ENTRIES: u32 = 1;
 const RUN_HEADER_BYTES: usize = 4;
-const CHECKED_TOGETHER: usize = 64;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ReadError {
@@ -381,27 +379,12 @@ fn read_content(
         content.formulas.push(formula);
     }
 
-    let mut chunks = content
-        .kinds
-        .chunks(CHECKED_TOGETHER)
-        .zip(content.payloads.chunks(CHECKED_TOGETHER));
-    if chunks.all(|(kinds, payloads)| are_valid_cells(content, kinds, payloads)) {
+    let mut cells = content.kinds.iter().zip(&content.payloads);
+    if cells.all(|(&kind, &payload)| content.is_valid(Stored { kind, payload })) {
         Ok(())
     } else {
         Err(ReadError::Damaged)
     }
-}
-
-/// Most cells of most blocks are blank, so those are checked together.
-fn are_valid_cells(content: &Content, kinds: &[u8], payloads: &[u64]) -> bool {
-    let bits = payloads.iter().fold(0, |bits, payload| bits | payload);
-    let is_blank = bits == 0 && kinds.iter().all(|&kind| kind == KIND_EMPTY);
-
-    is_blank
-        || kinds
-            .iter()
-            .zip(payloads)
-            .all(|(&kind, &payload)| content.is_valid(Stored { kind, payload }))
 }
 
 #[cfg(test)]
