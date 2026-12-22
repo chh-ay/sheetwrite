@@ -8,6 +8,7 @@ import type * as Stores from "../../packages/core/src/store.js";
 import type * as Registry from "../../packages/core/src/store/engine-registry.js";
 import { ERROR_SENTINELS } from "../../packages/core/src/store/wire-tags.js";
 import type {
+  ApplyTransactionResult,
   CellErrorCode,
   CellScalar,
   CellValue,
@@ -101,6 +102,8 @@ export class CoreDriver {
   readonly store: SheetwriteStore;
   private readonly controller: Controllers.DocumentController;
   private readonly rejected: string[] = [];
+  /** What this document tells the others: the operations of each edit, undo and redo. */
+  readonly sent: DocumentOp[][] = [];
   private sheets = 0;
   private columns_made = 0;
 
@@ -115,7 +118,7 @@ export class CoreDriver {
       epoch: () => 0,
       materializeVirtualColumns: (patches) => patches,
       onMutationRejected: (issues) => this.rejected.push(issues[0]?.kind ?? "rejected"),
-      onHistoryApplied: () => {},
+      onHistoryApplied: (patches) => this.sent.push([...patches]),
     });
   }
 
@@ -138,12 +141,32 @@ export class CoreDriver {
       return possible ? (this.rejected[0] ?? "applied") : "nothing to do";
     }
 
+    return this.answer(step, (patches) => this.controller.commit(patches, "api"));
+  }
+
+  /** Applies a step as another person's edit, which this document's undo must leave alone. */
+  applyRemote(step: Step): string | undefined {
+    this.rejected.length = 0;
+    return this.answer(step, (patches) => this.controller.applyRemoteOperations(patches));
+  }
+
+  /** Takes over what another copy of the document sent. */
+  receive(operations: readonly DocumentOp[]): string {
+    return this.controller.applyRemoteOperations(operations).status;
+  }
+
+  private answer(
+    step: Step,
+    commit: (patches: DocumentOp[]) => ApplyTransactionResult,
+  ): string | undefined {
+    if (!this.has_sheets(step)) return "refused: no such sheet";
     const patches = this.operations(step);
-    if (patches === undefined) return undefined;
-    if (typeof patches === "string") return patches;
+    if (patches === undefined || typeof patches === "string") return patches;
     if (patches.length === 0) return "nothing to do";
-    const result = this.controller.commit(patches, "api");
-    return result.status === "applied" ? "applied" : `${result.status} ${this.rejected[0] ?? ""}`;
+    const result = commit(patches);
+    if (result.status !== "applied") return `${result.status} ${this.rejected[0] ?? ""}`;
+    this.sent.push([...result.transaction.patches]);
+    return "applied";
   }
 
   observe(store = this.store): CoreState {
@@ -188,6 +211,14 @@ export class CoreDriver {
   free(): void {
     this.controller.destroy();
     this.store.dispose();
+  }
+
+  /** Whether the sheets a step names are there; a case can go on after an undo took one away. */
+  private has_sheets(step: Step): boolean {
+    if (!("sheet" in step)) return true;
+    const ids = new Set(this.store.exportSnapshot().sheets.map(({ id }) => id));
+    const named = "toSheet" in step ? [step.sheet, step.toSheet] : [step.sheet];
+    return named.every((sheet) => ids.has(sheet_id(sheet)));
   }
 
   private operations(step: Step): DocumentOp[] | string | undefined {
@@ -278,9 +309,6 @@ export class CoreDriver {
   }
 
   private sort({ sheet, rect, keys }: Extract<Step, { op: "sort" }>): DocumentOp[] | string {
-    const { sheets } = this.store.exportSnapshot();
-    if (!sheets.some(({ id }) => id === sheet_id(sheet))) return "refused: no such sheet";
-
     const plan = this.core
       .storeEngine(this.store)
       ?.sortRangePlan(range_of(sheet, rect), keys, false);

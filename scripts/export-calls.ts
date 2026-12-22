@@ -172,7 +172,8 @@ function list<Item>(random: Random, make: () => Item): Item[] {
 
 /** Bytes a store wrote itself: whole, cut anywhere, or with one byte changed. */
 function saved_bytes(random: Random, store: Store): Uint8Array {
-  const bytes = (store.exportMemoryState?.() as Uint8Array).slice();
+  const written = store.exportMemoryState?.() as Uint8Array | undefined;
+  const bytes = Uint8Array.from(written ?? []);
   if (random.chance(0.4)) return bytes;
   if (random.chance(0.6)) return bytes.slice(0, random.between(0, bytes.length - 1));
   const at = random.between(0, bytes.length - 1);
