@@ -1235,7 +1235,10 @@ export class DocumentController {
     ];
   }
 
-  /** The move back, then the cells it cannot restore: those the block landed on. */
+  /**
+   * The move back, then the cells it cannot restore: those the block landed on. The store says
+   * which notes, links, merges and rules come back.
+   */
   private inverse_move_cells(patch: MoveCellsOperation, cells: HistoryCells): InversePart[] {
     const from = normalizedRange(patch.range);
     const to = movedBlock(patch);

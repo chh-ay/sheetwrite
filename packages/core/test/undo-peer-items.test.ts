@@ -95,43 +95,73 @@ const add_rows = (at: number, count: number): DocumentOp => ({
   count,
 });
 
-const items: [
+type Item = [
   string,
-  (row: number) => DocumentOp,
-  (row: number) => DocumentOp,
-  (document: Document) => unknown,
-][] = [
+  mine: (row: number) => DocumentOp,
+  theirs: (row: number) => DocumentOp,
+  read: (document: Document) => unknown,
+];
+
+/** The engine holds these, and carries them past a peer's edit. */
+const objects: Item[] = [
   ["a note", (row) => note(row, "mine"), (row) => note(row, "theirs"), (it) => it.notes()],
-  ["a row height", (row) => height(row, 40), (row) => height(row, 60), (it) => it.heights()],
   ["a merge", (row) => merge(row, row), (row) => merge(row, row + 1), (it) => it.merges()],
+];
+
+const settings: Item[] = [
+  ["a row height", (row) => height(row, 40), (row) => height(row, 60), (it) => it.heights()],
   ["a name", total, total, (it) => it.total()],
 ];
 
 // `mine` lies on row 6 (index 5), which I delete. Undo brings row 6 back.
-describe.each(items)("undo of a deleted row with %s", (_name, mine, theirs, read) => {
-  test("brings it back when no peer changed anything", () => {
-    const document = open_document();
-    document.commit(mine(5));
-    const before = read(document);
-    document.commit(remove_rows(5));
+describe.each([...objects, ...settings])(
+  "undo of a deleted row with %s",
+  (_name, mine, _, read) => {
+    test("brings it back when no peer changed anything", () => {
+      const document = open_document();
+      document.commit(mine(5));
+      const before = read(document);
+      document.commit(remove_rows(5));
 
-    document.undo();
-    expect(read(document)).toEqual(before);
-    document.close();
-  });
+      document.undo();
+      expect(read(document)).toEqual(before);
+      document.close();
+    });
 
-  test("brings it back after a peer added rows further down", () => {
-    const document = open_document();
-    document.commit(mine(5));
-    const before = read(document);
-    document.commit(remove_rows(5));
-    document.peer(add_rows(8, 2));
+    test("brings it back after a peer added rows further down", () => {
+      const document = open_document();
+      document.commit(mine(5));
+      const before = read(document);
+      document.commit(remove_rows(5));
+      document.peer(add_rows(8, 2));
 
-    document.undo();
-    expect(read(document)).toEqual(before);
-    document.close();
-  });
+      document.undo();
+      expect(read(document)).toEqual(before);
+      document.close();
+    });
+  },
+);
 
+test.each(objects)("undo brings back %s in its row after a peer added rows above", (...item) => {
+  const [, mine, theirs, read] = item;
+  const document = open_document();
+  document.commit(theirs(5));
+  document.commit(mine(7));
+  const both = read(document);
+  document.close();
+
+  const edited = open_document();
+  edited.commit(mine(5));
+  edited.commit(remove_rows(5));
+  edited.peer(add_rows(0, 2));
+  edited.peer(theirs(5));
+
+  edited.undo();
+  expect(read(edited)).toEqual(both);
+  edited.close();
+});
+
+describe.each(settings)("undo of a deleted row with %s", (_name, mine, theirs, read) => {
   test("leaves it out after a peer added rows above, and keeps the peer's", () => {
     const document = open_document();
     document.commit(mine(5));

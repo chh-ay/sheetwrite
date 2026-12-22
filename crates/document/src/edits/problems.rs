@@ -7,7 +7,7 @@ use crate::edits::closed_cells::{ClosedBy, ClosedCells};
 use crate::edits::target::Target;
 use crate::edits::workbook::{CalculatedCells, EditedSheet, LockState, NoRoom};
 use crate::formula::FormulaReferences;
-use crate::object::ObjectType;
+use crate::object_type::ObjectType;
 use crate::problem::{Problem, ProblemCode, ProblemObject};
 use crate::protected_range::ProtectedRange;
 

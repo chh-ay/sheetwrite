@@ -287,11 +287,13 @@ const FEATURE_CHECKS: Readonly<Record<string, (context: FeatureContext) => boole
         sheet: "oracle",
         hyperlink: {
           id: "feature-link",
-          range: {
-            sheet: "oracle",
-            start: { row: 139, col: 0 },
-            end: { row: 139, col: 0 },
-          },
+          ranges: [
+            {
+              sheet: "oracle",
+              start: { row: 139, col: 0 },
+              end: { row: 139, col: 0 },
+            },
+          ],
           target: { kind: "external", url: "https://example.com/" },
         },
       },

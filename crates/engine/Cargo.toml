@@ -11,6 +11,7 @@ name = "sheetwrite_engine"
 
 [dependencies]
 sheetwrite-base = { path = "../base" }
+sheetwrite-document = { path = "../document" }
 # Reads and writes the bytes of CSV and TSV files for `files/csv`.
 sheetwrite-delimited = { path = "../delimited" }
 # `FxHashMap` and `FxHashSet` wherever a hash map is justified.

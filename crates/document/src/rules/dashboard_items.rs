@@ -2,16 +2,15 @@ use super::other_than_changed;
 use crate::dashboard_item::DashboardItem;
 use crate::object::change::{ObjectChanges, ObjectKey};
 use crate::object::refusal::ObjectRefusal;
-use crate::object::{DocumentObject, ObjectType};
+use crate::object::DocumentObject;
+use crate::object_type::ObjectType;
 use crate::objects::Objects;
+use crate::on_demand_object::OnDemandObject;
 
 const COUNT_ON_SHEET_MAX: usize = 64;
 
 pub(super) fn check(objects: &Objects, previous: &ObjectChanges) -> Result<(), ObjectRefusal> {
-    for scope in previous
-        .keys_by_scope(ObjectType::DashboardItem)
-        .into_keys()
-    {
+    for scope in previous.scopes(ObjectType::DashboardItem) {
         let items: Vec<_> = objects
             .iter(scope, ObjectType::DashboardItem)
             .filter_map(as_item)
@@ -45,8 +44,8 @@ pub(super) fn check(objects: &Objects, previous: &ObjectChanges) -> Result<(), O
     Ok(())
 }
 
-const fn as_item(object: &DocumentObject) -> Option<&DashboardItem> {
-    let DocumentObject::DashboardItem(item) = object else {
+fn as_item(object: &DocumentObject) -> Option<&DashboardItem> {
+    let Some(OnDemandObject::DashboardItem(item)) = object.on_demand() else {
         return None;
     };
 

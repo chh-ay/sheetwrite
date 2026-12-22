@@ -1,3 +1,4 @@
+import { lineEditNumbers } from "./a1.js";
 import {
   type AxisChange,
   type AxisResize,
@@ -14,6 +15,7 @@ import {
   type LineOperation,
 } from "./axis-resize.js";
 import {
+  formulaEdit,
   addChange,
   type FormulaChange,
   linesChange,
@@ -35,6 +37,7 @@ import {
 import { decodeRestoreBlock } from "./restore-block.js";
 import { rowOrderAfter } from "./row-order.js";
 import type { MoveCellsOperation } from "./store/move-cells.js";
+import { objectOperationAfterEdit } from "./store/object-changes.js";
 import { normalizedRange, rangesIntersect } from "./store/ranges.js";
 import type { TransactionPreparation } from "./transaction-preparation.js";
 import type { CellAddress, Range, SheetId } from "./types/coordinates.js";
@@ -828,12 +831,15 @@ export function materializeHistoryAction(
   return patches;
 }
 
+/** Whether an operation changes on which row or column cells lie. */
+function moves_cells_on_sheet(operation: DocumentOp): boolean {
+  return isAxisEdit(operation) || operation.op === "moveCells" || operation.op === "permuteRows";
+}
+
 /** Whether an operation changes on which row, column or sheet cells lie. */
 function moves_cells(operation: DocumentOp): boolean {
   return (
-    isAxisEdit(operation) ||
-    operation.op === "moveCells" ||
-    operation.op === "permuteRows" ||
+    moves_cells_on_sheet(operation) ||
     operation.op === "addSheet" ||
     operation.op === "removeSheet" ||
     operation.op === "renameSheet"
@@ -1008,6 +1014,18 @@ function rebase_patches(
       case "setPivot":
         out.push({ ...patch, pivot: map_pivot(patch.pivot, patch.sheet) });
         break;
+
+      case "setNote":
+      case "addMerge":
+      case "removeMerge":
+      case "setHyperlink":
+      case "setProtectedRange": {
+        const axis = edit.axis === "row" ? "row" : "column";
+        const numbers = Uint32Array.from(lineEditNumbers(axis, formulaEdit(edit)));
+        const moved = objectOperationAfterEdit(patch, edit.sheet, numbers);
+        if (moved) out.push(moved);
+        break;
+      }
 
       default: {
         const kept = withoutMovedItems(patch, edit);

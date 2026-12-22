@@ -3,7 +3,7 @@ use crate::formula::{Formula, FormulaChange};
 use crate::ids::{ObjectId, ObjectScope};
 use crate::moved_cells::{AfterMove, FollowsCells, MovedCells, WithoutMissingSheets};
 use crate::record::record;
-use crate::short_text::ShortText;
+use crate::short_text::KeptText;
 use crate::tabs::Tabs;
 
 record! {
@@ -12,8 +12,8 @@ record! {
     ProtectedRange {
         id: ObjectId = "id",
         areas: Areas = "areas",
-        label: Option<ShortText> = "label",
-        permission: Option<ShortText> = "permission",
+        label: Option<KeptText> = "label",
+        permission: Option<KeptText> = "permission",
         /// Closes only the cells for which it is true. It is written for the first
         /// cell of the first area, and says which rows or columns are done.
         locked_when: Option<Formula> = "lockedWhen",

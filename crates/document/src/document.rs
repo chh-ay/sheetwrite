@@ -1,21 +1,26 @@
 mod moved_formulas;
 mod moved_rules;
+mod on_demand_move;
 mod tables;
 
 pub use tables::RenamedColumn;
 pub use tables::RowsToRemove;
 pub use tables::TypedHeaders;
 
-use moved_formulas::{pieces_after_move, with_new_formulas};
+use moved_formulas::with_new_formulas;
+use on_demand_move::follow_family;
 
 use crate::formula::{Formula, FormulaReferences};
 use crate::ids::ObjectScope;
 use crate::ids::SheetId;
 use crate::images::{Image, ImageId, ImageRefusal, Images};
-use crate::moved_cells::{MoveRefusal, MovedCells, WithoutMissingSheets};
+use crate::moved_cells::{AfterMove, LineEdit, MoveRefusal, MovedCells, WithoutMissingSheets};
 use crate::object::change::{ObjectChanges, ObjectKey};
 use crate::object::refusal::ObjectRefusal;
+use crate::object::shared::SharedObject;
+use crate::object::shifted::Shifted;
 use crate::object::DocumentObject;
+use crate::object_type::ObjectType;
 use crate::objects::Objects;
 use crate::rules;
 use crate::sheet_settings::{SettingsChange, SheetSettings};
@@ -59,17 +64,46 @@ pub enum DocumentRefusal {
 /// What moving cells did to the document.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MovedDocument {
-    /// The changed objects as they were before.
+    /// The changed objects as they were before, without the shifted ones.
     pub previous_objects: ObjectChanges,
+    pub shifted_objects: Option<ShiftedObjects>,
     /// What an undo has to change after it has moved the cells back.
     pub not_restored_by_moving_back: DocumentChanges,
 }
 
-/// As in [`MovedDocument`].
-struct MovedObjects {
-    previous: ObjectChanges,
-    not_restored_by_moving_back: ObjectChanges,
+/// The objects that inserted or removed lines moved in place. The edit back
+/// restores each of them, so there is no record of them one by one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ShiftedObjects {
+    edit: LineEdit,
+    pub(crate) lists: Vec<(ObjectScope, ObjectType)>,
 }
+
+/// What moving cells did to the objects.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct MovedObjects {
+    /// The changed objects as they were before, without the shifted ones.
+    pub previous: ObjectChanges,
+    pub shifted: Option<ShiftedObjects>,
+    /// What an undo has to change after it has moved the cells back.
+    pub not_restored_by_moving_back: ObjectChanges,
+    /// The same objects as moving the cells back leaves them.
+    pub after_moving_back: ObjectChanges,
+}
+
+impl MovedObjects {
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        let has_shifted = self
+            .shifted
+            .as_ref()
+            .is_some_and(|all| !all.lists.is_empty());
+        self.previous.is_empty() && self.not_restored_by_moving_back.is_empty() && !has_shifted
+    }
+}
+
+/// The tabs change before the objects, as in [`DocumentChanges`].
+pub type TabAndObjectChanges = (Vec<TabChange>, ObjectChanges);
 
 impl From<ObjectChanges> for DocumentChanges {
     fn from(objects: ObjectChanges) -> Self {
@@ -77,6 +111,12 @@ impl From<ObjectChanges> for DocumentChanges {
             objects,
             ..Self::default()
         }
+    }
+}
+
+impl From<ObjectRefusal> for DocumentRefusal {
+    fn from(refusal: ObjectRefusal) -> Self {
+        Self::Object(refusal)
     }
 }
 
@@ -146,47 +186,62 @@ impl Document {
     /// Makes all the changes, or none of them if the workbook would break a
     /// rule. A removed sheet takes its settings and objects along. Returns the
     /// changes that undo all of this.
+    ///
+    /// Changes that belong together should come in one set: each call compares
+    /// them with every merge and note of their sheet.
     pub fn change(&mut self, changes: DocumentChanges) -> Result<DocumentChanges, DocumentRefusal> {
-        let tabs = self
-            .tabs
-            .change(changes.tabs)
-            .map_err(DocumentRefusal::Tab)?;
-        let removed_sheets = self.removed_by(&tabs);
+        let (tabs, objects) = self.change_tabs_and_objects(changes.tabs, changes.objects)?;
 
         let mut settings_undo = Vec::new();
-        for sheet_id in &removed_sheets {
-            if let Ok(place) = self.place_of_settings(sheet_id) {
+        for sheet_id in self.removed_by(&tabs) {
+            if let Ok(place) = self.place_of_settings(&sheet_id) {
                 let (_, settings) = self.settings.remove(place);
                 let restoring = settings.into_changes();
                 settings_undo.extend(restoring.map(|change| (sheet_id.clone(), change)));
             }
         }
 
-        let outcome = self
-            .change_settings(changes.settings, &mut settings_undo)
-            .and_then(|()| self.change_objects(changes.objects, !removed_sheets.is_empty()));
-
+        let outcome = self.change_settings(changes.settings, &mut settings_undo);
         settings_undo.reverse();
-        match outcome {
-            Ok(objects) => {
-                // The undo removes an added sheet, and its settings with it.
-                settings_undo.retain(|(sheet_id, _)| !removes(&tabs, sheet_id));
-                Ok(DocumentChanges {
-                    tabs,
-                    settings: settings_undo,
-                    objects,
-                })
-            }
-            Err(refusal) => {
-                let taken_back = self.tabs.change(tabs);
-                debug_assert!(taken_back.is_ok(), "the undo of a change that was made");
-                for (sheet_id, change) in settings_undo {
-                    self.change_settings_of(&sheet_id, change);
-                }
+        if let Err(refusal) = outcome {
+            self.objects.apply(objects);
+            self.restore_tabs(tabs);
+            self.restore_settings(settings_undo);
+            return Err(refusal);
+        }
 
+        // The undo removes an added sheet, and its settings with it.
+        settings_undo.retain(|(sheet_id, _)| !removes(&tabs, sheet_id));
+        Ok(DocumentChanges {
+            tabs,
+            settings: settings_undo,
+            objects,
+        })
+    }
+
+    /// [`Self::change`] for a host that still holds the settings of sheets
+    /// itself. Their code is much of the WebAssembly module, so only callers that
+    /// need it should reach it.
+    pub fn change_tabs_and_objects(
+        &mut self,
+        tabs: Vec<TabChange>,
+        objects: ObjectChanges,
+    ) -> Result<TabAndObjectChanges, DocumentRefusal> {
+        let tabs_undo = self.tabs.change(tabs).map_err(DocumentRefusal::Tab)?;
+        let has_removed_sheets = !self.removed_by(&tabs_undo).is_empty();
+
+        match self.change_objects(objects, has_removed_sheets) {
+            Ok(objects_undo) => Ok((tabs_undo, objects_undo)),
+            Err(refusal) => {
+                self.restore_tabs(tabs_undo);
                 Err(refusal)
             }
         }
+    }
+
+    fn restore_tabs(&mut self, undo: Vec<TabChange>) {
+        let taken_back = self.tabs.change(undo);
+        debug_assert!(taken_back.is_ok(), "the undo of a change that was made");
     }
 
     fn removed_by(&self, undo: &[TabChange]) -> Vec<SheetId> {
@@ -219,6 +274,12 @@ impl Document {
         }
 
         Ok(())
+    }
+
+    fn restore_settings(&mut self, undo: Vec<(SheetId, SettingsChange)>) {
+        for (sheet_id, change) in undo {
+            self.change_settings_of(&sheet_id, change);
+        }
     }
 
     fn change_settings_of(
@@ -265,33 +326,62 @@ impl Document {
         changes: ObjectChanges,
         has_removed_sheets: bool,
     ) -> Result<ObjectChanges, DocumentRefusal> {
-        for (key, object) in changes.iter() {
-            if object.is_none() && self.objects.object(key).is_none() {
-                let refusal = ObjectRefusal::NotFound(key.clone());
-                return Err(DocumentRefusal::Object(refusal));
-            }
-
-            if object.is_some() {
-                self.check_sheet(&key.scope)?;
-            }
-        }
-
-        let mut all_changes = changes;
-        self.leave_out_missing_sheets(&mut all_changes)?;
+        let mut all_changes = self.on_existing_sheets(changes)?;
         if has_removed_sheets {
-            self.add_effects_of_removal(&mut all_changes);
+            all_changes = all_changes.joined_with(self.effects_of_removal());
         }
 
-        let mut previous = self.objects.apply(all_changes);
-        if let Err(refusal) = rules::check(&self.objects, &self.images, &previous) {
-            self.objects.apply(previous);
-            return Err(DocumentRefusal::Object(refusal));
-        }
-
-        previous
-            .0
-            .retain(|key, object| self.objects.object(key) != object.as_ref());
+        let mut previous = self.change_after_move(all_changes, ObjectChanges::default())?;
+        // One that wasn't there is new, so there is nothing to look up.
+        previous.retain(|key, object| object.is_none() || self.objects.shared(key) != object);
         Ok(previous)
+    }
+
+    /// Returns `moved` with the changed objects, all as they were before the
+    /// move. If the changes break a rule, the move is taken back as well.
+    fn change_after_move(
+        &mut self,
+        changes: ObjectChanges,
+        moved: ObjectChanges,
+    ) -> Result<ObjectChanges, ObjectRefusal> {
+        let replaced = self.objects.apply(changes);
+        let outcome = rules::check(&self.objects, &self.images, &replaced);
+        let previous = moved.joined_with(replaced);
+        if let Err(refusal) = outcome {
+            self.objects.apply(previous);
+            return Err(refusal);
+        }
+
+        Ok(previous)
+    }
+
+    /// The changes, with new objects that point only to sheets that exist. One
+    /// that has its own place on a missing sheet is refused.
+    fn on_existing_sheets(&self, changes: ObjectChanges) -> Result<ObjectChanges, DocumentRefusal> {
+        let missing = changes
+            .iter()
+            .find(|(key, object)| object.is_none() && self.objects.shared(key).is_none());
+        if let Some((key, _)) = missing {
+            return Err(ObjectRefusal::NotFound(key.clone()).into());
+        }
+
+        let mut existing = changes;
+        for (key, change) in existing.as_mut_slice() {
+            let Some(object) = change else {
+                continue;
+            };
+
+            self.check_sheet(&key.scope)?;
+            match object.without_missing_sheets(&self.tabs) {
+                WithoutMissingSheets::Same => {}
+                WithoutMissingSheets::Changed(changed) => *change = Some(changed.into()),
+                WithoutMissingSheets::OnMissingSheet { sheet_id, .. } => {
+                    return Err(DocumentRefusal::NoSuchSheet(sheet_id));
+                }
+            }
+        }
+
+        Ok(existing)
     }
 
     fn check_sheet(&self, scope: &ObjectScope) -> Result<(), DocumentRefusal> {
@@ -303,66 +393,227 @@ impl Document {
         }
     }
 
-    /// The new objects point only to sheets that exist. One that has its own
-    /// place on a missing sheet is refused.
-    fn leave_out_missing_sheets(&self, changes: &mut ObjectChanges) -> Result<(), DocumentRefusal> {
-        for object in changes.0.values_mut().flatten() {
-            match object.without_missing_sheets(&self.tabs) {
-                WithoutMissingSheets::Same => {}
-                WithoutMissingSheets::Changed(changed) => *object = changed,
-                WithoutMissingSheets::OnMissingSheet { sheet_id, .. } => {
-                    return Err(DocumentRefusal::NoSuchSheet(sheet_id));
-                }
-            }
-        }
-
-        Ok(())
-    }
-
     /// Objects on a removed sheet go with it, and others lose what they had
     /// there.
-    fn add_effects_of_removal(&self, changes: &mut ObjectChanges) {
+    fn effects_of_removal(&self) -> ObjectChanges {
+        let mut effects = ObjectChanges::default();
         for (scope, object) in self.objects.all() {
             let key = ObjectKey::of(object, scope);
-            if changes.0.contains_key(&key) {
-                continue;
-            }
-
             if self.check_sheet(scope).is_err() {
-                changes.0.insert(key, None);
+                effects.push(key, None);
                 continue;
             }
 
-            match object.without_missing_sheets(&self.tabs) {
-                WithoutMissingSheets::Same => {}
-                WithoutMissingSheets::Changed(changed) => {
-                    changes.0.insert(key, Some(changed));
-                }
-                WithoutMissingSheets::OnMissingSheet { left, .. } => {
-                    changes.0.insert(key, left);
-                }
-            }
+            let left = match object.without_missing_sheets(&self.tabs) {
+                WithoutMissingSheets::Same => continue,
+                WithoutMissingSheets::Changed(changed) => Some(changed),
+                WithoutMissingSheets::OnMissingSheet { left, .. } => left,
+            };
+            effects.push(key, left.map(SharedObject::from));
         }
+
+        effects
     }
 
-    /// Makes objects and settings follow their cells, or changes nothing if an
-    /// object can't. Objects that keep the rules also keep them when their cells
-    /// move. Only a limit on their number can be passed, by a cut to another
-    /// sheet.
+    /// Makes objects and settings follow their cells and then makes the changes,
+    /// or does nothing if either can't be done. Objects that keep the rules also
+    /// keep them when their cells move. Only a limit on their number can be
+    /// passed, by a cut to another sheet.
+    ///
+    /// The undo of a move is a move back with the objects of
+    /// [`MovedDocument::not_restored_by_moving_back`], and then its settings,
+    /// which can't be refused.
     pub fn move_cells(
         &mut self,
         moved: &MovedCells<'_>,
+        changes: ObjectChanges,
         formulas: &dyn FormulaReferences,
-    ) -> Result<MovedDocument, ObjectRefusal> {
-        let objects = self.move_objects(moved, formulas)?;
+    ) -> Result<MovedDocument, DocumentRefusal> {
+        let objects = self.move_objects(moved, changes, formulas)?;
         Ok(MovedDocument {
             previous_objects: objects.previous,
+            shifted_objects: objects.shifted,
             not_restored_by_moving_back: DocumentChanges {
                 tabs: Vec::new(),
                 settings: self.move_settings(moved),
                 objects: objects.not_restored_by_moving_back,
             },
         })
+    }
+
+    /// Takes [`Self::move_cells`] back, when the cells couldn't move after all.
+    pub fn take_back(&mut self, moved: &MovedCells<'_>, outcome: MovedDocument) {
+        self.take_back_objects(MovedObjects {
+            previous: outcome.previous_objects,
+            shifted: outcome.shifted_objects,
+            not_restored_by_moving_back: outcome.not_restored_by_moving_back.objects,
+            after_moving_back: ObjectChanges::default(),
+        });
+        self.move_settings(&moved.reversed());
+        self.restore_settings(outcome.not_restored_by_moving_back.settings);
+    }
+
+    /// [`Self::move_cells`] without the settings, as
+    /// [`Self::change_tabs_and_objects`].
+    pub fn move_objects(
+        &mut self,
+        moved: &MovedCells<'_>,
+        changes: ObjectChanges,
+        formulas: &dyn FormulaReferences,
+    ) -> Result<MovedObjects, DocumentRefusal> {
+        match moved.line_edit() {
+            Some(edit) if changes.is_empty() => Ok(self.move_with_lines(moved, edit, formulas)?),
+            _ => self.move_and_record(moved, changes, formulas),
+        }
+    }
+
+    /// [`Self::move_objects`] for a sheet with any number of objects: only those
+    /// that the edit back doesn't restore cost memory.
+    fn move_with_lines(
+        &mut self,
+        moved: &MovedCells<'_>,
+        edit: LineEdit,
+        formulas: &dyn FormulaReferences,
+    ) -> Result<MovedObjects, ObjectRefusal> {
+        let back = moved.reversed();
+        let mut changes = ObjectChanges::default();
+        let mut outcome = MovedObjects::default();
+        let mut some_follow_on_demand = false;
+
+        for (scope, object) in self.objects.all() {
+            if object.follows_on_demand() {
+                some_follow_on_demand = true;
+                continue;
+            }
+
+            if object.shifted(scope, &edit) != Shifted::NeedsRecord {
+                continue;
+            }
+
+            let after = object_after(object, scope, moved)?;
+            let returned = match &after {
+                Some(there) => object_after(there, scope, &back)?,
+                None => None,
+            };
+
+            let key = ObjectKey::of(object, scope);
+            if returned.as_ref() != Some(object) {
+                let restored = Some(object.clone());
+                outcome
+                    .not_restored_by_moving_back
+                    .push(key.clone(), restored);
+                outcome.after_moving_back.push(key.clone(), returned);
+            }
+
+            if after.as_ref() != Some(object) {
+                changes.push(key, after);
+            }
+        }
+
+        let mut on_demand = ObjectChanges::default();
+        if some_follow_on_demand {
+            on_demand = follow_family(self, moved, formulas, on_demand)?;
+        }
+
+        let lists = self.objects.shift(&edit);
+        outcome.shifted = Some(ShiftedObjects { edit, lists });
+        outcome.previous = self.objects.apply(changes);
+        if !some_follow_on_demand {
+            return Ok(outcome);
+        }
+
+        let previous = self.objects.apply(on_demand);
+        let left = rules::check_tables(&self.objects, &previous)
+            .and_then(|()| follow_family(self, &back, formulas, ObjectChanges::default()))
+            .map(|followed_back| self.left_by_moving_back(&previous, &followed_back));
+        outcome.previous = outcome.previous.joined_with(previous);
+
+        match left {
+            Ok([not_restored, returned]) => {
+                let restored = outcome.not_restored_by_moving_back;
+                outcome.not_restored_by_moving_back = restored.joined_with(not_restored);
+                outcome.after_moving_back = outcome.after_moving_back.joined_with(returned);
+                Ok(outcome)
+            }
+            // An edit that can't be undone isn't made.
+            Err(refusal) => {
+                self.take_back_objects(outcome);
+                Err(refusal)
+            }
+        }
+    }
+
+    fn move_and_record(
+        &mut self,
+        moved: &MovedCells<'_>,
+        changes: ObjectChanges,
+        formulas: &dyn FormulaReferences,
+    ) -> Result<MovedObjects, DocumentRefusal> {
+        let moved_objects = self.objects.apply(self.changes_of_move(moved, formulas)?);
+        let existing = match self.on_existing_sheets(changes) {
+            Ok(existing) => existing,
+            Err(refusal) => {
+                self.objects.apply(moved_objects);
+                return Err(refusal);
+            }
+        };
+
+        let previous = self.change_after_move(existing, moved_objects)?;
+        let checked = rules::check_tables(&self.objects, &previous);
+        let back = match checked.and_then(|()| self.changes_of_move(&moved.reversed(), formulas)) {
+            Ok(back) => back,
+            // An edit that can't be undone isn't made.
+            Err(refusal) => {
+                self.objects.apply(previous);
+                return Err(refusal.into());
+            }
+        };
+
+        let [not_restored_by_moving_back, after_moving_back] =
+            self.left_by_moving_back(&previous, &back);
+
+        Ok(MovedObjects {
+            previous,
+            shifted: None,
+            not_restored_by_moving_back,
+            after_moving_back,
+        })
+    }
+
+    /// What moving the cells back doesn't restore: the objects as they were, and as
+    /// moving back leaves them. It can also change an object that the move left as
+    /// it was.
+    fn left_by_moving_back(
+        &self,
+        previous: &ObjectChanges,
+        back: &ObjectChanges,
+    ) -> [ObjectChanges; 2] {
+        let mut not_restored = ObjectChanges::default();
+        let mut after_moving_back = ObjectChanges::default();
+        previous.side_by_side(back, |key, both| {
+            let [original, returned] = both.map(|change| match change {
+                Some(object) => object.as_ref(),
+                None => self.objects.shared(key),
+            });
+
+            if returned != original {
+                not_restored.push(key.clone(), original.cloned());
+                after_moving_back.push(key.clone(), returned.cloned());
+            }
+        });
+
+        [not_restored, after_moving_back]
+    }
+
+    /// Takes [`Self::move_objects`] back.
+    pub fn take_back_objects(&mut self, moved: MovedObjects) {
+        if let Some(ShiftedObjects { edit, .. }) = moved.shifted {
+            self.objects.shift(&edit.reversed());
+            // The edit back can also move an object that the edit left in place.
+            self.objects.apply(moved.not_restored_by_moving_back);
+        }
+
+        self.objects.apply(moved.previous);
     }
 
     fn move_settings(&mut self, moved: &MovedCells<'_>) -> Vec<(SheetId, SettingsChange)> {
@@ -384,42 +635,6 @@ impl Document {
             .collect()
     }
 
-    fn move_objects(
-        &mut self,
-        moved: &MovedCells<'_>,
-        formulas: &dyn FormulaReferences,
-    ) -> Result<MovedObjects, ObjectRefusal> {
-        let changes = self.changes_of_move(moved, formulas)?;
-        let previous = self.objects.apply(changes);
-
-        let checked = rules::tables::check(&self.objects, &previous);
-        let back = match checked.and_then(|()| self.changes_of_move(&moved.reversed(), formulas)) {
-            Ok(back) => back,
-            // An edit that can't be undone isn't made.
-            Err(refusal) => {
-                self.objects.apply(previous);
-                return Err(refusal);
-            }
-        };
-
-        // Moving back can also change an object that the move left as it was.
-        let changed_by_either = previous.0.keys().chain(back.0.keys());
-        let not_restored = changed_by_either.filter_map(|key| {
-            let object_in = |changes: &ObjectChanges| match changes.0.get(key) {
-                Some(changed) => changed.clone(),
-                None => self.objects.object(key).cloned(),
-            };
-
-            let original = object_in(&previous);
-            (object_in(&back) != original).then(|| (key.clone(), original))
-        });
-        let not_restored_by_moving_back = ObjectChanges(not_restored.collect());
-        Ok(MovedObjects {
-            previous,
-            not_restored_by_moving_back,
-        })
-    }
-
     fn changes_of_move(
         &self,
         moved: &MovedCells<'_>,
@@ -427,35 +642,44 @@ impl Document {
     ) -> Result<ObjectChanges, ObjectRefusal> {
         let mut changes = ObjectChanges::default();
         let mut arrivals = Vec::new();
+        let mut some_follow_on_demand = false;
 
         for (scope, object) in self.objects.all() {
-            let after = pieces_after_move(object, scope, moved, formulas)
-                .map_err(|refusal| refusal_of(refusal, ObjectKey::of(object, scope)))?;
-            let Some(pieces) = after else {
+            if object.follows_on_demand() {
+                some_follow_on_demand = true;
                 continue;
-            };
-
-            let mut on_own_sheet = pieces.on_own_sheet.into_iter();
-            changes
-                .0
-                .insert(ObjectKey::of(object, scope), on_own_sheet.next());
-            for piece in on_own_sheet {
-                self.add_with_free_id(&mut changes, scope, piece);
             }
 
-            arrivals.extend(pieces.on_target_sheet);
+            match object.after_move(scope, moved) {
+                AfterMove::Same => {}
+                AfterMove::Changed {
+                    on_own_sheet,
+                    on_target_sheet,
+                } => {
+                    let key = ObjectKey::of(object, scope);
+                    changes.push(key, on_own_sheet.map(SharedObject::from));
+                    arrivals.extend(on_target_sheet);
+                }
+                AfterMove::Refused(refusal) => {
+                    return Err(refusal_of(refusal, ObjectKey::of(object, scope)));
+                }
+            }
         }
 
+        // A list of their own: they mostly come in the order of their ids.
+        let mut arrived = ObjectChanges::default();
         if let Some(target_sheet_id) = moved.target_sheet_id() {
-            let scope = ObjectScope::Sheet(target_sheet_id.clone());
-            self.make_room_for_rules(&mut changes, &scope, &arrivals, formulas)?;
             for object in arrivals {
-                self.add_arrival(&mut changes, target_sheet_id, object);
+                self.add_arrival(&mut arrived, &changes, target_sheet_id, object);
             }
         }
 
-        self.join_equal_rules(&mut changes, formulas);
-        Ok(changes)
+        let resident = arrived.joined_with(changes);
+        if some_follow_on_demand {
+            follow_family(self, moved, formulas, resident)
+        } else {
+            Ok(resident)
+        }
     }
 
     /// Changes the text of every formula, as the new name of a sheet, a table or a
@@ -473,48 +697,47 @@ impl Document {
             let key = ObjectKey::of(object, scope);
             let after = with_new_formulas(object, None, &mut |formula| change(formula.as_str()))
                 .ok_or_else(|| ObjectRefusal::FormulaTooLong(key.clone()))?;
-            if after != *object {
-                changes.0.insert(key, Some(after));
+            if after != **object {
+                changes.push(key, Some(after.into()));
             }
         }
 
         Ok(self.objects.apply(changes))
     }
 
+    fn object_after<'d>(
+        &'d self,
+        changes: &'d ObjectChanges,
+        key: &ObjectKey,
+    ) -> Option<&'d SharedObject> {
+        match changes.get(key) {
+            Some(changed) => changed.as_ref(),
+            None => self.objects.shared(key),
+        }
+    }
+
     /// An object keeps its id on the sheet it was cut to, unless another one
     /// has it there. Two parts of one object become one again.
     fn add_arrival(
         &self,
-        changes: &mut ObjectChanges,
+        arrived: &mut ObjectChanges,
+        changes: &ObjectChanges,
         sheet_id: &SheetId,
-        arrived: DocumentObject,
+        arrival: DocumentObject,
     ) {
-        let scope = ObjectScope::Sheet(sheet_id.clone());
-        let key = ObjectKey::of(&arrived, &scope);
-        let whole = self
-            .object_after(changes, &key)
-            .and_then(|other| arrived.joined_with(other));
-
-        if let Some(object) = whole {
-            changes.0.insert(key, Some(object));
-        } else {
-            self.add_with_free_id(changes, &scope, arrived);
-        }
-    }
-
-    /// The lowest number that is free, so every peer makes the same id.
-    fn add_with_free_id(
-        &self,
-        changes: &mut ObjectChanges,
-        scope: &ObjectScope,
-        added: DocumentObject,
-    ) {
-        let mut object = added;
-        let mut key = ObjectKey::of(&object, scope);
+        let mut object = arrival;
+        let mut key = ObjectKey::of(&object, &ObjectScope::Sheet(sheet_id.clone()));
         let own_id = key.id.clone();
 
         for number in 2.. {
-            if self.object_after(changes, &key).is_none() {
+            let there = match arrived.get(&key) {
+                Some(changed) => changed.as_ref(),
+                None => self.object_after(changes, &key),
+            };
+
+            let Some(other) = there else { break };
+            if let Some(whole) = object.joined_with(other) {
+                object = whole;
                 break;
             }
 
@@ -522,18 +745,20 @@ impl Document {
             object.set_id(key.id.clone());
         }
 
-        changes.0.insert(key, Some(object));
+        arrived.insert(key, Some(object.into()));
     }
+}
 
-    fn object_after<'d>(
-        &'d self,
-        changes: &'d ObjectChanges,
-        key: &ObjectKey,
-    ) -> Option<&'d DocumentObject> {
-        match changes.0.get(key) {
-            Some(changed) => changed.as_ref(),
-            None => self.objects.object(key),
-        }
+/// For an edit of one sheet; `None` when the object goes.
+fn object_after(
+    object: &SharedObject,
+    scope: &ObjectScope,
+    moved: &MovedCells<'_>,
+) -> Result<Option<SharedObject>, ObjectRefusal> {
+    match object.after_move(scope, moved) {
+        AfterMove::Same => Ok(Some(object.clone())),
+        AfterMove::Changed { on_own_sheet, .. } => Ok(on_own_sheet.map(SharedObject::from)),
+        AfterMove::Refused(refusal) => Err(refusal_of(refusal, ObjectKey::of(object, scope))),
     }
 }
 

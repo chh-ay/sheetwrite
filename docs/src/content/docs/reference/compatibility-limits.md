@@ -31,6 +31,18 @@ The [function reference](/docs/reference/formula-functions/) lists every functio
 
 The tables below describe the owning source definition, not generated API signatures. Ceilings are inclusive unless a row says otherwise. MiB means 1,048,576 bytes. “Compatibility” identifies an external or product boundary; “resource defense” identifies bounded allocation or retained state; “interaction tuning” identifies a non-failing operational default.
 
+## Links and protected ranges that move
+
+In Sheetwrite, notes, links and protected ranges always follow their cells, piece by piece. Excel does the same in most cases. We checked it in Excel 16.0 and differ on purpose here, because Excel takes a link or a protection away without saying so:
+
+| Edit | Excel | Sheetwrite |
+| --- | --- | --- |
+| A part of a link's cells is cut and pasted, moved or pasted over on the same sheet | The link stays on the old cells and is missing on the moved ones | The link moves with its cells and keeps its other cells |
+| A row is moved out of the middle of a protected range | The moved row is no longer protected | The moved row stays protected |
+| The cells that a link goes to move, or their sheet gets a new name | The link goes to the old address | The link goes to the same cells; when they are deleted, it is marked broken |
+
+Merged cells never come apart: an edit that would tear a merge is refused. Excel refuses some of these edits and unmerges the cells in others.
+
 ## Rendering, interaction, and paged data
 
 | Owner / resource | Default and unit | Why / evidence class | Behavior at the boundary | Supported override |

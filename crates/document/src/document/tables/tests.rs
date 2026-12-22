@@ -7,6 +7,7 @@ use crate::merge::{Merge, MergeArea};
 use crate::object::change::{ObjectChange, ObjectChanges};
 use crate::object::refusal::ObjectRefusal;
 use crate::object::DocumentObject;
+use crate::on_demand_object::OnDemandObject;
 use crate::table::{HeaderText, Table, TableColumn, TableColumns, TableName};
 use crate::ColumnId;
 
@@ -467,7 +468,7 @@ fn table(name: &str, words: &str) -> ObjectChange {
 
     ObjectChange::Put {
         scope: ObjectScope::Sheet(sheet(sheet_name)),
-        object: DocumentObject::Table(Box::new(Table {
+        object: OnDemandObject::Table(Box::new(Table {
             id: ObjectId::new(name).unwrap(),
             name: TableName::new(name).unwrap(),
             area: area(at),
@@ -475,7 +476,8 @@ fn table(name: &str, words: &str) -> ObjectChange {
             has_totals: flag == "totals",
             columns: columns(&names.split(',').collect::<Vec<_>>()),
             style: None,
-        })),
+        }))
+        .into(),
     }
 }
 
@@ -496,7 +498,10 @@ fn names(table: &Table) -> Vec<&str> {
 /// As in [`RECORDED`].
 fn described(document: &Document) -> String {
     let all = objects(document);
-    let Some((ObjectScope::Sheet(sheet_id), DocumentObject::Table(table))) = all.first() else {
+    let Some((ObjectScope::Sheet(sheet_id), object)) = all.first() else {
+        return String::new();
+    };
+    let Some(OnDemandObject::Table(table)) = object.on_demand() else {
         return String::new();
     };
 
@@ -542,7 +547,7 @@ fn a_new_column_goes_on_from_the_header_to_its_left() {
             edit(&mut document, "insert columns C:C").unwrap();
 
             let all = objects(&document);
-            let DocumentObject::Table(after) = &all[0].1 else {
+            let Some(OnDemandObject::Table(after)) = all[0].1.on_demand() else {
                 panic!()
             };
             if names(after)[1] != *expected {
@@ -566,7 +571,7 @@ fn a_typed_header_renames_its_column_and_the_undo_takes_it_back() {
         let undo = document.change(headers.changes.into()).unwrap();
 
         let all = objects(&document);
-        let DocumentObject::Table(after) = &all[0].1 else {
+        let Some(OnDemandObject::Table(after)) = all[0].1.on_demand() else {
             panic!()
         };
         assert_eq!(names(after), *recorded, "{name}");
@@ -727,12 +732,13 @@ fn a_table_or_a_merge_is_not_put_onto_a_table() {
 fn a_name_is_spelled_like_no_table_and_unlike_the_others_in_its_scope() {
     let name = |id: &str, scope: ObjectScope, text: &str| ObjectChange::Put {
         scope,
-        object: DocumentObject::DefinedName(
+        object: OnDemandObject::DefinedName(
             crate::from_json(&format!(
                 r#"{{"id":"{id}","name":"{text}","target":{{"formula":"=1"}}}}"#
             ))
             .unwrap(),
-        ),
+        )
+        .into(),
     };
     let on_sheet = |sheet_name| ObjectScope::Sheet(sheet(sheet_name));
     let mut document = with(vec![

@@ -1085,6 +1085,7 @@ mod tests {
     use super::DirtyCells;
     use crate::store::CellStore;
     use crate::tests::support::test_clock;
+    use sheetwrite_document::MadeBy;
 
     /// Every occupied formula slot is the formula indexed at its location,
     /// and no sheet indexes more formulas than there are occupied slots.
@@ -1140,9 +1141,9 @@ mod tests {
         assert!(store.remove_cols(data, 4, 1).is_some());
         assert_slots_indexed(&store, "column delete");
 
-        store.move_rows(data, 0, 2, 12);
+        store.move_rows(data, 0, 2, 12, MadeBy::ThisPerson);
         assert_slots_indexed(&store, "row move");
-        store.move_cols(data, 1, 1, 4);
+        store.move_cols(data, 1, 1, 4, MadeBy::ThisPerson);
         assert_slots_indexed(&store, "column move");
 
         let order: Vec<u32> = (0..8).rev().collect();

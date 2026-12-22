@@ -61,6 +61,34 @@ pub enum TabRefusal {
     TooManySheets,
 }
 
+impl TabRefusal {
+    pub(crate) const NOT_FOUND: &str = "sheet-not-found";
+
+    /// The stable name of the reason, for programs.
+    #[must_use]
+    pub const fn code(&self) -> &'static str {
+        match self {
+            Self::NotFound(_) => Self::NOT_FOUND,
+            Self::IdInUse(_) => "sheet-id-in-use",
+            Self::NameInUse(_) => "sheet-name-in-use",
+            Self::NoSuchPlace(_) => "no-such-place",
+            Self::NoVisibleSheet => "no-visible-sheet",
+            Self::TooManySheets => "too-many-sheets",
+        }
+    }
+
+    /// The sheet that is missing or in the way.
+    #[must_use]
+    pub const fn sheet_id(&self) -> Option<&SheetId> {
+        match self {
+            Self::NotFound(sheet_id) | Self::IdInUse(sheet_id) | Self::NameInUse(sheet_id) => {
+                Some(sheet_id)
+            }
+            Self::NoSuchPlace(_) | Self::NoVisibleSheet | Self::TooManySheets => None,
+        }
+    }
+}
+
 impl Tabs {
     /// Excel has no limit of its own, and nobody finds a tab among this many.
     pub const COUNT_MAX: usize = 10_000;

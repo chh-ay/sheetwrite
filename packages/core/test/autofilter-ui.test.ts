@@ -466,7 +466,7 @@ describe("AutoFilter in the grid", () => {
     // The host refuses writes to the hidden B3, so the whole paste is refused.
     grid.setProtectedRange({
       id: "locked",
-      range: { sheet: "s1", start: { row: 2, col: 1 }, end: { row: 2, col: 1 } },
+      ranges: [{ sheet: "s1", start: { row: 2, col: 1 }, end: { row: 2, col: 1 } }],
     });
     grid.setProtectionResolver(() => "deny");
     grid.setSelection({ kind: "cell", addr: { sheet: "s1", row: 1, col: 1 } });
@@ -484,7 +484,7 @@ describe("AutoFilter in the grid", () => {
     const { grid, store } = mount();
     grid.setProtectedRange({
       id: "locked",
-      range: { sheet: "s1", start: { row: 2, col: 1 }, end: { row: 2, col: 1 } },
+      ranges: [{ sheet: "s1", start: { row: 2, col: 1 }, end: { row: 2, col: 1 } }],
     });
     grid.setProtectionResolver(() => "deny");
     const refused = 'Nothing was pasted: Protected range "locked" denied this mutation.';

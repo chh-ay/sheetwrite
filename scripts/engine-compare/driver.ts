@@ -560,8 +560,8 @@ export class CaseDriver {
 
     const move = (from: number, to: number): number =>
       step.axis === "rows"
-        ? this.store.moveRows(handle, from, step.count, to)
-        : this.store.moveCols(handle, from, step.count, to);
+        ? this.store.moveRows(handle, from, step.count, to, false)
+        : this.store.moveCols(handle, from, step.count, to, false);
     const losses = this.store.moveLosses(
       handle,
       step.axis === "cols",

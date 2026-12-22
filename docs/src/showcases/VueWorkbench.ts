@@ -269,7 +269,7 @@ function use_vue_workbench() {
       addr.col <= Math.max(range.start.col, range.end.col);
     selected_rule.value = sheet?.validationRules?.find((rule) => covers(rule.range)) ?? null;
     selected_protection.value =
-      sheet?.protectedRanges?.find((range) => covers(range.range)) ?? null;
+      sheet?.protectedRanges?.find(({ ranges }) => ranges.some(covers)) ?? null;
     note_stored.value = grid.getNote(addr);
     note_draft.value = note_stored.value ?? "";
   }
