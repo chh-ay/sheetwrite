@@ -186,7 +186,6 @@ import { preparedHistoryBlock, type TransactionPreparation } from "../transactio
 import type {
   CellErrorCode,
   CellFormat,
-  CellHyperlink,
   CellScalar,
   CellStyle,
   CellValue,
@@ -195,7 +194,7 @@ import type {
   ConditionalFormatRule,
 } from "../types/cell.js";
 import type { ChartDefinition } from "../types/chart.js";
-import type { CellAddress, MergeRange, Range, SheetId } from "../types/coordinates.js";
+import type { CellAddress, Range, SheetId } from "../types/coordinates.js";
 import type {
   DataModel,
   RelationshipStatus,
@@ -211,13 +210,11 @@ import type {
 } from "../types/data.js";
 import type {
   CalculationSettings,
-  DataValidationRule,
   DocumentOp,
   MutationIssue,
   MutationPolicyMode,
   NamedRangeSnapshot,
   PackedCellBlock,
-  ProtectedRange,
   ProtectionResolver,
   RowGroup,
   Sheet,
@@ -299,17 +296,13 @@ import {
   MAX_VALIDATION_RULES,
   mergeCrossesFreeze,
   mergesOverlap,
-  moveRemap,
   normalizedRange,
   normalizeMerge,
   positiveCount,
   rangeBounds,
   rangeInSheet,
   rangesIntersect,
-  rebaseMovedRange,
-  rebaseRangeItems,
   rebaseRangeSpan,
-  rebaseSheetAutoFilter,
   type SheetAxis,
   sameMerge,
   staysWholeAfterMove,

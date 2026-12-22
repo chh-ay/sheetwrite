@@ -55,7 +55,7 @@ export function axisResize(operation: ResizeOperation): AxisResize {
   }
 }
 
-export type AxisMoveOperation = Extract<DocumentOp, { op: "moveRows" | "moveColumns" }>;
+type AxisMoveOperation = Extract<DocumentOp, { op: "moveRows" | "moveColumns" }>;
 
 function axis_swap({ op, sheet, from, count, to }: AxisMoveOperation): AxisSwap {
   const axis = op === "moveRows" ? "row" : "col";
@@ -82,7 +82,7 @@ function resized_operation(operation: ResizeOperation, resize: AxisResize): Resi
 }
 
 /** Where an insert or a delete puts a row or column; null when it deletes it. */
-export function indexAfterResize(at: number, delta: number): (index: number) => number | null {
+function index_after_resize(at: number, delta: number): (index: number) => number | null {
   if (delta >= 0) return (index) => (index >= at ? index + delta : index);
   const count = -delta;
   return (index) => (index < at ? index : index < at + count ? null : index - count);
@@ -90,7 +90,7 @@ export function indexAfterResize(at: number, delta: number): (index: number) => 
 
 /** Where `change` puts a row or column; null when it deletes it. */
 export function indexAfterChange(change: AxisChange): (index: number) => number | null {
-  if (!isSwap(change)) return indexAfterResize(change.at, change.delta);
+  if (!isSwap(change)) return index_after_resize(change.at, change.delta);
 
   const { at, first, second } = change;
   const middle = at + first;
@@ -102,7 +102,7 @@ export function indexAfterChange(change: AxisChange): (index: number) => number 
 }
 
 /** Edits that apply one after the other. */
-export type ResizeSequence = readonly AxisResize[];
+type ResizeSequence = readonly AxisResize[];
 export type ChangeSequence = readonly AxisChange[];
 
 /** One row or column operation of ours moved past the edits of a peer. */

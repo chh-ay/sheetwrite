@@ -43,8 +43,11 @@ impl CellStore {
         }
 
         let index = self.graph.ensure_index(&self.sheets, &self.formula_slots);
-        let readers = direct_readers(index, &self.formula_slots, handle, &[local(cell)]);
-        let mut readers: Vec<AbsCellKey> = readers.into_iter().collect();
+        let cells = [local(cell)];
+        let mut readers: Vec<AbsCellKey> =
+            direct_readers(index, &self.formula_slots, handle, &cells)
+                .into_iter()
+                .collect();
         readers.sort_unstable_by_key(|reader| (reader.sheet, reader.row, reader.column));
 
         readers
