@@ -2,7 +2,7 @@ use crate::formula_slots::FormulaResults;
 use crate::sheet_handle::SheetHandle;
 use std::rc::Rc;
 
-use super::super::regex_patterns::build_regex;
+use super::super::regex_patterns::{build_regex, ExtraSteps};
 
 use super::super::calc_reason::CalcReason;
 use super::super::lift::ValueArgs;
@@ -196,7 +196,7 @@ fn mode(
     arguments: &[Ast],
     index: usize,
 ) -> Result<bool, FormulaError> {
-    match number_from_value(&context.scalar(arguments, index, Value::number(0.0)))? {
+    match number_from_value(&context.scalar(arguments, index, Value::number(0.0)))?.floor() {
         0.0 => Ok(false),
         1.0 => Ok(true),
         _ => Err(FormulaError::Value),
@@ -643,6 +643,66 @@ fn with_search<'t, T>(
     result
 }
 
+/// The lookup value of XLOOKUP or XMATCH as a pattern, with the steps that
+/// this recalculation's patterns have taken: a lookup reads its list while it
+/// borrows the pass, so it carries them until [`lookup_pattern_end_family`].
+pub(in crate::eval) struct LookupPattern {
+    program: Rc<Program>,
+    extra: ExtraSteps,
+    took_too_long: bool,
+}
+
+/// The suffix keeps this and the two functions after it out of line, in the
+/// text family's module with the REGEX functions.
+#[inline(never)]
+pub(in crate::eval) fn lookup_pattern_family(
+    results: &mut FormulaResults,
+    pattern: &str,
+) -> Result<LookupPattern, FormulaError> {
+    let program = compile_regex(results, &[], pattern, false)?;
+    let extra = std::mem::take(results.extra_regex_steps());
+
+    Ok(LookupPattern {
+        program,
+        extra,
+        took_too_long: false,
+    })
+}
+
+/// Whether `text` ends the search: it matches, or searching it took too long,
+/// which [`lookup_pattern_end_family`] reports.
+#[inline(never)]
+pub(in crate::eval) fn lookup_pattern_matches_family(
+    pattern: &mut LookupPattern,
+    text: &str,
+) -> bool {
+    let LookupPattern { program, extra, .. } = pattern;
+    let found = extra.lend(text, |steps_left| {
+        let mut search = Search::new(program, text, Detail::Existence, *steps_left);
+        let found = search.has_match();
+
+        *steps_left = search.steps_left();
+        found
+    });
+
+    pattern.took_too_long = found.is_err();
+    found.unwrap_or(true)
+}
+
+/// Gives the steps back to the pass; `#VALUE!` when the search took too long.
+#[inline(never)]
+pub(in crate::eval) fn lookup_pattern_end_family(
+    results: &mut FormulaResults,
+    pattern: LookupPattern,
+) -> Result<(), FormulaError> {
+    *results.extra_regex_steps() = pattern.extra;
+    if pattern.took_too_long {
+        return Err(FormulaError::Value);
+    }
+
+    Ok(())
+}
+
 fn append_text(output: &mut String, text: &str) -> Result<(), FormulaError> {
     if output
         .len()
@@ -785,12 +845,16 @@ fn extract(context: &mut Context<'_, '_>, arguments: &[Ast]) -> Result<EvalMatri
     arity(arguments, 2, 4)?;
     let text = context.text(arguments, 0, "")?;
     let pattern = context.text(arguments, 1, "")?;
-    let return_mode = number_from_value(&context.scalar(arguments, 2, Value::number(0.0)))?;
+    let return_mode = number_from_value(&context.scalar(arguments, 2, Value::number(0.0)))?.floor();
     if !matches!(return_mode, 0.0 | 1.0 | 2.0) {
         return Err(FormulaError::Value);
     }
     let insensitive = mode(context, arguments, 3)?;
     let program = compile_regex(context.pass.results, arguments, &pattern, insensitive)?;
+    // Mode 2 gives the capture groups, so a pattern without one is refused.
+    if return_mode == 2.0 && program.group_count() == 0 {
+        return Err(FormulaError::Value);
+    }
     let values = if return_mode == 2.0 {
         with_search(context, &program, &text, Detail::Groups, |search| {
             let Some(found) = search.next_match()? else {
@@ -810,12 +874,7 @@ fn extract(context: &mut Context<'_, '_>, arguments: &[Ast]) -> Result<EvalMatri
     if values.is_empty() {
         return Err(FormulaError::Na);
     }
-    let (rows, columns) = if return_mode == 2.0 {
-        (1, values.len())
-    } else {
-        (values.len(), 1)
-    };
-    checked_matrix(rows, columns, values)
+    checked_matrix(1, values.len(), values)
 }
 
 fn checked_matrix(

@@ -77,7 +77,16 @@ pub(crate) fn evaluate_ast(
         Ok(matrix) => matrix,
         Err(error) => return Value::Error(error),
     };
-    let field = store.eval_ast(&arguments[1], sheet, pass, depth + 1);
+    // A single value has no records below its field name.
+    if database.rows < 2 {
+        return Value::Error(FormulaError::Value);
+    }
+    // A field number drops its fraction, and TRUE is the first column.
+    let field = match store.eval_ast(&arguments[1], sheet, pass, depth + 1) {
+        Value::Number(number) => Value::Number(number.trunc()),
+        Value::Bool(flag) => Value::Number(f64::from(u8::from(flag))),
+        field @ (Value::Text(_) | Value::Blank | Value::Error(_)) => field,
+    };
     let column = if matches!(function, Function::DCOUNT | Function::DCOUNTA)
         && (matches!(arguments[1], Ast::Missing)
             || matches!(&field, Value::Blank)

@@ -142,6 +142,18 @@ fn validate_finds_errors_circles_and_results_that_are_out_of_date() {
 }
 
 #[test]
+fn text_output_shows_control_characters_instead_of_sending_them() {
+    let path = one_sheet(
+        "controls.xlsx",
+        "<row r=\"1\"><c r=\"A1\" t=\"str\"><v>a_x001B_[31m&#9;b&#10;c</v></c></row>",
+    );
+
+    let shown = run(&["inspect", &path, "A1"]);
+
+    assert_eq!(shown.output, "Data!A1\na\\u{1b}[31m\\tb\\nc\n");
+}
+
+#[test]
 fn recalc_lists_the_results_that_change_but_not_those_that_follow_the_clock() {
     let path = one_sheet(
         "changes.xlsx",
@@ -164,7 +176,7 @@ fn recalc_lists_the_results_that_change_but_not_those_that_follow_the_clock() {
     assert_eq!(
         report,
         json!({
-            "now": "2026-12-31T23:30:00", "seed": 7, "formulaCount": 5,
+            "savedTo": null, "now": "2026-12-31T23:30:00", "seed": 7, "formulaCount": 5,
             "changedCount": 2, "changesByItselfCount": 2, "circularCount": 0,
             "changes": [
                 {"cell": "Data!B1", "formula": "=A1*2", "saved": 5, "calculated": 4},
@@ -210,7 +222,7 @@ fn a_cell_past_the_used_part_of_a_sheet_reads_blank() {
 
     let ran = run(&["recalc", path.to_str().unwrap()]);
 
-    assert_eq!(ran.output, "0 of 3 results would change.\n");
+    assert_eq!(ran.output, "0 of 3 results differ from the file.\n");
 }
 
 #[test]
@@ -285,7 +297,7 @@ fn recalc_calculates_beside_hidden_rows_that_no_formula_asks_about() {
 
     assert_eq!(
         (ran.exit_code, ran.output.as_str()),
-        (0, "0 of 1 results would change.\n")
+        (0, "0 of 1 results differ from the file.\n")
     );
 }
 
@@ -347,6 +359,8 @@ fn recalc_refuses_a_formula_with_a_name_of_excels_own() {
         ("SUM(Data!_xlnm.Print_Area)", 4),
         ("IFERROR(SUM(_xlnm.Print_Area),0)", 4),
         ("SUM(INDIRECT(\"Print_Area\"))", 4),
+        ("IFERROR('[1]Other'!A1,0)", 4),
+        ("CELL(\"row\")", 4),
         ("SUM(A1)", 0),
     ] {
         let path = write_workbook(&Written {

@@ -66,7 +66,7 @@ fn assert_results_with(cells: Cells<'_>, data: Cells<'_>, cases: &[(&str, &str)]
 
 /// Evaluates each formula alone at D4 and compares the array it spills,
 /// read row by row.
-fn assert_spills_with(cells: Cells<'_>, data: Cells<'_>, cases: &[SpillCase<'_>]) {
+pub(super) fn assert_spills_with(cells: Cells<'_>, data: Cells<'_>, cases: &[SpillCase<'_>]) {
     let mismatches: Vec<String> = cases
         .iter()
         .filter_map(|&(formula, columns, expected)| {

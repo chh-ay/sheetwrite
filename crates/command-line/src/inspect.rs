@@ -3,7 +3,7 @@ use std::io::{self, Write};
 use serde::Serialize;
 use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_base::{Area, Axis};
-use sheetwrite_document::{A1Reference, BlockCell, Problem, ProblemCode};
+use sheetwrite_document::{A1Reference, Problem, ProblemCode};
 use sheetwrite_xlsx::{Skipped, SkippedEffect, Visibility};
 
 use crate::arguments::InspectArguments;
@@ -181,8 +181,8 @@ fn rows_of(sheet: &FileSheet, area: Area, wants_formulas: bool) -> Vec<Vec<CellC
     for (at, cell) in sheet.cells().filter(|(at, _)| area.contains(*at)) {
         let row = usize_from_u32(at.row.index() - area.first().row.index());
         let column = usize_from_u32(at.col.index() - area.first().col.index());
-        let content = if let (true, BlockCell::Formula(formula)) = (wants_formulas, cell) {
-            CellContent::Text(formula.text().to_owned())
+        let content = if wants_formulas {
+            CellContent::input_of(cell)
         } else {
             CellContent::value_of(cell).unwrap_or(CellContent::Blank)
         };
