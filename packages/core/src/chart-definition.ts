@@ -7,11 +7,13 @@ import {
   sanitizeRange,
 } from "./plain-data.js";
 import { moveIndex, remapSpan } from "./store/ranges.js";
+import type { CellScalar } from "./types/cell.js";
 import type {
   ChartAnchor,
   ChartDefinition,
   ChartKind,
   ChartLiteral,
+  ChartPivotSeries,
   ChartRange,
   ChartColors,
   ChartSeries,
@@ -23,6 +25,8 @@ import type { Range, SheetId } from "./types/coordinates.js";
 export const MAX_CHARTS_PER_SHEET = 100;
 /** Series one chart may plot. */
 export const MAX_CHART_SERIES = 32;
+/** Series formats of one chart over a pivot, those of items not shown now included. */
+const MAX_PIVOT_SERIES_FORMATS = 1024;
 /**
  * Most points resolved per series range. Cells are read in row-major order and
  * cells past this count are dropped; the series view reports `truncated`.
@@ -392,6 +396,7 @@ const CHART_KEYS = new Set([
   "series",
   "pivot",
   "pivotValues",
+  "pivotSeries",
   ...Object.keys(CHART_FORMAT_CHECKS),
 ]);
 const AXES_KEYS = new Set([
@@ -407,6 +412,7 @@ const AXES_KEYS = new Set([
 ]);
 const AXIS_TITLE_KEYS = ["xTitle", "yTitle", "x2Title", "y2Title"] as const;
 const ANCHOR_KEYS = new Set(["row", "col", "offsetX", "offsetY", "width", "height"]);
+const PIVOT_SERIES_KEYS = new Set(["items", "value", ...Object.keys(SERIES_FORMAT_CHECKS)]);
 const SERIES_KEYS = new Set([
   "name",
   "nameRange",
@@ -581,6 +587,45 @@ function sanitize_pivot_values(value: unknown): number[] | null {
   return positions;
 }
 
+function is_pivot_item(value: unknown): value is CellScalar {
+  return (
+    value === null ||
+    typeof value === "string" ||
+    typeof value === "boolean" ||
+    (typeof value === "number" && Number.isFinite(value))
+  );
+}
+
+/** A copy of `ChartDefinition.pivotSeries`, each series at most once; null when `value` is not one. */
+function sanitize_pivot_series(value: unknown): ChartPivotSeries[] | null {
+  if (!Array.isArray(value) || value.length > MAX_PIVOT_SERIES_FORMATS) return null;
+
+  const formats: ChartPivotSeries[] = [];
+  const keys = new Set<string>();
+  for (const entry of value as unknown[]) {
+    const format = dataProperties(entry, PIVOT_SERIES_KEYS);
+    if (!format) return null;
+
+    const { items, value: position } = format;
+    if (typeof position !== "number" || !Number.isInteger(position)) return null;
+    if (position < 0 || position >= MAX_CHART_SERIES) return null;
+    if (items !== undefined && !(Array.isArray(items) && items.every(is_pivot_item))) return null;
+
+    const key = JSON.stringify([position, items ?? []]);
+    if (keys.has(key)) return null;
+    keys.add(key);
+
+    const copy: ChartPivotSeries = {
+      ...(items === undefined ? {} : { items: [...items] }),
+      value: position,
+    };
+    if (!copy_fields(format, SERIES_FORMAT_CHECKS, copy)) return null;
+    formats.push(copy);
+  }
+
+  return formats;
+}
+
 /**
  * Validate one untrusted chart definition and return an independent plain copy,
  * or null when any field is missing, unknown, mistyped, or above its bound.
@@ -609,8 +654,13 @@ export function sanitizeChartDefinition(value: unknown): ChartDefinition | null 
       chart.pivotValues === undefined || chart.pivot === undefined
         ? undefined
         : sanitize_pivot_values(chart.pivotValues);
-    if (!anchor || axes === null || pivot_values === null) return null;
+    const pivot_series =
+      chart.pivotSeries === undefined || chart.pivot === undefined
+        ? undefined
+        : sanitize_pivot_series(chart.pivotSeries);
+    if (!anchor || axes === null || pivot_values === null || pivot_series === null) return null;
     if (chart.pivotValues !== undefined && chart.pivot === undefined) return null;
+    if (chart.pivotSeries !== undefined && chart.pivot === undefined) return null;
 
     const series: ChartSeries[] = [];
     for (const entry of chart.series) {
@@ -627,6 +677,7 @@ export function sanitizeChartDefinition(value: unknown): ChartDefinition | null 
       ...(chart.legend !== undefined ? { legend: chart.legend } : {}),
       ...(chart.pivot !== undefined ? { pivot: chart.pivot } : {}),
       ...(pivot_values !== undefined ? { pivotValues: pivot_values } : {}),
+      ...(pivot_series !== undefined ? { pivotSeries: pivot_series } : {}),
       anchor,
       series,
     };

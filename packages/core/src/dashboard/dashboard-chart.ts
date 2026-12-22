@@ -11,6 +11,8 @@ import type { CellScalar } from "../types/cell.js";
 import type {
   ChartCategoryLevel,
   ChartDefinition,
+  ChartPivotSeries,
+  ChartSeries,
   ChartSeriesView,
   ChartView,
 } from "../types/chart.js";
@@ -115,13 +117,16 @@ function series_name_of(
  * `axis_formats` holds the source format of each row and column field, which
  * the categories and series names show, as a PivotChart shows its pivot's
  * labels. With `chart.pivotValues`, only the data columns of those value
- * fields are series. A missing output gives a chart with no series.
+ * fields are series. `column_items` gives the column items of an output
+ * column, which find the series's own format in `chart.pivotSeries`. A missing
+ * output gives a chart with no series.
  */
 export function pivotChartView(
   chart: ChartDefinition,
   output: PivotOutputRead | null,
   formats: readonly (string | undefined)[],
   axis_formats: PivotAxisFormats | null,
+  column_items: (col: number) => readonly CellScalar[],
 ): ChartView {
   if (output === null || output.rows <= output.headerRows) return { chart, series: [] };
 
@@ -135,6 +140,8 @@ export function pivotChartView(
   );
   const category_format = row_formats[output.labelCols - 1] ?? null;
   const plotted = chart.pivotValues;
+  const own_formats = chart.pivotSeries ?? [];
+  const drawn: ChartSeries[] = [];
   const series: ChartSeriesView[] = [];
   for (let index = 0; index < output.cols - output.labelCols; index += 1) {
     if (series.length === MAX_CHART_SERIES) break;
@@ -146,6 +153,13 @@ export function pivotChartView(
       const value = output.cells[row * output.cols + col];
       values.push(typeof value === "number" ? value : null);
     }
+    if (own_formats.length > 0) {
+      const items = column_items(col);
+      const own = own_formats.find((entry) => entry.value === slot && same_items(entry, items));
+      const { items: _items, value: _value, ...own_format } = own ?? { value: slot };
+      drawn.push({ values, ...own_format });
+    }
+
     const format = formats[slot];
     series.push({
       name: series_name_of(output, col, axis_formats?.columns ?? []),
@@ -159,5 +173,12 @@ export function pivotChartView(
       referenceError: false,
     });
   }
-  return { chart, series };
+  // Each series is drawn in the format at its place, so the view's chart holds
+  // the formats of the series shown now.
+  return { chart: own_formats.length > 0 ? { ...chart, series: drawn } : chart, series };
+}
+
+function same_items(format: ChartPivotSeries, items: readonly CellScalar[]): boolean {
+  const own = format.items ?? [];
+  return own.length === items.length && own.every((item, index) => item === items[index]);
 }

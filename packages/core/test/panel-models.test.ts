@@ -128,7 +128,7 @@ describe("values of a chart over a pivot", () => {
         ...[null, null, "Online", 5],
       ],
     };
-    const [series] = pivotChartView(chart, output, [], null).series;
+    const [series] = pivotChartView(chart, output, [], null, () => []).series;
 
     expect(series?.categories).toEqual(["Online", "Retail", "Retail", "Retail", "Online"]);
     // West under 2025 starts a new group because the year group starts there.

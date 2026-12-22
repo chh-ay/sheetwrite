@@ -144,10 +144,8 @@ export function pivotChartViewOf(store: Store, owner: SheetId, chart: ChartDefin
   const reader = isDashboard(sheet)
     ? sheet?.dashboard?.items.find((item) => item.kind === "chart" && item.chart === chart.id)?.id
     : chart.id;
-  const output =
-    reader === undefined
-      ? null
-      : pivotOutputOf(store, owner, hiddenPivotIndex(store, owner, reader));
+  const index = reader === undefined ? -1 : hiddenPivotIndex(store, owner, reader);
+  const output = pivotOutputOf(store, owner, index);
   const pivot = findPivot(store.getWorkbook().sheets, chart.pivot)?.pivot;
   const axis_formats = pivot ? (storeEngine(store)?.pivotAxisFormats(pivot) ?? null) : null;
   // Each value field's format as its cells show it, a Show Values As share's
@@ -157,6 +155,7 @@ export function pivotChartViewOf(store: Store, owner: SheetId, chart: ChartDefin
     output,
     pivot?.values.map(pivotValueNumberFormat) ?? [],
     axis_formats,
+    (col) => storeEngine(store)?.pivotColumnItems(owner, index, output?.headerRows ?? 0, col) ?? [],
   );
 }
 

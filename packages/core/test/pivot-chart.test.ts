@@ -319,6 +319,45 @@ describe("a chart over a worksheet pivot", () => {
     expect(report?.pivots?.map((pivot) => pivot.id)).toEqual(["sales"]);
   });
 
+  it("draws a series in its own format wherever its item goes", async () => {
+    const by_quarter = { rows: [REGION], columns: [QUARTER] };
+    const workbook = snapshot(sales_pivot(by_quarter));
+    const report = workbook.sheets[1];
+    if (report === undefined) throw new Error("two sheets expected");
+    const second = { items: ["Q2"], value: 0, fill: "#ff0000", kind: "line" } as const;
+    report.charts = [{ ...CHART, pivotSeries: [{ ...second, items: ["Q2"] }] }];
+    const grid = mount(undefined, workbook);
+    const drawn = () => {
+      const shown = view(grid);
+      return shown?.series.map(({ name }, index) => {
+        const { fill, kind } = shown.chart.series[index] ?? {};
+        return { name, fill, kind };
+      });
+    };
+    const automatic = { fill: undefined, kind: undefined };
+    const own = { fill: second.fill, kind: second.kind };
+
+    await loaded_view(grid);
+    expect(drawn()).toEqual([
+      { name: "Q1", ...automatic },
+      { name: "Q2", ...own },
+    ]);
+
+    const sorted = { sort: [{ axis: "columns" as const, field: QUARTER, descending: true }] };
+    grid.setPivot(sales_pivot({ ...by_quarter, ...sorted }), "report");
+    expect(drawn()).toEqual([
+      { name: "Q2", ...own },
+      { name: "Q1", ...automatic },
+    ]);
+
+    // Hidden, then shown again: the format waits for its item.
+    const without = { filters: [{ field: QUARTER, values: ["Q1"] }] };
+    grid.setPivot(sales_pivot({ ...by_quarter, ...without }), "report");
+    expect(drawn()).toEqual([{ name: "Q1", ...automatic }]);
+    grid.setPivot(sales_pivot(by_quarter), "report");
+    expect(drawn()?.[1]).toEqual({ name: "Q2", ...own });
+  });
+
   it("shows a pivot on another sheet, and follows its filter and its source", async () => {
     const workbook = snapshot(sales_pivot());
     const [data, report] = workbook.sheets;

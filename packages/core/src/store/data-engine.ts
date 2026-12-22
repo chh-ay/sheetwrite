@@ -2310,12 +2310,29 @@ export class StoreDataEngine {
       return null;
     }
 
-    const handle = this.sheets.handleOf(sheet);
+    return { record, ...this.output_cell_path(sheet, index, out_row, out_col) };
+  }
+
+  /**
+   * The column items, outermost first, of output cell (`row`, `col`) of the
+   * pivot at `index` in a sheet's payload, hidden pivots included.
+   */
+  pivotColumnItems(sheet: SheetId, index: number, row: number, col: number): CellScalar[] {
+    const { info, keys } = this.output_cell_path(sheet, index, row, col);
+    return keys.slice(info[5] ?? 0);
+  }
+
+  private output_cell_path(
+    sheet: SheetId,
+    index: number,
+    row: number,
+    col: number,
+  ): { info: Uint32Array; keys: CellScalar[] } {
     const path = this.wasm.pivotQuery(
-      handle,
+      this.sheets.handleOf(sheet),
       index,
       QUERY_CELL_PATH,
-      Uint32Array.of(out_row, out_col),
+      Uint32Array.of(row, col),
     );
     try {
       const kinds = path.takeKinds();
@@ -2334,7 +2351,7 @@ export class StoreDataEngine {
         if (kind === KIND_ERROR) return ERROR_SENTINELS[number] ?? "#VALUE!";
         return null;
       });
-      return { record, info, keys };
+      return { info, keys };
     } finally {
       path.free();
     }
