@@ -181,21 +181,6 @@ function shifted_area(move: CellBlockMove): Range {
   const end = { ...from.end, [axis]: SHEET_LAST[axis] };
   return { sheet: from.sheet, start, end };
 }
-/**
- * The cells a shifting move deletes: those between where the block lands
- * and where it started, when it moves up or left; otherwise `null`.
- */
-function shift_deleted_cells(move: CellBlockMove): Range | null {
-  const { from, to } = move;
-  if (!move.shift) return null;
-  const [axis] = from.start.col === to.start.col ? AXES[0] : AXES[1];
-  if (to.start[axis] >= from.start[axis]) return null;
-  return {
-    sheet: from.sheet,
-    start: { ...from.start, [axis]: to.start[axis] },
-    end: { ...from.end, [axis]: from.start[axis] - 1 },
-  };
-}
 
 /** The lists of a sheet that hold items on ranges of cells, which a block move carries. */
 type MovedSheetItems = "notes" | "hyperlinks" | "validationRules" | "conditionalFormats";
