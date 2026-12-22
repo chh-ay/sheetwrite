@@ -140,6 +140,10 @@ interface RequiredStoreMembers {
 }
 ```
 
+If you wrap `applyTransaction` of a `SheetwriteStore`, pass its second argument
+on. The grid reads through it what undo needs; without it, an edit still
+applies, but it can't be undone and the undo history ends there.
+
 
 ## Documents and operations
 

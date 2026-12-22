@@ -11,6 +11,7 @@ crate-type = ["cdylib", "rlib"]
 name = "sheetwrite_wasm"
 
 [dependencies]
+sheetwrite-base = { path = "../base" }
 # The JavaScript exports: `#[wasm_bindgen]` on `CellStore` and the `store/` modules.
 wasm-bindgen = "0.2"
 # REGEXTEST, REGEXEXTRACT and REGEXREPLACE (`eval/regex_patterns.rs`), with

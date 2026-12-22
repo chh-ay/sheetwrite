@@ -16,6 +16,9 @@ use super::model::ColumnId;
 use crate::eval::date::{date_parts, date_serial, YearMonthDay};
 use crate::types::{FormulaError, Value};
 
+#[cfg(test)]
+mod tests;
+
 /// The dates of a period function's column: those visible in the context
 /// and the calendar, each sorted and distinct.
 struct DateSets {
@@ -50,11 +53,11 @@ impl<C: CellFilter> Evaluator<'_, '_, C> {
             }
             DatesFunction::Previous(period) => {
                 let year_end = self.year_end(ids.get(1).copied(), context)?;
-                neighbour(&sets, period, -1, year_end)
+                previous(&sets, period, year_end).unwrap_or_default()
             }
             DatesFunction::Next(period) => {
                 let year_end = self.year_end(ids.get(1).copied(), context)?;
-                neighbour(&sets, period, 1, year_end)
+                next(&sets, period, year_end).unwrap_or_default()
             }
         };
         Ok(Rc::new(TableValue::Tuples {
@@ -172,26 +175,20 @@ fn to_date(sets: &DateSets, period: Period, year_end: YearEnd) -> Vec<i64> {
     within(&sets.calendar, start, last)
 }
 
-/// `PREVIOUSMONTH` and the others (`step` -1), or `NEXTMONTH` and the
-/// others (`step` 1): every calendar date of the period before the first
-/// visible date, or after the last.
-fn neighbour(sets: &DateSets, period: Period, step: i64, year_end: YearEnd) -> Vec<i64> {
-    let anchor = if step < 0 {
-        sets.visible.first()
-    } else {
-        sets.visible.last()
-    };
-    let Some(start) = anchor.and_then(|&date| period_start(date, period, year_end)) else {
-        return Vec::new();
-    };
-    let months = period_months(period) * step;
-    let (Some(first), Some(next)) = (
-        add_months(start, months),
-        add_months(start, months + period_months(period)),
-    ) else {
-        return Vec::new();
-    };
-    within(&sets.calendar, first, next - 1)
+/// `PREVIOUSMONTH` and the others: the calendar dates of the period before
+/// the one that holds the first visible date.
+fn previous(sets: &DateSets, period: Period, year_end: YearEnd) -> Option<Vec<i64>> {
+    let last = period_start(*sets.visible.first()?, period, year_end)? - 1;
+    let first = period_start(last, period, year_end)?;
+    Some(within(&sets.calendar, first, last))
+}
+
+/// `NEXTMONTH` and the others: the calendar dates of the period after the
+/// one that holds the last visible date.
+fn next(sets: &DateSets, period: Period, year_end: YearEnd) -> Option<Vec<i64>> {
+    let first = period_end(*sets.visible.last()?, period, year_end)? + 1;
+    let last = period_end(first, period, year_end)?;
+    Some(within(&sets.calendar, first, last))
 }
 
 /// `DATEADD` and `SAMEPERIODLASTYEAR`: each visible date moved by `count`
@@ -274,27 +271,33 @@ fn period_start(date: i64, period: Period, year_end: YearEnd) -> Option<i64> {
     }
 }
 
+fn period_end(date: i64, period: Period, year_end: YearEnd) -> Option<i64> {
+    let parts = parts_of(date)?;
+    match period {
+        Period::Month => month_end(date),
+        Period::Quarter => serial_of(
+            parts.year,
+            parts.month + (-parts.month).rem_euclid(3) + 1,
+            1,
+        )
+        .map(|next| next - 1),
+        Period::Year => {
+            let this_year = year_end_in(parts.year, year_end)?;
+            if this_year < date {
+                year_end_in(parts.year + 1, year_end)
+            } else {
+                Some(this_year)
+            }
+        }
+    }
+}
+
 /// The day a year that ends on `year_end` ends in `year`; a day past the
 /// month's end, such as February 29 in a common year, falls on its last day.
 fn year_end_in(year: i64, year_end: YearEnd) -> Option<i64> {
     let first = serial_of(year, year_end.month, 1)?;
     let last = month_end(first)?;
     Some((first + year_end.day - 1).min(last))
-}
-
-const fn period_months(period: Period) -> i64 {
-    match period {
-        Period::Month => 1,
-        Period::Quarter => 3,
-        Period::Year => 12,
-    }
-}
-
-/// The first day of the month `months` after the month that `first`, a
-/// month's first day, starts.
-fn add_months(first: i64, months: i64) -> Option<i64> {
-    let parts = parts_of(first)?;
-    serial_of(parts.year, parts.month + months, 1)
 }
 
 fn month_end(date: i64) -> Option<i64> {

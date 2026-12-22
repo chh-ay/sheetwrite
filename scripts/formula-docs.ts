@@ -304,7 +304,7 @@ export function renderFunctionMetadata(
     const signature = signatures[id];
     if (!signature) throw new Error(`Missing signature ${id}`);
 
-    return JSON.stringify({
+    const profile = JSON.stringify({
       arguments: signature.arguments.map((argument) => ({
         types: argument.accepts,
         optional: !argument.required,
@@ -314,6 +314,8 @@ export function renderFunctionMetadata(
       })),
       returnKind: signature.returns,
     });
+    // `bun fmt` drops these quotes from the built file, which the package build refuses as a change.
+    return profile.replace(/"(\w+)":/g, "$1:");
   });
 
   return [

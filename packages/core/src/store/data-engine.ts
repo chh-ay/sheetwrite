@@ -318,10 +318,11 @@ import {
   validValidationRules,
   visibleSheetNeighbor,
 } from "./ranges.js";
-import { type SetRun, setRunAt } from "./set-runs.js";
+import { endOfSets, type SetRun, setRunAt } from "./set-runs.js";
 import { SheetRegistry } from "./sheet-registry.js";
 import { StoreSnapshotCodec } from "./snapshot-codec.js";
 import { sortKeyArguments } from "./sort-key-arguments.js";
+import { CellLoads, type UnloadedIssue } from "./unloaded-cells.js";
 import { type StoreValidationReads, storeValidationReads } from "./validation-reads.js";
 import { StoreViewState } from "./view-state.js";
 import { StoreWindowReader } from "./window-reader.js";
@@ -730,7 +731,7 @@ export interface StoreDataEngineEffects {
    * target gone or out of bounds, or nothing to change) is not a refusal: a
    * remote operation racing a structural edit lands that way on every peer.
    */
-  readonly refused?: { readonly operationIndex: number; readonly message: string };
+  readonly refused?: Extract<MutationIssue, { kind: "invalid-operation" | "incomplete-data" }>;
 }
 
 /** Refusal messages, in Excel's words where Excel has one. */
@@ -739,8 +740,15 @@ const REFUSED_MERGE = "We can't do that to a merged cell.";
 const REFUSED_ENGINE = "The engine refused this operation.";
 const REFUSED_TABLE_FILTER = "A table has its own AutoFilter; the sheet's can't overlap it.";
 
-function literal_of(value: CellScalar): CellValue {
-  return { kind: "literal", value };
+interface BeforeCell {
+  addr: CellAddress;
+  before: ResolvedCell | null;
+}
+
+export type CapturedCell = ResolvedCell & { value: CellValue; isSpillChild: boolean };
+
+function value_before(cell: ResolvedCell | null): CellValue | null {
+  return cell && { kind: "literal", value: cell.resolved };
 }
 
 /** Shared empty style; keeps change capture from allocating a style per cell. */
@@ -828,8 +836,7 @@ export class StoreDataEngine {
   /** Hooks of `@sheetwrite/core/functions`; `undefined` until a host function is registered. */
   hostFunctions: HostFunctionHooks | undefined;
 
-  /** Paged sheets hydrated from a snapshot treat omitted cells as known empty. */
-  private readonly authoritative_snapshot_sheets = new Set<SheetId>();
+  readonly loads: CellLoads;
   private snapshot_authoritative = false;
 
   private readonly range_mutation_stats = {
@@ -908,6 +915,7 @@ export class StoreDataEngine {
         this.wasm.setStorageLimits(storageLimits.maxDenseCells, storageLimits.maxLocalPagedCells);
         this.boundary_accounting.record("startup", "js-to-wasm", 0, "scalar");
       }
+      this.loads = new CellLoads(this.wasm, this.sheets, this.storage_options.storage === "paged");
       this.view = new StoreViewState(this.wasm, this.sheets);
       this.window_reader = new StoreWindowReader(this.wasm, this.sheets, this.styles);
       this.snapshot_codec = new StoreSnapshotCodec(
@@ -1780,11 +1788,7 @@ export class StoreDataEngine {
   queryCapability(sheet: SheetId): QueryCapability {
     const meta = this.sheets.sheetMeta(sheet);
     const stats = this.getPagedStats(sheet);
-    if (
-      !this.isPaged(sheet) ||
-      stats.fullyLoaded ||
-      this.authoritative_snapshot_sheets.has(sheet)
-    ) {
+    if (!this.isPaged(sheet) || stats.fullyLoaded || this.loads.isComplete(sheet)) {
       return { status: "complete" };
     }
     return {
@@ -1796,8 +1800,9 @@ export class StoreDataEngine {
 
   getCellLoadState(addr: CellAddress): CellLoadState {
     const state = this.wasm.cellState(this.sheets.handleOf(addr.sheet), addr.row, addr.col);
-    if (state === CELL_STATE_UNLOADED) return "unloaded";
-    if (state === CELL_STATE_LOADED_EMPTY) return "loaded-empty";
+    if (state === CELL_STATE_UNLOADED || state === CELL_STATE_LOADED_EMPTY) {
+      return this.loads.isUnread(addr.sheet, addr.row, addr.col) ? "unloaded" : "loaded-empty";
+    }
     if (state === CELL_STATE_LOCAL_EDIT) return "local-edit";
     return "loaded-value";
   }
@@ -1876,34 +1881,14 @@ export class StoreDataEngine {
     this.wasm.pinViewportBands(handle ?? this.sheets.handleOf(sheet), bands);
   }
 
-  canApplyLocally(patch: DocumentOp): boolean {
-    if (patch.op === "moveCells") {
-      return movedCellBounds(patch).every((range) => this.block_loaded(range));
+  forgetCells(ranges: readonly Range[]): void {
+    if (ranges.length === 0) return;
+    this.wasm.beginMutation();
+    try {
+      for (const range of ranges) this.loads.forget(range);
+    } finally {
+      this.commit_engine_sources();
     }
-    const sheet = patchSheetId(patch);
-    if (sheet === null || !this.sheets.handles.has(sheet) || !this.isPaged(sheet)) return true;
-    if (
-      (patch.op === "setSheetMeta" &&
-        ((patch.patch.sortKeys?.length ?? 0) > 0 ||
-          (patch.patch.filters?.length ?? 0) > 0 ||
-          patch.patch.autoFilter != null)) ||
-      (patch.op === "updateTable" &&
-        patch.patch.columns?.some((column) => column.filter !== undefined) === true)
-    ) {
-      return this.queryCapability(sheet).status === "complete";
-    }
-    if (patch.op === "setRangeStyle" || patch.op === "clearRange") {
-      return this.isRangeFullyLoaded(patch.range);
-    }
-    if (
-      patch.op === "removeRows" ||
-      patch.op === "moveRows" ||
-      patch.op === "removeColumns" ||
-      patch.op === "moveColumns"
-    ) {
-      return this.wasm.isFullyLoaded(this.sheets.handleOf(sheet));
-    }
-    return true;
   }
 
   pagedDirtyCapacityIssue(patches: readonly DocumentOp[]): MutationIssue | null {
@@ -1929,14 +1914,13 @@ export class StoreDataEngine {
     );
   }
 
-  /**
-   * Capture one rectangle in WASM for undo. The returned resource is local to
-   * this store and must be disposed by history when evicted or destroyed.
-   */
-  captureRangeHistory(input: Range): CompactRangeHistory | null {
+  /** The caller disposes the result. `unread` gets the cells no page has brought. */
+  captureRangeHistory(input: Range, unread: Range[]): CompactRangeHistory | null {
     const range = normalizedRange(input);
     const sheet = this.sheets.sheetMeta(range.sheet);
     if (!rangeInSheet(range, sheet)) return null;
+
+    unread.push(...(this.loads.within(range, Number.POSITIVE_INFINITY)?.ranges ?? []));
 
     const rows = range.end.row - range.start.row + 1;
     const cols = range.end.col - range.start.col + 1;
@@ -2619,7 +2603,8 @@ export class StoreDataEngine {
       this.styles.get(cell.style),
     );
     cell.free();
-    return resolved;
+    // The grid paints the engine's loading text.
+    return this.loads.known(addr.sheet, addr.row, addr.col, resolved) ?? resolved;
   }
 
   /** The formula source at `addr`, or null if the cell isn't a formula. */
@@ -3093,7 +3078,9 @@ export class StoreDataEngine {
   }
 
   /** Persisted cells only: empty space and unstyled spill children need no history payload. */
-  captureSheetCells(sheet: SheetId): SnapshotCell[] {
+  captureSheetCells(sheet: SheetId, unread: Range[]): SnapshotCell[] {
+    const meta = this.sheets.sheetMeta(sheet);
+    unread.push(...(this.loads.inSheet(meta, Number.POSITIVE_INFINITY)?.ranges ?? []));
     const captured = this.window_reader.capturePersistedCells(sheet);
     const formulas = new Map<number, string>();
     const references = new Map<number, CellAddress>();
@@ -3172,16 +3159,13 @@ export class StoreDataEngine {
       .some((derived) => derived !== 0);
   }
 
-  /**
-   * Cells, at their address before the move, whose formula a `permute_rows`
-   * operation adjusts in a way that its inverse cannot undo. History captures
-   * them before the operation applies.
-   */
+  /** Cells, at their address before the move, whose adjusted formula the inverse cannot restore. */
   permuteRowsLosses(patch: PermuteRowsOperation): CellAddress[] {
     const bounds = normalizedRange(patch.range);
     const handle = this.sheets.handles.get(bounds.sheet);
     const order = decodeRowOrder(patch);
     if (handle === undefined || !order) return [];
+    this.load_made_blanks(patch);
 
     const cols = bounds.end.col - bounds.start.col + 1;
     const offsets = this.wasm.permuteRowsLosses(
@@ -3226,17 +3210,14 @@ export class StoreDataEngine {
     return losses;
   }
 
-  /**
-   * Cells outside both blocks, at their address before the move, whose
-   * formula a move back cannot restore: a reference that became `#REF!` or a
-   * range whose edge moved. History captures them before the move applies.
-   */
+  /** Cells outside both blocks, at their address before the move, whose formula a move back cannot restore. */
   moveCellsLosses(patch: MoveCellsOperation): CellAddress[] {
     const move = cellBlockMove(patch);
     const { from, to } = move;
     const handle = this.sheets.handles.get(from.sheet);
     const to_handle = this.sheets.handles.get(to.sheet);
     if (handle === undefined || to_handle === undefined) return [];
+    this.load_made_blanks(patch);
 
     const records = this.wasm.moveCellsLosses(
       handle,
@@ -3420,26 +3401,20 @@ export class StoreDataEngine {
     return every_record_merged ? height : null;
   }
 
-  /**
-   * Capture resolved cells and serializable sources in input order. Rows with
-   * the same selected columns share a source read, without capturing the empty
-   * bounding rectangle of a sparse selection.
-   */
+  /** In input order. `unread` gets the cells no page has brought, which read as blank. */
   captureCells(
     sheet: SheetId,
     coordinates: readonly { row: number; col: number }[],
-  ): Array<ResolvedCell & { value: CellValue; isSpillChild: boolean }> {
+    unread: Range[],
+  ): CapturedCell[] {
+    unread.push(...(this.loads.among(sheet, coordinates, Number.POSITIVE_INFINITY)?.ranges ?? []));
     if (coordinates.length === 0) return [];
 
-    const resolved = this.capture_sparse_before_cells(
-      { sheet, start: { row: 0, col: 0 }, end: { row: 0, col: 0 } },
-      coordinates.map(({ row, col }) => ({ rowOffset: row, colOffset: col })),
-    );
-    const captured = resolved.map((cell) => ({
-      ...cell,
-      value: literal_value(cell),
-      isSpillChild: false,
-    }));
+    const captured = this.captureResolvedCells(sheet, coordinates).map((cell, index) => {
+      const { row, col } = coordinates[index]!;
+      const known = this.loads.known(sheet, row, col, cell) ?? { resolved: null, style: {} };
+      return { ...known, value: literal_value(known), isSpillChild: false };
+    });
 
     const by_row = new Map<number, Map<number, number[]>>();
     for (const [index, coordinate] of coordinates.entries()) {
@@ -3530,17 +3505,11 @@ export class StoreDataEngine {
     );
   }
 
-  /**
-   * Previous values of a sparse cell list, read in one batched call.
-   *
-   * Entry `n` belongs to cell `n` of `cells` and matches what `getCell` reports
-   * for that address; the batch exists so a large `setRange` costs one crossing
-   * instead of one per captured cell.
-   */
+  /** In the order of `cells`; `null` for a cell no page has brought. */
   private capture_sparse_before_cells(
     bounds: Range,
     cells: readonly { rowOffset: number; colOffset: number }[],
-  ): ResolvedCell[] {
+  ): (ResolvedCell | null)[] {
     const rows = new Uint32Array(cells.length);
     const columns = new Uint32Array(cells.length);
 
@@ -3552,22 +3521,18 @@ export class StoreDataEngine {
     return consume_cell_snapshots(
       this.wasm.cellSnapshots(this.sheets.handleOf(bounds.sheet), rows, columns),
       (style_id) => this.styles.get(style_id),
+    ).map((cell, index) =>
+      this.loads.known(bounds.sheet, rows[index] ?? 0, columns[index] ?? 0, cell),
     );
   }
 
-  /**
-   * Previous values of one dense block, read in one packed call.
-   *
-   * Each entry is the resolved value and style `getCell` reports for the same
-   * address, so the captured `oldValue`/`oldStyle` payloads match `getCell`,
-   * and the read costs one crossing, not one per cell.
-   */
+  /** What `getCell` reports for each address, read in one crossing. */
   private capture_block_before_cells(
     bounds: Range,
     rows: number,
     cols: number,
     occupied_only = false,
-  ): Array<{ addr: CellAddress; before: ResolvedCell }> {
+  ): BeforeCell[] {
     const columns: number[] = new Array(cols);
     for (let col = 0; col < cols; col += 1) columns[col] = bounds.start.col + col;
 
@@ -3577,7 +3542,7 @@ export class StoreDataEngine {
       rows,
       columns,
     );
-    const cells: Array<{ addr: CellAddress; before: ResolvedCell }> = [];
+    const cells: BeforeCell[] = [];
     // Style ids index this window's own style list, so find its empty slots once.
     const empty_style_slots = occupied_only
       ? snapshot.styles.map((style) => Object.keys(style).length === 0)
@@ -3608,7 +3573,10 @@ export class StoreDataEngine {
 
       const row = bounds.start.row + Math.floor(offset / cols);
       const col = bounds.start.col + (offset % cols);
-      cells.push({ addr: { sheet: bounds.sheet, row, col }, before: { resolved, style } });
+      cells.push({
+        addr: { sheet: bounds.sheet, row, col },
+        before: this.loads.known(bounds.sheet, row, col, { resolved, style }),
+      });
     }
 
     return cells;
@@ -3768,7 +3736,11 @@ export class StoreDataEngine {
   /** Writes `run` with one engine call; see `setRunAt`. */
   private write_set_run(run: SetRun, changes: ChangeEvent["changes"] | null): boolean {
     const handle = this.sheets.handleOf(run.bounds.sheet);
-    const befores = changes ? run.patches.map((patch) => this.getCell(patch.addr)) : null;
+    const befores = changes
+      ? run.patches.map(({ addr }) =>
+          this.loads.known(addr.sheet, addr.row, addr.col, this.getCell(addr)),
+        )
+      : null;
     // A write without a style keeps the cell's own, as entering a value or
     // formula does in Excel, by its id; `{}` removes it.
     const cells = run.patches.map((patch, index) => ({
@@ -3782,13 +3754,13 @@ export class StoreDataEngine {
 
     run.patches.forEach((patch, index) => {
       const before = befores?.[index];
-      if (!changes || !before) return;
+      if (!changes || before === undefined) return;
       changes.push({
         addr: patch.addr,
-        oldValue: literal_of(before.resolved),
+        oldValue: value_before(before),
         newValue: patch.value,
-        oldStyle: before.style,
-        newStyle: patch.style ?? before.style,
+        oldStyle: before?.style,
+        newStyle: patch.style ?? before?.style,
       });
     });
     return true;
@@ -3846,12 +3818,15 @@ export class StoreDataEngine {
       captureDetailedChanges = false,
       trustedHistory = false,
       replayPivotSources = false,
+      beforeApply,
     }: {
       remoteLoad: boolean;
       captureChanges: boolean;
       captureDetailedChanges?: boolean;
       trustedHistory?: boolean;
       replayPivotSources?: boolean;
+      /** Runs just before `operations`, one operation or a run of `set`s, apply; an issue refuses them. */
+      beforeApply?: (operations: readonly DocumentOp[], index: number) => UnloadedIssue | null;
     },
   ): StoreDataEngineEffects {
     // A check that spans this write reads its lists again after it.
@@ -3874,9 +3849,16 @@ export class StoreDataEngine {
       // A paged sheet can refuse a block midway, once its dirty cells run out.
       const writes_runs = this.storage_options.storage !== "paged";
       let single_until = 0;
+      let announced_until = 0;
       for (let operation_index = 0; operation_index < patches.length; operation_index++) {
         const patch = patches[operation_index];
         if (patch === undefined) continue;
+        if (beforeApply && operation_index >= announced_until) {
+          announced_until = endOfSets(patches, operation_index);
+          const operations = patches.slice(operation_index, announced_until);
+          refused = beforeApply(operations, operation_index) ?? undefined;
+          if (refused) break;
+        }
         const run =
           patch.op === "set" &&
           writes_runs &&
@@ -3887,6 +3869,7 @@ export class StoreDataEngine {
         if (run && run.patches.length > 1) {
           if (this.write_set_run(run, changes)) {
             applied_patches.push(...run.patches);
+            for (const written of run.patches) this.loads.follow(written);
             touched_sheets.add(run.bounds.sheet);
             operation_index += run.patches.length - 1;
             continue;
@@ -3894,13 +3877,18 @@ export class StoreDataEngine {
           single_until = operation_index + run.patches.length;
         }
 
-        // Planned before the edit, from the same rule the undo inverse uses.
         const pivot_plan = planPivotEdit(patch, this.workbook.sheets);
         const rewrites = pivot_plan ? pivotRewrites(this.workbook.sheets, pivot_plan) : [];
         this.refusal = null;
         if (!this.apply_patch(patch, changes, captureDetailedChanges, trustedHistory)) {
           if (this.refusal === null) continue;
-          refused = { operationIndex: operation_index, message: this.refusal };
+          const message = this.refusal;
+          refused = {
+            kind: "invalid-operation",
+            severity: "error",
+            operationIndex: operation_index,
+            message,
+          };
           break;
         }
         if (rewrites.length > 0) {
@@ -3909,6 +3897,7 @@ export class StoreDataEngine {
         }
 
         applied_patches.push(patch);
+        this.loads.follow(patch);
 
         // A removed sheet has no spill blockers left to rebuild.
         const touched_sheet = patch.op === "removeSheet" ? null : patchSheetId(patch);
@@ -3969,6 +3958,28 @@ export class StoreDataEngine {
     return target === null || !isDashboard(this.sheets.find(target));
   }
 
+  private load_made_blanks(patch: MoveCellsOperation | PermuteRowsOperation): void {
+    if (this.loads.madeBlanksReadBy(patch).length === 0) return;
+    this.wasm.beginPageLoad();
+    try {
+      this.write_made_blanks(patch);
+    } finally {
+      this.commit_engine_sources();
+    }
+  }
+
+  private write_made_blanks(patch: DocumentOp): boolean {
+    return this.loads.madeBlanksReadBy(patch).every((made) => {
+      const cells = Array.from({ length: made.end.row - made.start.row + 1 }, (_, offset) => ({
+        offset,
+        value: { kind: "literal", value: null } as const,
+      }));
+      if (!this.write_sparse_block(made, cells)) return false;
+      this.loads.blanksWritten(made);
+      return true;
+    });
+  }
+
   private apply_patch(
     patch: DocumentOp,
     changes: ChangeEvent["changes"] | null,
@@ -3976,6 +3987,12 @@ export class StoreDataEngine {
     trusted_history = false,
   ): boolean {
     if (!this.sheet_takes(patch)) return false;
+    if (
+      (patch.op === "setRangeStyle" || patch.op === "permuteRows" || patch.op === "moveCells") &&
+      !this.write_made_blanks(patch)
+    ) {
+      return false;
+    }
 
     switch (patch.op) {
       case "set": {
@@ -4011,19 +4028,19 @@ export class StoreDataEngine {
             row: bounds.start.row + cell.rowOffset,
             col: bounds.start.col + cell.colOffset,
           },
-          before: before_cells?.[index] ?? null,
+          before: before_cells?.[index],
         }));
 
         this.range_mutation_stats.jsPatchObjects += patch.cells.length;
         if (!this.write_sparse_block(bounds, sparse_cells)) return false;
         if (changes) {
           for (const cell of sparse_cells) {
-            if (!cell.before) continue;
+            if (cell.before === undefined) continue;
             changes.push({
               addr: cell.addr,
-              oldValue: literal_of(cell.before.resolved),
+              oldValue: value_before(cell.before),
               newValue: cell.value,
-              oldStyle: cell.before.style,
+              oldStyle: cell.before?.style,
               newStyle: cell.style,
             });
           }
@@ -4083,9 +4100,9 @@ export class StoreDataEngine {
           const next = packedCellValue(block, sources, offset);
           changes.push({
             addr: entry.addr,
-            oldValue: literal_of(entry.before.resolved),
+            oldValue: value_before(entry.before),
             newValue: next,
-            oldStyle: entry.before.style,
+            oldStyle: entry.before?.style,
           });
         }
 
@@ -4173,9 +4190,9 @@ export class StoreDataEngine {
           for (const entry of before_cells) {
             changes.push({
               addr: entry.addr,
-              oldValue: literal_of(entry.before.resolved),
+              oldValue: value_before(entry.before),
               newValue: { kind: "literal", value: null },
-              oldStyle: entry.before.style,
+              oldStyle: entry.before?.style,
             });
           }
         }
@@ -5499,34 +5516,29 @@ export class StoreDataEngine {
     this.refresh_named_formulas();
   }
 
-  /** Whether every cell of the block is loaded, so a move can read and write it. */
-  private block_loaded(range: Range): boolean {
-    if (!this.sheets.handles.has(range.sheet) || !this.isPaged(range.sheet)) return true;
-    return this.isRangeFullyLoaded(range);
-  }
-
-  /**
-   * Cell-level effects of a row permutation, for listeners that ask for them
-   * (such as a row bridge). Other listeners read the operation's range.
-   */
+  /** For listeners that ask for cells (such as a row bridge); others read the operation's range. */
   private push_permuted_changes(
     bounds: Range,
-    before_cells: Array<{ addr: CellAddress; before: ResolvedCell }>,
+    before_cells: readonly BeforeCell[],
     changes: ChangeEvent["changes"],
   ): void {
+    const loaded = before_cells.filter(
+      ({ addr }) => !this.loads.isUnread(addr.sheet, addr.row, addr.col),
+    );
     const after = this.captureCells(
       bounds.sheet,
-      before_cells.map(({ addr }) => addr),
+      loaded.map(({ addr }) => addr),
+      [],
     );
-    for (const [index, entry] of before_cells.entries()) {
+    for (const [index, entry] of loaded.entries()) {
       const next = after[index];
       if (!next) continue;
 
       changes.push({
         addr: entry.addr,
-        oldValue: literal_of(entry.before.resolved),
+        oldValue: value_before(entry.before),
         newValue: next.value,
-        oldStyle: entry.before.style,
+        oldStyle: entry.before?.style,
       });
     }
   }
@@ -5803,7 +5815,7 @@ export class StoreDataEngine {
 
     this.window_reader.conditionalRulesChanged(snapshot.id);
     this.view.sheetLoaded(snapshot.id);
-    if (this.snapshot_authoritative) this.authoritative_snapshot_sheets.add(snapshot.id);
+    if (this.snapshot_authoritative) this.loads.snapshotLoaded(snapshot.id);
     return true;
   }
 
@@ -5826,7 +5838,7 @@ export class StoreDataEngine {
     if (this.workbook.activeSheet === sheet_id && !fallback) return false;
     if (!this.removeSheetFormulaIdentity(sheet_id)) return false;
     this.sheets.retire(sheet_id);
-    this.authoritative_snapshot_sheets.delete(sheet_id);
+    this.loads.removeSheet(sheet_id);
     this.view.removeSheet(sheet_id);
     this.window_reader.removeSheet(sheet_id);
     this.sheets.removeSheetAt(index);
@@ -6239,6 +6251,7 @@ export class StoreDataEngine {
       }
     }
 
+    this.loads.pageLoaded(sheet, columns, start, start + row_count);
     if (cells.length === 0) return;
     const bounds: Range = {
       sheet,
@@ -6304,7 +6317,7 @@ export class StoreDataEngine {
     if (!accepted) throw new Error("snapshot hydration contains invalid persisted sources");
     this.snapshot_authoritative = true;
     for (const sheet of snapshot.sheets) {
-      this.authoritative_snapshot_sheets.add(sheet.id);
+      this.loads.snapshotLoaded(sheet.id);
       this.view.cellsLoaded(sheet.id);
     }
 
@@ -6408,6 +6421,7 @@ export class StoreDataEngine {
         this.hostFunctions?.adopt(replacement);
         this.view.replaceEngine(replacement);
         this.window_reader.replaceEngine(replacement);
+        this.loads.replaceEngine(replacement);
         this.paged_dirty_preflight?.replaceEngine(replacement);
 
         for (const snapshot of history) snapshot.replace(snapshot.replacement);
@@ -6433,7 +6447,7 @@ export class StoreDataEngine {
     this.window_reader.clear();
     this.styles.clear();
     this.sheets.handles.clear();
-    this.authoritative_snapshot_sheets.clear();
+    this.loads.clear();
     this.wasm.free();
     this.disposed = true;
   }

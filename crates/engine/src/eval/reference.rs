@@ -30,6 +30,7 @@ use crate::store::names::NameScope;
 use crate::store::CellStore;
 use crate::types::{CellRange, EvalResult, FormulaError, Value};
 
+use super::argument::Reference;
 use super::lookup::{option_code, positive_index};
 use super::matrix::{optional_ast, range_from_ast, EvalMatrix, SPILL_MAX_COLS, SPILL_MAX_ROWS};
 use super::place::{current_formula_origin, read_shifted};
@@ -184,7 +185,7 @@ const fn sheet_ref(handle: SheetHandle) -> SheetRef {
 
 /// A reference this evaluation computed. It names the cells it was computed
 /// for, so it is `$`-fixed and a reference shift does not move it again.
-const fn range_ast(range: CellRange) -> Ast {
+pub(super) const fn range_ast(range: CellRange) -> Ast {
     Ast::AbsRange(
         sheet_ref(range.sheet),
         range.row_start,
@@ -494,60 +495,36 @@ impl CellStore {
             return Err(FormulaError::Value);
         }
 
-        let written = range_from_ast(&arguments[0], self.name_scope(sheet));
-        // A LAMBDA parameter bound to a range is that range (`LAMBDA(r,OFFSET(r,1,0))`).
-        let base = written.or_else(|| {
-            super::analysis::lambda::parameter_reference(pass.results.call_frame(), &arguments[0])
-        });
-        let source = match base {
-            Some(source) => source,
-            None => {
-                return Err(match self.eval_ast(&arguments[0], sheet, pass, depth + 1) {
-                    Value::Error(error) => error,
-                    Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Blank => {
-                        FormulaError::Value
-                    }
-                });
-            }
-        };
-        let mut integer = |index: usize, default: i64| -> Result<i64, FormulaError> {
-            match arguments.get(index) {
-                None | Some(Ast::Missing) => Ok(default),
-                Some(expression) => {
-                    offset_count(&self.eval_ast(expression, sheet, pass, depth + 1))
-                }
-            }
-        };
-        let rows = integer(1, 0)?;
-        let columns = integer(2, 0)?;
-        let height = integer(3, i64::from(source.row_end - source.row_start) + 1)?;
-        let width = integer(4, i64::from(source.col_end - source.col_start) + 1)?;
-        if height <= 0 || width <= 0 {
+        let at = EvalAt::new(sheet, depth + 1);
+        let base = self.eval_argument(&arguments[0], at, pass);
+        let Reference::Range(source) = base.into_reference()? else {
             return Err(FormulaError::Value);
-        }
-
-        let row = i64::from(source.row_start)
-            .checked_add(rows)
-            .ok_or(FormulaError::Ref)?;
-        let column = i64::from(source.col_start)
-            .checked_add(columns)
-            .ok_or(FormulaError::Ref)?;
-        let row_end = row.checked_add(height - 1).ok_or(FormulaError::Ref)?;
-        let col_end = column.checked_add(width - 1).ok_or(FormulaError::Ref)?;
-        if row < 0
-            || column < 0
-            || row_end >= SPILL_MAX_ROWS as i64
-            || col_end >= SPILL_MAX_COLS as i64
-        {
-            return Err(FormulaError::Ref);
-        }
-
+        };
+        let mut number = |index: usize| match arguments.get(index) {
+            None | Some(Ast::Missing) => Ok(None),
+            Some(expression) => {
+                number_from_value(&self.eval_ast(expression, sheet, pass, depth + 1)).map(Some)
+            }
+        };
+        let (rows, columns, height, width) = (number(1)?, number(2)?, number(3)?, number(4)?);
+        let (row_start, row_end) = offset_span(
+            (source.row_start, source.row_end),
+            rows,
+            height,
+            SPILL_MAX_ROWS,
+        )?;
+        let (col_start, col_end) = offset_span(
+            (source.col_start, source.col_end),
+            columns,
+            width,
+            SPILL_MAX_COLS,
+        )?;
         Ok(CellRange::new(
             source.sheet,
-            row as u32,
-            column as u32,
-            row_end as u32,
-            col_end as u32,
+            row_start,
+            col_start,
+            row_end,
+            col_end,
         ))
     }
 
@@ -903,12 +880,26 @@ impl CellStore {
     }
 }
 
-/// An `OFFSET` count or size from its argument's `value`, truncated;
-/// `#REF!` outside `i64`.
-fn offset_count(value: &Value) -> Result<i64, FormulaError> {
-    let number = number_from_value(value)?.trunc();
-    if number < i64::MIN as f64 || number >= i64::MAX as f64 {
+/// The first and last row, or column, of a range.
+type Span = (u32, u32);
+
+/// OFFSET's rows (or columns), from those of its base. A negative size runs up
+/// or left from the shifted first one, and a size between -1 and 1 takes two.
+fn offset_span(
+    (first, last): Span,
+    shift: Option<f64>,
+    size: Option<f64>,
+    limit: usize,
+) -> Result<Span, FormulaError> {
+    let start = f64::from(first) + shift.unwrap_or(0.0).trunc();
+    let end = match size {
+        None => start + f64::from(last - first),
+        Some(0.0) => return Err(FormulaError::Ref),
+        Some(cells) => start + cells.trunc() - cells.signum(),
+    };
+    let (low, high) = (start.min(end), start.max(end));
+    if low < 0.0 || high >= limit as f64 {
         return Err(FormulaError::Ref);
     }
-    Ok(number as i64)
+    Ok((low as u32, high as u32))
 }

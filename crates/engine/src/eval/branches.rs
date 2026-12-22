@@ -46,6 +46,12 @@ enum Pick {
     Value(Value),
 }
 
+/// Whether a call of `func` returns one of its arguments for each element of an
+/// array, so its result is an array of values.
+pub(super) fn branches_are_lifted(func: Func, arguments: &[Ast], shapes: Shapes<'_>) -> bool {
+    Branching::of(func).is_some_and(|kind| kind.lifts(arguments, shapes))
+}
+
 impl Branching {
     #[expect(
         clippy::wildcard_enum_match_arm,
@@ -221,10 +227,12 @@ impl CellStore {
         Some(self.eval_branches(call, sheet, pass, depth))
     }
 
-    /// The argument a call of `func` returns where a reference must be, as
+    /// The argument a call of `func` returns as it is, a reference too, as
     /// in `A1:IF(B1,A3,A4)`: the branch, choice or result the scalar rule
-    /// takes. `None` when `func` returns none of its arguments; the value the
-    /// call gives instead of an argument, such as IF's FALSE, is `Err`.
+    /// takes. `None` when the call returns none of its arguments whole: a
+    /// lifted call, IFERROR and IFNA, whose result is never a reference, and
+    /// every other function. The value the call gives instead of an
+    /// argument, such as IF's FALSE, is `Err`.
     pub(super) fn returned_argument<'a>(
         &self,
         func: Func,
@@ -233,6 +241,13 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
     ) -> Option<Result<&'a Ast, Value>> {
         let kind = Branching::of(func)?;
+        if matches!(kind, Branching::IfError | Branching::IfNa)
+            || !kind.takes(arguments.len())
+            || kind.lifts(arguments, pass.shapes(self.name_scope(at.sheet)))
+        {
+            return None;
+        }
+
         let picked = kind.pick(arguments, |index| {
             self.eval_ast(&arguments[index], at.sheet, pass, at.depth + 1)
         });

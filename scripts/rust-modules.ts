@@ -114,6 +114,14 @@ function tokenize(source: string): Token[] {
   return tokens;
 }
 
+/** Whether the source defines a function; `fn(u32)`, the type, is none. */
+export function definesFunction(source: string): boolean {
+  const tokens = tokenize(source);
+  return tokens.some(
+    ({ text }, index) => text === "fn" && /^\w/u.test(tokens[index + 1]?.text ?? ""),
+  );
+}
+
 /** The index after the bracket that closes the one at `open`. */
 function closing_index(tokens: readonly Token[], open: number): number {
   let depth = 0;

@@ -284,9 +284,6 @@ const EVERY_ARGUMENT: fn(u16) -> ValueArgs = |_| ValueArgs::ALL;
 /// A family of Analysis ToolPak functions that take one value in every
 /// argument and refuse a range there (`eval/lift.rs`).
 const EVERY_TOOLPAK_ARGUMENT: fn(u16) -> ValueArgs = |_| ValueArgs::ALL.refusing_ranges();
-/// A family whose functions take ranges, arrays or LAMBDAs, and are never
-/// lifted.
-const NO_VALUE_ARGS: fn(u16) -> ValueArgs = |_| ValueArgs::NONE;
 
 /// The arguments of a LAMBDA-family function that take one value:
 /// MAKEARRAY's row and column counts and REDUCE's initial value. A range
@@ -312,7 +309,7 @@ const FAMILIES: &[Family] = &[
         names: groupby::NAMES,
         module: Module::Array,
         reference_cells: NO_REFERENCE_CELLS,
-        value_args: NO_VALUE_ARGS,
+        value_args: |id| groupby::value_args(groupby::Function::of(id)),
         evaluate: None,
         evaluate_ast: Some(ast_hook!(groupby_ast: groupby::evaluate_ast)),
         array: Some(array_hooks!(groupby_array: groupby::evaluate_matrix)),
@@ -321,7 +318,7 @@ const FAMILIES: &[Family] = &[
         names: aggregate::NAMES,
         module: Module::Math,
         reference_cells: NO_REFERENCE_CELLS,
-        value_args: |_| ValueArgs::at(&[0]),
+        value_args: |_| ValueArgs::at(&[0, 1]),
         evaluate: None,
         evaluate_ast: Some(ast_hook!(aggregate_ast: aggregate::evaluate_ast)),
         array: None,
@@ -330,7 +327,7 @@ const FAMILIES: &[Family] = &[
         names: database::NAMES,
         module: Module::Database,
         reference_cells: NO_REFERENCE_CELLS,
-        value_args: NO_VALUE_ARGS,
+        value_args: |_| database::VALUE_ARGS,
         evaluate: None,
         evaluate_ast: Some(ast_hook!(database_ast: database::evaluate_ast)),
         array: None,
@@ -449,7 +446,7 @@ const FAMILIES: &[Family] = &[
         names: euro::NAMES,
         module: Module::Finance,
         reference_cells: NO_REFERENCE_CELLS,
-        value_args: NO_VALUE_ARGS,
+        value_args: |id| euro::value_args(euro::Function::of(id)),
         evaluate: None,
         evaluate_ast: Some(ast_hook!(euro_ast: euro::evaluate_ast)),
         array: None,
@@ -530,7 +527,7 @@ const FAMILIES: &[Family] = &[
         names: phonetic::NAMES,
         module: Module::Text,
         reference_cells: NO_REFERENCE_CELLS,
-        value_args: NO_VALUE_ARGS,
+        value_args: |id| phonetic::value_args(phonetic::Function::of(id)),
         evaluate: None,
         evaluate_ast: Some(ast_hook!(phonetic_ast: phonetic::evaluate_ast)),
         array: None,
@@ -539,7 +536,7 @@ const FAMILIES: &[Family] = &[
         names: reshape::NAMES,
         module: Module::Array,
         reference_cells: NO_REFERENCE_CELLS,
-        value_args: NO_VALUE_ARGS,
+        value_args: |id| reshape::value_args(reshape::Function::of(id)),
         evaluate: None,
         evaluate_ast: None,
         array: Some(array_hooks!(reshape_array: reshape::evaluate)),
@@ -636,6 +633,10 @@ pub(crate) fn profile(id: u16) -> u8 {
         .and_then(|first| NAME_PROFILES.get(first + usize::from(id & NAME_MASK)))
         .copied()
         .unwrap_or(0)
+}
+
+pub(crate) fn value_args(id: u16) -> ValueArgs {
+    (family(id).value_args)(id)
 }
 
 // Finds the registry id of `input` at compile time, so the named ids below stay right when
