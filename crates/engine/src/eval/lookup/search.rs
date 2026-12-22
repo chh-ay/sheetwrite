@@ -1,11 +1,7 @@
 //! Searches of a lookup list, and the index a pass keeps for a shared one.
 
-use std::rc::Rc;
-
-use regex_lite::Regex;
-
 use super::*;
-use crate::eval::regex_patterns::build_regex;
+use crate::eval::analysis::lookup_pattern_matches_family;
 use crate::eval::value::fold_case_into;
 use crate::families::{self, Module};
 use crate::sorting::number_key;
@@ -187,12 +183,14 @@ impl SearchState {
 }
 
 /// `shared` is set for a list that several formulas read: only there do the
-/// order check and the index pay off.
+/// order check and the index pay off. `pattern` is the key of a
+/// [`Search::Regex`] when it is text.
 pub(super) fn find_match<L: SearchList>(
     list: &L,
     key: Entry<'_>,
     search: Search,
     shared: Option<&SearchState>,
+    pattern: Option<&mut LookupPattern>,
 ) -> FormulaResult<Option<usize>> {
     let sorted = |order| shared.is_some_and(|state| state.is_sorted(list, order));
     Ok(match search {
@@ -203,13 +201,10 @@ pub(super) fn find_match<L: SearchList>(
             }
         },
         Search::Regex(occurrence) => {
-            let Entry::Text(pattern) = key else {
+            let Some(pattern) = pattern else {
                 return Ok(scan(list, key, (Fallback::Nothing, occurrence), shared));
             };
-            let regex = regex_program_family(pattern)?;
-            occurrence.find(list.len(), |position| {
-                matches!(list.entry(position), Entry::Text(text) if regex_matches_family(&regex, text))
-            })
+            return pattern_scan(list, pattern, occurrence);
         }
         Search::Scan(fallback, occurrence) => scan(list, key, (fallback, occurrence), shared),
         Search::Binary(fallback, order) => binary_search(list, key, fallback, order),
@@ -350,16 +345,22 @@ fn wildcard_scan<L: SearchList>(
     ))
 }
 
-/// The suffix keeps the pattern compiler and [`regex_matches_family`] out of
-/// line, in the text family's module with the REGEX functions.
-#[inline(never)]
-fn regex_program_family(pattern: &str) -> FormulaResult<Rc<Regex>> {
-    build_regex(pattern, false)
-}
-
-#[inline(never)]
-fn regex_matches_family(regex: &Regex, text: &str) -> bool {
-    regex.is_match(text)
+fn pattern_scan<L: SearchList>(
+    list: &L,
+    pattern: &mut LookupPattern,
+    occurrence: Occurrence,
+) -> FormulaResult<Option<usize>> {
+    let mut failure = None;
+    let found = occurrence.find(list.len(), |position| {
+        let Entry::Text(text) = list.entry(position) else {
+            return false;
+        };
+        lookup_pattern_matches_family(pattern, text).unwrap_or_else(|error| {
+            failure = Some(error);
+            true
+        })
+    });
+    failure.map_or(Ok(found), Err)
 }
 
 /// Excel's halving steps, which also decide the answer in an unsorted list.

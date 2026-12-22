@@ -3,7 +3,9 @@
 //! of such a file writes it.
 
 use super::{add_edit, edited, Edit, TokenView};
-use crate::calc::{lookup_func, parse, value_args, Ast, Func, TableColumns, Tok};
+use crate::calc::{
+    lookup_func, parse, value_args, Ast, Func, TableColumns, Tok, PARSE_RECURSION_LIMIT,
+};
 use crate::eval::{ast_produces_array, Shapes};
 
 /// Where an operand stands for Excel's legacy evaluation, which reads a
@@ -225,9 +227,13 @@ pub(super) struct ImplicitIntersection {
 
 impl LegacyReading {
     /// The reading of the formula in `view`, or `None` when its tokens are
-    /// not one formula that this reading follows.
+    /// not one formula that this reading follows. The walk goes one call
+    /// deeper for each bracket, so it leaves out what the parser refuses for
+    /// its nesting.
     pub(super) fn of(view: &TokenView<'_, '_>, source: &str, shapes: Shapes<'_>) -> Option<Self> {
-        if view.tokens.iter().any(|token| token.tok.is_err()) {
+        if view.nesting > PARSE_RECURSION_LIMIT
+            || view.tokens.iter().any(|token| token.tok.is_err())
+        {
             return None;
         }
         let mut walk = LegacyWalk {

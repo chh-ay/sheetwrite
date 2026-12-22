@@ -1,7 +1,7 @@
 //! Excel serial date conversion, parsing, and formatting.
 
 use crate::calc::Func;
-use crate::clock::unix_milliseconds;
+use crate::clock::local_milliseconds;
 use crate::convert::div_floor;
 use crate::convert::{div_floor_nonnegative, rem_floor_nonnegative};
 use crate::types::FormulaError;
@@ -30,11 +30,12 @@ pub(crate) struct YearMonthDay {
     pub(crate) day: i64,
 }
 
-/// The host's current instant as a UTC serial, the conversion the TypeScript
-/// store uses for `recalculateVolatile`, so both clocks agree to the
-/// millisecond in every host timezone.
+/// What the user's wall clock shows, as a serial. `recalculateVolatile` of the
+/// TypeScript store converts its date the same way, so both agree in every time
+/// zone.
 pub(super) fn host_clock_serial() -> f64 {
-    unix_milliseconds() / MILLISECONDS_PER_DAY + UNIX_EPOCH_SERIAL as f64
+    // Whole milliseconds, so only the division rounds, as in core's `dateToSerial`.
+    (local_milliseconds() + UNIX_EPOCH_SERIAL as f64 * MILLISECONDS_PER_DAY) / MILLISECONDS_PER_DAY
 }
 
 /// The days from 1970-01-01 to a date of the real (proleptic Gregorian)
@@ -678,10 +679,10 @@ fn holiday_serials(values: &FuncAccumulator, index: usize) -> Result<Vec<i64>, F
     for entry in entries {
         let number = match &entry.value {
             Value::Blank => continue,
-            Value::Text(text) if text.trim().is_empty() => continue,
+            Value::Number(number) => *number,
             Value::Text(text) => number_from_text(text)?,
+            Value::Bool(_) => return Err(FormulaError::Value),
             Value::Error(error) => return Err(*error),
-            value @ (Value::Number(_) | Value::Bool(_)) => number_from_value(value)?,
         };
         if !number.is_finite() {
             return Err(FormulaError::Num);
@@ -697,17 +698,27 @@ fn holiday_serials(values: &FuncAccumulator, index: usize) -> Result<Vec<i64>, F
     Ok(sorted)
 }
 
+/// The days that WORKDAY and WORKDAY.INTL move. Unlike the months of EDATE they
+/// round down, so -0.5 is one workday back.
+pub(super) fn workdays_arg(values: &FuncAccumulator) -> Result<i64, FormulaError> {
+    let days = number_arg(values, 1, None)?.floor();
+    if days.abs() > MAX_DATE_SCAN as f64 {
+        return Err(FormulaError::Num);
+    }
+
+    Ok(days as i64)
+}
+
 fn workday(values: &FuncAccumulator) -> Result<f64, FormulaError> {
     require_arity(values, 2, 3)?;
     let current = serial_date_arg(values, 0)?;
-    let days = integer_arg(values, 1, None)?;
-    let mut holidays = holiday_serials(values, 2)?;
+    let days = workdays_arg(values)?;
+    // Excel checks no holiday then: `=WORKDAY(45000,0,"x")` is 45000.
     if days == 0 {
         return Ok(current as f64);
     }
-    if days.unsigned_abs() > MAX_DATE_SCAN as u64 {
-        return Err(FormulaError::Num);
-    }
+
+    let mut holidays = holiday_serials(values, 2)?;
     // Count whole weeks and holidays instead of visiting every calendar day.
     let mut retained = 0;
     for index in 0..holidays.len() {
@@ -824,12 +835,12 @@ fn actual_actual_yearfrac(start: i64, end: i64) -> Result<f64, FormulaError> {
         year: start_year,
         month: start_month,
         day: start_day,
-    } = excel_date_parts(start as f64).ok_or(FormulaError::Num)?;
+    } = date_parts(start as f64).ok_or(FormulaError::Num)?;
     let YearMonthDay {
         year: end_year,
         month: end_month,
         day: end_day,
-    } = excel_date_parts(end as f64).ok_or(FormulaError::Num)?;
+    } = date_parts(end as f64).ok_or(FormulaError::Num)?;
     let days = (end - start) as f64;
     if start_year == end_year
         || (end_year == start_year + 1 && (end_month, end_day) <= (start_month, start_day))
@@ -844,12 +855,7 @@ fn actual_actual_yearfrac(start: i64, end: i64) -> Result<f64, FormulaError> {
     let years = end_year - start_year + 1;
     let mut calendar_days = 0i64;
     for year in start_year..=end_year {
-        // 1900 counts 365 days here, although Excel's calendar has a February 29.
-        calendar_days += if is_leap_year(year) && year != 1900 {
-            366
-        } else {
-            365
-        };
+        calendar_days += if is_leap_year(year) { 366 } else { 365 };
     }
     Ok(days / (calendar_days as f64 / years as f64))
 }
@@ -863,12 +869,12 @@ fn days_360(start: i64, end: i64, european: bool) -> Result<i64, FormulaError> {
         year: start_year,
         month: start_month,
         day: mut start_day,
-    } = excel_date_parts(start as f64).ok_or(FormulaError::Num)?;
+    } = date_parts(start as f64).ok_or(FormulaError::Num)?;
     let YearMonthDay {
         year: end_year,
         month: end_month,
         day: mut end_day,
-    } = excel_date_parts(end as f64).ok_or(FormulaError::Num)?;
+    } = date_parts(end as f64).ok_or(FormulaError::Num)?;
     if european {
         start_day = start_day.min(30);
         end_day = end_day.min(30);
@@ -891,8 +897,6 @@ fn days_360(start: i64, end: i64, european: bool) -> Result<i64, FormulaError> {
     Ok((end_year - start_year) * 360 + (end_month - start_month) * 30 + end_day - start_day)
 }
 
-/// YEARFRAC(start, end, [basis]). The order of the two dates makes no
-/// difference: the result is never below zero.
 fn yearfrac(values: &FuncAccumulator) -> Result<f64, FormulaError> {
     require_arity(values, 2, 3)?;
     let start = serial_date_arg(values, 0)?;
@@ -901,15 +905,20 @@ fn yearfrac(values: &FuncAccumulator) -> Result<f64, FormulaError> {
     if !(0..=4).contains(&basis) {
         return Err(FormulaError::Num);
     }
-    let (lower, upper) = (start.min(end), start.max(end));
-    Ok(match basis {
+    let (lower, upper, sign) = if start <= end {
+        (start, end, 1.0)
+    } else {
+        (end, start, -1.0)
+    };
+    let fraction = match basis {
         0 => days_360(lower, upper, false)? as f64 / 360.0,
         1 => actual_actual_yearfrac(lower, upper)?,
         2 => (upper - lower) as f64 / 360.0,
         3 => (upper - lower) as f64 / 365.0,
         4 => days_360(lower, upper, true)? as f64 / 360.0,
         _ => unreachable!(),
-    })
+    };
+    Ok(fraction * sign)
 }
 
 /// A part of DATE or TIME: a minute of -2.5 is -3.

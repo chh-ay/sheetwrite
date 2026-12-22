@@ -1,6 +1,6 @@
-// The parts of a saved range that a row or column insert or delete of someone else leaves together.
+// The parts of a saved range that a row or column edit of someone else leaves together.
 
-import { type AxisResize } from "./axis-resize.js";
+import { type AxisChange, isSwap } from "./axis-resize.js";
 import type { Range } from "./types/coordinates.js";
 
 export interface RangePiece {
@@ -18,13 +18,29 @@ export function cellCount({ start, end }: Range): number {
   return (end.row - start.row + 1) * (end.col - start.col + 1);
 }
 
-/** An insert splits a piece around the new lines; a delete cuts its lines out. */
-export function piecesAfterResize(piece: RangePiece, edit: AxisResize): RangePiece[] {
+/** An insert splits a piece around the new lines, a delete cuts its lines out, and a move takes its lines elsewhere. */
+export function piecesAfterChange(piece: RangePiece, edit: AxisChange): RangePiece[] {
   const { range } = piece;
   if (range.sheet !== edit.sheet) return [piece];
-  const { axis, at, delta } = edit;
+  const { axis, at } = edit;
   const start = range.start[axis];
   const end = range.end[axis] + 1;
+
+  if (isSwap(edit)) {
+    const middle = at + edit.first;
+    const last = middle + edit.second;
+    const between = (from: number, to: number, shift: number) =>
+      part(piece, axis, Math.max(start, from), Math.min(end, to), shift);
+
+    return [
+      between(start, at, 0),
+      between(at, middle, edit.second),
+      between(middle, last, -edit.first),
+      between(last, end, 0),
+    ].filter((kept) => kept !== null);
+  }
+
+  const { delta } = edit;
   const before = part(piece, axis, start, Math.min(end, at), 0);
   const after = part(piece, axis, Math.max(start, delta < 0 ? at - delta : at), end, delta);
   return [before, after].filter((kept) => kept !== null);
@@ -32,7 +48,7 @@ export function piecesAfterResize(piece: RangePiece, edit: AxisResize): RangePie
 
 function part(
   piece: RangePiece,
-  axis: AxisResize["axis"],
+  axis: AxisChange["axis"],
   start: number,
   end: number,
   shift: number,

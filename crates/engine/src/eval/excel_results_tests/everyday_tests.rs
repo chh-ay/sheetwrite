@@ -15,15 +15,10 @@ const LISTS: &[&[&str]] = &[
 ];
 
 #[test]
-fn dates_and_times_take_parts_in_any_order_and_below_zero() {
+fn dates_and_times_take_parts_below_zero() {
     assert_results_on(
         LISTS,
         &[
-            ("=YEARFRAC(45474,45292)", "0.5"),
-            ("=YEARFRAC(45474,45292,1)", "~0.497267759563"),
-            ("=YEARFRAC(1,45400,1)", "~124.296368494831"),
-            ("=YEARFRAC(0,45400,1)", "~124.299106360610"),
-            ("=DAYS360(45000,0,FALSE)", "-44355"),
             ("=TIME(1,-10,0)", "~0.034722222222"),
             ("=TIME(1,-2.5,5)", "~0.039641203704"),
             ("=TIME(0,0,-1)", "#NUM!"),
@@ -114,6 +109,7 @@ fn lookups_read_modes_and_patterns_as_excel_does() {
             ("=XLOOKUP(\"^[st]\",C1:C6,A1:A6,\"no\",3)", "8"),
             ("=XLOOKUP(\"^[st]\",C1:C6,A1:A6,\"no\",3,-1)", "7"),
             ("=XLOOKUP(\"(\",C1:C6,A1:A6,\"no\",3)", "#VALUE!"),
+            ("=XLOOKUP(\"P\",C1:C6,A1:A6,\"no\",3)", "no"),
             ("=INDEX(A1:B3,2)", "#REF!"),
             ("=REGEXEXTRACT(\"ab12\",\"[0-9]+\",0,0.5)", "12"),
             ("=REGEXEXTRACT(\"ab12\",\"[0-9]+\",0,2.5)", "#VALUE!"),

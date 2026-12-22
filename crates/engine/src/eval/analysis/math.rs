@@ -237,14 +237,16 @@ pub(in crate::eval) fn streamed_paired_squares(
             if right_error.is_some() {
                 continue;
             }
-            match right_cursor.number(&mut context) {
-                Ok(right_number) => {
-                    if let (Some(left_value), Some(right_value)) = (left_number, right_number) {
-                        sum += paired_term(function, left_value, right_value);
-                        has_pair = true;
-                    }
+            let right_number = match right_cursor.number(&mut context) {
+                Ok(number) => number,
+                Err(error) => {
+                    right_error = Some(error);
+                    continue;
                 }
-                Err(error) => right_error = Some(error),
+            };
+            if let (Some(left_value), Some(right_value)) = (left_number, right_number) {
+                sum += paired_term(function, left_value, right_value);
+                has_pair = true;
             }
         }
         right_error.map_or_else(|| paired_result(sum, has_pair), Err)
