@@ -171,6 +171,11 @@ fn temporal_serial(value: &Value) -> Result<f64, FormulaError> {
 }
 
 fn serial_date_arg(values: &FuncAccumulator, index: usize) -> Result<i64, FormulaError> {
+    Ok(date_number_arg(values, index)?.floor() as i64)
+}
+
+/// The date argument `index` with its time.
+fn date_number_arg(values: &FuncAccumulator, index: usize) -> Result<f64, FormulaError> {
     let value = values.arg_value(index).ok_or(FormulaError::Value)?;
     let number = match value {
         Value::Text(text) => number_from_text(text)?,
@@ -181,11 +186,10 @@ fn serial_date_arg(values: &FuncAccumulator, index: usize) -> Result<i64, Formul
     if !number.is_finite() {
         return Err(FormulaError::Num);
     }
-    let serial = number.floor();
-    if !(0.0..=MAX_DATE_SERIAL as f64).contains(&serial) {
+    if !(0.0..=MAX_DATE_SERIAL as f64).contains(&number.floor()) {
         return Err(FormulaError::Num);
     }
-    Ok(serial as i64)
+    Ok(number)
 }
 
 /// The month names end to end, with where each ends: one byte string and a
@@ -1058,9 +1062,12 @@ fn week_num_function(values: &FuncAccumulator) -> Result<f64, FormulaError> {
 /// DAYS360(start, end, [european]).
 fn days_360_function(values: &FuncAccumulator) -> Result<f64, FormulaError> {
     require_arity(values, 2, 3)?;
-    Ok(days_360(
-        serial_date_arg(values, 0)?,
-        serial_date_arg(values, 1)?,
-        bool_arg(values, 2, Some(false))?,
-    )? as f64)
+
+    // Rounded to a whole second first: 0.999999 is day 1.
+    let day = |index| -> Result<i64, FormulaError> {
+        let seconds = (date_number_arg(values, index)? * SECONDS_PER_DAY as f64).round();
+        Ok((seconds as i64).div_euclid(SECONDS_PER_DAY))
+    };
+
+    Ok(days_360(day(0)?, day(1)?, bool_arg(values, 2, Some(false))?)? as f64)
 }

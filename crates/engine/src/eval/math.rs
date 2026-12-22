@@ -70,11 +70,17 @@ fn excel_mod(number: f64, divisor: f64) -> Result<f64, FormulaError> {
 }
 
 /// POWER: `#DIV/0!` for zero to a negative power.
-fn excel_power(base: f64, exponent: f64) -> Result<f64, FormulaError> {
-    if base == 0.0 && exponent < 0.0 {
+pub(super) fn excel_power(base: f64, exponent: f64) -> Result<f64, FormulaError> {
+    if base != 0.0 {
+        return finite(base.powf(exponent));
+    }
+
+    if exponent > 0.0 {
+        Ok(0.0)
+    } else if exponent < 0.0 {
         Err(FormulaError::DivZero)
     } else {
-        finite(base.powf(exponent))
+        Err(FormulaError::Num)
     }
 }
 

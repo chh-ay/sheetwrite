@@ -108,16 +108,23 @@ pub(super) fn hypergeometric(values: &FuncAccumulator, has_cumulative: bool) -> 
 
     require_arity(values, arity, arity)?;
 
-    let sample_successes = number_arg(values, 0, None)?.trunc();
-    let sample_size = number_arg(values, 1, None)?.trunc();
-    let population_successes = number_arg(values, 2, None)?.trunc();
+    let sample_successes = number_arg(values, 0, None)?;
+    let sample_size = number_arg(values, 1, None)?;
+    let population_successes = number_arg(values, 2, None)?;
     let population_size = number_arg(values, 3, None)?.trunc();
     let is_cumulative = has_cumulative && bool_arg(values, 4, None)?;
+
+    // Before the fraction is cut: -0.002 is negative, not 0.
+    ensure(sample_successes >= 0.0 && sample_size >= 0.0 && population_successes >= 0.0)?;
+
+    let sample_successes = sample_successes.trunc();
+    let sample_size = sample_size.trunc();
+    let population_successes = population_successes.trunc();
     let lowest = (sample_size - population_size + population_successes).max(0.0);
 
     ensure(population_size > 0.0)?;
-    ensure(sample_size >= 0.0 && sample_size <= population_size)?;
-    ensure(population_successes >= 0.0 && population_successes <= population_size)?;
+    ensure(sample_size <= population_size)?;
+    ensure(population_successes <= population_size)?;
 
     // Excel takes an empty sample, or a population without successes, and
     // gives a success in it the probability 0.

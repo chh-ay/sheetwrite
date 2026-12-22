@@ -330,11 +330,14 @@ fn fold(is_sum: bool, values: &FuncAccumulator) -> Result<Value, FormulaError> {
     let mut suffix = Suffix(None);
     let mut result = if is_sum { Complex::ZERO } else { Complex::ONE };
 
-    for entry in values.entries() {
-        if entry.value == Value::Blank {
-            continue;
-        }
+    // An argument left empty is skipped, as are the empty cells of a range.
+    // A single empty cell is 0.
+    let written = (0..values.arg_count()).filter(|&index| !values.arg_missing(index));
+    let entries = written
+        .flat_map(|index| values.arg(index).unwrap_or_default())
+        .filter(|entry| !(entry.from_range && matches!(entry.value, Value::Blank)));
 
+    for entry in entries {
         let SuffixedComplex {
             number,
             suffix: entry_suffix,

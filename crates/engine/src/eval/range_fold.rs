@@ -4,7 +4,7 @@
 use std::ops::Range;
 
 use super::areas::has_areas;
-use super::argument::Argument;
+use super::argument::{Argument, ArgumentSlot};
 use super::functions::{treats_cell_as_reference, ReductionFold};
 use super::range_reader::RangeReader;
 use super::value::aggregate_number;
@@ -104,8 +104,10 @@ impl CellStore {
         })
     }
 
-    /// Adds one argument that isn't written as a reference. One that a call
-    /// passes on is read as a range.
+    /// Adds one argument that isn't written as a reference. The cell that an
+    /// IF or CHOOSE returns is read as if it were written; any other reference
+    /// that a call passes on is read as a range.
+    #[inline(never)]
     fn sum_argument(
         &self,
         argument: &Ast,
@@ -113,7 +115,19 @@ impl CellStore {
         at: EvalAt,
         pass: &mut EvalPass<'_>,
     ) -> Result<(), FormulaError> {
-        match self.passed_argument(Func::Sum, argument, at, pass) {
+        let argument = match self.chosen_argument(argument, at, pass) {
+            Ok(chosen) => chosen,
+            Err(value) => return sum.push(&value, false),
+        };
+        if matches!(argument, Ast::Cell(..) | Ast::AbsCell(..)) {
+            return sum.push(&self.eval_ast(argument, at.sheet, pass, at.depth), true);
+        }
+
+        let slot = ArgumentSlot {
+            func: Func::Sum,
+            index: 0,
+        };
+        match self.passed_argument(slot, argument, at, pass) {
             None => sum.push(&self.eval_ast(argument, at.sheet, pass, at.depth), false),
             Some(Argument::Value(value)) => sum.push(&value, false),
             Some(Argument::Array(matrix)) => matrix
@@ -189,6 +203,9 @@ impl CellStore {
     /// Dense sources are read from their kind and payload arrays: a literal or
     /// empty cell needs no value, and only other cells are evaluated. Returns
     /// whether every cell was a literal or empty source.
+    ///
+    /// Out of line: it is large, and runs once for each range.
+    #[inline(never)]
     pub(super) fn fold_range(
         &self,
         range: CellRange,

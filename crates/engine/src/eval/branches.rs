@@ -227,6 +227,27 @@ impl CellStore {
         Some(self.eval_branches(call, sheet, pass, depth))
     }
 
+    /// The argument that `argument` stands for: `A1` for `IF(TRUE,A1)`, through
+    /// any number of nested calls, and `argument` itself if it is no such call.
+    /// `Err` is the value of a call that returns none of its arguments.
+    pub(super) fn chosen_argument<'a>(
+        &self,
+        mut argument: &'a Ast,
+        mut at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> Result<&'a Ast, Value> {
+        while let Ast::Func(func, arguments, _) = argument {
+            let Some(returned) = self.returned_argument(*func, arguments, at, pass) else {
+                break;
+            };
+
+            argument = returned?;
+            at = at.deeper();
+        }
+
+        Ok(argument)
+    }
+
     /// The argument a call of `func` returns as it is, a reference too, as
     /// in `A1:IF(B1,A3,A4)`: the branch, choice or result the scalar rule
     /// takes. `None` when the call returns none of its arguments whole: a
@@ -360,7 +381,12 @@ impl CellStore {
         let mut operands = Vec::with_capacity(arguments.len());
         let (mut rows, mut columns, mut operand_bytes) = (1, 1, 0_usize);
         for argument in arguments {
-            let operand = self.branch_operand(argument, sheet, pass, depth);
+            // Only a single result stays empty: `=IF({TRUE},)&"x"` is `0x`.
+            let operand = if matches!(argument, Ast::Missing) {
+                Operand::Scalar(Value::number(0.0))
+            } else {
+                self.branch_operand(argument, sheet, pass, depth)
+            };
             let (operand_rows, operand_cols) = operand.shape();
             rows = rows.max(operand_rows);
             columns = columns.max(operand_cols);

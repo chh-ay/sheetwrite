@@ -54,12 +54,12 @@ pub(super) const fn value_args(function: Function) -> ValueArgs {
 
 /// PERCENTILE, QUARTILE and PERCENTRANK read their data as PERCENTILE.INC
 /// does: text in a one-cell reference is skipped, so `PERCENTILE(A1,0.3)` is
-/// #NUM! when A1 holds text (verified in Excel 16.0.20625). See
-/// [`super::Family::reference_cells`].
+/// #NUM! when A1 holds text (verified in Excel 16.0.20625). RANK skips an
+/// empty cell. See [`super::Family::reference_cells`].
 pub(crate) const fn reads_cells_as_references(function: Function) -> bool {
     matches!(
         function,
-        Function::PERCENTILE | Function::QUARTILE | Function::PERCENTRANK
+        Function::PERCENTILE | Function::QUARTILE | Function::PERCENTRANK | Function::RANK
     )
 }
 

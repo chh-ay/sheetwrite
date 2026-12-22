@@ -91,6 +91,7 @@ use crate::types::{
 };
 
 use areas::has_areas;
+use argument::ArgumentSlot;
 use array::dynamic_recompute_within_limit;
 pub(crate) use array::{ast_produces_array, call_shape, node_shape, produces_array_with, Shapes};
 pub(crate) use criteria::{sum_range_extent, Criterion};
@@ -1331,9 +1332,15 @@ impl CellStore {
                             Extent::CELL
                         }
                     }
-                } else if let Some(passed) =
-                    self.passed_argument(func, argument, EvalAt::new(sheet, depth + 1), pass)
-                {
+                } else if let Some(passed) = self.passed_argument(
+                    ArgumentSlot {
+                        func,
+                        index: values.arg_count(),
+                    },
+                    argument,
+                    EvalAt::new(sheet, depth + 1),
+                    pass,
+                ) {
                     match self.push_passed_argument(&passed, pass, depth + 1, &mut values) {
                         Ok(shape) => shape,
                         Err(error) => break 'collect Err(error),

@@ -30,7 +30,7 @@ pub(super) struct FuncValue {
 impl FuncValue {
     /// An empty argument, not an empty cell: Excel counts it in a list.
     pub(super) fn is_empty_argument(&self) -> bool {
-        !self.from_range && self.value == Value::Blank
+        !self.from_range && matches!(self.value, Value::Blank)
     }
 }
 
@@ -308,7 +308,7 @@ pub(super) fn apply_func_inline(func: Func, values: &FuncAccumulator) -> EvalRes
             values
                 .entries()
                 .iter()
-                .filter(|entry| entry.value != Value::Blank || entry.is_empty_argument())
+                .filter(|entry| !matches!(entry.value, Value::Blank) || entry.is_empty_argument())
                 .count() as f64,
         ),
         Func::Sum => aggregate_numbers(values)
@@ -950,6 +950,7 @@ pub(super) fn treats_cell_as_reference(func: Func) -> bool {
         | Func::ModeSngl
         | Func::Large
         | Func::Small
+        | Func::RankEq
         | Func::PercentileInc
         | Func::QuartileInc
         | Func::StdevS

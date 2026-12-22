@@ -21,7 +21,7 @@ use crate::types::{
 };
 
 use super::areas::has_areas;
-use super::argument::{Argument, Reference};
+use super::argument::{Argument, ArgumentSlot, Reference};
 use super::array::ast_produces_array;
 use super::functions::{treats_cell_as_reference, FuncAccumulator};
 use super::matrix::argument_range;
@@ -465,7 +465,11 @@ impl Reader<'_> {
         }
 
         let at = EvalAt::new(self.sheet, depth + 1);
-        let value = match self.store.passed_argument(self.func, argument, at, pass) {
+        let slot = ArgumentSlot {
+            func: self.func,
+            index: self.values.args.len(),
+        };
+        let value = match self.store.passed_argument(slot, argument, at, pass) {
             Some(Argument::Reference(reference)) => {
                 return self.passed_reference(&reference, pass, depth + 1);
             }
@@ -487,6 +491,7 @@ impl Reader<'_> {
     }
 
     /// The cells of a reference that a call passed on. Returns its first value.
+    #[inline(never)]
     fn passed_reference(
         &mut self,
         reference: &Reference,

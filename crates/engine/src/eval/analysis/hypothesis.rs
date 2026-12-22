@@ -37,6 +37,12 @@ pub(super) const fn value_args(function: Function) -> ValueArgs {
     }
 }
 
+/// Z.TEST skips an empty cell given as its data. See
+/// [`super::Family::reference_cells`].
+pub(crate) const fn reads_cells_as_references(function: Function) -> bool {
+    matches!(function, Function::Z_TEST | Function::ZTEST)
+}
+
 const ONE_TAIL: f64 = 1.0;
 const TWO_TAILS: f64 = 2.0;
 const PAIRED: f64 = 1.0;

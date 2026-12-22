@@ -360,7 +360,7 @@ const FAMILIES: &[Family] = &[
     Family {
         names: hypothesis::NAMES,
         module: Module::Stats,
-        reference_cells: NO_REFERENCE_CELLS,
+        reference_cells: |id| hypothesis::reads_cells_as_references(hypothesis::Function::of(id)),
         value_args: |id| hypothesis::value_args(hypothesis::Function::of(id)),
         evaluate: Some(scalar_hook!(hypothesis_scalar: hypothesis::evaluate)),
         evaluate_ast: None,

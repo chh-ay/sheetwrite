@@ -2,7 +2,7 @@
 //! value, not on how it is written: `INDEX(A1:B4,0,1)`, `IF(TRUE,A1:A4)` and a
 //! LAMBDA parameter bound to a range are, `+A1:A4` and `IFERROR(A1:A4,0)` aren't.
 
-use crate::calc::{Ast, Func, LAMBDA_CALL};
+use crate::calc::{value_args, Ast, Func, LAMBDA_CALL};
 use crate::store::names::NameScope;
 use crate::store::CellStore;
 use crate::types::{CellRange, FormulaError, FormulaResult, Value, FORMULA_RECURSION_LIMIT};
@@ -116,6 +116,13 @@ fn is_position(func: Func, argument: usize) -> bool {
     }
 }
 
+/// The argument at `index` of a call of `func`.
+#[derive(Clone, Copy)]
+pub(super) struct ArgumentSlot {
+    pub(super) func: Func,
+    pub(super) index: usize,
+}
+
 /// `false` is certain, `true` isn't.
 #[expect(
     clippy::wildcard_enum_match_arm,
@@ -166,24 +173,56 @@ impl CellStore {
     /// LAMBDA parameter may pass on as a reference, for the functions that read
     /// a cell unlike a value: with an empty A1, `=AVERAGE(5,IF(TRUE,A1))` is 5
     /// and `=AVERAGE(5,)` is 2.5. `None` for any other argument.
+    #[inline]
     pub(super) fn passed_argument(
         &self,
-        func: Func,
+        slot: ArgumentSlot,
         argument: &Ast,
         at: EvalAt,
         pass: &mut EvalPass<'_>,
     ) -> Option<Argument> {
-        let is_passed = matches!(
+        let may_pass = matches!(
             argument,
             Ast::Func(..)
                 | Ast::LetSlot { .. }
                 | Ast::DefinedName(..)
                 | Ast::Parameter { .. }
                 | Ast::UnknownFunc(_)
-        ) && treats_cell_as_reference(func)
-            && can_be_reference(argument, self.name_scope(at.sheet));
+        );
+        if may_pass {
+            self.eval_passed_argument(slot, argument, at, pass)
+        } else {
+            None
+        }
+    }
 
-        is_passed.then(|| self.eval_argument(argument, at, pass))
+    /// Out of line: each caller is one of the engine's largest functions.
+    #[inline(never)]
+    fn eval_passed_argument(
+        &self,
+        slot: ArgumentSlot,
+        argument: &Ast,
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> Option<Argument> {
+        let ArgumentSlot { func, index } = slot;
+        let value_args = value_args(func);
+        let is_passed = treats_cell_as_reference(func)
+            && !value_args.takes(index)
+            && can_be_reference(argument, self.name_scope(at.sheet));
+        if !is_passed {
+            return None;
+        }
+
+        // Every other list takes several areas from a call, also where it
+        // refuses them written: `=SUMSQ(5,IF(TRUE,(A1:A2,A2:A3)))`.
+        let passed = self.eval_argument(argument, at, pass);
+        let is_union = matches!(passed, Argument::Reference(Reference::Union(_)));
+        Some(if is_union && value_args.is_from_tool_pak() {
+            Argument::error(FormulaError::Value)
+        } else {
+            passed
+        })
     }
 
     /// Adds an argument that [`Self::passed_argument`] evaluated to `values`.

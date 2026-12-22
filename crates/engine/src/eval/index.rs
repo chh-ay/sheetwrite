@@ -21,7 +21,11 @@ use super::array::static_integer;
 use super::lookup::{integer_arg, positive_index};
 use super::matrix::{optional_ast, EvalMatrix};
 use super::range_view::{ArrayView, RangeView, ValueRows};
+use super::value::number_from_value;
 use super::{EvalAt, EvalPass};
+
+/// Excel takes a negative position this close to 0 as 0; -0.000001 is an error.
+const LOWEST_ZERO: f64 = -1e-7;
 
 const ROW_ARG: usize = 1;
 const COL_ARG: usize = 2;
@@ -81,6 +85,10 @@ impl IndexTarget<'_> {
 /// A non-negative position argument; zero means the whole axis.
 #[expect(clippy::map_err_ignore, reason = "negative positions are #VALUE!")]
 fn position(value: &Value) -> Result<usize, FormulaError> {
+    if number_from_value(value)? < LOWEST_ZERO {
+        return Err(FormulaError::Value);
+    }
+
     usize::try_from(integer_arg(value)?).map_err(|_| FormulaError::Value)
 }
 

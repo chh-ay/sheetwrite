@@ -417,6 +417,11 @@ impl<'a> LetExpansion<'a> {
         // A resolved use expands like the name it keeps.
         if let Some(binding) = used_let_name(ast).and_then(|name| self.binding(name)) {
             let expression = self.expand_binding(binding, lambdas)?;
+            // `=LET(x,,EDATE(45000,x))` is `=EDATE(45000,)`.
+            if matches!(expression, Ast::Missing) {
+                return Ok(expression);
+            }
+
             return Ok(Ast::LetSlot {
                 slot: binding.slot,
                 lambdas: lambdas - binding.bound_in,
