@@ -58,6 +58,7 @@ import {
   checkReadSnapshot,
   emitWarning,
   validateReadSnapshot,
+  warnRepairs,
   type XlsxCodecContext,
 } from "./resources.js";
 import { expandSharedFormulas, type SharedFormulaGroup } from "./shared-formula.js";
@@ -512,11 +513,11 @@ export async function readWorkbook(
   context: XlsxCodecContext,
   readOptions: { readonly preserveOpaqueParts?: boolean } = {},
 ): Promise<WorkbookSnapshot> {
-  const checked = validateReadSnapshot(
-    await assemble_workbook(data, context, readOptions),
-    context,
-  );
+  const snapshot = await assemble_workbook(data, context, readOptions);
+  const checked = validateReadSnapshot(snapshot, context);
   if (!checked.ok) throw invalid_import(checked.errors);
+
+  warnRepairs(checked.repairs, snapshot, context);
   return checked.value;
 }
 
@@ -534,6 +535,8 @@ export async function readCheckedWorkbook(
   return () => {
     const read = checkReadSnapshot(snapshot, context);
     if (!read.ok) throw invalid_import(read.errors);
+
+    warnRepairs(read.repairs, snapshot, context);
     return read.checked;
   };
 }

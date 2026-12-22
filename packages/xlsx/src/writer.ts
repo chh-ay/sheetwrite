@@ -48,6 +48,7 @@ import {
   checkAbort,
   emitWarning,
   validateExportSnapshot,
+  warnRepairs,
   type XlsxCodecContext,
 } from "./resources.js";
 import { type SlicerLists, slicerListExtensions } from "./slicers.js";
@@ -551,6 +552,7 @@ function* write_workbook_parts(
       ),
     );
   }
+  warnRepairs(checked.repairs, snapshot, context);
   snapshot = checked.value;
   const hook = resolve_hook?.(snapshot, content);
   const links = new ExternalLinkExport(

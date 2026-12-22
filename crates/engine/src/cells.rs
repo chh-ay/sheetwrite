@@ -899,6 +899,13 @@ impl CellStorage {
             .is_some_and(|paged| paged.is_dirty(row, column))
     }
 
+    /// How many unsaved cells a sheet with a data source can keep; `None` for a
+    /// sheet without that limit.
+    pub(crate) fn unsaved_cells_max(&self) -> Option<usize> {
+        let paged = self.paged.as_ref()?;
+        (!paged.local).then_some(paged.max_dirty_cells)
+    }
+
     pub(crate) fn dirty_coordinates(&self) -> Vec<f64> {
         self.paged
             .as_ref()

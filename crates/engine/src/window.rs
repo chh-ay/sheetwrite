@@ -123,7 +123,7 @@ const MASK_BITS: usize = 32;
 /// A formula rule's parsed expression, written for the rule range's top-left
 /// cell, and its [`relative_reach`]: how far its references can move before
 /// one leaves the sheet.
-struct FormulaRule {
+pub(crate) struct FormulaRule {
     ast: Ast,
     reach: (u32, u32),
 }
@@ -133,7 +133,7 @@ struct FormulaRule {
 /// or draws a random number for each cell. Defined names, table
 /// references, and custom and LAMBDA calls count as varying, since their
 /// content is not read here.
-fn same_across_row(ast: &Ast) -> bool {
+pub(crate) fn same_across_row(ast: &Ast) -> bool {
     match ast {
         Ast::Cell(.., flags) | Ast::AbsCell(.., flags) => flags.col_abs(),
         Ast::SheetCell(reference) => reference.flags.col_abs(),
@@ -177,18 +177,44 @@ fn same_across_row(ast: &Ast) -> bool {
 /// the rule's formula is written for: negative in an area above or left of
 /// a rule's first area.
 #[derive(Clone, Copy)]
-struct CoveredCell {
+pub(crate) struct CoveredCell {
     target: (u32, u32),
     shift: (i64, i64),
 }
 
+impl CoveredCell {
+    pub(crate) const fn target(self) -> (u32, u32) {
+        self.target
+    }
+
+    /// `written_at` is the cell the formula is written for.
+    pub(crate) fn new(target: (u32, u32), written_at: (u32, u32)) -> Self {
+        Self {
+            target,
+            shift: (
+                i64::from(target.0) - i64::from(written_at.0),
+                i64::from(target.1) - i64::from(written_at.1),
+            ),
+        }
+    }
+}
+
 impl FormulaRule {
-    /// Whether the formula holds at `cell`. The expression is read in place
-    /// with the cell's shift. Where the shift would move a reference out of
-    /// the sheet or is negative, or the formula reads a defined name holding
-    /// a relative reference, a translated copy keeps the result of placing
-    /// the formula at the cell: `#REF!` for the moved reference, the name
-    /// where it was.
+    /// `None` when the formula is too long or can't be read.
+    pub(crate) fn new(store: &CellStore, source: &str, sheet: SheetHandle) -> Option<Self> {
+        conditional_formula(store, source, sheet).map(Self::from_ast)
+    }
+
+    pub(crate) fn from_ast(ast: Ast) -> Self {
+        let reach = relative_reach(&ast);
+        Self { ast, reach }
+    }
+
+    /// The expression as the cell reads it.
+    pub(crate) fn seen_from(&self, cell: CoveredCell) -> Ast {
+        translated_formula(&self.ast, cell.shift)
+    }
+
     fn holds(
         &self,
         store: &CellStore,
@@ -196,6 +222,26 @@ impl FormulaRule {
         cell: CoveredCell,
         results: &mut FormulaResults,
     ) -> bool {
+        match self.result_at(store, sheet, cell, results) {
+            Value::Bool(holds) => holds,
+            Value::Number(number) => number != 0.0,
+            Value::Text(_) | Value::Blank | Value::Error(_) => false,
+        }
+    }
+
+    /// What the formula gives at `cell`. The expression is read in place
+    /// with the cell's shift. Where the shift would move a reference out of
+    /// the sheet or is negative, or the formula reads a defined name holding
+    /// a relative reference, a translated copy keeps the result of placing
+    /// the formula at the cell: `#REF!` for the moved reference, the name
+    /// where it was.
+    pub(crate) fn result_at(
+        &self,
+        store: &CellStore,
+        sheet: SheetHandle,
+        cell: CoveredCell,
+        results: &mut FormulaResults,
+    ) -> Value {
         let CoveredCell { target, shift } = cell;
         results.clear();
         let in_place = match (u32::try_from(shift.0), u32::try_from(shift.1)) {
@@ -207,7 +253,7 @@ impl FormulaRule {
             }
             (Ok(_) | Err(_), Ok(_) | Err(_)) => None,
         };
-        let result = if let Some(offset) = in_place {
+        if let Some(offset) = in_place {
             let place = ConditionalPlace {
                 sheet,
                 target,
@@ -222,11 +268,6 @@ impl FormulaRule {
                 shift: (0, 0),
             };
             store.eval_conditional_ast(&translated, place, results)
-        };
-        match result {
-            Value::Bool(holds) => holds,
-            Value::Number(number) => number != 0.0,
-            Value::Text(_) | Value::Blank | Value::Error(_) => false,
         }
     }
 }
@@ -484,8 +525,7 @@ fn cond_pred(
         },
         6 => {
             let ast = conditional_formula(store, &text, sheet).unwrap_or(Ast::InvalidRef);
-            let reach = relative_reach(&ast);
-            CondPred::Formula(FormulaRule { ast, reach })
+            CondPred::Formula(FormulaRule::from_ast(ast))
         }
         7 => CondPred::Top {
             rank: if flag & FLAG_PERCENT != 0 {

@@ -57,6 +57,12 @@ pub(super) fn plan_edits(
         },
     };
 
+    if let Some(problem) = changed_since(options.expected_local_revision, workbook) {
+        planner.plan.problems.push(problem);
+        planner.is_refused = true;
+        return planner.finish();
+    }
+
     for (index, edit) in edits.into_iter().enumerate() {
         planner.edit_index = u32_from_usize(index);
         if let Err(refusal) = planner.add(edit) {
@@ -66,6 +72,14 @@ pub(super) fn plan_edits(
     }
 
     planner.finish()
+}
+
+fn changed_since(expected: Option<u32>, workbook: &dyn EditedWorkbook) -> Option<Problem> {
+    let current = workbook.local_revision();
+    let earlier = expected.filter(|revision| *revision != current)?;
+
+    let message = format!("The workbook is at revision {current}, not {earlier}.");
+    Some(Problem::new(ProblemCode::WorkbookChanged, message))
 }
 
 struct Planner<'w> {
@@ -377,7 +391,12 @@ impl Planner<'_> {
         // Nobody wants to hear about a value that isn't written anyway.
         let open = open_cells(area, &closed);
         let closed_count = closed.len();
-        for active in active_rules(self.workbook, &sheet.sheet_id) {
+        let rules = if self.options.ignores_validation {
+            Vec::new()
+        } else {
+            active_rules(self.workbook, &sheet.sheet_id)
+        };
+        for active in rules {
             let places = failing_cells(self.workbook, &sheet.sheet_id, active, &open, content);
             let problems = value_problems(active, &target, &places, content, formulas);
             match active.rule.alert.style {
