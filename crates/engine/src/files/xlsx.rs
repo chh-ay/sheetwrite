@@ -90,7 +90,7 @@ impl LoadedWorkbook {
 
             let tables = workbook.tables().iter();
             for table in tables.filter(|table| table.sheet == index) {
-                sheet.make_room(table.area.last());
+                sheet.add_table(table);
             }
 
             sheet.check_size(options.cells_max)?;
@@ -142,18 +142,18 @@ impl LoadedWorkbook {
         tables::attach(&self.tables, store, &handles, &mut problems);
 
         let sheets = self.sheets.into_iter().zip(&handles);
-        let (loads, formulas): (Vec<_>, Vec<_>) = sheets
+        let (contents, formulas): (Vec<_>, Vec<_>) = sheets
             .map(|(sheet, handle)| {
-                let (load, formulas) = sheet.into_parts();
-                (load, formulas.bind(store, *handle, styles))
+                let (content, formulas) = sheet.into_parts();
+                (content, formulas.bind(store, *handle, styles))
             })
             .unzip();
 
         let reach = Reach::of(&formulas, store);
         reach.make_room(store, &handles, self.cells_max, &mut problems);
 
-        for (load, handle) in loads.into_iter().zip(&handles) {
-            load.attach(store, *handle, styles);
+        for (content, handle) in contents.into_iter().zip(&handles) {
+            content.attach(store, *handle, styles);
         }
 
         for (loaded, handle) in formulas.into_iter().zip(&handles) {

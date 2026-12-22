@@ -1,12 +1,12 @@
-use sheetwrite_base::CellPos;
+use sheetwrite_base::{Area, CellPos};
 use sheetwrite_document::BlockCell;
-use sheetwrite_xlsx::{Input, PlacedBlock, SheetReader};
+use sheetwrite_xlsx::{Input, PlacedBlock, SheetReader, Table};
 
 use super::formulas::{FormulaReader, SheetFormulas};
 use super::linked_workbooks::LinkedWorkbooks;
 use super::ImportError;
 use crate::cells::{encode_num, StyledCell};
-use crate::convert::usize_from_u32;
+use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::sheet_handle::SheetHandle;
 use crate::store::bulk_load::{LoadRefusal, PlacedCells, SavedResult, SheetLoad};
 use crate::store::CellStore;
@@ -18,6 +18,10 @@ pub(super) struct LoadedSheet {
     formulas: SheetFormulas,
     /// The rows and columns that formulas and tables need, even where the cells are blank.
     room: (usize, usize),
+    /// The first and last row of each run.
+    hidden_rows: Vec<[u32; 2]>,
+    /// Where filters hide rows.
+    filtered: Vec<Area>,
 }
 
 impl std::fmt::Debug for LoadedSheet {
@@ -36,6 +40,8 @@ impl LoadedSheet {
             load: SheetLoad::new(cells_max),
             formulas: SheetFormulas::default(),
             room: (1, 1),
+            hidden_rows: Vec::new(),
+            filtered: Vec::new(),
         }
     }
 
@@ -53,12 +59,21 @@ impl LoadedSheet {
                 .map_err(|refusal| ImportError::Sheet(self.name.clone(), refusal))?;
         }
 
+        self.hidden_rows = reader.hidden_rows().to_vec();
+        self.filtered.extend(reader.filtered_area());
         let (rows, columns) = self.formulas.needed_size();
         self.room = (self.room.0.max(rows), self.room.1.max(columns));
         Ok(())
     }
 
-    pub(super) fn make_room(&mut self, last: CellPos) {
+    pub(super) fn add_table(&mut self, table: &Table) {
+        self.make_room(table.area.last());
+        if table.is_filtered {
+            self.filtered.push(table.area);
+        }
+    }
+
+    fn make_room(&mut self, last: CellPos) {
         self.room.0 = self.room.0.max(usize_from_u32(last.row.index()) + 1);
         self.room.1 = self.room.1.max(usize_from_u32(last.col.index()) + 1);
     }
@@ -142,8 +157,52 @@ impl LoadedSheet {
         )
     }
 
-    pub(super) fn into_parts(self) -> (SheetLoad, SheetFormulas) {
-        (self.load, self.formulas)
+    /// Everything but the formulas, which need the other sheets first.
+    pub(super) fn into_parts(self) -> (SheetContent, SheetFormulas) {
+        let content = SheetContent {
+            load: self.load,
+            hidden_rows: self.hidden_rows,
+            filtered: self.filtered,
+        };
+        (content, self.formulas)
+    }
+}
+
+pub(super) struct SheetContent {
+    load: SheetLoad,
+    hidden_rows: Vec<[u32; 2]>,
+    filtered: Vec<Area>,
+}
+
+impl SheetContent {
+    pub(super) fn attach(self, store: &mut CellStore, sheet: SheetHandle, styles: &[u32]) {
+        self.load.attach(store, sheet, styles);
+        if self.hidden_rows.is_empty() {
+            return;
+        }
+
+        if self.filtered.is_empty() {
+            store.set_row_visibility(sheet.raw(), self.hidden_rows.as_flattened(), None);
+            return;
+        }
+
+        // The file marks every hidden row alike. Those in a filter's area count as filtered, as in
+        // Excel.
+        let hidden = self
+            .hidden_rows
+            .iter()
+            .flat_map(|[first, last]| *first..=*last);
+        let (filtered, manual): (Vec<u32>, Vec<u32>) = hidden.partition(|row| {
+            let mut areas = self.filtered.iter();
+            areas.any(|area| (area.first().row.index()..=area.last().row.index()).contains(row))
+        });
+
+        let mut hidden_by_filter = filtered.into_iter().peekable();
+        let rows = 0..u32_from_usize(store.sheets[sheet].cells.row_count());
+        let kept = rows.filter(|row| hidden_by_filter.next_if_eq(row).is_none());
+        let kept: Vec<u32> = kept.collect();
+        let manual: Vec<[u32; 2]> = manual.into_iter().map(|row| [row, row]).collect();
+        store.set_row_visibility(sheet.raw(), manual.as_flattened(), Some(kept));
     }
 }
 

@@ -27,6 +27,8 @@ fn write_styled(rows: &str) -> Vec<u8> {
 #[derive(Default)]
 struct Extras<'a> {
     formats: &'a str,
+    /// What every sheet has after its cells.
+    after_cells: &'a str,
     names: &'a str,
     /// A table of the first sheet.
     table: Option<&'a str>,
@@ -95,7 +97,8 @@ fn write_workbook_with(sheets: &[&str], extras: &Extras<'_>) -> Vec<u8> {
 
         let sheet = format!(
             "<worksheet xmlns=\"{MAIN}\" xmlns:r=\"{OFFICE}\"><sheetData>{rows}</sheetData>\
-             {tables}</worksheet>"
+             {}{tables}</worksheet>",
+            extras.after_cells
         );
         part.write(sheet.as_bytes()).unwrap();
         package = part.finish().unwrap();
@@ -279,7 +282,7 @@ fn an_array_formula_of_old_excel_calculates_whole_ranges() {
 fn cells_past_the_last_one_are_blank() {
     let (store, sheets) = load_sheets(&[
         "<row r=\"1\"><c r=\"A1\"><f>Sheet2!D40+1</f></c>\
-         <c r=\"B1\"><f>SUM(Sheet2!A5:A1048576)</f></c>\
+         <c r=\"B1\"><f>SUM(Sheet2!A5:A1048576)+SUM(Sheet2!9:9)</f></c>\
          <c r=\"C1\" cm=\"1\"><f t=\"array\" ref=\"C1:C3\">SEQUENCE(3)</f></c></row>",
         "<row r=\"1\"><c r=\"A1\"><v>5</v></c></row>",
     ]);
@@ -287,10 +290,58 @@ fn cells_past_the_last_one_are_blank() {
     assert_eq!(shown(&store, sheets[0], 0, 0), "1");
     assert_eq!(shown(&store, sheets[0], 0, 1), "0");
     assert_eq!(shown(&store, sheets[0], 2, 2), "3");
-    let rows = store.sheets[SheetHandle::from_raw(sheets[1])]
-        .cells
-        .row_count();
-    assert_eq!(rows, 40);
+    let cells = &store.sheets[SheetHandle::from_raw(sheets[1])].cells;
+    assert_eq!((cells.row_count(), cells.n_cols()), (40, 4));
+}
+
+#[test]
+fn subtotals_leave_out_hidden_rows() {
+    let (store, sheets) = load_sheets(&["<row r=\"1\"><c r=\"A1\"><v>1</v></c>\
+         <c r=\"B1\"><f>SUBTOTAL(109,A1:A5)</f></c><c r=\"C1\"><f>SUBTOTAL(9,A1:A5)</f></c></row>\
+         <row r=\"2\" hidden=\"1\"><c r=\"A2\"><v>2</v></c></row>\
+         <row r=\"3\" ht=\"0\" customHeight=\"1\"><c r=\"A3\"><v>4</v></c></row>\
+         <row r=\"5\"><c r=\"A5\"><v>8</v></c></row>\
+         <row r=\"900\" hidden=\"1\"/>"]);
+
+    assert_eq!(shown(&store, sheets[0], 0, 1), "9");
+    assert_eq!(shown(&store, sheets[0], 0, 2), "15");
+}
+
+#[test]
+fn every_subtotal_leaves_out_filtered_rows() {
+    let rows = "<row r=\"1\"><c r=\"A1\" t=\"str\"><v>Price</v></c>\
+         <c r=\"C1\"><f>SUBTOTAL(9,A2:A5)</f></c><c r=\"D1\"><f>SUBTOTAL(109,A2:A5)</f></c></row>\
+         <row r=\"2\"><c r=\"A2\"><v>1</v></c></row>\
+         <row r=\"3\" hidden=\"1\"><c r=\"A3\"><v>2</v></c></row>\
+         <row r=\"4\"><c r=\"A4\"><v>4</v></c></row>\
+         <row r=\"5\" hidden=\"1\"><c r=\"A5\"><v>8</v></c></row>";
+    let condition =
+        "<filterColumn colId=\"0\"><filters><filter val=\"1\"/></filters></filterColumn>";
+    let only_a_button = "<filterColumn colId=\"0\" hiddenButton=\"1\"/>";
+
+    for (columns, expected) in [(condition, ["13", "5"]), (only_a_button, ["15", "5"])] {
+        let table = format!(
+            "<table xmlns=\"{MAIN}\" id=\"1\" name=\"Sales\" displayName=\"Sales\" ref=\"A1:A4\">\
+             <autoFilter ref=\"A1:A4\">{columns}</autoFilter><tableColumns count=\"1\">\
+             <tableColumn id=\"1\" name=\"Price\"/></tableColumns></table>"
+        );
+        let filter = format!("<autoFilter ref=\"A1:A4\">{columns}</autoFilter>");
+        let on_table = Extras {
+            table: Some(&table),
+            ..Extras::default()
+        };
+        let on_sheet = Extras {
+            after_cells: &filter,
+            ..Extras::default()
+        };
+
+        for extras in [on_table, on_sheet] {
+            let (store, attached) = load(write_workbook_with(&[rows], &extras));
+            let sheet = attached.sheets[0];
+            let totals = [2, 3].map(|column| shown(&store, sheet, 0, column));
+            assert_eq!(totals, expected);
+        }
+    }
 }
 
 #[test]

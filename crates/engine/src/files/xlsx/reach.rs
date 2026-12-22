@@ -2,6 +2,7 @@
 //! `#REF!`, so a sheet has to reach as far as the formulas look.
 
 use super::LoadProblem;
+use crate::calc::{SHEET_COLS, SHEET_ROWS};
 use crate::convert::usize_from_u32;
 use crate::sheet_handle::SheetHandle;
 use crate::store::bulk_load::LoadedFormula;
@@ -9,7 +10,6 @@ use crate::store::CellStore;
 use crate::types::CellRange;
 
 /// Formulas read the part of a larger range past the sheet's end as blank, so its start is enough.
-/// `A1:A1048576` would otherwise make every sheet as long as Excel's.
 const WHOLE_RANGE_CELLS_MAX: u64 = 100_000;
 
 /// The rows and columns that formulas read of each sheet in the store.
@@ -70,7 +70,9 @@ impl Reach {
 fn corner_to_reach(range: &CellRange) -> (u32, u32) {
     let rows = u64::from(range.row_end - range.row_start) + 1;
     let columns = u64::from(range.col_end - range.col_start) + 1;
-    if rows * columns <= WHOLE_RANGE_CELLS_MAX {
+    // `1:1` would otherwise make the sheet as wide as Excel's.
+    let has_no_end = range.row_end + 1 == SHEET_ROWS || range.col_end + 1 == SHEET_COLS;
+    if rows * columns <= WHOLE_RANGE_CELLS_MAX && !has_no_end {
         (range.row_end, range.col_end)
     } else {
         (range.row_start, range.col_start)

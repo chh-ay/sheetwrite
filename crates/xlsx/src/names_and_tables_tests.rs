@@ -177,6 +177,7 @@ fn reads_a_table() {
         area: parse_area(b"B2:E9").unwrap(),
         has_header_row: true,
         has_totals_row: true,
+        is_filtered: false,
         columns: vec![
             column("Two\nlines", Some(ColumnTotal::Label("All".to_owned()))),
             column(
