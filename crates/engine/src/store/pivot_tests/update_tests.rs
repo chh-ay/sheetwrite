@@ -7,9 +7,11 @@ const SHOW_RUNNING_TOTAL: f64 = 4.0;
 const PREVIOUS_ITEM: [f64; 3] = [0.0, 0.0, 0.0];
 const VALUE_TOP_SUM: u32 = 10;
 
-/// A source sheet of `(region, quarter, sales)` rows, `None` for an empty
-/// region, and an empty output sheet.
-fn sales_by_region(rows: &[(Option<f64>, f64, f64)]) -> (CellStore, u32, u32) {
+/// A source row's region, quarter and sales.
+type Sale = (Option<f64>, f64, f64);
+
+/// A store with `rows` on its source sheet, and an empty output sheet.
+fn sales_by_region(rows: &[Sale]) -> (CellStore, u32, u32) {
     let mut store = CellStore::new();
     let source = store.add_sheet(3, rows.len() + 1);
     let output = store.add_sheet(8, 20);
@@ -17,8 +19,8 @@ fn sales_by_region(rows: &[(Option<f64>, f64, f64)]) -> (CellStore, u32, u32) {
         store.set_string(source, 0, column, header, 0);
     }
     for (index, &(region, quarter, sales)) in rows.iter().enumerate() {
-        if let Some(region) = region {
-            store.set_number(source, index + 1, REGION, region, 0);
+        if let Some(number) = region {
+            store.set_number(source, index + 1, REGION, number, 0);
         }
         store.set_number(source, index + 1, QUARTER, quarter, 0);
         store.set_number(source, index + 1, SALES, sales, 0);
