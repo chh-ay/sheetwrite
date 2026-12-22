@@ -152,6 +152,8 @@ export interface BeginEditOptions {
   onCancel: () => void;
   /** Every change the user makes to the text: typing, paste, IME, undo, a picked reference. */
   onText: (value: string) => void;
+  /** The text to store in place of the editor's, asked before it is checked. */
+  finishText?: (value: string) => string;
   /** Runs a host command bound to this key combination; true when one ran. */
   onShortcut?: (event: KeyboardEvent) => boolean;
   /** An arrow key in Enter mode points from the last pointed cell by (`dRow`, `dCol`); Shift extends. */
@@ -464,15 +466,16 @@ export class EditController {
   }
 
   /**
-   * Show `value`, typed in another edit surface, with that surface's caret.
-   * Changes nothing while the editor itself has focus: its own text wins.
+   * Show `value`, typed in another edit surface or written by Insert Function,
+   * with that surface's caret.
    */
   setText(value: string, selectionStart: number, selectionEnd: number): void {
     const ta = this.textarea;
-    if (!ta || this.isFocused) return;
+    if (!ta) return;
+    // The other surface moved its caret, so the next pick goes there.
+    this.ref_start = -1;
     if (ta.value !== value) {
       ta.value = value;
-      this.ref_start = -1;
       this.completion = null;
       // Mirrored text resizes only when it gains or loses a line or outgrows
       // its box, so typing in the other surface lays this one out rarely.
@@ -576,9 +579,13 @@ export class EditController {
     return this.textarea?.value ?? "";
   }
 
-  /** Where the next typed character goes; null while the editor is closed. */
-  get caret(): number | null {
-    return this.textarea?.selectionEnd ?? null;
+  focus(): void {
+    this.textarea?.focus();
+  }
+
+  /** The text, and the caret where the next typed character goes. */
+  get draft(): { readonly text: string; readonly caret: number } {
+    return { text: this.value, caret: this.textarea?.selectionEnd ?? 0 };
   }
 
   /**
@@ -718,6 +725,7 @@ export class EditController {
       completion !== null && ta.value.toLowerCase() === completion.toLowerCase()
         ? completion
         : ta.value;
+    value = opts.finishText?.(value) ?? value;
     const formula = value.trim();
     if (formula.length > 1 && formula.startsWith("=")) {
       const entry = formulaEntry(formula, opts.functions?.());

@@ -43,14 +43,15 @@ pub(super) fn read_borders(
                     }
                 };
 
-                let line_style = match tag.attribute(b"style").map(|word| word.bytes()) {
+                // `None` for no line. A line of an unknown style stays unset instead.
+                let line = match tag.attribute(b"style").map(|word| word.bytes()) {
                     None | Some(b"none") => None,
-                    Some(word) => problems.known(parse_line_style(word)),
+                    Some(word) => Some(problems.known(parse_line_style(word))),
                 };
                 let color = palette.read_color(xml, problems)?;
 
-                *side = match line_style {
-                    Some(style) => Some(Border::Line {
+                *side = match line {
+                    Some(known) => known.map(|style| Border::Line {
                         style,
                         color: color.unwrap_or(Color::Automatic),
                     }),

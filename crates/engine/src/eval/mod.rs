@@ -106,8 +106,8 @@ use functions::{apply_func_inline, treats_cell_as_reference, FuncAccumulator, Re
 pub(crate) use iteration::IterationLimits;
 use iteration::IterationPassGuard;
 pub(crate) use let_expansion::expand_let_reachable_ast;
-use let_expansion::{expand_let_ast, valid_let_name, ExpandedLet};
-pub(crate) use let_slots::{resolve_let_names, LetFrame};
+use let_expansion::{expand_let_ast, valid_let_name};
+pub(crate) use let_slots::{resolve_let_names, CallId, KeptBinding, LetFrame};
 pub(crate) use lift::ValueArgs;
 pub(crate) use lookup::LookupStates;
 pub(crate) use matrix::range_from_ast as static_range;
@@ -790,19 +790,17 @@ impl CellStore {
             Ast::SheetCell(..) | Ast::SheetRange(..) | Ast::InvalidRef => {
                 Value::Error(FormulaError::Ref)
             }
-            Ast::LetSlot { slot, expression } => {
-                let known = pass
-                    .results
-                    .let_frame()
-                    .and_then(|frame| frame.expanded_value(*slot));
-                if let Some(value) = known {
-                    return value;
-                }
-                let value = self.eval_ast(expression, sheet, pass, depth);
-                if let Some(frame) = pass.results.existing_let_frame_mut() {
-                    frame.remember_expanded(*slot, value.clone());
-                }
-                value
+            Ast::LetSlot {
+                slot,
+                lambdas,
+                expression,
+            } => {
+                let name = let_slots::LetUse {
+                    slot: *slot,
+                    lambdas: *lambdas,
+                    expression,
+                };
+                self.eval_expanded_name(name, sheet, pass, depth)
             }
             Ast::LetName { slot, .. } => self.eval_let_name_family(*slot, sheet, pass, depth),
             Ast::DefinedName(id, _) => self.eval_defined_name_family(*id, sheet, pass, depth),
@@ -1030,24 +1028,15 @@ impl CellStore {
             if matches!(arguments.first(), Some(Ast::LetName { .. })) {
                 return self.eval_let_family(arguments, sheet, pass, depth);
             }
-            return match expand_let_ast(arguments) {
-                Ok(ExpandedLet {
-                    ast: expanded_ast,
-                    slots,
-                }) => {
-                    let enclosing = pass.results.let_frame_mut().open_expanded(slots);
-                    let rewrite = RewriteAt {
-                        at: EvalAt::new(sheet, depth + 1),
-                        scope: RewriteScope::Nested,
-                    };
-                    let expanded =
-                        self.resolve_let_runtime_refs(arguments, expanded_ast, rewrite, pass);
-                    let value = self.eval_ast(&expanded, sheet, pass, depth + 1);
-                    pass.results.let_frame_mut().close_expanded(enclosing);
-                    value
-                }
-                Err(error) => Value::Error(error),
+            let rewrite = RewriteAt {
+                at: at.deeper(),
+                scope: RewriteScope::Nested,
             };
+            let value = self.with_expanded_let(arguments, rewrite.at, pass, |tree, tree_pass| {
+                let resolved = self.resolve_let_runtime_refs(arguments, tree, rewrite, tree_pass);
+                self.eval_ast(&resolved, sheet, tree_pass, depth + 1)
+            });
+            return value.unwrap_or_else(Value::Error);
         }
 
         match func {

@@ -1157,8 +1157,16 @@ export class GridImpl implements Grid {
         this.edit_draft_listeners.add(listener);
         return () => this.edit_draft_listeners.delete(listener);
       },
-      setText: (text, start, end) => this.interactions.setEditText(text, start, end),
-      caret: () => this.interactions.editCaret,
+      setText: (text, start, end) => {
+        if (!this.interactions.setEditText(text, start, end)) return false;
+
+        // The other surfaces show it too; the one that wrote it holds the text already.
+        for (const listener of this.edit_draft_listeners) listener.text(text);
+        return true;
+      },
+      key: (event) => this.run_edit_key(event),
+      read: () => this.interactions.openEditor?.draft ?? null,
+      focus: () => this.interactions.openEditor?.focus(),
       commit: (navigate) => this.interactions.commitEdit(navigate),
       cancel: () => this.interactions.cancelEdit(),
     });
@@ -1524,8 +1532,14 @@ export class GridImpl implements Grid {
         end: () => {
           for (const listener of this.edit_draft_listeners) listener.end();
         },
+        finish: (value) => {
+          let text = value;
+          for (const listener of this.edit_draft_listeners) text = listener.finish?.(text) ?? text;
+          return text;
+        },
       },
       openFind: (options) => this.open_find_bar(options),
+      editKey: (event) => this.run_edit_key(event),
       keyCommand: (command) => {
         if (command === "nextSheet" || command === "previousSheet" || command === "insertSheet")
           runSheetKey(this, command);
@@ -5742,6 +5756,15 @@ export class GridImpl implements Grid {
     this.queue_command_state_change();
   }
 
+  /** The built-in key that also works while a cell is edited: Insert Function. */
+  private run_edit_key(event: KeyboardEvent): boolean {
+    if (this.keymap.action(event) !== "insertFunction") return false;
+
+    event.preventDefault();
+    this.actions.insertFunction();
+    return true;
+  }
+
   /**
    * Dock the open panel at its width and give the cells the rest. On a grid
    * too narrow to share, the panel covers it and the cells keep their width.
@@ -6080,6 +6103,15 @@ export class GridImpl implements Grid {
         }),
       saveVersion: () => {
         if (!this.read_only) this.historyCommand?.("save");
+      },
+      insertFunction: () => {
+        // Noted at the press: the user can move on while the code loads.
+        const cell = this.getActiveCellInput()?.address;
+        if (this.read_only || cell === undefined) return;
+
+        void import("./insert-function.js").then(({ insertFunction: run }) => {
+          if (!this.lifetime.closed) return run(this, cell);
+        });
       },
       editNote: () => {
         // Same gate as the cell editor: do not open an editor whose save must fail.
