@@ -130,6 +130,7 @@ impl<'a> JsonReader<'a> {
             if matches!(self.peek(), Some(b'+' | b'-')) {
                 self.offset += 1;
             }
+
             self.require_digits()?;
         }
 

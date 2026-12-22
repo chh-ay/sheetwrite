@@ -109,6 +109,7 @@ impl<'a, 'f> Fields<'a, 'f> {
             values: Vec::with_capacity(names.len()),
             fault: input.fault,
         };
+
         if input.json.enter_object().is_err() {
             input.refuse();
             return fields;
@@ -122,6 +123,7 @@ impl<'a, 'f> Fields<'a, 'f> {
                 Some(&name) => fields.values.push((name, input.json.clone())),
                 None => keep_first(input.fault, RecordError::UnknownField(key.into_owned())),
             }
+
             if input.json.skip().is_err() {
                 break;
             }
@@ -135,6 +137,7 @@ impl<'a, 'f> Fields<'a, 'f> {
             if !T::CAN_BE_LEFT_OUT {
                 keep_first(self.fault, RecordError::MissingField(name));
             }
+
             JsonReader::new(b"null")
         });
 
@@ -181,6 +184,7 @@ impl<'o> ObjectWriter<'o> {
         if !self.is_empty {
             self.out.push(',');
         }
+
         self.is_empty = false;
         write_string(self.out, name);
         self.out.push(':');
@@ -204,6 +208,7 @@ pub(crate) fn write_string(out: &mut String, text: &str) {
             _ => out.push(character),
         }
     }
+
     out.push('"');
 }
 
@@ -300,8 +305,10 @@ impl<T: Record> Record for Vec<T> {
             if position > 0 {
                 out.push(',');
             }
+
             value.write(out);
         }
+
         out.push(']');
     }
 }

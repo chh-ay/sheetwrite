@@ -3,7 +3,7 @@ use sheetwrite_base::{Area, CellPos};
 use crate::change::SheetId;
 use crate::moved_cells::{AfterMove, MovedCells};
 use crate::record::{record, Input, Record};
-use crate::sheet_object::SheetObjectId;
+use crate::sheet_object_id::SheetObjectId;
 
 /// More than one cell: Excel drops a merge that is down to a single one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -12,6 +12,7 @@ mod note;
 mod protected_range;
 mod record;
 mod sheet_object;
+mod sheet_object_id;
 
 pub use areas::Areas;
 pub use cell_block::builder::BlockError;
@@ -61,5 +62,5 @@ pub use record::Input;
 pub use record::Record;
 pub use record::RecordError;
 pub use sheet_object::SheetObject;
-pub use sheet_object::SheetObjectId;
 pub use sheet_object::SheetObjectType;
+pub use sheet_object_id::SheetObjectId;

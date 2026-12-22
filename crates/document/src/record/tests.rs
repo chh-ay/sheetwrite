@@ -56,18 +56,22 @@ fn a_refusal_names_the_field() {
         with("\"id\":\"n1\",", ""),
         Some(RecordError::MissingField("id"))
     );
+
     assert_eq!(
         with("\"id\"", "\"text\""),
         Some(RecordError::InvalidField("text"))
     );
+
     assert_eq!(
         with("\"id\"", "\"shwon\":true,\"id\""),
         Some(RecordError::UnknownField("shwon".to_owned()))
     );
+
     for row in ["-2", "\"2\"", "1048576"] {
         let expected = Some(RecordError::InvalidField("rowIndex"));
         assert_eq!(with("2", row), expected, "{row}");
     }
+
     assert_eq!(with("n1", " "), Some(RecordError::InvalidField("id")));
 }
 
@@ -78,6 +82,7 @@ fn a_value_no_item_can_have_is_refused() {
         let json = format!(r#"{{"id":"l1","areas":[{area}],"target":{target}}}"#);
         from_json::<Link>(&json).err()
     };
+
     for target in [
         r#"{"web":"javascript:alert(1)"}"#,
         r#"{"web":"https://example.com","broken":true}"#,
@@ -93,6 +98,7 @@ fn a_value_no_item_can_have_is_refused() {
         from_json::<Merge>(&single_cell),
         Err(RecordError::InvalidField("area"))
     );
+
     for areas in [
         "[]".to_owned(),
         "[7]".to_owned(),

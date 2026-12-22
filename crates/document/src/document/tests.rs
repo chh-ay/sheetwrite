@@ -8,7 +8,8 @@ use crate::merge::{Merge, MergeArea};
 use crate::moved_cells::MovedCells;
 use crate::note::{Note, NoteText};
 use crate::protected_range::ProtectedRange;
-use crate::sheet_object::{SheetObject, SheetObjectId, SheetObjectType};
+use crate::sheet_object::{SheetObject, SheetObjectType};
+use crate::sheet_object_id::SheetObjectId;
 
 fn cell(row: u32, column: u32) -> CellPos {
     CellPos {
@@ -71,6 +72,7 @@ fn all(document: &Document) -> Vec<(SheetId, SheetObject)> {
         SheetObjectType::Merge,
         SheetObjectType::ProtectedRange,
     ];
+
     let sheets = ["s1", "s2"].map(SheetId::new);
     let of_sheet = |sheet_id: &SheetId| {
         let objects = types.map(|object_type| document.objects(sheet_id, object_type));
@@ -79,6 +81,7 @@ fn all(document: &Document) -> Vec<(SheetId, SheetObject)> {
             .map(|object| (sheet_id.clone(), object))
             .collect::<Vec<_>>()
     };
+
     sheets.iter().flat_map(of_sheet).collect()
 }
 
@@ -116,6 +119,7 @@ fn a_merge_may_not_overlap_another_but_may_replace_itself() {
         object_type: SheetObjectType::Merge,
         id: id("m1"),
     };
+
     assert_eq!(refusal, ObjectRefusal::OverlapsMerge(key));
 
     assert!(document.plan_put(&SheetId::new("s2"), overlapping).is_ok());
@@ -137,6 +141,7 @@ fn putting_the_same_object_again_changes_nothing_and_removing_none_is_refused() 
         object_type: SheetObjectType::Link,
         id: id("n1"),
     };
+
     let refusal = document.plan_remove(key.clone()).unwrap_err();
     assert_eq!(refusal, ObjectRefusal::NotFound(key));
 }
@@ -157,6 +162,7 @@ fn notes_on_neighbouring_rows_all_move_when_a_row_is_inserted() {
         sheet_id: &sheet,
         shift: Shift::Lines(LineShift::Insert(Lines::new(Axis::Row, 1, 1).unwrap())),
     };
+
     let plan = document.plan_moved_cells(&moved).unwrap();
     document.apply(plan.changes);
 
@@ -187,6 +193,7 @@ fn a_range_cut_in_two_across_sheets_is_one_again_when_its_cells_come_back() {
         target_sheet_id: &other,
         cut: Cut::new(area((2, 2), (3, 3)), cell(8, 5)).unwrap(),
     };
+
     let plan = document.plan_moved_cells(&there).unwrap();
     document.apply(plan.changes);
 
@@ -194,6 +201,7 @@ fn a_range_cut_in_two_across_sheets_is_one_again_when_its_cells_come_back() {
         let found = document.objects(sheet_id, SheetObjectType::ProtectedRange);
         found.cloned().collect()
     };
+
     let rest = range("p1", "Totals", vec![area((4, 2), (5, 3))]);
     let part = range("p1-2", "Totals", vec![area((8, 5), (9, 6))]);
     assert_eq!(ranges(&document, &sheet), [rest]);
@@ -236,6 +244,7 @@ impl Random {
                     sheet_id: self.sheet(),
                     area: self.area(3),
                 });
+
                 link(&name, self.area(3), target)
             }
             2 => {
@@ -285,6 +294,7 @@ fn undoing_a_move_restores_every_object() {
                 document.apply(changes);
             }
         }
+
         let before = all(&document);
 
         let moved = if random.below(3) == 0 {
@@ -300,11 +310,13 @@ fn undoing_a_move_restores_every_object() {
                 shift: random.shift(),
             }
         };
+
         let Ok(plan) = document.plan_moved_cells(&moved) else {
             refused_count += 1;
             assert_eq!(all(&document), before);
             continue;
         };
+
         kept_count += u32::from(!plan.not_restored_by_moving_back.is_empty());
         document.apply(plan.changes);
 
@@ -313,6 +325,7 @@ fn undoing_a_move_restores_every_object() {
         document.apply(plan.not_restored_by_moving_back);
         assert_eq!(all(&document), before, "round {round}: {moved:?}");
     }
+
     assert!(refused_count > 100, "{refused_count}");
     assert!(kept_count > 100, "{kept_count}");
     assert!(across_count > 1_000, "{across_count}");

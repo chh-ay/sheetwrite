@@ -2,7 +2,7 @@ use crate::areas::Areas;
 use crate::change::SheetId;
 use crate::moved_cells::{AfterMove, MovedCells};
 use crate::record::record;
-use crate::sheet_object::SheetObjectId;
+use crate::sheet_object_id::SheetObjectId;
 
 record! {
     /// Cells that only some people may edit. The host decides who, by the

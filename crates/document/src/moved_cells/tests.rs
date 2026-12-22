@@ -11,7 +11,8 @@ use crate::link::{Link, LinkTarget};
 use crate::merge::{Merge, MergeArea};
 use crate::note::{Note, NoteText};
 use crate::protected_range::ProtectedRange;
-use crate::sheet_object::{SheetObject, SheetObjectId};
+use crate::sheet_object::SheetObject;
+use crate::sheet_object_id::SheetObjectId;
 
 fn cell(name: &str) -> CellPos {
     let (letter, digits) = name.split_at(1);
@@ -51,6 +52,7 @@ fn move_rows(first: u32, last: u32, before: u32) -> Shift {
     } else {
         before
     };
+
     Shift::Lines(LineShift::Move(
         LineMove::new(rows(first, last), to - 1).unwrap(),
     ))
@@ -113,6 +115,7 @@ fn covered(names: &str) -> Covered {
     if names == "refused" {
         return None;
     }
+
     let (here, other) = names.split_once(" / ").unwrap_or((names, ""));
     Some([cells_of(&areas(here)), cells_of(&areas(other))])
 }
@@ -144,6 +147,7 @@ fn after(object: &SheetObject, edit: Edit) -> Covered {
             cut,
         },
     };
+
     let cells = |kept: Option<&SheetObject>| kept.map(cells_of_object).unwrap_or_default();
 
     match object.after_move(&sheet, &moved) {
@@ -188,6 +192,7 @@ fn a_protected_range_follows_its_cells() {
         // Excel keeps C3:D6, which takes the protection from the moved row.
         (Here(move_rows(4, 4, 10)), "C3:D5,C9:D9"),
     ];
+
     for (edit, expected) in cases {
         let left = after(&SheetObject::ProtectedRange(range("C3:D6")), edit);
         assert_eq!(left, covered(expected), "{edit:?}");
@@ -210,6 +215,7 @@ fn a_link_follows_its_cells() {
         (Here(shift_up_in_column_c()), "C2:C3,D3:D4"),
         (Here(move_rows(4, 4, 10)), "C3:D3,C9:D9"),
     ];
+
     for (edit, expected) in cases {
         let left = after(&SheetObject::Link(link("C3:D4", LinkTarget::Broken)), edit);
         assert_eq!(left, covered(expected), "{edit:?}");
@@ -236,6 +242,7 @@ fn a_merge_stays_whole_or_the_edit_is_refused() {
         ("C3:D4", ToOther(cut("C3:C4", "F9")), "refused"),
         ("C3:D4", FromOther(cut("F3", "D4")), "refused"),
     ];
+
     for (at, edit, expected) in cases {
         let left = after(&SheetObject::Merge(merge(at)), edit);
         assert_eq!(left, covered(expected), "{at}: {edit:?}");
@@ -252,6 +259,7 @@ fn a_note_follows_its_cell() {
         (ToOther(cut("C3", "F9")), " / F9"),
         (Here(move_rows(3, 3, 10)), "C9"),
     ];
+
     for (edit, expected) in cases {
         let left = after(&SheetObject::Note(note("C3")), edit);
         assert_eq!(left, covered(expected), "{edit:?}");
@@ -267,6 +275,7 @@ fn a_link_points_to_its_target_cells_wherever_they_go() {
             area: area(at),
         })
     };
+
     let target_after = |moved: &MovedCells<'_>| {
         // The link itself is on a third sheet, which the edit doesn't touch.
         let item = link("A1", on(&sheet, "A5"));
@@ -276,6 +285,7 @@ fn a_link_points_to_its_target_cells_wherever_they_go() {
             AfterMove::Refused => panic!("a link never refuses an edit"),
         }
     };
+
     let here = |shift| MovedCells::OnSheet {
         sheet_id: &sheet,
         shift,
@@ -288,11 +298,13 @@ fn a_link_points_to_its_target_cells_wherever_they_go() {
         target_after(&here(Shift::Cut(cut("A5", "F9")))),
         on(&sheet, "F9")
     );
+
     let to_other = MovedCells::ToOtherSheet {
         source_sheet_id: &sheet,
         target_sheet_id: &other,
         cut: cut("A5", "F9"),
     };
+
     assert_eq!(target_after(&to_other), on(&other, "F9"));
 }
 
@@ -312,6 +324,7 @@ impl Random {
             row: Row::new(self.below(12)).unwrap(),
             col: Col::new(self.below(8)).unwrap(),
         };
+
         Area::new(corner(), corner())
     }
 
@@ -321,6 +334,7 @@ impl Random {
         } else {
             Axis::Column
         };
+
         let lines = Lines::new(axis, self.below(8), 1 + self.below(3)).unwrap();
         match self.below(4) {
             0 => Shift::Lines(LineShift::Insert(lines)),
@@ -378,6 +392,7 @@ fn after_many_moves_the_areas_cover_exactly_the_cells_they_covered() {
                 sheet_id: &sheet,
                 shift,
             };
+
             match item.after_move(&sheet, &moved) {
                 AfterMove::Same => {}
                 AfterMove::Changed {
@@ -400,6 +415,7 @@ fn after_many_moves_the_areas_cover_exactly_the_cells_they_covered() {
             most_areas = most_areas.max(areas.len());
         }
     }
+
     assert!(most_areas < 60, "{most_areas}");
 }
 
@@ -412,21 +428,25 @@ fn inserted_inside(areas: &[Area], lines: Lines) -> BTreeSet<CellPos> {
         let along = area.lines(lines.axis());
         (along.first() + 1..=along.last()).contains(&lines.first())
     });
+
     let inserted = torn.map(|area| {
         let across = area.lines(lines.axis().other());
         let corner = |along: u32, beside: u32| match lines.axis() {
             Axis::Row => (along, beside),
             Axis::Column => (beside, along),
         };
+
         let at = |(row, column)| CellPos {
             row: Row::new(row).unwrap(),
             col: Col::new(column).unwrap(),
         };
+
         Area::new(
             at(corner(lines.first(), across.first())),
             at(corner(lines.last(), across.last())),
         )
     });
+
     cells_of(&inserted.collect::<Vec<_>>())
 }
 
@@ -440,6 +460,7 @@ fn neighbouring_pieces_become_one_area_again() {
             sheet_id: &sheet,
             shift: Shift::Cut(cut(source, to)),
         };
+
         let AfterMove::Changed {
             on_own_sheet: Some(after),
             ..
@@ -447,7 +468,9 @@ fn neighbouring_pieces_become_one_area_again() {
         else {
             panic!("the cut moves a part of the range");
         };
+
         item = after;
     }
+
     assert_eq!(item, range("C3:D6"));
 }

@@ -50,6 +50,7 @@ fn misplaced_separators_and_trailing_text_are_refused() {
     for input in ["[]", "[1,2]", r#"{"a":1,"b":[{}]}"#, " null\n"] {
         assert!(is_json(input), "{input}");
     }
+
     for input in [
         "",
         "[,1]",
@@ -93,6 +94,7 @@ fn a_string_with_a_bad_escape_or_a_control_character_is_refused() {
     ] {
         assert_eq!(read_string(input), Err(JsonError), "{input}");
     }
+
     let not_utf8 = [b'"', 0xff, b'"'];
     assert_eq!(JsonReader::new(&not_utf8).string(), Err(JsonError));
 }
@@ -128,5 +130,6 @@ fn nesting_deeper_than_128_is_refused_whether_read_or_skipped() {
         reader.enter_array().unwrap();
         assert!(reader.next_element().unwrap());
     }
+
     assert_eq!(reader.enter_array(), Err(JsonError));
 }

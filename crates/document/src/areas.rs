@@ -76,6 +76,7 @@ fn union(one: Area, other: Area) -> Option<Area> {
         one.lines(across) == other.lines(across)
             && (first.last() + 1 == second.first() || second.last() + 1 == first.first())
     };
+
     if !fills_one(Axis::Row) && !fills_one(Axis::Column) {
         return None;
     }
@@ -85,6 +86,7 @@ fn union(one: Area, other: Area) -> Option<Area> {
     } else {
         (other, one)
     };
+
     Some(Area::new(start.first(), end.last()))
 }
 

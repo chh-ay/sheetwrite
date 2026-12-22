@@ -2,7 +2,7 @@ use crate::areas::Areas;
 use crate::change::{SheetArea, SheetId};
 use crate::moved_cells::{AfterMove, MovedCells};
 use crate::record::{record, write_string, Fields, Input, ObjectWriter, Record};
-use crate::sheet_object::{is_within, SheetObjectId};
+use crate::sheet_object_id::{is_within, SheetObjectId};
 
 const ADDRESS_UNITS_MAX: usize = 2_048;
 const DISPLAY_UNITS_MAX: usize = 32_767;
@@ -39,6 +39,7 @@ fn is_http(address: &str) -> bool {
     else {
         return false;
     };
+
     // Browsers read a backslash as a slash.
     let host = rest.split(['/', '\\', '?', '#']).next().unwrap_or_default();
 
@@ -49,6 +50,7 @@ fn is_mail(address: &str) -> bool {
     let Some(rest) = after_scheme(address, "mailto:") else {
         return false;
     };
+
     let mailbox = rest.split('?').next().unwrap_or_default();
 
     // After two slashes comes a host, so there is no mailbox.
@@ -111,6 +113,7 @@ impl Record for LinkTarget {
             Self::Name(name) => object.string("name", name),
             Self::Broken => object.field("broken", &true),
         }
+
         object.close();
     }
 }
@@ -163,6 +166,7 @@ impl Link {
                 .map_or(LinkTarget::Broken, LinkTarget::Cells),
             LinkTarget::Web(_) | LinkTarget::Name(_) | LinkTarget::Broken => self.target.clone(),
         };
+
         let is_same_target = target == self.target;
         let with_areas = |areas| Self {
             areas,

@@ -3,7 +3,8 @@ use std::collections::BTreeMap;
 
 use crate::change::SheetId;
 use crate::moved_cells::{AfterMove, MovedCells};
-use crate::sheet_object::{SheetObject, SheetObjectId, SheetObjectType};
+use crate::sheet_object::{SheetObject, SheetObjectType};
+use crate::sheet_object_id::SheetObjectId;
 
 /// What a workbook contains besides the content of its cells. Its objects are
 /// in the order of their ids, so that every peer has them in the same order.
@@ -136,6 +137,7 @@ impl Document {
         if !changes.is_empty() {
             trial.to_mut().apply(changes.clone());
         }
+
         // Cells that were moved whole also move back whole. If a merge were
         // torn after all, every changed object would be put back.
         let back = trial.changes_of_move(&moved.reversed()).unwrap_or_default();
@@ -149,6 +151,7 @@ impl Document {
             let original = self.object(&key);
             (trial.object(&key) != original).then(|| (key, original.cloned()))
         });
+
         Ok(MovePlan {
             changes,
             not_restored_by_moving_back: ObjectChanges(not_restored.collect()),
@@ -166,6 +169,7 @@ impl Document {
                 Some(new) => by_id.insert(key.id.clone(), new),
                 None => by_id.remove(&key.id),
             };
+
             (key, original)
         });
 
@@ -178,6 +182,7 @@ impl Document {
         let objects = self.objects.iter().flat_map(|((sheet_id, _), by_id)| {
             by_id.values().map(move |object| (sheet_id, object))
         });
+
         for (sheet_id, object) in objects {
             match object.after_move(sheet_id, moved) {
                 AfterMove::Same => {}
@@ -201,6 +206,7 @@ impl Document {
                 self.add_arrival(&mut changes, target_sheet_id, object);
             }
         }
+
         Ok(changes)
     }
 
@@ -216,11 +222,13 @@ impl Document {
                 Some(changed) => changed.as_ref(),
                 None => self.object(&key),
             };
+
             let Some(other) = there else { break };
             if let Some(whole) = object.joined_with(other) {
                 object = whole;
                 break;
             }
+
             key.id = own_id.with_number(number);
             object.set_id(key.id.clone());
         }

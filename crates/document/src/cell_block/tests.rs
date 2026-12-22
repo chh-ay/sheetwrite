@@ -48,6 +48,7 @@ fn a_block_keeps_each_cell_at_its_place() {
         BlockCell::Number(2.5),
         BlockCell::Blank,
     ];
+
     let mut pairs = content.columns().flatten().zip(&expected);
     assert!(pairs.all(|(cell, expected_cell)| cell.same_source(expected_cell)));
     let styles_by_column: Vec<_> = styles.columns().collect();
@@ -61,6 +62,7 @@ fn a_part_left_out_reads_as_missing_and_not_as_blank() {
         builder.set_content(at(0, 0), CellSource::Blank),
         Err(BlockError::PartNotHeld)
     );
+
     assert_eq!(builder.add_text("Zoë"), Err(BlockError::PartNotHeld));
     assert!(builder.finish().content().is_none());
 
@@ -95,6 +97,7 @@ fn a_builder_refuses_what_no_cell_holds() {
             "{source:?}"
         );
     }
+
     assert_eq!(
         builder.set_content(at(1, 0), CellSource::Blank),
         Err(BlockError::OutsideBlock)
@@ -114,6 +117,7 @@ fn a_builder_refuses_what_no_cell_holds() {
             held_spill: None,
             saved: Some(saved),
         });
+
         assert_eq!(nested, Err(BlockError::InvalidContent), "{saved:?}");
     }
 }
@@ -126,12 +130,14 @@ fn the_check_of_a_whole_block_agrees_with_decoding_each_cell() {
         held_spill: None,
         saved: None,
     };
+
     let mut content = Content {
         kinds: Vec::new(),
         payloads: Vec::new(),
         texts: Texts::from_joined("ab", vec![1, 2]).unwrap(),
         formulas: vec![formula; 3],
     };
+
     let numbers = [0.0, -0.0, 1.5, f64::MAX, f64::MIN, f64::MIN_POSITIVE]
         .into_iter()
         .chain([f64::INFINITY, f64::NEG_INFINITY, f64::NAN, -f64::NAN])
@@ -155,6 +161,7 @@ fn the_check_of_a_whole_block_agrees_with_decoding_each_cell() {
             );
         }
     }
+
     assert!(valid_count > 30, "{valid_count}");
 }
 
@@ -189,6 +196,7 @@ fn sources_compare_by_what_was_entered() {
             .unwrap();
         builder.finish()
     };
+
     let plain = formula(None, None);
     let spilled = formula(Some(size(3, 1)), Some(CellSource::Number(4.0)));
     let plain_cell = plain.content().unwrap().cell(at(0, 0)).unwrap();

@@ -3,7 +3,7 @@ use sheetwrite_base::{Area, CellPos};
 use crate::change::SheetId;
 use crate::moved_cells::{AfterMove, MovedCells};
 use crate::record::{record, write_string, Input, Record};
-use crate::sheet_object::SheetObjectId;
+use crate::sheet_object_id::SheetObjectId;
 
 /// At least one character: a cell whose note is empty has no note.
 #[derive(Clone, Debug, PartialEq, Eq)]
