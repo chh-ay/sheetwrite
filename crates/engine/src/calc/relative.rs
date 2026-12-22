@@ -86,7 +86,6 @@ fn add_relative_reach(ast: &Ast, depth: usize, reach: &mut (u32, u32)) {
         | Ast::Structured(_)
         | Ast::InvalidRef
         | Ast::Array(_) => add_children_reach(ast, depth, reach),
-        #[cfg(feature = "analysis")]
         Ast::Lambda(_) | Ast::Parameter { .. } | Ast::RegexPattern(_) => {
             add_children_reach(ast, depth, reach);
         }
@@ -310,7 +309,8 @@ fn translate_relative_refs_inner(ast: &mut Ast, translation: Translation) -> boo
         | Ast::Cmp(..)
         | Ast::Neg(..)
         | Ast::Pos(..)
-        | Ast::Percent(..) => {
+        | Ast::Percent(..)
+        | Ast::Lambda(_) => {
             ast.fold_children_mut(&mut translate_child);
             true
         }
@@ -327,13 +327,8 @@ fn translate_relative_refs_inner(ast: &mut Ast, translation: Translation) -> boo
         | Ast::UnresolvedStructured(_)
         | Ast::Structured(_)
         | Ast::InvalidRef
-        | Ast::Array(_) => true,
-        #[cfg(feature = "analysis")]
-        Ast::Parameter { .. } | Ast::RegexPattern(_) => true,
-        #[cfg(feature = "analysis")]
-        Ast::Lambda(_) => {
-            ast.fold_children_mut(&mut translate_child);
-            true
-        }
+        | Ast::Array(_)
+        | Ast::Parameter { .. }
+        | Ast::RegexPattern(_) => true,
     }
 }

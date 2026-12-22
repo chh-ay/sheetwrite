@@ -238,7 +238,6 @@ pub(crate) struct ArrayLiteral {
 /// A well-formed LAMBDA after its parameters are numbered
 /// (`eval::analysis::lambda::resolve_parameters`). It is shared, so a
 /// closure that holds it clones a handle instead of the body.
-#[cfg(feature = "analysis")]
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct LambdaDefinition {
     /// The parameter declarations as written (`Ast::Name`), for writing
@@ -261,7 +260,6 @@ pub(crate) enum Ast {
     /// LAMBDAs between the use and the one that declares the parameter;
     /// `index` is the parameter's position. A call reads the value from the
     /// pass's call frame. The name stays for writing the formula back.
-    #[cfg(feature = "analysis")]
     Parameter {
         depth: u16,
         index: u16,
@@ -269,12 +267,10 @@ pub(crate) enum Ast {
     },
     /// A well-formed LAMBDA whose parameter uses are numbered. Calls and the
     /// closures they create share its body.
-    #[cfg(feature = "analysis")]
     Lambda(Rc<LambdaDefinition>),
     /// The literal pattern of a REGEX call, shared by every formula in the
     /// store with the same pattern text. Its compiled programs live as long
     /// as the formulas that hold it.
-    #[cfg(feature = "analysis")]
     RegexPattern(Rc<crate::eval::regex_patterns::SharedPattern>),
     /// A name the store does not bind: as parsed, a LET or LAMBDA name, or
     /// a defined name before binding.
@@ -463,9 +459,10 @@ impl Ast {
             | Self::UnknownFunc(_)
             | Self::LetSlot { .. }
             | Self::LetName { .. }
-            | Self::Array(_) => {}
-            #[cfg(feature = "analysis")]
-            Self::Parameter { .. } | Self::Lambda(_) | Self::RegexPattern(_) => {}
+            | Self::Array(_)
+            | Self::Parameter { .. }
+            | Self::Lambda(_)
+            | Self::RegexPattern(_) => {}
         }
     }
 }
@@ -496,14 +493,10 @@ impl Ast {
             }
             Self::Neg(inner, _) | Self::Pos(inner, _) | Self::Percent(inner, _) => test(inner),
             Self::LetSlot { expression, .. } => test(expression),
-            #[cfg(feature = "analysis")]
-            Self::Parameter { .. } => false,
-            #[cfg(feature = "analysis")]
-            Self::Lambda(definition) => test(&definition.body),
-            #[cfg(feature = "analysis")]
-            Self::RegexPattern(_) => false,
-            Self::LetName { .. } => false,
-            Self::Num(_)
+            Self::Parameter { .. }
+            | Self::RegexPattern(_)
+            | Self::LetName { .. }
+            | Self::Num(_)
             | Self::Str(_)
             | Self::Bool(_)
             | Self::Error(_)
@@ -521,6 +514,7 @@ impl Ast {
             | Self::SheetSpan(_)
             | Self::InvalidRef
             | Self::Array(_) => false,
+            Self::Lambda(definition) => test(&definition.body),
         }
     }
 
@@ -546,16 +540,10 @@ impl Ast {
             }
             Self::Neg(inner, _) | Self::Pos(inner, _) | Self::Percent(inner, _) => visit(inner),
             Self::LetSlot { expression, .. } => visit(expression),
-            #[cfg(feature = "analysis")]
-            Self::Parameter { .. } => false,
-            // Writing through a shared definition gives this formula its own
-            // copy; outside evaluation no closure shares it.
-            #[cfg(feature = "analysis")]
-            Self::Lambda(definition) => visit(&mut Rc::make_mut(definition).body),
-            #[cfg(feature = "analysis")]
-            Self::RegexPattern(_) => false,
-            Self::LetName { .. } => false,
-            Self::Num(_)
+            Self::Parameter { .. }
+            | Self::RegexPattern(_)
+            | Self::LetName { .. }
+            | Self::Num(_)
             | Self::Str(_)
             | Self::Bool(_)
             | Self::Error(_)
@@ -573,6 +561,8 @@ impl Ast {
             | Self::SheetSpan(_)
             | Self::InvalidRef
             | Self::Array(_) => false,
+            // `make_mut` copies a shared definition; only evaluation shares one.
+            Self::Lambda(definition) => visit(&mut Rc::make_mut(definition).body),
         };
         if changed {
             self.refresh_shape();
@@ -584,13 +574,20 @@ impl Ast {
     /// (a formula entry or a defined name) counts the root node itself.
     pub(crate) fn heap_memory_stats(&self, out: &mut MemoryOwnerStats) {
         match self {
-            #[cfg(feature = "analysis")]
-            Self::Parameter { name, .. } => out.add_payload(name.len(), name.len()),
-            #[cfg(feature = "analysis")]
             Self::Lambda(definition) => add_lambda_memory(definition, out),
-            // The store's pattern index counts each shared pattern once.
-            #[cfg(feature = "analysis")]
-            Self::RegexPattern(_) => {}
+            // The store counts shared patterns and name definitions once.
+            Self::RegexPattern(_)
+            | Self::DefinedName(..)
+            | Self::Structured(_)
+            | Self::AbsCell(..)
+            | Self::AbsRange(..)
+            | Self::Num(_)
+            | Self::Bool(_)
+            | Self::Error(_)
+            | Self::Missing
+            | Self::Cell(..)
+            | Self::Range(..)
+            | Self::InvalidRef => {}
             Self::Str(value) => {
                 // The shared string owns its strong and weak counts as well
                 // as its UTF-8 bytes; the inline Rc handle is in the AST root.
@@ -598,9 +595,9 @@ impl Ast {
                 out.add_payload(value.len(), allocated);
             }
             Self::Name(value) => out.add_payload(value.len(), value.len()),
-            Self::LetName { name, .. } => out.add_payload(name.len(), name.len()),
-            // The store's name table holds the name's definitions.
-            Self::DefinedName(..) => {}
+            Self::Parameter { name, .. } | Self::LetName { name, .. } => {
+                out.add_payload(name.len(), name.len())
+            }
             Self::UnresolvedStructured(value) => {
                 let bytes = size_of::<UnresolvedStructuredRef>();
                 out.add_payload(bytes, bytes);
@@ -609,7 +606,6 @@ impl Ast {
                 }
                 add_string_memory(&value.column_name, out);
             }
-            Self::Structured(_) | Self::AbsCell(..) | Self::AbsRange(..) => {}
             Self::SheetCell(reference) => {
                 let bytes = size_of::<DetachedCellRef>();
                 out.add_payload(bytes, bytes);
@@ -642,20 +638,12 @@ impl Ast {
             }
             Self::LetSlot { expression, .. } => add_boxed_ast_memory(expression, out),
             Self::Array(array) => add_array_memory(array, out),
-            Self::Num(_)
-            | Self::Bool(_)
-            | Self::Error(_)
-            | Self::Missing
-            | Self::Cell(..)
-            | Self::Range(..)
-            | Self::InvalidRef => {}
         }
     }
 }
 
 /// Add the shared allocation of a LAMBDA and the trees of its parameters
 /// and body.
-#[cfg(feature = "analysis")]
 fn add_lambda_memory(definition: &LambdaDefinition, out: &mut MemoryOwnerStats) {
     // An `Rc` allocation holds its strong and weak counts first.
     const RC_COUNT_BYTES: usize = size_of::<(usize, usize)>();

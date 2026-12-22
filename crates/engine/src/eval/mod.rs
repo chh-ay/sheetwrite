@@ -1,13 +1,11 @@
 //! Formula recompute: dependency index, affected-set growth, evaluation.
 
-#[cfg(feature = "analysis")]
 pub(crate) mod analysis;
 mod areas;
 mod array;
 mod branches;
 mod calc_reason;
 mod criteria;
-#[cfg(feature = "host-functions")]
 pub(crate) mod custom;
 pub(crate) mod date;
 mod dependency;
@@ -51,7 +49,6 @@ mod range_reader;
 mod range_view;
 mod recompute;
 mod reference;
-#[cfg(feature = "analysis")]
 pub(crate) mod regex_patterns;
 mod shape;
 mod statistic_args;
@@ -96,7 +93,6 @@ pub(crate) use array::{ast_produces_array, call_shape, node_shape, produces_arra
 pub(crate) use criteria::{sum_range_extent, Criterion};
 pub(crate) use date::excel_date_parts;
 use date::host_clock_serial;
-#[cfg(feature = "analysis")]
 pub(crate) use date::YearMonthDay;
 pub(crate) use dependency::{always_calculated_formulas, build_dep_index, DepIndex};
 use dependency::{
@@ -124,13 +120,9 @@ pub(crate) use statistic_args::{OrderedRange, OrderedRanges};
 pub(crate) use subtotal::ast_calls_subtotal;
 pub(crate) use value::boolean_text;
 pub(crate) use value::calculated_slot;
-#[cfg(feature = "analysis")]
 pub(crate) use value::compare_text_case_insensitive;
-#[cfg(feature = "analysis")]
 pub(crate) use value::fold_case_into;
-#[cfg(feature = "analysis")]
 pub(crate) use value::number_from_text;
-#[cfg(feature = "analysis")]
 pub(crate) use value::text_from_value;
 use value::{bool_from_value, cached_formula_value, compare_operands};
 pub(crate) use wildcard::Wildcard;
@@ -182,14 +174,8 @@ impl EvalAt {
 impl EvalPass<'_> {
     /// What shape checks know about the LAMBDA parameters of the calls in
     /// progress, for a formula whose defined names `names` reads.
-    #[cfg(feature = "analysis")]
     pub(crate) fn shapes<'a>(&'a self, names: NameScope<'a>) -> Shapes<'a> {
         Shapes::of(self.results.call_frame(), names)
-    }
-
-    #[cfg(not(feature = "analysis"))]
-    pub(crate) const fn shapes<'a>(&self, names: NameScope<'a>) -> Shapes<'a> {
-        Shapes::top(names)
     }
 }
 
@@ -232,7 +218,6 @@ fn spilled_slot(strings: &mut StringStorage, value: &Value) -> (u8, u64) {
 
 /// A cell's value as a formula reads it between passes: its literal source,
 /// or the stored result of its formula or of the spill that covers it.
-#[cfg(feature = "analysis")]
 pub(crate) fn settled_cell_value(
     sheet: &SheetData,
     strings: &StringStorage,
@@ -776,9 +761,6 @@ impl CellStore {
         }
 
         match ast {
-            // LAMBDA parameters and values, and REGEX patterns, take one call
-            // out of line, so the full engine's `eval_ast` is the default's.
-            #[cfg(feature = "analysis")]
             Ast::Parameter { .. } | Ast::RegexPattern(_) | Ast::Lambda(_) => {
                 self.eval_analysis_node_family(ast, pass)
             }
@@ -830,21 +812,8 @@ impl CellStore {
             }
             Ast::LetName { slot, .. } => self.eval_let_name_family(*slot, sheet, pass, depth),
             Ast::DefinedName(id, _) => self.eval_defined_name_family(*id, sheet, pass, depth),
-            #[cfg(feature = "host-functions")]
             Ast::UnknownFunc(call) => self.eval_unknown_call_family(call, sheet, pass, depth),
-            // With host functions the arm above takes every unknown call, so
-            // the `UnknownFunc` pattern here is unreachable in that build. One
-            // arm serves both builds, so the default engine compiles the same code.
-            #[cfg_attr(
-                feature = "host-functions",
-                expect(
-                    unreachable_patterns,
-                    reason = "the `UnknownFunc` arm above takes these calls"
-                )
-            )]
-            Ast::Name(_) | Ast::UnresolvedStructured(_) | Ast::UnknownFunc(_) => {
-                Value::Error(FormulaError::Name)
-            }
+            Ast::Name(_) | Ast::UnresolvedStructured(_) => Value::Error(FormulaError::Name),
             Ast::Structured(reference) if reference.row_start == reference.row_end => self.eval_at(
                 EvalAt::new(reference.sheet, depth + 1),
                 reference.row_start as usize,
@@ -909,10 +878,7 @@ impl CellStore {
         }
     }
 
-    /// The value of a LAMBDA parameter, a LAMBDA (not a value until it is
-    /// called) or a REGEX pattern. Out of line, so the full engine's
-    /// `eval_ast` holds no LAMBDA code; see [`Self::eval_func_family`].
-    #[cfg(feature = "analysis")]
+    /// Out of line; see [`Self::eval_func_family`].
     #[inline(never)]
     #[expect(
         clippy::wildcard_enum_match_arm,
@@ -928,10 +894,8 @@ impl CellStore {
         }
     }
 
-    /// A call of a name that is no built-in: a LAMBDA called on its value
-    /// (`LAMBDA(x,x)(1)`, or a name holding one) on the full engine, else a
-    /// host function. Out of line; see [`Self::eval_func_family`].
-    #[cfg(feature = "host-functions")]
+    /// A called LAMBDA value (`LAMBDA(x,x)(1)`), else a host function. Out of
+    /// line; see [`Self::eval_func_family`].
     #[inline(never)]
     fn eval_unknown_call_family(
         &self,
@@ -944,7 +908,6 @@ impl CellStore {
             name,
             args: arguments,
         } = call;
-        #[cfg(feature = "analysis")]
         if name == analysis::lambda::CALL {
             return analysis::lambda::evaluate(
                 self,
@@ -1063,7 +1026,6 @@ impl CellStore {
             return Value::Error(FormulaError::Num);
         }
 
-        #[cfg(feature = "analysis")]
         if let Func::Analysis(id) = func {
             if let Some(result) = self.eval_analysis_call_family(id, arguments, at, pass) {
                 return result;
@@ -1284,7 +1246,6 @@ impl CellStore {
         let collected = 'collect: {
             for argument in arguments {
                 // An array parameter's values go straight into the accumulator.
-                #[cfg(feature = "analysis")]
                 if let Some(read) = analysis::lambda::read_parameter_values(
                     pass.results.call_frame(),
                     argument,
@@ -1396,7 +1357,6 @@ impl CellStore {
     /// call to the argument collection of [`Self::eval_scalar_call_family`].
     /// Out of line, so a built-in call pays one comparison for the analysis
     /// functions.
-    #[cfg(feature = "analysis")]
     #[inline(never)]
     fn eval_analysis_call_family(
         &self,

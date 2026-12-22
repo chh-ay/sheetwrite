@@ -1,6 +1,3 @@
-//! Dynamic array reshaping for the full engine: TOCOL, TOROW, WRAPROWS,
-//! WRAPCOLS, EXPAND, HSTACK, VSTACK, and SORTBY.
-//!
 //! `shape` and `bound` read only argument shapes and literal numbers. The
 //! engine calls them before it recalculates cells, so cell values can be out of
 //! date there. When every size argument is a literal, they give the exact size

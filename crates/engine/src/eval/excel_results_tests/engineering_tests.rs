@@ -4,7 +4,6 @@ use super::*;
 
 /// The examples of the base, bit, step and error function pages, the
 /// ten-digit two's-complement range, and arguments read from cells.
-#[cfg(feature = "analysis")]
 #[expect(clippy::too_many_lines, reason = "one table of formula cases")]
 #[test]
 fn engineering_functions() {
@@ -95,7 +94,6 @@ fn engineering_functions() {
 }
 
 /// The IM function examples, parsed text forms and errors.
-#[cfg(feature = "analysis")]
 #[expect(clippy::too_many_lines, reason = "one table of formula cases")]
 #[test]
 fn complex_functions() {
@@ -208,7 +206,6 @@ fn complex_functions() {
 
 /// The BESSEL examples, values from Abramowitz and Stegun (Tables 9.1 and
 /// 9.8) on both sides of each approximation's branch limit, and the remarks.
-#[cfg(feature = "analysis")]
 #[test]
 fn bessel_functions() {
     assert_results(&[
@@ -243,7 +240,6 @@ fn bessel_functions() {
     ]);
 }
 
-#[cfg(feature = "analysis")]
 #[test]
 fn convert_function() {
     assert_results(&[
