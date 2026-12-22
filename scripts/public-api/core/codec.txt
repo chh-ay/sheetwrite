@@ -2,7 +2,8 @@ type BuiltSnapshotCheck
   export type BuiltSnapshotCheck =
     | {
     ok: true;
-    checked: CheckedSnapshot
+    checked: CheckedSnapshot;
+    repairs?: DocumentValidationError[]
   }
     | {
     ok: false;

@@ -1,0 +1,112 @@
+{
+  "schemaVersion": 1,
+  "workbook": {
+    "activeSheet": "s"
+  },
+  "sheets": [
+    {
+      "id": "s",
+      "name": "Data",
+      "order": 0,
+      "rowCount": 20,
+      "columns": [
+        {
+          "key": "a",
+          "header": "A",
+          "width": 80,
+          "type": "general"
+        },
+        {
+          "key": "g",
+          "header": "G",
+          "width": 80,
+          "type": "general"
+        },
+        {
+          "key": "b",
+          "header": "B",
+          "width": 80,
+          "type": "general"
+        },
+        {
+          "key": "c",
+          "header": "C",
+          "width": 80,
+          "type": "general"
+        },
+        {
+          "key": "d",
+          "header": "D",
+          "width": 80,
+          "type": "general"
+        },
+        {
+          "key": "e",
+          "header": "E",
+          "width": 80,
+          "type": "general"
+        },
+        {
+          "key": "f",
+          "header": "F",
+          "width": 80,
+          "type": "general"
+        },
+        {
+          "key": "h",
+          "header": "H",
+          "width": 80,
+          "type": "general"
+        }
+      ],
+      "merges": [
+        {
+          "r0": 9,
+          "c0": 1,
+          "r1": 9,
+          "c1": 6
+        },
+        {
+          "r0": 9,
+          "c0": 2,
+          "r1": 12,
+          "c1": 2
+        }
+      ],
+      "cells": [
+        {
+          "startRow": 0,
+          "startCol": 0,
+          "rowCount": 20,
+          "colCount": 8,
+          "cells": [
+            {
+              "rowOffset": 9,
+              "colOffset": 2,
+              "value": {
+                "kind": "literal",
+                "value": "in B10"
+              }
+            },
+            {
+              "rowOffset": 9,
+              "colOffset": 6,
+              "value": {
+                "kind": "literal",
+                "value": "in F10"
+              }
+            },
+            {
+              "rowOffset": 9,
+              "colOffset": 7,
+              "value": {
+                "kind": "literal",
+                "value": "in H10"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

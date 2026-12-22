@@ -1,6 +1,7 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { relative, resolve } from "node:path";
 
+import { type DenseFunction, denseFunctions } from "./rust-dense-functions.js";
 import { countJavaScriptThrows } from "./rust-modules.js";
 import { runInherited } from "./script-io.js";
 
@@ -285,6 +286,8 @@ interface ShapeExceptions {
    * `#[wasm_bindgen]` generates calls the same functions.
    */
   javascript_throws: Record<string, number>;
+  /** Files with long functions that have no blank line: how many. */
+  dense_functions: Record<string, number>;
 }
 
 type ShapeRule = keyof ShapeExceptions;
@@ -297,6 +300,7 @@ const SHAPE_FIXES: Record<ShapeRule, string> = {
   grouped_reexports: "give each re-exported item its own `pub use` line",
   javascript_throws:
     "return `Result<_, JsError>` from the export; a throw inside Rust leaves its store borrowed, and every later call on it fails",
+  dense_functions: "put a blank line between the steps of each new one",
 };
 
 const GROUPED_REEXPORT = /^\s*pub(\([\w:]+\))?\s+use\s+[^;]*\{[^;}]*,[^;]*;/gm;
@@ -362,6 +366,8 @@ async function read_crate_files(): Promise<ShapeFile[]> {
 function measure_shape(files: readonly ShapeFile[]): {
   needed: ShapeExceptions;
   over_target: string[];
+  /** By file, the functions that `needed.dense_functions` counts. */
+  dense: ReadonlyMap<string, readonly DenseFunction[]>;
 } {
   const needed: ShapeExceptions = {
     lines: {},
@@ -369,7 +375,9 @@ function measure_shape(files: readonly ShapeFile[]): {
     flat_modules: {},
     grouped_reexports: {},
     javascript_throws: {},
+    dense_functions: {},
   };
+  const dense = new Map<string, readonly DenseFunction[]>();
   const over_target: string[] = [];
   const paths = files.map(({ path }) => path);
   for (const { path, text } of files) {
@@ -384,6 +392,12 @@ function measure_shape(files: readonly ShapeFile[]): {
     if (grouped > 0) needed.grouped_reexports[path] = grouped;
     const throws = countJavaScriptThrows(text);
     if (throws > 0) needed.javascript_throws[path] = throws;
+
+    const functions = denseFunctions(text);
+    if (functions.length > 0) {
+      needed.dense_functions[path] = functions.length;
+      dense.set(path, functions);
+    }
     const stem = path.replace(/\.rs$/, "");
     const siblings = paths.filter(
       (other) =>
@@ -393,13 +407,14 @@ function measure_shape(files: readonly ShapeFile[]): {
     ).length;
     if (siblings >= 2) needed.flat_modules[path] = siblings;
   }
-  return { needed, over_target };
+  return { needed, over_target, dense };
 }
 
 /** The ways `needed` breaks `allowed`, and the entries `allowed` no longer needs. */
 function compare_shape(
   needed: ShapeExceptions,
   allowed: ShapeExceptions,
+  dense: ReadonlyMap<string, readonly DenseFunction[]>,
 ): { broken: string[]; stale: string[] } {
   const broken: string[] = [];
   const stale: string[] = [];
@@ -408,6 +423,9 @@ function compare_shape(
       const ceiling = allowed[rule][path];
       if (ceiling === undefined || count > ceiling) {
         broken.push(`${path}: ${rule} ${count}, allowed ${ceiling ?? 0}; ${SHAPE_FIXES[rule]}`);
+        if (rule !== "dense_functions") continue;
+        for (const { name, line, length } of dense.get(path) ?? [])
+          broken.push(`  ${path}:${line} ${name}: ${length} lines without a blank line`);
       } else if (count < ceiling) {
         stale.push(`${path}: ${rule} ${ceiling} -> ${count}`);
       }
@@ -422,13 +440,14 @@ function compare_shape(
 /**
  * File and module shape: line caps for source and test files (source files
  * counted without their `#[cfg(test)]` code), tests in sibling files, a
- * folder for a module with two or more `x_*.rs` parts, and one item per
- * `pub use`. With `update`, lowers the exceptions to what is still needed.
+ * folder for a module with two or more `x_*.rs` parts, one item per
+ * `pub use`, and a blank line between the steps of a long function. With
+ * `update`, lowers the exceptions to what is still needed.
  */
 async function check_shape(update: boolean): Promise<void> {
-  const { needed, over_target } = measure_shape(await read_crate_files());
+  const { needed, over_target, dense } = measure_shape(await read_crate_files());
   const allowed = JSON.parse(await readFile(shape_exceptions_path, "utf8")) as ShapeExceptions;
-  const { broken, stale } = compare_shape(needed, allowed);
+  const { broken, stale } = compare_shape(needed, allowed, dense);
   if (broken.length > 0) {
     throw new Error(`Rust file shape:\n  ${broken.join("\n  ")}`);
   }

@@ -20,7 +20,11 @@ type Cause =
   | "value for an error"
   | "other error"
   | "shape"
-  | "refused";
+  | "refused"
+  | "earlier step refused";
+
+/** Raise this when the same reading gets another score, so stored scores are made again. */
+export const SCORE_RULES = 2;
 
 export interface RowScore {
   outcome: Outcome;
@@ -106,6 +110,11 @@ function score_row(row: RecordedRow, reading: AreaReading): RowScore {
     return row.refused
       ? { outcome: "accepted, refused by Excel", distance: 0, shown }
       : { outcome: "different", distance: 0, shown: "refused", cause: "refused" };
+  }
+
+  if (reading.notDone !== undefined) {
+    const cause = "earlier step refused";
+    return { outcome: "different", distance: 0, shown: reading.notDone, cause };
   }
 
   let worst: RowScore = { outcome: "identical", distance: 0, shown: "" };

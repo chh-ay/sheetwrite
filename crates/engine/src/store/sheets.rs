@@ -329,7 +329,7 @@ impl CellStore {
         } else {
             return Err(format!(
                 "local sheet resource limit exceeded: {n_cols} columns by {row_count} rows passes {} cells across the workbook",
-                self.local_paged_cell_limit
+                self.limits.local_paged()
             ));
         };
         let handle = SheetHandle::from_index(self.sheets.len());
@@ -360,7 +360,7 @@ impl CellStore {
             })
             .map(|(_, data)| data.cells.row_count().saturating_mul(data.cells.n_cols()))
             .fold(0usize, usize::saturating_add);
-        others.saturating_add(cells) <= self.dense_cell_limit
+        self.limits.admit_dense(others.saturating_add(cells))
     }
 
     /// Whether local sheets fit the local-cell limit with one sheet,
@@ -370,7 +370,7 @@ impl CellStore {
             .filter(|&(other, _)| Some(other) != sheet && self.sheet_alive[other])
             .map(|(_, data)| data.cells.local_paged_cells())
             .fold(0usize, usize::saturating_add);
-        others.saturating_add(cells) <= self.local_paged_cell_limit
+        self.limits.admit_local_paged(others.saturating_add(cells))
     }
 
     /// Writes the formulas of `sheets` that an edit has marked again, after a
