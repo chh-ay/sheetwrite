@@ -3,9 +3,11 @@
 //! every spill decision start from.
 
 use crate::calc::{Ast, Func, Shape};
+use crate::convert::usize_from_u32;
 
 use crate::eval::index::index_selects_whole_axis;
 use crate::eval::matrix::range_from_ast;
+use crate::eval::shape::Extent;
 
 pub(crate) use crate::eval::analysis::lambda::Shapes;
 
@@ -300,47 +302,35 @@ fn value_args_shape(func: Func, arguments: &[Ast]) -> Shape {
     )
 }
 
-#[derive(Clone, Copy)]
-struct Size {
-    rows: usize,
-    columns: usize,
-}
+/// The extent of `ast` when the tree tells it.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "any other node that isn't one value has an extent only after binding or evaluation"
+)]
+fn written_extent(ast: &Ast) -> Option<Extent> {
+    let length = |start: u32, end: u32| usize_from_u32(start.abs_diff(end)) + 1;
 
-impl Size {
-    /// The size of `ast` when the tree tells it.
-    #[expect(
-        clippy::wildcard_enum_match_arm,
-        reason = "any other node that isn't one value has a size only after binding or evaluation"
-    )]
-    fn written(ast: &Ast) -> Option<Self> {
-        match ast {
-            Ast::Range(row_start, column_start, row_end, column_end, _)
-            | Ast::AbsRange(_, row_start, column_start, row_end, column_end, _) => Some(Self {
-                rows: row_start.abs_diff(*row_end) as usize + 1,
-                columns: column_start.abs_diff(*column_end) as usize + 1,
-            }),
-            Ast::Array(literal) => Some(Self {
-                rows: literal
-                    .values
-                    .len()
-                    .div_ceil(literal.columns.max(1) as usize),
-                columns: literal.columns as usize,
-            }),
-            _ => (node_shape(ast) == Shape::Scalar).then_some(Self {
-                rows: 1,
-                columns: 1,
-            }),
-        }
+    match ast {
+        Ast::Range(row_start, column_start, row_end, column_end, _)
+        | Ast::AbsRange(_, row_start, column_start, row_end, column_end, _) => Some(Extent {
+            rows: length(*row_start, *row_end),
+            columns: length(*column_start, *column_end),
+        }),
+        Ast::Array(literal) => Some(Extent {
+            rows: literal.rows(),
+            columns: literal.columns(),
+        }),
+        _ => (node_shape(ast) == Shape::Scalar).then_some(Extent::CELL),
     }
 }
 
 /// Whether XLOOKUP gives one cell of `returned` for a key in `list`: a column
 /// beside a column, or a row under a row. A list of one cell returns all of
 /// `returned`.
-const fn gives_one_cell(list: Size, returned: Size) -> bool {
+fn gives_one_cell(list: Extent, returned: Extent) -> bool {
     let is_beside = list.rows > 1 && list.columns == 1 && returned.columns == 1;
     let is_under = list.columns > 1 && list.rows == 1 && returned.rows == 1;
-    is_beside || is_under || (returned.rows == 1 && returned.columns == 1)
+    is_beside || is_under || returned == Extent::CELL
 }
 
 /// The [`Shape`] of an XLOOKUP call apart from its key: an array when its
@@ -350,10 +340,8 @@ fn xlookup_shape(arguments: &[Ast]) -> Shape {
         return Shape::Scalar;
     };
 
-    let returned_shape = match (Size::written(list), Size::written(returned)) {
-        (Some(list_size), Some(returned_size)) if gives_one_cell(list_size, returned_size) => {
-            Shape::Scalar
-        }
+    let returned_shape = match (written_extent(list), written_extent(returned)) {
+        (Some(keys), Some(cells)) if gives_one_cell(keys, cells) => Shape::Scalar,
         (Some(_), Some(_)) => Shape::Array,
         _ if [list, returned]
             .iter()
@@ -374,17 +362,17 @@ pub(in crate::eval) fn xlookup_returns_array(arguments: &[Ast], shapes: Shapes<'
         return false;
     };
 
-    let size = |argument| {
-        Size::written(argument).or_else(|| {
-            range_from_ast(argument, shapes.names()).map(|range| Size {
-                rows: (range.row_end - range.row_start) as usize + 1,
-                columns: (range.col_end - range.col_start) as usize + 1,
+    let extent = |argument| {
+        written_extent(argument).or_else(|| {
+            range_from_ast(argument, shapes.names()).map(|range| Extent {
+                rows: usize_from_u32(range.row_end - range.row_start) + 1,
+                columns: usize_from_u32(range.col_end - range.col_start) + 1,
             })
         })
     };
-    let is_one_cell = size(list)
-        .zip(size(returned))
-        .is_some_and(|(list_size, returned_size)| gives_one_cell(list_size, returned_size));
+    let is_one_cell = extent(list)
+        .zip(extent(returned))
+        .is_some_and(|(keys, cells)| gives_one_cell(keys, cells));
 
     !is_one_cell
         || optional

@@ -206,11 +206,11 @@ fn first_table_number(numbers: &EvalMatrix) -> Value {
 }
 
 #[derive(Clone, Copy)]
-struct LiftedCall<'a> {
-    func: Func,
-    args: &'a [Ast],
-    sheet: SheetHandle,
-    depth: usize,
+pub(super) struct LiftedCall<'a> {
+    pub(super) func: Func,
+    pub(super) args: &'a [Ast],
+    pub(super) sheet: SheetHandle,
+    pub(super) depth: usize,
 }
 
 impl CellStore {
@@ -270,17 +270,6 @@ impl CellStore {
         }
     }
 
-    /// Whether an argument of that shape makes its call run once per element.
-    fn is_array_operand(
-        &self,
-        argument: &Ast,
-        shape: (usize, usize),
-        at: EvalAt,
-        pass: &mut EvalPass<'_>,
-    ) -> bool {
-        shape != (1, 1) || !self.gives_one_value(argument, at, pass)
-    }
-
     /// Settles the column or row numbers of `VLOOKUP` and `HLOOKUP` when they
     /// are an array: with one key, the whole call's result; with several, the
     /// first number stands for them all.
@@ -292,12 +281,11 @@ impl CellStore {
     ) -> Option<Result<EvalMatrix, FormulaError>> {
         let at = EvalAt::new(call.sheet, call.depth);
         let has_several_keys = TABLE_KEYS.into_iter().any(|index| {
-            operands.get(index).is_some_and(|key| {
-                key.as_ref().is_some_and(|operand| {
-                    matches!(operand, Operand::Array(_))
-                        && self.is_array_operand(&call.args[index], operand.shape(), at, pass)
-                })
-            })
+            let Some(Some(key @ Operand::Array(_))) = operands.get(index) else {
+                return false;
+            };
+
+            key.shape() != (1, 1) || !self.gives_one_value(&call.args[index], at, pass)
         });
         let Some(Some(Operand::Array(numbers))) = operands.get(TABLE_NUMBERS) else {
             return None;
@@ -310,7 +298,11 @@ impl CellStore {
         }
 
         let element = element_args(call.args, operands, 0, 0);
-        Some(self.lookup_numbers(call.func, &element, numbers, at, pass))
+        let one_key = LiftedCall {
+            args: &element,
+            ..call
+        };
+        Some(self.lookup_numbers(one_key, numbers, pass))
     }
 
     /// One argument that takes one value, evaluated once for every element:

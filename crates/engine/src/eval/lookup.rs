@@ -20,6 +20,7 @@ use crate::types::{
 use super::argument::{Argument, Reference};
 use super::criteria::WildcardPattern;
 use super::info::error_number;
+use super::lift::LiftedCall;
 use super::value::{compare_text_case_insensitive, number_from_value};
 
 mod search;
@@ -495,31 +496,36 @@ impl LookupArg {
         Ok(true)
     }
 
-    /// The value that `VLOOKUP` or `HLOOKUP` returns for the 1-based column or
-    /// row `number`, given the `found` row or column.
-    fn numbered(
-        &self,
-        store: &CellStore,
-        func: Func,
-        number: i32,
-        found: usize,
-    ) -> Result<Value, FormulaError> {
+    fn value(&self, store: &CellStore, position: usize) -> Option<Value> {
+        let (_, columns) = self.shape();
+        self.cell(store, position.div_euclid(columns), position % columns)
+    }
+}
+
+/// A `VLOOKUP` or `HLOOKUP` call with its key and table read.
+struct TableLookup {
+    /// The part of the table that holds the keys.
+    part: ListPart,
+    key: Value,
+    table: LookupArg,
+    is_plain_value: bool,
+}
+
+impl TableLookup {
+    /// The value in the 1-based column or row `number`, beside the key in the
+    /// `found` row or column.
+    fn value(&self, store: &CellStore, number: i32, found: usize) -> Result<Value, FormulaError> {
         let index = usize::try_from(number)
             .ok()
             .and_then(|position| position.checked_sub(1))
             .ok_or(FormulaError::Value)?;
 
-        let cell = if func == Func::VLookup {
-            self.cell(store, found, index)
+        let cell = if self.part == ListPart::FirstColumn {
+            self.table.cell(store, found, index)
         } else {
-            self.cell(store, index, found)
+            self.table.cell(store, index, found)
         };
         cell.ok_or(FormulaError::Ref)
-    }
-
-    fn value(&self, store: &CellStore, position: usize) -> Option<Value> {
-        let (_, columns) = self.shape();
-        self.cell(store, position.div_euclid(columns), position % columns)
     }
 }
 
@@ -619,10 +625,10 @@ impl CellStore {
                     return Err(FormulaError::Value);
                 }
 
-                let (key, table) = self.table_lookup_args(func, arguments, at, pass)?;
+                let lookup = self.table_lookup(func, arguments, at, pass)?;
                 let number = integer_arg(&scalar(&arguments[2], pass))?;
-                let found = self.search_table(func, &key, &table, arguments.get(3), at, pass)?;
-                table.numbered(self, func, number, found)
+                let found = self.search_table(&lookup, arguments.get(3), at, pass)?;
+                lookup.value(self, number, found)
             }
             Func::XLookup => {
                 let found = self.xlookup_position(arguments, at, pass)?;
@@ -644,27 +650,35 @@ impl CellStore {
     }
 
     /// The key and the table of a `VLOOKUP` or `HLOOKUP` call.
-    fn table_lookup_args(
+    fn table_lookup(
         &self,
         func: Func,
         arguments: &[Ast],
         at: EvalAt,
         pass: &mut EvalPass<'_>,
-    ) -> Result<(Value, LookupArg), FormulaError> {
+    ) -> Result<TableLookup, FormulaError> {
+        let part = if func == Func::VLookup {
+            ListPart::FirstColumn
+        } else {
+            ListPart::FirstRow
+        };
         let key = classic_key(self.eval_ast(&arguments[0], at.sheet, pass, at.depth + 1))?;
-        let table = self.lookup_arg(&arguments[1], at.deeper(), key_part(func), pass)?;
-        table.is_plain_value()?;
+        let table = self.lookup_arg(&arguments[1], at.deeper(), part, pass)?;
+        let is_plain_value = table.is_plain_value()?;
 
-        Ok((key, table))
+        Ok(TableLookup {
+            part,
+            key,
+            table,
+            is_plain_value,
+        })
     }
 
-    /// The row where `VLOOKUP`, or the column where `HLOOKUP`, finds `key`;
+    /// The row where `VLOOKUP`, or the column where `HLOOKUP`, finds its key;
     /// `#N/A` when it finds none.
     fn search_table(
         &self,
-        func: Func,
-        key: &Value,
-        table: &LookupArg,
+        lookup: &TableLookup,
         sorted: Option<&Ast>,
         at: EvalAt,
         pass: &mut EvalPass<'_>,
@@ -675,17 +689,23 @@ impl CellStore {
             }
             None => true,
         };
-        if table.is_plain_value()? {
+        if lookup.is_plain_value {
             return Err(FormulaError::Na);
         }
 
+        let key = &lookup.key;
         let search = if is_sorted {
             Search::LastNotAbove
         } else {
             Search::exact_or_wildcard(key)
         };
-        self.search_lookup_arg(table, key_part(func), LookupQuery { key, search }, pass)?
-            .ok_or(FormulaError::Na)
+        self.search_lookup_arg(
+            &lookup.table,
+            lookup.part,
+            LookupQuery { key, search },
+            pass,
+        )?
+        .ok_or(FormulaError::Na)
     }
 
     /// `VLOOKUP` or `HLOOKUP` of one key with an array of column or row
@@ -693,24 +713,23 @@ impl CellStore {
     /// one number that names no column, is one error for the whole call.
     pub(super) fn lookup_numbers(
         &self,
-        func: Func,
-        arguments: &[Ast],
+        call: LiftedCall<'_>,
         numbers: &EvalMatrix,
-        at: EvalAt,
         pass: &mut EvalPass<'_>,
     ) -> Result<EvalMatrix, FormulaError> {
-        if !(3..=4).contains(&arguments.len()) {
+        if !(3..=4).contains(&call.args.len()) {
             return Err(FormulaError::Value);
         }
 
-        let (key, table) = self.table_lookup_args(func, arguments, at, pass)?;
-        let found = self.search_table(func, &key, &table, arguments.get(3), at, pass)?;
+        let at = EvalAt::new(call.sheet, call.depth);
+        let lookup = self.table_lookup(call.func, call.args, at, pass)?;
+        let found = self.search_table(&lookup, call.args.get(3), at, pass)?;
         let values = numbers
             .values
             .iter()
             .map(|number| {
-                let whole = integer_arg(number).map_err(|_| FormulaError::Ref)?;
-                table.numbered(self, func, whole, found)
+                let whole = integer_arg(number).ok().ok_or(FormulaError::Ref)?;
+                lookup.value(self, whole, found)
             })
             .collect::<Result<Vec<_>, _>>()?;
 
@@ -776,7 +795,9 @@ impl CellStore {
                 let cells = self.xlookup_reference(arguments, range, at, pass);
                 return self.argument_matrix(cells, at, pass);
             }
-            computed => computed,
+            computed @ (Argument::Reference(Reference::Union(_))
+            | Argument::Array(_)
+            | Argument::Value(_)) => computed,
         };
 
         // An error in the key or the lookup array comes before the return
@@ -949,7 +970,9 @@ impl CellStore {
                 None if matches!(ast, Ast::Lambda(_)) => EvalMatrix::new(1, 1, vec![Value::Blank]),
                 None => match self.eval_ast(ast, sheet, pass, depth + 1) {
                     Value::Error(error) => return Err(error),
-                    value => EvalMatrix::new(1, 1, vec![value]),
+                    value @ (Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Blank) => {
+                        EvalMatrix::new(1, 1, vec![value])
+                    }
                 },
             },
         };
@@ -1120,15 +1143,6 @@ fn pending_error<'a>(mut values: impl Iterator<Item = &'a Value>) -> Option<Form
         Value::Error(error @ (FormulaError::Loading | FormulaError::Circular)) => Some(*error),
         Value::Error(_) | Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Blank => None,
     })
-}
-
-/// The part of its table that `VLOOKUP` or `HLOOKUP` searches.
-fn key_part(func: Func) -> ListPart {
-    if func == Func::VLookup {
-        ListPart::FirstColumn
-    } else {
-        ListPart::FirstRow
-    }
 }
 
 /// A found 0-based index as `MATCH` and `XMATCH` show it, 1-based, or
