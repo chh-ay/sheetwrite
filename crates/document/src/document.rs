@@ -292,13 +292,16 @@ impl Document {
     /// The changes, with new objects that point only to sheets that exist. One
     /// that has its own place on a missing sheet is refused.
     fn on_existing_sheets(&self, changes: ObjectChanges) -> Result<ObjectChanges, DocumentRefusal> {
+        let missing = changes
+            .iter()
+            .find(|(key, object)| object.is_none() && self.objects.shared(key).is_none());
+        if let Some((key, _)) = missing {
+            return Err(ObjectRefusal::NotFound(key.clone()).into());
+        }
+
         let mut existing = changes;
         for (key, change) in existing.as_mut_slice() {
             let Some(object) = change else {
-                if self.objects.shared(key).is_none() {
-                    return Err(ObjectRefusal::NotFound(key.clone()).into());
-                }
-
                 continue;
             };
 
