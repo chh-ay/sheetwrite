@@ -4,10 +4,11 @@ use clap::{Args, Parser, Subcommand};
 
 use crate::moment::Moment;
 
-/// Inspect, check and recalculate Excel workbooks. No command changes a file.
+/// Inspect, check, recalculate and edit Excel workbooks. No command changes a file unless
+/// --in-place asks for it.
 ///
 /// Exit codes: 0 done; 1 done, and validate found something; 2 wrong arguments; 3 the file can't be
-/// read; 4 refused, because the result could be wrong.
+/// read or written; 4 refused, because the result could be wrong or something would be lost.
 #[derive(Debug, Parser)]
 #[command(name = "sheetwrite", version)]
 pub(crate) struct Arguments {
@@ -25,8 +26,12 @@ pub(crate) enum Command {
     Inspect(InspectArguments),
     /// Find formula errors, circular references and results that are out of date
     Validate(CalculationArguments),
-    /// Show which results a recalculation would change
-    Recalc(CalculationArguments),
+    /// Show which results a recalculation changes, and save them if asked to
+    Recalc(RecalculationArguments),
+    /// Write and clear cells, and recalculate
+    ///
+    /// Without --output or --in-place it only shows what would change.
+    Edit(EditArguments),
 }
 
 #[derive(Debug, Args)]
@@ -50,6 +55,44 @@ pub(crate) struct InspectArguments {
     /// Show formulas instead of their results
     #[arg(long, requires = "ranges")]
     pub(crate) formulas: bool,
+}
+
+#[derive(Debug, Args)]
+pub(crate) struct RecalculationArguments {
+    #[command(flatten)]
+    pub(crate) calculation: CalculationArguments,
+
+    #[command(flatten)]
+    pub(crate) save: SaveArguments,
+}
+
+#[derive(Debug, Args)]
+pub(crate) struct EditArguments {
+    #[command(flatten)]
+    pub(crate) calculation: CalculationArguments,
+
+    /// A JSON file with a list such as [{"action": "writeCells", "target": "Data!B2", "values": 5}],
+    /// or - for standard input
+    #[arg(long, value_name = "FILE")]
+    pub(crate) edits: PathBuf,
+
+    /// Write to protected sheets too
+    #[arg(long)]
+    pub(crate) ignore_protection: bool,
+
+    #[command(flatten)]
+    pub(crate) save: SaveArguments,
+}
+
+#[derive(Debug, Args)]
+pub(crate) struct SaveArguments {
+    /// Save the workbook as a new file
+    #[arg(long, value_name = "FILE", conflicts_with = "in_place")]
+    pub(crate) output: Option<PathBuf>,
+
+    /// Save the workbook in its own file
+    #[arg(long)]
+    pub(crate) in_place: bool,
 }
 
 #[derive(Debug, Args)]

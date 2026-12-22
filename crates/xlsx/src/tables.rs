@@ -4,6 +4,7 @@ use sheetwrite_base::{Area, Axis};
 
 use crate::active_filter::has_condition;
 use crate::address::parse_area;
+use crate::defined_names::DefinedName;
 use crate::error::{PackageFault, Result, SheetFault, XmlFault};
 use crate::escaped_text::decode_escapes;
 use crate::input::Input;
@@ -126,7 +127,7 @@ impl Table {
     }
 
     /// Excel doesn't open a workbook where they don't fit.
-    fn has_fitting_columns(&self) -> bool {
+    pub(crate) fn has_fitting_columns(&self) -> bool {
         let mut names = FxHashSet::default();
         let are_unique = self
             .columns
@@ -134,6 +135,26 @@ impl Table {
             .all(|column| names.insert(column.name.to_lowercase()));
 
         are_unique && u32_from_usize(self.columns.len()) == self.area.lines(Axis::Column).count()
+    }
+}
+
+/// The names that no further table can have, in lower case: those of the whole workbook and of the
+/// tables so far.
+pub(crate) struct TakenNames(FxHashSet<String>);
+
+impl TakenNames {
+    pub(crate) fn of(names: &[DefinedName]) -> Self {
+        let of_workbook = names.iter().filter(|defined| defined.sheet.is_none());
+        Self(
+            of_workbook
+                .map(|defined| defined.name.to_lowercase())
+                .collect(),
+        )
+    }
+
+    /// Gives `false` for a table without a name of its own, with which Excel opens no workbook.
+    pub(crate) fn take(&mut self, table: &Table) -> bool {
+        !table.name.is_empty() && self.0.insert(table.name.to_lowercase())
     }
 }
 

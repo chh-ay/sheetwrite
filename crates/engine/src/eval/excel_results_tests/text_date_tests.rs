@@ -541,9 +541,9 @@ fn analysis_text_functions() {
             ("=FIXED(1,128)", "#VALUE!"),
             ("=DOLLAR(1,2,TRUE)", "#VALUE!"),
             ("=VALUETOTEXT(1,2)", "#VALUE!"),
-            ("=VALUETOTEXT(1,0.5)", "#VALUE!"),
-            (r#"=REGEXEXTRACT("a","a",1.5)"#, "#VALUE!"),
-            (r#"=REGEXTEST("a","a",0.5)"#, "#VALUE!"),
+            ("=VALUETOTEXT(1,0.5)", "1"),
+            (r#"=REGEXEXTRACT("a","a",1.5)"#, "a"),
+            (r#"=REGEXTEST("a","a",0.5)"#, "TRUE"),
             ("=ARRAYTOTEXT(A1:A2,2)", "#VALUE!"),
             ("=ERROR.TYPE(VALUETOTEXT(REPT(\"a\",32767),1))", "14"),
             (
@@ -567,7 +567,7 @@ fn analysis_text_functions() {
             ("=REGEXEXTRACT(\"\u{a0} \",\"\\s+\")", " "),
             (
                 r#"=ARRAYTOTEXT(REGEXEXTRACT("DylanWilliams","[A-Z][a-z]+",1),1)"#,
-                r#"{"Dylan";"Williams"}"#,
+                r#"{"Dylan","Williams"}"#,
             ),
             (
                 r#"=ARRAYTOTEXT(REGEXEXTRACT("12-ab","([0-9]+)-([a-z]+)",2),1)"#,
@@ -644,7 +644,7 @@ fn patterns_find_line_ends_as_in_excel() {
     ]);
 }
 
-/// Recorded in Excel, except the last: that pattern takes more steps than a
+/// Recorded in Excel, except the last two: that pattern takes more steps than a
 /// formula has.
 #[test]
 fn heavy_patterns_end() {
@@ -660,6 +660,7 @@ fn heavy_patterns_end() {
             (r#"=LEN(REGEXREPLACE(C1,"a{65535}","x"))"#, "5000"),
             (r#"=REGEXEXTRACT(C1,"a{65535}")"#, "#N/A"),
             (r#"=REGEXTEST(A1,"a{3000}[^a]|a{3001}[^a]")"#, "#VALUE!"),
+            (r#"=XMATCH("a{3000}[^a]|a{3001}[^a]",A1:C1,3)"#, "#VALUE!"),
         ],
     );
 }

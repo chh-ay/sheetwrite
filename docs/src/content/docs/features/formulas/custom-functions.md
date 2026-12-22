@@ -97,7 +97,7 @@ grid.applyTransaction({
 
 ## Registration
 
-`functionsAddon` declares the engine's `functions` [family](/docs/start/engine-families/), so `initSheetwrite` loads it before the add-on's setup runs and every custom function is ready when the first grid is created.
+Every custom function is ready when the first grid is created.
 
 Import `functionsAddon` from `@sheetwrite/core/functions`. An application that does not import this entry carries none of its JavaScript.
 

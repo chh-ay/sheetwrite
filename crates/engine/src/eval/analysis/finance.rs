@@ -401,6 +401,7 @@ fn dated_return(arguments: &FuncAccumulator, is_internal: bool) -> FormulaResult
     let mut has_negative = false;
     let mut cash_scale = 0.0;
     let mut last_date = first_date;
+    let mut starts_first = true;
     for (cash_cell, date_cell) in cash_flows.iter().zip(dates) {
         let cash = list_number(cash_cell)?;
         let date = list_number(date_cell)?.trunc();
@@ -408,14 +409,18 @@ fn dated_return(arguments: &FuncAccumulator, is_internal: bool) -> FormulaResult
             return Err(FormulaError::Value);
         }
         if date < first_date {
-            return Err(FormulaError::Num);
+            // XIRR takes dates before the first one, XNPV does not.
+            if !is_internal {
+                return Err(FormulaError::Num);
+            }
+            starts_first = false;
         }
         has_positive |= cash > 0.0;
         has_negative |= cash < 0.0;
         cash_scale += cash.abs();
         last_date = last_date.max(date);
     }
-    let mut rate = number_arg(
+    let rate = number_arg(
         arguments,
         if is_internal { 2 } else { 0 },
         is_internal.then_some(XIRR_DEFAULT_GUESS),
@@ -428,7 +433,8 @@ fn dated_return(arguments: &FuncAccumulator, is_internal: bool) -> FormulaResult
     let date_count = (last_date - first_date) as usize + 1;
     // Cache one power per day of the date span only when the span is dense, with at least
     // two cash flows per day. Otherwise one power per cash flow costs less.
-    let mut cached_powers = (date_count <= cash_flows.len().div_euclid(2)).then(|| {
+    let is_dense = starts_first && date_count <= cash_flows.len().div_euclid(2);
+    let mut cached_powers = is_dense.then(|| {
         let years = (0..date_count)
             .map(|days| days as f64 / DAYS_PER_YEAR)
             .collect::<Vec<_>>();
@@ -446,17 +452,34 @@ fn dated_return(arguments: &FuncAccumulator, is_internal: bool) -> FormulaResult
     if !is_internal {
         return Ok(discount(rate).0);
     }
-    if !has_positive || !has_negative {
+    // Dates before the first one are fine as long as one follows it.
+    if !has_positive || !has_negative || last_date == first_date {
         return Err(FormulaError::Num);
     }
+    internal_rate(rate, cash_scale, discount)
+}
+
+/// XIRR's rate from a first guess: Newton's method over `discount`, which gives
+/// the present value at a rate and its derivative.
+fn internal_rate(
+    guess: f64,
+    cash_scale: f64,
+    mut discount: impl FnMut(f64) -> (f64, f64),
+) -> FormulaResult<f64> {
+    let mut rate = guess;
     for _ in 0..XIRR_MAX_ITERATIONS {
         let (present, derivative) = discount(rate);
         if !present.is_finite() || !derivative.is_finite() || derivative == 0.0 {
             return Err(FormulaError::Num);
         }
-        let next = rate - present / derivative;
-        if !next.is_finite() || next <= -1.0 {
+        let mut next = rate - present / derivative;
+        if !next.is_finite() {
             return Err(FormulaError::Num);
+        }
+        // A step past the lowest rate goes halfway to it instead, so a guess
+        // far above the rate still finds it.
+        if next <= -1.0 {
+            next = (rate - 1.0) / 2.0;
         }
         if (next - rate).abs() <= XIRR_TOLERANCE * (1.0 + next.abs())
             && present.abs() <= XIRR_TOLERANCE * cash_scale

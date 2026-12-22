@@ -11,9 +11,11 @@ use crate::number::{parse_flag, parse_index};
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::StartTag;
 
+pub(crate) const MAIN_NAMESPACE: &str = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+
 /// The second is that of files saved as "Strict Open XML".
 const NAMESPACES: [&str; 2] = [
-    "http://schemas.openxmlformats.org/spreadsheetml/2006/main",
+    MAIN_NAMESPACE,
     "http://purl.oclc.org/ooxml/spreadsheetml/main",
 ];
 

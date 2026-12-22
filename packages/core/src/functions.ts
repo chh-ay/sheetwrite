@@ -201,8 +201,7 @@ export function whenFormulasCalculated(store: Store): Promise<void> {
  *
  * `createGrid` throws a `SheetwriteError` with code `invalid-function` when a
  * name is a built-in function, a cell reference or not a function name, or the
- * metadata is malformed. `initSheetwrite` loads the engine's `functions`
- * family for the add-on.
+ * metadata is malformed.
  *
  * @example
  * ```ts
@@ -234,7 +233,6 @@ export function functionsAddon(
 ): SheetwriteAddon<readonly FormulaFunctionDefinition[]> {
   return {
     name: "functions",
-    engineFamilies: ["functions"],
     grid({ grid, settings }) {
       const registry = register_functions(grid.store, [...functions, ...(settings ?? [])]);
       return registry === undefined ? undefined : show_running_calls(grid, registry.calls);

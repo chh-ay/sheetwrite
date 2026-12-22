@@ -40,6 +40,17 @@ pub(crate) fn push_cell_text(xml: &mut String, text: &str) {
     push_escaped(xml, &text[plain_start..]);
 }
 
+/// As [`push_cell_text`], for an attribute, where XML takes a tab or a line end for a space.
+pub(crate) fn push_attribute_text(xml: &mut String, text: &str) {
+    for part in text.split_inclusive(['\t', '\n']) {
+        let plain = part.trim_end_matches(['\t', '\n']);
+        push_cell_text(xml, plain);
+        if let Some(space) = part[plain.len()..].chars().next() {
+            let _infallible = write!(xml, "_x{:04X}_", u32::from(space));
+        }
+    }
+}
+
 #[cold]
 fn push_decoded(target: &mut String, source: &str) {
     let mut rest = source;

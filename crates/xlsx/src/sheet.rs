@@ -1,12 +1,6 @@
+pub(crate) mod changed_cells;
 mod filled_columns;
 mod tiles;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the writer and changes inside a file are built on it next"
-    )
-)]
 mod written_cell;
 
 use std::fmt;
@@ -14,9 +8,17 @@ use std::fmt;
 use sheetwrite_base::{Area, Axis, CellError, CellPos, Col, Row};
 use sheetwrite_document::BlockSize;
 
+pub use self::changed_cells::CellChange;
+pub use self::changed_cells::NewContent;
 use self::filled_columns::FilledColumns;
 pub use self::tiles::PlacedBlock;
 use self::tiles::{Formula, Tiles, Value};
+pub(crate) use self::written_cell::push_number;
+pub(crate) use self::written_cell::write_cell;
+pub(crate) use self::written_cell::write_value;
+pub use self::written_cell::WrittenCell;
+pub use self::written_cell::WrittenFormula;
+pub use self::written_cell::WrittenValue;
 use crate::active_filter::{filter_area, has_condition};
 use crate::address::{parse_area, parse_cell};
 use crate::columns::{read_columns, ColumnSettings};
@@ -511,6 +513,12 @@ impl CellType {
     }
 }
 
+/// Whether the formula in `at` may fill the area. Excel takes no formula that fills one it doesn't
+/// start.
+pub(crate) fn fills_from(area: Area, at: CellPos) -> bool {
+    area.first() == at
+}
+
 impl FormulaTag {
     fn parse(tag: StartTag<'_>, at: CellPos) -> Result<Self, SheetFault> {
         let attribute = |name: &[u8]| tag.attribute(name).map(|value| value.bytes());
@@ -523,7 +531,7 @@ impl FormulaTag {
             Some(b"array") => {
                 area = Some(match attribute(b"ref") {
                     Some(written) => parse_area(written)
-                        .filter(|filled| filled.first() == at)
+                        .filter(|filled| fills_from(*filled, at))
                         .ok_or(SheetFault::Formula)?,
                     None => Area::new(at, at),
                 });

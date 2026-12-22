@@ -323,6 +323,31 @@ fn offset_does_not_read_the_cell_it_starts_from() {
     assert_eq!(shown(&store), [10.0, 11.0, 3.0, 56.0, 0.0]);
 }
 
+/// Excel 16's results: a range or a name that holds the formula's own cell is
+/// only an address too.
+#[test]
+fn offset_does_not_read_the_range_it_starts_from() {
+    for (formula, expected) in [
+        ("=SUM(OFFSET(A1:D5,0,1,1,1))", 10.0),
+        ("=SUM(OFFSET(D3:D4,0,-2,1,1))", 30.0),
+        ("=SUM(OFFSET(Around,0,1,1,1))", 10.0),
+        ("=SUM(OFFSET(Own,0,-2,1,1))", 30.0),
+    ] {
+        let mut store = CellStore::new();
+        let sheet = store.add_sheet(4, 5);
+        store.set_sheet_name(sheet, "data", "Data");
+        for (row, value) in [10.0, 20.0, 30.0, 40.0, 50.0].into_iter().enumerate() {
+            store.set_number(sheet, row, 1, value, 0);
+        }
+        assert!(store.set_named_formula("Around", -1, "=Data!$A$1:$D$5"));
+        assert!(store.set_named_formula("Own", -1, "=Data!$D$3"));
+        store.set_formula(sheet, 2, 3, formula, 0);
+        store.commit_sources();
+        assert_eq!(number(&store, sheet, 2, 3), expected, "{formula}");
+        assert!(store.circular_references().is_empty(), "{formula}");
+    }
+}
+
 #[test]
 fn offset_from_a_spill_reads_its_new_values() {
     for spill_first in [true, false] {

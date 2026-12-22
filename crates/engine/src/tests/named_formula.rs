@@ -7,7 +7,8 @@ use std::cell::Cell;
 use crate::sheet_handle::SheetHandle;
 use crate::store::names::NAME_READS;
 use crate::store::CellStore;
-use crate::tests::support::{evaluations, number, string as text, tree_address};
+use crate::tests::support::tree_address;
+use crate::tests::support::{evaluations, number, shown as shown_text, string as text};
 
 /// `sheet` as the scope argument of the name functions, where -1 is the
 /// workbook.
@@ -108,6 +109,96 @@ fn a_chain_of_names_that_doubles_at_each_step_is_bounded() {
 
     assert_eq!(number(&store, sheet, 0, 3), 512.0);
     assert_eq!(text(&store, sheet, 1, 3).as_deref(), Some("#NUM!"));
+}
+
+#[test]
+fn a_spill_shrinks_with_the_name_it_reads() {
+    for (formula, wide, one) in [
+        ("=Values", ["20", "30", "40"], "20"),
+        ("=Values*2", ["40", "60", "80"], "40"),
+        ("=IF(TRUE,Values)", ["20", "30", "40"], "20"),
+        ("=LET(v,Values,v+1)", ["21", "31", "41"], "21"),
+    ] {
+        let mut store = CellStore::new();
+        let sheet = store.add_sheet(4, 6);
+        store.set_sheet_name(sheet, "data", "Data");
+        for (row, value) in [(1, 20.0), (2, 30.0), (3, 40.0)] {
+            store.set_number(sheet, row, 1, value, 0);
+        }
+        assert!(store.set_named_formula("Values", -1, "=Data!$B$2:$B$4"));
+        store.set_formula(sheet, 1, 3, formula, 0);
+        store.commit_sources();
+        let shown = |store: &CellStore| [1, 2, 3].map(|row| shown_text(store, sheet, row, 3));
+        assert_eq!(shown(&store), wide, "{formula}");
+
+        assert!(store.set_named_formula("Values", -1, "=Data!$B$2"));
+        store.commit_sources();
+        assert_eq!(shown(&store), [one, "", ""], "{formula}, one cell");
+
+        assert!(store.set_named_formula("Values", -1, "=Data!$B$2:$B$4"));
+        store.commit_sources();
+        assert_eq!(shown(&store), wide, "{formula}, three again");
+    }
+}
+
+/// Defines `Step_0` as 1 and `count` names after it, each with `formula` of
+/// the name before it, and returns what the cells show that read `shown`.
+fn shown_through_names(
+    count: usize,
+    last_first: bool,
+    formula: fn(&str) -> String,
+    shown: [usize; 2],
+) -> [String; 2] {
+    let (mut store, sheet) = data_store();
+    let mut steps: Vec<usize> = (0..=count).collect();
+    if last_first {
+        steps.reverse();
+    }
+    store.begin_mutation();
+    for step in steps {
+        let source = match step {
+            0 => "=1".to_owned(),
+            _ => formula(&format!("Step_{}", step - 1)),
+        };
+        assert!(store.set_named_formula(&format!("Step_{step}"), -1, &source));
+    }
+    for (row, step) in shown.into_iter().enumerate() {
+        store.set_formula(sheet, row, 3, &format!("=Step_{step}"), 0);
+    }
+    store.commit_sources();
+    [0, 1].map(|row| shown_text(&store, sheet, row, 3))
+}
+
+#[test]
+fn a_long_chain_of_names_is_a_number_error() {
+    let add_one = |name: &str| format!("={name}+1");
+    let qualified = |name: &str| format!("=Data!{name}+1");
+    let nested = |name: &str| format!("={}{name}{}", "ABS(".repeat(60), ")".repeat(60));
+    for last_first in [false, true] {
+        let shown = shown_through_names(300, last_first, add_one, [300, 40]);
+        assert_eq!(shown, ["#NUM!", "41"], "last first: {last_first}");
+    }
+    assert_eq!(
+        shown_through_names(1_500, false, add_one, [1_500, 40]),
+        ["#NUM!", "41"]
+    );
+    assert_eq!(
+        shown_through_names(1_500, false, qualified, [1_500, 40]),
+        ["#NUM!", "41"]
+    );
+    assert_eq!(
+        shown_through_names(200, false, nested, [200, 2]),
+        ["#NUM!", "1"]
+    );
+}
+
+#[test]
+fn a_chain_of_qualified_names_that_doubles_at_each_step_is_bounded() {
+    let double = |name: &str| format!("=Data!{name}+Data!{name}");
+    assert_eq!(
+        shown_through_names(40, false, double, [40, 9]),
+        ["#NUM!", "512"]
+    );
 }
 
 /// The name reads ([`NAME_READS`]) `run` takes on this thread.
