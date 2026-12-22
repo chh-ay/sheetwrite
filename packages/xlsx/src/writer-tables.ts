@@ -220,10 +220,15 @@ function totals_of_cell(
   const saved = savedFormula(snapshot, sheet, value, cell, context);
   if (saved.kind !== "formula") return VALUE_TOTALS;
   const call = /^SUBTOTAL\((\d+),(.*)\)$/su.exec(saved.text);
-  // A file puts `'` before these characters of a column name in a reference.
-  const own_column = `${table.name}[${column.name.replace(/[[\]#']/gu, "'$&")}]`;
+
+  // A file puts `'` before these characters of a column name in a reference,
+  // and brackets of its own around a name with a space at either end.
+  const escaped = column.name.replace(/[[\]#']/gu, "'$&");
+  const reference = /^ | $/u.test(escaped) ? `[${escaped}]` : escaped;
+  const own_column = `${table.name}[${reference}]`;
   const listed = call?.[2] === own_column ? TOTALS_SUBTOTALS.get(call[1] ?? "") : undefined;
   if (listed !== undefined) return { function: listed };
+
   return {
     function: "custom",
     formula: {
