@@ -102,6 +102,7 @@ fn other_values_read_back_as_excel_saves_them() {
         WrittenValue::Bool(true),
         WrittenValue::Bool(false),
         WrittenValue::Error(CellError::Na),
+        WrittenValue::Error(CellError::GettingData),
         WrittenValue::Error(CellError::Spill),
         WrittenValue::Error(CellError::Calc),
         WrittenValue::SharedText(1),
@@ -109,7 +110,16 @@ fn other_values_read_back_as_excel_saves_them() {
 
     assert_eq!(
         read_back(&cells.map(|value| (None, value))),
-        ["blank", "true", "false", "#N/A", "#VALUE!", "#VALUE!", "\"one \""]
+        [
+            "blank",
+            "true",
+            "false",
+            "#N/A",
+            "#GETTING_DATA",
+            "#VALUE!",
+            "#VALUE!",
+            "\"one \""
+        ]
     );
 }
 

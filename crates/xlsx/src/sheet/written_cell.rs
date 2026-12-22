@@ -235,6 +235,7 @@ const fn saved_error(error: CellError) -> &'static str {
         | CellError::Na
         | CellError::Loading
         | CellError::Null
+        | CellError::GettingData
         | CellError::Circular => error.shown_text(),
     }
 }
