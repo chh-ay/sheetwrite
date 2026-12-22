@@ -727,15 +727,7 @@ function snapshot_patches(
   }
 
   const whole = part.toPatch(part.range);
-  return [first, ...others].map((piece) => followed(block_piece(whole, piece)));
-}
-
-function block_piece(
-  operation: Extract<DocumentOp, { op: "setBlock" }>,
-  { range, rowOffset: row_offset, colOffset: col_offset }: RangePiece,
-): DocumentOp {
-  const rows = range.end.row - range.start.row + 1;
-  return { ...sliceBlock(operation, row_offset, rows, col_offset, column_count(range)), range };
+  return [first, ...others].map((piece) => followed(blockPiece(whole, piece)));
 }
 
 function entry_snapshot_bytes(entry: UndoEntry): number {
@@ -870,23 +862,10 @@ function rebase_patches(
       }
 
       case "setRange":
-        for (const piece of piecesAfterChange(wholeRange(patch.range), edit)) {
-          const cells = cells_in(patch.cells, piece);
-          if (cells.length > 0) out.push({ ...patch, range: piece.range, cells });
-        }
-        break;
-
       case "setBlock":
-        for (const piece of piecesAfterChange(wholeRange(patch.range), edit)) {
-          out.push(block_piece(patch, piece));
-        }
-        break;
-
       case "setRangeStyle":
       case "clearRange":
-        for (const { range } of piecesAfterChange(wholeRange(patch.range), edit)) {
-          out.push({ ...patch, range });
-        }
+        out.push(...operationPieces(patch, piecesAfterChange(wholeRange(patch.range), edit)));
         break;
 
       case "permuteRows":
@@ -908,7 +887,7 @@ function rebase_patches(
 
       case "addTable": {
         const range = rebase_range(patch.table.range, edit);
-        if (range && column_count(range) === patch.table.columns.length) {
+        if (range && columnCount(range) === patch.table.columns.length) {
           out.push({ ...patch, table: { ...patch.table, range } });
         }
         break;
@@ -921,7 +900,7 @@ function rebase_patches(
         }
         const range = rebase_range(patch.patch.range, edit);
         const { columns } = patch.patch;
-        if (range && (columns === undefined || column_count(range) === columns.length)) {
+        if (range && (columns === undefined || columnCount(range) === columns.length)) {
           out.push({ ...patch, patch: { ...patch.patch, range } });
         }
         break;
@@ -939,22 +918,6 @@ function rebase_patches(
   }
 
   return out;
-}
-
-function cells_in(cells: readonly SnapshotCell[], piece: RangePiece): SnapshotCell[] {
-  const { range, rowOffset: row_offset, colOffset: col_offset } = piece;
-  const rows = range.end.row - range.start.row + 1;
-  const cols = column_count(range);
-  return cells.flatMap((cell) => {
-    const row = cell.rowOffset - row_offset;
-    const col = cell.colOffset - col_offset;
-    if (row < 0 || row >= rows || col < 0 || col >= cols) return [];
-    return [{ ...cell, rowOffset: row, colOffset: col }];
-  });
-}
-
-function column_count(range: Range): number {
-  return range.end.col - range.start.col + 1;
 }
 
 function rebase_addr(
