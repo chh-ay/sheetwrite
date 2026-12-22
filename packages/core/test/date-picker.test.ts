@@ -171,6 +171,14 @@ describe("date picker", () => {
     },
   );
 
+  it("refuses a way to count weeks it does not know", () => {
+    const options = { datePicker: { weekNumbers: "ISO" as "iso" } };
+
+    expect(() => make_grid("yyyy-mm-dd", LEAP_DAY_2024, options)).toThrow(
+      'datePicker.weekNumbers is "iso" or "locale"',
+    );
+  });
+
   it("keeps the keys and the written date with week numbers, and shows none by default", async () => {
     const options = { datePicker: { weekNumbers: "iso" } } as const;
     const { grid, store, host } = make_grid("yyyy-mm-dd", LEAP_DAY_2024, options);
