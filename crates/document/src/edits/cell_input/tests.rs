@@ -1,0 +1,65 @@
+use sheetwrite_base::CellError;
+
+use super::{CellInput, CellInputs};
+use crate::edits::edit::{edits_from_json, Edit};
+
+fn values(json: &str) -> Option<CellInputs> {
+    let text = format!(r#"[{{"action":"writeCells","target":"Data!A1","values":{json}}}]"#);
+    match edits_from_json(&text).ok()?.pop()? {
+        Edit::WriteCells { values, .. } => Some(values),
+        Edit::ClearCells { .. } | Edit::NotSupported(_) => None,
+    }
+}
+
+fn one(json: &str) -> Option<CellInput<'static>> {
+    match values(json)? {
+        CellInputs::One(value) => Some(value),
+        CellInputs::Block(_) => None,
+    }
+}
+
+#[test]
+fn only_a_text_with_an_equals_sign_in_front_is_interpreted() {
+    let text = |text: &'static str| Some(CellInput::Text(text.into()));
+
+    assert_eq!(one("null"), Some(CellInput::Blank));
+    assert_eq!(one("-0.5"), Some(CellInput::Number(-0.5)));
+    assert_eq!(one("false"), Some(CellInput::Bool(false)));
+    assert_eq!(one(r#""=A1""#), Some(CellInput::Formula("=A1".into())));
+    assert_eq!(
+        one(r##"{"error":"#N/A"}"##),
+        Some(CellInput::Error(CellError::Na))
+    );
+
+    assert_eq!(one(r#""=""#), text("="));
+    assert_eq!(one(r#"" =A1""#), text(" =A1"));
+    assert_eq!(one(r#""1/2""#), text("1/2"));
+    assert_eq!(one(r##""#N/A""##), text("#N/A"));
+    assert_eq!(one(r#"{"text":"=A1"}"#), text("=A1"));
+}
+
+#[test]
+fn refuses_what_no_cell_can_hold() {
+    let long_text = format!("\"{}\"", "x".repeat(32_768));
+    let long_formula = format!("\"={}\"", "1".repeat(8_192));
+
+    for wrong in [
+        "1e999",
+        "{}",
+        r##"{"text":"a","error":"#N/A"}"##,
+        "[]",
+        "[[]]",
+        "[1,2]",
+        "[[[1]]]",
+        &long_text,
+        &long_formula,
+    ] {
+        let shown: String = wrong.chars().take(30).collect();
+        assert!(values(wrong).is_none(), "{shown}");
+    }
+
+    // A long first row must not make room for a million short ones.
+    let first = vec!["1"; 16_384].join(",");
+    let rows = vec!["[]"; 100_000].join(",");
+    assert!(values(&format!("[[{first}],{rows}]")).is_none());
+}
