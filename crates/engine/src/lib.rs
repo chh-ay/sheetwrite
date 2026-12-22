@@ -38,6 +38,7 @@ macro_rules! assert_size {
 mod calc;
 mod cell_move;
 mod cells;
+mod change;
 mod convert;
 #[cfg(feature = "analysis")]
 mod data_model;

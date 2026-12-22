@@ -1,7 +1,10 @@
-//! Row and column inserts and removals, and the reference rewrites they
-//! cause in formulas, defined names and tables.
+//! Row and column inserts, removals and moves, and the reference rewrites
+//! they cause in formulas, defined names and tables.
 
 use super::*;
+use crate::calc::{Axis, AxisChange, AxisEdit};
+use crate::change::{Before, LostSources};
+use crate::convert::u32_from_usize;
 
 #[wasm_bindgen]
 impl CellStore {
@@ -9,35 +12,8 @@ impl CellStore {
     /// the sheet is missing or cannot hold the rows.
     #[wasm_bindgen(js_name = addRows)]
     pub fn add_rows(&mut self, sheet: u32, at: usize, count: usize) -> bool {
-        let handle = SheetHandle::from_raw(sheet);
-        let Some(data) = self.sheets.get(handle.index()) else {
-            return false;
-        };
-        let rows = data.cells.row_count();
-        let columns = data.cells.n_cols();
-        let Some(new_rows) = rows.checked_add(count) else {
-            return false;
-        };
-        if count == 0 {
-            return true;
-        }
-        let clamped_at = at.min(rows);
-        if !self.begin_structural_edit(handle, new_rows, columns)
-            || !self.finish_cell_edit(handle, |data, slots, names| {
-                data.insert_rows(names, clamped_at, count, slots)
-            })
-        {
-            return false;
-        }
-        self.rewrite_formula_rows(handle, clamped_at as u32, count as i64);
-        self.graph.invalidate();
-        self.shift_pivots(
-            handle,
-            pivot_output::ShiftAxis::Rows,
-            clamped_at as u32,
-            count as i64,
-        );
-        true
+        self.insert_lines(SheetHandle::from_raw(sheet), Axis::Row, at, count)
+            .is_some()
     }
 
     /// Remove `count` rows from `at`, as many as the sheet has. Returns
@@ -45,65 +21,16 @@ impl CellStore {
     /// refused.
     #[wasm_bindgen(js_name = removeRows)]
     pub fn remove_rows(&mut self, sheet: u32, at: usize, count: usize) -> bool {
-        let handle = SheetHandle::from_raw(sheet);
-        let Some(data) = self.sheets.get(handle.index()) else {
-            return false;
-        };
-        let (rows, columns) = (data.cells.row_count(), data.cells.n_cols());
-        if count == 0 || at >= rows {
-            return true;
-        }
-        let clamped_count = count.min(rows - at);
-        if !self.begin_structural_edit(handle, rows - clamped_count, columns)
-            || !self.finish_cell_edit(handle, |data, slots, names| {
-                data.delete_rows(names, at, clamped_count, slots)
-            })
-        {
-            return false;
-        }
-        self.rewrite_formula_rows(handle, at as u32, -(clamped_count as i64));
-        self.graph.invalidate();
-        self.shift_pivots(
-            handle,
-            pivot_output::ShiftAxis::Rows,
-            at as u32,
-            -(clamped_count as i64),
-        );
-        true
+        self.remove_lines(SheetHandle::from_raw(sheet), Axis::Row, at, count)
+            .is_some()
     }
 
     /// Insert `count` columns at `at`. Returns `false` and changes nothing
     /// when the sheet is missing or cannot hold the columns.
     #[wasm_bindgen(js_name = insertCols)]
     pub fn insert_cols(&mut self, sheet: u32, at: usize, count: usize) -> bool {
-        let handle = SheetHandle::from_raw(sheet);
-        let Some(data) = self.sheets.get(handle.index()) else {
-            return false;
-        };
-        let (rows, columns) = (data.cells.row_count(), data.cells.n_cols());
-        let Some(new_cols) = columns.checked_add(count) else {
-            return false;
-        };
-        if count == 0 {
-            return true;
-        }
-        let clamped_at = at.min(columns);
-        if !self.begin_structural_edit(handle, rows, new_cols)
-            || !self.finish_cell_edit(handle, |data, slots, names| {
-                data.insert_cols(names, clamped_at, count, slots)
-            })
-        {
-            return false;
-        }
-        self.rewrite_formula_cols(handle, clamped_at as u32, count as i64);
-        self.graph.invalidate();
-        self.shift_pivots(
-            handle,
-            pivot_output::ShiftAxis::Cols,
-            clamped_at as u32,
-            count as i64,
-        );
-        true
+        self.insert_lines(SheetHandle::from_raw(sheet), Axis::Col, at, count)
+            .is_some()
     }
 
     /// Remove `count` columns from `at`, as many as the sheet has. Returns
@@ -111,31 +38,115 @@ impl CellStore {
     /// refused.
     #[wasm_bindgen(js_name = removeCols)]
     pub fn remove_cols(&mut self, sheet: u32, at: usize, count: usize) -> bool {
-        let handle = SheetHandle::from_raw(sheet);
-        let Some(data) = self.sheets.get(handle.index()) else {
-            return false;
+        self.remove_lines(SheetHandle::from_raw(sheet), Axis::Col, at, count)
+            .is_some()
+    }
+}
+
+impl CellStore {
+    /// Inserts `count` blank rows or columns at `at`, or at the sheet's end
+    /// when `at` is past it. Returns what removing them again would not
+    /// restore; `None`, changing nothing, when the sheet is missing or cannot
+    /// hold them.
+    pub(crate) fn insert_lines(
+        &mut self,
+        sheet: SheetHandle,
+        axis: Axis,
+        at: usize,
+        count: usize,
+    ) -> Option<Before> {
+        let length = self.sheet_length(sheet, axis)?;
+        let new_length = length.checked_add(count)?;
+        let delta = i64::try_from(count).ok()?;
+        self.shift_lines(sheet, axis, (at.min(length), delta), new_length)
+    }
+
+    /// Removes `count` rows or columns from `at`, as many as the sheet has.
+    /// Returns what inserting them again would not restore, apart from the
+    /// removed cells; `None`, changing nothing, when the sheet is missing or
+    /// the edit is refused.
+    pub(crate) fn remove_lines(
+        &mut self,
+        sheet: SheetHandle,
+        axis: Axis,
+        at: usize,
+        count: usize,
+    ) -> Option<Before> {
+        let length = self.sheet_length(sheet, axis)?;
+        let removed = count.min(length.saturating_sub(at));
+        let delta = i64::try_from(removed).ok()?;
+        self.shift_lines(sheet, axis, (at, -delta), length - removed)
+    }
+
+    fn sheet_length(&self, sheet: SheetHandle, axis: Axis) -> Option<usize> {
+        let cells = &self.sheets.get(sheet.index())?.cells;
+        Some(match axis {
+            Axis::Row => cells.row_count(),
+            Axis::Col => cells.n_cols(),
+        })
+    }
+
+    /// Runs an insert or removal whose sizes [`Self::insert_lines`] or
+    /// [`Self::remove_lines`] has checked against the sheet.
+    fn shift_lines(
+        &mut self,
+        sheet: SheetHandle,
+        axis: Axis,
+        (at, delta): (usize, i64),
+        new_length: usize,
+    ) -> Option<Before> {
+        if delta == 0 {
+            return Some(Before::default());
+        }
+        let cells = &self.sheets[sheet].cells;
+        let (rows, columns) = match axis {
+            Axis::Row => (new_length, cells.n_cols()),
+            Axis::Col => (cells.row_count(), new_length),
         };
-        let (rows, columns) = (data.cells.row_count(), data.cells.n_cols());
-        if count == 0 || at >= columns {
-            return true;
+        if !self.begin_structural_edit(sheet, rows, columns) {
+            return None;
         }
-        let clamped_count = count.min(columns - at);
-        if !self.begin_structural_edit(handle, rows, columns - clamped_count)
-            || !self.finish_cell_edit(handle, |data, slots, names| {
-                data.delete_cols(names, at, clamped_count, slots)
-            })
-        {
-            return false;
+
+        let at = u32_from_usize(at);
+        let mut before = Before::default();
+        let names = NameScope::new(&self.bindings, sheet);
+        let data = &mut self.sheets[sheet];
+        let mut lost = LostSources::new(&mut before.cells, names.written(&self.sheet_names));
+        let shifted =
+            data.shift_lines(axis, (at, delta), names, &mut self.formula_slots, &mut lost);
+        if shifted.is_err() {
+            // Memory ran out: the cells and formulas stay where they were, but
+            // the spills they showed are detached.
+            data.formulas.mark_all_dirty();
+            return None;
         }
-        self.rewrite_formula_cols(handle, at as u32, -(clamped_count as i64));
-        self.graph.invalidate();
-        self.shift_pivots(
-            handle,
-            pivot_output::ShiftAxis::Cols,
-            at as u32,
-            -(clamped_count as i64),
-        );
-        true
+
+        self.follow_lines(sheet, axis, AxisChange::Shift { at, delta }, &mut before);
+        self.shift_pivots(sheet, pivot_axis(axis), at, delta);
+        Some(before)
+    }
+
+    /// Follow `block` (`from`, `count`, `to`) rows or, with `columns`,
+    /// columns of `edited_sheet` that move, in every formula, defined name
+    /// and table of the workbook. The cells themselves move afterwards.
+    /// Returns what moving them back would not restore.
+    pub(crate) fn move_references(
+        &mut self,
+        edited_sheet: SheetHandle,
+        columns: bool,
+        (from, count, to): (u32, u32, u32),
+    ) -> Before {
+        let axis = if columns { Axis::Col } else { Axis::Row };
+        let mut before = Before::default();
+        let change = AxisChange::Move { from, count, to };
+        self.follow_lines(edited_sheet, axis, change, &mut before);
+
+        // Saved pivot output and pivot sources move as a delete where the
+        // block was and an insert where it lands; core sends the moved
+        // definitions again.
+        self.shift_pivots(edited_sheet, pivot_axis(axis), from, -i64::from(count));
+        self.shift_pivots(edited_sheet, pivot_axis(axis), to, i64::from(count));
+        before
     }
 
     /// Checks that the sheet can take its new size, and moves a dense sheet
@@ -162,103 +173,59 @@ impl CellStore {
         data.cells.invalidate_derived();
         true
     }
-}
 
-impl CellStore {
-    fn rewrite_formula_rows(&mut self, edited_sheet: SheetHandle, at: u32, delta: i64) {
-        let shift = |entry: &mut FormulaEntry, names| {
-            entry.shift_rows(at, delta, names, edited_sheet);
-        };
-        for (formula_sheet, sheet) in SheetHandle::enumerate(self.sheets.iter_mut()) {
-            if formula_sheet != edited_sheet {
-                let names = NameScope::new(&self.bindings, formula_sheet);
-                sheet
-                    .formulas
-                    .rewrite_entries(&mut self.formula_slots, |entry| shift(entry, names));
-            }
-            sheet.formulas.mark_all_dirty();
-        }
-        self.drop_invalid_references();
-        self.rebase_table_rows(edited_sheet, at, delta);
-        let mut changed = Vec::new();
-        self.rebase_named_ranges(edited_sheet, (at, delta), false, &mut changed);
-        self.shift_named_formulas(edited_sheet, (at, delta), false, &mut changed);
-        self.rebind_name_users(changed);
-    }
-
-    fn rewrite_formula_cols(&mut self, edited_sheet: SheetHandle, at: u32, delta: i64) {
-        let shift = |entry: &mut FormulaEntry, names| {
-            entry.shift_cols(at, delta, names, edited_sheet);
-        };
-        for (formula_sheet, sheet) in SheetHandle::enumerate(self.sheets.iter_mut()) {
-            if formula_sheet != edited_sheet {
-                let names = NameScope::new(&self.bindings, formula_sheet);
-                sheet
-                    .formulas
-                    .rewrite_entries(&mut self.formula_slots, |entry| shift(entry, names));
-            }
-            sheet.formulas.mark_all_dirty();
-        }
-        self.drop_invalid_references();
-        self.rebase_table_cols(edited_sheet, at, delta);
-        let mut changed = Vec::new();
-        self.rebase_named_ranges(edited_sheet, (at, delta), true, &mut changed);
-        self.shift_named_formulas(edited_sheet, (at, delta), true, &mut changed);
-        self.rebind_name_users(changed);
-    }
-
-    /// Follow `block` (`from`, `count`, `to`) rows or, with `columns`,
-    /// columns of `edited_sheet` that move, in every formula, defined name
-    /// and table of the workbook. The cells themselves move afterwards.
-    pub(crate) fn move_references(
+    /// Follows a change of the rows or columns of `edited_sheet` in every
+    /// formula, defined name and table of the workbook. The formulas of the
+    /// edited sheet follow an insert or removal as they move with their cells,
+    /// so only those of the other sheets are left; a move finds every formula
+    /// still at its cell. Adds what the change back would not restore to
+    /// `before`.
+    fn follow_lines(
         &mut self,
         edited_sheet: SheetHandle,
-        columns: bool,
-        block: (u32, u32, u32),
+        axis: Axis,
+        change: AxisChange,
+        before: &mut Before,
     ) {
+        let cells_moved = matches!(change, AxisChange::Shift { .. });
         for (formula_sheet, sheet) in SheetHandle::enumerate(self.sheets.iter_mut()) {
-            let names = NameScope::new(&self.bindings, formula_sheet);
-            sheet
-                .formulas
-                .rewrite_entries(&mut self.formula_slots, |entry| {
-                    entry.move_axis(edited_sheet, names, columns, block);
-                });
+            if !(cells_moved && formula_sheet == edited_sheet) {
+                let names = NameScope::new(&self.bindings, formula_sheet);
+                let mut lost =
+                    LostSources::new(&mut before.cells, names.written(&self.sheet_names));
+                let edit = AxisEdit {
+                    axis,
+                    change,
+                    formula_sheet,
+                    edited_sheet,
+                };
+                sheet
+                    .formulas
+                    .rewrite_entries(&mut self.formula_slots, |cell, entry| {
+                        lost.follow(entry, &edit, names, cell);
+                    });
+            }
             sheet.formulas.mark_all_dirty();
         }
+        self.drop_invalid_references();
 
-        let (from, count, to) = block;
-        for (_, table) in self
-            .bindings
-            .tables
-            .iter_mut()
-            .filter(|(_, table)| table.sheet == edited_sheet)
-        {
-            let span = if columns {
-                (&mut table.col_start, &mut table.col_end)
-            } else {
-                (&mut table.row_start, &mut table.row_end)
-            };
-            if let Some(moved) = moved_span(*span.0, *span.1, from, count, to) {
-                (*span.0, *span.1) = moved;
+        // A table's references followed the change in each formula tree, so
+        // moving or removing the table here leaves no formula naming a removed
+        // slot.
+        self.bindings.tables.retain_mut(|table| {
+            if table.sheet != edited_sheet {
+                return true;
             }
-            if columns {
-                place_moved_columns(table, block);
+            let original = table.clone();
+            let kept = move_table(table, axis, change);
+            let mut back = table.clone();
+            if !kept || !move_table(&mut back, axis, change.reversed()) || back != original {
+                before.tables.push(original);
             }
-        }
+            kept
+        });
 
-        // Saved pivot output and pivot sources move as a delete where the
-        // block was and an insert where it lands; core sends the moved
-        // definitions again.
-        let axis = if columns {
-            pivot_output::ShiftAxis::Cols
-        } else {
-            pivot_output::ShiftAxis::Rows
-        };
-        self.shift_pivots(edited_sheet, axis, from, -i64::from(count));
-        self.shift_pivots(edited_sheet, axis, to, i64::from(count));
-
-        let mut changed = Vec::new();
-        self.move_named_references(edited_sheet, columns, block, &mut changed);
+        let changed = self.follow_lines_in_names(axis, change, edited_sheet, &mut before.names);
         self.rebind_name_users(changed);
         self.graph.invalidate();
     }
@@ -270,7 +237,7 @@ impl CellStore {
             let names = NameScope::new(&self.bindings, formula_sheet);
             sheet
                 .formulas
-                .rewrite_entries(&mut self.formula_slots, |entry| {
+                .rewrite_entries(&mut self.formula_slots, |_, entry| {
                     entry.move_cells(names, edit);
                 });
             sheet.formulas.mark_all_dirty();
@@ -298,54 +265,40 @@ impl CellStore {
             }
         }
     }
+}
 
-    // A table's references follow the edit in each formula tree, so moving
-    // or removing the table here leaves no formula naming a removed slot.
-    fn rebase_table_rows(&mut self, edited_sheet: SheetHandle, at: u32, delta: i64) {
-        self.bindings.tables.retain_mut(|table| {
-            if table.sheet != edited_sheet {
-                return true;
-            }
-            let Some((start, end)) = shift_range(table.row_start, table.row_end, at, delta) else {
-                return false;
-            };
-            table.row_start = start;
-            table.row_end = end;
-            true
-        });
-    }
-
-    fn rebase_table_cols(&mut self, edited_sheet: SheetHandle, at: u32, delta: i64) {
-        self.bindings.tables.retain_mut(|table| {
-            if table.sheet != edited_sheet {
-                return true;
-            }
-            let Some((start, end)) = shift_range(table.col_start, table.col_end, at, delta) else {
-                return false;
-            };
-            table.col_start = start;
-            table.col_end = end;
-            table
-                .columns
-                .retain_mut(|table_column| shift_table_column(table_column, at, delta));
-            !table.columns.is_empty()
-        });
+const fn pivot_axis(axis: Axis) -> pivot_output::ShiftAxis {
+    match axis {
+        Axis::Row => pivot_output::ShiftAxis::Rows,
+        Axis::Col => pivot_output::ShiftAxis::Cols,
     }
 }
 
-/// Puts each column of a table whose columns moved (`from`, `count`, `to`)
-/// in its new place. Core refuses a move that splits a table, so the moved
-/// columns fill the table's span again.
-fn place_moved_columns(table: &mut Table, (from, count, to): (u32, u32, u32)) {
-    let mut placed: Vec<Option<TableColumn>> = table.columns.iter().map(|_| None).collect();
-    for mut column in std::mem::take(&mut table.columns) {
-        column.column = moved_index(column.column, from, count, to);
-        let slot = column.column.saturating_sub(table.col_start) as usize;
-        if let Some(empty) = placed.get_mut(slot) {
-            *empty = Some(column);
-        }
+/// Follows a change of the rows or columns of the table's sheet; `false` when
+/// the change removes the table.
+fn move_table(table: &mut Table, axis: Axis, change: AxisChange) -> bool {
+    let (start, end) = match axis {
+        Axis::Row => (&mut table.row_start, &mut table.row_end),
+        Axis::Col => (&mut table.col_start, &mut table.col_end),
+    };
+    let Some(span) = change.span((*start, *end)) else {
+        return false;
+    };
+    (*start, *end) = span;
+    if matches!(axis, Axis::Row) {
+        return true;
     }
-    table.columns = placed.into_iter().flatten().collect();
+
+    table.columns.retain_mut(|column| {
+        change.index(column.column).is_some_and(|moved| {
+            column.column = moved;
+            true
+        })
+    });
+    // Core refuses a move that splits a table, so its columns only change
+    // places among themselves.
+    table.columns.sort_unstable_by_key(|column| column.column);
+    !table.columns.is_empty()
 }
 
 /// Empties the cell at `(row, column)` when the sheet has it, keeping its
@@ -355,14 +308,4 @@ fn clear_keeping_style(sheet: &mut SheetData, (row, column): (usize, usize)) {
         let style = sheet.cells.style_at(sheet.cells.index(row, column));
         let _ = sheet.write_cell(row, column, SourceCell::new(KIND_EMPTY, 0, style), None);
     }
-}
-
-/// Shifts a table column at an inserted or deleted column; `false` when
-/// the deletion removed it.
-fn shift_table_column(table_column: &mut TableColumn, at: u32, delta: i64) -> bool {
-    let Some((column, _)) = shift_range(table_column.column, table_column.column, at, delta) else {
-        return false;
-    };
-    table_column.column = column;
-    true
 }

@@ -2,7 +2,10 @@
 //! rows, coordinated so that source writes detach spills and dirty the
 //! formulas that read them.
 
+use crate::calc::{Axis, AxisChange, AxisEdit};
 use crate::cells::{CellStorage, PagedShape, SourceCell};
+use crate::change::LostSources;
+use crate::convert::usize_from_u32;
 use crate::formula_slots::FormulaStore;
 use crate::graph::SheetFormulas;
 use crate::memory::StoreMemoryStats;
@@ -129,82 +132,38 @@ impl SheetData {
         self.formulas.clear_dirty();
     }
 
-    /// Shift rows `[at, row_count)` down by `count`, opening a blank gap.
-    /// Formulas move only after the cells did; on error nothing changes.
-    /// The sheet is `names.sheet`, whose formulas read their defined names
-    /// through `names`.
-    pub(crate) fn insert_rows(
+    /// Inserts `delta` blank rows or columns of this sheet (`names.sheet`) at
+    /// `at`, or removes `-delta` of them. The formulas move only after the
+    /// cells did; on error nothing changes. The caller keeps the change inside
+    /// the sheet.
+    pub(crate) fn shift_lines(
         &mut self,
+        axis: Axis,
+        (at, delta): (u32, i64),
         names: NameScope<'_>,
-        at: usize,
-        count: usize,
         slots: &mut FormulaStore,
+        lost: &mut LostSources<'_>,
     ) -> Result<(), String> {
-        let clamped_at = at.min(self.cells.row_count());
-        self.cells.insert_rows(clamped_at, count)?;
-        if count != 0 {
-            self.formulas
-                .insert_rows(names, clamped_at as u32, count as u32, slots);
-            self.visibility.insert_rows(clamped_at as u32, count as u32);
+        let count = usize_from_u32(u32::try_from(delta.unsigned_abs()).unwrap_or(u32::MAX));
+        let start = usize_from_u32(at);
+        match (axis, delta > 0) {
+            (Axis::Row, true) => self.cells.insert_rows(start, count)?,
+            (Axis::Row, false) => self.cells.delete_rows(start, count)?,
+            (Axis::Col, true) => self.cells.insert_cols(start, count)?,
+            (Axis::Col, false) => self.cells.delete_cols(start, count)?,
         }
-        Ok(())
-    }
-
-    /// Delete `count` rows starting at `at`, closing the gap.
-    pub(crate) fn delete_rows(
-        &mut self,
-        names: NameScope<'_>,
-        at: usize,
-        count: usize,
-        slots: &mut FormulaStore,
-    ) -> Result<(), String> {
-        let extent = self.cells.row_count();
-        if count == 0 || at >= extent {
-            return Ok(());
+        let edit = AxisEdit {
+            axis,
+            change: AxisChange::Shift { at, delta },
+            formula_sheet: names.sheet,
+            edited_sheet: names.sheet,
+        };
+        self.formulas.shift_lines(&edit, names, slots, lost);
+        match (axis, delta > 0) {
+            (Axis::Row, true) => self.visibility.insert_rows(at, count as u32),
+            (Axis::Row, false) => self.visibility.delete_rows(at, count as u32),
+            (Axis::Col, _) => {}
         }
-
-        let clamped_count = count.min(extent - at);
-        self.cells.delete_rows(at, clamped_count)?;
-        self.formulas
-            .delete_rows(names, at as u32, clamped_count as u32, slots);
-        self.visibility.delete_rows(at as u32, clamped_count as u32);
-        Ok(())
-    }
-
-    /// Shift columns `[at, n_cols)` right by `count`, opening blank columns.
-    pub(crate) fn insert_cols(
-        &mut self,
-        names: NameScope<'_>,
-        at: usize,
-        count: usize,
-        slots: &mut FormulaStore,
-    ) -> Result<(), String> {
-        let clamped_at = at.min(self.cells.n_cols());
-        self.cells.insert_cols(clamped_at, count)?;
-        if count != 0 {
-            self.formulas
-                .insert_cols(names, clamped_at as u32, count as u32, slots);
-        }
-        Ok(())
-    }
-
-    /// Delete `count` columns starting at `at`, closing the gap.
-    pub(crate) fn delete_cols(
-        &mut self,
-        names: NameScope<'_>,
-        at: usize,
-        count: usize,
-        slots: &mut FormulaStore,
-    ) -> Result<(), String> {
-        let extent = self.cells.n_cols();
-        if count == 0 || at >= extent {
-            return Ok(());
-        }
-
-        let clamped_count = count.min(extent - at);
-        self.cells.delete_cols(at, clamped_count)?;
-        self.formulas
-            .delete_cols(names, at as u32, clamped_count as u32, slots);
         Ok(())
     }
 

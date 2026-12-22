@@ -134,7 +134,7 @@ pub(crate) enum AxisChange {
 }
 
 impl AxisChange {
-    const fn reversed(self) -> Self {
+    pub(crate) const fn reversed(self) -> Self {
         match self {
             Self::Shift { at, delta } => Self::Shift { at, delta: -delta },
             Self::Move { from, count, to } => Self::Move {
@@ -144,10 +144,28 @@ impl AxisChange {
             },
         }
     }
+
+    /// Where the row or column `index` is after the change; `None` when the
+    /// change removes it.
+    pub(crate) fn index(self, index: u32) -> Option<u32> {
+        match self {
+            Self::Shift { at, delta } => shift_index(index, at, delta),
+            Self::Move { from, count, to } => Some(moved_index(index, from, count, to)),
+        }
+    }
+
+    /// Where the inclusive span `start..=end` is after the change; `None`
+    /// when the change removes all of it.
+    pub(crate) fn span(self, (start, end): (u32, u32)) -> Option<(u32, u32)> {
+        match self {
+            Self::Shift { at, delta } => shift_range(start, end, at, delta),
+            Self::Move { from, count, to } => moved_span(start, end, from, count, to),
+        }
+    }
 }
 
-/// One axis change on `edited_sheet`, applied to a formula on `formula_sheet`.
-/// A defined name's formula has no sheet: [`SheetHandle::NONE`] leaves the
+/// One axis change on `edited_sheet`, as the formulas on `formula_sheet` see
+/// it. A defined name's formula has no sheet: [`SheetHandle::NONE`] leaves the
 /// references that name no sheet alone.
 #[derive(Clone, Copy)]
 pub(crate) struct AxisEdit {
@@ -233,23 +251,19 @@ impl AxisEdit {
     /// it removes the cell. A cell pushed past the last row or column keeps
     /// its index, and the sheet's own size decides whether it still fits.
     pub(crate) fn moved_cell(&self, (row, column): (u32, u32)) -> Option<(u32, u32)> {
-        let moved = |index: u32| match self.change {
-            AxisChange::Shift { at, delta } => shift_index(index, at, delta),
-            AxisChange::Move { from, count, to } => Some(moved_index(index, from, count, to)),
-        };
         match self.axis {
-            Axis::Row => Some((moved(row)?, column)),
-            Axis::Col => Some((row, moved(column)?)),
+            Axis::Row => Some((self.change.index(row)?, column)),
+            Axis::Col => Some((row, self.change.index(column)?)),
         }
     }
 
     /// A cell pushed past the last row or column is deleted, as in Excel.
     fn move_index(self, coord: &mut u32) -> Moved {
-        let target = match self.change {
-            AxisChange::Shift { at, delta } => shift_index(*coord, at, delta),
-            AxisChange::Move { from, count, to } => Some(moved_index(*coord, from, count, to)),
-        };
-        match target.filter(|&index| index < self.axis.len()) {
+        match self
+            .change
+            .index(*coord)
+            .filter(|&index| index < self.axis.len())
+        {
             Some(shifted) if shifted == *coord => Moved::Unchanged,
             Some(shifted) => {
                 *coord = shifted;
@@ -267,11 +281,7 @@ impl AxisEdit {
             return Moved::Unchanged;
         }
 
-        let span = match self.change {
-            AxisChange::Shift { at, delta } => shift_range(*start, *end, at, delta),
-            AxisChange::Move { from, count, to } => moved_span(*start, *end, from, count, to),
-        };
-        match span {
+        match self.change.span((*start, *end)) {
             Some((shifted_start, unclamped_end)) if shifted_start <= last => {
                 let shifted_end = unclamped_end.min(last);
                 if (shifted_start, shifted_end) == (*start, *end) {

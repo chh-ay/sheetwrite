@@ -5,7 +5,7 @@
 //! with entry replacements, dropping it for rewrites it cannot patch.
 
 use crate::calc::AxisEdit;
-use crate::change::LostFormulas;
+use crate::change::LostSources;
 use crate::eval::place::FormulaOriginGuard;
 use crate::eval::{build_dep_index, DepIndex};
 use crate::formula_slots::{FormulaId, FormulaStore};
@@ -648,19 +648,22 @@ impl SheetFormulas {
         slots.retire(id)
     }
 
-    /// Applies `rewrite` to every entry in place, keeping each id, and
+    /// Applies `rewrite` to every entry and its cell in place, keeping each id, and
     /// recounts the volatile and SUBTOTAL formulas. Each entry that uses a
     /// defined name is rewritten as the formula at its cell, so a name placed
     /// by the cell that reads it is read there.
     pub(crate) fn rewrite_entries(
         &mut self,
         slots: &mut FormulaStore,
-        mut rewrite: impl FnMut(&mut FormulaEntry),
+        mut rewrite: impl FnMut(CellKey, &mut FormulaEntry),
     ) {
         let mut volatile_count = 0;
         let mut subtotal_count = 0;
         for id in self.ids() {
-            let origin = slots.location(id).map(|at| (at.row, at.column));
+            let cell = slots
+                .location(id)
+                .map(|at| (at.row, at.column))
+                .unwrap_or_default();
             let Some(entry) = slots.get_mut(id) else {
                 continue;
             };
@@ -688,14 +691,14 @@ impl SheetFormulas {
         edit: &AxisEdit,
         names: NameScope<'_>,
         slots: &mut FormulaStore,
-        lost: &mut LostFormulas<'_>,
+        lost: &mut LostSources<'_>,
     ) {
         self.move_entries(slots, |(row, column), entry| {
             let moved = edit.moved_cell((row, column))?;
             let _origin = entry
                 .uses_names()
                 .then(|| FormulaOriginGuard::push(moved));
-            lost.follow(entry, edit, names, moved);
+            lost.follow(entry, edit, names, (row, column));
             Some(moved)
         });
     }

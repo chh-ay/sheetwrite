@@ -348,6 +348,21 @@ impl Reference {
         }
     }
 
+    /// Whether the reference, as `source` spells it, reads the same as
+    /// `written`, which is in Excel's spelling.
+    fn names_same_cells(&self, source: &str, written: &str) -> bool {
+        let Some(ast) = &self.ast else {
+            return same_name(&source[self.start..self.end], written);
+        };
+        let mut coordinates = String::new();
+        write_ast(ast, &mut coordinates);
+        written
+            .strip_suffix(coordinates.as_str())
+            .is_some_and(|qualifier| {
+                same_name(qualifier, &source[self.start..self.coordinates_start])
+            })
+    }
+
     /// Whether the text ends with the spill suffix `#`.
     const fn spills(&self) -> bool {
         matches!(self.ast, Some(Ast::Func(Func::AnchorArray, ..)))
@@ -393,15 +408,35 @@ fn rewrite_references(source: &str, mut rewrite: impl FnMut(&mut Ast, bool)) -> 
 
 /// `source` with each reference written again from `ast`, its parse after a
 /// rewrite of the references. A reference is a cell, range, 3-D or table
-/// reference, or `#REF!`. Only a reference whose text differs from what the
-/// tree writes is replaced, in Excel's spelling; the operators, spacing and
-/// parentheses stay as written.
+/// reference, or `#REF!`. Only a reference that names other cells than the
+/// tree does is replaced, in Excel's spelling; the rest stays as written,
+/// `a1` for `A1` included. So a formula whose references an edit moved and
+/// the edit back returned reads as it was typed.
 ///
 /// The references of the tree and of the text are paired in source order.
 /// When the counts differ, they cannot be paired, and the whole formula is
 /// written from the tree. Out of line: every reader of formula text calls it.
 #[inline(never)]
 pub(crate) fn write_references(source: &str, ast: &Ast, names: &WrittenNames<'_>) -> String {
+    write_references_as(source, ast, names, Spelling::Typed)
+}
+
+/// How [`write_references_as`] writes a reference whose text names the same
+/// cells as the tree in another spelling, as `data!a1` does for `Data!A1`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Spelling {
+    Typed,
+    /// As the workbook spells its names now: a rename that changes only the
+    /// case of a name shows in the formulas that use it.
+    Current,
+}
+
+pub(crate) fn write_references_as(
+    source: &str,
+    ast: &Ast,
+    names: &WrittenNames<'_>,
+    spelling: Spelling,
+) -> String {
     // A qualified name pairs with its node when the name table tells the
     // bound ones apart, or when the tree holds none bound; else names stay
     // as written and only references pair.
@@ -439,7 +474,9 @@ pub(crate) fn write_references(source: &str, ast: &Ast, names: &WrittenNames<'_>
         if span.spills() && !matches!(node, Ast::InvalidRef) {
             out.push('#');
         }
-        if out[written..] == source[span.start..span.end] {
+        let same = out[written..] == source[span.start..span.end]
+            || (spelling == Spelling::Typed && span.names_same_cells(source, &out[written..]));
+        if same {
             out.truncate(kept);
         } else {
             copied = span.end;
