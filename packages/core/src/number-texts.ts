@@ -5,10 +5,10 @@
 
 import type { EngineInstance, NumberFormatter } from "@sheetwrite/wasm";
 
-import { getEngine } from "./engine.js";
+import { availableEngine } from "./engine.js";
 import { formatColor } from "./number-colors.js";
 import { isGeneralCode } from "./number-format-kind.js";
-import { packedNumberLocale } from "./number-locales.js";
+import { NAMED_LOCALES, packedNumberLocale } from "./number-locales.js";
 
 const DEFAULT_LOCALE = "en-US";
 
@@ -20,6 +20,8 @@ export interface ShownNumber {
   /** Excel's color number of the format's section, 1 to 56, or 0. */
   readonly color: number;
 }
+
+const NO_TEXT: ShownNumber = { text: "", color: 0 };
 
 /** A format code in a locale, with the texts known for it. */
 export interface NumberFormatTexts {
@@ -46,20 +48,24 @@ let source: Source | undefined;
 
 /** The formatter of the engine in use, which knows `locales`. */
 function formatter_with(locales: Iterable<string>): NumberFormatter {
-  const engine = getEngine();
-  // A restarted engine starts without a formatter.
-  if (source?.engine !== engine) {
-    source = { engine, formatter: new engine.NumberFormatter(), locales: new Map() };
-  }
+  const engine = availableEngine();
+  // A formatter belongs to its engine, and a restart brings a new one.
+  const kept = source?.engine === engine ? source : undefined;
+  const current = kept ?? {
+    engine,
+    formatter: new engine.NumberFormatter(),
+    locales: new Map(NAMED_LOCALES.map((locale) => [locale, packedNumberLocale(locale)])),
+  };
+  source = current;
 
-  const known = source.locales;
-  const count = known.size;
+  const known = current.locales;
+  const known_count = kept === undefined ? 0 : known.size;
   for (const locale of locales) {
     if (locale !== "" && !known.has(locale)) known.set(locale, packedNumberLocale(locale));
   }
-  if (known.size !== count) source.formatter.setLocales([...known.values()].flat());
+  if (known.size !== known_count) current.formatter.setLocales([...known.values()].flat());
 
-  return source.formatter;
+  return current.formatter;
 }
 
 /** Drops every kept text, such as when the host asks for memory. */
@@ -159,7 +165,7 @@ function shown_number(
   format: string | undefined,
   locale: string | undefined,
 ): ShownNumber {
-  if (!Number.isFinite(value)) return { text: String(value), color: 0 };
+  if (!Number.isFinite(value)) return NO_TEXT;
 
   limitNumberTexts();
   const texts = numberFormatTexts(format, locale);
@@ -167,7 +173,7 @@ function shown_number(
   if (shown === undefined) {
     const request = new NumberTextRequest();
     request.add(value, texts);
-    shown = request.read()[0] ?? { text: "", color: 0 };
+    shown = request.read()[0] ?? NO_TEXT;
     keepNumberText(texts, value, shown);
   }
 

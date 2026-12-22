@@ -91,11 +91,7 @@ export function withNumberTexts(
 
   for (let offset = 0; offset < values.length; offset++) {
     const value = values[offset];
-    if (typeof value !== "number") continue;
-    if (!Number.isFinite(value)) {
-      texts[offset] = String(value);
-      continue;
-    }
+    if (typeof value !== "number" || !Number.isFinite(value)) continue;
 
     const format = format_at(offset);
     if (!place(offset, value, format)) {

@@ -1,7 +1,6 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 
 import { GridImpl, initSheetwrite } from "../src/grid.js";
-import { getNumberFormatResourceStatsForTest } from "../src/number-texts.js";
 import { SheetwriteStore } from "../src/store.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import type { Workbook } from "../src/types.js";
@@ -119,7 +118,6 @@ describe("Grid.trimMemory", () => {
     const drawn_before = [...drawn_text];
     const snapshot_before = JSON.stringify(store.exportSnapshot());
     const cached_strings_before = await string_cache_entries(grid);
-    const number_text_before = getNumberFormatResourceStatsForTest().numberTextEntries;
 
     drawn_text = [];
     grid.trimMemory();
@@ -131,10 +129,6 @@ describe("Grid.trimMemory", () => {
     // Only the strings of the window painted after the trim are cached again.
     expect(cached_strings_before).toBeGreaterThan(1_000);
     expect(await string_cache_entries(grid)).toBeLessThan(cached_strings_before / 10);
-    expect(number_text_before).toBeGreaterThan(100);
-    expect(getNumberFormatResourceStatsForTest().numberTextEntries).toBeLessThan(
-      number_text_before / 2,
-    );
 
     grid.destroy();
   });

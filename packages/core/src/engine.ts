@@ -79,7 +79,7 @@ export function getEngine(): defaultEngine.EngineInstance {
       "engine",
       errorMessage(
         "engine-initialization-required",
-        "Sheetwrite: await initSheetwrite() first. Calling load() from @sheetwrite/wasm does not initialize core.",
+        "Sheetwrite: the engine is not loaded. Call `await initSheetwrite()` from @sheetwrite/core once before this; load() from @sheetwrite/wasm does not load it for core.",
       ),
     );
   }
@@ -101,6 +101,28 @@ export async function lendEngine<T>(use: (engine: defaultEngine.EngineInstance) 
   } finally {
     if (temporary) engine.retire();
   }
+}
+
+const borrowed_engines = new Set<defaultEngine.EngineInstance>();
+
+/**
+ * Lets synchronous code use {@link availableEngine} before core has loaded one,
+ * as XLSX files without a grid do, until the returned function runs.
+ */
+export async function borrowEngine(): Promise<() => void> {
+  if (engine_instance) return () => undefined;
+
+  const engine = await createEngine();
+  borrowed_engines.add(engine);
+  return () => {
+    if (borrowed_engines.delete(engine)) engine.retire();
+  };
+}
+
+/** Core's engine, else a borrowed one. Throws when neither is there. */
+export function availableEngine(): defaultEngine.EngineInstance {
+  const [borrowed] = borrowed_engines;
+  return engine_instance ?? borrowed ?? getEngine();
 }
 
 let holders = 0;

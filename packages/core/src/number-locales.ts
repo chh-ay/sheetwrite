@@ -273,6 +273,9 @@ export function numberLocale(locale: string | undefined): NumberLocale {
   return found;
 }
 
+/** The locales a code can name by a Windows ID, such as `[$-407]` for German names. */
+export const NAMED_LOCALES: readonly string[] = Object.keys(EXCEL_NUMBER_LOCALES);
+
 /** `locale` as the engine takes it: its tag and parts, in the order of `LOCALE_FIELDS`. */
 export function packedNumberLocale(locale: string): readonly string[] {
   const shown = numberLocale(locale);

@@ -2,7 +2,7 @@ import type { CellStore } from "@sheetwrite/wasm";
 
 import { formulaBarText } from "./cell-input.js";
 import { isGeneralCode } from "./number-format-kind.js";
-import { packedNumberLocale } from "./number-locales.js";
+import { NAMED_LOCALES, packedNumberLocale } from "./number-locales.js";
 import { formatNumber } from "./number-texts.js";
 import { hasWildcards } from "./search-replace.js";
 import type { CellScalar } from "./types/cell.js";
@@ -103,6 +103,12 @@ export function numberFormatTable({ styles, columns }: FindSheetFormats): FindFo
     }
     column_tags[col] = index;
   }
+  // A code such as `[$-407]mmmm` shows another locale's names.
+  if (codes.some((code) => code.includes("[$-"))) {
+    for (const tag of NAMED_LOCALES)
+      if (!tag_index.has(tag)) locales.push(...packedNumberLocale(tag));
+  }
+
   return {
     locales,
     codes,

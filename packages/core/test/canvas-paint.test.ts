@@ -18,6 +18,7 @@ import {
   pivotExpandButtonRect,
   pivotExpandStroke,
   sidewaysBlitSafe,
+  themeFontSize,
 } from "../src/canvas-paint.js";
 import { contrastRatio, parseRgbColor, relativeLuminance } from "../src/color-contrast.js";
 import { EXCEL_TEXT_LAYOUT } from "../src/excel-text-layout.js";
@@ -34,6 +35,7 @@ import type {
   Viewport,
   VisibleWindowView,
 } from "../src/types.js";
+import { withNumberTexts } from "../src/window-numbers.js";
 
 // happy-dom has no 2D canvas context, so paint against a recording stub and
 // read back the rectangles, text and stroked lines `paintFrame` emitted.
@@ -239,7 +241,8 @@ function render(
 ): RecordingCtx {
   const ctx = make_recording_ctx();
   const canvas = ctx as unknown as CanvasRenderingContext2D;
-  paintFrame(canvas, view, layout, theme, viewport, 1, NO_RENDERERS, damage);
+  const numbered = withNumberTexts(view, layout.columns, layout.zoom ?? 1, themeFontSize(theme));
+  paintFrame(canvas, numbered, layout, theme, viewport, 1, NO_RENDERERS, damage);
   return ctx;
 }
 
@@ -1008,7 +1011,7 @@ it("fills a cell with Excel's 8-pixel pattern tile in its pattern color over its
     const canvas = ctx as unknown as CanvasRenderingContext2D;
     paintFrame(
       canvas,
-      view,
+      withNumberTexts(view, [], 1, 12),
       make_layout(text_columns([100])),
       make_theme(),
       UNIFORM_VIEWPORT,
@@ -1070,7 +1073,7 @@ it.each([
   const canvas = ctx as unknown as CanvasRenderingContext2D;
   paintFrame(
     canvas,
-    view,
+    withNumberTexts(view, [], 1, 12),
     make_layout(text_columns([100])),
     make_theme(),
     UNIFORM_VIEWPORT,

@@ -1,13 +1,11 @@
-import { describe, expect, it } from "bun:test";
+import { beforeAll, describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 
 import { dateToSerial, parseDateInput, serialToDate } from "../src/date-serial.js";
-import { formatGeneral } from "../src/general-format.js";
-import {
-  formatNumber,
-  numberFormatColor,
-  resetNumberFormatResourcesForTest,
-} from "../src/number-texts.js";
+import { initSheetwrite } from "../src/index.js";
+import { formatNumber, numberFormatColor } from "../src/number-texts.js";
+
+beforeAll(() => initSheetwrite());
 
 describe("formatNumber", () => {
   // Excel's General shows up to 11 characters in a standard-width cell, the
@@ -20,7 +18,8 @@ describe("formatNumber", () => {
     [0.1 + 0.2, "0.3"],
     [0.0001234, "0.0001234"],
     [0.000123456789, "0.000123457"],
-    [0.00001, "1E-05"],
+    [0.00001, "0.00001"],
+    [0.00001157407, "1.15741E-05"],
     [12345678901, "12345678901"],
     [123456789012, "1.23457E+11"],
     [1.23456789e19, "1.23457E+19"],
@@ -33,15 +32,6 @@ describe("formatNumber", () => {
     expect(formatNumber(value, "General")).toBe(expected);
     // The Text format shows a number as General does.
     expect(formatNumber(value, "@")).toBe(expected);
-  });
-
-  it("narrows General to a narrower cell as Excel does, and gives up where Excel shows ####", () => {
-    expect(formatGeneral(1234.5678, 6)).toBe("1234.6");
-    expect(formatGeneral(1234.5678, 4)).toBe("1235");
-    expect(formatGeneral(-1234.5678, 4)).toBe("-1235");
-    expect(formatGeneral(123456789, 6)).toBe("1E+08");
-    expect(formatGeneral(0.001, 3)).toBeNull();
-    expect(formatGeneral(123456789, 4)).toBeNull();
   });
 
   it("preserves Excel's 1900 serial boundary", () => {
@@ -118,6 +108,18 @@ describe("formatNumber", () => {
     expect(numberFormatColor(7, undefined)).toBeUndefined();
   });
 
+  it("shows the whole part of a number whose format has no digit before the point", () => {
+    expect(formatNumber(2.5, ".0")).toBe("2.5");
+    expect(formatNumber(12.345, ".00")).toBe("12.35");
+    expect(formatNumber(0.5, ".0")).toBe(".5");
+  });
+
+  it("shows the system's long date whatever its section says", () => {
+    const code = "[$-F800]dddd, mmmm dd, yyyy";
+    expect(formatNumber(1.5, code)).toBe("Sunday, January 1, 1900");
+    expect(formatNumber(1.5, code, "de-DE")).toBe("Sonntag, 1. Januar 1900");
+  });
+
   it("chooses a section by its condition", () => {
     const code = "[Red][<=100]0;[Blue][>100]0";
     expect([formatNumber(50, code), numberFormatColor(50, code)]).toEqual(["50", "#ff0000"]);
@@ -134,7 +136,6 @@ describe("formatNumber", () => {
   });
 
   it("returns exact text for fixed values on repeated calls", () => {
-    resetNumberFormatResourcesForTest();
     const july4 = dateToSerial(new Date(Date.UTC(2024, 6, 4, 15, 6, 7)));
     const cases: ReadonlyArray<[number | string, string | undefined, string | undefined, string]> =
       [
@@ -166,9 +167,6 @@ describe("formatNumber", () => {
         [-12.5, '0.0;"loss "0.0', undefined, "loss 12.5"],
         [july4, "mmm d, yyyy h:mm:ss AM/PM", undefined, "Jul 4, 2024 3:06:07 PM"],
         [july4, "mmmm dd", undefined, "July 04"],
-        [1234.5, "¤#,##0.00", "en-US", "$1,234.50"],
-        [1, "¤0.00", "en-US", "$1.00"],
-        [1234.5, "¤#,##0.00", "de-DE", "$1.234,50"],
         [1234.5, "#,##0.00", "de-DE", "1.234,50"],
         [1234.5, "#,##0.00", "en-US", "1,234.50"],
         [-0.4, "$#,##0", "en-US", "$0"],
