@@ -10,7 +10,7 @@ const COLUMNS = 3;
 
 const column = (key: string) => ({ key, header: key, width: 80, type: "number" as const });
 
-function makeDocument() {
+function make_document() {
   const sheet = (id: string, name: string) => ({
     id,
     name,
@@ -55,7 +55,7 @@ describe("growing a sheet at its end", () => {
   ];
 
   test.each(grown)("%s: no formula or rule changes, nor by undo and redo", (_name, grow) => {
-    const { store, controller } = makeDocument();
+    const { store, controller } = make_document();
     const formulas = ["=COUNTBLANK(Data!A1:H100)", "=Data!A50", "=Data!H1", "=ROWS(Data!A1:A100)"];
     controller.commit(
       [
@@ -104,7 +104,7 @@ describe("growing a sheet at its end", () => {
   });
 
   test("undoing the deletion of the last rows still moves references back", () => {
-    const { store, controller } = makeDocument();
+    const { store, controller } = make_document();
     const at = cell("b", 0, 0);
     controller.commit(
       [{ op: "set", addr: at, value: { kind: "formula", src: "=ROWS(Data!A1:A100)" } }],
@@ -134,7 +134,7 @@ describe("growing a sheet at its end", () => {
   });
 
   test("rows that are no longer the last ones are removed as usual", () => {
-    const { store, controller } = makeDocument();
+    const { store, controller } = make_document();
     const at = cell("b", 0, 0);
     controller.commit(
       [{ op: "set", addr: at, value: { kind: "formula", src: "=SUM(Data!A1:A30)" } }],
