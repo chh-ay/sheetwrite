@@ -26,6 +26,7 @@ const shape_exceptions_path = resolve(root, "scripts/rust-shape-exceptions.json"
 
 const CRATES = {
   base: "crates/base",
+  "command-line": "crates/command-line",
   document: "crates/document",
   engine: "crates/engine",
   history: "crates/history",
@@ -41,6 +42,8 @@ const WASM_TARGET = ["--target", "wasm32-unknown-unknown", "--lib"];
 const CLIPPY_RUNS: readonly { crate: CrateName; args: readonly string[] }[] = [
   { crate: "base", args: ["--all-targets"] },
   { crate: "base", args: WASM_TARGET },
+  // A native program, so there is no WASM build of it.
+  { crate: "command-line", args: ["--all-targets"] },
   { crate: "document", args: ["--all-targets"] },
   { crate: "document", args: WASM_TARGET },
   { crate: "engine", args: ["--all-targets"] },

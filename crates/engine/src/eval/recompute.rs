@@ -436,21 +436,19 @@ impl CellStore {
                 };
                 *spill_work = total;
                 let _origin = FormulaOriginGuard::push(key.local());
-                // After its spill references resolve, an expression such as a
-                // LET over one cell can leave no array expression; its scalar
-                // value is the result.
+                // The formula tells an array, but the calculation can still
+                // leave one value: once spill references are resolved, or
+                // for a LET too long to write out.
                 let (evaluated, built) = count_cells_built(|| {
                     match self.eval_dynamic_array(ast, output_sheet, pass, 0) {
                         Some(result) => result,
-                        None if can_be_one_value => match self.eval_ast(ast, output_sheet, pass, 0)
-                        {
+                        None => match self.eval_ast(ast, output_sheet, pass, 0) {
                             Value::Error(error) => Err(error),
                             value @ (Value::Number(_)
                             | Value::Text(_)
                             | Value::Bool(_)
                             | Value::Blank) => Ok(EvalMatrix::new(1, 1, vec![value])),
                         },
-                        None => Err(FormulaError::Value),
                     }
                 });
 

@@ -26,6 +26,7 @@ use super::super::value::number_from_value;
 use super::super::{calc_reason::CalcReason, EvalAt, EvalPass};
 use crate::calc::{Ast, Func, LambdaDefinition};
 use crate::convert::u32_from_usize;
+use crate::eval::CallId;
 use crate::families::Module;
 use crate::memory::MemoryOwnerStats;
 use crate::store::names::{InPlace, NameScope};
@@ -115,6 +116,7 @@ pub(crate) enum Slot {
     Closure {
         definition: Rc<LambdaDefinition>,
         link: u32,
+        let_base: usize,
     },
     /// An argument left out (`ISOMITTED` is TRUE); it reads as a blank.
     Missing,
@@ -143,8 +145,11 @@ impl Slot {
 
 #[derive(Clone, Copy)]
 struct CallRecord {
+    id: CallId,
     base: u32,
     link: u32,
+    /// Where the caller's LET slots start, to return to.
+    caller_let_base: usize,
 }
 
 /// The parameter values of the calls in progress in one pass, and the call
@@ -153,6 +158,7 @@ struct CallRecord {
 pub(crate) struct CallFrame {
     calls: Vec<CallRecord>,
     slots: Vec<Slot>,
+    last_id: CallId,
     /// Helper and call evaluations in progress.
     nesting: usize,
     /// Calls made since the outermost of them began.
@@ -188,16 +194,47 @@ impl CallFrame {
     }
 
     /// Starts a call record over `slots`, which it takes and leaves empty.
-    fn push(&mut self, link: u32, slots: &mut Vec<Slot>) {
+    fn push(&mut self, link: u32, caller_let_base: usize, slots: &mut Vec<Slot>) {
         let base = self.slots.len() as u32;
-        self.calls.push(CallRecord { base, link });
+        self.last_id = self.last_id.next();
+        self.calls.push(CallRecord {
+            id: self.last_id,
+            base,
+            link,
+            caller_let_base,
+        });
         self.slots.append(slots);
     }
 
-    fn pop(&mut self) {
-        if let Some(call) = self.calls.pop() {
-            self.slots.truncate(call.base as usize);
+    /// Ends the last call and returns where its caller's LET slots start.
+    fn pop(&mut self) -> usize {
+        let Some(call) = self.calls.pop() else {
+            return 0;
+        };
+        self.slots.truncate(call.base as usize);
+        call.caller_let_base
+    }
+
+    /// The call `lambdas` LAMBDAs out from the last one, or no call.
+    pub(crate) fn enclosing_call(&self, lambdas: u16) -> CallId {
+        let mut call = self.top();
+        for _ in 0..lambdas {
+            call = self.record(call).map_or(NO_CALL, |record| record.link);
         }
+        self.record(call)
+            .map(|record| record.id)
+            .unwrap_or_default()
+    }
+
+    fn record(&self, call: u32) -> Option<&CallRecord> {
+        self.calls.get(call as usize)
+    }
+
+    /// Ids grow from each call to the calls inside it.
+    pub(crate) fn is_running(&self, call: CallId) -> bool {
+        self.calls
+            .binary_search_by_key(&call, |record| record.id)
+            .is_ok()
     }
 
     /// Enters a helper or call evaluation reached at evaluation level
@@ -318,7 +355,9 @@ impl<'a> Shapes<'a> {
         Some(match frame.slot_from(from, depth, index)? {
             Slot::Value(..) | Slot::Missing => Kind::Scalar,
             Slot::OneCell(..) | Slot::Array { .. } => Kind::Array,
-            Slot::Closure { definition, link } => Kind::Closure(
+            Slot::Closure {
+                definition, link, ..
+            } => Kind::Closure(
                 definition,
                 Shapes {
                     frame: Some(frame),
@@ -594,6 +633,8 @@ fn body_produces_array<'a>(
 struct Callee {
     definition: Rc<LambdaDefinition>,
     link: u32,
+    /// Where the slots of the LET that wrote the LAMBDA start.
+    let_base: usize,
 }
 
 struct HelperSource {
@@ -752,20 +793,25 @@ impl<'a, 'p> Context<'a, 'p> {
     /// The LAMBDA `function` names: one written in place, one a name or a
     /// LET binding holds, or one a parameter holds.
     fn callee(&self, function: &Ast) -> Result<Callee, FormulaError> {
-        let (shared, link) = if let Ast::Parameter { depth, index, .. } = function {
-            let Some(Slot::Closure { definition, link }) = self.slot(*depth, *index) else {
+        if let Ast::Parameter { depth, index, .. } = function {
+            let Some(Slot::Closure {
+                definition,
+                link,
+                let_base,
+            }) = self.slot(*depth, *index)
+            else {
                 return Err(FormulaError::Value);
             };
-            (Rc::clone(definition), *link)
-        } else {
-            (
-                self.lambda(function).ok_or(FormulaError::Value)?,
-                self.top(),
-            )
-        };
+            return Ok(Callee {
+                definition: Rc::clone(definition),
+                link: *link,
+                let_base: *let_base,
+            });
+        }
         Ok(Callee {
-            definition: shared,
-            link,
+            definition: self.lambda(function).ok_or(FormulaError::Value)?,
+            link: self.top(),
+            let_base: self.pass.results.let_base(),
         })
     }
 
@@ -788,6 +834,7 @@ impl<'a, 'p> Context<'a, 'p> {
             return Ok(Slot::Closure {
                 definition: shared,
                 link: self.top(),
+                let_base: self.pass.results.let_base(),
             });
         }
         let is_array = ast_produces_array(argument, self.shapes());
@@ -835,12 +882,28 @@ impl<'a, 'p> Context<'a, 'p> {
             slots.clear();
             return Err(error);
         }
-        frame.push(callee.link, slots);
+        self.push_call(callee.link, slots);
+        self.move_let_base(callee.let_base);
         Ok(())
     }
 
     fn leave_call(&mut self) {
-        self.pass.results.call_frame_mut().pop();
+        let caller_let_base = self.pass.results.call_frame_mut().pop();
+        self.move_let_base(caller_let_base);
+    }
+
+    fn push_call(&mut self, link: u32, slots: &mut Vec<Slot>) {
+        let let_base = self.pass.results.let_base();
+        self.pass
+            .results
+            .call_frame_mut()
+            .push(link, let_base, slots);
+    }
+
+    fn move_let_base(&mut self, base: usize) {
+        if let Some(frame) = self.pass.results.existing_let_frame_mut() {
+            frame.move_expanded_base(base);
+        }
     }
 
     /// Starts `LAMBDA(…)(…)`, a named LAMBDA's call or a call of a
@@ -1284,11 +1347,7 @@ pub(in crate::eval) fn evaluate_with_slots(
     expression: &Ast,
     mut slots: Vec<Slot>,
 ) -> Result<Value, FormulaError> {
-    context
-        .pass
-        .results
-        .call_frame_mut()
-        .push(NO_CALL, &mut slots);
+    context.push_call(NO_CALL, &mut slots);
     let result = context.aggregation_value(expression);
     context.pass.results.call_frame_mut().pop();
     result
@@ -1297,7 +1356,8 @@ pub(in crate::eval) fn evaluate_with_slots(
 /// Binds `slots` as the parameters of a call made outside every LAMBDA, for
 /// the measures of a pivot cell; [`unbind_slots`] ends it.
 pub(crate) fn bind_slots(results: &mut FormulaResults, mut slots: Vec<Slot>) {
-    results.call_frame_mut().push(NO_CALL, &mut slots);
+    let let_base = results.let_base();
+    results.call_frame_mut().push(NO_CALL, let_base, &mut slots);
 }
 
 pub(crate) fn unbind_slots(results: &mut FormulaResults) {
@@ -1433,6 +1493,22 @@ mod tests {
             ("=LET(x,7,f,LAMBDA(y,x+y),f(2))", 9.0),
             ("=LET(f,LAMBDA(x,x+1),MAP(A1:C2,f))", 2.0),
             ("=LAMBDA(x,LET(x,5,x))(2)", 5.0),
+            (
+                "=LET(k,1,SUM(MAP({1,2,3},LAMBDA(n,LET(s,n*2,s+s)))))",
+                24.0,
+            ),
+            (
+                "=LET(k,1,f,LAMBDA(self,n,LET(a,n*2,IF(n=0,0,self(self,n-1)+a))),f(f,3))",
+                12.0,
+            ),
+            (
+                "=LET(a,1,b,a+a,c,b+b,d,c+c,e,d+d,f,e+e,g,f+f,h,g+g,i,h+h,j,i+i,k,j+j,l,k+k,m,l+l,n,m+m,o,n+n,p,o+o,p)",
+                32768.0,
+            ),
+            (
+                "=SUM(LET(a,{1,2},b,a+a,c,b+b,d,c+c,e,d+d,f,e+e,g,f+f,h,g+g,i,h+h,j,i+i,k,j+j,l,k+k,m,l+l,n,m+m,o,n+n,p,o+o,p))",
+                98304.0,
+            ),
             ("=LAMBDA(x,LAMBDA(x,x+1)(4)+x)(2)", 7.0),
             ("=LAMBDA(x,IF(ISOMITTED(x),1,2))(A10)", 2.0),
             ("=LAMBDA(x,SUM(x))(A1:C2)", 21.0),

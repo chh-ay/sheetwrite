@@ -18,7 +18,8 @@ use crate::input::Input;
 use crate::number::{parse_flag, parse_index, parse_number};
 use crate::problem::{Problem, ProblemKind, Problems};
 use crate::shared_strings::SharedStrings;
-use crate::spreadsheet::{check_root, read_text, Rich};
+use crate::skipped::{Skipped, SkippedList};
+use crate::spreadsheet::{check_root, parse_error, read_text, Rich};
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::StartTag;
 
@@ -68,6 +69,7 @@ pub struct SheetReader<'a, I> {
     formula: String,
     kept_formula: String,
     problems: Problems,
+    skipped: SkippedList,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -84,6 +86,8 @@ struct CellTag {
     style: u32,
     kind: CellType,
     is_marked: bool,
+    /// Its value is not in the cell but in a part of its own (`vm`).
+    has_rich_value: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -121,11 +125,12 @@ impl<'a, I: Input> SheetReader<'a, I> {
             formula: String::new(),
             kept_formula: String::new(),
             problems: Problems::default(),
+            skipped: SkippedList::default(),
         })
     }
 
     /// The next cells of the sheet, or `None` once the whole part was read. No two blocks overlap.
-    /// They come from left to right, one band of rows after another.
+    /// Of two in the same columns, the upper one comes first.
     pub fn next_block(&mut self, formulas: &mut impl FormulaText) -> Result<Option<PlacedBlock>> {
         loop {
             if let Some(block) = self.tiles.take_finished() {
@@ -145,6 +150,12 @@ impl<'a, I: Input> SheetReader<'a, I> {
         self.problems.as_slice()
     }
 
+    /// What the sheet holds and nothing reads. It is complete once [`Self::next_block`] gave
+    /// `None`, because most of it comes after the cells.
+    pub fn skipped(&self) -> &[Skipped] {
+        self.skipped.as_slice()
+    }
+
     fn find_cells(&mut self) -> Result<()> {
         loop {
             match self.xml.next_token()? {
@@ -152,7 +163,10 @@ impl<'a, I: Input> SheetReader<'a, I> {
                     self.phase = Phase::InCells;
                     return Ok(());
                 }
-                Token::Start(_) => self.xml.skip_element()?,
+                Token::Start(tag) => {
+                    let rest = self.skipped.add_sheet_element(tag);
+                    self.skipped.skip(rest, &mut self.xml)?;
+                }
                 Token::Finish => {
                     self.phase = Phase::Finished;
                     return Ok(());
@@ -165,10 +179,14 @@ impl<'a, I: Input> SheetReader<'a, I> {
     fn read_next_row(&mut self, formulas: &mut impl FormulaText) -> Result<()> {
         match self.xml.next_token()? {
             Token::Start(tag) if tag.local_name() == b"row" => {
+                self.skipped.add_row(tag);
                 let row = parse_row(tag, self.next_row).map_err(|fault| self.xml.locate(fault))?;
                 self.read_row(row, formulas)
             }
-            Token::Start(_) => self.xml.skip_element(),
+            Token::Start(tag) => {
+                self.skipped.add_unknown_element("sheet", tag.local_name());
+                self.xml.skip_element()
+            }
             Token::End | Token::Finish => self.finish(),
             Token::Text(_) => Ok(()),
         }
@@ -176,16 +194,24 @@ impl<'a, I: Input> SheetReader<'a, I> {
 
     /// Reads what follows the cells, because the part's checksum comes at its end.
     fn finish(&mut self) -> Result<()> {
-        while !matches!(self.xml.next_token()?, Token::Finish) {}
+        loop {
+            match self.xml.next_token()? {
+                Token::Start(tag) => {
+                    let rest = self.skipped.add_sheet_element(tag);
+                    self.skipped.skip(rest, &mut self.xml)?;
+                }
+                Token::Finish => break,
+                Token::End | Token::Text(_) => {}
+            }
+        }
 
-        self.tiles.finish_band();
+        self.tiles.finish();
         self.phase = Phase::Finished;
         Ok(())
     }
 
     fn read_row(&mut self, row: Row, formulas: &mut impl FormulaText) -> Result<()> {
         self.next_row = row.index() + 1;
-        self.tiles.start_row(row);
 
         let mut next_column = 0;
         loop {
@@ -196,7 +222,10 @@ impl<'a, I: Input> SheetReader<'a, I> {
                     next_column = cell.at.col.index() + 1;
                     self.read_cell(cell, formulas)?;
                 }
-                Token::Start(_) => self.xml.skip_element()?,
+                Token::Start(tag) => {
+                    self.skipped.add_unknown_element("row", tag.local_name());
+                    self.xml.skip_element()?;
+                }
                 Token::End | Token::Finish => return Ok(()),
                 Token::Text(_) => {}
             }
@@ -221,7 +250,10 @@ impl<'a, I: Input> SheetReader<'a, I> {
                         let rich = Rich::read(&mut self.xml, &mut self.value)?;
                         self.report_rich(rich, cell.at);
                     }
-                    _ => self.xml.skip_element()?,
+                    name => {
+                        self.skipped.add_unknown_element("cell", name);
+                        self.xml.skip_element()?;
+                    }
                 },
                 Token::End | Token::Finish => break,
                 Token::Text(_) => {}
@@ -251,8 +283,11 @@ impl<'a, I: Input> SheetReader<'a, I> {
             return Err(self.xml.locate(SheetFault::Style));
         }
 
-        let formula = tag.and_then(|parsed| parsed.kind);
-        if tag.is_some() && formula.is_none() {
+        // Excel writes an empty `<f/>` into the cells that a formula with changing results fills.
+        let formula = tag
+            .and_then(|parsed| parsed.kind)
+            .filter(|kind| *kind != FormulaKind::Normal || !self.formula.is_empty());
+        if tag.is_some_and(|parsed| parsed.kind.is_none()) {
             self.problems.report(ProblemKind::DataTable, Some(cell.at));
         }
 
@@ -260,6 +295,10 @@ impl<'a, I: Input> SheetReader<'a, I> {
         let is_filled = formula.is_none() && self.filled.contains(cell.at);
         if is_filled {
             return self.tiles.set(cell.at, cell.style, Value::Blank, None);
+        }
+
+        if tag.is_none() && cell.has_rich_value {
+            self.skipped.add_rich_value();
         }
 
         if matches!(cell.kind, CellType::Text | CellType::Error | CellType::Date) {
@@ -346,6 +385,7 @@ impl CellTag {
         let mut cell_type = CellType::Number;
         let mut style = 0;
         let mut is_marked = false;
+        let mut has_rich_value = false;
 
         for attribute in tag.attributes() {
             let value = attribute.value.bytes();
@@ -354,6 +394,7 @@ impl CellTag {
                 b"s" => style = parse_index(value).ok_or(SheetFault::Style)?,
                 b"t" => cell_type = CellType::parse(value),
                 b"cm" => is_marked = parse_index(value).is_some_and(|index| index > 0),
+                b"vm" => has_rich_value = parse_index(value).is_some_and(|index| index > 0),
                 _ => {}
             }
         }
@@ -372,6 +413,7 @@ impl CellTag {
             style,
             kind: cell_type,
             is_marked,
+            has_rich_value,
         })
     }
 }
@@ -442,13 +484,6 @@ fn read_value(xml: &mut XmlReader<impl Input>, target: &mut String) -> Result<()
             Token::End | Token::Finish => return Ok(()),
         }
     }
-}
-
-fn parse_error(text: &str) -> Option<CellError> {
-    (0..)
-        .map_while(CellError::from_stored)
-        .filter(|error| *error != CellError::Busy)
-        .find(|error| error.shown_text() == text)
 }
 
 const fn size_of(area: Area) -> Option<BlockSize> {

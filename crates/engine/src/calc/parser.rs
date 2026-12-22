@@ -1,6 +1,7 @@
 //! Formula text to `Ast`.
 
 use super::*;
+pub(crate) use sheetwrite_base::sheet_name_key;
 
 /// A parsed formula and the resolution steps it needs, or the parse error.
 pub(crate) type ParseResult = Result<(Ast, ParseFeatures), String>;
@@ -1008,22 +1009,6 @@ fn end_array_row(columns: &mut usize, row_len: usize) -> Result<(), String> {
         return Err("All rows of an array constant must have the same length.".into());
     }
     Ok(())
-}
-
-/// The lookup key of a sheet name: the name without case. For a sheet of
-/// another workbook, the folder before `[` is left out, so
-/// `C:\Reports\[Budget.xlsx]Annual` finds the link `[Budget.xlsx]Annual`.
-pub(crate) fn sheet_name_key(name: &str) -> String {
-    let book_and_sheet = name.rfind('[').map_or(name, |start| &name[start..]);
-    // ASCII names, the common case, fold byte by byte; `char::to_lowercase`
-    // gives the same text for them.
-    if book_and_sheet.is_ascii() {
-        return book_and_sheet.to_ascii_lowercase();
-    }
-    book_and_sheet
-        .chars()
-        .flat_map(char::to_lowercase)
-        .collect()
 }
 
 /// The lookup key of a defined name of another workbook, from the text a
