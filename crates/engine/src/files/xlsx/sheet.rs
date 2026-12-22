@@ -1,6 +1,7 @@
+use rustc_hash::FxHashSet;
 use sheetwrite_base::Area;
 use sheetwrite_document::{BlockCell, BlockFormula};
-use sheetwrite_xlsx::{Input, PlacedBlock, RowSettings, SheetReader, Table};
+use sheetwrite_xlsx::{Input, PlacedBlock, Problem, RowSettings, SheetReader, Table};
 
 use super::date_shift::DateShift;
 use super::formulas::{FormulaReader, SheetFormulas};
@@ -25,6 +26,9 @@ pub(super) struct LoadedSheet {
     hidden: HiddenRows,
     rows: Vec<RowSettings>,
     markup: Vec<u8>,
+    problems: Vec<Problem>,
+    /// Each column with each cell format that its cells have.
+    column_formats: FxHashSet<(u32, u32)>,
 }
 
 impl std::fmt::Debug for LoadedSheet {
@@ -47,6 +51,8 @@ impl LoadedSheet {
             hidden: HiddenRows::default(),
             rows: Vec::new(),
             markup: Vec::new(),
+            problems: Vec::new(),
+            column_formats: FxHashSet::default(),
         }
     }
 
@@ -76,7 +82,16 @@ impl LoadedSheet {
         self.hidden.filtered_areas.extend(reader.filtered_area());
         self.rows = reader.rows().to_vec();
         self.markup = reader.take_markup();
+        self.problems = reader.problems().to_vec();
         Ok(())
+    }
+
+    pub(super) fn problems(&self) -> &[Problem] {
+        &self.problems
+    }
+
+    pub(super) fn column_formats(&self) -> impl Iterator<Item = (u32, u32)> + '_ {
+        self.column_formats.iter().copied()
     }
 
     pub(super) fn rows(&self) -> &[RowSettings] {
@@ -153,7 +168,14 @@ impl LoadedSheet {
         let formats = placed.block.styles().into_iter();
         let format_columns = formats.flat_map(|styles| styles.columns());
         for ((column, column_formats), column_index) in columns.zip(format_columns).zip(first.1..) {
+            let mut last_format = None;
             for ((cell, style), row) in column.zip(column_formats).zip(first.0..) {
+                let is_cell =
+                    *style != 0 || !matches!(cell, BlockCell::Blank | BlockCell::NotLoaded);
+                if is_cell && last_format != Some(*style) {
+                    last_format = Some(*style);
+                    self.column_formats.insert((column_index, *style));
+                }
                 let shifted = shift(cell, *style, dates);
                 let (kind, payload) = self.value(shifted, (row, column_index), *style, dates);
                 cells.push(StyledCell {
