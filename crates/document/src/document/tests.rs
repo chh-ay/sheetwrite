@@ -113,7 +113,7 @@ fn all(document: &Document) -> Vec<(ObjectScope, DocumentObject)> {
         ObjectType::Merge,
         ObjectType::ProtectedRange,
     ];
-    let scopes = [on_sheet("s1"), on_sheet("s2"), ObjectScope::Workbook];
+    let scopes = [on_sheet("s1"), on_sheet("s2")];
 
     let in_scope = |scope: &ObjectScope| {
         let objects = types.map(|object_type| listed(document, scope, object_type));
@@ -277,19 +277,15 @@ fn merges_put_together_are_refused_exactly_when_two_of_them_overlap() {
 }
 
 #[test]
-fn an_object_of_the_workbook_stays_when_cells_move() {
-    let object = note("n1", cell(1, 1));
-    let mut document = with(vec![put_on(&ObjectScope::Workbook, object.clone())]);
+fn an_object_goes_only_where_its_type_can_be() {
+    let put = put_on(&ObjectScope::Workbook, note("n1", cell(1, 1)));
+    assert_eq!(ObjectChanges::new(vec![put]), None);
 
-    let shift = Shift::Lines(LineShift::Remove(Lines::new(Axis::Row, 0, 5).unwrap()));
-    let sheet_id = SheetId::new("s1").unwrap();
-    let moved = document
-        .move_cells(&MovedCells::on_sheet(&sheet_id, shift))
-        .unwrap();
-    assert!(moved.previous.is_empty());
-
-    let notes = listed(&document, &ObjectScope::Workbook, ObjectType::Note);
-    assert_eq!(notes, [object]);
+    let removed = key(&ObjectScope::Workbook, ObjectType::Merge, "m1");
+    assert_eq!(
+        ObjectChanges::new(vec![ObjectChange::Remove(removed)]),
+        None
+    );
 }
 
 #[test]

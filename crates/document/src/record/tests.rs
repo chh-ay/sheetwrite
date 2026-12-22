@@ -136,3 +136,15 @@ fn a_value_no_item_can_have_is_refused() {
         );
     }
 }
+
+#[test]
+fn a_whole_number_may_be_written_in_any_way_json_allows() {
+    for json in ["2", "2.0", "2e0", "0.2e1"] {
+        assert_eq!(from_json::<u32>(json), Ok(2), "{json}");
+        assert_eq!(from_json::<u8>(json), Ok(2), "{json}");
+    }
+
+    for json in ["2.5", "-1", "4294967296", "1e999"] {
+        assert_eq!(from_json::<u32>(json).err(), invalid(""), "{json}");
+    }
+}

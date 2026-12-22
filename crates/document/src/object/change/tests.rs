@@ -10,8 +10,7 @@ fn error(changes: &str) -> Option<RecordError> {
 
 #[test]
 fn changes_are_written_as_they_were_read() {
-    let without_sheet = r#"{"type":"note","remove":"n1"}"#;
-    let changes = format!("[{without_sheet},{PUT},{REMOVE}]");
+    let changes = format!("[{PUT},{REMOVE}]");
     let read: ObjectChanges = from_json(&changes).unwrap();
     assert_eq!(to_json(&read), changes);
     assert_eq!(to_json(&ObjectChanges::default()), "[]");
@@ -22,6 +21,12 @@ fn a_change_does_one_thing_to_one_object() {
     assert_eq!(
         error(&format!("[{PUT},{PUT}]")),
         Some(RecordError::InvalidField(String::new()))
+    );
+
+    let without_sheet = r#"[{"type":"note","remove":"n1"}]"#;
+    assert_eq!(
+        error(without_sheet),
+        Some(RecordError::InvalidField("[0]".to_owned()))
     );
 
     let both = PUT.replace("\"put\"", "\"remove\":\"n1\",\"put\"");

@@ -9,10 +9,11 @@ use crate::note::Note;
 use crate::protected_range::ProtectedRange;
 use crate::record::{choice, Fields, ObjectWriter};
 
-/// Each type is a `record!` with a field `id: ObjectId`, and implements
-/// `FollowsCells`.
+/// Each type is a `record!` with a field `id: ObjectId`, implements
+/// `FollowsCells` and says where its objects can be: `on Sheet`, `on Workbook`
+/// or `on Sheet | Workbook`.
 macro_rules! document_objects {
-    ($($variant:ident = $name:literal),* $(,)?) => {
+    ($($variant:ident = $name:literal on $($scope:ident)|+),* $(,)?) => {
         choice! {
             #[derive(PartialOrd, Ord)]
             ObjectType {
@@ -23,6 +24,16 @@ macro_rules! document_objects {
         #[derive(Clone, Debug, PartialEq, Eq)]
         pub enum DocumentObject {
             $($variant($variant)),*
+        }
+
+        impl ObjectType {
+            pub(crate) const fn can_be_on(self, scope: &ObjectScope) -> bool {
+                match self {
+                    $(Self::$variant => {
+                        matches!(scope, $(ObjectScope::$scope { .. })|+)
+                    }),*
+                }
+            }
         }
 
         impl DocumentObject {
@@ -89,8 +100,8 @@ macro_rules! document_objects {
 }
 
 document_objects! {
-    Note = "note",
-    Link = "link",
-    Merge = "merge",
-    ProtectedRange = "protectedRange",
+    Note = "note" on Sheet,
+    Link = "link" on Sheet,
+    Merge = "merge" on Sheet,
+    ProtectedRange = "protectedRange" on Sheet,
 }

@@ -41,7 +41,8 @@ impl ObjectChanges {
     /// As many cells as a column has: no set of changes needs more.
     pub const COUNT_MAX: usize = 1_048_576;
 
-    /// `None` when the list changes one object twice.
+    /// `None` when the list changes one object twice, or one that its type
+    /// can't have there, such as a note without a sheet.
     #[must_use]
     pub fn new(list: Vec<ObjectChange>) -> Option<Self> {
         let count = list.len();
@@ -55,7 +56,11 @@ impl ObjectChanges {
             })
             .collect();
 
-        (changes.len() == count).then_some(Self(changes))
+        let are_all_possible = changes
+            .keys()
+            .all(|key| key.object_type.can_be_on(&key.scope));
+
+        (changes.len() == count && are_all_possible).then_some(Self(changes))
     }
 
     #[must_use]
@@ -86,9 +91,12 @@ impl ObjectChanges {
 impl Record for ObjectChange {
     fn read(input: &mut Input<'_, '_>) -> Self {
         let fields = Fields::open(input, &["type", "sheetId", "put", "remove"]);
-        let object_type = fields.field("type");
+        let object_type: ObjectType = fields.field("type");
         let sheet_id: Option<SheetId> = fields.field("sheetId");
         let scope = sheet_id.map_or(ObjectScope::Workbook, ObjectScope::Sheet);
+        if !object_type.can_be_on(&scope) {
+            input.refuse();
+        }
 
         // With both, the change is refused below.
         let removed_id: Option<ObjectId> = fields.field("remove");

@@ -383,8 +383,8 @@ impl Record for bool {
 
 impl Record for u32 {
     fn read(input: &mut Input<'_, '_>) -> Self {
-        let read = input.json.u32();
-        input.or_refuse(read)
+        let number = input.whole_number();
+        input.checked(number, || 0)
     }
 
     fn write(&self, out: &mut String) {
