@@ -25,9 +25,9 @@ pub use threshold::RangeEnd;
 pub use threshold::Threshold;
 
 use crate::areas::Areas;
-use crate::formula::{Formula, FormulaReferences};
-use crate::ids::{ObjectId, ObjectScope};
-use crate::moved_cells::{FollowsCells, HoldsFormulas, MoveRefusal, MovedCells, Pieces};
+use crate::formula::FormulaChange;
+use crate::ids::ObjectId;
+use crate::moved_cells::FollowsCells;
 use crate::record::{record, whole_number};
 use crate::style::Style;
 
@@ -48,48 +48,25 @@ record! {
         condition: FormatCondition = "condition",
         /// Empty for colour scales, data bars and icon sets, which draw
         /// themselves.
-        style: Style = "style",
+        style: Box<Style> = "style",
         /// Formats with a higher number don't apply where this one does.
         stops_others: bool = "stop",
     }
 }
 
 impl FollowsCells for ConditionalFormat {
-    fn pieces_after_move(
-        &self,
-        scope: &ObjectScope,
-        moved: &MovedCells<'_>,
-        formulas: &dyn FormulaReferences,
-    ) -> Result<Option<Pieces<Self>>, MoveRefusal> {
-        moved.follow_formulas(scope, self, formulas)
-    }
-
-    fn with_formulas(&self, change: &mut dyn FnMut(&Formula) -> Formula) -> Option<Self> {
-        Some(self.with(Some(self.areas.clone()), change))
-    }
-
     fn rule_areas(&self) -> Option<&Areas> {
         Some(&self.areas)
     }
 
-    fn rule_written_for(&self, areas: Areas, formulas: &dyn FormulaReferences) -> Option<Self> {
-        self.written_for(areas, formulas)
-    }
-}
-
-impl HoldsFormulas for ConditionalFormat {
-    fn areas(&self) -> Option<&Areas> {
-        Some(&self.areas)
-    }
-
-    fn with(&self, areas: Option<Areas>, change: &mut dyn FnMut(&Formula) -> Formula) -> Self {
-        Self {
+    fn with_formulas(&self, areas: Option<Areas>, change: &mut FormulaChange<'_>) -> Option<Self> {
+        Some(Self {
             id: self.id.clone(),
             areas: areas.unwrap_or_else(|| self.areas.clone()),
             priority: self.priority,
             condition: self.condition.with_formulas(change),
             style: self.style.clone(),
             stops_others: self.stops_others,
-        }
+        })
     }
 }

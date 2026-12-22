@@ -1,6 +1,6 @@
 //! What an edit needs to know of the tables on a sheet before it is made.
 
-use sheetwrite_base::{Area, Axis, CellPos, Lines};
+use sheetwrite_base::{Area, Axis, CellPos, Col, Lines};
 
 use super::Document;
 use crate::column_id::ColumnId;
@@ -116,9 +116,12 @@ impl Document {
     fn tables(&self, scope: &ObjectScope) -> impl Iterator<Item = &Table> {
         let objects = self.objects.iter(scope, ObjectType::Table);
 
-        objects.filter_map(|object| match object {
-            DocumentObject::Table(table) => Some(table),
-            _ => None,
+        objects.filter_map(|object| {
+            let DocumentObject::Table(table) = object else {
+                return None;
+            };
+
+            Some(table)
         })
     }
 }
@@ -133,20 +136,19 @@ fn renamed_columns(before: &Table, after: &Table) -> Vec<RenamedColumn> {
         .as_slice()
         .iter()
         .zip(after.columns.as_slice());
-    let headers = (before.area.first().col.index()..).map(|column| {
-        let lines = Lines::between(Axis::Column, column, column);
-        lines.map_or(before.area.first(), |only| {
-            before.area.with_lines(only).first()
-        })
-    });
+    let first = before.area.first();
+    let headers = (first.col.index()..).map_while(Col::new);
 
     columns
         .zip(headers)
         .filter(|((old, new), _)| old.name != new.name)
-        .map(|((old, new), header)| RenamedColumn {
+        .map(|((old, new), column)| RenamedColumn {
             table_id: before.id.clone(),
             column_id: old.id.clone(),
-            header,
+            header: CellPos {
+                col: column,
+                ..first
+            },
             before: old.name.clone(),
             after: new.name.clone(),
         })

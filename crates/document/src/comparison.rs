@@ -1,7 +1,7 @@
 use sheetwrite_base::JsonKind;
 
 use crate::finite_number::FiniteNumber;
-use crate::formula::Formula;
+use crate::formula::{Formula, FormulaChange};
 use crate::record::{one_of, record, Input, Record};
 
 /// What a rule compares a value with. A text is a formula too: `="North"`.
@@ -12,7 +12,7 @@ pub enum Operand {
 }
 
 impl Operand {
-    pub(crate) fn with_formula(&self, change: &mut dyn FnMut(&Formula) -> Formula) -> Self {
+    pub(crate) fn with_formula(&self, change: &mut FormulaChange<'_>) -> Self {
         match self {
             Self::Number(number) => Self::Number(*number),
             Self::Formula(formula) => Self::Formula(change(formula)),
@@ -46,7 +46,7 @@ record! {
 }
 
 impl Bounds {
-    fn with_formulas(&self, change: &mut dyn FnMut(&Formula) -> Formula) -> Self {
+    fn with_formulas(&self, change: &mut FormulaChange<'_>) -> Self {
         Self {
             least: self.least.with_formula(change),
             most: self.most.with_formula(change),
@@ -68,7 +68,7 @@ one_of! {
 }
 
 impl Comparison {
-    pub(crate) fn with_formulas(&self, change: &mut dyn FnMut(&Formula) -> Formula) -> Self {
+    pub(crate) fn with_formulas(&self, change: &mut FormulaChange<'_>) -> Self {
         match self {
             Self::Equal(value) => Self::Equal(value.with_formula(change)),
             Self::NotEqual(value) => Self::NotEqual(value.with_formula(change)),

@@ -20,6 +20,9 @@ checked_text! {
     }
 }
 
+/// What becomes of each formula of an object.
+pub(crate) type FormulaChange<'c> = dyn FnMut(&Formula) -> Formula + 'c;
+
 /// Reads and writes the references in formulas, which takes the formula language
 /// and the names of the sheets.
 pub trait FormulaReferences {
@@ -76,6 +79,14 @@ pub(crate) enum EndFromCell {
 }
 
 impl EndFromCell {
+    /// `None` when it is the same line from every cell.
+    pub(crate) const fn distance(self) -> Option<u32> {
+        match self {
+            Self::At(_) => None,
+            Self::Ahead(distance) => Some(distance),
+        }
+    }
+
     const fn new(end: ReferenceEnd, cell_line: u32, axis: Axis) -> Self {
         if end.is_relative {
             Self::Ahead((end.line + axis.length() - cell_line) % axis.length())
@@ -189,19 +200,14 @@ impl dyn FormulaReferences + '_ {
     }
 
     /// The text that a formula of `from` has in `to`, when it is to say the same
-    /// there; `None` when it gets too long.
-    pub(crate) fn formula_in(
-        &self,
-        formula: &Formula,
-        from: CellPos,
-        to: CellPos,
-    ) -> Option<Formula> {
+    /// there.
+    pub(crate) fn formula_in(&self, formula: &Formula, from: CellPos, to: CellPos) -> String {
         if from == to {
-            return Some(formula.clone());
+            return formula.as_str().to_owned();
         }
 
-        Formula::new(&self.with_references(formula.as_str(), &mut |reference| {
+        self.with_references(formula.as_str(), &mut |reference| {
             Some(reference.from_cell(from).seen_from(to))
-        }))
+        })
     }
 }

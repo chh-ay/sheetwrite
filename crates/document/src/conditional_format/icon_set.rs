@@ -1,7 +1,7 @@
 use sheetwrite_base::number_conversion::usize_from_u32;
 
 use super::threshold::Threshold;
-use crate::formula::Formula;
+use crate::formula::FormulaChange;
 use crate::record::{choice, record, write_list, Fields, Input, ObjectWriter, Record};
 
 const BAND_COUNT_MAX: usize = 5;
@@ -61,8 +61,12 @@ impl Record for Icon {
 
         let icon = match (is_empty, set, position) {
             (true, None, None) => Some(Self::Empty),
-            (false, Some(set), Some(position)) if usize::from(position) < set.icon_count() => {
-                Some(Self::OfSet { set, position })
+            (false, Some(name), Some(place)) => {
+                let is_in_set = usize::from(place) < name.icon_count();
+                is_in_set.then_some(Self::OfSet {
+                    set: name,
+                    position: place,
+                })
             }
             _ => None,
         };
@@ -129,7 +133,7 @@ impl IconSet {
         &self.bands
     }
 
-    pub(super) fn with_formulas(&self, change: &mut dyn FnMut(&Formula) -> Formula) -> Self {
+    pub(super) fn with_formulas(&self, change: &mut FormulaChange<'_>) -> Self {
         let bands = self.bands.iter().map(|band| IconBand {
             threshold: band.threshold.with_formula(change),
             ..band.clone()

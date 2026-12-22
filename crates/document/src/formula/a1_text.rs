@@ -65,10 +65,10 @@ fn read(word: &str) -> Option<FormulaReference> {
 }
 
 fn read_cell(text: &str) -> Option<(ReferenceEnd, ReferenceEnd)> {
-    let (column_is_relative, rest) = without_dollar(text);
-    let letter_count = rest.bytes().take_while(u8::is_ascii_uppercase).count();
-    let (letters, rest) = rest.split_at(letter_count);
-    let (row_is_relative, digits) = without_dollar(rest);
+    let (column_is_relative, cell) = without_dollar(text);
+    let letter_count = cell.bytes().take_while(u8::is_ascii_uppercase).count();
+    let (letters, row_text) = cell.split_at(letter_count);
+    let (row_is_relative, digits) = without_dollar(row_text);
     let row: u32 = digits.parse().ok()?;
     let column = letters
         .bytes()

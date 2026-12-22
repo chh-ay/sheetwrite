@@ -367,9 +367,11 @@ const RECORDED: &[Recorded] = &[
     ),
 ];
 
+type NewHeader = (&'static str, &'static str, &'static str);
+
 /// The header to the left of a new column, the new one, and the one that Excel
 /// takes instead when that is in use.
-const NEW_HEADERS: &[(&str, &str, &str)] = &[
+const NEW_HEADERS: &[NewHeader] = &[
     ("Q4", "Q1", "Q42"),
     ("Qtr 2", "Qtr 3", "Qtr 22"),
     ("Jan", "Feb", "Jan2"),
@@ -578,6 +580,24 @@ fn a_typed_header_renames_its_column_and_the_undo_takes_it_back() {
         document.change(undo).unwrap();
         assert_eq!(objects(&document), before, "{name}");
     }
+}
+
+#[test]
+fn of_two_texts_for_one_header_the_later_one_counts() {
+    let document = with(vec![table("T", "s1 B3:D7 H1,H2,H3")]);
+    let typed = [
+        (cell("C3"), "Net"),
+        (cell("D3"), "Gross"),
+        (cell("C3"), "Net"),
+    ];
+
+    let headers = document.type_headers(&sheet("s1"), &typed);
+    let after: Vec<_> = headers
+        .renamed
+        .iter()
+        .map(|column| column.after.as_str())
+        .collect();
+    assert_eq!(after, ["Net", "Gross"]);
 }
 
 /// Recorded in Excel: it keeps the first data row and empties it.

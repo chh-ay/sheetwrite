@@ -498,8 +498,8 @@ fn add_cells(
     let formulas: &dyn FormulaReferences = &A1Text;
     // Written once more, so that `$B3:$B3` and `$B3` are the same.
     let elsewhere = cell("Z99");
-    let formula = Formula::new(formula).unwrap();
-    let formula = formulas.formula_in(&formula, from, elsewhere).unwrap();
+    let typed = Formula::new(formula).unwrap();
+    let written = Formula::new(&formulas.formula_in(&typed, from, elsewhere)).unwrap();
 
     for row in 0..30 {
         for column in 0..12 {
@@ -509,8 +509,8 @@ fn add_cells(
             };
 
             if at.as_slice().iter().any(|covered| covered.contains(place)) {
-                let seen = formulas.formula_in(&formula, elsewhere, place).unwrap();
-                let text = seen.as_str().replace(&format!("{sheet_name}!"), "");
+                let seen = formulas.formula_in(&written, elsewhere, place);
+                let text = seen.replace(&format!("{sheet_name}!"), "");
                 let there = by_cell.entry((sheet_name.to_owned(), place)).or_default();
                 there.push(text);
                 there.sort();
@@ -523,29 +523,14 @@ fn rules_by_cell(document: &Document) -> (usize, FormulasByCell) {
     let mut by_cell = BTreeMap::new();
     let all = objects(document);
     for (scope, object) in &all {
-        let (at, formula) = match object {
-            DocumentObject::ValidationRule(rule) => (
-                &rule.areas,
-                rule.condition
-                    .clone()
-                    .map(|condition| {
-                        let crate::ValidationCondition::Formula(formula) = condition else {
-                            panic!()
-                        };
-                        formula
-                    })
-                    .unwrap(),
-            ),
-            DocumentObject::ConditionalFormat(format) => {
-                let crate::FormatCondition::Formula(formula) = &format.condition else {
-                    panic!()
-                };
-                (&format.areas, formula.clone())
-            }
-            _ => panic!(),
-        };
+        let at = object.rule_areas().unwrap();
+        let mut formula = String::new();
+        object.with_formulas(None, &mut |own| {
+            own.as_str().clone_into(&mut formula);
+            own.clone()
+        });
         let ObjectScope::Sheet(sheet_id) = scope else {
-            panic!()
+            panic!("a rule without a sheet");
         };
 
         add_cells(
@@ -553,7 +538,7 @@ fn rules_by_cell(document: &Document) -> (usize, FormulasByCell) {
             sheet_id.as_str(),
             at,
             at.first_cell(),
-            formula.as_str(),
+            &formula,
         );
     }
 
@@ -582,8 +567,8 @@ fn rules_follow_moved_cells_as_in_excel() {
             }
 
             let mut expected = BTreeMap::new();
-            for (sheet_name, at, formula) in *recorded {
-                let at = areas(at);
+            for (sheet_name, names, formula) in *recorded {
+                let at = areas(names);
                 add_cells(&mut expected, sheet_name, &at, around(&at), formula);
             }
 
@@ -613,13 +598,17 @@ fn a_piece_gets_the_lowest_free_id_and_keeps_the_priority() {
 
     let formats: Vec<_> = objects(&document)
         .into_iter()
-        .map(|(_, object)| match object {
-            DocumentObject::ConditionalFormat(format) => (
+        .map(|(_, object)| {
+            let DocumentObject::ConditionalFormat(format) = object else {
+                panic!("{object:?}");
+            };
+
+            let first_cell = format.areas.first_cell();
+            (
                 format.id.as_str().to_owned(),
                 format.priority.get(),
-                format.areas.first_cell(),
-            ),
-            _ => panic!(),
+                first_cell,
+            )
         })
         .collect();
 

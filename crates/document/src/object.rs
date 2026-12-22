@@ -7,11 +7,11 @@ use crate::data_model::{
     CalculatedColumn, DateTable, Hierarchy, Measure, Relationship, StoredTable,
 };
 use crate::defined_name::DefinedName;
-use crate::formula::{Formula, FormulaReferences};
+use crate::formula::FormulaChange;
 use crate::ids::{ObjectId, ObjectScope};
 use crate::link::Link;
 use crate::merge::Merge;
-use crate::moved_cells::{FollowsCells, MoveRefusal, MovedCells, Pieces};
+use crate::moved_cells::{AfterMove, FollowsCells, MovedCells};
 use crate::note::Note;
 use crate::protected_range::ProtectedRange;
 use crate::record::{choice, Fields, ObjectWriter, Record};
@@ -67,27 +67,15 @@ macro_rules! document_objects {
                 }
             }
 
-            /// `None` when it stays as it is.
-            pub(crate) fn pieces_after_move(
+            pub(crate) fn after_move(
                 &self,
                 scope: &ObjectScope,
                 moved: &MovedCells<'_>,
-                formulas: &dyn FormulaReferences,
-            ) -> Result<Option<Pieces<Self>>, MoveRefusal> {
+            ) -> AfterMove<Self> {
                 match self {
                     $(Self::$variant(object) => {
-                        let pieces = object.pieces_after_move(scope, moved, formulas)?;
-                        Ok(pieces.map(|all| all.map(Self::$variant)))
+                        object.after_move(scope, moved).map(Self::$variant)
                     }),*
-                }
-            }
-
-            pub(crate) fn with_formulas(
-                &self,
-                change: &mut dyn FnMut(&Formula) -> Formula,
-            ) -> Option<Self> {
-                match self {
-                    $(Self::$variant(object) => object.with_formulas(change).map(Self::$variant)),*
                 }
             }
 
@@ -97,14 +85,14 @@ macro_rules! document_objects {
                 }
             }
 
-            pub(crate) fn rule_written_for(
+            pub(crate) fn with_formulas(
                 &self,
-                areas: Areas,
-                formulas: &dyn FormulaReferences,
+                areas: Option<Areas>,
+                change: &mut FormulaChange<'_>,
             ) -> Option<Self> {
                 match self {
                     $(Self::$variant(object) => {
-                        object.rule_written_for(areas, formulas).map(Self::$variant)
+                        object.with_formulas(areas, change).map(Self::$variant)
                     }),*
                 }
             }

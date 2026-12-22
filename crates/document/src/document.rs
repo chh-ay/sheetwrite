@@ -1,9 +1,12 @@
+mod moved_formulas;
 mod moved_rules;
 mod tables;
 
 pub use tables::RenamedColumn;
 pub use tables::RowsToRemove;
 pub use tables::TypedHeaders;
+
+use moved_formulas::{pieces_after_move, with_new_formulas};
 
 use crate::formula::{Formula, FormulaReferences};
 use crate::ids::ObjectScope;
@@ -14,6 +17,9 @@ use crate::object::refusal::ObjectRefusal;
 use crate::object::DocumentObject;
 use crate::objects::Objects;
 use crate::rules;
+
+/// The new text of a formula.
+type FormulaRewrite<'c> = dyn Fn(&str) -> String + 'c;
 
 /// What a workbook contains besides the content of its cells.
 #[derive(Clone, Debug, Default)]
@@ -114,24 +120,18 @@ impl Document {
     /// column does. Returns the changes that undo it.
     pub fn change_formulas(
         &mut self,
-        change: &dyn Fn(&str) -> String,
+        change: &FormulaRewrite<'_>,
     ) -> Result<ObjectChanges, ObjectRefusal> {
         let mut changes = ObjectChanges::default();
         for (key, object) in self.objects.all() {
-            let mut is_too_long = false;
-            let after = object.with_formulas(&mut |formula| {
-                Formula::new(&change(formula.as_str())).unwrap_or_else(|| {
-                    is_too_long = true;
-                    formula.clone()
-                })
-            });
-
-            if is_too_long {
-                return Err(ObjectRefusal::FormulaTooLong(key.clone()));
+            if object.with_formulas(None, &mut Formula::clone).is_none() {
+                continue;
             }
 
-            if let Some(changed) = after.filter(|changed| changed != object) {
-                changes.0.insert(key.clone(), Some(changed));
+            let after = with_new_formulas(object, None, &mut |formula| change(formula.as_str()))
+                .ok_or_else(|| ObjectRefusal::FormulaTooLong(key.clone()))?;
+            if after != *object {
+                changes.0.insert(key.clone(), Some(after));
             }
         }
 
@@ -181,7 +181,7 @@ impl Document {
         let mut arrivals = Vec::new();
 
         for (key, object) in self.objects.all() {
-            let after = object.pieces_after_move(&key.scope, moved, formulas);
+            let after = pieces_after_move(object, &key.scope, moved, formulas);
             let Some(pieces) = after.map_err(|refusal| refusal_of(refusal, key.clone()))? else {
                 continue;
             };

@@ -1,9 +1,9 @@
 use sheetwrite_base::Axis;
 
 use crate::areas::Areas;
-use crate::formula::{Formula, FormulaReferences};
+use crate::formula::{Formula, FormulaChange};
 use crate::ids::{ObjectId, ObjectScope};
-use crate::moved_cells::{AfterMove, FollowsCells, HoldsFormulas, MoveRefusal, MovedCells, Pieces};
+use crate::moved_cells::{AfterMove, FollowsCells, MovedCells};
 use crate::record::{checked_text, one_of, record};
 use crate::sheet_area::SheetArea;
 use crate::text_rules::is_within;
@@ -64,38 +64,15 @@ impl FollowsCells for DefinedName {
         }
     }
 
-    fn pieces_after_move(
-        &self,
-        scope: &ObjectScope,
-        moved: &MovedCells<'_>,
-        formulas: &dyn FormulaReferences,
-    ) -> Result<Option<Pieces<Self>>, MoveRefusal> {
-        match self.target {
-            NameTarget::Cells(_) => self.after_move(scope, moved).into_pieces(),
-            NameTarget::Formula(_) => moved.follow_formulas(scope, self, formulas),
-        }
-    }
-
-    fn with_formulas(&self, change: &mut dyn FnMut(&Formula) -> Formula) -> Option<Self> {
-        Some(self.with(None, change))
-    }
-}
-
-impl HoldsFormulas for DefinedName {
-    fn areas(&self) -> Option<&Areas> {
-        None
-    }
-
-    fn with(&self, _areas: Option<Areas>, change: &mut dyn FnMut(&Formula) -> Formula) -> Self {
-        let target = match &self.target {
-            NameTarget::Cells(cells) => NameTarget::Cells(cells.clone()),
-            NameTarget::Formula(formula) => NameTarget::Formula(change(formula)),
+    fn with_formulas(&self, _areas: Option<Areas>, change: &mut FormulaChange<'_>) -> Option<Self> {
+        let NameTarget::Formula(formula) = &self.target else {
+            return None;
         };
 
-        Self {
-            target,
+        Some(Self {
+            target: NameTarget::Formula(change(formula)),
             ..self.clone()
-        }
+        })
     }
 }
 

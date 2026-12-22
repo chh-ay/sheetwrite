@@ -36,7 +36,7 @@ pub(crate) enum ColumnEdit {
 type AfterEdit = Result<Option<TableAfter>, MoveRefusal>;
 
 impl TableCells {
-    fn rows(self) -> Lines {
+    const fn rows(self) -> Lines {
         self.area.lines(Axis::Row)
     }
 
@@ -49,7 +49,7 @@ impl TableCells {
         Lines::between(Axis::Row, first, end.checked_sub(1)?)
     }
 
-    fn with_lines(self, lines: Lines) -> Self {
+    const fn with_lines(self, lines: Lines) -> Self {
         Self {
             area: self.area.with_lines(lines),
             ..self
@@ -166,15 +166,21 @@ impl MovedCells<'_> {
     }
 }
 
+/// Whether new lines there would have some of `around` on both sides.
+const fn starts_inside(new: Lines, around: Lines) -> bool {
+    let first = new.first();
+
+    around.first() < first && first <= around.last()
+}
+
 fn is_inside(shift: LineShift, area: Area) -> bool {
     let lines = area.lines(shift.axis());
-    let splits = |at: Lines| lines.first() < at.first() && at.first() <= lines.last();
     let cuts = |taken: Lines| taken.meets(lines) && !taken.covers(lines);
 
     match shift {
-        LineShift::Insert(inserted) => splits(inserted),
+        LineShift::Insert(inserted) => starts_inside(inserted, lines),
         LineShift::Remove(removed) => cuts(removed),
-        LineShift::Move(moved) => cuts(moved.from()) || splits(moved.landing()),
+        LineShift::Move(moved) => cuts(moved.from()) || starts_inside(moved.landing(), lines),
     }
 }
 
@@ -216,19 +222,14 @@ fn column_edit(shift: LineShift, columns: Lines) -> Result<ColumnEdit, MoveRefus
     let from_first = |column: u32| column - columns.first();
 
     match shift {
-        LineShift::Insert(inserted) => {
-            let is_between =
-                columns.first() < inserted.first() && inserted.first() <= columns.last();
-
-            Ok(if is_between {
-                ColumnEdit::Inserted {
-                    at: from_first(inserted.first()),
-                    count: inserted.count(),
-                }
-            } else {
-                ColumnEdit::Same
-            })
-        }
+        LineShift::Insert(inserted) => Ok(if starts_inside(inserted, columns) {
+            ColumnEdit::Inserted {
+                at: from_first(inserted.first()),
+                count: inserted.count(),
+            }
+        } else {
+            ColumnEdit::Same
+        }),
         LineShift::Remove(removed) if removed.meets(columns) => Ok(ColumnEdit::Removed {
             first: from_first(removed.first().max(columns.first())),
             last: from_first(removed.last().min(columns.last())),
@@ -254,8 +255,7 @@ fn moved_columns(moved: LineMove, columns: Lines) -> Result<ColumnEdit, MoveRefu
     }
 
     let closed = LineShift::Remove(from).carry(columns);
-    let splits =
-        closed.is_some_and(|rest| rest.first() < landing.first() && landing.first() <= rest.last());
+    let splits = closed.is_some_and(|rest| starts_inside(landing, rest));
     if from.meets(columns) || splits {
         Err(MoveRefusal::TearsTable)
     } else {

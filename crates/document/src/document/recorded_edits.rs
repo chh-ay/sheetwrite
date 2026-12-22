@@ -74,8 +74,9 @@ fn read(edit: &str) -> Edit {
         ["delete", axis @ ("rows" | "columns"), at] => {
             Edit::Shift(Shift::Lines(LineShift::Remove(lines(axis_of(axis), at))))
         }
-        ["move", axis, from, "before", to] => {
-            let (axis, from) = (axis_of(axis), lines(axis_of(axis), from));
+        ["move", kind, at, "before", to] => {
+            let axis = axis_of(kind);
+            let from = lines(axis, at);
             let before = lines(axis, &format!("{to}:{to}")).first();
             let landing = if before > from.last() {
                 before - from.count()
@@ -124,8 +125,8 @@ fn read(edit: &str) -> Edit {
 /// Makes the edit and its undo, which must give every object back as it was. The
 /// document is left as the edit makes it.
 pub(crate) fn edit(document: &mut Document, words: &str) -> Result<(), ObjectRefusal> {
-    let (sheet_name, words) = words.split_once(": ").unwrap_or(("s1", words));
-    let (own, edit) = (sheet(sheet_name), read(words));
+    let (sheet_name, what) = words.split_once(": ").unwrap_or(("s1", words));
+    let (own, edit) = (sheet(sheet_name), read(what));
     let target = match &edit {
         Edit::CutTo(name, _) => sheet(name),
         Edit::Shift(_) | Edit::Sort(_) => own.clone(),

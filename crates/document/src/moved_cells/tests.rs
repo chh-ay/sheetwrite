@@ -6,7 +6,6 @@ use sheetwrite_base::{
 
 use super::{AfterMove, MoveRefusal, MovedCells};
 use crate::areas::Areas;
-use crate::formula::a1_text::A1Text;
 use crate::ids::SheetId;
 use crate::ids::{ObjectId, ObjectScope};
 use crate::link::{Link, LinkTarget};
@@ -170,13 +169,16 @@ fn after_edit(object: &DocumentObject, moved: &MovedCells<'_>) -> Covered {
     let sheet = SheetId::new("s1").unwrap();
     let cells = |kept: Option<&DocumentObject>| kept.map(cells_of_object).unwrap_or_default();
 
-    match object.pieces_after_move(&ObjectScope::Sheet(sheet), moved, &A1Text) {
-        Ok(None) => Some([cells(Some(object)), BTreeSet::new()]),
-        Ok(Some(pieces)) => Some([
-            cells(pieces.on_own_sheet.first()),
-            cells(pieces.on_target_sheet.first()),
+    match object.after_move(&ObjectScope::Sheet(sheet), moved) {
+        AfterMove::Same => Some([cells(Some(object)), BTreeSet::new()]),
+        AfterMove::Changed {
+            on_own_sheet,
+            on_target_sheet,
+        } => Some([
+            cells(on_own_sheet.as_ref()),
+            cells(on_target_sheet.as_ref()),
         ]),
-        Err(_) => None,
+        AfterMove::Refused(_) => None,
     }
 }
 

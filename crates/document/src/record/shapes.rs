@@ -4,6 +4,12 @@
 use super::{Input, Record};
 
 impl<T: Record> Record for Box<T> {
+    const CAN_BE_LEFT_OUT: bool = T::CAN_BE_LEFT_OUT;
+
+    fn is_left_out(&self) -> bool {
+        T::is_left_out(self)
+    }
+
     fn read(input: &mut Input<'_, '_>) -> Self {
         Self::new(T::read(input))
     }

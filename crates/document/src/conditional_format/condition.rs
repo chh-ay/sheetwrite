@@ -1,7 +1,7 @@
 use super::icon_set::IconSet;
 use super::threshold::Threshold;
 use crate::comparison::Comparison;
-use crate::formula::Formula;
+use crate::formula::{Formula, FormulaChange};
 use crate::record::{
     checked_list, choice, decimal_number, one_of, record, whole_number, Input, Record,
 };
@@ -242,15 +242,15 @@ one_of! {
 }
 
 impl FormatCondition {
-    pub(super) fn with_formulas(&self, change: &mut dyn FnMut(&Formula) -> Formula) -> Self {
+    pub(super) fn with_formulas(&self, change: &mut FormulaChange<'_>) -> Self {
         match self {
             Self::Formula(formula) => Self::Formula(change(formula)),
             Self::CellValue(comparison) => Self::CellValue(comparison.with_formulas(change)),
             Self::ColorScale(scale) => Self::ColorScale(scale.with_formulas(change)),
-            Self::DataBar(bar) => Self::DataBar(Box::new(DataBar {
-                start: bar.start.with_formula(change),
-                end: bar.end.with_formula(change),
-                ..(**bar).clone()
+            Self::DataBar(data_bar) => Self::DataBar(Box::new(DataBar {
+                start: data_bar.start.with_formula(change),
+                end: data_bar.end.with_formula(change),
+                ..(**data_bar).clone()
             })),
             Self::IconSet(icons) => Self::IconSet(icons.with_formulas(change)),
             Self::Text(_) | Self::Is(_) | Self::Date(_) | Self::Top(_) | Self::Average(_) => {
@@ -261,7 +261,7 @@ impl FormatCondition {
 }
 
 impl ColorScale {
-    fn with_formulas(&self, change: &mut dyn FnMut(&Formula) -> Formula) -> Self {
+    fn with_formulas(&self, change: &mut FormulaChange<'_>) -> Self {
         let points = self.0.iter().map(|point| ColorPoint {
             threshold: point.threshold.with_formula(change),
             color: point.color,

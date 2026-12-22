@@ -59,14 +59,14 @@ impl TakenNames {
 
     fn numbered(&self, start: &str, first_number: u32) -> HeaderText {
         let start_in_use = folded(start);
-        let numbers = self.0.iter().filter_map(|name| {
+        let in_use = self.0.iter().filter_map(|name| {
             let number = name.strip_prefix(&start_in_use)?;
             number
                 .parse()
                 .ok()
                 .filter(|_| !number.starts_with(['0', '+']))
         });
-        let mut numbers: Vec<u32> = numbers.collect();
+        let mut numbers: Vec<u32> = in_use.collect();
         numbers.sort_unstable();
 
         let mut free = first_number;
@@ -81,7 +81,7 @@ impl TakenNames {
 }
 
 /// New columns go on from the header to their left.
-pub(super) fn insert_columns(columns: &mut Vec<TableColumn>, at: usize, count: u32) -> Option<()> {
+pub(super) fn insert_columns(columns: &mut Vec<TableColumn>, at: usize, count: u32) {
     let mut taken = TakenNames::of(columns.iter());
     let mut next_id = columns.len();
 
@@ -91,15 +91,15 @@ pub(super) fn insert_columns(columns: &mut Vec<TableColumn>, at: usize, count: u
         .map(|column| column.name.clone());
     let mut inserted = Vec::new();
     for _ in 0..count {
-        let name = left.as_ref().and_then(|before| {
+        let from_left = left.as_ref().and_then(|before| {
             let next = next_in_series(before.as_str())?;
             let free = taken.free(&next);
             Some(free.unwrap_or_else(|| taken.different_from(before.as_str())))
         });
-        let name = taken.take(name.unwrap_or_else(|| taken.plain()));
+        let name = taken.take(from_left.unwrap_or_else(|| taken.plain()));
 
         inserted.push(TableColumn {
-            id: free_id(columns, &mut next_id)?,
+            id: free_id(columns, &mut next_id),
             name: name.clone(),
             total: None,
         });
@@ -107,16 +107,15 @@ pub(super) fn insert_columns(columns: &mut Vec<TableColumn>, at: usize, count: u
     }
 
     columns.splice(at..at, inserted);
-    Some(())
 }
 
-/// Every peer makes the same one. There are more numbers than columns.
-fn free_id(columns: &[TableColumn], last_number: &mut usize) -> Option<ColumnId> {
+/// Every peer makes the same one.
+fn free_id(columns: &[TableColumn], last_number: &mut usize) -> ColumnId {
     loop {
         *last_number += 1;
-        let id = ColumnId::new(&format!("column-{last_number}"))?;
+        let id = ColumnId::numbered(*last_number);
         if columns.iter().all(|column| column.id != id) {
-            return Some(id);
+            return id;
         }
     }
 }
@@ -124,7 +123,8 @@ fn free_id(columns: &[TableColumn], last_number: &mut usize) -> Option<ColumnId>
 impl Table {
     /// The table after these texts were put into its header cells, by position
     /// from the left. A text that another column has gets a number, and an empty
-    /// one becomes `Column1`: the cell must show the name that comes out.
+    /// one becomes `Column1`: the cell must show the name that comes out. Of two
+    /// texts for one cell, the later one counts.
     pub(crate) fn with_headers(&self, typed: &[(usize, &str)]) -> Self {
         let mut columns = self.columns.as_slice().to_vec();
         let is_typed = |position| typed.iter().any(|(other, _)| *other == position);
@@ -132,8 +132,12 @@ impl Table {
         let mut taken =
             TakenNames::of(others.filter_map(|(at, column)| (!is_typed(at)).then_some(column)));
 
-        for (position, text) in typed {
-            let Some(column) = columns.get_mut(*position) else {
+        for (order, (position, text)) in typed.iter().enumerate() {
+            let is_replaced = typed
+                .iter()
+                .skip(order + 1)
+                .any(|(later, _)| later == position);
+            let Some(column) = columns.get_mut(*position).filter(|_| !is_replaced) else {
                 continue;
             };
 

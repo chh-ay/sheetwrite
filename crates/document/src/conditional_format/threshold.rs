@@ -1,5 +1,5 @@
 use crate::comparison::Operand;
-use crate::formula::Formula;
+use crate::formula::{Formula, FormulaChange};
 use crate::record::{choice, one_of};
 
 choice! {
@@ -27,7 +27,7 @@ one_of! {
 }
 
 impl Threshold {
-    pub(super) fn with_formula(&self, change: &mut dyn FnMut(&Formula) -> Formula) -> Self {
+    pub(super) fn with_formula(&self, change: &mut FormulaChange<'_>) -> Self {
         match self {
             Self::End(end) => Self::End(*end),
             Self::Number(value) => Self::Number(value.with_formula(change)),

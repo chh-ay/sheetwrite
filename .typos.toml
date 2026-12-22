@@ -13,3 +13,5 @@ Abd = "Abd"
 CAF = "CAF"
 # `i·z` in complex-number formulas.
 iz = "iz"
+# The ending of `2nd`.
+nd = "nd"

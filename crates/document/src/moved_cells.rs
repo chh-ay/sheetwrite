@@ -1,8 +1,7 @@
 mod formulas;
 mod tables;
 
-pub(crate) use formulas::HoldsFormulas;
-pub(crate) use formulas::Pieces;
+pub(crate) use formulas::SameFormulas;
 pub(crate) use tables::ColumnEdit;
 pub(crate) use tables::TableAfter;
 pub(crate) use tables::TableCells;
@@ -10,7 +9,7 @@ pub(crate) use tables::TableCells;
 use sheetwrite_base::{Area, Carried, Cut, CutAway, LineShift, PartShift, Shift};
 
 use crate::areas::Areas;
-use crate::formula::{Formula, FormulaReferences};
+use crate::formula::FormulaChange;
 use crate::ids::{ObjectScope, SheetId};
 use crate::sheet_area::SheetArea;
 use crate::sorted_rows::{RowPlaces, SortedRows};
@@ -22,31 +21,21 @@ pub(crate) trait FollowsCells: Clone {
         AfterMove::Same
     }
 
-    /// As [`Self::after_move`], for a type with formulas: an edit can cut it into
-    /// pieces that need different ones.
-    fn pieces_after_move(
-        &self,
-        scope: &ObjectScope,
-        moved: &MovedCells<'_>,
-        _formulas: &dyn FormulaReferences,
-    ) -> Result<Option<Pieces<Self>>, MoveRefusal> {
-        self.after_move(scope, moved).into_pieces()
-    }
-
-    /// The same object with `change` called for each formula; `None` for a type
-    /// without formulas.
-    fn with_formulas(&self, _change: &mut dyn FnMut(&Formula) -> Formula) -> Option<Self> {
-        None
-    }
-
-    /// The cells of a rule; `None` for every other type.
+    /// The cells of a rule; `None` for every other type. The formulas of a rule are
+    /// written for the first cell of its first area, and those of other types for
+    /// A1.
     fn rule_areas(&self) -> Option<&Areas> {
         None
     }
 
-    /// The same rule on other cells. `None` when it isn't a rule, or a formula
-    /// gets too long.
-    fn rule_written_for(&self, _areas: Areas, _formulas: &dyn FormulaReferences) -> Option<Self> {
+    /// The same object with `change` called for each formula in a fixed order, and
+    /// a rule on `areas` if there are any. `None` when it has no formula: then
+    /// [`Self::after_move`] says where it goes.
+    fn with_formulas(
+        &self,
+        _areas: Option<Areas>,
+        _change: &mut FormulaChange<'_>,
+    ) -> Option<Self> {
         None
     }
 
@@ -122,20 +111,6 @@ impl<T> AfterMove<T> {
                 on_target_sheet: on_target_sheet.map(&change),
             },
             Self::Refused(refusal) => AfterMove::Refused(refusal),
-        }
-    }
-
-    pub(crate) fn into_pieces(self) -> Result<Option<Pieces<T>>, MoveRefusal> {
-        match self {
-            Self::Same => Ok(None),
-            Self::Changed {
-                on_own_sheet,
-                on_target_sheet,
-            } => Ok(Some(Pieces {
-                on_own_sheet: on_own_sheet.into_iter().collect(),
-                on_target_sheet: on_target_sheet.into_iter().collect(),
-            })),
-            Self::Refused(refusal) => Err(refusal),
         }
     }
 

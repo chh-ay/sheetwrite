@@ -1,8 +1,8 @@
 use crate::areas::Areas;
 use crate::comparison::Comparison;
-use crate::formula::{Formula, FormulaReferences};
-use crate::ids::{ObjectId, ObjectScope};
-use crate::moved_cells::{FollowsCells, HoldsFormulas, MoveRefusal, MovedCells, Pieces};
+use crate::formula::{Formula, FormulaChange};
+use crate::ids::ObjectId;
+use crate::moved_cells::FollowsCells;
 use crate::plain_value::PlainValue;
 use crate::record::{checked_list, checked_text, choice, one_of, record};
 use crate::text_rules::is_within;
@@ -120,49 +120,26 @@ record! {
 }
 
 impl FollowsCells for ValidationRule {
-    fn pieces_after_move(
-        &self,
-        scope: &ObjectScope,
-        moved: &MovedCells<'_>,
-        formulas: &dyn FormulaReferences,
-    ) -> Result<Option<Pieces<Self>>, MoveRefusal> {
-        moved.follow_formulas(scope, self, formulas)
-    }
-
-    fn with_formulas(&self, change: &mut dyn FnMut(&Formula) -> Formula) -> Option<Self> {
-        Some(self.with(Some(self.areas.clone()), change))
-    }
-
     fn rule_areas(&self) -> Option<&Areas> {
         Some(&self.areas)
     }
 
-    fn rule_written_for(&self, areas: Areas, formulas: &dyn FormulaReferences) -> Option<Self> {
-        self.written_for(areas, formulas)
-    }
-}
-
-impl HoldsFormulas for ValidationRule {
-    fn areas(&self) -> Option<&Areas> {
-        Some(&self.areas)
-    }
-
-    fn with(&self, areas: Option<Areas>, change: &mut dyn FnMut(&Formula) -> Formula) -> Self {
+    fn with_formulas(&self, areas: Option<Areas>, change: &mut FormulaChange<'_>) -> Option<Self> {
         let condition = self.condition.as_ref();
 
-        Self {
+        Some(Self {
             id: self.id.clone(),
             areas: areas.unwrap_or_else(|| self.areas.clone()),
             condition: condition.map(|before| before.with_formulas(change)),
             refuses_blank: self.refuses_blank,
             alert: self.alert.clone(),
             prompt: self.prompt.clone(),
-        }
+        })
     }
 }
 
 impl ValidationCondition {
-    fn with_formulas(&self, change: &mut dyn FnMut(&Formula) -> Formula) -> Self {
+    fn with_formulas(&self, change: &mut FormulaChange<'_>) -> Self {
         match self {
             Self::List(list) => Self::List(ListCondition {
                 items: match &list.items {
@@ -183,7 +160,7 @@ impl ValidationCondition {
 }
 
 impl ComparedCondition {
-    fn with_formulas(&self, change: &mut dyn FnMut(&Formula) -> Formula) -> Self {
+    fn with_formulas(&self, change: &mut FormulaChange<'_>) -> Self {
         let comparison = self.comparison.as_ref();
 
         Self {

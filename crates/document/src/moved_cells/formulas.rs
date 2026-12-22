@@ -6,7 +6,7 @@ use sheetwrite_base::{Area, Axis, CellPos, LineShift, Lines, Shift};
 
 use super::{EffectOnSheet, MoveRefusal, MovedCells};
 use crate::areas::Areas;
-use crate::formula::{EndFromCell, Formula, FormulaReferences, ReferenceFromCell};
+use crate::formula::{EndFromCell, ReferenceFromCell};
 use crate::ids::{ObjectScope, SheetId};
 use crate::sheet_area::SheetArea;
 
@@ -14,106 +14,29 @@ use crate::sheet_area::SheetArea;
 /// thousands of references.
 const PIECE_COUNT_MAX: usize = 16_384;
 
-/// A rule or a name.
-pub(crate) trait HoldsFormulas: Clone + PartialEq {
-    /// Where a rule applies. Its formulas are written for the first cell of the
-    /// first area. `None` for a name: its formula is written for A1.
-    fn areas(&self) -> Option<&Areas>;
-
-    /// The same object elsewhere, with `change` called for each formula in a
-    /// fixed order.
-    fn with(&self, areas: Option<Areas>, change: &mut dyn FnMut(&Formula) -> Formula) -> Self;
-
-    fn first_cell(&self) -> CellPos {
-        self.areas().map_or(CellPos::A1, Areas::first_cell)
-    }
-
-    /// The same rule on other cells; `None` when a formula gets too long.
-    fn written_for(&self, areas: Areas, formulas: &dyn FormulaReferences) -> Option<Self> {
-        let (from, to) = (self.first_cell(), areas.first_cell());
-        let mut is_too_long = false;
-
-        let written = self.with(Some(areas), &mut |formula| {
-            formulas.formula_in(formula, from, to).unwrap_or_else(|| {
-                is_too_long = true;
-                formula.clone()
-            })
-        });
-
-        (!is_too_long).then_some(written)
-    }
-}
-
-/// What an edit makes of one object: usually one piece, none if it goes.
-#[derive(Debug)]
-pub(crate) struct Pieces<T> {
-    pub(crate) on_own_sheet: Vec<T>,
-    pub(crate) on_target_sheet: Vec<T>,
-}
-
-impl<T> Pieces<T> {
-    pub(crate) fn map<U>(self, change: impl Fn(T) -> U) -> Pieces<U> {
-        Pieces {
-            on_own_sheet: self.on_own_sheet.into_iter().map(&change).collect(),
-            on_target_sheet: self.on_target_sheet.into_iter().map(&change).collect(),
-        }
-    }
-}
-
+/// For each formula, its references; `None` for one that is gone.
 type ReferencesOfFormulas = Vec<Vec<Option<ReferenceFromCell>>>;
 
+type AfterEdit = Result<Option<Vec<SameFormulas>>, MoveRefusal>;
+
 /// Cells whose formulas say the same after the edit.
-struct SameFormulas {
-    is_on_target_sheet: bool,
-    references: ReferencesOfFormulas,
-    areas: Vec<Area>,
+pub(crate) struct SameFormulas {
+    pub(crate) is_on_target_sheet: bool,
+    pub(crate) references: ReferencesOfFormulas,
+    /// Empty for a name.
+    pub(crate) areas: Vec<Area>,
 }
 
 impl MovedCells<'_> {
-    /// `None` when the edit leaves the object as it is.
-    pub(crate) fn follow_formulas<T: HoldsFormulas>(
-        &self,
-        scope: &ObjectScope,
-        object: &T,
-        formulas: &dyn FormulaReferences,
-    ) -> Result<Option<Pieces<T>>, MoveRefusal> {
-        let first_cell = object.first_cell();
-        let mut references = Vec::new();
-        object.with(object.areas().cloned(), &mut |formula| {
-            references.push(formulas.references_from(formula, first_cell));
-            formula.clone()
-        });
-
-        let Some(groups) = self.groups_after_edit(scope, object.areas(), references)? else {
-            return Ok(None);
-        };
-
-        let mut pieces = Pieces {
-            on_own_sheet: Vec::new(),
-            on_target_sheet: Vec::new(),
-        };
-        for same in groups {
-            let sheet_pieces = if same.is_on_target_sheet {
-                &mut pieces.on_target_sheet
-            } else {
-                &mut pieces.on_own_sheet
-            };
-
-            sheet_pieces.push(piece_of(object, same, formulas)?);
-        }
-
-        let is_same = pieces.on_target_sheet.is_empty()
-            && matches!(pieces.on_own_sheet.as_slice(), [only] if only == object);
-        Ok((!is_same).then_some(pieces))
-    }
-
-    /// `None` when the edit touches neither the cells nor what they read.
-    fn groups_after_edit(
+    /// The cells of a rule, by what their formulas say after the edit. A name has
+    /// no areas, and its formula is as A1 sees it. `None` when the edit touches
+    /// neither the cells nor what they read.
+    pub(crate) fn formulas_after_edit(
         &self,
         scope: &ObjectScope,
         areas: Option<&Areas>,
         references: Vec<Vec<ReferenceFromCell>>,
-    ) -> Result<Option<Vec<SameFormulas>>, MoveRefusal> {
+    ) -> AfterEdit {
         let own_sheet_id = match (scope, areas) {
             (ObjectScope::Sheet(sheet_id), Some(_)) => Some(sheet_id),
             _ => None,
@@ -177,8 +100,8 @@ impl Follower<'_> {
         (!matches!(effect, EffectOnSheet::Sorted(_))).then_some(effect)
     }
 
-    fn after_edit(&self, areas: Option<&Areas>) -> Result<Vec<SameFormulas>, MoveRefusal> {
-        let Some(areas) = areas else {
+    fn after_edit(&self, rule_areas: Option<&Areas>) -> Result<Vec<SameFormulas>, MoveRefusal> {
+        let Some(areas) = rule_areas else {
             return Ok(vec![SameFormulas {
                 is_on_target_sheet: false,
                 references: self.references_after(CellPos::A1, CellPos::A1, false),
@@ -251,18 +174,13 @@ impl Follower<'_> {
                 Axis::Row => reference.rows,
                 Axis::Column => reference.columns,
             };
-            let changes = effect.starts_of_change(axis);
-            for end in ends {
-                let EndFromCell::Ahead(distance) = end else {
-                    continue;
-                };
-
-                // Past the end of the sheet, a reference starts again at 0.
-                let lines_read = changes.iter().copied().chain([0]);
-                starts.extend(
-                    lines_read.map(|line| (line + axis.length() - distance) % axis.length()),
-                );
-            }
+            // Past the end of the sheet, a reference starts again at 0.
+            let lines_read = [effect.starts_of_change(axis), vec![0]].concat();
+            let relative = ends.into_iter().filter_map(EndFromCell::distance);
+            starts.extend(relative.flat_map(|distance| {
+                let cells = lines_read.iter();
+                cells.map(move |line| (line + axis.length() - distance) % axis.length())
+            }));
         }
 
         starts.sort_unstable();
@@ -347,39 +265,6 @@ impl Follower<'_> {
             Some(after.sheet_id)
         };
         Some(seen.moved_to(named, after.area).from_cell(to))
-    }
-}
-
-fn piece_of<T: HoldsFormulas>(
-    object: &T,
-    same: SameFormulas,
-    formulas: &dyn FormulaReferences,
-) -> Result<T, MoveRefusal> {
-    let areas = Areas::of_pieces(same.areas);
-    if areas.as_ref().is_some_and(Areas::are_too_many) {
-        return Err(MoveRefusal::TooManyAreas);
-    }
-
-    let first_cell = areas.as_ref().map_or(CellPos::A1, Areas::first_cell);
-    let mut references_of_next = same.references.into_iter();
-    let mut is_too_long = false;
-    let piece = object.with(areas, &mut |formula| {
-        let mut references = references_of_next.next().into_iter().flatten();
-        let text = formulas.with_references(formula.as_str(), &mut |_| {
-            let after = references.next().flatten()?;
-            Some(after.seen_from(first_cell))
-        });
-
-        Formula::new(&text).unwrap_or_else(|| {
-            is_too_long = true;
-            formula.clone()
-        })
-    });
-
-    if is_too_long {
-        Err(MoveRefusal::FormulaTooLong)
-    } else {
-        Ok(piece)
     }
 }
 

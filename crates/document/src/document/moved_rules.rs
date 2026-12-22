@@ -2,6 +2,7 @@
 
 use sheetwrite_base::{Area, CellPos};
 
+use super::moved_formulas::rule_written_for;
 use super::Document;
 use crate::areas::Areas;
 use crate::formula::FormulaReferences;
@@ -34,15 +35,28 @@ impl Document {
                 continue;
             };
 
-            for key in self.keys_after(changes, scope, arrival.object_type()) {
-                let Some(rule) = self.object_after(changes, &key) else {
-                    continue;
-                };
-
-                if let Some(after) = without_cells(rule, taken, &key, formulas)? {
-                    changes.0.insert(key, after.on_own_cells);
-                }
+            let object_type = arrival.object_type();
+            for key in self.keys_after(changes, scope, object_type) {
+                self.take_cells(changes, key, taken, formulas)?;
             }
+        }
+
+        Ok(())
+    }
+
+    fn take_cells(
+        &self,
+        changes: &mut ObjectChanges,
+        key: ObjectKey,
+        taken: &Areas,
+        formulas: &dyn FormulaReferences,
+    ) -> Result<(), ObjectRefusal> {
+        let rule = self.object_after(changes, &key);
+        let after = rule.map_or(Ok(None), |before| {
+            without_cells(before, taken, &key, formulas)
+        })?;
+        if let Some(rest) = after {
+            changes.0.insert(key, rest.on_own_cells);
         }
 
         Ok(())
@@ -116,7 +130,7 @@ impl Document {
             .zip(self.object_after(changes, other_key));
         let whole = rules.and_then(|(one, other)| {
             let areas = one.rule_areas()?.joined_with(other.rule_areas()?)?;
-            one.rule_written_for(areas, formulas)
+            rule_written_for(one, areas, formulas)
         });
 
         if let Some(rule) = whole {
@@ -177,7 +191,7 @@ fn without_cells(
             return Err(ObjectRefusal::TooManyAreas(key.clone()));
         }
         Some(rest) => {
-            let written = rule.rule_written_for(rest, formulas);
+            let written = rule_written_for(rule, rest, formulas);
             Some(written.ok_or_else(|| ObjectRefusal::FormulaTooLong(key.clone()))?)
         }
     };
@@ -189,7 +203,7 @@ fn without_cells(
 /// written for A1.
 fn text_without_cells(rule: &DocumentObject, formulas: &dyn FormulaReferences) -> Option<String> {
     let at_first_cell = Areas::new(vec![Area::new(CellPos::A1, CellPos::A1)])?;
-    let mut plain = rule.rule_written_for(at_first_cell, formulas)?;
+    let mut plain = rule_written_for(rule, at_first_cell, formulas)?;
     plain.set_id(ObjectId::before_all());
 
     let mut text = String::new();
