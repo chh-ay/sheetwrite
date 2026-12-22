@@ -103,7 +103,7 @@ describe("analyzeFormula: completion", () => {
     };
     const names = {
       names: ["SalesUnits"],
-      tables: [{ name: "Sales", columns: ["Region", "Amount"] }],
+      tables: [{ name: "Sales", columns: ["Region", "Amount", "Cost # 1"] }],
       cellTable: "Sales",
     };
     const list = (marked: string) =>
@@ -116,9 +116,16 @@ describe("analyzeFormula: completion", () => {
 
     expect(list("=sal|")).toEqual(["name SalesUnits", "table Sales"]);
     expect(list("=sales|")).toEqual(["table Sales", "name SalesUnits"]);
-    expect(list("=Sales[|")).toEqual(["column Region", "column Amount"]);
+    expect(list("=Sales[|")).toEqual(["column Region", "column Amount", "column Cost '# 1"]);
+    expect(list("=Sales[Cost '#|")).toEqual(["column Cost '# 1"]);
     expect(list("=Sales[a|")).toEqual(["column Amount"]);
-    expect(list("=Sales[[|")).toEqual(["column #Headers", "column #Totals"]);
+    expect(list("=Sales[[|")).toEqual([
+      "column #All",
+      "column #Data",
+      "column #Headers",
+      "column #Totals",
+      "column #This Row",
+    ]);
     expect(list("=[R|")).toEqual(["column Region"]);
     expect(list("=VLOOKUP(A1,A1:B3,2,|")).toEqual(["choice TRUE", "choice FALSE"]);
     expect(list("=VLOOKUP(A1,A1:B3,2, f|")).toEqual(["choice FALSE"]);

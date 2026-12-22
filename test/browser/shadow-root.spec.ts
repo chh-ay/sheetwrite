@@ -15,6 +15,8 @@ test("a grid in a shadow root is styled by core's stylesheet imported as a CSS m
   await page.route(`${ORIGIN}/**`, (route) =>
     route.fulfill({ path: `${ROOT}${new URL(route.request().url()).pathname.slice(1)}` }),
   );
+  // The browser records 250 requests, and this page loads every module on its own.
+  await page.addInitScript(() => performance.setResourceTimingBufferSize(1_000));
   await page.goto(PAGE);
 
   const grid = page.locator("sales-grid .sheetwrite").first();

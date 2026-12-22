@@ -9,7 +9,7 @@ use std::ops::Range;
 use rustc_hash::FxHashMap;
 use std::rc::Rc;
 
-use crate::calc::{Ast, Func};
+use crate::calc::{Ast, Func, LAMBDA_CALL};
 use crate::convert::usize_from_u32;
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
@@ -251,7 +251,12 @@ impl CellStore {
             return Some(Err(FormulaError::Num));
         }
         let result = match ast {
-            Ast::Bin(..) | Ast::Cmp(..) | Ast::Neg(..) | Ast::Pos(..) | Ast::Percent(..)
+            Ast::Bin(..)
+            | Ast::Cmp(..)
+            | Ast::Neg(..)
+            | Ast::Pos(..)
+            | Ast::Percent(..)
+            | Ast::Chain(..)
                 if ast_produces_array(ast, pass.shapes(self.name_scope(sheet))) =>
             {
                 self.eval_operator_array(ast, sheet, pass, depth + 1)
@@ -285,7 +290,7 @@ impl CellStore {
                     frame, *depth, *index,
                 )?)
             }
-            Ast::UnknownFunc(call) if call.name == super::analysis::lambda::CALL => {
+            Ast::UnknownFunc(call) if call.name == LAMBDA_CALL => {
                 let arguments = &call.args;
                 if !ast_produces_array(ast, pass.shapes(self.name_scope(sheet))) {
                     return None;

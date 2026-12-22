@@ -4,7 +4,8 @@ use super::Grouping;
 use crate::cell_reference::CellReference;
 use crate::finite_number::FiniteNumber;
 use crate::ids::ObjectId;
-use crate::record::{checked_list, choice, one_of, record};
+use crate::pivot::PivotItems;
+use crate::record::{checked_list, choice, one_of, record, whole_number};
 use crate::short_text::ShortText;
 
 one_of! {
@@ -53,11 +54,8 @@ record! {
 }
 
 record! {
-    ChartSeries {
-        name: Option<SeriesName> = "name",
-        values: SeriesSource = "values",
-        /// Several columns or rows give several levels of labels.
-        categories: Option<SeriesSource> = "categories",
+    /// How a series looks, apart from what it shows.
+    SeriesFormat {
         shape: ChartShape = "shape",
         marker: Marker = "marker",
         is_smooth: bool = "smooth",
@@ -65,6 +63,16 @@ record! {
         data_labels: Option<DataLabels> = "dataLabels",
         own_plot: Option<OwnPlot> = "ownPlot",
         is_on_secondary_axis: bool = "secondaryAxis",
+    }
+}
+
+record! {
+    ChartSeries {
+        name: Option<SeriesName> = "name",
+        values: SeriesSource = "values",
+        /// Several columns or rows give several levels of labels.
+        categories: Option<SeriesSource> = "categories",
+        format: SeriesFormat = "format",
     }
 }
 
@@ -76,12 +84,53 @@ checked_list! {
     SeriesList of ChartSeries, up to SERIES_COUNT_MAX
 }
 
+whole_number! {
+    /// The place of a value field among those of its pivot.
+    ValueFieldPosition(u8), 0..=254
+}
+
 checked_list! {
-    /// The places of the pivot's value fields, each once.
-    ValueFields of u32,
+    /// Each once.
+    ValueFields of ValueFieldPosition,
     up to SERIES_COUNT_MAX,
-    if |fields: &[u32]| {
+    if |fields: &[ValueFieldPosition]| {
         fields.iter().enumerate().all(|(place, field)| !fields[..place].contains(field))
+    }
+}
+
+record! {
+    /// The format of the series that a pivot gives for these items.
+    PivotSeries {
+        /// Of the pivot's column fields, from the outside in. A pivot without
+        /// column fields has none.
+        items: Option<PivotItems> = "items",
+        value_field: ValueFieldPosition = "valueField",
+        format: SeriesFormat = "format",
+    }
+}
+
+impl PivotSeries {
+    fn is_for_the_same_as(&self, other: &Self) -> bool {
+        let [own_items, other_items] = [self, other].map(|series| {
+            let items = series.items.as_ref();
+            items.map(PivotItems::as_slice).unwrap_or_default()
+        });
+
+        self.value_field == other.value_field && own_items == other_items
+    }
+}
+
+/// More than a chart draws, because items that aren't shown keep theirs.
+const PIVOT_SERIES_COUNT_MAX: usize = 1_024;
+
+checked_list! {
+    /// Each series of the pivot once.
+    PivotSeriesList of PivotSeries,
+    up to PIVOT_SERIES_COUNT_MAX,
+    if |list: &[PivotSeries]| {
+        list.iter()
+            .enumerate()
+            .all(|(place, one)| !list[..place].iter().any(|other| one.is_for_the_same_as(other)))
     }
 }
 
@@ -92,6 +141,8 @@ record! {
         pivot_id: ObjectId = "pivotId",
         /// Without them, all value fields are shown.
         value_fields: Option<ValueFields> = "valueFields",
+        /// A series that isn't shown now keeps its format.
+        series: Option<PivotSeriesList> = "series",
     }
 }
 

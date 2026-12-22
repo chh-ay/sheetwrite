@@ -8,9 +8,9 @@
 //! for a reference that leaves the sheet).
 
 use crate::calc::{
-    area, lex_token, parse_a1, sheet_name_key, sheet_name_needs_quotes, translate_relative_refs,
-    write_ast, write_ast_with_names, write_sheet_name, AreaEnd, AreaRef, Ast, CellRef, Func,
-    NodeVisit, Tok, WrittenNames,
+    area, lex_token, parse_a1, read_brackets, same_name, sheet_name_key, sheet_name_needs_quotes,
+    translate_relative_refs, write_ast, write_ast_with_names, write_sheet_name, write_table_ref,
+    AreaEnd, AreaRef, Ast, CellRef, Func, NodeVisit, TableSpelling, Tok, WrittenNames, LAMBDA_CALL,
 };
 use crate::cell_move::{area_at, area_between, shifted_cells, BlockAt, CellMove, Fate};
 use crate::sheet_handle::SheetHandle;
@@ -192,36 +192,78 @@ pub fn rename_structured_reference(source: &str, table: &str, column: &str, to: 
     let mut out = String::with_capacity(source.len());
     let mut copied = 0;
     for (index, lexeme) in lexemes.iter().enumerate() {
-        let Tok::Structured(raw) = &lexeme.tok else {
-            continue;
-        };
-        let owner = index.checked_sub(1).map(|owner| &lexemes[owner]);
-        let owner_name = match owner.map(|before| &before.tok) {
-            Some(Tok::Ident(name, _)) => name.as_ref(),
-            _ => "",
-        };
-        if !same_name(owner_name, table) {
-            continue;
-        }
-
-        let span = if column.is_empty() {
-            owner
-                .filter(|_| !owner_name.is_empty())
-                .map(|before| before.start..before.end)
+        let renamed = if column.is_empty() {
+            names_table(&lexemes, index, table).then(|| to.to_owned())
         } else {
-            let columns = column_span(raw);
-            same_name(&raw[columns.clone()], column)
-                .then(|| lexeme.start + columns.start..lexeme.start + columns.end)
+            renamed_column(&lexemes, index, table, (column, to))
         };
-        if let Some(replaced) = span {
-            out.push_str(&source[copied..replaced.start]);
-            out.push_str(to);
-            copied = replaced.end;
+        if let Some(text) = renamed {
+            out.push_str(&source[copied..lexeme.start]);
+            out.push_str(&text);
+            copied = lexeme.end;
         }
     }
 
     out.push_str(&source[copied..]);
     out
+}
+
+/// Whether lexeme `index` is the name of `table`: before brackets, or alone,
+/// where it reads the whole table. A function, a sheet and a name after a
+/// sheet are none.
+fn names_table(lexemes: &[Lexeme<'_>], index: usize, table: &str) -> bool {
+    let follows_sheet = index
+        .checked_sub(1)
+        .is_some_and(|before| lexemes[before].tok == Tok::Bang);
+    let is_call_or_sheet = matches!(
+        lexemes.get(index + 1).map(|next| &next.tok),
+        Some(Tok::LParen | Tok::Bang)
+    );
+    !follows_sheet
+        && !is_call_or_sheet
+        && matches!(&lexemes[index].tok, Tok::Ident(name, false) if same_name(name, table))
+}
+
+/// The brackets at lexeme `index` with the column `from` written as `to`,
+/// when they belong to `table` (empty for brackets without a table name) and
+/// name that column.
+fn renamed_column(
+    lexemes: &[Lexeme<'_>],
+    index: usize,
+    table: &str,
+    (from, to): (&str, &str),
+) -> Option<String> {
+    let Tok::Structured(text) = &lexemes[index].tok else {
+        return None;
+    };
+    let owner = match index.checked_sub(1).map(|before| &lexemes[before].tok) {
+        Some(Tok::Ident(name, _)) => name.as_ref(),
+        _ => "",
+    };
+    if !same_name(owner, table) {
+        return None;
+    }
+
+    let brackets = read_brackets(text, TableSpelling::Typed).ok()?;
+    let mut is_renamed = false;
+    let columns = brackets.columns.as_ref().try_map(|name| {
+        if same_name(name, from) {
+            is_renamed = true;
+            return Some(to);
+        }
+        Some(name.as_ref())
+    })?;
+    is_renamed.then(|| {
+        let mut renamed = String::with_capacity(text.len() + to.len());
+        write_table_ref(
+            None,
+            brackets.rows,
+            columns,
+            TableSpelling::Typed,
+            &mut renamed,
+        );
+        renamed
+    })
 }
 
 #[must_use]
@@ -307,20 +349,6 @@ pub fn remove_formula_sheet(source: &str, sheet: &str) -> String {
     out
 }
 
-fn same_name(left: &str, right: &str) -> bool {
-    left.to_lowercase() == right.to_lowercase()
-}
-
-/// The byte span of the column name in a structured reference token:
-/// `[Column]`, `[@Column]` or `[[#Section],[Column]]`.
-fn column_span(raw: &str) -> std::ops::Range<usize> {
-    if let Some(separator) = raw.strip_prefix("[[").and_then(|inner| inner.find("],[")) {
-        return separator + 5..raw.len() - 2;
-    }
-    let start = if raw.starts_with("[@") { 2 } else { 1 };
-    start..raw.len() - 1
-}
-
 /// Tokens past half the source length that the first token buffer holds.
 const TOKEN_SLACK: usize = 4;
 
@@ -336,21 +364,29 @@ struct Lexeme<'a> {
 }
 
 /// One reference in the source text, as the parser reads it: a cell, range
-/// or 3-D reference, a table reference, `#REF!`, or a qualified name
-/// (`Sheet2!Rate`, `Budget.xlsx!Total`).
+/// or 3-D reference, a table reference, `#REF!`, or a name.
 struct Reference {
     /// The cell, spill (`A1#`) or range of a cell, range or 3-D reference,
     /// without its sheet qualifier. A table reference, `#REF!` and a name
     /// have none.
     ast: Option<Ast>,
     qualified: bool,
-    /// A qualified name, which only [`write_references`] pairs with a node.
-    name: bool,
+    /// Set for a name, which only [`write_references`] pairs with a node.
+    name: Option<NameText>,
     /// Byte offset of the reference, with its sheet or workbook qualifier.
     start: usize,
     /// Byte offset of the coordinates.
     coordinates_start: usize,
     end: usize,
+}
+
+/// How a name stands in formula text.
+#[derive(Clone, Copy, PartialEq)]
+enum NameText {
+    /// After a sheet or a workbook: `Sheet2!Rate`, `Budget.xlsx!Total`.
+    Qualified,
+    /// Alone: a defined name, a table's name or a LET or LAMBDA name.
+    Bare,
 }
 
 impl Reference {
@@ -359,7 +395,7 @@ impl Reference {
         Self {
             ast: None,
             qualified: false,
-            name: false,
+            name: None,
             start: lexemes[first].start,
             coordinates_start: lexemes[first].start,
             end: lexemes[last].end,
@@ -369,7 +405,7 @@ impl Reference {
     /// A qualified name from lexeme `first` to the name at lexeme `last`.
     fn name(lexemes: &[Lexeme<'_>], first: usize, last: usize) -> Self {
         Self {
-            name: true,
+            name: Some(NameText::Qualified),
             ..Self::whole(lexemes, first, last)
         }
     }
@@ -425,7 +461,7 @@ enum OnSheet<'a> {
 }
 
 fn sheet_of<'a>(reference: &Reference, lexemes: &'a [Lexeme<'_>]) -> OnSheet<'a> {
-    if !reference.qualified && !reference.name {
+    if !reference.qualified && reference.name.is_none() {
         return OnSheet::OfFormula;
     }
 
@@ -517,29 +553,30 @@ pub(crate) fn write_references_as(
     // A qualified name pairs with its node when the name table tells the
     // bound ones apart, or when the tree holds none bound; else names stay
     // as written and only references pair.
-    let pair_names = names.names.is_some() || !has_defined_name(ast);
-    let spans: Vec<Reference> = lex(source).map_or_else(Vec::new, |lexemes| {
-        references(&lexemes)
-            .into_iter()
-            .filter(|span| pair_names || !span.name)
-            .collect()
-    });
-    let table = names.names.filter(|_| pair_names);
+    let mut pairing = NamePairing {
+        qualified: names.names.is_some() || !has_defined_name(ast),
+        bare: false,
+        table: names.names,
+    };
+    let mut spans: Vec<Reference> =
+        lex(source).map_or_else(Vec::new, |lexemes| references(&lexemes));
+    // A table's name alone is a reference in the tree, `#REF!` once the table
+    // is gone, but a plain name in the text. Then the plain names of both are
+    // paired too.
+    let mut nodes = 0;
+    for_each_reference(ast, pairing, &mut |_| nodes += 1);
+    pairing.bare = nodes != spans.iter().filter(|span| pairing.takes_text(span)).count();
+    spans.retain(|span| pairing.takes_text(span));
     let mut out = String::with_capacity(source.len());
     let mut copied = 0;
     let mut count = 0;
-    for_each_reference(ast, pair_names, table, &mut |node| {
+    for_each_reference(ast, pairing, &mut |node| {
         let Some(span) = spans.get(count) else {
             count += 1;
             return;
         };
         count += 1;
-        // A bound name of another workbook stays as written; a
-        // sheet-qualified one writes its sheet's name now, and an unbound
-        // one (in a defined name's formula) writes its text, which a sheet
-        // rename may have changed.
-        if matches!(node, Ast::DefinedName(id, _) if !table.is_some_and(|names_table| names_table.is_sheet_qualified(*id)))
-        {
+        if pairing.stays_as_written(node) {
             return;
         }
         // The usual reference that no edit moved.
@@ -568,6 +605,9 @@ pub(crate) fn write_references_as(
     debug_assert_eq!(count, spans.len(), "references of {source}");
     if count != spans.len() {
         out.clear();
+        if source.starts_with('=') {
+            out.push('=');
+        }
         write_ast_with_names(ast, &mut out, names);
         return out;
     }
@@ -580,20 +620,72 @@ fn has_defined_name(ast: &Ast) -> bool {
     matches!(ast, Ast::DefinedName(..)) || ast.any_child(&mut has_defined_name)
 }
 
+/// Which names of a formula's text and tree [`write_references`] pairs.
+#[derive(Clone, Copy)]
+struct NamePairing<'n> {
+    qualified: bool,
+    bare: bool,
+    table: Option<&'n NameTable>,
+}
+
+impl NamePairing<'_> {
+    /// Whether the text of `node` is right whatever the tree says. A bound
+    /// name of another workbook stays as written; a sheet-qualified one
+    /// writes its sheet's name now, and an unbound one (in a defined name's
+    /// formula) writes its text, which a sheet rename may have changed.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "every other node is no name"
+    )]
+    fn stays_as_written(self, node: &Ast) -> bool {
+        match node {
+            Ast::DefinedName(id, _) => !self
+                .table
+                .is_some_and(|names| names.is_sheet_qualified(*id)),
+            Ast::Name(name) => !name.contains('!'),
+            Ast::LetName { .. } | Ast::Parameter { .. } => true,
+            _ => false,
+        }
+    }
+
+    /// Whether `span` of the text is paired.
+    const fn takes_text(self, span: &Reference) -> bool {
+        match span.name {
+            None => true,
+            Some(NameText::Qualified) => self.qualified,
+            Some(NameText::Bare) => self.bare,
+        }
+    }
+
+    /// Whether `node` is a name that is paired.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "every other node is no name"
+    )]
+    fn takes(self, node: &Ast) -> bool {
+        let is_qualified = match node {
+            Ast::Name(name) => name.contains('!'),
+            Ast::DefinedName(id, _) => self
+                .table
+                .is_some_and(|names| names.is_written_qualified(*id)),
+            Ast::LetName { .. } | Ast::Parameter { .. } => false,
+            _ => return false,
+        };
+        if is_qualified {
+            self.qualified
+        } else {
+            self.bare
+        }
+    }
+}
+
 /// Visit each reference of `ast` in source order: the nodes that
-/// [`references`] finds in the text. With `names`, also each qualified
-/// name: an unbound one written with `!`, and a bound one that `table`
-/// writes with a qualifier.
+/// [`references`] finds in the text, and the names that `pairing` takes.
 #[expect(
     clippy::wildcard_enum_match_arm,
     reason = "every other node is walked through its children"
 )]
-fn for_each_reference(
-    ast: &Ast,
-    names: bool,
-    table: Option<&NameTable>,
-    visit: &mut NodeVisit<'_>,
-) {
+fn for_each_reference(ast: &Ast, pairing: NamePairing<'_>, visit: &mut NodeVisit<'_>) {
     match ast {
         Ast::Cell(..)
         | Ast::SheetCell(..)
@@ -606,15 +698,27 @@ fn for_each_reference(
         | Ast::Structured(_)
         | Ast::InvalidRef
         | Ast::Func(Func::TrimRef(_), ..) => visit(ast),
-        Ast::Name(name) if names && name.contains('!') => visit(ast),
-        Ast::DefinedName(id, _)
-            if names && table.is_some_and(|names_table| names_table.is_written_qualified(*id)) =>
+        name if pairing.takes(name) => visit(name),
+        // The text declares the parameters before the body.
+        Ast::Lambda(definition) => {
+            for parameter in &definition.parameters {
+                for_each_reference(parameter, pairing, visit);
+            }
+            for_each_reference(&definition.body, pairing, visit);
+        }
+        // `TAX(A1)`, a call of a defined name, starts with a function's name
+        // in the text.
+        Ast::UnknownFunc(call)
+            if call.name == LAMBDA_CALL
+                && matches!(call.args.first(), Some(Ast::DefinedName(..))) =>
         {
-            visit(ast);
+            for argument in call.args.iter().skip(1) {
+                for_each_reference(argument, pairing, visit);
+            }
         }
         _ => {
             ast.any_child(&mut |child| {
-                for_each_reference(child, names, table, visit);
+                for_each_reference(child, pairing, visit);
                 false
             });
         }
@@ -764,7 +868,19 @@ fn reference_lead(lexemes: &[Lexeme<'_>], index: usize) -> Lead {
         {
             coordinates_lead(lexemes, index, index + 4, true)
         }
-        (Some(Tok::Ident(..)), _) | (Some(Tok::Num(_)), Some(Tok::Colon | Tok::TrimColon(_))) => {
+        (Some(Tok::Ident(name, _)), _) => {
+            let lead = coordinates_lead(lexemes, index, index, false);
+            let is_value = name.eq_ignore_ascii_case("TRUE") || name.eq_ignore_ascii_case("FALSE");
+            if lead.reference.is_some() || is_value {
+                return lead;
+            }
+            let bare = Reference {
+                name: Some(NameText::Bare),
+                ..Reference::whole(lexemes, index, index)
+            };
+            Lead::found(bare, index + 1)
+        }
+        (Some(Tok::Num(_)), Some(Tok::Colon | Tok::TrimColon(_))) => {
             coordinates_lead(lexemes, index, index, false)
         }
         _ => Lead::skip(index + 1),
@@ -786,7 +902,7 @@ fn coordinates_lead(
             Reference {
                 ast: Some(ast),
                 qualified,
-                name: false,
+                name: None,
                 start: lexemes[start].start,
                 coordinates_start: lexemes[coordinates].start,
                 end: lexemes[next - 1].end,

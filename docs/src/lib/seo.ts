@@ -22,7 +22,7 @@ export function pageTitle(name: string): string {
 
 /**
  * Sections whose pages show the card of the group above them: an API symbol
- * page its entry point's card (`/docs/api/core/from-csv/` → `/docs/api/core/`),
+ * page its entry point's card (`/docs/api/core/open-csv/` → `/docs/api/core/`),
  * a function page its family's card. Nobody shares one of those pages on its
  * own, and a card for each of them would outgrow the deploy's upload limit.
  */

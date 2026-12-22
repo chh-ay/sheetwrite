@@ -1,6 +1,8 @@
+use std::collections::VecDeque;
+
 use rustc_hash::FxHashMap;
 use sheetwrite_base::number_conversion::usize_from_u32;
-use sheetwrite_base::{CellError, CellPos, Col, Row};
+use sheetwrite_base::{Axis, CellError, CellPos, Col};
 use sheetwrite_document::{
     BlockError, BlockParts, BlockSize, CellBlock, CellBlockBuilder, CellOffset, CellSource,
     NewFormula, TextId,
@@ -8,9 +10,11 @@ use sheetwrite_document::{
 
 use crate::error::Result;
 
-const TILE_ROWS: u32 = 1024;
 const TILE_COLUMNS: u32 = 16;
-const TILE_SIZE: Option<BlockSize> = BlockSize::new(TILE_ROWS, TILE_COLUMNS);
+/// A block takes its full size at once, and one wide row starts 1,024 of them. So the first block
+/// in its columns is small, and each that fills up is followed by one of twice the rows.
+const TILE_ROWS_MIN: u32 = 16;
+const TILE_ROWS_MAX: u32 = 1024;
 
 /// Cells of a sheet, to put at `first`. Cells the file doesn't have are blank with style 0.
 #[derive(Debug)]
@@ -36,56 +40,42 @@ pub(super) struct Formula<'a> {
     pub(super) held_spill: Option<BlockSize>,
 }
 
-/// The blocks of one band of rows. A block exists once a cell in it does, so a sheet with few
-/// cells far apart takes little memory.
+/// The blocks being filled. One exists once a cell in it does, so a sheet with few cells far apart
+/// takes little memory.
 #[derive(Debug, Default)]
 pub(super) struct Tiles {
-    band: u32,
-    /// By column, one for each `TILE_COLUMNS`.
-    open: Vec<Option<Tile>>,
-    /// The leftmost block is last.
-    finished: Vec<PlacedBlock>,
+    /// One for each `TILE_COLUMNS` columns.
+    strips: Vec<Strip>,
+    finished: VecDeque<PlacedBlock>,
+}
+
+#[derive(Debug)]
+struct Strip {
+    open: Option<Tile>,
+    next_row_count: u32,
 }
 
 #[derive(Debug)]
 struct Tile {
+    first: CellPos,
+    row_count: u32,
+    cell_count: u32,
     builder: CellBlockBuilder,
     /// The shared strings this block already has.
     shared: FxHashMap<u32, TextId>,
 }
 
 impl Tiles {
-    pub(super) fn start_row(&mut self, row: Row) {
-        let band = row.index().div_euclid(TILE_ROWS);
-        if band != self.band {
-            self.finish_band();
-            self.band = band;
-        }
-    }
-
-    pub(super) fn finish_band(&mut self) {
-        let first_row = Row::new(self.band * TILE_ROWS);
-        for (index, slot) in (0..).zip(&mut self.open) {
-            let first_column = Col::new(index * TILE_COLUMNS);
-            let (Some(tile), Some(row), Some(column)) = (slot.take(), first_row, first_column)
-            else {
-                continue;
-            };
-
-            self.finished.push(PlacedBlock {
-                first: CellPos { row, col: column },
-                block: tile.builder.finish(),
-            });
-        }
-
-        self.finished.reverse();
+    pub(super) fn finish(&mut self) {
+        let last = self.strips.iter_mut().filter_map(Strip::finish);
+        self.finished.extend(last);
     }
 
     pub(super) fn take_finished(&mut self) -> Option<PlacedBlock> {
-        self.finished.pop()
+        self.finished.pop_front()
     }
 
-    /// Sets a cell of the row started last.
+    /// Sets a cell. Its row is the one of the cell before or further down.
     pub(super) fn set(
         &mut self,
         at: CellPos,
@@ -93,22 +83,26 @@ impl Tiles {
         value: Value<'_>,
         formula: Option<Formula<'_>>,
     ) -> Result<()> {
-        let column = at.col.index();
-        let index = usize_from_u32(column.div_euclid(TILE_COLUMNS));
-        if self.open.len() <= index {
-            self.open.resize_with(index + 1, || None);
+        let index = usize_from_u32(at.col.index().div_euclid(TILE_COLUMNS));
+        if self.strips.len() <= index {
+            self.strips.resize_with(index + 1, Strip::default);
         }
 
-        let slot = &mut self.open[index];
-        let tile = match slot {
+        let strip = &mut self.strips[index];
+        if strip.open.as_ref().is_some_and(|tile| !tile.reaches(at)) {
+            self.finished.extend(strip.finish());
+        }
+
+        let tile = match &mut strip.open {
             Some(tile) => tile,
-            None => slot.insert(Tile::new()?),
+            None => strip.open.insert(Tile::new(at, strip.next_row_count)?),
         };
 
         let offset = CellOffset {
-            row: at.row.index().rem_euclid(TILE_ROWS),
-            column: column.rem_euclid(TILE_COLUMNS),
+            row: at.row.index() - tile.first.row.index(),
+            column: at.col.index() - tile.first.col.index(),
         };
+        tile.cell_count += 1;
 
         let source = tile.source(value)?;
         let content = match formula {
@@ -122,13 +116,54 @@ impl Tiles {
     }
 }
 
+impl Default for Strip {
+    fn default() -> Self {
+        Self {
+            open: None,
+            next_row_count: TILE_ROWS_MIN,
+        }
+    }
+}
+
+impl Strip {
+    fn finish(&mut self) -> Option<PlacedBlock> {
+        let tile = self.open.take()?;
+        let is_well_used = tile.cell_count >= tile.row_count;
+        self.next_row_count = if is_well_used {
+            TILE_ROWS_MAX.min(tile.row_count * 2)
+        } else {
+            TILE_ROWS_MIN
+        };
+
+        Some(PlacedBlock {
+            first: tile.first,
+            block: tile.builder.finish(),
+        })
+    }
+}
+
 impl Tile {
-    fn new() -> Result<Self> {
-        let size = TILE_SIZE.ok_or(BlockError::TooLarge)?;
+    /// Starts at the row of `at`, its first cell, and ends with the sheet at the latest.
+    fn new(at: CellPos, row_count_max: u32) -> Result<Self> {
+        let rows_left = Axis::Row.length() - at.row.index();
+        let row_count = row_count_max.min(rows_left);
+        let size = BlockSize::new(row_count, TILE_COLUMNS).ok_or(BlockError::TooLarge)?;
+        let first_column = at.col.index() - at.col.index().rem_euclid(TILE_COLUMNS);
+
         Ok(Self {
+            first: CellPos {
+                row: at.row,
+                col: Col::new(first_column).ok_or(BlockError::OutsideBlock)?,
+            },
+            row_count,
+            cell_count: 0,
             builder: CellBlockBuilder::new(size, BlockParts::ContentAndStyles)?,
             shared: FxHashMap::default(),
         })
+    }
+
+    const fn reaches(&self, at: CellPos) -> bool {
+        at.row.index() < self.first.row.index() + self.row_count
     }
 
     fn source(&mut self, value: Value<'_>) -> Result<CellSource> {
