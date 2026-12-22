@@ -20,8 +20,12 @@ export async function downloadCsv(
   const progress = grid.progress({ message: `Exporting ${filename}` });
   try {
     const file = exportCsv(grid.store, { ...options, signal });
-    const blob = await new Response(file.stream).blob();
+    const content = new Response(file.stream).blob();
+    // The report fails with the cause, which the blob's own error can hide.
+    content.catch(() => {});
     const report = await file.reportAfterRead;
+    const blob = await content;
+
     signal.throwIfAborted();
     downloadBytesIn(lifetime, blob, filename, "text/csv;charset=utf-8");
     return report;
