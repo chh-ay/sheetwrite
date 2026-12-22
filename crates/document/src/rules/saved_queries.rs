@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::names::{folded, NamesInUse};
 use super::{other_than_changed, workbook_key};
@@ -87,12 +87,23 @@ fn check_joins(queries: &[(&SavedQuery, ObjectKey)]) -> Result<(), ObjectRefusal
         }
     }
 
-    let waits_forever = queries
+    // What is left waits for a cycle or is in one. Following the joins ends in it.
+    let waiting: BTreeMap<&ObjectId, (&SavedQuery, &ObjectKey)> = queries
         .iter()
-        .find(|(query, _)| unmet_joins.contains_key(&query.id));
-    waits_forever.map_or(Ok(()), |(_, key)| {
-        Err(ObjectRefusal::JoinsItself(key.clone()))
-    })
+        .filter(|(query, _)| unmet_joins.contains_key(&query.id))
+        .map(|(query, key)| (&query.id, (*query, key)))
+        .collect();
+    let mut followed = BTreeSet::new();
+    let mut current = waiting.values().next();
+    while let Some((query, key)) = current {
+        if !followed.insert(&query.id) {
+            return Err(ObjectRefusal::JoinsItself((*key).clone()));
+        }
+
+        current = query.joined_query_ids().find_map(|id| waiting.get(id));
+    }
+
+    Ok(())
 }
 
 #[cfg(test)]
