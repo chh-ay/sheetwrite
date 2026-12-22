@@ -1,7 +1,8 @@
-//! Cells and areas are text, `B2` and `B2:C5`, in the one spelling that
-//! [`write_area`] gives them. An address with its sheet reads as people write it.
+//! Cells, areas and columns are text, `B2`, `B2:C5` and `B`, in the one
+//! spelling that [`write_area`] gives them. An address with its sheet reads as
+//! people write it.
 
-use sheetwrite_base::a1_notation::{read_written_area, write_area};
+use sheetwrite_base::a1_notation::{read_written_area, write_area, write_column_letters};
 use sheetwrite_base::{Area, CellPos, Col, Row};
 
 use super::{write_string, Input, Record};
@@ -11,6 +12,27 @@ const FIRST_CELL: CellPos = match (Row::new(0), Col::new(0)) {
     (Some(row), Some(column)) => CellPos { row, col: column },
     _ => unreachable!(),
 };
+
+impl Record for Col {
+    fn read(input: &mut Input<'_, '_>) -> Self {
+        let text = input.string();
+        let first_cell = read_written_area(&format!("{text}1")).map(Area::first);
+
+        // `B1` would pass as `B11`, so the letters have to be the whole text.
+        let column = first_cell.map(|cell| cell.col).filter(|column| {
+            let mut written = String::new();
+            write_column_letters(column.index(), &mut written);
+            written == text
+        });
+        input.checked(column, || FIRST_CELL.col)
+    }
+
+    fn write(&self, out: &mut String) {
+        out.push('"');
+        write_column_letters(self.index(), out);
+        out.push('"');
+    }
+}
 
 impl Record for CellPos {
     fn read(input: &mut Input<'_, '_>) -> Self {

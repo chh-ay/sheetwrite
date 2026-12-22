@@ -1,5 +1,5 @@
 use super::color::Color;
-use crate::record::{choice, record, Fields, Input, ObjectWriter, Record};
+use crate::record::{choice, record, Choice, Fields, Input, ObjectWriter, Record};
 
 record! {
     #[derive(Default, Hash)]
