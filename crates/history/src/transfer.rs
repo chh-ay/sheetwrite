@@ -257,7 +257,7 @@ fn skip_formula_tail(input: &mut Reader<'_>) -> Result<(), InvalidTransfer> {
     // Compiled flag, error slot, volatile, spill references and array flags.
     input.u8()?;
     let error = input.u32()?;
-    if error != NO_ERROR && CellError::from_slot(u64::from(error)).is_none() {
+    if error != NO_ERROR && CellError::from_stored(u64::from(error)).is_none() {
         return Err(InvalidTransfer);
     }
     input.take(3)?;
@@ -274,8 +274,8 @@ fn skip_formula_tail(input: &mut Reader<'_>) -> Result<(), InvalidTransfer> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use sheetwrite_base::cell_kind::{KIND_EMPTY, KIND_FORMULA, KIND_STRING};
     use sheetwrite_base::number_conversion::u32_from_usize;
+    use sheetwrite_base::{KIND_EMPTY, KIND_FORMULA, KIND_STRING};
 
     /// Writer for the engine layout, used to build test blocks.
     #[derive(Default)]

@@ -4,18 +4,41 @@ mod texts;
 
 use std::num::NonZeroU32;
 
-use sheetwrite_base::cell_kind::{
-    is_source_kind, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_FORMULA, KIND_NUMBER, KIND_STRING,
-};
 use sheetwrite_base::number_conversion::usize_from_u32;
-use sheetwrite_base::CellError;
+use sheetwrite_base::{CellError, CellKind};
 
 use texts::Texts;
 
-const KIND_NOT_LOADED: u8 = 16;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum BlockKind {
+    Loaded(CellKind),
+    NotLoaded,
+}
+
+impl BlockKind {
+    pub(crate) const BLANK: Self = Self::Loaded(CellKind::Empty);
+
+    const NOT_LOADED_BYTE: u8 = 16;
+
+    pub(crate) const fn byte(self) -> u8 {
+        match self {
+            Self::Loaded(kind) => kind.byte(),
+            Self::NotLoaded => Self::NOT_LOADED_BYTE,
+        }
+    }
+
+    pub(crate) const fn from_byte(byte: u8) -> Option<Self> {
+        match CellKind::from_byte(byte) {
+            Some(kind) => Some(Self::Loaded(kind)),
+            None if byte == Self::NOT_LOADED_BYTE => Some(Self::NotLoaded),
+            None => None,
+        }
+    }
+}
+
 const _: () = assert!(
-    !is_source_kind(KIND_NOT_LOADED),
-    "a cell that is not loaded never reads as a stored kind"
+    CellKind::from_byte(BlockKind::NOT_LOADED_BYTE).is_none() && size_of::<BlockKind>() == 1,
+    "a cell that is not loaded has a byte of its own, and a kind takes one byte"
 );
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -51,31 +74,11 @@ pub struct CellOffset {
     pub column: u32,
 }
 
-/// Writing a block to a sheet leaves the part it does not hold unchanged.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum BlockParts {
-    Content,
-    Styles,
-    ContentAndStyles,
-}
-
-impl BlockParts {
-    #[must_use]
-    pub const fn has_content(self) -> bool {
-        matches!(self, Self::Content | Self::ContentAndStyles)
-    }
-
-    #[must_use]
-    pub const fn has_styles(self) -> bool {
-        matches!(self, Self::Styles | Self::ContentAndStyles)
-    }
-}
-
 /// The payload is a number's bits, 0 or 1, an error's slot, or an index into
 /// the block's texts or formulas.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Stored {
-    pub(crate) kind: u8,
+    pub(crate) kind: BlockKind,
     pub(crate) payload: u64,
 }
 
@@ -87,127 +90,167 @@ pub(crate) struct FormulaCell {
 }
 
 /// Column by column, because the engine reads sheets that way.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub(crate) struct Content {
-    pub(crate) kinds: Vec<u8>,
+    pub(crate) kinds: Vec<BlockKind>,
     pub(crate) payloads: Vec<u64>,
     pub(crate) texts: Texts,
     pub(crate) formulas: Vec<FormulaCell>,
 }
 
 impl Content {
-    pub(crate) fn clear(&mut self) {
-        self.kinds.clear();
-        self.payloads.clear();
-        self.texts.clear();
-        self.formulas.clear();
-    }
-
-    pub(crate) fn is_valid_value(&self, stored: Stored) -> bool {
+    /// `None` for what no cell holds. The builder and the reader keep nothing
+    /// that this refuses.
+    pub(crate) fn decode(&self, stored: Stored) -> Option<BlockCell<'_>> {
         let Stored { kind, payload } = stored;
         match kind {
-            KIND_EMPTY => payload == 0,
-            KIND_NUMBER => f64::from_bits(payload).is_finite(),
-            KIND_STRING => self.texts.contains(payload),
-            KIND_BOOL => payload <= 1,
-            KIND_ERROR => CellError::from_slot(payload).is_some(),
-            _ => false,
-        }
-    }
-
-    pub(crate) fn is_valid(&self, stored: Stored) -> bool {
-        match stored.kind {
-            KIND_FORMULA => {
-                usize::try_from(stored.payload).is_ok_and(|position| position < self.formulas.len())
+            BlockKind::Loaded(CellKind::Empty) => (payload == 0).then_some(BlockCell::Blank),
+            BlockKind::Loaded(CellKind::Number) => {
+                let number = f64::from_bits(payload);
+                number.is_finite().then_some(BlockCell::Number(number))
             }
-            KIND_NOT_LOADED => stored.payload == 0,
-            _ => self.is_valid_value(stored),
+            BlockKind::Loaded(CellKind::String) => {
+                let text = self.texts.get(u32::try_from(payload).ok()?)?;
+                Some(BlockCell::Text(text))
+            }
+            BlockKind::Loaded(CellKind::Bool) => {
+                (payload <= 1).then_some(BlockCell::Bool(payload == 1))
+            }
+            BlockKind::Loaded(CellKind::Error) => {
+                CellError::from_stored(payload).map(BlockCell::Error)
+            }
+            BlockKind::Loaded(CellKind::Formula) => {
+                let formula = self.formulas.get(usize::try_from(payload).ok()?)?;
+                Some(BlockCell::Formula(BlockFormula {
+                    content: self,
+                    formula,
+                }))
+            }
+            BlockKind::NotLoaded => (payload == 0).then_some(BlockCell::NotLoaded),
         }
     }
 
-    /// `None` only for content that [`Self::is_valid`] refuses.
-    fn decode(&self, stored: Stored) -> Option<BlockCell<'_>> {
-        let Stored { kind, payload } = stored;
-        let cell = match kind {
-            KIND_EMPTY => BlockCell::Blank,
-            KIND_NUMBER => BlockCell::Number(f64::from_bits(payload)),
-            KIND_STRING => BlockCell::Text(self.texts.get(u32::try_from(payload).ok()?)?),
-            KIND_BOOL => BlockCell::Bool(payload != 0),
-            KIND_ERROR => BlockCell::Error(CellError::from_slot(payload)?),
-            KIND_FORMULA => BlockCell::Formula(BlockFormula {
-                content: self,
-                formula: self.formulas.get(usize::try_from(payload).ok()?)?,
-            }),
-            KIND_NOT_LOADED => BlockCell::NotLoaded,
-            _ => return None,
+    /// A saved result is a value: not a formula, and not a cell left unread.
+    pub(crate) fn is_valid_formula(&self, formula: &FormulaCell) -> bool {
+        let is_value = |saved| {
+            !matches!(
+                self.decode(saved),
+                None | Some(BlockCell::Formula(_) | BlockCell::NotLoaded)
+            )
         };
 
-        Some(cell)
+        self.texts.get(formula.text).is_some() && formula.saved.is_none_or(is_value)
+    }
+
+    /// Everything kept can be decoded. If it couldn't, the cell would count as
+    /// not loaded, which never overwrites anything.
+    fn kept(&self, stored: Stored) -> BlockCell<'_> {
+        self.decode(stored).unwrap_or(BlockCell::NotLoaded)
     }
 }
 
 /// Styles are numbers of the workbook the block was taken from, so it can be
-/// written only to that workbook.
-#[derive(Clone, Debug, Default)]
+/// written only to that workbook, and nothing sends one to a peer yet.
+#[derive(Clone, Debug)]
 pub struct CellBlock {
-    shape: Option<Shape>,
-    content: Content,
-    styles: Vec<u32>,
+    size: BlockSize,
+    data: BlockData,
 }
 
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct Shape {
-    pub(crate) size: BlockSize,
-    pub(crate) parts: BlockParts,
+/// Each list has one entry per cell of the block.
+#[derive(Clone, Debug)]
+enum BlockData {
+    Content(Content),
+    Styles(Vec<u32>),
+    Both(Content, Vec<u32>),
 }
 
 impl CellBlock {
     #[must_use]
-    pub fn size(&self) -> Option<BlockSize> {
-        self.shape.map(|shape| shape.size)
+    pub const fn size(&self) -> BlockSize {
+        self.size
     }
 
+    /// `None` when the block holds only styles. Writing it to a sheet then
+    /// leaves the content there unchanged.
     #[must_use]
-    pub fn parts(&self) -> Option<BlockParts> {
-        self.shape.map(|shape| shape.parts)
+    pub const fn content(&self) -> Option<BlockContent<'_>> {
+        match &self.data {
+            BlockData::Content(content) | BlockData::Both(content, _) => Some(BlockContent {
+                size: self.size,
+                content,
+            }),
+            BlockData::Styles(_) => None,
+        }
     }
 
+    /// `None` when the block holds only content. Writing it to a sheet then
+    /// leaves the styles there unchanged.
     #[must_use]
-    pub fn cell(&self, at: CellOffset) -> Option<BlockCell<'_>> {
-        let position = self.position(at)?;
-        self.content.decode(Stored {
+    pub fn styles(&self) -> Option<BlockStyles<'_>> {
+        match &self.data {
+            BlockData::Styles(styles) | BlockData::Both(_, styles) => Some(BlockStyles {
+                size: self.size,
+                styles,
+            }),
+            BlockData::Content(_) => None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct BlockContent<'a> {
+    size: BlockSize,
+    content: &'a Content,
+}
+
+impl<'a> BlockContent<'a> {
+    /// `None` outside the block.
+    #[must_use]
+    pub fn cell(self, at: CellOffset) -> Option<BlockCell<'a>> {
+        let position = position_in(self.size, at)?;
+
+        Some(self.content.kept(Stored {
             kind: *self.content.kinds.get(position)?,
             payload: *self.content.payloads.get(position)?,
-        })
+        }))
     }
 
+    /// The cells of each column, from the top down.
+    pub fn columns(self) -> impl Iterator<Item = impl Iterator<Item = BlockCell<'a>> + 'a> + 'a {
+        let content = self.content;
+        let row_count = usize_from_u32(self.size.rows.get());
+
+        content
+            .kinds
+            .chunks_exact(row_count)
+            .zip(content.payloads.chunks_exact(row_count))
+            .map(move |(kinds, payloads)| {
+                kinds
+                    .iter()
+                    .zip(payloads)
+                    .map(move |(&kind, &payload)| content.kept(Stored { kind, payload }))
+            })
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct BlockStyles<'a> {
+    size: BlockSize,
+    styles: &'a [u32],
+}
+
+impl<'a> BlockStyles<'a> {
+    /// `None` outside the block.
     #[must_use]
-    pub fn style(&self, at: CellOffset) -> Option<u32> {
-        self.styles.get(self.position(at)?).copied()
+    pub fn style(self, at: CellOffset) -> Option<u32> {
+        self.styles.get(position_in(self.size, at)?).copied()
     }
 
-    fn position(&self, at: CellOffset) -> Option<usize> {
-        position_in(self.size()?, at)
-    }
-
-    pub(crate) const fn content(&self) -> &Content {
-        &self.content
-    }
-
-    pub(crate) fn styles(&self) -> &[u32] {
-        &self.styles
-    }
-
-    pub(crate) fn clear_for_reading(&mut self) -> (&mut Content, &mut Vec<u32>) {
-        self.shape = None;
-        self.content.clear();
-        self.styles.clear();
-
-        (&mut self.content, &mut self.styles)
-    }
-
-    pub(crate) const fn set_shape(&mut self, shape: Shape) {
-        self.shape = Some(shape);
+    /// The styles of each column, from the top down.
+    pub fn columns(self) -> std::slice::ChunksExact<'a, u32> {
+        self.styles
+            .chunks_exact(usize_from_u32(self.size.rows.get()))
     }
 }
 
@@ -274,7 +317,7 @@ impl<'a> BlockFormula<'a> {
     /// A circular formula shows the result its file saved until it calculates.
     #[must_use]
     pub fn saved(&self) -> Option<BlockCell<'a>> {
-        self.content.decode(self.formula.saved?)
+        Some(self.content.kept(self.formula.saved?))
     }
 }
 

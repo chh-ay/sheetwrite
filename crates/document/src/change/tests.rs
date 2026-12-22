@@ -1,8 +1,8 @@
 use sheetwrite_base::{CellPos, Col, Row};
 
 use super::{RowOrder, ScatteredCells};
-use crate::cell_block::builder::CellBlockBuilder;
-use crate::cell_block::{BlockParts, BlockSize};
+use crate::cell_block::builder::{BlockParts, CellBlockBuilder};
+use crate::cell_block::BlockSize;
 
 #[test]
 fn scattered_cells_need_one_place_for_each_row() {

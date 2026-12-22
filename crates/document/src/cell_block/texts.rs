@@ -9,9 +9,20 @@ pub(crate) struct Texts {
 impl Texts {
     pub(crate) const BYTES_MAX: u32 = u32::MAX >> 1;
 
-    pub(crate) fn clear(&mut self) {
-        self.joined.clear();
-        self.ends.clear();
+    /// `None` unless the ends rise to the whole length and none splits a
+    /// character.
+    pub(crate) fn from_joined(joined: &str, ends: Vec<u32>) -> Option<Self> {
+        let mut start = 0;
+        let mut are_whole = true;
+        for &end in &ends {
+            are_whole &= start <= end && joined.is_char_boundary(usize_from_u32(end));
+            start = end;
+        }
+
+        (are_whole && usize_from_u32(start) == joined.len()).then(|| Self {
+            joined: joined.to_owned(),
+            ends,
+        })
     }
 
     pub(crate) fn push(&mut self, text: &str) -> Option<u32> {
@@ -38,40 +49,11 @@ impl Texts {
         self.joined.get(usize_from_u32(start)..usize_from_u32(end))
     }
 
-    pub(crate) fn contains(&self, index: u64) -> bool {
-        usize::try_from(index).is_ok_and(|position| position < self.ends.len())
-    }
-
     pub(crate) fn joined(&self) -> &str {
         &self.joined
     }
 
     pub(crate) fn ends(&self) -> &[u32] {
         &self.ends
-    }
-
-    #[must_use]
-    pub(crate) fn replace_if_valid(
-        &mut self,
-        joined: &str,
-        ends: impl Iterator<Item = u32>,
-    ) -> bool {
-        self.clear();
-        self.joined.push_str(joined);
-        self.ends.extend(ends);
-
-        let mut start = 0;
-        let mut are_whole = true;
-        for &end in &self.ends {
-            are_whole &= start <= end && joined.is_char_boundary(usize_from_u32(end));
-            start = end;
-        }
-
-        let is_valid = are_whole && usize_from_u32(start) == joined.len();
-        if !is_valid {
-            self.clear();
-        }
-
-        is_valid
     }
 }

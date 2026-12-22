@@ -2,8 +2,8 @@
 //! version. Sources are compared, not calculated values: a formula whose
 //! result changed but whose source did not is not a change.
 
-use sheetwrite_base::cell_kind::{KIND_EMPTY, KIND_FORMULA, KIND_STRING};
 use sheetwrite_base::number_conversion::usize_from_u32;
+use sheetwrite_base::{KIND_EMPTY, KIND_FORMULA, KIND_STRING};
 
 use crate::transfer::Block;
 

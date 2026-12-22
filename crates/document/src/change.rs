@@ -2,8 +2,7 @@ use std::num::NonZeroU32;
 use std::rc::Rc;
 
 use sheetwrite_base::number_conversion::usize_from_u32;
-use sheetwrite_base::shift::{Cut, Shift};
-use sheetwrite_base::{Area, Axis, CellPos, Col};
+use sheetwrite_base::{Area, Axis, CellPos, Cut, Shift};
 
 use crate::cell_block::CellBlock;
 
@@ -64,7 +63,7 @@ pub struct ScatteredCells {
 impl ScatteredCells {
     #[must_use]
     pub fn new(places: Vec<CellPos>, block: CellBlock) -> Option<Self> {
-        let size = block.size()?;
+        let size = block.size();
         let has_a_place_for_each_row =
             size.columns.get() == 1 && usize_from_u32(size.rows.get()) == places.len();
 
@@ -152,6 +151,7 @@ pub struct Table {
     pub place: SheetArea,
     pub has_header_row: bool,
     pub has_totals_row: bool,
+    /// One for each column of `place`, in that order.
     pub columns: Vec<TableColumn>,
 }
 
@@ -159,7 +159,6 @@ pub struct Table {
 pub struct TableColumn {
     pub id: String,
     pub name: String,
-    pub column: Col,
 }
 
 /// The reverse change, then tables, names and cells: each is written in terms

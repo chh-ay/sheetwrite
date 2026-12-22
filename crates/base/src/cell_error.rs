@@ -23,7 +23,7 @@ const _: () = assert!(
 );
 
 // A new error goes before `Circular`. These checks refuse one that `COUNT`,
-// `slot` or `from_slot` leaves out, or that `slot` counts out of order.
+// `slot` or `from_stored` leaves out, or that `slot` counts out of order.
 #[expect(
     clippy::as_conversions,
     reason = "the discriminant is the variant's place in the enum"
@@ -35,12 +35,12 @@ const _: () = {
     );
     let mut slot = 0;
     while slot < CellError::COUNT {
-        match CellError::from_slot(slot as u64) {
+        match CellError::from_stored(slot as u64) {
             Some(error) => assert!(
                 error as usize == slot && error.slot() == slot,
                 "an error's slot is its place in the enum"
             ),
-            None => panic!("from_slot leaves out an error"),
+            None => panic!("from_stored leaves out an error"),
         }
         slot += 1;
     }
@@ -61,12 +61,12 @@ impl From<std::collections::TryReserveError> for CellError {
 
 impl CellError {
     pub const COUNT: usize = 11;
-    /// [`Self::Circular`]'s slot, which [`Self::from_slot`] refuses.
+    /// [`Self::Circular`]'s slot, which [`Self::from_stored`] refuses.
     #[expect(clippy::as_conversions, reason = "u64 holds every usize")]
     pub const CIRCULAR_PAYLOAD: u64 = Self::COUNT as u64;
 
     #[must_use]
-    pub const fn sentinel(self) -> &'static str {
+    pub const fn shown_text(self) -> &'static str {
         match self {
             Self::DivZero => "#DIV/0!",
             Self::Ref => "#REF!",
@@ -102,8 +102,10 @@ impl CellError {
         }
     }
 
+    /// `None` for a number that names no error, and for [`Self::Circular`],
+    /// which no stored or transferred cell holds.
     #[must_use]
-    pub const fn from_slot(slot: u64) -> Option<Self> {
+    pub const fn from_stored(slot: u64) -> Option<Self> {
         match slot {
             0 => Some(Self::DivZero),
             1 => Some(Self::Ref),
@@ -120,11 +122,10 @@ impl CellError {
         }
     }
 
-    /// Reads a cell during a calculation, when it can hold [`Self::Circular`]. A
-    /// number that names no error reads as `#VALUE!`.
+    /// During a calculation, a cell can also hold [`Self::Circular`].
     #[must_use]
-    pub const fn of_payload(payload: u64) -> Self {
-        match Self::from_slot(payload) {
+    pub const fn from_calculated_or_value_error(payload: u64) -> Self {
+        match Self::from_stored(payload) {
             Some(error) => error,
             None if payload == Self::CIRCULAR_PAYLOAD => Self::Circular,
             None => Self::Value,
