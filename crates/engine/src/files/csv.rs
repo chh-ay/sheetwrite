@@ -212,6 +212,11 @@ impl CsvImport {
 
     /// 0 until enough of the file is read to know how.
     #[wasm_bindgen(js_name = rowsRead)]
+    #[must_use]
+    #[expect(
+        clippy::missing_const_for_fn,
+        reason = "wasm_bindgen exports cannot be const"
+    )]
     pub fn rows_read(&self) -> usize {
         self.import.rows_read()
     }
@@ -253,6 +258,7 @@ impl CsvSheet {
     /// `[delimiter, source, encoding, source]`. A delimiter is given, named
     /// by a `sep=` line, consistent, guessed or not found; an encoding is
     /// given, named by its mark, by the bytes, or guessed. Both count from 0.
+    #[must_use]
     pub fn found(&self) -> Vec<u32> {
         let (encoding, encoding_source) = self.file.encoding();
         let (delimiter, delimiter_source) = self
@@ -270,6 +276,7 @@ impl CsvSheet {
     }
 
     /// `[rows, columns]` of the sheet.
+    #[must_use]
     pub fn size(&self) -> Vec<u32> {
         let (rows, columns) = self.file.size();
         vec![rows as u32, columns as u32]
@@ -278,6 +285,7 @@ impl CsvSheet {
     /// Per column of the file: whether it is left out, its type's number (0
     /// for a column of blanks), its number format's place in `formats`, then
     /// the cells of another kind as `[count, places, row, column, …]`.
+    #[must_use]
     pub fn columns(&self) -> Vec<u32> {
         let mut numbers = Vec::new();
         for column in self.file.columns() {
@@ -293,6 +301,7 @@ impl CsvSheet {
     /// Invalid characters, text after a closing quote, a quote never closed,
     /// rows of another length and texts longer than Excel's cells, each as
     /// `[count, places, row, column, …]`.
+    #[must_use]
     pub fn problems(&self) -> Vec<u32> {
         let mut numbers = Vec::new();
         let none = Occurrences::default();
@@ -307,6 +316,7 @@ impl CsvSheet {
     /// The fields of each of the first rows, for a preview: row lengths, in
     /// the order of `firstTexts`.
     #[wasm_bindgen(js_name = firstRowLengths)]
+    #[must_use]
     pub fn first_row_lengths(&self) -> Vec<u32> {
         let rows = self.file.first_rows();
         rows.iter().map(|row| row.len() as u32).collect()
@@ -314,11 +324,13 @@ impl CsvSheet {
 
     /// The fields of the first rows as written, one row after the other.
     #[wasm_bindgen(js_name = firstTexts)]
+    #[must_use]
     pub fn first_texts(&self) -> Vec<String> {
         self.file.first_rows().concat()
     }
 
     /// The number format codes a cell can get, General first and empty.
+    #[must_use]
     pub fn formats(&self) -> Vec<String> {
         EntryFormat::ALL
             .into_iter()
@@ -329,6 +341,11 @@ impl CsvSheet {
     /// Whether any cell has the format at each place of `formats`, one bit
     /// each.
     #[wasm_bindgen(js_name = usedFormats)]
+    #[must_use]
+    #[expect(
+        clippy::missing_const_for_fn,
+        reason = "wasm_bindgen exports cannot be const"
+    )]
     pub fn used_formats(&self) -> u32 {
         self.file.used_formats()
     }
@@ -385,6 +402,7 @@ impl CsvExport {
     /// `CellStore.findTextsFormats`; `undefined` when it is malformed.
     #[expect(
         clippy::too_many_arguments,
+        clippy::fn_params_excessive_bools,
         reason = "a WebAssembly export: JavaScript passes the settings as plain arguments, without building an object for one call per file"
     )]
     pub fn create(
@@ -464,6 +482,7 @@ impl CsvExport {
     /// The cells whose text starts like a formula, then those with a
     /// character that the encoding lacks, each as
     /// `[count, places, row, column, …]` by their place in the file.
+    #[must_use]
     pub fn problems(&self) -> Vec<u32> {
         let mut numbers = Vec::new();
         push_occurrences(&mut numbers, self.export.formula_like());

@@ -32,6 +32,7 @@ import type {
   Selection,
   SheetId,
 } from "./coordinates.js";
+import type { CsvWriteOptions, CsvWriteReport } from "./csv.js";
 import type {
   AggregateOp,
   ColumnarData,
@@ -549,8 +550,11 @@ export interface GridActions {
   pasteVisibleRows(): void;
   /** Clear the selected cells' contents, keeping their formatting; does nothing when read-only. */
   clearContents(): void;
-  /** Download the active sheet as CSV. Never throws; a failure emits `export-error`. */
-  exportCsv(filename?: string): void;
+  /**
+   * Download the active sheet as CSV. Resolves when the download starts and never
+   * rejects; a failure emits `export-error`.
+   */
+  exportCsv(filename?: string): Promise<void>;
   /**
    * Download the active sheet as XLSX. Resolves when the download starts and never
    * rejects; a failure emits `export-error`.
@@ -1877,18 +1881,21 @@ export interface Grid extends Disposable {
   /** Redo the last undone change. */
   redo(): void;
   /**
-   * Download the active sheet as CSV.
+   * Download the active sheet as CSV, as `exportCsv` writes it. A data grid
+   * writes its columns' names as the first row, unless `header` says otherwise.
    *
    * @example
    * ```ts
    * import type { Grid } from "@sheetwrite/core";
    *
-   * function downloadCsv(grid: Grid) {
-   *   grid.exportCsv("sales.csv");
+   * async function downloadCsv(grid: Grid) {
+   *   const { rows, leftOut } = await grid.exportCsv("sales.csv");
+   *   console.log(`${rows} rows written, ${leftOut.rows} hidden ones left out`);
    * }
    * ```
+   * @see CsvWriteOptions
    */
-  exportCsv(filename: string): void;
+  exportCsv(filename: string, options?: CsvWriteOptions): Promise<CsvWriteReport>;
   /**
    * Download the active sheet through the installed XLSX add-on.
    *

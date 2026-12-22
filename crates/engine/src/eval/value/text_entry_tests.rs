@@ -24,7 +24,10 @@ fn french() -> Conventions {
     }
 }
 
-fn assert_reads(conventions: &Conventions, forms: &[(&str, f64, &str)]) {
+/// A text, its number and its format code.
+type Form<'a> = (&'a str, f64, &'a str);
+
+fn assert_reads(conventions: &Conventions, forms: &[Form<'_>]) {
     for &(text, number, code) in forms {
         let Some(entry) = read_entry(text, conventions) else {
             panic!("{text:?} is a number");

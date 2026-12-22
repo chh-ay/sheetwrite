@@ -31,15 +31,6 @@ export { dateToSerial, parseDateInput, serialToDate } from "./date-serial.js";
 export { shortDateFormat } from "./general-entry.js";
 
 export {
-  DEFAULT_DELIMITED_TEXT_RESOURCE_LIMITS,
-  type DelimitedTextOperation,
-  type DelimitedTextOptions,
-  DelimitedTextOptionsError,
-  DelimitedTextResourceError,
-  type DelimitedTextResourceLimits,
-} from "./delimited-text.js";
-
-export {
   DEFAULT_MAX_CHANGE,
   DEFAULT_MAX_ITERATIONS,
   DEFAULT_SNAPSHOT_RESOURCE_LIMITS,
@@ -88,15 +79,7 @@ export {
 export { type CsvOpenOptions, openCsv, type OpenedCsv, previewCsv } from "./csv/read-csv.js";
 export { exportCsv } from "./csv/write-csv.js";
 
-export {
-  downloadBytes,
-  fromCsv,
-  parseCsv,
-  toCsv,
-  toCsvStream,
-  toTsv,
-  toTsvStream,
-} from "./export.js";
+export { downloadBytes } from "./download.js";
 export { MAX_EXTERNAL_SHEET_AREA } from "./external-link.js";
 export {
   fromXlsxTable,

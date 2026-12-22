@@ -50,12 +50,18 @@ function cells_of_range(sheet: Sheet, range: Range): CellsToWrite {
   };
 }
 
-function cells_in_use(engine: StoreDataEngine, sheet: Sheet, is_view: boolean): CellsToWrite {
+/** The cells in use; a column with one of the `names` counts as used. */
+function cells_in_use(
+  engine: StoreDataEngine,
+  sheet: Sheet,
+  is_view: boolean,
+  names: number,
+): CellsToWrite {
   const all_columns = Uint32Array.from(sheet.columns.keys());
   const all = engine.csvUsedSize(sheet.id, all_columns, undefined);
   if (!is_view) {
     return {
-      columns: all_columns.subarray(0, all.columns),
+      columns: all_columns.subarray(0, Math.max(all.columns, names)),
       rowCount: all.rows,
       rowAt: (index) => index,
       leftOut: { rows: 0, columns: 0 },
@@ -67,7 +73,7 @@ function cells_in_use(engine: StoreDataEngine, sheet: Sheet, is_view: boolean): 
   const shown_rows = order ? order.reduce((n, row) => n + Number(row < all.rows), 0) : all.rows;
   const shown_columns = visible.filter((column) => column < all.columns).length;
   return {
-    columns: visible.subarray(0, used.columns),
+    columns: visible.subarray(0, Math.max(used.columns, names)),
     rowCount: used.rows,
     rowAt: order ? (index) => order[index]! : (index) => index,
     leftOut: { rows: all.rows - shown_rows, columns: all.columns - shown_columns },
@@ -142,7 +148,7 @@ class CsvFileWriter {
 
     const cells = options.range
       ? cells_of_range(sheet, options.range)
-      : cells_in_use(engine, sheet, options.rows !== "all");
+      : cells_in_use(engine, sheet, options.rows !== "all", options.header?.length ?? 0);
     const file = engine.createCsvExport(id, cells.columns, settings);
     if (options.header) file.names([...options.header]);
     return new CsvFileWriter(engine, getEngine(), file, cells, sheet, options, store);

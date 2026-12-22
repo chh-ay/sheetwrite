@@ -266,8 +266,7 @@ fn any_split_of_the_bytes_reads_the_same() {
     let whole = read_cells(file.as_bytes(), options());
     for at in 0..=file.len() {
         let mut import = Import::new(options());
-        let (start, end) = file.as_bytes().split_at(at);
-        for part in [start, end] {
+        for part in <[&[u8]; 2]>::from(file.as_bytes().split_at(at)) {
             import.push(part).expect("the file is within the limits");
         }
         let file = import.finish().expect("the file is within the limits");

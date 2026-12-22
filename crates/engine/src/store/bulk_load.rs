@@ -24,12 +24,12 @@ impl RowBlock {
         self.row_ends.push(self.cells.len());
     }
 
-    pub(crate) fn rows(&self) -> usize {
+    pub(crate) const fn rows(&self) -> usize {
         self.row_ends.len()
     }
 
     /// About 1 MB of cells, or as many rows for a file of empty lines.
-    pub(crate) fn is_full(&self) -> bool {
+    pub(crate) const fn is_full(&self) -> bool {
         const FULL: usize = 1 << 16;
         self.cells.len() >= FULL || self.row_ends.len() >= FULL
     }
@@ -116,10 +116,10 @@ impl SheetLoad {
     }
 
     fn move_to_pages(&mut self) -> Result<(), LoadRefusal> {
-        let Cells::Staged(blocks) = &mut self.cells else {
+        let Cells::Staged(staged) = &mut self.cells else {
             return Ok(());
         };
-        let blocks = std::mem::take(blocks);
+        let blocks = std::mem::take(staged);
         let mut cells = CellStorage::try_new_local(self.columns, self.rows)
             .map_err(|_message| LoadRefusal::OutOfMemory)?;
         write_blocks(&mut cells, blocks);

@@ -87,7 +87,6 @@ import {
   SheetwriteError,
   unknownSheetError,
 } from "./errors.js";
-import { downloadBytesIn, toCsv } from "./export.js";
 import type { FindBar } from "./find-bar.js";
 import { GRID_EXIT_HINT } from "./focus-exit.js";
 import { stepFontSizePx, stepNumberFormatDecimals } from "./format-presets.js";
@@ -194,6 +193,7 @@ import {
   rangeContains,
   removeRowGroup,
   resolveActiveSheet,
+  visibleColumns,
   visibleSheetNeighbor,
 } from "./store/ranges.js";
 import {
@@ -228,6 +228,7 @@ import type {
   Selection,
   SheetId,
 } from "./types/coordinates.js";
+import type { CsvWriteOptions, CsvWriteReport } from "./types/csv.js";
 import type { AggregateOp } from "./types/data.js";
 import type {
   AddSheetInput,
@@ -6126,7 +6127,7 @@ export class GridImpl implements Grid {
       pasteSpecial: (options) => this.clipboard.pasteSpecial(options),
       pasteVisibleRows: () => this.clipboard.pasteShownRows(),
       clearContents: () => this.clear_selection(),
-      exportCsv: (filename) => void this.export_file("csv", filename ?? "sheetwrite.csv"),
+      exportCsv: (filename) => this.export_file("csv", filename ?? "sheetwrite.csv"),
       exportXlsx: (filename) => this.export_file("xlsx", filename ?? "sheetwrite.xlsx"),
       importXlsx: async () => {
         // File selection is optional chrome, not part of initial grid delivery.
@@ -6886,11 +6887,19 @@ export class GridImpl implements Grid {
    */
   private async export_file(format: "csv" | "xlsx", filename: string): Promise<void> {
     try {
-      if (format === "csv") this.exportCsv(filename);
-      else await this.exportXlsx(filename);
+      if (format === "csv") {
+        const { rows, columns } = (await this.exportCsv(filename)).leftOut;
+        const left_out = [
+          rows > 0 ? `${rows.toLocaleString("en-US")} hidden ${rows === 1 ? "row" : "rows"}` : "",
+          columns > 0 ? `${columns} hidden ${columns === 1 ? "column" : "columns"}` : "",
+        ].filter(Boolean);
+        if (left_out.length > 0) {
+          this.action_feedback.show(`Exported ${filename} without ${left_out.join(" and ")}.`);
+        }
+      } else await this.exportXlsx(filename);
     } catch (error) {
       if (this.lifetime.closed) return;
-      const operation = format === "csv" ? "delimited-export" : "xlsx-export";
+      const operation = format === "csv" ? "csv-export" : "xlsx-export";
       const failure = normalizeSheetwriteError(error, "export-failed", operation, { format });
       this.action_feedback.show(`Export failed: ${failure.message}`, "error", {
         label: "Try again",
@@ -6900,7 +6909,7 @@ export class GridImpl implements Grid {
     }
   }
 
-  /** Both export formats write only the active sheet, so only its rows must be loaded. */
+  /** The XLSX export writes only the active sheet, so only its rows must be loaded. */
   private require_complete_sheet(): void {
     const capability = this.loadable?.queryCapability(this.active_sheet);
     if (capability?.status === "incomplete") {
@@ -6908,14 +6917,30 @@ export class GridImpl implements Grid {
     }
   }
 
-  exportCsv(filename: string): void {
-    this.require_complete_sheet();
-    downloadBytesIn(
-      this.lifetime,
-      toCsv(this.sheet(), this.store),
-      filename,
-      "text/csv;charset=utf-8",
-    );
+  async exportCsv(filename: string, options: CsvWriteOptions = {}): Promise<CsvWriteReport> {
+    const sheet = options.range?.sheet ?? options.sheet ?? this.active_sheet;
+    // A data grid shows its columns' names, a spreadsheet only their letters.
+    const names =
+      this.presentation === "data-grid" &&
+      options.range === undefined &&
+      sheet === this.active_sheet
+        ? visibleColumns(this.sheet()).map((column) => this.column_header(column))
+        : undefined;
+    // Destroy aborts the export; its listeners on the signal go with this scope.
+    const run = (this.document_operations ??= new ScopeSlot(this.lifetime)).current().child();
+    try {
+      // Export is optional document work, not initial grid code.
+      const { downloadCsv: download_csv } = await import("./csv/download-csv.js");
+      return await download_csv(
+        this,
+        filename,
+        { header: names, ...options, sheet },
+        run,
+        this.lifetime,
+      );
+    } finally {
+      run.close();
+    }
   }
 
   confirmXlsxExport(warnings: readonly XlsxWorkbookWarning[]): Promise<boolean> {

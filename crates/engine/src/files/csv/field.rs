@@ -78,7 +78,7 @@ fn typed_boolean(text: &str) -> Option<bool> {
     }
 }
 
-fn boolean(text: &str) -> Option<bool> {
+const fn boolean(text: &str) -> Option<bool> {
     if text.eq_ignore_ascii_case("true") {
         Some(true)
     } else if text.eq_ignore_ascii_case("false") {

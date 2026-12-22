@@ -41,19 +41,23 @@ pub(crate) fn used_size(
         return (0, 0);
     };
     let row_at = |index: usize| rows.map_or(index, |order| order[index] as usize);
-    let has_value = |index: usize, column: u32| {
-        let (row, column) = (row_at(index), column as usize);
+    let has_value = |index: usize, column: usize| {
+        let row = row_at(index);
         data.cells.contains_cell(row, column)
             && data.cells.kind_at(data.cells.index(row, column)) != KIND_EMPTY
     };
-    let row_count = rows.map_or(data.cells.row_count(), <[u32]>::len);
+    let row_count = rows.map_or_else(|| data.cells.row_count(), <[u32]>::len);
     let used_rows = (0..row_count)
         .rev()
-        .find(|&index| columns.iter().any(|&column| has_value(index, column)))
+        .find(|&index| {
+            columns
+                .iter()
+                .any(|&column| has_value(index, column as usize))
+        })
         .map_or(0, |last| last + 1);
     let used_columns = columns
         .iter()
-        .rposition(|&column| (0..used_rows).any(|index| has_value(index, column)))
+        .rposition(|&column| (0..used_rows).any(|index| has_value(index, column as usize)))
         .map_or(0, |last| last + 1);
     (used_rows, used_columns)
 }

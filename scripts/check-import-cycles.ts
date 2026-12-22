@@ -579,6 +579,7 @@ export const PUBLIC_TYPE_DOMAINS: Readonly<Record<string, PublicTypeDomain>> = {
       "cell",
       "chart",
       "coordinates",
+      "csv",
       "data",
       "document",
       "notice",

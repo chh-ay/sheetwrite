@@ -1,7 +1,8 @@
 import { afterEach, beforeAll, describe, expect, it } from "bun:test";
 
 import { ClipboardController, SHEETWRITE_CLIPBOARD_MIME } from "../src/clipboard-controller.js";
-import { parseTsv, rowsToTsv } from "../src/clipboard.js";
+import { parseTsv, rowsToTsv } from "../src/clipboard-text.js";
+import { previewCsv } from "../src/csv/read-csv.js";
 import { DocumentController } from "../src/document-controller.js";
 import { validateDocumentOperationShape } from "../src/document-protocol.js";
 import { initSheetwrite } from "../src/grid.js";
@@ -50,6 +51,25 @@ describe("clipboard TSV", () => {
     expect(parseTsv('""')).toEqual([[""]]);
     expect(rowsToTsv([[null], [null], [null]])).toBe('""\r\n""\r\n""');
     expect(parseTsv(rowsToTsv([[null], [null], [null]]))).toEqual([[""], [""], [""]]);
+  });
+});
+
+describe("clipboard TSV rules", () => {
+  it("splits random text into the same fields as the engine splits a TSV file", async () => {
+    const pieces = ['"', '"', "\t", "\r", "\n", "\r\n", "a", "b c", "é", "😀"];
+    let state = 11;
+    for (let round = 0; round < 400; round++) {
+      let text = "x";
+      for (let length = round % 24; length > 0; length--) {
+        state = (state * 1_103_515_245 + 12_345) % 2_147_483_648;
+        text += pieces[state % pieces.length];
+      }
+      // The first cell keeps the file from starting with a line that names its delimiter.
+      const file = await previewCsv(text, { delimiter: "\t", rows: 100 });
+      // A paste clears the cell at an empty line; a file's empty line has no fields.
+      const rows = file.rows.map((row) => (row.length === 0 ? [""] : [...row]));
+      expect({ text, rows: parseTsv(text) }).toEqual({ text, rows });
+    }
   });
 });
 

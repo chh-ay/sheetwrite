@@ -257,9 +257,9 @@ describe("grid destroy", () => {
         kind: "range",
         range: { sheet: "s1", start: { row: 0, col: 0 }, end: { row: ROWS - 1, col: 2 } },
       });
+      await grid.exportCsv("lifetime.csv");
       summary = grid.summarizeSelection().catch((error: unknown) => error);
       grid.autoFitColumns();
-      grid.actions.exportCsv("lifetime.csv");
       grid.notify({ message: "Saved.", kind: "success" });
       grid.openPanel({
         title: "Notes",

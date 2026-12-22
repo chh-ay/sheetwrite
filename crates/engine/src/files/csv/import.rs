@@ -219,7 +219,20 @@ impl CellSink {
             .any(|byte| Some(byte) == delimiter || matches!(byte, b'"' | b'\r' | b'\n'))
     }
 
-    fn cell(&mut self, value: FieldValue, text: &str) -> StyledCell {
+    fn cell(&mut self, field: Field<'_>) -> StyledCell {
+        let is_text = self.is_marked_text(field);
+        if field.text.is_empty() && !is_text {
+            return StyledCell::EMPTY;
+        }
+        let value = self.value(field, is_text);
+        self.columns[self.place.column].note(value, self.place);
+        if is_past_excels_cell(field.text) {
+            self.long_texts.add(self.place);
+        }
+        self.cell_of(value, field.text)
+    }
+
+    fn cell_of(&mut self, value: FieldValue, text: &str) -> StyledCell {
         let plain = |kind, payload| StyledCell {
             kind,
             payload,
@@ -236,7 +249,7 @@ impl CellSink {
                     style,
                 }
             }
-            FieldValue::Boolean(value) => plain(KIND_BOOL, encode_num(f64::from(value))),
+            FieldValue::Boolean(is_true) => plain(KIND_BOOL, encode_num(f64::from(is_true))),
             FieldValue::Error(error) => plain(KIND_ERROR, error.slot() as u64),
             FieldValue::Formula => {
                 self.formulas.push(FileFormula {
@@ -249,14 +262,14 @@ impl CellSink {
         }
     }
 
-    fn keep_first_row(&mut self, text: &str) {
-        if self.place.row >= self.options.first_rows_max {
-            return;
+    /// The row being read when a preview shows it; an empty line is one too.
+    fn first_row(&mut self) -> Option<&mut Vec<String>> {
+        let row = self.place.row;
+        if row >= self.options.first_rows_max {
+            return None;
         }
-        while self.first_rows.len() <= self.place.row {
-            self.first_rows.push(Vec::new());
-        }
-        self.first_rows[self.place.row].push(text.to_owned());
+        self.first_rows.resize_with(row + 1, Vec::new);
+        self.first_rows.get_mut(row)
     }
 }
 
@@ -264,21 +277,12 @@ impl RecordSink for CellSink {
     type Refusal = LoadRefusal;
 
     fn field(&mut self, field: Field<'_>) -> Result<(), LoadRefusal> {
-        self.keep_first_row(field.text);
+        if let Some(row) = self.first_row() {
+            row.push(field.text.to_owned());
+        }
         self.has_unquoted |= !field.is_quoted && !field.text.is_empty();
-        let place = self.place;
-        if self.column(place.column).request != ColumnRequest::Skip {
-            let is_text = self.is_marked_text(field);
-            let cell = if field.text.is_empty() && !is_text {
-                StyledCell::EMPTY
-            } else {
-                let value = self.value(field, is_text);
-                self.columns[place.column].note(value, place);
-                if is_past_excels_cell(field.text) {
-                    self.long_texts.add(place);
-                }
-                self.cell(value, field.text)
-            };
+        if self.column(self.place.column).request != ColumnRequest::Skip {
+            let cell = self.cell(field);
             self.block.push_cell(cell);
             self.cells_in_row += 1;
         }
@@ -287,6 +291,7 @@ impl RecordSink for CellSink {
     }
 
     fn end_record(&mut self) -> Result<(), LoadRefusal> {
+        self.first_row();
         self.block.end_row();
         self.place = Place {
             row: self.place.row + 1,
@@ -374,4 +379,7 @@ impl RecordSink for Survey<'_> {
     }
 }
 
-const _: () = assert!(EntryFormat::ALL.len() <= 32);
+const _: () = assert!(
+    EntryFormat::ALL.len() <= u32::BITS as usize,
+    "`used_formats` has a bit for each format"
+);

@@ -176,12 +176,12 @@ impl Conventions {
         Some(Cow::Owned(number))
     }
 
-    fn is_number_sign(&self, sign: char) -> bool {
+    const fn is_number_sign(&self, sign: char) -> bool {
         matches!(sign, '.' | ',') || sign == self.decimal || self.groups_by(sign)
     }
 
     /// A locale that groups with one kind of space reads every kind.
-    fn groups_by(&self, sign: char) -> bool {
+    const fn groups_by(&self, sign: char) -> bool {
         sign == self.group || (is_space(self.group) && is_space(sign))
     }
 
