@@ -485,8 +485,8 @@ describe("createNameBox", () => {
     expect(named.status).toBe("applied");
     const selection = grid.getSelection();
     const shown = input.value;
-    const press = (key: string, altKey = false): void => {
-      input.dispatchEvent(new KeyboardEvent("keydown", { key, altKey, cancelable: true }));
+    const press = (key: string, alt_key = false): void => {
+      input.dispatchEvent(new KeyboardEvent("keydown", { key, altKey: alt_key, cancelable: true }));
     };
 
     press("ArrowDown", true);
