@@ -227,17 +227,8 @@ fn read_workbook(path: &Path, limits: &Limits) -> Result<WorkbookFile, Error> {
             }
 
             read.find_filled_areas(&formulas.old_arrays);
-            let hidden_rows = cells
-                .hidden_rows()
-                .iter()
-                .map(|[first, last]| last - first + 1);
-            let hidden_count: u32 = hidden_rows.sum();
             read.skipped = cells.skipped().to_vec();
-            read.skipped.extend(not_calculated(
-                "hidden rows",
-                usize_from_u32(hidden_count),
-                SkippedEffect::FormulasWith(&["SUBTOTAL", "AGGREGATE"]),
-            ));
+            read.skipped.extend(hidden_rows_of(cells.hidden_rows()));
             read.skipped.extend(cells.problems().iter().map(not_kept));
         }
 
@@ -298,6 +289,16 @@ fn names_defined_by<F: Read + Seek>(workbook: &WorkbookReader<F>) -> FxHashSet<S
 
 /// Content that was read but that the engine doesn't get yet, so formulas with it can't be
 /// calculated.
+/// Two functions leave hidden rows out, and this program can't tell them which rows are hidden.
+fn hidden_rows_of(runs: &[[u32; 2]]) -> Option<Skipped> {
+    let count: u32 = runs.iter().map(|[first, last]| last - first + 1).sum();
+    not_calculated(
+        "hidden rows",
+        usize_from_u32(count),
+        SkippedEffect::FormulasWith(&["SUBTOTAL", "AGGREGATE"]),
+    )
+}
+
 fn not_calculated(name: &'static str, count: usize, effect: SkippedEffect) -> Option<Skipped> {
     (count > 0).then(|| Skipped {
         name: Cow::Borrowed(name),
