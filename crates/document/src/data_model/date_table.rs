@@ -1,7 +1,8 @@
 use crate::column_id::ColumnId;
 use crate::ids::ObjectId;
-use crate::moved_cells::FollowsCells;
+use crate::moved_cells::{FollowsCells, WithoutMissingSheets};
 use crate::record::record;
+use crate::tabs::Tabs;
 
 record! {
     /// Excel's "Mark as Date Table": a filter on the column replaces every
@@ -13,4 +14,8 @@ record! {
     }
 }
 
-impl FollowsCells for DateTable {}
+impl FollowsCells for DateTable {
+    fn without_missing_sheets(&self, _tabs: &Tabs) -> WithoutMissingSheets<Self> {
+        WithoutMissingSheets::Same
+    }
+}

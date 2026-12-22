@@ -324,9 +324,14 @@ impl<'o> ObjectWriter<'o> {
 
     pub(crate) fn field(&mut self, name: &str, value: &impl Record) {
         if !value.is_left_out() {
-            self.name(name);
-            value.write(self.out);
+            self.field_always(name, value);
         }
+    }
+
+    /// Writes the field also when its value can be left out.
+    pub(crate) fn field_always(&mut self, name: &str, value: &impl Record) {
+        self.name(name);
+        value.write(self.out);
     }
 
     pub(crate) fn string(&mut self, name: &str, text: &str) {
