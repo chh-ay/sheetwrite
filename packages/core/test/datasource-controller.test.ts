@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it } from "bun:test";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, jest } from "bun:test";
 
 import {
   DATASOURCE_MAX_ACTIVE_REQUESTS,
@@ -240,9 +240,9 @@ describe("DatasourceController revision retention", () => {
     );
 
     controller.ensureLoaded(0, 1, [0]);
-    expect(revisions.stats().retainedRequests).toBe(0);
     expect(errors).toHaveLength(0);
     controller.reset(4);
+    expect(revisions.stats().retainedRequests).toBe(0);
     await flush_request();
     expect(errors).toHaveLength(0);
 
@@ -251,13 +251,13 @@ describe("DatasourceController revision retention", () => {
     expect(errors).toHaveLength(1);
 
     mode = "reject";
-    controller.ensureLoaded(0, 1, [0]);
+    controller.retryFailed();
     await flush_request();
     expect(revisions.stats().retainedRequests).toBe(0);
     expect(errors).toHaveLength(2);
 
     mode = "pending";
-    controller.ensureLoaded(0, 1, [0]);
+    controller.retryFailed();
     expect(revisions.stats().retainedRequests).toBe(1);
     const reset_signal = pending[0]!.promise;
     controller.reset(4);
@@ -857,13 +857,212 @@ it("rejects malformed protocol, coverage, bands, and row shapes before hydration
     expect(store.getCellLoadState({ sheet: "s1", row: 0, col: 0 }), test_case.name).toBe(
       "unloaded",
     );
-    expect(controller.getTelemetry(), test_case.name).toMatchObject({
-      activeRequests: 0,
-      ownedBands: 0,
-    });
+    expect(controller.getTelemetry().activeRequests, test_case.name).toBe(0);
     controller.destroy();
     store.dispose();
   }
+});
+
+describe("rows whose request failed", () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  /** A controller over a source that fails if `source.error` is set when it answers, a moment after the request. */
+  function failing_source(row_count: number, retry?: boolean) {
+    const source = {
+      error: new Error("503") as unknown,
+      asked: [] as number[],
+      pauses: [] as Array<number | null>,
+      waiting: [] as boolean[],
+    };
+    const columns = make_protocol_columns(1);
+    const workbook = makeWorkbook(row_count);
+    workbook.sheets[0]!.columns = columns;
+    const store = new SheetwriteStore(workbook, undefined, { storage: "paged" });
+    const controller = new DatasourceController(
+      {
+        datasource: {
+          capabilities: { columns: "windowed" },
+          retry,
+          getRows: async ({ start, end, columns: bands }) => {
+            source.asked.push(start);
+            await Promise.resolve();
+            if (source.error !== undefined) throw source.error;
+            return { start, columns: bands, rows: protocol_rows(bands, start, end) };
+          },
+        },
+        loadable: store,
+        activeSheet: () => "s1",
+        rowCount: () => row_count,
+        columns: () => columns,
+        revision: () => 0,
+        isCellNewerThan: () => false,
+        retainRevision: () => () => {},
+        onRowsLoaded: () => {},
+        onVisibleWaitChange: (waiting) => source.waiting.push(waiting),
+        onError: (_request, _error, pause) => source.pauses.push(pause),
+        now: () => 0,
+      },
+      row_count,
+    );
+    return { source, store, controller };
+  }
+
+  it("are asked for after growing pauses, not on every repaint, and then given up", async () => {
+    const { source, store, controller } = failing_source(4);
+    const repaint = async () => {
+      controller.updateViewport(0, 4, [0]);
+      await flush_request();
+    };
+
+    await repaint();
+
+    for (const [index, pause] of [1_000, 2_000, 4_000, 8_000, 16_000].entries()) {
+      jest.advanceTimersByTime(pause - 1);
+      await repaint();
+      expect(source.asked).toHaveLength(index + 1);
+
+      jest.advanceTimersByTime(1);
+      await flush_request();
+      expect(source.asked).toHaveLength(index + 2);
+    }
+
+    expect(source.pauses).toEqual([1_000, 2_000, 4_000, 8_000, 16_000, null]);
+    expect(source.waiting).toEqual([true, false]);
+
+    jest.advanceTimersByTime(3_600_000);
+    await repaint();
+    expect(source.asked).toHaveLength(6);
+    expect(source.waiting).toEqual([true, false]);
+
+    source.error = undefined;
+    controller.retryFailed();
+    await repaint();
+    expect(store.getCell({ sheet: "s1", row: 3, col: 0 }).resolved).toBe("k0:3");
+    controller.destroy();
+    store.dispose();
+  });
+
+  it.each<[string, unknown, boolean | undefined]>([
+    ["the source turns retries off", new Error("503"), false],
+    ["the error is final", Object.assign(new Error("403"), { retryable: false }), undefined],
+  ])("are not asked for again when %s", async (_name, error, retry) => {
+    const { source, store, controller } = failing_source(4, retry);
+    source.error = error;
+    controller.updateViewport(0, 4, [0]);
+    await flush_request();
+    jest.advanceTimersByTime(3_600_000);
+    controller.updateViewport(0, 4, [0]);
+    await flush_request();
+    expect(source).toMatchObject({ asked: [0], pauses: [null], waiting: [true, false] });
+    controller.destroy();
+    store.dispose();
+  });
+
+  it("are asked for at once when the view reaches rows whose prefetch failed", async () => {
+    const { source, store, controller } = failing_source(1_000, false);
+    controller.updateViewport(0, 10, [0]);
+    await flush_request();
+    const prefetched = source.asked.filter((start) => start >= 10);
+    expect(prefetched.length).toBeGreaterThan(0);
+    expect(source.waiting).toEqual([true, false]);
+
+    source.error = undefined;
+    controller.updateViewport(10, 20, [0]);
+    expect(source.waiting).toEqual([true, false, true]);
+
+    await flush_request();
+    expect(store.getCell({ sheet: "s1", row: 10, col: 0 }).resolved).toBe("k0:10");
+    expect(source.waiting).toEqual([true, false, true, false]);
+    controller.destroy();
+    store.dispose();
+  });
+
+  it("are let go when the view leaves a prefetch that failed again after the view reached it", async () => {
+    const { source, store, controller } = failing_source(1_000);
+    const near_top = () => source.asked.filter((start) => start < 100).length;
+    source.error = undefined;
+    controller.updateViewport(0, 10, [0]);
+    // The view reaches the rows while their prefetch is out. Then it fails twice.
+    source.error = new Error("503");
+    controller.updateViewport(10, 20, [0]);
+    await flush_request();
+    jest.advanceTimersByTime(1_000);
+    await flush_request();
+
+    source.error = undefined;
+    controller.updateViewport(500, 510, [0]);
+    await flush_request();
+    expect(source.waiting.at(-1)).toBe(false);
+
+    const asked = near_top();
+    jest.advanceTimersByTime(60_000);
+    await flush_request();
+    expect(near_top()).toBe(asked);
+
+    controller.updateViewport(10, 20, [0]);
+    await flush_request();
+    expect(store.getCell({ sheet: "s1", row: 10, col: 0 }).resolved).toBe("k0:10");
+    expect(source.waiting.at(-1)).toBe(false);
+
+    controller.destroy();
+    store.dispose();
+  });
+
+  it("are asked for when the view reaches rows that were given up for another reader", async () => {
+    const { source, store, controller } = failing_source(1_000, false);
+    controller.ensureLoaded(500, 501, [0]);
+    await flush_request();
+
+    source.error = undefined;
+    controller.updateViewport(500, 510, [0]);
+    await flush_request();
+    expect(store.getCell({ sheet: "s1", row: 500, col: 0 }).resolved).toBe("k0:500");
+
+    controller.destroy();
+    store.dispose();
+  });
+
+  it("are asked for one by one, without the rest of their prefetch, as they scroll into view", async () => {
+    const { source, store, controller } = failing_source(1_000);
+    controller.updateViewport(0, 10, [0]);
+    await flush_request();
+    const before = source.asked.length;
+
+    for (let top = 1; top <= 5; top++) {
+      controller.updateViewport(top, top + 10, [0]);
+      await flush_request();
+    }
+
+    const asked_again = source.asked.slice(before).filter((start) => start < 20);
+    expect(asked_again).toEqual([10, 11, 12, 13, 14]);
+
+    controller.destroy();
+    store.dispose();
+  });
+
+  it("stay quiet after a reset or a destroy", async () => {
+    const { source, store, controller } = failing_source(4);
+    controller.updateViewport(0, 4, [0]);
+    await flush_request();
+    controller.reset(4);
+    jest.advanceTimersByTime(60_000);
+    await flush_request();
+    expect(source.asked).toHaveLength(1);
+
+    controller.updateViewport(0, 4, [0]);
+    await flush_request();
+    controller.destroy();
+    jest.advanceTimersByTime(60_000);
+    await flush_request();
+    expect(source.asked).toHaveLength(2);
+    store.dispose();
+  });
 });
 
 it("bounds empty-page retries and releases no-progress ownership", async () => {
@@ -899,7 +1098,11 @@ it("bounds empty-page retries and releases no-progress ownership", async () => {
     code: "datasource-request-failed",
     operation: "datasource-request",
   });
-  expect(controller.getTelemetry()).toMatchObject({ activeRequests: 0, ownedBands: 0 });
+  // Another call does not ask a source that answers with nothing again.
+  controller.ensureLoaded(0, 2, [0, 1]);
+  await flush_request();
+  expect(calls).toBe(2);
+  expect(controller.getTelemetry().activeRequests).toBe(0);
   expect(store.getCellLoadState({ sheet: "s1", row: 0, col: 0 })).toBe("unloaded");
 
   controller.destroy();

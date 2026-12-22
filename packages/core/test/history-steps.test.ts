@@ -297,13 +297,33 @@ describe("undo and redo step by step", () => {
     close();
   });
 
-  test("an edit through a host's wrapper of applyTransaction can be undone", () => {
+  type Apply = SheetwriteStore["applyTransaction"];
+  const wrappers: [string, (apply: Apply) => Apply, boolean][] = [
+    [
+      "copies the transaction",
+      (apply) => (transaction, options) => apply(structuredClone(transaction), options),
+      true,
+    ],
+    [
+      "copies the result",
+      (apply) => (transaction, options) => structuredClone(apply(transaction, options)),
+      true,
+    ],
+    ["leaves out the options", (apply) => (transaction) => apply(transaction), false],
+  ];
+
+  test.each(wrappers)("a host's applyTransaction that %s", (_name, wrap, can_undo) => {
     const { store, controller, values, edit, close } = open_document();
-    const apply = store.applyTransaction.bind(store);
-    store.applyTransaction = (transaction, options) => apply({ ...transaction }, options);
+    edit(type_number(1, 41));
+    store.applyTransaction = wrap(store.applyTransaction.bind(store));
     edit(type_number(0, 40));
+    expect(values().slice(0, 2)).toEqual([40, 41]);
+
+    // Without the options the step has no undo, so the steps before it go too.
+    expect(controller.canUndo).toBe(can_undo);
     controller.undo();
-    expect(values()[0]).toBe(1);
+    controller.undo();
+    expect(values().slice(0, 2)).toEqual(can_undo ? [1, 2] : [40, 41]);
     close();
   });
 

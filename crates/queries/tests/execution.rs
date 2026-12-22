@@ -110,6 +110,40 @@ fn filter_project_rename_and_convert_preserve_identity() {
 }
 
 #[test]
+fn renames_may_swap_names_but_not_clash() {
+    let ids: Vec<String> = (0..12).map(|index| format!("c{index}")).collect();
+    let run = |renames: &[(&str, &str)]| {
+        let columns = ids
+            .iter()
+            .map(|id| column(id, id, ColumnType::Number))
+            .collect();
+        let batch = json_batch(b"[]", columns);
+        execute(batch, &[rename(renames)], &[], &Limits::default()).map_err(|issue| issue.code)
+    };
+    let many: Vec<(&str, &str)> = ids.iter().take(10).map(|id| (id.as_str(), "")).collect();
+    let with_names = |names: [&'static str; 10]| -> Vec<(&str, &str)> {
+        many.iter()
+            .zip(names)
+            .map(|(entry, name)| (entry.0, name))
+            .collect()
+    };
+
+    assert!(run(&[("c0", "c1"), ("c1", "c0")]).is_ok());
+    assert!(run(&with_names([
+        "c1", "c0", "a", "b", "d", "e", "f", "g", "h", "i"
+    ]))
+    .is_ok());
+    for clash in [
+        vec![("c0", "C1")],
+        vec![("c0", " ")],
+        vec![("c0", "Ä"), ("c1", "a\u{0308}")],
+        with_names(["a", "b", "d", "e", "f", "g", "h", "i", "j", "C11"]),
+    ] {
+        assert_eq!(run(&clash).unwrap_err(), "duplicate-column", "{clash:?}");
+    }
+}
+
+#[test]
 fn grouping_keeps_null_keys_and_empty_aggregates() {
     let output = query(
         r#"[{"Key":null,"Value":null},{"Key":null,"Value":null},{"Key":"a","Value":2},{"Key":"a","Value":4}]"#,
@@ -139,6 +173,41 @@ fn grouping_keeps_null_keys_and_empty_aggregates() {
     assert_eq!(output.value(4, 1).unwrap(), Value::Number(2.0));
     assert_eq!(output.value(5, 1).unwrap(), Value::Number(2.0));
     assert_eq!(output.value(6, 1).unwrap(), Value::Number(4.0));
+}
+
+#[test]
+fn min_and_max_order_mixed_values_as_excel_does() {
+    let source = json_batch(
+        br#"[{"Value":false},{"Value":"a"},{"Value":3}]"#,
+        vec![column("value", "Value", ColumnType::Mixed)],
+    );
+    let fold = group(
+        &[],
+        vec![
+            aggregate("min", "Minimum", AggregateOp::Min, Some("value")),
+            aggregate("max", "Maximum", AggregateOp::Max, Some("value")),
+        ],
+    );
+
+    let output = execute(source, &[fold], &[], &Limits::default()).unwrap();
+
+    assert_eq!(output.value(0, 0).unwrap(), Value::Number(3.0));
+    assert_eq!(output.value(1, 0).unwrap(), Value::Text("a"));
+}
+
+#[test]
+fn the_null_policy_clears_earlier_errors() {
+    for kind in [ColumnType::Number, ColumnType::Text, ColumnType::Mixed] {
+        let output = query(
+            r#"[{"Key":"bad","Value":1}]"#,
+            &[
+                change_type("key", ColumnType::Number, ErrorPolicy::Error),
+                change_type("key", kind, ErrorPolicy::Null),
+            ],
+        );
+
+        assert_eq!(output.value(0, 0).unwrap(), Value::Null, "{kind:?}");
+    }
 }
 
 #[test]

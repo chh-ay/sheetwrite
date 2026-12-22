@@ -65,6 +65,43 @@ fn an_obstructed_spill_is_an_error_until_the_obstruction_is_cleared() {
     );
 }
 
+/// Recorded from Excel 16.0.20625.
+#[test]
+fn a_spill_in_a_table_or_into_one_is_an_error_while_the_table_is_there() {
+    let mut store = CellStore::new();
+    let sheet = store.add_sheet(6, 8);
+    let place_table = |store: &mut CellStore, cells| {
+        let columns = [("left", "Left"), ("right", "Right")];
+        assert!(set_header_table(store, ("t", "T"), sheet, cells, &columns));
+    };
+    place_table(&mut store, [0, 1, 3, 2]);
+
+    store.set_formula(sheet, 2, 1, "=SEQUENCE(1,3)", 0);
+    store.set_formula(sheet, 3, 1, "=SEQUENCE(1)", 0);
+    store.set_formula(sheet, 1, 0, "=SEQUENCE(1,2)", 0);
+    store.set_formula(sheet, 5, 0, "=SEQUENCE(1,3)", 0);
+    store.set_formula(sheet, 1, 4, "=SEQUENCE(2,2)", 0);
+    store.recompute(sheet);
+
+    let is_blocked = |store: &CellStore, row, column| {
+        string(store, sheet, row, column).as_deref() == Some("#SPILL!")
+    };
+    assert!(is_blocked(&store, 2, 1), "starts in the table");
+    assert!(is_blocked(&store, 1, 0), "reaches the table");
+    assert_close(number(&store, sheet, 3, 1), 1.0);
+    assert_close(number(&store, sheet, 5, 2), 3.0);
+    assert_close(number(&store, sheet, 2, 5), 4.0);
+
+    place_table(&mut store, [0, 3, 3, 4]);
+    assert!(is_blocked(&store, 1, 4), "the table moved over it");
+    assert_eq!(store.spill_anchor_row(sheet, 2, 5), u32::MAX);
+    assert_close(number(&store, sheet, 1, 1), 2.0);
+
+    assert!(store.remove_table("t"));
+    assert_close(number(&store, sheet, 2, 5), 4.0);
+    assert_close(number(&store, sheet, 2, 3), 3.0);
+}
+
 #[test]
 fn a_resized_spill_invalidates_a_dependent_of_its_dropped_cell() {
     let (mut store, sheet) = spill_store();

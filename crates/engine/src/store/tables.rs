@@ -2,6 +2,7 @@
 //! it changes.
 
 use super::*;
+use crate::spill::SpillRange;
 use crate::tables::same_name;
 
 const MAX_TABLES: usize = 1_024;
@@ -232,6 +233,8 @@ impl CellStore {
     /// uses tables through expansions the index does not list, so the users
     /// of such names are bound again too.
     pub(super) fn after_table_edit(&mut self, slot: u16, replaced: Option<&Table>) {
+        self.recheck_spills_at(slot, replaced);
+
         if let Some(previous) = replaced {
             self.refresh_table_users(slot, previous);
         }
@@ -244,6 +247,40 @@ impl CellStore {
         let mut changed = Vec::new();
         self.add_names_over_tables(&mut changed);
         self.rebind_name_users(changed);
+    }
+
+    /// Whether a spill over `range` of `sheet` starts in a table or reaches
+    /// one, which Excel refuses. A result of one cell is no spill.
+    pub(crate) fn spill_meets_table(&self, sheet: SheetHandle, range: SpillRange) -> bool {
+        !range.is_anchor_only()
+            && self.bindings.tables.iter().any(|(_, table)| {
+                table.sheet == sheet
+                    && table.row_start <= range.row_end
+                    && table.row_end >= range.anchor.0
+                    && table.col_start <= range.col_end
+                    && table.col_end >= range.anchor.1
+            })
+    }
+
+    /// Recalculates the spills that meet the table in `slot`, or met it when
+    /// it was `replaced`: a table blocks them only while it is there.
+    fn recheck_spills_at(&mut self, slot: u16, replaced: Option<&Table>) {
+        let current = self.bindings.tables.get(slot);
+
+        for table in replaced.into_iter().chain(current) {
+            let cells = DirtyRect {
+                row_start: table.row_start,
+                col_start: table.col_start,
+                row_end: table.row_end,
+                col_end: table.col_end,
+            };
+            let data = &mut self.sheets[table.sheet];
+            let mut anchors = Vec::new();
+
+            data.spill
+                .for_each_anchor_intersecting(&[cells], |anchor| anchors.push(anchor));
+            data.formulas.mark_cells_dirty(anchors);
+        }
     }
 
     /// Refreshes the cells of the formulas that use the table in `slot`,

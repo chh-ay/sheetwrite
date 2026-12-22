@@ -12,6 +12,7 @@ use crate::types::{FormulaError, FormulaResult, Value};
 
 use super::analysis::lambda::{call_produces_array, parameter_reference};
 use super::array::{ast_produces_array, call_shape, Shapes};
+use super::branches::branches_are_lifted;
 use super::matrix::{add_text_bytes, range_from_ast, EvalMatrix};
 use super::operators::Operand;
 use super::reference::is_runtime_reference;
@@ -23,11 +24,11 @@ use super::{expand_let_ast, EvalAt, EvalPass, FORMULA_RECURSION_LIMIT};
 const FIRST_REPEATED: usize = u16::BITS as usize - 2;
 
 /// Bit `i` of `positions` is argument `i`; the last two bits repeat, for the up
-/// to 255 arguments of SUMIFS. `refuses_ranges`: a range there is `#VALUE!`.
+/// to 255 arguments of SUMIFS. A range in one of `refused_ranges` is `#VALUE!`.
 #[derive(Clone, Copy)]
 pub(crate) struct ValueArgs {
     positions: u16,
-    refuses_ranges: bool,
+    refused_ranges: u16,
 }
 
 impl ValueArgs {
@@ -39,7 +40,7 @@ impl ValueArgs {
     const fn of(positions: u16) -> Self {
         Self {
             positions,
-            refuses_ranges: false,
+            refused_ranges: 0,
         }
     }
 
@@ -64,7 +65,7 @@ impl ValueArgs {
     pub(super) const fn without(self, index: usize) -> Self {
         Self {
             positions: self.positions & !(1 << index),
-            refuses_ranges: self.refuses_ranges,
+            refused_ranges: self.refused_ranges & !(1 << index),
         }
     }
 
@@ -73,7 +74,16 @@ impl ValueArgs {
     pub(crate) const fn refusing_ranges(self) -> Self {
         Self {
             positions: self.positions,
-            refuses_ranges: true,
+            refused_ranges: self.positions,
+        }
+    }
+
+    /// The same arguments, where a range at `index`, which is below
+    /// [`FIRST_REPEATED`], gives one result for each cell.
+    pub(super) const fn lifting_ranges_at(self, index: usize) -> Self {
+        Self {
+            positions: self.positions,
+            refused_ranges: self.refused_ranges & !(1 << index),
         }
     }
 
@@ -83,12 +93,19 @@ impl ValueArgs {
 
     /// Whether the argument at `index` takes one value.
     pub(crate) const fn takes(self, index: usize) -> bool {
-        let bit = if index < FIRST_REPEATED {
-            index
+        self.positions & Self::bit(index) != 0
+    }
+
+    const fn refuses_range(self, index: usize) -> bool {
+        self.refused_ranges & Self::bit(index) != 0
+    }
+
+    const fn bit(index: usize) -> u16 {
+        if index < FIRST_REPEATED {
+            1 << index
         } else {
-            FIRST_REPEATED + (index & 1)
-        };
-        self.positions & (1 << bit) != 0
+            1 << (FIRST_REPEATED + (index & 1))
+        }
     }
 }
 
@@ -125,7 +142,7 @@ fn array_at_value_arg(func: Func, arguments: &[Ast], first: usize, shapes: Shape
 /// The argument that gives the scalar path `value`. Blank and errors have no
 /// literal of their own: a one-cell array holds them, and the scalar path
 /// reads its one value.
-fn literal(value: &Value) -> Ast {
+pub(super) fn literal(value: &Value) -> Ast {
     match value {
         Value::Number(number) => Ast::Num(*number),
         Value::Text(text) => Ast::Str(Rc::clone(text)),
@@ -227,7 +244,8 @@ impl CellStore {
         let (mut rows, mut columns) = (1, 1);
         for (index, argument) in arguments.iter().enumerate() {
             if value_args.takes(index) {
-                let shape = self.operand_shape(argument, value_args, at, pass)?;
+                let shape =
+                    self.operand_shape(argument, value_args.refuses_range(index), at, pass)?;
                 rows = rows.max(shape.rows);
                 columns = columns.max(shape.columns);
             }
@@ -247,7 +265,7 @@ impl CellStore {
     fn operand_shape(
         &self,
         argument: &Ast,
-        value_args: ValueArgs,
+        refuses_range: bool,
         at: EvalAt,
         pass: &mut EvalPass<'_>,
     ) -> FormulaResult<ArrayShape> {
@@ -260,10 +278,11 @@ impl CellStore {
             // Any other error is a value in every element.
             Err(_) => ArrayShape::CELL,
         };
-        if value_args.refuses_ranges && shape.cells > 1 && self.can_be_reference(argument, at, pass)
-        {
+
+        if refuses_range && shape.cells > 1 && self.gives_reference(argument, at, pass) {
             return Err(FormulaError::Value);
         }
+
         Ok(shape)
     }
 
@@ -273,7 +292,7 @@ impl CellStore {
     fn lifted_operand(
         &self,
         argument: &Ast,
-        value_args: ValueArgs,
+        refuses_range: bool,
         at: EvalAt,
         pass: &mut EvalPass<'_>,
     ) -> FormulaResult<Operand> {
@@ -283,13 +302,12 @@ impl CellStore {
             Some(Err(error)) => Operand::Scalar(Value::Error(error)),
             None => Operand::Scalar(self.eval_ast(argument, sheet, pass, depth + 1)),
         };
+
         let (rows, columns) = operand.shape();
-        if value_args.refuses_ranges
-            && rows * columns > 1
-            && self.can_be_reference(argument, at, pass)
-        {
+        if refuses_range && rows * columns > 1 && self.gives_reference(argument, at, pass) {
             return Err(FormulaError::Value);
         }
+
         Ok(operand)
     }
 
@@ -314,7 +332,7 @@ impl CellStore {
         for (index, argument) in arguments.iter().enumerate() {
             let lifted = value_args.takes(index) && !matches!(argument, Ast::Missing);
             let operand = lifted
-                .then(|| self.lifted_operand(argument, value_args, at, pass))
+                .then(|| self.lifted_operand(argument, value_args.refuses_range(index), at, pass))
                 .transpose()?;
             if let Some(evaluated) = &operand {
                 let (operand_rows, operand_cols) = evaluated.shape();
@@ -379,7 +397,7 @@ impl CellStore {
         if at.depth > FORMULA_RECURSION_LIMIT || !ast_produces_array(argument, shapes) {
             return true;
         }
-        if self.can_be_reference(argument, at, pass) {
+        if self.gives_reference(argument, at, pass) {
             return true;
         }
         let mut one = |inner: &Ast| self.gives_one_value(inner, at.deeper(), pass);
@@ -425,29 +443,45 @@ impl CellStore {
         }
     }
 
-    /// `false` is certain, `true` isn't: a branch that isn't taken counts.
+    /// Whether `ast` gives a reference, not an array or a value.
     #[expect(
         clippy::wildcard_enum_match_arm,
         reason = "every other node and function gives an array or a value"
     )]
-    fn can_be_reference(&self, ast: &Ast, at: EvalAt, pass: &mut EvalPass<'_>) -> bool {
+    fn gives_reference(&self, ast: &Ast, at: EvalAt, pass: &mut EvalPass<'_>) -> bool {
         if range_from_ast(ast, self.name_scope(at.sheet)).is_some() {
             return true;
         }
-        let mut inner = |argument: &Ast| self.can_be_reference(argument, at.deeper(), pass);
+
+        if let Ast::Func(
+            func @ (Func::If | Func::Ifs | Func::Switch | Func::Choose),
+            arguments,
+            _,
+        ) = ast
+        {
+            let shapes = pass.shapes(self.name_scope(at.sheet));
+            if branches_are_lifted(*func, arguments, shapes) {
+                return false;
+            }
+
+            return self
+                .returned_argument(*func, arguments, at, pass)
+                .and_then(Result::ok)
+                .is_some_and(|picked| self.gives_reference(picked, at.deeper(), pass));
+        }
+
+        let mut inner = |argument: &Ast| self.gives_reference(argument, at.deeper(), pass);
+
         match ast {
             Ast::SheetRange(_) => true,
             Ast::LetSlot { expression, .. } => inner(expression),
             Ast::Parameter { .. } => parameter_reference(pass.results.call_frame(), ast).is_some(),
-            Ast::UnknownFunc(_) => self.operand_reference(ast, at, pass).is_ok(),
+            Ast::UnknownFunc(_) => self.eval_argument(ast, at, pass).into_reference().is_ok(),
             Ast::Func(Func::Let, arguments, _) => {
                 expand_let_ast(arguments).is_ok_and(|expanded| inner(&expanded.ast))
             }
             Ast::Func(Func::Index | Func::Take | Func::Drop | Func::TrimRange, arguments, _) => {
                 arguments.first().is_some_and(inner)
-            }
-            Ast::Func(Func::If | Func::Ifs | Func::Switch | Func::Choose, arguments, _) => {
-                arguments.iter().skip(1).any(inner)
             }
             Ast::Func(func, ..) => {
                 matches!(func, Func::AnchorArray | Func::Intersect | Func::Single)

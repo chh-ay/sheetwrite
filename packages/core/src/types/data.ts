@@ -1,6 +1,7 @@
 // Row, columnar, datasource, and aggregate contracts for @sheetwrite/core.
 // No runtime values live here.
 
+import type { SheetwriteError } from "../errors.js";
 import type { CellScalar, CellStyle, CellValue } from "./cell.js";
 import type { SheetId } from "./coordinates.js";
 
@@ -102,8 +103,28 @@ export interface DataSourceCapabilities {
 export interface DataSource {
   /** Which requests this source can answer. */
   readonly capabilities: DataSourceCapabilities;
+  /**
+   * Whether the grid asks again by itself when `getRows` fails: after 1, 2, 4,
+   * 8 and 16 seconds, while it still needs the rows. Defaults to `true`; set
+   * `false` when `getRows` has its own retries. It never asks again after an
+   * error whose `retryable` is `false`.
+   */
+  readonly retry?: boolean;
   /** Loads the requested rows and columns; implementations should stop work when its signal aborts. */
   getRows(request: DataSourceRequest): Promise<DataSourcePage>;
+}
+
+/** A failed `DataSource.getRows` request, as the `datasource-error` event reports it. */
+export interface DataSourceErrorEvent {
+  /** The request that failed. */
+  request: Omit<DataSourceRequest, "signal">;
+  /** Why it failed; `cause` is what `getRows` threw. */
+  error: SheetwriteError;
+  /**
+   * Milliseconds until the grid asks for the rows again, or `null` when it does
+   * not do so by itself. `grid.refresh()` asks at once.
+   */
+  retryInMs: number | null;
 }
 
 /** Dense or allocation-lazy paged storage policy for datasource cells. */

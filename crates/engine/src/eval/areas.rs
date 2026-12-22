@@ -10,16 +10,17 @@
 //! name whose formula is a union (`Data!$A$1,Data!$A$3`) reads as that union.
 
 use crate::calc::{Ast, Func, NameId, SheetSpanRef};
+use crate::convert::{f64_from_usize, usize_from_u32};
 use crate::sheet_handle::SheetHandle;
 use crate::store::names::{NameFacts, NameScope};
 use crate::store::CellStore;
 use crate::types::{CellRange, FormulaError, FormulaResult, Value, FORMULA_RECURSION_LIMIT};
 
+use super::argument::{Argument, Reference};
 use super::functions::FuncAccumulator;
 use super::lookup::positive_index;
-use super::matrix::{intersection_range, range_from_ast, EvalMatrix};
-use super::place::{current_formula_origin, placed_range};
-use super::reference::is_runtime_reference;
+use super::matrix::{intersection_range, range_from_ast};
+use super::place::placed_range;
 use super::shape::Extent;
 use super::{EvalAt, EvalPass};
 
@@ -159,10 +160,6 @@ impl CellStore {
     /// intersection](https://support.microsoft.com/en-us/office/implicit-intersection-operator-ce3be07b-0101-4450-a24e-c1c999be2b34)):
     /// a reference reads its cell in the formula's row or column, an array
     /// its top-left value, and a single value is itself.
-    #[expect(
-        clippy::wildcard_enum_match_arm,
-        reason = "every other node is a written reference or a value, which range_from_ast tells apart"
-    )]
     pub(super) fn eval_implicit_intersection(
         &self,
         arguments: &[Ast],
@@ -174,33 +171,30 @@ impl CellStore {
             return Value::Error(FormulaError::Value);
         };
 
-        let reference = match operand {
-            Ast::Func(func, call_args, _) if is_runtime_reference(*func) => {
-                match self.runtime_range(*func, call_args, EvalAt::new(sheet, depth + 1), pass) {
-                    Ok(range) => Some(range),
-                    Err(error) => return Value::Error(error),
-                }
-            }
-            Ast::Func(Func::AnchorArray, anchor, _) => {
-                range_from_ast(&self.spill_reference(anchor, sheet), self.name_scope(sheet))
-            }
-            _ => range_from_ast(operand, self.name_scope(sheet)),
-        };
-        if let Some(range) = reference {
-            return match intersected_cell(range, current_formula_origin()) {
-                Some((row, column)) => self.eval_at(
-                    EvalAt::new(range.sheet, depth + 1),
-                    row as usize,
-                    column as usize,
+        let evaluated = self.eval_argument(operand, EvalAt::new(sheet, depth + 1), pass);
+        match evaluated.intersected() {
+            Argument::Reference(reference) => self.eval_one_cell(&reference, depth + 1, pass),
+            Argument::Array(matrix) => matrix.into_first(),
+            Argument::Value(value) => value,
+        }
+    }
+
+    /// The value of a reference to one cell; `#VALUE!` for a larger one.
+    pub(super) fn eval_one_cell(
+        &self,
+        reference: &Reference,
+        depth: usize,
+        pass: &mut EvalPass<'_>,
+    ) -> Value {
+        match reference.areas() {
+            [cell] if cell.row_start == cell.row_end && cell.col_start == cell.col_end => self
+                .eval_at(
+                    EvalAt::new(cell.sheet, depth),
+                    usize_from_u32(cell.row_start),
+                    usize_from_u32(cell.col_start),
                     pass,
                 ),
-                None => Value::Error(FormulaError::Value),
-            };
-        }
-
-        match self.eval_dynamic_array(operand, sheet, pass, depth + 1) {
-            Some(result) => result.map_or_else(Value::Error, EvalMatrix::into_first),
-            None => self.eval_ast(operand, sheet, pass, depth + 1),
+            _ => Value::Error(FormulaError::Value),
         }
     }
 
@@ -214,77 +208,10 @@ impl CellStore {
         let [reference] = arguments else {
             return Value::Error(FormulaError::Value);
         };
-        match self.area_count(reference, sheet, pass, depth + 1) {
-            Ok(count) => Value::number(count as f64),
+        let evaluated = self.eval_argument(reference, EvalAt::new(sheet, depth + 1), pass);
+        match evaluated.into_reference() {
+            Ok(found) => Value::number(f64_from_usize(found.areas().len())),
             Err(error) => Value::Error(error),
-        }
-    }
-
-    pub(super) fn area_count(
-        &self,
-        reference: &Ast,
-        sheet: SheetHandle,
-        pass: &mut EvalPass<'_>,
-        depth: usize,
-    ) -> Result<usize, FormulaError> {
-        if depth > FORMULA_RECURSION_LIMIT {
-            return Err(FormulaError::Num);
-        }
-
-        match reference {
-            Ast::Func(Func::Union, areas, _) => {
-                let mut count = 0;
-                for area in areas {
-                    count += self.area_count(area, sheet, pass, depth + 1)?;
-                }
-                Ok(count)
-            }
-            Ast::DefinedName(id, _) if is_union_name(*id, self.name_scope(sheet)) => self
-                .name_scope(sheet)
-                .read(*id)
-                .with_formula(|formula| self.area_count(formula, sheet, pass, depth + 1))
-                .unwrap_or(Err(FormulaError::Value)),
-            Ast::Func(Func::Intersect, operands, _) => {
-                intersection_range(operands, self.name_scope(sheet)).map(|_| 1)
-            }
-            // Inside LET and LAMBDA these calls are still unresolved here.
-            Ast::Func(func, arguments, _) if is_runtime_reference(*func) => self
-                .runtime_range(*func, arguments, EvalAt::new(sheet, depth + 1), pass)
-                .map(|_| 1),
-            Ast::InvalidRef => Err(FormulaError::Ref),
-            other @ (Ast::Num(_)
-            | Ast::Str(_)
-            | Ast::Bool(_)
-            | Ast::Error(_)
-            | Ast::Missing
-            | Ast::Name(_)
-            | Ast::DefinedName(..)
-            | Ast::UnresolvedStructured(_)
-            | Ast::Structured(_)
-            | Ast::Cell(..)
-            | Ast::SheetCell(..)
-            | Ast::AbsCell(..)
-            | Ast::Range(..)
-            | Ast::SheetRange(..)
-            | Ast::AbsRange(..)
-            | Ast::SheetSpan(_)
-            | Ast::Func(..)
-            | Ast::UnknownFunc(..)
-            | Ast::Bin(..)
-            | Ast::Cmp(..)
-            | Ast::Neg(..)
-            | Ast::Pos(..)
-            | Ast::Percent(..)
-            | Ast::LetSlot { .. }
-            | Ast::LetName { .. }
-            | Ast::Array { .. }) => range_from_ast(other, self.name_scope(sheet))
-                .map(|_| 1)
-                .ok_or(FormulaError::Value),
-            other @ (Ast::Parameter { .. } | Ast::Lambda(_) | Ast::RegexPattern(_)) => {
-                range_from_ast(other, self.name_scope(sheet))
-                    .map(|_| 1)
-                    .ok_or(FormulaError::Value)
-            }
         }
     }
 

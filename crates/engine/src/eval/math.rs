@@ -78,6 +78,34 @@ fn excel_power(base: f64, exponent: f64) -> Result<f64, FormulaError> {
     }
 }
 
+/// The largest whole exponent that [`excel_power_of`] multiplies out.
+const LARGEST_MULTIPLIED_EXPONENT: f64 = (u32::MAX - 1) as f64;
+
+/// `base` to `exponent`, for a positive base, with the bits of Excel's
+/// depreciation functions: a whole exponent from 0 is multiplied out by
+/// repeated squaring, and any other goes through the logarithm (verified in
+/// Excel 16.0.20625).
+pub(super) fn excel_power_of(base: f64, exponent: f64) -> f64 {
+    let is_multiplied =
+        exponent.fract() == 0.0 && (0.0..=LARGEST_MULTIPLIED_EXPONENT).contains(&exponent);
+    if !is_multiplied {
+        return (exponent * base.ln()).exp();
+    }
+
+    // Unsigned, so that shifting always reaches 0.
+    let mut left = exponent as u32;
+    let mut square = base;
+    let mut power = 1.0;
+    while left != 0 {
+        if left & 1 == 1 {
+            power *= square;
+        }
+        square *= square;
+        left >>= 1;
+    }
+    power
+}
+
 /// SIGN: 1, -1 or 0.
 fn excel_sign(value: f64) -> Result<f64, FormulaError> {
     Ok(if value > 0.0 {
@@ -471,27 +499,6 @@ impl SubtotalFold {
             mean: 0.0,
             squared_deviations: 0.0,
             error: None,
-        }
-    }
-
-    /// One value, read from a reference when `from_range`.
-    pub(super) fn push(&mut self, value: &Value, from_range: bool) {
-        if self.error.is_some() {
-            return;
-        }
-        match self.function {
-            2 => match aggregate_number(value, from_range) {
-                Ok(Some(_)) => self.count += 1,
-                Ok(None) => {}
-                Err(_) if from_range && matches!(value, Value::Error(_)) => {}
-                Err(error) => self.error = Some(error),
-            },
-            3 => self.count += usize::from(!matches!(value, Value::Blank)),
-            _ => match aggregate_number(value, from_range) {
-                Ok(Some(number)) => self.add(number),
-                Ok(None) => {}
-                Err(error) => self.error = Some(error),
-            },
         }
     }
 

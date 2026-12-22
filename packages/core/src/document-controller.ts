@@ -188,15 +188,15 @@ export class DocumentController {
     if (outcome.status === "applied" && inverses) {
       const inverse = inverses.take(outcome.transaction.patches);
       const moves = this.history_moves(outcome.transaction.patches, names_before);
-      const dispose = () => {
-        for (const part of inverse.action) if (part.kind === "rangeSnapshot") part.dispose();
-      };
       setTransactionReplayRollback(outcome.transaction, {
         commit: () => {
           for (const move of moves) move();
         },
-        rollback: () => this.rollback_replay(inverse),
-        dispose,
+        rollback: () => {
+          if (!inverse) throw new Error("A replayed transaction has no inverse");
+          this.rollback_replay(inverse);
+        },
+        dispose: () => disposeParts(inverse?.action ?? []),
       });
     } else {
       inverses?.dispose();
@@ -319,15 +319,21 @@ export class DocumentController {
     if (outcome.rejections?.length) this.options.onMutationRejected(outcome.rejections);
 
     const applied = outcome.transaction.patches;
-    const { action, unread } = inverses.take(applied);
+    const taken = inverses.take(applied);
     const grown = this.apply_pivot_growth(applied, reason);
-    const inverse: HistoryAction = [...grown.inverse, ...action];
 
-    // A deleted sheet with unread cells cannot come back, and earlier steps need that sheet.
-    if (unread.length > 0) {
-      disposeParts(inverse);
+    // Earlier steps need this one undone first, which a missing inverse or a deleted sheet with
+    // unread cells prevents.
+    if (!taken || !grown.inverse || taken.unread.length > 0) {
+      disposeParts(taken?.action ?? []);
+      disposeParts(grown.inverse ?? []);
       this.history.clear();
       return outcome;
+    }
+
+    const inverse: HistoryAction = [...grown.inverse, ...taken.action];
+    for (const operation of trailingInverse) {
+      inverse.push({ kind: "patches", patches: [operation] });
     }
 
     const recorded = grown.applied.length > 0 ? [...applied, ...grown.applied] : applied;
@@ -427,7 +433,10 @@ export class DocumentController {
     applied: readonly DocumentOp[],
     apply: (patches: DocumentOp[], unread: readonly Range[]) => void,
   ): void {
-    const { action, unread } = inverses.take(applied);
+    const inverse = inverses.take(applied);
+    if (!inverse) throw new Error("A refused transaction has no inverse");
+
+    const { action, unread } = inverse;
     const preparation = new TransactionPreparation();
     try {
       apply(materializeHistoryAction(action, preparation), unread);
@@ -467,7 +476,7 @@ export class DocumentController {
   private apply_pivot_growth(
     applied: readonly DocumentOp[],
     reason: CommitReason,
-  ): { inverse: HistoryAction; applied: readonly DocumentOp[] } {
+  ): { inverse: HistoryAction | null; applied: readonly DocumentOp[] } {
     const growth = this.options.fitPivotOutputs?.(applied) ?? [];
     if (growth.length === 0) return { inverse: [], applied: [] };
     const inverses = this.inverses("undo");
@@ -477,7 +486,7 @@ export class DocumentController {
       return { inverse: [], applied: [] };
     }
     const grown = outcome.transaction.patches;
-    return { inverse: inverses.take(grown).action, applied: grown };
+    return { inverse: inverses.take(grown)?.action ?? null, applied: grown };
   }
 
   private read_inverses(operations: readonly DocumentOp[]): CapturedInverse[] {

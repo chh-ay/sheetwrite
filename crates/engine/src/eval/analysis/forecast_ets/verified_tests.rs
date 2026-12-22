@@ -187,6 +187,38 @@ const VERIFIED_CASES: &[SeriesCase] = &[
         values: &SINE_PERIOD_7_56,
         cases: &[("=FORECAST.ETS.SEASONALITY(B1:B100,A1:A100)", "7")],
     },
+    SeriesCase {
+        name: "values_on_one_date_add_in_the_order_of_the_sort",
+        timeline: Timeline::Cells(&["5", "4", "6", "1", "7", "5", "8", "9", "5", "3", "5", "2"]),
+        values: &[
+            "27.86", "32.54", "5.03", "39.05", "5.34", "39.15", "11.34", "3.65", "8.88", "35.51",
+            "30.48", "10.63",
+        ],
+        cases: &[
+            (
+                "=FORECAST.ETS(11,B1:B12,A1:A12,0,1,7)",
+                "1.4370825318364677",
+            ),
+            (
+                "=FORECAST.ETS.STAT(B1:B12,A1:A12,6,0,1,7)",
+                "16.587129027931866",
+            ),
+        ],
+    },
+    SeriesCase {
+        name: "values_on_one_date_add_from_the_last_in_a_sorted_timeline",
+        timeline: Timeline::Cells(&["1", "2", "3", "4", "4", "4", "5", "6", "7"]),
+        values: &[
+            "7.03", "29.9", "5.82", "24.64", "7.77", "39.48", "35.05", "19.35", "35.98",
+        ],
+        cases: &[
+            ("=FORECAST.ETS(9,B1:B9,A1:A9,0,1,7)", "40.69031439278308"),
+            (
+                "=FORECAST.ETS.STAT(B1:B9,A1:A9,6,0,1,1)",
+                "8.866258291502817",
+            ),
+        ],
+    },
 ];
 
 #[test]
