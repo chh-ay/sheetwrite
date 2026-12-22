@@ -26,7 +26,7 @@ export interface Rect {
   cols: number;
 }
 
-export type NameTarget = { formula: string } | { sheet: number; rect: Rect };
+type NameTarget = { formula: string } | { sheet: number; rect: Rect };
 
 /** A conditional-format rule: a kind of `CONDITIONAL_*` in core's wire tags, with its operands. */
 export interface ConditionalRule {
