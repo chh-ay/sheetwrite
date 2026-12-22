@@ -21,8 +21,8 @@ interface AlignedText {
   readonly value: CellScalar;
   /** The text before it is fitted to the cell, a number in its format. */
   readonly text: string;
-  readonly numberFormat: string | undefined;
-  readonly numberLocale: string | undefined;
+  /** A General number's texts in less room, when it may not fit. */
+  readonly narrow: readonly string[] | undefined;
   readonly x: number;
   readonly y: number;
   readonly w: number;
@@ -99,8 +99,7 @@ export interface TextFrame {
   fitNumber(
     value: number,
     text: string,
-    format: string | undefined,
-    locale: string | undefined,
+    narrow: readonly string[] | undefined,
     width: number,
   ): string;
   /** Leaves out the vertical gridlines a run crosses between `left` and `right`. */
@@ -363,7 +362,7 @@ function paint_line(
     ctx.font = frame.fontAt(style, font_px);
   } else {
     if (typeof value === "number") {
-      text = frame.fitNumber(value, text, cell.numberFormat, cell.numberLocale, width);
+      text = frame.fitNumber(value, text, cell.narrow, width);
     }
 
     const unit_width = align === "fill" ? ctx.measureText(text).width : 0;

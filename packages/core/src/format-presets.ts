@@ -3,7 +3,7 @@
 // Increase/Decrease buttons. Pure data and functions, shared by the grid's
 // actions and the ribbon so the two can never disagree.
 
-import { formatNumber } from "./number-format.js";
+import { formatNumber } from "./number-texts.js";
 
 /** One entry of the ribbon's number-format list. */
 export interface NumberFormatPreset {
