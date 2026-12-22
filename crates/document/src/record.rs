@@ -26,7 +26,7 @@ use sheetwrite_base::{JsonError, JsonKind, JsonReader};
 
 const UNKNOWN_FIELD_CHARACTERS_MAX: usize = 64;
 
-/// A field is named by its path, such as `areas[3].last.rowIndex`. The path of
+/// A field is named by its path, such as `output.startCell.cell`. The path of
 /// the whole text is empty.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RecordError {
