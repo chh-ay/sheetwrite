@@ -503,6 +503,28 @@ describe("createNameBox", () => {
     expect(input.value).toBe(shown);
     expect(grid.getSelection()).toEqual(selection);
   });
+
+  it("shows the reference again when the focus leaves a name that was only browsed to", async () => {
+    const { grid, host, input } = mount_name_box();
+    const range = { sheet: "s1", start: { row: 1, col: 0 }, end: { row: 2, col: 1 } };
+    grid.applyTransaction({
+      patches: [{ op: "setNamedRange", namedRange: { name: "alpha", range } }],
+    });
+    const shown = input.value;
+    const press = (key: string, alt_key = false): void => {
+      input.dispatchEvent(new KeyboardEvent("keydown", { key, altKey: alt_key, cancelable: true }));
+    };
+
+    input.focus();
+    press("ArrowDown", true);
+    await elementAdded(host, "[role=listbox]", HTMLElement);
+    press("ArrowDown");
+    expect(input.value).toBe("alpha");
+
+    press("Tab");
+    input.blur();
+    expect(input.value).toBe(shown);
+  });
 });
 
 describe("createFormulaBar", () => {

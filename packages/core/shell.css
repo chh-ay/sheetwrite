@@ -110,9 +110,28 @@
   max-height: calc(10 * var(--sheetwrite-size-row) + 2 * var(--sheetwrite-space-xs));
 }
 
+/* As high as all the names; name-list.ts draws only the rows near the visible
+   ones, sets the row count, and places each row by its index. */
+.sheetwrite-name-list-rows {
+  position: relative;
+  flex: none;
+  height: calc(var(--sheetwrite-rows) * var(--sheetwrite-size-row));
+}
+
 /* The names start where the box's text does. */
-.sheetwrite-name-list > .sheetwrite-row {
+.sheetwrite-name-list-rows > .sheetwrite-row {
+  position: absolute;
+  height: var(--sheetwrite-size-row);
+  min-height: 0;
   padding-inline: calc(var(--sheetwrite-pad-inline) - var(--sheetwrite-space-xs));
+}
+
+/* Gives the list its width, whichever rows are drawn. */
+.sheetwrite-name-list-rows > .sheetwrite-row.sheetwrite-name-list-widest {
+  position: static;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
 }
 
 .sheetwrite-name-list-empty {

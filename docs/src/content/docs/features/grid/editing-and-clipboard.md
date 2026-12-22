@@ -154,7 +154,7 @@ During an edit the cell editor and the formula bar ([`createFormulaBar`](/docs/a
 The buttons before the text are Excel's:
 
 - **Cancel** drops the edit, as Escape does. **Enter** stores it and keeps the cell selected; when several cells are selected, the next one becomes the active cell. Both follow an edit in the cell or in the bar, and are grey while nothing is edited. On a phone, which has no Escape key, they take the name box's place during an edit.
-- **Insert Function** (_fx_) starts a formula and lists every function. During an edit it lists them at the caret. On a cell with a formula it opens the formula with its argument guide.
+- **Insert Function** (_fx_) starts a formula and lists every function. During an edit it lists them at the caret, and it is grey while you type text that is not a formula. On a cell with a formula it opens the formula with its argument guide.
 
 The arrow after the text, or **Ctrl+Shift+U** in the grid or the bar, expands the bar to several lines, so a long formula wraps and shows whole; the same again makes it one line. On a phone the arrow shows only while the text does not fit.
 

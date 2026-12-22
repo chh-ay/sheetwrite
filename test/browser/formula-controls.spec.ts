@@ -103,7 +103,7 @@ test("the keyboard reaches Cancel and Enter from the bar without ending the edit
   await open_at_a1(page);
   const field = page.locator(".sheetwrite-shell-formula");
 
-  await field.fill("dropped");
+  await field.fill("=1+1");
   for (let step = 0; step < 3; step++) await page.keyboard.press("Shift+Tab");
   await expect(page.getByRole("button", { name: "Cancel" })).toBeFocused();
   await page.keyboard.press("Space");
@@ -150,6 +150,68 @@ test("Insert Function starts a formula from the function list, and Cancel leaves
   await page.getByRole("button", { name: "Insert Function" }).click();
   await expect(page.getByRole("option", { name: "AVERAGE", exact: true })).toBeAttached();
   await expect(page.locator(".sheetwrite-shell-formula")).toHaveValue("=");
+});
+
+test("Insert Function puts the function at the bar's caret, not at the text's end @fixture @portability", async ({
+  page,
+}) => {
+  await open_at_a1(page);
+  const field = page.locator(".sheetwrite-shell-formula");
+  await page.keyboard.press("Delete");
+  await field.click();
+  await page.keyboard.type("=1+2");
+  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.press("ArrowLeft");
+
+  await page.getByRole("button", { name: "Insert Function" }).click();
+  await page.getByRole("option", { name: "AVERAGE", exact: true }).click();
+  await expect(field).toHaveValue(/^=1AVERAGE\(/);
+});
+
+test("Escape cancels from the bar's buttons, and other text greys Insert Function @fixture", async ({
+  page,
+}) => {
+  await open_at_a1(page);
+  const insert = page.getByRole("button", { name: "Insert Function" });
+  await page.locator(".sheetwrite-shell-formula").fill("dropped");
+  await expect(insert).toBeDisabled();
+
+  await page.keyboard.press("Shift+Tab");
+  await expect(page.getByRole("button", { name: "Enter" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect_ready(page, "first", "Widget");
+  await expect(insert).toBeEnabled();
+});
+
+test("a long list of names draws a few rows, and scrolls and moves to the right ones @fixture", async ({
+  page,
+}) => {
+  await page.goto("/test/formula-controls/?names=300");
+  await expect(page.locator("[data-mounted]")).toBeAttached({ timeout: 30_000 });
+  const box = page.locator(".sheetwrite-shell-namebox");
+  const list = page.getByRole("listbox", { name: "Names and tables" });
+
+  // From A to Z: first, the 300 names, Total, then the table Orders.
+  await box.press("Alt+ArrowDown");
+  await expect(list).toBeVisible();
+  expect(await page.getByRole("option").count()).toBeLessThan(30);
+  const width = (await list.boundingBox())?.width;
+
+  await page.keyboard.press("End");
+  await expect(box).toHaveValue("Orders");
+  await expect(page.getByRole("option", { name: "Orders" })).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press("PageUp");
+  await expect(box).toHaveValue("name_0291");
+  await expect(page.getByRole("option", { name: "name_0291" })).toBeInViewport({ ratio: 1 });
+  expect((await list.boundingBox())?.width).toBe(width);
+
+  await list.evaluate((element) => {
+    element.scrollTop = element.scrollHeight / 2;
+  });
+  await page.getByRole("option", { name: "name_0150" }).click();
+  // Every fourth name refers to the same cell, whose first name shows.
+  await expect(box).toHaveValue("name_0002");
+  await expect(page.locator(".sheetwrite")).toBeFocused();
 });
 
 test("the name box lists the sheet's names, then the tables, and goes to one @fixture", async ({
