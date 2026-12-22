@@ -226,6 +226,10 @@ test("@portability a committed fixture imports with its coded warnings, and File
       new URL("../../packages/xlsx/test/fixtures/shared-formula.xlsx", import.meta.url),
     ),
   );
+  await page
+    .getByRole("alertdialog", { name: "Import XLSX" })
+    .getByRole("button", { name: "Replace", exact: true })
+    .click();
   await expect.poll(() => sheet_names(page)).toEqual(["Fixture"]);
   expect(
     await page.evaluate(() => {
@@ -240,6 +244,33 @@ test("@portability a committed fixture imports with its coded warnings, and File
       page.evaluate(() => window.__sheetwriteInteropGrid?.getCommandState("undo").disabled),
     )
     .toBe(true);
+});
+
+test("File › Import CSV previews a file, fits a phone and replaces the workbook", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await boot_interop(page);
+  const chooser_ready = page.waitForEvent("filechooser");
+  await page.evaluate(() => void window.__sheetwriteInteropGrid?.actions.importCsv());
+  const chooser = await chooser_ready;
+  await chooser.setFiles({
+    name: "Prices.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from("id;price\n00123;1,5\n00124;2,25\n"),
+  });
+
+  const dialog = page.getByRole("dialog", { name: "Prices.csv" });
+  await expect(dialog.getByRole("combobox", { name: "Delimiter" })).toContainText("Semicolon");
+  await expect(dialog.getByRole("row").nth(3)).toContainText("00123");
+  // The dialog measures the window while it still grows, which must not widen it.
+  await expect
+    .poll(() => dialog.evaluate((element) => element.getBoundingClientRect().width))
+    .toBe(390);
+
+  await dialog.getByRole("button", { name: "Load", exact: true }).click();
+  await expect.poll(() => sheet_names(page)).toEqual(["Prices"]);
+  await expect.poll(() => imported_cell(page, 1, 0)).toBe("00123");
 });
 
 test("one run stops every hostile file and limit in the browser", async ({ page }) => {

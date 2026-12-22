@@ -8,6 +8,7 @@ use sheetwrite_document::{A1Reference, Problem, ProblemCode};
 use sheetwrite_engine::{check_formula_syntax, function_names};
 use sheetwrite_xlsx::{Skipped, SkippedEffect};
 
+use crate::calculation::SheetCell;
 use crate::formula_tokens::{FirstArgument, FormulaTokens};
 use crate::workbook_file::WorkbookFile;
 
@@ -35,6 +36,31 @@ pub(crate) fn reasons_not_to_calculate(workbook: &WorkbookFile) -> Vec<Problem> 
     problems
 }
 
+/// The formulas of the file that edits replaced and that can't be calculated. `None` when one of
+/// them fills several cells, because only the result of its first cell is known here.
+pub(crate) fn replaced_formulas_without_result(
+    workbook: &WorkbookFile,
+) -> Option<FxHashSet<SheetCell>> {
+    let mut reasons = FormulaReasons::new(&workbook.own_names);
+    let mut found = FxHashSet::default();
+    for (index, sheet) in workbook.sheets.iter().enumerate() {
+        for (at, formula) in sheet.replaced_formulas() {
+            let count_before = reasons.count;
+            reasons.check(formula.text(), || sheet.location_of(at));
+            if reasons.count == count_before {
+                continue;
+            }
+            if formula.held_spill().is_some() {
+                return None;
+            }
+
+            found.insert((index, at));
+        }
+    }
+
+    Some(found)
+}
+
 /// What the formulas themselves say.
 struct FormulaReasons<'a> {
     known_functions: FxHashSet<String>,
@@ -43,6 +69,7 @@ struct FormulaReasons<'a> {
     own_names: &'a FxHashSet<String>,
     /// In capitals.
     called_functions: FxHashSet<String>,
+    count: usize,
     found: Vec<FoundReason>,
     /// The place in `found` of each message, so that a reason counts once.
     places: FxHashMap<String, usize>,
@@ -59,12 +86,20 @@ impl<'a> FormulaReasons<'a> {
             known_functions: function_names().into_iter().collect(),
             own_names,
             called_functions: FxHashSet::default(),
+            count: 0,
             found: Vec::new(),
             places: FxHashMap::default(),
         }
     }
 
     fn check(&mut self, formula: &str, location: impl Fn() -> A1Reference) {
+        // The reader leaves it empty when the file gives the text of a shared formula too late.
+        if formula.is_empty() {
+            let message = "The formula shares its text with another cell that comes later.";
+            self.add(ProblemCode::NotCalculated, message.to_owned(), location());
+            return;
+        }
+
         if let Some(fault) = check_formula_syntax(formula) {
             let message = format!("{formula} can't be read: {}", fault.message());
             self.add(ProblemCode::FormulaSyntax, message, location());
@@ -126,6 +161,7 @@ impl<'a> FormulaReasons<'a> {
     }
 
     fn add(&mut self, code: ProblemCode, message: String, location: A1Reference) {
+        self.count += 1;
         if let Some(&place) = self.places.get(&message) {
             self.found[place].count = self.found[place].count.saturating_add(1);
             return;

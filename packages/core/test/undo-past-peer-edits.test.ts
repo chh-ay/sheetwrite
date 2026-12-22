@@ -35,7 +35,7 @@ const ROWS = 14;
 const KEYS = ["a", "b", "c", "d"];
 
 /** The sheets Data and Other, whose cells hold ten times their row plus their column. */
-function open_document(before: readonly DocumentOp[]) {
+function open_document(before: readonly DocumentOp[], messages?: string[]) {
   const store = new SheetwriteStore({
     activeSheet: "data",
     sheets: ["Data", "Other"].map((name) => ({
@@ -65,7 +65,8 @@ function open_document(before: readonly DocumentOp[]) {
     epoch: () => 0,
     materializeVirtualColumns: (patches) => patches,
     onMutationRejected: (issues) => {
-      throw new Error(`Rejected: ${JSON.stringify(issues)}`);
+      if (!messages) throw new Error(`Rejected: ${JSON.stringify(issues)}`);
+      messages.push(...issues.map(({ message }) => message));
     },
     onHistoryApplied: () => {},
   });
@@ -118,3 +119,35 @@ describe("undo and redo after a peer's edit", () => {
     }
   });
 });
+
+/** My edits that move cells, with the peers' edits that leave them no exact place. */
+const taken_apart = edits
+  .filter(({ steps }) =>
+    steps.some((step) => step.some(({ op }) => /^move(Rows|Columns|Cells)$/u.test(op))),
+  )
+  .flatMap((edit) =>
+    (edit.failsInTypeScript ?? []).map((peer): [string, string, EditCase] => [
+      edit.name,
+      peer,
+      edit,
+    ]),
+  );
+
+test.each(taken_apart)(
+  "%s: once a peer %s, undo changes nothing and says so",
+  (_name, peer, { before, steps, morePeers: more_peers }) => {
+    const messages: string[] = [];
+    const { controller, peer_edits, saved, close } = open_document(before, messages);
+    for (const step of steps) expect(controller.commit(step, "api").status).toBe("applied");
+    peer_edits((more_peers?.[peer] ?? peers[peer])!);
+    const state = saved();
+
+    for (const _ of steps) controller.undo();
+    expect(saved()).toEqual(state);
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toContain("because someone else moved the same cells");
+    expect(controller.canUndo).toBe(false);
+
+    close();
+  },
+);

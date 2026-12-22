@@ -64,6 +64,7 @@ interface ChartDefinition
     series: ChartSeries[];
     pivot?: string;
     pivotValues?: number[];
+    pivotSeries?: ChartPivotSeries[];
   }
 
 type ChartKind
@@ -104,18 +105,18 @@ interface ChartSeries
     nameRange?: ChartRange;
     values: ChartSource;
     categories?: ChartSource;
-    marker?: ChartMarker;
-    smooth?: boolean;
     dataLabels?: ChartDataLabels;
+    fill?: ChartColor
+      | "none";
+    grouping?: "stacked"
+      | "percentStacked";
     kind?: "column"
       | "line"
       | "area";
-    grouping?: "stacked"
-      | "percentStacked";
-    secondaryAxis?: boolean;
-    fill?: ChartColor
-      | "none";
     line?: ChartLine;
+    marker?: ChartMarker;
+    secondaryAxis?: boolean;
+    smooth?: boolean;
   }
 
 interface ChartSeriesView

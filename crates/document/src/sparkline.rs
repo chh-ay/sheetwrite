@@ -2,12 +2,12 @@ use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_base::{Area, Axis, CellPos, Col, Lines, Row};
 
 use crate::cell_reference::CellReference;
-use crate::change::SheetArea;
 use crate::finite_number::FiniteNumber;
 use crate::ids::{ObjectId, ObjectScope};
 use crate::line_width::LineWidth;
 use crate::moved_cells::{AfterMove, FollowsCells, MoveRefusal, MovedCells, WithoutMissingSheets};
 use crate::record::{choice, record, write_list, Fields, Input, ObjectWriter, Record};
+use crate::sheet_area::SheetArea;
 use crate::sorted_positions::sorted_positions;
 use crate::style::Color;
 use crate::tabs::Tabs;

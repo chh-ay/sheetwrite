@@ -45,6 +45,10 @@ choice! {
         NotChecked = "not-checked",
         FileExists = "file-exists",
         FileChanged = "file-changed",
+        /// The value was refused, or left out.
+        Validation = "validation",
+        /// The rule warns about the value and doesn't refuse it.
+        ValidationAlert = "validation-alert",
     }
 }
 
@@ -77,10 +81,12 @@ impl ProblemCode {
             | Self::NotLoaded
             | Self::NoRoom
             | Self::FileExists
-            | Self::FileChanged => ProblemSeverity::Error,
-            Self::CircularReference | Self::SavedResultDiffers | Self::NotChecked => {
-                ProblemSeverity::Warning
-            }
+            | Self::FileChanged
+            | Self::Validation => ProblemSeverity::Error,
+            Self::CircularReference
+            | Self::SavedResultDiffers
+            | Self::NotChecked
+            | Self::ValidationAlert => ProblemSeverity::Warning,
             Self::NoSavedResult | Self::NoChange => ProblemSeverity::Info,
         }
     }
@@ -129,6 +135,8 @@ impl ProblemCode {
             Self::NotChecked => "Look at the cells in Excel.",
             Self::FileExists => "Choose another name for the new file.",
             Self::FileChanged => "Run the command again, with the file as it is now.",
+            Self::Validation => "Write a value that the rule of the cell allows.",
+            Self::ValidationAlert => "Check the value. The rule warns about it and doesn't refuse it.",
         }
     }
 }

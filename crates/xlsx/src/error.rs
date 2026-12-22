@@ -265,7 +265,7 @@ impl SheetFault {
                 "A sheet in the list has no name, no part or the part of another sheet"
             }
             Self::Address => "A row or cell has an impossible address",
-            Self::RowOrder => "The rows are not in order",
+            Self::RowOrder => "The rows, or the cells of a row, are not in order",
             Self::Value => "A cell's number can't be read",
             Self::SharedString => "A cell refers to a text that doesn't exist",
             Self::Style => "A cell has a format that doesn't exist or can't be read",

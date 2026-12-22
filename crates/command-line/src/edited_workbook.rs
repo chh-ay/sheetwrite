@@ -1,11 +1,15 @@
 //! What planning edits asks of a workbook file, and how the file takes the edits in.
 
 use std::borrow::Cow;
+use std::sync::LazyLock;
 
+use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_base::{Area, Axis, CellPos};
 use sheetwrite_document::{
-    BlockCell, BlockSize, CalculatedCells, CellBlock, CellStep, EditableWorkbook, EditedSheet,
-    EditedWorkbook, NoRoom, ProtectedRange, SheetArea, SheetId,
+    BlockCell, BlockSize, CalculatedCells, CellBlock, CellStep, EditOptions, EditableWorkbook,
+    EditedSheet, EditedWorkbook, Formula, FormulaReference, FormulaReferences, LockState, NoRoom,
+    Permissions, ProtectedRange, RuleAnswer, RuleValue, SheetArea, SheetId, TriedCell, UndoList,
+    ValidationRule,
 };
 use sheetwrite_engine::check_formula_syntax;
 
@@ -26,6 +30,21 @@ impl WorkbookFile {
 
     fn sheet_with_id_mut(&mut self, id: &SheetId) -> Option<&mut FileSheet> {
         self.sheets.get_mut(index_of_id(id)?)
+    }
+}
+
+static NO_OPTIONS: LazyLock<EditOptions> = LazyLock::new(EditOptions::default);
+
+/// For the formulas of locks and rules, of which a workbook file has none here.
+struct UnreadReferences;
+
+impl FormulaReferences for UnreadReferences {
+    fn with_references(
+        &self,
+        formula: &str,
+        _replace: &mut dyn FnMut(FormulaReference) -> Option<FormulaReference>,
+    ) -> String {
+        formula.to_owned()
     }
 }
 
@@ -56,9 +75,64 @@ impl EditedWorkbook for WorkbookFile {
         })
     }
 
-    /// The reader doesn't give them yet; `edit` refuses a protected sheet as a whole.
+    /// The reader doesn't give them yet; `edit` refuses a protected sheet as a whole. Without
+    /// them, nothing asks for the locks below, which are closed to be safe.
     fn protected_ranges(&self, _sheet_id: &SheetId) -> Vec<&ProtectedRange> {
         Vec::new()
+    }
+
+    fn permissions(&self) -> &Permissions {
+        &NO_OPTIONS.permissions
+    }
+
+    fn formula_references(&self) -> &dyn FormulaReferences {
+        &UnreadReferences
+    }
+
+    fn names_all_it_reads(&self, _formula: &Formula) -> bool {
+        false
+    }
+
+    fn is_same_across_row(&self, _formula: &Formula) -> bool {
+        false
+    }
+
+    fn lock_states(
+        &self,
+        _sheet_id: &SheetId,
+        _lock: &Formula,
+        _written_at: CellPos,
+        area: Area,
+    ) -> Vec<LockState> {
+        let rows = area.last().row.index() - area.first().row.index() + 1;
+        let columns = area.last().col.index() - area.first().col.index() + 1;
+        vec![LockState::Locked; usize_from_u32(rows) * usize_from_u32(columns)]
+    }
+
+    /// The reader doesn't give them yet either, and `edit` says so. Without them, nothing asks for
+    /// the values below.
+    fn validation_rules(&self, _sheet_id: &SheetId) -> Vec<&ValidationRule> {
+        Vec::new()
+    }
+
+    fn rule_values(
+        &self,
+        _sheet_id: &SheetId,
+        _formula: &Formula,
+        _written_at: CellPos,
+        cells: &[TriedCell<'_>],
+    ) -> Vec<RuleValue> {
+        vec![RuleValue::NotLoaded; cells.len()]
+    }
+
+    fn list_answers(
+        &self,
+        _sheet_id: &SheetId,
+        _source: &Formula,
+        _written_at: CellPos,
+        cells: &[TriedCell<'_>],
+    ) -> Vec<RuleAnswer> {
+        vec![RuleAnswer::NotLoaded; cells.len()]
     }
 
     fn fixed_cells(
@@ -101,7 +175,7 @@ impl EditedWorkbook for WorkbookFile {
 
     fn is_blank(&self, area: &SheetArea) -> bool {
         self.sheet_with_id(&area.sheet_id)
-            .is_none_or(|sheet| !sheet.cells().any(|(at, _)| area.area.contains(at)))
+            .is_none_or(|sheet| sheet.cells_in(area.area).next().is_none())
     }
 
     fn formula_at<'t>(
@@ -128,12 +202,16 @@ impl EditedWorkbook for WorkbookFile {
 }
 
 impl EditableWorkbook for WorkbookFile {
-    fn apply(&mut self, steps: Vec<CellStep>) -> Result<(), NoRoom> {
+    fn apply(&mut self, steps: Vec<CellStep>, _undo_list: UndoList) -> Result<(), NoRoom> {
         for step in steps {
             let id = step.area().sheet_id.clone();
             if let Some(sheet) = self.sheet_with_id_mut(&id) {
                 sheet.change(step);
             }
+        }
+
+        for sheet in &mut self.sheets {
+            sheet.finish_changes();
         }
 
         Ok(())

@@ -466,10 +466,12 @@ export interface EngineContent {
 
 /**
  * The charts over pivots of worksheet `sheet`, each with the output of its
- * pivot at the pivot's anchor: the cells written for a pivot kept in
- * metadata, or the cells Excel lays out when it refreshes a native pivot.
+ * pivot at the pivot's anchor, on the pivot's own sheet: the cells written for
+ * a pivot kept in metadata, or the cells Excel lays out when it refreshes a
+ * native pivot.
  */
 function worksheet_pivot_charts(
+  { sheets }: WorkbookSnapshot,
   sheet: SheetSnapshot,
   content: EngineContent,
   native_ids: ReadonlySet<string> | undefined,
@@ -477,21 +479,34 @@ function worksheet_pivot_charts(
   const views = content.pivotCharts?.get(sheet.id);
   if (views === undefined) return undefined;
 
-  const outputs = content.pivotOutputs?.find((entry) => entry.sheet === sheet.id)?.items ?? [];
   const charts = new Map<string, PivotChartData>();
   for (const [id, view] of views) {
-    const pivot = sheet.pivots?.find((candidate) => candidate.id === view.chart.pivot);
-    const output = outputs.find((item) => item.id === pivot?.id);
-    if (pivot === undefined || output === undefined) {
+    const holds_pivot = (pivot: { readonly id: string }) => pivot.id === view.chart.pivot;
+    const owner = sheets.find((candidate) => candidate.pivots?.some(holds_pivot));
+    const pivot = owner?.pivots?.find(holds_pivot);
+    const output = content.pivotOutputs
+      ?.find((entry) => entry.sheet === owner?.id)
+      ?.items.find((item) => item.id === pivot?.id);
+    if (owner === undefined || pivot === undefined || output === undefined) {
       charts.set(id, { view });
       continue;
     }
 
     const native = native_ids?.has(pivot.id) === true;
+    const { rowLines: rows, columnLines: columns } = output;
+    const lines = rows &&
+      columns && {
+        headerRows: output.headerRows ?? 0,
+        labelCols: output.labelCols ?? 0,
+        rows,
+        columns,
+      };
     const cells = {
       cells: output.cells,
       origin: pivot.anchor,
+      sheet: owner.id,
       ...(native ? { pivotTable: pivot.name } : {}),
+      ...(lines ? { lines } : {}),
     };
     charts.set(id, { view, cells });
   }
@@ -601,7 +616,8 @@ function* write_workbook_parts(
           ((kept_parts) =>
             write_charts(snapshot, export_sheet, number, kept_parts, context, {
               pivotCharts:
-                dashboard?.charts ?? worksheet_pivot_charts(sheet, content, pivots?.nativeIds),
+                dashboard?.charts ??
+                worksheet_pivot_charts(snapshot, sheet, content, pivots?.nativeIds),
               cellCharts: content.chartViews?.get(sheet.id),
             })),
         content.filteredRows?.get(sheet.id),

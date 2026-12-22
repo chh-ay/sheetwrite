@@ -55,9 +55,16 @@ function read_failure([, name, row, column]: RegExpExecArray, limits: CsvLimits)
         "csv-import",
         errorMessage(
           "csv-too-many-cells",
-          `Sheetwrite: the CSV file has more than \`limits.maxCells\` (${limits.maxCells}) cells. ${raise}`,
+          `Sheetwrite: the CSV file has more than \`limits.maxCells\` (${limits.maxCells}) cells from ${cell} on. ${raise}`,
         ),
-        { context: { resource: "maxCells", limit: limits.maxCells } },
+        {
+          context: {
+            resource: "maxCells",
+            limit: limits.maxCells,
+            at: cell,
+            rowsThatFit: Number(row),
+          },
+        },
       );
     default:
       return new SheetwriteError(

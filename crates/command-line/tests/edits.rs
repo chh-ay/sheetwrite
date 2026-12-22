@@ -256,6 +256,12 @@ fn recalc_refuses_an_old_array_formula_whose_result_has_another_size() {
 fn a_new_file_keeps_the_ending_of_the_workbook() {
     let book = one_sheet("ending.xlsx", ROWS);
 
+    let in_capitals = new_path("ending-in-capitals.XLSX");
+    assert_eq!(
+        run(&["recalc", &book, "--output", &in_capitals]).exit_code,
+        0
+    );
+
     let ran = run(&["recalc", &book, "--output", &new_path("ending.xlsm")]);
 
     assert_eq!(ran.exit_code, 2);
@@ -264,4 +270,104 @@ fn a_new_file_keeps_the_ending_of_the_workbook() {
         "{}",
         ran.messages
     );
+}
+
+/// A wrong result in the file, such as 99 for `1+1`, stands for one where the engine differs from
+/// Excel: an edit of another cell must not replace it.
+#[test]
+fn an_edit_writes_only_the_results_that_it_changes() {
+    let rows = "<row r=\"1\"><c r=\"A1\"><v>1</v></c><c r=\"B1\"><f>A1*2</f><v>2</v></c>\
+                <c r=\"C1\"><f>1+1</f><v>99</v></c>\
+                <c r=\"D1\"><f t=\"array\" ref=\"D1:D2\">{1;2}</f><v>7</v></c>\
+                <c r=\"E1\"><f>A1+C1</f><v>100</v></c></row>\
+                <row r=\"2\"><c r=\"C2\"><f>C1*A2</f><v>98</v></c><c r=\"D2\"><v>8</v></c></row>";
+    let book = one_sheet("unreached.xlsx", rows);
+    let edits = write_edits(
+        "unreached.json",
+        &json!([{"action": "writeCells", "target": "Data!A1", "values": 5}]),
+    );
+    let output = new_path("unreached-saved.xlsx");
+
+    let (exit_code, report) =
+        run_for_json(&["edit", &book, "--edits", &edits, "--output", &output]);
+
+    assert_eq!(
+        (exit_code, &report["results"]["changedCount"]),
+        (0, &json!(2))
+    );
+    let saved = rows
+        .replace(
+            "<v>1</v></c><c r=\"B1\"><f>A1*2</f><v>2</v>",
+            "<v>5</v></c><c r=\"B1\"><f>A1*2</f><v>10</v>",
+        )
+        .replace("<v>100</v>", "<v>7</v>");
+    let xml = sheet_xml(&output);
+    assert!(xml.contains(&saved), "{xml}");
+}
+
+/// Before the edit, `SUMM` can't be calculated here.
+#[test]
+fn a_corrected_formula_reaches_the_cells_that_read_it() {
+    let rows = "<row r=\"1\"><c r=\"A1\" t=\"e\"><f>SUMM(1,2)</f><v>#NAME?</v></c>\
+                <c r=\"B1\" t=\"e\"><f>A1+1</f><v>#NAME?</v></c>\
+                <c r=\"C1\"><f>1+1</f><v>99</v></c></row>";
+    let book = one_sheet("corrected.xlsx", rows);
+    let edits = write_edits(
+        "corrected.json",
+        &json!([{"action": "writeCells", "target": "Data!A1", "values": "=SUM(1,2)"}]),
+    );
+    let output = new_path("corrected-saved.xlsx");
+
+    let ran = run(&["edit", &book, "--edits", &edits, "--output", &output]);
+
+    assert_eq!(ran.exit_code, 0, "{}", ran.messages);
+    let xml = sheet_xml(&output);
+    assert!(
+        xml.contains(
+            "<c r=\"A1\"><f>SUM(1,2)</f><v>3</v></c><c r=\"B1\"><f>A1+1</f><v>4</v></c>\
+             <c r=\"C1\"><f>1+1</f><v>99</v></c>"
+        ),
+        "{xml}"
+    );
+}
+
+/// An edit would go in beside the old cell, which this and other programs then read.
+#[test]
+fn a_row_with_cells_out_of_order_or_twice_is_refused() {
+    for (name, cells) in [
+        ("order", "<c r=\"B1\"><v>2</v></c><c r=\"A1\"><v>1</v></c>"),
+        ("twice", "<c r=\"A1\"><v>1</v></c><c r=\"A1\"><v>2</v></c>"),
+    ] {
+        let book = one_sheet(
+            &format!("cells-{name}.xlsx"),
+            &format!("<row r=\"1\">{cells}</row>"),
+        );
+        let edits = write_edits(
+            &format!("cells-{name}.json"),
+            &json!([{"action": "writeCells", "target": "Data!A1", "values": 9}]),
+        );
+        let output = new_path(&format!("cells-{name}-saved.xlsx"));
+
+        let ran = run(&["edit", &book, "--edits", &edits, "--output", &output]);
+
+        assert_eq!(ran.exit_code, 4, "{name}");
+        assert!(ran.messages.contains("not in order"), "{}", ran.messages);
+        assert!(!PathBuf::from(&output).exists(), "{name}");
+    }
+}
+
+#[test]
+fn a_read_only_file_is_not_replaced() {
+    let book = one_sheet("read-only.xlsx", &ROWS.replace("<v>4</v>", "<v>99</v>"));
+    let original = fs::read(&book).unwrap();
+    let mut permissions = fs::metadata(&book).unwrap().permissions();
+    permissions.set_readonly(true);
+    fs::set_permissions(&book, permissions).unwrap();
+
+    let ran = run(&["recalc", &book, "--in-place"]);
+
+    assert_eq!(ran.exit_code, 4);
+    assert!(ran.messages.contains("read-only"), "{}", ran.messages);
+    assert_eq!(fs::read(&book).unwrap(), original);
+    fs::remove_file(&book).unwrap();
 }

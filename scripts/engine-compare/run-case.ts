@@ -367,10 +367,15 @@ export function readAreas(
     for (const [index, step] of steps.entries()) {
       current = index;
       driver.apply(step);
+      run.unfit = driver.notStored(step);
 
-      while (areas[readings.length]?.step === index) {
-        readings.push(driver.readArea(areas[readings.length] as ReadArea));
+      for (let area = areas[readings.length]; !run.unfit && area?.step === index;) {
+        run.unfit = driver.notReadable(area);
+        if (!run.unfit) readings.push(driver.readArea(area));
+        area = areas[readings.length];
       }
+
+      if (run.unfit) break;
     }
 
     driver.free();

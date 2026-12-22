@@ -12,6 +12,8 @@ mod pivots;
 mod saved_queries;
 mod slicers;
 mod sparklines;
+pub(crate) mod tables;
+mod workbook_names;
 
 use crate::ids::ObjectScope;
 use crate::images::Images;
@@ -28,6 +30,8 @@ pub(crate) fn check(
 ) -> Result<(), ObjectRefusal> {
     notes::check(objects, previous)?;
     merges::check(objects, previous)?;
+    tables::check(objects, previous)?;
+    workbook_names::check(objects, previous)?;
     pictures::check(objects, images, previous)?;
     named_views::check(objects, previous)?;
     sparklines::check(objects, previous)?;

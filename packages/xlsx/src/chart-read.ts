@@ -5,6 +5,7 @@ import type {
   ChartKind,
   ChartLine,
   ChartLiteral,
+  ChartPivotSeries,
   ChartRange,
   ChartSeries,
   ChartSource,
@@ -48,6 +49,7 @@ import { CHART_NAMESPACES } from "./chart-xml.js";
 import { MAX_COLUMNS, MAX_ROWS, readDrawingAnchor } from "./drawing-anchor.js";
 import type { DrawingReader, DrawingReadInput } from "./drawing-read.js";
 import type { OpcPackage } from "./opc.js";
+import { type ChartedPivot, chartedPivot } from "./pivot-chart-source.js";
 import { validateCodecSnapshot, type XlsxCodecContext } from "./resources.js";
 import {
   decodeXstring,
@@ -392,25 +394,42 @@ function read_secondary_axes(
   };
 }
 
+/** What a chart over a pivot takes from it instead of its own series. */
+type PivotLink = Pick<ChartDefinition, "pivot" | "pivotValues" | "pivotSeries">;
+
+/** The pivot that the PivotChart `root` names in its `c:pivotSource`. */
+function charted_pivot(
+  root: XmlElement,
+  pivots: readonly ChartedPivot[],
+): ChartedPivot | undefined {
+  const source = xmlChild(root, "pivotSource");
+  const name = source && xmlChild(source, "name")?.text;
+  return name === undefined ? undefined : chartedPivot(name, pivots);
+}
+
 /**
  * The chart before model validation, or undefined when its DrawingML has no
- * model equivalent. A chart over a pivot that Sheetwrite wrote (`pivot` from
- * the authored chart) holds the pivot's values, so it keeps no series and
- * reads the pivot again; it may be an Excel PivotChart of a native pivot.
- * Other PivotCharts stay preserved.
+ * model equivalent. A chart over a pivot holds the pivot's values, so it keeps
+ * no series and reads the pivot again. Its pivot comes from `authored`, the
+ * chart as Sheetwrite wrote it, or from `charted`, the pivot that a PivotChart
+ * made in Excel names; the series formats then become `pivotSeries`. Other
+ * PivotCharts stay preserved.
  */
 function read_definition(
   root: XmlElement,
   anchor: ChartAnchor,
   id: string,
   snapshot: WorkbookSnapshot,
-  pivot: Pick<ChartDefinition, "pivot" | "pivotValues"> | undefined,
+  authored: PivotLink | undefined,
+  charted: ChartedPivot | undefined,
   styles: Pick<ChartDefinition, "colors" | "style">,
 ): ChartDefinition | undefined {
   const chart = xmlChild(root, "chart");
   const plot_area = chart && xmlChild(chart, "plotArea");
+  const is_authored = authored?.pivot !== undefined;
+  const pivot = is_authored ? authored.pivot : charted?.pivot.id;
   const pivot_chart = xmlChild(root, "pivotSource") !== undefined;
-  if (!chart || !plot_area || (pivot_chart && pivot?.pivot === undefined)) return undefined;
+  if (!chart || !plot_area || (pivot_chart && pivot === undefined)) return undefined;
 
   // A combo chart holds several plots of columns, lines and areas, each on
   // the primary axes or on the secondary ones. Excel saves them areas first,
@@ -480,34 +499,45 @@ function read_definition(
     ...(kind === "radar" && value_of(plot, "radarStyle") === "filled" ? { radarFilled: true } : {}),
   };
   const series: ChartSeries[] = [];
+  const pivot_series: ChartPivotSeries[] = [];
   // Series read in their `c:order` across the plots, each with its plot's
   // kind, Stacked type and axis.
-  const entries =
-    pivot?.pivot === undefined
-      ? plots
-          .flatMap((entry, index) => {
-            const plot_grouping = GROUPINGS[value_of(entry, "grouping") ?? "standard"] ?? null;
-            return xmlChildren(entry, "ser").map((ser) => ({
-              ser,
-              kind: kinds[index] ?? kind,
-              grouping: plot_grouping,
-              secondary: on_secondary[index] === true,
-              order: Number(value_of(ser, "order") ?? Number.NaN),
-            }));
-          })
-          .toSorted((left, right) => left.order - right.order)
-      : [];
+  const entries = !is_authored
+    ? plots
+        .flatMap((entry, index) => {
+          const plot_grouping = GROUPINGS[value_of(entry, "grouping") ?? "standard"] ?? null;
+          return xmlChildren(entry, "ser").map((ser) => ({
+            ser,
+            kind: kinds[index] ?? kind,
+            grouping: plot_grouping,
+            secondary: on_secondary[index] === true,
+            order: Number(value_of(ser, "order") ?? Number.NaN),
+          }));
+        })
+        .toSorted((left, right) => left.order - right.order)
+    : [];
   for (const [index, entry] of entries.entries()) {
-    const read = read_series(entry.ser, index, { ...format, kind: entry.kind }, snapshot);
-    if (!read) return undefined;
     const own = combo && (entry.kind !== kind || entry.grouping !== grouping);
-    series.push({
-      ...read,
+    const plot_type: Pick<ChartSeries, "kind" | "grouping" | "secondaryAxis"> = {
       ...(own && (entry.kind === "column" || entry.kind === "line" || entry.kind === "area")
         ? { kind: entry.kind, ...(entry.grouping === null ? {} : { grouping: entry.grouping }) }
         : {}),
       ...(entry.secondary ? { secondaryAxis: true } : {}),
-    });
+    };
+    const plot_format = { ...format, kind: entry.kind };
+
+    if (pivot !== undefined) {
+      const key = charted?.series[index];
+      const own_format = { ...readSeriesFormat(entry.ser, plot_format, index), ...plot_type };
+      if (key === undefined || Object.keys(own_format).length === 0) continue;
+      const { items, value } = key;
+      pivot_series.push({ ...(items.length > 0 ? { items } : {}), value, ...own_format });
+      continue;
+    }
+
+    const read = read_series(entry.ser, index, plot_format, snapshot);
+    if (!read) return undefined;
+    series.push({ ...read, ...plot_type });
   }
   const chart_area = chartAreaOf(readShape(xmlChild(root, "spPr")));
   const plot_shape = readShape(xmlChild(plot_area, "spPr"));
@@ -527,7 +557,7 @@ function read_definition(
   const legend_text = readText(legend_node && xmlChild(legend_node, "txPr"), points);
   // Slices are not counted here; only a bar chart's entries are numbered from the end.
   const legend_count =
-    kind === "pie" || kind === "doughnut" ? Number.MAX_SAFE_INTEGER : series.length;
+    kind === "pie" || kind === "doughnut" ? Number.MAX_SAFE_INTEGER : entries.length;
   const primary_axes = read_axes(plot_area, plot, kind, points);
   const secondary_axes = secondary_plot
     ? read_secondary_axes(plot_area, secondary_plot, points)
@@ -559,8 +589,10 @@ function read_definition(
     ...(chart_area ? { chartArea: chart_area } : {}),
     ...(plot_shape ? { plotArea: plot_shape } : {}),
     ...(data_table ? { dataTable: data_table } : {}),
-    ...(pivot?.pivot === undefined ? {} : { pivot: pivot.pivot }),
-    ...(pivot?.pivotValues === undefined ? {} : { pivotValues: [...pivot.pivotValues] }),
+    ...(pivot === undefined ? {} : { pivot }),
+    ...(is_authored && authored.pivotValues ? { pivotValues: [...authored.pivotValues] } : {}),
+    ...(is_authored && authored.pivotSeries ? { pivotSeries: [...authored.pivotSeries] } : {}),
+    ...(pivot_series.length > 0 ? { pivotSeries: pivot_series } : {}),
   };
 }
 
@@ -760,6 +792,7 @@ export async function readChartFrame(
           id,
           input.snapshot,
           authored,
+          charted_pivot(chart_root, input.pivots),
           await read_styles(package_file, part, context),
         )
       : undefined;

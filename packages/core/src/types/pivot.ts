@@ -498,6 +498,20 @@ export interface PivotSourceField {
   automaticDateGroups: PivotDateGroupBy[];
 }
 
+/** One data row or value column of a pivot's output. */
+export interface PivotAxisLine {
+  /**
+   * - `item`: an item's own line; a group's heading too.
+   * - `total`: a subtotal, or a grand total when `items` is empty.
+   * - `blank`: the blank line after an item.
+   */
+  readonly kind: "item" | "total" | "blank";
+  /** The items of the axis's fields, outermost first, down to the line's own. */
+  readonly items: readonly CellScalar[];
+  /** The value field the line names, an index into `PivotDefinition.values`; null for none. */
+  readonly value: number | null;
+}
+
 /**
  * Plain-JSON view of one pivot's output, for the field list and other UI.
  *

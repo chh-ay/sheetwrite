@@ -175,18 +175,13 @@ fn unchecked_content(workbook: &WorkbookFile) -> Vec<Problem> {
         .skipped
         .iter()
         .any(|content| content.name == PIVOT_TABLES);
-    if has_pivots && has_any_edit(workbook) {
+    if has_pivots && workbook.has_edits() {
         let message = "Pivot tables keep their own copy of the cells, which stays as it was.";
         let problem = Problem::new(ProblemCode::NotChecked, message);
         problems.push(problem.with_hint("Refresh the pivot tables in Excel."));
     }
 
     problems
-}
-
-fn has_any_edit(workbook: &WorkbookFile) -> bool {
-    let mut sheets = workbook.sheets.iter();
-    sheets.any(|sheet| sheet.changed_cells().next().is_some())
 }
 
 fn written_cells(workbook: &WorkbookFile, limit: usize) -> Vec<WrittenCell> {

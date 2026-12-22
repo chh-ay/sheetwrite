@@ -7,7 +7,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use sheetwrite_base::number_conversion::u32_from_usize;
 use sheetwrite_base::{Area, CellPos, Col, Row};
 use sheetwrite_document::{
-    A1Reference, BlockCell, CellBlock, CellOffset, CellStep, Problem, ProblemCode,
+    A1Reference, BlockCell, BlockFormula, CellBlock, CellOffset, CellStep, Problem, ProblemCode,
 };
 use sheetwrite_xlsx::{
     DefinedName, Error, ErrorKind, Excess, Limit, Limits, PlacedBlock, ProblemKind, Skipped,
@@ -323,16 +323,60 @@ const fn not_kept(problem: &sheetwrite_xlsx::Problem) -> Skipped {
     }
 }
 
+impl WorkbookFile {
+    pub(crate) fn has_edits(&self) -> bool {
+        self.sheets.iter().any(|sheet| !sheet.changed.is_empty())
+    }
+}
+
 impl FileSheet {
     /// The cells that hold something, block by block.
     pub(crate) fn cells(&self) -> impl Iterator<Item = (CellPos, BlockCell<'_>)> {
-        let of_file = self.blocks.iter().flat_map(cells_of);
-        of_file
+        self.cells_of_file()
             .filter(|(at, _)| !self.changed.contains_key(at))
             .chain(
                 self.changed_cells()
                     .filter(|(_, cell)| !matches!(cell, BlockCell::Blank)),
             )
+    }
+
+    /// The same as the file has them.
+    pub(crate) fn cells_of_file(&self) -> impl Iterator<Item = (CellPos, BlockCell<'_>)> {
+        let blocks = self.blocks.iter();
+        blocks.flat_map(|placed| cells_of(placed, area_of(placed)))
+    }
+
+    /// Those of [`Self::cells`] in the area.
+    pub(crate) fn cells_in(&self, area: Area) -> impl Iterator<Item = (CellPos, BlockCell<'_>)> {
+        let blocks = self.blocks.iter();
+        let of_file = blocks.flat_map(move |placed| {
+            let shared = area_of(placed).and_then(|own| shared_area(own, area));
+            cells_of(placed, shared)
+        });
+        let changed = self.changed.range(area.first()..=area.last());
+        let of_edits = changed
+            .filter(move |(at, _)| area.contains(**at))
+            .map(|(at, cell)| (*at, self.changed_cell(cell)))
+            .filter(|(_, cell)| !matches!(cell, BlockCell::Blank));
+
+        of_file
+            .filter(|(at, _)| !self.changed.contains_key(at))
+            .chain(of_edits)
+    }
+
+    pub(crate) fn is_changed(&self, at: CellPos) -> bool {
+        self.changed.contains_key(&at)
+    }
+
+    /// The formulas of the file in cells that edits wrote or cleared.
+    pub(crate) fn replaced_formulas(&self) -> impl Iterator<Item = (CellPos, BlockFormula<'_>)> {
+        self.changed.keys().filter_map(|at| {
+            let BlockCell::Formula(formula) = self.cell_in_file(*at) else {
+                return None;
+            };
+
+            Some((*at, formula))
+        })
     }
 
     /// The cells that edits wrote or cleared, by row and column.
@@ -378,7 +422,8 @@ impl FileSheet {
         found.unwrap_or(BlockCell::Blank)
     }
 
-    /// Makes a step of an edit. The file itself stays as it is.
+    /// Makes a step of an edit. The file itself stays as it is. After the last step comes
+    /// [`Self::finish_changes`].
     pub(crate) fn change(&mut self, step: CellStep) {
         match step {
             CellStep::Write { area, block } => {
@@ -392,12 +437,18 @@ impl FileSheet {
                 self.written_blocks.push(*block);
             }
             CellStep::Clear(area) => {
-                let cells = self.cells().map(|(at, _)| at);
-                let cleared: Vec<CellPos> = cells.filter(|at| area.area.contains(*at)).collect();
+                let cells = self.cells_in(area.area);
+                let cleared: Vec<CellPos> = cells.map(|(at, _)| at).collect();
                 for at in cleared {
                     self.changed.insert(at, ChangedCell::Blank);
                 }
             }
+        }
+    }
+
+    pub(crate) fn finish_changes(&mut self) {
+        if self.changed.is_empty() {
+            return;
         }
 
         let changed = &self.changed;
@@ -451,11 +502,43 @@ impl FileSheet {
     }
 }
 
-fn cells_of(placed: &PlacedBlock) -> impl Iterator<Item = (CellPos, BlockCell<'_>)> {
+fn area_of(placed: &PlacedBlock) -> Option<Area> {
+    let size = placed.block.size();
+    let last = moved(placed.first, size.rows.get() - 1, size.columns.get() - 1)?;
+    Some(Area::new(placed.first, last))
+}
+
+fn shared_area(one: Area, other: Area) -> Option<Area> {
+    let first = CellPos {
+        row: one.first().row.max(other.first().row),
+        col: one.first().col.max(other.first().col),
+    };
+    let last = CellPos {
+        row: one.last().row.min(other.last().row),
+        col: one.last().col.min(other.last().col),
+    };
+    (first.row <= last.row && first.col <= last.col).then(|| Area::new(first, last))
+}
+
+/// The cells of the block that hold something, in a part of its area.
+fn cells_of(
+    placed: &PlacedBlock,
+    part: Option<Area>,
+) -> impl Iterator<Item = (CellPos, BlockCell<'_>)> {
     let content = placed.block.content();
     let first = placed.first;
+    let offsets = part.into_iter().flat_map(move |area| {
+        let rows = area.first().row.index()..=area.last().row.index();
+        let columns = area.first().col.index()..=area.last().col.index();
+        columns.flat_map(move |column| {
+            rows.clone().map(move |row| CellOffset {
+                row: row - first.row.index(),
+                column: column - first.col.index(),
+            })
+        })
+    });
 
-    offsets_of(&placed.block).filter_map(move |offset| {
+    offsets.filter_map(move |offset| {
         let cell = content?.cell(offset)?;
         if matches!(cell, BlockCell::Blank) {
             return None;

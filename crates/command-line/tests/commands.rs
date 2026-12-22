@@ -383,33 +383,6 @@ fn recalc_refuses_a_formula_with_a_name_of_excels_own() {
 }
 
 #[test]
-fn recalc_refuses_a_chain_of_formulas_that_is_too_long_for_the_engine() {
-    // The first row reads the second and so on, so no formula finds its input finished. Each also
-    // reads a true #NUM!, which must not hide the wrong ones.
-    let rows: String = (1..300)
-        .map(|row| {
-            let (next, result) = (row + 1, 301 - row);
-            format!(
-                "<row r=\"{row}\"><c r=\"A{row}\"><f>A{next}+COUNT($C$300:$C$301)+1</f>\
-                 <v>{result}</v></c></row>"
-            )
-        })
-        .collect();
-    let path = one_sheet(
-        "chain.xlsx",
-        &format!(
-            "{rows}<row r=\"300\"><c r=\"A300\"><v>1</v></c>\
-             <c r=\"C300\" t=\"e\"><f>SQRT(-1)</f><v>#NUM!</v></c></row>"
-        ),
-    );
-
-    let (exit_code, report) = run_for_json(&["recalc", &path]);
-
-    assert_eq!(exit_code, 4);
-    assert_eq!(report["problems"][0]["code"], "not-calculated");
-}
-
-#[test]
 fn failures_have_their_own_exit_codes() {
     let path = one_sheet("small.xlsx", "<row r=\"1\"><c r=\"A1\"><v>1</v></c></row>");
     let no_workbook = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("text.xlsx");

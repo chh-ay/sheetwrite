@@ -18,7 +18,7 @@ use super::filled_columns::FilledColumns;
 use super::written_cell::{write_cell, write_formula, WrittenCell, WrittenFormula, WrittenValue};
 use super::{FormulaKind, FormulaTag};
 use crate::convert::usize_from_u64;
-use crate::error::{ChangeFault, Result};
+use crate::error::{ChangeFault, Result, SheetFault};
 use crate::escaped_text::push_cell_text;
 use crate::spreadsheet::{check_root, read_text};
 use crate::xml::reader::{Token, XmlReader};
@@ -240,6 +240,11 @@ impl Rewriter<'_, '_> {
         let mut next_column = 0;
         while let Some(CellStart { at, shape, kept }) = self.next_cell(row, next_column)? {
             let own_place = at.map_err(|fault| self.reader.locate(fault))?;
+            // A change would go in at the wrong place, and the old cell would win over it.
+            if own_place.col.index() < next_column {
+                return Err(self.reader.locate(SheetFault::RowOrder));
+            }
+
             next_column = own_place.col.index() + 1;
             let start = self.place_of(shape).start;
             if self.has_change_in(row, Some(own_place)) {

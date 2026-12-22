@@ -38,7 +38,13 @@ import {
   NumberReader,
   type Occurrences,
 } from "./csv-numbers.js";
-import { columnProblem, guessProblems, namesCells, readProblems } from "./csv-problems.js";
+import {
+  columnProblem,
+  guessProblems,
+  namesCells,
+  readProblems,
+  rowsLeftOut,
+} from "./csv-problems.js";
 import { csvBytes } from "./csv-source.js";
 
 /** Options of {@link openCsv}. */
@@ -78,6 +84,7 @@ const SHEET_ID = "sheet-1";
 
 const FIELD_CONVERSIONS = ["keepIdentifiers", "likeExcel", "textOnly"] as const;
 const QUOTED_FIELD_CONVERSIONS = ["keepText", "infer"] as const;
+const ROWS_PAST_LIMIT = ["fail", "leaveOut"] as const;
 const DATE_ORDERS: Readonly<Record<string, number>> = { m: 0, d: 1, y: 2 };
 
 /** The engine's numbers for a column's type. */
@@ -137,6 +144,7 @@ function create_import(
     ),
     first_rows,
     Uint32Array.of(limits.maxRows, limits.maxColumns, limits.maxFieldUtf8Bytes, limits.maxCells),
+    choice("rowsPastLimit", options.rowsPastLimit ?? "fail", ROWS_PAST_LIMIT) === 1,
   );
 }
 
@@ -177,7 +185,8 @@ async function with_file<T>(
       if (engineGeneration() !== generation) throw engineFailedError();
       file.push(piece);
       bytes += piece.byteLength;
-      if (first_rows !== undefined && file.rowsRead() >= first_rows) {
+      const has_enough = first_rows !== undefined && file.rowsRead() >= first_rows;
+      if (has_enough || file.hasLeftOutRows()) {
         is_whole = false;
         break;
       }
@@ -257,6 +266,7 @@ function describe(sheet: CsvSheet, options: CsvReadOptions, name: string): Found
   const problem_numbers = new NumberReader(sheet.problems());
   const found: Occurrences[] = [];
   while (!problem_numbers.isAtEnd) found.push(problem_numbers.occurrences());
+  const [rows = 0] = sheet.size();
   const is_given = (index: number): boolean => {
     const rule = options.columnRules?.[index];
     return rule !== undefined && rule !== "auto";
@@ -266,6 +276,7 @@ function describe(sheet: CsvSheet, options: CsvReadOptions, name: string): Found
     report,
     problems: [
       ...guessProblems(report),
+      ...(sheet.hasLeftOutRows() ? [rowsLeftOut(rows, name_cell)] : []),
       ...readProblems(found, name_cell),
       ...columns.flatMap((column, index) =>
         columnProblem(column, others[index]!, is_given(index), name_cell),

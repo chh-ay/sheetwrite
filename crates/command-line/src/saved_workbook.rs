@@ -1,7 +1,7 @@
 //! Writes a workbook with its edits and new results. Only the changed cells of the file are written
 //! anew, so what this program doesn't know stays in it.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, OpenOptions};
 use std::io::{self, Cursor, Write};
 use std::path::{Path, PathBuf};
@@ -12,7 +12,7 @@ use sheetwrite_document::{A1Reference, BlockCell, Problem, ProblemCode};
 use sheetwrite_xlsx::{CellChange, Limits, NewContent, SheetChanges, WorkbookReader, WrittenValue};
 
 use crate::arguments::{FileArguments, SaveArguments};
-use crate::calculation::{cell_at, Calculation, ResultKind, Spill};
+use crate::calculation::{cell_at, CalculatedFormula, Calculation, ResultKind, Spill};
 use crate::cell_content::CellContent;
 use crate::formula_text::{formula_in_file, moved_formula, FormulaInFile};
 use crate::report::{ExitStatus, Failure};
@@ -36,6 +36,15 @@ impl SaveTarget {
         let source_path =
             fs::canonicalize(&source.file).map_err(|error| file_failure(&source.file, &error))?;
         if asked.in_place {
+            let metadata =
+                fs::metadata(&source_path).map_err(|error| file_failure(&source.file, &error))?;
+            if metadata.permissions().readonly() {
+                let message = format!("{} is marked as read-only.", source.file.display());
+                let problem = Problem::new(ProblemCode::FileAccess, message)
+                    .with_hint("Save to a new file with --output.");
+                return Err(Failure::new(ExitStatus::Refused, vec![problem]));
+            }
+
             return Ok(Some(Self {
                 path: source_path,
                 is_source: true,
@@ -54,8 +63,10 @@ impl SaveTarget {
 
         // The file says inside whether it may have macros, and Excel opens none whose name says
         // something else.
-        if output.extension() != source_path.extension() {
-            let ending = source_path.extension().unwrap_or_default().display();
+        let needed = source_path.extension().unwrap_or_default();
+        let chosen = output.extension().unwrap_or_default();
+        if !chosen.eq_ignore_ascii_case(needed) {
+            let ending = needed.display();
             let message = format!(
                 "{} needs the ending .{ending}, as the workbook has.",
                 output.display()
@@ -222,10 +233,12 @@ fn changes_of<'a>(
         }
     }
 
+    let SheetFormulas { unreached, reached } = SheetFormulas::of(calculation, sheet_index);
     let spills: BTreeMap<CellPos, &Spill> = calculation
         .spills
         .iter()
         .filter(|spill| spill.sheet_index == sheet_index)
+        .filter(|spill| !unreached.contains(&spill.area.first()))
         .map(|spill| (spill.area.first(), spill))
         .collect();
     for spill in spills.values() {
@@ -237,6 +250,10 @@ fn changes_of<'a>(
     // What a formula of the file no longer fills is blank.
     for filled in &sheet.filled_areas {
         let first = filled.area.first();
+        if unreached.contains(&first) {
+            continue;
+        }
+
         let alone = Area::new(first, first);
         let area = spills.get(&first).map_or(alone, |spill| spill.area);
         for left in filled.area.without(area) {
@@ -248,11 +265,7 @@ fn changes_of<'a>(
         }
     }
 
-    let of_sheet = calculation
-        .formulas
-        .iter()
-        .filter(|formula| usize_from_u32(formula.sheet_index) == sheet_index);
-    for formula in of_sheet {
+    for formula in reached {
         let value = result_value(&formula.calculated);
         let first = formula.at;
         let alone = Area::new(first, first);
@@ -280,6 +293,29 @@ fn changes_of<'a>(
         .into_iter()
         .map(|(at, content)| CellChange { at, content })
         .collect()
+}
+
+/// The formulas of one sheet.
+struct SheetFormulas<'a> {
+    /// The cells of those that keep their results.
+    unreached: BTreeSet<CellPos>,
+    reached: Vec<&'a CalculatedFormula<'a>>,
+}
+
+impl<'a> SheetFormulas<'a> {
+    fn of(calculation: &'a Calculation<'_>, sheet_index: usize) -> Self {
+        let of_sheet = calculation
+            .formulas
+            .iter()
+            .filter(|formula| usize_from_u32(formula.sheet_index) == sheet_index);
+        let (unreached, reached): (Vec<_>, Vec<_>) =
+            of_sheet.partition(|formula| formula.kind == ResultKind::NotReached);
+
+        Self {
+            unreached: unreached.iter().map(|formula| formula.at).collect(),
+            reached,
+        }
+    }
 }
 
 fn cells_of(area: Area) -> impl Iterator<Item = CellPos> {
