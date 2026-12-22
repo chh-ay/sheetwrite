@@ -62,7 +62,6 @@ mod row_visibility;
 mod sheet;
 mod sheet_handle;
 mod slab_id;
-mod sort_text;
 mod sorting;
 mod spill;
 mod stack;

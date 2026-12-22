@@ -3,6 +3,8 @@
 use std::borrow::Cow;
 use std::cmp::Ordering;
 
+use sheetwrite_base::compare_texts;
+
 use crate::cells::{encode_num, encode_str_id, payload_num, payload_str_id};
 use crate::sheet::SheetData;
 use crate::types::{
@@ -184,24 +186,26 @@ pub(crate) fn text_from_value(value: &Value) -> Result<Cow<'_, str>, FormulaErro
     }
 }
 
-/// Case-insensitive text order. ASCII folds byte by byte up to the first
-/// difference, without allocating. Another character before it needs the
-/// lowercase mapping, whose length can change.
-pub(crate) fn compare_text_case_insensitive(left: &str, right: &str) -> Ordering {
+/// Whether two texts differ at most in case, which is all that an exact MATCH,
+/// VLOOKUP and HLOOKUP and a pivot's groups forgive: `=` also calls "straße"
+/// and "strasse" equal, and these don't.
+pub(crate) fn differ_only_in_case(left: &str, right: &str) -> bool {
     for (left_byte, right_byte) in left.bytes().zip(right.bytes()) {
         if !left_byte.is_ascii() || !right_byte.is_ascii() {
-            return left.to_lowercase().cmp(&right.to_lowercase());
+            return small_letters(left).eq(small_letters(right));
         }
-
-        let ordering = left_byte
-            .to_ascii_lowercase()
-            .cmp(&right_byte.to_ascii_lowercase());
-        if ordering.is_ne() {
-            return ordering;
+        if !left_byte.eq_ignore_ascii_case(&right_byte) {
+            return false;
         }
     }
+    left.len() == right.len()
+}
 
-    left.len().cmp(&right.len())
+/// A sigma is one letter wherever it stands in the word.
+fn small_letters(text: &str) -> impl Iterator<Item = char> + '_ {
+    text.chars()
+        .flat_map(char::to_lowercase)
+        .map(|letter| if letter == 'ς' { 'σ' } else { letter })
 }
 
 pub(super) fn compare_values(
@@ -220,7 +224,7 @@ pub(super) fn compare_values(
         (Value::Number(left), Value::Number(right)) => {
             left.partial_cmp(right).ok_or(FormulaError::Num)
         }
-        (Value::Text(left), Value::Text(right)) => Ok(compare_text_case_insensitive(left, right)),
+        (Value::Text(left), Value::Text(right)) => Ok(compare_texts(left, right)),
         (Value::Bool(left), Value::Bool(right)) => Ok(left.cmp(right)),
         _ => Ok(value_rank(left_value).cmp(&value_rank(right_value))),
     }
@@ -232,9 +236,7 @@ pub(super) fn compare_sorted(left: &Value, right: &Value, is_descending: bool) -
         (Value::Blank, Value::Blank) => return Ordering::Equal,
         (Value::Blank, _) => return Ordering::Greater,
         (_, Value::Blank) => return Ordering::Less,
-        (Value::Text(left_text), Value::Text(right_text)) => {
-            compare_text_case_insensitive(left_text, right_text)
-        }
+        (Value::Text(left_text), Value::Text(right_text)) => compare_texts(left_text, right_text),
         (Value::Error(left_error), Value::Error(right_error)) => {
             error_number(*left_error).cmp(&error_number(*right_error))
         }

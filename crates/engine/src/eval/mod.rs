@@ -123,7 +123,6 @@ pub(crate) use statistic_args::{OrderedRange, OrderedRanges};
 pub(crate) use subtotal::ast_calls_subtotal;
 pub(crate) use value::boolean_text;
 pub(crate) use value::calculated_slot;
-pub(crate) use value::compare_text_case_insensitive;
 pub(crate) use value::fold_case_into;
 pub(crate) use value::number_from_text;
 pub(crate) use value::text_entry;

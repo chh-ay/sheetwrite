@@ -152,13 +152,11 @@ impl CustomList {
     }
 }
 
-/// The collation key of one distinct string: its span in the arena, and
-/// whether the string holds a hyphen, which decides a tie.
+/// The text key of one distinct string: its span in the arena.
 #[derive(Clone, Copy)]
 struct CollatedText {
     start: u32,
     end: u32,
-    has_hyphen: bool,
 }
 
 /// Marks a pool id whose string is not collated yet.
@@ -228,12 +226,11 @@ impl SortKeyBuilder {
         }
 
         let start = self.arena.len() as u32;
-        let has_hyphen = push_collation_key(text, &mut self.arena);
+        push_text_key(text, &mut self.arena);
         let index = self.texts.len() as u32;
         self.texts.push(CollatedText {
             start,
             end: self.arena.len() as u32,
-            has_hyphen,
         });
         self.text_by_pool_id[slot] = index;
         index
@@ -274,9 +271,7 @@ impl SortKeyBuilder {
         let right_text = self.texts[right as usize];
         let left_key = &self.arena[left_text.start as usize..left_text.end as usize];
         let right_key = &self.arena[right_text.start as usize..right_text.end as usize];
-        left_key
-            .cmp(right_key)
-            .then(left_text.has_hyphen.cmp(&right_text.has_hyphen))
+        left_key.cmp(right_key)
     }
 }
 

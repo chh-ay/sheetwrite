@@ -1,8 +1,8 @@
 //! Searches of a lookup list, and the index a pass keeps for a shared one.
 
 use super::*;
-use crate::eval::value::fold_case_into;
 use crate::sorting::number_key;
+use sheetwrite_base::push_text_key;
 
 /// A paged sheet's range as a search list: entry `i` is the cell
 /// `first + i * step`, and the range is known to be loaded literal sources.
@@ -79,6 +79,9 @@ impl SortOrder {
 #[derive(Clone, Copy)]
 pub(super) enum Search {
     Scan(Fallback, Occurrence),
+    /// MATCH 0, and VLOOKUP and HLOOKUP with FALSE, for a text: the first entry
+    /// that differs only in case.
+    SameLetters,
     /// A key that is not text matches exactly.
     Wildcard(Occurrence),
     /// XMATCH's and XLOOKUP's search modes 2 and -2.
@@ -92,10 +95,14 @@ pub(super) enum Search {
 impl Search {
     /// Only exact matches read `*`, `?` and `~` as a pattern.
     pub(super) fn exact_or_wildcard(key: &Value) -> Self {
-        if matches!(key, Value::Text(text) if text.contains(['*', '?', '~'])) {
-            Self::Wildcard(Occurrence::First)
-        } else {
-            Self::Scan(Fallback::Nothing, Occurrence::First)
+        match key {
+            Value::Text(text) if text.contains(['*', '?', '~']) => {
+                Self::Wildcard(Occurrence::First)
+            }
+            Value::Text(_) => Self::SameLetters,
+            Value::Number(_) | Value::Bool(_) | Value::Blank | Value::Error(_) => {
+                Self::Scan(Fallback::Nothing, Occurrence::First)
+            }
         }
     }
 
@@ -184,6 +191,7 @@ pub(super) fn find_match<L: SearchList>(
             }
         },
         Search::Scan(fallback, occurrence) => scan(list, key, (fallback, occurrence), shared),
+        Search::SameLetters => first_with_same_letters(list, key, shared),
         Search::Binary(fallback, order) => binary_search(list, key, fallback, order),
         Search::LastNotAbove => {
             let walk_limit = if shared.is_some() {
@@ -256,25 +264,53 @@ fn scan<L: SearchList>(
     equal.or_else(|| nearest(list, key, fallback, occurrence))
 }
 
+/// Texts that differ only in case are equal in the list's order too, so an
+/// ordered list and the index both narrow the search to the equal ones.
+fn first_with_same_letters<L: SearchList>(
+    list: &L,
+    key: Entry<'_>,
+    shared: Option<&SearchState>,
+) -> Option<usize> {
+    let Entry::Text(wanted) = key else {
+        return None;
+    };
+    let is_same = |position: &usize| matches!(list.entry(*position), Entry::Text(text) if differ_only_in_case(text, wanted));
+    match shared {
+        Some(state) if state.is_sorted(list, SortOrder::Ascending) => {
+            equal_run(list, key).find(is_same)
+        }
+        Some(state) => state
+            .exact
+            .get_or_init(|| ExactIndex::build(list))
+            .equal_run(key)
+            .iter()
+            .map(|entry| entry.position as usize)
+            .find(is_same),
+        None => (0..list.len()).find(is_same),
+    }
+}
+
+/// The entries of an ascending list that equal `wanted`.
+fn equal_run<L: SearchList>(list: &L, wanted: Entry<'_>) -> Range<usize> {
+    let start = partition_point(list, |entry| compare(entry, wanted).is_lt());
+    let end = partition_point(list, |entry| compare(entry, wanted).is_le());
+    start..end
+}
+
 fn sorted_scan<L: SearchList>(
     list: &L,
     key: Entry<'_>,
     fallback: Fallback,
     occurrence: Occurrence,
 ) -> Option<usize> {
-    let run = |wanted: Entry<'_>| {
-        let start = partition_point(list, |entry| compare(entry, wanted).is_lt());
-        let end = partition_point(list, |entry| compare(entry, wanted).is_le());
-        start..end
-    };
-    let mut found = run(key);
+    let mut found = equal_run(list, key);
     if found.is_empty() {
         let nearest = match fallback {
             Fallback::Nothing => return None,
             Fallback::NextSmaller => found.start.checked_sub(1)?,
             Fallback::NextLarger => Some(found.end).filter(|&next| next < list.len())?,
         };
-        found = run(list.entry(nearest));
+        found = equal_run(list, list.entry(nearest));
     }
     Some(match occurrence {
         Occurrence::First => found.start,
@@ -460,7 +496,7 @@ const CLASS_TEXT: u8 = 2;
 const CLASS_BOOL: u8 = 3;
 
 /// One list position under its class and value. A number value is its bits
-/// with `-0` as `0`, text its case-folded rank, and a logical 0 or 1.
+/// with `-0` as `0`, text the rank of its key, and a logical 0 or 1.
 #[derive(Clone, Copy)]
 struct IndexEntry {
     class: u8,
@@ -470,10 +506,10 @@ struct IndexEntry {
 
 /// Every position sorted by class, value and position, so an equal run is
 /// contiguous and its ends are its first and last position. Text is ranked
-/// once by its case-folded bytes, so the main sort compares integers only.
+/// once by its text key, so the main sort compares integers only.
 pub(super) struct ExactIndex {
     entries: Vec<IndexEntry>,
-    /// The distinct case-folded texts in rank order, end to end.
+    /// The distinct text keys in rank order, end to end.
     text_bytes: Vec<u8>,
     /// The end of each rank's text in `text_bytes`.
     text_ends: Vec<u32>,
@@ -482,11 +518,9 @@ pub(super) struct ExactIndex {
 impl ExactIndex {
     fn build<L: SearchList>(list: &L) -> Self {
         let mut entries = Vec::with_capacity(list.len());
-        // Folded texts end to end, in list order, with their entries. They
-        // compare by bytes as `compare_text_case_insensitive` compares their
-        // sources.
-        let mut folded = String::new();
-        let mut folded_ends: Vec<u32> = Vec::new();
+        // Text keys end to end, in list order, with their entries.
+        let mut keys = Vec::new();
+        let mut key_ends: Vec<u32> = Vec::new();
         let mut text_entries: Vec<u32> = Vec::new();
         for position in 0..list.len() {
             let (class, value) = match list.entry(position) {
@@ -494,8 +528,8 @@ impl ExactIndex {
                 Entry::Blank => (CLASS_BLANK, 0),
                 Entry::Number(number) => (CLASS_NUMBER, number_key(number)),
                 Entry::Text(text) => {
-                    fold_case_into(text, &mut folded);
-                    folded_ends.push(folded.len() as u32);
+                    push_text_key(text, &mut keys);
+                    key_ends.push(keys.len() as u32);
                     text_entries.push(entries.len() as u32);
                     (CLASS_TEXT, 0)
                 }
@@ -508,13 +542,10 @@ impl ExactIndex {
             });
         }
 
-        let folded_bytes = folded.into_bytes();
         let text = |slot_id: u32| {
             let slot = slot_id as usize;
-            let start = slot
-                .checked_sub(1)
-                .map_or(0, |previous| folded_ends[previous]);
-            &folded_bytes[start as usize..folded_ends[slot] as usize]
+            let start = slot.checked_sub(1).map_or(0, |previous| key_ends[previous]);
+            &keys[start as usize..key_ends[slot] as usize]
         };
         let mut order: Vec<u32> = (0..text_entries.len() as u32).collect();
         merge_sort(&mut order, &mut |left, right| text(left).cmp(text(right)));
@@ -534,7 +565,7 @@ impl ExactIndex {
             let entry = text_entries[slot as usize] as usize;
             entries[entry].value = (text_ends.len() - 1) as u64;
         }
-        _ = (order, text_entries, folded_ends);
+        _ = (order, text_entries, key_ends);
 
         let mut order: Vec<u32> = (0..entries.len() as u32).collect();
         merge_sort(&mut order, &mut |left_index, right_index| {
@@ -549,8 +580,8 @@ impl ExactIndex {
         }
     }
 
-    /// The rank of a case-folded text, by binary search over the ranks.
-    fn text_rank(&self, folded: &[u8]) -> Option<usize> {
+    /// The rank of a text key, by binary search over the ranks.
+    fn text_rank(&self, wanted: &[u8]) -> Option<usize> {
         let text = |rank: usize| {
             let start = rank
                 .checked_sub(1)
@@ -560,7 +591,7 @@ impl ExactIndex {
         let (mut low, mut high) = (0, self.text_ends.len());
         while low < high {
             let middle = low + (high - low).div_euclid(2);
-            match text(middle).cmp(folded) {
+            match text(middle).cmp(wanted) {
                 Ordering::Less => low = middle + 1,
                 Ordering::Greater => high = middle,
                 Ordering::Equal => return Some(middle),
@@ -570,33 +601,36 @@ impl ExactIndex {
     }
 
     fn find(&self, key: Entry<'_>, occurrence: Occurrence) -> Option<usize> {
+        let run = self.equal_run(key);
+        let found = match occurrence {
+            Occurrence::First => run.first(),
+            Occurrence::Last => run.last(),
+        };
+        found.map(|entry| entry.position as usize)
+    }
+
+    /// The entries equal to `key`, by position.
+    fn equal_run(&self, key: Entry<'_>) -> &[IndexEntry] {
         let wanted = match key {
             Entry::Blank => (CLASS_BLANK, 0),
             Entry::Number(number) => (CLASS_NUMBER, number_key(number)),
             Entry::Text(text) => {
-                let mut folded = String::new();
-                fold_case_into(text, &mut folded);
-                (CLASS_TEXT, self.text_rank(folded.as_bytes())? as u64)
+                let mut text_key = Vec::with_capacity(text.len());
+                push_text_key(text, &mut text_key);
+                let Some(rank) = self.text_rank(&text_key) else {
+                    return &[];
+                };
+                (CLASS_TEXT, rank as u64)
             }
             Entry::Bool(value) => (CLASS_BOOL, u64::from(value)),
-            Entry::Error(_) => return None,
+            Entry::Error(_) => return &[],
         };
         let class_and_value = |entry: &IndexEntry| (entry.class, entry.value);
-        let end = self
+        let start = self
             .entries
-            .partition_point(|entry| class_and_value(entry) <= wanted);
-        let last = self.entries[..end]
-            .last()
-            .filter(|entry| class_and_value(entry) == wanted)?;
-        let found = match occurrence {
-            Occurrence::Last => last,
-            Occurrence::First => {
-                let start =
-                    self.entries[..end].partition_point(|entry| class_and_value(entry) < wanted);
-                &self.entries[start]
-            }
-        };
-        Some(found.position as usize)
+            .partition_point(|entry| class_and_value(entry) < wanted);
+        let rest = &self.entries[start..];
+        &rest[..rest.partition_point(|entry| class_and_value(entry) == wanted)]
     }
 
     pub(super) const fn add_memory_stats(&self, stats: &mut crate::memory::MemoryOwnerStats) {

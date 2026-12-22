@@ -21,7 +21,8 @@ use super::argument::{Argument, Reference};
 use super::criteria::WildcardPattern;
 use super::info::error_number;
 use super::lift::LiftedCall;
-use super::value::{compare_text_case_insensitive, number_from_value};
+use super::value::{differ_only_in_case, number_from_value};
+use sheetwrite_base::compare_texts;
 
 mod search;
 
@@ -201,7 +202,7 @@ fn compare(left_entry: Entry<'_>, right_entry: Entry<'_>) -> Ordering {
         (Entry::Number(left), Entry::Number(right)) => {
             left.partial_cmp(&right).unwrap_or(Ordering::Equal)
         }
-        (Entry::Text(left), Entry::Text(right)) => compare_text_case_insensitive(left, right),
+        (Entry::Text(left), Entry::Text(right)) => compare_texts(left, right),
         (Entry::Bool(left), Entry::Bool(right)) => left.cmp(&right),
         (Entry::Error(left), Entry::Error(right)) => error_number(left).cmp(&error_number(right)),
         _ => left_entry.rank().cmp(&right_entry.rank()),

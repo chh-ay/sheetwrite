@@ -20,7 +20,7 @@ use std::rc::Rc;
 use rustc_hash::FxHashMap;
 
 use crate::convert::{div_floor_nonnegative, rem_floor_nonnegative};
-use crate::eval::analysis::grouping::{compare_group_values, key_part, KeyPart};
+use crate::eval::analysis::grouping::{key_part, same_group_value, KeyPart};
 use crate::eval::number_format::significant;
 use crate::eval::{excel_date_parts, YearMonthDay};
 use crate::float_text::NumberText;
@@ -312,7 +312,7 @@ impl FieldGroup {
             .and_then(|bucket| {
                 bucket
                     .iter()
-                    .find(|(item, _)| compare_group_values(item, value).is_eq())
+                    .find(|(item, _)| same_group_value(item, value))
             })
             .and_then(|&(_, group)| groups.get(group as usize))
             .map_or_else(
@@ -600,6 +600,8 @@ mod tests {
         ));
         group
     }
+
+    use crate::eval::analysis::grouping::compare_group_values;
 
     fn labels(group: &FieldGroup, values: &[f64]) -> Vec<String> {
         values

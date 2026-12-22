@@ -15,8 +15,8 @@ const RESULT_COLUMN: usize = 11;
 
 /// Columns: A mixed list, B ascending numbers with duplicates, C ascending
 /// text, D a list with an error, E results, F a list with formula cells, G
-/// descending numbers, H numbers around an infinity, I non-ASCII and mixed
-/// case text, J unsorted with an empty cell in the middle, K
+/// descending numbers, H numbers around an infinity, I non-ASCII, mixed
+/// case and "strasse" text, J unsorted with an empty cell in the middle, K
 /// unsorted with text. Rows 1-10, K 1-12.
 fn store() -> (CellStore, u32) {
     let mut store = CellStore::new();
@@ -68,6 +68,7 @@ fn store() -> (CellStore, u32) {
 
     store.set_string(sheet, 0, 8, "café", 0);
     store.set_string(sheet, 1, 8, "Key", 0);
+    store.set_string(sheet, 2, 8, "strasse", 0);
 
     // J: 10, 2, -1, FALSE, blank, 1, 2, 5, 4, 0
     for (row, value) in [10.0, 2.0, -1.0].into_iter().enumerate() {
@@ -128,6 +129,12 @@ const CASES: &[(&str, &str)] = &[
     ("=VLOOKUP(\"Cherry\",C1:E6,3,FALSE)", "40"),
     ("=MATCH(\"CAFÉ\",I1:I2,0)", "1"),
     ("=XMATCH(\"k*\",I1:I2,2)", "2"),
+    // XMATCH, XLOOKUP, COUNTIF and UNIQUE share the equality of `=`.
+    ("=XMATCH(\"straße\",I1:I3)", "3"),
+    ("=XLOOKUP(\"straße\",I1:I3,E1:E3)", "30"),
+    ("=COUNTIF(I1:I3,\"straße\")", "1"),
+    ("=ROWS(UNIQUE(VSTACK(\"straße\",I3)))", "1"),
+    ("=\"straße\"=I3", "TRUE"),
     ("=MATCH(0,A1:A10,0)", "5"),
     ("=MATCH(FALSE,A1:A10,0)", "9"),
     ("=MATCH(\"\",A1:A10,0)", "8"),
