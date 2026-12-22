@@ -1,9 +1,9 @@
 {
-  "reason": "First load and primary: #2230's build in CI (566,308 B and 551,579 B) plus the 4,102 B that the next merge batch adds (the difference between two builds on one machine), plus the fixed headroom of 2,048 B that pull requests share. 2,883 B of it are #2198, which reads empty arguments as Excel does; the rest is mostly the faster search for the spills over a cell. The objects budget is #2196's. The xlsx budget is its 15,883 B with #2137, for the spelling of table references and the reading of old-style array constants, plus the headroom. The csv budget is its 35,242 B with #2210, for the preview of a CSV file and its warnings, plus about 200 B. The pivot budget is its 110,500 B with #2196, plus 500 B. The other budgets are those of #2136. A pull request doesn't edit this file; after each merge batch that used headroom, one pull request resets every budget and rewrites this reason. The engine as the reader of typed and pasted text (#2229) adds 4,688 B to the first load and 4,605 B to primary, and the TypeScript reader is gone.",
+  "reason": "First load and primary: #2234's build in CI (570,663 B and 555,934 B) plus the 5,288 B that the next merge batch adds (the difference between two builds on one machine), most of it #2229: the engine reads what people type and paste, so that reader moved from the csv module into the first one, plus the fixed headroom of 2,048 B that pull requests share. The objects budget is #2196's. The xlsx budget is its 15,883 B with #2137, for the spelling of table references and the reading of old-style array constants, plus the headroom. The csv budget is its 35,242 B with #2210, for the preview of a CSV file and its warnings, plus about 200 B. The pivot budget is its 110,964 B with #2234, minus 103 B with the next merge batch, plus 500 B. The other budgets are those of #2136. A pull request doesn't edit this file; after each merge batch that used headroom, one pull request resets every budget and rewrites this reason.",
   "engine": {
-    "firstLoadBrotliBytes": 577146,
+    "firstLoadBrotliBytes": 577999,
     "modules": {
-      "primary": 562334,
+      "primary": 563270,
       "stats": 27472,
       "finance": 19164,
       "engineering": 15029,
@@ -13,7 +13,7 @@
       "text": 70798,
       "dates": 4903,
       "database": 5508,
-      "pivot": 111000,
+      "pivot": 111361,
       "xlsx": 17931,
       "memory": 31881,
       "dax": 55536,

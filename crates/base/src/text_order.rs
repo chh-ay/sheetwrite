@@ -15,6 +15,7 @@ use std::cmp::Ordering;
 use std::str::Chars;
 
 use crate::number_conversion::u32_from_usize;
+use crate::number_conversion::usize_from_u32;
 use ascii::ASCII_LAST_RANKS;
 use ascii::ASCII_WEIGHTS;
 use ascii::LAST_ASCII_WEIGHT;
@@ -35,6 +36,8 @@ const LEVEL_END: u8 = 0;
 /// The ends of the letters and of the six levels in front of the characters
 /// that count last.
 const LEVELS_BEFORE_LAST: usize = 2 + FORM_LEVEL_WEIGHTS.len();
+/// The last place where [`push_accented_key`] takes a letter outside ASCII.
+const LAST_SHORT_PLACE: usize = 63;
 /// An accent from here on takes three bytes.
 const LONG_ACCENT: u32 = 0xFE;
 
@@ -98,20 +101,67 @@ pub fn push_text_key(text: &str, key: &mut Vec<u8>) {
         }
         return;
     }
+    if push_accented_key(text, key) {
+        return;
+    }
 
     let weights = Weights::of(text);
     for letter in &weights.letters {
-        let [lead, high, middle, low] = letter.first.to_be_bytes();
-        if lead > LAST_ASCII_WEIGHT + 1 {
-            key.extend_from_slice(&[lead, high, middle, low]);
-        } else if lead & 1 == 1 {
-            // The table lists far fewer letters than two bytes can number.
-            key.extend_from_slice(&[lead, middle, low]);
-        } else {
-            key.push(lead);
-        }
+        push_first_weight(letter.first, key);
     }
     weights.push_ties(key);
+}
+
+fn push_first_weight(first: u32, key: &mut Vec<u8>) {
+    let [lead, high, middle, low] = first.to_be_bytes();
+    if lead > LAST_ASCII_WEIGHT + 1 {
+        key.extend_from_slice(&[lead, high, middle, low]);
+    } else if lead & 1 == 1 {
+        // The table lists far fewer letters than two bytes can number.
+        key.extend_from_slice(&[lead, middle, low]);
+    } else {
+        key.push(lead);
+    }
+}
+
+/// Writes the key of a text in one pass when only letters and their accents
+/// count in it, as in most texts of European languages. Otherwise leaves `key`
+/// as it was and answers false.
+fn push_accented_key(text: &str, key: &mut Vec<u8>) -> bool {
+    let start = key.len();
+    let table = Table::get();
+    // The level of accents: the marks in front of the first letter, then each
+    // letter's accent, one higher than its weight.
+    let mut accents = [1; LAST_SHORT_PLACE + 1];
+    let mut accents_end = 0;
+
+    for (place, character) in (1..).zip(text.chars()) {
+        let ascii_weight = ASCII_WEIGHTS.get(usize_from_u32(character.into()));
+        if let Some(&weight) = ascii_weight.filter(|&&weight| weight != LEVEL_END) {
+            key.push(weight);
+            continue;
+        }
+
+        let entry = table.entry(character);
+        let is_letter = entry.kind == Kind::Letter && entry.form == 0;
+        let accent = u8::try_from(entry.accent).unwrap_or(u8::MAX);
+        if !is_letter || u32::from(accent) >= LONG_ACCENT || place > LAST_SHORT_PLACE {
+            key.truncate(start);
+            return false;
+        }
+
+        push_first_weight(entry.value, key);
+        if accent != 0 {
+            accents[place] = accent + 1;
+            accents_end = place + 1;
+        }
+    }
+
+    if accents_end > 0 {
+        key.push(LEVEL_END);
+        key.extend_from_slice(&accents[..accents_end]);
+    }
+    true
 }
 
 /// The first weights of a text while it stays within ASCII.
