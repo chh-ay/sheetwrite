@@ -25,14 +25,16 @@ use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
+mod order;
 pub(crate) mod shapes;
 mod size;
 mod tables;
 mod uses;
 
-use size::definition_size;
+use order::FormulaPosition;
+use size::{levels, read_size};
 use uses::{
     follows_names, holds_lambda, is_positional, name_use, name_users_family, reference_target,
     used_names, walk, ChangedNames, NameUse, NameUses,
@@ -72,6 +74,13 @@ thread_local! {
 /// grow the time to read it without bound.
 const EXPANSION_NODE_LIMIT: usize = 65_536;
 
+/// Most levels that the formulas of names may nest when each uses the next.
+/// Past it a name reads as `#NUM!`: a read calls itself once per level, and
+/// the call stack ends at about 4,000. Evaluation gives `#NUM!` far earlier,
+/// at [`crate::types::FORMULA_RECURSION_LIMIT`], so this limit only shows in
+/// what a formula reads without evaluating it.
+const NESTED_LEVEL_LIMIT: usize = 1_024;
+
 /// The reach of a formula that is never read in place: a table reference is
 /// bound for the reading cell, and a LAMBDA's body runs where it is called,
 /// outside the read.
@@ -90,6 +99,8 @@ pub(crate) struct NameTable {
     /// entry could be added: ids past the entries, with no definition.
     /// [`NameTable::settle`] adds their entries.
     unsettled: RefCell<Option<Box<UnsettledNames>>>,
+    /// The levels of the name formulas that a read is inside now.
+    open_levels: Cell<usize>,
 }
 
 #[derive(Default)]
@@ -225,9 +236,14 @@ struct QualifiedUse {
 /// workbook's names hold, it marks no link.
 const QUALIFIED_KEY_SEPARATOR: char = '\u{1}';
 
-/// A name whose formula a cell is reading, and the cell that read it
-/// before, to put back when the read ends.
-type FollowedName<'a> = (&'a NameEntry, EntryRole);
+/// A name whose formula a cell is reading, and what to put back when the
+/// read ends: the cell that read it before, and the levels open before.
+struct FollowedName<'a> {
+    entry: &'a NameEntry,
+    role_before: EntryRole,
+    open_levels: &'a Cell<usize>,
+    levels_before: usize,
+}
 
 /// A definition's scope, its name's spelling, and the definition.
 pub(super) type DefinitionRow<'a> = (Option<SheetHandle>, &'a str, &'a DefinedName);
@@ -321,8 +337,10 @@ pub(super) struct Definition {
     /// relative reference or a table reference.
     positional: bool,
     /// The nodes a read of `expression` walks, counting the names in it at
-    /// their own sizes; worked out when the formulas are bound.
-    nodes: Cell<Option<usize>>,
+    /// their own sizes ([`read_size`]); 1 until it is worked out.
+    nodes: usize,
+    /// How deep `expression` nests, without the names in it.
+    levels: usize,
     /// Whether `expression` uses a name or calls a function that may be one,
     /// so a read of it can come back to this name; a read of any other
     /// formula needs no cycle guard.
@@ -367,7 +385,8 @@ impl Definition {
             ast,
             expression: Ast::Missing,
             positional: false,
-            nodes: Cell::new(None),
+            nodes: 1,
+            levels: 1,
             follows_names: true,
             plain: false,
             reach: NEVER_IN_PLACE,
@@ -437,6 +456,8 @@ enum NameView<'a> {
     /// A name of a linked workbook that the link does not hold: `#REF!`, as
     /// in Excel.
     Linked,
+    /// The formulas around this name nest past [`NESTED_LEVEL_LIMIT`]: `#NUM!`.
+    TooDeep,
     /// A range. A name whose formula is one cell or range reference reads as
     /// one, so functions that take a reference accept it.
     Range(CellRange),
@@ -496,7 +517,7 @@ impl<'a> NameRead<'a> {
         match &self.view {
             NameView::Formula(expression) | NameView::Shifted(expression, _) => Some(expression),
             NameView::Placed(expression) => Some(expression),
-            NameView::Undefined | NameView::Linked | NameView::Range(_) => None,
+            NameView::Undefined | NameView::Linked | NameView::TooDeep | NameView::Range(_) => None,
         }
     }
 
@@ -510,7 +531,7 @@ impl<'a> NameRead<'a> {
             NameView::Formula(expression) => Some(read(expression)),
             NameView::Shifted(expression, shift) => Some(read_shifted(*shift, || read(expression))),
             NameView::Placed(expression) => Some(read_shifted((0, 0), || read(expression))),
-            NameView::Undefined | NameView::Linked | NameView::Range(_) => None,
+            NameView::Undefined | NameView::Linked | NameView::TooDeep | NameView::Range(_) => None,
         }
     }
 
@@ -525,7 +546,7 @@ impl<'a> NameRead<'a> {
                 Some(placed)
             }
             NameView::Placed(expression) => Some((**expression).clone()),
-            NameView::Undefined | NameView::Linked | NameView::Range(_) => None,
+            NameView::Undefined | NameView::Linked | NameView::TooDeep | NameView::Range(_) => None,
         }
     }
 
@@ -536,18 +557,21 @@ impl<'a> NameRead<'a> {
             NameView::Range(range) => Some(*range),
             NameView::Undefined
             | NameView::Linked
+            | NameView::TooDeep
             | NameView::Formula(_)
             | NameView::Shifted(..)
             | NameView::Placed(_) => None,
         }
     }
 
-    /// The error an undefined name is: `#NAME?`, or `#REF!` for a linked
-    /// workbook's name the link does not hold.
+    /// The error the name is: `#NAME?` when undefined, `#REF!` for a linked
+    /// workbook's name the link does not hold, or `#NUM!` when names nest past
+    /// [`NESTED_LEVEL_LIMIT`].
     pub(crate) const fn error(&self) -> Option<FormulaError> {
         match &self.view {
             NameView::Undefined => Some(FormulaError::Name),
             NameView::Linked => Some(FormulaError::Ref),
+            NameView::TooDeep => Some(FormulaError::Num),
             NameView::Range(_)
             | NameView::Formula(_)
             | NameView::Shifted(..)
@@ -558,8 +582,9 @@ impl<'a> NameRead<'a> {
 
 impl Drop for NameRead<'_> {
     fn drop(&mut self) {
-        if let Some((entry, previous)) = self.followed {
-            entry.role.set(previous);
+        if let Some(followed) = &self.followed {
+            followed.entry.role.set(followed.role_before);
+            followed.open_levels.set(followed.levels_before);
         }
     }
 }
@@ -744,13 +769,24 @@ impl<'a> NameScope<'a> {
         if formula.follows_names && entry.role.get() == EntryRole::FollowedBy(cell) {
             return NameRead::unguarded(NameView::Undefined);
         }
+        let open_levels = &self.table().open_levels;
+        let levels_before = open_levels.get();
+        let levels = levels_before + formula.levels;
+        if levels > NESTED_LEVEL_LIMIT {
+            return NameRead::unguarded(NameView::TooDeep);
+        }
         let mut view = self.view_in_place(formula).unwrap_or_else(|| {
             let placed = formula.placed(self.sheet, row, column, self.tables());
             reference_target(&placed, self.sheet, (0, 0))
                 .map_or(NameView::Placed(placed), NameView::Range)
         });
-        let followed = (formula.follows_names && !matches!(view, NameView::Range(_)))
-            .then(|| (entry, entry.role.replace(EntryRole::FollowedBy(cell))));
+        let followed =
+            (formula.follows_names && !matches!(view, NameView::Range(_))).then(|| FollowedName {
+                entry,
+                role_before: entry.role.replace(EntryRole::FollowedBy(cell)),
+                open_levels,
+                levels_before: open_levels.replace(levels),
+            });
         // With the guard up, marking the copy can read the names in it.
         if let NameView::Placed(tree) = &mut view {
             shapes::mark_copy(tree, formula, self);
@@ -1081,7 +1117,7 @@ impl NameTable {
     /// it again.
     fn formula_at_position(
         &mut self,
-        (entry, definition): (usize, usize),
+        (entry, definition): FormulaPosition,
     ) -> Option<&mut Definition> {
         match self
             .entries_mut()
@@ -1238,25 +1274,27 @@ impl NameTable {
         }
     }
 
-    /// Adds to `changed` every name whose formula uses a name in it.
-    fn add_direct_users(&self, changed: &mut Vec<String>) {
+    /// Adds to `changed` every name whose formula uses a name in it, directly
+    /// or through other names.
+    fn add_users(&self, changed: &mut Vec<String>) {
+        let mut users: FxHashMap<String, Vec<String>> = FxHashMap::default();
         for (_, spelling, definition) in self.definitions() {
             let DefinedName::Formula(formula) = definition else {
                 continue;
             };
-            let key = workbook_name_key(spelling);
-            if changed.contains(&key) {
-                continue;
-            }
             let mut uses = NameUses::default();
             used_names(&formula.ast, &mut uses);
-            if uses
-                .names
-                .iter()
-                .any(|name| changed.contains(&workbook_name_key(name)))
-            {
-                changed.push(key);
+            for name in uses.names {
+                let own = users.entry(workbook_name_key(name)).or_default();
+                own.push(workbook_name_key(spelling));
             }
+        }
+        let mut added: FxHashSet<String> = changed.iter().cloned().collect();
+        let mut next = 0;
+        while let Some(name) = changed.get(next) {
+            next += 1;
+            let found = users.remove(name).unwrap_or_default();
+            changed.extend(found.into_iter().filter(|user| added.insert(user.clone())));
         }
     }
 
@@ -1323,7 +1361,8 @@ fn set_bound_expression(formula: &mut Definition, expression: Ast) {
     } else {
         relative_reach(&formula.expression)
     };
-    formula.nodes.set(None);
+    formula.levels = levels(&formula.expression);
+    formula.nodes = 1;
 }
 
 impl Definition {
@@ -1495,18 +1534,6 @@ impl CellStore {
         NameScope::new(&self.bindings, sheet)
     }
 
-    /// Add to `changed` every name whose formula uses a name in it, directly
-    /// or through other names.
-    fn add_names_using(&self, changed: &mut Vec<String>) {
-        loop {
-            let before = changed.len();
-            self.bindings.names.add_direct_users(changed);
-            if changed.len() == before {
-                return;
-            }
-        }
-    }
-
     /// After the names in `changed` (folded names) changed, give the
     /// formulas that use one, or a name whose formula uses one, their reads
     /// and flags again from their trees, which hold only the names' ids; the
@@ -1520,7 +1547,7 @@ impl CellStore {
             return;
         }
         self.bind_name_definitions();
-        self.add_names_using(&mut changed);
+        self.bindings.names.add_users(&mut changed);
         let table = self.bindings.names.settled();
         let mut ids: Vec<NameId> = changed.iter().filter_map(|key| table.id(key)).collect();
         // A sheet-qualified use reads its name, so it changes with it.
@@ -1619,20 +1646,25 @@ impl CellStore {
                 set_bound_expression(formula, std::mem::replace(expression, Ast::Missing));
             }
         }
-        for (at, _) in bound {
-            let oversized = table.entries().get(at.0).is_some_and(|entry| {
-                let scope = entry.definitions.get(at.1).and_then(|(scope, _)| *scope);
-                NameId::at(at.0)
-                    .is_some_and(|id| definition_size(table, (scope, id), 0) > EXPANSION_NODE_LIMIT)
-            });
-            if let Some(formula) = oversized.then(|| table.formula_at_position(at)).flatten() {
+        let positions = order::bottom_up(table);
+        for &at in &positions {
+            let (scope, definition) = &table.entries()[at.0].definitions[at.1];
+            let DefinedName::Formula(formula) = definition else {
+                continue;
+            };
+            let nodes = read_size(table, &formula.expression, *scope);
+            let Some(formula) = table.formula_at_position(at) else {
+                continue;
+            };
+            formula.nodes = nodes;
+            if nodes > EXPANSION_NODE_LIMIT {
                 formula.expression = Ast::Array(Box::new(ArrayLiteral {
                     columns: 1,
                     values: Rc::from([Value::Error(FormulaError::Num)]),
                 }));
             }
         }
-        self.mark_definition_shapes();
+        self.mark_definition_shapes(&positions);
     }
 
     /// Follows a change of the rows or columns of `edited_sheet` in every name.
