@@ -119,8 +119,6 @@ class SheetValues {
         const value = cell.value;
         if (value.kind === "literal") this.literals.set(key, value.value);
         else if (value.kind === "error") throw new ModelRefusal(`table cell ${key} holds an error`);
-        else if (value.kind === "ref")
-          throw new ModelRefusal(`table cell ${key} refers to another cell`);
       }
     }
     for (const formula of content.formulaValues?.get(sheet.id) ?? []) {

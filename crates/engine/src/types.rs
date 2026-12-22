@@ -5,8 +5,8 @@ use crate::calc::{
     bind_sheet_refs, follow_edit, follow_edit_back, has_unresolved_local_sheets,
     invalidate_sheet_refs, refresh_sheet_spans, refresh_table_refs, relink_sheet_refs,
     rename_sheet_refs, resolve_structured_refs, Ast, Func, LostReferences, NameId, ParseFeatures,
-    RangeFlags, RefFlags, SheetRef, SheetResolver, SheetSpanRef, SpanPlacer, StructuralEdit,
-    TableRefresh, UnresolvedStructuredRef, WrittenNames,
+    RangeFlags, RefFlags, SheetResolver, SheetSpanRef, SpanPlacer, StructuralEdit, TableRefresh,
+    UnresolvedStructuredRef, WrittenNames,
 };
 use crate::cell_move::{move_cell_refs, CellMove};
 use crate::convert::{u32_from_usize, usize_from_u32};
@@ -529,41 +529,11 @@ const _: () = assert!(
     "FormulaEntry changed size: measure, then update this number"
 );
 
-/// What a cell held before an edit that lost a reference of it.
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) enum SourceBefore {
-    Formula(String),
-    Reference(AbsCellKey),
-}
-
-/// The cell that `ast`, one cell reference of a formula on `formula_sheet`,
-/// names.
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "every other formula has no target cell"
-)]
-const fn referenced_cell(ast: &Ast, formula_sheet: SheetHandle) -> Option<AbsCellKey> {
-    match ast {
-        Ast::Cell(row, column, _) => Some(AbsCellKey {
-            sheet: formula_sheet,
-            row: *row,
-            column: *column,
-        }),
-        Ast::AbsCell(sheet, row, column, _) => Some(AbsCellKey {
-            sheet: sheet.handle,
-            row: *row,
-            column: *column,
-        }),
-        _ => None,
-    }
-}
-
 impl FormulaEntry {
     const ERROR_MASK: u16 = 0x0f;
     const VOLATILE: u16 = 1 << 4;
     const SPILL_REFS: u16 = 1 << 5;
     const PRODUCES_ARRAY: u16 = 1 << 6;
-    const REFERENCE: u16 = 1 << 7;
     const CALLS_SUBTOTAL: u16 = 1 << 8;
     /// An edit changed the references of the tree after `source` was set.
     const STALE_REFERENCES: u16 = 1 << 9;
@@ -655,13 +625,6 @@ impl FormulaEntry {
 
     pub(crate) const fn set_volatile(&mut self, volatile: bool) {
         self.set_flag(Self::VOLATILE, volatile);
-    }
-
-    /// Mark the entry as a plain reference ([`Self::reference`]), as a
-    /// transferred formula records it.
-    #[cfg(any(target_arch = "wasm32", test))]
-    pub(crate) const fn set_reference(&mut self, reference: bool) {
-        self.set_flag(Self::REFERENCE, reference);
     }
 
     /// Whether the tree has a spill reference (ANCHORARRAY) or a runtime
@@ -818,44 +781,6 @@ impl FormulaEntry {
         entry
     }
 
-    /// A cell that only refers to `target`, as a sort or a move leaves it.
-    pub(crate) fn reference(target: AbsCellKey) -> Self {
-        let ast = Ast::AbsCell(
-            SheetRef {
-                handle: target.sheet,
-            },
-            target.row,
-            target.column,
-            RefFlags::default(),
-        );
-        Self {
-            ast: Some(ast),
-            source: String::new(),
-            reads: ReadSet {
-                cells: vec![target],
-                ranges: Vec::new(),
-            },
-            flags: Self::REFERENCE,
-        }
-    }
-
-    pub(crate) const fn is_formula(&self) -> bool {
-        !self.is_reference()
-    }
-
-    pub(crate) const fn is_reference(&self) -> bool {
-        self.flags & Self::REFERENCE != 0
-    }
-
-    /// The cell a plain reference on `formula_sheet` shows; `None` for a
-    /// formula, and for a reference whose cell an edit removed.
-    pub(crate) fn reference_target(&self, formula_sheet: SheetHandle) -> Option<AbsCellKey> {
-        if !self.is_reference() {
-            return None;
-        }
-        referenced_cell(self.ast.as_ref()?, formula_sheet)
-    }
-
     pub(crate) fn error(source: &str, error: FormulaError) -> Self {
         let mut entry = Self {
             ast: None,
@@ -888,10 +813,7 @@ impl FormulaEntry {
         }
 
         self.reads = rewritten_reads(ast, names);
-
-        // A plain reference has no source text: its tree is the target.
-        let has_text = self.flags & Self::REFERENCE == 0;
-        self.set_flag(Self::STALE_REFERENCES, has_text);
+        self.set_flag(Self::STALE_REFERENCES, true);
         true
     }
 
@@ -940,15 +862,12 @@ impl FormulaEntry {
             return None;
         }
         let mut replacement = self.rebound(names)?;
-        let has_text = replacement.flags & Self::REFERENCE == 0;
-        replacement.set_flag(Self::STALE_REFERENCES, has_text);
+        replacement.set_flag(Self::STALE_REFERENCES, true);
         Some(replacement)
     }
 
-    /// The entry rebuilt around its edited tree, with its text and its
-    /// reference and stale-text bits; also what a defined name change gives
-    /// a formula that reads the name. Moves the tree and source into the
-    /// replacement, leaving the old read set for the graph edit.
+    /// The entry rebuilt around its edited tree. Moves the tree and source
+    /// out, leaving the old read set for the graph edit.
     pub(crate) fn rebound(&mut self, names: NameScope<'_>) -> Option<Self> {
         let ast = self.ast.take()?;
         let features = ParseFeatures {
@@ -960,7 +879,7 @@ impl FormulaEntry {
         };
         let mut replacement =
             Self::parsed_source(ast, names, std::mem::take(&mut self.source), features);
-        replacement.flags |= self.flags & (Self::REFERENCE | Self::STALE_REFERENCES);
+        replacement.flags |= self.flags & Self::STALE_REFERENCES;
         Some(replacement)
     }
 
@@ -975,27 +894,20 @@ impl FormulaEntry {
         self.rewrite_ast(names, |ast| follow_edit(ast, edit, lost))
     }
 
-    /// What the cell of this entry on `sheet` held before the edit that lost
-    /// `lost`: the references `edit` puts back, and the lost ones as they were.
-    /// `None` only for an entry without a tree, which no edit changes.
+    /// The text of this formula before the edit that lost `lost`: the references
+    /// `edit` puts back, and the lost ones as they were. `None` only for an entry
+    /// without a tree, which no edit changes.
     pub(crate) fn source_before(
         &self,
         edit: &impl StructuralEdit,
         lost: &LostReferences,
-        sheet: SheetHandle,
         names: &WrittenNames<'_>,
-    ) -> Option<SourceBefore> {
+    ) -> Option<String> {
         let mut ast = self.ast.clone()?;
         follow_edit_back(&mut ast, edit);
         lost.put_back(&mut ast);
-        if self.is_reference() {
-            return referenced_cell(&ast, sheet).map(SourceBefore::Reference);
-        }
-        Some(SourceBefore::Formula(write_references(
-            &self.source,
-            &ast,
-            names,
-        )))
+
+        Some(write_references(&self.source, &ast, names))
     }
 
     /// Follow the rename of the sheet `handle` to `name`. A name qualified

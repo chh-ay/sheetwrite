@@ -4,7 +4,6 @@
 use super::lost_formulas::CellBefore;
 use super::names::DefinedName;
 use super::*;
-use crate::types::SourceBefore;
 use sheetwrite_base::Axis;
 
 const ROWS: usize = 12;
@@ -135,12 +134,9 @@ impl Book {
 
         for CellBefore { at, source } in lost {
             let (row, column) = (at.row as usize, at.column as usize);
-            let SourceBefore::Formula(text) = source else {
-                panic!("the book has no reference cells");
-            };
 
             self.store
-                .set_formula(at.sheet.raw(), row, column, &text, 0);
+                .set_formula(at.sheet.raw(), row, column, &source, 0);
         }
     }
 
