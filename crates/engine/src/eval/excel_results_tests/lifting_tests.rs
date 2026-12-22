@@ -264,6 +264,46 @@ const LIFTED_ANALYSIS_FUNCTION_RESULTS: &[SpillCase<'static>] = &[
     ("=PROB({1,2,3},{0.2,0.3,0.5},{1,2},3)", 2, &["1", "0.8"]),
     ("=ARRAYTOTEXT(Data!A1:A3,{0,1})", 2, &["1, 2, 3", "{1;2;3}"]),
     ("=TOCOL(Data!A1:B2,0,{FALSE,TRUE})", 2, &["1", "1"]),
+    // A one-cell reference or a single error is one value, `{0}` an array.
+    (
+        "=TOROW(Data!A1:B3,0,TAKE(Data!A1:A2,1))",
+        6,
+        &["1", "2", "3", "10", "20", "30"],
+    ),
+    (
+        "=TOROW(Data!A1:B3,0,(Data!A1:A2 Data!A2:A3))",
+        6,
+        &["1", "2", "3", "10", "20", "30"],
+    ),
+    (
+        "=WRAPROWS(Data!A1:A3,2,FILTER(Data!A1:A2,{FALSE;FALSE}))",
+        2,
+        &["1", "2", "3", "#CALC!"],
+    ),
+    (
+        "=WRAPROWS(Data!A1:A3,2,-Data!A1:A1)",
+        2,
+        &["1", "2", "3", "-1"],
+    ),
+    (
+        "=WRAPROWS(Data!A1:A3,2,IFERROR(Data!A1:A1,0))",
+        2,
+        &["1", "2", "3", "1"],
+    ),
+    (
+        "=WRAPROWS(Data!A1:A3,2,LAMBDA(x,x)(Data!A1:A1))",
+        2,
+        &["1", "2", "3", "1"],
+    ),
+    ("=WRAPROWS(Data!A1:A3,2,{0})", 1, &["1"]),
+    ("=WRAPROWS(Data!A1:A3,2,Data!A1:A1+{5})", 1, &["1"]),
+    (
+        "=WRAPROWS(Data!A1:A3,2,CHOOSEROWS(Data!A1:A2,1))",
+        1,
+        &["1"],
+    ),
+    ("=SEQUENCE(TAKE(Data!A2:A3,1))", 1, &["1", "2"]),
+    ("=SEQUENCE({2})", 1, &["1"]),
 ];
 
 #[test]
@@ -326,6 +366,15 @@ const TOOLPAK_ANALYSIS_FUNCTION_RESULTS: &[SpillCase<'static>] = &[
         &["#VALUE!", ""],
     ),
     ("=SERIESSUM(Data!A1:A2,0,2,{1,2})", 1, &["#VALUE!", ""]),
+    ("=EDATE(LET(x,Data!A1:A2,x),1)", 1, &["#VALUE!", ""]),
+    ("=EDATE(LET(x,Data!A1:A2,+x),1)", 1, &["32", "33"]),
+    ("=EDATE(DROP(Data!A1:A3,1),1)", 1, &["#VALUE!", ""]),
+    ("=EDATE(TAKE(Data!A1:A2,1),1)", 1, &["32"]),
+    (
+        "=DSUM(Data!A1:B3,LET(x,Data!A1:A2,x),Data!A1:A2)",
+        1,
+        &["#VALUE!", ""],
+    ),
 ];
 
 #[test]
