@@ -189,6 +189,11 @@ impl LoadedWorkbook {
         shared.chain(of_sheets)
     }
 
+    /// How many cells of each sheet have a value, a formula or a format of their own.
+    pub fn cell_counts(&self) -> impl Iterator<Item = usize> + '_ {
+        self.sheets.iter().map(LoadedSheet::cell_count)
+    }
+
     /// Each column of a sheet with each cell format that its cells have, in no fixed order.
     pub fn column_formats(&self, sheet: usize) -> impl Iterator<Item = (u32, u32)> + '_ {
         let sheets = self.sheets.get(sheet).into_iter();

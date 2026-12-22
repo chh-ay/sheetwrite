@@ -34,15 +34,20 @@ pub(super) struct LoadedSheet {
 #[derive(Default)]
 struct ColumnFormats {
     found: FxHashSet<(u32, u32)>,
+    cell_count: usize,
     /// Cells below each other mostly share their format, which saves the look-up.
     last: Option<(u32, u32)>,
 }
 
 impl ColumnFormats {
     fn add(&mut self, column: u32, format: u32, cell: &BlockCell<'_>) {
-        let is_nothing = format == 0 && matches!(cell, BlockCell::Blank | BlockCell::NotLoaded);
+        if format == 0 && matches!(cell, BlockCell::Blank | BlockCell::NotLoaded) {
+            return;
+        }
+
+        self.cell_count += 1;
         let added = Some((column, format));
-        if !is_nothing && self.last != added {
+        if self.last != added {
             self.last = added;
             self.found.extend(added);
         }
@@ -106,6 +111,11 @@ impl LoadedSheet {
 
     pub(super) fn problems(&self) -> &[Problem] {
         &self.problems
+    }
+
+    /// How many cells have a value, a formula or a format of their own.
+    pub(super) const fn cell_count(&self) -> usize {
+        self.column_formats.cell_count
     }
 
     pub(super) fn column_formats(&self) -> impl Iterator<Item = (u32, u32)> + '_ {

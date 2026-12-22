@@ -230,6 +230,13 @@ impl XlsxImport {
             .collect()
     }
 
+    /// How many cells of each sheet have a value, a formula or a format of their own.
+    #[wasm_bindgen(js_name = cellCounts)]
+    #[must_use]
+    pub fn cell_counts(&self) -> Vec<u32> {
+        self.workbook.cell_counts().map(u32_from_usize).collect()
+    }
+
     /// Each column of a sheet with each cell format that its cells have, in turn.
     #[wasm_bindgen(js_name = columnFormats)]
     #[must_use]

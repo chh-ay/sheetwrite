@@ -624,6 +624,9 @@ fn gives_and_clears_an_area_before_the_store_has_it() {
         };
         let area = Area::new(cell(0, 0), cell(1, 1));
 
+        let expected_count = if last_row.is_empty() { 5 } else { 6 };
+        assert_eq!(workbook.cell_counts().collect::<Vec<_>>(), [expected_count]);
+
         let mut cells = workbook.values_in(0, area);
         cells.sort_by_key(|cell| cell.at);
         let found: Vec<_> = cells
