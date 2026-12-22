@@ -6,15 +6,10 @@
 //! The reader decodes into buffers that the caller reuses, so a scan of many
 //! windows allocates only when a window is larger than any before it.
 
-use crate::convert::usize_from_u32;
+use sheetwrite_base::number_conversion::usize_from_u32;
+use sheetwrite_base::CellError;
 
 const RANGE_TAG: u32 = 0x3248_4d53;
-
-/// Source kinds, as the engine stores them (`crates/engine/src/types.rs`). A
-/// typed error constant (kind 4) compares by its payload, the error's slot.
-pub(crate) const KIND_EMPTY: u8 = 0;
-pub(crate) const KIND_STRING: u8 = 2;
-pub(crate) const KIND_FORMULA: u8 = 8;
 
 /// High word of a payload that holds a block-local string ID.
 const STRING_TAG_HIGH: u64 = 0xFFFC_0000;
@@ -262,7 +257,7 @@ fn skip_formula_tail(input: &mut Reader<'_>) -> Result<(), InvalidTransfer> {
     // Compiled flag, error slot, volatile, spill references and array flags.
     input.u8()?;
     let error = input.u32()?;
-    if error != NO_ERROR && error > 10 {
+    if error != NO_ERROR && CellError::from_stored(u64::from(error)).is_none() {
         return Err(InvalidTransfer);
     }
     input.take(3)?;
@@ -279,7 +274,8 @@ fn skip_formula_tail(input: &mut Reader<'_>) -> Result<(), InvalidTransfer> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::convert::u32_from_usize;
+    use sheetwrite_base::number_conversion::u32_from_usize;
+    use sheetwrite_base::{KIND_EMPTY, KIND_FORMULA, KIND_STRING};
 
     /// Writer for the engine layout, used to build test blocks.
     #[derive(Default)]

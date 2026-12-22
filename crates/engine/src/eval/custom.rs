@@ -445,7 +445,7 @@ mod javascript {
                 }
                 // Errors propagate before the call, so no argument holds one.
                 Value::Error(error) => {
-                    self.push_text(error.sentinel());
+                    self.push_text(error.shown_text());
                     (KIND_TEXT, 0.0)
                 }
             };
@@ -480,7 +480,7 @@ mod javascript {
             ("e", code) => Value::Error(
                 HOST_ERRORS
                     .into_iter()
-                    .find(|error| error.sentinel() == code)
+                    .find(|error| error.shown_text() == code)
                     .unwrap_or(FormulaError::Value),
             ),
             _ => Value::Error(FormulaError::Value),

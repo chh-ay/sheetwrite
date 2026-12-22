@@ -9,19 +9,65 @@
 
 use std::ops::Range;
 
+use super::syntax::{Expr, Junction, Kind};
 use crate::convert::f64_from_u64;
+use crate::plan::{CompareOp, MAX_PREDICATE_DEPTH};
 
-/// Nesting deeper than this is rejected, so hostile text cannot exhaust the stack.
-const MAX_DEPTH: usize = 128;
+/// Keeps hostile text from exhausting the stack. An exported condition takes two levels per
+/// nesting; the rest is for the `let`, the call and `each` around it.
+const MAX_DEPTH: usize = 2 * MAX_PREDICATE_DEPTH + 16;
 /// Bounds the work for one section document.
 const MAX_TOKENS: usize = 1 << 20;
 const HEX_RADIX: u32 = 16;
 const SHORT_ESCAPE_DIGITS: usize = 4;
 const LONG_ESCAPE_DIGITS: usize = 8;
 
-#[derive(Clone, Debug, PartialEq)]
+const KEYWORDS: [&str; 32] = [
+    "and",
+    "as",
+    "each",
+    "else",
+    "error",
+    "false",
+    "if",
+    "in",
+    "is",
+    "let",
+    "meta",
+    "not",
+    "null",
+    "or",
+    "otherwise",
+    "section",
+    "shared",
+    "then",
+    "true",
+    "try",
+    "type",
+    "#binary",
+    "#date",
+    "#datetime",
+    "#datetimezone",
+    "#duration",
+    "#infinity",
+    "#nan",
+    "#sections",
+    "#shared",
+    "#table",
+    "#time",
+];
+
+/// Operators and punctuators; one that starts with another comes before it.
+const SYMBOLS: [&str; 26] = [
+    "...", "<>", "<=", ">=", "=>", "..", "??", "=", "<", ">", "(", ")", "{", "}", "[", "]", ",",
+    ";", "&", "+", "-", "*", "/", "?", "@", "!",
+];
+
+#[derive(Debug)]
 enum Token {
+    /// A name, regular or quoted. A quoted name is never a keyword, whatever it says.
     Identifier(String),
+    Keyword(&'static str),
     Text(String),
     Number(f64),
     Symbol(&'static str),
@@ -30,34 +76,11 @@ enum Token {
 /// A token and its byte range in the section text.
 type Spanned = (Token, Range<usize>);
 
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) enum Expr {
-    Null,
-    Logical(bool),
-    Number(f64),
-    Text(String),
-    Identifier(String),
-    List(Vec<Self>),
-    Record(Vec<(String, Self)>),
-    /// `target[name]`; an implicit `[name]` inside `each` has no target.
-    Field(Option<Box<Self>>, String),
-    /// `target{selector}`
-    Item(Box<Self>, Box<Self>),
-    Call(Box<Self>, Vec<Self>),
-    Each(Box<Self>),
-    Let(Vec<(String, Self)>, Box<Self>),
-    Not(Box<Self>),
-    Negate(Box<Self>),
-    Binary(&'static str, Box<Self>, Box<Self>),
-    /// A primitive type such as `type text`; a `nullable` prefix is accepted and dropped.
-    Type(String),
-    Error(Box<Self>),
-}
-
 /// One section member with the byte range of its text.
 #[derive(Debug)]
 pub(crate) struct Member {
     pub name: String,
+    pub has_attributes: bool,
     pub body: Result<Expr, &'static str>,
     pub span: Range<usize>,
 }
@@ -67,12 +90,23 @@ struct Lexer<'a> {
     offset: usize,
 }
 
-fn is_identifier_start(character: char) -> bool {
-    character == '_' || character.is_alphabetic()
+/// Letters by the specification. Every character outside ASCII that is not blank counts as one:
+/// M has no operator there, and names need the combining marks that `is_alphabetic` leaves out.
+const fn is_identifier_start(character: char) -> bool {
+    character == '_'
+        || character.is_ascii_alphabetic()
+        || !character.is_ascii() && !character.is_whitespace()
 }
 
-fn is_identifier_part(character: char) -> bool {
-    character == '_' || character.is_alphanumeric()
+const fn is_identifier_part(character: char) -> bool {
+    is_identifier_start(character) || character.is_ascii_digit()
+}
+
+const fn is_line_end(character: char) -> bool {
+    matches!(
+        character,
+        '\n' | '\r' | '\u{0085}' | '\u{2028}' | '\u{2029}'
+    )
 }
 
 impl Lexer<'_> {
@@ -111,15 +145,12 @@ impl Lexer<'_> {
         }
     }
 
-    /// Moves to the end of a `//` comment's line, leaving the line feed.
     fn skip_line_comment(&mut self) {
-        while self.peek().is_some_and(|character| character != '\n') {
+        while self.peek().is_some_and(|character| !is_line_end(character)) {
             self.advance();
         }
     }
 
-    /// Moves past the rest of an identifier: its parts and the dots between
-    /// parts, as in `Table.SelectRows`.
     fn identifier_rest(&mut self) {
         loop {
             match (self.peek(), self.peek_at(1)) {
@@ -134,7 +165,6 @@ impl Lexer<'_> {
         }
     }
 
-    /// Text after the opening quote, up to the closing quote, with escapes decoded.
     fn text_literal(&mut self) -> Result<String, &'static str> {
         let mut value = String::new();
 
@@ -179,7 +209,12 @@ impl Lexer<'_> {
 
     fn number(&mut self) -> Result<f64, &'static str> {
         let start = self.offset;
-        if self.peek() == Some('0') && matches!(self.peek_at(1), Some('x' | 'X')) {
+        if self.peek() == Some('0')
+            && matches!(self.peek_at(1), Some('x' | 'X'))
+            && self
+                .peek_at(2)
+                .is_some_and(|character| character.is_ascii_hexdigit())
+        {
             self.offset += 2;
             let digits = self.offset;
             while self
@@ -217,7 +252,15 @@ impl Lexer<'_> {
             }
         }
 
-        if matches!(self.peek(), Some('e' | 'E')) {
+        // Without digits, an `e` starts a name, as in the field `[2East]`.
+        let exponent_digit = if matches!(self.peek_at(1), Some('+' | '-')) {
+            self.peek_at(2)
+        } else {
+            self.peek_at(1)
+        };
+        if matches!(self.peek(), Some('e' | 'E'))
+            && exponent_digit.is_some_and(|character| character.is_ascii_digit())
+        {
             self.advance();
             if matches!(self.peek(), Some('+' | '-')) {
                 self.advance();
@@ -255,27 +298,22 @@ impl Lexer<'_> {
             self.advance();
             self.identifier_rest();
 
-            Token::Identifier(
-                self.text
-                    .get(start..self.offset)
-                    .ok_or("syntax")?
-                    .to_owned(),
-            )
+            let word = self.text.get(start..self.offset).ok_or("syntax")?;
+            match KEYWORDS.iter().find(|keyword| **keyword == word) {
+                Some(keyword) => Token::Keyword(keyword),
+                None if character == '#' => return Err("syntax"),
+                None => Token::Identifier(word.to_owned()),
+            }
         } else if character.is_ascii_digit()
             || (character == '.' && self.peek_at(1).is_some_and(|next| next.is_ascii_digit()))
         {
             Token::Number(self.number()?)
         } else {
-            const SYMBOLS: [&str; 20] = [
-                "<>", "<=", ">=", "=>", "..", "=", "<", ">", "(", ")", "{", "}", "[", "]", ",",
-                ";", "&", "+", "-", "*",
-            ];
             let rest = self.text.get(self.offset..).ok_or("syntax")?;
             let symbol = SYMBOLS
                 .iter()
                 .find(|symbol| rest.starts_with(**symbol))
                 .copied()
-                .or_else(|| rest.starts_with('/').then_some("/"))
                 .ok_or("syntax")?;
             self.offset += symbol.len();
             Token::Symbol(symbol)
@@ -300,6 +338,44 @@ fn tokenize(text: &str) -> Result<Vec<Spanned>, &'static str> {
     Ok(tokens)
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Level {
+    Or,
+    And,
+    Equality,
+    Relation,
+    Sum,
+    Product,
+    Unary,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Operator {
+    Junction(Junction),
+    Compare(CompareOp),
+    Arithmetic,
+}
+
+impl Operator {
+    const fn of(token: &Token) -> Option<Self> {
+        let (Token::Symbol(word) | Token::Keyword(word)) = token else {
+            return None;
+        };
+        Some(match word.as_bytes() {
+            b"or" => Self::Junction(Junction::Or),
+            b"and" => Self::Junction(Junction::And),
+            b"=" => Self::Compare(CompareOp::Eq),
+            b"<>" => Self::Compare(CompareOp::Neq),
+            b"<" => Self::Compare(CompareOp::Lt),
+            b"<=" => Self::Compare(CompareOp::Lte),
+            b">" => Self::Compare(CompareOp::Gt),
+            b">=" => Self::Compare(CompareOp::Gte),
+            b"+" | b"-" | b"&" | b"*" | b"/" => Self::Arithmetic,
+            _ => return None,
+        })
+    }
+}
+
 struct Parser<'a> {
     text: &'a str,
     tokens: &'a [Spanned],
@@ -307,12 +383,12 @@ struct Parser<'a> {
     depth: usize,
 }
 
-impl Parser<'_> {
-    fn peek(&self) -> Option<&Token> {
+impl<'a> Parser<'a> {
+    fn peek(&self) -> Option<&'a Token> {
         self.tokens.get(self.position).map(|entry| &entry.0)
     }
 
-    fn peek_at(&self, ahead: usize) -> Option<&Token> {
+    fn peek_at(&self, ahead: usize) -> Option<&'a Token> {
         self.tokens.get(self.position + ahead).map(|entry| &entry.0)
     }
 
@@ -321,11 +397,9 @@ impl Parser<'_> {
     }
 
     fn is_keyword(&self, keyword: &str) -> bool {
-        matches!(self.peek(), Some(Token::Identifier(found)) if found == keyword)
+        matches!(self.peek(), Some(Token::Keyword(found)) if *found == keyword)
     }
 
-    /// Moves past the tokens of a member that does not parse, to its
-    /// terminating `;` at bracket depth zero.
     fn skip_to_member_end(&mut self) {
         let mut nesting = 0usize;
         while let Some(token) = self.peek() {
@@ -333,7 +407,11 @@ impl Parser<'_> {
                 Token::Symbol("(" | "[" | "{") => nesting += 1,
                 Token::Symbol(")" | "]" | "}") => nesting = nesting.saturating_sub(1),
                 Token::Symbol(";") if nesting == 0 => break,
-                Token::Symbol(_) | Token::Identifier(_) | Token::Text(_) | Token::Number(_) => {}
+                Token::Symbol(_)
+                | Token::Identifier(_)
+                | Token::Keyword(_)
+                | Token::Text(_)
+                | Token::Number(_) => {}
             }
             self.position += 1;
         }
@@ -383,9 +461,8 @@ impl Parser<'_> {
         if let (Some(Token::Identifier(found)), Some(Token::Symbol("]" | "=" | ","))) =
             (self.peek(), self.peek_at(1))
         {
-            let name = found.clone();
             self.position += 1;
-            return Ok(name);
+            return Ok(found.clone());
         }
 
         let start = self.tokens.get(self.position).ok_or("syntax")?.1.start;
@@ -395,7 +472,14 @@ impl Parser<'_> {
                 break;
             }
 
-            if !matches!(token, Token::Identifier(_) | Token::Number(_)) {
+            let is_part = matches!(
+                token,
+                Token::Identifier(_) | Token::Keyword(_) | Token::Number(_)
+            );
+            let part = self.text.get(span.clone()).ok_or("syntax")?;
+            // Only blanks may stand between parts; a comment there is not part of the name.
+            let gap = self.text.get(end..span.start).ok_or("syntax")?;
+            if !is_part || part.starts_with("#\"") || !gap.bytes().all(|byte| byte == b' ') {
                 return Err("syntax");
             }
 
@@ -403,7 +487,7 @@ impl Parser<'_> {
             self.position += 1;
         }
 
-        let name = self.text.get(start..end).ok_or("syntax")?.trim();
+        let name = self.text.get(start..end).ok_or("syntax")?;
         if name.is_empty() {
             return Err("syntax");
         }
@@ -417,12 +501,14 @@ impl Parser<'_> {
             self.let_expression()
         } else if self.is_keyword("each") {
             self.position += 1;
-            self.expression().map(|body| Expr::Each(Box::new(body)))
+            self.expression()
+                .map(|body| Expr::new(Kind::Each(Box::new(body))))
         } else if self.is_keyword("error") {
             self.position += 1;
-            self.expression().map(|body| Expr::Error(Box::new(body)))
+            self.expression()
+                .map(|body| Expr::new(Kind::Error(Box::new(body))))
         } else {
-            self.binary(0)
+            self.binary(Level::Or)
         };
         self.depth -= 1;
         result
@@ -447,89 +533,120 @@ impl Parser<'_> {
 
         self.keyword("in")?;
         let body = self.expression()?;
-        Ok(Expr::Let(bindings, Box::new(body)))
+        Ok(Expr::new(Kind::Let(bindings, Box::new(body))))
     }
 
-    /// Binary operators by M precedence, lowest first.
-    fn binary(&mut self, level: usize) -> Result<Expr, &'static str> {
-        const LEVELS: [&[&str]; 6] = [
-            &["or"],
-            &["and"],
-            &["=", "<>"],
-            &["<", "<=", ">", ">="],
-            &["+", "-", "&"],
-            &["*", "/"],
-        ];
-
-        let Some(operators) = LEVELS.get(level) else {
-            return self.unary();
+    fn operator(&self) -> Option<(Level, Operator)> {
+        let token = self.peek()?;
+        let operator = Operator::of(token)?;
+        let level = match operator {
+            Operator::Junction(Junction::Or) => Level::Or,
+            Operator::Junction(Junction::And) => Level::And,
+            Operator::Compare(CompareOp::Eq | CompareOp::Neq) => Level::Equality,
+            Operator::Compare(CompareOp::Lt | CompareOp::Lte | CompareOp::Gt | CompareOp::Gte) => {
+                Level::Relation
+            }
+            Operator::Arithmetic if matches!(token, Token::Symbol("*" | "/")) => Level::Product,
+            Operator::Arithmetic => Level::Sum,
         };
+        Some((level, operator))
+    }
 
-        let mut left = self.binary(level + 1)?;
-        loop {
-            let matched = match self.peek() {
-                Some(Token::Symbol(symbol)) => {
-                    operators.iter().find(|candidate| **candidate == *symbol)
-                }
-                Some(Token::Identifier(word)) => {
-                    operators.iter().find(|candidate| **candidate == word)
-                }
-                _ => None,
-            };
-            let Some(operator) = matched.copied() else {
-                return Ok(left);
+    /// A right operand always asks for a tighter level, so this recurses once per level at most.
+    fn binary(&mut self, lowest: Level) -> Result<Expr, &'static str> {
+        let depth = self.depth;
+        let mut left = self.unary()?;
+
+        while let Some((level, operator)) = self.operator().filter(|found| found.0 >= lowest) {
+            let tighter = match level {
+                Level::Or => Level::And,
+                Level::And => Level::Equality,
+                Level::Equality => Level::Relation,
+                Level::Relation => Level::Sum,
+                Level::Sum => Level::Product,
+                Level::Product | Level::Unary => Level::Unary,
             };
 
-            self.position += 1;
+            if let Operator::Junction(junction) = operator {
+                left = self.junction(left, junction, tighter)?;
+                continue;
+            }
+
+            // Each further link nests the chain so far one level deeper.
             self.enter()?;
-            let right = self.binary(level + 1);
-            self.depth -= 1;
-            left = Expr::Binary(operator, Box::new(left), Box::new(right?));
+            self.position += 1;
+            let right = Box::new(self.binary(tighter)?);
+            left = Expr::new(match operator {
+                Operator::Compare(op) => Kind::Compare(op, Box::new(left), right),
+                Operator::Junction(_) | Operator::Arithmetic => {
+                    Kind::Arithmetic(Box::new(left), right)
+                }
+            });
         }
+
+        self.depth = depth;
+        Ok(left)
+    }
+
+    fn junction(
+        &mut self,
+        first: Expr,
+        junction: Junction,
+        operand_level: Level,
+    ) -> Result<Expr, &'static str> {
+        let mut operands = vec![first];
+        while self
+            .operator()
+            .is_some_and(|found| found.1 == Operator::Junction(junction))
+        {
+            self.position += 1;
+            operands.push(self.binary(operand_level)?);
+        }
+
+        Ok(Expr::new(Kind::Junction(junction, operands)))
     }
 
     fn unary(&mut self) -> Result<Expr, &'static str> {
-        if self.is_keyword("not") {
-            self.position += 1;
-            self.enter()?;
-            let operand = self.unary();
-            self.depth -= 1;
-            return operand.map(|inner| Expr::Not(Box::new(inner)));
-        }
+        let wrap = if self.is_keyword("not") {
+            Kind::Not
+        } else if self.is_symbol("-") {
+            Kind::Negate
+        } else {
+            return self.postfix();
+        };
 
-        if self.is_symbol("-") {
-            self.position += 1;
-            self.enter()?;
-            let operand = self.unary();
-            self.depth -= 1;
-            return operand.map(|inner| Expr::Negate(Box::new(inner)));
-        }
-
-        self.postfix()
+        self.position += 1;
+        self.enter()?;
+        let operand = self.unary()?;
+        self.depth -= 1;
+        Ok(Expr::new(wrap(Box::new(operand))))
     }
 
     fn postfix(&mut self) -> Result<Expr, &'static str> {
+        let depth = self.depth;
         let mut expression = self.primary()?;
 
-        loop {
-            if self.is_symbol("(") {
-                self.position += 1;
-                let arguments = self.sequence(")")?;
-                expression = Expr::Call(Box::new(expression), arguments);
-            } else if self.is_symbol("{") {
-                self.position += 1;
-                let selector = self.expression()?;
-                self.expect("}")?;
-                expression = Expr::Item(Box::new(expression), Box::new(selector));
-            } else if self.is_symbol("[") {
-                self.position += 1;
-                let name = self.generalized()?;
-                self.expect("]")?;
-                expression = Expr::Field(Some(Box::new(expression)), name);
-            } else {
-                return Ok(expression);
-            }
+        while let Some(Token::Symbol(symbol @ ("(" | "{" | "["))) = self.peek() {
+            self.enter()?;
+            self.position += 1;
+            let target = Box::new(expression);
+            expression = Expr::new(match *symbol {
+                "(" => Kind::Call(target, self.sequence(")")?),
+                "{" => {
+                    let selector = self.expression()?;
+                    self.expect("}")?;
+                    Kind::Item(target, Box::new(selector))
+                }
+                _ => {
+                    let name = self.generalized()?;
+                    self.expect("]")?;
+                    Kind::Field(Some(target), name)
+                }
+            });
         }
+
+        self.depth = depth;
+        Ok(expression)
     }
 
     fn sequence(&mut self, close: &str) -> Result<Vec<Expr>, &'static str> {
@@ -556,13 +673,13 @@ impl Parser<'_> {
         let start = self.position;
         if self.is_symbol("]") {
             self.position += 1;
-            return Ok(Expr::Record(Vec::new()));
+            return Ok(Expr::new(Kind::Record(Vec::new())));
         }
 
-        let name = self.generalized()?;
+        let field = self.generalized()?;
         if self.is_symbol("]") {
             self.position += 1;
-            return Ok(Expr::Field(None, name));
+            return Ok(Expr::new(Kind::Field(None, field)));
         }
 
         self.position = start;
@@ -578,62 +695,51 @@ impl Parser<'_> {
             }
 
             self.expect("]")?;
-            return Ok(Expr::Record(fields));
+            return Ok(Expr::new(Kind::Record(fields)));
         }
     }
 
     fn primary(&mut self) -> Result<Expr, &'static str> {
-        let token = self.peek().cloned().ok_or("syntax")?;
+        let token = self.peek().ok_or("syntax")?;
         self.position += 1;
 
-        match token {
-            Token::Number(value) => Ok(Expr::Number(value)),
-            Token::Text(value) => Ok(Expr::Text(value)),
-            Token::Identifier(name) => match name.as_str() {
-                "null" => Ok(Expr::Null),
-                "true" => Ok(Expr::Logical(true)),
-                "false" => Ok(Expr::Logical(false)),
-                "type" => self.type_value(),
-                // Keywords outside the subset make the member unsupported.
-                "if" | "try" | "meta" | "section" | "shared" | "otherwise" | "then" | "else"
-                | "as" | "is" | "in" | "let" | "each" | "error" | "not" | "and" | "or" => {
-                    Err("syntax")
-                }
-                _ if name.starts_with('#') => Err("syntax"),
-                _ => Ok(Expr::Identifier(name)),
-            },
+        Ok(Expr::new(match token {
+            Token::Number(value) => Kind::Number(*value),
+            Token::Text(value) => Kind::Text(value.clone()),
+            Token::Identifier(name) => Kind::Identifier(name.clone()),
+            Token::Keyword("null") => Kind::Null,
+            Token::Keyword("true") => Kind::Logical(true),
+            Token::Keyword("false") => Kind::Logical(false),
+            Token::Keyword("type") => self.type_value()?,
             Token::Symbol("(") => {
-                self.enter()?;
-                let parsed = self.expression();
-                self.depth -= 1;
-                let inner = parsed?;
+                let inner = self.expression()?;
                 self.expect(")")?;
-                Ok(inner)
+                return Ok(inner);
             }
-            Token::Symbol("{") => {
-                self.enter()?;
-                let items = self.sequence("}");
-                self.depth -= 1;
-                items.map(Expr::List)
-            }
-            Token::Symbol("[") => {
-                self.enter()?;
-                let bracket = self.bracket();
-                self.depth -= 1;
-                bracket
-            }
-            Token::Symbol(_) => Err("syntax"),
-        }
+            Token::Symbol("{") => Kind::List(self.sequence("}")?),
+            Token::Symbol("[") => return self.bracket(),
+            Token::Keyword(_) | Token::Symbol(_) => return Err("syntax"),
+        }))
     }
 
-    fn type_value(&mut self) -> Result<Expr, &'static str> {
-        let nullable = self.is_keyword("nullable");
-        if nullable {
-            self.position += 1;
+    /// The type after `type`. `nullable` is a name that only this place reads as a prefix.
+    fn type_value(&mut self) -> Result<Kind, &'static str> {
+        let name = self.identifier()?;
+        if name == "nullable" {
+            return self.identifier().map(Kind::Type);
         }
 
-        let name = self.identifier()?;
-        Ok(Expr::Type(name))
+        Ok(Kind::Type(name))
+    }
+
+    fn attributes(&mut self) -> Result<bool, &'static str> {
+        if !self.is_symbol("[") {
+            return Ok(false);
+        }
+
+        self.position += 1;
+        self.bracket()?;
+        Ok(true)
     }
 }
 
@@ -650,6 +756,7 @@ pub(crate) fn parse_section(text: &str) -> Result<Vec<Member>, &'static str> {
         depth: 0,
     };
 
+    parser.attributes()?;
     parser.keyword("section")?;
     if parser.identifier()? != "Section1" {
         return Err("section");
@@ -659,6 +766,7 @@ pub(crate) fn parse_section(text: &str) -> Result<Vec<Member>, &'static str> {
     let mut members = Vec::new();
     while parser.peek().is_some() {
         let start = tokens.get(parser.position).ok_or("syntax")?.1.start;
+        let has_attributes = parser.attributes()?;
         if parser.is_keyword("shared") {
             parser.position += 1;
         }
@@ -666,7 +774,6 @@ pub(crate) fn parse_section(text: &str) -> Result<Vec<Member>, &'static str> {
         let name = parser.identifier()?;
         parser.expect("=")?;
 
-        // A member that does not parse is skipped to its terminating `;` at depth zero.
         let body_start = parser.position;
         let body = parser.expression().and_then(|body| {
             if parser.is_symbol(";") {
@@ -685,6 +792,7 @@ pub(crate) fn parse_section(text: &str) -> Result<Vec<Member>, &'static str> {
         parser.expect(";")?;
         members.push(Member {
             name,
+            has_attributes,
             body,
             span: start..end,
         });

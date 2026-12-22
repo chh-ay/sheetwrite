@@ -796,7 +796,7 @@ export class RowBridge<
         rowId: this.row_id(addr.sheet, addr.row),
         col: addr.col,
         columnKey: this.column_key(addr.sheet, addr.col),
-        previous: change?.oldValue,
+        previous: change?.oldValue ?? undefined,
         next: change?.newValue ?? values.get(key),
       };
     });

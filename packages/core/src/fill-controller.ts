@@ -16,6 +16,7 @@ import { numberFormatDateKind } from "./number-format-kind.js";
 import type { SelRect } from "./selection.js";
 import type { SheetwriteStore } from "./store.js";
 import { storeEngine } from "./store/engine-registry.js";
+import { UnloadedCells } from "./store/unloaded-cells.js";
 import type { CellScalar, CellStyle, CellValue } from "./types/cell.js";
 import type { Range, SheetId } from "./types/coordinates.js";
 import type { CommitReason, DocumentOp, Sheet, SnapshotCell } from "./types/document.js";
@@ -54,6 +55,7 @@ export interface FillControllerDeps {
   rowSpan: (first: number, last: number) => { first: number; last: number } | null;
   readOnly: () => boolean;
   commit: (patches: DocumentOp[], reason: CommitReason) => ApplyTransactionResult;
+  refuseUnloaded: (cells: UnloadedCells) => void;
   /** Undo the last local step. */
   undo: () => void;
   /** Every custom list AutoFill continues: Excel's built-in lists, then the user's. */
@@ -77,6 +79,7 @@ interface FillCell {
 interface FillSource {
   readonly rect: SelRect;
   readonly cells: readonly FillCell[];
+  readonly unread: readonly Range[];
   readonly dataRow: (row: number) => number;
 }
 
@@ -180,6 +183,7 @@ export class FillController {
     const dragged = rows.hand ? this.hand_source : this.drag_source;
     const read =
       dragged &&
+      dragged.unread.length === 0 &&
       dragged.rect.r0 === rows.source.r0 &&
       dragged.rect.c0 === rows.source.c0 &&
       dragged.rect.r1 === rows.source.r1 &&
@@ -289,10 +293,12 @@ export class FillController {
       }
     }
     const columns = this.deps.sheet().columns;
+    const unread: Range[] = [];
     return {
       rect,
       dataRow: data_row,
-      cells: this.read_cells(coordinates).map((cell, index) => ({
+      unread,
+      cells: this.read_cells(coordinates, unread).map((cell, index) => ({
         ...cell,
         kind:
           columns[coordinates[index]?.col ?? -1]?.type === "date"
@@ -305,9 +311,10 @@ export class FillController {
   /** The cells at `coordinates` (data rows), as one engine read when the store has one. */
   private read_cells(
     coordinates: readonly { row: number; col: number }[],
+    unread: Range[],
   ): Array<Omit<FillCell, "kind">> {
     const sheet = this.deps.activeSheet();
-    const captured = storeEngine(this.deps.store)?.captureCells(sheet, coordinates);
+    const captured = storeEngine(this.deps.store)?.captureCells(sheet, coordinates, unread);
     // A store without an engine captures no cells: read each one through `Store.getCell`.
     return coordinates.map((coordinate, index) => {
       const cell = captured?.[index];
@@ -413,6 +420,10 @@ export class FillController {
   ): boolean {
     const output = output_of(source.rect, target);
     if (!output) return false;
+    if (source.unread.length > 0) {
+      this.deps.refuseUnloaded(new UnloadedCells(source.unread));
+      return false;
+    }
     const vertical = output.c0 === source.rect.c0 && output.c1 === source.rect.c1;
     const plan = this.plan(source, vertical, options);
 
@@ -430,6 +441,7 @@ export class FillController {
           data_rows.flatMap((row) =>
             Array.from({ length: width }, (_, index) => ({ row, col: output.c0 + index })),
           ),
+          [],
         )
       : null;
 

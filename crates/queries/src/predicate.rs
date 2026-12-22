@@ -23,6 +23,7 @@ pub(crate) enum CompiledPredicate<'a> {
         value: Value<'a>,
     },
     IsNull(usize),
+    IsTrue(usize),
     Contains {
         column: usize,
         text: &'a str,
@@ -65,6 +66,17 @@ pub(crate) fn compile_predicate<'a>(
             }
         }
         Predicate::IsNull { column } => CompiledPredicate::IsNull(batch.column_index(column)?),
+        Predicate::IsTrue { column } => {
+            let index = batch.column_index(column)?;
+            if !matches!(
+                at(&batch.columns, index)?.column_type(),
+                ColumnType::Logical | ColumnType::Mixed
+            ) {
+                return Err(Diagnostic::new("type"));
+            }
+
+            CompiledPredicate::IsTrue(index)
+        }
         Predicate::Contains { column, text } => {
             let index = batch.column_index(column)?;
             if at(&batch.columns, index)?.column_type() != ColumnType::Text {
@@ -146,6 +158,15 @@ pub(crate) fn test_predicate(
         CompiledPredicate::IsNull(column) => {
             Some(checked_value(batch, *column, row)? == Value::Null)
         }
+        CompiledPredicate::IsTrue(column) => match checked_value(batch, *column, row)? {
+            Value::Logical(value) => Some(value),
+            Value::Null => None,
+            Value::Error(_)
+            | Value::Number(_)
+            | Value::Text(_)
+            | Value::Date(_)
+            | Value::DateTime(_) => return Err(Diagnostic::new("predicate-type")),
+        },
         CompiledPredicate::Contains { column, text } => match checked_value(batch, *column, row)? {
             Value::Text(value) => Some(value.contains(text)),
             Value::Null => None,

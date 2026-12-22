@@ -168,6 +168,21 @@ export function elementAdded<T extends Element>(
   });
 }
 
+/** What `read` finds, once it finds something: a command's code loads on first use. */
+export async function eventually<T>(
+  read: () => T | null | undefined | false,
+  what: string,
+): Promise<T> {
+  for (let turn = 0; turn < 500; turn += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    const found = read();
+    if (found) return found;
+  }
+
+  throw new Error(`${what}: not within 500 turns`);
+}
+
 /**
  * Wait for the grid's dialog under `host`, which loads its own chunk, choose
  * the button labelled `label`, and let the action that asked finish.

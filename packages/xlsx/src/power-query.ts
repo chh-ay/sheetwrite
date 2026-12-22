@@ -278,6 +278,14 @@ export async function readPowerQuery(
   } else if (context.options?.powerQuery) {
     try {
       const imported = context.options.powerQuery.decode(mashup.section);
+      for (const loss of imported.losses ?? []) {
+        const place = loss.step === null ? "" : ` step ${loss.step + 1}`;
+        queryWarning(
+          context,
+          `Query ${loss.query}${place} refreshes differently in Sheetwrite than in Excel (${loss.code})`,
+          mashup_part,
+        );
+      }
       const tables = workbook_tables(snapshot);
       queries = imported.queries.map((query) => {
         const metadata = mashup.members.get(query.name);
