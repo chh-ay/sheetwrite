@@ -14,7 +14,7 @@ fn values(json: &str) -> Option<CellInputs> {
 fn one(json: &str) -> Option<CellInput<'static>> {
     match values(json)? {
         CellInputs::One(value) => Some(value),
-        CellInputs::Block(_) => None,
+        CellInputs::Block(_) | CellInputs::Nothing => None,
     }
 }
 
@@ -47,8 +47,7 @@ fn refuses_what_no_cell_can_hold() {
         "1e999",
         "{}",
         r##"{"text":"a","error":"#N/A"}"##,
-        "[]",
-        "[[]]",
+        "[[],[1]]",
         "[1,2]",
         "[[[1]]]",
         &long_text,
@@ -62,4 +61,14 @@ fn refuses_what_no_cell_can_hold() {
     let first = vec!["1"; 16_384].join(",");
     let rows = vec!["[]"; 100_000].join(",");
     assert!(values(&format!("[[{first}],{rows}]")).is_none());
+}
+
+#[test]
+fn rows_without_cells_are_no_fault() {
+    for empty in ["[]", "[[]]", "[[],[]]"] {
+        assert!(
+            matches!(values(empty), Some(CellInputs::Nothing)),
+            "{empty}"
+        );
+    }
 }

@@ -195,6 +195,15 @@ impl Problem {
         }
     }
 
+    /// Milder than its code, because the rest was done.
+    #[must_use]
+    pub fn as_warning(self) -> Self {
+        Self {
+            severity: ProblemSeverity::Warning,
+            ..self
+        }
+    }
+
     /// In place of the hint that the code gives.
     #[must_use]
     pub fn with_hint(self, hint: impl Into<String>) -> Self {

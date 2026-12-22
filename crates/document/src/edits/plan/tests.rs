@@ -4,7 +4,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_base::{Area, CellPos, Col, Row};
 
-use super::{cells_of, offset_in};
+use super::{cells_of, offset_in, plan_edits};
+use crate::address::A1Reference;
 use crate::cell_block::{BlockCell, BlockSize, CellBlock};
 use crate::change::SheetArea;
 use crate::document::tests::Random;
@@ -15,7 +16,7 @@ use crate::edits::workbook::{
     CalculatedCells, CellStep, EditableWorkbook, EditedSheet, EditedWorkbook, NoRoom,
 };
 use crate::ids::{ObjectId, SheetId};
-use crate::problem::ProblemCode;
+use crate::problem::{ProblemCode, ProblemSeverity};
 use crate::protected_range::ProtectedRange;
 use crate::record::from_json;
 use crate::short_text::ShortText;
@@ -165,16 +166,25 @@ impl EditedWorkbook for Model {
         self.protected.iter().filter(|_| is_here).collect()
     }
 
-    fn fixed_cells(&self, area: &SheetArea, is_clear: bool) -> Option<CalculatedCells> {
-        let hits = |cells: &Area| cells.intersects(area.area);
-        if let Some(pivot) = self.pivot.filter(hits) {
+    fn fixed_cells(
+        &self,
+        sheet_id: &SheetId,
+        areas: &[Area],
+        is_clear: bool,
+    ) -> Option<CalculatedCells> {
+        if sheet_id.as_str() != "s1" {
+            return None;
+        }
+
+        let is_hit = |cells: &Area| areas.iter().any(|area| cells.intersects(*area));
+        if let Some(pivot) = self.pivot.filter(is_hit) {
             let id = ObjectId::new("p1").unwrap();
             return Some(CalculatedCells::Pivot { id, area: pivot });
         }
 
-        let splits = |spill: &Area| hits(spill) && !area.area.contains(spill.first());
-        let spill = self.spill.filter(splits).filter(|_| is_clear)?;
-        Some(CalculatedCells::Spill { area: spill })
+        let has_formula = |spill: &Area| areas.iter().any(|area| area.contains(spill.first()));
+        let spill = self.spill.filter(is_hit).filter(|_| is_clear)?;
+        (!has_formula(&spill)).then_some(CalculatedCells::Spill { area: spill })
     }
 
     fn cells_not_loaded(&self, area: &SheetArea) -> Option<Area> {
@@ -360,6 +370,7 @@ fn refuses_a_wrong_place_size_or_formula() {
         ("A1", "1", ProblemCode::InvalidAddress, "A1"),
         ("Gone!A1", "1", ProblemCode::SheetNotFound, "Gone!A1"),
         ("Data!A9", "1", ProblemCode::OutsideSheet, "Data!A9"),
+        ("Data!G:G", "1", ProblemCode::OutsideSheet, "Data!G:G"),
         (
             "Data!F8",
             "[[1,2]]",
@@ -490,7 +501,12 @@ fn the_number_of_cells_is_checked_before_they_are_made() {
             self.0.protected_ranges(sheet_id)
         }
 
-        fn fixed_cells(&self, _area: &SheetArea, _is_clear: bool) -> Option<CalculatedCells> {
+        fn fixed_cells(
+            &self,
+            _sheet_id: &SheetId,
+            _areas: &[Area],
+            _is_clear: bool,
+        ) -> Option<CalculatedCells> {
             None
         }
 
@@ -526,18 +542,25 @@ fn the_number_of_cells_is_checked_before_they_are_made() {
         check_edits(list, &Huge(Model::default()), &EditOptions::default())
     };
 
-    let write = check(r#"[{"action":"writeCells","target":"Data!A:XFD","values":1}]"#);
-    assert_eq!(
-        problems(&write),
-        [(
-            ProblemCode::TooManyCells,
-            Some(0),
-            "Data!1:1048576".to_owned()
-        )]
-    );
+    let whole_sheet = check(r#"[{"action":"writeCells","target":"Data!A:XFD","values":1}]"#);
+    let too_many = |edit| {
+        let reported = (ProblemCode::TooManyCells, Some(edit));
+        move |result: &EditResult| {
+            let first = &problems(result)[0];
+            assert_eq!((first.0, first.1), reported);
+        }
+    };
+    too_many(0)(&whole_sheet);
 
-    let clear = check(r#"[{"action":"clearCells","target":"Data!A:XFD"}]"#);
-    assert_eq!(clear.status, EditStatus::Changed);
+    // Together they are too many: 1 million and 19.5 million.
+    let two = check(
+        r#"[{"action":"writeCells","target":"Data!A1:A1000000","values":1},
+            {"action":"writeCells","target":"Data!B1:U975000","values":1}]"#,
+    );
+    too_many(1)(&two);
+
+    let cleared = check(r#"[{"action":"clearCells","target":"Data!A:XFD"}]"#);
+    assert_eq!(cleared.status, EditStatus::Changed);
 }
 
 #[test]
@@ -556,7 +579,12 @@ fn a_protected_range_refuses_the_list_or_only_its_cells() {
     assert_eq!(refused, model);
 
     let problem = &result.problems.as_slice()[1];
+    assert_eq!(problem.severity, ProblemSeverity::Error);
     assert_eq!(problem.message, "Data!B4 is in the protected range Totals.");
+    assert_eq!(
+        problem.hint,
+        "Write outside Data!B4, or add \"finance\" to the workbook's permissions."
+    );
     assert_eq!(
         problem.object.as_ref().unwrap().name.as_deref(),
         Some("Totals")
@@ -566,6 +594,8 @@ fn a_protected_range_refuses_the_list_or_only_its_cells() {
     let partly = skipped.apply_json(edit, &skipping());
     assert_eq!(partly.status, EditStatus::Changed);
     assert_eq!(problems(&partly), places);
+    let mut left_out = partly.problems.as_slice().iter();
+    assert!(left_out.all(|problem| problem.severity == ProblemSeverity::Warning));
     assert_eq!(skipped.cells.len(), 9);
 
     let mut allowed = model;
@@ -582,6 +612,10 @@ fn a_range_without_a_permission_is_closed_to_everyone() {
 
     let result = model.apply_json(edit, &with_permission("finance"));
     assert_eq!(result.status, EditStatus::Refused);
+    assert_eq!(
+        result.problems.as_slice()[0].hint,
+        "Write outside Data!A1. The range has no permission, so nobody can change it."
+    );
 }
 
 #[test]
@@ -628,127 +662,285 @@ fn writing_over_a_cell_that_is_not_loaded_always_counts() {
     assert!(model.not_loaded.is_empty());
 }
 
+#[test]
+fn a_whole_column_or_row_ends_with_the_sheet() {
+    let mut model = Model::default();
+    let edits = format!(
+        "[{},{},{}]",
+        write("Data!B:B", "1"),
+        write("Data!3:3", "2"),
+        clear("Data!A7:C20")
+    );
+
+    let result = model.apply_json(&edits, &EditOptions::default());
+    assert_eq!(written(&result), ["Data!B1:B8", "Data!A3:F3", "Data!A7:C8"]);
+    assert_eq!(model.cells.len(), 6 + 6 - 1);
+}
+
+#[test]
+fn no_values_change_nothing() {
+    let model = Model::default().with("s1", (0, 0), "Number(1.0)");
+    let mut edited = model.clone();
+
+    let result = edited.apply_json(
+        &format!("[{}]", write("Data!A1", "[]")),
+        &EditOptions::default(),
+    );
+    assert_eq!(result.status, EditStatus::Unchanged);
+    assert_eq!(
+        problems(&result),
+        [(ProblemCode::NoChange, Some(0), "Data!A1".to_owned())]
+    );
+    assert_eq!(edited, model);
+}
+
+/// A short edit must not take a gigabyte.
+#[test]
+fn one_value_is_stored_once_for_all_its_cells() {
+    let text_count = |values: &str| {
+        let edits = format!("[{}]", write("Data!A1:F8", values));
+        let options = EditOptions::default();
+        let plan = plan_edits(
+            edits_from_json(&edits).unwrap(),
+            &Model::default(),
+            &options,
+        );
+        let CellStep::Write { block, .. } = &plan.steps[0] else {
+            panic!("a write");
+        };
+
+        let cells = block.content().unwrap().columns().flatten();
+        let texts: BTreeSet<_> = cells
+            .map(|cell| match cell {
+                BlockCell::Text(text) => text.as_ptr(),
+                BlockCell::Formula(formula) => formula.text().as_ptr(),
+                BlockCell::Blank
+                | BlockCell::Number(_)
+                | BlockCell::Bool(_)
+                | BlockCell::Error(_)
+                | BlockCell::NotLoaded => panic!("{cell:?}"),
+            })
+            .collect();
+        texts.len()
+    };
+
+    assert_eq!(text_count("\"a long text\""), 1);
+    assert_eq!(text_count("\"=1+1\""), 1);
+    assert_eq!(text_count("\"=@\""), 48);
+}
+
+#[test]
+fn a_spill_can_be_cleared_through_several_areas() {
+    let mut model = Model {
+        spill: Some(area((0, 0), (4, 0))),
+        ..Model::default().with("s1", (0, 0), "=@")
+    };
+
+    let edits = format!("[{}]", clear("Data!A2:A5,Data!A1"));
+    let result = model.apply_json(&edits, &EditOptions::default());
+    assert_eq!(result.status, EditStatus::Changed);
+}
+
 /// What a list of edits does, worked out one cell at a time.
+#[derive(Default)]
 struct Expected {
     cells: Cells,
-    refused: BTreeSet<Place>,
+    /// Cells of protected ranges that an edit names.
+    skipped: BTreeSet<Place>,
+    /// An edit would change a pivot table, or has a formula that can't be read.
+    has_fault: bool,
     /// Some allowed cell of some edit differed from what it held then.
     has_change: bool,
+    /// Edits on cells that no other edit names, which hold all of it already.
+    without_change: BTreeSet<u32>,
+    /// Edits that aren't in the list above for certain.
+    with_change: BTreeSet<u32>,
 }
 
 struct RandomEdit {
     json: String,
+    sheet_id: &'static str,
+    /// As written; it can go past the end of the sheet.
     area: Area,
     is_clear: bool,
     /// Row by row; one entry when every cell gets the same.
-    values: Vec<u32>,
+    values: Vec<&'static str>,
+}
+
+/// A blank cell, two numbers, a formula with references, and sometimes one that
+/// can't be read.
+fn random_value(random: &mut Random) -> &'static str {
+    match random.below(60) {
+        0..=14 => "null",
+        15..=34 => "1",
+        35..=49 => "2",
+        50..=58 => "\"=@\"",
+        _ => "\"=(\"",
+    }
 }
 
 impl RandomEdit {
     fn new(random: &mut Random) -> Self {
+        let (sheet_id, name) = if random.below(5) == 0 {
+            ("s2", "Other")
+        } else {
+            ("s1", "Data")
+        };
         let first = (random.below(ROW_COUNT), random.below(COLUMN_COUNT));
-        let last = (
-            (first.0 + random.below(4)).min(ROW_COUNT - 1),
-            (first.1 + random.below(4)).min(COLUMN_COUNT - 1),
-        );
-        let area = Area::new(position(first.0, first.1), position(last.0, last.1));
-        let target = crate::address::A1Reference::new(Some("Data"), area);
+        let size = (random.below(4), random.below(4));
+        let is_whole_column = random.below(8) == 0;
+        let is_clear = random.below(4) == 0;
+        let is_one_value = is_whole_column || random.below(3) == 0;
 
-        if random.below(4) == 0 {
+        let last_column = (first.1 + size.1).min(COLUMN_COUNT - 1);
+        let last_row = (first.0 + size.0).min(ROW_COUNT - 1);
+        let area = match (is_whole_column, is_clear) {
+            (true, _) => area((0, first.1), (1_048_575, last_column)),
+            (false, true) => area(first, (first.0 + size.0, first.1 + size.1)),
+            (false, false) => area(first, (last_row, last_column)),
+        };
+        let target = A1Reference::new(Some(name), area);
+
+        if is_clear {
             return Self {
-                json: format!(r#"{{"action":"clearCells","target":"{target}"}}"#),
+                json: clear(&target.to_string()),
+                sheet_id,
                 area,
-                is_clear: true,
+                is_clear,
                 values: Vec::new(),
             };
         }
 
-        let columns = last.1 - first.1 + 1;
-        let is_one_value = random.below(3) == 0;
+        let column_count = last_column - first.1 + 1;
         let count = if is_one_value {
             1
         } else {
-            (last.0 - first.0 + 1) * columns
+            (last_row - first.0 + 1) * column_count
         };
-        // 0 stands for a blank cell.
-        let values: Vec<u32> = (0..count).map(|_| random.below(3)).collect();
-
-        let written: Vec<String> = values
-            .iter()
-            .map(|value| match value {
-                0 => "null".to_owned(),
-                other => other.to_string(),
-            })
-            .collect();
+        let values: Vec<_> = (0..count).map(|_| random_value(random)).collect();
         let values_json = if is_one_value {
-            written.concat()
+            values.concat()
         } else {
-            let rows: Vec<String> = written
-                .chunks(usize_from_u32(columns))
-                .map(|row| format!("[{}]", row.join(",")))
-                .collect();
+            let chunks = values.chunks(usize_from_u32(column_count));
+            let rows: Vec<_> = chunks.map(|row| format!("[{}]", row.join(","))).collect();
             format!("[{}]", rows.join(","))
         };
 
         Self {
-            json: format!(
-                r#"{{"action":"writeCells","target":"{target}","values":{values_json}}}"#
-            ),
+            json: write(&target.to_string(), &values_json),
+            sheet_id,
             area,
-            is_clear: false,
+            is_clear,
             values,
         }
     }
 
-    fn content_at(&self, at: CellPos) -> Option<String> {
-        let columns = self.area.last().col.index() - self.area.first().col.index() + 1;
-        let row = at.row.index() - self.area.first().row.index();
-        let column = at.col.index() - self.area.first().col.index();
+    fn cells(&self) -> impl Iterator<Item = CellPos> + '_ {
+        let sheet = area((0, 0), (ROW_COUNT - 1, COLUMN_COUNT - 1));
+        cells_of(sheet).filter(|&at| self.area.contains(at))
+    }
+
+    /// `Err` for a formula that can't be read.
+    fn content_at(&self, at: CellPos) -> Result<Option<String>, ()> {
+        let first = self.area.first();
+        let column_count = self.area.last().col.index() - first.col.index() + 1;
+        let row = at.row.index() - first.row.index();
+        let column = at.col.index() - first.col.index();
 
         let value = match self.values.as_slice() {
-            _ if self.is_clear => 0,
-            [one] => *one,
-            all => all[usize_from_u32(row * columns + column)],
+            _ if self.is_clear => "null",
+            [one] => one,
+            all => all[usize_from_u32(row * column_count + column)],
         };
-        (value != 0).then(|| format!("Number({value}.0)"))
+        let is_moved = self.values.len() == 1 && (row, column) != (0, 0);
+        match value {
+            "null" => Ok(None),
+            "\"=@\"" if is_moved => Ok(Some(format!("=@+{row},{column}"))),
+            "\"=@\"" => Ok(Some("=@".to_owned())),
+            "\"=(\"" => Err(()),
+            number => Ok(Some(format!("Number({number}.0)"))),
+        }
     }
 }
 
 fn expected(model: &Model, edits: &[RandomEdit]) -> Expected {
-    let sheet_id = SheetId::new("s1").unwrap();
     let mut expected = Expected {
         cells: model.cells.clone(),
-        refused: BTreeSet::new(),
-        has_change: false,
+        ..Expected::default()
     };
+    let mut named = BTreeSet::new();
 
-    let sheet = Area::new(position(0, 0), position(ROW_COUNT - 1, COLUMN_COUNT - 1));
-    for edit in edits {
-        for at in cells_of(sheet).filter(|&at| edit.area.contains(at)) {
+    for (index, edit) in (0..).zip(edits) {
+        let sheet_id = SheetId::new(edit.sheet_id).unwrap();
+        let mut holds_all = true;
+        let mut is_first_on_cells = true;
+
+        for at in edit.cells() {
             let place = place(&sheet_id, at);
-            if model.is_closed(at) {
-                expected.refused.insert(place);
+            is_first_on_cells &= named.insert(place.clone());
+
+            if edit.sheet_id == "s1" && model.is_closed(at) {
+                expected.skipped.insert(place);
+                holds_all = false;
                 continue;
             }
 
-            let content = edit.content_at(at);
-            expected.has_change |= expected.cells.get(&place) != content.as_ref();
+            let is_in_pivot = model.pivot.is_some_and(|pivot| pivot.contains(at));
+            let Ok(content) = edit.content_at(at) else {
+                expected.has_fault = true;
+                continue;
+            };
+            expected.has_fault |= edit.sheet_id == "s1" && is_in_pivot;
+
+            let is_there = expected.cells.get(&place) == content.as_ref();
+            holds_all &= is_there;
+            expected.has_change |= !is_there;
             match content {
                 Some(held) => expected.cells.insert(place, held),
                 None => expected.cells.remove(&place),
             };
         }
+
+        match (holds_all, is_first_on_cells) {
+            (false, _) => expected.with_change.insert(index),
+            (true, true) => expected.without_change.insert(index),
+            (true, false) => false,
+        };
     }
 
     expected
 }
 
-/// The cells that the result names as protected.
-fn refused_places(result: &EditResult) -> BTreeSet<Place> {
-    let sheet_id = SheetId::new("s1").unwrap();
-    let refused = result.problems.as_slice().iter();
+fn random_model(random: &mut Random) -> Model {
+    let mut model = Model::default();
+    for _ in 0..random.below(40) {
+        let sheet = if random.below(4) == 0 { "s2" } else { "s1" };
+        let at = (random.below(ROW_COUNT), random.below(COLUMN_COUNT));
+        let content = ["Number(1.0)", "Number(1.0)", "Number(2.0)", "=@"];
+        let place = usize_from_u32(random.below(4));
+        model = model.with(sheet, at, content[place]);
+    }
 
-    refused
+    if random.below(3) > 0 {
+        let other = r#"{"id":"r2","areas":["C1:C3","E5:F8"]}"#;
+        model = model.protect(TOTALS).protect(other);
+    }
+    // One inside a protected range, and one partly outside.
+    model.pivot = match random.below(8) {
+        0 => Some(area((4, 4), (5, 5))),
+        1 => Some(area((1, 1), (1, 3))),
+        _ => None,
+    };
+
+    model
+}
+
+/// The cells that the result names as protected.
+fn skipped_places(result: &EditResult) -> BTreeSet<Place> {
+    let sheet_id = SheetId::new("s1").unwrap();
+    let skipped = result.problems.as_slice().iter();
+
+    skipped
         .filter(|problem| problem.code == ProblemCode::Protected)
         .flat_map(|problem| problem.location.as_ref().unwrap().areas())
         .flat_map(|area| cells_of(*area))
@@ -756,20 +948,50 @@ fn refused_places(result: &EditResult) -> BTreeSet<Place> {
         .collect()
 }
 
-fn random_model(random: &mut Random) -> Model {
-    let mut model = Model::default();
-    for _ in 0..random.below(12) {
-        let at = (random.below(ROW_COUNT), random.below(COLUMN_COUNT));
-        let value = format!("Number({}.0)", 1 + random.below(2));
-        model = model.with("s1", at, &value);
-    }
-    if random.below(3) > 0 {
-        model = model
-            .protect(TOTALS)
-            .protect(r#"{"id":"r2","areas":["C1:C3","E5:F8"]}"#);
+fn assert_as_expected(
+    model: &Model,
+    json: &str,
+    expected: &Expected,
+    options: &EditOptions,
+) -> EditStatus {
+    let mut edited = model.clone();
+    let checked = check_edits(edits_from_json(json).unwrap(), &edited, options);
+    let result = edited.apply_json(json, options);
+
+    // A refused list leaves the undo list and the revision alone too.
+    let is_skipping = options.on_refused_cell == OnRefusedCell::Skip;
+    let is_refused = expected.has_fault || !is_skipping && !expected.skipped.is_empty();
+    let status = match (is_refused, expected.has_change) {
+        (true, _) => EditStatus::Refused,
+        (false, true) => EditStatus::Changed,
+        (false, false) => EditStatus::Unchanged,
+    };
+    assert_eq!(result.status, status, "{json}");
+    if status == EditStatus::Changed {
+        assert_eq!(edited.cells, expected.cells, "{json}");
+        assert_eq!((edited.undo.len(), edited.revision), (1, 8), "{json}");
+    } else {
+        assert_eq!(&edited, model, "{json}");
     }
 
-    model
+    if !is_refused {
+        assert_eq!(skipped_places(&result), expected.skipped, "{json}");
+
+        let reported = result.problems.as_slice().iter();
+        let unchanged: BTreeSet<u32> = reported
+            .filter(|problem| problem.code == ProblemCode::NoChange)
+            .filter_map(|problem| problem.edit_index)
+            .collect();
+        assert!(unchanged.is_superset(&expected.without_change), "{json}");
+        assert!(unchanged.is_disjoint(&expected.with_change), "{json}");
+    }
+
+    // The check gave the same answer beforehand.
+    assert_eq!(checked.status, result.status, "{json}");
+    assert_eq!(checked.problems, result.problems, "{json}");
+    assert_eq!(checked.effects, result.effects, "{json}");
+
+    status
 }
 
 #[test]
@@ -777,7 +999,7 @@ fn random_lists_do_what_their_cells_do_one_by_one() {
     let mut random = Random(20_261_222);
     let mut seen = Vec::new();
 
-    for _ in 0..4_000 {
+    for _ in 0..10_000 {
         let model = random_model(&mut random);
         let edits: Vec<RandomEdit> = (0..=random.below(4))
             .map(|_| RandomEdit::new(&mut random))
@@ -787,34 +1009,7 @@ fn random_lists_do_what_their_cells_do_one_by_one() {
         let expected = expected(&model, &edits);
 
         for options in [EditOptions::default(), skipping()] {
-            let is_skipping = options.on_refused_cell == OnRefusedCell::Skip;
-            let mut edited = model.clone();
-            let checked = check_edits(edits_from_json(&json).unwrap(), &edited, &options);
-            let result = edited.apply_json(&json, &options);
-
-            let named = refused_places(&result);
-            assert_eq!(named, expected.refused, "{json}");
-
-            // A refused list leaves the undo list and the revision alone too.
-            let is_refused = !is_skipping && !expected.refused.is_empty();
-            let status = match (is_refused, expected.has_change) {
-                (true, _) => EditStatus::Refused,
-                (false, true) => EditStatus::Changed,
-                (false, false) => EditStatus::Unchanged,
-            };
-            assert_eq!(result.status, status, "{json}");
-            if status == EditStatus::Changed {
-                assert_eq!(edited.cells, expected.cells, "{json}");
-                assert_eq!((edited.undo.len(), edited.revision), (1, 8), "{json}");
-            } else {
-                assert_eq!(edited, model, "{json}");
-            }
-
-            // The check gave the same answer beforehand.
-            assert_eq!(checked.status, result.status, "{json}");
-            assert_eq!(checked.problems, result.problems, "{json}");
-            assert_eq!(checked.effects, result.effects, "{json}");
-            seen.push(result.status);
+            seen.push(assert_as_expected(&model, &json, &expected, &options));
         }
     }
 

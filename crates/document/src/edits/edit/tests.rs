@@ -12,62 +12,104 @@ fn problem(edit: &str) -> Problem {
     problem.clone()
 }
 
+fn write(values: &str) -> String {
+    format!(r#"{{"action":"writeCells","target":"Data!A1","values":{values}}}"#)
+}
+
+/// An edit, and the code and the message of its problem.
+type Case<'m> = (String, ProblemCode, &'m str);
+
+fn assert_messages(cases: &[Case<'_>]) {
+    for (edit, code, message) in cases {
+        let problem = problem(edit);
+        assert_eq!((problem.code, problem.message.as_str()), (*code, *message));
+    }
+}
+
+/// The call can be corrected from the message alone.
 #[test]
-fn names_the_edit_and_the_field_that_is_wrong() {
+fn says_which_edit_is_wrong_and_why() {
     let cases = [
         (
-            r#"{"action":"writeCell","target":"Data!A1"}"#,
+            r#"{"action":"writeCell","target":"Data!A1"}"#.to_owned(),
             ProblemCode::UnknownEdit,
-            "The edit has no action that exists.",
+            r#"edits[1].action is "writeCell", which doesn't exist."#,
         ),
         (
-            r#"{"target":"Data!A1"}"#,
+            r#"{"target":"Data!A1"}"#.to_owned(),
             ProblemCode::UnknownEdit,
-            "The edit has no action that exists.",
+            "edits[1] has no action.",
         ),
         (
-            "7",
+            "7".to_owned(),
             ProblemCode::UnknownEdit,
-            "The edit has no action that exists.",
+            "edits[1] is a number, not an edit.",
         ),
         (
-            r#"{"action":"writeCells","target":"Data!A1"}"#,
+            r#"{"action":"writeCells","target":"Data!A1"}"#.to_owned(),
             ProblemCode::InvalidEdit,
-            "The field values is missing.",
+            "edits[1].values is missing.",
         ),
         (
-            r#"{"action":"clearCells","target":"Data!A1","sheet":"Data"}"#,
+            r#"{"action":"clearCells","target":"Data!A1","sheet":"Data"}"#.to_owned(),
             ProblemCode::UnknownField,
-            "The edit has no field sheet.",
+            "edits[1].sheet doesn't exist.",
         ),
         (
-            r#"{"action":"clearCells","target":"Data!B"}"#,
+            r#"{"action":"clearCells","target":"Data!B"}"#.to_owned(),
             ProblemCode::InvalidAddress,
-            "target: B is a whole column or row.",
-        ),
-        (
-            r#"{"action":"writeCells","target":"Data!A1","values":[[1,2],[3]]}"#,
-            ProblemCode::InvalidEdit,
-            "The field values[1] holds a value it can't have.",
-        ),
-        (
-            r##"{"action":"writeCells","target":"Data!A1","values":[[1],[{"error":"#OOPS!"}]]}"##,
-            ProblemCode::InvalidEdit,
-            "The field values[1][0] holds a value it can't have.",
+            "edits[1].target: B is a whole column or row.",
         ),
     ];
 
-    for (edit, code, message) in cases {
-        let problem = problem(edit);
-        assert_eq!(
-            (problem.code, problem.message.as_str()),
-            (code, message),
-            "{edit}"
-        );
-    }
+    assert_messages(&cases);
 
-    let hint = problem(r#"{"action":"clearCells","target":"Data!B"}"#).hint;
-    assert_eq!(hint, "Write B:B for all of it.");
+    let hint_for = |edit: &str| problem(edit).hint;
+    assert_eq!(
+        hint_for(r#"{"action":"clearCells","target":"Data!B"}"#),
+        "Write B:B for all of it."
+    );
+}
+
+#[test]
+fn says_which_value_is_wrong_and_what_can_be_there() {
+    assert_messages(&[
+        (
+            write("[1,2,3]"),
+            ProblemCode::InvalidEdit,
+            "edits[1].values[0] is a number, and values takes rows: [[1, 2, 3]] is one row, \
+             and [[1], [2], [3]] is one column.",
+        ),
+        (
+            write("[[1,2],[3]]"),
+            ProblemCode::InvalidEdit,
+            "edits[1].values[1] has the length 1, and values[0] has 2.",
+        ),
+        (
+            write(r#"[[1,2],[3,{"value":4}]]"#),
+            ProblemCode::UnknownField,
+            "edits[1].values[1][1].value doesn't exist.",
+        ),
+        (
+            write("[[1],[[2]]]"),
+            ProblemCode::InvalidEdit,
+            "edits[1].values[1][0] is a list, and a cell takes a number, a text, true, false, \
+             null, {\"text\": \"=x\"} or {\"error\": \"#N/A\"}.",
+        ),
+        (
+            write(r##"[[1],[{"error":"#OOPS!"}]]"##),
+            ProblemCode::InvalidEdit,
+            "edits[1].values[1][0] names no error, and Excel's look like #N/A.",
+        ),
+        (
+            write(&format!("\"{}\"", "x".repeat(40_000))),
+            ProblemCode::InvalidEdit,
+            "edits[1].values has 40000 characters, and a cell can have 32767.",
+        ),
+    ]);
+
+    let unknown_field = problem(&write(r#"[[{"value":4}]]"#));
+    assert_eq!(unknown_field.hint, "The fields there are text, error.");
 }
 
 #[test]
