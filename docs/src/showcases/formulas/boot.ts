@@ -184,6 +184,7 @@ export async function startFormulasWorkbook(
     const recorded: DocumentOp[] = [];
     const stop_recording = grid.on("change", ({ changes }) => {
       for (const change of changes) {
+        if (change.oldValue === null) continue;
         recorded.push({ op: "set", addr: change.addr, value: change.oldValue });
       }
     });

@@ -92,6 +92,18 @@ function positive_limit(
       { context: { format: "xlsx", resource: name } },
     );
   }
+  const is_sheet_size = name === "maxRowsPerSheet" || name === "maxColumnsPerSheet";
+  if (is_sheet_size && value > DEFAULT_XLSX_RESOURCE_LIMITS[name]) {
+    throw new SheetwriteError(
+      "xlsx-invalid-options",
+      XLSX_OPERATION[operation],
+      errorMessage(
+        "xlsx-resource-limit-past-excel-sheet",
+        `Sheetwrite: XLSX ${name} can be at most ${DEFAULT_XLSX_RESOURCE_LIMITS[name]}, as many as Excel's sheet has`,
+      ),
+      { context: { format: "xlsx", resource: name } },
+    );
+  }
   return value;
 }
 

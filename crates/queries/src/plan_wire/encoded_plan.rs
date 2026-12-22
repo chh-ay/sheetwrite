@@ -1,13 +1,15 @@
 //! Writes the lane layout that `plan_wire` reads, so imported queries cross back to the host.
 
-use crate::buffers::saturating_u32;
-use crate::plan::{AggregateOp, CompareOp, ErrorPolicy, JoinKind, Literal, Predicate, Step};
-use crate::plan_wire::{
+use std::collections::BTreeMap;
+
+use super::{
     LITERAL_FALSE, LITERAL_NULL, LITERAL_NUMBER, LITERAL_TEXT, LITERAL_TRUE, NO_COLUMN,
-    PREDICATE_AND, PREDICATE_COMPARE, PREDICATE_CONTAINS, PREDICATE_IS_NULL, PREDICATE_NOT,
-    PREDICATE_OR, STEP_CHANGE_TYPE, STEP_FILTER, STEP_GROUP, STEP_JOIN, STEP_RENAME, STEP_SELECT,
-    STEP_UNPIVOT,
+    PREDICATE_AND, PREDICATE_COMPARE, PREDICATE_CONTAINS, PREDICATE_IS_NULL, PREDICATE_IS_TRUE,
+    PREDICATE_NOT, PREDICATE_OR, STEP_CHANGE_TYPE, STEP_FILTER, STEP_GROUP, STEP_JOIN, STEP_RENAME,
+    STEP_SELECT, STEP_UNPIVOT,
 };
+use crate::buffers::saturating_u32;
+use crate::plan::{Literal, Predicate, Step};
 use crate::wire::encode_type;
 
 /// Code, literal and string lanes; equal strings share one table entry.
@@ -17,50 +19,7 @@ pub(crate) struct PlanWriter {
     pub numbers: Vec<f64>,
     pub text: Vec<u8>,
     pub offsets: Vec<u32>,
-    strings: Vec<String>,
-}
-
-// Operator codes are one-based positions in the decoder's tables (`plan_wire.rs`).
-const fn compare_code(op: CompareOp) -> u32 {
-    match op {
-        CompareOp::Eq => 1,
-        CompareOp::Neq => 2,
-        CompareOp::Lt => 3,
-        CompareOp::Lte => 4,
-        CompareOp::Gt => 5,
-        CompareOp::Gte => 6,
-    }
-}
-
-const fn policy_code(policy: ErrorPolicy) -> u32 {
-    match policy {
-        ErrorPolicy::Error => 1,
-        ErrorPolicy::Null => 2,
-    }
-}
-
-const fn join_code(kind: JoinKind) -> u32 {
-    match kind {
-        JoinKind::Inner => 1,
-        JoinKind::Left => 2,
-        JoinKind::Right => 3,
-        JoinKind::Full => 4,
-        JoinKind::LeftSemi => 5,
-        JoinKind::RightSemi => 6,
-        JoinKind::LeftAnti => 7,
-        JoinKind::RightAnti => 8,
-    }
-}
-
-const fn aggregate_code(op: AggregateOp) -> u32 {
-    match op {
-        AggregateOp::CountRows => 1,
-        AggregateOp::Count => 2,
-        AggregateOp::Sum => 3,
-        AggregateOp::Average => 4,
-        AggregateOp::Min => 5,
-        AggregateOp::Max => 6,
-    }
+    string_indexes: BTreeMap<String, u32>,
 }
 
 impl PlanWriter {
@@ -74,20 +33,20 @@ impl PlanWriter {
     }
 
     pub(crate) fn string(&mut self, value: &str) {
-        let index = if let Some(index) = self.strings.iter().position(|entry| entry == value) {
-            index
-        } else {
-            if self.offsets.is_empty() {
-                self.offsets.push(0);
-            }
+        if let Some(index) = self.string_indexes.get(value) {
+            self.codes.push(*index);
+            return;
+        }
 
-            self.text.extend_from_slice(value.as_bytes());
-            self.offsets.push(saturating_u32(self.text.len()));
-            self.strings.push(value.to_owned());
-            self.strings.len() - 1
-        };
+        if self.offsets.is_empty() {
+            self.offsets.push(0);
+        }
+        self.text.extend_from_slice(value.as_bytes());
+        self.offsets.push(saturating_u32(self.text.len()));
 
-        self.code_usize(index);
+        let index = saturating_u32(self.string_indexes.len());
+        self.string_indexes.insert(value.to_owned(), index);
+        self.codes.push(index);
     }
 
     pub(crate) fn optional_string(&mut self, value: Option<&str>) {
@@ -134,11 +93,15 @@ impl PlanWriter {
             Predicate::Compare { column, op, value } => {
                 self.code(PREDICATE_COMPARE);
                 self.string(column);
-                self.code(compare_code(*op));
+                self.code(op.code());
                 self.literal(value);
             }
             Predicate::IsNull { column } => {
                 self.code(PREDICATE_IS_NULL);
+                self.string(column);
+            }
+            Predicate::IsTrue { column } => {
+                self.code(PREDICATE_IS_TRUE);
                 self.string(column);
             }
             Predicate::Contains { column, text } => {
@@ -187,12 +150,12 @@ impl PlanWriter {
                 self.code(STEP_CHANGE_TYPE);
                 self.string(column);
                 self.code(u32::from(encode_type(*column_type)));
-                self.code(policy_code(*on_error));
+                self.code(on_error.code());
             }
             Step::Join { input, keys, join } => {
                 self.code(STEP_JOIN);
                 self.string(input);
-                self.code(join_code(*join));
+                self.code(join.code());
                 self.pairs(keys);
             }
             Step::Group { keys, aggregates } => {
@@ -202,7 +165,7 @@ impl PlanWriter {
                 for aggregate in aggregates {
                     self.string(&aggregate.id);
                     self.string(&aggregate.name);
-                    self.code(aggregate_code(aggregate.op));
+                    self.code(aggregate.op.code());
                     self.optional_string(aggregate.column.as_deref());
                 }
             }
