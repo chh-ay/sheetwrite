@@ -50,8 +50,8 @@ type RestoreOperation = Extract<DocumentOp, { op: "restoreBlock" }>;
 type RestoreBlockReader = (operation: RestoreOperation) => PackedCellBlock;
 
 type AxisChange =
-  | { kind: "insert"; axis: Axis; sheet: string; at: number; count: number }
-  | { kind: "delete"; axis: Axis; sheet: string; at: number; count: number }
+  | { kind: "insert"; axis: Axis; sheet: string; at: number; count: number; atEnd?: true }
+  | { kind: "delete"; axis: Axis; sheet: string; at: number; count: number; atEnd?: true }
   /** Rows, columns or a block of cells that move on, or between, `sheets`. */
   | { kind: "move"; sheets: readonly string[] };
 
@@ -140,7 +140,8 @@ export function rebaseDocumentOperations(
           );
         }
 
-        if (operation_contains_formula(local, restore_block)) {
+        const moves_references = axis_change.kind === "move" || !axis_change.atEnd;
+        if (moves_references && operation_contains_formula(local, restore_block)) {
           return conflict(
             "formula-structural",
             local_index,
@@ -230,6 +231,7 @@ function structural_change(operation: DocumentOp): AxisChange | null {
         sheet: operation.sheet,
         at: operation.at,
         count: operation.count,
+        ...(operation.atEnd ? { atEnd: true } : {}),
       };
 
     case "removeRows":
@@ -239,6 +241,7 @@ function structural_change(operation: DocumentOp): AxisChange | null {
         sheet: operation.sheet,
         at: operation.at,
         count: operation.count,
+        ...(operation.atEnd ? { atEnd: true } : {}),
       };
 
     case "moveRows":
@@ -251,6 +254,7 @@ function structural_change(operation: DocumentOp): AxisChange | null {
         sheet: operation.sheet,
         at: operation.at,
         count: operation.columns.length,
+        ...(operation.atEnd ? { atEnd: true } : {}),
       };
 
     case "removeColumns":
@@ -260,6 +264,7 @@ function structural_change(operation: DocumentOp): AxisChange | null {
         sheet: operation.sheet,
         at: operation.at,
         count: operation.count,
+        ...(operation.atEnd ? { atEnd: true } : {}),
       };
 
     case "moveColumns":
@@ -577,7 +582,7 @@ function transform_direct_target(
       }
 
       if (mapped) rule.range = mapped;
-      if (original_sheet === change.sheet) {
+      if (original_sheet === change.sheet && !change.atEnd) {
         const formula_edit = {
           kind: "shift",
           at: change.at,

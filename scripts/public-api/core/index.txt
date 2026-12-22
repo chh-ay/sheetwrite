@@ -1480,13 +1480,15 @@ type DocumentOp
     op: "addRows";
     sheet: SheetId;
     at: number;
-    count: number
+    count: number;
+    atEnd?: true
   }
     | {
     op: "removeRows";
     sheet: SheetId;
     at: number;
-    count: number
+    count: number;
+    atEnd?: true
   }
     | {
     op: "moveRows";
@@ -1499,13 +1501,15 @@ type DocumentOp
     op: "addColumns";
     sheet: SheetId;
     at: number;
-    columns: Column[]
+    columns: Column[];
+    atEnd?: true
   }
     | {
     op: "removeColumns";
     sheet: SheetId;
     at: number;
-    count: number
+    count: number;
+    atEnd?: true
   }
     | {
     op: "moveColumns";

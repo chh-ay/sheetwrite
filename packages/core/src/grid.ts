@@ -1434,7 +1434,7 @@ export class GridImpl implements Grid {
     registerPivotFitHost(this, {
       joinToken: () => this.document.historyJoin,
       fitColumns: (range, join, widths) => this.fit_columns_to(range, join, widths),
-      commitJoined: (patches, join) => this.document.commit(patches, "api", undefined, [], join),
+      commitJoined: (patches, join) => this.document.commit(patches, "api", undefined, join),
       revertLast: (join) => {
         if (!this.read_only) this.document.revert(join);
         this.queue_command_state_change();
@@ -3720,7 +3720,7 @@ export class GridImpl implements Grid {
     }
     if (patches.length === 0) return;
     this.with_store_resource_operation("auto-fit", () =>
-      this.document.commit(patches, "structure", undefined, [], join),
+      this.document.commit(patches, "structure", undefined, join),
     );
   }
 
@@ -5263,9 +5263,18 @@ export class GridImpl implements Grid {
 
   insertRows(at: number, count = 1): void {
     if (count <= 0) return;
+    const insert_at = Math.max(0, at);
     this.report_rejected_insert(
       this.document.commit(
-        [{ op: "addRows", sheet: this.active_sheet, at: Math.max(0, at), count }],
+        [
+          {
+            op: "addRows",
+            sheet: this.active_sheet,
+            at: insert_at,
+            count,
+            ...(insert_at === this.sheet().rowCount ? { atEnd: true } : {}),
+          },
+        ],
         "structure",
       ),
     );
@@ -5308,6 +5317,7 @@ export class GridImpl implements Grid {
             sheet: this.active_sheet,
             at: insert_at,
             columns: this.make_blank_columns(insert_at, count),
+            ...(insert_at === this.sheet().columns.length ? { atEnd: true } : {}),
           },
         ],
         "structure",
@@ -5903,7 +5913,13 @@ export class GridImpl implements Grid {
       const extent = engine.pivotExtent(sheet_id);
       const rows = Math.min(extent.rows, EXCEL_ROWS) - stored.rowCount;
       if (rows > 0)
-        growth.push({ op: "addRows", sheet: sheet_id, at: stored.rowCount, count: rows });
+        growth.push({
+          op: "addRows",
+          sheet: sheet_id,
+          at: stored.rowCount,
+          count: rows,
+          atEnd: true,
+        });
       const cols = Math.min(extent.cols, EXCEL_COLUMNS) - stored.columns.length;
       if (cols > 0) growth.push(trailing_columns(stored, cols));
     }
@@ -6765,7 +6781,15 @@ export class GridImpl implements Grid {
     if (row < count) return true;
     if (this.presentation === "data-grid" || row >= EXCEL_ROWS) return false;
     const outcome = this.document.commit(
-      [{ op: "addRows", sheet: this.active_sheet, at: count, count: row + 1 - count }],
+      [
+        {
+          op: "addRows",
+          sheet: this.active_sheet,
+          at: count,
+          count: row + 1 - count,
+          atEnd: true,
+        },
+      ],
       "structure",
     );
     this.report_rejected_insert(outcome);
@@ -7350,5 +7374,5 @@ function trailing_columns(
     used.add(key);
     columns.push({ key, header: colToA1(col), width: DEFAULT_COL_WIDTH, type: "general" });
   }
-  return { op: "addColumns", sheet: sheet.id, at: sheet.columns.length, columns };
+  return { op: "addColumns", sheet: sheet.id, at: sheet.columns.length, columns, atEnd: true };
 }

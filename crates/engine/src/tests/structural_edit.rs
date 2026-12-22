@@ -1,6 +1,7 @@
 //! Row and column inserts that the store cannot hold, and growth past the
 //! dense limit into local pages.
 
+use crate::calc::{SHEET_COLS, SHEET_ROWS};
 use crate::cells::{PagedShape, MAX_DENSE_CELLS, MAX_LOCAL_PAGED_CELLS};
 use crate::store::CellStore;
 
@@ -146,13 +147,17 @@ fn host_storage_limits_above_the_engine_ceilings_are_capped() {
     let mut store = CellStore::new();
     store.set_storage_limits(usize::MAX, usize::MAX);
 
-    let local = store.add_sheet(1, MAX_DENSE_CELLS + 1);
+    let columns = 20;
+    let local = store.add_sheet(columns, MAX_DENSE_CELLS.div_euclid(columns) + 1);
     assert!(
         store.is_local_paged(local),
         "past the engine's dense ceiling"
     );
     assert!(store
-        .try_add_sheet(1, MAX_LOCAL_PAGED_CELLS - MAX_DENSE_CELLS)
+        .try_add_sheet(
+            columns,
+            (MAX_LOCAL_PAGED_CELLS - MAX_DENSE_CELLS).div_euclid(columns)
+        )
         .is_err());
 }
 
@@ -170,4 +175,112 @@ fn a_paged_sheet_rejects_a_chunk_size_it_cannot_round() {
         })
         .is_err());
     assert!(store.sheets.is_empty());
+}
+
+#[test]
+fn a_resize_at_the_end_keeps_every_reference() {
+    let (mut store, sheet, reader) = sheet_with_reference();
+    let formulas = ["=COUNTBLANK(A1:A100)", "=A50", "=SUM(A1:F1)", "=SUM(A:A)"];
+    for (row, formula) in formulas.iter().enumerate() {
+        store.set_formula(
+            reader,
+            row,
+            1,
+            &formula.replace('A', "Grid!A").replace(":Grid!A", ":A"),
+            0,
+        );
+        store.set_formula(sheet, row, 1, formula, 0);
+    }
+    store.recompute(sheet);
+    let texts = |store: &CellStore| -> Vec<Option<String>> {
+        [sheet, reader]
+            .into_iter()
+            .flat_map(|owner| (0..ROWS).map(move |row| (owner, row)))
+            .map(|(owner, row)| store.formula_source(owner, row, 1))
+            .collect()
+    };
+    let written = texts(&store);
+
+    type Resize = fn(&mut CellStore, u32, usize) -> bool;
+    let resizes: [(Resize, usize, usize); 2] = [
+        (CellStore::resize_rows, 14, ROWS),
+        (CellStore::resize_columns, 5, COLS),
+    ];
+    for (resize, length, original) in resizes {
+        assert!(resize(&mut store, sheet, length));
+        assert_eq!(texts(&store), written, "after growing");
+        assert!(resize(&mut store, sheet, original));
+        assert_eq!(texts(&store), written, "after shrinking back");
+    }
+    assert_eq!(
+        (store.row_count(sheet), store.row_count(reader)),
+        (ROWS, ROWS)
+    );
+}
+
+#[test]
+fn a_shrink_cuts_names_and_refuses_rows_that_hold_cells() {
+    let (mut store, sheet, reader) = sheet_with_reference();
+    store.set_number(sheet, 3, 0, 5.0, 0);
+    store.set_formula(sheet, 3, 1, "=A4*2", 0);
+    store.set_formula(reader, 1, 0, "=Grid!A4+Grid!B4", 0);
+    assert!(store.set_named_range("Last", -1, sheet, 3, 0, 3, 1));
+    assert!(store.set_named_range("Whole", -1, sheet, 0, 0, 3, 1));
+    store.set_formula(reader, 2, 0, "=ROWS(Whole)", 0);
+    store.set_formula(reader, 3, 0, "=SUM(Last)", 0);
+    store.commit_sources();
+
+    assert!(!store.resize_rows(sheet, 3), "a number and a formula");
+    store.clear_cell(sheet, 3, 0, 0);
+    assert!(!store.resize_rows(sheet, 3), "a formula");
+    store.clear_cell(sheet, 3, 1, 0);
+    store.begin_mutation();
+    assert!(store.resize_rows(sheet, 3));
+    store.commit_sources();
+
+    assert_eq!(store.get_cell(reader, 1, 0).num(), 0.0);
+    assert_eq!(
+        store.formula_source(reader, 1, 0).as_deref(),
+        Some("=Grid!A4+Grid!B4")
+    );
+    assert_eq!(store.get_cell(reader, 2, 0).num(), 3.0);
+    assert_eq!(
+        store.get_cell(reader, 3, 0).string().as_deref(),
+        Some("#REF!")
+    );
+
+    store.begin_mutation();
+    assert!(store.resize_rows(sheet, 4));
+    store.commit_sources();
+    assert_eq!(store.formula_source(sheet, 3, 1), None);
+    assert_eq!(store.get_cell(reader, 1, 0).num(), 0.0);
+}
+
+#[test]
+fn a_sheet_is_never_larger_than_excels() {
+    let (rows, columns) = (SHEET_ROWS as usize, SHEET_COLS as usize);
+    let paged = |n_cols, row_count| PagedShape {
+        n_cols,
+        row_count,
+        chunk_rows: 0,
+        byte_budget: 0,
+        max_dirty_cells: 0,
+    };
+    let mut store = CellStore::new();
+    // Without columns no cell counts toward the other limits.
+    assert!(store.try_add_sheet(0, rows + 1).is_err());
+    assert!(store.try_add_sheet(columns + 1, 1).is_err());
+    assert!(store.try_add_paged_sheet(paged(1, rows + 1)).is_err());
+    assert!(store.try_add_paged_sheet(paged(columns + 1, 1)).is_err());
+
+    for tallest in [
+        store.try_add_sheet(0, rows).unwrap(),
+        store.try_add_paged_sheet(paged(1, rows)).unwrap(),
+    ] {
+        assert!(store.add_rows(tallest.raw(), 0, 1).is_none());
+        assert_eq!(store.row_count(tallest.raw()), rows);
+    }
+    let widest = store.try_add_sheet(columns, 1).unwrap();
+    assert!(store.insert_cols(widest.raw(), 0, 1).is_none());
+    assert_eq!(store.col_count(widest.raw()), columns);
 }

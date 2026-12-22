@@ -17,7 +17,8 @@ import {
   type RangeSnapshot,
 } from "@sheetwrite/wasm";
 
-import type { FormulaAxisEdit } from "../a1.js";
+import { cellA1, type FormulaAxisEdit } from "../a1.js";
+import { isResizeOperation } from "../axis-resize.js";
 import { cellErrorCode } from "../cell-error.js";
 import { parseCellLiteralInput } from "../cell-input.js";
 import {
@@ -260,7 +261,6 @@ import { dropInactiveTableFilters, tableHidesRows } from "./autofilter.js";
 import { decodePreview, type FormulaPreview, PREVIEW_FIELDS } from "./formula-preview-result.js";
 import {
   followLines,
-  isLineOperation,
   LineRecord,
   rebaseConditionalFormats,
   rebaseHyperlinks,
@@ -583,6 +583,7 @@ export interface StoreDataEngineEffects {
 const REFUSED_OWNED = "This operation would move part of a table or PivotTable.";
 const REFUSED_MERGE = "We can't do that to a merged cell.";
 const REFUSED_ENGINE = "The engine refused this operation.";
+const REFUSED_NOT_AT_END = "`atEnd` is only for rows and columns at the end of the sheet.";
 const REFUSED_TABLE_FILTER = "A table has its own AutoFilter; the sheet's can't overlap it.";
 
 interface BeforeCell {
@@ -3734,7 +3735,7 @@ export class StoreDataEngine {
         const rewrites = pivot_plan ? pivotRewrites(this.workbook.sheets, pivot_plan) : [];
         this.refusal = null;
         this.line_record =
-          afterApply && isLineOperation(patch) ? new LineRecord(this.workbook) : null;
+          afterApply && isResizeOperation(patch) ? new LineRecord(this.workbook) : null;
 
         if (!this.apply_patch(patch, changes, captureDetailedChanges, trustedHistory)) {
           if (this.refusal === null) continue;
@@ -3755,7 +3756,7 @@ export class StoreDataEngine {
         applied_patches.push(patch);
         this.loads.follow(patch);
 
-        if (this.line_record && isLineOperation(patch)) {
+        if (this.line_record && isResizeOperation(patch)) {
           afterApply?.(patch, this.line_record.finish(patch, this.workbook));
         }
 
@@ -4067,10 +4068,18 @@ export class StoreDataEngine {
         }
 
         // The engine refuses a grid it cannot hold; the patch then changes nothing.
-        const lost = this.wasm.addRows(this.sheets.handleOf(patch.sheet), patch.at, patch.count);
-        if (!this.edited_lines(lost)) return false;
+        const handle = this.sheets.handleOf(patch.sheet);
+        if (patch.atEnd && patch.at !== meta.rowCount) return this.refuse(REFUSED_NOT_AT_END);
 
+        const applied = patch.atEnd
+          ? this.wasm.resizeRows(handle, meta.rowCount + patch.count)
+          : this.edited_lines(this.wasm.addRows(handle, patch.at, patch.count));
+        if (!applied) return false;
         meta.rowCount += patch.count;
+        if (patch.atEnd) {
+          this.view.rowsChanged(patch.sheet);
+          return true;
+        }
         this.rebase_sheet_axis(patch.sheet, "row", insertRemap(patch.at, patch.count), {
           at: patch.at,
           delta: patch.count,
@@ -4097,13 +4106,20 @@ export class StoreDataEngine {
           return false;
         }
 
-        const lost = this.wasm.removeRows(this.sheets.handleOf(patch.sheet), patch.at, patch.count);
-        if (!this.edited_lines(lost)) return false;
+        const handle = this.sheets.handleOf(patch.sheet);
+        if (patch.atEnd && patch.at + patch.count !== meta.rowCount) {
+          return this.refuse(REFUSED_NOT_AT_END);
+        }
+
+        const applied = patch.atEnd
+          ? this.wasm.resizeRows(handle, patch.at)
+          : this.edited_lines(this.wasm.removeRows(handle, patch.at, patch.count));
+        if (!applied) return patch.atEnd ? this.refuse_filled(patch) : false;
 
         meta.rowCount -= patch.count;
         this.rebase_sheet_axis(patch.sheet, "row", deleteRemap(patch.at, patch.count), {
           at: patch.at,
-          delta: -patch.count,
+          delta: patch.atEnd ? 0 : -patch.count,
         });
         this.rebase_charts({
           kind: "delete",
@@ -4138,10 +4154,19 @@ export class StoreDataEngine {
         }
 
         const handle = this.sheets.handleOf(patch.sheet);
-        const lost = this.wasm.insertCols(handle, patch.at, patch.columns.length);
-        if (!this.edited_lines(lost)) return false;
+        const count = patch.columns.length;
+        if (patch.atEnd && patch.at !== meta.columns.length) return this.refuse(REFUSED_NOT_AT_END);
+
+        const applied = patch.atEnd
+          ? this.wasm.resizeColumns(handle, patch.at + count)
+          : this.edited_lines(this.wasm.insertCols(handle, patch.at, count));
+        if (!applied) return false;
 
         meta.columns.splice(patch.at, 0, ...patch.columns);
+        if (patch.atEnd) {
+          this.view.columnsChanged(patch.sheet, insertRemap(patch.at, count));
+          return true;
+        }
         this.rebase_sheet_axis(patch.sheet, "column", insertRemap(patch.at, patch.columns.length), {
           at: patch.at,
           delta: patch.columns.length,
@@ -4169,13 +4194,20 @@ export class StoreDataEngine {
           return false;
         }
 
-        const lost = this.wasm.removeCols(this.sheets.handleOf(patch.sheet), patch.at, patch.count);
-        if (!this.edited_lines(lost)) return false;
+        const handle = this.sheets.handleOf(patch.sheet);
+        if (patch.atEnd && patch.at + patch.count !== meta.columns.length) {
+          return this.refuse(REFUSED_NOT_AT_END);
+        }
+
+        const applied = patch.atEnd
+          ? this.wasm.resizeColumns(handle, patch.at)
+          : this.edited_lines(this.wasm.removeCols(handle, patch.at, patch.count));
+        if (!applied) return patch.atEnd ? this.refuse_filled(patch) : false;
 
         meta.columns.splice(patch.at, patch.count);
         this.rebase_sheet_axis(patch.sheet, "column", deleteRemap(patch.at, patch.count), {
           at: patch.at,
-          delta: -patch.count,
+          delta: patch.atEnd ? 0 : -patch.count,
         });
         this.rebase_charts({
           kind: "delete",
@@ -5325,6 +5357,36 @@ export class StoreDataEngine {
   private refuse(message: string): false {
     this.refusal = message;
     return false;
+  }
+
+  /** Refuses to take away the sheet's last rows or columns, and names a cell there that holds data. */
+  private refuse_filled(patch: Extract<DocumentOp, { op: "removeRows" | "removeColumns" }>): false {
+    const sheet = this.sheets.sheetMeta(patch.sheet);
+    const by_row = patch.op === "removeRows";
+    const first_row = by_row ? patch.at : 0;
+    const first_col = by_row ? 0 : patch.at;
+    const width = sheet.columns.length - first_col;
+
+    for (let row = first_row; row < sheet.rowCount; row++) {
+      const addresses = Array.from({ length: width }, (_, offset) => ({
+        row,
+        col: first_col + offset,
+      }));
+      const filled = this.captureCells(patch.sheet, addresses, []).findIndex(
+        ({ value, isSpillChild }) =>
+          !isSpillChild && (value.kind !== "literal" || value.value !== null),
+      );
+
+      if (filled >= 0) {
+        const cell = cellA1(row, first_col + filled);
+
+        return this.refuse(
+          `We can't take away the last ${by_row ? "rows" : "columns"} of ${sheet.name}, because ${cell} holds data.`,
+        );
+      }
+    }
+
+    return this.refuse(REFUSED_ENGINE);
   }
 
   /** Whether a table or pivot output meets the block: a cut moves neither in part. */

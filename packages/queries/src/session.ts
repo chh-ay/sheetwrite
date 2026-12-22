@@ -335,6 +335,7 @@ function plan_output(
       sheet: sheet.id,
       at: sheet.rowCount,
       count: range.end.row + 1 - sheet.rowCount,
+      atEnd: true,
     });
   }
 

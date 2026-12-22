@@ -459,9 +459,9 @@ export type SnapshotStorageMode = "dense" | "paged";
 export interface SnapshotResourceLimits {
   /** Workbook sheets; defaults to 256. */
   maxSheets: number;
-  /** Rows in any sheet; defaults to 1,048,576, Excel's worksheet height. */
+  /** Rows in any sheet; 1,048,576 by default and at most, as in Excel. */
   maxRowsPerSheet: number;
-  /** Columns in any sheet; defaults to 16,384. */
+  /** Columns in any sheet; 16,384 by default and at most, as in Excel. */
   maxColumnsPerSheet: number;
   /** Aggregate workbook/sheet metadata array entries; defaults to 1,000,000. */
   maxMetadataEntries: number;
@@ -522,7 +522,8 @@ export interface SnapshotValidationOptions {
   /**
    * Overrides for the snapshot size limits. They are non-negative safe integers
    * merged over `DEFAULT_SNAPSHOT_RESOURCE_LIMITS`; `maxDenseCells` and
-   * `maxLocalPagedCells` are capped at the engine's ceilings.
+   * `maxLocalPagedCells` are capped at the engine's ceilings. More rows or
+   * columns than Excel's sheet has are refused.
    */
   resourceLimits?: Partial<SnapshotResourceLimits>;
 }
@@ -725,6 +726,17 @@ function resolve_snapshot_validation_options(
         path: `options.resourceLimits.${resource}`,
         code: "invalid-value",
         message: `${resource} must be a non-negative safe integer`,
+      };
+    }
+    const excel_size =
+      resource === "maxRowsPerSheet" || resource === "maxColumnsPerSheet"
+        ? DEFAULT_SNAPSHOT_RESOURCE_LIMITS[resource]
+        : Infinity;
+    if (override > excel_size) {
+      return {
+        path: `options.resourceLimits.${resource}`,
+        code: "invalid-value",
+        message: `${resource} can be at most ${excel_size}, as many as Excel's sheet has`,
       };
     }
     overrides[resource] = override;
@@ -933,10 +945,7 @@ export function assertWorkbookAllocationLimits(
       "snapshot-allocate",
       resolved.path === "options.storage"
         ? errorMessage("snapshot-storage-invalid", "Snapshot storage must be dense or paged")
-        : errorMessage(
-            "snapshot-limit-invalid",
-            `${resolved.path.slice("options.resourceLimits.".length)} must be a non-negative safe integer`,
-          ),
+        : errorMessage("snapshot-limit-invalid", `${resolved.message}`),
       { context: { path: resolved.path } },
     );
   }
@@ -2489,8 +2498,8 @@ interface OperationSchema {
 const ON_SHEET: OperationSchema = { fields: fieldRules({ sheet: "id" }) };
 const SHEET_ITEM_ID: OperationSchema = { fields: fieldRules({ sheet: "id", id: "id" }) };
 const ITEM_ID: OperationSchema = { fields: fieldRules({ id: "id" }) };
-const AXIS_SPAN: OperationSchema = {
-  fields: fieldRules({ sheet: "id", at: "index", count: "count" }),
+const RESIZE: OperationSchema = {
+  fields: fieldRules({ sheet: "id", at: "index", count: "count", atEnd: "boolean?" }),
 };
 const AXIS_MOVE: OperationSchema = {
   fields: fieldRules({ sheet: "id", from: "index", count: "count", to: "index" }),
@@ -2516,11 +2525,11 @@ const OPERATION_SCHEMAS: Readonly<Record<DocumentOp["op"], OperationSchema>> = {
   clearRange: {},
   permuteRows: {},
   moveCells: {},
-  addRows: AXIS_SPAN,
-  removeRows: AXIS_SPAN,
+  addRows: RESIZE,
+  removeRows: RESIZE,
   moveRows: AXIS_MOVE,
-  addColumns: on_sheet_at("at", "index"),
-  removeColumns: AXIS_SPAN,
+  addColumns: { fields: fieldRules({ sheet: "id", at: "index", atEnd: "boolean?" }) },
+  removeColumns: RESIZE,
   moveColumns: AXIS_MOVE,
   setColumn: on_sheet_at("col", "index"),
   setRowMeta: on_sheet_at("row", "index"),

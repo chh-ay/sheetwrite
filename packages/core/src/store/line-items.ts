@@ -6,6 +6,7 @@ import type { LostFormulas } from "@sheetwrite/wasm";
  * and deleted rows and columns here, and undo gets back what the edit took.
  */
 import { type FormulaAxisEdit, formulaAfterLines, remapFormulaA1Refs } from "../a1.js";
+import { axisResize, type ResizeOperation } from "../axis-resize.js";
 import { ruleThroughEdit } from "../conditional-format.js";
 import type { CellHyperlink, ConditionalFormatRule } from "../types/cell.js";
 import type { MergeRange, Range, SheetId } from "../types/coordinates.js";
@@ -397,32 +398,16 @@ function lost_items(before: Workbook, after: Workbook, undoing: LineEdit): Docum
   ];
 }
 
-type LineOperation = Extract<
-  DocumentOp,
-  { op: "addRows" | "removeRows" | "addColumns" | "removeColumns" }
->;
-
-export function isLineOperation(operation: DocumentOp): operation is LineOperation {
-  return (
-    operation.op === "addRows" ||
-    operation.op === "removeRows" ||
-    operation.op === "addColumns" ||
-    operation.op === "removeColumns"
-  );
-}
-
 /** The edit that takes `operation` back. */
-function undoing(operation: LineOperation): LineEdit {
-  const { sheet, at } = operation;
-  const axis = operation.op === "addRows" || operation.op === "removeRows" ? "row" : "column";
-  const count = operation.op === "addColumns" ? operation.columns.length : operation.count;
-  const inserted = operation.op === "addRows" || operation.op === "addColumns";
+function undoing(operation: ResizeOperation): LineEdit {
+  const { sheet, axis, at, delta } = axisResize(operation);
 
   return {
     sheet,
-    axis,
-    remap: inserted ? deleteRemap(at, count) : insertRemap(at, count),
-    formulas: { kind: "shift", at, delta: inserted ? -count : count },
+    axis: axis === "row" ? "row" : "column",
+    remap: delta > 0 ? deleteRemap(at, delta) : insertRemap(at, -delta),
+    // At the sheet's end no formula changes.
+    formulas: { kind: "shift", at, delta: operation.atEnd ? 0 : -delta },
   };
 }
 
@@ -464,7 +449,7 @@ export class LineRecord {
   }
 
   /** The operations for `operation`, once `after` is the workbook it left. */
-  finish(operation: LineOperation, after: Workbook): DocumentOp[] {
+  finish(operation: ResizeOperation, after: Workbook): DocumentOp[] {
     return [...lost_items(this.before, after, undoing(operation)), ...this.formulas];
   }
 }

@@ -1636,13 +1636,41 @@ impl CellStore {
             formula_sheet: SheetHandle::NONE,
             edited_sheet,
         };
+
+        self.update_names(|definition, sheets| definition.follow_lines(sheets, edit))
+    }
+
+    /// Cuts each named range where `edited_sheet` lost its last lines. Returns
+    /// the names that changed.
+    pub(super) fn cut_named_ranges(
+        &mut self,
+        removed: LineShift,
+        edited_sheet: SheetHandle,
+    ) -> Vec<String> {
+        let edit = AxisEdit {
+            shift: removed,
+            formula_sheet: SheetHandle::NONE,
+            edited_sheet,
+        };
+
+        self.update_names(|definition, sheets| {
+            matches!(definition, DefinedName::Range(_)) && definition.follow_lines(sheets, edit)
+        })
+    }
+
+    /// Runs `update`, which tells whether a name reads differently, on every
+    /// definition. Returns the names that do.
+    fn update_names(
+        &mut self,
+        mut update: impl FnMut(&mut DefinedName, &[String]) -> bool,
+    ) -> Vec<String> {
         let sheets = &self.sheet_names;
         let mut changed = Vec::new();
 
         for entry in self.bindings.names.settled().entries_mut() {
             let mut differs = false;
             for (_, definition) in &mut entry.definitions {
-                differs |= definition.follow_lines(sheets, edit);
+                differs |= update(definition, sheets);
             }
 
             if differs {

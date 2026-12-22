@@ -127,32 +127,6 @@ export function remapFormulaA1Refs(
 }
 
 /**
- * `source` after an insert or delete of rows or columns on the sheet named
- * `edited_sheet`: every reference to that sheet follows, as in a cell's formula.
- */
-export function formulaAfterLines(
-  source: string,
-  edited_sheet: string,
-  on_edited_sheet: boolean,
-  axis: "row" | "column",
-  edit: FormulaAxisEdit,
-): string {
-  const kinds =
-    axis === "row" ? { insert: 0, remove: 1, move: 2 } : { insert: 3, remove: 4, move: 5 };
-  const numbers =
-    edit.kind === "move"
-      ? [kinds.move, edit.from, edit.count, edit.to]
-      : [edit.delta > 0 ? kinds.insert : kinds.remove, edit.at, Math.abs(edit.delta)];
-
-  return getEngine().formulaAfterEdit(
-    source,
-    edited_sheet,
-    on_edited_sheet,
-    Uint32Array.from(numbers),
-  );
-}
-
-/**
  * Rewrite the unqualified references of a formula on the sheet of a block
  * that a cut and paste moves from `from` (top-left row and column, rows,
  * columns) to `to`, by the engine's cut rules: a reference to a moved cell

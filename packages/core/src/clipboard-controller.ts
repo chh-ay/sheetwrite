@@ -1417,7 +1417,15 @@ export class ClipboardController {
       result = this.deps.commit(
         [
           ...(added_rows > 0
-            ? [{ op: "addRows" as const, sheet: sheet.id, at: sheet.rowCount, count: added_rows }]
+            ? [
+                {
+                  op: "addRows" as const,
+                  sheet: sheet.id,
+                  at: sheet.rowCount,
+                  count: added_rows,
+                  atEnd: true as const,
+                },
+              ]
             : []),
           {
             op: "moveCells",
@@ -1961,7 +1969,7 @@ export class ClipboardController {
     }
     const grow: DocumentOp[] =
       added_rows > 0
-        ? [{ op: "addRows", sheet: active_sheet, at: sheet_rows, count: added_rows }]
+        ? [{ op: "addRows", sheet: active_sheet, at: sheet_rows, count: added_rows, atEnd: true }]
         : [];
     const hidden_rows =
       rows === "sheet"

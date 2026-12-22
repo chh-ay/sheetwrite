@@ -218,7 +218,7 @@ describe("restore a range", () => {
 });
 
 describe("restore a sheet", () => {
-  it("restores dimensions in place; a reference into a removed tail becomes #REF! and returns on undo", async () => {
+  it("restores dimensions in place; a reference into a removed tail stays and reads blank", async () => {
     const { archive, alice } = await session();
 
     await edit(alice, [{ op: "removeRows", sheet: "data", at: 4, count: 4 }]);
@@ -244,7 +244,8 @@ describe("restore a sheet", () => {
     expect(data?.rowCount).toBe(4);
     expect(data?.name).toBe("Data");
     expect(data?.notes ?? []).toEqual([]);
-    expect(alice.grid.store.getFormula({ sheet: "summary", row: 0, col: 0 })).toContain("#REF!");
+    expect(alice.grid.store.getFormula({ sheet: "summary", row: 0, col: 0 })).toBe("=Data!A8");
+    expect(value(alice.grid, "summary", 0, 0)).toBe(0);
 
     alice.grid.undo();
     expect(
@@ -252,6 +253,28 @@ describe("restore a sheet", () => {
     ).toBe(8);
     expect(alice.grid.store.getFormula({ sheet: "summary", row: 0, col: 0 })).toBe("=Numbers!A8");
     expect(value(alice.grid, "summary", 0, 0)).toBe(80);
+  });
+
+  it("keeps a formula that reads past the end across a growth, back and forth", async () => {
+    const { archive, alice } = await session();
+    const summary = { sheet: "summary", row: 0, col: 0 };
+    const formula = "=SUM(Data!A1:A100)";
+    await edit(alice, [{ op: "set", addr: summary, value: { kind: "formula", src: formula } }]);
+    const small = await archive.saveVersion("Small", "alice", 0);
+    const rows = alice.grid.store.getWorkbook().sheets.find(({ id }) => id === "data")!.rowCount;
+
+    await edit(alice, [
+      { op: "addRows", sheet: "data", at: rows, count: 10, atEnd: true },
+      set("data", rows + 9, 0, 5),
+    ]);
+    const large = await archive.saveVersion("Large", "alice", 0);
+
+    for (const version of [small, large]) {
+      const outcome = await restore(archive, alice, version.id, { kind: "sheet", sheet: "data" });
+      expect(outcome.status).toBe("applied");
+      expect(alice.grid.store.getFormula(summary)).toBe(formula);
+    }
+    expect(value(alice.grid, "data", rows + 9, 0)).toBe(5);
   });
 });
 

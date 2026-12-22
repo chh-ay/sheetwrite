@@ -12,7 +12,7 @@ use crate::spill::SpillState;
 use crate::transfer::Writer;
 #[cfg(any(target_arch = "wasm32", test))]
 use crate::transfer::{Reader, TransferResult};
-use crate::types::{CellKey, FormulaEntry, FormulaError, KIND_ERROR, KIND_STRING};
+use crate::types::{CellKey, FormulaEntry, FormulaError, KIND_EMPTY, KIND_ERROR, KIND_STRING};
 use sheetwrite_base::{Axis, Lines};
 
 pub(crate) struct SheetData {
@@ -140,6 +140,14 @@ impl SheetData {
         slots: &mut FormulaStore,
         relocate: impl FnMut(CellKey, &mut FormulaEntry) -> Option<CellKey>,
     ) -> Result<(), String> {
+        self.shift_cells(lines, inserted)?;
+        self.formulas.move_entries(slots, relocate);
+
+        Ok(())
+    }
+
+    /// [`Self::shift_lines`] for lines without formulas at the sheet's end.
+    pub(crate) fn shift_cells(&mut self, lines: Lines, inserted: bool) -> Result<(), String> {
         let (first, count) = (lines.first(), lines.count());
         let (start, size) = (usize_from_u32(first), usize_from_u32(count));
 
@@ -150,8 +158,6 @@ impl SheetData {
             (Axis::Column, false) => self.cells.delete_cols(start, size)?,
         }
 
-        self.formulas.move_entries(slots, relocate);
-
         match (lines.axis(), inserted) {
             (Axis::Row, true) => self.visibility.insert_rows(first, count),
             (Axis::Row, false) => self.visibility.delete_rows(first, count),
@@ -159,6 +165,22 @@ impl SheetData {
         }
 
         Ok(())
+    }
+
+    /// Whether a cell in `lines` holds a value or a formula.
+    pub(crate) fn holds_cells_in(&self, lines: Lines) -> bool {
+        let inside = usize_from_u32(lines.first())..usize_from_u32(lines.last()) + 1;
+        let (rows, mut columns) = match lines.axis() {
+            Axis::Row => (inside, 0..self.cells.n_cols()),
+            Axis::Column => (0..self.cells.row_count(), inside),
+        };
+
+        columns.any(|column| {
+            rows.clone().any(|row| {
+                let cell = self.cells.index(row, column);
+                self.cells.source_kind_at(cell) != KIND_EMPTY
+            })
+        })
     }
 
     pub(crate) fn add_memory_stats(&self, stats: &mut StoreMemoryStats) {

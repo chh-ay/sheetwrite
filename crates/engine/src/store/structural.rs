@@ -44,6 +44,21 @@ impl CellStore {
         self.remove_lines(SheetHandle::from_raw(sheet), Axis::Column, at, count)
             .map(LostFormulas::new)
     }
+
+    /// Sets the number of rows of a sheet by adding or taking the last ones.
+    /// Unlike `addRows` and `removeRows` there, this changes no reference.
+    /// Returns `false`, changing nothing, when a row to take holds something or
+    /// the sheet cannot hold the new ones.
+    #[wasm_bindgen(js_name = resizeRows)]
+    pub fn resize_rows(&mut self, sheet: u32, length: usize) -> bool {
+        self.resize_sheet(SheetHandle::from_raw(sheet), Axis::Row, length)
+    }
+
+    /// `resizeRows` for columns.
+    #[wasm_bindgen(js_name = resizeColumns)]
+    pub fn resize_columns(&mut self, sheet: u32, length: usize) -> bool {
+        self.resize_sheet(SheetHandle::from_raw(sheet), Axis::Column, length)
+    }
 }
 
 impl CellStore {
@@ -170,12 +185,14 @@ impl CellStore {
     /// Checks that the sheet can take its new size, and moves a dense sheet
     /// to local pages when the new size passes the dense-cell limit. Then
     /// detaches spills and drops calculated values, which the edit moves.
-    /// Returns `false`, changing nothing, when the new size passes the
-    /// local-cell limit or the move to local pages fails.
+    /// Returns `false`, changing nothing, when the new size passes Excel's
+    /// sheet or the local-cell limit, or the move to local pages fails.
     fn begin_structural_edit(&mut self, sheet: SheetHandle, rows: usize, columns: usize) -> bool {
-        // A sheet without columns has no cells to count, but its rows are limited
-        // all the same.
-        let cells = rows.max(1).saturating_mul(columns.max(1));
+        if sheets::check_sheet_size(rows, columns).is_err() {
+            return false;
+        }
+
+        let cells = rows.saturating_mul(columns);
         let data = &self.sheets[sheet];
         // Dense sheets share the dense-cell limit across the workbook; a
         // dense sheet that would pass it continues in local pages.
@@ -192,6 +209,61 @@ impl CellStore {
         data.spill.clear_all(&mut data.cells);
         data.cells.invalidate_derived();
         true
+    }
+
+    fn resize_sheet(&mut self, sheet: SheetHandle, axis: Axis, length: usize) -> bool {
+        let Some(old_length) = self.sheet_length(sheet, axis) else {
+            return false;
+        };
+        if length == old_length {
+            return true;
+        }
+
+        let inserted = length > old_length;
+        let (Ok(first), Ok(count)) = (
+            u32::try_from(length.min(old_length)),
+            u32::try_from(length.abs_diff(old_length)),
+        ) else {
+            return false;
+        };
+        let Some(lines) = Lines::new(axis, first, count) else {
+            return false;
+        };
+
+        let data = &self.sheets[sheet];
+        let (rows, columns) = match axis {
+            Axis::Row => (length, data.cells.n_cols()),
+            Axis::Column => (data.cells.row_count(), length),
+        };
+        if (!inserted && data.holds_cells_in(lines))
+            || !self.begin_structural_edit(sheet, rows, columns)
+        {
+            return false;
+        }
+
+        let resized = self.sheets[sheet].shift_cells(lines, inserted).is_ok();
+        for data in &mut self.sheets {
+            data.formulas.mark_all_dirty();
+        }
+
+        if resized && !inserted {
+            self.cut_items_at_end(sheet, LineShift::Remove(lines));
+        }
+
+        self.graph.invalidate();
+        resized
+    }
+
+    /// Cuts tables, named ranges and pivots where the sheet lost its last lines.
+    /// The formulas of names keep what they read, as in cells.
+    fn cut_items_at_end(&mut self, sheet: SheetHandle, removed: LineShift) {
+        self.bindings
+            .tables
+            .retain_mut(|table| table.sheet != sheet || move_table(table, removed));
+
+        let changed = self.cut_named_ranges(removed, sheet);
+        self.rebind_name_users(changed);
+        self.shift_pivots(sheet, removed);
     }
 
     /// Follows a change of the rows or columns of `edited_sheet` in every

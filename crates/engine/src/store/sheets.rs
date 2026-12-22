@@ -2,6 +2,8 @@
 //! formulas that wait for a sheet name.
 
 use super::*;
+use crate::calc::{SHEET_COLS, SHEET_ROWS};
+use crate::convert::usize_from_u32;
 
 #[wasm_bindgen]
 impl CellStore {
@@ -51,6 +53,7 @@ impl CellStore {
     /// unsupported chunk size, instead of throwing a JavaScript exception, and
     /// does not recalculate volatile formulas.
     pub(crate) fn try_add_paged_sheet(&mut self, shape: PagedShape) -> Result<SheetHandle, String> {
+        check_sheet_size(shape.row_count, shape.n_cols)?;
         let sheet = SheetHandle::from_index(self.sheets.len());
         // Zero asks for the default page and dirty overlay sizes.
         self.sheets.push(SheetData::new_paged(PagedShape {
@@ -347,6 +350,7 @@ impl CellStore {
         n_cols: usize,
         row_count: usize,
     ) -> Result<SheetHandle, String> {
+        check_sheet_size(row_count, n_cols)?;
         let cells = n_cols.saturating_mul(row_count);
         let sheet = if self.dense_cells_fit(None, cells) {
             SheetData::try_new(n_cols, row_count)?
@@ -585,4 +589,16 @@ fn replaced_sheet_spans(
         placed.refresh_sheet_spans(order, sheet_names, names)
     });
     changed.then_some(placed)
+}
+
+/// Refuses a sheet with more rows or columns than Excel's has. References end
+/// there, so nothing could name the cells past it.
+pub(super) fn check_sheet_size(rows: usize, columns: usize) -> Result<(), String> {
+    let (most_rows, most_columns) = (usize_from_u32(SHEET_ROWS), usize_from_u32(SHEET_COLS));
+    if rows > most_rows || columns > most_columns {
+        return Err(format!(
+            "{columns} columns by {rows} rows is larger than Excel's sheet, {most_columns} by {most_rows}"
+        ));
+    }
+    Ok(())
 }
