@@ -241,8 +241,6 @@ impl Evaluation<'_, '_> {
         let value = self
             .store
             .eval_ast(ast, self.sheet, self.pass, self.depth + 1);
-        // An error stays an element: the sizes count first, so TREND over
-        // 6 values and `1/0` is #REF!.
         Ok(EvalMatrix::new(1, 1, vec![value]))
     }
     fn boolean(
@@ -305,6 +303,13 @@ pub(crate) fn evaluate_array(
         x_matrix.rows,
         x_matrix.columns,
     )?;
+    // Excel checks these two sizes first, then an argument that is an error,
+    // then the options, then the values.
+    for matrix in [&y_matrix, &x_matrix] {
+        if let [Value::Error(error)] = matrix.values.as_slice() {
+            return Err(*error);
+        }
+    }
     if !is_prediction {
         let has_intercept = evaluation.boolean(arguments, 2, true)?;
         let has_statistics = evaluation.boolean(arguments, 3, false)?;
@@ -318,6 +323,13 @@ pub(crate) fn evaluate_array(
         let rows = if has_statistics { STATS_ROWS } else { 1 };
         return fit.statistics(rows, is_exponential);
     }
+    let options = FitOptions {
+        is_vertical,
+        has_intercept: evaluation.boolean(arguments, 3, true)?,
+        is_exponential,
+        has_statistics: false,
+    };
+    let fit = fit(&y_matrix, &x_matrix, predictors, options)?;
     let new_x = optional_ast(arguments, 2)
         .map(|ast| evaluation.matrix(ast))
         .transpose()?;
@@ -328,14 +340,8 @@ pub(crate) fn evaluate_array(
         predicted_x.rows,
         predicted_x.columns,
     )?;
-    let options = FitOptions {
-        is_vertical,
-        has_intercept: evaluation.boolean(arguments, 3, true)?,
-        is_exponential,
-        has_statistics: false,
-    };
     validate_prediction_resources(y_matrix.values.len() + x_matrix.values.len(), predicted_x)?;
-    fit(&y_matrix, &x_matrix, predictors, options)?.predict(predicted_x, output, options)
+    fit.predict(predicted_x, output, options)
 }
 
 fn numeric_values(matrix: &EvalMatrix) -> Result<Vec<f64>, FormulaError> {

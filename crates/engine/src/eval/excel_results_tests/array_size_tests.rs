@@ -9,6 +9,8 @@ fn sizes_count_before_an_error_in_a_value() {
             ("=DROP(NA(),1)", "#N/A"),
             ("=TREND(A1:A3,B1,5)", "#REF!"),
             ("=LINEST(A1:A3,NA(),NA())", "#REF!"),
+            ("=LINEST(1/0,A1:A3,NA())", "#DIV/0!"),
+            ("=GROWTH(0,A1:A3,5)", "#NUM!"),
         ],
     );
 }
