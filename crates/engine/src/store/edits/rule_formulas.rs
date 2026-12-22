@@ -2,7 +2,7 @@
 //! they read, and what a lock says about a cell.
 
 use sheetwrite_base::{Area, CellError};
-use sheetwrite_document::{Formula, LockState, SheetId};
+use sheetwrite_document::{Formula, LockState};
 
 use crate::calc::{Ast, Func};
 use crate::formula_slots::FormulaResults;
@@ -16,10 +16,6 @@ use crate::window::{same_across_row, CoveredCell, FormulaRule};
 const ANY_SHEET: SheetHandle = SheetHandle::from_raw(0);
 
 impl CellStore {
-    pub(crate) fn sheet_with_id(&self, sheet_id: &SheetId) -> Option<SheetHandle> {
-        self.tabs.with_id(sheet_id)
-    }
-
     /// See [`sheetwrite_document::EditedWorkbook::names_all_it_reads`].
     pub(crate) fn names_all_it_reads(&self, formula: &Formula) -> bool {
         let entry = self.parse_formula_entry(formula.as_str(), ANY_SHEET, 0, 0);
