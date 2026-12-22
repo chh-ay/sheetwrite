@@ -1,5 +1,5 @@
 use super::{NumberFormat, NumberFormatter};
-use crate::convert::usize_from_u32;
+use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::tests::support::test_clock;
 
 /// Cuts a block as the host does.
@@ -85,7 +85,7 @@ fn typed_entries_read_as_in_excel() {
     let spans: Vec<u32> = cases
         .iter()
         .flat_map(|(text, ..)| {
-            let end = start + text.encode_utf16().count() as u32;
+            let end = start + u32_from_usize(text.encode_utf16().count());
             let span = [start, end];
             start = end + 1;
             span
@@ -95,6 +95,10 @@ fn typed_entries_read_as_in_excel() {
     let read = formatter.read_entries(&text, &spans, "", test_clock());
     for ((text, kind, number, format), entry) in cases.into_iter().zip(read.chunks(2)) {
         let index = formats.iter().position(|code| code == format).unwrap();
-        assert_eq!(entry, [kind + 8.0 * index as f64, number], "{text:?}");
+        assert_eq!(
+            entry,
+            [kind + 8.0 * f64::from(u32_from_usize(index)), number],
+            "{text:?}"
+        );
     }
 }

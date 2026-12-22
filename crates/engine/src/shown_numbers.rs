@@ -10,29 +10,27 @@ use crate::eval::text_entry::{Conventions, EntryFormat};
 use crate::files::csv::{convert, Convert, FieldValue};
 
 /// What a typed text is, as `read_entries` numbers it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(u8)]
-enum EntryKind {
-    Text,
-    Number,
-    Boolean,
-    Error,
-    Formula,
+mod entry_kind {
+    pub(super) const TEXT: u32 = 0;
+    pub(super) const NUMBER: u32 = 1;
+    pub(super) const BOOLEAN: u32 = 2;
+    pub(super) const ERROR: u32 = 3;
+    pub(super) const FORMULA: u32 = 4;
 }
 
 /// More than there are kinds, so a kind and a format share one number.
 const ENTRY_KINDS: u32 = 8;
 
-fn read_entry(text: &str, conventions: &Conventions) -> (EntryKind, f64, EntryFormat) {
+fn read_entry(text: &str, conventions: &Conventions) -> (u32, f64, EntryFormat) {
     match convert(text, Convert::LikeExcel, conventions) {
-        FieldValue::Entry(entry) => (EntryKind::Number, entry.number, entry.format),
-        FieldValue::Boolean(value) => (EntryKind::Boolean, f64::from(value), EntryFormat::General),
-        FieldValue::Error(_) => (EntryKind::Error, 0.0, EntryFormat::General),
+        FieldValue::Entry(entry) => (entry_kind::NUMBER, entry.number, entry.format),
+        FieldValue::Boolean(value) => (entry_kind::BOOLEAN, f64::from(value), EntryFormat::General),
+        FieldValue::Error(_) => (entry_kind::ERROR, 0.0, EntryFormat::General),
         FieldValue::Formula if text.starts_with('=') => {
-            (EntryKind::Formula, 0.0, EntryFormat::General)
+            (entry_kind::FORMULA, 0.0, EntryFormat::General)
         }
         // A file's `+A1` is a formula. Excel keeps an entered one as text.
-        FieldValue::Formula | FieldValue::Text => (EntryKind::Text, 0.0, EntryFormat::General),
+        FieldValue::Formula | FieldValue::Text => (entry_kind::TEXT, 0.0, EntryFormat::General),
     }
 }
 
@@ -126,7 +124,7 @@ impl NumberFormatter {
             let (entry, after) =
                 split_at_utf16(from_start, usize_from_u32(end.saturating_sub(start)));
             let (kind, number, format) = read_entry(entry, &conventions);
-            entries.push(f64::from(kind as u32 + ENTRY_KINDS * format.index()));
+            entries.push(f64::from(kind + ENTRY_KINDS * format.index()));
             entries.push(number);
             rest = after;
             passed = end;
