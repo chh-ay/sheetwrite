@@ -1,6 +1,8 @@
 //! Borrowed read runs: one column segment of cell storage, read by index
 //! without touching the directories again.
 
+use std::ops::Range;
+
 use super::paged::{all_bits, bit, DirtyView};
 use super::{dense_resolved, dense_source, CellStorage, RawCells, StyledCell};
 use crate::derived::{decode_cell, ABSENT_TAG};
@@ -36,22 +38,22 @@ impl CellStorage {
         self.contains_cell(row, column) && self.kind_at(self.index(row, column)) != KIND_EMPTY
     }
 
-    /// The rows from `first_row` on whose cell in `column` holds a value,
-    /// ascending. Pages without any are skipped whole.
+    /// The rows of `rows` whose cell in `column` holds a value, ascending. Pages
+    /// without any are skipped whole. Rows past the sheet's end hold none.
     pub(crate) fn filled_rows(
         &self,
         column: usize,
-        first_row: usize,
+        rows: Range<usize>,
     ) -> impl Iterator<Item = usize> + '_ {
         let base = column * self.row_count();
         let end = if column < self.n_cols() {
-            base + self.row_count()
+            base + rows.end.min(self.row_count())
         } else {
             base
         };
         let run_from = move |start: usize| (start < end).then(|| self.tile_run(start, end));
 
-        std::iter::successors(run_from(base + first_row), move |run| run_from(run.end))
+        std::iter::successors(run_from(base + rows.start), move |run| run_from(run.end))
             .filter(|run| !run.is_blank())
             .flat_map(|run| (run.start..run.end).map(move |index| (index, run.resolved(index).0)))
             .filter(|&(_, kind)| kind != KIND_EMPTY)

@@ -1,4 +1,4 @@
-use super::super::{CellSourceWrite, CellStore};
+use super::super::{CellSourceWrite, CellStore, WriteMode};
 use crate::cells::encode_str_id;
 use crate::convert::usize_from_u32;
 use crate::sheet_handle::SheetHandle;
@@ -67,8 +67,7 @@ impl CellStore {
             payload,
             style: formula.style,
             source: formula.entry,
-            revision: None,
-            hydrating: true,
+            mode: WriteMode::Load,
         });
         if is_written && is_formula && saved.0 != KIND_EMPTY {
             self.show_saved_value(sheet, (row, column), saved);
