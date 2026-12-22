@@ -17,6 +17,7 @@ use crate::types::{FormulaError, FormulaResult, Value};
 
 use super::calc_reason::CalcReason;
 use super::index::index_selects_whole_axis;
+use super::let_slots::LetUse;
 use super::lift::lifts;
 use super::lookup::integer_arg;
 use super::matrix::{
@@ -26,7 +27,7 @@ use super::range_view::{RowReader, ValueRows};
 use super::reference::{is_runtime_reference, RewriteAt, RewriteScope};
 use super::shape::Extent;
 use super::value::{bool_from_value, number_from_value};
-use super::{expand_let_ast, EvalAt, EvalPass, ExpandedLet};
+use super::{EvalAt, EvalPass};
 
 mod items;
 mod produces;
@@ -335,8 +336,17 @@ impl CellStore {
                         .and_then(|_| T::shared(rows, columns, &array.values)),
                 );
             }
-            Ast::LetSlot { slot, expression } => {
-                return self.eval_let_slot_array((*slot, expression), sheet, pass, depth)
+            Ast::LetSlot {
+                slot,
+                lambdas,
+                expression,
+            } => {
+                let name = LetUse {
+                    slot: *slot,
+                    lambdas: *lambdas,
+                    expression,
+                };
+                return self.eval_let_slot_array(name, sheet, pass, depth);
             }
             Ast::DefinedName(id, _) => {
                 let read = self.name_scope(sheet).read(*id);
@@ -348,23 +358,17 @@ impl CellStore {
                 self.eval_matrix_arg(ast, sheet, pass, depth + 1)
             }
             Ast::Func(Func::Let, arguments, _) => {
-                let ExpandedLet {
-                    ast: expanded_ast,
-                    slots,
-                } = match expand_let_ast(arguments) {
-                    Ok(expanded) => expanded,
-                    Err(error) => return Some(Err(error)),
-                };
-                let enclosing = pass.results.let_frame_mut().open_expanded(slots);
                 let rewrite = RewriteAt {
                     at: EvalAt::new(sheet, depth + 1),
                     scope: RewriteScope::Root,
                 };
-                let expanded =
-                    self.resolve_let_runtime_refs(arguments, expanded_ast, rewrite, pass);
-                let array = self.eval_array(&expanded, sheet, pass, depth + 1);
-                pass.results.let_frame_mut().close_expanded(enclosing);
-                return array;
+                let array =
+                    self.with_expanded_let(arguments, rewrite.at, pass, |tree, tree_pass| {
+                        let resolved =
+                            self.resolve_let_runtime_refs(arguments, tree, rewrite, tree_pass);
+                        self.eval_array(&resolved, sheet, tree_pass, depth + 1)
+                    });
+                return array.unwrap_or_else(|error| Some(Err(error)));
             }
             Ast::Func(Func::Filter, arguments, _) => {
                 return Some(

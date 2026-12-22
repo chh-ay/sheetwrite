@@ -24,10 +24,10 @@ use crate::memory::MemoryOwnerStats;
 use crate::sheet_handle::SheetHandle;
 use crate::store::names::NameScope;
 use crate::store::CellStore;
-use crate::types::{ast_with_names_is_volatile, EvalResult, FormulaError, Value};
+use crate::types::{EvalResult, FormulaError, Value};
 
 use super::array::ArrayResult;
-use super::matrix::EvalMatrix;
+use super::matrix::{range_from_ast, EvalMatrix};
 use super::reference::ast_contains_runtime_ref;
 use super::{ast_produces_array, expand_let_ast, valid_let_name, EvalPass};
 
@@ -277,18 +277,22 @@ fn resolve_uses(ast: &mut Ast, bindings: &mut Vec<Binding>, next: &mut u32) {
     });
 }
 
+/// One LAMBDA call of a pass; the default is no call. A LET inside a LAMBDA
+/// has other values in each call.
+#[derive(Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct CallId(u32);
+
+impl CallId {
+    pub(crate) const fn next(self) -> Self {
+        Self(self.0.wrapping_add(1))
+    }
+}
+
 /// The values of the LET slots of one pass, and the binding expression each
 /// resolved slot reads.
 ///
-/// Expanded LETs and resolved LETs each address their slots from a base:
-/// - an expanded LET opens its own slots on top of the stack and drops them
-///   when it ends ([`LetFrame::open_expanded`]);
-/// - the outermost resolved LET of a formula opens the slots that all the
-///   resolved LETs of that formula share, and restores the enclosing
-///   formula's base when it ends ([`LetFrame::open_resolved`]). So a formula
-///   that another formula's LET reads opens slots above the reader's and
-///   drops them before the reader continues, and a formula without a LET
-///   costs the frame nothing.
+/// Expanded and resolved LETs each address their slots from a base, which the
+/// next LET sets above the slots in use and restores when it ends.
 ///
 /// # Safety of the binding references
 ///
@@ -306,15 +310,23 @@ fn resolve_uses(ast: &mut Ast, bindings: &mut Vec<Binding>, next: &mut u32) {
 #[derive(Default)]
 pub(crate) struct LetFrame {
     values: Vec<Option<EvalResult>>,
-    /// The arrays of expanded slots whose binding is volatile, which must
-    /// give every use the same draw.
-    arrays: Vec<Option<SharedArray>>,
     bindings: Vec<*const Ast>,
     /// Where the resolved slots of the formula being evaluated start, once
     /// its outermost resolved LET has opened them.
     resolved_base: Option<usize>,
+    expanded: Vec<KeptBinding>,
     /// Where the slots of the expanded LET being evaluated start.
     expanded_base: usize,
+    /// Slots of calls that wait for a recursive call to end.
+    waiting: Vec<(usize, KeptBinding)>,
+}
+
+/// What an expanded LET binding evaluated to in the call `owner`.
+#[derive(Default)]
+pub(crate) struct KeptBinding {
+    owner: CallId,
+    pub(crate) scalar: Option<EvalResult>,
+    pub(crate) array: Option<Result<SharedArray, FormulaError>>,
 }
 
 /// An array a LET binding evaluated to, shared by each use of the binding.
@@ -336,57 +348,82 @@ pub(crate) enum ResolvedScope {
 }
 
 impl LetFrame {
-    /// Opens `slots` empty slots for an expanded LET. Returns the enclosing
-    /// expanded LET's base for [`LetFrame::close_expanded`].
+    /// Returns the enclosing expanded LET's base for
+    /// [`LetFrame::close_expanded`].
     pub(crate) fn open_expanded(&mut self, slots: u32) -> usize {
-        let enclosing = self.expanded_base;
-        self.expanded_base = self.values.len();
-        let length = self.expanded_base + usize_from_u32(slots);
-        self.values.resize(length, None);
-        self.arrays.resize_with(length, || None);
-        self.bindings.resize(length, ptr::null());
-        enclosing
+        let base = self.expanded.len();
+        self.expanded
+            .resize_with(base + usize_from_u32(slots), KeptBinding::default);
+        self.move_expanded_base(base)
     }
 
-    /// Drops the slots of the expanded LET that ends.
     pub(crate) fn close_expanded(&mut self, enclosing: usize) {
-        self.truncate(self.expanded_base);
-        self.expanded_base = enclosing;
+        let base = self.move_expanded_base(enclosing);
+        self.expanded.truncate(base);
+        self.waiting.retain(|&(index, _)| index < base);
     }
 
-    /// The value of `slot` of the expanded LET being evaluated, once known.
-    pub(crate) fn expanded_value(&self, slot: u32) -> Option<EvalResult> {
-        self.values
-            .get(self.expanded_base + usize_from_u32(slot))
-            .cloned()
-            .flatten()
+    /// Reads the slots of another expanded LET, as a LAMBDA's body reads those
+    /// of the LET that wrote it. Returns the base until now.
+    pub(crate) const fn move_expanded_base(&mut self, base: usize) -> usize {
+        std::mem::replace(&mut self.expanded_base, base)
     }
 
-    /// The array of `slot` of the expanded LET being evaluated, once kept.
-    pub(crate) fn expanded_array(&self, slot: u32) -> Option<&SharedArray> {
-        self.arrays
-            .get(self.expanded_base + usize_from_u32(slot))?
-            .as_ref()
+    pub(crate) const fn expanded_base(&self) -> usize {
+        self.expanded_base
     }
 
-    /// Keeps the array of `slot` of the expanded LET being evaluated.
-    pub(crate) fn remember_expanded_array(&mut self, slot: u32, array: SharedArray) {
-        if let Some(entry) = self
-            .arrays
-            .get_mut(self.expanded_base + usize_from_u32(slot))
-        {
-            *entry = Some(array);
+    pub(crate) fn kept(&self, slot: u32, owner: CallId) -> Option<&KeptBinding> {
+        let index = self.expanded_base + usize_from_u32(slot);
+        let current = self.expanded.get(index)?;
+        if current.owner == owner {
+            return Some(current);
         }
+        self.waiting
+            .iter()
+            .rev()
+            .find(|(waiting, kept)| *waiting == index && kept.owner == owner)
+            .map(|(_, kept)| kept)
     }
 
-    /// Keeps the value of `slot` of the expanded LET being evaluated.
-    pub(crate) fn remember_expanded(&mut self, slot: u32, value: EvalResult) {
-        if let Some(entry) = self
-            .values
-            .get_mut(self.expanded_base + usize_from_u32(slot))
+    /// The binding of `slot` in the call `owner`, to keep a value in.
+    pub(crate) fn kept_mut(
+        &mut self,
+        slot: u32,
+        owner: CallId,
+        is_running: impl Fn(CallId) -> bool,
+    ) -> Option<&mut KeptBinding> {
+        let index = self.expanded_base + usize_from_u32(slot);
+        if let Some(position) = self
+            .waiting
+            .iter()
+            .rposition(|(waiting, kept)| *waiting == index && kept.owner == owner)
         {
-            *entry = Some(value);
+            return self.waiting.get_mut(position).map(|(_, kept)| kept);
         }
+
+        let current = self.expanded.get_mut(index)?;
+        if current.owner == owner {
+            return Some(current);
+        }
+
+        let other = std::mem::replace(
+            current,
+            KeptBinding {
+                owner,
+                ..KeptBinding::default()
+            },
+        );
+        if is_running(other.owner) {
+            while self
+                .waiting
+                .pop_if(|(_, kept)| !is_running(kept.owner))
+                .is_some()
+            {}
+            self.waiting.push((index, other));
+        }
+
+        Some(current)
     }
 
     /// Opens the resolved slots of a LET whose first binding has
@@ -464,13 +501,13 @@ impl LetFrame {
 
     fn truncate(&mut self, length: usize) {
         self.values.truncate(length);
-        self.arrays.truncate(length);
         self.bindings.truncate(length);
     }
 
     pub(crate) const fn add_memory_stats(&self, stats: &mut MemoryOwnerStats) {
         stats.add_vec::<Option<EvalResult>>(self.values.len(), self.values.capacity());
-        stats.add_vec::<Option<SharedArray>>(self.arrays.len(), self.arrays.capacity());
+        stats.add_vec::<KeptBinding>(self.expanded.len(), self.expanded.capacity());
+        stats.add_vec::<(usize, KeptBinding)>(self.waiting.len(), self.waiting.capacity());
         stats.add_vec::<*const Ast>(self.bindings.len(), self.bindings.capacity());
     }
 }
@@ -535,56 +572,90 @@ impl CellStore {
         value
     }
 
-    /// The array of an expanded LET binding's use. A volatile binding is
-    /// evaluated once and every use shares its array, as Excel draws
-    /// `LET(r,RANDARRAY(9),SUM(r)-SUM(r))` once; any other binding gives
-    /// each use the same values anyway, so it is evaluated per use.
+    pub(super) fn eval_expanded_name(
+        &self,
+        name: LetUse<'_>,
+        sheet: SheetHandle,
+        pass: &mut EvalPass<'_>,
+        depth: usize,
+    ) -> EvalResult {
+        let owner = pass.results.let_owner(name.lambdas);
+        let known = pass
+            .results
+            .let_frame()
+            .and_then(|frame| frame.kept(name.slot, owner)?.scalar.clone());
+        if let Some(value) = known {
+            return value;
+        }
+        let value = self.eval_ast(name.expression, sheet, pass, depth);
+        if let Some(kept) = pass.results.kept_let_binding_mut(name.slot, owner) {
+            kept.scalar = Some(value.clone());
+        }
+        value
+    }
+
+    /// Every use of a binding shares its array, so a volatile one is drawn
+    /// once: `LET(r,RANDARRAY(9),SUM(r)-SUM(r))` is 0.
     pub(super) fn eval_let_slot_array<T: ArrayResult>(
         &self,
-        (slot, expression): (u32, &Ast),
+        name: LetUse<'_>,
         sheet: SheetHandle,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Option<Result<T, FormulaError>> {
-        if !ast_with_names_is_volatile(expression, self.name_scope(sheet)) {
-            return self.eval_array(expression, sheet, pass, depth);
+        if self.reads_values_in_place(name.expression, sheet) {
+            return self.eval_array(name.expression, sheet, pass, depth);
         }
-        let shared = self.shared_let_array((slot, expression), sheet, pass, depth)?;
+        let shared = self.shared_let_array(name, sheet, pass, depth)?;
         Some(shared.and_then(|array| T::shared(array.rows, array.columns, &array.values)))
     }
 
-    /// The array of a volatile binding, evaluated at its first use. Apart
-    /// from the generic dispatch, so that each result form does not carry a
-    /// copy of it.
+    /// Whether evaluating `expression` again costs no more than sharing it.
+    fn reads_values_in_place(&self, expression: &Ast, sheet: SheetHandle) -> bool {
+        matches!(
+            expression,
+            Ast::LetSlot { .. } | Ast::Array(_) | Ast::Parameter { .. }
+        ) || range_from_ast(expression, self.name_scope(sheet)).is_some()
+    }
+
+    /// Apart from the generic dispatch, so that each result form does not
+    /// carry a copy of it.
     #[inline(never)]
     fn shared_let_array(
         &self,
-        (slot, expression): (u32, &Ast),
+        name: LetUse<'_>,
         sheet: SheetHandle,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Option<Result<SharedArray, FormulaError>> {
-        if let Some(array) = pass
+        let owner = pass.results.let_owner(name.lambdas);
+        let known = pass
             .results
             .let_frame()
-            .and_then(|frame| frame.expanded_array(slot))
-        {
-            return Some(Ok(array.clone()));
+            .and_then(|frame| frame.kept(name.slot, owner)?.array.clone());
+        if let Some(array) = known {
+            return Some(array);
         }
-        let mut matrix = match self.eval_array::<EvalMatrix>(expression, sheet, pass, depth)? {
-            Ok(matrix) => matrix,
-            Err(error) => return Some(Err(error)),
-        };
-        let array = SharedArray {
-            rows: matrix.rows,
-            columns: matrix.columns,
-            values: std::mem::take(&mut matrix.values).into(),
-        };
-        if let Some(frame) = pass.results.existing_let_frame_mut() {
-            frame.remember_expanded_array(slot, array.clone());
+        let array = self
+            .eval_array::<EvalMatrix>(name.expression, sheet, pass, depth)?
+            .map(|mut matrix| SharedArray {
+                rows: matrix.rows,
+                columns: matrix.columns,
+                values: std::mem::take(&mut matrix.values).into(),
+            });
+        if let Some(kept) = pass.results.kept_let_binding_mut(name.slot, owner) {
+            kept.array = Some(array.clone());
         }
-        Some(Ok(array))
+        Some(array)
     }
+}
+
+/// One use of a binding in an expanded tree, [`Ast::LetSlot`].
+#[derive(Clone, Copy)]
+pub(super) struct LetUse<'a> {
+    pub(super) slot: u32,
+    pub(super) lambdas: u16,
+    pub(super) expression: &'a Ast,
 }
 
 #[cfg(test)]

@@ -1,7 +1,8 @@
 use super::{DaxFormula, ModelName};
 use crate::ids::ObjectId;
-use crate::moved_cells::FollowsCells;
+use crate::moved_cells::{FollowsCells, WithoutMissingSheets};
 use crate::record::record;
+use crate::tabs::Tabs;
 
 record! {
     /// Calculated once for each row of its table.
@@ -16,4 +17,8 @@ record! {
     }
 }
 
-impl FollowsCells for CalculatedColumn {}
+impl FollowsCells for CalculatedColumn {
+    fn without_missing_sheets(&self, _tabs: &Tabs) -> WithoutMissingSheets<Self> {
+        WithoutMissingSheets::Same
+    }
+}
