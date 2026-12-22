@@ -9,7 +9,7 @@ import { cellScalarToText } from "../cell-input.js";
 import { createChartRenderer } from "../chart-backend.js";
 import { setPivotChartViews } from "../charts-live.js";
 import { h } from "../dom.js";
-import { formatNumber } from "../number-format.js";
+import { formatNumber } from "../number-texts.js";
 import { pivotsAvailable } from "../panels/panel-loader.js";
 import { menuButton, type PanelMenuItem } from "../panels/panel-menu.js";
 import { scalarLabel } from "../panels/pivot-model.js";

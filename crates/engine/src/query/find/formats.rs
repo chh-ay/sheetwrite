@@ -5,17 +5,8 @@
 //! format and locale, and again when any of them changes.
 
 use super::*;
-use crate::eval::number_locale::{formula_bar_shows, NumberLocale, NumberLocales};
+use crate::eval::number_locale::{formula_bar_shows, locale_of, NumberLocales, LOCALE_FIELDS};
 use std::cell::RefCell;
-
-/// Months and days a locale names.
-const MONTHS: usize = 12;
-const DAYS: usize = 7;
-/// Strings per locale in the host's packed table: tag, decimal separator,
-/// group separator, date separator, short date, long time, whether the
-/// formula bar shows a whole date's time (`1`, or empty for not), then month
-/// names, month abbreviations, day names and day abbreviations from Sunday.
-const LOCALE_FIELDS: usize = 7 + 2 * MONTHS + 2 * DAYS;
 
 thread_local! {
     /// The formats of each sheet of the Find session, which a workbook
@@ -313,24 +304,6 @@ fn find_text_family(
         locales.formula_bar_text(number, code, tag)
     } else {
         Some(locales.cell_text(number, Some(code), tag))
-    }
-}
-
-/// A locale from its packed strings.
-fn locale_of(row: &[String; LOCALE_FIELDS]) -> NumberLocale {
-    const NAMES: usize = 7;
-    let name = |at: usize| row[NAMES + at].clone();
-    NumberLocale {
-        decimal: row[1].clone(),
-        group: row[2].clone(),
-        date_separator: row[3].clone(),
-        short_date: row[4].clone(),
-        long_time: row[5].clone(),
-        month_names: std::array::from_fn(name),
-        month_abbreviations: std::array::from_fn(|month| name(MONTHS + month)),
-        day_names: std::array::from_fn(|day| name(2 * MONTHS + day)),
-        day_abbreviations: std::array::from_fn(|day| name(2 * MONTHS + DAYS + day)),
-        whole_date_shows_time: !row[6].is_empty(),
     }
 }
 
