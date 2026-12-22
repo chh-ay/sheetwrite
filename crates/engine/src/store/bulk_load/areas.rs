@@ -77,6 +77,7 @@ impl SheetLoad<PlacedCells> {
                         payload,
                         style,
                     };
+
                     (kind != KIND_EMPTY).then(|| (key((row, column)), cell))
                 });
                 found.collect()
