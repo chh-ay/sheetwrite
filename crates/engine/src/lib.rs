@@ -110,6 +110,7 @@ pub use formula_xlsx::{convert_xlsx_formulas, export_xlsx_formulas, xlsx_array_f
 pub use query::distinct::DistinctColumn;
 pub use sheet_handle::SheetHandle;
 pub use stack::set_family_stack;
+pub use store::edits::workbook_view::WorkbookView;
 pub use store::lost_formulas::LostFormulas;
 pub use store::lost_formulas::MoveLosses;
 pub use store::pivots::{PivotFields, PivotOutput};

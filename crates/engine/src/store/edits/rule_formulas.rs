@@ -131,7 +131,7 @@ impl CellStore {
         })
     }
 
-    fn id_of_sheet(&self, handle: SheetHandle) -> Option<SheetId> {
+    pub(crate) fn id_of_sheet(&self, handle: SheetHandle) -> Option<SheetId> {
         let mut sheets = self.sheet_ids.iter();
         let (id, _) = sheets.find(|(_, held)| **held == handle)?;
         SheetId::new(id)

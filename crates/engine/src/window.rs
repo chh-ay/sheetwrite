@@ -183,6 +183,10 @@ pub(crate) struct CoveredCell {
 }
 
 impl CoveredCell {
+    pub(crate) const fn target(self) -> (u32, u32) {
+        self.target
+    }
+
     /// `written_at` is the cell the formula is written for.
     pub(crate) fn new(target: (u32, u32), written_at: (u32, u32)) -> Self {
         Self {
@@ -201,9 +205,14 @@ impl FormulaRule {
         conditional_formula(store, source, sheet).map(Self::from_ast)
     }
 
-    fn from_ast(ast: Ast) -> Self {
+    pub(crate) fn from_ast(ast: Ast) -> Self {
         let reach = relative_reach(&ast);
         Self { ast, reach }
+    }
+
+    /// The expression as the cell reads it.
+    pub(crate) fn seen_from(&self, cell: CoveredCell) -> Ast {
+        translated_formula(&self.ast, cell.shift)
     }
 
     fn holds(

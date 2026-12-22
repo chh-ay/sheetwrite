@@ -1,0 +1,478 @@
+//! The plan of edits on a real store.
+
+use sheetwrite_base::{Area, CellPos, Col, Row};
+use sheetwrite_document::{
+    check_edits, edits_from_json, from_json, CellInput, Document, DocumentChanges, DocumentObject,
+    EditOptions, EditResult, EditStatus, EditedWorkbook, Formula, ObjectChange, ObjectChanges,
+    ObjectScope, Permissions, ProblemCode, RuleAnswer, RuleValue, SheetArea, SheetId, SheetName,
+    SheetVisibility, Tab, TabChange, TriedCell,
+};
+
+use super::workbook_view::WorkbookView;
+use crate::store::pivot_tests::{fixture, install, SUM};
+use crate::store::CellStore;
+use crate::{translate_formula, KIND_BOOL, KIND_FORMULA};
+
+const ROW_COUNT: u32 = 12;
+const COLUMN_COUNT: u32 = 8;
+
+fn size() -> (usize, usize) {
+    (
+        usize::try_from(COLUMN_COUNT).unwrap(),
+        usize::try_from(ROW_COUNT).unwrap(),
+    )
+}
+
+fn store() -> CellStore {
+    let (columns, rows) = size();
+    let mut store = CellStore::new();
+    let data = store.add_sheet(columns, rows);
+    store.set_sheet_name(data, "s1", "Data");
+    store
+}
+
+/// With every cell loaded, blank where `fill` writes nothing.
+fn paged_store(unsaved_max: usize, fill: impl Fn(&mut CellStore)) -> CellStore {
+    let (columns, rows) = size();
+    let mut store = CellStore::new();
+    let sheet = store
+        .new_paged_sheet(columns, rows, 0, 1 << 20, unsaved_max)
+        .unwrap();
+    store.set_sheet_name(sheet, "s1", "Data");
+    store.begin_page_load();
+    for row in 0..rows {
+        for column in 0..columns {
+            store.clear_cell(sheet, row, column, 0);
+        }
+    }
+    fill(&mut store);
+    store.commit_sources();
+    store
+}
+
+fn document(objects: &[DocumentObject]) -> Document {
+    let sheet_id = SheetId::new("s1").unwrap();
+    let mut document = Document::default();
+    let tab = Tab {
+        sheet_id: sheet_id.clone(),
+        name: SheetName::new("Data").unwrap(),
+        visibility: SheetVisibility::Visible,
+    };
+    document
+        .change(DocumentChanges {
+            tabs: vec![TabChange::Add { place: 0, tab }],
+            ..DocumentChanges::default()
+        })
+        .unwrap();
+
+    let added = objects.iter().map(|object| ObjectChange::Put {
+        scope: ObjectScope::Sheet(sheet_id.clone()),
+        object: object.clone(),
+    });
+    document
+        .change(ObjectChanges::new(added.collect()).unwrap().into())
+        .unwrap();
+    document
+}
+
+fn locked(json: &str) -> DocumentObject {
+    DocumentObject::ProtectedRange(from_json(json).unwrap())
+}
+
+fn rule(json: &str) -> DocumentObject {
+    DocumentObject::ValidationRule(Box::new(from_json(json).unwrap()))
+}
+
+fn check(store: &mut CellStore, document: &Document, edits: &str) -> EditResult {
+    let permissions = Permissions::new(Vec::new()).unwrap();
+    let view = WorkbookView::new(store, document, &permissions, 3);
+    check_edits(
+        edits_from_json(edits).unwrap(),
+        &view,
+        &EditOptions::default(),
+    )
+}
+
+fn write(target: &str, values: &str) -> String {
+    format!(r#"[{{"action":"writeCells","target":"{target}","values":{values}}}]"#)
+}
+
+fn clear(target: &str) -> String {
+    format!(r#"[{{"action":"clearCells","target":"{target}"}}]"#)
+}
+
+fn codes(result: &EditResult) -> Vec<(ProblemCode, String)> {
+    let problems = result.problems.as_slice().iter();
+    problems
+        .map(|problem| {
+            let place = problem.location.as_ref().map(ToString::to_string);
+            (problem.code, place.unwrap_or_default())
+        })
+        .collect()
+}
+
+#[test]
+fn a_lock_and_a_rule_decide_with_the_cells_of_the_store() {
+    let document = document(&[
+        locked(r#"{"id":"r1","areas":["A1:B6"],"label":"Orders","lockedWhen":"=$H1=\"Done\""}"#),
+        rule(
+            r#"{"id":"v1","areas":["C1:C6"],"alert":{"style":"stop"},"condition":{"decimal":{"compare":{"less":"=$G1"}}}}"#,
+        ),
+        rule(
+            r#"{"id":"v2","areas":["D1:D6"],"alert":{"style":"stop"},"condition":{"list":{"items":{"source":"=$F$1:$F$3"}}}}"#,
+        ),
+    ]);
+    let mut store = store();
+    // Calculated, and nobody has asked for the result yet.
+    store.set_formula(0, 1, 7, "=\"Do\"&\"ne\"", 0);
+    store.set_number(0, 0, 6, 10.0, 0);
+    store.set_string(0, 1, 5, "North", 0);
+
+    for (edit, expected) in [
+        (
+            write("Data!A1:B3", "1"),
+            vec![(ProblemCode::Protected, "Data!A2:B2")],
+        ),
+        (
+            clear("Data!A:B"),
+            vec![
+                (ProblemCode::NoChange, "Data!A:B"),
+                (ProblemCode::Protected, "Data!A2:B2"),
+            ],
+        ),
+        (write("Data!C1", "9"), vec![]),
+        (
+            write("Data!C1:C2", "[[10],[-1]]"),
+            vec![(ProblemCode::Validation, "Data!C1")],
+        ),
+        (
+            write("Data!D1:D3", "[[\"north\"],[\"South\"],[\"=A1\"]]"),
+            vec![(ProblemCode::Validation, "Data!D2")],
+        ),
+        (
+            write("Data!E1", "\"=SUM(\""),
+            vec![(ProblemCode::FormulaSyntax, "Data!E1")],
+        ),
+        (
+            write("Data!H12:H13", "1"),
+            vec![(ProblemCode::OutsideSheet, "Data!H12:H13")],
+        ),
+        (
+            write("Gone!A1", "1"),
+            vec![(ProblemCode::SheetNotFound, "Gone!A1")],
+        ),
+    ] {
+        let result = check(&mut store, &document, &edit);
+        let mut found = codes(&result);
+        found.retain(|(code, _)| *code != ProblemCode::NoChange);
+        let mut wanted: Vec<_> = expected
+            .into_iter()
+            .filter(|(code, _)| *code != ProblemCode::NoChange)
+            .map(|(code, at)| (code, at.to_owned()))
+            .collect();
+        wanted.sort_by(|one, other| one.1.cmp(&other.1));
+        assert_eq!(found, wanted, "{edit}");
+        assert_eq!(result.local_revision, 3);
+    }
+}
+
+#[test]
+fn a_write_of_what_the_cells_hold_changes_nothing() {
+    let document = document(&[]);
+    let mut store = store();
+    store.set_number(0, 0, 0, 2.0, 0);
+    store.set_string(0, 0, 1, "a", 0);
+    store.set_bool(0, 0, 2, true, 0);
+    store.set_formula(0, 0, 3, "=A1*2", 0);
+    store.set_formula(0, 4, 0, "=SEQUENCE(3)", 0);
+
+    let same = r#"[[2,"a",true,"=A1*2",null]]"#;
+    for (edit, status) in [
+        (write("Data!A1", same), EditStatus::Unchanged),
+        (write("Data!A1", "[[2,\"A\"]]"), EditStatus::Changed),
+        (write("Data!A1", "\"2\""), EditStatus::Changed),
+        (write("Data!D1", "4"), EditStatus::Changed),
+        (write("Data!A6:A7", "null"), EditStatus::Unchanged),
+        (clear("Data!E:H"), EditStatus::Unchanged),
+        (clear("Data!A1:H1"), EditStatus::Changed),
+    ] {
+        assert_eq!(check(&mut store, &document, &edit).status, status, "{edit}");
+    }
+}
+
+#[test]
+fn a_part_of_a_spill_cannot_be_cleared() {
+    let document = document(&[]);
+    let mut store = store();
+    store.set_formula(0, 4, 0, "=SEQUENCE(3)", 0);
+
+    let part = check(&mut store, &document, &clear("Data!A6"));
+    assert_eq!(
+        codes(&part),
+        [(ProblemCode::SplitsSpill, "Data!A5:A7".to_owned())]
+    );
+    for edit in [
+        clear("Data!A5:A6"),
+        clear("Data!A1:A5,A7"),
+        write("Data!A6", "1"),
+    ] {
+        let result = check(&mut store, &document, &edit);
+        assert_eq!(result.status, EditStatus::Changed, "{edit}");
+    }
+}
+
+#[test]
+fn a_sheet_with_a_data_source_says_what_is_missing_and_what_fits() {
+    let document = document(&[]);
+    let (columns, rows) = size();
+    let mut unloaded = CellStore::new();
+    let sheet = unloaded
+        .new_paged_sheet(columns, rows, 0, 1 << 20, 0)
+        .unwrap();
+    unloaded.set_sheet_name(sheet, "s1", "Data");
+    let result = check(&mut unloaded, &document, &clear("Data!B2:C3"));
+    assert_eq!(
+        codes(&result),
+        [(ProblemCode::NotLoaded, "Data!B2".to_owned())]
+    );
+
+    let mut small = paged_store(4, |_| ());
+    small.set_number(0, 0, 0, 1.0, 0);
+    for (edits, status) in [
+        (write("Data!B1:B3", "1"), EditStatus::Changed),
+        (write("Data!B1:B4", "1"), EditStatus::Refused),
+        // A1 is unsaved already.
+        (write("Data!A1:A4", "7"), EditStatus::Changed),
+        // The same cells twice need room once.
+        (
+            format!(
+                "[{},{}]",
+                write("Data!B1:B3", "1").trim_matches(['[', ']']),
+                write("Data!B1:B3", "2").trim_matches(['[', ']'])
+            ),
+            EditStatus::Changed,
+        ),
+    ] {
+        let result = check(&mut small, &document, &edits);
+        assert_eq!(result.status, status, "{edits}: {:?}", codes(&result));
+    }
+}
+
+/// What the formula shows in a workbook where the value was really written.
+fn shown_after_write(mut store: CellStore, formula: &str, value: &CellInput<'_>) -> RuleValue {
+    match value {
+        CellInput::Number(number) => store.set_number(0, 3, 1, *number, 0),
+        CellInput::Bool(is_true) => store.set_bool(0, 3, 1, *is_true, 0),
+        CellInput::Text(text) => store.set_string(0, 3, 1, text, 0),
+        CellInput::Blank | CellInput::Formula(_) | CellInput::Error(_) => {
+            store.clear_cell(0, 3, 1, 0);
+        }
+    }
+    store.set_formula(0, 11, 7, formula, 0);
+    store.commit_sources();
+
+    let cell = store.get_cell(0, 11, 7);
+    match cell.kind() {
+        KIND_FORMULA => RuleValue::Number(cell.num()),
+        KIND_BOOL if cell.num() == 0.0 => RuleValue::False,
+        KIND_BOOL => RuleValue::True,
+        _ => RuleValue::Other,
+    }
+}
+
+#[test]
+fn a_rule_sees_the_new_value_as_if_it_were_written() {
+    let fill = |store: &mut CellStore| {
+        for row in 0..8_u32 {
+            let at = usize::try_from(row).unwrap();
+            store.set_number(0, at, 0, f64::from(row), 0);
+            store.set_number(0, at, 1, f64::from(row % 3), 0);
+        }
+    };
+    let dense = || {
+        let mut store = store();
+        fill(&mut store);
+        store
+    };
+    let paged = || paged_store(0, fill);
+    let at = |row, column| CellPos {
+        row: Row::new(row).unwrap(),
+        col: Col::new(column).unwrap(),
+    };
+    let values = [
+        CellInput::Number(1.0),
+        CellInput::Number(9.0),
+        CellInput::Bool(true),
+        CellInput::Text("ab".into()),
+        CellInput::Blank,
+    ];
+
+    // Written for B2, asked in B4.
+    for (formula, is_told_when_paged) in [
+        ("=B2>A2", true),
+        ("=LEN(B2)", true),
+        ("=B2", true),
+        ("=Data!B2+1", true),
+        ("=ISTEXT($B2)", true),
+        ("=ISBLANK(B2)", true),
+        ("=A2", true),
+        ("=SUM($A$1:$A$8)", true),
+        ("=COUNTIF($B$1:$B$8,B2)=1", false),
+    ] {
+        let rule = Formula::new(formula).unwrap();
+        let in_cell = translate_formula(formula, 2, 0);
+
+        for value in &values {
+            let tried = [TriedCell {
+                at: at(3, 1),
+                value: value.clone(),
+            }];
+            let expected = shown_after_write(dense(), &in_cell, value);
+            let when_paged = if is_told_when_paged {
+                expected
+            } else {
+                RuleValue::NotLoaded
+            };
+
+            let context = format!("{formula} with {value:?}");
+            assert_eq!(value_in_view(dense(), &rule, &tried), expected, "{context}");
+            assert_eq!(
+                value_in_view(paged(), &rule, &tried),
+                when_paged,
+                "{context}"
+            );
+        }
+    }
+}
+
+/// For a rule that is written for B2. Nothing of the tried value may stay behind.
+fn value_in_view(mut store: CellStore, rule: &Formula, tried: &[TriedCell<'_>]) -> RuleValue {
+    let sheet_id = SheetId::new("s1").unwrap();
+    let permissions = Permissions::new(Vec::new()).unwrap();
+    let document = document(&[]);
+    let first_cell = CellPos {
+        row: Row::new(1).unwrap(),
+        col: Col::new(1).unwrap(),
+    };
+
+    let found = WorkbookView::new(&mut store, &document, &permissions, 0)
+        .rule_values(&sheet_id, rule, first_cell, tried);
+    let held = store.get_cell(0, 3, 1);
+    assert_eq!((held.num().to_bits(), held.string()), (0, None));
+    found[0]
+}
+
+#[test]
+fn a_list_follows_the_cell_and_compares_texts() {
+    let mut store = store();
+    store.set_number(0, 0, 5, 2.0, 0);
+    store.set_string(0, 1, 5, "Yes", 0);
+    store.set_formula(0, 2, 5, "=1=1", 0);
+    assert!(store.set_named_range("Choices", -1, 0, 0, 5, 2, 5));
+
+    let document = document(&[]);
+    let permissions = Permissions::new(Vec::new()).unwrap();
+    let view = WorkbookView::new(&mut store, &document, &permissions, 0);
+    let answers = |source: &str, values: &[CellInput<'static>]| {
+        let tried: Vec<_> = (0..)
+            .zip(values)
+            .map(|(row, value)| TriedCell {
+                at: CellPos {
+                    row: Row::new(row).unwrap(),
+                    col: Col::new(0).unwrap(),
+                },
+                value: value.clone(),
+            })
+            .collect();
+        let sheet_id = SheetId::new("s1").unwrap();
+        view.list_answers(
+            &sheet_id,
+            &Formula::new(source).unwrap(),
+            CellPos::A1,
+            &tried,
+        )
+    };
+
+    use RuleAnswer::{Fails, Passes};
+    let values = [
+        CellInput::Text("2".into()),
+        CellInput::Text("YES".into()),
+        CellInput::Bool(true),
+        CellInput::Number(3.0),
+        CellInput::Bool(false),
+    ];
+    for source in ["=$F$1:$F$3", "=Choices", "=Data!$F:$F"] {
+        assert_eq!(
+            answers(source, &values),
+            [Passes, Passes, Passes, Fails, Fails],
+            "{source}"
+        );
+    }
+    // Each row has its own list of one cell.
+    assert_eq!(
+        answers("=$F1", &values),
+        [Passes, Passes, Passes, Fails, Fails]
+    );
+    assert_eq!(
+        answers("=$F2", &values),
+        [Fails, Fails, Fails, Fails, Fails]
+    );
+    assert_eq!(answers("=Gone", &values), [Fails; 5]);
+}
+
+#[test]
+fn nothing_is_written_into_a_pivot() {
+    let (mut store, source, output) = fixture(12);
+    store.set_sheet_name(source, "s1", "Data");
+    store.set_sheet_name(output, "s2", "Report");
+    install(&mut store, source, output, 12, &[SUM]);
+    let status = store.pivot_status(output);
+    let [row, column, rows, columns] = [status[1], status[2], status[3], status[4]];
+    assert!(rows > 2 && columns > 2);
+
+    let document = document(&[]);
+    let cell = |row_index: u32, column_index: u32| {
+        let letter = char::from(b'A' + u8::try_from(column_index).unwrap());
+        format!("Report!{letter}{}", row_index + 1)
+    };
+    let last = cell(row + rows - 1, column + columns - 1);
+    for edit in [
+        write(&cell(row, column), "1"),
+        write(&last, "1"),
+        clear(&last),
+    ] {
+        let result = check(&mut store, &document, &edit);
+        assert_eq!(result.status, EditStatus::Refused, "{edit}");
+        assert_eq!(codes(&result)[0].0, ProblemCode::PivotOutput, "{edit}");
+    }
+
+    let beside = write(&cell(row, column + columns), "1");
+    assert_eq!(
+        check(&mut store, &document, &beside).status,
+        EditStatus::Changed
+    );
+}
+
+/// What isn't loaded and what is empty are two answers.
+#[test]
+fn a_cell_that_is_not_loaded_holds_nothing_we_know() {
+    let (columns, rows) = size();
+    let mut unloaded = CellStore::new();
+    let sheet = unloaded
+        .new_paged_sheet(columns, rows, 0, 1 << 20, 0)
+        .unwrap();
+    unloaded.set_sheet_name(sheet, "s1", "Data");
+    let empty = paged_store(0, |_| ());
+
+    let cells = SheetArea {
+        sheet_id: SheetId::new("s1").unwrap(),
+        area: Area::new(CellPos::A1, CellPos::A1),
+    };
+    for (mut store, is_known) in [(unloaded, false), (empty, true)] {
+        let document = document(&[]);
+        let permissions = Permissions::new(Vec::new()).unwrap();
+        let view = WorkbookView::new(&mut store, &document, &permissions, 0);
+        assert_eq!(view.is_blank(&cells), is_known);
+        assert_eq!(view.cells_not_loaded(&cells).is_none(), is_known);
+    }
+}
