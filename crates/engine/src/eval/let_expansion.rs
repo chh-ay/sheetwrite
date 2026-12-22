@@ -91,8 +91,8 @@ impl CellStore {
         let (result, bindings) = arguments.split_last().ok_or(FormulaError::Value)?;
         let mut writer = ValueWriter::default();
 
-        for [name, expression] in bindings.as_chunks::<2>().0 {
-            let name = used_let_name(name).ok_or(FormulaError::Value)?;
+        for [name_node, expression] in bindings.as_chunks::<2>().0 {
+            let name = used_let_name(name_node).ok_or(FormulaError::Value)?;
             let written = writer.write_into(expression.clone())?;
             let value = self.calculated_name(written, at, pass);
             writer.names.push(WrittenName::new(name, Some(value)));
@@ -126,10 +126,11 @@ struct WrittenName {
 
 impl WrittenName {
     fn new(name: &str, value: Option<Ast>) -> Self {
+        let nodes = value.as_ref().map_or(0, node_count);
         Self {
             name: name.into(),
-            nodes: value.as_ref().map_or(0, node_count),
             value,
+            nodes,
         }
     }
 }
@@ -218,12 +219,12 @@ impl ValueWriter {
                 self.write(body, lambdas + 1)
             }
             Ast::UnknownFunc(call) => {
-                let callee = self.value_of(&call.name, lambdas)?;
+                let named_lambda = self.value_of(&call.name, lambdas)?;
                 for argument in &mut call.args {
                     self.write(argument, lambdas)?;
                 }
 
-                if let Some(callee) = callee {
+                if let Some(callee) = named_lambda {
                     let arguments = std::mem::take(&mut call.args);
                     call.name = analysis::lambda::CALL.into();
                     call.args = std::iter::once(callee).chain(arguments).collect();
@@ -233,9 +234,7 @@ impl ValueWriter {
             other => {
                 let mut result = Ok(());
                 other.fold_children_mut(&mut |child| {
-                    if result.is_ok() {
-                        result = self.write(child, lambdas);
-                    }
+                    result = result.and_then(|()| self.write(child, lambdas));
                     true
                 });
                 result
