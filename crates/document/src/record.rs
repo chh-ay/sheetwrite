@@ -14,6 +14,7 @@ pub(crate) use choice::choice;
 pub(crate) use numbers::decimal_number;
 pub(crate) use numbers::whole_number;
 pub(crate) use numbers::write_number;
+pub(crate) use numbers::write_whole_number;
 pub(crate) use shapes::checked_list;
 pub(crate) use shapes::checked_text;
 pub(crate) use shapes::one_of;
@@ -436,17 +437,6 @@ impl Record for bool {
 
     fn is_left_out(&self) -> bool {
         !self
-    }
-}
-
-impl Record for u32 {
-    fn read(input: &mut Input<'_, '_>) -> Self {
-        let number = input.whole_number();
-        input.checked(number, || 0)
-    }
-
-    fn write(&self, out: &mut String) {
-        out.push_str(&self.to_string());
     }
 }
 

@@ -24,6 +24,12 @@ pub(crate) fn write_number(out: &mut String, number: f64) {
     out.push_str(&number.to_string());
 }
 
+/// Rust's formatting of `f64` is 6 KB of WebAssembly that whole numbers don't
+/// need.
+pub(crate) fn write_whole_number(out: &mut String, number: i64) {
+    out.push_str(&number.to_string());
+}
+
 impl Record for u8 {
     fn read(input: &mut Input<'_, '_>) -> Self {
         let number = input.whole_number();
@@ -31,7 +37,18 @@ impl Record for u8 {
     }
 
     fn write(&self, out: &mut String) {
-        write_number(out, f64::from(*self));
+        write_whole_number(out, i64::from(*self));
+    }
+}
+
+impl Record for u32 {
+    fn read(input: &mut Input<'_, '_>) -> Self {
+        let number = input.whole_number();
+        input.checked(number, || 0)
+    }
+
+    fn write(&self, out: &mut String) {
+        write_whole_number(out, i64::from(*self));
     }
 }
 
@@ -61,7 +78,7 @@ macro_rules! whole_number {
             }
 
             fn write(&self, out: &mut String) {
-                $crate::record::write_number(out, f64::from(self.0));
+                $crate::record::write_whole_number(out, i64::from(self.0));
             }
         }
     };
