@@ -2,7 +2,7 @@
 // and sheets. Undo never writes one of them over a peer's work: a step leaves an item out once a
 // peer wrote the same item, or moved the rows or columns it lies on.
 
-import { axisResize, type AxisResize, indexAfterResize, isResizeOperation } from "./axis-resize.js";
+import { type AxisChange, axisChange, indexAfterChange } from "./axis-resize.js";
 import { ruleAreas } from "./conditional-format.js";
 import { rangesIntersect, rebaseRangeSpan, SHEET_LAST } from "./store/ranges.js";
 import type { Range, SheetId } from "./types/coordinates.js";
@@ -11,7 +11,7 @@ import type { DocumentOp } from "./types/document.js";
 interface Place {
   readonly range: Range;
   /** The only direction in which rows or columns move the item; both when left out. */
-  readonly along?: AxisResize["axis"];
+  readonly along?: AxisChange["axis"];
 }
 
 export interface StepItem {
@@ -198,11 +198,11 @@ function without_items(
   return kept.length > 0 ? { ...operation, patch: Object.fromEntries(kept) } : null;
 }
 
-function range_after(range: Range, { axis, at, delta }: AxisResize): Range | null {
-  return rebaseRangeSpan(range, axis === "row" ? "row" : "column", indexAfterResize(at, delta));
+function range_after(range: Range, edit: AxisChange): Range | null {
+  return rebaseRangeSpan(range, edit.axis === "row" ? "row" : "column", indexAfterChange(edit));
 }
 
-function moves({ range, along }: Place, edit: AxisResize): boolean {
+function moves({ range, along }: Place, edit: AxisChange): boolean {
   if (range.sheet !== edit.sheet || (along !== undefined && along !== edit.axis)) return false;
 
   const after = range_after(range, edit);
@@ -211,27 +211,94 @@ function moves({ range, along }: Place, edit: AxisResize): boolean {
 }
 
 /** `operation` without the items that lie on rows or columns that a peer's `edit` moves. */
-export function withoutMovedItems(operation: DocumentOp, edit: AxisResize): DocumentOp | null {
+export function withoutMovedItems(operation: DocumentOp, edit: AxisChange): DocumentOp | null {
   return without_items(operation, (item) => item.places.some((place) => moves(place, edit)));
 }
 
-function same_item(one: StepItem, other: StepItem): boolean {
-  if (one.kind !== other.kind) return false;
-  if (one.id !== undefined) return one.id === other.id;
+function item_after(item: StepItem, edit: AxisChange): StepItem {
+  if (!item.places.some((at) => moves(at, edit))) return item;
 
-  return one.places.some((mine) =>
-    other.places.some((theirs) => rangesIntersect(mine.range, theirs.range)),
-  );
-}
-
-function item_after(item: StepItem, edit: AxisResize): StepItem {
   const places = item.places.flatMap((at): Place[] => {
-    if (!moves(at, edit)) return [at];
-
-    const range = range_after(at.range, edit);
+    const range = moves(at, edit) ? range_after(at.range, edit) : at.range;
     return range ? [{ ...at, range }] : [];
   });
   return { ...item, places };
+}
+
+/** Ranges by their first row, each with the last row that it or one before it reaches. */
+class RangeLookup {
+  private readonly ranges: readonly Range[];
+  private readonly reach: number[] = [];
+
+  constructor(ranges: Range[]) {
+    this.ranges = ranges.sort((left, right) => left.start.row - right.start.row);
+
+    let last = -1;
+    for (const { end } of this.ranges) {
+      last = Math.max(last, end.row);
+      this.reach.push(last);
+    }
+  }
+
+  meets(range: Range): boolean {
+    let [low, high] = [0, this.ranges.length];
+    while (low < high) {
+      const middle = (low + high) >>> 1;
+      if (this.ranges[middle]!.start.row <= range.end.row) low = middle + 1;
+      else high = middle;
+    }
+
+    for (let index = low - 1; index >= 0 && this.reach[index]! >= range.start.row; index--) {
+      if (rangesIntersect(this.ranges[index]!, range)) return true;
+    }
+    return false;
+  }
+}
+
+/** What a peer wrote, at one point in the user's history. */
+export class PeerItems {
+  private ids: Set<string> | null = null;
+  private readonly places = new Map<string, RangeLookup>();
+
+  constructor(private readonly items: readonly StepItem[]) {}
+
+  /** Whether the peer wrote the same item: one with its kind and id, or without an id at its place. */
+  has(item: StepItem): boolean {
+    this.ids ??= this.look_up();
+    if (item.id !== undefined) return this.ids.has(`${item.kind}\n${item.id}`);
+
+    return item.places.some(
+      ({ range }) => this.places.get(`${item.kind}\n${range.sheet}`)?.meets(range) ?? false,
+    );
+  }
+
+  /** The items where they lie after a row or column edit of the user. */
+  after(edit: AxisChange): PeerItems {
+    const items = this.items.map((item) => item_after(item, edit));
+    return items.every((item, index) => item === this.items[index]) ? this : new PeerItems(items);
+  }
+
+  private look_up(): Set<string> {
+    const ids = new Set<string>();
+    const ranges = new Map<string, Range[]>();
+
+    for (const { kind, id, places } of this.items) {
+      if (id !== undefined) {
+        ids.add(`${kind}\n${id}`);
+        continue;
+      }
+
+      for (const { range } of places) {
+        const key = `${kind}\n${range.sheet}`;
+        const list = ranges.get(key);
+        if (list) list.push(range);
+        else ranges.set(key, [range]);
+      }
+    }
+
+    for (const [key, list] of ranges) this.places.set(key, new RangeLookup(list));
+    return ids;
+  }
 }
 
 /**
@@ -240,20 +307,20 @@ function item_after(item: StepItem, edit: AxisResize): StepItem {
  */
 export function withoutItemsOfPeer(
   operations: readonly DocumentOp[],
-  written: readonly StepItem[],
-): { kept: DocumentOp[]; written: readonly StepItem[] } {
+  written: PeerItems,
+): { kept: DocumentOp[]; written: PeerItems } {
   const kept: DocumentOp[] = [];
   let theirs = written;
 
   for (const operation of operations) {
-    if (isResizeOperation(operation)) {
-      const edit = axisResize(operation);
-      theirs = theirs.map((item) => item_after(item, edit));
+    const edit = axisChange(operation);
+    if (edit) {
+      theirs = theirs.after(edit);
       kept.push(operation);
       continue;
     }
 
-    const rest = without_items(operation, (item) => theirs.some((peer) => same_item(item, peer)));
+    const rest = without_items(operation, (item) => theirs.has(item));
     if (rest) kept.push(rest);
   }
 

@@ -112,6 +112,30 @@ test.each(moves)("undo of %s restores names and a formula", (_name, move) => {
   store.dispose();
 });
 
+test("a cut into a spill is undone, and the formula spills again", () => {
+  const { store, controller } = open_document();
+  const at = (row: number, col: number) => ({ sheet: "a", row, col });
+  const column = () => [0, 1, 2].map((row) => store.getCell(at(row, 0)).resolved);
+  controller.commit(
+    [
+      { op: "set", addr: at(0, 0), value: { kind: "formula", src: "=SEQUENCE(3)" } },
+      { op: "set", addr: at(6, 3), value: { kind: "literal", value: 7 } },
+    ],
+    "api",
+  );
+
+  const cut: DocumentOp = { op: "moveCells", range: range("a", [6, 6], [3, 3]), to: at(1, 0) };
+  controller.commit([cut], "api");
+  expect(column()).toEqual(["#SPILL!", 7, null]);
+
+  controller.undo();
+  expect(column()).toEqual([1, 2, 3]);
+  expect(store.getCell(at(6, 3)).resolved).toBe(7);
+
+  controller.destroy();
+  store.dispose();
+});
+
 test("a name whose cell a cut is pasted over reads #REF! in the document too, until undo", () => {
   const { store, controller } = open_document();
   const rate: NamedRangeSnapshot = { name: "Rate", range: range("a", [3, 3], [1, 1]) };

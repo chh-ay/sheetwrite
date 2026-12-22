@@ -1,10 +1,13 @@
-import { lineEditNumbers } from "./a1.js";
+import { type FormulaAxisEdit, lineEditNumbers } from "./a1.js";
 import { sliceBlock } from "./atomic-batch.js";
 import {
+  type AxisChange,
   type AxisResize,
   axisResize,
   crossResize,
-  indexAfterResize,
+  type ChangeSequence,
+  indexAfterChange,
+  isSwap,
   isResizeOperation,
   movedOperations,
   movedReverse,
@@ -17,11 +20,12 @@ import {
   linesChange,
   withFollowedFormulas,
 } from "./history-formulas.js";
-import { type StepItem, withoutItemsOfPeer, withoutMovedItems } from "./history-items.js";
+import { type PeerItems, withoutItemsOfPeer, withoutMovedItems } from "./history-items.js";
 import { editedCells, isAxisEdit } from "./operation-facts.js";
-import { pivotAxisPlan, rebasePivot } from "./pivot.js";
-import { cellCount, piecesAfterResize, type RangePiece, wholeRange } from "./range-pieces.js";
+import { pivotAxisPlan, pivotSpanAfterMove, rebasePivot } from "./pivot.js";
+import { cellCount, piecesAfterChange, type RangePiece, wholeRange } from "./range-pieces.js";
 import { decodeRestoreBlock } from "./restore-block.js";
+import { rowOrderAfter } from "./row-order.js";
 import { objectOperationAfterEdit } from "./store/object-changes.js";
 import type { TransactionPreparation } from "./transaction-preparation.js";
 import type { CellAddress, Range, SheetId } from "./types/coordinates.js";
@@ -123,7 +127,7 @@ export function historyStepName(reason: CommitReason, operations: readonly Docum
 
 /** A peer's edits, in the coordinates of one point in the user's history. */
 interface CarriedEdits {
-  readonly edits: readonly AxisResize[];
+  readonly edits: ChangeSequence;
   /** The row or column count after them. */
   readonly extent: number;
   /** The name that formulas use for the edited sheet. */
@@ -273,14 +277,14 @@ export class UndoManager {
   }
 
   /**
-   * Move every step past a row or column edit that a peer made. A step's undo
+   * Move every step past a row or column edit that a peer made: an insert, a delete or a move. A step's undo
    * applies to the sheet right after the step and its redo to the sheet right
    * before it, so the edit is carried back from step to step. The user's own
    * edits, undo and redo move nothing: when their turn comes, the sheet is
    * again as each step left it. `extent` is the sheet's row or column count
    * right after the edit.
    */
-  rebaseAxis(edit: AxisResize, extent: number, sheetName: string): void {
+  rebaseAxis(edit: AxisChange, extent: number, sheetName: string): void {
     this.joinable = null;
     const change: CarriedEdits = { edits: [edit], extent, sheetName };
 
@@ -306,31 +310,8 @@ export class UndoManager {
     for (const entry of this.undo_stack) this.undo_snapshot_bytes += entry_snapshot_bytes(entry);
   }
 
-  /**
-   * Carries the notes, links, merges and protected ranges of the saved steps past cells of
-   * `sheet` that a peer moved. `edit` is what the engine's `objectChangesAfterEdit` takes.
-   */
-  moveObjects(sheet: SheetId, edit: Uint32Array): void {
-    const follow = (operations: readonly DocumentOp[]) =>
-      operations.flatMap((operation) => objectOperationAfterEdit(operation, sheet, edit) ?? []);
-
-    for (const entries of [this.undo_stack, this.redo_stack]) {
-      for (const entry of [...entries].reverse()) {
-        // Older steps count from where the cells were before the user moved them.
-        if (entry.redo.some(moves_cells_on_sheet)) break;
-
-        const size = entry_size(entry);
-        entry.redo = follow(entry.redo);
-        for (const part of entry.undo) {
-          if (part.kind === "patches") part.patches = follow(part.patches);
-        }
-        if (entry_size(entry) < size) entry.shortened = true;
-      }
-    }
-  }
-
   /** Leaves out of every step what it would write over the `items` that a peer just wrote. */
-  keepPeerItems(items: readonly StepItem[]): void {
+  keepPeerItems(items: PeerItems): void {
     this.joinable = null;
 
     for (const entries of [this.undo_stack, this.redo_stack]) {
@@ -466,12 +447,16 @@ export class UndoManager {
     return { moved, change };
   }
 
-  private pivot_mapper(edit: AxisResize, extent: number): PivotMapper {
-    const { sheet, axis, at, delta } = edit;
-    const remap = indexAfterResize(at, delta);
+  private pivot_mapper(edit: AxisChange, extent: number): PivotMapper {
+    const { sheet, axis, at } = edit;
+    const remap = indexAfterChange(edit);
     // As in the store, a deleted anchor stays inside the sheet, so the entry still applies.
     const anchor_fallback = Math.max(0, Math.min(at, extent - 1));
-    const plan = pivotAxisPlan({ sheet, axis, remap, anchorFallback: anchor_fallback });
+    const span = isSwap(edit) ? pivotSpanAfterMove(at, edit.first, at + edit.second) : undefined;
+    const plan = pivotAxisPlan({ sheet, axis, remap, anchorFallback: anchor_fallback, span });
+
+    // A move deletes no anchor.
+    if (isSwap(edit)) return (pivot, owner) => rebasePivot(pivot, owner, plan);
 
     return (pivot, owner) => {
       const recorded = this.fallback_anchors.get(pivot);
@@ -480,7 +465,7 @@ export class UndoManager {
         recorded.deletion.sheet === sheet &&
         recorded.deletion.axis === axis &&
         recorded.deletion.at === at &&
-        recorded.deletion.delta === -delta
+        recorded.deletion.delta === -edit.delta
       ) {
         return recorded.before;
       }
@@ -648,12 +633,9 @@ function snapshot_pieces(part: RangeSnapshotPart): readonly RangePiece[] {
   return part.pieces ?? [wholeRange(part.range)];
 }
 
-function pieces_after(
-  pieces: readonly RangePiece[],
-  edits: readonly AxisResize[],
-): readonly RangePiece[] {
+function pieces_after(pieces: readonly RangePiece[], edits: ChangeSequence): readonly RangePiece[] {
   let left = pieces;
-  for (const edit of edits) left = left.flatMap((piece) => piecesAfterResize(piece, edit));
+  for (const edit of edits) left = left.flatMap((piece) => piecesAfterChange(piece, edit));
   return left;
 }
 
@@ -747,13 +729,19 @@ function returning_step(crossings: PassedResize[]): ResizeStep {
   };
 }
 
-function address_mapper({ sheet, axis, at, delta }: AxisResize): AddressMapper {
-  const remap = indexAfterResize(at, delta);
-  return (addr) => rebase_addr(addr, sheet, axis, remap);
+function address_mapper(edit: AxisChange): AddressMapper {
+  const remap = indexAfterChange(edit);
+  return (addr) => rebase_addr(addr, edit.sheet, edit.axis, remap);
 }
 
-/** Null when the edit deleted a corner of the range. */
-function rebase_range(range: Range, map_addr: AddressMapper): Range | null {
+/** Null when the edit deleted a corner of the range, or moved lines in it or out of it. */
+function rebase_range(range: Range, edit: AxisChange): Range | null {
+  if (isSwap(edit)) {
+    const [whole, ...others] = piecesAfterChange(wholeRange(range), edit);
+    return whole && others.length === 0 ? whole.range : null;
+  }
+
+  const map_addr = address_mapper(edit);
   const start = map_addr({ sheet: range.sheet, ...range.start });
   const end = map_addr({ sheet: range.sheet, ...range.end });
   if (!start || !end) return null;
@@ -766,7 +754,7 @@ function rebase_range(range: Range, map_addr: AddressMapper): Range | null {
 
 function rebase_patches(
   patches: readonly DocumentOp[],
-  edit: AxisResize,
+  edit: AxisChange,
   map_pivot: PivotMapper,
 ): DocumentOp[] {
   const map_addr = address_mapper(edit);
@@ -785,36 +773,31 @@ function rebase_patches(
       }
 
       case "setRange":
-        for (const piece of piecesAfterResize(wholeRange(patch.range), edit)) {
+        for (const piece of piecesAfterChange(wholeRange(patch.range), edit)) {
           const cells = cells_in(patch.cells, piece);
           if (cells.length > 0) out.push({ ...patch, range: piece.range, cells });
         }
         break;
 
       case "setBlock":
-        for (const piece of piecesAfterResize(wholeRange(patch.range), edit)) {
+        for (const piece of piecesAfterChange(wholeRange(patch.range), edit)) {
           out.push(block_piece(patch, piece));
         }
         break;
 
       case "setRangeStyle":
       case "clearRange":
-        for (const { range } of piecesAfterResize(wholeRange(patch.range), edit)) {
+        for (const { range } of piecesAfterChange(wholeRange(patch.range), edit)) {
           out.push({ ...patch, range });
         }
         break;
 
-      case "permuteRows": {
-        const range = rebase_range(patch.range, map_addr);
-        // The order names each row of the range, so it fits only a range that
-        // kept its row count.
-        const row_span = patch.range.end.row - patch.range.start.row;
-        if (range && range.end.row - range.start.row === row_span) out.push({ ...patch, range });
+      case "permuteRows":
+        out.push(...(rowOrderAfter(patch, edit) ?? []));
         break;
-      }
 
       case "addTable": {
-        const range = rebase_range(patch.table.range, map_addr);
+        const range = rebase_range(patch.table.range, edit);
         if (range && column_count(range) === patch.table.columns.length) {
           out.push({ ...patch, table: { ...patch.table, range } });
         }
@@ -826,7 +809,7 @@ function rebase_patches(
           out.push(patch);
           break;
         }
-        const range = rebase_range(patch.patch.range, map_addr);
+        const range = rebase_range(patch.patch.range, edit);
         const { columns } = patch.patch;
         if (range && (columns === undefined || column_count(range) === columns.length)) {
           out.push({ ...patch, patch: { ...patch.patch, range } });
@@ -843,9 +826,12 @@ function rebase_patches(
       case "removeMerge":
       case "setHyperlink":
       case "setProtectedRange": {
-        const { sheet, at, delta } = edit;
+        const { sheet, at } = edit;
+        const lines: FormulaAxisEdit = isSwap(edit)
+          ? { kind: "move", from: at, count: edit.first, to: at + edit.second }
+          : { kind: "shift", at, delta: edit.delta };
         const axis = edit.axis === "row" ? "row" : "column";
-        const numbers = Uint32Array.from(lineEditNumbers(axis, { kind: "shift", at, delta }));
+        const numbers = Uint32Array.from(lineEditNumbers(axis, lines));
         const moved = objectOperationAfterEdit(patch, sheet, numbers);
         if (moved) out.push(moved);
         break;

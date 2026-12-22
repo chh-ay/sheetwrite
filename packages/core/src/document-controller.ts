@@ -1,14 +1,13 @@
 // Inverse capture and the undo and redo stacks. `GridImpl` creates one per grid;
 // `SheetwriteStore` creates one for a rollback.
 
-import { lineEditNumbers } from "./a1.js";
 import {
   atomicBatchLimits,
   isAtomicBatch,
   markAtomicBatch,
   splitOversizedBlocks,
 } from "./atomic-batch.js";
-import { axisResize, isResizeOperation, placedAtEnds } from "./axis-resize.js";
+import { axisChange, isSwap, placedAtEnds } from "./axis-resize.js";
 import { readBlockArraysOnce } from "./block-ingress.js";
 import { chartTouchesSheet, cloneChartDefinition } from "./chart-definition.js";
 import { findDashboardItem } from "./dashboard.js";
@@ -34,7 +33,7 @@ import {
 } from "./document-protocol.js";
 import { SheetwriteError } from "./errors.js";
 import { type CapturedInverse, HistoryCells, type InversePart } from "./history-cells.js";
-import { itemsOf } from "./history-items.js";
+import { itemsOf, PeerItems, type StepItem } from "./history-items.js";
 import {
   type HistoryAction,
   type HistoryResourceStats,
@@ -58,6 +57,7 @@ import {
 import type { PermuteRowsOperation } from "./row-order.js";
 import { cloneQuery, findQuery } from "./saved-query.js";
 import { storeEngine } from "./store/engine-registry.js";
+import { tablesBeforeMoveBack } from "./store/line-items.js";
 import { cellBlockMove, type MoveCellsOperation } from "./store/move-cells.js";
 import { rangesIntersect } from "./store/ranges.js";
 import type { UnloadedIssue } from "./store/unloaded-cells.js";
@@ -584,6 +584,7 @@ export class DocumentController {
 
       case "moveRows":
         return [
+          ...tablesBeforeMoveBack(this.sheet_by_id(patch.sheet)?.tables ?? [], patch),
           {
             op: "moveRows",
             sheet: patch.sheet,
@@ -1124,8 +1125,11 @@ export class DocumentController {
     const lost = storeEngine(this.options.store)?.moveLosses(patch);
     if (!lost) return [];
 
+    // The store gives the names back after a move of whole lines (`LineRecord`).
+    const names = patch.op === "moveCells" ? lost.names : [];
+
     return [
-      ...lost.names.map((name): DocumentOp => ({ op: "setNamedRange", namedRange: { ...name } })),
+      ...names.map((name): DocumentOp => ({ op: "setNamedRange", namedRange: { ...name } })),
       ...lost.cells.flatMap((addr) => cells.cells(addr.sheet, [addr])),
     ];
   }
@@ -1333,7 +1337,7 @@ export class DocumentController {
   ): (() => void)[] {
     const extents = new Map<SheetId, { row: number; col: number }>();
     for (const patch of patches) {
-      const edit = isResizeOperation(patch) ? axisResize(patch) : null;
+      const edit = axisChange(patch);
       if (!edit) continue;
 
       let extent = extents.get(edit.sheet);
@@ -1342,14 +1346,31 @@ export class DocumentController {
         extent = { row: sheet?.rowCount ?? 0, col: sheet?.columns.length ?? 0 };
         extents.set(edit.sheet, extent);
       }
-      extent[edit.axis] -= edit.delta;
+      if (!isSwap(edit)) extent[edit.axis] -= edit.delta;
     }
 
     const names = new Map(names_before);
     const moves: (() => void)[] = [];
 
+    let items: StepItem[] = [];
+    // Items that a peer wrote between two other edits go through the steps together.
+    const keep_items = (): void => {
+      if (items.length === 0) return;
+
+      const written = new PeerItems(items);
+      moves.push(() => this.history.keepPeerItems(written));
+      items = [];
+    };
+
     for (const patch of patches) {
+      const written = itemsOf(patch);
+      if (written.length > 0) {
+        items.push(...written);
+        continue;
+      }
+
       if (patch.op === "renameSheet") {
+        keep_items();
         const { sheet, name } = patch;
         const before = names.get(sheet) ?? name;
         names.set(sheet, name);
@@ -1357,30 +1378,18 @@ export class DocumentController {
         continue;
       }
 
-      if (patch.op === "moveRows" || patch.op === "moveColumns") {
-        const { sheet, from, count, to } = patch;
-        const axis = patch.op === "moveRows" ? "row" : "column";
-        const numbers = Uint32Array.from(lineEditNumbers(axis, { kind: "move", from, count, to }));
-        moves.push(() => this.history.moveObjects(sheet, numbers));
-        continue;
-      }
-
-      const items = itemsOf(patch);
-      if (items.length > 0) {
-        moves.push(() => this.history.keepPeerItems(items));
-        continue;
-      }
-
-      const edit = isResizeOperation(patch) ? axisResize(patch) : null;
+      const edit = axisChange(patch);
       const extent = edit && extents.get(edit.sheet);
       if (!edit || !extent) continue;
 
-      extent[edit.axis] += edit.delta;
+      keep_items();
+      if (!isSwap(edit)) extent[edit.axis] += edit.delta;
       const lines = extent[edit.axis];
       const name = names.get(edit.sheet) ?? "";
       moves.push(() => this.history.rebaseAxis(edit, lines, name));
     }
 
+    keep_items();
     return moves;
   }
 
