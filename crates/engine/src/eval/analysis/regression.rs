@@ -4,7 +4,7 @@ use super::super::array::{ast_produces_array, Shapes};
 use super::super::functions::{numeric_entries, require_arity, FuncAccumulator};
 use super::super::lift::ValueArgs;
 use super::super::matrix::{optional_ast, EvalMatrix, SPILL_MAX_RECOMPUTE_CELLS};
-use super::super::shape::{ArrayShape, Extent};
+use super::super::shape::{Extent, SizeBound};
 use super::super::statistics;
 use super::super::value::{aggregate_number, bool_from_value};
 use super::super::{EvalAt, EvalPass};
@@ -68,7 +68,6 @@ const PROBABILITY_TOLERANCE: f64 = 1e-12;
 const QR_DEPENDENCE_FACTOR: f64 = 64.0;
 const QR_WORK_PER_CELL: usize = 4;
 const LINEST_MAX_ARGS: usize = 4;
-const FREQUENCY_ARGS: usize = 2;
 
 /// The legacy names use the same rules as their current names. The array
 /// functions evaluate through the array hooks only.
@@ -128,124 +127,21 @@ pub(crate) const fn produces_array(function: Function, _: &[Ast], _: Shapes<'_>)
     )
 }
 
-fn argument_shape(
-    store: &CellStore,
-    ast: &Ast,
-    sheet: SheetHandle,
-    pass: &mut EvalPass<'_>,
-) -> FormulaResult<ArrayShape> {
-    match ast {
-        Ast::Num(_) | Ast::Bool(_) | Ast::Str(_) | Ast::Error(_) => Ok(ArrayShape::CELL),
-        // A scalar expression such as 1/0 or A1*2 gives one value; its
-        // error, if any, appears when it is evaluated.
-        _ if !is_reference(ast, store.name_scope(sheet))
-            && !ast_produces_array(ast, pass.shapes(store.name_scope(sheet))) =>
-        {
-            Ok(ArrayShape::CELL)
-        }
-        Ast::Missing
-        | Ast::Parameter { .. }
-        | Ast::Lambda(_)
-        | Ast::RegexPattern(_)
-        | Ast::Name(_)
-        | Ast::DefinedName(..)
-        | Ast::UnresolvedStructured(_)
-        | Ast::Structured(_)
-        | Ast::Cell(..)
-        | Ast::SheetCell(..)
-        | Ast::AbsCell(..)
-        | Ast::Range(..)
-        | Ast::SheetRange(..)
-        | Ast::AbsRange(..)
-        | Ast::SheetSpan(_)
-        | Ast::InvalidRef
-        | Ast::Func(..)
-        | Ast::UnknownFunc(..)
-        | Ast::Bin(..)
-        | Ast::Cmp(..)
-        | Ast::Neg(..)
-        | Ast::Pos(..)
-        | Ast::Percent(..)
-        | Ast::LetSlot { .. }
-        | Ast::LetName { .. }
-        | Ast::Array { .. } => store.matrix_shape(ast, sheet, pass),
-    }
-}
-
-/// Returns an upper bound of the result shape without evaluating arguments.
-/// FREQUENCY ignores bins that are not numbers, and the LINEST `stats` argument
-/// can be a formula, so the evaluated result can be smaller.
-pub(crate) fn shape(
+pub(crate) fn size_bound(
     store: &CellStore,
     function: Function,
     arguments: &[Ast],
     sheet: SheetHandle,
-    pass: &mut EvalPass<'_>,
-) -> FormulaResult<ArrayShape> {
-    let (rows, columns) = if function == Function::FREQUENCY {
-        if arguments.len() != FREQUENCY_ARGS {
-            return Err(FormulaError::Value);
+) -> SizeBound {
+    match (function, arguments) {
+        (Function::FREQUENCY, [_, bins]) => store
+            .argument_bound(bins, sheet)
+            .and_then(|extent| SizeBound::at_most(extent.cells() + 1, 1)),
+        (Function::TREND | Function::GROWTH, [known_y, ..]) => {
+            let new_x = optional_ast(arguments, 2).unwrap_or(known_y);
+            store.argument_bound(new_x, sheet).or_smaller()
         }
-        let data_cells = argument_shape(store, &arguments[0], sheet, pass)?.cells;
-        let bin_cells = argument_shape(store, &arguments[1], sheet, pass)?.cells;
-        validate_frequency_resources(data_cells, bin_cells)?;
-        (bin_cells + 1, 1)
-    } else if function == Function::MODE_MULT {
-        if arguments.is_empty() || arguments.len() > MAX_FUNCTION_ARGS {
-            return Err(FormulaError::Value);
-        }
-        let mut cells = 0usize;
-        for argument in arguments {
-            let arg_cells = argument_shape(store, argument, sheet, pass)?.cells;
-            cells = cells.checked_add(arg_cells).ok_or(FormulaError::Num)?;
-        }
-        validate_mode_resources(cells)?;
-        // A mode occurs at least twice, so at most half of the values are modes.
-        (cells.div_euclid(2).max(1), 1)
-    } else {
-        if arguments.is_empty() || arguments.len() > LINEST_MAX_ARGS {
-            return Err(FormulaError::Value);
-        }
-        let known_y = argument_shape(store, &arguments[0], sheet, pass)?;
-        let known_x = optional_ast(arguments, 1)
-            .map_or(Ok(known_y), |ast| argument_shape(store, ast, sheet, pass))?;
-        let predictors =
-            predictor_count(known_y.rows, known_y.columns, known_x.rows, known_x.columns)?;
-        validate_fit_resources(known_y.cells, predictors)?;
-        if function == Function::LINEST || function == Function::LOGEST {
-            (statistics_rows_bound(arguments), predictors + 1)
-        } else if let Some(ast) = optional_ast(arguments, 2) {
-            let new = argument_shape(store, ast, sheet, pass)?;
-            let output = prediction_shape(predictors, known_y.columns == 1, new.rows, new.columns)?;
-            validate_prediction_resources(
-                known_y.cells + known_x.cells,
-                new.rows,
-                new.columns,
-                new.cells,
-            )?;
-            (output.rows, output.columns)
-        } else {
-            (known_y.rows, known_y.columns)
-        }
-    };
-    ArrayShape::of(rows, columns)
-}
-
-pub(crate) fn bound(
-    store: &CellStore,
-    function: Function,
-    arguments: &[Ast],
-    sheet: SheetHandle,
-    pass: &mut EvalPass<'_>,
-) -> Result<usize, FormulaError> {
-    shape(store, function, arguments, sheet, pass).map(|shape| shape.cells)
-}
-
-fn statistics_rows_bound(arguments: &[Ast]) -> usize {
-    match optional_ast(arguments, 3) {
-        None | Some(Ast::Bool(false)) => 1,
-        Some(Ast::Num(number)) if *number == 0.0 => 1,
-        Some(_) => STATS_ROWS,
+        _ => SizeBound::UNKNOWN,
     }
 }
 
@@ -283,10 +179,9 @@ const fn prediction_shape(
 
 fn validate_prediction_resources(
     input_cells: usize,
-    new_rows: usize,
-    new_cols: usize,
-    new_cells: usize,
+    new_x: &EvalMatrix,
 ) -> Result<(), FormulaError> {
+    let new_cells = new_x.values.len();
     if new_cells > SPILL_MAX_RECOMPUTE_CELLS {
         return Err(FormulaError::Num);
     }
@@ -294,7 +189,7 @@ fn validate_prediction_resources(
         .checked_add(new_cells)
         .and_then(|cells| cells.checked_mul(size_of::<Value>()))
         .ok_or(FormulaError::Num)?;
-    EvalMatrix::validate_shape(new_rows, new_cols, 1, input_bytes)?;
+    EvalMatrix::validate_shape(new_x.rows, new_x.columns, 1, input_bytes)?;
     Ok(())
 }
 
@@ -327,6 +222,19 @@ fn validate_frequency_resources(data_cells: usize, bin_cells: usize) -> Result<(
     Ok(())
 }
 
+/// `OFFSET(A1,{0;1},0)`: one reference for each element, not one array.
+fn gives_several_references(ast: &Ast, shapes: Shapes<'_>) -> bool {
+    let Ast::Func(func @ (Func::Offset | Func::Indirect), arguments, _) = ast else {
+        return false;
+    };
+
+    let base_arguments = usize::from(*func == Func::Offset);
+    arguments
+        .iter()
+        .skip(base_arguments)
+        .any(|selector| ast_produces_array(selector, shapes))
+}
+
 struct Evaluation<'a, 'p> {
     store: &'a CellStore,
     sheet: SheetHandle,
@@ -334,7 +242,16 @@ struct Evaluation<'a, 'p> {
     depth: usize,
 }
 impl Evaluation<'_, '_> {
+    fn known_size(&self, ast: &Ast) -> Option<Extent> {
+        self.store.argument_bound(ast, self.sheet).known()
+    }
+
     fn matrix(&mut self, ast: &Ast) -> Result<EvalMatrix, FormulaError> {
+        let shapes = self.pass.shapes(self.store.name_scope(self.sheet));
+        if gives_several_references(ast, shapes) {
+            return Err(FormulaError::Value);
+        }
+
         if let Some(matrix) =
             self.store
                 .eval_dynamic_array(ast, self.sheet, self.pass, self.depth + 1)
@@ -344,9 +261,6 @@ impl Evaluation<'_, '_> {
         let value = self
             .store
             .eval_ast(ast, self.sheet, self.pass, self.depth + 1);
-        if let Value::Error(error) = value {
-            return Err(error);
-        }
         Ok(EvalMatrix::new(1, 1, vec![value]))
     }
     fn boolean(
@@ -373,7 +287,6 @@ pub(crate) fn evaluate_array(
     pass: &mut EvalPass<'_>,
 ) -> Result<EvalMatrix, FormulaError> {
     let EvalAt { sheet, depth } = at;
-    shape(store, function, arguments, sheet, pass)?;
     let mut evaluation = Evaluation {
         store,
         sheet,
@@ -386,6 +299,23 @@ pub(crate) fn evaluate_array(
     if function == Function::MODE_MULT {
         return modes(&mut evaluation, arguments);
     }
+    if arguments.is_empty() || arguments.len() > LINEST_MAX_ARGS {
+        return Err(FormulaError::Value);
+    }
+
+    if matches!(arguments[0], Ast::Func(Func::Union, ..)) {
+        return Err(FormulaError::Ref);
+    }
+
+    if let (Some(known_y), Some(known_x)) = (
+        evaluation.known_size(&arguments[0]),
+        evaluation.known_size(optional_ast(arguments, 1).unwrap_or(&arguments[0])),
+    ) {
+        let predictors =
+            predictor_count(known_y.rows, known_y.columns, known_x.rows, known_x.columns)?;
+        validate_fit_resources(known_y.cells(), predictors)?;
+    }
+
     let y_matrix = evaluation.matrix(&arguments[0])?;
     let x_matrix = if let Some(ast) = optional_ast(arguments, 1) {
         evaluation.matrix(ast)?
@@ -401,8 +331,22 @@ pub(crate) fn evaluate_array(
     let is_vertical = y_matrix.columns == 1;
     let is_exponential = function == Function::LOGEST || function == Function::GROWTH;
     let is_prediction = function == Function::TREND || function == Function::GROWTH;
-    let has_intercept = evaluation.boolean(arguments, if is_prediction { 3 } else { 2 }, true)?;
+    let predictors = predictor_count(
+        y_matrix.rows,
+        y_matrix.columns,
+        x_matrix.rows,
+        x_matrix.columns,
+    )?;
+    // Excel checks these two sizes first, then an argument that is an error,
+    // then the options, then the values.
+    for matrix in [&y_matrix, &x_matrix] {
+        if let [Value::Error(error)] = matrix.values.as_slice() {
+            return Err(*error);
+        }
+    }
+
     if !is_prediction {
+        let has_intercept = evaluation.boolean(arguments, 2, true)?;
         let has_statistics = evaluation.boolean(arguments, 3, false)?;
         let options = FitOptions {
             is_vertical,
@@ -410,23 +354,30 @@ pub(crate) fn evaluate_array(
             is_exponential,
             has_statistics,
         };
-        let fit = fit(&y_matrix, &x_matrix, options)?;
+        let fit = fit(&y_matrix, &x_matrix, predictors, options)?;
         let rows = if has_statistics { STATS_ROWS } else { 1 };
         return fit.statistics(rows, is_exponential);
     }
     let options = FitOptions {
         is_vertical,
-        has_intercept,
+        has_intercept: evaluation.boolean(arguments, 3, true)?,
         is_exponential,
         has_statistics: false,
     };
-    let fit = fit(&y_matrix, &x_matrix, options)?;
-    let predictions = if let Some(ast) = optional_ast(arguments, 2) {
-        evaluation.matrix(ast)?
-    } else {
-        x_matrix
-    };
-    fit.predict(&predictions, options)
+    let fit = fit(&y_matrix, &x_matrix, predictors, options)?;
+    let new_x = optional_ast(arguments, 2)
+        .map(|ast| evaluation.matrix(ast))
+        .transpose()?;
+    let predicted_x = new_x.as_ref().unwrap_or(&x_matrix);
+    let output = prediction_shape(
+        predictors,
+        is_vertical,
+        predicted_x.rows,
+        predicted_x.columns,
+    )?;
+
+    validate_prediction_resources(y_matrix.values.len() + x_matrix.values.len(), predicted_x)?;
+    fit.predict(predicted_x, output, options)
 }
 
 fn numeric_values(matrix: &EvalMatrix) -> Result<Vec<f64>, FormulaError> {
@@ -448,8 +399,22 @@ fn frequency(
     evaluation: &mut Evaluation<'_, '_>,
     arguments: &[Ast],
 ) -> Result<EvalMatrix, FormulaError> {
-    let numbers = numeric_values(&evaluation.matrix(&arguments[0])?)?;
-    let bins = numeric_values(&evaluation.matrix(&arguments[1])?)?;
+    let [data_ast, bins_ast] = arguments else {
+        return Err(FormulaError::Value);
+    };
+
+    if let (Some(data), Some(bins)) = (
+        evaluation.known_size(data_ast),
+        evaluation.known_size(bins_ast),
+    ) {
+        validate_frequency_resources(data.cells(), bins.cells())?;
+    }
+
+    let data_matrix = evaluation.matrix(data_ast)?;
+    let bins_matrix = evaluation.matrix(bins_ast)?;
+    validate_frequency_resources(data_matrix.values.len(), bins_matrix.values.len())?;
+    let numbers = numeric_values(&data_matrix)?;
+    let bins = numeric_values(&bins_matrix)?;
     let mut order = super::sorted_positions(bins.len(), &mut |left, right| {
         bins[left]
             .partial_cmp(&bins[right])
@@ -479,14 +444,29 @@ fn modes(
     evaluation: &mut Evaluation<'_, '_>,
     arguments: &[Ast],
 ) -> Result<EvalMatrix, FormulaError> {
+    if arguments.is_empty() || arguments.len() > MAX_FUNCTION_ARGS {
+        return Err(FormulaError::Value);
+    }
+
+    let known_cells = arguments
+        .iter()
+        .filter_map(|argument| evaluation.known_size(argument))
+        .map(Extent::cells)
+        .sum();
+    validate_mode_resources(known_cells)?;
+
     let mut numbers = Vec::new();
+    let mut cells = 0usize;
     for argument in arguments {
         let names = evaluation.store.name_scope(evaluation.sheet);
         let from_range = is_reference(argument, names)
             || ast_produces_array(argument, evaluation.pass.shapes(names));
         let matrix = evaluation.matrix(argument)?;
-        // An empty cell given alone is #VALUE!, as in MODE.SNGL (verified in
-        // Excel 16.0.20625).
+        cells = cells
+            .checked_add(matrix.values.len())
+            .ok_or(FormulaError::Num)?;
+        validate_mode_resources(cells)?;
+        // An empty cell given alone is #VALUE!, as in MODE.SNGL.
         if matches!(matrix.values.as_slice(), [Value::Blank]) {
             return Err(FormulaError::Value);
         }
@@ -659,15 +639,10 @@ struct FitOptions {
 fn fit(
     y_matrix: &EvalMatrix,
     x_matrix: &EvalMatrix,
+    predictor_count: usize,
     options: FitOptions,
 ) -> Result<Fit, FormulaError> {
     let observation_count = y_matrix.values.len();
-    let predictor_count = predictor_count(
-        y_matrix.rows,
-        y_matrix.columns,
-        x_matrix.rows,
-        x_matrix.columns,
-    )?;
     validate_fit_resources(observation_count, predictor_count)?;
     let layout = PredictorLayout {
         predictors: predictor_count,
@@ -945,18 +920,12 @@ impl Fit {
     fn predict(
         &self,
         predictions: &EvalMatrix,
+        Extent { rows, columns }: Extent,
         options: FitOptions,
     ) -> Result<EvalMatrix, FormulaError> {
-        let predictor_count = self.coefficients.len();
-        let Extent { rows, columns } = prediction_shape(
-            predictor_count,
-            options.is_vertical,
-            predictions.rows,
-            predictions.columns,
-        )?;
         let output_count = rows * columns;
         let layout = PredictorLayout {
-            predictors: predictor_count,
+            predictors: self.coefficients.len(),
             observations: output_count,
             is_vertical: options.is_vertical,
         };
