@@ -336,7 +336,7 @@ describe("raw spec-authored OOXML fidelity", () => {
     );
   });
 
-  it("warns and keeps a cell's own text or the master's text when a shared master does not lex", async () => {
+  it("warns and keeps the master's text, as Excel does, when a shared master does not lex", async () => {
     const { warnings, onWarning: on_warning } = collectWarnings();
     // An unterminated string: the engine's lexer cannot read it.
     const imported = await backend.fromXlsxWorkbook(
@@ -350,13 +350,13 @@ describe("raw spec-authored OOXML fidelity", () => {
       { onWarning: on_warning },
     );
     expect(valuesOf(imported)).toEqual(
-      ['=B1&$C$1&"open', '=B2&$C$1&"own', '=B1&$C$1&"open'].map(formula),
+      ['=B1&$C$1&"open', '=B1&$C$1&"open', '=B1&$C$1&"open'].map(formula),
     );
     expect(
       warnings
-        .filter((warning) => warning.code === "unsupported-feature")
-        .map((warning) => warning.cell),
-    ).toEqual(["A2", "A3"]);
+        .filter((warning) => warning.code === "formula-loss")
+        .map((warning) => [warning.sheet, warning.cell]),
+    ).toEqual(["A1", "A2", "A3"].map((cell) => ["Raw", cell]));
   });
 
   it("neutralizes external formulas and external-link workbook graphs", async () => {
@@ -371,6 +371,26 @@ describe("raw spec-authored OOXML fidelity", () => {
     expect(warnings.map((warning) => warning.code)).toEqual(
       expect.arrayContaining(["external-relationship", "external-formula"]),
     );
+  });
+
+  it("keeps the saved value of a formula that asks a server or another program, and warns", async () => {
+    const formulas = ['_xlfn.WEBSERVICE("https://example.com/")', 'RTD("server",,"topic")'];
+    const { warnings, onWarning: on_warning } = collectWarnings();
+    const rows = formulas.map(
+      (source, row) =>
+        `<row r="${row + 1}"><c r="A${row + 1}" t="str"><f>${source}</f><v>saved</v></c></row>`,
+    );
+
+    const imported = await backend.fromXlsxWorkbook(
+      one_sheet(`<sheetData>${rows.join("")}</sheetData>`),
+      { onWarning: on_warning },
+    );
+
+    expect(valuesOf(imported)).toEqual([literal("saved"), literal("saved")]);
+    expect(warnings.map((warning) => [warning.code, warning.cell])).toEqual([
+      ["external-formula", "A1"],
+      ["external-formula", "A2"],
+    ]);
   });
 
   describe("external workbook links", () => {

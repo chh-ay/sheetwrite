@@ -694,13 +694,13 @@ export class CaseDriver {
       ),
     );
 
-    const status = this.store.permuteRows(handle, row, col, cols, order);
+    const status = this.store.permuteRows(handle, row, col, cols, order, false);
     this.note(status);
     if (status !== 0) return undefined;
     const back = this.store.rowOrderTargets(order);
 
     return () => {
-      this.note(this.store.permuteRows(handle, row, col, cols, back));
+      this.note(this.store.permuteRows(handle, row, col, cols, back, false));
       this.write_captured(lost);
     };
   }

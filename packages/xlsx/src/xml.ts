@@ -2,7 +2,6 @@ import {
   assertResource,
   boundedErrorText,
   checkAbort,
-  isAbort,
   type XlsxCodecContext,
 } from "./resources.js";
 
@@ -28,72 +27,11 @@ interface MutableXmlElement {
   textBytes: number;
 }
 
-/**
- * Streams the children of one element instead of retaining them in the tree.
- * Used for the part elements whose child count dominates import memory; every
- * other element keeps the tree reader.
- */
-export interface XmlChildStream {
-  /** Local name of the element whose children are streamed. */
-  readonly parent: string;
-  /** Whether the streamed parent is the document root or a direct child of it. */
-  readonly parentIsRoot: boolean;
-  /**
-   * Called before the streamed parent's children are parsed with the root
-   * element built so far. Returning false keeps the children in the tree instead.
-   */
-  readonly shouldStream?: (root: XmlElement) => boolean;
-  /** Receives each direct child instead of retaining it, in document order. */
-  readonly child: (element: XmlElement, root: XmlElement) => void;
-  /**
-   * Reads the direct child whose start tag begins at `start` (its `<`) without building
-   * elements, and hands it on as `child` would, or returns undefined to leave it to the tree
-   * parser. It may accept only a child the tree parser accepts within `budget`, so the tree
-   * parser reports every error and limit.
-   */
-  readonly scan?: (
-    source: string,
-    start: number,
-    budget: XmlScanBudget,
-    root: XmlElement,
-  ) => XmlChildScan | undefined;
-}
-
-/** What a scanned child may use before the tree parser would fail a limit. */
-export interface XmlScanBudget {
-  /** Elements the child and its descendants may add before `maxXmlElements` fails. */
-  readonly elements: number;
-  /** The depth the child opens at; `maxXmlDepth` bounds it and its open descendants. */
-  readonly depth: number;
-}
-
-/** A child `XmlChildStream.scan` read. */
-export interface XmlChildScan {
-  /** Offset just past the child's end tag. */
-  readonly end: number;
-  /** The elements it held, itself included. */
-  readonly elements: number;
-}
-
 function xml_failure(part: string, message: string, cause?: unknown): never {
   throw new TypeError(
     boundedErrorText(`Sheetwrite: invalid XLSX XML in ${part}: ${message}`),
     cause === undefined ? undefined : { cause },
   );
-}
-
-/** The budget of a child that opens below `stack` while `resident` elements are held. */
-function scan_budget(
-  context: XlsxCodecContext,
-  resident: number,
-  stack: readonly MutableXmlElement[],
-): XmlScanBudget {
-  return { elements: context.limits.maxXmlElements - resident, depth: stack.length + 1 };
-}
-
-/** Whether `added` more elements pass a multiple of 4,096, where the parsers check for an abort. */
-function crosses_abort_check(count: number, added: number): boolean {
-  return Math.floor(count / 4_096) !== Math.floor((count + added) / 4_096);
 }
 
 function utf8_length(value: string): number {
@@ -162,11 +100,6 @@ function decode_xml_entities(value: string, part: string): string {
     output += value.slice(cursor, ampersand);
     const semicolon = value.indexOf(";", ampersand + 1);
     if (semicolon < 0) return xml_failure(part, "unterminated entity reference");
-    // One bound for every parser, so acceptance never depends on where the
-    // streaming reader split its chunks (it holds back at most this many units).
-    if (semicolon - ampersand >= MAX_HELD_ENTITY_LENGTH) {
-      return xml_failure(part, "entity reference is too long");
-    }
     const entity = value.slice(ampersand + 1, semicolon);
     if (entity === "amp") output += "&";
     else if (entity === "lt") output += "<";
@@ -207,8 +140,6 @@ const CODE_APOSTROPHE = 0x27;
 const CODE_GREATER_THAN = 0x3e;
 const CODE_SLASH = 0x2f;
 const CODE_EQUALS = 0x3d;
-const CODE_EXCLAMATION = 0x21;
-const CODE_QUESTION = 0x3f;
 
 /** Same set as `/\s/.test(char)`; NaN (past the end) is not space. */
 function is_xml_space(code: number): boolean {
@@ -220,7 +151,7 @@ function is_xml_space(code: number): boolean {
  * End offset of the name starting at `start`, or `start` when there is none.
  * Same grammar as `XML_NAME`: `[A-Za-z_][A-Za-z0-9_.:-]*`.
  */
-export function scanXmlName(source: string, start: number): number {
+function scan_xml_name(source: string, start: number): number {
   const first = source.charCodeAt(start) | 0x20;
   const first_is_letter = first >= 0x61 && first <= 0x7a;
   if (!first_is_letter && source.charCodeAt(start) !== 0x5f) return start;
@@ -253,12 +184,6 @@ function find_tag_end(xml: string, start: number, part: string): number {
   return xml_failure(part, "unterminated tag");
 }
 
-/** Whether `source` from `start` to `end`, trimmed, is `name`; the usual exact case needs no slice. */
-function closing_name_matches(source: string, start: number, end: number, name: string): boolean {
-  if (end - start === name.length && source.startsWith(name, start)) return true;
-  return source.slice(start, end).trim() === name;
-}
-
 function parse_start_tag(
   source: string,
   part: string,
@@ -266,7 +191,7 @@ function parse_start_tag(
 ): { name: string; attributes: Record<string, string>; selfClosing: boolean } {
   let offset = 0;
   while (is_xml_space(source.charCodeAt(offset))) offset += 1;
-  const name_end = scanXmlName(source, offset);
+  const name_end = scan_xml_name(source, offset);
   if (name_end === offset) return xml_failure(part, "element name is invalid");
   const name = source.slice(offset, name_end);
   offset = name_end;
@@ -284,7 +209,7 @@ function parse_start_tag(
       break;
     }
     if (offset === source.length) break;
-    const attribute_end = scanXmlName(source, offset);
+    const attribute_end = scan_xml_name(source, offset);
     if (attribute_end === offset) return xml_failure(part, `attribute on ${name} is invalid`);
     const attribute_name = source.slice(offset, attribute_end);
     offset = attribute_end;
@@ -324,12 +249,7 @@ function normalize_line_ends(text: string): string {
 }
 
 /** Parse a bounded XML part without DTDs, custom entities, or network-capable constructs. */
-export function parseXml(
-  bytes: Uint8Array,
-  part: string,
-  context: XlsxCodecContext,
-  stream?: XmlChildStream,
-): XmlElement {
+export function parseXml(bytes: Uint8Array, part: string, context: XlsxCodecContext): XmlElement {
   assertResource(context, "maxEntryUncompressedBytes", bytes.byteLength);
   let xml: string;
   try {
@@ -341,15 +261,8 @@ export function parseXml(
   if (/<!DOCTYPE|<!ENTITY/i.test(xml)) return xml_failure(part, "DTDs and entities are forbidden");
   const roots: MutableXmlElement[] = [];
   const stack: MutableXmlElement[] = [];
-  const child_stream = stream;
   let element_count = 0;
-  // Elements the tree holds: a streamed child and its subtree are released once delivered.
-  let resident_elements = 0;
-  let resident_before_child = 0;
   let cursor = 0;
-  let streamed_parent: MutableXmlElement | undefined;
-  let streamed_child: MutableXmlElement | undefined;
-  let streamed_parent_seen = false;
   const append_text = (raw: string, cdata = false): void => {
     if (raw.length === 0) return;
     const current = stack.at(-1);
@@ -359,12 +272,6 @@ export function parseXml(
       return;
     }
     append_element_text(current, decoded, context);
-  };
-
-  const deliver_streamed_child = (element: MutableXmlElement, sink: XmlChildStream): void => {
-    const root = roots[0];
-    if (root === undefined) xml_failure(part, "expected one root element, found 0");
-    sink.child(element, root);
   };
 
   while (cursor < xml.length) {
@@ -402,32 +309,14 @@ export function parseXml(
       const current = stack.pop();
       if (!current || current.name !== name)
         return xml_failure(part, `closing tag ${name} does not match`);
-      if (streamed_child === current) {
-        streamed_child = undefined;
-        resident_elements = resident_before_child;
-        if (child_stream) deliver_streamed_child(current, child_stream);
-      }
-      if (streamed_parent === current) streamed_parent = undefined;
       cursor = end + 1;
       continue;
     }
     if (xml.startsWith("<!", open)) return xml_failure(part, "unsupported declaration");
-    const scan_root = roots[0];
-    const scanned =
-      child_stream?.scan && scan_root && streamed_parent && stack.at(-1) === streamed_parent
-        ? child_stream.scan(xml, open, scan_budget(context, resident_elements, stack), scan_root)
-        : undefined;
-    if (scanned) {
-      if (crosses_abort_check(element_count, scanned.elements)) checkAbort(context);
-      element_count += scanned.elements;
-      cursor = scanned.end;
-      continue;
-    }
     const end = find_tag_end(xml, open + 1, part);
     const parsed = parse_start_tag(xml.slice(open + 1, end), part, context);
     element_count += 1;
-    resident_elements += 1;
-    assertResource(context, "maxXmlElements", resident_elements);
+    assertResource(context, "maxXmlElements", element_count);
     const element: MutableXmlElement = {
       name: parsed.name,
       attributes: parsed.attributes,
@@ -435,43 +324,14 @@ export function parseXml(
       text: "",
       textBytes: -1,
     };
-    const parent = stack.at(-1);
-    const depth = stack.length + 1;
-    if (parent) {
-      if (streamed_parent === parent) {
-        if (parsed.selfClosing) {
-          resident_elements -= 1;
-          if (child_stream) deliver_streamed_child(element, child_stream);
-        } else {
-          resident_before_child = resident_elements - 1;
-          streamed_child = element;
-        }
-      } else {
-        parent.children.push(element);
-      }
-    } else {
-      roots.push(element);
-    }
+    const siblings = stack.at(-1)?.children ?? roots;
+    siblings.push(element);
+
     if (!parsed.selfClosing) {
       stack.push(element);
       assertResource(context, "maxXmlDepth", stack.length);
     }
-    if (child_stream && !streamed_parent_seen) {
-      const expected_depth = child_stream.parentIsRoot ? 1 : 2;
-      if (depth === expected_depth && xmlLocalName(element.name) === child_stream.parent) {
-        // Only the first matching element streams: it is the one the tree reader
-        // would consume, so a later sibling keeps the tree path's behavior.
-        streamed_parent_seen = true;
-        const root = roots[0];
-        if (
-          root !== undefined &&
-          !parsed.selfClosing &&
-          (child_stream.shouldStream?.(root) ?? true)
-        ) {
-          streamed_parent = element;
-        }
-      }
-    }
+
     cursor = end + 1;
   }
   const unclosed = stack.at(-1);
@@ -480,306 +340,6 @@ export function parseXml(
   if (roots.length !== 1 || root === undefined) {
     return xml_failure(part, `expected one root element, found ${roots.length}`);
   }
-  return root;
-}
-
-const IGNORED_SECTIONS = {
-  comment: { terminator: "-->", label: "comment" },
-  cdata: { terminator: "]]>", label: "CDATA" },
-  instruction: { terminator: "?>", label: "processing instruction" },
-} as const;
-const MARKUP_PREFIXES = ["<!--", "<![CDATA[", "<?", "</", "<!DOCTYPE", "<!ENTITY"] as const;
-const MARKUP_PREFIX_LENGTH = 9;
-/**
- * Longest held-back text after a trailing '&'. Every XML 1.0 character
- * reference without padding zeros fits; anything longer is decoded right away
- * so a stray '&' cannot make each new chunk rescan a growing buffer.
- */
-const MAX_HELD_ENTITY_LENGTH = 32;
-
-/** A start or closing tag still waiting for its '>' in a later chunk. */
-interface OpenTag {
-  readonly parts: string[];
-  readonly closing: boolean;
-  quote: number;
-}
-
-/**
- * Parse an inflated part without retaining its bytes or decoded document. Only
- * the current token, open ancestors and one streamed child remain resident.
- * `parseXml` above reads every other part, and worksheets small enough to
- * parse from one buffer.
- */
-export async function parseXmlChunks(
-  chunks: AsyncIterable<Uint8Array>,
-  part: string,
-  context: XlsxCodecContext,
-  stream: Pick<XmlChildStream, "parent" | "parentIsRoot" | "child" | "scan">,
-): Promise<XmlElement> {
-  const decoder = new TextDecoder("utf-8", { fatal: true });
-  const roots: MutableXmlElement[] = [];
-  const stack: MutableXmlElement[] = [];
-  let pending = "";
-  let declaration_tail = "";
-  let element_count = 0;
-  // Elements the tree holds: a streamed child and its subtree are released once delivered.
-  let resident_elements = 0;
-  let resident_before_child = 0;
-  let bytes_read = 0;
-  let streamed_parent: MutableXmlElement | undefined;
-  let streamed_child: MutableXmlElement | undefined;
-  let first_parent: MutableXmlElement | undefined;
-  let ignored: keyof typeof IGNORED_SECTIONS | undefined;
-  let open_tag: OpenTag | undefined;
-
-  const append_text = (raw: string, cdata = false): void => {
-    if (!raw) return;
-    const decoded = cdata ? raw : decode_xml_entities(raw, part);
-    const current = stack.at(-1);
-    if (!current) {
-      if (decoded.trim()) xml_failure(part, "text exists outside the root element");
-      return;
-    }
-    append_element_text(current, decoded, context);
-  };
-  const deliver = (element: MutableXmlElement): void => {
-    const root = roots[0];
-    if (!root) return xml_failure(part, "expected one root element, found 0");
-    if (streamed_parent === first_parent) stream.child(element, root);
-  };
-  const parse_pending = (final: boolean): void => {
-    let cursor = 0;
-    while (cursor < pending.length) {
-      if ((element_count & 4_095) === 0) checkAbort(context);
-      if (ignored) {
-        const { terminator, label } = IGNORED_SECTIONS[ignored];
-        const end = pending.indexOf(terminator, cursor);
-        if (end < 0) {
-          if (final) xml_failure(part, `${label} is unterminated`);
-          // Keep only the suffix that could start the terminator, without
-          // splitting a surrogate pair across text appends.
-          let retain = Math.max(cursor, pending.length - (terminator.length - 1));
-          const lead = pending.charCodeAt(retain - 1);
-          if (retain > cursor && lead >= 0xd800 && lead <= 0xdbff) retain -= 1;
-          if (ignored === "cdata") append_text(pending.slice(cursor, retain), true);
-          cursor = retain;
-          break;
-        }
-        if (ignored === "cdata") append_text(pending.slice(cursor, end), true);
-        cursor = end + terminator.length;
-        ignored = undefined;
-        continue;
-      }
-      if (pending[cursor] !== "<") {
-        const open = pending.indexOf("<", cursor);
-        if (open < 0 && !final) {
-          // An entity may straddle chunks. Everything before its final '&'
-          // can be decoded immediately, so long text nodes need no raw buffer.
-          const ampersand = pending.lastIndexOf("&");
-          const hold_entity =
-            ampersand >= cursor &&
-            pending.length - ampersand <= MAX_HELD_ENTITY_LENGTH &&
-            pending.indexOf(";", ampersand) < 0;
-          const end = hold_entity ? ampersand : pending.length;
-          append_text(pending.slice(cursor, end));
-          cursor = end;
-          break;
-        }
-        const end = open < 0 ? pending.length : open;
-        append_text(pending.slice(cursor, end));
-        cursor = end;
-        continue;
-      }
-      if (!final && pending.length - cursor < MARKUP_PREFIX_LENGTH) {
-        // A comment, CDATA, instruction, closing tag or forbidden declaration
-        // may be cut by the chunk boundary; wait for its distinguishing prefix.
-        const remaining = pending.slice(cursor).toUpperCase();
-        const ambiguous = MARKUP_PREFIXES.some(
-          (prefix) => prefix.length > remaining.length && prefix.startsWith(remaining),
-        );
-        if (ambiguous) break;
-      }
-      const second = pending.charCodeAt(cursor + 1);
-      // Only `<!` and `<?` start markup other than tags; element tags skip these checks.
-      if (second === CODE_EXCLAMATION || second === CODE_QUESTION) {
-        if (pending.startsWith("<!--", cursor)) {
-          ignored = "comment";
-          cursor += 4;
-          continue;
-        }
-        if (pending.startsWith("<![CDATA[", cursor)) {
-          ignored = "cdata";
-          cursor += 9;
-          continue;
-        }
-        if (second === CODE_QUESTION) {
-          ignored = "instruction";
-          cursor += 2;
-          continue;
-        }
-        xml_failure(part, "unsupported declaration");
-      }
-      const closing = second === CODE_SLASH;
-      const scan_root = roots[0];
-      // A later duplicate parent's children are validated but not delivered, so only the
-      // first parent's children may be scanned.
-      const scanned =
-        !closing &&
-        stream.scan &&
-        scan_root &&
-        streamed_parent &&
-        streamed_parent === first_parent &&
-        stack.at(-1) === streamed_parent
-          ? stream.scan(pending, cursor, scan_budget(context, resident_elements, stack), scan_root)
-          : undefined;
-      if (scanned) {
-        if (crosses_abort_check(element_count, scanned.elements)) checkAbort(context);
-        element_count += scanned.elements;
-        cursor = scanned.end;
-        continue;
-      }
-      let end = cursor + (closing ? 2 : 1);
-      let quote = 0;
-      for (; end < pending.length; end++) {
-        const code = pending.charCodeAt(end);
-        if (quote) {
-          if (quote === code) quote = 0;
-        } else if (!closing && (code === CODE_QUOTE || code === CODE_APOSTROPHE)) quote = code;
-        else if (code === CODE_GREATER_THAN) break;
-      }
-      if (end === pending.length) {
-        if (final) xml_failure(part, closing ? "closing tag is unterminated" : "unterminated tag");
-        // Later chunks are scanned only for this tag's '>' and joined once,
-        // so one long tag is not rescanned from its start for every chunk.
-        open_tag = { parts: [pending.slice(cursor)], closing, quote };
-        cursor = pending.length;
-        break;
-      }
-      if (closing) {
-        const current = stack.pop();
-        if (!current || !closing_name_matches(pending, cursor + 2, end, current.name)) {
-          xml_failure(part, `closing tag ${pending.slice(cursor + 2, end).trim()} does not match`);
-        }
-        if (streamed_child === current) {
-          deliver(current);
-          streamed_child = undefined;
-          resident_elements = resident_before_child;
-        }
-        if (streamed_parent === current) streamed_parent = undefined;
-      } else {
-        const parsed = parse_start_tag(pending.slice(cursor + 1, end), part, context);
-        element_count += 1;
-        resident_elements += 1;
-        assertResource(context, "maxXmlElements", resident_elements);
-        const element: MutableXmlElement = {
-          name: parsed.name,
-          attributes: parsed.attributes,
-          children: [],
-          text: "",
-          textBytes: -1,
-        };
-        const parent = stack.at(-1);
-        const depth = stack.length + 1;
-        if (parent === streamed_parent && parent !== undefined) {
-          if (parsed.selfClosing) {
-            resident_elements -= 1;
-            deliver(element);
-          } else {
-            resident_before_child = resident_elements - 1;
-            streamed_child = element;
-          }
-        } else if (parent) parent.children.push(element);
-        else roots.push(element);
-        if (!parsed.selfClosing) {
-          stack.push(element);
-          assertResource(context, "maxXmlDepth", stack.length);
-        }
-        const expected_depth = stream.parentIsRoot ? 1 : 2;
-        if (depth === expected_depth && xmlLocalName(element.name) === stream.parent) {
-          // Later duplicate parents are ignored by semantic readers too, but
-          // their rows must still be validated without accumulating a tree.
-          first_parent ??= element;
-          if (!parsed.selfClosing) streamed_parent = element;
-        }
-      }
-      cursor = end + 1;
-    }
-    pending = pending.slice(cursor);
-  };
-  // A CR at a chunk's end waits for the next chunk, which may start with its LF.
-  let held_cr = false;
-  const decode = (bytes?: Uint8Array): string => {
-    let text: string;
-    try {
-      text = bytes ? decoder.decode(bytes, { stream: true }) : decoder.decode();
-    } catch (error) {
-      if (!(error instanceof TypeError)) throw error;
-      return xml_failure(part, "content is not valid UTF-8", error);
-    }
-    if (held_cr) text = `\r${text}`;
-    held_cr = bytes !== undefined && text.endsWith("\r");
-    return normalize_line_ends(held_cr ? text.slice(0, -1) : text);
-  };
-  const accept = (text: string, final: boolean): void => {
-    // Match the tree parser's prohibition even inside comments/CDATA and when
-    // the forbidden declaration is split between inflater output chunks.
-    const declarations = declaration_tail + text;
-    if (/<!DOCTYPE|<!ENTITY/i.test(declarations))
-      xml_failure(part, "DTDs and entities are forbidden");
-    declaration_tail = declarations.slice(-8);
-    if (open_tag) {
-      let end = 0;
-      let quote = open_tag.quote;
-      for (; end < text.length; end++) {
-        const code = text.charCodeAt(end);
-        if (quote) {
-          if (quote === code) quote = 0;
-        } else if (!open_tag.closing && (code === CODE_QUOTE || code === CODE_APOSTROPHE))
-          quote = code;
-        else if (code === CODE_GREATER_THAN) break;
-      }
-      if (end === text.length) {
-        if (final)
-          xml_failure(part, open_tag.closing ? "closing tag is unterminated" : "unterminated tag");
-        open_tag.parts.push(text);
-        open_tag.quote = quote;
-        return;
-      }
-      open_tag.parts.push(text);
-      pending = open_tag.parts.join("");
-      open_tag = undefined;
-    } else pending += text;
-    parse_pending(final);
-  };
-  const iterator = chunks[Symbol.asyncIterator]();
-  try {
-    for (let next = await iterator.next(); !next.done; next = await iterator.next()) {
-      checkAbort(context);
-      bytes_read += next.value.byteLength;
-      assertResource(context, "maxEntryUncompressedBytes", bytes_read);
-      accept(decode(next.value), false);
-    }
-    accept(decode(), true);
-  } catch (error) {
-    // An abort stops at once; closing the entry iterator frees its inflater.
-    if (isAbort(context, error)) {
-      await iterator.return?.();
-      throw error;
-    }
-
-    // A damaged entry must be reported as damage, not as the XML symptom its
-    // corrupt prefix produced: finish inflating so size and CRC checks run.
-    for (let next = await iterator.next(); !next.done; next = await iterator.next()) {
-      checkAbort(context);
-    }
-    throw error;
-  }
-  if (ignored) xml_failure(part, `${IGNORED_SECTIONS[ignored].label} is unterminated`);
-  const unclosed = stack.at(-1);
-  if (unclosed) xml_failure(part, `element ${unclosed.name} is unclosed`);
-  const root = roots[0];
-  if (roots.length !== 1 || !root)
-    xml_failure(part, `expected one root element, found ${roots.length}`);
   return root;
 }
 

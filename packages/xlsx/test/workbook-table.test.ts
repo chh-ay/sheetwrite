@@ -508,9 +508,9 @@ describe("native XLSX workbook tables", () => {
       formula(sources[0] ?? ""),
       { kind: "literal", value: "=[1]Data!A1" },
       formula(sources[1] ?? ""),
-      { kind: "literal", value: "=[Budget.xlsx]Data!A1" },
+      formula("=[Budget.xlsx]Data!A1"),
       formula(sources[2] ?? ""),
-      { kind: "literal", value: "='C:\\Books\\[Budget.xlsx]Data'!A1" },
+      formula("='C:\\Books\\[Budget.xlsx]Data'!A1"),
     ]);
     const calculated = "Sales[[#This Row],[2023]]+1";
     expect(sheetAt(imported).tables?.[0]?.columns[1]?.calculatedColumnFormula?.text).toBe(
@@ -525,9 +525,8 @@ describe("native XLSX workbook tables", () => {
     );
   });
 
-  it("drops a native table that collides with a defined name and emits an exact ambiguity warning", async () => {
-    const { warnings, onWarning: on_warning } = collectWarnings();
-    const imported = await backend.fromXlsxWorkbook(
+  it("refuses a table that has the name of a defined name, as Excel does", async () => {
+    const imported = backend.fromXlsxWorkbook(
       native_table_package(
         `<?xml version="1.0"?><table xmlns="${TRANSITIONAL_MAIN}" id="1" displayName="sales" ref="A1:A2"><tableColumns count="1"><tableColumn id="1" name="Amount"/></tableColumns></table>`,
         {
@@ -535,12 +534,8 @@ describe("native XLSX workbook tables", () => {
             '<definedNames><definedName name="Sales">Raw!$A$1</definedName></definedNames>',
         },
       ),
-      { onWarning: on_warning },
     );
-    expect(sheetAt(imported).tables).toBeUndefined();
-    expect(imported.workbook.namedRanges?.[0]?.name).toBe("Sales");
-    expect(warnings).toContainEqual(
-      expect.objectContaining({ code: "invalid-metadata", sheet: "Raw" }),
-    );
+
+    await expect(imported).rejects.toThrow("its name is taken in xl/tables/table1.xml");
   });
 });

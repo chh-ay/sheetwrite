@@ -2,7 +2,6 @@ import type { CellStore, EngineInstance, XlsxImport } from "@sheetwrite/wasm";
 
 import {
   availableEngine,
-  buildOnLentEngine,
   engineFailedError,
   engineGeneration,
   holdEngine,
@@ -10,13 +9,12 @@ import {
 } from "./engine.js";
 import type { CellErrorCode, CellStyle } from "./types/cell.js";
 import type { SheetId } from "./types/coordinates.js";
-import type { WorkbookSnapshot } from "./types/document.js";
 
 /** The engine's number for no sheet and no cell. */
 const NONE = 0xffff_ffff;
 
 /** An area of a sheet, by its first and last row and column. */
-export interface XlsxArea {
+interface XlsxArea {
   readonly r0: number;
   readonly c0: number;
   readonly r1: number;
@@ -57,6 +55,7 @@ const PROBLEM_KINDS = [
   "macroName",
   "programLink",
   "unknownTotal",
+  "overlappingArray",
 ] as const;
 
 /** Something that was read, but not kept as the file has it. */
@@ -72,13 +71,15 @@ export interface XlsxCellProblem {
 const ROW_NUMBERS = 6;
 const PROBLEM_NUMBERS = 5;
 const PLACE_NUMBERS = 4;
-const LOAD_PROBLEM_TEXTS = 3;
+const LOAD_PROBLEM_TEXTS = 4;
 
 /** Something of the file that a store couldn't take. */
-export interface XlsxLoadProblem {
+interface XlsxLoadProblem {
   readonly kind: string;
-  /** Its name, or the sheet and cell of a formula, such as `Data!B7`. */
-  readonly at: string;
+  /** Its name; for a formula, the name of its sheet. */
+  readonly name: string;
+  /** The cell of a formula, such as `B7`, else empty. */
+  readonly cell: string;
   /** The text of a formula, else empty. */
   readonly formula: string;
 }
@@ -245,8 +246,12 @@ export class XlsxCells {
         styles,
       );
       return Array.from({ length: problems.length / LOAD_PROBLEM_TEXTS }, (_, index) => {
-        const [kind = "", at = "", formula = ""] = problems.slice(index * LOAD_PROBLEM_TEXTS);
-        return { kind, at, formula };
+        const at = index * LOAD_PROBLEM_TEXTS;
+        const [kind = "", name = "", cell = "", formula = ""] = problems.slice(
+          at,
+          at + LOAD_PROBLEM_TEXTS,
+        );
+        return { kind, name, cell, formula };
       });
     } finally {
       this.#release();
@@ -260,19 +265,6 @@ export class XlsxCells {
     this.#file = undefined;
     this.#release();
   }
-}
-
-/**
- * Puts the cells of the file into `snapshot`, which has none. The engine puts them into a store
- * first, because only there formulas find the names and tables they use.
- */
-export async function addSnapshotCells(
-  snapshot: WorkbookSnapshot,
-  cells: SnapshotCells,
-): Promise<void> {
-  const { snapshotCells: snapshot_cells } = await import("./xlsx-cell-snapshot.js");
-  const blocks = buildOnLentEngine(cells.cells.engine, () => snapshot_cells(snapshot, cells));
-  for (const [index, sheet] of snapshot.sheets.entries()) sheet.cells = blocks[index] ?? [];
 }
 
 /** The cells of a file for a snapshot that has none, with what a store needs to take them. */

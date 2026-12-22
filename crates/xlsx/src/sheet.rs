@@ -428,9 +428,11 @@ impl<'a, I: Input> SheetReader<'a, I> {
             };
         };
 
-        let area = tag.and_then(|parsed| parsed.area);
-        if let Some(filled) = area {
-            self.filled.add(filled);
+        let mut area = tag.and_then(|parsed| parsed.area);
+        if area.is_some_and(|filled| !self.filled.add(filled)) {
+            self.problems
+                .report(ProblemKind::OverlappingArray, Some(cell.at));
+            area = None;
         }
 
         let from_file = FileFormula {

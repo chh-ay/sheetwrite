@@ -13,6 +13,7 @@ import {
 import { installCanvasTestStubs } from "@sheetwrite/core/testing";
 
 import { xlsxAddon } from "../src/index.js";
+import { trimCellStyles } from "../src/reader-cells.js";
 import { book, sheet } from "./workbook-fixtures.js";
 
 const FIXTURES = [
@@ -68,7 +69,11 @@ it.each(FIXTURES)("opens %s as the document its snapshot loads", async (name) =>
   try {
     await open_file(file);
 
-    expect(grid.exportSnapshot()).toEqual(loaded.exportSnapshot());
+    // Cells that go straight to the store also name what their column says anyway.
+    const [opened, expected] = [grid.exportSnapshot(), loaded.exportSnapshot()];
+    trimCellStyles(opened.sheets);
+    trimCellStyles(expected.sheets);
+    expect(opened).toEqual(expected);
   } finally {
     loaded.destroy();
     other_host.remove();

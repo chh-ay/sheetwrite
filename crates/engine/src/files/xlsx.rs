@@ -14,6 +14,9 @@ mod linked_workbooks;
 #[cfg(test)]
 mod loading_tests;
 mod names;
+mod outside_data;
+#[cfg(test)]
+mod outside_data_tests;
 mod reach;
 mod sheet;
 mod sheet_size;
@@ -24,9 +27,7 @@ mod test_workbook;
 use std::io::{Read, Seek};
 
 pub use crate::store::bulk_load::LoadRefusal;
-use sheetwrite_base::a1_notation::{
-    sheet_name_needs_quotes, write_column_letters, write_sheet_name,
-};
+use sheetwrite_base::a1_notation::write_column_letters;
 use sheetwrite_base::Area;
 pub use sheetwrite_xlsx::Limits;
 pub use sheetwrite_xlsx::Problem;
@@ -38,6 +39,7 @@ use self::formulas::SheetTable;
 use self::linked_workbooks::LinkedWorkbooks;
 use self::reach::{widen, Reach};
 use self::sheet::LoadedSheet;
+use crate::convert::usize_from_u32;
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::CellKey;
@@ -66,10 +68,8 @@ pub struct ImportOptions {
     pub keeps_markup: bool,
 }
 
-fn spell_cell(sheet: &str, (row, column): CellKey) -> String {
+fn spell_cell((row, column): CellKey) -> String {
     let mut text = String::new();
-    write_sheet_name(sheet, sheet_name_needs_quotes(sheet), &mut text);
-    text.push('!');
     write_column_letters(column, &mut text);
     text.push_str(&(row + 1).to_string());
     text
@@ -89,7 +89,9 @@ pub enum LoadProblem {
     /// A formula that the engine can't read or calculate. Its cell has the saved result, or the text
     /// of the formula if the file has none.
     Formula {
-        /// Its sheet and cell, such as `Data!B7`.
+        /// The name of its sheet.
+        sheet: String,
+        /// Such as `B7`.
         cell: String,
         text: String,
     },
@@ -328,6 +330,12 @@ impl LoadedWorkbook {
         styles: &[u32],
         problems: &mut Vec<LoadProblem>,
     ) {
+        let formats = 0..self.format_count;
+        let style_of = |format: u32| styles.get(usize_from_u32(format)).copied();
+        let loaded_styles: Vec<u32> = std::iter::once(0)
+            .chain(formats.map(|format| style_of(format).unwrap_or(format)))
+            .collect();
+
         let last_set = self.sheets.iter().map(LoadedSheet::last_set_column);
         let set_columns: Vec<_> = last_set.collect();
         let sheets = self.sheets.into_iter().zip(handles);
@@ -337,10 +345,11 @@ impl LoadedWorkbook {
                 let mut unreadable = Vec::new();
                 let bound = formulas.bind(store, *handle, styles, &mut unreadable);
 
-                let name = &store.sheet_names[*handle];
+                let name = &store.tabs.names()[*handle];
                 let left_out = unreadable.into_iter();
                 problems.extend(left_out.map(|formula| LoadProblem::Formula {
-                    cell: spell_cell(name, formula.at),
+                    sheet: name.clone(),
+                    cell: spell_cell(formula.at),
                     text: formula.text,
                 }));
                 (content, bound)
@@ -355,7 +364,7 @@ impl LoadedWorkbook {
         widen(store, last_columns);
 
         for (content, handle) in contents.into_iter().zip(handles) {
-            content.attach(store, *handle, styles);
+            content.attach(store, *handle, &loaded_styles);
         }
 
         for (loaded, handle) in formulas.into_iter().zip(handles) {

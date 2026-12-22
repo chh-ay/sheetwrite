@@ -1,9 +1,5 @@
 import type {
-  CellScalar,
   CellStyle,
-  ChartView,
-  DashboardExport,
-  SheetId,
   PivotDefinition,
   SheetSnapshot,
   SnapshotCell,
@@ -34,7 +30,7 @@ import {
   ExternalLinkExport,
   externalLinkPartXml,
 } from "./external-links.js";
-import { META_MARKER, META_STEM, RELATIONSHIPS_NS, sheetPrintName } from "./format.js";
+import { META_MARKER, META_STEM, sheetPrintName } from "./format.js";
 import { exportWorkbookFormulas, formulaSpelling } from "./formula.js";
 import type { ModelPivotParts } from "./model/model-pivot.js";
 import {

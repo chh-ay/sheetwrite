@@ -71,7 +71,8 @@ interface ChartPlot
 
 class CheckedSnapshot
   class CheckedSnapshot {
-    constructor(snapshot: WorkbookSnapshot, serializedBytes: number);
+    constructor(snapshot: WorkbookSnapshot, serializedBytes: number, cells?: SnapshotCells | undefined);
+    cells?: SnapshotCells | undefined;
     serializedBytes: number;
     snapshot: WorkbookSnapshot
   }
@@ -248,6 +249,54 @@ class SheetwriteError
     toJSON: () => SheetwriteErrorEnvelope
   }
 
+interface SnapshotCells
+  export interface SnapshotCells {
+    readonly cells: XlsxCells;
+    readonly sheets: readonly (SheetId | undefined)[];
+    readonly styles: readonly (CellStyle | undefined)[];
+    readonly onProblem: (problem: XlsxLoadProblem) => void;
+  }
+
+interface XlsxCellProblem
+  export interface XlsxCellProblem {
+    readonly kind: (typeof PROBLEM_KINDS)[number];
+    readonly sheet: number | undefined;
+    readonly cell: {
+      readonly row: number;
+      readonly col: number
+    } | undefined;
+    readonly count: number;
+  }
+
+class XlsxCells
+  class XlsxCells {
+    constructor(engine: EngineInstance, file: Uint8Array, cells_max: number);
+    #file: XlsxImport | undefined;
+    #generation: number;
+    #open: XlsxImport;
+    #release: () => void;
+    cellCounts: () => Uint32Array;
+    columnFormats: (sheet: number) => Map<number, Set<number>>;
+    dispose: () => void;
+    engine: EngineInstance;
+    fill: (store: CellStore, handles: readonly (number | undefined)[], styles: Uint32Array) => XlsxLoadProblem[];
+    formatCount: () => number;
+    oldArrays: (sheet: number) => {
+      readonly row: number;
+      readonly col: number;
+    }[];
+    problems: () => XlsxCellProblem[];
+    rowRuns: (sheet: number) => XlsxRowRun[];
+    sheetNames: () => string[];
+    sheetSizes: () => readonly {
+      readonly rows: number;
+      readonly columns: number;
+    }[];
+    takeMarkup: (sheet: number) => Uint8Array;
+    valuesIn: (sheet: number, area: XlsxArea) => XlsxValue[];
+    static read: (file: Uint8Array, cellsMax: number) => Promise<XlsxCells>
+  }
+
 class XlsxResourceError
   class XlsxResourceError extends SheetwriteError {
     constructor(resource: keyof XlsxResourceLimits, limit: number, actual: number, operation: "import" | "export");
@@ -257,6 +306,30 @@ class XlsxResourceError
     name: "XlsxResourceError";
     resource: keyof XlsxResourceLimits
   }
+
+interface XlsxRowRun
+  export interface XlsxRowRun {
+    readonly first: number;
+    readonly last: number;
+    readonly height: number | undefined;
+    readonly hasOwnHeight: boolean;
+    readonly isHidden: boolean;
+    readonly outlineLevel: number;
+    readonly isCollapsed: boolean;
+  }
+
+interface XlsxValue
+  export interface XlsxValue {
+    readonly row: number;
+    readonly col: number;
+    readonly format: number;
+    readonly value: number | boolean | string | {
+      readonly error: CellErrorCode
+    };
+  }
+
+function addSnapshotCells
+  (snapshot: WorkbookSnapshot, cells: SnapshotCells): Promise<void>
 
 function borrowEngine
   (): Promise<() => void>
@@ -295,7 +368,7 @@ function chartSeriesKind
   }, index: number): ChartKind
 
 function checkBuiltWorkbookSnapshot
-  (input: unknown, options?: SnapshotValidationOptions): BuiltSnapshotCheck
+  (input: unknown, options?: SnapshotValidationOptions, cells?: SnapshotCells): BuiltSnapshotCheck
 
 function claimStoreBuiltSnapshot
   (snapshot: unknown): boolean
@@ -415,6 +488,9 @@ function setChartThemeColors
 
 function sheetNameKey
   (name: string): string
+
+function sortScalars
+  (values: Iterable<CellScalar>): CellScalar[]
 
 function validWorkbookTableXmlElement
   (value: unknown, expectedName: string, budget?: {

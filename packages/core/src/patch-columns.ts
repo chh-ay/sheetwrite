@@ -28,6 +28,8 @@ export function patchColumnReach(patch: DocumentOp): { sheet: SheetId; col: numb
     case "addMerge":
     case "removeMerge":
       return { sheet: patch.sheet, col: Math.max(patch.merge.c0, patch.merge.c1) };
+    case "moveColumns":
+      return { sheet: patch.sheet, col: Math.max(patch.from, patch.to) + patch.count - 1 };
     case "setChart":
       return { sheet: patch.sheet, col: patch.chart.anchor.col };
     case "setSlicer":

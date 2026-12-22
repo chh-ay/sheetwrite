@@ -15,7 +15,7 @@ import { type XmlElement, xmlAttribute, xmlBoolean, xmlChild, xmlChildren } from
  * last to first and each column is claimed once, so overlapping full-width
  * declarations cost one pass over the columns, not one per declaration.
  */
-export function lastColumnDeclarations(spans: readonly number[]): Int32Array {
+function last_column_declarations(spans: readonly number[]): Int32Array {
   let column_count = 0;
   for (let at = 1; at < spans.length; at += 2) {
     column_count = Math.max(column_count, (spans[at] ?? 0) + 1);
@@ -116,7 +116,7 @@ export function parseColumns(
   }
 
   // Readers copy a definition before they change it, so columns of one declaration share it.
-  lastColumnDeclarations(spans).forEach((declaration, col) => {
+  last_column_declarations(spans).forEach((declaration, col) => {
     const definition = definitions[declaration];
     if (definition) columns.set(col, definition);
   });

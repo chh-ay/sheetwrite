@@ -18,6 +18,7 @@ use crate::types::{CellKey, FormulaError, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIN
 
 pub(super) struct LoadedSheet {
     name: String,
+    /// The style of a cell is the number of its format plus one, and 0 where the file sets nothing.
     load: SheetLoad<PlacedCells>,
     formulas: SheetFormulas,
     /// What formulas and tables need, even where the cells are blank.
@@ -145,7 +146,8 @@ impl LoadedSheet {
         cells
             .map(|(at, cell)| FoundCell {
                 at,
-                format: cell.style,
+                // Each of them has a value, so none has the 0 of an unset cell.
+                format: cell.style - 1,
                 value: match cell.kind {
                     KIND_STRING => {
                         let text = self.load.text_of(payload_str_id(cell.payload));
@@ -207,12 +209,13 @@ impl LoadedSheet {
         for ((column, column_formats), column_index) in columns.zip(format_columns).zip(first.1..) {
             for ((cell, style), row) in column.zip(column_formats).zip(first.0..) {
                 self.column_formats.add(column_index, *style, &cell);
+                let loaded_style = loaded_style(*style, &cell);
                 let shifted = shift(cell, *style, dates);
                 let (kind, payload) = self.value(shifted, (row, column_index), *style, dates);
                 cells.push(StyledCell {
                     kind,
                     payload,
-                    style: *style,
+                    style: loaded_style,
                 });
             }
         }
@@ -334,9 +337,19 @@ pub(super) struct SheetContent {
 }
 
 impl SheetContent {
+    /// `styles` has the store's style for each one of the load.
     pub(super) fn attach(self, store: &mut CellStore, sheet: SheetHandle, styles: &[u32]) {
         self.load.attach(store, sheet, styles);
         self.hidden.attach(store, sheet);
+    }
+}
+
+/// See [`LoadedSheet::load`].
+const fn loaded_style(format: u32, cell: &BlockCell<'_>) -> u32 {
+    if format == 0 && matches!(cell, BlockCell::Blank) {
+        0
+    } else {
+        format + 1
     }
 }
 

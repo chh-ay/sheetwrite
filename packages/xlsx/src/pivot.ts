@@ -37,6 +37,7 @@ import {
   rangeBounds,
   rangeGroupItems,
   sheetNameKey,
+  sortScalars,
   workbookTableNameKey,
 } from "@sheetwrite/core/codec";
 
@@ -59,7 +60,6 @@ import { chartFormatsXml, chartsOfPivot, type PivotTableChart } from "./pivot-ch
 import type { ChartedPivot } from "./pivot-chart-source.js";
 import { readPivotSeries } from "./pivot-columns-read.js";
 import {
-  comparePivotItems as compare_scalars,
   itemGroupItems,
   rangePrXml,
   readItemGroups,
@@ -934,7 +934,7 @@ function pivot_from_xml(
       keep.push(value);
     }
     if (keep.length === 0) return "it filters out every value";
-    filters.push({ field: model_field(field), values: keep.sort(compare_scalars) });
+    filters.push({ field: model_field(field), values: sortScalars(keep) });
   }
 
   const sort: PivotSort[] = [];
@@ -962,15 +962,13 @@ function pivot_from_xml(
           (item) => xmlAttribute(item, "t") === undefined,
         );
         const keys: CellScalar[] = [];
-        let ascending = true;
         for (const item of items) {
-          const current = item_key(field, xmlAttribute(item, "x"));
-          if (current === undefined) return "its item order names an item it does not have";
-          const previous = keys.at(-1);
-          if (previous !== undefined && compare_scalars(previous, current) > 0) ascending = false;
-          keys.push(current);
+          const key = item_key(field, xmlAttribute(item, "x"));
+          if (key === undefined) return "its item order names an item it does not have";
+          keys.push(key);
         }
-        if (!ascending) manual_orders.set(field, keys);
+        const ascending = sortScalars(keys);
+        if (keys.some((key, index) => key !== ascending[index])) manual_orders.set(field, keys);
       }
     }
   }
@@ -1872,7 +1870,7 @@ function cache_layout(plan: WritePlan, source_names: readonly string[]): CacheLa
   for (const field of stats) {
     if (!field.items) continue;
     if (field.filled < data_rows) field.noteValue(null);
-    field.items.sort(compare_scalars);
+    for (const [index, item] of sortScalars(field.items).entries()) field.items[index] = item;
   }
 
   // A field the definition reads ungrouped keeps its items; its groupings get cache fields of their own.

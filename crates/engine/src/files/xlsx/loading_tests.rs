@@ -26,6 +26,7 @@ fn read(file: Vec<u8>, cells_max: usize) -> Result<LoadedWorkbook, ImportError> 
 
 fn unreadable(cell: &str, text: &str) -> LoadProblem {
     LoadProblem::Formula {
+        sheet: "Sheet1".to_owned(),
         cell: cell.to_owned(),
         text: text.to_owned(),
     }
@@ -163,7 +164,7 @@ fn keeps_the_value_of_a_shared_formula_whose_first_cell_is_missing() {
 
     assert_eq!(shown(&store, attached.sheets[0], 0, 0), "8");
     assert_eq!(formula(&store, attached.sheets[0], 0, 0), None);
-    let problem = unreadable("Sheet1!A1", "");
+    let problem = unreadable("A1", "");
     assert_eq!(attached.problems, [problem]);
 }
 
@@ -179,10 +180,7 @@ fn keeps_the_value_of_a_formula_it_cannot_read() {
     assert_eq!(formula(&store, sheet, 0, 0), None);
     assert_eq!(formula(&store, sheet, 1, 1).as_deref(), Some("=SUM("));
     assert_eq!(shown(&store, sheet, 1, 2), "16");
-    let problems = [
-        unreadable("Sheet1!A1", "=1+"),
-        unreadable("Sheet1!B2", "=SUM("),
-    ];
+    let problems = [unreadable("A1", "=1+"), unreadable("B2", "=SUM(")];
     assert_eq!(attached.problems, problems);
 }
 
@@ -322,6 +320,20 @@ fn a_formula_without_a_saved_result_keeps_its_format() {
     for column in 0..2 {
         assert_eq!(store.get_cell(attached.sheets[0], 0, column).style(), 1);
     }
+}
+
+#[test]
+fn only_cells_of_the_file_get_its_first_format() {
+    let rows =
+        "<row r=\"1\"><c r=\"A1\"><v>1</v></c></row><row r=\"3\"><c r=\"C3\"><v>2</v></c></row>";
+    let workbook = read(write_workbook(&[rows]), 1_000_000).expect("the workbook is sound");
+    let mut store = CellStore::new();
+    let attached = workbook.attach(&mut store, &[7]).expect("the cells fit");
+
+    let sheet = attached.sheets[0];
+    let cells = [(0, 0), (0, 1), (1, 1), (2, 2)];
+    let styles = cells.map(|(row, column)| store.get_cell(sheet, row, column).style());
+    assert_eq!(styles, [7, 0, 0, 7]);
 }
 
 #[test]
@@ -470,7 +482,7 @@ fn two_linked_workbooks_with_one_name_do_not_mix() {
     assert_eq!(row, ["11", "21", "1"]);
     let problems = [
         LoadProblem::LinkedWorkbook("file:///C:\\Old\\Budget%202024.xlsx".to_owned()),
-        unreadable("Sheet1!B1", "=[2]Annual!A1+1"),
+        unreadable("B1", "=[2]Annual!A1+1"),
     ];
     assert_eq!(attached.problems, problems);
 }

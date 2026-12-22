@@ -12,8 +12,8 @@ use super::super::criteria::{typed_operand, Criterion};
 use super::super::lift::ValueArgs;
 use super::super::matrix::{range_from_ast, EvalMatrix};
 use super::super::place::FormulaOriginGuard;
-use super::super::value::compare_text_case_insensitive;
 use super::super::{EvalAt, EvalPass, EvalResult};
+use sheetwrite_base::compare_texts;
 
 family_functions! {
     #[expect(clippy::upper_case_acronyms, reason = "variants spell the Excel names")]
@@ -248,11 +248,20 @@ impl<'a> CriteriaCells<'a> {
 
 fn field_column(headers: &[Value], field: &Value) -> Result<usize, FormulaError> {
     match field {
-        Value::Number(number) if number.is_finite() && number.fract() == 0.0
-            && *number >= 1.0 && *number <= headers.len() as f64 => Ok(*number as usize - 1),
-        Value::Text(label) => headers.iter().position(|header| {
-            matches!(header, Value::Text(text) if compare_text_case_insensitive(text, label).is_eq())
-        }).ok_or(FormulaError::Value),
+        Value::Number(number)
+            if number.is_finite()
+                && number.fract() == 0.0
+                && *number >= 1.0
+                && *number <= headers.len() as f64 =>
+        {
+            Ok(*number as usize - 1)
+        }
+        Value::Text(label) => headers
+            .iter()
+            .position(
+                |header| matches!(header, Value::Text(text) if compare_texts(text, label).is_eq()),
+            )
+            .ok_or(FormulaError::Value),
         Value::Error(error) => Err(*error),
         Value::Number(_) | Value::Bool(_) | Value::Blank => Err(FormulaError::Value),
     }

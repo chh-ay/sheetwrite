@@ -37,7 +37,7 @@ import { readPivotSlicers } from "./pivot-slicers.js";
 import { readPivots } from "./pivot.js";
 import { capturePreserved } from "./preservation.js";
 import { buildWorkbookSheets } from "./reader-assembly.js";
-import { cellsForSnapshot } from "./reader-cells.js";
+import { cellsForSnapshot, trimCellStyles } from "./reader-cells.js";
 import {
   loadWorkbookPackage,
   readSourceSheets,
@@ -48,7 +48,7 @@ import type { WorkbookSheetReference } from "./reader-types.js";
 import {
   workbookActiveSheet,
   parseNativeDefinedNames,
-  reconcileDefinedNames,
+  coverDefinedNames,
   workbookCalculation,
   extendSheet,
 } from "./reader-workbook.js";
@@ -474,7 +474,7 @@ async function assemble_loaded(
   const named_ranges = xmlChild(workbook_root, "definedNames")
     ? native_named_ranges
     : metadata?.workbook.namedRanges;
-  reconcileDefinedNames(named_ranges, sheets, context);
+  coverDefinedNames(named_ranges, sheets);
 
   const calculation = workbookCalculation(workbook_root);
   const default_font = workbook_default_font(loaded.styles.defaultFont, metadata);
@@ -513,7 +513,11 @@ async function assemble_loaded(
     context,
   );
   const goes_to_store = cells_go_to === "store" && !needs_cells(loaded, resolved_metadata);
-  if (!goes_to_store) await addSnapshotCells(snapshot, cells);
+  if (!goes_to_store) {
+    await addSnapshotCells(snapshot, cells);
+    trimCellStyles(sheets);
+  }
+
   restoreSidecarFields(snapshot, resolved_metadata);
 
   await load_workbook_objects(

@@ -1,5 +1,5 @@
 import type { XlsxPart } from "@sheetwrite/core/codec";
-import { Deflate, Inflate, inflateSync, Zip, type ZipInputFile } from "fflate";
+import { Inflate, inflateSync } from "fflate";
 
 import {
   assertResource,
@@ -16,8 +16,6 @@ const MAX_EOCD_SEARCH = 65_557;
 /** ZIP64 marks a 32-bit size field with this value and moves the real size elsewhere. */
 const ZIP64_SIZE = 0xffffffff;
 const UTF8 = new TextDecoder("utf-8", { fatal: true });
-const DOS_EPOCH = new Date(1980, 0, 1, 0, 0, 0, 0);
-
 export function asciiFold(value: string): string {
   return value.replace(/[A-Z]/g, (character) => character.toLowerCase());
 }
@@ -43,7 +41,6 @@ export interface StoredZipEntry {
 }
 
 const CODEC_INPUT_CHUNK_BYTES = 8 * 1024;
-const DEFLATE_PUSH_BYTES = 64 * 1024;
 /** Entry objects whose exact bytes already passed CRC; objects are never handed to user code. */
 const verified_entries = new WeakSet<StoredZipEntry>();
 
@@ -422,15 +419,6 @@ function has_native_inflate(): boolean {
   return native_inflate;
 }
 
-/** The runtime's raw deflate stream, or undefined where the runtime has none. */
-function native_deflate(): CompressionStream | undefined {
-  try {
-    return new CompressionStream("deflate-raw");
-  } catch {
-    return undefined;
-  }
-}
-
 /**
  * Run `input` through the runtime's zlib. The stream pulls the next input chunk only after its
  * output is read, so one chunk bounds the output that the caller has not checked yet.
@@ -465,24 +453,6 @@ async function* pipe_native(
   } finally {
     await reader.cancel().catch(() => undefined);
   }
-}
-
-/**
- * Deflate at fflate level 6: the default, and the `native` compression where the runtime has no
- * `CompressionStream`.
- */
-function* deflate_fflate(input: Iterable<Uint8Array>): Generator<Uint8Array<ArrayBuffer>> {
-  const pending: Uint8Array<ArrayBuffer>[] = [];
-  const deflater = new Deflate({ level: 6 }, (chunk) => {
-    pending.push(chunk);
-  });
-  for (const piece of input) {
-    deflater.push(piece);
-    yield* pending;
-    pending.length = 0;
-  }
-  deflater.push(new Uint8Array(0), true);
-  yield* pending;
 }
 
 /** Seekable ZIP reader: only the directory and one requested part are resident. */
@@ -562,7 +532,7 @@ export class ZipReader {
     };
   }
 
-  async *chunks(name: string): AsyncGenerator<Uint8Array> {
+  async *#chunks(name: string): AsyncGenerator<Uint8Array> {
     const entry = this.#entry(name);
     if (entry.method === 0 && entry.compressedSize !== entry.uncompressedSize)
       fail(`stored size mismatch for ${name}`);
@@ -644,7 +614,7 @@ export class ZipReader {
   async read(name: string): Promise<Uint8Array> {
     const output = new Uint8Array(this.#entry(name).uncompressedSize);
     let offset = 0;
-    for await (const chunk of this.chunks(name)) {
+    for await (const chunk of this.#chunks(name)) {
       output.set(chunk, offset);
       offset += chunk.length;
     }

@@ -112,7 +112,7 @@ describe("pinned external XLSX behavioral vectors", () => {
       ),
       { onWarning: on_warning },
     );
-    expect(valuesOf(imported)).toEqual([{ kind: "formula", src: "=A2" }, literal(null)]);
+    expect(valuesOf(imported)).toEqual([{ kind: "formula", src: "=A2" }]);
     expect(warnings).toEqual([
       expect.objectContaining({ code: "unsupported-feature", cell: "A1" }),
       expect.objectContaining({ code: "unsupported-feature", cell: "B1" }),
@@ -619,7 +619,9 @@ describe("pinned external XLSX behavioral vectors", () => {
     const malformed = editParts(valid, {
       "xl/worksheets/sheet1.xml": "<worksheet><sheetData>",
     });
-    await expect(backend.fromXlsxWorkbook(malformed)).rejects.toMatchObject(import_failure(/XML/));
+    await expect(backend.fromXlsxWorkbook(malformed)).rejects.toMatchObject(
+      import_failure(/unexpected root element in xl\/worksheets\/sheet1\.xml/),
+    );
     const missing = editParts(valid, { "xl/workbook.xml": null });
     await expect(backend.fromXlsxWorkbook(missing)).rejects.toMatchObject(
       import_failure(/xl\/workbook\.xml/),
@@ -806,7 +808,7 @@ describe("local deterministic and adversarial XLSX gates", () => {
         [part]: (xml) => xml.replace(namespace, "urn:wrong"),
       });
       await expect(backend.fromXlsxWorkbook(wrong)).rejects.toMatchObject(
-        import_failure(/namespace/i),
+        import_failure(/namespace|unexpected root element/i),
       );
     }
   });

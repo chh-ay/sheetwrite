@@ -6,7 +6,7 @@
 // and, for a formula result, why the formula returned it. A cell written as
 // `t="e"` with `#SPILL!` or `#CALC!` itself makes Excel repair the file.
 
-import { type XmlElement, xmlAttribute, xmlChild, xmlChildren } from "./xml.js";
+import { type XmlElement, xmlAttribute, xmlChildren } from "./xml.js";
 
 const RICH_DATA_RELATIONSHIP_NS = "http://schemas.microsoft.com/office/2017/06/relationships";
 export const RICH_VALUE_REL = `${RICH_DATA_RELATIONSHIP_NS}/rdRichValue`;

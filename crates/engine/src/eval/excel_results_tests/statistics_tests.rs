@@ -60,8 +60,10 @@ fn legacy_statistics_names() {
         // success is C(2,1) 0.5^3 = 1/4.
         ("=HYPGEOMDIST(2,3,4,10)", "~0.300000000000"),
         ("=NEGBINOMDIST(1,2,0.5)", "~0.250000000000"),
-        ("=NEGBINOMDIST(0,3,1)", "#NUM!"),
-        ("=NEGBINOMDIST(2,3,0)", "#NUM!"),
+        // Recorded in Excel 16.0.20625: a certain or impossible success.
+        ("=NEGBINOMDIST(2,4,1)", "#NUM!"),
+        ("=NEGBINOMDIST(2,4,0)", "#NUM!"),
+        ("=CRITBINOM(10,1,0.3)", "#NUM!"),
         // With probability 1/2 and 4 trials the cumulative probabilities are
         // 1/16, 5/16, 11/16, 15/16 and 1.
         ("=CRITBINOM(4,0.5,0.0625)", "0"),
@@ -316,7 +318,6 @@ fn discrete_distribution_functions() {
             "=BINOM.INV(2^60,0.9999999999999999,0.5)",
             "~1.15292150460685E+18",
         ),
-        ("=CRITBINOM(2^60,1,0.5)", "~1.15292150460685E+18"),
         ("=HYPGEOM.DIST(1,4,8,20,TRUE)", "0.4654±0.00005"),
         ("=HYPGEOM.DIST(1,4,8,20,FALSE)", "0.3633±0.00005"),
         ("=NEGBINOM.DIST(10,5,0.25,TRUE)", "0.3135141±0.00000005"),
@@ -338,15 +339,16 @@ fn discrete_distribution_functions() {
 
 /// Every digit as recorded from Excel, which adds the deviations from both
 /// means. Columns C to E hold numbers whose squares are too large and too
-/// small.
+/// small. CORREL and the covariances read the typed numbers of F and G in
+/// place, and those of H, which holds a formula, cell by cell.
 #[test]
 fn regression_matches_excel_to_the_last_digit() {
     assert_results_on(
         &[
-            &["47", "59", "1E+160", "1E-160", "1"],
-            &["72", "95", "2E+160", "2E-160", "4"],
-            &["95", "26", "3E+160", "3E-160", "2"],
-            &["", "", "5E+160", "5E-160", "7"],
+            &["47", "59", "1E+160", "1E-160", "1", "35.4", "1", "1"],
+            &["72", "95", "2E+160", "2E-160", "4", "33.9", "32.5", "=65/2"],
+            &["95", "26", "3E+160", "3E-160", "2", "27.4", "27.3", "27.3"],
+            &["", "", "5E+160", "5E-160", "7", "", "", ""],
         ],
         &[
             ("=FORECAST.LINEAR(96.5,B1:B3,A1:A3)", "43.4720936957779"),
@@ -359,6 +361,15 @@ fn regression_matches_excel_to_the_last_digit() {
             ("=SLOPE(E1:E4,C1:C4)", "#NUM!"),
             ("=SLOPE(E1:E4,D1:D4)", "#DIV/0!"),
             ("=STEYX(D1:D4,E1:E4)", "0"),
+            ("=CORREL(B1:B3,A1:A3)", "-0.45684947883941796"),
+            ("=CORREL(G1:G3,F1:F3)", "-0.5195409248415163"),
+            ("=COVARIANCE.S(G1:G3,F1:F3)", "-37.30833333333334"),
+            ("=COVARIANCE.P(G1:G3,F1:F3)", "-24.872222222222224"),
+            ("=COVAR(G1:G3,F1:F3)", "-24.872222222222224"),
+            ("=CORREL(H1:H3,F1:F3)", "-0.5195409248415163"),
+            ("=COVARIANCE.P(H1:H3,F1:F3)", "-24.872222222222224"),
+            ("=CORREL(E1:E4,C1:C4)", "#NUM!"),
+            ("=CORREL(E1:E4,D1:D4)", "#DIV/0!"),
         ],
     );
 }
@@ -369,14 +380,14 @@ fn regression_matches_excel_to_the_last_digit() {
 fn regression_checks_values_then_sizes_then_cells() {
     assert_results_on(
         &[
-            &["1", "3", "3", "", "1"],
-            &["2", "7", "7", "", "2"],
-            &["3", "4", "4", "", "3"],
-            &["4", "8", "8", "", "4"],
-            &["5", "6", "=NOSUCHNAME", "", "=1/0"],
-            &["6", "9", "9", "", "6"],
-            &["7", "5", "5", "", "7"],
-            &["8", "11", "11", "", "8"],
+            &["1", "3", "3", "", "1", "1"],
+            &["2", "7", "7", "", "2", "=1/0"],
+            &["3", "4", "4", "", "3", "3"],
+            &["4", "8", "8", "", "4", "4"],
+            &["5", "6", "=NOSUCHNAME", "", "=1/0", "5"],
+            &["6", "9", "9", "", "6", "6"],
+            &["7", "5", "5", "", "7", "7"],
+            &["8", "11", "11", "", "8", "8"],
         ],
         &[
             ("=FORECAST.LINEAR(,B1:B8,A1:A8)", "3.4642857142857144"),
@@ -401,6 +412,15 @@ fn regression_checks_values_then_sizes_then_cells() {
             ("=COUNTA(SEQUENCE(1048576,20))", "#NUM!"),
             ("=FORECAST.LINEAR(9,1/0,SEQUENCE(1048576,2))", "#DIV/0!"),
             ("=STEYX(D1:D8,A1:A8)", "#DIV/0!"),
+            ("=CORREL(C1:C8,A1:A7)", "#N/A"),
+            ("=CORREL(B1:B8,)", "#VALUE!"),
+            ("=CORREL(D1:D1,A1:A1)", "#VALUE!"),
+            ("=CORREL(NA(),MMULT(A1:A2,B1:B3))", "#N/A"),
+            // The errors go pair by pair, so the one in row 2 comes first.
+            ("=CORREL(C1:C8,F1:F8)", "#DIV/0!"),
+            ("=COVAR(C1:C8,F1:F8)", "#DIV/0!"),
+            ("=COVARIANCE.S(C1:C8,E1:E8)", "#NAME?"),
+            ("=COVARIANCE.P(A1:A1,B1:B1)", "0"),
         ],
     );
 }

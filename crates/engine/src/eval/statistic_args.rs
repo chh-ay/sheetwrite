@@ -8,7 +8,8 @@
 //! the same: an error cell or argument stops the evaluation at once, and an
 //! error that only reading a number reveals (text that isn't a number, a
 //! number that isn't finite) is reported when the statistic reads that
-//! argument.
+//! argument. Only CORREL and the covariances keep errors in their place,
+//! because Excel compares the sizes of their lists first.
 
 use std::rc::Rc;
 
@@ -21,14 +22,17 @@ use crate::types::{
 };
 
 use super::areas::has_areas;
+use super::argument::{ArgumentList, ArgumentSlot};
 use super::array::ast_produces_array;
 use super::functions::{treats_cell_as_reference, FuncAccumulator};
 use super::matrix::argument_range;
+use super::paired_sums::PairedCell;
 use super::preview_limits::RangeRead;
 use super::range_view::{NumberSink, RangeView};
-use super::statistics::{self, NumberStatistic, PairedCell, PairedKind, PairedMoments};
+use super::shape::Extent;
+use super::statistics::{self, NumberStatistic, PairedKind};
 use super::value::aggregate_number;
-use super::EvalPass;
+use super::{EvalAt, EvalPass};
 
 /// The cells of the arguments, in argument order.
 enum Cells {
@@ -70,6 +74,19 @@ impl NumberSink for PairedList<'_> {
     fn skipped(&mut self) {
         self.0.push(PairedCell::Skipped);
     }
+
+    /// An error that only says that a value isn't known yet ends the call.
+    fn error(&mut self, error: FormulaError) -> Result<(), FormulaError> {
+        if matches!(
+            error,
+            FormulaError::Loading | FormulaError::Busy | FormulaError::Circular
+        ) {
+            return Err(error);
+        }
+
+        self.0.push(PairedCell::Error(error));
+        Ok(())
+    }
 }
 
 /// One argument: where its cells end, how many cells it has, its first
@@ -79,7 +96,6 @@ struct Arg {
     cells: usize,
     first: Value,
     deferred: Option<FormulaError>,
-    missing: bool,
 }
 
 /// The numbers of one literal-only range in [`f64::total_cmp`] order, and
@@ -174,7 +190,6 @@ impl StatisticArgs {
                 entries
                     .first()
                     .map_or(Value::Blank, |entry| entry.value.clone()),
-                values.arg_missing(index),
             );
         }
         arguments
@@ -186,7 +201,6 @@ impl StatisticArgs {
             cells: 0,
             first: Value::Blank,
             deferred: None,
-            missing: false,
         });
     }
 
@@ -229,7 +243,16 @@ impl StatisticArgs {
         }
     }
 
-    fn finish_arg(&mut self, first: Value, missing: bool) {
+    /// Keeps `error` in its place in a paired list; any other statistic ends
+    /// with it.
+    fn push_error(&mut self, error: FormulaError) -> Result<(), FormulaError> {
+        match &mut self.cells {
+            Cells::Numbers(_) => Err(error),
+            Cells::Paired(cells) => PairedList(cells).error(error),
+        }
+    }
+
+    fn finish_arg(&mut self, first: Value) {
         let Some(mut argument) = self.current.take() else {
             return;
         };
@@ -238,7 +261,6 @@ impl StatisticArgs {
             Cells::Paired(cells) => cells.len(),
         };
         argument.first = first;
-        argument.missing = missing;
         self.args.push(argument);
     }
 
@@ -246,23 +268,24 @@ impl StatisticArgs {
         self.args.len()
     }
 
-    /// Whether argument `index` was left empty, as in `RANK.EQ(1,A1:A3,)`.
-    pub(super) fn arg_missing(&self, index: usize) -> bool {
-        self.args
-            .get(index)
-            .is_some_and(|argument| argument.missing)
-    }
-
     pub(super) fn arg_value(&self, index: usize) -> Option<&Value> {
         self.args.get(index).map(|argument| &argument.first)
     }
 
-    /// Whether an argument is one empty cell, given alone rather than inside
-    /// a larger range.
-    pub(super) fn has_lone_empty_cell(&self) -> bool {
-        self.args.iter().any(|argument| {
-            argument.cells == 1 && !argument.missing && matches!(argument.first, Value::Blank)
-        })
+    /// The value of argument `index` when it holds only one.
+    pub(super) fn lone_value(&self, index: usize) -> Option<&Value> {
+        self.args
+            .get(index)
+            .filter(|argument| argument.cells == 1)
+            .map(|argument| &argument.first)
+    }
+
+    /// Whether an argument is empty, or one empty cell given alone rather than
+    /// inside a larger range.
+    pub(super) fn has_lone_empty_value(&self) -> bool {
+        self.args
+            .iter()
+            .any(|argument| argument.cells == 1 && matches!(argument.first, Value::Blank))
     }
 
     fn start(&self, index: usize) -> usize {
@@ -339,6 +362,38 @@ struct Reader<'a> {
     /// The argument whose range may be read as a shared sorted list:
     /// LARGE and SMALL's array, RANK.EQ's reference.
     ordered_arg: Option<usize>,
+}
+
+/// One argument that a call passes on, read into `reader`.
+struct PassedList<'list, 'store> {
+    reader: &'list mut Reader<'store>,
+    first: Option<Value>,
+}
+
+impl ArgumentList for PassedList<'_, '_> {
+    fn push_value(&mut self, value: Value, from_cell: bool) -> Result<(), FormulaError> {
+        if let Value::Error(error) = value {
+            return Err(error);
+        }
+
+        self.reader.values.count_cells(1)?;
+        self.reader.values.push_value(&value, from_cell);
+        self.first.get_or_insert(value);
+        Ok(())
+    }
+
+    fn push_area(
+        &mut self,
+        area: CellRange,
+        depth: usize,
+        _store: &CellStore,
+        pass: &mut EvalPass<'_>,
+    ) -> Result<Extent, FormulaError> {
+        let value = self.reader.range(area, pass, depth)?;
+        self.first.get_or_insert(value);
+        // The reader keeps no shapes.
+        Ok(Extent::CELL)
+    }
 }
 
 impl Reader<'_> {
@@ -467,16 +522,34 @@ impl Reader<'_> {
                 self.store
                     .eval_dynamic_array(argument, self.sheet, pass, depth + 1)
             {
-                let matrix = result?;
+                let matrix = match result {
+                    Ok(matrix) => matrix,
+                    Err(error) => return self.lone_error(error),
+                };
                 matrix.validate_copies(2)?;
                 self.push_matrix_values(&matrix.values)?;
                 return Ok(matrix.values.first().map_or(Value::Blank, Clone::clone));
             }
         }
 
+        let at = EvalAt::new(self.sheet, depth + 1);
+        let slot = ArgumentSlot {
+            func: self.func,
+            index: self.values.args.len(),
+            argument,
+        };
+        let store = self.store;
+        let mut list = PassedList {
+            reader: self,
+            first: None,
+        };
+        if let Some(pushed) = store.push_passed_argument(slot, at, pass, &mut list) {
+            return pushed.map(|_| list.first.unwrap_or(Value::Blank));
+        }
+
         let value = self.store.eval_ast(argument, self.sheet, pass, depth + 1);
         if let Value::Error(error) = value {
-            return Err(error);
+            return self.lone_error(error);
         }
         let from_range = treats_cell_as_reference(self.func)
             && matches!(argument, Ast::Cell(..) | Ast::AbsCell(..));
@@ -485,14 +558,24 @@ impl Reader<'_> {
         Ok(value)
     }
 
-    /// Pushes the `values` of an array argument; the first error stops.
+    /// An argument that is one error, for a statistic that keeps errors.
+    fn lone_error(&mut self, error: FormulaError) -> Result<Value, FormulaError> {
+        self.values.push_error(error)?;
+        self.values.count_cells(1)?;
+        Ok(Value::Error(error))
+    }
+
+    /// Pushes the `values` of an array argument; the first error stops,
+    /// unless the statistic keeps errors.
     fn push_matrix_values(&mut self, values: &[Value]) -> Result<(), FormulaError> {
         for value in values {
             if let Value::Error(error) = value {
-                return Err(*error);
+                self.values.push_error(*error)?;
+                self.values.count_cells(1)?;
+            } else {
+                self.values.count_cells(1)?;
+                self.values.push_value(value, true);
             }
-            self.values.count_cells(1)?;
-            self.values.push_value(value, true);
         }
         Ok(())
     }
@@ -534,8 +617,7 @@ impl Reader<'_> {
             if self.values.args.len() >= MAX_FUNCTION_ARGS {
                 return Err(FormulaError::Value);
             }
-            self.values
-                .finish_arg(first, matches!(argument, Ast::Missing));
+            self.values.finish_arg(first);
         }
         Ok(self.values)
     }
@@ -571,8 +653,8 @@ pub(super) struct StatisticCall<'a> {
 
 impl CellStore {
     /// CORREL or COVARIANCE of two written ranges of dense literal cells of
-    /// the same size, read pair by pair without keeping the cells. `None`
-    /// leaves the call to the general reader, before any cell is evaluated.
+    /// the same size, read in place without keeping the cells. `None` leaves
+    /// the call to the general reader, before any cell is evaluated.
     fn literal_paired(
         &self,
         kind: PairedKind,
@@ -594,14 +676,8 @@ impl CellStore {
             return None;
         }
 
-        let mut moments = PairedMoments::default();
-        let mut moment_error = None;
-        let read = left.literal_pairs(&right, |left_cell, right_cell| {
-            if let (Some(x_value), Some(y_value), None) = (left_cell, right_cell, moment_error) {
-                moment_error = moments.push(x_value, y_value).err();
-            }
-        })?;
-        Some(read.and_then(|()| moment_error.map_or_else(|| moments.finish(kind), Err)))
+        let read = left.literal_pair_sums(&right)?;
+        Some(read.and_then(|sums| kind.result(&sums)))
     }
 
     /// A statistic that reads numbers, with its range arguments read in

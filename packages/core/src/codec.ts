@@ -8,6 +8,7 @@
  * @packageDocumentation
  */
 
+export { addSnapshotCells } from "./add-snapshot-cells.js";
 export { cellA1, colToA1, labelToCol, rangeA1 } from "./a1.js";
 export { CELL_ERROR_CODES } from "./cell-error.js";
 export {
@@ -112,6 +113,7 @@ export {
 } from "./snapshot-check.js";
 export { isDynamicDateFilter } from "./store/autofilter.js";
 export { MAX_VALIDATION_RULES } from "./store/ranges.js";
+export { sortScalars } from "./text-order.js";
 export {
   DEFAULT_WORKBOOK_TABLE_RESOURCE_LIMITS,
   validateWorkbookTableName,
@@ -120,7 +122,6 @@ export {
 } from "./workbook-table.js";
 export { withXlsxFormulaEngine } from "./xlsx-formulas.js";
 export {
-  addSnapshotCells,
   type SnapshotCells,
   type XlsxCellProblem,
   XlsxCells,

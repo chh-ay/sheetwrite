@@ -19,6 +19,7 @@ import { type GroupItem, groupFieldItems } from "../pivot-group-items.js";
 import { pivotFieldIsDate } from "../pivot-labels.js";
 import { Scope } from "../scope.js";
 import { storeEngine } from "../store/engine-registry.js";
+import { sortScalars } from "../text-order.js";
 import type { CellScalar } from "../types/cell.js";
 import type { SheetId } from "../types/coordinates.js";
 import type { TableColumnRef } from "../types/data-model.js";
@@ -54,7 +55,6 @@ import {
   AREA_MENU_NAMES,
   areaFields,
   baseTable,
-  compareScalars,
   defaultArea,
   isDescending,
   listedFields,
@@ -1077,7 +1077,7 @@ function filter_settings(
 ): () => PivotDefinition {
   const kept = new Set(pivot.filters?.[index]?.values ?? []);
   const labels = new Map(actions.items(field).map((item) => [item.key, item.label]));
-  const all = [...new Set([...labels.keys(), ...kept])].sort(compareScalars);
+  const all = sortScalars(new Set([...labels.keys(), ...kept]));
   const group = h("div", {
     class: "sheetwrite-pivot-filter-values",
     role: "group",

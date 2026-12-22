@@ -1,4 +1,5 @@
 use rustc_hash::FxHashMap;
+use sheetwrite_base::push_text_key;
 use std::cmp::Ordering;
 
 use super::super::calc_reason::CalcReason;
@@ -202,11 +203,15 @@ struct AggregateCell<'a> {
 }
 
 fn key_or_error(value: &Value) -> Result<KeyPart, FormulaError> {
-    if let Value::Error(error) = value {
-        return Ok(KeyPart::Error(*error));
+    match value {
+        Value::Error(error) => Ok(KeyPart::Error(*error)),
+        Value::Text(text) => {
+            let mut key = Vec::with_capacity(text.len());
+            push_text_key(text, &mut key);
+            Ok(KeyPart::TextKey(key))
+        }
+        Value::Blank | Value::Number(_) | Value::Bool(_) => key_part(value),
     }
-
-    key_part(value)
 }
 
 impl Axis {

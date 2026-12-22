@@ -1,5 +1,4 @@
 import type {
-  CellValue,
   DataValidationOperand,
   DataValidationRule,
   Range,
@@ -31,7 +30,6 @@ import { QUERY_TABLE_REL, queryTablePart } from "./query-table.js";
 import {
   assertResource,
   boundedErrorText,
-  checkAbort,
   emitWarning,
   type XlsxCodecContext,
 } from "./resources.js";
