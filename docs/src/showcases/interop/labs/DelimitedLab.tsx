@@ -123,9 +123,9 @@ export function DelimitedLab() {
         answer={
           <>
             Yes. With <code>escapeFormulas</code>, text that starts with <code>=</code>,{" "}
-            <code>+</code>, <code>-</code> or <code>@</code> gets a leading apostrophe, so a
-            spreadsheet app shows it as text instead of running it. Numbers, including negative
-            ones, stay as they are.
+            <code>+</code>, <code>-</code>, <code>@</code>, a tab or a return gets a leading
+            apostrophe, so a spreadsheet app shows it as text instead of running it. Numbers,
+            including negative ones, stay as they are.
           </>
         }
         figure={

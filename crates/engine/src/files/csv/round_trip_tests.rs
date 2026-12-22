@@ -205,6 +205,33 @@ fn a_file_that_quotes_every_field_still_converts() {
     );
 }
 
+/// As `COPY … (FORMAT csv, HEADER, FORCE_QUOTE *)` of PostgreSQL writes it.
+#[test]
+fn names_without_quotes_do_not_make_quoted_values_text() {
+    let rows = read_cells(b"n,note\n\"1\",\"plain\"\n\"2\",\n", options());
+    assert_eq!(
+        rows,
+        [
+            vec![text("n"), text("note")],
+            vec![Cell::Number(1.0), text("plain")],
+            vec![Cell::Number(2.0), Cell::Blank],
+        ]
+    );
+}
+
+#[test]
+fn what_quotes_mean_does_not_change_within_a_file() {
+    let quoted = "\"1\",\"x\"\n".repeat(40_000);
+    let rows = read_cells(format!("{quoted}2,y\n\"3\",\"z\"\n").as_bytes(), options());
+    assert_eq!(rows.first(), Some(&vec![Cell::Number(1.0), text("x")]));
+    assert_eq!(rows.last(), Some(&vec![Cell::Number(3.0), text("z")]));
+}
+
+#[test]
+fn a_sheet_of_texts_that_look_like_numbers_survives_a_round_trip() {
+    assert_round_trip("code\n\"1\"\n\"1/2/2024\"\n\"TRUE\"\n");
+}
+
 #[test]
 fn quotes_that_a_comma_needs_do_not_make_text() {
     let rows = read_cells(b"total,\"1,234.50\",\"5\"\n", options());

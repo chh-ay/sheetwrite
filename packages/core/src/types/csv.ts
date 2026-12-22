@@ -57,8 +57,9 @@ export interface CsvReadOptions {
   /**
    * What quotes around a field mean. By default `"00123"` is text, because
    * its characters need no quotes, and `"1,234.50"` is a number; a file that
-   * quotes every field converts as if it had none. `"text"` keeps every
-   * quoted field as text, `"convert"` ignores quotes, as Excel does.
+   * quotes every value converts as if it had none. `"text"` keeps every
+   * quoted field as text, which reads a file of {@link exportCsv} exactly.
+   * `"convert"` ignores quotes, as Excel does; `convert: "excel"` implies it.
    */
   quotedText?: "text" | "convert";
   /** Limits that replace the defaults. */
@@ -143,9 +144,9 @@ export interface CsvWriteOptions {
   /** Texts to write as the first row. */
   header?: readonly string[];
   /**
-   * Puts `'` before text that starts with `=`, `+`, `-` or `@`, which a
-   * spreadsheet may run as a formula when it opens the file. The file then
-   * no longer holds the exact text. `true` by default.
+   * Puts `'` before text that starts with `=`, `+`, `-`, `@`, a tab or a
+   * carriage return, which a spreadsheet may run as a formula when it opens
+   * the file. The file then no longer holds the exact text. `true` by default.
    */
   escapeFormulas?: boolean;
   /** Stops the export; the stream fails with the signal's reason. */

@@ -13,6 +13,7 @@ import type { Sheet } from "../types/document.js";
 import type { Store } from "../types/store.js";
 import { engineFailure, invalidOption } from "./csv-errors.js";
 import {
+  choiceNumber,
   type CsvExportSettings,
   delimiterCode,
   ENCODINGS,
@@ -26,6 +27,7 @@ const CHUNK_BYTES = 64 * 1024;
 /** Cells written between two looks at the chunk's size. */
 const BLOCK_CELLS = 4096;
 const VALUES = ["exact", "shown", "formulas"] as const;
+const LINE_ENDS = ["crlf", "lf"] as const;
 
 /** The cells to write: columns of the sheet, and its rows in the file's order. */
 interface CellsToWrite {
@@ -82,20 +84,13 @@ function cells_in_use(
 }
 
 function resolve_settings(options: CsvWriteOptions): CsvExportSettings {
-  const delimiter = delimiterCode(options.delimiter ?? ",");
-  if (delimiter === undefined) {
-    throw invalidOption("csv-export", "delimiter", "must be one ASCII character, and no quote");
-  }
-  const encoding = ENCODINGS.indexOf(options.encoding ?? "utf-8");
-  if (encoding < 0) {
-    throw invalidOption("csv-export", "encoding", `must be one of ${ENCODINGS.join(", ")}`);
-  }
+  const { encoding = "utf-8", lineEnd = "crlf", values = "exact" } = options;
   return {
-    delimiter,
-    encoding,
-    hasLineFeedOnly: options.lineEnd === "lf",
+    delimiter: delimiterCode("csv-export", options.delimiter ?? ","),
+    encoding: choiceNumber("csv-export", "encoding", encoding, ENCODINGS),
+    hasLineFeedOnly: choiceNumber("csv-export", "lineEnd", lineEnd, LINE_ENDS) === 1,
     hasMark: options.byteOrderMark ?? true,
-    values: VALUES.indexOf(options.values ?? "exact"),
+    values: choiceNumber("csv-export", "values", values, VALUES),
     escapeFormulas: options.escapeFormulas ?? true,
   };
 }

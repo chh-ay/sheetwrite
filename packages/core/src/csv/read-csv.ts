@@ -29,6 +29,7 @@ import type {
 import type { Problem } from "../types/problem.js";
 import { importFailure, invalidOption } from "./csv-errors.js";
 import {
+  choiceNumber,
   COLUMN_REQUESTS,
   DELIMITER_SOURCES,
   delimiterCode,
@@ -71,6 +72,7 @@ const PREVIEW_ROWS = 100;
 const SHEET_ID = "sheet-1";
 
 const CONVERSIONS = ["safe", "excel", "text"] as const;
+const QUOTED_TEXT = ["text", "convert"] as const;
 const DATE_ORDERS: Readonly<Record<string, number>> = { m: 0, d: 1, y: 2 };
 /** The engine's numbers for a column's type. */
 const COLUMN_TYPES: readonly (CsvColumnType | undefined)[] = [
@@ -100,27 +102,26 @@ function create_import(
   limits: CsvLimits,
   first_rows: number,
 ): CsvImport {
-  const delimiter = options.delimiter === undefined ? 0 : delimiterCode(options.delimiter);
-  if (delimiter === undefined) {
-    throw invalidOption("csv-import", "delimiter", "must be one ASCII character, and no quote");
-  }
+  const choice = <Choice extends string>(
+    option: string,
+    value: Choice,
+    choices: readonly Choice[],
+  ): number => choiceNumber("csv-import", option, value, choices);
   // A string reaches the engine as UTF-8.
   const encoding = typeof source === "string" ? "utf-8" : options.encoding;
-  const encoding_number = encoding === undefined ? 0 : ENCODINGS.indexOf(encoding) + 1;
-  if (encoding !== undefined && encoding_number === 0) {
-    throw invalidOption("csv-import", "encoding", `must be one of ${ENCODINGS.join(", ")}`);
-  }
-  const quoted = options.quotedText === "text" ? 1 : options.quotedText === "convert" ? 2 : 0;
+  const { delimiter, convert = "safe" } = options;
+  const quoted_text = options.quotedText ?? (convert === "excel" ? "convert" : undefined);
   const locale = numberLocale(options.locale);
   return new (getEngine().CsvImport)(
-    delimiter,
-    encoding_number,
-    CONVERSIONS.indexOf(options.convert ?? "safe"),
-    quoted,
+    // 0 leaves a choice to the engine.
+    delimiter === undefined ? 0 : delimiterCode("csv-import", delimiter),
+    encoding === undefined ? 0 : choice("encoding", encoding, ENCODINGS) + 1,
+    choice("convert", convert, CONVERSIONS),
+    quoted_text === undefined ? 0 : choice("quotedText", quoted_text, QUOTED_TEXT) + 1,
     locale.decimal + locale.group + locale.dateSeparator,
     DATE_ORDERS[locale.shortDate[0] ?? "m"] ?? 0,
     locale.shortDate,
-    Uint8Array.from(options.columns ?? [], (type) => COLUMN_REQUESTS.indexOf(type)),
+    Uint8Array.from(options.columns ?? [], (type) => choice("columns", type, COLUMN_REQUESTS)),
     first_rows,
     Uint32Array.of(limits.maxRows, limits.maxColumns, limits.maxFieldBytes, limits.maxCells),
   );
@@ -185,7 +186,11 @@ async function with_file<T>(
 }
 
 function sheet_name(source: CsvSource): string {
-  return (source instanceof File ? sheetNameOfFile(source.name) : undefined) ?? "Sheet1";
+  const is_named = typeof source === "object" && source !== null && "name" in source;
+  return (
+    (is_named && typeof source.name === "string" ? sheetNameOfFile(source.name) : undefined) ??
+    "Sheet1"
+  );
 }
 
 interface FoundFile {

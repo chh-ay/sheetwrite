@@ -111,7 +111,13 @@ fn word(text: &str) -> Option<FieldValue> {
     }
 }
 
+/// Excel keeps a longer field as text, be it digits or a formula.
+const LONGEST_CONVERTED: usize = 255;
+
 fn excel(text: &str, conventions: &Conventions) -> FieldValue {
+    if text.len() > LONGEST_CONVERTED && text.encode_utf16().count() > LONGEST_CONVERTED {
+        return FieldValue::Text;
+    }
     if let Some(value) = word(text) {
         return value;
     }
@@ -121,10 +127,24 @@ fn excel(text: &str, conventions: &Conventions) -> FieldValue {
     {
         return FieldValue::Entry(entry);
     }
-    if text.len() > 1 && text.starts_with(['=', '+', '-', '@']) {
+    if starts_formula(text) {
         return FieldValue::Formula;
     }
     FieldValue::Text
+}
+
+/// `@SUM(1)` is a formula, as in Lotus 1-2-3; `@name` is text.
+fn starts_formula(text: &str) -> bool {
+    match text.split_at_checked(1) {
+        Some(("=" | "+" | "-", rest)) => !rest.is_empty(),
+        Some(("@", rest)) => rest.split_once('(').is_some_and(|(name, _)| {
+            !name.is_empty()
+                && name
+                    .chars()
+                    .all(|part| part.is_alphanumeric() || matches!(part, '.' | '_'))
+        }),
+        _ => false,
+    }
 }
 
 /// Excel also reads the digits of other scripts.

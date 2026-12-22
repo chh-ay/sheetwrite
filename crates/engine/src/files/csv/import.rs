@@ -19,9 +19,16 @@ pub(crate) enum QuotedFields {
     Text,
     /// As in Excel, which ignores them.
     Convert,
-    /// Text if its characters need no quotes, unless the file quotes every value:
-    /// `"00123"` is marked as text, `"1,234.50"` has quotes for its comma.
+    /// Text if its characters need no quotes: `"00123"` is marked as text,
+    /// `"1,234.50"` has quotes for its comma. A file whose sample quotes every
+    /// value is read as with [`Self::Convert`].
     TextWhereNeedless,
+}
+
+/// Excel quotes a comma between tabs too.
+fn needs_quotes(text: &str, delimiter: u8) -> bool {
+    text.bytes()
+        .any(|byte| byte == delimiter || matches!(byte, b',' | b'"' | b'\r' | b'\n'))
 }
 
 #[derive(Clone, Debug)]
@@ -149,7 +156,6 @@ struct CellSink {
     long_texts: Occurrences,
     first_rows: Vec<Vec<String>>,
     dialect: Option<Dialect>,
-    has_unquoted: bool,
     used_formats: u32,
     place: Place,
     /// Without the columns skipped.
@@ -167,7 +173,6 @@ impl CellSink {
             long_texts: Occurrences::default(),
             first_rows: Vec::new(),
             dialect: None,
-            has_unquoted: false,
             used_formats: 0,
             place: Place::default(),
             cells_in_row: 0,
@@ -207,16 +212,10 @@ impl CellSink {
             && match self.options.quoted_fields {
                 QuotedFields::Text => true,
                 QuotedFields::Convert => false,
-                QuotedFields::TextWhereNeedless => {
-                    self.has_unquoted && !self.needs_quotes(field.text)
-                }
+                QuotedFields::TextWhereNeedless => self
+                    .dialect
+                    .is_some_and(|dialect| !needs_quotes(field.text, dialect.delimiter)),
             }
-    }
-
-    fn needs_quotes(&self, text: &str) -> bool {
-        let delimiter = self.dialect.map(|dialect| dialect.delimiter);
-        text.bytes()
-            .any(|byte| Some(byte) == delimiter || matches!(byte, b'"' | b'\r' | b'\n'))
     }
 
     fn cell(&mut self, field: Field<'_>) -> StyledCell {
@@ -280,7 +279,6 @@ impl RecordSink for CellSink {
         if let Some(row) = self.first_row() {
             row.push(field.text.to_owned());
         }
-        self.has_unquoted |= !field.is_quoted && !field.text.is_empty();
         if self.column(self.place.column).request != ColumnRequest::Skip {
             let cell = self.cell(field);
             self.block.push_cell(cell);
@@ -310,27 +308,27 @@ impl FileSink for CellSink {
         self.dialect = Some(sample.dialect);
         let mut survey = Survey {
             conventions: &self.options.conventions,
+            delimiter: sample.dialect.delimiter,
             unquoted_identifiers: Vec::new(),
             quoted_identifiers: Vec::new(),
-            has_unquoted: false,
-            column: 0,
+            first_row: Quoting::default(),
+            rows_below: Quoting::default(),
+            place: Place::default(),
         };
         // The read itself stops at a limit and names the place.
         let _past_a_limit = sample.read(self.options.read.limits, &mut survey);
+        if self.options.quoted_fields == QuotedFields::TextWhereNeedless
+            && survey.quotes_every_value()
+        {
+            self.options.quoted_fields = QuotedFields::Convert;
+        }
         let Survey {
             mut unquoted_identifiers,
             quoted_identifiers,
-            has_unquoted,
             ..
         } = survey;
-        self.has_unquoted = has_unquoted;
         // Identifiers never need quotes, so quotes mark them as text.
-        let quotes_convert = match self.options.quoted_fields {
-            QuotedFields::Text => false,
-            QuotedFields::Convert => true,
-            QuotedFields::TextWhereNeedless => !has_unquoted,
-        };
-        if quotes_convert {
+        if self.options.quoted_fields == QuotedFields::Convert {
             unquoted_identifiers.extend(quoted_identifiers);
         }
         if self.options.convert == Convert::Safe {
@@ -348,33 +346,73 @@ fn is_past_excels_cell(text: &str) -> bool {
     text.len() > UNITS_MAX && text.encode_utf16().count() > UNITS_MAX
 }
 
+#[derive(Default)]
+struct Quoting {
+    has_unquoted: bool,
+    /// Text that no reader converts, in quotes that it does not need. The
+    /// export never writes that, nor does a program that marks texts only.
+    has_needless: bool,
+}
+
 struct Survey<'a> {
     conventions: &'a Conventions,
+    delimiter: u8,
     unquoted_identifiers: Vec<usize>,
     quoted_identifiers: Vec<usize>,
-    has_unquoted: bool,
-    column: usize,
+    first_row: Quoting,
+    rows_below: Quoting,
+    place: Place,
+}
+
+impl Survey<'_> {
+    /// PostgreSQL leaves the names in the first row without quotes also when
+    /// it quotes every value.
+    const fn quotes_every_value(&self) -> bool {
+        !self.rows_below.has_unquoted
+            && (!self.first_row.has_unquoted || self.rows_below.has_needless)
+    }
+
+    fn note_quoting(&mut self, field: Field<'_>) {
+        if field.text.is_empty() {
+            return;
+        }
+        let quoting = if self.place.row == 0 {
+            &mut self.first_row
+        } else {
+            &mut self.rows_below
+        };
+        if !field.is_quoted {
+            quoting.has_unquoted = true;
+        } else if !quoting.has_needless {
+            quoting.has_needless = !needs_quotes(field.text, self.delimiter)
+                && convert(field.text, Convert::Excel, self.conventions) == FieldValue::Text;
+        }
+    }
 }
 
 impl RecordSink for Survey<'_> {
     type Refusal = LoadRefusal;
 
     fn field(&mut self, field: Field<'_>) -> Result<(), LoadRefusal> {
-        self.has_unquoted |= !field.is_quoted && !field.text.is_empty();
+        self.note_quoting(field);
         let columns = if field.is_quoted {
             &mut self.quoted_identifiers
         } else {
             &mut self.unquoted_identifiers
         };
-        if is_identifier(field.text, self.conventions) && !columns.contains(&self.column) {
-            columns.push(self.column);
+        let column = self.place.column;
+        if is_identifier(field.text, self.conventions) && !columns.contains(&column) {
+            columns.push(column);
         }
-        self.column += 1;
+        self.place.column += 1;
         Ok(())
     }
 
     fn end_record(&mut self) -> Result<(), LoadRefusal> {
-        self.column = 0;
+        self.place = Place {
+            row: self.place.row + 1,
+            column: 0,
+        };
         Ok(())
     }
 }

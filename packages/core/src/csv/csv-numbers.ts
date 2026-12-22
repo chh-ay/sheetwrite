@@ -1,7 +1,9 @@
 // The numbers that the engine's CSV exports use for settings and answers, by
 // position in these lists.
 
+import type { SheetwriteErrorOperation } from "../errors.js";
 import type { CsvColumnType, CsvEncoding, CsvReport } from "../types/csv.js";
+import { invalidOption } from "./csv-errors.js";
 
 export const ENCODINGS: readonly CsvEncoding[] = ["utf-8", "utf-16le", "utf-16be", "windows-1252"];
 
@@ -72,9 +74,27 @@ export class NumberReader {
   }
 }
 
-/** The ASCII code of a delimiter, or `undefined` when `delimiter` can't separate fields. */
-export function delimiterCode(delimiter: string): number | undefined {
+/** The place of `value` in `choices`; an option that is none of them is refused. */
+export function choiceNumber<Choice extends string>(
+  operation: SheetwriteErrorOperation,
+  option: string,
+  value: Choice,
+  choices: readonly Choice[],
+): number {
+  const place = choices.indexOf(value);
+  if (place < 0) {
+    const names = choices.map((choice) => JSON.stringify(choice)).join(", ");
+    throw invalidOption(operation, option, `must be one of ${names}`);
+  }
+  return place;
+}
+
+/** The ASCII code of the option `delimiter`. */
+export function delimiterCode(operation: SheetwriteErrorOperation, delimiter: string): number {
   const code = delimiter.charCodeAt(0);
   const separates = delimiter.length === 1 && code > 0 && code < 0x80;
-  return separates && !'"\r\n'.includes(delimiter) ? code : undefined;
+  if (!separates || '"\r\n'.includes(delimiter)) {
+    throw invalidOption(operation, "delimiter", "must be one ASCII character, and no quote");
+  }
+  return code;
 }

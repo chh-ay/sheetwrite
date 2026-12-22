@@ -18,6 +18,9 @@ function values(store: SheetwriteStore): CellScalar[][] {
   );
 }
 
+const fixture = (name: string): Blob =>
+  Bun.file(new URL(`./fixtures/csv/${name}`, import.meta.url)) as unknown as Blob;
+
 /** A sheet "Data" that holds `rows`. */
 function store_of(rows: readonly (readonly CellScalar[])[]): SheetwriteStore {
   const store = new SheetwriteStore({
@@ -114,6 +117,20 @@ describe("openCsv", () => {
     expect(whole[1]).toEqual([1, 'line 1\r\nline "2" 😀']);
   });
 
+  it("refuses an option that it does not know", async () => {
+    const refused = openCsv("a", { convert: "Excel" as "excel" });
+    await expect(refused).rejects.toMatchObject({
+      code: "invalid-argument",
+      context: { option: "convert" },
+    });
+  });
+
+  it("refuses what is no source instead of opening an empty file", async () => {
+    for (const source of [new Response("a,b"), 5, null] as unknown as string[]) {
+      await expect(openCsv(source)).rejects.toMatchObject({ code: "invalid-argument" });
+    }
+  });
+
   it("names a sheet after its file, within Excel's rules", async () => {
     const { workbook } = await openCsv(
       new File(["a"], "sales [2024] of every region and shop.csv"),
@@ -152,6 +169,68 @@ describe("openCsv", () => {
     await expect(opening).rejects.toThrow("stopped");
     expect(is_canceled).toBe(true);
     await releaseEngineMemory();
+  });
+});
+
+/** Files written by Excel 16 and by the CSV exports of PostgreSQL 19, DuckDB 2 and SQLite 3.54. */
+describe("files of other programs", () => {
+  it.each([
+    ["excel.csv", { delimiter: ",", encoding: "windows-1252", encodingFrom: "guessed" }, "??"],
+    ["excel-utf8.csv", { delimiter: ",", encodingFrom: "byte-order-mark" }, "日本"],
+    ["excel-unicode-text.txt", { delimiter: "\t", encoding: "utf-16le" }, "日本"],
+  ])("reads %s as Excel opens it again", async (name, report, japanese) => {
+    const { workbook, csv } = await openCsv(fixture(name), { convert: "excel" });
+    using store = workbook;
+    expect(csv).toMatchObject(report);
+    const rows = values(store);
+    const of = (kind: string): CellScalar[] =>
+      rows.filter(([first]) => first === kind).map((row) => row[1]!);
+
+    expect(rows.slice(1, 13).map((row) => row[1]!)).toEqual([
+      1234.5678, 1234.57, 0.13, -4.5, 1234.5, 45_293, 45_293.5, 45_293, 0.75, 1.5e20, 1.23457e20,
+      1_234_567_890_123_460,
+    ]);
+    expect(of("text").slice(0, 10)).toEqual([
+      2,
+      1,
+      -1,
+      "@a",
+      "'q",
+      123,
+      "a,b",
+      "a;b",
+      "a\tb",
+      "a\nb",
+    ]);
+    expect(of("text")).toContain('say "hi"');
+    expect(of("text")).toContain("näme");
+    expect(of("text")).toContain(japanese);
+    expect(of("formula")).toEqual([2, null, "#DIV/0!", "#N/A", true, "xy", 45_293]);
+    expect(rows.at(-1)).toEqual(["last", null, null, "hidden column", null]);
+  });
+
+  /** The table in every database export; `yes` and `no` are how it writes a boolean. */
+  const table = (yes: CellScalar, no: CellScalar, empty: CellScalar): CellScalar[][] => [
+    [1, "00123", 1234.5, 45_293, yes, "plain"],
+    [2, "1234567890123456", -0.25, 36_525, no, "a,b;c"],
+    [3, empty, null, null, null, 'say "hi"'],
+    [4, null, 1e20, 45_351, yes, "line 1\nline 2"],
+    [5, "=1+1", 0.1, 45_293, no, "né 日本 😀"],
+  ];
+  const NAMES = ["id", "code", "amount", "day", "ok", "note"];
+
+  it.each([
+    ["postgres.csv", [NAMES, ...table("t", "f", "")]],
+    // Every value is quoted, so the quotes of `""` have no meaning either.
+    ["postgres-quoted.csv", [NAMES, ...table("t", "f", null)]],
+    ["duckdb.csv", [NAMES, ...table(true, false, "")]],
+    ["sqlite.csv", table(1, 0, "")],
+    ["sqlite.tsv", table(1, 0, "")],
+  ])("reads every value of %s", async (name, expected) => {
+    const { workbook, problems } = await openCsv(fixture(name));
+    using store = workbook;
+    expect(values(store)).toEqual(expected);
+    expect(problems).toEqual([]);
   });
 });
 
@@ -233,6 +312,7 @@ describe("exportCsv", () => {
     "TRUE",
     "2024-01-02",
     "12.5",
+    "1,234.50",
     " 5 ",
     "a,b;c\td|e",
     'say "hi"',
@@ -277,7 +357,10 @@ describe("exportCsv", () => {
       using store = store_of(rows);
       const options = { ...variants[round % variants.length], escapeFormulas: false };
       const { stream } = exportCsv(store, options);
-      const { workbook } = await openCsv(stream, { delimiter: options.delimiter ?? "," });
+      const { workbook } = await openCsv(stream, {
+        delimiter: options.delimiter ?? ",",
+        quotedText: "text",
+      });
       using reopened = workbook;
       expect(values(reopened)).toEqual(rows);
     }

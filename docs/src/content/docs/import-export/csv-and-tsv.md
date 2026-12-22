@@ -56,7 +56,7 @@ A preview cancels the stream it reads. Open a new one for the import.
 | Delimiter | Finds comma, semicolon, tab or pipe, or takes the one a `sep=;` line names. `delimiter` sets any ASCII character. `delimiterFrom` in the result says how it was found. |
 | Encoding | Follows a byte order mark. Without one, it recognizes UTF-8 and UTF-16, and reads other bytes as Windows-1252 and reports that. `encoding` sets it. |
 | Lines | End at CRLF, LF or CR, also mixed. An empty line is an empty row. |
-| Quotes | A quoted field can hold delimiters, line breaks and doubled quotes. |
+| Quotes | A quoted field can hold delimiters, line breaks and doubled quotes. Quotes that a value doesn't need mark it as text: `"00123"` stays text and `""` is an empty text, while nothing between two delimiters is a blank cell. In a file that quotes every value, as some databases write it, quotes have no meaning. |
 | First row | Goes into cells like every other row. |
 
 ## What fields become
@@ -69,7 +69,8 @@ By default, numbers, dates with a year, times, percentages, amounts, `TRUE` and 
 | `convert: "text"` | Keeps every field as text. |
 | `columns: ["text", "number", "date", "boolean", "auto", "skip"]` | Sets the type of each column by position. A field that doesn't fit stays text and is reported. |
 | `locale: "de-DE"` | Reads `1.234,5` and `31.12.2024` as that locale writes them. The default is `en-US`. |
-| `quotedText: "text"` | Keeps every quoted field as text. |
+| `quotedText: "text"` | Keeps every quoted field as text, also `"1,234.50"`, whose comma needs the quotes. |
+| `quotedText: "convert"` | Ignores quotes, as Excel does. `convert: "excel"` implies it. |
 
 ## Problems
 
@@ -117,7 +118,7 @@ If the workbook changes while the file is written, the export fails with the cod
 
 ## Export, then import
 
-With `escapeFormulas: false`, a file written by `exportCsv` reads back as the same values and types, with these exceptions:
+Write with `escapeFormulas: false` and read with `quotedText: "text"`, and a file comes back as the same values and types, with these exceptions:
 
 - Formulas come back as their values, unless you write with `values: "formulas"` and read with `convert: "excel"`.
 - Blank rows and columns after the last used cell are not in the file.
