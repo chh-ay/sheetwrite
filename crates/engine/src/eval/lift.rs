@@ -248,11 +248,14 @@ struct SharedArguments<'a> {
     source_error: Option<FormulaError>,
 }
 
-/// What the calls of all elements have cost so far.
+/// What the calls of all elements share, and what they have cost so far.
 struct ElementSteps {
     /// The cells of the shared arrays, which each call copies.
     shared_cells: usize,
     spent: usize,
+    source_error: Option<FormulaError>,
+    /// Whether the last call of a function that returns an array gave one.
+    gave_array: bool,
 }
 
 impl ElementSteps {
@@ -459,11 +462,12 @@ impl CellStore {
         let mut steps = ElementSteps {
             shared_cells: shared.cells,
             spent: 0,
+            source_error: shared.source_error,
+            gave_array: false,
         };
         let later_array = later_array_value(func, arguments.len());
-        let mut gave_array = false;
         for (row, column) in positions {
-            if let Some(filler) = later_array.as_ref().filter(|_| gave_array) {
+            if let Some(filler) = later_array.as_ref().filter(|_| steps.gave_array) {
                 values.push(
                     option_error(func, &operands, row, column).unwrap_or_else(|| filler.clone()),
                 );
@@ -481,17 +485,6 @@ impl CellStore {
                     || self.eval_index_element(&element, at.deeper(), pass),
                     Value::Error,
                 ),
-                // An element that is an error or blank is a one-cell array, which
-                // the array dispatch would lift again.
-                None if returns_array(func, &element, pass.shapes(self.name_scope(sheet))) => {
-                    let (array, built) = count_cells_built(|| match shared.source_error {
-                        Some(error) => Err(error),
-                        None => self.eval_array_function(func, &element, at, pass),
-                    });
-                    steps.charge(built)?;
-                    gave_array = array.is_ok();
-                    array.map_or_else(Value::Error, |mut given| given.values.swap_remove(0))
-                }
                 None => self.charged_element(&Ast::call(func, element), at, &mut steps, pass)?,
             };
             add_text_bytes(&mut bytes, &value)?;
@@ -501,7 +494,10 @@ impl CellStore {
         Ok(EvalMatrix::new(rows, columns, values))
     }
 
-    /// The call for one element, its cost added to `steps`.
+    /// The call for one element, its cost added to `steps`. A function that
+    /// returns an array is run directly: an argument that is an error or blank is
+    /// a one-cell array, for which the array dispatch would lift the call again.
+    /// XLOOKUP gives an element one value of its own, not the first of an array.
     fn charged_element(
         &self,
         element: &Ast,
@@ -509,11 +505,27 @@ impl CellStore {
         steps: &mut ElementSteps,
         pass: &mut EvalPass<'_>,
     ) -> Result<Value, FormulaError> {
-        let (value, built) =
-            count_cells_built(|| self.eval_ast(element, at.sheet, pass, at.depth + 1));
+        let array_call = match element {
+            Ast::Func(func, arguments, _)
+                if *func != Func::XLookup
+                    && returns_array(*func, arguments, pass.shapes(self.name_scope(at.sheet))) =>
+            {
+                Some((*func, arguments))
+            }
+            _ => None,
+        };
+        let source_error = steps.source_error;
+        let (value, built) = count_cells_built(|| match (array_call, source_error) {
+            (Some(_), Some(error)) => Err(error),
+            (Some((func, arguments)), None) => self
+                .eval_array_function(func, arguments, at, pass)
+                .map(|mut array| array.values.swap_remove(0)),
+            (None, _) => Ok(self.eval_ast(element, at.sheet, pass, at.depth + 1)),
+        });
         steps.charge(built)?;
+        steps.gave_array = array_call.is_some() && value.is_ok();
 
-        Ok(value)
+        Ok(value.unwrap_or_else(Value::Error))
     }
 
     /// The arguments for the call of every element.

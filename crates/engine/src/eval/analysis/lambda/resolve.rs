@@ -3,7 +3,6 @@
 //! the check that a parameter list can declare a LAMBDA.
 
 use super::*;
-use crate::calc::LAMBDA_CALL;
 
 /// Numbers the parameter uses of every LAMBDA in `ast` (see
 /// [`Ast::Parameter`]). A LET name hides a parameter of the same name, and a

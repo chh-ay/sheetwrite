@@ -24,7 +24,7 @@ use super::super::matrix::{EvalMatrix, SPILL_MAX_RECOMPUTE_CELLS};
 use super::super::shape::{Extent, SizeBound};
 use super::super::value::number_from_value;
 use super::super::{calc_reason::CalcReason, EvalAt, EvalPass};
-use crate::calc::{Ast, ChainStep, Func, LambdaDefinition};
+use crate::calc::{Ast, ChainStep, Func, LambdaDefinition, LAMBDA_CALL};
 use crate::convert::u32_from_usize;
 use crate::eval::CallId;
 use crate::families::Module;
@@ -431,7 +431,7 @@ pub(crate) fn parameter_count(
 /// Whether `ast` calls a LAMBDA it has as an argument, as `MAP` does.
 pub(crate) fn calls_lambda(ast: &Ast) -> bool {
     if let Ast::UnknownFunc(call) = ast {
-        return call.name == CALL;
+        return call.name == LAMBDA_CALL;
     }
 
     matches!(ast, Ast::Func(Func::Analysis(id), ..) if NAMES.contains(&super::name(*id)))

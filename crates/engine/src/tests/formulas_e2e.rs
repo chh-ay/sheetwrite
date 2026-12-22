@@ -153,6 +153,25 @@ fn formula_edge_rules_give_the_excel_result() {
     assert_close(number(&store, sheet, cases.len() - 1, 3), 6.0);
 }
 
+/// A formula that names a missing sheet shows its result, also to a formula that
+/// is entered later, when the first is not calculated again.
+#[test]
+fn a_formula_that_names_a_missing_sheet_reads_as_its_result() {
+    let mut store = CellStore::new();
+    let sheet = store.add_sheet(4, 4);
+    store.set_sheet_name(sheet, "sheet", "Sheet1");
+    store.set_formula(sheet, 0, 0, "=IFERROR(Data!A1,5)", 0);
+    store.set_formula(sheet, 1, 0, "=IFERROR(Data!A1,\"none\")", 0);
+    store.set_formula(sheet, 2, 0, "=Data!A1", 0);
+    store.commit_sources();
+    store.set_formula(sheet, 0, 1, "=A1+1", 0);
+    store.commit_sources();
+
+    let column: Vec<String> = (0..3).map(|row| shown(&store, sheet, row, 0)).collect();
+    assert_eq!(column, ["5", "none", "#REF!"]);
+    assert_eq!(shown(&store, sheet, 0, 1), "6");
+}
+
 #[test]
 fn let_takes_126_names_and_long_chains_of_them() {
     fn bindings(count: usize) -> String {

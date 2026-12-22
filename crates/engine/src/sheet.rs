@@ -258,6 +258,9 @@ impl SheetData {
     }
 }
 
+/// The error that the cell at `key` shows. The result of its formula decides: one
+/// that names a missing sheet can still show a value, `IFERROR(Data!A1,5)`. Only a
+/// formula that could not be read has its error in `entry`.
 pub(crate) fn formula_error_with_entry(
     sheet: &SheetData,
     key: CellKey,
@@ -273,7 +276,11 @@ pub(crate) fn formula_error_with_entry(
                 .calculated_error_at(sheet.cells.index(row, column))
         })
         .flatten()
-        .or_else(|| entry.and_then(FormulaEntry::source_error))
+        .or_else(|| {
+            entry
+                .filter(|formula| formula.ast.is_none())
+                .and_then(FormulaEntry::source_error)
+        })
 }
 
 pub(crate) fn formula_error_at(
