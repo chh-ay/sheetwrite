@@ -99,10 +99,10 @@ pub fn range_without(
     #[wasm_bindgen(param_description = "The same four numbers for each range to leave out.")]
     holes: &[u32],
 ) -> Vec<u32> {
-    let holes = areas_of(holes);
+    let taken = areas_of(holes);
     areas_of(range)
         .into_iter()
-        .flat_map(|area| area.without_all(&holes))
+        .flat_map(|area| area.without_all(&taken))
         .flat_map(|area| [area.first(), area.last()])
         .flat_map(|cell| [cell.row.index(), cell.col.index()])
         .collect()
