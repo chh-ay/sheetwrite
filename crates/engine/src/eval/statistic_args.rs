@@ -22,15 +22,17 @@ use crate::types::{
 };
 
 use super::areas::has_areas;
+use super::argument::{ArgumentList, ArgumentSlot};
 use super::array::ast_produces_array;
 use super::functions::{treats_cell_as_reference, FuncAccumulator};
 use super::matrix::argument_range;
 use super::paired_sums::PairedCell;
 use super::preview_limits::RangeRead;
 use super::range_view::{NumberSink, RangeView};
+use super::shape::Extent;
 use super::statistics::{self, NumberStatistic, PairedKind};
 use super::value::aggregate_number;
-use super::EvalPass;
+use super::{EvalAt, EvalPass};
 
 /// The cells of the arguments, in argument order.
 enum Cells {
@@ -94,7 +96,6 @@ struct Arg {
     cells: usize,
     first: Value,
     deferred: Option<FormulaError>,
-    missing: bool,
 }
 
 /// The numbers of one literal-only range in [`f64::total_cmp`] order, and
@@ -189,7 +190,6 @@ impl StatisticArgs {
                 entries
                     .first()
                     .map_or(Value::Blank, |entry| entry.value.clone()),
-                values.arg_missing(index),
             );
         }
         arguments
@@ -201,7 +201,6 @@ impl StatisticArgs {
             cells: 0,
             first: Value::Blank,
             deferred: None,
-            missing: false,
         });
     }
 
@@ -253,7 +252,7 @@ impl StatisticArgs {
         }
     }
 
-    fn finish_arg(&mut self, first: Value, missing: bool) {
+    fn finish_arg(&mut self, first: Value) {
         let Some(mut argument) = self.current.take() else {
             return;
         };
@@ -262,19 +261,11 @@ impl StatisticArgs {
             Cells::Paired(cells) => cells.len(),
         };
         argument.first = first;
-        argument.missing = missing;
         self.args.push(argument);
     }
 
     pub(super) const fn arg_count(&self) -> usize {
         self.args.len()
-    }
-
-    /// Whether argument `index` was left empty, as in `RANK.EQ(1,A1:A3,)`.
-    pub(super) fn arg_missing(&self, index: usize) -> bool {
-        self.args
-            .get(index)
-            .is_some_and(|argument| argument.missing)
     }
 
     pub(super) fn arg_value(&self, index: usize) -> Option<&Value> {
@@ -289,12 +280,12 @@ impl StatisticArgs {
             .map(|argument| &argument.first)
     }
 
-    /// Whether an argument is one empty cell, given alone rather than inside
-    /// a larger range.
-    pub(super) fn has_lone_empty_cell(&self) -> bool {
-        self.args.iter().any(|argument| {
-            argument.cells == 1 && !argument.missing && matches!(argument.first, Value::Blank)
-        })
+    /// Whether an argument is empty, or one empty cell given alone rather than
+    /// inside a larger range.
+    pub(super) fn has_lone_empty_value(&self) -> bool {
+        self.args
+            .iter()
+            .any(|argument| argument.cells == 1 && matches!(argument.first, Value::Blank))
     }
 
     fn start(&self, index: usize) -> usize {
@@ -371,6 +362,38 @@ struct Reader<'a> {
     /// The argument whose range may be read as a shared sorted list:
     /// LARGE and SMALL's array, RANK.EQ's reference.
     ordered_arg: Option<usize>,
+}
+
+/// One argument that a call passes on, read into `reader`.
+struct PassedList<'list, 'store> {
+    reader: &'list mut Reader<'store>,
+    first: Option<Value>,
+}
+
+impl ArgumentList for PassedList<'_, '_> {
+    fn push_value(&mut self, value: Value, from_cell: bool) -> Result<(), FormulaError> {
+        if let Value::Error(error) = value {
+            return Err(error);
+        }
+
+        self.reader.values.count_cells(1)?;
+        self.reader.values.push_value(&value, from_cell);
+        self.first.get_or_insert(value);
+        Ok(())
+    }
+
+    fn push_area(
+        &mut self,
+        area: CellRange,
+        depth: usize,
+        _store: &CellStore,
+        pass: &mut EvalPass<'_>,
+    ) -> Result<Extent, FormulaError> {
+        let value = self.reader.range(area, pass, depth)?;
+        self.first.get_or_insert(value);
+        // The reader keeps no shapes.
+        Ok(Extent::CELL)
+    }
 }
 
 impl Reader<'_> {
@@ -509,6 +532,21 @@ impl Reader<'_> {
             }
         }
 
+        let at = EvalAt::new(self.sheet, depth + 1);
+        let slot = ArgumentSlot {
+            func: self.func,
+            index: self.values.args.len(),
+            argument,
+        };
+        let store = self.store;
+        let mut list = PassedList {
+            reader: self,
+            first: None,
+        };
+        if let Some(pushed) = store.push_passed_argument(slot, at, pass, &mut list) {
+            return pushed.map(|_| list.first.unwrap_or(Value::Blank));
+        }
+
         let value = self.store.eval_ast(argument, self.sheet, pass, depth + 1);
         if let Value::Error(error) = value {
             return self.lone_error(error);
@@ -579,8 +617,7 @@ impl Reader<'_> {
             if self.values.args.len() >= MAX_FUNCTION_ARGS {
                 return Err(FormulaError::Value);
             }
-            self.values
-                .finish_arg(first, matches!(argument, Ast::Missing));
+            self.values.finish_arg(first);
         }
         Ok(self.values)
     }

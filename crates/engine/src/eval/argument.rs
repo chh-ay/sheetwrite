@@ -2,16 +2,18 @@
 //! value, not on how it is written: `INDEX(A1:B4,0,1)`, `IF(TRUE,A1:A4)` and a
 //! LAMBDA parameter bound to a range are, `+A1:A4` and `IFERROR(A1:A4,0)` aren't.
 
-use crate::calc::{Ast, Func, LAMBDA_CALL};
+use crate::calc::{value_args, Ast, Func, LAMBDA_CALL};
 use crate::store::names::NameScope;
 use crate::store::CellStore;
 use crate::types::{CellRange, FormulaError, FormulaResult, Value, FORMULA_RECURSION_LIMIT};
 
 use super::areas::intersected_cell;
 use super::array::ast_produces_array;
+use super::functions::treats_cell_as_reference;
 use super::matrix::{intersection_range, range_from_ast, EvalMatrix};
 use super::place::current_formula_origin;
 use super::reference::{is_runtime_reference, range_ast, reference_ast};
+use super::shape::Extent;
 use super::{EvalAt, EvalPass};
 
 pub(super) enum Reference {
@@ -114,6 +116,60 @@ fn is_position(func: Func, argument: usize) -> bool {
     }
 }
 
+/// The list that a function like `SUM` reads its arguments into.
+pub(super) trait ArgumentList {
+    /// Adds one value, read from a cell when `from_cell`. An error value stops
+    /// a list that doesn't keep errors.
+    fn push_value(&mut self, value: Value, from_cell: bool) -> FormulaResult<()>;
+
+    /// Adds the cells of `area`. Returns its shape in the list.
+    fn push_area(
+        &mut self,
+        area: CellRange,
+        depth: usize,
+        store: &CellStore,
+        pass: &mut EvalPass<'_>,
+    ) -> FormulaResult<Extent>;
+}
+
+/// The argument at `index` of a call of `func`.
+#[derive(Clone, Copy)]
+pub(super) struct ArgumentSlot<'a> {
+    pub(super) func: Func,
+    pub(super) index: usize,
+    pub(super) argument: &'a Ast,
+}
+
+/// Whether `argument` may stand for a reference that isn't written there.
+const fn may_pass_reference(argument: &Ast) -> bool {
+    if let Ast::Func(called, ..) = argument {
+        return can_return_reference(*called);
+    }
+
+    matches!(
+        argument,
+        Ast::LetSlot { .. } | Ast::DefinedName(..) | Ast::Parameter { .. } | Ast::UnknownFunc(_)
+    )
+}
+
+/// Whether a call of `func` can return a reference.
+const fn can_return_reference(func: Func) -> bool {
+    source_argument(func).is_some()
+        || is_runtime_reference(func)
+        || matches!(
+            func,
+            Func::AnchorArray
+                | Func::Union
+                | Func::Intersect
+                | Func::Single
+                | Func::Let
+                | Func::If
+                | Func::Ifs
+                | Func::Switch
+                | Func::Choose
+        )
+}
+
 /// `false` is certain, `true` isn't.
 #[expect(
     clippy::wildcard_enum_match_arm,
@@ -160,6 +216,90 @@ fn can_be_reference(ast: &Ast, names: NameScope<'_>) -> bool {
 }
 
 impl CellStore {
+    /// Adds an argument that a call, a LET name, a defined name or a LAMBDA
+    /// parameter may pass on as a reference to `list`, for the functions that
+    /// read a cell unlike a value: with an empty A1, `=AVERAGE(5,IF(TRUE,A1))`
+    /// is 5 and `=AVERAGE(5,)` is 2.5. Returns its shape, or `None` for any
+    /// other argument, which isn't added.
+    #[inline]
+    pub(super) fn push_passed_argument(
+        &self,
+        slot: ArgumentSlot<'_>,
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+        list: &mut dyn ArgumentList,
+    ) -> Option<FormulaResult<Extent>> {
+        // Asked first, because most arguments end here: the tables cost more.
+        if !may_pass_reference(slot.argument) {
+            return None;
+        }
+
+        let is_read_as_reference =
+            treats_cell_as_reference(slot.func) && !value_args(slot.func).takes(slot.index);
+        if is_read_as_reference {
+            self.push_returned(slot, at, pass, list)
+        } else {
+            None
+        }
+    }
+
+    /// Out of line: each caller is one of the engine's largest functions.
+    #[inline(never)]
+    fn push_returned(
+        &self,
+        slot: ArgumentSlot<'_>,
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+        list: &mut dyn ArgumentList,
+    ) -> Option<FormulaResult<Extent>> {
+        let ArgumentSlot { func, argument, .. } = slot;
+        let returned = match self.chosen_argument(argument, at, pass) {
+            Some(Ok(Ast::Cell(row, column, flags))) => {
+                let value = self.eval_placed_cell((*row, *column, *flags), at.deeper(), pass);
+                return Some(list.push_value(value, true).map(|()| Extent::CELL));
+            }
+            Some(Ok(Ast::AbsCell(sheet_ref, row, column, flags))) => {
+                let on_sheet = EvalAt::new(sheet_ref.handle, at.depth + 1);
+                let value = self.eval_placed_cell((*row, *column, *flags), on_sheet, pass);
+                return Some(list.push_value(value, true).map(|()| Extent::CELL));
+            }
+            Some(Ok(Ast::Missing)) => Argument::Value(Value::Blank),
+            Some(Ok(chosen)) => self.eval_argument(chosen, at, pass),
+            Some(Err(value)) => Argument::Value(value),
+            None if can_be_reference(argument, self.name_scope(at.sheet)) => {
+                self.eval_argument(argument, at, pass)
+            }
+            None => return None,
+        };
+
+        Some(match returned {
+            Argument::Value(value) => list.push_value(value, false).map(|()| Extent::CELL),
+            Argument::Array(matrix) => matrix
+                .values
+                .iter()
+                .try_for_each(|value| list.push_value(value.clone(), true))
+                .map(|()| Extent {
+                    rows: matrix.rows,
+                    columns: matrix.columns,
+                }),
+            Argument::Reference(Reference::Range(area)) => {
+                list.push_area(area, at.depth, self, pass)
+            }
+            // Every other list takes several areas from a call, also where it
+            // refuses them written: `=SUMSQ(5,IF(TRUE,(A1:A2,A2:A3)))`.
+            Argument::Reference(Reference::Union(_)) if value_args(func).is_from_tool_pak() => {
+                Err(FormulaError::Value)
+            }
+            Argument::Reference(Reference::Union(areas)) => areas
+                .iter()
+                .try_fold(0, |cells, &area| {
+                    let extent = list.push_area(area, at.depth, self, pass)?;
+                    Ok(cells + extent.rows * extent.columns)
+                })
+                .map(|rows| Extent { rows, columns: 1 }),
+        })
+    }
+
     /// Evaluates `argument` once, without reading a reference's cells.
     pub(super) fn eval_argument(
         &self,
@@ -307,8 +447,7 @@ impl CellStore {
                 }
             }
             branching => match self.returned_argument(branching, arguments, at, pass) {
-                // As in Excel, an empty branch gives 0.
-                Some(Ok(Ast::Missing)) => Argument::Value(Value::Number(0.0)),
+                Some(Ok(Ast::Missing)) => Argument::Value(Value::Blank),
                 Some(Ok(returned)) => self.eval_argument(returned, at.deeper(), pass),
                 Some(Err(value)) => Argument::Value(value),
                 None => self.eval_computed(node, at, pass),

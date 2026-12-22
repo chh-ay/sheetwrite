@@ -4,15 +4,21 @@ use std::borrow::Cow;
 use std::cell::RefCell;
 use std::mem::MaybeUninit;
 
-use crate::calc::Func;
+use crate::calc::{
+    is_left_out_when_empty, is_required_argument, needs_list_values, value_args, Ast, Func,
+};
 use crate::cells::payload_num;
 use crate::convert::excel_integer;
+use crate::store::CellStore;
 use crate::types::{
-    EvalResult, FormulaError, Value, KIND_EMPTY, KIND_NUMBER, MAX_FUNCTION_ARGS, RANGE_CELL_LIMIT,
+    CellRange, EvalResult, FormulaError, FormulaResult, Value, KIND_EMPTY, KIND_NUMBER,
+    MAX_FUNCTION_ARGS, RANGE_CELL_LIMIT,
 };
 
+use super::argument::ArgumentList;
+use super::shape::Extent;
 use super::value::{aggregate_number, bool_from_value, number_from_value, text_from_value};
-use super::{date, financial, math, statistics, text};
+use super::{date, financial, math, statistics, text, EvalPass};
 
 const _: () = assert!(
     KIND_EMPTY == 0 && KIND_NUMBER == 1,
@@ -23,6 +29,13 @@ const _: () = assert!(
 pub(super) struct FuncValue {
     pub(super) value: Value,
     pub(super) from_range: bool,
+}
+
+impl FuncValue {
+    /// An empty argument, not an empty cell: Excel counts it in a list.
+    pub(super) const fn is_empty_argument(&self) -> bool {
+        !self.from_range && matches!(self.value, Value::Blank)
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -76,6 +89,26 @@ pub(super) struct FuncAccumulator {
 impl Default for FuncAccumulator {
     fn default() -> Self {
         Self::new(false, Vec::new())
+    }
+}
+
+impl ArgumentList for FuncAccumulator {
+    fn push_value(&mut self, value: Value, from_cell: bool) -> FormulaResult<()> {
+        if let (Value::Error(error), false) = (&value, self.keeps_errors()) {
+            return Err(*error);
+        }
+
+        self.push(value, from_cell)
+    }
+
+    fn push_area(
+        &mut self,
+        area: CellRange,
+        depth: usize,
+        store: &CellStore,
+        pass: &mut EvalPass<'_>,
+    ) -> FormulaResult<Extent> {
+        store.eval_range_values(area, pass, depth, self)
     }
 }
 
@@ -242,6 +275,45 @@ impl FuncAccumulator {
     }
 }
 
+/// Whether the list function `func` counts the empty value that `argument`
+/// gives as 0: `+A1` and `IFERROR(A1,1)` make a value of an empty A1. LET can
+/// give an argument left empty, which stays that, and SUMPRODUCT refuses both.
+#[cold]
+pub(super) fn counts_empty_value(func: Func, argument: &Ast) -> bool {
+    let is_calculated = matches!(argument, Ast::Pos(..))
+        || matches!(argument, Ast::Func(called, ..) if *called != Func::Let);
+    is_calculated && func != Func::SumProduct && treats_cell_as_reference(func)
+}
+
+/// Whether the argument at `index`, written empty as in `=ROUND(2.5,)`, counts
+/// as left out. It does in a few functions (`is_left_out_when_empty`) and in
+/// those from the Analysis ToolPak, where a required one is `#N/A`. In every
+/// other function it is an empty value, which reads as 0, "" or FALSE; the
+/// list of a function such as IRR can't be empty and is `#VALUE!`.
+#[cold]
+#[inline(never)]
+pub(super) fn empty_is_left_out(func: Func, index: usize) -> Result<bool, FormulaError> {
+    if is_left_out_when_empty(func, index) {
+        return Ok(true);
+    }
+
+    let arguments = value_args(func);
+    if !arguments.is_from_tool_pak() {
+        let is_list = !arguments.takes(index);
+        return if is_list && needs_list_values(func) {
+            Err(FormulaError::Value)
+        } else {
+            Ok(false)
+        };
+    }
+
+    if is_required_argument(func, index) {
+        Err(FormulaError::Na)
+    } else {
+        Ok(true)
+    }
+}
+
 #[derive(Clone, Copy)]
 struct NumericAggregate {
     count: u64,
@@ -270,7 +342,7 @@ pub(super) fn apply_func_inline(func: Func, values: &FuncAccumulator) -> EvalRes
             values
                 .entries()
                 .iter()
-                .filter(|entry| !matches!(entry.value, Value::Blank))
+                .filter(|entry| !matches!(entry.value, Value::Blank) || entry.is_empty_argument())
                 .count() as f64,
         ),
         Func::Sum => aggregate_numbers(values)
@@ -915,6 +987,7 @@ pub(super) fn treats_cell_as_reference(func: Func) -> bool {
         | Func::ModeSngl
         | Func::Large
         | Func::Small
+        | Func::RankEq
         | Func::PercentileInc
         | Func::QuartileInc
         | Func::StdevS

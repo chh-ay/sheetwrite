@@ -139,7 +139,7 @@ impl CellStore {
             moved != *ast
         };
         let cells = SheetHandle::enumerate(self.sheets.iter())
-            .filter(|&(sheet, _)| self.sheet_alive[sheet])
+            .filter(|&(sheet, _)| self.tabs.is_live(sheet))
             .flat_map(|(sheet, data)| {
                 data.formulas
                     .iter(&self.formula_slots)

@@ -235,10 +235,17 @@ impl<'e, 'm, C: CellFilter> Evaluator<'e, 'm, C> {
                 unary(operator, &value)
             }
             Expr::Binary(operator, left, right) => {
-                if matches!(self.program.expression(left), Expr::Binary(..)) {
+                let Expr::Binary(inner, start, next) = self.program.expression(left) else {
+                    let first = self.scalar(left, context);
+                    return self.binary(operator, &first, right, context);
+                };
+                if matches!(self.program.expression(start), Expr::Binary(..)) {
                     return self.operators(id, context);
                 }
-                let first = self.scalar(left, context);
+                // Two operators, as in most conditions, go without the loop:
+                // it made FILTER 6% to 8% slower.
+                let value = self.scalar(start, context);
+                let first = self.binary(inner, &value, next, context);
                 self.binary(operator, &first, right, context)
             }
             Expr::Call(function, arguments) => self.call(function, arguments, context),
