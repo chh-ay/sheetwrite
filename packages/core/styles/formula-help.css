@@ -45,6 +45,10 @@
   color: var(--sheetwrite-color-text-tertiary);
 }
 
+.sheetwrite-formula-argument {
+  overflow-wrap: anywhere;
+}
+
 .sheetwrite-formula-error {
   color: var(--sheetwrite-color-text-danger);
 }

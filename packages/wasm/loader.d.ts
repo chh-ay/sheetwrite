@@ -109,7 +109,8 @@ export type EngineFamily =
   | "memory"
   | "functions"
   | "dax"
-  | "forecast";
+  | "forecast"
+  | "csv";
 
 /** Every family, by its bit in the engine's masks. */
 export declare const FAMILY_NAMES: readonly EngineFamily[];
@@ -284,6 +285,25 @@ export declare function packTexts(texts: readonly string[]): {
 };
 
 /**
+ * What a formula conversion between editor and XLSX spelling needs to know of
+ * a workbook's tables. Without it, a table's name alone and references without
+ * a table name keep their text.
+ */
+export interface FormulaTables {
+  /**
+   * The names of all tables. A file writes a whole table, `=SUM(Sales)`, as
+   * `SUM(Sales[])`, and only this tells `Sales` from other names.
+   */
+  readonly names?: readonly string[];
+  /**
+   * The table that holds the cells of all these formulas, if one does. A file
+   * names the table of every reference, so `[@Price]` in table `Sales` is
+   * `Sales[[#This Row],[Price]]` there.
+   */
+  readonly holder?: string;
+}
+
+/**
  * The formulas in XLSX spelling, such as `=_xlfn.CONCAT(A1, B1)` for
  * `=CONCAT(A1, B1)`, in input order. It calls `convertXlsxFormulas` once for
  * the whole list; only the changed formulas come back from WASM. The
@@ -304,11 +324,14 @@ export declare function packTexts(texts: readonly string[]): {
  *
  * @param engine - The loaded package, or an engine from `createEngine`.
  * @param formulas - The formulas in editor spelling.
+ * @param tables - The workbook's tables, which decide how table references are
+ *   spelled.
  * @returns One formula for each input; an unchanged formula is the input string.
  */
 export declare function formulasToXlsx(
   engine: Pick<typeof WasmExports, "convertXlsxFormulas">,
   formulas: readonly string[],
+  tables?: FormulaTables,
 ): string[];
 
 /**
@@ -326,12 +349,15 @@ export declare function formulasToXlsx(
  *   dynamic arrays (no `cm` attribute). Excel reads those with implicit
  *   intersection and shows `@` where it applies, so `=A1:A10` comes back as
  *   `=@A1:A10`, one value instead of a spill. Defaults to `false`.
+ * @param tables - The workbook's tables, which decide how table references are
+ *   spelled.
  * @returns One formula for each input; an unchanged formula is the input string.
  */
 export declare function formulasFromXlsx(
   engine: Pick<typeof WasmExports, "convertXlsxFormulas">,
   formulas: readonly string[],
   legacy?: boolean,
+  tables?: FormulaTables,
 ): string[];
 
 /**
@@ -363,6 +389,8 @@ export declare function arrayFormulaIndices(
  *
  * @param engine - The loaded package, or an engine from `createEngine`.
  * @param formulas - The formulas in editor spelling.
+ * @param tables - The workbook's tables, which decide how table references are
+ *   spelled.
  * @returns The formulas in XLSX spelling, in input order (an unchanged formula
  *   is the input string), and the input index of each dynamic-array formula,
  *   ascending.
@@ -370,4 +398,5 @@ export declare function arrayFormulaIndices(
 export declare function formulasForXlsxExport(
   engine: Pick<typeof WasmExports, "exportXlsxFormulas">,
   formulas: readonly string[],
+  tables?: FormulaTables,
 ): { formulas: string[]; arrayIndices: Uint32Array };

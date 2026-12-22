@@ -212,7 +212,7 @@ impl<'a> CsvTable<'a> {
                     return false;
                 };
                 self.delimiter = *delimiter;
-                crate::csv::is_delimiter(*delimiter)
+                sheetwrite_delimited::is_delimiter(*delimiter)
             }
             "Columns" => {
                 self.width = if let Kind::Number(count) = value.read() {
