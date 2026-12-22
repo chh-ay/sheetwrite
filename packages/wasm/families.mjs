@@ -34,12 +34,13 @@ function with_requirements(names) {
 
 /**
  * Each family's shadow stack. Family frames are at most a few KiB (the largest measured is 4,192
- * bytes). LAMBDA recurses through its own family up to the formula recursion limit, and a DAX
- * measure through every measure it names, so they get more.
+ * bytes). LAMBDA recurses through its own family up to the formula recursion limit, a DAX measure
+ * through every measure it names, and a calculated pivot field through its nested functions, so
+ * they get more.
  */
 const STACK_BYTES = 64 * 1024;
 const DEEP_STACK_BYTES = 256 * 1024;
-const DEEP_FAMILIES = new Set(["lambda", "dax"]);
+const DEEP_FAMILIES = new Set(["lambda", "dax", "pivot"]);
 const STACK_ALIGN = 16;
 
 /**

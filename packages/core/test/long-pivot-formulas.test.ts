@@ -136,7 +136,7 @@ describe("a measure as long as Excel allows", () => {
 it.each([
   ["additions", longest("=Amount", "+1"), 4_095],
   ["percent signs", longest("=Amount", "%"), 0],
-  ["60 functions", `=${"ABS(1+".repeat(60)}Amount${")".repeat(60)}`, 63],
+  ["64 functions", `=${"ABS(1+".repeat(64)}Amount${")".repeat(64)}`, 67],
   ["100 brackets", `=${"(".repeat(100)}Amount${")".repeat(100)}`, "#NAME?"],
 ])("a calculated field with %s leaves the workbook readable", (_, formula, expected) => {
   const shown = total({

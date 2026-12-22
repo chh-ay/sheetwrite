@@ -16,15 +16,8 @@ use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::types::{FormulaError, Value};
 
 impl<C: CellFilter> Evaluator<'_, '_, C> {
-    pub(crate) fn table(
-        &mut self,
-        id: ExprId,
-        context: &Context,
-    ) -> Result<Rc<TableValue>, FormulaError> {
-        self.deeper(|evaluator| evaluator.table_inner(id, context))
-    }
-
-    fn table_inner(
+    /// [`Evaluator::table`] without its limit.
+    pub(super) fn table_inner(
         &mut self,
         id: ExprId,
         context: &Context,

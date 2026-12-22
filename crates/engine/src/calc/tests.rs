@@ -52,6 +52,7 @@ fn parse_rejects_deeply_nested_parentheses() {
 #[test]
 fn a_long_chain_of_calls_does_not_parse() {
     let calls = |count: usize| "()".repeat(count);
+
     for (source, parses) in [
         (format!("=LAMBDA(x,x){}", calls(40)), true),
         (format!("=LAMBDA(x,x){}", calls(4_000)), false),

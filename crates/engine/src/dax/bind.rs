@@ -463,7 +463,7 @@ impl Program {
         self.measures[position] = MeasureState::Binding;
         self.nesting += 1;
         let formula = Rc::clone(&self.sources[position].formula);
-        let bound = parse(&formula).and_then(|syntax| {
+        let bound = parse_inside(&formula, self.depth).and_then(|syntax| {
             let mut binder = Binder {
                 model,
                 program: self,

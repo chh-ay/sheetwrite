@@ -186,24 +186,30 @@ impl<'e, 'm, C: CellFilter> Evaluator<'e, 'm, C> {
     }
 
     pub(crate) fn scalar(&mut self, id: ExprId, context: &Context) -> Value {
-        self.deeper(|evaluator| Ok(evaluator.scalar_inner(id, context)))
-            .unwrap_or_else(Value::Error)
-    }
-
-    /// Runs `evaluate` one level deeper, `#VALUE!` when that is too deep.
-    #[inline(always)]
-    pub(crate) fn deeper<T>(
-        &mut self,
-        evaluate: impl FnOnce(&mut Self) -> Result<T, FormulaError>,
-    ) -> Result<T, FormulaError> {
         self.depth += 1;
-        let result = if too_deep(self.depth) {
-            Err(FormulaError::Value)
+        let value = if too_deep(self.depth) {
+            Value::Error(FormulaError::Value)
         } else {
-            evaluate(self)
+            self.scalar_inner(id, context)
         };
         self.depth -= 1;
-        result
+        value
+    }
+
+    /// The table `id` gives, one level deeper.
+    pub(crate) fn table(
+        &mut self,
+        id: ExprId,
+        context: &Context,
+    ) -> Result<Rc<TableValue>, FormulaError> {
+        self.depth += 1;
+        let table = if too_deep(self.depth) {
+            Err(FormulaError::Value)
+        } else {
+            self.table_inner(id, context)
+        };
+        self.depth -= 1;
+        table
     }
 
     fn scalar_inner(&mut self, id: ExprId, context: &Context) -> Value {
@@ -228,7 +234,13 @@ impl<'e, 'm, C: CellFilter> Evaluator<'e, 'm, C> {
                 let value = self.scalar(operand, context);
                 unary(operator, &value)
             }
-            Expr::Binary(..) => self.operators(id, context),
+            Expr::Binary(operator, left, right) => {
+                if matches!(self.program.expression(left), Expr::Binary(..)) {
+                    return self.operators(id, context);
+                }
+                let first = self.scalar(left, context);
+                self.binary(operator, &first, right, context)
+            }
             Expr::Call(function, arguments) => self.call(function, arguments, context),
             Expr::Worksheet { call, arguments } => {
                 let program = self.program;
