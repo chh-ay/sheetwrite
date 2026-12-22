@@ -20,6 +20,7 @@
 
 pub(crate) mod calc;
 mod cell_path;
+mod cell_value;
 mod exact_sum;
 mod getpivotdata;
 pub(crate) mod grouping;
