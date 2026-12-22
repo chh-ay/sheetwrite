@@ -56,3 +56,29 @@ fn places_narrow_general_numbers_only() {
     let expected = ["1234.6", "#", "1234.5678", "1234.57"].map(|text| (text.to_owned(), 0));
     assert_eq!(cut(&block, numbers.len()), expected);
 }
+
+/// Recorded in Excel 16.0, en-US. Kinds: 0 text, 1 number, 2 boolean, 3 error, 4 formula.
+#[test]
+fn typed_entries_read_as_in_excel() {
+    let cases = [
+        ("007", 1.0, 7.0, ""),
+        ("50%", 1.0, 0.5, "0%"),
+        ("1,234", 1.0, 1234.0, "#,##0"),
+        ("1 1/2", 1.0, 1.5, "# ?/?"),
+        ("3/4/5", 1.0, 38415.0, "m/d/yyyy"),
+        (" TRUE ", 0.0, 0.0, ""),
+        ("true", 2.0, 1.0, ""),
+        ("#n/a", 3.0, 0.0, ""),
+        ("=1+1", 4.0, 0.0, ""),
+        ("+A1", 0.0, 0.0, ""),
+        ("1,,234", 0.0, 0.0, ""),
+    ];
+
+    let formatter = NumberFormatter::default();
+    let formats = formatter.entry_formats("");
+    let read = formatter.read_entries(&cases.map(|(text, ..)| text.to_owned()), "");
+    for ((text, kind, number, format), entry) in cases.into_iter().zip(read.chunks(3)) {
+        let index = formats.iter().position(|code| code == format).unwrap();
+        assert_eq!(entry, [kind, number, index as f64], "{text:?}");
+    }
+}

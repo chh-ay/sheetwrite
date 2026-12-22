@@ -30,3 +30,5 @@ mod import;
 mod number_text;
 #[cfg(test)]
 mod round_trip_tests;
+
+pub(crate) use field::{convert, FieldValue};

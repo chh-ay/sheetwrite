@@ -9,6 +9,7 @@
 use rustc_hash::FxHashMap;
 
 use super::number_format::{cell_number_text, general_in_places, significant};
+use super::text_entry::{Conventions, DateOrder};
 
 const MONTHS: usize = 12;
 const DAYS: usize = 7;
@@ -41,6 +42,26 @@ pub(crate) struct NumberLocale {
     /// Whether the formula bar shows a whole date with its time, `00:00:00`
     /// (`15.01.2026  00:00:00` in de-DE), where other locales show the date alone.
     pub(crate) whole_date_shows_time: bool,
+}
+
+impl NumberLocale {
+    /// How text typed in this locale reads.
+    pub(crate) fn conventions(&self) -> Conventions {
+        let sign = |text: &str, other: char| text.chars().next().unwrap_or(other);
+        let date_order = match self.short_date.chars().next() {
+            Some('d') => DateOrder::DayMonthYear,
+            Some('y') => DateOrder::YearMonthDay,
+            _ => DateOrder::MonthDayYear,
+        };
+
+        Conventions {
+            decimal: sign(&self.decimal, '.'),
+            group: sign(&self.group, ','),
+            date_separator: sign(&self.date_separator, '/'),
+            date_order,
+            short_date: self.short_date.clone(),
+        }
+    }
 }
 
 /// A locale from its packed strings.
@@ -187,6 +208,13 @@ impl NumberLocales {
         Self {
             by_tag: locales.into_iter().collect(),
         }
+    }
+
+    /// US English for a tag the table doesn't have.
+    pub(crate) fn conventions(&self, tag: &str) -> Conventions {
+        self.by_tag
+            .get(tag)
+            .map_or_else(Conventions::us, NumberLocale::conventions)
     }
 
     fn shown(&self, tag: Option<&str>) -> Shown<'_> {

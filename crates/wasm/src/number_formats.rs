@@ -30,6 +30,23 @@ impl NumberFormatter {
         self.0.show_text(text, code)
     }
 
+    /// Reads texts as Excel reads them when they are typed into cells of
+    /// `locale`, empty for US English. Three numbers for each: its kind (0
+    /// text, 1 number, 2 boolean, 3 error, 4 formula), its number, or 1 and 0
+    /// for TRUE and FALSE, and the place of its format in `entryFormats`.
+    #[wasm_bindgen(js_name = readEntries)]
+    #[must_use]
+    pub fn read_entries(&self, texts: Vec<String>, locale: &str) -> Vec<f64> {
+        self.0.read_entries(&texts, locale)
+    }
+
+    /// The number formats typed text can give a cell, empty for General.
+    #[wasm_bindgen(js_name = entryFormats)]
+    #[must_use]
+    pub fn entry_formats(&self, locale: &str) -> Vec<String> {
+        self.0.entry_formats(locale)
+    }
+
     /// The texts of `numbers`. `formats` holds two strings for each format:
     /// its code, empty for General, and its locale's tag, empty for US
     /// English. `indices` names each number's format. `places` gives a
