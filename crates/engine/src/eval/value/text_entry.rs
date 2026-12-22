@@ -71,6 +71,11 @@ impl EntryFormat {
         Self::ClockTimeSeconds,
     ];
 
+    /// Its place in [`Self::ALL`].
+    pub(crate) const fn index(self) -> u32 {
+        self as u32
+    }
+
     /// Empty for General.
     pub(crate) fn code(self, conventions: &Conventions) -> Cow<'static, str> {
         Cow::Borrowed(match self {

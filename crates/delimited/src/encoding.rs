@@ -15,7 +15,7 @@ pub enum EncodingSource {
     Given,
     ByteOrderMark,
     /// ASCII, valid UTF-8, or UTF-16 that starts with two ASCII characters.
-    Bytes,
+    Content,
     /// The first character past ASCII is not UTF-8.
     Guessed,
 }
@@ -60,7 +60,7 @@ impl Decoder {
         Self {
             phase: Phase::Start,
             given,
-            source: EncodingSource::Bytes,
+            source: EncodingSource::Content,
             held: Vec::new(),
             high_surrogate: None,
             converted: String::new(),
@@ -294,7 +294,7 @@ fn read_start(start: &[u8], given: Option<Encoding>) -> Start {
     };
     Start {
         encoding: unmarked,
-        source: EncodingSource::Bytes,
+        source: EncodingSource::Content,
         mark: 0,
     }
 }

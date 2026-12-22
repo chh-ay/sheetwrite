@@ -8,6 +8,7 @@ use sheetwrite_delimited::{
 };
 use wasm_bindgen::prelude::*;
 
+use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::eval::text_entry::{Conventions, DateOrder, EntryFormat};
 use crate::query::find::formats::{FindFormats, FormatTable};
 use crate::sheet_handle::SheetHandle;
@@ -15,7 +16,7 @@ use crate::store::bulk_load::LoadRefusal;
 use crate::store::CellStore;
 
 use column::ColumnRequest;
-use export::{Export, ExportOptions, Values};
+use export::{Content, Export, ExportOptions};
 use field::{ColumnType, Convert};
 use import::{Import, ImportError, ImportOptions, LoadedFile, QuotedFields};
 
@@ -37,14 +38,14 @@ const ENCODINGS: [Encoding; 4] = [
 
 fn encoding_number(encoding: Encoding) -> u32 {
     let place = ENCODINGS.iter().position(|&known| known == encoding);
-    place.unwrap_or_default() as u32
+    u32_from_usize(place.unwrap_or_default())
 }
 
 const fn delimiter_source_number(source: DelimiterSource) -> u32 {
     match source {
         DelimiterSource::Given => 0,
         DelimiterSource::SeparatorLine => 1,
-        DelimiterSource::Consistent => 2,
+        DelimiterSource::RowsAgree => 2,
         DelimiterSource::Guessed => 3,
         DelimiterSource::NoneFound => 4,
     }
@@ -54,7 +55,7 @@ const fn encoding_source_number(source: EncodingSource) -> u32 {
     match source {
         EncodingSource::Given => 0,
         EncodingSource::ByteOrderMark => 1,
-        EncodingSource::Bytes => 2,
+        EncodingSource::Content => 2,
         EncodingSource::Guessed => 3,
     }
 }
@@ -105,10 +106,10 @@ fn refusal_text(refusal: LoadRefusal) -> String {
 
 /// Appends `[count, places, row, column, …]`.
 fn push_occurrences(numbers: &mut Vec<u32>, found: &Occurrences) {
-    numbers.push(found.count as u32);
-    numbers.push(found.places.len() as u32);
+    numbers.push(u32_from_usize(found.count));
+    numbers.push(u32_from_usize(found.places.len()));
     for place in &found.places {
-        numbers.extend([place.row as u32, place.column as u32]);
+        numbers.extend([place.row, place.column].map(u32_from_usize));
     }
 }
 
@@ -130,8 +131,9 @@ impl std::fmt::Debug for CsvImport {
 impl CsvImport {
     /// `delimiter` is an ASCII code, 0 to find it; `encoding` counts from 1
     /// (UTF-8, UTF-16 LE, UTF-16 BE, Windows-1252), 0 to find it. `convert`
-    /// is 0 for safe, 1 for Excel's, 2 for none. `quoted` is 0 for text
-    /// where the quotes are needless, 1 for text, 2 to convert.
+    /// is 0 to keep identifiers, 1 to read like Excel, 2 for text only.
+    /// `quoted` is 0 for text where the quotes are needless, 1 to keep text,
+    /// 2 to infer.
     /// `date_order` is 0 for month, day, year, 1 for day, month, year, 2 for
     /// year, month, day; `signs` holds the decimal, group and date
     /// separators. `columns` has a number per column of the file: 0 for no
@@ -167,7 +169,7 @@ impl CsvImport {
             },
             short_date,
         };
-        let limit = |at: usize| limits.get(at).map_or(0, |&most| most as usize);
+        let limit = |at: usize| limits.get(at).map_or(0, |&most| usize_from_u32(most));
         let encoding_place = usize::from(encoding).checked_sub(1);
         let read = ReadOptions {
             encoding: encoding_place.and_then(|place| ENCODINGS.get(place).copied()),
@@ -183,16 +185,16 @@ impl CsvImport {
         let import = Import::new(ImportOptions {
             read,
             convert: match convert {
-                1 => Convert::Excel,
-                2 => Convert::Nothing,
-                _ => Convert::Safe,
+                1 => Convert::LikeExcel,
+                2 => Convert::TextOnly,
+                _ => Convert::KeepIdentifiers,
             },
             conventions: conventions.clone(),
             columns: columns.iter().copied().map(column_request).collect(),
             quoted_fields: match quoted {
-                1 => QuotedFields::Text,
-                2 => QuotedFields::Convert,
-                _ => QuotedFields::TextWhereNeedless,
+                1 => QuotedFields::KeepText,
+                2 => QuotedFields::Infer,
+                _ => QuotedFields::KeepTextWhereNeedless,
             },
             first_rows_max: first_rows,
             cells_max: limit(3),
@@ -256,8 +258,8 @@ impl std::fmt::Debug for CsvSheet {
 #[wasm_bindgen]
 impl CsvSheet {
     /// `[delimiter, source, encoding, source]`. A delimiter is given, named
-    /// by a `sep=` line, consistent, guessed or not found; an encoding is
-    /// given, named by its mark, by the bytes, or guessed. Both count from 0.
+    /// by a `sep=` line, agreed by the rows, guessed or not found; an encoding is
+    /// given, named by its mark, by the content, or guessed. Both count from 0.
     #[must_use]
     pub fn found(&self) -> Vec<u32> {
         let (encoding, encoding_source) = self.file.encoding();
@@ -279,7 +281,7 @@ impl CsvSheet {
     #[must_use]
     pub fn size(&self) -> Vec<u32> {
         let (rows, columns) = self.file.size();
-        vec![rows as u32, columns as u32]
+        vec![u32_from_usize(rows), u32_from_usize(columns)]
     }
 
     /// Per column of the file: whether it is left out, its type's number (0
@@ -292,7 +294,7 @@ impl CsvSheet {
             let summary = column.summary();
             numbers.push(u32::from(column.request == ColumnRequest::Skip));
             numbers.push(summary.column_type.map_or(0, column_type_number));
-            numbers.push(summary.format as u32);
+            numbers.push(summary.format.index());
             push_occurrences(&mut numbers, &summary.others);
         }
         numbers
@@ -319,7 +321,7 @@ impl CsvSheet {
     #[must_use]
     pub fn first_row_lengths(&self) -> Vec<u32> {
         let rows = self.file.first_rows();
-        rows.iter().map(|row| row.len() as u32).collect()
+        rows.iter().map(|row| u32_from_usize(row.len())).collect()
     }
 
     /// The fields of the first rows as written, one row after the other.
@@ -379,7 +381,7 @@ pub fn csv_used_size(
 ) -> Vec<u32> {
     let handle = SheetHandle::from_raw(sheet);
     let (used_rows, used_columns) = export::used_size(store, handle, columns, rows.as_deref());
-    vec![used_rows as u32, used_columns as u32]
+    vec![u32_from_usize(used_rows), u32_from_usize(used_columns)]
 }
 
 /// Rows of a sheet on their way into a file.
@@ -412,8 +414,8 @@ impl CsvExport {
         encoding: usize,
         has_line_feed_only: bool,
         has_mark: bool,
-        values: u8,
-        escape_formulas: bool,
+        content: u8,
+        prefix_formula_like_text: bool,
         columns: Vec<u32>,
         locales: Vec<String>,
         codes: Vec<String>,
@@ -445,12 +447,12 @@ impl CsvExport {
                     ByteOrderMark::Omitted
                 },
             },
-            values: match values {
-                1 => Values::Shown,
-                2 => Values::Formulas,
-                _ => Values::Exact,
+            content: match content {
+                1 => Content::DisplayText,
+                2 => Content::FormulaText,
+                _ => Content::Values,
             },
-            escape_formulas,
+            prefix_formula_like_text,
             columns,
         };
         Some(Self {

@@ -473,7 +473,7 @@ export function useAnalyticsWorkbench(options: AnalyticsWorkbenchOptions = {}) {
     if (!grid) return;
     void run_csv(
       async () => {
-        await grid.exportCsv("analytics-pipeline.csv", {
+        await grid.downloadCsv("analytics-pipeline.csv", {
           sheet: ANALYTICS_SHEET_ID,
           headerRow: workbook.sheets[0]?.columns.map((column) => column.header),
         });

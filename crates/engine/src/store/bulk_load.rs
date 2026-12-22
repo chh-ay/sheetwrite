@@ -4,6 +4,7 @@
 
 use crate::cells::{encode_str_id, MAX_DENSE_CELLS};
 use crate::cells::{CellStorage, DirtyRowWrite, StyledCell};
+use crate::convert::u32_from_usize;
 use crate::sheet_handle::SheetHandle;
 use crate::types::{StringStorage, NO_STRING};
 
@@ -140,7 +141,7 @@ impl SheetLoad {
         if let Some(texts) = store.strings.adopt(self.strings) {
             target.remap_string_ids(&texts);
         }
-        if styles.iter().enumerate().any(|(own, &id)| own as u32 != id) {
+        if !styles.iter().copied().eq(0..u32_from_usize(styles.len())) {
             target.remap_styles(styles);
         }
     }
@@ -169,7 +170,7 @@ fn write_block(cells: &mut CellStorage, start: usize, block: &RowBlock) {
         for (row, (&from, &end)) in row_starts.iter().zip(&block.row_ends).enumerate() {
             let at = from + column;
             if at < end && block.cells[at] != StyledCell::EMPTY {
-                live.push(row as u32);
+                live.push(u32_from_usize(row));
             }
         }
         if live.is_empty() {
@@ -197,7 +198,7 @@ impl StringStorage {
             self.postpone_collection();
             return None;
         }
-        let ids = (0..loaded.len() as u32)
+        let ids = (0..u32_from_usize(loaded.len()))
             .map(|id| loaded.get(id).map_or(NO_STRING, |text| self.intern(text)))
             .collect();
         Some(ids)

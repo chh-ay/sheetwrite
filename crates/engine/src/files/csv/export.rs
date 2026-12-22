@@ -3,6 +3,7 @@ use sheetwrite_delimited::{Occurrences, Place, Quotes, WriteOptions, Writer};
 use super::field::{convert, Convert, FieldValue};
 use super::number_text::{push_number, NumberForm};
 use crate::cells::{payload_num, payload_str_id};
+use crate::convert::usize_from_u32;
 use crate::eval::boolean_text;
 use crate::eval::text_entry::Conventions;
 use crate::query::find::formats::{FindFormats, FormattedText};
@@ -14,19 +15,20 @@ use crate::types::{
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Values {
+pub(crate) enum Content {
     /// Reads back as the same value; text that would not gets quotes.
-    Exact,
+    Values,
     /// As Excel writes it.
-    Shown,
-    Formulas,
+    DisplayText,
+    /// Values where a cell has no formula.
+    FormulaText,
 }
 
 pub(crate) struct ExportOptions {
     pub(crate) write: WriteOptions,
-    pub(crate) values: Values,
+    pub(crate) content: Content,
     /// Puts `'` before text that a spreadsheet may run as a formula.
-    pub(crate) escape_formulas: bool,
+    pub(crate) prefix_formula_like_text: bool,
     pub(crate) columns: Vec<u32>,
 }
 
@@ -40,7 +42,7 @@ pub(crate) fn used_size(
     let Some(data) = store.sheets.get(sheet.index()) else {
         return (0, 0);
     };
-    let row_at = |index: usize| rows.map_or(index, |order| order[index] as usize);
+    let row_at = |index: usize| rows.map_or(index, |order| usize_from_u32(order[index]));
     let has_value = |index: usize, column: usize| {
         let row = row_at(index);
         data.cells.contains_cell(row, column)
@@ -52,12 +54,12 @@ pub(crate) fn used_size(
         .find(|&index| {
             columns
                 .iter()
-                .any(|&column| has_value(index, column as usize))
+                .any(|&column| has_value(index, usize_from_u32(column)))
         })
         .map_or(0, |last| last + 1);
     let used_columns = columns
         .iter()
-        .rposition(|&column| (0..used_rows).any(|index| has_value(index, column as usize)))
+        .rposition(|&column| (0..used_rows).any(|index| has_value(index, usize_from_u32(column))))
         .map_or(0, |last| last + 1);
     (used_rows, used_columns)
 }
@@ -68,7 +70,7 @@ pub(crate) struct Export {
     formats: FindFormats,
     forms: Vec<NumberForm>,
     conventions: Conventions,
-    /// Places in the file of text that starts like a formula or was escaped.
+    /// Places in the file of text that starts like a formula or was prefixed.
     formula_like: Occurrences,
     place: Place,
     text: String,
@@ -142,12 +144,12 @@ impl Export {
         (sheet, data): (SheetHandle, &SheetData),
         (row, column): (u32, u32),
     ) {
-        let (at_row, at_column) = (row as usize, column as usize);
+        let (at_row, at_column) = (usize_from_u32(row), usize_from_u32(column));
         if !data.cells.contains_cell(at_row, at_column) {
             self.push_blank();
             return;
         }
-        if self.options.values == Values::Formulas
+        if self.options.content == Content::FormulaText
             && data.cells.kind_at(data.cells.index(at_row, at_column)) == KIND_FORMULA
         {
             if let Some(source) = store.formula_source(sheet.raw(), at_row, at_column) {
@@ -183,7 +185,7 @@ impl Export {
     }
 
     fn push_number(&mut self, number: f64, style: u32, column: usize) {
-        if self.options.values == Values::Shown {
+        if self.options.content == Content::DisplayText {
             // A date that Excel can't show is only `#`; the number says more.
             if let Some(FormattedText::Shown(text)) = self.formats.text(number, style, column) {
                 self.push_plain(&text);
@@ -194,7 +196,7 @@ impl Export {
             .formats
             .code_index(style, column)
             .and_then(|index| index.checked_sub(1))
-            .and_then(|code| self.forms.get(code as usize))
+            .and_then(|code| self.forms.get(usize_from_u32(code)))
             .copied()
             .unwrap_or(NumberForm::Decimal);
         self.text.clear();
@@ -204,12 +206,13 @@ impl Export {
     }
 
     fn push_text(&mut self, text: &str) {
-        let is_escaped = self.options.escape_formulas && text.starts_with(ESCAPED_STARTS);
-        if is_escaped || text.starts_with(FORMULA_STARTS) {
+        let is_prefixed =
+            self.options.prefix_formula_like_text && text.starts_with(PREFIXED_STARTS);
+        if is_prefixed || text.starts_with(FORMULA_STARTS) {
             self.formula_like.add(self.place);
         }
         self.place.column += 1;
-        if is_escaped {
+        if is_prefixed {
             // Text after `'` never reads as anything else.
             self.text.clear();
             self.text.push('\'');
@@ -222,8 +225,8 @@ impl Export {
 
     fn quotes_for(&self, text: &str) -> Quotes {
         let reads_as_text = !text.is_empty()
-            && convert(text, Convert::Excel, &self.conventions) == FieldValue::Text;
-        if reads_as_text || self.options.values == Values::Shown {
+            && convert(text, Convert::LikeExcel, &self.conventions) == FieldValue::Text;
+        if reads_as_text || self.options.content == Content::DisplayText {
             Quotes::WhereNeeded
         } else {
             Quotes::Always
@@ -233,4 +236,4 @@ impl Export {
 
 const FORMULA_STARTS: [char; 4] = ['=', '+', '-', '@'];
 /// <https://owasp.org/www-community/attacks/CSV_Injection>
-const ESCAPED_STARTS: [char; 6] = ['=', '+', '-', '@', '\t', '\r'];
+const PREFIXED_STARTS: [char; 6] = ['=', '+', '-', '@', '\t', '\r'];

@@ -4,7 +4,7 @@ use sheetwrite_delimited::{
 };
 
 use super::column::{ColumnRequest, ColumnSummary};
-use super::export::{Export, ExportOptions, Values};
+use super::export::{Content, Export, ExportOptions};
 use super::field::{ColumnType, Convert};
 use super::import::{Import, ImportOptions, LoadedFile, QuotedFields};
 use crate::cells::{payload_num, payload_str_id};
@@ -41,10 +41,10 @@ fn options() -> ImportOptions {
                 field_bytes_max: 1 << 20,
             },
         },
-        convert: Convert::Safe,
+        convert: Convert::KeepIdentifiers,
         conventions: Conventions::us(),
         columns: Vec::new(),
-        quoted_fields: QuotedFields::TextWhereNeedless,
+        quoted_fields: QuotedFields::KeepTextWhereNeedless,
         first_rows_max: 0,
         cells_max: 20_000_000,
     }
@@ -110,8 +110,8 @@ fn write(store: &CellStore, sheet: SheetHandle, encoding: Encoding) -> Vec<u8> {
                 encoding,
                 mark: ByteOrderMark::Written,
             },
-            values: Values::Exact,
-            escape_formulas: false,
+            content: Content::Values,
+            prefix_formula_like_text: false,
             columns: (0..shape.n_cols() as u32).collect(),
         },
         FindFormats::new(store, sheet, table).expect("a whole table"),
@@ -269,7 +269,7 @@ fn columns_take_the_types_the_caller_gives() {
 #[test]
 fn excels_rule_enters_formulas_that_parse() {
     let excel = ImportOptions {
-        convert: Convert::Excel,
+        convert: Convert::LikeExcel,
         ..options()
     };
     let rows = read_cells(b"2,=A1*3,+1+1,@SUM(1),=foo(,-,00123\n", excel);

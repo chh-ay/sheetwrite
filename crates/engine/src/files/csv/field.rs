@@ -4,9 +4,9 @@ use crate::types::FormulaError;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Convert {
     /// Converts only what can be nothing else, so identifiers keep their digits.
-    Safe,
-    Excel,
-    Nothing,
+    KeepIdentifiers,
+    LikeExcel,
+    TextOnly,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -29,9 +29,9 @@ pub(crate) enum FieldValue {
 
 pub(crate) fn convert(text: &str, rule: Convert, conventions: &Conventions) -> FieldValue {
     match rule {
-        Convert::Nothing => FieldValue::Text,
-        Convert::Safe => safe(text, conventions),
-        Convert::Excel => excel(text, conventions),
+        Convert::TextOnly => FieldValue::Text,
+        Convert::KeepIdentifiers => keep_identifiers(text, conventions),
+        Convert::LikeExcel => like_excel(text, conventions),
     }
 }
 
@@ -115,7 +115,7 @@ fn word(text: &str) -> Option<FieldValue> {
 /// Excel keeps a longer number as text; a formula may be longer.
 const LONGEST_NUMBER: usize = 255;
 
-fn excel(text: &str, conventions: &Conventions) -> FieldValue {
+fn like_excel(text: &str, conventions: &Conventions) -> FieldValue {
     if let Some(value) = word(text) {
         return value;
     }
@@ -153,7 +153,7 @@ fn has_digit(text: &str) -> bool {
         .any(|byte| byte.is_ascii_digit() || !byte.is_ascii())
 }
 
-fn safe(text: &str, conventions: &Conventions) -> FieldValue {
+fn keep_identifiers(text: &str, conventions: &Conventions) -> FieldValue {
     if let Some(value) = word(text) {
         return value;
     }

@@ -771,7 +771,8 @@ function active_sheet_of(grid: Grid): Sheet {
 
 /** The active sheet as CSV whose text no spreadsheet app runs as a formula. */
 export function csvOfActiveSheet(grid: Grid): Promise<string> {
-  return exportCsv(grid.store, { sheet: grid.getActiveSheet(), escapeFormulas: true }).text();
+  const sheet = grid.getActiveSheet();
+  return exportCsv(grid.store, { sheet, prefixFormulaLikeText: true }).readAllText();
 }
 
 /** TSV of the current selection (normalized to one rectangle), or null. */
@@ -809,7 +810,11 @@ export async function tsvOfSelection(grid: Grid): Promise<string | null> {
       range = null;
   }
   if (range === null) return null;
-  return exportCsv(grid.store, { range, delimiter: "\t", escapeFormulas: true }).text();
+  return exportCsv(grid.store, {
+    scope: { range },
+    delimiter: "\t",
+    prefixFormulaLikeText: true,
+  }).readAllText();
 }
 
 export interface RejectionReport {

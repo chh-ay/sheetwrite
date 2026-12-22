@@ -18,8 +18,8 @@ export interface CsvLimits {
   maxColumns: number;
   /** Rows times columns; 20,000,000 by default. */
   maxCells: number;
-  /** UTF-8 bytes of one field; 1 MiB by default. */
-  maxFieldBytes: number;
+  /** Bytes of one field as UTF-8, whatever the file's encoding; 1 MiB by default. */
+  maxFieldUtf8Bytes: number;
 }
 
 /** How far a read or a write is. */
@@ -39,31 +39,31 @@ export interface CsvReadOptions {
   /** The encoding; a byte order mark in the file wins over it. */
   encoding?: CsvEncoding;
   /**
-   * Which fields become numbers, dates and booleans. `"unambiguous"`, the
+   * Which fields become numbers, dates and booleans. `"keepIdentifiers"`, the
    * default, converts numbers, dates with a year, times, percentages, amounts,
    * `TRUE` and `FALSE`, and keeps as text what may be an identifier (`00123`,
-   * 16 digits, `2E3`, `MARCH1`) and formulas. `"as-excel"` reads every field as
-   * Excel does when it opens the file, formulas included. `"none"` keeps every
-   * field as text.
+   * 16 digits, `2E3`, `MARCH1`) and formulas. `"likeExcel"` reads every field
+   * as Excel does when it opens the file, formulas included. `"textOnly"`
+   * keeps every field as text.
    */
-  convertFields?: "unambiguous" | "as-excel" | "none";
+  fieldConversion?: "keepIdentifiers" | "likeExcel" | "textOnly";
   /**
-   * The type of each column, by position. A field that does not fit stays
-   * text and is reported. `"auto"` leaves a column to `convertFields`; `"skip"`
-   * leaves it out.
+   * What to do with each column, by position: give it a type, leave it to
+   * `fieldConversion` (`"auto"`) or leave it out (`"skip"`). A field that does
+   * not fit its type stays text and is reported.
    */
-  columnTypes?: readonly (CsvColumnType | "auto" | "skip")[];
+  columnRules?: readonly (CsvColumnType | "auto" | "skip")[];
   /** BCP 47 locale of the numbers and dates, such as `"de-DE"`; `"en-US"` by default. */
   locale?: string;
   /**
    * What quotes around a field mean. By default `"00123"` is text, because
    * its characters need no quotes, and `"1,234.50"` is a number; a file that
-   * quotes every value converts as if it had none. `"text"` keeps every
+   * quotes every value converts as if it had none. `"keepText"` keeps every
    * quoted field as text, which reads a file of {@link exportCsv} exactly.
-   * `"convert"` ignores quotes, as Excel does; `convertFields: "as-excel"`
+   * `"infer"` ignores quotes, as Excel does; `fieldConversion: "likeExcel"`
    * implies it.
    */
-  quotedFields?: "text" | "convert";
+  quotedFieldConversion?: "keepText" | "infer";
   /** Limits that replace the defaults. */
   limits?: Partial<CsvLimits>;
   /** Stops the read; the promise rejects with the signal's reason. */
@@ -78,14 +78,14 @@ export interface CsvPreviewOptions extends CsvReadOptions {
 
 /** What a column of a file became. */
 export interface CsvColumn {
-  /** The column's letter in the sheet; absent when it was left out. */
-  readonly letter?: string;
-  /** The type of its values below the first row; absent for a column of blanks. */
-  readonly type?: CsvColumnType;
+  /** Its column in the sheet, such as `B`; absent when it was left out. */
+  readonly sheetColumnLetters?: string;
+  /** The type given in `columnRules`, or the most common one below the first row; absent for a column of blanks. */
+  readonly typeBelowFirstRow?: CsvColumnType;
   /** The number format of its first number or date, when that is not General. */
   readonly numberFormat?: string;
-  /** Cells below the first row that hold something else than `type`. */
-  readonly otherTypeCount: number;
+  /** Cells below the first row that hold something else than `typeBelowFirstRow`. */
+  readonly otherTypeCellCount: number;
 }
 
 /** How a file was read. */
@@ -108,33 +108,32 @@ export interface CsvReadReport {
 
 /** The start of a file and how it would be read; see {@link previewCsv}. */
 export interface CsvPreview extends CsvReadReport {
-  /** The fields of the first rows, as written. */
-  readonly firstRows: readonly (readonly string[])[];
+  /** The fields of the first rows, as written in the file. */
+  readonly rawRows: readonly (readonly string[])[];
   /** Whether the preview read the whole file; otherwise types and problems are those of its start. */
-  readonly isWholeFile: boolean;
+  readonly readWholeFile: boolean;
   /** What is worth knowing before an import. */
   readonly problems: readonly Problem[];
 }
 
 /** What {@link exportCsv} writes and how. */
 export interface CsvExportOptions {
-  /** The sheet; the active one by default. */
+  /** The sheet; the active one by default. A `range` in `scope` names its own. */
   sheet?: SheetId;
-  /** Only these cells, hidden ones too, in the sheet's own order; without it, the cells in use. */
-  range?: Range;
   /**
-   * Which of the cells in use to write when there is no `range`. `"as-shown"`,
-   * the default, leaves out hidden and filtered rows and columns and keeps
-   * the sort; `"all"` writes every row and column in the sheet's own order.
+   * Which cells to write. `"displayedCells"`, the default, leaves out hidden
+   * and filtered rows and columns and keeps the sort. `"allUsedCells"` writes
+   * every row and column in use, in the sheet's own order. A `range` is
+   * written whole, hidden cells too, in the sheet's own order.
    */
-  cells?: "as-shown" | "all";
+  scope?: "displayedCells" | "allUsedCells" | { range: Range };
   /**
-   * What fields hold. `"exact-values"`, the default, keeps every digit and
-   * writes dates as `2024-01-02`, so the file reads back as the same values.
-   * `"shown-text"` writes the text the cells show, as Excel does.
-   * `"formulas"` writes formulas where cells have them.
+   * What fields hold. `"values"`, the default, keeps every digit and writes
+   * dates as `2024-01-02`, so the file reads back as the same values.
+   * `"displayText"` writes the text the cells show, as Excel does.
+   * `"formulaText"` writes formulas where cells have them, and values elsewhere.
    */
-  writeCellsAs?: "exact-values" | "shown-text" | "formulas";
+  content?: "values" | "displayText" | "formulaText";
   /** The character between fields; `","` by default, `"\t"` for TSV. */
   delimiter?: string;
   /** `"crlf"`, the default, or `"lf"`. */
@@ -152,7 +151,7 @@ export interface CsvExportOptions {
    * set it when the file holds text typed by people you don't trust and will be
    * opened in a spreadsheet app.
    */
-  escapeFormulas?: boolean;
+  prefixFormulaLikeText?: boolean;
   /** Stops the export; the stream fails with the signal's reason. */
   signal?: AbortSignal;
   /** Called while the file is written, once per chunk. */
@@ -162,21 +161,21 @@ export interface CsvExportOptions {
 /** What an export wrote. */
 export interface CsvExportReport {
   /** Rows written, without the header row. */
-  readonly rowCount: number;
+  readonly dataRowCount: number;
   /** Columns written. */
   readonly columnCount: number;
-  /** Rows and columns in use that the file lacks, because they are hidden or filtered out. */
-  readonly leftOut: { readonly rowCount: number; readonly columnCount: number };
+  /** Rows and columns in use that the file lacks, because the view hides or filters them. */
+  readonly omittedByView: { readonly rowCount: number; readonly columnCount: number };
   /** Cells whose text starts like a formula, and characters the encoding lacks. */
   readonly problems: readonly Problem[];
 }
 
-/** A CSV file being written; read it once, as a stream or as text. */
+/** A CSV file that is written while it is read. Read it once: as a stream or as text. */
 export interface CsvExport {
   /** The file's bytes, produced as they are read; cancelling it stops the export. */
   readonly stream: ReadableStream<Uint8Array>;
-  /** Reads the whole file as text, without a byte order mark. */
-  text(): Promise<string>;
-  /** What was written, once the file is read to its end. */
-  readonly report: Promise<CsvExportReport>;
+  /** Reads `stream` to its end and gives the file as text, without a byte order mark. */
+  readAllText(): Promise<string>;
+  /** What was written; settles only when the file is read to its end. */
+  readonly reportAfterRead: Promise<CsvExportReport>;
 }

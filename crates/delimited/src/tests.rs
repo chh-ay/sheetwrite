@@ -124,16 +124,16 @@ fn a_line_break_ends_a_quoted_record_where_asked() {
 
 #[test]
 fn the_delimiter_is_found_with_how_sure_it_is() {
-    use DelimiterSource::{Consistent, Guessed, NoneFound, SeparatorLine};
+    use DelimiterSource::{Guessed, NoneFound, RowsAgree, SeparatorLine};
 
     let cases = [
-        ("a,b\n1,2", b',', Consistent),
-        ("a;b\n1,5;2", b';', Consistent),
+        ("a,b\n1,2", b',', RowsAgree),
+        ("a;b\n1,5;2", b';', RowsAgree),
         ("1,5;2,5\n3,5;1,0", b';', Guessed),
-        ("a\tb,c\n1\t2", b'\t', Consistent),
-        ("a|b\n1|2", b'|', Consistent),
+        ("a\tb,c\n1\t2", b'\t', RowsAgree),
+        ("a|b\n1|2", b'|', RowsAgree),
         ("report\na,b\n1,2", b',', Guessed),
-        ("\"a;b;c\",d\n\"e;f\",g", b',', Consistent),
+        ("\"a;b;c\",d\n\"e;f\",g", b',', RowsAgree),
         ("a\nb", b',', NoneFound),
         ("", b',', NoneFound),
         ("sep=;\r\n1,5;2,5", b';', SeparatorLine),
@@ -163,12 +163,12 @@ fn utf16(text: &str, bytes_of: impl Fn(u16) -> [u8; 2]) -> Vec<u8> {
 #[test]
 fn encodings_are_found_from_a_mark_or_the_bytes() {
     use Encoding::{Utf16BigEndian, Utf16LittleEndian, Utf8, Windows1252};
-    use EncodingSource::{ByteOrderMark, Bytes, Given, Guessed};
+    use EncodingSource::{ByteOrderMark, Content, Given, Guessed};
 
     let little = utf16("\u{FEFF}ab,é😀", u16::to_le_bytes);
     let big = utf16("\u{FEFF}ab,é😀", u16::to_be_bytes);
     let cases: [EncodingCase<'_>; 10] = [
-        ("ab,é😀".as_bytes(), None, (Utf8, Bytes), "ab|é😀"),
+        ("ab,é😀".as_bytes(), None, (Utf8, Content), "ab|é😀"),
         (
             "\u{FEFF}ab,é😀".as_bytes(),
             None,
@@ -177,8 +177,8 @@ fn encodings_are_found_from_a_mark_or_the_bytes() {
         ),
         (&little, None, (Utf16LittleEndian, ByteOrderMark), "ab|é😀"),
         (&big, None, (Utf16BigEndian, ByteOrderMark), "ab|é😀"),
-        (&little[2..], None, (Utf16LittleEndian, Bytes), "ab|é😀"),
-        (&big[2..], None, (Utf16BigEndian, Bytes), "ab|é😀"),
+        (&little[2..], None, (Utf16LittleEndian, Content), "ab|é😀"),
+        (&big[2..], None, (Utf16BigEndian, Content), "ab|é😀"),
         (b"ab,\xE9\x80", None, (Windows1252, Guessed), "ab|é€"),
         (b"ab,\xE9", None, (Windows1252, Guessed), "ab|é"),
         (

@@ -86,18 +86,21 @@ describe("openCsv", () => {
   });
 
   it("reads a semicolon file in the given locale and shows dates in it", async () => {
-    const { workbook, report } = await openCsv("Tag;Preis\r\n31.12.2024;1.234,5\r\n", {
+    const { workbook, readReport } = await openCsv("Tag;Preis\r\n31.12.2024;1.234,5\r\n", {
       locale: "de-DE",
     });
     using store = workbook;
-    expect(report.delimiter).toBe(";");
+    expect(readReport.delimiter).toBe(";");
     expect(values(store)[1]).toEqual([45657, 1234.5]);
-    expect(report.columns[0]).toMatchObject({ type: "date", numberFormat: "dd.mm.yyyy" });
+    expect(readReport.columns[0]).toMatchObject({
+      typeBelowFirstRow: "date",
+      numberFormat: "dd.mm.yyyy",
+    });
   });
 
   it("names the cell of each problem in the sheet, also when a column is left out", async () => {
     const { workbook, problems } = await openCsv("a,b,c\n1,2,3\n1,2,x\n1,2,y\n", {
-      columnTypes: ["auto", "skip", "number"],
+      columnRules: ["auto", "skip", "number"],
       sheetName: "My data",
     });
     using store = workbook;
@@ -118,10 +121,10 @@ describe("openCsv", () => {
   });
 
   it("refuses an option that it does not know", async () => {
-    const refused = openCsv("a", { convertFields: "excel" as "as-excel" });
+    const refused = openCsv("a", { fieldConversion: "excel" as "likeExcel" });
     await expect(refused).rejects.toMatchObject({
       code: "invalid-argument",
-      context: { option: "convertFields" },
+      context: { option: "fieldConversion" },
     });
   });
 
@@ -179,9 +182,11 @@ describe("files of other programs", () => {
     ["excel-utf8.csv", { delimiter: ",", encodingFrom: "byte-order-mark" }, "日本"],
     ["excel-unicode-text.txt", { delimiter: "\t", encoding: "utf-16le" }, "日本"],
   ])("reads %s as Excel opens it again", async (name, expected, japanese) => {
-    const { workbook, report } = await openCsv(fixture(name), { convertFields: "as-excel" });
+    const { workbook, readReport } = await openCsv(fixture(name), {
+      fieldConversion: "likeExcel",
+    });
     using store = workbook;
-    expect(report).toMatchObject(expected);
+    expect(readReport).toMatchObject(expected);
     const rows = values(store);
     const of = (kind: string): CellScalar[] =>
       rows.filter(([first]) => first === kind).map((row) => row[1]!);
@@ -265,7 +270,7 @@ describe("a grid of an opened file", () => {
       using store = store_of([["Ada", 1]]);
       for (const presentation of ["data-grid", "spreadsheet"] as const) {
         const grid = createGrid(host, { workbook: store, presentation });
-        await grid.exportCsv("people.csv");
+        await grid.downloadCsv("people.csv");
         grid.destroy();
       }
       const texts = await Promise.all(
@@ -291,13 +296,13 @@ describe("previewCsv", () => {
       },
     });
     const preview = await previewCsv(endless, { maxPreviewRows: 3, locale: "de-DE" });
-    expect(preview.firstRows).toEqual([
+    expect(preview.rawRows).toEqual([
       ["00123", "1,5"],
       ["00123", "1,5"],
       ["00123", "1,5"],
     ]);
-    expect(preview).toMatchObject({ delimiter: ";", encoding: "utf-8", isWholeFile: false });
-    expect(preview.columns.map((column) => column.type)).toEqual(["text", "number"]);
+    expect(preview).toMatchObject({ delimiter: ";", encoding: "utf-8", readWholeFile: false });
+    expect(preview.columns.map((column) => column.typeBelowFirstRow)).toEqual(["text", "number"]);
     expect(pulls).toBeLessThan(100);
   });
 });
@@ -359,7 +364,7 @@ describe("exportCsv", () => {
       const { stream } = exportCsv(store, options);
       const { workbook } = await openCsv(stream, {
         delimiter: options.delimiter ?? ",",
-        quotedFields: "text",
+        quotedFieldConversion: "keepText",
       });
       using reopened = workbook;
       expect(values(reopened)).toEqual(rows);
@@ -375,12 +380,12 @@ describe("exportCsv", () => {
     ]);
     store.hideRows("s", [2]);
     const file = exportCsv(store);
-    expect(await file.text()).toBe("name,n\r\nb,2\r\na,1\r\n");
-    expect(await file.report).toMatchObject({
-      rowCount: 3,
-      leftOut: { rowCount: 1, columnCount: 0 },
+    expect(await file.readAllText()).toBe("name,n\r\nb,2\r\na,1\r\n");
+    expect(await file.reportAfterRead).toMatchObject({
+      dataRowCount: 3,
+      omittedByView: { rowCount: 1, columnCount: 0 },
     });
-    expect(await exportCsv(store, { cells: "all" }).text()).toContain("hidden,9");
+    expect(await exportCsv(store, { scope: "allUsedCells" }).readAllText()).toContain("hidden,9");
   });
 
   it("gives its text where streams cannot be iterated, as in Safari 18", async () => {
@@ -389,7 +394,7 @@ describe("exportCsv", () => {
     const iterate = Object.getOwnPropertyDescriptor(prototype, Symbol.asyncIterator)!;
     Reflect.deleteProperty(prototype, Symbol.asyncIterator);
     try {
-      expect(await exportCsv(store).text()).toBe("é,1\r\n");
+      expect(await exportCsv(store).readAllText()).toBe("é,1\r\n");
     } finally {
       Object.defineProperty(prototype, Symbol.asyncIterator, iterate);
     }
@@ -402,14 +407,13 @@ describe("exportCsv", () => {
     ]);
     const options: CsvExportOptions = {
       headerRow: ["B"],
-      range: { sheet: "s", start: { row: 1, col: 1 }, end: { row: 1, col: 1 } },
+      scope: { range: { sheet: "s", start: { row: 1, col: 1 }, end: { row: 1, col: 1 } } },
     };
     const file = exportCsv(store, options);
-    expect(await file.text()).toBe('B\r\n"=1+1"\r\n');
-    expect(await exportCsv(store, { ...options, escapeFormulas: true }).text()).toBe(
-      "B\r\n'=1+1\r\n",
-    );
-    const { problems } = await file.report;
+    expect(await file.readAllText()).toBe('B\r\n"=1+1"\r\n');
+    const prefixed = exportCsv(store, { ...options, prefixFormulaLikeText: true });
+    expect(await prefixed.readAllText()).toBe("B\r\n'=1+1\r\n");
+    const { problems } = await file.reportAfterRead;
     expect(problems).toMatchObject([{ code: "formula-like-text", at: "Data!B2" }]);
   });
 
@@ -420,13 +424,13 @@ describe("exportCsv", () => {
     ]);
     const reported = async (options?: CsvExportOptions) => {
       const file = exportCsv(store, options);
-      await file.text();
-      return (await file.report).problems;
+      await file.readAllText();
+      return (await file.reportAfterRead).problems;
     };
     expect(await reported()).toMatchObject([
       { at: "Data!A1", count: 2, places: ["Data!A1", "Data!B2"] },
     ]);
-    expect(await reported({ escapeFormulas: true })).toMatchObject([
+    expect(await reported({ prefixFormulaLikeText: true })).toMatchObject([
       { count: 3, places: ["Data!A1", "Data!A2", "Data!B2"] },
     ]);
   });
@@ -446,6 +450,6 @@ describe("exportCsv", () => {
       ],
     });
     await expect(reader.read()).rejects.toMatchObject({ code: "export-failed", retryable: true });
-    await expect(file.report).rejects.toMatchObject({ code: "export-failed" });
+    await expect(file.reportAfterRead).rejects.toMatchObject({ code: "export-failed" });
   });
 });

@@ -2,6 +2,7 @@
 
 use std::fmt::Write;
 
+use crate::convert::{excel_integer, usize_from_u32};
 use crate::eval::excel_date_parts;
 use crate::eval::number_locale::{date_kind, DateKind};
 use crate::float_text::{shortest_digits, Digits, NumberText};
@@ -96,7 +97,7 @@ fn push_percent(text: &mut String, number: f64) -> bool {
         }
         _ => {
             text.push_str("0.");
-            let zeros = (exponent + 3).unsigned_abs() as usize;
+            let zeros = usize_from_u32((exponent + 3).unsigned_abs());
             text.extend(std::iter::repeat_n('0', zeros));
             text.push_str(&all);
         }
@@ -106,7 +107,7 @@ fn push_percent(text: &mut String, number: f64) -> bool {
 }
 
 const MILLISECONDS_PER_DAY: f64 = 86_400_000.0;
-const MILLISECONDS_PER_HOUR: u64 = 3_600_000;
+const MILLISECONDS_PER_HOUR: i64 = 3_600_000;
 /// 9999-12-31 is the last date.
 const DATE_END: f64 = 2_958_466.0;
 const TIME_END: f64 = 416.0;
@@ -117,16 +118,16 @@ fn push_date(text: &mut String, number: f64) -> bool {
         return false;
     }
     let mut day = number.floor();
-    let mut milliseconds = ((number - day) * MILLISECONDS_PER_DAY).round() as u64;
-    if milliseconds >= MILLISECONDS_PER_DAY as u64 {
+    let mut milliseconds = ((number - day) * MILLISECONDS_PER_DAY).round();
+    if milliseconds >= MILLISECONDS_PER_DAY {
         day += 1.0;
-        milliseconds = 0;
+        milliseconds = 0.0;
     }
     let Some(date) = excel_date_parts(day).filter(|_| day < DATE_END) else {
         return false;
     };
     _ = write!(text, "{:04}-{:02}-{:02}", date.year, date.month, date.day);
-    if milliseconds > 0 {
+    if milliseconds > 0.0 {
         text.push(' ');
         push_clock(text, milliseconds);
     }
@@ -137,17 +138,19 @@ fn push_time(text: &mut String, number: f64) -> bool {
     if !(0.0..TIME_END).contains(&number) {
         return false;
     }
-    push_clock(text, (number * MILLISECONDS_PER_DAY).round() as u64);
+    push_clock(text, (number * MILLISECONDS_PER_DAY).round());
     true
 }
 
 /// `03:04:05`, `27:00:00` or `03:04:05.678`.
-fn push_clock(text: &mut String, milliseconds: u64) {
+fn push_clock(text: &mut String, time: f64) {
+    // Both callers' ranges are far inside i64's.
+    let milliseconds = excel_integer(time).unwrap_or_default();
     let hours = milliseconds.div_euclid(MILLISECONDS_PER_HOUR);
-    let minutes = milliseconds.div_euclid(60_000) % 60;
-    let seconds = milliseconds.div_euclid(1000) % 60;
+    let minutes = milliseconds.div_euclid(60_000).rem_euclid(60);
+    let seconds = milliseconds.div_euclid(1000).rem_euclid(60);
     _ = write!(text, "{hours:02}:{minutes:02}:{seconds:02}");
-    let rest = milliseconds % 1000;
+    let rest = milliseconds.rem_euclid(1000);
     if rest > 0 {
         _ = write!(text, ".{rest:03}");
     }

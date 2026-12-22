@@ -398,7 +398,7 @@ export type FullExportAttempt =
  */
 export async function attemptFullCsvExport(grid: Grid, sheet: SheetId): Promise<FullExportAttempt> {
   try {
-    const csv = await exportCsv(grid.store, { sheet }).text();
+    const csv = await exportCsv(grid.store, { sheet }).readAllText();
     return { ok: true, bytes: new TextEncoder().encode(csv).byteLength };
   } catch (error) {
     if (error instanceof IncompleteDataError) {

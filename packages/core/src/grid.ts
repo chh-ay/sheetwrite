@@ -363,7 +363,7 @@ const GRID_COMMANDS: readonly GridCommandName[] = [
   "sortAsc",
   "sortDesc",
   "filter",
-  "exportCsv",
+  "downloadCsv",
   "exportXlsx",
   "importXlsx",
   "versionHistory",
@@ -6140,7 +6140,7 @@ export class GridImpl implements Grid {
       pasteSpecial: (options) => this.clipboard.pasteSpecial(options),
       pasteVisibleRows: () => this.clipboard.pasteShownRows(),
       clearContents: () => this.clear_selection(),
-      exportCsv: (filename) => this.export_file("csv", filename ?? "sheetwrite.csv"),
+      downloadCsv: (filename) => this.export_file("csv", filename ?? "sheetwrite.csv"),
       exportXlsx: (filename) => this.export_file("xlsx", filename ?? "sheetwrite.xlsx"),
       importXlsx: async () => {
         // File selection is optional chrome, not part of initial grid delivery.
@@ -6407,7 +6407,7 @@ export class GridImpl implements Grid {
       command === "sortDesc";
     const disabled =
       (selection_required && this.selection.isEmpty) ||
-      (this.read_only && command !== "exportCsv" && command !== "exportXlsx");
+      (this.read_only && command !== "downloadCsv" && command !== "exportXlsx");
     const activity = summary?.[command] ?? 0;
     return {
       disabled,
@@ -6901,8 +6901,8 @@ export class GridImpl implements Grid {
   private async export_file(format: "csv" | "xlsx", filename: string): Promise<void> {
     try {
       if (format === "csv") {
-        const { leftOut } = await this.exportCsv(filename);
-        const { rowCount: rows, columnCount: columns } = leftOut;
+        const { omittedByView } = await this.downloadCsv(filename);
+        const { rowCount: rows, columnCount: columns } = omittedByView;
         const left_out = [
           rows > 0 ? `${rows.toLocaleString("en-US")} hidden ${rows === 1 ? "row" : "rows"}` : "",
           columns > 0 ? `${columns} hidden ${columns === 1 ? "column" : "columns"}` : "",
@@ -6931,12 +6931,13 @@ export class GridImpl implements Grid {
     }
   }
 
-  async exportCsv(filename: string, options: CsvExportOptions = {}): Promise<CsvExportReport> {
-    const sheet = options.range?.sheet ?? options.sheet ?? this.active_sheet;
+  async downloadCsv(filename: string, options: CsvExportOptions = {}): Promise<CsvExportReport> {
+    const range = typeof options.scope === "object" ? options.scope.range : undefined;
+    const sheet = range?.sheet ?? options.sheet ?? this.active_sheet;
     // A data grid shows its columns' names, a spreadsheet only their letters.
     const names =
       this.presentation === "data-grid" &&
-      options.range === undefined &&
+      range === undefined &&
       sheet === this.active_sheet
         ? visibleColumns(this.sheet()).map((column) => this.column_header(column))
         : undefined;

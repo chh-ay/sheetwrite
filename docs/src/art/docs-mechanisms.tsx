@@ -165,7 +165,7 @@ export function GenerationsDiagram() {
 export function CsvInjectionDiagram() {
   return (
     <PairsFigure
-      note="With `escapeFormulas: true`, text that starts with `=`, `+`, `-`, `@`, a tab or a carriage return gets a leading quote."
+      note="With `prefixFormulaLikeText: true`, text that starts with `=`, `+`, `-`, `@`, a tab or a carriage return gets a leading quote."
       pairs={[
         {
           from: { eyebrow: "Cell, text", title: "=1+1" },
@@ -181,9 +181,9 @@ export function CsvInjectionDiagram() {
         },
       ]}
       text={{
-        title: "How escapeFormulas keeps text from running as a formula",
+        title: "How prefixFormulaLikeText keeps text from running as a formula",
         description:
-          "By default, text is exported as it is. With escapeFormulas set to true, text that starts with =, +, -, @, a tab or a carriage return gets a leading single quote, so the text =1+1 exports as '=1+1 and does not reopen as a formula. A real formula cell exports its value either way, so =1+1 exports as 2.",
+          "By default, text is exported as it is. With prefixFormulaLikeText set to true, text that starts with =, +, -, @, a tab or a carriage return gets a leading single quote, so the text =1+1 exports as '=1+1 and does not reopen as a formula. A real formula cell exports its value either way, so =1+1 exports as 2.",
       }}
     />
   );

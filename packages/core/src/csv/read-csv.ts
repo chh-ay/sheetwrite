@@ -48,7 +48,7 @@ export interface CsvOpenOptions extends CsvReadOptions {
   /** Called while the file is read, at most once per pause. */
   onProgress?: (progress: CsvProgress) => void;
   /** Options of the new store. */
-  store?: SheetwriteStoreOptions;
+  storeOptions?: SheetwriteStoreOptions;
 }
 
 /** A file opened as a new workbook; see {@link openCsv}. */
@@ -56,7 +56,7 @@ export interface OpenedCsv {
   /** A new store with one sheet; call `dispose()` on it when you are done. */
   readonly workbook: SheetwriteStore;
   /** How the file was read. */
-  readonly report: CsvReadReport;
+  readonly readReport: CsvReadReport;
   /** What the file had that may surprise; empty for a clean file. */
   readonly problems: readonly Problem[];
 }
@@ -65,14 +65,14 @@ const DEFAULT_LIMITS: CsvLimits = {
   maxRows: 1_048_576,
   maxColumns: 16_384,
   maxCells: 20_000_000,
-  maxFieldBytes: 1024 * 1024,
+  maxFieldUtf8Bytes: 1024 * 1024,
 };
 const LIMIT_MAX = 0xffff_ffff;
 const PREVIEW_ROWS = 100;
 const SHEET_ID = "sheet-1";
 
-const CONVERSIONS = ["unambiguous", "as-excel", "none"] as const;
-const QUOTED_FIELDS = ["text", "convert"] as const;
+const FIELD_CONVERSIONS = ["keepIdentifiers", "likeExcel", "textOnly"] as const;
+const QUOTED_FIELD_CONVERSIONS = ["keepText", "infer"] as const;
 const DATE_ORDERS: Readonly<Record<string, number>> = { m: 0, d: 1, y: 2 };
 /** The engine's numbers for a column's type. */
 const COLUMN_TYPES: readonly (CsvColumnType | undefined)[] = [
@@ -109,24 +109,26 @@ function create_import(
   ): number => choiceNumber("csv-import", option, value, choices);
   // A string reaches the engine as UTF-8.
   const encoding = typeof source === "string" ? "utf-8" : options.encoding;
-  const { delimiter, convertFields = "unambiguous" } = options;
-  const quoted_fields =
-    options.quotedFields ?? (convertFields === "as-excel" ? "convert" : undefined);
+  const { delimiter, fieldConversion = "keepIdentifiers" } = options;
+  const quoted =
+    options.quotedFieldConversion ?? (fieldConversion === "likeExcel" ? "infer" : undefined);
   const locale = numberLocale(options.locale);
   return new (getEngine().CsvImport)(
     // 0 leaves a choice to the engine.
     delimiter === undefined ? 0 : delimiterCode("csv-import", delimiter),
     encoding === undefined ? 0 : choice("encoding", encoding, ENCODINGS) + 1,
-    choice("convertFields", convertFields, CONVERSIONS),
-    quoted_fields === undefined ? 0 : choice("quotedFields", quoted_fields, QUOTED_FIELDS) + 1,
+    choice("fieldConversion", fieldConversion, FIELD_CONVERSIONS),
+    quoted === undefined
+      ? 0
+      : choice("quotedFieldConversion", quoted, QUOTED_FIELD_CONVERSIONS) + 1,
     locale.decimal + locale.group + locale.dateSeparator,
     DATE_ORDERS[locale.shortDate[0] ?? "m"] ?? 0,
     locale.shortDate,
-    Uint8Array.from(options.columnTypes ?? [], (type) =>
-      choice("columnTypes", type, COLUMN_REQUESTS),
+    Uint8Array.from(options.columnRules ?? [], (rule) =>
+      choice("columnRules", rule, COLUMN_REQUESTS),
     ),
     first_rows,
-    Uint32Array.of(limits.maxRows, limits.maxColumns, limits.maxFieldBytes, limits.maxCells),
+    Uint32Array.of(limits.maxRows, limits.maxColumns, limits.maxFieldUtf8Bytes, limits.maxCells),
   );
 }
 
@@ -219,10 +221,10 @@ function describe(sheet: CsvSheet, options: CsvReadOptions, name: string): Found
     const format = formats[numbers.next()];
     const found = numbers.occurrences();
     columns.push({
-      ...(is_skipped ? {} : { letter: colToA1(kept) }),
-      ...(type === undefined ? {} : { type }),
+      ...(is_skipped ? {} : { sheetColumnLetters: colToA1(kept) }),
+      ...(type === undefined ? {} : { typeBelowFirstRow: type }),
       ...(format ? { numberFormat: format } : {}),
-      otherTypeCount: found.count,
+      otherTypeCellCount: found.count,
     });
     others.push(found);
     skipped.push(is_skipped);
@@ -241,8 +243,8 @@ function describe(sheet: CsvSheet, options: CsvReadOptions, name: string): Found
   const found: Occurrences[] = [];
   while (!problem_numbers.isAtEnd) found.push(problem_numbers.occurrences());
   const is_given = (index: number): boolean => {
-    const type = options.columnTypes?.[index];
-    return type !== undefined && type !== "auto";
+    const rule = options.columnRules?.[index];
+    return rule !== undefined && rule !== "auto";
   };
   return {
     report,
@@ -279,7 +281,7 @@ function first_rows(sheet: CsvSheet, most: number): string[][] {
  *
  * await initSheetwrite();
  * const preview = await previewCsv("id;price\n00123;1,5\n", { locale: "de-DE" });
- * console.log(preview.delimiter, preview.columns.map((column) => column.type));
+ * console.log(preview.delimiter, preview.columns.map((column) => column.typeBelowFirstRow));
  * ```
  * @param source - The file, its bytes, a stream or its text. A stream is
  *   canceled after the rows it needs, so open a new one for the import.
@@ -297,7 +299,12 @@ export async function previewCsv(
     const { sheet, isWholeFile } = file;
     try {
       const { report, problems } = describe(sheet, options, sheet_name(source));
-      return { ...report, firstRows: first_rows(sheet, most), isWholeFile, problems };
+      return {
+        ...report,
+        rawRows: first_rows(sheet, most),
+        readWholeFile: isWholeFile,
+        problems,
+      };
     } finally {
       sheet.free();
     }
@@ -326,7 +333,7 @@ function create_store(sheet: CsvSheet, name: string, options: CsvOpenOptions): S
       ],
     },
     undefined,
-    options.store,
+    options.storeOptions,
   );
 }
 
@@ -370,6 +377,6 @@ export async function openCsv(source: CsvSource, options: CsvOpenOptions = {}): 
     storeEngine(workbook)!.loadCsv(SHEET_ID, sheet);
     // Formulas of the file may call functions of engine modules not loaded yet.
     requestEngineFamilies();
-    return { workbook, report, problems };
+    return { workbook, readReport: report, problems };
   });
 }

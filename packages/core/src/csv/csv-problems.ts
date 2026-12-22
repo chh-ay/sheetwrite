@@ -103,17 +103,18 @@ export function columnProblem(
   isGiven: boolean,
   nameCell: NameCell,
 ): Problem[] {
-  if (others.count === 0 || column.type === undefined) return [];
-  const name = column.letter ?? colToA1(others.places[0]?.column ?? 0);
+  const type = column.typeBelowFirstRow;
+  if (others.count === 0 || type === undefined) return [];
+  const name = column.sheetColumnLetters ?? colToA1(others.places[0]?.column ?? 0);
   return [
     problem(
       {
         code: "not-converted",
         severity: isGiven ? "warning" : "info",
-        message: `Column ${name} holds ${TYPE_NAMES[column.type]} and cells of another kind.`,
+        message: `Column ${name} holds ${TYPE_NAMES[type]} and cells of another kind.`,
         hint: isGiven
           ? "These fields don't fit the type you gave and stay as they are; correct them, or give the column another type."
-          : 'Give the column a type in `columnTypes`, such as "text", to make its cells alike.',
+          : 'Give the column a type in `columnRules`, such as "text", to make its cells alike.',
       },
       others,
       nameCell,
@@ -125,25 +126,25 @@ export function columnProblem(
 export function writeProblems(
   formula_like: Occurrences,
   missing: Occurrences,
-  isEscaped: boolean,
+  isPrefixed: boolean,
   nameCell: NameCell,
 ): Problem[] {
   const problems: Problem[] = [];
   if (formula_like.count > 0) {
     problems.push(
       problem(
-        isEscaped
+        isPrefixed
           ? {
               code: "formula-like-text",
               severity: "warning",
               message: "Texts that start like a formula were written with a leading '.",
-              hint: "Leave out `escapeFormulas` if the file must hold the exact text.",
+              hint: "Leave out `prefixFormulaLikeText` if the file must hold the exact text.",
             }
           : {
               code: "formula-like-text",
               severity: "warning",
               message: "Texts start like a formula, and a spreadsheet may run them.",
-              hint: "Set `escapeFormulas: true` if people you don't trust typed these texts.",
+              hint: "Set `prefixFormulaLikeText: true` if people you don't trust typed these texts.",
             },
         formula_like,
         nameCell,

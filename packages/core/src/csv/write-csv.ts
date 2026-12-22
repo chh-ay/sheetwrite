@@ -26,7 +26,8 @@ import { csvBytes } from "./csv-source.js";
 const CHUNK_BYTES = 64 * 1024;
 /** Cells written between two looks at the chunk's size. */
 const BLOCK_CELLS = 4096;
-const CELL_FORMS = ["exact-values", "shown-text", "formulas"] as const;
+const CONTENTS = ["values", "displayText", "formulaText"] as const;
+const SCOPES = ["displayedCells", "allUsedCells"] as const;
 const LINE_ENDS = ["crlf", "lf"] as const;
 
 /** The cells to write: columns of the sheet, and its rows in the file's order. */
@@ -34,7 +35,7 @@ interface CellsToWrite {
   readonly columns: Uint32Array;
   readonly rowCount: number;
   readonly rowAt: (index: number) => number;
-  readonly leftOut: CsvExportReport["leftOut"];
+  readonly omittedByView: CsvExportReport["omittedByView"];
 }
 
 function cells_of_range(sheet: Sheet, range: Range): CellsToWrite {
@@ -49,7 +50,7 @@ function cells_of_range(sheet: Sheet, range: Range): CellsToWrite {
     ),
     rowCount: Math.max(0, last_row - first_row + 1),
     rowAt: (index) => first_row + index,
-    leftOut: { rowCount: 0, columnCount: 0 },
+    omittedByView: { rowCount: 0, columnCount: 0 },
   };
 }
 
@@ -57,17 +58,17 @@ function cells_of_range(sheet: Sheet, range: Range): CellsToWrite {
 function cells_in_use(
   engine: StoreDataEngine,
   sheet: Sheet,
-  is_as_shown: boolean,
+  is_displayed: boolean,
   names: number,
 ): CellsToWrite {
   const all_columns = Uint32Array.from(sheet.columns.keys());
   const all = engine.csvUsedSize(sheet.id, all_columns, undefined);
-  if (!is_as_shown) {
+  if (!is_displayed) {
     return {
       columns: all_columns.subarray(0, Math.max(all.columns, names)),
       rowCount: all.rows,
       rowAt: (index) => index,
-      leftOut: { rowCount: 0, columnCount: 0 },
+      omittedByView: { rowCount: 0, columnCount: 0 },
     };
   }
   const visible = Uint32Array.from(visibleColumns(sheet));
@@ -79,19 +80,19 @@ function cells_in_use(
     columns: visible.subarray(0, Math.max(used.columns, names)),
     rowCount: used.rows,
     rowAt: order ? (index) => order[index]! : (index) => index,
-    leftOut: { rowCount: all.rows - shown_rows, columnCount: all.columns - shown_columns },
+    omittedByView: { rowCount: all.rows - shown_rows, columnCount: all.columns - shown_columns },
   };
 }
 
 function resolve_settings(options: CsvExportOptions): CsvExportSettings {
-  const { encoding = "utf-8", lineEnd = "crlf", writeCellsAs = "exact-values" } = options;
+  const { encoding = "utf-8", lineEnd = "crlf", content = "values" } = options;
   return {
     delimiter: delimiterCode("csv-export", options.delimiter ?? ","),
     encoding: choiceNumber("csv-export", "encoding", encoding, ENCODINGS),
     hasLineFeedOnly: choiceNumber("csv-export", "lineEnd", lineEnd, LINE_ENDS) === 1,
     hasMark: options.byteOrderMark ?? true,
-    values: choiceNumber("csv-export", "writeCellsAs", writeCellsAs, CELL_FORMS),
-    escapeFormulas: options.escapeFormulas ?? false,
+    content: choiceNumber("csv-export", "content", content, CONTENTS),
+    prefixFormulaLikeText: options.prefixFormulaLikeText ?? false,
   };
 }
 
@@ -132,19 +133,22 @@ class CsvFileWriter {
 
   static async open(store: Store, options: CsvExportOptions): Promise<CsvFileWriter> {
     const settings = resolve_settings(options);
+    const { scope = "displayedCells" } = options;
+    const range = typeof scope === "object" ? scope.range : undefined;
+    if (range === undefined) choiceNumber("csv-export", "scope", scope as string, SCOPES);
     await loadEngineFamilies(["csv"]);
     const engine = storeEngine(store);
     if (!engine) throw invalidOption("csv-export", "store", "must be a SheetwriteStore");
     const workbook = store.getWorkbook();
-    const id = options.range?.sheet ?? options.sheet ?? workbook.activeSheet;
+    const id = range?.sheet ?? options.sheet ?? workbook.activeSheet;
     const sheet = workbook.sheets.find((candidate) => candidate.id === id);
     if (!sheet) throw invalidOption("csv-export", "sheet", "must be a sheet of the workbook");
     const capability = store.queryCapability?.(id);
     if (capability?.status === "incomplete") throw new IncompleteDataError(id, capability);
 
-    const cells = options.range
-      ? cells_of_range(sheet, options.range)
-      : cells_in_use(engine, sheet, options.cells !== "all", options.headerRow?.length ?? 0);
+    const cells = range
+      ? cells_of_range(sheet, range)
+      : cells_in_use(engine, sheet, scope !== "allUsedCells", options.headerRow?.length ?? 0);
     const file = engine.createCsvExport(id, cells.columns, settings);
     if (options.headerRow) file.names([...options.headerRow]);
     return new CsvFileWriter(engine, getEngine(), file, cells, sheet, options, store);
@@ -177,13 +181,13 @@ class CsvFileWriter {
     const name_cell = namesCells(this.sheet.name);
     const header_rows = options.headerRow ? 1 : 0;
     return {
-      rowCount: cells.rowCount,
+      dataRowCount: cells.rowCount,
       columnCount: cells.columns.length,
-      leftOut: cells.leftOut,
+      omittedByView: cells.omittedByView,
       problems: writeProblems(
         formula_like,
         missing,
-        options.escapeFormulas ?? false,
+        options.prefixFormulaLikeText ?? false,
         (row, column) =>
           row < header_rows
             ? undefined
@@ -207,9 +211,9 @@ class CsvFileWriter {
 /**
  * Writes a sheet as a CSV or TSV file. The bytes are made while the stream is
  * read, so a sheet of any size needs little memory. By default the file reads
- * back as the same values; `writeCellsAs: "shown-text"` writes what the cells show.
+ * back as the same values; `content: "displayText"` writes what the cells show.
  *
- * Text is written exactly as it is. Set `escapeFormulas: true` when the file
+ * Text is written exactly as it is. Set `prefixFormulaLikeText: true` when the file
  * holds text typed by people you don't trust and will be opened in a
  * spreadsheet app, which may run text such as `=1+1` as a formula.
  *
@@ -220,7 +224,7 @@ class CsvFileWriter {
  * async function save(store: Store): Promise<Blob> {
  *   const file = exportCsv(store, { delimiter: ";" });
  *   const blob = await new Response(file.stream).blob();
- *   for (const problem of (await file.report).problems) console.warn(problem.message);
+ *   for (const problem of (await file.reportAfterRead).problems) console.warn(problem.message);
  *   return blob;
  * }
  * ```
@@ -272,8 +276,8 @@ export function exportCsv(store: Store, options: CsvExportOptions = {}): CsvExpo
 
   return {
     stream,
-    report: report.promise,
-    async text() {
+    reportAfterRead: report.promise,
+    async readAllText() {
       const decoder = new TextDecoder(options.encoding ?? "utf-8");
       const parts: string[] = [];
       for await (const piece of csvBytes(stream).pieces) {

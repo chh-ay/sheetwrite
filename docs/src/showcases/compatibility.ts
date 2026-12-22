@@ -1014,7 +1014,7 @@ export const COMPATIBILITY_INVENTORY: readonly CompatibilityRecord[] = [
     importBehavior:
       "Bounded delimited text becomes typed columnar data; over-limit input fails explicitly.",
     exportBehavior:
-      "Only the selected/active rectangular data is emitted. Formula-like text is written as it is; CSV export escapes it when `escapeFormulas` is set.",
+      "Only the selected/active rectangular data is emitted. Formula-like text is written as it is; CSV export puts `'` before it when `prefixFormulaLikeText` is set.",
     warningCode: null,
     lastVerifiedProtocolVersion: 3,
   },

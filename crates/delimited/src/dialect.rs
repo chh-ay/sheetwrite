@@ -9,7 +9,7 @@ pub enum DelimiterSource {
     /// The file's first line is `sep=` and the character.
     SeparatorLine,
     /// The only character that splits every sampled record alike.
-    Consistent,
+    RowsAgree,
     /// It splits most sampled records alike, or another splits them all too.
     Guessed,
     /// Nothing splits the sample, so each record is one field.
@@ -91,7 +91,7 @@ pub(crate) fn detect(sample: &str, is_whole: bool, limits: Limits) -> (u8, Delim
     let first_even = splits.iter().find(|split| split.is_even());
     if let Some(split) = first_even {
         let source = if even == 1 {
-            DelimiterSource::Consistent
+            DelimiterSource::RowsAgree
         } else {
             DelimiterSource::Guessed
         };

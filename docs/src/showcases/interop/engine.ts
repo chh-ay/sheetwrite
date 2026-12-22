@@ -305,7 +305,7 @@ export function createInteropEngine(hosts: InteropHosts): InteropEngine {
   ): Promise<MountedCsv> => {
     await initSheetwrite();
     const started = performance.now();
-    const { workbook, report, problems } = await openCsv(source);
+    const { workbook, readReport: report, problems } = await openCsv(source);
     const ms = performance.now() - started;
     // The first row holds the names.
     const rows = (workbook.getWorkbook().sheets[0]?.rowCount ?? 1) - 1;
@@ -540,7 +540,7 @@ export function createInteropEngine(hosts: InteropHosts): InteropEngine {
     async handleCsvDownload() {
       if (!grid) return;
       try {
-        await grid.exportCsv("sheetwrite-interoperability.csv", { escapeFormulas: true });
+        await grid.downloadCsv("sheetwrite-interoperability.csv", { prefixFormulaLikeText: true });
       } catch (error) {
         setStatus(`CSV download failed — ${describe_error(error)}`);
         throw new Error("Cannot download CSV.", { cause: error });

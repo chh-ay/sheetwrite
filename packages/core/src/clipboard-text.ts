@@ -3,6 +3,7 @@
 // becomes strings here anyway and must work before any engine module loads.
 
 import { cellScalarToText } from "./cell-input.js";
+import { errorMessage, type SheetwriteErrorMessage } from "./error-text.js";
 import type { CellScalar } from "./types/cell.js";
 import { utf8ByteLength } from "./utf8.js";
 
@@ -14,6 +15,10 @@ const PASTE_CELLS_MAX = 4_194_304;
 /** A paste larger than a paste may be; the message is what the user reads. */
 export class PasteTooLargeError extends Error {
   override readonly name = "PasteTooLargeError";
+
+  constructor(message: SheetwriteErrorMessage) {
+    super(message.text);
+  }
 }
 
 /** Refuses text, HTML or JSON that is too large to parse. */
@@ -21,7 +26,10 @@ export function assertPasteBytes(text: string): void {
   const most = PASTE_MEGABYTES_MAX * 1024 * 1024;
   if (utf8ByteLength(text, most) > most) {
     throw new PasteTooLargeError(
-      `this paste has more than ${PASTE_MEGABYTES_MAX} MB of text, the most a paste can have.`,
+      errorMessage(
+        "paste-has-too-much-text",
+        `this paste has more than ${PASTE_MEGABYTES_MAX} MB of text, the most a paste can have.`,
+      ),
     );
   }
 }
@@ -39,7 +47,10 @@ export function countPasteRow(rows: number, columns: number, cells: number): num
   ] as const) {
     if (count > most) {
       throw new PasteTooLargeError(
-        `this paste has ${count.toLocaleString("en-US")} ${unit}, and a paste can have at most ${most.toLocaleString("en-US")}.`,
+        errorMessage(
+          "paste-has-too-many-cells",
+          `this paste has ${count.toLocaleString("en-US")} ${unit}, and a paste can have at most ${most.toLocaleString("en-US")}.`,
+        ),
       );
     }
   }

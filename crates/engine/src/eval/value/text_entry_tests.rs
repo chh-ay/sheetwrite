@@ -37,9 +37,7 @@ fn assert_reads(conventions: &Conventions, forms: &[Form<'_>]) {
     }
 }
 
-/// Every form as Excel 16.0 (en-US) read it from a file it opened. Three
-/// recorded forms are left out: `1/2/30`, `Jan-32` and `12-34` followed that
-/// machine's Windows setting for two-digit years.
+/// Every form as Excel 16.0 (en-US) read it from a file it opened.
 #[test]
 fn numbers_read_with_excels_value_and_format() {
     assert_reads(
@@ -92,6 +90,23 @@ fn numbers_read_with_excels_value_and_format() {
             ("4 €", 4.0, "#,##0 [$€-1];[Red]-#,##0 [$€-1]"),
             ("1 1/2", 1.5, "# ?/?"),
             ("0 1/2", 0.5, "# ?/?"),
+            (" 5", 5.0, ""),
+            ("5 ", 5.0, ""),
+            ("  5  ", 5.0, ""),
+            ("٣", 3.0, ""),
+            ("-0", 0.0, ""),
+            ("0.1", 0.1, ""),
+        ],
+    );
+}
+
+/// As above. Three recorded forms are left out: `1/2/30`, `Jan-32` and `12-34`
+/// followed that machine's Windows setting for two-digit years.
+#[test]
+fn dates_and_times_read_with_excels_value_and_format() {
+    assert_reads(
+        &us(),
+        &[
             ("1/2/2024", 45293.0, "m/d/yyyy"),
             ("01/02/2024", 45293.0, "m/d/yyyy"),
             ("1/2/24", 45293.0, "m/d/yyyy"),
@@ -124,15 +139,8 @@ fn numbers_read_with_excels_value_and_format() {
             ("2/29/1900", 60.0, "m/d/yyyy"),
             ("1/1/1900", 1.0, "m/d/yyyy"),
             ("12/31/9999", 2958465.0, "m/d/yyyy"),
-            (" 5", 5.0, ""),
-            ("5 ", 5.0, ""),
-            ("  5  ", 5.0, ""),
-            ("1", 1.0, ""),
             ("1:2", 0.043055555555555555, "h:mm"),
             ("1-1-1", 36892.0, "m/d/yyyy"),
-            ("٣", 3.0, ""),
-            ("-0", 0.0, ""),
-            ("0.1", 0.1, ""),
         ],
     );
 }

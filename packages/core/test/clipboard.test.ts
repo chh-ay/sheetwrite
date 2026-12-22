@@ -67,7 +67,7 @@ describe("clipboard TSV rules", () => {
       // The first cell keeps the file from starting with a line that names its delimiter.
       const file = await previewCsv(text, { delimiter: "\t", maxPreviewRows: 100 });
       // A paste clears the cell at an empty line; a file's empty line has no fields.
-      const rows = file.firstRows.map((row) => (row.length === 0 ? [""] : [...row]));
+      const rows = file.rawRows.map((row) => (row.length === 0 ? [""] : [...row]));
       expect({ text, rows: parseTsv(text) }).toEqual({ text, rows });
     }
   });

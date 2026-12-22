@@ -29,7 +29,7 @@ async function save(workbook: Store): Promise<Blob> {
 }
 ```
 
-Both work in the browser, in a worker and on a server, and need only `@sheetwrite/core`. In a grid, `grid.exportCsv("sales.csv")` downloads the active sheet.
+Both work in the browser, in a worker and on a server, and need only `@sheetwrite/core`. In a grid, `grid.downloadCsv("sales.csv")` downloads the active sheet.
 
 [Try it live: CSV / TSV lab](/showcases/interoperability/#delimited).
 
@@ -43,7 +43,7 @@ import { initSheetwrite, previewCsv } from "@sheetwrite/core";
 await initSheetwrite();
 const preview = await previewCsv("id;price\n00123;1,5\n", { locale: "de-DE" });
 console.log(preview.delimiter); // ";"
-console.log(preview.columns.map((column) => column.type)); // ["text", "number"]
+console.log(preview.columns.map((column) => column.typeBelowFirstRow)); // ["text", "number"]
 ```
 
 A preview cancels the stream it reads. Open a new one for the import.
@@ -65,12 +65,12 @@ By default, numbers, dates with a year, times, percentages, amounts, `TRUE` and 
 
 | Option | Effect |
 | --- | --- |
-| `convertFields: "as-excel"` | Reads every field as Excel does when it opens the file: `00123` becomes 123, and text that starts with `=` becomes a formula. |
-| `convertFields: "none"` | Keeps every field as text. |
-| `columnTypes: ["text", "number", "date", "boolean", "auto", "skip"]` | Sets the type of each column by position. A field that doesn't fit stays text and is reported. |
+| `fieldConversion: "likeExcel"` | Reads every field as Excel does when it opens the file: `00123` becomes 123, and text that starts with `=` becomes a formula. |
+| `fieldConversion: "textOnly"` | Keeps every field as text. |
+| `columnRules: ["text", "number", "date", "boolean", "auto", "skip"]` | Gives each column, by position, a type, leaves it to `fieldConversion` (`"auto"`) or leaves it out (`"skip"`). A field that doesn't fit stays text and is reported. |
 | `locale: "de-DE"` | Reads `1.234,5` and `31.12.2024` as that locale writes them. The default is `en-US`. Month names are read in English, and formulas as `=SUM(1.5,2)`, in every locale. |
-| `quotedFields: "text"` | Keeps every quoted field as text, also `"1,234.50"`, whose comma needs the quotes. |
-| `quotedFields: "convert"` | Ignores quotes, as Excel does. `convertFields: "as-excel"` implies it. |
+| `quotedFieldConversion: "keepText"` | Keeps every quoted field as text, also `"1,234.50"`, whose comma needs the quotes. |
+| `quotedFieldConversion: "infer"` | Ignores quotes, as Excel does. `fieldConversion: "likeExcel"` implies it. |
 
 ## Problems
 
@@ -85,48 +85,48 @@ Nothing is dropped or guessed without a word. Each entry of `problems` has a sta
 | `unclosed-quote` | A quote that never closes, so its field holds the rest of the file. |
 | `uneven-row` | Rows with more or fewer fields than the first one. |
 | `long-text` | Texts longer than the 32,767 characters a cell in Excel holds. The cell keeps them whole. |
-| `formula-like-text` | Export: text that starts with `=`, `+`, `-` or `@`. With `escapeFormulas`, every text that got a `'`. |
+| `formula-like-text` | Export: text that starts with `=`, `+`, `-` or `@`. With `prefixFormulaLikeText`, every text that got a `'`. |
 | `missing-character` | Export: characters the encoding lacks, written as `?`. |
 
 ## Write a file
 
-`exportCsv` returns the file as a `stream` or, with `text()`, as a string. `report` settles when the file is read to its end:
+`exportCsv` writes the file while you read it, once: as a `stream` or, with `readAllText()`, as a string. `reportAfterRead` settles when the file is read to its end:
 
 ```ts compile title="Write TSV and check the result"
 import { exportCsv, type Store } from "@sheetwrite/core";
 
 async function tsvOf(workbook: Store): Promise<string> {
   const file = exportCsv(workbook, { delimiter: "\t", byteOrderMark: false });
-  const text = await file.text();
-  const { rowCount, leftOut } = await file.report;
-  console.log(`${rowCount} rows, ${leftOut.rowCount} hidden ones left out`);
+  const text = await file.readAllText();
+  const { dataRowCount, omittedByView } = await file.reportAfterRead;
+  console.log(`${dataRowCount} rows, ${omittedByView.rowCount} hidden ones left out`);
   return text;
 }
 ```
 
 | Option | Default |
 | --- | --- |
-| `sheet`, `range` | The cells in use on the active sheet. A `range` is written whole, hidden cells too. |
-| `cells` | `"as-shown"`: without hidden and filtered rows and columns, in the order of the view's sort. `"all"` writes everything in the sheet's own order. |
-| `writeCellsAs` | `"exact-values"`: every digit, and dates as `2024-01-02`. `"shown-text"` writes the text the cells show, as Excel does. `"formulas"` writes formulas. |
+| `sheet` | The active sheet. |
+| `scope` | `"displayedCells"`: the cells in use without hidden and filtered rows and columns, in the order of the view's sort. `"allUsedCells"` writes all of them in the sheet's own order. `{ range }` writes a range whole, hidden cells too. |
+| `content` | `"values"`: every digit, and dates as `2024-01-02`. `"displayText"` writes the text the cells show, as Excel does. `"formulaText"` writes formulas where cells have them. |
 | `delimiter`, `lineEnd` | `","` and `"crlf"`. |
 | `encoding`, `byteOrderMark` | `"utf-8"` with a byte order mark, which Excel needs to recognize UTF-8. |
 | `headerRow` | None. A list of texts is written as the first row. A data grid's own export writes the column names it shows. |
-| `escapeFormulas` | `false`: text is written exactly as it is. See [Text that looks like a formula](#text-that-looks-like-a-formula). |
+| `prefixFormulaLikeText` | `false`: text is written exactly as it is. See [Text that looks like a formula](#text-that-looks-like-a-formula). |
 
 If the workbook changes while the file is written, the export fails with the code `export-failed` instead of mixing old and new cells. It is safe to try again.
 
 ## Text that looks like a formula
 
-A spreadsheet app may run text such as `=1+1` as a formula when it opens the file. Set `escapeFormulas: true` when the file holds text typed by people you don't trust and will be opened in a spreadsheet app. It puts `'` before text that starts with `=`, `+`, `-`, `@`, a tab or a carriage return, so the file no longer holds the exact text. Numbers stay as they are, negative ones too.
+A spreadsheet app may run text such as `=1+1` as a formula when it opens the file. Set `prefixFormulaLikeText: true` when the file holds text typed by people you don't trust and will be opened in a spreadsheet app. It puts `'` before text that starts with `=`, `+`, `-`, `@`, a tab or a carriage return, so the file no longer holds the exact text. Numbers stay as they are, negative ones too.
 
-With or without the option, `problems` in the report has a `formula-like-text` entry with the number of these cells and the first ten of them. Copying cells writes text exactly as it is too; for escaped text, export the range with `delimiter: "\t"` and `escapeFormulas: true`.
+With or without the option, `problems` in the report has a `formula-like-text` entry with the number of these cells and the first ten of them. Copying cells writes text exactly as it is too; to get the `'`, export the range with `delimiter: "\t"` and `prefixFormulaLikeText: true`.
 
 ## Export, then import
 
-Read an exported file with `quotedFields: "text"`, and it comes back as the same values and types, with these exceptions:
+Read an exported file with `quotedFieldConversion: "keepText"`, and it comes back as the same values and types, with these exceptions:
 
-- Formulas come back as their values, unless you write with `writeCellsAs: "formulas"` and read with `convertFields: "as-excel"`.
+- Formulas come back as their values, unless you write with `content: "formulaText"` and read with `fieldConversion: "likeExcel"`.
 - Blank rows and columns after the last used cell are not in the file.
 - Number formats, styles, names and other sheets are not part of CSV. Dates come back in the locale's short format.
 

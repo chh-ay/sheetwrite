@@ -39,9 +39,9 @@ export interface CsvExportSettings {
   readonly encoding: number;
   readonly hasLineFeedOnly: boolean;
   readonly hasMark: boolean;
-  /** 0 for exact values, 1 for the text the cells show, 2 for formulas. */
-  readonly values: number;
-  readonly escapeFormulas: boolean;
+  /** 0 for values, 1 for the text the cells show, 2 for formulas. */
+  readonly content: number;
+  readonly prefixFormulaLikeText: boolean;
 }
 
 /** Places of one problem: how many, and the first few. */

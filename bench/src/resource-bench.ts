@@ -353,7 +353,7 @@ async function export_scenario(mode: BenchmarkMode): Promise<ResourceScenarioRes
   Bun.gc(true);
   const before = await store_snapshot(store, operation, "before");
   const started = performance.now();
-  let exported: string | undefined = await exportCsv(store).text();
+  let exported: string | undefined = await exportCsv(store).readAllText();
   const peak = await store_snapshot(store, operation, "peak");
   const sentinel = `${exported.length}:csv-bytes`;
   exported = undefined;

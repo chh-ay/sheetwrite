@@ -20,7 +20,7 @@ export async function downloadCsv(
   try {
     const file = exportCsv(grid.store, { ...options, signal: run.signal });
     const blob = await new Response(file.stream).blob();
-    const report = await file.report;
+    const report = await file.reportAfterRead;
     run.signal.throwIfAborted();
     downloadBytesIn(lifetime, blob, filename, "text/csv;charset=utf-8");
     return report;

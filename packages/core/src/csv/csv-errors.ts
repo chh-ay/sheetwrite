@@ -40,11 +40,11 @@ function read_failure(text: string, limits: CsvLimits): SheetwriteError {
     case "columns":
       return too_large("maxColumns", limits.maxColumns, cell, raise);
     case "field":
-      return too_large("maxFieldBytes", limits.maxFieldBytes, cell, raise);
+      return too_large("maxFieldUtf8Bytes", limits.maxFieldUtf8Bytes, cell, raise);
     case "quote":
       return too_large(
-        "maxFieldBytes",
-        limits.maxFieldBytes,
+        "maxFieldUtf8Bytes",
+        limits.maxFieldUtf8Bytes,
         cell,
         "The field starts with a quote that is not closed; correct it in the file.",
       );

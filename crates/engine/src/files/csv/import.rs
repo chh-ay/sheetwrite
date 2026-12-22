@@ -16,13 +16,13 @@ use crate::types::{KIND_BOOL, KIND_ERROR, KIND_NUMBER, KIND_STRING};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum QuotedFields {
     /// Also `""`, an empty text.
-    Text,
+    KeepText,
     /// As in Excel, which ignores them.
-    Convert,
+    Infer,
     /// Text if its characters need no quotes: `"00123"` is marked as text,
     /// `"1,234.50"` has quotes for its comma. A file whose sample quotes every
-    /// value is read as with [`Self::Convert`].
-    TextWhereNeedless,
+    /// value is read as with [`Self::Infer`].
+    KeepTextWhereNeedless,
 }
 
 /// Excel quotes a comma between tabs too.
@@ -210,9 +210,9 @@ impl CellSink {
     fn is_marked_text(&self, field: Field<'_>) -> bool {
         field.is_quoted
             && match self.options.quoted_fields {
-                QuotedFields::Text => true,
-                QuotedFields::Convert => false,
-                QuotedFields::TextWhereNeedless => self
+                QuotedFields::KeepText => true,
+                QuotedFields::Infer => false,
+                QuotedFields::KeepTextWhereNeedless => self
                     .dialect
                     .is_some_and(|dialect| !needs_quotes(field.text, dialect.delimiter)),
             }
@@ -240,7 +240,7 @@ impl CellSink {
         match value {
             FieldValue::Text => plain(KIND_STRING, self.load.text(text)),
             FieldValue::Entry(entry) => {
-                let style = entry.format as u32;
+                let style = entry.format.index();
                 self.used_formats |= 1 << style;
                 StyledCell {
                     kind: KIND_NUMBER,
@@ -317,10 +317,10 @@ impl FileSink for CellSink {
         };
         // The read itself stops at a limit and names the place.
         let _past_a_limit = sample.read(self.options.read.limits, &mut survey);
-        if self.options.quoted_fields == QuotedFields::TextWhereNeedless
+        if self.options.quoted_fields == QuotedFields::KeepTextWhereNeedless
             && survey.quotes_every_value()
         {
-            self.options.quoted_fields = QuotedFields::Convert;
+            self.options.quoted_fields = QuotedFields::Infer;
         }
         let Survey {
             mut unquoted_identifiers,
@@ -328,10 +328,10 @@ impl FileSink for CellSink {
             ..
         } = survey;
         // Identifiers never need quotes, so quotes mark them as text.
-        if self.options.quoted_fields == QuotedFields::Convert {
+        if self.options.quoted_fields == QuotedFields::Infer {
             unquoted_identifiers.extend(quoted_identifiers);
         }
-        if self.options.convert == Convert::Safe {
+        if self.options.convert == Convert::KeepIdentifiers {
             for index in unquoted_identifiers {
                 self.column(index).holds_identifiers = true;
             }
@@ -381,12 +381,11 @@ impl Survey<'_> {
         } else {
             &mut self.rows_below
         };
-        if !field.is_quoted {
-            quoting.has_unquoted = true;
-        } else if !quoting.has_needless {
-            quoting.has_needless = !needs_quotes(field.text, self.delimiter)
-                && convert(field.text, Convert::Excel, self.conventions) == FieldValue::Text;
-        }
+        quoting.has_unquoted |= !field.is_quoted;
+        quoting.has_needless = quoting.has_needless
+            || (field.is_quoted
+                && !needs_quotes(field.text, self.delimiter)
+                && convert(field.text, Convert::LikeExcel, self.conventions) == FieldValue::Text);
     }
 }
 

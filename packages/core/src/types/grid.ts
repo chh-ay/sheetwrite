@@ -554,7 +554,7 @@ export interface GridActions {
    * Download the active sheet as CSV. Resolves when the download starts and never
    * rejects; a failure emits `export-error`.
    */
-  exportCsv(filename?: string): Promise<void>;
+  downloadCsv(filename?: string): Promise<void>;
   /**
    * Download the active sheet as XLSX. Resolves when the download starts and never
    * rejects; a failure emits `export-error`.
@@ -645,7 +645,7 @@ export type ToolbarActionName =
   | "sortAsc"
   | "sortDesc"
   | "filter"
-  | "exportCsv"
+  | "downloadCsv"
   | "exportXlsx"
   | "importXlsx"
   | "versionHistory"
@@ -814,7 +814,7 @@ export type ContextMenuActionName =
   | "sortDescending"
   | "sortViewAscending"
   | "sortViewDescending"
-  | "exportCsv"
+  | "downloadCsv"
   | "exportXlsx"
   | "editNote"
   | "deleteNote"
@@ -1894,13 +1894,13 @@ export interface Grid extends Disposable {
    * import type { Grid } from "@sheetwrite/core";
    *
    * async function downloadCsv(grid: Grid) {
-   *   const { rowCount, leftOut } = await grid.exportCsv("sales.csv");
-   *   console.log(`${rowCount} rows written, ${leftOut.rowCount} hidden ones left out`);
+   *   const { dataRowCount, omittedByView } = await grid.downloadCsv("sales.csv");
+   *   console.log(`${dataRowCount} rows written, ${omittedByView.rowCount} hidden ones left out`);
    * }
    * ```
    * @see CsvExportOptions
    */
-  exportCsv(filename: string, options?: CsvExportOptions): Promise<CsvExportReport>;
+  downloadCsv(filename: string, options?: CsvExportOptions): Promise<CsvExportReport>;
   /**
    * Download the active sheet through the installed XLSX add-on.
    *

@@ -10,12 +10,12 @@ fn number(value: f64, format: EntryFormat) -> FieldValue {
     })
 }
 
-fn safe(text: &str) -> FieldValue {
-    convert(text, Convert::Safe, &us())
+fn keep_identifiers(text: &str) -> FieldValue {
+    convert(text, Convert::KeepIdentifiers, &us())
 }
 
 #[test]
-fn safe_converts_what_can_be_nothing_else() {
+fn unambiguous_fields_are_converted() {
     for (text, value) in [
         ("0", number(0.0, EntryFormat::General)),
         ("-12.50", number(-12.5, EntryFormat::General)),
@@ -42,12 +42,12 @@ fn safe_converts_what_can_be_nothing_else() {
         ("true", FieldValue::Boolean(true)),
         ("#n/a", FieldValue::Error(FormulaError::Na)),
     ] {
-        assert_eq!(safe(text), value, "{text:?}");
+        assert_eq!(keep_identifiers(text), value, "{text:?}");
     }
 }
 
 #[test]
-fn safe_keeps_text_that_excel_damages() {
+fn text_that_excel_damages_stays_text() {
     for text in [
         "00123",
         "007.5",
@@ -80,7 +80,7 @@ fn safe_keeps_text_that_excel_damages() {
         " ",
         "-",
     ] {
-        assert_eq!(safe(text), FieldValue::Text, "{text:?}");
+        assert_eq!(keep_identifiers(text), FieldValue::Text, "{text:?}");
     }
 }
 
@@ -122,9 +122,9 @@ fn excel_reads_every_field_as_when_it_opens_the_file() {
         ("TRUE", FieldValue::Boolean(true)),
         ("٣", number(3.0, EntryFormat::General)),
     ] {
-        assert_eq!(convert(text, Convert::Excel, &us()), value, "{text:?}");
+        assert_eq!(convert(text, Convert::LikeExcel, &us()), value, "{text:?}");
     }
-    assert_eq!(convert("5", Convert::Nothing, &us()), FieldValue::Text);
+    assert_eq!(convert("5", Convert::TextOnly, &us()), FieldValue::Text);
 }
 
 #[test]
@@ -169,14 +169,14 @@ fn a_column_type_takes_every_form_of_its_type() {
 
 #[test]
 fn a_locale_decides_the_decimal_sign() {
-    let value = convert("1234,5", Convert::Safe, &german());
+    let value = convert("1234,5", Convert::KeepIdentifiers, &german());
     assert_eq!(value, number(1234.5, EntryFormat::General));
     assert_eq!(
-        convert("1.234,5", Convert::Safe, &german()),
+        convert("1.234,5", Convert::KeepIdentifiers, &german()),
         number(1234.5, EntryFormat::GroupedDecimals)
     );
     for text in ["1.5", "3.14159"] {
-        let value = convert(text, Convert::Safe, &german());
+        let value = convert(text, Convert::KeepIdentifiers, &german());
         assert_eq!(value, FieldValue::Text, "{text:?}");
     }
 }
