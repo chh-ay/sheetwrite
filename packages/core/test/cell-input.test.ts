@@ -305,8 +305,8 @@ describe("a column's locale", () => {
 
   it("pastes each column in its own locale", () => {
     const pasted = new PastedEntries(CellTexts.from(["5/12/2026", "1,5"]));
-    const value = (index: number, type: CellFormat, numberLocale?: string) =>
-      pasted.at(index, { type, numberLocale }).value;
+    const value = (index: number, type: CellFormat, locale?: string) =>
+      pasted.at(index, { type, numberLocale: locale }).value;
     const number = (value: number | string) => ({ kind: "literal", value }) as const;
     expect(value(0, "date")).toEqual(number(46_154));
     expect(value(0, "date", "en-GB")).toEqual(number(46_361));
