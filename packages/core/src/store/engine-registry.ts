@@ -1,6 +1,12 @@
 import type { SheetId } from "../types/coordinates.js";
+import type { Workbook } from "../types/document.js";
 import type { Store } from "../types/store.js";
 import type { StoreDataEngine } from "./data-engine.js";
+
+/** Tells the two forms of a grid's `workbook` option apart. */
+export function isStore(workbook: Workbook | Store): workbook is Store {
+  return "getWorkbook" in workbook;
+}
 
 /**
  * Engines keyed by the store facade that owns them.

@@ -248,6 +248,8 @@ function start_call(cold: CallCase): ColdStart {
         new Uint32Array([XLSX_FORMULA.length]),
         false,
         false,
+        [],
+        "",
         new Uint32Array(1),
       );
     return refused(convert, () => ({ value: convert().join(), expected: XLSX_EXPECTED }));

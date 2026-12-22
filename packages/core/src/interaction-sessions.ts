@@ -23,7 +23,7 @@ import { isDashboard } from "./dashboard.js";
 import { datePickerChoice } from "./date-entry.js";
 import { dateToSerial } from "./date-serial.js";
 import type { DialogSurface } from "./dialog.js";
-import type { EditDraftSink } from "./edit-draft.js";
+import type { EditDraftChannel, EditDraftSink } from "./edit-draft.js";
 import {
   type EditCompletion,
   EditController,
@@ -60,6 +60,7 @@ import type { KeyboardOptions } from "./types/grid.js";
 import type {
   CellEditor,
   CellEditorRect,
+  DatePickerOptions,
   CellMode,
   ContextMenuItem,
   Grid,
@@ -137,7 +138,7 @@ export interface InteractionDependencies {
   /** The row selection column, while `GridOptions.rowSelection` is on. */
   rowSelection: () => RowSelection | null;
   /** `GridOptions.datePicker`: the built-in picker, the host's editor for date cells, or none. */
-  datePicker: boolean | CellEditor;
+  datePicker: boolean | DatePickerOptions | CellEditor;
   highlightCells: (ranges: HighlightRange[] | null) => void;
   columnHeader: (col: number) => string;
   toViewRow: (dataRow: number) => number | null;
@@ -183,6 +184,8 @@ export interface InteractionDependencies {
    * sheets, `sheet-commands.ts`.
    */
   keyCommand: (command: CellCommand | SheetKey) => void;
+  /** Run a built-in key that also works during an edit; false when `event` is none. */
+  editKey: (event: KeyboardEvent) => boolean;
   /** Hold a key pressed while lazily loaded UI's code loads; false when none loads. */
   holdKey: (e: KeyboardEvent) => boolean;
   /** Whether the host leaves AutoComplete on (`GridConfig.autoComplete`), read per edit. */
@@ -1047,7 +1050,6 @@ export class InteractionSessions {
       formula ??
       cell.error ??
       cellEditText(current, column.type, number_format, column.numberLocale);
-    const origin = this.deps.viewOrigin();
 
     const validation_rule = sheet.validationRules?.find(
       (rule) =>
@@ -1063,8 +1065,7 @@ export class InteractionSessions {
     const opens_list =
       validation_rule !== undefined &&
       (condition?.kind === "list" ? list !== undefined : initial === undefined);
-    // The custom-editor host and the list dropdown load on first use; an
-    // edit that needs one starts once its code is here.
+    // Custom editors and lists load on first use; the edit starts once their code is here.
     let lazy_editor: LazyModule<unknown> | null = null;
     if (custom) lazy_editor = focus ? customEditorModule : null;
     else if (opens_list) lazy_editor = validationEditorModule;
@@ -1102,9 +1103,12 @@ export class InteractionSessions {
       });
     }
 
-    // edit-begin is a before-open notification. Reentrant callbacks can
-    // replace or invalidate this request, but cannot reopen its stale target.
+    // An `edit-begin` listener can replace this request or make it invalid.
     if (generation !== this.generation || this.deps.readOnly()) return;
+
+    // The editor opens where the cell is, so the cell comes into view first.
+    this.deps.scrollToCell({ sheet: data_addr.sheet, row: edit_cell.row, col: edit_cell.col });
+    const origin = this.deps.viewOrigin();
 
     if (custom) {
       // A custom editor owns its own input; another surface cannot type its draft.
@@ -1192,7 +1196,7 @@ export class InteractionSessions {
       onCommit: (value, navigate) => this.finish_edit(data_addr, value, navigate),
       onCancel: () => this.end_editor(),
       onText: (value) => this.deps.editDraft.text(value),
-      onShortcut: (event) => this.run_custom_shortcut(event, true),
+      onShortcut: (event) => this.run_custom_shortcut(event, true) || this.deps.editKey(event),
       onPoint: (d_row, d_col, extend) => this.point_by(edit_cell, d_row, d_col, extend),
       complete: this.completion(edit_cell.row, edit_cell.col, initial !== undefined),
       onMode: () => this.report_cell_mode(),
@@ -1291,20 +1295,20 @@ export class InteractionSessions {
    * cell without taking focus when no edit is open. False when the cell
    * cannot be edited as text: read-only, or a custom editor owns it.
    */
-  setEditText(text: string, selectionStart: number, selectionEnd: number): boolean {
+  setEditText(...draft: Parameters<EditDraftChannel["setText"]>): boolean {
     if (!this.isEditing) {
       const focus = this.deps.selection().focusCell;
       if (!focus) return false;
-      this.beginEdit(focus.row, focus.col, text, false, false);
+      this.beginEdit(focus.row, focus.col, draft[0], false, false);
     }
     if (this.active_editor !== this.editor || !this.editor.isEditing) return false;
-    this.editor.setText(text, selectionStart, selectionEnd);
+    this.editor.setText(...draft);
     return true;
   }
 
-  /** The caret in the cell editor's text; null while it is closed. */
-  get editCaret(): number | null {
-    return this.active_editor === this.editor ? this.editor.caret : null;
+  /** The cell editor while it is open; null for a custom editor. */
+  get openEditor(): EditController | null {
+    return this.active_editor === this.editor && this.editor.isEditing ? this.editor : null;
   }
 
   /**
@@ -2190,7 +2194,9 @@ export class InteractionSessions {
           break;
 
         case "editNote":
-          this.deps.grid.actions.editNote();
+        case "insertFunction":
+        case "createTable":
+          this.deps.grid.actions[action]();
           break;
 
         case "bold":
@@ -2228,10 +2234,6 @@ export class InteractionSessions {
 
         case "toggleFilter":
           this.deps.grid.actions.toggleAutoFilter();
-          break;
-
-        case "createTable":
-          this.deps.grid.actions.createTable();
           break;
 
         default:
