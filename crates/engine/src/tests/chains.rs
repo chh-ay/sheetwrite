@@ -267,6 +267,31 @@ fn a_loop_that_grows_while_a_formula_waits_for_it_ends() {
     }
 }
 
+/// C4 and E6 iterate and read all other formulas. E9 reads C6 before C6 has
+/// joined that loop, and the text in F7 reaches C6 only later.
+#[test]
+fn a_formula_follows_the_loop_it_reads_until_it_settles() {
+    let mut store = CellStore::new();
+    let sheet = store.add_sheet(6, 10);
+    assert!(store.set_iterative_calculation(true, 100, 0.001));
+    store.set_string(sheet, 6, 5, "a", 0);
+    let formulas = [
+        (3, 2, "=IF(ISNUMBER(E7),1,SUM(B5:E9)&\"\")"),
+        (4, 1, "=OFFSET(A3,2,2)+INDIRECT(\"F7\")"),
+        (5, 2, "=INDIRECT(\"B9\")+INDIRECT(\"B7\")"),
+        (5, 4, "=SUM(INDIRECT(\"D5:F9\"))+C4"),
+        (8, 1, "=INDIRECT(\"D1\")+SUM(INDIRECT(\"C6:F10\"))"),
+        (8, 4, "=MOD(N(INDIRECT(\"C6\")),7)"),
+    ];
+    for (row, column, formula) in formulas {
+        store.set_formula(sheet, row, column, formula, 0);
+    }
+    store.commit_sources();
+    for (row, column, formula) in formulas {
+        assert_eq!(shown(&store, sheet, row, column), "#VALUE!", "{formula}");
+    }
+}
+
 /// Excel 16's results. Only `J1` is a loop, as OFFSET returns `J1` itself.
 #[test]
 fn offset_does_not_read_the_cell_it_starts_from() {
