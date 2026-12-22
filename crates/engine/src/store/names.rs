@@ -41,10 +41,10 @@ use uses::{
 use super::{workbook_name_key, CellStore};
 use crate::calc::{
     bind_defined_names, for_each_table_ref, invalidate_sheet_refs, is_external_sheet, move_refs,
-    moved_span, parse, parse_name, relative_reach, rename_sheet_refs, resolve_structured_refs,
-    sheet_name_key, sheet_name_needs_quotes, shift_cols, shift_range, shift_rows,
-    translate_name_refs, write_sheet_name, ArrayLiteral, Ast, NameId, NamedRangeRef, NodeVisit,
-    RefFlags, WrittenNames, SHEET_COLS, SHEET_ROWS,
+    moved_span, parse, parse_name, relative_reach, rename_sheet_refs, rename_table_refs,
+    resolve_structured_refs, sheet_name_key, sheet_name_needs_quotes, shift_cols, shift_range,
+    shift_rows, translate_name_refs, write_sheet_name, ArrayLiteral, Ast, NameId, NamedRangeRef,
+    NodeVisit, RefFlags, WrittenNames, WrittenTableRef, SHEET_COLS, SHEET_ROWS,
 };
 use crate::cell_move::{move_cell_refs, CellMove};
 use crate::eval::place::{current_formula_origin, read_shifted, shifted_cell, shifted_range};
@@ -53,7 +53,7 @@ use crate::formula_slots::{FormulaId, FormulaStore};
 use crate::graph::SheetFormulas;
 use crate::memory::MemoryOwnerStats;
 use crate::sheet_handle::SheetHandle;
-use crate::tables::TableSlots;
+use crate::tables::{same_name, Table, TableSlots};
 use crate::types::{AbsCellKey, CellRange, FormulaEntry, FormulaError, Value};
 
 #[cfg(test)]
@@ -329,15 +329,14 @@ pub(super) struct SheetFacts(Vec<(SheetHandle, NameFacts)>);
 
 impl Definition {
     /// A name defined by `source`, parsed and sheet-resolved into `ast`, before
-    /// the bind pass fills its expression, shape and facts.
+    /// the bind pass fills its expression and what is worked out from it.
     fn parsed(name: String, source: String, ast: Ast) -> Self {
-        let positional = is_positional(&ast);
         Self {
             name,
             source,
             ast,
             expression: Ast::Missing,
-            positional,
+            positional: false,
             nodes: Cell::new(None),
             follows_names: true,
             plain: false,
@@ -1003,7 +1002,7 @@ impl NameTable {
         found
     }
 
-    fn id(&self, key: &str) -> Option<NameId> {
+    pub(super) fn id(&self, key: &str) -> Option<NameId> {
         self.parts.as_deref()?.ids.get(key).copied()
     }
 
@@ -1272,6 +1271,7 @@ fn add_definition_memory(definition: &DefinedName, metadata: &mut MemoryOwnerSta
 /// from it.
 fn set_bound_expression(formula: &mut Definition, expression: Ast) {
     formula.expression = expression;
+    formula.positional = is_positional(&formula.expression);
     let mut reads_tables = false;
     for_each_table_ref(&formula.expression, &mut |_| reads_tables = true);
     formula.follows_names = follows_names(&formula.expression);
@@ -1325,9 +1325,9 @@ impl Definition {
             sheet,
             row,
             column,
-            &|reference, at, at_row, at_col| {
+            &|written, at, at_row, at_col| {
                 tables.bind(
-                    reference.written(),
+                    written,
                     AbsCellKey {
                         sheet: at,
                         row: at_row,
@@ -1408,14 +1408,28 @@ impl CellStore {
 
 impl CellStore {
     /// Bind the defined names of a formula on `formula_sheet`: each name
-    /// becomes its table id, and a call of a name that holds a formula
-    /// becomes a call of that formula's value. LET and LAMBDA names stay.
-    /// Each use's shape is left clear for [`shapes::mark`].
-    pub(super) fn bind_formula_names(&self, ast: Ast, formula_sheet: SheetHandle) -> Ast {
+    /// becomes its table id, the name of a workbook table becomes a reference
+    /// to that table, and a call of a name that holds a formula becomes a
+    /// call of that formula's value. LET and LAMBDA names stay. Each use's
+    /// shape is left clear for [`shapes::mark`].
+    /// `reads_tables` is set when a name stands for a table.
+    pub(super) fn bind_formula_names(
+        &self,
+        ast: Ast,
+        formula_sheet: SheetHandle,
+        reads_tables: &mut bool,
+    ) -> Ast {
         let table = &self.bindings.names;
         bind_defined_names(ast, &mut |name, call| {
             if let Some(id) = (!call).then(|| self.sheet_qualified_name(name)).flatten() {
                 return Some(Ast::DefinedName(id, false));
+            }
+            if let Some(whole) = (!call)
+                .then(|| self.whole_table(name, formula_sheet))
+                .flatten()
+            {
+                *reads_tables = true;
+                return Some(whole);
             }
             let key = workbook_name_key(name);
             if call {
@@ -1428,6 +1442,27 @@ impl CellStore {
                 .intern(key, name)
                 .map(|id| Ast::DefinedName(id, false))
         })
+    }
+
+    /// The data of the workbook table `name`, which its name alone reads, for
+    /// a formula on `formula_sheet`. The definition of a name, on no sheet,
+    /// keeps its table references unbound until a cell reads it.
+    fn whole_table(&self, name: &str, formula_sheet: SheetHandle) -> Option<Ast> {
+        self.bindings.tables.named(name)?;
+        let written = WrittenTableRef::whole(Cow::Borrowed(name));
+        if formula_sheet.is_none() {
+            return Some(Ast::UnresolvedStructured(Box::new(written.into_owned())));
+        }
+        // The rows of a whole table don't depend on the formula's own row.
+        let anywhere = AbsCellKey {
+            sheet: formula_sheet,
+            row: 0,
+            column: 0,
+        };
+        self.bindings
+            .tables
+            .bind(&written, anywhere)
+            .map(Ast::Structured)
     }
 
     /// The id of `text` when it is a name qualified by a live sheet of this
@@ -1464,7 +1499,7 @@ impl CellStore {
                 continue;
             };
             let mut uses_table = false;
-            for_each_table_ref(&formula.ast, &mut |_| uses_table = true);
+            for_each_table_ref(&formula.expression, &mut |_| uses_table = true);
             if uses_table {
                 changed.push(workbook_name_key(spelling));
             }
@@ -1488,8 +1523,9 @@ impl CellStore {
     /// and flags again from their trees, which hold only the names' ids; the
     /// dependency index patches their reads and they recalculate. A formula
     /// whose tree a change does alter is parsed again from its text: one
-    /// that calls a changed name or holds one unbound, and one that reads a
-    /// changed name and has a LET, whose tree is resolved in place.
+    /// that calls a changed name or holds one unbound, one that reads a name
+    /// a new table took, and one that reads a changed name and has a LET,
+    /// whose tree is resolved in place.
     pub(super) fn rebind_name_users(&mut self, mut changed: Vec<String>) {
         if changed.is_empty() {
             return;
@@ -1501,6 +1537,11 @@ impl CellStore {
         // A sheet-qualified use reads its name, so it changes with it.
         let qualified = table.qualified_uses_of(&ids);
         ids.extend(qualified);
+        let names_table = |id: &NameId| {
+            let entry = self.bindings.names.entry(*id);
+            entry.is_some_and(|entry| self.bindings.tables.named(&entry.spelling).is_some())
+        };
+        let tables: Vec<NameId> = ids.iter().copied().filter(names_table).collect();
         let mut users = Vec::new();
         for (sheet, data) in SheetHandle::enumerate(self.sheets.iter()) {
             if !self.is_live(sheet) {
@@ -1513,7 +1554,7 @@ impl CellStore {
             });
             for (formula, ast) in asts {
                 let callable = |id: NameId| self.bindings.names.holds_formula(id, sheet);
-                let parse_again = match name_use(ast, &ids, &changed, &callable) {
+                let parse_again = match name_use(ast, (&ids, &tables), &changed, &callable) {
                     NameUse::None => continue,
                     NameUse::Read => false,
                     NameUse::Bound => true,
@@ -1576,7 +1617,8 @@ impl CellStore {
         }
         let mut bound = Vec::with_capacity(written.len());
         for (at, sheet, ast) in written {
-            let mut expression = self.bind_formula_names(ast, sheet);
+            // The bound tree is walked for its tables below.
+            let mut expression = self.bind_formula_names(ast, sheet, &mut false);
             // A named LAMBDA reads its parameters from the call frame, like
             // one written in a formula.
             crate::eval::analysis::lambda::resolve_parameters(&mut expression);
@@ -1702,6 +1744,55 @@ impl CellStore {
             if invalidated {
                 changed.push(workbook_name_key(&entry.spelling));
             }
+        }
+    }
+
+    /// Follow the rename of a table or of its columns in every named formula:
+    /// the table in `slot` was `previous`.
+    pub(super) fn rename_table_in_named_formulas(&mut self, slot: u16, previous: &Table) {
+        let Bindings { names, tables, .. } = &mut self.bindings;
+        let Some(table) = tables.get(slot) else {
+            return;
+        };
+        let renamed_columns: Vec<(&str, &str)> = previous
+            .columns
+            .iter()
+            .filter_map(|old| {
+                let column = table.columns.iter().find(|column| column.id == old.id)?;
+                (column.name != old.name).then_some((old.name.as_str(), column.name.as_str()))
+            })
+            .collect();
+        let is_renamed = previous.name != table.name;
+        if !is_renamed && renamed_columns.is_empty() {
+            return;
+        }
+
+        let new_column = |written: &str| {
+            renamed_columns
+                .iter()
+                .find(|(old, _)| same_name(old, written))
+                .map(|&(_, name)| name)
+        };
+        for formula in names
+            .entries_mut()
+            .iter_mut()
+            .flat_map(NameEntry::formulas_mut)
+        {
+            formula.rewrite(&self.sheet_names, |ast| {
+                let mut names_table = false;
+                if is_renamed {
+                    let written = std::mem::replace(ast, Ast::Missing);
+                    *ast = bind_defined_names(written, &mut |name, call| {
+                        if call || !same_name(name, &previous.name) {
+                            return None;
+                        }
+                        names_table = true;
+                        let whole = WrittenTableRef::whole(Cow::Borrowed(&table.name));
+                        Some(Ast::UnresolvedStructured(Box::new(whole.into_owned())))
+                    });
+                }
+                names_table | rename_table_refs(ast, (&previous.name, &table.name), &new_column)
+            });
         }
     }
 

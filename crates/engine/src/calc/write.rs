@@ -24,40 +24,6 @@ pub(crate) fn sheet_name_needs_quotes(name: &str) -> bool {
     parse_a1(name).is_some()
 }
 
-fn write_structured_ref(
-    table_name: Option<&str>,
-    column_name: &str,
-    section: TableSection,
-    out: &mut String,
-) {
-    if let Some(name) = table_name {
-        out.push_str(name);
-    }
-    match section {
-        TableSection::Body => {
-            out.push('[');
-            out.push_str(column_name);
-            out.push(']');
-        }
-        TableSection::CurrentRow => {
-            out.push_str("[@");
-            out.push_str(column_name);
-            out.push(']');
-        }
-        TableSection::Headers | TableSection::Totals => {
-            out.push_str("[[");
-            out.push_str(if section == TableSection::Headers {
-                "#Headers"
-            } else {
-                "#Totals"
-            });
-            out.push_str("],[");
-            out.push_str(column_name);
-            out.push_str("]]");
-        }
-    }
-}
-
 /// The written name of a 3-D endpoint: its own text while detached, else the
 /// workbook's current name for its sheet.
 fn span_endpoint_name<'a>(endpoint: &'a SheetSpanEndpoint, names: &'a [String]) -> Option<&'a str> {
@@ -108,13 +74,8 @@ pub(crate) fn write_ast_with_names(ast: &Ast, out: &mut String, names: &WrittenN
                 table.write_spelling(*id, names.sheets, out);
             }
         }
-        Ast::UnresolvedStructured(reference) => write_structured_ref(
-            reference.table_name.as_deref(),
-            &reference.column_name,
-            reference.section,
-            out,
-        ),
-        Ast::Structured(reference) => write_bound_structured_ref(reference, names, out),
+        Ast::UnresolvedStructured(reference) => write_unbound_table_ref(reference, out),
+        Ast::Structured(reference) => write_bound_table_ref(reference, names, out),
         Ast::Cell(row, column, flags) => write_a1(*row, *column, *flags, out),
         Ast::SheetCell(reference) => write_detached_cell(reference, out),
         Ast::AbsCell(sheet, row, column, flags) => {
@@ -184,26 +145,43 @@ fn write_unary(open: &str, operand: &Ast, close: &str, out: &mut String, names: 
     out.push_str(close);
 }
 
-/// Writes a bound table reference with the current names of its table and
-/// column, or `#REF!` when either is gone or `names` has no tables.
+/// Writes a table reference that no table binds.
 #[inline]
-fn write_bound_structured_ref(
-    reference: &StructuredRef,
-    names: &WrittenNames<'_>,
-    out: &mut String,
-) {
+fn write_unbound_table_ref(reference: &WrittenTableRef<'_>, out: &mut String) {
+    let columns = match &reference.brackets.columns {
+        TableColumns::Whole => TableColumns::Whole,
+        TableColumns::One(name) => TableColumns::One(name.as_ref()),
+        TableColumns::Span(first, last) => TableColumns::Span(first.as_ref(), last.as_ref()),
+    };
+    write_table_ref(
+        reference.table.as_deref(),
+        reference.brackets.rows,
+        columns,
+        TableSpelling::Typed,
+        out,
+    );
+}
+
+/// Writes a bound table reference with the current names of its table and
+/// columns, or `#REF!` when one is gone or `names` has no tables.
+#[inline]
+fn write_bound_table_ref(reference: &StructuredRef, names: &WrittenNames<'_>, out: &mut String) {
     let bound = names.tables.and_then(|tables| {
         let table = tables.get(reference.table)?;
-        Some((table.name.as_str(), table.column_at(reference.column)?))
+        let columns = reference
+            .columns()
+            .try_map(|column| Some(table.column_at(u32::from(column))?.name.as_str()))?;
+        Some((table.name.as_str(), columns))
     });
-    let Some((table_name, column)) = bound else {
+    let Some((table_name, columns)) = bound else {
         out.push_str("#REF!");
         return;
     };
-    write_structured_ref(
-        reference.qualified.then_some(table_name),
-        &column.name,
+    write_table_ref(
+        reference.form.qualified().then_some(table_name),
         reference.section,
+        columns,
+        TableSpelling::Typed,
         out,
     );
 }

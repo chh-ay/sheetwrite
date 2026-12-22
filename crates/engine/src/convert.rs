@@ -65,6 +65,16 @@ pub(crate) fn u16_from_usize(value: usize) -> u16 {
     u16::try_from(value).unwrap_or(u16::MAX)
 }
 
+/// Narrows a sheet column, which is below 16,384.
+#[inline(always)]
+pub(crate) fn u16_from_u32(value: u32) -> u16 {
+    debug_assert!(
+        u16::try_from(value).is_ok(),
+        "u16_from_u32: {value} does not fit in u16"
+    );
+    u16::try_from(value).unwrap_or(u16::MAX)
+}
+
 /// Widens a count or index to `f64`, as formulas return it. Lossless on
 /// wasm32; on native targets a value above 2^53 rounds to the nearest `f64`,
 /// which no sheet reaches.

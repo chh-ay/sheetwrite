@@ -1582,13 +1582,7 @@ export class StoreDataEngine {
       }
 
       ids.add(workbookTableNameKey(id));
-      const normalized_header = (column.header || fallback).normalize("NFC");
-      const raw_name =
-        /[[\],]/u.test(normalized_header) ||
-        normalized_header.startsWith("@") ||
-        normalized_header.startsWith("#")
-          ? fallback
-          : normalized_header;
+      const raw_name = (column.header || fallback).normalize("NFC");
       let name = raw_name.slice(0, DEFAULT_WORKBOOK_TABLE_RESOURCE_LIMITS.maxNameLength);
       for (let suffix = 2; names.has(workbookTableNameKey(name)); suffix++) {
         const marker = `_${suffix}`;
@@ -1649,8 +1643,8 @@ export class StoreDataEngine {
 
   /**
    * Read back the formula of every defined name that holds one. The engine
-   * rewrites them when a sheet is renamed or removed and when rows or
-   * columns are added or removed.
+   * rewrites them when a sheet is renamed or removed, when a table or its
+   * columns are renamed, and when rows or columns are added or removed.
    */
   private refresh_named_formulas(): void {
     const named_ranges = this.workbook.namedRanges;
@@ -4748,6 +4742,7 @@ export class StoreDataEngine {
         next_tables[index] = next;
         sheet.tables = next_tables;
         if (tableHidesRows(current) || tableHidesRows(next)) this.view.metadataChanged(sheet.id);
+        this.refresh_named_formulas();
 
         const renames: [string, string, string][] = [[current.name, "", next.name]];
         for (const column of next.columns) {

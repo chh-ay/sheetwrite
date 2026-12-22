@@ -2,11 +2,12 @@
 //! `_xlpm.` and `_xleta.` prefixes, `_xlfn.ANCHORARRAY(A1)` for the spill
 //! `A1#` and `_xlfn.SINGLE(A1:A9)` for the implicit intersection `@A1:A9`;
 //! where Excel reads a formula without dynamic-array metadata with implicit
-//! intersection; and the check of which formulas an XLSX file marks as
+//! intersection; table references, which a file spells apart ([`table_references`]);
+//! and the check of which formulas an XLSX file marks as
 //! dynamic arrays. The conversion works on the lexer's tokens, so it lives
 //! beside the lexer, not in the workbook transport.
 
-use crate::calc::{lookup_func, parse, parse_a1, Ast, Func, TableSection, Tok};
+use crate::calc::{lookup_func, parse, parse_a1, Ast, Func, TableColumns, Tok};
 use crate::eval::{ast_produces_array, value_args, Shapes};
 use crate::formula_tokens::{lex_tolerant, Spanned};
 use crate::sheet_handle::SheetHandle;
@@ -17,9 +18,13 @@ use wasm_bindgen::prelude::wasm_bindgen;
 const TOO_MANY_SOURCES: &str = "XLSX formula batch has too many sources";
 
 mod prefixes;
+mod table_references;
 mod trim_refs;
 
 use prefixes::{future_prefix, is_eta_lambda, strip_prefix};
+use table_references::{
+    bare_table_at, row_of_column, table_ref_from_xlsx, table_ref_to_xlsx, FormulaTables,
+};
 use trim_refs::{trim_ref_from_xlsx, trim_ref_to_xlsx, Respelled};
 
 fn identifier<'a>(token: &'a Spanned<'_>) -> Option<&'a str> {
@@ -452,7 +457,10 @@ fn stands_for_many(ast: &Ast, shapes: Shapes<'_>) -> bool {
         Ast::SheetRange(range) => {
             range.row_start != range.row_end || range.col_start != range.col_end
         }
-        Ast::UnresolvedStructured(reference) => reference.section == TableSection::Body,
+        Ast::UnresolvedStructured(reference) => {
+            reference.brackets.rows.spans_rows()
+                || !matches!(reference.brackets.columns, TableColumns::One(_))
+        }
         Ast::Array(array) => array.values.len() > 1,
         _ => ast_produces_array(ast, shapes),
     }
@@ -760,38 +768,75 @@ fn changed_singles_from_xlsx(source: &str) -> Option<String> {
     replaced(source, &edits)
 }
 
-/// Read XLSX spelling: remove the `_xlfn.`, `_xlws.` and `_xlpm.` prefixes
-/// of names, and write `_xlfn.ANCHORARRAY(A1)` as `A1#` and
-/// `_xlfn.SINGLE(A1:A9)` as `@A1:A9`. Quoted text, sheet names and
-/// structured references are not function or parameter names and must
-/// remain unchanged. `None` when nothing changes.
-fn changed_formula_from_xlsx(source: &str) -> Option<String> {
-    let singles = changed_singles_from_xlsx(source);
-    let text = singles.as_deref().unwrap_or(source);
-    changed_names_from_xlsx(text).or(singles)
+/// Read XLSX spelling as Excel shows it: without the `_xlfn.`, `_xlws.` and
+/// `_xlpm.` prefixes, `_xlfn.ANCHORARRAY(A1)` as `A1#` and
+/// `_xlfn.SINGLE(A1:A9)` as `@A1:A9`. `None` when nothing changes.
+fn changed_formula_from_xlsx(source: &str, tables: &FormulaTables<'_>) -> Option<String> {
+    let spelled = spelled_from_xlsx(source, tables);
+    let text = spelled.as_deref().unwrap_or(source);
+    let edits = bare_tables(&lex_tolerant(text));
+    replaced(text, &edits).or(spelled)
 }
 
-/// Read a legacy XLSX formula, one without dynamic-array metadata, as
-/// dynamic-array Excel shows it: in editor spelling, with `@` where legacy
-/// evaluation intersects (`=A1:A10` reads as `=@A1:A10`), so it gives the
-/// one value Excel gives instead of spilling. `None` when nothing changes.
-fn changed_formula_from_legacy_xlsx(source: &str, shapes: Shapes<'_>) -> Option<String> {
-    let spelled = changed_formula_from_xlsx(source);
+/// [`changed_formula_from_xlsx`], with `Sales[]` left for a whole table.
+fn spelled_from_xlsx(source: &str, tables: &FormulaTables<'_>) -> Option<String> {
+    let singles = changed_singles_from_xlsx(source);
+    let text = singles.as_deref().unwrap_or(source);
+    changed_names_from_xlsx(text, tables).or(singles)
+}
+
+fn bare_tables(tokens: &[Spanned<'_>]) -> Vec<Edit<'static>> {
+    (0..tokens.len())
+        .filter_map(|index| bare_table_at(tokens, index))
+        .map(|(start, end)| (start, end, ""))
+        .collect()
+}
+
+/// Read an old-style formula, one without dynamic-array metadata, with `@`
+/// where Excel's legacy evaluation intersects: `=A1:A10` reads as
+/// `=@A1:A10`. `None` when nothing changes.
+fn changed_formula_from_legacy_xlsx(
+    source: &str,
+    tables: &FormulaTables<'_>,
+    shapes: Shapes<'_>,
+) -> Option<String> {
+    let spelled = spelled_from_xlsx(source, tables);
     let text = spelled.as_deref().unwrap_or(source);
     let tokens = lex_tolerant(text);
     let view = TokenView::new(&tokens);
-    LegacyReading::of(&view, text, shapes)
-        .and_then(|reading| replaced(text, &reading.insertions(0, text.len())))
-        .or(spelled)
+    let mut edits = bare_tables(&tokens);
+    let mut rows = Vec::new();
+    if let Some(reading) = LegacyReading::of(&view, text, shapes) {
+        rows = reading
+            .implicit
+            .iter()
+            .filter_map(|operand| row_of_column(text, &tokens, (operand.start, operand.end)))
+            .collect();
+        for edit in reading.insertions(0, text.len()) {
+            if rows.iter().all(|row: &Respelled| row.start != edit.0) {
+                add_edit(&mut edits, edit);
+            }
+        }
+    }
+    for row in &rows {
+        add_edit(&mut edits, (row.start, row.end, &row.text));
+    }
+    replaced(text, &edits).or(spelled)
 }
 
-/// The prefixes and spill references of [`changed_formula_from_xlsx`].
-fn changed_names_from_xlsx(source: &str) -> Option<String> {
+fn changed_names_from_xlsx(source: &str, tables: &FormulaTables<'_>) -> Option<String> {
     let tokens = lex_tolerant(source);
     let mut result = None;
     let mut previous = 0;
     for (index, token) in tokens.iter().enumerate() {
         if token.start < previous {
+            continue;
+        }
+        if let Some(Respelled { start, end, text }) =
+            table_ref_from_xlsx(source, &tokens, index, tables)
+        {
+            changed_output(&mut result, source, previous, start).push_str(&text);
+            previous = end;
             continue;
         }
         let Some(name) = identifier(token) else {
@@ -928,6 +973,14 @@ fn bindings<'a>(tokens: &'a [Spanned<'_>]) -> Vec<Binding<'a>> {
     bindings
 }
 
+/// Whether token `index` is the LET or LAMBDA name `name`.
+fn is_local(bindings: &[Binding<'_>], index: usize, name: &str) -> bool {
+    bindings.iter().any(|binding| {
+        binding.name.eq_ignore_ascii_case(name)
+            && (binding.declaration == index || (binding.start..binding.end).contains(&index))
+    })
+}
+
 /// Write each `@` of a formula as Excel stores it. A formula that is no
 /// dynamic array is read with legacy evaluation, so an `@` that legacy
 /// evaluation applies anyway is left out, and Excel and a legacy import show
@@ -935,18 +988,6 @@ fn bindings<'a>(tokens: &'a [Spanned<'_>]) -> Vec<Binding<'a>> {
 /// formula
 /// ([implicit intersection
 /// operator](https://support.microsoft.com/en-us/office/implicit-intersection-operator-ce3be07b-0101-4450-a24e-c1c999be2b34)).
-fn changed_singles_to_xlsx(source: &str, shapes: Shapes<'_>) -> Option<String> {
-    if !source.contains('@') {
-        return None;
-    }
-    let tokens = lex_tolerant(source);
-    let view = TokenView::new(&tokens);
-    let reading = LegacyReading::of(&view, source, shapes);
-    changed_singles_in(source, &view, reading.as_ref())
-}
-
-/// [`changed_singles_to_xlsx`] for a formula already lexed into `view` and
-/// read into `reading`.
 fn changed_singles_in(
     source: &str,
     view: &TokenView<'_, '_>,
@@ -980,24 +1021,21 @@ fn changed_singles_in(
     replaced(source, &edits)
 }
 
-/// Write future-function, local-binding, spill and implicit intersection
-/// spellings for OOXML formulas, and Excel's names for AVG and POW. This is
-/// lexical: unknown future functions and incomplete formulas still
-/// round-trip without a parse/serialize pass changing their source text.
-fn changed_formula_to_xlsx(source: &str, shapes: Shapes<'_>) -> Option<String> {
-    let singles = changed_singles_to_xlsx(source, shapes);
-    let text = singles.as_deref().unwrap_or(source);
-    changed_names_to_xlsx(text).or(singles)
+/// Write a formula as Excel stores it. This is lexical: unknown functions and
+/// incomplete formulas keep their text, which a parse would refuse.
+fn changed_formula_to_xlsx(
+    source: &str,
+    tables: &FormulaTables<'_>,
+    shapes: Shapes<'_>,
+) -> Option<String> {
+    export_formula(source, tables, shapes).0
 }
 
-/// The prefixes, spill references and function names of
-/// [`changed_formula_to_xlsx`].
-fn changed_names_to_xlsx(source: &str) -> Option<String> {
-    changed_names_in(source, &lex_tolerant(source))
-}
-
-/// [`changed_names_to_xlsx`] for a formula already lexed into `tokens`.
-fn changed_names_in(source: &str, tokens: &[Spanned<'_>]) -> Option<String> {
+fn changed_names_in(
+    source: &str,
+    tokens: &[Spanned<'_>],
+    tables: &FormulaTables<'_>,
+) -> Option<String> {
     let bindings = bindings(tokens);
     let mut result = None;
     let mut previous = 0;
@@ -1005,7 +1043,9 @@ fn changed_names_in(source: &str, tokens: &[Spanned<'_>]) -> Option<String> {
         if token.start < previous {
             continue;
         }
-        if let Some(Respelled { start, end, text }) = trim_ref_to_xlsx(source, tokens, index + 1) {
+        let reference = trim_ref_to_xlsx(source, tokens, index + 1)
+            .or_else(|| table_ref_to_xlsx(source, tokens, index, tables));
+        if let Some(Respelled { start, end, text }) = reference {
             changed_output(&mut result, source, previous, start).push_str(&text);
             previous = end;
             continue;
@@ -1030,10 +1070,7 @@ fn changed_names_in(source: &str, tokens: &[Spanned<'_>]) -> Option<String> {
             continue;
         }
         let bare = strip_prefix(name);
-        let bound = bindings.iter().any(|binding| {
-            binding.name.eq_ignore_ascii_case(bare)
-                && (binding.declaration == index || (index >= binding.start && index < binding.end))
-        });
+        let bound = is_local(&bindings, index, bare);
         let calls = !bound
             && matches!(
                 tokens.get(index + 1).map(|token| &token.tok),
@@ -1120,6 +1157,7 @@ fn changed_formula_batch(
     joined: &str,
     ends: &[u32],
     conversion: Conversion,
+    tables: &FormulaTables<'_>,
     changed_indices: &mut [u32],
 ) -> Result<Vec<String>, &'static str> {
     if changed_indices.len() < ends.len() {
@@ -1134,9 +1172,9 @@ fn changed_formula_batch(
     for (index, &end) in ends.iter().enumerate() {
         let source = batch_source(joined, &mut previous, end, ascii)?;
         let changed = match conversion {
-            Conversion::Export => changed_formula_to_xlsx(source, shapes),
-            Conversion::Import => changed_formula_from_xlsx(source),
-            Conversion::ImportLegacy => changed_formula_from_legacy_xlsx(source, shapes),
+            Conversion::Export => changed_formula_to_xlsx(source, tables, shapes),
+            Conversion::Import => changed_formula_from_xlsx(source, tables),
+            Conversion::ImportLegacy => changed_formula_from_legacy_xlsx(source, tables, shapes),
         };
         if let Some(converted) = changed {
             let Some(slot) = changed_indices.get_mut(formulas.len()) else {
@@ -1163,7 +1201,8 @@ fn changed_formula_batch(
 )]
 #[expect(
     clippy::fn_params_excessive_bools,
-    reason = "wasm-bindgen export: the host passes `exporting` and `legacy` as JavaScript booleans"
+    clippy::needless_pass_by_value,
+    reason = "wasm-bindgen export: the host passes `exporting` and `legacy` as JavaScript booleans and the names as a list"
 )]
 pub fn convert_xlsx_formulas(
     #[wasm_bindgen(
@@ -1181,6 +1220,14 @@ pub fn convert_xlsx_formulas(
     )]
     legacy: bool,
     #[wasm_bindgen(
+        param_description = "The names of the workbook's tables. A file writes a whole table, `Sales`, as `Sales[]`, and only this tells it from other names."
+    )]
+    table_names: Vec<String>,
+    #[wasm_bindgen(
+        param_description = "The name of the table that holds the cells of all these formulas, or empty for none. A file writes `[@Price]` in table `Sales` as `Sales[[#This Row],[Price]]`."
+    )]
+    table: &str,
+    #[wasm_bindgen(
         param_description = "Receives each changed formula's input index, from the start; needs a slot per formula."
     )]
     changed_indices: &mut [u32],
@@ -1192,7 +1239,8 @@ pub fn convert_xlsx_formulas(
     } else {
         Conversion::Import
     };
-    changed_formula_batch(joined, ends, conversion, changed_indices)
+    let tables = FormulaTables::new(&table_names, table);
+    changed_formula_batch(joined, ends, conversion, &tables, changed_indices)
         .map_err(wasm_bindgen::JsError::new)
 }
 
@@ -1216,18 +1264,42 @@ fn dynamic_by_reading(reading: Option<&LegacyReading>, source: &str, shapes: Sha
     )
 }
 
-/// [`changed_formula_to_xlsx`] and [`is_dynamic_array`] of one formula, from
-/// one lexing and one legacy reading: the XLSX spelling when it changes, and
-/// whether Excel must read the formula as a dynamic array.
-fn export_formula(source: &str, shapes: Shapes<'_>) -> (Option<String>, bool) {
+/// [`changed_formula_to_xlsx`] and [`is_dynamic_array`] of one formula: the
+/// XLSX spelling when it changes, and whether Excel must read the formula as
+/// a dynamic array.
+fn export_formula(
+    source: &str,
+    tables: &FormulaTables<'_>,
+    shapes: Shapes<'_>,
+) -> (Option<String>, bool) {
     let tokens = lex_tolerant(source);
-    let view = TokenView::new(&tokens);
+    tables.bracketed(source, &tokens).map_or_else(
+        || export_tokens(source, &tokens, tables, shapes),
+        |bracketed| {
+            let (changed, dynamic) =
+                export_tokens(&bracketed, &lex_tolerant(&bracketed), tables, shapes);
+            (changed.or(Some(bracketed)), dynamic)
+        },
+    )
+}
+
+/// [`export_formula`] of a text already lexed into `tokens`, from one legacy
+/// reading.
+fn export_tokens(
+    source: &str,
+    tokens: &[Spanned<'_>],
+    tables: &FormulaTables<'_>,
+    shapes: Shapes<'_>,
+) -> (Option<String>, bool) {
+    let view = TokenView::new(tokens);
     let reading = LegacyReading::of(&view, source, shapes);
     let dynamic = dynamic_by_reading(reading.as_ref(), source, shapes);
     let changed = match changed_singles_in(source, &view, reading.as_ref()) {
         // The `@` spellings changed the text, so its names are found in the new text.
-        Some(singles) => changed_names_to_xlsx(&singles).or(Some(singles)),
-        None => changed_names_in(source, &tokens),
+        Some(singles) => {
+            changed_names_in(&singles, &lex_tolerant(&singles), tables).or(Some(singles))
+        }
+        None => changed_names_in(source, tokens, tables),
     };
     (changed, dynamic)
 }
@@ -1239,6 +1311,7 @@ fn export_formula(source: &str, shapes: Shapes<'_>) -> (Option<String>, bool) {
 fn export_formula_batch(
     joined: &str,
     ends: &[u32],
+    tables: &FormulaTables<'_>,
     changed_indices: &mut [u32],
     dynamic_arrays: &mut [u8],
 ) -> Result<Vec<String>, &'static str> {
@@ -1253,7 +1326,7 @@ fn export_formula_batch(
     let mut formulas = Vec::new();
     for ((index, &end), dynamic_slot) in ends.iter().enumerate().zip(dynamic_arrays.iter_mut()) {
         let source = batch_source(joined, &mut previous, end, ascii)?;
-        let (changed, dynamic) = export_formula(source, shapes);
+        let (changed, dynamic) = export_formula(source, tables, shapes);
         *dynamic_slot = u8::from(dynamic);
         if let Some(converted) = changed {
             let Some(slot) = changed_indices.get_mut(formulas.len()) else {
@@ -1319,6 +1392,10 @@ pub fn xlsx_array_formulas(
     js_name = exportXlsxFormulas,
     return_description = "The XLSX spelling of each changed formula, in input order; throws when an end splits a surrogate pair or falls outside `joined`."
 )]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "wasm-bindgen hands over lists of strings by value"
+)]
 pub fn export_xlsx_formulas(
     #[wasm_bindgen(
         param_description = "Every formula's text in editor spelling, one after another, without separators."
@@ -1326,6 +1403,14 @@ pub fn export_xlsx_formulas(
     joined: &str,
     #[wasm_bindgen(param_description = "Where each formula ends in `joined`, as a UTF-16 offset.")]
     ends: &[u32],
+    #[wasm_bindgen(
+        param_description = "The names of the workbook's tables. A file writes a whole table, `Sales`, as `Sales[]`, and only this tells it from other names."
+    )]
+    table_names: Vec<String>,
+    #[wasm_bindgen(
+        param_description = "The name of the table that holds the cells of all these formulas, or empty for none."
+    )]
+    table: &str,
     #[wasm_bindgen(
         param_description = "Receives each changed formula's input index, from the start; needs a slot per formula."
     )]
@@ -1335,7 +1420,8 @@ pub fn export_xlsx_formulas(
     )]
     dynamic_arrays: &mut [u8],
 ) -> Result<Vec<String>, wasm_bindgen::JsError> {
-    export_formula_batch(joined, ends, changed_indices, dynamic_arrays)
+    let tables = FormulaTables::new(&table_names, table);
+    export_formula_batch(joined, ends, &tables, changed_indices, dynamic_arrays)
         .map_err(wasm_bindgen::JsError::new)
 }
 
@@ -1344,8 +1430,9 @@ mod tests {
     use super::{
         array_formula_batch, changed_formula_batch, changed_formula_from_legacy_xlsx,
         changed_formula_from_xlsx, changed_formula_to_xlsx, export_formula_batch, is_dynamic_array,
-        Conversion,
+        Conversion, FormulaTables,
     };
+    use crate::calc::{read_brackets, TableSpelling};
     use crate::eval::Shapes;
     use crate::sheet_handle::SheetHandle;
     use crate::store::names::{Bindings, NameScope};
@@ -1360,12 +1447,15 @@ mod tests {
     }
 
     fn formula_from_xlsx(source: &str) -> String {
-        changed_formula_from_xlsx(source).unwrap_or_else(|| source.to_owned())
+        changed_formula_from_xlsx(source, &FormulaTables::default())
+            .unwrap_or_else(|| source.to_owned())
     }
 
     fn formula_to_xlsx(source: &str) -> String {
-        without_workbook(|shapes| changed_formula_to_xlsx(source, shapes))
-            .unwrap_or_else(|| source.to_owned())
+        without_workbook(|shapes| {
+            changed_formula_to_xlsx(source, &FormulaTables::default(), shapes)
+        })
+        .unwrap_or_else(|| source.to_owned())
     }
 
     #[test]
@@ -1465,6 +1555,118 @@ mod tests {
         }
     }
 
+    /// Excel 16.0.20625 names the table of every reference in a file, writes
+    /// the formula's row as `#This Row` and a whole table as `Sales[]`, and
+    /// leaves `@` in a column name alone. Inside the table it shows a column
+    /// and a cell without the table's name.
+    #[test]
+    fn table_references_are_spelled_apart_in_files() {
+        let anywhere = [
+            ("=Sales[@h]*2", "=Sales[[#This Row],[h]]*2"),
+            (
+                "=SUM(Sales[@[h]:[q r]])",
+                "=SUM(Sales[[#This Row],[h]:[q r]])",
+            ),
+            ("=SUM(Sales[@])", "=SUM(Sales[#This Row])"),
+            ("=Sales[@[Qty '[kg']]]", "=Sales[[#This Row],[Qty '[kg']]]"),
+            ("=SUM(Sales[a'@b])", "=SUM(Sales[a@b])"),
+            ("=Sales[@['@x]]", "=Sales[[#This Row],[@x]]"),
+            (
+                "=SUM(Sales[[#Headers],[#Data],[h]:[q]])",
+                "=SUM(Sales[[#Headers],[#Data],[h]:[q]])",
+            ),
+            ("=SUM(Sales[It''s '#1])", "=SUM(Sales[It''s '#1])"),
+            ("=[1]Annual!C10", "=[1]Annual!C10"),
+        ];
+        let inside = [
+            (
+                "=[@h]*[@[q r]]",
+                "=Sales[[#This Row],[h]]*Sales[[#This Row],[q r]]",
+            ),
+            ("=SUM([h])", "=SUM(Sales[h])"),
+            ("=SUM(Sales[@])", "=SUM(Sales[#This Row])"),
+            ("=SUM(Sales[@[h]:[q]])", "=SUM(Sales[[#This Row],[h]:[q]])"),
+            ("=Sales[[#Totals],[h]]", "=Sales[[#Totals],[h]]"),
+            ("=Costs[@h]", "=Costs[[#This Row],[h]]"),
+        ];
+        without_workbook(|shapes| {
+            let cases = anywhere.map(|(shown, xlsx)| (shown, xlsx, ""));
+            let in_table = inside.map(|(shown, xlsx)| (shown, xlsx, "Sales"));
+            for (shown, xlsx, holder) in cases.into_iter().chain(in_table) {
+                let tables = FormulaTables::new(&[], holder);
+                let to = changed_formula_to_xlsx(shown, &tables, shapes);
+                assert_eq!(to.as_deref().unwrap_or(shown), xlsx, "{shown}");
+                let from = changed_formula_from_xlsx(xlsx, &tables);
+                assert_eq!(from.as_deref().unwrap_or(xlsx), shown, "{xlsx}");
+            }
+            // Excel takes these too, and writes them as the others.
+            for (typed, xlsx) in [
+                ("=SUM(Sales[@h:q])", "=SUM(Sales[[#This Row],[h]:[q]])"),
+                ("=SUM(Sales[[#All],h])", "=SUM(Sales[[#All],[h]])"),
+                (
+                    "=SUM(Sales[[h],[#Data],[#Data]])",
+                    "=SUM(Sales[[#Data],[h]])",
+                ),
+                (
+                    "=SUM(Sales[ [#Totals] , [#Data] , [h]:[q] ])",
+                    "=SUM(Sales[[#Data],[#Totals],[h]:[q]])",
+                ),
+            ] {
+                let to = changed_formula_to_xlsx(typed, &FormulaTables::default(), shapes);
+                assert_eq!(to.as_deref(), Some(xlsx), "{typed}");
+            }
+            for refused in [
+                "[[h],[q]]",
+                "[[#All],[#Data]]",
+                "[[#All],[h],q]",
+                "[h",
+                "[]]",
+                "[[h]:]",
+            ] {
+                assert!(
+                    read_brackets(refused, TableSpelling::Typed).is_err(),
+                    "{refused}"
+                );
+            }
+            for (xlsx, shown) in [
+                ("=SUM(Sales[])", "=SUM(Sales)"),
+                ("=Sales[]", "=@Sales"),
+                ("=Sales[[h]:[q]]", "=@Sales[[h]:[q]]"),
+                ("=Sales[[#Totals],[h]]", "=Sales[[#Totals],[h]]"),
+            ] {
+                let read =
+                    changed_formula_from_legacy_xlsx(xlsx, &FormulaTables::default(), shapes);
+                assert_eq!(read.as_deref().unwrap_or(xlsx), shown, "{xlsx}");
+            }
+        });
+    }
+
+    /// Excel 16.0.20625 saves a table's name alone as `Sales[]`; it reads the
+    /// name without brackets in a file as `#NAME?`.
+    #[test]
+    fn a_whole_table_has_brackets_in_files() {
+        let names = ["Sales".to_owned(), "Été".to_owned()];
+        let tables = FormulaTables::new(&names, "");
+        without_workbook(|shapes| {
+            for (shown, xlsx) in [
+                ("=SUM(Sales)", "=SUM(Sales[])"),
+                ("=ROWS(Sales Été)", "=ROWS(Sales[] Été[])"),
+                ("=COUNTA(@Sales)", "=COUNTA(_xlfn.SINGLE(Sales[]))"),
+                ("=SUM(Sales[h])+Costs", "=SUM(Sales[h])+Costs"),
+                ("=Sales!A1&\"Sales\"", "=Sales!A1&\"Sales\""),
+                (
+                    "=LET(Sales,1,Sales)+SUM(Sales)",
+                    "=_xlfn.LET(_xlpm.Sales,1,_xlpm.Sales)+SUM(Sales[])",
+                ),
+            ] {
+                let to = changed_formula_to_xlsx(shown, &tables, shapes);
+                assert_eq!(to.as_deref().unwrap_or(shown), xlsx, "{shown}");
+                let from = changed_formula_from_xlsx(xlsx, &tables);
+                assert_eq!(from.as_deref().unwrap_or(xlsx), shown, "{xlsx}");
+            }
+        });
+    }
+
     #[test]
     fn trimrange_is_a_future_function() {
         // Excel 365 stores TRIMRANGE as `_xlfn.TRIMRANGE`; without the prefix
@@ -1528,8 +1730,9 @@ mod tests {
                 ("=SUM(A1:A2:A3)", "=SUM(A1:A2:A3)"),
                 ("=_xlfn.SINGLE((A1:A2:A3))", "=@(A1:A2:A3)"),
             ] {
-                let read = changed_formula_from_legacy_xlsx(xlsx, shapes)
-                    .unwrap_or_else(|| xlsx.to_owned());
+                let read =
+                    changed_formula_from_legacy_xlsx(xlsx, &FormulaTables::default(), shapes)
+                        .unwrap_or_else(|| xlsx.to_owned());
                 assert_eq!(read, shown, "{xlsx}");
             }
         });
@@ -1549,7 +1752,7 @@ mod tests {
             ("=-A:A%", "=-@A:A%"),
             ("=Sheet2!A1:A3&\"x\"", "=@Sheet2!A1:A3&\"x\""),
             (
-                "=Table1[Sales]*Table1[@Sales]",
+                "=Table1[Sales]*Table1[[#This Row],[Sales]]",
                 "=@Table1[Sales]*Table1[@Sales]",
             ),
             ("=SUM(A1:A3*B1:B3)", "=SUM(@A1:A3*@B1:B3)"),
@@ -1574,8 +1777,9 @@ mod tests {
         ];
         without_workbook(|shapes| {
             for (xlsx, shown) in cases {
-                let read = changed_formula_from_legacy_xlsx(xlsx, shapes)
-                    .unwrap_or_else(|| xlsx.to_owned());
+                let read =
+                    changed_formula_from_legacy_xlsx(xlsx, &FormulaTables::default(), shapes)
+                        .unwrap_or_else(|| xlsx.to_owned());
                 assert_eq!(read, shown, "{xlsx}");
                 assert!(!is_dynamic_array(shown, shapes), "{shown}");
                 assert_eq!(formula_to_xlsx(shown), xlsx, "{shown}");
@@ -1601,7 +1805,8 @@ mod tests {
         let shown = "=TYPE(@FILTERXML(\"<r><a>1</a><a>2</a></r>\",\"//a\"))";
         without_workbook(|shapes| {
             assert_eq!(
-                changed_formula_from_legacy_xlsx(xlsx, shapes).as_deref(),
+                changed_formula_from_legacy_xlsx(xlsx, &FormulaTables::default(), shapes)
+                    .as_deref(),
                 Some(shown)
             );
             assert!(is_dynamic_array(
@@ -1632,9 +1837,14 @@ mod tests {
                 .collect();
             let joined = sources.concat();
             let mut changed_indices = vec![u32::MAX; ends.len()];
-            let changed =
-                changed_formula_batch(&joined, &ends, Conversion::Export, &mut changed_indices)
-                    .unwrap();
+            let changed = changed_formula_batch(
+                &joined,
+                &ends,
+                Conversion::Export,
+                &FormulaTables::default(),
+                &mut changed_indices,
+            )
+            .unwrap();
             assert_eq!(changed_indices[..changed.len()], indices);
             assert_eq!(changed, formulas);
         }
@@ -1643,6 +1853,7 @@ mod tests {
             "=\"😀\"=_xlfn.IFNA(1,2)",
             &[5, 21],
             Conversion::Import,
+            &FormulaTables::default(),
             &mut imported_indices,
         )
         .unwrap();
@@ -1680,15 +1891,25 @@ mod tests {
         let joined = sources.concat();
 
         let mut converted_indices = vec![u32::MAX; ends.len()];
-        let converted =
-            changed_formula_batch(&joined, &ends, Conversion::Export, &mut converted_indices)
-                .unwrap();
+        let converted = changed_formula_batch(
+            &joined,
+            &ends,
+            Conversion::Export,
+            &FormulaTables::default(),
+            &mut converted_indices,
+        )
+        .unwrap();
         let arrays = array_formula_batch(&joined, &ends).unwrap();
         let mut changed_indices = vec![u32::MAX; ends.len()];
         let mut dynamic_arrays = vec![u8::MAX; ends.len()];
-        let changed =
-            export_formula_batch(&joined, &ends, &mut changed_indices, &mut dynamic_arrays)
-                .unwrap();
+        let changed = export_formula_batch(
+            &joined,
+            &ends,
+            None,
+            &mut changed_indices,
+            &mut dynamic_arrays,
+        )
+        .unwrap();
 
         assert_eq!(changed, converted);
         assert_eq!(changed_indices, converted_indices);
@@ -1712,17 +1933,39 @@ mod tests {
             ("😀=A1", vec![6]),
         ] {
             let mut changed_indices = vec![0; ends.len()];
-            assert!(
-                changed_formula_batch(source, &ends, Conversion::Export, &mut changed_indices)
-                    .is_err()
-            );
+            assert!(changed_formula_batch(
+                source,
+                &ends,
+                Conversion::Export,
+                &FormulaTables::default(),
+                &mut changed_indices
+            )
+            .is_err());
             let mut dynamic_arrays = vec![0; ends.len()];
-            assert!(
-                export_formula_batch(source, &ends, &mut changed_indices, &mut dynamic_arrays)
-                    .is_err()
-            );
+            assert!(export_formula_batch(
+                source,
+                &ends,
+                None,
+                &mut changed_indices,
+                &mut dynamic_arrays
+            )
+            .is_err());
         }
-        assert!(changed_formula_batch("=IFNA(1,2)", &[10], Conversion::Export, &mut []).is_err());
-        assert!(export_formula_batch("=IFNA(1,2)", &[10], &mut [0], &mut []).is_err());
+        assert!(changed_formula_batch(
+            "=IFNA(1,2)",
+            &[10],
+            Conversion::Export,
+            &FormulaTables::default(),
+            &mut []
+        )
+        .is_err());
+        assert!(export_formula_batch(
+            "=IFNA(1,2)",
+            &[10],
+            &FormulaTables::default(),
+            &mut [0],
+            &mut []
+        )
+        .is_err());
     }
 }

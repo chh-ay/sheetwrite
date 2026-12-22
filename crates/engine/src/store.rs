@@ -1726,7 +1726,10 @@ impl CellStore {
             row: formula_row,
             column: formula_col,
         };
-        let ParsedFormula { mut ast, features } = parse_bound_with_features(
+        let ParsedFormula {
+            mut ast,
+            mut features,
+        } = parse_bound_with_features(
             source,
             &|name| self.sheet_handle(name),
             &|span| place_span(span, &self.tab_order()),
@@ -1734,7 +1737,7 @@ impl CellStore {
         )?;
 
         if features.names {
-            ast = self.bind_formula_names(ast, formula_sheet);
+            ast = self.bind_formula_names(ast, formula_sheet, &mut features.table_refs);
         }
 
         // A LAMBDA reads its parameters from the call frame. Numbering them

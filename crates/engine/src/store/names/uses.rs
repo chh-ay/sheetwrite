@@ -10,8 +10,8 @@ pub(super) enum NameUse {
     /// It reads a changed name through its id: its reads and flags change.
     Read,
     /// Its tree binds differently: it calls a changed name or holds one
-    /// unbound; or it reads one and has a LET, whose tree is resolved in
-    /// place.
+    /// unbound; it reads one that is a table's now; or it reads one and has a
+    /// LET, whose tree is resolved in place.
     Bound,
 }
 
@@ -29,14 +29,14 @@ pub(super) fn name_users_family(formulas: &SheetFormulas, slots: &FormulaStore) 
 }
 
 /// How `ast` uses the names `ids` (or the folded names `keys`, for names it
-/// holds unbound).
+/// holds unbound). `tables` are those of `ids` that are a table's name now.
 #[expect(
     clippy::wildcard_enum_match_arm,
     reason = "every other node is walked through its children"
 )]
 pub(super) fn name_use(
     ast: &Ast,
-    ids: &[NameId],
+    (ids, tables): (&[NameId], &[NameId]),
     keys: &[String],
     callable: &dyn Fn(NameId) -> bool,
 ) -> NameUse {
@@ -44,7 +44,10 @@ pub(super) fn name_use(
     let mut binds = false;
     let mut has_let = false;
     let mut visit = |node: &Ast| match node {
-        Ast::DefinedName(id, _) => reads |= ids.contains(id),
+        Ast::DefinedName(id, _) => {
+            reads |= ids.contains(id);
+            binds |= tables.contains(id);
+        }
         Ast::Name(name) => binds |= keys.contains(&workbook_name_key(name)),
         Ast::UnknownFunc(call) => {
             binds |= keys.contains(&workbook_name_key(&call.name))

@@ -5,20 +5,11 @@
 
 use std::cell::Cell;
 
-use crate::calc::{StructuredRef, TableSection};
-use crate::convert::u16_from_usize;
+use crate::calc::{RowSpan, StructuredRef, TableColumns, TableRefForm, TableRows, WrittenTableRef};
+use crate::convert::{u16_from_u32, u16_from_usize};
 use crate::sheet_handle::SheetHandle;
 use crate::store::workbook_name_key;
 use crate::types::AbsCellKey;
-
-/// A table reference as it is written: its table name (`None` for
-/// `[Column]`), its column name and its section.
-#[derive(Clone, Copy)]
-pub(crate) struct WrittenTableRef<'a> {
-    pub(crate) table: Option<&'a str>,
-    pub(crate) column: &'a str,
-    pub(crate) section: TableSection,
-}
 
 #[derive(Clone, Debug)]
 pub(crate) struct TableColumn {
@@ -60,17 +51,21 @@ impl Table {
     }
 
     /// The rows `section` covers; `row` is the formula's own row, which a
-    /// `[@Column]` reads. `None` when the table has no such row.
-    pub(crate) fn section_rows(&self, section: TableSection, row: u32) -> Option<(u32, u32)> {
-        match section {
-            TableSection::Headers => self.header_row.then_some((self.row_start, self.row_start)),
-            TableSection::Totals => self.totals_row.then_some((self.row_end, self.row_end)),
-            TableSection::Body => self.body_rows(),
-            TableSection::CurrentRow => {
-                let (start, end) = self.body_rows()?;
-                (start..=end).contains(&row).then_some((row, row))
-            }
-        }
+    /// `[@Column]` reads.
+    fn section_rows(&self, section: TableRows, row: u32) -> RowSpan {
+        let body = self.body_rows();
+        let rows = match section {
+            TableRows::Unwritten | TableRows::Data => body,
+            TableRows::All => Some((self.row_start, self.row_end)),
+            TableRows::Headers => self.header_row.then_some((self.row_start, self.row_start)),
+            TableRows::Totals => self.totals_row.then_some((self.row_end, self.row_end)),
+            TableRows::HeadersAndData => body.map(|(_, last)| (self.row_start, last)),
+            TableRows::DataAndTotals => body.map(|(first, _)| (first, self.row_end)),
+            TableRows::ThisRow => body
+                .filter(|&(first, last)| (first..=last).contains(&row))
+                .map(|_| (row, row)),
+        };
+        rows.map_or(RowSpan::NONE, |(first, last)| RowSpan::through(first, last))
     }
 
     /// Whether cell `at` is in the table, header and totals included.
@@ -92,26 +87,29 @@ impl Table {
             .find(|table_column| table_column.column == column)
     }
 
-    /// An unqualified reference to `column` of this table, in slot `slot`.
-    /// `row` is the formula's row for a `[@Column]`; `None` when the table
-    /// has no rows in `section` there.
+    /// The reference to `columns` of this table, in slot `slot`, that a
+    /// formula in row `row` writes as `form` with `section`.
     pub(crate) fn reference(
         &self,
         slot: u16,
-        column: &TableColumn,
-        section: TableSection,
+        columns: TableColumns<&TableColumn>,
+        (section, form): (TableRows, TableRefForm),
         row: u32,
-    ) -> Option<StructuredRef> {
-        let (row_start, row_end) = self.section_rows(section, row)?;
-        Some(StructuredRef {
+    ) -> StructuredRef {
+        let (first, last) = match columns {
+            TableColumns::Whole => (self.col_start, self.col_end),
+            TableColumns::One(only) => (only.column, only.column),
+            TableColumns::Span(first, last) => (first.column, last.column),
+        };
+        StructuredRef {
+            sheet: self.sheet,
+            rows: self.section_rows(section, row),
+            col_start: u16_from_u32(first),
+            col_end: u16_from_u32(last),
             table: slot,
             section,
-            qualified: false,
-            sheet: self.sheet,
-            row_start,
-            row_end,
-            column: column.column,
-        })
+            form,
+        }
     }
 }
 
@@ -175,13 +173,13 @@ impl TableSlots {
     /// Bind the table reference `written`, for a formula in the cell `at`.
     /// An unqualified reference names the one table that holds the cell, and
     /// a `[@Column]` reads the cell's row. `None` when no table or column
-    /// matches, or the table has no rows in the section there.
+    /// matches.
     pub(crate) fn bind(
         &self,
-        written: WrittenTableRef<'_>,
+        written: &WrittenTableRef<'_>,
         at: AbsCellKey,
     ) -> Option<StructuredRef> {
-        let (slot, table) = if let Some(name) = written.table {
+        let (slot, table) = if let Some(name) = &written.table {
             self.named(name)?
         } else {
             let mut holding = self.iter().filter(|(_, table)| table.contains(at));
@@ -191,15 +189,13 @@ impl TableSlots {
             }
             only
         };
-        let column = table.column_named(written.column)?;
-        if written.section == TableSection::CurrentRow && !table.contains(at) {
-            return None;
-        }
-        let bound = table.reference(slot, column, written.section, at.row)?;
-        Some(StructuredRef {
-            qualified: written.table.is_some(),
-            ..bound
-        })
+        let columns = written
+            .brackets
+            .columns
+            .as_ref()
+            .try_map(|name| table.column_named(name))?;
+        let spelled = (written.brackets.rows, TableRefForm::of(written));
+        Some(table.reference(slot, columns, spelled, at.row))
     }
 
     /// Store `table` in a free slot. The store's table limit keeps slots far

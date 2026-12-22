@@ -5,7 +5,8 @@ pub(crate) enum Tok<'a> {
     Num(f64),
     Str(String),
     Ident(Cow<'a, str>, bool),
-    Structured(String),
+    /// A table reference's brackets, `[` to `]`, or a linked workbook's.
+    Structured(&'a str),
     Op(char),
     LParen,
     RParen,
@@ -185,7 +186,7 @@ const EXACT_INTEGER_DIGITS: usize = 15;
 
 /// The token of a one-byte operator or separator. `@` is the implicit
 /// intersection operator of `=@A1:A10`; the `@` of `[@Col]` belongs to the
-/// table reference token, which `structured_token` reads whole.
+/// table reference token, which `brackets_end` ends.
 const fn punctuation_token(byte: u8) -> Option<Tok<'static>> {
     Some(match byte {
         b'+' | b'-' | b'*' | b'/' | b'^' | b'&' | b'%' | b'@' => Tok::Op(byte as char),
@@ -268,7 +269,13 @@ fn lex_token_after<'a>(
         *index += literal.len();
         Tok::Error(*error)
     } else if byte == b'[' {
-        Tok::Structured(structured_token(source, index)?)
+        let start = *index;
+        let end = brackets_end(source, start);
+        *index = end.unwrap_or(source.len());
+        if end.is_none() {
+            return Err("Add ] to close the table reference.".into());
+        }
+        Tok::Structured(&source[start..*index])
     } else if byte == b'$'
         || byte == b'_'
         || byte == b'\\'
@@ -387,63 +394,6 @@ fn comparison_token(bytes: &[u8], index: &mut usize) -> Tok<'static> {
 
     *index += length;
     Tok::Cmp(op)
-}
-
-/// The `[...]` at `*index`, nested brackets included.
-fn structured_token(source: &str, index: &mut usize) -> Result<String, String> {
-    let bytes = source.as_bytes();
-    let start = *index;
-    let mut depth = 0usize;
-
-    while *index < bytes.len() {
-        match bytes[*index] {
-            b'[' => depth += 1,
-            b']' => depth -= 1,
-            _ => {}
-        }
-        *index += 1;
-        if depth == 0 {
-            break;
-        }
-    }
-
-    if depth != 0 {
-        return Err("Add ] to close the table reference.".into());
-    }
-    Ok(source[start..*index].to_string())
-}
-
-type StructuredParts<'a> = (TableSection, &'a str);
-
-pub(super) fn structured_parts(raw: &str) -> Result<StructuredParts<'_>, String> {
-    if !raw.starts_with('[') || !raw.ends_with(']') {
-        return Err("This table reference is not valid.".into());
-    }
-    let (section, column_name) = if raw.starts_with("[[") && raw.ends_with("]]") {
-        let inner = &raw[2..raw.len() - 2];
-        let Some((selector, column)) = inner.split_once("],[") else {
-            return Err("Write a table reference with one section and one column.".into());
-        };
-        let section = if selector.eq_ignore_ascii_case("#Headers") {
-            TableSection::Headers
-        } else if selector.eq_ignore_ascii_case("#Totals") {
-            TableSection::Totals
-        } else {
-            return Err("Use #Headers or #Totals as the section of a table reference.".into());
-        };
-        (section, column)
-    } else {
-        let inner = &raw[1..raw.len() - 1];
-        if let Some(column) = inner.strip_prefix('@') {
-            (TableSection::CurrentRow, column)
-        } else {
-            (TableSection::Body, inner)
-        }
-    };
-    if column_name.is_empty() {
-        return Err("Enter a column name in the table reference.".into());
-    }
-    Ok((section, column_name))
 }
 
 /// The size of the look-ahead ring. The parser peeks at most three tokens:

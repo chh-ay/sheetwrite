@@ -1,6 +1,7 @@
 //! Rewriting references when sheets or tables are renamed, moved or removed.
 
 use super::*;
+use crate::tables::same_name;
 
 /// Update the quote flag of each reference to the sheet with `handle` after
 /// that sheet is renamed to `name`. A bound reference holds the handle, not
@@ -76,14 +77,44 @@ pub(crate) fn refresh_table_refs(ast: &mut Ast, table: u16, refresh: &TableRefre
     ast.fold_children_mut(&mut |child| refresh_table_refs(child, table, refresh))
 }
 
-/// The slot and section of a bound table reference; `None` for one that no
-/// table binds.
-pub(crate) type TableUse = Option<(u16, TableSection)>;
+/// Follow the rename of the table `old` to `name` in the references that no
+/// table binds, as a defined name's formula keeps them. `column` gives the new
+/// name of each column that has one. Returns whether any reference changed.
+pub(crate) fn rename_table_refs<'t>(
+    ast: &mut Ast,
+    (old, name): (&str, &str),
+    column: &dyn Fn(&str) -> Option<&'t str>,
+) -> bool {
+    let Ast::UnresolvedStructured(reference) = ast else {
+        return ast.fold_children_mut(&mut |child| rename_table_refs(child, (old, name), column));
+    };
+    let is_renamed = reference
+        .table
+        .as_deref()
+        .is_some_and(|table| same_name(table, old));
+    let columns = reference.brackets.columns.as_ref().try_map(|written| {
+        let current = column(written).unwrap_or(written);
+        Some(Cow::Owned(current.to_owned()))
+    });
+    let Some(columns) = columns.filter(|_| is_renamed) else {
+        return false;
+    };
+    let renamed = WrittenTableRef {
+        table: Some(Cow::Owned(name.to_owned())),
+        brackets: TableBrackets {
+            rows: reference.brackets.rows,
+            columns,
+        },
+    };
+    let is_changed = renamed != **reference;
+    **reference = renamed;
+    is_changed
+}
 
-/// Visit each table reference of `ast`: see [`TableUse`].
-pub(crate) fn for_each_table_ref(ast: &Ast, visit: &mut dyn FnMut(TableUse)) {
+/// Visit each table reference of `ast`, `None` for one that no table binds.
+pub(crate) fn for_each_table_ref(ast: &Ast, visit: &mut dyn FnMut(Option<&StructuredRef>)) {
     if let Ast::Structured(reference) = ast {
-        visit(Some((reference.table, reference.section)));
+        visit(Some(reference));
     } else if let Ast::UnresolvedStructured(_) = ast {
         visit(None);
     } else {

@@ -15,7 +15,7 @@ pub(crate) type SpanPlacer<'a> = dyn Fn(&mut SheetSpanRef) -> bool + 'a;
 /// Binds a table reference to a table slot while the formula is parsed.
 /// `None` keeps the reference unbound, an error when read, until a table
 /// edit binds it.
-pub(crate) type TableBinder<'a> = dyn Fn(WrittenTableRef<'_>) -> Option<StructuredRef> + 'a;
+pub(crate) type TableBinder<'a> = dyn Fn(&WrittenTableRef<'_>) -> Option<StructuredRef> + 'a;
 
 /// Which resolution steps a parsed formula needs: each is set when the
 /// formula holds a node that the step rewrites, so ingest skips the others.
@@ -535,25 +535,21 @@ impl<'a> Parser<'a, '_> {
         Ok(value)
     }
 
-    fn structured_ref(&mut self, raw: &str, table_name: Option<&str>) -> Result<Ast, String> {
+    fn structured_ref(
+        &mut self,
+        brackets: &'a str,
+        table: Option<Cow<'a, str>>,
+    ) -> Result<Ast, String> {
         self.features.table_refs = true;
-        let (section, column_name) = structured_parts(raw)?;
         let written = WrittenTableRef {
-            table: table_name,
-            column: column_name,
-            section,
+            table,
+            brackets: read_brackets(brackets, TableSpelling::Typed)?,
         };
         let bound = self
             .sheets
-            .and_then(|binding| (binding.bind_table)(written));
+            .and_then(|binding| (binding.bind_table)(&written));
         Ok(bound.map_or_else(
-            || {
-                Ast::UnresolvedStructured(Box::new(UnresolvedStructuredRef {
-                    table_name: table_name.map(str::to_owned),
-                    column_name: column_name.to_owned(),
-                    section,
-                }))
-            },
+            || Ast::UnresolvedStructured(Box::new(written.into_owned())),
             Ast::Structured,
         ))
     }
@@ -562,7 +558,7 @@ impl<'a> Parser<'a, '_> {
     /// of an external reference (`[Budget.xlsx]Annual!C10`), kept as a sheet
     /// reference whose name holds the workbook. Otherwise it is a table
     /// reference of the current table.
-    fn structured_or_external_at(&mut self, raw: String) -> Result<Ast, String> {
+    fn structured_or_external_at(&mut self, raw: &'a str) -> Result<Ast, String> {
         let names_sheet = matches!(self.cursor.peek_at(0), Some(Tok::Ident(_, false)))
             && matches!(self.cursor.peek_at(1), Some(Tok::Bang));
         if !names_sheet {
@@ -571,9 +567,9 @@ impl<'a> Parser<'a, '_> {
                 && matches!(self.cursor.peek_at(1), Some(Tok::Ident(_, false)));
             if names_name {
                 let _ = self.next();
-                return self.qualified_name_at(raw);
+                return self.qualified_name_at(raw.to_owned());
             }
-            return self.structured_ref(&raw, None);
+            return self.structured_ref(raw, None);
         }
 
         let Some(Tok::Ident(sheet, _)) = self.next() else {
@@ -590,7 +586,7 @@ impl<'a> Parser<'a, '_> {
                 let Some(Tok::Structured(raw)) = self.next() else {
                     unreachable!("peeked structured token");
                 };
-                return self.structured_ref(&raw, Some(&name));
+                return self.structured_ref(raw, Some(name));
             }
             Some(Tok::Colon) => {
                 // A cell such as `A1` names no sheet: `A1:Sheet2!A3` is the

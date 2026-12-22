@@ -359,10 +359,7 @@ function valid_column(
   if (
     column.name.length === 0 ||
     column.name.length > limits.maxNameLength ||
-    column.name !== column.name.normalize("NFC") ||
-    /[[\],]/u.test(column.name) ||
-    column.name.startsWith("@") ||
-    column.name.startsWith("#")
+    column.name !== column.name.normalize("NFC")
   ) {
     return false;
   }

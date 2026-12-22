@@ -4,6 +4,7 @@ import { formulaCallsExternalData } from "@sheetwrite/core/external-links";
 
 import { DYNAMIC_ARRAY_CELL_METADATA } from "./dynamic-array.js";
 import { ERROR_VALUES } from "./external-links.js";
+import { formulaSpelling, formulaTable } from "./formula.js";
 import { emitWarning, type XlsxCodecContext } from "./resources.js";
 import {
   isRichErrorCode,
@@ -227,8 +228,8 @@ export function cellXml(
       return literal_xml(reference, style_attribute, current, context);
     }
     if (value.kind === "formula") {
-      const converted = context.formulas?.get(value.src);
-      if (converted === undefined) throw new Error("Cell formula was not converted");
+      const table = formulaTable(sheet, value.src, cell.row, cell.col);
+      const converted = formulaSpelling(context.formulas, value.src, table);
       formula = converted.startsWith("=") ? converted.slice(1) : converted;
       formula = context.externalFormula?.(formula) ?? formula;
       formula = context.modelFormula?.(formula, sheet.name) ?? formula;

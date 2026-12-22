@@ -1,6 +1,7 @@
 //! Rewriting references when rows or columns are inserted, removed or moved.
 
 use super::*;
+use crate::convert::u16_from_u32;
 
 #[derive(Clone, Copy)]
 pub(crate) enum Axis {
@@ -91,6 +92,44 @@ impl AxisEdit {
                 Moved::Changed
             }
             _ => Moved::Deleted,
+        }
+    }
+
+    /// The cells of a table reference follow the table, whose own edit binds
+    /// the reference again when its columns changed.
+    fn move_table_ref(self, reference: &mut StructuredRef) -> Moved {
+        match self.axis {
+            Axis::Row if reference.rows.count == 0 => Moved::Unchanged,
+            Axis::Row => {
+                let mut first = reference.rows.first;
+                let mut last = first + reference.rows.count - 1;
+                let moved = self.move_span(&mut first, &mut last);
+                if moved == Moved::Changed {
+                    reference.rows = RowSpan::through(first, last);
+                }
+                moved
+            }
+            Axis::Col => {
+                let mut start = u32::from(reference.col_start);
+                let mut end = u32::from(reference.col_end);
+                let moved = match reference.columns() {
+                    TableColumns::Whole => self.move_span(&mut start, &mut end),
+                    // The reference names its end columns, so unlike a range
+                    // it is lost with either of them.
+                    TableColumns::One(_) | TableColumns::Span(..) => {
+                        match (self.move_index(&mut start), self.move_index(&mut end)) {
+                            (Moved::Deleted, _) | (_, Moved::Deleted) => Moved::Deleted,
+                            (Moved::Unchanged, Moved::Unchanged) => Moved::Unchanged,
+                            _ => Moved::Changed,
+                        }
+                    }
+                };
+                if moved == Moved::Changed {
+                    reference.col_start = u16_from_u32(start);
+                    reference.col_end = u16_from_u32(end);
+                }
+                moved
+            }
         }
     }
 }
@@ -189,10 +228,9 @@ fn rewrite_axis(ast: &mut Ast, edit: AxisEdit) -> bool {
         Ast::AbsRange(sheet, r0, c0, r1, c1, _) if sheet.handle == edit.edited_sheet => {
             edit.move_span(edit.axis.pick(r0, c0), edit.axis.pick(r1, c1))
         }
-        Ast::Structured(reference) if reference.sheet == edit.edited_sheet => match edit.axis {
-            Axis::Row => edit.move_span(&mut reference.row_start, &mut reference.row_end),
-            Axis::Col => edit.move_index(&mut reference.column),
-        },
+        Ast::Structured(reference) if reference.sheet == edit.edited_sheet => {
+            edit.move_table_ref(reference)
+        }
         Ast::Num(_)
         | Ast::Str(_)
         | Ast::Bool(_)

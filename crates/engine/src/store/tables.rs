@@ -16,26 +16,22 @@ const MAX_TABLE_ID_UNITS: usize = 128;
 type TableRebind<'a> =
     dyn Fn(&mut FormulaEntry, AbsCellKey, NameScope<'_>) -> Option<FormulaEntry> + 'a;
 
-/// `reference`, made when the table in `slot` was `previous`, as a reference
-/// to the same column of the table `names` holds now, found by its stable
-/// id. `None` when the table or that column is gone.
+/// `reference` of a formula in row `row`, made when the table was `previous`,
+/// as a reference to the same columns of the table `names` holds now, found
+/// by their stable ids. `None` when the table or a column is gone.
 fn refreshed_reference(
     names: NameScope<'_>,
-    slot: u16,
     previous: &Table,
     reference: &StructuredRef,
+    row: u32,
 ) -> Option<StructuredRef> {
-    let table = names.tables().get(slot)?;
-    let column_id = &previous.column_at(reference.column)?.id;
-    let column = table
-        .columns
-        .iter()
-        .find(|column| column.id == *column_id)?;
-    let refreshed = table.reference(slot, column, reference.section, reference.row_start)?;
-    Some(StructuredRef {
-        qualified: reference.qualified,
-        ..refreshed
-    })
+    let table = names.tables().get(reference.table)?;
+    let columns = reference.columns().try_map(|column| {
+        let id = &previous.column_at(u32::from(column))?.id;
+        table.columns.iter().find(|candidate| candidate.id == *id)
+    })?;
+    let spelled = (reference.section, reference.form);
+    Some(table.reference(reference.table, columns, spelled, row))
 }
 
 /// Whether an edit of a table from `previous` to `table` only added rows
@@ -61,8 +57,7 @@ fn rows_only_grew(previous: &Table, table: &Table) -> bool {
 }
 
 /// The columns of a table whose first column is `col_start`, one for each
-/// id and name; `None` when an id or name is empty, over-long or repeated,
-/// or a name holds a character a structured reference cannot write.
+/// id and name; `None` when an id or name is empty, over-long or repeated.
 fn table_columns(
     column_ids: Vec<String>,
     column_names: Vec<String>,
@@ -79,8 +74,6 @@ fn table_columns(
             || column_id.encode_utf16().count() > MAX_TABLE_ID_UNITS
             || column_name.is_empty()
             || column_name.encode_utf16().count() > MAX_TABLE_NAME_UNITS
-            || column_name.contains(['[', ']', ','])
-            || column_name.starts_with(['@', '#'])
             || !ids.insert(workbook_name_key(&column_id))
             || !names.insert(column_key)
         {
@@ -220,6 +213,7 @@ impl CellStore {
     fn after_table_edit(&mut self, slot: u16, replaced: Option<&Table>) {
         if let Some(previous) = replaced {
             self.refresh_table_users(slot, previous);
+            self.rename_table_in_named_formulas(slot, previous);
         }
         // The formulas holding a table reference that no table bound may
         // bind now. Their text stays as typed.
@@ -227,7 +221,16 @@ impl CellStore {
         self.rebind_table_users(waiting, &|entry, location, names| {
             entry.bind_tables(location, names)
         });
-        let mut changed = Vec::new();
+        // A formula that used the name of the new table before the table was
+        // there holds it as an undefined name.
+        let mut changed: Vec<String> = self
+            .bindings
+            .tables
+            .get(slot)
+            .map(|table| workbook_name_key(&table.name))
+            .filter(|key| self.bindings.names.id(key).is_some())
+            .into_iter()
+            .collect();
         self.add_names_over_tables(&mut changed);
         self.rebind_name_users(changed);
     }
@@ -241,9 +244,10 @@ impl CellStore {
             .get(slot)
             .is_some_and(|table| rows_only_grew(previous, table));
         let users = self.formula_slots.table_users(slot, own_rows);
-        self.rebind_table_users(users, &|entry, _, names| {
-            let refresh =
-                |reference: &StructuredRef| refreshed_reference(names, slot, previous, reference);
+        self.rebind_table_users(users, &|entry, location, names| {
+            let refresh = |reference: &StructuredRef| {
+                refreshed_reference(names, previous, reference, location.row)
+            };
             entry.refresh_table(slot, names, &refresh)
         });
     }

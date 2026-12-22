@@ -299,7 +299,7 @@ describe("plain-value engine functions", () => {
       const indices = new Uint32Array(sources.length);
       const converted = sources.slice();
       engine
-        .convertXlsxFormulas(joined, ends, exporting, legacy, indices)
+        .convertXlsxFormulas(joined, ends, exporting, legacy, [], "", indices)
         .forEach((formula, position) => (converted[indices[position]] = formula));
       return converted;
     };

@@ -94,7 +94,7 @@ fn node_produces_array(ast: &Ast, _shapes: Shapes<'_>) -> bool {
             analysis_produces_array_family(ast, _shapes)
         }
         Ast::DefinedName(_, produces_array) => *produces_array,
-        Ast::Structured(reference) => reference.row_start != reference.row_end,
+        Ast::Structured(reference) => reference.covers_many(),
         Ast::LetSlot { expression, .. } => ast_produces_array(expression, _shapes),
         Ast::Bin(_, left, right, _) | Ast::Cmp(_, left, right, _) => {
             ast_produces_array(left, _shapes) || ast_produces_array(right, _shapes)
