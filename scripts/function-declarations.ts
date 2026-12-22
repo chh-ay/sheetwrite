@@ -29,7 +29,7 @@ function words(list: string | undefined): string[] {
 }
 
 /** Throws at a row it can't read, so no function is left out unnoticed. */
-function parseFunctionDeclarations(source: string): FunctionDeclaration[] {
+function parse_function_declarations(source: string): FunctionDeclaration[] {
   const table = source.split(/^functions! \{$/mu)[1];
   if (table === undefined) throw new Error("the function table has no rows");
   const declarations: FunctionDeclaration[] = [];
@@ -69,5 +69,5 @@ function parseFunctionDeclarations(source: string): FunctionDeclaration[] {
 /** The functions a formula calls by name; operators such as `A1#` are left out. */
 export async function readFunctionDeclarations(root: string): Promise<FunctionDeclaration[]> {
   const source = await readFile(join(root, FUNCTION_TABLE_PATH), "utf8");
-  return parseFunctionDeclarations(source).filter(({ spelling }) => spelling !== "Operator");
+  return parse_function_declarations(source).filter(({ spelling }) => spelling !== "Operator");
 }

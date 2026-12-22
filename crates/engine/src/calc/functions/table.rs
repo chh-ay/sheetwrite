@@ -120,7 +120,7 @@ macro_rules! functions {
                     const ALL: &'static [Self] = &[$(Self::$function,)+];
 
                     /// `function`, which is one of this family.
-                    pub(crate) fn of(function: Func) -> Self {
+                    pub(crate) const fn of(function: Func) -> Self {
                         const FIRST: Func = [$(Func::$function,)+][0];
                         Self::ALL[function.index() - FIRST.index()]
                     }
@@ -881,7 +881,7 @@ functions! {
             MAKEARRAY = "MAKEARRAY", Future, [Value, Value, Range], [], Never, ARRAY;
             MAP = "MAP", Future, [Range, Range], [], InPart [Range], ARRAY;
             REDUCE = "REDUCE", Future, [Value, Range, Range], [], Never,
-                Behaviour { gives: Gives::WhatLambdaGives, may_be_reference: true, ..PLAIN };
+                Behaviour { gives: Gives::LambdaResult, may_be_reference: true, ..PLAIN };
             SCAN = "SCAN", Future, [FirstUnmarked, Range, Range], [], Never, ARRAY;
         }
         #[expect(non_camel_case_types, reason = "variants spell the Excel names")]

@@ -87,7 +87,7 @@ fn node_produces_array(ast: &Ast, shapes: Shapes<'_>) -> bool {
             Gives::OneForEachCell => arguments
                 .first()
                 .is_some_and(|reference| ast_produces_array(first_area(reference), shapes)),
-            Gives::WhatLambdaGives => lambda_produces_array_family(ast, shapes),
+            Gives::LambdaResult => lambda_produces_array_family(ast, shapes),
         },
         _ => false,
     }
@@ -204,7 +204,7 @@ pub(in crate::eval) fn static_integer(ast: Option<&Ast>) -> Option<i64> {
 /// is built ([`Ast::call`]). It follows `node_produces_array` arm by arm.
 pub(crate) fn call_shape(func: Func, arguments: &[Ast]) -> Shape {
     match func.behaviour().gives {
-        Gives::RangeAtRun | Gives::WhatLambdaGives => Shape::Dynamic,
+        Gives::RangeAtRun | Gives::LambdaResult => Shape::Dynamic,
         Gives::Array => Shape::Array,
         Gives::OneValue => Shape::any(
             arguments

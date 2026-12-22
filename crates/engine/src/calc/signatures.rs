@@ -12,7 +12,7 @@ use crate::convert::rem_floor;
     clippy::wildcard_enum_match_arm,
     reason = "every other node is a reference, a name or a call whose result is not known"
 )]
-pub(super) fn cannot_be_reference(ast: &Ast) -> bool {
+pub(super) const fn cannot_be_reference(ast: &Ast) -> bool {
     match ast {
         Ast::Num(_)
         | Ast::Str(_)

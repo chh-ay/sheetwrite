@@ -100,7 +100,7 @@ pub(crate) enum Gives {
     /// A range known only once the call has run.
     RangeAtRun,
     /// What REDUCE's start value and LAMBDA give.
-    WhatLambdaGives,
+    LambdaResult,
 }
 
 /// The references with several areas that a function reads as one list.

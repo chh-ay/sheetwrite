@@ -253,8 +253,11 @@ function entry_check(
   return `${count}${pairs ? " in complete pairs" : ""}, references at [${references.join(", ")}]`;
 }
 
-function inventory_entry_check({ arguments: args, entryChecked }: SignatureProfile): string {
-  if (entryChecked === false) return entry_check(0, Infinity, false, () => false);
+function inventory_entry_check({
+  arguments: args,
+  entryChecked: entry_checked,
+}: SignatureProfile): string {
+  if (entry_checked === false) return entry_check(0, Infinity, false, () => false);
   const at = args.findIndex((argument) => argument.repeat !== "once");
   const repeating = args[at];
   const paired = repeating?.repeat === "paired";

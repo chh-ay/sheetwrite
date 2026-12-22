@@ -69,7 +69,7 @@ use std::cmp::Ordering;
 use std::fmt::Write;
 use std::ops::Range;
 
-use crate::calc::{family, write_col, Ast, Family, Func, NameId, SHEET_COLS, SHEET_ROWS};
+use crate::calc::{family, write_col, Ast, Func, NameId, SHEET_COLS, SHEET_ROWS};
 use crate::cells::{encode_num, encode_str_id, payload_num, payload_str_id, DenseSourceRun};
 use crate::formula_slots::{FormulaId, FormulaResults, FormulaStore, FormulaWork};
 use crate::graph::DirtySeeds;
@@ -1029,9 +1029,8 @@ impl CellStore {
             return Value::Error(FormulaError::Num);
         }
 
-        if let Some(family) = func.family() {
-            if let Some(result) = self.eval_analysis_call_family(func, family, arguments, at, pass)
-            {
+        if func.family().is_some() {
+            if let Some(result) = self.eval_analysis_call_family(func, arguments, at, pass) {
                 return result;
             }
         }
@@ -1367,11 +1366,11 @@ impl CellStore {
     fn eval_analysis_call_family(
         &self,
         func: Func,
-        family: Family,
         arguments: &[Ast],
         at: EvalAt,
         pass: &mut EvalPass<'_>,
     ) -> Option<EvalResult> {
+        let family = func.family()?;
         let EvalAt { sheet, depth } = at;
         if !analysis::resident(family) {
             return Some(Value::Error(FormulaError::Loading));
@@ -1385,20 +1384,18 @@ impl CellStore {
         if let Some(evaluate) = analysis::evaluators(family).evaluate_ast {
             return Some(evaluate(self, func, arguments, at, pass));
         }
-        match func {
-            Func::SUMSQ => {
-                analysis::math::streamed_sum_squares(self, arguments, sheet, pass, depth + 1)
-            }
-            Func::SUMX2MY2 | Func::SUMX2PY2 | Func::SUMXMY2 => {
-                analysis::math::streamed_paired_squares(
-                    self,
-                    family::Math::of(func),
-                    arguments,
-                    at.deeper(),
-                    pass,
-                )
-            }
-            _ => None,
+        if func == Func::SUMSQ {
+            analysis::math::streamed_sum_squares(self, arguments, sheet, pass, depth + 1)
+        } else if matches!(func, Func::SUMX2MY2 | Func::SUMX2PY2 | Func::SUMXMY2) {
+            analysis::math::streamed_paired_squares(
+                self,
+                family::Math::of(func),
+                arguments,
+                at.deeper(),
+                pass,
+            )
+        } else {
+            None
         }
     }
 

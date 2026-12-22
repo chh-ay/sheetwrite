@@ -60,11 +60,10 @@ pub(super) fn future_prefix(bare: &str) -> &'static str {
     let is_one_of = |names: &[&str]| names.iter().any(|name| name.eq_ignore_ascii_case(bare));
 
     match Func::named(bare).map(|func| func.declaration().spelling) {
-        Some(Spelling::Name | Spelling::Operator) => "",
         Some(Spelling::Future) => FUTURE,
         Some(Spelling::FutureWorksheet) => WORKSHEET,
         None if is_one_of(&["PY"]) => WORKSHEET,
         None if is_one_of(FUTURE_FUNCTIONS_WITHOUT_CODE) => FUTURE,
-        None => "",
+        Some(Spelling::Name | Spelling::Operator) | None => "",
     }
 }

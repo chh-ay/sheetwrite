@@ -398,7 +398,7 @@ const _: () = {
     }
 };
 
-pub(super) fn evaluators(family: Family) -> &'static Evaluators {
+pub(super) const fn evaluators(family: Family) -> &'static Evaluators {
     &FAMILIES[family.index()]
 }
 
@@ -418,7 +418,7 @@ pub(super) fn array_hooks(
 ) -> Option<&'static ArrayHooks> {
     let gives_array = match func.behaviour().gives {
         Gives::Array => true,
-        Gives::WhatLambdaGives => lambda::reduce_produces_array(arguments, shapes),
+        Gives::LambdaResult => lambda::reduce_produces_array(arguments, shapes),
         Gives::OneValue
         | Gives::WhatArgumentsGive
         | Gives::Selection

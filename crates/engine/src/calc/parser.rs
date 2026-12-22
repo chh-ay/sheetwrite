@@ -1161,13 +1161,15 @@ fn parse_body_with<'a, 's>(
     Ok((ast, parser.features))
 }
 
-/// The modules that the functions called in `toks` need, and the first error
-/// of the parser in `toks`, which end with [`Tok::End`], with
-/// the index of the token it marks: the token that the parser read last, or
-/// the first token after a complete formula. `None` when the tokens form one
-/// formula. This is the parse of `parse` on tokens from formula help's
+/// A parse error and the index of the token it marks: the one that the parser
+/// read last, or the first one after a complete formula.
+type TokenError = (String, usize);
+
+/// The modules that the functions called in `toks` need, and the parser's
+/// first error, `None` when the tokens form one formula. `toks` end with
+/// [`Tok::End`]. This is the parse of `parse` on tokens from formula help's
 /// tolerant lexer, so formula help reports exactly what the parser rejects.
-pub(crate) fn first_parse_error(toks: Vec<Tok<'_>>) -> (ModuleSet, Option<(String, usize)>) {
+pub(crate) fn first_parse_error(toks: Vec<Tok<'_>>) -> (ModuleSet, Option<TokenError>) {
     let mut parser = Parser {
         cursor: Cursor::over_tokens(toks),
         features: ParseFeatures::default(),
