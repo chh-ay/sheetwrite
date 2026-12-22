@@ -1,7 +1,17 @@
-import { afterEach, expect, it } from "bun:test";
+import { afterAll, afterEach, beforeAll, expect, it } from "bun:test";
 import { createServer, type Server } from "node:net";
 
 import { open_docs_server } from "./ui-sweep/server.mjs";
+
+// The sweep runs outside a page. The test setup installs happy-dom's `fetch`,
+// which prints a refused connection as an error although the caller handles it.
+const page_fetch = globalThis.fetch;
+beforeAll(() => {
+  globalThis.fetch = Bun.fetch;
+});
+afterAll(() => {
+  globalThis.fetch = page_fetch;
+});
 
 const servers: Server[] = [];
 

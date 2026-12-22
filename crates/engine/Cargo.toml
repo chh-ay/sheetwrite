@@ -15,6 +15,8 @@ sheetwrite-document = { path = "../document" }
 # REGEXTEST, REGEXEXTRACT and REGEXREPLACE (`eval/regex_patterns.rs`), with
 # the per-pass pattern cache in `formula_slots.rs`.
 regex-lite = { version = "0.1.9", default-features = false, features = ["std", "string"] }
+# Reads and writes the bytes of CSV and TSV files for `files/csv`.
+sheetwrite-delimited = { path = "../delimited" }
 # `FxHashMap` and `FxHashSet` wherever a hash map is justified.
 rustc-hash = "2"
 

@@ -45,6 +45,7 @@ mod dax;
 mod derived;
 mod eval;
 mod families;
+pub mod files;
 mod float_text;
 mod formula_reads;
 mod formula_rewrite;

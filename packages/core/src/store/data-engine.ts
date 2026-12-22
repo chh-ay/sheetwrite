@@ -9,6 +9,8 @@
 import {
   type CellSnapshot,
   type CellStore,
+  type CsvExport,
+  type CsvSheet,
   type EngineInstance,
   FAMILY_BITS,
   type LostFormulas,
@@ -36,6 +38,7 @@ import {
 import { circularLoopsFromPacked } from "../circular-references.js";
 import { capturedClearCells } from "../clear-capture.js";
 import { preloadConditionalModules, validConditionalRules } from "../conditional-format.js";
+import type { CsvExportSettings } from "../csv/csv-numbers.js";
 import {
   dashboardFields,
   dashboardPivotAllowed,
@@ -101,7 +104,12 @@ import {
   removeExternalLinks,
   replaceExternalLinks,
 } from "../external-link.js";
-import { type FindLookIn, type FindScanOptions, sendFindFormats } from "../find-formatted-texts.js";
+import {
+  type FindLookIn,
+  type FindScanOptions,
+  numberFormatTable,
+  sendFindFormats,
+} from "../find-formatted-texts.js";
 import type { FormulaFunctionMetadata } from "../functions/types.js";
 import { DEFAULT_DISTINCT_VALUES_LIMIT } from "../grid-constants.js";
 import {
@@ -1412,13 +1420,7 @@ export class StoreDataEngine {
       }
 
       ids.add(workbookTableNameKey(id));
-      const normalized_header = (column.header || fallback).normalize("NFC");
-      const raw_name =
-        /[[\],]/u.test(normalized_header) ||
-        normalized_header.startsWith("@") ||
-        normalized_header.startsWith("#")
-          ? fallback
-          : normalized_header;
+      const raw_name = (column.header || fallback).normalize("NFC");
       let name = raw_name.slice(0, DEFAULT_WORKBOOK_TABLE_RESOURCE_LIMITS.maxNameLength);
       for (let suffix = 2; names.has(workbookTableNameKey(name)); suffix++) {
         const marker = `_${suffix}`;
@@ -1479,8 +1481,8 @@ export class StoreDataEngine {
 
   /**
    * Read back the formula of every defined name that holds one. The engine
-   * rewrites them when a sheet is renamed or removed and when rows or
-   * columns are added or removed.
+   * rewrites them when a sheet is renamed or removed, when a table or its
+   * columns are renamed, and when rows or columns are added or removed.
    */
   private refresh_named_formulas(): void {
     const named_ranges = this.workbook.namedRanges;
@@ -4523,6 +4525,7 @@ export class StoreDataEngine {
         next_tables[index] = next;
         sheet.tables = next_tables;
         if (tableHidesRows(current) || tableHidesRows(next)) this.view.metadataChanged(sheet.id);
+        this.refresh_named_formulas();
 
         const renames: [string, string, string][] = [[current.name, "", next.name]];
         for (const column of next.columns) {
@@ -6056,6 +6059,64 @@ export class StoreDataEngine {
     }
 
     if (this.view.hasQueuedHiddenRows()) this.flush_hidden_rows_and_commit();
+  }
+
+  /** Gives the cells of a CSV file to `sheet`, which holds nothing and has at least its size. */
+  loadCsv(sheet: SheetId, file: CsvSheet): void {
+    const used = file.usedFormats();
+    const styles = Uint32Array.from(file.formats(), (code, place) =>
+      (used & (1 << place)) !== 0 && code !== "" ? this.styles.intern({ numberFormat: code }) : 0,
+    );
+    this.wasm.beginPageLoad();
+    file.attach(this.wasm, this.sheets.handleOf(sheet), styles);
+    this.commit_engine_sources();
+  }
+
+  /** The rows of `sheet` in view order, or `undefined` in their own. */
+  viewOrder(sheet: SheetId): Uint32Array | undefined {
+    return this.view.order(sheet);
+  }
+
+  /** Rows and columns up to the last cell with a value, among `columns` and in the order of `rows`. */
+  csvUsedSize(
+    sheet: SheetId,
+    columns: Uint32Array,
+    rows: Uint32Array | undefined,
+  ): { rows: number; columns: number } {
+    const size = getEngine().csvUsedSize(this.wasm, this.sheets.handleOf(sheet), columns, rows);
+    return { rows: size[0] ?? 0, columns: size[1] ?? 0 };
+  }
+
+  /** A writer that {@link writeCsvRows} fills with rows of `sheet`. */
+  createCsvExport(sheet: SheetId, columns: Uint32Array, settings: CsvExportSettings): CsvExport {
+    const table = numberFormatTable({
+      styles: this.styles.table,
+      columns: this.sheets.sheetMeta(sheet).columns,
+    });
+
+    const created = getEngine().CsvExport.create(
+      this.wasm,
+      this.sheets.handleOf(sheet),
+      settings.delimiter,
+      settings.encoding,
+      settings.hasLineFeedOnly,
+      settings.hasMark,
+      settings.content,
+      settings.prefixFormulaLikeText,
+      columns,
+      table.locales,
+      table.codes,
+      table.styleCodes,
+      table.columnCodes,
+      table.columnTags,
+    );
+    if (!created) throw new Error("malformed number format table");
+    return created;
+  }
+
+  /** Writes data rows in the order given; returns the bytes of text to take. */
+  writeCsvRows(file: CsvExport, sheet: SheetId, rows: Uint32Array): number {
+    return file.rows(this.wasm, this.sheets.handleOf(sheet), rows);
   }
 
   beginPageRequest(): void {

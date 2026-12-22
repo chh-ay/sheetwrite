@@ -6,6 +6,7 @@
 pub mod calculation;
 pub mod cell_store;
 pub mod cells;
+pub mod csv;
 pub mod edits_and_loading;
 pub mod formula_text;
 mod host_functions;

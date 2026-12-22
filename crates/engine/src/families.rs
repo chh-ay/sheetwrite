@@ -38,13 +38,14 @@ pub(crate) enum Module {
     Forecast = 14,
     /// The objects a sheet can be shown without, in
     /// `crates/document/src/on_demand_object.rs`.
-    Objects = 15,
+    /// 15 is `csv`, which the engine never asks for itself.
+    Objects = 16,
 }
 
 impl Module {
     #[expect(
         clippy::as_conversions,
-        reason = "a fieldless enum's discriminant needs `as`, and the variants run 0 to 15"
+        reason = "a fieldless enum's discriminant needs `as`, and the variants run 0 to 16"
     )]
     pub(crate) const fn bit(self) -> u32 {
         1 << self as u32

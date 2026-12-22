@@ -22,6 +22,7 @@ import { boxIn, layerParent, type MirrorMark, TextMirror } from "./formula-mirro
 import { previewLine } from "./formula-preview-text.js";
 import type { FormulaReference } from "./formula-references.js";
 import { formulaEntry, formulaTokens } from "./formula-syntax.js";
+import { argumentMeanings } from "./function-arguments.js";
 import { storeFunctions } from "./functions/function-list.js";
 import { argumentLabel, signature } from "./functions/signature.js";
 import type { FormulaFunctionMetadata } from "./functions/types.js";
@@ -30,6 +31,7 @@ import { fillsScreen, POPUP_VIEWPORT_MARGIN } from "./menu-surface.js";
 import { sheetNameKey } from "./name-key.js";
 import { storeEngine } from "./store/engine-registry.js";
 import { checkStylePart } from "./style-parts.js";
+import { tableColumnText } from "./table-column-text.js";
 import type { CellAddress, HighlightRange, SheetId } from "./types/coordinates.js";
 import type { Theme } from "./types/render.js";
 import type { Store } from "./types/store.js";
@@ -217,6 +219,49 @@ function misspelled_names(
 }
 
 /**
+ * Columns that a table reference names exactly, but without the `'` that
+ * Excel wants before some characters, so that it reads another column or
+ * none. Each is a diagnostic with the fix that spells the column right.
+ */
+function unescaped_columns(
+  text: string,
+  analysis: FormulaAnalysis,
+  names: FormulaNames,
+): Map<FormulaDiagnostic, FormulaFix> {
+  const fixes = new Map<FormulaDiagnostic, FormulaFix>();
+
+  analysis.tokens.forEach((token, index) => {
+    if (text.charAt(token.from) !== "[" || text.charAt(token.to - 1) !== "]") return;
+
+    const before = analysis.tokens[index - 1];
+    const table_name =
+      before?.to === token.from ? text.slice(before.from, before.to) : names.cellTable;
+    const table_key = table_name?.toUpperCase();
+    const table = names.tables.find(({ name }) => name.toUpperCase() === table_key);
+
+    const written = text.slice(token.from + 1, token.to - 1);
+    const reads_row = written.startsWith("@");
+    const column_key = (reads_row ? written.slice(1) : written).toUpperCase();
+    const column = table?.columns.find((name) => name.toUpperCase() === column_key);
+    // After `@`, a `:` joins two columns unless the name has its own brackets.
+    const needs_escape = reads_row ? /['[\]#@:]/ : /['[\]#@]/;
+    if (column === undefined || !needs_escape.test(column)) return;
+
+    const spelled = tableColumnText(column);
+    const insert = reads_row ? `[@[${spelled}]]` : `[${spelled}]`;
+    const diagnostic: FormulaDiagnostic = {
+      from: token.from,
+      to: token.to,
+      message: `Write the column ${column} as ${insert}.`,
+      incomplete: false,
+    };
+    fixes.set(diagnostic, { label: `Write ${insert}`, from: token.from, to: token.to, insert });
+  });
+
+  return fixes;
+}
+
+/**
  * The fix of a syntax error or an unknown function: the missing `)` at the
  * end, as Enter adds them; a `)` that closes nothing removed; a function name
  * within two edits of a known one. Null when the error has no one clear fix.
@@ -297,7 +342,7 @@ function signature_line(fn: FormulaFunctionMetadata, active: number | null): HTM
   const current = active === null ? undefined : argumentOf(fn, active);
   fn.arguments.forEach((argument, index) => {
     if (index > 0) line.append(", ");
-    const label = argumentLabel(argument);
+    const label = argumentLabel(fn, argument);
     if (argument !== current) {
       line.append(label);
       return;
@@ -473,9 +518,13 @@ export class FormulaHelp {
     const cursor = field.selectionStart ?? text.length;
     const analysis = analyzeFormula(text, cursor, this.functions, this.names);
     this.analysis = analysis;
-    const name_fixes = misspelled_names(text, analysis, this.names);
+    const name_fixes = new Map([
+      ...unescaped_columns(text, analysis, this.names),
+      ...misspelled_names(text, analysis, this.names),
+    ]);
+    // At the same place, a name with a fix comes before the plain syntax error.
     const diagnostics = shown_diagnostics(
-      [...analysis.diagnostics, ...name_fixes.keys()].sort((left, right) => left.from - right.from),
+      [...name_fixes.keys(), ...analysis.diagnostics].sort((left, right) => left.from - right.from),
       cursor,
       text.length,
     );
@@ -903,9 +952,10 @@ export class FormulaHelp {
 
   /**
    * The guide shows the active function in the open list, else the call at
-   * the caret with its current argument in bold, then the first error and
-   * the button that fixes it. On a phone the list's own rows describe their
-   * functions, so the guide does not say it again.
+   * the caret with its current argument in bold and what that argument is,
+   * then the first error and the button that fixes it. On a phone, where the
+   * guide covers cells, the list's own rows describe their functions, and an
+   * argument's explanation takes the place of the function's.
    */
   private show_guide(): void {
     const guide = this.guide;
@@ -922,7 +972,17 @@ export class FormulaHelp {
     const lines: HTMLElement[] = [];
     if (fn !== undefined) {
       lines.push(signature_line(fn, active));
-      lines.push(h("div", "sheetwrite-formula-description", fn.description));
+
+      const meanings = active === null ? [] : argumentMeanings(fn, active);
+      const explained = meanings.flatMap(({ name, description }) =>
+        description === undefined
+          ? []
+          : [h("div", "sheetwrite-formula-argument", `${name}: ${description}`)],
+      );
+      if (explained.length === 0 || !fillsScreen()) {
+        lines.push(h("div", "sheetwrite-formula-description", fn.description));
+      }
+      lines.push(...explained);
     }
     if (error !== undefined) lines.push(h("div", "sheetwrite-formula-error", error));
     if (fix !== null) {

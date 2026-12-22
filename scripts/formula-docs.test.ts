@@ -2,7 +2,12 @@ import { describe, expect, test } from "bun:test";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
-import { loadFormulaContractInventory, renderExcelCoveragePage } from "./formula-docs.js";
+import {
+  loadFormulaContractInventory,
+  loadFormulaReferenceEntries,
+  renderExcelCoveragePage,
+  renderFunctionMetadata,
+} from "./formula-docs.js";
 
 const ROOT = resolve(import.meta.dir, "..");
 const AGREEMENT = { identical: 1, close: 0, different: 0, closeUlps: 4 };
@@ -23,6 +28,27 @@ function catalog(names: readonly string[]): unknown {
     ],
   };
 }
+
+describe("function metadata", () => {
+  test("holds an explanation of every argument, and fails without one", async () => {
+    const [inventory, reference] = await Promise.all([
+      loadFormulaContractInventory(ROOT),
+      loadFormulaReferenceEntries(ROOT),
+    ]);
+    const render = (entries: typeof reference) =>
+      renderFunctionMetadata(inventory, new Set(), entries);
+    expect(() => render(reference)).not.toThrow();
+
+    const { SUMIFS, PMT } = reference;
+    if (SUMIFS === undefined || PMT === undefined) throw new Error("the reference is incomplete");
+    const { criteria: _, ...explained } = SUMIFS.arguments ?? {};
+    expect(() => render({ ...reference, SUMIFS: { ...SUMIFS, arguments: explained } })).toThrow(
+      "criteria",
+    );
+    const { arguments: _all, ...unexplained } = PMT;
+    expect(() => render({ ...reference, PMT: unexplained })).toThrow("rate, nper, pv, fv, type");
+  });
+});
 
 describe("Excel function coverage", () => {
   test("shows availability, compatibility aliases, missing functions and concrete differences", async () => {

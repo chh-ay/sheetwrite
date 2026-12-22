@@ -4,6 +4,7 @@ import { formulaCallsExternalData } from "@sheetwrite/core/external-links";
 
 import { DYNAMIC_ARRAY_CELL_METADATA } from "./dynamic-array.js";
 import { ERROR_VALUES } from "./external-links.js";
+import { formulaSpelling, formulaTable } from "./formula.js";
 import { emitWarning, type XlsxCodecContext } from "./resources.js";
 import {
   isRichErrorCode,
@@ -34,15 +35,15 @@ export type SavedFormula =
 export function savedFormula(
   sheet: SheetSnapshot,
   value: Extract<SnapshotCell["value"], { kind: "formula" }>,
+  at: Pick<AbsoluteCell, "row" | "col">,
   context: XlsxCodecContext,
 ): SavedFormula {
   const typed = without_equals(value.src);
   if (formulaCallsExternalData(typed)) return { kind: "external", text: typed };
   const reason = context.refusedFormulas?.get(value.src);
   if (reason !== undefined) return { kind: "refused", text: typed, reason };
-  const converted = context.formulas?.get(value.src);
-  if (converted === undefined) throw new Error("Cell formula was not converted");
-  let text = without_equals(converted);
+  const table = formulaTable(sheet, value.src, at.row, at.col);
+  let text = without_equals(formulaSpelling(context.formulas, value.src, table));
   text = context.externalFormula?.(text) ?? text;
   text = context.modelFormula?.(text, sheet.name) ?? text;
   return { kind: "formula", text, array: context.arrayFormulas?.has(value.src) === true };
@@ -211,7 +212,7 @@ export function cellXml(
   const style_attribute = style_id ? ` s="${style_id}"` : "";
   const value = cell.source.value;
   if (value.kind === "formula") {
-    const saved = savedFormula(sheet, value, context);
+    const saved = savedFormula(sheet, value, cell, context);
     if (saved.kind === "external") {
       emitWarning(context, {
         code: "external-formula",

@@ -250,20 +250,55 @@ test("leaving either step of Insert Function takes back only what it wrote @fixt
   await expect_ready(page, "first", "=1+2+TODAY()");
 });
 
-test("an argument that was only visited is not stored, also by the bar's Enter @fixture @portability", async ({
+test("a visited argument writes no comma until a picked cell fills it @fixture @portability", async ({
   page,
 }) => {
   await open_at_a1(page);
+  // Away from A1, whose own editor would cover the cells to drag over.
+  await page.locator(".sheetwrite-shell-namebox").fill("A4");
+  await page.locator(".sheetwrite-shell-namebox").press("Enter");
   await page.locator(".sheetwrite-shell-formula").fill("=IF(1=2,5)");
   await page.keyboard.press("ArrowLeft");
   await page.keyboard.press("Shift+F3");
   const panel = page.getByRole("complementary", { name: "Function Arguments" });
   await panel.getByRole("textbox").nth(2).focus();
-  await expect(page.locator(".sheetwrite-shell-formula")).toHaveValue("=IF(1=2,5,)");
+  const bar = page.locator(".sheetwrite-shell-formula");
+  await expect(bar).toHaveValue("=IF(1=2,5)");
 
+  await drag_over_a1_a2(page);
+  await expect(bar).toHaveValue("=IF(1=2,5,A1:A2)");
+
+  await panel.getByRole("textbox").nth(2).fill("");
+  await expect(bar).toHaveValue("=IF(1=2,5)");
   await page.getByRole("button", { name: "Enter" }).click();
   await expect(panel).toBeHidden();
-  await expect_ready(page, "first", "=IF(1=2,5)");
+  await expect_ready(page, "A4", "=IF(1=2,5)");
+});
+
+test("an empty last argument stays, and a picked cell's commas go with it @fixture @portability", async ({
+  page,
+}) => {
+  await open_at_a1(page);
+  // A4, so the open cell editor does not cover the cells that are dragged over.
+  await page.locator(".sheetwrite-shell-namebox").fill("A4");
+  await page.locator(".sheetwrite-shell-namebox").press("Enter");
+  const bar = page.locator(".sheetwrite-shell-formula");
+  await bar.fill("=XLOOKUP(1,B1:B3,)");
+  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.press("Shift+F3");
+
+  const panel = page.getByRole("complementary", { name: "Function Arguments" });
+  const search_mode = panel.getByRole("textbox", { name: "search_mode" });
+  await search_mode.focus();
+  await expect(bar).toHaveValue("=XLOOKUP(1,B1:B3,)");
+  await drag_over_a1_a2(page);
+  await expect(bar).toHaveValue("=XLOOKUP(1,B1:B3,,,,A1:A2)");
+  await search_mode.fill("");
+  await expect(bar).toHaveValue("=XLOOKUP(1,B1:B3,)");
+
+  await panel.getByRole("button", { name: "OK" }).click();
+  await expect(panel).toBeHidden();
+  await expect_ready(page, "A4", "=XLOOKUP(1,B1:B3,)");
 });
 
 test("Insert Function pressed again keeps what the panel wrote, and Cancel takes back all of it @fixture @portability", async ({
@@ -445,6 +480,7 @@ test.describe("on a phone", () => {
 
   test("the arrow shows only while the text does not fit @fixture", async ({ page }) => {
     await open_at_a1(page);
+    await expect(page.locator(".sheetwrite-name-box-divider")).toBeHidden();
     const arrow = page.getByRole("button", { name: "Expand Formula Bar" });
     await expect(arrow).toBeHidden();
 
@@ -541,6 +577,33 @@ test("the name box and formula bar keep their one-line size outside the shell @f
     CONTROL_HEIGHT_PX,
     0,
   );
+});
+
+test("the dots after the name box change its width by dragging and by keys @fixture @portability", async ({
+  page,
+}) => {
+  await open_at_a1(page);
+  const width = async () => (await page.locator(".sheetwrite-name-box").boundingBox())?.width;
+  const divider = page.getByRole("separator", { name: "Resize Name Box" });
+  const box = await divider.boundingBox();
+  if (box === null) throw new Error("the divider is not shown");
+
+  const y = box.y + box.height / 2;
+  await page.mouse.move(box.x + box.width / 2, y);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 + 60, y, { steps: 4 });
+  await page.mouse.up();
+  expect(await width()).toBeCloseTo(NAME_BOX_WIDTH_PX + 60, 0);
+
+  await divider.focus();
+  await page.keyboard.press("ArrowLeft");
+  expect(await width()).toBeCloseTo(NAME_BOX_WIDTH_PX + 44, 0);
+  await expect(divider).toHaveAttribute("aria-valuenow", String(NAME_BOX_WIDTH_PX + 44));
+  await page.keyboard.press("Home");
+  expect(await width()).toBeCloseTo(80, 0);
+  // At most half of the 600 px row, so the formula keeps its room.
+  await page.keyboard.press("End");
+  expect(await width()).toBeCloseTo(300, 0);
 });
 
 test("Enter in the name box gives the grid the keys outside the shell, as Excel does @fixture", async ({
