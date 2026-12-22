@@ -21,6 +21,7 @@ mod number;
 mod package;
 mod part_name;
 mod problem;
+mod rich_errors;
 mod shared_strings;
 mod sheet;
 mod skipped;

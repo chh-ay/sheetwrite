@@ -524,6 +524,91 @@ fn says_what_it_skipped_and_what_that_can_change() {
     );
 }
 
+/// One value with a `#SPILL!`, one with a `#CALC!` in another place, and one that is no error.
+#[test]
+fn reads_the_newer_errors() {
+    const RICH: &str = "http://schemas.microsoft.com/office/spreadsheetml/2017/richdata";
+    const RICH_KIND: &str = "http://schemas.microsoft.com/office/2017/06/relationships";
+
+    let part = |kind: &str, name: &str| {
+        let target = Target::Part(format!("xl/{name}.xml"));
+        (format!("{OFFICE}/{kind}"), target)
+    };
+    let rich = |kind: &str| {
+        (
+            format!("{RICH_KIND}/{kind}"),
+            Target::Part(format!("xl/{kind}.xml")),
+        )
+    };
+    let entry = |index: u32| {
+        format!("<bk><extLst><ext uri=\"x\"><r:rvb i=\"{index}\"/></ext></extLst></bk>")
+    };
+    let metadata = format!(
+        "<metadataTypes><metadataType name=\"XLDAPR\"/><metadataType name=\"XLRICHVALUE\"/>\
+         </metadataTypes><futureMetadata name=\"XLDAPR\"><bk/></futureMetadata>\
+         <futureMetadata name=\"XLRICHVALUE\">{}{}{}</futureMetadata>\
+         <cellMetadata><bk><rc t=\"1\" v=\"0\"/></bk></cellMetadata>\
+         <valueMetadata><bk><rc t=\"2\" v=\"2\"/></bk><bk><rc t=\"2\" v=\"1\"/></bk>\
+         <bk><rc t=\"2\" v=\"0\"/></bk><bk><rc t=\"1\" v=\"1\"/></bk></valueMetadata>",
+        entry(0),
+        entry(1),
+        entry(2)
+    );
+    let cells: String = [1, 2, 3, 4, 9]
+        .map(|rich_value| format!("<c t=\"e\" vm=\"{rich_value}\"><v>#VALUE!</v></c>"))
+        .concat();
+    let sheet = format!("<sheetData><row r=\"1\">{cells}</row></sheetData>");
+
+    let values = "<rv s=\"1\"><v>8</v><v>0</v></rv><rv s=\"0\"><v>8</v><v>13</v></rv>\
+                  <rv s=\"2\"><v>13</v></rv>";
+    let kinds = "<s t=\"_error\"><k n=\"colOffset\"/><k n=\"errorType\"/></s>\
+                 <s t=\"_error\"><k n=\"errorType\"/><k n=\"subType\"/></s>\
+                 <s t=\"_localImage\"><k n=\"errorType\"/></s>";
+
+    let mut package = PackageWriter::new(Vec::new());
+    let (main_kind, main_part) = part("officeDocument", "workbook");
+    package.relate(&main_kind, main_part).unwrap();
+    for (name, root, namespace, content, relationships) in [
+        (
+            "workbook",
+            "workbook",
+            MAIN,
+            ONE_SHEET,
+            vec![
+                part("worksheet", "sheet"),
+                part("sheetMetadata", "metadata"),
+                rich("rdRichValue"),
+                rich("rdRichValueStructure"),
+            ],
+        ),
+        ("sheet", "worksheet", MAIN, &sheet, vec![]),
+        ("metadata", "metadata", MAIN, &metadata, vec![]),
+        ("rdRichValue", "rvData", RICH, values, vec![]),
+        ("rdRichValueStructure", "rvStructures", RICH, kinds, vec![]),
+    ] {
+        let mut writing = package.start_part(&format!("xl/{name}.xml"), "").unwrap();
+        for (kind, target) in relationships {
+            writing.relate(&kind, target).unwrap();
+        }
+
+        let xml = format!("<{root} xmlns=\"{namespace}\" xmlns:r=\"{OFFICE}\">{content}</{root}>");
+        writing.write(xml.as_bytes()).unwrap();
+        package = writing.finish().unwrap();
+    }
+
+    let (read, _) = read_cells(&package.finish().unwrap()).unwrap();
+    assert_eq!(
+        read,
+        [
+            "0,0 0 #VALUE!",
+            "0,1 0 #CALC!",
+            "0,2 0 #SPILL!",
+            "0,3 0 #VALUE!",
+            "0,4 0 #VALUE!"
+        ]
+    );
+}
+
 fn read_column_settings(columns: &str) -> Result<Vec<ColumnSettings>> {
     let sheet = format!("<cols>{columns}</cols><sheetData/>");
     let file = write_workbook(ONE_SHEET, "", &sheet);
