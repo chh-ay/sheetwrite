@@ -533,6 +533,9 @@ export function unknownSheetError(sheet: string): SheetwriteError {
 }
 
 /** A datasource page or option that breaks the datasource protocol. */
-export function datasourceFailure(message: SheetwriteErrorMessage): SheetwriteError {
-  return new SheetwriteError("datasource-request-failed", "datasource-request", message);
+export function datasourceFailure(
+  message: SheetwriteErrorMessage,
+  options?: SheetwriteErrorOptions,
+): SheetwriteError {
+  return new SheetwriteError("datasource-request-failed", "datasource-request", message, options);
 }

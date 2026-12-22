@@ -317,6 +317,7 @@ export type {
   DataSource,
   DataSourceCapabilities,
   DataSourceColumnBand,
+  DataSourceErrorEvent,
   DataSourcePage,
   DataSourceRequest,
   DataSourceStorageOptions,

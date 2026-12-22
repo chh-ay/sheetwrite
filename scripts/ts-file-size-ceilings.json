@@ -271,18 +271,28 @@
       "reason": "circular references: the engine's loops and a loaded formula's saved value"
     },
     {
-      "file": "packages/core/src/grid.ts",
-      "lines": 7384,
-      "reason": "CSV files: downloadCsv with options and its notice of hidden rows, and a store as the workbook option"
+      "file": "packages/core/src/store/data-engine.ts",
+      "lines": 6674,
+      "reason": "undo reads each inverse just before its operation applies"
     },
     {
       "file": "packages/core/src/types/grid.ts",
-      "lines": 2294,
+      "lines": 2286,
+      "reason": "history-step's shortened"
+    },
+    {
+      "file": "packages/core/src/grid.ts",
+      "lines": 7351,
+      "reason": "CSV files: downloadCsv with options, and a store as the workbook option"
+    },
+    {
+      "file": "packages/core/src/types/grid.ts",
+      "lines": 2298,
       "reason": "CSV files: downloadCsv's options and report, and a store as the workbook option"
     },
     {
       "file": "packages/core/src/store/data-engine.ts",
-      "lines": 6726,
+      "lines": 6740,
       "reason": "CSV files: loading a file's cells and writing rows, on the engine handles this class keeps private"
     }
   ]

@@ -326,11 +326,11 @@ import {
   validValidationRules,
   visibleSheetNeighbor,
 } from "./ranges.js";
-import { type SetRun, setRunAt } from "./set-runs.js";
+import { endOfSets, type SetRun, setRunAt } from "./set-runs.js";
 import { SheetRegistry } from "./sheet-registry.js";
 import { StoreSnapshotCodec } from "./snapshot-codec.js";
 import { sortKeyArguments } from "./sort-key-arguments.js";
-import { CellLoads } from "./unloaded-cells.js";
+import { CellLoads, type UnloadedIssue } from "./unloaded-cells.js";
 import { type StoreValidationReads, storeValidationReads } from "./validation-reads.js";
 import { StoreViewState } from "./view-state.js";
 import { StoreWindowReader } from "./window-reader.js";
@@ -739,7 +739,7 @@ export interface StoreDataEngineEffects {
    * target gone or out of bounds, or nothing to change) is not a refusal: a
    * remote operation racing a structural edit lands that way on every peer.
    */
-  readonly refused?: { readonly operationIndex: number; readonly message: string };
+  readonly refused?: Extract<MutationIssue, { kind: "invalid-operation" | "incomplete-data" }>;
 }
 
 /** Refusal messages, in Excel's words where Excel has one. */
@@ -3826,12 +3826,15 @@ export class StoreDataEngine {
       captureDetailedChanges = false,
       trustedHistory = false,
       replayPivotSources = false,
+      beforeApply,
     }: {
       remoteLoad: boolean;
       captureChanges: boolean;
       captureDetailedChanges?: boolean;
       trustedHistory?: boolean;
       replayPivotSources?: boolean;
+      /** Runs just before `operations`, one operation or a run of `set`s, apply; an issue refuses them. */
+      beforeApply?: (operations: readonly DocumentOp[], index: number) => UnloadedIssue | null;
     },
   ): StoreDataEngineEffects {
     // A check that spans this write reads its lists again after it.
@@ -3854,9 +3857,16 @@ export class StoreDataEngine {
       // A paged sheet can refuse a block midway, once its dirty cells run out.
       const writes_runs = this.storage_options.storage !== "paged";
       let single_until = 0;
+      let announced_until = 0;
       for (let operation_index = 0; operation_index < patches.length; operation_index++) {
         const patch = patches[operation_index];
         if (patch === undefined) continue;
+        if (beforeApply && operation_index >= announced_until) {
+          announced_until = endOfSets(patches, operation_index);
+          const operations = patches.slice(operation_index, announced_until);
+          refused = beforeApply(operations, operation_index) ?? undefined;
+          if (refused) break;
+        }
         const run =
           patch.op === "set" &&
           writes_runs &&
@@ -3880,7 +3890,13 @@ export class StoreDataEngine {
         this.refusal = null;
         if (!this.apply_patch(patch, changes, captureDetailedChanges, trustedHistory)) {
           if (this.refusal === null) continue;
-          refused = { operationIndex: operation_index, message: this.refusal };
+          const message = this.refusal;
+          refused = {
+            kind: "invalid-operation",
+            severity: "error",
+            operationIndex: operation_index,
+            message,
+          };
           break;
         }
         if (rewrites.length > 0) {

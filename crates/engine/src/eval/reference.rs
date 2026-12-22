@@ -32,6 +32,7 @@ use crate::store::names::NameScope;
 use crate::store::CellStore;
 use crate::types::{CellRange, EvalResult, FormulaError, Value};
 
+use super::argument::Reference;
 use super::lookup::{option_code, positive_index};
 use super::matrix::{optional_ast, range_from_ast, EvalMatrix, SPILL_MAX_COLS, SPILL_MAX_ROWS};
 use super::place::{current_formula_origin, read_shifted};
@@ -186,7 +187,7 @@ const fn sheet_ref(handle: SheetHandle) -> SheetRef {
 
 /// A reference this evaluation computed. It names the cells it was computed
 /// for, so it is `$`-fixed and a reference shift does not move it again.
-const fn range_ast(range: CellRange) -> Ast {
+pub(super) const fn range_ast(range: CellRange) -> Ast {
     Ast::AbsRange(
         sheet_ref(range.sheet),
         range.row_start,
@@ -496,21 +497,10 @@ impl CellStore {
             return Err(FormulaError::Value);
         }
 
-        let written = range_from_ast(&arguments[0], self.name_scope(sheet));
-        // A LAMBDA parameter bound to a range is that range (`LAMBDA(r,OFFSET(r,1,0))`).
-        let base = written.or_else(|| {
-            super::analysis::lambda::parameter_reference(pass.results.call_frame(), &arguments[0])
-        });
-        let source = match base {
-            Some(source) => source,
-            None => {
-                return Err(match self.eval_ast(&arguments[0], sheet, pass, depth + 1) {
-                    Value::Error(error) => error,
-                    Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Blank => {
-                        FormulaError::Value
-                    }
-                });
-            }
+        let at = EvalAt::new(sheet, depth + 1);
+        let base = self.eval_argument(&arguments[0], at, pass);
+        let Reference::Range(source) = base.into_reference()? else {
+            return Err(FormulaError::Value);
         };
         let mut number = |index: usize| match arguments.get(index) {
             None | Some(Ast::Missing) => Ok(None),

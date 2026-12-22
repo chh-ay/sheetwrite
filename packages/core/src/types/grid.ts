@@ -37,7 +37,7 @@ import type {
   AggregateOp,
   ColumnarData,
   DataSource,
-  DataSourceRequest,
+  DataSourceErrorEvent,
   DataSourceStorageOptions,
 } from "./data.js";
 import type {
@@ -1402,12 +1402,16 @@ export interface GridEvents {
   /** Emitted after the visible sheet changes (direct call or cross-sheet scroll). */
   "active-sheet": { sheet: SheetId };
   /**
-   * An undo or redo applied a step. `step` names it as Excel's undo list does
-   * ("Typing", "Paste", "Insert Rows"); `range` spans the cells it changed on
-   * the sheet it shows, in sheet rows, or is null when it changed no cells.
-   * The spreadsheet shell's status bar shows it: "Undo: Paste in B2:D9".
+   * An undo or redo applied `step`, named as in Excel's undo list ("Typing", "Paste").
+   * `range` spans the cells it changed on the sheet it shows, in sheet rows; null for none.
+   * `shortened`: someone else deleted cells of the step, so it left those out.
    */
-  "history-step": { direction: "undo" | "redo"; step: string; range: Range | null };
+  "history-step": {
+    direction: "undo" | "redo";
+    step: string;
+    range: Range | null;
+    shortened: boolean;
+  };
   /** The user followed a hyperlink in a cell. */
   "hyperlink-activate": HyperlinkActivationEvent;
   /** Emitted after `setTheme` or `replaceTheme` changes the base theme. Holds a copy. */
@@ -1419,11 +1423,8 @@ export interface GridEvents {
    * `fatal`.
    */
   "renderer-fallback": { requested: "worker"; error: SheetwriteError };
-  /** A `DataSource.getRows` call failed; `request` is the request it was given. */
-  "datasource-error": {
-    request: Omit<DataSourceRequest, "signal">;
-    error: SheetwriteError;
-  };
+  /** A `DataSource.getRows` call failed. Fires for each failed try. */
+  "datasource-error": DataSourceErrorEvent;
   /**
    * The rows the grid shows started (`waiting: true`) or stopped waiting on
    * `DataSource.getRows`. Fires once per change, a microtask after it, so a
@@ -2257,7 +2258,10 @@ export interface Grid extends Disposable {
   rendererKind(): "canvas" | "worker";
   /** Listen for a grid event; returns the function that removes the listener. */
   on<E extends keyof GridEvents>(evt: E, fn: (e: GridEvents[E]) => void): () => void;
-  /** Repaint the grid now, for example after a custom renderer's inputs changed. */
+  /**
+   * Repaint the grid now, for example after a custom renderer's inputs changed,
+   * and ask the datasource again for rows it failed to load.
+   */
   refresh(): void;
   /**
    * Free the memory this grid can build again. That is decoded cell strings,

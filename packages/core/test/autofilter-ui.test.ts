@@ -112,11 +112,11 @@ async function loaded(): Promise<void> {
   await Promise.resolve();
 }
 
-async function dropdown(): Promise<HTMLElement> {
-  await loaded();
-  const dialog = document.querySelector<HTMLElement>('[role="dialog"]');
-  if (!dialog) throw new Error("the dropdown did not open");
-  return dialog;
+function dropdown(): Promise<HTMLElement> {
+  return eventually(
+    () => document.querySelector<HTMLElement>('[role="dialog"]'),
+    "the dropdown opens",
+  );
 }
 
 /**
