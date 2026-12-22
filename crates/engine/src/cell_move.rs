@@ -21,7 +21,8 @@ use rustc_hash::FxHashMap;
 use wasm_bindgen::prelude::*;
 
 use crate::calc::{
-    sheet_name_needs_quotes, shift_range, Ast, RangeFlags, SheetRef, SHEET_COLS, SHEET_ROWS,
+    carry_bounds, inserted_or_removed, lines_of, sheet_name_needs_quotes, Ast, RangeFlags,
+    SheetRef, SHEET_COLS, SHEET_ROWS,
 };
 use crate::cells::StyledCell;
 use crate::graph::DirtyRect;
@@ -229,16 +230,18 @@ impl CellMove {
             return Fate::Kept;
         }
         // Inserting at the block's start, or deleting from where it lands.
-        let (at, delta) = if landing >= block_start {
-            (block_start, i64::from(landing - block_start))
-        } else {
-            (landing, -i64::from(block_start - landing))
+        let Some(lines) = lines_of(
+            !down,
+            block_start.min(landing),
+            block_start.abs_diff(landing),
+        ) else {
+            return Fate::Kept;
         };
-        let Some((moved_start, moved_end)) =
-            shift_range(start, end, at, delta).filter(|&(moved_start, _)| moved_start <= last)
-        else {
+        let (mut moved_start, mut moved_end) = (start, end);
+        let shift = inserted_or_removed(lines, landing > block_start);
+        if !carry_bounds(shift, &mut moved_start, &mut moved_end) || moved_start > last {
             return Fate::Lost;
-        };
+        }
         let clamped_end = moved_end.min(last);
         if (moved_start, clamped_end) == (start, end) {
             Fate::Kept

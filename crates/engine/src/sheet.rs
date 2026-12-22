@@ -2,7 +2,7 @@
 //! rows, coordinated so that source writes detach spills and dirty the
 //! formulas that read them.
 
-use crate::calc::{Axis, AxisChange, AxisEdit};
+use crate::calc::{inserted_or_removed, AxisEdit};
 use crate::cells::{CellStorage, PagedShape, SourceCell};
 use crate::change::LostSources;
 use crate::convert::usize_from_u32;
@@ -16,6 +16,8 @@ use crate::transfer::Writer;
 #[cfg(any(target_arch = "wasm32", test))]
 use crate::transfer::{Reader, TransferResult};
 use crate::types::{CellKey, FormulaEntry, FormulaError, KIND_ERROR, KIND_STRING};
+use sheetwrite_base::shift::Lines;
+use sheetwrite_base::Axis;
 
 pub(crate) struct SheetData {
     pub(crate) cells: CellStorage,
@@ -132,37 +134,35 @@ impl SheetData {
         self.formulas.clear_dirty();
     }
 
-    /// Inserts `delta` blank rows or columns of this sheet (`names.sheet`) at
-    /// `at`, or removes `-delta` of them. The formulas move only after the
-    /// cells did; on error nothing changes. The caller keeps the change inside
-    /// the sheet.
+    /// Inserts blank `lines` of this sheet (`names.sheet`), or removes them.
+    /// The formulas move only after the cells did; on error nothing changes.
+    /// The caller keeps the change inside the sheet.
     pub(crate) fn shift_lines(
         &mut self,
-        axis: Axis,
-        (at, delta): (u32, i64),
+        lines: Lines,
+        inserted: bool,
         names: NameScope<'_>,
         slots: &mut FormulaStore,
         lost: &mut LostSources<'_>,
     ) -> Result<(), String> {
-        let count = usize_from_u32(u32::try_from(delta.unsigned_abs()).unwrap_or(u32::MAX));
-        let start = usize_from_u32(at);
-        match (axis, delta > 0) {
-            (Axis::Row, true) => self.cells.insert_rows(start, count)?,
-            (Axis::Row, false) => self.cells.delete_rows(start, count)?,
-            (Axis::Col, true) => self.cells.insert_cols(start, count)?,
-            (Axis::Col, false) => self.cells.delete_cols(start, count)?,
+        let (first, count) = (lines.first, lines.count.get());
+        let (start, size) = (usize_from_u32(first), usize_from_u32(count));
+        match (lines.axis, inserted) {
+            (Axis::Row, true) => self.cells.insert_rows(start, size)?,
+            (Axis::Row, false) => self.cells.delete_rows(start, size)?,
+            (Axis::Column, true) => self.cells.insert_cols(start, size)?,
+            (Axis::Column, false) => self.cells.delete_cols(start, size)?,
         }
         let edit = AxisEdit {
-            axis,
-            change: AxisChange::Shift { at, delta },
+            shift: inserted_or_removed(lines, inserted),
             formula_sheet: names.sheet,
             edited_sheet: names.sheet,
         };
         self.formulas.shift_lines(&edit, names, slots, lost);
-        match (axis, delta > 0) {
-            (Axis::Row, true) => self.visibility.insert_rows(at, count as u32),
-            (Axis::Row, false) => self.visibility.delete_rows(at, count as u32),
-            (Axis::Col, _) => {}
+        match (lines.axis, inserted) {
+            (Axis::Row, true) => self.visibility.insert_rows(first, count),
+            (Axis::Row, false) => self.visibility.delete_rows(first, count),
+            (Axis::Column, _) => {}
         }
         Ok(())
     }

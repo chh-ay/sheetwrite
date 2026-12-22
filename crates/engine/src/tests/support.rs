@@ -2,7 +2,7 @@
 //! crate that need loaded data.
 
 use super::*;
-use crate::calc::{rewrite_axis, Ast, Axis, AxisChange, AxisEdit};
+use crate::calc::{inserted_or_removed, lines_of, rewrite_axis, Ast, AxisEdit};
 
 /// Loads numeric fixture data with the packed column writer.
 pub(crate) fn write_number_column(
@@ -345,7 +345,7 @@ pub(super) fn shift_rows(
     formula_sheet: SheetHandle,
     edited: SheetHandle,
 ) -> bool {
-    shift(ast, Axis::Row, (at, delta), formula_sheet, edited)
+    shift(ast, false, (at, delta), formula_sheet, edited)
 }
 
 /// Column counterpart of [`shift_rows`].
@@ -356,21 +356,22 @@ pub(super) fn shift_cols(
     formula_sheet: SheetHandle,
     edited: SheetHandle,
 ) -> bool {
-    shift(ast, Axis::Col, (at, delta), formula_sheet, edited)
+    shift(ast, true, (at, delta), formula_sheet, edited)
 }
 
 fn shift(
     ast: &mut Ast,
-    axis: Axis,
+    columns: bool,
     (at, delta): (u32, i64),
     formula_sheet: SheetHandle,
     edited_sheet: SheetHandle,
 ) -> bool {
+    let count = u32::try_from(delta.unsigned_abs()).unwrap();
+    let lines = lines_of(columns, at, count).unwrap();
     rewrite_axis(
         ast,
         AxisEdit {
-            axis,
-            change: AxisChange::Shift { at, delta },
+            shift: inserted_or_removed(lines, delta > 0),
             formula_sheet,
             edited_sheet,
         },

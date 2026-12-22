@@ -4,23 +4,17 @@
 use std::borrow::Borrow;
 
 use super::CellStore;
+use crate::convert::u32_from_usize;
 use crate::eval::calculated_slot;
 use crate::graph::{DirtyRect, DirtySeeds};
 use crate::sheet::SheetData;
 use crate::sheet_handle::SheetHandle;
 use crate::spill::{spill_ownership_within_budget, SpillRange, VacatedSpill};
 use crate::types::{CellKey, FormulaError, FormulaResult, StringStorage, Value, KIND_EMPTY};
+use sheetwrite_base::shift::LineShift;
 
 /// Output cells one pivot may fill; more gives `#NUM!`.
 pub(crate) const MAX_PIVOT_OUTPUT_CELLS: usize = 1_000_000;
-
-/// The axis of a row or column insert or delete that moves pivot anchors
-/// and sources.
-#[derive(Clone, Copy)]
-pub(crate) enum ShiftAxis {
-    Rows,
-    Cols,
-}
 
 /// Writes `value` as the calculated value of a pivot anchor. An anchor that
 /// holds a source or a formula keeps it. Returns whether the value changed.
@@ -71,22 +65,16 @@ pub(super) fn attempt_cut(data: &SheetData, attempt: SpillRange, installed: bool
     }
 }
 
-/// Shifts the anchor coordinate `index` for an insert (`delta > 0`) or a
-/// delete at `at`. An anchor whose row or column is deleted moves to the
-/// first surviving one at the deletion, as core moves it.
-pub(super) fn shift_anchor(index: u32, at: u32, delta: i64, extent_after: usize) -> u32 {
-    if index < at {
-        return index;
-    }
-    if delta >= 0 {
-        return index.saturating_add(delta as u32);
-    }
-    let count = (-delta) as u32;
-    if index - at >= count {
-        index - count
-    } else {
-        at.min(extent_after.saturating_sub(1) as u32)
-    }
+/// Moves the anchor's row or column `index` with an insert or a delete. An
+/// anchor whose line is deleted moves to the first one left at the deletion,
+/// as core moves it.
+pub(super) fn shift_anchor(index: u32, shift: LineShift, length_after: usize) -> u32 {
+    shift.carry_line(index).unwrap_or_else(|| {
+        let (LineShift::Insert(lines) | LineShift::Remove(lines) | LineShift::Move { lines, .. }) =
+            shift;
+        let last_line = u32_from_usize(length_after.saturating_sub(1));
+        lines.first.min(last_line)
+    })
 }
 
 /// What placing a pivot's output did.

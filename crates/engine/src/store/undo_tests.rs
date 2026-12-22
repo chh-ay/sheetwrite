@@ -3,8 +3,8 @@
 
 use super::names::DefinedName;
 use super::*;
-use crate::calc::Axis;
 use crate::change::Before;
+use sheetwrite_base::Axis;
 
 const ROWS: usize = 12;
 const COLUMNS: usize = 6;
@@ -148,10 +148,10 @@ fn a_removal_and_its_record_restore_every_other_formula_name_and_table() {
         for _ in 0..4 {
             let sheet = book.sheets[random.below(3)];
             let handle = SheetHandle::from_raw(sheet);
-            let axis = [Axis::Row, Axis::Col][random.below(2)];
+            let axis = [Axis::Row, Axis::Column][random.below(2)];
             let length = match axis {
                 Axis::Row => book.store.row_count(sheet),
-                Axis::Col => columns(&book.store, sheet),
+                Axis::Column => columns(&book.store, sheet),
             };
             let at = random.below(length);
             let count = 1 + random.below(2);
@@ -188,7 +188,7 @@ fn a_removal_and_its_record_restore_every_other_formula_name_and_table() {
                 first.map(|line| (expected.get(line), restored.get(line))),
                 None,
                 "seed {seed}, sheet {sheet}, columns {}, at {at}, count {count}, inserts {inserts}\nedited {edited:#?}",
-                matches!(axis, Axis::Col)
+                matches!(axis, Axis::Column)
             );
         }
     }
@@ -217,7 +217,7 @@ fn removed_cells(
         for column in 0..columns(store, sheet) {
             let line = match axis {
                 Axis::Row => row,
-                Axis::Col => column,
+                Axis::Column => column,
             };
             if (at..at + count).contains(&line) {
                 cells.push((

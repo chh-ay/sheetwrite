@@ -10,14 +10,15 @@
 use wasm_bindgen::prelude::wasm_bindgen;
 
 use crate::calc::{
-    area, lex_token, parse_a1, rewrite_axis, sheet_name_key, translate_relative_refs, write_ast,
-    write_ast_with_names, AreaEnd, AreaRef, Ast, Axis, AxisChange, AxisEdit, CellRef, Func,
-    NodeVisit, Tok, WrittenNames,
+    area, inserted_or_removed, lex_token, lines_of, parse_a1, rewrite_axis, sheet_name_key,
+    translate_relative_refs, write_ast, write_ast_with_names, AreaEnd, AreaRef, Ast, AxisEdit,
+    CellRef, Func, NodeVisit, Tok, WrittenNames,
 };
 use crate::cell_move::{move_cell_refs, CellMove};
 use crate::sheet_handle::SheetHandle;
 use crate::store::names::NameTable;
 use crate::types::FormulaError;
+use sheetwrite_base::shift::LineShift;
 
 /// Move the relative references of a copied formula by the distance from
 /// its source cell to its target cell. Absolute parts stay; a reference
@@ -82,11 +83,10 @@ pub fn shift_formula_axis(
     )]
     delta: i32,
 ) -> String {
-    let change = AxisChange::Shift {
-        at,
-        delta: i64::from(delta),
+    let Some(lines) = lines_of(columns, at, delta.unsigned_abs()) else {
+        return source.to_owned();
     };
-    rewrite_own_sheet(source, columns, change)
+    rewrite_own_sheet(source, inserted_or_removed(lines, delta > 0))
 }
 
 /// Follow `count` rows or columns moved from `from` to `to` on the formula's
@@ -113,7 +113,10 @@ pub fn move_formula_axis(
     )]
     to: u32,
 ) -> String {
-    rewrite_own_sheet(source, columns, AxisChange::Move { from, count, to })
+    let Some(lines) = lines_of(columns, from, count) else {
+        return source.to_owned();
+    };
+    rewrite_own_sheet(source, LineShift::Move { lines, to })
 }
 
 /// Follow a block of cells cut and pasted on the formula's own sheet, as
@@ -160,11 +163,10 @@ pub fn move_formula_cells(
 
 /// A structural edit moves cells, so absolute and relative parts both follow
 /// it. A reference qualified by a sheet name is left to that sheet's edit.
-fn rewrite_own_sheet(source: &str, columns: bool, change: AxisChange) -> String {
+fn rewrite_own_sheet(source: &str, shift: LineShift) -> String {
     let own_sheet = SheetHandle::from_raw(0);
     let edit = AxisEdit {
-        axis: if columns { Axis::Col } else { Axis::Row },
-        change,
+        shift,
         formula_sheet: own_sheet,
         edited_sheet: own_sheet,
     };

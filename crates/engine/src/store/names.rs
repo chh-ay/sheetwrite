@@ -40,11 +40,11 @@ use uses::{
 
 use super::{workbook_name_key, CellStore};
 use crate::calc::{
-    bind_defined_names, follow_edit, follow_edit_back, for_each_table_ref, invalidate_sheet_refs,
-    is_external_sheet, parse, parse_name, relative_reach, rename_sheet_refs,
+    bind_defined_names, carry_bounds, follow_edit, follow_edit_back, for_each_table_ref,
+    invalidate_sheet_refs, is_external_sheet, parse, parse_name, relative_reach, rename_sheet_refs,
     resolve_structured_refs, sheet_name_key, sheet_name_needs_quotes, translate_name_refs,
-    write_sheet_name, ArrayLiteral, Ast, Axis, AxisChange, AxisEdit, LostReferences, NameId,
-    NamedRangeRef, NodeVisit, RefFlags, StructuralEdit, WrittenNames, SHEET_COLS, SHEET_ROWS,
+    write_sheet_name, ArrayLiteral, Ast, AxisEdit, LostReferences, NameId, NamedRangeRef,
+    NodeVisit, RefFlags, StructuralEdit, WrittenNames, SHEET_COLS, SHEET_ROWS,
 };
 use crate::cell_move::{move_cell_refs, CellMove};
 use crate::change::NameBefore;
@@ -56,6 +56,8 @@ use crate::memory::MemoryOwnerStats;
 use crate::sheet_handle::SheetHandle;
 use crate::tables::TableSlots;
 use crate::types::{AbsCellKey, CellRange, FormulaEntry, FormulaError, Value};
+use sheetwrite_base::shift::LineShift;
+use sheetwrite_base::Axis;
 
 #[cfg(test)]
 thread_local! {
@@ -164,16 +166,11 @@ impl NameEntry {
 
 /// Follows a change of the rows or columns of the range's sheet; `false` when
 /// the change removes the whole range.
-fn move_range_lines(range: &mut NamedRangeRef, axis: Axis, change: AxisChange) -> bool {
-    let (start, end) = match axis {
-        Axis::Row => (&mut range.row_start, &mut range.row_end),
-        Axis::Col => (&mut range.col_start, &mut range.col_end),
-    };
-    let Some(span) = change.span((*start, *end)) else {
-        return false;
-    };
-    (*start, *end) = span;
-    true
+fn move_range_lines(range: &mut NamedRangeRef, shift: LineShift) -> bool {
+    match shift.axis() {
+        Axis::Row => carry_bounds(shift, &mut range.row_start, &mut range.row_end),
+        Axis::Column => carry_bounds(shift, &mut range.col_start, &mut range.col_end),
+    }
 }
 
 /// Follows a block of cells that moves in a named range, as a range in a
@@ -1600,14 +1597,12 @@ impl CellStore {
     /// back would not restore to `before`.
     pub(super) fn follow_lines_in_names(
         &mut self,
-        axis: Axis,
-        change: AxisChange,
+        shift: LineShift,
         edited_sheet: SheetHandle,
         before: &mut Vec<NameBefore>,
     ) -> Vec<String> {
         let edit = AxisEdit {
-            axis,
-            change,
+            shift,
             formula_sheet: SheetHandle::NONE,
             edited_sheet,
         };
@@ -1629,11 +1624,11 @@ impl CellStore {
                     }
                     DefinedName::Range(range) if range.sheet == edited_sheet => {
                         let original = range.clone();
-                        let kept = move_range_lines(range, axis, change);
+                        let kept = move_range_lines(range, shift);
                         let differs = !kept || *range != original;
                         let mut back = range.clone();
                         if !kept
-                            || !move_range_lines(&mut back, axis, change.reversed())
+                            || !move_range_lines(&mut back, shift.reversed())
                             || back != original
                         {
                             before.push(NameBefore::Range(original));

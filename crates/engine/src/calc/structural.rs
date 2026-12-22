@@ -1,27 +1,51 @@
 //! Rewriting references when rows or columns are inserted, removed or moved.
 
 use super::*;
+use sheetwrite_base::shift::{LineShift, Lines};
+use sheetwrite_base::{Axis, Span};
+use std::num::NonZeroU32;
 
-#[derive(Clone, Copy)]
-pub(crate) enum Axis {
-    Row,
-    Col,
+/// The rows or columns that a sheet has at most.
+pub(super) const fn sheet_length(axis: Axis) -> u32 {
+    match axis {
+        Axis::Row => SHEET_ROWS,
+        Axis::Column => SHEET_COLS,
+    }
 }
 
-impl Axis {
-    pub(super) const fn len(self) -> u32 {
-        match self {
-            Self::Row => SHEET_ROWS,
-            Self::Col => SHEET_COLS,
-        }
-    }
+/// `count` rows, or columns, from `first`; `None` for none.
+pub(crate) const fn lines_of(columns: bool, first: u32, count: u32) -> Option<Lines> {
+    let Some(some) = NonZeroU32::new(count) else {
+        return None;
+    };
+    Some(Lines {
+        axis: if columns { Axis::Column } else { Axis::Row },
+        first,
+        count: some,
+    })
+}
 
-    const fn pick<'a>(self, row: &'a mut u32, column: &'a mut u32) -> &'a mut u32 {
-        match self {
-            Self::Row => row,
-            Self::Col => column,
-        }
+/// The insertion or the removal of `lines`.
+pub(crate) const fn inserted_or_removed(lines: Lines, inserted: bool) -> LineShift {
+    if inserted {
+        LineShift::Insert(lines)
+    } else {
+        LineShift::Remove(lines)
     }
+}
+
+/// Moves the inclusive bounds of a range with its lines; `false`, leaving
+/// them, when the edit removes them all.
+pub(crate) const fn carry_bounds(shift: LineShift, first: &mut u32, last: &mut u32) -> bool {
+    let Some(span) = shift.carry(Span {
+        first: *first,
+        last: *last,
+    }) else {
+        return false;
+    };
+    *first = span.first;
+    *last = span.last;
+    true
 }
 
 /// An edit that inserts, removes or moves cells, as one reference sees it.
@@ -123,54 +147,12 @@ pub(crate) fn follow_edit_back(ast: &mut Ast, edit: &impl StructuralEdit) -> boo
     follow_edit(ast, &edit.reversed(), &mut LostReferences::default())
 }
 
-/// What a row or column edit does to the indices of its axis.
-#[derive(Clone, Copy)]
-pub(crate) enum AxisChange {
-    /// `delta` rows or columns inserted (positive) or deleted (negative) at `at`.
-    Shift { at: u32, delta: i64 },
-    /// `count` rows or columns moved from `from`. `to` is the first index of
-    /// the moved block after the move.
-    Move { from: u32, count: u32, to: u32 },
-}
-
-impl AxisChange {
-    pub(crate) const fn reversed(self) -> Self {
-        match self {
-            Self::Shift { at, delta } => Self::Shift { at, delta: -delta },
-            Self::Move { from, count, to } => Self::Move {
-                from: to,
-                count,
-                to: from,
-            },
-        }
-    }
-
-    /// Where the row or column `index` is after the change; `None` when the
-    /// change removes it.
-    pub(crate) fn index(self, index: u32) -> Option<u32> {
-        match self {
-            Self::Shift { at, delta } => shift_index(index, at, delta),
-            Self::Move { from, count, to } => Some(moved_index(index, from, count, to)),
-        }
-    }
-
-    /// Where the inclusive span `start..=end` is after the change; `None`
-    /// when the change removes all of it.
-    pub(crate) fn span(self, (start, end): (u32, u32)) -> Option<(u32, u32)> {
-        match self {
-            Self::Shift { at, delta } => shift_range(start, end, at, delta),
-            Self::Move { from, count, to } => moved_span(start, end, from, count, to),
-        }
-    }
-}
-
-/// One axis change on `edited_sheet`, as the formulas on `formula_sheet` see
+/// Lines of `edited_sheet` that move, as the formulas on `formula_sheet` see
 /// it. A defined name's formula has no sheet: [`SheetHandle::NONE`] leaves the
 /// references that name no sheet alone.
 #[derive(Clone, Copy)]
 pub(crate) struct AxisEdit {
-    pub(crate) axis: Axis,
-    pub(crate) change: AxisChange,
+    pub(crate) shift: LineShift,
     pub(crate) formula_sheet: SheetHandle,
     pub(crate) edited_sheet: SheetHandle,
 }
@@ -182,19 +164,25 @@ enum Along<'a> {
 }
 
 impl Along<'_> {
-    const fn bounds(&self) -> (u32, u32) {
+    const fn span(&self) -> Span {
         match self {
-            Self::Index(index) => (**index, **index),
-            Self::Span(start, end) => (**start, **end),
+            Self::Index(index) => Span {
+                first: **index,
+                last: **index,
+            },
+            Self::Span(first, last) => Span {
+                first: **first,
+                last: **last,
+            },
         }
     }
 
-    const fn set(self, (first, last): (u32, u32)) {
+    const fn set(self, span: Span) {
         match self {
-            Self::Index(index) => *index = first,
-            Self::Span(start, end) => {
-                *start = first;
-                *end = last;
+            Self::Index(index) => *index = span.first,
+            Self::Span(first, last) => {
+                *first = span.first;
+                *last = span.last;
             }
         }
     }
@@ -205,24 +193,20 @@ impl StructuralEdit for AxisEdit {
         let Some(along) = self.along(node) else {
             return false;
         };
-        let before = along.bounds();
+        let before = along.span();
         // Most references move as a whole or not at all.
         if let Some(after) = self.moved_whole(before) {
             along.set(after);
             return after != before;
         }
 
-        let moved = |edit: &Self, bounds: (u32, u32)| match along {
-            Along::Index(_) => edit.moved_index(bounds.0).map(|index| (index, index)),
-            Along::Span(..) => edit.moved_span(bounds),
-        };
-        let after = moved(self, before);
-        let restored = after.and_then(|bounds| moved(&self.reversed(), bounds)) == Some(before);
+        let after = self.moved(before);
+        let restored = after.and_then(|span| self.reversed().moved(span)) == Some(before);
         if !restored {
             lost.keep(node);
         }
         match (after, self.along(node)) {
-            (Some(bounds), Some(target)) => target.set(bounds),
+            (Some(span), Some(target)) => target.set(span),
             _ => *node = Ast::InvalidRef,
         }
         after != Some(before)
@@ -230,7 +214,7 @@ impl StructuralEdit for AxisEdit {
 
     fn reversed(&self) -> Self {
         Self {
-            change: self.change.reversed(),
+            shift: self.shift.reversed(),
             ..*self
         }
     }
@@ -242,34 +226,14 @@ pub(crate) fn rewrite_axis(ast: &mut Ast, edit: AxisEdit) -> bool {
     follow_edit(ast, &edit, &mut LostReferences::default())
 }
 
-/// Follow `count` rows or columns of `edited_sheet` moved from `from` to
-/// `to`, in a formula on `formula_sheet`.
-pub(crate) fn move_refs(
-    ast: &mut Ast,
-    edited_sheet: SheetHandle,
-    formula_sheet: SheetHandle,
-    columns: bool,
-    (from, count, to): (u32, u32, u32),
-) -> bool {
-    rewrite_axis(
-        ast,
-        AxisEdit {
-            axis: if columns { Axis::Col } else { Axis::Row },
-            change: AxisChange::Move { from, count, to },
-            formula_sheet,
-            edited_sheet,
-        },
-    )
-}
-
 impl AxisEdit {
     /// Where the edit puts the cell at `key` of the edited sheet; `None` when
     /// it removes the cell. A cell pushed past the last row or column keeps
     /// its index, and the sheet's own size decides whether it still fits.
     pub(crate) fn moved_cell(&self, (row, column): (u32, u32)) -> Option<(u32, u32)> {
-        match self.axis {
-            Axis::Row => Some((self.change.index(row)?, column)),
-            Axis::Col => Some((row, self.change.index(column)?)),
+        match self.shift.axis() {
+            Axis::Row => Some((self.shift.carry_line(row)?, column)),
+            Axis::Column => Some((row, self.shift.carry_line(column)?)),
         }
     }
 
@@ -278,23 +242,24 @@ impl AxisEdit {
     #[inline]
     fn along<'a>(&self, node: &'a mut Ast) -> Option<Along<'a>> {
         let on_edited_sheet = self.formula_sheet == self.edited_sheet;
+        let axis = self.shift.axis();
         match node {
             Ast::Cell(row, column, _) if on_edited_sheet => {
-                Some(Along::Index(self.axis.pick(row, column)))
+                Some(Along::Index(pick(axis, row, column)))
             }
             Ast::AbsCell(sheet, row, column, _) if sheet.handle == self.edited_sheet => {
-                Some(Along::Index(self.axis.pick(row, column)))
+                Some(Along::Index(pick(axis, row, column)))
             }
             Ast::Range(r0, c0, r1, c1, _) if on_edited_sheet => {
-                Some(Along::Span(self.axis.pick(r0, c0), self.axis.pick(r1, c1)))
+                Some(Along::Span(pick(axis, r0, c0), pick(axis, r1, c1)))
             }
             Ast::AbsRange(sheet, r0, c0, r1, c1, _) if sheet.handle == self.edited_sheet => {
-                Some(Along::Span(self.axis.pick(r0, c0), self.axis.pick(r1, c1)))
+                Some(Along::Span(pick(axis, r0, c0), pick(axis, r1, c1)))
             }
             Ast::Structured(reference) if reference.sheet == self.edited_sheet => {
-                Some(match self.axis {
+                Some(match axis {
                     Axis::Row => Along::Span(&mut reference.row_start, &mut reference.row_end),
-                    Axis::Col => Along::Index(&mut reference.column),
+                    Axis::Column => Along::Index(&mut reference.column),
                 })
             }
             _ => None,
@@ -305,133 +270,42 @@ impl AxisEdit {
     /// leaves alone, ends up. The edit back always restores it. `None` for any
     /// other reference, which needs the full rules.
     #[inline]
-    fn moved_whole(&self, (start, end): (u32, u32)) -> Option<(u32, u32)> {
-        let AxisChange::Shift { at, delta } = self.change else {
+    fn moved_whole(&self, span: Span) -> Option<Span> {
+        let (lines, first_moved) = match self.shift {
+            LineShift::Insert(lines) => (lines, lines.first),
+            LineShift::Remove(lines) => (lines, lines.span().last.saturating_add(1)),
+            LineShift::Move { .. } => return None,
+        };
+        if span.last < lines.first {
+            return Some(span);
+        }
+        if span.first < first_moved {
             return None;
-        };
-        if end < at {
-            return Some((start, end));
         }
-        let first_shifted = i64::from(at) + (-delta).max(0);
-        let moved_end = i64::from(end) + delta;
-        if i64::from(start) < first_shifted || moved_end >= i64::from(self.axis.len()) {
-            return None;
-        }
-        Some((
-            u32::try_from(i64::from(start) + delta).ok()?,
-            u32::try_from(moved_end).ok()?,
-        ))
+        let after = self.shift.carry(span)?;
+        (after.last < sheet_length(lines.axis)).then_some(after)
     }
 
-    /// Where the cell at `index` is after the edit. A cell pushed past the
-    /// last row or column is deleted, as in Excel.
+    /// Where the lines of a reference are after the edit. A whole column or
+    /// row keeps spanning the sheet. Any other reference stops at the last row
+    /// or column, and is gone once it lies past it, as in Excel.
     #[inline]
-    fn moved_index(&self, index: u32) -> Option<u32> {
-        self.change
-            .index(index)
-            .filter(|&moved| moved < self.axis.len())
-    }
-
-    /// Where a range is after the edit. A whole column or row keeps spanning
-    /// its axis. Another range whose end is pushed past the sheet edge stops at
-    /// the last row or column.
-    #[inline]
-    fn moved_span(&self, (start, end): (u32, u32)) -> Option<(u32, u32)> {
-        let last = self.axis.len() - 1;
-        if start == 0 && end == last {
-            return Some((start, end));
+    fn moved(&self, span: Span) -> Option<Span> {
+        let end = sheet_length(self.shift.axis()) - 1;
+        if span.first == 0 && span.last == end {
+            return Some(span);
         }
-        let (moved_start, moved_end) = self.change.span((start, end))?;
-        (moved_start <= last).then_some((moved_start, moved_end.min(last)))
+        let after = self.shift.carry(span)?;
+        (after.first <= end).then(|| Span {
+            last: after.last.min(end),
+            ..after
+        })
     }
 }
 
-/// Shift one coordinate. `None` when the deletion removes it; the caller
-/// then writes `#REF!`.
-fn shift_index(index: u32, at: u32, delta: i64) -> Option<u32> {
-    if index < at {
-        return Some(index);
+const fn pick<'a>(axis: Axis, row: &'a mut u32, column: &'a mut u32) -> &'a mut u32 {
+    match axis {
+        Axis::Row => row,
+        Axis::Column => column,
     }
-    if delta < 0 && index < at.saturating_add(u32::try_from(-delta).unwrap_or(u32::MAX)) {
-        return None;
-    }
-    Some(clamp_index(i64::from(index) + delta))
-}
-
-/// Where `index` is after `count` indices move from `from` to `to`; `to` is
-/// the first index of the moved block after the move. A moved cell takes its
-/// references along, so a reference to one cell follows it.
-pub(crate) fn moved_index(index: u32, from: u32, count: u32, to: u32) -> u32 {
-    let block_end = from.saturating_add(count);
-    if (from..block_end).contains(&index) {
-        return to + (index - from);
-    }
-
-    let without_block = if index < from { index } else { index - count };
-    if without_block >= to {
-        without_block + count
-    } else {
-        without_block
-    }
-}
-
-/// The inclusive span `start..=end` after `count` indices move from `from`
-/// to `to`, as Excel's Insert Cut Cells changes a range. A span inside the
-/// moved block moves with it. Any other span changes as if the block were
-/// deleted where it was and inserted where it lands: it loses the moved
-/// indices it held, a cut corner included, and grows by the block when the
-/// block lands after its first index and at or before its last.
-pub(crate) fn moved_span(
-    start: u32,
-    end: u32,
-    from: u32,
-    count: u32,
-    to: u32,
-) -> Option<(u32, u32)> {
-    if from <= start && end < from.saturating_add(count) {
-        return Some((
-            moved_index(start, from, count, to),
-            moved_index(end, from, count, to),
-        ));
-    }
-
-    let (closed_start, closed_end) = shift_range(start, end, from, -i64::from(count))?;
-    shift_range(closed_start, closed_end, to, i64::from(count))
-}
-
-/// Shift or contract an inclusive range; deleting every target invalidates it.
-pub(crate) fn shift_range(start: u32, end: u32, at: u32, delta: i64) -> Option<(u32, u32)> {
-    if delta >= 0 {
-        let shifted_start = if start >= at {
-            clamp_index(i64::from(start) + delta)
-        } else {
-            start
-        };
-        let shifted_end = if end >= at {
-            clamp_index(i64::from(end) + delta)
-        } else {
-            end
-        };
-        return Some((shifted_start, shifted_end));
-    }
-
-    let count = u32::try_from(-delta).unwrap_or(u32::MAX);
-    let deleted_end = at.saturating_add(count);
-    if end < at {
-        return Some((start, end));
-    }
-    if start >= deleted_end {
-        return Some((start - count, end - count));
-    }
-
-    match (start < at, end >= deleted_end) {
-        (true, true) => Some((start, end - count)),
-        (true, false) => Some((start, at.saturating_sub(1))),
-        (false, true) => Some((at, end - count)),
-        (false, false) => None,
-    }
-}
-
-fn clamp_index(shifted: i64) -> u32 {
-    u32::try_from(shifted.max(0)).unwrap_or(u32::MAX)
 }
