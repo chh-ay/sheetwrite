@@ -712,7 +712,7 @@ fn workday(values: &FuncAccumulator) -> Result<f64, FormulaError> {
     require_arity(values, 2, 3)?;
     let current = serial_date_arg(values, 0)?;
     let days = workdays_arg(values)?;
-    // Excel reads no holidays then: `=WORKDAY(45000,0,"x")` is 45000.
+    // Excel checks no holiday then: `=WORKDAY(45000,0,"x")` is 45000.
     if days == 0 {
         return Ok(current as f64);
     }
