@@ -100,11 +100,14 @@ impl CellStore {
 
         let found_cycle = self.order_affected(&affected, &mut memo, false);
 
-        let makes_no_array = self
+        // A formula that was an array can still have to give up its spill, as
+        // when the name it reads now stands for one cell.
+        let holds_spill = self.sheets.iter().any(|sheet| !sheet.spill.is_empty());
+        if self
             .graph
             .index()
-            .is_some_and(|index| !index.has_dynamic_arrays());
-        if makes_no_array && !self.has_old_spill(&affected) {
+            .is_some_and(|index| !holds_spill && !index.has_dynamic_arrays())
+        {
             if self.independent_pass() {
                 self.evaluate_independent_pass(&affected, &mut memo);
             } else {
@@ -144,17 +147,6 @@ impl CellStore {
         self.finish_recompute(settle.seeded_sheets.iter().copied(), Some(&affected));
         memo.finish(affected);
         self.formula_results = Some(memo);
-    }
-
-    /// Whether a formula of `affected` still shows an array from before an
-    /// edit left it none.
-    fn has_old_spill(&self, affected: &FormulaWork) -> bool {
-        SheetHandle::enumerate(self.sheets.iter()).any(|(sheet, data)| {
-            data.spill.anchors().any(|anchor| {
-                self.formula_id(AbsCellKey::from_local(sheet, anchor))
-                    .is_some_and(|id| affected.contains(id))
-            })
-        })
     }
 
     /// Selects the anchors whose spilled range holds a dirty cell of the
@@ -414,7 +406,17 @@ impl CellStore {
         } else {
             settle.runtime_readers.insert(key, reads);
         }
-        result
+
+        // OFFSET or INDIRECT chose the formula's own cell, or one on a loop.
+        // As in Excel, that comes before cells that block the spill.
+        let circular = Value::Error(FormulaError::Circular);
+        result.and_then(|matrix| {
+            if matrix.values.contains(&circular) {
+                Err(FormulaError::Circular)
+            } else {
+                Ok(matrix)
+            }
+        })
     }
 
     /// The matrix the `anchor`'s formula `ast` evaluates to, charged to the

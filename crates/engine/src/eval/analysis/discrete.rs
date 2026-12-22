@@ -144,20 +144,16 @@ pub(super) fn negative_binomial(
 
     require_arity(values, arity, arity)?;
 
-    let failures = number_arg(values, 0, None)?.trunc();
+    let failures = number_arg(values, 0, None)?.floor();
     let successes = number_arg(values, 1, None)?.trunc();
     let probability = number_arg(values, 2, None)?;
     let is_cumulative = has_cumulative && bool_arg(values, 3, None)?;
 
-    ensure((0.0..=1.0).contains(&probability))?;
+    ensure(probability > 0.0 && probability < 1.0)?;
     ensure(failures >= 0.0 && successes >= 1.0)?;
 
     if !is_cumulative {
         return Ok(negative_binomial_mass(failures, successes, probability));
-    }
-
-    if probability == 0.0 || probability == 1.0 {
-        return Ok(probability);
     }
 
     beta_probability(probability, successes, failures + 1.0)
