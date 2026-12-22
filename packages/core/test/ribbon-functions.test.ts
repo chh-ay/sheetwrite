@@ -15,6 +15,7 @@ const RIBBON_MODULE = "../src/ribbon/ribbon.js";
 const TAX_RATE: FormulaFunctionMetadata = {
   name: "TAXRATE",
   description: "Sales tax rate of a region.",
+  category: "Store",
   arguments: [
     { name: "region", types: ["text"] },
     { name: "year", types: ["number"], optional: true },
@@ -92,6 +93,12 @@ it("Formulas › Insert Function finds a function by what it does and fills its 
   expect(dialog.querySelector('[role="status"]')?.textContent).toBe(
     "TAXRATE(region, [year])Sales tax rate of a region.",
   );
+
+  // The category the host named, beside the built-in ones.
+  dialog.querySelector<HTMLButtonElement>(".sheetwrite-select")?.click();
+  const categories = [...dialog.querySelectorAll(".sheetwrite-dropdown [role=option]")];
+  expect(categories.map((option) => option.textContent)).toContain("Store");
+  expect(categories.map((option) => option.textContent)).not.toContain("Custom");
 
   await answerDialog(host, "OK");
   const panel = await elementAdded(host, ".sheetwrite-panel", HTMLElement);

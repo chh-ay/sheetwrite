@@ -5,8 +5,9 @@ import { createSignal, onCleanup, onMount } from "solid-js";
 // The name box and formula bar mounted the way a host mounts them on its own:
 // in a plain flex row, with core's stylesheets and no .sheetwrite-shell.
 
-const ROW_STYLE = { display: "flex", "align-items": "center", gap: "8px", width: "600px" };
-const GRID_HOST_STYLE = { height: "200px", width: "600px" };
+const WIDTH = "min(600px, 100%)";
+const ROW_STYLE = { display: "flex", "align-items": "center", gap: "8px", width: WIDTH };
+const GRID_HOST_STYLE = { height: "200px", width: WIDTH };
 
 function cell_range(sheet: string, row: number, col: number) {
   return { sheet, start: { row, col }, end: { row, col } };

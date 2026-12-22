@@ -209,7 +209,13 @@
   justify-content: space-between;
 }
 
+.sheetwrite-arguments-head > .sheetwrite-panel-label {
+  color: var(--sheetwrite-color-text-secondary);
+  font-weight: var(--sheetwrite-weight-regular);
+}
+
 .sheetwrite-arguments-head > [data-required] {
+  color: var(--sheetwrite-color-text);
   font-weight: var(--sheetwrite-weight-strong);
 }
 

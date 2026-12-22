@@ -154,9 +154,19 @@ During an edit the cell editor and the formula bar ([`createFormulaBar`](/docs/a
 The buttons before the text are Excel's:
 
 - **Cancel** drops the edit, as Escape does. **Enter** stores it and keeps the cell selected; when several cells are selected, the next one becomes the active cell. Both follow an edit in the cell or in the bar, and are grey while nothing is edited. On a phone, which has no Escape key, they take the name box's place during an edit.
-- **Insert Function** (_fx_) starts a formula and lists every function. During an edit it lists them at the caret. On a cell with a formula it opens the formula with its argument guide.
+- **Insert Function** (_fx_), or **Shift+F3**, asks for a function and then for its arguments, in the two steps below. On a cell with a formula, or with the caret in a call, it goes straight to that call's arguments.
 
 The arrow after the text, or **Ctrl+Shift+U** in the grid or the bar, expands the bar to several lines, so a long formula wraps and shows whole; the same again makes it one line. On a phone the arrow shows only while the text does not fit.
+
+#### Insert Function
+
+The first step finds the function. Type a name, or words for what it should do, such as `rounds a number`; or pick a category. The dialog shows the call and one sentence about the function. [Custom functions](/docs/features/formulas/custom-functions/) are listed too, under **Custom** unless their metadata names a `category`.
+
+The second step, **Function Arguments**, is a side panel, so the sheet stays usable. Each argument has a field, with its value beside its name; a required one is in bold. Click or drag over cells to write their reference into the field you are in. The cell and the formula bar show the formula as it grows, and the panel shows its result. **OK** or Enter stores the formula. **Cancel** or Escape takes the panel's changes back.
+
+On a grid narrower than 600 px, such as a phone's, the panel covers the cells. **Select cells** beside the field shrinks it to that one field until **Done**.
+
+Your code opens the same steps with `grid.actions.insertFunction()`.
 
 The arrow in the name box, or **Alt+Down** in it, lists the names and tables you can go to. As in Excel, the list holds the workbook's names and the active sheet's own from A to Z, then the tables; a name for a constant is left out. Choosing one selects its range, also on another sheet.
 

@@ -30,6 +30,8 @@ export interface EditDraftChannel {
   setText(text: string, selectionStart: number, selectionEnd: number): boolean;
   /** The open cell editor's text and caret; null when no text is edited in the cell. */
   read(): { readonly text: string; readonly caret: number } | null;
+  /** Run a shortcut that also works during an edit; false when `event` is none. */
+  key(event: KeyboardEvent): boolean;
   /** Give the open cell editor the keys. */
   focus(): void;
   /**

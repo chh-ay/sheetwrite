@@ -50,9 +50,19 @@ interface Row {
 
 let panel_serial = 0;
 
+/** What an argument takes, in words. Custom functions name their own kinds, such as `number`. */
+function kind_words(types: readonly string[]): string {
+  const takes_cells = types.includes("range") || types.includes("array");
+  if (types.includes("scalar")) {
+    return takes_cells ? "a value or a range of cells" : "a value or a cell";
+  }
+  if (takes_cells) return "a range of cells";
+  return types.join(" or ");
+}
+
 /** What the focused argument is: its kind, whether the call needs it, and the values it takes. */
 function argument_lines({ name, required, metadata }: ArgumentField): HTMLElement[] {
-  const kind = `${metadata.types.join(" or ")}, ${required ? "required" : "optional"}`;
+  const kind = `${kind_words(metadata.types)}, ${required ? "required" : "optional"}`;
   const choices = (metadata.choices ?? []).map(({ value, description }) =>
     h("li", null, h("strong", null, value), `: ${description}`),
   );
@@ -208,6 +218,12 @@ export function functionArgumentsPanel(grid: Grid, options: FunctionArgumentsOpt
     };
 
     const ok = panelButton("OK", accept, undefined, true);
+    // Without fields the button gets the focus first: the call then shows in the cell.
+    if (fn.arguments.length === 0) {
+      ok.addEventListener("focus", () => {
+        if (call !== null) write(call, 0);
+      });
+    }
     const cancel = panelButton("Cancel", close);
     const is_without = fn.arguments.length === 0;
     body.append(

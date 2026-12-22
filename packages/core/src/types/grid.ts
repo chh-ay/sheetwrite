@@ -565,6 +565,13 @@ export interface GridActions {
    */
   editNote(): void;
   /**
+   * Excel's Insert Function (Shift+F3): ask for a function, then for its
+   * arguments in a side panel, where a click on cells fills the argument in
+   * use. In a call it goes straight to that call's arguments. Does nothing on
+   * a read-only grid.
+   */
+  insertFunction(): void;
+  /**
    * Remove the focus cell's note as one undoable step. Does nothing when it has
    * none. Does nothing on a read-only grid.
    */
@@ -862,6 +869,7 @@ export type KeyboardAction =
   | "replace"
   | "clearContents"
   | "editNote"
+  | "insertFunction"
   | "bold"
   | "italic"
   | "underline"

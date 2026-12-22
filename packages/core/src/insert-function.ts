@@ -94,7 +94,5 @@ export async function insertFunction(grid: Grid): Promise<void> {
   const from = analysis.completion?.from ?? caret;
   const to = analysis.completion?.to ?? caret;
   const next = `${text.slice(0, from)}${fn.name}()${text.slice(to)}`;
-  const inside = from + fn.name.length + 1;
-  channel.setText(next, inside, inside);
   open_arguments(grid, channel, active.address, fn, { text: next, from }, draft);
 }

@@ -521,12 +521,6 @@ function outline(group: boolean): (grid: Grid) => void {
   };
 }
 
-/** Formulas › Insert Function, as the formula bar's fx button runs it. The code loads on first use. */
-async function show_insert_function(grid: Grid): Promise<void> {
-  const { insertFunction: run } = await import("../insert-function.js");
-  await run(grid);
-}
-
 /** Percent label for a zoom factor, e.g. 1.1 → "110%". */
 export function zoomLabel(zoom: number): string {
   return `${Math.round(zoom * PERCENT_SCALE)}%`;
@@ -1002,10 +996,13 @@ const RIBBON_TABS: readonly RibbonTabSpec[] = [
         icon: "insertFunction",
         layout: "flow",
         controls: [
-          button("Insert Function", "insertFunction", show_insert_function, "edit", {
-            large: true,
-            keyTip: "F",
-          }),
+          button(
+            "Insert Function",
+            "insertFunction",
+            (grid) => grid.actions.insertFunction(),
+            "edit",
+            { large: true, keyTip: "F" },
+          ),
         ],
       },
       {

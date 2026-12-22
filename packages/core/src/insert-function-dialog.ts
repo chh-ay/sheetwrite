@@ -7,7 +7,7 @@
 import type { DialogHost } from "./dialog-host.js";
 import { h } from "./dom.js";
 import { dropdown } from "./dropdown.js";
-import { EDIT_SURFACE_ATTRIBUTE } from "./editor-textarea.js";
+import { FUNCTION_FREQUENCY } from "./function-frequency.js";
 import { signature } from "./functions/signature.js";
 import type { FormulaFunctionMetadata } from "./functions/types.js";
 
@@ -53,7 +53,12 @@ function match_rank(fn: FormulaFunctionMetadata, words: readonly string[]): numb
   return words.every((word) => text.includes(word)) ? 2 : null;
 }
 
-/** The functions the dialog lists for a search, or for a category while the search is empty. */
+/**
+ * The functions the dialog lists for a search, or for a category while the
+ * search is empty. A search lists the functions workbooks call most often
+ * first among those that answer it equally well, so ROUND comes before
+ * CEILING.PRECISE for "rounds a number".
+ */
 export function listedFunctions(
   functions: readonly FormulaFunctionMetadata[],
   search: string,
@@ -69,13 +74,13 @@ export function listedFunctions(
     return category === ALL ? by_name : by_name.filter((fn) => category_of(fn) === category);
   }
 
-  // Sorting by rank keeps A to Z within a rank.
+  // Equal entries keep their order from A to Z.
   return by_name
     .flatMap((fn) => {
       const rank = match_rank(fn, words);
-      return rank === null ? [] : [{ fn, rank }];
+      return rank === null ? [] : [{ fn, rank, calls: FUNCTION_FREQUENCY[fn.name] ?? 0 }];
     })
-    .sort((left, right) => left.rank - right.rank)
+    .sort((left, right) => left.rank - right.rank || right.calls - left.calls)
     .map(({ fn }) => fn);
 }
 
@@ -126,10 +131,9 @@ export async function insertFunctionDialog(
     choose(first);
   };
 
-  // An edit surface, so the cell edit under the dialog stays open.
   const body = h(
     "div",
-    { class: "sheetwrite-dialog-section", [EDIT_SURFACE_ATTRIBUTE]: "" },
+    "sheetwrite-dialog-section",
     host.code.dialogField("Search for a function", search),
     host.code.dialogField("Or select a category", category),
     list_slot,
@@ -137,7 +141,11 @@ export async function insertFunctionDialog(
   );
   refresh();
 
-  search.addEventListener("input", refresh);
+  search.addEventListener("input", () => {
+    // A search looks through every category, and the field says so.
+    category.value = ALL;
+    refresh();
+  });
   category.addEventListener("change", () => {
     search.value = "";
     refresh();
@@ -160,6 +168,7 @@ export async function insertFunctionDialog(
     ],
     cancel: "cancel",
     initialFocus: search,
+    keepsEdit: true,
     accept: () => chosen !== null,
   });
   list_slot.addEventListener("dblclick", (event) => {

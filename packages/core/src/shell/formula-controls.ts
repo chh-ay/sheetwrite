@@ -821,12 +821,12 @@ export function createFormulaBar(
   const enter_button = bar_button("Enter", "Enter", "enterFormula", () => commit());
   enter_button.dataset.action = "enter";
 
-  // The dialog, the panel and the functions' data load on first use.
-  const function_button = bar_button("Insert Function", "Insert Function", "insertFunction", () => {
-    void import("../insert-function.js").then(({ insertFunction: run }) => {
-      if (!lifetime.closed) return run(grid);
-    });
-  });
+  const function_button = bar_button(
+    "Insert Function",
+    "Insert Function (Shift+F3)",
+    "insertFunction",
+    () => grid.actions.insertFunction(),
+  );
 
   const expand_button = h(
     "button",
@@ -966,7 +966,7 @@ export function createFormulaBar(
       event.stopPropagation();
       return;
     }
-    if (insertEditorLineBreak(event, input)) {
+    if (insertEditorLineBreak(event, input) || draft?.key(event) === true) {
       event.stopPropagation();
     } else if (assist.handleKeyDown(event)) {
       event.stopPropagation();
