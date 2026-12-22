@@ -25,6 +25,7 @@ fn is_known_bracket(inside: &str) -> bool {
 #[derive(Default)]
 struct SectionParts {
     digits: bool,
+    point: bool,
     general: bool,
     text: bool,
     date: bool,
@@ -93,19 +94,17 @@ pub(in crate::eval) fn is_malformed(code: &str) -> bool {
                     return true;
                 }
             }
-            '[' => {
-                let Some((inside, after)) = rest.split_once(']') else {
-                    return true;
-                };
-
-                if !parts.accept_bracket(inside) {
-                    return true;
+            '[' => match rest.split_once(']') {
+                Some((inside, after)) if parts.accept_bracket(inside) => {
+                    // A color or a condition leaves the section at its start.
+                    if is_elapsed_unit(inside) {
+                        previous = Some(']');
+                    }
+                    rest = after;
+                    continue;
                 }
-
-                rest = after;
-                previous = Some(']');
-                continue;
-            }
+                _ => return true,
+            },
             ';' => {
                 number += 1;
                 if parts.conflict(number - 1) || parts.text || number > MAX_SECTIONS {
@@ -121,7 +120,8 @@ pub(in crate::eval) fn is_malformed(code: &str) -> bool {
             }
             '0' | '#' | '?' => parts.digits = true,
             ':' => parts.colon = true,
-            '/' if matches!(previous, None | Some(';')) && rest.starts_with('0') => return true,
+            '/' if matches!(previous, None | Some(';')) => return true,
+            '.' => parts.point = true,
             _ if starts_with("general") => {
                 parts.general = true;
                 rest = &at["general".len()..];
@@ -132,7 +132,8 @@ pub(in crate::eval) fn is_malformed(code: &str) -> bool {
                 rest = &at[if starts_with("a/p") { 3 } else { 5 }..];
             }
             'E' | 'e' if rest.starts_with(['+', '-']) => {
-                if !rest[1..].starts_with(['0', '#', '?']) {
+                let has_mantissa = parts.digits || parts.point;
+                if !has_mantissa || !rest[1..].starts_with(['0', '#', '?']) {
                     return true;
                 }
             }
