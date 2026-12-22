@@ -476,6 +476,12 @@ const fn parameter_slot_shape(slot: &Slot) -> Option<Extent> {
     }
 }
 
+fn map_bound(store: &CellStore, sources: &[Ast], sheet: SheetHandle) -> SizeBound {
+    sources.iter().fold(SizeBound::CELL, |covered, source| {
+        covered.covering(store.argument_bound(source, sheet))
+    })
+}
+
 pub(in crate::eval) fn helper_bound(
     store: &CellStore,
     helper: Function,
@@ -483,8 +489,7 @@ pub(in crate::eval) fn helper_bound(
     sheet: SheetHandle,
 ) -> SizeBound {
     match (helper, arguments) {
-        // MAP is as large as its largest array.
-        (Function::MAP, [sources @ .., _]) => store.broadcast_bound(sources, sheet),
+        (Function::MAP, [sources @ .., _]) => map_bound(store, sources, sheet),
         (Function::SCAN, [_, array, _]) => store.argument_bound(array, sheet),
         (Function::BYROW, [array, _]) => store
             .argument_bound(array, sheet)
@@ -698,8 +703,8 @@ impl<'a, 'p> Context<'a, 'p> {
     }
 
     /// The array a helper walks: a single value is a 1×1 array, as Excel
-    /// reads `MAP(3,LAMBDA(a,a+1))`. A computed error ends the helper; an
-    /// error in a cell is an element.
+    /// reads `MAP(3,LAMBDA(a,a+1))`. A computed error ends the helper; an error
+    /// in a cell is an element.
     fn source(&mut self, expression: &Ast) -> Result<HelperSource, FormulaError> {
         let at = EvalAt::new(self.sheet, self.depth + 1);
         let evaluated = self.store.eval_argument(expression, at, self.pass);
@@ -1121,30 +1126,28 @@ fn map(context: &mut Context<'_, '_>, arguments: &[Ast]) -> Result<EvalMatrix, F
     }
     let function = arguments.last().ok_or(FormulaError::Value)?;
     let sources = &arguments[..arguments.len() - 1];
-    let check_size = |Extent { rows, columns }: Extent| {
-        let cells = EvalMatrix::validate_shape(rows, columns, sources.len() + 1, 0)?;
-        if cells
-            .checked_mul(sources.len())
-            .is_none_or(|work| work > SPILL_MAX_RECOMPUTE_CELLS)
-        {
-            return Err(FormulaError::Num);
-        }
-
-        Ok(cells)
-    };
-
-    let mut arrays = Vec::with_capacity(sources.len());
-    for source in sources {
-        if !arrays.is_empty() && is_written_value(source) {
-            return Err(FormulaError::Value);
-        }
-
-        context
-            .store
-            .check_known_size(source, context.sheet, check_size)?;
-        arrays.push(context.source(source)?);
+    if sources.iter().skip(1).any(is_written_value) {
+        return Err(FormulaError::Value);
     }
 
+    let check_size = |Extent { rows, columns }: Extent| {
+        let cells = EvalMatrix::validate_shape(rows, columns, sources.len() + 1, 0)?;
+        cells
+            .checked_mul(sources.len())
+            .filter(|&work| work <= SPILL_MAX_RECOMPUTE_CELLS)
+            .map(|_| cells)
+            .ok_or(FormulaError::Num)
+    };
+    let bound = map_bound(context.store, sources, context.sheet);
+    bound.refuse_too_large()?;
+    if let Some(extent) = bound.known() {
+        check_size(extent)?;
+    }
+
+    let arrays = sources
+        .iter()
+        .map(|source| context.source(source))
+        .collect::<Result<Vec<_>, _>>()?;
     let extents = arrays.iter().map(|array| &array.matrix);
     let rows = extents.clone().map(|matrix| matrix.rows).max().unwrap_or(0);
     let columns = extents.map(|matrix| matrix.columns).max().unwrap_or(0);

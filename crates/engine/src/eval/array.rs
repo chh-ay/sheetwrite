@@ -86,27 +86,27 @@ fn check_filter_size(array: Extent, include_cells: usize) -> FormulaResult<()> {
     Ok(())
 }
 
-/// Refuses a sort whose keys and comparisons would pass the limits of one
-/// formula. The list of keys can be as long as an array.
+/// Refuses a sort whose key values or comparisons would pass the limits of one
+/// formula. A list can repeat its keys, so their count has no limit of its own.
 fn check_sort_size(array: Extent, by_col: bool, keys: usize) -> FormulaResult<()> {
     let items = array.items(by_col);
-    let item_bytes = keys
-        .saturating_mul(size_of::<&Value>())
-        .saturating_add(size_of::<usize>());
-    let extra = items.saturating_mul(item_bytes);
+    let extra = size_of::<Option<&Value>>()
+        .checked_mul(keys)
+        .and_then(|key_bytes| key_bytes.checked_add(size_of::<usize>()))
+        .and_then(|item_bytes| item_bytes.checked_mul(items))
+        .ok_or(FormulaError::Num)?;
     EvalMatrix::validate_shape(array.rows, array.columns, 2, extra)?;
 
-    let rounds = if items < 2 {
-        0
-    } else {
-        (usize::BITS - items.leading_zeros()) as usize
-    };
-    let comparisons = items.saturating_mul(rounds).saturating_mul(keys);
-    if comparisons > SPILL_MAX_RECOMPUTE_CELLS {
-        return Err(FormulaError::Num);
+    if items < 2 {
+        return Ok(());
     }
 
-    Ok(())
+    let rounds = (usize::BITS - items.leading_zeros()) as usize;
+    (items * rounds)
+        .checked_mul(keys)
+        .filter(|&comparisons| comparisons <= SPILL_MAX_RECOMPUTE_CELLS)
+        .map(|_| ())
+        .ok_or(FormulaError::Num)
 }
 
 fn check_unique_size(array: Extent, by_col: bool) -> FormulaResult<()> {
@@ -619,7 +619,9 @@ impl CellStore {
         } else {
             (array_rows, array_cols)
         };
+        check_sort_size(array.extent(), by_col, 1)?;
         array.validate_copies(2)?;
+
         let sort_keys = self.sort_keys(arguments, dimension, EvalAt::new(sheet, depth), pass)?;
         check_sort_size(array.extent(), by_col, sort_keys.len())?;
 

@@ -57,10 +57,6 @@ fn sequence_bound(arguments: &[Ast]) -> SizeBound {
         })
 }
 
-fn broadcast(left: Extent, right: Extent) -> SizeBound {
-    SizeBound::exactly(left.rows.max(right.rows), left.columns.max(right.columns))
-}
-
 impl CellStore {
     /// `None` when the formula gives one value, which never depends on what a
     /// cell holds.
@@ -126,7 +122,7 @@ impl CellStore {
         sheet: SheetHandle,
     ) -> SizeBound {
         self.argument_bound(left, sheet)
-            .combined_with(self.argument_bound(right, sheet), broadcast)
+            .covering(self.argument_bound(right, sheet))
     }
 
     /// For arguments that are one error value when they are refused.
@@ -138,7 +134,7 @@ impl CellStore {
         let mut covered = SizeBound::CELL;
         for argument in arguments {
             let bound = self.argument_bound(argument, sheet).or_error_value();
-            covered = covered.combined_with(bound, broadcast);
+            covered = covered.covering(bound);
         }
 
         covered

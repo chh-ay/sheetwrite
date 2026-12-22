@@ -116,6 +116,13 @@ impl SizeBound {
         self.and_then(|extent| other.and_then(|other_extent| derive(extent, other_extent)))
     }
 
+    /// The bound that covers both, as an operator stretches its operands.
+    pub(in crate::eval) fn covering(self, other: Self) -> Self {
+        self.combined_with(other, |left, right| {
+            Self::exactly(left.rows.max(right.rows), left.columns.max(right.columns))
+        })
+    }
+
     pub(in crate::eval) const fn known(self) -> Option<Extent> {
         match self.0 {
             Bound::Exactly(extent) => Some(extent),
