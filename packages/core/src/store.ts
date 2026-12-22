@@ -313,7 +313,7 @@ export class SheetwriteStore implements Store {
    */
   static fromSnapshot(input: unknown, options: SheetwriteStoreOptions = {}): SheetwriteStore {
     resolveTransactionResourceLimits(options.transactionResourceLimits);
-    const { snapshot, workbook } = decodeWorkbookSnapshot(input, {
+    const { snapshot, workbook, cells } = decodeWorkbookSnapshot(input, {
       storage: options.storage ?? "dense",
       resourceLimits: options.snapshotResourceLimits,
     });
@@ -323,7 +323,7 @@ export class SheetwriteStore implements Store {
       store.document_id = snapshot.documentId;
       store.document_version = snapshot.version;
       store.epoch = snapshot.version ?? 0;
-      store.engine.hydrateSnapshot(snapshot);
+      store.engine.hydrateSnapshot(snapshot, cells);
       if (workbook.xlsxSource) {
         const admitted = admitStoreXlsxSource(store, {
           ...snapshot,
@@ -334,6 +334,7 @@ export class SheetwriteStore implements Store {
       store.load_stored_tables();
       return store;
     } catch (error) {
+      cells?.cells.dispose();
       if (store && isEngineTrap(error)) {
         // A trap (in practice an allocation abort) leaves this store's cell
         // store borrowed, so every later call into it throws. Disposing it

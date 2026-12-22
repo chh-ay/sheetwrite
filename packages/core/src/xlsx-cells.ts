@@ -1,0 +1,269 @@
+import type { CellStore, EngineInstance, XlsxImport } from "@sheetwrite/wasm";
+
+import {
+  availableEngine,
+  buildOnLentEngine,
+  engineFailedError,
+  engineGeneration,
+  holdEngine,
+  loadEngineFamilies,
+} from "./engine.js";
+import type { CellErrorCode, CellStyle } from "./types/cell.js";
+import type { SheetId } from "./types/coordinates.js";
+import type { WorkbookSnapshot } from "./types/document.js";
+
+/** The engine's number for no sheet and no cell. */
+const NONE = 0xffff_ffff;
+
+/** An area of a sheet, by its first and last row and column. */
+export interface XlsxArea {
+  readonly r0: number;
+  readonly c0: number;
+  readonly r1: number;
+  readonly c1: number;
+}
+
+/** A cell with a value and no formula. */
+export interface XlsxValue {
+  readonly row: number;
+  readonly col: number;
+  /** The number of its cell format in the file. */
+  readonly format: number;
+  readonly value: number | boolean | string | { readonly error: CellErrorCode };
+}
+
+/** Rows below each other with the same settings. */
+export interface XlsxRowRun {
+  readonly first: number;
+  readonly last: number;
+  /** In points; `undefined` when the file gives none. */
+  readonly height: number | undefined;
+  readonly hasOwnHeight: boolean;
+  readonly isHidden: boolean;
+  readonly outlineLevel: number;
+  /** Whether the outline group beside the rows is closed. */
+  readonly isCollapsed: boolean;
+}
+
+const PROBLEM_KINDS = [
+  "richText",
+  "phoneticText",
+  "dateText",
+  "unknownError",
+  "dataTable",
+  "unknownFormat",
+  "namedStyle",
+  "apostrophe",
+  "macroName",
+  "programLink",
+  "unknownTotal",
+] as const;
+
+/** Something that was read, but not kept as the file has it. */
+export interface XlsxCellProblem {
+  readonly kind: (typeof PROBLEM_KINDS)[number];
+  /** The sheet's place in the file; `undefined` for what belongs to no sheet. */
+  readonly sheet: number | undefined;
+  /** The first cell with it. */
+  readonly cell: { readonly row: number; readonly col: number } | undefined;
+  readonly count: number;
+}
+
+const ROW_NUMBERS = 6;
+const PROBLEM_NUMBERS = 5;
+const PLACE_NUMBERS = 4;
+
+/**
+ * The cells of an XLSX file, read by the engine and not in a store yet. They lie in the engine's
+ * memory until `fill` or `dispose`, one of which has to run.
+ */
+export class XlsxCells {
+  readonly #generation = engineGeneration();
+  readonly #release = holdEngine();
+  #file: XlsxImport | undefined;
+
+  private constructor(
+    readonly engine: EngineInstance,
+    file: Uint8Array,
+    cells_max: number,
+  ) {
+    try {
+      this.#file = new engine.XlsxImport(file, cells_max);
+    } catch (error) {
+      this.#release();
+      throw error;
+    }
+  }
+
+  /** `cellsMax` is rows times columns of one sheet. */
+  static async read(file: Uint8Array, cellsMax: number): Promise<XlsxCells> {
+    await loadEngineFamilies(["xlsxImport"]);
+    return new XlsxCells(availableEngine(), file, cellsMax);
+  }
+
+  get #open(): XlsxImport {
+    if (engineGeneration() !== this.#generation) throw engineFailedError();
+    if (this.#file === undefined) throw new Error("the cells of the file are gone");
+    return this.#file;
+  }
+
+  /** The names of all sheets, in the order of the file. */
+  sheetNames(): string[] {
+    return this.#open.sheetNames();
+  }
+
+  /** Rows and columns of each sheet. */
+  sheetSizes(): readonly { readonly rows: number; readonly columns: number }[] {
+    const numbers = this.#open.sheetSizes();
+    return Array.from({ length: numbers.length / 2 }, (_, sheet) => ({
+      rows: numbers[2 * sheet] ?? 0,
+      columns: numbers[2 * sheet + 1] ?? 0,
+    }));
+  }
+
+  /** How many cells of each sheet have a value, a formula or a format of their own. */
+  cellCounts(): Uint32Array {
+    return this.#open.cellCounts();
+  }
+
+  /** How many cell formats the file has. */
+  formatCount(): number {
+    return this.#open.formatCount();
+  }
+
+  /** The XML of a sheet without its rows. Empty the second time. */
+  takeMarkup(sheet: number): Uint8Array {
+    return this.#open.takeMarkup(sheet);
+  }
+
+  rowRuns(sheet: number): XlsxRowRun[] {
+    const numbers = this.#open.rowSettings(sheet);
+    return Array.from({ length: numbers.length / ROW_NUMBERS }, (_, index) => {
+      const at = index * ROW_NUMBERS;
+      const height = numbers[at + 2] ?? -1;
+      const marks = numbers[at + 5] ?? 0;
+      return {
+        first: numbers[at] ?? 0,
+        last: numbers[at + 1] ?? 0,
+        height: height < 0 ? undefined : height,
+        hasOwnHeight: (marks & 1) !== 0,
+        isHidden: (marks & 2) !== 0,
+        outlineLevel: numbers[at + 4] ?? 0,
+        isCollapsed: (marks & 4) !== 0,
+      };
+    });
+  }
+
+  /** The cell formats that the cells of each column have. */
+  columnFormats(sheet: number): Map<number, Set<number>> {
+    const numbers = this.#open.columnFormats(sheet);
+    const formats = new Map<number, Set<number>>();
+    for (let at = 0; at < numbers.length; at += 2) {
+      const column = numbers[at]!;
+      const held = formats.get(column);
+      if (held) held.add(numbers[at + 1]!);
+      else formats.set(column, new Set([numbers[at + 1]!]));
+    }
+
+    return formats;
+  }
+
+  /** The values in `area`, in no fixed order. */
+  valuesIn(sheet: number, area: XlsxArea): XlsxValue[] {
+    const found = this.#open.valuesIn(sheet, Uint32Array.of(area.r0, area.c0, area.r1, area.c1));
+    try {
+      const places = found.places();
+      const numbers = found.numbers();
+      const texts = found.texts();
+      let text = 0;
+      return Array.from(numbers, (number, index) => {
+        const [row = 0, col = 0, format = 0, kind = 0] = places.subarray(index * PLACE_NUMBERS);
+        const value =
+          kind === 0
+            ? number
+            : kind === 1
+              ? number !== 0
+              : kind === 2
+                ? texts[text++]!
+                : { error: texts[text++] as CellErrorCode };
+        return { row, col, format, value };
+      });
+    } finally {
+      found.free();
+    }
+  }
+
+  problems(): XlsxCellProblem[] {
+    const numbers = this.#open.problems();
+    return Array.from({ length: numbers.length / PROBLEM_NUMBERS }, (_, index) => {
+      const at = index * PROBLEM_NUMBERS;
+      const [sheet = NONE, kind = 0, row = NONE, col = NONE, count = 0] = numbers.subarray(at);
+      return {
+        kind: PROBLEM_KINDS[kind]!,
+        sheet: sheet === NONE ? undefined : sheet,
+        cell: row === NONE ? undefined : { row, col },
+        count,
+      };
+    });
+  }
+
+  /**
+   * Gives the cells to `store`, an object of the same engine. `handles` has the store's sheet for
+   * each sheet of the file, or `undefined` to leave it out. Returns what the store couldn't take,
+   * as pairs of a kind and a name or cell.
+   */
+  fill(
+    store: CellStore,
+    handles: readonly (number | undefined)[],
+    styles: Uint32Array,
+  ): [kind: string, detail: string][] {
+    const file = this.#open;
+    // `fill` takes the file, also when it fails.
+    this.#file = undefined;
+    try {
+      const problems = file.fill(
+        store,
+        Uint32Array.from(handles, (handle) => handle ?? NONE),
+        styles,
+      );
+      return Array.from({ length: problems.length / 2 }, (_, index) => [
+        problems[2 * index]!,
+        problems[2 * index + 1]!,
+      ]);
+    } finally {
+      this.#release();
+    }
+  }
+
+  /** Frees the cells, if `fill` didn't take them. */
+  dispose(): void {
+    if (this.#file === undefined) return;
+    if (engineGeneration() === this.#generation) this.#file.free();
+    this.#file = undefined;
+    this.#release();
+  }
+}
+
+/**
+ * Puts the cells of the file into `snapshot`, which has none. The engine puts them into a store
+ * first, because only there formulas find the names and tables they use.
+ */
+export async function addSnapshotCells(
+  snapshot: WorkbookSnapshot,
+  cells: SnapshotCells,
+): Promise<void> {
+  const { snapshotCells: snapshot_cells } = await import("./xlsx-cell-snapshot.js");
+  const blocks = buildOnLentEngine(cells.cells.engine, () => snapshot_cells(snapshot, cells));
+  for (const [index, sheet] of snapshot.sheets.entries()) sheet.cells = blocks[index] ?? [];
+}
+
+/** The cells of a file for a snapshot that has none, with what a store needs to take them. */
+export interface SnapshotCells {
+  readonly cells: XlsxCells;
+  /** The snapshot's sheet for each sheet of the file; `undefined` leaves the sheet out. */
+  readonly sheets: readonly (SheetId | undefined)[];
+  /** The whole style of each cell format of the file. */
+  readonly styles: readonly (CellStyle | undefined)[];
+  /** Hears what the store couldn't take. */
+  readonly onProblem: (kind: string, detail: string) => void;
+}

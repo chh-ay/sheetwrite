@@ -1,4 +1,4 @@
-import type { CellValue, Column } from "@sheetwrite/core";
+import type { Column } from "@sheetwrite/core";
 import { colToA1 } from "@sheetwrite/core/codec";
 
 import { columnWidthPixels } from "./format.js";
@@ -132,8 +132,7 @@ export function columnFromParsed(
   const definition = sheet.columns.get(col);
   const formats = new Set<string>();
   const semantic_types = new Set<Column["type"]>();
-  const cells = sheet.columnCells.get(col);
-  for (const style_index of cells?.styleIndices ?? []) {
+  for (const style_index of sheet.columnFormats.get(col) ?? []) {
     const record = styles.at(style_index);
     if (record.numberFormat) formats.add(record.numberFormat);
     const type = format_type(record);
@@ -163,22 +162,4 @@ export function columnFromParsed(
       : {}),
     ...(definition?.visible === false ? { visible: false } : {}),
   };
-}
-
-/**
- * The number format a cell must carry itself because its column default would
- * render it differently: its own code, or `General` for an unformatted number
- * in a formatted column. Text literals ignore number formats, so they never
- * need an override.
- */
-export function cellNumberFormatOverride(
-  record: ParsedCellStyle,
-  value: CellValue,
-  columnFormat: string | undefined,
-): string | undefined {
-  const own = record.numberFormat;
-  if (own === columnFormat) return undefined;
-  if (own !== undefined) return own;
-  if (value.kind === "literal" && typeof value.value !== "number") return undefined;
-  return "General";
 }

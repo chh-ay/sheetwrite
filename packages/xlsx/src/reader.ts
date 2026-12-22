@@ -1,16 +1,16 @@
 import type {
   DataModel,
   SheetSnapshot,
-  SnapshotCell,
   StoredTable,
   WorkbookFont,
   WorkbookSnapshot,
   XlsxFormulaEngine,
 } from "@sheetwrite/core";
 import {
-  cellA1,
+  addSnapshotCells,
   type CheckedSnapshot,
   mapPredicateFormulas,
+  type SnapshotCells,
   withXlsxFormulaEngine,
 } from "@sheetwrite/core/codec";
 
@@ -29,7 +29,6 @@ import {
   convertFormulaSources,
   type FormulaSources,
   formulaSpelling,
-  formulaTable,
   ruleFormulaSpelling,
   workbookFormulaSources,
 } from "./formula.js";
@@ -38,14 +37,14 @@ import { readPivotSlicers } from "./pivot-slicers.js";
 import { readPivots } from "./pivot.js";
 import { capturePreserved } from "./preservation.js";
 import { buildWorkbookSheets } from "./reader-assembly.js";
+import { cellsForSnapshot } from "./reader-cells.js";
 import {
   loadWorkbookPackage,
   readSourceSheets,
   type LoadedWorkbookPackage,
 } from "./reader-package.js";
 import { restoreSidecarFields } from "./reader-sidecar.js";
-import type { SavedFormulaValue, WorkbookSheetReference } from "./reader-types.js";
-import { literalFromCell } from "./reader-values.js";
+import type { WorkbookSheetReference } from "./reader-types.js";
 import {
   workbookActiveSheet,
   parseNativeDefinedNames,
@@ -60,7 +59,6 @@ import {
   validateReadSnapshot,
   type XlsxCodecContext,
 } from "./resources.js";
-import { expandSharedFormulas, type SharedFormulaGroup } from "./shared-formula.js";
 import { xmlAttribute, xmlChild, xmlDescendants } from "./xml.js";
 
 /** Excel links customXml items from the workbook part; other writers may link them from the root. */
@@ -93,199 +91,53 @@ function workbook_default_font(
 }
 
 /**
- * Convert every formula source to editor spelling. A cell formula that the
- * file does not mark as a dynamic array is a legacy one, which Excel reads
- * with implicit intersection: it gains `@` where that applies, as Excel
- * shows it. A defined name, and a conditional format's formulas, are read
- * as written. Only spelling changes: a rule's relative references stay
- * written for the top-left cell of its first area, as in the file.
+ * Convert the formulas of names and conditional formats to editor spelling; the engine does the
+ * cells itself. Only spelling changes: a rule's relative references stay written for the top-left
+ * cell of its first area, as in the file.
  */
-function import_formula_sources(
-  engine: XlsxFormulaEngine,
-  snapshot: WorkbookSnapshot,
-  dynamic_arrays: ReadonlySet<SnapshotCell>,
-): void {
+function import_formula_sources(engine: XlsxFormulaEngine, snapshot: WorkbookSnapshot): void {
   const named_ranges = snapshot.workbook.namedRanges ?? [];
-  const plain_sources: FormulaSources = new Map();
-  const legacy_sources: FormulaSources = new Map();
-  /** Each cell formula's value, whether it is a legacy one, and its table. */
-  const cell_formulas = function* () {
-    for (const sheet of snapshot.sheets) {
-      for (const block of sheet.cells) {
-        for (const cell of block.cells) {
-          const { value } = cell;
-          if (value.kind !== "formula") continue;
-          const row = block.startRow + cell.rowOffset;
-          const col = block.startCol + cell.colOffset;
-          const table = formulaTable(sheet, value.src, row, col);
-          yield { value, table, legacy: !dynamic_arrays.has(cell) };
-        }
-      }
-    }
-  };
-
-  for (const { value, table, legacy } of cell_formulas()) {
-    addFormulaSource(legacy ? legacy_sources : plain_sources, value.src, table);
-  }
+  const sources: FormulaSources = new Map();
   for (const sheet of snapshot.sheets) {
     for (const rule of sheet.conditionalFormats ?? []) {
       mapPredicateFormulas(rule.when, (formula) => {
-        addFormulaSource(plain_sources, formula);
+        addFormulaSource(sources, formula);
         return formula;
       });
     }
   }
   for (const named of named_ranges) {
-    if (named.formula !== undefined) addFormulaSource(plain_sources, named.formula);
+    if (named.formula !== undefined) addFormulaSource(sources, named.formula);
   }
 
-  const plain = convertFormulaSources(engine, plain_sources, "import");
-  const legacy_spellings = convertFormulaSources(engine, legacy_sources, "import-legacy");
-  for (const { value, table, legacy } of cell_formulas()) {
-    value.src = formulaSpelling(legacy ? legacy_spellings : plain, value.src, table);
-  }
+  const spellings = convertFormulaSources(engine, sources, "import");
   for (const sheet of snapshot.sheets) {
     for (const rule of sheet.conditionalFormats ?? []) {
-      rule.when = mapPredicateFormulas(rule.when, (formula) => ruleFormulaSpelling(plain, formula));
+      rule.when = mapPredicateFormulas(rule.when, (formula) =>
+        ruleFormulaSpelling(spellings, formula),
+      );
     }
   }
   for (const named of named_ranges) {
-    if (named.formula !== undefined) named.formula = formulaSpelling(plain, named.formula);
-  }
-}
-
-/** The saved values of a workbook's formula cells, and what reading one needs. */
-interface SavedFormulaCells {
-  readonly values: ReadonlyMap<SnapshotCell, SavedFormulaValue>;
-  readonly sharedStrings: readonly string[];
-  readonly date1904: boolean;
-}
-
-/**
- * Each cell formula the engine reads but refuses becomes the cell's saved
- * value, as Excel removes a formula it refuses and keeps the cell's value
- * when it opens the workbook: one that does not parse, or a call Excel
- * refuses at entry, such as `=COUNTIF(1,1)`. Each is a `formula-loss`
- * warning. A formula the engine's lexer cannot read stays as written, with
- * the warning the shared-formula expansion gives it.
- */
-function drop_refused_formulas(
-  engine: XlsxFormulaEngine,
-  snapshot: WorkbookSnapshot,
-  saved: SavedFormulaCells,
-  context: XlsxCodecContext,
-): void {
-  const sources = new Set<string>();
-  for (const sheet of snapshot.sheets) {
-    for (const block of sheet.cells) {
-      for (const cell of block.cells)
-        if (cell.value.kind === "formula") sources.add(cell.value.src);
-    }
-  }
-  const listed = [...sources];
-  const refused = engine.refusedFormulas(listed);
-  if (refused.size === 0) return;
-  const reasons = new Map<string, string>();
-  for (const [index, reason] of refused) {
-    const source = listed[index];
-    if (source !== undefined && engine.lexes(source)) reasons.set(source, reason);
-  }
-  for (const sheet of snapshot.sheets) {
-    for (const block of sheet.cells) {
-      for (const cell of block.cells) {
-        if (cell.value.kind !== "formula") continue;
-        const reason = reasons.get(cell.value.src);
-        if (reason === undefined) continue;
-        const kept = saved.values.get(cell);
-        const address =
-          kept?.address ?? cellA1(block.startRow + cell.rowOffset, block.startCol + cell.colOffset);
-        emitWarning(context, {
-          code: "formula-loss",
-          message: `Formula ${cell.value.src} was dropped because Excel refuses it (${reason}); the cell keeps its saved value`,
-          sheet: sheet.name,
-          cell: address,
-        });
-        const value =
-          kept === undefined
-            ? null
-            : literalFromCell(
-                kept.cell,
-                saved.sharedStrings,
-                kept.style,
-                context,
-                sheet.name,
-                address,
-                saved.date1904,
-              );
-        cell.value = value ?? { kind: "literal", value: null };
-      }
-    }
+    if (named.formula !== undefined) named.formula = formulaSpelling(spellings, named.formula);
   }
 }
 
 /**
- * Keeps the value the file saved for each formula Excel calculates always,
- * the `ca="1"` formulas, among them every circular reference and every
- * formula that reads one. A formula a circular reference keeps from
- * calculating shows it, as Excel does when it opens the file; any other
- * formula's result replaces it.
- */
-function keep_saved_values(
-  snapshot: WorkbookSnapshot,
-  saved: SavedFormulaCells,
-  context: XlsxCodecContext,
-): void {
-  for (const sheet of snapshot.sheets) {
-    for (const block of sheet.cells) {
-      for (const cell of block.cells) {
-        if (cell.value.kind !== "formula") continue;
-        const kept = saved.values.get(cell);
-        if (!kept?.always) continue;
-        const value = literalFromCell(
-          kept.cell,
-          saved.sharedStrings,
-          kept.style,
-          context,
-          sheet.name,
-          kept.address,
-          saved.date1904,
-        );
-        if (value?.kind === "literal" || value?.kind === "error") cell.saved = value;
-      }
-    }
-  }
-}
-
-/**
- * Expand shared formulas, convert every formula source to editor spelling,
- * drop each cell formula the engine refuses, then drop each defined name a
- * store would refuse, in one engine session. Each dropped formula or name is
- * a warning, so one never fails the workbook. A workbook without formulas or
- * names leaves the engine unloaded.
+ * Convert the formulas of rules and names, then drop each defined name a store would refuse, with a
+ * warning, so one never fails the workbook. A workbook without them needs no engine for it.
  */
 async function import_workbook_formulas(
   snapshot: WorkbookSnapshot,
-  shared_formulas: readonly SharedFormulaGroup[],
-  dynamic_arrays: ReadonlySet<SnapshotCell>,
-  saved: SavedFormulaCells,
   context: XlsxCodecContext,
 ): Promise<void> {
   const named_ranges = snapshot.workbook.namedRanges ?? [];
-  if (
-    shared_formulas.length === 0 &&
-    named_ranges.length === 0 &&
-    workbookFormulaSources(snapshot).size === 0
-  ) {
-    return;
-  }
+  if (named_ranges.length === 0 && workbookFormulaSources(snapshot).size === 0) return;
 
   const refused = await withXlsxFormulaEngine((engine) => {
-    expandSharedFormulas(engine, shared_formulas, context);
-    import_formula_sources(engine, snapshot, dynamic_arrays);
-    drop_refused_formulas(engine, snapshot, saved, context);
+    import_formula_sources(engine, snapshot);
     return engine.refusedNames(snapshot);
   });
-  keep_saved_values(snapshot, saved, context);
   if (refused.size === 0) return;
 
   for (const [named, reason] of refused) {
@@ -512,10 +364,8 @@ export async function readWorkbook(
   context: XlsxCodecContext,
   readOptions: { readonly preserveOpaqueParts?: boolean } = {},
 ): Promise<WorkbookSnapshot> {
-  const checked = validateReadSnapshot(
-    await assemble_workbook(data, context, readOptions),
-    context,
-  );
+  const { snapshot } = await assemble_workbook(data, context, readOptions, "snapshot");
+  const checked = validateReadSnapshot(snapshot, context);
   if (!checked.ok) throw invalid_import(checked.errors);
   return checked.value;
 }
@@ -530,11 +380,13 @@ export async function readCheckedWorkbook(
   data: Blob,
   context: XlsxCodecContext,
 ): Promise<() => CheckedSnapshot> {
-  const snapshot = await assemble_workbook(data, context, {});
+  const { snapshot, cells } = await assemble_workbook(data, context, {}, "store");
   return () => {
-    const read = checkReadSnapshot(snapshot, context);
-    if (!read.ok) throw invalid_import(read.errors);
-    return read.checked;
+    const read = checkReadSnapshot(snapshot, context, cells);
+    if (read.ok) return read.checked;
+
+    cells?.cells.dispose();
+    throw invalid_import(read.errors);
   };
 }
 
@@ -546,13 +398,48 @@ function invalid_import(errors: readonly { readonly message: string }[]): TypeEr
   );
 }
 
+interface AssembledWorkbook {
+  readonly snapshot: WorkbookSnapshot;
+  /** The cells, when `snapshot` has none. */
+  readonly cells?: SnapshotCells;
+}
+
+/** The parts whose readers look at cells, or that are kept only while the cells stay the same. */
+const READS_CELLS = /pivot|chart|slicer|timeline|powerpivot|model\+data/i;
+
+function needs_cells(
+  loaded: LoadedWorkbookPackage,
+  metadata: readonly (SheetSnapshot | undefined)[],
+): boolean {
+  return (
+    hasExcelDataModel(loaded.workbookRoot) ||
+    [...loaded.packageFile.contentTypes.values()].some((type) => READS_CELLS.test(type)) ||
+    metadata.some((sheet) => sheet?.cells.some((block) => block.cells.length > 0))
+  );
+}
+
 /** The snapshot of a preflighted OOXML workbook, as assembled and not yet validated. */
 async function assemble_workbook(
   data: Blob | ArrayBuffer | Uint8Array,
   context: XlsxCodecContext,
   read_options: { readonly preserveOpaqueParts?: boolean },
-): Promise<WorkbookSnapshot> {
+  cells_go_to: "store" | "snapshot",
+): Promise<AssembledWorkbook> {
   const loaded = await loadWorkbookPackage(data, context);
+  try {
+    return await assemble_loaded(loaded, context, read_options, cells_go_to);
+  } catch (error) {
+    loaded.cells.dispose();
+    throw error;
+  }
+}
+
+async function assemble_loaded(
+  loaded: LoadedWorkbookPackage,
+  context: XlsxCodecContext,
+  read_options: { readonly preserveOpaqueParts?: boolean },
+  cells_go_to: "store" | "snapshot",
+): Promise<AssembledWorkbook> {
   // The chart reader loads only for a package with a chart part, and starts
   // loading now so that it arrives while the sheets are read.
   const chart_reader = [...loaded.packageFile.contentTypes.values()].includes(CHART_CONTENT)
@@ -611,17 +498,16 @@ async function assemble_workbook(
     sheets,
   };
 
-  await import_workbook_formulas(
-    snapshot,
-    source_sheets.flatMap((source) => source.sharedFormulas),
-    new Set(source_sheets.flatMap((source) => source.dynamicArrays)),
-    {
-      values: new Map(source_sheets.flatMap((source) => [...source.savedValues])),
-      sharedStrings: loaded.sharedStrings,
-      date1904: loaded.date1904,
-    },
+  await import_workbook_formulas(snapshot, context);
+  const cells = cellsForSnapshot(
+    loaded.cells,
+    sheets,
+    source_sheets.map((source) => source.place),
+    loaded.styles,
     context,
   );
+  const goes_to_store = cells_go_to === "store" && !needs_cells(loaded, resolved_metadata);
+  if (!goes_to_store) await addSnapshotCells(snapshot, cells);
   restoreSidecarFields(snapshot, resolved_metadata);
 
   await load_workbook_objects(
@@ -647,5 +533,5 @@ async function assemble_workbook(
     await keep_excel_model(loaded, snapshot, model_tables, context);
   }
 
-  return snapshot;
+  return goes_to_store ? { snapshot, cells } : { snapshot };
 }

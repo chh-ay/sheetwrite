@@ -1,0 +1,172 @@
+import type { CellStyle, SheetSnapshot, SnapshotCell } from "@sheetwrite/core";
+import {
+  cellA1,
+  type SnapshotCells,
+  type XlsxCellProblem,
+  XlsxCells,
+  XlsxResourceError,
+} from "@sheetwrite/core/codec";
+
+import type { CellRect } from "./cell-reference.js";
+import { readerFailure } from "./reader-values.js";
+import { checkAbort, emitWarning, type XlsxCodecContext } from "./resources.js";
+import type { ParsedStyles } from "./styles.js";
+
+/** Rows times columns of one sheet that a store can hold. */
+const SHEET_CELLS_MAX = 20_000_000;
+
+/** Reads the cells of the file. The caller has to `dispose` them, or give them to a store. */
+export async function readCells(
+  data: Blob | ArrayBuffer | Uint8Array,
+  context: XlsxCodecContext,
+): Promise<XlsxCells> {
+  const bytes =
+    data instanceof Uint8Array
+      ? data
+      : new Uint8Array(data instanceof Blob ? await data.arrayBuffer() : data);
+  checkAbort(context);
+  try {
+    return await XlsxCells.read(bytes, SHEET_CELLS_MAX);
+  } catch (error) {
+    throw cells_failure(error, context);
+  }
+}
+
+/** The engine names the part that failed: `file`, or `sheet` with the reason and its name. */
+function cells_failure(error: unknown, context: XlsxCodecContext): unknown {
+  if (!(error instanceof Error)) return error;
+  if (error.message.startsWith("sheet TooManyCells")) {
+    return new XlsxResourceError(
+      "maxCells",
+      context.limits.maxCells,
+      SHEET_CELLS_MAX + 1,
+      context.operation,
+    );
+  }
+
+  return error.message.startsWith("file ") ? file_failure(error.message.slice(5)) : error;
+}
+
+function file_failure(reason: string): unknown {
+  try {
+    return readerFailure(reason);
+  } catch (failure) {
+    return failure;
+  }
+}
+
+/** The values in `area` with the number format each cell shows them in, row by row. */
+export function valueCells(
+  cells: XlsxCells,
+  sheet: number,
+  area: CellRect,
+  styles: ParsedStyles,
+): SnapshotCell[] {
+  const found = cells.valuesIn(sheet, area);
+  found.sort((left, right) => left.row - right.row || left.col - right.col);
+  return found.map(({ row, col, format, value }) => {
+    const number_format = styles.at(format).numberFormat;
+    return {
+      rowOffset: row,
+      colOffset: col,
+      value:
+        typeof value === "object"
+          ? { kind: "error", error: value.error }
+          : { kind: "literal", value },
+      ...(number_format === undefined ? {} : { style: { numberFormat: number_format } }),
+    };
+  });
+}
+
+const PROBLEM_WARNINGS: Partial<
+  Record<
+    XlsxCellProblem["kind"],
+    readonly [code: "rich-text" | "unsupported-feature" | "unsupported-cell-value", message: string]
+  >
+> = {
+  richText: ["rich-text", "Rich text formatting was flattened"],
+  phoneticText: ["rich-text", "Phonetic guide text was omitted from the displayed text"],
+  dateText: ["unsupported-cell-value", "Date text that is no date was kept as text"],
+  unknownError: ["unsupported-cell-value", "Unknown Excel error was read as #VALUE!"],
+  dataTable: [
+    "unsupported-feature",
+    "Excel data table was kept as the values it saved, which do not recalculate",
+  ],
+};
+
+/** Reports what the engine read but could not keep. The TypeScript readers report the rest. */
+export function warnCellProblems(
+  cells: XlsxCells,
+  sheet_names: readonly string[],
+  context: XlsxCodecContext,
+): void {
+  for (const { kind, sheet, cell } of cells.problems()) {
+    const warning = PROBLEM_WARNINGS[kind];
+    if (warning === undefined) continue;
+    const [code, message] = warning;
+    const name = sheet === undefined ? undefined : sheet_names[sheet];
+    emitWarning(context, {
+      code,
+      message,
+      ...(name === undefined ? {} : { sheet: name }),
+      ...(cell === undefined ? {} : { cell: cellA1(cell.row, cell.col) }),
+    });
+  }
+}
+
+/**
+ * The style of each cell format of the file. A cell's style stands over its column's, so where some
+ * column sets a number format or `bottom`, a format without them says so itself.
+ */
+function whole_styles(
+  sheets: readonly SheetSnapshot[],
+  format_count: number,
+  styles: ParsedStyles,
+): (CellStyle | undefined)[] {
+  const columns = sheets.flatMap((sheet) => sheet.columns);
+  const has_number_formats = columns.some((column) => column.numberFormat !== undefined);
+  const has_bottom = columns.some((column) => column.cellStyle?.verticalAlign === "bottom");
+
+  return Array.from({ length: format_count }, (_, format) => {
+    const { style, numberFormat: number_format } = styles.at(format);
+    const shown_format = number_format ?? (has_number_formats ? "General" : undefined);
+    const is_middle = has_bottom && style?.verticalAlign === undefined;
+    if (style === undefined && shown_format === undefined && !is_middle) return undefined;
+    return {
+      ...structuredClone(style),
+      ...(is_middle ? { verticalAlign: "middle" as const } : {}),
+      ...(shown_format === undefined ? {} : { numberFormat: shown_format }),
+    };
+  });
+}
+
+/** The cells for the sheets of `snapshot`; `sheet_order` has each one's place in the file. */
+export function cellsForSnapshot(
+  cells: XlsxCells,
+  sheets: readonly SheetSnapshot[],
+  sheet_order: readonly number[],
+  styles: ParsedStyles,
+  context: XlsxCodecContext,
+): SnapshotCells {
+  const targets: (string | undefined)[] = Array.from({ length: cells.sheetNames().length });
+  for (const [index, sheet] of sheets.entries()) {
+    const place = sheet_order[index];
+    if (place !== undefined && sheet.kind !== "dashboard") targets[place] = sheet.id;
+  }
+
+  return {
+    cells,
+    sheets: targets,
+    styles: whole_styles(sheets, cells.formatCount(), styles),
+    onProblem: (kind, detail) => {
+      if (kind !== "formula") return;
+      const at = detail.lastIndexOf("!");
+      emitWarning(context, {
+        code: "formula-loss",
+        message: "A formula was dropped because Excel refuses it; the cell keeps its saved value",
+        sheet: detail.slice(0, at),
+        cell: detail.slice(at + 1),
+      });
+    },
+  };
+}
