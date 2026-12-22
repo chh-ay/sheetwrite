@@ -93,7 +93,7 @@ import {
 } from "./store/view-patches.js";
 import { withoutStaleXlsxGraphs } from "./store/xlsx-graphs.js";
 import { setTransactionStorageRevision } from "./transaction-admission.js";
-import { preparedRestore, TransactionPreparation } from "./transaction-preparation.js";
+import { TransactionPreparation } from "./transaction-preparation.js";
 import { rollbackPrefix } from "./transaction-rollback.js";
 import type { CellScalar, Column, ColumnFilter } from "./types/cell.js";
 import type { CellAddress, Range, SheetId } from "./types/coordinates.js";

@@ -272,22 +272,22 @@ describe("workbook document protocol", () => {
       path: string;
       code: DocumentValidationError["code"];
     }> = [
-        { name: "null", value: null, path: "$", code: "invalid-value" },
-        { name: "undefined", value: undefined, path: "$", code: "non-serializable" },
-        { name: "string", value: "snapshot", path: "$", code: "invalid-value" },
-        { name: "number", value: 1, path: "$", code: "invalid-value" },
-        { name: "boolean", value: true, path: "$", code: "invalid-value" },
-        { name: "array", value: [], path: "$", code: "invalid-value" },
-        { name: "function", value: () => undefined, path: "$", code: "non-serializable" },
-        { name: "date", value: new Date(0), path: "$", code: "non-serializable" },
-        { name: "map", value: new Map(), path: "$", code: "non-serializable" },
-        { name: "set", value: new Set(), path: "$", code: "non-serializable" },
-        { name: "typed array", value: new Uint8Array(), path: "$", code: "non-serializable" },
-        { name: "cycle", value: cyclic, path: "self", code: "non-serializable" },
-        { name: "inherited prototype", value: inherited, path: "$", code: "non-serializable" },
-        { name: "null prototype", value: null_prototype, path: "$", code: "non-serializable" },
-        { name: "hostile proxy", value: hostile_proxy, path: "$", code: "invalid-value" },
-      ];
+      { name: "null", value: null, path: "$", code: "invalid-value" },
+      { name: "undefined", value: undefined, path: "$", code: "non-serializable" },
+      { name: "string", value: "snapshot", path: "$", code: "invalid-value" },
+      { name: "number", value: 1, path: "$", code: "invalid-value" },
+      { name: "boolean", value: true, path: "$", code: "invalid-value" },
+      { name: "array", value: [], path: "$", code: "invalid-value" },
+      { name: "function", value: () => undefined, path: "$", code: "non-serializable" },
+      { name: "date", value: new Date(0), path: "$", code: "non-serializable" },
+      { name: "map", value: new Map(), path: "$", code: "non-serializable" },
+      { name: "set", value: new Set(), path: "$", code: "non-serializable" },
+      { name: "typed array", value: new Uint8Array(), path: "$", code: "non-serializable" },
+      { name: "cycle", value: cyclic, path: "self", code: "non-serializable" },
+      { name: "inherited prototype", value: inherited, path: "$", code: "non-serializable" },
+      { name: "null prototype", value: null_prototype, path: "$", code: "non-serializable" },
+      { name: "hostile proxy", value: hostile_proxy, path: "$", code: "invalid-value" },
+    ];
 
     for (const test_case of cases) {
       expect_invalid(test_case.value, { path: test_case.path, code: test_case.code });
@@ -295,9 +295,6 @@ describe("workbook document protocol", () => {
   });
 
   it("rejects malformed blocks, cells, ranges, values, and styles at exact paths", () => {
-    const sheet = rich_snapshot().sheets[0]!;
-    const block = sheet.cells[0]!;
-    const cell = block.cells[0]!;
     const conditional_format = {
       range: { sheet: "sheet-b", start: { row: 0, col: 0 }, end: { row: 1, col: 0 } },
       when: { kind: "greaterThan", value: 0 },
@@ -603,12 +600,12 @@ describe("workbook document protocol", () => {
       sheets: snapshot.sheets.map((sheet) =>
         sheet.id === "sheet-a"
           ? {
-            ...sheet,
-            protectedRanges: [
-              { id: "a", range },
-              { id: "B", range },
-            ],
-          }
+              ...sheet,
+              protectedRanges: [
+                { id: "a", range },
+                { id: "B", range },
+              ],
+            }
           : sheet,
       ),
     };

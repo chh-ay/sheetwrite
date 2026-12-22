@@ -1,7 +1,7 @@
 // Cell value, style, format, and column contracts for @sheetwrite/core.
 // No runtime values live here.
 
-import type { CellAddress, Range } from "./coordinates.js";
+import type { Range } from "./coordinates.js";
 
 /**
  * Horizontal text alignment supported by cell styles, as Excel's Format

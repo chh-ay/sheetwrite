@@ -4,7 +4,7 @@
 // a paste moves it or something ends it. `GridImpl` creates it; replacing the
 // document cancels the pending cut.
 
-import { cellA1, shiftA1Refs } from "./a1.js";
+import { shiftA1Refs } from "./a1.js";
 import { cellErrorCode } from "./cell-error.js";
 import { parseCellEntry } from "./cell-input.js";
 import { isCellFontFamily, isCellVerticalAlign, sanitizeCellStyle } from "./cell-style-fields.js";

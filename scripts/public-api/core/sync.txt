@@ -445,7 +445,6 @@ class SyncPendingCapacityError
         | "pending-operations"
         | "pending-encoded-bytes"
         | "paged-dirty-cells"
-        | "paged-reference-simulation"
         | "sheet-rows"
         | "sheet-columns"
         | "sheet-cells"

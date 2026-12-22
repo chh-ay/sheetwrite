@@ -9,7 +9,6 @@ import {
 import { cloneJsonValue } from "../plain-data.js";
 import { CheckedSnapshot, claimOpenedSnapshot } from "../snapshot-check.js";
 import type { CellStyle, CellValue } from "../types/cell.js";
-import type { SheetId } from "../types/coordinates.js";
 import type {
   Sheet,
   SheetSnapshot,

@@ -494,7 +494,8 @@ impl CellStore {
         })
     }
 
-    /// Atomically write one row-major mixed literal/formula block whose text payload arrives packed instead of once per cell.
+    /// Atomically write one row-major mixed literal/formula block whose text
+    /// payload arrives packed instead of once per cell.
     ///
     /// `text_buf` holds the UTF-8 bytes of every `KIND_STRING` cell of `kinds`
     /// in cell-offset order. `text_offsets` carries their byte boundaries: the

@@ -11,6 +11,15 @@ Saved documents and operations that hold a `"ref"` value, or a packed block with
 - `{ kind: "ref", target }` in `CellValue`: use `{ kind: "formula", src: "=Data!A1" }`.
 - `refs` in a packed cell block: add the cells to `formulas`.
 - `Store.getRefTarget(addr)`: use `getFormula(addr)`.
+- `refs` in `ClipboardWindowView` and in a compact range history: read `formulas`.
 - `referenceSimulationLimit`: remove the option, because nothing needs the limit now.
 - `admissionReferenceEntriesScanned` and `admissionReferenceMapsMaterialized` in the paged statistics: remove them, because nothing is scanned.
 - The `"paged-reference-simulation"` issue: remove its case, because it can't occur.
+
+In `@sheetwrite/wasm`:
+
+- `referenceOffsets` and `referenceTargets` in a cell block: add the cells to `formulaOffsets` and `formulaSources`. The block writers of `CellStore` lose the two arguments.
+- `CellStore.referenceTarget`, `referencesTargeting` and `captureReferences`: use `formulaSource` or `captureSources`.
+- `referenceOffsets()` and `referenceTargets()` of `SourceSnapshot` and `RangeSnapshot`: use `formulaOffsets()` and `formulaSources()`.
+- `RangeSnapshot.exportMemoryState(sheet)`: call it without the argument.
+- `CellStore.persistedCellData(sheet)`: a record has seven fields before its formula text, without the source kind.

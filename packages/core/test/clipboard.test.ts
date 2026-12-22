@@ -143,8 +143,8 @@ function clipboard_harness(
     readOnly: () => false,
     epoch: () => 0,
     materializeVirtualColumns: (patches) => patches,
-    onMutationRejected: () => { },
-    onHistoryApplied: () => { },
+    onMutationRejected: () => {},
+    onHistoryApplied: () => {},
   });
   const selection = new SelectionModel(ROWS, 0, 3);
   const lifetime = new Scope();
@@ -156,12 +156,12 @@ function clipboard_harness(
     store.getWorkbook().sheets.find((candidate) => candidate.id === id)!;
   const reads = options.perCellReads
     ? (new Proxy(store, {
-      get: (target, key) => {
-        if (key === "getClipboardWindow") return undefined;
-        const value: unknown = Reflect.get(target, key, target);
-        return typeof value === "function" ? value.bind(target) : value;
-      },
-    }) as Store)
+        get: (target, key) => {
+          if (key === "getClipboardWindow") return undefined;
+          const value: unknown = Reflect.get(target, key, target);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      }) as Store)
     : store;
   const clipboard = new ClipboardController({
     pastePicture: async () => "empty",

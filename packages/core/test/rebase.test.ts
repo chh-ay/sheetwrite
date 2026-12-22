@@ -129,23 +129,23 @@ function point_factories(axis: Axis): PointFactory[] {
   return [
     axis === "row"
       ? {
-        name: "setRowMeta",
-        make: (_target_axis, index, sheet = SHEET) => ({
-          op: "setRowMeta",
-          sheet,
-          row: index,
-          meta: { height: 32 },
-        }),
-      }
+          name: "setRowMeta",
+          make: (_target_axis, index, sheet = SHEET) => ({
+            op: "setRowMeta",
+            sheet,
+            row: index,
+            meta: { height: 32 },
+          }),
+        }
       : {
-        name: "setColumn",
-        make: (_target_axis, index, sheet = SHEET) => ({
-          op: "setColumn",
-          sheet,
-          col: index,
-          patch: { width: 160 },
-        }),
-      },
+          name: "setColumn",
+          make: (_target_axis, index, sheet = SHEET) => ({
+            op: "setColumn",
+            sheet,
+            col: index,
+            patch: { width: 160 },
+          }),
+        },
   ];
 }
 
@@ -749,10 +749,10 @@ describe("compressed restore rebasing", () => {
       expect(restored.range).toEqual(
         index === 0
           ? {
-            sheet: SHEET,
-            start: { row: 9, col: 3 },
-            end: { row: 9, col: 3 },
-          }
+              sheet: SHEET,
+              start: { row: 9, col: 3 },
+              end: { row: 9, col: 3 },
+            }
           : { ...target, sheet: OTHER_SHEET },
       );
       expect(decodeRestoreBlock(restored)).toEqual(block);

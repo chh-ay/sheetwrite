@@ -20,8 +20,8 @@ function controller_for(
     readOnly: () => false,
     epoch: () => 0,
     materializeVirtualColumns: (patches) => patches,
-    onMutationRejected: () => { },
-    onHistoryApplied: () => { },
+    onMutationRejected: () => {},
+    onHistoryApplied: () => {},
     ...options,
   });
 }
@@ -245,7 +245,7 @@ describe("DocumentController", () => {
         },
         admitTransaction: (patches) => {
           if (mutation_boundary === "admission") mutate_payload(patches);
-          return { ok: true, reservation: { cancel() { }, finish() { } } };
+          return { ok: true, reservation: { cancel() {}, finish() {} } };
         },
       });
       const addr = { sheet: "s1", row: 0, col: 0 };
