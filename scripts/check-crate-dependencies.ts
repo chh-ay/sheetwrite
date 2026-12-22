@@ -35,6 +35,7 @@ const CRATE_RULES: Readonly<Record<string, CrateRule>> = {
   history: { dependsOn: ["base"], usesJavaScript: true },
   queries: { dependsOn: ["base"], usesJavaScript: true },
   wasm: { dependsOn: ["base", "engine"], usesJavaScript: true },
+  xlsx: { dependsOn: ["base", "document"], usesJavaScript: false },
 };
 
 const JAVASCRIPT_PACKAGE = /^(?:wasm-bindgen|js-sys|web-sys)(?:-|$)/u;

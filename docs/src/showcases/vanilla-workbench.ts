@@ -346,17 +346,11 @@ export function createWorkbench(
   const pieces: ShellPiece[] = [];
   pieces.push(createToolbar(toolbar_row, grid));
   const name_box = createNameBox(formula_row, grid, { focusGrid: focus_grid });
-  name_box.element.id = "namebox";
+  name_box.field.id = "namebox";
   pieces.push(name_box);
 
-  const fx = document.createElement("span");
-  fx.className = "sheetwrite-shell-fx";
-  fx.textContent = "fx";
-  fx.setAttribute("aria-hidden", "true");
-  formula_row.appendChild(fx);
-
   const formula_bar = createFormulaBar(formula_row, grid, { focusGrid: focus_grid });
-  formula_bar.element.id = "formula";
+  formula_bar.field.id = "formula";
   pieces.push(formula_bar);
   pieces.push(createSelectionStatus(bottom_row, grid));
 

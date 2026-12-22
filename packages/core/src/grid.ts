@@ -51,6 +51,7 @@ import {
   CircularReferences,
 } from "./circular-references.js";
 import { ClipboardController } from "./clipboard-controller.js";
+import { sameChrome, sameToolbar } from "./config-changes.js";
 import { allCustomLists } from "./custom-lists.js";
 import { isDashboard } from "./dashboard.js";
 import type { DashboardViewHook } from "./dashboard/dashboard-loader.js";
@@ -1158,7 +1159,8 @@ export class GridImpl implements Grid {
         return () => this.edit_draft_listeners.delete(listener);
       },
       setText: (text, start, end) => this.interactions.setEditText(text, start, end),
-      commit: () => this.interactions.commitEdit(),
+      caret: () => this.interactions.editCaret,
+      commit: (navigate) => this.interactions.commitEdit(navigate),
       cancel: () => this.interactions.cancelEdit(),
     });
 
@@ -4916,11 +4918,12 @@ export class GridImpl implements Grid {
     // reference but skip the chrome rebuild — rebuilding would drop widget
     // focus and, through layout-driven scroll events, could re-trigger the
     // host render that produced the object in the first place.
-    if (shallow_equal_config(config, this.config)) {
+    if (sameChrome(config, this.config)) {
       this.config = config;
       return;
     }
     assertRibbonConfig(config?.ribbon);
+    const keeps_toolbar = sameToolbar(config, this.config);
     const focus = this.selection.focusCell;
     const keymap = new Keymap(config, {
       cell: focus ? { sheet: this.active_sheet, ...focus } : null,
@@ -4935,8 +4938,10 @@ export class GridImpl implements Grid {
       typeof keyboard === "function" ? (event: KeyboardEvent) => keyboard(event, this) : keyboard;
 
     // `create_toolbar` closes the previous build, which destroys its toolbar or ribbon.
-    this.toolbar_height = 0;
-    this.create_toolbar(config);
+    if (!keeps_toolbar) {
+      this.toolbar_height = 0;
+      this.create_toolbar(config);
+    }
 
     this.interactions.configureMenu(config);
 
@@ -7193,38 +7198,6 @@ function pad_target(
   const fill_width = host.clientWidth - DEFAULT_THEME.rowHeaderWidth;
   const fill_cols = fill_width > 0 ? Math.ceil(fill_width / DEFAULT_COL_WIDTH) + 1 : 0;
   return Math.max(min_columns ?? 0, fill_cols);
-}
-
-/**
- * Same configuration by shallow own-property comparison. Fresh-but-identical
- * flag objects from declarative hosts compare equal. Ribbon settings compare
- * by field so a re-render does not reset the user's layout choice. Arrays,
- * functions, and other nested objects recreated inline compare different
- * (conservatively rebuilding). `customLists` is left out: no chrome shows
- * it, and the fills and the Sort dialog read it when they run.
- */
-function shallow_equal_config(a: GridConfig | undefined, b: GridConfig | undefined): boolean {
-  if (a === b) return true;
-  if (!a || !b) return false;
-
-  const chrome_keys = (config: GridConfig) =>
-    (Object.keys(config) as Array<keyof GridConfig>).filter((key) => key !== "customLists");
-  const a_keys = chrome_keys(a);
-  const b_keys = chrome_keys(b);
-  if (a_keys.length !== b_keys.length) return false;
-
-  for (const key of a_keys) {
-    if (key === "ribbon" ? !same_ribbon_config(a.ribbon, b.ribbon) : !Object.is(a[key], b[key])) {
-      return false;
-    }
-  }
-  return true;
-}
-
-function same_ribbon_config(a: GridConfig["ribbon"], b: GridConfig["ribbon"]): boolean {
-  if (typeof a !== "object" || typeof b !== "object") return Object.is(a, b);
-
-  return a.mode === b.mode && a.compactWidth === b.compactWidth;
 }
 
 /** Whether `range` holds `addr`; ranges here are normalized. */

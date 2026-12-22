@@ -1,4 +1,4 @@
-# Clippy settings for the Rust crates in crates/. Clippy reads the nearest
+# Clippy settings for the Rust crates. Clippy reads the nearest
 # .clippy.toml above each crate, so this one file covers them all.
 # Policy: docs/contributing/rust.md.
 

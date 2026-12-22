@@ -43,7 +43,7 @@ async function open(page: Page, width = 1_600, height = 900): Promise<void> {
 }
 
 async function select(page: Page, reference: string): Promise<void> {
-  const name_box = page.getByRole("textbox", { name: "Cell reference" });
+  const name_box = page.getByRole("combobox", { name: "Cell reference" });
   await name_box.fill(reference);
   await name_box.press("Enter");
 }
@@ -484,7 +484,7 @@ test("sheet keys after a tab click, the name box on a filtered row, and Shift+F1
   page,
 }) => {
   await open(page);
-  const name_box = page.getByRole("textbox", { name: "Cell reference" });
+  const name_box = page.getByRole("combobox", { name: "Cell reference" });
   const formula_bar = page.getByRole("textbox", { name: "Formula bar" });
   const shown = () =>
     page.evaluate(() => {
@@ -607,7 +607,7 @@ test("the cell editor and the formula bar: result preview, one shared draft, mul
   await expect(bar).toHaveValue(stored_text);
 
   // The cell shows every keystroke typed in the formula bar; moving into the
-  // cell editor keeps the edit, and Enter in the bar commits it.
+  // cell editor keeps the edit, and Enter in the bar commits it and moves down.
   await select(page, "G4");
   await bar.click();
   await bar.press("ControlOrMeta+a");
@@ -624,6 +624,8 @@ test("the cell editor and the formula bar: result preview, one shared draft, mul
   await bar.click();
   await page.keyboard.press("Enter");
   await expect(cell_editor).toHaveCount(0);
+  await expect(page.getByRole("combobox", { name: "Cell reference" })).toHaveValue("G5");
+  await select(page, "G4");
   await expect(bar).toHaveValue("Draft text!");
 
   // Formula help: the function list, the argument guide and the coloured layer.
@@ -2080,7 +2082,7 @@ test.describe("on a phone", () => {
   test("the name box goes to a column far past the grid's width and shows it", async ({ page }) => {
     await page.goto("/showcases/spreadsheet/");
     await spreadsheetShowcaseReady(page);
-    const name_box = page.getByRole("textbox", { name: "Cell reference" });
+    const name_box = page.getByRole("combobox", { name: "Cell reference" });
     await select(page, "ZZ9");
     await expect(name_box).not.toHaveAttribute("aria-invalid", "true");
     await expect(name_box).toHaveValue("ZZ9");

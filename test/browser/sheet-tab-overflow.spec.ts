@@ -268,7 +268,7 @@ test.describe("on a touch phone", () => {
   }) => {
     await open(page, 390, []);
     // Three columns give the status its longest line: Average, Count and Sum.
-    const name_box = page.getByRole("textbox", { name: "Cell reference" }).first();
+    const name_box = page.getByRole("combobox", { name: "Cell reference" }).first();
     await name_box.fill("A1:A12,E1:E12,G1:G12");
     await name_box.press("Enter");
     await nextFrames(page);

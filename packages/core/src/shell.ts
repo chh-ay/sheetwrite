@@ -9,6 +9,7 @@ export {
   type FormulaBarOptions,
   type FormulaBarPiece,
   type NameBoxOptions,
+  type NameBoxPiece,
   type ShellPiece,
 } from "./shell/formula-controls.js";
 export { createSelectionStatus, describeSelection } from "./shell/selection-status.js";
