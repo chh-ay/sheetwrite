@@ -6,7 +6,7 @@ use crate::object::{DocumentObject, ObjectType};
 
 /// The objects of a workbook in the order of their ids, so that every peer has
 /// them in the same order.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Objects {
     by_scope_and_type: BTreeMap<ScopeAndType, ObjectsById>,
 }
@@ -38,10 +38,21 @@ impl Objects {
             .flat_map(|((scope, _), by_id)| by_id.values().map(move |object| (scope, object)))
     }
 
+    /// Those of one sheet come together.
+    pub(crate) fn of_types<'o>(
+        &'o self,
+        object_types: &'o [ObjectType],
+    ) -> impl Iterator<Item = (&'o ObjectScope, &'o DocumentObject)> {
+        self.by_scope_and_type
+            .iter()
+            .filter(|((_, object_type), _)| object_types.contains(object_type))
+            .flat_map(|((scope, _), by_id)| by_id.values().map(move |object| (scope, object)))
+    }
+
     /// Makes the changes without a check, and returns the changed objects as
     /// they were before.
     pub(crate) fn apply(&mut self, changes: ObjectChanges) -> ObjectChanges {
-        let previous = changes.0.into_iter().map(|(key, object)| {
+        let replace = changes.0.into_iter().map(|(key, object)| {
             let scope_and_type = (key.scope.clone(), key.object_type);
             let by_id = self.by_scope_and_type.entry(scope_and_type).or_default();
 
@@ -52,7 +63,10 @@ impl Objects {
 
             (key, original)
         });
+        let previous = ObjectChanges(replace.collect());
 
-        ObjectChanges(previous.collect())
+        // Equal objects are equal `Objects`, whatever was there before.
+        self.by_scope_and_type.retain(|_, by_id| !by_id.is_empty());
+        previous
     }
 }

@@ -805,7 +805,7 @@ fn pivot_status_reports_no_output_when_a_source_cell_blocks_the_anchor() {
     store.recompute(output);
 
     let spill = spill_status();
-    assert_eq!(store.pivot_status(output), [spill, 0, 0, 0, 0, 0, 0, 0]);
+    assert_eq!(store.pivot_status(output), [spill, 0, 0, 0, 0, 0, 0, 0, 0]);
     assert_eq!(store.get_cell(output, 0, 0).num(), 5.0);
 
     // An empty anchor shows the error itself, so the engine owns that cell.
@@ -813,7 +813,7 @@ fn pivot_status_reports_no_output_when_a_source_cell_blocks_the_anchor() {
     store.set_number(output, 2, 1, 9.0, 0);
     store.recompute(output);
 
-    assert_eq!(store.pivot_status(output), [spill, 0, 0, 1, 1, 0, 0, 0]);
+    assert_eq!(store.pivot_status(output), [spill, 0, 0, 1, 1, 0, 0, 0, 0]);
     assert_eq!(
         store.get_cell(output, 0, 0).string().as_deref(),
         Some("#SPILL!")

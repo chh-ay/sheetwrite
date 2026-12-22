@@ -142,6 +142,7 @@ describe("Analyze › Select", () => {
     headerRows: 2,
     labelCols: 1,
     pageRows: 0,
+    reportCols: 4,
     cells: [],
   };
   const box = (r0: number, c0: number, r1: number, c1: number) => ({

@@ -43,6 +43,8 @@ export interface PivotOutputShape {
   readonly cols: number;
   readonly headerRows: number;
   readonly labelCols: number;
+  /** The report's columns; the report filter rows above it can be wider. */
+  readonly reportCols: number;
   /** The report filter rows above the header, and the blank row below them. */
   readonly pageRows: number;
 }
@@ -68,6 +70,8 @@ export function pivotCellPlace(
   const styled = style === undefined || style.name !== undefined;
   const data_row = row - shape.headerRows;
   let place = button ? 1 << INDENT_SHIFT : 0;
+
+  if (row >= shape.pageRows && col >= shape.reportCols) return place;
 
   if (data_row < 0) {
     if (row >= shape.pageRows && styled && style?.columnHeaders !== false) {
@@ -100,7 +104,7 @@ export function pivotCellPlace(
     value_col >= 0 &&
     pivot.columns.length > 0 &&
     pivot.columnTotals !== false &&
-    col >= shape.cols - value_slots
+    col >= shape.reportCols - value_slots
   ) {
     place |= GRAND_TOTAL_COLUMN;
   }
