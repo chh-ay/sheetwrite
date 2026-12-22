@@ -3,7 +3,6 @@
 //! formulas that read them.
 
 use crate::cells::{CellStorage, PagedShape, SourceCell};
-use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::formula_slots::FormulaStore;
 use crate::graph::SheetFormulas;
 use crate::memory::StoreMemoryStats;
@@ -228,18 +227,19 @@ impl SheetData {
             (true, None) => self.cells.delete_cols(length, old - length)?,
         }
 
+        let first_removed = u32::try_from(length).unwrap_or(u32::MAX);
         let removed: Vec<_> = self
             .formulas
             .iter(slots)
             .map(|(key, _)| key)
-            .filter(|&(row, column)| usize_from_u32(if columns { column } else { row }) >= length)
+            .filter(|&(row, column)| (if columns { column } else { row }) >= first_removed)
             .collect();
         for key in removed {
             self.formulas.remove(key, slots);
         }
         if !columns {
-            self.visibility
-                .delete_rows(u32_from_usize(length), u32_from_usize(old - length));
+            let count = u32::try_from(old - length).unwrap_or(u32::MAX);
+            self.visibility.delete_rows(first_removed, count);
         }
         Ok(())
     }
