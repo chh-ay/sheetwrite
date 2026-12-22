@@ -225,6 +225,20 @@ fn filterxml_spills_two_thousand_rows() {
 }
 
 #[test]
+fn filterxml_reads_an_operator_chain_of_any_length() {
+    assert_results_with(
+        &[("B1", "'<r><v>9</v></r>")],
+        &[],
+        &[
+            ("=FILTERXML(B1,\"//v[\"&REPT(\"0+\",12000)&\"1]\")", "9"),
+            ("=FILTERXML(B1,\"//v[\"&REPT(\"0=\",12000)&\"1]\")", "9"),
+            ("=FILTERXML(B1,\"//v[\"&REPT(\"0 or \",6000)&\"1]\")", "9"),
+            ("=FILTERXML(B1,REPT(\"//v|\",6000)&\"//v\")", "9"),
+        ],
+    );
+}
+
+#[test]
 fn usdollar_passes_an_error_cell_on() {
     assert_results_with(&[("A1", "=1/0")], &[], &[("=USDOLLAR(A1)", "#DIV/0!")]);
 }
