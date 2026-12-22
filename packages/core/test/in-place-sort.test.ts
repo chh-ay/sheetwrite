@@ -57,7 +57,6 @@ function setup(patches: DocumentOp[]) {
   store.applyTransaction({ patches });
   const controller = new DocumentController({
     store,
-    loadable: store,
     readOnly: () => false,
     epoch: () => 0,
     materializeVirtualColumns: (operations) => operations,

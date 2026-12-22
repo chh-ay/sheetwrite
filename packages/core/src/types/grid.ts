@@ -1993,7 +1993,7 @@ export interface Grid extends Disposable {
   removeColumns(at: number, count?: number): void;
   /** Add a sheet with a stable ID (see `AddSheetInput.id`). Returns the transaction's outcome, which your code can act on. */
   addSheet(input: AddSheetInput): SheetLifecycleResult;
-  /** Remove a sheet while preserving at least one visible worksheet. */
+  /** Remove a sheet, without asking first; one visible worksheet always stays. */
   removeSheet(id: SheetId): SheetLifecycleResult;
   /** Rename a sheet; the result reports names that are invalid or already taken. */
   renameSheet(id: SheetId, name: string): SheetLifecycleResult;
