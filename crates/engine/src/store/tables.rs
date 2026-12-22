@@ -231,7 +231,7 @@ impl CellStore {
             .tables
             .get(slot)
             .map(|table| workbook_name_key(&table.name))
-            .filter(|key| self.bindings.names.id(key).is_some())
+            .filter(|key| self.bindings.names.settled().id(key).is_some())
             .into_iter()
             .collect();
         self.add_names_over_tables(&mut changed);
