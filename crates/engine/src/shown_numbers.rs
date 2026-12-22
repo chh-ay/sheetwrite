@@ -6,7 +6,7 @@ use crate::clock::ChosenClock;
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::eval::number_format::{format_text, section_color};
 use crate::eval::number_locale::{locale_of, NumberLocales, LOCALE_FIELDS};
-use crate::eval::text_entry::{Conventions, EntryFormat};
+use crate::eval::text_entry::{Conventions, Entry, EntryFormat};
 use crate::files::csv::{convert, Convert, FieldValue};
 
 /// What a typed text is, as `read_entries` numbers it.
@@ -30,7 +30,26 @@ fn read_entry(text: &str, conventions: &Conventions) -> (u32, f64, EntryFormat) 
             (entry_kind::FORMULA, 0.0, EntryFormat::General)
         }
         // A file's `+A1` is a formula. Excel keeps an entered one as text.
-        FieldValue::Formula | FieldValue::Text => (entry_kind::TEXT, 0.0, EntryFormat::General),
+        FieldValue::Formula | FieldValue::Text => spaced_date(text, conventions)
+            .map_or((entry_kind::TEXT, 0.0, EntryFormat::General), |date| {
+                (entry_kind::NUMBER, date.number, date.format)
+            }),
+    }
+}
+
+/// A date or a time typed with spaces around it, which a file keeps as text.
+/// Excel keeps ` Dec99` too: a month that touches its year.
+fn spaced_date(text: &str, conventions: &Conventions) -> Option<Entry> {
+    let trimmed = text.trim_matches(' ');
+    if trimmed.len() == text.len() {
+        return None;
+    }
+
+    let is_one_word = trimmed.bytes().all(|byte| byte.is_ascii_alphanumeric());
+    match convert(trimmed, Convert::LikeExcel, conventions) {
+        FieldValue::Entry(entry) if entry.format == EntryFormat::MonthYear && is_one_word => None,
+        FieldValue::Entry(entry) if entry.format.is_date() || entry.format.is_time() => Some(entry),
+        _ => None,
     }
 }
 
