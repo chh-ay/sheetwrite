@@ -10,6 +10,8 @@ pub mod cell_error;
 pub mod cell_kind;
 /// Number conversions, integer division and decimal numbers as Excel reads them.
 pub mod number_conversion;
+/// Where cells and areas go when an edit moves cells.
+pub mod shift;
 
-pub use area::{Area, CellPos, Col, Row};
+pub use area::{Area, Axis, CellPos, Col, Row, Span};
 pub use cell_error::CellError;

@@ -51,6 +51,50 @@ pub struct CellPos {
     pub col: Col,
 }
 
+impl CellPos {
+    #[inline]
+    #[must_use]
+    pub const fn along(self, axis: Axis) -> u32 {
+        match axis {
+            Axis::Row => self.row.0,
+            Axis::Column => self.col.0,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub enum Axis {
+    Row,
+    Column,
+}
+
+impl Axis {
+    #[must_use]
+    pub const fn other(self) -> Self {
+        match self {
+            Self::Row => Self::Column,
+            Self::Column => Self::Row,
+        }
+    }
+}
+
+/// Neighbouring rows or neighbouring columns; the last one belongs to it.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub struct Span {
+    pub first: u32,
+    pub last: u32,
+}
+
+impl Span {
+    pub(crate) const fn covers(self, other: Self) -> bool {
+        self.first <= other.first && other.last <= self.last
+    }
+
+    pub(crate) const fn meets(self, other: Self) -> bool {
+        self.first <= other.last && other.first <= self.last
+    }
+}
+
 /// A rectangle of at least one cell; its last row and column belong to it.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct Area {
@@ -100,10 +144,46 @@ impl Area {
     #[inline]
     #[must_use]
     pub const fn intersects(self, other: Self) -> bool {
-        self.first.row.0 <= other.last.row.0
-            && other.first.row.0 <= self.last.row.0
-            && self.first.col.0 <= other.last.col.0
-            && other.first.col.0 <= self.last.col.0
+        self.span(Axis::Row).meets(other.span(Axis::Row))
+            && self.span(Axis::Column).meets(other.span(Axis::Column))
+    }
+
+    #[inline]
+    #[must_use]
+    pub const fn covers(self, other: Self) -> bool {
+        self.span(Axis::Row).covers(other.span(Axis::Row))
+            && self.span(Axis::Column).covers(other.span(Axis::Column))
+    }
+
+    #[inline]
+    #[must_use]
+    pub const fn span(self, axis: Axis) -> Span {
+        match axis {
+            Axis::Row => Span {
+                first: self.first.row.0,
+                last: self.last.row.0,
+            },
+            Axis::Column => Span {
+                first: self.first.col.0,
+                last: self.last.col.0,
+            },
+        }
+    }
+
+    #[inline]
+    #[must_use]
+    pub(crate) const fn with_span(mut self, axis: Axis, span: Span) -> Self {
+        match axis {
+            Axis::Row => {
+                self.first.row = Row(span.first);
+                self.last.row = Row(span.last);
+            }
+            Axis::Column => {
+                self.first.col = Col(span.first);
+                self.last.col = Col(span.last);
+            }
+        }
+        self
     }
 }
 
