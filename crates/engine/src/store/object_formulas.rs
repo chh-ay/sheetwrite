@@ -22,31 +22,20 @@ impl FormulaReferences for ObjectFormulas<'_> {
         replace: &mut dyn FnMut(FormulaReference) -> Option<FormulaReference>,
     ) -> String {
         rewrite_references(formula, &mut |node, on_sheet| {
-            let sheet_id = match on_sheet {
+            let named = match on_sheet {
                 OnSheet::OfFormula => None,
-                OnSheet::Named(name) => match self.id_of_sheet(name) {
-                    Some(id) => Some(id.clone()),
-                    None => return WrittenSheet::AsBefore,
-                },
+                OnSheet::Named(name) => Some(self.id_of_sheet(name)),
                 OnSheet::Elsewhere => return WrittenSheet::AsBefore,
             };
 
+            // A sheet that doesn't exist, or not any more.
+            if named == Some(None) {
+                return WrittenSheet::AsBefore;
+            }
+
             let mut sheet = WrittenSheet::AsBefore;
             for_the_cells_in(node, &mut |cells| {
-                let Some((rows, columns)) = lines_of(cells) else {
-                    return;
-                };
-
-                let after = replace(FormulaReference {
-                    sheet_id: sheet_id.clone(),
-                    rows,
-                    columns,
-                });
-                match after.and_then(|reference| self.written(cells, &reference, sheet_id.as_ref()))
-                {
-                    Some(written) => sheet = written,
-                    None => *cells = Ast::InvalidRef,
-                }
+                sheet = self.replaced(cells, named.flatten(), replace);
             });
 
             sheet
@@ -58,6 +47,30 @@ impl ObjectFormulas<'_> {
     fn id_of_sheet(&self, name: &str) -> Option<&SheetId> {
         let sheet = self.sheet_by_name.get(&sheet_name_key(name))?;
         self.sheet_ids.get(sheet.index())?.as_ref()
+    }
+
+    /// Puts what `replace` gives for the cells there, or `#REF!`.
+    fn replaced(
+        &self,
+        cells: &mut Ast,
+        sheet_id: Option<&SheetId>,
+        replace: &mut dyn FnMut(FormulaReference) -> Option<FormulaReference>,
+    ) -> WrittenSheet {
+        let Some((rows, columns)) = lines_of(cells) else {
+            return WrittenSheet::AsBefore;
+        };
+
+        let after = replace(FormulaReference {
+            sheet_id: sheet_id.cloned(),
+            rows,
+            columns,
+        });
+        let sheet = after.and_then(|reference| self.written(cells, &reference, sheet_id));
+
+        sheet.unwrap_or_else(|| {
+            *cells = Ast::InvalidRef;
+            WrittenSheet::AsBefore
+        })
     }
 
     /// Puts the reference into `cells`. `None` for a sheet that is gone.
@@ -87,12 +100,14 @@ impl ObjectFormulas<'_> {
     }
 }
 
+type CellsVisit<'v> = dyn FnMut(&mut Ast) + 'v;
+
 /// The cell or range itself, also inside `A1#`.
 #[expect(
     clippy::wildcard_enum_match_arm,
     reason = "every other node is walked through its children"
 )]
-fn for_the_cells_in(node: &mut Ast, visit: &mut dyn FnMut(&mut Ast)) -> bool {
+fn for_the_cells_in(node: &mut Ast, visit: &mut CellsVisit<'_>) -> bool {
     match node {
         Ast::Cell(..) | Ast::Range(..) => {
             visit(node);
@@ -102,13 +117,15 @@ fn for_the_cells_in(node: &mut Ast, visit: &mut dyn FnMut(&mut Ast)) -> bool {
     }
 }
 
+type RowsAndColumns = (ReferenceLines, ReferenceLines);
+
 /// The rows and the columns. All rows of a sheet, as in `A:A`, are the same rows
 /// from every cell.
 #[expect(
     clippy::wildcard_enum_match_arm,
     reason = "the caller passes a cell or a range"
 )]
-fn lines_of(cells: &Ast) -> Option<(ReferenceLines, ReferenceLines)> {
+fn lines_of(cells: &Ast) -> Option<RowsAndColumns> {
     let ([top, left, bottom, right], [start, end]) = match *cells {
         Ast::Cell(row, column, flags) => ([row, column, row, column], [flags, flags]),
         Ast::Range(top, left, bottom, right, flags) => {

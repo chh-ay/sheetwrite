@@ -52,6 +52,9 @@ fn lines(axis: Axis, first: u32, count: u32) -> Lines {
     Lines::new(axis, first, count).unwrap()
 }
 
+/// A formula, an edit, and the formulas afterwards.
+type Case<'c> = (&'c str, Shift, &'c [&'c str]);
+
 /// Each formula is written for the first cell of its format.
 #[test]
 fn formulas_of_rules_keep_their_text_and_follow_their_references() {
@@ -59,7 +62,7 @@ fn formulas_of_rules_keep_their_text_and_follow_their_references() {
     let remove = Shift::Lines(LineShift::Remove(lines(Axis::Row, 4, 2)));
     let remove_column = Shift::Lines(LineShift::Remove(lines(Axis::Column, 1, 1)));
 
-    let cases: [(&str, Shift, &[&str]); 9] = [
+    let cases: [Case<'_>; 9] = [
         ("=$B4>C$1", insert, &["=$B4>C$1", "=$B7>C$1"]),
         ("= sum( $b2, 1 )>c$1", insert, &["= sum( $b2, 1 )>c$1"]),
         (

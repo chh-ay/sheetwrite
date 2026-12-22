@@ -598,7 +598,9 @@ pub(crate) fn rewrite_references(source: &str, rewrite: &mut ReferenceRewrite<'_
         out.push_str(&source[copied..replaced_from]);
         if is_gone {
             rewritten = Ast::InvalidRef;
-        } else if let WrittenSheet::Named(name) = &sheet {
+        }
+
+        if let (false, WrittenSheet::Named(name)) = (is_gone, &sheet) {
             write_sheet_name(name, sheet_name_needs_quotes(name), &mut out);
             out.push('!');
         }
