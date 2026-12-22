@@ -1,8 +1,8 @@
-use sheetwrite_base::{Area, Axis};
+use sheetwrite_base::{Area, Axis, CellPos};
 
 use crate::record::{write_list, Input, Record};
 
-/// The cells of a link or of a protected range: 1 to 1,024 areas, none of them
+/// The cells of a link, a rule or a protected range: 1 to 1,024 areas, none of them
 /// overlapping.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Areas(Vec<Area>);
@@ -21,14 +21,29 @@ impl Areas {
         &self.0
     }
 
+    /// The cell that the formulas of a rule are written for.
+    pub(crate) fn first_cell(&self) -> CellPos {
+        self.0.first().map_or(CellPos::A1, |area| area.first())
+    }
+
+    pub(crate) fn meet(&self, other: &Self) -> bool {
+        let mut own = self.0.iter();
+
+        own.any(|area| other.0.iter().any(|taken| taken.intersects(*area)))
+    }
+
     /// `None` when they overlap.
     pub(crate) fn joined_with(&self, other: &Self) -> Option<Self> {
-        let mut joined = Vec::with_capacity(self.0.len() + other.0.len());
-        for area in self.0.iter().chain(&other.0) {
-            add_joined(&mut joined, *area);
-        }
+        let pieces = self.0.iter().chain(&other.0);
 
-        Self::new(joined)
+        Self::new(joined(pieces.copied()))
+    }
+
+    /// As [`Self::replaced`] joins them.
+    pub(crate) fn of_pieces(pieces: Vec<Area>) -> Option<Self> {
+        let areas = joined(pieces);
+
+        (!areas.is_empty()).then_some(Self(areas))
     }
 
     /// The cells that `pieces` makes of each area, in as few areas as joining
@@ -39,12 +54,7 @@ impl Areas {
     where
         I: IntoIterator<Item = Area>,
     {
-        let mut joined: Vec<Area> = Vec::with_capacity(self.0.len());
-        for piece in self.0.iter().copied().flat_map(pieces) {
-            add_joined(&mut joined, piece);
-        }
-
-        (!joined.is_empty()).then_some(Self(joined))
+        Self::of_pieces(self.0.iter().copied().flat_map(pieces).collect())
     }
 
     pub(crate) const fn are_too_many(&self) -> bool {
@@ -57,6 +67,15 @@ fn has_overlap(areas: &[Area]) -> bool {
         let later = areas.iter().skip(position + 1);
         later.copied().any(|other| area.intersects(other))
     })
+}
+
+fn joined(pieces: impl IntoIterator<Item = Area>) -> Vec<Area> {
+    let mut areas = Vec::new();
+    for piece in pieces {
+        add_joined(&mut areas, piece);
+    }
+
+    areas
 }
 
 /// Joining can make an area that fits another one, so it is tried again.

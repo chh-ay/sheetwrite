@@ -4,7 +4,7 @@ use super::*;
 
 /// A walk's state per node: per formula by its position in the walk, and per
 /// range group in the order the walk reaches it (parallel to
-/// `ranges.members`). The depth walk and the component walk share it.
+/// `ranges.members`). The order walk and the component walk share it.
 pub(super) struct NodeStates<'a, T> {
     formulas: Vec<T>,
     ranges: &'a mut GroupMarks,
