@@ -34,6 +34,9 @@ fn array_functions_take_an_argument_of_any_size() {
         ("=INDEX(Data!A1:B3,2,)", 2, &["2", "20"]),
         ("=SORT(INDEX(Data!A1:B3,,1),,-1)", 1, &["3", "2", "1"]),
         ("=INDEX(SORT(Data!A1:B3,,-1),1,)", 2, &["3", "30"]),
+        // A position just below 0 is 0; a larger one is an error.
+        ("=INDEX(Data!A1:B3,2,-0.0000001)", 2, &["2", "20"]),
+        ("=INDEX(Data!A1:B3,2,-0.000001)", 1, &["#VALUE!"]),
         ("=SORT(SEQUENCE(Data!A3),,-1)", 1, &["3", "2", "1"]),
         ("=SORT(SEQUENCE(,Data!A3),,-1,TRUE)", 3, &["3", "2", "1"]),
         ("=UNIQUE(SEQUENCE(Data!A2))", 1, &["1", "2"]),

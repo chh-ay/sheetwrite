@@ -223,14 +223,11 @@ fn periodic_terms(rate: f64, periods: f64) -> FormulaResult<PeriodicTerms> {
         let growth_minus_one = exponent.exp_m1();
         (exponent.exp(), growth_minus_one / rate)
     } else if base == 0.0 {
-        let growth = if periods > 0.0 {
-            0.0
-        } else if periods == 0.0 {
-            1.0
-        } else {
+        // Excel has no zero to the power of zero.
+        if periods <= 0.0 {
             return Err(FormulaError::Num);
-        };
-        (growth, (growth - 1.0) / rate)
+        }
+        (0.0, -1.0 / rate)
     } else {
         if periods.fract() != 0.0 || periods < i64::MIN as f64 || periods > i64::MAX as f64 {
             return Err(FormulaError::Num);
@@ -286,6 +283,10 @@ fn pmt_value(loan: Loan) -> Result<f64, FormulaError> {
         future_value,
         timing,
     } = loan;
+    if periods == 0.0 {
+        return Err(FormulaError::Num);
+    }
+
     let PeriodicTerms { growth, annuity } = periodic_terms(rate, periods)?;
     let timing_factor = if timing { 1.0 + rate } else { 1.0 };
     let denominator = timing_factor * annuity;

@@ -10,8 +10,10 @@
 
 use super::matrix::count_cells_built;
 use super::place::FormulaOriginGuard;
+use super::stale_readers::{stale_runtime_readers, ChangedOutputs, SpillChange, StaleReader};
 use super::*;
 use crate::convert::usize_from_u32;
+use crate::sorting::{key96, sort_by_key96};
 
 /// The state of one dynamic-array settle: which anchors ran and when, which
 /// readers came back, and the work spent on spills. Dropped with the pass.

@@ -7,6 +7,7 @@ use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{FormulaError, Value, FORMULA_RECURSION_LIMIT};
 
+use super::math::excel_power;
 use super::matrix::{add_text_bytes, EvalMatrix};
 use super::value::{compare_operands, number_from_value, text_from_value};
 use super::EvalPass;
@@ -64,8 +65,7 @@ pub(super) fn binary<Right: std::borrow::Borrow<Value>>(
         Op::Mul => Value::number(left * right),
         Op::Div if right == 0.0 => Value::Error(FormulaError::DivZero),
         Op::Div => Value::number(left / right),
-        Op::Pow if left == 0.0 && right < 0.0 => Value::Error(FormulaError::DivZero),
-        Op::Pow => Value::number(left.powf(right)),
+        Op::Pow => excel_power(left, right).map_or_else(Value::Error, Value::number),
         Op::Concat => unreachable!("concatenation returned before numeric coercion"),
     }
 }

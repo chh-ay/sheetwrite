@@ -60,8 +60,10 @@ fn legacy_statistics_names() {
         // success is C(2,1) 0.5^3 = 1/4.
         ("=HYPGEOMDIST(2,3,4,10)", "~0.300000000000"),
         ("=NEGBINOMDIST(1,2,0.5)", "~0.250000000000"),
-        ("=NEGBINOMDIST(0,3,1)", "#NUM!"),
-        ("=NEGBINOMDIST(2,3,0)", "#NUM!"),
+        // Recorded in Excel 16.0.20625: a certain or impossible success.
+        ("=NEGBINOMDIST(2,4,1)", "#NUM!"),
+        ("=NEGBINOMDIST(2,4,0)", "#NUM!"),
+        ("=CRITBINOM(10,1,0.3)", "#NUM!"),
         // With probability 1/2 and 4 trials the cumulative probabilities are
         // 1/16, 5/16, 11/16, 15/16 and 1.
         ("=CRITBINOM(4,0.5,0.0625)", "0"),
@@ -316,7 +318,6 @@ fn discrete_distribution_functions() {
             "=BINOM.INV(2^60,0.9999999999999999,0.5)",
             "~1.15292150460685E+18",
         ),
-        ("=CRITBINOM(2^60,1,0.5)", "~1.15292150460685E+18"),
         ("=HYPGEOM.DIST(1,4,8,20,TRUE)", "0.4654±0.00005"),
         ("=HYPGEOM.DIST(1,4,8,20,FALSE)", "0.3633±0.00005"),
         ("=NEGBINOM.DIST(10,5,0.25,TRUE)", "0.3135141±0.00000005"),
