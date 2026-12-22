@@ -1096,7 +1096,6 @@ impl CellStore {
         let sort_keys = self.sort_keys(arguments, dimension, EvalAt::new(sheet, depth), pass)?;
 
         let item_count = if by_col { array_cols } else { array_rows };
-        let mut indices: Vec<usize> = (0..item_count).collect();
         // One lookup per item instead of two per comparison.
         let reader = array.reader();
         let mut key_values = Vec::with_capacity(item_count * sort_keys.len());
@@ -1108,7 +1107,7 @@ impl CellStore {
             }));
         }
         let item_keys = |item: usize| &key_values[item * sort_keys.len()..];
-        indices.sort_by(|&left, &right| {
+        let indices = super::analysis::sorted_positions(item_count, &mut |left, right| {
             sort_keys
                 .iter()
                 .zip(item_keys(left).iter().zip(item_keys(right)))

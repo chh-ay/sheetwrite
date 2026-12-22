@@ -1091,6 +1091,20 @@ fn make_array(
     Ok(EvalMatrix::new(rows, columns, values))
 }
 
+const fn is_written_value(source: &Ast) -> bool {
+    matches!(
+        source,
+        Ast::Num(_) | Ast::Str(_) | Ast::Bool(_) | Ast::Error(_)
+    )
+}
+
+const fn is_calculated_value(source: &Ast) -> bool {
+    matches!(
+        source,
+        Ast::Bin(..) | Ast::Cmp(..) | Ast::Neg(..) | Ast::Percent(..)
+    )
+}
+
 /// A position that one array lacks is `#N/A`. After the first source, a lone
 /// value is `#VALUE!`, but a cell or a one-cell array is an array.
 fn map(context: &mut Context<'_, '_>, arguments: &[Ast]) -> Result<EvalMatrix, FormulaError> {
@@ -1098,10 +1112,14 @@ fn map(context: &mut Context<'_, '_>, arguments: &[Ast]) -> Result<EvalMatrix, F
         return Err(FormulaError::Value);
     }
     let function = arguments.last().ok_or(FormulaError::Value)?;
-    let arrays = arguments[..arguments.len() - 1]
-        .iter()
-        .map(|argument| context.source(argument))
-        .collect::<Result<Vec<_>, _>>()?;
+    let sources = &arguments[..arguments.len() - 1];
+    let mut arrays = Vec::with_capacity(sources.len());
+    for source in sources {
+        if !arrays.is_empty() && is_written_value(source) {
+            return Err(FormulaError::Value);
+        }
+        arrays.push(context.source(source)?);
+    }
     let rows = arrays.iter().map(|array| array.rows).max().unwrap_or(0);
     let columns = arrays.iter().map(|array| array.columns).max().unwrap_or(0);
     let cells = EvalMatrix::validate_shape(rows, columns, arrays.len() + 1, 0)?;
@@ -1112,22 +1130,11 @@ fn map(context: &mut Context<'_, '_>, arguments: &[Ast]) -> Result<EvalMatrix, F
         return Err(FormulaError::Num);
     }
     let is_lone_value = |source: &Ast| {
-        matches!(
-            source,
-            Ast::Num(_)
-                | Ast::Str(_)
-                | Ast::Bool(_)
-                | Ast::Error(_)
-                | Ast::Bin(..)
-                | Ast::Cmp(..)
-                | Ast::Neg(..)
-                | Ast::Percent(..)
-        ) || (cells > 1 && range_from_ast(source, context.names()).is_none())
+        !ast_produces_array(source, context.shapes())
+            && (is_calculated_value(source)
+                || (cells > 1 && range_from_ast(source, context.names()).is_none()))
     };
-    if arguments[1..arguments.len() - 1]
-        .iter()
-        .any(|source| !ast_produces_array(source, context.shapes()) && is_lone_value(source))
-    {
+    if sources[1..].iter().any(is_lone_value) {
         return Err(FormulaError::Value);
     }
     let callee = context.callee(function)?;
@@ -1459,6 +1466,7 @@ mod tests {
             ("=LAMBDA(a.b,a.b)(1)", "#VALUE!"),
             ("=MAP(A1:C2,LAMBDA(a,b,a+b))", "#VALUE!"),
             ("=MAP(A1:C2,5,LAMBDA(a,b,a+b))", "#VALUE!"),
+            ("=MAP({1,2,3},#N/A,LAMBDA(x,y,x+y))", "#VALUE!"),
             ("=INDEX(MAP(A1:C2,A1:A2,LAMBDA(a,b,9)),1,2)", "#N/A"),
             ("=REDUCE(0,A1:C2,LAMBDA(a,a))", "#VALUE!"),
             ("=SCAN(0,A1:C2,LAMBDA(a,a))", "#VALUE!"),

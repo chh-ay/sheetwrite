@@ -320,7 +320,7 @@ fn format_text(values: &FuncAccumulator) -> Value {
     let Some(value) = values.arg_value(0) else {
         return Value::Error(FormulaError::Value);
     };
-    let format = match text_arg(values, 1, None) {
+    let format = match text_arg(values, 1, Some("")) {
         Ok(format) => format,
         Err(error) => return Value::Error(error),
     };

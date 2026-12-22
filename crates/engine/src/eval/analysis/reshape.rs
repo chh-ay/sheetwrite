@@ -428,9 +428,6 @@ impl Evaluation<'_, '_> {
 
     /// A computed error is the result; an error in a cell or an array is an element.
     fn source(&mut self, ast: &Ast) -> Result<EvalMatrix, FormulaError> {
-        if matches!(ast, Ast::Missing) {
-            return Err(FormulaError::Value);
-        }
         if is_array_argument(ast, self.pass.shapes(self.store.name_scope(self.sheet))) {
             self.store
                 .eval_matrix_arg(ast, self.sheet, self.pass, self.depth + 1)
@@ -468,6 +465,9 @@ impl Inputs {
             bytes: 0,
         };
         for ast in sources(function, arguments) {
+            if matches!(ast, Ast::Missing) && function != Function::EXPAND {
+                return Err(FormulaError::Value);
+            }
             let Some(span) = stacked_span(function, ast) else {
                 inputs.add(evaluation.source(ast)?)?;
                 continue;
