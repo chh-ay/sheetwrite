@@ -80,9 +80,16 @@ const without_id = <T extends { id: string }>(list: readonly T[] = [], id: strin
 /** The ids of a list of notes or merges, which the list doesn't show. */
 class KnownIds {
   private by_place: Map<string, string> | undefined;
+  private known: string[] | undefined;
 
-  /** In the order of the list. */
-  constructor(private readonly ids: string[] = []) {}
+  /** `ids` gives them in the order of the list, and is called at most once. */
+  constructor(private readonly read: () => string[] = () => []) {}
+
+  private get ids(): string[] {
+    this.known ??= this.read();
+
+    return this.known;
+  }
 
   /** By place, such as `B2`. `places` are those of the list, in its order. */
   at(places: () => string[]): ReadonlyMap<string, string> {
@@ -145,11 +152,11 @@ export class SheetObjects {
     readonly [Type in ObjectType]: (sheet: Sheet, objects: readonly ObjectTypes[Type][]) => void;
   } = {
     note: (sheet, notes) => {
-      this.notes.set(sheet.id, new KnownIds(notes.map(({ id }) => id)));
+      this.notes.set(sheet.id, new KnownIds(() => notes.map(({ id }) => id)));
       sheet.notes = notes.map((note) => noteOf(sheet.id, note));
     },
     merge: (sheet, merges) => {
-      this.merges.set(sheet.id, new KnownIds(merges.map(({ id }) => id)));
+      this.merges.set(sheet.id, new KnownIds(() => merges.map(({ id }) => id)));
       sheet.merges = merges.map(mergeOf);
     },
     link: (sheet, links) => {
@@ -209,22 +216,8 @@ export class SheetObjects {
       const sheet_id = sheet.id;
       this.frozenLinesChanged(sheet);
 
-      if (sheet.notes?.length) {
-        const notes = sheet.notes.map(({ addr, text, visible }) =>
-          noteObject(this.next_id(), addr, text, visible === true),
-        );
-        for (const put of notes) changes.push({ type: "note", sheetId: sheet_id, put });
-        shows.push(() => this.show.note(sheet, notes));
-      }
-
-      if (sheet.merges?.length) {
-        const merges = sheet.merges.map((merge) => ({
-          id: this.next_id(),
-          area: mergeArea(merge),
-        }));
-        for (const put of merges) changes.push({ type: "merge", sheetId: sheet_id, put });
-        shows.push(() => this.show.merge(sheet, merges));
-      }
+      if (sheet.notes?.length && !this.open_notes(sheet, sheet.notes)) return false;
+      if (sheet.merges?.length && !this.open_merges(sheet, sheet.merges)) return false;
 
       if (sheet.hyperlinks?.length) {
         const links = sheet.hyperlinks.map(linkObject).sort(by_id);
@@ -242,6 +235,45 @@ export class SheetObjects {
     if (changes.length > 0 && !this.change(changes)) return false;
 
     for (const show of shows) show();
+
+    return true;
+  }
+
+  private open_notes(sheet: Sheet, notes: readonly CellNote[]): boolean {
+    const cells = new Uint32Array(notes.length * 2);
+    const shown: number[] = [];
+    notes.forEach(({ addr, visible }, position) => {
+      cells[position * 2] = addr.row;
+      cells[position * 2 + 1] = addr.col;
+      if (visible) shown.push(position);
+    });
+
+    const texts = JSON.stringify(notes.map(({ text }) => text));
+    const handle = this.sheets.handleOf(sheet.id);
+    const first_id = this.take_ids(notes.length);
+    if (!this.wasm().openNotes(handle, first_id, cells, texts, Uint32Array.from(shown))) {
+      return false;
+    }
+
+    this.notes.set(sheet.id, new KnownIds(() => counted_ids(first_id, notes.length)));
+    sheet.notes = notes.map(({ addr: { row, col }, text, visible }) => ({
+      addr: { sheet: sheet.id, row, col },
+      text,
+      ...(visible ? { visible: true } : {}),
+    }));
+
+    return true;
+  }
+
+  private open_merges(sheet: Sheet, merges: readonly MergeRange[]): boolean {
+    const areas = new Uint32Array(merges.length * 4);
+    merges.forEach(({ r0, c0, r1, c1 }, position) => areas.set([r0, c0, r1, c1], position * 4));
+
+    const first_id = this.take_ids(merges.length);
+    if (!this.wasm().openMerges(this.sheets.handleOf(sheet.id), first_id, areas)) return false;
+
+    this.merges.set(sheet.id, new KnownIds(() => counted_ids(first_id, merges.length)));
+    sheet.merges = merges.map(({ r0, c0, r1, c1 }) => ({ r0, c0, r1, c1 }));
 
     return true;
   }
@@ -448,13 +480,24 @@ export class SheetObjects {
     this.merges.delete(sheet);
   }
 
-  /** The engine sorts objects by id, so a new one comes after those before it. */
   private next_id(): string {
-    this.last_id += 1;
+    return id_text(this.take_ids(1));
+  }
 
-    return this.last_id.toString().padStart(12, "0");
+  /** The first of `count` new numbers. */
+  private take_ids(count: number): number {
+    const first = this.last_id + 1;
+    this.last_id += count;
+
+    return first;
   }
 }
+
+/** The engine sorts objects by id, so a new one comes after those before it. It counts the same way. */
+const id_text = (number: number): string => number.toString().padStart(12, "0");
+
+const counted_ids = (first: number, count: number): string[] =>
+  Array.from({ length: count }, (_, position) => id_text(first + position));
 
 function known_ids(all: Map<SheetId, KnownIds>, sheet: SheetId): KnownIds {
   let known = all.get(sheet);

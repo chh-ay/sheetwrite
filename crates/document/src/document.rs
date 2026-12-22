@@ -316,7 +316,8 @@ impl Document {
         }
 
         let mut previous = self.change_after_move(all_changes, ObjectChanges::default())?;
-        previous.retain(|key, object| self.objects.shared(key) != object);
+        // One that wasn't there is new, so there is nothing to look up.
+        previous.retain(|key, object| object.is_none() || self.objects.shared(key) != object);
         Ok(previous)
     }
 

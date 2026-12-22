@@ -33,6 +33,7 @@ mod object;
 mod object_type;
 mod objects;
 mod on_demand_object;
+mod opening;
 mod page_setup;
 mod picture;
 mod pivot;

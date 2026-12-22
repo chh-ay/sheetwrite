@@ -15,6 +15,34 @@ impl CellStore {
         self.0.change_objects(changes)
     }
 
+    /// Adds the notes of a sheet that is opened, with ids that count up from
+    /// `firstId`. `cells` holds the row and column of each, `texts` is a JSON list,
+    /// and `shown` holds the positions of those that are always shown, in order.
+    /// Returns `false`, adding none, when one can't be there.
+    #[wasm_bindgen(js_name = openNotes)]
+    pub fn open_notes(
+        &mut self,
+        sheet: u32,
+        #[wasm_bindgen(js_name = firstId)] first_id: u32,
+        cells: &[u32],
+        texts: &str,
+        shown: &[u32],
+    ) -> bool {
+        self.0.open_notes(sheet, first_id, cells, texts, shown)
+    }
+
+    /// `openNotes` for merges. `areas` holds the first row and column and the last
+    /// row and column of each.
+    #[wasm_bindgen(js_name = openMerges)]
+    pub fn open_merges(
+        &mut self,
+        sheet: u32,
+        #[wasm_bindgen(js_name = firstId)] first_id: u32,
+        areas: &[u32],
+    ) -> bool {
+        self.0.open_merges(sheet, first_id, areas)
+    }
+
     /// The objects of one type on a sheet as a JSON list; `undefined` for a type
     /// or a sheet that doesn't exist.
     #[wasm_bindgen(js_name = sheetObjects)]

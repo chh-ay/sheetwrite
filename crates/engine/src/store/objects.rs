@@ -84,6 +84,35 @@ impl CellStore {
         }
     }
 
+    /// Adds the notes of a sheet that is opened, see [`Document::open_notes`].
+    pub fn open_notes(
+        &mut self,
+        sheet: u32,
+        first_id: u32,
+        cells: &[u32],
+        texts: &str,
+        shown: &[u32],
+    ) -> bool {
+        let Some(sheet_id) = self.objects.sheet_id(SheetHandle::from_raw(sheet)).cloned() else {
+            return false;
+        };
+
+        self.objects
+            .document
+            .open_notes(&sheet_id, first_id, cells, texts, shown)
+    }
+
+    /// Adds the merges of a sheet that is opened, see [`Document::open_merges`].
+    pub fn open_merges(&mut self, sheet: u32, first_id: u32, areas: &[u32]) -> bool {
+        let Some(sheet_id) = self.objects.sheet_id(SheetHandle::from_raw(sheet)).cloned() else {
+            return false;
+        };
+
+        self.objects
+            .document
+            .open_merges(&sheet_id, first_id, areas)
+    }
+
     /// The objects of one type on a sheet as a JSON list; `None` for a type or a
     /// sheet that doesn't exist.
     #[must_use]
