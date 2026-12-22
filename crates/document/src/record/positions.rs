@@ -64,7 +64,8 @@ impl Record for Area {
 impl Record for A1Reference {
     fn read(input: &mut Input<'_, '_>) -> Self {
         let text = input.string();
-        input.checked(Self::read(&text).ok(), || {
+        Self::read(&text).unwrap_or_else(|error| {
+            input.refuse_address(error);
             Self::new(None, Area::new(FIRST_CELL, FIRST_CELL))
         })
     }
