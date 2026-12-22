@@ -12,6 +12,7 @@ mod payload;
 mod pivotby_labels;
 mod related_tests;
 mod show_as_tests;
+mod update_tests;
 pub(super) use payload::ModelSource;
 pub(super) use payload::PivotPayload;
 use payload::{DateRange, FirstValueFilter, KeepList};

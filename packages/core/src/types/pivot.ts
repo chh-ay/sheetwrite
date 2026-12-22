@@ -211,8 +211,9 @@ export type PivotValueOp = "eq" | "neq" | "gt" | "gte" | "lt" | "lte" | "between
  * aggregate of value field `valueField` (an index into `values`) passes show,
  * and totals count only the items shown. An item's aggregate is its total
  * over the other axis. Top 10 ranks an item among the items under the same
- * outer item and keeps `count` of them, or those that reach `count` percent
- * of their total, or a running sum of `count`. A filter on a field that
+ * outer item and keeps `count` of them and any item tied with the last, or
+ * those that reach `count` percent of their total, or a running sum of
+ * `count`. A filter on a field that
  * groups neither axis, or on a measure or a missing value field, does
  * nothing.
  */

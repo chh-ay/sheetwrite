@@ -217,9 +217,8 @@ impl PivotCache {
         let now_hidden = twin.hidden_groups(&self.definition.value_filters);
         // With new groups an id may name another item than before, and new
         // row filters bring unedited rows into items already hidden.
-        let same_rows = filters.is_none()
-            && matches!(changes, Changes::Cells { .. })
-            && now_hidden == *hidden;
+        let same_rows =
+            filters.is_none() && matches!(changes, Changes::Cells { .. }) && now_hidden == *hidden;
         *hidden = now_hidden;
         let value_filtered = &mut self.value_filtered;
         let mut flips = |row: usize| {

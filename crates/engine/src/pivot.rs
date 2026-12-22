@@ -698,7 +698,7 @@ impl PivotDefinition {
     }
 
     /// Whether `other` differs from this definition in its row filters
-    /// alone, which [`PivotCache::update`] takes: keep-lists, date ranges and label filters.
+    /// alone, which [`PivotCache::update`] takes.
     pub(crate) fn same_but_row_filters(&self, other: &Self) -> bool {
         // Named field by field, so a new field must say which side it is on.
         let Self {
