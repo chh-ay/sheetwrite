@@ -108,6 +108,7 @@ impl SheetObject {
     }
 
     /// What the edit makes of this object, which is on the sheet `sheet_id`.
+    pub(crate) fn after_move(&self, sheet_id: &SheetId, moved: &MovedCells<'_>) -> AfterMove<Self> {
         match self {
             Self::Note(note) => note.after_move(sheet_id, moved).map(Self::Note),
             Self::Link(link) => link.after_move(sheet_id, moved).map(Self::Link),

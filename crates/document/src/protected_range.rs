@@ -17,5 +17,9 @@ record! {
 
 impl ProtectedRange {
     pub(crate) fn after_move(&self, sheet_id: &SheetId, moved: &MovedCells<'_>) -> AfterMove<Self> {
+        moved.follow_areas(sheet_id, &self.areas).map(|areas| Self {
+            areas,
+            ..self.clone()
+        })
     }
 }
