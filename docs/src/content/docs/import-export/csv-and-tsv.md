@@ -65,12 +65,12 @@ By default, numbers, dates with a year, times, percentages, amounts, `TRUE` and 
 
 | Option | Effect |
 | --- | --- |
-| `convert: "excel"` | Reads every field as Excel does when it opens the file: `00123` becomes 123, and text that starts with `=` becomes a formula. |
-| `convert: "text"` | Keeps every field as text. |
-| `columns: ["text", "number", "date", "boolean", "auto", "skip"]` | Sets the type of each column by position. A field that doesn't fit stays text and is reported. |
+| `convertFields: "as-excel"` | Reads every field as Excel does when it opens the file: `00123` becomes 123, and text that starts with `=` becomes a formula. |
+| `convertFields: "none"` | Keeps every field as text. |
+| `columnTypes: ["text", "number", "date", "boolean", "auto", "skip"]` | Sets the type of each column by position. A field that doesn't fit stays text and is reported. |
 | `locale: "de-DE"` | Reads `1.234,5` and `31.12.2024` as that locale writes them. The default is `en-US`. Month names are read in English, and formulas as `=SUM(1.5,2)`, in every locale. |
-| `quotedText: "text"` | Keeps every quoted field as text, also `"1,234.50"`, whose comma needs the quotes. |
-| `quotedText: "convert"` | Ignores quotes, as Excel does. `convert: "excel"` implies it. |
+| `quotedFields: "text"` | Keeps every quoted field as text, also `"1,234.50"`, whose comma needs the quotes. |
+| `quotedFields: "convert"` | Ignores quotes, as Excel does. `convertFields: "as-excel"` implies it. |
 
 ## Problems
 
@@ -98,8 +98,8 @@ import { exportCsv, type Store } from "@sheetwrite/core";
 async function tsvOf(workbook: Store): Promise<string> {
   const file = exportCsv(workbook, { delimiter: "\t", byteOrderMark: false });
   const text = await file.text();
-  const { rows, leftOut } = await file.report;
-  console.log(`${rows} rows, ${leftOut.rows} hidden ones left out`);
+  const { rowCount, leftOut } = await file.report;
+  console.log(`${rowCount} rows, ${leftOut.rowCount} hidden ones left out`);
   return text;
 }
 ```
@@ -107,11 +107,11 @@ async function tsvOf(workbook: Store): Promise<string> {
 | Option | Default |
 | --- | --- |
 | `sheet`, `range` | The cells in use on the active sheet. A `range` is written whole, hidden cells too. |
-| `rows` | `"view"`: without hidden and filtered rows and columns, in the order of the view's sort. `"all"` writes everything in the sheet's own order. |
-| `values` | `"exact"`: every digit, and dates as `2024-01-02`. `"shown"` writes the text the cells show, as Excel does. `"formulas"` writes formulas. |
+| `cells` | `"as-shown"`: without hidden and filtered rows and columns, in the order of the view's sort. `"all"` writes everything in the sheet's own order. |
+| `writeCellsAs` | `"exact-values"`: every digit, and dates as `2024-01-02`. `"shown-text"` writes the text the cells show, as Excel does. `"formulas"` writes formulas. |
 | `delimiter`, `lineEnd` | `","` and `"crlf"`. |
 | `encoding`, `byteOrderMark` | `"utf-8"` with a byte order mark, which Excel needs to recognize UTF-8. |
-| `header` | None. A list of texts is written as the first row. A data grid's own export writes the column names it shows. |
+| `headerRow` | None. A list of texts is written as the first row. A data grid's own export writes the column names it shows. |
 | `escapeFormulas` | `false`: text is written exactly as it is. See [Text that looks like a formula](#text-that-looks-like-a-formula). |
 
 If the workbook changes while the file is written, the export fails with the code `export-failed` instead of mixing old and new cells. It is safe to try again.
@@ -124,9 +124,9 @@ With or without the option, `problems` in the report has a `formula-like-text` e
 
 ## Export, then import
 
-Read an exported file with `quotedText: "text"`, and it comes back as the same values and types, with these exceptions:
+Read an exported file with `quotedFields: "text"`, and it comes back as the same values and types, with these exceptions:
 
-- Formulas come back as their values, unless you write with `values: "formulas"` and read with `convert: "excel"`.
+- Formulas come back as their values, unless you write with `writeCellsAs: "formulas"` and read with `convertFields: "as-excel"`.
 - Blank rows and columns after the last used cell are not in the file.
 - Number formats, styles, names and other sheets are not part of CSV. Dates come back in the locale's short format.
 

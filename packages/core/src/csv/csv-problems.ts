@@ -1,6 +1,6 @@
 import { cellA1, colToA1 } from "../a1.js";
 import { referenceSheetName } from "../sheet-reference.js";
-import type { CsvColumn, CsvReport } from "../types/csv.js";
+import type { CsvColumn, CsvReadReport } from "../types/csv.js";
 import type { Problem, ProblemCode } from "../types/problem.js";
 import type { Occurrences } from "./csv-numbers.js";
 
@@ -75,7 +75,7 @@ export function readProblems(found: readonly Occurrences[], nameCell: NameCell):
 }
 
 /** What had to be guessed, which a caller can settle with an option. */
-export function guessProblems(report: CsvReport): Problem[] {
+export function guessProblems(report: CsvReadReport): Problem[] {
   const problems: Problem[] = [];
   if (report.delimiterFrom === "guessed") {
     problems.push({
@@ -113,7 +113,7 @@ export function columnProblem(
         message: `Column ${name} holds ${TYPE_NAMES[column.type]} and cells of another kind.`,
         hint: isGiven
           ? "These fields don't fit the type you gave and stay as they are; correct them, or give the column another type."
-          : 'Give the column a type in `columns`, such as "text", to make its cells alike.',
+          : 'Give the column a type in `columnTypes`, such as "text", to make its cells alike.',
       },
       others,
       nameCell,

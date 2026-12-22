@@ -1351,14 +1351,14 @@ async function import_csv_text(
   for (let iteration = 0; iteration < plan.warmup + plan.iters; iteration += 1) {
     if (plan.gcBetween) forceGc();
     const started = now();
-    const { workbook, csv } = await openCsv(text);
+    const { workbook, report } = await openCsv(text);
     const elapsed = now() - started;
     if (iteration >= plan.warmup) samples_ms.push(elapsed);
 
     if (iteration === plan.warmup + plan.iters - 1) {
-      csv.columns.forEach((column, index) => {
+      report.columns.forEach((column, index) => {
         const expected = index % 2 === 0 ? "number" : "text";
-        if (column.type !== expected || column.others !== 0) {
+        if (column.type !== expected || column.otherTypeCount !== 0) {
           fail(`csv import read column ${index} as ${column.type}, expected ${expected}`);
         }
       });

@@ -23,7 +23,7 @@ import type {
   CsvPreviewOptions,
   CsvProgress,
   CsvReadOptions,
-  CsvReport,
+  CsvReadReport,
   CsvSource,
 } from "../types/csv.js";
 import type { Problem } from "../types/problem.js";
@@ -56,7 +56,7 @@ export interface OpenedCsv {
   /** A new store with one sheet; call `dispose()` on it when you are done. */
   readonly workbook: SheetwriteStore;
   /** How the file was read. */
-  readonly csv: CsvReport;
+  readonly report: CsvReadReport;
   /** What the file had that may surprise; empty for a clean file. */
   readonly problems: readonly Problem[];
 }
@@ -71,8 +71,8 @@ const LIMIT_MAX = 0xffff_ffff;
 const PREVIEW_ROWS = 100;
 const SHEET_ID = "sheet-1";
 
-const CONVERSIONS = ["safe", "excel", "text"] as const;
-const QUOTED_TEXT = ["text", "convert"] as const;
+const CONVERSIONS = ["unambiguous", "as-excel", "none"] as const;
+const QUOTED_FIELDS = ["text", "convert"] as const;
 const DATE_ORDERS: Readonly<Record<string, number>> = { m: 0, d: 1, y: 2 };
 /** The engine's numbers for a column's type. */
 const COLUMN_TYPES: readonly (CsvColumnType | undefined)[] = [
@@ -109,19 +109,22 @@ function create_import(
   ): number => choiceNumber("csv-import", option, value, choices);
   // A string reaches the engine as UTF-8.
   const encoding = typeof source === "string" ? "utf-8" : options.encoding;
-  const { delimiter, convert = "safe" } = options;
-  const quoted_text = options.quotedText ?? (convert === "excel" ? "convert" : undefined);
+  const { delimiter, convertFields = "unambiguous" } = options;
+  const quoted_fields =
+    options.quotedFields ?? (convertFields === "as-excel" ? "convert" : undefined);
   const locale = numberLocale(options.locale);
   return new (getEngine().CsvImport)(
     // 0 leaves a choice to the engine.
     delimiter === undefined ? 0 : delimiterCode("csv-import", delimiter),
     encoding === undefined ? 0 : choice("encoding", encoding, ENCODINGS) + 1,
-    choice("convert", convert, CONVERSIONS),
-    quoted_text === undefined ? 0 : choice("quotedText", quoted_text, QUOTED_TEXT) + 1,
+    choice("convertFields", convertFields, CONVERSIONS),
+    quoted_fields === undefined ? 0 : choice("quotedFields", quoted_fields, QUOTED_FIELDS) + 1,
     locale.decimal + locale.group + locale.dateSeparator,
     DATE_ORDERS[locale.shortDate[0] ?? "m"] ?? 0,
     locale.shortDate,
-    Uint8Array.from(options.columns ?? [], (type) => choice("columns", type, COLUMN_REQUESTS)),
+    Uint8Array.from(options.columnTypes ?? [], (type) =>
+      choice("columnTypes", type, COLUMN_REQUESTS),
+    ),
     first_rows,
     Uint32Array.of(limits.maxRows, limits.maxColumns, limits.maxFieldBytes, limits.maxCells),
   );
@@ -129,7 +132,7 @@ function create_import(
 
 interface ReadFile {
   readonly sheet: CsvSheet;
-  readonly isWhole: boolean;
+  readonly isWholeFile: boolean;
 }
 
 /**
@@ -169,14 +172,18 @@ async function with_file<T>(
         break;
       }
       if (turns.isOver) {
-        options.onProgress?.({ rows: file.rowsRead(), bytes, totalBytes });
+        options.onProgress?.({
+          rowCount: file.rowsRead(),
+          byteCount: bytes,
+          totalByteCount: totalBytes,
+        });
         await turns.pause();
       }
     }
     signal?.throwIfAborted();
     // Both take `file`, also when they fail.
     unfinished = undefined;
-    return use({ sheet: is_whole ? file.finish() : file.stop(), isWhole: is_whole });
+    return use({ sheet: is_whole ? file.finish() : file.stop(), isWholeFile: is_whole });
   } catch (error) {
     throw importFailure(error, limits, generation);
   } finally {
@@ -194,7 +201,7 @@ function sheet_name(source: CsvSource): string {
 }
 
 interface FoundFile {
-  readonly report: CsvReport;
+  readonly report: CsvReadReport;
   readonly problems: Problem[];
 }
 
@@ -215,18 +222,18 @@ function describe(sheet: CsvSheet, options: CsvReadOptions, name: string): Found
       ...(is_skipped ? {} : { letter: colToA1(kept) }),
       ...(type === undefined ? {} : { type }),
       ...(format ? { numberFormat: format } : {}),
-      others: found.count,
+      otherTypeCount: found.count,
     });
     others.push(found);
     skipped.push(is_skipped);
     if (!is_skipped) kept += 1;
   }
 
-  const report: CsvReport = {
+  const report: CsvReadReport = {
     delimiter: delimiter === 0 ? "," : String.fromCharCode(delimiter),
     delimiterFrom: DELIMITER_SOURCES[delimiter_from] ?? "none",
     encoding: ENCODINGS[encoding] ?? "utf-8",
-    encodingFrom: ENCODING_SOURCES[encoding_from] ?? "bytes",
+    encodingFrom: ENCODING_SOURCES[encoding_from] ?? "content",
     columns,
   };
   const name_cell = namesCells(name, skipped);
@@ -234,7 +241,7 @@ function describe(sheet: CsvSheet, options: CsvReadOptions, name: string): Found
   const found: Occurrences[] = [];
   while (!problem_numbers.isAtEnd) found.push(problem_numbers.occurrences());
   const is_given = (index: number): boolean => {
-    const type = options.columns?.[index];
+    const type = options.columnTypes?.[index];
     return type !== undefined && type !== "auto";
   };
   return {
@@ -282,15 +289,15 @@ export async function previewCsv(
   source: CsvSource,
   options: CsvPreviewOptions = {},
 ): Promise<CsvPreview> {
-  const most = options.rows ?? PREVIEW_ROWS;
+  const most = options.maxPreviewRows ?? PREVIEW_ROWS;
   if (!Number.isInteger(most) || most < 1) {
-    throw invalidOption("csv-import", "rows", "must be a whole number from 1");
+    throw invalidOption("csv-import", "maxPreviewRows", "must be a whole number from 1");
   }
   return with_file(source, options, most, (file) => {
-    const { sheet, isWhole } = file;
+    const { sheet, isWholeFile } = file;
     try {
       const { report, problems } = describe(sheet, options, sheet_name(source));
-      return { ...report, rows: first_rows(sheet, most), isWhole, problems };
+      return { ...report, firstRows: first_rows(sheet, most), isWholeFile, problems };
     } finally {
       sheet.free();
     }
@@ -363,6 +370,6 @@ export async function openCsv(source: CsvSource, options: CsvOpenOptions = {}): 
     storeEngine(workbook)!.loadCsv(SHEET_ID, sheet);
     // Formulas of the file may call functions of engine modules not loaded yet.
     requestEngineFamilies();
-    return { workbook, csv: report, problems };
+    return { workbook, report, problems };
   });
 }

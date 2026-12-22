@@ -32,7 +32,7 @@ import type {
   Selection,
   SheetId,
 } from "./coordinates.js";
-import type { CsvWriteOptions, CsvWriteReport } from "./csv.js";
+import type { CsvExportOptions, CsvExportReport } from "./csv.js";
 import type {
   AggregateOp,
   ColumnarData,
@@ -1894,13 +1894,13 @@ export interface Grid extends Disposable {
    * import type { Grid } from "@sheetwrite/core";
    *
    * async function downloadCsv(grid: Grid) {
-   *   const { rows, leftOut } = await grid.exportCsv("sales.csv");
-   *   console.log(`${rows} rows written, ${leftOut.rows} hidden ones left out`);
+   *   const { rowCount, leftOut } = await grid.exportCsv("sales.csv");
+   *   console.log(`${rowCount} rows written, ${leftOut.rowCount} hidden ones left out`);
    * }
    * ```
-   * @see CsvWriteOptions
+   * @see CsvExportOptions
    */
-  exportCsv(filename: string, options?: CsvWriteOptions): Promise<CsvWriteReport>;
+  exportCsv(filename: string, options?: CsvExportOptions): Promise<CsvExportReport>;
   /**
    * Download the active sheet through the installed XLSX add-on.
    *

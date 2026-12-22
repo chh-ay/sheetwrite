@@ -1,6 +1,6 @@
 import { downloadBytesIn } from "../download.js";
 import type { Scope } from "../scope.js";
-import type { CsvWriteOptions, CsvWriteReport } from "../types/csv.js";
+import type { CsvExportOptions, CsvExportReport } from "../types/csv.js";
 import type { Grid } from "../types/grid.js";
 import { exportCsv } from "./write-csv.js";
 
@@ -12,10 +12,10 @@ import { exportCsv } from "./write-csv.js";
 export async function downloadCsv(
   grid: Pick<Grid, "store" | "progress">,
   filename: string,
-  options: CsvWriteOptions,
+  options: CsvExportOptions,
   run: Scope,
   lifetime: Scope,
-): Promise<CsvWriteReport> {
+): Promise<CsvExportReport> {
   const progress = grid.progress({ message: `Exporting ${filename}` });
   try {
     const file = exportCsv(grid.store, { ...options, signal: run.signal });

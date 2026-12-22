@@ -2,23 +2,23 @@
 // position in these lists.
 
 import type { SheetwriteErrorOperation } from "../errors.js";
-import type { CsvColumnType, CsvEncoding, CsvReport } from "../types/csv.js";
+import type { CsvColumnType, CsvEncoding, CsvReadReport } from "../types/csv.js";
 import { invalidOption } from "./csv-errors.js";
 
 export const ENCODINGS: readonly CsvEncoding[] = ["utf-8", "utf-16le", "utf-16be", "windows-1252"];
 
-export const DELIMITER_SOURCES: readonly CsvReport["delimiterFrom"][] = [
+export const DELIMITER_SOURCES: readonly CsvReadReport["delimiterFrom"][] = [
   "given",
   "sep-line",
-  "consistent",
+  "rows-agree",
   "guessed",
   "none",
 ];
 
-export const ENCODING_SOURCES: readonly CsvReport["encodingFrom"][] = [
+export const ENCODING_SOURCES: readonly CsvReadReport["encodingFrom"][] = [
   "given",
   "byte-order-mark",
-  "bytes",
+  "content",
   "guessed",
 ];
 

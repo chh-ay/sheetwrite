@@ -9,7 +9,7 @@ import { observeSiteTheme } from "@docs/lib/site-theme.js";
 import {
   createGrid,
   createGridFromSnapshot,
-  type CsvReport,
+  type CsvReadReport,
   downloadBytes,
   type Grid,
   type GridOptions,
@@ -94,7 +94,7 @@ type WorkbenchSource =
   | { kind: "csv"; label: string; workbook: SheetwriteStore };
 
 interface MountedCsv {
-  readonly csv: CsvReport;
+  readonly report: CsvReadReport;
   readonly problems: readonly Problem[];
   readonly rows: number;
   readonly ms: number;
@@ -301,17 +301,17 @@ export function createInteropEngine(hosts: InteropHosts): InteropEngine {
   /** Opens CSV or TSV in the grid and says how it was read. */
   const mount_csv = async (
     source: File | string,
-    label: (csv: CsvReport, rows: number) => string,
+    label: (report: CsvReadReport, rows: number) => string,
   ): Promise<MountedCsv> => {
     await initSheetwrite();
     const started = performance.now();
-    const { workbook, csv, problems } = await openCsv(source);
+    const { workbook, report, problems } = await openCsv(source);
     const ms = performance.now() - started;
     // The first row holds the names.
     const rows = (workbook.getWorkbook().sheets[0]?.rowCount ?? 1) - 1;
     if (disposed) workbook.dispose();
-    else mount({ kind: "csv", label: label(csv, rows), workbook });
-    return { csv, problems, rows, ms };
+    else mount({ kind: "csv", label: label(report, rows), workbook });
+    return { report, problems, rows, ms };
   };
 
   // Verify fixture provenance in-browser: hash committed bytes, compare to the manifest.
@@ -419,7 +419,7 @@ export function createInteropEngine(hosts: InteropHosts): InteropEngine {
             bytes: file.size,
             ms: opened.ms,
             sheets: 1,
-            cells: (opened.rows + 1) * opened.csv.columns.length,
+            cells: (opened.rows + 1) * opened.report.columns.length,
             formulas: 0,
             warnings: opened.problems.length,
           });
@@ -454,11 +454,11 @@ export function createInteropEngine(hosts: InteropHosts): InteropEngine {
       await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
       try {
         const file = new File([createBulkSalesCsv()], "sales-ledger.csv", { type: "text/csv" });
-        const { rows, csv, ms } = await mount_csv(
+        const { rows, report, ms } = await mount_csv(
           file,
           () => `Generated sales ledger · ${BULK_SALES_ROWS.toLocaleString("en")} orders`,
         );
-        setBulkReport({ rows, columns: csv.columns.length, ms, bytes: file.size });
+        setBulkReport({ rows, columns: report.columns.length, ms, bytes: file.size });
         setRoundTrip(null);
         setFileReport(null);
         setWarningLog(null);

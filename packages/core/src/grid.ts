@@ -228,7 +228,7 @@ import type {
   Selection,
   SheetId,
 } from "./types/coordinates.js";
-import type { CsvWriteOptions, CsvWriteReport } from "./types/csv.js";
+import type { CsvExportOptions, CsvExportReport } from "./types/csv.js";
 import type { AggregateOp } from "./types/data.js";
 import type {
   AddSheetInput,
@@ -6901,7 +6901,8 @@ export class GridImpl implements Grid {
   private async export_file(format: "csv" | "xlsx", filename: string): Promise<void> {
     try {
       if (format === "csv") {
-        const { rows, columns } = (await this.exportCsv(filename)).leftOut;
+        const { leftOut } = await this.exportCsv(filename);
+        const { rowCount: rows, columnCount: columns } = leftOut;
         const left_out = [
           rows > 0 ? `${rows.toLocaleString("en-US")} hidden ${rows === 1 ? "row" : "rows"}` : "",
           columns > 0 ? `${columns} hidden ${columns === 1 ? "column" : "columns"}` : "",
@@ -6930,7 +6931,7 @@ export class GridImpl implements Grid {
     }
   }
 
-  async exportCsv(filename: string, options: CsvWriteOptions = {}): Promise<CsvWriteReport> {
+  async exportCsv(filename: string, options: CsvExportOptions = {}): Promise<CsvExportReport> {
     const sheet = options.range?.sheet ?? options.sheet ?? this.active_sheet;
     // A data grid shows its columns' names, a spreadsheet only their letters.
     const names =
@@ -6947,7 +6948,7 @@ export class GridImpl implements Grid {
       return await download_csv(
         this,
         filename,
-        { header: names, ...options, sheet },
+        { headerRow: names, ...options, sheet },
         run,
         this.lifetime,
       );
