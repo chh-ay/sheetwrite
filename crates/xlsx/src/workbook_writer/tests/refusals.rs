@@ -260,8 +260,26 @@ fn a_formula_inside_the_area_of_another_is_refused() {
 
 /// So many equal characters compress as well as a ZIP bomb.
 #[test]
-fn a_long_text_opens_again() {
-    let text = "a".repeat(32_767);
-    let file = write_sheet(&PLAIN_SHEET, &[cell("A1", WrittenValue::TypedText(&text))]).unwrap();
+fn a_long_text_opens_again_and_a_longer_one_is_refused() {
+    let longest = "\u{e9}".repeat(32_767);
+    let file = write_sheet(
+        &PLAIN_SHEET,
+        &[cell("A1", WrittenValue::TypedText(&longest))],
+    )
+    .unwrap();
     super::open(file);
+
+    let too_long = format!("{longest}a");
+    for value in [
+        WrittenValue::TypedText(&too_long),
+        WrittenValue::ResultText(&too_long),
+    ] {
+        let message = write_sheet(&PLAIN_SHEET, &[cell("A1", value)])
+            .unwrap_err()
+            .to_string();
+        assert!(
+            message.ends_with("Excel's limit (the cell Data!A1)."),
+            "{message}"
+        );
+    }
 }

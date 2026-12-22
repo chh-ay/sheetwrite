@@ -34,7 +34,12 @@ pub(super) fn write_linked_workbook<W: Write>(
     if !linked.sheets.is_empty() {
         xml.push_str("<sheetDataSet>");
         for (index, sheet) in linked.sheets.iter().enumerate() {
-            xml.push_str(&format!("<sheetData sheetId=\"{index}\">"));
+            let mark = if sheet.is_unread {
+                " refreshError=\"1\""
+            } else {
+                ""
+            };
+            xml.push_str(&format!("<sheetData sheetId=\"{index}\"{mark}>"));
             push_cells(&mut xml, sheet);
             xml.push_str("</sheetData>");
         }

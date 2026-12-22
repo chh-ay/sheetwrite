@@ -181,10 +181,12 @@ fn two_links() -> [Option<LinkedWorkbook>; 2] {
                         cell_of("A3", LinkedValue::Bool(true)),
                         cell_of("C3", LinkedValue::Error(CellError::Na)),
                     ],
+                    is_unread: false,
                 },
                 LinkedSheet {
                     name: "Empty".to_owned(),
                     cells: Vec::new(),
+                    is_unread: true,
                 },
             ],
             names: vec![

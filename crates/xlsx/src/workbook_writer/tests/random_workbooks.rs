@@ -127,6 +127,7 @@ impl Random {
                 let sheet = LinkedSheet {
                     name: "Plan".to_owned(),
                     cells: Vec::new(),
+                    is_unread: self.is_rare(),
                 };
                 let name = LinkedName {
                     name: "Total".to_owned(),

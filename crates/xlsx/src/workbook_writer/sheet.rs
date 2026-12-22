@@ -19,6 +19,8 @@ use crate::package::NewPart;
 use crate::sheet::{fills_from, write_cell, WrittenCell, WrittenFormula, WrittenValue};
 use crate::workbook::Visibility;
 
+const TEXT_UNITS_MAX: usize = 32_767;
+
 #[derive(Debug, Clone, Copy)]
 pub struct NewSheet<'a> {
     pub name: &'a str,
@@ -130,9 +132,18 @@ impl<'a, W: Write> SheetWriter<'a, W> {
             return Err(SheetFault::Style);
         }
 
-        // The shared texts are the writer's own, which gives them their places.
-        if matches!(cell.value, WrittenValue::SharedText(_)) {
-            return Err(SheetFault::SharedString);
+        match cell.value {
+            // The shared texts are the writer's own, which gives them their places.
+            WrittenValue::SharedText(_) => return Err(SheetFault::SharedString),
+            WrittenValue::TypedText(text) | WrittenValue::ResultText(text) if is_too_long(text) => {
+                return Err(SheetFault::LongText);
+            }
+            WrittenValue::TypedText(_)
+            | WrittenValue::ResultText(_)
+            | WrittenValue::Blank
+            | WrittenValue::Number(_)
+            | WrittenValue::Bool(_)
+            | WrittenValue::Error(_) => {}
         }
 
         let mut filled = self.filled_areas.iter();
@@ -251,6 +262,11 @@ impl<'a, W: Write> SheetWriter<'a, W> {
             self.xml.push_str("</row>");
         }
     }
+}
+
+/// Excel wants to repair a workbook with a longer text in a cell.
+fn is_too_long(text: &str) -> bool {
+    text.len() > TEXT_UNITS_MAX && text.encode_utf16().count() > TEXT_UNITS_MAX
 }
 
 impl<W> fmt::Debug for SheetWriter<'_, W> {
