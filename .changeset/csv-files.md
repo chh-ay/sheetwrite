@@ -1,0 +1,19 @@
+---
+"@sheetwrite/core": minor
+"@sheetwrite/wasm": minor
+---
+
+CSV and TSV files open as workbooks and are written as streams, through the engine:
+
+- `openCsv(source, options?)` reads a file, bytes, a stream or text into a new workbook with one sheet, which `createGrid(container, { workbook })` shows. It finds the delimiter (comma, semicolon, tab, pipe or a `sep=` line) and the encoding (UTF-8, UTF-16 or Windows-1252), and gives each column its type. Identifiers such as `00123` and numbers of 16 digits or more stay text; `convert: "excel"` reads a file exactly as Excel opens it.
+- `problems` lists everything that was guessed or did not fit, each with its cell: a guessed delimiter, bytes that are no character, a quote that never closes, rows of unequal length, fields that do not have their column's type.
+- `previewCsv(source, options?)` returns the delimiter, encoding, column types and first rows, and imports nothing.
+- `exportCsv(workbook, options?)` writes a sheet, its view or a range as a stream or as text, with any delimiter, line end and encoding. It writes exact values, the text the cells show, or formulas.
+- `createGrid` accepts a workbook that already exists as `workbook`. The grid does not dispose it.
+
+**Breaking:** `fromCsv`, `parseCsv`, `toCsv`, `toCsvStream`, `toTsv`, `toTsvStream` and the `DelimitedText…` types and errors are gone.
+
+- `fromCsv(text, columns)` becomes `openCsv(text, { columns: ["text", "number"] })`. The first line is now the sheet's first row, not the column names.
+- `toCsv(sheet, store)` becomes `exportCsv(store, { sheet: sheet.id }).text()`, and `toTsv(range, store)` becomes `exportCsv(store, { range, delimiter: "\t" }).text()`. `toCsvStream` and `toTsvStream` become `.stream`. For the column names in the first row, pass them as `header`.
+- `grid.exportCsv()` returns a promise with what it wrote.
+- A file past a limit fails with a `SheetwriteError` whose `code` is `resource-limit`; `context` names the limit and the cell.

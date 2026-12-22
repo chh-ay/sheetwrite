@@ -306,8 +306,9 @@ export const MOVED_SHOWCASES: Readonly<Record<string, string>> = {
 /**
  * API pages of exports that 0.7.0 removed, of the exports that 0.8.0 moved to
  * `@sheetwrite/core/sync` and `@sheetwrite/charts/svg`, of `@sheetwrite/formulas`,
- * which 0.8.0 merged into `@sheetwrite/wasm`, and of `REF_CYCLE`, which 0.8.1
- * removed when circular references started showing 0. The server answers each old URL with a
+ * which 0.8.0 merged into `@sheetwrite/wasm`, of `REF_CYCLE`, which 0.8.1
+ * removed when circular references started showing 0, and of the CSV functions
+ * that `openCsv` and `exportCsv` replaced. The server answers each old URL with a
  * permanent redirect to the page of what replaces the export; the upgrade
  * guides map old calls to new ones. The map stays apart from `MOVED_PAGES` so
  * the page script, which forwards old headings, does not carry it; `docs:check`
@@ -323,9 +324,17 @@ export const REMOVED_API_PAGES: Readonly<Record<string, string>> = {
   "/docs/api/charts/render-chart-svg/": "/docs/api/charts-svg/render-chart-svg/",
   "/docs/api/core-functions/register-function/": "/docs/api/core-functions/functions-addon/",
   "/docs/api/core-functions/unregister-function/": "/docs/api/core-functions/functions-addon/",
+  "/docs/api/core/default-delimited-text-resource-limits/": "/docs/api/core/csv-limits/",
+  "/docs/api/core/delimited-text-operation/": "/docs/api/core/csv-read-options/",
+  "/docs/api/core/delimited-text-options-error/": "/docs/api/core/sheetwrite-error/",
+  "/docs/api/core/delimited-text-options/": "/docs/api/core/csv-read-options/",
+  "/docs/api/core/delimited-text-resource-error/": "/docs/api/core/sheetwrite-error/",
+  "/docs/api/core/delimited-text-resource-limits/": "/docs/api/core/csv-limits/",
+  "/docs/api/core/from-csv/": "/docs/api/core/open-csv/",
   "/docs/api/core/legacy-full-width-data-source/": "/docs/api/core/data-source/",
   "/docs/api/core/legacy-row-loader/": "/docs/api/core/data-source/",
   "/docs/api/core/legacy-row-page/": "/docs/api/core/data-source-page/",
+  "/docs/api/core/parse-csv/": "/docs/api/core/preview-csv/",
   "/docs/api/core/ref-cycle/": "/docs/api/core/store/",
   "/docs/api/core/revision-adapter/": "/docs/api/core-history/history-storage-adapter/",
   "/docs/api/core/revision-coordinator-event/": "/docs/api/core-history/history-archive/",
@@ -341,6 +350,10 @@ export const REMOVED_API_PAGES: Readonly<Record<string, string>> = {
   "/docs/api/core/set-xlsx-table-import-backend/": "/docs/api/core/sheetwrite-addon-context/",
   "/docs/api/core/set-xlsx-workbook-backend/": "/docs/api/core/sheetwrite-addon-context/",
   "/docs/api/core/sheetwrite-engine/": "/docs/api/core/engine-options/",
+  "/docs/api/core/to-csv-stream/": "/docs/api/core/export-csv/",
+  "/docs/api/core/to-csv/": "/docs/api/core/export-csv/",
+  "/docs/api/core/to-tsv-stream/": "/docs/api/core/export-csv/",
+  "/docs/api/core/to-tsv/": "/docs/api/core/export-csv/",
   "/docs/api/formulas/": "/docs/api/wasm/",
   "/docs/api/formulas/cell-out/": "/docs/api/wasm/cell-out/",
   "/docs/api/formulas/cell-snapshot/": "/docs/api/wasm/cell-snapshot/",
