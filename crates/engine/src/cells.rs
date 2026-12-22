@@ -652,7 +652,7 @@ impl CellStorage {
     pub(crate) fn calculated_error_at(&self, index: usize) -> Option<FormulaError> {
         let (kind, payload) = self.calculated_cell_at(index)?;
         (kind == KIND_ERROR)
-            .then(|| FormulaError::from_slot(payload))
+            .then(|| FormulaError::from_stored(payload))
             .flatten()
     }
 
@@ -889,6 +889,13 @@ impl CellStorage {
             for row in start_row..end_row {
                 paged.mark_clean(row, column);
             }
+        }
+    }
+
+    pub(crate) fn unload_cell(&mut self, row: usize, column: usize) {
+        self.remove_source_calculation(row, column);
+        if let Some(paged) = &mut self.paged {
+            paged.unload(row, column);
         }
     }
 

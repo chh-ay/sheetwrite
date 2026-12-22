@@ -26,6 +26,7 @@ export type QueryPredicate =
       readonly value: string | number | boolean | null;
     }
   | { readonly kind: "isNull"; readonly column: string }
+  | { readonly kind: "isTrue"; readonly column: string }
   | { readonly kind: "contains"; readonly column: string; readonly text: string }
   | { readonly kind: "and" | "or"; readonly predicates: readonly QueryPredicate[] }
   | { readonly kind: "not"; readonly predicate: QueryPredicate };
@@ -65,6 +66,7 @@ export type QueryStep =
       readonly kind: "changeType";
       readonly column: string;
       readonly type: QueryColumnType;
+      /** `null` turns failed conversions and errors the column already had into null. */
       readonly onError: "error" | "null";
     }
   | {
@@ -147,13 +149,13 @@ export interface SavedQuery {
   readonly output?: SavedQueryOutput;
 }
 
-/** One place where exported M behaves differently from the Sheetwrite engine. */
+/** One place where Excel runs a query differently from the Sheetwrite engine. */
 export interface PowerQueryLoss {
   /** `SavedQuery.id` of the query the loss is in. */
   readonly query: string;
   /** Zero-based step, or null for the source or the query as a whole. */
   readonly step: number | null;
-  /** Stable code, such as `host-source` or `outer-join-order`. */
+  /** Stable code, such as `host-source` on export or `number-type` on import. */
   readonly code: string;
 }
 
@@ -171,7 +173,7 @@ export interface PowerQueryExport {
 export interface PowerQueryUnsupported {
   /** Name of the section member that could not be read as a query. */
   readonly member: string;
-  /** Stable code, such as `syntax`, `source`, `step` or `dependency`. */
+  /** Stable code, such as `syntax`, `source`, `step`, `argument` or `dependency`. */
   readonly reason: string;
   /** The M function or form involved, if known. */
   readonly detail: string;
@@ -183,6 +185,11 @@ export interface PowerQueryUnsupported {
 export interface PowerQueryImport {
   /** Queries read from the members the codec supports. */
   readonly queries: readonly SavedQuery[];
+  /**
+   * Places where the Sheetwrite engine runs an imported query differently from Excel. A codec
+   * that does not look for them leaves the list out.
+   */
+  readonly losses?: readonly PowerQueryLoss[];
   /** Members the codec could not read, kept with their original text. */
   readonly unsupported: readonly PowerQueryUnsupported[];
 }

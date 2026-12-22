@@ -75,7 +75,6 @@ import {
 } from "./store/data-engine.js";
 import {
   forgetLiveStoreEngine,
-  isDenseCellUnloaded,
   registerHostCallerRecalculation,
   registerStoreEngine,
   replaceStoreEngine,
@@ -654,8 +653,7 @@ export class SheetwriteStore implements Store {
   }
 
   getCellLoadState(addr: CellAddress): CellLoadState {
-    const state = this.engine.getCellLoadState(addr);
-    return state === "loaded-empty" && isDenseCellUnloaded(this, addr) ? "unloaded" : state;
+    return this.engine.getCellLoadState(addr);
   }
 
   /** `true` when every row from `startRow` up to `endRow` (not included) is loaded for the given columns. */
@@ -673,14 +671,19 @@ export class SheetwriteStore implements Store {
     return this.engine.isRangeFullyLoaded(input);
   }
 
-  /** Whether the operation can be applied to this store as it is now. */
-  canApplyLocally(patch: DocumentOp): boolean {
-    return this.engine.canApplyLocally(patch);
-  }
-
-  /** Copies one range for undo; the caller must dispose the copy when it is dropped. */
+  /**
+   * Copies one range for undo; the caller must dispose the copy when it is
+   * dropped. `null` when the range is outside its sheet. Throws
+   * {@link IncompleteDataError} when the datasource has not delivered all of it.
+   */
   captureRangeHistory(input: Range): CompactRangeHistory | null {
-    return this.engine.captureRangeHistory(input);
+    const unread: Range[] = [];
+    const captured = this.engine.captureRangeHistory(input, unread);
+    if (unread.length > 0) {
+      captured?.dispose();
+      throw new IncompleteDataError(input.sheet, this.engine.loads.incompleteQuery(input.sheet));
+    }
+    return captured;
   }
 
   /** The workbook model: its sheets, columns and metadata, without cell values. */
@@ -1152,11 +1155,9 @@ export class SheetwriteStore implements Store {
       }
     }
 
-    if (
-      source === "local" &&
-      effective_tx.patches.some((patch) => !this.engine.canApplyLocally(patch))
-    ) {
-      return { status: "noop", epoch: this.epoch, reason: "incomplete-data" };
+    if (source === "local") {
+      const unloaded = this.engine.loads.refusal(effective_tx.patches);
+      if (unloaded) return { status: "rejected", epoch: this.epoch, issues: [unloaded] };
     }
 
     const has_listeners = this.listeners.size > 0;
@@ -1252,7 +1253,6 @@ export class SheetwriteStore implements Store {
     };
   }
 
-  /** Put back what the operations before a refused one changed, with no change event. */
   private roll_back(
     applied: readonly DocumentOp[],
     remote_load: boolean,
@@ -1264,7 +1264,7 @@ export class SheetwriteStore implements Store {
       if (applied.length > 0) throw new Error("A refused transaction has no rollback");
       return;
     }
-    this.rollback_controller().rollBack(capture, applied, (patches) => {
+    this.rollback_controller().rollBack(capture, applied, (patches, unread) => {
       const effects = this.engine.applyPatches(patches, {
         remoteLoad: remote_load,
         captureChanges: false,
@@ -1272,6 +1272,7 @@ export class SheetwriteStore implements Store {
       if (effects.refused || effects.appliedPatches.length !== patches.length) {
         throw new Error("Transaction rollback failed");
       }
+      this.engine.forgetCells(unread);
     });
   }
 
@@ -1279,7 +1280,6 @@ export class SheetwriteStore implements Store {
   private rollback_controller(): DocumentController {
     this.rollback_document ??= new DocumentController({
       store: this,
-      loadable: this,
       readOnly: () => false,
       epoch: () => this.epoch,
       materializeVirtualColumns: (patches) => patches,

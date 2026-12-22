@@ -56,13 +56,7 @@ export class SparseIntervals {
   add(start: number, end: number): void {
     if (start >= end) return;
 
-    let index = 0;
-    while (
-      index < this.bands.length &&
-      (this.bands[index]?.end ?? Number.POSITIVE_INFINITY) < start
-    )
-      index += 1;
-
+    let index = index_ending_after(this.bands, start - 1);
     let next_start = start;
     let next_end = end;
     const first = index;
@@ -84,19 +78,39 @@ export class SparseIntervals {
   remove(start: number, end: number): void {
     if (start >= end) return;
 
-    const next: RowBand[] = [];
-
-    for (const band of this.bands) {
-      if (band.end <= start || band.start >= end) {
-        next.push(band);
-        continue;
-      }
-
-      if (band.start < start) next.push({ start: band.start, end: start });
-      if (band.end > end) next.push({ start: end, end: band.end });
+    const first = index_ending_after(this.bands, start);
+    const kept: RowBand[] = [];
+    let last = first;
+    for (let band = this.bands[last]; band && band.start < end; band = this.bands[++last]) {
+      if (band.start < start) kept.push({ start: band.start, end: start });
+      if (band.end > end) kept.push({ start: end, end: band.end });
     }
+    if (last > first) this.bands.splice(first, last - first, ...kept);
+  }
 
-    this.bands.splice(0, this.bands.length, ...next);
+  insert(at: number, count: number): void {
+    const bands = this.bands.splice(0);
+    for (const { start, end } of bands) {
+      if (start >= at) this.bands.push({ start: start + count, end: end + count });
+      else if (end <= at) this.bands.push({ start, end });
+      else this.bands.push({ start, end: at }, { start: at + count, end: end + count });
+    }
+  }
+
+  delete(at: number, count: number): void {
+    this.remove(at, at + count);
+    const bands = this.bands.splice(0);
+    for (const { start, end } of bands) {
+      const shift = start >= at ? count : 0;
+      this.add(start - shift, end - shift);
+    }
+  }
+
+  move(from: number, count: number, to: number): void {
+    const moved = this.intersections(from, from + count);
+    this.delete(from, count);
+    this.insert(to, count);
+    for (const { start, end } of moved) this.add(start - from + to, end - from + to);
   }
 
   forEachGap(start: number, end: number, visit: (start: number, end: number) => void): void {
@@ -169,6 +183,23 @@ export class SparseColumnIntervals {
       if (!this.columns.get(column)?.covers(start, end)) return false;
     }
     return true;
+  }
+
+  changeRows(change: (rows: SparseIntervals) => void): void {
+    for (const [column, rows] of this.columns) {
+      change(rows);
+      if (rows.bandCount === 0) this.columns.delete(column);
+    }
+  }
+
+  /** `null` drops a column. */
+  remapColumns(remap: (column: number) => number | null): void {
+    const columns = [...this.columns];
+    this.columns.clear();
+    for (const [column, rows] of columns) {
+      const index = remap(column);
+      if (index !== null) this.columns.set(index, rows);
+    }
   }
 
   firstRectangle(): { start: number; end: number; columns: number[] } | null {
@@ -487,6 +518,10 @@ export class SparseColumnVisibleWaits {
 }
 
 function band_at_or_after<T extends RowBand>(bands: readonly T[], row: number): T | undefined {
+  return bands[index_ending_after(bands, row)];
+}
+
+function index_ending_after(bands: readonly RowBand[], row: number): number {
   let low = 0;
   let high = bands.length;
 
@@ -497,5 +532,5 @@ function band_at_or_after<T extends RowBand>(bands: readonly T[], row: number): 
     else high = middle;
   }
 
-  return bands[low];
+  return low;
 }

@@ -598,6 +598,19 @@ export type MutationIssue =
       operationIndex: number;
       message: string;
     }
+  /**
+   * An edit that needs cells the datasource has not delivered yet: it reads
+   * them, or its undo could not put them back. Load `ranges`, then apply the
+   * edit again.
+   */
+  | {
+      kind: "incomplete-data";
+      severity: "error";
+      /** Where the cells are; at most 64 ranges are named. */
+      ranges: Range[];
+      operationIndex: number;
+      message: string;
+    }
   /** A local write into cells a pivot table's output owns. */
   | {
       kind: "pivot-output";

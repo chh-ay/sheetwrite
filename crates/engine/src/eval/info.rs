@@ -519,6 +519,23 @@ fn position_argument(func: Func, arguments: &[Ast]) -> Option<usize> {
     }
 }
 
+/// `None` for an error Excel does not number.
+pub(super) const fn error_number(error: FormulaError) -> Option<u8> {
+    match error {
+        FormulaError::Null => Some(1),
+        FormulaError::DivZero => Some(2),
+        FormulaError::Value => Some(3),
+        FormulaError::Ref => Some(4),
+        FormulaError::Name => Some(5),
+        FormulaError::Num => Some(6),
+        FormulaError::Na => Some(7),
+        FormulaError::Loading => Some(8),
+        FormulaError::Spill => Some(9),
+        FormulaError::Calc => Some(14),
+        FormulaError::Busy | FormulaError::Circular => None,
+    }
+}
+
 /// ERROR.TYPE and ISNONTEXT read error values instead of passing them on.
 /// ERROR.TYPE numbers errors as Excel does; a value that is not an error,
 /// or an error Excel does not number, is `#N/A`.
@@ -528,23 +545,14 @@ fn value_information(func: Func, value: Value) -> Value {
     }
 
     let number = match value {
-        Value::Error(FormulaError::Null) => 1.0,
-        Value::Error(FormulaError::DivZero) => 2.0,
-        Value::Error(FormulaError::Value) => 3.0,
-        Value::Error(FormulaError::Ref) => 4.0,
-        Value::Error(FormulaError::Name) => 5.0,
-        Value::Error(FormulaError::Num) => 6.0,
-        Value::Error(FormulaError::Na) => 7.0,
-        Value::Error(FormulaError::Loading) => 8.0,
-        Value::Error(FormulaError::Spill) => 9.0,
-        Value::Error(FormulaError::Calc) => 14.0,
-        Value::Text(text) if super::text::is_long_text(&text) => 3.0,
-        Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Blank | Value::Error(_) => {
-            return Value::Error(FormulaError::Na)
-        }
+        Value::Error(error) => error_number(error),
+        Value::Text(text) if super::text::is_long_text(&text) => error_number(FormulaError::Value),
+        Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Blank => None,
     };
 
-    Value::number(number)
+    number.map_or(Value::Error(FormulaError::Na), |code| {
+        Value::Number(f64::from(code))
+    })
 }
 
 impl CellStore {
