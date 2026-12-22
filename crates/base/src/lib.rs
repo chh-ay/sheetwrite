@@ -6,6 +6,7 @@ mod area;
 mod cell_error;
 mod cell_kind;
 mod excel_decimal;
+mod lines;
 /// Conversions between number types, and integer division.
 pub mod number_conversion;
 mod shift;
@@ -18,20 +19,20 @@ mod excel_decimal_tests;
 mod shift_tests;
 
 pub use area::Area;
-pub use area::Axis;
 pub use area::CellPos;
 pub use area::Col;
 pub use area::Row;
-pub use area::Span;
 pub use cell_error::CellError;
 pub use cell_kind::CellKind;
 pub use excel_decimal::excel_decimal;
 pub use excel_decimal::ExcelDecimal;
+pub use lines::Axis;
+pub use lines::Lines;
 pub use shift::Carried;
 pub use shift::Cut;
 pub use shift::LineMove;
 pub use shift::LineShift;
-pub use shift::Lines;
+pub use shift::PartShift;
 pub use shift::Shift;
 
 // These go when the engine's storage takes a `CellKind`.
