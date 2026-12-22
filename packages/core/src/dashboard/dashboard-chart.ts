@@ -30,6 +30,8 @@ export interface PivotOutputRead {
   readonly labelCols: number;
   /** The report filter rows above the header, and the blank row below them. */
   readonly pageRows: number;
+  /** The report's columns; the report filter rows above it can be wider. */
+  readonly reportCols: number;
 }
 
 /** Text of a header cell in its field's number format; blanks are empty. */
@@ -143,7 +145,7 @@ export function pivotChartView(
   const own_formats = chart.pivotSeries ?? [];
   const drawn: ChartSeries[] = [];
   const series: ChartSeriesView[] = [];
-  for (let index = 0; index < output.cols - output.labelCols; index += 1) {
+  for (let index = 0; index < output.reportCols - output.labelCols; index += 1) {
     if (series.length === MAX_CHART_SERIES) break;
     const slot = formats.length === 0 ? index : index % formats.length;
     if (plotted !== undefined && !plotted.includes(slot)) continue;

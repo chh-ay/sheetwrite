@@ -37,6 +37,10 @@ import {
 import { chartPanel } from "./chart-panel.js";
 import { explainPanel } from "./explain-panel.js";
 import { type ChartFormatElement, formatChartPanel } from "./format-chart-panel.js";
+import {
+  type FunctionArgumentsOptions,
+  functionArgumentsPanel,
+} from "./function-arguments-panel.js";
 import { hierarchyPanel } from "./hierarchy-panel.js";
 import { kpiPanel } from "./kpi-panel.js";
 import { calculatedColumnPanel, measurePanel } from "./measure-panel.js";
@@ -210,6 +214,11 @@ export function openExplainPanel(grid: Grid): void {
     ...panel,
     render: (body) => track_open(state, open, panel.render(body)),
   });
+}
+
+/** The second step of Insert Function, or the first in a call that is already there. */
+export function openFunctionArguments(grid: Grid, options: FunctionArgumentsOptions): void {
+  grid.openPanel(functionArgumentsPanel(grid, options));
 }
 
 export function openNamePanel(grid: Grid, define = false): void {

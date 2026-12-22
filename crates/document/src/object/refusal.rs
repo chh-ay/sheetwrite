@@ -1,12 +1,14 @@
 use crate::ids::ObjectId;
 use crate::object::change::ObjectKey;
 use crate::object::ObjectType;
+use crate::pivot::PivotProblem;
 
 /// Why a change isn't made. A key names the object that is in the way.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ObjectRefusal {
     NotFound(ObjectKey),
     CellHasNote(ObjectKey),
+    CellHasSparkline(ObjectKey),
     OverlapsMerge(ObjectKey),
     /// The edit would move only a part of the merge.
     TearsMerge(ObjectKey),
@@ -27,4 +29,13 @@ pub enum ObjectRefusal {
         missing_id: ObjectId,
     },
     JoinsItself(ObjectKey),
+    PivotHasProblem {
+        pivot: ObjectKey,
+        problem: PivotProblem,
+    },
+    /// The slicer or timeline filters pivots that don't belong together.
+    PivotsReadDifferentSources(ObjectKey),
+    OverlapsDashboardItem(ObjectKey),
+    /// The image has to be added before the picture that shows it.
+    ImageNotFound(ObjectKey),
 }

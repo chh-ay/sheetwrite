@@ -141,7 +141,10 @@ function pivot_output_content(
   output: PivotOutputRead,
   formats: readonly (string | null)[],
   label_at: ((row: number, col: number) => string | undefined) | null,
-): Pick<DashboardItemExport, "cells" | "numberFormats" | "headerRows" | "labelCols"> {
+): Pick<
+  DashboardItemExport,
+  "cells" | "numberFormats" | "headerRows" | "labelCols" | "reportCols"
+> {
   const cells: CellScalar[][] = [];
   const number_formats: (string | null)[][] = [];
   for (let row = 0; row < output.rows; row++) {
@@ -159,6 +162,7 @@ function pivot_output_content(
     numberFormats: number_formats,
     headerRows: output.headerRows,
     labelCols: output.labelCols,
+    reportCols: output.reportCols,
   };
 }
 

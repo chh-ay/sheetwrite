@@ -1,8 +1,9 @@
 use sheetwrite_base::{Area, CellPos};
 
 use crate::ids::{ObjectId, ObjectScope};
-use crate::moved_cells::{AfterMove, FollowsCells, MovedCells};
+use crate::moved_cells::{AfterMove, FollowsCells, MovedCells, WithoutMissingSheets};
 use crate::record::{record, Input, Record};
+use crate::tabs::Tabs;
 
 /// More than one cell: Excel drops a merge that is down to a single one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -45,6 +46,10 @@ record! {
 }
 
 impl FollowsCells for Merge {
+    fn without_missing_sheets(&self, _tabs: &Tabs) -> WithoutMissingSheets<Self> {
+        WithoutMissingSheets::Same
+    }
+
     fn after_move(&self, scope: &ObjectScope, moved: &MovedCells<'_>) -> AfterMove<Self> {
         let with_area = |area| {
             Some(Self {

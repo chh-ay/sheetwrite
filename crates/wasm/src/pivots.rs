@@ -61,9 +61,10 @@ impl CellStore {
 
     /// One record per pivot of `sheet`, in the order sent: `[error (0 ok,
     /// else error slot + 1), rowStart, colStart, rows, cols, headerRows,
-    /// labelCols, pageRows]`. `headerRows` counts every row above the first
-    /// data row, the `pageRows` report filter rows (and the blank row below
-    /// them) first. A pivot with an error covers only its anchor, which
+    /// labelCols, pageRows, reportCols]`. `headerRows` counts every row above
+    /// the first data row, the `pageRows` report filter rows (and the blank row
+    /// below them) first. `reportCols` counts the columns below those rows,
+    /// which can be wider. A pivot with an error covers only its anchor, which
     /// shows the error, or nothing (0 × 0) when a source value or formula
     /// holds the anchor: that cell belongs to the user.
     #[wasm_bindgen(js_name = pivotStatus)]
@@ -147,8 +148,8 @@ impl PivotOutput {
         self.0.take_texts()
     }
 
-    /// `[rows, columns, headerRows, labelCols, pageRows]` of the output; zeros
-    /// without a layout.
+    /// `[rows, columns, headerRows, labelCols, pageRows, reportCols]` of the
+    /// output; zeros without a layout.
     #[wasm_bindgen(js_name = layout)]
     #[must_use]
     pub fn layout(&self) -> Vec<u32> {

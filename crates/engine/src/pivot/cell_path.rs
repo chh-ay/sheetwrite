@@ -95,7 +95,7 @@ impl PivotCache {
         if row < layout.page_rows {
             return self.page_path(layout, row, column);
         }
-        if layout.placeholder {
+        if column >= layout.report_columns() {
             return CellPath::area(CellArea::Outside);
         }
         if row < layout.header_rows {
@@ -143,12 +143,16 @@ impl PivotCache {
 
     /// A header cell: the corner's value caption, the row captions in the
     /// last header row, the column captions in the first, and the column
-    /// labels and value captions between (`header_cell` in layout.rs).
+    /// labels and value captions between (`header_cell` in `cell_value.rs`).
     fn header_path(&self, layout: &PivotLayout, row: usize, column: usize) -> CellPath {
         let has_columns = !self.definition.columns.is_empty();
         let headers = self.definition.options.field_headers;
         let body_header_rows = layout.header_rows - layout.page_rows;
         if column < layout.label_cols {
+            if layout.label_names_value() {
+                return CellPath::area(CellArea::Blank);
+            }
+
             if row == 0
                 && column == 0
                 && has_columns
@@ -311,6 +315,12 @@ impl PivotCache {
     fn row_label_path(&self, layout: &PivotLayout, line: Line, column: usize) -> CellPath {
         let mut path = CellPath::area(CellArea::Blank);
         path.row_group = Some(line.group);
+        if layout.label_names_value() {
+            path.area = CellArea::ValueHeader;
+            path.slot = Some(0);
+            return path;
+        }
+
         match line.kind {
             LineKind::Blank => return path,
             LineKind::Total if line.level == ROOT_LEVEL => {

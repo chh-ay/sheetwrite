@@ -1483,6 +1483,7 @@ export function uncomputedPivotResult(sheet: SheetId, pivot: PivotDefinition): P
     headerRows: 0,
     pageRows: 0,
     labelCols: 0,
+    reportCols: 0,
     cells: [],
   };
 }
