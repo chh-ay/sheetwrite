@@ -144,14 +144,14 @@ impl Follower<'_> {
         let row_starts = self.starts_of_change(Axis::Row);
         let column_starts = self.starts_of_change(Axis::Column);
         let reference_count = self.references.iter().map(Vec::len).sum::<usize>();
-        let piece_count_max =
-            REFERENCES_WRITTEN_MAX / reference_count.max(REFERENCES_PER_PIECE_MIN);
+        let cost_per_piece = reference_count.max(REFERENCES_PER_PIECE_MIN);
 
         let mut pieces = Vec::new();
         for area in areas.as_slice() {
             let rows = cut_at(area.lines(Axis::Row), &row_starts);
             let columns = cut_at(area.lines(Axis::Column), &column_starts);
-            if pieces.len() + rows.len() * columns.len() > piece_count_max {
+            let piece_count = pieces.len() + rows.len() * columns.len();
+            if piece_count.saturating_mul(cost_per_piece) > REFERENCES_WRITTEN_MAX {
                 return Err(MoveRefusal::TooManyAreas);
             }
 
