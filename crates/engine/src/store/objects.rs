@@ -2,10 +2,11 @@
 //! holds them; the engine tells it when cells move, before it moves them.
 
 use super::*;
-use sheetwrite_base::{Area, Cut, Shift};
+use sheetwrite_base::{Area, Cut, LineShift, Shift};
 use sheetwrite_document::{
     change_answer, document_as_changes, objects_answer, refusal_answer, ChangeError, Document,
-    MovedCells, MovedObjects, ObjectChanges, RowOrder, SheetId, SortedRows,
+    DocumentObject, MovedCells, MovedObjects, ObjectChanges, ObjectKey, ObjectRefusal, RowOrder,
+    SheetId, SortedRows,
 };
 
 #[derive(Debug, Default)]
@@ -13,6 +14,9 @@ pub(crate) struct WorkbookObjects {
     document: Document,
     /// By sheet handle; `None` for a sheet that has no name yet or is gone.
     sheet_ids: Vec<Option<SheetId>>,
+    /// The frozen rows and columns by sheet handle. The host sends them until the
+    /// document holds the settings of sheets.
+    frozen: Vec<(u32, u32)>,
     last_move: LastMove,
 }
 
@@ -45,6 +49,19 @@ impl CellStore {
     pub fn sheet_objects(&self, sheet: u32, object_type: &str) -> Option<String> {
         let sheet_id = self.objects.sheet_id(SheetHandle::from_raw(sheet))?;
         objects_answer(&self.objects.document, Some(sheet_id), object_type)
+    }
+
+    /// How many rows and columns of a sheet are frozen. A merge can't be drawn
+    /// across their edge, so an edit that would move one there is refused.
+    #[wasm_bindgen(js_name = setFrozenLines)]
+    pub fn set_frozen_lines(&mut self, sheet: u32, rows: u32, columns: u32) {
+        let index = SheetHandle::from_raw(sheet).index();
+        let frozen = &mut self.objects.frozen;
+        if frozen.len() <= index {
+            frozen.resize(index + 1, (0, 0));
+        }
+
+        frozen[index] = (rows, columns);
     }
 
     /// The answer, as from `changeObjects`, of the last edit that moved cells;
@@ -166,6 +183,27 @@ impl WorkbookObjects {
         };
     }
 
+    fn merge_across_frozen_lines(&self, moved: &MovedObjects) -> Option<ObjectKey> {
+        let crosses = |key: &ObjectKey| {
+            let DocumentObject::Merge(merge) = self.document.objects().object(key)? else {
+                return None;
+            };
+            let sheet = self
+                .sheet_ids
+                .iter()
+                .position(|id| id.as_ref().is_some_and(|id| key.is_on(id)))?;
+            let &(rows, columns) = self.frozen.get(sheet)?;
+            let area = merge.area.area();
+            let (first, last) = (area.first(), area.last());
+            let is_across = (first.row.index() < rows && rows <= last.row.index())
+                || (first.col.index() < columns && columns <= last.col.index());
+
+            is_across.then(|| key.clone())
+        };
+
+        moved.previous.iter().find_map(|(key, _)| crosses(key))
+    }
+
     fn follow(&mut self, sheets: [SheetHandle; 2], cells: &ObjectMove<'_>) -> bool {
         self.last_move = LastMove::Untouched;
 
@@ -183,6 +221,18 @@ impl WorkbookObjects {
 
         match self.document.move_cells(&moved, ObjectChanges::default()) {
             Ok(objects) => {
+                // Inserted and removed lines move the edge along.
+                let moves_edge = matches!(
+                    *cells,
+                    ObjectMove::Shift(Shift::Lines(LineShift::Insert(_) | LineShift::Remove(_)))
+                );
+                let across = self.merge_across_frozen_lines(&objects);
+                if let Some(merge) = across.filter(|_| !moves_edge) {
+                    self.document.take_back(objects);
+                    self.last_move = LastMove::Refused(ObjectRefusal::TearsMerge(merge).into());
+                    return false;
+                }
+
                 let is_untouched =
                     objects.previous.is_empty() && objects.not_restored_by_moving_back.is_empty();
                 if !is_untouched {

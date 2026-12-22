@@ -13,6 +13,11 @@ pub struct ObjectKey {
 }
 
 impl ObjectKey {
+    #[must_use]
+    pub fn is_on(&self, sheet_id: &SheetId) -> bool {
+        matches!(&self.scope, ObjectScope::Sheet(id) if id == sheet_id)
+    }
+
     pub(crate) fn is_in(&self, scope: &ObjectScope, object_type: ObjectType) -> bool {
         self.object_type == object_type && self.scope == *scope
     }

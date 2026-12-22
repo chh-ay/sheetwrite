@@ -148,3 +148,20 @@ fn cells_and_objects_move_together_or_not_at_all() {
     assert_eq!(notes(&store, sheet), format!("[{}]", note(0)));
     assert_eq!(store.get_cell(raw, 0, 0).num(), 7.0);
 }
+
+#[test]
+fn a_merge_never_moves_across_the_frozen_rows() {
+    let (mut store, [sheet, _]) = store_with_a_note();
+    let raw = sheet.raw();
+    store.change_objects(r#"[{"type":"merge","sheetId":"s1","put":{"id":"m1","area":{"first":{"rowIndex":4,"columnIndex":0},"last":{"rowIndex":5,"columnIndex":0}}}}]"#);
+    store.set_frozen_lines(raw, 2, 0);
+
+    assert_eq!(store.move_rows(raw, 4, 2, 1), REFUSED_BY_OBJECT);
+    assert_eq!(store.move_rows(raw, 4, 2, 0), 0);
+
+    // The merge comes to rest at the old edge, but the edge moves up as well.
+    store.set_frozen_lines(raw, 1, 0);
+    assert!(store.add_rows(raw, 0, 2).is_some());
+    store.set_frozen_lines(raw, 3, 0);
+    assert!(store.remove_rows(raw, 0, 1).is_some());
+}
