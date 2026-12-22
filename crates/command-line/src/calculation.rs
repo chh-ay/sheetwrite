@@ -108,6 +108,8 @@ impl<'a> Calculation<'a> {
             return Err(resized);
         }
 
+        find_changing_results(&mut store, &mut calculation.formulas, moment);
+
         let replaced = workbook
             .has_edits()
             .then(|| replaced_formulas_without_result(workbook));
@@ -118,7 +120,6 @@ impl<'a> Calculation<'a> {
             calculation.leave_unreached(workbook, &earlier);
         }
 
-        find_changing_results(&mut store, &mut calculation.formulas, moment);
         calculation.circles = name_circles(workbook, &circles);
         Ok(calculation)
     }
@@ -139,12 +140,16 @@ impl<'a> Calculation<'a> {
 
             let place = (usize_from_u32(formula.sheet_index), formula.at);
             let earlier_result = read_result(earlier, formula.sheet_index, formula.at);
-            if earlier_result == formula.calculated && before.get(&place) == now.get(&place) {
-                formula.kind = ResultKind::NotReached;
-            } else if !saved.is_same_result(&earlier_result) {
+            let is_reached =
+                earlier_result != formula.calculated || before.get(&place) != now.get(&place);
+            // The clock explains the other differences.
+            let is_doubtful = !saved.is_same_result(&earlier_result)
+                && formula.kind != ResultKind::ChangesByItself;
+            if is_doubtful {
                 formula.doubtful_before = Some(earlier_result);
-            } else {
-                // The engine agreed with the file, so its new result counts as right.
+            }
+            if !is_reached {
+                formula.kind = ResultKind::NotReached;
             }
         }
     }
@@ -152,23 +157,37 @@ impl<'a> Calculation<'a> {
     /// What to know about results that the edits changed, or should have.
     pub(crate) fn warnings_after_edits(&self) -> Vec<Problem> {
         let mut problems = Vec::new();
-        let mut doubtful = self.formulas.iter().filter_map(|formula| {
-            // The clock explains the difference.
-            let is_explained = formula.kind == ResultKind::ChangesByItself;
-            let earlier = formula.doubtful_before.as_ref().filter(|_| !is_explained)?;
+        let doubtful = self.formulas.iter().filter_map(|formula| {
+            let earlier = formula.doubtful_before.as_ref()?;
             Some((formula, earlier, formula.saved.as_ref()?))
         });
-        if let Some((formula, earlier, saved)) = doubtful.next() {
+        let (unreached, reached): (Vec<_>, Vec<_>) =
+            doubtful.partition(|(formula, ..)| formula.kind == ResultKind::NotReached);
+
+        if let Some((formula, earlier, saved)) = reached.first() {
             let message = format!(
                 "Before the edits this program already got {earlier} where the file has {saved}, so \
                  the new result {} may be wrong too.",
                 formula.calculated
             );
-            let count = u32_from_usize(doubtful.count() + 1);
             problems.push(
                 Problem::new(ProblemCode::SavedResultDiffers, message)
                     .at(formula.location())
-                    .in_places(count),
+                    .in_places(u32_from_usize(reached.len())),
+            );
+        }
+
+        let mut written = self.formulas.iter();
+        let has_new_formula = written.any(|formula| formula.sheet.is_changed(formula.at));
+        if let Some((formula, earlier, saved)) = unreached.first().filter(|_| has_new_formula) {
+            let message = format!(
+                "This program gets {earlier} where the file has {saved}, so a new formula that reads \
+                 this cell may have a wrong result."
+            );
+            problems.push(
+                Problem::new(ProblemCode::SavedResultDiffers, message)
+                    .at(formula.location())
+                    .in_places(u32_from_usize(unreached.len())),
             );
         }
 

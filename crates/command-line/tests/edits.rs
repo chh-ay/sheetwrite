@@ -411,3 +411,36 @@ fn a_new_result_is_doubtful_where_the_old_one_already_differed() {
         ]
     );
 }
+
+/// `NOW()` differs from the file at any time, which says nothing about the engine.
+#[test]
+fn a_new_formula_is_doubtful_where_the_file_has_other_results() {
+    let rows = "<row r=\"1\"><c r=\"A1\"><f>NOW()</f><v>1</v></c>\
+                <c r=\"B1\"><f>1+1</f><v>99</v></c></row>";
+    let book = one_sheet("doubtful-new.xlsx", rows);
+
+    for (values, messages) in [
+        (json!(5), vec![]),
+        (
+            json!("=B1*2"),
+            vec![
+                "This program gets 2 where the file has 99, so a new formula that reads this cell \
+                 may have a wrong result.",
+            ],
+        ),
+    ] {
+        let edits = write_edits(
+            "doubtful-new.json",
+            &json!([{"action": "writeCells", "target": "Data!C1", "values": values}]),
+        );
+
+        let (exit_code, report) = run_for_json(&["edit", &book, "--edits", &edits]);
+
+        assert_eq!(exit_code, 0);
+        let problems = report["problems"].as_array().unwrap().iter();
+        let found: Vec<_> = problems
+            .map(|problem| problem["message"].as_str().unwrap())
+            .collect();
+        assert_eq!(found, messages);
+    }
+}
