@@ -1,27 +1,11 @@
-//! Functions that take one value, called with an array or a range.
-//!
-//! Excel runs such a function once for each element and returns an array of
-//! the same shape. [`value_args`] declares, for each function, the arguments
-//! that take one value; a call is lifted when one of them is an array. The
-//! lifted arguments broadcast as the operators and the branch functions do: a
-//! single row repeats down, a single column across, a 1×1 array is one value,
-//! and an element outside a smaller argument is #N/A. Each element runs the
-//! function's own scalar path, with that element's values in place of the
-//! lifted arguments, so every family keeps its coercion and error rules. An
-//! argument that takes a range (SUM's, COUNTIF's range, a lookup table) is
-//! never lifted and reaches each element's call as written.
-//!
-//! The functions that came from the Analysis ToolPak (EDATE, MROUND, the
-//! engineering, complex-number and security functions) lift an array but
-//! refuse a reference to more than one cell: `EDATE(C1:C2,1)` is one
-//! `#VALUE!`, inside SUM too, while `EDATE(+C1:C2,1)` and `EDATE({1;2},1)` run
-//! once for each element and `EDATE(C1,1)` reads the cell (verified in Excel
-//! 16.0.20625). Their [`ValueArgs`] say so with
-//! [`ValueArgs::refusing_ranges`].
+//! Functions that take one value, called with an array or a range: Excel runs
+//! them once for each element. An argument that takes a range is never lifted.
+//! Analysis ToolPak functions lift an array but refuse a range:
+//! `EDATE(C1:C2,1)` is one `#VALUE!`, `EDATE(+C1:C2,1)` runs twice.
 
 use std::rc::Rc;
 
-use crate::calc::{ArrayLiteral, Ast, Func};
+use crate::calc::{value_args, ArrayLiteral, Ast, Func};
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{CellRange, FormulaError, FormulaResult, Value};
@@ -33,34 +17,33 @@ use super::operators::Operand;
 use super::shape::ArrayShape;
 use super::{EvalAt, EvalPass, FORMULA_RECURSION_LIMIT};
 
-/// The bit of [`ValueArgs`] that stands for its argument and every later one.
-const LAST_ARGUMENT_BIT: usize = u8::BITS as usize - 1;
+/// The first of the two bits that stand for every later argument, one for the
+/// even places and one for the odd ones.
+const FIRST_REPEATED: usize = u16::BITS as usize - 2;
 
-/// The arguments of a function that take one value: bit `i` of `positions`
-/// for argument `i`, and the highest bit for that argument and every later
-/// one. `refuses_ranges` marks an Analysis ToolPak function, whose value
-/// arguments refuse a reference to more than one cell.
+/// Bit `i` of `positions` is argument `i`; the last two bits repeat, for the up
+/// to 255 arguments of SUMIFS. `refuses_ranges`: a range there is `#VALUE!`.
 #[derive(Clone, Copy)]
 pub(crate) struct ValueArgs {
-    positions: u8,
+    positions: u16,
     refuses_ranges: bool,
 }
 
 impl ValueArgs {
     /// No argument: the function is never lifted.
-    pub(super) const NONE: Self = Self::of(0);
+    pub(crate) const NONE: Self = Self::of(0);
     /// Every argument, however many the call has.
-    pub(super) const ALL: Self = Self::of(u8::MAX);
+    pub(crate) const ALL: Self = Self::of(u16::MAX);
 
-    const fn of(positions: u8) -> Self {
+    const fn of(positions: u16) -> Self {
         Self {
             positions,
             refuses_ranges: false,
         }
     }
 
-    /// The arguments at `positions`, each below [`LAST_ARGUMENT_BIT`].
-    pub(super) const fn at(positions: &[usize]) -> Self {
+    /// Each position is below [`FIRST_REPEATED`].
+    pub(crate) const fn at(positions: &[usize]) -> Self {
         let mut bits = 0;
         let mut next = 0;
         while next < positions.len() {
@@ -70,8 +53,13 @@ impl ValueArgs {
         Self::of(bits)
     }
 
+    pub(crate) const fn every_second_from(first: usize) -> Self {
+        const EVEN_ARGUMENTS: u16 = 0x5555;
+        Self::of(EVEN_ARGUMENTS << first)
+    }
+
     /// The same arguments but the one at `index`, which is below
-    /// [`LAST_ARGUMENT_BIT`].
+    /// [`FIRST_REPEATED`].
     pub(super) const fn without(self, index: usize) -> Self {
         Self {
             positions: self.positions & !(1 << index),
@@ -81,7 +69,7 @@ impl ValueArgs {
 
     /// The same arguments for an Analysis ToolPak function: a reference to
     /// more than one cell in one of them makes the call `#VALUE!`.
-    pub(super) const fn refusing_ranges(self) -> Self {
+    pub(crate) const fn refusing_ranges(self) -> Self {
         Self {
             positions: self.positions,
             refuses_ranges: true,
@@ -94,195 +82,13 @@ impl ValueArgs {
 
     /// Whether the argument at `index` takes one value.
     pub(crate) const fn takes(self, index: usize) -> bool {
-        let bit = if index < LAST_ARGUMENT_BIT {
+        let bit = if index < FIRST_REPEATED {
             index
         } else {
-            LAST_ARGUMENT_BIT
+            FIRST_REPEATED + (index & 1)
         };
         self.positions & (1 << bit) != 0
     }
-}
-
-/// WORKDAY and NETWORKDAYS: the two dates or the date and the day count;
-/// the holidays are a range. Both came from the Analysis ToolPak.
-const DAYS_ARGS: ValueArgs = ValueArgs::at(&[0, 1]).refusing_ranges();
-/// The core functions that came from the Analysis ToolPak, each of whose
-/// arguments takes one value.
-const TOOLPAK_ARGS: ValueArgs = ValueArgs::ALL.refusing_ranges();
-/// The first argument only: NPV's rate, SUBTOTAL's function number and the
-/// value XLOOKUP looks up.
-const FIRST_ARG: ValueArgs = ValueArgs::at(&[0]);
-/// RANK.EQ: the number and the order; the list is a range.
-const RANK_ARGS: ValueArgs = ValueArgs::at(&[0, 2]);
-/// LARGE, SMALL, PERCENTILE.INC and QUARTILE.INC take `k` after the data;
-/// COUNTIF, SUMIF and AVERAGEIF take the criteria after the range.
-const AFTER_RANGE_ARGS: ValueArgs = ValueArgs::at(&[1]);
-/// MATCH: the lookup value and the match type.
-const MATCH_ARGS: ValueArgs = ValueArgs::at(&[0, 2]);
-/// LOOKUP: the lookup value; the vectors are ranges or arrays.
-const LOOKUP_VALUE_ARGS: ValueArgs = ValueArgs::at(&[0]);
-/// VLOOKUP and HLOOKUP: the lookup value, the column or row number and the
-/// match flag; XMATCH: the lookup value and the two modes.
-const LOOKUP_ARGS: ValueArgs = ValueArgs::at(&[0, 2, 3]);
-
-/// The arguments of `func` that take one value. A function that is not
-/// listed is never lifted: its arguments take ranges or arrays (SUM, CONCAT,
-/// INDEX, XLOOKUP's return array), a reference (ISREF, ISFORMULA, CELL), or
-/// the value as a whole (TYPE, N, T). TODAY, NOW and RAND take no argument.
-/// ADDRESS and HYPERLINK take values only, so `ADDRESS(A1:A2,2)` gives one
-/// address for each row. SEQUENCE lifts too, and each element keeps only
-/// the top-left value of its own sequence, as Excel gives 1 for
-/// `SEQUENCE(5,,{1})`. NPV's rate, SUBTOTAL's function number, XLOOKUP's
-/// lookup value and RANK.EQ's number lift beside their ranges (verified in
-/// Excel 16.0.20625). Each analysis family declares its own functions.
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "the remaining functions go by group or take no one-value argument; listing them all would only repeat the registry"
-)]
-pub(crate) fn value_args(func: Func) -> ValueArgs {
-    match func {
-        Func::Analysis(id) => (super::analysis::family(id).value_args)(id),
-        Func::Workday | Func::NetworkDays => DAYS_ARGS,
-        Func::MRound
-        | Func::Quotient
-        | Func::IsEven
-        | Func::IsOdd
-        | Func::EDate
-        | Func::EOMonth
-        | Func::WeekNum
-        | Func::YearFrac
-        | Func::RandBetween => TOOLPAK_ARGS,
-        Func::Npv | Func::Subtotal | Func::XLookup => FIRST_ARG,
-        Func::RankEq => RANK_ARGS,
-        Func::Large
-        | Func::Small
-        | Func::PercentileInc
-        | Func::QuartileInc
-        | Func::CountIf
-        | Func::SumIf
-        | Func::AverageIf => AFTER_RANGE_ARGS,
-        Func::Match => MATCH_ARGS,
-        Func::Lookup => LOOKUP_VALUE_ARGS,
-        Func::VLookup | Func::HLookup | Func::XMatch => LOOKUP_ARGS,
-        Func::Address | Func::Hyperlink | Func::Sequence => ValueArgs::ALL,
-        _ if is_math_of_values(func) || is_text_date_or_test_of_values(func) => ValueArgs::ALL,
-        _ => ValueArgs::NONE,
-    }
-}
-
-/// The math, trigonometry and numeral functions, whose every argument takes
-/// one value.
-const fn is_math_of_values(func: Func) -> bool {
-    matches!(
-        func,
-        Func::Abs
-            | Func::Sqrt
-            | Func::Round
-            | Func::RoundUp
-            | Func::RoundDown
-            | Func::Mod
-            | Func::Power
-            | Func::Floor
-            | Func::Ceiling
-            | Func::Int
-            | Func::Trunc
-            | Func::Sign
-            | Func::Exp
-            | Func::Ln
-            | Func::Log
-            | Func::Log10
-            | Func::Even
-            | Func::Odd
-            | Func::CeilingPrecise
-            | Func::FloorPrecise
-            | Func::IsoCeiling
-            | Func::Sin
-            | Func::Cos
-            | Func::Tan
-            | Func::Cot
-            | Func::Csc
-            | Func::Sec
-            | Func::Asin
-            | Func::Acos
-            | Func::Atan
-            | Func::Atan2
-            | Func::Acot
-            | Func::Sinh
-            | Func::Cosh
-            | Func::Tanh
-            | Func::Coth
-            | Func::Csch
-            | Func::Sech
-            | Func::Asinh
-            | Func::Acosh
-            | Func::Atanh
-            | Func::Acoth
-            | Func::Degrees
-            | Func::Radians
-            | Func::Roman
-            | Func::Arabic
-            | Func::Base
-            | Func::Decimal
-    )
-}
-
-/// The text, date, logical, information and financial functions whose
-/// every argument takes one value.
-const fn is_text_date_or_test_of_values(func: Func) -> bool {
-    matches!(
-        func,
-        Func::Not
-            | Func::IsBlank
-            | Func::IsNumber
-            | Func::IsText
-            | Func::IsLogical
-            | Func::IsError
-            | Func::IsErr
-            | Func::IsNa
-            | Func::IsNonText
-            | Func::ErrorType
-            | Func::Len
-            | Func::Left
-            | Func::Right
-            | Func::Mid
-            | Func::Upper
-            | Func::Lower
-            | Func::Trim
-            | Func::Text
-            | Func::Exact
-            | Func::Substitute
-            | Func::Replace
-            | Func::Find
-            | Func::Search
-            | Func::Value
-            | Func::Clean
-            | Func::Rept
-            | Func::Char
-            | Func::Code
-            | Func::UniChar
-            | Func::Unicode
-            | Func::Proper
-            | Func::NumberValue
-            | Func::Date
-            | Func::DateValue
-            | Func::Day
-            | Func::Month
-            | Func::Year
-            | Func::Time
-            | Func::TimeValue
-            | Func::Hour
-            | Func::Minute
-            | Func::Second
-            | Func::Days
-            | Func::Weekday
-            | Func::Days360
-            | Func::Pv
-            | Func::Fv
-            | Func::Pmt
-            | Func::Ipmt
-            | Func::Ppmt
-            | Func::Rate
-    )
 }
 
 /// Whether a call of `func` with `args` is lifted: an argument that takes
