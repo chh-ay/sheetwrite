@@ -4,6 +4,7 @@
 
 import { isDashboard } from "../dashboard.js";
 import { scanColumnValues } from "../data-window-reads.js";
+import { findPivot } from "../find-pivot.js";
 import { compareScalars } from "../panels/pivot-model.js";
 import { pivotValueNumberFormat } from "../pivot-calculations.js";
 import type { PivotLabelLayout } from "../pivot-labels.js";
@@ -22,9 +23,10 @@ import type { ChartDefinition, ChartView } from "../types/chart.js";
 import type { SheetId } from "../types/coordinates.js";
 import type { DashboardItem, DashboardSlicerItem } from "../types/dashboard.js";
 import type { Sheet } from "../types/document.js";
+import type { PivotDefinition } from "../types/pivot.js";
 import type { Slicer, Timeline } from "../types/slicer.js";
 import type { Store } from "../types/store.js";
-import { type PivotOutputRead, pivotChartView } from "./dashboard-chart.js";
+import { type PivotLines, type PivotOutputRead, pivotChartView } from "./dashboard-chart.js";
 import {
   dashboardPayload,
   type PivotViewPayload,
@@ -67,6 +69,28 @@ export function hiddenPivotIndex(store: Store, owner: SheetId, id: string): numb
   const sheet = store.getWorkbook().sheets.find((candidate) => candidate.id === owner);
   if (sheet === undefined) return -1;
   return payload_of(store, sheet)?.hidden.get(id) ?? -1;
+}
+
+/** Whether the rows of `pivot`, not its columns, name the value field of a cell. */
+export function hasValuesOnRows(pivot: PivotDefinition | undefined): boolean {
+  return pivot?.valuesOnRows === true && pivot.values.length > 1;
+}
+
+/**
+ * What the columns of the pivot at `index` in a sheet's payload show, and its
+ * rows with `with_rows`: there can be many, and few readers need them.
+ */
+export function pivotLinesOf(
+  store: Store,
+  sheet: SheetId,
+  index: number,
+  with_rows: boolean,
+): PivotLines {
+  const engine = storeEngine(store);
+  return {
+    rows: with_rows ? (engine?.pivotAxisLines(sheet, index, true) ?? []) : [],
+    columns: engine?.pivotAxisLines(sheet, index, false) ?? [],
+  };
 }
 
 /** The output of the pivot at `index` in a sheet's payload, or null without one. */
@@ -145,11 +169,9 @@ export function pivotChartViewOf(store: Store, owner: SheetId, chart: ChartDefin
   const reader = isDashboard(sheet)
     ? sheet?.dashboard?.items.find((item) => item.kind === "chart" && item.chart === chart.id)?.id
     : chart.id;
-  const output =
-    reader === undefined
-      ? null
-      : pivotOutputOf(store, owner, hiddenPivotIndex(store, owner, reader));
-  const pivot = sheet?.pivots?.find((candidate) => candidate.id === chart.pivot);
+  const index = reader === undefined ? -1 : hiddenPivotIndex(store, owner, reader);
+  const output = pivotOutputOf(store, owner, index);
+  const pivot = findPivot(store.getWorkbook().sheets, chart.pivot)?.pivot;
   const axis_formats = pivot ? (storeEngine(store)?.pivotAxisFormats(pivot) ?? null) : null;
   // Each value field's format as its cells show it, a Show Values As share's
   // percentage included, as an Excel PivotChart's axis is linked to its source.
@@ -158,6 +180,7 @@ export function pivotChartViewOf(store: Store, owner: SheetId, chart: ChartDefin
     output,
     pivot?.values.map(pivotValueNumberFormat) ?? [],
     axis_formats,
+    pivotLinesOf(store, owner, index, hasValuesOnRows(pivot)),
   );
 }
 

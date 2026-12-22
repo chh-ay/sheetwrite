@@ -14,6 +14,7 @@ import type {
   ChartLineJoin,
   ChartMarker,
   ChartMarkerSymbol,
+  ChartPivotSeries,
   ChartSeries,
   ChartShape,
   ChartText,
@@ -387,6 +388,23 @@ export function chartAreaOf(shape: ChartShape | undefined): ChartShape | undefin
   if (!shape || !line || line.color !== undefined || line.dash !== undefined) return shape;
   if (line.width !== GRID_LINE_POINTS) return shape;
   return shape.fill === undefined ? undefined : { fill: shape.fill };
+}
+
+/**
+ * The own format of one series of a PivotChart as its `c:pivotFmt` number
+ * `index`. Excel gives the series the automatic color of its place where the
+ * format says none.
+ */
+export function pivotFormatXml(
+  chart: ChartDefinition,
+  series: ChartPivotSeries,
+  index: number,
+): string {
+  const kind = series.kind ?? chart.kind;
+  const line = LINE_KINDS.has(kind) && !(kind === "radar" && chart.radarFilled === true);
+  const shape = line ? { ...series, line: drawnLine(kind, series.line) } : series;
+  const marker = line ? drawnMarker(kind, series.marker) : ({ symbol: "none" } as const);
+  return `<c:pivotFmt><c:idx val="${index}"/>${shapeXml(shape, undefined, line)}${marker_xml(marker, undefined)}</c:pivotFmt>`;
 }
 
 /**
