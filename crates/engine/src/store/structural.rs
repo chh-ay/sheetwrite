@@ -311,25 +311,23 @@ impl CellStore {
 /// Follows a change of the rows or columns of the table's sheet; `false` when
 /// the change removes the table.
 fn move_table(table: &mut Table, shift: LineShift) -> bool {
-    if let LineShift::Remove(removed) = shift {
-        if removed.axis() == Axis::Row {
-            let is_removed = |row| removed.first() <= row && row <= removed.last();
-            table.header_row &= !is_removed(table.row_start);
-            table.totals_row &= !is_removed(table.row_end);
+    let (start, end) = (table.row_start, table.row_end);
+    match shift {
+        LineShift::Remove(removed) if removed.axis() == Axis::Row => {
+            table.header_row &= !removed.contains(start);
+            table.totals_row &= !removed.contains(end);
         }
-    }
-    if let LineShift::Move(moved) = shift {
-        let from = moved.from();
-        let is_moved = |row| from.first() <= row && row <= from.last();
         // Rows that move inside a table trade places there.
-        if from.axis() == Axis::Row
-            && from.first() <= table.row_end
-            && table.row_start <= from.last()
-            && !(is_moved(table.row_start) && is_moved(table.row_end))
-        {
-            return true;
+        LineShift::Move(moved) if moved.from().axis() == Axis::Row => {
+            let from = moved.from();
+            let meets_the_table = from.first() <= end && start <= from.last();
+            if meets_the_table && !(from.contains(start) && from.contains(end)) {
+                return true;
+            }
         }
+        LineShift::Insert(_) | LineShift::Remove(_) | LineShift::Move(_) => {}
     }
+
     let (first, last) = match shift.axis() {
         Axis::Row => (&mut table.row_start, &mut table.row_end),
         Axis::Column => (&mut table.col_start, &mut table.col_end),

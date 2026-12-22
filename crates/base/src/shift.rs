@@ -115,12 +115,10 @@ impl LineMove {
             landing.last + 1
         };
         let lands_inside = lines.first < before && before <= lines.last;
-        let first_goes = from.first <= lines.first
-            && lines.first <= from.last
-            && (is_up || (from.first < lines.first && lands_inside));
-        let last_goes = from.first <= lines.last
-            && lines.last <= from.last
-            && (!is_up || (from.last > lines.last && lands_inside));
+        let first_goes =
+            from.contains(lines.first) && (is_up || (from.first < lines.first && lands_inside));
+        let last_goes =
+            from.contains(lines.last) && (!is_up || (from.last > lines.last && lands_inside));
 
         Some(Lines {
             first: if first_goes {
