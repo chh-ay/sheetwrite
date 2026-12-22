@@ -356,9 +356,14 @@ impl<'o> ObjectWriter<'o> {
 
     pub(crate) fn field(&mut self, name: &str, value: &impl Record) {
         if !value.is_left_out() {
-            self.name(name);
-            value.write(self.out);
+            self.chosen(name, value);
         }
+    }
+
+    /// Also when it could be left out: which member there is says something.
+    pub(crate) fn chosen(&mut self, name: &str, value: &impl Record) {
+        self.name(name);
+        value.write(self.out);
     }
 
     pub(crate) fn string(&mut self, name: &str, text: &str) {

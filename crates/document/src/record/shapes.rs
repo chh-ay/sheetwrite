@@ -115,8 +115,8 @@ macro_rules! one_of {
             fn write(&self, out: &mut String) {
                 let mut object = $crate::record::ObjectWriter::open(out);
                 match self {
-                    Self::$first(value) => object.field($first_name, value),
-                    $(Self::$variant(value) => object.field($name, value)),*
+                    Self::$first(value) => object.chosen($first_name, value),
+                    $(Self::$variant(value) => object.chosen($name, value)),*
                 }
 
                 object.close();

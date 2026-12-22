@@ -54,7 +54,11 @@ fn formulas_of_rules_keep_their_text_and_follow_their_references() {
     let cases: [(&str, Shift, &[&str]); 9] = [
         ("=$B4>C$1", insert, &["=$B4>C$1", "=$B7>C$1"]),
         ("= sum( $b2, 1 )>c$1", insert, &["= sum( $b2, 1 )>c$1"]),
-        ("=SUM($B:$B)>SUM(2:3)", insert, &["=SUM($B:$B)>SUM(2:3)", "=SUM($B:$B)>SUM(4:7)"]),
+        (
+            "=SUM($B:$B)>SUM(2:3)",
+            insert,
+            &["=SUM($B:$B)>SUM(2:3)", "=SUM($B:$B)>SUM(4:7)"],
+        ),
         ("=SUM($B$3:$B$8)>1", remove, &["=SUM($B$3:$B$6)>1"]),
         ("=$B$6>1", remove, &["=#REF!>1"]),
         ("=SUM($D$6#)>1", insert, &["=SUM($D$8#)>1"]),

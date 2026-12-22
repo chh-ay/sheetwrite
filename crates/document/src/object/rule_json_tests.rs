@@ -18,6 +18,7 @@ fn rules_tables_and_names_are_read_as_they_are_written() {
         r##"{"date":"last7Days"}"##,
         r##"{"top":{"count":10,"percent":true,"least":true}}"##,
         r##"{"average":{"below":true,"deviations":2}}"##,
+        r##"{"average":{}}"##,
         r##"{"colorScale":[{"at":{"end":"min"},"color":{"rgb":"#f8696b"}},{"at":{"percentile":50},"color":{"theme":"accent1"}}]}"##,
         r##"{"dataBar":{"min":{"end":"autoMin"},"max":{"formula":"=$B$1"},"color":{"rgb":"#638ec6"},"axis":"middle","lengths":{"min":10,"max":90}}}"##,
         r##"{"iconSet":{"set":"3Arrows","bands":[{"from":{"percent":0}},{"from":{"percent":33},"icon":{"empty":true}},{"from":{"number":"=$B$1"},"excludeEqual":true,"icon":{"set":"5Boxes","position":4}}],"reverse":true}}"##,
@@ -35,6 +36,7 @@ fn rules_tables_and_names_are_read_as_they_are_written() {
         r#""condition":{"list":{"items":{"source":"=Regions"},"allowOthers":true}},"alert":{"style":"warning","off":true}"#,
         r#""condition":{"wholeNumber":{"compare":{"notBetween":{"min":1,"max":"=B2"}}}},"refuseBlank":true,"alert":{"style":"information","title":"No","message":"1 to 9"}"#,
         r#""condition":{"date":{}},"alert":{"style":"stop"}"#,
+        r#""condition":{"checkbox":{}},"alert":{"style":"stop"}"#,
         r#""condition":{"checkbox":{"checked":"yes","unchecked":"no"}},"alert":{"style":"stop"}"#,
         r#""alert":{"style":"stop"},"prompt":{"title":"Unit","message":"In kg"}"#,
     ];
