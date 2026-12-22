@@ -3,7 +3,7 @@
 use crate::budget::OutputBudget;
 use crate::buffers::{at, flat_index, row_index, Bits, Texts};
 use crate::mixed::Mixed;
-use crate::name_key::{nfc, same_upper};
+use crate::name_key::{compare_upper, nfc, sorted_positions, NameIndex};
 use crate::plan::{ColumnSpec, ColumnType, Diagnostic, Limits};
 use std::borrow::Cow;
 use std::cmp::Ordering;
@@ -221,7 +221,7 @@ impl Column {
 }
 
 /// Columns have equal physical lengths; selection entries are checked physical row ids.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct Batch {
     pub(crate) columns: Vec<Column>,
     pub(crate) rows: usize,
@@ -313,43 +313,26 @@ impl Batch {
 /// in every alphabet, as core's `workbookTableNameKey` compares them. This holds even when the
 /// batch has no rows.
 pub(crate) fn validate_names(columns: &[Column]) -> Result<(), Diagnostic> {
-    // Plain names are their own NFC form, so only a list with another name normalizes copies.
-    let normalized: Vec<Cow<'_, str>> = if columns.iter().all(|column| column.name().is_ascii()) {
-        Vec::new()
-    } else {
-        columns.iter().map(|column| nfc(column.name())).collect()
+    let ids: Vec<&str> = columns.iter().map(Column::id).collect();
+    let names: Vec<Cow<'_, str>> = columns.iter().map(|column| nfc(column.name())).collect();
+    let compare = |left: usize, right: usize| match (names.get(left), names.get(right)) {
+        (Some(left_name), Some(right_name)) => compare_upper(left_name, right_name),
+        (left_name, right_name) => left_name.is_some().cmp(&right_name.is_some()),
     };
 
-    for (index, column) in columns.iter().enumerate() {
-        let name = header(&normalized, column, index);
-        if column.id().is_empty()
-            || column.name().trim().is_empty()
-            || columns
-                .iter()
-                .enumerate()
-                .take(index)
-                .any(|(prior_index, prior)| {
-                    prior.id() == column.id()
-                        || same_upper(header(&normalized, prior, prior_index), name)
-                })
-        {
-            return Err(Diagnostic::new("duplicate-column"));
-        }
+    let has_blank =
+        ids.iter().any(|id| id.is_empty()) || names.iter().any(|name| name.trim().is_empty());
+    let has_repeated_name = sorted_positions(names.len(), &compare)
+        .windows(2)
+        .any(|pair| matches!(pair, [left, right] if compare(*left, *right).is_eq()));
+    if has_blank || has_repeated_name || NameIndex::new(&ids).has_repeated() {
+        return Err(Diagnostic::new("duplicate-column"));
     }
 
     Ok(())
 }
 
-/// The name of `column`, the one at `index`, as headers compare it: its NFC form when
-/// `normalized` holds the list's NFC names, else the name itself.
-fn header<'a>(normalized: &'a [Cow<'_, str>], column: &'a Column, index: usize) -> &'a str {
-    normalized
-        .get(index)
-        .map_or_else(|| column.name(), |name| name)
-}
-
-/// A total key order keeps joins and groups deterministic across source batches. Values of
-/// different types order by type; text compares by UTF-16 code units.
+/// Values of different types order as Excel's `List.Sort` orders them; text by UTF-16 units.
 pub(crate) fn compare(left: Value<'_>, right: Value<'_>) -> Ordering {
     match (left, right) {
         (Value::Null, Value::Null) => Ordering::Equal,
@@ -379,11 +362,11 @@ const fn type_rank(value: Value<'_>) -> u8 {
     match value {
         Value::Null => 0,
         Value::Error(_) => 1,
-        Value::Logical(_) => 2,
-        Value::Number(_) => 3,
-        Value::Text(_) => 4,
-        Value::Date(_) => 5,
-        Value::DateTime(_) => 6,
+        Value::Date(_) => 2,
+        Value::DateTime(_) => 3,
+        Value::Number(_) => 4,
+        Value::Logical(_) => 5,
+        Value::Text(_) => 6,
     }
 }
 
