@@ -583,18 +583,18 @@ impl CellStore {
             return Err(FormulaError::Value);
         }
         // An error in the array comes before one in the option.
-        let by_col = self.optional_bool_array_arg(
+        let option = self.optional_bool_array_arg(
             optional_ast(arguments, 3),
             false,
             EvalAt::new(sheet, depth + 1),
             pass,
         );
-        if let Ok(by_col) = by_col {
+        if let Ok(by_col) = option {
             self.check_known_size(&arguments[0], sheet, |array| check_sort_size(array, by_col))?;
         }
 
         let array = self.eval_rows_arg(&arguments[0], sheet, pass, depth + 1)?;
-        let by_col = by_col?;
+        let by_col = option?;
         let (array_rows, array_cols) = array.shape();
         let (item_count, dimension) = if by_col {
             (array_cols, array_rows)
@@ -683,16 +683,16 @@ impl CellStore {
             return Err(FormulaError::Value);
         }
         let arguments_at = EvalAt::new(sheet, depth + 1);
-        let by_col =
+        let option =
             self.optional_bool_array_arg(optional_ast(arguments, 1), false, arguments_at, pass);
-        if let Ok(by_col) = by_col {
+        if let Ok(by_col) = option {
             self.check_known_size(&arguments[0], sheet, |array| {
                 check_unique_size(array, by_col)
             })?;
         }
 
         let array = self.eval_rows_arg(&arguments[0], sheet, pass, depth + 1)?;
-        let by_col = by_col?;
+        let by_col = option?;
         let item_count = array.extent().items(by_col);
         check_unique_size(array.extent(), by_col)?;
         array.validate_copies(2)?;

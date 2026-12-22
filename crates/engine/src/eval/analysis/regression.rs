@@ -227,14 +227,14 @@ fn validate_frequency_resources(data_cells: usize, bin_cells: usize) -> Result<(
 
 /// `OFFSET(A1,{0;1},0)`: one reference for each element, not one array.
 fn gives_several_references(ast: &Ast, shapes: Shapes<'_>) -> bool {
-    let selectors = match ast {
-        Ast::Func(Func::Offset, arguments, _) => arguments.get(1..).unwrap_or_default(),
-        Ast::Func(Func::Indirect, arguments, _) => arguments,
-        _ => return false,
+    let Ast::Func(func @ (Func::Offset | Func::Indirect), arguments, _) = ast else {
+        return false;
     };
 
-    selectors
+    let base_arguments = usize::from(*func == Func::Offset);
+    arguments
         .iter()
+        .skip(base_arguments)
         .any(|selector| ast_produces_array(selector, shapes))
 }
 
@@ -310,12 +310,13 @@ pub(crate) fn evaluate_array(
         return Err(FormulaError::Ref);
     }
 
-    if let (Some(y), Some(x)) = (
+    if let (Some(known_y), Some(known_x)) = (
         evaluation.known_size(&arguments[0]),
         evaluation.known_size(optional_ast(arguments, 1).unwrap_or(&arguments[0])),
     ) {
-        let predictors = predictor_count(y.rows, y.columns, x.rows, x.columns)?;
-        validate_fit_resources(y.cells(), predictors)?;
+        let predictors =
+            predictor_count(known_y.rows, known_y.columns, known_x.rows, known_x.columns)?;
+        validate_fit_resources(known_y.cells(), predictors)?;
     }
 
     let y_matrix = evaluation.matrix(&arguments[0])?;
@@ -450,16 +451,19 @@ fn modes(
         return Err(FormulaError::Value);
     }
 
+    let known_cells = arguments
+        .iter()
+        .filter_map(|argument| evaluation.known_size(argument))
+        .map(Extent::cells)
+        .sum();
+    validate_mode_resources(known_cells)?;
+
     let mut numbers = Vec::new();
     let mut cells = 0usize;
     for argument in arguments {
         let names = evaluation.store.name_scope(evaluation.sheet);
         let from_range = is_reference(argument, names)
             || ast_produces_array(argument, evaluation.pass.shapes(names));
-        if let Some(known) = evaluation.known_size(argument) {
-            validate_mode_resources(cells + known.cells())?;
-        }
-
         let matrix = evaluation.matrix(argument)?;
         cells = cells
             .checked_add(matrix.values.len())

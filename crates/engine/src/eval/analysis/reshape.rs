@@ -433,6 +433,10 @@ pub(super) fn evaluate(
         pass,
         depth,
     };
+    if function == Function::SORTBY {
+        check_known_sort_work(&evaluation)?;
+    }
+
     let inputs = Inputs::read(&mut evaluation, function)?;
     match function {
         Function::TOCOL | Function::TOROW => flatten(&mut evaluation, function, &inputs),
