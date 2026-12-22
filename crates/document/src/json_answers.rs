@@ -1,6 +1,6 @@
 use crate::document::{Document, MovedObjects};
 use crate::ids::{ObjectScope, SheetId};
-use crate::object::change::ObjectChanges;
+use crate::object::change::{ObjectChanges, ObjectKey};
 use crate::object::refusal::ObjectRefusal;
 use crate::object::ObjectType;
 use crate::record::{from_json, to_json, write_string, ObjectWriter, Record, RecordError};
@@ -90,8 +90,8 @@ fn write_changed_places(out: &mut String, changed: &ObjectChanges) {
 #[must_use]
 pub fn document_as_changes(document: &Document) -> String {
     let mut changes = ObjectChanges::default();
-    for (key, object) in document.objects().all() {
-        changes.0.insert(key.clone(), Some(object.clone()));
+    for (scope, object) in document.objects().all() {
+        changes.push(ObjectKey::of(object, scope), Some(object.clone()));
     }
 
     to_json(&changes)

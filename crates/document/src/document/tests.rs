@@ -14,6 +14,7 @@ use crate::note::{Note, NoteText};
 use crate::object::change::{ObjectChange, ObjectChanges, ObjectKey};
 use crate::object::refusal::ObjectRefusal;
 use crate::object::{DocumentObject, ObjectType};
+use crate::objects::exclusive_area;
 use crate::protected_range::ProtectedRange;
 use crate::record::{from_json, to_json};
 use crate::rules;
@@ -317,6 +318,55 @@ fn merges_put_together_are_refused_exactly_when_two_of_them_overlap() {
     }
 
     assert!((500..1_500).contains(&refused_count), "{refused_count}");
+}
+
+/// One at a time, the document looks only at the merges near the new one.
+#[test]
+fn a_single_merge_is_refused_exactly_when_it_overlaps_another() {
+    let sheet = on_sheet("s1");
+    let sheet_id = SheetId::new("s1").unwrap();
+    let mut random = Random(5);
+    let mut document = Document::default();
+    let mut refused_count = 0;
+
+    for round in 0..4_000 {
+        let name = format!("m{}", random.below(12));
+        let at = key(&sheet, ObjectType::Merge, &name);
+        let others: Vec<Area> = document
+            .objects()
+            .iter(&sheet, ObjectType::Merge)
+            .filter(|object| *object.id() != at.id)
+            .filter_map(exclusive_area)
+            .collect();
+
+        match random.below(8) {
+            0 => {
+                let lines = Lines::new(Axis::Row, random.below(30), 1).unwrap();
+                let shift = Shift::Lines(LineShift::Insert(lines));
+                let moved = MovedCells::on_sheet(&sheet_id, shift);
+                document
+                    .move_cells(&moved, ObjectChanges::default())
+                    .unwrap();
+            }
+            1 if document.objects().object(&at).is_some() => {
+                document
+                    .change(changes(vec![ObjectChange::Remove(at)]))
+                    .unwrap();
+            }
+            _ => {
+                let (row, column) = (random.below(30), random.below(6));
+                let height = [0, 0, 1, 25][usize::try_from(random.below(4)).unwrap()];
+                let place = area((row, column), (row + height, column + 1));
+                let overlaps = others.iter().any(|other| place.intersects(*other));
+
+                let put = changes(vec![put_on(&sheet, merge(&name, place))]);
+                assert_eq!(document.change(put).is_err(), overlaps, "round {round}");
+                refused_count += u32::from(overlaps);
+            }
+        }
+    }
+
+    assert!((500..3_000).contains(&refused_count), "{refused_count}");
 }
 
 #[test]

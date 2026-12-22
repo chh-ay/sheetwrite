@@ -111,7 +111,7 @@ fn check_relationships(objects: &Objects, previous: &ObjectChanges) -> Result<()
         });
 
     // The ones that were there first: a cycle is then closed by a changed one.
-    let (new, old): (Vec<_>, Vec<_>) = all.partition(|(_, key)| previous.0.contains_key(key));
+    let (new, old): (Vec<_>, Vec<_>) = all.partition(|(_, key)| previous.get(key).is_some());
 
     for (relationship, key) in old.into_iter().chain(new) {
         let Relationship {

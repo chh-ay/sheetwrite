@@ -4,7 +4,7 @@ use crate::moved_cells::{AfterMove, MoveRefusal, MovedCells};
 use crate::object::change::{ObjectChanges, ObjectKey};
 use crate::object::refusal::ObjectRefusal;
 use crate::object::DocumentObject;
-use crate::objects::Objects;
+use crate::objects::{Objects, SharedObject};
 use crate::rules;
 
 /// What a workbook contains besides the content of its cells.
@@ -35,12 +35,8 @@ impl Document {
     /// is different. Changes that belong together should come in one set: each
     /// call compares them with every merge and note of their sheet.
     pub fn change(&mut self, changes: ObjectChanges) -> Result<ObjectChanges, ObjectRefusal> {
-        let mut previous = ObjectChanges::default();
-        self.change_after_move(changes, &mut previous)?;
-
-        previous
-            .0
-            .retain(|key, object| self.objects.object(key) != object.as_ref());
+        let mut previous = self.change_after_move(changes, ObjectChanges::default())?;
+        previous.retain(|key, object| self.objects.shared(key) != object);
         Ok(previous)
     }
 
@@ -53,8 +49,8 @@ impl Document {
         moved: &MovedCells<'_>,
         changes: ObjectChanges,
     ) -> Result<MovedObjects, ObjectRefusal> {
-        let mut previous = self.objects.apply(self.changes_of_move(moved)?);
-        self.change_after_move(changes, &mut previous)?;
+        let moved_objects = self.objects.apply(self.changes_of_move(moved)?);
+        let previous = self.change_after_move(changes, moved_objects)?;
 
         let back = match self.changes_of_move(&moved.reversed()) {
             Ok(back) => back,
@@ -68,18 +64,17 @@ impl Document {
         // Moving back can also change an object that the move left as it was.
         let mut not_restored_by_moving_back = ObjectChanges::default();
         let mut after_moving_back = ObjectChanges::default();
-        for key in previous.0.keys().chain(back.0.keys()) {
-            let object_in = |changes: &ObjectChanges| match changes.0.get(key) {
-                Some(changed) => changed.clone(),
-                None => self.objects.object(key).cloned(),
-            };
+        previous.side_by_side(&back, |key, changes| {
+            let [original, returned] = changes.map(|change| match change {
+                Some(object) => object.as_ref(),
+                None => self.objects.shared(key),
+            });
 
-            let (original, returned) = (object_in(&previous), object_in(&back));
             if returned != original {
-                not_restored_by_moving_back.0.insert(key.clone(), original);
-                after_moving_back.0.insert(key.clone(), returned);
+                not_restored_by_moving_back.push(key.clone(), original.cloned());
+                after_moving_back.push(key.clone(), returned.cloned());
             }
-        }
+        });
 
         Ok(MovedObjects {
             previous,
@@ -101,52 +96,53 @@ impl Document {
         self.objects.apply(moved.previous);
     }
 
-    /// Adds the changed objects to `previous`, as they were before the move. If
-    /// the changes are refused, all of `previous` is taken back.
+    /// Returns `moved` with the changed objects, all as they were before the
+    /// move. If the changes are refused, the move is taken back as well.
     fn change_after_move(
         &mut self,
         changes: ObjectChanges,
-        previous: &mut ObjectChanges,
-    ) -> Result<(), ObjectRefusal> {
+        moved: ObjectChanges,
+    ) -> Result<ObjectChanges, ObjectRefusal> {
         let missing = changes
             .iter()
             .find(|(key, object)| object.is_none() && self.objects.object(key).is_none())
             .map(|(key, _)| ObjectRefusal::NotFound(key.clone()));
+        if let Some(refusal) = missing {
+            self.objects.apply(moved);
+            return Err(refusal);
+        }
 
-        let refusal = missing.or_else(|| {
-            let replaced = self.objects.apply(changes);
-            let broken_rule = rules::check(&self.objects, &replaced).err();
-            for (key, object) in replaced.0 {
-                previous.0.entry(key).or_insert(object);
-            }
+        let replaced = self.objects.apply(changes);
+        let outcome = rules::check(&self.objects, &replaced);
+        let previous = moved.joined_with(replaced);
+        if let Err(refusal) = outcome {
+            self.objects.apply(previous);
+            return Err(refusal);
+        }
 
-            broken_rule
-        });
-
-        refusal.map_or(Ok(()), |reason| {
-            self.objects.apply(std::mem::take(previous));
-            Err(reason)
-        })
+        Ok(previous)
     }
 
     fn changes_of_move(&self, moved: &MovedCells<'_>) -> Result<ObjectChanges, ObjectRefusal> {
         let mut changes = ObjectChanges::default();
         let mut arrivals = Vec::new();
 
-        for (key, object) in self.objects.all() {
-            match object.after_move(&key.scope, moved) {
+        for (scope, object) in self.objects.all() {
+            match object.after_move(scope, moved) {
                 AfterMove::Same => {}
                 AfterMove::Changed {
                     on_own_sheet,
                     on_target_sheet,
                 } => {
-                    changes.0.insert(key.clone(), on_own_sheet);
+                    let key = ObjectKey::of(object, scope);
+                    changes.push(key, on_own_sheet.map(SharedObject::from));
                     arrivals.extend(on_target_sheet);
                 }
                 AfterMove::Refused(refusal) => {
+                    let key = ObjectKey::of(object, scope);
                     return Err(match refusal {
-                        MoveRefusal::Torn => ObjectRefusal::TearsMerge(key.clone()),
-                        MoveRefusal::TooManyAreas => ObjectRefusal::TooManyAreas(key.clone()),
+                        MoveRefusal::Torn => ObjectRefusal::TearsMerge(key),
+                        MoveRefusal::TooManyAreas => ObjectRefusal::TooManyAreas(key),
                     });
                 }
             }
@@ -174,9 +170,9 @@ impl Document {
         let own_id = key.id.clone();
 
         for number in 2.. {
-            let there = match changes.0.get(&key) {
+            let there = match changes.get(&key) {
                 Some(changed) => changed.as_ref(),
-                None => self.objects.object(&key),
+                None => self.objects.shared(&key),
             };
 
             let Some(other) = there else { break };
@@ -189,7 +185,7 @@ impl Document {
             object.set_id(key.id.clone());
         }
 
-        changes.0.insert(key, Some(object));
+        changes.put(key, object.into());
     }
 }
 
