@@ -80,6 +80,7 @@ fn legacy_statistics_names() {
         ("=HYPGEOMDIST(5,4,8,20)", "0"),
         ("=HYPGEOMDIST(1,21,8,20)", "#NUM!"),
         ("=HYPGEOMDIST(1,4,0,20)", "0"),
+        ("=HYPGEOMDIST(1,-0.002,8,20)", "#NUM!"),
         ("=HYPGEOMDIST(0,15,8,20)", "0"),
         ("=LOGNORMDIST(0,3.5,1.2)", "#NUM!"),
         ("=LOGNORMDIST(4,3.5,0)", "#NUM!"),

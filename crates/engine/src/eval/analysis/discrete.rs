@@ -100,19 +100,19 @@ fn binomial_inverse_arguments(values: &FuncAccumulator) -> FormulaResult<f64> {
 
 /// `HYPGEOM.DIST(sample_s, number_sample, population_s, number_pop,
 /// cumulative)`, and `HYPGEOMDIST` without `cumulative`. All counts are
-/// truncated. Excel gives 0 or 1 for more successes than the sample can hold,
-/// and refuses counts from 2^31 - 1 on.
+/// rounded down, so -0.002 is out of range. Excel gives 0 or 1 for more
+/// successes than the sample can hold, and refuses counts from 2^31 - 1 on.
 pub(super) fn hypergeometric(values: &FuncAccumulator, has_cumulative: bool) -> FormulaResult<f64> {
     const COUNT_LIMIT: f64 = 2_147_483_647.0;
     let arity = if has_cumulative { 5 } else { 4 };
 
     require_arity(values, arity, arity)?;
 
-    let count = number_arg(values, 0, None)?.trunc();
+    let count = number_arg(values, 0, None)?.floor();
     let distribution = Hypergeometric {
-        sample: number_arg(values, 1, None)?.trunc(),
-        successes: number_arg(values, 2, None)?.trunc(),
-        population: number_arg(values, 3, None)?.trunc(),
+        sample: number_arg(values, 1, None)?.floor(),
+        successes: number_arg(values, 2, None)?.floor(),
+        population: number_arg(values, 3, None)?.floor(),
     };
     let is_cumulative = has_cumulative && bool_arg(values, 4, None)?;
     let Hypergeometric {
