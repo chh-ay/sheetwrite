@@ -1411,6 +1411,7 @@ impl CellStore {
                 model.list_items(definition);
             }
             let mut built = PivotCache::build(definition, &source)?;
+
             built.name_measures(|id| {
                 self.measure_by_id(id)
                     .map(|measure| measure.to.column.clone())

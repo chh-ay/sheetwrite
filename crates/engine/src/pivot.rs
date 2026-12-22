@@ -84,6 +84,11 @@ const MOVE_COST: usize = 2;
 /// row, and on 100,000 rows a build of the tenth a slicer click keeps cost
 /// less than that pass and the build after it.
 const FEW_GROUPED_ROWS_DIVISOR: usize = 4;
+/// New filters are first tried on this many blocks of neighbouring rows,
+/// spread over the source. Spread, so sorted sources give a fair sample;
+/// neighbours, so items that repeat every few rows do too.
+const SAMPLE_BLOCKS: usize = 32;
+const SAMPLE_BLOCK_ROWS: usize = 32;
 /// Between the aggregation and the field in a value field's caption.
 const CAPTION_JOIN: &str = " of ";
 /// Group 0 of each axis is the grand total.

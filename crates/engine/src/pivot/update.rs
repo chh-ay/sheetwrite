@@ -121,6 +121,7 @@ impl<'a> StaleRows<'a> {
             })
             .map(u32_from_usize)
             .collect();
+
         StaleRows(Cow::Owned(rows))
     }
 }
@@ -148,21 +149,26 @@ impl PivotCache {
             headers_changed,
             rows,
         } = change;
+
         if definition.rebuilds_on_edit(headers_changed) {
             return Err(MustRebuild);
         }
+
         let is_past_source = |field| field >= source.width();
         if filters_changed && definition.max_field().is_some_and(is_past_source) {
             return Err(MustRebuild);
         }
+
         let filters = filters_changed.then(|| definition.with_grouped_fields(self.source_width));
         let groups = Rc::clone(&self.groups);
         // Through the grouped source only: one more instantiation of the row
         // updates for the plain source changed how the build loop inlined,
         // and cost a build about 5%.
         let grouped = GroupedSource::new(source, &groups);
+
         let edited = StaleRows::new(rows);
         let changes = self.take_in(filters.as_ref(), headers_changed, &edited, &grouped)?;
+
         Ok(UpdatedCache {
             cache: self,
             changes,
@@ -185,13 +191,16 @@ impl PivotCache {
         if headers_changed {
             changes.need_layout_if(self.read_headers(source));
         }
+
         let ranked = self.rank_again(filters, edited, source)?;
         let mut stale = ranked.as_ref().unwrap_or(edited);
+
         let refiltered;
         if let Some(next) = filters {
             refiltered = self.refilter(next, stale, source)?;
             stale = &refiltered;
         }
+
         self.replace_rows(stale, source, &mut changes);
         Ok(changes)
     }
@@ -210,27 +219,33 @@ impl PivotCache {
         };
         let Ranking { twin, hidden } = ranking;
         let changes = twin.take_in(filters, false, edited, source)?;
+
         // Too many groups is the pivot's error, which only a build reports.
         if twin.group_count() > MAX_PIVOT_GROUPS {
             return Err(MustRebuild);
         }
+
         let now_hidden = twin.hidden_groups(&self.definition.value_filters);
         // With new groups an id may name another item than before, and new
         // row filters bring unedited rows into items already hidden.
         let same_rows =
             filters.is_none() && matches!(changes, Changes::Cells { .. }) && now_hidden == *hidden;
         *hidden = now_hidden;
+
         let value_filtered = &mut self.value_filtered;
         let mut flips = |row: usize| {
             let is_left_out = twin.left_out(row, hidden);
             std::mem::replace(&mut value_filtered[row], is_left_out) != is_left_out
         };
+
         if same_rows {
             for &row in edited.0.iter() {
                 flips(usize_from_u32(row));
             }
+
             return Ok(None);
         }
+
         Ok(Some(edited.and(twin.row_leaf.len(), flips)))
     }
 
@@ -247,29 +262,53 @@ impl PivotCache {
         if grouped_rows * FEW_GROUPED_ROWS_DIVISOR < self.row_leaf.len() {
             return Err(MustRebuild);
         }
+
+        // A report filter's row shows the name of its field, which only a new
+        // layout writes.
+        let pages = report_filters(next);
+        let field_of = |definition: &PivotDefinition, page: usize| definition.filters[page].field;
+        let is_renamed = |&page: &usize| field_of(next, page) != field_of(&self.definition, page);
+        if pages != self.pages || pages.iter().any(is_renamed) {
+            return Err(MustRebuild);
+        }
+
         self.definition.filters.clone_from(&next.filters);
         self.definition.date_filters.clone_from(&next.date_filters);
         self.definition
             .label_filters
             .clone_from(&next.label_filters);
         self.has_row_filters = self.definition.has_row_filters();
-        if report_filters(&self.definition) != self.pages {
+
+        if self.is_build_cheaper(source) {
             return Err(MustRebuild);
         }
+
         let has_pages = !self.pages.is_empty();
-        let mut kept = 0;
-        let moved = stale.and(self.row_leaf.len(), |row| {
+        Ok(stale.and(self.row_leaf.len(), |row| {
             if has_pages {
                 self.track_pages(row, source);
             }
-            let passes = self.passes_filters(row, source);
-            kept += usize::from(passes);
-            passes != self.holds(row)
-        });
-        if moved.0.len() * MOVE_COST > kept {
-            return Err(MustRebuild);
+            self.passes_filters(row, source) != self.holds(row)
+        }))
+    }
+
+    /// Whether a build costs less than moving the rows that the new filters
+    /// decide differently about. Judged from a sample, because a pass over
+    /// every row would be lost work before a build.
+    fn is_build_cheaper(&mut self, source: &impl PivotSource) -> bool {
+        let count = self.row_leaf.len();
+        let spacing = count.div_ceil(SAMPLE_BLOCKS).max(SAMPLE_BLOCK_ROWS);
+        let (mut kept, mut moved) = (0, 0);
+
+        for start in (0..count).step_by(spacing) {
+            for row in start..count.min(start + SAMPLE_BLOCK_ROWS) {
+                let passes = self.passes_filters(row, source);
+                kept += usize::from(passes);
+                moved += usize::from(passes != self.holds(row));
+            }
         }
-        Ok(moved)
+
+        moved * MOVE_COST > kept
     }
 
     /// Whether `row` passed the filters when it was last read. A key error

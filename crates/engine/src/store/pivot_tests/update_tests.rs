@@ -10,6 +10,9 @@ const VALUE_TOP_SUM: u32 = 10;
 /// A source row's region, quarter and sales.
 type Sale = (Option<f64>, f64, f64);
 
+/// A field and the values its filter keeps.
+type Filter<'a> = (usize, &'a [f64]);
+
 /// A store with `rows` on its source sheet, and an empty output sheet.
 fn sales_by_region(rows: &[Sale]) -> (CellStore, u32, u32) {
     let mut store = CellStore::new();
@@ -107,6 +110,28 @@ fn report_filter_caption_follows_the_filter() {
 }
 
 #[test]
+fn report_filter_names_follow_the_filtered_fields() {
+    let (mut store, source, output) =
+        sales_by_region(&[(Some(1.0), 1.0, 3.0), (Some(2.0), 1.0, 3.0)]);
+    let mut names_with = |filters: &[Filter<'_>]| {
+        let pivot = PivotPayload {
+            columns: &[],
+            filters,
+            ..fixture_pivot(source, 2, &[SUM])
+        };
+        show(&mut store, output, &pivot);
+        column(&store, output, 0, 0..filters.len())
+    };
+
+    let quarter: Filter<'_> = (QUARTER, &[1.0]);
+    let sales: Filter<'_> = (SALES, &[3.0]);
+    assert_eq!(names_with(&[quarter]), ["Quarter"]);
+    assert_eq!(names_with(&[sales]), ["Sales"]);
+    assert_eq!(names_with(&[quarter, sales]), ["Quarter", "Sales"]);
+    assert_eq!(names_with(&[sales, quarter]), ["Sales", "Quarter"]);
+}
+
+#[test]
 fn value_filtered_pivot_does_not_grow_with_edits() {
     let (mut store, source, output) = fixture(60);
     let pivot = PivotPayload {
@@ -151,28 +176,32 @@ fn top_items_keep_every_tie_and_top_sum_splits_one() {
     );
 }
 
-/// The filter takes out region 1's first row while its only other row
-/// becomes region 3.
+/// The filter takes out region 2's first row while its other row moves to
+/// another region and another column.
 #[test]
 fn row_edited_as_the_filter_changes_moves_once() {
-    let mut rows = vec![(Some(1.0), 1.0, 10.0), (Some(1.0), 2.0, 20.0)];
-    rows.extend([(Some(2.0), 2.0, 1.0); 8]);
-    let (mut store, source, output) = sales_by_region(&rows);
+    let (mut store, source, output) = sales_by_region(&[
+        (Some(2.0), 2.0, 8.0),
+        (Some(1.0), 1.0, 20.0),
+        (Some(2.0), 3.0, 11.0),
+    ]);
     let pivot = |keep: &'static [f64]| {
         PivotPayload {
-            columns: &[],
+            columns: &[SALES],
             filters: &[(QUARTER, keep)],
-            ..fixture_pivot(source, 10, &[SUM])
+            ..fixture_pivot(source, 3, &[SUM])
         }
         .numbers()
     };
-    assert!(store.set_pivots(output, &pivot(&[1.0, 2.0]), vec!["pivot".into()]));
+    assert!(store.set_pivots(output, &pivot(&[1.0, 2.0, 3.0]), vec!["pivot".into()]));
     store.commit_sources();
 
-    store.set_number(source, 2, REGION, 3.0, 0);
-    assert!(store.set_pivots(output, &pivot(&[2.0]), vec!["pivot".into()]));
+    store.set_number(source, 3, REGION, 3.0, 0);
+    store.set_number(source, 3, SALES, 9.0, 0);
+    assert!(store.set_pivots(output, &pivot(&[1.0, 3.0]), vec!["pivot".into()]));
     store.commit_sources();
 
-    assert_eq!(column(&store, output, 0, 3..6), ["2", "3", "Grand Total"]);
-    assert_eq!(column(&store, output, 1, 3..6), ["8", "20", "28"]);
+    assert_eq!(column(&store, output, 0, 4..7), ["1", "3", "Grand Total"]);
+    assert_eq!(column(&store, output, 1, 4..7), ["", "9", "9"]);
+    assert_eq!(column(&store, output, 2, 4..7), ["20", "", "20"]);
 }
