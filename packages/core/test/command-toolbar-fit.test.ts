@@ -37,6 +37,35 @@ function row_width(more: HTMLElement): number {
   return layout.width - (more.hidden ? 0 : ITEM_PX + GAP_PX);
 }
 
+/**
+ * Makes every element measure `name` with `read`. Returns the undo, which
+ * puts back what the environment itself had: later test files share it.
+ */
+function stub_width(
+  name: "clientWidth" | "offsetWidth" | "scrollWidth",
+  read: (element: HTMLElement) => number,
+): () => void {
+  const original = Object.getOwnPropertyDescriptor(HTMLElement.prototype, name);
+  Object.defineProperty(HTMLElement.prototype, name, {
+    configurable: true,
+    get(this: HTMLElement) {
+      return read(this);
+    },
+  });
+
+  return () => {
+    if (original === undefined) Reflect.deleteProperty(HTMLElement.prototype, name);
+    else Object.defineProperty(HTMLElement.prototype, name, original);
+  };
+}
+
+/** The width the toolbar or its row has inside, in its own pixels. */
+function inner_width(element: HTMLElement): number {
+  const parts = toolbar_parts(element);
+  if (parts?.toolbar === element) return layout.width;
+  return parts?.row === element ? row_width(parts.more) : 0;
+}
+
 let restore: () => void;
 const cleanups: (() => void)[] = [];
 
@@ -61,31 +90,21 @@ beforeEach(() => {
     const before = parts.items.slice(0, index).filter((item) => !item.hidden).length;
     return new DOMRect(before * (ITEM_PX + GAP_PX) * scale, 0, ITEM_PX * scale, ITEM_PX * scale);
   };
-  for (const property of ["clientWidth", "offsetWidth"]) {
-    Object.defineProperty(HTMLElement.prototype, property, {
-      configurable: true,
-      get(this: HTMLElement) {
-        const parts = toolbar_parts(this);
-        if (parts?.toolbar === this) return layout.width;
-        return parts?.row === this ? row_width(parts.more) : 0;
-      },
-    });
-  }
-  Object.defineProperty(HTMLElement.prototype, "scrollWidth", {
-    configurable: true,
-    get(this: HTMLElement) {
-      const parts = toolbar_parts(this);
-      if (parts?.row !== this) return 0;
+  const restore_widths = [
+    stub_width("clientWidth", inner_width),
+    stub_width("offsetWidth", inner_width),
+    stub_width("scrollWidth", (element) => {
+      const parts = toolbar_parts(element);
+      if (parts?.row !== element) return 0;
+
       const shown = parts.items.filter((item) => !item.hidden).length;
       return Math.max(row_width(parts.more), shown * (ITEM_PX + GAP_PX) - GAP_PX);
-    },
-  });
+    }),
+  ];
 
   restore = () => {
     HTMLElement.prototype.getBoundingClientRect = measured;
-    Reflect.deleteProperty(HTMLElement.prototype, "clientWidth");
-    Reflect.deleteProperty(HTMLElement.prototype, "offsetWidth");
-    Reflect.deleteProperty(HTMLElement.prototype, "scrollWidth");
+    for (const restore_width of restore_widths) restore_width();
     restore_stubs();
   };
 });
