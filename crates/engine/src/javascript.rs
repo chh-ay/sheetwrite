@@ -18,7 +18,7 @@ const MATH_RANDOM_BITS: u32 = 53;
 
 fn chosen_clock() -> ChosenClock {
     ChosenClock::choose(&JAVASCRIPT_CLOCK)
-        .unwrap_or_else(|error| wasm_bindgen::throw_str(&error.to_string()))
+        .unwrap_or_else(|_| wasm_bindgen::throw_str("the engine already reads another clock"))
 }
 
 struct JavaScriptBytes(js_sys::Uint8Array);

@@ -15,8 +15,7 @@ impl Clock {
     }
 }
 
-/// WebAssembly in a browser has no system clock: reading this one there
-/// panics, so its host chooses another.
+/// Panics when read in a browser, where WebAssembly has no system clock.
 pub static SYSTEM_CLOCK: Clock = Clock::new(system_milliseconds);
 
 fn system_milliseconds() -> f64 {
@@ -55,6 +54,7 @@ impl ChosenClock {
 }
 
 pub(crate) fn unix_milliseconds() -> f64 {
-    let clock = CHOSEN.get_or_init(|| &SYSTEM_CLOCK);
-    (clock.unix_milliseconds)()
+    // Only a store's work reads the time, and every store holds a chosen clock.
+    let clock = CHOSEN.get();
+    clock.map_or(0.0, |chosen| (chosen.unix_milliseconds)())
 }
