@@ -32,8 +32,8 @@ export interface SavedCell {
 }
 
 /** A sheet as the readers need it: its label in addresses, and the build's handle. */
-export interface ReadableSheet {
-  index: number;
+export interface ReadableSheet<Label extends number | string = number> {
+  index: Label;
   handle: number;
 }
 
@@ -96,7 +96,7 @@ export function cellFact(
  */
 export function readWindow(
   store: CellStore,
-  sheet: ReadableSheet,
+  sheet: ReadableSheet<number | string>,
   { row: top, col: left, rows, cols }: Rect,
   values: Facts,
   formats: Facts,
