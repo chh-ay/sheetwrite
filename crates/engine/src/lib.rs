@@ -109,6 +109,7 @@ pub use eval::custom::CustomFunction;
 pub use eval::custom::CustomImplementation;
 pub use families::{set_resident_families, take_pending_families};
 pub use formula_rewrite::formula_after_edit;
+pub use formula_rewrite::line_edits;
 pub use formula_rewrite::range_after_cell_move;
 pub use formula_rewrite::remove_formula_sheet;
 pub use formula_rewrite::rename_formula_sheet;

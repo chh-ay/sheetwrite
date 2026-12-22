@@ -234,21 +234,3 @@ function around(left: Range, right: Range): Range {
     },
   };
 }
-
-/** Areas of cells, each once: someone may write the same cells for hours. */
-export class CellAreas {
-  private readonly areas = new Map<string, Range>();
-
-  constructor(areas: Iterable<Range> = []) {
-    for (const area of areas) this.add(area);
-  }
-
-  add(area: Range): void {
-    const { sheet, start, end } = area;
-    this.areas.set(`${start.row},${start.col},${end.row},${end.col},${sheet}`, area);
-  }
-
-  list(): Range[] {
-    return [...this.areas.values()];
-  }
-}

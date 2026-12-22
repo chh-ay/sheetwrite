@@ -30,6 +30,11 @@ impl StyleRuns {
             }
         }
 
+        Self::from_runs(area, runs)
+    }
+
+    /// `None` unless the runs have one style for each cell.
+    pub(crate) fn from_runs(area: Area, runs: Vec<StyleRun>) -> Option<Self> {
         let cell_count: u64 = runs.iter().map(|run| run.cell_count).sum();
         (cell_count == cells_in(area)).then_some(Self { area, runs })
     }
