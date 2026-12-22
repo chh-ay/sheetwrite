@@ -2,23 +2,24 @@
 //! of a rectangle: each cell keeps its value, style and source, and a
 //! formula is adjusted for the move of its own row (`sort_formula`). Excel's
 //! Cut and Insert Cut Cells moves whole rows or columns: every reference in
-//! the workbook follows the cells it names (`moved_index`, `moved_span`).
+//! the workbook follows the cells it names (`LineShift::Move`).
 //! Formulas are read as source text and written back through the same
 //! source-replacement path that packed block writes use, so this module does
 //! not depend on how the store keeps formulas.
 
 use rustc_hash::FxHashMap;
 
-use wasm_bindgen::prelude::*;
-
-use crate::calc::{move_refs, moved_index};
+use crate::calc::{lines_of, rewrite_axis, AxisEdit, StructuralEdit as _};
 use crate::cells::StyledCell;
+use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::formula_rewrite::sort_formula;
 use crate::graph::DirtyRect;
 use crate::row_order::order_targets;
 use crate::sheet_handle::SheetHandle;
+use crate::store::lost_formulas::MoveLosses;
 use crate::store::{CellStore, RangeWriteAt, BLOCK_INVALID, BLOCK_OK, BLOCK_RESOURCE_LIMIT};
 use crate::types::{cell_key, CellKey, FormulaEntry, KIND_EMPTY, KIND_FORMULA};
+use sheetwrite_base::{LineMove, LineShift};
 
 /// The cells of one moved column, read before any cell is written: their
 /// storage, and the sources of their formulas keyed by target cell.
@@ -41,18 +42,10 @@ struct PermutedBlock {
     columns: usize,
 }
 
-#[wasm_bindgen]
 impl CellStore {
-    /// Move the rows of a rectangle: target row offset `i` gets the cells of
-    /// source row offset `order[i]`, for the `columns` columns from `start_col`.
-    /// `order` must be a permutation of `0..order.len()`. Status: `0`
-    /// success, `1` invalid shape, bounds or order, `3` resource limit (dirty
-    /// capacity, or a cell write that failed), `4` a spill range that the
-    /// rectangle moves only in part.
-    #[wasm_bindgen(js_name = permuteRows)]
     #[expect(
         clippy::too_many_arguments,
-        reason = "a WebAssembly export: JavaScript passes the block and its order as plain arguments, without building an object per call"
+        reason = "takes its JavaScript export's flat arguments"
     )]
     pub fn permute_rows(
         &mut self,
@@ -94,33 +87,19 @@ impl CellStore {
         }
     }
 
-    /// Move `count` whole rows from row `from`, so that the first of them is
-    /// row `to` after the move, as Excel's Cut and Insert Cut Cells moves
-    /// rows. Each cell keeps its value, style and formula, and every
-    /// reference in the workbook follows the cells it names. Status: `0`
-    /// success, `1` invalid rows, `3` resource limit (dirty capacity, or a
-    /// cell write that failed).
-    #[wasm_bindgen(js_name = moveRows)]
     pub fn move_rows(&mut self, sheet: u32, from: usize, count: usize, to: usize) -> u32 {
         let handle = SheetHandle::from_raw(sheet);
         self.move_block(handle, false, (from, count, to))
     }
 
-    /// Column counterpart of [`CellStore::move_rows`].
-    #[wasm_bindgen(js_name = moveCols)]
     pub fn move_cols(&mut self, sheet: u32, from: usize, count: usize, to: usize) -> u32 {
         let handle = SheetHandle::from_raw(sheet);
         self.move_block(handle, true, (from, count, to))
     }
 
-    /// Cells, as `[sheet, row, column]` triples at their address before the
-    /// move, whose formula a move back cannot restore: a range that loses a
-    /// moved row or column at its edge does not get it back. Undo restores
-    /// these cells from a capture. Pass `columns` for a column move.
-    #[wasm_bindgen(js_name = moveLosses)]
     #[expect(
         clippy::too_many_arguments,
-        reason = "a WebAssembly export: JavaScript passes the move as numbers, without building an object per call"
+        reason = "takes its JavaScript export's flat arguments"
     )]
     pub fn move_losses(
         &self,
@@ -129,25 +108,26 @@ impl CellStore {
         from: u32,
         count: u32,
         to: u32,
-    ) -> Vec<u32> {
-        let edited = SheetHandle::from_raw(sheet);
-        self.formula_losses(&|_, _, _| false, &|ast, formula_sheet| {
-            move_refs(ast, edited, formula_sheet, columns, (from, count, to)) && {
-                move_refs(ast, edited, formula_sheet, columns, (to, count, from));
-                true
-            }
+    ) -> MoveLosses {
+        let Some(moved) = lines_of(columns, from, count).and_then(|lines| LineMove::new(lines, to))
+        else {
+            return MoveLosses::default();
+        };
+        let shift = LineShift::Move(moved);
+        self.losses_there_and_back(&|_, _, _| false, &|ast, formula_sheet| {
+            let edit = AxisEdit {
+                shift,
+                formula_sheet,
+                edited_sheet: SheetHandle::from_raw(sheet),
+            };
+            rewrite_axis(ast, edit);
+            rewrite_axis(ast, edit.reversed());
         })
     }
 
-    /// Offsets, row-major in the rectangle before the move, of the formula
-    /// cells whose adjusted text the inverse order cannot restore: a
-    /// reference that leaves the sheet becomes `#REF!`. Undo restores these
-    /// cells from a capture, so their order does not matter. An invalid
-    /// shape or order gives no offsets.
-    #[wasm_bindgen(js_name = permuteRowsLosses)]
     #[expect(
         clippy::too_many_arguments,
-        reason = "a WebAssembly export: JavaScript passes the block and its order as plain arguments, without building an object per call"
+        reason = "takes its JavaScript export's flat arguments"
     )]
     pub fn permute_rows_losses(
         &self,
@@ -197,19 +177,10 @@ impl CellStore {
         sort_formula(&moved, -row_delta) != text
     }
 
-    /// Where each row of `order` goes: entry `i` is the new row offset of
-    /// source row offset `i`, which is also the order that moves every row
-    /// back. Empty when `order` is not a permutation of `0..order.len()`.
-    #[wasm_bindgen(js_name = rowOrderTargets)]
     pub fn row_order_targets(&self, order: &[u32]) -> Vec<u32> {
         order_targets(order).unwrap_or_default()
     }
 
-    /// Excel's current region around a cell, as `[top, left, bottom, right]`:
-    /// the smallest rectangle that holds the cell and is bounded by empty rows
-    /// and columns (cells that touch it at a corner count). The quick sort
-    /// sorts this region. Empty for a cell outside the sheet.
-    #[wasm_bindgen(js_name = currentRegion)]
     pub fn current_region(&self, sheet: u32, row: usize, column: usize) -> Vec<u32> {
         let handle = SheetHandle::from_raw(sheet);
         let Some(data) = self.sheets.get(handle.index()) else {
@@ -465,20 +436,23 @@ impl CellStore {
         };
         let (rows, column_count) = (data.cells.row_count(), data.cells.n_cols());
         let length = if columns { column_count } else { rows };
-        let fits = count > 0
-            && u32::try_from(length).is_ok()
+        let fits = u32::try_from(length).is_ok()
             && from.checked_add(count).is_some_and(|end| end <= length)
             && to.checked_add(count).is_some_and(|end| end <= length);
         if !fits {
             return BLOCK_INVALID;
         }
+        let Some(moved) = lines_of(columns, u32_from_usize(from), u32_from_usize(count))
+            .and_then(|lines| LineMove::new(lines, u32_from_usize(to)))
+        else {
+            return BLOCK_INVALID;
+        };
         if from == to {
             return BLOCK_OK;
         }
 
         let start = from.min(to);
         let span = from.max(to) + count - start;
-        let block = (from as u32, count as u32, to as u32);
         let (rect_start, rect_size) = if columns {
             ((0, start), (rows, span))
         } else {
@@ -496,8 +470,8 @@ impl CellStore {
             return BLOCK_RESOURCE_LIMIT;
         }
 
-        self.move_references(sheet, columns, block);
-        let order = moved_order(start, span, block);
+        self.move_references(sheet, moved);
+        let order = moved_order(start, span, LineShift::Move(moved));
         let written = rect_size.0 == 0
             || rect_size.1 == 0
             || if columns {
@@ -521,13 +495,14 @@ impl CellStore {
     }
 }
 
-/// The order that moves `block` (`from`, `count`, `to`) within the `span`
-/// indices from `start`: entry `i` is the source offset of target offset `i`.
-fn moved_order(start: usize, span: usize, (from, count, to): (u32, u32, u32)) -> Vec<u32> {
+/// The order that makes `shift`, a move within the `span` lines from `start`:
+/// entry `i` is the source offset of target offset `i`.
+fn moved_order(start: usize, span: usize, shift: LineShift) -> Vec<u32> {
     let mut order = vec![0; span];
-    for source in 0..span {
-        let target = moved_index((start + source) as u32, from, count, to) as usize - start;
-        order[target] = source as u32;
+    for (source, line) in (0..span).map(u32_from_usize).zip(u32_from_usize(start)..) {
+        if let Some(target) = shift.carry_line(line) {
+            order[usize_from_u32(target) - start] = source;
+        }
     }
     order
 }

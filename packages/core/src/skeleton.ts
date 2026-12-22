@@ -4,8 +4,9 @@
 // the canvas; its only motion is an opt-in CSS shimmer. It is drawn from the
 // numbers the grid paints with, so the first frame lands on its lines.
 
+import { DEFAULT_COL_WIDTH } from "./blank-lines.js";
 import { h } from "./dom.js";
-import { adaptiveRowHeaderWidth, DEFAULT_COL_WIDTH, DEFAULT_THEME } from "./grid.js";
+import { adaptiveRowHeaderWidth, DEFAULT_THEME } from "./grid.js";
 import { ribbonIsCompact } from "./ribbon/ribbon-metrics.js";
 import { resolveActiveSheet } from "./store/ranges.js";
 import type { GridOptions } from "./types/grid.js";

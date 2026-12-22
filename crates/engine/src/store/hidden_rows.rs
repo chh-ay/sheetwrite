@@ -1,28 +1,11 @@
 //! The export that sets the rows a sheet's view hides, and the recalculation
 //! of the formulas that read them.
 
-use wasm_bindgen::prelude::*;
-
 use super::CellStore;
 use crate::sheet_handle::SheetHandle;
 use crate::types::{CellKey, FormulaEntry};
 
-#[wasm_bindgen]
 impl CellStore {
-    /// Replaces the hidden rows of `sheet`. `manual` holds the rows that the
-    /// user or a collapsed row group hides, packed `[first, last]` inclusive
-    /// row pairs in ascending order without overlap. `kept` holds the rows
-    /// that the filters keep, ascending, or is `None` when no filter is on;
-    /// every other row is hidden by a filter. Passing the kept rows, which the
-    /// view already has, spares the caller listing the hidden ones. Returns
-    /// `false`, and changes nothing, for a missing sheet, invalid pairs, or
-    /// kept rows out of order or past the sheet.
-    ///
-    /// A change marks dirty every SUBTOTAL or AGGREGATE formula that can read
-    /// the sheet; no other formula recalculates. Inside a mutation or a page
-    /// load, `commitSources` recalculates them with the other edits of the
-    /// batch; otherwise this call does.
-    #[wasm_bindgen(js_name = setRowVisibility)]
     pub fn set_row_visibility(
         &mut self,
         sheet: u32,
@@ -55,12 +38,6 @@ impl CellStore {
         true
     }
 
-    /// Whether a formula may read the rows that views hide: a cell formula
-    /// that calls SUBTOTAL or AGGREGATE, or a conditional-format formula rule.
-    /// While none does, the host may hold back `setRowVisibility` and send
-    /// the rows once one does; a formula previewed with `previewFormula`
-    /// needs them sent first.
-    #[wasm_bindgen(js_name = readsRowVisibility)]
     pub fn reads_row_visibility(&self) -> bool {
         self.formula_slots.has_subtotals() || self.conditional_rules.has_formula_rules()
     }
