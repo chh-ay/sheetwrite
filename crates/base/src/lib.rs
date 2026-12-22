@@ -11,5 +11,11 @@ pub mod cell_kind;
 /// Number conversions, integer division and decimal numbers as Excel reads them.
 pub mod number_conversion;
 
-pub use area::{Area, CellPos, Col, Row};
+#[cfg(test)]
+mod area_tests;
+
+pub use area::Area;
+pub use area::CellPos;
+pub use area::Col;
+pub use area::Row;
 pub use cell_error::CellError;

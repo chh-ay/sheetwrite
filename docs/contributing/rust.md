@@ -205,11 +205,7 @@ What the lint set asks for, and how to satisfy it here.
   count, and `excel_integer` applies Excel's rule for whole-number arguments:
   drop the fraction toward zero, and `#NUM!` outside `i64`. Lossless widening
   between integer types uses `From`; a fallible narrowing that the caller can
-  handle uses `TryFrom`. The history kernel and the query steps keep their
-  own `convert.rs` with only the functions they call, copied unchanged: they
-  have no `FormulaError`, they build as separate modules, and an unused
-  function is a compiler warning, so sharing one file would mean dead code
-  in two of the three crates.
+  handle uses `TryFrom`.
 - **Integer division names its rounding.** Integer `/` is counted in the
   baseline and `%` is denied; Clippy lets a remainder compared with zero
   through (`year % 4 == 0`), where the sign rule cannot matter. Use

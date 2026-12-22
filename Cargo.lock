@@ -99,6 +99,7 @@ version = "0.8.1"
 name = "sheetwrite-history"
 version = "0.8.1"
 dependencies = [
+ "sheetwrite-base",
  "wasm-bindgen",
 ]
 
