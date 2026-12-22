@@ -70,7 +70,7 @@ impl CellStore {
             return false;
         };
         let holder = self.tabs.with_id(&sheet_id);
-        if holder.is_some_and(|holder| holder != handle) {
+        if holder.is_some_and(|sheet_with_id| sheet_with_id != handle) {
             return false;
         }
         let Some(name_key) = self.tabs.admitted_name_key(handle, name) else {

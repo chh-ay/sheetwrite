@@ -213,10 +213,10 @@ impl WorkbookObjects {
             });
         } else {
             let mut place = tabs.as_slice().len();
-            if let Some(earlier) = earlier {
+            if let Some(replaced_id) = earlier {
                 place -= 1;
                 changes.push(TabChange::Remove {
-                    sheet_id: earlier.clone(),
+                    sheet_id: replaced_id.clone(),
                 });
             }
 
