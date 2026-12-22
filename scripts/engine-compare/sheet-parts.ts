@@ -35,9 +35,9 @@ export function partOperations(sheet: string, part: SheetPart): DocumentOp[] {
     case "groups":
       return [{ op: "setSheetMeta", sheet, patch: { rowGroups: part.groups } }];
     case "filter": {
-      const autoFilter = { range: range_of(sheet, part.rect) };
+      const auto_filter = { range: range_of(sheet, part.rect) };
       const filters: [number, { kind: "nonEmpty" }][] = [[part.rect.col, { kind: "nonEmpty" }]];
-      return [{ op: "setSheetMeta", sheet, patch: { autoFilter, filters } }];
+      return [{ op: "setSheetMeta", sheet, patch: { autoFilter: auto_filter, filters } }];
     }
     case "rule": {
       const when = { kind: "greaterThan" as const, value: part.above };
@@ -57,8 +57,8 @@ export function partOperations(sheet: string, part: SheetPart): DocumentOp[] {
       return [{ op: "setHyperlink", sheet, hyperlink }];
     }
     case "protection": {
-      const protectedRange = { id: part.id, range: range_of(sheet, part.rect) };
-      return [{ op: "setProtectedRange", sheet, protectedRange }];
+      const protected_range = { id: part.id, range: range_of(sheet, part.rect) };
+      return [{ op: "setProtectedRange", sheet, protectedRange: protected_range }];
     }
   }
 }
