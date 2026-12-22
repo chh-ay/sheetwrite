@@ -11,7 +11,7 @@ use super::{
 };
 use crate::convert::u64_from_usize;
 use crate::error::{Result, ZipFault};
-use crate::part_name::{compare_part_names, encode_part_name};
+use crate::part_name::compare_part_names;
 
 const COMPRESSED_BYTES: usize = 64 * 1024;
 /// ZIP 2.0, the first version with deflate.
@@ -32,7 +32,6 @@ pub(crate) struct ArchiveWriter<W> {
 
 struct Written {
     name: String,
-    encoded_name: String,
     checksum: u32,
     compressed_bytes: u32,
     inflated_bytes: u32,
@@ -43,7 +42,6 @@ struct Written {
 pub(crate) struct EntryWriter<W> {
     archive: ArchiveWriter<W>,
     name: String,
-    encoded_name: String,
     local_offset: u32,
     data_offset: u64,
     inflated_bytes: u64,
@@ -65,18 +63,18 @@ impl<W: Write> ArchiveWriter<W> {
         }
     }
 
-    pub(crate) fn start(mut self, name: &str) -> Result<EntryWriter<W>> {
-        let repeated = |entry: &Written| compare_part_names(&entry.name, name).is_eq();
+    /// Starts an entry under `name` as it stands in the archive: a part's name percent-encoded.
+    pub(crate) fn start(mut self, name: String) -> Result<EntryWriter<W>> {
+        let repeated = |entry: &Written| compare_part_names(&entry.name, &name).is_eq();
         if self.written.iter().any(repeated) {
             return Err(ZipFault::Name.into());
         }
 
-        let encoded_name = encode_part_name(name);
         let mut header = LOCAL_SIGNATURE.to_le_bytes().to_vec();
         push_shared_fields(&mut header, 0, 0, 0);
-        push_name_length(&mut header, &encoded_name)?;
+        push_name_length(&mut header, &name)?;
         header.extend_from_slice(&0_u16.to_le_bytes());
-        header.extend_from_slice(encoded_name.as_bytes());
+        header.extend_from_slice(name.as_bytes());
 
         let local_offset = zip_size(self.offset)?;
         self.emit(&header)?;
@@ -85,8 +83,7 @@ impl<W: Write> ArchiveWriter<W> {
 
         Ok(EntryWriter {
             archive: self,
-            name: name.to_owned(),
-            encoded_name,
+            name,
             local_offset,
             data_offset,
             inflated_bytes: 0,
@@ -107,11 +104,11 @@ impl<W: Write> ArchiveWriter<W> {
                 entry.compressed_bytes,
                 entry.inflated_bytes,
             );
-            push_name_length(&mut directory, &entry.encoded_name)?;
+            push_name_length(&mut directory, &entry.name)?;
             // No extra field, comment, second disk or file attributes.
             directory.extend_from_slice(&[0; 12]);
             directory.extend_from_slice(&entry.local_offset.to_le_bytes());
-            directory.extend_from_slice(entry.encoded_name.as_bytes());
+            directory.extend_from_slice(entry.name.as_bytes());
         }
 
         let directory_bytes = zip_size(u64_from_usize(directory.len()))?;
@@ -173,7 +170,6 @@ impl<W: Write> EntryWriter<W> {
         self.archive.deflate(&[], TDEFLFlush::Finish)?;
         let entry = Written {
             name: self.name,
-            encoded_name: self.encoded_name,
             checksum: self.checksum.value(),
             compressed_bytes: zip_size(self.archive.offset - self.data_offset)?,
             inflated_bytes: zip_size(self.inflated_bytes)?,
@@ -209,8 +205,8 @@ fn push_shared_fields(
     }
 }
 
-fn push_name_length(record: &mut Vec<u8>, encoded_name: &str) -> Result<()> {
-    let length = u16::try_from(encoded_name.len()).map_err(|_error| ZipFault::Name)?;
+fn push_name_length(record: &mut Vec<u8>, name: &str) -> Result<()> {
+    let length = u16::try_from(name.len()).map_err(|_error| ZipFault::Name)?;
     record.extend_from_slice(&length.to_le_bytes());
     Ok(())
 }

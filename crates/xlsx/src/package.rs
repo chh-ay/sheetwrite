@@ -15,7 +15,8 @@ use crate::xml::XML_DECLARATION;
 use crate::zip::reader::{Archive, PartReader};
 use crate::zip::writer::{ArchiveWriter, EntryWriter};
 
-const CONTENT_TYPES_PART: &str = "[Content_Types].xml";
+/// Not a part, so its brackets are not percent-encoded.
+const CONTENT_TYPES_ENTRY: &str = "[Content_Types].xml";
 const CONTENT_TYPES_NAMESPACE: &str =
     "http://schemas.openxmlformats.org/package/2006/content-types";
 const RELATIONSHIPS_CONTENT_TYPE: &str = "application/vnd.openxmlformats-package.relationships+xml";
@@ -113,7 +114,7 @@ impl<W: Write> PackageWriter<W> {
         });
 
         Ok(NewPart {
-            entry: self.archive.start(name)?,
+            entry: self.archive.start(encode_part_name(name))?,
             name: name.to_owned(),
             relationships: NewRelationships::default(),
             contents: self.contents,
@@ -123,7 +124,7 @@ impl<W: Write> PackageWriter<W> {
     pub fn finish(self) -> Result<W> {
         let types = self.contents.types_xml();
         write_relationships(self.archive, "", &self.contents.relationships)
-            .and_then(|archive| write_entry(archive, CONTENT_TYPES_PART, &types))?
+            .and_then(|archive| write_entry(archive, CONTENT_TYPES_ENTRY.to_owned(), &types))?
             .finish()
     }
 }
@@ -175,14 +176,17 @@ fn write_relationships<W: Write>(
     relationships: &NewRelationships,
 ) -> Result<ArchiveWriter<W>> {
     match relationships.xml() {
-        Some(xml) => write_entry(archive, &relationships_part_name(source), &xml),
+        Some(xml) => {
+            let name = encode_part_name(&relationships_part_name(source));
+            write_entry(archive, name, &xml)
+        }
         None => Ok(archive),
     }
 }
 
 fn write_entry<W: Write>(
     archive: ArchiveWriter<W>,
-    name: &str,
+    name: String,
     xml: &str,
 ) -> Result<ArchiveWriter<W>> {
     let mut entry = archive.start(name)?;

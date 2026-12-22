@@ -185,6 +185,14 @@ fn what_is_written_reads_back() {
         assert_eq!(&relationship.id, id);
     }
 
+    // Excel looks for exactly these names.
+    for entry in ["[Content_Types].xml", "xl/m%C3%A9dia%20&%20co/100%25.xml"] {
+        let written = file
+            .windows(entry.len())
+            .any(|bytes| bytes == entry.as_bytes());
+        assert!(written, "{entry}");
+    }
+
     let types_part = read_part(&file, "[Content_Types].xml").unwrap();
     let types = tokens(types_part.as_slice()).unwrap();
     assert!(
