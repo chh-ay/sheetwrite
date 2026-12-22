@@ -22,6 +22,85 @@ fn is_known_bracket(inside: &str) -> bool {
         })
 }
 
+/// What a character means to a fraction.
+#[derive(Clone, Copy)]
+enum Mark {
+    Digit,
+    Comma,
+    Point,
+    Exponent,
+    Slash,
+    Literal,
+}
+
+impl Mark {
+    fn of(ch: char, rest: &str) -> Self {
+        match ch {
+            '0'..='9' | '#' | '?' => Self::Digit,
+            ',' => Self::Comma,
+            '.' => Self::Point,
+            '/' => Self::Slash,
+            'E' | 'e' if rest.starts_with(['+', '-']) => Self::Exponent,
+            _ => Self::Literal,
+        }
+    }
+}
+
+/// How far the fraction of a number section, such as `# ??/??`, is read.
+/// Excel takes one fraction in a section, of whole numbers without commas.
+#[derive(Clone, Copy, Default)]
+enum Fraction {
+    /// No digits a slash could follow.
+    #[default]
+    Start,
+    /// In digits that can be a numerator.
+    Numerator,
+    /// Past them, in text such as the space of `0 /0`.
+    AfterNumerator,
+    /// In digits with a comma, which are no numerator.
+    Grouped,
+    /// Past a decimal point or an exponent, where no fraction can follow.
+    Decimal,
+    Slash,
+    Denominator,
+    /// At a comma that ends the denominator.
+    DenominatorComma,
+    Complete,
+    Refused,
+}
+
+impl Fraction {
+    const fn step(self, mark: Mark) -> Self {
+        match (self, mark) {
+            (Self::Refused, _)
+            | (Self::Start | Self::Grouped | Self::Decimal, Mark::Slash)
+            | (Self::Slash, Mark::Comma | Mark::Point | Mark::Exponent | Mark::Slash)
+            | (Self::Denominator, Mark::Point | Mark::Exponent | Mark::Slash)
+            | (Self::DenominatorComma, Mark::Digit | Mark::Point | Mark::Exponent | Mark::Slash)
+            | (Self::Complete, Mark::Exponent | Mark::Slash) => Self::Refused,
+
+            (Self::Start | Self::Numerator | Self::AfterNumerator, Mark::Digit) => Self::Numerator,
+            (Self::Numerator | Self::AfterNumerator, Mark::Literal) => Self::AfterNumerator,
+            (Self::Numerator | Self::AfterNumerator, Mark::Slash) => Self::Slash,
+            (Self::Start | Self::Numerator | Self::AfterNumerator, Mark::Comma)
+            | (Self::Grouped, Mark::Digit | Mark::Comma) => Self::Grouped,
+            (Self::Start | Self::Grouped, Mark::Literal) => Self::Start,
+            (
+                Self::Start | Self::Numerator | Self::AfterNumerator | Self::Grouped,
+                Mark::Point | Mark::Exponent,
+            )
+            | (Self::Decimal, _) => Self::Decimal,
+
+            (Self::Slash, Mark::Literal) => Self::Slash,
+            (Self::Slash | Self::Denominator, Mark::Digit) => Self::Denominator,
+            (Self::Denominator | Self::DenominatorComma, Mark::Comma) => Self::DenominatorComma,
+            (Self::Denominator | Self::DenominatorComma, Mark::Literal) | (Self::Complete, _) => {
+                Self::Complete
+            }
+        }
+    }
+}
+
 #[derive(Default)]
 struct SectionParts {
     digits: bool,
@@ -30,28 +109,41 @@ struct SectionParts {
     text: bool,
     date: bool,
     elapsed: bool,
+    hour: bool,
+    exponent: bool,
+    fraction: Fraction,
     /// AM/PM after an elapsed unit; before one, Excel takes it.
     late_meridiem: bool,
     colon: bool,
 }
 
 impl SectionParts {
-    /// Refuses an unknown bracket and a second elapsed unit.
-    fn accept_bracket(&mut self, inside: &str) -> bool {
+    /// Refuses an unknown bracket, a second elapsed unit and one after an
+    /// hour, and a condition from the third section on.
+    fn accept_bracket(&mut self, inside: &str, number: usize) -> bool {
+        const LAST_WITH_CONDITION: usize = 2;
         if !is_elapsed_unit(inside) {
-            return is_known_bracket(inside);
+            let is_condition = inside.starts_with(['<', '>', '=']);
+            return is_known_bracket(inside) && (number <= LAST_WITH_CONDITION || !is_condition);
         }
 
-        let is_first = !self.elapsed;
+        let is_first = !self.elapsed && !self.hour;
         self.elapsed = true;
         self.date = true;
         is_first
     }
 
     const fn conflict(&self, number: usize) -> bool {
-        (self.digits && (self.text || self.date || self.colon || number == MAX_SECTIONS))
+        (self.digits && (self.text || self.date || self.colon))
+            || (number == MAX_SECTIONS && (self.digits || self.date))
             || (self.general && self.text)
             || self.late_meridiem
+            || (!self.date && matches!(self.fraction, Fraction::Slash | Fraction::Refused))
+    }
+
+    /// Whether nothing before says what a slash divides.
+    const fn has_no_code(&self) -> bool {
+        matches!(self.fraction, Fraction::Start) && !self.date && !self.colon
     }
 }
 
@@ -99,7 +191,7 @@ pub(in crate::eval) fn is_malformed(code: &str) -> bool {
                 let Some(end) = bracket.find(']') else {
                     return true;
                 };
-                if !parts.accept_bracket(&bracket[..end]) {
+                if !parts.accept_bracket(&bracket[..end], number) {
                     return true;
                 }
 
@@ -127,7 +219,7 @@ pub(in crate::eval) fn is_malformed(code: &str) -> bool {
             }
             '0' | '#' | '?' => parts.digits = true,
             ':' => parts.colon = true,
-            '/' if matches!(previous, None | Some(';')) => return true,
+            '/' if parts.has_no_code() => return true,
             '.' => parts.point = true,
             'G' | 'g' if starts_with("general") => {
                 parts.general = true;
@@ -141,14 +233,20 @@ pub(in crate::eval) fn is_malformed(code: &str) -> bool {
             'E' | 'e' if chars.as_str().starts_with(['+', '-']) => {
                 let has_mantissa = parts.digits || parts.point;
                 let digit = chars.clone().nth(1);
-                if !has_mantissa || !matches!(digit, Some('0' | '#' | '?')) {
+                if parts.exponent || !has_mantissa || !matches!(digit, Some('0' | '#' | '?')) {
                     return true;
                 }
+
+                parts.exponent = true;
             }
             'N' | 'n' | 'E' | 'B' => return true,
-            _ => parts.date |= is_date_code(ch),
+            _ => {
+                parts.date |= is_date_code(ch);
+                parts.hour |= matches!(ch, 'h' | 'H');
+            }
         }
 
+        parts.fraction = parts.fraction.step(Mark::of(ch, chars.as_str()));
         previous = Some(ch);
     }
 }
