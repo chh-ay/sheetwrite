@@ -308,7 +308,7 @@ impl CellStore {
     /// one without a result yet, so the run collects those it meets.
     fn chosen_circular_reads(&self) -> ChosenReads {
         let mut circular = FormulaWork::default();
-        for id in self.circular.ids() {
+        for id in self.circular.formulas().ids() {
             circular.insert(id);
         }
         let run = |id: FormulaId| {
