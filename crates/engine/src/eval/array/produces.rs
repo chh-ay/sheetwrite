@@ -245,10 +245,9 @@ pub(in crate::eval) fn static_integer(ast: Option<&Ast>) -> Option<i64> {
 
 /// The [`Shape`] of a call of `func` with `args`, decided once when the call
 /// is built ([`Ast::call`]). It follows `node_produces_array` arm by arm:
-/// OFFSET, INDIRECT, `A1#` and a family with array hooks are decided when
+/// OFFSET, INDIRECT, `A1#`, XLOOKUP and a family with array hooks are decided when
 /// asked, the array functions are arrays, LET and the branch functions are
 /// arrays when an argument is, INDEX when it selects a whole row or column,
-/// XLOOKUP when it can return several cells or its fourth argument is an array,
 /// and every other function when an argument that takes one value is.
 #[expect(
     clippy::wildcard_enum_match_arm,
@@ -280,7 +279,8 @@ pub(crate) fn call_shape(func: Func, arguments: &[Ast]) -> Shape {
         | Func::Choose => Shape::any(arguments.iter().map(node_shape)),
         Func::Index if index_selects_whole_axis(arguments) => Shape::Array,
         Func::Index => Shape::Scalar,
-        Func::XLookup => Shape::any([value_args_shape(func, arguments), xlookup_shape(arguments)]),
+        // An edit can shrink its list to one cell, which returns more cells.
+        Func::XLookup => Shape::any([value_args_shape(func, arguments), Shape::Dynamic]),
         // One result for each cell of the reference, or of a union's first
         // area.
         Func::FormulaText | Func::IsFormula => arguments
@@ -333,30 +333,8 @@ fn gives_one_cell(list: Extent, returned: Extent) -> bool {
     is_beside || is_under || returned == Extent::CELL
 }
 
-/// The [`Shape`] of an XLOOKUP call apart from its key: an array when its
-/// return range can give several cells, or its fourth argument is an array.
-fn xlookup_shape(arguments: &[Ast]) -> Shape {
-    let [_, list, returned, optional @ ..] = arguments else {
-        return Shape::Scalar;
-    };
-
-    let returned_shape = match (written_extent(list), written_extent(returned)) {
-        (Some(keys), Some(cells)) if gives_one_cell(keys, cells) => Shape::Scalar,
-        (Some(_), Some(_)) => Shape::Array,
-        _ if [list, returned]
-            .iter()
-            .any(|argument| node_shape(argument) == Shape::Dynamic) =>
-        {
-            Shape::Dynamic
-        }
-        _ => Shape::Array,
-    };
-    let fallback_shape = optional.first().map_or(Shape::Scalar, node_shape);
-
-    Shape::any([returned_shape, fallback_shape])
-}
-
-/// [`xlookup_shape`] once names and table columns are known.
+/// Whether XLOOKUP can give several cells, apart from its key: its return range
+/// is wider than one cell across the list, or its fourth argument is an array.
 pub(in crate::eval) fn xlookup_returns_array(arguments: &[Ast], shapes: Shapes<'_>) -> bool {
     let [_, list, returned, optional @ ..] = arguments else {
         return false;

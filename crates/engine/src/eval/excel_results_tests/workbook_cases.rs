@@ -307,7 +307,10 @@ fn xlookup_returns_the_whole_row_or_column() {
         &[],
         &[
             ("=INDEX(XLOOKUP(6,A1:A6,B1:C6),2)", "b"),
+            ("=LET(s,A1:A6,XLOOKUP(6,s,s))", "6"),
             ("=SUM(XLOOKUP(6,A1:A6,B1:C6):XLOOKUP(8,A1:A6,B1:C6))", "33"),
+            ("=LET(s,A1:A6,XLOOKUP(6,s,s))", "6"),
+            ("=COUNTA(FILTER(A1:A6,A1:A6>99))", "1"),
             ("=COLUMNS(XLOOKUP(6,A1:A6,B1:C6))", "2"),
             ("=XLOOKUP(99,A1:A6,B1:C6)", "#N/A"),
             ("=XLOOKUP(99,A1:A6,B1:C6,\"none\")", "none"),
@@ -458,6 +461,11 @@ fn holidays_are_dates_or_blank() {
             ("=WORKDAY.INTL(45000,5,1,\"\")", "#VALUE!"),
             ("=WORKDAY.INTL(45000,5,1,{45001;\"45002\"})", "45009"),
             ("=WORKDAY.INTL(45000,5,1,A1:A3+0)", "45008"),
+            ("=WORKDAY(45000,0,A1:A3)", "45000"),
+            ("=WORKDAY.INTL(45000,0,99,A1:A3)", "45000"),
+            ("=WORKDAY(45000,-0.5)", "44999"),
+            ("=WORKDAY(45000,2.999)", "45002"),
+            ("=WORKDAY.INTL(45000,-1.5,11)", "44998"),
         ],
     );
 }
