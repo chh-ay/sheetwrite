@@ -1,5 +1,7 @@
 //! Writes the lane layout that `plan_wire` reads, so imported queries cross back to the host.
 
+use std::collections::BTreeMap;
+
 use super::{
     LITERAL_FALSE, LITERAL_NULL, LITERAL_NUMBER, LITERAL_TEXT, LITERAL_TRUE, NO_COLUMN,
     PREDICATE_AND, PREDICATE_COMPARE, PREDICATE_CONTAINS, PREDICATE_IS_NULL, PREDICATE_IS_TRUE,
@@ -17,7 +19,7 @@ pub(crate) struct PlanWriter {
     pub numbers: Vec<f64>,
     pub text: Vec<u8>,
     pub offsets: Vec<u32>,
-    strings: Vec<String>,
+    string_indexes: BTreeMap<String, u32>,
 }
 
 impl PlanWriter {
@@ -31,20 +33,20 @@ impl PlanWriter {
     }
 
     pub(crate) fn string(&mut self, value: &str) {
-        let index = if let Some(index) = self.strings.iter().position(|entry| entry == value) {
-            index
-        } else {
-            if self.offsets.is_empty() {
-                self.offsets.push(0);
-            }
+        if let Some(index) = self.string_indexes.get(value) {
+            self.codes.push(*index);
+            return;
+        }
 
-            self.text.extend_from_slice(value.as_bytes());
-            self.offsets.push(saturating_u32(self.text.len()));
-            self.strings.push(value.to_owned());
-            self.strings.len() - 1
-        };
+        if self.offsets.is_empty() {
+            self.offsets.push(0);
+        }
+        self.text.extend_from_slice(value.as_bytes());
+        self.offsets.push(saturating_u32(self.text.len()));
 
-        self.code_usize(index);
+        let index = saturating_u32(self.string_indexes.len());
+        self.string_indexes.insert(value.to_owned(), index);
+        self.codes.push(index);
     }
 
     pub(crate) fn optional_string(&mut self, value: Option<&str>) {

@@ -3,7 +3,7 @@
 use crate::budget::OutputBudget;
 use crate::buffers::{at, flat_index, row_index, Bits, Texts};
 use crate::mixed::Mixed;
-use crate::name_key::{compare_upper, nfc, sorted_positions, NameIndex};
+use crate::name_key::{compare_upper, nfc, same_upper, sorted_positions, NameIndex};
 use crate::plan::{ColumnSpec, ColumnType, Diagnostic, Limits};
 use std::borrow::Cow;
 use std::cmp::Ordering;
@@ -327,6 +327,29 @@ pub(crate) fn validate_names(columns: &[Column]) -> Result<(), Diagnostic> {
         .any(|pair| matches!(pair, [left, right] if compare(*left, *right).is_eq()));
     if has_blank || has_repeated_name || NameIndex::new(&ids).has_repeated() {
         return Err(Diagnostic::new("duplicate-column"));
+    }
+
+    Ok(())
+}
+
+/// `validate_names` for valid columns of which only those at `renamed` have a new name.
+pub(crate) fn validate_renamed(columns: &[Column], renamed: &[usize]) -> Result<(), Diagnostic> {
+    // Above a few names, sorting once is less work than comparing each with every column.
+    const PAIRWISE_COUNT_MAX: usize = 8;
+
+    if renamed.len() > PAIRWISE_COUNT_MAX {
+        return validate_names(columns);
+    }
+
+    for position in renamed {
+        let name = nfc(at(columns, *position)?.name());
+        let is_taken = columns
+            .iter()
+            .enumerate()
+            .any(|(other, column)| other != *position && same_upper(&name, &nfc(column.name())));
+        if is_taken || name.trim().is_empty() {
+            return Err(Diagnostic::new("duplicate-column"));
+        }
     }
 
     Ok(())

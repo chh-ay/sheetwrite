@@ -87,7 +87,6 @@ class CellStore
     getWindowRows: (sheet: number, rows: Uint32Array | number[], columns: Uint32Array | number[]) => WindowView;
     importRangeMemoryState: (bytes: Uint8Array, sheet: number, row_start: number, col_start: number) => RangeSnapshot;
     insertCols: (sheet: number, at: number, count: number) => boolean;
-    isFullyLoaded: (sheet: number) => boolean;
     isLocalPaged: (sheet: number) => boolean;
     isPaged: (sheet: number) => boolean;
     loadedSpans: (sheet: number, start_row: number, end_row: number, column: number) => Uint32Array;
@@ -346,7 +345,6 @@ interface InitOutput
     readonly cellstore_importMemoryState: (a: any) => number;
     readonly cellstore_importRangeMemoryState: (a: number, b: any, c: number, d: number, e: number) => number;
     readonly cellstore_insertCols: (a: number, b: number, c: number, d: number) => number;
-    readonly cellstore_isFullyLoaded: (a: number, b: number) => number;
     readonly cellstore_isLocalPaged: (a: number, b: number) => number;
     readonly cellstore_isPaged: (a: number, b: number) => number;
     readonly cellstore_loadedSpans: (a: number, b: number, c: number, d: number, e: number) => [number,
