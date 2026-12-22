@@ -872,7 +872,7 @@ describe("rows whose request failed", () => {
     jest.useRealTimers();
   });
 
-  /** A controller over a source that answers while `source.error` is unset and fails with it otherwise. */
+  /** A controller over a source that fails if `source.error` is set when it answers, a moment after the request. */
   function failing_source(row_count: number, retry?: boolean) {
     const source = {
       error: new Error("503") as unknown,
@@ -891,6 +891,7 @@ describe("rows whose request failed", () => {
           retry,
           getRows: async ({ start, end, columns: bands }) => {
             source.asked.push(start);
+            await Promise.resolve();
             if (source.error !== undefined) throw source.error;
             return { start, columns: bands, rows: protocol_rows(bands, start, end) };
           },
@@ -978,6 +979,51 @@ describe("rows whose request failed", () => {
     await flush_request();
     expect(store.getCell({ sheet: "s1", row: 10, col: 0 }).resolved).toBe("k0:10");
     expect(source.waiting).toEqual([true, false, true, false]);
+    controller.destroy();
+    store.dispose();
+  });
+
+  it("are let go when the view leaves a prefetch that failed again after the view reached it", async () => {
+    const { source, store, controller } = failing_source(1_000);
+    const near_top = () => source.asked.filter((start) => start < 100).length;
+    source.error = undefined;
+    controller.updateViewport(0, 10, [0]);
+    // The view reaches the rows while their prefetch is out. Then it fails twice.
+    source.error = new Error("503");
+    controller.updateViewport(10, 20, [0]);
+    await flush_request();
+    jest.advanceTimersByTime(1_000);
+    await flush_request();
+
+    source.error = undefined;
+    controller.updateViewport(500, 510, [0]);
+    await flush_request();
+    expect(source.waiting.at(-1)).toBe(false);
+
+    const asked = near_top();
+    jest.advanceTimersByTime(60_000);
+    await flush_request();
+    expect(near_top()).toBe(asked);
+
+    controller.updateViewport(10, 20, [0]);
+    await flush_request();
+    expect(store.getCell({ sheet: "s1", row: 10, col: 0 }).resolved).toBe("k0:10");
+    expect(source.waiting.at(-1)).toBe(false);
+
+    controller.destroy();
+    store.dispose();
+  });
+
+  it("are asked for when the view reaches rows that were given up for another reader", async () => {
+    const { source, store, controller } = failing_source(1_000, false);
+    controller.ensureLoaded(500, 501, [0]);
+    await flush_request();
+
+    source.error = undefined;
+    controller.updateViewport(500, 510, [0]);
+    await flush_request();
+    expect(store.getCell({ sheet: "s1", row: 500, col: 0 }).resolved).toBe("k0:500");
+
     controller.destroy();
     store.dispose();
   });

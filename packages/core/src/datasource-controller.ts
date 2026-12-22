@@ -75,6 +75,14 @@ export function installDatasourceClockForTest(now: () => number): () => void {
 }
 
 type RequestPriority = "visible" | "speculative";
+
+/**
+ * Who asked for the rows, which decides when a request for them is obsolete:
+ * the view, a formula in the view, `ensureLoaded` (never obsolete), or the
+ * prefetch. A prefetch that the view reaches gets `visible` priority and keeps
+ * its origin.
+ */
+type RequestOrigin = "view" | "formula" | "durable" | "prefetch";
 type AbortReason = "obsolete" | "reversal" | "jump" | "reset" | "destroy";
 
 type ColumnSchema = readonly { readonly key: string }[];
@@ -111,12 +119,9 @@ interface SchemaSnapshot {
 
 interface PendingDemand extends RowBand {
   readonly columns: readonly number[];
+  readonly origin: RequestOrigin;
   readonly priority: RequestPriority;
   readonly direction: -1 | 0 | 1;
-  readonly viewportOrigin: boolean;
-  readonly durableOrigin: boolean;
-  /** Off-viewport cells that formulas in the viewport read. */
-  readonly formulaReadOrigin: boolean;
   /** Pages in a row that came back without any of these rows. */
   readonly attempt: number;
   /** Requests in a row that failed for these rows. */
@@ -132,10 +137,7 @@ interface ActiveRequest extends RowBand {
   readonly revision: number;
   readonly controller: AbortController;
   readonly releaseRevision: () => void;
-  readonly speculativeOrigin: boolean;
-  readonly viewportOrigin: boolean;
-  readonly formulaReadOrigin: boolean;
-  durableDemand: boolean;
+  origin: RequestOrigin;
   priority: RequestPriority;
   direction: -1 | 0 | 1;
   readonly attempt: number;
@@ -250,6 +252,20 @@ function normalize_bounds(start: number, end: number, row_count: number): RowBan
   const normalized_start = Math.min(row_count, Math.max(0, Math.floor(start)));
   const normalized_end = Math.min(row_count, Math.max(normalized_start, Math.ceil(end)));
   return { start: normalized_start, end: normalized_end };
+}
+
+/** Whether `failed` was asked for by someone else, so that the view has not tried its rows yet. */
+function is_new_to_view(failed: ActiveRequest): boolean {
+  return (
+    failed.priority === "speculative" || failed.origin === "formula" || failed.origin === "durable"
+  );
+}
+
+/** Whether `demand` asks at once for rows of `failed`, instead of waiting for its next try. */
+function takes_over(demand: PendingDemand, failed: ActiveRequest): boolean {
+  if (demand.origin === "view") return is_new_to_view(failed);
+
+  return demand.priority === "visible" && failed.priority === "speculative";
 }
 
 function request_without_signal(request: ActiveRequest): Omit<DataSourceRequest, "signal"> {
@@ -455,10 +471,7 @@ export class DatasourceController {
       }
     }
 
-    // A failed prefetch still waits here: the view asks for its rows again below.
-    for (const { columns, start, end, priority } of this.failed.givenUp()) {
-      if (priority === "visible") this.visible_wait_started.discard(columns, start, end);
-    }
+    this.discard_failed_waits(bounds);
 
     const fully_resident = this.loaded.covers(bounds.start, bounds.end, columns);
     this.telemetry.measuredFrames += 1;
@@ -468,11 +481,9 @@ export class DatasourceController {
       this.viewport_demand = {
         ...bounds,
         columns,
+        origin: "view",
         priority: "visible",
         direction: 0,
-        viewportOrigin: true,
-        durableOrigin: false,
-        formulaReadOrigin: false,
         attempt: 0,
         failures: 0,
       };
@@ -509,7 +520,7 @@ export class DatasourceController {
     let active_speculative_requests = 0;
 
     for (const request of this.requests.values()) {
-      if (!request.speculativeOrigin) continue;
+      if (request.origin !== "prefetch") continue;
 
       active_speculative_requests += 1;
       speculative_rows.add(request.start, request.end);
@@ -859,11 +870,9 @@ export class DatasourceController {
                   (_, offset) => column_start + offset,
                 ),
               ),
+        origin: "formula",
         priority: "visible",
         direction: 0,
-        viewportOrigin: false,
-        durableOrigin: false,
-        formulaReadOrigin: true,
         attempt: 0,
         failures: 0,
       });
@@ -924,11 +933,9 @@ export class DatasourceController {
           start: direction > 0 ? start + offset : Math.max(start, end - offset - band_rows),
           end: direction > 0 ? Math.min(end, start + offset + band_rows) : end - offset,
           columns,
+          origin: "prefetch",
           priority: "speculative",
           direction,
-          viewportOrigin: false,
-          durableOrigin: false,
-          formulaReadOrigin: false,
           attempt: 0,
           failures: 0,
         });
@@ -960,11 +967,9 @@ export class DatasourceController {
         if (durable) {
           const demand: PendingDemand = {
             ...durable,
+            origin: "durable",
             priority: "visible",
             direction: 0,
-            viewportOrigin: false,
-            durableOrigin: true,
-            formulaReadOrigin: false,
             attempt: 0,
             failures: 0,
           };
@@ -1013,15 +1018,15 @@ export class DatasourceController {
         const owner_band = this.owners.rows(column)?.atOrAfter(row);
         if (owner_band && owner_band.start <= row) {
           const failed = this.failed.get(owner_band.owner);
-          if (failed?.priority === "speculative" && demand.priority === "visible") {
-            // The view needs these rows now. The rest of the prefetch keeps its pause.
+          if (failed && takes_over(demand, failed)) {
+            // Only the rows needed now: the rest of the failed request keeps its pause.
             this.owners.release(failed.id, demand.columns, row, demand.end);
             continue;
           }
 
           const request = failed ?? this.requests.get(owner_band.owner);
           if (request) {
-            if (demand.durableOrigin) request.durableDemand = true;
+            if (demand.origin === "durable" && !failed) request.origin = "durable";
             if (demand.priority === "visible" && request.priority === "speculative") {
               request.priority = "visible";
               request.direction = 0;
@@ -1036,7 +1041,7 @@ export class DatasourceController {
           // While flinging, the view's own rows pass before a fetch returns: they do not
           // displace the speculation at the landing point.
           const preempted =
-            this.rows_landing && demand.viewportOrigin
+            this.rows_landing && demand.origin === "view"
               ? undefined
               : this.preemption_candidate(demand);
           if (preempted && demand.priority === "visible") {
@@ -1071,12 +1076,12 @@ export class DatasourceController {
   private preemption_candidate(demand: PendingDemand): ActiveRequest | undefined {
     const requests = Array.from(this.requests.values());
     let candidate = requests.find(
-      (request) => request.priority === "speculative" && !request.durableDemand,
+      (request) => request.priority === "speculative" && request.origin !== "durable",
     );
-    if (candidate || !demand.viewportOrigin) return candidate;
+    if (candidate || demand.origin !== "view") return candidate;
     candidate = requests.find(
       (request) =>
-        request.durableDemand &&
+        request.origin === "durable" &&
         (!rowsIntersect(request, demand) || !columnsIntersect(request.columns, demand.columns)),
     );
     if (candidate) this.durable_demand.add(candidate.columns, candidate.start, candidate.end);
@@ -1092,15 +1097,7 @@ export class DatasourceController {
     columns: readonly number[],
   ): void {
     if (columns.length === 0 || start >= end) return;
-    const {
-      priority,
-      direction,
-      viewportOrigin: viewport_origin,
-      durableOrigin: durable_origin,
-      formulaReadOrigin: formula_read_origin,
-      attempt,
-      failures,
-    } = demand;
+    const { origin, priority, direction, attempt, failures } = demand;
     const schema = this.schema();
     const bands = this.canonical_bands(columns, schema);
     const id = this.allocate_request_id();
@@ -1119,10 +1116,7 @@ export class DatasourceController {
       revision,
       controller,
       releaseRevision: this.options.retainRevision(revision),
-      speculativeOrigin: priority === "speculative",
-      viewportOrigin: viewport_origin,
-      formulaReadOrigin: formula_read_origin,
-      durableDemand: durable_origin,
+      origin,
       priority,
       direction,
       attempt,
@@ -1155,8 +1149,14 @@ export class DatasourceController {
       revision,
     };
 
-    // The executor turns a `getRows` that throws into a rejection.
-    new Promise<DataSourcePage>((resolve) => resolve(datasource.getRows(request)))
+    let answer: Promise<DataSourcePage>;
+    try {
+      answer = Promise.resolve(datasource.getRows(request));
+    } catch (error) {
+      answer = Promise.reject(error);
+    }
+
+    answer
       .then((page) => {
         if (!this.is_out(active_request)) return;
         const response_columns = this.validate_page(page, active_request);
@@ -1363,6 +1363,21 @@ export class DatasourceController {
     return response_columns;
   }
 
+  /** A failed row holds up the view only while the view shows it and it will be asked for again. */
+  private discard_failed_waits(view: RowBand): void {
+    for (const request of this.failed.all()) {
+      const { columns, start, end } = request;
+
+      if (this.failed.isGivenUp(request.id) && !is_new_to_view(request)) {
+        this.visible_wait_started.discard(columns, start, end);
+        continue;
+      }
+
+      this.visible_wait_started.discard(columns, start, Math.min(end, view.start));
+      this.visible_wait_started.discard(columns, Math.max(start, view.end), end);
+    }
+  }
+
   /** Whether the page of `request` is still awaited. */
   private is_out(request: ActiveRequest): boolean {
     return this.requests.get(request.id) === request;
@@ -1383,11 +1398,9 @@ export class DatasourceController {
       start: request.start,
       end: request.end,
       columns: request.columns,
+      origin: request.origin,
       priority: request.priority,
       direction: request.direction,
-      viewportOrigin: request.viewportOrigin,
-      durableOrigin: request.durableDemand,
-      formulaReadOrigin: request.formulaReadOrigin,
       attempt,
       failures,
     });
@@ -1642,7 +1655,7 @@ export class DatasourceController {
   private remaining_speculative_rows(column_count: number): number {
     const active = new SparseIntervals();
     for (const request of this.requests.values()) {
-      if (request.speculativeOrigin) active.add(request.start, request.end);
+      if (request.origin === "prefetch") active.add(request.start, request.end);
     }
     const horizon_rows = Math.min(
       DATASOURCE_PREFETCH_MAX_ROWS,
@@ -1744,16 +1757,17 @@ export class DatasourceController {
   ): void {
     this.retry_demand = this.retry_demand.filter(
       (demand) =>
-        demand.durableOrigin ||
-        (demand.formulaReadOrigin &&
+        demand.origin === "durable" ||
+        (demand.origin === "formula" &&
           formula_reads.some(
             (read) => rowsIntersect(demand, read) && columnsIntersect(demand.columns, read.columns),
           )) ||
         (rowsIntersect(demand, viewport) && columnsSubset(demand.columns, viewport.columns)),
     );
     for (const request of this.held_requests()) {
-      if (request.durableDemand) continue;
-      if (request.formulaReadOrigin) {
+      if (request.origin === "durable") continue;
+
+      if (request.origin === "formula") {
         const still_read = formula_reads.some(
           (read) => rowsIntersect(request, read) && columnsIntersect(request.columns, read.columns),
         );
@@ -1763,7 +1777,7 @@ export class DatasourceController {
 
       const intersects_viewport =
         rowsIntersect(request, viewport) && columnsSubset(request.columns, viewport.columns);
-      if (request.speculativeOrigin) {
+      if (request.origin === "prefetch") {
         if (intersects_viewport) continue;
         const still_wanted = keep.some(
           (rectangle) =>
@@ -1781,14 +1795,13 @@ export class DatasourceController {
         continue;
       }
 
-      if (request.viewportOrigin) {
-        const request_rows = request.end - request.start;
-        const current_rows = viewport.end - viewport.start;
-        const oversized =
-          request_rows >
-          Math.max(DATASOURCE_PREFETCH_MAX_ROWS, current_rows * DATASOURCE_PREFETCH_MAX_BANDS);
-        if (!intersects_viewport || oversized) this.abort_request(request, reason);
-      }
+      const request_rows = request.end - request.start;
+      const current_rows = viewport.end - viewport.start;
+      const oversized =
+        request_rows >
+        Math.max(DATASOURCE_PREFETCH_MAX_ROWS, current_rows * DATASOURCE_PREFETCH_MAX_BANDS);
+
+      if (!intersects_viewport || oversized) this.abort_request(request, reason);
     }
   }
 

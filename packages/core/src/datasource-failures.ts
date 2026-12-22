@@ -56,14 +56,10 @@ export class FailedRequests<Request extends { readonly id: number }> {
     return Array.from(this.held.values(), ({ request }) => request);
   }
 
-  givenUp(): Request[] {
-    const requests: Request[] = [];
+  isGivenUp(id: number): boolean {
+    const entry = this.held.get(id);
 
-    for (const { request, timer } of this.held.values()) {
-      if (timer === undefined) requests.push(request);
-    }
-
-    return requests;
+    return entry !== undefined && entry.timer === undefined;
   }
 }
 
