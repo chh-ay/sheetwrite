@@ -3,6 +3,8 @@
 
 mod cell_values;
 mod date_shift;
+#[cfg(test)]
+mod date_shift_tests;
 mod formulas;
 mod hidden_rows;
 mod linked_workbooks;

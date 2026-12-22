@@ -57,7 +57,7 @@ fn shows_date(format: &NumberFormat) -> bool {
 }
 
 /// Whether a format code has a day, month or year. `m` means minutes beside hours or seconds.
-fn code_shows_date(code: &str) -> bool {
+pub(super) fn code_shows_date(code: &str) -> bool {
     let mut letters = code.chars();
     let (mut has_month, mut has_time) = (false, false);
 
@@ -86,39 +86,4 @@ fn elapsed_time(letters: &mut impl Iterator<Item = char>) -> bool {
         && lower
             .chars()
             .all(|letter| matches!(letter, 'h' | 'm' | 's'))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::code_shows_date;
-
-    #[test]
-    fn tells_dates_from_times_and_numbers() {
-        for date in [
-            "yyyy-mm-dd",
-            "D.M.",
-            "mmm",
-            "h:mm d/m",
-            "[$-409]mmmm",
-            "[Red]mmm;@",
-        ] {
-            assert!(code_shows_date(date), "{date}");
-        }
-
-        for other in [
-            "h:mm",
-            "mm:ss.0",
-            "[h]:mm",
-            "[mm]",
-            "0.00",
-            "#,##0 \"days\"",
-            "0\\d",
-            "_d0",
-            "[Red]0",
-            "\"y",
-            "[",
-        ] {
-            assert!(!code_shows_date(other), "{other}");
-        }
-    }
 }
