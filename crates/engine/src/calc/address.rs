@@ -1,6 +1,6 @@
 //! A1 cell, column, row and area addresses.
 
-use sheetwrite_base::{a1_notation, CellPos};
+use sheetwrite_base::a1_notation;
 
 use super::*;
 
@@ -60,12 +60,12 @@ impl AreaEnd {
     pub(super) fn of_name(name: &str) -> Option<Self> {
         Some(match a1_notation::AreaEnd::read(name)? {
             a1_notation::AreaEnd::Cell {
-                cell: CellPos { row, col },
+                cell,
                 has_fixed_row,
                 has_fixed_column,
             } => Self::Cell(CellRef {
-                row: row.index(),
-                column: col.index(),
+                row: cell.row.index(),
+                column: cell.col.index(),
                 flags: RefFlags::new(has_fixed_row, has_fixed_column),
             }),
             a1_notation::AreaEnd::Column { column, is_fixed } => {

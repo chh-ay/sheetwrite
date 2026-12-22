@@ -44,32 +44,32 @@ impl A1Reference {
             return Err(AddressError::TooLong);
         }
 
-        let mut sheet_name: Option<Box<str>> = None;
-        let mut areas = Vec::new();
-        let mut rest = Some(text);
+        let mut unread = WrittenArea::read(text)?;
+        let mut reference = Self {
+            sheet_name: unread.sheet_name.map(String::into_boxed_str),
+            areas: vec![unread.area],
+        };
 
-        while let Some(unread) = rest {
-            let (own_sheet, after_sheet) = read_sheet_name(unread.trim_start())?;
-            let (area, after_area) = match after_sheet.split_once(',') {
-                Some((area, after)) => (area, Some(after)),
-                None => (after_sheet, None),
-            };
+        while let Some(after) = unread.after {
+            unread = WrittenArea::read(after)?;
 
-            if let Some(name) = own_sheet {
-                let is_other = !areas.is_empty()
-                    && sheet_name.as_deref().map(str::to_lowercase) != Some(name.to_lowercase());
-                if is_other {
-                    return Err(AddressError::SeveralSheets);
-                }
-
-                sheet_name.get_or_insert(name);
+            if !reference.is_on(unread.sheet_name.as_deref()) {
+                return Err(AddressError::SeveralSheets);
             }
 
-            areas.push(read_area(area.trim())?);
-            rest = after_area;
+            reference.areas.push(unread.area);
         }
 
-        Ok(Self { sheet_name, areas })
+        Ok(reference)
+    }
+
+    /// Whether a later area that names `sheet_name` is on the same sheet; one
+    /// that names none is.
+    fn is_on(&self, sheet_name: Option<&str>) -> bool {
+        sheet_name.is_none_or(|name| {
+            self.sheet_name()
+                .is_some_and(|own| own.to_lowercase() == name.to_lowercase())
+        })
     }
 
     /// `None` for cells of whatever sheet the reader means.
@@ -107,36 +107,79 @@ impl fmt::Display for A1Reference {
     }
 }
 
-/// The sheet name that `text` starts with, if any, and what follows its `!`.
-fn read_sheet_name(text: &str) -> Result<(Option<Box<str>>, &str), AddressError> {
-    let (name, after) = if let Some(quoted) = text.strip_prefix('\'') {
-        read_quoted(quoted)?
-    } else {
+/// One area of an address, with the sheet name in front of it.
+struct WrittenArea<'a> {
+    sheet_name: Option<String>,
+    area: Area,
+    /// What follows its comma.
+    after: Option<&'a str>,
+}
+
+impl<'a> WrittenArea<'a> {
+    fn read(text: &'a str) -> Result<Self, AddressError> {
+        let on_sheet = SheetPrefix::read(text.trim_start())?;
+        let (area, after) = on_sheet
+            .cells
+            .split_once(',')
+            .map_or((on_sheet.cells, None), |(area, after)| (area, Some(after)));
+
+        Ok(Self {
+            sheet_name: on_sheet.name,
+            area: read_area(area.trim())?,
+            after,
+        })
+    }
+}
+
+/// `Data!` or `'My sheet'!`, and the text after it.
+struct SheetPrefix<'a> {
+    name: Option<String>,
+    cells: &'a str,
+}
+
+impl<'a> SheetPrefix<'a> {
+    fn read(text: &'a str) -> Result<Self, AddressError> {
+        if let Some(quoted) = text.strip_prefix('\'') {
+            return read_quoted(quoted)?.with_valid_name();
+        }
+
         let end = text.find(['!', ',']).unwrap_or(text.len());
         let (name, after) = text.split_at(end);
         let Some(cells) = after.strip_prefix('!') else {
-            return Ok((None, text));
+            return Ok(Self {
+                name: None,
+                cells: text,
+            });
         };
 
-        (name.to_owned(), cells)
-    };
+        let on_sheet = Self {
+            name: Some(name.to_owned()),
+            cells,
+        }
+        .with_valid_name()?;
 
-    if name.is_empty() || name.contains(REFUSED_IN_SHEET_NAMES) {
-        return Err(AddressError::SheetName(name));
+        let is_plain =
+            |character: char| character.is_alphanumeric() || matches!(character, '_' | '.');
+        if name.chars().all(is_plain) {
+            Ok(on_sheet)
+        } else {
+            Err(AddressError::UnquotedSheetName(name.to_owned()))
+        }
     }
 
-    let is_quoted = text.starts_with('\'');
-    let is_plain = |character: char| character.is_alphanumeric() || matches!(character, '_' | '.');
-    if !is_quoted && !name.chars().all(is_plain) {
-        return Err(AddressError::UnquotedSheetName(name));
+    fn with_valid_name(self) -> Result<Self, AddressError> {
+        match self.name {
+            Some(name) if name.is_empty() || name.contains(REFUSED_IN_SHEET_NAMES) => {
+                Err(AddressError::SheetName(name))
+            }
+            _ => Ok(self),
+        }
     }
-
-    Ok((Some(name.into_boxed_str()), after))
 }
 
-/// The name up to its closing `'`, where `''` stands for one `'`, and what
-/// follows the `!` after it.
-fn read_quoted(text: &str) -> Result<(String, &str), AddressError> {
+/// Reads after the opening `'` to the closing `'!`, where `''` stands for one
+/// `'`.
+fn read_quoted(text: &str) -> Result<SheetPrefix<'_>, AddressError> {
     let mut name = String::new();
     let mut rest = text;
 
@@ -145,7 +188,10 @@ fn read_quoted(text: &str) -> Result<(String, &str), AddressError> {
         name.push_str(part);
 
         if let Some(cells) = after.strip_prefix('!') {
-            return Ok((name, cells));
+            return Ok(SheetPrefix {
+                name: Some(name),
+                cells,
+            });
         }
 
         rest = after.strip_prefix('\'').ok_or(AddressError::OpenQuote)?;
