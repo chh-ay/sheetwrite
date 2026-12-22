@@ -12,10 +12,12 @@ fn dates_showing(first: i64, last: i64) -> DateSets {
     }
 }
 
-/// The first and last day of `dates` and their count; `None` for none.
-fn span(dates: Option<Vec<i64>>) -> Option<(i64, i64, usize)> {
-    let dates = dates?;
-    Some((*dates.first()?, *dates.last()?, dates.len()))
+/// A first day, a last day and the count of days.
+type Span = (i64, i64, usize);
+
+/// The span of `dates`; `None` for none.
+fn span(dates: Option<Vec<i64>>) -> Option<Span> {
+    dates.and_then(|days| Some((*days.first()?, *days.last()?, days.len())))
 }
 
 /// Excel's results for a year end inside a month.
