@@ -6,6 +6,7 @@ import { loadCorpus } from "./conformance/corpus.js";
 import { CoreDriver, type CoreState, loadCore } from "./engine-compare/core-driver.js";
 import { editCase } from "./engine-compare/edits.js";
 import { seedCalls } from "./engine-compare/formulas.js";
+import { lineCase, type PeerCase } from "./engine-compare/line-cases.js";
 import { Random } from "./engine-compare/random.js";
 import { differingLabels } from "./engine-compare/run-case.js";
 import { withParts } from "./engine-compare/sheet-parts.js";
@@ -17,7 +18,7 @@ import type { CellInput, Facts, Step, StepOp } from "./engine-compare/types.js";
  * against itself: undo must bring back the state before the edit, redo the one
  * after it, and a workbook opened from the save must show the same values.
  *
- *   bun scripts/core-edits.ts <core package> [--cases <n>] [--from <n>] [--out <file>] [--shrink] [--peer] [--parts]
+ *   bun scripts/core-edits.ts <core package> [--cases <n>] [--from <n>] [--out <file>] [--shrink] [--peer | --lines] [--parts]
  *
  * The file has one line for each case, with a hash of the state after every
  * step, so two builds are compared by their files. A case that could be checked
@@ -32,6 +33,9 @@ import type { CellInput, Facts, Step, StepOp } from "./engine-compare/types.js";
  * With `--parts` the sheets also carry notes, merges, row settings, filters
  * and rules. Together with `--peer` the undone edit can then also move, insert
  * or delete rows and columns, while the other person works on other sheets.
+ *
+ * With `--lines` both people work on the rows of one sorted or filtered sheet,
+ * and the rows it shows are compared as well.
  */
 const { values: options, positionals } = parseArgs({
   allowPositionals: true,
@@ -42,6 +46,7 @@ const { values: options, positionals } = parseArgs({
     out: { type: "string", default: "test-results/core-edits/result.jsonl" },
     shrink: { type: "boolean", default: false },
     peer: { type: "boolean", default: false },
+    lines: { type: "boolean", default: false },
     parts: { type: "boolean", default: false },
   },
 });
@@ -232,12 +237,6 @@ const MOVING_EDITS: ReadonlySet<StepOp> = new Set(["insert", "delete", "moveAxis
 const PEER_EDITS = 3;
 const MOVING_CHANCE = 0.5;
 
-interface PeerCase {
-  before: Step[];
-  mine: Step;
-  theirs: Step[];
-}
-
 /** Whether a step changes only values or parts of sheets other than those in `taken`. */
 function stays_away(step: Step, taken: ReadonlySet<number>): boolean {
   if (!PLAIN_EDITS.has(step.op) || !("sheet" in step) || taken.has(step.sheet)) return false;
@@ -298,7 +297,8 @@ function run_peer_case(id: string, { before, mine, theirs }: PeerCase): CaseResu
     return unchecked_case(id, `sorted by changing ${changing}`);
   }
   if (changing) result.partly = changing;
-  const aspects = changing ? (["saved"] as const) : undefined;
+  const unchanging = options.lines ? (["values", "saved", "view"] as const) : undefined;
+  const aspects = changing ? (["saved"] as const) : unchanging;
   const [driver, copy, alone] = [new CoreDriver(core), new CoreDriver(core), new CoreDriver(core)];
   let state = driver.observe();
 
@@ -334,13 +334,19 @@ function run_peer_case(id: string, { before, mine, theirs }: PeerCase): CaseResu
     const applied = driver.apply(mine);
     done(applied);
 
+    let same_answers = true;
+
     for (const step of theirs) {
-      done(driver.applyRemote(step));
-      alone.applyRemote(step);
+      const answer = driver.applyRemote(step);
+      done(answer);
+      same_answers = alone.applyRemote(step) === answer && same_answers;
     }
 
     if (applied !== "applied") {
       result.partly = "undo: the edit was not applied";
+    } else if (options.lines && !same_answers) {
+      // Such as a merged cell that the first edit moved into the other person's way.
+      result.partly = "undo: the other person's edit depends on the first one";
     } else if (from_history("undo")) {
       const undone = result.steps.length - 1;
       result.faults.push(...state_faults(undone, "undo", alone.observe(), state, aspects));
@@ -370,12 +376,12 @@ for (let index = first; index < first + Number(options.cases); index++) {
     ? withParts(new Random(Number(options.seed), `parts.${id}`), generated)
     : generated;
   await core.start();
-  const cut = options.peer
-    ? peer_case(new Random(Number(options.seed), `peer.${id}`), steps)
-    : undefined;
+  let cut: PeerCase | undefined;
+  if (options.lines) cut = lineCase(new Random(Number(options.seed), `lines.${id}`), steps);
+  else if (options.peer) cut = peer_case(new Random(Number(options.seed), `peer.${id}`), steps);
   let result: CaseResult;
 
-  if (!options.peer) result = run_case(id, steps);
+  if (!options.peer && !options.lines) result = run_case(id, steps);
   else if (cut) result = { ...run_peer_case(id, cut), peer: cut };
   else result = unchecked_case(id, "no plain edit to undo");
 

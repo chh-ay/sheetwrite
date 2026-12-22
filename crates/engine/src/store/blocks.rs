@@ -567,12 +567,8 @@ impl CellStore {
     /// text, then writes a literal-only block column by column and any other
     /// block entry by entry.
     fn write_sparse_block(&mut self, block: &SparseBlock<'_>) -> u32 {
-        let hydrating = self.loading_page > 0;
-        let dirty_revision = if hydrating {
-            None
-        } else {
-            self.local_dirty_revision()
-        };
+        let mode = self.edit.block_mode();
+        let is_edit = matches!(mode, WriteMode::Edit { .. });
         let Some(existing) = self.sheets.get(block.sheet.index()) else {
             return BLOCK_INVALID;
         };
@@ -598,12 +594,12 @@ impl CellStore {
         // alone.
         if !block.offsets.is_empty()
             && block.sources.is_empty()
-            && (hydrating || !existing.cells.is_datasource_paged())
+            && (!is_edit || !existing.cells.is_datasource_paged())
             && existing.spill.is_empty()
         {
-            return self.write_sparse_literals(block, strings, string_entries);
+            return self.write_sparse_literals(block, strings, string_entries, mode);
         }
-        self.write_sparse_entries(block, strings, dirty_revision)
+        self.write_sparse_entries(block, strings, mode)
     }
 
     /// Writes a checked literal-only sparse block column by column.
@@ -612,6 +608,7 @@ impl CellStore {
         block: &SparseBlock<'_>,
         strings: BlockStrings<'_>,
         string_entries: usize,
+        mode: WriteMode,
     ) -> u32 {
         let mut literals = SparseLiteralBlock {
             start: (block.start_row, block.start_col),
@@ -632,8 +629,7 @@ impl CellStore {
             }
             literals.string_ids = string_ids;
         }
-        let hydrating = self.loading_page > 0;
-        self.write_sparse_columns(block.sheet, &literals, &columns, hydrating);
+        self.write_sparse_columns(block.sheet, &literals, &columns, mode);
         BLOCK_OK
     }
 
@@ -644,7 +640,7 @@ impl CellStore {
         &mut self,
         block: &SparseBlock<'_>,
         strings: BlockStrings<'_>,
-        dirty_revision: Option<u64>,
+        mode: WriteMode,
     ) -> u32 {
         let Some(destinations) = block.destinations() else {
             return BLOCK_INVALID;
@@ -660,7 +656,10 @@ impl CellStore {
             return BLOCK_SOURCE_INVALID;
         };
 
-        if let Some(revision) = dirty_revision {
+        if let WriteMode::Edit {
+            revision: Some(revision),
+        } = mode
+        {
             if !self.sheets[block.sheet]
                 .cells
                 .prepare_dirty_cells(&destinations.cells, revision)
@@ -674,7 +673,7 @@ impl CellStore {
         if !self.intern_block_text(block.kinds, strings, &mut string_ids, |_| false) {
             return BLOCK_SOURCE_INVALID;
         }
-        self.write_sparse_cells(block, &string_ids, prepared_sources, dirty_revision)
+        self.write_sparse_cells(block, &string_ids, prepared_sources, mode)
     }
 
     /// The formulas `block` writes, by entry offset; `None` when a cell has
@@ -705,9 +704,8 @@ impl CellStore {
         block: &SparseBlock<'_>,
         string_ids: &[u32],
         mut prepared_sources: FxHashMap<u32, FormulaEntry>,
-        revision: Option<u64>,
+        mode: WriteMode,
     ) -> u32 {
-        let hydrating = self.loading_page > 0;
         for (index, &offset) in block.offsets.iter().enumerate() {
             let (row, column) = block.cell(offset);
             let source = if prepared_sources.is_empty() {
@@ -733,13 +731,12 @@ impl CellStore {
                 payload,
                 style: block.styles[index],
                 source,
-                revision,
-                hydrating,
+                mode,
             });
-            if !accepted && !hydrating {
+            if !accepted && matches!(mode, WriteMode::Edit { .. }) {
                 return BLOCK_RESOURCE_LIMIT;
             }
-            if accepted && saved && hydrating && !self.remote_load {
+            if accepted && saved && mode == WriteMode::Load {
                 self.show_saved_value(block.sheet, (row, column), literal);
             }
         }
@@ -791,7 +788,7 @@ impl CellStore {
         let Some(cell_count) = block.rows.checked_mul(block.columns) else {
             return BLOCK_INVALID;
         };
-        let dirty_revision = self.local_dirty_revision();
+        let dirty_revision = self.edit.cell_revision();
         let Some(existing) = self.sheets.get(block.sheet.index()) else {
             return BLOCK_INVALID;
         };
@@ -948,7 +945,7 @@ impl CellStore {
         sheet: SheetHandle,
         block: &SparseLiteralBlock<'_>,
         columns: &SparseColumns,
-        hydrating: bool,
+        mode: WriteMode,
     ) {
         let sheet_data = &mut self.sheets[sheet];
         for (column, bounds) in columns.starts.windows(2).enumerate() {
@@ -987,9 +984,9 @@ impl CellStore {
         // never a rectangle, so a large batch of remote edits can fall back to
         // recalculating the sheet. A local edit seeds the block rectangle when
         // it lists every cell, else each listed cell.
-        if hydrating && !self.remote_load {
+        if mode == WriteMode::Load {
             sheet_data.formulas.mark_all_dirty();
-        } else if hydrating {
+        } else if mode == WriteMode::PeerEdit {
             sheet_data.formulas.mark_remote_cells_dirty(keys());
         } else if block.offsets.len() == block.dimensions.0 * block.dimensions.1 {
             if let Some(rect) = DirtyRect::new(
