@@ -1,33 +1,78 @@
-// Formulas saved in an undo step, changed as the sheet's own are by someone else's row or column edit.
+// Formulas saved in an undo step, changed as the sheet's own are by someone else's edits.
 
-import { formulaAfterLines } from "./a1.js";
+import { lineEditNumbers } from "./a1.js";
 import type { AxisResize } from "./axis-resize.js";
 import { getEngine } from "./engine.js";
 import type { CellValue } from "./types/cell.js";
 import type { SheetId } from "./types/coordinates.js";
 import type { DocumentOp } from "./types/document.js";
 
-/** The formula `source` of a cell on `sheet`, after one edit. */
-export type FormulaFollower = (source: string, sheet: SheetId | undefined) => string;
+/** What someone else changed on a sheet that formulas read. */
+export type FormulaChange =
+  | {
+      readonly kind: "lines";
+      readonly sheet: SheetId;
+      /** The name that the formulas use for the sheet. */
+      readonly sheetName: string;
+      /** Row and column edits, as the engine's `formulaAfterEdit` takes them. */
+      readonly edits: number[];
+    }
+  | { readonly kind: "renamed"; readonly from: string; readonly to: string };
 
-export function formulaFollower(
-  { sheet: edited_sheet, axis, at, delta }: AxisResize,
-  sheet_name: string,
-): FormulaFollower {
+export function linesChange(
+  { sheet, axis, at, delta }: AxisResize,
+  sheetName: string,
+): FormulaChange {
   const lines = axis === "row" ? "row" : "column";
-  const change = { kind: "shift", at, delta } as const;
 
-  return (source, sheet) =>
-    formulaAfterLines(source, sheet_name, sheet === edited_sheet, lines, change);
+  return {
+    kind: "lines",
+    sheet,
+    sheetName,
+    edits: lineEditNumbers(lines, { kind: "shift", at, delta }),
+  };
 }
 
-export function renamedSheetFollower(from: string, to: string): FormulaFollower {
+/**
+ * Edits of one sheet join, so each formula is read once for all of them. Edits of other sheets
+ * between them don't matter to its references; a new name for a sheet does.
+ */
+export function addChange(changes: FormulaChange[], change: FormulaChange): void {
+  if (change.kind === "renamed") {
+    changes.push(change);
+    return;
+  }
+
+  for (let index = changes.length - 1; index >= 0; index--) {
+    const earlier = changes[index]!;
+    if (earlier.kind === "renamed") break;
+    if (earlier.sheet !== change.sheet || earlier.sheetName !== change.sheetName) continue;
+
+    earlier.edits.push(...change.edits);
+    return;
+  }
+
+  changes.push({ ...change, edits: [...change.edits] });
+}
+
+/** The formula `source` of a cell on `sheet`, after a change. */
+type FormulaFollower = (source: string, sheet: SheetId | undefined) => string;
+
+function formula_follower(change: FormulaChange): FormulaFollower {
   const engine = getEngine();
 
-  return (source) => engine.renameFormulaSheet(source, from, to);
+  if (change.kind === "renamed") {
+    return (source) => engine.renameFormulaSheet(source, change.from, change.to);
+  }
+
+  const edits = Uint32Array.from(change.edits);
+  return (source, sheet) =>
+    engine.formulaAfterEdit(source, change.sheetName, sheet === change.sheet, edits);
 }
 
-export function withFollowedFormulas(operation: DocumentOp, follow: FormulaFollower): DocumentOp {
+export function withFollowedFormulas(operation: DocumentOp, change: FormulaChange): DocumentOp {
+  const follow = formula_follower(change);
+
   switch (operation.op) {
     case "set": {
       const value = followed_value(operation.value, operation.addr.sheet, follow);

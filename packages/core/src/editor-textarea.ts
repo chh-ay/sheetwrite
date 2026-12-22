@@ -81,3 +81,19 @@ export function sizeEditorTextarea(field: HTMLTextAreaElement): void {
   const scrollbar_height = field.offsetHeight - field.clientHeight - metrics.borders;
   if (scrollbar_height > 0) field.style.height = `${height + scrollbar_height}px`;
 }
+
+/**
+ * Show the wrapped lines of a field whose text wraps: at least `minimumLines`,
+ * and up to eight before it scrolls.
+ */
+export function sizeWrappedTextarea(field: HTMLTextAreaElement, minimumLines: number): void {
+  const metrics = readEditorFieldMetrics(field);
+  if (metrics === null) return;
+
+  const minimum_height = editorTextareaHeight(minimumLines, 0, metrics);
+  field.style.height = `${minimum_height}px`;
+
+  const padding = metrics.inset - metrics.borders;
+  const lines = Math.round((field.scrollHeight - padding) / metrics.lineHeight);
+  field.style.height = `${editorTextareaHeight(lines, minimum_height, metrics)}px`;
+}

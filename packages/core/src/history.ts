@@ -1,4 +1,4 @@
-import { axisEditNumbers } from "./a1.js";
+import { lineEditNumbers } from "./a1.js";
 import { sliceBlock } from "./atomic-batch.js";
 import {
   type AxisResize,
@@ -12,11 +12,12 @@ import {
   type ResizeOperation,
 } from "./axis-resize.js";
 import {
-  type FormulaFollower,
-  formulaFollower,
-  renamedSheetFollower,
+  addChange,
+  type FormulaChange,
+  linesChange,
   withFollowedFormulas,
 } from "./history-formulas.js";
+import { type StepItem, withoutItemsOfPeer, withoutMovedItems } from "./history-items.js";
 import { editedCells } from "./operation-facts.js";
 import { pivotAxisPlan, rebasePivot } from "./pivot.js";
 import { cellCount, piecesAfterResize, type RangePiece, wholeRange } from "./range-pieces.js";
@@ -41,7 +42,7 @@ export type HistoryPart =
       /** What a peer's edits left of `range`; unset while it is whole. */
       pieces?: readonly RangePiece[];
       /** The peer's edits its formulas follow once undo writes them as text. */
-      followers?: FormulaFollower[];
+      changes?: FormulaChange[];
     };
 
 export type HistoryAction = HistoryPart[];
@@ -328,15 +329,48 @@ export class UndoManager {
     }
   }
 
+  /** Leaves out of every step what it would write over the `items` that a peer just wrote. */
+  keepPeerItems(items: readonly StepItem[]): void {
+    this.joinable = null;
+
+    for (const entries of [this.undo_stack, this.redo_stack]) {
+      let written = items;
+      for (const entry of [...entries].reverse()) {
+        const redo = { kind: "patches" as const, patches: entry.redo };
+        const parts = entries === this.undo_stack ? [...entry.undo, redo] : [redo, ...entry.undo];
+        const is_undo_first = entries === this.undo_stack;
+        let after_first = written;
+
+        for (const part of parts) {
+          if (part.kind !== "patches") continue;
+
+          const rest = withoutItemsOfPeer(part.patches, written);
+          if (rest.kept.length < part.patches.length) entry.shortened = true;
+          part.patches = rest.kept;
+          written = rest.written;
+          // The first half leads to the coordinates of the step before this one.
+          if (is_undo_first ? part !== redo : part === redo) after_first = written;
+        }
+
+        entry.undo = entry.undo.filter(
+          (part) => part.kind !== "patches" || part.patches.length > 0,
+        );
+        entry.redo = redo.patches;
+        this.empty_if_one_sided(entry);
+        written = after_first;
+      }
+    }
+  }
+
   /** Writes the name a peer gave `sheet` into the saved formulas. */
   renameSheet(sheet: SheetId, from: string, to: string): void {
-    const follow = renamedSheetFollower(from, to);
+    const change: FormulaChange = { kind: "renamed", from, to };
 
     for (const entries of [this.undo_stack, this.redo_stack]) {
       for (const entry of [...entries].reverse()) {
         const redo = { kind: "patches" as const, patches: entry.redo };
         const parts = entries === this.undo_stack ? [...entry.undo, redo] : [redo, ...entry.undo];
-        const passed = follow_until_rename(parts, sheet, follow);
+        const passed = follow_until_rename(parts, sheet, change);
         entry.redo = redo.patches;
 
         // Before the user's own rename of the sheet, the steps use the name that one replaced.
@@ -357,12 +391,17 @@ export class UndoManager {
       const size = entry_size(entry);
       change = rebase(entry, change);
       if (entry_size(entry) < size) entry.shortened = true;
-      if (entry.undo.length > 0 && entry.redo.length > 0) continue;
-      // The empty step stays, so that undoing it does not undo the step before it instead.
-      dispose_entry(entry);
-      entry.undo = [];
-      entry.redo = [];
+      this.empty_if_one_sided(entry);
     }
+  }
+
+  /** A step that lost its undo or its redo does nothing; it stays, so that undoing it does not undo the step before it instead. */
+  private empty_if_one_sided(entry: UndoEntry): void {
+    if (entry.undo.length > 0 && entry.redo.length > 0) return;
+
+    dispose_entry(entry);
+    entry.undo = [];
+    entry.redo = [];
   }
 
   private rebase_action(
@@ -382,8 +421,10 @@ export class UndoManager {
 
       if (change.edits.length > 0) {
         part.pieces = pieces_after(snapshot_pieces(part), change.edits);
-        const followers = change.edits.map((edit) => formulaFollower(edit, change.sheetName));
-        part.followers = [...(part.followers ?? []), ...followers];
+        part.changes ??= [];
+        for (const edit of change.edits) {
+          addChange(part.changes, linesChange(edit, change.sheetName));
+        }
       }
       if (part.pieces?.length === 0) part.dispose();
       else moved.push(part);
@@ -415,9 +456,9 @@ export class UndoManager {
       let rebased: DocumentOp[] = [operation];
       for (const edit of change.edits) {
         const map_pivot = this.pivot_mapper(edit, change.extent);
-        const follow = formulaFollower(edit, change.sheetName);
+        const lines = linesChange(edit, change.sheetName);
         rebased = rebase_patches(rebased, edit, map_pivot).map((patch) =>
-          withFollowedFormulas(patch, follow),
+          withFollowedFormulas(patch, lines),
         );
       }
       moved.push(...rebased);
@@ -467,10 +508,7 @@ export class UndoManager {
     if (entry) this.push_undo(entry);
   }
 
-  /**
-   * Drop the most recently moved undo entry after a rejection that can never
-   * pass, such as a restore payload above the transaction resource limits.
-   */
+  /** Drop the undo entry moved last, which nothing may apply again. */
   discardUndone(): void {
     const entry = this.redo_stack.pop();
     if (entry) dispose_entry(entry);
@@ -562,11 +600,12 @@ function entry_size(entry: UndoEntry): number {
 function follow_until_rename(
   parts: readonly HistoryPart[],
   sheet: SheetId,
-  follow: FormulaFollower,
+  change: FormulaChange,
 ): boolean {
   for (const part of parts) {
     if (part.kind === "rangeSnapshot") {
-      part.followers = [...(part.followers ?? []), follow];
+      part.changes ??= [];
+      addChange(part.changes, change);
       continue;
     }
 
@@ -575,7 +614,7 @@ function follow_until_rename(
     );
     const passed = own < 0 ? part.patches.length : own;
     part.patches = part.patches.map((patch, index) =>
-      index < passed ? withFollowedFormulas(patch, follow) : patch,
+      index < passed ? withFollowedFormulas(patch, change) : patch,
     );
 
     if (own >= 0) return false;
@@ -603,8 +642,8 @@ function snapshot_patches(
   part: RangeSnapshotPart,
   preparation: TransactionPreparation | undefined,
 ): DocumentOp[] {
-  const { followers = [] } = part;
-  const followed = (patch: DocumentOp) => followers.reduce(withFollowedFormulas, patch);
+  const { changes = [] } = part;
+  const followed = (patch: DocumentOp) => changes.reduce(withFollowedFormulas, patch);
 
   const [first, ...others] = snapshot_pieces(part);
   if (!first) return [];
@@ -784,14 +823,16 @@ function rebase_patches(
       case "setProtectedRange": {
         const { sheet, at, delta } = edit;
         const axis = edit.axis === "row" ? "row" : "column";
-        const numbers = axisEditNumbers(axis, { kind: "shift", at, delta });
+        const numbers = Uint32Array.from(lineEditNumbers(axis, { kind: "shift", at, delta }));
         const moved = objectOperationAfterEdit(patch, sheet, numbers);
         if (moved) out.push(moved);
         break;
       }
 
-      default:
-        out.push(patch);
+      default: {
+        const kept = withoutMovedItems(patch, edit);
+        if (kept) out.push(kept);
+      }
     }
   }
 

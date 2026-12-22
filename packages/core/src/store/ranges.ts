@@ -456,7 +456,7 @@ export function rangeContains(range: Range, addr: CellAddress): boolean {
 export type SheetAxis = "row" | "column";
 
 /** The last row and column of Excel's sheet. */
-const SHEET_LAST = { row: 1_048_575, col: 16_383 } as const;
+export const SHEET_LAST = { row: 1_048_575, col: 16_383 } as const;
 
 /**
  * `range` with its `axis` span remapped; null when the remap removes the whole

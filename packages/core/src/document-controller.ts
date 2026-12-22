@@ -1,7 +1,7 @@
 // Inverse capture and the undo and redo stacks. `GridImpl` creates one per grid;
 // `SheetwriteStore` creates one for a rollback.
 
-import { axisEditNumbers } from "./a1.js";
+import { lineEditNumbers } from "./a1.js";
 import {
   atomicBatchLimits,
   isAtomicBatch,
@@ -34,6 +34,7 @@ import {
 } from "./document-protocol.js";
 import { SheetwriteError } from "./errors.js";
 import { type CapturedInverse, HistoryCells, type InversePart } from "./history-cells.js";
+import { itemsOf } from "./history-items.js";
 import {
   type HistoryAction,
   type HistoryResourceStats,
@@ -369,17 +370,8 @@ export class DocumentController {
       throw error;
     }
 
-    if (outcome?.status === "applied") return;
-
-    // The restore payload and the transaction limits never change, so these
-    // rejections repeat on every retry; keeping the entry would block every
-    // older undo behind it. Other rejections, such as a full sync queue, can
-    // pass later, so those entries stay.
-    if (outcome?.status === "rejected" && outcome.issues.some(exceeds_transaction_limit)) {
-      this.history.discardUndone();
-    } else {
-      this.history.restoreUndo();
-    }
+    // The step stays after a refusal, whatever its reason: it holds the only copy of what it restores.
+    if (outcome?.status !== "applied") this.history.restoreUndo();
   }
 
   redo(): void {
@@ -700,7 +692,7 @@ export class DocumentController {
         // The snapshot carries the sheet's own charts; other sheets' charts need theirs back.
         return [
           { op: "addSheet", sheet: snapshot },
-          ...this.snapshot_external_formula_and_refs(patch.sheet, cells),
+          ...this.snapshot_external_formulas(patch.sheet, cells),
           ...this.chart_restores(patch.sheet, { includeOwned: false }),
           ...removedSheetRestores(this.options.store.getWorkbook(), snapshot),
         ];
@@ -1114,11 +1106,16 @@ export class DocumentController {
 
   /** A range that lost a moved row or column at its edge does not get it back from the move back. */
   private move_losses(
-    patch: Extract<DocumentOp, { op: "moveRows" | "moveColumns" }>,
+    patch: Extract<DocumentOp, { op: "moveRows" | "moveColumns" | "moveCells" }>,
     cells: HistoryCells,
-  ): DocumentOp[] {
-    const losses = storeEngine(this.options.store)?.moveLosses(patch) ?? [];
-    return losses.flatMap((addr) => cells.cells(addr.sheet, [addr]));
+  ): InversePart[] {
+    const lost = storeEngine(this.options.store)?.moveLosses(patch);
+    if (!lost) return [];
+
+    return [
+      ...lost.names.map((name): DocumentOp => ({ op: "setNamedRange", namedRange: { ...name } })),
+      ...lost.cells.flatMap((addr) => cells.cells(addr.sheet, [addr])),
+    ];
   }
 
   /**
@@ -1130,7 +1127,6 @@ export class DocumentController {
     const { from, to } = move;
     const blocks = move.shift ? movedCellBounds(patch) : [to, from];
     const landed = blocks[0]!;
-    const engine = storeEngine(this.options.store);
     const sheet = this.sheet_by_id(to.sheet);
     const meets_target = (range: Range) => rangesIntersect(range, landed);
     // A conditional format has no ID, so each sheet gets its whole list back.
@@ -1155,7 +1151,7 @@ export class DocumentController {
           rule: cloneJsonValue(rule),
         })),
       ...formats,
-      ...(engine?.moveCellsLosses(patch) ?? []).flatMap((addr) => cells.cells(addr.sheet, [addr])),
+      ...this.move_losses(patch, cells),
     ];
   }
 
@@ -1271,10 +1267,7 @@ export class DocumentController {
     };
   }
 
-  private snapshot_external_formula_and_refs(
-    removed_sheet: SheetId,
-    cells: HistoryCells,
-  ): DocumentOp[] {
+  private snapshot_external_formulas(removed_sheet: SheetId, cells: HistoryCells): DocumentOp[] {
     const { store } = this.options;
     const engine = storeEngine(store);
     const patches: DocumentOp[] = [];
@@ -1282,24 +1275,16 @@ export class DocumentController {
       if (sheet.id === removed_sheet) continue;
       if (engine) {
         const sources = engine.captureSheetSources(sheet.id);
-        const offsets = new Set([
-          ...(sources?.formulaOffsets ?? []),
-          ...(sources?.referenceOffsets ?? []),
-        ]);
-        const addresses = [...offsets]
-          .sort((left, right) => left - right)
-          .map((offset) => ({
-            row: Math.floor(offset / sheet.columns.length),
-            col: offset % sheet.columns.length,
-          }));
+        const addresses = Array.from(sources?.formulaOffsets ?? [], (offset) => ({
+          row: Math.floor(offset / sheet.columns.length),
+          col: offset % sheet.columns.length,
+        }));
         patches.push(...cells.cells(sheet.id, addresses));
       } else {
         for (let row = 0; row < sheet.rowCount; row++) {
           for (let col = 0; col < sheet.columns.length; col++) {
             const addr = { sheet: sheet.id, row, col };
-            if (store.getFormula(addr) || store.getRefTarget(addr)) {
-              patches.push(...cells.cells(sheet.id, [addr]));
-            }
+            if (store.getFormula(addr)) patches.push(...cells.cells(sheet.id, [addr]));
           }
         }
       }
@@ -1363,8 +1348,14 @@ export class DocumentController {
       if (patch.op === "moveRows" || patch.op === "moveColumns") {
         const { sheet, from, count, to } = patch;
         const axis = patch.op === "moveRows" ? "row" : "column";
-        const numbers = axisEditNumbers(axis, { kind: "move", from, count, to });
+        const numbers = Uint32Array.from(lineEditNumbers(axis, { kind: "move", from, count, to }));
         moves.push(() => this.history.moveObjects(sheet, numbers));
+        continue;
+      }
+
+      const items = itemsOf(patch);
+      if (items.length > 0) {
+        moves.push(() => this.history.keepPeerItems(items));
         continue;
       }
 
@@ -1537,15 +1528,6 @@ function under_table({ autoFilter: auto_filter, tables }: Sheet): boolean {
   return (
     auto_filter !== undefined &&
     (tables ?? []).some(({ range }) => rangesIntersect(range, auto_filter.range))
-  );
-}
-
-function exceeds_transaction_limit(issue: MutationIssue): boolean {
-  return (
-    issue.kind === "resource-limit" &&
-    (issue.resource === "operations" ||
-      issue.resource === "encoded-bytes" ||
-      issue.resource === "batch-versions")
   );
 }
 

@@ -1336,6 +1336,9 @@ function is_restore_block_shape(
   );
 }
 
+export const REFERENCE_VALUE_REFUSED =
+  'A cell can\'t hold a "ref" value. Write a formula that names the cell, such as { kind: "formula", src: "=Data!A1" }';
+
 function validate_cell_value_shape(
   value: unknown,
   path: string,
@@ -1354,7 +1357,7 @@ function validate_cell_value_shape(
     return;
   }
   if (kind === "ref") {
-    validate_address(ownValue(cell_value, "target"), `${path}.target`, errors);
+    invalid(errors, `${path}.kind`, REFERENCE_VALUE_REFUSED);
     return;
   }
   if (kind === "error") {
@@ -1364,7 +1367,7 @@ function validate_cell_value_shape(
     }
     return;
   }
-  invalid(errors, `${path}.kind`, "Cell value kind must be literal, error, formula, or ref");
+  invalid(errors, `${path}.kind`, "Cell value kind must be literal, error, or formula");
 }
 
 /** A column, or with `patch`, the fields a `setColumn` changes, each optional. */
@@ -1527,7 +1530,7 @@ function validate_hyperlink_shape(
     }
   } else if (kind === "internal") {
     validate_range_shape(ownValue(target, "range"), `${target_path}.range`, errors);
-  } else {
+  } else if (kind !== "broken") {
     invalid(errors, `${target_path}.kind`, "Hyperlink target kind is invalid");
   }
 
@@ -2625,7 +2628,6 @@ const OPERATION_SCHEMA_BY_KIND: ReadonlyMap<string, OperationSchema> = new Map(
 /** What a packed block's tuples hold, and the name of their offset, as messages say them. */
 const BLOCK_TUPLE_NAMES = {
   formulas: ["source", "Formula"],
-  refs: ["address", "Reference"],
   errors: ["error", "Error"],
 } as const;
 
@@ -2635,7 +2637,7 @@ const BLOCK_TUPLE_NAMES = {
  */
 function validate_block_tuples(
   block: PlainRecord,
-  key: "formulas" | "refs" | "errors",
+  key: "formulas" | "errors",
   path: string,
   errors: DocumentValidationError[],
   cell_count: number | undefined,
@@ -2664,8 +2666,7 @@ function validate_block_tuples(
       offsets.add(entry[0]);
     }
 
-    if (key === "refs") validate_address(entry[1], `${entry_path}[1]`, errors);
-    else if (key === "formulas" && typeof entry[1] !== "string") {
+    if (key === "formulas" && typeof entry[1] !== "string") {
       invalid(errors, `${entry_path}[1]`, "Formula source must be a string");
     } else if (
       key === "errors" &&
@@ -2707,8 +2708,12 @@ function validate_block_shape(
     invalid(errors, `${path}.values`, "Block values must match its dimensions");
   }
 
+  if (ownValue(block, "refs") !== undefined) {
+    invalid(errors, `${path}.refs`, REFERENCE_VALUE_REFUSED);
+  }
+
   const offsets = new Set<number>();
-  for (const key of ["formulas", "refs", "errors"] as const) {
+  for (const key of ["formulas", "errors"] as const) {
     validate_block_tuples(block, key, path, errors, cell_count, offsets);
   }
 
@@ -3517,30 +3522,6 @@ function validate_block_cells(block: SheetSnapshot["cells"][number], scope: Bloc
   }
 }
 
-/** Report each reference cell of `block`, at `path`, whose target is not in an existing sheet. */
-function validate_block_references(
-  block: SheetSnapshot["cells"][number],
-  path: string,
-  sheet_by_id: ReadonlyMap<string, SheetSnapshot>,
-  errors: DocumentValidationError[],
-): void {
-  for (let cell_index = 0; cell_index < block.cells.length; cell_index++) {
-    const cell = block.cells[cell_index];
-    // The shape checks reject holes; this only narrows the type.
-    if (cell === undefined || cell.value.kind !== "ref") continue;
-    const target_sheet = sheet_by_id.get(cell.value.target.sheet);
-    const target_path = `${path}.cells[${cell_index}].value.target`;
-    if (!target_sheet) {
-      invalid(errors, target_path, "Cell reference sheet must exist", "missing-reference");
-    } else if (
-      cell.value.target.row >= target_sheet.rowCount ||
-      cell.value.target.col >= target_sheet.columns.length
-    ) {
-      invalid(errors, target_path, "Cell reference target lies outside the sheet", "out-of-bounds");
-    }
-  }
-}
-
 /**
  * Whether two in-bounds cells share an address. Each cell gets a sorted 8-byte
  * key instead of a Set entry: a Set entry costs about 100 bytes, so a Set
@@ -3911,15 +3892,6 @@ function validate_json_safe_snapshot(
   const sheet_by_id = new Map(validated.sheets.map((sheet) => [sheet.id, sheet]));
   for (let sheet_index = 0; sheet_index < validated.sheets.length; sheet_index++) {
     const sheet = validated.sheets[sheet_index]!;
-    for (const [block_index, block] of sheet.cells.entries()) {
-      validate_block_references(
-        block,
-        `sheets[${sheet_index}].cells[${block_index}]`,
-        sheet_by_id,
-        errors,
-      );
-    }
-
     for (const [link_index, hyperlink] of (sheet.hyperlinks ?? []).entries()) {
       if (hyperlink.target.kind !== "internal") continue;
       const target = hyperlink.target.range;

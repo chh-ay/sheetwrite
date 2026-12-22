@@ -416,7 +416,7 @@ describe("ClipboardController", () => {
   });
 
   it.each([false, true])(
-    "round-trips formulas, refs and styles through the browser custom clipboard format (per-cell reads: %p)",
+    "round-trips formulas and styles through the browser custom clipboard format (per-cell reads: %p)",
     async (per_cell_reads) => {
       const h = clipboard_harness({ perCellReads: per_cell_reads });
       h.set(0, 0, "=B1", { bold: true, backgroundColor: "#abcdef" });
@@ -424,7 +424,7 @@ describe("ClipboardController", () => {
         {
           op: "set",
           addr: h.at(0, 1),
-          value: { kind: "ref", target: h.at(1, 1) },
+          value: { kind: "formula", src: "=$B$2" },
           style: { italic: true },
         },
       ]);
@@ -438,7 +438,7 @@ describe("ClipboardController", () => {
       await expect(h.paste(2, 0)).resolves.toBe("done");
       expect(h.formula(2, 0)).toBe("=B3");
       expect(h.style(2, 0)).toEqual({ bold: true, backgroundColor: "#abcdef" });
-      expect(h.store.getRefTarget(h.at(2, 1))).toEqual(h.at(1, 1));
+      expect(h.formula(2, 1)).toBe("=$B$2");
       expect(h.style(2, 1)).toEqual({ italic: true });
     },
   );
@@ -701,7 +701,7 @@ describe("spill clipboard commands", () => {
 });
 
 describe("SheetwriteStore clipboard bulk reads", () => {
-  it("returns discontiguous sorted rows with formulas, refs, and base styles", () => {
+  it("returns discontiguous sorted rows with formulas and base styles", () => {
     const store = new SheetwriteStore(makeWorkbook(10), makeColumnarData(10));
     try {
       store.applyTransaction({
@@ -715,14 +715,13 @@ describe("SheetwriteStore clipboard bulk reads", () => {
           {
             op: "set",
             addr: { sheet: "s1", row: 1, col: 1 },
-            value: { kind: "ref", target: { sheet: "s1", row: 0, col: 1 } },
+            value: { kind: "literal", value: 5 },
             style: { italic: true },
           },
         ],
       });
       const rich = store.getClipboardWindow("s1", { start: 0, end: 2 }, [1]);
       expect(rich.formulas).toEqual([{ offset: 0, source: "=1+1" }]);
-      expect(rich.refs).toEqual([{ offset: 1, target: { sheet: "s1", row: 0, col: 1 } }]);
       expect(rich.styles[rich.styleIds[0]!]).toMatchObject({ bold: true });
       expect(rich.styles[rich.styleIds[1]!]).toMatchObject({ italic: true });
 
@@ -734,12 +733,6 @@ describe("SheetwriteStore clipboard bulk reads", () => {
       expect(sorted.ffiCalls).toBe(4);
       const sorted_rows = Array.from(sorted.dataRows);
       expect(sorted.formulas).toEqual([{ offset: sorted_rows.indexOf(0), source: "=1+1" }]);
-      expect(sorted.refs).toEqual([
-        {
-          offset: sorted_rows.indexOf(1),
-          target: { sheet: "s1", row: 0, col: 1 },
-        },
-      ]);
     } finally {
       store.dispose();
     }

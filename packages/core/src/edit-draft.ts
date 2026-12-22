@@ -1,3 +1,4 @@
+import type { EditNavigate } from "./editor.js";
 import type { Grid } from "./types/grid.js";
 
 /**
@@ -27,11 +28,14 @@ export interface EditDraftChannel {
    * cannot be edited as text.
    */
   setText(text: string, selectionStart: number, selectionEnd: number): boolean;
+  /** The caret in the open cell editor's text; null when no text is edited in the cell. */
+  caret(): number | null;
   /**
-   * Commit the open cell edit in place. False when the edit stays open
-   * because its formula does not parse; the user is told why.
+   * Commit the open cell edit and move as the key does; without `navigate`, as
+   * Excel's Enter button does. False when the edit stays open because its
+   * formula does not parse; the user is told why.
    */
-  commit(): boolean;
+  commit(navigate?: EditNavigate): boolean;
   cancel(): void;
 }
 

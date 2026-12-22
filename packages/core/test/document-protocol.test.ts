@@ -100,7 +100,7 @@ function rich_snapshot(): WorkbookSnapshot {
               {
                 rowOffset: 2,
                 colOffset: 1,
-                value: { kind: "ref", target: { sheet: "sheet-b", row: 0, col: 0 } },
+                value: { kind: "formula", src: "=Lookup!A1" },
               },
               {
                 rowOffset: 1,
@@ -295,9 +295,6 @@ describe("workbook document protocol", () => {
   });
 
   it("rejects malformed blocks, cells, ranges, values, and styles at exact paths", () => {
-    const sheet = rich_snapshot().sheets[0]!;
-    const block = sheet.cells[0]!;
-    const cell = block.cells[0]!;
     const conditional_format = {
       range: { sheet: "sheet-b", start: { row: 0, col: 0 }, end: { row: 1, col: 0 } },
       when: { kind: "greaterThan", value: 0 },
@@ -319,8 +316,10 @@ describe("workbook document protocol", () => {
         path: `${cell_path}.value.src`,
       },
       {
-        value: with_first_cell({ value: { kind: "ref", target: null } }),
-        path: `${cell_path}.value.target`,
+        value: with_first_cell({
+          value: { kind: "ref", target: { sheet: "sheet-b", row: 0, col: 0 } },
+        }),
+        path: `${cell_path}.value.kind`,
       },
       { value: with_first_cell({ style: null }), path: `${cell_path}.style` },
       { value: with_first_cell({ style: { bold: "yes" } }), path: `${cell_path}.style.bold` },
@@ -381,22 +380,6 @@ describe("workbook document protocol", () => {
           ],
         }),
         path: "sheets[0].conditionalFormats[0].range.start.row",
-      },
-      {
-        value: with_first_cell({
-          ...cell,
-          value: { kind: "ref", target: { sheet: "missing", row: 0, col: 0 } },
-        }),
-        path: `${cell_path}.value.target`,
-        code: "missing-reference",
-      },
-      {
-        value: with_first_cell({
-          ...cell,
-          value: { kind: "ref", target: { sheet: "sheet-b", row: 99, col: 0 } },
-        }),
-        path: `${cell_path}.value.target`,
-        code: "out-of-bounds",
       },
       {
         value: with_workbook({
@@ -1129,10 +1112,6 @@ describe("compressed restore operation admission", () => {
     colCount: 2,
     values: ["résumé", null, 42, true],
     formulas: [[1, "=A1"]] as [number, string][],
-    refs: [[2, { sheet: "s1", row: 0, col: 0 }]] as [
-      number,
-      { sheet: string; row: number; col: number },
-    ][],
     styleTable: [{ bold: true }],
     styleIds: [0, 0, 0, 0],
   };
@@ -1168,7 +1147,7 @@ describe("compressed restore operation admission", () => {
       raw_restore(new TextEncoder().encode(JSON.stringify({ ...restored_block, values: [1] }))),
       raw_restore(
         new TextEncoder().encode(
-          JSON.stringify({ ...restored_block, refs: [[4, { sheet: "s1", row: 0, col: 0 }]] }),
+          JSON.stringify({ ...restored_block, refs: [[2, { sheet: "s1", row: 0, col: 0 }]] }),
         ),
       ),
       raw_restore(
@@ -1180,22 +1159,6 @@ describe("compressed restore operation admission", () => {
               [1, "=A2"],
             ],
           }),
-        ),
-      ),
-      raw_restore(
-        new TextEncoder().encode(
-          JSON.stringify({
-            ...restored_block,
-            refs: [
-              [2, { sheet: "s1", row: 0, col: 0 }],
-              [2, { sheet: "s1", row: 1, col: 0 }],
-            ],
-          }),
-        ),
-      ),
-      raw_restore(
-        new TextEncoder().encode(
-          JSON.stringify({ ...restored_block, refs: [[1, { sheet: "s1", row: 0, col: 0 }]] }),
         ),
       ),
       raw_restore(

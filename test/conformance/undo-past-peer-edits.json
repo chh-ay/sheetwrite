@@ -1500,7 +1500,7 @@
           }
         ]
       ],
-      "failsInTypeScript": ["inserts a column before", "deletes column B"]
+      "failsInTypeScript": ["inserts a column before"]
     },
     {
       "name": "frozen columns removed",

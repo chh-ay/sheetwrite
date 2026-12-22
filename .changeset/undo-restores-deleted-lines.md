@@ -15,6 +15,10 @@ References change as Excel changes them:
 - `=SUM(A5:A1048576)` becomes `=SUM(A4:A1048576)` when row 1 is deleted, and no longer `=SUM(A4:A1048575)`.
 - A name whose cells are deleted or pasted over stays and reads `#REF!`. Before, a deleted one was gone and its formulas read `#NAME?`.
 
+Undo never writes over someone else's work: a note, merge, name, rule or setting stays as they wrote it. If they moved its rows or columns in the meantime, undo leaves it out.
+
+An undo that is too large is refused and stays in the list; before, it was thrown away.
+
 Two fixes on the way: a formula that spilled from another sheet and became `#REF!` left its old values below it, and a merge could shrink to a single cell.
 
-In `@sheetwrite/wasm`, `addRows`, `removeRows`, `insertCols` and `removeCols` return the formulas that undo has to write again (`LostFormulas`), or `undefined` when they refuse, instead of `true` or `false`. `rangeAfterCellMove`, `formulaAfterEdit` and `renameFormulaSheet` are new.
+In `@sheetwrite/wasm`, `addRows`, `removeRows`, `insertCols` and `removeCols` return the formulas that undo has to write again (`LostFormulas`), or `undefined` when they refuse, instead of `true` or `false`. `moveLosses` and `moveCellsLosses` return `MoveLosses`. `rangeAfterCellMove` is new.

@@ -18,7 +18,8 @@ import { getEngine } from "../engine.js";
 import { movedBlock } from "../operation-facts.js";
 import type { ConditionalFormatRule } from "../types/cell.js";
 import type { Range, SheetId } from "../types/coordinates.js";
-import type { DataValidationRule, DocumentOp } from "../types/document.js";
+import type { DataValidationRule, DocumentOp, NamedRangeSnapshot } from "../types/document.js";
+import { nameWithoutCells } from "./line-items.js";
 import { normalizedRange } from "./ranges.js";
 
 export type MoveCellsOperation = Extract<DocumentOp, { op: "moveCells" }>;
@@ -244,4 +245,14 @@ export function movedConditionalFormats(
     if (kept) kept_to.push(kept);
   }
   return { from: kept_from, to: [...kept_to, ...moving] };
+}
+
+/** A name's range follows as a formula's range does. */
+export function movedName(name: NamedRangeSnapshot, move: CellBlockMove): NamedRangeSnapshot {
+  if (!name.range) return name;
+
+  const range = moveCellRange(name.range, move);
+  if (!range) return nameWithoutCells(name);
+
+  return range === name.range ? name : { ...name, range };
 }

@@ -353,6 +353,7 @@ impl CellStore {
         }
         #[cfg(test)]
         FORMULA_EVALUATIONS.with(|count| count.set(count.get() + 1));
+        let calculation = not_loaded::Calculation::start();
         let enclosing_reads = can_be_one_value.then(start_runtime_reads);
         let resolved;
         let ast = if can_be_one_value {
@@ -362,7 +363,7 @@ impl CellStore {
             stored_ast
         };
 
-        let evaluated = self.evaluate_anchor(ast, anchor, &mut pass, settle);
+        let evaluated = calculation.settle(self.evaluate_anchor(ast, anchor, &mut pass, settle));
         pass.results.visiting.remove(id);
         if let Some(enclosing) = enclosing_reads {
             let reads = finish_runtime_reads(enclosing);

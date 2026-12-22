@@ -128,7 +128,14 @@ export function rebaseValidationRules(
   );
 }
 
-/** A name whose cells the edit deleted stays and reads `#REF!`, as in Excel. */
+/** A name whose cells an edit took stays and reads `#REF!`, as in Excel. */
+export function nameWithoutCells({
+  range: _taken,
+  ...name
+}: NamedRangeSnapshot): NamedRangeSnapshot {
+  return { ...name, formula: "=#REF!" };
+}
+
 function name_after(
   name: NamedRangeSnapshot,
   sheet_name: string,
@@ -140,12 +147,7 @@ function name_after(
     return formula === name.formula ? name : { ...name, formula };
   }
 
-  const moved = rebaseRangeAxis(name, edit.sheet, edit.axis, edit.remap);
-  if (moved) return moved;
-
-  const { range: _deleted, ...rest } = name;
-
-  return { ...rest, formula: "=#REF!" };
+  return rebaseRangeAxis(name, edit.sheet, edit.axis, edit.remap) ?? nameWithoutCells(name);
 }
 
 /** Moves the row heights, rules, frozen lines and names of `workbook` with the edited lines. */
@@ -301,9 +303,6 @@ function undoing(operation: ResizeOperation): LineEdit {
   };
 }
 
-/** The fourth number of a cell in `LostFormulas.cells` that holds a formula. */
-const NO_TARGET = 0xffff_ffff;
-
 /**
  * What one insert or delete of rows or columns takes from the workbook around
  * its cells. Made before the edit, it gives the operations that undo needs
@@ -322,19 +321,12 @@ export class LineRecord {
     const cells = lost_formulas.cells();
 
     for (const [index, src] of lost_formulas.sources().entries()) {
-      const [handle, row, col, target_handle, target_row, target_col] = cells.subarray(index * 6);
+      const [handle, row, col] = cells.subarray(index * 3);
       const sheet = sheets[handle!];
       if (sheet === undefined) continue;
 
       const addr = { sheet, row: row!, col: col! };
-      const target = sheets[target_handle!];
-
-      if (target_handle === NO_TARGET) {
-        this.formulas.push({ op: "set", addr, value: { kind: "formula", src } });
-      } else if (target !== undefined) {
-        const shown = { sheet: target, row: target_row!, col: target_col! };
-        this.formulas.push({ op: "set", addr, value: { kind: "ref", target: shown } });
-      }
+      this.formulas.push({ op: "set", addr, value: { kind: "formula", src } });
     }
   }
 

@@ -6,13 +6,12 @@
  */
 import type { CellStore } from "@sheetwrite/wasm";
 
+import { cellA1 } from "../a1.js";
 import { compareCodeUnits } from "../plain-data.js";
 import type { CellHyperlink } from "../types/cell.js";
 import type { CellAddress, MergeRange, SheetId } from "../types/coordinates.js";
 import type { DocumentOp, ProtectedRange, Sheet } from "../types/document.js";
 import {
-  type CellPosition,
-  cellPosition,
   linkObject,
   linkOf,
   mergeArea,
@@ -43,9 +42,6 @@ export interface MovedSheetObjects {
   readonly restores: readonly DocumentOp[];
 }
 
-const cell_key = ({ rowIndex: row_index, columnIndex: column_index }: CellPosition): string =>
-  `${row_index},${column_index}`;
-
 /** The engine's order, so that a list is the same whether it was changed here or read again. */
 const by_id = (one: { id: string }, other: { id: string }): number =>
   compareCodeUnits(one.id, other.id);
@@ -70,7 +66,7 @@ const without_id = <T extends { id: string }>(list: readonly T[] = [], id: strin
   list.filter((item) => item.id !== id);
 
 export class SheetObjects {
-  /** By sheet, the id of the note on a cell and of the merge that starts there. */
+  /** By sheet, the id of the note on a cell, such as `B2`, and of the merge of an area. */
   private readonly notes = new Map<SheetId, Map<string, string>>();
   private readonly merges = new Map<SheetId, Map<string, string>>();
   private last_id = 0;
@@ -80,11 +76,11 @@ export class SheetObjects {
     readonly [Type in ObjectType]: (sheet: Sheet, objects: readonly ObjectTypes[Type][]) => void;
   } = {
     note: (sheet, notes) => {
-      this.notes.set(sheet.id, new Map(notes.map(({ id, cell }) => [cell_key(cell), id])));
+      this.notes.set(sheet.id, new Map(notes.map(({ id, cell }) => [cell, id])));
       sheet.notes = notes.map((note) => noteOf(sheet.id, note));
     },
     merge: (sheet, merges) => {
-      this.merges.set(sheet.id, new Map(merges.map(({ id, area }) => [cell_key(area.first), id])));
+      this.merges.set(sheet.id, new Map(merges.map(({ id, area }) => [area, id])));
       sheet.merges = merges.map(mergeOf);
     },
     link: (sheet, links) => {
@@ -157,8 +153,8 @@ export class SheetObjects {
     const sheet_id = addr.sheet;
     const sheet = this.sheets.sheetMeta(sheet_id);
     const ids = ids_of(this.notes, sheet_id);
-    const key = cell_key(cellPosition(addr));
-    const known_id = ids.get(key);
+    const cell = cellA1(addr.row, addr.col);
+    const known_id = ids.get(cell);
     const is_on_cell = (note: { addr: CellAddress }) =>
       note.addr.row === addr.row && note.addr.col === addr.col;
 
@@ -166,7 +162,7 @@ export class SheetObjects {
       if (known_id === undefined) return false;
       if (!this.change([{ type: "note", sheetId: sheet_id, remove: known_id }])) return false;
 
-      ids.delete(key);
+      ids.delete(cell);
       sheet.notes = sheet.notes?.filter((note) => !is_on_cell(note));
 
       return true;
@@ -176,7 +172,7 @@ export class SheetObjects {
     if (!this.change([{ type: "note", sheetId: sheet_id, put }])) return false;
 
     const note = noteOf(sheet_id, put);
-    ids.set(key, put.id);
+    ids.set(cell, put.id);
     sheet.notes =
       known_id === undefined
         ? [...(sheet.notes ?? []), note]
@@ -190,7 +186,7 @@ export class SheetObjects {
     if (!this.change([{ type: "merge", sheetId, put }])) return false;
 
     const sheet = this.sheets.sheetMeta(sheetId);
-    ids_of(this.merges, sheetId).set(cell_key(put.area.first), put.id);
+    ids_of(this.merges, sheetId).set(put.area, put.id);
     sheet.merges = [...(sheet.merges ?? []), mergeOf(put)];
 
     return true;
@@ -199,12 +195,12 @@ export class SheetObjects {
   /** The caller has checked that the sheet has this merge. */
   removeMerge(sheetId: SheetId, merge: MergeRange): boolean {
     const ids = ids_of(this.merges, sheetId);
-    const key = cell_key(mergeArea(merge).first);
-    const id = ids.get(key);
+    const area = mergeArea(merge);
+    const id = ids.get(area);
     if (id === undefined || !this.change([{ type: "merge", sheetId, remove: id }])) return false;
 
     const sheet = this.sheets.sheetMeta(sheetId);
-    ids.delete(key);
+    ids.delete(area);
     // Merges don't overlap, so only one of them starts there.
     sheet.merges = sheet.merges?.filter(({ r0, c0 }) => r0 !== merge.r0 || c0 !== merge.c0);
 

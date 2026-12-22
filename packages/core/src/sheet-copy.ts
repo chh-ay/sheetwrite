@@ -138,9 +138,6 @@ function copy_sheet(
       const { value } = cell;
       if (value.kind === "formula")
         return { ...cell, value: { kind: "formula", src: rewrite(value.src) } };
-      if (value.kind === "ref" && value.target.sheet === source.id) {
-        return { ...cell, value: { kind: "ref", target: { ...value.target, sheet: target.id } } };
-      }
       return structuredClone(cell);
     }),
   }));

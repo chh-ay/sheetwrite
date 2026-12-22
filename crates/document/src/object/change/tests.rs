@@ -4,7 +4,7 @@ use super::ObjectChanges;
 use crate::ids::SheetId;
 use crate::record::{from_json, to_json, RecordError};
 
-const PUT: &str = r#"{"type":"note","sheetId":"s1","put":{"id":"n1","cell":{"rowIndex":0,"columnIndex":0},"text":"a"}}"#;
+const PUT: &str = r#"{"type":"note","sheetId":"s1","put":{"id":"n1","cell":"A1","text":"a"}}"#;
 const REMOVE: &str = r#"{"type":"link","sheetId":"s1","remove":"l1"}"#;
 
 fn error(changes: &str) -> Option<RecordError> {
@@ -27,7 +27,7 @@ fn saved_changes_follow_a_later_edit_of_their_sheet() {
     let inserted = Shift::Lines(LineShift::Insert(first_row));
     let removed = Shift::Lines(LineShift::Remove(first_row));
 
-    let moved_note = PUT.replace("\"rowIndex\":0", "\"rowIndex\":1");
+    let moved_note = PUT.replace("A1", "A2");
     let after_insert = changes.clone().after_shift(&edited, inserted);
     assert_eq!(to_json(&after_insert), format!("[{moved_note},{REMOVE}]"));
 

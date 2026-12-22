@@ -287,6 +287,8 @@ describe("hyperlink policy", () => {
     const before_removal = store.getWorkbook().sheets[0]!.hyperlinks;
     expect(grid.removeSheet("destination").status).toBe("applied");
     expect(store.getWorkbook().sheets[0]!.hyperlinks![0]!.target).toEqual({ kind: "broken" });
+    const reopened = SheetwriteStore.fromSnapshot(store.exportSnapshot());
+    expect(reopened.getWorkbook().sheets[0]!.hyperlinks![0]!.target).toEqual({ kind: "broken" });
     grid.undo();
     expect(store.getWorkbook().sheets[0]!.hyperlinks).toEqual(before_removal);
   });

@@ -12,6 +12,7 @@ import {
   type EngineInstance,
   FAMILY_BITS,
   type LostFormulas,
+  type MoveLosses,
   packTexts,
   type PivotOutput,
   type RangeSnapshot,
@@ -78,6 +79,7 @@ import {
   isValidCalculationSettings,
   type SnapshotResourceLimits,
   storedCalculationSettings,
+  REFERENCE_VALUE_REFUSED,
 } from "../document-protocol.js";
 import {
   getEngine,
@@ -143,11 +145,7 @@ import {
   uncomputedPivotResult,
 } from "../pivot.js";
 import { cloneColumnFilter, cloneJsonValue } from "../plain-data.js";
-import {
-  consumeSourceSnapshot,
-  type RangeSourceProjection,
-  referenceTargetFromPacked,
-} from "../reference.js";
+import { consumeSourceSnapshot, type RangeSourceProjection } from "../reference.js";
 import { forgetRemovedSheet } from "../removed-sheet.js";
 import { renameSheetInRules } from "../renamed-sheet.js";
 import {
@@ -272,6 +270,7 @@ import {
   moveCellRange,
   type MoveCellsOperation,
   movedConditionalFormats,
+  movedName,
   type MovedSheetRules,
   movedValidationRules,
 } from "./move-cells.js";
@@ -386,14 +385,12 @@ const DEFAULT_PAGED_CHUNK_ROWS = 4_096;
 /** Per-sheet budget for clean, unpinned chunks; dirty or visible chunks stay resident. */
 const DEFAULT_PAGED_CACHE_BYTES = 32 * 1024 * 1024;
 const DEFAULT_PAGED_DIRTY_CELL_LIMIT = 1_000_000;
-const MAX_PAGED_REFERENCE_SIMULATION_ENTRIES = 100_000;
 
 /** Store-local compact history resource. Never serialize `resource`. */
 export interface CompactRangeHistory {
   readonly range: Range;
   readonly resource: RangeSnapshot;
   readonly byteLength: number;
-  readonly refs: ReadonlyArray<[offset: number, target: CellAddress]>;
   toDocumentOp(
     range: Range,
     preparation?: TransactionPreparation,
@@ -418,8 +415,6 @@ export interface RangeMutationAllocationStats {
   readonly historyMaterializations: number;
   readonly historyDisposals: number;
   readonly styleDictionaryEntries: number;
-  readonly admissionReferenceEntriesScanned: number;
-  readonly admissionReferenceMapsMaterialized: number;
 }
 
 export interface SheetwriteStoreOptions {
@@ -431,8 +426,6 @@ export interface SheetwriteStoreOptions {
   cacheBytes?: number;
   /** Maximum sparse local edits retained outside the clean page cache. Defaults to 1,000,000 cells; further edits reject atomically. */
   dirtyCellLimit?: number;
-  /** Maximum clean references retained for exact multi-operation remove-sheet simulation. */
-  referenceSimulationLimit?: number;
   /** Decides which protected cells a local edit may change; servers must still check every edit. */
   protectionResolver?: ProtectionResolver;
   /** What happens to a transaction with denied operations: `atomic` (default) rejects it, `partial` skips them. */
@@ -690,8 +683,6 @@ export class StoreDataEngine {
     historySnapshotBytes: 0,
     historyMaterializations: 0,
     historyDisposals: 0,
-    admissionReferenceEntriesScanned: 0,
-    admissionReferenceMapsMaterialized: 0,
   };
 
   /**
@@ -711,20 +702,6 @@ export class StoreDataEngine {
         errorMessage(
           "store-initialization-required",
           "Sheetwrite: await initSheetwrite() before constructing SheetwriteStore. Calling load() from @sheetwrite/wasm does not initialize core.",
-        ),
-      );
-    }
-
-    if (
-      options.referenceSimulationLimit !== undefined &&
-      (!Number.isSafeInteger(options.referenceSimulationLimit) ||
-        options.referenceSimulationLimit <= 0)
-    ) {
-      throw store_failure(
-        "invalid-argument",
-        errorMessage(
-          "store-reference-simulation-limit-invalid",
-          "Sheetwrite: referenceSimulationLimit must be a positive safe integer",
         ),
       );
     }
@@ -760,21 +737,13 @@ export class StoreDataEngine {
       this.loads = new CellLoads(this.wasm, this.sheets, this.storage_options.storage === "paged");
       this.view = new StoreViewState(this.wasm, this.sheets);
       this.window_reader = new StoreWindowReader(this.wasm, this.sheets, this.styles);
-      this.snapshot_codec = new StoreSnapshotCodec(
-        workbook,
-        this.window_reader,
-        this.sheets.idsByHandle,
-      );
+      this.snapshot_codec = new StoreSnapshotCodec(workbook, this.window_reader);
       this.paged_dirty_preflight =
         options.storage === "paged"
           ? new PagedDirtyPreflight(
               this.wasm,
               this.sheets,
-              this.sheets.idsByHandle,
-              this.range_mutation_stats,
-              this.boundary_accounting,
               options.dirtyCellLimit ?? DEFAULT_PAGED_DIRTY_CELL_LIMIT,
-              options.referenceSimulationLimit ?? MAX_PAGED_REFERENCE_SIMULATION_ENTRIES,
             )
           : null;
 
@@ -1198,7 +1167,7 @@ export class StoreDataEngine {
       rows,
       cols,
     );
-    return snapshot ? consumeSourceSnapshot(snapshot, this.sheets.idsByHandle) : null;
+    return snapshot ? consumeSourceSnapshot(snapshot) : null;
   }
 
   private named_range_scope(scope: SheetId | undefined): number {
@@ -1745,7 +1714,7 @@ export class StoreDataEngine {
   }
 
   pagedDirtyCapacityIssue(patches: readonly DocumentOp[]): MutationIssue | null {
-    return this.paged_dirty_preflight?.issue(patches, this.resource_operation) ?? null;
+    return this.paged_dirty_preflight?.issue(patches) ?? null;
   }
 
   /** Throw `IncompleteDataError` while a paged sheet has unloaded cells a query would need. */
@@ -1802,24 +1771,6 @@ export class StoreDataEngine {
       ];
     }
 
-    const reference_coordinates = resource.referenceOffsets();
-    const reference_targets = resource.referenceTargets();
-    const refs: Array<[number, CellAddress]> = new Array(reference_coordinates.length / 2);
-    for (let index = 0; index < refs.length; index++) {
-      const coordinate = index * 2;
-      const packed_target = reference_targets.subarray(index * 3, index * 3 + 3);
-      const target = referenceTargetFromPacked(packed_target, this.sheets.idsByHandle);
-      if (!target) {
-        resource.free();
-        throw new Error("history snapshot contains an unknown reference target");
-      }
-
-      refs[index] = [
-        reference_coordinates[coordinate]! * cols + reference_coordinates[coordinate + 1]!,
-        target,
-      ];
-    }
-
     let disposed = false;
     const history: CompactRangeHistory = {
       range,
@@ -1829,7 +1780,6 @@ export class StoreDataEngine {
         return resource;
       },
 
-      refs,
       toDocumentOp: (target, preparation) => {
         if (disposed) throw new Error("history range snapshot already disposed");
         this.range_mutation_stats.historyMaterializations += 1;
@@ -1881,7 +1831,6 @@ export class StoreDataEngine {
           colCount: cols,
           values,
           formulas: formulas.length > 0 ? formulas : undefined,
-          refs: refs.length > 0 ? refs.map(([offset, ref]) => [offset, { ...ref }]) : undefined,
           errors: errors.length > 0 ? errors.sort(([left], [right]) => left - right) : undefined,
           styleTable: style_table,
           styleIds: style_ids,
@@ -1955,7 +1904,7 @@ export class StoreDataEngine {
     }
 
     try {
-      return resource.exportMemoryState(handle);
+      return resource.exportMemoryState();
     } finally {
       resource.free();
     }
@@ -2522,14 +2471,6 @@ export class StoreDataEngine {
     return loops;
   }
 
-  /** Plain-reference target at `addr`, or null when the cell is not a ref. */
-  getRefTarget(addr: CellAddress): CellAddress | null {
-    return referenceTargetFromPacked(
-      this.wasm.referenceTarget(this.sheets.handleOf(addr.sheet), addr.row, addr.col),
-      this.sheets.idsByHandle,
-    );
-  }
-
   /**
    * Recalculates the formulas that waited on the families in `mask`. Pivots
    * and the data model wait in the workbook until the pivot family arrives,
@@ -2670,22 +2611,15 @@ export class StoreDataEngine {
     );
     this.record_window_boundary(window, "export");
     const formulas: Array<{ offset: number; source: string }> = [];
-    const refs: Array<{ offset: number; target: CellAddress }> = [];
     const source_snapshot = this.window_reader.captureSourcesForRows(sheet, data_rows, cols);
     const spill_derived = source_snapshot?.spillDerived() ?? new Uint8Array();
     if (source_snapshot) {
-      const sources = consumeSourceSnapshot(source_snapshot, this.sheets.idsByHandle);
+      const sources = consumeSourceSnapshot(source_snapshot);
       for (let index = 0; index < sources.formulaOffsets.length; index++) {
         formulas.push({
           offset: sources.formulaOffsets[index]!,
           source: sources.formulaSources[index]!,
         });
-      }
-
-      for (let index = 0; index < sources.referenceOffsets.length; index++) {
-        const offset = sources.referenceOffsets[index]!;
-        const target = sources.referenceAt(offset);
-        if (target) refs.push({ offset, target });
       }
     }
 
@@ -2712,7 +2646,6 @@ export class StoreDataEngine {
       styles: window.styles,
       spillDerived: spill_derived,
       formulas,
-      refs,
       errors,
       ffiCalls: (window.ffiCalls ?? 0) + (source_snapshot ? 2 : 1),
       transferredElements:
@@ -2721,7 +2654,6 @@ export class StoreDataEngine {
         data_rows.length +
         window.styles.length +
         formulas.length * 2 +
-        refs.length * 4 +
         spill_derived.length,
     };
   }
@@ -2938,21 +2870,11 @@ export class StoreDataEngine {
     unread.push(...(this.loads.inSheet(meta, Number.POSITIVE_INFINITY)?.ranges ?? []));
     const captured = this.window_reader.capturePersistedCells(sheet);
     const formulas = new Map<number, string>();
-    const references = new Map<number, CellAddress>();
     for (const [index, offset] of captured.formulaOffsets.entries()) {
       const source = captured.formulaSources[index];
       if (source === undefined) throw new Error("Missing persisted formula source");
 
       formulas.set(offset, source);
-    }
-    for (const [index, offset] of captured.referenceOffsets.entries()) {
-      const target = referenceTargetFromPacked(
-        captured.referenceTargets.subarray(index * 3, index * 3 + 3),
-        this.sheets.idsByHandle,
-      );
-      if (!target) throw new Error("Missing persisted reference target");
-
-      references.set(offset, target);
     }
 
     const cells = captured.values.map((value, index): SnapshotCell => {
@@ -2961,7 +2883,6 @@ export class StoreDataEngine {
       if (row === undefined || col === undefined)
         throw new Error("Missing persisted cell coordinate");
       const formula = formulas.get(index);
-      const reference = references.get(index);
       const error = captured.errors.get(index);
 
       return {
@@ -2969,11 +2890,9 @@ export class StoreDataEngine {
         colOffset: col,
         value: formula
           ? { kind: "formula", src: formula }
-          : reference
-            ? { kind: "ref", target: reference }
-            : error !== undefined
-              ? { kind: "error", error }
-              : { kind: "literal", value },
+          : error !== undefined
+            ? { kind: "error", error }
+            : { kind: "literal", value },
         style: captured.styles[index],
       };
     });
@@ -3038,43 +2957,54 @@ export class StoreDataEngine {
   }
 
   /**
-   * Cells, at their address before the move, whose formula a move back
-   * cannot restore: a range that lost a moved row or column at its edge.
-   * History captures them before the move applies.
+   * What the inverse of `patch` cannot restore: formulas outside the moved cells, and names, that lost
+   * a reference or a row or column at the edge of a range. History reads it before the move applies.
    */
-  moveLosses(patch: Extract<DocumentOp, { op: "moveRows" | "moveColumns" }>): CellAddress[] {
-    const handle = this.sheets.handles.get(patch.sheet);
-    if (handle === undefined) return [];
+  moveLosses(patch: Extract<DocumentOp, { op: "moveRows" | "moveColumns" | "moveCells" }>): {
+    cells: CellAddress[];
+    names: NamedRangeSnapshot[];
+  } {
+    const lost =
+      patch.op === "moveCells"
+        ? this.lost_by_cut(patch)
+        : this.wasm.moveLosses(
+            this.sheets.handleOf(patch.sheet),
+            patch.op === "moveColumns",
+            patch.from,
+            patch.count,
+            patch.to,
+          );
+    if (!lost) return { cells: [], names: [] };
 
-    const records = this.wasm.moveLosses(
-      handle,
-      patch.op === "moveColumns",
-      patch.from,
-      patch.count,
-      patch.to,
-    );
-    const losses: CellAddress[] = [];
-    for (let index = 0; index + 2 < records.length; index += 3) {
-      const sheet = this.sheets.idsByHandle[records[index] ?? -1];
-      const row = records[index + 1];
-      const col = records[index + 2];
-      if (sheet !== undefined && row !== undefined && col !== undefined) {
-        losses.push({ sheet, row, col });
-      }
+    const records = lost.cells();
+    const lost_names = new Set(lost.names());
+    lost.free();
+
+    const cells: CellAddress[] = [];
+    for (let index = 0; index < records.length; index += 3) {
+      const [handle, row, col] = records.subarray(index, index + 3);
+      const sheet = this.sheets.idsByHandle[handle!];
+      if (sheet !== undefined) cells.push({ sheet, row: row!, col: col! });
     }
-    return losses;
+
+    const names = (this.workbook.namedRanges ?? []).filter(({ name, scope }) => {
+      const sheet = scope === undefined ? "" : this.sheets.handleOf(scope);
+      return lost_names.has(`${sheet}\n${name}`);
+    });
+
+    return { cells, names };
   }
 
-  /** Cells outside both blocks, at their address before the move, whose formula a move back cannot restore. */
-  moveCellsLosses(patch: MoveCellsOperation): CellAddress[] {
+  private lost_by_cut(patch: MoveCellsOperation): MoveLosses | null {
     const move = cellBlockMove(patch);
     const { from, to } = move;
     const handle = this.sheets.handles.get(from.sheet);
     const to_handle = this.sheets.handles.get(to.sheet);
-    if (handle === undefined || to_handle === undefined) return [];
+    if (handle === undefined || to_handle === undefined) return null;
+
     this.load_made_blanks(patch);
 
-    const records = this.wasm.moveCellsLosses(
+    return this.wasm.moveCellsLosses(
       handle,
       from.start.row,
       from.start.col,
@@ -3085,16 +3015,6 @@ export class StoreDataEngine {
       to.start.col,
       move.shift,
     );
-    const losses: CellAddress[] = [];
-    for (let index = 0; index + 2 < records.length; index += 3) {
-      const sheet = this.sheets.idsByHandle[records[index] ?? -1];
-      const row = records[index + 1];
-      const col = records[index + 2];
-      if (sheet !== undefined && row !== undefined && col !== undefined) {
-        losses.push({ sheet, row, col });
-      }
-    }
-    return losses;
   }
 
   /** The operation that moves every row of `patch` back, or `null` for an invalid order. */
@@ -3302,7 +3222,7 @@ export class StoreDataEngine {
       if (!snapshot) continue;
 
       const spill_derived = snapshot.spillDerived();
-      const sources = consumeSourceSnapshot(snapshot, this.sheets.idsByHandle);
+      const sources = consumeSourceSnapshot(snapshot);
       for (const [row_index, row] of rows.entries()) {
         const columns = by_row.get(row);
         if (!columns) throw new Error("Missing row in cell capture");
@@ -3310,7 +3230,6 @@ export class StoreDataEngine {
         for (const [col_index, col] of cols.entries()) {
           const offset = row_index * cols.length + col_index;
           const formula = sources.formulaAt(offset);
-          const reference = sources.referenceAt(offset);
           for (const index of columns.get(col) ?? []) {
             const cell = captured[index];
             if (!cell) throw new Error("Missing resolved cell in cell capture");
@@ -3318,11 +3237,9 @@ export class StoreDataEngine {
             cell.isSpillChild = Boolean(spill_derived[offset]);
             cell.value = formula
               ? { kind: "formula", src: formula }
-              : reference
-                ? { kind: "ref", target: reference }
-                : spill_derived[offset]
-                  ? { kind: "literal", value: null }
-                  : literal_value(cell);
+              : spill_derived[offset]
+                ? { kind: "literal", value: null }
+                : literal_value(cell);
           }
         }
       }
@@ -3402,14 +3319,11 @@ export class StoreDataEngine {
     const empty_style_slots = occupied_only
       ? snapshot.styles.map((style) => Object.keys(style).length === 0)
       : [];
-    // A formula or reference can resolve to empty and still be cleared.
+    // A formula can resolve to empty and still be cleared.
     const sources = occupied_only
       ? this.capture_source_projection(bounds.sheet, bounds.start.row, bounds.start.col, rows, cols)
       : null;
-    const source_offsets = new Set([
-      ...(sources?.formulaOffsets ?? []),
-      ...(sources?.referenceOffsets ?? []),
-    ]);
+    const source_offsets = new Set(sources?.formulaOffsets);
 
     for (let offset = 0; offset < rows * cols; offset += 1) {
       const resolved = snapshot.values[offset] ?? null;
@@ -3476,20 +3390,6 @@ export class StoreDataEngine {
     }
 
     const formulas = block.formulas ?? [];
-    const refs = block.refs ?? [];
-    const reference_targets = new Uint32Array(refs.length * 3);
-
-    for (let index = 0; index < refs.length; index++) {
-      const target = refs[index]![1];
-      const target_handle = this.sheets.handles.get(target.sheet);
-      if (target_handle === undefined || !this.is_cell_in_bounds(target)) return false;
-
-      const packed = index * 3;
-      reference_targets[packed] = target_handle;
-      reference_targets[packed + 1] = target.row;
-      reference_targets[packed + 2] = target.col;
-    }
-
     const { textBuf: text_buf, textOffsets: text_offsets } = packTexts(texts);
     this.note_range_mutation_ffi(cell_count);
 
@@ -3507,8 +3407,6 @@ export class StoreDataEngine {
         wasm_styles,
         Uint32Array.from(formulas, ([offset]) => offset),
         formulas.map(([, source]) => source),
-        Uint32Array.from(refs, ([offset]) => offset),
-        reference_targets,
       ) === 0
     );
   }
@@ -3531,8 +3429,6 @@ export class StoreDataEngine {
     const styles = new Uint32Array(cells.length);
     const formula_offsets: number[] = [];
     const formula_sources: string[] = [];
-    const reference_offsets: number[] = [];
-    const reference_targets: number[] = [];
 
     for (let index = 0; index < cells.length; index++) {
       const cell = cells[index]!;
@@ -3548,12 +3444,6 @@ export class StoreDataEngine {
           write_scalar_wire(kinds, numbers, index, saved.value);
           if (typeof saved.value === "string") literal_texts.push(saved.value);
         }
-      } else if (cell.value.kind === "ref") {
-        const target_handle = this.sheets.handles.get(cell.value.target.sheet);
-        if (target_handle === undefined || !this.is_cell_in_bounds(cell.value.target)) return false;
-
-        reference_offsets.push(cell.offset);
-        reference_targets.push(target_handle, cell.value.target.row, cell.value.target.col);
       } else if (cell.value.kind === "error") {
         write_error_wire(kinds, numbers, index, cell.value.error);
       } else {
@@ -3582,8 +3472,6 @@ export class StoreDataEngine {
         styles,
         Uint32Array.from(formula_offsets),
         formula_sources,
-        Uint32Array.from(reference_offsets),
-        Uint32Array.from(reference_targets),
       ) === 0
     );
   }
@@ -3930,11 +3818,7 @@ export class StoreDataEngine {
         const cell_count = rows * cols;
         const style_table = block.styleTable ?? [];
         const style_ids = block.styleIds;
-        const exceptions = [
-          ...(block.formulas ?? []),
-          ...(block.refs ?? []),
-          ...(block.errors ?? []),
-        ];
+        const exceptions = [...(block.formulas ?? []), ...(block.errors ?? [])];
 
         if (
           bounds.start.row < 0 ||
@@ -5380,13 +5264,8 @@ export class StoreDataEngine {
     this.rewrite_charts((chart) =>
       mapChartSources(chart, (range) => moveCellRange(range, move) ?? "#REF!"),
     );
-    // A named range follows as a formula's range does; the engine moved its own copy.
-    for (const named_range of [...(this.workbook.namedRanges ?? [])]) {
-      if (!named_range.range) continue;
-      const range = moveCellRange(named_range.range, move);
-      if (range && range !== named_range.range)
-        this.upsert_moved_named_range({ ...named_range, range });
-    }
+    // The engine moved its own copy by the same rule.
+    this.workbook.namedRanges = this.workbook.namedRanges?.map((name) => movedName(name, move));
     this.refresh_named_formulas();
   }
 
@@ -5844,20 +5723,10 @@ export class StoreDataEngine {
 
     const formula =
       sources === undefined ? this.getFormula(addr) : sources?.formulaAt(source_offset);
-    const target =
-      sources === undefined ? this.getRefTarget(addr) : sources?.referenceAt(source_offset);
-
     if (value.kind === "formula") return formula === value.src;
-    if (value.kind === "ref") {
-      return (
-        target?.sheet === value.target.sheet &&
-        target.row === value.target.row &&
-        target.col === value.target.col
-      );
-    }
 
     const literal = value.kind === "error" ? value.error : value.value;
-    return formula == null && target == null && Object.is(current.resolved, literal);
+    return formula == null && Object.is(current.resolved, literal);
   }
 
   acknowledgeOperations(operations: readonly DocumentOp[], storageRevision?: bigint): void {
@@ -6242,7 +6111,7 @@ export class StoreDataEngine {
       for (const [snapshot, owner] of this.range_history) {
         history.push({
           replacement: replacement.importRangeMemoryState(
-            snapshot.resource.exportMemoryState(owner.sheetHandle),
+            snapshot.resource.exportMemoryState(),
             owner.sheetHandle,
             snapshot.range.start.row,
             snapshot.range.start.col,
@@ -6335,7 +6204,6 @@ export class StoreDataEngine {
     const numbers = new Float64Array(cell_count);
     const wasm_styles = new Uint32Array(cell_count);
     const formulas: Array<[number, string]> = [];
-    const refs: Array<[number, CellAddress]> = [];
     const texts: string[] = [];
     for (let col = 0; col < col_count; col++) {
       const column = columns[col]!;
@@ -6357,27 +6225,12 @@ export class StoreDataEngine {
         const parsed = columnar_scalar(value, column.type);
         if (parsed && typeof parsed === "object") {
           if (parsed.kind === "formula") formulas.push([offset, parsed.src]);
-          else if (parsed.kind === "ref") refs.push([offset, parsed.target]);
           else if (parsed.kind === "error") write_error_wire(kinds, numbers, offset, parsed.error);
           else write_columnar_value(kinds, numbers, texts, offset, parsed.value);
         } else {
           write_columnar_value(kinds, numbers, texts, offset, parsed);
         }
       }
-    }
-
-    const reference_targets = new Uint32Array(refs.length * 3);
-    for (let index = 0; index < refs.length; index++) {
-      const target = refs[index]![1];
-      const target_handle = this.sheets.handles.get(target.sheet);
-      if (target_handle === undefined || !this.is_cell_in_bounds(target)) {
-        throw new Error("columnar import contains invalid persisted sources");
-      }
-
-      const packed = index * 3;
-      reference_targets[packed] = target_handle;
-      reference_targets[packed + 1] = target.row;
-      reference_targets[packed + 2] = target.col;
     }
 
     // Column-major, as the column block takes its text.
@@ -6397,8 +6250,6 @@ export class StoreDataEngine {
       wasm_styles,
       Uint32Array.from(formulas, ([offset]) => offset),
       formulas.map(([, source]) => source),
-      Uint32Array.from(refs, ([offset]) => offset),
-      reference_targets,
     );
     if (applied !== 0) {
       throw new Error("columnar import contains invalid persisted sources");
@@ -6526,6 +6377,13 @@ function columnar_scalar(
   const unwrapped = data_cell_value(value);
   if (unwrapped && typeof unwrapped === "object" && unwrapped.kind === "literal") {
     return columnar_scalar(unwrapped.value, type);
+  }
+  // Host data is untyped at run time, and an unknown kind would load as a blank cell.
+  if (unwrapped && typeof unwrapped === "object" && (unwrapped.kind as string) === "ref") {
+    throw store_failure(
+      "invalid-argument",
+      errorMessage("store-reference-value-refused", `Sheetwrite: ${REFERENCE_VALUE_REFUSED}`),
+    );
   }
   return typeof unwrapped === "string" ? parseCellLiteralInput(unwrapped, type) : unwrapped;
 }

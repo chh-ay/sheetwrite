@@ -980,6 +980,10 @@
     "split": {
       "column": 14,
       "row": 15
+    },
+    "enterFormula": {
+      "column": 15,
+      "row": 15
     }
   }
 }

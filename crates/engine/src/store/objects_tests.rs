@@ -37,7 +37,7 @@ fn put_note(sheet_id: &str, row: u32) -> String {
 }
 
 fn note(row: u32) -> String {
-    format!(r#"{{"id":"n1","cell":{{"rowIndex":{row},"columnIndex":0}},"text":"a"}}"#)
+    format!(r#"{{"id":"n1","cell":"A{}","text":"a"}}"#, row + 1)
 }
 
 fn notes(store: &CellStore, sheet: SheetHandle) -> String {
@@ -72,7 +72,7 @@ fn objects_follow_an_edit_and_its_undo() {
 #[test]
 fn a_refused_edit_says_why_and_changes_nothing() {
     let (mut store, [sheet, _]) = store_with_a_note();
-    let merge = r#"[{"type":"merge","sheetId":"s1","put":{"id":"m1","area":{"first":{"rowIndex":4,"columnIndex":0},"last":{"rowIndex":5,"columnIndex":0}}}}]"#;
+    let merge = r#"[{"type":"merge","sheetId":"s1","put":{"id":"m1","area":"A5:A6"}}]"#;
     store.change_objects(merge);
 
     let cut = Cut::new(Area::new(cell(5, 0), cell(5, 0)), cell(9, 0)).unwrap();
@@ -129,7 +129,7 @@ fn objects_move_to_another_instance_of_the_engine() {
 fn cells_and_objects_move_together_or_not_at_all() {
     let (mut store, [sheet, _]) = store_with_a_note();
     let raw = sheet.raw();
-    store.change_objects(r#"[{"type":"merge","sheetId":"s1","put":{"id":"m1","area":{"first":{"rowIndex":4,"columnIndex":0},"last":{"rowIndex":5,"columnIndex":0}}}}]"#);
+    store.change_objects(r#"[{"type":"merge","sheetId":"s1","put":{"id":"m1","area":"A5:A6"}}]"#);
     store.set_number(raw, 2, 0, 7.0, 0);
     store.set_number(raw, 5, 0, 8.0, 0);
 
@@ -154,7 +154,7 @@ fn cells_and_objects_move_together_or_not_at_all() {
 fn a_merge_never_moves_across_the_frozen_rows() {
     let (mut store, [sheet, _]) = store_with_a_note();
     let raw = sheet.raw();
-    store.change_objects(r#"[{"type":"merge","sheetId":"s1","put":{"id":"m1","area":{"first":{"rowIndex":4,"columnIndex":0},"last":{"rowIndex":5,"columnIndex":0}}}}]"#);
+    store.change_objects(r#"[{"type":"merge","sheetId":"s1","put":{"id":"m1","area":"A5:A6"}}]"#);
     store.set_frozen_lines(raw, 2, 0);
 
     assert_eq!(store.move_rows(raw, 4, 2, 1), REFUSED_BY_OBJECT);

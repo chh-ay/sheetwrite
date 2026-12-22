@@ -19,6 +19,7 @@ use crate::cells::StyledCell;
 use crate::graph::DirtyRect;
 use crate::permute::{MovedColumn, PERMUTE_PARTIAL_SPILL};
 use crate::sheet_handle::SheetHandle;
+use crate::store::lost_formulas::MoveLosses;
 use crate::store::objects::REFUSED_BY_OBJECT;
 use crate::store::{CellStore, RangeWriteAt, BLOCK_INVALID, BLOCK_OK, BLOCK_RESOURCE_LIMIT};
 use crate::types::{cell_key, FormulaEntry, KIND_FORMULA};
@@ -179,13 +180,6 @@ impl CellMove {
 
 /// A visit of one cell or range reference; returns whether it changed it.
 type RefVisit<'a> = dyn FnMut(&mut Ast) -> bool + 'a;
-
-/// Whether the formula cell at `[sheet, row, column]` stays out of a losses walk.
-type CellFilter<'a> = dyn Fn(SheetHandle, u32, u32) -> bool + 'a;
-
-/// A change of a formula's tree on its sheet and its inverse; returns whether
-/// the change touched the tree.
-type RoundTrip<'a> = dyn Fn(&mut Ast, SheetHandle) -> bool + 'a;
 
 /// Run `visit` on every cell and range reference of `ast`, and return whether
 /// any visit changed one. Every other node kind is walked through its
@@ -377,7 +371,6 @@ impl CellStore {
         self.move_cell_references(&edit);
         let written =
             self.move_block_cells(&edit, revision) && self.clear_shift_gap(&edit, revision);
-        self.drop_invalid_references();
         self.graph.invalidate();
         if written {
             BLOCK_OK
@@ -387,10 +380,9 @@ impl CellStore {
         }
     }
 
-    /// Cells outside both blocks, as `[sheet, row, column]` triples, whose
-    /// formula the move back cannot restore: a reference that became
-    /// `#REF!`, or a range whose edge moved. Undo restores these cells, and
-    /// both blocks, from a capture.
+    /// The formulas outside both blocks and the names that the move back does not
+    /// restore: a reference that became `#REF!`, or a range whose edge moved.
+    /// Undo restores them, and both blocks, from a capture.
     #[wasm_bindgen(js_name = moveCellsLosses)]
     #[expect(
         clippy::too_many_arguments,
@@ -407,7 +399,7 @@ impl CellStore {
         to_row: usize,
         to_col: usize,
         shift: bool,
-    ) -> Vec<u32> {
+    ) -> MoveLosses {
         let handle = SheetHandle::from_raw(sheet);
         let to_handle = SheetHandle::from_raw(to_sheet);
         let Some(edit) = self.cell_move(
@@ -415,56 +407,20 @@ impl CellStore {
             [row, column, rows, columns, to_row, to_col],
             shift,
         ) else {
-            return Vec::new();
+            return MoveLosses::default();
         };
         let back = edit.reversed();
-        self.formula_losses(
+        self.losses_there_and_back(
             &|sheet, row, column| edit.touches(sheet, row, column),
             &|ast, sheet| {
-                move_cell_refs(ast, sheet, &edit) && {
-                    move_cell_refs(ast, sheet, &back);
-                    true
-                }
+                move_cell_refs(ast, sheet, &edit);
+                move_cell_refs(ast, sheet, &back);
             },
         )
     }
 }
 
 impl CellStore {
-    /// `[sheet, row, column]` of every live formula cell, except those `skip`
-    /// names, whose tree `round_trip` changes (it returns `true`) without
-    /// putting it back: undo restores these cells from a capture. Shared by
-    /// row, column and cell moves; it runs once per edit, so it takes trait
-    /// objects to keep one copy of the walk.
-    #[inline(never)]
-    pub(crate) fn formula_losses(
-        &self,
-        skip: &CellFilter<'_>,
-        round_trip: &RoundTrip<'_>,
-    ) -> Vec<u32> {
-        let mut losses = Vec::new();
-        let live_sheets = SheetHandle::enumerate(self.sheets.iter())
-            .filter(|&(sheet, _)| self.sheet_alive[sheet]);
-        let formulas = live_sheets.flat_map(|(sheet, data)| {
-            data.formulas
-                .iter(&self.formula_slots)
-                .map(move |((row, column), entry)| (sheet, row, column, entry))
-        });
-        for (sheet, row, column, entry) in formulas {
-            let Some(ast) = entry.ast.as_ref().filter(|_| entry.is_formula()) else {
-                continue;
-            };
-            if skip(sheet, row, column) {
-                continue;
-            }
-            let mut moved = ast.clone();
-            if round_trip(&mut moved, sheet) && moved != *ast {
-                losses.extend_from_slice(&[sheet.raw(), row, column]);
-            }
-        }
-        losses
-    }
-
     fn objects_follow(&mut self, edit: &CellMove) -> bool {
         match edit.follows {
             Shift::Cut(cut) => self.objects_follow_cut([edit.from.sheet, edit.to.sheet], cut),
@@ -657,8 +613,8 @@ impl CellStore {
     }
 
     /// Read the cell at `offset` in the source block: its storage goes to
-    /// the column's slots and, for a formula or reference cell, its entry at
-    /// the target to its sources.
+    /// the column's slots and, for a formula, its entry at the target to its
+    /// sources.
     fn read_cell_to_move(
         &self,
         edit: &CellMove,
@@ -684,7 +640,7 @@ impl CellStore {
         let target = (to.row + row_offset, to.column + col_offset);
         let entry = cell_key(row as usize, column as usize)
             .and_then(|key| data.formulas.get(key, &self.formula_slots))
-            .and_then(|entry| self.moved_entry(edit, entry, target));
+            .map(|entry| self.moved_entry(edit, entry, target));
         let Some(moved) = entry else {
             slots.push(StyledCell::empty(style));
             return;
@@ -693,24 +649,21 @@ impl CellStore {
         sources.insert(target, moved);
     }
 
-    /// The entry a formula or reference cell has at `target` after the move.
-    /// Its references were moved already; a formula that changes sheet
-    /// writes them as the target sheet reads them.
+    /// The entry of a formula at `target` after the move, whose references
+    /// moved already. One that changes sheet writes them as the target sheet
+    /// reads them.
     fn moved_entry(
         &self,
         edit: &CellMove,
         entry: &FormulaEntry,
         (row, column): (u32, u32),
-    ) -> Option<FormulaEntry> {
-        if let Some(target) = entry.reference_target(edit.from.sheet) {
-            return Some(FormulaEntry::reference(target));
-        }
+    ) -> FormulaEntry {
         let names = self.written_names();
         let text = if edit.from.sheet == edit.to.sheet {
             entry.source(&names).into_owned()
         } else {
             entry.source_with(&names, |ast| rehome_refs(ast, edit))
         };
-        Some(self.parse_formula_entry(&text, edit.to.sheet, row, column))
+        self.parse_formula_entry(&text, edit.to.sheet, row, column)
     }
 }

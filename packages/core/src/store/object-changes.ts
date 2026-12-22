@@ -5,47 +5,42 @@
  * An operation names a note or a merge by its cells, the engine by an id. See
  * `crates/document/src/object.rs`.
  */
+import { cellA1, colToA1, labelToCol, rangeA1 } from "../a1.js";
 import { getEngine } from "../engine.js";
 import type { CellHyperlink, HyperlinkTarget } from "../types/cell.js";
 import type { CellAddress, MergeRange, Range, SheetId } from "../types/coordinates.js";
 import type { CellNote, DocumentOp, ProtectedRange } from "../types/document.js";
-import { normalizedRange } from "./ranges.js";
+import { normalizedRange, SHEET_LAST } from "./ranges.js";
 
-export interface CellPosition {
-  readonly rowIndex: number;
-  readonly columnIndex: number;
-}
-
-export interface CellArea {
-  readonly first: CellPosition;
-  readonly last: CellPosition;
-}
+/** `B2:C5`, or `A:C` and `1:3` for whole columns and rows. The engine reads no other spelling. */
+type AreaText = string;
 
 export interface NoteObject {
   readonly id: string;
-  readonly cell: CellPosition;
+  /** Such as `B2`. */
+  readonly cell: string;
   readonly text: string;
   readonly shown?: boolean;
 }
 
 export interface MergeObject {
   readonly id: string;
-  readonly area: CellArea;
+  readonly area: AreaText;
 }
 
 interface LinkObject {
   readonly id: string;
-  readonly areas: readonly CellArea[];
+  readonly areas: readonly AreaText[];
   readonly target:
     | { readonly web: string }
-    | { readonly cells: CellArea & { readonly sheetId: SheetId } }
+    | { readonly cells: { readonly sheetId: SheetId; readonly area: AreaText } }
     | { readonly broken: true };
   readonly label?: string;
 }
 
 interface ProtectedRangeObject {
   readonly id: string;
-  readonly areas: readonly CellArea[];
+  readonly areas: readonly AreaText[];
   readonly label?: string;
   readonly permission?: string;
 }
@@ -66,37 +61,47 @@ export type ObjectChange = {
   );
 }[ObjectType];
 
-export const cellPosition = (cell: { row: number; col: number }): CellPosition => ({
-  rowIndex: cell.row,
-  columnIndex: cell.col,
-});
+type Corners = Pick<Range, "start" | "end">;
 
-function area_of(range: Range): CellArea {
-  const { start, end } = normalizedRange(range);
+function area_text({ start, end }: Corners): AreaText {
+  if (start.col === 0 && end.col === SHEET_LAST.col) return `${start.row + 1}:${end.row + 1}`;
+  if (start.row === 0 && end.row === SHEET_LAST.row) {
+    return `${colToA1(start.col)}:${colToA1(end.col)}`;
+  }
 
-  return { first: cellPosition(start), last: cellPosition(end) };
+  return rangeA1(start, end);
 }
 
-const range_of = (sheet: SheetId, { first, last }: CellArea): Range => ({
-  sheet,
-  start: { row: first.rowIndex, col: first.columnIndex },
-  end: { row: last.rowIndex, col: last.columnIndex },
-});
+function corners_of(area: AreaText): Corners {
+  const [first = "", last = first] = area.split(":");
+  const corner = (text: string, whole_line: { row: number; col: number }) => {
+    const digits = text.search(/\d/);
+    const column = digits < 0 ? text : text.slice(0, digits);
 
-export const mergeArea = (merge: MergeRange): CellArea => ({
-  first: { rowIndex: merge.r0, columnIndex: merge.c0 },
-  last: { rowIndex: merge.r1, columnIndex: merge.c1 },
-});
+    return {
+      row: digits < 0 ? whole_line.row : Number(text.slice(digits)) - 1,
+      col: column === "" ? whole_line.col : labelToCol(column),
+    };
+  };
 
-export const mergeOf = ({ area: { first, last } }: MergeObject): MergeRange => ({
-  r0: first.rowIndex,
-  c0: first.columnIndex,
-  r1: last.rowIndex,
-  c1: last.columnIndex,
-});
+  return { start: corner(first, { row: 0, col: 0 }), end: corner(last, SHEET_LAST) };
+}
+
+const area_of = (range: Range): AreaText => area_text(normalizedRange(range));
+
+const range_of = (sheet: SheetId, area: AreaText): Range => ({ sheet, ...corners_of(area) });
+
+export const mergeArea = ({ r0, c0, r1, c1 }: MergeRange): AreaText =>
+  area_text({ start: { row: r0, col: c0 }, end: { row: r1, col: c1 } });
+
+export function mergeOf({ area }: MergeObject): MergeRange {
+  const { start, end } = corners_of(area);
+
+  return { r0: start.row, c0: start.col, r1: end.row, c1: end.col };
+}
 
 export const noteOf = (sheet: SheetId, note: NoteObject): CellNote => ({
-  addr: { sheet, row: note.cell.rowIndex, col: note.cell.columnIndex },
+  addr: { sheet, ...corners_of(note.cell).start },
   text: note.text,
   ...(note.shown ? { visible: true } : {}),
 });
@@ -104,7 +109,7 @@ export const noteOf = (sheet: SheetId, note: NoteObject): CellNote => ({
 function link_target(target: LinkObject["target"]): HyperlinkTarget {
   if ("web" in target) return { kind: "external", url: target.web };
   if ("cells" in target) {
-    return { kind: "internal", range: range_of(target.cells.sheetId, target.cells) };
+    return { kind: "internal", range: range_of(target.cells.sheetId, target.cells.area) };
   }
 
   return { kind: "broken" };
@@ -129,7 +134,7 @@ export const noteObject = (
   addr: CellAddress,
   text: string,
   shown: boolean,
-): NoteObject => ({ id, cell: cellPosition(addr), text, ...(shown ? { shown } : {}) });
+): NoteObject => ({ id, cell: cellA1(addr.row, addr.col), text, ...(shown ? { shown } : {}) });
 
 // The document has no empty texts: none and an empty one mean the same.
 
@@ -138,7 +143,7 @@ export function linkObject({ id, ranges, target, display }: CellHyperlink): Link
     target.kind === "external"
       ? { web: target.url }
       : target.kind === "internal"
-        ? { cells: { sheetId: target.range.sheet, ...area_of(target.range) } }
+        ? { cells: { sheetId: target.range.sheet, area: area_of(target.range) } }
         : { broken: true };
 
   return {

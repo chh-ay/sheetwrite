@@ -182,7 +182,9 @@ impl CellStore {
     }
 
     /// What a formula showed before this pass, where iteration starts: 0
-    /// for a circular reference a pass without iteration left, as in Excel.
+    /// for a circular reference a pass without iteration left, as in Excel,
+    /// and for one that waited: from `#GETTING_DATA`, its loop would wait in
+    /// every sweep, also once everything is loaded.
     fn starting_value(&self, key: AbsCellKey) -> EvalResult {
         let local = key.local();
         let Some(sheet) = self.sheets.get(key.sheet.index()) else {
@@ -195,6 +197,10 @@ impl CellStore {
 
         let error =
             formula_error_with_entry(sheet, local, sheet.formulas.get(local, &self.formula_slots));
+        if error == Some(FormulaError::Loading) {
+            return Value::Number(0.0);
+        }
+
         let index = sheet.cells.index(row, column);
         cached_formula_value(sheet, &self.strings, index, error)
     }

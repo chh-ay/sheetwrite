@@ -25,7 +25,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use crate::calc::{
-    parse_a1, sheet_name_key, write_col, Ast, CellRef, Func, RangeFlags, RefFlags, SheetRef,
+    parse_a1, write_column_letters, Ast, CellRef, Func, RangeFlags, RefFlags, SheetRef,
 };
 use crate::sheet_handle::SheetHandle;
 use crate::store::names::NameScope;
@@ -607,11 +607,7 @@ impl CellStore {
                     .strip_prefix('\'')
                     .and_then(|value| value.strip_suffix('\''));
                 let title = unquoted.unwrap_or(qualifier).replace("''", "'");
-                let sheet = self
-                    .sheet_ids
-                    .get(&title)
-                    .or_else(|| self.sheet_lookup.get(&sheet_name_key(&title)))?;
-                (*sheet, name)
+                (self.sheet_called(&title)?, name)
             }
             None => (formula_sheet, text),
         };
@@ -671,7 +667,7 @@ fn r1c1_to_a1(text: &str, origin: (u32, u32)) -> Result<String, FormulaError> {
         let separator = remainder.find('C').ok_or(FormulaError::Ref)?;
         let row = r1c1_axis(&remainder[..separator], origin.0, SPILL_MAX_ROWS)?;
         let column = r1c1_axis(&remainder[separator + 1..], origin.1, SPILL_MAX_COLS)?;
-        write_col(column, &mut output);
+        write_column_letters(column, &mut output);
         output.push_str(&(row + 1).to_string());
     }
     Ok(output)
