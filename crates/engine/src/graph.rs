@@ -70,7 +70,7 @@ impl DirtyRect {
         )
     }
 
-    const fn cell(cell: CellKey) -> Self {
+    pub(crate) const fn cell(cell: CellKey) -> Self {
         Self {
             row_start: cell.0,
             col_start: cell.1,

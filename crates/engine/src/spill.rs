@@ -166,11 +166,13 @@ impl SpillRange {
             && cell.1 <= self.col_end
     }
 
-    pub(crate) const fn intersects(self, other: Self) -> bool {
-        self.anchor.0 <= other.row_end
-            && self.row_end >= other.anchor.0
-            && self.anchor.1 <= other.col_end
-            && self.col_end >= other.anchor.1
+    const fn rect(self) -> DirtyRect {
+        DirtyRect {
+            row_start: self.anchor.0,
+            col_start: self.anchor.1,
+            row_end: self.row_end,
+            col_end: self.col_end,
+        }
     }
 
     pub(crate) const fn is_anchor_only(self) -> bool {
@@ -327,12 +329,34 @@ impl OwnerRuns {
 
     /// The runs of column `column` that meet rows `row_start..=row_end`.
     fn runs_meeting(&self, column: u32, row_start: u32, row_end: u32) -> &[OwnedRun] {
-        let Some(column_runs) = self.runs(column) else {
-            return &[];
-        };
-        let first = column_runs.partition_point(|run| run.row_end < row_start);
-        let last = column_runs.partition_point(|run| run.row_start <= row_end);
-        column_runs.get(first..last).unwrap_or_default()
+        self.runs(column).map_or(&[], |column_runs| {
+            runs_between(column_runs, row_start, row_end)
+        })
+    }
+
+    /// The live runs that meet `rect`, each with its column.
+    fn runs_over(&self, rect: DirtyRect) -> impl Iterator<Item = (u32, OwnedRun)> + '_ {
+        let first = self
+            .columns
+            .partition_point(|spill_column| spill_column.column < rect.col_start);
+        self.columns[first..]
+            .iter()
+            .take_while(move |spill_column| spill_column.column <= rect.col_end)
+            .flat_map(move |spill_column| {
+                runs_between(&spill_column.runs, rect.row_start, rect.row_end)
+                    .iter()
+                    .filter(|run| run.is_live())
+                    .map(move |&run| (spill_column.column, run))
+            })
+    }
+
+    fn owns_all_of(&self, range: SpillRange) -> bool {
+        (range.anchor.1..=range.col_end).all(|column| {
+            let runs = self.runs_meeting(column, range.anchor.0, range.row_end);
+            matches!(runs, [run] if run.anchor == range.anchor
+                && run.row_start == range.anchor.0
+                && run.row_end == range.row_end)
+        })
     }
 
     fn owns_any_of(&self, range: SpillRange) -> bool {
@@ -434,6 +458,10 @@ impl OwnerRuns {
 pub(crate) struct SpillState {
     /// Attempted ranges by anchor, obstructed ones included ([`Self::admit`]).
     ranges: FxHashMap<CellKey, SpillRange>,
+    /// The attempted ranges, sorted by anchor, whose anchor does not own every
+    /// cell: obstructed, vacated, or installed with a cell since lost to a source
+    /// write. Any other attempt over a cell is found through `owners`.
+    incomplete: Vec<SpillRange>,
     /// The cells installed spills own ([`OwnerRuns`]). Boxed and created by
     /// the first installed spill, so a sheet without spills keeps one
     /// pointer.
@@ -489,84 +517,141 @@ impl SpillState {
     /// The attempted ranges that no spill holds: a `#SPILL!` anchor's
     /// obstructed range, or a pivot's blocked output.
     pub(crate) fn blocked_ranges(&self) -> impl Iterator<Item = SpillRange> + '_ {
-        self.ranges
-            .values()
+        self.incomplete
+            .iter()
             .copied()
             .filter(|range| self.owner(range.anchor) != Some(range.anchor))
     }
 
-    /// Visits each attempted anchor whose range contains any of `cells`, once.
-    /// A changed cell inside a spill range invalidates that anchor, so the scan
-    /// stops as soon as every range has been hit.
+    /// Visits each attempted anchor whose range contains any of `cells`. A changed
+    /// cell inside a spill range invalidates that anchor. A spill that owns some of
+    /// them can be visited more than once.
     pub(crate) fn for_each_anchor_covering<'a>(
         &self,
         cells: impl IntoIterator<Item = &'a CellKey>,
         mut visit: impl FnMut(CellKey),
     ) {
-        if self.ranges.is_empty() {
+        if self.is_empty() {
             return;
         }
 
-        let mut hit = vec![false; self.ranges.len()];
-        let mut unhit_ranges = hit.len();
-
+        let mut unmet = self.incomplete.clone();
+        let mut previous_owner = None;
         for &cell in cells {
-            for (range_index, range) in self.ranges.values().enumerate() {
-                let newly_hit = !hit[range_index] && range.contains(cell);
-                hit[range_index] |= newly_hit;
-                unhit_ranges -= usize::from(newly_hit);
+            let owner = self.owner(cell);
+            if owner != previous_owner {
+                owner.into_iter().for_each(&mut visit);
+                previous_owner = owner;
             }
 
-            if unhit_ranges == 0 {
-                break;
-            }
-        }
-
-        for (range_index, &anchor) in self.ranges.keys().enumerate() {
-            if hit[range_index] {
-                visit(anchor);
+            // Each is visited at its first cell only.
+            for range in unmet.extract_if(.., |range| range.contains(cell)) {
+                visit(range.anchor);
             }
         }
     }
 
+    /// Visits, for each of `rects`, every anchor whose attempted range meets it.
     pub(crate) fn for_each_anchor_intersecting(
         &self,
         rects: &[DirtyRect],
-        mut visit: impl FnMut(CellKey),
+        visit: impl FnMut(CellKey),
     ) {
-        for (&anchor, range) in &self.ranges {
-            let attempted = DirtyRect {
-                row_start: anchor.0,
-                col_start: anchor.1,
-                row_end: range.row_end,
-                col_end: range.col_end,
-            };
-            if rects.iter().any(|rect| rect.intersects(attempted)) {
-                visit(anchor);
+        rects
+            .iter()
+            .flat_map(|&rect| self.attempts_over(rect))
+            .for_each(visit);
+    }
+
+    /// Every anchor whose attempted range meets `rect`, once. Only incomplete
+    /// attempts are scanned. Out of line, so its callers share one copy.
+    #[inline(never)]
+    fn attempts_over(&self, rect: DirtyRect) -> Vec<CellKey> {
+        let mut anchors = Vec::new();
+        for (column, run) in self.owners.iter().flat_map(|owners| owners.runs_over(rect)) {
+            // A complete spill has one run in each of its columns, and counts in
+            // the first of them inside `rect`.
+            let is_counted = column == run.anchor.1.max(rect.col_start)
+                && self.incomplete_index(run.anchor).is_err();
+            if is_counted {
+                anchors.push(run.anchor);
             }
         }
+        anchors.extend(
+            self.incomplete
+                .iter()
+                .filter(|range| range.rect().intersects(rect))
+                .map(|range| range.anchor),
+        );
+
+        debug_assert!(
+            self.are_all_attempts_over(rect, &anchors),
+            "the owned cells and the incomplete attempts lead to every attempt over a rectangle"
+        );
+        anchors
+    }
+
+    fn are_all_attempts_over(&self, rect: DirtyRect, found: &[CellKey]) -> bool {
+        let mut expected: Vec<CellKey> = self
+            .ranges
+            .values()
+            .filter(|range| range.rect().intersects(rect))
+            .map(|range| range.anchor)
+            .collect();
+        expected.sort_unstable();
+        let mut sorted = found.to_vec();
+        sorted.sort_unstable();
+        sorted == expected
+    }
+
+    /// Where `anchor` is among the incomplete attempts, or belongs.
+    fn incomplete_index(&self, anchor: CellKey) -> Result<usize, usize> {
+        self.incomplete
+            .binary_search_by_key(&anchor, |range| range.anchor)
+    }
+
+    /// Records that the spill of `anchor` owns every cell of its range.
+    fn mark_complete(&mut self, anchor: CellKey) {
+        if let Ok(index) = self.incomplete_index(anchor) {
+            self.incomplete.remove(index);
+        }
+    }
+
+    /// Records that `anchor` does not own every cell of its attempted range.
+    #[inline(never)]
+    fn mark_incomplete(&mut self, anchor: CellKey) {
+        let Some(range) = self.attempt(anchor) else {
+            return;
+        };
+
+        match self.incomplete_index(anchor) {
+            Ok(index) => self.incomplete[index] = range,
+            Err(index) => self.incomplete.insert(index, range),
+        }
+    }
+
+    fn remove_attempt(&mut self, anchor: CellKey) {
+        self.ranges.remove(&anchor);
+        self.mark_complete(anchor);
     }
 
     /// Detaching a rectangle in one pass keeps bulk writes independent of
     /// installed-spill count per destination cell.
     pub(crate) fn detach_rect(&mut self, rect: DirtyRect, cells: &mut CellStorage) -> Vec<CellKey> {
-        let mut dirty = Vec::new();
-        self.for_each_anchor_intersecting(&[rect], |anchor| dirty.push(anchor));
-
+        let mut dirty = self.attempts_over(rect);
         // Every owned cell lies inside its anchor's attempted range, so no
         // matching attempt means no run has a cell in `rect` to detach.
         if dirty.is_empty() {
             return dirty;
         }
 
-        let anchors_inside: Vec<_> = dirty
-            .iter()
-            .copied()
-            .filter(|&anchor| rect.contains(anchor))
-            .collect();
-        for anchor in anchors_inside {
-            dirty.extend(self.clear(anchor, cells));
-            self.ranges.remove(&anchor);
+        for anchor in dirty.clone() {
+            if rect.contains(anchor) {
+                dirty.extend(self.clear(anchor, cells));
+                self.remove_attempt(anchor);
+            } else {
+                self.mark_incomplete(anchor);
+            }
         }
         if let Some(owners) = self.owners.as_deref_mut() {
             for column in rect.col_start..=rect.col_end {
@@ -585,11 +670,9 @@ impl SpillState {
         anchor: CellKey,
         vacated: SpillRange,
     ) -> Vec<CellKey> {
-        self.ranges
-            .iter()
-            .filter(|&(&other, &attempt)| other != anchor && attempt.intersects(vacated))
-            .map(|(&other, _)| other)
-            .collect()
+        let mut colliding = self.attempts_over(vacated.rect());
+        colliding.retain(|&other| other != anchor);
+        colliding
     }
 
     /// Whether a source rectangle can replace its spill cells without cutting
@@ -705,6 +788,7 @@ impl SpillState {
                 owners.vacate(column, anchor, range.anchor.0, range.row_end);
             }
         }
+        self.mark_incomplete(anchor);
     }
 
     /// Clears every spill and forgets every attempt. Returns the cleared cells.
@@ -715,6 +799,7 @@ impl SpillState {
             changed.extend(self.clear(anchor, cells));
         }
         self.ranges.clear();
+        self.incomplete.clear();
         self.compact(cells);
         changed
     }
@@ -727,17 +812,19 @@ impl SpillState {
             return Vec::new();
         }
 
-        let affected: Vec<CellKey> = self
-            .ranges
-            .iter()
-            .filter_map(|(&anchor, &range)| range.contains(cell).then_some(anchor))
-            .collect();
+        let affected = self.attempts_over(DirtyRect::cell(cell));
+        if affected.is_empty() {
+            return affected;
+        }
 
-        let mut dirty = if self.ranges.contains_key(&cell) {
+        let mut dirty = if self.attempt(cell).is_some() {
             let changed = self.clear(cell, cells);
-            self.ranges.remove(&cell);
+            self.remove_attempt(cell);
             changed
         } else {
+            if let Some(owner) = self.owner(cell) {
+                self.mark_incomplete(owner);
+            }
             if let Some(owners) = self.owners.as_deref_mut() {
                 owners.cut(cell.1, cell.0, cell.0);
             }
@@ -751,7 +838,7 @@ impl SpillState {
 
     /// Forgets the attempt of an anchor whose formula no longer spills.
     pub(crate) fn forget(&mut self, anchor: CellKey, cells: &mut CellStorage) {
-        self.ranges.remove(&anchor);
+        self.remove_attempt(anchor);
         self.compact(cells);
     }
 
@@ -760,6 +847,7 @@ impl SpillState {
     /// error is spill state that a write there detaches.
     pub(crate) fn register_attempt(&mut self, range: SpillRange) {
         self.ranges.insert(range.anchor, range);
+        self.mark_incomplete(range.anchor);
     }
 
     /// Registers `range` as the attempt of its anchor and checks that every
@@ -772,7 +860,7 @@ impl SpillState {
         cells: &mut CellStorage,
         formulas: &SheetFormulas,
     ) -> Result<(), FormulaError> {
-        self.ranges.insert(range.anchor, range);
+        self.register_attempt(range);
         let admitted = self.collision(range, cells, formulas);
         if admitted.is_err() {
             self.compact(cells);
@@ -861,6 +949,7 @@ impl SpillState {
         let rows = (range.row_end - anchor.0) as usize + 1;
         let mut changed = Vec::with_capacity((rows * columns).saturating_sub(1));
 
+        self.mark_complete(anchor);
         let owners = self.owners.get_or_insert_with(Box::default);
         for column in anchor.1..=range.col_end {
             owners.own(column, anchor, range.row_end);
@@ -898,6 +987,7 @@ impl SpillState {
         let rows = (range.row_end - anchor.0) as usize + 1;
         let mut changed = Vec::new();
 
+        self.mark_complete(anchor);
         let owners = self.owners.get_or_insert_with(Box::default);
         for column in anchor.1..=range.col_end {
             owners.own(column, anchor, range.row_end);
@@ -944,9 +1034,9 @@ impl SpillState {
     }
 
     pub(crate) fn add_memory_stats(&self, stats: &mut StoreMemoryStats) {
-        stats
-            .owner_mut(SPILL_RANGES)
-            .add_hash_table::<CellKey, SpillRange>(self.ranges.len(), self.ranges.capacity());
+        let ranges = stats.owner_mut(SPILL_RANGES);
+        ranges.add_hash_table::<CellKey, SpillRange>(self.ranges.len(), self.ranges.capacity());
+        ranges.add_vec::<SpillRange>(self.incomplete.len(), self.incomplete.capacity());
         if let Some(runs) = self.owners.as_deref() {
             let owners = stats.owner_mut(SPILL_OWNERS);
             owners.add_vec::<OwnerRuns>(1, 1);
@@ -1044,6 +1134,15 @@ impl SpillState {
             owners.owned_cells += run.rows();
         }
 
+        let owners = state.owners.as_deref();
+        state.incomplete = state
+            .ranges
+            .values()
+            .copied()
+            .filter(|&range| !owners.is_some_and(|runs| runs.owns_all_of(range)))
+            .collect();
+        state.incomplete.sort_unstable_by_key(|range| range.anchor);
+
         for _ in 0..input.count()? {
             state.blockers.push(SpillBlocker {
                 row_start: input.u32()?,
@@ -1057,6 +1156,13 @@ impl SpillState {
     }
 }
 
+/// The runs of one column that meet rows `row_start..=row_end`.
+fn runs_between(runs: &[OwnedRun], row_start: u32, row_end: u32) -> &[OwnedRun] {
+    let first = runs.partition_point(|run| run.row_end < row_start);
+    let last = runs.partition_point(|run| run.row_start <= row_end);
+    runs.get(first..last).unwrap_or_default()
+}
+
 fn runs_mut(columns: &mut [ColumnRuns], column: u32) -> Option<&mut Vec<OwnedRun>> {
     let at = columns
         .binary_search_by_key(&column, |spill_column| spill_column.column)
@@ -1068,8 +1174,10 @@ fn runs_mut(columns: &mut [ColumnRuns], column: u32) -> Option<&mut Vec<OwnedRun
 
 #[cfg(test)]
 mod tests {
+    use crate::convert::{u32_from_usize, usize_from_u32};
+    use crate::sheet_handle::SheetHandle;
     use crate::store::CellStore;
-    use crate::tests::support::evaluations;
+    use crate::tests::support::{evaluations, shown};
 
     fn anchor(store: &CellStore, sheet: u32, row: usize, column: usize) -> (u32, u32) {
         (
@@ -1093,6 +1201,178 @@ mod tests {
             };
             assert_eq!(anchor(store, sheet, row as usize, 0), expected);
         }
+    }
+
+    // Spills start in slots and hold at most 5 by 3 cells, so they never meet each
+    // other, only the numbers written into them.
+    const SLOT_ROWS: usize = 6;
+    const SLOT_COLUMNS: usize = 3;
+    const ROWS: usize = 4 * SLOT_ROWS;
+    const OUTPUT_COLUMNS: usize = 3 * SLOT_COLUMNS;
+    const INPUT_COLUMN: usize = OUTPUT_COLUMNS;
+    const COLUMNS: usize = OUTPUT_COLUMNS + 1;
+    const FORMULAS: [&str; 4] = [
+        "=SEQUENCE(J1,2)",
+        "=SEQUENCE(J2,3)",
+        "=TRANSPOSE(J1:J3)",
+        "=J3+1",
+    ];
+
+    type Cell = (usize, usize);
+
+    #[derive(Clone, Copy)]
+    enum Source {
+        Blank,
+        Number(f64),
+        Formula(&'static str),
+    }
+
+    const fn cell_at(index: usize) -> Cell {
+        (index.div_euclid(COLUMNS), index % COLUMNS)
+    }
+
+    struct Random(u32);
+
+    impl Random {
+        fn below(&mut self, limit: usize) -> usize {
+            self.0 = self.0.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            usize_from_u32(self.0 >> 8) % limit
+        }
+
+        /// A cell and what to write there. One write in three goes to `previous`.
+        fn write(&mut self, previous: Cell) -> (Cell, Source) {
+            let cell = if self.below(3) == 0 {
+                previous
+            } else {
+                (self.below(ROWS), self.below(OUTPUT_COLUMNS))
+            };
+
+            match self.below(8) {
+                0 | 1 => (cell, Source::Blank),
+                // At most 5, as it can also land in an input cell.
+                2 | 3 => (cell, Source::Number(4.0)),
+                4 => {
+                    let size = [1.0, 2.0, 3.0, 4.0, 5.0][self.below(5)];
+                    ((self.below(3), INPUT_COLUMN), Source::Number(size))
+                }
+                _ => {
+                    let slot = (self.below(4) * SLOT_ROWS, self.below(3) * SLOT_COLUMNS);
+                    (slot, Source::Formula(FORMULAS[self.below(FORMULAS.len())]))
+                }
+            }
+        }
+    }
+
+    fn write(store: &mut CellStore, sheet: u32, (row, column): Cell, source: Source) {
+        match source {
+            Source::Blank => {
+                store.clear_cell(sheet, row, column, 0);
+            }
+            Source::Number(number) => {
+                store.set_number(sheet, row, column, number, 0);
+            }
+            Source::Formula(formula) => {
+                store.set_formula(sheet, row, column, formula, 0);
+            }
+        }
+    }
+
+    /// Clears every output cell but the slots: the rows between them as one
+    /// rectangle each, the cells beside them one by one.
+    fn clear_obstructions(store: &mut CellStore, sheet: u32, sources: &mut [Source]) {
+        for first in (0..ROWS).step_by(SLOT_ROWS) {
+            let last = first + SLOT_ROWS - 1;
+            store.clear_range(sheet, first + 1, 0, last, OUTPUT_COLUMNS - 1, true, false);
+        }
+
+        let is_obstruction = |index: usize| {
+            let (row, column) = cell_at(index);
+            column < OUTPUT_COLUMNS && (row % SLOT_ROWS > 0 || column % SLOT_COLUMNS > 0)
+        };
+        for index in (0..sources.len()).filter(|&index| is_obstruction(index)) {
+            sources[index] = Source::Blank;
+            write(store, sheet, cell_at(index), Source::Blank);
+        }
+    }
+
+    /// A search for the spills over `cells` finds what a scan of all spills finds.
+    fn assert_finds_every_spill(store: &CellStore, sheet: u32, cells: &[(u32, u32)]) {
+        let spill = &store.sheets[SheetHandle::from_raw(sheet)].spill;
+        let mut found = Vec::new();
+        spill.for_each_anchor_covering(cells, |anchor| found.push(anchor));
+        found.sort_unstable();
+        found.dedup();
+
+        let mut scanned: Vec<_> = spill
+            .ranges
+            .values()
+            .filter(|range| cells.iter().any(|&cell| range.contains(cell)))
+            .map(|range| range.anchor)
+            .collect();
+        scanned.sort_unstable();
+        assert_eq!(found, scanned, "spills over {cells:?}");
+    }
+
+    /// Every cell shows what a new sheet with the same `sources` shows.
+    fn assert_shows_what_a_new_sheet_shows(store: &CellStore, sheet: u32, sources: &[Source]) {
+        let mut fresh = CellStore::new();
+        let fresh_sheet = fresh.add_sheet(COLUMNS, ROWS);
+        fresh.begin_mutation();
+        for (index, &source) in sources.iter().enumerate() {
+            let cell = cell_at(index);
+            write(&mut fresh, fresh_sheet, cell, source);
+        }
+        fresh.commit_sources();
+
+        for (row, column) in (0..sources.len()).map(cell_at) {
+            assert_eq!(
+                shown(store, sheet, row, column),
+                shown(&fresh, fresh_sheet, row, column),
+                "row {row}, column {column}"
+            );
+        }
+    }
+
+    /// Random edits in batches, among them a cell written twice, obstructed spills
+    /// and cleared rectangles. Debug builds also check, inside the engine, each
+    /// search for the spills over a rectangle.
+    #[test]
+    fn edits_over_many_spills_find_each_spill_and_leave_the_right_values() {
+        let mut random = Random(7);
+        let mut store = CellStore::new();
+        let sheet = store.add_sheet(COLUMNS, ROWS);
+        let mut sources = vec![Source::Blank; ROWS * COLUMNS];
+        let mut compared_spills = 0;
+        for step in 0..400_u32 {
+            store.begin_mutation();
+            let mut cell = (0, 0);
+            for _ in 0..=random.below(6) {
+                let source;
+                (cell, source) = random.write(cell);
+                write(&mut store, sheet, cell, source);
+                sources[cell.0 * COLUMNS + cell.1] = source;
+            }
+            let other = (random.below(ROWS), random.below(OUTPUT_COLUMNS));
+            let cells =
+                [cell, other].map(|(row, column)| (u32_from_usize(row), u32_from_usize(column)));
+            assert_finds_every_spill(&store, sheet, &cells);
+
+            if step % 4 > 0 {
+                store.commit_sources();
+                continue;
+            }
+
+            clear_obstructions(&mut store, sheet, &mut sources);
+            store.commit_sources();
+            assert_shows_what_a_new_sheet_shows(&store, sheet, &sources);
+            let spills = &store.sheets[SheetHandle::from_raw(sheet)].spill;
+            assert_eq!(spills.blocked_ranges().count(), 0, "step {step}");
+            compared_spills += spills.installed_ranges().count();
+        }
+        assert!(
+            compared_spills > 200,
+            "only {compared_spills} spills compared"
+        );
     }
 
     /// Spills stacked in one column own disjoint runs. One that shrinks and
