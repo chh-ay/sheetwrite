@@ -524,9 +524,8 @@ fn says_what_it_skipped_and_what_that_can_change() {
     );
 }
 
-/// One value with a `#SPILL!`, one with a `#CALC!` in another place, and one that is no error.
-#[test]
-fn reads_the_newer_errors() {
+/// A workbook of one sheet with rich values: the content of its parts, without their root elements.
+fn write_rich_workbook(sheet: &str, metadata: &str, values: &str, kinds: &str) -> Vec<u8> {
     const RICH: &str = "http://schemas.microsoft.com/office/spreadsheetml/2017/richdata";
     const RICH_KIND: &str = "http://schemas.microsoft.com/office/2017/06/relationships";
 
@@ -540,6 +539,43 @@ fn reads_the_newer_errors() {
             Target::Part(format!("xl/{kind}.xml")),
         )
     };
+    let mut package = PackageWriter::new(Vec::new());
+    let (main_kind, main_part) = part("officeDocument", "workbook");
+    package.relate(&main_kind, main_part).unwrap();
+    for (name, root, namespace, content, relationships) in [
+        (
+            "workbook",
+            "workbook",
+            MAIN,
+            ONE_SHEET,
+            vec![
+                part("worksheet", "sheet"),
+                part("sheetMetadata", "metadata"),
+                rich("rdRichValue"),
+                rich("rdRichValueStructure"),
+            ],
+        ),
+        ("sheet", "worksheet", MAIN, sheet, vec![]),
+        ("metadata", "metadata", MAIN, metadata, vec![]),
+        ("rdRichValue", "rvData", RICH, values, vec![]),
+        ("rdRichValueStructure", "rvStructures", RICH, kinds, vec![]),
+    ] {
+        let mut writing = package.start_part(&format!("xl/{name}.xml"), "").unwrap();
+        for (kind, target) in relationships {
+            writing.relate(&kind, target).unwrap();
+        }
+
+        let xml = format!("<{root} xmlns=\"{namespace}\" xmlns:r=\"{OFFICE}\">{content}</{root}>");
+        writing.write(xml.as_bytes()).unwrap();
+        package = writing.finish().unwrap();
+    }
+
+    package.finish().unwrap()
+}
+
+/// One value with a `#SPILL!`, one with a `#CALC!` in another place, and one that is no error.
+#[test]
+fn reads_the_newer_errors() {
     let entry = |index: u32| {
         format!("<bk><extLst><ext uri=\"x\"><r:rvb i=\"{index}\"/></ext></extLst></bk>")
     };
@@ -566,38 +602,8 @@ fn reads_the_newer_errors() {
                  <s t=\"_error\"><k n=\"errorType\"/><k n=\"subType\"/></s>\
                  <s t=\"_localImage\"><k n=\"errorType\"/></s>";
 
-    let mut package = PackageWriter::new(Vec::new());
-    let (main_kind, main_part) = part("officeDocument", "workbook");
-    package.relate(&main_kind, main_part).unwrap();
-    for (name, root, namespace, content, relationships) in [
-        (
-            "workbook",
-            "workbook",
-            MAIN,
-            ONE_SHEET,
-            vec![
-                part("worksheet", "sheet"),
-                part("sheetMetadata", "metadata"),
-                rich("rdRichValue"),
-                rich("rdRichValueStructure"),
-            ],
-        ),
-        ("sheet", "worksheet", MAIN, &sheet, vec![]),
-        ("metadata", "metadata", MAIN, &metadata, vec![]),
-        ("rdRichValue", "rvData", RICH, values, vec![]),
-        ("rdRichValueStructure", "rvStructures", RICH, kinds, vec![]),
-    ] {
-        let mut writing = package.start_part(&format!("xl/{name}.xml"), "").unwrap();
-        for (kind, target) in relationships {
-            writing.relate(&kind, target).unwrap();
-        }
-
-        let xml = format!("<{root} xmlns=\"{namespace}\" xmlns:r=\"{OFFICE}\">{content}</{root}>");
-        writing.write(xml.as_bytes()).unwrap();
-        package = writing.finish().unwrap();
-    }
-
-    let (read, _) = read_cells(&package.finish().unwrap()).unwrap();
+    let file = write_rich_workbook(&sheet, &metadata, values, kinds);
+    let (read, _) = read_cells(&file).unwrap();
     assert_eq!(
         read,
         [
