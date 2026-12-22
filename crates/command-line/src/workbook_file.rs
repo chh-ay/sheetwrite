@@ -4,7 +4,7 @@ use std::io::{Cursor, Read, Seek};
 use std::path::Path;
 
 use rustc_hash::{FxHashMap, FxHashSet};
-use sheetwrite_base::number_conversion::u32_from_usize;
+use sheetwrite_base::number_conversion::{u32_from_usize, usize_from_u32};
 use sheetwrite_base::{Area, CellPos, Col, Row};
 use sheetwrite_document::{
     A1Reference, BlockCell, BlockFormula, CellBlock, CellOffset, CellStep, Problem, ProblemCode,
@@ -227,7 +227,17 @@ fn read_workbook(path: &Path, limits: &Limits) -> Result<WorkbookFile, Error> {
             }
 
             read.find_filled_areas(&formulas.old_arrays);
+            let hidden_rows = cells
+                .hidden_rows()
+                .iter()
+                .map(|[first, last]| last - first + 1);
+            let hidden_count: u32 = hidden_rows.sum();
             read.skipped = cells.skipped().to_vec();
+            read.skipped.extend(not_calculated(
+                "hidden rows",
+                usize_from_u32(hidden_count),
+                SkippedEffect::FormulasWith(&["SUBTOTAL", "AGGREGATE"]),
+            ));
             read.skipped.extend(cells.problems().iter().map(not_kept));
         }
 
@@ -313,7 +323,6 @@ const fn not_kept(problem: &sheetwrite_xlsx::Problem) -> Skipped {
         ProblemKind::DateText => ("dates in an unknown form", SkippedEffect::AnyFormula),
         ProblemKind::UnknownError => ("unknown error values", SkippedEffect::AnyFormula),
         ProblemKind::DataTable => ("what-if data tables", SkippedEffect::AnyFormula),
-        ProblemKind::LinkedName => ("names of linked workbooks", SkippedEffect::AnyFormula),
         ProblemKind::MacroName => ("names of macros", SkippedEffect::AnyFormula),
         ProblemKind::ProgramLink => ("links to running programs", SkippedEffect::AnyFormula),
         ProblemKind::UnknownTotal => ("unknown totals of tables", SkippedEffect::NoFormula),

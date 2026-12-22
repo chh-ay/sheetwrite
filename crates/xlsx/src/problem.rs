@@ -27,8 +27,6 @@ pub enum ProblemKind {
     NamedStyle,
     /// Cells whose text was typed after an apostrophe; the text is kept.
     Apostrophe,
-    /// A name that a linked workbook defines.
-    LinkedName,
     /// A name that stands for a macro. Its formula, mostly `#REF!`, says nothing.
     MacroName,
     /// A link to a running program (DDE or OLE). Formulas that use it have only their saved result.

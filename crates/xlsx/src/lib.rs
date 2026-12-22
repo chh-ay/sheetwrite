@@ -3,6 +3,7 @@
 //! [`WorkbookReader`] reads the sheets and their cells. Below it is the container: a ZIP archive of
 //! parts, the relationships between the parts, and the XML inside them.
 
+mod active_filter;
 mod address;
 mod convert;
 mod date_system;
@@ -50,6 +51,7 @@ pub use error::ZipFault;
 pub use input::Input;
 pub use limits::Limits;
 pub use linked_workbooks::LinkedCell;
+pub use linked_workbooks::LinkedName;
 pub use linked_workbooks::LinkedSheet;
 pub use linked_workbooks::LinkedValue;
 pub use linked_workbooks::LinkedWorkbook;
