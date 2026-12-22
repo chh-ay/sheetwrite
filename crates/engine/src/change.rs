@@ -1,34 +1,15 @@
-//! What an edit changed that the edit back does not restore.
+//! The formulas that an edit changed for good.
 //!
-//! Undo of a structural edit is the edit back, then this record. Formulas,
-//! defined names and tables follow both edits by the same rules, so the record
-//! holds only the few that do not end where they started.
+//! Undo of a structural edit is the edit back, then these. Formulas follow both
+//! edits by the same rules, so only the few that don't end where they started
+//! are kept.
 
-use crate::calc::{LostReferences, NamedRangeRef, StructuralEdit, WrittenNames};
+use wasm_bindgen::prelude::wasm_bindgen;
+
+use crate::calc::{LostReferences, StructuralEdit, WrittenNames};
 use crate::sheet_handle::SheetHandle;
 use crate::store::names::NameScope;
-use crate::tables::Table;
 use crate::types::{AbsCellKey, CellKey, FormulaEntry};
-
-/// What an edit changed for good, as it was before. Tables go back first, then
-/// names, then cells, because each is written in terms of the ones before it.
-#[derive(Debug, Default, PartialEq, Eq)]
-pub(crate) struct Before {
-    pub(crate) tables: Vec<Table>,
-    pub(crate) names: Vec<NameBefore>,
-    pub(crate) cells: Vec<CellBefore>,
-}
-
-/// A defined name in one scope: a sheet's, or `None` for the workbook's.
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) enum NameBefore {
-    Range(NamedRangeRef),
-    Formula {
-        name: String,
-        scope: Option<SheetHandle>,
-        source: String,
-    },
-}
 
 /// A cell outside the edited cells whose source the edit changed. `at` is its
 /// place before the edit, which it has again after the edit back.
@@ -42,6 +23,57 @@ pub(crate) struct CellBefore {
 pub(crate) enum SourceBefore {
     Formula(String),
     Reference(AbsCellKey),
+}
+
+/// The formulas outside the edited cells that undoing an edit has to write
+/// again, because the edit back does not restore them.
+#[wasm_bindgen]
+#[derive(Debug)]
+pub struct LostFormulas {
+    cells: Vec<CellBefore>,
+}
+
+impl LostFormulas {
+    pub(crate) const fn new(cells: Vec<CellBefore>) -> Self {
+        Self { cells }
+    }
+}
+
+#[wasm_bindgen]
+impl LostFormulas {
+    /// Six numbers for each cell: its sheet, row and column before the edit,
+    /// then those of the cell that a reference cell shows. A formula has
+    /// `0xffffffff` as its fourth number.
+    #[must_use]
+    pub fn cells(&self) -> Vec<u32> {
+        let numbers = |cell: &CellBefore| {
+            let shown = match &cell.source {
+                SourceBefore::Reference(target) => *target,
+                SourceBefore::Formula(_) => AbsCellKey {
+                    sheet: SheetHandle::NONE,
+                    row: 0,
+                    column: 0,
+                },
+            };
+
+            [cell.at, shown].map(|key| [key.sheet.raw(), key.row, key.column])
+        };
+
+        self.cells.iter().flat_map(numbers).flatten().collect()
+    }
+
+    /// The text of each formula, in the order of the cells; empty for a
+    /// reference cell.
+    #[must_use]
+    pub fn sources(&self) -> Vec<String> {
+        self.cells
+            .iter()
+            .map(|cell| match &cell.source {
+                SourceBefore::Formula(text) => text.clone(),
+                SourceBefore::Reference(_) => String::new(),
+            })
+            .collect()
+    }
 }
 
 /// Follows an edit in the formulas of a sheet and collects the ones it

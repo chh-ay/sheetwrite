@@ -1,9 +1,9 @@
-//! A structural edit, the edit back and the record of what that does not
-//! restore give the workbook as it was.
+//! A structural edit, the edit back and the formulas that it lost give the
+//! workbook as it was.
 
 use super::names::DefinedName;
 use super::*;
-use crate::change::Before;
+use crate::change::{CellBefore, SourceBefore};
 use sheetwrite_base::Axis;
 
 const ROWS: usize = 12;
@@ -57,6 +57,7 @@ impl Random {
 struct Book {
     store: CellStore,
     sheets: [u32; 3],
+    rate_row: usize,
 }
 
 impl Book {
@@ -72,23 +73,14 @@ impl Book {
             store.set_string(sheets[0], 3, row + 1, text, 0);
         }
         store.commit_sources();
-        assert!(store.set_table(
-            "t",
-            "Sales",
-            sheets[0],
-            3,
-            1,
-            6,
-            2,
-            true,
-            false,
-            vec!["item".into(), "qty".into()],
-            vec!["Item".into(), "Qty".into()],
-        ));
-        let row = random.below(ROWS);
-        assert!(store.set_named_range("Rate", -1, sheets[0], row, 1, row, 1));
-        assert!(store.set_named_range("Block", -1, sheets[1], 2, 1, 6, 3));
-        assert!(store.set_named_formula("Total", -1, "=SUM(data!$a$2:$A$9)"));
+        let rate_row = random.below(ROWS);
+        let mut book = Self {
+            store,
+            sheets,
+            rate_row,
+        };
+        book.define();
+        let store = &mut book.store;
         store.begin_mutation();
         for _ in 0..24 {
             let (sheet, row, column) = (
@@ -102,7 +94,53 @@ impl Book {
             store.set_formula(sheet, row, column, &random.formula(), 0);
         }
         store.commit_sources();
-        Self { store, sheets }
+        book
+    }
+
+    /// The names and the table, which the host keeps and defines again itself.
+    fn define(&mut self) {
+        assert!(self.store.set_table(
+            "t",
+            "Sales",
+            self.sheets[0],
+            3,
+            1,
+            6,
+            2,
+            true,
+            false,
+            vec!["item".into(), "qty".into()],
+            vec!["Item".into(), "Qty".into()],
+        ));
+        assert!(self.store.set_named_range(
+            "Rate",
+            -1,
+            self.sheets[0],
+            self.rate_row,
+            1,
+            self.rate_row,
+            1
+        ));
+        assert!(self
+            .store
+            .set_named_range("Block", -1, self.sheets[1], 2, 1, 6, 3));
+        assert!(self
+            .store
+            .set_named_formula("Total", -1, "=SUM(data!$a$2:$A$9)"));
+    }
+
+    fn restore(&mut self, lost: Vec<CellBefore>) {
+        self.define();
+
+        for CellBefore { at, source } in lost {
+            let (row, column) = (at.row as usize, at.column as usize);
+            let SourceBefore::Formula(text) = source else {
+                panic!("the book has no reference cells");
+            };
+
+            self.store
+                .set_formula(at.sheet.raw(), row, column, &text, 0);
+        }
     }
 
     /// Every formula with its value, and every name and table.
@@ -141,7 +179,7 @@ impl Book {
 }
 
 #[test]
-fn a_removal_and_its_record_restore_every_other_formula_name_and_table() {
+fn an_edit_back_and_the_lost_formulas_restore_the_workbook() {
     for seed in 1..=RUNS {
         let mut random = Random(seed.wrapping_mul(2_654_435_761) | 1);
         let mut book = Book::new(&mut random);
@@ -160,12 +198,12 @@ fn a_removal_and_its_record_restore_every_other_formula_name_and_table() {
 
             book.store.begin_mutation();
             let removed = removed_cells(&book.store, sheet, axis, at, count);
-            let before: Option<Before> = if inserts {
+            let lost = if inserts {
                 book.store.insert_lines(handle, axis, at, count)
             } else {
                 book.store.remove_lines(handle, axis, at, count)
             };
-            let before = before.expect("the sheet has room for the edit");
+            let lost = lost.expect("the sheet has room for the edit");
             book.store.commit_sources();
             let edited = book.read();
             book.store.begin_mutation();
@@ -179,7 +217,7 @@ fn a_removal_and_its_record_restore_every_other_formula_name_and_table() {
             if !inserts {
                 put_back(&mut book.store, sheet, &removed);
             }
-            assert!(book.store.restore(before));
+            book.restore(lost);
             book.store.commit_sources();
             let restored = book.read();
             let first = (0..expected.len().max(restored.len()))

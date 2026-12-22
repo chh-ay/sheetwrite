@@ -1159,13 +1159,13 @@ mod tests {
         store.clear_cell(data, 5, 2, 0);
         assert_slots_indexed(&store, "clear");
 
-        assert!(store.add_rows(data, 2, 3));
+        assert!(store.add_rows(data, 2, 3).is_some());
         assert_slots_indexed(&store, "row insert");
-        assert!(store.remove_rows(data, 10, 2));
+        assert!(store.remove_rows(data, 10, 2).is_some());
         assert_slots_indexed(&store, "row delete");
-        assert!(store.insert_cols(data, 1, 1));
+        assert!(store.insert_cols(data, 1, 1).is_some());
         assert_slots_indexed(&store, "column insert");
-        assert!(store.remove_cols(data, 4, 1));
+        assert!(store.remove_cols(data, 4, 1).is_some());
         assert_slots_indexed(&store, "column delete");
 
         store.move_rows(data, 0, 2, 12);

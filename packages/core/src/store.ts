@@ -1189,6 +1189,7 @@ export class SheetwriteStore implements Store {
           inverses &&
           ((operations, index) =>
             requested_inverses || index < prefix ? inverses.before(operations, index) : null),
+        afterApply: inverses && ((operation, restores) => inverses.after(operation, restores)),
       });
     } catch (error) {
       inverses?.dispose();

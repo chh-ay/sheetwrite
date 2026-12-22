@@ -261,6 +261,17 @@ import {
 } from "../workbook-table.js";
 import { dropInactiveTableFilters, tableHidesRows } from "./autofilter.js";
 import { decodePreview, type FormulaPreview, PREVIEW_FIELDS } from "./formula-preview-result.js";
+import {
+  followLines,
+  isLineOperation,
+  LineRecord,
+  rebaseConditionalFormats,
+  rebaseHyperlinks,
+  rebaseMerge,
+  rebaseNotes,
+  rebaseRowMeta,
+  rebaseValidationRules,
+} from "./line-items.js";
 import { ListDrafts } from "./list-drafts.js";
 import { dateKeyLines, modelRecords, relationshipStatusOf } from "./model-records.js";
 import {
@@ -445,32 +456,6 @@ export interface SheetwriteStoreOptions {
   mutationPolicy?: MutationPolicyMode;
 }
 
-function rebase_hyperlink_axis(
-  hyperlink: CellHyperlink,
-  edited_sheet: SheetId,
-  axis: SheetAxis,
-  remap: (index: number) => number | null,
-): CellHyperlink | null {
-  const rebase_range = (range: Range): Range | null =>
-    range.sheet === edited_sheet ? rebaseRangeSpan(range, axis, remap) : range;
-
-  const range = rebase_range(hyperlink.range);
-  if (!range) return null;
-  if (hyperlink.target.kind === "external") {
-    return range === hyperlink.range ? hyperlink : { ...hyperlink, range };
-  }
-
-  const target_range = rebase_range(hyperlink.target.range);
-  if (!target_range) return null;
-  return {
-    ...hyperlink,
-    range,
-    target:
-      target_range === hyperlink.target.range
-        ? hyperlink.target
-        : { kind: "internal", range: target_range },
-  };
-}
 /** A copy of `items` with `item` at `index`, or appended when `index` is negative. */
 function with_entry<T>(items: readonly T[], index: number, item: T): T[] {
   if (index < 0) return [...items, item];
@@ -543,141 +528,6 @@ function moved_span_range(
         start: { row: 0, col: first },
         end: { row: sheet.rowCount - 1, col: last },
       };
-}
-
-/** Row heights, hidden rows and row groups after a row insert or delete. */
-function rebase_row_meta(meta: Sheet, remap: (row: number) => number | null): void {
-  if (meta.rowHeights) {
-    const next = new Map<number, number>();
-    for (const [row, height] of meta.rowHeights) {
-      const mapped = remap(row);
-      if (mapped !== null) next.set(mapped, height);
-    }
-
-    meta.rowHeights = next;
-  }
-
-  if (meta.hiddenRows) {
-    const next = new Set<number>();
-    for (const row of meta.hiddenRows) {
-      const mapped = remap(row);
-      if (mapped !== null) next.add(mapped);
-    }
-
-    meta.hiddenRows = next;
-  }
-
-  meta.rowGroups = meta.rowGroups
-    ?.map((group) => {
-      const span = remapSpan(group.start, group.end, remap);
-      return span ? { ...group, start: span[0], end: span[1] } : null;
-    })
-    .filter((group): group is RowGroup => group !== null);
-}
-
-function rebase_merge_axis(
-  merge: MergeRange,
-  axis: SheetAxis,
-  remap: (index: number) => number | null,
-): MergeRange | null {
-  if (axis === "row") {
-    const span = remapSpan(merge.r0, merge.r1, remap);
-    return span ? { ...merge, r0: span[0], r1: span[1] } : null;
-  }
-
-  const span = remapSpan(merge.c0, merge.c1, remap);
-  return span ? { ...merge, c0: span[0], c1: span[1] } : null;
-}
-
-/** Frozen rows or columns after an axis edit: up to the last frozen index that survives. */
-function frozen_count_after(count: number, remap: (index: number) => number | null): number {
-  const boundary = remapSpan(0, count - 1, remap);
-  return boundary ? boundary[1] + 1 : 0;
-}
-
-/** Notes on `sheet` moved along `axis`; a note whose cell is removed is dropped. */
-function rebase_notes(
-  notes: NonNullable<Sheet["notes"]>,
-  sheet: SheetId,
-  axis: SheetAxis,
-  remap: (index: number) => number | null,
-): NonNullable<Sheet["notes"]> {
-  const key = axis === "row" ? "row" : "col";
-  const rebased: NonNullable<Sheet["notes"]> = [];
-  for (const note of notes) {
-    if (note.addr.sheet !== sheet) {
-      rebased.push(note);
-      continue;
-    }
-
-    const index = remap(note.addr[key]);
-    if (index !== null) rebased.push({ ...note, addr: { ...note.addr, [key]: index } });
-  }
-  return rebased;
-}
-
-/** Hyperlinks rebased with `rebase_hyperlink_axis`, dropping the removed ones. */
-function rebase_hyperlinks(
-  hyperlinks: readonly CellHyperlink[],
-  sheet: SheetId,
-  axis: SheetAxis,
-  remap: (index: number) => number | null,
-): CellHyperlink[] {
-  return hyperlinks
-    .map((hyperlink) => rebase_hyperlink_axis(hyperlink, sheet, axis, remap))
-    .filter((hyperlink): hyperlink is CellHyperlink => hyperlink !== null);
-}
-
-/**
- * Carry the conditional formats of `edited_sheet` through a row or column
- * edit: each area moves with `remap` and each formula rule's references
- * follow `formula_edit`. An area the edit removes goes, and a rule with no
- * area left is dropped.
- */
-function rebase_conditional_formats(
-  rules: readonly ConditionalFormatRule[],
-  edited_sheet: SheetId,
-  axis: SheetAxis,
-  remap: (index: number) => number | null,
-  formula_edit: FormulaAxisEdit,
-): ConditionalFormatRule[] {
-  const rebased: ConditionalFormatRule[] = [];
-  for (const rule of rules) {
-    if (rule.range.sheet !== edited_sheet) {
-      rebased.push(rule);
-      continue;
-    }
-    const moved = ruleThroughEdit(
-      rule,
-      (area) => rebaseRangeSpan(area, axis, remap),
-      (source) => remapFormulaA1Refs(source, axis, formula_edit),
-    );
-    if (moved) rebased.push(moved);
-  }
-  return rebased;
-}
-
-/**
- * Validation rules after a row or column edit on `edited_sheet`: their ranges
- * follow it, and so do the references of their formulas.
- */
-function rebase_validation_rules(
-  rules: readonly DataValidationRule[],
-  edited_sheet: SheetId,
-  axis: SheetAxis,
-  remap: (index: number) => number | null,
-  formula_edit: FormulaAxisEdit,
-): DataValidationRule[] {
-  return rebaseRangeItems(rules, edited_sheet, axis, remap).map((rule) =>
-    rule.range.sheet === edited_sheet
-      ? {
-          ...rule,
-          condition: mapValidationFormulas(rule.condition, (formula) =>
-            remapFormulaA1Refs(formula, axis, formula_edit),
-          ),
-        }
-      : rule,
-  );
 }
 
 /** A store failure caused by the workbook, options or call the host gave. */
@@ -784,6 +634,9 @@ export class StoreDataEngine {
   private readonly view: StoreViewState;
   /** Set by {@link refuse} while one operation applies. */
   private refusal: string | null = null;
+
+  /** Set while a row or column edit that undo has to take back applies. */
+  private line_record: LineRecord | null = null;
   private readonly window_reader: StoreWindowReader;
   private readonly snapshot_codec: StoreSnapshotCodec;
   private readonly paged_dirty_preflight: PagedDirtyPreflight | null;
@@ -3068,7 +2921,9 @@ export class StoreDataEngine {
     if (columns.length <= meta.columns.length) return;
 
     const additions = columns.slice(meta.columns.length);
-    if (!this.wasm.insertCols(this.sheets.handleOf(sheet), meta.columns.length, additions.length)) {
+    const handle = this.sheets.handleOf(sheet);
+    const lost = this.wasm.insertCols(handle, meta.columns.length, additions.length);
+    if (!this.edited_lines(lost)) {
       throw store_failure(
         "resource-limit",
         errorMessage("store-columns-over-capacity", "the engine cannot hold the added columns"),
@@ -3819,6 +3674,7 @@ export class StoreDataEngine {
       trustedHistory = false,
       replayPivotSources = false,
       beforeApply,
+      afterApply,
     }: {
       remoteLoad: boolean;
       captureChanges: boolean;
@@ -3827,6 +3683,8 @@ export class StoreDataEngine {
       replayPivotSources?: boolean;
       /** Runs just before `operations`, one operation or a run of `set`s, apply; an issue refuses them. */
       beforeApply?: (operations: readonly DocumentOp[], index: number) => UnloadedIssue | null;
+      /** Gets what undoing `operation` needs besides the operation back. */
+      afterApply?: (operation: DocumentOp, restores: readonly DocumentOp[]) => void;
     },
   ): StoreDataEngineEffects {
     // A check that spans this write reads its lists again after it.
@@ -3880,6 +3738,9 @@ export class StoreDataEngine {
         const pivot_plan = planPivotEdit(patch, this.workbook.sheets);
         const rewrites = pivot_plan ? pivotRewrites(this.workbook.sheets, pivot_plan) : [];
         this.refusal = null;
+        this.line_record =
+          afterApply && isLineOperation(patch) ? new LineRecord(this.workbook) : null;
+
         if (!this.apply_patch(patch, changes, captureDetailedChanges, trustedHistory)) {
           if (this.refusal === null) continue;
           const message = this.refusal;
@@ -3898,6 +3759,10 @@ export class StoreDataEngine {
 
         applied_patches.push(patch);
         this.loads.follow(patch);
+
+        if (this.line_record && isLineOperation(patch)) {
+          afterApply?.(patch, this.line_record.finish(patch, this.workbook));
+        }
 
         // A removed sheet has no spill blockers left to rebuild.
         const touched_sheet = patch.op === "removeSheet" ? null : patchSheetId(patch);
@@ -4207,8 +4072,9 @@ export class StoreDataEngine {
         }
 
         // The engine refuses a grid it cannot hold; the patch then changes nothing.
-        if (!this.wasm.addRows(this.sheets.handleOf(patch.sheet), patch.at, patch.count))
-          return false;
+        const lost = this.wasm.addRows(this.sheets.handleOf(patch.sheet), patch.at, patch.count);
+        if (!this.edited_lines(lost)) return false;
+
         meta.rowCount += patch.count;
         this.rebase_sheet_axis(patch.sheet, "row", insertRemap(patch.at, patch.count), {
           at: patch.at,
@@ -4236,8 +4102,9 @@ export class StoreDataEngine {
           return false;
         }
 
-        if (!this.wasm.removeRows(this.sheets.handleOf(patch.sheet), patch.at, patch.count))
-          return false;
+        const lost = this.wasm.removeRows(this.sheets.handleOf(patch.sheet), patch.at, patch.count);
+        if (!this.edited_lines(lost)) return false;
+
         meta.rowCount -= patch.count;
         this.rebase_sheet_axis(patch.sheet, "row", deleteRemap(patch.at, patch.count), {
           at: patch.at,
@@ -4275,11 +4142,9 @@ export class StoreDataEngine {
           return false;
         }
 
-        if (
-          !this.wasm.insertCols(this.sheets.handleOf(patch.sheet), patch.at, patch.columns.length)
-        ) {
-          return false;
-        }
+        const handle = this.sheets.handleOf(patch.sheet);
+        const lost = this.wasm.insertCols(handle, patch.at, patch.columns.length);
+        if (!this.edited_lines(lost)) return false;
 
         meta.columns.splice(patch.at, 0, ...patch.columns);
         this.rebase_sheet_axis(patch.sheet, "column", insertRemap(patch.at, patch.columns.length), {
@@ -4309,8 +4174,9 @@ export class StoreDataEngine {
           return false;
         }
 
-        if (!this.wasm.removeCols(this.sheets.handleOf(patch.sheet), patch.at, patch.count))
-          return false;
+        const lost = this.wasm.removeCols(this.sheets.handleOf(patch.sheet), patch.at, patch.count);
+        if (!this.edited_lines(lost)) return false;
+
         meta.columns.splice(patch.at, patch.count);
         this.rebase_sheet_axis(patch.sheet, "column", deleteRemap(patch.at, patch.count), {
           at: patch.at,
@@ -5157,7 +5023,7 @@ export class StoreDataEngine {
 
     const move_at = moveRemap(patch.from, patch.count, patch.to);
     const merges = sheet.merges
-      ?.map((merge) => rebase_merge_axis(merge, axis, move_at))
+      ?.map((merge) => rebaseMerge(merge, axis, move_at))
       .filter((merge): merge is MergeRange => merge !== null);
     if (merges?.some((merge) => mergeCrossesFreeze(sheet, merge)))
       return this.refuse(REFUSED_MERGE);
@@ -5180,7 +5046,7 @@ export class StoreDataEngine {
     if (status !== 0) return this.refuse(REFUSED_ENGINE);
 
     if (axis === "row") {
-      rebase_row_meta(sheet, move_at);
+      rebaseRowMeta(sheet, move_at);
       this.move_table_rows(sheet, patch);
     } else {
       const columns = sheet.columns.splice(patch.from, patch.count);
@@ -5259,7 +5125,7 @@ export class StoreDataEngine {
       to: patch.to,
     };
 
-    sheet.validationRules = rebase_validation_rules(
+    sheet.validationRules = rebaseValidationRules(
       moved.validationRules,
       sheet.id,
       axis,
@@ -5267,8 +5133,8 @@ export class StoreDataEngine {
       formula_edit,
     );
     sheet.protectedRanges = rebaseRangeItems(moved.protectedRanges, sheet.id, axis, move_at);
-    sheet.notes = rebase_notes(moved.notes, sheet.id, axis, move_at);
-    sheet.conditionalFormats = rebase_conditional_formats(
+    sheet.notes = rebaseNotes(moved.notes, sheet.id, axis, move_at);
+    sheet.conditionalFormats = rebaseConditionalFormats(
       moved.conditionalFormats,
       sheet.id,
       axis,
@@ -5277,7 +5143,7 @@ export class StoreDataEngine {
     );
     for (const [owner_id, hyperlinks] of moved.hyperlinks) {
       const owner = this.sheets.find(owner_id);
-      if (owner) owner.hyperlinks = rebase_hyperlinks(hyperlinks, sheet.id, axis, move_at);
+      if (owner) owner.hyperlinks = rebaseHyperlinks(hyperlinks, sheet.id, axis, move_at);
     }
 
     if (axis === "column") this.restore_moved_tables(sheet, moved.tables, move_at);
@@ -5858,6 +5724,19 @@ export class StoreDataEngine {
   }
 
   /**
+   * Whether the engine made an insert or delete of rows or columns; `lost` holds
+   * the formulas it took, and is undefined when it refused.
+   */
+  private edited_lines(lost: LostFormulas | undefined): boolean {
+    if (!lost) return false;
+
+    this.line_record?.addFormulas(lost, this.sheets.idsByHandle);
+    lost.free();
+
+    return true;
+  }
+
+  /**
    * Carry the sheet's row- or column-keyed metadata through an insert or
    * delete that the engine already applied; `remap` gives each old index its
    * new one, or null for a removed index.
@@ -5869,43 +5748,14 @@ export class StoreDataEngine {
     edit: { at: number; delta: number; inserted?: readonly Column[] },
   ): void {
     const meta = this.sheets.sheetMeta(sheet);
-    if (axis === "row") rebase_row_meta(meta, remap);
+    const formulas: FormulaAxisEdit = { kind: "shift", at: edit.at, delta: edit.delta };
 
-    meta.merges = meta.merges
-      ?.map((merge) => rebase_merge_axis(merge, axis, remap))
-      .filter((merge): merge is MergeRange => merge !== null);
-    const formula_edit: FormulaAxisEdit = { kind: "shift", at: edit.at, delta: edit.delta };
-    meta.conditionalFormats =
-      meta.conditionalFormats &&
-      rebase_conditional_formats(meta.conditionalFormats, sheet, axis, remap, formula_edit);
-    for (const owner of this.workbook.sheets) {
-      owner.hyperlinks =
-        owner.hyperlinks && rebase_hyperlinks(owner.hyperlinks, sheet, axis, remap);
-    }
-
-    this.window_reader.conditionalRulesChanged(sheet);
-    meta.validationRules =
-      meta.validationRules &&
-      rebase_validation_rules(meta.validationRules, sheet, axis, remap, formula_edit);
-    meta.protectedRanges =
-      meta.protectedRanges && rebaseRangeItems(meta.protectedRanges, sheet, axis, remap);
-    meta.notes = meta.notes && rebase_notes(meta.notes, sheet, axis, remap);
+    followLines(this.workbook, { sheet, axis, remap, formulas });
     meta.tables = this.rebase_tables(meta, axis, remap, edit);
-    if (axis === "row" && meta.frozenRows)
-      meta.frozenRows = frozen_count_after(meta.frozenRows, remap);
-    if (axis === "column" && meta.frozenCols) {
-      meta.frozenCols = frozen_count_after(meta.frozenCols, remap);
-    }
-
-    this.workbook.namedRanges = this.workbook.namedRanges
-      ?.map((named_range) =>
-        named_range.range === undefined
-          ? named_range
-          : rebaseRangeAxis(named_range, sheet, axis, remap),
-      )
-      .filter((range): range is NonNullable<Workbook["namedRanges"]>[number] => range !== null);
     this.refresh_named_formulas();
     rebaseSheetAutoFilter(meta, axis, remap);
+    this.window_reader.conditionalRulesChanged(sheet);
+
     if (axis === "row") this.view.rowsChanged(sheet);
     else this.view.columnsChanged(sheet, remap);
   }

@@ -16,8 +16,8 @@ import {
   ruleOverAreas,
   ruleWithAreas,
 } from "../conditional-format.js";
-import { movedBlock } from "../operation-facts.js";
 import { getEngine } from "../engine.js";
+import { movedBlock } from "../operation-facts.js";
 import type { CellHyperlink, ConditionalFormatRule } from "../types/cell.js";
 import type { MergeRange, Range, SheetId } from "../types/coordinates.js";
 import type { CellNote, DataValidationRule, DocumentOp, Sheet } from "../types/document.js";

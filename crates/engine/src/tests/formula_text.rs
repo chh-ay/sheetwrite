@@ -104,7 +104,7 @@ fn a_row_or_column_edit_changes_only_the_moved_references() {
     ];
     enter(&mut store, sales, &formulas);
 
-    assert!(store.add_rows(sales, 0, 1));
+    assert!(store.add_rows(sales, 0, 1).is_some());
     assert_eq!(
         texts(&store, sales, 1, formulas.len()),
         [
@@ -117,8 +117,8 @@ fn a_row_or_column_edit_changes_only_the_moved_references() {
         ]
     );
 
-    assert!(store.insert_cols(sales, 1, 1));
-    assert!(store.remove_rows(sales, 0, 1));
+    assert!(store.insert_cols(sales, 1, 1).is_some());
+    assert!(store.remove_rows(sales, 0, 1).is_some());
     assert_eq!(
         texts(&store, sales, 0, formulas.len()),
         [
@@ -137,7 +137,7 @@ fn a_deleted_reference_becomes_ref_error_and_the_rest_stays() {
     let (mut store, sales, _) = two_sheets();
     enter(&mut store, sales, &["=(B2 + B3) * 2"]);
 
-    assert!(store.remove_rows(sales, 2, 1));
+    assert!(store.remove_rows(sales, 2, 1).is_some());
 
     assert_eq!(texts(&store, sales, 0, 1), ["=(B2 + #REF!) * 2"]);
 }
@@ -399,8 +399,8 @@ fn a_table_slot_freed_by_removing_its_cells_does_not_rebind_old_users() {
 
         let removed = match removal {
             TableCellsRemoval::Sheet => store.remove_sheet(data),
-            TableCellsRemoval::Rows => store.remove_rows(data, TABLE_ROW_ON_DATA, 3),
-            TableCellsRemoval::Columns => store.remove_cols(data, 0, 2),
+            TableCellsRemoval::Rows => store.remove_rows(data, TABLE_ROW_ON_DATA, 3).is_some(),
+            TableCellsRemoval::Columns => store.remove_cols(data, 0, 2).is_some(),
         };
         assert!(removed, "{removal:?}");
         let ref_error = |store: &CellStore| {
@@ -454,12 +454,12 @@ fn typed_spelling_stays_until_a_name_is_spelled_differently() {
     let typed = ["=sum( data!a2:a4 )", "=data!$a02 +1", "=sum(sales[amount])"];
     enter(&mut store, other, &typed);
 
-    assert!(store.add_rows(sheet, 0, 1));
+    assert!(store.add_rows(sheet, 0, 1).is_some());
     assert_eq!(
         texts(&store, other, 0, 2),
         ["=sum( Data!A3:A5 )", "=Data!$A3 +1"]
     );
-    assert!(store.remove_rows(sheet, 0, 1));
+    assert!(store.remove_rows(sheet, 0, 1).is_some());
     assert_eq!(texts(&store, other, 0, 3), typed);
 
     assert!(store.rename_sheet(sheet, "data", "DATA"));

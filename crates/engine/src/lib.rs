@@ -83,6 +83,7 @@ mod tests;
 
 use sheetwrite_base::number_conversion as convert;
 
+pub use change::LostFormulas;
 pub use families::{set_resident_families, take_pending_families};
 pub use formula_tokens::{check_formula_syntax, formula_tokens, FormulaSyntaxError};
 pub use formula_xlsx::{convert_xlsx_formulas, export_xlsx_formulas, xlsx_array_formulas};

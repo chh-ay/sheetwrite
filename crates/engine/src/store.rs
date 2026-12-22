@@ -69,7 +69,6 @@ mod recalculation;
 #[cfg(test)]
 mod related_measure_tests;
 pub(crate) mod relationships;
-mod restore;
 mod sheets;
 #[cfg(test)]
 mod sparse_tests;
