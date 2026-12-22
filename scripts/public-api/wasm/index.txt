@@ -257,7 +257,8 @@ type EngineFamily
     | "dax"
     | "forecast"
     | "csv"
-    | "objects";
+    | "objects"
+    | "search";
 
 type EngineInstance
   export type EngineInstance = Omit<typeof WasmExports, "default"> & {

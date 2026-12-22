@@ -7212,6 +7212,7 @@ export class GridImpl implements Grid {
     cleanup(() => this.mutation_revisions.clear());
     cleanup(() => this.read_windows.destroy());
     cleanup(() => this.interactions.destroy());
+    cleanup(() => this.search_controller.destroy());
     cleanup(() => this.notes?.destroy());
     cleanup(() => this.object_layer?.destroy());
     cleanup(() =>
