@@ -2,6 +2,11 @@
 //! and texts to itself until [`SheetLoad::attach`]: nothing reads or edits a
 //! half-filled sheet, and dropping the load leaves no trace.
 
+mod formulas;
+
+pub(crate) use formulas::LoadedFormula;
+pub(crate) use formulas::SavedResult;
+
 use crate::cells::{encode_str_id, MAX_DENSE_CELLS};
 use crate::cells::{CellStorage, DirtyRowWrite, StyledCell};
 use crate::convert::u32_from_usize;
@@ -47,6 +52,72 @@ impl RowBlock {
     }
 }
 
+/// Cells for any place of the sheet, column by column from the top down.
+#[derive(Debug)]
+pub(crate) struct PlacedCells {
+    pub(crate) first_row: usize,
+    pub(crate) first_column: usize,
+    pub(crate) row_count: usize,
+    pub(crate) cells: Vec<StyledCell>,
+}
+
+impl PlacedCells {
+    fn each_column(&self) -> impl Iterator<Item = &[StyledCell]> {
+        self.cells.chunks_exact(self.row_count)
+    }
+
+    /// The rows and columns the sheet needs for the cells that aren't empty.
+    fn needed_size(&self) -> (usize, usize) {
+        let mut size = (0, 0);
+        for (offset, column) in self.each_column().enumerate() {
+            let last = column.iter().rposition(|cell| *cell != StyledCell::EMPTY);
+            if let Some(row) = last {
+                size.0 = size.0.max(self.first_row + row + 1);
+                size.1 = self.first_column + offset + 1;
+            }
+        }
+
+        size
+    }
+
+    /// Skips empty cells, so an empty page takes no memory.
+    fn write(&self, target: &mut CellStorage) {
+        let mut live: Vec<u32> = Vec::with_capacity(self.row_count);
+        for (offset, column) in self.each_column().enumerate() {
+            live.clear();
+            let rows = (0..).zip(column);
+            live.extend(rows.filter_map(|(row, cell)| (*cell != StyledCell::EMPTY).then_some(row)));
+            if live.is_empty() {
+                continue;
+            }
+
+            target.write_column_cells(
+                self.first_column + offset,
+                &live,
+                |row| {
+                    let cell = column[row];
+                    (self.first_row + row, cell.kind, cell.payload, cell.style)
+                },
+                DirtyRowWrite::Update,
+            );
+        }
+    }
+}
+
+enum Staged {
+    Rows { start: usize, block: RowBlock },
+    Placed(PlacedCells),
+}
+
+impl Staged {
+    fn write(&self, target: &mut CellStorage) {
+        match self {
+            Self::Rows { start, block } => write_block(target, *start, block),
+            Self::Placed(cells) => cells.write(target),
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LoadRefusal {
     /// A sheet of only the first `rows_that_fit` rows has few enough cells.
@@ -58,7 +129,7 @@ pub enum LoadRefusal {
 
 enum Cells {
     /// A dense sheet needs its size first.
-    Staged(Vec<RowBlock>),
+    Staged(Vec<Staged>),
     Paged(CellStorage),
 }
 
@@ -96,10 +167,21 @@ impl SheetLoad {
         self.columns
     }
 
+    /// Adds rows below all others.
     pub(crate) fn append(&mut self, block: RowBlock) -> Result<(), LoadRefusal> {
         let start = self.rows;
-        let rows = start + block.rows();
-        let columns = self.columns.max(block.width());
+        let size = (start + block.rows(), block.width());
+        self.add(size, Staged::Rows { start, block })
+    }
+
+    /// Adds cells where no others are yet.
+    pub(crate) fn place(&mut self, cells: PlacedCells) -> Result<(), LoadRefusal> {
+        self.add(cells.needed_size(), Staged::Placed(cells))
+    }
+
+    fn add(&mut self, needed: (usize, usize), block: Staged) -> Result<(), LoadRefusal> {
+        let rows = self.rows.max(needed.0);
+        let columns = self.columns.max(needed.1);
         let size = rows.saturating_mul(columns);
         if size > self.cells_max {
             return Err(LoadRefusal::TooManyCells {
@@ -113,7 +195,7 @@ impl SheetLoad {
             Cells::Staged(blocks) => blocks.push(block),
             Cells::Paged(cells) => {
                 cells.grow_local(columns, rows);
-                write_block(cells, start, &block);
+                block.write(cells);
             }
         }
 
@@ -175,11 +257,9 @@ impl SheetLoad {
 }
 
 /// Frees each block once it is written.
-fn write_blocks(cells: &mut CellStorage, blocks: Vec<RowBlock>) {
-    let mut start = 0;
+fn write_blocks(cells: &mut CellStorage, blocks: Vec<Staged>) {
     for block in blocks {
-        write_block(cells, start, &block);
-        start += block.rows();
+        block.write(cells);
     }
 }
 

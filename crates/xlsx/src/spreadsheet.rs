@@ -7,6 +7,7 @@ use sheetwrite_base::CellError;
 use crate::error::{PackageFault, Result, XmlFault};
 use crate::escaped_text::decode_escapes;
 use crate::input::Input;
+use crate::number::parse_flag;
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::StartTag;
 
@@ -35,6 +36,11 @@ pub(crate) fn is_root(tag: StartTag<'_>, name: &[u8]) -> bool {
     let namespace = tag.declared_namespace();
     tag.local_name() == name
         && namespace.is_some_and(|written| NAMESPACES.contains(&&*written.decode()))
+}
+
+pub(crate) fn has_flag(tag: StartTag<'_>, name: &[u8]) -> bool {
+    tag.attribute(name)
+        .is_some_and(|flag| parse_flag(flag.bytes()))
 }
 
 /// The value of `r:id`, whose prefix is the file's choice.
