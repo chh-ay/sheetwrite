@@ -387,11 +387,9 @@ impl CellStore {
                 (FormulaPreviewStatus::Value, value, (1, 1))
             };
         // The preview shows what the cell would show: 0 for a reference to an empty cell.
-        let value = calculation
-            .settle(Ok(super::cell_value(result)))
-            .unwrap_or_else(Value::Error);
+        let value = super::cell_value(result);
 
-        if value == Value::Error(FormulaError::Loading) {
+        if calculation.waits() || value == Value::Error(FormulaError::Loading) {
             return FormulaPreview::unavailable(FormulaPreviewStatus::Loading);
         }
         if let Value::Text(text) = &value {

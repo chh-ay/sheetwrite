@@ -603,12 +603,12 @@ impl CellStore {
             };
         };
         if !pass.affected.contains(id) {
-            return not_loaded::read(cached_formula_value(
-                data,
-                &self.strings,
-                i,
-                formula_error_with_entry(data, key, self.formula_slots.get(id)),
-            ));
+            let error = formula_error_with_entry(data, key, self.formula_slots.get(id));
+            if let Some(shown) = error {
+                not_loaded::read_error(shown);
+            }
+
+            return cached_formula_value(data, &self.strings, i, error);
         }
 
         // A formula this pass settled has its result in its cell already;
@@ -630,7 +630,11 @@ impl CellStore {
         // calculated slot, so no source-error lookup is needed.
         match data.cells.calculated_cell_at(i) {
             Some((kind, payload)) => {
-                not_loaded::read(literal_cell_value(&self.strings, kind, payload))
+                if kind == KIND_ERROR {
+                    not_loaded::read_error(FormulaError::of_payload(payload));
+                }
+
+                literal_cell_value(&self.strings, kind, payload)
             }
             None => Value::number(data.cells.num_at(i)),
         }
@@ -676,7 +680,11 @@ impl CellStore {
             if self.iteration.is_some() {
                 iteration::record_iteration_read(key);
             }
-            return not_loaded::read(result.clone());
+            if let Value::Error(error) = result {
+                not_loaded::read_error(*error);
+            }
+
+            return result.clone();
         }
         if !pass.results.visiting.insert(id) {
             return self.back_edge_value(key);
@@ -730,9 +738,12 @@ impl CellStore {
         } else {
             self.eval_ast(ast, sheet, pass, depth + 1)
         };
-        calculation
-            .settle(Ok(cell_value(result)))
-            .unwrap_or_else(Value::Error)
+
+        if calculation.waits() {
+            return Value::Error(FormulaError::Loading);
+        }
+
+        cell_value(result)
     }
 
     /// Evaluate a conditional-format rule's or a measure's parsed expression
@@ -758,7 +769,12 @@ impl CellStore {
         let _origin = place::FormulaOriginGuard::push(target);
         let calculation = not_loaded::Calculation::start();
         let result = place::read_shifted(shift, || self.eval_ast(ast, sheet, &mut pass, 0));
-        calculation.settle(Ok(result)).unwrap_or_else(Value::Error)
+
+        if calculation.waits() {
+            return Value::Error(FormulaError::Loading);
+        }
+
+        result
     }
 
     pub(crate) fn eval_ast(

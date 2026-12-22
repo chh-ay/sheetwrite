@@ -109,6 +109,22 @@ fn a_formula_that_needs_no_missing_module_does_not_wait() {
 }
 
 #[test]
+fn a_waiting_formula_does_not_hold_up_one_it_reads() {
+    let (mut store, sheet) = store_with_numbers();
+    let mut loader = Loader::with_nothing_loaded();
+
+    // OFFSET calculates D1 in the middle of C1, which waits already.
+    store.set_formula(sheet, 0, 2, "=IFERROR(ERFC(0),50)+OFFSET(D1,0,0)", 0);
+    store.set_formula(sheet, 0, 3, "=SUM(A1:A4)", 0);
+    store.recompute(sheet);
+    assert_eq!(shown(&store, sheet, 0, 2), WAITING);
+    assert_eq!(shown(&store, sheet, 0, 3), "15");
+
+    while loader.load_requested(&mut store) {}
+    assert_eq!(shown(&store, sheet, 0, 2), "16");
+}
+
+#[test]
 fn a_formula_edited_before_its_module_arrives_is_not_calculated_again() {
     let (mut store, sheet) = store_with_numbers();
     let mut loader = Loader::with_nothing_loaded();

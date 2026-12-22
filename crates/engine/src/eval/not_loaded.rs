@@ -7,22 +7,54 @@ use std::cell::Cell;
 
 use crate::formula_slots::FormulaStore;
 use crate::sheet::{formula_error_with_entry, SheetData};
-use crate::types::{CellKey, FormulaError, FormulaResult, Value};
+use crate::types::{CellKey, FormulaError};
 
 thread_local! {
-    /// Whether the formula that is being calculated has met something that is
-    /// not loaded.
-    static MET: Cell<bool> = const { Cell::new(false) };
+    /// How often a calculation met something that is not loaded. A count
+    /// needs no reset: a formula compares it before and after itself, so
+    /// ordinary formulas never write it, and one that is calculated in the
+    /// middle of its reader keeps its own answer.
+    static MET: Cell<u32> = const { Cell::new(0) };
 }
 
-/// Makes the formula that is being calculated wait. Returns the error that
-/// ends the part which can't go on.
+/// Makes the formula that is being calculated wait, and with it the formulas
+/// that read it.
 #[cold]
 #[inline(never)]
-pub(crate) fn wait() -> FormulaError {
-    MET.with(|met| met.set(true));
+pub(crate) fn wait() {
+    MET.with(|met| met.set(met.get().wrapping_add(1)));
+}
 
-    FormulaError::Loading
+/// The calculation of one formula, from its start.
+#[derive(Clone, Copy)]
+#[must_use]
+pub(super) struct Calculation {
+    met_before: u32,
+}
+
+impl Calculation {
+    #[inline]
+    pub(super) fn start() -> Self {
+        Self {
+            met_before: MET.with(Cell::get),
+        }
+    }
+
+    /// Whether the formula met something that is not loaded, so that it shows
+    /// `#GETTING_DATA` instead of its result.
+    #[inline]
+    pub(super) fn waits(self) -> bool {
+        MET.with(Cell::get) != self.met_before
+    }
+}
+
+/// Called with the error of another formula's cell that the formula being
+/// calculated reads: a formula that reads a waiting one waits too.
+#[inline]
+pub(super) fn read_error(error: FormulaError) {
+    if error == FormulaError::Loading {
+        wait();
+    }
 }
 
 /// The formulas of `sheet` that wait: a waiting formula shows
@@ -36,44 +68,4 @@ pub(crate) fn waiting_formulas(sheet: &SheetData, slots: &FormulaStore) -> Vec<C
         })
         .map(|(key, _)| key)
         .collect()
-}
-
-/// The value of another formula's cell, as the formula being calculated reads
-/// it: a formula that reads a waiting one waits too.
-#[inline]
-pub(super) fn read(value: Value) -> Value {
-    if matches!(value, Value::Error(FormulaError::Loading)) {
-        wait();
-    }
-
-    value
-}
-
-/// The calculation of one formula, from [`Self::start`] to [`Self::settle`].
-/// A formula can calculate another one it reads in between.
-#[must_use]
-pub(super) struct Calculation {
-    /// Whether the formula that reads this one was waiting already.
-    reader_waits: bool,
-}
-
-impl Calculation {
-    #[inline]
-    pub(super) fn start() -> Self {
-        Self {
-            reader_waits: MET.with(|met| met.replace(false)),
-        }
-    }
-
-    /// The formula's `result`, or `#GETTING_DATA` when it met something that
-    /// is not loaded. Its reader then waits too.
-    #[inline]
-    pub(super) fn settle<T>(self, result: FormulaResult<T>) -> FormulaResult<T> {
-        if MET.with(Cell::get) {
-            return Err(FormulaError::Loading);
-        }
-
-        MET.with(|met| met.set(self.reader_waits));
-        result
-    }
 }
