@@ -199,8 +199,8 @@ function unchecked_case(id: string, unchecked: string): CaseResult {
 }
 
 async function shrunk(
-  steps: readonly Step[],
   faults: readonly Fault[],
+  steps_for: (fault: Fault) => Step[],
   run: (steps: readonly Step[]) => CaseResult,
 ) {
   const examples: { steps: Step[]; fault: Fault }[] = [];
@@ -216,7 +216,7 @@ async function shrunk(
       return run(candidate).faults.find((other) => fault_kind(other) === kind);
     };
 
-    const small = await shrinkCase([...steps], async (candidate) =>
+    const small = await shrinkCase(steps_for(fault), async (candidate) =>
       Boolean(await found(candidate)),
     );
     examples.push({ steps: small, fault: (await found(small)) ?? fault });
@@ -381,12 +381,16 @@ for (let index = first; index < first + Number(options.cases); index++) {
 
   if (options.shrink && result.faults.length > 0) {
     if (cut) {
-      result.examples = await shrunk(peer_steps(cut), result.faults, (candidate) => {
+      const steps_for = () => peer_steps(cut);
+      result.examples = await shrunk(result.faults, steps_for, (candidate) => {
         const smaller = peer_case_of(candidate);
         return smaller ? run_peer_case(id, smaller) : unchecked_case(id, "nothing to undo");
       });
     } else {
-      result.examples = await shrunk(steps, result.faults, (candidate) => run_case(id, candidate));
+      const steps_for = (fault: Fault) => steps.slice(0, fault.step + 1);
+      result.examples = await shrunk(result.faults, steps_for, (candidate) =>
+        run_case(id, candidate),
+      );
     }
   }
 
