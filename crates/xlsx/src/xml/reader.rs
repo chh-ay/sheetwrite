@@ -1,0 +1,352 @@
+use std::fmt;
+use std::ops::Range;
+
+use super::is_space;
+use super::tag::{same_name, scan_start_tag, AttributeSpan, StartTag};
+use super::text::{check_references, RawText, TextKind};
+use crate::convert::u64_from_usize;
+use crate::error::{Error, Result, XmlFault};
+use crate::input::Input;
+
+const WINDOW_BYTES: usize = 64 * 1024;
+/// The longest tag or run of text. A query's packed data is one run of megabytes.
+const TOKEN_BYTES_MAX: usize = 16 * 1024 * 1024;
+const DEPTH_MAX: usize = 64;
+
+const BYTE_ORDER_MARK: &[u8] = b"\xEF\xBB\xBF";
+const COMMENT_OPEN: &[u8] = b"<!--";
+const LITERAL_OPEN: &[u8] = b"<![CDATA[";
+const LITERAL_CLOSE: &[u8] = b"]]>";
+
+/// A piece of a part. Comments, processing instructions and white space around the root element
+/// are left out.
+#[derive(Debug, Clone, Copy)]
+pub enum Token<'a> {
+    Start(StartTag<'a>),
+    /// The innermost open element ends. A self-closing tag gives `Start`, then `End`.
+    End,
+    Text(RawText<'a>),
+    /// The part ends, after its root element closed.
+    Finish,
+}
+
+/// Reads a part token by token, holding one window of it. It checks every tag and reference, also
+/// those a caller passes over.
+pub struct XmlReader<I> {
+    input: I,
+    part: String,
+    window: Vec<u8>,
+    unread: Range<usize>,
+    /// The window is known to be UTF-8 up to here.
+    checked_end: usize,
+    /// Bytes of the part before the window.
+    passed_bytes: u64,
+    input_ended: bool,
+    phase: Phase,
+    /// The names of the open elements, back to back.
+    open_names: Vec<u8>,
+    open_name_ends: Vec<usize>,
+    attributes: Vec<AttributeSpan>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Phase {
+    /// Nothing is read, so a byte order mark may come.
+    Start,
+    /// Before or inside the root element.
+    Content,
+    /// A self-closing tag was given; its end is next.
+    SelfClosed,
+    AfterRoot,
+}
+
+/// A [`Token`] by its place in the window, so it can outlive a move of the reader.
+enum Found {
+    Start { tag: Range<usize>, name_end: usize },
+    End,
+    Text(Range<usize>, TextKind),
+    Finish,
+}
+
+enum Scan {
+    Found(Found),
+    Skipped,
+    /// The window ends before the token does.
+    Incomplete,
+}
+
+impl<I: Input> XmlReader<I> {
+    /// Reads `input`; `part` names it in errors.
+    pub fn new(input: I, part: &str) -> Self {
+        Self {
+            input,
+            part: part.to_owned(),
+            window: vec![0; WINDOW_BYTES],
+            unread: 0..0,
+            checked_end: 0,
+            passed_bytes: 0,
+            input_ended: false,
+            phase: Phase::Start,
+            open_names: Vec::new(),
+            open_name_ends: Vec::new(),
+            attributes: Vec::new(),
+        }
+    }
+
+    /// How many bytes of the part the tokens so far cover.
+    #[must_use]
+    pub fn offset(&self) -> u64 {
+        self.passed_bytes + u64_from_usize(self.unread.start)
+    }
+
+    /// The error for `fault` in the token given last.
+    #[cold]
+    pub(crate) fn locate(&self, fault: impl Into<Error>) -> Error {
+        fault.into().at(&self.part, Some(self.offset()))
+    }
+
+    pub fn next_token(&mut self) -> Result<Token<'_>> {
+        let found = match self.find_token() {
+            Ok(found) => found,
+            Err(error) => return Err(self.locate(error)),
+        };
+        Ok(match found {
+            Found::Start { tag, name_end } => Token::Start(StartTag {
+                tag: &self.window[tag],
+                name_end,
+                spans: &self.attributes,
+            }),
+            Found::End => Token::End,
+            Found::Text(span, kind) => Token::Text(RawText::new(&self.window[span], kind)),
+            Found::Finish => Token::Finish,
+        })
+    }
+
+    fn find_token(&mut self) -> Result<Found> {
+        if self.phase == Phase::SelfClosed {
+            self.close_element();
+            return Ok(Found::End);
+        }
+        loop {
+            match self.scan()? {
+                Scan::Found(found) => return Ok(found),
+                Scan::Skipped => {}
+                Scan::Incomplete => self.fill()?,
+            }
+        }
+    }
+
+    /// Moves the unread bytes to the front of the window and fills the rest.
+    #[cold]
+    #[inline(never)]
+    fn fill(&mut self) -> Result<()> {
+        if self.input_ended {
+            return Err(XmlFault::Truncated.into());
+        }
+        let passed = self.unread.start;
+        self.window.copy_within(self.unread.clone(), 0);
+        self.passed_bytes += u64_from_usize(passed);
+        self.unread = 0..self.unread.end - passed;
+        self.checked_end -= passed;
+        if self.unread.end == self.window.len() {
+            if self.window.len() >= TOKEN_BYTES_MAX {
+                return Err(XmlFault::Length.into());
+            }
+            self.window.resize(self.window.len() * 2, 0);
+        }
+        while self.unread.end < self.window.len() && !self.input_ended {
+            let count = self.input.read(&mut self.window[self.unread.end..])?;
+            self.unread.end += count;
+            self.input_ended = count == 0;
+        }
+        self.check_encoding()
+    }
+
+    fn check_encoding(&mut self) -> Result<()> {
+        match std::str::from_utf8(&self.window[self.checked_end..self.unread.end]) {
+            Ok(_) => self.checked_end = self.unread.end,
+            // The window's end cuts a character; the next fill completes it.
+            Err(cut) if cut.error_len().is_none() && !self.input_ended => {
+                self.checked_end += cut.valid_up_to();
+            }
+            Err(_) => return Err(XmlFault::Encoding.into()),
+        }
+        Ok(())
+    }
+
+    fn scan(&mut self) -> Result<Scan> {
+        let unread = &self.window[self.unread.start..self.checked_end];
+        match unread {
+            [] if !self.input_ended => Ok(Scan::Incomplete),
+            [] if self.phase == Phase::AfterRoot => Ok(Scan::Found(Found::Finish)),
+            [] => Err(XmlFault::Truncated.into()),
+            _ if self.phase == Phase::Start => {
+                self.phase = Phase::Content;
+                if unread.starts_with(BYTE_ORDER_MARK) {
+                    self.take(BYTE_ORDER_MARK.len());
+                }
+                Ok(Scan::Skipped)
+            }
+            [b'<'] => Ok(Scan::Incomplete),
+            [b'<', b'/', ..] => self.scan_end_tag(),
+            [b'<', b'?', ..] => Ok(self.skip_past(2, b"?>")),
+            [b'<', b'!', ..] => self.scan_declaration(),
+            [b'<', ..] => self.scan_start_tag(),
+            [_, ..] => self.scan_text(),
+        }
+    }
+
+    fn scan_text(&mut self) -> Result<Scan> {
+        let unread = &self.window[self.unread.start..self.checked_end];
+        let mut has_reference = false;
+        let end = unread.iter().position(|byte| {
+            has_reference |= *byte == b'&';
+            *byte == b'<'
+        });
+        let length = match end {
+            Some(length) => length,
+            None if self.input_ended => unread.len(),
+            None => return Ok(Scan::Incomplete),
+        };
+        let raw = &unread[..length];
+        if self.open_name_ends.is_empty() {
+            if !raw.iter().all(|byte| is_space(*byte)) {
+                return Err(XmlFault::Syntax.into());
+            }
+            self.take(length);
+            return Ok(Scan::Skipped);
+        }
+        if has_reference {
+            check_references(raw)?;
+        }
+        let span = self.take(length);
+        Ok(Scan::Found(Found::Text(span, TextKind::Content)))
+    }
+
+    fn scan_start_tag(&mut self) -> Result<Scan> {
+        let unread = &self.window[self.unread.start..self.checked_end];
+        let Some(shape) = scan_start_tag(unread, &mut self.attributes)? else {
+            return Ok(Scan::Incomplete);
+        };
+        if self.phase == Phase::AfterRoot {
+            return Err(XmlFault::Syntax.into());
+        }
+        if self.open_name_ends.len() == DEPTH_MAX {
+            return Err(XmlFault::Depth.into());
+        }
+        self.open_names
+            .extend_from_slice(&unread[1..shape.name_end]);
+        self.open_name_ends.push(self.open_names.len());
+        if shape.self_closing {
+            self.phase = Phase::SelfClosed;
+        }
+        let tag = self.take(shape.end);
+        Ok(Scan::Found(Found::Start {
+            tag,
+            name_end: shape.name_end,
+        }))
+    }
+
+    fn scan_end_tag(&mut self) -> Result<Scan> {
+        let unread = &self.window[self.unread.start..self.checked_end];
+        let Some(close) = unread.iter().position(|byte| *byte == b'>') else {
+            return Ok(Scan::Incomplete);
+        };
+        let name = &unread[2..close];
+        let innermost = &self.open_names[self.innermost_name_start()..];
+        let matches = !innermost.is_empty()
+            && (same_name(name, innermost) || same_name(trim_space_end(name), innermost));
+        if !matches {
+            return Err(XmlFault::Mismatch.into());
+        }
+        self.close_element();
+        self.take(close + 1);
+        Ok(Scan::Found(Found::End))
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn scan_declaration(&mut self) -> Result<Scan> {
+        let unread = &self.window[self.unread.start..self.checked_end];
+        if unread.starts_with(COMMENT_OPEN) {
+            return Ok(self.skip_past(COMMENT_OPEN.len(), b"-->"));
+        }
+        if unread.starts_with(LITERAL_OPEN) {
+            return self.scan_literal();
+        }
+        if COMMENT_OPEN.starts_with(unread) || LITERAL_OPEN.starts_with(unread) {
+            return Ok(Scan::Incomplete);
+        }
+        Err(XmlFault::Doctype.into())
+    }
+
+    fn scan_literal(&mut self) -> Result<Scan> {
+        if self.open_name_ends.is_empty() {
+            return Err(XmlFault::Syntax.into());
+        }
+        let unread = &self.window[self.unread.start..self.checked_end];
+        let Some(length) = find(&unread[LITERAL_OPEN.len()..], LITERAL_CLOSE) else {
+            return Ok(Scan::Incomplete);
+        };
+        self.take(LITERAL_OPEN.len());
+        let content = self.take(length);
+        self.take(LITERAL_CLOSE.len());
+        Ok(Scan::Found(Found::Text(content, TextKind::Literal)))
+    }
+
+    /// Passes over markup that opens with `open_bytes` bytes and ends with `close`.
+    #[cold]
+    #[inline(never)]
+    fn skip_past(&mut self, open_bytes: usize, close: &[u8]) -> Scan {
+        let unread = &self.window[self.unread.start..self.checked_end];
+        let Some(length) = find(&unread[open_bytes..], close) else {
+            return Scan::Incomplete;
+        };
+        self.take(open_bytes + length + close.len());
+        Scan::Skipped
+    }
+
+    const fn take(&mut self, length: usize) -> Range<usize> {
+        let start = self.unread.start;
+        self.unread.start += length;
+        start..self.unread.start
+    }
+
+    fn innermost_name_start(&self) -> usize {
+        match self.open_name_ends[..] {
+            [.., parent_end, _] => parent_end,
+            [_] | [] => 0,
+        }
+    }
+
+    fn close_element(&mut self) {
+        self.open_names.truncate(self.innermost_name_start());
+        self.open_name_ends.pop();
+        self.phase = if self.open_name_ends.is_empty() {
+            Phase::AfterRoot
+        } else {
+            Phase::Content
+        };
+    }
+}
+
+impl<I> fmt::Debug for XmlReader<I> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("XmlReader")
+            .field("part", &self.part)
+            .field("phase", &self.phase)
+            .finish_non_exhaustive()
+    }
+}
+
+fn trim_space_end(name: &[u8]) -> &[u8] {
+    let end = name.iter().rposition(|byte| !is_space(*byte));
+    end.map_or(&[], |last| &name[..=last])
+}
+
+fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    haystack
+        .windows(needle.len())
+        .position(|window| window == needle)
+}

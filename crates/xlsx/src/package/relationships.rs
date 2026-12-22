@@ -1,0 +1,135 @@
+use crate::error::{PackageFault, Result, XmlFault};
+use crate::input::Input;
+use crate::part_name::{encode_part_name, resolve_part_name};
+use crate::xml::reader::{Token, XmlReader};
+use crate::xml::tag::StartTag;
+use crate::xml::text::push_escaped;
+use crate::xml::XML_DECLARATION;
+
+const NAMESPACE: &str = "http://schemas.openxmlformats.org/package/2006/relationships";
+
+/// A reference from one part, or from the package, to something else.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Relationship {
+    /// How the XML of the source part refers to it.
+    pub id: String,
+    /// What the target is to the source: a URI.
+    pub kind: String,
+    pub target: Target,
+}
+
+/// What a relationship leads to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Target {
+    /// Another part, by its name.
+    Part(String),
+    /// A place in the same workbook, such as `#Sheet2!A1`: a link on a shape.
+    Location(String),
+    /// Something outside the file, as written.
+    External(String),
+}
+
+/// `xl/_rels/workbook.xml.rels` for `xl/workbook.xml`, and `_rels/.rels` for the package.
+pub(super) fn relationships_part_name(source: &str) -> String {
+    match source.rsplit_once('/') {
+        Some((folder, file)) => format!("{folder}/_rels/{file}.rels"),
+        None => format!("_rels/{source}.rels"),
+    }
+}
+
+pub(super) fn parse_relationships(
+    mut xml: XmlReader<impl Input>,
+    source: &str,
+) -> Result<Vec<Relationship>> {
+    let Token::Start(root) = xml.next_token()? else {
+        return Err(xml.locate(XmlFault::Syntax));
+    };
+    let is_root = root.local_name() == b"Relationships"
+        && root
+            .declared_namespace()
+            .is_some_and(|namespace| namespace.decode() == NAMESPACE);
+    if !is_root {
+        return Err(xml.locate(PackageFault::Root));
+    }
+    let mut relationships = Vec::new();
+    loop {
+        match xml.next_token()? {
+            Token::Start(tag) if tag.local_name() == b"Relationship" => {
+                let parsed = parse_relationship(tag, source);
+                relationships.push(parsed.map_err(|fault| xml.locate(fault))?);
+            }
+            Token::Finish => return Ok(relationships),
+            Token::Start(_) | Token::End | Token::Text(_) => {}
+        }
+    }
+}
+
+fn parse_relationship(tag: StartTag<'_>, source: &str) -> Result<Relationship, PackageFault> {
+    let required = |name: &[u8]| {
+        tag.attribute(name)
+            .map(|value| value.decode().into_owned())
+            .ok_or(PackageFault::Relationship)
+    };
+    let written = required(b"Target")?;
+    let external = tag
+        .attribute(b"TargetMode")
+        .is_some_and(|mode| mode.decode() == "External");
+    let target = if external {
+        Target::External(written)
+    } else if written.starts_with('#') {
+        Target::Location(written)
+    } else {
+        let part = resolve_part_name(source, &written);
+        Target::Part(part.map_err(|_error| PackageFault::Relationship)?)
+    };
+    Ok(Relationship {
+        id: required(b"Id")?,
+        kind: required(b"Type")?,
+        target,
+    })
+}
+
+/// The relationships of a part being written, with the ids `rId1`, `rId2` and so on.
+#[derive(Debug, Default)]
+pub(super) struct NewRelationships(Vec<Relationship>);
+
+impl NewRelationships {
+    pub(super) fn add(&mut self, kind: &str, target: Target) -> String {
+        let id = format!("rId{}", self.0.len() + 1);
+        self.0.push(Relationship {
+            id: id.clone(),
+            kind: kind.to_owned(),
+            target,
+        });
+        id
+    }
+
+    /// The relationships part, unless there is nothing to write.
+    pub(super) fn xml(&self) -> Option<String> {
+        if self.0.is_empty() {
+            return None;
+        }
+        let mut xml = format!("{XML_DECLARATION}<Relationships xmlns=\"{NAMESPACE}\">");
+        for relationship in &self.0 {
+            xml.push_str("<Relationship Id=\"");
+            push_escaped(&mut xml, &relationship.id);
+            xml.push_str("\" Type=\"");
+            push_escaped(&mut xml, &relationship.kind);
+            xml.push_str("\" Target=\"");
+            match &relationship.target {
+                Target::Part(name) => {
+                    xml.push('/');
+                    push_escaped(&mut xml, &encode_part_name(name));
+                }
+                Target::Location(location) => push_escaped(&mut xml, location),
+                Target::External(address) => {
+                    push_escaped(&mut xml, address);
+                    xml.push_str("\" TargetMode=\"External");
+                }
+            }
+            xml.push_str("\"/>");
+        }
+        xml.push_str("</Relationships>");
+        Some(xml)
+    }
+}

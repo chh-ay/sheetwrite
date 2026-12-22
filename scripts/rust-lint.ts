@@ -27,6 +27,7 @@ const CRATES = {
   wasm: "crates/engine",
   history: "crates/history",
   queries: "crates/queries",
+  xlsx: "crates/xlsx",
 } as const;
 type CrateName = keyof typeof CRATES;
 
@@ -40,6 +41,8 @@ const CLIPPY_RUNS: readonly { crate: CrateName; args: readonly string[] }[] = [
   { crate: "history", args: WASM_TARGET },
   { crate: "queries", args: ["--all-targets"] },
   { crate: "queries", args: WASM_TARGET },
+  { crate: "xlsx", args: ["--all-targets"] },
+  { crate: "xlsx", args: WASM_TARGET },
 ];
 
 type Counts = Record<CrateName, Record<string, number>>;

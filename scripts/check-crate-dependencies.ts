@@ -25,13 +25,14 @@ interface CrateRule {
 }
 
 /**
- * Every crate under `crates/`, by folder. A new crate adds its row here. All three crates export
- * to JavaScript themselves; that ends for each one when its exports move to a crate of their own.
+ * Every crate under `crates/`, by folder. A new crate adds its row here. The crates that export to
+ * JavaScript themselves stop when their exports move to a crate of their own.
  */
 const CRATE_RULES: Readonly<Record<string, CrateRule>> = {
   engine: { dependsOn: [], usesJavaScript: true },
   history: { dependsOn: [], usesJavaScript: true },
   queries: { dependsOn: [], usesJavaScript: true },
+  xlsx: { dependsOn: [], usesJavaScript: false },
 };
 
 const JAVASCRIPT_PACKAGE = /^(?:wasm-bindgen|js-sys|web-sys)(?:-|$)/u;
