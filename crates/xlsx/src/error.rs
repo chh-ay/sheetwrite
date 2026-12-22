@@ -22,6 +22,10 @@ struct Place {
     offset: Option<u64>,
 }
 
+#[expect(
+    variant_size_differences,
+    reason = "an `Error` keeps it in a box, so it is never moved around"
+)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ErrorKind {
     Io(std::io::ErrorKind),
@@ -29,6 +33,7 @@ pub enum ErrorKind {
     Xml(XmlFault),
     Package(PackageFault),
     Sheet(SheetFault),
+    /// More inflated bytes than [`crate::Limits`] allows.
     TooLarge(Excess),
 }
 
@@ -88,15 +93,8 @@ pub enum SheetFault {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Excess {
-    pub limit: Limit,
     pub max: u64,
     pub actual: u64,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Limit {
-    InflatedBytes,
-    CompressionRatio,
 }
 
 impl Error {
@@ -159,16 +157,10 @@ impl ErrorKind {
             Self::Xml(fault) => (fault.description(), ProblemCode::InvalidWorkbook),
             Self::Package(fault) => (fault.description(), ProblemCode::InvalidWorkbook),
             Self::Sheet(fault) => (fault.description(), ProblemCode::InvalidWorkbook),
-            Self::TooLarge(excess) => match excess.limit {
-                Limit::InflatedBytes => (
-                    "The file is too large once it is unpacked",
-                    ProblemCode::FileTooLarge,
-                ),
-                Limit::CompressionRatio => (
-                    "A part of the file is compressed too strongly, as in a ZIP bomb",
-                    ProblemCode::FileTooLarge,
-                ),
-            },
+            Self::TooLarge(_) => (
+                "The file is too large once it is unpacked",
+                ProblemCode::FileTooLarge,
+            ),
         }
     }
 }
@@ -268,7 +260,7 @@ impl fmt::Display for Error {
         formatter.write_str(fault)?;
         match self.0.kind {
             ErrorKind::Io(kind) => write!(formatter, " ({kind})")?,
-            ErrorKind::TooLarge(Excess { max, actual, .. }) => {
+            ErrorKind::TooLarge(Excess { max, actual }) => {
                 write!(formatter, " ({actual}, with a limit of {max})")?;
             }
             ErrorKind::Zip(_) | ErrorKind::Xml(_) | ErrorKind::Package(_) | ErrorKind::Sheet(_) => {

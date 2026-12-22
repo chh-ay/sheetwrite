@@ -155,19 +155,18 @@ fn written(cell: &Cell) -> WrittenCell<'_> {
         }
     });
 
+    let value = match &cell.value {
+        Value::Blank => WrittenValue::Blank,
+        Value::Number(number) => WrittenValue::Number(*number),
+        Value::Bool(is_true) => WrittenValue::Bool(*is_true),
+        Value::Error(error) => WrittenValue::Error(*error),
+        Value::Text(text) if formula.is_some() => WrittenValue::ResultText(text),
+        Value::Text(text) => WrittenValue::TypedText(text),
+    };
     WrittenCell {
-        at: cell.at,
         style: cell.style,
-        other_attributes: "",
         formula,
-        value: match &cell.value {
-            Value::Blank => WrittenValue::Blank,
-            Value::Number(number) => WrittenValue::Number(*number),
-            Value::Bool(is_true) => WrittenValue::Bool(*is_true),
-            Value::Error(error) => WrittenValue::Error(*error),
-            Value::Text(text) if formula.is_some() => WrittenValue::ResultText(text),
-            Value::Text(text) => WrittenValue::TypedText(text),
-        },
+        ..WrittenCell::new(cell.at, value)
     }
 }
 

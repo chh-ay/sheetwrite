@@ -374,12 +374,7 @@ type BlockPlace = (u32, u32, u32);
 fn read_block_places(rows: &str) -> Vec<BlockPlace> {
     let sheet = format!("<sheetData>{rows}</sheetData>");
     let file = write_workbook(ONE_SHEET, "", &sheet);
-    let limits = Limits {
-        // One test repeats a row 2,100 times.
-        compression_ratio_max: 1000,
-        ..Limits::default()
-    };
-    let mut workbook = WorkbookReader::open(Cursor::new(file), &limits).unwrap();
+    let mut workbook = WorkbookReader::open(Cursor::new(file), &Limits::default()).unwrap();
     let mut reader = workbook.sheet(0).unwrap().unwrap();
 
     let mut places = Vec::new();

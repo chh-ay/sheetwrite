@@ -52,7 +52,6 @@ impl WorkbookFile {
         let limits = if source.trust_file {
             Limits {
                 inflated_bytes_max: u64::MAX,
-                compression_ratio_max: u64::MAX,
             }
         } else {
             Limits::default()

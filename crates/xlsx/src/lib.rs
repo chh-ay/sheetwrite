@@ -42,7 +42,6 @@ pub use defined_names::DefinedName;
 pub use error::Error;
 pub use error::ErrorKind;
 pub use error::Excess;
-pub use error::Limit;
 pub use error::PackageFault;
 pub use error::Result;
 pub use error::SheetFault;

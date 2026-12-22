@@ -29,13 +29,7 @@ fn at(address: &str) -> CellPos {
 }
 
 fn cell<'a>(address: &str, value: WrittenValue<'a>) -> WrittenCell<'a> {
-    WrittenCell {
-        at: at(address),
-        style: 0,
-        other_attributes: "",
-        formula: None,
-        value,
-    }
+    WrittenCell::new(at(address), value)
 }
 
 fn formula<'a>(address: &str, text: &'a str, value: WrittenValue<'a>) -> WrittenCell<'a> {

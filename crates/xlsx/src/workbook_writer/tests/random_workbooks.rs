@@ -184,11 +184,9 @@ impl Random {
         ]);
 
         WrittenCell {
-            at,
             style: u32::from(self.is_rare()),
-            other_attributes: "",
             formula,
-            value,
+            ..WrittenCell::new(at, value)
         }
     }
 

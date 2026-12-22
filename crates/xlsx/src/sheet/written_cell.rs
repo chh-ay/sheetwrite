@@ -24,7 +24,7 @@ pub struct WrittenCell<'a> {
     /// Its place in the workbook's list of formats. 0 is the usual one and is left out.
     pub style: u32,
     /// More attributes as XML, each with a space before it.
-    pub other_attributes: &'a str,
+    pub(crate) other_attributes: &'a str,
     pub formula: Option<WrittenFormula<'a>>,
     pub value: WrittenValue<'a>,
 }
@@ -68,6 +68,20 @@ pub enum WrittenValue<'a> {
     TypedText(&'a str),
     /// The place of a typed text in the workbook's shared strings.
     SharedText(u32),
+}
+
+impl<'a> WrittenCell<'a> {
+    /// A cell in the usual format and without a formula.
+    #[must_use]
+    pub const fn new(at: CellPos, value: WrittenValue<'a>) -> Self {
+        Self {
+            at,
+            style: 0,
+            other_attributes: "",
+            formula: None,
+            value,
+        }
+    }
 }
 
 impl WrittenCell<'_> {
