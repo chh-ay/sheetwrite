@@ -69,8 +69,8 @@ for (const pointer of ["mouse", "finger", "pen"] as const) {
     test.use({ hasTouch: pointer === "finger" });
 
     for (const place of ["cell", "bar"] as const) {
-      const tags = pointer === "pen" ? "@fixture" : "@fixture @portability";
-      test(`Cancel drops and Enter stores an edit typed in the ${place} ${tags}`, async ({
+      const portability = pointer === "pen" ? "" : " @portability";
+      test(`Cancel drops and Enter stores an edit typed in the ${place} @fixture${portability}`, async ({
         page,
       }) => {
         await open_at_a1(page);
