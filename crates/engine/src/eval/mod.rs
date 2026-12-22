@@ -1296,6 +1296,23 @@ impl CellStore {
                             }
                             shape
                         }
+                        // An array that fails as a whole is one error, given directly.
+                        // `#NUM!` can also be a size that the engine refuses, which
+                        // the counting functions must not count.
+                        Some(Err(error))
+                            if keeps_errors
+                                && !matches!(
+                                    error,
+                                    FormulaError::Loading | FormulaError::Circular
+                                )
+                                && (error != FormulaError::Num
+                                    || matches!(func, Func::Analysis(_))) =>
+                        {
+                            if let Err(full) = values.push_scalar(Value::Error(error)) {
+                                break 'collect Err(full);
+                            }
+                            Extent::CELL
+                        }
                         Some(Err(error)) => break 'collect Err(error),
                         None => {
                             let value = self.eval_ast(argument, sheet, pass, depth + 1);

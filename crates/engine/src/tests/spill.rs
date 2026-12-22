@@ -484,3 +484,86 @@ fn a_spill_goes_when_its_source_on_another_sheet_is_deleted() {
     }
     assert_eq!(store.get_cell(reader, 0, 0).num(), 0.0);
 }
+
+/// A deletion that leaves XLOOKUP a list of one cell lets it return its whole
+/// return range, as the same formula typed anew does.
+#[test]
+fn xlookup_follows_a_list_that_shrinks_to_one_cell() {
+    const FORMULA_ROW: usize = 20;
+    const EDITED: usize = 6;
+    const TYPED: usize = 9;
+    let cases = [
+        ("=XLOOKUP(3,A2:A3,C8:C9)", "=XLOOKUP(3,A2,C7:C8)"),
+        ("=XLOOKUP(99,A2:A3,C8:C9,B2:B3)", "=XLOOKUP(99,A2,C7:C8,B2)"),
+        (
+            "=IFERROR(XLOOKUP(3,A2:A3,C8:C9),0)",
+            "=IFERROR(XLOOKUP(3,A2,C7:C8),0)",
+        ),
+        ("=XLOOKUP(3,A2:A3,C8:C9)*2", "=XLOOKUP(3,A2,C7:C8)*2"),
+        (
+            "=ROWS(XLOOKUP(3,A2:A3,C8:C9))",
+            "=ROWS(XLOOKUP(3,A2,C7:C8))",
+        ),
+    ];
+    for (formula, after_deletion) in cases {
+        let mut store = CellStore::new();
+        let sheet = store.add_sheet(14, 40);
+        let fill_row = |store: &mut CellStore, row: usize| {
+            for (column, factor) in [1.0, 10.0, 100.0].into_iter().enumerate() {
+                store.set_number(sheet, row, column, (row + 1) as f64 * factor, 0);
+            }
+        };
+        for row in 0..12 {
+            fill_row(&mut store, row);
+        }
+        store.set_formula(sheet, FORMULA_ROW, EDITED, formula, 0);
+        store.recompute(sheet);
+
+        let shows = |store: &CellStore, row: usize, column: usize| {
+            [0, 1, 2].map(|down| shown(store, sheet, row + down, column))
+        };
+        let before = shows(&store, FORMULA_ROW, EDITED);
+
+        store.remove_rows(sheet, 1, 1);
+        store.set_formula(sheet, FORMULA_ROW - 1, TYPED, after_deletion, 0);
+        store.recompute(sheet);
+        assert_eq!(
+            shows(&store, FORMULA_ROW - 1, EDITED),
+            shows(&store, FORMULA_ROW - 1, TYPED),
+            "{formula}"
+        );
+
+        // Undo puts the row back, and the formula whose references it lost.
+        store.add_rows(sheet, 1, 1);
+        fill_row(&mut store, 1);
+        store.set_formula(sheet, FORMULA_ROW, EDITED, formula, 0);
+        store.recompute(sheet);
+        assert_eq!(shows(&store, FORMULA_ROW, EDITED), before, "{formula}");
+    }
+}
+
+/// The parser reuses the tree of an earlier formula of the same form, whose
+/// ranges can have another size.
+#[test]
+fn xlookups_of_one_form_each_return_as_many_cells_as_their_range() {
+    const WIDE: &str = "=XLOOKUP(A2,A1:A4,B1:C4)";
+    const NARROW: &str = "=XLOOKUP(A2,A1:A4,B1:B4)";
+    for (first, last, expected) in [(WIDE, NARROW, ["20", ""]), (NARROW, WIDE, ["20", "200"])] {
+        let mut store = CellStore::new();
+        let sheet = store.add_sheet(12, 12);
+        for row in 0..4 {
+            for (column, factor) in [1.0, 10.0, 100.0].into_iter().enumerate() {
+                store.set_number(sheet, row, column, (row + 1) as f64 * factor, 0);
+            }
+        }
+        for (row, formula) in [first, first, last].into_iter().enumerate() {
+            store.set_formula(sheet, row + 5, 6, formula, 0);
+        }
+        store.recompute(sheet);
+        assert_eq!(
+            [6, 7].map(|column| shown(&store, sheet, 7, column)),
+            expected,
+            "{last} after {first}"
+        );
+    }
+}

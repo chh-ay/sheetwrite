@@ -1,7 +1,7 @@
 //! Excel serial date conversion, parsing, and formatting.
 
 use crate::calc::Func;
-use crate::clock::unix_milliseconds;
+use crate::clock::local_milliseconds;
 use crate::convert::div_floor;
 use crate::convert::{div_floor_nonnegative, rem_floor_nonnegative};
 use crate::types::FormulaError;
@@ -30,11 +30,12 @@ pub(crate) struct YearMonthDay {
     pub(crate) day: i64,
 }
 
-/// The host's current instant as a UTC serial, the conversion the TypeScript
-/// store uses for `recalculateVolatile`, so both clocks agree to the
-/// millisecond in every host timezone.
+/// What the user's wall clock shows, as a serial. `recalculateVolatile` of the
+/// TypeScript store converts its date the same way, so both agree in every time
+/// zone.
 pub(super) fn host_clock_serial() -> f64 {
-    unix_milliseconds() / MILLISECONDS_PER_DAY + UNIX_EPOCH_SERIAL as f64
+    // Whole milliseconds, so only the division rounds, as in core's `dateToSerial`.
+    (local_milliseconds() + UNIX_EPOCH_SERIAL as f64 * MILLISECONDS_PER_DAY) / MILLISECONDS_PER_DAY
 }
 
 /// The days from 1970-01-01 to a date of the real (proleptic Gregorian)
@@ -708,10 +709,10 @@ fn holiday_serials(values: &FuncAccumulator, index: usize) -> Result<Vec<i64>, F
     for entry in entries {
         let number = match &entry.value {
             Value::Blank => continue,
-            Value::Text(text) if text.trim().is_empty() => continue,
+            Value::Number(number) => *number,
             Value::Text(text) => number_from_text(text)?,
+            Value::Bool(_) => return Err(FormulaError::Value),
             Value::Error(error) => return Err(*error),
-            value @ (Value::Number(_) | Value::Bool(_)) => number_from_value(value)?,
         };
         if !number.is_finite() {
             return Err(FormulaError::Num);
@@ -727,17 +728,27 @@ fn holiday_serials(values: &FuncAccumulator, index: usize) -> Result<Vec<i64>, F
     Ok(sorted)
 }
 
+/// The days that WORKDAY and WORKDAY.INTL move. Unlike the months of EDATE they
+/// round down, so -0.5 is one workday back.
+pub(super) fn workdays_arg(values: &FuncAccumulator) -> Result<i64, FormulaError> {
+    let days = number_arg(values, 1, None)?.floor();
+    if days.abs() > MAX_DATE_SCAN as f64 {
+        return Err(FormulaError::Num);
+    }
+
+    Ok(days as i64)
+}
+
 fn workday(values: &FuncAccumulator) -> Result<f64, FormulaError> {
     require_arity(values, 2, 3)?;
     let current = serial_date_arg(values, 0)?;
-    let days = integer_arg(values, 1, None)?;
-    let mut holidays = holiday_serials(values, 2)?;
+    let days = workdays_arg(values)?;
+    // Excel checks no holiday then: `=WORKDAY(45000,0,"x")` is 45000.
     if days == 0 {
         return Ok(current as f64);
     }
-    if days.unsigned_abs() > MAX_DATE_SCAN as u64 {
-        return Err(FormulaError::Num);
-    }
+
+    let mut holidays = holiday_serials(values, 2)?;
     // Count whole weeks and holidays instead of visiting every calendar day.
     let mut retained = 0;
     for index in 0..holidays.len() {
