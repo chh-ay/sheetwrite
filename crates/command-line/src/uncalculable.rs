@@ -8,9 +8,8 @@ use sheetwrite_document::{A1Reference, Problem, ProblemCode};
 use sheetwrite_engine::{check_formula_syntax, function_names};
 use sheetwrite_xlsx::{Skipped, SkippedEffect};
 
-use crate::calculation::SheetCell;
 use crate::formula_tokens::{FirstArgument, FormulaTokens};
-use crate::workbook_file::WorkbookFile;
+use crate::workbook_file::{SheetCell, WorkbookFile};
 
 /// The questions to `CELL` and `INFO` that don't ask for a format or for the program.
 const ANSWERED_BY_CELL: [&str; 5] = ["address", "col", "contents", "row", "type"];

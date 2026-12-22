@@ -9,7 +9,7 @@ use crate::cell_content::CellContent;
 use crate::moment::{stop_clock_at, Moment};
 use crate::sheet_size::sizes_of_sheets;
 use crate::uncalculable::{reasons_not_to_calculate, replaced_formulas_without_result};
-use crate::workbook_file::{FileSheet, WorkbookFile};
+use crate::workbook_file::{FileSheet, SheetCell, WorkbookFile};
 
 /// How far the clock is moved to find results that follow it: days back to files of the nineties,
 /// and forward. Each step also draws new random numbers.
@@ -340,9 +340,6 @@ pub(crate) fn cell_at(row: u32, column: u32) -> Option<CellPos> {
         col: Col::new(column)?,
     })
 }
-
-/// The place of a sheet, and a cell of it.
-pub(crate) type SheetCell = (usize, CellPos);
 
 /// By the cell of the formula.
 fn spills_by_place(spills: &[Spill]) -> FxHashMap<SheetCell, &Spill> {

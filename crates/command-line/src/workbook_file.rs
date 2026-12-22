@@ -20,6 +20,9 @@ use crate::formula_text::TypedFormulas;
 use crate::formula_tokens::WrittenReference;
 use crate::report::{ExitStatus, Failure};
 
+/// The place of a sheet, and a cell of it.
+pub(crate) type SheetCell = (usize, CellPos);
+
 /// Everything the program knows of a workbook, held in memory.
 #[derive(Debug)]
 pub(crate) struct WorkbookFile {
