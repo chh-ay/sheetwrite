@@ -60,6 +60,7 @@ import type { KeyboardOptions } from "./types/grid.js";
 import type {
   CellEditor,
   CellEditorRect,
+  DatePickerOptions,
   CellMode,
   ContextMenuItem,
   Grid,
@@ -137,7 +138,7 @@ export interface InteractionDependencies {
   /** The row selection column, while `GridOptions.rowSelection` is on. */
   rowSelection: () => RowSelection | null;
   /** `GridOptions.datePicker`: the built-in picker, the host's editor for date cells, or none. */
-  datePicker: boolean | CellEditor;
+  datePicker: boolean | DatePickerOptions | CellEditor;
   highlightCells: (ranges: HighlightRange[] | null) => void;
   columnHeader: (col: number) => string;
   toViewRow: (dataRow: number) => number | null;

@@ -172,6 +172,19 @@ export interface RowSelectionOptions {
   selectAll?: "visible" | "all";
 }
 
+/** The settings of the built-in date and time picker ({@link GridOptions.datePicker}). */
+export interface DatePickerOptions {
+  /**
+   * Shows the number of each week before its days; without it there are none.
+   * - `"iso"`: ISO 8601. Weeks start on Monday, also in the calendar, and
+   *   week 1 is the one with the year's first Thursday.
+   * - `"locale"`: the way of the column's locale. Weeks start on its first day,
+   *   and week 1 is the first with four days in the new year, or the one with
+   *   January 1, whichever its region uses.
+   */
+  weekNumbers?: "iso" | "locale";
+}
+
 /** The rows the row selection column has checked, after a change (`row-selection-change`). */
 export interface RowSelectionChange {
   readonly sheet: SheetId;
@@ -1224,10 +1237,11 @@ export interface GridOptions {
    * The date and time picker of cells formatted as a date or time (default
    * true). It opens under the cell editor on F2, a double-click or a tap,
    * and on Alt+Down while typing; typed entry works as without it. `false`
-   * turns it off; a {@link CellEditor} edits those cells in its place. A
-   * column's own `editor`, a formula and a list rule keep their edit.
+   * turns it off; {@link DatePickerOptions} add week numbers to it; a
+   * {@link CellEditor} edits those cells in its place. A column's own
+   * `editor`, a formula and a list rule keep their edit.
    */
-  datePicker?: boolean | CellEditor;
+  datePicker?: boolean | DatePickerOptions | CellEditor;
   /**
    * Extra row and visible-column positions painted on each viewport edge.
    * Defaults to 6; use 0 to disable the buffer.
