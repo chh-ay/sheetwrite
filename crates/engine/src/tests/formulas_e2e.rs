@@ -153,7 +153,7 @@ fn formula_edge_rules_give_the_excel_result() {
 }
 
 #[test]
-fn let_binding_and_expansion_limits_are_deterministic() {
+fn let_takes_126_names_and_long_chains_of_them() {
     fn bindings(count: usize) -> String {
         let mut source = String::from("=LET(");
         for index in 0..count {
@@ -181,14 +181,12 @@ fn let_binding_and_expansion_limits_are_deterministic() {
     let sheet = store.add_sheet(4, 4);
     store.set_formula(sheet, 0, 0, &bindings(126), 0);
     store.set_formula(sheet, 0, 1, &bindings(127), 0);
-    store.set_formula(sheet, 0, 2, &doubling(13), 0);
-    store.set_formula(sheet, 0, 3, &doubling(14), 0);
+    store.set_formula(sheet, 0, 2, &doubling(39), 0);
     store.recompute(sheet);
 
     assert_close(number(&store, sheet, 0, 0), 125.0);
     assert_eq!(string(&store, sheet, 0, 1).as_deref(), Some("#VALUE!"));
-    assert_close(number(&store, sheet, 0, 2), 8192.0);
-    assert_eq!(string(&store, sheet, 0, 3).as_deref(), Some("#NUM!"));
+    assert_close(number(&store, sheet, 0, 2), 549_755_813_888.0);
 }
 
 #[test]

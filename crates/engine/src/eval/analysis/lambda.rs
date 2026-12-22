@@ -1622,7 +1622,7 @@ mod tests {
                 32768.0,
             ),
             (
-                "=SUM(LET(naa,{1,2},nab,naa+naa,nac,nab+nab,nad,nac+nac,nae,nad+nad,naf,nae+nae,nag,naf+naf,nah,nag+nag,nai,nah+nah,naj,nai+nai,nak,naj+naj,nal,nak+nak,nam,nal+nal,nan,nam+nam,nao,nan+nan,nap,nao+nao,nap))",
+                "=SUM(LET(a,{1,2},b,a+a,c,b+b,d,c+c,e,d+d,f,e+e,g,f+f,h,g+g,i,h+h,j,i+i,k,j+j,l,k+k,m,l+l,n,m+m,o,n+n,p,o+o,p))",
                 98304.0,
             ),
             ("=LAMBDA(x,LAMBDA(x,x+1)(4)+x)(2)", 7.0),
