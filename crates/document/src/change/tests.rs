@@ -11,8 +11,10 @@ fn scattered_cells_need_one_place_for_each_row() {
             row: Row::new(row).unwrap(),
             col: Col::new(4).unwrap(),
         };
+
         (0..count).map(place).collect::<Vec<_>>()
     };
+
     let block = |rows, columns| {
         let size = BlockSize::new(rows, columns).unwrap();
         CellBlockBuilder::new(size, BlockParts::Content)
