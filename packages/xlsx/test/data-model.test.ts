@@ -1252,6 +1252,28 @@ it("reads a table only Excel's model holds as a read-only table that model pivot
   expect(
     again.workbook.dataModel?.calculatedColumns?.map((entry) => [entry.name, entry.formula]),
   ).toEqual([["Double", "=[Amount]*2"]]);
+
+  // Excel's own ID of a table is not its name, but a saved model has only the name. The metadata
+  // then keeps the first ID, which the pivot and the measure use.
+  const excel_id = "excel-model:Orders_7f3c";
+  const metadata = Object.keys(unzipSync(written)).find(
+    (name) =>
+      name.startsWith("xl/worksheets/sheet") && partText(written, name).includes("schemaVersion"),
+  );
+  const renamed = editParts(written, {
+    [metadata ?? ""]: (xml) => xml.replaceAll(orders.id, excel_id),
+  });
+  const with_excel_id = await sheetwriteWorkbookBackend.fromXlsxWorkbook(renamed, {
+    powerQuery: orders_codec,
+  });
+  const reread = with_excel_id.workbook.dataModel;
+  expect(reread?.storedTables?.map((table) => [table.id, table.source.table])).toEqual([
+    [excel_id, "Orders"],
+  ]);
+  expect(reread?.measures?.map((entry) => entry.table)).toEqual([excel_id]);
+  expect(sheetAt(with_excel_id).pivots?.map((pivot) => pivot.source)).toMatchObject([
+    { model: { table: excel_id } },
+  ]);
 });
 
 /** The value of data identifier `id` of a stored column; `null` for the blank. */

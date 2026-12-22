@@ -11,7 +11,7 @@ use super::export::{
 use super::loading_tests::{formula, load, shown};
 use super::test_workbook::write_workbook;
 use crate::sheet_handle::SheetHandle;
-use crate::store::CellStore;
+use crate::store::{pivot_tests, CellStore};
 
 /// Knows one other workbook.
 struct Host;
@@ -214,4 +214,32 @@ fn replaced_cells_take_the_place_of_the_stores() {
     ] {
         assert!(xml.contains(expected), "{expected} in {xml}");
     }
+}
+
+/// The engine says in the first cell of a pivot table that it can't show it. Excel has no such
+/// error.
+#[test]
+fn a_pivot_table_without_output_leaves_its_cell_blank() {
+    let first_row = |store: &mut CellStore, sheet| {
+        let xml = sheet_xml(&export(store, sheet, SheetOptions::default(), 5).file);
+        let end = xml.find("</row>").unwrap_or(xml.len());
+        xml[xml.find("<sheetData").unwrap()..end].to_owned()
+    };
+
+    let (mut store, source, output) = pivot_tests::fixture(6);
+    pivot_tests::install(&mut store, source, output, 6, &[0]);
+    assert!(first_row(&mut store, output).contains("<c r=\"A1\""));
+
+    store.set_number(output, 1, 1, 5.0, 0);
+    store.recompute(output);
+    assert_eq!(shown(&store, output, 0, 0), "#SPILL!");
+    let blocked = first_row(&mut store, output);
+    assert!(!blocked.contains("A1"), "{blocked}");
+
+    store.clear_cell(output, 1, 1, 0);
+    assert!(store.remove_sheet(source));
+    store.recompute(output);
+    assert_eq!(shown(&store, output, 0, 0), "#REF!");
+    let lost = first_row(&mut store, output);
+    assert!(!lost.contains("A1"), "{lost}");
 }

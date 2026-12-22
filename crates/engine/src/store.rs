@@ -73,7 +73,7 @@ pub(crate) mod objects;
 mod objects_tests;
 pub(crate) mod pivot_output;
 #[cfg(test)]
-mod pivot_tests;
+pub(crate) mod pivot_tests;
 pub(crate) mod pivots;
 mod precedents;
 #[cfg(test)]

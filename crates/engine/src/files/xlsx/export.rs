@@ -303,13 +303,12 @@ impl SheetExport {
             None
         };
         let Some(formula) = source else {
-            // A pivot table without room for its output says so in its first cell. Excel has no
-            // such pivot table, and the cell itself is blank.
-            let is_blocked = source_kind == KIND_EMPTY
-                && error_of(cell) == Some(FormulaError::Spill)
-                && data.spill.owner(at).is_none()
-                && data.spill.attempt(at).is_some();
-            if is_blocked {
+            // A pivot table without output says why in its first cell. Excel has no such error, and
+            // the cell itself is blank.
+            let is_of_pivot = source_kind == KIND_EMPTY
+                && error_of(cell).is_some()
+                && data.spill.owner(at).is_none();
+            if is_of_pivot {
                 return write_value(writer, (position, style), WrittenValue::Blank);
             }
 
