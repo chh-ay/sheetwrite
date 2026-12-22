@@ -109,8 +109,11 @@ it("Formulas › Insert Function finds a function by what it does and fills its 
 
   // An optional argument left empty leaves no comma behind.
   fields[1]?.focus();
-  fields[0]?.focus();
+  expect(editor?.value).toBe("=TAXRATE()");
   if (fields[0] !== undefined) type(fields[0], '"EU"');
+  if (fields[1] !== undefined) type(fields[1], "2026");
+  expect(editor?.value).toBe('=TAXRATE("EU",2026)');
+  if (fields[1] !== undefined) type(fields[1], "");
   expect(editor?.value).toBe('=TAXRATE("EU")');
   [...panel.querySelectorAll("button")].find((button) => button.textContent === "OK")?.click();
   expect(grid.store.getFormula(cell)).toBe('=TAXRATE("EU")');

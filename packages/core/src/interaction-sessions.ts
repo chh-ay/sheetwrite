@@ -23,7 +23,7 @@ import { isDashboard } from "./dashboard.js";
 import { datePickerChoice } from "./date-entry.js";
 import { dateToSerial } from "./date-serial.js";
 import type { DialogSurface } from "./dialog.js";
-import type { EditDraftSink } from "./edit-draft.js";
+import type { EditDraftChannel, EditDraftSink } from "./edit-draft.js";
 import {
   type EditCompletion,
   EditController,
@@ -1194,7 +1194,6 @@ export class InteractionSessions {
       onCommit: (value, navigate) => this.finish_edit(data_addr, value, navigate),
       onCancel: () => this.end_editor(),
       onText: (value) => this.deps.editDraft.text(value),
-      finishText: this.deps.editDraft.finish,
       onShortcut: (event) => this.run_custom_shortcut(event, true) || this.deps.editKey(event),
       onPoint: (d_row, d_col, extend) => this.point_by(edit_cell, d_row, d_col, extend),
       complete: this.completion(edit_cell.row, edit_cell.col, initial !== undefined),
@@ -1294,14 +1293,14 @@ export class InteractionSessions {
    * cell without taking focus when no edit is open. False when the cell
    * cannot be edited as text: read-only, or a custom editor owns it.
    */
-  setEditText(text: string, selectionStart: number, selectionEnd: number): boolean {
+  setEditText(...draft: Parameters<EditDraftChannel["setText"]>): boolean {
     if (!this.isEditing) {
       const focus = this.deps.selection().focusCell;
       if (!focus) return false;
-      this.beginEdit(focus.row, focus.col, text, false, false);
+      this.beginEdit(focus.row, focus.col, draft[0], false, false);
     }
     if (this.active_editor !== this.editor || !this.editor.isEditing) return false;
-    this.editor.setText(text, selectionStart, selectionEnd);
+    this.editor.setText(...draft);
     return true;
   }
 
