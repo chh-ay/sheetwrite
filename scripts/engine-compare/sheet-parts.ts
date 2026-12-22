@@ -49,6 +49,10 @@ export function partOperations(sheet: string, part: SheetPart, shape: CellsShape
       const filters: [number, { kind: "nonEmpty" }][] = [[part.rect.col, { kind: "nonEmpty" }]];
       return [{ op: "setSheetMeta", sheet, patch: { autoFilter: auto_filter, filters } }];
     }
+    case "viewSort": {
+      const { col, ascending } = part;
+      return [{ op: "setSheetMeta", sheet, patch: { sortKeys: [{ col, ascending }] } }];
+    }
     case "rule": {
       const when = { kind: "greaterThan" as const, value: part.above };
       const rule = { range: range_of(sheet, part.rect), when, style: { bold: true } };

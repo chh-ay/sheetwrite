@@ -59,6 +59,7 @@ export type SheetPart =
   | { kind: "column"; col: number; width: number }
   | { kind: "groups"; groups: { start: number; end: number; collapsed: boolean }[] }
   | { kind: "filter"; rect: Rect }
+  | { kind: "viewSort"; col: number; ascending: boolean }
   | { kind: "rule"; rect: Rect; above: number }
   | { kind: "validation" | "link" | "protection"; id: string; rect: Rect };
 

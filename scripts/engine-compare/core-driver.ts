@@ -64,6 +64,8 @@ export async function loadCore(folder: string): Promise<CoreModules> {
 export interface CoreState {
   values: Facts;
   saved: Facts;
+  /** The rows each sorted or filtered sheet shows, from top to bottom. */
+  view: Facts;
 }
 
 /** A saved sheet as text, the same for any order of the lists above. */
@@ -178,7 +180,7 @@ export class CoreDriver {
   }
 
   observe(store = this.store): CoreState {
-    const state: CoreState = { values: {}, saved: {} };
+    const state: CoreState = { values: {}, saved: {}, view: {} };
     const { sheets, workbook } = store.exportSnapshot();
     // Names are looked up, never listed in the order they were made.
     const { namedRanges: names = [], ...settings } = workbook;
@@ -190,6 +192,14 @@ export class CoreDriver {
     for (const { cells, ...sheet } of sheets) {
       state.saved[sheet.id] = sheet_text(sheet);
       state.saved[`${sheet.id} cells`] = JSON.stringify(cells);
+
+      if (store.hasView(sheet.id)) {
+        const shown = Array.from({ length: store.viewRowCount(sheet.id) }, (_, view_row) =>
+          store.dataRowAt(sheet.id, view_row),
+        );
+
+        state.view[sheet.id] = shown.join(" ");
+      }
 
       const rows = Math.min(sheet.rowCount, ROWS_READ);
       const cols = Math.min(sheet.columns.length, COLS_READ);
