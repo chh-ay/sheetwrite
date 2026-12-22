@@ -48,7 +48,7 @@ describe("explicit engine memory release", () => {
             style: { bold: true },
           },
           { op: "set", addr: address(0, 1), value: { kind: "literal", value: 20 } },
-          { op: "set", addr: address(1, 0), value: { kind: "ref", target: address(0, 1) } },
+          { op: "set", addr: address(1, 0), value: { kind: "formula", src: "=B1" } },
           { op: "set", addr: address(1, 1), value: { kind: "formula", src: "=B1+2" } },
           { op: "set", addr: address(2, 0), value: { kind: "formula", src: "=NOW()" } },
           { op: "set", addr: address(2, 1), value: { kind: "formula", src: "=1/0" } },
@@ -142,14 +142,14 @@ describe("explicit engine memory release", () => {
 
   it("frees the engine of a snapshot that fails after its sheets are installed", () => {
     const free = spyOn(getEngine().CellStore.prototype, "free");
-    // A reference to a missing sheet fails in the columnar load, the last step.
+    // A refused cell fails in the columnar load, the last step.
     const data = {
       rowCount: 1,
-      columns: { name: [{ kind: "ref" as const, target: { sheet: "missing", row: 0, col: 0 } }] },
-    };
+      columns: { name: [{ kind: "ref", target: { sheet: "s1", row: 0, col: 0 } }] },
+    } as never;
 
     try {
-      expect(() => new SheetwriteStore(makeWorkbook(1), data)).toThrow();
+      expect(() => new SheetwriteStore(makeWorkbook(1), data)).toThrow('src: "=Data!A1"');
       expect(free).toHaveBeenCalledTimes(1);
     } finally {
       free.mockRestore();

@@ -110,9 +110,7 @@ mod formula_dependency_epoch {
                 &[0],
                 &[0],
                 &[0],
-                vec!["=A1+B1+2".into()],
-                &[],
-                &[],
+                vec!["=A1+B1+2".into()]
             ),
             0,
         );

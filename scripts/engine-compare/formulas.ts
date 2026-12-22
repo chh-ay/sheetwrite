@@ -33,7 +33,7 @@ const DATA_SHEET: CellInput[][] = [
   [-2, "cherry", true, 45060, true, "x", null, null, null, { f: "=A3>0" }],
   [7, "", { e: 5 }, 45091.5, false, null, null, null, null, { f: "=1/0" }],
   [null, "12", null, 45121, true, 4, null, null, null, { f: '=""' }],
-  [10, "abc", "5", 45152, false, 5, null, null, null, { r: [1, 0, 0] }],
+  [10, "abc", "5", 45152, false, 5, null, null, null, { f: "=A1" }],
   [0, "2024-01-31", false, 45183, true, 6, null, null, null, { f: "=A8" }],
   [4, "x y", 2.5, 45213, false, 7, null, null, null, { f: "=SUM(A1:A8)" }],
 ];

@@ -414,7 +414,7 @@ export const COMPATIBILITY_FIXTURES: readonly CompatibilityFixture[] = [
     producer: SHEETWRITE_PRODUCER,
     license: "MIT",
     provenance: "Original clipboard and delimited-text security/round-trip vectors.",
-    expected: ["plain text", "HTML", "formulas", "refs", "styles", "injection neutralization"],
+    expected: ["plain text", "HTML", "formulas", "styles", "injection neutralization"],
     expectedWarnings: [],
   },
   {

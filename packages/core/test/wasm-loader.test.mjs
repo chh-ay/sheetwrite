@@ -106,7 +106,6 @@ describe("WASM loader lifecycle", () => {
 
 const KIND_NUMBER = 1;
 const KIND_TEXT = 2;
-const NO_ENTRIES = new Uint32Array(0);
 /** CJK text takes three UTF-8 bytes per UTF-16 unit and an emoji four per two, so the offsets differ. */
 const TEXTS = ["東京", "😀 emoji", "", "ascii"];
 
@@ -175,8 +174,6 @@ const BLOCK_WRITES = [
         cells.styles,
         cells.formulaOffsets,
         cells.formulaSources,
-        NO_ENTRIES,
-        NO_ENTRIES,
       ),
   },
   {
@@ -203,8 +200,6 @@ const BLOCK_WRITES = [
         cells.styles,
         cells.formulaOffsets,
         cells.formulaSources,
-        NO_ENTRIES,
-        NO_ENTRIES,
       ),
   },
   {
@@ -232,8 +227,6 @@ const BLOCK_WRITES = [
         cells.styles,
         cells.formulaOffsets,
         cells.formulaSources,
-        NO_ENTRIES,
-        NO_ENTRIES,
       ),
   },
 ];

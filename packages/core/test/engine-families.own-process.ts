@@ -95,6 +95,27 @@ describe("engine families", () => {
     }
   });
 
+  it("asks for the family a formula needs once another one has arrived", async () => {
+    expect(isEngineFamilyLoaded("dates")).toBe(false);
+    expect(isEngineFamilyLoaded("math")).toBe(false);
+    const store = new SheetwriteStore(makeWorkbook(2));
+    const addr = { sheet: "s1", row: 0, col: 0 };
+    // The branch that needs the math family is chosen by a function of the dates family.
+    const src = "=IF(NETWORKDAYS.INTL(45000,45001)=2,DEGREES(PI()),0)";
+    try {
+      const dates = family_arrival(store);
+      store.applyTransaction({ patches: [{ op: "set", addr, value: { kind: "formula", src } }] });
+      expect(store.getCell(addr).resolved).toBe(LOADING);
+
+      await dates;
+      expect(store.getCell(addr).resolved).toBe(LOADING);
+      await family_arrival(store);
+      expect(store.getCell(addr).resolved).toBe(180);
+    } finally {
+      store.dispose();
+    }
+  });
+
   it("computes a LAMBDA call without the lambda family, which only the helpers load", () => {
     expect(isEngineFamilyLoaded("lambda")).toBe(false);
     const store = new SheetwriteStore(makeWorkbook(2));

@@ -2827,7 +2827,7 @@ function history_window_bytes(
   const range = version.store.captureRange(version.sheet, row0, 0, rows, HISTORY_COLS);
   assert(range !== undefined, "history window captured");
   try {
-    return range.exportMemoryState(version.sheet);
+    return range.exportMemoryState();
   } finally {
     range.free();
   }
@@ -3374,8 +3374,6 @@ function sparse_page_write_fixture(rows: number): TimedFixture {
         styles,
         none,
         [],
-        none,
-        none,
       );
       store.commitSources();
       assert(status === 0, `sparse-page-write: block rejected with ${status}`);

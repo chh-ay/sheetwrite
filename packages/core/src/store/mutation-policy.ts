@@ -607,9 +607,7 @@ export class StoreMutationPolicy {
     // Only literals are validated, as for `set` and `setRange`: formulas,
     // references and typed errors are not.
     const source_offsets = new Set(
-      [...(block.formulas ?? []), ...(block.refs ?? []), ...(block.errors ?? [])].map(
-        ([offset]) => offset,
-      ),
+      [...(block.formulas ?? []), ...(block.errors ?? [])].map(([offset]) => offset),
     );
     for (const rule of rules) {
       if (rule.policy === "allow" || rule.range.sheet !== range.sheet) continue;

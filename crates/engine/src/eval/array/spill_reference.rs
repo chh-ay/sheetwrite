@@ -51,6 +51,6 @@ impl CellStore {
     fn holds_formula(&self, sheet: SheetHandle, row: u32, column: u32) -> bool {
         cell_key(usize_from_u32(row), usize_from_u32(column))
             .and_then(|key| self.sheets[sheet].formulas.get(key, &self.formula_slots))
-            .is_some_and(|entry| entry.is_formula())
+            .is_some()
     }
 }
