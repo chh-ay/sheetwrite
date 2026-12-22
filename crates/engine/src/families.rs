@@ -15,10 +15,8 @@ use std::cell::Cell;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 use crate::eval::not_loaded;
-use crate::sheet::formula_error_with_entry;
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
-use crate::types::FormulaError;
 
 /// A family's module; its value is its bit in the resident and pending masks.
 /// Bit 10 is the XLSX formula conversion, whose exports only `@sheetwrite/xlsx`
@@ -105,14 +103,7 @@ impl CellStore {
         self.reset_recalculation();
         let mut seeds = Vec::new();
         for (handle, sheet) in SheetHandle::enumerate(self.sheets.iter_mut()) {
-            let keys: Vec<_> = sheet
-                .formulas
-                .iter(&self.formula_slots)
-                .filter(|&(key, entry)| {
-                    formula_error_with_entry(sheet, key, Some(entry)) == Some(FormulaError::Loading)
-                })
-                .map(|(key, _)| key)
-                .collect();
+            let keys = not_loaded::waiting_formulas(sheet, &self.formula_slots);
             if !keys.is_empty() {
                 sheet.formulas.mark_cells_dirty(keys);
                 seeds.push(handle);

@@ -5,7 +5,9 @@
 
 use std::cell::Cell;
 
-use crate::types::{FormulaError, FormulaResult, Value};
+use crate::formula_slots::FormulaStore;
+use crate::sheet::{formula_error_with_entry, SheetData};
+use crate::types::{CellKey, FormulaError, FormulaResult, Value};
 
 thread_local! {
     /// Whether the formula that is being calculated has met something that is
@@ -20,6 +22,19 @@ thread_local! {
 pub(crate) fn wait() -> FormulaError {
     MET.with(|met| met.set(true));
     FormulaError::Loading
+}
+
+/// The formulas of `sheet` that wait: a waiting formula shows
+/// `#GETTING_DATA`, so nothing else has to remember it.
+pub(crate) fn waiting_formulas(sheet: &SheetData, slots: &FormulaStore) -> Vec<CellKey> {
+    sheet
+        .formulas
+        .iter(slots)
+        .filter(|&(key, entry)| {
+            formula_error_with_entry(sheet, key, Some(entry)) == Some(FormulaError::Loading)
+        })
+        .map(|(key, _)| key)
+        .collect()
 }
 
 /// The value of another formula's cell, as the formula being calculated reads
