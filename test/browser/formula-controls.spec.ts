@@ -272,6 +272,32 @@ test("a visited argument writes no comma until a picked cell fills it @fixture @
   await expect_ready(page, "first", "=IF(1=2,5)");
 });
 
+test("an empty last argument stays, and a picked cell's commas go with it @fixture @portability", async ({
+  page,
+}) => {
+  await open_at_a1(page);
+  // A4, so the open cell editor does not cover the cells that are dragged over.
+  await page.locator(".sheetwrite-shell-namebox").fill("A4");
+  await page.locator(".sheetwrite-shell-namebox").press("Enter");
+  const bar = page.locator(".sheetwrite-shell-formula");
+  await bar.fill("=XLOOKUP(1,B1:B3,)");
+  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.press("Shift+F3");
+
+  const panel = page.getByRole("complementary", { name: "Function Arguments" });
+  const search_mode = panel.getByRole("textbox", { name: "search_mode" });
+  await search_mode.focus();
+  await expect(bar).toHaveValue("=XLOOKUP(1,B1:B3,)");
+  await drag_over_a1_a2(page);
+  await expect(bar).toHaveValue("=XLOOKUP(1,B1:B3,,,,A1:A2)");
+  await search_mode.fill("");
+  await expect(bar).toHaveValue("=XLOOKUP(1,B1:B3,)");
+
+  await panel.getByRole("button", { name: "OK" }).click();
+  await expect(panel).toBeHidden();
+  await expect_ready(page, "A4", "=XLOOKUP(1,B1:B3,)");
+});
+
 test("Insert Function pressed again keeps what the panel wrote, and Cancel takes back all of it @fixture @portability", async ({
   page,
 }) => {
