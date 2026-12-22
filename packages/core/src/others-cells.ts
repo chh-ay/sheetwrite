@@ -155,7 +155,7 @@ function after_sort(area: Range, operation: PermuteRowsOperation): Range[] {
 }
 
 /** Whether `operation` changes where cells are, so that {@link areasAfter} has to follow it. */
-function moves_areas(operation: DocumentOp): boolean {
+export function movesAreas(operation: DocumentOp): boolean {
   return (
     line_change(operation) !== null ||
     operation.op === "moveCells" ||
@@ -197,7 +197,7 @@ export function reachOf(operations: readonly DocumentOp[]): CellReach {
   let reach = reaches.get(operations);
   if (reach) return reach;
 
-  const moving = operations.filter(moves_areas);
+  const moving = operations.filter(movesAreas);
   const written = new Map<SheetId, Range>();
   for (const operation of operations) {
     const range =

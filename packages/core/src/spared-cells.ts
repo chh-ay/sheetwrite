@@ -8,6 +8,7 @@ import { movedBlock } from "./operation-facts.js";
 import {
   areasAfter,
   intersection,
+  movesAreas,
   piecesWithout,
   rangesWithout,
   writtenCells,
@@ -68,6 +69,8 @@ export function spareOthersCells(
   written: readonly Range[],
 ): SparedAction {
   let areas = written;
+  /** The operations before the current one that moved cells. */
+  const earlier: DocumentOp[] = [];
   let spared = 0;
   const parts: HistoryPart[] = [];
 
@@ -88,8 +91,8 @@ export function spareOthersCells(
 
     const patches: DocumentOp[] = [];
     for (const operation of part.patches) {
-      for (const range of not_spared(areas, operation)) {
-        const cell = first_filled_cell(store, range);
+      if (not_spared(areas, operation).length > 0) {
+        const cell = blocking_cell(store, written, earlier, operation);
         if (cell) return { action, spared: 0, blockedBy: cell };
       }
 
@@ -99,7 +102,10 @@ export function spareOthersCells(
       } else {
         patches.push(operation);
       }
-      areas = areasAfter(areas, operation);
+      if (movesAreas(operation)) {
+        areas = areasAfter(areas, operation);
+        earlier.push(operation);
+      }
     }
     if (patches.length > 0) parts.push({ kind: "patches", patches });
   }
@@ -128,9 +134,30 @@ function spared_operation(
   }
 }
 
-function first_filled_cell(store: Store, { sheet, start, end }: Range): string | null {
+/**
+ * A cell that others wrote and that `operation` can't spare. The sheet still
+ * shows it where it is before the `earlier` operations of the step.
+ */
+function blocking_cell(
+  store: Store,
+  written: readonly Range[],
+  earlier: readonly DocumentOp[],
+  operation: DocumentOp,
+): string | null {
+  for (const range of written) {
+    for (const { sheet, name, row, col } of filled_cells(store, range)) {
+      const cell = cellRange({ sheet, row, col });
+      const then = earlier.reduce<readonly Range[]>(areasAfter, [cell]);
+      if (not_spared(then, operation).length > 0) return `${name}!${cellA1(row, col)}`;
+    }
+  }
+
+  return null;
+}
+
+function* filled_cells(store: Store, { sheet, start, end }: Range) {
   const meta = store.getWorkbook().sheets.find(({ id }) => id === sheet);
-  if (!meta) return null;
+  if (!meta) return;
 
   const last_row = Math.min(end.row, meta.rowCount - 1);
   const last_col = Math.min(end.col, meta.columns.length - 1);
@@ -139,10 +166,8 @@ function first_filled_cell(store: Store, { sheet, start, end }: Range): string |
     for (let col = start.col; col <= last_col; col++) {
       const addr = { sheet, row, col };
       if (store.getCell(addr).resolved !== null || store.getFormula(addr) !== null) {
-        return `${meta.name}!${cellA1(row, col)}`;
+        yield { ...addr, name: meta.name };
       }
     }
   }
-
-  return null;
 }
