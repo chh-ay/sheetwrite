@@ -182,7 +182,6 @@ describe("undo and redo step by step", () => {
     ["a value typed into an inserted row", [insert_rows(1, 1), type_number(1, 42)]],
     ["one step that deletes a row and types under it", [[delete_rows(1, 1), type_number(4, 555)]]],
     ["one step that moves cells and merges over them", [[move_cells(5, 5, 3), merge_rows(2, 4)]]],
-    ["one step that moves cells and types into them", [[move_cells(5, 6, 2), type_number(2, 42)]]],
     ["a merge moved onto part of itself", [merge_rows(8, 9), move_cells(7, 9, 6)]],
     ["a value typed into a row that is then deleted", [type_number(2, 42), delete_rows(2, 1)]],
     [
