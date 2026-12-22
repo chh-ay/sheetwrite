@@ -99,6 +99,12 @@ in all of them after an edit. A loop that only `OFFSET` or `INDIRECT` closes
 shows 0, but the formulas that read it in the same recalculation calculate
 from that 0, and `store.circularReferences()` does not list it.
 
+A loop can also run through the cells of a spill: `A1` = `=SEQUENCE(3)+B1`
+and `B1` = `=A2`. As in Excel, the spill keeps its values and one formula of
+the loop shows 0, here `B1`; the others calculate from that 0. Sheetwrite
+always picks the last formula that doesn't spill, in row order. Excel picks by
+the order in which you entered them.
+
 ## Turn it on
 
 Iterative calculation is a workbook setting. Commit it as a document operation:
@@ -175,8 +181,9 @@ not the default.
 
 ## Limits
 
-- A formula that spills into more than one cell shows 0 in a circular
-  reference, as with iteration off.
+- A loop through the cells of a spill iterates. When the loop reads the cell
+  that holds the spilling formula itself, that formula shows 0 and doesn't
+  spill, as with iteration off.
 - Excel calculates all of a workbook's circular references together, until
   every one of them settles or `maxIterations` passes are done, and again at
   every recalculation. Sheetwrite calculates each one on its own, when an

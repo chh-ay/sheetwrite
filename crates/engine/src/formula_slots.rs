@@ -144,10 +144,6 @@ impl FormulaBits {
         }
     }
 
-    pub(crate) const fn count(&self) -> usize {
-        self.count
-    }
-
     /// Empty membership permits flag storage to be released.
     pub(crate) const fn is_empty(&self) -> bool {
         self.count == 0
@@ -880,6 +876,8 @@ pub(crate) struct FormulaResults {
     lookups: crate::eval::LookupStates,
     /// Only in a pass that orders spills, where a formula can run again.
     pub(crate) runs: Option<Box<crate::eval::RunRecords>>,
+    /// The sweep of the loop that iterates now, 0 outside one.
+    pub(crate) sweep: u32,
     /// Pass state most passes never use. Boxed and created on first use, so
     /// the workspace the store keeps between passes grows by one pointer, and
     /// dropped with the pass.

@@ -2,6 +2,8 @@
 //! calculation the spills keep their values and one ordinary formula shows 0;
 //! with it, the whole loop iterates.
 
+use rustc_hash::{FxHashMap, FxHashSet};
+
 use super::pending_spills::SpillNode;
 use super::phases::Phase;
 use super::spill_changes::OpenLoop;
@@ -11,6 +13,9 @@ use crate::eval::{loop_members, IterationLimits, LoopMember, RunRecords};
 use crate::formula_slots::{FormulaId, FormulaWork};
 use crate::store::CellStore;
 use crate::types::{AbsCellKey, CellKey, Value, KIND_NUMBER};
+
+/// The cells each spill of an iterating loop changed, over all sweeps.
+type ChangedCells = FxHashMap<FormulaId, FxHashSet<CellKey>>;
 
 impl SpillOrder {
     fn take_undecided(&mut self) -> Option<OpenLoop> {
@@ -246,10 +251,11 @@ impl CellStore {
         for member in &members {
             pass.affected.insert(member.id);
         }
-        let mut changed: Vec<(AbsCellKey, Vec<CellKey>)> = Vec::new();
+        let mut changed = ChangedCells::default();
         // The pass limit counts one sweep; the iterations bound the others.
         let work_before = order.spill_work;
-        for _ in 0..limits.max_iterations() {
+        for sweep in 1..=limits.max_iterations() {
+            pass.results.sweep = sweep;
             order.spill_work = work_before;
             let mut converged = true;
             let mut resized = Vec::new();
@@ -266,7 +272,7 @@ impl CellStore {
                 }
                 self.publish_spill(spill, &run, pass, order);
                 self.forget_changed_ranges(member.cell.sheet, &run.cells, pass.results);
-                changed.push((member.cell, run.cells));
+                changed.entry(member.id).or_default().extend(run.cells);
             }
             // Another size can bring other formulas into the loop.
             let known = members.len();
@@ -282,13 +288,14 @@ impl CellStore {
                 break;
             }
         }
-        self.leave_loop(&members, changed, pass, order);
+        pass.results.sweep = 0;
+        self.leave_loop(&members, &changed, pass, order);
     }
 
     fn leave_loop(
         &mut self,
         members: &[LoopMember],
-        mut changed: Vec<(AbsCellKey, Vec<CellKey>)>,
+        changed: &ChangedCells,
         pass: &mut PassState<'_>,
         order: &mut SpillOrder,
     ) {
@@ -301,20 +308,13 @@ impl CellStore {
             .retain(|open| !inside.contains(open.spill.id));
         order.dropped.retain(|spill| !inside.contains(spill.id));
 
-        changed
-            .sort_unstable_by_key(|&(AbsCellKey { sheet, row, column }, _)| (sheet, row, column));
         for member in members {
-            let first = changed.partition_point(|&(AbsCellKey { sheet, row, column }, _)| {
-                let LoopMember { cell, .. } = *member;
-                (sheet, row, column) < (cell.sheet, cell.row, cell.column)
-            });
-            let mut cells: Vec<CellKey> = changed[first..]
-                .iter()
-                .take_while(|(anchor, _)| *anchor == member.cell)
-                .flat_map(|(_, cells)| cells.iter().copied())
+            let cells: Vec<CellKey> = changed
+                .get(&member.id)
+                .into_iter()
+                .flatten()
+                .copied()
                 .collect();
-            cells.sort_unstable();
-            cells.dedup();
             let Some(runs) = pass.results.runs.as_deref() else {
                 return;
             };

@@ -9,9 +9,7 @@ use crate::formula_slots::FormulaId;
 use crate::sheet_handle::SheetHandle;
 use crate::types::{CellRange, FormulaEntry};
 
-#[cfg(feature = "host-functions")]
 use super::custom::CustomArgument;
-#[cfg(feature = "host-functions")]
 use crate::types::Value;
 
 /// More merge into one bounding range per sheet: a LAMBDA can resolve a
@@ -77,7 +75,6 @@ fn blocks_of(range: CellRange) -> Option<impl Iterator<Item = Block>> {
     })
 }
 
-#[cfg(feature = "host-functions")]
 struct HostCall {
     name: String,
     arguments: Vec<CustomArgument>,
@@ -87,7 +84,6 @@ struct HostCall {
 struct Run {
     formula: FormulaId,
     reads: RuntimeReads,
-    #[cfg(feature = "host-functions")]
     host_calls: usize,
 }
 
@@ -100,7 +96,6 @@ pub(crate) struct RunRecords {
     blocks: FxHashMap<Block, Vec<FormulaId>>,
     /// Formulas with a runtime range over too many blocks.
     wide_readers: Vec<FormulaId>,
-    #[cfg(feature = "host-functions")]
     host_calls: FxHashMap<FormulaId, Vec<HostCall>>,
 }
 
@@ -114,7 +109,6 @@ impl RunRecords {
         self.running.push(Run {
             formula,
             reads: RuntimeReads::default(),
-            #[cfg(feature = "host-functions")]
             host_calls: 0,
         });
     }
@@ -187,7 +181,6 @@ impl RunRecords {
     }
 
     /// The result of the same call at the same place in the formula's last run.
-    #[cfg(feature = "host-functions")]
     pub(super) fn repeated_host_call(
         &mut self,
         name: &str,
@@ -209,7 +202,6 @@ impl RunRecords {
     }
 
     /// Drops the calls the last run made from here on: they followed another call.
-    #[cfg(feature = "host-functions")]
     pub(super) fn keep_host_call(
         &mut self,
         name: &str,

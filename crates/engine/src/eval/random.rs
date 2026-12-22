@@ -57,7 +57,7 @@ impl SplitMix64 {
 
 /// The generator advances once per pass, and each formula draws from a stream
 /// seeded by that state and its cell: a second run in the same pass draws the
-/// same numbers.
+/// same numbers, except in another sweep of an iterating loop.
 pub(crate) struct RandomSource {
     passes: Cell<SplitMix64>,
     stream: Cell<SplitMix64>,
@@ -110,12 +110,13 @@ impl RandomSource {
         self.passes.set(generator);
     }
 
-    pub(super) fn formula_draws(&self, cell: AbsCellKey) -> FormulaDraws<'_> {
+    pub(super) fn formula_draws(&self, cell: AbsCellKey, sweep: u32) -> FormulaDraws<'_> {
         // Each coordinate goes through the mixer, so neighbouring cells start far
         // apart.
+        let sweep_state = self.passes.get().state() ^ u64::from(sweep);
         let seed = [cell.sheet.raw(), cell.row, cell.column]
             .into_iter()
-            .fold(self.passes.get().state(), |seed, coordinate| {
+            .fold(sweep_state, |seed, coordinate| {
                 SplitMix64::new(seed ^ u64::from(coordinate)).next_u64()
             });
         FormulaDraws {

@@ -605,7 +605,9 @@ impl CellStore {
         #[cfg(test)]
         FORMULA_EVALUATIONS.with(|count| count.set(count.get() + 1));
         let _origin = place::FormulaOriginGuard::push(cell.local());
-        let _draws = entry.volatile().then(|| self.random.formula_draws(cell));
+        let _draws = entry
+            .volatile()
+            .then(|| self.random.formula_draws(cell, pass.results.sweep));
         let is_recorded = pass.results.runs.is_some() && RunRecords::keeps(entry);
         if let Some(runs) = pass.results.runs.as_mut().filter(|_| is_recorded) {
             runs.begin(id);

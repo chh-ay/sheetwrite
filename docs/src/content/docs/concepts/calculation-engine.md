@@ -44,7 +44,7 @@ reads it. When the workbook turns on
 calculates each cycle until every value changes by at most the configured tolerance
 or the iteration limit is reached. A cycle that does not converge keeps its last
 values. Iteration defaults to off, with 100 iterations and a maximum change of
-0.001. Multi-cell spilling formulas inside a cycle still show 0. See
+0.001. See
 [While iteration is off](/docs/features/formulas/iterative-calculation/#while-iteration-is-off).
 
 ### Reading a range
@@ -91,9 +91,9 @@ its right and below. Spills are atomic. If any destination cell is not empty,
 the anchor shows `#SPILL!` and no partial result appears.
 
 `A1#` refers to the current spill of `A1` and follows it when it grows or
-shrinks. When one spill reads another, the engine calculates them in dependency
-order, so the reader always sees current values. Spills that read each other
-are a circular reference and show 0. See [Dynamic arrays and spills](/docs/features/formulas/dynamic-arrays-and-spills/#dynamic-arrays-and-spills).
+shrinks. A formula that reads spilled cells, directly or through other formulas,
+calculates after the spill, so it always sees current values. When two spills
+want the same cell, the one that already holds it keeps it, as in Excel. See [Dynamic arrays and spills](/docs/features/formulas/dynamic-arrays-and-spills/#dynamic-arrays-and-spills).
 
 ## Paged data and values still loading
 

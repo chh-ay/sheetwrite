@@ -359,7 +359,8 @@ impl CellStore {
             }
         }
 
-        for _ in 0..limits.max_iterations {
+        for sweep in 1..=limits.max_iterations {
+            results.sweep = sweep;
             let mut converged = true;
             for &key in &members {
                 converged &= self.sweep_member(key, affected, results, limits);
@@ -369,6 +370,7 @@ impl CellStore {
                 break;
             }
         }
+        results.sweep = 0;
         BACK_EDGES.with(|state| {
             if let Some(edges) = state.borrow_mut().as_mut() {
                 edges.active = None;
@@ -455,7 +457,9 @@ impl CellStore {
         let mut members: Vec<_> = pending.into_iter().collect();
         sort_cells_row_major(&mut members);
         let limits = self.iteration.as_deref().copied()?;
-        for _ in 1..limits.max_iterations {
+        let enclosing_sweep = pass.results.sweep;
+        for sweep in 1..limits.max_iterations {
+            pass.results.sweep = sweep;
             let mut converged = true;
             for &member in &members {
                 converged &= self.resweep_member(member, pass, limits)?;
@@ -464,6 +468,7 @@ impl CellStore {
                 break;
             }
         }
+        pass.results.sweep = enclosing_sweep;
         pass.results.pulled(self.formula_id(key)?).cloned()
     }
 }
