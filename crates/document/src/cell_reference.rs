@@ -1,6 +1,6 @@
-use crate::change::SheetArea;
 use crate::moved_cells::MovedCells;
 use crate::record::{checked_list, one_of};
+use crate::sheet_area::SheetArea;
 use crate::short_text::ShortText;
 use crate::tabs::Tabs;
 

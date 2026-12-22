@@ -14,6 +14,12 @@ checked_text! {
     ColumnName: is_a_name
 }
 
+impl ColumnId {
+    pub(crate) fn numbered(number: usize) -> Self {
+        Self(format!("column-{number}").into_boxed_str())
+    }
+}
+
 pub(crate) fn is_a_name(text: &str) -> bool {
     !text.is_empty() && is_within(text, NAME_UNITS_MAX)
 }

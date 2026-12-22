@@ -18,7 +18,7 @@ use crate::types::{CellRange, FormulaError, FormulaResult, Value, FORMULA_RECURS
 
 use super::argument::{Argument, Reference};
 use super::functions::FuncAccumulator;
-use super::lookup::positive_index;
+use super::index::area_index;
 use super::matrix::{intersection_range, range_from_ast};
 use super::place::placed_range;
 use super::shape::Extent;
@@ -388,7 +388,7 @@ impl CellStore {
         let EvalAt { sheet, depth } = at;
         let index = match area_num {
             None | Some(Ast::Missing) => 0,
-            Some(area_ast) => positive_index(&self.eval_ast(area_ast, sheet, pass, depth + 1))?,
+            Some(area_ast) => area_index(&self.eval_ast(area_ast, sheet, pass, depth + 1))?,
         };
         self.area_at(reference, index, sheet, depth)
     }

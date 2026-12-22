@@ -270,6 +270,7 @@ import type {
   SearchResult,
   SelectionSummary,
   SheetLifecycleResult,
+  WorkbookSource,
 } from "./types/grid.js";
 import type { Notice, NoticeOptions, ProgressOptions, ProgressTask } from "./types/notice.js";
 import type { PictureRef, SheetPicture } from "./types/picture.js";
@@ -366,6 +367,7 @@ const GRID_COMMANDS: readonly GridCommandName[] = [
   "downloadCsv",
   "exportXlsx",
   "importXlsx",
+  "importCsv",
   "versionHistory",
   "saveVersion",
   "newDashboard",
@@ -5027,10 +5029,7 @@ export class GridImpl implements Grid {
     };
   }
 
-  async importWorkbook(
-    source: WorkbookSnapshot | ((signal: AbortSignal) => Promise<WorkbookSnapshot>),
-    options?: { signal?: AbortSignal },
-  ): Promise<void> {
+  async importWorkbook(source: WorkbookSource, options?: { signal?: AbortSignal }): Promise<void> {
     this.lifetime.signal.throwIfAborted();
     const run = (this.imports ??= new ScopeSlot(this.lifetime)).next();
 
@@ -6099,6 +6098,10 @@ export class GridImpl implements Grid {
         const { pickXlsxWorkbook: pick_xlsx_workbook } = await import("./workbook-io.js");
         await pick_xlsx_workbook(this, this.host, this.lifetime);
       },
+      importCsv: async () => {
+        const { pickCsvFile: pick_csv_file } = await import("./workbook-io.js");
+        await pick_csv_file(this, this.host, this.lifetime);
+      },
       versionHistory: () => this.historyCommand?.("open"),
       // The dashboard chunk names and adds the sheet; first paint carries only this call.
       newDashboard: () =>
@@ -6349,7 +6352,7 @@ export class GridImpl implements Grid {
         activity: this.geometry.split() ? "active" : "inactive",
       };
     }
-    if (command === "importXlsx") {
+    if (command === "importXlsx" || command === "importCsv") {
       return {
         disabled:
           this.read_only ||

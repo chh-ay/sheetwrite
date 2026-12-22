@@ -9,6 +9,7 @@ mod calc_reason;
 mod criteria;
 pub(crate) mod custom;
 pub(crate) mod date;
+mod day_count;
 mod dependency;
 #[cfg(test)]
 mod excel_results_tests;

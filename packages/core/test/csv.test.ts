@@ -155,6 +155,35 @@ describe("openCsv", () => {
       code: "resource-limit",
       context: { resource: "maxRows", limit: 2, at: "A3" },
     });
+
+    // The third row makes the sheet three columns wide, which is nine cells.
+    const too_wide = openCsv("a\nb\nc,d,e\n", { limits: { maxCells: 8 } });
+    await expect(too_wide).rejects.toMatchObject({
+      code: "resource-limit",
+      context: { resource: "maxCells", limit: 8, at: "A3", rowsThatFit: 2 },
+    });
+  });
+
+  it("warns that a file with zero bytes may not be text, and where", async () => {
+    const file = new Blob(["PK,1\n", new Uint8Array([3, 4, 20, 0, 0]), ",2\n"]);
+    const { workbook, problems } = await openCsv(file, { sheetName: "Data" });
+    using _store = workbook;
+    expect(problems).toMatchObject([{ code: "binary-data", severity: "warning", at: "Data!A2" }]);
+
+    const preview = await previewCsv(file);
+    expect(preview.problems.map(({ code }) => code)).toEqual(["binary-data"]);
+  });
+
+  it("leaves out rows past the limit when asked, and says so", async () => {
+    const options = { limits: { maxRows: 2 }, rowsPastLimit: "leaveOut" } as const;
+    const cut = await openCsv("a\nb\nc\n", { ...options, sheetName: "Cut" });
+    using store = cut.workbook;
+    expect(store.getWorkbook().sheets[0]!.rowCount).toBe(2);
+    expect(cut.problems).toMatchObject([{ code: "rows-left-out", at: "Cut!A2" }]);
+
+    const whole = await openCsv("a\nb\n", options);
+    using fits = whole.workbook;
+    expect([fits.getWorkbook().sheets[0]!.rowCount, whole.problems]).toEqual([2, []]);
   });
 
   it("ends a read of a stalled stream when it is aborted, and holds no engine memory", async () => {

@@ -1208,6 +1208,8 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
         "m5.5 9 5-3.5 4 2L20 5",
       ],
     ],
+    // Import CSV: Import XLSX's arrow above the lines of Export CSV.
+    ["importCsv", [DOCUMENT, DOCUMENT_FOLD, "M2 11h10m-3-3 3 3-3 3", "M8 15.5h7M8 18.5h4"]],
   ],
   // Sheets: the tab menu. Tabs hang from the sheet's edge, as in the tab bar.
   [
