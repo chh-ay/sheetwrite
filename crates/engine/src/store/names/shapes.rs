@@ -212,7 +212,6 @@ fn is_union(expression: &Ast, names: NameScope<'_>) -> bool {
     matches!(expression, Ast::Func(Func::Union, ..))
 }
 
-/// `facts` with whether `expression` calls GETPIVOTDATA.
 fn with_pivot_data_fact(facts: NameFacts, expression: &Ast, names: NameScope<'_>) -> NameFacts {
     facts.with(
         NameFacts::CALLS_PIVOT_DATA,

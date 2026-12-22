@@ -1,5 +1,3 @@
-//! Extra calendar functions.
-
 use crate::convert::{div_floor_nonnegative, rem_floor_nonnegative};
 
 use super::super::date::{date_parts, date_serial, iso_week_number, YearMonthDay};

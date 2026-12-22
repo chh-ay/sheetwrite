@@ -251,10 +251,8 @@ struct NumericAggregate {
     max: f64,
 }
 
-/// The analysis families' call of [`apply_func_inline`]. Out of line, so the evaluator's call
-/// stays inlined: a second caller
-/// stops the compiler from inlining 24 KB, and every built-in call of every formula then paid
-/// for the call.
+/// Out of line: a second direct caller stops the compiler from inlining the
+/// 24 KB of [`apply_func_inline`] into the evaluator.
 #[inline(never)]
 pub(super) fn apply_func(func: Func, values: &FuncAccumulator) -> EvalResult {
     apply_func_inline(func, values)
@@ -456,9 +454,8 @@ fn math_family(func: Func, values: &FuncAccumulator) -> EvalResult {
     math::apply(func, values).unwrap_or(Value::Error(FormulaError::Value))
 }
 
-/// Whether the math family is resident. Trigonometry and numeral conversion
-/// run there: no measured workload or first-load profile calls them, so
-/// `wasm-split` moves them out of the primary module.
+/// Trigonometry and numeral conversion: no measured workload or first load
+/// calls them, so `wasm-split` moves them out of the primary module.
 #[inline]
 fn math_family_resident() -> bool {
     crate::families::is_resident(crate::families::Module::Math)

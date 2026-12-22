@@ -561,8 +561,7 @@ impl Ast {
             | Self::SheetSpan(_)
             | Self::InvalidRef
             | Self::Array(_) => false,
-            // Writing through a shared definition gives this formula its own
-            // copy; outside evaluation no closure shares it.
+            // `make_mut` copies a shared definition; only evaluation shares one.
             Self::Lambda(definition) => visit(&mut Rc::make_mut(definition).body),
         };
         if changed {
@@ -576,8 +575,7 @@ impl Ast {
     pub(crate) fn heap_memory_stats(&self, out: &mut MemoryOwnerStats) {
         match self {
             Self::Lambda(definition) => add_lambda_memory(definition, out),
-            // The store's pattern index counts each shared pattern once, and
-            // its name table holds the definitions of names.
+            // The store counts shared patterns and name definitions once.
             Self::RegexPattern(_)
             | Self::DefinedName(..)
             | Self::Structured(_)

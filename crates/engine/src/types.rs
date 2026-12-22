@@ -331,7 +331,6 @@ impl ReadSet {
             // AREAS reads the shape of its reference, never its cells, so a
             // dependency on them would only invent cycles and wasted work.
             // A runtime reference inside it is volatile and refreshes anyway.
-            // The other nodes here hold no reference.
             Ast::Func(Func::Areas, ..)
             | Ast::SheetCell(..)
             | Ast::SheetRange(..)

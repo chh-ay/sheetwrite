@@ -1,10 +1,6 @@
-//! Pivot tables: the definitions the host sends, their
-//! caches, and the output each one spills from its anchor.
-//!
-//! The output is spill state owned by the anchor and never a formula entry,
-//! so pivots stay out of formula sources, snapshots, `ISFORMULA` and
-//! transfer. Core keeps the definitions and sends them again after a
-//! transfer; the caches then rebuild.
+//! Pivot output is never a formula entry, so pivots stay out of formula
+//! sources, snapshots, `ISFORMULA` and transfer. Core keeps the definitions
+//! and sends them again after a transfer; the caches then rebuild.
 //!
 //! Each recompute pass records the source rows it changed (see
 //! [`CellStore::capture_pivot_changes`]); after the pass,

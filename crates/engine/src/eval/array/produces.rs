@@ -6,9 +6,6 @@ use crate::calc::{Ast, Func, Shape};
 
 use crate::eval::index::index_selects_whole_axis;
 
-/// What shape checks know about LAMBDA parameters and the named LAMBDAs
-/// they call. A defined name's own shape is marked on its use
-/// ([`Ast::DefinedName`]), so no check reads it.
 pub(crate) use crate::eval::analysis::lambda::Shapes;
 
 /// Whether `ast` evaluates to an array. A LAMBDA parameter's shape comes
@@ -28,11 +25,8 @@ pub(crate) fn ast_produces_array(ast: &Ast, shapes: Shapes<'_>) -> bool {
     }
 }
 
-/// [`ast_produces_array`] for the argument checks of every built-in call:
-/// a value, a cell, a written range, or a call or operator whose [`Shape`]
-/// was decided when it was built answers inline, and `shapes` is built only
-/// for any other node. A [`Shapes`] is a call frame and
-/// scope written to the stack, not a free marker.
+/// [`ast_produces_array`] for the hot argument checks: `shapes` is built only
+/// when the node can't answer alone, because it writes a frame to the stack.
 #[inline]
 #[expect(
     clippy::wildcard_enum_match_arm,
@@ -130,11 +124,8 @@ fn node_produces_array(ast: &Ast, _shapes: Shapes<'_>) -> bool {
     }
 }
 
-/// [`node_produces_array`] of a LAMBDA parameter, a call of a name and an
-/// analysis function call whose shape is decided when asked: a family with
-/// array hooks, or an argument whose shape is. Out of line, so the checks of
-/// built-in calls stay small; the suffix keeps
-/// wasm-opt from inlining it back.
+/// Out of line, so the checks of built-in calls stay small; the name's suffix
+/// keeps wasm-opt from inlining it back.
 #[inline(never)]
 #[expect(
     clippy::wildcard_enum_match_arm,

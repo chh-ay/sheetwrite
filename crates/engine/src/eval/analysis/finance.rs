@@ -1,5 +1,3 @@
-//! Financial functions of the finance family.
-
 use super::super::functions::{require_arity, FuncAccumulator, FuncValue};
 use super::super::lift::ValueArgs;
 use super::super::value::aggregate_number;

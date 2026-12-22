@@ -245,8 +245,7 @@ fn cell_by_cell_reads_and_arrays_have_smaller_limits() {
         number(&preview(&store, sheet, "=ROWS(SEQUENCE(10000))")),
         10_000.0
     );
-    // SUMSQ scans numeric payloads directly, but evaluates logical cells
-    // individually; these must use the smaller read budget.
+    // SUMSQ evaluates logical cells one by one, under the smaller read budget.
     for row in 0..50_001 {
         store.set_bool(sheet, row, 0, true, 0);
     }
