@@ -15,6 +15,7 @@ mod lines;
 pub mod number_conversion;
 mod sheet_name_key;
 mod shift;
+mod text_order;
 
 #[cfg(test)]
 mod a1_notation_tests;
@@ -26,6 +27,8 @@ mod excel_decimal_tests;
 mod json_tests;
 #[cfg(test)]
 mod shift_tests;
+#[cfg(test)]
+mod text_order_tests;
 
 pub use area::Area;
 pub use area::CellPos;
@@ -49,6 +52,8 @@ pub use shift::LineMove;
 pub use shift::LineShift;
 pub use shift::PartShift;
 pub use shift::Shift;
+pub use text_order::compare_texts;
+pub use text_order::push_text_key;
 
 // These go when the engine's storage takes a `CellKind`.
 pub use cell_kind::is_source_kind;

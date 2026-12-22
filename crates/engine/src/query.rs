@@ -17,13 +17,13 @@ use crate::float_text::NumberText;
 use crate::formula_slots::FormulaStore;
 use crate::sheet::{formula_error_at, SheetData};
 use crate::sheet_handle::SheetHandle;
-use crate::sort_text::push_collation_key;
 use crate::sorting::{key_index, sort_indices_by, sort_u128, sort_u64};
 use crate::store::CellStore;
 use crate::types::{
     cell_key, string_from_pool_ref, CellKey, FormulaError, FormulaValueKind, StringStorage, Value,
     KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_FORMULA, KIND_NUMBER, KIND_STRING, NO_STRING,
 };
+use sheetwrite_base::push_text_key;
 
 mod aggregate;
 mod cell_reads;
@@ -31,7 +31,7 @@ pub(crate) mod distinct;
 mod edge;
 mod filter;
 pub(crate) mod find;
-mod sort_keys;
+pub(crate) mod sort_keys;
 
 use cell_reads::{
     boolean_cell_value, cell_error, resolve_formula_cell, resolved_kind, resolved_text,

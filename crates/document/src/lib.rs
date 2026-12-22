@@ -96,6 +96,7 @@ pub use cell_block::CellOffset;
 pub use cell_reference::CellReference;
 pub use cell_reference::ReferencedAreas;
 pub use change::Change;
+pub use change::ChangeRefusal;
 pub use change::ScatteredCells;
 pub use change::Undo;
 pub use chart::AxisBounds;

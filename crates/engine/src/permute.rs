@@ -86,6 +86,7 @@ impl CellStore {
         start_col: usize,
         columns: usize,
         order: &[u32],
+        takes_spills_apart: bool,
     ) -> u32 {
         let handle = SheetHandle::from_raw(sheet);
         let block = PermutedBlock {
@@ -99,7 +100,8 @@ impl CellStore {
             return BLOCK_INVALID;
         }
 
-        if !self.spills_move_whole(block) {
+        let cut = self.spills_cut_by(block);
+        if !cut.is_empty() && !takes_spills_apart {
             return PERMUTE_PARTIAL_SPILL;
         }
 
@@ -121,6 +123,14 @@ impl CellStore {
         let (sheets, cells) = ([handle; 2], ObjectMove::Sort(area, order));
         if !self.objects_follow(sheets, cells) {
             return REFUSED_BY_OBJECT;
+        }
+
+        // Their formulas fill new ranges after the move.
+        let data = &mut self.sheets[handle];
+        for rect in cut {
+            data.spill
+                .clear((rect.row_start, rect.col_start), &mut data.cells);
+            data.formulas.mark_dirty_rect(rect);
         }
 
         if self.permute_block_rows(block, order, revision, true) {
@@ -309,32 +319,34 @@ impl CellStore {
         fits && order_targets(order).is_some()
     }
 
-    /// Excel moves a spill range only with its anchor, and only when it stays inside one row.
-    fn spills_move_whole(&self, block: PermutedBlock) -> bool {
+    /// The spills that the sort would take apart: a spill moves only with its
+    /// anchor, and only when it stays inside one row. Each starts at its anchor.
+    fn spills_cut_by(&self, block: PermutedBlock) -> Vec<DirtyRect> {
+        let mut cut = Vec::new();
         let Some(rect) = DirtyRect::new(
             block.start_row,
             block.start_col,
             block.start_row + block.rows - 1,
             block.start_col + block.columns - 1,
         ) else {
-            return false;
+            return cut;
         };
 
         let spill = &self.sheets[block.sheet].spill;
-        let mut whole = true;
         spill.for_each_anchor_intersecting(&[rect], |anchor| {
             let Some(range) = spill.installed(anchor) else {
                 return;
             };
-            let anchor_inside = anchor.0 >= rect.row_start
-                && anchor.0 <= rect.row_end
-                && anchor.1 >= rect.col_start
-                && anchor.1 <= rect.col_end;
-            if !anchor_inside || range.row_end != anchor.0 {
-                whole = false;
+            if !rect.contains(anchor) || range.row_end != anchor.0 {
+                cut.push(DirtyRect {
+                    row_start: anchor.0,
+                    col_start: anchor.1,
+                    row_end: range.row_end,
+                    col_end: range.col_end,
+                });
             }
         });
-        whole
+        cut
     }
 
     fn permute_block_rows(

@@ -36,6 +36,7 @@ pub(crate) mod number_locale;
 #[cfg(test)]
 mod number_locale_tests;
 mod operators;
+mod paired_sums;
 #[cfg(test)]
 mod pass_rule_tests;
 pub(crate) mod place;
@@ -124,16 +125,12 @@ pub(crate) use subtotal::ast_calls_subtotal;
 pub(crate) use unfinished::UnfinishedFormulas;
 pub(crate) use value::boolean_text;
 pub(crate) use value::calculated_slot;
-pub(crate) use value::compare_text_case_insensitive;
 pub(crate) use value::fold_case_into;
 pub(crate) use value::number_from_text;
 pub(crate) use value::text_entry;
 pub(crate) use value::text_from_value;
 use value::{bool_from_value, cached_formula_value, compare_operands};
 pub(crate) use wildcard::Wildcard;
-
-const LET_BINDING_LIMIT: usize = 126;
-const LET_EXPANDED_NODE_LIMIT: usize = 16_384;
 
 #[cfg(test)]
 thread_local! {

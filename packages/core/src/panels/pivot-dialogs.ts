@@ -19,6 +19,7 @@ import { sourceDataRange } from "../pivot-source-cells.js";
 import { nextSheetName, newSheetShape } from "../sheet-commands.js";
 import { takenSheetIds } from "../store/engine-registry.js";
 import { checkStylePart } from "../style-parts.js";
+import { sortScalars } from "../text-order.js";
 import type { CellScalar } from "../types/cell.js";
 import type { CellAddress, SheetId } from "../types/coordinates.js";
 import type { DocumentOp, SheetSnapshot } from "../types/document.js";
@@ -56,7 +57,7 @@ import {
   withValueSettings,
 } from "./pivot-dialog-model.js";
 import { pivotFieldItems } from "./pivot-items.js";
-import { compareScalars, scalarLabel } from "./pivot-model.js";
+import { scalarLabel } from "./pivot-model.js";
 import { type Recommendation, type RecommendField, recommendPivots } from "./pivot-recommend.js";
 import { type PivotSourceChoice, pivotSourceText, resolvePivotSource } from "./pivot-source.js";
 import { formatRangeText, parseRangeText } from "./range-text.js";
@@ -872,11 +873,9 @@ function preview_table(
     sums.set(label, by_column);
     column_totals.set(key, (column_totals.get(key) ?? 0) + amount);
   });
-  const row_items = [...sums.keys()].sort(compareScalars);
+  const row_items = sortScalars(sums.keys());
   const column_items =
-    across === undefined
-      ? []
-      : [...column_totals.keys()].sort(compareScalars).slice(0, PREVIEW_COLUMNS);
+    across === undefined ? [] : sortScalars(column_totals.keys()).slice(0, PREVIEW_COLUMNS);
 
   const line = (cells: readonly string[], header = false): void => {
     const tr = table.insertRow();

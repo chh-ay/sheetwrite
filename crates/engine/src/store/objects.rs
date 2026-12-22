@@ -193,6 +193,13 @@ pub fn object_changes_after_edit(changes: &str, sheet_id: &str, edit: &[u32]) ->
     ))
 }
 
+impl CellStore {
+    /// The references in a rule's formula, read the way they follow moved cells.
+    pub(super) fn object_formulas(&self) -> ObjectFormulas<'_> {
+        ObjectFormulas { tabs: &self.tabs }
+    }
+}
+
 impl WorkbookObjects {
     /// Gives the sheet that had the id `earlier` this id and name. Returns `false`,
     /// changing nothing, for ones that another sheet has.

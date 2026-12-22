@@ -23,10 +23,12 @@ use std::ops::RangeInclusive;
 use crate::convert::{excel_integer, f64_from_usize, u32_from_usize, usize_from_u32};
 use crate::eval::number_format::{round_decimal, Rounding};
 use crate::float_text::NumberText;
+use crate::stack::family_low;
 use crate::types::{FormulaError, Value};
 
-/// Nesting a formula may have; deeper formulas are refused.
-const MAX_DEPTH: u32 = 128;
+/// Nested functions, brackets and signs a formula may have: 64, Excel's limit
+/// for a formula in a cell. Operators and `%` don't nest.
+const MAX_DEPTH: usize = 64;
 /// The decimal places ROUND accepts, as the worksheet function does.
 const ROUND_PLACES: RangeInclusive<f64> = -308.0..=308.0;
 const PERCENT: f64 = 100.0;
@@ -123,8 +125,11 @@ enum Node {
     /// Operand `n` of [`CalcFormula::operands`].
     Operand(u32),
     Negate(Box<Self>),
-    Percent(Box<Self>),
-    Binary(Operator, Box<Self>, Box<Self>),
+    /// A value and how many `%` follow it.
+    Percent(Box<Self>, usize),
+    /// Operators of one precedence, each with its right operand, applied
+    /// left to right.
+    Chain(Box<Self>, Vec<(Operator, Self)>),
     Call(Function, Vec<Self>),
 }
 
@@ -188,7 +193,7 @@ struct Parser<'a, 'r> {
     text: &'a str,
     position: usize,
     /// Nesting of the node being parsed, bounded by [`MAX_DEPTH`].
-    depth: u32,
+    depth: usize,
     resolve: &'r mut Resolve<'r>,
     operands: Vec<usize>,
 }
@@ -234,21 +239,20 @@ impl<'a, 'r> Parser<'a, 'r> {
     }
 
     /// Binary operators of precedence `level` and tighter, left to right.
-    /// Each operator nests the tree one level deeper, so a long chain counts
-    /// toward [`MAX_DEPTH`] as nested parentheses do.
     fn expression(&mut self, level: usize) -> Result<Node, CalcError> {
         let Some(operators) = LEVELS.get(level) else {
             return self.unary();
         };
-        let outer = self.depth;
-        let mut left = self.expression(level + 1)?;
+        let first = self.expression(level + 1)?;
+        let mut rest = Vec::new();
         while let Some(&(_, operator)) = operators.iter().find(|(token, _)| self.peek(token)) {
-            self.enter()?;
-            let right = self.expression(level + 1)?;
-            left = Node::Binary(operator, Box::new(left), Box::new(right));
+            rest.push((operator, self.expression(level + 1)?));
         }
-        self.depth = outer;
-        Ok(left)
+        Ok(if rest.is_empty() {
+            first
+        } else {
+            Node::Chain(Box::new(first), rest)
+        })
     }
 
     /// Eats `token` unless it starts a longer operator (`<` of `<=`).
@@ -260,17 +264,12 @@ impl<'a, 'r> Parser<'a, 'r> {
         !longer && self.eat(token)
     }
 
-    /// One level deeper, refused past [`MAX_DEPTH`].
-    const fn enter(&mut self) -> Result<(), CalcError> {
-        if self.depth >= MAX_DEPTH {
+    /// Runs `parse` one level deeper, refused past [`MAX_DEPTH`].
+    fn deeper(&mut self, parse: ParseStep<'a, 'r>) -> Result<Node, CalcError> {
+        if self.depth >= MAX_DEPTH || family_low() {
             return Err(CalcError::TooDeep);
         }
         self.depth += 1;
-        Ok(())
-    }
-
-    fn deeper(&mut self, parse: ParseStep<'a, 'r>) -> Result<Node, CalcError> {
-        self.enter()?;
         let node = parse(self);
         self.depth -= 1;
         node
@@ -284,11 +283,16 @@ impl<'a, 'r> Parser<'a, 'r> {
         if self.eat("+") {
             return self.deeper(Self::unary);
         }
-        let mut node = self.primary()?;
+        let node = self.primary()?;
+        let mut signs = 0;
         while self.eat("%") {
-            node = Node::Percent(Box::new(node));
+            signs += 1;
         }
-        Ok(node)
+        Ok(if signs == 0 {
+            node
+        } else {
+            Node::Percent(Box::new(node), signs)
+        })
     }
 
     fn primary(&mut self) -> Result<Node, CalcError> {
@@ -430,12 +434,14 @@ fn evaluate(node: &Node, operand: &dyn Fn(usize) -> Value) -> Value {
         Node::Constant(value) => value.clone(),
         Node::Operand(index) => operand(usize_from_u32(*index)),
         Node::Negate(inner) => map_number(evaluate(inner, operand), |number| -number),
-        Node::Percent(inner) => map_number(evaluate(inner, operand), |number| number / PERCENT),
-        Node::Binary(operator, left, right) => binary(
-            *operator,
-            &evaluate(left, operand),
-            &evaluate(right, operand),
-        ),
+        Node::Percent(inner, signs) => map_number(evaluate(inner, operand), |number| {
+            (0..*signs).fold(number, |value, _| value / PERCENT)
+        }),
+        Node::Chain(first, rest) => rest
+            .iter()
+            .fold(evaluate(first, operand), |left, (operator, right)| {
+                binary(*operator, &left, &evaluate(right, operand))
+            }),
         Node::Call(function, arguments) => call(*function, arguments, operand),
     }
 }
@@ -742,5 +748,24 @@ mod tests {
         assert_eq!(parse("=(Revenue"), Err(CalcError::Syntax));
         let deep = format!("={}1{}", "(".repeat(200), ")".repeat(200));
         assert_eq!(parse(&deep), Err(CalcError::TooDeep));
+    }
+
+    /// Only brackets, functions and signs nest; the rest may be as long as a
+    /// formula.
+    #[test]
+    fn a_long_chain_of_operators_is_not_nesting() {
+        crate::tests::support::on_a_small_stack(|| {
+            for (text, expected) in [
+                (format!("=1{}", "+1".repeat(4_000)), 4_001.0),
+                (format!("=2{}", "-1*2/2".repeat(1_300)), -1_298.0),
+                (format!("=1{}", "%".repeat(8_000)), 0.0),
+                (
+                    format!("={}1{}", "ABS(1+2*".repeat(60), ")".repeat(60)),
+                    2.0_f64.powi(61),
+                ),
+            ] {
+                assert_eq!(value(&text, [0.0; 4]), Value::Number(expected));
+            }
+        });
     }
 }
