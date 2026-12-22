@@ -10,7 +10,12 @@ import {
   type ResizeCrossing,
   type ResizeOperation,
 } from "./axis-resize.js";
-import { type FormulaFollower, formulaFollower, withFollowedFormulas } from "./history-formulas.js";
+import {
+  type FormulaFollower,
+  formulaFollower,
+  renamedSheetFollower,
+  withFollowedFormulas,
+} from "./history-formulas.js";
 import { editedCells } from "./operation-facts.js";
 import { pivotAxisPlan, rebasePivot } from "./pivot.js";
 import { cellCount, piecesAfterResize, type RangePiece, wholeRange } from "./range-pieces.js";
@@ -298,6 +303,23 @@ export class UndoManager {
     for (const entry of this.undo_stack) this.undo_snapshot_bytes += entry_snapshot_bytes(entry);
   }
 
+  /** Writes the name a peer gave `sheet` into the saved formulas. */
+  renameSheet(sheet: SheetId, from: string, to: string): void {
+    const follow = renamedSheetFollower(from, to);
+
+    for (const entries of [this.undo_stack, this.redo_stack]) {
+      for (const entry of entries.toReversed()) {
+        const redo = { kind: "patches" as const, patches: entry.redo };
+        const parts = entries === this.undo_stack ? [...entry.undo, redo] : [redo, ...entry.undo];
+        const passed = follow_until_rename(parts, sheet, follow);
+        entry.redo = redo.patches;
+
+        // Before the user's own rename of the sheet, the steps use the name that one replaced.
+        if (!passed) break;
+      }
+    }
+  }
+
   private rebase_entries(
     entries: UndoEntry[],
     newest: CarriedEdits,
@@ -356,6 +378,12 @@ export class UndoManager {
         const resized = pass_resize(operation, change);
         moved.push(...resized.moved);
         change = resized.change;
+        continue;
+      }
+
+      if (operation.op === "renameSheet" && operation.sheet === change.edits[0]?.sheet) {
+        moved.push(operation);
+        change = { ...change, sheetName: operation.name };
         continue;
       }
 
@@ -503,6 +531,32 @@ function entry_size(entry: UndoEntry): number {
   }
   entry.redo.forEach(count);
   return size;
+}
+
+/** False when it met the user's own rename of `sheet`. */
+function follow_until_rename(
+  parts: readonly HistoryPart[],
+  sheet: SheetId,
+  follow: FormulaFollower,
+): boolean {
+  for (const part of parts) {
+    if (part.kind === "rangeSnapshot") {
+      part.followers = [...(part.followers ?? []), follow];
+      continue;
+    }
+
+    const own = part.patches.findIndex(
+      (patch) => patch.op === "renameSheet" && patch.sheet === sheet,
+    );
+    const passed = own < 0 ? part.patches.length : own;
+    part.patches = part.patches.map((patch, index) =>
+      index < passed ? withFollowedFormulas(patch, follow) : patch,
+    );
+
+    if (own >= 0) return false;
+  }
+
+  return true;
 }
 
 type RangeSnapshotPart = Extract<HistoryPart, { kind: "rangeSnapshot" }>;

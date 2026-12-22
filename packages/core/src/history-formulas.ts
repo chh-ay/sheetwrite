@@ -18,6 +18,12 @@ export function formulaFollower(edit: AxisResize, sheet_name: string): FormulaFo
     engine.formulaAfterEdit(source, sheet_name, sheet === edit.sheet, change);
 }
 
+export function renamedSheetFollower(from: string, to: string): FormulaFollower {
+  const engine = getEngine();
+
+  return (source) => engine.renameFormulaSheet(source, from, to);
+}
+
 export function withFollowedFormulas(operation: DocumentOp, follow: FormulaFollower): DocumentOp {
   switch (operation.op) {
     case "set": {

@@ -9,7 +9,10 @@ interface EditCase {
   name: string;
   /** What the document holds before the edit. */
   before: DocumentOp[];
-  edit: DocumentOp[];
+  /** The user's undo steps, in order. */
+  steps: DocumentOp[][];
+  /** Peers' edits that need something the steps removed. */
+  impossibleAfter?: string[];
 }
 
 // JSON widens each `op` to a string.
@@ -75,26 +78,27 @@ describe("undo and redo after a peer's edit", () => {
     await initSheetwrite();
   });
 
-  describe.each(Object.entries(peers))("that %s", (_peer, peer) => {
-    test.each(edits.map((edit): [string, EditCase] => [edit.name, edit]))(
+  describe.each(Object.entries(peers))("that %s", (peer_name, peer) => {
+    const possible = edits.filter((edit) => !edit.impossibleAfter?.includes(peer_name));
+
+    test.each(possible.map((edit): [string, EditCase] => [edit.name, edit]))(
       "%s",
-      (_name, { before, edit }) => {
+      (_name, { before, steps }) => {
         const without = open_document(before);
         without.peer_edits(peer);
         const undone = without.saved();
         without.close();
 
         const { controller, peer_edits, saved, close } = open_document(before);
-        expect(controller.commit(edit, "api").status).toBe("applied");
+        for (const step of steps) expect(controller.commit(step, "api").status).toBe("applied");
         peer_edits(peer);
         const redone = saved();
 
-        controller.undo();
-        expect(saved()).toEqual(undone);
-        controller.redo();
-        expect(saved()).toEqual(redone);
-        controller.undo();
-        expect(saved()).toEqual(undone);
+        const states = [undone, redone, undone];
+        for (const [turn, state] of states.entries()) {
+          for (const _ of steps) controller[turn === 1 ? "redo" : "undo"]();
+          expect(saved()).toEqual(state);
+        }
 
         close();
       },

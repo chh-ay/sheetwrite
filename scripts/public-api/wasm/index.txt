@@ -495,6 +495,8 @@ interface InitOutput
       number,
       number,
       number];
+    readonly formulaAfterEdit: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number,
+      number];
     readonly formulaTokens: (a: number, b: number) => [number,
       number];
     readonly formulasyntaxerror_from: (a: number) => number;
@@ -540,6 +542,8 @@ interface InitOutput
     readonly removeFormulaSheet: (a: number, b: number, c: number, d: number) => [number,
       number];
     readonly renameDaxReference: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number,
+      number];
+    readonly renameFormulaSheet: (a: number, b: number, c: number, d: number, e: number, f: number) => [number,
       number];
     readonly renameStructuredReference: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number,
       number];
@@ -678,6 +682,9 @@ variable families
     onResident(listener: (mask: number) => void): () => void;
   }
 
+function formulaAfterEdit
+  (source: string, edited_sheet: string, on_edited_sheet: boolean, edit: Uint32Array | number[]): string
+
 function formulaTokens
   (source: string): Uint32Array
 
@@ -725,6 +732,9 @@ function removeFormulaSheet
 function renameDaxReference
   (source: string, table: string, column: string, to: string): string
     | undefined
+
+function renameFormulaSheet
+  (source: string, from: string, to: string): string
 
 function renameStructuredReference
   (source: string, table: string, column: string, to: string): string

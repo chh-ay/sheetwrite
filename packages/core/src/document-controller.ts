@@ -7,7 +7,7 @@ import {
   markAtomicBatch,
   splitOversizedBlocks,
 } from "./atomic-batch.js";
-import { axisResize, type AxisResize, isResizeOperation } from "./axis-resize.js";
+import { axisResize, isResizeOperation } from "./axis-resize.js";
 import { readBlockArraysOnce } from "./block-ingress.js";
 import { chartTouchesSheet, cloneChartDefinition } from "./chart-definition.js";
 import { findDashboardItem } from "./dashboard.js";
@@ -163,6 +163,9 @@ export class DocumentController {
     if (atomic) markAtomicBatch(patches);
     const admitted = admitTransactionResources(patches, limits, resource_validation, owned);
 
+    const { sheets } = this.options.store.getWorkbook();
+    const names_before = new Map(sheets.map(({ id, name }) => [id, name]));
+
     const capture_replay = takeTransactionReplayRollbackRequest(operations);
     const inverses = capture_replay ? this.inverses("rollback") : undefined;
     let outcome: ApplyTransactionResult;
@@ -184,16 +187,13 @@ export class DocumentController {
 
     if (outcome.status === "applied" && inverses) {
       const inverse = inverses.take(outcome.transaction.patches);
-      const rebases: Array<{ edit: AxisResize; extent: number }> = [];
-      this.rebase_history_for(outcome.transaction.patches, (edit, extent) => {
-        rebases.push({ edit, extent });
-      });
+      const moves = this.history_moves(outcome.transaction.patches, names_before);
       const dispose = () => {
         for (const part of inverse.action) if (part.kind === "rangeSnapshot") part.dispose();
       };
       setTransactionReplayRollback(outcome.transaction, {
         commit: () => {
-          for (const { edit, extent } of rebases) this.rebase_axis(edit, extent);
+          for (const move of moves) move();
         },
         rollback: () => this.rollback_replay(inverse),
         dispose,
@@ -202,7 +202,9 @@ export class DocumentController {
       inverses?.dispose();
       // A replay rebases history in its `commit` callback, once every stored
       // record has applied. Any other applied transaction rebases it now.
-      if (outcome.status === "applied") this.rebase_history_for(outcome.transaction.patches);
+      if (outcome.status === "applied") {
+        for (const move of this.history_moves(outcome.transaction.patches, names_before)) move();
+      }
     }
 
     return outcome;
@@ -1351,11 +1353,11 @@ export class DocumentController {
       .sheets.flatMap(({ id }) => cells.cells(id, engine.sheetSpanFormulaCells(id)));
   }
 
-  /** Moves the steps past the row and column edits a peer made; a deleted anchor falls back inside the sheet as it stood after its own edit. */
-  private rebase_history_for(
+  /** What moves the steps past a peer's edits; a deleted anchor falls back inside the sheet as it stood after its own edit. */
+  private history_moves(
     patches: readonly DocumentOp[],
-    defer?: (edit: AxisResize, extent: number) => void,
-  ): void {
+    names_before: ReadonlyMap<SheetId, string>,
+  ): (() => void)[] {
     const extents = new Map<SheetId, { row: number; col: number }>();
     for (const patch of patches) {
       const edit = isResizeOperation(patch) ? axisResize(patch) : null;
@@ -1370,19 +1372,29 @@ export class DocumentController {
       extent[edit.axis] -= edit.delta;
     }
 
+    const names = new Map(names_before);
+    const moves: (() => void)[] = [];
+
     for (const patch of patches) {
+      if (patch.op === "renameSheet") {
+        const { sheet, name } = patch;
+        const before = names.get(sheet) ?? name;
+        names.set(sheet, name);
+        moves.push(() => this.history.renameSheet(sheet, before, name));
+        continue;
+      }
+
       const edit = isResizeOperation(patch) ? axisResize(patch) : null;
       const extent = edit && extents.get(edit.sheet);
       if (!edit || !extent) continue;
 
       extent[edit.axis] += edit.delta;
-      if (defer) defer(edit, extent[edit.axis]);
-      else this.rebase_axis(edit, extent[edit.axis]);
+      const lines = extent[edit.axis];
+      const name = names.get(edit.sheet) ?? "";
+      moves.push(() => this.history.rebaseAxis(edit, lines, name));
     }
-  }
 
-  private rebase_axis(edit: AxisResize, extent: number): void {
-    this.history.rebaseAxis(edit, extent, this.sheet_by_id(edit.sheet)?.name ?? "");
+    return moves;
   }
 
   private apply_history_patches(
