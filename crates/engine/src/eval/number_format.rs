@@ -922,9 +922,10 @@ fn render(
         integer = grouped(&integer);
     }
 
-    // Without places for digits, nothing shows that the number is zero.
-    let shows_digits = layout.integer_placeholders + layout.fraction_digits > 0;
-    if value < 0.0 && shows_digits && rounded.is_zero() {
+    // A section of text alone keeps the minus sign of a number that rounds to
+    // zero; a point is enough to lose it.
+    let shows_number = layout.has_point || layout.integer_placeholders + layout.fraction_digits > 0;
+    if value < 0.0 && shows_number && rounded.is_zero() {
         return Ok(None);
     }
 
@@ -962,6 +963,7 @@ struct Layout {
     /// Integer digits always written: the placeholders from the first `0`
     /// on, so `0#` writes `05` and `#0` writes `5`.
     integer_zeros: usize,
+    has_point: bool,
     fraction_digits: usize,
     exponent_digits: Option<usize>,
 }
@@ -971,17 +973,18 @@ impl Layout {
         let mut layout = Self {
             integer_placeholders: 0,
             integer_zeros: 0,
+            has_point: false,
             fraction_digits: 0,
             exponent_digits: None,
         };
-        let mut after_point = false;
+
         for token in tokens {
             match token {
-                Token::Point => after_point = true,
+                Token::Point => layout.has_point = true,
                 Token::Exponent { .. } => layout.exponent_digits = Some(0),
                 Token::Digit(placeholder) => match layout.exponent_digits.as_mut() {
                     Some(count) => *count += 1,
-                    None if after_point => layout.fraction_digits += 1,
+                    None if layout.has_point => layout.fraction_digits += 1,
                     None => {
                         layout.integer_placeholders += 1;
                         layout.integer_zeros +=
