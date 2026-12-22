@@ -364,6 +364,7 @@ dependencies = [
  "sheetwrite-base",
  "sheetwrite-delimited",
  "sheetwrite-document",
+ "sheetwrite-xlsx",
 ]
 
 [[package]]

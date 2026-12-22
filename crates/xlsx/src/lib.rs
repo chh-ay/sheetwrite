@@ -3,6 +3,7 @@
 //! [`WorkbookReader`] reads the sheets and their cells. Below it is the container: a ZIP archive of
 //! parts, the relationships between the parts, and the XML inside them.
 
+mod active_filter;
 mod address;
 mod convert;
 mod date_system;
@@ -32,6 +33,7 @@ mod tests;
 mod workbook;
 #[cfg(test)]
 mod workbook_tests;
+mod workbook_writer;
 mod xml;
 mod zip;
 
@@ -49,6 +51,7 @@ pub use error::ZipFault;
 pub use input::Input;
 pub use limits::Limits;
 pub use linked_workbooks::LinkedCell;
+pub use linked_workbooks::LinkedName;
 pub use linked_workbooks::LinkedSheet;
 pub use linked_workbooks::LinkedValue;
 pub use linked_workbooks::LinkedWorkbook;
@@ -64,6 +67,9 @@ pub use sheet::FormulaKind;
 pub use sheet::FormulaText;
 pub use sheet::PlacedBlock;
 pub use sheet::SheetReader;
+pub use sheet::WrittenCell;
+pub use sheet::WrittenFormula;
+pub use sheet::WrittenValue;
 pub use skipped::Skipped;
 pub use skipped::SkippedEffect;
 pub use tables::ColumnFormula;
@@ -75,6 +81,10 @@ pub use workbook::PartSheetReader;
 pub use workbook::Sheet;
 pub use workbook::Visibility;
 pub use workbook::WorkbookReader;
+pub use workbook_writer::NewSheet;
+pub use workbook_writer::NewWorkbook;
+pub use workbook_writer::SheetWriter;
+pub use workbook_writer::WorkbookWriter;
 pub use xml::reader::Token;
 pub use xml::reader::XmlReader;
 pub use xml::tag::Attribute;

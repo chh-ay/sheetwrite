@@ -11,6 +11,8 @@ pub struct Error(Box<Details>);
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Details {
     kind: ErrorKind,
+    /// What it is about, such as `the table Sales`.
+    subject: Option<String>,
     place: Option<Place>,
 }
 
@@ -69,10 +71,13 @@ pub enum PackageFault {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SheetFault {
     Listing,
+    SheetName,
+    NoVisibleSheet,
     Address,
     RowOrder,
     Value,
     SharedString,
+    LongText,
     Style,
     TooManyStyles,
     Formula,
@@ -117,6 +122,13 @@ impl Error {
     pub fn to_problem(&self) -> Problem {
         let (_, code) = self.0.kind.description();
         Problem::new(code, self.to_string())
+    }
+
+    #[cold]
+    #[must_use]
+    pub(crate) fn about(mut self, subject: String) -> Self {
+        self.0.subject.get_or_insert(subject);
+        self
     }
 
     #[cold]
@@ -232,10 +244,13 @@ impl SheetFault {
             Self::Listing => {
                 "A sheet in the list has no name, no part or the part of another sheet"
             }
+            Self::SheetName => "A sheet has a name that Excel refuses or that another sheet has",
+            Self::NoVisibleSheet => "A workbook needs a sheet that isn't hidden",
             Self::Address => "A row or cell has an impossible address",
             Self::RowOrder => "The rows are not in order",
             Self::Value => "A cell's number can't be read",
             Self::SharedString => "A cell refers to a text that doesn't exist",
+            Self::LongText => "A cell has a text of more than 32,767 characters, Excel's limit",
             Self::Style => "A cell has a format that doesn't exist or can't be read",
             Self::TooManyStyles => "The workbook has more formats than Excel allows",
             Self::Formula => "A formula is incomplete or fills an area that starts elsewhere",
@@ -260,6 +275,10 @@ impl fmt::Display for Error {
             }
         }
 
+        if let Some(subject) = &self.0.subject {
+            write!(formatter, " ({subject})")?;
+        }
+
         if let Some(place) = &self.0.place {
             write!(formatter, " in {}", place.part)?;
             if let Some(offset) = place.offset {
@@ -276,7 +295,11 @@ impl std::error::Error for Error {}
 impl From<ErrorKind> for Error {
     #[cold]
     fn from(kind: ErrorKind) -> Self {
-        Self(Box::new(Details { kind, place: None }))
+        Self(Box::new(Details {
+            kind,
+            subject: None,
+            place: None,
+        }))
     }
 }
 

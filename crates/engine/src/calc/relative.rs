@@ -111,6 +111,25 @@ fn add_children_reach(ast: &Ast, depth: usize, reach: &mut (u32, u32)) {
     });
 }
 
+/// Whether a move without a wrap brought one end of a range past the other, as
+/// `A1:A$4` five rows down. A parse puts such ends in order.
+pub(crate) fn has_crossed_range(ast: &Ast) -> bool {
+    let is_crossed = |start: (u32, u32), end: (u32, u32)| start.0 > end.0 || start.1 > end.1;
+    if let Ast::Range(r0, c0, r1, c1, _) | Ast::AbsRange(_, r0, c0, r1, c1, _) = ast {
+        return is_crossed((*r0, *c0), (*r1, *c1));
+    }
+    if let Ast::SheetRange(range) = ast {
+        let end = (range.row_end, range.col_end);
+        return is_crossed((range.row_start, range.col_start), end);
+    }
+    if let Ast::SheetSpan(span) = ast {
+        let end = (span.row_end, span.col_end);
+        return is_crossed((span.row_start, span.col_start), end);
+    }
+
+    ast.any_child(&mut has_crossed_range)
+}
+
 /// Move the relative references of a defined name's formula from cell A1,
 /// which they are written relative to, to the cell (`row`, `column`) whose
 /// formula uses the name. As in Excel, a reference that passes the last row

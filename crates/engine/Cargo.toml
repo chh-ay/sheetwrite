@@ -14,6 +14,10 @@ sheetwrite-base = { path = "../base" }
 sheetwrite-document = { path = "../document" }
 # Reads and writes the bytes of CSV and TSV files for `files/csv`.
 sheetwrite-delimited = { path = "../delimited" }
+# The cell blocks and formats that `sheetwrite-xlsx` reads.
+sheetwrite-document = { path = "../document" }
+# Reads Excel workbooks for `files/xlsx`.
+sheetwrite-xlsx = { path = "../xlsx" }
 # `FxHashMap` and `FxHashSet` wherever a hash map is justified.
 rustc-hash = "2"
 

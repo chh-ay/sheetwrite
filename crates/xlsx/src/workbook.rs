@@ -17,7 +17,7 @@ use crate::sheet::{Shared, SheetReader};
 use crate::skipped::{Skipped, SkippedList};
 use crate::spreadsheet::{check_root, relationship_id};
 use crate::styles::{Palette, Styles};
-use crate::tables::Table;
+use crate::tables::{Table, TakenNames};
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::StartTag;
 use crate::zip::reader::PartReader;
@@ -316,7 +316,7 @@ impl Sheet {
     }
 }
 
-/// Excel opens no workbook where a table has no name of its own. It also refuses tables that
+/// Excel also refuses tables that
 /// overlap and names it doesn't allow; whoever puts the tables into a document checks those.
 fn read_tables<F: Read + Seek>(
     package: &mut PackageReader<F>,
@@ -326,11 +326,7 @@ fn read_tables<F: Read + Seek>(
 ) -> Result<Vec<Table>> {
     let mut tables = Vec::new();
     let mut parts = FxHashSet::default();
-    let mut used_names: FxHashSet<String> = names
-        .iter()
-        .filter(|defined| defined.sheet.is_none())
-        .map(|defined| defined.name.to_lowercase())
-        .collect();
+    let mut taken_names = TakenNames::of(names);
     for (index, sheet) in sheets.iter().enumerate() {
         let Some(sheet_part) = &sheet.part else {
             continue;
@@ -346,7 +342,7 @@ fn read_tables<F: Read + Seek>(
             }
 
             let table = Table::read(package.xml(part)?, index, problems)?;
-            if table.name.is_empty() || !used_names.insert(table.name.to_lowercase()) {
+            if !taken_names.take(&table) {
                 return Err(Error::from(SheetFault::Table).at(part, None));
             }
 
