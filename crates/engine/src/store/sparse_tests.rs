@@ -20,7 +20,7 @@ fn doubling_sheet() -> (CellStore, u32) {
 fn a_remote_number_recalculates_only_its_reader() {
     let (mut store, sheet) = doubling_sheet();
     let runs = evaluations(|| {
-        store.begin_remote_load();
+        store.begin_peer_edit();
         let status = store.set_sparse_block(
             sheet,
             5,
@@ -47,7 +47,7 @@ fn a_remote_number_recalculates_only_its_reader() {
 fn a_remote_formula_recalculates_only_itself() {
     let (mut store, sheet) = doubling_sheet();
     let runs = evaluations(|| {
-        store.begin_remote_load();
+        store.begin_peer_edit();
         let status = store.set_sparse_block(
             sheet,
             7,
@@ -79,7 +79,7 @@ fn a_wide_remote_write_recalculates_each_formula_once() {
     store.commit_sources();
     let offsets: Vec<u32> = (0..100).map(|row| row * 2).collect();
     let runs = evaluations(|| {
-        store.begin_remote_load();
+        store.begin_peer_edit();
         let status = store.set_sparse_block(
             sheet,
             0,

@@ -753,7 +753,7 @@ impl SheetFormulas {
     /// Seeds a remote edit's cells while they are few. From one cell per
     /// `FORMULAS_PER_SEEDED_CELL` formulas of the sheet, recalculating every
     /// formula once costs less than finding the readers of each cell.
-    pub(crate) fn mark_remote_cells_dirty(&mut self, keys: impl IntoIterator<Item = CellKey>) {
+    pub(crate) fn mark_peer_cells_dirty(&mut self, keys: impl IntoIterator<Item = CellKey>) {
         self.mark_cells_dirty(keys);
         if let DirtyState::Cells(cells) = &self.dirty {
             if cells.cells.len().saturating_mul(FORMULAS_PER_SEEDED_CELL) >= self.count {

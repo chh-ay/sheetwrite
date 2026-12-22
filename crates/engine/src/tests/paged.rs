@@ -583,3 +583,40 @@ mod aggregate_storage_parity {
         assert_dense_matches_paged("=SEQUENCE(3)", [10.0, 2.5, 1.0, 4.0, 4.0]);
     }
 }
+
+fn unsaved_cells(store: &CellStore, sheet: u32) -> f64 {
+    store.paged_stats(sheet)[2]
+}
+
+#[test]
+fn an_edit_keeps_its_revision_after_a_load_inside_it() {
+    let mut store = CellStore::new();
+    let sheet = store.add_paged_sheet(1, 8, 4, 0, DEFAULT_MAX_PAGED_DIRTY_CELLS);
+
+    let revision = store.begin_mutation();
+    store.set_number(sheet, 0, 0, 1.0, 0);
+    store.begin_page_load();
+    store.set_number(sheet, 1, 0, 2.0, 0);
+    store.commit_sources();
+    store.set_number(sheet, 2, 0, 3.0, 0);
+    store.commit_sources();
+
+    assert_close(unsaved_cells(&store, sheet), 2.0);
+    store.acknowledge_revision(revision);
+    assert_close(unsaved_cells(&store, sheet), 0.0);
+}
+
+/// A page never replaces what the user changed, but the host may.
+#[test]
+fn a_number_set_while_a_page_loads_replaces_an_unsaved_one() {
+    let mut store = CellStore::new();
+    let sheet = store.add_paged_sheet(1, 8, 4, 0, DEFAULT_MAX_PAGED_DIRTY_CELLS);
+    store.set_number(sheet, 0, 0, 5.0, 0);
+
+    store.begin_page_load();
+    store.set_number(sheet, 0, 0, 7.0, 0);
+    store.commit_sources();
+
+    assert_close(number(&store, sheet, 0, 0), 7.0);
+    assert_close(unsaved_cells(&store, sheet), 1.0);
+}

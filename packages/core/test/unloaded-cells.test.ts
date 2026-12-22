@@ -11,6 +11,7 @@ import {
 } from "../src/index.js";
 import { encodeRowOrder, ROW_ORDER_ENCODING } from "../src/row-order.js";
 import { installCanvasTestStubs } from "../src/testing.js";
+import { transactionStorageRevision } from "../src/transaction-admission.js";
 import type { ChangeEvent, MutationIssue, Range, Workbook } from "../src/types.js";
 
 const ROWS = 32;
@@ -315,3 +316,27 @@ describe.each(["paged", "dense"] as const)(
     });
   },
 );
+
+it("counts the cells of a sort across inserted rows as saved once the server confirms it", () => {
+  const { grid, store } = partly_loaded_grid("paged");
+  let revision: bigint | undefined;
+  store.on("change", (event: ChangeEvent) => {
+    revision = transactionStorageRevision(event.transaction);
+  });
+  const sort: DocumentOp = {
+    op: "permuteRows",
+    range: range(0, 0, 5, 1),
+    encoding: ROW_ORDER_ENCODING,
+    order: encodeRowOrder(Uint32Array.of(5, 4, 3, 2, 1, 0)),
+  };
+
+  const inserted = grid.applyTransaction({
+    patches: [{ op: "addRows", sheet: "s", at: 2, count: 2 }],
+  });
+  expect(inserted.status).toBe("applied");
+  expect(grid.applyTransaction({ patches: [sort] }).status).toBe("applied");
+  expect(store.getPagedStats("s").dirtyCells).toBe(12);
+
+  store.acknowledgeOperations([sort], revision);
+  expect(store.getPagedStats("s").dirtyCells).toBe(0);
+});
