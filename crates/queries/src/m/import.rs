@@ -14,13 +14,13 @@ mod steps;
 mod tests;
 
 use std::cell::Cell;
-use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
 use super::expr::Kind;
 use super::parse::{parse_section, Member};
 use super::{dependency_order, Loss, MQuery, MSource};
 use crate::column::{Batch, Column};
+use crate::name_key::NameIndex;
 use crate::plan::{ColumnSpec, Limits};
 use forms::{column_pairs, identifier};
 use source::{typed_source, TypedSource};
@@ -72,11 +72,18 @@ struct Refusal {
 
 type Outcome<T> = Result<T, Refusal>;
 
-fn refuse<T>(reason: &'static str, detail: impl Into<String>) -> Outcome<T> {
-    Err(Refusal {
+fn refuse<T>(reason: &'static str, detail: &str) -> Outcome<T> {
+    Err(refusal(reason, detail))
+}
+
+/// Out of line: the importer refuses in about a hundred places.
+#[cold]
+#[inline(never)]
+fn refusal(reason: &'static str, detail: &str) -> Refusal {
+    Refusal {
         reason,
-        detail: detail.into(),
-    })
+        detail: detail.to_owned(),
+    }
 }
 
 /// Column visits left for the section.
@@ -85,8 +92,8 @@ struct ColumnBudget {
 }
 
 impl ColumnBudget {
-    fn spend(&self, columns: &[Column]) -> Outcome<()> {
-        match self.left.get().checked_sub(columns.len()) {
+    fn spend(&self, visits: usize) -> Outcome<()> {
+        match self.left.get().checked_sub(visits) {
             Some(left) => {
                 self.left.set(left);
                 Ok(())
@@ -100,20 +107,23 @@ impl ColumnBudget {
 /// so an id is taken once and never again, even after its column is gone. The ids of the
 /// queries this one joins are taken from the start, because a join brings those columns in.
 struct ColumnIds {
-    taken: BTreeSet<String>,
+    taken: Vec<String>,
 }
 
 impl ColumnIds {
     /// A new id that starts with `name`, to keep a plan readable.
-    fn fresh(&mut self, name: &str) -> String {
+    fn fresh(&mut self, name: &str, budget: &ColumnBudget) -> Outcome<String> {
         let mut id = name.to_owned();
         let mut suffix = 2;
-        while !self.taken.insert(id.clone()) {
+        budget.spend(self.taken.len())?;
+        while self.taken.contains(&id) {
+            budget.spend(self.taken.len())?;
             id = format!("{name} ({suffix})");
             suffix += 1;
         }
 
-        id
+        self.taken.push(id.clone());
+        Ok(id)
     }
 }
 
@@ -156,22 +166,23 @@ fn import_member(
         binding_count,
         loss,
     } = typed_source(bindings)?;
-    let mut ids = ColumnIds {
-        taken: inputs
-            .named
-            .iter()
-            .flat_map(|output| output.columns())
-            .map(|column| column.id().to_owned())
-            .collect(),
-    };
-    let columns: Vec<ColumnSpec> = declared
-        .into_iter()
-        .map(|(name, column_type)| ColumnSpec {
-            id: ids.fresh(&name),
+    if declared.len() > usize::from(COLUMN_COUNT_MAX) {
+        return refuse("limit", "");
+    }
+    let mut ids = ColumnIds { taken: Vec::new() };
+    for output in &inputs.named {
+        budget.spend(output.columns().len())?;
+        let output_ids = output.columns().iter().map(|column| column.id().to_owned());
+        ids.taken.extend(output_ids);
+    }
+    let mut columns = Vec::with_capacity(declared.len());
+    for (name, column_type) in declared {
+        columns.push(ColumnSpec {
+            id: ids.fresh(&name, budget)?,
             name,
             column_type,
-        })
-        .collect();
+        });
+    }
 
     let mut builder = Builder {
         locals: body.local_names().collect(),
@@ -230,9 +241,6 @@ fn source_table(columns: &[ColumnSpec]) -> Outcome<Batch> {
     if columns.is_empty() {
         return refuse("schema", FUNCTION);
     }
-    if columns.len() > usize::from(COLUMN_COUNT_MAX) {
-        return refuse("limit", FUNCTION);
-    }
 
     let empty = columns.iter().cloned().map(Column::new).collect();
     Batch::new(empty, 0, &Limits::default()).map_err(|issue| Refusal {
@@ -241,34 +249,32 @@ fn source_table(columns: &[ColumnSpec]) -> Outcome<Batch> {
     })
 }
 
-/// The positions of the other members that `member` names. It may join these, so they are
-/// imported first.
-fn named_members(member: &Member, position: usize, members: &BTreeMap<&str, usize>) -> Vec<usize> {
+/// The positions of the other members that `member` names, once per mention. It may join these,
+/// so they are imported first.
+fn named_members(member: &Member, position: usize, members: &NameIndex<'_>) -> Vec<usize> {
     let Ok(body) = &member.body else {
         return Vec::new();
     };
 
-    let locals: BTreeSet<&str> = body.local_names().collect();
-    let mut named = BTreeSet::new();
+    let locals: Vec<&str> = body.local_names().collect();
+    let local_index = NameIndex::new(&locals);
+    let mut named = Vec::new();
     body.for_each_name(&mut |name| {
-        if let Some(other) = members.get(name) {
-            if *other != position && !locals.contains(name) {
-                named.insert(*other);
+        if let Some(other) = members.position(name) {
+            if other != position && !local_index.contains(name) {
+                named.push(other);
             }
         }
     });
-    named.into_iter().collect()
+    named
 }
 
 /// Reads a section document; supported members become queries, the rest are
 /// reported with their text spans. A malformed section fails as a whole.
 pub fn import_section(text: &str) -> Result<SectionImport, &'static str> {
     let members = parse_section(text)?;
-    let positions: BTreeMap<&str, usize> = members
-        .iter()
-        .enumerate()
-        .map(|(position, member)| (member.name.as_str(), position))
-        .collect();
+    let names: Vec<&str> = members.iter().map(|member| member.name.as_str()).collect();
+    let positions = NameIndex::new(&names);
     let named: Vec<Vec<usize>> = members
         .iter()
         .enumerate()
@@ -280,44 +286,54 @@ pub fn import_section(text: &str) -> Result<SectionImport, &'static str> {
     };
     let mut section = SectionImport::default();
     let mut outputs: Vec<(String, Batch)> = Vec::new();
-    // Where the output of each imported member stands in `outputs`, by member position.
-    let mut output_positions: BTreeMap<usize, usize> = BTreeMap::new();
+    // By member position: where the output of an imported member stands in `outputs`, and why
+    // another stays as text.
+    let mut output_positions: Vec<Option<usize>> = vec![None; members.len()];
+    let mut refusals: Vec<Option<Refusal>> = members.iter().map(|_| None).collect();
 
     for position in dependency_order(&named) {
-        let (Some(member), Some(names)) = (members.get(position), named.get(position)) else {
+        let (Some(member), Some(mentions), Some(slot)) = (
+            members.get(position),
+            named.get(position),
+            refusals.get_mut(position),
+        ) else {
             continue;
         };
         let inputs = Inputs {
             outputs: &outputs,
-            named: names
+            named: mentions
                 .iter()
-                .filter_map(|other| outputs.get(*output_positions.get(other)?))
+                .filter_map(|other| outputs.get((*output_positions.get(*other)?)?))
                 .map(|entry| &entry.1)
                 .collect(),
         };
 
         match import_member(member, &inputs, &budget) {
             Ok(imported) => {
+                if let Some(output) = output_positions.get_mut(position) {
+                    *output = Some(outputs.len());
+                }
                 let query = section.queries.len();
                 let losses = imported.losses.into_iter();
                 section
                     .losses
                     .extend(losses.map(|(step, code)| Loss { query, step, code }));
-                output_positions.insert(position, outputs.len());
                 outputs.push((imported.query.id.clone(), imported.output));
                 section.queries.push(imported.query);
             }
-            Err(refusal) => section.unsupported.push(Unsupported {
-                member: member.name.clone(),
-                reason: refusal.reason,
-                detail: refusal.detail,
-                span: member.span.clone(),
-            }),
+            Err(refusal) => *slot = Some(refusal),
         }
     }
 
-    section
-        .unsupported
-        .sort_unstable_by_key(|entry| entry.span.start);
+    for (member, slot) in members.into_iter().zip(refusals) {
+        if let Some(refusal) = slot {
+            section.unsupported.push(Unsupported {
+                member: member.name,
+                reason: refusal.reason,
+                detail: refusal.detail,
+                span: member.span,
+            });
+        }
+    }
     Ok(section)
 }

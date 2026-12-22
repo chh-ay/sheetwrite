@@ -1,12 +1,11 @@
 //! Reads the first bindings of a query: where its rows come from, up to the binding that
 //! declares the column types.
 
-use std::collections::BTreeMap;
-
 use super::forms::{conversions, identifier, name_or_names, names, text, TypeMapping};
 use super::{column_pairs, refuse, Outcome, COLUMN_COUNT_MAX, NUMBER_TYPE_LOSS};
 use crate::m::expr::{Expr, Kind};
 use crate::m::{MSourceKind, HOST_SOURCE_MESSAGE, HOST_SOURCE_REASON, UTF8_CODE_PAGE};
+use crate::name_key::NameIndex;
 use crate::plan::ColumnType;
 
 const DEFAULT_DELIMITER: u8 = b',';
@@ -214,7 +213,7 @@ fn csv_document(arguments: &[Expr]) -> Outcome<CsvTable<'_>> {
     };
     for (name, value) in fields {
         if !table.set_option(name, value) {
-            return refuse("source", format!("Csv.Document {name}"));
+            return refuse("source", &format!("Csv.Document {name}"));
         }
     }
 
@@ -321,12 +320,8 @@ impl<'a> CsvTable<'a> {
             return Ok(false);
         };
 
-        let mut replaced = blanks.clone();
-        replaced.sort_unstable();
-        if columns
-            .iter()
-            .all(|column| replaced.binary_search(&column.as_str()).is_ok())
-        {
+        let replaced = NameIndex::new(blanks);
+        if columns.iter().all(|column| replaced.contains(column)) {
             Ok(true)
         } else {
             refuse("argument", "Table.ReplaceValue")
@@ -343,11 +338,10 @@ fn owned(names: &[&str]) -> Vec<String> {
 }
 
 fn check_known(used: &[&str], known: &[&str]) -> Outcome<()> {
-    let mut sorted = known.to_vec();
-    sorted.sort_unstable();
+    let index = NameIndex::new(known);
     used.iter()
-        .find(|name| sorted.binary_search(name).is_err())
-        .map_or(Ok(()), |name| refuse("column", *name))
+        .find(|name| !index.contains(name))
+        .map_or(Ok(()), |name| refuse("column", name))
 }
 
 /// Every field of a CSV document is text, which `PromoteAllScalars` promotes either way.
@@ -503,23 +497,18 @@ fn typed_columns(
     names: Vec<String>,
     conversions: Vec<(&str, TypeMapping)>,
 ) -> Outcome<Vec<(String, ColumnType)>> {
-    let mut types: BTreeMap<&str, ColumnType> = BTreeMap::new();
+    let mut types = vec![ColumnType::Mixed; names.len()];
+    let known: Vec<&str> = names.iter().map(String::as_str).collect();
+    let index = NameIndex::new(&known);
     for (name, mapping) in conversions {
-        if types.insert(name, mapping.column_type).is_some() {
-            return refuse("argument", "Table.TransformColumnTypes");
-        }
+        let Some(slot) = index
+            .position(name)
+            .and_then(|column| types.get_mut(column))
+        else {
+            return refuse("column", name);
+        };
+        *slot = mapping.column_type;
     }
 
-    let columns = names
-        .into_iter()
-        .map(|name| {
-            let column_type = types.remove(name.as_str()).unwrap_or(ColumnType::Mixed);
-            (name, column_type)
-        })
-        .collect();
-    // A type that is left names a column the table does not have.
-    types
-        .into_keys()
-        .next()
-        .map_or(Ok(columns), |name| refuse("column", name))
+    Ok(names.into_iter().zip(types).collect())
 }

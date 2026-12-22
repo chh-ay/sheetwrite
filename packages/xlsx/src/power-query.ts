@@ -278,6 +278,14 @@ export async function readPowerQuery(
   } else if (context.options?.powerQuery) {
     try {
       const imported = context.options.powerQuery.decode(mashup.section);
+      for (const loss of imported.losses) {
+        const place = loss.step === null ? "" : ` step ${loss.step + 1}`;
+        queryWarning(
+          context,
+          `Query ${loss.query}${place} refreshes differently in Sheetwrite than in Excel (${loss.code})`,
+          mashup_part,
+        );
+      }
       const tables = workbook_tables(snapshot);
       queries = imported.queries.map((query) => {
         const metadata = mashup.members.get(query.name);
@@ -345,10 +353,10 @@ export async function readPowerQuery(
     graphs: source.graphs.map((graph) =>
       graph.target === mashup_part
         ? {
-            ...graph,
-            queries: digest,
-            ...(unsupported.length > 0 ? { unsupportedQueries: unsupported } : {}),
-          }
+          ...graph,
+          queries: digest,
+          ...(unsupported.length > 0 ? { unsupportedQueries: unsupported } : {}),
+        }
         : relationshipTypeMatches(graph.type, "connections")
           ? { ...graph, queries: digest }
           : graph,
@@ -460,15 +468,15 @@ function metadata_xml(members: readonly MemberEntry[], digest: string): string {
   const items = members.map(({ member, fill, inModel: in_model }) => {
     const fill_entries = fill
       ? table_fill_values(member, fill, in_model).map(([type, value]) =>
-          metadata_entry(type, value),
-        )
+        metadata_entry(type, value),
+      )
       : [
-          metadata_entry("FillEnabled", "l0"),
-          metadata_entry("FillObjectType", "sConnectionOnly"),
-          metadata_entry("FillToDataModelEnabled", "l0"),
-          metadata_entry("QueryID", `s${stable_guid(member)}`),
-          metadata_entry("ResultType", "sTable"),
-        ];
+        metadata_entry("FillEnabled", "l0"),
+        metadata_entry("FillObjectType", "sConnectionOnly"),
+        metadata_entry("FillToDataModelEnabled", "l0"),
+        metadata_entry("QueryID", `s${stable_guid(member)}`),
+        metadata_entry("ResultType", "sTable"),
+      ];
     const entries = [
       metadata_entry("IsPrivate", "l0"),
       metadata_entry("LoadToReportDisabled", "l0"),

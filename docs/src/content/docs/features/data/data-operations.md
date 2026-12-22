@@ -336,7 +336,7 @@ that names columns as they are before the step:
 
 | Step | Line |
 | --- | --- |
-| Filter rows | `Total >= 100`, `Region is null`, `Region contains "North"`, `not …` |
+| Filter rows | `Total >= 100`, `Region is null`, `Paid is true`, `Region contains "North"`, `not …` |
 | Choose columns | `Region, Total` |
 | Rename columns | `Total -> Amount` |
 | Change type | `Total: number`, or `Total: number or null` to make failed conversions null |
@@ -395,8 +395,14 @@ async function saveWithQueries(grid: Grid) {
   difference is a `query-loss` warning.
 - Import reads M as text with a bounded parser. It never evaluates M and
   never fetches a source. Supported members become saved queries, bound to
-  their output tables by name. Other members stay in the kept DataMashup part
-  and are reported with a `query-loss` warning.
+  their output tables by name. A member with any function, argument or option
+  that a saved query cannot hold stays in the kept DataMashup part and is
+  reported with a `query-loss` warning, which names the function.
+- A `query-loss` warning also names an imported query that refreshes differently
+  from Excel. With `number-type`, a column has a whole-number, currency or
+  percentage type in M: Excel rounds its values or reads `50%` as 0.5, and
+  Sheetwrite reads them as plain numbers. With `attributes`, the query has a
+  description, which a saved query does not keep.
 - Files that Sheetwrite wrote also keep the exact definitions in the hidden
   workbook metadata, so identities and host sources come back unchanged.
 - Without a codec, export writes output tables as values. A DataMashup kept

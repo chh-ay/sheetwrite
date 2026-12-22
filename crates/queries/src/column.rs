@@ -3,7 +3,7 @@
 use crate::budget::OutputBudget;
 use crate::buffers::{at, flat_index, row_index, Bits, Texts};
 use crate::mixed::Mixed;
-use crate::name_key::{compare_upper, nfc};
+use crate::name_key::{compare_upper, nfc, sorted_positions, NameIndex};
 use crate::plan::{ColumnSpec, ColumnType, Diagnostic, Limits};
 use std::borrow::Cow;
 use std::cmp::Ordering;
@@ -316,18 +316,19 @@ impl Batch {
 /// Sorting brings equal ones together, so a table of 16,384 columns takes thousands of
 /// comparisons per column fewer than comparing every pair.
 pub(crate) fn validate_names(columns: &[Column]) -> Result<(), Diagnostic> {
-    let mut ids: Vec<&str> = columns.iter().map(Column::id).collect();
-    ids.sort_unstable();
-    let mut names: Vec<Cow<'_, str>> = columns.iter().map(|column| nfc(column.name())).collect();
-    names.sort_unstable_by(|left, right| compare_upper(left, right));
+    let ids: Vec<&str> = columns.iter().map(Column::id).collect();
+    let names: Vec<Cow<'_, str>> = columns.iter().map(|column| nfc(column.name())).collect();
+    let compare = |left: usize, right: usize| match (names.get(left), names.get(right)) {
+        (Some(left_name), Some(right_name)) => compare_upper(left_name, right_name),
+        (left_name, right_name) => left_name.is_some().cmp(&right_name.is_some()),
+    };
 
-    let has_blank = ids.first().is_some_and(|id| id.is_empty())
-        || names.iter().any(|name| name.trim().is_empty());
-    let has_repeated = ids.windows(2).any(|pair| pair.first() == pair.last())
-        || names
-            .windows(2)
-            .any(|pair| matches!(pair, [left, right] if compare_upper(left, right).is_eq()));
-    if has_blank || has_repeated {
+    let has_blank =
+        ids.iter().any(|id| id.is_empty()) || names.iter().any(|name| name.trim().is_empty());
+    let has_repeated_name = sorted_positions(names.len(), &compare)
+        .windows(2)
+        .any(|pair| matches!(pair, [left, right] if compare(*left, *right).is_eq()));
+    if has_blank || has_repeated_name || NameIndex::new(&ids).has_repeated() {
         return Err(Diagnostic::new("duplicate-column"));
     }
 

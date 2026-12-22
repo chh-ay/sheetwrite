@@ -103,7 +103,7 @@ function tokens(text: string): Parsed<Token[]> {
     if (character === '"') {
       let value = "";
       index += 1;
-      for (;;) {
+      for (; ;) {
         if (index >= text.length) return { error: "A quoted name has no closing quote." };
         const next = text.charAt(index);
         if (next === '"' && text.charAt(index + 1) === '"') {
@@ -136,7 +136,7 @@ function tokens(text: string): Parsed<Token[]> {
 class Reader {
   private position = 0;
 
-  constructor(private readonly list: readonly Token[]) {}
+  constructor(private readonly list: readonly Token[]) { }
 
   done(): boolean {
     return this.position >= this.list.length;
@@ -175,7 +175,7 @@ class Reader {
   names(stop?: string): string[] | undefined {
     const output: string[] = [];
     if (this.done() || (stop !== undefined && this.peekSymbol(stop))) return output;
-    for (;;) {
+    for (; ;) {
       const token = this.name();
       if (token === undefined) return undefined;
       output.push(token.text);
@@ -334,6 +334,8 @@ function predicate_text(columns: readonly ModelColumn[], predicate: QueryPredica
     }
     case "isNull":
       return `${name_of(columns, predicate.column)} is null`;
+    case "isTrue":
+      return `${name_of(columns, predicate.column)} is true`;
     case "contains":
       return `${name_of(columns, predicate.column)} contains ${literal_text(predicate.text)}`;
     case "not":
@@ -405,8 +407,9 @@ function filter_step(reader: Reader, columns: readonly ModelColumn[]): Parsed<Qu
 
   let predicate: QueryPredicate;
   if (reader.takeWord("is")) {
-    if (!reader.takeWord("null")) return { error: "Use is null." };
-    predicate = { kind: "isNull", column: column.value };
+    if (reader.takeWord("null")) predicate = { kind: "isNull", column: column.value };
+    else if (reader.takeWord("true")) predicate = { kind: "isTrue", column: column.value };
+    else return { error: "Use is null or is true." };
   } else if (reader.takeWord("contains")) {
     const text = reader.name();
     if (text === undefined) return { error: "Give the text to look for." };

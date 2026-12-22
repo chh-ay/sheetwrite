@@ -2,6 +2,7 @@ import type {
   PowerQueryCodec,
   PowerQueryExport,
   PowerQueryImport,
+  PowerQueryLoss,
   PowerQueryUnsupported,
   SavedQuery,
 } from "@sheetwrite/core";
@@ -36,6 +37,30 @@ function failure<T>(wasm: WasmModule, operation: () => T): T {
   }
 }
 
+/** The loss lanes that both the section and the import hand over. */
+interface LossLanes {
+  takeLosses(): Uint32Array;
+  takeLossText(): Uint8Array;
+  takeLossOffsets(): Uint32Array;
+}
+
+function take_losses(lanes: LossLanes, queries: readonly SavedQuery[]): PowerQueryLoss[] {
+  const triples = lanes.takeLosses();
+  const codes = unpackStrings(lanes.takeLossText(), lanes.takeLossOffsets());
+  const losses: PowerQueryLoss[] = [];
+
+  for (let offset = 0; offset + LOSS_WIDTH <= triples.length; offset += LOSS_WIDTH) {
+    const query = queries[triples[offset] ?? 0];
+    const step = triples[offset + 1] ?? NO_COLUMN;
+    const code = codes[triples[offset + 2] ?? 0];
+    if (query === undefined || code === undefined) continue;
+
+    losses.push({ query: query.id, step: step === NO_COLUMN ? null : step, code });
+  }
+
+  return losses;
+}
+
 function encode(wasm: WasmModule, queries: readonly SavedQuery[]): PowerQueryExport {
   const lanes = encodeQueries(queries);
   const section = failure(wasm, () =>
@@ -45,20 +70,8 @@ function encode(wasm: WasmModule, queries: readonly SavedQuery[]): PowerQueryExp
   try {
     const text = section.takeText();
     const members = unpackStrings(section.takeMemberText(), section.takeMemberOffsets());
-    const triples = section.takeLosses();
-    const codes = unpackStrings(section.takeLossText(), section.takeLossOffsets());
-    const losses = [];
 
-    for (let offset = 0; offset + LOSS_WIDTH <= triples.length; offset += LOSS_WIDTH) {
-      const query = queries[triples[offset] ?? 0];
-      const step = triples[offset + 1] ?? NO_COLUMN;
-      const code = codes[triples[offset + 2] ?? 0];
-      if (query === undefined || code === undefined) continue;
-
-      losses.push({ query: query.id, step: step === NO_COLUMN ? null : step, code });
-    }
-
-    return { section: text, members, losses };
+    return { section: text, members, losses: take_losses(section, queries) };
   } finally {
     section.free();
   }
@@ -74,6 +87,7 @@ function decode(wasm: WasmModule, section: string): PowerQueryImport {
       text: imported.takeText(),
       offsets: imported.takeOffsets(),
     });
+    const losses = take_losses(imported, queries);
     const spans = imported.takeSpans();
     const strings = unpackStrings(
       imported.takeUnsupportedText(),
@@ -94,7 +108,7 @@ function decode(wasm: WasmModule, section: string): PowerQueryImport {
       });
     }
 
-    return { queries, unsupported };
+    return { queries, losses, unsupported };
   } finally {
     imported.free();
   }

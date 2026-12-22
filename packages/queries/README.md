@@ -131,9 +131,11 @@ IDs must be unique; names must not collide when letter case is ignored in any
 alphabet and Unicode form is ignored ("Ä" as one character or as "A" with a
 combining diaeresis), as Excel table headers must not.
 
-- **Filter:** `compare`, `isNull`, `contains`, `and`, `or`, and `not`. Text matching
+- **Filter:** `compare`, `isNull`, `isTrue`, `contains`, `and`, `or`, and `not`. Text matching
   is ordinal and case-sensitive. Null follows M logical rules; only true selects
-  a row. A predicate error stops execution.
+  a row. `isTrue` is the value of a logical column itself, so null stays null under
+  `not`, while `compare` with `eq` and `true` gives false for null. A predicate error
+  stops execution.
 - **Select:** project and reorder columns without changing their IDs.
 - **Rename:** update display names without copying payloads.
 - **Change type:** preserve matching values, null, and existing errors. Convert

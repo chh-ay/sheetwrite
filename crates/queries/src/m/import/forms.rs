@@ -3,6 +3,7 @@
 use super::{refuse, Outcome};
 use crate::m::expr::{Expr, Kind};
 use crate::m::CULTURE;
+use crate::name_key::NameIndex;
 use crate::plan::ColumnType;
 
 pub(super) fn text(expression: &Expr) -> Option<&str> {
@@ -131,7 +132,7 @@ pub(super) fn type_mapping(expression: &Expr) -> Outcome<TypeMapping> {
 }
 
 /// The type changes of `Table.TransformColumnTypes`, from its arguments after the table: the
-/// `{column name, type}` list, then maybe the culture.
+/// `{column name, type}` list, then maybe the culture. M allows one type for a column.
 pub(super) fn conversions(arguments: &[Expr]) -> Outcome<Vec<(&str, TypeMapping)>> {
     const FUNCTION: &str = "Table.TransformColumnTypes";
 
@@ -145,6 +146,11 @@ pub(super) fn conversions(arguments: &[Expr]) -> Outcome<Vec<(&str, TypeMapping)
     let Some(items) = column_pairs(list) else {
         return refuse("step", FUNCTION);
     };
+    let converted: Vec<&str> = items.iter().map(|item| item.0).collect();
+    if NameIndex::new(&converted).has_repeated() {
+        return refuse("argument", FUNCTION);
+    }
+
     items
         .into_iter()
         .map(|(name, column_type)| Ok((name, type_mapping(column_type)?)))

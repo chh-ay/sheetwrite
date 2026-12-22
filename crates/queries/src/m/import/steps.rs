@@ -7,8 +7,6 @@
 //! `Table.Pivot`, have no plan step and are refused; before the source declares its types, the
 //! columns may be unknown, which `Header::Promoted` in `source.rs` says.
 
-use std::collections::BTreeSet;
-
 use super::forms::{
     column_pairs, conversions, identifier, is_number, name_or_names, names, pairs, text,
     type_mapping, TypeMapping,
@@ -20,6 +18,7 @@ use crate::column::{Batch, Column};
 use crate::execute::apply_step;
 use crate::m::expr::{Expr, Junction, Kind};
 use crate::m::{join_form, JoinForm, LEFT_ROW, MATCHES, RIGHT_ROW};
+use crate::name_key::NameIndex;
 use crate::plan::{
     Aggregate, AggregateOp, ColumnType, CompareOp, ErrorPolicy, JoinKind, Limits, Literal,
     OutputColumn, Plan, Predicate, Step,
@@ -177,7 +176,7 @@ impl Builder<'_> {
             }
             ("Table.RenameColumns", [renames, ..]) => self.rename(renames, function),
             ("Table.TransformColumnTypes", arguments) => {
-                self.change_types(conversions(arguments)?, &BTreeSet::new())
+                self.change_types(conversions(arguments)?, &[])
             }
             ("Table.Join", [left_keys, right, right_keys, kind, ..]) => {
                 self.join(&Joined::both(left_keys, right, right_keys, kind)?, function)
@@ -207,7 +206,7 @@ impl Builder<'_> {
                 reason: "plan",
                 detail: format!("{function}: {}", issue.code),
             })?;
-        self.budget.spend(self.table.columns())?;
+        self.budget.spend(self.table.columns().len())?;
         if self.table.columns().len() > usize::from(COLUMN_COUNT_MAX) {
             return refuse("limit", function);
         }
@@ -217,7 +216,7 @@ impl Builder<'_> {
     }
 
     fn column(&self, name: &str) -> Outcome<&Column> {
-        self.budget.spend(self.table.columns())?;
+        self.budget.spend(self.table.columns().len())?;
         find_column(&self.table, name)
     }
 
@@ -236,15 +235,17 @@ impl Builder<'_> {
 
     /// The ids of the columns that are not listed, in table order.
     fn other_columns(&self, listed: Option<Vec<&str>>, function: &str) -> Outcome<Vec<String>> {
-        let mut excluded = self.columns(listed, function)?;
-        excluded.sort_unstable();
+        let excluded = self.columns(listed, function)?;
+        let excluded_ids: Vec<&str> = excluded.iter().map(String::as_str).collect();
+        let index = NameIndex::new(&excluded_ids);
 
         Ok(self
             .table
             .columns()
             .iter()
-            .map(|column| column.id().to_owned())
-            .filter(|id| excluded.binary_search(id).is_err())
+            .map(Column::id)
+            .filter(|id| !index.contains(id))
+            .map(str::to_owned)
             .collect())
     }
 
@@ -269,13 +270,14 @@ impl Builder<'_> {
     fn change_types(
         &mut self,
         conversions: Vec<(&str, TypeMapping)>,
-        null_on_error: &BTreeSet<&str>,
+        null_on_error: &[&str],
     ) -> Outcome<()> {
+        let null_columns = NameIndex::new(null_on_error);
         for (name, mapping) in conversions {
             let step = Step::ChangeType {
                 column: self.column_id(name)?,
                 column_type: mapping.column_type,
-                on_error: if null_on_error.contains(name) {
+                on_error: if null_columns.contains(name) {
                     ErrorPolicy::Null
                 } else {
                     ErrorPolicy::Error
@@ -307,13 +309,14 @@ impl Builder<'_> {
         }
 
         let converted = conversions(conversion)?;
-        let converted_names: BTreeSet<&str> = converted.iter().map(|entry| entry.0).collect();
-        let mut null_columns = BTreeSet::new();
+        let converted_names: Vec<&str> = converted.iter().map(|entry| entry.0).collect();
+        let index = NameIndex::new(&converted_names);
+        let mut null_columns = Vec::with_capacity(replaced.len());
         for (name, value) in replaced {
-            if !matches!(value.read(), Kind::Null) || !converted_names.contains(name) {
+            if !matches!(value.read(), Kind::Null) || !index.contains(name) {
                 return refuse("argument", FUNCTION);
             }
-            null_columns.insert(name);
+            null_columns.push(name);
         }
 
         self.change_types(converted, &null_columns)
@@ -330,12 +333,12 @@ impl Builder<'_> {
             return refuse("step", function);
         }
         let Some((_, right)) = self.inputs.iter().find(|entry| entry.0 == *input) else {
-            return refuse("dependency", *input);
+            return refuse("dependency", input);
         };
 
         let mut keys = Vec::with_capacity(left_names.len());
         for (left_name, right_name) in left_names.iter().zip(right_names) {
-            self.budget.spend(right.columns())?;
+            self.budget.spend(right.columns().len())?;
             keys.push((
                 self.column_id(left_name)?,
                 find_column(right, right_name)?.id().to_owned(),
@@ -497,7 +500,7 @@ impl Builder<'_> {
 
         Ok((
             Aggregate {
-                id: self.ids.fresh(name),
+                id: self.ids.fresh(name, self.budget)?,
                 name: name.to_owned(),
                 op,
                 column,
@@ -513,17 +516,17 @@ impl Builder<'_> {
         };
         let step = Step::Unpivot {
             columns,
-            attribute: self.output(attribute),
-            value: self.output(value),
+            attribute: self.output(attribute)?,
+            value: self.output(value)?,
         };
         self.push(step, function)
     }
 
-    fn output(&mut self, name: &str) -> OutputColumn {
-        OutputColumn {
-            id: self.ids.fresh(name),
+    fn output(&mut self, name: &str) -> Outcome<OutputColumn> {
+        Ok(OutputColumn {
+            id: self.ids.fresh(name, self.budget)?,
             name: name.to_owned(),
-        }
+        })
     }
 
     /// The condition of `Table.SelectRows`: `each condition`, or `each (condition) = true` as
