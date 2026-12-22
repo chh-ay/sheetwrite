@@ -130,7 +130,7 @@ impl<'a, I: Input> SheetReader<'a, I> {
     }
 
     /// The next cells of the sheet, or `None` once the whole part was read. No two blocks overlap.
-    /// They come from left to right, one band of rows after another.
+    /// Of two in the same columns, the upper one comes first.
     pub fn next_block(&mut self, formulas: &mut impl FormulaText) -> Result<Option<PlacedBlock>> {
         loop {
             if let Some(block) = self.tiles.take_finished() {
@@ -205,14 +205,13 @@ impl<'a, I: Input> SheetReader<'a, I> {
             }
         }
 
-        self.tiles.finish_band();
+        self.tiles.finish();
         self.phase = Phase::Finished;
         Ok(())
     }
 
     fn read_row(&mut self, row: Row, formulas: &mut impl FormulaText) -> Result<()> {
         self.next_row = row.index() + 1;
-        self.tiles.start_row(row);
 
         let mut next_column = 0;
         loop {
