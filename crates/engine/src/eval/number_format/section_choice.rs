@@ -77,14 +77,16 @@ fn conditional_section<'a>(parts: &[&'a str], number: f64) -> Option<Choice<'a>>
         return Some(third_part.map_or(Choice::Nothing, |part| Choice::Section(part, number)));
     }
 
-    Some(match (second_part, third_part) {
-        (Some(part), Some(_)) if number < 0.0 => Choice::Section(part, -number),
-        (Some(_), Some(part)) => Choice::Section(part, number),
-        (Some(part), None) if first.is_some_and(Condition::parts_at_zero_or_below) => {
-            Choice::Section(part, number.abs())
-        }
-        (Some(part), None) => Choice::Section(part, number),
-        (None, _) => Choice::General,
+    let Some(part) = second_part else {
+        return Some(Choice::General);
+    };
+    let shows_magnitude =
+        third_part.is_some() || first.is_some_and(Condition::parts_at_zero_or_below);
+
+    Some(match third_part {
+        Some(rest) if number >= 0.0 => Choice::Section(rest, number),
+        _ if shows_magnitude => Choice::Section(part, number.abs()),
+        _ => Choice::Section(part, number),
     })
 }
 

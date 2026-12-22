@@ -81,7 +81,8 @@ impl Fraction {
 
             (Self::Start | Self::Numerator | Self::AfterNumerator, Mark::Digit) => Self::Numerator,
             (Self::Numerator | Self::AfterNumerator, Mark::Literal) => Self::AfterNumerator,
-            (Self::Numerator | Self::AfterNumerator, Mark::Slash) => Self::Slash,
+            (Self::Numerator | Self::AfterNumerator, Mark::Slash)
+            | (Self::Slash, Mark::Literal) => Self::Slash,
             (Self::Start | Self::Numerator | Self::AfterNumerator, Mark::Comma)
             | (Self::Grouped, Mark::Digit | Mark::Comma) => Self::Grouped,
             (Self::Start | Self::Grouped, Mark::Literal) => Self::Start,
@@ -91,7 +92,6 @@ impl Fraction {
             )
             | (Self::Decimal, _) => Self::Decimal,
 
-            (Self::Slash, Mark::Literal) => Self::Slash,
             (Self::Slash | Self::Denominator, Mark::Digit) => Self::Denominator,
             (Self::Denominator | Self::DenominatorComma, Mark::Comma) => Self::DenominatorComma,
             (Self::Denominator | Self::DenominatorComma, Mark::Literal) | (Self::Complete, _) => {
