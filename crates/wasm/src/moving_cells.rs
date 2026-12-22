@@ -27,9 +27,10 @@ impl CellStore {
     /// along one axis of one sheet: references follow that rule instead, and
     /// a deletion also empties the cells between where the block lands and
     /// where it starts.
+    /// Spilled values belong to their formula: only its cell takes them along,
+    /// and every other cell of the spill moves as an empty one.
     /// Status: `0` success, `1` invalid block, `3` resource limit (dirty
-    /// capacity, or a cell write that failed), `4` a block that holds cells
-    /// of a spill range without its formula.
+    /// capacity, or a cell write that failed).
     #[wasm_bindgen(js_name = moveCells)]
     #[expect(
         clippy::too_many_arguments,

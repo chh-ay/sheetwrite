@@ -471,4 +471,4 @@ fn removes(changes: &[TabChange], sheet_id: &SheetId) -> bool {
 #[cfg(test)]
 mod settings_tests;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

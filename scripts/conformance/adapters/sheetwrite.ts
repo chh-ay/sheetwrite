@@ -192,9 +192,9 @@ const FEATURE_CHECKS: Readonly<Record<string, (context: FeatureContext) => boole
   },
   recalculate: ({ apply, formula, store }) => {
     apply([formula("A110", "=TODAY()")]);
-    store.recalculateVolatile(new Date("2020-01-01T00:00:00.000Z"));
+    store.recalculateVolatile(new Date(2020, 0, 1));
     const first = store.getCell({ sheet: "oracle", ...a1("A110") }).resolved;
-    store.recalculateVolatile(new Date("2020-01-02T00:00:00.000Z"));
+    store.recalculateVolatile(new Date(2020, 0, 2));
     const second = store.getCell({ sheet: "oracle", ...a1("A110") }).resolved;
     return typeof first === "number" && typeof second === "number" && second - first === 1;
   },

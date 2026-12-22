@@ -980,9 +980,11 @@
   }
 }
 
+/* A finger grabs twice the bar's width and no more, so a tap on the row
+   numbers and column letters beside it selects them (TOUCH_REACH). */
 @media (pointer: coarse) {
   .sheetwrite-freeze-grip {
-    --sheetwrite-freeze-reach: var(--sheetwrite-size-touch);
+    --sheetwrite-freeze-reach: calc(2 * var(--sheetwrite-grip-width));
   }
 }
 

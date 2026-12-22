@@ -260,7 +260,7 @@ impl DirtyWalk<'_> {
 
 /// Formulas that read any of `cells` directly, by cell or by range. Unlike
 /// [`collect_affected_formulas`], this does not follow dependents further.
-pub(in crate::eval) fn direct_readers(
+pub(crate) fn direct_readers(
     index: &DepIndex,
     slots: &FormulaStore,
     sheet: SheetHandle,

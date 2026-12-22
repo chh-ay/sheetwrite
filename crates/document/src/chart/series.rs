@@ -4,8 +4,10 @@ use super::Grouping;
 use crate::cell_reference::CellReference;
 use crate::finite_number::FiniteNumber;
 use crate::ids::ObjectId;
-use crate::pivot::PivotItems;
+use crate::pivot::AXIS_FIELD_COUNT_MAX;
 use crate::record::{checked_list, choice, one_of, record, whole_number};
+use crate::repeats::first_repeat;
+use crate::scalar_value::ScalarValue;
 use crate::short_text::ShortText;
 
 one_of! {
@@ -86,6 +88,7 @@ checked_list! {
 
 whole_number! {
     /// The place of a value field among those of its pivot.
+    #[derive(PartialOrd, Ord)]
     ValueFieldPosition(u8), 0..=254
 }
 
@@ -98,25 +101,26 @@ checked_list! {
     }
 }
 
+checked_list! {
+    /// One of each of the pivot's column fields, from the outside in.
+    PivotSeriesItems of ScalarValue, up to AXIS_FIELD_COUNT_MAX
+}
+
 record! {
     /// The format of the series that a pivot gives for these items.
     PivotSeries {
-        /// Of the pivot's column fields, from the outside in. A pivot without
-        /// column fields has none.
-        items: Option<PivotItems> = "items",
+        /// A pivot without column fields has none.
+        items: Option<PivotSeriesItems> = "items",
         value_field: ValueFieldPosition = "valueField",
         format: SeriesFormat = "format",
     }
 }
 
 impl PivotSeries {
-    fn is_for_the_same_as(&self, other: &Self) -> bool {
-        let [own_items, other_items] = [self, other].map(|series| {
-            let items = series.items.as_ref();
-            items.map(PivotItems::as_slice).unwrap_or_default()
-        });
-
-        self.value_field == other.value_field && own_items == other_items
+    /// What it is the format of.
+    fn target(&self) -> (ValueFieldPosition, &[ScalarValue]) {
+        let items = self.items.as_ref().map(PivotSeriesItems::as_slice);
+        (self.value_field, items.unwrap_or_default())
     }
 }
 
@@ -128,9 +132,10 @@ checked_list! {
     PivotSeriesList of PivotSeries,
     up to PIVOT_SERIES_COUNT_MAX,
     if |list: &[PivotSeries]| {
-        list.iter()
-            .enumerate()
-            .all(|(place, one)| !list[..place].iter().any(|other| one.is_for_the_same_as(other)))
+        first_repeat(list.len(), &|one, other| {
+            list[one].target().cmp(&list[other].target())
+        })
+        .is_none()
     }
 }
 

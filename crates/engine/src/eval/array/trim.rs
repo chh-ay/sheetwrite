@@ -1,7 +1,7 @@
 //! TRIMRANGE, and the references that TRIMRANGE, TAKE and DROP return: part
 //! of a range stays a reference, so SUBTOTAL still sees its hidden rows.
 
-use std::ops::Range;
+use std::ops::{Range, RangeInclusive};
 
 use crate::calc::{Ast, Func};
 use crate::convert::{u32_from_usize, usize_from_u32};
@@ -9,8 +9,10 @@ use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{CellRange, FormulaError, FormulaResult, Value};
 
-use super::super::argument::ReferenceCall;
+use super::super::argument::{Reference, ReferenceCall};
 use super::super::matrix::{optional_ast, EvalMatrix};
+use super::super::range_view::ValueRows;
+use super::super::shape::Extent;
 use super::super::value::number_from_value;
 use super::super::{EvalAt, EvalPass};
 use super::Cut;
@@ -25,7 +27,7 @@ const TRIM_BOTH: u8 = TRIM_LEADING | TRIM_TRAILING;
 impl CellStore {
     /// A range with no value left is `#REF!`.
     #[inline(never)]
-    pub(super) fn eval_trim_range(
+    pub(in crate::eval) fn eval_trim_range(
         &self,
         arguments: &[Ast],
         sheet: SheetHandle,
@@ -102,29 +104,26 @@ impl CellStore {
         at: EvalAt,
         pass: &mut EvalPass<'_>,
     ) -> FormulaResult<(Span, Span)> {
-        let trim_rows = self.trim_mode(optional_ast(arguments, 1), at, pass)?;
-        let trim_cols = self.trim_mode(optional_ast(arguments, 2), at, pass)?;
-        let filled = |row: usize, column: usize| {
-            !matches!(source.get(row, column), Some(Value::Blank) | None)
-        };
-
-        let filled_rows: Vec<usize> = (0..source.rows)
-            .filter(|&row| (0..source.columns).any(|column| filled(row, column)))
-            .collect();
-        let filled_cols: Vec<usize> = (0..source.columns)
-            .filter(|&column| (0..source.rows).any(|row| filled(row, column)))
-            .collect();
-        let (Some(&first_row), Some(&last_row)) = (filled_rows.first(), filled_rows.last()) else {
-            return Err(FormulaError::Ref);
-        };
-
-        let (Some(&first_col), Some(&last_col)) = (filled_cols.first(), filled_cols.last()) else {
-            return Err(FormulaError::Ref);
-        };
+        let (trim_rows, trim_cols) = self.trim_modes(arguments, at, pass)?;
+        let filled = FilledAxes::of(source.rows, source.columns, |row, column| {
+            source.get(row, column)
+        })?;
 
         Ok((
-            trimmed_span(source.rows, first_row, last_row, trim_rows),
-            trimmed_span(source.columns, first_col, last_col, trim_cols),
+            trimmed_span(source.rows, &filled.rows, trim_rows),
+            trimmed_span(source.columns, &filled.columns, trim_cols),
+        ))
+    }
+
+    fn trim_modes(
+        &self,
+        arguments: &[Ast],
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> FormulaResult<(u8, u8)> {
+        Ok((
+            self.trim_mode(optional_ast(arguments, 1), at, pass)?,
+            self.trim_mode(optional_ast(arguments, 2), at, pass)?,
         ))
     }
 
@@ -159,11 +158,7 @@ impl CellStore {
         let ReferenceCall {
             func, arguments, ..
         } = call;
-        let cut = if func == Func::Drop {
-            Cut::Drop
-        } else {
-            Cut::Take
-        };
+        let cut = Cut::of(func);
         if !(2..=3).contains(&arguments.len()) {
             return Err(FormulaError::Value);
         }
@@ -189,18 +184,177 @@ impl CellStore {
     }
 }
 
-const fn trimmed_span(length: usize, first_filled: usize, last_filled: usize, mode: u8) -> Span {
-    let start = if mode & TRIM_LEADING != 0 {
-        first_filled
-    } else {
-        0
-    };
-
+fn trimmed_span(length: usize, filled: &RangeInclusive<usize>, mode: u8) -> Span {
     let end = if mode & TRIM_TRAILING != 0 {
-        last_filled + 1
+        filled.end() + 1
     } else {
         length
     };
 
-    start..end
+    trimmed_start(filled, mode)..end
+}
+
+const fn trimmed_start(filled: &RangeInclusive<usize>, mode: u8) -> usize {
+    if mode & TRIM_LEADING != 0 {
+        *filled.start()
+    } else {
+        0
+    }
+}
+
+/// The first to the last row and column that hold a value.
+struct FilledAxes {
+    rows: RangeInclusive<usize>,
+    columns: RangeInclusive<usize>,
+}
+
+impl FilledAxes {
+    /// `#REF!` when no cell holds a value.
+    fn of<'a>(
+        rows: usize,
+        columns: usize,
+        value: impl Fn(usize, usize) -> Option<&'a Value>,
+    ) -> FormulaResult<Self> {
+        let is_filled =
+            |row: usize, column: usize| !matches!(value(row, column), Some(Value::Blank) | None);
+        let has_value_in_row = |&row: &usize| (0..columns).any(|column| is_filled(row, column));
+        let has_value_in_column = |&column: &usize| (0..rows).any(|row| is_filled(row, column));
+
+        let ends = |first: Option<usize>, last: Option<usize>| {
+            first
+                .zip(last)
+                .map(|(start, end)| start..=end)
+                .ok_or(FormulaError::Ref)
+        };
+        Ok(Self {
+            rows: ends(
+                (0..rows).find(has_value_in_row),
+                (0..rows).rfind(has_value_in_row),
+            )?,
+            columns: ends(
+                (0..columns).find(has_value_in_column),
+                (0..columns).rfind(has_value_in_column),
+            )?,
+        })
+    }
+}
+
+enum Selecting {
+    Counted(Cut),
+    Trimmed(FormulaResult<FilledAxes>),
+}
+
+/// The source of a TAKE, DROP or TRIMRANGE with a list of counts, read once.
+/// Each element then only works out where its result begins.
+pub(in crate::eval) struct ListedSource {
+    extent: Extent,
+    /// `None` for a reference: an element cannot hold a part of it.
+    cells: Option<ValueRows>,
+    selecting: Selecting,
+}
+
+impl CellStore {
+    pub(in crate::eval) fn listed_source(
+        &self,
+        func: Func,
+        source: &Ast,
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> FormulaResult<ListedSource> {
+        if self.gives_reference(source, at, pass) {
+            return self.listed_reference(func, source, at, pass);
+        }
+
+        let cells = self.eval_rows_arg(source, at.sheet, pass, at.depth + 1)?;
+        let extent = cells.extent();
+        let selecting = if func == Func::TrimRange {
+            let reader = cells.reader();
+            Selecting::Trimmed(FilledAxes::of(
+                extent.rows,
+                extent.columns,
+                |row, column| reader.value(row, column),
+            ))
+        } else {
+            Selecting::Counted(Cut::of(func))
+        };
+
+        Ok(ListedSource {
+            extent,
+            cells: Some(cells),
+            selecting,
+        })
+    }
+
+    fn listed_reference(
+        &self,
+        func: Func,
+        source: &Ast,
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> FormulaResult<ListedSource> {
+        let Reference::Range(range) = self
+            .eval_argument(source, at.deeper(), pass)
+            .into_reference()?
+        else {
+            return Err(FormulaError::Value);
+        };
+
+        let selecting = if func == Func::TrimRange {
+            let cells = self.eval_range_matrix(range, pass, at.depth + 1)?;
+            Selecting::Trimmed(FilledAxes::of(cells.rows, cells.columns, |row, column| {
+                cells.get(row, column)
+            }))
+        } else {
+            Selecting::Counted(Cut::of(func))
+        };
+
+        Ok(ListedSource {
+            extent: Extent {
+                rows: usize_from_u32(range.row_end - range.row_start) + 1,
+                columns: usize_from_u32(range.col_end - range.col_start) + 1,
+            },
+            cells: None,
+            selecting,
+        })
+    }
+
+    /// The first value that the call with `arguments` returns of `source`.
+    pub(in crate::eval) fn first_of_listed(
+        &self,
+        source: &ListedSource,
+        arguments: &[Ast],
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> FormulaResult<Value> {
+        if arguments.len() > 3 {
+            return Err(FormulaError::Value);
+        }
+
+        let Extent { rows, columns } = source.extent;
+        let (row, column) = match &source.selecting {
+            Selecting::Counted(cut) => {
+                let row_count = self.cut_count(optional_ast(arguments, 1), at, pass)?;
+                let column_count = self.cut_count(optional_ast(arguments, 2), at, pass)?;
+                (
+                    cut.kept(rows, row_count)?.start,
+                    cut.kept(columns, column_count)?.start,
+                )
+            }
+            Selecting::Trimmed(filled) => {
+                let (trim_rows, trim_cols) = self.trim_modes(arguments, at, pass)?;
+                let axes = filled.as_ref().map_err(|&error| error)?;
+                (
+                    trimmed_start(&axes.rows, trim_rows),
+                    trimmed_start(&axes.columns, trim_cols),
+                )
+            }
+        };
+
+        let cells = source.cells.as_ref().ok_or(FormulaError::Value)?;
+        Ok(cells
+            .reader()
+            .value(row, column)
+            .cloned()
+            .unwrap_or(Value::Blank))
+    }
 }
