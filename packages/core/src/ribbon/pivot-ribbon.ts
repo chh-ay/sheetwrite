@@ -621,6 +621,7 @@ function pivot_thumbnail(grid: Grid, name: string): HTMLElement {
         headerRows: 1,
         labelCols: 1,
         pageRows: 0,
+        reportCols: THUMBNAIL_COLS,
       },
       // Item rows sit one level down; the last row is the Grand Total.
       depthAt: (data_row) => (data_row === last_row - 1 ? 0 : 1),
