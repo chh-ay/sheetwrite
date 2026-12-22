@@ -9,6 +9,7 @@ use crate::ids::SheetId;
 use crate::object::change::ObjectChanges;
 use crate::sheet_area::SheetArea;
 use crate::sorted_rows::RowOrder;
+use crate::style_runs::StyleRuns;
 
 /// Cells anywhere on a sheet: row `i` of a block with one column goes to place
 /// `i`. An undo puts back formulas all over a sheet with it.
@@ -81,6 +82,11 @@ pub enum Change {
     },
     /// Empties the cells and keeps their styles.
     ClearCells(SheetArea),
+    /// Gives each cell its own style and keeps the content.
+    Styles {
+        sheet: SheetId,
+        styles: StyleRuns,
+    },
     Objects(ObjectChanges),
 }
 

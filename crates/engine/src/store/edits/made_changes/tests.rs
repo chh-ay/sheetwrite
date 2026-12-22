@@ -6,14 +6,14 @@ use sheetwrite_document::{
 
 use crate::store::CellStore;
 
-const ROWS: usize = 9;
-const COLUMNS: usize = 5;
+pub(in crate::store) const ROWS: usize = 9;
+pub(in crate::store) const COLUMNS: usize = 5;
 
 /// Repeats for the same seed.
-struct Random(u64);
+pub(in crate::store) struct Random(pub(in crate::store) u64);
 
 impl Random {
-    fn below(&mut self, end: usize) -> usize {
+    pub(in crate::store) fn below(&mut self, end: usize) -> usize {
         self.0 = self
             .0
             .wrapping_mul(6_364_136_223_846_793_005)
@@ -22,11 +22,11 @@ impl Random {
     }
 }
 
-fn index(number: usize) -> u32 {
+pub(in crate::store) fn index(number: usize) -> u32 {
     u32::try_from(number).unwrap()
 }
 
-fn at(row: usize, column: usize) -> CellPos {
+pub(in crate::store) fn at(row: usize, column: usize) -> CellPos {
     CellPos {
         row: Row::new(index(row)).unwrap(),
         col: Col::new(index(column)).unwrap(),
@@ -37,7 +37,7 @@ fn sheet_id() -> SheetId {
     SheetId::new("s1").unwrap()
 }
 
-fn area(first: (usize, usize), last: (usize, usize)) -> SheetArea {
+pub(in crate::store) fn area(first: (usize, usize), last: (usize, usize)) -> SheetArea {
     SheetArea {
         sheet_id: sheet_id(),
         area: Area::new(at(first.0, first.1), at(last.0, last.1)),
@@ -45,7 +45,7 @@ fn area(first: (usize, usize), last: (usize, usize)) -> SheetArea {
 }
 
 /// `unsaved_max` makes a sheet with a data source, on which nothing is loaded.
-fn store(unsaved_max: Option<usize>) -> CellStore {
+pub(in crate::store) fn store(unsaved_max: Option<usize>) -> CellStore {
     let mut store = CellStore::new();
     let sheet = match unsaved_max {
         None => store.add_sheet(COLUMNS, ROWS),
@@ -57,7 +57,7 @@ fn store(unsaved_max: Option<usize>) -> CellStore {
     store
 }
 
-fn load_all(store: &mut CellStore) {
+pub(in crate::store) fn load_all(store: &mut CellStore) {
     store.begin_page_load();
     for row in 0..ROWS {
         for column in 0..COLUMNS {
@@ -71,7 +71,7 @@ fn load_all(store: &mut CellStore) {
 
 /// What someone can see of each cell: its content, result, style, and whether
 /// it is loaded.
-fn seen(store: &CellStore) -> Vec<String> {
+pub(in crate::store) fn seen(store: &CellStore) -> Vec<String> {
     let places = (0..ROWS).flat_map(|row| (0..COLUMNS).map(move |column| (row, column)));
     places
         .map(|(row, column)| {

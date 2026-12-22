@@ -1,6 +1,7 @@
 //! Block writes: sparse mixed blocks and packed row- or column-major blocks,
 //! checked before any cell changes.
 
+use super::edits::undo_record::block_cells;
 use super::*;
 use crate::cells::StyledCell;
 
@@ -622,6 +623,17 @@ impl CellStore {
         let Some(columns) = literals.column_entries() else {
             return BLOCK_INVALID;
         };
+        if self.is_recording_undo() {
+            let Some(destinations) = block.destinations() else {
+                return BLOCK_INVALID;
+            };
+            let cells = EditedCells::Places(&destinations.cells);
+            let prepared =
+                self.prepare_edit(block.sheet, cells, BlockParts::ContentAndStyles, mode);
+            if prepared.is_err() {
+                return BLOCK_RESOURCE_LIMIT;
+            }
+        }
         if string_entries != 0 {
             let mut string_ids = vec![NO_STRING; block.offsets.len()];
             if !self.intern_block_text(block.kinds, strings, &mut string_ids, |_| false) {
@@ -656,16 +668,10 @@ impl CellStore {
             return BLOCK_SOURCE_INVALID;
         };
 
-        if let WriteMode::Edit {
-            revision: Some(revision),
-        } = mode
-        {
-            if !self.sheets[block.sheet]
-                .cells
-                .prepare_dirty_cells(&destinations.cells, revision)
-            {
-                return BLOCK_RESOURCE_LIMIT;
-            }
+        let cells = EditedCells::Places(&destinations.cells);
+        let prepared = self.prepare_edit(block.sheet, cells, BlockParts::ContentAndStyles, mode);
+        if prepared.is_err() {
+            return BLOCK_RESOURCE_LIMIT;
         }
 
         let mut string_ids = vec![NO_STRING; block.offsets.len()];
@@ -788,7 +794,7 @@ impl CellStore {
         let Some(cell_count) = block.rows.checked_mul(block.columns) else {
             return BLOCK_INVALID;
         };
-        let dirty_revision = self.edit.cell_revision();
+        let mode = self.edit.block_mode();
         let Some(existing) = self.sheets.get(block.sheet.index()) else {
             return BLOCK_INVALID;
         };
@@ -798,16 +804,6 @@ impl CellStore {
         let Some(strings) = block.text.utf8() else {
             return BLOCK_SOURCE_INVALID;
         };
-        if dirty_revision.is_some()
-            && !existing.cells.can_dirty_rect(
-                block.start_row,
-                block.start_col,
-                block.rows,
-                block.columns,
-            )
-        {
-            return BLOCK_RESOURCE_LIMIT;
-        }
         let Some(sources) = self.prepare_packed_sources(block, cell_count) else {
             return BLOCK_SOURCE_INVALID;
         };
@@ -827,17 +823,15 @@ impl CellStore {
             return BLOCK_SOURCE_INVALID;
         }
 
-        let block_rect =
-            DirtyRect::of_block(block.start_row, block.start_col, block.rows, block.columns);
-        if let (Some(revision), Some(rect)) = (dirty_revision, block_rect) {
-            if !self.sheets[block.sheet]
-                .cells
-                .prepare_dirty_rect(rect, revision)
-            {
+        let start = (block.start_row, block.start_col);
+        if let Some(cells) = block_cells(start, (block.rows, block.columns)) {
+            let prepared =
+                self.prepare_edit(block.sheet, cells, BlockParts::ContentAndStyles, mode);
+            if prepared.is_err() {
                 return BLOCK_RESOURCE_LIMIT;
             }
         }
-        self.write_packed_cells(block, strings, sources, dirty_revision)
+        self.write_packed_cells(block, strings, sources, mode.revision())
     }
 
     /// Writes a checked packed block whose dirty capacity is reserved:

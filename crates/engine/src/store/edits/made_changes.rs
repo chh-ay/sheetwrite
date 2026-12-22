@@ -4,7 +4,7 @@ use rustc_hash::FxHashMap;
 use sheetwrite_base::{Area, CellPos};
 use sheetwrite_document::{
     BlockCell, BlockError, BlockParts, BlockSize, CellBlock, CellOffset, Change, ChangeRefusal,
-    NoRoom, ScatteredCells, SheetArea, SheetId, Undo,
+    NoRoom, ScatteredCells, SheetArea, SheetId, StyleRuns, Undo,
 };
 
 use super::cells_before::parts_of;
@@ -40,6 +40,7 @@ enum WrittenCells<'c> {
     Scattered(&'c ScatteredCells),
     /// Those of the area that aren't blank become blank.
     Cleared(Area),
+    Styles(&'c StyleRuns),
 }
 
 impl CellStore {
@@ -102,6 +103,10 @@ impl CellStore {
             Change::ClearCells(area) => {
                 self.check_inside(&area.sheet_id, area.area)?;
                 (&area.sheet_id, WrittenCells::Cleared(area.area))
+            }
+            Change::Styles { sheet, styles } => {
+                self.check_inside(sheet, styles.area())?;
+                (sheet, WrittenCells::Styles(styles))
             }
             Change::Shift { .. }
             | Change::CutToSheet { .. }
@@ -177,6 +182,9 @@ impl CellStore {
                 WrittenCells::Scattered(all) if all.block().content().is_none() => {
                     all.places().iter().copied().map(place).find(is_unknown)
                 }
+                WrittenCells::Styles(styles) => {
+                    styled_cells(styles).map(|(at, _)| at).find(is_unknown)
+                }
                 WrittenCells::Block(..) | WrittenCells::Scattered(_) | WrittenCells::Cleared(_) => {
                     None
                 }
@@ -206,6 +214,10 @@ impl CellStore {
                     self.add_formulas(&mut room, cells.block())?;
                 }
                 WrittenCells::Cleared(area) => self.add_cleared(&mut room, write.sheet_id, area)?,
+                WrittenCells::Styles(styles) => {
+                    let places = styled_cells(styles).map(|(at, _)| at);
+                    self.add_written(&mut room, write.sheet_id, places)?;
+                }
             }
         }
 
@@ -231,6 +243,17 @@ impl CellStore {
                 let places = filled.filter_map(|at| area_between(at, at).map(Area::first));
                 (places.collect(), BlockParts::Content)
             }
+            WrittenCells::Styles(styles) => {
+                let held = self
+                    .style_runs(write.sheet, styles.area())
+                    .ok_or(BlockError::TooLarge)?;
+                let pairs = held.styles().zip(styles.styles());
+                let before = StyleRuns::new(styles.area(), pairs.map(|(old, new)| new.and(old)));
+                return Ok(Some(Change::Styles {
+                    sheet,
+                    styles: before.ok_or(BlockError::TooLarge)?,
+                }));
+            }
         };
         if places.is_empty() {
             return Ok(None);
@@ -245,6 +268,15 @@ impl CellStore {
         match write.cells {
             WrittenCells::Block(area, block) => self.write_block(write.sheet, area, block),
             WrittenCells::Scattered(cells) => self.write_scattered(write.sheet, cells),
+            WrittenCells::Styles(styles) => {
+                let revision = self.edit.cell_revision();
+                let cells = &mut self.sheets[write.sheet].cells;
+                for (at, style) in styled_cells(styles) {
+                    let (row, column) = (usize_from_u32(at.0), usize_from_u32(at.1));
+                    let is_written = cells.write_style(row, column, style, revision);
+                    debug_assert!(is_written, "room for the style is reserved");
+                }
+            }
             WrittenCells::Cleared(area) => {
                 let filled: Vec<Place> = self.filled_cells(write.sheet_id, area).collect();
                 for at in filled {
@@ -415,10 +447,16 @@ const fn place(at: CellPos) -> Place {
     (at.row.index(), at.col.index())
 }
 
+/// The cells that get a style, with it.
+fn styled_cells(styles: &StyleRuns) -> impl Iterator<Item = (Place, u32)> + '_ {
+    let cells = cells_of(styles.area()).zip(styles.styles());
+    cells.filter_map(|(at, style)| Some((at, style?)))
+}
+
 fn is_not_loaded(block: &CellBlock, offset: CellOffset) -> bool {
     let cell = block.content().and_then(|content| content.cell(offset));
     matches!(cell, Some(BlockCell::NotLoaded))
 }
 
 #[cfg(test)]
-mod tests;
+pub(in crate::store) mod tests;

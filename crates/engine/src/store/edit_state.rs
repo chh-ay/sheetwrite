@@ -14,6 +14,16 @@ pub(super) enum WriteMode {
     RangeEdit { revision: Option<u64> },
 }
 
+impl WriteMode {
+    /// `None` for a write that doesn't have to be saved.
+    pub(super) const fn revision(self) -> Option<u64> {
+        match self {
+            Self::Load | Self::PeerEdit => None,
+            Self::Edit { revision } | Self::RangeEdit { revision } => revision,
+        }
+    }
+}
+
 /// What is open on a store until [`super::CellStore::commit_sources`].
 #[derive(Debug, Default)]
 pub(crate) struct EditState {
