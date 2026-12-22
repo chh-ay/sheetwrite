@@ -459,7 +459,7 @@ fn calendar_functions() {
 
 /// The TEXTBEFORE, TEXTAFTER, FIXED, DOLLAR, VALUETOTEXT, ARRAYTOTEXT,
 /// TEXTSPLIT and REGEX examples, delimiter options, documented errors, and
-/// the regex-lite features the engine refuses.
+/// the pattern features the engine refuses.
 #[expect(clippy::too_many_lines, reason = "one table of formula cases")]
 #[test]
 fn analysis_text_functions() {
@@ -525,8 +525,7 @@ fn analysis_text_functions() {
                 "14",
             ),
             (r#"=REGEXREPLACE("aaa","a",REPT("x",32767))"#, "#VALUE!"),
-            // regex-lite has no Unicode classes or Unicode case folding:
-            // https://docs.rs/regex-lite/0.1.9/regex_lite/#differences-with-the-regex-crate
+            // Patterns have no Unicode classes or Unicode case folding.
             (r#"=REGEXTEST("é","\p{L}")"#, "#VALUE!"),
             (r#"=REGEXEXTRACT("é","\P{L}")"#, "#VALUE!"),
             (r#"=REGEXTEST("É","é",1)"#, "#VALUE!"),
@@ -599,6 +598,42 @@ fn analysis_text_functions() {
             (r#"=TEXTAFTER(""," ",-1)"#, "#VALUE!"),
             ("=ARRAYTOTEXT(1/0,1)", "#DIV/0!"),
             ("=ARRAYTOTEXT({1,2}/0)", "#DIV/0!, #DIV/0!"),
+        ],
+    );
+}
+
+/// Recorded in Excel. A line ends with a carriage return, a line feed or both.
+#[test]
+fn patterns_find_line_ends_as_in_excel() {
+    assert_results(&[
+        (r#"=REGEXTEST("a"&CHAR(10),"a$")"#, "TRUE"),
+        (r#"=REGEXTEST("a"&CHAR(13)&CHAR(10),"a$")"#, "TRUE"),
+        (r#"=REGEXTEST("a"&CHAR(10)&CHAR(10),"a$")"#, "FALSE"),
+        (r#"=REGEXTEST("a"&CHAR(10),"a\z")"#, "FALSE"),
+        (r#"=REGEXTEST("a"&CHAR(13)&CHAR(10)&"b","(?m)a$")"#, "TRUE"),
+        (r#"=REGEXTEST("a"&CHAR(13)&"b","(?m)^b")"#, "TRUE"),
+        (r#"=REGEXTEST(CHAR(13),".")"#, "FALSE"),
+        (r#"=REGEXTEST("a","(?:\b)+a")"#, "TRUE"),
+        (r#"=REGEXTEST("a","\<a")"#, "FALSE"),
+    ]);
+}
+
+/// Recorded in Excel, except the last: that pattern takes more steps than a
+/// formula has.
+#[test]
+fn heavy_patterns_end() {
+    let long = "=REPT(\"a\",32767)";
+    let pairs = "=REPT(\"ab\",16000)";
+    assert_results_on(
+        &[&[long, pairs, "=REPT(\"a\",5000)"]],
+        &[
+            (r#"=REGEXTEST(A1,"(a{100}){100}b")"#, "FALSE"),
+            (r#"=REGEXTEST(A1,"(a{100}){300}b")"#, "FALSE"),
+            (r#"=REGEXTEST(A1,"a{65535}")"#, "FALSE"),
+            (r#"=REGEXTEST(B1,"(a?){200}a{200}")"#, "FALSE"),
+            (r#"=LEN(REGEXREPLACE(C1,"a{65535}","x"))"#, "5000"),
+            (r#"=REGEXEXTRACT(C1,"a{65535}")"#, "#N/A"),
+            (r#"=REGEXTEST(A1,"a{3000}[^a]|a{3001}[^a]")"#, "#VALUE!"),
         ],
     );
 }
