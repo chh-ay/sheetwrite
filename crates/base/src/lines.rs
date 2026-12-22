@@ -102,7 +102,9 @@ impl Lines {
         self.first <= other.first && other.last <= self.last
     }
 
-    pub(crate) const fn contains(self, line: u32) -> bool {
+    #[inline]
+    #[must_use]
+    pub const fn contains(self, line: u32) -> bool {
         self.first <= line && line <= self.last
     }
 

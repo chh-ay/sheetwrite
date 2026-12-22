@@ -1176,6 +1176,7 @@ export class SheetwriteStore implements Store {
     try {
       effects = this.engine.applyPatches(effective_tx.patches, {
         remoteLoad: remote_load,
+        ownEdit: source === "local",
         captureChanges: this.listeners.size > 0,
         captureDetailedChanges: this.detailed_change_capture,
         trustedHistory:
