@@ -56,12 +56,21 @@ export interface XlsxCellToWrite {
   readonly value: CellScalar | { readonly error: CellErrorCode } | undefined;
 }
 
+/** Bytes compressed with raw DEFLATE, whose checksum and size the caller has checked. */
+export interface XlsxDeflatedBytes {
+  readonly deflated: Uint8Array;
+  /** The CRC-32 of the inflated bytes. */
+  readonly checksum: number;
+  /** How many bytes it inflates to. */
+  readonly size: number;
+}
+
 export interface XlsxPart {
   readonly name: string;
   readonly contentType: string;
-  readonly data: Uint8Array;
-  readonly relationships?: readonly XlsxRelationship[];
-  /** Relationships whose `name` is their id, because the part has it already. */
+  /** Compressed bytes go into the file as they are. */
+  readonly data: Uint8Array | XlsxDeflatedBytes;
+  /** Its relationships; the `name` of each is its id, because the part has it already. */
   readonly keptRelationships?: readonly XlsxRelationship[];
 }
 
@@ -283,14 +292,10 @@ export class XlsxFile {
     this.#open.finishSheet();
   }
 
-  addPart(part: XlsxPart): void {
-    this.#open.addPart(
-      part.name,
-      part.contentType,
-      relationship_texts(part.relationships),
-      relationship_texts(part.keptRelationships),
-      part.data,
-    );
+  addPart({ name, contentType: type, data, keptRelationships: kept }: XlsxPart): void {
+    const links = relationship_texts(kept);
+    if (data instanceof Uint8Array) this.#open.addPart(name, type, [], links, data);
+    else this.#open.copyPart(name, type, links, data.deflated, data.checksum, data.size);
   }
 
   finish(workbook: XlsxWorkbookParts): void {

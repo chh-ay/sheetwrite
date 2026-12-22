@@ -37,6 +37,7 @@ use crate::tables::Table;
 use crate::workbook::Visibility;
 use crate::xml::text::push_escaped;
 use crate::xml::XML_DECLARATION;
+use crate::zip::writer::DeflatedBytes;
 
 const OFFICE_RELATIONSHIPS: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -183,6 +184,24 @@ impl<W: Write> WorkbookWriter<W> {
             new_part.write(ids.put_into(xml)?.as_bytes())?;
         }
 
+        self.package = new_part.finish()?;
+        Ok(self)
+    }
+
+    /// Writes a part as another file had it, compressed. It has its relationships' ids already.
+    pub fn copy_part(
+        mut self,
+        name: &str,
+        content_type: &str,
+        relationships: Vec<Relationship>,
+        bytes: DeflatedBytes<'_>,
+    ) -> Result<Self> {
+        let mut new_part = self.package.start_part(name, content_type)?;
+        for kept in relationships {
+            new_part.relate_with_id(kept)?;
+        }
+
+        new_part.write_deflated(bytes)?;
         self.package = new_part.finish()?;
         Ok(self)
     }

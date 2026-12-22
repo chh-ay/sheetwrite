@@ -9,9 +9,9 @@ use sheetwrite_base::{Area, CellError, CellPos, Col, Row};
 use sheetwrite_xlsx::{ErrorReason, SpillObstacle, WrittenFormula};
 
 pub use sheetwrite_xlsx::{
-    CellFormats, Error, ExtraPart, NewRelationship, NewSheet, NewWorkbook, Relationship, RowHeight,
-    RowSettings, SheetPieces, SheetWriter, Target, Visibility, WorkbookPieces, WorkbookWriter,
-    WrittenCell, WrittenValue,
+    CellFormats, DeflatedBytes, Error, ExtraPart, NewRelationship, NewSheet, NewWorkbook,
+    Relationship, RowHeight, RowSettings, SheetPieces, SheetWriter, Target, Visibility,
+    WorkbookPieces, WorkbookWriter, WrittenCell, WrittenValue,
 };
 
 use crate::cells::{payload_num, payload_str_id, values_revision, StyledCell};

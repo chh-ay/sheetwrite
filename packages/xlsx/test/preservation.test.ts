@@ -10,7 +10,7 @@ import {
   type XlsxSourceSnapshot,
   type XlsxWorkbookWarning,
 } from "@sheetwrite/core";
-import { deflateSync, strToU8, unzipSync } from "fflate";
+import { deflateSync, strFromU8, strToU8, unzipSync } from "fflate";
 
 import { xlsxAddon } from "../src/index.js";
 import { packageProblems } from "./raw-opc.js";
@@ -43,9 +43,29 @@ async function checked_fixture(file: string): Promise<Uint8Array> {
   return bytes;
 }
 
+/** What a relationships part says: each id with its type and the part or address it names. */
+function links_of(name: string, bytes: Uint8Array): string[] {
+  const folder = `/${name.replace(/_rels\/[^/]*$/u, "")}`;
+  return [...strFromU8(bytes).matchAll(/<Relationship [^>]*>/gu)]
+    .map(([link]) => {
+      const [id, type, target = ""] = ["Id", "Type", "Target"].map(
+        (attribute) => new RegExp(` ${attribute}="([^"]*)"`, "u").exec(link)?.[1],
+      );
+      const is_external = link.includes('TargetMode="External"');
+      const place = is_external ? target : new URL(target, `file://${folder}`).pathname;
+      return `${id} ${type} ${place}`;
+    })
+    .sort();
+}
+
 /** The content of every part, by name. */
-function part_contents(bytes: Uint8Array): Map<string, Uint8Array> {
-  return new Map(Object.entries(unzipSync(bytes)));
+function part_contents(bytes: Uint8Array): Map<string, Uint8Array | string[]> {
+  return new Map(
+    Object.entries(unzipSync(bytes)).map(([name, content]) => [
+      name,
+      name.endsWith(".rels") ? links_of(name, content) : content,
+    ]),
+  );
 }
 
 const dropped_targets = (warnings: readonly XlsxWorkbookWarning[]) =>
@@ -306,7 +326,7 @@ describe("XLSX unmodelled-part preservation", () => {
       '<tableColumn id="3" uniqueName="3" name="Field3" queryTableFieldId="3"',
     );
     expect(partText(saved, "xl/tables/_rels/table1.xml.rels")).toContain(
-      'Target="../queryTables/queryTable1.xml"',
+      'Target="/xl/queryTables/queryTable1.xml"',
     );
   });
 

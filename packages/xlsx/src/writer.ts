@@ -62,10 +62,10 @@ import {
 import { type SlicerLists, slicerListExtensions } from "./slicers.js";
 import { StylesRegistry } from "./styles.js";
 import { THEME_CONTENT, THEME_PART, THEME_REL, themeXml } from "./theme-xml.js";
-import { cellsShownOtherwise, plainCells, quotedSheet } from "./writer-cells.js";
-import { describeSheet, type SheetDescription, sheetRows } from "./writer-sheet.js";
+import { cellsShownOtherwise, plainCells, quotedSheet, sheetRows } from "./writer-cells.js";
+import { describeSheet, type SheetDescription } from "./writer-sheet.js";
 import { encodeXstring, escapeXml, XmlBuffer } from "./xml.js";
-import { concat, partBytes, type ZipPart } from "./zip.js";
+import { concat, partBytes, writtenBytes, type ZipPart } from "./zip.js";
 
 const TEXT_ENCODER = new TextEncoder();
 const TEXT_DECODER = new TextDecoder();
@@ -529,7 +529,7 @@ class PartList {
         name: part.name,
         contentType:
           this.#types.get(part.name) ?? this.#default_types.get(extension) ?? "application/xml",
-        data: partBytes(part, this.context),
+        data: writtenBytes(part, this.context),
         keptRelationships: relationships.get(part.name) ?? [],
       });
       yield;
@@ -661,7 +661,7 @@ function* write_workbook(
         sheet.id,
         (column, style) => styles.cellStyleId(sheet.columns[column]!, style),
         sheet.merges ?? [],
-        cellsShownOtherwise(sheet, shown, sheetRows(shown), target, styles),
+        cellsShownOtherwise(sheet, shown, target, styles, content.pivotOutputs !== undefined),
         respelled ? spell : undefined,
       );
   };

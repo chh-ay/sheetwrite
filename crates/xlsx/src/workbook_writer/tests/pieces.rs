@@ -3,8 +3,8 @@
 use super::{cell, open, part, plain_sheet, write_sheet};
 use crate::package::relationships::{Relationship, Target};
 use crate::{
-    CellFormats, ExtraPart, NewRelationship, NewSheet, NewWorkbook, SheetPieces, WorkbookPieces,
-    WrittenValue,
+    CellFormats, DeflatedBytes, ExtraPart, NewRelationship, NewSheet, NewWorkbook, SheetPieces,
+    WorkbookPieces, WrittenValue,
 };
 
 const DRAWING: &str = "xl/drawings/drawing1.xml";
@@ -167,4 +167,45 @@ fn a_relationship_to_a_missing_part_is_refused() {
         ..sheet_with_drawing()
     };
     open(write_sheet(&without, &[]).unwrap());
+}
+
+/// Compressing a kept part again would cost time and gain nothing.
+#[test]
+fn a_kept_part_goes_in_as_it_was_compressed() {
+    let text = "kept ".repeat(200);
+    let data = miniz_oxide::deflate::compress_to_vec(text.as_bytes(), 9);
+    let bytes = DeflatedBytes {
+        data: &data,
+        checksum: 0x5EB6_3BBE,
+        inflated_bytes: 1000,
+    };
+    let workbook = NewWorkbook {
+        sheets: vec![plain_sheet()],
+        ..NewWorkbook::default()
+    };
+    let sheet = workbook
+        .write_to(Vec::new())
+        .unwrap()
+        .start_sheet()
+        .unwrap();
+    let file = sheet
+        .finish()
+        .unwrap()
+        .copy_part("customXml/item1.xml", "application/xml", vec![], bytes)
+        .unwrap()
+        .add_part(
+            ExtraPart {
+                name: DRAWING.to_owned(),
+                content_type: "application/xml".to_owned(),
+                ..ExtraPart::default()
+            },
+            b"<xdr/>",
+        )
+        .unwrap()
+        .finish()
+        .unwrap();
+
+    assert!(file.windows(data.len()).any(|window| window == data));
+    assert_eq!(part(&file, "customXml/item1.xml"), text);
+    assert_eq!(part(&file, DRAWING), "<xdr/>");
 }

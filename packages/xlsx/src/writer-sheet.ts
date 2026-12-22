@@ -38,7 +38,7 @@ import {
 import { slicerListExtensions } from "./slicers.js";
 import { StylesRegistry } from "./styles.js";
 import { autoFilterXml } from "./writer-autofilter.js";
-import { quotedSheet } from "./writer-cells.js";
+import { quotedSheet, sheetRows } from "./writer-cells.js";
 import { conditionalFormatsXml } from "./writer-conditional.js";
 import { appendTableRule, sortStateFits, tableXml } from "./writer-tables.js";
 import type { AbsoluteCell, WorkbookWriteHook, ExtraRelationship } from "./writer.js";
@@ -213,28 +213,6 @@ function validation_xml(
     ...text_attributes,
   ].join(" ");
   return `<dataValidation ${attributes}>${formulas.map((formula, index) => `<formula${index + 1}>${escapeXml(encodeXstring(String(formula)))}</formula${index + 1}>`).join("")}</dataValidation>`;
-}
-
-export function sheetRows(sheet: SheetSnapshot) {
-  const by_row = new Map<number, AbsoluteCell[]>();
-  // Blocks list their cells row by row, so most cells join the previous cell's row.
-  let last_row = -1;
-  let row_cells: AbsoluteCell[] = [];
-  for (const block of sheet.cells) {
-    for (const source of block.cells) {
-      const row = block.startRow + source.rowOffset;
-      const col = block.startCol + source.colOffset;
-      if (row < 0 || row >= sheet.rowCount || col < 0 || col >= sheet.columns.length) continue;
-      if (row !== last_row) {
-        last_row = row;
-        const known = by_row.get(row);
-        row_cells = known ?? [];
-        if (known === undefined) by_row.set(row, row_cells);
-      }
-      row_cells.push({ row, col, source });
-    }
-  }
-  return by_row;
 }
 
 interface WorksheetOutlines {
@@ -666,7 +644,7 @@ export function describeSheet(
     sources.writeCharts,
     sources.slicers,
     sources.pictures,
-    sheetRows(sheet),
+    sheet.tables?.some(({ totalsRow: has_totals }) => has_totals) ? sheetRows(sheet) : new Map(),
   );
 
   return {

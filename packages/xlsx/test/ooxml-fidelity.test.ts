@@ -429,9 +429,7 @@ describe("raw spec-authored OOXML fidelity", () => {
       expect(partText(kept, "xl/workbook.xml")).toMatch(
         /<\/sheets><externalReferences><externalReference r:id="rId\d+"\/><\/externalReferences>/,
       );
-      expect(partText(kept, SHEET_PART)).toContain(
-        "<f>SUM(&apos;[1]Annual Plan&apos;!C10:C11)</f>",
-      );
+      expect(partText(kept, SHEET_PART)).toContain("<f>SUM('[1]Annual Plan'!C10:C11)</f>");
 
       const changed = structuredClone(imported);
       const linked_cell = changed.workbook.externalLinks?.[0]?.sheets[0]?.cells[0];
@@ -454,9 +452,7 @@ describe("raw spec-authored OOXML fidelity", () => {
       expect(partText(written, "xl/externalLinks/sheetwriteLink2.xml")).toContain(
         '<sheetName val="Q1"/>',
       );
-      expect(partText(written, SHEET_PART)).toContain(
-        "<f>SUM(&apos;[1]Annual Plan&apos;!C10:C11)</f>",
-      );
+      expect(partText(written, SHEET_PART)).toContain("<f>SUM('[1]Annual Plan'!C10:C11)</f>");
       expect(partText(written, SHEET_PART)).toContain("<f>[2]Q1!A1</f>");
       const reimported = await backend.fromXlsxWorkbook(written);
       expect(reimported.workbook.externalLinks?.map((link) => link.book)).toEqual([

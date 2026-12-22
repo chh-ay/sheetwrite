@@ -109,28 +109,33 @@ export function plainCells(
 
 /**
  * The cells of `sheet` that the file shows in another way than the store, by row and column: the
- * output of pivot tables, which the file has as `shown` has it, and links, which get the colour and
- * line of a link.
+ * outputs of pivot tables that `shown` adds, and links, which get the colour and line of a link. A
+ * pivot whose current output is in the store keeps it.
  */
 export function cellsShownOtherwise(
   sheet: SheetSnapshot,
   shown: SheetSnapshot,
-  rows: ReadonlyMap<number, readonly AbsoluteCell[]>,
   file: XlsxFile,
   styles: StylesRegistry,
+  has_outputs: boolean,
 ): XlsxCellToWrite[] {
-  const areas = [
-    ...file.pivotAreas(sheet.id),
-    // `withSavedOutput` adds its blocks after the sheet's own.
-    ...shown.cells.slice(sheet.cells.length).map((block) => ({
-      r0: block.startRow,
-      c0: block.startCol,
-      r1: block.startRow + block.rowCount - 1,
-      c1: block.startCol + block.colCount - 1,
-    })),
-  ];
+  // `withSavedOutput` adds its outputs after the sheet's own blocks.
+  const added = shown.cells.slice(sheet.cells.length).map((block) => ({
+    r0: block.startRow,
+    c0: block.startCol,
+    r1: block.startRow + block.rowCount - 1,
+    c1: block.startCol + block.colCount - 1,
+  }));
+  // The store's own output may reach further than an added one, and the file must not have the rest.
+  // Without outputs in the export's content, the pivot's part says nothing of the store's either.
+  const hidden = file
+    .pivotAreas(sheet.id)
+    .filter(({ r0, c0 }) => !has_outputs || added.some((area) => area.r0 === r0 && area.c0 === c0));
+  const areas = [...hidden, ...added];
   const has_links = (sheet.hyperlinks?.length ?? 0) > 0;
   if (areas.length === 0 && !has_links) return [];
+
+  const rows = sheetRows(shown);
 
   const found = new Map<number, Map<number, XlsxCellToWrite>>();
   const put = (cell: XlsxCellToWrite): void => {
@@ -167,4 +172,27 @@ export function cellsShownOtherwise(
   return [...found]
     .sort(([left], [right]) => left - right)
     .flatMap(([, cells]) => [...cells.values()].sort((left, right) => left.col - right.col));
+}
+
+/** The cells of a sheet by row, those of a row in no fixed order. */
+export function sheetRows(sheet: SheetSnapshot): Map<number, AbsoluteCell[]> {
+  const by_row = new Map<number, AbsoluteCell[]>();
+  // Blocks list their cells row by row, so most cells join the previous cell's row.
+  let last_row = -1;
+  let row_cells: AbsoluteCell[] = [];
+  for (const block of sheet.cells) {
+    for (const source of block.cells) {
+      const row = block.startRow + source.rowOffset;
+      const col = block.startCol + source.colOffset;
+      if (row < 0 || row >= sheet.rowCount || col < 0 || col >= sheet.columns.length) continue;
+      if (row !== last_row) {
+        last_row = row;
+        const known = by_row.get(row);
+        row_cells = known ?? [];
+        if (known === undefined) by_row.set(row, row_cells);
+      }
+      row_cells.push({ row, col, source });
+    }
+  }
+  return by_row;
 }

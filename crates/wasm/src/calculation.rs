@@ -27,18 +27,6 @@ impl CellStore {
         self.0.recompute(sheet)
     }
 
-    /// The cells of the formulas that Excel calculates whenever it
-    /// calculates: every volatile formula (NOW, RAND, OFFSET, INDIRECT and
-    /// the others), every member of a circular reference, every formula
-    /// whose spill something blocks, and every formula that reads one of
-    /// them, directly or through other formulas. Packed `[sheet, row, column]`
-    /// triples, in no particular order. One walk of the dependency graph from
-    /// those formulas, for the whole workbook.
-    #[wasm_bindgen(js_name = alwaysCalculatedCells)]
-    pub fn always_calculated_cells(&mut self) -> Vec<u32> {
-        self.0.always_calculated_cells()
-    }
-
     /// Turns iterative calculation on or off with Excel's limits: at most
     /// `max_iterations` (1 to 32,767) passes over each circular reference,
     /// stopping once no member changes by more than `max_change` (finite, not
@@ -125,15 +113,6 @@ impl CellStore {
     #[wasm_bindgen(js_name = spillRanges)]
     pub fn spill_ranges(&self, sheet: u32) -> Vec<u32> {
         self.0.spill_ranges(sheet)
-    }
-
-    /// `[row, column, row_end, col_end]` of each spill on `sheet` that something
-    /// blocks, as `spillRanges` lists installed ones: the range its anchor
-    /// would cover, which can run past the sheet's edge. An XLSX export keeps
-    /// its size beside the anchor's `#SPILL!`, as Excel does.
-    #[wasm_bindgen(js_name = blockedSpillRanges)]
-    pub fn blocked_spill_ranges(&self, sheet: u32) -> Vec<u32> {
-        self.0.blocked_spill_ranges(sheet)
     }
 
     /// Row-major mask aligned with render-window layout; `1` marks a derived

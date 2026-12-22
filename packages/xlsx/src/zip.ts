@@ -1,3 +1,4 @@
+import type { XlsxPart } from "@sheetwrite/core/codec";
 import { Deflate, Inflate, inflateSync, Zip, type ZipInputFile } from "fflate";
 
 import {
@@ -117,7 +118,7 @@ export function validateStoredEntry(entry: StoredZipEntry, context: XlsxCodecCon
   verified_entries.add(entry);
 }
 
-/** The bytes of a part; a kept one is checked first. */
+/** The bytes of a part, inflated. */
 export function partBytes(part: ZipPart, context: XlsxCodecContext): Uint8Array {
   if ("stored" in part) {
     const { stored } = part;
@@ -131,6 +132,14 @@ export function partBytes(part: ZipPart, context: XlsxCodecContext): Uint8Array 
     chunks,
     chunks.reduce((size, chunk) => size + chunk.length, 0),
   );
+}
+
+/** The bytes of a part as they go into a file: a kept part stays compressed. */
+export function writtenBytes(part: ZipPart, context: XlsxCodecContext): XlsxPart["data"] {
+  if (!("stored" in part) || part.stored.method === 0) return partBytes(part, context);
+  const { data, crc32: checksum, uncompressedSize: size } = part.stored;
+  validateStoredEntry(part.stored, context);
+  return { deflated: data, checksum, size };
 }
 
 function fail(message: string, cause?: unknown): never {

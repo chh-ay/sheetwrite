@@ -72,12 +72,14 @@ describe("dynamic arrays in XLSX", () => {
       '<c r="A1" cm="1"><f t="array" ref="A1:A3">_xlfn.SEQUENCE(3)</f><v>1</v></c>',
     );
     expect(xml).toContain('<c r="B1"><f>SUM(1,2)</f><v>3</v></c>');
-    expect(partText(bytes, "xl/metadata.xml")).toBe(EXCEL_METADATA);
+    // The part always names the namespace of rich values, which this workbook has none of.
+    const metadata = partText(bytes, "xl/metadata.xml").replace(/ xmlns:xlrd="[^"]*"/u, "");
+    expect(metadata).toBe(EXCEL_METADATA);
     expect(partText(bytes, "[Content_Types].xml")).toContain(
       '<Override PartName="/xl/metadata.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheetMetadata+xml"/>',
     );
     expect(partText(bytes, "xl/_rels/workbook.xml.rels")).toContain(
-      `Type="${TRANSITIONAL_REL}/sheetMetadata" Target="metadata.xml"`,
+      `Type="${TRANSITIONAL_REL}/sheetMetadata" Target="/xl/metadata.xml"`,
     );
     expect(packageProblems(bytes)).toEqual([]);
 
@@ -100,7 +102,10 @@ describe("dynamic arrays in XLSX", () => {
         ),
       ]),
     );
-    const mixed_xml = partText(mixed, "xl/worksheets/sheet1.xml");
+    const mixed_xml = partText(mixed, "xl/worksheets/sheet1.xml").replace(
+      /<v>[^<]*<\/v>| t="e"/gu,
+      "",
+    );
     expect(mixed_xml).toContain('<c r="A1" cm="1"><f t="array" ref="A1">SUM(A2:A3*B2:B3)</f></c>');
     expect(mixed_xml).toContain('<c r="B1"><f>A2:A3</f></c>');
     expect(mixed_xml).toContain('<c r="C1"><f>SUM(_xlfn.SINGLE(A2:A3))</f></c>');

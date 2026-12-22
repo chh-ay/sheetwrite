@@ -406,19 +406,6 @@ impl CellStore {
         self.0.preview_formula_fields(cell, source, out)
     }
 
-    /// The sub-type an Excel file keeps beside a `#CALC!` result: why the
-    /// formula `source` in the cell `[sheet, row, column]` returns `#CALC!`, as a
-    /// preview evaluates it (1 a nested array, 3 an empty array, 24 a LAMBDA
-    /// that nothing called). 0 when the formula only passes on another
-    /// cell's `#CALC!`, which Excel marks propagated, or when its preview
-    /// does not show `#CALC!`. An XLSX export asks for each formula that
-    /// shows `#CALC!`.
-    #[wasm_bindgen(js_name = calcErrorSubType)]
-    #[must_use]
-    pub fn calc_error_sub_type(&self, cell: &[u32], source: &str) -> u8 {
-        self.0.calc_error_sub_type(cell, source)
-    }
-
     /// As [`Self::preview_formula_fields`], with a value in the cell
     /// `[sheet, row, column]` instead of its content. `kind` numbers the value
     /// as a preview's kind does: 0 blank, 1 the number `number`, 2 the text

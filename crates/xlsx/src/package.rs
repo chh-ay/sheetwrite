@@ -17,7 +17,7 @@ use crate::xml::text::push_escaped;
 use crate::xml::XML_DECLARATION;
 use crate::zip::reader::{Archive, PartReader};
 use crate::zip::rewriter::{rewrite, PartChange};
-use crate::zip::writer::{ArchiveWriter, EntryWriter};
+use crate::zip::writer::{ArchiveWriter, DeflatedBytes, EntryWriter};
 
 /// Not a part, so its brackets are not percent-encoded.
 pub(crate) const CONTENT_TYPES_ENTRY: &str = "[Content_Types].xml";
@@ -186,6 +186,11 @@ impl<W: Write> PackageWriter<W> {
 impl<W: Write> NewPart<W> {
     pub fn write(&mut self, bytes: &[u8]) -> Result<()> {
         self.entry.write(bytes)
+    }
+
+    /// Writes the whole part at once, without compressing it again.
+    pub fn write_deflated(&mut self, bytes: DeflatedBytes<'_>) -> Result<()> {
+        self.entry.write_deflated(bytes)
     }
 
     /// Relates this part to `target` and gives the id by which its XML refers to it. `kind` is a

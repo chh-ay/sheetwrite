@@ -8,10 +8,10 @@ use js_sys::Function;
 use sheetwrite_base::number_conversion::excel_integer;
 use sheetwrite_base::{Axis, CellError, CellPos, Col, Lines, Row};
 use sheetwrite_engine::files::xlsx::export::{
-    column_styles, written_value, CellFormats, Error, ExportWarning, ExtraPart, HostSpelling,
-    NewRelationship, NewSheet, NewWorkbook, Relationship, ReplacedCell, ReplacedValue, RowHeight,
-    RowSettings, SheetExport, SheetOptions, SheetPieces, SheetWriter, Target, Visibility,
-    WorkbookPieces, WorkbookWriter, WrittenCell, WrittenValue,
+    column_styles, written_value, CellFormats, DeflatedBytes, Error, ExportWarning, ExtraPart,
+    HostSpelling, NewRelationship, NewSheet, NewWorkbook, Relationship, ReplacedCell,
+    ReplacedValue, RowHeight, RowSettings, SheetExport, SheetOptions, SheetPieces, SheetWriter,
+    Target, Visibility, WorkbookPieces, WorkbookWriter, WrittenCell, WrittenValue,
 };
 use wasm_bindgen::prelude::*;
 
@@ -105,6 +105,16 @@ fn relationships(fields: &[String]) -> Result<Vec<NewRelationship>, JsValue> {
         })
     };
     listed.iter().map(relationship).collect()
+}
+
+/// Relationships with their id for a name.
+fn kept_relationships(fields: &[String]) -> Result<Vec<Relationship>, JsValue> {
+    let with_id = |NewRelationship { name, kind, target }| Relationship {
+        id: name,
+        kind,
+        target,
+    };
+    Ok(relationships(fields)?.into_iter().map(with_id).collect())
 }
 
 /// As `XlsxImport.rowSettings` gives them.
@@ -406,22 +416,45 @@ impl XlsxExport {
             return Err(misuse("no open sheet"));
         };
 
-        let kept_relationships = relationships(&kept)?
-            .into_iter()
-            .map(|NewRelationship { name, kind, target }| Relationship {
-                id: name,
-                kind,
-                target,
-            })
-            .collect();
         let part = ExtraPart {
             name,
             content_type,
             relationships: relationships(&relationship_fields)?,
-            kept_relationships,
+            kept_relationships: kept_relationships(&kept)?,
         };
         self.stage =
             Stage::BetweenSheets(Box::new(workbook.add_part(part, bytes).map_err(failure)?));
+        Ok(())
+    }
+
+    /// Adds a part as the opened file had it, compressed. `checksum` and `size` are those of the
+    /// inflated bytes, which the caller has checked. `kept` is as for `addPart`.
+    #[wasm_bindgen(js_name = copyPart)]
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "a WebAssembly export: a list of texts comes as a `Vec`"
+    )]
+    pub fn copy_part(
+        &mut self,
+        name: &str,
+        content_type: &str,
+        kept: Vec<String>,
+        data: &[u8],
+        checksum: u32,
+        size: u32,
+    ) -> Result<(), JsValue> {
+        self.start()?;
+        let Stage::BetweenSheets(workbook) = self.take_stage() else {
+            return Err(misuse("no open sheet"));
+        };
+
+        let bytes = DeflatedBytes {
+            data,
+            checksum,
+            inflated_bytes: size,
+        };
+        let copied = workbook.copy_part(name, content_type, kept_relationships(&kept)?, bytes);
+        self.stage = Stage::BetweenSheets(Box::new(copied.map_err(failure)?));
         Ok(())
     }
 

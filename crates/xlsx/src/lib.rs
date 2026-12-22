@@ -109,3 +109,4 @@ pub use xml::tag::Attributes;
 pub use xml::tag::StartTag;
 pub use xml::text::RawText;
 pub use zip::reader::PartReader;
+pub use zip::writer::DeflatedBytes;

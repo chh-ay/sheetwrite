@@ -59,6 +59,17 @@ pub(crate) struct EntryWriter<W> {
     data_offset: u64,
     inflated_bytes: u64,
     checksum: Checksum,
+    /// The checksum of data that came compressed.
+    given_checksum: Option<u32>,
+}
+
+/// The data of an entry as another archive had it, compressed. The caller has checked it.
+#[derive(Clone, Copy, Debug)]
+pub struct DeflatedBytes<'a> {
+    pub data: &'a [u8],
+    /// The CRC-32 of the inflated bytes.
+    pub checksum: u32,
+    pub inflated_bytes: u32,
 }
 
 impl<W: Write> ArchiveWriter<W> {
@@ -104,6 +115,7 @@ impl<W: Write> ArchiveWriter<W> {
             data_offset,
             inflated_bytes: 0,
             checksum: Checksum::EMPTY,
+            given_checksum: None,
         })
     }
 
@@ -191,9 +203,21 @@ impl<W: Write> EntryWriter<W> {
         self.archive.deflate(bytes, TDEFLFlush::None)
     }
 
+    /// Writes all of the entry; [`Self::write`] has no place beside it.
+    pub(crate) fn write_deflated(&mut self, bytes: DeflatedBytes<'_>) -> Result<()> {
+        self.archive.emit(bytes.data)?;
+        self.inflated_bytes = bytes.inflated_bytes.into();
+        self.given_checksum = Some(bytes.checksum);
+        Ok(())
+    }
+
     pub(crate) fn finish(mut self) -> Result<ArchiveWriter<W>> {
-        self.archive.deflate(&[], TDEFLFlush::Finish)?;
-        let checksum = self.checksum.value();
+        let checksum = if let Some(given) = self.given_checksum {
+            given
+        } else {
+            self.archive.deflate(&[], TDEFLFlush::Finish)?;
+            self.checksum.value()
+        };
         let compressed_bytes = zip_size(self.archive.offset - self.data_offset)?;
         let inflated_bytes = zip_size(self.inflated_bytes)?;
 
