@@ -127,7 +127,12 @@ enum Currency {
     Dollar,
     EuroBefore,
     EuroAfter,
+    OwnBefore,
+    OwnAfter,
 }
+
+/// Stands for the currency sign of a locale, which can be several letters.
+pub(super) const OWN_CURRENCY: char = '¤';
 
 impl Dress {
     /// Takes `mark` before the number: `Some(false)` when it is no mark,
@@ -139,6 +144,7 @@ impl Dress {
             '(' => self.negative.is_none() && !std::mem::replace(&mut self.open, true),
             '$' => self.currency.replace(Currency::Dollar).is_none(),
             '€' => self.currency.replace(Currency::EuroBefore).is_none(),
+            OWN_CURRENCY => self.currency.replace(Currency::OwnBefore).is_none(),
             '%' => !std::mem::replace(&mut self.percent, true),
             _ => return Some(false),
         };
@@ -151,6 +157,7 @@ impl Dress {
         let taken = match mark {
             ')' => self.open && !std::mem::replace(&mut self.close, true),
             '€' => self.currency.replace(Currency::EuroAfter).is_none(),
+            OWN_CURRENCY => self.currency.replace(Currency::OwnAfter).is_none(),
             '%' => !std::mem::replace(&mut self.percent, true),
             _ => return Some(false),
         };
@@ -201,6 +208,10 @@ impl Dress {
             Some(Currency::EuroAfter) => {
                 pick(EntryFormat::EuroAfter, EntryFormat::EuroAfterDecimals)
             }
+            Some(Currency::OwnBefore) => {
+                pick(EntryFormat::OwnBefore, EntryFormat::OwnBeforeDecimals)
+            }
+            Some(Currency::OwnAfter) => pick(EntryFormat::OwnAfter, EntryFormat::OwnAfterDecimals),
             None if self.percent => pick(EntryFormat::Percent, EntryFormat::PercentDecimals),
             None if body.contains(',') => pick(EntryFormat::Grouped, EntryFormat::GroupedDecimals),
             None => EntryFormat::General,
