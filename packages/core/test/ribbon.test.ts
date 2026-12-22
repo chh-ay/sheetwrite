@@ -10,6 +10,7 @@ import { createToolbar } from "../src/shell.js";
 import { SheetwriteStore } from "../src/store.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import type { ConditionalFormatRule, GridConfig, IconOverrides, Workbook } from "../src/types.js";
+import { eventually } from "./fixtures.js";
 
 let restore: () => void;
 const grids: GridImpl[] = [];
