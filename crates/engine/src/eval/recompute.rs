@@ -306,15 +306,6 @@ impl CellStore {
         let Some(id) = self.formula_id(key) else {
             return;
         };
-        // The entry is read in place: evaluating anchors changes values and
-        // spills, never formulas.
-        let Some(stored_ast) = self
-            .formula_slots
-            .get(id)
-            .and_then(|entry| entry.ast.as_ref())
-        else {
-            return;
-        };
         settle.processed_arrays.insert(key);
         settle.sequence += 1;
         let sequence = settle.sequence;
@@ -327,37 +318,27 @@ impl CellStore {
             .vacate(local, &mut data.cells, &mut settle.vacated_spill);
 
         memo.unsettle(id);
-        let mut pass = EvalPass {
-            affected,
-            results: memo,
-        };
-        let _origin = FormulaOriginGuard::push(local);
-        pass.results.visiting.insert(id);
-        if self.iteration.is_some() {
-            iteration::enter_runtime_formula(key);
-        }
-        #[cfg(test)]
-        FORMULA_EVALUATIONS.with(|count| count.set(count.get() + 1));
-        let calculation = not_loaded::Calculation::start();
-        let enclosing_reads = can_be_one_value.then(start_runtime_reads);
-        let resolved;
-        let ast = if can_be_one_value {
-            resolved = self.resolve_spill_refs(stored_ast, output_sheet, &mut pass, 0);
-            &resolved
-        } else {
-            stored_ast
-        };
-
-        let evaluated = calculation.settle(self.evaluate_anchor(ast, anchor, &mut pass, settle));
-        pass.results.visiting.remove(id);
-        if let Some(enclosing) = enclosing_reads {
-            let reads = finish_runtime_reads(enclosing);
-            if reads.ranges.is_empty() {
-                settle.runtime_readers.remove(&key);
-            } else {
-                settle.runtime_readers.insert(key, reads);
+        self.start_formula(id, memo);
+        memo.unfinished.forget_host_calls();
+        let work_before = settle.spill_work;
+        let evaluated = loop {
+            let result = self.run_anchor(
+                id,
+                anchor,
+                &mut EvalPass {
+                    affected,
+                    results: memo,
+                },
+                settle,
+            );
+            if memo.unfinished.is_run_complete() {
+                break result;
             }
-        }
+
+            settle.spill_work = work_before;
+            self.finish_missing(id, affected, memo);
+        };
+        memo.visiting.remove(id);
 
         let changed = match evaluated {
             // A reference that resolved to one cell is a plain value, as in
@@ -368,14 +349,14 @@ impl CellStore {
                 if data.spill.attempt(local).is_some() {
                     data.spill.forget(local, &mut data.cells);
                 }
-                pass.results.pull(id, cell_value(matrix.into_first()));
+                memo.pull(id, cell_value(matrix.into_first()));
                 Vec::new()
             }
-            result => self.install_spill_result(key, result, &settle.vacated_spill, pass.results),
+            result => self.install_spill_result(key, result, &settle.vacated_spill, memo),
         };
         if self.iteration.is_some() {
-            if let Some(value) = self.finish_runtime_formula(key, &mut pass) {
-                pass.results.pull(id, value);
+            if let Some(value) = self.finish_runtime_formula(key, affected, memo) {
+                memo.pull(id, value);
             }
         }
         // The anchor and any formula it pulled are written before the next
@@ -383,6 +364,46 @@ impl CellStore {
         self.flush_pulled(memo);
 
         self.record_anchor_changes(key, changed, affected, settle);
+    }
+
+    /// Runs the anchor's formula once, and keeps what it read through OFFSET and
+    /// INDIRECT.
+    #[inline(always)]
+    fn run_anchor(
+        &self,
+        id: FormulaId,
+        anchor: PendingAnchor,
+        pass: &mut EvalPass<'_>,
+        settle: &mut SpillSettle,
+    ) -> Result<EvalMatrix, FormulaError> {
+        let PendingAnchor {
+            key,
+            can_be_one_value,
+        } = anchor;
+        // The entry is read in place: evaluating anchors changes values and
+        // spills, never formulas.
+        let entry = self.formula_slots.get(id).ok_or(FormulaError::Ref)?;
+        let Some(stored_ast) = &entry.ast else {
+            return Err(entry.source_error().unwrap_or(FormulaError::Value));
+        };
+        #[cfg(test)]
+        FORMULA_EVALUATIONS.with(|count| count.set(count.get() + 1));
+        let _origin = FormulaOriginGuard::push(key.local());
+        let calculation = not_loaded::Calculation::start();
+        if !can_be_one_value {
+            return calculation.settle(self.evaluate_anchor(stored_ast, anchor, pass, settle));
+        }
+
+        let enclosing = start_runtime_reads();
+        let resolved = self.resolve_spill_refs(stored_ast, key.sheet, pass, 0);
+        let result = calculation.settle(self.evaluate_anchor(&resolved, anchor, pass, settle));
+        let reads = finish_runtime_reads(enclosing);
+        if reads.ranges.is_empty() {
+            settle.runtime_readers.remove(&key);
+        } else {
+            settle.runtime_readers.insert(key, reads);
+        }
+        result
     }
 
     /// The matrix the `anchor`'s formula `ast` evaluates to, charged to the
@@ -882,7 +903,8 @@ impl CellStore {
                 affected,
                 results: memo,
             };
-            let result = self.eval_formula_body(id, &mut pass, 0);
+            let result = self.eval_formula_body(id, &mut pass);
+            memo.unfinished.forget_host_calls();
             debug_assert!(
                 !matches!(result, Value::Error(FormulaError::Circular)),
                 "a formula that reads no formula shows no circular reference"
@@ -963,7 +985,7 @@ impl CellStore {
     }
 
     /// Evaluates `id` unless this pass already has its result, then writes it
-    /// and any formula it pulled.
+    /// and the formulas it had to wait for.
     pub(super) fn evaluate_one(
         &mut self,
         id: FormulaId,
@@ -975,17 +997,9 @@ impl CellStore {
         if results.is_settled(id) || (results.has_pulled() && results.has(id)) {
             return;
         }
-        let mut pass = EvalPass { affected, results };
-        if self.iteration.is_some() {
-            let _ = self.eval_formula_id(id, &mut pass, 0);
-        } else {
-            // Without iteration nothing on the evaluation path needs this
-            // result before it is written, so it goes straight to the cell.
-            pass.results.visiting.insert(id);
-            let result = self.eval_formula_body(id, &mut pass, 0);
-            pass.results.visiting.remove(id);
-            self.settle_result(id, result, results);
-        }
+        self.start_formula(id, results);
+        let result = self.run_formula(id, affected, results);
+        self.finish_formula(id, result, affected, results);
         self.flush_pulled(results);
     }
 

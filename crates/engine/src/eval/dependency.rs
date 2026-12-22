@@ -1402,7 +1402,6 @@ mod tests {
     use super::*;
     use crate::store::CellStore;
     use crate::tests::support::evaluations;
-    use crate::types::Value;
     use std::cmp::Reverse;
 
     type IntervalRow = (u32, u32, usize, u32);

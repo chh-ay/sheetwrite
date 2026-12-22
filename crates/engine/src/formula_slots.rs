@@ -811,7 +811,7 @@ impl FormulaWork {
         self.ids.iter().filter_map(|&id| slots.location(id))
     }
 
-    fn clear(&mut self) {
+    pub(crate) fn clear(&mut self) {
         if self.ids.len() < self.bits.words.len() {
             for &id in &self.ids {
                 self.bits.remove(id);
@@ -853,10 +853,8 @@ impl IntoIterator for FormulaWork {
 
 /// Pass-scoped evaluation state. Results are not kept here: the pass writes
 /// each formula's result to its cell and marks it settled, and readers read
-/// it from storage. A formula that a runtime reference (`OFFSET`,
-/// `INDIRECT`) or a runtime cycle pulls in the middle of another formula's
-/// evaluation cannot be written from there, so its result waits in `pulled`
-/// until the pass writes it after that formula.
+/// it from storage. In an iterating pass, results that a loop can still change
+/// wait in `pulled` until its first formula has finished.
 #[derive(Default)]
 pub(crate) struct FormulaResults {
     /// Formulas whose result this pass has written to storage.
@@ -872,8 +870,10 @@ pub(crate) struct FormulaResults {
     /// Whether `order` and `circular` list the formulas of the pass.
     pub(crate) ordered: bool,
     work: FormulaWork,
-    /// Active calls are separate from results so back edges do not recurse.
+    /// Formulas that started and have no result yet, so reading one closes a
+    /// loop.
     pub(crate) visiting: FormulaBits,
+    pub(crate) unfinished: crate::eval::UnfinishedFormulas,
     range_sums: RangeSums,
     lookups: crate::eval::LookupStates,
     /// Pass state most passes never use. Boxed and created on first use, so

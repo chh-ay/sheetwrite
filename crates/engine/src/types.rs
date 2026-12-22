@@ -222,6 +222,13 @@ impl ReadSet {
             Ast::Func(Func::SumIf | Func::AverageIf, arguments, _) if arguments.len() == 3 => {
                 self.collect_conditional_sum(arguments, names, shift);
             }
+            // As in Excel, a formula may name its own cell here, and a running
+            // balance does: `=OFFSET(B2,-1,0)+A2` in B2.
+            Ast::Func(Func::Offset, arguments, _)
+                if arguments.first().is_some_and(is_written_address) =>
+            {
+                self.collect_all(&arguments[1..], names, shift);
+            }
             Ast::Func(Func::Intersect, operands, _) => {
                 self.collect_intersection(operands, names, shift);
             }
@@ -329,6 +336,23 @@ impl ReadSet {
         if !self.ranges.contains(&range) {
             self.ranges.push(range);
         }
+    }
+}
+
+/// Whether `ast` names cells without reading any to find them.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "every other node calculates its reference or is none"
+)]
+fn is_written_address(ast: &Ast) -> bool {
+    match ast {
+        Ast::LetSlot { expression, .. } => is_written_address(expression),
+        Ast::Cell(..)
+        | Ast::AbsCell(..)
+        | Ast::Range(..)
+        | Ast::AbsRange(..)
+        | Ast::Structured(_) => true,
+        _ => false,
     }
 }
 

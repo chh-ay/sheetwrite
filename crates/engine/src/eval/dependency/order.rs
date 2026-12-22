@@ -121,6 +121,13 @@ impl<'a> OrderWalk<'a> {
             );
             Some((key, id))
         };
+        let start = |&(_, id): &(AbsCellKey, FormulaId)| {
+            if affected.contains(id) {
+                Progress::Waiting
+            } else {
+                Progress::Finished(Outcome::Circular)
+            }
+        };
         let (formulas, states, circular_pass) = if circular.is_empty() {
             let formulas = WalkFormulas::new(affected.ids().filter_map(located).collect());
             let states = NodeStates::new(Progress::Waiting, formulas.len(), ranges);
@@ -132,13 +139,6 @@ impl<'a> OrderWalk<'a> {
             let outside = circular.ids().filter(|&id| !affected.contains(id));
             let formulas =
                 WalkFormulas::new(affected.ids().chain(outside).filter_map(located).collect());
-            let start = |&(_, id): &(AbsCellKey, FormulaId)| {
-                if affected.contains(id) {
-                    Progress::Waiting
-                } else {
-                    Progress::Finished(Outcome::Circular)
-                }
-            };
             let states = NodeStates::from_formulas(formulas.0.iter().map(start).collect(), ranges);
             (formulas, states, Some(affected))
         };

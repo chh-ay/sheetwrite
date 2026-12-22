@@ -122,6 +122,15 @@ pub(super) fn enter_runtime_formula(key: AbsCellKey) {
     });
 }
 
+/// Takes back the last [`enter_runtime_formula`].
+pub(super) fn leave_runtime_formula() {
+    BACK_EDGES.with(|state| {
+        if let Some(edges) = state.borrow_mut().as_mut() {
+            edges.path.pop();
+        }
+    });
+}
+
 /// A formula pulled through a runtime read joins the active component only if
 /// its evaluation reads a member back. Ordinary upstream formulas stay cached.
 /// Only iterating passes call it, so it stays out of the read path.
@@ -379,10 +388,7 @@ impl CellStore {
         let Some(id) = self.formula_id(key) else {
             return true;
         };
-        let next = {
-            let mut pass = EvalPass { affected, results };
-            self.eval_formula_body(id, &mut pass, 0)
-        };
+        let next = self.run_formula(id, affected, results);
         let (row, column) = key.local();
         let current = {
             let mut pass = EvalPass { affected, results };
@@ -399,14 +405,15 @@ impl CellStore {
     /// keeps its new pulled value. Whether the value moved less than `limits`
     /// allow; `None` when `member` has no formula.
     fn resweep_member(
-        &self,
+        &mut self,
         member: AbsCellKey,
-        pass: &mut EvalPass<'_>,
+        affected: &FormulaWork,
+        results: &mut FormulaResults,
         limits: IterationLimits,
     ) -> Option<bool> {
         let id = self.formula_id(member)?;
-        let next = self.eval_formula_body(id, pass, 0);
-        let Some(current) = pass.results.pulled_mut(id) else {
+        let next = self.run_formula(id, affected, results);
+        let Some(current) = results.pulled_mut(id) else {
             return Some(true);
         };
         let converged = !limits.moved(current, &next);
@@ -419,9 +426,10 @@ impl CellStore {
     /// reader returns, and the result is the head's settled value.
     /// Discovery already evaluated each member once. Otherwise `None`.
     pub(super) fn finish_runtime_formula(
-        &self,
+        &mut self,
         key: AbsCellKey,
-        pass: &mut EvalPass<'_>,
+        affected: &FormulaWork,
+        results: &mut FormulaResults,
     ) -> Option<EvalResult> {
         let pending = BACK_EDGES.with(|slot| {
             let mut state = slot.borrow_mut();
@@ -448,12 +456,12 @@ impl CellStore {
         for _ in 1..limits.max_iterations {
             let mut converged = true;
             for &member in &members {
-                converged &= self.resweep_member(member, pass, limits)?;
+                converged &= self.resweep_member(member, affected, results, limits)?;
             }
             if converged {
                 break;
             }
         }
-        pass.results.pulled(self.formula_id(key)?).cloned()
+        results.pulled(self.formula_id(key)?).cloned()
     }
 }
