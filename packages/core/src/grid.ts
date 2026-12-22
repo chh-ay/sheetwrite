@@ -81,11 +81,7 @@ import {
   stopEngine,
 } from "./engine.js";
 import { errorMessage } from "./error-text.js";
-import {
-  normalizeSheetwriteError,
-  SheetwriteError,
-  unknownSheetError,
-} from "./errors.js";
+import { normalizeSheetwriteError, SheetwriteError, unknownSheetError } from "./errors.js";
 import { downloadBytesIn, toCsv } from "./export.js";
 import type { FindBar } from "./find-bar.js";
 import { GRID_EXIT_HINT } from "./focus-exit.js";

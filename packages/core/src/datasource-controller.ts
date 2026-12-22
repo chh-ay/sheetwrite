@@ -1740,8 +1740,7 @@ export class DatasourceController {
         demand.durableOrigin ||
         (demand.formulaReadOrigin &&
           formula_reads.some(
-            (read) =>
-              rows_intersect(demand, read) && columns_intersect(demand.columns, read.columns),
+            (read) => rowsIntersect(demand, read) && columnsIntersect(demand.columns, read.columns),
           )) ||
         (rowsIntersect(demand, viewport) && columnsSubset(demand.columns, viewport.columns)),
     );
@@ -1749,8 +1748,7 @@ export class DatasourceController {
       if (request.durableDemand) continue;
       if (request.formulaReadOrigin) {
         const still_read = formula_reads.some(
-          (read) =>
-            rows_intersect(request, read) && columns_intersect(request.columns, read.columns),
+          (read) => rowsIntersect(request, read) && columnsIntersect(request.columns, read.columns),
         );
         if (!still_read) this.abort_request(request, reason);
         continue;
