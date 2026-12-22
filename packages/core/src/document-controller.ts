@@ -1,7 +1,6 @@
 // Inverse capture and the undo and redo stacks. `GridImpl` creates one per grid;
 // `SheetwriteStore` creates one for a rollback.
 
-import { cellA1 } from "./a1.js";
 import {
   atomicBatchLimits,
   isAtomicBatch,
@@ -46,7 +45,7 @@ import {
 import { cloneCellHyperlink } from "./hyperlink.js";
 import { formulaNameKey } from "./name-key.js";
 import { movedBlock, movedCellBounds } from "./operation-facts.js";
-import { spareOthersCells, writtenCells } from "./others-cells.js";
+import { writtenCells } from "./others-cells.js";
 import { clonePivot, planPivotEdit, pivotRewrites } from "./pivot.js";
 import { cloneJsonValue } from "./plain-data.js";
 import { removedSheetRestores } from "./removed-sheet.js";
@@ -58,6 +57,7 @@ import {
 } from "./restore-block.js";
 import type { PermuteRowsOperation } from "./row-order.js";
 import { cloneQuery, findQuery } from "./saved-query.js";
+import { spareOthersCells } from "./spared-cells.js";
 import { storeEngine } from "./store/engine-registry.js";
 import type { MoveCellsOperation } from "./store/move-cells.js";
 import { normalizedRange, rangesIntersect } from "./store/ranges.js";
@@ -76,7 +76,7 @@ import {
 } from "./transaction-inverses.js";
 import { preparedHistoryBlock, TransactionPreparation } from "./transaction-preparation.js";
 import type { Column } from "./types/cell.js";
-import type { CellAddress, Range, SheetId } from "./types/coordinates.js";
+import type { Range, SheetId } from "./types/coordinates.js";
 import type {
   CommitReason,
   DocumentOp,
@@ -421,18 +421,19 @@ export class DocumentController {
   private spare_others_cells(step: HistoryStep, direction: "undo" | "redo"): HistoryStep | null {
     if (!step.othersCells?.length) return step;
 
-    const { action, spared, inTheWay } = spareOthersCells(step.action, step.othersCells, (range) =>
-      this.first_filled_cell(range),
-    );
-    if (!inTheWay) {
+    const { store } = this.options;
+    const {
+      action,
+      spared,
+      blockedBy: blocked_by,
+    } = spareOthersCells(store, step.action, step.othersCells);
+    if (!blocked_by) {
       if (action.length === 0) this.history.spare(direction, action);
       return { ...step, action, spared };
     }
 
-    const sheet = this.sheet_by_id(inTheWay.sheet)?.name ?? "";
-    const place = `${sheet}!${cellA1(inTheWay.row, inTheWay.col)}`;
     const done = direction === "undo" ? "undone" : "redone";
-    const message = `"${step.name}" can't be ${done} while ${place} holds what someone else wrote.`;
+    const message = `"${step.name}" can't be ${done} while ${blocked_by} holds what someone else wrote.`;
     const issue: MutationIssue = {
       kind: "invalid-operation",
       severity: "error",
@@ -448,20 +449,6 @@ export class DocumentController {
     } else this.history.refuseUndo(message);
 
     this.options.onMutationRejected([issue]);
-    return null;
-  }
-
-  private first_filled_cell({ sheet, start, end }: Range): CellAddress | null {
-    const { store } = this.options;
-    const last_row = Math.min(end.row, (this.sheet_by_id(sheet)?.rowCount ?? 0) - 1);
-    const last_col = Math.min(end.col, (this.sheet_by_id(sheet)?.columns.length ?? 0) - 1);
-
-    for (let row = start.row; row <= last_row; row++) {
-      for (let col = start.col; col <= last_col; col++) {
-        const addr = { sheet, row, col };
-        if (store.getCell(addr).resolved !== null || store.getFormula(addr) !== null) return addr;
-      }
-    }
     return null;
   }
 

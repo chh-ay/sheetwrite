@@ -99,34 +99,27 @@ pub fn range_without(
     #[wasm_bindgen(param_description = "The same four numbers for each range to leave out.")]
     holes: &[u32],
 ) -> Vec<u32> {
-    let mut left = areas_of(range);
-    for hole in areas_of(holes) {
-        left = left
-            .into_iter()
-            .flat_map(|area| area.without(hole))
-            .collect();
-    }
-
-    left.into_iter()
+    let holes = areas_of(holes);
+    areas_of(range)
+        .into_iter()
+        .flat_map(|area| area.without_all(&holes))
         .flat_map(|area| [area.first(), area.last()])
         .flat_map(|cell| [cell.row.index(), cell.col.index()])
         .collect()
 }
 
 fn areas_of(corners: &[u32]) -> Vec<Area> {
-    let cell = |row, col| {
+    let cell = |row, column| {
         Some(CellPos {
             row: Row::new(row)?,
-            col: Col::new(col)?,
+            col: Col::new(column)?,
         })
     };
 
-    corners
-        .chunks_exact(4)
-        .filter_map(|corner| {
-            let &[top, left, bottom, right] = corner else {
-                return None;
-            };
+    let (areas, _) = corners.as_chunks();
+    areas
+        .iter()
+        .filter_map(|&[top, left, bottom, right]| {
             Some(Area::new(cell(top, left)?, cell(bottom, right)?))
         })
         .collect()

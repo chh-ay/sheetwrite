@@ -1,22 +1,13 @@
-// The cells that someone else wrote since a step of the user. Undo and redo leave them alone, as they
-// do with notes and names (`history-items.ts`). A step that can't leave a single cell out, because it
-// deletes its row or puts another cell there, waits until the cell is empty.
+// The cells that someone else wrote since a step of the user, and where they are on the sheet that the
+// step applies to. `spared-cells.ts` leaves them out of undo and redo.
 
-import { type AxisSwap, axisChange } from "./axis-resize.js";
+import { type AxisChange, type AxisSwap, axisChange } from "./axis-resize.js";
 import { getEngine } from "./engine.js";
-import type { HistoryAction, HistoryPart } from "./history.js";
 import { movedBlock } from "./operation-facts.js";
-import {
-  cellCount,
-  operationPieces,
-  piecesAfterChange,
-  type RangePiece,
-  wholeRange,
-} from "./range-pieces.js";
-import { decodeRestoreBlock } from "./restore-block.js";
+import { piecesAfterChange, type RangePiece, wholeRange } from "./range-pieces.js";
 import { decodeRowOrder, type PermuteRowsOperation } from "./row-order.js";
 import { cellRange, normalizedRange, rangesIntersect, SHEET_LAST } from "./store/ranges.js";
-import type { CellAddress, Range } from "./types/coordinates.js";
+import type { Range, SheetId } from "./types/coordinates.js";
 import type { DocumentOp } from "./types/document.js";
 
 type MoveCellsOperation = Extract<DocumentOp, { op: "moveCells" }>;
@@ -38,7 +29,7 @@ export function writtenCells(operation: DocumentOp): Range | null {
   }
 }
 
-function intersection(left: Range, right: Range): Range | null {
+export function intersection(left: Range, right: Range): Range | null {
   if (!rangesIntersect(left, right)) return null;
 
   return {
@@ -54,7 +45,8 @@ function intersection(left: Range, right: Range): Range | null {
   };
 }
 
-function pieces_without(piece: RangePiece, holes: readonly Range[]): RangePiece[] {
+/** What is left of a piece outside `holes`. */
+export function piecesWithout(piece: RangePiece, holes: readonly Range[]): RangePiece[] {
   const met = holes.filter((hole) => rangesIntersect(piece.range, hole));
   if (met.length === 0) return [piece];
 
@@ -80,8 +72,9 @@ function pieces_without(piece: RangePiece, holes: readonly Range[]): RangePiece[
   });
 }
 
-const ranges_without = (range: Range, holes: readonly Range[]): Range[] =>
-  pieces_without(wholeRange(range), holes).map((piece) => piece.range);
+export function rangesWithout(range: Range, holes: readonly Range[]): Range[] {
+  return piecesWithout(wholeRange(range), holes).map((piece) => piece.range);
+}
 
 function after_cut(area: Range, operation: MoveCellsOperation): Range[] {
   const from = normalizedRange(operation.range);
@@ -108,7 +101,7 @@ function after_cut(area: Range, operation: MoveCellsOperation): Range[] {
     };
     const inside = intersection(area, lane);
     return [
-      ...ranges_without(area, [lane]),
+      ...rangesWithout(area, [lane]),
       ...(inside ? piecesAfterChange(wholeRange(inside), swap).map(({ range }) => range) : []),
     ];
   }
@@ -121,34 +114,63 @@ function after_cut(area: Range, operation: MoveCellsOperation): Range[] {
     start: { row: taken.start.row + rows, col: taken.start.col + cols },
     end: { row: taken.end.row + rows, col: taken.end.col + cols },
   };
-  return [...ranges_without(area, [from, to]), ...(moved ? [moved] : [])];
+  return [...rangesWithout(area, [from, to]), ...(moved ? [moved] : [])];
+}
+
+const landings = new WeakMap<PermuteRowsOperation, Uint32Array>();
+
+/** For each row of a sorted range, the row where the sort put it. */
+function landing_rows(operation: PermuteRowsOperation): Uint32Array | null {
+  const known = landings.get(operation);
+  if (known) return known;
+  const order = decodeRowOrder(operation);
+  if (!order) return null;
+
+  const landing = new Uint32Array(order.length);
+  for (const [to, from] of order.entries()) landing[from] = to;
+  landings.set(operation, landing);
+  return landing;
 }
 
 function after_sort(area: Range, operation: PermuteRowsOperation): Range[] {
   const sorted = normalizedRange(operation.range);
   const inside = intersection(area, sorted);
-  const order = inside && decodeRowOrder(operation);
-  if (!order) return [area];
+  const landing = inside && landing_rows(operation);
+  if (!landing) return [area];
 
-  const rows = Array.from(order).flatMap((from, to) => {
-    const row = sorted.start.row + from;
-    if (row < inside.start.row || row > inside.end.row) return [];
-    const at = sorted.start.row + to;
-    return [{ ...inside, start: { ...inside.start, row: at }, end: { ...inside.end, row: at } }];
-  });
-  return [...ranges_without(area, [sorted]), ...rows];
+  const top = sorted.start.row;
+  const rows = landing.slice(inside.start.row - top, inside.end.row - top + 1).sort();
+  const parts = rangesWithout(area, [sorted]);
+
+  let first = 0;
+  for (let index = 1; index <= rows.length; index++) {
+    // Rows that lie together stay one range.
+    if (index < rows.length && rows[index] === rows[index - 1]! + 1) continue;
+    const start = { row: top + rows[first]!, col: inside.start.col };
+    parts.push({ ...inside, start, end: { row: top + rows[index - 1]!, col: inside.end.col } });
+    first = index;
+  }
+
+  return parts;
 }
 
 /** Whether `operation` changes where cells are, so that {@link areasAfter} has to follow it. */
-export function movesAreas(operation: DocumentOp): boolean {
+function moves_areas(operation: DocumentOp): boolean {
   return (
-    axisChange(operation) !== null || operation.op === "moveCells" || operation.op === "permuteRows"
+    line_change(operation) !== null ||
+    operation.op === "moveCells" ||
+    operation.op === "permuteRows"
   );
+}
+
+/** Rows or columns added at the sheet's end move no cell, and only empty ones are taken away there. */
+function line_change(operation: DocumentOp): AxisChange | null {
+  return "atEnd" in operation && operation.atEnd ? null : axisChange(operation);
 }
 
 /** Where `areas` are after `operation`, without the cells that it deletes or replaces with others. */
 export function areasAfter(areas: readonly Range[], operation: DocumentOp): readonly Range[] {
-  const change = axisChange(operation);
+  const change = line_change(operation);
   if (change) {
     return areas.flatMap((area) =>
       piecesAfterChange(wholeRange(area), change).map(({ range }) => range),
@@ -160,125 +182,68 @@ export function areasAfter(areas: readonly Range[], operation: DocumentOp): read
   return areas;
 }
 
-/** `areas` with one more, joined to the last one where the two make a rectangle: someone types down a column. */
-export function withArea(areas: readonly Range[], added: Range): readonly Range[] {
-  const last = areas.at(-1);
-  if (!last || last.sheet !== added.sheet) return [...areas, added];
-  if (ranges_without(added, [last]).length === 0) return areas;
-
-  const same_columns = last.start.col === added.start.col && last.end.col === added.end.col;
-  const same_rows = last.start.row === added.start.row && last.end.row === added.end.row;
-  if (same_columns && last.end.row + 1 === added.start.row) {
-    return [...areas.slice(0, -1), { ...last, end: added.end }];
-  }
-  if (same_rows && last.end.col + 1 === added.start.col) {
-    return [...areas.slice(0, -1), { ...last, end: added.end }];
-  }
-  return [...areas, added];
+/** What a list of operations can do to cells that others wrote. */
+export interface CellReach {
+  /** The operations that change where cells are; {@link areasAfter} follows them. */
+  readonly moving: readonly DocumentOp[];
+  /** For each sheet, the rectangle around the cells that the list writes; null when it moves cells. */
+  readonly written: ReadonlyMap<SheetId, Range> | null;
 }
 
-/** The cells of `areas` that `operation` can't spare: it deletes them, or puts other cells there. */
-function not_spared(areas: readonly Range[], operation: DocumentOp): Range[] {
-  const within = (range: Range) =>
-    areas.map((area) => intersection(area, range)).filter((area) => area !== null);
+const reaches = new WeakMap<readonly DocumentOp[], CellReach>();
 
-  switch (operation.op) {
-    case "removeRows": {
-      const { sheet, at, count } = operation;
-      const end = { row: at + count - 1, col: SHEET_LAST.col };
-      return within({ sheet, start: { row: at, col: 0 }, end });
-    }
-    case "removeColumns": {
-      const { sheet, at, count } = operation;
-      const end = { row: SHEET_LAST.row, col: at + count - 1 };
-      return within({ sheet, start: { row: 0, col: at }, end });
-    }
-    case "removeSheet":
-      return areas.filter(({ sheet }) => sheet === operation.sheet);
-    case "moveCells": {
-      if (operation.shift) return [];
-      const from = normalizedRange(operation.range);
-      return within(movedBlock(operation)).flatMap((area) => ranges_without(area, [from]));
-    }
-    default:
-      return [];
+/** Kept for each list, because every edit of someone else asks for all of them again. */
+export function reachOf(operations: readonly DocumentOp[]): CellReach {
+  let reach = reaches.get(operations);
+  if (reach) return reach;
+
+  const moving = operations.filter(moves_areas);
+  const written = new Map<SheetId, Range>();
+  for (const operation of operations) {
+    const range =
+      operation.op === "removeSheet" ? sheet_range(operation.sheet) : writtenCells(operation);
+    if (range) written.set(range.sheet, around(written.get(range.sheet) ?? range, range));
   }
+
+  reach = { moving, written: moving.length > 0 ? null : written };
+  reaches.set(operations, reach);
+  return reach;
 }
 
-export interface SparedAction {
-  readonly action: HistoryAction;
-  /** How many cells the action left alone. */
-  readonly spared: number;
-  /** A cell that holds someone else's contents and that the action can't leave alone. */
-  readonly inTheWay: CellAddress | null;
-}
+const sheet_range = (sheet: SheetId): Range => ({
+  sheet,
+  start: { row: 0, col: 0 },
+  end: { ...SHEET_LAST },
+});
 
-/**
- * `action` without the cells of `areas`, where others wrote since. The action's operations apply one
- * after the other, so the areas follow each of them. `first_filled` finds a cell with contents.
- */
-export function spareOthersCells(
-  action: HistoryAction,
-  written: readonly Range[],
-  first_filled: (range: Range) => CellAddress | null,
-): SparedAction {
-  let areas = written;
-  let spared = 0;
-  const parts: HistoryPart[] = [];
-
-  const spare = (pieces: readonly RangePiece[]): RangePiece[] => {
-    const left = pieces.flatMap((piece) => pieces_without(piece, areas));
-    const size = (list: readonly RangePiece[]) =>
-      list.reduce((sum, { range }) => sum + cellCount(range), 0);
-    spared += size(pieces) - size(left);
-    return left;
+function around(left: Range, right: Range): Range {
+  return {
+    sheet: left.sheet,
+    start: {
+      row: Math.min(left.start.row, right.start.row),
+      col: Math.min(left.start.col, right.start.col),
+    },
+    end: {
+      row: Math.max(left.end.row, right.end.row),
+      col: Math.max(left.end.col, right.end.col),
+    },
   };
-
-  for (const part of action) {
-    if (part.kind === "rangeSnapshot") {
-      const pieces = spare(part.pieces ?? [wholeRange(part.range)]);
-      if (pieces.length > 0) parts.push({ ...part, pieces });
-      continue;
-    }
-
-    const patches: DocumentOp[] = [];
-    for (const operation of part.patches) {
-      for (const range of not_spared(areas, operation)) {
-        const in_the_way = first_filled(range);
-        if (in_the_way) return { action, spared: 0, inTheWay: in_the_way };
-      }
-
-      const range = operation.op === "moveCells" ? null : writtenCells(operation);
-      if (range && areas.some((area) => rangesIntersect(area, range))) {
-        patches.push(...spared_operation(operation, spare));
-      } else {
-        patches.push(operation);
-      }
-      if (movesAreas(operation)) areas = areasAfter(areas, operation);
-    }
-    if (patches.length > 0) parts.push({ kind: "patches", patches });
-  }
-
-  return { action: parts, spared, inTheWay: null };
 }
 
-function spared_operation(
-  operation: DocumentOp,
-  spare: (pieces: readonly RangePiece[]) => RangePiece[],
-): DocumentOp[] {
-  switch (operation.op) {
-    case "set":
-      return spare([wholeRange(cellRange(operation.addr))]).length > 0 ? [operation] : [];
-    case "setRange":
-    case "setBlock":
-    case "clearRange":
-      return operationPieces(operation, spare([wholeRange(operation.range)]));
-    case "restoreBlock": {
-      const { range } = operation;
-      const block = decodeRestoreBlock(operation);
-      return operationPieces({ op: "setBlock", range, block }, spare([wholeRange(range)]));
-    }
-    default:
-      return [operation];
+/** Areas of cells, each once: someone may write the same cells for hours. */
+export class CellAreas {
+  private readonly areas = new Map<string, Range>();
+
+  constructor(areas: Iterable<Range> = []) {
+    for (const area of areas) this.add(area);
+  }
+
+  add(area: Range): void {
+    const { sheet, start, end } = area;
+    this.areas.set(`${start.row},${start.col},${end.row},${end.col},${sheet}`, area);
+  }
+
+  list(): Range[] {
+    return [...this.areas.values()];
   }
 }

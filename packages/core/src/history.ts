@@ -21,7 +21,7 @@ import {
 } from "./history-formulas.js";
 import { type PeerItems, withoutItemsOfPeer, withoutMovedItems } from "./history-items.js";
 import { editedCells, isAxisEdit, movedBlock, movedCellBounds } from "./operation-facts.js";
-import { areasAfter, movesAreas, withArea } from "./others-cells.js";
+import { areasAfter, CellAreas, reachOf } from "./others-cells.js";
 import { pivotAxisPlan, pivotSpanAfterMove, rebasePivot } from "./pivot.js";
 import {
   blockPiece,
@@ -35,7 +35,7 @@ import {
 import { decodeRestoreBlock } from "./restore-block.js";
 import { rowOrderAfter } from "./row-order.js";
 import type { MoveCellsOperation } from "./store/move-cells.js";
-import { normalizedRange } from "./store/ranges.js";
+import { normalizedRange, rangesIntersect } from "./store/ranges.js";
 import type { TransactionPreparation } from "./transaction-preparation.js";
 import type { CellAddress, Range, SheetId } from "./types/coordinates.js";
 import type { CommitReason, DocumentOp } from "./types/document.js";
@@ -72,7 +72,7 @@ interface UndoEntry {
   /** A peer edited the document since `undo` and `redo` were read from it. */
   others_wrote?: boolean;
   /** The cells where peers wrote since, on the sheet that the step applies to next. */
-  others_cells?: readonly Range[];
+  others_cells?: CellAreas;
   /** Why the last undo of the step was refused. */
   refusal?: string;
 }
@@ -403,9 +403,8 @@ export class UndoManager {
       if (!entry) continue;
       if (entry.others_cells) {
         const { edits } = change;
-        entry.others_cells = entry.others_cells.flatMap((area) =>
-          pieces_after([wholeRange(area)], edits).map(({ range }) => range),
-        );
+        const pieces = pieces_after(entry.others_cells.list().map(wholeRange), edits);
+        entry.others_cells = new CellAreas(pieces.map(({ range }) => range));
       }
       const size = entry_size(entry);
       const passed = rebase(entry, change);
@@ -548,7 +547,7 @@ export class UndoManager {
       name: entry.name,
       shortened: entry.shortened === true,
       othersWrote: entry.others_wrote,
-      othersCells: entry.others_cells,
+      othersCells: entry.others_cells?.list(),
       refusal: entry.refusal,
     };
   }
@@ -569,17 +568,17 @@ export class UndoManager {
 
       for (const entry of [...entries].reverse()) {
         if (areas.length === 0) break;
-        entry.others_cells = areas.reduce(withArea, entry.others_cells ?? []);
-
-        const parts =
-          entries === this.undo_stack
-            ? entry.undo
-            : [{ kind: "patches" as const, patches: entry.redo }];
-        for (const part of parts) {
-          if (part.kind === "patches") {
-            areas = moving_operations(part.patches).reduce(areasAfter, areas);
-          }
+        for (const area of areas) {
+          if (!can_reach(entry, area)) continue;
+          entry.others_cells ??= new CellAreas();
+          entry.others_cells.add(area);
         }
+
+        const lists =
+          entries === this.undo_stack
+            ? entry.undo.flatMap((part) => (part.kind === "patches" ? [part.patches] : []))
+            : [entry.redo];
+        for (const list of lists) areas = reachOf(list).moving.reduce(areasAfter, areas);
       }
     }
   }
@@ -673,7 +672,7 @@ export class UndoManager {
       name: entry.name,
       shortened: entry.shortened === true,
       othersWrote: entry.others_wrote,
-      othersCells: entry.others_cells,
+      othersCells: entry.others_cells?.list(),
       refusal: entry.refusal,
     };
   }
@@ -838,16 +837,22 @@ function moves_cells(operation: DocumentOp): boolean {
   );
 }
 
-/** The operations of a list that move cells, looked up again with every edit of someone else. */
-const moving = new WeakMap<readonly DocumentOp[], readonly DocumentOp[]>();
+/** Whether undo or redo of `entry` can write, move or delete cells of `area`. */
+function can_reach(entry: UndoEntry, area: Range): boolean {
+  const reached = (operations: readonly DocumentOp[]): boolean => {
+    const { written } = reachOf(operations);
+    const range = written?.get(area.sheet);
+    return written === null || (range !== undefined && rangesIntersect(range, area));
+  };
 
-function moving_operations(patches: readonly DocumentOp[]): readonly DocumentOp[] {
-  let found = moving.get(patches);
-  if (!found) {
-    found = patches.filter(movesAreas);
-    moving.set(patches, found);
-  }
-  return found;
+  return (
+    reached(entry.redo) ||
+    entry.undo.some((part) =>
+      part.kind === "patches"
+        ? reached(part.patches)
+        : snapshot_pieces(part).some(({ range }) => rangesIntersect(range, area)),
+    )
+  );
 }
 
 function dispose_parts(action: HistoryAction): void {

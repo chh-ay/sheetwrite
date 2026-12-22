@@ -146,6 +146,32 @@ describe("undo and redo leave a cell alone that someone else has written since",
     expect(others).not.toContain("mine");
   });
 
+  test("a whole column of theirs in rows that I sorted twice", () => {
+    const { me, peer, controller, cells } = open_document();
+    me(clear(area(0, 0, 9, 3)));
+    for (const order of [
+      [3, 1, 4, 0, 5, 9, 2, 6, 8, 7],
+      [2, 7, 1, 8, 0, 4, 5, 9, 3, 6],
+    ]) {
+      me({
+        op: "permuteRows",
+        range: area(0, 0, 9, 3),
+        encoding: "u32le-base64-v1",
+        order: encodeRowOrder(Uint32Array.from(order)),
+      });
+    }
+    peer(...Array.from({ length: 5 }, (_, row) => type(row, 1, `theirs${row}`)));
+
+    for (const _step of [1, 2, 3]) controller.undo();
+    const theirs = cells().map((row) => row[1]);
+    expect(theirs.filter((value) => String(value).startsWith("theirs"))).toHaveLength(5);
+    // The row that the second sort put first came from row 2, which the first sort took from row 4.
+    expect(theirs[4]).toBe("theirs0");
+    expect(cells().map((row) => row[0])).toEqual(
+      Array.from({ length: ROWS }, (_, row) => `${row},0`),
+    );
+  });
+
   test("and still undo what I typed after them", () => {
     const { me, peer, controller, value } = open_document();
     me(type(2, 1, "first"));

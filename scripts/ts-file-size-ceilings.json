@@ -18,5 +18,16 @@
     "packages/core/src/types/grid.ts": 2320,
     "packages/xlsx/src/pivot.ts": 2986
   },
-  "raises": []
+  "raises": [
+    {
+      "file": "packages/core/src/document-controller.ts",
+      "lines": 1678,
+      "reason": "Undo and redo leave out what someone else wrote, and give a step up that is refused twice."
+    },
+    {
+      "file": "packages/core/src/types/grid.ts",
+      "lines": 2322,
+      "reason": "The history-step event says how many cells were left alone."
+    }
+  ]
 }
