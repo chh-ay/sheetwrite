@@ -736,10 +736,6 @@ pub(crate) fn resident(id: u16) -> bool {
     crate::families::is_resident(family(id).module)
 }
 
-pub(crate) fn module(id: u16) -> Module {
-    family(id).module
-}
-
 /// The array hooks of the family of `id` when they evaluate this call as an
 /// array; `None` for a family without them or a call they leave scalar.
 pub(super) fn array_hooks(
