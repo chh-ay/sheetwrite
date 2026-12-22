@@ -169,7 +169,12 @@ a script nobody will run.
   with it: a build inside a checkout is driven by that checkout's own driver.
 - **`excel-score.ts` counts how often a build agrees with recorded Excel
   results**, function by function. With two builds it lists the rows that got
-  better and worse.
+  better and worse. The recordings aren't in the repository. Each JSON file has
+  `groups`; a group has an `id`, the cells it starts from (`cells`, or a `grid`
+  from A1), the cell `at` which formulas are entered, and `results`: each with a
+  `formula`, Excel's `value` (`{ n, bits }`, `{ t }`, `{ b }`, `{ e }` or null)
+  and, for a spill, its `spill` range and `values`. A group of edits has `steps`
+  and the ranges read `after` them. `engine-compare/recordings.ts` has the types.
 - **`release:*` assumes a clean tree and specific artifact layouts.** Running it
   casually produces confusing local state. Contributors only ever need
   `bunx changeset` to add a changelog entry.

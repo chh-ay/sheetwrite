@@ -134,6 +134,7 @@ export type CaseFamily =
   | "copied"
   | "numbers"
   | "patterns"
+  | "searches"
   | "long"
   | "edit"
   | "surface";
@@ -234,6 +235,8 @@ export interface CaseRun {
   /** The full observations of the steps the request asked for, by step. */
   details: Record<number, Observation>;
   inconsistencies: Inconsistency[];
+  /** Reads of a sheet too large to read whole. */
+  partlyRead: number;
   /** What the areas of the request showed, in its order; shorter when the run failed. */
   readings?: AreaReading[];
   failure?: Failure;

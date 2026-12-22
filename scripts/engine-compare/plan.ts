@@ -11,6 +11,7 @@ import {
   seedCalls,
   type SeedCalls,
 } from "./formulas.js";
+import { lookupSearchCase } from "./lookup-searches.js";
 import { numberTextCase } from "./number-texts.js";
 import { Random } from "./random.js";
 import { conformanceCases, readWorkbooks, type RecordedWorkbook } from "./recorded.js";
@@ -27,6 +28,7 @@ export interface RunSize {
   copied: number;
   numbers: number;
   patterns: number;
+  searches: number;
   long: number;
   edit: number;
   edge: number;
@@ -41,6 +43,7 @@ export const RUN_SIZES: Record<"short" | "long", RunSize> = {
     copied: 1_000,
     numbers: 500,
     patterns: 500,
+    searches: 500,
     long: 40,
     edit: 3_000,
     edge: 6,
@@ -53,6 +56,7 @@ export const RUN_SIZES: Record<"short" | "long", RunSize> = {
     copied: 100_000,
     numbers: 50_000,
     patterns: 50_000,
+    searches: 100_000,
     long: 1_000,
     edit: 400_000,
     edge: 40,
@@ -145,6 +149,11 @@ export async function planRun(seed: number, size: RunSize): Promise<Plan> {
   for (let index = 1; index <= size.patterns; index++) {
     const id = `patterns.${index}`;
     add("patterns", id, (random) => textPatternCase(random, id));
+  }
+
+  for (let index = 1; index <= size.searches; index++) {
+    const id = `searches.${index}`;
+    add("searches", id, (random) => lookupSearchCase(random, id));
   }
 
   for (let index = 1; index <= size.long; index++) {

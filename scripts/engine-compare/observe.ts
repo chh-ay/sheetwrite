@@ -20,6 +20,8 @@ const TEXT_SHOWN = 200;
 const WINDOW_CELL_LIMIT = 400_000;
 /** Cells read one by one from a sheet whose used area is larger than a window. */
 const SPARSE_CELL_LIMIT = 20_000;
+/** Rows read of a spill or pivot on such a sheet, besides its last cell. */
+const SPILL_ROWS_LIMIT = 1_000;
 /** The rules of one word in a window's conditional matches. */
 const MASK_BITS = 32;
 const UTF8_DECODER = new TextDecoder();
@@ -232,7 +234,7 @@ export function readRanges(ranges: Uint32Array, sheet: ReadableSheet, facts: Fac
 /**
  * Every value the sheet shows and the conditional-format rules that hold for
  * each cell, read as one window when its used area allows; reading cell by
- * cell gives no rules.
+ * cell gives no rules. Returns false when a sheet was too large to read whole.
  */
 export function readValues(
   store: CellStore,
@@ -242,7 +244,7 @@ export function readValues(
   window: boolean,
   values: Facts,
   formats: Facts,
-): void {
+): boolean {
   const rows = store.rowCount(sheet.handle);
   const cols = store.colCount(sheet.handle);
   let bottom = 0;
@@ -261,29 +263,31 @@ export function readValues(
   // A margin past the used area shows a value left where no cell should be.
   bottom = Math.min(rows, bottom + 4);
   right = Math.min(cols, right + 2);
-  if (bottom === 0 || right === 0) return;
+  if (bottom === 0 || right === 0) return true;
 
   if (window && bottom * right <= WINDOW_CELL_LIMIT) {
     readWindow(store, sheet, { row: 0, col: 0, rows: bottom, cols: right }, values, formats);
-    return;
+    return true;
   }
 
   const cells = new Map<string, [number, number]>();
+  let whole = filled.every(({ rows: count }) => count <= SPILL_ROWS_LIMIT);
   const add = (row: number, col: number) => {
-    if (row < rows && col < cols && cells.size < SPARSE_CELL_LIMIT) {
-      cells.set(`${row},${col}`, [row, col]);
-    }
+    if (row >= rows || col >= cols) return;
+    if (cells.size < SPARSE_CELL_LIMIT) cells.set(`${row},${col}`, [row, col]);
+    else whole = false;
   };
 
   for (const { row, col } of saved) add(row, col);
   for (const rect of filled) {
     add(rect.row + rect.rows - 1, rect.col + rect.cols - 1);
-    for (let row = rect.row; row < rect.row + Math.min(rect.rows, 1_000); row++) {
+    for (let row = rect.row; row < rect.row + Math.min(rect.rows, SPILL_ROWS_LIMIT); row++) {
       for (let col = rect.col; col < rect.col + rect.cols; col++) add(row, col);
     }
   }
 
   readCells(store, sheet, [...cells.values()], values);
+  return whole;
 }
 
 /** Half-open rectangles `[top, bottom, left, right]`. */

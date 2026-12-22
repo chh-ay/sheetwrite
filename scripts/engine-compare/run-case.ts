@@ -95,6 +95,7 @@ export class CaseRunner {
     hashes: [],
     details: {},
     inconsistencies: this.inconsistencies,
+    partlyRead: 0,
     called: [],
   };
 
@@ -128,6 +129,8 @@ export class CaseRunner {
     } catch (error) {
       this.run.failure = failure_of(error, this.step);
     }
+
+    this.run.partlyRead = this.driver.partlyRead;
 
     return this.run;
   }
@@ -289,8 +292,7 @@ export class CaseRunner {
   }
 
   private is_loaded(): boolean {
-    const { store } = this.driver;
-    return this.driver.liveSheets().every(({ handle }) => store.isFullyLoaded(handle));
+    return this.driver.liveSheets().every((sheet) => this.driver.isLoaded(sheet));
   }
 
   private check_rebuilt(check: "reload" | "storage"): void {
@@ -350,7 +352,14 @@ export function readAreas(
   areas: readonly ReadArea[],
 ): CaseRun {
   const readings: AreaReading[] = [];
-  const run: CaseRun = { hashes: [], details: {}, inconsistencies: [], called: [], readings };
+  const run: CaseRun = {
+    hashes: [],
+    details: {},
+    inconsistencies: [],
+    partlyRead: 0,
+    called: [],
+    readings,
+  };
   let current = 0;
 
   try {

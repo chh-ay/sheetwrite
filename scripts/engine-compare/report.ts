@@ -108,6 +108,7 @@ export function reportText(result: CompareResult): string {
     `${isClean(result) ? "Clean" : "Not clean"}: ${result.cases} cases, ${result.steps} steps compared, ${result.stepsNotCompared} not compared after an earlier difference, crash or hang.`,
     "",
     `- Engines: ${result.engines.before} before, ${result.engines.after} after`,
+    `- Reads of a sheet too large to compare every cell: ${result.partlyRead}`,
     `- Exports only in the older build: ${only(before.exports, after.exports)}; only in the newer: ${only(after.exports, before.exports)}`,
     `- Formula functions only in the older build: ${only(before.formulas, after.formulas)}; only in the newer: ${only(after.formulas, before.formulas)}`,
     `- Recorded Excel results: ${excel.checks}; the older build gives ${excel.agree.before} of them, the newer ${excel.agree.after}`,

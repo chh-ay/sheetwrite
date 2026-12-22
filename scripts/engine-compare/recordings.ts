@@ -85,6 +85,26 @@ export interface RecordedCase {
   independent: boolean;
 }
 
+/** A hash of everything entered before each row is read, so a score is only reused for the same input. */
+export function inputHashes(cases: readonly RecordedCase[]): Map<string, string> {
+  const hashes = new Map<string, string>();
+
+  for (const { setup, steps, rows, independent } of cases) {
+    const base = Bun.hash(JSON.stringify(setup));
+    const upto: bigint[] = [];
+    let last = base;
+
+    for (const step of steps) {
+      last = BigInt(Bun.hash(JSON.stringify(step), independent ? base : last));
+      upto.push(last);
+    }
+
+    for (const { id, step } of rows) hashes.set(id, (upto[step] ?? base).toString(36));
+  }
+
+  return hashes;
+}
+
 export interface Recordings {
   cases: RecordedCase[];
   /** Recorded rows that this tool cannot set up in the engine, by reason. */

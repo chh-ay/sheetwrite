@@ -60,7 +60,7 @@ export class EngineProcess {
       "late" in reply
         ? { kind: "hang" as const, step: -1, message: `no result in ${timeout_ms / 1000} s` }
         : { kind: "exit" as const, step: -1, message: "ended" in reply ? reply.ended : "no run" };
-    return { hashes: [], details: {}, inconsistencies: [], failure, called: [] };
+    return { hashes: [], details: {}, inconsistencies: [], partlyRead: 0, failure, called: [] };
   }
 
   async start(): Promise<Surface> {

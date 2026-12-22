@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
 import { engineFingerprint } from "./engine-compare/fingerprint.js";
-import { readRecordings, type RecordedRow } from "./engine-compare/recordings.js";
+import { inputHashes, readRecordings, type RecordedRow } from "./engine-compare/recordings.js";
 import { isWorse, OUTCOMES, type RowScore, scoreBuild } from "./engine-compare/score.js";
 
 /**
@@ -43,11 +43,20 @@ if (recordings === undefined || builds.length < 1 || builds.length > 2) {
 /** What score.json holds: each row with its score by every engine, in the order of `engines`. */
 interface ScoreFile {
   engines: string[];
-  rows: { id: string; subject: string; text: string; excel: string; scores: RowScore[] }[];
+  rows: {
+    id: string;
+    subject: string;
+    text: string;
+    excel: string;
+    /** A hash of the cells and steps entered before it. */
+    input: string;
+    scores: RowScore[];
+  }[];
 }
 
 const { cases, skipped } = await readRecordings(resolve(recordings));
 const rows = cases.flatMap((made) => made.rows);
+const inputs = inputHashes(cases);
 const known: ScoreFile = options.known
   ? await Bun.file(options.known).json()
   : { engines: [], rows: [] };
@@ -55,12 +64,12 @@ const known: ScoreFile = options.known
 /** The known scores of the engine with this fingerprint, for the rows that are still the same. */
 function known_scores(fingerprint: string): Map<string, RowScore> {
   const at = known.engines.indexOf(fingerprint);
-  const current = new Map(rows.map((row) => [row.id, `${row.text}\n${excel_shown(row)}`]));
+  const current = new Map(rows.map((row) => [row.id, `${inputs.get(row.id)} ${excel_shown(row)}`]));
 
   return new Map(
-    known.rows.flatMap(({ id, text, excel, scores }) => {
+    known.rows.flatMap(({ id, input, excel, scores }) => {
       const score = scores[at];
-      return score && current.get(id) === `${text}\n${excel}` ? [[id, score] as const] : [];
+      return score && current.get(id) === `${input} ${excel}` ? [[id, score] as const] : [];
     }),
   );
 }
@@ -190,6 +199,7 @@ const file: ScoreFile = {
     subject: row.subject,
     text: row.text,
     excel: excel_shown(row),
+    input: inputs.get(row.id) ?? "",
     scores: scored.flatMap(({ scores }) => scores.get(row.id) ?? []),
   })),
 };

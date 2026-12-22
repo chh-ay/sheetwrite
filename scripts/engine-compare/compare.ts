@@ -65,6 +65,8 @@ export interface CompareResult {
   groups: FindingGroup[];
   /** Steps nobody compared, because the case had differed, crashed or hung before them. */
   stepsNotCompared: number;
+  /** Reads of a sheet too large to compare every cell. */
+  partlyRead: number;
   notExamined: NotExamined[];
   excel: ExcelTally;
   coverage: CoverageSummary;
@@ -144,6 +146,7 @@ class Comparison {
 
   private steps = 0;
   private steps_not_compared = 0;
+  private partly_read = 0;
 
   constructor(
     private readonly plan: Plan,
@@ -169,6 +172,7 @@ class Comparison {
         cases: makers.length,
         steps: this.steps,
         stepsNotCompared: this.steps_not_compared,
+        partlyRead: this.partly_read,
         surfaces,
         groups,
         notExamined: not_examined,
@@ -211,8 +215,10 @@ class Comparison {
   private async scan(pair: BuildPair, made: EngineCase): Promise<Finding[]> {
     const { steps, excel } = made;
     const runs = await pair.run(steps, { details: excel ? [excel.step] : [] });
+    for (const side of SIDES) this.check_driver_fits(side, runs[side]);
     if (excel) this.tally_excel(made, excel, runs);
     for (const side of SIDES) this.coverage.addCalled(runs[side].called);
+    this.partly_read += runs.after.partlyRead;
     const ran = steps_run(runs);
     this.coverage.addSteps(steps.slice(0, ran));
 
@@ -234,6 +240,13 @@ class Comparison {
     }));
 
     return [...findings, ...(await this.scan_after_failure(pair, made, runs))];
+  }
+
+  /** Ends the run when the driver calls something a build doesn't export: its cases compare nothing. */
+  private check_driver_fits(side: Side, { failure }: Runs[Side]): void {
+    if (failure === undefined || !/is not a (?:function|constructor)/.test(failure.message)) return;
+    const { directories } = this.settings;
+    throw new Error(`driver.ts does not fit ${directories[side]}: ${failure.message}`);
   }
 
   private async symptoms(pair: BuildPair, made: EngineCase, runs: Runs): Promise<Symptom[]> {

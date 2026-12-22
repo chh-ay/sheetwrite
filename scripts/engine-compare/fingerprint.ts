@@ -6,12 +6,15 @@ import { join } from "node:path";
 const SHOWN_DIGITS = 16;
 
 /**
- * A hash of everything that runs in a build: its WebAssembly modules and the
- * JavaScript around them. Two builds with one fingerprint are the same engine.
+ * A hash of everything that runs in a build: its loaders, its WebAssembly
+ * modules and the JavaScript around them. Two builds with one fingerprint are
+ * the same engine.
  */
 export async function engineFingerprint(directory: string): Promise<string> {
-  const names = await readdir(join(directory, "pkg"), { recursive: true });
-  const files = names.filter((name) => /\.(?:wasm|js)$/.test(name)).sort();
+  const loaders = (await readdir(directory)).filter((name) => name.endsWith(".mjs"));
+  const built = await readdir(join(directory, "pkg"), { recursive: true });
+  const modules = built.filter((name) => /\.(?:wasm|js)$/.test(name));
+  const files = [...loaders, ...modules.map((name) => join("pkg", name))].sort();
 
   if (!files.some((name) => name.endsWith(".wasm"))) {
     throw new Error(`${directory} holds no built engine: run \`bun run build:wasm\` first`);
@@ -20,7 +23,7 @@ export async function engineFingerprint(directory: string): Promise<string> {
   const hash = createHash("sha256");
   for (const file of files) {
     hash.update(`${file}\0`);
-    hash.update(await readFile(join(directory, "pkg", file)));
+    hash.update(await readFile(join(directory, file)));
   }
 
   return hash.digest("hex").slice(0, SHOWN_DIGITS);

@@ -108,6 +108,8 @@ export class CaseDriver {
   store: CellStore;
   definitions = new Definitions();
   report: ChangeReport;
+  /** Reads of a sheet too large to read whole. */
+  partlyRead = 0;
   private order: number[] = [];
   private undo_stack: HistoryEntry[] = [];
   private redo_stack: HistoryEntry[] = [];
@@ -1186,6 +1188,13 @@ export class CaseDriver {
     return { values, refused, ...(spill === undefined ? {} : { spill }) };
   }
 
+  /** Whether every cell of `sheet` is loaded, as it is in one that isn't paged. */
+  isLoaded({ handle }: SheetState): boolean {
+    const { store } = this;
+    const [rows, cols] = [store.rowCount(handle), store.colCount(handle)];
+    return rows === 0 || cols === 0 || store.rangeFullyLoaded(handle, 0, 0, rows - 1, cols - 1);
+  }
+
   private observe_sheet(sheet: SheetState, observation: Observation): void {
     const { store } = this;
     const { index, handle } = sheet;
@@ -1196,9 +1205,7 @@ export class CaseDriver {
       observation.saved[`${index}!${cellName(cell.row, cell.col)}`] = inputFact(cell.input) + style;
     }
 
-    const loaded = store.isFullyLoaded(handle)
-      ? ""
-      : `, ${store.pagedStats(handle)[1]} cells loaded`;
+    const loaded = this.isLoaded(sheet) ? "" : `, ${store.pagedStats(handle)[1]} cells loaded`;
     observation.saved[`${index}`] =
       `${store.rowCount(handle)} rows, ${store.colCount(handle)} columns${loaded}`;
     const filled = readRanges(store.spillRanges(handle), sheet, observation.spills);
@@ -1208,7 +1215,10 @@ export class CaseDriver {
       filled.push(...this.observe_pivots(sheet, observation.pivots));
     }
 
-    readValues(store, sheet, saved, filled, this.window, observation.values, observation.formats);
+    const { values, formats } = observation;
+    if (!readValues(store, sheet, saved, filled, this.window, values, formats)) {
+      this.partlyRead += 1;
+    }
     // A cell of a page that is not loaded shows an error nobody entered; `saved` counts those cells.
     for (const [label, value] of Object.entries(observation.values)) {
       if (value === "#GETTING_DATA" && !(label in observation.saved))
