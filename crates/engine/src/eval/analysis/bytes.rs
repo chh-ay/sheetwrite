@@ -1,4 +1,4 @@
-//! Byte, width and Thai text functions of the full engine: `LENB`, `LEFTB`,
+//! Byte, width and Thai text functions: `LENB`, `LEFTB`,
 //! `RIGHTB`, `MIDB`, `REPLACEB`, `FINDB`, `SEARCHB`, `ASC`, `DBCS` and
 //! `BAHTTEXT`.
 //!

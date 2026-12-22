@@ -1,4 +1,4 @@
-//! Extra calendar functions for the full engine.
+//! Extra calendar functions.
 
 use crate::convert::{div_floor_nonnegative, rem_floor_nonnegative};
 

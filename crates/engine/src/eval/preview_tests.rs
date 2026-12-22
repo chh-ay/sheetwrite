@@ -245,19 +245,16 @@ fn cell_by_cell_reads_and_arrays_have_smaller_limits() {
         number(&preview(&store, sheet, "=ROWS(SEQUENCE(10000))")),
         10_000.0
     );
-    #[cfg(feature = "analysis")]
-    {
-        // SUMSQ scans numeric payloads directly, but evaluates logical cells
-        // individually; these must use the smaller read budget.
-        for row in 0..50_001 {
-            store.set_bool(sheet, row, 0, true, 0);
-        }
-        store.commit_sources();
-        assert_eq!(
-            preview(&store, sheet, "=SUMSQ(A1:A50001)").status(),
-            FormulaPreviewStatus::CostLimit
-        );
+    // SUMSQ scans numeric payloads directly, but evaluates logical cells
+    // individually; these must use the smaller read budget.
+    for row in 0..50_001 {
+        store.set_bool(sheet, row, 0, true, 0);
     }
+    store.commit_sources();
+    assert_eq!(
+        preview(&store, sheet, "=SUMSQ(A1:A50001)").status(),
+        FormulaPreviewStatus::CostLimit
+    );
     // Ordinary evaluation keeps its own, larger limits.
     store.set_formula(sheet, 0, 1, "=ROWS(SEQUENCE(20000))", 0);
     store.commit_sources();
@@ -312,7 +309,7 @@ fn previews_leave_values_spills_dirty_state_strings_and_dependencies_unchanged()
     let before = previewed.export_memory_state();
     let strings = previewed.strings.len();
 
-    let mut sources = vec![
+    let sources = [
         (
             "=INDIRECT(\"E5\")+INDIRECT(\"A2\")",
             FormulaPreviewStatus::Value,
@@ -328,11 +325,9 @@ fn previews_leave_values_spills_dirty_state_strings_and_dependencies_unchanged()
         ("=SEQUENCE(2,2)", FormulaPreviewStatus::Array),
         ("=SEQUENCE(20000)", FormulaPreviewStatus::CostLimit),
         ("=A1+RAND()", FormulaPreviewStatus::UnsafeFunction),
+        ("=LAMBDA(x,x*2)(A1)", FormulaPreviewStatus::Value),
+        ("=MAP(A1:A3,LAMBDA(v,v&\"!\"))", FormulaPreviewStatus::Array),
     ];
-    if cfg!(feature = "analysis") {
-        sources.push(("=LAMBDA(x,x*2)(A1)", FormulaPreviewStatus::Value));
-        sources.push(("=MAP(A1:A3,LAMBDA(v,v&\"!\"))", FormulaPreviewStatus::Array));
-    }
     for (source, status) in sources {
         assert_eq!(
             preview(&previewed, sheet, source).status(),
@@ -361,7 +356,6 @@ fn previews_leave_values_spills_dirty_state_strings_and_dependencies_unchanged()
     }
 }
 
-#[cfg(feature = "analysis")]
 mod full_engine {
     use std::rc::Rc;
 

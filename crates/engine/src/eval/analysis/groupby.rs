@@ -1,4 +1,4 @@
-//! Bounded grouping and pivot aggregation for the full engine.
+//! Bounded grouping and pivot aggregation.
 use rustc_hash::FxHashMap;
 use std::cmp::Ordering;
 

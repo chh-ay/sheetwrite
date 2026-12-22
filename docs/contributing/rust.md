@@ -22,7 +22,7 @@ bun scripts/check-engine-exports.ts  # after build:packages: callers of generate
   root also holds the one `.clippy.toml` and `.rustfmt.toml` that all three
   crates use.
 - **Every build is linted.** Clippy runs on the native build with tests and
-  on the shipped WASM library, with and without the `analysis` feature.
+  on the shipped WASM library.
 - **Counts can only go down.** Lints that still have violations are set to
   `warn` while they are fixed. `scripts/rust-lint-baseline.json` holds their
   count per crate. The check fails when a count rises above it, so a new

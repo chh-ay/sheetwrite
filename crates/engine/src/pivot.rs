@@ -1,4 +1,4 @@
-//! Incremental cache of one pivot table (the full engine's pivot feature; the
+//! Incremental cache of one pivot table (the
 //! `PIVOTBY` formula does not use it).
 //!
 //! For each source row the cache keeps the group it belongs to on the row

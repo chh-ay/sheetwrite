@@ -71,7 +71,7 @@ thread_local! {
 /// - every binding of every LET in it is a scalar computation
 ///   ([`scalar_binding`]);
 /// - nothing in it resolves references at run time (`OFFSET`, `INDIRECT`),
-///   and on the full engine it calls no analysis function, so `LAMBDA`
+///   and it calls no analysis function, so `LAMBDA`
 ///   capture and calls through bindings keep the expanding path.
 pub(crate) fn let_resolvable(arguments: &[Ast], names: NameScope<'_>) -> bool {
     expand_let_ast(arguments).is_ok()
@@ -93,18 +93,16 @@ fn lets_have_scalar_bindings(arguments: &[Ast], names: NameScope<'_>) -> bool {
         .is_some_and(|result| nested_lets_scalar(result, names))
 }
 
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "every other node holds no LET"
+)]
 fn nested_lets_scalar(ast: &Ast, names: NameScope<'_>) -> bool {
     let nested = |child: &Ast| nested_lets_scalar(child, names);
     match ast {
         Ast::Func(Func::Let, arguments, _) => lets_have_scalar_bindings(arguments, names),
-        #[cfg(feature = "analysis")]
         Ast::Func(Func::Analysis(_), ..) | Ast::UnknownFunc(_) | Ast::Lambda(_) => false,
         Ast::Func(_, arguments, _) => arguments.iter().all(nested),
-        #[cfg(not(feature = "analysis"))]
-        Ast::UnknownFunc(call) => {
-            let arguments = &call.args;
-            arguments.iter().all(nested)
-        }
         Ast::Bin(_, left, right, _) | Ast::Cmp(_, left, right, _) => nested(left) && nested(right),
         Ast::Neg(inner, _) | Ast::Pos(inner, _) | Ast::Percent(inner, _) => nested(inner),
         _ => true,
@@ -137,9 +135,10 @@ pub(crate) fn scalar_binding(expression: &Ast, names: NameScope<'_>) -> bool {
         | Ast::UnknownFunc(..)
         | Ast::LetSlot { .. }
         | Ast::LetName { .. }
-        | Ast::Array { .. } => false,
-        #[cfg(feature = "analysis")]
-        Ast::Parameter { .. } | Ast::Lambda(_) | Ast::RegexPattern(_) => false,
+        | Ast::Array { .. }
+        | Ast::Parameter { .. }
+        | Ast::Lambda(_)
+        | Ast::RegexPattern(_) => false,
     }
 }
 
@@ -172,9 +171,10 @@ fn scalar_operand(ast: &Ast, names: NameScope<'_>) -> bool {
         | Ast::UnknownFunc(..)
         | Ast::LetSlot { .. }
         | Ast::LetName { .. }
-        | Ast::Array { .. } => false,
-        #[cfg(feature = "analysis")]
-        Ast::Parameter { .. } | Ast::Lambda(_) | Ast::RegexPattern(_) => false,
+        | Ast::Array { .. }
+        | Ast::Parameter { .. }
+        | Ast::Lambda(_)
+        | Ast::RegexPattern(_) => false,
     }
 }
 
@@ -185,14 +185,13 @@ fn scalar_operand(ast: &Ast, names: NameScope<'_>) -> bool {
 ///   `ANCHORARRAY` (spill references) and `LET`;
 /// - calls that produce an array ([`ast_produces_array`]): the array
 ///   functions and anything over them;
-/// - on the full engine, analysis functions, whose array hooks decide their
+/// - analysis functions, whose array hooks decide their
 ///   shape;
 /// - calls whose arguments hold a LET that cannot resolve.
 fn call_has_scalar_result(call: &Ast, names: NameScope<'_>) -> bool {
     let Ast::Func(func, arguments, _) = call else {
         return false;
     };
-    #[cfg(feature = "analysis")]
     if matches!(func, Func::Analysis(_)) {
         return false;
     }

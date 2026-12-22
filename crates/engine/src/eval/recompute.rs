@@ -660,10 +660,7 @@ impl CellStore {
                     (data.formulas.has_volatile() && !data.formulas.has_dirty()).then_some(sheet)
                 }),
             );
-            #[cfg(feature = "host-functions")]
-            {
-                seeds = self.with_custom_volatile_seeds(seeds);
-            }
+            seeds = self.with_custom_volatile_seeds(seeds);
         }
 
         self.recompute_seed_sheets(&seeds);
@@ -676,10 +673,7 @@ impl CellStore {
         let volatile_sheets: Vec<SheetHandle> = SheetHandle::enumerate(self.sheets.iter())
             .filter_map(|(sheet, data)| data.formulas.has_volatile().then_some(sheet))
             .collect();
-        #[cfg(feature = "host-functions")]
         let seeds = self.with_custom_volatile_seeds(volatile_sheets);
-        #[cfg(not(feature = "host-functions"))]
-        let seeds = volatile_sheets;
 
         self.keeping_circular_values(|store| store.recompute_at_volatile_serial(&seeds));
     }
@@ -726,8 +720,7 @@ impl CellStore {
     }
 
     /// Recalculates the formulas of `seeds`, then the pivot tables whose
-    /// sources or outputs the pass changed (the default engine places saved
-    /// output). A workbook without pivots skips the pivot step entirely.
+    /// sources or outputs the pass changed. A workbook without pivots skips the pivot step entirely.
     fn recompute_at_volatile_serial(&mut self, seeds: &[SheetHandle]) {
         self.recompute_formulas(seeds);
 

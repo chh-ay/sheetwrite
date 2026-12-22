@@ -1,4 +1,4 @@
-//! Pivot tables of the full engine: the definitions the host sends, their
+//! Pivot tables: the definitions the host sends, their
 //! caches, and the output each one spills from its anchor.
 //!
 //! The output is spill state owned by the anchor and never a formula entry,

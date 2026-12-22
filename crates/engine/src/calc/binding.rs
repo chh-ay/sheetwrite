@@ -164,7 +164,6 @@ pub(crate) fn refresh_sheet_spans(ast: &mut Ast, order: &[SheetHandle], names: &
         | Ast::Array { .. } => {
             ast.fold_children_mut(&mut |child| refresh_sheet_spans(child, order, names))
         }
-        #[cfg(feature = "analysis")]
         Ast::Parameter { .. } | Ast::Lambda(_) | Ast::RegexPattern(_) => {
             ast.fold_children_mut(&mut |child| refresh_sheet_spans(child, order, names))
         }
@@ -217,7 +216,7 @@ pub(crate) type NameBinder<'a> = dyn FnMut(&str, bool) -> Option<Ast> + 'a;
 
 /// Bind the defined names of a parsed formula in place, after its sheet
 /// references have stable handles: each name becomes what `resolve` gives
-/// it, and on the full engine a call of a name that `resolve` binds becomes
+/// it, and a call of a name that `resolve` binds becomes
 /// a call of the name's value. A LET or LAMBDA name shadows a defined name
 /// in its scope and stays as written.
 pub(crate) fn bind_defined_names(mut ast: Ast, resolve: &mut NameBinder<'_>) -> Ast {
@@ -229,12 +228,9 @@ fn is_local(locals: &[Box<str>], name: &str) -> bool {
     locals.iter().any(|local| local.eq_ignore_ascii_case(name))
 }
 
-#[cfg_attr(
-    feature = "analysis",
-    expect(
-        clippy::wildcard_enum_match_arm,
-        reason = "Ast has variants that exist only with the analysis feature, so a full list differs between builds; every other node binds through its children"
-    )
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "every other node binds through its children"
 )]
 fn bind_names_in(ast: &mut Ast, resolve: &mut NameBinder<'_>, locals: &mut Vec<Box<str>>) {
     match ast {
@@ -257,7 +253,6 @@ fn bind_names_in(ast: &mut Ast, resolve: &mut NameBinder<'_>, locals: &mut Vec<B
             bind_names_in(&mut arguments[last], resolve, locals);
             locals.truncate(outer);
         }
-        #[cfg(feature = "analysis")]
         Ast::Func(Func::Analysis(crate::eval::analysis::LAMBDA_ID), arguments, _) => {
             let outer = locals.len();
             if let Some((body, parameters)) = arguments.split_last_mut() {
@@ -274,9 +269,6 @@ fn bind_names_in(ast: &mut Ast, resolve: &mut NameBinder<'_>, locals: &mut Vec<B
                 bind_names_in(argument, resolve, locals);
             }
             // `MYFN(A1)` calls the LAMBDA that the defined name MYFN holds.
-            // LAMBDA needs the full engine; the default engine leaves the call
-            // unknown, so it returns #NAME? as LAMBDA itself does there.
-            #[cfg(feature = "analysis")]
             if !is_local(locals, &call.name) {
                 if let Some(callee) = resolve(&call.name, true) {
                     let arguments = std::mem::take(&mut call.args);
@@ -295,7 +287,6 @@ fn bind_names_in(ast: &mut Ast, resolve: &mut NameBinder<'_>, locals: &mut Vec<B
 
 /// A call of the LAMBDA that a defined name holds, in the form an immediate
 /// `LAMBDA(…)(…)` call parses to: the function, then the arguments.
-#[cfg(feature = "analysis")]
 pub(crate) fn named_lambda_call(callee: Ast, arguments: Box<[Ast]>) -> Ast {
     let mut call = Vec::with_capacity(arguments.len() + 1);
     call.push(callee);

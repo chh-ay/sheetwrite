@@ -212,19 +212,12 @@ fn is_union(expression: &Ast, names: NameScope<'_>) -> bool {
     matches!(expression, Ast::Func(Func::Union, ..))
 }
 
-/// `facts` with whether `expression` calls GETPIVOTDATA, a fact only the
-/// analysis engine has.
-#[cfg(feature = "analysis")]
+/// `facts` with whether `expression` calls GETPIVOTDATA.
 fn with_pivot_data_fact(facts: NameFacts, expression: &Ast, names: NameScope<'_>) -> NameFacts {
     facts.with(
         NameFacts::CALLS_PIVOT_DATA,
         crate::eval::analysis::ast_calls_pivot_data(expression, names),
     )
-}
-
-#[cfg(not(feature = "analysis"))]
-const fn with_pivot_data_fact(facts: NameFacts, _: &Ast, _: NameScope<'_>) -> NameFacts {
-    facts
 }
 
 /// Whether `ast` uses a name whose shape can depend on the sheet that reads

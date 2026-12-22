@@ -1,4 +1,4 @@
-//! Scalar probability distributions for the opt-in analysis engine.
+//! Scalar probability distributions.
 
 use super::super::functions::{ensure, require_arity, FuncAccumulator};
 use super::arguments::{bool_arg, number_arg};

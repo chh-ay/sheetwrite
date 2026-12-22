@@ -47,10 +47,6 @@ impl Numbers {
 /// Numbers where rounding and the shortest form are easy to get wrong:
 /// halfway values, decimal fractions, powers of two and ten and their
 /// neighbours, the largest and the subnormal numbers.
-#[expect(
-    clippy::expect_used,
-    reason = "a test helper: a failure fails the test"
-)]
 fn edge_numbers() -> Vec<f64> {
     let mut numbers = vec![
         0.5,
@@ -106,10 +102,6 @@ const RANDOM_DECIMALS: usize = 50_000;
 /// Numbers that the short decimal path reads, or almost does: random
 /// `n / 10^d`, sums that are a short decimal only after rounding (`0.1 +
 /// 0.2`), and numbers on both sides of 10^15.
-#[expect(
-    clippy::expect_used,
-    reason = "a test helper: a failure fails the test"
-)]
 fn decimal_numbers() -> Vec<f64> {
     let mut random = Numbers(SEED ^ 0x5bd1_e995);
     let mut numbers = vec![

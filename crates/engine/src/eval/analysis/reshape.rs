@@ -1,4 +1,4 @@
-//! Dynamic array reshaping for the full engine: TOCOL, TOROW, WRAPROWS,
+//! Dynamic array reshaping: TOCOL, TOROW, WRAPROWS,
 //! WRAPCOLS, EXPAND, HSTACK, VSTACK, and SORTBY.
 //!
 //! `shape` and `bound` read only argument shapes and literal numbers. The
