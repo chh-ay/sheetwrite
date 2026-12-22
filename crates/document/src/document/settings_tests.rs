@@ -1,6 +1,6 @@
 use sheetwrite_base::{Area, Axis, CellPos, Col, Cut, Lines, Shift};
 
-use super::tests::{area, cell, changes, id, link, note, on_sheet, put_on, Random};
+use super::tests::{area, cell, changes, id, link, note, on_sheet, pivot, put_on, Random};
 use super::{Document, DocumentChanges, DocumentRefusal};
 use crate::areas::Areas;
 use crate::change::SheetArea;
@@ -16,6 +16,8 @@ use crate::object::change::ObjectChange;
 use crate::object::refusal::ObjectRefusal;
 use crate::object::DocumentObject;
 use crate::page_setup::{PageBreaks, PageSetup, TitleColumns, TitleRows};
+use crate::pivot::PivotSource;
+use crate::sheet_cell::SheetCell;
 use crate::sheet_filter::{FilterColumn, FilterColumns, SheetFilter};
 use crate::sheet_settings::SettingsChange;
 use crate::short_text::ShortText;
@@ -169,6 +171,87 @@ fn new_objects_are_on_sheets_that_exist_and_point_to_them() {
         document.change(undo).unwrap();
         assert_eq!(document, before);
     }
+}
+
+#[test]
+fn a_pivot_is_not_put_on_a_missing_sheet() {
+    let pivot_on = |sheet_id| {
+        let cells = SheetArea {
+            sheet_id: sheet("s2"),
+            area: area((5, 0), (9, 1)),
+        };
+        let start_cell = SheetCell {
+            sheet_id: sheet(sheet_id),
+            cell: cell(0, 0),
+        };
+        changes(vec![put_on(
+            &ObjectScope::Workbook,
+            pivot("p", &cells, &start_cell),
+        )])
+    };
+
+    let mut document = two_sheets();
+    let refusal = Err(DocumentRefusal::NoSuchSheet(sheet("s9")));
+    assert_eq!(document.change(pivot_on("s9")), refusal);
+
+    // One that is there already stays as it was.
+    document.change(pivot_on("s1")).unwrap();
+    let before = document.clone();
+    assert_eq!(document.change(pivot_on("s9")), refusal);
+    assert_eq!(document, before);
+
+    let mut with_removal = pivot_on("s1");
+    with_removal.tabs = vec![TabChange::Remove {
+        sheet_id: sheet("s1"),
+    }];
+    let on_removed = Err(DocumentRefusal::NoSuchSheet(sheet("s1")));
+    assert_eq!(document.change(with_removal), on_removed);
+    assert_eq!(document, before);
+}
+
+#[test]
+fn a_removed_sheet_takes_its_pivots_and_leaves_those_that_read_it() {
+    let pivot_at = |id: &str, reads, sheet_id| {
+        let cells = SheetArea {
+            sheet_id: sheet(reads),
+            area: area((5, 0), (9, 1)),
+        };
+        let start_cell = SheetCell {
+            sheet_id: sheet(sheet_id),
+            cell: cell(0, 0),
+        };
+        put_on(&ObjectScope::Workbook, pivot(id, &cells, &start_cell))
+    };
+
+    let mut document = two_sheets();
+    let pivots = vec![
+        pivot_at("elsewhere", "s2", "s2"),
+        pivot_at("on it", "s2", "s1"),
+        pivot_at("reads it", "s1", "s2"),
+    ];
+    document.change(changes(pivots)).unwrap();
+
+    let before = document.clone();
+    let remove = TabChange::Remove {
+        sheet_id: sheet("s1"),
+    };
+    let undo = document.change(tab_changes(vec![remove])).unwrap();
+
+    let left: Vec<_> = document
+        .objects()
+        .all()
+        .map(|(_, object)| {
+            let is_broken = matches!(
+                object,
+                DocumentObject::Pivot(pivot) if matches!(pivot.source, PivotSource::Broken(_))
+            );
+            (object.id().as_str(), is_broken)
+        })
+        .collect();
+    assert_eq!(left, [("elsewhere", false), ("reads it", true)]);
+
+    document.change(undo).unwrap();
+    assert_eq!(document, before);
 }
 
 #[test]

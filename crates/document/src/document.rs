@@ -263,7 +263,7 @@ impl Document {
         }
 
         let mut all_changes = changes;
-        self.leave_out_missing_sheets(&mut all_changes);
+        self.leave_out_missing_sheets(&mut all_changes)?;
         if has_removed_sheets {
             self.add_effects_of_removal(&mut all_changes);
         }
@@ -289,25 +289,20 @@ impl Document {
         }
     }
 
-    /// The new objects point only to sheets that exist.
-    fn leave_out_missing_sheets(&self, changes: &mut ObjectChanges) {
-        changes.0.retain(|key, new_object| {
-            let Some(object) = new_object else {
-                return true;
-            };
-
+    /// The new objects point only to sheets that exist. One that has its own
+    /// place on a missing sheet is refused.
+    fn leave_out_missing_sheets(&self, changes: &mut ObjectChanges) -> Result<(), DocumentRefusal> {
+        for object in changes.0.values_mut().flatten() {
             match object.without_missing_sheets(&self.tabs) {
-                WithoutMissingSheets::Same => true,
-                WithoutMissingSheets::Changed(changed) => {
-                    *object = changed;
-                    true
-                }
-                WithoutMissingSheets::Removed => {
-                    *new_object = None;
-                    self.objects.object(key).is_some()
+                WithoutMissingSheets::Same => {}
+                WithoutMissingSheets::Changed(changed) => *object = changed,
+                WithoutMissingSheets::OnMissingSheet(sheet_id) => {
+                    return Err(DocumentRefusal::NoSuchSheet(sheet_id));
                 }
             }
-        });
+        }
+
+        Ok(())
     }
 
     /// Objects on a removed sheet go with it, and others lose what they had
@@ -319,16 +314,17 @@ impl Document {
                 continue;
             }
 
-            let effect = match self.check_sheet(scope) {
-                Ok(()) => object.without_missing_sheets(&self.tabs),
-                Err(_) => WithoutMissingSheets::Removed,
-            };
-            match effect {
+            if self.check_sheet(scope).is_err() {
+                changes.0.insert(key, None);
+                continue;
+            }
+
+            match object.without_missing_sheets(&self.tabs) {
                 WithoutMissingSheets::Same => {}
                 WithoutMissingSheets::Changed(changed) => {
                     changes.0.insert(key, Some(changed));
                 }
-                WithoutMissingSheets::Removed => {
+                WithoutMissingSheets::OnMissingSheet(_) => {
                     changes.0.insert(key, None);
                 }
             }

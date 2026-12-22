@@ -95,7 +95,8 @@ pub enum AfterMove<T> {
 pub(crate) enum WithoutMissingSheets<T> {
     Same,
     Changed(T),
-    Removed,
+    /// The object belongs to the workbook, but its own place is on this sheet.
+    OnMissingSheet(SheetId),
 }
 
 impl<T> WithoutMissingSheets<T> {
@@ -103,7 +104,7 @@ impl<T> WithoutMissingSheets<T> {
         match self {
             Self::Same => WithoutMissingSheets::Same,
             Self::Changed(object) => WithoutMissingSheets::Changed(change(object)),
-            Self::Removed => WithoutMissingSheets::Removed,
+            Self::OnMissingSheet(sheet_id) => WithoutMissingSheets::OnMissingSheet(sheet_id),
         }
     }
 }
@@ -385,7 +386,13 @@ impl<'a> MovedCells<'a> {
                 on_own_sheet: None,
                 on_target_sheet: Some(anchor.after_cut(cut)),
             },
-            _ => AfterMove::Same,
+            Some(
+                EffectOnSheet::Shift(Shift::Part(_) | Shift::Cut(_))
+                | EffectOnSheet::CutAway(_)
+                | EffectOnSheet::PastedOver(_)
+                | EffectOnSheet::Sorted(_),
+            )
+            | None => AfterMove::Same,
         };
 
         after.unless_same(anchor)

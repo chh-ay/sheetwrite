@@ -184,7 +184,11 @@ fn a_pivot_goes_with_its_sheet_and_loses_a_source_that_goes() {
     assert_eq!(both, WithoutMissingSheets::Same);
 
     let without_own = on_s2.without_missing_sheets(&tabs_of(&["s1"]));
-    assert_eq!(without_own, WithoutMissingSheets::Removed);
+    let own_sheet_id = SheetId::new("s2").unwrap();
+    assert_eq!(
+        without_own,
+        WithoutMissingSheets::OnMissingSheet(own_sheet_id)
+    );
 
     let without_source = on_s2.without_missing_sheets(&tabs_of(&["s2"]));
     let WithoutMissingSheets::Changed(broken) = without_source else {
