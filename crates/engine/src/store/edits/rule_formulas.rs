@@ -251,6 +251,7 @@ pub(super) const fn reads_whole_ranges(function: Func) -> bool {
             | Func::CountIfs
             | Func::And
             | Func::Or
+            | Func::Xor
             | Func::Match
             | Func::VLookup
             | Func::HLookup
@@ -266,7 +267,6 @@ pub(super) const fn reads_single_cells(function: Func) -> bool {
             | Func::IfNa
             | Func::Switch
             | Func::Not
-            | Func::Xor
             | Func::True
             | Func::False
             | Func::IsBlank
