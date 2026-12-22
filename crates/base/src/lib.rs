@@ -29,6 +29,7 @@ pub use excel_decimal::excel_decimal;
 pub use excel_decimal::ExcelDecimal;
 pub use shift::Carried;
 pub use shift::Cut;
+pub use shift::LineMove;
 pub use shift::LineShift;
 pub use shift::Lines;
 pub use shift::Shift;
