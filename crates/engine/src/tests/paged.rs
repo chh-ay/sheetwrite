@@ -164,7 +164,7 @@ fn columns_fully_loaded_tracks_disjoint_columns_holes_bounds_and_sparse_accounti
     write_number_column(&mut store, sheet, 1, 0, &[0.0; 8]);
     write_number_column(&mut store, sheet, 2, 4, &[0.0; 4]);
     store.commit_sources();
-    assert!(store.is_fully_loaded(sheet));
+    assert_eq!(store.paged_stats(sheet)[4], 1.0);
 }
 
 #[test]

@@ -3,15 +3,16 @@
  * the same code when a change only moved Rust items between files.
  *
  * Such a move is not byte-neutral. rustc orders functions and constants by
- * module path, so functions get other numbers and constants other addresses,
- * and each new file adds its name to the panic locations in the data section.
- * This check undoes those three effects and nothing else:
+ * module path, so functions and signatures get other numbers and constants
+ * other addresses, and each new file adds its name to the panic locations in
+ * the data section. This check undoes those effects and nothing else:
  *
  * - Functions are paired by name (the name section, without crate hashes;
  *   `--module calc::parser=calc` reads `calc::parser::` as `calc::`). Paired
- *   functions must have the same type and the same instructions. An immediate
- *   may differ only when it is a function number or table slot that names the
- *   paired function, or a data address.
+ *   functions must have the same signature and the same instructions. An
+ *   immediate may differ only when it is a function number or table slot that
+ *   names the paired function, the number of an equal signature, or a data
+ *   address.
  * - Data addresses are paired by where the code and the data use them. Each
  *   paired constant must hold the same bytes, except for addresses inside it,
  *   which must be paired too, and for the file, line and column of a panic
@@ -21,6 +22,7 @@
  */
 
 const SECTION_CUSTOM = 0;
+const SECTION_TYPE = 1;
 const SECTION_IMPORT = 2;
 const SECTION_FUNCTION = 3;
 const SECTION_MEMORY = 5;
@@ -46,6 +48,7 @@ const OPCODE_END = 0x0b;
 const OPCODE_I32_CONST = 0x41;
 const OPCODE_I64_CONST = 0x42;
 const OPCODE_PREFIX_MISC = 0xfc;
+const FUNCTION_SIGNATURE = 0x60;
 const BLOCK_EMPTY = 0x40;
 const VALUE_TYPES = new Set([0x7f, 0x7e, 0x7d, 0x7c, 0x7b, 0x70, 0x6f]);
 const DATA_ACTIVE_MEMORY_ZERO = 0;
@@ -74,13 +77,15 @@ interface Instruction {
 
 /** What an immediate means decides how it may differ. */
 interface Immediate {
-  kind: "constant" | "packed-constant" | "offset" | "function" | "plain";
+  kind: "constant" | "packed-constant" | "offset" | "function" | "signature" | "plain";
   value: bigint;
 }
 
 interface Engine {
   functionImports: number;
-  /** Type index of each defined function. */
+  /** Parameter and result types, such as `127,127 -> 126`. */
+  signatures: string[];
+  /** The number in `signatures` of each defined function. */
   types: number[];
   bodies: Uint8Array[];
   names: Map<number, string>;
@@ -170,6 +175,7 @@ class Reader {
 function parse_engine(bytes: Uint8Array): Engine {
   const engine: Engine = {
     functionImports: 0,
+    signatures: [],
     types: [],
     bodies: [],
     names: new Map(),
@@ -189,6 +195,7 @@ function parse_engine(bytes: Uint8Array): Engine {
     const end = reader.at + size;
     const count = id === SECTION_CUSTOM ? 0 : reader.unsigned();
     for (let index = 0; index < count; index += 1) {
+      if (id === SECTION_TYPE) engine.signatures.push(read_signature(reader));
       if (id === SECTION_IMPORT) read_import(reader, engine);
       if (id === SECTION_FUNCTION) engine.types.push(reader.unsigned());
       if (id === SECTION_MEMORY) engine.memory = new Uint8Array(reader.limits() * WASM_PAGE_BYTES);
@@ -208,6 +215,14 @@ function parse_engine(bytes: Uint8Array): Engine {
     reader.at = end;
   }
   return engine;
+}
+
+function read_signature(reader: Reader): string {
+  const form = reader.byte();
+  if (form !== FUNCTION_SIGNATURE) throw new Error(`type form ${form} is not handled`);
+  const parameters = [...reader.slice(reader.unsigned())];
+  const results = [...reader.slice(reader.unsigned())];
+  return `${parameters.join()} -> ${results.join()}`;
 }
 
 function read_import(reader: Reader, engine: Engine): void {
@@ -278,7 +293,7 @@ function read_immediates(reader: Reader, opcode: number): Immediate[] {
     const first = reader.byte();
     if (first === BLOCK_EMPTY || VALUE_TYPES.has(first)) return [plain(first)];
     reader.at -= 1;
-    return [{ kind: "plain", value: reader.signed() }];
+    return [{ kind: "signature", value: reader.signed() }];
   }
   if (opcode === 0x0c || opcode === 0x0d) return [plain(reader.unsigned())];
   if (opcode === 0x0e)
@@ -286,8 +301,10 @@ function read_immediates(reader: Reader, opcode: number): Immediate[] {
   if (opcode === 0x10 || opcode === 0x12 || opcode === 0xd2) {
     return [{ kind: "function", value: BigInt(reader.unsigned()) }];
   }
-  if (opcode === 0x11 || opcode === 0x13)
-    return [plain(reader.unsigned()), plain(reader.unsigned())];
+  if (opcode === 0x11 || opcode === 0x13) {
+    const signature = BigInt(reader.unsigned());
+    return [{ kind: "signature", value: signature }, plain(reader.unsigned())];
+  }
   if (opcode === 0x1c) return Array.from({ length: reader.unsigned() }, () => plain(reader.byte()));
   if (opcode >= 0x20 && opcode <= 0x26) return [plain(reader.unsigned())];
   if (opcode >= 0x28 && opcode <= 0x3e) {
@@ -597,6 +614,8 @@ class Comparison {
           `${where}: calls ${left.value} → ${right.value}, not the paired function`,
         );
       }
+    } else if (left.kind === "signature") {
+      this.compareSignatures(Number(left.value), Number(right.value), where);
     } else if (left.kind === "constant" || left.kind === "offset") {
       this.compareNumber(Number(left.value), Number(right.value), where);
     } else if (left.kind === "packed-constant") {
@@ -609,14 +628,23 @@ class Comparison {
     }
   }
 
+  compareSignatures(left: number, right: number, where: string): void {
+    const before = this.before.signatures[left];
+    const after = this.after.signatures[right];
+    if (before !== after) this.findings.push(`${where}: signature ${before} became ${after}`);
+  }
+
   compareFunctions(): void {
     for (const [from_index, to_index] of this.pairs) {
       if (from_index < this.before.functionImports) continue;
       const where = this.before.names.get(from_index) ?? `function ${from_index}`;
       const position = from_index - this.before.functionImports;
       const other_position = to_index - this.after.functionImports;
-      if (this.before.types[position] !== this.after.types[other_position])
-        this.findings.push(`${where}: type changed`);
+      this.compareSignatures(
+        this.before.types[position] ?? -1,
+        this.after.types[other_position] ?? -1,
+        where,
+      );
       const left = decode_body(this.before.bodies[position] ?? new Uint8Array());
       const right = decode_body(this.after.bodies[other_position] ?? new Uint8Array());
       if (
@@ -836,7 +864,7 @@ export function compareRelocations(
     `Functions: ${before.bodies.length} before, ${after.bodies.length} after; ` +
       `${comparison.pairs.size - before.functionImports - comparison.pairedByOpcodes} paired by name, ` +
       `${comparison.pairedByOpcodes} by opcodes (merged duplicates); ${renumbered} renumbered.`,
-    `Code: ${comparison.relocatedFunctions} functions differ only in function numbers and data addresses; ` +
+    `Code: ${comparison.relocatedFunctions} functions differ only in function and signature numbers and data addresses; ` +
       `${comparison.addresses.size} data addresses paired, ${end_pointers} of them ends of slices; ` +
       `${arithmetic} constants are an address plus or minus an offset.`,
     `Data section: ${before.dataBytes} B → ${after.dataBytes} B. ${data.relocatedWords} stored addresses moved; ` +
@@ -852,7 +880,7 @@ export function compareRelocations(
     );
   } else {
     lines.push(
-      "Same code: the builds differ only in function numbers, data addresses and panic-location files.",
+      "Same code: the builds differ only in function and signature numbers, data addresses and panic-location files.",
     );
   }
   return { isSameCode: findings.length === 0, lines };

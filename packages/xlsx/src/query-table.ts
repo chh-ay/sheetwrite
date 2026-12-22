@@ -5,7 +5,6 @@ import { elementXml } from "./chart-xml.js";
 import { MAIN_NS, RELATIONSHIPS_NS } from "./format.js";
 import {
   decodeXstring,
-  encodeXstring,
   escapeXml,
   withXmlAttributes,
   type XmlElement,
@@ -13,6 +12,7 @@ import {
   xmlChild,
   xmlChildren,
   xmlDescendants,
+  xstringAttribute,
 } from "./xml.js";
 
 // The writer emits queryTable parts for every table binding, so these stay
@@ -66,7 +66,7 @@ export function queryTablePart(
   const fields = table.columns
     .map(
       (column, index) =>
-        `<queryTableField id="${index + 1}" name="${escapeXml(encodeXstring(column.name))}" tableColumnId="${index + 1}"/>`,
+        `<queryTableField id="${index + 1}" name="${xstringAttribute(column.name)}" tableColumnId="${index + 1}"/>`,
     )
     .join("");
   const name = `ExternalData_${number}`;
