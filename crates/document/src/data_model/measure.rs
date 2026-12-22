@@ -1,7 +1,8 @@
 use super::{DaxFormula, ModelName};
 use crate::ids::ObjectId;
-use crate::moved_cells::FollowsCells;
+use crate::moved_cells::{FollowsCells, WithoutMissingSheets};
 use crate::record::record;
+use crate::tabs::Tabs;
 
 record! {
     /// Calculated for each cell of a pivot, with the filters of that cell.
@@ -14,4 +15,8 @@ record! {
     }
 }
 
-impl FollowsCells for Measure {}
+impl FollowsCells for Measure {
+    fn without_missing_sheets(&self, _tabs: &Tabs) -> WithoutMissingSheets<Self> {
+        WithoutMissingSheets::Same
+    }
+}

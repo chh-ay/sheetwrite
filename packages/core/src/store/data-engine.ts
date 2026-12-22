@@ -2079,6 +2079,7 @@ export class StoreDataEngine {
         headerRows: 0,
         pageRows: 0,
         labelCols: 0,
+        reportCols: 0,
         cells: [],
       };
     }
@@ -2094,6 +2095,7 @@ export class StoreDataEngine {
       headerRows: record.headerRows,
       pageRows: record.pageRows,
       labelCols: record.labelCols,
+      reportCols: record.reportCols,
       cells,
     };
   }
