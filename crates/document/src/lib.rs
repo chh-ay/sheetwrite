@@ -128,6 +128,7 @@ pub use chart::Overlap;
 pub use chart::OwnPlot;
 pub use chart::PivotChartData;
 pub use chart::PivotSeries;
+pub use chart::PivotSeriesItems;
 pub use chart::PivotSeriesList;
 pub use chart::PlotType;
 pub use chart::SeriesFormat;
