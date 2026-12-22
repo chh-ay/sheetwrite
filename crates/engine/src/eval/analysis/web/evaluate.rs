@@ -5,12 +5,16 @@
 
 use super::xml::{is_xml_space, Document, Kind};
 use super::xpath::{Arithmetic, Axis, Compare, Expr, Function, NodeTest, Start, Step};
-use crate::convert::{f64_from_usize, u32_from_usize};
+use crate::convert::{div_floor, f64_from_usize, u32_from_usize, usize_from_u32};
 use crate::float_text::NumberText;
+use rustc_hash::{FxHashMap, FxHashSet};
 
-/// Node visits one evaluation may make; past it FILTERXML shows `#NUM!`,
-/// as other work limits do.
+/// Units of work one evaluation may do: a node visited, an expression
+/// evaluated or [`TEXT_BYTES_PER_UNIT`] of text. Past it FILTERXML shows
+/// `#NUM!`, as other work limits do.
 const MAX_WORK: usize = 10_000_000;
+/// Text copied for the price of about one node visit.
+const TEXT_BYTES_PER_UNIT: usize = 64;
 
 /// Why an expression has no node list for FILTERXML.
 pub(super) enum Failure {
@@ -105,6 +109,54 @@ fn truncated_remainder(dividend: f64, divisor: f64) -> f64 {
     dividend % divisor
 }
 
+/// Whether `left` and `right` are in the order `compare` asks for; an
+/// equality is not an order.
+fn ordered(compare: Compare, left: f64, right: f64) -> bool {
+    match compare {
+        Compare::Less => left < right,
+        Compare::LessEqual => left <= right,
+        Compare::Greater => left > right,
+        Compare::GreaterEqual => left >= right,
+        Compare::Equal | Compare::NotEqual => false,
+    }
+}
+
+/// Whether some text of `left` and some text of `right` compare true. It
+/// reads each text once: trying every pair for every node of a predicate
+/// took 5 seconds on 800 nodes.
+fn some_pair(compare: Compare, left: &[String], right: &[String]) -> bool {
+    let (Some(first), Some(_)) = (left.first(), right.first()) else {
+        return false;
+    };
+    let ordered_pair = |smaller: &[String], larger: &[String]| {
+        // Some pair is in order when the smallest and the largest are.
+        let least = numbers(smaller).reduce(f64::min)?;
+        let most = numbers(larger).reduce(f64::max)?;
+        Some((least, most))
+    };
+    match compare {
+        Compare::Equal => {
+            let known: FxHashSet<&str> = right.iter().map(String::as_str).collect();
+            left.iter().any(|text| known.contains(text.as_str()))
+        }
+        Compare::NotEqual => left.iter().chain(right).any(|text| text != first),
+        Compare::Less => ordered_pair(left, right).is_some_and(|(least, most)| least < most),
+        Compare::LessEqual => ordered_pair(left, right).is_some_and(|(least, most)| least <= most),
+        Compare::Greater => ordered_pair(right, left).is_some_and(|(least, most)| least < most),
+        Compare::GreaterEqual => {
+            ordered_pair(right, left).is_some_and(|(least, most)| least <= most)
+        }
+    }
+}
+
+/// The numbers `texts` read as, without those that read as none.
+fn numbers(texts: &[String]) -> impl Iterator<Item = f64> + '_ {
+    texts
+        .iter()
+        .map(|text| text_number(text))
+        .filter(|number| !number.is_nan())
+}
+
 fn sorted(mut nodes: Vec<u32>) -> Vec<u32> {
     nodes.sort_unstable();
     nodes.dedup();
@@ -139,40 +191,73 @@ impl<'a> Evaluator<'a> {
     }
 
     fn evaluate(&mut self, expression: &Expr, context: Context) -> Evaluated<Object> {
-        Ok(match expression {
-            Expr::Or(left, right) => {
-                Object::Boolean(self.boolean(left, context)? || self.boolean(right, context)?)
+        let object = match expression {
+            Expr::Or(operands) => Object::Boolean(self.any(operands, context, true)?),
+            Expr::And(operands) => Object::Boolean(!self.any(operands, context, false)?),
+            Expr::Compare(first, rest) => {
+                let mut left = self.evaluate(first, context)?;
+                for (compare, operand) in rest {
+                    let right = self.evaluate(operand, context)?;
+                    left = Object::Boolean(self.compare(*compare, &left, &right)?);
+                }
+                left
             }
-            Expr::And(left, right) => {
-                Object::Boolean(self.boolean(left, context)? && self.boolean(right, context)?)
-            }
-            Expr::Compare(compare, left, right) => {
-                let left_object = self.evaluate(left, context)?;
-                let right_object = self.evaluate(right, context)?;
-                Object::Boolean(self.compare(*compare, &left_object, &right_object))
-            }
-            Expr::Arithmetic(operation, left, right) => {
-                let left_number = self.number(left, context)?;
-                let right_number = self.number(right, context)?;
-                Object::Number(match operation {
-                    Arithmetic::Add => left_number + right_number,
-                    Arithmetic::Subtract => left_number - right_number,
-                    Arithmetic::Multiply => left_number * right_number,
-                    Arithmetic::Divide => left_number / right_number,
-                    Arithmetic::Modulo => truncated_remainder(left_number, right_number),
-                })
+            Expr::Arithmetic(first, rest) => {
+                let mut total = self.number(first, context)?;
+                for (operation, operand) in rest {
+                    let number = self.number(operand, context)?;
+                    total = match operation {
+                        Arithmetic::Add => total + number,
+                        Arithmetic::Subtract => total - number,
+                        Arithmetic::Multiply => total * number,
+                        Arithmetic::Divide => total / number,
+                        Arithmetic::Modulo => truncated_remainder(total, number),
+                    };
+                }
+                Object::Number(total)
             }
             Expr::Negate(operand) => Object::Number(-self.number(operand, context)?),
-            Expr::Union(left, right) => {
-                let mut nodes = self.nodes(left, context)?;
-                nodes.extend(self.nodes(right, context)?);
+            Expr::Union(operands) => {
+                let mut nodes = Vec::new();
+                for operand in operands {
+                    nodes.extend(self.nodes(operand, context)?);
+                }
                 Object::Nodes(sorted(nodes))
             }
             Expr::Literal(text) => Object::Text(text.to_string()),
             Expr::Number(number) => Object::Number(*number),
             Expr::Call(function, arguments) => self.call(*function, arguments, context)?,
             Expr::Path(start, steps) => Object::Nodes(self.path(start, steps, context)?),
-        })
+        };
+        let text_bytes = match &object {
+            Object::Text(text) => text.len(),
+            Object::Nodes(_) | Object::Boolean(_) | Object::Number(_) => 0,
+        };
+        self.charge(1 + div_floor(text_bytes, TEXT_BYTES_PER_UNIT))?;
+        Ok(object)
+    }
+
+    /// Whether some operand's boolean is `wanted`; later operands are not
+    /// evaluated.
+    fn any(&mut self, operands: &[Expr], context: Context, wanted: bool) -> Evaluated<bool> {
+        for operand in operands {
+            if self.boolean(operand, context)? == wanted {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// The text XPath gives `node`, charged for the nodes and text it reads.
+    fn value_of(&mut self, node: u32) -> Evaluated<String> {
+        let text = self.document.string_value(node);
+        let visited = usize_from_u32(self.document.node(node).end - node);
+        self.charge(visited + div_floor(text.len(), TEXT_BYTES_PER_UNIT))?;
+        Ok(text)
+    }
+
+    fn values_of(&mut self, nodes: &[u32]) -> Evaluated<Vec<String>> {
+        nodes.iter().map(|&node| self.value_of(node)).collect()
     }
 
     fn nodes(&mut self, expression: &Expr, context: Context) -> Evaluated<Vec<u32>> {
@@ -189,12 +274,16 @@ impl<'a> Evaluator<'a> {
 
     fn number(&mut self, expression: &Expr, context: Context) -> Evaluated<f64> {
         let object = self.evaluate(expression, context)?;
-        Ok(self.to_number(&object))
+        self.to_number(&object)
     }
 
     fn text(&mut self, expression: &Expr, context: Context) -> Evaluated<String> {
-        let object = self.evaluate(expression, context)?;
-        Ok(self.to_text(&object))
+        match self.evaluate(expression, context)? {
+            Object::Text(text) => Ok(text),
+            object @ (Object::Nodes(_) | Object::Boolean(_) | Object::Number(_)) => {
+                self.to_text(&object)
+            }
+        }
     }
 
     fn to_boolean(object: &Object) -> bool {
@@ -206,54 +295,51 @@ impl<'a> Evaluator<'a> {
         }
     }
 
-    fn to_number(&self, object: &Object) -> f64 {
-        match object {
+    fn to_number(&mut self, object: &Object) -> Evaluated<f64> {
+        Ok(match object {
             Object::Number(number) => *number,
             Object::Boolean(flag) => f64::from(u8::from(*flag)),
-            Object::Nodes(_) | Object::Text(_) => text_number(&self.to_text(object)),
-        }
+            Object::Text(text) => text_number(text),
+            Object::Nodes(_) => text_number(&self.to_text(object)?),
+        })
     }
 
-    fn to_text(&self, object: &Object) -> String {
-        match object {
-            Object::Nodes(nodes) => nodes
-                .first()
-                .map(|&node| self.document.string_value(node))
-                .unwrap_or_default(),
+    fn to_text(&mut self, object: &Object) -> Evaluated<String> {
+        Ok(match object {
+            Object::Nodes(nodes) => match nodes.first() {
+                Some(&node) => self.value_of(node)?,
+                None => String::new(),
+            },
             Object::Boolean(flag) => if *flag { "true" } else { "false" }.to_owned(),
             Object::Number(number) => number_text(*number),
             Object::Text(text) => text.clone(),
-        }
+        })
     }
 
     /// A comparison by XPath 1.0 §3.4: with a node list, true when some
     /// node's value compares true.
-    fn compare(&self, compare: Compare, left: &Object, right: &Object) -> bool {
+    fn compare(&mut self, compare: Compare, left: &Object, right: &Object) -> Evaluated<bool> {
         match (left, right) {
             (Object::Nodes(left_nodes), Object::Nodes(right_nodes)) => {
-                let right_texts: Vec<Object> = right_nodes
-                    .iter()
-                    .map(|&node| Object::Text(self.document.string_value(node)))
-                    .collect();
-                left_nodes.iter().any(|&node| {
-                    let left_text = Object::Text(self.document.string_value(node));
-                    right_texts
-                        .iter()
-                        .any(|text| self.compare_values(compare, &left_text, text))
-                })
+                let left_texts = self.values_of(left_nodes)?;
+                let right_texts = self.values_of(right_nodes)?;
+                Ok(some_pair(compare, &left_texts, &right_texts))
             }
+            (Object::Nodes(nodes), Object::Number(_) | Object::Text(_)) => self
+                .some_node(nodes, |evaluator, value| {
+                    evaluator.compare_values(compare, value, right)
+                }),
+            (Object::Number(_) | Object::Text(_), Object::Nodes(nodes)) => self
+                .some_node(nodes, |evaluator, value| {
+                    evaluator.compare_values(compare, left, value)
+                }),
+            // A node list next to a boolean counts as whether it has nodes.
             (Object::Nodes(nodes), Object::Boolean(_)) => {
                 self.compare_values(compare, &Object::Boolean(!nodes.is_empty()), right)
             }
             (Object::Boolean(_), Object::Nodes(nodes)) => {
                 self.compare_values(compare, left, &Object::Boolean(!nodes.is_empty()))
             }
-            (Object::Nodes(nodes), Object::Number(_) | Object::Text(_)) => nodes
-                .iter()
-                .any(|&node| self.compare_values(compare, &self.node_like(node, right), right)),
-            (Object::Number(_) | Object::Text(_), Object::Nodes(nodes)) => nodes
-                .iter()
-                .any(|&node| self.compare_values(compare, left, &self.node_like(node, left))),
             (
                 Object::Boolean(_) | Object::Number(_) | Object::Text(_),
                 Object::Boolean(_) | Object::Number(_) | Object::Text(_),
@@ -261,37 +347,44 @@ impl<'a> Evaluator<'a> {
         }
     }
 
-    /// A node's value as the type it is compared with: a number or text.
-    fn node_like(&self, node: u32, other: &Object) -> Object {
-        let text = self.document.string_value(node);
-        if matches!(other, Object::Number(_)) {
-            Object::Number(text_number(&text))
-        } else {
-            Object::Text(text)
+    /// Whether the text of some node of `nodes` passes `test`.
+    fn some_node(
+        &mut self,
+        nodes: &[u32],
+        test: impl Fn(&mut Self, &Object) -> Evaluated<bool>,
+    ) -> Evaluated<bool> {
+        for &node in nodes {
+            let value = Object::Text(self.value_of(node)?);
+            if test(self, &value)? {
+                return Ok(true);
+            }
         }
+        Ok(false)
     }
 
-    fn compare_values(&self, compare: Compare, left: &Object, right: &Object) -> bool {
+    fn compare_values(
+        &mut self,
+        compare: Compare,
+        left: &Object,
+        right: &Object,
+    ) -> Evaluated<bool> {
         if matches!(compare, Compare::Equal | Compare::NotEqual) {
-            let equal = if matches!(left, Object::Boolean(_)) || matches!(right, Object::Boolean(_))
-            {
-                Self::to_boolean(left) == Self::to_boolean(right)
-            } else if matches!(left, Object::Number(_)) || matches!(right, Object::Number(_)) {
-                self.to_number(left) == self.to_number(right)
-            } else {
-                self.to_text(left) == self.to_text(right)
+            let equal = match (left, right) {
+                (Object::Boolean(_), _) | (_, Object::Boolean(_)) => {
+                    Self::to_boolean(left) == Self::to_boolean(right)
+                }
+                (Object::Text(left_text), Object::Text(right_text)) => left_text == right_text,
+                (Object::Nodes(_) | Object::Number(_) | Object::Text(_), _) => {
+                    self.to_number(left)? == self.to_number(right)?
+                }
             };
-            return equal == (compare == Compare::Equal);
+            return Ok(equal == (compare == Compare::Equal));
         }
-        let left_number = self.to_number(left);
-        let right_number = self.to_number(right);
-        match compare {
-            Compare::Less => left_number < right_number,
-            Compare::LessEqual => left_number <= right_number,
-            Compare::Greater => left_number > right_number,
-            Compare::GreaterEqual => left_number >= right_number,
-            Compare::Equal | Compare::NotEqual => false,
-        }
+        Ok(ordered(
+            compare,
+            self.to_number(left)?,
+            self.to_number(right)?,
+        ))
     }
 
     fn path(&mut self, start: &Start, steps: &[Step], context: Context) -> Evaluated<Vec<u32>> {
@@ -419,15 +512,13 @@ impl<'a> Evaluator<'a> {
                     .filter(|&candidate| !self.is_attribute(candidate))
                     .collect()
             }
-            Axis::Preceding => {
-                let ancestors = self.axis(node, Axis::Ancestor)?;
-                (0..node)
-                    .rev()
-                    .filter(|&candidate| {
-                        !self.is_attribute(candidate) && !ancestors.contains(&candidate)
-                    })
-                    .collect()
-            }
+            // An ancestor's span reaches past `node`; a preceding node's does not.
+            Axis::Preceding => (0..node)
+                .rev()
+                .filter(|&candidate| {
+                    !self.is_attribute(candidate) && document.node(candidate).end <= node
+                })
+                .collect(),
             Axis::Namespace => Vec::new(),
         };
         self.charge(nodes.len().max(1))?;
@@ -480,14 +571,14 @@ impl<'a> Evaluator<'a> {
     ) -> Evaluated<String> {
         match arguments.get(index) {
             Some(argument) => self.text(argument, context),
-            None => Ok(self.document.string_value(context.node)),
+            None => self.value_of(context.node),
         }
     }
 
     fn number_argument(&mut self, arguments: &[Expr], context: Context) -> Evaluated<f64> {
         match arguments.first() {
             Some(argument) => self.number(argument, context),
-            None => Ok(text_number(&self.document.string_value(context.node))),
+            None => Ok(text_number(&self.value_of(context.node)?)),
         }
     }
 
@@ -518,17 +609,13 @@ impl<'a> Evaluator<'a> {
             Function::False => Object::Boolean(false),
             Function::Lang => {
                 let wanted = self.text(Self::first(arguments)?, context)?;
-                Object::Boolean(self.in_language(context.node, &wanted))
+                Object::Boolean(self.in_language(context.node, &wanted)?)
             }
             Function::Number => Object::Number(self.number_argument(arguments, context)?),
             Function::Sum => {
                 let nodes = self.nodes(Self::first(arguments)?, context)?;
-                Object::Number(
-                    nodes
-                        .iter()
-                        .map(|&node| text_number(&self.document.string_value(node)))
-                        .sum(),
-                )
+                let texts = self.values_of(&nodes)?;
+                Object::Number(texts.iter().map(|text| text_number(text)).sum())
             }
             Function::Floor => Object::Number(self.number_argument(arguments, context)?.floor()),
             Function::Ceiling => Object::Number(self.number_argument(arguments, context)?.ceil()),
@@ -568,15 +655,20 @@ impl<'a> Evaluator<'a> {
 
     fn translate(&mut self, arguments: &[Expr], context: Context) -> Evaluated<Object> {
         let text = self.text_argument(arguments, 0, context)?;
-        let sources: Vec<char> = self.text_argument(arguments, 1, context)?.chars().collect();
-        let replacements: Vec<char> = self.text_argument(arguments, 2, context)?.chars().collect();
+        let sources = self.text_argument(arguments, 1, context)?;
+        let replacements = self.text_argument(arguments, 2, context)?;
+        let mut replaced = FxHashMap::default();
+        let mut replacement = replacements.chars();
+        for source in sources.chars() {
+            // The first of a repeated source character decides, and each one
+            // uses up a replacement.
+            let target = replacement.next();
+            replaced.entry(source).or_insert(target);
+        }
         Ok(Object::Text(
             text.chars()
                 .filter_map(|character| {
-                    sources
-                        .iter()
-                        .position(|&source| source == character)
-                        .map_or(Some(character), |index| replacements.get(index).copied())
+                    replaced.get(&character).copied().unwrap_or(Some(character))
                 })
                 .collect(),
         ))
@@ -603,10 +695,11 @@ impl<'a> Evaluator<'a> {
 
     /// Whether the nearest `xml:lang` around `node` is `wanted` or one of its
     /// sublanguages, ignoring case.
-    fn in_language(&self, node: u32, wanted: &str) -> bool {
+    fn in_language(&mut self, node: u32, wanted: &str) -> Evaluated<bool> {
         let wanted_lower = wanted.to_ascii_lowercase();
         let mut current = Some(node);
         while let Some(index) = current {
+            self.charge(1)?;
             let entry = self.document.node(index);
             let declared = (index + 1..entry.end)
                 .take_while(|&candidate| self.is_attribute(candidate))
@@ -614,14 +707,14 @@ impl<'a> Evaluator<'a> {
                 .find(|attribute| &*attribute.name == "xml:lang");
             if let Some(attribute) = declared {
                 let language = attribute.text.to_ascii_lowercase();
-                return language == wanted_lower
+                return Ok(language == wanted_lower
                     || language
                         .strip_prefix(&wanted_lower)
-                        .is_some_and(|rest| rest.starts_with('-'));
+                        .is_some_and(|rest| rest.starts_with('-')));
             }
             current = entry.parent;
         }
-        false
+        Ok(false)
     }
 
     /// `substring(text, start, length)`: the characters at positions from

@@ -1595,7 +1595,6 @@ mod tests {
         });
     }
 
-    #[cfg(feature = "analysis")]
     #[test]
     fn filterxml_where_arrays_are_taken_is_saved_as_a_dynamic_array() {
         let xlsx = "=TYPE(_xlfn.FILTERXML(\"<r><a>1</a><a>2</a></r>\",\"//a\"))";

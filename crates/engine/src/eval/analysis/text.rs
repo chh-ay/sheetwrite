@@ -1,4 +1,3 @@
-//! Text functions for the full engine. Regex uses the bounded `regex-lite` syntax.
 use crate::formula_slots::{FormulaResults, FormulaWork};
 use crate::sheet_handle::SheetHandle;
 use std::rc::Rc;

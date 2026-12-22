@@ -60,7 +60,6 @@ impl ValueArgs {
 
     /// The same arguments but the one at `index`, which is below
     /// [`FIRST_REPEATED`].
-    #[cfg(feature = "analysis")]
     pub(super) const fn without(self, index: usize) -> Self {
         Self {
             positions: self.positions & !(1 << index),

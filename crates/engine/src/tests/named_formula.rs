@@ -1,5 +1,4 @@
-//! Defined names that hold a formula, in both engines, and named LAMBDAs in
-//! the full engine. Excel is the reference:
+//! Defined names that hold a formula, and named LAMBDAs. Excel is the reference:
 //! <https://support.microsoft.com/en-us/office/define-and-use-names-in-formulas-4d0f13ac-53b7-422e-afd2-abd7ff379c64>
 //! <https://support.microsoft.com/en-us/office/lambda-function-bd212d27-1cd1-4321-a34a-ccbf254b8b67>
 
@@ -532,22 +531,6 @@ fn sheet_qualified_names_follow_their_sheet() {
     );
 }
 
-#[cfg(not(feature = "analysis"))]
-#[test]
-fn the_default_engine_keeps_a_named_lambda_and_calling_it_is_a_name_error() {
-    let (mut store, sheet) = data_store();
-    assert!(store.set_named_formula("Double", -1, "=LAMBDA(x,x*2)"));
-    store.set_formula(sheet, 0, 3, "=Double(A1)", 0);
-    store.recompute(sheet);
-
-    assert_eq!(text(&store, sheet, 0, 3).as_deref(), Some("#NAME?"));
-    assert_eq!(
-        store.named_formula_source("Double", -1).as_deref(),
-        Some("=LAMBDA(x,x*2)")
-    );
-}
-
-#[cfg(feature = "analysis")]
 #[test]
 fn recursion_past_the_call_limit_is_a_num_error() {
     let (mut store, sheet) = data_store();
