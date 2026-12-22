@@ -335,14 +335,17 @@ function lost_tables(before: Sheet, after: Sheet, back: Sheet, edit: LineEdit): 
     const has_its_columns = kept.columns.length >= table.columns.length;
     if (same(range, table.range) && has_its_columns) return [];
 
-    const { columns, autoFilter = null, sortState = null } = table;
-
     return [
       {
         op: "updateTable",
         sheet: back.id,
         tableId: table.id,
-        patch: { range: table.range, columns, autoFilter, sortState },
+        patch: {
+          range: table.range,
+          columns: table.columns,
+          autoFilter: table.autoFilter ?? null,
+          sortState: table.sortState ?? null,
+        },
       },
     ];
   });
@@ -366,9 +369,9 @@ function lost_items(before: Workbook, after: Workbook, undoing: LineEdit): Docum
 
   return [
     ...lost_tables(sheet, sheet_after, sheet_back, undoing),
-    ...lost(before.namedRanges, back.namedRanges, name_key).map((namedRange): DocumentOp => ({
+    ...lost(before.namedRanges, back.namedRanges, name_key).map((name): DocumentOp => ({
       op: "setNamedRange",
-      namedRange,
+      namedRange: name,
     })),
     ...lost_row_meta(sheet, sheet_back),
     ...lost_merges(sheet, sheet_back),
@@ -378,9 +381,11 @@ function lost_items(before: Workbook, after: Workbook, undoing: LineEdit): Docum
       sheet: id,
       rule,
     })),
-    ...lost(sheet.protectedRanges, sheet_back.protectedRanges, by_id).map(
-      (protectedRange): DocumentOp => ({ op: "setProtectedRange", sheet: id, protectedRange }),
-    ),
+    ...lost(sheet.protectedRanges, sheet_back.protectedRanges, by_id).map((range): DocumentOp => ({
+      op: "setProtectedRange",
+      sheet: id,
+      protectedRange: range,
+    })),
     ...lost(sheet.notes, sheet_back.notes, (note) => `${note.addr.row},${note.addr.col}`).map(
       (note): DocumentOp => ({ op: "setNote", ...note }),
     ),

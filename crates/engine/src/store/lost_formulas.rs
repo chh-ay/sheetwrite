@@ -6,10 +6,10 @@
 
 use wasm_bindgen::prelude::wasm_bindgen;
 
+use super::names::NameScope;
 use crate::calc::{LostReferences, StructuralEdit, WrittenNames};
 use crate::sheet_handle::SheetHandle;
-use crate::store::names::NameScope;
-use crate::types::{AbsCellKey, CellKey, FormulaEntry};
+use crate::types::{AbsCellKey, CellKey, FormulaEntry, SourceBefore};
 
 /// A cell outside the edited cells whose source the edit changed. `at` is its
 /// place before the edit, which it has again after the edit back.
@@ -17,12 +17,6 @@ use crate::types::{AbsCellKey, CellKey, FormulaEntry};
 pub(crate) struct CellBefore {
     pub(crate) at: AbsCellKey,
     pub(crate) source: SourceBefore,
-}
-
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) enum SourceBefore {
-    Formula(String),
-    Reference(AbsCellKey),
 }
 
 /// The formulas outside the edited cells that undoing an edit has to write
@@ -119,8 +113,9 @@ impl<'a> LostSources<'a> {
         lost: &LostReferences,
         at: AbsCellKey,
     ) {
-        let source = entry.source_before(edit, lost, at.sheet, &self.written);
+        let before = entry.source_before(edit, lost, at.sheet, &self.written);
+
         self.cells
-            .extend(source.map(|source| CellBefore { at, source }));
+            .extend(before.map(|source| CellBefore { at, source }));
     }
 }

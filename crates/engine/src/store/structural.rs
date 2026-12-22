@@ -1,9 +1,10 @@
 //! Row and column inserts, removals and moves, and the reference rewrites
 //! they cause in formulas, defined names and tables.
 
+use super::lost_formulas::{CellBefore, LostFormulas, LostSources};
 use super::*;
 use crate::calc::{carry_bounds, inserted_or_removed, AxisEdit};
-use crate::change::{CellBefore, LostFormulas, LostSources};
+use crate::eval::place::FormulaOriginGuard;
 use sheetwrite_base::{Axis, LineMove, LineShift, Lines};
 
 #[wasm_bindgen]
@@ -46,9 +47,9 @@ impl CellStore {
 }
 
 impl CellStore {
-    /// Inserts `count` blank rows or columns at `at`, or at the sheet's end
-    /// when `at` is past it. Returns the formulas that removing them
-    /// again would not restore; `None`, changing nothing, when the sheet is missing or cannot
+    /// Inserts `count` blank rows or columns at `at`, or at the sheet's end when
+    /// `at` is past it. Returns the formulas that removing them again would not
+    /// restore; `None`, changing nothing, when the sheet is missing or cannot
     /// hold them.
     pub(crate) fn insert_lines(
         &mut self,
@@ -59,13 +60,20 @@ impl CellStore {
     ) -> Option<Vec<CellBefore>> {
         let length = self.sheet_length(sheet, axis)?;
         let new_length = length.checked_add(count)?;
-        self.shift_lines(sheet, axis, (at.min(length), count), new_length, true)
+        if count == 0 {
+            return Some(Vec::new());
+        }
+
+        let first = u32::try_from(at.min(length)).ok()?;
+        let lines = Lines::new(axis, first, u32::try_from(count).ok()?)?;
+
+        self.shift_lines(sheet, lines, new_length, true)
     }
 
     /// Removes `count` rows or columns from `at`, as many as the sheet has.
-    /// Returns the formulas outside the removed cells that inserting them again
-    /// would not restore; `None`, changing nothing, when the sheet is missing or
-    /// the edit is refused.
+    /// Returns the formulas outside them that inserting them again would not
+    /// restore; `None`, changing nothing, when the sheet is missing or the edit
+    /// is refused.
     pub(crate) fn remove_lines(
         &mut self,
         sheet: SheetHandle,
@@ -75,33 +83,36 @@ impl CellStore {
     ) -> Option<Vec<CellBefore>> {
         let length = self.sheet_length(sheet, axis)?;
         let removed = count.min(length.saturating_sub(at));
-        self.shift_lines(sheet, axis, (at, removed), length - removed, false)
+        if removed == 0 {
+            return Some(Vec::new());
+        }
+
+        let first = u32::try_from(at).ok()?;
+        let lines = Lines::new(axis, first, u32::try_from(removed).ok()?)?;
+
+        self.shift_lines(sheet, lines, length - removed, false)
     }
 
     fn sheet_length(&self, sheet: SheetHandle, axis: Axis) -> Option<usize> {
         let cells = &self.sheets.get(sheet.index())?.cells;
+
         Some(match axis {
             Axis::Row => cells.row_count(),
             Axis::Column => cells.n_cols(),
         })
     }
 
-    /// Runs an insert or removal whose sizes [`Self::insert_lines`] or
+    /// Runs an insert or removal that [`Self::insert_lines`] or
     /// [`Self::remove_lines`] has checked against the sheet.
     fn shift_lines(
         &mut self,
         sheet: SheetHandle,
-        axis: Axis,
-        (at, count): (usize, usize),
+        lines: Lines,
         new_length: usize,
         inserted: bool,
     ) -> Option<Vec<CellBefore>> {
-        if count == 0 {
-            return Some(Vec::new());
-        }
-        let lines = Lines::new(axis, u32::try_from(at).ok()?, u32::try_from(count).ok()?)?;
         let cells = &self.sheets[sheet].cells;
-        let (rows, columns) = match axis {
+        let (rows, columns) = match lines.axis() {
             Axis::Row => (new_length, cells.n_cols()),
             Axis::Column => (cells.row_count(), new_length),
         };
@@ -109,11 +120,25 @@ impl CellStore {
             return None;
         }
 
+        let shift = inserted_or_removed(lines, inserted);
+        let edit = AxisEdit {
+            shift,
+            formula_sheet: sheet,
+            edited_sheet: sheet,
+        };
         let mut lost_cells = Vec::new();
         let names = NameScope::new(&self.bindings, sheet);
-        let data = &mut self.sheets[sheet];
         let mut lost = LostSources::new(&mut lost_cells, names.written(&self.sheet_names));
-        let shifted = data.shift_lines(lines, inserted, names, &mut self.formula_slots, &mut lost);
+        let data = &mut self.sheets[sheet];
+        let shifted = data.shift_lines(lines, inserted, &mut self.formula_slots, |cell, entry| {
+            let moved = edit.moved_cell(cell)?;
+
+            // A name relative to its cell is placed from where the formula is now.
+            let _origin = entry.uses_names().then(|| FormulaOriginGuard::push(moved));
+            lost.follow(entry, &edit, names, cell);
+
+            Some(moved)
+        });
         if shifted.is_err() {
             // Memory ran out: the cells and formulas stay where they were, but
             // the spills they showed are detached.
@@ -121,9 +146,9 @@ impl CellStore {
             return None;
         }
 
-        let shift = inserted_or_removed(lines, inserted);
         self.follow_lines(sheet, shift, &mut lost_cells);
         self.shift_pivots(sheet, shift);
+
         Some(lost_cells)
     }
 
@@ -182,22 +207,26 @@ impl CellStore {
         lost_cells: &mut Vec<CellBefore>,
     ) {
         let cells_moved = !matches!(shift, LineShift::Move(_));
+        let bindings = &self.bindings;
+        let sheet_names = &self.sheet_names;
+
         for (formula_sheet, sheet) in SheetHandle::enumerate(self.sheets.iter_mut()) {
-            if !(cells_moved && formula_sheet == edited_sheet) {
-                let names = NameScope::new(&self.bindings, formula_sheet);
-                let mut lost = LostSources::new(lost_cells, names.written(&self.sheet_names));
-                let edit = AxisEdit {
-                    shift,
-                    formula_sheet,
-                    edited_sheet,
-                };
-                sheet
-                    .formulas
-                    .rewrite_entries(&mut self.formula_slots, |cell, entry| {
-                        lost.follow(entry, &edit, names, cell);
-                    });
-            }
             sheet.formulas.mark_all_dirty();
+            if cells_moved && formula_sheet == edited_sheet {
+                continue;
+            }
+
+            let names = NameScope::new(bindings, formula_sheet);
+            let mut lost = LostSources::new(lost_cells, names.written(sheet_names));
+            let edit = AxisEdit {
+                shift,
+                formula_sheet,
+                edited_sheet,
+            };
+            let slots = &mut self.formula_slots;
+            sheet
+                .formulas
+                .rewrite_entries(slots, |cell, entry| lost.follow(entry, &edit, names, cell));
         }
         self.drop_invalid_references();
 

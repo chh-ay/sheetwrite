@@ -108,7 +108,7 @@ pub(crate) fn shifted_cells(source: Area, to: CellPos) -> Option<Shift> {
 impl CellMove {
     /// A move of `rows` by `columns` cells; `shift` for Excel's Insert or
     /// Delete with Shift cells. `None` when the cells don't fit on the sheet.
-    /// [`Self::with_quotes`] adds what the text of a reference needs.
+    /// The text of a reference to either sheet has no quotes.
     pub(crate) fn new(
         from: BlockAt,
         to: BlockAt,
@@ -133,14 +133,6 @@ impl CellMove {
             to_quoted: false,
             follows,
         })
-    }
-
-    const fn with_quotes(self, from_quoted: bool, to_quoted: bool) -> Self {
-        Self {
-            from_quoted,
-            to_quoted,
-            ..self
-        }
     }
 
     const fn is_shift(&self) -> bool {
@@ -539,7 +531,12 @@ impl CellStore {
         };
         let size = (u32::try_from(rows).ok()?, u32::try_from(columns).ok()?);
         let edit = CellMove::new(from, to, size, shift)?;
-        Some(edit.with_quotes(quoted(sheet), quoted(to_sheet)))
+
+        Some(CellMove {
+            from_quoted: quoted(sheet),
+            to_quoted: quoted(to_sheet),
+            ..edit
+        })
     }
 
     /// Whether the block lies on a live sheet whose cells are all loaded

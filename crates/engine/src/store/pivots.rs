@@ -1724,24 +1724,8 @@ impl PivotShift {
     /// `owner`, and marks it pending when either moved.
     fn apply(self, owner: SheetHandle, pivot: &mut Pivot) {
         let definition = &mut pivot.saved;
-        let mut moved = owner == self.sheet;
-        if let SourceRef::Range {
-            sheet: source_sheet,
-            rows,
-            columns,
-        } = &mut definition.source
-        {
-            if *source_sheet == self.sheet {
-                moved = true;
-                let (first, last) = match self.shift.axis() {
-                    Axis::Row => rows,
-                    Axis::Column => columns,
-                };
-                if !carry_bounds(self.shift, first, last) {
-                    definition.source = SourceRef::Invalid;
-                }
-            }
-        }
+        let source_moved = self.move_source(&mut definition.source);
+
         if owner == self.sheet {
             let coordinate = match self.shift.axis() {
                 Axis::Row => &mut definition.anchor.0,
@@ -1751,10 +1735,37 @@ impl PivotShift {
             pivot.layout = None;
             pivot.attempt = None;
         }
-        if moved {
+
+        if source_moved || owner == self.sheet {
             pivot.pending.rebuild = true;
             pivot.pending.readmit = true;
         }
+    }
+
+    /// Follows the edit in a range source; whether the source is on the edited
+    /// sheet.
+    fn move_source(self, source: &mut SourceRef) -> bool {
+        let SourceRef::Range {
+            sheet,
+            rows,
+            columns,
+        } = source
+        else {
+            return false;
+        };
+        if *sheet != self.sheet {
+            return false;
+        }
+
+        let (first, last) = match self.shift.axis() {
+            Axis::Row => rows,
+            Axis::Column => columns,
+        };
+        if !carry_bounds(self.shift, first, last) {
+            *source = SourceRef::Invalid;
+        }
+
+        true
     }
 }
 

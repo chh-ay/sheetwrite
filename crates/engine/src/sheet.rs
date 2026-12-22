@@ -2,16 +2,13 @@
 //! rows, coordinated so that source writes detach spills and dirty the
 //! formulas that read them.
 
-use crate::calc::{inserted_or_removed, AxisEdit};
 use crate::cells::{CellStorage, PagedShape, SourceCell};
-use crate::change::LostSources;
 use crate::convert::usize_from_u32;
 use crate::formula_slots::FormulaStore;
 use crate::graph::SheetFormulas;
 use crate::memory::StoreMemoryStats;
 use crate::row_visibility::RowVisibility;
 use crate::spill::SpillState;
-use crate::store::names::NameScope;
 use crate::transfer::Writer;
 #[cfg(any(target_arch = "wasm32", test))]
 use crate::transfer::{Reader, TransferResult};
@@ -133,36 +130,34 @@ impl SheetData {
         self.formulas.clear_dirty();
     }
 
-    /// Inserts blank `lines` of this sheet (`names.sheet`), or removes them.
-    /// The formulas move only after the cells did; on error nothing changes.
-    /// The caller keeps the change inside the sheet.
+    /// Inserts blank `lines`, or removes them. The formulas move only after the
+    /// cells did, each to the cell that `relocate` gives; on error nothing
+    /// changes. The caller keeps the change inside the sheet.
     pub(crate) fn shift_lines(
         &mut self,
         lines: Lines,
         inserted: bool,
-        names: NameScope<'_>,
         slots: &mut FormulaStore,
-        lost: &mut LostSources<'_>,
+        relocate: impl FnMut(CellKey, &mut FormulaEntry) -> Option<CellKey>,
     ) -> Result<(), String> {
         let (first, count) = (lines.first(), lines.count());
         let (start, size) = (usize_from_u32(first), usize_from_u32(count));
+
         match (lines.axis(), inserted) {
             (Axis::Row, true) => self.cells.insert_rows(start, size)?,
             (Axis::Row, false) => self.cells.delete_rows(start, size)?,
             (Axis::Column, true) => self.cells.insert_cols(start, size)?,
             (Axis::Column, false) => self.cells.delete_cols(start, size)?,
         }
-        let edit = AxisEdit {
-            shift: inserted_or_removed(lines, inserted),
-            formula_sheet: names.sheet,
-            edited_sheet: names.sheet,
-        };
-        self.formulas.shift_lines(&edit, names, slots, lost);
+
+        self.formulas.move_entries(slots, relocate);
+
         match (lines.axis(), inserted) {
             (Axis::Row, true) => self.visibility.insert_rows(first, count),
             (Axis::Row, false) => self.visibility.delete_rows(first, count),
             (Axis::Column, _) => {}
         }
+
         Ok(())
     }
 

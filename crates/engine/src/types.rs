@@ -9,7 +9,6 @@ use crate::calc::{
     TableRefresh, UnresolvedStructuredRef, WrittenNames,
 };
 use crate::cell_move::{move_cell_refs, CellMove};
-use crate::change::SourceBefore;
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::eval::place::{read_shifted, reference_shift, shifted_cell, shifted_range};
 use crate::eval::{expand_let_reachable_ast, intersection_range, read_envelopes};
@@ -530,13 +529,20 @@ const _: () = assert!(
     "FormulaEntry changed size: measure, then update this number"
 );
 
+/// What a cell held before an edit that lost a reference of it.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum SourceBefore {
+    Formula(String),
+    Reference(AbsCellKey),
+}
+
 /// The cell that `ast`, one cell reference of a formula on `formula_sheet`,
 /// names.
 #[expect(
     clippy::wildcard_enum_match_arm,
-    reason = "Ast has variants that exist only with the analysis feature, so a full list differs between builds; every other formula has no target cell"
+    reason = "every other formula has no target cell"
 )]
-fn referenced_cell(ast: &Ast, formula_sheet: SheetHandle) -> Option<AbsCellKey> {
+const fn referenced_cell(ast: &Ast, formula_sheet: SheetHandle) -> Option<AbsCellKey> {
     match ast {
         Ast::Cell(row, column, _) => Some(AbsCellKey {
             sheet: formula_sheet,

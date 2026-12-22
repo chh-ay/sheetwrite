@@ -215,6 +215,10 @@ impl AxisEdit {
 
     /// The coordinates of `node` that the edit can change; `None` for a
     /// reference to another sheet and for `#REF!`.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "no other node of a formula holds coordinates"
+    )]
     #[inline]
     fn along<'a>(&self, node: &'a mut Ast) -> Option<Along<'a>> {
         let on_edited_sheet = self.formula_sheet == self.edited_sheet;

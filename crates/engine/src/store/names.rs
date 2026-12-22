@@ -154,17 +154,9 @@ impl NameEntry {
     fn move_cells(&mut self, sheets: &[String], edit: &CellMove) -> bool {
         let mut moved = false;
         for (_, definition) in &mut self.definitions {
-            moved |= match definition {
-                DefinedName::Formula(formula) => formula.move_cells(sheets, edit),
-                DefinedName::Range(range) => match move_range_cells(range, edit) {
-                    Some(moved) => moved,
-                    None => {
-                        *definition = DefinedName::lost(range.name.clone());
-                        true
-                    }
-                },
-            };
+            moved |= definition.move_cells(sheets, edit);
         }
+
         moved
     }
 }
@@ -261,6 +253,38 @@ impl DefinedName {
         let source = format!("={}", FormulaError::Ref.shown_text());
 
         Self::Formula(Box::new(Definition::parsed(name, source, Ast::InvalidRef)))
+    }
+
+    /// Follows a change of rows or columns; whether the name reads differently.
+    fn follow_lines(&mut self, sheets: &[String], edit: AxisEdit) -> bool {
+        let range = match self {
+            Self::Formula(formula) => return formula.follow_edit(sheets, edit),
+            Self::Range(range) if range.sheet != edit.edited_sheet => return false,
+            Self::Range(range) => range,
+        };
+        let cells = |of: &NamedRangeRef| (of.row_start, of.col_start, of.row_end, of.col_end);
+        let before = cells(range);
+
+        if move_range_lines(range, edit.shift) {
+            return cells(range) != before;
+        }
+
+        *self = Self::lost(std::mem::take(&mut range.name));
+        true
+    }
+
+    /// Follows a block of cells that moves; whether the name reads differently.
+    fn move_cells(&mut self, sheets: &[String], edit: &CellMove) -> bool {
+        let range = match self {
+            Self::Formula(formula) => return formula.move_cells(sheets, edit),
+            Self::Range(range) => range,
+        };
+        if let Some(moved) = move_range_cells(range, edit) {
+            return moved;
+        }
+
+        *self = Self::lost(std::mem::take(&mut range.name));
+        true
     }
 }
 
@@ -1617,33 +1641,8 @@ impl CellStore {
 
         for entry in self.bindings.names.settled().entries_mut() {
             let mut differs = false;
-
             for (_, definition) in &mut entry.definitions {
-                differs |= match definition {
-                    DefinedName::Formula(formula) => formula.follow_edit(sheets, edit),
-                    DefinedName::Range(range) if range.sheet == edited_sheet => {
-                        let original = (
-                            range.row_start,
-                            range.col_start,
-                            range.row_end,
-                            range.col_end,
-                        );
-
-                        if move_range_lines(range, shift) {
-                            original
-                                != (
-                                    range.row_start,
-                                    range.col_start,
-                                    range.row_end,
-                                    range.col_end,
-                                )
-                        } else {
-                            *definition = DefinedName::lost(range.name.clone());
-                            true
-                        }
-                    }
-                    DefinedName::Range(_) => false,
-                };
+                differs |= definition.follow_lines(sheets, edit);
             }
 
             if differs {

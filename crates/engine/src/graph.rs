@@ -4,8 +4,6 @@
 //! [`FormulaGraph`] owns the workbook dependency index and keeps it in step
 //! with entry replacements, dropping it for rewrites it cannot patch.
 
-use crate::calc::AxisEdit;
-use crate::change::LostSources;
 use crate::eval::place::FormulaOriginGuard;
 use crate::eval::{build_dep_index, DepIndex};
 use crate::formula_slots::{FormulaId, FormulaStore};
@@ -14,7 +12,6 @@ use crate::memory::{
 };
 use crate::sheet::SheetData;
 use crate::sheet_handle::SheetHandle;
-use crate::store::names::NameScope;
 use crate::transfer::Writer;
 #[cfg(any(target_arch = "wasm32", test))]
 use crate::transfer::{Reader, TransferResult};
@@ -679,27 +676,10 @@ impl SheetFormulas {
         self.subtotal_count = subtotal_count;
     }
 
-    /// Moves the entries of this sheet (`names.sheet`) with a row or column
-    /// insert or removal, drops the ones in removed lines, follows the edit in
-    /// the references of the rest, and dirties the whole sheet. Only a formula
-    /// that uses a defined name is moved as the formula at its new cell, to
-    /// place a name relative to the cell.
-    pub(crate) fn shift_lines(
-        &mut self,
-        edit: &AxisEdit,
-        names: NameScope<'_>,
-        slots: &mut FormulaStore,
-        lost: &mut LostSources<'_>,
-    ) {
-        self.move_entries(slots, |(row, column), entry| {
-            let moved = edit.moved_cell((row, column))?;
-            let _origin = entry.uses_names().then(|| FormulaOriginGuard::push(moved));
-            lost.follow(entry, edit, names, (row, column));
-            Some(moved)
-        });
-    }
-
-    fn move_entries(
+    /// Moves every entry to the cell that `relocate` gives for its own, drops the
+    /// ones it gives none for, and dirties the whole sheet. `relocate` can change
+    /// the entry.
+    pub(crate) fn move_entries(
         &mut self,
         slots: &mut FormulaStore,
         mut relocate: impl FnMut(CellKey, &mut FormulaEntry) -> Option<CellKey>,

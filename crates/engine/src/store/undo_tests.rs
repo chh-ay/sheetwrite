@@ -1,9 +1,10 @@
 //! A structural edit, the edit back and the formulas that it lost give the
 //! workbook as it was.
 
+use super::lost_formulas::CellBefore;
 use super::names::DefinedName;
 use super::*;
-use crate::change::{CellBefore, SourceBefore};
+use crate::types::SourceBefore;
 use sheetwrite_base::Axis;
 
 const ROWS: usize = 12;
@@ -147,24 +148,17 @@ impl Book {
     fn read(&self) -> Vec<String> {
         let mut out = Vec::new();
         for sheet in self.sheets {
-            for row in 0..self.store.row_count(sheet) {
-                for column in 0..columns(&self.store, sheet) {
-                    let source = self.store.formula_source(sheet, row, column);
-                    let value = self.store.get_cell(sheet, row, column);
-                    if source.is_some() || value.kind() != KIND_EMPTY {
-                        out.push(format!(
-                            "{sheet} {row} {column} {source:?} {} {} {:?}",
-                            value.kind(),
-                            value.num(),
-                            value.string()
-                        ));
-                    }
-                }
-            }
+            let width = columns(&self.store, sheet);
+            let cells = (0..self.store.row_count(sheet))
+                .flat_map(|row| (0..width).map(move |column| (row, column)));
+
+            out.extend(cells.filter_map(|(row, column)| self.read_cell(sheet, row, column)));
         }
+
         for (slot, table) in self.store.bindings.tables.iter() {
             out.push(format!("{slot} {table:?}"));
         }
+
         for (scope, name, definition) in self.store.bindings.names.definitions() {
             out.push(match definition {
                 DefinedName::Range(range) => format!("{scope:?} {name} {range:?}"),
@@ -174,7 +168,24 @@ impl Book {
                 }
             });
         }
+
         out
+    }
+
+    /// The formula and value of a cell; `None` for a blank one.
+    fn read_cell(&self, sheet: u32, row: usize, column: usize) -> Option<String> {
+        let source = self.store.formula_source(sheet, row, column);
+        let value = self.store.get_cell(sheet, row, column);
+        if source.is_none() && value.kind() == KIND_EMPTY {
+            return None;
+        }
+
+        Some(format!(
+            "{sheet} {row} {column} {source:?} {} {} {:?}",
+            value.kind(),
+            value.num(),
+            value.string()
+        ))
     }
 }
 

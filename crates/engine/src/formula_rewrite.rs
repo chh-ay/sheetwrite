@@ -619,15 +619,15 @@ impl Reference {
 
 /// The first and last row and column of a cell or range reference.
 const fn corners(ast: &Ast) -> Option<[u32; 4]> {
-    match ast {
-        Ast::Cell(row, column, _) | Ast::AbsCell(_, row, column, _) => {
-            Some([*row, *column, *row, *column])
-        }
-        Ast::Range(r0, c0, r1, c1, _) | Ast::AbsRange(_, r0, c0, r1, c1, _) => {
-            Some([*r0, *c0, *r1, *c1])
-        }
-        _ => None,
+    if let Ast::Cell(row, column, _) | Ast::AbsCell(_, row, column, _) = ast {
+        return Some([*row, *column, *row, *column]);
     }
+
+    if let Ast::Range(r0, c0, r1, c1, _) | Ast::AbsRange(_, r0, c0, r1, c1, _) = ast {
+        return Some([*r0, *c0, *r1, *c1]);
+    }
+
+    None
 }
 
 /// The sheet that a reference in a formula's text is on.
