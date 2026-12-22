@@ -506,10 +506,6 @@ interface InitOutput
     readonly formulasyntaxerror_to: (a: number) => number;
     readonly functionNames: () => [number,
       number];
-    readonly moveFormulaAxis: (a: number, b: number, c: number, d: number, e: number, f: number) => [number,
-      number];
-    readonly moveFormulaCells: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => [number,
-      number];
     readonly pivotfields_takeDateGroups: (a: number) => [number,
       number];
     readonly pivotfields_takeNames: (a: number) => [number,
@@ -549,8 +545,6 @@ interface InitOutput
       number];
     readonly setFamilyStack: (a: number, b: number, c: number) => void;
     readonly setResidentFamilies: (a: number) => void;
-    readonly shiftFormulaAxis: (a: number, b: number, c: number, d: number, e: number) => [number,
-      number];
     readonly sourcesnapshot_formulaOffsets: (a: number) => [number,
       number];
     readonly sourcesnapshot_formulaSources: (a: number) => [number,
@@ -714,12 +708,6 @@ function isLoaded
 function load
   (source?: EngineSource): Promise<void>
 
-function moveFormulaAxis
-  (source: string, columns: boolean, from: number, count: number, to: number): string
-
-function moveFormulaCells
-  (source: string, row: number, column: number, rows: number, columns: number, to_row: number, to_col: number, shift: boolean): string
-
 function packTexts
   (texts: readonly string[]): {
     textBuf: Uint8Array;
@@ -747,9 +735,6 @@ function setColumnBlockCells
 
 function setSparseCells
   (store: Pick<WasmExports.CellStore, "setSparseBlock">, sheet: number, cells: SparseCellBlock): number
-
-function shiftFormulaAxis
-  (source: string, columns: boolean, at: number, delta: number): string
 
 function translateFormula
   (source: string, row_delta: number, col_delta: number): string

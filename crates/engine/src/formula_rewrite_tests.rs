@@ -3,12 +3,7 @@
 //! public `shiftA1Refs` and `remapFormulaA1Refs`, which call these
 //! rewrites; the cases here are the ones it does not reach.
 
-use crate::formula_rewrite::{
-    formula_after_edit, move_formula_axis, rename_formula_sheet, shift_formula_axis,
-    translate_formula,
-};
-
-const ROWS: bool = false;
+use crate::formula_rewrite::{formula_after_edit, rename_formula_sheet, translate_formula};
 
 #[test]
 fn copies_move_relative_parts_and_leave_the_rest_as_written() {
@@ -42,19 +37,21 @@ fn copies_move_relative_parts_and_leave_the_rest_as_written() {
 
 #[test]
 fn row_edits_move_the_references_on_their_sheet() {
-    assert_eq!(
-        shift_formula_axis("=SUM(A1:A5)", ROWS, 3, -2),
-        "=SUM(A1:A3)"
-    );
-    assert_eq!(shift_formula_axis("=$A$2+A:A", ROWS, 0, 2), "=$A$4+A:A");
-    assert_eq!(
-        shift_formula_axis("=Sheet2!A3+A3", ROWS, 0, 1),
-        "=Sheet2!A3+A4"
-    );
-    assert_eq!(
-        move_formula_axis("=SUM(A1:A10)", ROWS, 1, 2, 8),
-        "=SUM(A1:A8)"
-    );
+    // (source, edit, rewritten source)
+    let edits = [
+        ("=SUM(A1:A5)", &[1, 3, 2][..], "=SUM(A1:A3)"),
+        ("=$A$2+A:A", &[0, 0, 2], "=$A$4+A:A"),
+        ("=Sheet2!A3+A3", &[0, 0, 1], "=Sheet2!A3+A4"),
+        ("=SUM(A1:A10)", &[2, 1, 2, 8], "=SUM(A1:A8)"),
+    ];
+
+    for (source, edit, rewritten) in edits {
+        assert_eq!(
+            formula_after_edit(source, "Data", true, edit),
+            rewritten,
+            "{source} after {edit:?}"
+        );
+    }
 }
 
 /// A sort moves each row as a unit and adjusts the formulas of that row for
