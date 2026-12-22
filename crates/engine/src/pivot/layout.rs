@@ -530,9 +530,6 @@ pub(crate) struct PivotLayout {
     /// The report filter rows and the blank row below them; 0 without.
     pub(crate) page_rows: usize,
     pub(crate) label_cols: usize,
-    /// The columns of the report below the report filter rows. `columns` is
-    /// larger when those rows are wider, as above a single value.
-    pub(crate) report_columns: usize,
     /// The empty report: Excel's box of blank cells below any report
     /// filter rows.
     pub(crate) placeholder: bool,
@@ -572,6 +569,13 @@ pub(crate) struct PivotLayout {
 }
 
 impl PivotLayout {
+    /// The columns of the report below the report filter rows, none for the
+    /// empty report. `columns` is larger when those rows are wider, as above
+    /// a single value.
+    pub(crate) const fn report_columns(&self) -> usize {
+        self.label_cols + self.col_lines.len()
+    }
+
     /// Whether the one label column names the one value field: Excel's
     /// layout of a pivot with column fields and no row field.
     pub(super) const fn label_names_value(&self) -> bool {
@@ -782,7 +786,6 @@ fn label_columns(levels: &[Level], options: &OutputOptions) -> LabelColumns {
 struct OutputShape {
     rows: usize,
     columns: usize,
-    report_columns: usize,
     header_rows: usize,
     page_rows: usize,
     placeholder: bool,
@@ -816,7 +819,6 @@ fn output_shape(
     Ok(OutputShape {
         rows,
         columns,
-        report_columns: body_cols,
         header_rows,
         page_rows,
         placeholder,
@@ -882,20 +884,17 @@ impl PivotCache {
             col_values,
             options.values_position,
         );
-        let col_lines = self.walk_axis(false, &col_levels, col_values, &col_siblings);
+        let mut col_lines = self.walk_axis(false, &col_levels, col_values, &col_siblings);
+        if !has_columns && values == 0 {
+            col_lines.clear();
+        }
         let values_shown_on_columns = col_values > 0;
         let col_header_levels: Vec<u16> = (0..u16_from_usize(col_levels.len())).collect();
-        let shows_value_columns = has_columns || values > 0;
-        let value_cols = if shows_value_columns {
-            col_lines.len()
-        } else {
-            0
-        };
         let pages = self.pages.clone();
         let shape = output_shape(
             pages.len(),
             label_cols,
-            value_cols,
+            col_lines.len(),
             has_columns.then_some(col_header_levels.len()),
             row_lines.len(),
         )?;
@@ -913,7 +912,6 @@ impl PivotCache {
             header_rows: shape.header_rows,
             page_rows: shape.page_rows,
             label_cols,
-            report_columns: shape.report_columns,
             placeholder: shape.placeholder,
             row_lines,
             col_lines,

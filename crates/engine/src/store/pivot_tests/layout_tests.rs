@@ -483,40 +483,54 @@ fn pivots_without_a_row_field_match_excel() {
     );
 }
 
+/// Changes the pivot `before` into `after` together with a source edit, and
+/// requires what a new `after` shows.
+fn assert_change_matches_a_new_pivot(before: &PivotPayload<'_>, after: &PivotPayload<'_>) {
+    let (mut store, source, output) = layout_store();
+    installed_grid(&mut store, output, before, &["pivot"]);
+
+    assert!(store.set_pivots(output, &after.numbers(), vec!["pivot".into()]));
+    store.set_number(source, 1, LAYOUT_SALES, 30.0, 0);
+    store.recompute(source);
+    let updated = output_grid(&store, output);
+
+    let new = installed_grid(&mut store, output, after, &["pivot"]);
+    assert_eq!(
+        updated, new,
+        "rows {:?}, columns {:?}, values {:?}, filters {:?} to {:?}",
+        after.rows, after.columns, after.aggregations, before.filters, after.filters
+    );
+}
+
 /// Every mix of up to two row fields, a column field and a value, without a
-/// filter and with report filters that keep some rows or none. Each computes,
-/// and after a new filter and a source edit shows what a new pivot shows.
+/// filter and with report filters that keep some rows or none.
 #[test]
 fn pivot_of_every_field_mix_updates_to_what_a_new_one_shows() {
-    const KEEPS: [Option<&[f64]>; 3] = [None, Some(&[10.0, 30.0]), Some(&[999.0])];
-    let (mut store, source, output) = layout_store();
+    let no_field: &[usize] = &[];
+    let no_value: &[u32] = &[];
+    let (_, source, _) = layout_store();
+    let some = [(LAYOUT_SALES, &[10.0, 30.0][..])];
+    let none = [(LAYOUT_SALES, &[999.0][..])];
 
-    for rows in [&[][..], &[LAYOUT_REGION], &[LAYOUT_REGION, LAYOUT_CITY]] {
-        for columns in [&[][..], &[LAYOUT_YEAR]] {
-            for aggregations in [&[][..], &[SUM]] {
-                let filters = KEEPS.map(|keep| keep.map(|values| [(LAYOUT_SALES, values)]));
-                let pivots = filters.each_ref().map(|filter| PivotPayload {
-                    columns,
-                    aggregations,
-                    filters: filter.as_ref().map_or(&[], |filter| &filter[..]),
-                    ..layout_pivot(source, rows)
-                });
-
-                for before in &pivots {
-                    for after in &pivots {
-                        store.set_number(source, 1, LAYOUT_SALES, 10.0, 0);
-                        store.recompute(source);
-                        installed_grid(&mut store, output, before, &["pivot"]);
-
-                        assert!(store.set_pivots(output, &after.numbers(), vec!["pivot".into()]));
-                        store.set_number(source, 1, LAYOUT_SALES, 30.0, 0);
-                        store.recompute(source);
-                        let updated = output_grid(&store, output);
-
-                        let new = installed_grid(&mut store, output, after, &["pivot"]);
-                        assert_eq!(updated, new, "{rows:?} {columns:?} {aggregations:?}");
-                    }
-                }
+    for rows in [no_field, &[LAYOUT_REGION], &[LAYOUT_REGION, LAYOUT_CITY]] {
+        for (columns, aggregations) in [
+            (no_field, no_value),
+            (no_field, &[SUM]),
+            (&[LAYOUT_YEAR], no_value),
+            (&[LAYOUT_YEAR], &[SUM]),
+        ] {
+            let pivot = |filters| PivotPayload {
+                columns,
+                aggregations,
+                filters,
+                ..layout_pivot(source, rows)
+            };
+            let pivots = [pivot(&[]), pivot(&some), pivot(&none)];
+            let changes = pivots
+                .iter()
+                .flat_map(|before| pivots.iter().map(move |after| (before, after)));
+            for (before, after) in changes {
+                assert_change_matches_a_new_pivot(before, after);
             }
         }
     }

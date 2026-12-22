@@ -656,7 +656,7 @@ impl CellStore {
                     layout.header_rows as u32,
                     layout.label_cols as u32,
                     layout.page_rows as u32,
-                    layout.report_columns as u32,
+                    layout.report_columns() as u32,
                 ],
                 (None, None) => [0, row, column, 0, 0, 0, 0, 0, 0],
             };
@@ -706,7 +706,7 @@ impl CellStore {
             layout.header_rows,
             layout.label_cols,
             layout.page_rows,
-            layout.report_columns,
+            layout.report_columns(),
         ]
         .map(|count| u32::try_from(count).unwrap_or(u32::MAX));
         let mut cells: Vec<Value> = (0..layout.rows * layout.columns)

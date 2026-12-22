@@ -95,7 +95,7 @@ impl PivotCache {
         if row < layout.page_rows {
             return self.page_path(layout, row, column);
         }
-        if layout.placeholder || column >= layout.report_columns {
+        if column >= layout.report_columns() {
             return CellPath::area(CellArea::Outside);
         }
         if row < layout.header_rows {
@@ -143,7 +143,7 @@ impl PivotCache {
 
     /// A header cell: the corner's value caption, the row captions in the
     /// last header row, the column captions in the first, and the column
-    /// labels and value captions between (`header_cell` in cell_value.rs).
+    /// labels and value captions between (`header_cell` in `cell_value.rs`).
     fn header_path(&self, layout: &PivotLayout, row: usize, column: usize) -> CellPath {
         let has_columns = !self.definition.columns.is_empty();
         let headers = self.definition.options.field_headers;

@@ -26,7 +26,7 @@ impl PivotCache {
         let (row, column) = (offset.div_euclid(layout.columns), offset % layout.columns);
         if row < layout.page_rows {
             self.page_cell(layout, row, column)
-        } else if layout.placeholder || column >= layout.report_columns {
+        } else if column >= layout.report_columns() {
             Value::Blank
         } else if row < layout.header_rows {
             self.header_cell(layout, row - layout.page_rows, column)
