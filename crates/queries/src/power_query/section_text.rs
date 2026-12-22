@@ -10,8 +10,8 @@
 
 use super::literal_text::{field, identifier, member_name, text};
 use super::{
-    dependency_order, join_form, JoinForm, Loss, MQuery, MSourceKind, CULTURE, HOST_SOURCE_MESSAGE,
-    HOST_SOURCE_REASON, LEFT_ROW, MATCHES, RIGHT_ROW, UTF8_CODE_PAGE,
+    dependency_order, join_form, JoinForm, Loss, QuerySourceKind, SavedQuery, CULTURE,
+    HOST_SOURCE_MESSAGE, HOST_SOURCE_REASON, LEFT_ROW, MATCHES, RIGHT_ROW, UTF8_CODE_PAGE,
 };
 use crate::column::number_text_family;
 use crate::name_key::{nfc, same_lower};
@@ -496,7 +496,7 @@ fn filtering_join(kept: JoinSide<'_>, other: JoinSide<'_>, kind: &str) -> String
     joined
 }
 
-fn source_steps(writer: &mut Writer<'_>, query: &MQuery, bindings: &mut Bindings<'_>) {
+fn source_steps(writer: &mut Writer<'_>, query: &SavedQuery, bindings: &mut Bindings<'_>) {
     let source = &query.source;
     let names: Vec<&str> = source
         .columns
@@ -508,13 +508,13 @@ fn source_steps(writer: &mut Writer<'_>, query: &MQuery, bindings: &mut Bindings
         .as_deref()
         .filter(|locator| locator.starts_with("https://") || locator.starts_with("http://"));
 
-    let Some(locator) = web.filter(|_| !matches!(source.kind, MSourceKind::Host)) else {
+    let Some(locator) = web.filter(|_| !matches!(source.kind, QuerySourceKind::Host)) else {
         // A host source, or a file source without an http(s) locator, has no M connector.
         // The query evaluates to an error that names the source, and refresh in Excel
         // reports it. The loss names which of the two causes applies.
         writer.loss(
             None,
-            if matches!(source.kind, MSourceKind::Host) {
+            if matches!(source.kind, QuerySourceKind::Host) {
                 "host-source"
             } else {
                 "source-locator"
@@ -530,7 +530,7 @@ fn source_steps(writer: &mut Writer<'_>, query: &MQuery, bindings: &mut Bindings
     fetched.push(')');
 
     match &source.kind {
-        MSourceKind::Csv {
+        QuerySourceKind::Csv {
             delimiter,
             headers,
             empty_is_null,
@@ -574,8 +574,8 @@ fn source_steps(writer: &mut Writer<'_>, query: &MQuery, bindings: &mut Bindings
                 bindings.push("Blanks", blanks);
             }
         }
-        MSourceKind::Json { path } => json_steps(&fetched, path, &names, bindings),
-        MSourceKind::Host => {}
+        QuerySourceKind::Json { path } => json_steps(&fetched, path, &names, bindings),
+        QuerySourceKind::Host => {}
     }
 
     typed_binding(writer, query, bindings);
@@ -625,7 +625,7 @@ fn json_steps(fetched: &str, path: &[String], names: &[&str], bindings: &mut Bin
     bindings.push("Selected", table);
 }
 
-fn typed_binding(writer: &mut Writer<'_>, query: &MQuery, bindings: &mut Bindings<'_>) {
+fn typed_binding(writer: &mut Writer<'_>, query: &SavedQuery, bindings: &mut Bindings<'_>) {
     let source = &query.source;
     let mut typed = format!("Table.TransformColumnTypes({}, {{", bindings.last());
     for (position, column) in source.columns.iter().enumerate() {
@@ -646,7 +646,7 @@ fn typed_binding(writer: &mut Writer<'_>, query: &MQuery, bindings: &mut Binding
     writer.loss(None, "conversion-culture");
 }
 
-fn joined_queries(query: &MQuery, queries: &[MQuery]) -> Vec<usize> {
+fn joined_queries(query: &SavedQuery, queries: &[SavedQuery]) -> Vec<usize> {
     query
         .steps
         .iter()
@@ -663,7 +663,7 @@ fn joined_queries(query: &MQuery, queries: &[MQuery]) -> Vec<usize> {
 /// Member names for every query, unique as Excel requires for query names: compared in NFC
 /// with letter case ignored in every alphabet, as core compares saved query names
 /// (`normalize("NFC").toLowerCase()`). A name that had to change is reported as a difference.
-fn member_names(queries: &[MQuery], losses: &mut Vec<Loss>) -> Vec<String> {
+fn member_names(queries: &[SavedQuery], losses: &mut Vec<Loss>) -> Vec<String> {
     let mut members: Vec<String> = Vec::with_capacity(queries.len());
     let mut keys: Vec<String> = Vec::with_capacity(queries.len());
 
@@ -713,7 +713,7 @@ fn let_body(bindings: &Bindings<'_>) -> String {
 
 /// Writes every query as a shared member of `Section1`.
 #[must_use]
-pub fn emit_section(queries: &[MQuery]) -> Section {
+pub fn emit_section(queries: &[SavedQuery]) -> Section {
     let mut losses = Vec::new();
     let members = member_names(queries, &mut losses);
     let mut schemas: Vec<MemberSchema> = Vec::new();

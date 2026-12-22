@@ -15,7 +15,7 @@ use std::ops::Range;
 
 use super::parse::{parse_section, Member};
 use super::syntax::Kind;
-use super::{dependency_order, Loss, MQuery, MSource};
+use super::{dependency_order, Loss, QuerySource, SavedQuery};
 use crate::column::{Batch, Column};
 use crate::name_key::NameIndex;
 use crate::plan::{ColumnSpec, Limits};
@@ -50,7 +50,7 @@ pub struct Unsupported {
 #[derive(Debug, Default)]
 pub struct SectionImport {
     /// Every query comes after the queries it joins.
-    pub queries: Vec<MQuery>,
+    pub queries: Vec<SavedQuery>,
     pub losses: Vec<Loss>,
     pub unsupported: Vec<Unsupported>,
 }
@@ -145,7 +145,7 @@ impl ColumnIds {
 }
 
 struct ImportedMember {
-    query: MQuery,
+    query: SavedQuery,
     output: Batch,
     losses: Vec<MemberLoss>,
 }
@@ -219,10 +219,10 @@ fn import_member(
         .chain(builder.losses.iter().map(|entry| (Some(entry.0), entry.1)))
         .collect();
     Ok(ImportedMember {
-        query: MQuery {
+        query: SavedQuery {
             id: member.name.clone(),
             name: member.name.clone(),
-            source: MSource {
+            source: QuerySource {
                 kind,
                 source_id,
                 locator,

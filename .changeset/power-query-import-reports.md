@@ -8,7 +8,7 @@ Power Query import no longer drops part of a query. A replacement value, culture
 
 More queries import: two columns that swap names, a join after a rename, a group total named after a renamed column, a filter on a logical column (`each [Paid]`), and joins to queries with names such as `type` or `#1 rates`.
 
-- `PowerQueryImport` has a new `losses` list. It names imported queries that refresh differently in Sheetwrite than in Excel, for example a whole-number column, which M rounds. XLSX import reports each as a `query-loss` warning. A custom Power Query codec may leave the list out.
+- `PowerQueryImport` has a new `losses` list. It names imported queries that refresh differently in Sheetwrite than in Excel, for example a whole-number column, which Excel rounds. XLSX import reports each as a `query-loss` warning. A custom Power Query codec may leave the list out.
 - Query filters have a new predicate, `{ kind: "isTrue", column }`, written `Paid is true` in the query panel.
 - CSV and JSON sources may start with a byte order mark, which Excel's "CSV UTF-8" format writes.
 - Semi and anti joins export as `Table.NestedJoin`, so Excel returns only the columns of the kept side.

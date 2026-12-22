@@ -1,4 +1,4 @@
-//! Power Query M translation for saved queries.
+//! Saved queries to and from Power Query's formula language, which is called M.
 //!
 //! Export writes one `section Section1;` document ([MS-QDEFF] 2.3.2). Import
 //! reads M text with a bounded lexer and parser and maps only the exact
@@ -108,7 +108,7 @@ fn dependency_order(inputs: &[Vec<usize>]) -> Vec<usize> {
 
 /// How a saved query reads its data; mirrors `SavedQuerySource` in core.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum MSourceKind {
+pub enum QuerySourceKind {
     /// Delimited text, read with these options.
     Csv {
         delimiter: u8,
@@ -128,9 +128,9 @@ pub enum MSourceKind {
 
 /// Where a saved query reads its rows and the columns it declares.
 #[derive(Clone, Debug)]
-pub struct MSource {
+pub struct QuerySource {
     /// How the source bytes are parsed.
-    pub kind: MSourceKind,
+    pub kind: QuerySourceKind,
     /// The host's id for the source.
     pub source_id: String,
     /// Where the host loads the source from, such as a URL; the engine never fetches it.
@@ -141,12 +141,12 @@ pub struct MSource {
 
 /// One saved query as the codec sees it; join inputs name other query IDs.
 #[derive(Clone, Debug)]
-pub struct MQuery {
+pub struct SavedQuery {
     /// Stable id that join steps of other queries refer to.
     pub id: String,
     /// Display name, written as the M member name.
     pub name: String,
-    pub source: MSource,
+    pub source: QuerySource,
     /// Steps applied to the source rows, in order.
     pub steps: Plan,
     /// Output table name, if any. Query-list lanes carry it; the M section text does not, so
@@ -172,7 +172,7 @@ fn flag(cursor: &mut Cursor<'_>) -> Result<bool, Diagnostic> {
     }
 }
 
-fn query(cursor: &mut Cursor<'_>, limits: &Limits) -> Result<MQuery, Diagnostic> {
+fn query(cursor: &mut Cursor<'_>, limits: &Limits) -> Result<SavedQuery, Diagnostic> {
     let id = cursor.string()?;
     let name = cursor.string()?;
     let kind_code = cursor.code()?;
@@ -195,24 +195,24 @@ fn query(cursor: &mut Cursor<'_>, limits: &Limits) -> Result<MQuery, Diagnostic>
     }
 
     let kind = match kind_code {
-        SOURCE_CSV => MSourceKind::Csv {
+        SOURCE_CSV => QuerySourceKind::Csv {
             delimiter: u8::try_from(cursor.code()?).ok().ok_or_else(definition)?,
             headers: flag(cursor)?,
             empty_is_null: flag(cursor)?,
         },
-        SOURCE_JSON => MSourceKind::Json {
+        SOURCE_JSON => QuerySourceKind::Json {
             path: cursor.strings()?,
         },
-        SOURCE_HOST => MSourceKind::Host,
+        SOURCE_HOST => QuerySourceKind::Host,
         _ => return Err(definition()),
     };
     let output = optional_string(cursor)?;
     let steps = cursor.steps(limits)?;
 
-    Ok(MQuery {
+    Ok(SavedQuery {
         id,
         name,
-        source: MSource {
+        source: QuerySource {
             kind,
             source_id,
             locator,
@@ -224,7 +224,7 @@ fn query(cursor: &mut Cursor<'_>, limits: &Limits) -> Result<MQuery, Diagnostic>
 }
 
 /// Decodes the query list lanes the host encoder writes: a query count, then each query.
-pub fn decode_queries(wire: PlanWire<'_>, limits: &Limits) -> Result<Vec<MQuery>, Diagnostic> {
+pub fn decode_queries(wire: PlanWire<'_>, limits: &Limits) -> Result<Vec<SavedQuery>, Diagnostic> {
     let mut cursor = Cursor::new(wire)?;
     let count = cursor.count()?;
     let queries = (0..count)
@@ -239,7 +239,7 @@ pub fn decode_queries(wire: PlanWire<'_>, limits: &Limits) -> Result<Vec<MQuery>
 }
 
 /// Encodes queries in the same lane layout, for the host decoder.
-pub(crate) fn encode_queries(queries: &[MQuery], writer: &mut PlanWriter) {
+pub(crate) fn encode_queries(queries: &[SavedQuery], writer: &mut PlanWriter) {
     writer.code_usize(queries.len());
 
     for query in queries {
@@ -248,9 +248,9 @@ pub(crate) fn encode_queries(queries: &[MQuery], writer: &mut PlanWriter) {
 
         let source = &query.source;
         writer.code(match source.kind {
-            MSourceKind::Csv { .. } => SOURCE_CSV,
-            MSourceKind::Json { .. } => SOURCE_JSON,
-            MSourceKind::Host => SOURCE_HOST,
+            QuerySourceKind::Csv { .. } => SOURCE_CSV,
+            QuerySourceKind::Json { .. } => SOURCE_JSON,
+            QuerySourceKind::Host => SOURCE_HOST,
         });
         writer.string(&source.source_id);
         writer.optional_string(source.locator.as_deref());
@@ -262,7 +262,7 @@ pub(crate) fn encode_queries(queries: &[MQuery], writer: &mut PlanWriter) {
         }
 
         match &source.kind {
-            MSourceKind::Csv {
+            QuerySourceKind::Csv {
                 delimiter,
                 headers,
                 empty_is_null,
@@ -271,8 +271,8 @@ pub(crate) fn encode_queries(queries: &[MQuery], writer: &mut PlanWriter) {
                 writer.code(u32::from(*headers));
                 writer.code(u32::from(*empty_is_null));
             }
-            MSourceKind::Json { path } => writer.strings(path),
-            MSourceKind::Host => {}
+            QuerySourceKind::Json { path } => writer.strings(path),
+            QuerySourceKind::Host => {}
         }
 
         writer.optional_string(query.output.as_deref());

@@ -3,14 +3,16 @@ use super::{column_pairs, refuse, Outcome, COLUMN_COUNT_MAX, NUMBER_TYPE_LOSS};
 use crate::name_key::NameIndex;
 use crate::plan::ColumnType;
 use crate::power_query::syntax::{Expr, Kind};
-use crate::power_query::{MSourceKind, HOST_SOURCE_MESSAGE, HOST_SOURCE_REASON, UTF8_CODE_PAGE};
+use crate::power_query::{
+    QuerySourceKind, HOST_SOURCE_MESSAGE, HOST_SOURCE_REASON, UTF8_CODE_PAGE,
+};
 
 const DEFAULT_DELIMITER: u8 = b',';
 
 pub(super) type DeclaredColumn = (String, ColumnType);
 
 pub(super) struct TypedSource {
-    pub kind: MSourceKind,
+    pub kind: QuerySourceKind,
     pub source_id: String,
     pub locator: Option<String>,
     pub columns: Vec<DeclaredColumn>,
@@ -407,7 +409,7 @@ impl<'a> Table<'a> {
         let (names, kind, source_id, locator) = match self {
             Table::Csv(table) => {
                 let names = table.column_names(&listed)?;
-                let kind = MSourceKind::Csv {
+                let kind = QuerySourceKind::Csv {
                     delimiter: table.delimiter,
                     headers: matches!(table.header, Header::Promoted | Header::Selected(_)),
                     empty_is_null: table.empty_is_null(&names)?,
@@ -419,10 +421,10 @@ impl<'a> Table<'a> {
                 path,
                 names,
             } => {
-                let kind = MSourceKind::Json { path: owned(&path) };
+                let kind = QuerySourceKind::Json { path: owned(&path) };
                 (owned(&names), kind, locator, Some(locator))
             }
-            Table::Host { source_id } => (owned(&listed), MSourceKind::Host, source_id, None),
+            Table::Host { source_id } => (owned(&listed), QuerySourceKind::Host, source_id, None),
             Table::Json { .. } => return refuse("schema", "Table.TransformColumnTypes"),
         };
         Ok(TypedSource {

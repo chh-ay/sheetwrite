@@ -36,7 +36,7 @@ pub use plan::{
 };
 pub use plan_wire::{decode_plan, PlanWire};
 pub use power_query::{
-    decode_queries, emit_section, import_section, Loss, MQuery, MSource, MSourceKind, Section,
-    SectionImport, Unsupported,
+    decode_queries, emit_section, import_section, Loss, QuerySource, QuerySourceKind, SavedQuery,
+    Section, SectionImport, Unsupported,
 };
 pub use source::parse_source;

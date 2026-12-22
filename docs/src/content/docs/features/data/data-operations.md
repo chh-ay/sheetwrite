@@ -400,7 +400,7 @@ async function saveWithQueries(grid: Grid) {
   reported with a `query-loss` warning, which names the function.
 - A `query-loss` warning also names an imported query that refreshes differently
   from Excel. With `number-type`, a column has a whole-number, currency or
-  percentage type in M: Excel rounds its values or reads `50%` as 0.5, and
+  percentage type in the query: Excel rounds its values or reads `50%` as 0.5, and
   Sheetwrite reads them as plain numbers. With `attributes`, the query has a
   description, which a saved query does not keep.
 - Files that Sheetwrite wrote also keep the exact definitions in the hidden

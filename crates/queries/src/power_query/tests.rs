@@ -1,6 +1,8 @@
 //! Exported M must read back to the same plans, and unsupported M must stay text.
 
-use super::{emit_section, import_section, Loss, MQuery, MSource, MSourceKind, SectionImport};
+use super::{
+    emit_section, import_section, Loss, QuerySource, QuerySourceKind, SavedQuery, SectionImport,
+};
 use crate::plan::{
     Aggregate, AggregateOp, ColumnSpec, ColumnType, CompareOp, ErrorPolicy, JoinKind, Literal,
     OutputColumn, Predicate, Step,
@@ -19,15 +21,15 @@ fn column(name: &str, column_type: ColumnType) -> ColumnSpec {
 
 fn query(
     name: &str,
-    kind: MSourceKind,
+    kind: QuerySourceKind,
     locator: Option<&str>,
     columns: Vec<ColumnSpec>,
     steps: Vec<Step>,
-) -> MQuery {
-    MQuery {
+) -> SavedQuery {
+    SavedQuery {
         id: name.to_owned(),
         name: name.to_owned(),
-        source: MSource {
+        source: QuerySource {
             kind,
             source_id: locator.map_or_else(|| name.to_owned(), str::to_owned),
             locator: locator.map(str::to_owned),
@@ -114,10 +116,10 @@ fn sales_steps() -> Vec<Step> {
 
 /// Queries whose identities equal their names, so an import must reproduce their sources and
 /// steps exactly.
-fn fixtures() -> Vec<MQuery> {
+fn fixtures() -> Vec<SavedQuery> {
     let regions = query(
         "Regions",
-        MSourceKind::Json {
+        QuerySourceKind::Json {
             path: vec![String::from("data"), String::from("items")],
         },
         Some("https://example.test/regions.json"),
@@ -129,7 +131,7 @@ fn fixtures() -> Vec<MQuery> {
     );
     let sales = query(
         "Sales.report",
-        MSourceKind::Csv {
+        QuerySourceKind::Csv {
             delimiter: b';',
             headers: true,
             empty_is_null: true,
@@ -144,14 +146,14 @@ fn fixtures() -> Vec<MQuery> {
     );
     let host = query(
         "Budget",
-        MSourceKind::Host,
+        QuerySourceKind::Host,
         None,
         vec![column("Amount", ColumnType::Number)],
         vec![],
     );
     let positional = query(
         "Positional",
-        MSourceKind::Csv {
+        QuerySourceKind::Csv {
             delimiter: b',',
             headers: false,
             empty_is_null: false,
@@ -221,8 +223,8 @@ fn exported_sections_import_to_the_same_plans() {
     // Query names that differ only in letter case or in Unicode form clash, for every alphabet.
     for (first, second) in [("Ä", "ä"), ("\u{00C4}", "A\u{0308}")] {
         let cased = emit_section(&[
-            query(first, MSourceKind::Host, None, vec![], vec![]),
-            query(second, MSourceKind::Host, None, vec![], vec![]),
+            query(first, QuerySourceKind::Host, None, vec![], vec![]),
+            query(second, QuerySourceKind::Host, None, vec![], vec![]),
         ]);
         assert_eq!(
             cased.members,
@@ -234,7 +236,7 @@ fn exported_sections_import_to_the_same_plans() {
     // A file source without a web locator is written as an error too, for a different reason.
     let local = emit_section(&[query(
         "Local",
-        MSourceKind::Csv {
+        QuerySourceKind::Csv {
             delimiter: b',',
             headers: true,
             empty_is_null: false,
@@ -319,7 +321,7 @@ fn workbook_queries_from_m_documentation_forms_import() {
     );
 
     assert_eq!(queries.len(), 1);
-    assert!(matches!(queries[0].source.kind, MSourceKind::Host));
+    assert!(matches!(queries[0].source.kind, QuerySourceKind::Host));
     assert_eq!(queries[0].source.source_id, "Orders");
     assert_eq!(
         format!("{:?}", queries[0].steps),
@@ -453,7 +455,7 @@ fn query_lists_round_trip_through_host_lanes() {
 
     // A list longer than any saved plan may be is refused before it is read, as a plan is.
     let fixture_copies_past_the_code_bound = 4_000;
-    let many: Vec<MQuery> = std::iter::repeat_with(fixtures)
+    let many: Vec<SavedQuery> = std::iter::repeat_with(fixtures)
         .take(fixture_copies_past_the_code_bound)
         .flatten()
         .collect();
