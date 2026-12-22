@@ -120,6 +120,7 @@ pub const fn flush_subnormal(number: f64) -> f64 {
 
 /// Takes Rust's float syntax, so the result may be infinite or NaN (`inf`,
 /// `1E400`). Allocates only for more than 15 significant digits.
+#[inline]
 #[must_use]
 pub fn excel_decimal(text: &str) -> Option<f64> {
     excel_decimal_unflushed(text).map(flush_subnormal)
