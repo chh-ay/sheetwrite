@@ -99,7 +99,7 @@ pub(super) enum Entry<'a> {
 /// JavaScriptCore.
 #[inline(never)]
 fn error_or_blank(kind: u8, payload: u64) -> Option<FormulaError> {
-    (kind == KIND_ERROR).then(|| FormulaError::of_payload(payload))
+    (kind == KIND_ERROR).then(|| FormulaError::from_calculated_or_value_error(payload))
 }
 
 impl<'a> Entry<'a> {
@@ -148,7 +148,7 @@ impl<'a> Entry<'a> {
     const fn wildcard_text(self) -> Option<&'a str> {
         match self {
             Self::Text(text) => Some(text),
-            Self::Error(error) => Some(error.sentinel()),
+            Self::Error(error) => Some(error.shown_text()),
             Self::Blank | Self::Number(_) | Self::Bool(_) => None,
         }
     }

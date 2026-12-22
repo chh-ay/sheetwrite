@@ -102,10 +102,6 @@ pub fn excel_integer(number: f64) -> Result<i64, CellError> {
     Ok(integer)
 }
 
-/// Excel reads the digits after these as zeros: `9007199254740993` is
-/// 9007199254740990.
-const EXCEL_SIGNIFICANT_DIGITS: usize = 15;
-
 /// Excel has no subnormal numbers and no negative zero: `=1E-307/100` is 0.
 #[inline(always)]
 #[must_use]
@@ -115,62 +111,6 @@ pub const fn flush_subnormal(number: f64) -> f64 {
     } else {
         number
     }
-}
-
-/// Takes Rust's float syntax, so the result may be infinite or NaN (`inf`,
-/// `1E400`). Allocates only for more than 15 significant digits.
-#[inline]
-#[must_use]
-pub fn excel_decimal(text: &str) -> Option<f64> {
-    excel_decimal_unflushed(text).map(flush_subnormal)
-}
-
-/// [`excel_decimal`] before a subnormal result is flushed, for a caller
-/// that tells a tiny number from zero.
-#[must_use]
-pub fn excel_decimal_unflushed(text: &str) -> Option<f64> {
-    let parsed = match digits_past_fifteenth(text) {
-        None => text.parse::<f64>(),
-        Some(cut) => truncated_digits(text, cut).parse::<f64>(),
-    };
-    parsed.ok()
-}
-
-/// Where the 16th significant digit of `text`'s mantissa starts, if it has one.
-fn digits_past_fifteenth(text: &str) -> Option<usize> {
-    let mut significant = 0;
-    for (index, byte) in text.bytes().enumerate() {
-        let counts = match byte {
-            b'1'..=b'9' => true,
-            b'0' => significant > 0,
-            b'e' | b'E' => return None,
-            _ => false,
-        };
-        if counts {
-            if significant == EXCEL_SIGNIFICANT_DIGITS {
-                return Some(index);
-            }
-            significant += 1;
-        }
-    }
-    None
-}
-
-/// `text` with every mantissa digit from byte `cut` on read as `0`.
-#[cold]
-#[inline(never)]
-fn truncated_digits(text: &str, cut: usize) -> String {
-    let mut in_mantissa = true;
-    text.char_indices()
-        .map(|(index, character)| {
-            in_mantissa &= !matches!(character, 'e' | 'E');
-            if in_mantissa && index >= cut && character.is_ascii_digit() {
-                '0'
-            } else {
-                character
-            }
-        })
-        .collect()
 }
 
 /// Unsigned division rounded down, as for a word index in a bitset.
