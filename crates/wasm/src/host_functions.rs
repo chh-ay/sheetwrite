@@ -3,12 +3,12 @@
 
 use std::rc::Rc;
 
+use sheetwrite_base::number_conversion::u32_from_usize;
+use sheetwrite_base::CellError;
+use sheetwrite_engine::{CustomArgument, CustomCallOrigin, CustomFunction, Value};
 use wasm_bindgen::prelude::*;
 
-use crate::convert::u32_from_usize;
-use crate::eval::custom::{CustomArgument, CustomCallOrigin, CustomFunction};
-use crate::store::CellStore;
-use crate::types::{FormulaError, Value};
+use crate::cell_store::CellStore;
 
 // `@sheetwrite/core/functions` reads the same codes.
 const KIND_BLANK: u8 = 0;
@@ -19,15 +19,15 @@ const KIND_BOOLEAN: u8 = 3;
 const NO_ORIGIN: u32 = u32::MAX;
 
 /// Those Excel's custom functions may return, and `#BUSY!` for a running call.
-const HOST_ERRORS: [FormulaError; 8] = [
-    FormulaError::Null,
-    FormulaError::DivZero,
-    FormulaError::Value,
-    FormulaError::Ref,
-    FormulaError::Name,
-    FormulaError::Num,
-    FormulaError::Na,
-    FormulaError::Busy,
+const HOST_ERRORS: [CellError; 8] = [
+    CellError::Null,
+    CellError::DivZero,
+    CellError::Value,
+    CellError::Ref,
+    CellError::Name,
+    CellError::Num,
+    CellError::Na,
+    CellError::Busy,
 ];
 
 #[wasm_bindgen]
@@ -134,7 +134,7 @@ fn value_from_tagged(result: Option<String>) -> Value {
     match (tag, body) {
         ("n", number) => number
             .parse()
-            .map_or(Value::Error(FormulaError::Value), Value::number),
+            .map_or(Value::Error(CellError::Value), Value::number),
         ("s", text) => Value::text(text.to_owned()),
         ("b", "1") => Value::Bool(true),
         ("b", "0") => Value::Bool(false),
@@ -142,9 +142,9 @@ fn value_from_tagged(result: Option<String>) -> Value {
             HOST_ERRORS
                 .into_iter()
                 .find(|error| error.shown_text() == code)
-                .unwrap_or(FormulaError::Value),
+                .unwrap_or(CellError::Value),
         ),
-        _ => Value::Error(FormulaError::Value),
+        _ => Value::Error(CellError::Value),
     }
 }
 
@@ -191,15 +191,15 @@ impl CellStore {
         recalculate: bool,
     ) -> bool {
         let Some(host_callback) = callback else {
-            return self.remove_custom_function(name);
+            return self.0.remove_custom_function(name);
         };
 
         let function = host_function(host_callback.unchecked_into(), volatile);
 
         if recalculate {
-            self.install_custom_function(name, function)
+            self.0.install_custom_function(name, function)
         } else {
-            self.insert_custom_function(name, function)
+            self.0.insert_custom_function(name, function)
         }
     }
 
@@ -210,6 +210,6 @@ impl CellStore {
     #[wasm_bindgen(js_name = recalculateHostCallers)]
     pub fn recalculate_host_callers(&mut self, names: &str) {
         let functions: Vec<String> = names.lines().map(str::to_owned).collect();
-        self.recalculate_custom_callers(&functions);
+        self.0.recalculate_custom_callers(&functions);
     }
 }

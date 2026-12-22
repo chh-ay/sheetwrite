@@ -8,7 +8,7 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 use std::ptr::null_mut;
 
-use sheetwrite_wasm::{CellStore, ChosenClock, SYSTEM_CLOCK};
+use sheetwrite_engine::{CellStore, ChosenClock, SYSTEM_CLOCK};
 
 const MAX_ALLOCATION_BYTES: usize = 16 * 1024;
 /// Edited cells in one column. A new edit lists each cell it writes in four
@@ -64,7 +64,9 @@ fn assert_unchanged(store: &CellStore, sheet: u32, context: &str) {
 fn a_range_write_that_runs_out_of_memory_changes_no_cell() {
     let clock = ChosenClock::choose(&SYSTEM_CLOCK).expect("the test chooses one clock");
     let mut store = CellStore::for_host(clock, 0);
-    let sheet = store.add_paged_sheet(1, ROWS, 0, 1_000_000, ROWS);
+    let sheet = store
+        .new_paged_sheet(1, ROWS, 0, 1_000_000, ROWS)
+        .expect("the sheet is small");
     for row in 0..ROWS {
         store.set_number(sheet, row, 0, 1.0, 3);
     }

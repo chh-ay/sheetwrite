@@ -103,6 +103,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "sheetwrite-engine"
+version = "0.8.1"
+dependencies = [
+ "regex-lite",
+ "rustc-hash",
+ "sheetwrite-base",
+]
+
+[[package]]
 name = "sheetwrite-history"
 version = "0.8.1"
 dependencies = [
@@ -124,9 +133,8 @@ name = "sheetwrite-wasm"
 version = "0.8.1"
 dependencies = [
  "js-sys",
- "regex-lite",
- "rustc-hash",
  "sheetwrite-base",
+ "sheetwrite-engine",
  "wasm-bindgen",
 ]
 

@@ -3,7 +3,6 @@
 use std::borrow::Cow;
 
 use rustc_hash::{FxBuildHasher, FxHashMap, FxHashSet};
-use wasm_bindgen::prelude::*;
 
 use crate::calc::{
     ast_contains_sheet_span, bind_sheet_refs, external_name_key, has_unresolved_local_sheets,
@@ -95,7 +94,6 @@ pub(crate) fn workbook_name_key(value: &str) -> String {
 }
 
 /// The workbook-wide store: every sheet, one string pool.
-#[wasm_bindgen]
 pub struct CellStore {
     pub(crate) sheets: Vec<SheetData>,
     pub(crate) sheet_names: Vec<String>,
@@ -187,6 +185,11 @@ impl std::fmt::Debug for CellStore {
 }
 
 impl CellStore {
+    /// Frees the store here, so that a crate that owns one needn't compile the
+    /// code for it again.
+    #[inline(never)]
+    pub fn free(self) {}
+
     /// RAND's values follow from `seed`: two stores with one seed show the same.
     #[must_use]
     pub fn for_host(_clock: ChosenClock, seed: u64) -> Self {
@@ -246,12 +249,7 @@ impl CellStore {
     }
 }
 
-#[wasm_bindgen]
 impl CellStore {
-    /// Each cell payload of `snapshot` read as a number, row-major. Only
-    /// number and boolean cells give meaningful values, and typed errors,
-    /// whose number is their error slot.
-    #[wasm_bindgen(js_name = snapshotNumbers)]
     pub fn snapshot_numbers(&self, snapshot: &RangeSnapshot) -> Vec<f64> {
         snapshot
             .kind
@@ -267,9 +265,6 @@ impl CellStore {
             .collect()
     }
 
-    /// The text of each cell of `snapshot`, row-major; an empty string for a
-    /// cell without text.
-    #[wasm_bindgen(js_name = snapshotTexts)]
     pub fn snapshot_texts(&self, snapshot: &RangeSnapshot) -> Vec<String> {
         snapshot
             .payload
@@ -286,9 +281,6 @@ impl CellStore {
             .collect()
     }
 
-    /// Whether `sheet` keeps its cells in paged storage, loaded from the host
-    /// on demand.
-    #[wasm_bindgen(js_name = isPaged)]
     pub fn is_paged(&self, sheet: u32) -> bool {
         let handle = SheetHandle::from_raw(sheet);
         self.sheets
@@ -296,9 +288,6 @@ impl CellStore {
             .is_some_and(|data| data.cells.is_datasource_paged())
     }
 
-    /// Whether `sheet` keeps its cells in local pages: a dense sheet that
-    /// grew past the dense cell cap. `isPaged` is false for such a sheet.
-    #[wasm_bindgen(js_name = isLocalPaged)]
     pub fn is_local_paged(&self, sheet: u32) -> bool {
         let handle = SheetHandle::from_raw(sheet);
         self.sheets
@@ -306,19 +295,11 @@ impl CellStore {
             .is_some_and(|data| data.cells.is_local_paged())
     }
 
-    /// Sets the workbook-wide limits on dense cells and on local-page cells,
-    /// each capped at the engine's ceiling (5,000,000 and 20,000,000). A sheet
-    /// added or grown past the dense limit continues in local pages, and one
-    /// that would pass the local limit is refused. Sheets already held stay
-    /// where they are, so a host sets the limits before adding sheets.
-    #[wasm_bindgen(js_name = setStorageLimits)]
     pub fn set_storage_limits(&mut self, dense_cells: usize, local_paged_cells: usize) {
         self.dense_cell_limit = dense_cells.min(MAX_DENSE_CELLS);
         self.local_paged_cell_limit = local_paged_cells.min(MAX_LOCAL_PAGED_CELLS);
     }
 
-    /// `[chunks, loaded cells, dirty cells, clean chunk bytes, fully loaded, dirty bytes]`.
-    #[wasm_bindgen(js_name = pagedStats)]
     pub fn paged_stats(&self, sheet: u32) -> Vec<f64> {
         let handle = SheetHandle::from_raw(sheet);
         let Some(data) = self.sheets.get(handle.index()) else {
@@ -343,16 +324,10 @@ impl CellStore {
         ]
     }
 
-    /// Bytes held by each part of the store, in the flat layout that
-    /// `packages/core/src/resource-accounting.ts` reads: `[schema, owner count,
-    /// hash estimate version, (logical, allocated, entries) per owner, totals]`.
-    #[wasm_bindgen(js_name = memoryStats)]
     pub fn memory_stats(&self) -> Vec<f64> {
         self.store_memory_stats().encode()
     }
 
-    /// Benchmark diagnostic: `[current matrix bytes, peak matrix bytes, allocations]`.
-    #[wasm_bindgen(js_name = formulaMatrixResourceStats)]
     pub fn formula_matrix_resource_stats(&self) -> Vec<f64> {
         crate::eval::matrix_resource_stats()
             .into_iter()
@@ -360,50 +335,20 @@ impl CellStore {
             .collect()
     }
 
-    /// Zeroes the counters that `formulaMatrixResourceStats` reports.
-    #[wasm_bindgen(js_name = resetFormulaMatrixResourceStats)]
     pub fn reset_formula_matrix_resource_stats(&self) {
         crate::eval::reset_matrix_resource_stats();
     }
 
-    /// Reclaim unreachable text and release growth slack at a transaction barrier.
-    /// Raw pool IDs must be discarded when `stringPoolEpoch` changes.
-    #[wasm_bindgen(js_name = compactStringStorage)]
     pub fn compact_string_storage(&mut self) {
         if self.active_mutation_revision.is_none() && self.loading_page == 0 {
             self.collect_strings(true);
         }
     }
 
-    /// Raw string IDs are valid only within this epoch, including window IDs.
-    #[wasm_bindgen(js_name = stringPoolEpoch)]
-    #[expect(
-        clippy::missing_const_for_fn,
-        reason = "wasm_bindgen exports cannot be const"
-    )]
-    pub fn string_pool_epoch(&self) -> u32 {
+    pub const fn string_pool_epoch(&self) -> u32 {
         self.strings.epoch
     }
 
-    /// Bytes of WebAssembly memory committed so far; 0 in a native build.
-    #[wasm_bindgen(js_name = wasmCommittedBytes)]
-    #[cfg_attr(
-        not(target_arch = "wasm32"),
-        expect(
-            clippy::missing_const_for_fn,
-            reason = "wasm_bindgen exports cannot be const"
-        )
-    )]
-    pub fn wasm_committed_bytes(&self) -> usize {
-        #[cfg(target_arch = "wasm32")]
-        let committed = core::arch::wasm32::memory_size::<0>().saturating_mul(65_536);
-        #[cfg(not(target_arch = "wasm32"))]
-        let committed = 0;
-        committed
-    }
-
-    /// 0 unloaded, 1 loaded-empty, 2 loaded-value, 3 dirty local edit.
-    #[wasm_bindgen(js_name = cellState)]
     pub fn cell_state(&self, sheet: u32, row: usize, column: usize) -> u8 {
         let handle = SheetHandle::from_raw(sheet);
         let Some(data) = self.sheets.get(handle.index()) else {
@@ -423,10 +368,6 @@ impl CellStore {
         }
     }
 
-    /// The cells of a paged `sheet` that changed locally and are not clean yet,
-    /// as flattened `[row, column]` pairs sorted by row, then column. Empty for a
-    /// sheet that is not paged.
-    #[wasm_bindgen(js_name = pagedDirtyCoordinates)]
     pub fn paged_dirty_coordinates(&self, sheet: u32) -> Vec<f64> {
         let handle = SheetHandle::from_raw(sheet);
         self.sheets
@@ -434,13 +375,9 @@ impl CellStore {
             .map_or_else(Vec::new, |data| data.cells.dirty_coordinates())
     }
 
-    /// Whether every cell from (`r0`, `c0`) to (`r1`, `c1`), both inclusive, of
-    /// `sheet` is loaded. True for a sheet that is not paged; false when the
-    /// sheet does not exist.
-    #[wasm_bindgen(js_name = rangeFullyLoaded)]
     #[expect(
         clippy::too_many_arguments,
-        reason = "a WebAssembly export: JavaScript passes the sheet and rectangle as numbers, without building an object per call"
+        reason = "takes its JavaScript export's flat arguments"
     )]
     pub fn range_fully_loaded(
         &self,
@@ -456,9 +393,6 @@ impl CellStore {
             .is_some_and(|data| data.cells.range_fully_loaded(r0, c0, r1, c1))
     }
 
-    /// Whether rows `start_row..end_row` of each column in `columns` lie inside
-    /// `sheet` and are loaded. True for an empty row range or no columns.
-    #[wasm_bindgen(js_name = columnsFullyLoaded)]
     pub fn columns_fully_loaded(
         &self,
         sheet: u32,
@@ -484,12 +418,9 @@ impl CellStore {
         })
     }
 
-    /// Marks the cells in rows `start_row..end_row` and columns
-    /// `start_col..end_col` of a paged `sheet` clean, keeping their values.
-    #[wasm_bindgen(js_name = markRangeClean)]
     #[expect(
         clippy::too_many_arguments,
-        reason = "a WebAssembly export: JavaScript passes the sheet and rectangle as numbers, without building an object per call"
+        reason = "takes its JavaScript export's flat arguments"
     )]
     pub fn mark_range_clean(
         &mut self,
@@ -506,9 +437,6 @@ impl CellStore {
         }
     }
 
-    /// Marks every cell that `revision` still owns clean, once the host has
-    /// stored that revision. Revision 0 does nothing.
-    #[wasm_bindgen(js_name = acknowledgeRevision)]
     pub fn acknowledge_revision(&mut self, revision: u64) {
         if revision == 0 {
             return;
@@ -519,12 +447,9 @@ impl CellStore {
         }
     }
 
-    /// Replaces transient read protection without changing viewport pins.
-    /// Nonempty `rows` are backing row IDs; otherwise `[start_row, end_row)` is used.
-    #[wasm_bindgen(js_name = pinReadWindow)]
     #[expect(
         clippy::too_many_arguments,
-        reason = "a WebAssembly export: JavaScript passes the sheet, row band and pinned cells as plain arguments, without building an object per call"
+        reason = "takes its JavaScript export's flat arguments"
     )]
     pub fn pin_read_window(
         &mut self,
@@ -541,8 +466,6 @@ impl CellStore {
         }
     }
 
-    /// Replaces viewport-owned protection independently of transient read pins.
-    #[wasm_bindgen(js_name = pinViewportBands)]
     pub fn pin_viewport_bands(&mut self, sheet: u32, bands: &[u32]) {
         let handle = SheetHandle::from_raw(sheet);
         if let Some(data) = self.sheets.get_mut(handle.index()) {
@@ -550,10 +473,6 @@ impl CellStore {
         }
     }
 
-    /// Starts a local edit and returns its revision. Cells it changes stay
-    /// dirty under that revision until `acknowledgeRevision`; `commitSources`
-    /// ends the edit.
-    #[wasm_bindgen(js_name = beginMutation)]
     pub fn begin_mutation(&mut self) -> u64 {
         self.reset_recalculation();
         let revision = self.next_mutation_revision();
@@ -561,35 +480,18 @@ impl CellStore {
         revision
     }
 
-    /// Starts loading a page from the host. Until `commitSources`, writes are
-    /// stored values, not local edits, so they don't become dirty.
-    #[wasm_bindgen(js_name = beginPageLoad)]
-    #[expect(
-        clippy::missing_const_for_fn,
-        reason = "wasm_bindgen exports cannot be const"
-    )]
-    pub fn begin_page_load(&mut self) {
+    pub const fn begin_page_load(&mut self) {
         self.loading_page = self.loading_page.saturating_add(1);
     }
 
-    /// Starts applying edits another client committed. As in a page load,
-    /// writes are stored values and keep cells with an unacknowledged edit;
-    /// unlike a page load, they recalculate only the formulas that read them,
-    /// as local edits do.
-    ///
-    /// @internal
-    #[wasm_bindgen(js_name = beginRemoteLoad)]
-    pub fn begin_remote_load(&mut self) {
+    pub const fn begin_remote_load(&mut self) {
         self.begin_page_load();
         self.remote_load = true;
     }
 
-    /// Writes the number `value` with style `style` to the cell at `row`,
-    /// `column` of `sheet`.
-    #[wasm_bindgen(js_name = setNumber)]
     #[expect(
         clippy::too_many_arguments,
-        reason = "a WebAssembly export on the load path: JavaScript passes the cell and value as plain arguments, without building an object per cell"
+        reason = "takes its JavaScript export's flat arguments"
     )]
     pub fn set_number(&mut self, sheet: u32, row: usize, column: usize, value: f64, style: u32) {
         let handle = SheetHandle::from_raw(sheet);
@@ -608,12 +510,9 @@ impl CellStore {
         });
     }
 
-    /// Writes the boolean `value` with style `style` to the cell at `row`,
-    /// `column` of `sheet`.
-    #[wasm_bindgen(js_name = setBool)]
     #[expect(
         clippy::too_many_arguments,
-        reason = "a WebAssembly export on the load path: JavaScript passes the cell and value as plain arguments, without building an object per cell"
+        reason = "takes its JavaScript export's flat arguments"
     )]
     pub fn set_bool(&mut self, sheet: u32, row: usize, column: usize, value: bool, style: u32) {
         let handle = SheetHandle::from_raw(sheet);
@@ -632,15 +531,9 @@ impl CellStore {
         });
     }
 
-    /// Writes the error constant whose `FormulaError` slot is `slot`, such as
-    /// a typed `#N/A`, with style `style` to the cell at `row`, `column` of
-    /// `sheet`. Returns false, writing nothing, for a slot that names no error.
-    ///
-    /// @enginePublic Typed error constants complement the public scalar value setters.
-    #[wasm_bindgen(js_name = setError)]
     #[expect(
         clippy::too_many_arguments,
-        reason = "wasm-bindgen export: JS passes flat scalars"
+        reason = "takes its JavaScript export's flat arguments"
     )]
     pub fn set_error(
         &mut self,
@@ -670,12 +563,9 @@ impl CellStore {
         true
     }
 
-    /// Writes the text `value` with style `style` to the cell at `row`, `column`
-    /// of `sheet`.
-    #[wasm_bindgen(js_name = setString)]
     #[expect(
         clippy::too_many_arguments,
-        reason = "a WebAssembly export on the load path: JavaScript passes the cell and value as plain arguments, without building an object per cell"
+        reason = "takes its JavaScript export's flat arguments"
     )]
     pub fn set_string(&mut self, sheet: u32, row: usize, column: usize, value: &str, style: u32) {
         let handle = SheetHandle::from_raw(sheet);
@@ -709,11 +599,6 @@ impl CellStore {
         });
     }
 
-    /// Empties the cell at `row`, `column` of `sheet`, removing its value or
-    /// formula, and gives it style `style`.
-    ///
-    /// @enginePublic Scalar clearing complements the public scalar value setters.
-    #[wasm_bindgen(js_name = clearCell)]
     pub fn clear_cell(&mut self, sheet: u32, row: usize, column: usize, style: u32) {
         let handle = SheetHandle::from_raw(sheet);
         let revision = self.local_dirty_revision();
@@ -731,12 +616,10 @@ impl CellStore {
         });
     }
 
-    /// Clear a rectangle while independently controlling contents and style.
-    #[wasm_bindgen(js_name = clearRange)]
     #[expect(
         clippy::too_many_arguments,
         clippy::fn_params_excessive_bools,
-        reason = "wasm-bindgen export: JS passes flat scalars, typed arrays and booleans"
+        reason = "takes its JavaScript export's flat arguments"
     )]
     pub fn clear_range(
         &mut self,
@@ -819,11 +702,9 @@ impl CellStore {
         true
     }
 
-    /// Unique style ids present in a rectangle; cost stays inside WASM.
-    #[wasm_bindgen(js_name = rangeStyleIds)]
     #[expect(
         clippy::too_many_arguments,
-        reason = "a WebAssembly export: JavaScript passes the sheet and rectangle as numbers, without building an object per call"
+        reason = "takes its JavaScript export's flat arguments"
     )]
     pub fn range_style_ids(
         &self,
@@ -860,11 +741,9 @@ impl CellStore {
         out
     }
 
-    /// Remap styles over a rectangle using parallel old/new id tables.
-    #[wasm_bindgen(js_name = remapRangeStyles)]
     #[expect(
         clippy::too_many_arguments,
-        reason = "wasm-bindgen export: JS passes flat scalars and typed arrays"
+        reason = "takes its JavaScript export's flat arguments"
     )]
     pub fn remap_range_styles(
         &mut self,
@@ -951,8 +830,6 @@ impl CellStore {
         true
     }
 
-    /// Single-cell read for interactions/tests — never the render hot path.
-    #[wasm_bindgen(js_name = getCell)]
     pub fn get_cell(&self, sheet: u32, row: usize, column: usize) -> CellOut {
         let handle = SheetHandle::from_raw(sheet);
         let Some(data) = self.sheets.get(handle.index()) else {
@@ -1032,13 +909,6 @@ impl CellStore {
         }
     }
 
-    /// Explicit volatile barrier. `serial` is a UTC spreadsheet serial using
-    /// the 1899-12-30 epoch. Only volatile formulas and their dependents
-    /// recalculate: formulas that call TODAY, NOW, RAND, RANDBETWEEN, RANDARRAY,
-    /// OFFSET, INDIRECT, SHEET, SHEETS, INFO or a host function registered as
-    /// volatile. TODAY and NOW use `serial` instead of the clock. Later
-    /// recalculations read the clock.
-    #[wasm_bindgen(js_name = recomputeVolatile)]
     pub fn recompute_volatile(&mut self, serial: f64) -> bool {
         if !serial.is_finite() {
             return false;
@@ -1049,24 +919,9 @@ impl CellStore {
         true
     }
 
-    /// Parse and store a formula at `(row, column)`.
-    ///
-    /// Setters only mark cells dirty; they do not recompute formulas. The host
-    /// recalculates once at the transaction barrier (`commitSources` or
-    /// `recompute`), so a multi-cell edit performs one dependency-scoped pass
-    /// instead of one full-sheet pass per setter. A successful parse returns
-    /// the pre-write cached scalar; a parse rejection returns `0.0`, and a
-    /// rejected write returns `NaN`.
-    ///
-    /// A rewrite that keeps every read and the array shape, such as a
-    /// constant-only edit, leaves the dependency index as it is. Any other
-    /// rewrite queues a patch that the next recompute applies to the index.
-    /// Either way, that recompute visits just the edited formula and its
-    /// dependents instead of every formula in the workbook.
-    #[wasm_bindgen(js_name = setFormula)]
     #[expect(
         clippy::too_many_arguments,
-        reason = "a WebAssembly export on the load path: JavaScript passes the cell, source and style as plain arguments, without building an object per cell"
+        reason = "takes its JavaScript export's flat arguments"
     )]
     pub fn set_formula(
         &mut self,
@@ -1114,9 +969,6 @@ impl CellStore {
         }
     }
 
-    /// The formula of the cell at `row`, `column` of `sheet` as written, with its
-    /// leading `=`; `None` when the cell holds no formula.
-    #[wasm_bindgen(js_name = formulaSource)]
     pub fn formula_source(&self, sheet: u32, row: usize, column: usize) -> Option<String> {
         let handle = SheetHandle::from_raw(sheet);
         let key = cell_key(row, column)?;
@@ -1128,9 +980,6 @@ impl CellStore {
         Some(entry.source(&self.written_names()).into_owned())
     }
 
-    /// The pool strings for `ids`, in order; an empty string for `NO_STRING`
-    /// or an id the pool no longer holds.
-    #[wasm_bindgen(js_name = poolStrings)]
     pub fn pool_strings(&self, ids: &[u32]) -> Vec<String> {
         ids.iter()
             .map(|&id| {
@@ -1143,12 +992,6 @@ impl CellStore {
             .collect()
     }
 
-    /// Recompute formulas affected by cells changed since the last call.
-    ///
-    /// The pass first grows the dirty cell set through formula read-sets to find
-    /// all dependent formulas. It then evaluates only those formulas, using a
-    /// per-pass memo table to reuse formula results across dependent reads.
-    #[wasm_bindgen(js_name = recompute)]
     pub fn recompute(&mut self, sheet: u32) {
         let handle = SheetHandle::from_raw(sheet);
         if self.active_mutation_revision.is_none() {
@@ -1157,14 +1000,6 @@ impl CellStore {
         self.recompute_sheet(handle);
     }
 
-    /// Commit staged user or host sources. Admission metadata must be staged
-    /// before this barrier; derived values and string roots are complete on return.
-    /// It ends the edit that `beginMutation`, `beginPageLoad` or
-    /// `beginRemoteLoad` started.
-    ///
-    /// Returns [`Self::recalculated_rect_count`] for the commit, so a chart
-    /// tracker learns whether there is a report without another call.
-    #[wasm_bindgen(js_name = commitSources)]
     pub fn commit_sources(&mut self) -> i32 {
         let was_page_load = self.loading_page > 0;
         // A load keeps the values the file saved for circular formulas; a
@@ -1188,12 +1023,9 @@ impl CellStore {
         self.recalculated_rect_count()
     }
 
-    /// Whether a source rectangle can replace its spill cells without cutting
-    /// an installed spill away from its anchor. No owner window crosses WASM.
-    #[wasm_bindgen(js_name = admitSourceRange)]
     #[expect(
         clippy::too_many_arguments,
-        reason = "a WebAssembly export: JavaScript passes the sheet and rectangle as numbers, without building an object per call"
+        reason = "takes its JavaScript export's flat arguments"
     )]
     pub fn admit_source_range(
         &self,
@@ -1215,14 +1047,6 @@ impl CellStore {
         data.spill.admits_source_range(r0, c0, r1, c1)
     }
 
-    /// Loaded row runs of one column inside `start_row..end_row`, as flat
-    /// `[start, end)` pairs in ascending, disjoint order.
-    ///
-    /// A row belongs to a run only when [`Self::columns_fully_loaded`] would
-    /// report it loaded, so a caller can reconcile a whole column with one call
-    /// instead of probing the band row by row. Rows outside the sheet and empty
-    /// requests produce no pairs.
-    #[wasm_bindgen(js_name = loadedSpans)]
     pub fn loaded_spans(
         &self,
         sheet: u32,
@@ -1256,13 +1080,6 @@ impl CellStore {
         spans
     }
 
-    /// Resolved values of a sparse coordinate list in one batched read.
-    ///
-    /// `rows` and `columns` are absolute coordinates and must have the same length;
-    /// otherwise the result is `None`. Every entry reads exactly like
-    /// [`Self::get_cell`], so a batched capture reports the values a per-cell
-    /// read would.
-    #[wasm_bindgen(js_name = cellSnapshots)]
     pub fn cell_snapshots(
         &self,
         sheet: u32,

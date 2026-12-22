@@ -33,7 +33,7 @@ test("engine caller audit resolves aliases, getters and structural callers but r
     `,
     "packages/wasm/pkg-history/sheetwrite_history.d.ts": "export {};",
     "packages/queries/pkg/sheetwrite_queries.d.ts": "export {};",
-    "crates/engine/src/lib.rs": `
+    "crates/wasm/src/lib.rs": `
       #[wasm_bindgen(js_name = convert)]
       pub fn convert() -> String { String::new() }
       #[wasm_bindgen]
@@ -97,8 +97,8 @@ test("engine caller audit resolves aliases, getters and structural callers but r
           "CellStore.unused has no package/test/bench caller",
           "CellStore.missingReason has no package/test/bench caller",
           "UnusedStore.constructor has no package/test/bench caller",
-          "crates/engine/src/lib.rs:5: exported Rust function needs a camelCase js_name",
-          "crates/engine/src/lib.rs:19: exported Rust function needs a camelCase js_name",
+          "crates/wasm/src/lib.rs:5: exported Rust function needs a camelCase js_name",
+          "crates/wasm/src/lib.rs:19: exported Rust function needs a camelCase js_name",
         ].map((issue) => expect.stringContaining(issue)),
       ),
     );

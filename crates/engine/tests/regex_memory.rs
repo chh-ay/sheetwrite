@@ -6,7 +6,7 @@
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
-use sheetwrite_wasm::{CellStore, ChosenClock, SYSTEM_CLOCK};
+use sheetwrite_engine::{CellStore, ChosenClock, SYSTEM_CLOCK};
 
 /// Patterns that each compile to a distinct program of about 33 KB.
 const PATTERNS: [&str; 3] = ["(alpha|beta){40}", "(gamma|delta){40}", "(kappa|sigma){40}"];
@@ -50,7 +50,7 @@ static ALLOCATOR: CountingAllocator = CountingAllocator;
 fn evaluate_and_drop(pattern: &str) {
     let clock = ChosenClock::choose(&SYSTEM_CLOCK).expect("the test chooses one clock");
     let mut store = CellStore::for_host(clock, 0);
-    let sheet = store.add_sheet(1, 3);
+    let sheet = store.new_sheet(1, 3).expect("the sheet is small");
     store.set_formula(
         sheet,
         0,

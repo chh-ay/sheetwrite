@@ -374,13 +374,12 @@ impl CellStore {
     }
 }
 
-#[wasm_bindgen]
 impl CellStore {
-    /// Export only live state, not allocator slack or a dependency-index cache.
-    #[wasm_bindgen(js_name = exportMemoryState)]
-    pub fn export_memory_state(&self) -> Vec<u8> {
+    /// Everything the store holds, for [`Self::read_memory_state`]. Fails while a
+    /// page is loading or a change is being applied.
+    pub fn memory_state(&self) -> Result<Vec<u8>, &'static str> {
         if self.loading_page != 0 || self.active_mutation_revision.is_some() {
-            wasm_bindgen::throw_str("engine memory release requires an idle store");
+            return Err("engine memory release requires an idle store");
         }
 
         // Every field is named, so a new one is written here or left out on purpose.
@@ -457,7 +456,7 @@ impl CellStore {
         self.write_sheets(&mut out);
         self.write_circular(&mut out);
 
-        out.0
+        Ok(out.0)
     }
 
     fn write_sheets(&self, out: &mut Writer) {

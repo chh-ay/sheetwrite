@@ -43,7 +43,7 @@ const RUST_CRATES = [
     directory: "crates/document",
   },
   {
-    name: "wasm",
+    name: "engine",
     directory: "crates/engine",
   },
   {

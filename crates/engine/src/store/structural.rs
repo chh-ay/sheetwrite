@@ -3,11 +3,7 @@
 
 use super::*;
 
-#[wasm_bindgen]
 impl CellStore {
-    /// Insert `count` rows at `at`. Returns `false` and changes nothing when
-    /// the sheet is missing or cannot hold the rows.
-    #[wasm_bindgen(js_name = addRows)]
     pub fn add_rows(&mut self, sheet: u32, at: usize, count: usize) -> bool {
         let handle = SheetHandle::from_raw(sheet);
         let Some(data) = self.sheets.get(handle.index()) else {
@@ -40,10 +36,6 @@ impl CellStore {
         true
     }
 
-    /// Remove `count` rows from `at`, as many as the sheet has. Returns
-    /// `false` and changes nothing when the sheet is missing or the edit is
-    /// refused.
-    #[wasm_bindgen(js_name = removeRows)]
     pub fn remove_rows(&mut self, sheet: u32, at: usize, count: usize) -> bool {
         let handle = SheetHandle::from_raw(sheet);
         let Some(data) = self.sheets.get(handle.index()) else {
@@ -72,9 +64,6 @@ impl CellStore {
         true
     }
 
-    /// Insert `count` columns at `at`. Returns `false` and changes nothing
-    /// when the sheet is missing or cannot hold the columns.
-    #[wasm_bindgen(js_name = insertCols)]
     pub fn insert_cols(&mut self, sheet: u32, at: usize, count: usize) -> bool {
         let handle = SheetHandle::from_raw(sheet);
         let Some(data) = self.sheets.get(handle.index()) else {
@@ -106,10 +95,6 @@ impl CellStore {
         true
     }
 
-    /// Remove `count` columns from `at`, as many as the sheet has. Returns
-    /// `false` and changes nothing when the sheet is missing or the edit is
-    /// refused.
-    #[wasm_bindgen(js_name = removeCols)]
     pub fn remove_cols(&mut self, sheet: u32, at: usize, count: usize) -> bool {
         let handle = SheetHandle::from_raw(sheet);
         let Some(data) = self.sheets.get(handle.index()) else {

@@ -4,7 +4,7 @@
 # They share this file's release profile and lint set, one Cargo.lock and one
 # target directory.
 [workspace]
-members = ["crates/base", "crates/document", "crates/engine", "crates/history", "crates/queries"]
+members = ["crates/base", "crates/document", "crates/engine", "crates/wasm", "crates/history", "crates/queries"]
 resolver = "2"
 
 # Optimize for speed, not size. In interleaved captures at v0.4.0, `"s"`

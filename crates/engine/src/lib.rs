@@ -51,8 +51,6 @@ mod formula_slots;
 mod formula_tokens;
 mod formula_xlsx;
 mod graph;
-#[cfg(target_arch = "wasm32")]
-mod javascript;
 mod memory;
 mod permute;
 mod pivot;
@@ -93,11 +91,19 @@ pub use clock::ChosenClock;
 pub use clock::Clock;
 pub use clock::ClockConflict;
 pub use clock::SYSTEM_CLOCK;
+pub use dax::check_dax_syntax;
+pub use dax::rename_dax_reference;
 pub use eval::custom::CustomArgument;
 pub use eval::custom::CustomCallOrigin;
 pub use eval::custom::CustomFunction;
 pub use eval::custom::CustomImplementation;
 pub use families::{set_resident_families, take_pending_families};
+pub use formula_rewrite::move_formula_axis;
+pub use formula_rewrite::move_formula_cells;
+pub use formula_rewrite::remove_formula_sheet;
+pub use formula_rewrite::rename_structured_reference;
+pub use formula_rewrite::shift_formula_axis;
+pub use formula_rewrite::translate_formula;
 pub use formula_tokens::{check_formula_syntax, formula_tokens, FormulaSyntaxError};
 pub use formula_xlsx::{convert_xlsx_formulas, export_xlsx_formulas, xlsx_array_formulas};
 pub use query::distinct::DistinctColumn;
@@ -111,12 +117,6 @@ pub use types::CellKey;
 pub use types::Value;
 pub use window::WindowView;
 
-/// Names the engine accepts.
-/// @enginePublic The formula contract checks the engine's names against the function inventory.
-#[wasm_bindgen::prelude::wasm_bindgen(
-    js_name = functionNames,
-    return_description = "Every name once, sorted."
-)]
 #[must_use]
 pub fn function_names() -> Vec<String> {
     calc::function_names()

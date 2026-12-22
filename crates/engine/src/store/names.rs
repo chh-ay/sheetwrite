@@ -26,7 +26,6 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use rustc_hash::FxHashMap;
-use wasm_bindgen::prelude::*;
 
 pub(crate) mod shapes;
 mod size;
@@ -1356,15 +1355,7 @@ impl Definition {
     }
 }
 
-#[wasm_bindgen]
 impl CellStore {
-    /// Define `name` in `scope` (a sheet handle, or -1 for the workbook) as
-    /// `source`, a formula with its leading `=` whose relative references
-    /// are relative to A1. It replaces a range or formula of the same name
-    /// and scope. Rejects a name that is not formula-safe or that a table
-    /// has, a removed scope sheet, and a formula that does not parse or
-    /// names a missing sheet.
-    #[wasm_bindgen(js_name = setNamedFormula)]
     pub fn set_named_formula(&mut self, name: &str, scope: i32, source: &str) -> bool {
         let Ok(name_scope) = self.defined_name_scope(name, scope) else {
             return false;
@@ -1389,10 +1380,6 @@ impl CellStore {
         true
     }
 
-    /// The formula of the defined name `name` in `scope` (-1 for the
-    /// workbook), or nothing when the name holds no formula there. A sheet
-    /// rename, a sheet removal or a row or column edit can rewrite it.
-    #[wasm_bindgen(js_name = namedFormulaSource)]
     pub fn named_formula_source(&self, name: &str, scope: i32) -> Option<String> {
         let name_scope = u32::try_from(scope).ok().map(SheetHandle::from_raw);
         match self
@@ -1747,18 +1734,10 @@ impl CellStore {
     }
 }
 
-#[wasm_bindgen]
 impl CellStore {
-    /// Define `name` in `scope` (a sheet handle, or -1 for the workbook) as
-    /// the cells `row_start..=row_end`, `col_start..=col_end` of `sheet`.
-    /// It replaces a range or formula of the same name and scope, and the
-    /// formulas that use the name are bound again. Rejects a name that is
-    /// not formula-safe or that a table has, a removed sheet, and a range
-    /// outside the sheet.
-    #[wasm_bindgen(js_name = setNamedRange)]
     #[expect(
         clippy::too_many_arguments,
-        reason = "wasm-bindgen export: JS passes flat scalars and typed arrays"
+        reason = "takes its JavaScript export's flat arguments"
     )]
     pub fn set_named_range(
         &mut self,
@@ -1801,9 +1780,6 @@ impl CellStore {
         true
     }
 
-    /// Remove the defined name `name` in `scope` (-1 for the workbook),
-    /// whether it refers to a range or holds a formula.
-    #[wasm_bindgen(js_name = removeNamedRange)]
     pub fn remove_named_range(&mut self, name: &str, scope: i32) -> bool {
         let key = workbook_name_key(name);
         if !self

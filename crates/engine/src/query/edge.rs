@@ -3,20 +3,10 @@
 
 use super::*;
 
-#[wasm_bindgen]
 impl CellStore {
-    /// Ctrl+Arrow destination: from `(row, column)` stepping by `(d_row, d_col)`
-    /// (exactly one of them ±1), return the destination row (vertical moves) or
-    /// column (horizontal moves), Google Sheets semantics:
-    ///
-    /// - current and adjacent cell non-empty → end of the contiguous non-empty
-    ///   run;
-    /// - otherwise → the next non-empty cell in that direction;
-    /// - nothing ahead → the sheet edge.
-    #[wasm_bindgen(js_name = dataEdge)]
     #[expect(
         clippy::too_many_arguments,
-        reason = "a WebAssembly export: JavaScript passes the cell and direction as numbers, without building an object per keypress"
+        reason = "takes its JavaScript export's flat arguments"
     )]
     pub fn data_edge(&self, sheet: u32, row: usize, column: usize, d_row: i32, d_col: i32) -> u32 {
         let handle = SheetHandle::from_raw(sheet);
@@ -86,15 +76,9 @@ impl CellStore {
         }
     }
 
-    /// `dataEdge` in a view order, where `order[i]` is the data row shown at
-    /// view position `i` and `row` is a view position. A vertical move scans
-    /// view positions and returns one; a horizontal move returns a column, as
-    /// `dataEdge` does on the data row at `row`. 0 when the sheet, the
-    /// position or the column does not exist.
-    #[wasm_bindgen(js_name = dataEdgeOrdered)]
     #[expect(
         clippy::too_many_arguments,
-        reason = "a WebAssembly export: JavaScript passes the order, cell and direction as plain arguments, without building an object per keypress"
+        reason = "takes its JavaScript export's flat arguments"
     )]
     pub fn data_edge_ordered(
         &self,
