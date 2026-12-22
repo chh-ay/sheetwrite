@@ -1,5 +1,3 @@
-//! Financial functions that are not part of the default engine.
-
 use super::super::functions::{require_arity, FuncAccumulator, FuncValue};
 use super::super::lift::ValueArgs;
 use super::super::math::excel_power_of;

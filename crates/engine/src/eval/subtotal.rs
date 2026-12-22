@@ -25,14 +25,15 @@ use crate::sheet::SheetData;
 
 /// Whether `ast` calls SUBTOTAL or AGGREGATE anywhere, through the defined
 /// names it reads too.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "every other node calls no function"
+)]
 pub(crate) fn ast_calls_subtotal(ast: &Ast, names: NameScope<'_>) -> bool {
     let calls = move |child: &Ast| ast_calls_subtotal(child, names);
     match ast {
-        Ast::Func(Func::Subtotal, ..) => true,
-        #[cfg(feature = "analysis")]
-        Ast::Func(Func::Analysis(super::analysis::AGGREGATE_ID), ..) => true,
+        Ast::Func(Func::Subtotal | Func::Analysis(super::analysis::AGGREGATE_ID), ..) => true,
         Ast::Func(_, arguments, _) => arguments.iter().any(calls),
-        #[cfg(feature = "analysis")]
         Ast::Lambda(definition) => calls(&definition.body),
         Ast::UnknownFunc(call) => {
             let arguments = &call.args;
@@ -204,12 +205,9 @@ impl SubtotalReader<'_> {
             argument_range(argument, names)
         };
         // A LAMBDA's parameter bound to a range is that range, as in Excel.
-        #[cfg(feature = "analysis")]
         let reference = written.or_else(|| {
             super::analysis::lambda::parameter_reference(pass.results.call_frame(), argument)
         });
-        #[cfg(not(feature = "analysis"))]
-        let reference = written;
         if let Some(range) = reference {
             return self.range(range, index > 0, pass, depth + 1);
         }
