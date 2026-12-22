@@ -896,20 +896,22 @@ impl CellStore {
     }
 }
 
-/// The first and last row (or column) of OFFSET's result, from those of its base.
-/// A negative size runs up or left from the shifted first one, and a size
-/// between -1 and 1 takes two.
+/// The first and last row, or column, of a range.
+type Span = (u32, u32);
+
+/// OFFSET's rows (or columns), from those of its base. A negative size runs up
+/// or left from the shifted first one, and a size between -1 and 1 takes two.
 fn offset_span(
-    (first, last): (u32, u32),
+    (first, last): Span,
     shift: Option<f64>,
     size: Option<f64>,
     limit: usize,
-) -> Result<(u32, u32), FormulaError> {
+) -> Result<Span, FormulaError> {
     let start = f64::from(first) + shift.unwrap_or(0.0).trunc();
     let end = match size {
         None => start + f64::from(last - first),
         Some(0.0) => return Err(FormulaError::Ref),
-        Some(size) => start + size.trunc() - size.signum(),
+        Some(cells) => start + cells.trunc() - cells.signum(),
     };
     let (low, high) = (start.min(end), start.max(end));
     if low < 0.0 || high >= limit as f64 {
