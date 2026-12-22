@@ -371,3 +371,43 @@ fn a_read_only_file_is_not_replaced() {
     assert_eq!(fs::read(&book).unwrap(), original);
     fs::remove_file(&book).unwrap();
 }
+
+/// The file's 100 stands for a result of Excel where the engine gets another one. A new result built
+/// on the engine's own is saved, but not in silence.
+#[test]
+fn a_new_result_is_doubtful_where_the_old_one_already_differed() {
+    let rows = "<row r=\"1\"><c r=\"A1\"><v>1</v></c><c r=\"B1\"><f>1+1</f><v>99</v></c>\
+                <c r=\"C1\"><f>A1+B1</f><v>100</v></c><c r=\"D1\"><f>A1*2</f><v>2</v></c>\
+                <c r=\"E1\"><f>F1+A1</f><v>0</v></c><c r=\"F1\"><f>E1</f><v>0</v></c></row>";
+    let book = one_sheet("doubtful.xlsx", rows);
+    let edits = write_edits(
+        "doubtful.json",
+        &json!([{"action": "writeCells", "target": "Data!A1", "values": 2}]),
+    );
+
+    let (exit_code, report) = run_for_json(&["edit", &book, "--edits", &edits]);
+
+    assert_eq!(exit_code, 0);
+    let problems: Vec<_> = report["problems"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|problem| (&problem["code"], &problem["message"]))
+        .collect();
+    assert_eq!(
+        problems,
+        [
+            (
+                &json!("saved-result-differs"),
+                &json!(
+                    "Before the edits this program already got 3 where the file has 100, so the new \
+                     result 4 may be wrong too."
+                )
+            ),
+            (
+                &json!("circular-reference"),
+                &json!("The formula is part of a circular reference and keeps its old result.")
+            ),
+        ]
+    );
+}

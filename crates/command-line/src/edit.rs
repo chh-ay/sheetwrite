@@ -69,6 +69,7 @@ pub(crate) fn run(asked: &EditArguments) -> Result<Outcome, Failure> {
     problems.extend(unchecked_content(&workbook));
     let calculation = Calculation::of(&workbook, &asked.calculation)
         .map_err(|reasons| Failure::new(ExitStatus::Refused, reasons))?;
+    problems.extend(calculation.warnings_after_edits());
 
     let is_changed = result.status == EditStatus::Changed;
     let saved_to = match target {

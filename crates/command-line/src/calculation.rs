@@ -49,6 +49,8 @@ pub(crate) struct CalculatedFormula<'a> {
     pub(crate) saved: Option<CellContent>,
     pub(crate) calculated: CellContent,
     pub(crate) kind: ResultKind,
+    /// Our result before the edits, where the file had another one.
+    doubtful_before: Option<CellContent>,
 }
 
 /// How the file's result and ours compare.
@@ -128,17 +130,62 @@ impl<'a> Calculation<'a> {
         let now = spills_by_place(&self.spills);
 
         for formula in &mut self.formulas {
+            let Some(saved) = &formula.saved else {
+                continue;
+            };
+            if formula.kind == ResultKind::Circular || formula.sheet.is_changed(formula.at) {
+                continue;
+            }
+
             let place = (usize_from_u32(formula.sheet_index), formula.at);
-            let has_result_to_keep =
-                formula.saved.is_some() && !formula.sheet.is_changed(formula.at);
-            if has_result_to_keep
-                && formula.kind != ResultKind::Circular
-                && read_result(earlier, formula.sheet_index, formula.at) == formula.calculated
-                && before.get(&place) == now.get(&place)
-            {
+            let earlier_result = read_result(earlier, formula.sheet_index, formula.at);
+            if earlier_result == formula.calculated && before.get(&place) == now.get(&place) {
                 formula.kind = ResultKind::NotReached;
+            } else if !saved.is_same_result(&earlier_result) {
+                formula.doubtful_before = Some(earlier_result);
+            } else {
+                // The engine agreed with the file, so its new result counts as right.
             }
         }
+    }
+
+    /// What to know about results that the edits changed, or should have.
+    pub(crate) fn warnings_after_edits(&self) -> Vec<Problem> {
+        let mut problems = Vec::new();
+        let mut doubtful = self.formulas.iter().filter_map(|formula| {
+            // The clock explains the difference.
+            let is_explained = formula.kind == ResultKind::ChangesByItself;
+            let earlier = formula.doubtful_before.as_ref().filter(|_| !is_explained)?;
+            Some((formula, earlier, formula.saved.as_ref()?))
+        });
+        if let Some((formula, earlier, saved)) = doubtful.next() {
+            let message = format!(
+                "Before the edits this program already got {earlier} where the file has {saved}, so \
+                 the new result {} may be wrong too.",
+                formula.calculated
+            );
+            let count = u32_from_usize(doubtful.count() + 1);
+            problems.push(
+                Problem::new(ProblemCode::SavedResultDiffers, message)
+                    .at(formula.location())
+                    .in_places(count),
+            );
+        }
+
+        let mut circular = self.formulas.iter().filter(|formula| {
+            formula.kind == ResultKind::Circular && !formula.sheet.is_changed(formula.at)
+        });
+        if let Some(first) = circular.next() {
+            let message = "The formula is part of a circular reference and keeps its old result.";
+            let count = u32_from_usize(circular.count() + 1);
+            problems.push(
+                Problem::new(ProblemCode::CircularReference, message)
+                    .at(first.location())
+                    .in_places(count),
+            );
+        }
+
+        problems
     }
 }
 
@@ -293,6 +340,7 @@ fn compare_results<'a>(
                 saved,
                 calculated,
                 kind,
+                doubtful_before: None,
             });
         }
     }
