@@ -13,6 +13,7 @@ use std::ops::Range;
 use rustc_hash::FxHashMap;
 
 use crate::calc::{lines_of, rewrite_axis, AxisEdit, StructuralEdit as _};
+use crate::cell_area::area_at;
 use crate::cells::StyledCell;
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::formula_rewrite::sort_formula;
@@ -20,9 +21,11 @@ use crate::graph::DirtyRect;
 use crate::row_order::order_targets;
 use crate::sheet_handle::SheetHandle;
 use crate::store::lost_formulas::MoveLosses;
+use crate::store::objects::{ObjectMove, REFUSED_BY_OBJECT};
 use crate::store::{CellStore, RangeWriteAt, BLOCK_INVALID, BLOCK_OK, BLOCK_RESOURCE_LIMIT};
 use crate::types::{cell_key, CellKey, FormulaEntry, KIND_EMPTY, KIND_FORMULA};
 use sheetwrite_base::{LineMove, LineShift};
+use sheetwrite_document::MadeBy;
 
 /// The cells of one moved column, read before any cell is written: their
 /// storage, and the sources of their formulas keyed by target cell.
@@ -109,21 +112,55 @@ impl CellStore {
             return BLOCK_RESOURCE_LIMIT;
         }
 
+        let Some(area) = area_at(
+            (u32_from_usize(start_row), u32_from_usize(start_col)),
+            (u32_from_usize(block.rows), u32_from_usize(columns)),
+        ) else {
+            return BLOCK_INVALID;
+        };
+        let (sheets, cells) = ([handle; 2], ObjectMove::Sort(area, order));
+        if !self.objects_follow(sheets, cells) {
+            return REFUSED_BY_OBJECT;
+        }
+
         if self.permute_block_rows(block, order, revision, true) {
             BLOCK_OK
         } else {
+            self.take_back_objects();
             BLOCK_RESOURCE_LIMIT
         }
     }
 
-    pub fn move_rows(&mut self, sheet: u32, from: usize, count: usize, to: usize) -> u32 {
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "takes its JavaScript export's flat arguments"
+    )]
+    pub fn move_rows(
+        &mut self,
+        sheet: u32,
+        from: usize,
+        count: usize,
+        to: usize,
+        made_by: MadeBy,
+    ) -> u32 {
         let handle = SheetHandle::from_raw(sheet);
-        self.move_block(handle, false, (from, count, to))
+        self.move_block(handle, false, (from, count, to), made_by)
     }
 
-    pub fn move_cols(&mut self, sheet: u32, from: usize, count: usize, to: usize) -> u32 {
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "takes its JavaScript export's flat arguments"
+    )]
+    pub fn move_cols(
+        &mut self,
+        sheet: u32,
+        from: usize,
+        count: usize,
+        to: usize,
+        made_by: MadeBy,
+    ) -> u32 {
         let handle = SheetHandle::from_raw(sheet);
-        self.move_block(handle, true, (from, count, to))
+        self.move_block(handle, true, (from, count, to), made_by)
     }
 
     #[expect(
@@ -478,6 +515,7 @@ impl CellStore {
         sheet: SheetHandle,
         columns: bool,
         (from, count, to): (usize, usize, usize),
+        made_by: MadeBy,
     ) -> u32 {
         let Some(data) = self
             .sheets
@@ -522,6 +560,11 @@ impl CellStore {
             return BLOCK_RESOURCE_LIMIT;
         }
 
+        let cells = ObjectMove::MoveLines(moved, made_by);
+        if !self.objects_follow([sheet; 2], cells) {
+            return REFUSED_BY_OBJECT;
+        }
+
         self.move_references(sheet, moved);
         let order = moved_order(start, span, LineShift::Move(moved));
         let written = rect_size.0 == 0
@@ -542,6 +585,7 @@ impl CellStore {
         if written {
             BLOCK_OK
         } else {
+            self.take_back_objects();
             BLOCK_RESOURCE_LIMIT
         }
     }

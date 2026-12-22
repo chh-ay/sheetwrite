@@ -10,7 +10,7 @@ use crate::edits::target::Target;
 use crate::edits::validation::{number_text, ActiveRule, CheckedCells, NewContent};
 use crate::edits::workbook::RuleAnswer;
 use crate::formula::{Formula, FormulaReferences};
-use crate::object::ObjectType;
+use crate::object_type::ObjectType;
 use crate::problem::{Problem, ProblemCode, ProblemObject, ProblemSeverity};
 use crate::scalar_value::ScalarValue;
 use crate::validation_rule::{AlertStyle, ListItems, ValidationCondition};

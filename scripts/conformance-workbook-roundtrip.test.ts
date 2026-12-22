@@ -23,9 +23,8 @@ function linked_snapshot(): WorkbookSnapshot {
         hyperlinks: [
           {
             id: "original",
-            range: { sheet: "links", start: { row: 0, col: 0 }, end: { row: 0, col: 0 } },
+            ranges: [{ sheet: "links", start: { row: 0, col: 0 }, end: { row: 0, col: 0 } }],
             target: { kind: "external", url: "https://example.com" },
-            style: { color: "#123456", underline: true },
           },
         ],
         cells: [

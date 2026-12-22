@@ -9,7 +9,9 @@ use crate::formula::FormulaReferences;
 use crate::ids::{ObjectId, ObjectScope};
 use crate::object::change::{ObjectChanges, ObjectKey};
 use crate::object::refusal::ObjectRefusal;
-use crate::object::{DocumentObject, ObjectType};
+use crate::object::shared::SharedObject;
+use crate::object::DocumentObject;
+use crate::object_type::ObjectType;
 use crate::record::ObjectWriter;
 use crate::sorted_positions::sorted_positions;
 
@@ -56,7 +58,7 @@ impl Document {
             without_cells(before, taken, &key, formulas)
         })?;
         if let Some(rest) = after {
-            changes.0.insert(key, rest.on_own_cells);
+            changes.insert(key, rest.on_own_cells.map(SharedObject::from));
         }
 
         Ok(())
@@ -71,8 +73,7 @@ impl Document {
         formulas: &dyn FormulaReferences,
     ) {
         for object_type in [ObjectType::ValidationRule, ObjectType::ConditionalFormat] {
-            let by_scope = changes.keys_by_scope(object_type);
-            let scopes: Vec<_> = by_scope.into_keys().cloned().collect();
+            let scopes: Vec<_> = changes.scopes(object_type).into_iter().cloned().collect();
             for scope in scopes {
                 self.join_equal_rules_on(changes, &scope, object_type, formulas);
             }
@@ -122,7 +123,7 @@ impl Document {
         other_key: &ObjectKey,
         formulas: &dyn FormulaReferences,
     ) {
-        if !changes.0.contains_key(key) && !changes.0.contains_key(other_key) {
+        if changes.get(key).is_none() && changes.get(other_key).is_none() {
             return;
         }
 
@@ -135,11 +136,11 @@ impl Document {
         });
 
         if let Some(rule) = whole {
-            changes.0.insert(key.clone(), Some(rule));
+            changes.insert(key.clone(), Some(rule.into()));
             if self.objects.object(other_key).is_some() {
-                changes.0.insert(other_key.clone(), None);
+                changes.insert(other_key.clone(), None);
             } else {
-                changes.0.remove(other_key);
+                changes.remove(other_key);
             }
         }
     }
@@ -154,7 +155,7 @@ impl Document {
     ) -> Vec<ObjectKey> {
         let before = self.objects.iter(scope, object_type);
         let mut keys: Vec<_> = before.map(|rule| ObjectKey::of(rule, scope)).collect();
-        let changed = changes.0.keys().filter(|key| key.is_in(scope, object_type));
+        let changed = changes.keys(scope, object_type);
         keys.extend(
             changed
                 .filter(|key| self.objects.object(key).is_none())

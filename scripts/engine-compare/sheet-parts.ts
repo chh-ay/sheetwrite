@@ -20,10 +20,10 @@ function range_of(sheet: string, { row, col, rows, cols }: Rect): Range {
 export type CellsShape = "range" | "ranges";
 
 /** An operation for the shape a build takes; the repository's own types know only one of them. */
-function with_cells(shape: CellsShape, range: Range): { range: Range } {
+function with_cells(shape: CellsShape, range: Range): { ranges: Range[] } {
   const cells: Partial<Record<CellsShape, Range | Range[]>> =
     shape === "range" ? { range } : { ranges: [range] };
-  return cells as { range: Range };
+  return cells as { ranges: Range[] };
 }
 
 /** The operations that give core's sheet the part. */

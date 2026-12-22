@@ -98,6 +98,23 @@ export function sanitizeRange(value: unknown): Range | null {
   };
 }
 
+/** The most ranges that one hyperlink or protected range can have. */
+export const MAX_ITEM_RANGES = 1_024;
+
+/** Fresh, normalized ranges of one sheet from an untrusted plain-data value, or null. */
+export function sanitizeRanges(value: unknown): Range[] | null {
+  if (!Array.isArray(value) || value.length === 0 || value.length > MAX_ITEM_RANGES) return null;
+
+  const ranges: Range[] = [];
+  for (const entry of value) {
+    const range = sanitizeRange(entry);
+    if (!range || range.sheet !== (ranges[0] ?? range).sheet) return null;
+    ranges.push(range);
+  }
+
+  return ranges;
+}
+
 /**
  * Deep copy of JSON data through a JSON round trip, so the copy holds only
  * what the document stores: undefined fields drop out and -0 becomes 0.
