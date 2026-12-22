@@ -4,7 +4,9 @@
 //! The first fault is kept and checked at the end. An early return at each
 //! field made the WebAssembly code of all items more than twice as large.
 
+mod finite_number;
 mod positions;
+mod shapes;
 
 use std::borrow::Cow;
 use std::cell::Cell;
@@ -77,6 +79,10 @@ impl fmt::Debug for Input<'_, '_> {
 impl<'a> Input<'a, '_> {
     pub(crate) fn refuse(&self) {
         keep_first(self.fault, RecordError::InvalidField(self.field));
+    }
+
+    pub(crate) fn kind(&mut self) -> Option<JsonKind> {
+        self.json.kind().ok()
     }
 
     pub(crate) fn string(&mut self) -> Cow<'a, str> {
@@ -338,6 +344,9 @@ macro_rules! record {
     };
 }
 pub(crate) use record;
+pub(crate) use shapes::{checked_list, checked_text, one_of, words};
+
+pub use finite_number::FiniteNumber;
 
 #[cfg(test)]
 mod tests;

@@ -4,6 +4,8 @@
 mod areas;
 mod cell_block;
 mod change;
+mod column_id;
+mod data_model;
 mod document;
 mod link;
 mod merge;
@@ -11,6 +13,7 @@ mod moved_cells;
 mod note;
 mod protected_range;
 mod record;
+mod saved_query;
 mod sheet_object;
 mod sheet_object_id;
 
@@ -40,6 +43,12 @@ pub use change::SheetId;
 pub use change::Table;
 pub use change::TableColumn;
 pub use change::Undo;
+pub use column_id::{ColumnId, ColumnName};
+pub use data_model::{
+    CalculatedColumn, DateTable, DaxFormula, ExcelTableId, Hierarchy, HierarchyLevels, Measure,
+    ModelColumn, ModelName, NumberFormatCode, Relationship, StoredColumn, StoredColumnType,
+    StoredColumns, StoredTable,
+};
 pub use document::Document;
 pub use document::MovePlan;
 pub use document::ObjectChanges;
@@ -58,9 +67,17 @@ pub use note::NoteText;
 pub use protected_range::ProtectedRange;
 pub use record::from_json;
 pub use record::to_json;
+pub use record::FiniteNumber;
 pub use record::Input;
 pub use record::Record;
 pub use record::RecordError;
+pub use saved_query::{
+    Chosen, CsvSource, Delimiter, HostSource, JsonSource, NewQueryColumn, PublicLocator,
+    QueryAggregate, QueryColumn, QueryColumnType, QueryColumns, QueryComparison, QueryCondition,
+    QueryGrouping, QueryJoin, QueryJoinKey, QueryJoinKind, QueryName, QueryOperator, QueryOutput,
+    QueryRename, QuerySource, QueryStartCell, QueryStep, QuerySteps, QuerySummary, QueryTableName,
+    QueryTextSearch, QueryTypeChange, QueryUnpivot, QueryValue, RecordPath, SavedQuery, SourceId,
+};
 pub use sheet_object::SheetObject;
 pub use sheet_object::SheetObjectType;
 pub use sheet_object_id::SheetObjectId;
