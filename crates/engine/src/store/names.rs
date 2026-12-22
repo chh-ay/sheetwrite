@@ -381,7 +381,6 @@ impl NameFacts {
     pub(crate) const VOLATILE: Self = Self(1 << 1);
     pub(crate) const SPILL_REFS: Self = Self(1 << 2);
     pub(crate) const CALLS_SUBTOTAL: Self = Self(1 << 3);
-    #[cfg(feature = "analysis")]
     pub(crate) const CALLS_PIVOT_DATA: Self = Self(1 << 4);
     /// The formula is a union of areas, such as `Data!$A$1,Data!$A$3`, so
     /// the functions that read a union read the name as one.
@@ -721,7 +720,6 @@ impl<'a> NameScope<'a> {
     }
 
     /// What a use of `id` writes, as [`NameTable::write_spelling`] does.
-    #[cfg(feature = "analysis")]
     pub(crate) fn spelling(self, id: NameId) -> String {
         let mut out = String::new();
         self.table().write_spelling(id, &[], &mut out);
@@ -729,7 +727,6 @@ impl<'a> NameScope<'a> {
     }
 
     /// The formula the name `id` holds for this sheet, as it is defined.
-    #[cfg(feature = "analysis")]
     fn formula(self, id: NameId) -> Option<&'a Ast> {
         let (entry, on) = self.table().entry_on(id, self.sheet)?;
         match NameTable::definition_for(entry, on)? {
@@ -742,7 +739,6 @@ impl<'a> NameScope<'a> {
     /// for, through any number of them: what a function argument such as
     /// `MAP(A1:A3,MYFN)` passes. A name's formula is read as it is defined:
     /// placing it for a cell moves its references, not its shape.
-    #[cfg(feature = "analysis")]
     pub(crate) fn bound_value<'t>(self, ast: &'t Ast) -> &'t Ast
     where
         'a: 't,
@@ -1028,7 +1024,6 @@ impl NameTable {
 
     /// The id of the name written `name` when it holds a formula for a
     /// formula on `sheet`.
-    #[cfg(feature = "analysis")]
     pub(crate) fn formula_id(&self, name: &str, sheet: SheetHandle) -> Option<NameId> {
         let id = self.id(&workbook_name_key(name))?;
         self.holds_formula(id, sheet).then_some(id)
@@ -1581,17 +1576,9 @@ impl CellStore {
         }
         let mut bound = Vec::with_capacity(written.len());
         for (at, sheet, ast) in written {
-            #[cfg_attr(
-                not(feature = "analysis"),
-                expect(
-                    unused_mut,
-                    reason = "only the analysis build numbers LAMBDA parameters in place"
-                )
-            )]
             let mut expression = self.bind_formula_names(ast, sheet);
             // A named LAMBDA reads its parameters from the call frame, like
             // one written in a formula.
-            #[cfg(feature = "analysis")]
             crate::eval::analysis::lambda::resolve_parameters(&mut expression);
             bound.push((at, expression));
         }

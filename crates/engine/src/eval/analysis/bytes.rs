@@ -1,11 +1,7 @@
-//! Byte, width and Thai text functions of the full engine: `LENB`, `LEFTB`,
-//! `RIGHTB`, `MIDB`, `REPLACEB`, `FINDB`, `SEARCHB`, `ASC`, `DBCS` and
-//! `BAHTTEXT`.
+//! Byte, width and Thai text functions.
 //!
-//! The byte functions count one byte per character, as Excel does when the
-//! default editing language is not a double-byte language, so each one
-//! evaluates with its character function. Under such a language ASC and DBCS
-//! return their text unchanged (verified in Excel 16.0.20625).
+//! As in Excel without a double-byte editing language, a character is one
+//! byte, and ASC and DBCS return their text unchanged.
 
 mod baht;
 

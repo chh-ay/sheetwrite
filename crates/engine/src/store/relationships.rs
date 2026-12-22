@@ -1,6 +1,5 @@
-//! Table relationships of the full engine: the definitions core sends
-//! and their key checks. Core admits the structure (tables, no cycle); the
-//! engine checks the key values, which change with the cells.
+//! Core admits a relationship's structure (tables, no cycle); the engine
+//! checks the key values, which change with the cells.
 
 use wasm_bindgen::prelude::wasm_bindgen;
 

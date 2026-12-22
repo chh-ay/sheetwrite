@@ -32,7 +32,7 @@ pub(super) fn name_users_family(formulas: &SheetFormulas, slots: &FormulaStore) 
 /// holds unbound).
 #[expect(
     clippy::wildcard_enum_match_arm,
-    reason = "Ast has variants that exist only with the analysis feature, so a full list differs between builds; every other node is walked through its children"
+    reason = "every other node is walked through its children"
 )]
 pub(super) fn name_use(
     ast: &Ast,
@@ -80,15 +80,8 @@ pub(super) fn follows_names(ast: &Ast) -> bool {
 }
 
 /// Whether `ast` holds a LAMBDA, whose body runs where it is called.
-#[cfg(feature = "analysis")]
 pub(super) fn holds_lambda(ast: &Ast) -> bool {
     matches!(ast, Ast::Lambda(_)) || ast.any_child(&mut |child| holds_lambda(child))
-}
-
-/// Whether `ast` holds a LAMBDA; only the analysis build has them.
-#[cfg(not(feature = "analysis"))]
-pub(super) const fn holds_lambda(_: &Ast) -> bool {
-    false
 }
 
 /// A name's formula that is one cell or range reference, read as a range
@@ -97,7 +90,7 @@ pub(super) const fn holds_lambda(_: &Ast) -> bool {
 /// axis in the sheet.
 #[expect(
     clippy::wildcard_enum_match_arm,
-    reason = "Ast has variants that exist only with the analysis feature, so a full list differs between builds; every other node is not a single cell or range"
+    reason = "every other node is not a single cell or range"
 )]
 pub(super) fn reference_target(
     ast: &Ast,
@@ -149,6 +142,10 @@ impl<'a> NameUses<'a> {
 /// calls. A name's formula keeps its LET variables as names, so a LET's
 /// variables are in scope from the value after each one to the end of the
 /// LET, as the binder scopes them.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "every other node uses no name"
+)]
 pub(super) fn used_names<'a>(ast: &'a Ast, uses: &mut NameUses<'a>) {
     match ast {
         Ast::Name(name) => uses.add(name),
@@ -184,7 +181,6 @@ pub(super) fn used_names<'a>(ast: &'a Ast, uses: &mut NameUses<'a>) {
         }
         Ast::Neg(inner, _) | Ast::Pos(inner, _) | Ast::Percent(inner, _) => used_names(inner, uses),
         Ast::LetSlot { expression, .. } => used_names(expression, uses),
-        #[cfg(feature = "analysis")]
         Ast::Lambda(definition) => used_names(&definition.body, uses),
         _ => {}
     }
@@ -193,6 +189,10 @@ pub(super) fn used_names<'a>(ast: &'a Ast, uses: &mut NameUses<'a>) {
 /// Whether a name's formula reads differently from different cells: it has
 /// a relative row or column, or a table reference, which can name the row
 /// of the cell that uses it.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "every other node reads the same from every cell"
+)]
 pub(super) fn is_positional(ast: &Ast) -> bool {
     match ast {
         Ast::Cell(_, _, flags) | Ast::AbsCell(_, _, _, flags) => {
@@ -216,7 +216,6 @@ pub(super) fn is_positional(ast: &Ast) -> bool {
         }
         Ast::Neg(inner, _) | Ast::Pos(inner, _) | Ast::Percent(inner, _) => is_positional(inner),
         Ast::LetSlot { expression, .. } => is_positional(expression),
-        #[cfg(feature = "analysis")]
         Ast::Lambda(definition) => is_positional(&definition.body),
         _ => false,
     }
