@@ -1,6 +1,6 @@
 export { cellA1, colToA1, labelToCol, rangeA1, shiftA1Refs } from "./a1.js";
 
-export { cellScalarToText, parseCellEntry } from "./cell-input.js";
+export { cellScalarToText, parseCellEntry, type ParsedEntry } from "./cell-input.js";
 
 export { CELL_ERROR_CODES } from "./cell-error.js";
 

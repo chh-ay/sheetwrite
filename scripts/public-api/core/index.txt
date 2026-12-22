@@ -3133,6 +3133,12 @@ interface PagedStoreStats
     fullyLoaded: boolean;
   }
 
+interface ParsedEntry
+  export interface ParsedEntry {
+    readonly value: CellValue;
+    readonly numberFormat?: string;
+  }
+
 interface PasteSpecialOptions
   export interface PasteSpecialOptions {
     paste?: PasteSpecialKind;
@@ -5943,15 +5949,8 @@ function openChartViews
 function openCsv
   (source: CsvSource, options?: CsvOpenOptions): Promise<OpenedCsv>
 
-function parseCellInput
-  (raw: string, type: CellFormat, numberFormat?: string, locale?: string): CellValue
-
-function parseCellLiteralInput
-  (raw: string, type: CellFormat): CellScalar
-
-function parseCurrencyInput
-  (raw: string): number
-    | null
+function parseCellEntry
+  (raw: string, type: CellFormat, numberFormat?: string, locale?: string): ParsedEntry
 
 function parseDateInput
   (raw: string): number
