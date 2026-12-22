@@ -12,11 +12,16 @@ pub(super) struct PagedList<'a> {
     pub(super) first: usize,
     pub(super) step: usize,
     pub(super) len: usize,
+    pub(super) written_len: usize,
 }
 
 impl SearchList for PagedList<'_> {
     fn len(&self) -> usize {
         self.len
+    }
+
+    fn written_len(&self) -> usize {
+        self.written_len
     }
 
     fn entry(&self, position: usize) -> Entry<'_> {
@@ -132,10 +137,21 @@ impl Search {
 pub(crate) struct SearchState {
     ascending: OnceCell<bool>,
     descending: OnceCell<bool>,
+    /// The length up to the last entry that isn't empty.
+    filled_len: OnceCell<usize>,
     pub(super) exact: OnceCell<ExactIndex>,
 }
 
 impl SearchState {
+    fn filled_len<L: SearchList>(&self, list: &L) -> usize {
+        *self.filled_len.get_or_init(|| {
+            (0..list.len())
+                .rev()
+                .find(|&position| !matches!(list.entry(position), Entry::Blank))
+                .map_or(0, |last| last + 1)
+        })
+    }
+
     fn is_sorted<L: SearchList>(&self, list: &L, order: SortOrder) -> bool {
         let known = match order {
             SortOrder::Ascending => &self.ascending,
@@ -175,7 +191,7 @@ pub(super) fn find_match<L: SearchList>(
             } else {
                 usize::MAX
             };
-            match last_not_above(list, key, walk_limit) {
+            match last_not_above(list, key, list.len(), walk_limit) {
                 Ok(found) => found,
                 Err(LongWalk) if sorted(SortOrder::Ascending) => {
                     let above = partition_point(list, |entry| compare(entry, key).is_le());
@@ -183,7 +199,10 @@ pub(super) fn find_match<L: SearchList>(
                         .checked_sub(1)
                         .filter(|&last| list.entry(last).same_type(key))
                 }
-                Err(LongWalk) => last_not_above(list, key, usize::MAX).unwrap_or(None),
+                Err(LongWalk) => {
+                    let filled_len = shared.map_or(list.len(), |state| state.filled_len(list));
+                    last_not_above(list, key, filled_len, usize::MAX).unwrap_or(None)
+                }
             }
         }
         Search::LastNotBelow if sorted(SortOrder::Descending) => {
@@ -347,20 +366,22 @@ const SHORT_WALK: usize = 32;
 struct LongWalk;
 
 /// Halves over the entries of the key's type only, so `LOOKUP(2,1/(A1:A9="x"),…)`
-/// skips the errors.
+/// skips the errors. Every entry from `filled_len` on is empty.
 fn last_not_above<L: SearchList>(
     list: &L,
     key: Entry<'_>,
+    filled_len: usize,
     walk_limit: usize,
 ) -> Result<Option<usize>, LongWalk> {
     let mut found = None;
-    let (mut start, mut end) = (0, list.len());
+    let (mut start, mut end) = (0, list.written_len());
     while start < end {
         let middle = start + (end - start - 1).div_euclid(2);
+        let filled_end = end.min(filled_len);
         let same_type = |position: &usize| list.entry(*position).same_type(key);
-        let walk_end = end.min(middle.saturating_add(walk_limit));
+        let walk_end = filled_end.min(middle.saturating_add(walk_limit));
         let Some(probe) = (middle..walk_end).find(same_type) else {
-            if walk_end < end {
+            if walk_end < filled_end {
                 return Err(LongWalk);
             }
 
