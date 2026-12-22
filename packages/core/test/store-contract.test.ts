@@ -15,7 +15,7 @@ function run_facade_contract(restore_block: boolean): void {
   workbook.sheets[0]!.protectedRanges = [
     {
       id: "locked-tail",
-      range: { sheet: "s1", start: { row: 3, col: 0 }, end: { row: 3, col: 2 } },
+      ranges: [{ sheet: "s1", start: { row: 3, col: 0 }, end: { row: 3, col: 2 } }],
     },
   ];
   const store = new SheetwriteStore(workbook, undefined, {

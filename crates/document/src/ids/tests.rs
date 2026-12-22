@@ -1,15 +1,11 @@
 use super::ObjectId;
 
 #[test]
-fn an_id_has_visible_ends_and_at_most_255_units() {
-    assert!(ObjectId::new(&"é".repeat(255)).is_some());
-    assert!(ObjectId::new(&"😀".repeat(127)).is_some());
-    for id in ["", " a", "a ", "a\nb", "a\u{7f}"] {
-        assert_eq!(ObjectId::new(id), None, "{id:?}");
+fn an_id_is_any_text_but_an_empty_one() {
+    assert_eq!(ObjectId::new(""), None);
+    for id in [" a ", "a\nb", &"a".repeat(300)] {
+        assert_eq!(ObjectId::new(id).unwrap().as_str(), id);
     }
-
-    assert_eq!(ObjectId::new(&"a".repeat(256)), None);
-    assert_eq!(ObjectId::new(&"😀".repeat(128)), None);
 }
 
 #[test]

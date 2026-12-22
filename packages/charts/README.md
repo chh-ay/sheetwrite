@@ -64,11 +64,13 @@ The `@sheetwrite/charts` root entry installs nothing when you import it, and it 
 
 The drawing code is its own entry, `@sheetwrite/charts/svg`. Import it only where you draw charts yourself; a page that imports it loads the drawing code with it.
 
-`renderChartSvg(view, { width, height })` returns an `<svg>` element for one `ChartView`. It draws column, bar, line, area, pie, doughnut, scatter and radar charts:
+`renderChartSvg(view, { width, height })` returns an `<svg>` element for one `ChartView`. It needs the loaded engine for its numbers, which a page with a grid or with `openChartViews` already has; otherwise call `await initSheetwrite()` once before. It draws column, bar, line, area, pie, doughnut, scatter and radar charts:
 
 ```ts
 import { renderChartSvg } from "@sheetwrite/charts/svg";
+import { initSheetwrite } from "@sheetwrite/core";
 
+await initSheetwrite();
 host.replaceChildren(renderChartSvg(view, { width: 320, height: 200 }));
 ```
 

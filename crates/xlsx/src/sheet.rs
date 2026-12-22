@@ -1,5 +1,13 @@
 mod filled_columns;
 mod tiles;
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "the writer and changes inside a file are built on it next"
+    )
+)]
+mod written_cell;
 
 use std::fmt;
 
@@ -9,6 +17,7 @@ use sheetwrite_document::BlockSize;
 use self::filled_columns::FilledColumns;
 pub use self::tiles::PlacedBlock;
 use self::tiles::{Formula, Tiles, Value};
+use crate::active_filter::{filter_area, has_condition};
 use crate::address::{parse_area, parse_cell};
 use crate::date_system::DateSystem;
 use crate::date_text::parse_date;
@@ -19,7 +28,7 @@ use crate::number::{parse_flag, parse_index, parse_number};
 use crate::problem::{Problem, ProblemKind, Problems};
 use crate::shared_strings::SharedStrings;
 use crate::skipped::{Skipped, SkippedList};
-use crate::spreadsheet::{check_root, parse_error, read_text, Rich};
+use crate::spreadsheet::{check_root, has_flag, parse_error, read_text, Rich};
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::StartTag;
 
@@ -68,6 +77,8 @@ pub struct SheetReader<'a, I> {
     value: String,
     formula: String,
     kept_formula: String,
+    hidden_rows: Vec<[u32; 2]>,
+    filtered_area: Option<Area>,
     problems: Problems,
     skipped: SkippedList,
 }
@@ -102,6 +113,12 @@ enum CellType {
     Inline,
 }
 
+fn is_hidden_row(tag: StartTag<'_>) -> bool {
+    let height = tag.attribute(b"ht");
+    has_flag(tag, b"hidden")
+        || height.is_some_and(|written| parse_number(written.bytes()) == Some(0.0))
+}
+
 /// What an `<f>` says about its formula.
 #[derive(Clone, Copy)]
 struct FormulaTag {
@@ -124,6 +141,8 @@ impl<'a, I: Input> SheetReader<'a, I> {
             value: String::new(),
             formula: String::new(),
             kept_formula: String::new(),
+            hidden_rows: Vec::new(),
+            filtered_area: None,
             problems: Problems::default(),
             skipped: SkippedList::default(),
         })
@@ -143,6 +162,17 @@ impl<'a, I: Input> SheetReader<'a, I> {
                 Phase::Finished => return Ok(None),
             }
         }
+    }
+
+    /// The first and last row of each run of hidden rows so far, hidden by a person or a filter.
+    pub fn hidden_rows(&self) -> &[[u32; 2]] {
+        &self.hidden_rows
+    }
+
+    /// Where the sheet's own filter hides rows, if it does. It is known once [`Self::next_block`]
+    /// gave `None`. Tables have filters of their own.
+    pub const fn filtered_area(&self) -> Option<Area> {
+        self.filtered_area
     }
 
     /// What was read but not kept as the file has it, so far.
@@ -179,8 +209,12 @@ impl<'a, I: Input> SheetReader<'a, I> {
     fn read_next_row(&mut self, formulas: &mut impl FormulaText) -> Result<()> {
         match self.xml.next_token()? {
             Token::Start(tag) if tag.local_name() == b"row" => {
-                self.skipped.add_row(tag);
+                let is_hidden = is_hidden_row(tag);
                 let row = parse_row(tag, self.next_row).map_err(|fault| self.xml.locate(fault))?;
+                if is_hidden {
+                    self.hide(row.index());
+                }
+
                 self.read_row(row, formulas)
             }
             Token::Start(tag) => {
@@ -192,10 +226,21 @@ impl<'a, I: Input> SheetReader<'a, I> {
         }
     }
 
+    fn hide(&mut self, row: u32) {
+        match self.hidden_rows.last_mut() {
+            Some([_, last]) if *last + 1 == row => *last = row,
+            _ => self.hidden_rows.push([row, row]),
+        }
+    }
+
     /// Reads what follows the cells, because the part's checksum comes at its end.
     fn finish(&mut self) -> Result<()> {
         loop {
             match self.xml.next_token()? {
+                Token::Start(tag) if tag.local_name() == b"autoFilter" => {
+                    let area = filter_area(tag);
+                    self.read_filter(area)?;
+                }
                 Token::Start(tag) => {
                     let rest = self.skipped.add_sheet_element(tag);
                     self.skipped.skip(rest, &mut self.xml)?;
@@ -207,6 +252,15 @@ impl<'a, I: Input> SheetReader<'a, I> {
 
         self.tiles.finish();
         self.phase = Phase::Finished;
+        Ok(())
+    }
+
+    fn read_filter(&mut self, area: Option<Area>) -> Result<()> {
+        self.skipped.add_filter_settings();
+        if has_condition(&mut self.xml)? {
+            self.filtered_area = area;
+        }
+
         Ok(())
     }
 

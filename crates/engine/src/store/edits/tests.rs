@@ -4,8 +4,8 @@ use sheetwrite_base::{Area, CellPos, Col, Row};
 use sheetwrite_document::{
     check_edits, edits_from_json, from_json, CellInput, Document, DocumentChanges, DocumentObject,
     EditOptions, EditResult, EditStatus, EditedWorkbook, Formula, ObjectChange, ObjectChanges,
-    ObjectScope, Permissions, ProblemCode, RuleAnswer, RuleValue, SheetArea, SheetId, SheetName,
-    SheetVisibility, Tab, TabChange, TriedCell,
+    ObjectScope, OnDemandObject, Permissions, ProblemCode, RuleAnswer, RuleValue, SheetArea,
+    SheetId, SheetName, SheetVisibility, Tab, TabChange, TriedCell,
 };
 
 use super::workbook_view::WorkbookView;
@@ -80,7 +80,7 @@ fn locked(json: &str) -> DocumentObject {
 }
 
 fn rule(json: &str) -> DocumentObject {
-    DocumentObject::ValidationRule(Box::new(from_json(json).unwrap()))
+    OnDemandObject::ValidationRule(Box::new(from_json(json).unwrap())).into()
 }
 
 fn check(store: &mut CellStore, document: &Document, edits: &str) -> EditResult {

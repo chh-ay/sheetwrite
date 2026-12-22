@@ -19,7 +19,8 @@ export type FormulaChange =
     }
   | { readonly kind: "renamed"; readonly from: string; readonly to: string };
 
-function formula_edit(change: AxisChange): FormulaAxisEdit {
+/** The edit as it was made: a range follows the lines that moved, not those they passed. */
+export function formulaEdit(change: AxisChange): FormulaAxisEdit {
   if (!isSwap(change)) return { kind: "shift", at: change.at, delta: change.delta };
 
   const { at, first, second } = change;
@@ -30,7 +31,7 @@ function formula_edit(change: AxisChange): FormulaAxisEdit {
 
 export function linesChange(change: AxisChange, sheetName: string): FormulaChange {
   const lines = change.axis === "row" ? "row" : "column";
-  const edits = lineEditNumbers(lines, formula_edit(change));
+  const edits = lineEditNumbers(lines, formulaEdit(change));
 
   return { kind: "lines", sheet: change.sheet, sheetName, edits };
 }

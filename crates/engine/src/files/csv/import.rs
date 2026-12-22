@@ -229,7 +229,7 @@ impl CellStore {
 }
 
 struct CellSink {
-    load: SheetLoad,
+    load: SheetLoad<RowBlock>,
     block: RowBlock,
     columns: Vec<Column>,
     formulas: Vec<FileFormula>,

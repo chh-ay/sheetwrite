@@ -17,6 +17,7 @@ use crate::object::change::{ObjectChange, ObjectChanges};
 use crate::object::refusal::ObjectRefusal;
 use crate::object::DocumentObject;
 use crate::Document;
+use crate::DocumentRefusal;
 
 const ORDERS: &str = r#"{"id":"r1","areas":["A2:C6"],"label":"Orders","lockedWhen":"=$E2=1"}"#;
 
@@ -228,13 +229,17 @@ fn a_cut_that_the_document_refuses_has_a_reason_in_words() {
         document
             .change(ObjectChanges::new(vec![put]).unwrap().into())
             .unwrap();
-        let outcome = document.move_cells(&MovedCells::cut(&sheet_id, &sheet_id, cut), &A1Text);
+        let moved = MovedCells::cut(&sheet_id, &sheet_id, cut);
+        let outcome = document.move_cells(&moved, ObjectChanges::default(), &A1Text);
 
         let named = |cells| A1Reference::new(Some("Data"), cells);
         let options = EditOptions::default();
         let problems = check_cut(&named(source), &named(cut.target()), &model, &options);
         if let Err(refusal) = outcome {
-            assert!(matches!(refusal, ObjectRefusal::PartsCellsFromLock(_)));
+            assert!(matches!(
+                refusal,
+                DocumentRefusal::Object(ObjectRefusal::PartsCellsFromLock(_))
+            ));
             let lock = model.protected[0].locked_when.as_ref().unwrap().as_str();
             assert!(
                 !problems.as_slice().is_empty(),

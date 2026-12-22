@@ -16,10 +16,13 @@ use crate::store::names::{Bindings, NameScope};
 /// The error of a batch with more sources than a `u32` index counts.
 const TOO_MANY_SOURCES: &str = "XLSX formula batch has too many sources";
 
+mod linked_workbooks;
 mod old_style_reading;
 mod prefixes;
 mod table_references;
 mod trim_refs;
+
+pub(crate) use linked_workbooks::renamed_workbooks;
 
 use old_style_reading::LegacyReading;
 use prefixes::{future_prefix, is_eta_lambda, strip_prefix};
@@ -814,6 +817,20 @@ pub fn convert_xlsx_formulas(
     };
     let tables = FormulaTables::new(table_names, table);
     changed_formula_batch(joined, ends, conversion, &tables, changed_indices)
+}
+
+/// A file's formula as Excel shows it, or `None` when it is spelled the same. `is_dynamic` tells
+/// a formula that spills from one that Excel reads with implicit intersection.
+pub(crate) fn formula_from_file(source: &str, is_dynamic: bool) -> Option<String> {
+    let tables = FormulaTables::default();
+    if is_dynamic {
+        return changed_formula_from_xlsx(source, &tables);
+    }
+
+    // The names of the workbook aren't known while its cells are read.
+    let bindings = Bindings::default();
+    let shapes = Shapes::top(NameScope::new(&bindings, SheetHandle::from_raw(0)));
+    changed_formula_from_legacy_xlsx(source, &tables, shapes)
 }
 
 /// Whether Excel must read `source` as a dynamic array: its legacy reading

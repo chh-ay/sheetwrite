@@ -2,6 +2,7 @@ use rustc_hash::FxHashSet;
 use sheetwrite_base::number_conversion::u32_from_usize;
 use sheetwrite_base::{Area, Axis};
 
+use crate::active_filter::has_condition;
 use crate::address::parse_area;
 use crate::error::{PackageFault, Result, SheetFault, XmlFault};
 use crate::escaped_text::decode_escapes;
@@ -23,6 +24,8 @@ pub struct Table {
     pub area: Area,
     pub has_header_row: bool,
     pub has_totals_row: bool,
+    /// Whether its filter hides rows.
+    pub is_filtered: bool,
     /// One for each column of `area`, in that order.
     pub columns: Vec<TableColumn>,
 }
@@ -90,6 +93,9 @@ impl Table {
                     table.columns.push(column);
                 }
                 Token::Start(tag) if tag.local_name() == b"tableColumns" => {}
+                Token::Start(tag) if tag.local_name() == b"autoFilter" => {
+                    table.is_filtered = has_condition(&mut xml)?;
+                }
                 Token::Start(_) => xml.skip_element()?,
                 Token::Finish if table.has_fitting_columns() => return Ok(table),
                 Token::Finish => return Err(xml.locate(SheetFault::Table)),
@@ -114,6 +120,7 @@ impl Table {
             area: parse_area(tag.attribute(b"ref")?.bytes())?,
             has_header_row: has_row(b"headerRowCount", true)?,
             has_totals_row: has_row(b"totalsRowCount", false)?,
+            is_filtered: false,
             columns: Vec::new(),
         })
     }

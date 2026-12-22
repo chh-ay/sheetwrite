@@ -134,7 +134,8 @@ export interface MemoryDelta {
   readonly deltaBytes: number | null;
 }
 
-export interface RenderResourceMetrics {
+/** The formatter's caches in earlier artifacts. The engine formats now, so new runs have none. */
+interface RenderResourceMetrics {
   readonly compiledFormats: number;
   readonly numberFormatters: number;
   readonly formatCacheEntries: number;

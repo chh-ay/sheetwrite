@@ -3,7 +3,8 @@ use crate::document::Document;
 use crate::ids::{ObjectScope, SheetId};
 use crate::object::change::{ObjectChange, ObjectKey};
 use crate::object::refusal::ObjectRefusal;
-use crate::object::{DocumentObject, ObjectType};
+use crate::object_type::ObjectType;
+use crate::on_demand_object::OnDemandObject;
 use crate::record::{from_json, to_json};
 
 fn item_json(id: &str, place: [u32; 4], content: &str) -> String {
@@ -58,7 +59,7 @@ fn items_of_one_dashboard_do_not_overlap() {
         let json = item_json(id, place, r#"{"pivotId":"p1"}"#);
         ObjectChange::Put {
             scope: sheet(name),
-            object: DocumentObject::DashboardItem(from_json(&json).unwrap()),
+            object: OnDemandObject::DashboardItem(from_json(&json).unwrap()).into(),
         }
     };
     let mut document = Document::with_sheets(&["s1", "s2"]);
