@@ -68,7 +68,7 @@ pub(super) const fn value_args(function: Function) -> ValueArgs {
         | Function::HEX2OCT
         | Function::OCT2BIN
         | Function::OCT2DEC
-        | Function::OCT2HEX => ValueArgs::ALL.refusing_ranges(),
+        | Function::OCT2HEX => ValueArgs::ALL.of_tool_pak(),
     }
 }
 
@@ -335,8 +335,14 @@ fn error_function_between(values: &FuncAccumulator) -> FormulaResult<f64> {
     require_arity(values, 1, 2)?;
     let lower = number_arg(values, 0, None)?;
 
-    if values.arg_count() < 2 || values.arg_missing(1) {
+    if values.arg_count() < 2 {
         return Ok(error_function(lower));
+    }
+
+    // Unlike the other optional arguments of the Analysis ToolPak, an empty
+    // one is `#N/A` here: `=ERF(0.5,)` (verified in Excel 16.0.20625).
+    if values.arg_missing(1) {
+        return Err(FormulaError::Na);
     }
 
     let upper = number_arg(values, 1, None)?;

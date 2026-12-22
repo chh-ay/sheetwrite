@@ -151,6 +151,8 @@ impl CellStore {
         let EvalAt { sheet, depth } = at;
         let matrix = match indexed {
             IndexArea::Range(range) => ArrayView::Range(RangeView::new(self, range, depth + 1)?),
+            // Left empty it is no area: `=INDEX(,1)` is `#VALUE!`.
+            IndexArea::Expression(Ast::Missing) => return Err(FormulaError::Value),
             IndexArea::Expression(area) => {
                 ArrayView::Rows(self.eval_rows_arg(area, sheet, pass, depth + 1)?)
             }
@@ -235,7 +237,7 @@ impl CellStore {
             return Err(FormulaError::Value);
         }
 
-        let chosen = match optional_ast(arguments, AREA_ARG) {
+        let chosen = match arguments.get(AREA_ARG) {
             None => 0,
             Some(area_arg) => area_index(&self.eval_ast(area_arg, at.sheet, pass, at.depth + 1))?,
         };
