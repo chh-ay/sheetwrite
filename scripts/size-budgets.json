@@ -1,9 +1,9 @@
 {
-  "reason": "First load and primary: develop's sizes from CI's Delivery Size at d844ff5d8 (first load 456,840 B, primary 443,920 B), plus the measured growth of five 0.9.0 pull requests that are still open (#2131, #2137, #2164, #2139 and #2142: first load 16,681 B, primary 15,656 B), plus the fixed headroom of 2,048 B that pull requests share. Once those five are merged, one pull request sets both back to develop's real size plus the headroom. The other budgets are those of #2136. A pull request doesn't edit this file; after each merge batch that used headroom, one pull request resets every budget and rewrites this reason.",
+  "reason": "First load and primary: the Linux build of merge batch #2190 (first load 479,660 B, primary 465,976 B), plus the fixed headroom of 2,048 B that pull requests share. Main reasons for the growth since the last reset: files with delimited text (#2131), table references as Excel spells them (#2137), and long formulas and calls with arrays of arrays, which stopped the engine before (#2182). The xlsx budget is its 15,883 B with #2137, for the spelling of table references and the reading of old-style array constants, plus the headroom. The other budgets are those of #2136. A pull request doesn't edit this file; after each merge batch that used headroom, one pull request resets every budget and rewrites this reason.",
   "engine": {
-    "firstLoadBrotliBytes": 475569,
+    "firstLoadBrotliBytes": 481708,
     "modules": {
-      "primary": 461624,
+      "primary": 468024,
       "stats": 27472,
       "finance": 19164,
       "engineering": 15029,
@@ -14,11 +14,12 @@
       "dates": 4903,
       "database": 5508,
       "pivot": 109275,
-      "xlsx": 14242,
+      "xlsx": 17931,
       "memory": 27705,
       "functions": 4260,
       "dax": 55536,
-      "forecast": 22219
+      "forecast": 22219,
+      "csv": 33431
     }
   }
 }

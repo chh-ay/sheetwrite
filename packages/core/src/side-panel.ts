@@ -7,6 +7,7 @@
 import { h } from "./dom.js";
 import { iconNode } from "./icons/resolve.js";
 import { leave } from "./motion.js";
+import { splitter } from "./splitter.js";
 import { checkIconStyles, checkStylePart } from "./style-parts.js";
 import type { GridPanel, IconOverrides } from "./types/grid.js";
 
@@ -28,9 +29,6 @@ const MAX_WIDTH = 720;
 const MIN_CELLS_WIDTH = 160;
 /** A grid narrower than this, a phone's, shows a panel over its whole width. */
 const COVER_BELOW = 600;
-/** One arrow-key step of the resize handle; Shift+arrow moves four. */
-const KEY_STEP = 16;
-const SHIFT_STEPS = 4;
 
 let panel_serial = 0;
 
@@ -109,66 +107,29 @@ export class PanelWidth {
 }
 
 /**
- * The window-splitter handle on the panel's inner edge. Dragging it resizes
- * the panel; with focus, Left and Right arrows widen and narrow it, Shift
- * takes bigger steps, and Home and End go to the narrowest and widest. It is
- * hidden while the panel covers the grid. Returns the handle and a stop for
- * its updates.
+ * The splitter on the panel's inner edge, hidden while the panel covers the
+ * grid. Returns the handle and a stop for its updates.
  */
 function resize_handle(
   width: PanelWidth,
   panel_id: string,
   title: string,
 ): [HTMLElement, () => void] {
-  const handle = h("div", {
-    class: "sheetwrite-panel-resize",
-    tabIndex: 0,
-    role: "separator",
-    "aria-orientation": "vertical",
-    "aria-controls": panel_id,
-    "aria-label": `Resize ${title}`,
-    "aria-valuemin": String(width.min),
+  const { handle, update } = splitter({
+    className: "sheetwrite-panel-resize",
+    label: `Resize ${title}`,
+    controls: panel_id,
+    width,
+    // The handle is on the panel's left edge: moving it left widens the panel.
+    direction: () => -1,
   });
 
   const show = (): void => {
     handle.hidden = width.covers;
-    handle.setAttribute("aria-valuemax", String(width.max));
-    handle.setAttribute("aria-valuenow", String(width.value));
+    update();
   };
   show();
-  const stop = width.watch(show);
-
-  handle.addEventListener("keydown", (event) => {
-    const step = event.shiftKey ? KEY_STEP * SHIFT_STEPS : KEY_STEP;
-    // The handle is on the panel's left edge: moving it left widens the panel.
-    if (event.key === "ArrowLeft") width.set(width.value + step);
-    else if (event.key === "ArrowRight") width.set(width.value - step);
-    else if (event.key === "Home") width.set(width.min);
-    else if (event.key === "End") width.set(width.max);
-    else return;
-    event.preventDefault();
-  });
-
-  handle.addEventListener("pointerdown", (event) => {
-    if (event.button !== 0) return;
-    event.preventDefault();
-    const start_x = event.clientX;
-    const start_width = width.value;
-    handle.setPointerCapture(event.pointerId);
-    handle.dataset.dragging = "";
-    const on_move = (move: PointerEvent): void => width.set(start_width + start_x - move.clientX);
-    const on_end = (): void => {
-      delete handle.dataset.dragging;
-      handle.removeEventListener("pointermove", on_move);
-      handle.removeEventListener("pointerup", on_end);
-      handle.removeEventListener("pointercancel", on_end);
-    };
-    handle.addEventListener("pointermove", on_move);
-    handle.addEventListener("pointerup", on_end);
-    handle.addEventListener("pointercancel", on_end);
-  });
-
-  return [handle, stop];
+  return [handle, width.watch(show)];
 }
 
 /**

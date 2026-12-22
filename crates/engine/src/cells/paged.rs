@@ -19,6 +19,7 @@ use std::cell::Cell;
 mod columns;
 mod directory;
 mod rows;
+mod styles;
 mod transfer;
 
 use super::{DirtyRowWrite, SourceCell, MAX_PAGE_CHUNK_ROWS};
@@ -1071,21 +1072,6 @@ impl PagedStorage {
 
     pub(super) fn can_dirty_cell(&self, row: usize, column: usize) -> bool {
         self.local || self.is_dirty(row, column) || self.dirty_cells() < self.max_dirty_cells
-    }
-
-    pub(super) fn can_dirty_rect(&self, r0: usize, c0: usize, rows: usize, columns: usize) -> bool {
-        if self.local {
-            return true;
-        }
-
-        // The rectangle fits while its clean cells number at most the slots
-        // left; the scan stops at the first one past them.
-        let room = self.max_dirty_cells.saturating_sub(self.dirty_cells());
-        (c0..c0 + columns)
-            .flat_map(|column| (r0..r0 + rows).map(move |row| (row, column)))
-            .filter(|&(row, column)| !self.is_dirty(row, column))
-            .nth(room)
-            .is_none()
     }
 
     /// Reserves slot and revision-list room for `additional` new dirty cells

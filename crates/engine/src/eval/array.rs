@@ -9,7 +9,7 @@ use std::ops::Range;
 use rustc_hash::FxHashMap;
 use std::rc::Rc;
 
-use crate::calc::{Ast, Func};
+use crate::calc::{Ast, Func, LAMBDA_CALL};
 use crate::convert::usize_from_u32;
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
@@ -291,7 +291,7 @@ impl CellStore {
                     frame, *depth, *index,
                 )?)
             }
-            Ast::UnknownFunc(call) if call.name == super::analysis::lambda::CALL => {
+            Ast::UnknownFunc(call) if call.name == LAMBDA_CALL => {
                 let arguments = &call.args;
                 if !ast_produces_array(ast, pass.shapes(self.name_scope(sheet))) {
                     return None;

@@ -135,7 +135,7 @@ impl CellStore {
         let filled = |row: usize, column: usize| {
             let (sheet_row, sheet_col) = (view.row_start + row, view.col_start + column);
             if !cells.is_loaded(sheet_row, sheet_col) {
-                return Err(not_loaded::cell());
+                return Err(not_loaded::unread_cell());
             }
             Ok(cells.kind_at(cells.index(sheet_row, sheet_col)) != KIND_EMPTY)
         };

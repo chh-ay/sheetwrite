@@ -3,8 +3,8 @@
 //! (<https://support.microsoft.com/en-us/office/move-or-copy-cells-and-cell-contents-803d65eb-6a3e-4534-8c6f-ff12d1c4139e>).
 
 use crate::permute::PERMUTE_PARTIAL_SPILL;
-use crate::store::{CellStore, BLOCK_INVALID, BLOCK_OK};
-use crate::tests::support::{formula_text as text, number};
+use crate::store::{CellStore, BLOCK_INVALID, BLOCK_OK, BLOCK_RESOURCE_LIMIT};
+use crate::tests::support::{formula_text as text, number, string, write_number_column};
 use crate::types::KIND_EMPTY;
 
 const ROWS: usize = 30;
@@ -171,6 +171,12 @@ fn losses_list_the_formulas_a_move_back_cannot_restore() {
             .cells(),
         [summary, 0, 0]
     );
+    assert_eq!(
+        store
+            .move_cells_losses(data, 4, 0, 1, 1, data, 9, 0, false)
+            .cells(),
+        [summary, 2, 0]
+    );
 }
 
 #[test]
@@ -201,6 +207,51 @@ fn a_spill_moves_with_its_formula_and_a_move_that_does_not_fit_changes_nothing()
     assert_eq!(text(&store, data, 0, 4), "=SEQUENCE(3)");
     assert_eq!(number(&store, data, 2, 4), 3.0);
     assert!(is_empty(&store, data, 2, 0), "the old spill is gone");
+}
+
+#[test]
+fn a_cell_that_blocks_a_spill_moves_away() {
+    let (mut store, data, _) = store();
+    store.set_formula(data, 0, 0, "=SEQUENCE(5)", 0);
+    store.set_string(data, 2, 0, "x", 0);
+    store.recompute(data);
+    assert_eq!(string(&store, data, 0, 0).as_deref(), Some("#SPILL!"));
+
+    assert_eq!(
+        store.move_cells(data, 2, 0, 1, 1, data, 2, 3, false),
+        BLOCK_OK
+    );
+    store.recompute(data);
+    assert_eq!(string(&store, data, 2, 3).as_deref(), Some("x"));
+    assert_eq!(number(&store, data, 4, 0), 5.0);
+
+    assert_eq!(
+        store.move_cells(data, 2, 3, 1, 1, data, 2, 0, false),
+        BLOCK_OK
+    );
+    store.recompute(data);
+    assert_eq!(string(&store, data, 0, 0).as_deref(), Some("#SPILL!"));
+}
+
+#[test]
+fn a_move_past_the_dirty_limit_changes_nothing() {
+    let mut store = CellStore::new();
+    let data = store.add_paged_sheet(COLS, ROWS, 8, 0, 3);
+    store.begin_page_load();
+    write_number_column(&mut store, data, 0, 0, &[1.0, 2.0, 3.0, 4.0]);
+    write_number_column(&mut store, data, 1, 0, &[5.0, 6.0, 7.0, 8.0]);
+    store.commit_sources();
+
+    assert_eq!(
+        store.move_cells(data, 0, 0, 2, 1, data, 0, 1, false),
+        BLOCK_RESOURCE_LIMIT
+    );
+    assert_eq!(number(&store, data, 1, 0), 2.0);
+    assert_eq!(
+        store.move_cells(data, 0, 0, 2, 1, data, 1, 0, false),
+        BLOCK_OK
+    );
+    assert_eq!(number(&store, data, 2, 0), 2.0);
 }
 
 #[test]

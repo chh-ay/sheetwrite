@@ -1,11 +1,10 @@
 //! LET expansion: a LET call written out as one expression tree whose
 //! binding uses carry the slot their value is kept in.
 
-use crate::calc::{Ast, Func};
+use crate::calc::{Ast, Func, LAMBDA_CALL};
 use crate::store::CellStore;
 use crate::types::{FormulaError, FormulaResult, Value};
 
-use super::analysis;
 use super::lift::literal;
 use super::matrix::range_from_ast;
 use super::{EvalAt, EvalPass, LET_BINDING_LIMIT, LET_EXPANDED_NODE_LIMIT};
@@ -237,7 +236,7 @@ impl ValueWriter {
 
                 if let Some(callee) = named_lambda {
                     let arguments = std::mem::take(&mut call.args);
-                    call.name = analysis::lambda::CALL.into();
+                    call.name = LAMBDA_CALL.into();
                     call.args = std::iter::once(callee).chain(arguments).collect();
                 }
                 Ok(())
@@ -444,7 +443,7 @@ impl<'a> LetExpansion<'a> {
         let mut invocation = vec![self.expand_binding(binding, lambdas)?];
         invocation.extend(self.expand_list(arguments, lambdas)?);
         Ok(Ast::UnknownFunc(Box::new(crate::calc::UnknownCall {
-            name: analysis::lambda::CALL.into(),
+            name: LAMBDA_CALL.into(),
             args: invocation.into(),
         })))
     }

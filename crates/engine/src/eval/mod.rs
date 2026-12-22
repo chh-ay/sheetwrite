@@ -72,8 +72,8 @@ use std::fmt::Write;
 use std::ops::Range;
 
 use crate::calc::{
-    excel_quotes_sheet_name, write_column_letters, write_sheet_name, Ast, Func, NameId, SHEET_COLS,
-    SHEET_ROWS,
+    excel_quotes_sheet_name, write_column_letters, write_sheet_name, Ast, Func, NameId,
+    LAMBDA_CALL, SHEET_COLS, SHEET_ROWS,
 };
 use crate::cells::{encode_num, encode_str_id, payload_num, payload_str_id, DenseSourceRun};
 use crate::formula_slots::{FormulaId, FormulaResults, FormulaStore, FormulaWork};
@@ -127,6 +127,7 @@ pub(crate) use value::calculated_slot;
 pub(crate) use value::compare_text_case_insensitive;
 pub(crate) use value::fold_case_into;
 pub(crate) use value::number_from_text;
+pub(crate) use value::text_entry;
 pub(crate) use value::text_from_value;
 use value::{bool_from_value, cached_formula_value, compare_operands};
 pub(crate) use wildcard::Wildcard;
@@ -233,7 +234,7 @@ pub(crate) fn settled_cell_value(
         return Value::Error(FormulaError::Ref);
     }
     let Some((source_kind, source_payload)) = sheet.cells.loaded_source_at(row, column) else {
-        return Value::Error(not_loaded::cell());
+        return Value::Error(not_loaded::unread_cell());
     };
 
     let index = sheet.cells.index(row, column);
@@ -539,7 +540,7 @@ impl CellStore {
         }
 
         let Some((source_kind, source_payload)) = data.cells.loaded_source_at(row, column) else {
-            return Value::Error(not_loaded::cell());
+            return Value::Error(not_loaded::unread_cell());
         };
 
         let i = data.cells.index(row, column);
@@ -808,13 +809,17 @@ impl CellStore {
             Ast::DefinedName(id, _) => self.eval_defined_name_family(*id, sheet, pass, depth),
             Ast::UnknownFunc(call) => self.eval_unknown_call_family(call, sheet, pass, depth),
             Ast::Name(_) | Ast::UnresolvedStructured(_) => Value::Error(FormulaError::Name),
-            Ast::Structured(reference) if reference.row_start == reference.row_end => self.eval_at(
-                EvalAt::new(reference.sheet, depth + 1),
-                reference.row_start as usize,
-                reference.column as usize,
-                pass,
-            ),
-            Ast::Structured(_) | Ast::Range(..) | Ast::AbsRange(..) | Ast::SheetSpan(_) => {
+            Ast::Structured(reference) => match reference.cells() {
+                Ok(_) if reference.covers_many() => Value::Error(FormulaError::Value),
+                Ok(cell) => self.eval_at(
+                    EvalAt::new(cell.sheet, depth + 1),
+                    cell.row_start as usize,
+                    cell.col_start as usize,
+                    pass,
+                ),
+                Err(error) => Value::Error(error),
+            },
+            Ast::Range(..) | Ast::AbsRange(..) | Ast::SheetSpan(_) => {
                 Value::Error(FormulaError::Value)
             }
             // Excel's unary plus returns its operand unchanged: text stays text.
@@ -903,7 +908,7 @@ impl CellStore {
             name,
             args: arguments,
         } = call;
-        if name == analysis::lambda::CALL {
+        if name == LAMBDA_CALL {
             return analysis::lambda::evaluate(
                 self,
                 analysis::lambda::Invocation::Call,
@@ -1587,7 +1592,7 @@ impl CellStore {
         let literals = LiteralSources::new(data, depth);
         let mut push_cell = |row: usize, column: usize| -> FormulaResult<()> {
             if !data.cells.is_loaded(row, column) {
-                return Err(not_loaded::cell());
+                return Err(not_loaded::unread_cell());
             }
             let i = data.cells.index(row, column);
             let value = match literals.and_then(|sources| sources.value_at(&self.strings, i)) {

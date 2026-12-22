@@ -115,7 +115,7 @@ impl CellStore {
         let data = &self.sheets[cell.sheet];
         let (row, column) = (usize_from_u32(cell.row), usize_from_u32(cell.column));
         if data.cells.contains_cell(row, column) && !data.cells.is_loaded(row, column) {
-            return Err(not_loaded::cell());
+            return Err(not_loaded::unread_cell());
         }
 
         let source = cell_key(row, column)
@@ -415,12 +415,14 @@ pub(crate) fn reads_own_value(ast: &Ast, own: AbsCellKey) -> bool {
             (*row_start, *col_start),
             (*row_end, *col_end),
         ),
-        Ast::Structured(reference) => covers(
-            own,
-            reference.sheet,
-            (reference.row_start, reference.column),
-            (reference.row_end, reference.column),
-        ),
+        Ast::Structured(reference) => reference.cells().is_ok_and(|range| {
+            covers(
+                own,
+                range.sheet,
+                (range.row_start, range.col_start),
+                (range.row_end, range.col_end),
+            )
+        }),
         Ast::SheetSpan(span) => span.sheets.iter().any(|&sheet| {
             covers(
                 own,

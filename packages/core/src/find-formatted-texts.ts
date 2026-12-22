@@ -59,7 +59,7 @@ export function sendFindFormats(
   formats: FindSheetFormats,
   lookIn: FindLookIn,
 ): boolean {
-  const table = find_formats_table(formats);
+  const table = numberFormatTable(formats);
   return engine.findTextsFormats(
     handle,
     table.locales,
@@ -71,8 +71,8 @@ export function sendFindFormats(
   );
 }
 
-/** The table of a sheet's cell styles and columns. */
-function find_formats_table({ styles, columns }: FindSheetFormats): FindFormatsTable {
+/** The table of a sheet's cell styles and columns, as Find and the CSV export take it. */
+export function numberFormatTable({ styles, columns }: FindSheetFormats): FindFormatsTable {
   const codes: string[] = [];
   const code_index = new Map<string, number>();
   const index_of = (code: string | undefined): number => {

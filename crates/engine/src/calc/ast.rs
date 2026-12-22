@@ -155,48 +155,6 @@ impl NameId {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum TableSection {
-    Body,
-    Headers,
-    Totals,
-    CurrentRow,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct UnresolvedStructuredRef {
-    pub table_name: Option<String>,
-    pub column_name: String,
-    pub section: TableSection,
-}
-
-impl UnresolvedStructuredRef {
-    /// The reference as it is written, to bind it to a table.
-    pub(crate) fn written(&self) -> WrittenTableRef<'_> {
-        WrittenTableRef {
-            table: self.table_name.as_deref(),
-            column: &self.column_name,
-            section: self.section,
-        }
-    }
-}
-
-/// A table reference bound to a table slot of the store. It holds the cells
-/// it covers, so evaluation reads it like a range; the table's names live
-/// once, in the slot, and an edit of the table refreshes the cells of only
-/// the formulas that use it. The column is the one at `column` in the table.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct StructuredRef {
-    pub(crate) table: u16,
-    pub(crate) section: TableSection,
-    /// Written with its table name (`Sales[Amount]`).
-    pub(crate) qualified: bool,
-    pub(crate) sheet: SheetHandle,
-    pub(crate) row_start: u32,
-    pub(crate) row_end: u32,
-    pub(crate) column: u32,
-}
-
 /// A sheet-qualified cell whose sheet is not one of this workbook's: an
 /// external link, a missing sheet, or standalone syntax. It keeps the
 /// written sheet text so the formula writes back exactly.
@@ -219,6 +177,10 @@ pub(crate) struct DetachedRangeRef {
     pub(crate) col_end: u32,
     pub(crate) flags: RangeFlags,
 }
+
+/// The name of the [`UnknownCall`] that runs a LAMBDA value, `f(2)` or
+/// `LAMBDA(x,x)(2)`.
+pub(crate) const LAMBDA_CALL: &str = "$LAMBDA_CALL";
 
 /// An uncommon call whose function name is not a built-in.
 #[derive(Clone, Debug, PartialEq)]
@@ -291,7 +253,8 @@ pub(crate) enum Ast {
     /// whether the name evaluates to an array there, so shape checks need no
     /// name table (`store::names::shapes`).
     DefinedName(NameId, bool),
-    UnresolvedStructured(Box<UnresolvedStructuredRef>),
+    /// A table reference that no table of the workbook binds.
+    UnresolvedStructured(Box<WrittenTableRef<'static>>),
     Structured(StructuredRef),
     Cell(u32, u32, RefFlags),
     SheetCell(Box<DetachedCellRef>),
@@ -716,13 +679,10 @@ impl Ast {
             Self::Parameter { name, .. } | Self::LetName { name, .. } => {
                 out.add_payload(name.len(), name.len())
             }
-            Self::UnresolvedStructured(value) => {
-                let bytes = size_of::<UnresolvedStructuredRef>();
+            Self::UnresolvedStructured(reference) => {
+                let bytes = size_of::<WrittenTableRef<'_>>();
                 out.add_payload(bytes, bytes);
-                if let Some(name) = &value.table_name {
-                    add_string_memory(name, out);
-                }
-                add_string_memory(&value.column_name, out);
+                reference.heap_memory_stats(out);
             }
             Self::SheetCell(reference) => {
                 let bytes = size_of::<DetachedCellRef>();

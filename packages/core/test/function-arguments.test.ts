@@ -3,6 +3,7 @@ import { beforeAll, describe, expect, it } from "bun:test";
 import { analyzeFormula } from "../src/formula-analysis.js";
 import {
   argumentFields,
+  argumentMeanings,
   argumentSpan,
   callText,
   closeCalls,
@@ -25,7 +26,14 @@ function call_in(text: string, name: string): EditedCall {
 }
 
 function function_with(
-  ...args: { name: string; optional?: true; repeating?: true; paired?: true }[]
+  ...args: {
+    name: string;
+    description?: string;
+    pairDescription?: string;
+    optional?: true;
+    repeating?: true;
+    paired?: true;
+  }[]
 ): FormulaFunctionMetadata {
   return {
     name: "F",
@@ -53,7 +61,8 @@ describe("one call of a formula", () => {
     expect(callText(withArgument(call, 3, "FALSE"))).toBe("=VLOOKUP(A1,,,FALSE)");
     const opened = withArgument(call, 1, "");
     expect(callText(opened)).toBe("=VLOOKUP(A1,)");
-    expect(callText(withoutEmptyEnd(opened))).toBe("=VLOOKUP(A1)");
+    expect(callText(withoutEmptyEnd(opened, 1))).toBe("=VLOOKUP(A1)");
+    expect(callText(withoutEmptyEnd(opened, 2))).toBe("=VLOOKUP(A1,)");
   });
 
   it("points at an argument without the spaces around it, so a picked cell replaces only its text", () => {
@@ -61,6 +70,13 @@ describe("one call of a formula", () => {
 
     const { from, to } = argumentSpan(call, 1);
     expect(callText(call).slice(from, to)).toBe("B2");
+  });
+
+  it("points behind the last argument for one the call lacks, with the commas a picked cell needs", () => {
+    const call = call_in("=VLOOKUP(A1)", "VLOOKUP");
+
+    expect(argumentSpan(call, 3)).toEqual({ from: 11, to: 11, commas: ",,," });
+    expect(argumentSpan(call, 0)).toEqual({ from: 9, to: 11, commas: "" });
   });
 
   it.each([
@@ -82,6 +98,44 @@ describe("the fields of a call", () => {
     expect(names(sum, 1)).toEqual(["number1!", "number2"]);
     expect(names(sum, 3)).toEqual(["number1!", "number2", "number3", "number4"]);
     expect(names(sum, 255)).toHaveLength(255);
+  });
+
+  it("goes on numbering after arguments the function names one by one", () => {
+    const aggregate = function_with(
+      { name: "ref1" },
+      { name: "ref2", optional: true },
+      { name: "ref", repeating: true, optional: true },
+    );
+
+    expect(names(aggregate, 3)).toEqual(["ref1!", "ref2", "ref3", "ref4"]);
+  });
+
+  it("keeps a value and its meaning on one line", () => {
+    const lookup = function_with({ name: "mode", description: "0 = exact, 2 = with * and ?." });
+
+    expect(argumentMeanings(lookup, 0)[0]?.description).toBe(
+      "0\u00A0=\u00A0exact, 2\u00A0=\u00A0with\u00A0* and\u00A0?.",
+    );
+  });
+
+  it("explains each part of a pair, and the last argument where it can end the call", () => {
+    const let_function = function_with(
+      {
+        name: "name, name_value",
+        description: "A name.",
+        pairDescription: "Its value.",
+        repeating: true,
+        paired: true,
+      },
+      { name: "calculation", description: "The result." },
+    );
+    const meanings = (index: number) =>
+      argumentMeanings(let_function, index).map((meant) => `${meant.name}: ${meant.description}`);
+
+    expect(meanings(0)).toEqual(["name1: A name."]);
+    expect(meanings(1)).toEqual(["name_value1: Its value."]);
+    expect(meanings(2)).toEqual(["name2: A name.", "calculation: The result."]);
+    expect(meanings(3)).toEqual(["name_value2: Its value."]);
   });
 
   it("shows whole pairs, each part under its own name", () => {

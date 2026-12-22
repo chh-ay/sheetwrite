@@ -137,6 +137,13 @@ Excel's desktop app has no date picker: you type a date, and typing still works 
 - **Dates.** The picker reads and writes Excel's 1900 date serials, including Excel's fictional 29 February 1900 (serial 60). A workbook saved with the 1904 date system is moved to 1900 serials when it loads, so its dates pick the same way.
 - **Touch.** On a touch screen the days, arrows and time fields are 44 px targets and the keyboard stays down; **Type** brings it up for typed entry.
 
+`datePicker: { weekNumbers: "iso" }` shows the number of each week before its days; without it there are none. There are two ways to count:
+
+- `"iso"` follows ISO 8601: weeks start on Monday, whatever the locale, and week 1 is the week with the year's first Thursday. A year has 52 or 53 weeks.
+- `"locale"` follows the column's locale: weeks start on its first day, and week 1 is the first one with four days in the new year, as in most of Europe, or the one with January 1, as in the United States.
+
+A week can count for the neighboring year: by ISO, January 1, 2027 is in week 53 of 2026. The numbers are labels. They can't be chosen, and the arrow keys and the date written to the cell stay the same.
+
 `datePicker: false` turns the picker off. A [custom editor](/docs/features/grid/custom-editors/) passed as `datePicker` edits date and time cells in its place. A column's own `editor`, a formula and a list or checkbox rule keep their own edit.
 
 An editor whose text is wider than its cell grows over the cells beside it, as Excel's does: to the left for right-aligned text, both ways for centred text. It stops at the grid's edge, so text near the right edge stays in view.
@@ -170,6 +177,8 @@ Your code opens the same steps with `grid.actions.insertFunction()`.
 
 The arrow in the name box, or **Alt+Down** in it, lists the names and tables you can go to. As in Excel, the list holds the workbook's names and the active sheet's own from A to Z, then the tables; a name for a constant is left out. Choosing one selects its range, also on another sheet.
 
+The three dots after the name box change its width. Drag them, or move to them with **Tab** and use the arrow keys, **Home** and **End**. The width stays until the page closes. A touch screen has no dots.
+
 `createSpreadsheetShell` shows the whole row. To put it in your own layout, call `createNameBox` and `createFormulaBar` with the same row element; the buttons come with the bar:
 
 ```ts prelude="core" partial="requires a grid and its host element" title="The name box and formula bar in your own layout"
@@ -188,7 +197,7 @@ To supply your own editor, see [Custom editors](/docs/features/grid/custom-edito
 
 ## Clipboard interoperability
 
-Copy and cut always produce injection-hardened TSV. Where the browser exposes `ClipboardItem`, they also write sanitized `text/html`, and where the browser keeps custom formats (Chromium), Sheetwrite's private `application/x-sheetwrite+json` payload. The HTML contains only escaped table markup, plain cell text, safe `data-sheetwrite-formula` attributes, a bounded style subset, and a random token on the table. No pasted HTML goes into the document.
+Copy and cut always produce TSV, with text exactly as the cells hold it. Where the browser exposes `ClipboardItem`, they also write sanitized `text/html`, and where the browser keeps custom formats (Chromium), Sheetwrite's private `application/x-sheetwrite+json` payload. The HTML contains only escaped table markup, plain cell text, safe `data-sheetwrite-formula` attributes, a bounded style subset, and a random token on the table. No pasted HTML goes into the document.
 
 As in Excel, a copy takes the rows hidden by hand (Hide Rows or a collapsed group) between the selected rows; the rows a filter hides stay out, and so do rows out of order under a view sort ([Copy visible cells only](https://support.microsoft.com/en-us/excel/copy-visible-cells-only)).
 
@@ -199,7 +208,7 @@ Other content pastes from the private payload, then sanitized HTML tables, then 
 - HTML parsing uses an inert `DOMParser` document. It accepts only cell text, safe formula attributes, and supported inline styles.
 - External formulas that contain control characters become text.
 - TSV handles quoted, multi-line fields, the same as Excel and Google Sheets.
-- External text that begins with `=`, `+`, `-`, `@`, tab, or CR gets a single-quote prefix, so it cannot become an executable formula.
+- External text that reads as a formula, such as `=SUM(A1)`, is stored as that text and never runs.
 
 `paste()` keeps supported formula and style data. `pasteValues()` writes resolved literals and drops formulas and styles on purpose.
 
@@ -319,7 +328,7 @@ grid.on("mutation-rejected", ({ issues }) => {
 | `readOnly: true` | Turns off every mutating interaction: editing, clearing, fill, paste, and restyling. Navigation and selection still work. |
 | `config.keyboard.bindings` | Rebinds `copy`, `cut`, `paste`, `pasteValues`, `pasteSpecial`, `undo` and `redo`. See [Rebind an action](/docs/features/grid/selection-and-keyboard/#rebind-an-action). |
 | `grid.beginEdit(row, col, initial?, selectAll?)` | Opens the editor at a view cell, optionally with seed text or with all text selected. |
-| `datePicker` | The [date and time picker](#date-and-time-picker): `true` (default), `false`, or a `CellEditor` that edits date and time cells instead. |
+| `datePicker` | The [date and time picker](#date-and-time-picker): `true` (default), `false`, `{ weekNumbers }` to number its weeks, or a `CellEditor` that edits date and time cells instead. |
 | `grid.actions.paste()` / `pasteValues()` | Paste with formulas and styles, or values only. |
 | `grid.actions.pasteSpecial(options?)` | Excel's Paste Special: `paste`, `operation`, `skipBlanks`, `transpose`, `link`, or `ask` for the dialog. |
 | `grid.undo()` / `grid.redo()` | Step back or forward one transaction. |

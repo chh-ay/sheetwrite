@@ -11,7 +11,10 @@ use crate::row_visibility::RowVisibility;
 use crate::spill::SpillState;
 use crate::transfer::Writer;
 use crate::transfer::{Reader, TransferResult};
-use crate::types::{CellKey, FormulaEntry, FormulaError, KIND_EMPTY, KIND_ERROR, KIND_STRING};
+use crate::types::{
+    CellKey, FormulaEntry, FormulaError, KIND_EMPTY, KIND_ERROR, KIND_FORMULA, KIND_NUMBER,
+    KIND_STRING,
+};
 use sheetwrite_base::{Axis, Lines};
 
 pub(crate) struct SheetData {
@@ -141,6 +144,28 @@ impl SheetData {
                 .detach_source((cell_row, cell_col), &mut self.cells);
             self.formulas.mark_cells_dirty(dirty);
         }
+    }
+
+    /// The kind and the payload of what the cell shows: its constant, or its
+    /// formula's or spill's result. A formula that never got one shows its
+    /// error, or 0 as in Excel.
+    pub(crate) fn resolved_cell(
+        &self,
+        row: usize,
+        column: usize,
+        slots: &FormulaStore,
+    ) -> (u8, u64) {
+        let index = self.cells.index(row, column);
+        let kind = self.cells.kind_at(index);
+        if kind != KIND_FORMULA {
+            return (kind, self.cells.resolved_payload_at(index));
+        }
+
+        self.cells.calculated_cell_at(index).unwrap_or_else(|| {
+            let key = (row as u32, column as u32);
+            formula_error_at(self, key, slots)
+                .map_or((KIND_NUMBER, 0), |error| (KIND_ERROR, error.slot() as u64))
+        })
     }
 
     pub(crate) fn finish_recompute(&mut self) {

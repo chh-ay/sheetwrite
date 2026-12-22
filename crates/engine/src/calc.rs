@@ -12,13 +12,19 @@
 //!   chain      := operand (':' ('@' reference | operand))*
 //!   operand    := primary ('(' args ')')*
 //!   primary    := number | string | array | '(' expr (',' expr)* ')' | func '(' args ')'
-//!                 | range '#'? | cell '#'? | name | `structured_ref`
+//!                 | range '#'? | cell '#'? | name | name? brackets
 //!   range      := cell colon cell | letters colon letters | digits colon digits
 //!   colon      := ':' | ':.' | '.:' | '.:.'
 //!   array      := '{' row (';' row)* '}'
 //!   row        := constant (',' constant)*
 //!   constant   := ('+' | '-')? number | string | TRUE | FALSE | error
+//!   brackets   := '[' '@'? columns? ']' | '[' section (',' section)* (',' columns)? ']'
+//!   section    := '[#All]' | '[#Data]' | '[#Headers]' | '[#Totals]' | '[#This Row]'
+//!   columns    := column | '[' column ']' (':' '[' column ']')?
 //!   number     := (digits ('.' digits?)? | '.' digits) (('E' | 'e') ('+' | '-')? digits)?
+//!
+//! The brackets of a table reference hold a section alone without brackets of
+//! its own (`Sales[#All]`); `table_reference` has its two spellings.
 //!
 //! `:` between the two ends of a written range makes that range (`A1:B2`).
 //! Between any other references it is the range operator, which covers the
@@ -52,7 +58,7 @@
 use crate::float_text::NumberText;
 use crate::memory::MemoryOwnerStats;
 use crate::sheet_handle::SheetHandle;
-use crate::tables::{TableSlots, WrittenTableRef};
+use crate::tables::TableSlots;
 use crate::types::{FormulaError, Value, FORMULA_RECURSION_LIMIT};
 use std::{borrow::Cow, cmp::Ordering, rc::Rc};
 
@@ -75,6 +81,7 @@ mod relative;
 mod rename;
 mod signatures;
 mod structural;
+mod table_reference;
 mod template;
 #[cfg(test)]
 mod tests;
@@ -99,5 +106,6 @@ pub(crate) use signatures::is_required_argument;
 pub(crate) use signatures::needs_list_values;
 pub(crate) use signatures::profile_of;
 pub(crate) use structural::*;
+pub(crate) use table_reference::*;
 pub(crate) use template::*;
 pub(crate) use write::*;

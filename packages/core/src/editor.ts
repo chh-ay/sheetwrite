@@ -152,8 +152,6 @@ export interface BeginEditOptions {
   onCancel: () => void;
   /** Every change the user makes to the text: typing, paste, IME, undo, a picked reference. */
   onText: (value: string) => void;
-  /** The text to store in place of the editor's, asked before it is checked. */
-  finishText?: (value: string) => string;
   /** Runs a host command bound to this key combination; true when one ran. */
   onShortcut?: (event: KeyboardEvent) => boolean;
   /** An arrow key in Enter mode points from the last pointed cell by (`dRow`, `dCol`); Shift extends. */
@@ -228,6 +226,8 @@ export class EditController {
   private tearing_down = false;
   private ref_start = -1;
   private ref_end = -1;
+  /** Text a reference picked at `caret` needs in front of it, such as the comma before its argument. */
+  private before_reference: { readonly text: string; readonly caret: number } | null = null;
   private readonly assist: FormulaAssist | null;
   private assist_attached = false;
   // The textarea's line height and insets: read on the first multi-line sizing
@@ -333,7 +333,8 @@ export class EditController {
     ta.addEventListener("blur", this.on_blur);
     ta.addEventListener("input", this.on_input);
 
-    if (opts.focus) ta.focus();
+    // The grid scrolls its cells itself; the browser would scroll its box.
+    if (opts.focus) ta.focus({ preventScroll: true });
     if (opts.selectAll) {
       ta.select();
     } else {
@@ -429,7 +430,7 @@ export class EditController {
       ta.blur();
       this.refocusing = false;
     }
-    ta.focus();
+    ta.focus({ preventScroll: true });
   };
 
   /** The focus left the picker: the edit stays open in the editor or another edit surface, else commits. */
@@ -466,9 +467,9 @@ export class EditController {
 
   /**
    * Show `value`, typed in another edit surface or written by Insert Function,
-   * with that surface's caret.
+   * with that surface's caret. `beforeReference` as in `EditDraftChannel`.
    */
-  setText(value: string, selectionStart: number, selectionEnd: number): void {
+  setText(value: string, selectionStart: number, selectionEnd: number, beforeReference = ""): void {
     const ta = this.textarea;
     if (!ta) return;
     // The other surface moved its caret, so the next pick goes there.
@@ -482,6 +483,8 @@ export class EditController {
       this.picker?.sync(value);
     }
     ta.setSelectionRange(selectionStart, selectionEnd);
+    this.before_reference =
+      beforeReference === "" ? null : { text: beforeReference, caret: selectionStart };
     this.report_mode();
   }
 
@@ -582,9 +585,10 @@ export class EditController {
     this.textarea?.focus();
   }
 
-  /** The text, and the caret where the next typed character goes. */
-  get draft(): { readonly text: string; readonly caret: number } {
-    return { text: this.value, caret: this.textarea?.selectionEnd ?? 0 };
+  /** The text, the caret where the next typed character goes, and whether a pick changed it last. */
+  get draft(): { readonly text: string; readonly caret: number; readonly isPointing: boolean } {
+    const caret = this.textarea?.selectionEnd ?? 0;
+    return { text: this.value, caret, isPointing: this.isPointing };
   }
 
   /**
@@ -597,11 +601,15 @@ export class EditController {
     if (!ta) return;
     const start = this.ref_start >= 0 ? this.ref_start : (ta.selectionStart ?? ta.value.length);
     const end = this.ref_start >= 0 ? this.ref_end : (ta.selectionEnd ?? start);
-    ta.value = ta.value.slice(0, start) + ref + ta.value.slice(end);
-    this.ref_start = start;
-    this.ref_end = start + ref.length;
+    const needed = this.before_reference;
+    const before = needed !== null && needed.caret === start ? needed.text : "";
+    this.before_reference = null;
+
+    ta.value = ta.value.slice(0, start) + before + ref + ta.value.slice(end);
+    this.ref_start = start + before.length;
+    this.ref_end = this.ref_start + ref.length;
     ta.setSelectionRange(this.ref_end, this.ref_end);
-    if (!is_edit_surface(document.activeElement)) ta.focus();
+    if (!is_edit_surface(document.activeElement)) ta.focus({ preventScroll: true });
     this.resize();
     if (this.assist_attached) this.assist?.update();
     this.opts?.onText(ta.value);
@@ -648,6 +656,7 @@ export class EditController {
     const ta = this.textarea;
     if (!ta) return;
     this.ref_start = -1;
+    this.before_reference = null;
     this.completion = null;
     if (!this.composing) {
       if (typed_text(event)) this.auto_complete(ta);
@@ -724,7 +733,6 @@ export class EditController {
       completion !== null && ta.value.toLowerCase() === completion.toLowerCase()
         ? completion
         : ta.value;
-    value = opts.finishText?.(value) ?? value;
     const formula = value.trim();
     if (formula.length > 1 && formula.startsWith("=")) {
       const entry = formulaEntry(formula, opts.functions?.());
@@ -757,7 +765,7 @@ export class EditController {
     const show = (): void => {
       if (this.textarea !== ta) return;
       this.refusing = false;
-      field.focus();
+      field.focus({ preventScroll: true });
       field.setSelectionRange(problem.from + offset, problem.to + offset);
     };
     const message = this.opts?.onRefuse?.(problem.message);

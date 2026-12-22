@@ -16,7 +16,7 @@ pub(crate) type SpanPlacer<'a> = dyn Fn(&mut SheetSpanRef) -> bool + 'a;
 /// Binds a table reference to a table slot while the formula is parsed.
 /// `None` keeps the reference unbound, an error when read, until a table
 /// edit binds it.
-pub(crate) type TableBinder<'a> = dyn Fn(WrittenTableRef<'_>) -> Option<StructuredRef> + 'a;
+pub(crate) type TableBinder<'a> = dyn Fn(&WrittenTableRef<'_>) -> Option<StructuredRef> + 'a;
 
 /// Which resolution steps a parsed formula needs: each is set when the
 /// formula holds a node that the step rewrites, so ingest skips the others.
@@ -287,7 +287,7 @@ impl<'a> Parser<'a, '_> {
             self.close_paren()?;
             self.features.names = true;
             value = Ast::UnknownFunc(Box::new(UnknownCall {
-                name: "$LAMBDA_CALL".into(),
+                name: LAMBDA_CALL.into(),
                 args: arguments.into(),
             }));
         }
@@ -585,25 +585,21 @@ impl<'a> Parser<'a, '_> {
         Ok(value)
     }
 
-    fn structured_ref(&mut self, raw: &str, table_name: Option<&str>) -> Result<Ast, String> {
+    fn structured_ref(
+        &mut self,
+        brackets: &'a str,
+        table: Option<Cow<'a, str>>,
+    ) -> Result<Ast, String> {
         self.features.table_refs = true;
-        let (section, column_name) = structured_parts(raw)?;
         let written = WrittenTableRef {
-            table: table_name,
-            column: column_name,
-            section,
+            table,
+            brackets: read_brackets(brackets, TableSpelling::Typed)?,
         };
         let bound = self
             .sheets
-            .and_then(|binding| (binding.bind_table)(written));
+            .and_then(|binding| (binding.bind_table)(&written));
         Ok(bound.map_or_else(
-            || {
-                Ast::UnresolvedStructured(Box::new(UnresolvedStructuredRef {
-                    table_name: table_name.map(str::to_owned),
-                    column_name: column_name.to_owned(),
-                    section,
-                }))
-            },
+            || Ast::UnresolvedStructured(Box::new(written.into_owned())),
             Ast::Structured,
         ))
     }
@@ -612,7 +608,7 @@ impl<'a> Parser<'a, '_> {
     /// of an external reference (`[Budget.xlsx]Annual!C10`), kept as a sheet
     /// reference whose name holds the workbook. Otherwise it is a table
     /// reference of the current table.
-    fn structured_or_external_at(&mut self, raw: String) -> Result<Ast, String> {
+    fn structured_or_external_at(&mut self, raw: &'a str) -> Result<Ast, String> {
         let names_sheet = matches!(self.cursor.peek_at(0), Some(Tok::Ident(_, false)))
             && matches!(self.cursor.peek_at(1), Some(Tok::Bang));
         if !names_sheet {
@@ -621,9 +617,9 @@ impl<'a> Parser<'a, '_> {
                 && matches!(self.cursor.peek_at(1), Some(Tok::Ident(_, false)));
             if names_name {
                 let _ = self.next();
-                return self.qualified_name_at(raw);
+                return self.qualified_name_at(raw.to_owned());
             }
-            return self.structured_ref(&raw, None);
+            return self.structured_ref(raw, None);
         }
 
         let Some(Tok::Ident(sheet, _)) = self.next() else {
@@ -640,7 +636,7 @@ impl<'a> Parser<'a, '_> {
                 let Some(Tok::Structured(raw)) = self.next() else {
                     unreachable!("peeked structured token");
                 };
-                return self.structured_ref(&raw, Some(&name));
+                return self.structured_ref(raw, Some(name));
             }
             Some(Tok::Colon) => {
                 // A cell such as `A1` names no sheet: `A1:Sheet2!A3` is the
@@ -1081,6 +1077,23 @@ pub(crate) fn external_name_key(text: &str) -> Option<String> {
         format!("[{book}]!{name}")
     };
     Some(key.to_uppercase())
+}
+
+/// The lookup key of a defined name: the name without case. A name of a
+/// linked workbook, such as `Budget.xlsx!Total`, has the key of
+/// `external_name_key`, so every spelling of it finds the same name.
+pub(crate) fn workbook_name_key(value: &str) -> String {
+    external_name_key(value).unwrap_or_else(|| value.to_uppercase())
+}
+
+/// Whether two table or column names are the same name, as
+/// `workbook_name_key` compares them, without building the keys for the
+/// usual ASCII names.
+pub(crate) fn same_name(left: &str, right: &str) -> bool {
+    if left.is_ascii() && right.is_ascii() && !left.contains('!') && !right.contains('!') {
+        return left.eq_ignore_ascii_case(right);
+    }
+    workbook_name_key(left) == workbook_name_key(right)
 }
 
 /// Whether a sheet reference names a sheet of another workbook:

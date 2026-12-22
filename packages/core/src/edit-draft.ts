@@ -10,8 +10,6 @@ export interface EditDraftSink {
   text(value: string): void;
   /** The cell edit closed, committed or cancelled. */
   end(): void;
-  /** The text to store in place of `text`, however the user stores it. */
-  finish?(text: string): string;
   /**
    * Edit the active cell of a row the view hides (see `Grid.goToCell`), which
    * has no cell editor: take the focus and start from `initial` typed, or
@@ -26,12 +24,21 @@ export interface EditDraftChannel {
   subscribe(listener: EditDraftSink): () => void;
   /**
    * Show `text`, typed in the bar, in the cell editor with the bar's caret,
-   * opening it without focus when no edit is open. False when the cell
-   * cannot be edited as text.
+   * opening it without focus when no edit is open. `beforeReference` goes in
+   * front of a cell reference picked next, and nowhere else. False when the
+   * cell cannot be edited as text.
    */
-  setText(text: string, selectionStart: number, selectionEnd: number): boolean;
-  /** The open cell editor's text and caret; null when no text is edited in the cell. */
-  read(): { readonly text: string; readonly caret: number } | null;
+  setText(
+    text: string,
+    selectionStart: number,
+    selectionEnd: number,
+    beforeReference?: string,
+  ): boolean;
+  /**
+   * The open cell editor's text and caret, and whether its last change was a
+   * picked cell; null when no text is edited in the cell.
+   */
+  read(): { readonly text: string; readonly caret: number; readonly isPointing: boolean } | null;
   /** Run a shortcut that also works during an edit; false when `event` is none. */
   key(event: KeyboardEvent): boolean;
   /** Give the open cell editor the keys. */

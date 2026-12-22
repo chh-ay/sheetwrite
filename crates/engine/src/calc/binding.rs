@@ -290,7 +290,7 @@ pub(crate) fn named_lambda_call(callee: Ast, arguments: Box<[Ast]>) -> Ast {
     call.push(callee);
     call.extend(arguments);
     Ast::UnknownFunc(Box::new(UnknownCall {
-        name: crate::eval::analysis::lambda::CALL.into(),
+        name: LAMBDA_CALL.into(),
         args: call.into(),
     }))
 }
@@ -307,7 +307,7 @@ pub(crate) fn resolve_structured_refs<F>(
     resolve: &F,
 ) -> bool
 where
-    F: Fn(&UnresolvedStructuredRef, SheetHandle, u32, u32) -> Option<StructuredRef> + ?Sized,
+    F: Fn(&WrittenTableRef<'_>, SheetHandle, u32, u32) -> Option<StructuredRef> + ?Sized,
 {
     // Every other node holds table references only through its children.
     if let Ast::UnresolvedStructured(reference) = ast {
