@@ -1,6 +1,14 @@
 pub(crate) mod changed_cells;
 mod filled_columns;
 mod tiles;
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "the writer and changes inside a file are built on it next"
+    )
+)]
+mod written_cell;
 
 use std::fmt;
 

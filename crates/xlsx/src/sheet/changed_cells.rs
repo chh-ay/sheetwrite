@@ -7,22 +7,20 @@ use std::slice::Iter;
 
 use rustc_hash::FxHashMap;
 use sheetwrite_base::a1_notation::write_area;
-use sheetwrite_base::{Area, CellError, CellPos, Row};
+use sheetwrite_base::{Area, CellPos, Row};
 
 use super::filled_columns::FilledColumns;
+use super::written_cell::{write_cell, write_formula, WrittenCell, WrittenFormula, WrittenValue};
 use super::{parse_row, CellTag, FormulaKind, FormulaTag};
 use crate::address::parse_area;
 use crate::convert::usize_from_u64;
-use crate::error::{Result, SheetFault};
-use crate::escaped_text::push_with_escapes;
+use crate::error::{ChangeFault, Result};
+use crate::escaped_text::push_cell_text;
 use crate::number::{parse_flag, parse_index};
 use crate::spreadsheet::{check_root, read_text};
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::{Attribute, StartTag};
 use crate::xml::text::push_escaped;
-
-/// Numbers outside this range are written with an exponent, as Excel does.
-const PLAIN_NUMBERS: Range<f64> = 1e-9..1e21;
 
 #[derive(Debug, Clone, Copy)]
 pub struct CellChange<'a> {
@@ -33,29 +31,20 @@ pub struct CellChange<'a> {
 /// What a cell holds from now on. It keeps its format.
 #[derive(Debug, Clone, Copy)]
 pub enum NewContent<'a> {
-    Value(NewValue<'a>),
+    Value(WrittenValue<'a>),
     /// The text as a file spells it, without `=`.
     Formula {
         text: &'a str,
-        result: NewValue<'a>,
+        result: WrittenValue<'a>,
     },
     /// The formula stays, and so does the one that fills this cell. Only the result is new.
-    Result(NewValue<'a>),
+    Result(WrittenValue<'a>),
     /// The same for the first cell of a formula that now fills `area`. The other cells of the old
     /// and the new area need a change of their own.
     ResultWithArea {
-        value: NewValue<'a>,
+        value: WrittenValue<'a>,
         area: Area,
     },
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum NewValue<'a> {
-    Blank,
-    Number(f64),
-    Bool(bool),
-    Error(CellError),
-    Text(&'a str),
 }
 
 /// Writes a formula of the first cell as it reads in the second.
@@ -96,7 +85,7 @@ pub(crate) fn change_cells(
     rewriter.rewrite(bounds_of(changes))?;
 
     if rewriter.changes.peek().is_some() {
-        return Err(rewriter.reader.locate(SheetFault::NoPlaceForCells));
+        return Err(rewriter.reader.locate(ChangeFault::NoPlaceForCells));
     }
 
     rewriter.copy_until(xml.len());
@@ -410,30 +399,25 @@ impl Rewriter<'_, '_> {
 
         match change.content {
             NewContent::Value(_) | NewContent::Formula { .. } if is_filled => {
-                return Err(self.reader.locate(SheetFault::InsideArray));
+                return Err(self.reader.locate(ChangeFault::InsideArray));
             }
             NewContent::Value(value) => {
                 self.forget_formula(cell);
-                self.start_cell(cell, false);
-                self.finish_cell("", value, false);
+                self.replace_cell(cell, None, value);
             }
             NewContent::Formula { text, result } => {
                 self.forget_formula(cell);
                 self.has_other_formulas = true;
-                self.start_cell(cell, false);
-                let formula = self.written_formula(text);
-                self.finish_cell(&formula, result, true);
+                self.replace_cell(cell, Some(WrittenFormula::Normal(text)), result);
             }
             NewContent::Result(value) => {
                 let formula = self.kept_formula(cell);
-                self.start_cell(cell, true);
-                self.finish_cell(&formula, value, true);
+                self.replace_cell(cell, formula.as_deref().map(WrittenFormula::Xml), value);
             }
             NewContent::ResultWithArea { value, area } => {
                 self.filled.add(area);
                 let formula = self.formula_with_area(cell, area);
-                self.start_cell(cell, true);
-                self.finish_cell(&formula, value, true);
+                self.replace_cell(cell, formula.as_deref().map(WrittenFormula::Xml), value);
             }
         }
 
@@ -447,8 +431,7 @@ impl<'a> Rewriter<'a, '_> {
     fn keep_cell(&mut self, cell: &OldCell) {
         let Some(formula) = &cell.formula else {
             if self.emptied.iter().any(|area| area.contains(cell.at)) {
-                self.start_cell(cell, false);
-                self.finish_cell("", NewValue::Blank, false);
+                self.replace_cell(cell, None, WrittenValue::Blank);
                 self.copied_end = cell.end;
             }
 
@@ -498,22 +481,19 @@ impl<'a> Rewriter<'a, '_> {
         Some((self.move_formula)(&shared.text, shared.at, at))
     }
 
-    fn kept_formula(&mut self, cell: &OldCell) -> String {
-        let Some(formula) = &cell.formula else {
-            return String::new();
-        };
-
+    fn kept_formula(&mut self, cell: &OldCell) -> Option<String> {
+        let formula = cell.formula.as_ref()?;
         if let Some(area) = formula.area {
             self.filled.add(area);
         }
 
-        match self.unshared_text(cell.at, formula) {
+        Some(match self.unshared_text(cell.at, formula) {
             Some(text) => self.written_formula(&text),
             None => self.xml[formula.place.clone()].to_owned(),
-        }
+        })
     }
 
-    fn formula_with_area(&mut self, cell: &OldCell, area: Area) -> String {
+    fn formula_with_area(&mut self, cell: &OldCell, area: Area) -> Option<String> {
         let Some(formula) = cell.formula.as_ref().filter(|old| old.area.is_some()) else {
             return self.kept_formula(cell);
         };
@@ -521,16 +501,14 @@ impl<'a> Rewriter<'a, '_> {
         let mut written = format!("{} ref=\"", formula.open_tag);
         write_area(area, &mut written);
         written.push_str("\">");
-        push_text(&mut written, &formula.text);
+        push_cell_text(&mut written, &formula.text);
         written.push_str(&format!("</{}f>", self.prefix));
-        written
+        Some(written)
     }
 
     fn written_formula(&self, text: &str) -> String {
-        let prefix = &self.prefix;
-        let mut written = format!("<{prefix}f>");
-        push_text(&mut written, text);
-        written.push_str(&format!("</{prefix}f>"));
+        let mut written = String::new();
+        write_formula(&mut written, &self.prefix, &WrittenFormula::Normal(text));
         written
     }
 
@@ -566,20 +544,19 @@ impl<'a> Rewriter<'a, '_> {
         row_style: Option<u32>,
     ) -> Result<()> {
         while let Some(CellChange { at, content }) = self.take_change_in(row, end) {
-            let (formula, value, is_result) = match content {
+            let (formula, value) = match content {
                 NewContent::Value(_) | NewContent::Formula { .. } if self.filled.contains(at) => {
-                    return Err(self.reader.locate(SheetFault::InsideArray));
+                    return Err(self.reader.locate(ChangeFault::InsideArray));
                 }
-                NewContent::Value(value) => (String::new(), value, false),
                 NewContent::Formula { text, result } => {
                     self.has_other_formulas = true;
-                    (self.written_formula(text), result, true)
+                    (Some(WrittenFormula::Normal(text)), result)
                 }
-                NewContent::Result(value) | NewContent::ResultWithArea { value, .. } => {
-                    (String::new(), value, true)
-                }
+                NewContent::Value(value)
+                | NewContent::Result(value)
+                | NewContent::ResultWithArea { value, .. } => (None, value),
             };
-            if formula.is_empty() && value == NewValue::Blank {
+            if formula.is_none() && value == WrittenValue::Blank {
                 continue;
             }
 
@@ -590,72 +567,40 @@ impl<'a> Rewriter<'a, '_> {
                 .find(|styled| styled.columns.contains(&column));
             let style = row_style.or_else(|| of_column.map(|styled| styled.style));
 
-            self.open_cell(at);
-            if let Some(index) = style.filter(|index| *index > 0) {
-                self.output.push_str(&format!(" s=\"{index}\""));
-            }
-            self.finish_cell(&formula, value, is_result);
+            let cell = WrittenCell {
+                at,
+                style: style.unwrap_or_default(),
+                other_attributes: "",
+                formula,
+                value,
+            };
+            write_cell(&mut self.output, &self.prefix, &cell);
         }
 
         Ok(())
     }
 
-    fn start_cell(&mut self, cell: &OldCell, keeps_mark: bool) {
+    fn replace_cell(
+        &mut self,
+        cell: &OldCell,
+        formula: Option<WrittenFormula<'_>>,
+        value: WrittenValue<'_>,
+    ) {
         self.copy_until(cell.start);
-        self.open_cell(cell.at);
-        self.output.push_str(&cell.kept.of_cell);
-        if keeps_mark {
-            self.output.push_str(&cell.kept.of_formula);
-        }
-    }
-
-    fn open_cell(&mut self, at: CellPos) {
-        self.output.push_str(&format!("<{}c r=\"", self.prefix));
-        write_area(Area::new(at, at), &mut self.output);
-        self.output.push('"');
-    }
-
-    /// Writes the type, the formula and the value of the cell that was opened last.
-    fn finish_cell(&mut self, formula: &str, value: NewValue<'_>, is_result: bool) {
-        let value_type = match value {
-            NewValue::Blank | NewValue::Number(_) => "",
-            NewValue::Bool(_) => " t=\"b\"",
-            NewValue::Error(_) => " t=\"e\"",
-            NewValue::Text(_) if is_result => " t=\"str\"",
-            NewValue::Text(_) => " t=\"inlineStr\"",
-        };
-        self.output.push_str(value_type);
-        if formula.is_empty() && value == NewValue::Blank {
-            self.output.push_str("/>");
-            return;
-        }
-
-        self.output.push('>');
-        self.output.push_str(formula);
-        self.write_value(value, is_result);
-        self.close_element("c");
-    }
-
-    fn write_value(&mut self, value: NewValue<'_>, is_result: bool) {
-        let prefix = &self.prefix;
-        let text = match value {
-            NewValue::Blank => return,
-            NewValue::Text(text) if !is_result => {
-                let open_tags = format!("<{prefix}is><{prefix}t xml:space=\"preserve\">");
-                self.output.push_str(&open_tags);
-                push_text(&mut self.output, text);
-                self.output.push_str(&format!("</{prefix}t></{prefix}is>"));
-                return;
-            }
-            NewValue::Text(text) => text.to_owned(),
-            NewValue::Number(number) => number_text(number),
-            NewValue::Bool(is_true) => u8::from(is_true).to_string(),
-            NewValue::Error(error) => saved_error(error).to_owned(),
+        // A formula that stays keeps its mark.
+        let attributes = match formula {
+            Some(WrittenFormula::Xml(_)) => format!("{}{}", cell.kept.of_cell, cell.kept.of_formula),
+            _ => cell.kept.of_cell.clone(),
         };
 
-        self.output.push_str(&format!("<{prefix}v>"));
-        push_text(&mut self.output, &text);
-        self.output.push_str(&format!("</{prefix}v>"));
+        let written = WrittenCell {
+            at: cell.at,
+            style: 0,
+            other_attributes: &attributes,
+            formula,
+            value,
+        };
+        write_cell(&mut self.output, &self.prefix, &written);
     }
 
     fn write_dimension(&mut self, name: &str, area: Option<Area>) {
@@ -761,37 +706,6 @@ fn row_style(tag: StartTag<'_>) -> Option<u32> {
         .is_some_and(|flag| parse_flag(flag.bytes()));
     let style = tag.attribute(b"s")?;
     has_format.then(|| parse_index(style.bytes()))?
-}
-
-fn push_text(target: &mut String, text: &str) {
-    let mut escaped = String::with_capacity(text.len());
-    push_with_escapes(&mut escaped, text);
-    push_escaped(target, &escaped);
-}
-
-/// The shortest text that reads back as the same number.
-fn number_text(number: f64) -> String {
-    if number == 0.0 || PLAIN_NUMBERS.contains(&number.abs()) {
-        number.to_string()
-    } else {
-        format!("{number:E}")
-    }
-}
-
-/// Excel saves its newer errors as `#VALUE!`, for the programs that don't know them.
-const fn saved_error(error: CellError) -> &'static str {
-    match error {
-        CellError::Spill | CellError::Calc | CellError::Busy => CellError::Value.shown_text(),
-        CellError::DivZero
-        | CellError::Ref
-        | CellError::Num
-        | CellError::Value
-        | CellError::Name
-        | CellError::Na
-        | CellError::Loading
-        | CellError::Null
-        | CellError::Circular => error.shown_text(),
-    }
 }
 
 fn text_of(name: &[u8]) -> String {

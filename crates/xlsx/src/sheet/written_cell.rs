@@ -1,0 +1,221 @@
+//! How a cell is spelled in the XML of a sheet.
+
+use std::fmt::Write;
+use std::ops::Range;
+
+use sheetwrite_base::a1_notation::{write_area, write_column_letters};
+use sheetwrite_base::{Area, CellError, CellPos};
+
+use crate::escaped_text::push_cell_text;
+
+/// Numbers outside this range are written with an exponent, as Excel does.
+const PLAIN_NUMBERS: Range<f64> = 1e-9..1e21;
+
+/// The first entry of the workbook's `metadata.xml`, by which Excel knows a formula that spills.
+const SPILL_MARK: &str = " cm=\"1\"";
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct WrittenCell<'a> {
+    pub(crate) at: CellPos,
+    /// Its place in the workbook's list of formats. 0 is the usual one and is left out.
+    pub(crate) style: u32,
+    /// More attributes as XML, each with a space before it.
+    pub(crate) other_attributes: &'a str,
+    pub(crate) formula: Option<WrittenFormula<'a>>,
+    pub(crate) value: WrittenValue<'a>,
+}
+
+/// The texts are spelled as in a file, without `=`.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum WrittenFormula<'a> {
+    Normal(&'a str),
+    /// Entered with Ctrl+Shift+Enter: it fills this area, whatever the size of its result.
+    Array {
+        area: Area,
+        text: &'a str,
+    },
+    /// Its result fills this area now.
+    Spilling {
+        area: Area,
+        text: &'a str,
+    },
+    /// The first cell of a formula that all cells of `area` use, each as if copied from here.
+    SharedFirst {
+        index: u32,
+        area: Area,
+        text: &'a str,
+    },
+    SharedUse {
+        index: u32,
+    },
+    /// The whole `<f>` as XML.
+    Xml(&'a str),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum WrittenValue<'a> {
+    Blank,
+    Number(f64),
+    Bool(bool),
+    Error(CellError),
+    Text(&'a str),
+    /// The place of a text in the workbook's shared strings. No result of a formula can be one.
+    SharedText(u32),
+}
+
+/// Appends the cell to `xml`; a blank one without a format or a formula is left out. `prefix` is
+/// the namespace prefix of the file with its colon, mostly empty.
+pub(crate) fn write_cell(xml: &mut String, prefix: &str, cell: &WrittenCell<'_>) {
+    let is_empty = cell.formula.is_none() && cell.value == WrittenValue::Blank;
+    if is_empty && cell.style == 0 && cell.other_attributes.is_empty() {
+        return;
+    }
+
+    push_parts(xml, &["<", prefix, "c r=\""]);
+    write_column_letters(cell.at.col.index(), xml);
+    push_whole_number(xml, cell.at.row.index() + 1);
+    xml.push('"');
+    if cell.style != 0 {
+        xml.push_str(" s=\"");
+        push_whole_number(xml, cell.style);
+        xml.push('"');
+    }
+
+    xml.push_str(cell.other_attributes);
+    if matches!(cell.formula, Some(WrittenFormula::Spilling { .. })) {
+        xml.push_str(SPILL_MARK);
+    }
+
+    xml.push_str(type_attribute(cell));
+    if is_empty {
+        xml.push_str("/>");
+        return;
+    }
+
+    xml.push('>');
+    if let Some(formula) = &cell.formula {
+        write_formula(xml, prefix, formula);
+    }
+
+    write_value(xml, prefix, cell);
+    push_parts(xml, &["</", prefix, "c>"]);
+}
+
+const fn type_attribute(cell: &WrittenCell<'_>) -> &'static str {
+    match cell.value {
+        WrittenValue::Blank | WrittenValue::Number(_) => "",
+        WrittenValue::Bool(_) => " t=\"b\"",
+        WrittenValue::Error(_) => " t=\"e\"",
+        WrittenValue::Text(_) if cell.formula.is_some() => " t=\"str\"",
+        WrittenValue::Text(_) => " t=\"inlineStr\"",
+        WrittenValue::SharedText(_) => " t=\"s\"",
+    }
+}
+
+fn write_formula(xml: &mut String, prefix: &str, formula: &WrittenFormula<'_>) {
+    let (text, array_area, shared) = match *formula {
+        WrittenFormula::Xml(whole) => {
+            xml.push_str(whole);
+            return;
+        }
+        WrittenFormula::Normal(text) => (text, None, None),
+        WrittenFormula::Array { area, text } | WrittenFormula::Spilling { area, text } => {
+            (text, Some(area), None)
+        }
+        WrittenFormula::SharedFirst { index, area, text } => (text, Some(area), Some(index)),
+        WrittenFormula::SharedUse { index } => ("", None, Some(index)),
+    };
+
+    push_parts(xml, &["<", prefix, "f"]);
+    match shared {
+        Some(index) => {
+            xml.push_str(" t=\"shared\" si=\"");
+            push_whole_number(xml, index);
+            xml.push('"');
+        }
+        None if array_area.is_some() => xml.push_str(" t=\"array\""),
+        None => {}
+    }
+
+    if let Some(area) = array_area {
+        xml.push_str(" ref=\"");
+        write_area(area, xml);
+        xml.push('"');
+    }
+
+    if text.is_empty() {
+        xml.push_str("/>");
+        return;
+    }
+
+    xml.push('>');
+    push_cell_text(xml, text);
+    push_parts(xml, &["</", prefix, "f>"]);
+}
+
+fn write_value(xml: &mut String, prefix: &str, cell: &WrittenCell<'_>) {
+    match cell.value {
+        WrittenValue::Blank => return,
+        WrittenValue::Text(text) if cell.formula.is_none() => {
+            let open_tags = ["<", prefix, "is><", prefix, "t xml:space=\"preserve\">"];
+            push_parts(xml, &open_tags);
+            push_cell_text(xml, text);
+            push_parts(xml, &["</", prefix, "t></", prefix, "is>"]);
+            return;
+        }
+        WrittenValue::Number(_)
+        | WrittenValue::Bool(_)
+        | WrittenValue::Error(_)
+        | WrittenValue::Text(_)
+        | WrittenValue::SharedText(_) => {}
+    }
+
+    push_parts(xml, &["<", prefix, "v>"]);
+    match cell.value {
+        WrittenValue::Blank => {}
+        WrittenValue::Number(number) => push_number(xml, number),
+        WrittenValue::Bool(is_true) => xml.push(if is_true { '1' } else { '0' }),
+        WrittenValue::Error(error) => xml.push_str(saved_error(error)),
+        WrittenValue::Text(text) => push_cell_text(xml, text),
+        WrittenValue::SharedText(index) => push_whole_number(xml, index),
+    }
+    push_parts(xml, &["</", prefix, "v>"]);
+}
+
+/// The shortest text that reads back as the same number.
+fn push_number(xml: &mut String, number: f64) {
+    let _infallible = if number == 0.0 || PLAIN_NUMBERS.contains(&number.abs()) {
+        write!(xml, "{number}")
+    } else {
+        write!(xml, "{number:E}")
+    };
+}
+
+fn push_whole_number(xml: &mut String, number: u32) {
+    let _infallible = write!(xml, "{number}");
+}
+
+fn push_parts(xml: &mut String, parts: &[&str]) {
+    for part in parts {
+        xml.push_str(part);
+    }
+}
+
+/// Excel saves its newer errors as `#VALUE!`, for the programs that don't know them.
+const fn saved_error(error: CellError) -> &'static str {
+    match error {
+        CellError::Spill | CellError::Calc | CellError::Busy => CellError::Value.shown_text(),
+        CellError::DivZero
+        | CellError::Ref
+        | CellError::Num
+        | CellError::Value
+        | CellError::Name
+        | CellError::Na
+        | CellError::Loading
+        | CellError::Null
+        | CellError::Circular => error.shown_text(),
+    }
+}
+
+#[cfg(test)]
+mod tests;
