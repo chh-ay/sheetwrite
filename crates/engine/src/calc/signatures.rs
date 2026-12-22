@@ -50,8 +50,8 @@ const REFERENCE_RESULTS: [&str; 22] = [
 ];
 
 /// The functions, sorted, that refuse an empty argument for a list of values:
-/// `=SLOPE(,B1:B6)` is `#VALUE!`. CORREL, COVARIANCE and MODE read their lists
-/// themselves and check it there (`has_lone_empty_value`).
+/// `=IRR(,0.1)` is `#VALUE!`. CORREL, COVARIANCE, MODE, SLOPE and the other
+/// regressions check their lists themselves.
 const LIST_VALUES_NEEDED: &[&str] = &[
     "CHISQ.TEST",
     "CHITEST",

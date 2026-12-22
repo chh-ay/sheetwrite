@@ -4,9 +4,10 @@
 use std::ops::Range;
 
 use super::areas::has_areas;
-use super::argument::{Argument, ArgumentSlot, Passed};
+use super::argument::{ArgumentList, ArgumentSlot};
 use super::functions::{treats_cell_as_reference, ReductionFold};
 use super::range_reader::RangeReader;
+use super::shape::Extent;
 use super::value::aggregate_number;
 use super::{literal_cell_value, produces_array_with, EvalAt, EvalPass, Shapes};
 
@@ -118,20 +119,9 @@ impl CellStore {
             func: Func::Sum,
             index: 0,
         };
-        match self.passed_argument(slot, argument, at, pass) {
+        match self.push_passed_argument(slot, argument, at, pass, sum) {
+            Some(pushed) => pushed.map(|_| ()),
             None => sum.push(&self.eval_ast(argument, at.sheet, pass, at.depth), false),
-            Some(Passed::Cell(value)) => sum.push(&value, true),
-            Some(Passed::Argument(Argument::Value(value))) => sum.push(&value, false),
-            Some(Passed::Argument(Argument::Array(matrix))) => matrix
-                .values
-                .iter()
-                .try_for_each(|value| push_cell(&mut sum.fold, value)),
-            Some(Passed::Argument(Argument::Reference(reference))) => {
-                reference.areas().iter().try_for_each(|&area| {
-                    self.fold_range(area, &mut sum.fold, pass, at.depth)
-                        .map(|_| ())
-                })
-            }
         }
     }
 
@@ -296,6 +286,25 @@ struct MixedSum {
     /// The first error from reading a value as a number, which counts only
     /// once every argument is read.
     deferred: Option<FormulaError>,
+}
+
+impl ArgumentList for MixedSum {
+    fn push_value(&mut self, value: Value, from_cell: bool) -> Result<(), FormulaError> {
+        self.push(&value, from_cell)
+    }
+
+    fn push_area(
+        &mut self,
+        area: CellRange,
+        depth: usize,
+        store: &CellStore,
+        pass: &mut EvalPass<'_>,
+    ) -> Result<Extent, FormulaError> {
+        // A sum keeps no shapes.
+        store
+            .fold_range(area, &mut self.fold, pass, depth)
+            .map(|_| Extent::CELL)
+    }
 }
 
 impl MixedSum {

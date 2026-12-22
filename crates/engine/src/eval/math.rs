@@ -78,6 +78,7 @@ const NEGATIVE_BASE_ROOT_LIMIT: f64 = i32::MAX as f64;
 
 /// POWER and `^`: zero to the power of zero is `#NUM!`, and to a negative power
 /// `#DIV/0!`.
+#[inline(never)]
 pub(super) fn excel_power(base: f64, exponent: f64) -> Result<f64, FormulaError> {
     if base != 0.0 {
         return finite(excel_power_of(base, exponent));

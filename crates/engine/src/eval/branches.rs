@@ -235,25 +235,30 @@ impl CellStore {
     }
 
     /// The argument that `argument` stands for: `A1` for `IF(TRUE,A1)`, through
-    /// any number of nested calls, and `argument` itself if it is no such call.
-    /// `Err` is the value of a call that returns none of its arguments. For an
-    /// argument that gives no array.
+    /// any number of nested calls. `Err` is the value of a call that returns none
+    /// of its arguments, and `None` means that `argument` is no such call. For
+    /// an argument that gives no array.
     pub(super) fn chosen_argument<'a>(
         &self,
         mut argument: &'a Ast,
         mut at: EvalAt,
         pass: &mut EvalPass<'_>,
-    ) -> Result<&'a Ast, Value> {
+    ) -> Option<Result<&'a Ast, Value>> {
+        let mut chosen = None;
         while let Ast::Func(func, arguments, _) = argument {
             let Some(kind) = Branching::of_selecting(*func, arguments.len()) else {
                 break;
             };
 
-            argument = self.picked_argument(kind, arguments, at, pass)?;
+            match self.picked_argument(kind, arguments, at, pass) {
+                Ok(picked) => argument = picked,
+                Err(value) => return Some(Err(value)),
+            }
+            chosen = Some(Ok(argument));
             at = at.deeper();
         }
 
-        Ok(argument)
+        chosen
     }
 
     /// The argument a call of `func` returns as it is, a reference too, as
@@ -277,6 +282,7 @@ impl CellStore {
         Some(self.picked_argument(kind, arguments, at, pass))
     }
 
+    #[inline]
     fn picked_argument<'a>(
         &self,
         kind: Branching,

@@ -72,7 +72,7 @@ use std::fmt::Write;
 use std::ops::Range;
 
 use crate::calc::{
-    excel_quotes_sheet_name, write_column_letters, write_sheet_name, Ast, Func, NameId,
+    excel_quotes_sheet_name, write_column_letters, write_sheet_name, Ast, Func, NameId, RefFlags,
     LAMBDA_CALL, SHEET_COLS, SHEET_ROWS,
 };
 use crate::cells::{encode_num, encode_str_id, payload_num, payload_str_id, DenseSourceRun};
@@ -748,6 +748,20 @@ impl CellStore {
         result
     }
 
+    /// The value of the cell written as `cell` in the formula being calculated,
+    /// on the sheet of `at`.
+    #[inline]
+    fn eval_placed_cell(
+        &self,
+        cell: (u32, u32, RefFlags),
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> EvalResult {
+        let (row, column, flags) = cell;
+        let (placed_row, placed_col) = place::placed_cell(row, column, flags);
+        self.eval_at(at, placed_row as usize, placed_col as usize, pass)
+    }
+
     pub(crate) fn eval_ast(
         &self,
         ast: &Ast,
@@ -773,22 +787,12 @@ impl CellStore {
                 values.first().cloned().unwrap_or(Value::Blank)
             }
             Ast::Cell(row, column, flags) => {
-                let (placed_row, placed_col) = place::placed_cell(*row, *column, *flags);
-                self.eval_at(
-                    EvalAt::new(sheet, depth + 1),
-                    placed_row as usize,
-                    placed_col as usize,
-                    pass,
-                )
+                let at = EvalAt::new(sheet, depth + 1);
+                self.eval_placed_cell((*row, *column, *flags), at, pass)
             }
             Ast::AbsCell(sheet_ref, row, column, flags) => {
-                let (placed_row, placed_col) = place::placed_cell(*row, *column, *flags);
-                self.eval_at(
-                    EvalAt::new(sheet_ref.handle, depth + 1),
-                    placed_row as usize,
-                    placed_col as usize,
-                    pass,
-                )
+                let at = EvalAt::new(sheet_ref.handle, depth + 1);
+                self.eval_placed_cell((*row, *column, *flags), at, pass)
             }
             // A sheet reference that ingest did not resolve names another
             // workbook, which has no values here.
@@ -1334,7 +1338,7 @@ impl CellStore {
                             Extent::CELL
                         }
                     }
-                } else if let Some(passed) = self.passed_argument(
+                } else if let Some(pushed) = self.push_passed_argument(
                     ArgumentSlot {
                         func,
                         index: values.arg_count(),
@@ -1342,8 +1346,9 @@ impl CellStore {
                     argument,
                     EvalAt::new(sheet, depth + 1),
                     pass,
+                    &mut values,
                 ) {
-                    match self.push_passed_argument(passed, pass, depth + 1, &mut values) {
+                    match pushed {
                         Ok(shape) => shape,
                         Err(error) => break 'collect Err(error),
                     }

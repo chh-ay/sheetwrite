@@ -9,12 +9,16 @@ use crate::calc::{
 };
 use crate::cells::payload_num;
 use crate::convert::excel_integer;
+use crate::store::CellStore;
 use crate::types::{
-    EvalResult, FormulaError, Value, KIND_EMPTY, KIND_NUMBER, MAX_FUNCTION_ARGS, RANGE_CELL_LIMIT,
+    CellRange, EvalResult, FormulaError, FormulaResult, Value, KIND_EMPTY, KIND_NUMBER,
+    MAX_FUNCTION_ARGS, RANGE_CELL_LIMIT,
 };
 
+use super::argument::ArgumentList;
+use super::shape::Extent;
 use super::value::{aggregate_number, bool_from_value, number_from_value, text_from_value};
-use super::{date, financial, math, statistics, text};
+use super::{date, financial, math, statistics, text, EvalPass};
 
 const _: () = assert!(
     KIND_EMPTY == 0 && KIND_NUMBER == 1,
@@ -85,6 +89,26 @@ pub(super) struct FuncAccumulator {
 impl Default for FuncAccumulator {
     fn default() -> Self {
         Self::new(false, Vec::new())
+    }
+}
+
+impl ArgumentList for FuncAccumulator {
+    fn push_value(&mut self, value: Value, from_cell: bool) -> FormulaResult<()> {
+        if let (Value::Error(error), false) = (&value, self.keeps_errors()) {
+            return Err(*error);
+        }
+
+        self.push(value, from_cell)
+    }
+
+    fn push_area(
+        &mut self,
+        area: CellRange,
+        depth: usize,
+        store: &CellStore,
+        pass: &mut EvalPass<'_>,
+    ) -> FormulaResult<Extent> {
+        store.eval_range_values(area, pass, depth, self)
     }
 }
 
@@ -255,7 +279,7 @@ impl FuncAccumulator {
 /// as left out. It does in a few functions (`is_left_out_when_empty`) and in
 /// those from the Analysis ToolPak, where a required one is `#N/A`. In every
 /// other function it is an empty value, which reads as 0, "" or FALSE; the
-/// list of a statistic such as SLOPE can't be empty and is `#VALUE!`.
+/// list of a function such as IRR can't be empty and is `#VALUE!`.
 #[cold]
 #[inline(never)]
 pub(super) fn empty_is_left_out(func: Func, index: usize) -> Result<bool, FormulaError> {

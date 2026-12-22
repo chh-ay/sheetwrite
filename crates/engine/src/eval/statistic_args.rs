@@ -21,12 +21,13 @@ use crate::types::{
 };
 
 use super::areas::has_areas;
-use super::argument::{Argument, ArgumentSlot, Passed, Reference};
+use super::argument::{ArgumentList, ArgumentSlot};
 use super::array::ast_produces_array;
 use super::functions::{treats_cell_as_reference, FuncAccumulator};
 use super::matrix::argument_range;
 use super::preview_limits::RangeRead;
 use super::range_view::{NumberSink, RangeView};
+use super::shape::Extent;
 use super::statistics::{self, NumberStatistic, PairedCell, PairedKind, PairedMoments};
 use super::value::aggregate_number;
 use super::{EvalAt, EvalPass};
@@ -331,6 +332,38 @@ struct Reader<'a> {
     ordered_arg: Option<usize>,
 }
 
+/// One argument that a call passes on, read into `reader`.
+struct PassedList<'list, 'store> {
+    reader: &'list mut Reader<'store>,
+    first: Option<Value>,
+}
+
+impl ArgumentList for PassedList<'_, '_> {
+    fn push_value(&mut self, value: Value, from_cell: bool) -> Result<(), FormulaError> {
+        if let Value::Error(error) = value {
+            return Err(error);
+        }
+
+        self.reader.values.count_cells(1)?;
+        self.reader.values.push_value(&value, from_cell);
+        self.first.get_or_insert(value);
+        Ok(())
+    }
+
+    fn push_area(
+        &mut self,
+        area: CellRange,
+        depth: usize,
+        _store: &CellStore,
+        pass: &mut EvalPass<'_>,
+    ) -> Result<Extent, FormulaError> {
+        let value = self.reader.range(area, pass, depth)?;
+        self.first.get_or_insert(value);
+        // The reader keeps no shapes.
+        Ok(Extent::CELL)
+    }
+}
+
 impl Reader<'_> {
     /// Reads `area` as the function accumulator does, keeping only what the
     /// statistic reads. Returns the area's first value.
@@ -469,47 +502,24 @@ impl Reader<'_> {
             func: self.func,
             index: self.values.args.len(),
         };
-        let (value, from_range) = match self.store.passed_argument(slot, argument, at, pass) {
-            Some(Passed::Argument(Argument::Reference(reference))) => {
-                return self.passed_reference(&reference, pass, depth + 1);
-            }
-            Some(Passed::Argument(Argument::Array(matrix))) => {
-                self.push_matrix_values(&matrix.values)?;
-                return Ok(matrix.into_first());
-            }
-            Some(Passed::Argument(Argument::Value(value))) => (value, false),
-            Some(Passed::Cell(value)) => (value, true),
-            None => {
-                let is_cell = matches!(argument, Ast::Cell(..) | Ast::AbsCell(..));
-                (
-                    self.store.eval_ast(argument, self.sheet, pass, depth + 1),
-                    is_cell && treats_cell_as_reference(self.func),
-                )
-            }
+        let store = self.store;
+        let mut list = PassedList {
+            reader: self,
+            first: None,
         };
+        if let Some(pushed) = store.push_passed_argument(slot, argument, at, pass, &mut list) {
+            return pushed.map(|_| list.first.unwrap_or(Value::Blank));
+        }
+
+        let value = self.store.eval_ast(argument, self.sheet, pass, depth + 1);
         if let Value::Error(error) = value {
             return Err(error);
         }
+        let from_range = treats_cell_as_reference(self.func)
+            && matches!(argument, Ast::Cell(..) | Ast::AbsCell(..));
         self.values.count_cells(1)?;
         self.values.push_value(&value, from_range);
         Ok(value)
-    }
-
-    /// The cells of a reference that a call passed on. Returns its first value.
-    #[inline(never)]
-    fn passed_reference(
-        &mut self,
-        reference: &Reference,
-        pass: &mut EvalPass<'_>,
-        depth: usize,
-    ) -> Result<Value, FormulaError> {
-        let mut first = None;
-        for &area in reference.areas() {
-            let value = self.range(area, pass, depth)?;
-            first.get_or_insert(value);
-        }
-
-        Ok(first.unwrap_or(Value::Blank))
     }
 
     /// Pushes the `values` of an array argument; the first error stops.
