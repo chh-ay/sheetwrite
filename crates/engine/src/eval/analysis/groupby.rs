@@ -346,8 +346,7 @@ impl Axis {
                 .find(|code| code.unsigned_abs() as usize == field + 1)
                 .copied()
                 .unwrap_or(1);
-            let order =
-                compare_sorted(&left_fields[field], &right_fields[field], direction < 0);
+            let order = compare_sorted(&left_fields[field], &right_fields[field], direction < 0);
             if order == Ordering::Equal {
                 continue;
             }

@@ -454,8 +454,7 @@ pub(super) fn format_date_serial(
 /// `s.0` and `[ss].00`.
 fn follows_seconds(code: &[u8], at: usize) -> bool {
     let before = &code[..at];
-    code.get(at + 1) == Some(&b'0')
-        && before.strip_suffix(b"]").unwrap_or(before).ends_with(b"s")
+    code.get(at + 1) == Some(&b'0') && before.strip_suffix(b"]").unwrap_or(before).ends_with(b"s")
 }
 
 /// The text of `serial` with a date or time section, and whether Excel can
