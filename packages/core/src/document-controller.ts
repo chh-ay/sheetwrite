@@ -7,7 +7,7 @@ import {
   markAtomicBatch,
   splitOversizedBlocks,
 } from "./atomic-batch.js";
-import { axisResize, isResizeOperation } from "./axis-resize.js";
+import { axisResize, isResizeOperation, placedAtEnds } from "./axis-resize.js";
 import { readBlockArraysOnce } from "./block-ingress.js";
 import { chartTouchesSheet, cloneChartDefinition } from "./chart-definition.js";
 import { findDashboardItem } from "./dashboard.js";
@@ -211,10 +211,7 @@ export class DocumentController {
   }
 
   /**
-   * Commit `input` as one undoable transaction. `trailingInverse` runs at the
-   * end of this transaction's undo, after every captured inverse: history
-   * restore uses it to put back sources that an inverse insert alone cannot.
-   * `join`, the {@link historyJoin} taken right after the commit before it,
+   * Commit `input` as one undoable transaction. `join`, the {@link historyJoin} taken right after the commit before it,
    * records this one in that commit's undo step instead of a step of its
    * own; anything between the two makes it a step of its own (see
    * `UndoManager.push`). Grid-internal: it is not reachable from
@@ -224,7 +221,6 @@ export class DocumentController {
     input: DocumentOp[],
     reason: CommitReason,
     admitted?: AdmittedTransactionResources,
-    trailingInverse: readonly DocumentOp[] = [],
     join?: object | null,
   ): ApplyTransactionResult {
     const atomic = isAtomicBatch(input);
@@ -336,10 +332,6 @@ export class DocumentController {
     }
 
     const inverse: HistoryAction = [...grown.inverse, ...taken.action];
-    for (const operation of trailingInverse) {
-      inverse.push({ kind: "patches", patches: [operation] });
-    }
-
     const recorded = grown.applied.length > 0 ? [...applied, ...grown.applied] : applied;
     this.history.push(inverse, recorded, historyStepName(reason, applied), join);
 
@@ -565,7 +557,7 @@ export class DocumentController {
         return cells.range(patch.range);
 
       case "addRows":
-        return [{ op: "removeRows", sheet: patch.sheet, at: patch.at, count: patch.count }];
+        return [{ ...patch, op: "removeRows" }];
 
       case "removeRows": {
         const sheet = this.sheet_by_id(patch.sheet);
@@ -578,7 +570,7 @@ export class DocumentController {
               }
             : null;
         return [
-          { op: "addRows", sheet: patch.sheet, at: patch.at, count: patch.count },
+          { ...patch, op: "addRows" },
           ...(range ? cells.range(range) : []),
           ...this.chart_restores(patch.sheet, { includeOwned: true }),
           ...this.auto_filter_restore(patch.sheet),
@@ -609,6 +601,7 @@ export class DocumentController {
             sheet: patch.sheet,
             at: patch.at,
             count: patch.columns.length,
+            ...(patch.atEnd ? { atEnd: true } : {}),
           },
         ];
 
@@ -629,6 +622,7 @@ export class DocumentController {
             sheet: patch.sheet,
             at: patch.at,
             columns: this.snapshot_columns(patch.sheet, patch.at, patch.count),
+            ...(patch.atEnd ? { atEnd: true } : {}),
           },
           ...(range ? cells.range(range) : []),
           ...this.chart_restores(patch.sheet, { includeOwned: true }),
@@ -1411,8 +1405,15 @@ export class DocumentController {
     let outcome: ApplyTransactionResult;
     const preparation = new TransactionPreparation();
     try {
-      const patches = materializeHistoryAction(step.action, preparation);
+      const patches = placedAtEnds(
+        materializeHistoryAction(step.action, preparation),
+        (id, axis) => {
+          const sheet = this.sheet_by_id(id);
+          return axis === "row" ? sheet?.rowCount : sheet?.columns.length;
+        },
+      );
       if (patches.length === 0) return null;
+
       const fitted = this.fit_history_patches(patches, preparation);
       outcome = this.commit(fitted.patches, reason, fitted.admitted);
     } finally {

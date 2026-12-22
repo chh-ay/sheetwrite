@@ -14,10 +14,11 @@ use crate::calc::{
     write_ast, write_ast_with_names, write_sheet_name, AreaEnd, AreaRef, Ast, CellRef, Func,
     NodeVisit, Tok, WrittenNames,
 };
-use crate::cell_move::{area_at, area_between, shifted_cells};
+use crate::cell_move::{area_at, area_between, shifted_cells, BlockAt, CellMove, Fate};
+use crate::sheet_handle::SheetHandle;
 use crate::store::names::NameTable;
 use crate::types::FormulaError;
-use sheetwrite_base::{Carried, Cut, LineMove, LineShift, Lines, Shift};
+use sheetwrite_base::{Axis, Carried, Cut, LineMove, LineShift, Lines, Shift};
 
 /// Move the relative references of a copied formula by the distance from
 /// its source cell to its target cell. Absolute parts stay; a reference
@@ -56,6 +57,60 @@ pub(crate) fn sort_formula(source: &str, row_delta: i32) -> String {
             translate_relative_refs(reference, i64::from(row_delta), 0);
         }
     })
+}
+
+/// Where a range that the host keeps itself, such as a chart's source, is after
+/// a block of cells moves: by the rule of the references in formulas.
+#[wasm_bindgen(
+    js_name = rangeAfterCellMove,
+    return_description = "Sheet, first row, first column, last row and last column after the move; empty when all cells of the range were deleted or pasted over; `undefined` when the range keeps its place."
+)]
+#[expect(
+    unreachable_pub,
+    reason = "wasm_bindgen exports need `pub`; re-exporting from the crate root instead grew these four exports by 157 B of code"
+)]
+pub fn range_after_cell_move(
+    #[wasm_bindgen(
+        param_description = "Sheet (0 for the sheet of the block, 1 for another one it moves to), first row, first column, last row and last column."
+    )]
+    range: &[u32],
+    #[wasm_bindgen(
+        param_description = "First row, first column, rows and columns of the block, then the sheet, row and column it moves to."
+    )]
+    block: &[u32],
+    #[wasm_bindgen(param_description = "`true` for Excel's Insert or Delete with Shift cells.")]
+    shift: bool,
+) -> Option<Vec<u32>> {
+    let (
+        &[sheet, first_row, first_col, last_row, last_col],
+        &[row, column, rows, columns, to_sheet, to_row, to_col],
+    ) = (range, block)
+    else {
+        return None;
+    };
+    let at = |sheet, row, column| BlockAt {
+        sheet: SheetHandle::from_raw(sheet),
+        row,
+        column,
+    };
+    let edit = CellMove::new(
+        at(0, row, column),
+        at(to_sheet, to_row, to_col),
+        (rows, columns),
+        shift,
+    )?;
+    let area = area_between((first_row, first_col), (last_row, last_col))?;
+    match edit.fate(SheetHandle::from_raw(sheet), area) {
+        Fate::Kept => None,
+        Fate::Lost => Some(Vec::new()),
+        Fate::Moved(after_sheet, after) => Some(vec![
+            after_sheet.raw(),
+            after.first().row.index(),
+            after.first().col.index(),
+            after.last().row.index(),
+            after.last().col.index(),
+        ]),
+    }
 }
 
 /// Follow edits of one sheet in every reference to that sheet, as the
@@ -123,11 +178,7 @@ fn shifts_from(mut numbers: &[u32]) -> Option<Vec<Shift>> {
 fn shift_from(edit: &[u32]) -> Option<Shift> {
     match *edit {
         [kind @ 0..=5, first, count, ref landing @ ..] => {
-            let axis = if kind < 3 {
-                sheetwrite_base::Axis::Row
-            } else {
-                sheetwrite_base::Axis::Column
-            };
+            let axis = if kind < 3 { Axis::Row } else { Axis::Column };
 
             let lines = Lines::new(axis, first, count)?;
             let shift = match (kind % 3, landing) {
@@ -430,10 +481,44 @@ impl Reference {
         }
     }
 
+    /// Whether the reference, as `source` spells it, reads the same as
+    /// `node`, which is `written` in Excel's spelling.
+    fn names_same_cells(&self, node: &Ast, source: &str, written: &str) -> bool {
+        let Some(ast) = &self.ast else {
+            return same_name(&source[self.start..self.end], written);
+        };
+        // The usual reference that an edit moved needs no text to tell.
+        if let (Some(typed), Some(current)) = (corners(ast), corners(node)) {
+            if typed != current {
+                return false;
+            }
+        }
+        let mut coordinates = String::new();
+        write_ast(ast, &mut coordinates);
+        written
+            .strip_suffix(coordinates.as_str())
+            .is_some_and(|qualifier| {
+                same_name(qualifier, &source[self.start..self.coordinates_start])
+            })
+    }
+
     /// Whether the text ends with the spill suffix `#`.
     const fn spills(&self) -> bool {
         matches!(self.ast, Some(Ast::Func(Func::AnchorArray, ..)))
     }
+}
+
+/// The first and last row and column of a cell or range reference.
+const fn corners(ast: &Ast) -> Option<[u32; 4]> {
+    if let Ast::Cell(row, column, _) | Ast::AbsCell(_, row, column, _) = ast {
+        return Some([*row, *column, *row, *column]);
+    }
+
+    if let Ast::Range(r0, c0, r1, c1, _) | Ast::AbsRange(_, r0, c0, r1, c1, _) = ast {
+        return Some([*r0, *c0, *r1, *c1]);
+    }
+
+    None
 }
 
 /// The sheet that a reference in a formula's text is on.
@@ -507,15 +592,35 @@ fn rewrite_references(source: &str, rewrite: &mut ReferenceRewrite<'_>) -> Strin
 
 /// `source` with each reference written again from `ast`, its parse after a
 /// rewrite of the references. A reference is a cell, range, 3-D or table
-/// reference, or `#REF!`. Only a reference whose text differs from what the
-/// tree writes is replaced, in Excel's spelling; the operators, spacing and
-/// parentheses stay as written.
+/// reference, or `#REF!`. Only a reference that names other cells than the
+/// tree does is replaced, in Excel's spelling; the rest stays as written,
+/// `a1` for `A1` included. So a formula whose references an edit moved and
+/// the edit back returned reads as it was typed.
 ///
 /// The references of the tree and of the text are paired in source order.
 /// When the counts differ, they cannot be paired, and the whole formula is
 /// written from the tree. Out of line: every reader of formula text calls it.
 #[inline(never)]
 pub(crate) fn write_references(source: &str, ast: &Ast, names: &WrittenNames<'_>) -> String {
+    write_references_as(source, ast, names, Spelling::Typed)
+}
+
+/// How [`write_references_as`] writes a reference whose text names the same
+/// cells as the tree in another spelling, as `data!a1` does for `Data!A1`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Spelling {
+    Typed,
+    /// As the workbook spells its names now: a rename that changes only the
+    /// case of a name shows in the formulas that use it.
+    Current,
+}
+
+pub(crate) fn write_references_as(
+    source: &str,
+    ast: &Ast,
+    names: &WrittenNames<'_>,
+    spelling: Spelling,
+) -> String {
     // A qualified name pairs with its node when the name table tells the
     // bound ones apart, or when the tree holds none bound; else names stay
     // as written and only references pair.
@@ -544,6 +649,10 @@ pub(crate) fn write_references(source: &str, ast: &Ast, names: &WrittenNames<'_>
         {
             return;
         }
+        // The usual reference that no edit moved.
+        if spelling == Spelling::Typed && !span.qualified && span.ast.as_ref() == Some(node) {
+            return;
+        }
         let kept = out.len();
         out.push_str(&source[copied..span.start]);
         let written = out.len();
@@ -553,7 +662,10 @@ pub(crate) fn write_references(source: &str, ast: &Ast, names: &WrittenNames<'_>
         if span.spills() && !matches!(node, Ast::InvalidRef) {
             out.push('#');
         }
-        if out[written..] == source[span.start..span.end] {
+        let same = out[written..] == source[span.start..span.end]
+            || (spelling == Spelling::Typed
+                && span.names_same_cells(node, source, &out[written..]));
+        if same {
             out.truncate(kept);
         } else {
             copied = span.end;
