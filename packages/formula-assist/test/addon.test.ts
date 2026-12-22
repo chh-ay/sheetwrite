@@ -74,11 +74,14 @@ it("fetches the predictor when the grid mounts; an edit opened before it arrives
   // Mounting the grid starts the chunk's load, and an edit opens at once, before it arrives.
   const unmount = addon.grid?.(context);
   if (suggester === undefined) throw new Error("The add-on registered no suggester");
+
   let refreshes = 0;
+  const refreshed = Promise.withResolvers<void>();
   const first = suggester.open({
     ...edit,
     refresh: () => {
       refreshes += 1;
+      refreshed.resolve();
     },
   });
   // The predictor chunk is still loading: nothing shows, and Excel's keys apply.
@@ -86,8 +89,7 @@ it("fetches the predictor when the grid mounts; an edit opened before it arrives
 
   // Once the chunk has loaded, the waiting session asks the bar for a suggestion again, without
   // another key, and it and every later session suggest.
-  await import("../src/predictor.js");
-  for (let tries = 0; tries < 10 && refreshes === 0; tries++) await Promise.resolve();
+  await refreshed.promise;
   expect(refreshes).toBe(1);
   expect(first.suggest("=", analysis)?.text).toBe("A3*2");
   first.close();
