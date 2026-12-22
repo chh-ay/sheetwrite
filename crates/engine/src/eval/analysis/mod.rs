@@ -101,41 +101,26 @@ macro_rules! ast_hook {
     }};
 }
 
-/// The array hooks of `family`: its `produces_array`, `shape` and `bound`,
-/// and `evaluate`, each given the typed function as `ast_hook!` gives it.
+/// The array hooks of `family`: `sized by` its size bound, or `unsized` when
+/// only the evaluation tells the size of its arrays.
 macro_rules! array_hooks {
-    ($hooks:ident: $family:ident::$evaluate:ident) => {
-        array_hooks!($hooks: $family::$evaluate, $family::Function)
+    ($hooks:ident: $family:ident::$evaluate:ident, unsized) => {
+        array_hooks!(
+            $hooks: $family::$evaluate, $family::Function,
+            |_, _, _, _| SizeBound::UNKNOWN
+        )
     };
-    ($hooks:ident: $family:ident::$evaluate:ident, $input:ty) => {{
+    ($hooks:ident: $family:ident::$evaluate:ident, sized by $bound:ident) => {
+        array_hooks!(
+            $hooks: $family::$evaluate, $family::Function,
+            |store, id, arguments, sheet| {
+                $family::$bound(store, $family::Function::of(id), arguments, sheet)
+            }
+        )
+    };
+    ($hooks:ident: $family:ident::$evaluate:ident, $input:ty, $bound:expr) => {{
         mod $hooks {
             use super::*;
-
-            pub(in crate::eval::analysis) fn shape(
-                store: &CellStore,
-                id: u16,
-                arguments: &[Ast],
-                sheet: SheetHandle,
-                pass: &mut EvalPass<'_>,
-            ) -> FormulaResult<ArrayShape> {
-                if stack_low(pass) {
-                    return Err(FormulaError::Num);
-                }
-                $family::shape(store, <$input>::of(id), arguments, sheet, pass)
-            }
-
-            pub(in crate::eval::analysis) fn bound(
-                store: &CellStore,
-                id: u16,
-                arguments: &[Ast],
-                sheet: SheetHandle,
-                pass: &mut EvalPass<'_>,
-            ) -> Result<usize, FormulaError> {
-                if stack_low(pass) {
-                    return Err(FormulaError::Num);
-                }
-                $family::bound(store, <$input>::of(id), arguments, sheet, pass)
-            }
 
             pub(in crate::eval::analysis) fn evaluate(
                 store: &CellStore,
@@ -154,8 +139,7 @@ macro_rules! array_hooks {
             produces_array: |id, arguments, shapes| {
                 $family::produces_array(<$input>::of(id), arguments, shapes)
             },
-            shape: $hooks::shape,
-            bound: $hooks::bound,
+            size_bound: $bound,
             evaluate: $hooks::evaluate,
         }
     }};
@@ -207,12 +191,12 @@ use crate::calc::{profile_of, Ast};
 use crate::families::Module;
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
-use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
+use crate::types::{EvalResult, FormulaError, Value};
 
 use super::functions::FuncAccumulator;
 use super::lift::ValueArgs;
 use super::matrix::EvalMatrix;
-use super::shape::ArrayShape;
+use super::shape::SizeBound;
 use super::{EvalAt, EvalPass};
 
 /// The argument coercions families call for every value, inlined into each
@@ -242,20 +226,14 @@ pub(super) type AstEvaluator = fn(&CellStore, u16, &[Ast], EvalAt, &mut EvalPass
 pub(super) type MatrixEvaluator =
     fn(&CellStore, u16, &[Ast], EvalAt, &mut EvalPass<'_>) -> Result<EvalMatrix, FormulaError>;
 
-/// Shape and bound hooks receive the pass that asks, so work they share with
-/// the evaluation that follows, such as compiled regex programs, is done once.
-pub(super) type ShapeEvaluator =
-    fn(&CellStore, u16, &[Ast], SheetHandle, &mut EvalPass<'_>) -> FormulaResult<ArrayShape>;
-pub(super) type BoundEvaluator =
-    fn(&CellStore, u16, &[Ast], SheetHandle, &mut EvalPass<'_>) -> Result<usize, FormulaError>;
+pub(super) type BoundRule = fn(&CellStore, u16, &[Ast], SheetHandle) -> SizeBound;
 
 pub(super) type ArrayTest = fn(u16, &[Ast], super::array::Shapes<'_>) -> bool;
 
 /// Array hooks must use the same shape, byte and work limits as built-in arrays.
 pub(super) struct ArrayHooks {
     pub(super) produces_array: ArrayTest,
-    pub(super) shape: ShapeEvaluator,
-    pub(super) bound: BoundEvaluator,
+    size_bound: BoundRule,
     pub(super) evaluate: MatrixEvaluator,
 }
 
@@ -312,7 +290,7 @@ const FAMILIES: &[Family] = &[
         value_args: |id| groupby::value_args(groupby::Function::of(id)),
         evaluate: None,
         evaluate_ast: Some(ast_hook!(groupby_ast: groupby::evaluate_ast)),
-        array: Some(array_hooks!(groupby_array: groupby::evaluate_matrix)),
+        array: Some(array_hooks!(groupby_array: groupby::evaluate_matrix, unsized)),
     },
     Family {
         names: aggregate::NAMES,
@@ -485,7 +463,7 @@ const FAMILIES: &[Family] = &[
         value_args: |id| matrices::value_args(matrices::Function::of(id)),
         evaluate: None,
         evaluate_ast: Some(ast_hook!(matrices_ast: matrices::evaluate_ast)),
-        array: Some(array_hooks!(matrices_array: matrices::evaluate_matrix)),
+        array: Some(array_hooks!(matrices_array: matrices::evaluate_matrix, sized by size_bound)),
     },
     Family {
         names: random_array::NAMES,
@@ -494,7 +472,7 @@ const FAMILIES: &[Family] = &[
         value_args: EVERY_ARGUMENT,
         evaluate: None,
         evaluate_ast: Some(ast_hook!(random_array_ast: random_array::evaluate_ast)),
-        array: Some(array_hooks!(random_array_array: random_array::evaluate_matrix)),
+        array: Some(array_hooks!(random_array_array: random_array::evaluate_matrix, unsized)),
     },
     Family {
         names: regression::NAMES,
@@ -503,7 +481,9 @@ const FAMILIES: &[Family] = &[
         value_args: |id| regression::value_args(regression::Function::of(id)),
         evaluate: Some(scalar_hook!(regression_scalar: regression::evaluate)),
         evaluate_ast: None,
-        array: Some(array_hooks!(regression_array: regression::evaluate_array)),
+        array: Some(
+            array_hooks!(regression_array: regression::evaluate_array, sized by size_bound),
+        ),
     },
     Family {
         names: text::NAMES,
@@ -512,7 +492,7 @@ const FAMILIES: &[Family] = &[
         value_args: |id| text::value_args(text::Function::of(id)),
         evaluate: None,
         evaluate_ast: Some(ast_hook!(text_ast: text::evaluate_ast)),
-        array: Some(array_hooks!(text_array: text::evaluate_matrix)),
+        array: Some(array_hooks!(text_array: text::evaluate_matrix, unsized)),
     },
     Family {
         names: web::NAMES,
@@ -521,7 +501,7 @@ const FAMILIES: &[Family] = &[
         value_args: |id| web::value_args(web::Function::of(id)),
         evaluate: None,
         evaluate_ast: Some(ast_hook!(web_ast: web::evaluate_ast)),
-        array: Some(array_hooks!(web_array: web::evaluate_matrix)),
+        array: Some(array_hooks!(web_array: web::evaluate_matrix, unsized)),
     },
     Family {
         names: phonetic::NAMES,
@@ -539,7 +519,7 @@ const FAMILIES: &[Family] = &[
         value_args: |id| reshape::value_args(reshape::Function::of(id)),
         evaluate: None,
         evaluate_ast: None,
-        array: Some(array_hooks!(reshape_array: reshape::evaluate)),
+        array: Some(array_hooks!(reshape_array: reshape::evaluate, sized by size_bound)),
     },
     Family {
         names: pivot_data::NAMES,
@@ -557,7 +537,12 @@ const FAMILIES: &[Family] = &[
         value_args: |id| lambda_value_args(lambda::Function::of(id)),
         evaluate: None,
         evaluate_ast: Some(ast_hook!(lambda_ast: lambda::evaluate, lambda::Invocation)),
-        array: Some(array_hooks!(lambda_array: lambda::evaluate_matrix, lambda::Invocation)),
+        array: Some(array_hooks!(
+            lambda_array: lambda::evaluate_matrix, lambda::Invocation,
+            |store, id, arguments, sheet| {
+                lambda::helper_bound(store, lambda::Function::of(id), arguments, sheet)
+            }
+        )),
     },
     Family {
         names: forecast_ets::NAMES,
@@ -748,6 +733,18 @@ pub(super) fn array_hooks(
         .array
         .as_ref()
         .filter(|hooks| (hooks.produces_array)(id, arguments, shapes))
+}
+
+pub(super) fn size_bound(
+    store: &CellStore,
+    id: u16,
+    arguments: &[Ast],
+    sheet: SheetHandle,
+) -> SizeBound {
+    match &family(id).array {
+        Some(hooks) if resident(id) => (hooks.size_bound)(store, id, arguments, sheet),
+        _ => SizeBound::UNKNOWN,
+    }
 }
 
 pub(super) fn evaluate_scalar(id: u16, values: &FuncAccumulator) -> EvalResult {
