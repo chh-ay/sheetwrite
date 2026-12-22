@@ -56,11 +56,12 @@ import { allCustomLists } from "./custom-lists.js";
 import { isDashboard } from "./dashboard.js";
 import type { DashboardViewHook } from "./dashboard/dashboard-loader.js";
 import { DatasourceController } from "./datasource-controller.js";
+import { datasourceRequestError } from "./datasource-failures.js";
 import { EXCEL_COLUMNS, EXCEL_ROWS } from "./defined-name.js";
 import type { DialogHost } from "./dialog-host.js";
 import type { DialogSurface } from "./dialog.js";
 import { DISPOSE } from "./dispose.js";
-import { DocumentController } from "./document-controller.js";
+import { DocumentController, type ReportedStep } from "./document-controller.js";
 import {
   admitTransactionResources,
   assertWorkbookAllocationLimits,
@@ -81,12 +82,7 @@ import {
   stopEngine,
 } from "./engine.js";
 import { errorMessage } from "./error-text.js";
-import {
-  isSheetwriteError,
-  normalizeSheetwriteError,
-  SheetwriteError,
-  unknownSheetError,
-} from "./errors.js";
+import { normalizeSheetwriteError, SheetwriteError, unknownSheetError } from "./errors.js";
 import { downloadBytesIn, toCsv } from "./export.js";
 import type { FindBar } from "./find-bar.js";
 import { GRID_EXIT_HINT } from "./focus-exit.js";
@@ -396,9 +392,6 @@ const COMMAND_STATE_CELL_LIMIT = 4_096;
 const ACTIVITY_ON = 1;
 const ACTIVITY_OFF = 2;
 const ACTIVITY_MIXED = ACTIVITY_ON | ACTIVITY_OFF;
-
-/** Column bands copied into a datasource failure; the full count goes beside them. */
-const MAX_DATASOURCE_ERROR_COLUMN_BANDS = 64;
 
 function is_formatting_command(command: GridCommandName): boolean {
   return (
@@ -1247,36 +1240,11 @@ export class GridImpl implements Grid {
             for (const fn of this.listeners["loading-change"]) fn(event);
           });
         },
-        onError: (request, error) => {
-          // Identifiers and numbers only: column keys are host text, and a wide
-          // request can hold thousands of bands.
-          const context = {
-            sheet: request.sheet,
-            start: request.start,
-            end: request.end,
-            revision: request.revision,
-            columnBandCount: request.columns.length,
-            columns: request.columns
-              .slice(0, MAX_DATASOURCE_ERROR_COLUMN_BANDS)
-              .map(({ start, end }) => ({ start, end })),
-          };
+        onError: (request, cause, retry_in_ms) => {
+          const error = datasourceRequestError(request, cause);
 
-          const failure =
-            isSheetwriteError(error) && error.code !== "datasource-request-failed"
-              ? normalizeSheetwriteError(error, "datasource-request-failed", "datasource-request")
-              : new SheetwriteError(
-                  "datasource-request-failed",
-                  "datasource-request",
-                  error instanceof Error
-                    ? errorMessage("datasource-request-error", `${error.message}`)
-                    : errorMessage(
-                        "datasource-request-failed-unknown",
-                        "Sheetwrite datasource-request failed",
-                      ),
-                  { cause: error, context },
-                );
           for (const fn of this.listeners["datasource-error"]) {
-            fn({ request, error: failure });
+            fn({ request, error, retryInMs: retry_in_ms });
           }
         },
       },
@@ -3128,7 +3096,7 @@ export class GridImpl implements Grid {
    */
   private show_history_step(
     patches: readonly DocumentOp[],
-    step: { readonly direction: "undo" | "redo"; readonly name: string },
+    { direction, name, shortened }: ReportedStep,
   ): void {
     const sheet = this.active_sheet;
     const flash: Range[] = [];
@@ -3157,7 +3125,7 @@ export class GridImpl implements Grid {
         ? null
         : { sheet, start: { row: top, col: left }, end: { row: bottom, col: right } };
     for (const fn of this.listeners["history-step"]) {
-      fn({ direction: step.direction, step: step.name, range });
+      fn({ direction, step: name, range, shortened });
     }
   }
 
@@ -6546,6 +6514,7 @@ export class GridImpl implements Grid {
   }
 
   refresh(): void {
+    this.datasource_controller.retryFailed();
     this.render();
   }
 

@@ -18,6 +18,7 @@ const TOUCH_TARGET_PX = 44;
 /** A point inside A1 of a grid without a toolbar, from the grid's corner. */
 const CELL_A1 = { x: 100, y: 46 };
 const ROW_HEIGHT_PX = 28;
+const COLUMN_WIDTH_PX = 140;
 
 interface FieldLook {
   readonly width: number;
@@ -118,7 +119,7 @@ test("the keyboard reaches Cancel and Enter from the bar without ending the edit
   await open_at_a1(page);
   const field = page.locator(".sheetwrite-shell-formula");
 
-  await field.fill("dropped");
+  await field.fill("=1+1");
   for (let step = 0; step < 3; step++) await page.keyboard.press("Shift+Tab");
   await expect(page.getByRole("button", { name: "Cancel" })).toBeFocused();
   await page.keyboard.press("Space");
@@ -210,6 +211,83 @@ test("leaving either step of Insert Function takes back only what it wrote @fixt
   await expect(bar).toHaveValue("=1+2+TODAY()");
   await page.getByRole("button", { name: "OK" }).click();
   await expect_ready(page, "first", "=1+2+TODAY()");
+});
+
+test("Insert Function puts the function at the bar's caret, not at the text's end @fixture @portability", async ({
+  page,
+}) => {
+  await open_at_a1(page);
+  const field = page.locator(".sheetwrite-shell-formula");
+  await page.keyboard.press("Delete");
+  await field.click();
+  await page.keyboard.type("=1+2");
+  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.press("ArrowLeft");
+
+  const search = page.getByRole("searchbox", { name: "Search for a function" });
+  for (const run of [
+    () => page.getByRole("button", { name: "Insert Function" }).click(),
+    () => page.keyboard.press("Shift+F3"),
+  ]) {
+    await run();
+    await search.fill("average");
+    await page.keyboard.press("Enter");
+    await expect(field).toHaveValue("=1AVERAGE()+2");
+
+    await page
+      .getByRole("complementary", { name: "Function Arguments" })
+      .getByRole("button", { name: "Cancel" })
+      .click();
+    await expect(field).toHaveValue("=1+2");
+    await field.focus();
+    await field.evaluate((element: HTMLTextAreaElement) => element.setSelectionRange(2, 2));
+  }
+});
+
+test("Escape cancels from the bar's buttons, and other text greys Insert Function @fixture", async ({
+  page,
+}) => {
+  await open_at_a1(page);
+  const insert = page.getByRole("button", { name: "Insert Function" });
+  await page.locator(".sheetwrite-shell-formula").fill("dropped");
+  await expect(insert).toBeDisabled();
+
+  await page.keyboard.press("Shift+Tab");
+  await expect(page.getByRole("button", { name: "Enter" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect_ready(page, "first", "Widget");
+  await expect(insert).toBeEnabled();
+});
+
+test("a long list of names draws a few rows, and scrolls and moves to the right ones @fixture", async ({
+  page,
+}) => {
+  await page.goto("/test/formula-controls/?names=300");
+  await expect(page.locator("[data-mounted]")).toBeAttached({ timeout: 30_000 });
+  const box = page.locator(".sheetwrite-shell-namebox");
+  const list = page.getByRole("listbox", { name: "Names and tables" });
+
+  // From A to Z: first, the 300 names, Total, then the table Orders.
+  await box.press("Alt+ArrowDown");
+  await expect(list).toBeVisible();
+  expect(await page.getByRole("option").count()).toBeLessThan(30);
+  const width = (await list.boundingBox())?.width;
+
+  await page.keyboard.press("End");
+  await expect(box).toHaveValue("Orders");
+  await expect(page.getByRole("option", { name: "Orders" })).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press("PageUp");
+  await expect(box).toHaveValue("name_0291");
+  await expect(page.getByRole("option", { name: "name_0291" })).toBeInViewport({ ratio: 1 });
+  expect((await list.boundingBox())?.width).toBe(width);
+
+  await list.evaluate((element) => {
+    element.scrollTop = element.scrollHeight / 2;
+  });
+  await page.getByRole("option", { name: "name_0150" }).click();
+  // Every fourth name refers to the same cell, whose first name shows.
+  await expect(box).toHaveValue("name_0002");
+  await expect(page.locator(".sheetwrite")).toBeFocused();
 });
 
 test("the name box lists the sheet's names, then the tables, and goes to one @fixture", async ({
@@ -312,10 +390,11 @@ test.describe("on a phone", () => {
 
     const grid = await page.locator(".sheetwrite").boundingBox();
     if (grid === null) throw new Error("the grid is not shown");
-    await page.touchscreen.tap(grid.x + CELL_A1.x, grid.y + CELL_A1.y);
+    // B1: the editor covers A1, and in this low grid the strip covers row 2.
+    await page.touchscreen.tap(grid.x + CELL_A1.x + COLUMN_WIDTH_PX, grid.y + 40);
     await panel.getByRole("button", { name: "Done" }).tap();
-    await expect(panel.getByRole("textbox", { name: "number" })).toHaveValue("A1");
-    await expect(page.locator(".sheetwrite-shell-formula")).toHaveValue("=ABS(A1)");
+    await expect(panel.getByRole("textbox", { name: "number" })).toHaveValue("B1");
+    await expect(page.locator(".sheetwrite-shell-formula")).toHaveValue("=ABS(B1)");
   });
 
   test("an edit brings up whole touch targets without moving the sheet @fixture", async ({

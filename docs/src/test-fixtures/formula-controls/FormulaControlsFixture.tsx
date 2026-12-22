@@ -13,6 +13,15 @@ function cell_range(sheet: string, row: number, col: number) {
   return { sheet, start: { row, col }, end: { row, col } };
 }
 
+/** `?names=300` adds `name_0000` to `name_0299`, for a list far longer than it shows. */
+function extra_names() {
+  const count = Number(new URLSearchParams(location.search).get("names") ?? 0);
+  return Array.from({ length: count }, (_, index) => ({
+    name: `name_${String(index).padStart(4, "0")}`,
+    range: cell_range("sheet2", index % 4, 0),
+  }));
+}
+
 export function FormulaControlsFixture() {
   let row: HTMLDivElement | undefined;
   let grid_host: HTMLDivElement | undefined;
@@ -64,6 +73,7 @@ export function FormulaControlsFixture() {
           { name: "first", range: cell_range("sheet1", 0, 0) },
           { name: "Rate", formula: "=0.07" },
           { name: "hers", scope: "sheet2", range: cell_range("sheet2", 1, 1) },
+          ...extra_names(),
         ],
       },
       data: { rowCount: 2, columns: { item: ["Widget", "Gadget"] } },

@@ -247,8 +247,8 @@ function split_block(
   for (let start = 0; start < length;) {
     const lines = Math.min(band_length, length - start);
     const band = along_rows
-      ? slice_block(operation, start, lines, 0, block.colCount)
-      : slice_block(operation, 0, 1, start, lines);
+      ? sliceBlock(operation, start, lines, 0, block.colCount)
+      : sliceBlock(operation, 0, 1, start, lines);
     const bytes = measure_operation(band, limits.pieceBytes);
 
     if (bytes !== null) {
@@ -283,7 +283,7 @@ function split_block(
   return true;
 }
 
-function slice_block(
+export function sliceBlock(
   operation: SetBlockOperation,
   row_offset: number,
   row_count: number,
