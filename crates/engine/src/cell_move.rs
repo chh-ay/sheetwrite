@@ -532,7 +532,7 @@ impl CellStore {
     fn can_dirty(&self, edit: &CellMove) -> bool {
         let (from, to) = (edit.block(edit.from), edit.block(edit.to));
         let cells = &self.sheets[edit.from.sheet].cells;
-        if edit.shift {
+        if edit.is_shift() {
             return cells.can_dirty_rects(&[from.union(to)]);
         }
         if edit.from.sheet == edit.to.sheet {
