@@ -84,6 +84,8 @@ pub(super) struct Table {
 struct Reader(&'static [u8]);
 
 impl Reader {
+    // The table is read once, and copies of this at each use made reading it 30% larger.
+    #[inline(never)]
     fn number(&mut self) -> u32 {
         let mut value = 0;
         let mut shift = 0;
@@ -185,6 +187,7 @@ impl Table {
             lead: 0,
             place: 0,
         };
+
         while !runs.0.is_empty() {
             let run = runs.number();
             let change = run & (CHANGE_COUNT - 1);

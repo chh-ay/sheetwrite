@@ -34,9 +34,7 @@ use table::VOICED_MARK;
 const LEVEL_END: u8 = 0;
 /// The ends of the letters and of the six levels in front of the characters
 /// that count last.
-const LEVELS_BEFORE_LAST: usize = 2 + FORM_LEVELS;
-/// The form, and of a kana its size, what it repeats, its script and its width.
-const FORM_LEVELS: usize = 5;
+const LEVELS_BEFORE_LAST: usize = 2 + FORM_LEVEL_WEIGHTS.len();
 /// An accent from here on takes three bytes.
 const LONG_ACCENT: u32 = 0xFE;
 
@@ -259,13 +257,11 @@ impl Weights {
         let accents = self.letters.iter().map(|letter| letter.accent);
         push_level(key, std::iter::once(self.accent_in_front).chain(accents));
         if self.letters.iter().all(|letter| letter.has_plain_form()) {
-            key.extend_from_slice(&[LEVEL_END; FORM_LEVELS]);
+            key.extend_from_slice(&[LEVEL_END; FORM_LEVEL_WEIGHTS.len()]);
         } else {
-            self.push_letter_level(key, |letter| if letter.is_kana() { 0 } else { letter.form });
-            self.push_letter_level(key, |letter| letter.kana(KANA_LARGE));
-            self.push_letter_level(key, |letter| letter.repeats);
-            self.push_letter_level(key, |letter| letter.kana(KANA_HIRAGANA));
-            self.push_letter_level(key, |letter| letter.kana(KANA_WIDE));
+            for level in FORM_LEVEL_WEIGHTS {
+                push_level(key, self.letters.iter().map(|letter| level(letter).into()));
+            }
         }
         for last in &self.last {
             last.push(key);
@@ -279,11 +275,18 @@ impl Weights {
             key.push(LEVEL_END);
         }
     }
-
-    fn push_letter_level(&self, key: &mut Vec<u8>, weight: impl Fn(&Letter) -> u8) {
-        push_level(key, self.letters.iter().map(|letter| weight(letter).into()));
-    }
 }
+
+type LevelWeight = fn(&Letter) -> u8;
+
+/// The form, and of a kana its size, what it repeats, its script and its width.
+const FORM_LEVEL_WEIGHTS: [LevelWeight; 5] = [
+    |letter| if letter.is_kana() { 0 } else { letter.form },
+    |letter| letter.kana(KANA_LARGE),
+    |letter| letter.repeats,
+    |letter| letter.kana(KANA_HIRAGANA),
+    |letter| letter.kana(KANA_WIDE),
+];
 
 fn push_level(key: &mut Vec<u8>, weights: impl Iterator<Item = u32>) {
     let mut end = key.len();
@@ -396,6 +399,7 @@ impl<'text> Parts<'text> {
             repeats: REPEATS_KANA,
             ..previous
         };
+
         match character {
             'ー' | 'ｰ' if previous.is_kana() => {
                 let vowel = (previous.form >> KANA_VOWEL_SHIFT) & KANA_VOWEL_MASK;
@@ -436,6 +440,7 @@ impl Iterator for Parts<'_> {
         if let Some(letter) = self.next_of_several() {
             return Some(Part::Letter(letter));
         }
+
         loop {
             let character = self.characters.next()?;
             let entry = self.table.entry(character);
