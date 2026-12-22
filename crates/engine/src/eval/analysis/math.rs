@@ -10,7 +10,7 @@ use super::super::functions::{require_arity, FuncAccumulator};
 use super::super::lift::ValueArgs;
 use super::super::matrix::{is_range_argument, range_from_ast};
 use super::super::range_reader::RangeReader;
-use super::super::value::aggregate_number;
+use super::super::value::{aggregate_number, whole_number_operand};
 use super::super::{EvalAt, EvalPass};
 use super::arguments::number_arg;
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
@@ -358,7 +358,7 @@ fn multinomial(values: &FuncAccumulator) -> FormulaResult<f64> {
     let mut total = 0.0;
     let mut result = 1.0;
     for entry in values.entries() {
-        if let Some(number) = aggregate_number(&entry.value, entry.from_range)? {
+        if let Some(number) = whole_number_operand(&entry.value)? {
             if number < 0.0 {
                 return Err(FormulaError::Num);
             }

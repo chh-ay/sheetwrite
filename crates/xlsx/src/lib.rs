@@ -18,6 +18,9 @@ mod problem;
 mod shared_strings;
 mod sheet;
 mod spreadsheet;
+mod styles;
+#[cfg(test)]
+mod styles_tests;
 #[cfg(test)]
 mod tests;
 mod workbook;

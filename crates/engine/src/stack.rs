@@ -8,7 +8,6 @@
 //! `#NUM!`.
 
 use std::cell::Cell;
-use wasm_bindgen::prelude::wasm_bindgen;
 
 use crate::convert::usize_from_u32;
 
@@ -35,9 +34,6 @@ thread_local! {
     static FAMILY_SPAN: Bounds = const { Cell::new((usize::MAX, 0)) };
 }
 
-/// Records the stack the loader gave the family of bit `bit`: `bottom`
-/// up to `top`. Only the package's loader calls it.
-#[wasm_bindgen(js_name = setFamilyStack, skip_typescript)]
 pub fn set_family_stack(bit: u32, bottom: u32, top: u32) {
     FAMILY_STACKS.with(|stacks| {
         if let Some(slot) = stacks.get(usize_from_u32(bit)) {
