@@ -30,13 +30,6 @@ pub struct WrittenCell<'a> {
 }
 
 /// The texts are spelled as in a file, without `=`.
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the writer of whole workbooks needs the other kinds"
-    )
-)]
 #[derive(Debug, Clone, Copy)]
 pub enum WrittenFormula<'a> {
     Normal(&'a str),

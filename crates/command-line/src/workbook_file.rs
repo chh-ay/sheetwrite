@@ -226,18 +226,9 @@ fn read_workbook(path: &Path, limits: &Limits) -> Result<WorkbookFile, Error> {
                 read.blocks.push(block);
             }
 
-            let hidden_rows = cells
-                .hidden_rows()
-                .iter()
-                .map(|[first, last]| last - first + 1);
-            let hidden_count: u32 = hidden_rows.sum();
             read.find_filled_areas(&formulas.old_arrays);
             read.skipped = cells.skipped().to_vec();
-            read.skipped.extend(not_calculated(
-                "hidden rows",
-                usize_from_u32(hidden_count),
-                SkippedEffect::FormulasWith(&["SUBTOTAL", "AGGREGATE"]),
-            ));
+            read.skipped.extend(hidden_rows(cells.hidden_rows()));
             read.skipped.extend(cells.problems().iter().map(not_kept));
         }
 
@@ -294,6 +285,17 @@ fn names_defined_by<F: Read + Seek>(workbook: &WorkbookReader<F>) -> FxHashSet<S
         .map(|name| name.to_lowercase())
         .chain(links)
         .collect()
+}
+
+/// `spans` are the first and last row of each group of hidden rows.
+fn hidden_rows(spans: &[[u32; 2]]) -> Option<Skipped> {
+    let count: u32 = spans.iter().map(|[first, last]| last - first + 1).sum();
+
+    not_calculated(
+        "hidden rows",
+        usize_from_u32(count),
+        SkippedEffect::FormulasWith(&["SUBTOTAL", "AGGREGATE"]),
+    )
 }
 
 /// Content that was read but that the engine doesn't get yet, so formulas with it can't be

@@ -1,6 +1,7 @@
 //! Statistical function family dispatch.
 
 use crate::calc::Func;
+use crate::convert::{excel_integer, f64_from_usize};
 use crate::types::{EvalResult, FormulaError, Value, MAX_FUNCTION_ARGS, RANGE_CELL_LIMIT};
 
 use super::criteria::Criterion;
@@ -271,11 +272,12 @@ fn mode_sngl(values: &mut StatisticArgs) -> Result<f64, FormulaError> {
 /// The k of LARGE or SMALL. A fraction rounds toward the smaller value, so
 /// LARGE takes the third largest for 2.5 and SMALL the second smallest.
 fn selected_rank(k: f64, ascending: bool) -> Result<usize, FormulaError> {
-    let limit = MAX_SELECTION_VALUES as f64;
+    let limit = f64_from_usize(MAX_SELECTION_VALUES);
     if !(1.0..=limit).contains(&k) {
         return Err(FormulaError::Num);
     }
-    Ok(if ascending { k.floor() } else { k.ceil() } as usize)
+    let whole = excel_integer(if ascending { k.floor() } else { k.ceil() })?;
+    Ok(usize::try_from(whole)?)
 }
 
 fn large_small(values: &mut StatisticArgs, ascending: bool) -> Result<f64, FormulaError> {
