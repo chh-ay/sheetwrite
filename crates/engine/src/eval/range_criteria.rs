@@ -3,6 +3,7 @@
 use super::criteria::{Criterion, IfExtreme, IfSum};
 use super::range_reader::RangeReader;
 use super::range_view::{LiteralColumn, LiteralColumns};
+use super::value::NumberBand;
 use super::EvalPass;
 
 use crate::calc::CmpOp;
@@ -134,11 +135,11 @@ pub(super) enum CriteriaFold {
 /// answer for every number (text, boolean and pattern criteria).
 #[expect(
     variant_size_differences,
-    reason = "a 16-byte `Copy` test built once per criterion; boxing the comparison would add a pointer chase per cell"
+    reason = "a 24-byte `Copy` test built once per criterion; boxing the comparison would add a pointer chase per cell"
 )]
 #[derive(Clone, Copy)]
 enum NumberTest {
-    Compare(CmpOp, f64),
+    Compare(CmpOp, NumberBand),
     Always(bool),
 }
 
@@ -161,7 +162,7 @@ impl<'c> CellTest<'c> {
         // comparison; zero is one.
         let number = criterion.number_comparison().map_or_else(
             || NumberTest::Always(criterion.matches_number(0.0)),
-            |(op, operand)| NumberTest::Compare(op, operand),
+            |(op, band)| NumberTest::Compare(op, band),
         );
 
         Self {
@@ -186,15 +187,7 @@ impl<'c> CellTest<'c> {
                 if !number.is_finite() {
                     return self.non_finite;
                 }
-                match self.number {
-                    NumberTest::Compare(CmpOp::Eq, operand) => number == operand,
-                    NumberTest::Compare(CmpOp::Ne, operand) => number != operand,
-                    NumberTest::Compare(CmpOp::Lt, operand) => number < operand,
-                    NumberTest::Compare(CmpOp::Le, operand) => number <= operand,
-                    NumberTest::Compare(CmpOp::Gt, operand) => number > operand,
-                    NumberTest::Compare(CmpOp::Ge, operand) => number >= operand,
-                    NumberTest::Always(answer) => answer,
-                }
+                self.criterion.matches_number(number)
             }
             KIND_STRING => string_from_pool_ref(strings, payload_str_id(payload))
                 .map_or(self.missing_text, |text| self.criterion.matches_text(text)),
@@ -205,11 +198,11 @@ impl<'c> CellTest<'c> {
     }
 
     /// The answers for a finite number below, equal to and above the
-    /// criterion's operand; with no comparison all three are the same answer
-    /// and the operand is unused.
-    const fn number_answers(&self) -> (f64, [bool; 3]) {
+    /// criterion's number; with no comparison all three are the same answer
+    /// and the band is unused.
+    const fn number_answers(&self) -> (NumberBand, [bool; 3]) {
         match self.number {
-            NumberTest::Compare(op, operand) => {
+            NumberTest::Compare(op, band) => {
                 let answers = match op {
                     CmpOp::Eq => [false, true, false],
                     CmpOp::Ne => [true, false, true],
@@ -218,9 +211,15 @@ impl<'c> CellTest<'c> {
                     CmpOp::Gt => [false, false, true],
                     CmpOp::Ge => [false, true, true],
                 };
-                (operand, answers)
+                (band, answers)
             }
-            NumberTest::Always(answer) => (0.0, [answer; 3]),
+            NumberTest::Always(answer) => (
+                NumberBand {
+                    low: 0.0,
+                    high: 0.0,
+                },
+                [answer; 3],
+            ),
         }
     }
 
@@ -257,16 +256,16 @@ impl<'c> CellTest<'c> {
         &self,
         strings: &StringStorage,
         LiteralColumn { kinds, payloads }: LiteralColumn<'_>,
-        (operand, [below, equal, above]): (f64, [bool; 3]),
+        (NumberBand { low, high }, [below, equal, above]): (NumberBand, [bool; 3]),
         texts: &mut TextAnswers,
     ) -> u64 {
         let mut bits = 0;
         for (bit, (&kind, &payload)) in kinds.iter().zip(payloads).enumerate() {
             let number = payload_num(payload);
             let matched = if kind == KIND_NUMBER && number.is_finite() {
-                (number < operand && below)
-                    || (number == operand && equal)
-                    || (number > operand && above)
+                (number < low && below)
+                    || (number >= low && number <= high && equal)
+                    || (number > high && above)
             } else if kind == KIND_STRING {
                 let id = payload_str_id(payload);
                 texts.answer(id, || self.matches(strings, kind, payload))

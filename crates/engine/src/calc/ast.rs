@@ -235,6 +235,16 @@ pub(crate) struct ArrayLiteral {
     pub(crate) values: Rc<[Value]>,
 }
 
+impl ArrayLiteral {
+    pub(crate) fn rows(&self) -> usize {
+        self.values.len().div_euclid(self.columns())
+    }
+
+    pub(crate) const fn columns(&self) -> usize {
+        crate::convert::usize_from_u32(self.columns)
+    }
+}
+
 /// A well-formed LAMBDA after its parameters are numbered
 /// (`eval::analysis::lambda::resolve_parameters`). It is shared, so a
 /// closure that holds it clones a handle instead of the body.

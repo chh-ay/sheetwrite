@@ -1,8 +1,9 @@
 //! INDEX: one cell of an area, or with a zero position a whole row or column.
 //!
 //! A zero row or column selects every row or column of the area, as in
-//! Excel, so `SUM(INDEX(A1:B5,0,1))` sums column A. A literal zero makes the
-//! call an array expression, which spills in a cell and feeds a range-reading
+//! Excel, so `SUM(INDEX(A1:B5,0,1))` sums column A. A literal zero or a
+//! position left empty, as in `INDEX(A1:B5,,1)`, makes the call an array
+//! expression, which spills in a cell and feeds a range-reading
 //! function. A zero that arrives at run time, from a cell, can only give one
 //! value, so it works when the selection has one cell and is `#VALUE!`
 //! otherwise.
@@ -38,11 +39,12 @@ fn col_arg(arguments: &[Ast]) -> Option<&Ast> {
     }
 }
 
-/// Whether a literal zero selects a whole row or column, which makes the call
-/// an array expression.
 pub(super) fn index_selects_whole_axis(arguments: &[Ast]) -> bool {
-    static_integer(arguments.get(ROW_ARG)) == Some(0)
-        || static_integer(col_arg(arguments)) == Some(0)
+    let is_whole = |position: Option<&Ast>| {
+        matches!(position, Some(Ast::Missing)) || static_integer(position) == Some(0)
+    };
+
+    is_whole(arguments.get(ROW_ARG)) || is_whole(col_arg(arguments))
 }
 
 /// The rows and columns of an area that INDEX selects.
@@ -83,35 +85,31 @@ fn position(value: &Value) -> Result<usize, FormulaError> {
 }
 
 impl CellStore {
-    /// What INDEX reads and selects. A written area is read in place when
-    /// one cell is selected; a literal zero position copies the whole area,
-    /// as the array result needs it. A one-row or one-column area needs only
-    /// one position, and the other axis is its only row or column.
-    fn index_target<'a>(
-        &'a self,
-        arguments: &[Ast],
-        sheet: SheetHandle,
+    fn called_area<'a>(
+        &self,
+        arguments: &'a [Ast],
+        at: EvalAt,
         pass: &mut EvalPass<'_>,
-        depth: usize,
-    ) -> FormulaResult<IndexTarget<'a>> {
+    ) -> FormulaResult<IndexArea<'a>> {
         if !(MIN_ARGS..=MAX_ARGS).contains(&arguments.len()) {
             return Err(FormulaError::Value);
         }
-        let indexed = self.index_area(
-            &arguments[0],
-            arguments.get(AREA_ARG),
-            EvalAt::new(sheet, depth + 1),
-            pass,
-        );
-        let matrix = match indexed? {
-            IndexArea::Range(range) => {
-                let view = RangeView::new(self, range, depth + 1)?;
-                if index_selects_whole_axis(arguments) {
-                    ArrayView::Rows(ValueRows::matrix(view.materialize(pass)?))
-                } else {
-                    ArrayView::Range(view)
-                }
-            }
+
+        self.index_area(&arguments[0], arguments.get(AREA_ARG), at.deeper(), pass)
+    }
+
+    /// A one-row or one-column area needs only one position; the other axis
+    /// is its only row or column.
+    fn index_target<'a>(
+        &'a self,
+        indexed: IndexArea<'_>,
+        arguments: &[Ast],
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> FormulaResult<IndexTarget<'a>> {
+        let EvalAt { sheet, depth } = at;
+        let matrix = match indexed {
+            IndexArea::Range(range) => ArrayView::Range(RangeView::new(self, range, depth + 1)?),
             IndexArea::Expression(area) => ArrayView::Rows(ValueRows::matrix(
                 self.eval_matrix_arg(area, sheet, pass, depth + 1)?,
             )),
@@ -143,7 +141,11 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> EvalResult {
-        let target = match self.index_target(arguments, sheet, pass, depth) {
+        let at = EvalAt::new(sheet, depth);
+        let located = self
+            .called_area(arguments, at, pass)
+            .and_then(|indexed| self.index_target(indexed, arguments, at, pass));
+        let target = match located {
             Ok(target) => target,
             Err(error) => return Value::Error(error),
         };
@@ -181,7 +183,17 @@ impl CellStore {
                 positive_index(&self.eval_ast(area_arg, at.sheet, pass, at.depth + 1))?
             }
         };
-        let area = source.areas().get(area_index).ok_or(FormulaError::Ref)?;
+        let area = *source.areas().get(area_index).ok_or(FormulaError::Ref)?;
+        self.selected_range(area, arguments, at, pass)
+    }
+
+    fn selected_range(
+        &self,
+        area: CellRange,
+        arguments: &[Ast],
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> FormulaResult<CellRange> {
         let rows = area.row_end - area.row_start + 1;
         let columns = area.col_end - area.col_start + 1;
         let mut position_of =
@@ -205,7 +217,6 @@ impl CellStore {
         ))
     }
 
-    /// INDEX as an array expression: every selected cell.
     pub(super) fn eval_index_array(
         &self,
         arguments: &[Ast],
@@ -213,7 +224,14 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Result<EvalMatrix, FormulaError> {
-        let target = self.index_target(arguments, sheet, pass, depth)?;
+        let at = EvalAt::new(sheet, depth);
+        let indexed = self.called_area(arguments, at, pass)?;
+        if let IndexArea::Range(area) = indexed {
+            let selected = self.selected_range(area, arguments, at, pass)?;
+            return self.eval_range_matrix(selected, pass, depth + 1);
+        }
+
+        let target = self.index_target(indexed, arguments, at, pass)?;
         let Selection { rows, columns } = target.selection().ok_or(FormulaError::Ref)?;
         let (row_count, col_count) = (rows.len(), columns.len());
         let cells = EvalMatrix::validate_shape(row_count, col_count, 1, 0)?;

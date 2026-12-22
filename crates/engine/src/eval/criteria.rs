@@ -1,6 +1,7 @@
 //! Criteria parsing and conditional aggregation.
 
 use std::cmp::Ordering;
+use std::rc::Rc;
 
 use crate::calc::{Ast, CmpOp, Func, SHEET_COLS, SHEET_ROWS};
 use crate::cells::RawCells;
@@ -10,18 +11,35 @@ use crate::types::{
     CellRange, EvalResult, FormulaError, Value, FORMULA_RECURSION_LIMIT, KIND_NUMBER,
 };
 
+use super::info::{error_from_text, error_number};
 use super::matrix::{range_from_ast, EvalMatrix};
 use super::range_criteria::{CriteriaFold, CriteriaRead};
 use super::range_reader::RangeReader;
-use super::value::{compare_text_case_insensitive, plain_number};
+use super::value::{compare_text_case_insensitive, read_number, NumberBand};
 use super::wildcard::Wildcard;
 use super::{EvalAt, EvalPass};
 
 #[derive(Debug)]
+pub(super) enum CriterionOperand {
+    Number(NumberBand),
+    /// Empty text also matches an empty cell.
+    Text(Rc<str>),
+    Pattern(Wildcard),
+    Bool(bool),
+    Error(FormulaError),
+    Nothing,
+    /// A custom filter compares the text a cell shows; `typed` is for cells that
+    /// are no text.
+    Shown {
+        written: Rc<str>,
+        typed: Option<Box<Self>>,
+    },
+}
+
+#[derive(Debug)]
 pub(crate) struct Criterion {
     op: CmpOp,
-    operand: Value,
-    wildcard: Option<Wildcard>,
+    operand: CriterionOperand,
 }
 
 impl Criterion {
@@ -34,119 +52,166 @@ impl Criterion {
         Self::parse(value)
     }
 
-    /// Parses a criterion, or fails with `#NUM!` when its wildcard pattern
-    /// cannot be allocated.
+    /// Fails for an error that only says that the value is not known yet.
     pub(crate) fn parse(value: Value) -> Result<Self, FormulaError> {
-        let Value::Text(text) = value else {
-            return Ok(Self {
-                op: CmpOp::Eq,
-                operand: value,
-                wildcard: None,
-            });
-        };
-        let raw = text.trim();
-        let (op, untrimmed) = if let Some(rest) = raw.strip_prefix("<>") {
-            (CmpOp::Ne, rest)
-        } else if let Some(rest) = raw.strip_prefix("<=") {
-            (CmpOp::Le, rest)
-        } else if let Some(rest) = raw.strip_prefix(">=") {
-            (CmpOp::Ge, rest)
-        } else if let Some(rest) = raw.strip_prefix('<') {
-            (CmpOp::Lt, rest)
-        } else if let Some(rest) = raw.strip_prefix('>') {
-            (CmpOp::Gt, rest)
-        } else if let Some(rest) = raw.strip_prefix('=') {
-            (CmpOp::Eq, rest)
-        } else {
-            (CmpOp::Eq, raw)
-        };
-        let operand = untrimmed.trim();
-        let parsed_operand = if operand.eq_ignore_ascii_case("TRUE") {
-            Value::Bool(true)
-        } else if operand.eq_ignore_ascii_case("FALSE") {
-            Value::Bool(false)
-        } else if let Some(number) = plain_number(operand) {
-            Value::number(number)
-        } else {
-            Value::text(operand)
-        };
-        let wildcard = if matches!(op, CmpOp::Eq | CmpOp::Ne) {
-            Some(Wildcard::parse(operand)?).filter(Wildcard::has_wildcards)
-        } else {
-            None
+        let operand = match value {
+            Value::Text(text) => return Self::parse_text(&text),
+            Value::Number(number) => CriterionOperand::Number(NumberBand::around(number)),
+            Value::Bool(flag) => CriterionOperand::Bool(flag),
+            Value::Blank => CriterionOperand::Number(NumberBand::around(0.0)),
+            Value::Error(
+                error @ (FormulaError::Loading | FormulaError::Busy | FormulaError::Circular),
+            ) => return Err(error),
+            Value::Error(error) => CriterionOperand::Error(error),
         };
         Ok(Self {
-            op,
-            operand: parsed_operand,
-            wildcard,
+            op: CmpOp::Eq,
+            operand,
         })
     }
 
-    pub(crate) fn matches(&self, candidate: &Value) -> bool {
-        let ordering = if let Some(pattern) = &self.wildcard {
-            let matched = criterion_text(candidate).is_some_and(|text| pattern.matches(text));
-            return if self.op == CmpOp::Ne {
-                !matched
-            } else {
-                matched
-            };
-        } else {
-            criterion_compare(candidate, &self.operand)
-        };
-        // Values of different types are never equal, so `<>` matches them
-        // and every ordering operator rejects them.
-        match ordering {
-            Some(order) => ordering_matches(order, self.op),
-            None => self.op == CmpOp::Ne,
-        }
-    }
-
-    /// The operator and number a finite number cell is compared with, or
-    /// `None` when the criterion is text, a boolean or a pattern: then every
-    /// finite number gets the same answer, [`Self::matches_number`]'s.
-    pub(super) const fn number_comparison(&self) -> Option<(CmpOp, f64)> {
-        match self.operand {
-            Value::Number(operand) if self.wildcard.is_none() => Some((self.op, operand)),
-            Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Blank | Value::Error(_) => {
+    /// A COUNTIF criterion, except that `=` compares the text a cell shows: `=10`
+    /// keeps the text "10" but not "10.0".
+    pub(crate) fn parse_filter(text: &str) -> Result<Self, FormulaError> {
+        // Unlike COUNTIF, a filter ignores spaces around the operand.
+        let (op_text, operand) = split_operator(text.trim());
+        let written = operand.trim();
+        let criterion = Self::of_operand(op_text, written)?;
+        let typed = match criterion.operand {
+            CriterionOperand::Nothing => None,
+            CriterionOperand::Pattern(_) => return Ok(criterion),
+            _ if criterion.op != CmpOp::Eq => return Ok(criterion),
+            // A date or a percentage is only its text here.
+            CriterionOperand::Number(_) if sheetwrite_base::excel_decimal(written).is_none() => {
                 None
             }
-        }
+            typed @ (CriterionOperand::Number(_)
+            | CriterionOperand::Bool(_)
+            | CriterionOperand::Error(_)) => Some(Box::new(typed)),
+            CriterionOperand::Text(_) | CriterionOperand::Shown { .. } => None,
+        };
+        Ok(Self {
+            op: criterion.op,
+            operand: CriterionOperand::Shown {
+                written: written.into(),
+                typed,
+            },
+        })
     }
 
-    /// [`Self::matches`] for a finite number cell, without building a `Value`.
-    pub(crate) fn matches_number(&self, number: f64) -> bool {
-        // A pattern never matches a number.
-        if self.wildcard.is_some() {
-            return self.op == CmpOp::Ne;
-        }
+    fn parse_text(text: &str) -> Result<Self, FormulaError> {
+        let (written_op, written) = split_operator(text);
+        Self::of_operand(written_op, written)
+    }
 
-        match self.operand {
-            Value::Number(operand) => number
-                .partial_cmp(&operand)
-                .map_or(self.op == CmpOp::Ne, |ordering| {
-                    ordering_matches(ordering, self.op)
-                }),
-            Value::Text(_) | Value::Bool(_) | Value::Blank | Value::Error(_) => {
-                self.op == CmpOp::Ne
+    fn of_operand(written_op: Option<CmpOp>, written: &str) -> Result<Self, FormulaError> {
+        let op = written_op.unwrap_or(CmpOp::Eq);
+        let operand = if written.is_empty() && written_op.is_some() {
+            CriterionOperand::Nothing
+        } else if let Some(typed) = typed_operand(written) {
+            typed
+        } else if matches!(op, CmpOp::Eq | CmpOp::Ne) {
+            let pattern = Wildcard::parse(written)?;
+            if pattern.has_wildcards() {
+                CriterionOperand::Pattern(pattern)
+            } else {
+                CriterionOperand::Text(written.into())
             }
+        } else {
+            CriterionOperand::Text(written.into())
+        };
+        Ok(Self { op, operand })
+    }
+
+    pub(crate) fn matches(&self, candidate: &Value) -> bool {
+        match (candidate, self.typed_operand()) {
+            (Value::Number(number), _) => self.matches_number(*number),
+            (Value::Text(text), _) => self.matches_text(text),
+            (Value::Blank, _) => self.matches_blank(),
+            (Value::Bool(flag), CriterionOperand::Bool(operand)) => {
+                ordering_matches(flag.cmp(operand), self.op)
+            }
+            (Value::Error(error), CriterionOperand::Error(operand)) => {
+                let ordering = error_number(*error).cmp(&error_number(*operand));
+                ordering_matches(ordering, self.op)
+            }
+            (Value::Bool(_) | Value::Error(_), _) => self.matches_other_type(),
         }
     }
 
-    /// [`Self::matches`] for a text cell, read in place from the string pool.
-    pub(crate) fn matches_text(&self, text: &str) -> bool {
-        if let Some(pattern) = &self.wildcard {
-            return pattern.matches(text) != (self.op == CmpOp::Ne);
-        }
-
-        let ordering = match &self.operand {
-            Value::Text(operand) => Some(compare_text_case_insensitive(text, operand)),
-            Value::Blank if text.is_empty() => Some(Ordering::Equal),
-            Value::Number(_) | Value::Bool(_) | Value::Blank | Value::Error(_) => None,
+    fn matches_blank(&self) -> bool {
+        let is_empty_operand = match &self.operand {
+            CriterionOperand::Nothing => true,
+            CriterionOperand::Text(written) | CriterionOperand::Shown { written, .. } => {
+                written.is_empty()
+            }
+            CriterionOperand::Number(_)
+            | CriterionOperand::Pattern(_)
+            | CriterionOperand::Bool(_)
+            | CriterionOperand::Error(_) => false,
         };
 
-        match ordering {
-            Some(order) => ordering_matches(order, self.op),
-            None => self.op == CmpOp::Ne,
+        if is_empty_operand {
+            self.op == CmpOp::Eq
+        } else {
+            self.matches_other_type()
+        }
+    }
+
+    fn typed_operand(&self) -> &CriterionOperand {
+        if let CriterionOperand::Shown {
+            typed: Some(typed), ..
+        } = &self.operand
+        {
+            typed
+        } else {
+            &self.operand
+        }
+    }
+
+    fn matches_other_type(&self) -> bool {
+        self.op == CmpOp::Ne
+    }
+
+    /// `None` when every finite number gets the same answer.
+    pub(super) fn number_comparison(&self) -> Option<(CmpOp, NumberBand)> {
+        match self.typed_operand() {
+            CriterionOperand::Number(band) => Some((self.op, *band)),
+            CriterionOperand::Text(_)
+            | CriterionOperand::Pattern(_)
+            | CriterionOperand::Bool(_)
+            | CriterionOperand::Error(_)
+            | CriterionOperand::Nothing
+            | CriterionOperand::Shown { .. } => None,
+        }
+    }
+
+    pub(crate) fn matches_number(&self, number: f64) -> bool {
+        if let CriterionOperand::Number(band) = self.typed_operand() {
+            ordering_matches(band.compare(number), self.op)
+        } else {
+            self.matches_other_type()
+        }
+    }
+
+    pub(crate) fn matches_text(&self, text: &str) -> bool {
+        match &self.operand {
+            // `<>10` keeps the text "10", and `>9` skips it.
+            CriterionOperand::Number(band) if self.op == CmpOp::Eq => {
+                criteria_number(text).is_some_and(|number| band.compare(number).is_eq())
+            }
+            CriterionOperand::Pattern(pattern) => pattern.matches(text) == (self.op == CmpOp::Eq),
+            CriterionOperand::Text(operand) => {
+                ordering_matches(compare_text_case_insensitive(text, operand), self.op)
+            }
+            CriterionOperand::Shown { written, .. } => {
+                let ordering = compare_text_case_insensitive(text.trim(), written);
+                ordering_matches(ordering, self.op)
+            }
+            CriterionOperand::Number(_)
+            | CriterionOperand::Bool(_)
+            | CriterionOperand::Error(_)
+            | CriterionOperand::Nothing => self.matches_other_type(),
         }
     }
 
@@ -156,23 +221,64 @@ impl Criterion {
     /// which the cell reader reads as `#NUM!`, or when the criterion is not a
     /// plain number: text and wildcard criteria need each cell's value.
     pub(super) fn count_numbers(&self, kinds: &[u8], numbers: &[u64]) -> Option<usize> {
-        let Value::Number(threshold) = self.operand else {
-            return None;
-        };
-        if self.wildcard.is_some() {
-            return None;
-        }
+        let (op, NumberBand { low, high }) = self.number_comparison()?;
 
         // One loop per operator keeps the operator match out of the loop.
-        match self.op {
-            CmpOp::Eq => count_numbers_where(kinds, numbers, |number| number == threshold),
-            CmpOp::Ne => count_numbers_where(kinds, numbers, |number| number != threshold),
-            CmpOp::Lt => count_numbers_where(kinds, numbers, |number| number < threshold),
-            CmpOp::Le => count_numbers_where(kinds, numbers, |number| number <= threshold),
-            CmpOp::Gt => count_numbers_where(kinds, numbers, |number| number > threshold),
-            CmpOp::Ge => count_numbers_where(kinds, numbers, |number| number >= threshold),
+        match op {
+            CmpOp::Eq => {
+                count_numbers_where(kinds, numbers, |number| (low..=high).contains(&number))
+            }
+            CmpOp::Ne => {
+                count_numbers_where(kinds, numbers, |number| !(low..=high).contains(&number))
+            }
+            CmpOp::Lt => count_numbers_where(kinds, numbers, |number| number < low),
+            CmpOp::Le => count_numbers_where(kinds, numbers, |number| number <= high),
+            CmpOp::Gt => count_numbers_where(kinds, numbers, |number| number > high),
+            CmpOp::Ge => count_numbers_where(kinds, numbers, |number| number >= low),
         }
     }
+}
+
+/// Spaces count: `" abc"` is not equal to "abc".
+fn split_operator(raw: &str) -> (Option<CmpOp>, &str) {
+    if let Some(rest) = raw.strip_prefix("<>") {
+        (Some(CmpOp::Ne), rest)
+    } else if let Some(rest) = raw.strip_prefix("<=") {
+        (Some(CmpOp::Le), rest)
+    } else if let Some(rest) = raw.strip_prefix(">=") {
+        (Some(CmpOp::Ge), rest)
+    } else if let Some(rest) = raw.strip_prefix('<') {
+        (Some(CmpOp::Lt), rest)
+    } else if let Some(rest) = raw.strip_prefix('>') {
+        (Some(CmpOp::Gt), rest)
+    } else if let Some(rest) = raw.strip_prefix('=') {
+        (Some(CmpOp::Eq), rest)
+    } else {
+        (None, raw)
+    }
+}
+
+pub(super) fn typed_operand(written: &str) -> Option<CriterionOperand> {
+    if written.eq_ignore_ascii_case("TRUE") {
+        return Some(CriterionOperand::Bool(true));
+    }
+
+    if written.eq_ignore_ascii_case("FALSE") {
+        return Some(CriterionOperand::Bool(false));
+    }
+
+    if let Some(number) = criteria_number(written) {
+        return Some(CriterionOperand::Number(NumberBand::around(number)));
+    }
+    error_from_text(written).map(CriterionOperand::Error)
+}
+
+/// Every form of a number has a digit, so most text skips the reader.
+fn criteria_number(text: &str) -> Option<f64> {
+    text.bytes()
+        .any(|byte| byte.is_ascii_digit() || !byte.is_ascii())
+        .then(|| read_number(text))
+        .flatten()
 }
 
 /// The exponent bits of an `f64`, all set for an infinity or NaN.
@@ -236,32 +342,6 @@ impl WildcardPattern {
 
     pub(super) fn matches_text(&self, text: &str) -> bool {
         self.wildcard.matches(text)
-    }
-}
-
-/// The text a wildcard sees in a candidate cell: empty cells, numbers and
-/// booleans never match a pattern, even `*` (Excel 16.0.20625), and an error
-/// matches its sentinel such as `#N/A`.
-fn criterion_text(value: &Value) -> Option<&str> {
-    match value {
-        Value::Text(text) => Some(text),
-        Value::Error(error) => Some(error.shown_text()),
-        Value::Blank | Value::Number(_) | Value::Bool(_) => None,
-    }
-}
-
-fn criterion_compare(left_value: &Value, right_value: &Value) -> Option<Ordering> {
-    match (left_value, right_value) {
-        (Value::Number(left), Value::Number(right)) => left.partial_cmp(right),
-        (Value::Bool(left), Value::Bool(right)) => Some(left.cmp(right)),
-        (Value::Text(left), Value::Text(right)) => Some(compare_text_case_insensitive(left, right)),
-        (Value::Blank, Value::Blank) => Some(Ordering::Equal),
-        (Value::Blank, Value::Text(right)) if right.is_empty() => Some(Ordering::Equal),
-        (Value::Text(left), Value::Blank) if left.is_empty() => Some(Ordering::Equal),
-        (Value::Error(left), Value::Text(right)) => {
-            Some(left.shown_text().to_lowercase().cmp(&right.to_lowercase()))
-        }
-        _ => None,
     }
 }
 
@@ -432,11 +512,7 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Result<Criterion, FormulaError> {
-        let value = self.eval_ast(ast, sheet, pass, depth + 1);
-        if let Value::Error(error) = value {
-            return Err(error);
-        }
-        Criterion::parse_argument(value)
+        Criterion::parse_argument(self.eval_ast(ast, sheet, pass, depth + 1))
     }
 
     /// Walks the criteria functions over their ranges instead of
