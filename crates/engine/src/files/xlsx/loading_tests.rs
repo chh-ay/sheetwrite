@@ -13,6 +13,7 @@ use crate::types::{FormulaError, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_NUMBER,
 
 fn read(file: Vec<u8>, cells_max: usize) -> Result<LoadedWorkbook, ImportError> {
     let options = ImportOptions {
+        keeps_markup: true,
         cells_max,
         limits: Limits::default(),
     };

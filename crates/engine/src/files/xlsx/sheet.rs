@@ -1,5 +1,5 @@
 use sheetwrite_document::{BlockCell, BlockFormula};
-use sheetwrite_xlsx::{Input, PlacedBlock, SheetReader, Table};
+use sheetwrite_xlsx::{Input, PlacedBlock, RowSettings, SheetReader, Table};
 
 use super::date_shift::DateShift;
 use super::formulas::{FormulaReader, SheetFormulas};
@@ -22,6 +22,8 @@ pub(super) struct LoadedSheet {
     room: SheetSize,
     last_set_column: Option<u32>,
     hidden: HiddenRows,
+    rows: Vec<RowSettings>,
+    markup: Vec<u8>,
 }
 
 impl std::fmt::Debug for LoadedSheet {
@@ -42,6 +44,8 @@ impl LoadedSheet {
             room: SheetSize::ONE_CELL,
             last_set_column: None,
             hidden: HiddenRows::default(),
+            rows: Vec::new(),
+            markup: Vec::new(),
         }
     }
 
@@ -69,7 +73,17 @@ impl LoadedSheet {
             .map(|run| [run.rows.first(), run.rows.last()])
             .collect();
         self.hidden.filtered_areas.extend(reader.filtered_area());
+        self.rows = reader.rows().to_vec();
+        self.markup = reader.take_markup();
         Ok(())
+    }
+
+    pub(super) fn rows(&self) -> &[RowSettings] {
+        &self.rows
+    }
+
+    pub(super) fn take_markup(&mut self) -> Vec<u8> {
+        std::mem::take(&mut self.markup)
     }
 
     /// The last column with a width or format of its own.

@@ -23,7 +23,7 @@ use std::io::{Read, Seek};
 use sheetwrite_base::a1_notation::{
     sheet_name_needs_quotes, write_column_letters, write_sheet_name,
 };
-use sheetwrite_xlsx::{DefinedName, Limits, Table, WorkbookReader};
+use sheetwrite_xlsx::{DefinedName, Limits, RowSettings, Table, WorkbookReader};
 
 use self::date_shift::DateShift;
 use self::linked_workbooks::LinkedWorkbooks;
@@ -54,6 +54,8 @@ pub struct ImportOptions {
     /// Rows times columns of one sheet.
     pub cells_max: usize,
     pub limits: Limits,
+    /// For a caller that reads what the engine doesn't: see [`LoadedWorkbook::take_markup`].
+    pub keeps_markup: bool,
 }
 
 fn spell_cell(sheet: &str, (row, column): CellKey) -> String {
@@ -102,6 +104,9 @@ pub struct LoadedWorkbook {
 impl LoadedWorkbook {
     pub fn read<F: Read + Seek>(file: F, options: &ImportOptions) -> Result<Self, ImportError> {
         let mut workbook = WorkbookReader::open(file, &options.limits)?;
+        if options.keeps_markup {
+            workbook.keep_sheet_markup();
+        }
         let names: Vec<String> = workbook
             .sheets()
             .iter()
@@ -146,6 +151,18 @@ impl LoadedWorkbook {
             let size = sheet.size();
             (size.rows, size.columns)
         })
+    }
+
+    /// The settings of a sheet's rows; none if there is no such sheet.
+    #[must_use]
+    pub fn rows(&self, sheet: usize) -> &[RowSettings] {
+        self.sheets.get(sheet).map_or(&[], LoadedSheet::rows)
+    }
+
+    /// The part of a sheet without its rows. Empty the second time, and without `keeps_markup`.
+    pub fn take_markup(&mut self, sheet: usize) -> Vec<u8> {
+        let loaded = self.sheets.get_mut(sheet);
+        loaded.map(LoadedSheet::take_markup).unwrap_or_default()
     }
 
     /// How many styles [`Self::attach`] takes.
