@@ -31,8 +31,7 @@ impl CellStore {
         }
 
         let seeds = self.mark_hidden_row_readers_dirty(handle);
-        let is_batch_open = self.active_mutation_revision.is_some() || self.loading_page > 0;
-        if !seeds.is_empty() && !is_batch_open {
+        if !seeds.is_empty() && self.edit.is_idle() {
             self.recompute_seed_sheets(&seeds);
         }
         true

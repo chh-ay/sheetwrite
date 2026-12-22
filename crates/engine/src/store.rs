@@ -48,6 +48,7 @@ mod cell_reads;
 mod circular;
 #[cfg(test)]
 mod dax_measure_tests;
+mod edit_state;
 mod external_links;
 mod hidden_rows;
 #[cfg(test)]
@@ -101,6 +102,7 @@ mod unloaded_cells;
 pub(crate) use blocks::{BLOCK_INVALID, BLOCK_OK, BLOCK_RESOURCE_LIMIT};
 pub use cell_reads::CellOut;
 pub use cell_reads::CellSnapshot;
+use edit_state::{EditState, WriteMode};
 use range_transfer::RangeSnapshot;
 use storage_limits::StorageLimits;
 
@@ -134,18 +136,12 @@ pub struct CellStore {
     /// Weak index of the literal REGEX patterns the formulas share. A `Cell`,
     /// so readers with `&self` can take the index out and put it back.
     regex_patterns: std::cell::Cell<Option<Box<crate::eval::regex_patterns::PatternIndex>>>,
-    /// Count of open page loads. A `u16` lets `remote_load` share its word.
-    loading_page: u16,
-    /// Set while a page load applies edits another client committed, which
-    /// recalculate only the formulas that read them.
-    remote_load: bool,
+    pub(crate) edit: EditState,
     /// Drops the formulas that ingest keeps for reuse with the store; held
     /// only for that.
     _formula_templates: crate::calc::FormulaTemplatesHold,
     /// The defined names, by the id formulas hold, and the tables.
     pub(crate) bindings: names::Bindings,
-    mutation_revision: u64,
-    active_mutation_revision: Option<u64>,
     pub(crate) volatile_serial: f64,
     pub(crate) random: RandomSource,
     pub(crate) limits: StorageLimits,
@@ -215,12 +211,9 @@ impl CellStore {
             conditional_rules: ConditionalRules::default(),
             custom_functions: None,
             regex_patterns: std::cell::Cell::new(None),
-            loading_page: 0,
-            remote_load: false,
+            edit: EditState::default(),
             _formula_templates: crate::calc::FormulaTemplatesHold,
             bindings: names::Bindings::default(),
-            mutation_revision: 0,
-            active_mutation_revision: None,
             volatile_serial: 0.0,
             random: RandomSource::from_state(seed),
             limits: StorageLimits::MAX,
@@ -232,30 +225,6 @@ impl CellStore {
             relationships: None,
             stored_tables: None,
         }
-    }
-
-    const fn next_mutation_revision(&mut self) -> u64 {
-        self.mutation_revision = self.mutation_revision.wrapping_add(1);
-        if self.mutation_revision == 0 {
-            self.mutation_revision = 1;
-        }
-        self.mutation_revision
-    }
-
-    /// Also true while another client's operations apply.
-    pub(crate) const fn is_loading_page(&self) -> bool {
-        self.loading_page > 0
-    }
-
-    pub(crate) fn local_dirty_revision(&mut self) -> Option<u64> {
-        if self.is_loading_page() {
-            return None;
-        }
-
-        Some(
-            self.active_mutation_revision
-                .unwrap_or_else(|| self.next_mutation_revision()),
-        )
     }
 }
 
@@ -349,7 +318,7 @@ impl CellStore {
     }
 
     pub fn compact_string_storage(&mut self) {
-        if self.active_mutation_revision.is_none() && self.loading_page == 0 {
+        if self.edit.is_idle() {
             self.collect_strings(true);
         }
     }
@@ -484,18 +453,15 @@ impl CellStore {
 
     pub fn begin_mutation(&mut self) -> u64 {
         self.reset_recalculation();
-        let revision = self.next_mutation_revision();
-        self.active_mutation_revision = Some(revision);
-        revision
+        self.edit.begin_edit()
     }
 
     pub const fn begin_page_load(&mut self) {
-        self.loading_page = self.loading_page.saturating_add(1);
+        self.edit.begin_load();
     }
 
     pub const fn begin_remote_load(&mut self) {
-        self.begin_page_load();
-        self.remote_load = true;
+        self.edit.begin_peer_edit();
     }
 
     #[expect(
@@ -504,7 +470,7 @@ impl CellStore {
     )]
     pub fn set_number(&mut self, sheet: u32, row: usize, column: usize, value: f64, style: u32) {
         let handle = SheetHandle::from_raw(sheet);
-        let revision = self.local_dirty_revision();
+        let revision = self.edit.cell_revision();
 
         self.replace_cell_source(CellSourceWrite {
             sheet: handle,
@@ -514,8 +480,7 @@ impl CellStore {
             payload: encode_num(value),
             style,
             source: None,
-            revision,
-            hydrating: false,
+            mode: WriteMode::Edit { revision },
         });
     }
 
@@ -525,7 +490,7 @@ impl CellStore {
     )]
     pub fn set_bool(&mut self, sheet: u32, row: usize, column: usize, value: bool, style: u32) {
         let handle = SheetHandle::from_raw(sheet);
-        let revision = self.local_dirty_revision();
+        let revision = self.edit.cell_revision();
 
         self.replace_cell_source(CellSourceWrite {
             sheet: handle,
@@ -535,8 +500,7 @@ impl CellStore {
             payload: encode_num(f64::from(value)),
             style,
             source: None,
-            revision,
-            hydrating: false,
+            mode: WriteMode::Edit { revision },
         });
     }
 
@@ -556,7 +520,7 @@ impl CellStore {
         if FormulaError::from_stored(slot.into()).is_none() {
             return false;
         }
-        let revision = self.local_dirty_revision();
+        let revision = self.edit.cell_revision();
 
         self.replace_cell_source(CellSourceWrite {
             sheet: handle,
@@ -566,8 +530,7 @@ impl CellStore {
             payload: slot.into(),
             style,
             source: None,
-            revision,
-            hydrating: false,
+            mode: WriteMode::Edit { revision },
         });
         true
     }
@@ -582,7 +545,7 @@ impl CellStore {
             return;
         }
 
-        let dirty_revision = self.local_dirty_revision();
+        let dirty_revision = self.edit.cell_revision();
         let Some(existing) = self.sheets.get(handle.index()) else {
             return;
         };
@@ -603,14 +566,15 @@ impl CellStore {
             payload: encode_str_id(id),
             style,
             source: None,
-            revision: dirty_revision,
-            hydrating: false,
+            mode: WriteMode::Edit {
+                revision: dirty_revision,
+            },
         });
     }
 
     pub fn clear_cell(&mut self, sheet: u32, row: usize, column: usize, style: u32) {
         let handle = SheetHandle::from_raw(sheet);
-        let revision = self.local_dirty_revision();
+        let revision = self.edit.cell_revision();
 
         self.replace_cell_source(CellSourceWrite {
             sheet: handle,
@@ -620,8 +584,7 @@ impl CellStore {
             payload: 0,
             style,
             source: None,
-            revision,
-            hydrating: false,
+            mode: WriteMode::Edit { revision },
         });
     }
 
@@ -641,7 +604,7 @@ impl CellStore {
         style: bool,
     ) -> bool {
         let handle = SheetHandle::from_raw(sheet);
-        let dirty_revision = self.local_dirty_revision();
+        let dirty_revision = self.edit.cell_revision();
         let Some(data) = self.sheets.get_mut(handle.index()) else {
             return false;
         };
@@ -765,7 +728,7 @@ impl CellStore {
         new_ids: &[u32],
     ) -> bool {
         let handle = SheetHandle::from_raw(sheet);
-        let dirty_revision = self.local_dirty_revision();
+        let dirty_revision = self.edit.cell_revision();
         let Some(data) = self.sheets.get_mut(handle.index()) else {
             return false;
         };
@@ -925,7 +888,7 @@ impl CellStore {
         let Some(key) = cell_key(row, column) else {
             return f64::NAN;
         };
-        let dirty_revision = self.local_dirty_revision();
+        let dirty_revision = self.edit.cell_revision();
         let Some(data) = self.sheets.get(handle.index()) else {
             return f64::NAN;
         };
@@ -950,8 +913,9 @@ impl CellStore {
             payload: 0,
             style,
             source: Some(entry),
-            revision: dirty_revision,
-            hydrating: false,
+            mode: WriteMode::Edit {
+                revision: dirty_revision,
+            },
         }) {
             carried
         } else {
@@ -984,30 +948,24 @@ impl CellStore {
 
     pub fn recompute(&mut self, sheet: u32) {
         let handle = SheetHandle::from_raw(sheet);
-        if self.active_mutation_revision.is_none() {
+        if !self.edit.has_open_edit() {
             self.reset_recalculation();
         }
         self.recompute_sheet(handle);
     }
 
     pub fn commit_sources(&mut self) -> i32 {
-        let was_page_load = self.loading_page > 0;
-        // A load keeps the values the file saved for circular formulas; a
-        // peer's edit is an edit.
-        let keeps_circular_values = was_page_load && !self.remote_load;
-        self.loading_page = self.loading_page.saturating_sub(1);
-        if self.loading_page == 0 {
-            self.remote_load = false;
-        }
+        let ended_load = self.edit.end_load();
 
-        if keeps_circular_values {
+        // The file saved values for its circular formulas.
+        if ended_load == Some(WriteMode::Load) {
             self.keeping_circular_values(Self::recompute_changed);
         } else {
             self.recompute_changed();
         }
-        self.active_mutation_revision = None;
+        self.edit.end_edit();
 
-        if !was_page_load {
+        if ended_load.is_none() {
             self.maybe_collect_strings();
         }
         self.recalculated_rect_count()
@@ -1136,7 +1094,7 @@ fn prepare_rect_write(sheet: &mut SheetData, rect: DirtyRect) {
 /// One destination cell plus the source that replaces whatever it held.
 ///
 /// The scalar setters, sparse blocks and range writes build this and hand it
-/// to [`CellStore::replace_cell_source`] or its prepared-rectangle form, so
+/// to [`CellStore::replace_cell_source`], so
 /// kind, payload, source and dirty marking are decided in one place.
 /// `clearRange` and literal-only dense blocks write storage directly.
 struct CellSourceWrite {
@@ -1148,9 +1106,7 @@ struct CellSourceWrite {
     style: u32,
     /// `Some` installs the entry, `None` removes any formula at the cell.
     source: Option<FormulaEntry>,
-    revision: Option<u64>,
-    /// Page-load writes hydrate stored cells instead of editing user data.
-    hydrating: bool,
+    mode: WriteMode,
 }
 
 /// Where a range of replaced sources lands: its sheet, its top-left cell and
@@ -1171,8 +1127,7 @@ impl CellStore {
     }
 
     pub(crate) fn maybe_collect_strings(&mut self) {
-        if self.active_mutation_revision.is_none()
-            && self.loading_page == 0
+        if self.edit.is_idle()
             && self.strings.retained_bytes() >= self.strings.next_collection_bytes
         {
             self.collect_strings(false);
@@ -1224,14 +1179,6 @@ impl CellStore {
     /// ([`FormulaGraph::replace_entry`]). A rejected write leaves the cell,
     /// the sources and the index untouched.
     fn replace_cell_source(&mut self, write: CellSourceWrite) -> bool {
-        self.replace_cell_source_inner(write, false)
-    }
-
-    fn replace_prepared_cell_source(&mut self, write: CellSourceWrite) -> bool {
-        self.replace_cell_source_inner(write, true)
-    }
-
-    fn replace_cell_source_inner(&mut self, write: CellSourceWrite, prepared_rect: bool) -> bool {
         let CellSourceWrite {
             sheet,
             row,
@@ -1240,8 +1187,7 @@ impl CellStore {
             payload,
             style,
             source,
-            revision,
-            hydrating,
+            mode,
         } = write;
         let Some(key) = cell_key(row, column) else {
             return false;
@@ -1260,17 +1206,13 @@ impl CellStore {
             return false;
         }
 
-        let written = if hydrating {
-            sheet_data.hydrate_cell(row, column, SourceCell::new(kind, payload, style))
-        } else if prepared_rect {
-            sheet_data.cells.write_cell(
-                row,
-                column,
-                SourceCell::new(kind, payload, style),
-                revision,
-            )
-        } else {
-            sheet_data.write_cell(row, column, SourceCell::new(kind, payload, style), revision)
+        let cell = SourceCell::new(kind, payload, style);
+        let written = match mode {
+            WriteMode::Load | WriteMode::PeerEdit => sheet_data.hydrate_cell(row, column, cell),
+            WriteMode::Edit { revision } => sheet_data.write_cell(row, column, cell, revision),
+            WriteMode::RangeEdit { revision } => {
+                sheet_data.cells.write_cell(row, column, cell, revision)
+            }
         };
         if !written {
             return false;
@@ -1281,13 +1223,11 @@ impl CellStore {
             AbsCellKey::from_local(sheet, key),
             source,
         );
-        // A snapshot or datasource page load recalculates the whole sheet; a
-        // remote edit recalculates the readers of its cell.
-        match (hydrating, self.remote_load) {
-            (true, false) => sheet_data.formulas.mark_all_dirty(),
-            (true, true) => sheet_data.formulas.mark_remote_cells_dirty([key]),
-            (false, _) if !prepared_rect => sheet_data.formulas.mark_cell_dirty(key),
-            (false, _) => {}
+        match mode {
+            WriteMode::Load => sheet_data.formulas.mark_all_dirty(),
+            WriteMode::PeerEdit => sheet_data.formulas.mark_remote_cells_dirty([key]),
+            WriteMode::Edit { .. } => sheet_data.formulas.mark_cell_dirty(key),
+            WriteMode::RangeEdit { .. } => {}
         }
         true
     }

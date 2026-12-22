@@ -271,7 +271,7 @@ impl CellStore {
         store.bind_name_definitions();
 
         store.graph = FormulaGraph::read_transfer(&mut input)?;
-        store.mutation_revision = input.u64()?;
+        store.edit = EditState::read_transfer(&mut input)?;
         store.volatile_serial = f64::from_bits(input.u64()?);
         store.random = RandomSource::from_state(input.u64()?);
         store.limits = StorageLimits::read_transfer(&mut input)?;
@@ -392,7 +392,7 @@ impl CellStore {
     /// Everything the store holds, for [`Self::read_memory_state`]. Fails while a
     /// page is loading or a change is being applied.
     pub fn memory_state(&self) -> Result<Vec<u8>, &'static str> {
-        if self.loading_page != 0 || self.active_mutation_revision.is_some() {
+        if !self.edit.is_idle() {
             return Err("engine memory release requires an idle store");
         }
 
@@ -408,7 +408,7 @@ impl CellStore {
             strings,
             formula_slots: _, // as `sheets`
             graph,
-            mutation_revision,
+            edit,
             volatile_serial,
             random,
             limits,
@@ -421,9 +421,6 @@ impl CellStore {
             _formula_templates: _,
             regex_patterns: _,
             // Off in an idle store.
-            loading_page: _,
-            remote_load: _,
-            active_mutation_revision: _,
             keep_circular_values: _,
             // The host sends these to the new store again.
             recalculation: _,
@@ -456,7 +453,7 @@ impl CellStore {
         self.write_tables(&mut out);
 
         graph.write_transfer(&mut out);
-        out.u64(*mutation_revision);
+        edit.write_transfer(&mut out);
         out.u64(volatile_serial.to_bits());
         out.u64(random.state());
         limits.write_transfer(&mut out);
