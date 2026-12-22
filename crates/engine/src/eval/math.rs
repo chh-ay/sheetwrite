@@ -148,7 +148,7 @@ fn fractional_power(base: f64, exponent: f64) -> f64 {
 /// 1/3.
 fn is_odd_root(exponent: f64) -> bool {
     let root = number_format::significant(exponent.recip()).abs();
-    root % 2.0 == 1.0 && root < NEGATIVE_BASE_ROOT_LIMIT
+    root.rem_euclid(2.0) == 1.0 && root < NEGATIVE_BASE_ROOT_LIMIT
 }
 
 /// SIGN: 1, -1 or 0.

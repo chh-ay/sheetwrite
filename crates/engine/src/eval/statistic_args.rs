@@ -501,13 +501,14 @@ impl Reader<'_> {
         let slot = ArgumentSlot {
             func: self.func,
             index: self.values.args.len(),
+            argument,
         };
         let store = self.store;
         let mut list = PassedList {
             reader: self,
             first: None,
         };
-        if let Some(pushed) = store.push_passed_argument(slot, argument, at, pass, &mut list) {
+        if let Some(pushed) = store.push_passed_argument(slot, at, pass, &mut list) {
             return pushed.map(|_| list.first.unwrap_or(Value::Blank));
         }
 

@@ -5,7 +5,7 @@ use std::cell::RefCell;
 use std::mem::MaybeUninit;
 
 use crate::calc::{
-    is_left_out_when_empty, is_required_argument, needs_list_values, value_args, Func,
+    is_left_out_when_empty, is_required_argument, needs_list_values, value_args, Ast, Func,
 };
 use crate::cells::payload_num;
 use crate::convert::excel_integer;
@@ -33,7 +33,7 @@ pub(super) struct FuncValue {
 
 impl FuncValue {
     /// An empty argument, not an empty cell: Excel counts it in a list.
-    pub(super) fn is_empty_argument(&self) -> bool {
+    pub(super) const fn is_empty_argument(&self) -> bool {
         !self.from_range && matches!(self.value, Value::Blank)
     }
 }
@@ -273,6 +273,16 @@ impl FuncAccumulator {
         };
         &self.values[start..]
     }
+}
+
+/// Whether the list function `func` counts the empty value that `argument`
+/// gives as 0: `+A1` and `IFERROR(A1,1)` make a value of an empty A1. LET can
+/// give an argument left empty, which stays that, and SUMPRODUCT refuses both.
+#[cold]
+pub(super) fn counts_empty_value(func: Func, argument: &Ast) -> bool {
+    let is_calculated = matches!(argument, Ast::Pos(..))
+        || matches!(argument, Ast::Func(called, ..) if *called != Func::Let);
+    is_calculated && func != Func::SumProduct && treats_cell_as_reference(func)
 }
 
 /// Whether the argument at `index`, written empty as in `=ROUND(2.5,)`, counts

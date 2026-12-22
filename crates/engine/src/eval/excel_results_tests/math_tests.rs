@@ -111,10 +111,13 @@ fn numeral_functions() {
 
 /// The examples of the trigonometric functions, rounded as published, and
 /// the domain rules of the remarks.
+/// A base, an exponent and the result.
+type Power = (&'static str, &'static str, &'static str);
+
 /// Recorded in Excel 16.0.20625, which gives `^` and `POWER` one rule.
 #[test]
 fn powers_of_zero_and_of_negative_numbers() {
-    const POWERS: &[(&str, &str, &str)] = &[
+    const POWERS: &[Power] = &[
         ("0", "0", "#NUM!"),
         ("0", "-1", "#DIV/0!"),
         ("0", "0.5", "0"),

@@ -134,9 +134,22 @@ pub(super) trait ArgumentList {
 
 /// The argument at `index` of a call of `func`.
 #[derive(Clone, Copy)]
-pub(super) struct ArgumentSlot {
+pub(super) struct ArgumentSlot<'a> {
     pub(super) func: Func,
     pub(super) index: usize,
+    pub(super) argument: &'a Ast,
+}
+
+/// Whether `argument` may stand for a reference that isn't written there.
+const fn may_pass_reference(argument: &Ast) -> bool {
+    if let Ast::Func(called, ..) = argument {
+        return can_return_reference(*called);
+    }
+
+    matches!(
+        argument,
+        Ast::LetSlot { .. } | Ast::DefinedName(..) | Ast::Parameter { .. } | Ast::UnknownFunc(_)
+    )
 }
 
 /// Whether a call of `func` can return a reference.
@@ -211,25 +224,15 @@ impl CellStore {
     #[inline]
     pub(super) fn push_passed_argument(
         &self,
-        slot: ArgumentSlot,
-        argument: &Ast,
+        slot: ArgumentSlot<'_>,
         at: EvalAt,
         pass: &mut EvalPass<'_>,
         list: &mut dyn ArgumentList,
     ) -> Option<FormulaResult<Extent>> {
-        let may_pass = match argument {
-            Ast::Func(called, ..) => can_return_reference(*called),
-            _ => matches!(
-                argument,
-                Ast::LetSlot { .. }
-                    | Ast::DefinedName(..)
-                    | Ast::Parameter { .. }
-                    | Ast::UnknownFunc(_)
-            ),
-        };
-        let ArgumentSlot { func, index } = slot;
-        if may_pass && treats_cell_as_reference(func) && !value_args(func).takes(index) {
-            self.push_returned(func, argument, at, pass, list)
+        let is_read_as_reference =
+            treats_cell_as_reference(slot.func) && !value_args(slot.func).takes(slot.index);
+        if may_pass_reference(slot.argument) && is_read_as_reference {
+            self.push_returned(slot, at, pass, list)
         } else {
             None
         }
@@ -239,12 +242,12 @@ impl CellStore {
     #[inline(never)]
     fn push_returned(
         &self,
-        func: Func,
-        argument: &Ast,
+        slot: ArgumentSlot<'_>,
         at: EvalAt,
         pass: &mut EvalPass<'_>,
         list: &mut dyn ArgumentList,
     ) -> Option<FormulaResult<Extent>> {
+        let ArgumentSlot { func, argument, .. } = slot;
         let returned = match self.chosen_argument(argument, at, pass) {
             Some(Ok(Ast::Cell(row, column, flags))) => {
                 let value = self.eval_placed_cell((*row, *column, *flags), at.deeper(), pass);

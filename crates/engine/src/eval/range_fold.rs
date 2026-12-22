@@ -118,8 +118,9 @@ impl CellStore {
         let slot = ArgumentSlot {
             func: Func::Sum,
             index: 0,
+            argument,
         };
-        match self.push_passed_argument(slot, argument, at, pass, sum) {
+        match self.push_passed_argument(slot, at, pass, sum) {
             Some(pushed) => pushed.map(|_| ()),
             None => sum.push(&self.eval_ast(argument, at.sheet, pass, at.depth), false),
         }

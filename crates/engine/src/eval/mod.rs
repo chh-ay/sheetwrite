@@ -105,7 +105,8 @@ pub(crate) use dependency::{
 };
 use dependency::{collect_affected_formulas, order_formulas, OrderInputs};
 use functions::{
-    apply_func_inline, empty_is_left_out, treats_cell_as_reference, FuncAccumulator, ReductionFold,
+    apply_func_inline, counts_empty_value, empty_is_left_out, treats_cell_as_reference,
+    FuncAccumulator, ReductionFold,
 };
 pub(crate) use iteration::IterationLimits;
 use iteration::IterationPassGuard;
@@ -1268,8 +1269,8 @@ impl CellStore {
                     ArgumentSlot {
                         func,
                         index: values.arg_count(),
+                        argument,
                     },
-                    argument,
                     EvalAt::new(sheet, depth + 1),
                     pass,
                     &mut values,
@@ -1283,22 +1284,14 @@ impl CellStore {
                     if let (Value::Error(error), false) = (&value, keeps_errors) {
                         break 'collect Err(*error);
                     }
-                    let pushed = match argument {
-                        Ast::Cell(..) | Ast::AbsCell(..) if treats_cell_as_reference(func) => {
-                            values.push_range(value)
-                        }
-                        // LET can give an argument left empty, which stays that.
-                        Ast::Func(Func::Let, ..) => values.push_scalar(value),
-                        // `+A1` makes a value of an empty A1, and a list counts
-                        // it as 0. SUMPRODUCT refuses it.
-                        Ast::Pos(..) | Ast::Func(..)
-                            if matches!(value, Value::Blank)
-                                && treats_cell_as_reference(func)
-                                && func != Func::SumProduct =>
-                        {
-                            values.push_scalar(Value::number(0.0))
-                        }
-                        _ => values.push_scalar(value),
+                    let pushed = if matches!(argument, Ast::Cell(..) | Ast::AbsCell(..))
+                        && treats_cell_as_reference(func)
+                    {
+                        values.push_range(value)
+                    } else if matches!(value, Value::Blank) && counts_empty_value(func, argument) {
+                        values.push_scalar(Value::number(0.0))
+                    } else {
+                        values.push_scalar(value)
                     };
                     if let Err(error) = pushed {
                         break 'collect Err(error);
