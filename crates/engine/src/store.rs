@@ -47,6 +47,7 @@ mod cell_reads;
 mod circular;
 #[cfg(test)]
 mod dax_measure_tests;
+pub(crate) mod edits;
 mod external_links;
 mod hidden_rows;
 #[cfg(test)]
