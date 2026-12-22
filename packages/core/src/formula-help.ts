@@ -22,6 +22,7 @@ import { boxIn, layerParent, type MirrorMark, TextMirror } from "./formula-mirro
 import { previewLine } from "./formula-preview-text.js";
 import type { FormulaReference } from "./formula-references.js";
 import { formulaEntry, formulaTokens } from "./formula-syntax.js";
+import { argumentMeanings } from "./function-arguments.js";
 import { storeFunctions } from "./functions/function-list.js";
 import { argumentLabel, signature } from "./functions/signature.js";
 import type { FormulaFunctionMetadata } from "./functions/types.js";
@@ -903,9 +904,10 @@ export class FormulaHelp {
 
   /**
    * The guide shows the active function in the open list, else the call at
-   * the caret with its current argument in bold, then the first error and
-   * the button that fixes it. On a phone the list's own rows describe their
-   * functions, so the guide does not say it again.
+   * the caret with its current argument in bold and what that argument is,
+   * then the first error and the button that fixes it. On a phone, where the
+   * guide covers cells, the list's own rows describe their functions, and an
+   * argument's explanation takes the place of the function's.
    */
   private show_guide(): void {
     const guide = this.guide;
@@ -922,7 +924,17 @@ export class FormulaHelp {
     const lines: HTMLElement[] = [];
     if (fn !== undefined) {
       lines.push(signature_line(fn, active));
-      lines.push(h("div", "sheetwrite-formula-description", fn.description));
+
+      const meanings = active === null ? [] : argumentMeanings(fn, active);
+      const explained = meanings.flatMap(({ name, description }) =>
+        description === undefined
+          ? []
+          : [h("div", "sheetwrite-formula-argument", `${name}: ${description}`)],
+      );
+      if (explained.length === 0 || !fillsScreen()) {
+        lines.push(h("div", "sheetwrite-formula-description", fn.description));
+      }
+      lines.push(...explained);
     }
     if (error !== undefined) lines.push(h("div", "sheetwrite-formula-error", error));
     if (fix !== null) {

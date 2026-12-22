@@ -13,7 +13,9 @@ await initSheetwrite({
         metadata: {
           name: "TAXRATE",
           description: "Sales tax rate of a region.",
-          arguments: [{ name: "region", types: ["text"] }],
+          arguments: [
+            { name: "region", description: "A country code, such as EU.", types: ["text"] },
+          ],
           returnKind: "number",
           examples: ['=TAXRATE("EU")'],
         },
@@ -57,7 +59,9 @@ await initSheetwrite({
         metadata: {
           name: "TAXRATE",
           description: "Sales tax rate of a region.",
-          arguments: [{ name: "region", types: ["text"] }],
+          arguments: [
+            { name: "region", description: "A country code, such as EU.", types: ["text"] },
+          ],
           returnKind: "number",
           examples: ['=TAXRATE("EU")'],
         },
@@ -190,7 +194,7 @@ Snapshots, history and collaboration keep only the formula text. A store loaded 
 | `name` | Upper-case function name. |
 | `description` | One sentence about what the function returns. |
 | `category` | Optional. The category Insert Function lists the function in, such as `Financial`. |
-| `arguments` | `name`, `types`, `optional` and `repeating` for each argument. |
+| `arguments` | `name`, `description`, `types`, `optional` and `repeating` for each argument. The `description` is one short sentence that Function Arguments and the argument guide show. |
 | `returnKind` | The kind of result, for example `number` or `text`. |
 | `examples` | Optional example formulas. |
 | `volatile` | Whether the function runs again on every edit. |

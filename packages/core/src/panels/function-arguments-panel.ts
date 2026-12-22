@@ -81,18 +81,30 @@ function argument_result(preview: FormulaPreview): ArgumentResult {
   return { text: previewLine(preview), ...(is_error ? { tone: "danger" as const } : {}) };
 }
 
-/** What the focused argument is: its kind, whether the call needs it, and the values it takes. */
-function argument_lines({ name, required, metadata }: ArgumentField): HTMLElement[] {
+/** What the focused argument is, its kind, whether the call needs it, and the values it takes. */
+function argument_lines({ name, meanings, required, metadata }: ArgumentField): HTMLElement[] {
   const kind = `${kind_words(metadata.types)}, ${required ? "required" : "optional"}`;
-  const choices = (metadata.choices ?? []).map(({ value, description }) =>
-    h("li", null, h("strong", null, value), `: ${description}`),
+  const lines = meanings.flatMap(({ name: meant, description }) =>
+    description === undefined
+      ? []
+      : [h("p", "sheetwrite-panel-note", h("strong", null, meant), `: ${description}`)],
   );
 
-  const lines: HTMLElement[] = [
-    h("p", "sheetwrite-panel-note", h("strong", null, name), `: ${kind}`),
-  ];
-  if (choices.length > 0) lines.push(h("ul", "sheetwrite-arguments-choices", ...choices));
-  return lines;
+  if (lines.length > 0) {
+    const sentence = `${kind.charAt(0).toUpperCase()}${kind.slice(1)}.`;
+    lines.push(h("p", "sheetwrite-panel-note sheetwrite-arguments-kind", sentence));
+  } else {
+    lines.push(h("p", "sheetwrite-panel-note", h("strong", null, name), `: ${kind}`));
+  }
+
+  const { choices = [], description = "" } = metadata;
+  const is_named = choices.every(({ value }) => description.includes(`${value} = `));
+  if (is_named) return lines;
+
+  const values = choices.map((choice) =>
+    h("li", null, h("strong", null, choice.value), `: ${choice.description}`),
+  );
+  return [...lines, h("ul", "sheetwrite-arguments-choices", ...values)];
 }
 
 export function functionArgumentsPanel(grid: Grid, options: FunctionArgumentsOptions): GridPanel {

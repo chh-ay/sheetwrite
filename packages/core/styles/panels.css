@@ -251,8 +251,15 @@
   min-width: 0;
 }
 
+/* Room for an explanation of three lines and the argument's kind, so the
+   buttons stay in place from field to field. */
 .sheetwrite-arguments-about {
-  min-height: 2lh;
+  min-height: 4lh;
+  overflow-wrap: anywhere;
+}
+
+.sheetwrite-arguments-kind {
+  color: var(--sheetwrite-color-text-tertiary);
 }
 
 .sheetwrite-arguments-foot {
