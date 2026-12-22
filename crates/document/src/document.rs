@@ -1,7 +1,18 @@
+mod moved_formulas;
+mod moved_rules;
+mod tables;
+
+pub use tables::RenamedColumn;
+pub use tables::RowsToRemove;
+pub use tables::TypedHeaders;
+
+use moved_formulas::{pieces_after_move, with_new_formulas};
+
+use crate::formula::{Formula, FormulaReferences};
 use crate::ids::ObjectScope;
 use crate::ids::SheetId;
 use crate::images::{Image, ImageId, ImageRefusal, Images};
-use crate::moved_cells::{AfterMove, MoveRefusal, MovedCells, WithoutMissingSheets};
+use crate::moved_cells::{MoveRefusal, MovedCells, WithoutMissingSheets};
 use crate::object::change::{ObjectChanges, ObjectKey};
 use crate::object::refusal::ObjectRefusal;
 use crate::object::DocumentObject;
@@ -14,6 +25,9 @@ use crate::{
     sheet_name::SheetName,
     tabs::{SheetVisibility, Tab},
 };
+
+/// The new text of a formula.
+type FormulaRewrite<'c> = dyn Fn(&str) -> String + 'c;
 
 /// What a workbook contains besides the content of its cells.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -335,8 +349,12 @@ impl Document {
     /// object can't. Objects that keep the rules also keep them when their cells
     /// move. Only a limit on their number can be passed, by a cut to another
     /// sheet.
-    pub fn move_cells(&mut self, moved: &MovedCells<'_>) -> Result<MovedDocument, ObjectRefusal> {
-        let objects = self.move_objects(moved)?;
+    pub fn move_cells(
+        &mut self,
+        moved: &MovedCells<'_>,
+        formulas: &dyn FormulaReferences,
+    ) -> Result<MovedDocument, ObjectRefusal> {
+        let objects = self.move_objects(moved, formulas)?;
         Ok(MovedDocument {
             previous_objects: objects.previous,
             not_restored_by_moving_back: DocumentChanges {
@@ -366,11 +384,16 @@ impl Document {
             .collect()
     }
 
-    fn move_objects(&mut self, moved: &MovedCells<'_>) -> Result<MovedObjects, ObjectRefusal> {
-        let changes = self.changes_of_move(moved)?;
+    fn move_objects(
+        &mut self,
+        moved: &MovedCells<'_>,
+        formulas: &dyn FormulaReferences,
+    ) -> Result<MovedObjects, ObjectRefusal> {
+        let changes = self.changes_of_move(moved, formulas)?;
         let previous = self.objects.apply(changes);
 
-        let back = match self.changes_of_move(&moved.reversed()) {
+        let checked = rules::tables::check(&self.objects, &previous);
+        let back = match checked.and_then(|()| self.changes_of_move(&moved.reversed(), formulas)) {
             Ok(back) => back,
             // An edit that can't be undone isn't made.
             Err(refusal) => {
@@ -397,37 +420,65 @@ impl Document {
         })
     }
 
-    fn changes_of_move(&self, moved: &MovedCells<'_>) -> Result<ObjectChanges, ObjectRefusal> {
+    fn changes_of_move(
+        &self,
+        moved: &MovedCells<'_>,
+        formulas: &dyn FormulaReferences,
+    ) -> Result<ObjectChanges, ObjectRefusal> {
         let mut changes = ObjectChanges::default();
         let mut arrivals = Vec::new();
 
         for (scope, object) in self.objects.all() {
-            match object.after_move(scope, moved) {
-                AfterMove::Same => {}
-                AfterMove::Changed {
-                    on_own_sheet,
-                    on_target_sheet,
-                } => {
-                    changes.0.insert(ObjectKey::of(object, scope), on_own_sheet);
-                    arrivals.extend(on_target_sheet);
-                }
-                AfterMove::Refused(refusal) => {
-                    let key = ObjectKey::of(object, scope);
-                    return Err(match refusal {
-                        MoveRefusal::Torn => ObjectRefusal::TearsMerge(key),
-                        MoveRefusal::TooManyAreas => ObjectRefusal::TooManyAreas(key),
-                    });
-                }
+            let after = pieces_after_move(object, scope, moved, formulas)
+                .map_err(|refusal| refusal_of(refusal, ObjectKey::of(object, scope)))?;
+            let Some(pieces) = after else {
+                continue;
+            };
+
+            let mut on_own_sheet = pieces.on_own_sheet.into_iter();
+            changes
+                .0
+                .insert(ObjectKey::of(object, scope), on_own_sheet.next());
+            for piece in on_own_sheet {
+                self.add_with_free_id(&mut changes, scope, piece);
             }
+
+            arrivals.extend(pieces.on_target_sheet);
         }
 
         if let Some(target_sheet_id) = moved.target_sheet_id() {
+            let scope = ObjectScope::Sheet(target_sheet_id.clone());
+            self.make_room_for_rules(&mut changes, &scope, &arrivals, formulas)?;
             for object in arrivals {
                 self.add_arrival(&mut changes, target_sheet_id, object);
             }
         }
 
+        self.join_equal_rules(&mut changes, formulas);
         Ok(changes)
+    }
+
+    /// Changes the text of every formula, as the new name of a sheet, a table or a
+    /// column does. Returns the changes that undo it.
+    pub fn change_formulas(
+        &mut self,
+        change: &FormulaRewrite<'_>,
+    ) -> Result<ObjectChanges, ObjectRefusal> {
+        let mut changes = ObjectChanges::default();
+        for (scope, object) in self.objects.all() {
+            if object.with_formulas(None, &mut Formula::clone).is_none() {
+                continue;
+            }
+
+            let key = ObjectKey::of(object, scope);
+            let after = with_new_formulas(object, None, &mut |formula| change(formula.as_str()))
+                .ok_or_else(|| ObjectRefusal::FormulaTooLong(key.clone()))?;
+            if after != *object {
+                changes.0.insert(key, Some(after));
+            }
+        }
+
+        Ok(self.objects.apply(changes))
     }
 
     /// An object keeps its id on the sheet it was cut to, unless another one
@@ -438,19 +489,32 @@ impl Document {
         sheet_id: &SheetId,
         arrived: DocumentObject,
     ) {
-        let mut object = arrived;
-        let mut key = ObjectKey::of(&object, &ObjectScope::Sheet(sheet_id.clone()));
+        let scope = ObjectScope::Sheet(sheet_id.clone());
+        let key = ObjectKey::of(&arrived, &scope);
+        let whole = self
+            .object_after(changes, &key)
+            .and_then(|other| arrived.joined_with(other));
+
+        if let Some(object) = whole {
+            changes.0.insert(key, Some(object));
+        } else {
+            self.add_with_free_id(changes, &scope, arrived);
+        }
+    }
+
+    /// The lowest number that is free, so every peer makes the same id.
+    fn add_with_free_id(
+        &self,
+        changes: &mut ObjectChanges,
+        scope: &ObjectScope,
+        added: DocumentObject,
+    ) {
+        let mut object = added;
+        let mut key = ObjectKey::of(&object, scope);
         let own_id = key.id.clone();
 
         for number in 2.. {
-            let there = match changes.0.get(&key) {
-                Some(changed) => changed.as_ref(),
-                None => self.objects.object(&key),
-            };
-
-            let Some(other) = there else { break };
-            if let Some(whole) = object.joined_with(other) {
-                object = whole;
+            if self.object_after(changes, &key).is_none() {
                 break;
             }
 
@@ -460,6 +524,28 @@ impl Document {
 
         changes.0.insert(key, Some(object));
     }
+
+    fn object_after<'d>(
+        &'d self,
+        changes: &'d ObjectChanges,
+        key: &ObjectKey,
+    ) -> Option<&'d DocumentObject> {
+        match changes.0.get(key) {
+            Some(changed) => changed.as_ref(),
+            None => self.objects.object(key),
+        }
+    }
+}
+
+const fn refusal_of(refusal: MoveRefusal, key: ObjectKey) -> ObjectRefusal {
+    match refusal {
+        MoveRefusal::Torn => ObjectRefusal::TearsMerge(key),
+        MoveRefusal::TearsTable => ObjectRefusal::TearsTable(key),
+        MoveRefusal::RemovesTableHeader => ObjectRefusal::RemovesTableHeader(key),
+        MoveRefusal::RemovesTableRows => ObjectRefusal::RemovesTableRows(key),
+        MoveRefusal::TooManyAreas => ObjectRefusal::TooManyAreas(key),
+        MoveRefusal::FormulaTooLong => ObjectRefusal::FormulaTooLong(key),
+    }
 }
 
 fn removes(changes: &[TabChange], sheet_id: &SheetId) -> bool {
@@ -468,6 +554,8 @@ fn removes(changes: &[TabChange], sheet_id: &SheetId) -> bool {
     )
 }
 
+#[cfg(test)]
+pub(crate) mod recorded_edits;
 #[cfg(test)]
 mod settings_tests;
 #[cfg(test)]

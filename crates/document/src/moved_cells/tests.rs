@@ -6,7 +6,6 @@ use sheetwrite_base::{
 
 use super::{AfterMove, MoveRefusal, MovedCells};
 use crate::areas::Areas;
-use crate::change::{RowOrder, SheetArea};
 use crate::ids::SheetId;
 use crate::ids::{ObjectId, ObjectScope};
 use crate::link::{Link, LinkTarget};
@@ -15,7 +14,9 @@ use crate::moved_cells::FollowsCells;
 use crate::note::{Note, NoteText};
 use crate::object::DocumentObject;
 use crate::protected_range::ProtectedRange;
+use crate::sheet_area::SheetArea;
 use crate::short_text::ShortText;
+use crate::sorted_rows::RowOrder;
 use crate::sorted_rows::SortedRows;
 
 fn cell(name: &str) -> CellPos {
@@ -156,7 +157,11 @@ fn cells_of_object(object: &DocumentObject) -> BTreeSet<CellPos> {
         | DocumentObject::StoredTable(_)
         | DocumentObject::SavedQuery(_)
         | DocumentObject::Pivot(_)
-        | DocumentObject::DashboardItem(_) => panic!("{object:?} is on no cells"),
+        | DocumentObject::DashboardItem(_)
+        | DocumentObject::ValidationRule(_)
+        | DocumentObject::ConditionalFormat(_)
+        | DocumentObject::Table(_)
+        | DocumentObject::DefinedName(_) => panic!("{object:?} is tested elsewhere"),
     }
 }
 
