@@ -336,9 +336,8 @@ export class SheetwriteStore implements Store {
     } catch (error) {
       cells?.cells.dispose();
       if (store && isEngineTrap(error)) {
-        // A trap (in practice an allocation abort) leaves this store's cell
-        // store borrowed, so every later call into it throws. Disposing it
-        // would replace this error; memory release must not migrate it either.
+        // A trap (in practice an allocation abort) leaves the cell store borrowed. Disposing it
+        // would replace this error, and a memory release must not migrate it.
         forgetLiveStoreEngine(store);
       } else {
         store?.dispose();
