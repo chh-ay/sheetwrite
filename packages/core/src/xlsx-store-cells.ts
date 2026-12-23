@@ -1,19 +1,11 @@
 import type { CellStore, XlsxCells, XlsxExport } from "@sheetwrite/wasm";
 
-import {
-  availableEngine,
-  engineFailure,
-  engineGeneration,
-  holdEngine,
-  loadEngineFamilies,
-} from "./engine.js";
+import { availableEngine, engineFailure, engineGeneration, holdEngine } from "./engine.js";
 import { errorMessage } from "./error-text.js";
 import { SheetwriteError } from "./errors.js";
 import type { CellStyle } from "./types/cell.js";
 import type { MergeRange, Range, SheetId } from "./types/coordinates.js";
-
-/** Gives a formula's text another form, or `undefined` to leave it. */
-export type SpellFormula = (formula: string) => string | undefined;
+import type { SpellFormula, XlsxCellSource, XlsxFile, XlsxFileLimits } from "./xlsx-file.js";
 
 /** The engine of the store with the cells. */
 interface CellSource {
@@ -23,24 +15,18 @@ interface CellSource {
   pivotOutputs(sheet: SheetId): readonly { readonly range: Range }[];
 }
 
-/** Loads what {@link XlsxStoreCells} needs. */
-export function loadXlsxExport(): Promise<void> {
-  return loadEngineFamilies(["xlsxExport", "xlsx"]);
-}
-
 /**
  * All cells of a store as they are now, for a file that is written in many steps. The store may
  * change meanwhile: before its first change, the engine takes the cells that aren't written yet.
  * `dispose` has to run.
  */
-export class XlsxStoreCells {
+export class XlsxStoreCells implements XlsxCellSource {
   readonly #generation = engineGeneration();
   readonly #release = holdEngine();
   readonly #cells: XlsxCells;
   readonly #store: CellStore;
   readonly #handles: ReadonlyMap<SheetId, number>;
   readonly #pivot_areas: ReadonlyMap<SheetId, readonly MergeRange[]>;
-  /** By the store's number of each style. */
   readonly styles: readonly CellStyle[];
   #is_disposed = false;
 
@@ -73,19 +59,26 @@ export class XlsxStoreCells {
     }
   }
 
-  /** Each column of `sheet` with a style that a cell of it has, two numbers for each. */
+  /**
+   * A file for these cells. It comes from here, because an app can have a second copy of core for
+   * the add-on, and a file of that one's engine can't take them.
+   */
+  async openFile(hasMacros: boolean, limits: XlsxFileLimits): Promise<XlsxFile> {
+    // Loads on the first export, like the engine module that writes.
+    const file_module = await import("./xlsx-file.js");
+    return new file_module.XlsxFile(hasMacros, limits, this);
+  }
+
   columnStyles(sheet: SheetId): Uint32Array {
     this.#assert_open();
     return this.#cells.columnStyles(this.#store, this.handleOf(sheet));
   }
 
-  /** Writes up to `count` more rows of the open sheet; false after the last one. */
   writeRows(file: XlsxExport, count: number, spell: SpellFormula | undefined): boolean {
     this.#assert_open();
     return file.rows(this.#cells, this.#store, count, spell);
   }
 
-  /** The engine's number of `sheet`, also after the sheet was deleted. */
   handleOf(sheet: SheetId): number {
     const handle = this.#handles.get(sheet);
     if (handle === undefined) throw new Error(`the XLSX file has no sheet ${sheet}`);

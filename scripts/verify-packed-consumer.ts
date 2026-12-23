@@ -595,6 +595,15 @@ try {
   await run([executable], executable_root);
   await run(["npm", "run", "runtime:queries"], consumer_root);
   await run(["npm", "run", "runtime:entries"], consumer_root);
+  await run(["npm", "run", "runtime:saves"], consumer_root);
+  // An app with another version of core than the add-on's gets both installed.
+  const installed = join(consumer_root, "node_modules/@sheetwrite");
+  const addon_modules = join(installed, "xlsx/node_modules");
+  for (const name of ["core", "wasm"]) {
+    await cp(join(installed, name), join(addon_modules, "@sheetwrite", name), { recursive: true });
+  }
+  await run(["npm", "run", "runtime:saves"], consumer_root);
+  await rm(addon_modules, { recursive: true });
 
   // The Vite build must have compiled the packed Svelte adapter and retained
   // its operational-event wiring, in addition to the mounted browser proof.
