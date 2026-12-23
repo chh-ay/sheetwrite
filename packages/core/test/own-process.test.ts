@@ -30,6 +30,7 @@ const SUITES: ReadonlyArray<{ path: string; env?: Record<string, string> }> = [
     env: { SHEETWRITE_ENGINE_FAMILIES: "lazy" },
   },
   { path: "packages/core/test/pivots-addon.own-process.ts" },
+  { path: "packages/xlsx/test/import-out-of-memory.own-process.ts" },
 ];
 
 async function failures_of({ path, env }: (typeof SUITES)[number]) {

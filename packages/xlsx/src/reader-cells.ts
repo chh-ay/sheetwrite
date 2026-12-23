@@ -28,6 +28,7 @@ function reads_outside(formula: string): boolean {
 /** Reads the cells of the file. The caller has to `dispose` them, or give them to a store. */
 export async function readCells(
   data: Blob | ArrayBuffer | Uint8Array,
+  unpacked_bytes: number,
   context: XlsxCodecContext,
 ): Promise<XlsxCells> {
   const bytes =
@@ -36,7 +37,7 @@ export async function readCells(
       : new Uint8Array(data instanceof Blob ? await data.arrayBuffer() : data);
   checkAbort(context);
   try {
-    return await XlsxCells.read(bytes, SHEET_CELLS_MAX);
+    return await XlsxCells.read(bytes, SHEET_CELLS_MAX, unpacked_bytes);
   } catch (error) {
     throw cells_failure(error, context);
   }
