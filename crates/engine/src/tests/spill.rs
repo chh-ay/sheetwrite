@@ -65,6 +65,79 @@ fn an_obstructed_spill_is_an_error_until_the_obstruction_is_cleared() {
     );
 }
 
+/// D5 comes after A1 in the sheet, so A1 needs a spill that hasn't been
+/// placed when the sheet is calculated from the top.
+#[test]
+fn a_formula_reads_what_a_later_spill_shows() {
+    const DOWN: (&str, &str) = ("D5", "=SEQUENCE(2)");
+    const BLOCKED: (&str, &str) = ("D6", "9");
+    let sheets: [(TypedCells, &str); 8] = [
+        (
+            &[("A1", "=SEQUENCE(1,2)*0+D5"), DOWN, BLOCKED],
+            "A1 #SPILL!",
+        ),
+        (
+            &[("A1", "=SEQUENCE(1,2)*0+C9"), ("C9", "=D5"), DOWN, BLOCKED],
+            "A1 #SPILL! C9 #SPILL!",
+        ),
+        (
+            &[("A1", "=SEQUENCE(1,2)*0+IFERROR(D5,7)"), DOWN, BLOCKED],
+            "A1 7",
+        ),
+        (&[("A1", "=SEQUENCE(1,2)*0+D6"), DOWN], "A1 2 B1 2"),
+        (
+            &[("A1", "=SEQUENCE(1,2)*0+C9"), ("C9", "=D6+0"), DOWN],
+            "A1 2 C9 2",
+        ),
+        (
+            &[
+                ("A1", "=SEQUENCE(1,2)*0+C9"),
+                ("C9", "=D6+0"),
+                ("C10", "=C9+1"),
+                DOWN,
+            ],
+            "A1 2 C9 2 C10 3",
+        ),
+        (
+            &[("A1", "=SEQUENCE(1,D6)"), ("D5", "=SEQUENCE(2)+1")],
+            "A1 1 B1 2 C1 3",
+        ),
+        (
+            &[
+                ("A1", "=SEQUENCE(1,2)*0+OFFSET(D5,1,0)"),
+                ("C9", "=INDIRECT(\"D6\")"),
+                DOWN,
+            ],
+            "A1 2 C9 2",
+        ),
+    ];
+
+    let mut wrong = Vec::new();
+    for (cells, expected) in sheets {
+        let mut store = CellStore::new();
+        let sheet = store.add_sheet(6, 12);
+        for &(name, input) in cells {
+            let (row, column) = cell_named(name);
+            if let Ok(number) = input.parse() {
+                store.set_number(sheet, row, column, number, 0);
+            } else {
+                store.set_formula(sheet, row, column, input, 0);
+            }
+        }
+        store.commit_sources();
+
+        let mut words = expected.split(' ');
+        while let (Some(name), Some(value)) = (words.next(), words.next()) {
+            let (row, column) = cell_named(name);
+            let actual = shown(&store, sheet, row, column);
+            if actual != value {
+                wrong.push(format!("{cells:?}: {name} shows {actual}, not {value}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+}
+
 /// Recorded from Excel 16.0.20625.
 #[test]
 fn a_spill_in_a_table_or_into_one_is_an_error_while_the_table_is_there() {

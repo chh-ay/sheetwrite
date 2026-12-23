@@ -4,6 +4,7 @@ import type {
   SheetSnapshot,
   WorkbookSnapshot,
 } from "@sheetwrite/core";
+import { MAX_CHARTS_PER_SHEET } from "@sheetwrite/core/codec";
 
 import type { readChartFrame } from "./chart-read.js";
 import { elementXml } from "./chart-xml.js";
@@ -95,7 +96,6 @@ async function read_drawing(
   const retained: XmlElement[] = [];
   const read_targets = new Set<string>();
   const retained_targets = new Set<string>();
-  let at_limit = false;
   // Sheetwrite names each chart frame with its chart ID, so the sidecar matches by name.
   const sidecar = new Map(
     (input.metadata?.sheets.find((entry) => entry.id === sheet.id)?.charts ?? []).map((chart) => [
@@ -128,12 +128,13 @@ async function read_drawing(
     }
     const relationship = chart_relationship(anchor_node, relationships);
     let chart: ChartDefinition | undefined;
-    if (relationship && !read_targets.has(relationship.target) && !at_limit) {
+    const has_room = charts.length < MAX_CHARTS_PER_SHEET;
+    if (relationship && !read_targets.has(relationship.target) && has_room) {
       read_targets.add(relationship.target);
       // A chart part without its content type still reads as a chart.
       const { readChartFrame: read_chart_frame } = await (input.chartReader ??
         import("./chart-read.js"));
-      const admitted = await read_chart_frame(reader, {
+      chart = await read_chart_frame(reader, {
         anchor: anchor_node,
         part: relationship.target,
         sheet,
@@ -141,8 +142,6 @@ async function read_drawing(
         charts,
         authored: sidecar,
       });
-      chart = admitted.chart;
-      at_limit = admitted.atLimit;
     }
     if (!chart || !relationship) {
       retained.push(anchor_node);

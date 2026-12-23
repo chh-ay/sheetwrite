@@ -15,18 +15,19 @@ use crate::types::{
 use super::argument::{Argument, Reference};
 use super::array::ast_produces_array;
 use super::clipped_range::{written_cells, ClippedRange};
+use super::equal_numbers::{EqualNumbers, NumberBand};
 use super::info::{error_from_text, error_number};
 use super::matrix::EvalMatrix;
 use super::range_criteria::{same_written_shape, CriteriaFold, CriteriaRead};
 use super::range_reader::RangeReader;
-use super::value::{read_number, NumberBand};
+use super::value::read_number;
 use super::wildcard::Wildcard;
 use super::{EvalAt, EvalPass};
 use sheetwrite_base::compare_texts;
 
 #[derive(Debug)]
 pub(super) enum CriterionOperand {
-    Number(NumberBand),
+    Number(EqualNumbers),
     /// Empty text also matches an empty cell.
     Text(Rc<str>),
     Pattern(Wildcard),
@@ -61,9 +62,9 @@ impl Criterion {
     pub(crate) fn parse(value: Value) -> Result<Self, FormulaError> {
         let operand = match value {
             Value::Text(text) => return Self::parse_text(&text),
-            Value::Number(number) => CriterionOperand::Number(NumberBand::around(number)),
+            Value::Number(number) => CriterionOperand::Number(EqualNumbers::of(number)),
             Value::Bool(flag) => CriterionOperand::Bool(flag),
-            Value::Blank => CriterionOperand::Number(NumberBand::around(0.0)),
+            Value::Blank => CriterionOperand::Number(EqualNumbers::of(0.0)),
             Value::Error(
                 error @ (FormulaError::Loading | FormulaError::Busy | FormulaError::Circular),
             ) => return Err(error),
@@ -178,10 +179,11 @@ impl Criterion {
         self.op == CmpOp::Ne
     }
 
-    /// `None` when every finite number gets the same answer.
-    pub(super) fn number_comparison(&self) -> Option<(CmpOp, NumberBand)> {
+    /// How a column with `payloads` compares to the criterion. `None` when every
+    /// finite number gets the same answer.
+    pub(super) fn number_comparison(&self, payloads: &[u64]) -> Option<(CmpOp, NumberBand)> {
         match self.typed_operand() {
-            CriterionOperand::Number(band) => Some((self.op, *band)),
+            CriterionOperand::Number(equal) => Some((self.op, equal.band_among(payloads))),
             CriterionOperand::Text(_)
             | CriterionOperand::Pattern(_)
             | CriterionOperand::Bool(_)
@@ -192,8 +194,8 @@ impl Criterion {
     }
 
     pub(crate) fn matches_number(&self, number: f64) -> bool {
-        if let CriterionOperand::Number(band) = self.typed_operand() {
-            ordering_matches(band.compare(number), self.op)
+        if let CriterionOperand::Number(equal) = self.typed_operand() {
+            ordering_matches(equal.compare(number), self.op)
         } else {
             self.matches_other_type()
         }
@@ -202,8 +204,8 @@ impl Criterion {
     pub(crate) fn matches_text(&self, text: &str) -> bool {
         match &self.operand {
             // `<>10` keeps the text "10", and `>9` skips it.
-            CriterionOperand::Number(band) if self.op == CmpOp::Eq => {
-                criteria_number(text).is_some_and(|number| band.compare(number).is_eq())
+            CriterionOperand::Number(equal) if self.op == CmpOp::Eq => {
+                criteria_number(text).is_some_and(|number| equal.compare(number).is_eq())
             }
             CriterionOperand::Pattern(pattern) => pattern.matches(text) == (self.op == CmpOp::Eq),
             CriterionOperand::Text(operand) => {
@@ -226,7 +228,7 @@ impl Criterion {
     /// which the cell reader reads as `#NUM!`, or when the criterion is not a
     /// plain number: text and wildcard criteria need each cell's value.
     pub(super) fn count_numbers(&self, kinds: &[u8], numbers: &[u64]) -> Option<usize> {
-        let (op, NumberBand { low, high }) = self.number_comparison()?;
+        let (op, NumberBand { low, high }) = self.number_comparison(numbers)?;
 
         // One loop per operator keeps the operator match out of the loop.
         match op {
@@ -273,7 +275,7 @@ pub(super) fn typed_operand(written: &str) -> Option<CriterionOperand> {
     }
 
     if let Some(number) = criteria_number(written) {
-        return Some(CriterionOperand::Number(NumberBand::around(number)));
+        return Some(CriterionOperand::Number(EqualNumbers::of(number)));
     }
     error_from_text(written).map(CriterionOperand::Error)
 }

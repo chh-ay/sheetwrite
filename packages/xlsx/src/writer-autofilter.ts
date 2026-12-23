@@ -9,7 +9,7 @@ import type {
   FilterCondition,
   SheetSnapshot,
 } from "@sheetwrite/core";
-import { cellA1, formatNumber } from "@sheetwrite/core/codec";
+import { CellLooks, cellA1, cellLook, formatNumber } from "@sheetwrite/core/codec";
 
 import { encodeXstring, escapeXml } from "./xml.js";
 
@@ -57,16 +57,19 @@ function value_text(
 ): string {
   if (typeof value === "boolean") return value ? "TRUE" : "FALSE";
   if (typeof value === "string") return value;
-  return formatNumber(value, formats.get(value) ?? column?.numberFormat, column?.numberLocale);
+
+  const format = formats.has(value) ? formats.get(value) : cellLook(column).numberFormat;
+  return formatNumber(value, format, column?.numberLocale);
 }
 
-/** The number format of the first body cell in `col` that holds each number. */
+/** The number format that the first body cell in `col` with each number shows it in. */
 function cell_formats(
   sheet: SheetSnapshot,
   col: number,
   body: { readonly start: number; readonly end: number },
 ): Map<number, string | undefined> {
   const formats = new Map<number, string | undefined>();
+  const looks = new CellLooks();
   for (const block of sheet.cells) {
     if (col < block.startCol || col >= block.startCol + block.colCount) continue;
     for (const cell of block.cells) {
@@ -74,7 +77,8 @@ function cell_formats(
       if (block.startCol + cell.colOffset !== col || row < body.start || row > body.end) continue;
       const { value } = cell;
       if (value.kind !== "literal" || typeof value.value !== "number") continue;
-      if (!formats.has(value.value)) formats.set(value.value, cell.style?.numberFormat);
+      if (formats.has(value.value)) continue;
+      formats.set(value.value, looks.of(sheet.columns[col], cell.style).numberFormat);
     }
   }
   return formats;
