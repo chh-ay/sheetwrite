@@ -1195,11 +1195,11 @@ function render_members(
 
   // A type that is mostly functions, or a class, is something the reader calls.
   const methods = rows.filter((each) => each.group === "Methods").length;
-  const isGiven = item.kind === "class" || methods > rows.length / 2;
+  const is_given = item.kind === "class" || methods > rows.length / 2;
   const tasks = member_tasks(item, members);
   if (tasks !== undefined) {
     const groups = tasks.map((task) => ({
-      isGiven,
+      isGiven: is_given,
       title: task.task,
       id: `members-${anchor(task.task)}`,
       rows: task.members.flatMap((name) =>
@@ -1221,7 +1221,7 @@ function render_members(
   }
   const groups = MEMBER_GROUPS.flatMap((title) => {
     const listed = rows.filter((each) => each.group === title).map(({ row }) => row);
-    return listed.length === 0 ? [] : [{ title, rows: listed, isGiven }];
+    return listed.length === 0 ? [] : [{ title, rows: listed, isGiven: is_given }];
   });
   return [
     "## Members",
@@ -1229,7 +1229,7 @@ function render_members(
     // One kind of member needs no heading of its own.
     renderTypeTable(
       item.name,
-      groups.length === 1 ? [{ rows: groups[0]?.rows ?? [], isGiven }] : groups,
+      groups.length === 1 ? [{ rows: groups[0]?.rows ?? [], isGiven: is_given }] : groups,
       context,
     ),
     "",

@@ -249,6 +249,6 @@ export function installDocsShell(): void {
   if (document.querySelector(".sw-docs") === null) return;
   install_outline();
   if (document.querySelector("table.api-type") !== null) {
-    void import("./type-table.js").then(({ installTypeTables }) => installTypeTables());
+    void import("./type-table.js").then((tables) => tables.installTypeTables());
   }
 }

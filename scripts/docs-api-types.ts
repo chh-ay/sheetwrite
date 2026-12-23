@@ -38,7 +38,7 @@ export interface TypeWord {
 }
 
 /** What a row can open: a named type's fields, fields written in place, or a function's arguments. */
-export type TypeGroup =
+type TypeGroup =
   | { readonly kind: "named"; readonly name: string; readonly isPartial: boolean }
   | { readonly kind: "fields"; readonly fields: readonly TypeField[] }
   | { readonly kind: "arguments"; readonly fields: readonly TypeField[] };
@@ -541,12 +541,12 @@ export function renderTypeTable(
     form === "cases"
       ? ["Name", "Takes", "What it does"]
       : ["Name", "Type", "Default", "What it does"];
-  const bodies = groups.map(({ title, id, rows, isGiven = false }) => {
+  const bodies = groups.map(({ title, id, rows, isGiven: is_given = false }) => {
     const heading =
       title === undefined
         ? ""
         : `<tr class="api-row-group"><td class="api-row__sign"></td><th colspan="${columns.length}" scope="rowgroup"><h3 class="api-member-group"${id === undefined ? "" : ` id="${id}"`}>${html(title)}</h3></th></tr>`;
-    return `<tbody>${heading}${rows.map((row) => row_html(row, 0, undefined, isGiven, context, form)).join("")}</tbody>`;
+    return `<tbody>${heading}${rows.map((row) => row_html(row, 0, undefined, is_given, context, form)).join("")}</tbody>`;
   });
   return [
     `<table aria-label="${html(label)}" class="api-type api-type--${form}">`,
