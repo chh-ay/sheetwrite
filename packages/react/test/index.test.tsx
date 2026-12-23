@@ -100,7 +100,7 @@ describe("SheetwriteGrid React lifecycle", () => {
     const { root, gridRef: grid_ref } = mount_root();
     const columns = [
       { key: "name", title: "Name" },
-      { key: "price", title: "Price", type: "currency" as const },
+      { key: "price", title: "Price", type: "number" },
     ] as const;
     const first_rows = [{ name: "Notebook", price: 12.5 }];
     const ready: Array<{ generation: number; reason: string }> = [];

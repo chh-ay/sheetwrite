@@ -11,7 +11,7 @@ const workbook: Workbook = {
       id: "next",
       name: "Next",
       rowCount: 2,
-      columns: [{ key: "value", header: "Value", width: 120, type: "text" }],
+      columns: [{ key: "value", header: "Value", width: 120 }],
     },
   ],
 };

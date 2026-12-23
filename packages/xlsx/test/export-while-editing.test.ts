@@ -148,8 +148,8 @@ describe("an export while the user edits", () => {
               name: "Host",
               rowCount: ROWS,
               columns: [
-                { key: "number", header: "Number", width: 80, type: "general" },
-                { key: "text", header: "Text", width: 80, type: "general" },
+                { key: "number", header: "Number", width: 80 },
+                { key: "text", header: "Text", width: 80 },
               ],
             },
           ],
@@ -162,7 +162,7 @@ describe("an export while the user edits", () => {
           number: first_row + index,
           text: `${version} ${first_row + index}`,
         }));
-        store.loadPage("host", first_row, columns, rows);
+        store.loadPage("host", { start: first_row, columns, rows });
       };
       load_page(0, "early");
       load_page(page_rows, "early");

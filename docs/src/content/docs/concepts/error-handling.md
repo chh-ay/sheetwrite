@@ -1,6 +1,8 @@
 ---
 title: Error handling
 description: Typed failures, stable codes, recovery paths, event direction, validation, and incomplete-data behavior.
+order: 40
+icon: warning
 ---
 
 Sheetwrite reports every failure your code can see as a `SheetwriteError` with a

@@ -1,6 +1,9 @@
 ---
 title: Tables and table styles
 description: Make a range an Excel table, draw it in one of Excel's table styles, and change it from Table Design.
+order: 50
+icon: table
+glyph: formatAsTable
 ---
 
 A workbook table is a named range with a header row and, optionally, a total row. Formulas refer to it by name (`=SUM(Table1[Sales])`), and Excel opens it as a table. The grid draws each table in its Excel table style.

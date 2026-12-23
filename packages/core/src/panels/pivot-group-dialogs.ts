@@ -128,7 +128,7 @@ export async function openGrouping(
   const date_format = shortDateFormat();
   const show = (value: number): string =>
     dates ? formatNumber(value, date_format) : String(value);
-  const read = (text: string): number | null => parseTypedNumber(text.trim(), "general");
+  const read = (text: string): number | null => parseTypedNumber(text.trim());
 
   const body = h("div", "sheetwrite-dialog-section");
   const start = auto_bound(

@@ -282,7 +282,6 @@ function sales_layout(host_width: number) {
     key: `c${index}`,
     header: colToA1(index),
     width,
-    type: index === 0 ? ("text" as const) : ("number" as const),
   }));
   const usable = host_width - rowGutterWidth(ROW_COUNT) - SCROLLBAR_RESERVE_PX;
   const table_width = TABLE_WIDTHS.reduce((sum, width) => sum + width, 0);
@@ -294,7 +293,7 @@ function sales_layout(host_width: number) {
   const empty_columns = beside ? Math.ceil((usable - table_width) / EMPTY_COLUMN_PX) + 1 : 1;
   for (let index = 0; index < empty_columns; index++) {
     const col = TABLE_WIDTHS.length + index;
-    columns.push({ key: `c${col}`, header: colToA1(col), width: EMPTY_COLUMN_PX, type: "text" });
+    columns.push({ key: `c${col}`, header: colToA1(col), width: EMPTY_COLUMN_PX });
   }
   const anchor: ChartDefinition["anchor"] = beside
     ? {

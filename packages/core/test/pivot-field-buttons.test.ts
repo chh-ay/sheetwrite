@@ -68,7 +68,6 @@ function mount(pivot: PivotDefinition = sales_pivot()): { grid: Grid; host: HTML
       key: `c${index}`,
       header: `C${index}`,
       width: 100,
-      type: "text" as const,
     }));
   const headers = ["Region", "Segment", "Quarter", "Amount"];
   const snapshot: WorkbookSnapshot = {

@@ -45,7 +45,6 @@ function make_grid(
 ): { grid: Grid; store: SheetwriteStore; host: HTMLDivElement } {
   const workbook = makeWorkbook(10);
   Object.assign(workbook.sheets[0]!.columns[1]!, {
-    type: "date",
     numberFormat: number_format,
     numberLocale: locale,
   });

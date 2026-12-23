@@ -19,7 +19,7 @@ function linked_snapshot(): WorkbookSnapshot {
         name: "Links",
         order: 0,
         rowCount: 1,
-        columns: [{ key: "link", header: "Link", width: 100, type: "text" }],
+        columns: [{ key: "link", header: "Link", width: 100 }],
         hyperlinks: [
           {
             id: "original",

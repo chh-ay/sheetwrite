@@ -114,7 +114,7 @@ function snapshot(kept: boolean): WorkbookSnapshot {
         name: "Report",
         order: 0,
         rowCount: 10,
-        columns: ["a", "b"].map((key) => ({ key, header: key, width: 80, type: "text" as const })),
+        columns: ["a", "b"].map((key) => ({ key, header: key, width: 80 })),
         cells: [],
         pivots: [
           {

@@ -1,6 +1,9 @@
 ---
 title: Search
 description: Find matching cells, step through matches, and replace text from code or with the find bar (Ctrl+F, or Ctrl+H for Replace).
+order: 100
+icon: search
+glyph: find
 ---
 
 `grid.search(query, opts?)` scans cells, highlights every match, selects the first match and scrolls it into view, and emits a [`search`](/docs/reference/events/#grid-events) event.

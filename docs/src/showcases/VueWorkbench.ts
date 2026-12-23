@@ -470,8 +470,8 @@ function use_vue_workbench() {
       name: "Archive FY25",
       rowCount: 20,
       columns: [
-        { key: "po", header: "PO", width: ARCHIVE_COLUMN_WIDTHS[0], type: "text" },
-        { key: "closed", header: "Closed", width: ARCHIVE_COLUMN_WIDTHS[1], type: "text" },
+        { key: "po", header: "PO", width: ARCHIVE_COLUMN_WIDTHS[0] },
+        { key: "closed", header: "Closed", width: ARCHIVE_COLUMN_WIDTHS[1] },
       ],
     });
     if (result.status === "applied") grid.setActiveSheet(result.sheet);

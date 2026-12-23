@@ -17,7 +17,7 @@ const snapshot: WorkbookSnapshot = {
       name: "Input",
       order: 0,
       rowCount: 1,
-      columns: [{ key: "value", header: "Value", width: 80, type: "number" }],
+      columns: [{ key: "value", header: "Value", width: 80 }],
       cells: [
         {
           startRow: 0,
@@ -33,7 +33,7 @@ const snapshot: WorkbookSnapshot = {
       name: "Calc",
       order: 1,
       rowCount: 1,
-      columns: [{ key: "result", header: "Result", width: 80, type: "number" }],
+      columns: [{ key: "result", header: "Result", width: 80 }],
       cells: [
         {
           startRow: 0,
@@ -58,8 +58,8 @@ const auto_filter_snapshot: WorkbookSnapshot = {
       order: 0,
       rowCount: 5,
       columns: [
-        { key: "item", header: "Item", width: 80, type: "text" },
-        { key: "qty", header: "Qty", width: 80, type: "number" },
+        { key: "item", header: "Item", width: 80 },
+        { key: "qty", header: "Qty", width: 80 },
       ],
       autoFilter: {
         range: { sheet: "items", start: { row: 0, col: 0 }, end: { row: 4, col: 1 } },

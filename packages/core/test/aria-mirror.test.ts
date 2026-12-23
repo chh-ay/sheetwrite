@@ -64,8 +64,8 @@ interface SheetSpec {
 const PRODUCTS: SheetSpec = {
   rowCount: ROW_COUNT,
   columns: [
-    { key: "product", header: "Product", type: "text", width: 140 },
-    { key: "qty", header: "Qty", type: "number", width: 100 },
+    { key: "product", header: "Product", width: 140 },
+    { key: "qty", header: "Qty", width: 100 },
   ],
   data: {
     rowCount: ROW_COUNT,
@@ -252,7 +252,6 @@ it("keeps the frozen rows and columns in the mirror however far the cells scroll
   const wide = WIDE_SHEET_WIDTHS.map((width, col) => ({
     key: `c${col}`,
     header: `C${col}`,
-    type: "text" as const,
     width,
   }));
   const { host } = mount({
@@ -279,7 +278,6 @@ it("keeps its cells when a sideways scroll changes how many columns show", () =>
     columns: WIDE_SHEET_WIDTHS.map((width, col) => ({
       key: `c${col}`,
       header: `C${col}`,
-      type: "text",
       width,
     })),
   });
@@ -324,15 +322,14 @@ it("reads each cell as the canvas shows it, in the cell's number format", () => 
   const { host } = mount({
     rowCount: 1,
     columns: [
-      { key: "due", header: "Due", type: "number", width: 100, numberFormat: "yyyy-mm-dd" },
+      { key: "due", header: "Due", width: 100, numberFormat: "yyyy-mm-dd" },
       {
         key: "rate",
         header: "Rate",
-        type: "number",
         width: 80,
         numberFormat: "0.0%",
       },
-      { key: "share", header: "Share", type: "general", width: 120 },
+      { key: "share", header: "Share", width: 120 },
     ],
     data: { rowCount: 1, columns: { due: [45351], rate: [0.125], share: [1 / 3] } },
   });

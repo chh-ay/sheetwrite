@@ -7369,6 +7369,14 @@
         "LENB, LEFTB, RIGHTB, MIDB, REPLACEB, FINDB and SEARCHB count one byte per character, as Excel does when the default editing language is not a double-byte language. Excel counts two bytes for a double-byte character only when such a language is the default."
       ]
     },
+    "excel-regional-text": {
+      "excel": "divergent",
+      "googleSheets": "unverified",
+      "openFormula": "unverified",
+      "divergences": [
+        "Text counts as a number or a date by one rule for everybody, US English: VALUE(\"1,5\") and DATEVALUE(\"31.12.2026\") return #VALUE!, and NUMBERVALUE without separators takes . for decimals and , for groups. Excel follows the regional settings of the computer. [Text in calculations](/docs/features/formatting/number-formats/#text-in-calculations) says why, and how to read other formats."
+      ]
+    },
     "analysis-text-width": {
       "excel": "documented",
       "googleSheets": "unverified",
@@ -8845,7 +8853,7 @@
       "contractStatus": "supported",
       "signature": "unary-value",
       "semantics": "date-time",
-      "dialects": "excel-documented",
+      "dialects": "excel-regional-text",
       "implementation": "implemented-assisted",
       "version": 1
     },
@@ -9340,7 +9348,7 @@
       "contractStatus": "required-supported",
       "signature": "unary-value",
       "semantics": "text",
-      "dialects": "excel-documented",
+      "dialects": "excel-regional-text",
       "implementation": "implemented-assisted",
       "version": 1
     },
@@ -9428,7 +9436,7 @@
       "contractStatus": "required-supported",
       "signature": "number-value",
       "semantics": "text",
-      "dialects": "excel-documented",
+      "dialects": "excel-regional-text",
       "implementation": "implemented-assisted",
       "version": 1
     },

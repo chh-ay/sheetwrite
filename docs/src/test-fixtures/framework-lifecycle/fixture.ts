@@ -9,7 +9,7 @@ export const LIFECYCLE_WORKBOOK: Workbook = {
       id: "lifecycle",
       name: "Lifecycle",
       rowCount: 3,
-      columns: [{ key: "value", header: "Value", width: 180, type: "text" }],
+      columns: [{ key: "value", header: "Value", width: 180 }],
     },
   ],
 };

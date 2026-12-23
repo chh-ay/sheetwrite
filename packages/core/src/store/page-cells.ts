@@ -3,9 +3,9 @@
 import { REFERENCE_VALUE_REFUSED } from "../document-protocol.js";
 import { errorMessage } from "../error-text.js";
 import { SheetwriteError } from "../errors.js";
-import { HostTexts, type HostValue, UnreadTexts } from "../host-data.js";
+import { hostColumnType, HostTexts, type HostValue, UnreadTexts } from "../host-data.js";
 import type { CellStyle, CellValue, Column } from "../types/cell.js";
-import type { DataCell, DataSourceColumnBand, RowData } from "../types/data.js";
+import type { DataCell, DataColumnTypes, DataSourceColumnBand, RowData } from "../types/data.js";
 
 /** Whether a data cell is the `{ value, style }` form rather than a bare value. */
 function is_styled(cell: DataCell | undefined): cell is { value: CellValue; style?: CellStyle } {
@@ -43,6 +43,7 @@ export interface PageRows {
   readonly bands: readonly DataSourceColumnBand[];
   readonly rows: readonly RowData[];
   readonly rowCount: number;
+  readonly columnTypes: DataColumnTypes | undefined;
 }
 
 /**
@@ -51,18 +52,17 @@ export interface PageRows {
  */
 export function readPageCells(
   columns: readonly Column[],
-  { start, bands, rows, rowCount }: PageRows,
+  { start, bands, rows, rowCount, columnTypes: column_types }: PageRows,
   keeps: (row: number, col: number) => boolean,
   report: (col: number, unread: UnreadTexts) => void,
 ): PageCell[] {
   const block_start = bands[0]!.start;
   const block_width = bands[bands.length - 1]!.end - block_start;
   const page_columns = bands.flatMap((band) =>
-    columns.slice(band.start, band.end).map((column, index) => ({
-      col: band.start + index,
-      column,
-      texts: new HostTexts(column.type),
-    })),
+    columns.slice(band.start, band.end).map((column, index) => {
+      const type = hostColumnType(column_types, column.key);
+      return { col: band.start + index, column, type, texts: new HostTexts(type) };
+    }),
   );
 
   const cells: PageCell[] = [];
@@ -83,8 +83,8 @@ export function readPageCells(
     }
   }
 
-  for (const { col, column, texts } of page_columns) {
-    const unread = new UnreadTexts(column.type);
+  for (const { col, type, texts } of page_columns) {
+    const unread = new UnreadTexts(type);
     texts.read((index, value) => {
       const cell = cells[index]!;
       cell.value = { kind: "literal", value };

@@ -4,6 +4,8 @@ import { readFileSync } from "node:fs";
 
 import { ICON_SPRITE_PATH } from "../src/icons/icon-href.ts";
 import { ICON_NAMES } from "../src/icons/icon-names.ts";
+import { isGlyphName } from "../src/lib/glyphs.ts";
+import { DOCS_NAVIGATION, type NavigationItem } from "../src/lib/navigation.ts";
 
 const SPRITE = readFileSync(new URL("../src/icons/sprite.svg", import.meta.url));
 /** Hex digits of the sprite's hash that its file name carries. */
@@ -14,6 +16,13 @@ it("names every icon in the sprite, in sprite order", () => {
     (symbol) => symbol[1],
   );
   expect(ids).toEqual([...ICON_NAMES]);
+});
+
+it("can draw every glyph that a page's head asks for", () => {
+  const glyphs = (entries: readonly NavigationItem[]): (string | undefined)[] =>
+    entries.flatMap((entry) => [entry.glyph, ...glyphs(entry.items ?? [])]);
+  const asked = DOCS_NAVIGATION.flatMap((section) => [section.glyph, ...glyphs(section.items)]);
+  expect(asked.filter((name) => name !== undefined && !isGlyphName(name))).toEqual([]);
 });
 
 // The sprite is cached for a year under its address, so a changed sprite

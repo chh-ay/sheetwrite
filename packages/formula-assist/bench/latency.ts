@@ -42,7 +42,7 @@ const PRICE_STEP = 1.25;
 const { values } = parseArgs({ options: { json: { type: "string" } } });
 
 function columns(names: readonly string[]): Column[] {
-  return names.map((name, index) => ({ key: `c${index}`, header: name, width: 100, type: "text" }));
+  return names.map((name, index) => ({ key: `c${index}`, header: name, width: 100 }));
 }
 
 function literal(value: string | number): CellValue {

@@ -1,6 +1,8 @@
 ---
 title: Accessibility
 description: How screen readers read the canvas grid through a hidden copy of the visible cells, how the keyboard and focus work, and what the limits are.
+order: 80
+icon: accessibility
 ---
 
 The grid paints to a `<canvas>`, which assistive technology can not read. To make
@@ -55,8 +57,8 @@ const grid = createGrid(host, {
     sheets: [{
       id: "sheet1", name: "Sheet1", rowCount: 2,
       columns: [
-        { key: "product", header: "Product", type: "text", width: 140 },
-        { key: "qty", header: "Qty", type: "number", width: 100 },
+        { key: "product", header: "Product", width: 140 },
+        { key: "qty", header: "Qty", width: 100 },
       ],
     }],
   },
