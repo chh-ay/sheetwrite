@@ -108,7 +108,10 @@ async function* workbook_bytes(
 /** Deterministic optional OOXML workbook backend implemented by Sheetwrite. */
 export const sheetwriteWorkbookBackend: XlsxWorkbookBackend &
   Required<
-    Pick<XlsxWorkbookBackend, "toXlsxWorkbookStream" | "fromXlsxWorkbookFile" | "readCheckedFile">
+    Pick<
+      XlsxWorkbookBackend,
+      "writesStoreCells" | "toXlsxWorkbookStream" | "fromXlsxWorkbookFile" | "readCheckedFile"
+    >
   > = {
   name: "sheetwrite-ooxml",
   writesStoreCells: true,
