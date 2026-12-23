@@ -10,7 +10,22 @@ import {
 import type { CellErrorCode, CellScalar, CellStyle } from "./types/cell.js";
 import type { MergeRange, SheetId } from "./types/coordinates.js";
 import type { XlsxRowRun } from "./xlsx-cells.js";
-import { loadXlsxExport, type SpellFormula, type XlsxStoreCells } from "./xlsx-store-cells.js";
+import { loadXlsxExport } from "./xlsx-export-modules.js";
+
+/** Gives a formula's text another form, or `undefined` to leave it. */
+export type SpellFormula = (formula: string) => string | undefined;
+
+/** The cells of a store, as a file of the same engine takes them. */
+export interface XlsxCellSource {
+  /** By the store's number of each style. */
+  readonly styles: readonly CellStyle[];
+  /** Each column of `sheet` with a style that a cell of it has, two numbers for each. */
+  columnStyles(sheet: SheetId): Uint32Array;
+  /** The engine's number of `sheet`, also after the sheet was deleted. */
+  handleOf(sheet: SheetId): number;
+  /** Writes up to `count` more rows of the open sheet; false after the last one. */
+  writeRows(file: XlsxExport, count: number, spell: SpellFormula | undefined): boolean;
+}
 
 /**
  * A link from a sheet, the workbook or a part to something else. XML names it by `name` between two
@@ -86,15 +101,16 @@ export interface XlsxWorkbookParts {
   readonly packageRelationships: readonly XlsxRelationship[];
 }
 
-/** A formula that the file has as its value. */
-interface XlsxLostFormula {
+/** A cell that the file couldn't take as it was. */
+interface XlsxLostContent {
   readonly sheet: SheetId;
   readonly row: number;
   readonly col: number;
-  readonly kind: "refused" | "live-data";
-  /** Empty for `live-data`. */
+  /** A formula that Excel refuses, one that reads live data, or a typed `#GETTING_DATA`. */
+  readonly kind: "refused" | "live-data" | "getting-data";
+  /** Only for `refused`, else empty. */
   readonly formula: string;
-  /** Why Excel refuses it. Empty for `live-data`. */
+  /** Why Excel refuses it. Only for `refused`, else empty. */
   readonly reason: string;
 }
 
@@ -177,14 +193,15 @@ export class XlsxFile {
   readonly #generation = engineGeneration();
   readonly #release = holdEngine();
   readonly #file: XlsxExport;
-  readonly #lost: XlsxLostFormula[] = [];
+  readonly #lost: XlsxLostContent[] = [];
   #cell_count = 0;
   #is_disposed = false;
 
-  private constructor(
-    private readonly cells: XlsxStoreCells | undefined,
+  /** `loadXlsxExport` comes first. `cells` are those that `writeSheet` writes. */
+  constructor(
     has_macros: boolean,
     limits: XlsxFileLimits,
+    private readonly cells?: XlsxCellSource,
   ) {
     try {
       this.#file = new (availableEngine().XlsxExport)(
@@ -198,14 +215,10 @@ export class XlsxFile {
     }
   }
 
-  /** `cells` are those that `writeSheet` writes. */
-  static async open(
-    cells: XlsxStoreCells | undefined,
-    hasMacros: boolean,
-    limits: XlsxFileLimits,
-  ): Promise<XlsxFile> {
+  /** A file without a store's cells; `XlsxStoreCells.openFile` gives one with them. */
+  static async open(hasMacros: boolean, limits: XlsxFileLimits): Promise<XlsxFile> {
     await loadXlsxExport();
-    return new XlsxFile(cells, hasMacros, limits);
+    return new XlsxFile(hasMacros, limits);
   }
 
   /** After a trap the engine's objects can't be freed, so it has to stop before `dispose`. */
@@ -314,8 +327,8 @@ export class XlsxFile {
     return this.#call((file) => file.take());
   }
 
-  /** The formulas of the finished sheets that the file has as values. */
-  lostFormulas(): readonly XlsxLostFormula[] {
+  /** The cells of the finished sheets that the file couldn't take as they were. */
+  lostContent(): readonly XlsxLostContent[] {
     return this.#lost;
   }
 
@@ -331,7 +344,7 @@ export class XlsxFile {
     for (let at = 0; at < texts.length; at += WARNING_TEXTS) {
       const [kind = "", place = "", formula = "", reason = ""] = texts.slice(at);
       const [row = 0, col = 0] = place.split(" ").map(Number);
-      this.#lost.push({ sheet, row, col, kind: kind as XlsxLostFormula["kind"], formula, reason });
+      this.#lost.push({ sheet, row, col, kind: kind as XlsxLostContent["kind"], formula, reason });
     }
   }
 }

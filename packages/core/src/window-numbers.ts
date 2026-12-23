@@ -2,6 +2,7 @@
 // and the paint worker only read them, so neither calls the engine.
 
 import { INDENT_STEP } from "./canvas-paint.js";
+import { CellLooks } from "./cell-look.js";
 import {
   keepNarrowTexts,
   keepNumberText,
@@ -54,6 +55,7 @@ export function withNumberTexts(
   const colors = new Uint8Array(values.length);
   const numbers: WindowNumbers = { texts, colors, narrow: new Map() };
 
+  const looks = new CellLooks();
   const formats = new Map<number, NumberFormatTexts>();
   const format_at = (offset: number): NumberFormatTexts => {
     const position = offset % cols.length;
@@ -62,10 +64,8 @@ export function withNumberTexts(
     let format = formats.get(key);
     if (format === undefined) {
       const column = columns[cols[position] ?? -1];
-      format = numberFormatTexts(
-        styles[style_id]?.numberFormat ?? column?.cellStyle?.numberFormat ?? column?.numberFormat,
-        column?.numberLocale,
-      );
+      const { numberFormat: code } = looks.of(column, styles[style_id]);
+      format = numberFormatTexts(code, column?.numberLocale);
       formats.set(key, format);
     }
 
@@ -74,12 +74,11 @@ export function withNumberTexts(
 
   const may_overflow = (offset: number, text: string): boolean => {
     const column = columns[cols[offset % cols.length] ?? -1];
-    const style = styles[style_ids[offset] ?? 0];
-    const size = style?.fontSize ?? column?.cellStyle?.fontSize;
+    const { fontSize: size, indent: level = 0 } = looks.of(column, styles[style_ids[offset] ?? 0]);
     const digit = WIDEST_DIGIT_EM * (size === undefined ? font_px : size * zoom);
 
     // Distributed text is indented on both sides.
-    const indent = 2 * INDENT_STEP * (style?.indent ?? column?.cellStyle?.indent ?? 0);
+    const indent = 2 * INDENT_STEP * level;
     return text.length * digit > (column?.width ?? 0) - (TEXT_MARGIN_PX + indent) * zoom;
   };
 

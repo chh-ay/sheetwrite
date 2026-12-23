@@ -107,6 +107,7 @@ These `CellStyle` fields control text. All of them are optional.
 | `wrap` | `boolean` | Wrap text onto more lines inside the cell. |
 | `shrinkToFit` | `boolean` | Draw text wider than its cell in a smaller font, so it fits, as Excel's Shrink to fit does. Text that wraps keeps its size. |
 | `textRotation` | `number \| "vertical"` | Orientation: an angle in whole degrees from -90 to 90, counterclockwise, or `"vertical"` for letters stacked one under another (Excel's Vertical Text). |
+| `ignoresColumn` | `boolean` | The cell shows nothing of its column's `cellStyle`, neither its font and alignment nor its fill and borders. What the cell's own style leaves out has its default. XLSX import sets it, because a cell in an Excel file never takes a format from its column. The column's `numberFormat` still applies to a cell without one. A column's `cellStyle` can't have it. |
 
 ### Horizontal alignment
 
@@ -198,7 +199,7 @@ Import (cell styles):
 | `bottom` | `"bottom"` |
 | `top` | `"top"` |
 | `center` | Unset (the grid default, centered) |
-| `center`, in a column whose default is `"bottom"` | `"middle"` (an explicit value overrides the column default) |
+| `center`, in a column with another default | `"middle"` (an explicit value overrides the column default) |
 
 A workbook with no styles part imports every cell as `"bottom"`.
 

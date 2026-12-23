@@ -140,7 +140,6 @@ describe("the jobs a change needs", () => {
 
     expect(both).toContain("rust");
     expect(both).toContain("browser");
-    expect(both).toContain("sweep");
     expect(both).not.toContain("consumers");
   });
 
@@ -157,7 +156,7 @@ describe("the outputs", () => {
   it("builds what the picked jobs open", () => {
     expect(jobOutputs(new Set(["rust"]))).toMatchObject({ artifacts: "false", docs: "false" });
     expect(jobOutputs(new Set(["unit"]))).toMatchObject({ artifacts: "true", docs: "false" });
-    expect(jobOutputs(new Set(["sweep"]))).toMatchObject({ artifacts: "true", docs: "true" });
+    expect(jobOutputs(new Set(["browser"]))).toMatchObject({ artifacts: "true", docs: "true" });
   });
 
   it("names one shard for the sample and every shard for the whole suite", () => {

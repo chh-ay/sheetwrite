@@ -1,11 +1,5 @@
-import type {
-  CellStyle,
-  MergeRange,
-  Sheet,
-  Store,
-  Workbook,
-  WorkbookSnapshot,
-} from "@sheetwrite/core";
+import type { MergeRange, Sheet, Store, Workbook, WorkbookSnapshot } from "@sheetwrite/core";
+import { CellLooks, cellLook } from "@sheetwrite/core/codec";
 
 import { assertResource, checkAbort, type XlsxCodecContext } from "./resources.js";
 import {
@@ -102,6 +96,7 @@ export function* projectedRows(
     WINDOW_ROWS,
     Math.max(1, Math.floor(WINDOW_CELLS / Math.max(1, columns.length))),
   );
+  const looks = new CellLooks();
   const covered = new Uint8Array(columns.length);
   let next_merge = 0;
   let active_merges: MergeRange[] = [];
@@ -133,10 +128,12 @@ export function* projectedRows(
       columns.forEach((source, col) => {
         if (covered[col]) return;
         const flat = (row - start) * columns.length + col;
-        const style: CellStyle = {
-          ...sheet.columns[source]?.cellStyle,
-          ...window.styles[window.styleIds[flat] ?? 0],
-        };
+        const column = sheet.columns[source];
+        const look = looks.of(column, window.styles[window.styleIds[flat] ?? 0]);
+        // The written column has the number format too, but not the rest of the column's look.
+        const style = { ...look };
+        if (style.numberFormat === cellLook(column).numberFormat) delete style.numberFormat;
+
         const value = window.values[flat] ?? null;
         if (value === null && Object.keys(style).length === 0) return;
         cells.push({
@@ -186,12 +183,13 @@ function projection_source(
         rowCount: sheet.rowCount + 1,
         columns: columns.map((source, index) => {
           const column = sheet.columns[source];
+          const { numberFormat: number_format } = cellLook(column);
           return {
             key: `column${index + 1}`,
             header: `Column ${index + 1}`,
             width: column?.width ?? 0,
             type: "general" as const,
-            ...(column?.numberFormat ? { numberFormat: column.numberFormat } : {}),
+            ...(number_format ? { numberFormat: number_format } : {}),
           };
         }),
         cells: [],

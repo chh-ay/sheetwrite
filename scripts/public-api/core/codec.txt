@@ -55,6 +55,12 @@ variable CHART_AUTOMATIC_TITLE_POINTS
 variable CHART_PALETTES
   readonly ChartColors[]
 
+class CellLooks
+  class CellLooks {
+    #by_column: Map<StyledColumn, Map<CellStyle, CellStyle>>;
+    of: (column: StyledColumn | undefined, own?: CellStyle) => CellStyle
+  }
+
 interface ChartPaletteColor
   export interface ChartPaletteColor {
     readonly theme: string;
@@ -100,6 +106,9 @@ interface GroupItem
 
 variable MAX_ALT_TEXT
   4096
+
+variable MAX_CHARTS_PER_SHEET
+  100
 
 variable MAX_CHART_POINTS
   10000
@@ -326,14 +335,14 @@ class XlsxCells
 
 class XlsxFile
   class XlsxFile {
-    constructor(cells: XlsxStoreCells | undefined, has_macros: boolean, limits: XlsxFileLimits);
+    constructor(has_macros: boolean, limits: XlsxFileLimits, cells?: XlsxCellSource | undefined);
     #call: <T>(work: (file: XlsxExport) => T) => T;
     #cell_count: number;
     #collect_lost: (sheet: SheetId) => void;
     #file: XlsxExport;
     #generation: number;
     #is_disposed: boolean;
-    #lost: XlsxLostFormula[];
+    #lost: XlsxLostContent[];
     #release: () => void;
     addPart: ({
       name,
@@ -345,11 +354,11 @@ class XlsxFile
     cellCount: number;
     dispose: () => void;
     finish: (workbook: XlsxWorkbookParts) => void;
-    lostFormulas: () => readonly XlsxLostFormula[];
+    lostContent: () => readonly XlsxLostContent[];
     take: () => Uint8Array;
     writePlainSheet: (groups: Iterable<readonly XlsxCellToWrite[]>) => Generator<void, void>;
     writeSheet: (sheet: SheetId, formatOf: (column: number, style: CellStyle | undefined) => number, merges: readonly MergeRange[], replaced: readonly XlsxCellToWrite[], spell?: SpellFormula) => Generator<void, void>;
-    static open: (cells: XlsxStoreCells | undefined, hasMacros: boolean, limits: XlsxFileLimits) => Promise<XlsxFile>
+    static open: (hasMacros: boolean, limits: XlsxFileLimits) => Promise<XlsxFile>
   }
 
 interface XlsxFileLimits
@@ -412,7 +421,7 @@ interface XlsxSheetParts
   }
 
 class XlsxStoreCells
-  class XlsxStoreCells {
+  class XlsxStoreCells implements XlsxCellSource {
     constructor(engine: CellSource, owned?: {
       dispose(): void;
     } | undefined);
@@ -427,6 +436,7 @@ class XlsxStoreCells
     columnStyles: (sheet: SheetId) => Uint32Array;
     dispose: () => void;
     handleOf: (sheet: SheetId) => number;
+    openFile: (hasMacros: boolean, limits: XlsxFileLimits) => Promise<XlsxFile>;
     pivotAreas: (sheet: SheetId) => readonly MergeRange[];
     styles: readonly CellStyle[];
     writeRows: (file: XlsxExport, count: number, spell: SpellFormula | undefined) => boolean
@@ -463,11 +473,17 @@ function borrowEngine
 function cellA1
   (row: number, col: number): string
 
+function cellLook
+  (column: StyledColumn | undefined, own?: CellStyle): CellStyle
+
 function cellsOfSnapshot
   (snapshot: WorkbookSnapshot, limits: SnapshotValidationOptions["resourceLimits"]): Promise<XlsxStoreCells>
 
 function chartCssColor
   (color: string): string
+
+function chartFitsSheets
+  (chart: ChartDefinition, owner: ChartSheetBounds, sheets: readonly ChartSheetBounds[]): boolean
 
 function chartLegendOrder
   (chart: Pick<ChartDefinition, "kind" | "grouping" | "legend" | "axes"> & {
@@ -495,6 +511,9 @@ function chartSeriesKind
   (chart: Pick<ChartDefinition, "kind"> & {
     readonly series: readonly Pick<ChartSeries, "kind">[];
   }, index: number): ChartKind
+
+function chartSourceRanges
+  (chart: ChartDefinition): Range[]
 
 function checkBuiltWorkbookSnapshot
   (input: unknown, options?: SnapshotValidationOptions, cells?: SnapshotCells): BuiltSnapshotCheck
@@ -536,6 +555,9 @@ function isChartLiteral
 
 function isComboChart
   (chart: Parameters<typeof chartPlots>[0]): boolean
+
+function isDevelopmentBuild
+  (): boolean
 
 function isDynamicDateFilter
   (name: string): name is DynamicDateFilter
@@ -601,6 +623,10 @@ function readImageHeader
 function ruleAreas
   (rule: ConditionalFormatRule): Range[]
 
+function sanitizeChartDefinition
+  (value: unknown): ChartDefinition
+    | null
+
 function sanitizeGradientFill
   (value: unknown): CellGradientFill
     | null
@@ -620,6 +646,9 @@ function sheetNameKey
 
 function sortScalars
   (values: Iterable<CellScalar>): CellScalar[]
+
+function styleKey
+  (style: CellStyle): string
 
 function validWorkbookTableXmlElement
   (value: unknown, expectedName: string, budget?: {

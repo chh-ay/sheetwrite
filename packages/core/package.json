@@ -129,6 +129,18 @@
       "node": "./dist/bundled/testing.js",
       "default": "./dist/testing.js"
     },
+    "./engine-download": {
+      "types": "./dist/engine-download.d.ts",
+      "bun": "./dist/bundled/engine-download.js",
+      "node": "./dist/bundled/engine-download.js",
+      "default": "./dist/engine-download.js"
+    },
+    "./vite": {
+      "types": "./dist/vite.d.ts",
+      "bun": "./dist/bundled/vite.js",
+      "node": "./dist/bundled/vite.js",
+      "default": "./dist/vite.js"
+    },
     "./styles.css": "./dist/styles.css",
     "./styles/tokens.css": "./styles/tokens.css",
     "./styles/primitives.css": "./styles/primitives.css",

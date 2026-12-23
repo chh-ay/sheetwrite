@@ -1,7 +1,15 @@
 import { beforeAll, describe, expect, it } from "bun:test";
 
-import { type CellStyle, initSheetwrite, SheetwriteStore } from "@sheetwrite/core";
+import {
+  type CellStyle,
+  type ColumnCellStyle,
+  initSheetwrite,
+  SheetwriteStore,
+  toXlsxWorkbook,
+  type WorkbookSnapshot,
+} from "@sheetwrite/core";
 
+import { xlsxAddon } from "../src/index.js";
 import { sheetwriteWorkbookBackend as backend } from "../src/workbook.js";
 import { BASE_STYLES_BODY, rawXlsx, stylesXml, worksheet } from "./raw-opc.js";
 import {
@@ -37,7 +45,7 @@ const native_styled_workbook = () =>
   });
 
 beforeAll(async () => {
-  await initSheetwrite();
+  await initSheetwrite({ addons: [xlsxAddon()] });
 });
 
 describe("XLSX cell font family, vertical alignment, and number formats", () => {
@@ -122,19 +130,61 @@ describe("XLSX cell font family, vertical alignment, and number formats", () => 
     },
   );
 
-  it("keeps centered cells centered over bottom column defaults, including implicit XF0", async () => {
+  // Excel leaves out `s="0"`, and writes a blank cell only to hide the format of its column.
+  it("gives a cell none of its column's format, also after an edit and another save", async () => {
+    const styles = stylesXml(
+      '<fonts count="2"><font/><font><b/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF000000"/></patternFill></fill></fills><borders count="2"><border/><border><top style="thin"/></border></borders><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/><xf numFmtId="10" fontId="1" fillId="2" borderId="1"><alignment wrapText="1"/></xf></cellXfs>',
+    );
+    const xml = worksheet(
+      '<cols><col min="2" max="2" style="1"/></cols><sheetData><row r="1"><c r="B1"><v>1</v></c><c r="C1" cm="1"><f t="array" ref="C1:C2">B1:B2</f><v>1</v></c></row><row r="2"><c r="B2" s="1"><v>2</v></c><c r="C2"><v>2</v></c></row><row r="3"><c r="B3"/><c r="C3" s="1"><v>3</v></c></row><row r="5"><c r="A5"><v>5</v></c></row></sheetData>',
+    );
+    const plain = { verticalAlign: "bottom", ignoresColumn: true } as const;
+    const expect_formats = (snapshot: WorkbookSnapshot): void => {
+      expect(sheetAt(snapshot).columns[1]).toMatchObject({
+        numberFormat: "0.00%",
+        cellStyle: { bold: true, backgroundColor: "#000000", wrap: true },
+      });
+      const [value, formatted, blank, absent] = [0, 1, 2, 3].map((row) =>
+        styleAt(snapshot, row, 1),
+      );
+      expect(value).toEqual({ ...plain, numberFormat: "General" });
+      expect(formatted).toMatchObject({ bold: true, backgroundColor: "#000000", wrap: true });
+      expect(formatted?.ignoresColumn).toBeUndefined();
+      expect(blank).toEqual({ ...plain, numberFormat: "General" });
+      expect(absent).toBeUndefined();
+
+      // The format of C3, the only one in its column, becomes the column's.
+      expect(sheetAt(snapshot).columns[2]?.numberFormat).toBe("0.00%");
+      expect(styleAt(snapshot, 1, 2)?.numberFormat).toBe("General");
+    };
+
+    const imported = await backend.fromXlsxWorkbook(rawXlsx({ styles, sheets: [{ xml }] }));
+    expect_formats(imported);
+
+    const store = SheetwriteStore.fromSnapshot(imported);
+    const addr = { sheet: sheetAt(imported).id, row: 0, col: 1 };
+    store.applyTransaction({
+      patches: [{ op: "set", addr, value: { kind: "literal", value: 9 } }],
+    });
+    const saved = await toXlsxWorkbook(store);
+    store.dispose();
+
+    expect_formats(await backend.fromXlsxWorkbook(saved));
+  });
+
+  it("keeps centered cells centered over bottom and top column defaults, including implicit XF0", async () => {
     const imported = await backend.fromXlsxWorkbook(
       rawXlsx({
         styles: stylesXml(
           BASE_STYLES_BODY.replace(
             '<cellXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellXfs>',
-            '<cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/><xf numFmtId="0" fontId="0" fillId="0" borderId="0"><alignment vertical="center"/></xf></cellXfs>',
+            '<cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/><xf numFmtId="0" fontId="0" fillId="0" borderId="0"><alignment vertical="center"/></xf><xf numFmtId="0" fontId="0" fillId="0" borderId="0"><alignment vertical="top"/></xf></cellXfs>',
           ),
         ),
         sheets: [
           {
             xml: worksheet(
-              '<cols><col min="2" max="2" style="0"/><col min="3" max="3" style="1"/><col min="4" max="4" width="12"/></cols><sheetData><row r="1"><c r="A1" s="1"><v>1</v></c><c r="B1" s="1"><v>2</v></c><c r="C1" s="1"><v>3</v></c></row></sheetData>',
+              '<cols><col min="2" max="2" style="0"/><col min="3" max="3" style="1"/><col min="4" max="4" width="12"/><col min="5" max="5" style="2"/></cols><sheetData><row r="1"><c r="A1" s="1"><v>1</v></c><c r="B1" s="1"><v>2</v></c><c r="C1" s="1"><v>3</v></c><c r="E1" s="1"><v>4</v></c></row></sheetData>',
             ),
           },
         ],
@@ -145,11 +195,13 @@ describe("XLSX cell font family, vertical alignment, and number formats", () => 
       "bottom",
       undefined,
       "bottom",
+      "top",
     ]);
-    expect([0, 1, 2].map((col) => styleAt(imported, 0, col)?.verticalAlign)).toEqual([
+    expect([0, 1, 2, 4].map((col) => styleAt(imported, 0, col)?.verticalAlign)).toEqual([
       "middle",
       "middle",
       undefined,
+      "middle",
     ]);
   });
 
@@ -161,7 +213,7 @@ describe("XLSX cell font family, vertical alignment, and number formats", () => 
   ] as const)(
     "exports %s alignment as native bytes without changing differential absence",
     async (_name, vertical_align, native_vertical) => {
-      const style: CellStyle = {
+      const style: ColumnCellStyle = {
         bold: true,
         ...(vertical_align ? { verticalAlign: vertical_align } : {}),
       };

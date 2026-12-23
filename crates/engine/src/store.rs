@@ -16,6 +16,7 @@ use crate::cells::{
     DEFAULT_MAX_PAGED_DIRTY_CELLS, DEFAULT_PAGE_CHUNK_ROWS,
 };
 use crate::clock::ChosenClock;
+use crate::eval::date::host_clock_serial;
 use crate::eval::{IterationLimits, RandomSource};
 use crate::formula_slots::{FormulaId, FormulaResults, FormulaStore};
 use crate::graph::{DirtyRect, FormulaGraph};
@@ -147,6 +148,7 @@ pub struct CellStore {
     _formula_templates: crate::calc::FormulaTemplatesHold,
     /// The defined names, by the id formulas hold, and the tables.
     pub(crate) bindings: names::Bindings,
+    /// What NOW gives, in a cell and in a conditional format.
     pub(crate) volatile_serial: f64,
     pub(crate) random: RandomSource,
     pub(crate) limits: StorageLimits,
@@ -207,7 +209,7 @@ impl CellStore {
             unsaved_before: Vec::new(),
             _formula_templates: crate::calc::FormulaTemplatesHold,
             bindings: names::Bindings::default(),
-            volatile_serial: 0.0,
+            volatile_serial: host_clock_serial(),
             random: RandomSource::from_state(seed),
             limits: StorageLimits::MAX,
             circular: Circular::default(),
@@ -417,6 +419,7 @@ impl CellStore {
 
     pub fn begin_mutation(&mut self) -> u64 {
         self.reset_recalculation();
+        self.read_clock();
         self.edit.begin_edit()
     }
 
@@ -430,6 +433,7 @@ impl CellStore {
     /// it, since it only writes cells that the step's edit wrote.
     pub fn begin_history_step(&mut self) -> u64 {
         self.reset_recalculation();
+        self.read_clock();
         self.edit.begin_history_step()
     }
 

@@ -12,6 +12,17 @@
 //! it keeps them, and the edit then brings the mark that makes this so for all.
 
 use super::*;
+use crate::formula_slots::{FormulaBits, FormulaMap};
+use crate::types::CellKey;
+
+/// What decided, before the pass changed it, which spill holds a cell.
+#[derive(Default)]
+pub(super) struct HeldBefore {
+    /// The range each resized spill had before an own edit, `None` for a new one.
+    resized: FormulaMap<Option<SpillRange>>,
+    /// The marked spills, read when a spill first wants another's cells.
+    marked: Option<FormulaBits>,
+}
 
 /// Adds the spills to `needed` that hold cells of `blocked` and come after it.
 fn need_later_holders(data: &SheetData, blocked: SpillRange, needed: &mut FormulaBits) {
@@ -76,33 +87,11 @@ impl CellStore {
         changes
     }
 
-    /// Clears the spills that are in the way of the `matrix` that the formula of `key`
-    /// spills, when nothing else is and each of them has to give way.
-    #[inline(always)]
-    pub(super) fn make_room(
-        &mut self,
-        key: AbsCellKey,
-        matrix: &EvalMatrix,
-        affected: &mut FormulaWork,
-        settle: &mut SpillSettle,
-    ) {
-        let wanted = SpillRange::new(key.local(), matrix.rows, matrix.columns);
-        let spill = &self.sheets[key.sheet].spill;
-        if let Some(range) = wanted.filter(|&cells| spill.owns_any_of(cells)) {
-            self.evict_later_spills(key, range, affected, settle);
-        }
-    }
-
-    #[inline(never)]
-    fn evict_later_spills(
-        &mut self,
-        key: AbsCellKey,
-        range: SpillRange,
-        affected: &mut FormulaWork,
-        settle: &mut SpillSettle,
-    ) {
+    /// Clears the spills that are in the way of the `range` that the formula of `key`
+    /// spills over, when nothing else is and each of them has to give way.
+    pub(super) fn make_room(&mut self, key: AbsCellKey, range: SpillRange, waves: &mut Waves) {
         let data = &self.sheets[key.sheet];
-        if self.spill_meets_table(key.sheet, range)
+        if !data.spill.owns_any_of(range)
             || !data
                 .spill
                 .is_blocked_by_spills_only(range, &data.cells, &data.formulas)
@@ -110,7 +99,8 @@ impl CellStore {
             return;
         }
 
-        let marked = settle
+        let marked = waves
+            .held_before
             .marked
             .take()
             .unwrap_or_else(|| self.spill_holders().0);
@@ -123,64 +113,59 @@ impl CellStore {
         let all_give_way = holders.iter().all(|&anchor| {
             // A pivot table's output has no formula, and gives way to no spill.
             rank(anchor).is_some_and(|holder| own < Some(holder))
-                && !(self.keeps_spill_holders && settle.held_before(key.sheet, anchor, range, data))
+                && !(self.keeps_spill_holders && waves.held_before.met(anchor, range, data))
         });
-        settle.marked = Some(marked);
+        waves.held_before.marked = Some(marked);
         if !all_give_way {
             return;
         }
 
         for anchor in holders {
-            self.evict_spill(key, anchor, affected, settle);
+            // The formula of `key` ran before the change too, and its result is
+            // the next one written.
+            let holder = AbsCellKey::from_local(key.sheet, anchor);
+            self.clear_spill(holder, waves.clock() + 1, waves);
+            self.run_spills_again(key.sheet, vec![anchor], waves);
         }
     }
 
-    /// Clears the spill of `holder` for the one of `key`, and has it and every spill
-    /// it blocked run again.
-    fn evict_spill(
-        &mut self,
-        key: AbsCellKey,
-        holder: CellKey,
-        affected: &mut FormulaWork,
-        settle: &mut SpillSettle,
-    ) {
-        let data = &mut self.sheets[key.sheet];
-        let Some(range) = data.spill.attempt(holder) else {
+    /// Clears the spill of `holder`, and has every spill it blocked run again, and
+    /// the readers of its cells that last ran by `clock`.
+    pub(super) fn clear_spill(&mut self, holder: AbsCellKey, clock: u32, waves: &mut Waves) {
+        let anchor = holder.local();
+        let data = &mut self.sheets[holder.sheet];
+        let Some(range) = data.spill.installed(anchor) else {
             return;
         };
-        let mut waiting = data.spill.anchors_colliding_with(holder, range);
-        waiting.retain(|&anchor| anchor != key.local());
-        waiting.push(holder);
-        let cleared = data.spill.clear(holder, &mut data.cells);
+        let waiting = data.spill.anchors_colliding_with(anchor, range);
+        let cleared = data.spill.clear(anchor, &mut data.cells);
 
-        self.run_again(key.sheet, waiting, affected, settle);
-        settle.note_resize(AbsCellKey::from_local(key.sheet, holder), Some(range));
-        self.note_spill_change(key.sheet, cleared, Some(holder), settle);
+        self.run_spills_again(holder.sheet, waiting, waves);
+        self.note_resize(holder, Some(range), waves);
+        self.note_spill_change(holder, cleared, clock, waves);
+    }
+
+    /// Keeps the range `anchor` had before the pass, when its spill first changes.
+    pub(super) fn note_resize(
+        &self,
+        anchor: AbsCellKey,
+        before: Option<SpillRange>,
+        waves: &mut Waves,
+    ) {
+        if let Some(id) = self.formula_id(anchor) {
+            waves.held_before.resized.get_or_insert(id, before);
+        }
     }
 }
 
-impl SpillSettle {
-    /// Keeps the range `anchor` had before the pass, when its spill first changes.
-    pub(super) fn note_resize(&mut self, anchor: AbsCellKey, before: Option<SpillRange>) {
-        let place = self.ranges_before.len();
-        if *self.resized.entry(anchor).or_insert(place) == place {
-            self.ranges_before.push(before);
-        }
-    }
-
+impl HeldBefore {
     /// Whether the spill of `anchor` held one of the cells `wanted` before the pass.
-    fn held_before(
-        &self,
-        sheet: SheetHandle,
-        anchor: CellKey,
-        wanted: SpillRange,
-        data: &SheetData,
-    ) -> bool {
+    fn met(&self, anchor: CellKey, wanted: SpillRange, data: &SheetData) -> bool {
         let Some(range) = data.spill.attempt(anchor) else {
             return false;
         };
-        let resized = self.resized.get(&AbsCellKey::from_local(sheet, anchor));
-        let Some(before) = resized.map_or(Some(range), |&place| self.ranges_before[place]) else {
+        let resized = data.formulas.id(anchor).and_then(|id| self.resized.get(id));
+        let Some(before) = resized.copied().unwrap_or(Some(range)) else {
             return false;
         };
 

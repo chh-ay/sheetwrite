@@ -8,6 +8,7 @@ use super::made_changes::MadeChanges;
 use super::room::UnsavedLimit;
 use super::structural_changes::{is_structural, moves_cells};
 use crate::eval::RandomSource;
+use crate::formula_slots::FormulaId;
 use crate::graph::DirtyState;
 use crate::store::CellStore;
 use crate::types::AbsCellKey;
@@ -38,6 +39,7 @@ struct BeforeSteps {
     /// calculates them, so there are never more than it has to do.
     waiting: Vec<DirtyState>,
     circular: Vec<AbsCellKey>,
+    spill_loops: Vec<Vec<AbsCellKey>>,
     circular_revision: u32,
     volatile_serial: f64,
     random_state: u64,
@@ -213,11 +215,23 @@ impl BeforeSteps {
     fn of(store: &CellStore) -> Self {
         let sheets = store.sheets.iter();
         let circular = store.circular.formulas().ids();
+        let places = |ids: &[FormulaId]| {
+            let found = ids
+                .iter()
+                .filter_map(|&id| store.formula_slots.location(id));
+            found.collect()
+        };
 
         Self {
             waiting: sheets.map(|sheet| sheet.formulas.dirty().clone()).collect(),
             circular: circular
                 .filter_map(|id| store.formula_slots.location(id))
+                .collect(),
+            spill_loops: store
+                .circular
+                .spill_loops()
+                .iter()
+                .map(|ids| places(ids))
                 .collect(),
             circular_revision: store.circular.revision(),
             volatile_serial: store.volatile_serial,
@@ -233,9 +247,13 @@ impl BeforeSteps {
 
         // A formula that was put back has a new id.
         let sheets = &store.sheets;
-        let places = self.circular.into_iter();
-        let ids = places.filter_map(|key| sheets[key.sheet].formulas.id(key.local()));
-        store.circular.restore(ids, self.circular_revision);
+        let id_at = |key: AbsCellKey| sheets[key.sheet].formulas.id(key.local());
+        let ids = self.circular.into_iter().filter_map(id_at);
+        let loops = self.spill_loops.into_iter();
+        let spill_loops = loops.map(|places| places.into_iter().filter_map(id_at).collect());
+        store
+            .circular
+            .restore(ids, spill_loops.collect(), self.circular_revision);
 
         store.volatile_serial = self.volatile_serial;
         store.random = RandomSource::from_state(self.random_state);

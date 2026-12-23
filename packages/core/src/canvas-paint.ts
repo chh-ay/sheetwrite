@@ -7,6 +7,7 @@
 
 import { LOADING_VALUE } from "./cell-error.js";
 import { paintGradientFill, paintPatternFill } from "./cell-fill-paint.js";
+import { CellLooks, cellLook } from "./cell-look.js";
 import { EMPTY_STYLE } from "./cell-style-fields.js";
 import { automaticTextColor } from "./color-contrast.js";
 import { conditionalDraw } from "./conditional-draw-slot.js";
@@ -898,7 +899,7 @@ function empty_value(value: CellScalar | undefined): boolean {
 export function sidewaysBlitSafe(view: VisibleWindowView, layout: RenderLayout): boolean {
   for (const style of view.styles) if (style.align === "centerAcrossSelection") return false;
   for (const col of view.cols) {
-    if (layout.columns[col]?.cellStyle?.align === "centerAcrossSelection") return false;
+    if (cellLook(layout.columns[col]).align === "centerAcrossSelection") return false;
   }
   const n_cols = view.cols.length;
   for (let index = 0; index < view.values.length; index++) {
@@ -1244,8 +1245,7 @@ export function paintFrame(
     dpr,
   };
 
-  const style_cache = new Map<number, CellStyle>();
-  const style_stride = view.styles.length || 1;
+  const looks = new CellLooks();
   const merges = layout.merges;
   const merge_index = merges === undefined ? undefined : prepareMergeIndex(merges);
   const visible_merges =
@@ -1268,7 +1268,7 @@ export function paintFrame(
   // whose styles have it.
   let centers_across = view.styles.some((style) => style.align === "centerAcrossSelection");
   for (const col of view.cols) {
-    if (layout.columns[col]?.cellStyle?.align === "centerAcrossSelection") centers_across = true;
+    if (cellLook(layout.columns[col]).align === "centerAcrossSelection") centers_across = true;
   }
 
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -1376,17 +1376,16 @@ export function paintFrame(
         !merge &&
         text_right === undefined &&
         !empty_value(value) &&
-        (style.align ?? layout.columns[col]?.cellStyle?.align) === "centerAcrossSelection"
+        looks.of(layout.columns[col], style).align === "centerAcrossSelection"
       ) {
         for (let k = cj + 1; k < n_cols; k++) {
           const next_col = view.cols[k]!;
           const next = ri * n_cols + k;
-          const next_align =
-            view.styles[view.styleIds[next]!]?.align ?? layout.columns[next_col]?.cellStyle?.align;
+          const next_style = view.styles[view.styleIds[next]!];
           if (
             next_col !== view.cols[k - 1]! + 1 ||
             view.values[next] != null ||
-            next_align !== "centerAcrossSelection"
+            looks.of(layout.columns[next_col], next_style).align !== "centerAcrossSelection"
           )
             break;
           spill_right = col_x[next_col + 1]! - scroll_left + g;
@@ -1418,13 +1417,7 @@ export function paintFrame(
         continue;
 
       job_value[jobs] = value;
-      job_style[jobs] = effective_style(
-        layout,
-        col,
-        style,
-        col * style_stride + style_id,
-        style_cache,
-      );
+      job_style[jobs] = looks.of(layout.columns[col], style);
       job_text_right[jobs] = text_right;
       job_col[jobs] = col;
       job_offset[jobs] = i;
@@ -1815,29 +1808,6 @@ function paint_text_mark(
       ? box.y + box.h / 2
       : text_block_top(style.verticalAlign, box.y, box.h, line_height, zoom) + line_height / 2;
   ctx.fillRect(left, Math.round(cy), width, 1);
-}
-
-/**
- * The style a cell paints in: the column's `cellStyle` under the cell's own,
- * which wins on any shared property. Without a column style there is no
- * merge (and no allocation); otherwise one merge is kept per (column,
- * view-local style id) in `style_cache`.
- */
-function effective_style(
-  layout: RenderLayout,
-  col: number,
-  style: CellStyle,
-  style_key: number,
-  style_cache: Map<number, CellStyle>,
-): CellStyle {
-  const column_style = layout.columns[col]?.cellStyle;
-  if (column_style === undefined) return style;
-  let effective = style_cache.get(style_key);
-  if (effective === undefined) {
-    effective = { ...column_style, ...style };
-    style_cache.set(style_key, effective);
-  }
-  return effective;
 }
 
 /** The size of text without its own, in canvas px. */

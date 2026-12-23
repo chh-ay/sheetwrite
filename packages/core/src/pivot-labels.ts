@@ -17,31 +17,27 @@ export interface PivotAxisFormats {
   readonly columns: readonly (string | undefined)[];
 }
 
-/** The own number format of a cell, without its column's; undefined when it has none. */
-export type CellNumberFormat = (sheet: SheetId, row: number, col: number) => string | undefined;
+/** The number format a cell shows in; undefined for General. */
+export type ShownNumberFormat = (sheet: SheetId, row: number, col: number) => string | undefined;
 
 /**
  * The sheet column of source field `field` of `pivot`, and the number format
- * of the field: that of its first data cell, else its sheet column's, the
- * precedence the grid paints with. Excel takes a pivot field's format from
- * its source the same way. Null when the source or its table is gone.
+ * of the field: the one its first data cell shows in. Excel takes a pivot
+ * field's format from its source the same way. Null when the source or its
+ * table is gone.
  */
 function field_source(
   pivot: PivotDefinition,
   field: number,
   sheets: readonly Sheet[],
-  own_format: CellNumberFormat,
+  format_at: ShownNumberFormat,
 ): { column: Column | undefined; format: string | undefined } | null {
   const tables = sheets.flatMap((sheet) => sheet.tables ?? []);
   const span = sourceFieldSpan(pivot.source, field, tables);
   if (span === null) return null;
 
   const column = sheets.find((sheet) => sheet.id === span.sheet)?.columns[span.col];
-  const format =
-    own_format(span.sheet, span.startRow, span.col) ??
-    column?.cellStyle?.numberFormat ??
-    column?.numberFormat;
-  return { column, format };
+  return { column, format: format_at(span.sheet, span.startRow, span.col) };
 }
 
 /**
@@ -54,9 +50,9 @@ export function pivotFieldIsDate(
   pivot: PivotDefinition,
   field: number,
   sheets: readonly Sheet[],
-  own_format: CellNumberFormat,
+  format_at: ShownNumberFormat,
 ): boolean {
-  const source = field_source(pivot, field, sheets, own_format);
+  const source = field_source(pivot, field, sheets, format_at);
   return source?.column?.type === "date" || numberFormatDateKind(source?.format) === "date";
 }
 
@@ -67,13 +63,13 @@ export function pivotFieldIsDate(
 export function pivotAxisFormats(
   pivot: PivotDefinition,
   sheets: readonly Sheet[],
-  own_format: CellNumberFormat,
+  shown_format: ShownNumberFormat,
 ): PivotAxisFormats | null {
   // A grouped field's items are text ("Jan", "0-9"), so its labels keep General.
   const format_of = (field: number) =>
     field >= PIVOT_GROUP_FIELD_BASE
       ? undefined
-      : field_source(pivot, field, sheets, own_format)?.format;
+      : field_source(pivot, field, sheets, shown_format)?.format;
   const rows = pivot.rows.map(format_of);
   const columns = pivot.columns.map(format_of);
   return rows.some(Boolean) || columns.some(Boolean) ? { rows, columns } : null;

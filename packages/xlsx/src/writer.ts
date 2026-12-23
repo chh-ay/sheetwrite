@@ -547,22 +547,33 @@ export function checkedSnapshot(
   return checked.value;
 }
 
-function warn_of_lost_formulas(
+function warn_of_lost_content(
   file: XlsxFile,
   sheets: readonly SheetSnapshot[],
   context: XlsxCodecContext,
 ): void {
   const names = new Map(sheets.map(({ id, name }) => [id, name]));
-  for (const { sheet, row, col, kind, formula, reason } of file.lostFormulas()) {
-    emitWarning(context, {
-      code: kind === "refused" ? "formula-loss" : "external-formula",
-      message:
-        kind === "refused"
-          ? `Formula ${formula} was written as its value because Excel refuses it (${reason})`
-          : "External-data formula was neutralized as inert text on export",
-      sheet: names.get(sheet),
-      cell: cellA1(row, col),
-    });
+  for (const { sheet, row, col, kind, formula, reason } of file.lostContent()) {
+    const place = { sheet: names.get(sheet), cell: cellA1(row, col) };
+    if (kind === "refused") {
+      emitWarning(context, {
+        ...place,
+        code: "formula-loss",
+        message: `Formula ${formula} was written as its value because Excel refuses it (${reason})`,
+      });
+    } else if (kind === "live-data") {
+      emitWarning(context, {
+        ...place,
+        code: "external-formula",
+        message: "External-data formula was neutralized as inert text on export",
+      });
+    } else {
+      emitWarning(context, {
+        ...place,
+        code: "unsupported-feature",
+        message: "The error #GETTING_DATA was written as #N/A, because an XLSX file can't hold it",
+      });
+    }
   }
 }
 
@@ -717,7 +728,7 @@ function* write_workbook(
 
   for (const sheet of written) yield* sheet.write(file);
   yield* file.writePlainSheet(metadata.map((value, row) => [{ row, col: 0, format: 0, value }]));
-  warn_of_lost_formulas(file, ordered, context);
+  warn_of_lost_content(file, ordered, context);
 
   parts.add(pivots?.parts ?? [], pivots?.overrides);
   parts.add(slicers?.parts ?? [], slicers?.overrides);
@@ -831,10 +842,13 @@ export async function* streamWorkbook(
   const has_macros =
     hook?.contentTypeOverrides?.some(({ part }) => part === "xl/workbook.xml") === true;
 
-  const file = await XlsxFile.open(cells, has_macros, {
+  const file_limits = {
     partBytes: context.limits.maxEntryUncompressedBytes,
     fileBytes: context.limits.maxTotalUncompressedBytes,
-  });
+  };
+  const file = await (cells === undefined
+    ? XlsxFile.open(has_macros, file_limits)
+    : cells.openFile(has_macros, file_limits));
   let size = 0;
   function* taken(): Generator<Uint8Array> {
     const bytes = file.take();

@@ -722,6 +722,11 @@ impl SpillState {
             })
     }
 
+    #[cfg(test)]
+    pub(crate) const fn has_blockers(&self) -> bool {
+        !self.blockers.is_empty()
+    }
+
     /// Replaces the host blockers, reporting whether they changed.
     pub(crate) fn set_blockers(&mut self, blockers: Vec<SpillBlocker>) -> bool {
         if self.blockers == blockers {

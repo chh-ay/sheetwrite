@@ -20,6 +20,11 @@ pub(in crate::store) fn whole_store(store: &CellStore) -> Vec<String> {
         format!("tabs {:?}", store.tabs.names()),
         format!("objects {}", store.objects.as_transfer()),
     ];
+    let loops = store.circular.spill_loops().iter();
+    lines.extend(loops.map(|formulas| {
+        let places = formulas.iter().map(|&id| store.formula_slots.location(id));
+        format!("spill loop {:?}", places.collect::<Vec<_>>())
+    }));
     for sheet in SheetHandle::all(&store.sheets) {
         add_cells(store, sheet, &mut lines);
         add_calculation(store, sheet, &mut lines);

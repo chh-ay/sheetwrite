@@ -2,6 +2,7 @@
 // number format when the cell had none.
 
 import { cellEditText, type ParsedEntry, parseCellEntry } from "./cell-input.js";
+import { cellLook } from "./cell-look.js";
 import type { CellFormat, CellScalar, CellStyle, CellValue, Column } from "./types/cell.js";
 
 /** What a cell held when its editor opened, and the text it opened with. */
@@ -9,11 +10,6 @@ export interface OpenedCell {
   readonly text: string;
   /** Its formula, error or value. */
   readonly content: CellScalar;
-}
-
-/** A cell's effective number format: its own, then its column's. */
-export function cellNumberFormat(style: CellStyle, column: Column | undefined): string | undefined {
-  return style.numberFormat ?? column?.cellStyle?.numberFormat ?? column?.numberFormat;
 }
 
 /**
@@ -33,7 +29,7 @@ export function typedEntry(
   return parseCellEntry(
     input,
     column?.type ?? "text",
-    cellNumberFormat(style, column),
+    cellLook(column, style).numberFormat,
     column?.numberLocale,
   );
 }
@@ -49,7 +45,7 @@ export function entryStyle(
 ): CellStyle {
   if (entryFormat === undefined) return style;
 
-  const current = cellNumberFormat(style, column);
+  const { numberFormat: current } = cellLook(column, style);
   return current === undefined || current === "General"
     ? { ...style, numberFormat: entryFormat }
     : style;

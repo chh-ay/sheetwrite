@@ -67,6 +67,7 @@ pub(super) struct OldCell {
     pub(super) at: CellPos,
     pub(super) start: usize,
     pub(super) end: usize,
+    pub(super) row_style: Option<u32>,
     pub(super) kept: KeptAttributes,
     pub(super) formula: Option<OldFormula>,
 }

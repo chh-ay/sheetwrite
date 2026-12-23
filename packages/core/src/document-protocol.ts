@@ -9,22 +9,12 @@
 import { rangeA1 } from "./a1.js";
 import { isBase64Text } from "./base64-text.js";
 import { cellErrorCode } from "./cell-error.js";
+import { isCellFontFamily, MAX_FONT_FAMILY_LENGTH } from "./cell-style-fields.js";
 import {
-  isCellAlign,
-  isCellFontFamily,
-  isCellIndent,
-  isCellNumberFormat,
-  isCellPatternStyle,
-  isCellTextRotation,
-  isCellUnderline,
-  isCellVerticalAlign,
-  MAX_CELL_INDENT,
-  MAX_FONT_FAMILY_LENGTH,
-  MAX_GRADIENT_STOPS,
-  MAX_NUMBER_FORMAT_LENGTH,
-  MAX_TEXT_ROTATION,
-  sanitizeGradientFill,
-} from "./cell-style-fields.js";
+  assertColumnNumberFormats,
+  validateCellStyle,
+  validateColumnStyles,
+} from "./cell-style-validation.js";
 import {
   MAX_CHART_SERIES,
   MAX_CHARTS_PER_SHEET,
@@ -1004,6 +994,7 @@ export function assertWorkbookAllocationLimits(
     }
   }
 
+  assertColumnNumberFormats(workbook.sheets.flatMap(({ columns }) => columns));
   let metadata_entries = workbook.namedRanges?.length ?? 0;
   if (metadata_entries > limits.maxMetadataEntries) {
     throw new SnapshotResourceError(
@@ -1070,13 +1061,6 @@ function scalar(value: unknown): boolean {
   );
 }
 
-// Every cell operation checks a style, so these fields are read inline, not through `checkFields`.
-const STYLE_FLAGS = ["bold", "italic", "strikethrough", "wrap", "shrinkToFit"];
-const STYLE_COLORS = ["color", "backgroundColor", "patternColor"];
-const DIAGONAL_BORDER_FIELDS = fieldRules({
-  up: "boolean?",
-  down: "boolean?",
-});
 const COLUMN_KEY_FIELDS = fieldRules({ key: "id", header: "string" });
 const COLUMN_OPTIONAL_FIELDS = fieldRules({
   numberFormat: "string?",
@@ -1088,149 +1072,6 @@ const TEXT_MATCH_FIELDS = fieldRules({
   text: "string",
   matchCase: "boolean?",
 });
-const BORDER_COLOR_FIELDS = fieldRules({ color: "string?" });
-
-function validate_cell_border(
-  value: unknown,
-  path: string,
-  errors: DocumentValidationError[],
-  read: FieldReader,
-  diagonal = false,
-): void {
-  const border = recordAt(value, path, errors);
-  if (!border) return;
-  checkFields(border, path, errors, BORDER_COLOR_FIELDS, read);
-  const width = read(border, "width");
-  if (width !== undefined && (!finiteNumber(width) || width < 0)) {
-    invalid(errors, `${path}.width`, "Border width must be finite and non-negative");
-  }
-  const style = read(border, "style");
-  if (style !== undefined && !["solid", "dashed", "dotted"].includes(String(style))) {
-    invalid(errors, `${path}.style`, "Border style is invalid");
-  }
-  if (diagonal) checkFields(border, path, errors, DIAGONAL_BORDER_FIELDS, read);
-}
-
-function validate_cell_style(
-  value: unknown,
-  path: string,
-  errors: DocumentValidationError[],
-  read: FieldReader = ownValue,
-): void {
-  const style = recordAt(value, path, errors);
-  if (!style) return;
-  for (const key of STYLE_FLAGS) {
-    const flag = read(style, key);
-    if (flag !== undefined && typeof flag !== "boolean") {
-      checkValue(flag, path, errors, key, "boolean?");
-    }
-  }
-
-  const underline = read(style, "underline");
-  if (underline !== undefined && !isCellUnderline(underline)) {
-    invalid(
-      errors,
-      `${path}.underline`,
-      "underline must be a boolean, double, singleAccounting, or doubleAccounting",
-    );
-  }
-
-  for (const key of STYLE_COLORS) {
-    const color = read(style, key);
-    if (color !== undefined && typeof color !== "string") {
-      checkValue(color, path, errors, key, "string?");
-    }
-  }
-
-  const pattern_style = read(style, "patternStyle");
-  if (pattern_style !== undefined && !isCellPatternStyle(pattern_style)) {
-    invalid(errors, `${path}.patternStyle`, "patternStyle must be one of Excel's pattern styles");
-  }
-
-  const gradient_fill = read(style, "gradientFill");
-  if (gradient_fill !== undefined && !sanitizeGradientFill(gradient_fill)) {
-    invalid(
-      errors,
-      `${path}.gradientFill`,
-      `gradientFill must have 1-${MAX_GRADIENT_STOPS} #RRGGBB stops at positions from 0 to 1`,
-    );
-  }
-
-  const font_size = read(style, "fontSize");
-  if (font_size !== undefined && (!finiteNumber(font_size) || font_size < 0)) {
-    invalid(errors, `${path}.fontSize`, "fontSize must be finite and non-negative");
-  }
-
-  const align = read(style, "align");
-  if (align !== undefined && !isCellAlign(align)) {
-    invalid(
-      errors,
-      `${path}.align`,
-      "align must be left, center, right, fill, justify, centerAcrossSelection, or distributed",
-    );
-  }
-
-  const vertical_align = read(style, "verticalAlign");
-  if (vertical_align !== undefined && !isCellVerticalAlign(vertical_align)) {
-    invalid(
-      errors,
-      `${path}.verticalAlign`,
-      "verticalAlign must be top, middle, bottom, justify, or distributed",
-    );
-  }
-
-  const indent = read(style, "indent");
-  if (indent !== undefined && !isCellIndent(indent)) {
-    invalid(errors, `${path}.indent`, `indent must be an integer from 0 to ${MAX_CELL_INDENT}`);
-  }
-
-  const text_rotation = read(style, "textRotation");
-  if (text_rotation !== undefined && !isCellTextRotation(text_rotation)) {
-    invalid(
-      errors,
-      `${path}.textRotation`,
-      `textRotation must be an integer from -${MAX_TEXT_ROTATION} to ${MAX_TEXT_ROTATION}, or vertical`,
-    );
-  }
-
-  const font_family = read(style, "fontFamily");
-  if (
-    font_family !== undefined &&
-    (typeof font_family !== "string" || !isCellFontFamily(font_family))
-  ) {
-    invalid(
-      errors,
-      `${path}.fontFamily`,
-      `fontFamily must be 1-${MAX_FONT_FAMILY_LENGTH} letters, digits, spaces, ".", "_" or "-"`,
-    );
-  }
-
-  const number_format = read(style, "numberFormat");
-  if (
-    number_format !== undefined &&
-    (typeof number_format !== "string" || !isCellNumberFormat(number_format))
-  ) {
-    invalid(
-      errors,
-      `${path}.numberFormat`,
-      `numberFormat must be 1-${MAX_NUMBER_FORMAT_LENGTH} characters without control characters`,
-    );
-  }
-
-  const borders = read(style, "border");
-  if (borders !== undefined) {
-    const border_record = recordAt(borders, `${path}.border`, errors);
-    if (border_record) {
-      for (const side of ["all", "top", "right", "bottom", "left", "diagonal"]) {
-        const border = read(border_record, side);
-        if (border !== undefined) {
-          validate_cell_border(border, `${path}.border.${side}`, errors, read, side === "diagonal");
-        }
-      }
-    }
-  }
-}
-
 /**
  * A shifting `moveCells` (Insert or Delete with Shift cells) stays on its
  * sheet and moves along one axis.
@@ -1389,10 +1230,7 @@ function validate_column_shape(
     invalid(errors, `${path}.type`, "Column type is invalid");
   }
   checkFields(column, path, errors, COLUMN_OPTIONAL_FIELDS);
-  for (const key of ["headerStyle", "cellStyle"]) {
-    const style = ownValue(column, key);
-    if (style !== undefined) validate_cell_style(style, `${path}.${key}`, errors);
-  }
+  validateColumnStyles(column, path, errors);
 }
 
 function validate_conditional_predicate(
@@ -2185,7 +2023,7 @@ function validate_cell_shape(
   const style = ownValue(cell, "style");
   if (style === undefined || valid_styles?.has(style)) return;
   const error_count = errors.length;
-  validate_cell_style(style, `${path}.style`, errors);
+  validateCellStyle(style, `${path}.style`, errors);
   if (errors.length === error_count) valid_styles?.add(style);
 }
 
@@ -2268,7 +2106,7 @@ function is_valid_walked_cell(
   const style = read(entry, "style");
   if (style === undefined || valid_styles.has(style)) return true;
   const style_errors: DocumentValidationError[] = [];
-  validate_cell_style(style, "", style_errors, read);
+  validateCellStyle(style, "", style_errors, read);
   if (style_errors.length > 0) return false;
   valid_styles.add(style);
   return true;
@@ -2295,7 +2133,7 @@ function validate_conditional_format_shape(
     validate_range_shape(range, `${path}.ranges[${index}]`, errors);
   });
   validate_conditional_predicate(ownValue(format, "when"), `${path}.when`, errors);
-  validate_cell_style(ownValue(format, "style"), `${path}.style`, errors);
+  validateCellStyle(ownValue(format, "style"), `${path}.style`, errors);
   checkField(format, path, errors, "stopIfTrue", "boolean?");
 }
 
@@ -2744,7 +2582,7 @@ function validate_block_shape(
       ? undefined
       : arrayAt(style_table_value, `${path}.styleTable`, errors);
   style_table?.forEach((style, index) => {
-    validate_cell_style(style, `${path}.styleTable[${index}]`, errors);
+    validateCellStyle(style, `${path}.styleTable[${index}]`, errors);
   });
 
   const style_ids_value = ownValue(block, "styleIds");
@@ -2862,7 +2700,7 @@ export function validateDocumentOperationShape(
       validate_address(ownValue(operation, "addr"), `${path}.addr`, errors);
       validate_cell_value_shape(ownValue(operation, "value"), `${path}.value`, errors);
       const style = ownValue(operation, "style");
-      if (style !== undefined) validate_cell_style(style, `${path}.style`, errors);
+      if (style !== undefined) validateCellStyle(style, `${path}.style`, errors);
       break;
     }
 
@@ -2886,7 +2724,7 @@ export function validateDocumentOperationShape(
     case "setRangeStyle": {
       validate_range_shape(ownValue(operation, "range"), `${path}.range`, errors);
       const style = ownValue(operation, "style");
-      if (style !== null) validate_cell_style(style, `${path}.style`, errors);
+      if (style !== null) validateCellStyle(style, `${path}.style`, errors);
       break;
     }
 
@@ -3436,8 +3274,8 @@ function check_dependencies(value: unknown, path: string, errors: DocumentValida
     if (scope !== "layout" && scope !== "values") {
       invalid(errors, `${dependency_path}.scope`, "scope must be layout or values");
     }
-
     const digest = ownValue(dependency, "digest");
+    if (digest === undefined && scope === "values") continue;
     if (typeof digest !== "string" || !/^[\da-f]{16}$/.test(digest)) {
       invalid(errors, `${dependency_path}.digest`, "digest must be 16 lowercase hex digits");
     }

@@ -428,6 +428,10 @@ async function verify_mounted_framework_consumers(consumer_root: string): Promis
     for (const framework of ["react", "vue", "svelte"] as const) {
       const page = await browser.newPage();
       const errors: string[] = [];
+      let engine_downloads = 0;
+      page.on("request", (request) => {
+        if (request.url().includes("sheetwrite_wasm_bg")) engine_downloads += 1;
+      });
       page.on("pageerror", (error) => errors.push(error.message));
       page.on("console", (message) => {
         if (message.type() === "error") errors.push(message.text());
@@ -455,6 +459,13 @@ async function verify_mounted_framework_consumers(consumer_root: string): Promis
       }
       if (errors.length > 0) {
         throw new Error(`${framework} packed consumer browser errors:\n${errors.join("\n")}`);
+      }
+      // The page's own script (`@sheetwrite/core/vite`) starts the download, and the loader uses it.
+      const is_early = (await page.content()).includes("sheetwriteEngineDownload={address");
+      if (!is_early || engine_downloads !== 1) {
+        throw new Error(
+          `${framework} packed consumer: early engine download ${is_early}, ${engine_downloads} downloads`,
+        );
       }
       await page.close();
     }
@@ -584,6 +595,15 @@ try {
   await run([executable], executable_root);
   await run(["npm", "run", "runtime:queries"], consumer_root);
   await run(["npm", "run", "runtime:entries"], consumer_root);
+  await run(["npm", "run", "runtime:saves"], consumer_root);
+  // An app with another version of core than the add-on's gets both installed.
+  const installed = join(consumer_root, "node_modules/@sheetwrite");
+  const addon_modules = join(installed, "xlsx/node_modules");
+  for (const name of ["core", "wasm"]) {
+    await cp(join(installed, name), join(addon_modules, "@sheetwrite", name), { recursive: true });
+  }
+  await run(["npm", "run", "runtime:saves"], consumer_root);
+  await rm(addon_modules, { recursive: true });
 
   // The Vite build must have compiled the packed Svelte adapter and retained
   // its operational-event wiring, in addition to the mounted browser proof.

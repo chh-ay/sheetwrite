@@ -21,6 +21,10 @@ const TILE_ROWS_MAX: u32 = 1024;
 pub struct PlacedBlock {
     pub first: CellPos,
     pub block: CellBlock,
+    /// The cells without a value of their own that the file has with format 0: a formula fills
+    /// them, or their column has another format. In `block` they look like cells the file doesn't
+    /// have.
+    pub plain_blanks: Vec<CellPos>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -63,6 +67,7 @@ struct Tile {
     builder: CellBlockBuilder,
     /// The shared strings this block already has.
     shared: FxHashMap<u32, TextId>,
+    plain_blanks: Vec<CellPos>,
 }
 
 impl Tiles {
@@ -75,6 +80,15 @@ impl Tiles {
         self.finished.pop_front()
     }
 
+    /// Sets one of [`PlacedBlock::plain_blanks`].
+    pub(super) fn set_plain_blank(&mut self, at: CellPos) -> Result<()> {
+        self.change_tile(at, |tile| {
+            tile.cell_count += 1;
+            tile.plain_blanks.push(at);
+            Ok(())
+        })
+    }
+
     /// Sets a cell. Its row is the one of the cell before or further down.
     pub(super) fn set(
         &mut self,
@@ -82,6 +96,15 @@ impl Tiles {
         style: u32,
         value: Value<'_>,
         formula: Option<Formula<'_>>,
+    ) -> Result<()> {
+        self.change_tile(at, |tile| tile.set(at, style, value, formula))
+    }
+
+    /// Changes the open block that `at` belongs to. One that ends above it is finished.
+    fn change_tile(
+        &mut self,
+        at: CellPos,
+        change: impl FnOnce(&mut Tile) -> Result<()>,
     ) -> Result<()> {
         let index = usize_from_u32(at.col.index().div_euclid(TILE_COLUMNS));
         if self.strips.len() <= index {
@@ -93,26 +116,10 @@ impl Tiles {
             self.finished.extend(strip.finish());
         }
 
-        let tile = match &mut strip.open {
+        change(match &mut strip.open {
             Some(tile) => tile,
             None => strip.open.insert(Tile::new(at, strip.next_row_count)?),
-        };
-
-        let offset = CellOffset {
-            row: at.row.index() - tile.first.row.index(),
-            column: at.col.index() - tile.first.col.index(),
-        };
-        tile.cell_count += 1;
-
-        let source = tile.source(value)?;
-        let content = match formula {
-            Some(new) => tile.formula(new, source)?,
-            None => source,
-        };
-
-        tile.builder.set_content(offset, content)?;
-        tile.builder.set_style(offset, style)?;
-        Ok(())
+        })
     }
 }
 
@@ -138,6 +145,7 @@ impl Strip {
         Some(PlacedBlock {
             first: tile.first,
             block: tile.builder.finish(),
+            plain_blanks: tile.plain_blanks,
         })
     }
 }
@@ -159,11 +167,36 @@ impl Tile {
             cell_count: 0,
             builder: CellBlockBuilder::new(size, BlockParts::ContentAndStyles)?,
             shared: FxHashMap::default(),
+            plain_blanks: Vec::new(),
         })
     }
 
     const fn reaches(&self, at: CellPos) -> bool {
         at.row.index() < self.first.row.index() + self.row_count
+    }
+
+    fn set(
+        &mut self,
+        at: CellPos,
+        style: u32,
+        value: Value<'_>,
+        formula: Option<Formula<'_>>,
+    ) -> Result<()> {
+        let offset = CellOffset {
+            row: at.row.index() - self.first.row.index(),
+            column: at.col.index() - self.first.col.index(),
+        };
+        self.cell_count += 1;
+
+        let source = self.source(value)?;
+        let content = match formula {
+            Some(new) => self.formula(new, source)?,
+            None => source,
+        };
+
+        self.builder.set_content(offset, content)?;
+        self.builder.set_style(offset, style)?;
+        Ok(())
     }
 
     fn source(&mut self, value: Value<'_>) -> Result<CellSource> {
