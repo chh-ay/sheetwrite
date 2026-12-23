@@ -188,12 +188,12 @@ class MailingAdapter extends MemoryPersistenceAdapter {
   ): ReturnType<MemoryPersistenceAdapter["commit"]> {
     const response = await super.commit(request);
     if (response.status === "applied") {
-      const { operations, clientMutationId, authorId } = request;
+      const { operations, clientMutationId: client_mutation_id, authorId: author_id } = request;
       this.sent.push({
         version: response.version,
         operations: structuredClone(operations) as DocumentOp[],
-        clientMutationId,
-        ...(authorId === undefined ? {} : { authorId }),
+        clientMutationId: client_mutation_id,
+        ...(author_id === undefined ? {} : { authorId: author_id }),
       });
     }
 
