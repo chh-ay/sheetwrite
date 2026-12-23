@@ -15,6 +15,30 @@ function address_of(source) {
   return source instanceof Request ? source.url : undefined;
 }
 
+/** True when the bundler built for development; without a bundler, a browser has no `process`. */
+function is_development_build() {
+  try {
+    return process.env.NODE_ENV === "development";
+  } catch (error) {
+    if (error instanceof ReferenceError) return false;
+    throw error;
+  }
+}
+
+/**
+ * In development, tells how a page that starts with a sheet gets the engine sooner. A sheet
+ * opened after the page has loaded doesn't need it.
+ */
+function note_late_download() {
+  if (globalThis.document?.readyState !== "interactive" || !is_development_build()) return;
+
+  console.info(
+    "Sheetwrite: this page starts with a sheet, but downloads the engine only after its JavaScript. " +
+      "On a first visit, the sheet then appears later than with Sheetwrite 0.8. " +
+      "One line lets both load at the same time: https://www.sheetwrite.dev/docs/start/first-load/",
+  );
+}
+
 /**
  * Takes the page's download over, once: a response can be read only once. Returns undefined when
  * there is none or it isn't the engine `source` names, such as an error page or the engine of
@@ -25,9 +49,11 @@ function address_of(source) {
 export async function takePageDownload(source) {
   const download = globalThis.sheetwriteEngineDownload;
   const address = address_of(source);
-  if (!download || address === undefined) return undefined;
+  if (address === undefined) return undefined;
 
   globalThis.sheetwriteEngineDownload = null;
+  if (download === undefined) note_late_download();
+  if (!download) return undefined;
   const response = await download.response;
   if (!response) return undefined;
 

@@ -71,7 +71,7 @@ export interface PageDownload {
 declare global {
   /**
    * The engine download that the page's HTML started, for the loader to take
-   * over; it sets `null` then. `engineDownloadScript` from
+   * over; it sets `null` with the first download. `engineDownloadScript` from
    * `@sheetwrite/core/engine-download` writes the script that sets it.
    */
   var sheetwriteEngineDownload: PageDownload | null | undefined;
