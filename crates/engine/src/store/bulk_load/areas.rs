@@ -80,10 +80,11 @@ impl SheetLoad<PlacedCells> {
     /// Takes the cells of `area` out of the load, with their formats.
     pub(crate) fn clear(&mut self, area: Area) {
         let places = self.places(area);
-        self.set_cells -= match &mut self.cells {
+        let cleared: usize = match &mut self.cells {
             Cells::Staged(blocks) => blocks.iter_mut().map(|block| block.clear(area)).sum(),
             Cells::Paged(cells) => places.map(|at| usize::from(clear_cell(cells, at))).sum(),
         };
+        self.set_cells -= cleared;
     }
 
     /// The cells of `area` with a value. Formulas aren't among them.
