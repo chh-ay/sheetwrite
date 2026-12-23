@@ -411,6 +411,8 @@ enum LookupArg {
 struct WrittenShape {
     rows: usize,
     columns: usize,
+    /// The sheet of a reference; computed values are never larger than stored.
+    sheet: Option<SheetHandle>,
 }
 
 impl WrittenShape {
@@ -418,6 +420,7 @@ impl WrittenShape {
         Self {
             rows: (range.row_end - range.row_start) as usize + 1,
             columns: (range.col_end - range.col_start) as usize + 1,
+            sheet: Some(range.sheet),
         }
     }
 
@@ -453,13 +456,16 @@ impl LookupArg {
         }
     }
 
-    /// The value at `row` and `column`; `None` outside the written shape. A
-    /// written cell that the sheet doesn't store is empty.
+    /// The value at `row` and `column`; `None` outside the written shape.
     fn cell(&self, store: &CellStore, row: usize, column: usize) -> Option<Value> {
         let (rows, columns) = self.shape();
         if row >= rows || column >= columns {
             let written = self.written();
-            return (row < written.rows && column < written.columns).then_some(Value::Blank);
+            if row >= written.rows || column >= written.columns {
+                return None;
+            }
+
+            return written.sheet.map(|sheet| store.unstored_cell(sheet));
         }
 
         match self {
@@ -641,7 +647,7 @@ impl CellStore {
             Func::XLookup => {
                 let found = self.xlookup_position(arguments, at, pass)?;
                 let result = self.lookup_arg(&arguments[2], at.deeper(), ListPart::Whole, pass)?;
-                let WrittenShape { rows, columns } = result.written();
+                let WrittenShape { rows, columns, .. } = result.written();
 
                 Ok(match found.block(rows, columns)? {
                     Some(block) => result
@@ -1037,7 +1043,12 @@ impl CellStore {
         let rows = matrix.rows;
         let columns = matrix.columns;
         let values = std::mem::take(&mut matrix.values);
-        let written = reference.map_or(WrittenShape { rows, columns }, WrittenShape::of);
+        let computed = WrittenShape {
+            rows,
+            columns,
+            sheet: None,
+        };
+        let written = reference.map_or(computed, WrittenShape::of);
 
         Ok(LookupArg::Values {
             rows,

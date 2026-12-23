@@ -24,3 +24,4 @@ pub mod sheets;
 pub mod undo_steps;
 pub mod window;
 pub mod workbook;
+pub mod xlsx;

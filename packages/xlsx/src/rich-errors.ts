@@ -6,7 +6,7 @@
 // and, for a formula result, why the formula returned it. A cell written as
 // `t="e"` with `#SPILL!` or `#CALC!` itself makes Excel repair the file.
 
-import { type XmlElement, xmlAttribute, xmlChild, xmlChildren } from "./xml.js";
+import { type XmlElement, xmlAttribute, xmlChildren } from "./xml.js";
 
 const RICH_DATA_RELATIONSHIP_NS = "http://schemas.microsoft.com/office/2017/06/relationships";
 export const RICH_VALUE_REL = `${RICH_DATA_RELATIONSHIP_NS}/rdRichValue`;
@@ -201,37 +201,6 @@ const ERROR_CODES = new Map<number, RichErrorCode>([
   [ERROR_TYPES["#SPILL!"], "#SPILL!"],
   [ERROR_TYPES["#CALC!"], "#CALC!"],
 ]);
-
-/**
- * The rich value that each value metadata block of the metadata part `root`
- * names, by block (a cell's `vm` less 1); undefined for a block that names
- * none.
- */
-export function richValueMetadata(root: XmlElement): readonly (number | undefined)[] {
-  const types = xmlChild(root, "metadataTypes");
-  const type_names = (types ? xmlChildren(types, "metadataType") : []).map((type) =>
-    xmlAttribute(type, "name"),
-  );
-  const future = xmlChildren(root, "futureMetadata").find(
-    (element) => xmlAttribute(element, "name") === RICH_VALUE_TYPE,
-  );
-  const rich_values = (future ? xmlChildren(future, "bk") : []).map((block) => {
-    const extensions = xmlChild(block, "extLst");
-    const extension = (extensions ? xmlChildren(extensions, "ext") : []).find(
-      (candidate) => xmlAttribute(candidate, "uri") === RICH_VALUE_EXTENSION,
-    );
-    const reference = extension ? xmlChild(extension, "rvb") : undefined;
-    const index = Number(reference ? xmlAttribute(reference, "i") : undefined);
-    return Number.isInteger(index) ? index : undefined;
-  });
-  const value_metadata = xmlChild(root, "valueMetadata");
-  return (value_metadata ? xmlChildren(value_metadata, "bk") : []).map((block) => {
-    const record = xmlChildren(block, "rc").find(
-      (candidate) => type_names[Number(xmlAttribute(candidate, "t")) - 1] === RICH_VALUE_TYPE,
-    );
-    return record ? rich_values[Number(xmlAttribute(record, "v"))] : undefined;
-  });
-}
 
 /**
  * The error each rich value of `values` holds, by index, read against the

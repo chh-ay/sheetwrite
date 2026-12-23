@@ -1,4 +1,5 @@
 import { downloadBytesIn } from "./download.js";
+import { requestEngineFamily } from "./engine.js";
 import { type FileKind, pickFile } from "./file-picker.js";
 import type { RibbonButtonSpec } from "./ribbon/command-spec.js";
 import { Scope } from "./scope.js";
@@ -90,6 +91,8 @@ async function open_picked_file(
 
 /** File › Import XLSX. */
 export function pickXlsxWorkbook(grid: Grid, host: HTMLElement, lifetime: Scope): Promise<void> {
+  // It loads while the user looks for the file, so a small workbook opens without that wait.
+  requestEngineFamily("xlsxImport");
   return open_picked_file(host, lifetime, XLSX_FILES, async (file, run) => {
     const { confirmReplacement: confirm_replacement } = await import("./replace-warning.js");
     if (!(await confirm_replacement(grid, XLSX_FILES.label, run))) return;

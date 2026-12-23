@@ -28,6 +28,11 @@ const FORMULAS: &[&str] = &[
     "=MAX(Data!H1:I4)",
     "=COUNT(Data!A9:A11)",
     "=AVERAGE(Data!A9:A11)",
+    "=SUMSQ(Data!H1:H3)",
+    "=SUMSQ(Data!A9:A11)",
+    "=SUMXMY2(Data!A9:A11,Data!B9:B11)",
+    "=SUMX2MY2(Data!A1:A3,Data!H1:H3)",
+    "=SUMX2PY2(Data!H1:H3,Data!A1:A3)",
     "=MEDIAN(Data!A9:A11)",
     "=SMALL(Data!A9:A11,1)",
     "=CORREL(Data!A9:A11,Data!B9:B11)",
@@ -98,7 +103,7 @@ fn assert_same_as_with_room(edit: impl Fn(&mut CellStore, u32)) {
     let differences: Vec<_> = small
         .iter()
         .zip(&roomy)
-        .filter(|(small, roomy)| small != roomy)
+        .filter(|(left, right)| left != right)
         .collect();
     assert!(differences.is_empty(), "{differences:#?}");
 }
@@ -146,4 +151,55 @@ fn a_reference_to_a_removed_sheet_stays_an_error() {
     store.commit_sources();
 
     assert_eq!(shown(&store, formulas, 0, 0), "#REF!");
+}
+
+/// Only a sheet whose content is known has empty cells past its edge. A gap
+/// between the saved cells of a link reads as empty: Excel saves no cell for it.
+#[test]
+fn a_cell_that_was_not_saved_with_a_link_stays_unknown() {
+    let formulas = [
+        ("=[Budget.xlsx]Annual!A2", "0"),
+        ("=[Budget.xlsx]Annual!A9", "#REF!"),
+        ("=[Budget.xlsx]Annual!D1", "#REF!"),
+        ("=IFERROR([Budget.xlsx]Annual!A9,\"unknown\")", "unknown"),
+        ("=SUM([Budget.xlsx]Annual!A9:A11)", "#REF!"),
+        ("=SUMSQ([Budget.xlsx]Annual!D1:D3)", "#REF!"),
+        ("=COUNTIF([Budget.xlsx]Annual!A9:A11,5)", "#REF!"),
+        ("=INDEX([Budget.xlsx]Annual!A1:A12,9)", "#REF!"),
+        ("=OFFSET([Budget.xlsx]Annual!A1,8,0)", "#REF!"),
+        ("=VLOOKUP(7,[Budget.xlsx]Annual!A1:E3,2,FALSE)", "8"),
+        ("=VLOOKUP(7,[Budget.xlsx]Annual!A1:E3,5,FALSE)", "#REF!"),
+        (
+            "=XLOOKUP(7,[Budget.xlsx]Annual!A1:A3,[Budget.xlsx]Annual!D1:D3)",
+            "#REF!",
+        ),
+    ];
+    let mut store = CellStore::new();
+    let report = store.add_sheet(1, formulas.len());
+    let annual = store.add_external_sheet("Budget.xlsx", "Annual", 2, 3);
+    store.set_number(annual, 0, 0, 7.0, 0);
+    store.set_number(annual, 0, 1, 8.0, 0);
+    store.set_number(annual, 2, 0, 9.0, 0);
+    for (row, (formula, _)) in formulas.iter().enumerate() {
+        store.set_formula(report, row, 0, formula, 0);
+    }
+    store.commit_sources();
+
+    for (row, (formula, expected)) in formulas.iter().enumerate() {
+        assert_eq!(shown(&store, report, row, 0), *expected, "{formula}");
+    }
+}
+
+#[test]
+fn a_cell_that_is_not_loaded_yet_is_not_empty() {
+    let mut store = CellStore::new();
+    let data = store.add_paged_sheet(1, 8, 4, 1_000_000, DEFAULT_MAX_PAGED_DIRTY_CELLS);
+    let formulas = store.add_sheet(1, 2);
+    assert!(store.set_sheet_name(data, "data", "Data"));
+    store.set_formula(formulas, 0, 0, "=ISBLANK(Data!A8)", 0);
+    store.set_formula(formulas, 1, 0, "=ISBLANK(Data!A9)", 0);
+    store.commit_sources();
+
+    assert_ne!(shown(&store, formulas, 0, 0), "TRUE");
+    assert_eq!(shown(&store, formulas, 1, 0), "TRUE");
 }

@@ -4,6 +4,7 @@ import { errorMessage } from "./error-text.js";
 import { SheetwriteError } from "./errors.js";
 import type { ReadWindowController } from "./read-window-controller.js";
 import type { Scope } from "./scope.js";
+import { discardOpenedSnapshot } from "./snapshot-check.js";
 import { SheetwriteStore } from "./store.js";
 import { isStore, storeEngine } from "./store/engine-registry.js";
 import { resolveActiveSheet } from "./store/ranges.js";
@@ -45,6 +46,7 @@ export async function replaceDocument(
   const hide_status = show_busy_status(host, run);
   const free = (unused: WorkbookSnapshot | Store): void => {
     if (unused instanceof SheetwriteStore && unused !== host.store) unused.dispose();
+    else discardOpenedSnapshot(unused);
   };
   let unused = typeof source === "function" ? undefined : source;
 

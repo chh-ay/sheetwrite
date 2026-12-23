@@ -129,6 +129,10 @@ impl RangeContext<'_, '_> {
         row: usize,
         column: usize,
     ) -> Result<Option<f64>, FormulaError> {
+        // Past the sheet's last row or column every cell is empty.
+        if !source.cells.contains_cell(row, column) {
+            return Ok(None);
+        }
         if !source.cells.is_loaded(row, column) {
             return Err(not_loaded::unread_cell());
         }

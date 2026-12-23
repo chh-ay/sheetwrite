@@ -8,6 +8,7 @@
  * @packageDocumentation
  */
 
+export { addSnapshotCells } from "./add-snapshot-cells.js";
 export { cellA1, colToA1, labelToCol, rangeA1 } from "./a1.js";
 export { CELL_ERROR_CODES } from "./cell-error.js";
 export {
@@ -120,4 +121,11 @@ export {
   workbookTableNameKey,
 } from "./workbook-table.js";
 export { withXlsxFormulaEngine } from "./xlsx-formulas.js";
+export {
+  type SnapshotCells,
+  type XlsxCellProblem,
+  XlsxCells,
+  type XlsxRowRun,
+  type XlsxValue,
+} from "./xlsx-cells.js";
 export { DEFAULT_XLSX_RESOURCE_LIMITS, XlsxResourceError } from "./xlsx-resource-limits.js";

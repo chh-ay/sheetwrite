@@ -12,19 +12,19 @@ first, and each family loads the first time a formula or a feature needs it.
 
 ## What each family holds
 
-The main module holds the cells, recalculation, spilled arrays, and the standard math, lookup,
+The main module holds the cells, recalculation, spilled arrays, and the common math, lookup,
 text, logic, date and dynamic array functions. Each family holds the rest of one area:
 
 | Family | What it holds |
 | --- | --- |
 | `stats` | Descriptive statistics and ranking, distributions, hypothesis tests, regression, and the Excel 2007 statistics names such as `STDEV` and `NORMDIST` |
-| `finance` | Cash flow, loan, depreciation and securities functions such as `XIRR`, `CUMIPMT`, `DDB` and `PRICE` |
+| `finance` | Cash flow, loan, depreciation and securities functions such as `PMT`, `PV`, `IRR`, `DDB` and `PRICE` |
 | `engineering` | Base conversion and bit functions, complex numbers, Bessel functions and `CONVERT` |
 | `math` | Rounding and combinatorics, matrices, `AGGREGATE`, trigonometry, and Roman and base numerals |
 | `array` | Reshaping and grouping (`SORTBY`, `VSTACK`, `TOCOL`, `GROUPBY`, `PIVOTBY`), and the array results of `IF`, `IFS`, `SWITCH`, `CHOOSE`, `TRANSPOSE`, `CHOOSECOLS`, `CHOOSEROWS` and `TRIMRANGE` |
 | `lambda` | `LAMBDA`, named and `LET`-bound functions, `MAP`, `REDUCE`, `SCAN`, `BYROW`, `BYCOL`, `MAKEARRAY` and `ISOMITTED` |
-| `text` | `TEXTSPLIT`, `TEXTBEFORE`, `TEXTAFTER`, the regex functions and the byte text functions |
-| `dates` | Working-day and calendar functions such as `NETWORKDAYS.INTL`, `WORKDAY.INTL` and `DATEDIF` |
+| `text` | `TEXTSPLIT`, `TEXTBEFORE`, `TEXTAFTER`, the regex functions, the byte text functions, and `PROPER`, `REPT`, `CLEAN`, `CHAR`, `CODE`, `UNICHAR`, `UNICODE` and `NUMBERVALUE` |
+| `dates` | Working-day and calendar functions such as `NETWORKDAYS`, `WORKDAY`, `WEEKNUM`, `YEARFRAC`, `DAYS360` and `DATEDIF` |
 | `database` | `DSUM`, `DAVERAGE`, `DCOUNT`, `DGET` and the other database functions |
 | `pivot` | Pivot tables, `GETPIVOTDATA`, and the data model's relationships |
 | `dax` | The DAX language of the data model's measures |

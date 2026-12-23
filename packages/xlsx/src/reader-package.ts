@@ -1,16 +1,20 @@
 import type { WorkbookSnapshot } from "@sheetwrite/core";
-import { DEFAULT_WORKBOOK_TABLE_RESOURCE_LIMITS, validateSheetName } from "@sheetwrite/core/codec";
+import {
+  DEFAULT_WORKBOOK_TABLE_RESOURCE_LIMITS,
+  validateSheetName,
+  type XlsxCells,
+} from "@sheetwrite/core/codec";
 
 import { hasExcelDataModel } from "./data-model.js";
-import { dynamicArrayCellMetadata } from "./dynamic-array.js";
 import { readExternalLinks, type ImportedExternalLinks } from "./external-links.js";
 import { MAIN_NAMESPACES, META_STEM } from "./format.js";
 import { OpcPackage, type OpcRelationship, relationshipTypeMatches } from "./opc.js";
 import { isRetainedRelationship } from "./preservation.js";
+import { readCells, warnCellProblems } from "./reader-cells.js";
 import { parseSheet } from "./reader-sheet.js";
 import { metadataFromSheet } from "./reader-sidecar.js";
 import type { ParsedSheet, WorkbookSheetReference, ReaderResourceUsage } from "./reader-types.js";
-import { readerFailure, parseSharedStrings } from "./reader-values.js";
+import { readerFailure } from "./reader-values.js";
 import { assertResource, checkAbort, emitWarning, type XlsxCodecContext } from "./resources.js";
 import {
   RICH_DATA_RELATIONSHIPS,
@@ -18,7 +22,6 @@ import {
   RICH_VALUE_STRUCTURE_REL,
   type RichErrorCode,
   richErrorCodes,
-  richValueMetadata,
 } from "./rich-errors.js";
 import { ParsedStyles } from "./styles.js";
 import {
@@ -40,7 +43,7 @@ export interface LoadedWorkbookPackage {
   readonly workbookRelationships: readonly OpcRelationship[];
   readonly externalLinks: ImportedExternalLinks;
   readonly styles: ParsedStyles;
-  readonly sharedStrings: readonly string[];
+  readonly cells: XlsxCells;
 }
 
 export async function loadWorkbookPackage(
@@ -62,16 +65,8 @@ export async function loadWorkbookPackage(
     (relationship) =>
       relationshipTypeMatches(relationship.type, "styles") && !relationship.external,
   )?.target;
-  const shared_strings_part = workbook_relationships.find(
-    (relationship) =>
-      relationshipTypeMatches(relationship.type, "sharedStrings") && !relationship.external,
-  )?.target;
   const theme_part = workbook_relationships.find(
     (relationship) => relationshipTypeMatches(relationship.type, "theme") && !relationship.external,
-  )?.target;
-  const metadata_part = workbook_relationships.find(
-    (relationship) =>
-      relationshipTypeMatches(relationship.type, "sheetMetadata") && !relationship.external,
   )?.target;
   const rich_errors = await read_rich_errors(package_file, workbook_relationships);
   // Rich values that are all errors Sheetwrite reads leave nothing behind.
@@ -125,22 +120,6 @@ export async function loadWorkbookPackage(
   );
   package_file.release(style_parts);
 
-  if (shared_strings_part) await package_file.load([shared_strings_part]);
-  const shared_strings = parseSharedStrings(package_file, shared_strings_part, context);
-  if (shared_strings_part) package_file.release([shared_strings_part]);
-
-  // Excel's dynamic arrays are formula cells whose `cm` names this part's metadata.
-  if (metadata_part) {
-    await package_file.load([metadata_part]);
-    const metadata_root = package_file.readXml(metadata_part);
-    package_file.release([metadata_part]);
-    assertXmlRoot(metadata_root, "metadata", MAIN_NAMESPACES, metadata_part);
-    context.dynamicArrayMetadata = dynamicArrayCellMetadata(metadata_root);
-    // Excel's newer errors are error cells whose `vm` names this part's value metadata.
-    context.richErrorCodes = richValueMetadata(metadata_root).map((index) =>
-      index === undefined ? undefined : rich_errors[index],
-    );
-  }
   return {
     packageFile: package_file,
     workbookPart: workbook_part,
@@ -149,7 +128,7 @@ export async function loadWorkbookPackage(
     workbookRelationships: workbook_relationships,
     externalLinks: external_links,
     styles,
-    sharedStrings: shared_strings,
+    cells: await readCells(data, context),
   };
 }
 
@@ -232,14 +211,14 @@ export async function readSourceSheets(loaded: LoadedWorkbookPackage, context: X
     workbookPart: workbook_part,
     workbookRoot: workbook_root,
     styles,
-    sharedStrings: shared_strings,
+    cells,
     date1904,
   } = loaded;
   const references = discover_worksheets(package_file, workbook_part, workbook_root, context);
 
-  const usage: ReaderResourceUsage = { cells: 0, merges: 0 };
+  const usage: ReaderResourceUsage = { merges: 0 };
   const parsed_sheets: ParsedSheet[] = [];
-  for (const reference of references) {
+  for (const [place, reference] of references.entries()) {
     checkAbort(context);
     const worksheet_part = reference.relationship.target;
     // The worksheet itself is streamed by parseSheet; only its small parts are
@@ -261,7 +240,7 @@ export async function readSourceSheets(loaded: LoadedWorkbookPackage, context: X
     await package_file.load(parts);
     try {
       parsed_sheets.push(
-        await parseSheet(package_file, reference, styles, shared_strings, context, usage, date1904),
+        parseSheet(package_file, reference, cells, place, styles, context, usage, date1904),
       );
     } finally {
       package_file.release(parts);
@@ -295,7 +274,7 @@ export async function readSourceSheets(loaded: LoadedWorkbookPackage, context: X
   let source_cell_count = 0;
   let source_table_count = 0;
   for (const source of source_sheets) {
-    source_cell_count += source.cells.length;
+    source_cell_count += source.cellCount;
     source_table_count += source.tables.length;
     assertResource(context, "maxCells", source_cell_count);
     if (source_table_count > DEFAULT_WORKBOOK_TABLE_RESOURCE_LIMITS.maxTables) {
@@ -304,6 +283,11 @@ export async function readSourceSheets(loaded: LoadedWorkbookPackage, context: X
       );
     }
   }
+  warnCellProblems(
+    cells,
+    references.map((reference) => reference.name),
+    context,
+  );
   warn_query_tables(source_sheets, context);
   return { references, sourceReferences: source_references, sourceSheets: source_sheets, metadata };
 }

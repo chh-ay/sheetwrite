@@ -3,7 +3,7 @@ import { beforeAll, describe, expect, test } from "bun:test";
 import { DocumentController, type ReportedStep } from "../src/document-controller.js";
 import { initSheetwrite, SheetwriteStore } from "../src/index.js";
 import type { CellScalar } from "../src/types/cell.js";
-import type { DocumentOp } from "../src/types/document.js";
+import type { DocumentOp, Sheet } from "../src/types/document.js";
 
 const ROWS = 12;
 const SHEET = "a";
@@ -294,6 +294,30 @@ describe("undo and redo step by step", () => {
     controller.undo();
     controller.undo();
     expect(values()).toEqual([1, ...left.slice(1)]);
+    close();
+  });
+
+  /** The formula waits for a sheet that isn't there yet, whatever happens to one that comes later. */
+  test.each<[string, DocumentOp]>([
+    ["renames", { op: "renameSheet", sheet: "late", name: "Final" }],
+    ["inserts a row in", { op: "addRows", sheet: "late", at: 0, count: 1 }],
+  ])("a formula from before a sheet stays when a peer %s that sheet", (_name, peer) => {
+    const { store, controller, edit, peer_edits, close } = open_document();
+    const addr = { sheet: SHEET, row: 0, col: 0 };
+    edit({ op: "set", addr, value: { kind: "formula", src: "=Late!A1" } });
+    edit(type_number(0, 40));
+    const columns: Sheet["columns"] = [
+      { key: "value", header: "Value", width: 80, type: "number" },
+    ];
+    const sheet = { id: "late", name: "Late", order: 1, rowCount: 3, columns, cells: [] };
+    edit({ op: "addSheet", sheet });
+    peer_edits(peer);
+
+    controller.undo();
+    controller.undo();
+
+    expect(store.getWorkbook().sheets.map(({ id }) => id)).toEqual([SHEET]);
+    expect(store.getFormula(addr)).toBe("=Late!A1");
     close();
   });
 

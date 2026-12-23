@@ -5,7 +5,9 @@ use std::ops::Range;
 
 use super::areas::has_areas;
 use super::argument::{ArgumentList, ArgumentSlot};
+use super::clipped_range::ClippedRange;
 use super::functions::{treats_cell_as_reference, ReductionFold};
+use super::preview_limits::{self, RangeRead};
 use super::range_reader::RangeReader;
 use super::shape::Extent;
 use super::value::aggregate_number;
@@ -13,6 +15,7 @@ use super::{literal_cell_value, produces_array_with, EvalAt, EvalPass, Shapes};
 
 use crate::calc::{Ast, Func};
 use crate::cells::{payload_num, CellStorage, RawCells};
+use crate::convert::usize_from_u32;
 use crate::sheet_handle::SheetHandle;
 use crate::store::names::NameScope;
 use crate::store::CellStore;
@@ -196,37 +199,27 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Result<bool, FormulaError> {
-        let mut reader = RangeReader::new(self, range, depth)?;
-        let (rows, columns) = reader.shape();
-        if reader.is_past_edge() {
+        let ClippedRange {
+            row_start,
+            col_start,
+            rows,
+            columns,
+            is_past_edge,
+        } = ClippedRange::of(self, range)?;
+        if is_past_edge {
             // No reduction reads an empty cell.
             return Ok(true);
         }
 
         let data = &self.sheets[range.sheet];
         let dense = data.cells.dense_sources();
-        if columns == 1 && dense.is_none() && depth < FORMULA_RECURSION_LIMIT {
-            let start = data
-                .cells
-                .index(range.row_start as usize, range.col_start as usize);
-            if let Some(result) = fold_paged_number_column(&data.cells, start..start + rows, fold) {
-                return result.map(|()| true);
-            }
-        }
         let (Some(sources), true) = (dense, depth < FORMULA_RECURSION_LIMIT) else {
-            while let Some(value) = if fold.counts_errors() {
-                reader.next_allow_errors(pass)?
-            } else {
-                reader.next(pass)?
-            } {
-                fold.push(&value)?;
-            }
-            return Ok(false);
+            return self.fold_by_cell(range, fold, pass, depth);
         };
 
+        let first_cell = (row_start, col_start);
+        preview_limits::range(data, first_cell, (rows, columns), RangeRead::Typed)?;
         let RawCells { kinds, payloads } = sources.raw();
-        let row_start = range.row_start as usize;
-        let col_start = range.col_start as usize;
 
         // A single column is one contiguous run of storage: fold it as a
         // slice when it holds only numbers and empty cells.
@@ -259,7 +252,8 @@ impl CellStore {
                     )?;
                 }
                 _ => {
-                    push_cell(fold, &reader.dense_value_at(row, column, pass))?;
+                    let value = self.dense_value_at(range.sheet, depth, (row, column), pass);
+                    push_cell(fold, &value)?;
                     return Ok(false);
                 }
             }
@@ -272,6 +266,40 @@ impl CellStore {
             }
         }
         Ok(literal_only)
+    }
+
+    /// [`Self::fold_range`] for a sheet with a data source, and at the depth
+    /// limit, where every cell fails.
+    #[inline(never)]
+    fn fold_by_cell(
+        &self,
+        range: CellRange,
+        fold: &mut ReductionFold,
+        pass: &mut EvalPass<'_>,
+        depth: usize,
+    ) -> Result<bool, FormulaError> {
+        let mut reader = RangeReader::new(self, range, depth)?;
+
+        let cells = &self.sheets[range.sheet].cells;
+        let (rows, columns) = reader.shape();
+        if columns == 1 && cells.is_paged() && depth < FORMULA_RECURSION_LIMIT {
+            let start = cells.index(
+                usize_from_u32(range.row_start),
+                usize_from_u32(range.col_start),
+            );
+            if let Some(result) = fold_paged_number_column(cells, start..start + rows, fold) {
+                return result.map(|()| true);
+            }
+        }
+
+        while let Some(value) = if fold.counts_errors() {
+            reader.next_allow_errors(pass)?
+        } else {
+            reader.next(pass)?
+        } {
+            fold.push(&value)?;
+        }
+        Ok(false)
     }
 }
 

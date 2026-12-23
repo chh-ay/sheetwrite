@@ -29,6 +29,7 @@ mod lookup;
 mod lookup_rule_tests;
 mod math;
 pub(crate) mod matrix;
+pub(crate) mod needed_code;
 pub(crate) mod not_loaded;
 pub(crate) mod number_format;
 #[cfg(test)]

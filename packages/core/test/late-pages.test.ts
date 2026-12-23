@@ -1,0 +1,278 @@
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
+
+import {
+  createGrid,
+  type DataSource,
+  type DataSourcePage,
+  type DocumentOp,
+  initSheetwrite,
+  SheetwriteStore,
+} from "../src/index.js";
+import { encodeRowOrder, ROW_ORDER_ENCODING } from "../src/row-order.js";
+import { installCanvasTestStubs } from "../src/testing.js";
+import { transactionStorageRevision } from "../src/transaction-admission.js";
+import type { Range, Workbook } from "../src/types.js";
+
+const ROWS = 12;
+const BOLD_ROW = 4;
+const KEYS = ["a", "b", "c"];
+
+const cleanups: Array<() => void> = [];
+const pending = new Map<number, FrameRequestCallback>();
+
+beforeAll(async () => {
+  await initSheetwrite();
+});
+
+beforeEach(() => {
+  cleanups.push(installCanvasTestStubs());
+  const { requestAnimationFrame: request, cancelAnimationFrame: cancel } = globalThis;
+  let next = 0;
+  globalThis.requestAnimationFrame = (callback) => {
+    pending.set(++next, callback);
+    return next;
+  };
+  globalThis.cancelAnimationFrame = (id) => pending.delete(id);
+
+  cleanups.push(() => {
+    pending.clear();
+    globalThis.requestAnimationFrame = request;
+    globalThis.cancelAnimationFrame = cancel;
+  });
+});
+
+afterEach(() => {
+  for (const cleanup of cleanups.splice(0).reverse()) cleanup();
+  document.body.replaceChildren();
+});
+
+function flush_frames(): void {
+  while (pending.size > 0) {
+    const callbacks = [...pending.values()];
+    pending.clear();
+    for (const callback of callbacks) callback(performance.now());
+  }
+}
+
+function workbook(): Workbook {
+  const columns = KEYS.map((key) => ({ key, header: key, width: 80, type: "general" as const }));
+  return { activeSheet: "s", sheets: [{ id: "s", name: "S", rowCount: ROWS, columns }] };
+}
+
+function range(r0: number, c0: number, r1: number, c1: number): Range {
+  return { sheet: "s", start: { row: r0, col: c0 }, end: { row: r1, col: c1 } };
+}
+
+function shown_cells(store: SheetwriteStore) {
+  return Array.from({ length: ROWS }, (_, row) =>
+    KEYS.map((_key, col) => {
+      const { resolved, style } = store.getCell({ sheet: "s", row, col });
+      return { value: resolved, is_bold: style?.bold === true };
+    }),
+  );
+}
+
+/** Loads all cells as they are before any edit; those in `BOLD_ROW` are bold. */
+function load_all(store: SheetwriteStore): void {
+  const rows = Array.from({ length: ROWS }, (_, row) => {
+    const style = { bold: row === BOLD_ROW };
+    const cell = (value: number | string) => ({ value: { kind: "literal", value }, style });
+    return { a: cell(row), b: cell(100 + row), c: cell(`t${row}`) };
+  });
+  const columns = [{ start: 0, end: KEYS.length, keys: KEYS }];
+  store.loadPage("s", 0, columns, rows as DataSourcePage["rows"]);
+}
+
+function new_server(): SheetwriteStore {
+  const server = new SheetwriteStore(workbook());
+  load_all(server);
+  cleanups.push(() => server.dispose());
+  return server;
+}
+
+/** A grid whose pages hold what the server had when they were asked for, however late they come. */
+function open_grid(mode: "paged" | "dense") {
+  const server = new_server();
+  let answers: Array<{ signal: AbortSignal; send: () => Promise<DataSourcePage> }> = [];
+  const datasource: DataSource = {
+    capabilities: { columns: "windowed" },
+    getRows: ({ start, end, columns, signal }) => {
+      const asked = new Set(columns.flatMap(({ keys }) => keys));
+      const rows = shown_cells(server)
+        .slice(start, end)
+        .map((cells) =>
+          Object.fromEntries(
+            cells
+              .map(({ value, is_bold }, col) => {
+                const cell = { value: { kind: "literal", value }, style: { bold: is_bold } };
+                return [KEYS[col]!, cell] as const;
+              })
+              .filter(([key]) => asked.has(key)),
+          ),
+        ) as DataSourcePage["rows"];
+      const { promise, resolve } = Promise.withResolvers<DataSourcePage>();
+      const send = () => {
+        resolve({ start, columns, rows });
+        return promise;
+      };
+      answers.push({ signal, send });
+      return promise;
+    },
+  };
+
+  const host = document.createElement("div");
+  Object.defineProperties(host, { clientWidth: { value: 600 }, clientHeight: { value: 900 } });
+  document.body.appendChild(host);
+  const grid = createGrid(host, {
+    workbook: workbook(),
+    datasource,
+    datasourceStorage: { mode, chunkRows: 16 },
+  });
+  cleanups.push(() => grid.destroy());
+  const { store } = grid;
+  if (!(store instanceof SheetwriteStore)) throw new Error("the grid made another store");
+
+  store.on("change", ({ source, transaction }) => {
+    if (source !== "local") return;
+    expect(server.applyTransaction({ patches: transaction.patches }).status).toBe("applied");
+    store.acknowledgeOperations(transaction.patches, transactionStorageRevision(transaction));
+  });
+
+  flush_frames();
+  const answer = async () => {
+    const sent = answers.filter(({ signal }) => !signal.aborted);
+    answers = [];
+    // The grid waits for these promises too, and since before this line does.
+    await Promise.all(sent.map(({ send }) => send()));
+    flush_frames();
+  };
+
+  return {
+    server,
+    store,
+    answer,
+    /** A saved edit of this grid's user. */
+    edit: (patch: DocumentOp) =>
+      expect(grid.applyTransaction({ patches: [patch] }).status).toBe("applied"),
+    /** An edit of someone else, which the server has already. */
+    receive: (patch: DocumentOp) => {
+      expect(server.applyTransaction({ patches: [patch] }).status).toBe("applied");
+      grid.applyRemoteOperations([patch]);
+    },
+    answer_until_quiet: async () => {
+      for (let round = 0; round < 5; round += 1) {
+        grid.refresh();
+        flush_frames();
+        if (answers.length === 0) return;
+        await answer();
+      }
+      throw new Error("the grid never stops asking for its rows");
+    },
+  };
+}
+
+const NEW_VALUE = { kind: "literal", value: 999 } as const;
+
+const saved_edits: Array<[name: string, patch: DocumentOp]> = [
+  ["a format", { op: "setRangeStyle", range: range(1, 0, 2, 1), style: { bold: true } }],
+  [
+    "a cleared format",
+    { op: "clearRange", range: range(4, 0, 4, 1), contents: false, style: true },
+  ],
+  ["cut cells", { op: "moveCells", range: range(4, 0, 4, 2), to: { sheet: "s", row: 7, col: 0 } }],
+];
+
+const typed: DocumentOp = {
+  op: "set",
+  addr: { sheet: "s", row: BOLD_ROW, col: 0 },
+  value: NEW_VALUE,
+};
+
+/** What others write into cells that aren't loaded, and what they do after an older page came. */
+const edits_of_others: Array<[name: string, writes: DocumentOp, then: DocumentOp | null]> = [
+  ["types into it", typed, null],
+  [
+    "fills some cells",
+    {
+      op: "setRange",
+      range: range(3, 0, 5, 2),
+      cells: [
+        { rowOffset: 1, colOffset: 0, value: NEW_VALUE },
+        { rowOffset: 1, colOffset: 2, value: NEW_VALUE },
+      ],
+    },
+    null,
+  ],
+  [
+    "pastes a block over it",
+    {
+      op: "setBlock",
+      range: range(3, 0, 4, 1),
+      block: { rowCount: 2, colCount: 2, values: [1, 2, 3, null] },
+    },
+    null,
+  ],
+  [
+    "clears what it holds and keeps its format",
+    { op: "clearRange", range: range(3, 0, 4, 1), style: false },
+    null,
+  ],
+  [
+    "types into it and moves its row",
+    typed,
+    { op: "moveRows", sheet: "s", from: BOLD_ROW, count: 1, to: 7 },
+  ],
+  [
+    "types into it and cuts it",
+    typed,
+    { op: "moveCells", range: range(4, 0, 4, 2), to: { sheet: "s", row: 7, col: 0 } },
+  ],
+  [
+    "types into it and sorts its rows",
+    typed,
+    {
+      op: "permuteRows",
+      range: range(3, 0, 5, 2),
+      encoding: ROW_ORDER_ENCODING,
+      order: encodeRowOrder(Uint32Array.from([1, 2, 0])),
+    },
+  ],
+];
+
+/** The cells that show another value than the server holds, except those still loading. */
+function wrong_cells(store: SheetwriteStore, server: SheetwriteStore) {
+  const held = shown_cells(server);
+  return shown_cells(store).flatMap((cells, row) =>
+    cells.flatMap(({ value }, col) => {
+      const is_loading = store.getCellLoadState({ sheet: "s", row, col }) === "unloaded";
+      return is_loading || value === held[row]![col]!.value ? [] : [{ row, col, value }];
+    }),
+  );
+}
+
+describe.each(["paged", "dense"] as const)("pages that arrive late in a %s sheet", (mode) => {
+  it.each(saved_edits)("don't take back %s", async (_name, patch) => {
+    const { server, store, answer, edit } = open_grid(mode);
+    // The app loads the cells itself while the grid's request is on its way.
+    load_all(store);
+    edit(patch);
+    await answer();
+
+    expect(shown_cells(store)).toEqual(shown_cells(server));
+  });
+
+  it.each(edits_of_others)(
+    "never show an old value, and bring the format, when someone %s",
+    async (_name, writes, then) => {
+      const { server, store, answer, answer_until_quiet, receive } = open_grid(mode);
+      receive(writes);
+      await answer();
+      expect(wrong_cells(store, server)).toEqual([]);
+
+      if (then) receive(then);
+      await answer_until_quiet();
+
+      expect(shown_cells(store)).toEqual(shown_cells(server));
+    },
+  );
+});

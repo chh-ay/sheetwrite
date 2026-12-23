@@ -31,6 +31,8 @@ pub enum ProblemKind {
     MacroName,
     /// A link to a running program (DDE or OLE). Formulas that use it have only their saved result.
     ProgramLink,
+    /// A formula whose area has cells of another one's area. Those cells keep their saved values.
+    OverlappingArray,
     /// A total of a table column that this program doesn't know. The cell below keeps its formula.
     UnknownTotal,
 }

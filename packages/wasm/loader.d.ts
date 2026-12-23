@@ -111,7 +111,8 @@ export type EngineFamily =
   | "forecast"
   | "csv"
   | "objects"
-  | "search";
+  | "search"
+  | "xlsxImport";
 
 /** Every family, by its bit in the engine's masks. */
 export declare const FAMILY_NAMES: readonly EngineFamily[];
