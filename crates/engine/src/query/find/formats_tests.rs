@@ -52,8 +52,8 @@ fn strings(texts: &[&str]) -> Vec<String> {
 
 /// Styles: 0 none, 1 `#,##0.00`, 2 explicit General, 3 `d-mmm-yy`, 4 `0.0%`.
 /// Columns: 0 General in US English, 1 `#,##0.00` in de-DE, 2 `0.000`.
-fn pass_formats(store: &CellStore, sheet: u32, formulas: bool) -> bool {
-    store.find_texts_formats(
+fn pass_formats(session: &mut FindSession, sheet: u32, formulas: bool) -> bool {
+    session.set_formats(
         sheet,
         packed_locale(),
         strings(&["#,##0.00", "General", "d-mmm-yy", "0.0%", "0.000"]),
@@ -65,18 +65,20 @@ fn pass_formats(store: &CellStore, sheet: u32, formulas: bool) -> bool {
 }
 
 /// What `read` answers from the formats of `sheet`, which must be set.
-fn read_formats<R>(store: &CellStore, sheet: u32, read: impl FnOnce(&FindFormats) -> R) -> R {
-    with_find_formats(store, SheetHandle::from_raw(sheet), |formats| {
-        read(formats.expect("formats for the sheet"))
-    })
+fn read_formats<R>(session: &FindSession, sheet: u32, read: impl FnOnce(&FindFormats) -> R) -> R {
+    read(session_formats(session, sheet).expect("formats for the sheet"))
+}
+
+fn session_formats(session: &FindSession, sheet: u32) -> Option<&FindFormats> {
+    formats_of(&session.formats, SheetHandle::from_raw(sheet))
 }
 
 #[test]
 fn values_show_the_style_format_else_the_column_format_in_its_locale() {
-    let mut store = CellStore::new();
-    let sheet = store.add_sheet(3, 1);
-    assert!(pass_formats(&store, sheet, false));
-    read_formats(&store, sheet, |values| {
+    let mut session = FindSession::default();
+    let sheet = 0;
+    assert!(pass_formats(&mut session, sheet, false));
+    read_formats(&session, sheet, |values| {
         assert!(!values.formatted(0, 0), "General compares the number");
         assert_eq!(shown(values.text(1234.5, 0, 0)), None);
         assert_eq!(
@@ -103,10 +105,10 @@ fn values_show_the_style_format_else_the_column_format_in_its_locale() {
 
 #[test]
 fn formulas_show_the_formula_bar_text_for_dates_and_percentages_only() {
-    let mut store = CellStore::new();
-    let sheet = store.add_sheet(3, 1);
-    assert!(pass_formats(&store, sheet, true));
-    read_formats(&store, sheet, |formulas| {
+    let mut session = FindSession::default();
+    let sheet = 0;
+    assert!(pass_formats(&mut session, sheet, true));
+    read_formats(&session, sheet, |formulas| {
         assert!(formulas.look_in_formulas());
         assert!(!formulas.formatted(1, 1), "the stored number");
         assert_eq!(shown(formulas.text(1234.5, 1, 1)), None);
@@ -146,37 +148,46 @@ fn formulas_show_the_formula_bar_text_for_dates_and_percentages_only() {
 
 #[test]
 fn each_sheet_keeps_its_table_until_it_is_passed_again() {
-    let mut store = CellStore::new();
-    let sheet = store.add_sheet(3, 1);
-    let other = store.add_sheet(3, 1);
-    assert!(pass_formats(&store, sheet, false));
-    let first = read_formats(&store, sheet, FindFormats::generation);
-    with_find_formats(&store, SheetHandle::from_raw(other), |formats| {
-        assert!(formats.is_none());
-    });
-    assert!(pass_formats(&store, other, true));
-    assert_eq!(read_formats(&store, sheet, FindFormats::generation), first);
-    assert!(!read_formats(&store, sheet, FindFormats::look_in_formulas));
-    assert!(read_formats(&store, other, FindFormats::look_in_formulas));
-    assert!(pass_formats(&store, sheet, false));
-    assert_ne!(read_formats(&store, sheet, FindFormats::generation), first);
-    store.find_texts_end();
+    let mut session = FindSession::default();
+    let [sheet, other] = [0, 1];
+    assert!(pass_formats(&mut session, sheet, false));
+    let first = read_formats(&session, sheet, FindFormats::generation);
+    assert!(session_formats(&session, other).is_none());
+
+    assert!(pass_formats(&mut session, other, true));
+    assert_eq!(
+        read_formats(&session, sheet, FindFormats::generation),
+        first
+    );
+    assert!(!read_formats(
+        &session,
+        sheet,
+        FindFormats::look_in_formulas
+    ));
+    assert!(read_formats(&session, other, FindFormats::look_in_formulas));
+
+    assert!(pass_formats(&mut session, sheet, false));
+    assert_ne!(
+        read_formats(&session, sheet, FindFormats::generation),
+        first
+    );
+
+    session.end();
     for kept in [sheet, other] {
-        with_find_formats(&store, SheetHandle::from_raw(kept), |formats| {
-            assert!(formats.is_none());
-        });
+        assert!(session_formats(&session, kept).is_none());
     }
 }
 
 #[test]
 fn a_malformed_table_changes_nothing() {
-    let mut store = CellStore::new();
-    let sheet = store.add_sheet(3, 1);
-    assert!(pass_formats(&store, sheet, false));
-    let kept = read_formats(&store, sheet, FindFormats::generation);
+    let mut session = FindSession::default();
+    let sheet = 0;
+    assert!(pass_formats(&mut session, sheet, false));
+    let kept = read_formats(&session, sheet, FindFormats::generation);
+
     let mut short = packed_locale();
     short.pop();
-    assert!(!store.find_texts_formats(
+    assert!(!session.set_formats(
         sheet,
         short,
         Vec::new(),
@@ -185,7 +196,8 @@ fn a_malformed_table_changes_nothing() {
         Vec::new(),
         false
     ));
-    let past_codes = store.find_texts_formats(
+
+    let past_codes = session.set_formats(
         sheet,
         Vec::new(),
         strings(&["0"]),
@@ -195,7 +207,8 @@ fn a_malformed_table_changes_nothing() {
         false,
     );
     assert!(!past_codes);
-    let past_tags = store.find_texts_formats(
+
+    let past_tags = session.set_formats(
         sheet,
         Vec::new(),
         Vec::new(),
@@ -205,5 +218,6 @@ fn a_malformed_table_changes_nothing() {
         false,
     );
     assert!(!past_tags);
-    assert_eq!(read_formats(&store, sheet, FindFormats::generation), kept);
+
+    assert_eq!(read_formats(&session, sheet, FindFormats::generation), kept);
 }

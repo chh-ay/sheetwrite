@@ -21,6 +21,7 @@ mod directory;
 mod rows;
 mod styles;
 mod transfer;
+mod unsaved;
 
 use super::{DirtyRowWrite, SourceCell, MAX_PAGE_CHUNK_ROWS};
 use crate::convert::u32_from_usize;
@@ -34,6 +35,8 @@ use crate::slab_id::{allocate, sort_dedup, SlabId};
 use crate::types::{CellKey, KIND_EMPTY};
 use directory::Directory;
 use sheetwrite_base::{Col, Row};
+pub(crate) use unsaved::UnsavedCell;
+pub(crate) use unsaved::TAKEN_BACK;
 
 pub(super) const BITS_PER_WORD: usize = 64;
 
@@ -1071,10 +1074,6 @@ impl PagedStorage {
         self.slots.len() - self.free_slots.len()
     }
 
-    pub(super) fn can_dirty_cell(&self, row: usize, column: usize) -> bool {
-        self.local || self.is_dirty(row, column) || self.dirty_cells() < self.max_dirty_cells
-    }
-
     /// Reserves slot and revision-list room for `additional` new dirty cells
     /// and `written` writes under `revision`.
     pub(super) fn reserve_dirty(
@@ -1083,9 +1082,7 @@ impl PagedStorage {
         written: usize,
         revision: u64,
     ) -> bool {
-        if self.dirty_cells().saturating_add(additional) > self.max_dirty_cells
-            || self.slots.try_reserve(additional).is_err()
-        {
+        if additional > self.room_for(revision) || self.slots.try_reserve(additional).is_err() {
             return false;
         }
 
@@ -1314,7 +1311,7 @@ impl PagedStorage {
             return true;
         }
 
-        if self.dirty_cells() >= self.max_dirty_cells || self.slots.try_reserve(1).is_err() {
+        if self.room_for(revision) == 0 || self.slots.try_reserve(1).is_err() {
             return false;
         }
 

@@ -184,6 +184,19 @@ describe("engine families", () => {
       const gone_search = search_controller(store, found_when_gone);
       gone_search.search("??", { wholeCell: true });
       gone_search.destroy();
+
+      // A second grid waits too, and one whose Find closes while it waits.
+      const found_by_other: number[] = [];
+      const other_search = search_controller(store, found_by_other);
+      other_search.openSession();
+      other_search.search("??", { wholeCell: true });
+      const found_when_closed: number[] = [];
+      const closed_search = search_controller(store, found_when_closed);
+      closed_search.openSession();
+      closed_search.search("??", { wholeCell: true });
+      closed_search.clearSearch();
+      closed_search.closeSession();
+      const answers_at_close = [...found_when_closed];
       expect(found).toEqual([0]);
       expect(isEngineFamilyLoaded("search")).toBe(false);
 
@@ -196,7 +209,9 @@ describe("engine families", () => {
       await loadEngineFamilies(["search"]);
       expect(search()).toEqual(before);
       expect(found).toEqual([0, 1]);
+      expect(found_by_other).toEqual([0, 1]);
       expect(found_when_gone).toEqual([0]);
+      expect(found_when_closed).toEqual(answers_at_close);
     } finally {
       store.dispose();
     }

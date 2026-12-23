@@ -424,8 +424,8 @@ impl CsvExport {
         clippy::fn_params_excessive_bools,
         reason = "a WebAssembly export: JavaScript passes the settings as plain arguments, without building an object for one call per file"
     )]
+    #[must_use]
     pub fn create(
-        store: &CellStore,
         sheet: u32,
         delimiter: u8,
         encoding: usize,
@@ -473,7 +473,7 @@ impl CsvExport {
             columns,
         };
 
-        let export = Export::new(&store.0, SheetHandle::from_raw(sheet), options, table)?;
+        let export = Export::new(SheetHandle::from_raw(sheet), options, table)?;
         Some(Self { export })
     }
 
