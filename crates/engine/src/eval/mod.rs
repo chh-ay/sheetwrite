@@ -12,6 +12,8 @@ mod calc_reason;
 )]
 mod cells;
 mod clipped_range;
+#[cfg(test)]
+mod count_past_sheet_tests;
 mod criteria;
 pub(crate) mod custom;
 pub(crate) mod date;
@@ -965,7 +967,10 @@ impl CellStore {
             | Func::AverageIfs
             | Func::AverageIf
             | Func::MaxIfs
-            | Func::MinIfs => return self.eval_criteria_family(func, arguments, at.deeper(), pass),
+            | Func::MinIfs
+            | Func::CountBlank => {
+                return self.eval_criteria_family(func, arguments, at.deeper(), pass)
+            }
             Func::Lookup => return self.eval_vector_lookup(arguments, sheet, pass, depth + 1),
             Func::Index
             | Func::Match

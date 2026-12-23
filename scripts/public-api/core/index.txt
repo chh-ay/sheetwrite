@@ -349,6 +349,7 @@ interface CellStyle
     numberFormat?: string;
     wrap?: boolean;
     border?: CellBorders;
+    ignoresColumn?: boolean;
   }
 
 type CellTextRotation

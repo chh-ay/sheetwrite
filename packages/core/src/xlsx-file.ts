@@ -86,15 +86,16 @@ export interface XlsxWorkbookParts {
   readonly packageRelationships: readonly XlsxRelationship[];
 }
 
-/** A formula that the file has as its value. */
-interface XlsxLostFormula {
+/** A cell that the file couldn't take as it was. */
+interface XlsxLostContent {
   readonly sheet: SheetId;
   readonly row: number;
   readonly col: number;
-  readonly kind: "refused" | "live-data";
-  /** Empty for `live-data`. */
+  /** A formula that Excel refuses, one that reads live data, or a typed `#GETTING_DATA`. */
+  readonly kind: "refused" | "live-data" | "getting-data";
+  /** Only for `refused`, else empty. */
   readonly formula: string;
-  /** Why Excel refuses it. Empty for `live-data`. */
+  /** Why Excel refuses it. Only for `refused`, else empty. */
   readonly reason: string;
 }
 
@@ -177,7 +178,7 @@ export class XlsxFile {
   readonly #generation = engineGeneration();
   readonly #release = holdEngine();
   readonly #file: XlsxExport;
-  readonly #lost: XlsxLostFormula[] = [];
+  readonly #lost: XlsxLostContent[] = [];
   #cell_count = 0;
   #is_disposed = false;
 
@@ -314,8 +315,8 @@ export class XlsxFile {
     return this.#call((file) => file.take());
   }
 
-  /** The formulas of the finished sheets that the file has as values. */
-  lostFormulas(): readonly XlsxLostFormula[] {
+  /** The cells of the finished sheets that the file couldn't take as they were. */
+  lostContent(): readonly XlsxLostContent[] {
     return this.#lost;
   }
 
@@ -331,7 +332,7 @@ export class XlsxFile {
     for (let at = 0; at < texts.length; at += WARNING_TEXTS) {
       const [kind = "", place = "", formula = "", reason = ""] = texts.slice(at);
       const [row = 0, col = 0] = place.split(" ").map(Number);
-      this.#lost.push({ sheet, row, col, kind: kind as XlsxLostFormula["kind"], formula, reason });
+      this.#lost.push({ sheet, row, col, kind: kind as XlsxLostContent["kind"], formula, reason });
     }
   }
 }

@@ -11,6 +11,7 @@
 
 import { cellDisplayText } from "../cell-input.js";
 import type { FitMeasure } from "../pivot-fit.js";
+import { styleInColumn } from "../style-in-column.js";
 import type { CellStyle, Column } from "../types/cell.js";
 import type { VisibleWindowView } from "../types/store.js";
 
@@ -56,8 +57,7 @@ export function fittedWidths(
     const style_at = (id: number) => {
       let entry = styles.get(id);
       if (entry === undefined) {
-        const own = view.styles[id] ?? {};
-        const style = column.cellStyle ? { ...column.cellStyle, ...own } : own;
+        const style = styleInColumn(column, view.styles[id] ?? {});
         entry = { style, font: measure.fontOf(style) };
         styles.set(id, entry);
       }
