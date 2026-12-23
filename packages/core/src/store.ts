@@ -279,7 +279,7 @@ export class SheetwriteStore implements Store {
         this.snapshot_resource_limits,
       );
     } catch (error) {
-      if (!is_snapshot_allocation_failure(error)) throw error;
+      if (error instanceof SheetwriteError || !is_snapshot_allocation_failure(error)) throw error;
       const resource = storage === "dense" ? "maxDenseCells" : "maxLogicalCellsPerSheet";
       let actual = 0;
       for (const sheet of workbook.sheets) {
