@@ -36,7 +36,7 @@ function open_row(table: HTMLElement, row: HTMLElement, is_open: boolean): void 
       show_rest(inner, is_open);
       continue;
     }
-    inner.hidden = !is_open;
+    inner.toggleAttribute("data-closed", !is_open);
     if (!is_open && inner.hasAttribute("data-open")) open_row(table, inner, false);
   }
 }
@@ -165,6 +165,7 @@ function install_row_search(): void {
 export function installTypeTables(): void {
   for (const rest of document.querySelectorAll<HTMLElement>(`${TABLE} ${REST}`)) {
     show_rest(rest, false);
+    rest.removeAttribute("data-closed");
   }
   install_row_search();
   document.addEventListener("click", handle_click);

@@ -539,7 +539,8 @@ function row_html(
     "\u0000",
     "<wbr>",
   );
-  const inside = parent === undefined ? "" : ` data-in="${parent}" hidden`;
+  // The stylesheet hides a closed row, and shows it where no script could open it.
+  const inside = parent === undefined ? "" : ` data-in="${parent}" data-closed`;
   const label = opens
     ? `<button aria-expanded="false" class="api-row__open" type="button">${shown}</button>`
     : `<a href="#${row.id}">${shown}</a>`;
@@ -571,7 +572,7 @@ function row_html(
   ].join("");
   if (rest !== "") {
     lines.push(
-      `<tr class="api-row-rest" data-in="${row.id}" data-level="${level + 1}"${level === 0 ? "" : " data-pagefind-ignore"}><td class="api-row__sign"></td><td colspan="${form === "fields" ? 4 : 3}"><div hidden>${rest}</div></td></tr>`,
+      `<tr class="api-row-rest" data-in="${row.id}" data-level="${level + 1}" data-closed${level === 0 ? "" : " data-pagefind-ignore"}><td class="api-row__sign"></td><td colspan="${form === "fields" ? 4 : 3}"><div>${rest}</div></td></tr>`,
     );
   }
   for (const group of groups) {

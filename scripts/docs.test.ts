@@ -127,7 +127,7 @@ describe("API reference pages", () => {
     expect(symbol_page).toContain('<a href="/docs/api/core/grid/"><code>Grid</code></a>');
     // An argument is a row inside its member's row.
     expect(symbol_page).toMatch(
-      /<tr class="api-row"[^>]* id="grid-apply-transaction\.tx"[^>]* data-in="grid-apply-transaction" hidden/,
+      /<tr class="api-row"[^>]* id="grid-apply-transaction\.tx"[^>]* data-in="grid-apply-transaction" data-closed/,
     );
     // The headings that the table replaced: links to them still lead to it.
     expect(anchors).toEqual(expect.arrayContaining(["members", "methods"]));

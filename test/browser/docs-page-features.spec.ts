@@ -287,3 +287,38 @@ test("page actions edit the source and report a problem; pages without an exampl
   expect(feed.headers()["content-type"]).toMatch(/xml/);
   expect(await feed.text()).toContain('<rss version="2.0"');
 });
+
+test("a type's closed rows: open without script, found by the browser's search, and no menu that does nothing @portability", async ({
+  browser,
+  page,
+}) => {
+  const address = "/docs/api/core/grid-options/";
+  const text = page.locator(
+    'tr.api-row-rest[data-in="grid-options-hyperlink-activation"] > td > div',
+  );
+  await page.goto(address);
+  await expect(text).toBeHidden();
+  await expect(page.locator("tr.api-row-rest").first()).toHaveAttribute("aria-hidden", "true");
+  // What the browser does when its search finds text in a closed row.
+  await text.evaluate((element) =>
+    element.dispatchEvent(new Event("beforematch", { bubbles: true })),
+  );
+  await expect(text).toBeVisible();
+  await expect(page.locator("#grid-options-hyperlink-activation button")).toHaveAttribute(
+    "aria-expanded",
+    "true",
+  );
+
+  const plain = await browser.newContext({ javaScriptEnabled: false });
+  const read = await plain.newPage();
+  await read.goto(new URL(address, page.url()).href);
+  await expect(
+    read.locator('tr.api-row-rest[data-in="grid-options-hyperlink-activation"] > td > div'),
+  ).toBeVisible();
+  await expect(read.getByRole("button", { name: "Open all rows" })).toBeHidden();
+  await read.getByRole("button", { name: "Contents", exact: true }).click();
+  await expect(read.getByRole("dialog", { name: "Contents" })).toBeVisible();
+  await read.getByRole("button", { name: "Close contents" }).click();
+  await expect(read.getByRole("dialog", { name: "Contents" })).toBeHidden();
+  await plain.close();
+});

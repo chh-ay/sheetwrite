@@ -233,15 +233,16 @@
 .sw-docs .sw-prose .api-row-rest * + p {
   margin-top: var(--sw-space-2);
 }
+.api-type tr[data-closed] {
+  display: none;
+}
 /* Closed, it takes no room. It stays a row, so that the browser's search finds its text. */
-@media (scripting: enabled) {
-  .sw-docs .sw-prose .api-type .api-row-rest:has(> td > [hidden]) > td {
-    border: 0;
-    padding: 0;
-  }
-  .api-row-rest:has(> td > [hidden]) > .api-row__sign.api-row__sign::after {
-    content: none;
-  }
+.sw-docs .sw-prose .api-type .api-row-rest[aria-hidden] > td {
+  border: 0;
+  padding: 0;
+}
+.api-row-rest[aria-hidden] > .api-row__sign.api-row__sign::after {
+  content: none;
 }
 /* The selected row, as a selected cell: the formula bar shows it. */
 .api-row[data-selected] > th {
@@ -264,11 +265,8 @@
 
 /* Without script nothing opens: everything is open, and there is nothing to press. */
 @media (scripting: none) {
-  .api-type tr[hidden] {
+  .api-type tr[data-closed] {
     display: table-row;
-  }
-  .api-row-rest > td > [hidden] {
-    display: block;
   }
   .api-type__all,
   .api-row[data-opens] > .api-row__sign::before {
@@ -290,22 +288,19 @@
   .api-row-rest > .api-row__sign {
     display: none;
   }
-  .api-type tr:not([hidden]) {
+  .api-type tr:not([hidden], [data-closed]) {
     position: relative;
     display: block;
     border-bottom: var(--sw-hairline) solid var(--sw-border);
   }
-  .api-row-rest.api-row-rest:has(> td > [hidden]) {
+  .api-type .api-row-rest[aria-hidden][aria-hidden] {
     border-bottom: 0;
   }
-  @media (scripting: enabled) {
-    .api-type tr[hidden] {
-      display: none;
-    }
-  }
   @media (scripting: none) {
-    .api-type tr[hidden] {
+    .api-type tr[data-closed] {
+      position: relative;
       display: block;
+      border-bottom: var(--sw-hairline) solid var(--sw-border);
     }
   }
   .api-row:not([hidden]) {

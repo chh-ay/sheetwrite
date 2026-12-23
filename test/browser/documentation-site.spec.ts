@@ -479,7 +479,7 @@ test("a type's rows open in place, the selected one stands in the formula bar, a
   await waitForHydration(page);
   const table = page.getByRole("table", { name: "GridOptions" });
   const limits = table.getByRole("button", { name: "transactionResourceLimits", exact: true });
-  const inner = page.locator("#grid-options-transaction-resource-limits-max-operations");
+  const inner = page.locator('[id="grid-options-transaction-resource-limits.max-operations"]');
   await expect(inner).toBeHidden();
   await limits.focus();
   await page.keyboard.press("Enter");
@@ -495,7 +495,7 @@ test("a type's rows open in place, the selected one stands in the formula bar, a
 
   // A link to a row inside another one.
   await page.goto(
-    "/docs/api/core/grid-options/#grid-options-transaction-resource-limits-max-operations",
+    "/docs/api/core/grid-options/#grid-options-transaction-resource-limits.max-operations",
   );
   await expect(inner).toBeInViewport();
   await expect(limits).toHaveAttribute("aria-expanded", "true");
