@@ -5,7 +5,7 @@ use std::ops::Range;
 use sheetwrite_base::Area;
 
 use super::{Cells, PlacedCells, SheetLoad};
-use crate::cells::{SourceCell, StyledCell};
+use crate::cells::{CellStorage, SourceCell, StyledCell};
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::types::{CellKey, KIND_EMPTY};
 
@@ -56,6 +56,17 @@ fn each_place(rows: Range<usize>, columns: Range<usize>) -> impl Iterator<Item =
     columns.flat_map(move |column| rows.clone().map(move |row| (row, column)))
 }
 
+/// Returns whether the cell had anything.
+fn clear_cell(cells: &mut CellStorage, (row, column): Place) -> bool {
+    let index = cells.index(row, column);
+    let is_set = cells.source_kind_at(index) != KIND_EMPTY || cells.style_at(index) != 0;
+    if is_set {
+        cells.write_cell(row, column, SourceCell::new(KIND_EMPTY, 0, 0), None);
+    }
+
+    is_set
+}
+
 impl SheetLoad<PlacedCells> {
     /// The cells of `area` within the load.
     fn places(&self, area: Area) -> impl Iterator<Item = Place> + use<> {
@@ -71,19 +82,7 @@ impl SheetLoad<PlacedCells> {
         let places = self.places(area);
         self.set_cells -= match &mut self.cells {
             Cells::Staged(blocks) => blocks.iter_mut().map(|block| block.clear(area)).sum(),
-            Cells::Paged(cells) => {
-                let mut cleared: usize = 0;
-                for (row, column) in places {
-                    let index = cells.index(row, column);
-                    let is_set =
-                        cells.source_kind_at(index) != KIND_EMPTY || cells.style_at(index) != 0;
-                    if is_set {
-                        cells.write_cell(row, column, SourceCell::new(KIND_EMPTY, 0, 0), None);
-                        cleared += 1;
-                    }
-                }
-                cleared
-            }
+            Cells::Paged(cells) => places.map(|at| usize::from(clear_cell(cells, at))).sum(),
         };
     }
 
