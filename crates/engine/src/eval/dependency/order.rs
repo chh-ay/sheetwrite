@@ -226,19 +226,23 @@ impl<'a> OrderWalk<'a> {
                 &mut self.passed,
             )?;
             match self.states.get(dependency) {
-                Some(Progress::Finished(outcome)) => {
-                    if outcome == Outcome::ReadsKnown {
-                        current
-                            .edges
-                            .pass(dependency, &self.formulas, &mut self.passed);
-                    }
-                    current.outcome = current.outcome.max(outcome);
-                }
+                Some(Progress::Finished(outcome)) => self.meet(current, dependency, outcome),
                 Some(Progress::Started) => current.outcome = Outcome::Circular,
                 Some(Progress::Waiting) | None => return Some(dependency),
             }
         }
         None
+    }
+
+    /// Takes over the outcome of `dependency`, which is finished.
+    #[inline]
+    fn meet(&mut self, current: &mut Current<'_>, dependency: DependencyNode, outcome: Outcome) {
+        if outcome == Outcome::ReadsKnown {
+            current
+                .edges
+                .pass(dependency, &self.formulas, &mut self.passed);
+        }
+        current.outcome = current.outcome.max(outcome);
     }
 
     fn set_finished(&mut self, node: DependencyNode, outcome: Outcome) {

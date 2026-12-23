@@ -705,6 +705,7 @@ enum ReductionKind {
 /// the accumulator path's error order and empty-input results, so a streamed
 /// range and a materialized one answer the same. It keeps no values, so it
 /// has no cell limit: like Excel, `SUM(A:Z)` reads a full-height sheet.
+#[derive(Clone, Copy)]
 pub(super) struct ReductionFold {
     kind: ReductionKind,
     count: u64,
@@ -736,6 +737,15 @@ impl ReductionFold {
             min: f64::INFINITY,
             max: f64::NEG_INFINITY,
         })
+    }
+
+    pub(super) fn is_same_kind(&self, other: &Self) -> bool {
+        self.kind == other.kind
+    }
+
+    /// Whether it is as new: it has read no value yet.
+    pub(super) const fn is_unused(&self) -> bool {
+        self.count == 0
     }
 
     /// Whether an error in a range is a value to count, not the result: COUNT

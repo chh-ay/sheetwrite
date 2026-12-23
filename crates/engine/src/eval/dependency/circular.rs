@@ -95,6 +95,7 @@ impl ComponentWalk<'_> {
                 self.finish_frame(output);
                 continue;
             };
+
             if dependency == frame.edges.node {
                 frame.reads_itself = true;
                 continue;

@@ -1220,12 +1220,12 @@ impl<'a> IntervalStab<'a> {
             }
 
             self.cursor = next;
-            if fired.position(interval.group).is_none() {
-                return if interval.end >= self.point {
-                    Stab::Match(interval.group)
-                } else {
-                    Stab::Miss
-                };
+            let is_fired = fired.position(interval.group).is_some();
+            if !is_fired && interval.end >= self.point {
+                return Stab::Match(interval.group);
+            }
+            if !is_fired {
+                return Stab::Miss;
             }
             if fired.members.len() >= FIRED_WITHOUT_JUMPS {
                 passed.pass(from_last, self.intervals.len());

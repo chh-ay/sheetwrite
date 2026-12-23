@@ -8,7 +8,7 @@
 //! What lies past them is unknown, which is `#REF!` and not empty.
 
 use crate::calc::is_external_sheet;
-use crate::convert::usize_from_u32;
+use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{CellRange, FormulaError, Value};
@@ -75,6 +75,17 @@ impl ClippedRange {
             columns: empty_length(col_start, range.col_end, cells.n_cols()),
             is_past_edge: true,
         })
+    }
+
+    /// Its cells on `sheet`; it has at least one.
+    pub(super) fn range_on(self, sheet: SheetHandle) -> CellRange {
+        CellRange::new(
+            sheet,
+            u32_from_usize(self.row_start),
+            u32_from_usize(self.col_start),
+            u32_from_usize(self.row_start + self.rows - 1),
+            u32_from_usize(self.col_start + self.columns - 1),
+        )
     }
 
     pub(super) const fn cell_count(&self) -> usize {
