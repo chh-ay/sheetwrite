@@ -149,7 +149,7 @@ workspace library with both `cdylib` and `rlib` crate types.
 **Never build the engine incrementally.** Outside CI, mbx by default compiles
 a workspace crate it has seen change with its own incremental state, and it
 does that for the engine. An incremental release build of the engine is a
-different program from the fat-LTO one CI publishes: on the same source it had
+different program from the one CI publishes: on the same source it had
 17 more functions and ran lookups and iterative finance up to 2.5 times
 slower, so benchmark results from it are wrong. `learned_incremental = false`
 turns that off for every build. The engine builds (`build-rust` in
@@ -206,12 +206,16 @@ What the lint set asks for, and how to satisfy it here.
   the module and loses the workbook state in it. Return a `Result` or a
   `FormulaError`, or write the code so the failure can't happen: `let ... else`
   with an early return, `get(..)` instead of indexing when the index isn't
-  proven, iterators instead of index loops. Tests may unwrap.
+  proven. Tests may unwrap.
 - **`unsafe` is denied.** A site that stays needs a measured reason: the safe
   version was slower on the formula gate or in instruction counts, on Linux
   and on the Mac. It carries a narrow `#[expect(unsafe_code, reason = "...")]`
   on the smallest item possible and a `// SAFETY:` comment that proves the
-  invariant, like `zeroed_vec` in `transfer.rs`.
+  invariant, like `zeroed_vec` in `transfer.rs`. Whoever changes `unsafe` code
+  runs the tests that reach it under Miri once, by hand:
+  `cargo +nightly miri test -p sheetwrite-engine --lib <test>`. Where a small
+  bound covers the code, a Kani proof (`cargo kani -p sheetwrite-engine`) does
+  more; it isn't committed, and the pull request says what it covered.
 - **Exceptions are `expect`, with a reason.** `#[expect(lint, reason =
   "...")]`, on the item, never on a whole module. An `expect` fails the build
   once its lint stops firing, so an exception goes away with its cause;
@@ -346,6 +350,13 @@ headroom in that reset.
   objects are for callbacks that run rarely, where code size matters more.
 - **Build searchers once.** Compile a pattern (regular expression, wildcard
   matcher) once per range or per formula, not once per cell.
+- **Index loops aren't slower.** The engine without its 2,621 bounds checks
+  took the same time over ranges, so write the loop that reads best.
+- **Compare lengths before `zip`.** It stops at the shorter list without an
+  error, which makes a missing value a wrong result. A function that pairs two
+  lists gets a line in `paired_lists_of_different_length_are_an_error`.
+- **Results go through `Value::number`.** It makes `-0.0`, which `sum()` over
+  no floats gives, a plain zero.
 
 ## Review rules
 
