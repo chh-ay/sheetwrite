@@ -179,6 +179,8 @@ An argument that is left empty counts as an empty value: 0, empty text or FALSE.
 - **Typing reads as in Excel.** `$4.50` gets a currency format, and `0x10` stays text. Only the
   number format decides how an entry is read: `007` stays text in the Text format `@`, and is 7 in
   other cells.
+- **Pasted plain text keeps the look of the cells.** 0.8.1 cleared their font, fill and number
+  format, and `007` became 7 in a Text cell, too. Now the text lands as if you had typed it.
 - **A refused edit says why.** Typing into a protected cell, a note on one, or Fill Down over
   hundreds of thousands of rows changed nothing in 0.8.1 and showed nothing. Now a notice tells the
   reason, such as "A5:A10 is protected, so nothing was changed."
