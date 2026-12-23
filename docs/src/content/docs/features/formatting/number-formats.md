@@ -230,6 +230,29 @@ A column's `numberLocale` sets the decimal and group separators, the month and d
 
 A locale tag in a date code, such as `[$-407]mmmm`, shows the month and day names of that locale (`Januar`) when it is one of the four, and keeps the column's separators. `A/P` writes `A` or `P` as the code spells it, and `AM/PM` writes `AM` or `PM` in every locale, as Excel does. `TEXT()` in formulas keeps US English.
 
+### Text in calculations
+
+`numberLocale` decides how a typed entry is read, so typing `1,5` into a `de-DE` column stores the number 1.5. It does not change formulas. When a formula uses a text as a number or a date, Sheetwrite reads it by one rule for everybody, US English:
+
+| Formula | Result |
+| --- | --- |
+| `="1.5"+1` | 2.5 |
+| `="1,5"+1` | `#VALUE!` |
+| `="1.500"+1` | 2.5, because `.` is the decimal separator |
+| `="1,500"+1` | 1501, because `,` separates groups |
+| `=DATEVALUE("31.12.2026")` | `#VALUE!` |
+
+This is on purpose. People with different languages and a server can calculate the same document, and all of them must get the same number. Excel may follow the regional settings of the computer instead, so the same file can give different results on two computers.
+
+To read text in another format, name its separators with `NUMBERVALUE(text, decimal separator, group separator)`. The result is the same everywhere:
+
+| Formula | Result |
+| --- | --- |
+| `=NUMBERVALUE("1,5",",",".")` | 1.5 |
+| `=NUMBERVALUE("1.234,5",",",".")` | 1234.5 |
+
+For a date, use `DATE` with the year, the month and the day: `=DATE(2026,12,31)`. [Values, type conversion, and errors](/docs/features/formulas/authoring-and-references/#values-type-conversion-and-errors) lists every text that counts as a number.
+
 ## Edge cases and limits
 
 - A color in the text section, such as `[Red]@`, does not color text.
