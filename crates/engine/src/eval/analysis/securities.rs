@@ -13,6 +13,7 @@ mod coupons;
 mod odd;
 
 use super::super::functions::{ensure, require_arity, FuncAccumulator};
+use super::super::lift::ValueArgs;
 use super::arguments::{bool_arg, number_arg};
 use crate::eval::day_count::{actual_days, days_360_us, Basis, Date, MONTHS_PER_YEAR};
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
@@ -48,6 +49,19 @@ family_functions! {
     YIELDMAT,
 }
 
+/// The arguments of `function` that take one value: every argument, as in the
+/// rest of the Analysis ToolPak. Only the method of ACCRINT is TRUE or FALSE.
+pub(super) const fn value_args(function: Function) -> ValueArgs {
+    let arguments = ValueArgs::ALL.of_tool_pak();
+    if matches!(function, Function::ACCRINT) {
+        arguments.taking_logicals_at(ACCRINT_METHOD_ARGUMENT)
+    } else {
+        arguments
+    }
+}
+
+/// The place of `calc_method` in ACCRINT.
+const ACCRINT_METHOD_ARGUMENT: usize = 7;
 /// Prices and yields are per 100 of face value.
 const FACE_VALUE: f64 = 100.0;
 /// The par value that ACCRINT and ACCRINTM use when the argument is empty.
@@ -170,7 +184,7 @@ fn coupon(function: Function, values: &FuncAccumulator) -> FormulaResult<f64> {
 fn accrued_interest(values: &FuncAccumulator) -> FormulaResult<f64> {
     require_arity(values, 6, 8)?;
 
-    let is_from_issue = bool_arg(values, 7, Some(true))?;
+    let is_from_issue = bool_arg(values, ACCRINT_METHOD_ARGUMENT, Some(true))?;
     let issue = date_arg(values, 0)?;
     let first_interest = date_arg(values, 1)?;
     let settlement = date_arg(values, 2)?;

@@ -3,9 +3,10 @@
 use std::cell::Cell;
 use std::ops::RangeInclusive;
 
+use super::functions::refuses_logical_value;
 use super::value::number_from_value;
 use super::{EvalAt, EvalPass};
-use crate::calc::Ast;
+use crate::calc::{Ast, Func};
 use crate::store::CellStore;
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
@@ -131,18 +132,23 @@ impl CellStore {
         let [bottom, top] = arguments else {
             return Value::Error(FormulaError::Value);
         };
-        let bound =
-            |ast: &Ast, pass: &mut EvalPass<'_>| match self.eval_ast(ast, sheet, pass, depth + 1) {
+        let bound = |index: usize, ast: &Ast, pass: &mut EvalPass<'_>| {
+            match self.eval_ast(ast, sheet, pass, depth + 1) {
                 // Excel rejects text that is empty, where the shared number
                 // coercion would read zero.
                 Value::Text(text) if text.trim().is_empty() => Err(FormulaError::Value),
+                Value::Bool(_) if refuses_logical_value(Func::RandBetween, index) => {
+                    Err(FormulaError::Value)
+                }
                 value @ (Value::Number(_)
                 | Value::Text(_)
                 | Value::Bool(_)
                 | Value::Blank
                 | Value::Error(_)) => number_from_value(&value),
-            };
-        let bounds = bound(bottom, pass).and_then(|low| integer_bounds(low, bound(top, pass)?));
+            }
+        };
+        let bounds =
+            bound(0, bottom, pass).and_then(|low| integer_bounds(low, bound(1, top, pass)?));
 
         match bounds
             .and_then(|range| draw_between(self.random.next_unit(), *range.start(), *range.end()))
