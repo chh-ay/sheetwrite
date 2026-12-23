@@ -139,7 +139,7 @@ when the first one grows again. Everyone who has the workbook open sees the same
 undo, saving and reopening. The sheet lists the arrays that hold cells an earlier formula wants too
 in `spillHolders`, and edits keep that list up to date. If nobody held the cells before, for example
 because two people entered the arrays at the same moment, the formula that comes first in the sheet
-gets them, counted row by row.
+gets them, counted row by row. An edit made while rows are still loading follows that order too.
 
 Snapshots save only the anchor's formula, and the range is calculated again when the snapshot opens. XLSX
 export marks the anchor as an Excel dynamic array, and a grid's export also writes the

@@ -21,6 +21,7 @@ mod directory;
 mod rows;
 mod styles;
 mod transfer;
+mod unsaved;
 
 use super::{DirtyRowWrite, SourceCell, MAX_PAGE_CHUNK_ROWS};
 use crate::convert::u32_from_usize;
@@ -34,6 +35,8 @@ use crate::slab_id::{allocate, sort_dedup, SlabId};
 use crate::types::{CellKey, KIND_EMPTY};
 use directory::Directory;
 use sheetwrite_base::{Col, Row};
+pub(crate) use unsaved::UnsavedCell;
+pub(crate) use unsaved::TAKEN_BACK;
 
 pub(super) const BITS_PER_WORD: usize = 64;
 
@@ -1071,10 +1074,6 @@ impl PagedStorage {
         self.slots.len() - self.free_slots.len()
     }
 
-    pub(super) fn can_dirty_cell(&self, row: usize, column: usize) -> bool {
-        self.local || self.is_dirty(row, column) || self.dirty_cells() < self.max_dirty_cells
-    }
-
     /// Reserves slot and revision-list room for `additional` new dirty cells
     /// and `written` writes under `revision`.
     pub(super) fn reserve_dirty(
@@ -1083,9 +1082,7 @@ impl PagedStorage {
         written: usize,
         revision: u64,
     ) -> bool {
-        if self.dirty_cells().saturating_add(additional) > self.max_dirty_cells
-            || self.slots.try_reserve(additional).is_err()
-        {
+        if additional > self.room_for(revision) || self.slots.try_reserve(additional).is_err() {
             return false;
         }
 
@@ -1314,7 +1311,7 @@ impl PagedStorage {
             return true;
         }
 
-        if self.dirty_cells() >= self.max_dirty_cells || self.slots.try_reserve(1).is_err() {
+        if self.room_for(revision) == 0 || self.slots.try_reserve(1).is_err() {
             return false;
         }
 
@@ -1823,18 +1820,9 @@ impl PagedStorage {
         coordinates
     }
 
-    pub(super) fn dirty_coordinates(&self) -> Vec<f64> {
-        let mut keys: Vec<(usize, usize)> =
-            self.live_slots().map(|slot| self.slot_cell(slot)).collect();
-        keys.sort_unstable();
-
-        let mut coordinates = Vec::with_capacity(keys.len().saturating_mul(2));
-        for (row, column) in keys {
-            coordinates.push(row as f64);
-            coordinates.push(column as f64);
-        }
-
-        coordinates
+    /// In no order.
+    pub(super) fn unsaved_places(&self) -> impl Iterator<Item = (usize, usize)> + '_ {
+        self.live_slots().map(|slot| self.slot_cell(slot))
     }
 
     /// Clean page bytes, the quantity the byte budget limits.
@@ -1965,6 +1953,8 @@ impl PagedStorage {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+
     use super::{
         Directory, DirtyBlock, DirtyRowWrite, DirtySlot, PagedCell, PagedStorage, SourceCell,
         DIRTY_BLOCK_ROWS, NONE,
@@ -2104,7 +2094,7 @@ mod tests {
         storage.acknowledge_revision(2);
         assert_eq!(storage.dirty_cells(), 0);
         assert_eq!(storage.dirty_byte_len(), 0);
-        assert_eq!(storage.dirty_coordinates(), Vec::<f64>::new());
+        assert_eq!(storage.unsaved_places().count(), 0);
     }
 
     #[test]
@@ -2197,7 +2187,7 @@ mod tests {
             source(KIND_NUMBER, 30, 7, Residency::Edited)
         );
         assert_eq!(restored.calculated_at(3, 1), Some((KIND_NUMBER, 40)));
-        assert_eq!(restored.dirty_coordinates(), vec![5.0, 1.0]);
+        assert!(restored.unsaved_places().eq([(5, 1)]));
         assert_eq!(restored.dirty_byte_len(), storage.dirty_byte_len());
 
         restored.acknowledge_revision(9);
@@ -2460,7 +2450,9 @@ mod tests {
                 expected.calculated_at(row, column)
             );
         }
-        assert_eq!(actual.dirty_coordinates(), expected.dirty_coordinates());
+        let [actual_unsaved, expected_unsaved] =
+            [actual, expected].map(|storage| storage.unsaved_places().collect::<BTreeSet<_>>());
+        assert_eq!(actual_unsaved, expected_unsaved);
     }
 
     /// Column writes of 400 random page loads leave the cells, dirty edits and

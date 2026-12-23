@@ -138,6 +138,8 @@ export interface GridAdapterEventHandlers<Id extends RowBridgeId = RowBridgeId> 
   onRendererFallback?: (event: GridEvents["renderer-fallback"]) => void;
   /** Receives failed datasource requests and their errors. */
   onDatasourceError?: (event: GridEvents["datasource-error"]) => void;
+  /** Receives, once for each column, texts of your data that don't fit the column's type. */
+  onDataProblem?: (problem: GridEvents["data-problem"]) => void;
   /** Fires when the rows the grid shows start or stop waiting on the datasource. */
   onLoadingChange?: (event: GridEvents["loading-change"]) => void;
   /** Receives failures from built-in XLSX export actions. */
@@ -173,6 +175,7 @@ export const GRID_ADAPTER_EVENTS = {
   onMutationRejected: "mutation-rejected",
   onRendererFallback: "renderer-fallback",
   onDatasourceError: "datasource-error",
+  onDataProblem: "data-problem",
   onLoadingChange: "loading-change",
   onExportError: "export-error",
   onKeyBindingsChange: "key-bindings-change",
@@ -238,6 +241,7 @@ export function forwardAdapterEvents<Id extends RowBridgeId = RowBridgeId>(
     onMutationRejected: (event) => current()?.onMutationRejected?.(event),
     onRendererFallback: (event) => current()?.onRendererFallback?.(event),
     onDatasourceError: (event) => current()?.onDatasourceError?.(event),
+    onDataProblem: (problem) => current()?.onDataProblem?.(problem),
     onLoadingChange: (event) => current()?.onLoadingChange?.(event),
     onExportError: (event) => current()?.onExportError?.(event),
     onKeyBindingsChange: (event) => current()?.onKeyBindingsChange?.(event),

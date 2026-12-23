@@ -64,6 +64,7 @@ import type {
 } from "./notice.js";
 import type { PictureRef, SheetPicture } from "./picture.js";
 import type { PivotDefinition, PivotResultView, PivotSourceField } from "./pivot.js";
+import type { Problem } from "./problem.js";
 import type { CellRenderer, Theme } from "./render.js";
 import type { SheetSlicer } from "./slicer.js";
 import type { Store } from "./store.js";
@@ -1479,6 +1480,8 @@ export interface GridEvents {
   "renderer-fallback": { requested: "worker"; error: SheetwriteError };
   /** A `DataSource.getRows` call failed. Fires for each failed try. */
   "datasource-error": DataSourceErrorEvent;
+  /** Texts of your data don't fit their column, such as `59,00`, and stay text: once per column. */
+  "data-problem": Problem;
   /**
    * The rows the grid shows started (`waiting: true`) or stopped waiting on
    * `DataSource.getRows`. Fires once per change, a microtask after it, so a
@@ -1497,11 +1500,11 @@ export interface GridEvents {
   /** A picture on the active sheet was selected; `null` when no picture is selected. */
   "picture-select": PictureRef | null;
   /**
-   * Emitted once when the engine stopped after a WASM trap. `error.code` is
-   * `engine-failed`. The grid keeps its last frame, is read-only and does not
-   * read its store again; `setReadOnly(false)` does not undo this. To continue,
-   * destroy the grid, `await initSheetwrite()` and create a new grid from a
-   * saved document.
+   * Emitted once when the engine stopped after a WASM trap, or when an edit of this grid
+   * could be neither applied nor taken back; `error.message` names the reason. `error.code`
+   * is `engine-failed`. The grid keeps its last frame, is read-only and does not read its
+   * store again; `setReadOnly(false)` does not undo this. To continue, destroy the grid,
+   * `await initSheetwrite()` and create a new grid from a saved document.
    */
   "engine-failed": { error: SheetwriteError };
   /**

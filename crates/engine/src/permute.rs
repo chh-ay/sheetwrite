@@ -106,11 +106,11 @@ impl CellStore {
         }
 
         let revision = self.edit.next_cell_revision();
-        if revision.is_some()
-            && !self.sheets[handle]
-                .cells
-                .can_dirty_rect(start_row, start_col, block.rows, columns)
-        {
+        if !self.sheets[handle].cells.can_dirty_rect(
+            (start_row, start_col),
+            (block.rows, columns),
+            revision,
+        ) {
             return BLOCK_RESOURCE_LIMIT;
         }
 
@@ -561,13 +561,9 @@ impl CellStore {
             ((start, 0), (span, column_count))
         };
         let revision = self.edit.next_cell_revision();
-        if revision.is_some()
-            && !self.sheets[sheet].cells.can_dirty_rect(
-                rect_start.0,
-                rect_start.1,
-                rect_size.0,
-                rect_size.1,
-            )
+        if !self.sheets[sheet]
+            .cells
+            .can_dirty_rect(rect_start, rect_size, revision)
         {
             return BLOCK_RESOURCE_LIMIT;
         }

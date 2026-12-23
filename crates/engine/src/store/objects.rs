@@ -6,7 +6,7 @@ use super::*;
 use crate::families::{is_loaded, request, Module};
 use crate::formula_rewrite::shift_from;
 use crate::formula_slots::FormulaBits;
-use sheetwrite_base::{Area, CellPos, Cut, LineMove, LineShift, PartShift, Shift};
+use sheetwrite_base::{CellPos, Cut, LineMove, LineShift, PartShift, Shift};
 use sheetwrite_document::{
     change_answer, document_as_changes, from_json_with, move_answer, objects_answer,
     refusal_answer, shifted_areas, to_json, ChangeError, Document, DocumentObject, DocumentRefusal,

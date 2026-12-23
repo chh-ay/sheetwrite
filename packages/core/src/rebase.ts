@@ -43,8 +43,6 @@ export type DocumentRebaseResult =
   | { status: "rebased"; operations: readonly DocumentOp[] }
   | { status: "conflict"; conflict: RebaseConflict };
 
-type SetSpillHolders = Extract<DocumentOp, { op: "setSpillHolders" }>;
-
 type Axis = "row" | "column";
 
 type RestoreOperation = Extract<DocumentOp, { op: "restoreBlock" }>;
@@ -1132,18 +1130,7 @@ function operation_touches_sheet(operation: DocumentOp, sheet: string): boolean 
   }
 }
 
-/** Marks for different cells, or the same one twice, give the same result in any order. */
-const marks_disagree = (one: SetSpillHolders, other: SetSpillHolders): boolean =>
-  one.sheet === other.sheet &&
-  one.cells.some(({ row, col, holds }) =>
-    other.cells.some((cell) => cell.row === row && cell.col === col && cell.holds !== holds),
-  );
-
 function operations_overlap(local: DocumentOp, remote: DocumentOp): boolean {
-  if (local.op === "setSpillHolders" && remote.op === "setSpillHolders") {
-    return marks_disagree(local, remote);
-  }
-
   const local_ranges = mutation_ranges(local);
   const remote_ranges = mutation_ranges(remote);
   for (const a of local_ranges) {

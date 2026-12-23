@@ -21,6 +21,9 @@ export interface ColumnarData {
   /**
    * Values by column key, entry `i` for row `i`. A key the sheet does not
    * define is ignored; a missing key or a short array leaves those cells empty.
+   * A text in a `number`, `currency` or `date` column is read as US English,
+   * such as `1,234.5` or `2026-01-15`; one that doesn't fit stays text, and the
+   * grid's `data-problem` event says so.
    */
   columns: Record<string, ArrayLike<CellScalar | CellValue>>;
 }

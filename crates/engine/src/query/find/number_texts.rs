@@ -2,16 +2,15 @@
 //!
 //! A search compares a number by its text, which costs more to write than to
 //! compare. While the find bar is open the host builds these texts a chunk
-//! at a time between frames ([`CellStore::find_texts_build`]); a search
+//! at a time between frames ([`FindSession::build_texts`]); a search
 //! reads a built number's text from here and writes any other one as
 //! before. Any change to what cells hold (a new value revision) drops them,
 //! and the host builds them again.
 
-use super::formats::{with_find_formats, FindFormats, FormattedText};
+use super::formats::{formats_of, FindFormats, FormattedText};
 use super::*;
 use crate::cells::{values_revision, CellStorage};
 use crate::convert::u32_from_usize;
-use std::cell::RefCell;
 
 /// A sheet whose number texts would pass this many bytes keeps none: a
 /// search writes each number's text as it compares it.
@@ -49,15 +48,8 @@ const BLOCK_ROWS: usize = 64;
 /// reads from the cell itself. A number's text is never empty.
 const NOT_KEPT: usize = 0;
 
-thread_local! {
-    /// The number texts of the sheet the find bar searches.
-    static NUMBER_TEXTS: RefCell<Option<NumberTexts>> = const { RefCell::new(None) };
-}
-
 /// The number texts of one sheet, built column by column.
 pub(super) struct NumberTexts {
-    /// The store's address, and the sheet.
-    store: usize,
     sheet: SheetHandle,
     /// The value revision the texts were read at.
     revision: u64,
@@ -201,40 +193,32 @@ impl ColumnTexts {
     }
 }
 
-impl CellStore {
-    pub fn find_texts_start(&self, sheet: u32) {
+impl FindSession {
+    pub fn start_texts(&mut self, store: &CellStore, sheet: u32) {
         let handle = SheetHandle::from_raw(sheet);
-        let formats = formats_generation(self, handle);
-        NUMBER_TEXTS.set(Some(NumberTexts::new(self, handle, formats)));
+        let generation = formats_of(&self.formats, handle).map_or(0, FindFormats::generation);
+        self.texts = Some(NumberTexts::new(store, handle, generation));
     }
 
-    pub fn find_texts_build(&self, cells: usize) -> bool {
-        let session_sheet =
-            NUMBER_TEXTS.with_borrow(|session| session.as_ref().map(|texts| texts.sheet));
-        let Some(sheet) = session_sheet else {
+    pub fn build_texts(&mut self, store: &CellStore, cells: usize) -> bool {
+        let Some(texts) = &mut self.texts else {
             return true;
         };
-        with_find_formats(self, sheet, |formats| {
-            NUMBER_TEXTS.with_borrow_mut(|session| {
-                session
-                    .as_mut()
-                    .is_none_or(|texts| texts.build_current(self, cells, formats))
-            })
-        })
+
+        let formats = formats_of(&self.formats, texts.sheet);
+        texts.build_current(store, cells, formats)
     }
 
-    pub fn find_texts_end(&self) {
-        NUMBER_TEXTS.set(None);
-        formats::clear_find_formats();
+    pub fn end(&mut self) {
+        self.texts = None;
+        self.formats = Vec::new();
     }
-}
 
-/// Text bytes the built number texts hold, so a test can tell built texts
-/// from skipped ones.
-#[cfg(test)]
-pub(super) fn built_text_bytes() -> usize {
-    NUMBER_TEXTS.with_borrow(|session| {
-        session.as_ref().map_or(0, |texts| {
+    /// Text bytes the built number texts hold, so a test can tell built texts
+    /// from skipped ones.
+    #[cfg(test)]
+    pub(super) fn built_text_bytes(&self) -> usize {
+        self.texts.as_ref().map_or(0, |texts| {
             texts
                 .columns
                 .iter()
@@ -242,15 +226,15 @@ pub(super) fn built_text_bytes() -> usize {
                 .map(|column| column.text.len())
                 .sum()
         })
-    })
+    }
 }
 
-/// The generation of the number formats the host sent for `sheet` of
-/// `store`, 0 when it sent none.
-fn formats_generation(store: &CellStore, sheet: SheetHandle) -> u64 {
-    with_find_formats(store, sheet, |formats| {
-        formats.map_or(0, FindFormats::generation)
-    })
+/// The session's number texts, when they are of `sheet`.
+pub(super) fn texts_of(
+    texts: &mut Option<NumberTexts>,
+    sheet: SheetHandle,
+) -> Option<&mut NumberTexts> {
+    texts.as_mut().filter(|kept| kept.sheet == sheet)
 }
 
 impl NumberTexts {
@@ -265,7 +249,6 @@ impl NumberTexts {
         let skipped = columns.saturating_mul(rows).saturating_mul(ROW_BYTES) > MAX_TEXT_BYTES;
         let built = if skipped { 0 } else { columns };
         Self {
-            store: std::ptr::from_ref(store).addr(),
             sheet,
             revision: values_revision(),
             formats,
@@ -315,7 +298,7 @@ impl NumberTexts {
     /// the last one `needed` holds: a search that would format each of their
     /// numbers writes their texts once instead, and the searches after it
     /// read them.
-    fn build_formatted(
+    pub(super) fn build_formatted(
         &mut self,
         store: &CellStore,
         formats: &FindFormats,
@@ -500,47 +483,16 @@ struct ShownIn<'a> {
     column: usize,
 }
 
-/// Before a search of `sheet` of `store`: when the find session is writing
-/// that sheet's texts, finishes those of the columns whose own format shows
-/// a formatted text, up to the last one `needed` holds
-/// ([`NumberTexts::build_formatted`]).
-pub(super) fn build_formatted_columns(
-    store: &CellStore,
-    sheet: SheetHandle,
-    formats: &FindFormats,
-    needed: impl Fn(usize) -> bool,
-) {
-    NUMBER_TEXTS.with_borrow_mut(|session| {
-        if let Some(texts) = session
-            .as_mut()
-            .filter(|texts| texts.store == std::ptr::from_ref(store).addr() && texts.sheet == sheet)
-        {
-            texts.build_formatted(store, formats, needed);
-        }
-    });
-}
-
-/// Calls `read` with the built number texts of `sheet` of `store`, when the
-/// texts are those of what the cells hold now.
-pub(super) fn with_number_texts<R>(
-    store: &CellStore,
-    sheet: SheetHandle,
-    formats: u64,
-    read: impl FnOnce(Option<&NumberTexts>) -> R,
-) -> R {
-    NUMBER_TEXTS.with_borrow(|session| {
-        let current = session.as_ref().filter(|texts| {
-            texts.store == std::ptr::from_ref(store).addr()
-                && texts.sheet == sheet
-                && texts.revision == values_revision()
-                && texts.formats == formats
-                && !texts.skipped
-        });
-        read(current)
-    })
-}
-
 impl NumberTexts {
+    /// Whether these are texts of `sheet`, in the formats of generation
+    /// `formats`, of what the cells hold now.
+    pub(super) fn are_current(&self, sheet: SheetHandle, formats: u64) -> bool {
+        self.sheet == sheet
+            && self.revision == values_revision()
+            && self.formats == formats
+            && !self.skipped
+    }
+
     /// The built texts of `column`, when it is built and holds a number.
     pub(super) fn column(&self, column: usize) -> Option<&ColumnTexts> {
         self.columns.get(column)?.as_ref()

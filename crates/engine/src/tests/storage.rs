@@ -99,7 +99,9 @@ fn queries_on_a_missing_sheet_return_empty_results() {
             .sort_rows(SheetHandle::from_raw(99), 0, true)
             .is_empty());
         assert!(store.filter_rows(99, 0, "x").is_empty());
-        assert!(store.search(99, &[0], "x", true, false, false).is_empty());
+        assert!(FindSession::default()
+            .search(store, 99, &[0], "x", true, false, false)
+            .is_empty());
         assert_eq!(store.get_window(99, 0, 1, &[0]).n_rows(), 0);
     });
 }

@@ -412,11 +412,13 @@ export class SheetObjects {
   /** False when nothing changes, because every cell has or lacks its mark already. */
   setSpillHolders(sheetId: SheetId, cells: readonly SpillHolderChange[]): boolean {
     const sheet = this.sheets.sheetMeta(sheetId);
-    const marks = this.engine_list(this.sheets.handleOf(sheetId), "spillHolder");
+    const ids = new Map<string, string[]>();
+    for (const { id, cell } of this.engine_list(this.sheets.handleOf(sheetId), "spillHolder")) {
+      ids.set(cell, [...(ids.get(cell) ?? []), id]);
+    }
     const changes = cells.flatMap(({ row, col, holds }): ObjectChange[] => {
-      const cell = cellA1(row, col);
-      const there = marks.filter((mark) => mark.cell === cell);
-      if (!holds) return there.map(({ id }) => ({ type: "spillHolder", sheetId, remove: id }));
+      const there = ids.get(cellA1(row, col)) ?? [];
+      if (!holds) return there.map((remove) => ({ type: "spillHolder", sheetId, remove }));
       if (there.length > 0) return [];
 
       return [{ type: "spillHolder", sheetId, put: this.new_holder(row, col) }];

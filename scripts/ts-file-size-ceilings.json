@@ -3,19 +3,19 @@
     "packages/charts/src/chart-svg.ts": 3056,
     "packages/core/src/autofilter-menu.ts": 1541,
     "packages/core/src/canvas-paint.ts": 2569,
-    "packages/core/src/clipboard-controller.ts": 2306,
+    "packages/core/src/clipboard-controller.ts": 2304,
     "packages/core/src/datasource-controller.ts": 1849,
-    "packages/core/src/document-controller.ts": 1681,
+    "packages/core/src/document-controller.ts": 1658,
     "packages/core/src/document-protocol.ts": 4207,
-    "packages/core/src/grid.ts": 7361,
+    "packages/core/src/grid.ts": 7366,
     "packages/core/src/history-archive.ts": 1520,
     "packages/core/src/interaction-sessions.ts": 2962,
     "packages/core/src/overlay-painter.ts": 2212,
     "packages/core/src/pivot.ts": 1790,
-    "packages/core/src/store.ts": 1604,
-    "packages/core/src/store/data-engine.ts": 6359,
+    "packages/core/src/store.ts": 1605,
+    "packages/core/src/store/data-engine.ts": 6321,
     "packages/core/src/sync.ts": 2283,
-    "packages/core/src/types/grid.ts": 2371,
+    "packages/core/src/types/grid.ts": 2374,
     "packages/xlsx/src/pivot.ts": 2984
   },
   "raises": [
@@ -30,14 +30,14 @@
       "reason": "The checks of the operation `setSpillHolders` and the list `spillHolders`."
     },
     {
-      "file": "packages/core/src/store.ts",
-      "lines": 1606,
-      "reason": "Only a new edit keeps the spills it finds; undo and redo follow the marks."
-    },
-    {
       "file": "packages/core/src/store/data-engine.ts",
       "lines": 6380,
       "reason": "An own edit adds the marks for overlapping spills; the rest is in `spill-holders.ts`."
+    },
+    {
+      "file": "packages/core/src/sync.ts",
+      "lines": 2292,
+      "reason": "All three places that apply others' versions leave out marks that a pending edit replaces."
     }
   ]
 }

@@ -11,6 +11,7 @@
 import { colToA1 } from "../a1.js";
 import { isDashboard } from "../dashboard.js";
 import { dialogCodeOf, dialogHostOf, gridAlert } from "../grid-dialogs.js";
+import type { StepNumber } from "../history.js";
 import { pivotFitHostOf } from "../pivot-fit.js";
 import { storeEngine } from "../store/engine-registry.js";
 import { rangesIntersect } from "../store/ranges.js";
@@ -46,7 +47,7 @@ function absolute_reference(sheet_name: string, range: Range): string {
 export async function confirmPivotPlacement(
   grid: Grid,
   pivotId: string,
-  join: object | null,
+  join: StepNumber | null,
 ): Promise<boolean> {
   const engine = storeEngine(grid.store);
   const host = dialogHostOf(grid);

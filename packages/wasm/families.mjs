@@ -143,7 +143,7 @@ export function createFamilyLoader(source) {
 
     install_everywhere(arrived);
     const mask = arrived.reduce((bits, name) => bits | (1 << FAMILY_BITS[name]), 0);
-    for (const listener of listeners) listener(mask);
+    announce(mask);
     return mask;
   }
 
@@ -155,7 +155,16 @@ export function createFamilyLoader(source) {
     for (const name of arrived) compiled.set(name, source.compileSync(name));
     install_everywhere(arrived);
     const mask = arrived.reduce((bits, name) => bits | (1 << FAMILY_BITS[name]), 0);
-    if (mask !== 0) for (const listener of listeners) listener(mask);
+    if (mask !== 0) announce(mask);
+  }
+
+  /**
+   * Tells the listeners of now which families arrived. A `Set` also visits what is
+   * added while it is walked: a listener that listens again would never end the walk.
+   * @param {number} mask
+   */
+  function announce(mask) {
+    for (const listener of [...listeners]) if (listeners.has(listener)) listener(mask);
   }
 
   /** The families any live instance asked for while they were not resident. */

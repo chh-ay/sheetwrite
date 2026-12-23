@@ -44,31 +44,67 @@ export interface FindSheetFormats {
 }
 
 /** The engine's Find, which takes a sheet's {@link FindFormatsTable}. */
-type FindFormatsEngine = Pick<CellStore, "findTextsFormats">;
+type FindFormatsEngine = Pick<CellStore, "findTextsFormats" | "findTextsEnd">;
 
 /**
- * Sends the engine's Find the number formats of the sheet at `handle`, so it
- * compares a number in a format by the text it shows (Look in: Values) or the
- * formula bar's text (Look in: Formulas). Send again after a format, locale or
- * Look in change. False, keeping nothing, while the engine's text family,
- * which formats, loads: send again once it arrives (`onEngineFamilies`).
+ * What the engine has after {@link sendFindFormats}: the formats it had
+ * already, new ones, or none while its text family, which formats, loads.
+ */
+export type FindFormatsState = "unchanged" | "sent" | "loading";
+
+/**
+ * The formats each engine store holds, by sheet handle, as
+ * {@link formats_signature} writes them. Kept by store: grids can share one,
+ * and a store that replaces another starts without any.
+ */
+const held_formats = new WeakMap<FindFormatsEngine, Map<number, string>>();
+
+/** What the engine's Find reads of a sheet's formats, to tell when it changes. */
+function formats_signature({ styles, columns }: FindSheetFormats, look_in: FindLookIn): string {
+  const column_formats = columns.map(
+    (column) => `${column?.numberFormat}\u0001${column?.numberLocale}`,
+  );
+
+  // The style table only grows.
+  return `${look_in}\u0002${styles.length}\u0002${column_formats.join("\u0002")}`;
+}
+
+/**
+ * Gives the engine's Find the number formats of the sheet at `handle`, unless it
+ * holds them, so it compares a number in a format by the text it shows (Look in:
+ * Values) or the formula bar's text (Look in: Formulas). While the state is
+ * `loading`, call again once the text family arrives (`onEngineFamilies`).
  */
 export function sendFindFormats(
   engine: FindFormatsEngine,
   handle: number,
   formats: FindSheetFormats,
-  lookIn: FindLookIn,
-): boolean {
+  look_in: FindLookIn,
+): FindFormatsState {
+  const held = held_formats.get(engine) ?? new Map<number, string>();
+  const signature = formats_signature(formats, look_in);
+  if (held.get(handle) === signature) return "unchanged";
+
   const table = numberFormatTable(formats);
-  return engine.findTextsFormats(
+  const is_held = engine.findTextsFormats(
     handle,
     table.locales,
     table.codes,
     table.styleCodes,
     table.columnCodes,
     table.columnTags,
-    lookIn === "formulas",
+    look_in === "formulas",
   );
+  if (!is_held) return "loading";
+
+  held_formats.set(engine, held.set(handle, signature));
+  return "sent";
+}
+
+/** Drops what the engine's Find wrote ahead, and the number formats it holds. */
+export function endFindTexts(engine: FindFormatsEngine): void {
+  engine.findTextsEnd();
+  held_formats.delete(engine);
 }
 
 /** The table of a sheet's cell styles and columns, as Find and the CSV export take it. */

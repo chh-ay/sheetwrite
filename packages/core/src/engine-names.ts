@@ -8,7 +8,7 @@ export interface EngineName {
 }
 
 /** The cells a name stands for, on the sheet with this handle. */
-export interface EngineNameRange {
+interface EngineNameRange {
   readonly sheet: number;
   readonly start: { readonly row: number; readonly col: number };
   readonly end: { readonly row: number; readonly col: number };

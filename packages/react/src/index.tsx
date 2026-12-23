@@ -70,6 +70,7 @@ export interface SheetwriteGridProps<Id extends RowBridgeId = RowBridgeId>
   onRendererFallback?: GridAdapterEventHandlers["onRendererFallback"];
   /** Receives failed datasource requests and their errors. */
   onDatasourceError?: GridAdapterEventHandlers["onDatasourceError"];
+  onDataProblem?: GridAdapterEventHandlers["onDataProblem"];
   /** Fires when the rows the grid shows start or stop waiting on the datasource. */
   onLoadingChange?: GridAdapterEventHandlers["onLoadingChange"];
   /** Receives failures from built-in XLSX export actions. */

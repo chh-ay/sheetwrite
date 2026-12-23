@@ -6,7 +6,9 @@ import {
   type DocumentOp,
   initSheetwrite,
   MemoryPersistenceAdapter,
+  type PersistenceAdapter,
   SheetwriteStore,
+  type VersionedOperation,
   type WorkbookSnapshot,
 } from "../src/index.js";
 import { SyncCoordinator } from "../src/sync-entry.js";
@@ -21,6 +23,17 @@ const ACROSS = formula(7, 0, "=SEQUENCE(1,3)");
 const DOWN = formula(5, 1, "=SEQUENCE(3)");
 const ACROSS_HOLDS = ["#SPILL!", null, 2, 1, 3];
 const DOWN_HOLDS = [1, 2, 3, "#SPILL!", null];
+
+/**
+ * Random stories that once went wrong: marks for the same cell made two edits conflict, a mark that
+ * arrived late replaced a newer one, or a Delete was refused because someone's spill was there.
+ */
+const STORIES: [string, StoryKind, number[]][] = [
+  ["two", { people: 2, late: false }, [2, 5, 47, 96, 237, 259, 294, 325, 405, 470]],
+  ["three", { people: 3, late: false }, [2, 282]],
+  ["two, with late messages,", { people: 2, late: true }, [7, 30]],
+  ["three, with late messages,", { people: 3, late: true }, [30, 120, 845]],
+];
 
 const releases: (() => void)[] = [];
 
@@ -45,7 +58,7 @@ function clear(row: number, col: number): DocumentOp {
   return { op: "clearRange", range: { sheet: "s1", start: at, end: at }, contents: true };
 }
 
-function snapshot(): WorkbookSnapshot {
+function snapshot(columns = COLUMNS): WorkbookSnapshot {
   return {
     schemaVersion: 1,
     documentId: DOCUMENT,
@@ -57,7 +70,7 @@ function snapshot(): WorkbookSnapshot {
         name: "Sheet 1",
         order: 0,
         rowCount: ROWS,
-        columns: Array.from({ length: COLUMNS }, (_, column) => {
+        columns: Array.from({ length: columns }, (_, column) => {
           const key = `c${column}`;
           return { key, header: key, width: 80, type: "general" as const };
         }),
@@ -80,7 +93,7 @@ function shown(store: Pick<SheetwriteStore, "getCell">): unknown[] {
   return cells.map(([row, col]) => store.getCell({ sheet: "s1", row, col }).resolved ?? null);
 }
 
-function client(adapter: MemoryPersistenceAdapter, author: string, from = snapshot()) {
+function client(adapter: PersistenceAdapter, author: string, from = snapshot()) {
   const host = document.createElement("div");
   document.body.appendChild(host);
   const grid = createGridFromSnapshot(host, from);
@@ -162,6 +175,135 @@ describe("two people and overlapping spills", () => {
       const saved = await adapter.load(DOCUMENT);
       const views = [people.alice.shown(), people.bob.shown(), shown(opened(saved))];
       expect(views).toEqual([DOWN_HOLDS, DOWN_HOLDS, DOWN_HOLDS]);
+    });
+  }
+});
+
+/** A server whose accepted versions wait in `sent` until a test passes them on. */
+class MailingAdapter extends MemoryPersistenceAdapter {
+  readonly sent: VersionedOperation[] = [];
+
+  override async commit(
+    request: Parameters<MemoryPersistenceAdapter["commit"]>[0],
+  ): ReturnType<MemoryPersistenceAdapter["commit"]> {
+    const response = await super.commit(request);
+    if (response.status === "applied") {
+      const { operations, clientMutationId: client_mutation_id, authorId: author_id } = request;
+      this.sent.push({
+        version: response.version,
+        operations: structuredClone(operations) as DocumentOp[],
+        clientMutationId: client_mutation_id,
+        ...(author_id === undefined ? {} : { authorId: author_id }),
+      });
+    }
+
+    return response;
+  }
+}
+
+interface StoryKind {
+  people: number;
+  /** Others' versions also arrive one by one, late, and undo works on edits that aren't sent yet. */
+  late: boolean;
+}
+
+const STORY_STEPS = 14;
+const STORY_ROWS = 16;
+
+/**
+ * Plays random edits, undos and exchanges, where no two people write the same cell, and returns
+ * what everyone, the saved workbook and each reopened copy show at the end.
+ */
+async function play(seed: number, { people: count, late }: StoryKind): Promise<string[]> {
+  let state = seed * 7919;
+  const pick = (below: number): number => {
+    state = (state * 48271) % 2147483647;
+    return state % below;
+  };
+
+  const columns = 2 * count;
+  const adapter = new MailingAdapter(snapshot(columns));
+  const people = Array.from({ length: count }, (_, at) =>
+    client(adapter, `person ${at}`, snapshot(columns)),
+  );
+  const received = people.map(() => 0);
+
+  const exchange_all = async (value: number): Promise<void> => {
+    for (const [col, person] of people.entries()) {
+      const addr = { sheet: "s1", row: 26, col };
+      person.enter({ op: "set", addr, value: { kind: "literal", value } });
+      await person.exchange();
+    }
+  };
+
+  const receive = async (who: number, versions: number): Promise<void> => {
+    for (const version of adapter.sent.slice(received[who], received[who]! + versions)) {
+      await people[who]!.sync.applyVersionedOperation(version);
+      received[who]! += 1;
+    }
+  };
+
+  const steps = ["enter", "enter", "enter", "enter", "enter", "clear", "clear"];
+  steps.push("enter", "enter", "undo", "redo", "sync", ...(late ? ["receive", "receive"] : []));
+  for (let step = 0; step < STORY_STEPS; step += 1) {
+    const who = pick(count);
+    const person = people[who]!;
+    const [row, col] = [pick(8), pick(2) * count + who];
+    const action = steps[pick(steps.length)];
+
+    if (action === "enter") {
+      const down = pick(2) === 1;
+      const src = down ? `=SEQUENCE(${1 + pick(4)})` : `=SEQUENCE(1,${1 + pick(3)})`;
+      person.grid.applyTransaction({ patches: [formula(row, col, src)] });
+    } else if (action === "clear") {
+      person.grid.applyTransaction({ patches: [clear(row, col)] });
+    } else if (action === "sync") {
+      await person.exchange();
+    } else if (action === "receive") {
+      await receive(who, 1 + pick(3));
+    } else {
+      if (action === "undo") person.grid.undo();
+      else person.grid.redo();
+
+      if (!late) {
+        await exchange_all(step);
+        await exchange_all(step);
+      }
+    }
+  }
+
+  // No new edit at the end: it would correct marks that differ, and so hide them.
+  for (const person of people) await person.exchange();
+  for (const who of people.keys()) await receive(who, adapter.sent.length);
+
+  const view = (
+    snapshot_shown: WorkbookSnapshot,
+    store: Pick<SheetwriteStore, "getCell"> = opened(snapshot_shown),
+  ): string => {
+    const cells = Array.from({ length: STORY_ROWS * columns }, (_, at) => {
+      const addr = { sheet: "s1", row: Math.floor(at / columns), col: at % columns };
+      return store.getCell(addr).resolved ?? null;
+    });
+    const holders = (snapshot_shown.sheets[0]?.spillHolders ?? []).map(
+      (holder) => `${holder.row},${holder.col}`,
+    );
+    return JSON.stringify([cells, holders.toSorted()]);
+  };
+
+  return [
+    ...people.map(({ grid }) => view(grid.exportSnapshot(), grid.store)),
+    view(await adapter.load(DOCUMENT)),
+    ...people.map(({ grid }) => view(grid.exportSnapshot())),
+  ];
+}
+
+describe("people who never write the same cell", () => {
+  for (const [name, kind, seeds] of STORIES) {
+    it(`${name} see the same, and nobody has to reload`, async () => {
+      for (const seed of seeds) {
+        const [first, ...others] = await play(seed, kind);
+        expect({ seed, others }).toEqual({ seed, others: others.map(() => first!) });
+      }
     });
   }
 });
