@@ -1,5 +1,6 @@
 // Why a copy or paste changed nothing, as the user reads it: sentences that start in lower case.
 
+import { asSentence } from "./refused-edit.js";
 import { stillLoading, type UnloadedCells } from "./store/unloaded-cells.js";
 import type { ApplyTransactionResult } from "./types/transaction.js";
 
@@ -11,10 +12,8 @@ export function commitRefusalReason(
   result: Exclude<ApplyTransactionResult, { status: "applied" }>,
 ): string {
   switch (result.status) {
-    case "rejected": {
-      const message = result.issues[0]?.message ?? "the change was refused";
-      return message.endsWith(".") ? message : `${message}.`;
-    }
+    case "rejected":
+      return asSentence(result.issues[0]?.message ?? "the change was refused");
     case "conflict":
       return "the sheet changed meanwhile. Paste again.";
     case "noop":
