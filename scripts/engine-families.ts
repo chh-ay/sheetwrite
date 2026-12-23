@@ -14,6 +14,7 @@ import { familyManifest, manifestText, type FamilyRules } from "./engine-family-
 import {
   binaryenTool,
   ensureBinaryen,
+  assertOwnData,
   familyData,
   familyModule,
   shortenSplitNames,
@@ -257,6 +258,9 @@ async function package_engine(package_dir: string): Promise<void> {
     EXPORT_PREFIX,
     IMPORT_NAMESPACE,
   );
+
+  assertOwnData("", published.primary, data);
+  for (const [family, module] of published.families) assertOwnData(family, module, data);
 
   await rm(pkg, { recursive: true, force: true });
   await mkdir(resolve(pkg, "families"), { recursive: true });

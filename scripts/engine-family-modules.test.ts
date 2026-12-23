@@ -5,6 +5,7 @@ import { join } from "node:path";
 
 import {
   binaryenTool,
+  assertOwnData,
   familyData,
   familyModule,
   withoutRestoreChecks,
@@ -100,6 +101,18 @@ describe("familyData", () => {
     expect([...moved].map(([family, data]) => [family, data.map(({ offset }) => offset)])).toEqual([
       ["export", [OWN]],
     ]);
+  });
+
+  it("stops the build when a module reads what only another one brings", () => {
+    const moved = new Map([["export", [{ offset: OWN, bytes: new Uint8Array(4) }]]]);
+    const check = (user: string, ...addresses: string[]) =>
+      assertOwnData(user, reads(...addresses), moved);
+    const by_offset = `(i32.load8_u offset=${OWN + 3} (local.get 0))`;
+
+    check("export", by_offset);
+    check("import", `(i32.load8_u offset=${OWN + 4} (local.get 0))`, `(i32.const ${TABLE})`);
+    expect(() => check("import", by_offset)).toThrow(`import reads the table at ${OWN + 3}`);
+    expect(() => check("", `(i32.const ${OWN})`)).toThrow(`primary reads the table at ${OWN}`);
   });
 });
 
