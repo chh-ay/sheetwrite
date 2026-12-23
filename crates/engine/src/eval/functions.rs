@@ -798,10 +798,26 @@ impl ReductionFold {
     }
 
     /// Folds a column of numbers and empty cells in row order, as
-    /// [`Self::push_number`] would cell by cell, an empty cell adding nothing.
-    /// Returns `None`, having folded nothing, when a cell holds anything else;
-    /// the caller then reads it cell by cell. The running sum stays one
-    /// accumulator, so it adds in the same order and rounds the same.
+    /// [`Self::push_number`] would cell by cell. Returns `None`, having folded
+    /// nothing, when a cell holds anything else; the caller then reads it cell
+    /// by cell.
+    pub(super) fn push_number_column(
+        &mut self,
+        kinds: &[u8],
+        payloads: &[u64],
+    ) -> Option<Result<(), FormulaError>> {
+        let folded = self.fold_number_column(kinds, payloads)?;
+        let last_number = kinds.iter().rposition(|&kind| kind == KIND_NUMBER);
+        if let Some(&payload) = last_number.and_then(|last| payloads.get(last)) {
+            self.last = payload_num(payload);
+        }
+        Some(folded)
+    }
+
+    /// The loops of [`Self::push_number_column`], an empty cell adding
+    /// nothing. The running sum stays one accumulator, so it adds in the same
+    /// order and rounds the same. Out of line, so that nothing its caller
+    /// still needs takes a register from the loops.
     ///
     /// The column is read once, with one loop per reduction that keeps only
     /// what its result needs. A cell of another kind or a non-finite number is
@@ -815,14 +831,14 @@ impl ReductionFold {
                   faster than one shared loop on Apple Silicon's JavaScriptCore (a SUM over a \
                   100,000-row column)"
     )]
-    pub(super) fn push_number_column(
+    #[inline(never)]
+    fn fold_number_column(
         &mut self,
         kinds: &[u8],
         payloads: &[u64],
     ) -> Option<Result<(), FormulaError>> {
         let mut count = self.count;
         let mut sum = self.sum;
-        let mut last_number = self.last;
         let mut min = self.min;
         let mut max = self.max;
         // Only empty (0) and number (1) kinds leave no other bit set.
@@ -846,10 +862,6 @@ impl ReductionFold {
                     non_finite |= !number.is_finite();
                     count += u64::from(is_number);
                     sum += number;
-                }
-                // Found after the loop, so that the loop only adds.
-                if let Some(last) = kinds.iter().rposition(|&kind| kind == KIND_NUMBER) {
-                    last_number = payload_num(payloads[last]);
                 }
             }
             ReductionKind::Minimum | ReductionKind::Maximum => {
@@ -878,7 +890,6 @@ impl ReductionFold {
 
         self.count = count;
         self.sum = sum;
-        self.last = last_number;
         self.min = min;
         self.max = max;
         Some(Ok(()))
