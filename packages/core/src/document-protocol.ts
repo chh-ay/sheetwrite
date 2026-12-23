@@ -59,6 +59,7 @@ import {
   MAX_HYPERLINKS_PER_SHEET,
 } from "./hyperlink.js";
 import { boundedJsonByteLength, JsonByteLengthError, measureJson } from "./json-bytes.js";
+import { unknownLimit } from "./limit-names.js";
 import { mergesToLeaveOut } from "./merge-repair.js";
 import { formulaNameKey } from "./name-key.js";
 import { upgradeOldSnapshot } from "./old-saves.js";
@@ -210,10 +211,9 @@ export type TransactionResourceValidationResult =
       issue: Extract<MutationIssue, { kind: "resource-limit" } | { kind: "invalid-operation" }>;
     };
 
-const TRANSACTION_RESOURCE_KEYS = [
-  "maxOperations",
-  "maxEncodedBytes",
-] as const satisfies readonly (keyof TransactionResourceLimits)[];
+const TRANSACTION_RESOURCE_KEYS = Object.keys(
+  DEFAULT_TRANSACTION_RESOURCE_LIMITS,
+) as (keyof TransactionResourceLimits)[];
 
 /**
  * Validate and merge transaction ceiling overrides without retaining the
@@ -221,12 +221,24 @@ const TRANSACTION_RESOURCE_KEYS = [
  *
  * @param overrides - Limits to change; the others keep their defaults.
  * @returns The full set of limits, frozen.
- * @throws SheetwriteError with code `invalid-limits` when a value is not a non-negative safe integer.
+ * @throws SheetwriteError with code `invalid-limits` when a value is not a non-negative safe integer, or a limit does not exist.
  */
 export function resolveTransactionResourceLimits(
   overrides?: Partial<TransactionResourceLimits>,
 ): Readonly<TransactionResourceLimits> {
   if (overrides === undefined) return DEFAULT_TRANSACTION_RESOURCE_LIMITS;
+  const unknown = unknownLimit(overrides, TRANSACTION_RESOURCE_KEYS);
+  if (unknown !== undefined) {
+    throw new SheetwriteError(
+      "invalid-limits",
+      "transaction",
+      errorMessage(
+        "transaction-limit-unknown",
+        `Transaction resource limit ${unknown.name} does not exist. ${unknown.hint}`,
+      ),
+      { context: { resource: unknown.name } },
+    );
+  }
   const limits: TransactionResourceLimits = { ...DEFAULT_TRANSACTION_RESOURCE_LIMITS };
   for (const resource of TRANSACTION_RESOURCE_KEYS) {
     const value = overrides[resource];
@@ -647,14 +659,9 @@ interface ResolvedSnapshotValidationOptions {
   readonly limits: Readonly<SnapshotResourceLimits>;
 }
 
-const SNAPSHOT_RESOURCE_KEYS = [
-  "maxSheets",
-  "maxRowsPerSheet",
-  "maxColumnsPerSheet",
-  "maxMetadataEntries",
-  "maxSerializedBytes",
-  "maxFilledCells",
-] as const satisfies readonly (keyof SnapshotResourceLimits)[];
+const SNAPSHOT_RESOURCE_KEYS = Object.keys(
+  DEFAULT_SNAPSHOT_RESOURCE_LIMITS,
+) as (keyof SnapshotResourceLimits)[];
 
 /** Why a slicer or timeline is refused; see `Slicer` and `Timeline`. */
 const SLICER_SHAPE =
@@ -755,9 +762,17 @@ function resolve_snapshot_validation_options(
   // The defaults are within the engine's ceilings already.
   if (options.resourceLimits === undefined)
     return { storage, limits: DEFAULT_SNAPSHOT_RESOURCE_LIMITS };
+  const unknown = unknownLimit(options.resourceLimits, SNAPSHOT_RESOURCE_KEYS);
+  if (unknown !== undefined) {
+    return {
+      path: `options.resourceLimits.${unknown.name}`,
+      code: "invalid-value",
+      message: `${unknown.name} does not exist. ${unknown.hint}`,
+    };
+  }
   const overrides: Partial<SnapshotResourceLimits> = {};
   for (const resource of SNAPSHOT_RESOURCE_KEYS) {
-    const override = options.resourceLimits?.[resource];
+    const override = options.resourceLimits[resource];
     if (override === undefined) continue;
     if (!nonNegativeInteger(override)) {
       return {
