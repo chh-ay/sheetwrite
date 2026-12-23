@@ -51,6 +51,7 @@ impl CellsBuilder {
     /// Adds `count` rows, up to [`BLOCK_ROWS`], given column by column: at least
     /// one, with a value for each row.
     pub(in crate::eval) fn push_columns(&mut self, columns: Few<ColumnValues>, count: usize) {
+        debug_assert!(count <= BLOCK_ROWS, "the rows of one block");
         debug_assert!(
             columns.len() > 0
                 && columns
@@ -75,14 +76,6 @@ impl CellsBuilder {
         if self.open_rows == BLOCK_ROWS {
             self.close_block();
         }
-    }
-
-    /// Adds the rows of a page that has not arrived. They start a block, as the
-    /// sheet's pages do.
-    pub(in crate::eval) fn push_not_loaded(&mut self) {
-        self.write_out_tails();
-        debug_assert_eq!(self.open_rows, 0, "a page starts a block");
-        self.push_block(Block::NotLoaded);
     }
 
     /// Copies `count` rows of `columns`, from row `first` on, to the open block.
@@ -184,7 +177,7 @@ fn written_rows(row: &TailRow, start: usize, count: usize) -> Few<ColumnValues> 
     };
     let values_of = |column| {
         (start..start + count)
-            .map(|index| rows.value(index, column).unwrap_or(Value::Blank))
+            .map(|index| rows.value(index, column))
             .collect()
     };
 

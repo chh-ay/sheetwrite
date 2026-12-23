@@ -47,11 +47,13 @@ impl<'a> StoredCells<'a> {
         BLOCK_ROWS - (self.first_row + row) % BLOCK_ROWS
     }
 
-    /// `count` rows of the range's column `index`, from its row `first` on.
-    /// Every column that the sheet doesn't store is empty.
+    /// `count` rows of the range's column `index`, from its row `first` on. An
+    /// `index` past the range is its last column, and a column that the sheet
+    /// doesn't store is empty.
     pub(super) fn column(&self, index: usize, first: usize, count: usize) -> ColumnRows<'_> {
         let row = self.first_row + first;
-        let column = self.sheet.dense_column(self.first_column + index);
+        let in_range = index.min(self.column_count - 1);
+        let column = self.sheet.dense_column(self.first_column + in_range);
         column.map_or(ColumnRows::EMPTY, |found| {
             let RawCells { kinds, payloads } = found.raw_slices();
             let rows = row..row + count;

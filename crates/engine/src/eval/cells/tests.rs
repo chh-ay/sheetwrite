@@ -1,6 +1,7 @@
 use super::*;
 use crate::cells::{encode_num, CellStorage, SourceCell};
 use crate::sheet_handle::SheetHandle;
+use crate::store::CellStore;
 use crate::types::{FormulaError, KIND_NUMBER};
 
 /// The same numbers in every run of the tests.
@@ -20,8 +21,7 @@ fn as_number(count: usize) -> f64 {
     f64::from(u32_from_usize(count))
 }
 
-/// Rows of values. A cell that isn't loaded is `None`.
-type Written = Vec<Vec<Option<Value>>>;
+type Written = Vec<Vec<Value>>;
 
 /// What `cells` shows, read run by run.
 fn rows_of(cells: &Cells<'_>) -> Written {
@@ -58,11 +58,9 @@ fn random_array(random: &mut Random, size: Extent) -> (Cells<'static>, Written) 
         };
         let first = written.len();
         let mut write = |added: usize, value: &dyn Fn(usize, usize) -> Value| {
-            written.extend((0..added).map(|row| {
-                (0..size.columns)
-                    .map(|column| Some(value(row, column)))
-                    .collect()
-            }));
+            written.extend(
+                (0..added).map(|row| (0..size.columns).map(|column| value(row, column)).collect()),
+            );
         };
 
         match random.below(4) {
@@ -141,30 +139,55 @@ fn a_range_shows_its_sheet_and_empty_cells_after_it() {
             } else {
                 Value::Blank
             };
-            let blank = Some(Value::Blank);
             assert_eq!(
                 shown,
-                &[blank.clone(), Some(number), blank.clone(), blank],
+                &[Value::Blank, number, Value::Blank, Value::Blank],
                 "row {row}"
             );
         }
     }
 }
 
+/// Typed numbers in A, a formula for each in B, and a spill of them in C. Every
+/// column gives plain numbers, and the last one also past the range's end.
 #[test]
-fn a_page_that_has_not_arrived_is_no_empty_page() {
-    let size = Extent {
-        rows: 3 * BLOCK_ROWS,
-        columns: 1,
-    };
-    let mut builder = CellsBuilder::new(size, Origin::Array);
-    builder.push_tail(TailRow::Empty, BLOCK_ROWS);
-    builder.push_not_loaded();
-    builder.push_tail(TailRow::Empty, BLOCK_ROWS);
-    let cells = builder.finish();
+fn a_range_of_formulas_shows_their_results() {
+    const ROWS: usize = 5;
+    let mut store = CellStore::new();
+    let sheet = store.add_sheet(4, ROWS);
+    for row in 0..ROWS {
+        store.set_number(sheet, row, 0, as_number(row), 0);
+        store.set_formula(sheet, row, 1, &format!("=A{}+0", row + 1), 0);
+        store.set_string(sheet, row, 3, "beside the range", 0);
+    }
+    store.set_formula(sheet, 0, 2, "=SEQUENCE(5,1,0)", 0);
+    store.recompute(sheet);
+    let handle = SheetHandle::from_index(0);
+    let texts = &store.strings;
 
-    let shown = [0, BLOCK_ROWS, 2 * BLOCK_ROWS].map(|row| cells.value(row, 0));
-    assert_eq!(shown, [Some(Value::Blank), None, Some(Value::Blank)]);
+    for last_column in 0..3 {
+        let range = CellRange::new(handle, 0, 0, 4, last_column);
+        let cells =
+            Cells::of_range(range, &store.sheets[handle].cells, texts).expect("a sheet held whole");
+        for run in cells.runs() {
+            let Rows::Each(columns) = run.rows else {
+                panic!("rows of the sheet");
+            };
+            for column in 0..4 {
+                let ColumnRows::Each(values) = columns.column(column) else {
+                    panic!("a stored column");
+                };
+                let shown: Vec<_> = (0..run.count).map(|row| values.cell(row)).collect();
+                let numbers: Vec<_> = (0..ROWS)
+                    .map(|row| (KIND_NUMBER, encode_num(as_number(row))))
+                    .collect();
+                assert_eq!(
+                    shown, numbers,
+                    "column {column} of a range to {last_column}"
+                );
+            }
+        }
+    }
 }
 
 #[test]
@@ -210,6 +233,6 @@ fn a_whole_column_is_as_many_runs_as_its_data() {
     assert_eq!(counts, [8, rows - 8]);
     assert_eq!(
         row_numbers.value(rows - 1, 0),
-        Some(Value::Number(as_number(rows)))
+        Value::Number(as_number(rows))
     );
 }
