@@ -6,6 +6,7 @@ import type {
   CellPatternStyle,
   CellStyle,
   CellTextRotation,
+  ColumnCellStyle,
   CellUnderline,
   CellVerticalAlign,
   SheetSnapshot,
@@ -13,11 +14,11 @@ import type {
   WorkbookThemeColors,
 } from "@sheetwrite/core";
 import {
+  cellLook,
   isCellFontFamily,
   isCellIndent,
   isCellPatternStyle,
   sanitizeGradientFill,
-  styleInColumn,
 } from "@sheetwrite/core/codec";
 
 import {
@@ -176,7 +177,7 @@ const XLSX_UNDERLINES: Readonly<Record<string, true | CellUnderline>> = {
 };
 
 export interface ParsedCellStyle {
-  readonly style?: CellStyle;
+  readonly style?: ColumnCellStyle;
   readonly numberFormat?: string;
   readonly date: boolean;
 }
@@ -487,8 +488,11 @@ function alignment_xml(style: CellStyle | undefined, differential = false): stri
 }
 
 /** Alignment fields of a cell or differential style from its `<alignment>` element. */
-function imported_alignment(alignment: XmlElement | undefined, differential = false): CellStyle {
-  const style: CellStyle = differential ? {} : { verticalAlign: "bottom" };
+function imported_alignment(
+  alignment: XmlElement | undefined,
+  differential = false,
+): ColumnCellStyle {
+  const style: ColumnCellStyle = differential ? {} : { verticalAlign: "bottom" };
   if (!alignment) return style;
   const horizontal = IMPORTED_HORIZONTAL.get(xmlAttribute(alignment, "horizontal") ?? "");
   if (horizontal !== undefined) style.align = horizontal;
@@ -720,9 +724,9 @@ export class StylesRegistry {
   }
 
   #register_cell(column: SheetColumn, style: CellStyle | undefined): number {
-    const { ignoresColumn: _, ...shown } = styleInColumn(column, style ?? {});
+    const { ignoresColumn: _, numberFormat: format, ...shown } = cellLook(column, style);
     const has_style = Object.keys(shown).length > 0;
-    return this.register(has_style ? shown : undefined, shown.numberFormat ?? column.numberFormat);
+    return this.register(has_style ? shown : undefined, format);
   }
 
   registerDifferential(style: CellStyle): number {
@@ -1215,7 +1219,7 @@ export class ParsedStyles {
           `style ${style_index} references font ${font_id}, fill ${fill_id}, or border ${border_id}, which does not exist`,
         );
       }
-      const style: CellStyle = {};
+      const style: ColumnCellStyle = {};
       if (font_property_enabled(xmlChild(font, "b"))) style.bold = true;
       if (font_property_enabled(xmlChild(font, "i"))) style.italic = true;
       const underline = imported_underline(font);

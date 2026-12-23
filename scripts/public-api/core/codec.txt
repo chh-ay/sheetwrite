@@ -55,6 +55,12 @@ variable CHART_AUTOMATIC_TITLE_POINTS
 variable CHART_PALETTES
   readonly ChartColors[]
 
+class CellLooks
+  class CellLooks {
+    #by_column: Map<StyledColumn, Map<CellStyle, CellStyle>>;
+    of: (column: StyledColumn | undefined, own?: CellStyle) => CellStyle
+  }
+
 interface ChartPaletteColor
   export interface ChartPaletteColor {
     readonly theme: string;
@@ -467,6 +473,9 @@ function borrowEngine
 function cellA1
   (row: number, col: number): string
 
+function cellLook
+  (column: StyledColumn | undefined, own?: CellStyle): CellStyle
+
 function cellsOfSnapshot
   (snapshot: WorkbookSnapshot, limits: SnapshotValidationOptions["resourceLimits"]): Promise<XlsxStoreCells>
 
@@ -637,9 +646,6 @@ function sheetNameKey
 
 function sortScalars
   (values: Iterable<CellScalar>): CellScalar[]
-
-function styleInColumn
-  (column: StyledColumn | undefined, own: CellStyle): CellStyle
 
 function styleKey
   (style: CellStyle): string

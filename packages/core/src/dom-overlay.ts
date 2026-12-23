@@ -5,13 +5,13 @@ import {
   type PreparedMergeIndex,
   prepareMergeIndex,
 } from "./canvas-paint.js";
+import { CellLooks } from "./cell-look.js";
 import { EMPTY_STYLE } from "./cell-style-fields.js";
 import { h } from "./dom.js";
 import { errorMessage } from "./error-text.js";
 import { SheetwriteError } from "./errors.js";
 import type { GeometryLayoutController } from "./geometry-layout-controller.js";
 import { FirstFailure } from "./scope.js";
-import { columnStyleUnder } from "./style-in-column.js";
 import type { CellScalar, CellStyle } from "./types/cell.js";
 import type {
   CellPaintContext,
@@ -66,14 +66,12 @@ export class DomOverlay {
   private readonly renderer_ids = new WeakMap<CellRenderer, number>();
   private readonly owned_nodes = new WeakSet<HTMLElement>();
   private readonly merge_map = new Map<number, MergeRect>();
-  private readonly style_caches: Array<Map<number, CellStyle>> = [];
-  private readonly style_tables: Array<VisibleWindowView["styles"]> = [];
   private renderers: ReadonlyMap<string, CellRenderer> = new Map();
   private layout: RenderLayout | null = null;
   private theme: Theme | null = null;
   private merge_index: PreparedMergeIndex | null = null;
   private frame = 0;
-  private frame_style_table_count = 0;
+  private frame_looks = new CellLooks();
   private frame_view: VisibleWindowView | null = null;
   private frame_panes: readonly PanePaint[] | null = null;
   private frame_anchor_views: readonly VisibleWindowView[] = EMPTY_WINDOW_VIEWS;
@@ -167,8 +165,6 @@ export class DomOverlay {
     failures.run(() => this.remove_all_entries(false));
     this.entries.clear();
     this.clear_frame_sources();
-    this.style_tables.length = 0;
-    for (const cache of this.style_caches) cache.clear();
     this.element.removeEventListener("keydown", this.on_key_down);
     this.element.remove();
     failures.rethrow();
@@ -178,11 +174,7 @@ export class DomOverlay {
     if (this.destroyed || this.layout === null || this.theme === null) return false;
     this.frame += 1;
     this.merge_map.clear();
-    for (let slot = 0; slot < this.frame_style_table_count; slot++) {
-      this.style_caches[slot]!.clear();
-    }
-    this.style_tables.length = 0;
-    this.frame_style_table_count = 0;
+    this.frame_looks = new CellLooks();
     return true;
   }
 
@@ -273,8 +265,6 @@ export class DomOverlay {
 
     const n_cols = view.cols.length;
     const n_rows = view.rows.end - view.rows.start;
-    const style_stride = view.styles.length || 1;
-    const style_cache = this.style_cache_for(view.styles);
 
     for (let row_offset = 0; row_offset < n_rows; row_offset++) {
       const row = view.rows.start + row_offset;
@@ -304,7 +294,7 @@ export class DomOverlay {
         const style =
           !has_fresh_style && entry
             ? entry.context.style
-            : this.effective_style(layout, style_cache, col, style_id, style_stride, source_style);
+            : this.frame_looks.of(column, source_style);
         const value = view.values[index] ?? null;
         const row_end = merge?.r1 ?? row;
         const col_end = merge?.c1 ?? col;
@@ -361,14 +351,7 @@ export class DomOverlay {
     const style =
       !has_fresh_style && entry
         ? entry.context.style
-        : this.effective_style(
-            layout,
-            this.style_cache_for(anchor_view.styles),
-            merge.c0,
-            style_id,
-            anchor_view.styles.length || 1,
-            source_style,
-          );
+        : this.frame_looks.of(layout.columns[merge.c0], source_style);
     const value = anchor_view.values[index] ?? null;
     const x = theme.rowHeaderWidth + this.geometry.columnLeft(merge.c0) - pane.scrollLeft;
     const y = theme.headerHeight + this.geometry.rowOffset(merge.r0) - pane.scrollTop;
@@ -393,39 +376,6 @@ export class DomOverlay {
     }
     entry.frame = this.frame;
     this.position_entry(entry, x, y, w, h, pane, theme);
-  }
-
-  private effective_style(
-    layout: RenderLayout,
-    cache: Map<number, CellStyle>,
-    col: number,
-    style_id: number,
-    style_stride: number,
-    source_style: CellStyle,
-  ): CellStyle {
-    const column_style = columnStyleUnder(layout.columns[col], source_style);
-    if (column_style === undefined) return source_style;
-    const key = col * style_stride + style_id;
-    let style = cache.get(key);
-    if (style === undefined) {
-      style = { ...column_style, ...source_style };
-      cache.set(key, style);
-    }
-    return style;
-  }
-
-  private style_cache_for(styles: VisibleWindowView["styles"]): Map<number, CellStyle> {
-    for (let slot = 0; slot < this.frame_style_table_count; slot++) {
-      if (this.style_tables[slot] === styles) return this.style_caches[slot]!;
-    }
-    const slot = this.frame_style_table_count++;
-    this.style_tables[slot] = styles;
-    let cache = this.style_caches[slot];
-    if (cache === undefined) {
-      cache = new Map();
-      this.style_caches[slot] = cache;
-    }
-    return cache;
   }
 
   private find_anchor_view(

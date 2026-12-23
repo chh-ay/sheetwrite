@@ -193,7 +193,6 @@ describe("CI and release workflow contracts", () => {
       SIZE_REQUIRED: ["SIZE"],
       DOCS_REQUIRED: ["DOCS"],
       BROWSER_REQUIRED: ["BROWSER"],
-      SWEEP_REQUIRED: ["SWEEP"],
     } as const;
     const all = (names: readonly string[], value: string) =>
       Object.fromEntries(names.map((name) => [name, value]));

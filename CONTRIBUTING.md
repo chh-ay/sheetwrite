@@ -102,6 +102,10 @@ Three rules the formatters cannot check, besides [Comments](#comments):
   middle of a function, and between declarations and members. A function body
   that needs no blank line is usually short enough to read at a glance; one
   that needs many is usually several functions.
+- **Ask for a cell's look.** What a cell shows is its own style over its
+  column's. `cellLook` and `CellLooks` (`packages/core/src/cell-look.ts`) answer
+  that, and `bun scripts/check-cell-look.ts` fails on code that reads a column's
+  `cellStyle` or `numberFormat` itself.
 - **Narrow, don't assert.** `noUncheckedIndexedAccess` makes every indexed read
   possibly `undefined`. A non-null assertion (`!`) is fine on a read whose index
   a loop bound or length check already proves in range. Anywhere else, narrow:

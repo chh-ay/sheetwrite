@@ -1,10 +1,10 @@
 import { colToA1 } from "../a1.js";
 import { cellDisplayText } from "../cell-input.js";
+import { cellLook } from "../cell-look.js";
 import { h } from "../dom.js";
 import { dropdown } from "../dropdown.js";
 import { isGeneralCode } from "../number-format-kind.js";
 import { createGridFromSnapshot } from "../persistence.js";
-import { cellNumberFormat } from "../style-in-column.js";
 import type { SyncCoordinator } from "../sync.js";
 import type { CellStyle, Column } from "../types/cell.js";
 import type { Grid, GridPanel } from "../types/grid.js";
@@ -63,7 +63,7 @@ function cell_text(cell: HistoryDiffCell | null, column: Column | undefined): st
   const { value } = cell;
   if (value === null || value === "") return "Empty";
 
-  const format = cellNumberFormat(cell.style, column);
+  const { numberFormat: format } = cellLook(column, cell.style);
   if (typeof value === "number" && isGeneralCode(format)) {
     return value.toLocaleString(column?.numberLocale, { maximumSignificantDigits: GENERAL_DIGITS });
   }
