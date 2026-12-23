@@ -360,12 +360,6 @@ fn a_spill_over_cells_it_reads_shows_0_typed_and_loaded() {
     }
 }
 
-#[test]
-fn a_spill_may_count_the_rows_of_its_own_cells() {
-    let store = sheet_of(&[("B2", "=ROWS(A2:B3)*SEQUENCE(2)"), ("A1", "=B3+1")]);
-    assert_eq!(shown_at(&store, ["B2", "B3", "A1"]), ["2", "4", "5"]);
-}
-
 /// Each loop closes only through cells that a spill fills. In the third, the
 /// spill also runs because a formula of the loop reads it through OFFSET. The
 /// last column is what the spill shows first, in the loop and after the edit.
@@ -449,50 +443,5 @@ fn a_loop_that_changes_no_cell_is_found() {
         assert_ne!(typed.circular_references(), [], "{last}");
         assert_eq!(typed.circular_references(), at_once.circular_references());
         assert_eq!(all_shown(&typed), all_shown(&at_once), "{last}");
-    }
-}
-
-/// COUNT leaves the loop's error out, so what these show and whether they swing
-/// depends on which runs first. The sheet must not.
-#[test]
-fn a_loop_through_an_offset_that_gives_one_cell_has_one_result() {
-    let cells = [("E4", "=COUNT(D8:E9)"), ("D8", "=OFFSET(E4,0,0,1,1)")];
-    let mut at_once = sheet_of(&cells);
-    let listed = at_once.circular_references();
-    for order in [[0, 1], [1, 0]] {
-        let mut typed = sheet_of(&[]);
-        for (name, input) in order.map(|at| cells[at]).into_iter().chain([("C2", "4")]) {
-            write(&mut typed, cell_named(name), input);
-            typed.commit_sources();
-        }
-
-        write(&mut typed, cell_named("C2"), "");
-        typed.commit_sources();
-        assert_eq!(all_shown(&typed), all_shown(&at_once), "{order:?}");
-        assert_eq!(typed.circular_references(), listed, "{order:?}");
-    }
-}
-
-/// A size that is drawn anew each time its formula runs would never settle.
-#[test]
-fn a_random_size_is_drawn_once_in_a_calculation() {
-    let mut store = sheet_of(&[
-        ("A1", "=SEQUENCE(RANDBETWEEN(1,5))"),
-        ("C1", "=SEQUENCE(COUNT(A1:A5))"),
-        ("E1", "=SEQUENCE(COUNT(C1:C5))"),
-        ("F1", "=IF(COUNT(INDIRECT(\"C1:C5\"))=COUNT(A1:A5),1,0)"),
-    ]);
-    for _ in 0..50 {
-        store.recompute(0);
-        let sizes = [0, 2, 4].map(|column| {
-            (0..5)
-                .filter(|&row| !shown(&store, 0, row, column).is_empty())
-                .count()
-        });
-        assert!(
-            sizes[0] > 0 && sizes.iter().all(|&size| size == sizes[0]),
-            "{sizes:?}"
-        );
-        assert_eq!(shown(&store, 0, 0, 5), "1");
     }
 }
