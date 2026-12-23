@@ -29,14 +29,12 @@ import {
   resolveTransactionResourceValidation,
   SnapshotResourceError,
   type SnapshotResourceLimits,
-  SnapshotValidationError,
   takeAdmittedTransactionResources,
   type TransactionResourceValidationResult,
   validateDocumentOperationShape,
 } from "./document-protocol.js";
-import { couldFillEngine, hasRoomToOpen, isAllocationFailure, noRoomError } from "./engine-room.js";
+import { isAllocationFailure, noRoomError } from "./engine-room.js";
 import {
-  buildOnEngineInstance,
   engineFailedError,
   engineGeneration,
   getEngine,
@@ -93,6 +91,7 @@ import {
 import { cellsToFill, expectFilledCells } from "./store/filled-cells.js";
 import { requestMissingCode } from "./store/missing-code.js";
 import { StoreMutationPolicy } from "./store/mutation-policy.js";
+import { assertRoomToOpen, openingFailure } from "./store/opening.js";
 import { addRowGroup, collapseRowGroup, removeRowGroup } from "./store/ranges.js";
 import { type SheetDimensions, SheetGrowth } from "./store/sheet-growth.js";
 import { checkSavedSnapshot, freezeXlsxSource, workbookOf } from "./store/snapshot-codec.js";
@@ -316,29 +315,13 @@ export class SheetwriteStore implements Store {
       resourceLimits: openingLimits(options.snapshotResourceLimits),
     });
     // File > Open checked the room for its cells before it read them.
-    if (!saved.cells) SheetwriteStore.assert_room(saved, options);
+    if (!saved.cells) assertRoomToOpen(saved, () => SheetwriteStore.open(saved, options).dispose());
     const store = SheetwriteStore.open(saved, options);
     const filled_cells = cellsToFill(store.workbook, undefined);
     if (filled_cells > store.filled_cells_max) {
       reportOpenedAboveLimit(store, filled_cells, store.filled_cells_max, options.onDataProblem);
     }
     return store;
-  }
-
-  /** Throws when opening `saved` needs more memory than is left. Nothing changes. */
-  private static assert_room(saved: CheckedSnapshot, options: SheetwriteStoreOptions): void {
-    const engine = getEngine();
-    // A sheet with few cells far apart can take memory for the places between them.
-    const places = saved.snapshot.sheets.reduce(
-      (total, { rowCount, columns }) => total + rowCount * columns.length,
-      0,
-    );
-    if (!couldFillEngine(engine, saved.serializedBytes + places)) return;
-
-    const has_room = hasRoomToOpen(engine, (rehearsal) =>
-      buildOnEngineInstance(rehearsal, () => SheetwriteStore.open(saved, options).dispose()),
-    );
-    if (!has_room) throw noRoomError("snapshot-allocate");
   }
 
   private static open(
@@ -373,19 +356,7 @@ export class SheetwriteStore implements Store {
         store?.dispose();
       }
 
-      if (isAllocationFailure(error)) {
-        throw new SnapshotValidationError(
-          [
-            {
-              path: "$",
-              code: "resource-limit",
-              message: error instanceof Error ? error.message : "Snapshot allocation failed",
-            },
-          ],
-          { cause: error },
-        );
-      }
-      throw error;
+      throw openingFailure(error);
     }
   }
 
