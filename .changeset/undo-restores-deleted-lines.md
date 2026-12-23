@@ -15,7 +15,7 @@ References change as Excel changes them:
 - `=SUM(A5:A1048576)` becomes `=SUM(A4:A1048576)` when row 1 is deleted, and no longer `=SUM(A4:A1048575)`.
 - A name whose cells are deleted or pasted over stays and reads `#REF!`. Before, a deleted one was gone and its formulas read `#NAME?`.
 
-Undo leaves a note, merge, name, rule or setting alone when someone else has changed it since. If they added, deleted or moved its rows or columns in the meantime, undo leaves it out; cells and formulas follow to their new place. Cells that they sorted or cut in the meantime aren't followed yet.
+Undo leaves a note, merge, name, rule or setting alone when someone else has changed it since. If they added, deleted or moved rows or columns in the meantime, cells, formulas, notes, merges and row heights come back in their new place; a name whose cells you deleted is left out. A cell into which someone else has sorted another value stays as it is.
 
 A refused undo stays in the list when it can work later, for example once rows are loaded. One that is too large never can, so it is given up with a message, as before. If it moved cells, the steps before it go too, because they would write to the wrong cells.
 

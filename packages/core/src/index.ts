@@ -224,6 +224,7 @@ export type {
   CellRenderer,
   CellScalar,
   CellStyle,
+  ColumnCellStyle,
   CellTextRotation,
   CellUnderline,
   CellValue,

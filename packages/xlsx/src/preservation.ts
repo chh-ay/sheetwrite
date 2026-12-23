@@ -409,12 +409,14 @@ function reachable_parts(
 /**
  * Record the parts Sheetwrite does not model on an imported snapshot. Only
  * their compressed payloads are copied; worksheet and other modelled parts,
- * including the `modelled` pivot parts, are never retained.
+ * including the `modelled` pivot parts, are never retained. Without `hasCells`
+ * the engine holds the snapshot's cells, and their values get no fingerprint.
  */
 export async function capturePreserved(
   packageFile: OpcPackage,
   snapshot: WorkbookSnapshot,
   context: XlsxCodecContext,
+  hasCells: boolean,
   modelled: ReadonlySet<string>,
   replacements: ReadonlyMap<string, Uint8Array> = new Map(),
   linkParts: ReadonlyMap<string, string> = new Map(),
@@ -444,16 +446,15 @@ export async function capturePreserved(
   );
   const rewritten = new Map([...replacements, ...(slicers?.replacements ?? [])]);
   const graphs: XlsxSourceGraph[] = [];
-  let digests: Map<string, string> | undefined;
+  let all_sheets: XlsxSourceDependency[] | undefined;
   const all_sheet_dependencies = (): XlsxSourceDependency[] => {
-    digests ??= new Map(snapshot.sheets.map((sheet) => [sheet.id, sheetDigest(sheet)]));
-    const known = digests;
-    return snapshot.sheets.map((sheet) => ({
+    all_sheets ??= snapshot.sheets.map((sheet) => ({
       sheetId: sheet.id,
       name: sheet.name,
       scope: "values",
-      digest: known.get(sheet.id) ?? "",
+      ...(hasCells ? { digest: sheetDigest(sheet) } : {}),
     }));
+    return all_sheets;
   };
 
   for (const root of roots) {
@@ -800,8 +801,10 @@ interface PreservedSelection {
  * call: the Store already dropped graphs on each commit, so no cell is read.
  * Other snapshots are compared with the import fingerprints, O(cells).
  * `loading` is true when a store loads the snapshot rather than a save
- * writing it: a changed Excel data model part that holds the rows of tables
- * only Excel's model has stays then, as the store reads those rows from it.
+ * writing it. Cell values aren't compared then, because the store that saved
+ * the document had dropped every stale graph. A changed Excel data model part
+ * that holds the rows of tables only Excel's model has stays then too, as the
+ * store reads those rows from it.
  */
 function select_preserved(
   snapshot: WorkbookSnapshot,
@@ -857,7 +860,11 @@ function select_preserved(
       if (!sheet) reason = "a sheet it reads was removed";
       else if (dependency.scope === "values" && sheet.name !== dependency.name)
         reason = "a sheet it reads was renamed";
-      else if (!tracked) {
+      else if (!tracked && !(loading && dependency.scope === "values")) {
+        if (dependency.digest === undefined) {
+          reason = "without a store, nothing shows whether the cells it reads are still the same";
+          break;
+        }
         const key = `${sheet.id}:${dependency.scope}`;
         let digest = digests.get(key);
         if (digest === undefined) {
