@@ -1025,6 +1025,9 @@ impl CellStore {
         let keeps_errors = values.keeps_errors();
         // An argument's error ends the collection; the list goes back for
         // the next call either way.
+        // An error in a later argument wins over a refused TRUE or FALSE:
+        // `OCT2BIN(FALSE,#N/A)` is `#N/A`.
+        let mut refuses_argument = false;
         let collected = 'collect: {
             for argument in arguments {
                 // A number written in the call needs none of the checks below.
@@ -1122,11 +1125,8 @@ impl CellStore {
                             if let (Value::Error(error), false) = (&value, keeps_errors) {
                                 break 'collect Err(*error);
                             }
-                            if matches!(value, Value::Bool(_))
-                                && refuses_logical_value(func, values.arg_count())
-                            {
-                                break 'collect Err(FormulaError::Value);
-                            }
+                            refuses_argument |= matches!(value, Value::Bool(_))
+                                && refuses_logical_value(func, values.arg_count());
                             let pushed = if matches!(argument, Ast::Cell(..) | Ast::AbsCell(..))
                                 && treats_cell_as_reference(func)
                             {
@@ -1159,11 +1159,8 @@ impl CellStore {
                     if let (Value::Error(error), false) = (&value, keeps_errors) {
                         break 'collect Err(*error);
                     }
-                    if matches!(value, Value::Bool(_))
-                        && refuses_logical_value(func, values.arg_count())
-                    {
-                        break 'collect Err(FormulaError::Value);
-                    }
+                    refuses_argument |= matches!(value, Value::Bool(_))
+                        && refuses_logical_value(func, values.arg_count());
                     let pushed = if matches!(argument, Ast::Cell(..) | Ast::AbsCell(..))
                         && treats_cell_as_reference(func)
                     {
@@ -1196,6 +1193,7 @@ impl CellStore {
         };
 
         let result = match collected {
+            Ok(()) if refuses_argument => Value::Error(FormulaError::Value),
             Ok(()) => apply_func_inline(func, &values),
             Err(error) => Value::Error(error),
         };

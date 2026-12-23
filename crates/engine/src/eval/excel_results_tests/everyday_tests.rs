@@ -184,6 +184,7 @@ fn text_written_as_an_argument_is_skipped_or_read_as_in_excel() {
             ("=IMREAL(\"\")", "#NUM!"),
             ("=IMSUM(\"\",\"2+i\")", "#NUM!"),
             ("=COUNTBLANK(#REF!)", "#REF!"),
+            ("=COUNTBLANK(LAMBDA(x,x))", "#VALUE!"),
         ],
     );
 }
@@ -195,6 +196,7 @@ fn functions_of_the_analysis_tool_pak_refuse_logical_values() {
         &[
             ("=EDATE(TRUE,1)", "#VALUE!"),
             ("=RANDBETWEEN(TRUE,3)", "#VALUE!"),
+            ("=OCT2BIN(FALSE,NA())", "#N/A"),
             ("=COMPLEX(TRUE,3,\"i\")", "#VALUE!"),
             ("=CONVERT(TRUE,\"m\",\"ft\")", "#VALUE!"),
             ("=CUMPRINC(0.05,10,TRUE,1,3,0)", "#VALUE!"),
@@ -223,6 +225,8 @@ fn loans_and_depreciation_take_parts_of_a_period() {
                 "=CUMPRINC(1234,10,1000,1,3,0)/-2.2820822686410473E-19",
                 "~1",
             ),
+            ("=CUMPRINC(1E+307,10,1000,1,3,0)", "#NUM!"),
+            ("=CUMIPMT(0.01,2,1000,1,1,1)", "0"),
             ("=DB(1000,100,0.5,1,6)", "~249.975"),
             ("=DB(1000,100,5,0.5,6)", "~184.5"),
         ],

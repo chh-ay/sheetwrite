@@ -560,11 +560,10 @@ fn count_blank(values: &FuncAccumulator) -> Value {
         value,
     }] = entries
     {
-        return Value::Error(match value {
-            Value::Error(error) => *error,
-            Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Blank => {
-                FormulaError::Value
-            }
+        return Value::Error(if matches!(value, Value::Error(FormulaError::Ref)) {
+            FormulaError::Ref
+        } else {
+            FormulaError::Value
         });
     }
     Value::number(

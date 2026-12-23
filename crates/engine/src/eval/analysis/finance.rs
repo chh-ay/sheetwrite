@@ -227,6 +227,8 @@ fn cumulative(arguments: &FuncAccumulator, is_interest: bool) -> FormulaResult<f
         || end < from.ceil()
         || end > periods
         || (timing != 0.0 && timing != 1.0)
+        // Two periods at such a rate overflow in Excel too.
+        || rate.powi(2).is_infinite()
     {
         return Err(FormulaError::Num);
     }
@@ -237,21 +239,24 @@ fn cumulative(arguments: &FuncAccumulator, is_interest: bool) -> FormulaResult<f
     let count = end - start + 1.0;
     // Negative exponents: a power of a high rate would overflow.
     let whole_loan = (-periods * log_growth).exp_m1();
+    let payment = present * rate / whole_loan / first_payment_discount;
+    // A payment at the start of the first period carries no interest.
+    if timing == 1.0 && end == 1.0 {
+        return Ok(if is_interest { 0.0 } else { payment });
+    }
+
     let repaid = (-count * log_growth).exp_m1() / whole_loan;
     let mut principal = -present * repaid * ((end - periods) * log_growth).exp();
-
-    // A payment at the start of the first period carries no interest.
     if timing == 1.0 && start == 1.0 {
         principal -= present * rate;
     }
     principal /= first_payment_discount;
 
-    if !is_interest {
-        return Ok(principal);
-    }
-
-    let payment = present * rate / whole_loan / first_payment_discount;
-    Ok(payment * count - principal)
+    Ok(if is_interest {
+        payment * count - principal
+    } else {
+        principal
+    })
 }
 
 fn depreciation(arguments: &FuncAccumulator, is_fixed: bool) -> FormulaResult<f64> {
