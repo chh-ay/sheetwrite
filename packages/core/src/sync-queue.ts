@@ -1,3 +1,4 @@
+import { isRowEdit } from "./operation-facts.js";
 import type { PendingCommit, SyncMutationRecord, SyncMutationStatus } from "./types/transaction.js";
 
 /** What the coordinator keeps for one queued record beside the record itself. */
@@ -48,6 +49,9 @@ export class PendingRecordQueue {
    * least half of `order`.
    */
   private start = 0;
+
+  /** The records that insert, remove or move rows, in queue order. */
+  readonly rowChanges = new Set<SyncMutationRecord>();
 
   private readonly status_counts: Record<SyncMutationStatus, number> = {
     persisting: 0,
@@ -119,6 +123,7 @@ export class PendingRecordQueue {
   add(record: SyncMutationRecord): void {
     this.records.set(record.clientMutationId, record);
     this.order.push(record.clientMutationId);
+    if (record.operations.some(isRowEdit)) this.rowChanges.add(record);
     this.status_counts[record.status] += 1;
     this.server_versions += serverVersionsOf(record);
   }
@@ -127,6 +132,7 @@ export class PendingRecordQueue {
     const record = this.records.get(clientMutationId);
     if (!record) return;
     this.records.delete(clientMutationId);
+    this.rowChanges.delete(record);
     // Acknowledgements arrive in queue order, so this is the head in practice.
     // An ID nearer the head than the tail moves the IDs before it back one
     // place and advances the head; otherwise the IDs after it move forward.
@@ -156,6 +162,7 @@ export class PendingRecordQueue {
 
   clear(): void {
     this.records.clear();
+    this.rowChanges.clear();
     this.order.length = 0;
     this.start = 0;
     for (const status of Object.keys(this.status_counts) as SyncMutationStatus[]) {

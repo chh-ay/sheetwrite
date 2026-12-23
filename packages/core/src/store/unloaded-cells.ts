@@ -234,7 +234,8 @@ export class CellLoads {
   }
 
   get hasStale(): boolean {
-    return this.stale.size > 0;
+    for (const cells of this.stale.values()) if (cells.bandCount > 0) return true;
+    return false;
   }
 
   /**
@@ -450,18 +451,23 @@ export class CellLoads {
 
   /** For cells that `patch` moved here, though the page that brought them can hold it already. */
   askAgainForMoved(patch: DocumentOp): void {
-    let areas: readonly Range[] = [];
-    if (patch.op === "moveCells" || patch.op === "permuteRows") areas = moved_blocks(patch);
-    else if (isAxisEdit(patch)) {
-      const { rowCount: row_count, columns } = this.sheets.sheetMeta(patch.sheet);
-      const end = { row: row_count - 1, col: columns.length - 1 };
-      areas = [{ sheet: patch.sheet, start: { row: 0, col: 0 }, end }];
+    if (isAxisEdit(patch)) this.askAgain(patch.sheet);
+    else if (patch.op === "moveCells" || patch.op === "permuteRows") {
+      for (const area of moved_blocks(patch)) this.mark_stale(area);
     }
+  }
 
-    for (const { sheet, start, end } of areas) {
-      if (this.complete.has(sheet) || end.row < start.row) continue;
-      this.stale_in(sheet).add(column_indices(start.col, end.col + 1), start.row, end.row + 1);
-    }
+  /** The source is asked again for every cell of `sheet` when it is next in view. */
+  askAgain(sheet: SheetId): void {
+    const meta = this.sheets.find(sheet);
+    if (!meta) return;
+    const end = { row: meta.rowCount - 1, col: meta.columns.length - 1 };
+    this.mark_stale({ sheet, start: { row: 0, col: 0 }, end });
+  }
+
+  private mark_stale({ sheet, start, end }: Range): void {
+    if (this.complete.has(sheet) || end.row < start.row) return;
+    this.stale_in(sheet).add(column_indices(start.col, end.col + 1), start.row, end.row + 1);
   }
 
   private follow_blanks(patch: DocumentOp, blanks: Map<SheetId, SparseColumnIntervals>): void {

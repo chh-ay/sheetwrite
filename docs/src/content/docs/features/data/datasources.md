@@ -111,7 +111,16 @@ Before its rows arrive, a cell shows a static placeholder bar in both storage mo
 
 A paged sheet keeps each changed cell until your app confirms that it is saved. An edit that would keep more than `dirtyCellLimit` of them changes nothing. The grid says why in a notice, and `mutation-rejected` carries an issue of kind `resource-limit` with `resource: "paged-dirty-cells"` and the limit in `max`. The same edit works again once enough changes are saved.
 
-Undo and redo always work, also when the sheet is full. They only write cells that the edit they undo or redo has written, so a sheet can hold more than the limit for a while.
+Undo and redo always work, also when the sheet is full. They write back what the undo list holds, for example all cells of rows that were removed, so a sheet can hold more than the limit for a while.
+
+## Rows the user has inserted, removed or moved
+
+`getRows` always answers with the rows as your server has them. As long as such a change isn't saved, the row numbers in the grid and on the server differ. With [`SyncCoordinator`](/docs/features/collaboration/) you don't have to do anything about it:
+
+- The grid asks with the server's row numbers and shows the answer where those rows are now.
+- While the change is being saved, the grid asks for no rows, because an answer could contain it or not. It asks again as soon as the save is answered.
+
+If your app saves without `SyncCoordinator`, the grid can't know what your server already has. It asks with its own row numbers, so save such a change before you answer the next `getRows`, or apply it to the rows that you return. The same goes for cut cells and sorts: after someone else moves cells, the grid asks for them again, and an answer without your user's change would replace it.
 
 ## Editing cells that are still loading
 

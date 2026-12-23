@@ -108,19 +108,26 @@ function open_synced_grid(mode: "paged" | "dense") {
   let version = 1;
   const commits: Array<() => void> = [];
   const confirmations: Array<() => void> = [];
+  const lost_answers: Array<() => void> = [];
+  const known = new Map<string, number>();
   const adapter: PersistenceAdapter = {
     load: () => Promise.reject(new Error("not used")),
     commit: ({ operations, clientMutationId: client_mutation_id }) => {
-      const { promise, resolve } = Promise.withResolvers<PersistenceCommitResponse>();
+      const { promise, resolve, reject } = Promise.withResolvers<PersistenceCommitResponse>();
       commits.push(() => {
-        expect(server.applyTransaction({ patches: operations.slice() }).status).toBe("applied");
-        version += 1;
-        const response = {
-          status: "applied" as const,
-          version,
+        const known_version = known.get(client_mutation_id);
+        if (known_version === undefined) {
+          expect(server.applyTransaction({ patches: operations.slice() }).status).toBe("applied");
+          version += 1;
+          known.set(client_mutation_id, version);
+        }
+        const response: PersistenceCommitResponse = {
+          status: known_version === undefined ? "applied" : "duplicate",
+          version: known_version ?? version,
           clientMutationId: client_mutation_id,
         };
         confirmations.push(() => resolve(response));
+        lost_answers.push(() => reject(new Error("the answer is lost")));
       });
       return promise;
     },
@@ -161,6 +168,17 @@ function open_synced_grid(mode: "paged" | "dense") {
     answer,
     edit: (operation: DocumentOp) =>
       expect(grid.applyTransaction({ patches: [operation] }).status).toBe("applied"),
+    /** The server gets the commits; the grid hears nothing yet. */
+    send: async () => {
+      void sync.flush().catch(() => {});
+      await settle();
+      await run(commits);
+    },
+    confirm: () => run(confirmations),
+    lose_the_answer: () => {
+      confirmations.length = 0;
+      return run(lost_answers);
+    },
     save: async () => {
       void sync.flush();
       await settle();
@@ -223,26 +241,40 @@ describe.each(["paged", "dense"] as const)("a synced %s sheet with a data source
     },
   );
 
-  it("keeps an own edit when a page was read before the server had it", async () => {
-    const { server, store, read_pages, answer, answer_until_quiet, edit, save, others } =
-      open_synced_grid(mode);
-    await answer_until_quiet();
-    // Someone else's cut makes the grid ask again, and the edit comes before that request.
-    await others(moves[3]![1])();
-    edit({
-      op: "set",
-      addr: { sheet: "s", row: 5, col: 0 },
-      value: { kind: "literal", value: "mine" },
-    });
-    await settle();
-    await read_pages();
-    await save();
-    await answer();
+  it.each([
+    [
+      "a value",
+      {
+        op: "set",
+        addr: { sheet: "s", row: 5, col: 0 },
+        value: { kind: "literal", value: "mine" },
+      },
+    ],
+    ["a format", { op: "setRangeStyle", range: range(5, 0, 5, 0), style: { bold: true } }],
+  ] as Array<[string, DocumentOp]>)(
+    "keeps %s of the user when a page was read before the server had it",
+    async (_name, operation) => {
+      const { server, store, read_pages, answer, answer_until_quiet, edit, save, others } =
+        open_synced_grid(mode);
+      await answer_until_quiet();
+      // Someone else's cut makes the grid ask again, and the edit comes before that request.
+      await others(moves[3]![1])();
+      edit(operation);
+      const mine = () => {
+        const { resolved, style } = store.getCell({ sheet: "s", row: 5, col: 0 });
+        return [resolved, style?.bold === true];
+      };
+      const right = mine();
+      await settle();
+      await read_pages();
+      await save();
+      await answer();
 
-    expect(store.getCell({ sheet: "s", row: 5, col: 0 }).resolved).toBe("mine");
-    await answer_until_quiet();
-    expect(shown_values(store)).toEqual(shown_values(server));
-  });
+      expect(mine()).toEqual(right);
+      await answer_until_quiet();
+      expect(shown_values(store)).toEqual(shown_values(server));
+    },
+  );
 
   it("asks for moved cells under an own edit once it is saved, and not again and again before", async () => {
     const { server, store, read_pages, answer, answer_until_quiet, edit, save, others } =
@@ -260,5 +292,75 @@ describe.each(["paged", "dense"] as const)("a synced %s sheet with a data source
     await save();
     expect(await answer_until_quiet()).toBeLessThanOrEqual(2);
     expect(shown_values(store)).toEqual(shown_values(server));
+  });
+
+  it("loads the rows around new ones that the user inserted before any row came", async () => {
+    const { server, store, answer_until_quiet, edit, save } = open_synced_grid(mode);
+    edit(moves[0]![1]);
+    await answer_until_quiet();
+    const shown = shown_values(store);
+    await save();
+    await answer_until_quiet();
+    expect(shown).toEqual(shown_values(server));
+    expect(shown_values(store)).toEqual(shown);
+  });
+
+  it("asks again after the send for the rows that were on their way", async () => {
+    const { server, store, answer_until_quiet, edit, save } = open_synced_grid(mode);
+    edit(moves[0]![1]);
+    await settle();
+    await save();
+    await answer_until_quiet();
+    expect(shown_values(store)).toEqual(shown_values(server));
+  });
+
+  describe.each(moves.slice(0, 3))("when the user %s", (_name, operation) => {
+    /** The rows as the user should see them from now on. */
+    async function open_and_edit() {
+      const synced = open_synced_grid(mode);
+      await synced.answer_until_quiet();
+      synced.edit(operation);
+      const expected = new SheetwriteStore(workbook());
+      const rows = Array.from({ length: ROWS }, (_, row) => ({ a: row, b: 100 + row }));
+      expected.loadPage("s", 0, [{ start: 0, end: KEYS.length, keys: KEYS }], rows);
+      expected.applyTransaction({ patches: [operation] });
+      cleanups.push(() => expected.dispose());
+      return { ...synced, right: shown_values(expected) };
+    }
+
+    it("shows the right rows from answers without that change", async () => {
+      const { server, store, answer_until_quiet, save, right } = await open_and_edit();
+      await answer_until_quiet();
+      expect(shown_values(store)).toEqual(right);
+
+      await save();
+      await answer_until_quiet();
+      expect(shown_values(store)).toEqual(right);
+      expect(shown_values(server)).toEqual(right);
+    });
+
+    it("takes no rows while the change is sent", async () => {
+      const { store, read_pages, answer, answer_until_quiet, send, confirm, right } =
+        await open_and_edit();
+      await settle();
+      await send();
+      // These requests began before the change was sent, and the server reads them after it.
+      await read_pages();
+      await answer();
+      await confirm();
+      await answer_until_quiet();
+      expect(shown_values(store)).toEqual(right);
+    });
+
+    it("ends right when the server got the change but its answer was lost", async () => {
+      const { store, answer_until_quiet, send, lose_the_answer, save, right } =
+        await open_and_edit();
+      await send();
+      await lose_the_answer();
+      await answer_until_quiet();
+      await save();
+      await answer_until_quiet();
+      expect(shown_values(store)).toEqual(right);
+    });
   });
 });

@@ -95,6 +95,13 @@ export function isAxisEdit(patch: DocumentOp): patch is AxisEditOp {
   }
 }
 
+/** The row inserts, removals and moves, after which rows have other numbers. */
+export type RowEditOp = Extract<AxisEditOp, { op: "addRows" | "removeRows" | "moveRows" }>;
+
+export function isRowEdit(patch: DocumentOp): patch is RowEditOp {
+  return patch.op === "addRows" || patch.op === "removeRows" || patch.op === "moveRows";
+}
+
 /**
  * The cells whose value, style or note `patch` edits where they are, as the
  * operation names them; null for every other operation, `moveCells` included.

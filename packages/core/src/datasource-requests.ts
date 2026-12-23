@@ -43,6 +43,12 @@ export interface ActiveRequest extends RowBand {
   readonly revision: number;
   /** The cells of own edits that the server may not have had when it was asked. */
   readonly unconfirmed: readonly Range[];
+  /** The server's number of a row here, less the number here. */
+  readonly serverOffset: number;
+  /** How many own row changes `serverOffset` counts with. */
+  readonly rowEdits: number;
+  /** The server may have had row changes that this grid placed the rows without. */
+  readonly isUnsure: boolean;
   readonly controller: AbortController;
   readonly releaseRevision: () => void;
   origin: RequestOrigin;

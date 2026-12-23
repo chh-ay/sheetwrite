@@ -128,7 +128,7 @@ import {
 import { type MergeWarning, mergeSelection } from "./merge-command.js";
 import type { MoveGrips } from "./move-grips.js";
 import { type MoveLinesHost, moveSelected } from "./move-lines.js";
-import { MutationRevisionIndex, unconfirmedAreas } from "./mutation-revision-index.js";
+import { MutationRevisionIndex, UnconfirmedEdits } from "./mutation-revision-index.js";
 import type { NoteCell, NotedCell, NotePopover, NotePopoverDependencies } from "./note-popover.js";
 import { attachNoticeCenter } from "./notices.js";
 import { trimNumberTexts } from "./number-texts.js";
@@ -1250,7 +1250,7 @@ export class GridImpl implements Grid {
         revision: () => this.store_epoch,
         isCellNewerThan: (cell, revision) => this.mutation_revisions.isNewerThan(cell, revision),
         retainRevision: (revision) => this.mutation_revisions.retainRevision(revision),
-        unconfirmedAreas: () => unconfirmedAreas(this),
+        unconfirmed: new UnconfirmedEdits(this),
         onRowsLoaded: () => {
           this.store_epoch += 1;
           this.window_content_revision += 1;

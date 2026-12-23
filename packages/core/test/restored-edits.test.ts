@@ -604,6 +604,32 @@ describe("edits from before a reload", () => {
     expect(shown_cells(store)).toEqual(after(cut));
   });
 
+  it("fit the rows when another tab saved removed rows while requests were on their way", async () => {
+    const remove: DocumentOp = { op: "removeRows", sheet: "s", at: 3, count: 2 };
+    const {
+      store,
+      sync,
+      answer,
+      otherTabSaves: other_tab_saves,
+    } = reopen([remove], {
+      initialConnection: "offline",
+      rowsOnceSent: rows_from(0, SMALL).toSpliced(3, 2),
+    });
+    await sync.ready();
+    // The requests count with a server that doesn't have the change; their answers do.
+    await settle();
+    other_tab_saves();
+    await sync.applyVersionedOperation({
+      version: 2,
+      operations: [remove],
+      clientMutationId: "m1",
+    });
+    expect(sync.pendingCount).toBe(0);
+    await answer();
+    const first_column = shown_cells(store).map(([cell]) => cell!.value);
+    expect(first_column.slice(0, SMALL - 2)).toEqual([0, 1, 2, 5, 6, 7, 8, 9, 10, 11]);
+  });
+
   it("tell the user while they wait, and refuse edits on top of them until then", async () => {
     jest.useFakeTimers();
     try {

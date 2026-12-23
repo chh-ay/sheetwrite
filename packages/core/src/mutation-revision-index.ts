@@ -1,7 +1,13 @@
-import { movedCellBounds } from "./operation-facts.js";
-import { normalizedRange } from "./store/ranges.js";
-import { unconfirmedEdits } from "./transaction-admission.js";
-import type { CellAddress, Range } from "./types/coordinates.js";
+import { isRowEdit, movedCellBounds, type RowEditOp } from "./operation-facts.js";
+import { areasAfter, reachOf } from "./others-cells.js";
+import { moveRemap, normalizedRange, rangesIntersect } from "./store/ranges.js";
+import {
+  onUnconfirmedChange,
+  type UnconfirmedCommit,
+  unconfirmedCommits,
+  unconfirmedRowChanges,
+} from "./transaction-admission.js";
+import type { CellAddress, Range, SheetId } from "./types/coordinates.js";
 import type { DocumentOp } from "./types/document.js";
 import type { Grid } from "./types/grid.js";
 
@@ -112,9 +118,124 @@ export class MutationRevisionIndex {
   }
 }
 
-/** The cells of edits that the server may not have, as they are on the sheet now. */
-export function unconfirmedAreas(grid: Grid): readonly Range[] {
-  return unconfirmedEdits(grid).flatMap(edited_areas);
+/** Rows that lie one after another on the server, too. */
+export interface ServerRows {
+  /** `null` for rows that the server doesn't have. */
+  readonly start: number | null;
+  readonly count: number;
+}
+
+/** What an answer of the data source may not contain yet: edits that the server hasn't confirmed. */
+export class UnconfirmedEdits {
+  /** Row changes that were sent at least once. The server can have them although a send failed. */
+  private readonly sent = new WeakSet<UnconfirmedCommit>();
+
+  constructor(private readonly grid: Grid) {}
+
+  onChange(listener: () => void): void {
+    onUnconfirmedChange(this.grid, () => {
+      for (const commit of unconfirmedRowChanges(this.grid)) {
+        if (commit.status === "sending") this.sent.add(commit);
+      }
+      listener();
+    });
+  }
+
+  /** The cells near `range` that they wrote, where those are now. */
+  areasIn(range: Range): readonly Range[] {
+    const lists = unconfirmedCommits(this.grid).map(({ operations }) => operations);
+    const is_near = (area: Range) => rangesIntersect(area, range);
+    if (lists.every((operations) => reachOf(operations).moving.length === 0)) {
+      return lists.flatMap((operations) => areas_of(operations).filter(is_near));
+    }
+
+    let areas: Range[] = [];
+    for (const operation of lists.flat()) {
+      const moved = areasAfter(areas, operation);
+      if (moved !== areas) areas = [...moved];
+      areas.push(...edited_areas(operation));
+    }
+    return areas.filter(is_near);
+  }
+
+  /**
+   * What the server knows of the row changes: nothing (`unsent`), perhaps all while one is on its
+   * way (`sending`), or perhaps all after a send failed (`unsure`).
+   */
+  rowChanges(sheet: SheetId): "none" | "unsent" | "sending" | "unsure" {
+    let state: "none" | "unsent" | "unsure" = "none";
+    for (const commit of unconfirmedRowChanges(this.grid)) {
+      if (row_edits_of(commit, sheet).length === 0) continue;
+      if (commit.status === "sending") return "sending";
+      if (this.sent.has(commit)) state = "unsure";
+      else if (state === "none") state = "unsent";
+    }
+    return state;
+  }
+
+  rowEditCount(sheet: SheetId): number {
+    return row_edits(this.grid, sheet).length;
+  }
+
+  /** Where the server has `row`, for as many of the `count` rows from it as lie together there. */
+  serverRows(sheet: SheetId, row: number, count: number): ServerRows {
+    let start = row;
+    let together = count;
+    for (const edit of row_edits(this.grid, sheet).toReversed()) {
+      const before = before_edit(edit, start);
+      together = Math.min(together, before.count);
+      if (before.start === null) return { start: null, count: together };
+      start = before.start;
+    }
+    return { start, count: together };
+  }
+}
+
+function row_edits(grid: Grid, sheet: SheetId): RowEditOp[] {
+  return unconfirmedRowChanges(grid).flatMap((commit) => row_edits_of(commit, sheet));
+}
+
+function row_edits_of({ operations }: UnconfirmedCommit, sheet: SheetId): RowEditOp[] {
+  return operations.filter(isRowEdit).filter((edit) => edit.sheet === sheet);
+}
+
+/** Where `row` was before `edit`, and how many rows from it on were in the same order there. */
+function before_edit(edit: RowEditOp, row: number): ServerRows {
+  const { count } = edit;
+  const rest = Number.POSITIVE_INFINITY;
+  if (edit.op === "addRows") {
+    if (row < edit.at) return { start: row, count: edit.at - row };
+    if (row < edit.at + count) return { start: null, count: edit.at + count - row };
+    return { start: row - count, count: rest };
+  }
+  if (edit.op === "removeRows") {
+    return row < edit.at
+      ? { start: row, count: edit.at - row }
+      : { start: row + count, count: rest };
+  }
+
+  const { from } = edit;
+  const landed = moveRemap(from, count, edit.to)(from);
+  if (row >= landed && row < landed + count) {
+    return { start: from + row - landed, count: landed + count - row };
+  }
+
+  // Without the moved rows, the others kept their order; `from` is where the gap was.
+  const among_others = row < landed ? row : row - count;
+  const until_landed = row < landed ? landed - row : rest;
+  if (among_others < from) {
+    return { start: among_others, count: Math.min(until_landed, from - among_others) };
+  }
+  return { start: among_others + count, count: until_landed };
+}
+
+const areas_by_list = new WeakMap<readonly DocumentOp[], readonly Range[]>();
+
+/** Kept for each list, because every page asks again. */
+function areas_of(operations: readonly DocumentOp[]): readonly Range[] {
+  let areas = areas_by_list.get(operations);
+  if (!areas) areas_by_list.set(operations, (areas = operations.flatMap(edited_areas)));
+  return areas;
 }
 
 /** The cells that `operation` writes; none for one that inserts, removes or moves whole lines. */

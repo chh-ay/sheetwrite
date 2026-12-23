@@ -12,6 +12,7 @@ import {
   type VisibleWaitSample,
 } from "./datasource-intervals.js";
 import { ScrollAxisMotion } from "./datasource-motion.js";
+import { checkedColumns } from "./datasource-page-checks.js";
 import type {
   AbortReason,
   ColumnSchema,
@@ -21,6 +22,7 @@ import type {
 } from "./datasource-requests.js";
 import { errorMessage } from "./error-text.js";
 import { datasourceFailure } from "./errors.js";
+import type { UnconfirmedEdits } from "./mutation-revision-index.js";
 import type { SheetwriteStore } from "./store.js";
 import { registerRowSource, storeEngine } from "./store/engine-registry.js";
 import { rangeContains } from "./store/ranges.js";
@@ -92,8 +94,8 @@ export interface DatasourceControllerOptions {
   revision: () => number;
   isCellNewerThan: (address: CellAddress, revision: number) => boolean;
   retainRevision: (revision: number) => () => void;
-  /** The cells of own edits that an answer may not contain yet. */
-  unconfirmedAreas?: () => readonly Range[];
+  /** Own edits that an answer may not contain yet. */
+  unconfirmed?: UnconfirmedEdits;
   onRowsLoaded: () => void;
   /** Called when the view starts or stops waiting on `getRows` for rows it shows. */
   onVisibleWaitChange?: (waiting: boolean) => void;
@@ -221,6 +223,20 @@ function is_new_to_view(failed: ActiveRequest): boolean {
   );
 }
 
+/** The cells around `columns`, which are sorted, from row `start` to before `end`. */
+function area_of(sheet: SheetId, columns: readonly number[], start: number, end: number): Range {
+  return {
+    sheet,
+    start: { row: start, col: columns[0]! },
+    end: { row: end - 1, col: columns.at(-1)! },
+  };
+}
+
+/** The rows of an answer by their numbers here. */
+function at_offset(page: DataSourcePage, offset: number): DataSourcePage {
+  return offset === 0 || !page ? page : { ...page, start: page.start + offset };
+}
+
 /** Whether `demand` asks at once for rows of `failed`, instead of waiting for its next try. */
 function takes_over(demand: PendingDemand, failed: ActiveRequest): boolean {
   if (demand.origin === "view") return is_new_to_view(failed);
@@ -322,6 +338,10 @@ export class DatasourceController {
   private speculative_demand: PendingDemand[] = [];
   private retry_demand: PendingDemand[] = [];
   private draining_demand = false;
+  /** An own row change is on its way, so nobody knows which rows an answer would mean. */
+  private waits_for_rows = false;
+  /** Sheets with rows that came while the server perhaps had a row change already. */
+  private readonly unsure_sheets = new Set<SheetId>();
   private row_count: number;
   private next_request_id = 1;
   private destroyed = false;
@@ -351,6 +371,8 @@ export class DatasourceController {
   ) {
     this.row_count = normalize_row_count(rowCount);
     if (options.datasource && options.loadable) registerRowSource(options.loadable, this);
+    const { unconfirmed } = options;
+    unconfirmed?.onChange(() => this.follow_commits(unconfirmed));
   }
 
   /** Requests demand-critical rows for exact canonical physical column indices. */
@@ -630,6 +652,37 @@ export class DatasourceController {
     this.drain_demand();
   }
 
+  /** A commit of this grid was added, sent, confirmed or refused. */
+  private follow_commits(edits: UnconfirmedEdits): void {
+    if (this.destroyed) return;
+    const did_wait = this.waits_for_rows;
+    const loads = this.options.loadable && storeEngine(this.options.loadable)?.loads;
+    this.waits_for_rows = edits.rowChanges(this.options.activeSheet()) === "sending";
+    // Nobody can know whether an answer that is on its way contains a change that goes out now,
+    // or one that another tab has saved.
+    const row_edits = edits.rowEditCount(this.options.activeSheet());
+    const outdated = Array.from(this.requests.values()).filter(
+      (request) => this.waits_for_rows || request.rowEdits !== row_edits,
+    );
+    for (const request of outdated) {
+      if (request.origin === "durable") {
+        this.durable_demand.add(request.columns, request.start, request.end);
+      }
+      this.abort_request(request, "reset");
+    }
+    if (this.waits_for_rows) return;
+
+    let is_asking = did_wait || outdated.length > 0 || loads?.hasStale === true;
+    for (const sheet of this.unsure_sheets) {
+      if (edits.rowChanges(sheet) === "unsure") continue;
+      this.unsure_sheets.delete(sheet);
+      loads?.askAgain(sheet);
+      if (sheet === this.options.activeSheet()) this.loaded.clear();
+      is_asking = true;
+    }
+    if (is_asking) this.options.onRowsLoaded();
+  }
+
   reset(rowCount: number): void {
     const normalized = normalize_row_count(rowCount);
     this.durable_demand.clear();
@@ -639,6 +692,8 @@ export class DatasourceController {
     this.retry_demand.length = 0;
     for (const request of this.held_requests()) this.abort_request(request, "reset");
     this.row_count = normalized;
+    const sheet = this.options.activeSheet();
+    this.waits_for_rows = this.options.unconfirmed?.rowChanges(sheet) === "sending";
     this.loaded.clear();
     this.owners.clear();
     this.visible_wait_started.clear();
@@ -899,6 +954,7 @@ export class DatasourceController {
     const datasource = this.options.datasource;
     const loadable = this.options.loadable;
     if (!datasource || !loadable || this.destroyed || this.draining_demand) return;
+    if (this.waits_for_rows) return;
     this.draining_demand = true;
     try {
       for (;;) {
@@ -1011,8 +1067,21 @@ export class DatasourceController {
         const request_columns = demand.columns.filter((candidate) =>
           this.tile_uncovered(candidate, row, request_end),
         );
-        this.request_band(datasource, loadable, demand, row, request_end, request_columns);
-        row = request_end;
+        const rows = this.options.unconfirmed?.serverRows(
+          this.options.activeSheet(),
+          row,
+          request_end - row,
+        ) ?? { start: row, count: request_end - row };
+        const end = row + rows.count;
+        if (rows.start === null) {
+          // Rows that the user inserted: the grid knows more about them than the server.
+          this.loaded.add(request_columns, row, end);
+          this.record_completed_waits(request_columns, row, end);
+        } else {
+          const offset = rows.start - row;
+          this.request_band(datasource, loadable, demand, row, end, request_columns, offset);
+        }
+        row = end;
       }
     }
     return true;
@@ -1047,6 +1116,7 @@ export class DatasourceController {
     start: number,
     end: number,
     columns: readonly number[],
+    server_offset: number,
   ): void {
     if (columns.length === 0 || start >= end) return;
     const { origin, priority, direction, attempt, failures } = demand;
@@ -1066,7 +1136,11 @@ export class DatasourceController {
       bands,
       schema,
       revision,
-      unconfirmed: this.options.unconfirmedAreas?.() ?? [],
+      unconfirmed:
+        this.options.unconfirmed?.areasIn(area_of(schema.sheet, columns, start, end)) ?? [],
+      serverOffset: server_offset,
+      rowEdits: this.options.unconfirmed?.rowEditCount(schema.sheet) ?? 0,
+      isUnsure: this.options.unconfirmed?.rowChanges(schema.sheet) === "unsure",
       controller,
       releaseRevision: this.options.retainRevision(revision),
       origin,
@@ -1095,8 +1169,8 @@ export class DatasourceController {
 
     const request: DataSourceRequest = {
       sheet: schema.sheet,
-      start,
-      end,
+      start: start + server_offset,
+      end: end + server_offset,
       columns: bands,
       signal: controller.signal,
       revision,
@@ -1110,15 +1184,23 @@ export class DatasourceController {
     }
 
     answer
-      .then((page) => {
+      .then((answer_page) => {
         if (!this.is_out(active_request)) return;
-        const response_columns = this.validate_page(page, active_request);
+        const page = at_offset(answer_page, -server_offset);
+        const response_columns = checkedColumns(
+          page,
+          active_request,
+          normalize_row_count(this.options.rowCount(active_request.sheet)),
+          this.options.activeSheet() === active_request.sheet &&
+            this.schema() === active_request.schema,
+        );
         if (!this.is_out(active_request)) return;
         const loaded_end = page.start + page.rows.length;
         const progressed = page.rows.length > 0 && response_columns.length > 0;
         if (progressed) {
           const loads = storeEngine(loadable)?.loads;
           const { sheet, unconfirmed } = active_request;
+          const brought = area_of(sheet, response_columns, page.start, loaded_end);
           loadable.loadPage(sheet, page.start, page.columns, page.rows, (cell) => {
             if (this.options.isCellNewerThan(cell, revision)) return true;
             // An edit restored after a reload can cover cells that no page brought yet.
@@ -1129,8 +1211,9 @@ export class DatasourceController {
           });
           if (!this.is_out(active_request)) return;
           this.loaded.add(response_columns, page.start, loaded_end);
+          if (active_request.isUnsure) this.unsure_sheets.add(sheet);
           // Cells that changed since the request and aren't known completely are asked for again.
-          const waiting = this.options.unconfirmedAreas?.() ?? [];
+          const waiting = this.options.unconfirmed?.areasIn(brought) ?? [];
           loads?.removeIncomplete(
             this.loaded,
             sheet,
@@ -1181,156 +1264,6 @@ export class DatasourceController {
     }
 
     this.options.onError(request_without_signal(request), error, pause);
-  }
-
-  private validate_page(page: DataSourcePage, request: ActiveRequest): readonly number[] {
-    if (!page || !Array.isArray(page.rows) || !Array.isArray(page.columns)) {
-      throw datasourceFailure(
-        errorMessage(
-          "datasource-page-shape-invalid",
-          "Datasource page must have rows and columns arrays",
-        ),
-      );
-    }
-
-    if (!Number.isSafeInteger(page.start)) {
-      throw datasourceFailure(
-        errorMessage(
-          "datasource-page-start-invalid",
-          "Datasource page start must be a safe integer",
-        ),
-      );
-    }
-
-    const loaded_end = page.start + page.rows.length;
-    const current_row_count = normalize_row_count(this.options.rowCount(request.sheet));
-    if (
-      !Number.isSafeInteger(loaded_end) ||
-      page.start < request.start ||
-      loaded_end > request.end ||
-      loaded_end > current_row_count
-    ) {
-      throw datasourceFailure(
-        errorMessage(
-          "datasource-page-rows-exceed-request",
-          "Datasource page rows exceed requested coverage",
-        ),
-      );
-    }
-
-    if (this.options.activeSheet() !== request.sheet || this.schema() !== request.schema) {
-      throw datasourceFailure(
-        errorMessage(
-          "datasource-schema-changed-while-pending",
-          "Datasource schema changed while a page was pending",
-        ),
-      );
-    }
-
-    const response_columns: number[] = [];
-    const declared_keys: string[] = [];
-    let request_cursor = 0;
-    let previous_end = -1;
-    for (const band of page.columns) {
-      if (
-        !band ||
-        !Number.isSafeInteger(band.start) ||
-        !Number.isSafeInteger(band.end) ||
-        band.start < 0 ||
-        band.start >= band.end ||
-        band.end > request.schema.keys.length ||
-        !Array.isArray(band.keys) ||
-        band.keys.length !== band.end - band.start ||
-        band.start < previous_end
-      ) {
-        throw datasourceFailure(
-          errorMessage(
-            "datasource-page-column-bands-malformed",
-            "Datasource page contains malformed column bands",
-          ),
-        );
-      }
-
-      while (
-        request_cursor < request.bands.length &&
-        request.bands[request_cursor]!.end <= band.start
-      ) {
-        request_cursor += 1;
-      }
-
-      const requested_band = request.bands[request_cursor];
-      if (!requested_band || band.start < requested_band.start || band.end > requested_band.end) {
-        throw datasourceFailure(
-          errorMessage(
-            "datasource-page-columns-exceed-request",
-            "Datasource page column coverage exceeds the request",
-          ),
-        );
-      }
-
-      for (let offset = 0; offset < band.keys.length; offset += 1) {
-        const expected = request.schema.keys[band.start + offset]!;
-        if (band.keys[offset] !== expected) {
-          throw datasourceFailure(
-            errorMessage(
-              "datasource-page-column-keys-mismatch",
-              "Datasource page column keys do not match the current schema",
-            ),
-          );
-        }
-
-        declared_keys.push(expected);
-        response_columns.push(band.start + offset);
-      }
-
-      previous_end = band.end;
-    }
-
-    const declared = new Set(declared_keys);
-    for (const row of page.rows) {
-      if (row === null || typeof row !== "object" || Array.isArray(row)) {
-        throw datasourceFailure(
-          errorMessage(
-            "datasource-page-row-not-object",
-            "Datasource page rows must be keyed objects",
-          ),
-        );
-      }
-
-      const own_keys = Reflect.ownKeys(row);
-      if (own_keys.length !== declared_keys.length) {
-        throw datasourceFailure(
-          errorMessage(
-            "datasource-page-row-keys-mismatch",
-            "Datasource page row keys do not match declared coverage",
-          ),
-        );
-      }
-
-      for (const key of own_keys) {
-        if (typeof key !== "string" || !declared.has(key)) {
-          throw datasourceFailure(
-            errorMessage(
-              "datasource-page-row-key-undeclared",
-              "Datasource page row contains an undeclared key",
-            ),
-          );
-        }
-      }
-
-      for (const key of declared_keys) {
-        if (!Object.hasOwn(row, key)) {
-          throw datasourceFailure(
-            errorMessage(
-              "datasource-page-row-key-missing",
-              "Datasource page row is missing a declared key",
-            ),
-          );
-        }
-      }
-    }
-
-    return response_columns;
   }
 
   /** A failed row holds up the view only while the view shows it and it will be asked for again. */
@@ -1657,7 +1590,7 @@ export class DatasourceController {
     const is_full = is_paged && loadable.areColumnsFullyLoaded(sheet, start, end, columns);
     if (is_full) this.loaded.add(columns, start, end);
     if (engine?.loads.hasStale) {
-      const waiting = this.options.unconfirmedAreas?.() ?? [];
+      const waiting = this.options.unconfirmed?.areasIn(area_of(sheet, columns, start, end)) ?? [];
       engine.loads.removeStale(this.loaded, sheet, columns, start, end, waiting);
     }
     if (!is_paged || is_full) return;

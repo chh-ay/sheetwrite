@@ -1,7 +1,11 @@
 import { releaseOwnedArrays } from "./json-bytes.js";
 import type { DocumentOp, MutationIssue } from "./types/document.js";
 import type { Grid } from "./types/grid.js";
-import type { ApplyTransactionResult, Transaction } from "./types/transaction.js";
+import type {
+  ApplyTransactionResult,
+  SyncMutationRecord,
+  Transaction,
+} from "./types/transaction.js";
 
 export interface GridTransactionAdmissionReservation {
   cancel(): void;
@@ -17,12 +21,17 @@ export type GridTransactionAdmissionDecision =
     }
   | { ok: false; issue: MutationIssue };
 
+/** Operations as they were when they applied; each follows the ones before it. */
+export type UnconfirmedCommit = Pick<SyncMutationRecord, "operations" | "status">;
+
 export interface GridTransactionAdmissionGuard {
   reserve(operations: readonly DocumentOp[]): GridTransactionAdmissionDecision;
   /** The guard never changes the operations it receives, so measurements stay valid. */
   readonly preservesOperations?: true;
-  /** Applied edits that the server hasn't confirmed, as they are on the sheet now. */
-  unconfirmed?(): readonly DocumentOp[];
+  /** Applied edits that the server hasn't confirmed, oldest first. */
+  unconfirmed?(): readonly UnconfirmedCommit[];
+  /** Those of them that insert, remove or move rows. It is read after each change of any commit. */
+  unconfirmedRowChanges?(): readonly UnconfirmedCommit[];
 }
 
 const guards_by_grid = new WeakMap<Grid, Set<GridTransactionAdmissionGuard>>();
@@ -103,9 +112,25 @@ export function hasGridTransactionAdmission(grid: Grid): boolean {
   return (guards_by_grid.get(grid)?.size ?? 0) > 0;
 }
 
-/** Edits of this grid that an answer of its data source may not contain yet. */
-export function unconfirmedEdits(grid: Grid): readonly DocumentOp[] {
+export function unconfirmedCommits(grid: Grid): readonly UnconfirmedCommit[] {
   return Array.from(guards_by_grid.get(grid) ?? []).flatMap((guard) => guard.unconfirmed?.() ?? []);
+}
+
+export function unconfirmedRowChanges(grid: Grid): readonly UnconfirmedCommit[] {
+  return Array.from(guards_by_grid.get(grid) ?? []).flatMap(
+    (guard) => guard.unconfirmedRowChanges?.() ?? [],
+  );
+}
+
+const commit_listeners = new WeakMap<Grid, () => void>();
+
+/** Calls `listener` when a commit is added, sent, confirmed or refused. */
+export function onUnconfirmedChange(grid: Grid, listener: () => void): void {
+  commit_listeners.set(grid, listener);
+}
+
+export function reportUnconfirmedChange(grid: Grid): void {
+  commit_listeners.get(grid)?.();
 }
 
 export function beginGridTransactionAdmission(

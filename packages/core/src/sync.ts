@@ -62,6 +62,7 @@ import { type PendingEntry, PendingRecordQueue, serverVersionsOf } from "./sync-
 import {
   type GridTransactionAdmissionDecision,
   registerGridTransactionAdmission,
+  reportUnconfirmedChange,
   requestTransactionReplayRollback,
   transactionStorageRevision,
   takeTransactionReplayRollback,
@@ -416,8 +417,8 @@ export class SyncCoordinator {
     this.dispose_grid = registerGridTransactionAdmission(grid, {
       reserve: (operations) => this.reserve_local_transaction(operations),
       preservesOperations: true,
-      unconfirmed: () =>
-        this.restored.shownOf(this.queue.toArray()).flatMap((record) => record.operations),
+      unconfirmed: () => this.restored.shownOf(this.queue.toArray()),
+      unconfirmedRowChanges: () => this.restored.shownOf(Array.from(this.queue.rowChanges)),
     });
     this.ready_promise = this.hydrating
       ? Promise.resolve()
@@ -872,7 +873,6 @@ export class SyncCoordinator {
     if (entry?.origin === "replayed" && is_from_elsewhere) {
       for (const operation of record.operations) loads?.askAgainForMoved(operation);
     }
-    if (loads?.hasStale) this.grid.refresh();
     this.emit_state();
     this.emit({
       type: "acknowledged",
@@ -2199,6 +2199,7 @@ export class SyncCoordinator {
   }
 
   private emit_state(): void {
+    reportUnconfirmedChange(this.grid);
     if (this.listeners.size === 0) return;
     this.emit({ type: "state", state: this.state });
   }
