@@ -13,6 +13,8 @@ use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{CellRange, FormulaError, Value};
 
+use super::shape::Extent;
+
 /// A written range cut to the size of its sheet.
 #[derive(Clone, Copy)]
 pub(super) struct ClippedRange {
@@ -91,7 +93,34 @@ fn empty_length(start: usize, end: u32, count: usize) -> usize {
     written.min(if covered == 0 { count.max(1) } else { covered })
 }
 
+impl Extent {
+    /// The rows and columns that `range` names, whatever its sheet stores.
+    pub(super) fn written(range: CellRange) -> Self {
+        Self {
+            rows: usize_from_u32(range.row_end - range.row_start) + 1,
+            columns: usize_from_u32(range.col_end - range.col_start) + 1,
+        }
+    }
+}
+
 impl CellStore {
+    /// The size of the array that `range` gives: `A1:A20*1` has 20 rows on a
+    /// sheet of 8, as in Excel. A linked workbook's array ends with the saved
+    /// cells, because nobody knows the ones after them.
+    pub(super) fn array_size(&self, range: CellRange) -> Result<Extent, FormulaError> {
+        let ClippedRange { rows, columns, .. } = ClippedRange::of(self, range)?;
+        let stored = Extent { rows, columns };
+        let written = Extent::written(range);
+
+        Ok(
+            if stored == written || self.unstored_cells_are_empty(range.sheet) {
+                written
+            } else {
+                stored
+            },
+        )
+    }
+
     /// Whether a cell past the last row or column of `sheet` is known to be
     /// empty: not when the sheet is gone or belongs to a linked workbook.
     fn unstored_cells_are_empty(&self, sheet: SheetHandle) -> bool {

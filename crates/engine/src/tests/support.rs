@@ -310,16 +310,16 @@ pub(crate) fn tree_address(
     entry.ast.as_ref().map(std::ptr::from_ref)
 }
 
-pub(super) struct DecodedWindow {
-    pub(super) kinds: Vec<u8>,
-    pub(super) string_index: Vec<i32>,
-    pub(super) style_index: Vec<u32>,
-    pub(super) style_dict: Vec<u32>,
-    pub(super) cond_matches: Vec<u64>,
-    pub(super) strings: Vec<String>,
+pub(crate) struct DecodedWindow {
+    pub(crate) kinds: Vec<u8>,
+    pub(crate) string_index: Vec<i32>,
+    pub(crate) style_index: Vec<u32>,
+    pub(crate) style_dict: Vec<u32>,
+    pub(crate) cond_matches: Vec<u64>,
+    pub(crate) strings: Vec<String>,
 }
 
-pub(super) fn decode_window(mut view: WindowView) -> DecodedWindow {
+pub(crate) fn decode_window(mut view: WindowView) -> DecodedWindow {
     let packed = view.take_packed();
     assert!(
         packed.len() >= 40,

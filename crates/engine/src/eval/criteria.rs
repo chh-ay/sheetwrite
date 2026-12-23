@@ -811,7 +811,7 @@ impl CellStore {
         if arguments.len() != 2 {
             return Err(FormulaError::Value);
         }
-        let range = self.eval_matrix_arg(&arguments[0], sheet, pass, depth + 1)?;
+        let range = self.stored_matrix_arg(&arguments[0], sheet, pass, depth + 1)?;
         let criterion = self.eval_criterion(&arguments[1], sheet, pass, depth + 1)?;
         Ok(Value::number(
             range
@@ -837,7 +837,7 @@ impl CellStore {
         let mut ranges = Vec::with_capacity(arguments.len().div_euclid(2));
         let mut criteria = Vec::with_capacity(arguments.len().div_euclid(2));
         for pair in arguments.as_chunks::<2>().0 {
-            let range = self.eval_matrix_arg(&pair[0], sheet, pass, depth + 1)?;
+            let range = self.stored_matrix_arg(&pair[0], sheet, pass, depth + 1)?;
             if ranges
                 .first()
                 .is_some_and(|first: &EvalMatrix| !first.same_shape(&range))
@@ -873,7 +873,7 @@ impl CellStore {
         if !(2..=3).contains(&arguments.len()) {
             return Err(FormulaError::Value);
         }
-        let criteria_range = self.eval_matrix_arg(&arguments[0], sheet, pass, depth + 1)?;
+        let criteria_range = self.stored_matrix_arg(&arguments[0], sheet, pass, depth + 1)?;
         let criterion = self.eval_criterion(&arguments[1], sheet, pass, depth + 1)?;
         let sum_range = match arguments.get(2) {
             Some(ast) => Some(match range_from_ast(ast, self.name_scope(sheet)) {
@@ -887,9 +887,9 @@ impl CellStore {
                             None => (criteria_range.rows as u32, criteria_range.columns as u32),
                         };
                     let extent = sum_range_extent(range, rows, columns);
-                    self.eval_range_matrix(extent, pass, depth + 1)?
+                    self.stored_range_matrix(extent, pass, depth + 1)?
                 }
-                None => self.eval_matrix_arg(ast, sheet, pass, depth + 1)?,
+                None => self.stored_matrix_arg(ast, sheet, pass, depth + 1)?,
             }),
             None => None,
         };
@@ -919,11 +919,11 @@ impl CellStore {
         if arguments.len() < 3 || arguments.len().is_multiple_of(2) {
             return Err(FormulaError::Value);
         }
-        let value_range = self.eval_matrix_arg(&arguments[0], sheet, pass, depth + 1)?;
+        let value_range = self.stored_matrix_arg(&arguments[0], sheet, pass, depth + 1)?;
         let mut ranges = Vec::with_capacity((arguments.len() - 1).div_euclid(2));
         let mut criteria = Vec::with_capacity((arguments.len() - 1).div_euclid(2));
         for pair in arguments[1..].as_chunks::<2>().0 {
-            let range = self.eval_matrix_arg(&pair[0], sheet, pass, depth + 1)?;
+            let range = self.stored_matrix_arg(&pair[0], sheet, pass, depth + 1)?;
             if !value_range.same_shape(&range) {
                 return Err(FormulaError::Value);
             }

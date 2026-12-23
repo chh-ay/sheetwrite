@@ -4,7 +4,6 @@
 //! The walk is as deep as the formula, which the parser limits.
 
 use crate::calc::{Ast, Func, OperatorChain, Shape};
-use crate::eval::clipped_range::ClippedRange;
 use crate::eval::expand_let_ast;
 use crate::eval::lift::lifts;
 use crate::eval::matrix::{optional_ast, range_from_ast};
@@ -194,11 +193,11 @@ impl CellStore {
         }
     }
 
-    /// Reading a range stops at the sheet's last row and column.
     fn range_bound(&self, range: CellRange) -> SizeBound {
-        ClippedRange::of(self, range).map_or(SizeBound::UNKNOWN, |clipped| {
-            SizeBound::exactly(clipped.rows, clipped.columns)
-        })
+        self.array_size(range)
+            .map_or(SizeBound::UNKNOWN, |Extent { rows, columns }| {
+                SizeBound::exactly(rows, columns)
+            })
     }
 
     #[expect(
@@ -223,6 +222,7 @@ impl CellStore {
             }
             Func::Index => self.size_bound(source, sheet).or_smaller(),
             Func::FormulaText | Func::IsFormula => self.size_bound(first_area(source), sheet),
+            Func::Row | Func::Column => self.coordinates_bound(func == Func::Row, source, sheet),
             Func::Transpose => self
                 .argument_bound(source, sheet)
                 .and_then(|extent| SizeBound::exactly(extent.columns, extent.rows)),

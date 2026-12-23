@@ -1022,7 +1022,7 @@ impl CellStore {
         }
 
         let mut matrix = match reference {
-            Some(range) => self.eval_range_matrix(range, pass, depth)?,
+            Some(range) => self.stored_range_matrix(range, pass, depth)?,
             None => match self.eval_dynamic_array(ast, sheet, pass, depth + 1) {
                 Some(array) => {
                     let evaluated = array?;

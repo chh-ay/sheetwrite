@@ -56,7 +56,9 @@ mod range_view;
 mod recompute;
 mod reference;
 pub(crate) mod regex_patterns;
+mod row_column;
 mod shape;
+mod shortened;
 mod stale_readers;
 mod statistic_args;
 pub(crate) mod statistics;
@@ -125,6 +127,7 @@ pub(crate) use random::RandomSource;
 pub(crate) use range_operator::read_envelopes;
 use reference::{finish_runtime_reads, start_runtime_reads, RewriteAt, RewriteScope, RuntimeReads};
 use shape::Extent;
+use shortened::Reduction;
 use statistic_args::StatisticCall;
 pub(crate) use statistic_args::{OrderedRange, OrderedRanges};
 pub(crate) use subtotal::ast_calls_subtotal;
@@ -479,7 +482,7 @@ impl CellStore {
         let result = if entry.has_spill_refs() {
             let resolved = self.resolve_spill_refs(ast, sheet, pass, 1);
             if range_from_ast(&resolved, self.name_scope(sheet)).is_some() {
-                self.eval_matrix_arg(&resolved, sheet, pass, 1)
+                self.stored_matrix_arg(&resolved, sheet, pass, 1)
                     .map(EvalMatrix::into_first)
                     .unwrap_or_else(Value::Error)
             } else {
@@ -1060,7 +1063,15 @@ impl CellStore {
                         Err(error) => break 'collect Err(error),
                     }
                 } else if produces_array_with(argument, || pass.shapes(self.name_scope(sheet))) {
-                    match self.eval_dynamic_array(argument, sheet, pass, depth + 1) {
+                    let short = Reduction::of(func, arguments).and_then(|reduction| {
+                        let at = EvalAt::new(sheet, depth + 1);
+                        self.shortened_array(reduction, argument, at, pass)
+                    });
+                    let array = match short {
+                        Some(matrix) => Some(Ok(matrix)),
+                        None => self.eval_dynamic_array(argument, sheet, pass, depth + 1),
+                    };
+                    match array {
                         Some(Ok(matrix)) => {
                             if let Err(error) = matrix.validate_copies(2) {
                                 break 'collect Err(error);

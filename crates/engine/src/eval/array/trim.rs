@@ -40,8 +40,13 @@ impl CellStore {
         }
 
         let source = self.eval_array_matrix_arg(&arguments[0], sheet, pass, depth + 1)?;
-        let (rows, columns) =
-            self.trimmed_axes(arguments, &source, EvalAt::new(sheet, depth), pass)?;
+        let (rows, columns) = self.trimmed_axes(
+            arguments,
+            source.size(),
+            &source,
+            EvalAt::new(sheet, depth),
+            pass,
+        )?;
         let mut values = Vec::new();
 
         values.try_reserve_exact((rows.end - rows.start) * (columns.end - columns.start))?;
@@ -71,8 +76,9 @@ impl CellStore {
             return Err(FormulaError::Value);
         }
 
-        let cells = self.eval_range_matrix(source, pass, at.depth + 1)?;
-        let (rows, columns) = self.trimmed_axes(arguments, &cells, at, pass)?;
+        let cells = self.stored_range_matrix(source, pass, at.depth + 1)?;
+        let size = Extent::written(source);
+        let (rows, columns) = self.trimmed_axes(arguments, size, &cells, at, pass)?;
         Ok(CellRange::new(
             source.sheet,
             source.row_start + u32_from_usize(rows.start),
@@ -100,18 +106,19 @@ impl CellStore {
     fn trimmed_axes(
         &self,
         arguments: &[Ast],
-        source: &EvalMatrix,
+        size: Extent,
+        cells: &EvalMatrix,
         at: EvalAt,
         pass: &mut EvalPass<'_>,
     ) -> FormulaResult<(Span, Span)> {
         let (trim_rows, trim_cols) = self.trim_modes(arguments, at, pass)?;
-        let filled = FilledAxes::of(source.rows, source.columns, |row, column| {
-            source.get(row, column)
+        let filled = FilledAxes::of(cells.rows, cells.columns, |row, column| {
+            cells.get(row, column)
         })?;
 
         Ok((
-            trimmed_span(source.rows, &filled.rows, trim_rows),
-            trimmed_span(source.columns, &filled.columns, trim_cols),
+            trimmed_span(size.rows, &filled.rows, trim_rows),
+            trimmed_span(size.columns, &filled.columns, trim_cols),
         ))
     }
 
@@ -300,7 +307,7 @@ impl CellStore {
         };
 
         let selecting = if func == Func::TrimRange {
-            let cells = self.eval_range_matrix(range, pass, at.depth + 1)?;
+            let cells = self.stored_range_matrix(range, pass, at.depth + 1)?;
             Selecting::Trimmed(FilledAxes::of(cells.rows, cells.columns, |row, column| {
                 cells.get(row, column)
             }))

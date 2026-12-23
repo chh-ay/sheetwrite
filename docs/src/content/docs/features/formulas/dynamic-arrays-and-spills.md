@@ -101,6 +101,8 @@ Arguments that take a range are never expanded. `SUM(A1:A3)` adds the range. In 
 
 A function that returns an array itself, such as `SEQUENCE`, `TAKE` or `DROP`, gives only the first value of each result when a count is an array or a range: `=SEQUENCE({2,3})` is `{1,1}`. `TAKE`, `DROP` and `TRIMRANGE` of a range give `#VALUE!` there, as in Excel. Give each count as one value.
 
+`ROW` of a range returns the number of every row, and `COLUMN` the number of every column: `=ROW(A2:A4)` spills 2, 3 and 4, and `=SUMPRODUCT(ROW(1:365))` adds 1 to 365. The list has every row, also past the sheet's last one. Paired with values, as in `=SUMPRODUCT((A1:A1000=4)*ROW(A1:A1000))`, those rows count as empty cells.
+
 The arguments expand with the same rules as operators: a single row repeats down, a single column across, and an array with fewer rows or columns than the result, and more than one, gives `#N/A` in the cells outside it. An error stays in its own element: `=ISERROR(A1:A3)` tests each cell.
 
 The functions in the engine's [families](/docs/start/engine-families/) apply the same rule: for example `=FACT({3,4})`, `=BITAND(A1:A3,12)`, `=TEXTBEFORE(A1:A3,"-")` and the statistical distributions spill one result for each element. Arguments that are lists are not expanded: the delimiters of `TEXTBEFORE` and `TEXTAFTER` are a set to match any of, and `IMSUM`, `SUMSQ` and the regression functions read their whole ranges.

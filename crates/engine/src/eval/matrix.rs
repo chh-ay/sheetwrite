@@ -12,6 +12,7 @@ use super::place::{placed_cell, placed_range};
 use super::{range_view, EvalPass};
 
 use super::preview_limits;
+use super::shape::Extent;
 use std::cell::Cell;
 
 thread_local! {
@@ -177,6 +178,13 @@ impl EvalMatrix {
         (row < self.rows && column < self.columns)
             .then(|| self.values.get(row * self.columns + column))
             .flatten()
+    }
+
+    pub(super) const fn size(&self) -> Extent {
+        Extent {
+            rows: self.rows,
+            columns: self.columns,
+        }
     }
 
     pub(super) const fn same_shape(&self, other: &Self) -> bool {
@@ -532,14 +540,43 @@ impl CellStore {
         self.eval_range_matrix(range, pass, depth)
     }
 
-    /// The values of a written range, up to the sheet's used extent.
+    /// [`Self::eval_matrix_arg`] for a reader that skips empty cells at the end
+    /// of a range: `COUNTIF(A:A,5)` doesn't build a million of them.
+    pub(super) fn stored_matrix_arg(
+        &self,
+        ast: &Ast,
+        sheet: SheetHandle,
+        pass: &mut EvalPass<'_>,
+        depth: usize,
+    ) -> Result<EvalMatrix, FormulaError> {
+        match range_from_ast(ast, self.name_scope(sheet)) {
+            Some(range) => self.stored_range_matrix(range, pass, depth),
+            None => self.eval_matrix_arg(ast, sheet, pass, depth),
+        }
+    }
+
+    /// The array that a range gives, with an empty value for each cell that the
+    /// sheet doesn't store; see [`Self::array_size`].
     pub(super) fn eval_range_matrix(
         &self,
         range: CellRange,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Result<EvalMatrix, FormulaError> {
-        range_view::RangeView::new(self, range, depth)?.materialize(pass)
+        let size = self.array_size(range)?;
+        range_view::RangeView::clipped(self, range, depth)?.materialize(size, pass)
+    }
+
+    /// The part of a range that its sheet stores.
+    pub(super) fn stored_range_matrix(
+        &self,
+        range: CellRange,
+        pass: &mut EvalPass<'_>,
+        depth: usize,
+    ) -> Result<EvalMatrix, FormulaError> {
+        let view = range_view::RangeView::new(self, range, depth)?;
+        let (rows, columns) = view.shape();
+        view.materialize(Extent { rows, columns }, pass)
     }
 }
 

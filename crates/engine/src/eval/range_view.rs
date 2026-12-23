@@ -494,15 +494,24 @@ impl<'a> RangeView<'a> {
         Ok(())
     }
 
-    /// Every cell of the view in one row-major matrix. Fails with `#NUM!`
-    /// when the values and their stored text exceed the array byte budget, and
-    /// with `#GETTING_DATA` when any cell isn't loaded.
-    pub(super) fn materialize(&self, pass: &mut EvalPass<'_>) -> Result<EvalMatrix, FormulaError> {
-        let total = self.rows * self.columns;
+    /// The view in one row-major matrix of `size`, empty where the sheet stores
+    /// no cell. Fails with `#NUM!` when the values and their stored text exceed
+    /// the array byte budget, and with `#GETTING_DATA` when any cell isn't
+    /// loaded.
+    pub(super) fn materialize(
+        &self,
+        size: Extent,
+        pass: &mut EvalPass<'_>,
+    ) -> Result<EvalMatrix, FormulaError> {
+        let total = EvalMatrix::validate_reference_shape(size.rows, size.columns)?;
         self.charge_preview(RangeRead::Cells)?;
         preview_limits::array(total)?;
         if self.is_past_edge {
-            return Ok(self.empty_matrix());
+            return Ok(EvalMatrix::new(
+                size.rows,
+                size.columns,
+                vec![Value::Blank; total],
+            ));
         }
 
         self.check_text_budget(total)?;
@@ -514,16 +523,12 @@ impl<'a> RangeView<'a> {
                 self.check_loaded(row, column)?;
                 values.push(self.loaded_value(literals, row, column, pass));
             }
-        }
-        Ok(EvalMatrix::new(self.rows, self.columns, values))
-    }
 
-    /// Out of line, so that [`Self::materialize`] stays small.
-    #[cold]
-    #[inline(never)]
-    fn empty_matrix(&self) -> EvalMatrix {
-        let values = vec![Value::Blank; self.rows * self.columns];
-        EvalMatrix::new(self.rows, self.columns, values)
+            values.resize(values.len() + size.columns - self.columns, Value::Blank);
+        }
+        values.resize(total, Value::Blank);
+
+        Ok(EvalMatrix::new(size.rows, size.columns, values))
     }
 
     /// Charges one whole read of the view against a result preview's limits.

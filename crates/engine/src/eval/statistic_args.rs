@@ -30,6 +30,7 @@ use super::paired_sums::PairedCell;
 use super::preview_limits::RangeRead;
 use super::range_view::{NumberSink, RangeView};
 use super::shape::Extent;
+use super::shortened::Reduction;
 use super::statistics::{self, NumberStatistic, PairedKind};
 use super::value::aggregate_number;
 use super::{EvalAt, EvalPass};
@@ -518,10 +519,21 @@ impl Reader<'_> {
         depth: usize,
     ) -> Result<Value, FormulaError> {
         if ast_produces_array(argument, pass.shapes(self.store.name_scope(self.sheet))) {
-            if let Some(result) =
-                self.store
-                    .eval_dynamic_array(argument, self.sheet, pass, depth + 1)
-            {
+            let at = EvalAt::new(self.sheet, depth + 1);
+            // A paired list keeps every element in its place.
+            let short = matches!(self.values.cells, Cells::Numbers(_))
+                .then(|| {
+                    self.store
+                        .shortened_array(Reduction::Numbers, argument, at, pass)
+                })
+                .flatten();
+            let array = match short {
+                Some(matrix) => Some(Ok(matrix)),
+                None => self
+                    .store
+                    .eval_dynamic_array(argument, self.sheet, pass, depth + 1),
+            };
+            if let Some(result) = array {
                 let matrix = match result {
                     Ok(matrix) => matrix,
                     Err(error) => return self.lone_error(error),
