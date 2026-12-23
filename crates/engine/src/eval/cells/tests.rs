@@ -164,30 +164,34 @@ fn a_range_of_formulas_shows_their_results() {
     store.recompute(sheet);
     let handle = SheetHandle::from_index(0);
     let texts = &store.strings;
+    let numbers: Vec<_> = (0..ROWS)
+        .map(|row| (KIND_NUMBER, encode_num(as_number(row))))
+        .collect();
 
     for last_column in 0..3 {
         let range = CellRange::new(handle, 0, 0, 4, last_column);
         let cells =
             Cells::of_range(range, &store.sheets[handle].cells, texts).expect("a sheet held whole");
-        for run in cells.runs() {
-            let Rows::Each(columns) = run.rows else {
-                panic!("rows of the sheet");
-            };
-            for column in 0..4 {
-                let ColumnRows::Each(values) = columns.column(column) else {
-                    panic!("a stored column");
-                };
-                let shown: Vec<_> = (0..run.count).map(|row| values.cell(row)).collect();
-                let numbers: Vec<_> = (0..ROWS)
-                    .map(|row| (KIND_NUMBER, encode_num(as_number(row))))
-                    .collect();
-                assert_eq!(
-                    shown, numbers,
-                    "column {column} of a range to {last_column}"
-                );
-            }
+        let run = cells.runs().next().expect("rows");
+        for column in 0..4 {
+            assert_eq!(
+                stored_column(run, column),
+                numbers,
+                "column {column} of a range to {last_column}"
+            );
         }
     }
+}
+
+/// The kinds and payloads that `column` of these rows of a sheet gives.
+fn stored_column(run: Run<'_>, column: usize) -> Vec<(u8, u64)> {
+    let Rows::Each(columns) = run.rows else {
+        panic!("rows of the sheet");
+    };
+    let ColumnRows::Each(values) = columns.column(column) else {
+        panic!("a stored column");
+    };
+    (0..run.count).map(|row| values.cell(row)).collect()
 }
 
 #[test]
