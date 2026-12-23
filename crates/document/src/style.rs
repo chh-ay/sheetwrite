@@ -9,6 +9,7 @@ mod fill;
 mod font;
 mod number_format;
 mod painted;
+mod painted_json;
 mod protection;
 mod whole_format;
 

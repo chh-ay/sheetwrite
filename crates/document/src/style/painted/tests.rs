@@ -5,21 +5,6 @@ fn rgb(hex: &str) -> Rgb {
     Rgb::from_hex(hex).unwrap()
 }
 
-fn theme() -> ThemePalette {
-    ThemePalette {
-        background1: rgb("#ffffff"),
-        text1: rgb("#000000"),
-        background2: rgb("#e8e8e8"),
-        text2: rgb("#0e2841"),
-        accents: [
-            "#156082", "#e97132", "#196b24", "#0f9ed5", "#a02b93", "#4ea72e",
-        ]
-        .map(rgb),
-        hyperlink: rgb("#467886"),
-        followed_hyperlink: rgb("#96607d"),
-    }
-}
-
 /// What release 0.8.1 paints for a tinted color.
 #[test]
 fn a_tint_gives_the_colors_that_were_painted_before() {
@@ -46,12 +31,14 @@ fn a_tint_gives_the_colors_that_were_painted_before() {
 fn a_color_is_painted_by_where_it_comes_from() {
     let painted = |json: &str| {
         let color: Color = from_json(json).unwrap();
-        color.painted(&theme()).map(|shown| to_json(&shown))
+        color
+            .painted(&ThemePalette::default())
+            .map(|shown| to_json(&shown))
     };
     let shown = |hex: &str| Some(format!("\"{hex}\""));
 
     assert_eq!(painted(r##""#4472c4""##), shown("#4472c4"));
-    assert_eq!(painted(r#"{"theme":"accent2"}"#), shown("#e97132"));
+    assert_eq!(painted(r#"{"theme":"accent2"}"#), shown("#ed7d31"));
     assert_eq!(painted(r#"{"theme":"text1"}"#), shown("#000000"));
     assert_eq!(painted(r#"{"indexed":2}"#), shown("#ff0000"));
     assert_eq!(painted(r#"{"indexed":10}"#), shown("#ff0000"));

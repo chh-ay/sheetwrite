@@ -17,6 +17,29 @@ pub struct ThemePalette {
     pub followed_hyperlink: Rgb,
 }
 
+impl Default for ThemePalette {
+    /// Excel's Office theme, for a workbook that brings none.
+    fn default() -> Self {
+        let color = |hex: u32| {
+            let [_, red, green, blue] = hex.to_be_bytes();
+            Rgb { red, green, blue }
+        };
+
+        Self {
+            background1: color(0xff_ffff),
+            text1: color(0x00_0000),
+            background2: color(0xe7_e6e6),
+            text2: color(0x44_546a),
+            accents: [
+                0x44_72c4, 0xed_7d31, 0xa5_a5a5, 0xff_c000, 0x5b_9bd5, 0x70_ad47,
+            ]
+            .map(color),
+            hyperlink: color(0x05_63c1),
+            followed_hyperlink: color(0x95_4f72),
+        }
+    }
+}
+
 /// A line as it is drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PaintedLine {
