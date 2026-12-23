@@ -42,7 +42,7 @@ export function makeDatabaseSeedSnapshot(): WorkbookSnapshot {
     schemaVersion: 1,
     documentId: DATABASE_DOCUMENT_ID,
     version: 0,
-    workbook: { activeSheet: "ledger" },
+    workbook: { activeSheet: "ledger", plainStyle: {} },
     sheets: [
       {
         id: "ledger",

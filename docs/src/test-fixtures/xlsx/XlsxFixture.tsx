@@ -10,7 +10,7 @@ import { createSignal, onCleanup, onMount } from "solid-js";
 
 const snapshot: WorkbookSnapshot = {
   schemaVersion: 1,
-  workbook: { activeSheet: "calc" },
+  workbook: { activeSheet: "calc", plainStyle: {} },
   sheets: [
     {
       id: "input",
@@ -50,7 +50,7 @@ const snapshot: WorkbookSnapshot = {
 /** A1:B5: a header and four items; the AutoFilter keeps the Qty values above 5. */
 const auto_filter_snapshot: WorkbookSnapshot = {
   schemaVersion: 1,
-  workbook: { activeSheet: "items" },
+  workbook: { activeSheet: "items", plainStyle: {} },
   sheets: [
     {
       id: "items",

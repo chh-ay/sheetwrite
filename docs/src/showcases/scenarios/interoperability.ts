@@ -111,7 +111,7 @@ function formula(row_offset: number, col_offset: number, src: string) {
 export function createInjectionSnapshot(): WorkbookSnapshot {
   return {
     schemaVersion: 1,
-    workbook: { activeSheet: INTEROP_ORDERS_SHEET },
+    workbook: { activeSheet: INTEROP_ORDERS_SHEET, plainStyle: {} },
     sheets: [
       {
         id: INTEROP_ORDERS_SHEET,
@@ -137,7 +137,7 @@ export function createInjectionSnapshot(): WorkbookSnapshot {
 export function createInteropSnapshot(): WorkbookSnapshot {
   return {
     schemaVersion: 1,
-    workbook: { activeSheet: INTEROP_ORDERS_SHEET },
+    workbook: { activeSheet: INTEROP_ORDERS_SHEET, plainStyle: {} },
     sheets: [
       {
         id: INTEROP_ORDERS_SHEET,
@@ -219,7 +219,7 @@ export function createInteropSnapshot(): WorkbookSnapshot {
               formula(1, 1, "=B1*0.1"),
               literal(2, 0, "Net sales"),
               formula(2, 1, "=B1-B2"),
-              { ...literal(3, 0, "Reporting period"), style: { bold: true } },
+              { ...literal(3, 0, "Reporting period"), style: { font: { bold: true } } },
               literal(3, 1, "Q1 2026"),
               literal(4, 0, "48 fulfilled orders · four business customers"),
               ...MONTHS.flatMap((month, index) => [
@@ -387,7 +387,7 @@ export async function probeXlsxRegistration(): Promise<{
   try {
     const probe = toXlsxWorkbook({
       schemaVersion: 1,
-      workbook: { activeSheet: "p" },
+      workbook: { activeSheet: "p", plainStyle: {} },
       sheets: [
         {
           id: "p",

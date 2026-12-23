@@ -310,7 +310,7 @@ function dispose_session(session: DatabaseSession, keep_stores = false): void {
 function make_tight_limit_snapshot() {
   return {
     schemaVersion: 1,
-    workbook: { activeSheet: TIGHT_LIMIT_SHEET },
+    workbook: { activeSheet: TIGHT_LIMIT_SHEET, plainStyle: {} },
     sheets: [
       {
         id: TIGHT_LIMIT_SHEET,

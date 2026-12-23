@@ -19,7 +19,7 @@ const snapshot: WorkbookSnapshot = {
   schemaVersion: 1,
   documentId: "browser-collaboration",
   version: 0,
-  workbook: { activeSheet: "s1" },
+  workbook: { activeSheet: "s1", plainStyle: {} },
   sheets: [
     {
       id: "s1",

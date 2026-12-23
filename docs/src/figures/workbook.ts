@@ -1,7 +1,7 @@
 import type {
   CellBlock,
   CellScalar,
-  CellStyle,
+  Style,
   CellValue,
   ChartDefinition,
   GridPresentation,
@@ -187,7 +187,7 @@ function regions_sheet(): SheetSnapshot {
 }
 
 /** A report cell's value and style, before it becomes a snapshot cell. */
-type ReportCell = readonly [value: CellValue, style?: CellStyle];
+type ReportCell = readonly [value: CellValue, style?: Style];
 
 const formula = (src: string): CellValue => ({ kind: "formula", src });
 const literal = (value: CellScalar): CellValue => ({ kind: "literal", value });
@@ -200,14 +200,14 @@ const REPORT_NOTES: Readonly<Record<string, readonly [status: string, comment: s
   APAC: ["On track", "Chairs ahead of plan; lamps flat."],
   LATAM: ["On track", "On pace since September."],
 };
-const HEADER_STYLE: CellStyle = {
-  bold: true,
-  backgroundColor: "#e6f2ec",
-  border: { bottom: { color: "#1f7a4d", width: 2, style: "solid" } },
+const HEADER_STYLE: Style = {
+  font: { bold: true },
+  fill: { solid: "#e6f2ec" },
+  borders: { bottom: { style: "medium", color: "#1f7a4d" } },
 };
-const TOTAL_STYLE: CellStyle = {
-  bold: true,
-  border: { top: { color: "#1f2937", width: 2, style: "solid" } },
+const TOTAL_STYLE: Style = {
+  font: { bold: true },
+  borders: { top: { style: "medium", color: "#1f2937" } },
 };
 /** The report's columns that hold numbers, right-aligned in the header as in the cells. */
 const REPORT_NUMBER_COLUMNS = new Set([2, 3, 4]);
@@ -221,22 +221,24 @@ function report_sheet(): SheetSnapshot {
   const sheet = FIGURE_SHEETS.report;
   const header = ["Region", "Manager", "Revenue", "Target", "Attainment", "Status", "Comment"];
   const rows: ReportCell[][] = [
-    [[literal("Regional revenue, 2026"), { bold: true, fontSize: 18 }]],
+    [[literal("Regional revenue, 2026"), { font: { size: 13.5, bold: true } }]],
     header.map((text, col): ReportCell => [
       literal(text),
-      REPORT_NUMBER_COLUMNS.has(col) ? { ...HEADER_STYLE, align: "right" } : HEADER_STYLE,
+      REPORT_NUMBER_COLUMNS.has(col)
+        ? { ...HEADER_STYLE, alignment: { horizontal: "right" } }
+        : HEADER_STYLE,
     ]),
     ...REGIONS.map((region, index): ReportCell[] => {
       const row = index + 3;
       const [status, comment] = REPORT_NOTES[region.name] ?? ["", ""];
       return [
         [literal(region.name)],
-        [literal(region.manager), { italic: true }],
+        [literal(region.manager), { font: { italic: true } }],
         [formula(`=SUMIFS(Orders[Revenue],Orders[Region],A${row})`)],
         [literal(region.target)],
         [formula(`=C${row}/D${row}`)],
-        [literal(status), { align: "center" }],
-        [literal(comment), { wrap: true, verticalAlign: "top" }],
+        [literal(status), { alignment: { horizontal: "center" } }],
+        [literal(comment), { alignment: { vertical: "top", wrapText: true } }],
       ];
     }),
     [

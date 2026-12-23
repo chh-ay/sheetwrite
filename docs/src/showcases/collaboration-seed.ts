@@ -87,7 +87,7 @@ export function makeCollaborationSnapshot(): WorkbookSnapshot {
     schemaVersion: 1,
     documentId: COLLABORATION_DOCUMENT_ID,
     version: 0,
-    workbook: { activeSheet: "plan" },
+    workbook: { activeSheet: "plan", plainStyle: {} },
     sheets: [
       {
         id: "plan",
@@ -181,7 +181,7 @@ export function makeCollaborationUsageSnapshot(): WorkbookSnapshot {
     schemaVersion: 1,
     documentId: COLLABORATION_USAGE_DOCUMENT_ID,
     version: 0,
-    workbook: { activeSheet: USAGE_SHEET_ID },
+    workbook: { activeSheet: USAGE_SHEET_ID, plainStyle: {} },
     sheets: [{ ...makeUsageSheet(), order: 0 }],
   };
 }

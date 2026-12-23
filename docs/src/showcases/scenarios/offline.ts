@@ -157,7 +157,7 @@ export function createOfflineSeedSnapshot(): WorkbookSnapshot {
     schemaVersion: 1,
     documentId: OFFLINE_DOCUMENT_ID,
     version: 0,
-    workbook: { activeSheet: OFFLINE_SHEET_ID },
+    workbook: { activeSheet: OFFLINE_SHEET_ID, plainStyle: {} },
     sheets: [
       {
         id: sheet.id,

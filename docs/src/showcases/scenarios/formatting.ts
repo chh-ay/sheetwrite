@@ -1,10 +1,4 @@
-import type {
-  CellStyle,
-  Grid,
-  Range,
-  WorkbookSnapshot,
-  XlsxWorkbookWarning,
-} from "@sheetwrite/core";
+import type { Style, Grid, Range, WorkbookSnapshot, XlsxWorkbookWarning } from "@sheetwrite/core";
 import { fromXlsxWorkbook, initSheetwrite, toXlsxWorkbook } from "@sheetwrite/core";
 import { xlsxAddon } from "@sheetwrite/xlsx";
 
@@ -31,18 +25,22 @@ export const TARGET_FONT = "Arial";
 const INK = "#17362B";
 const FILL = "#DDF2E7";
 const LINE = "#719889";
-const OUTLINE: CellStyle = {
-  border: {
-    top: { color: LINE, width: 2, style: "solid" },
-    bottom: { color: LINE, width: 2, style: "solid" },
-    left: { color: LINE, width: 1, style: "dashed" },
-    right: { color: LINE, width: 1, style: "dotted" },
+const OUTLINE: Style = {
+  borders: {
+    left: { style: "dashed", color: LINE },
+    right: { style: "dotted", color: LINE },
+    top: { style: "medium", color: LINE },
+    bottom: { style: "medium", color: LINE },
   },
 };
 /** What the try bar's first step gives the revenue pair: weight, a fill and the outline. */
-export const EMPHASIS: CellStyle = { bold: true, backgroundColor: FILL, color: INK, ...OUTLINE };
+export const EMPHASIS: Style = {
+  font: { bold: true, color: INK },
+  fill: { solid: FILL },
+  ...OUTLINE,
+};
 
-function cell(row_offset: number, col_offset: number, value: string | number, style?: CellStyle) {
+function cell(row_offset: number, col_offset: number, value: string | number, style?: Style) {
   return {
     rowOffset: row_offset,
     colOffset: col_offset,
@@ -74,7 +72,7 @@ export function createFormattingSnapshot(): WorkbookSnapshot {
 
   return {
     schemaVersion: 1,
-    workbook: { activeSheet: FORMATTING_SHEET },
+    workbook: { activeSheet: FORMATTING_SHEET, plainStyle: {} },
     sheets: [
       {
         id: FORMATTING_SHEET,
@@ -110,7 +108,7 @@ export function createFormattingSnapshot(): WorkbookSnapshot {
           {
             range: { sheet: FORMATTING_SHEET, start: { row: 2, col: 3 }, end: { row: 8, col: 3 } },
             when: { kind: "lessThan", value: 0 },
-            style: { backgroundColor: "#FBE1E4", color: "#801F35", bold: true },
+            style: { font: { color: "#801F35", bold: true }, fill: { solid: "#FBE1E4" } },
           },
         ],
         cells: [
@@ -120,8 +118,13 @@ export function createFormattingSnapshot(): WorkbookSnapshot {
             rowCount: 15,
             colCount: 7,
             cells: [
-              cell(0, 0, "NORTHSTAR / FY26", { fontFamily: "Georgia", fontSize: 19, bold: true }),
-              cell(0, 4, "Q1 operating budget", { italic: true, align: "right" }),
+              cell(0, 0, "NORTHSTAR / FY26", {
+                font: { name: "Georgia", size: 14.25, bold: true },
+              }),
+              cell(0, 4, "Q1 operating budget", {
+                font: { italic: true },
+                alignment: { horizontal: "right" },
+              }),
               ...[
                 "Budget line",
                 "Plan",
@@ -132,10 +135,9 @@ export function createFormattingSnapshot(): WorkbookSnapshot {
                 "Same column",
               ].map((text, col) =>
                 cell(1, col, text, {
-                  bold: true,
-                  backgroundColor: FILL,
-                  color: INK,
-                  border: { bottom: { color: LINE, width: 2 } },
+                  font: { color: INK, bold: true },
+                  fill: { solid: FILL },
+                  borders: { bottom: { style: "medium", color: LINE } },
                 }),
               ),
               ...budget.flatMap(([label, plan, actual, note], index) => {
@@ -146,29 +148,37 @@ export function createFormattingSnapshot(): WorkbookSnapshot {
                     0,
                     label,
                     index === 6
-                      ? { strikethrough: true }
-                      : { fontFamily: index % 2 ? "Arial" : "Georgia" },
+                      ? { font: { strikethrough: true } }
+                      : { font: { name: index % 2 ? "Arial" : "Georgia" } },
                   ),
-                  cell(row, 1, plan, index === 0 ? { fontFamily: TARGET_FONT } : undefined),
-                  cell(row, 2, actual, index === 0 ? { fontFamily: TARGET_FONT } : undefined),
+                  cell(row, 1, plan, index === 0 ? { font: { name: TARGET_FONT } } : undefined),
+                  cell(row, 2, actual, index === 0 ? { font: { name: TARGET_FONT } } : undefined),
                   {
                     rowOffset: row,
                     colOffset: 3,
                     value: { kind: "formula", src: `=C${row + 1}-B${row + 1}` } as const,
                   },
                   // Top-aligned, so wrapped notes of different lengths start level.
-                  cell(row, 4, note, { wrap: true, verticalAlign: "top", italic: index === 6 }),
+                  cell(row, 4, note, {
+                    font: { italic: index === 6 },
+                    alignment: { vertical: "top", wrapText: true },
+                  }),
                 ];
               }),
               ...FORMAT_OPTIONS.flatMap((format, index) => [
-                cell(index + 2, 5, format.label, { fontSize: 12, align: "left" }),
+                cell(index + 2, 5, format.label, {
+                  font: { size: 9 },
+                  alignment: { horizontal: "left" },
+                }),
                 cell(index + 2, 6, mixed[format.label], {
-                  numberFormat: format.code,
-                  fontFamily: "Courier New",
-                  align: "right",
+                  numberFormat: { code: format.code },
+                  font: { name: "Courier New" },
+                  alignment: { horizontal: "right" },
                 }),
               ]),
-              cell(10, 0, "Operating profit", { bold: true, fontSize: 16, underline: true }),
+              cell(10, 0, "Operating profit", {
+                font: { size: 12, bold: true, underline: "single" },
+              }),
               ...[1, 2, 3].map((col) => ({
                 rowOffset: 10,
                 colOffset: col,
@@ -178,20 +188,23 @@ export function createFormattingSnapshot(): WorkbookSnapshot {
                 } as const,
                 style: {
                   ...OUTLINE,
-                  backgroundColor: FILL,
-                  color: INK,
-                  bold: true,
-                  verticalAlign: "middle" as const,
+                  font: { bold: true, color: INK },
+                  fill: { solid: FILL },
+                  alignment: { vertical: "center" as const },
                 },
               })),
-              cell(12, 0, "Review status", { bold: true }),
-              cell(12, 1, "APPROVED", { align: "center", underline: true, fontSize: 12 }),
-              cell(13, 0, "Theme font fallback", {
-                fontFamily: "Northstar Unavailable Font",
-                italic: true,
+              cell(12, 0, "Review status", { font: { bold: true } }),
+              cell(12, 1, "APPROVED", {
+                font: { size: 9, underline: "single" },
+                alignment: { horizontal: "center" },
               }),
-              cell(13, 4, "Missing families fall back to the grid theme font.", { wrap: true }),
-              cell(14, 5, "Column default", { fontSize: 12 }),
+              cell(13, 0, "Theme font fallback", {
+                font: { name: "Northstar Unavailable Font", italic: true },
+              }),
+              cell(13, 4, "Missing families fall back to the grid theme font.", {
+                alignment: { wrapText: true },
+              }),
+              cell(14, 5, "Column default", { font: { size: 9 } }),
               cell(14, 6, 84250.125),
             ],
           },
@@ -210,24 +223,22 @@ function subset_matches(expected: unknown, actual: unknown): boolean {
   );
 }
 
-/** XLSX may move column defaults onto cells and omit false font flags. Compare effective styles. */
-function styles_by_cell(snapshot: WorkbookSnapshot): Map<string, CellStyle> {
-  const result = new Map<string, CellStyle>();
+/** XLSX may move column defaults onto cells, so this compares what each cell shows. */
+function styles_by_cell(snapshot: WorkbookSnapshot): Map<string, Style> {
+  const result = new Map<string, Style>();
   for (const sheet of snapshot.sheets) {
     for (const block of sheet.cells) {
       for (const entry of block.cells) {
         const col = block.startCol + entry.colOffset;
         const column = sheet.columns[col];
-        const style = entry.style ?? {};
+        // A format of its own is whole: without a number format, the cell shows General.
+        const style: Style = entry.style ?? {
+          ...column?.cellStyle,
+          ...(column?.numberFormat ? { numberFormat: { code: column.numberFormat } } : {}),
+        };
         result.set(`${sheet.name}!${block.startRow + entry.rowOffset}:${col}`, {
-          bold: false,
-          italic: false,
-          underline: false,
-          strikethrough: false,
-          // Native center imports unset because the grid's default is middle.
-          verticalAlign: "middle",
           ...style,
-          numberFormat: style.numberFormat ?? column?.numberFormat ?? "General",
+          numberFormat: style.numberFormat ?? { code: "General" },
         });
       }
     }
