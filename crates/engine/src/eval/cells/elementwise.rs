@@ -261,6 +261,7 @@ impl<F: Fn(f64, f64) -> Value> NumberRule for OfNumbers<F> {
                 None
             }
         };
+
         for (row, in_row) in values.chunks_exact_mut(columns).enumerate() {
             for (column, value) in in_row.iter_mut().enumerate() {
                 let other_value = other.at(row, column);
@@ -502,6 +503,7 @@ fn calculate_short(
         .iter()
         .map(|&operand| ShortOperand::of(operand))
         .collect();
+
     // Operators have two operands; calls with more get a list.
     let mut two = [Element::OUTSIDE; 2];
     let mut more = Vec::new();
@@ -512,6 +514,7 @@ fn calculate_short(
             more.as_mut_slice()
         }
     };
+
     short_cells(size, |row, column| {
         if let Some(lists) = &short {
             for (element, list) in elements.iter_mut().zip(lists) {

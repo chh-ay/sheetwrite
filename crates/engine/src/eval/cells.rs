@@ -27,13 +27,21 @@ mod tests;
 mod values;
 
 pub(super) use build::CellsBuilder;
-pub(super) use column::{ColumnRows, ColumnValues, ValueSlice};
-pub(super) use elementwise::{
-    calculate_elements, calculate_pairs, Elements, NumberRule, OfNumbers, Repeats, ShortOperand,
-    Source,
-};
+pub(super) use column::ColumnRows;
+pub(super) use column::ColumnValues;
+pub(super) use column::ValueSlice;
+pub(super) use elementwise::calculate_elements;
+pub(super) use elementwise::calculate_pairs;
+pub(super) use elementwise::Elements;
+pub(super) use elementwise::NumberRule;
+pub(super) use elementwise::OfNumbers;
+pub(super) use elementwise::Repeats;
+pub(super) use elementwise::ShortOperand;
+pub(super) use elementwise::Source;
 pub(super) use few::Few;
-pub(super) use part::{cut_groups, RowGroup, ValueList};
+pub(super) use part::cut_groups;
+pub(super) use part::RowGroup;
+pub(super) use part::ValueList;
 
 /// The most rows of a block, a power of two.
 pub(super) const BLOCK_ROWS: usize = 1 << BLOCK_SHIFT;
@@ -431,6 +439,7 @@ impl<'a> Cells<'a> {
                 (count, rows)
             }
         };
+
         Run {
             first: row,
             count,

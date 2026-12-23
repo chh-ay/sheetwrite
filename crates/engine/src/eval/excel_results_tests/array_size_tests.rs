@@ -209,6 +209,9 @@ fn whole_columns_give_the_same_on_a_short_and_on_a_full_sheet() {
             "2",
         ),
         ("=SUM(--ISBLANK(SORT(Data!A:A)))", "1048571"),
+        // A column without any cell isn't one empty cell.
+        ("=SLOPE(Data!G:G,Data!G:G)", "#DIV/0!"),
+        ("=ROWS(UNIQUE(Data!G:G))", "1"),
     ];
 
     for rows in [4000, 1_048_576] {

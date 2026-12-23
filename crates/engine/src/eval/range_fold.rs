@@ -26,6 +26,37 @@ use crate::types::{
 };
 
 impl CellStore {
+    /// Folds a calculated array, or `None` when `argument` gives none after all.
+    #[inline(never)]
+    pub(super) fn fold_array_family(
+        &self,
+        argument: &Ast,
+        fold: &mut ReductionFold,
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> Option<FormulaResult<()>> {
+        let found = self.eval_dynamic_array(argument, at.sheet, pass, at.depth)?;
+        Some(match found {
+            Ok(matrix) => matrix
+                .validate_copies(2)
+                .and_then(|()| fold.push_cells(matrix.cells())),
+
+            // An array that fails as a whole is one error, given directly.
+            // `#NUM!` can also be a size that the engine refuses, which the
+            // counting functions must not count.
+            Err(error)
+                if fold.counts_errors()
+                    && !matches!(
+                        error,
+                        FormulaError::Loading | FormulaError::Circular | FormulaError::Num
+                    ) =>
+            {
+                fold.push(&Value::Error(error))
+            }
+            Err(error) => Err(error),
+        })
+    }
+
     /// `SUM` arguments that the streamed reduction does not take: one range,
     /// whose sum a pass shares between formulas, and ranges mixed with scalar
     /// arguments. `None` keeps the other paths.

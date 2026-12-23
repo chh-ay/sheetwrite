@@ -59,7 +59,8 @@ impl ClippedRange {
             let held_end = data
                 .cells
                 .held_end(col_start..col_end + 1, row_start..row_end + 1);
-            rows = (held_end - row_start).max(1);
+            // Never one row: a function may read a single cell in another way.
+            rows = (held_end - row_start).max(2);
         }
 
         Ok(Self {

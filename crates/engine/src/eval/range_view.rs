@@ -953,6 +953,7 @@ impl ValueRows {
             Self::Matrix(matrix) => return matrix.cells().row_groups(0..matrix.rows),
             Self::Rows(base) => base,
         };
+
         match (&base.values, &base.rows) {
             (BaseValues::Computed(matrix), RowSet::Span { start }) => {
                 let mut groups = matrix.cells().row_groups(*start..start + base.len);
@@ -1029,6 +1030,7 @@ impl ValueRows {
             (BaseValues::Shared(_), RowSet::Span { .. }) => base.len,
             (_, RowSet::List(list)) => list.len(),
         };
+
         let reader = self.reader();
         let mut bytes = (written * base.columns)
             .checked_mul(size_of::<Value>())
@@ -1039,6 +1041,7 @@ impl ValueRows {
                 bytes = bytes.checked_add(text.len()).ok_or(FormulaError::Num)?;
             }
         }
+
         if bytes
             .checked_mul(copies)
             .is_none_or(|total| total > SPILL_MAX_BYTES)
@@ -1063,6 +1066,7 @@ impl ValueRows {
                     (BaseValues::Shared(_), RowSet::Span { .. }) => base.len,
                     (_, RowSet::List(list)) => list.len(),
                 };
+
                 let reader = base.reader();
                 let mut values = Vec::with_capacity(written * base.columns);
                 for row in 0..written {

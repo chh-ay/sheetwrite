@@ -220,6 +220,7 @@ impl Cells<'_> {
                     (run, cells.size.columns)
                 })
                 .collect();
+
             let count = runs
                 .iter()
                 .map(|(run, _)| run.count)
@@ -229,6 +230,7 @@ impl Cells<'_> {
                 .iter()
                 .flat_map(|&(run, width)| (0..width).map(move |index| run.rows.column(index)))
                 .collect();
+
             push_columns_of(&mut result, &columns, count);
             row += count;
         }
