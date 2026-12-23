@@ -122,7 +122,7 @@ export function xlsxFileExcess(
   error: unknown,
 ): { readonly limit: number; readonly actual: number } | undefined {
   const excess: unknown = error instanceof Error ? Reflect.get(error, "excess") : undefined;
-  if (!(excess instanceof Float64Array)) return undefined;
+  if (!(excess instanceof Uint32Array)) return undefined;
   const [limit = 0, actual = 0] = excess;
   return { limit, actual };
 }
@@ -145,6 +145,9 @@ export type SpellFormula = (formula: string) => string | undefined;
 const VISIBILITIES = ["visible", "hidden", "veryHidden"] as const;
 const KIND = { number: 0, bool: 1, text: 2, error: 3, blank: 4, kept: 5 } as const;
 const WARNING_TEXTS = 4;
+
+/** What a ZIP file without its 64-bit extension can hold. */
+const MAX_ZIP_BYTES = 0xffff_ffff;
 
 /** Rows written between two looks at the clock. */
 const SLICE_ROWS = 256;
@@ -217,8 +220,8 @@ export class XlsxFile {
     try {
       this.#file = new (availableEngine().XlsxExport)(
         has_macros,
-        limits.partBytes,
-        limits.fileBytes,
+        Math.min(limits.partBytes, MAX_ZIP_BYTES),
+        Math.min(limits.fileBytes, MAX_ZIP_BYTES),
       );
     } catch (error) {
       this.#release();

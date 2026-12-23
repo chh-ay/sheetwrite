@@ -79,7 +79,8 @@ impl HostSpelling for Speller<'_> {
 fn failure(error: Error) -> JsValue {
     let thrown = JsValue::from(javascript_error(error.to_string()));
     if let ErrorKind::TooLarge(Excess { max, actual }) = error.kind() {
-        let sizes = js_sys::Float64Array::from([max as f64, actual as f64].as_slice());
+        let sizes = [max, actual].map(|bytes| u32::try_from(bytes).unwrap_or(u32::MAX));
+        let sizes = js_sys::Uint32Array::from(sizes.as_slice());
         let is_set = Reflect::set(&thrown, &JsValue::from_str("excess"), &sizes);
         debug_assert!(is_set.is_ok(), "a new error isn't frozen");
     }
@@ -205,13 +206,13 @@ impl XlsxExport {
     /// and the size.
     #[wasm_bindgen(constructor)]
     #[must_use]
-    pub fn new(has_macros: bool, part_bytes_max: f64, file_bytes_max: f64) -> Self {
+    pub fn new(has_macros: bool, part_bytes_max: u32, file_bytes_max: u32) -> Self {
         let workbook = NewWorkbook {
             cell_formats: CellFormats::Part(String::new()),
             has_macros,
             limits: Limits {
-                part_bytes_max: part_bytes_max as u64,
-                inflated_bytes_max: file_bytes_max as u64,
+                part_bytes_max: part_bytes_max.into(),
+                inflated_bytes_max: file_bytes_max.into(),
             },
             ..NewWorkbook::default()
         };
