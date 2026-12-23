@@ -1,4 +1,4 @@
-import { afterEach, beforeAll, describe, expect, it } from "bun:test";
+import { afterEach, beforeAll, describe, expect, it, spyOn } from "bun:test";
 
 import { DocumentController } from "../src/document-controller.js";
 import {
@@ -6,7 +6,9 @@ import {
   SnapshotResourceError,
   WORKBOOK_SCHEMA_VERSION,
 } from "../src/document-protocol.js";
+import { getEngine } from "../src/engine.js";
 import { initSheetwrite } from "../src/index.js";
+import { storeEngine } from "../src/store/engine-registry.js";
 import { SheetwriteStore } from "../src/store.js";
 import type {
   CellValue,
@@ -43,6 +45,7 @@ function columns(count: number): Column[] {
 }
 
 const number = (value: number): CellValue => ({ kind: "literal", value });
+const EMPTY: CellValue = { kind: "literal", value: null };
 
 /** A sheet of this size with 7 in its last cell. */
 function almost_empty_sheet(index: number, rows: number, width: number): SheetSnapshot {
@@ -229,8 +232,92 @@ describe("the limit on filled cells", () => {
       ],
     ],
     ["empties a cell", [write(0, number(1)), { op: "clearRange", range: area(0, 1, 1) }]],
+    [
+      "merges filled and empty cells",
+      [
+        {
+          op: "setRange",
+          range: area(3, 3, 1),
+          cells: [number(4), EMPTY, EMPTY].map((value, rowOffset) => ({
+            rowOffset,
+            colOffset: 0,
+            value,
+          })),
+        },
+        { op: "addMerge", sheet: DATA, merge: { r0: 3, c0: 0, r1: 5, c1: 0 } },
+      ],
+    ],
+    [
+      "clears cells and fills as many others",
+      [{ op: "clearRange", range: area(0, 2, 1) }, fill_rows(7, 2, 1)],
+    ],
+    [
+      "formats a written range piece by piece",
+      [
+        fill_rows(0, 5, 1),
+        { op: "setRangeStyle", range: area(0, 3, 1), style: bold },
+        { op: "setRangeStyle", range: area(3, 2, 1), style: bold },
+      ],
+    ],
   ])("allows an edit that %s", (_what, patches) => {
     expect(full_store().applyTransaction({ patches }).status).toBe("applied");
+  });
+
+  it.each<[string, DocumentOp[]]>([
+    [
+      "writes below rows that it removes",
+      [
+        { op: "removeRows", sheet: DATA, at: 0, count: 1 },
+        write(4, number(1)),
+        write(5, number(1)),
+      ],
+    ],
+    [
+      "fills one more cell than it clears",
+      [{ op: "clearRange", range: area(0, 2, 1) }, fill_rows(6, 3, 1)],
+    ],
+    ["formats one more cell", [{ op: "setRangeStyle", range: area(0, 6, 1), style: bold }]],
+  ])("refuses an edit that %s, and takes it back", (_what, patches) => {
+    const store = full_store();
+    const before = store.exportSnapshot().sheets;
+
+    expect(store.applyTransaction({ patches })).toMatchObject({
+      status: "rejected",
+      issues: [{ resource: "filled-cells", actual: 6, max: 5 }],
+    });
+    expect(store.exportSnapshot().sheets).toEqual(before);
+  });
+
+  it("doesn't count all cells again for each typed one", () => {
+    // Its 100 places are more than the limit, so only a count tells how many are filled.
+    const sheet = { id: DATA, name: "Data", rowCount: 100, columns: columns(1) };
+    const limits = { snapshotResourceLimits: { maxFilledCells: 20 } };
+    const store = track(
+      new SheetwriteStore({ activeSheet: DATA, sheets: [sheet] }, undefined, limits),
+    );
+    const count = spyOn(getEngine().CellStore.prototype, "storedCells");
+
+    for (let row = 0; row < 15; row += 1) {
+      expect(store.applyTransaction({ patches: [write(row, number(1))] }).status).toBe("applied");
+    }
+
+    expect(count).toHaveBeenCalledTimes(1);
+    count.mockRestore();
+  });
+
+  it("refuses to format a whole sheet without trying it", () => {
+    const sheet = { id: DATA, name: "Data", rowCount: 1_000_000, columns: columns(1_000) };
+    const store = track(new SheetwriteStore({ activeSheet: DATA, sheets: [sheet] }));
+    const engine = storeEngine(store);
+    if (!engine) throw new Error("expected an engine");
+    const apply = spyOn(engine, "applyPatches");
+
+    const whole: DocumentOp = { op: "setRangeStyle", range: area(0, 1_000_000, 1_000), style: bold };
+    expect(store.applyTransaction({ patches: [whole] })).toMatchObject({
+      status: "rejected",
+      issues: [{ resource: "filled-cells", actual: 1_000_000_000 }],
+    });
+    expect(apply).not.toHaveBeenCalled();
   });
 
   it("never refuses what someone else did, and lets a person make room afterwards", () => {
@@ -239,9 +326,8 @@ describe("the limit on filled cells", () => {
     expect(store.applyTransaction(theirs, { source: "remote" }).status).toBe("applied");
 
     expect(store.applyTransaction({ patches: [write(8, number(1))] }).status).toBe("rejected");
-    const empty: CellValue = { kind: "literal", value: null };
     for (const row of [0, 1, 2]) {
-      expect(store.applyTransaction({ patches: [write(row, empty)] }).status).toBe("applied");
+      expect(store.applyTransaction({ patches: [write(row, EMPTY)] }).status).toBe("applied");
     }
     expect(store.applyTransaction({ patches: [write(8, number(1))] }).status).toBe("applied");
   });

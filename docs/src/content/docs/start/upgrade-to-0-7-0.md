@@ -841,9 +841,10 @@ Before:
 const grid = createGridFromSnapshot(host, untrusted);
 ```
 
-After:
+After, in 0.7 and 0.8 (0.9.0 replaces both limits by
+[`maxFilledCells`](/docs/reference/compatibility-limits/)):
 
-```ts compile title="Keep 0.6.1's ceiling for untrusted snapshots"
+```ts partial="0.7 code" title="Keep 0.6.1's ceiling for untrusted snapshots"
 import { createGridFromSnapshot } from "@sheetwrite/core";
 
 export function openUntrusted(host: HTMLElement, untrusted: unknown) {

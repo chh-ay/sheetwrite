@@ -1194,16 +1194,23 @@ export class SheetwriteStore implements Store {
       const unloaded = this.engine.loads.refusal(effective_tx.patches);
       if (unloaded) return { status: "rejected", epoch: this.epoch, issues: [unloaded] };
 
-      const takes_back = commit_reason === "undo" || commit_reason === "redo";
-      const too_many = takes_back
+      const too_many = is_history_step
         ? undefined
-        : this.engine.filled.issue(effective_tx.patches, this.filled_cells_max);
+        : this.engine.filled.issueBefore(effective_tx.patches, this.filled_cells_max);
       if (too_many) return { status: "rejected", epoch: this.epoch, issues: [too_many] };
     }
 
     const remote_load = source === "remote" && options.localReplay !== true;
+    const filled_before =
+      source === "local" && !is_history_step
+        ? this.engine.filled.countNearLimit(effective_tx.patches, this.filled_cells_max)
+        : undefined;
     // All or nothing: when the engine refuses an operation, the ones before it are rolled back.
-    const prefix = rollbackPrefix(effective_tx.patches);
+    // An edit that fills too many cells is rolled back as a whole.
+    const prefix =
+      filled_before === undefined
+        ? rollbackPrefix(effective_tx.patches)
+        : effective_tx.patches.length;
     const inverses =
       requested_inverses ??
       (prefix > 0 ? this.rollback_controller().inverses("rollback") : undefined);
@@ -1247,6 +1254,17 @@ export class SheetwriteStore implements Store {
         issues: [index < 0 ? refused : { ...refused, operationIndex: index }],
       };
     }
+
+    const too_many =
+      filled_before === undefined
+        ? undefined
+        : this.engine.filled.issueAfter(filled_before, this.filled_cells_max);
+    if (too_many) {
+      this.roll_back(effects.appliedPatches, remote_load, inverses);
+      return { status: "rejected", epoch: this.epoch, issues: [too_many] };
+    }
+
+    this.engine.filled.applied(effects.appliedPatches);
     this.engine.unsaved.forget();
     if (!requested_inverses) inverses?.dispose();
 

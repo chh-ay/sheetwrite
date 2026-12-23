@@ -367,17 +367,6 @@ impl CellStore {
             .map(|(_, data)| &data.cells)
     }
 
-    /// Like [`Self::stored_cells`], for one range.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "takes its JavaScript export's flat arguments"
-    )]
-    pub fn stored_cells_in(&self, sheet: u32, r0: usize, c0: usize, r1: usize, c1: usize) -> usize {
-        self.sheets
-            .get(SheetHandle::from_raw(sheet).index())
-            .map_or(0, |data| data.cells.stored_cells(r0..r1 + 1, c0..c1 + 1))
-    }
-
     /// Moves the sheets in pages that have filled up to dense cells while there is
     /// room, because formulas read those fastest.
     pub(super) fn move_filled_sheets_to_dense(&mut self) {

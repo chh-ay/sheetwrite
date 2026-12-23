@@ -728,7 +728,7 @@ export class StoreDataEngine {
     this.storage_options = options;
     this.wasm = new (getEngine().CellStore)();
     this.objects = new SheetObjects(() => this.wasm, this.sheets);
-    this.filled = new FilledCells(() => this.wasm, this.sheets);
+    this.filled = new FilledCells(() => this.wasm);
     // Every failure from here on frees the new engine before it propagates.
     try {
       this.loads = new CellLoads(this.wasm, this.sheets, this.storage_options.storage === "paged");

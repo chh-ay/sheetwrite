@@ -1,23 +1,18 @@
 import type { CellStore } from "@sheetwrite/wasm";
 
 import { tooManyFilledCells } from "../filled-cells-text.js";
-import { editedCells } from "../operation-facts.js";
 import { cellCount } from "../range-pieces.js";
-import { decodeRestoreBlock } from "../restore-block.js";
-import type { CellValue } from "../types/cell.js";
-import type { Range, SheetId } from "../types/coordinates.js";
+import type { SheetId } from "../types/coordinates.js";
 import type { ColumnarData } from "../types/data.js";
 import type {
   DocumentOp,
   MutationIssue,
-  PackedCellBlock,
   SheetSnapshot,
   Workbook,
   WorkbookSnapshot,
 } from "../types/document.js";
 import type { SnapshotCells } from "../xlsx-cells.js";
 import { normalizedRange } from "./ranges.js";
-import type { SheetRegistry } from "./sheet-registry.js";
 
 type FilledCellsIssue = Extract<MutationIssue, { kind: "resource-limit" }>;
 
@@ -68,75 +63,91 @@ export function expectedFilledCells(workbook: Workbook, sheet: SheetId): number 
 
 /** The cells of a store that have content or a format of their own. */
 export class FilledCells {
-  constructor(
-    private readonly engine: () => CellStore,
-    private readonly sheets: SheetRegistry,
-  ) {}
+  /**
+   * No more cells than this are filled. Counting looks at every cell, too slow
+   * for each typed one, so this follows from the last count.
+   */
+  private at_most = Infinity;
+
+  constructor(private readonly engine: () => CellStore) {}
+
+  /** Takes note of operations that were applied, whoever made them. */
+  applied(operations: readonly DocumentOp[]): void {
+    // What the others may fill isn't known here.
+    this.at_most = operations.every(({ op }) => CELL_OPERATIONS.has(op))
+      ? this.at_most + most_cells_written(operations)
+      : Infinity;
+  }
 
   /**
-   * Why this person's edit is refused: it would fill more cells than `max`.
+   * Why this person's edit is refused before it is applied: whatever it frees,
+   * it fills more cells than `max`. A format for a whole sheet is one of those.
+   */
+  issueBefore(operations: readonly DocumentOp[], max: number): FilledCellsIssue | undefined {
+    const at_least = filled_at_least(operations);
+    if (at_least <= max || this.engine().storedCells() >= at_least) return undefined;
+    return filled_cells_issue(at_least, max);
+  }
+
+  /**
+   * How many cells are filled now, when the edit may take the workbook past
+   * `max`; `undefined` when it surely doesn't. Only applying such an edit tells,
+   * because its operations change each other's cells. {@link issueAfter} then
+   * says whether to take it back.
+   */
+  countNearLimit(operations: readonly DocumentOp[], max: number): number | undefined {
+    const written = most_cells_written(operations);
+    if (written === 0 || this.at_most + written <= max) return undefined;
+
+    // The engine's quick answer counts empty cells too.
+    if (this.engine().storedCellsAtMost() + written <= max) return undefined;
+
+    this.at_most = this.engine().storedCells();
+    return this.at_most + written > max ? this.at_most : undefined;
+  }
+
+  /**
+   * Why the edit just applied has to be taken back, `before` it as many cells
+   * were filled.
    *
    * Someone else's edit is never refused for it, nor an undo: everyone else has
    * those cells, so refusing them here would leave two different documents. An
    * edit that fills no more cells than before always works, also in a workbook
    * that other people's edits took past `max`.
    */
-  issue(operations: readonly DocumentOp[], max: number): FilledCellsIssue | undefined {
-    const at_most = operations.reduce((total, operation) => total + cells_written(operation), 0);
-    if (at_most === 0 || this.engine().storedCellsAtMost() + at_most <= max) return undefined;
-
-    // That counted empty cells too, and cells that are filled already.
-    const added = this.added(operations);
-    if (added <= 0) return undefined;
-
-    const actual = this.engine().storedCells() + added;
-    if (actual <= max) return undefined;
-
-    return {
-      kind: "resource-limit",
-      severity: "error",
-      resource: "filled-cells",
-      actual,
-      max,
-      message: tooManyFilledCells(actual, max).text,
-    };
-  }
-
-  /** How many more cells the workbook has filled after the operations. */
-  private added(operations: readonly DocumentOp[]): number {
-    let added = 0;
-    // A paste writes the values of a range and then its formats: the same cells twice.
-    const by_range = new Map<string, number>();
-    for (const operation of operations) {
-      if (cells_written(operation) === 0) continue;
-
-      const range = editedCells(operation);
-      if (range === null) {
-        added += cells_written(operation);
-        continue;
-      }
-
-      const { sheet, start, end } = normalizedRange(range);
-      const key = JSON.stringify([sheet, start.row, start.col, end.row, end.col]);
-      const more = cells_filled(operation) - this.within(range);
-      by_range.set(key, Math.max(more, by_range.get(key) ?? more));
-    }
-
-    for (const more of by_range.values()) added += more;
-    return added;
-  }
-
-  /** A sheet that the same edit adds has none yet. */
-  private within(range: Range): number {
-    const { sheet, start, end } = normalizedRange(range);
-    if (!this.sheets.isBound(sheet)) return 0;
-
-    const handle = this.sheets.handleOf(sheet);
-    return this.engine().storedCellsIn(handle, start.row, start.col, end.row, end.col);
+  issueAfter(before: number, max: number): FilledCellsIssue | undefined {
+    const filled = this.engine().storedCells();
+    return filled > max && filled > before ? filled_cells_issue(filled, max) : undefined;
   }
 }
 
-/** The most cells that the operation fills, without a look at them. */
+function filled_cells_issue(actual: number, max: number): FilledCellsIssue {
+  return {
+    kind: "resource-limit",
+    severity: "error",
+    resource: "filled-cells",
+    actual,
+    max,
+    message: tooManyFilledCells(actual, max).text,
+  };
+}
+
+/** These fill the cells that they write and no others. */
+const CELL_OPERATIONS: ReadonlySet<DocumentOp["op"]> = new Set([
+  "set",
+  "setRange",
+  "setBlock",
+  "restoreBlock",
+  "setRangeStyle",
+  "clearRange",
+]);
+
+/** The most cells that the operations fill, without a look at them. */
+function most_cells_written(operations: readonly DocumentOp[]): number {
+  return operations.reduce((total, operation) => total + cells_written(operation), 0);
+}
+
+/** The most cells that the operation fills. */
 function cells_written(operation: DocumentOp): number {
   switch (operation.op) {
     case "set":
@@ -155,30 +166,19 @@ function cells_written(operation: DocumentOp): number {
   }
 }
 
-/** The cells that the operation leaves filled, of those it writes. */
-function cells_filled(operation: DocumentOp): number {
-  switch (operation.op) {
-    case "set":
-      return is_empty(operation.value) && operation.style === undefined ? 0 : 1;
-    case "setBlock":
-      return filled_in_block(operation.block);
-    case "restoreBlock":
-      return filled_in_block(decodeRestoreBlock(operation));
-    default:
-      return cells_written(operation);
-  }
-}
-
-function is_empty(value: CellValue): boolean {
-  return value.kind === "literal" && value.value === null;
-}
-
-/** Counts a cell with a format as filled, as the engine does. */
-function filled_in_block({ values, formulas, styleIds: style_ids }: PackedCellBlock): number {
-  if (style_ids !== undefined) return values.length;
-
+/**
+ * How many cells are filled after the operations, whatever there was before.
+ * Only formats count: they take little room in an edit, however many cells
+ * they fill. Every other operation carries what it writes.
+ */
+function filled_at_least(operations: readonly DocumentOp[]): number {
   let filled = 0;
-  for (const value of values) if (value !== null) filled += 1;
-  for (const [offset] of formulas ?? []) if (values[offset] === null) filled += 1;
+  for (const operation of operations) {
+    const written = cells_written(operation);
+    if (operation.op === "setRangeStyle") filled = Math.max(filled, written);
+    // A value may be empty. Any other operation may free any cell.
+    else filled = written === 0 ? 0 : Math.max(0, filled - written);
+  }
+
   return filled;
 }

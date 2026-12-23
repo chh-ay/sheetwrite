@@ -99,16 +99,6 @@ impl CellStore {
         self.0.stored_cells_at_most()
     }
 
-    /// Like `storedCells`, for the cells from (`r0`, `c0`) to (`r1`, `c1`).
-    #[wasm_bindgen(js_name = storedCellsIn)]
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "a WebAssembly export: JavaScript passes the range as numbers, without building an object per call"
-    )]
-    pub fn stored_cells_in(&self, sheet: u32, r0: usize, c0: usize, r1: usize, c1: usize) -> usize {
-        self.0.stored_cells_in(sheet, r0, c0, r1, c1)
-    }
-
     /// Allocate a logical sheet whose cell chunks materialize on page load or edit.
     #[wasm_bindgen(js_name = addPagedSheet)]
     #[expect(

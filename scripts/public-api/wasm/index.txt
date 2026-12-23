@@ -185,7 +185,6 @@ class CellStore
     spillRanges: (sheet: number) => Uint32Array;
     storedCells: () => number;
     storedCellsAtMost: () => number;
-    storedCellsIn: (sheet: number, r0: number, c0: number, r1: number, c1: number) => number;
     stringPoolEpoch: () => number;
     takeMovedObjects: () => string | undefined;
     takeSpillHolderChanges: () => Uint32Array | undefined;
@@ -557,7 +556,6 @@ interface InitOutput
       number];
     readonly cellstore_storedCells: (a: number) => number;
     readonly cellstore_storedCellsAtMost: (a: number) => number;
-    readonly cellstore_storedCellsIn: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
     readonly cellstore_stringPoolEpoch: (a: number) => number;
     readonly cellstore_takeMovedObjects: (a: number) => [number,
       number];
