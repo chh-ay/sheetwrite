@@ -273,9 +273,10 @@ html {
   letter-spacing: 0;
   text-align: center;
 }
+/* The line runs to the page's edge, where .sw-document clips it. */
 .sw-document > .sw-prose > h2::after {
   position: absolute;
-  inset: 0 calc(-1 * var(--sw-cell-start)) auto calc(-1 * (var(--sw-gutter) + var(--sw-cell-start)));
+  inset: 0 -100vw auto calc(-1 * (var(--sw-gutter) + var(--sw-cell-start)));
   height: var(--sw-hairline);
   background: var(--sw-border);
   content: "";
@@ -312,6 +313,8 @@ html {
     max-height: calc(100vh - var(--sw-header-height) - var(--sw-sheet-tabs-height));
     overflow-y: auto;
     border-inline-start: var(--sw-hairline) solid var(--sw-border);
+    /* Covers the lines between the page's rows. */
+    background: var(--sw-surface-1);
     scrollbar-width: none;
   }
 }

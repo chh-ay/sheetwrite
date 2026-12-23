@@ -170,10 +170,16 @@ details[open] > summary > .sw-disclosure-icon {
 .sw-document__header h1 > span {
   min-width: 0;
 }
-/* A feature's product glyph beside its page's title. */
+/* A feature's product glyph beside its page's title, on the title's first line. */
+.sw-document__header h1:has(> .sw-document__glyph) {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+}
 .sw-document__glyph {
   --sw-glyph-size: var(--sw-glyph-title);
 
+  flex: none;
+  margin-top: calc((1lh - var(--sw-glyph-size)) / 2);
   color: var(--sw-accent-strong);
 }
 /* The page's one-sentence summary: the lead under the title. */
