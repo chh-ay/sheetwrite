@@ -44,6 +44,7 @@ class CellStore
     admitSourceRange: (sheet: number, r0: number, c0: number, r1: number, c1: number) => boolean;
     aggregate: (sheet: number, column: number, op: number) => number;
     alwaysCalculatedCells: () => Uint32Array;
+    beginHistoryStep: () => bigint;
     beginMutation: () => bigint;
     beginPageLoad: () => void;
     beginRemoteLoad: () => void;
@@ -63,7 +64,7 @@ class CellStore
     clearRange: (sheet: number, r0: number, c0: number, r1: number, c1: number, contents: boolean, style: boolean) => boolean;
     colCount: (sheet: number) => number;
     columnsFullyLoaded: (sheet: number, start_row: number, end_row: number, columns: Uint32Array | number[]) => boolean;
-    commitSources: () => number;
+    commitSources: (own_edit?: boolean | null) => number;
     compactStringStorage: () => void;
     currentRegion: (sheet: number, row: number, column: number) => Uint32Array;
     dataEdge: (sheet: number, row: number, column: number, d_row: number, d_col: number) => number;
@@ -186,6 +187,7 @@ class CellStore
     spillRanges: (sheet: number) => Uint32Array;
     stringPoolEpoch: () => number;
     takeMovedObjects: () => string | undefined;
+    takeSpillHolderChanges: () => Uint32Array | undefined;
     unloadRange: (sheet: number, r0: number, c0: number, r1: number, c1: number) => void;
     wasmCommittedBytes: () => number;
     static importMemoryState: (bytes: Uint8Array) => CellStore
@@ -365,6 +367,7 @@ interface InitOutput
     readonly cellstore_aggregate: (a: number, b: number, c: number, d: number) => number;
     readonly cellstore_alwaysCalculatedCells: (a: number) => [number,
       number];
+    readonly cellstore_beginHistoryStep: (a: number) => bigint;
     readonly cellstore_beginMutation: (a: number) => bigint;
     readonly cellstore_beginPageLoad: (a: number) => void;
     readonly cellstore_beginRemoteLoad: (a: number) => void;
@@ -387,7 +390,7 @@ interface InitOutput
     readonly cellstore_clearRange: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => number;
     readonly cellstore_colCount: (a: number, b: number) => number;
     readonly cellstore_columnsFullyLoaded: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
-    readonly cellstore_commitSources: (a: number) => number;
+    readonly cellstore_commitSources: (a: number, b: number) => number;
     readonly cellstore_compactStringStorage: (a: number) => void;
     readonly cellstore_currentRegion: (a: number, b: number, c: number, d: number) => [number,
       number];
@@ -555,6 +558,8 @@ interface InitOutput
       number];
     readonly cellstore_stringPoolEpoch: (a: number) => number;
     readonly cellstore_takeMovedObjects: (a: number) => [number,
+      number];
+    readonly cellstore_takeSpillHolderChanges: (a: number) => [number,
       number];
     readonly cellstore_unloadRange: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly cellstore_wasmCommittedBytes: (a: number) => number;
@@ -782,6 +787,8 @@ interface InitOutput
       number];
     readonly xlsximport_sheetSizes: (a: number) => [number,
       number];
+    readonly xlsximport_spillHolders: (a: number, b: number) => [number,
+      number];
     readonly xlsximport_takeMarkup: (a: number, b: number) => [number,
       number];
     readonly xlsximport_valuesIn: (a: number, b: number, c: number, d: number) => [number,
@@ -939,6 +946,7 @@ class XlsxImport
     rowSettings: (sheet: number) => Float64Array;
     sheetNames: () => string[];
     sheetSizes: () => Uint32Array;
+    spillHolders: (sheet: number) => Uint32Array;
     takeMarkup: (sheet: number) => Uint8Array;
     valuesIn: (sheet: number, area: Uint32Array | number[]) => XlsxValues
   }
@@ -978,9 +986,14 @@ function exportXlsxFormulas
 variable families
   {
     load(names: readonly EngineFamily[]): Promise<number>;
-    loadPending(): Promise<number>;
+    loadPending(options?: {
+      names?: readonly EngineFamily[];
+      retry?: boolean;
+    }): Promise<number>;
     isResident(name: EngineFamily): boolean;
     onResident(listener: (mask: number) => void): () => void;
+    onFailure(listener: (names: EngineFamily[], error: unknown) => void): () => void;
+    hasFailed(): boolean;
   }
 
 function formulaAfterEdit

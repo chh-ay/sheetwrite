@@ -307,7 +307,10 @@ impl<'a> FindScan<'a> {
     /// could.
     fn mark_texts(&mut self, slot: usize, numbers: Range<usize>) -> bool {
         let column = usize_from_u32(self.columns[slot]);
-        let column_texts = self.texts.and_then(|texts| texts.column(column));
+        let column_texts = self
+            .texts
+            .and_then(|texts| texts.column(column))
+            .filter(|built| built.holds_every_number());
         let Some((needle, built)) = self.find.number_needle().zip(column_texts) else {
             return false;
         };

@@ -86,7 +86,7 @@ export function decodePreview(fields: Float64Array, text: string | undefined): F
 
   const reason = UNAVAILABLE[status];
   if (reason === undefined) throw new Error(`Sheetwrite: unknown formula preview status ${status}`);
-  if (reason === "loading") requestEngineFamilies();
+  if (reason === "loading") requestEngineFamilies({ retry: true });
 
   return { status: "unavailable", reason };
 }

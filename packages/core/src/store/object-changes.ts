@@ -9,7 +9,7 @@ import { cellA1, colToA1, labelToCol, rangeA1 } from "../a1.js";
 import { getEngine } from "../engine.js";
 import type { CellHyperlink, HyperlinkTarget } from "../types/cell.js";
 import type { CellAddress, MergeRange, Range, SheetId } from "../types/coordinates.js";
-import type { CellNote, DocumentOp, ProtectedRange } from "../types/document.js";
+import type { CellNote, DocumentOp, ProtectedRange, SpillHolder } from "../types/document.js";
 import { normalizedRange, SHEET_LAST } from "./ranges.js";
 
 /** `B2:C5`, or `A:C` and `1:3` for whole columns and rows. The engine reads no other spelling. */
@@ -45,11 +45,17 @@ interface ProtectedRangeObject {
   readonly permission?: string;
 }
 
+export interface SpillHolderObject {
+  readonly id: string;
+  readonly cell: string;
+}
+
 export interface ObjectTypes {
   note: NoteObject;
   merge: MergeObject;
   link: LinkObject;
   protectedRange: ProtectedRangeObject;
+  spillHolder: SpillHolderObject;
 }
 
 export type ObjectType = keyof ObjectTypes;
@@ -172,6 +178,15 @@ export const protectedRangeObject = (range: ProtectedRange): ProtectedRangeObjec
   ...(range.permissionKey ? { permission: range.permissionKey.toWellFormed() } : {}),
 });
 
+export const spillHolderOf = ({ cell }: SpillHolderObject): SpillHolder =>
+  corner_of(cell, SHEET_FIRST);
+
+const spill_holder_operation = (
+  sheet: SheetId,
+  object: SpillHolderObject,
+  holds: boolean,
+): DocumentOp => ({ op: "setSpillHolders", sheet, cells: [{ ...spillHolderOf(object), holds }] });
+
 /** The operation that puts back an object, once its cells are back. */
 export function putOperation(change: ObjectChange): DocumentOp[] {
   if (!("put" in change)) return [];
@@ -192,6 +207,8 @@ export function putOperation(change: ObjectChange): DocumentOp[] {
       return [
         { op: "setProtectedRange", sheet, protectedRange: protectedRangeOf(sheet, change.put) },
       ];
+    case "spillHolder":
+      return [spill_holder_operation(sheet, change.put, true)];
   }
 }
 
@@ -209,6 +226,8 @@ export function removeOperation(change: ObjectChange): DocumentOp[] {
       return [{ op: "removeHyperlink", sheet, id: change.put.id }];
     case "protectedRange":
       return [{ op: "removeProtectedRange", sheet, id: change.put.id }];
+    case "spillHolder":
+      return [spill_holder_operation(sheet, change.put, false)];
   }
 }
 
@@ -293,6 +312,18 @@ export function objectOperationAfterEdit(
       const moved = after({ type: "protectedRange", sheetId: operation.sheet, put });
 
       return moved ? (putOperation(moved)[0] ?? null) : null;
+    }
+
+    case "setSpillHolders": {
+      const cells = operation.cells.flatMap(({ row, col, holds }) => {
+        const put = { id: UNNAMED, cell: cellA1(row, col) };
+        const moved = after({ type: "spillHolder", sheetId: operation.sheet, put });
+        const [found] = moved ? putOperation(moved) : [];
+
+        return found?.op === "setSpillHolders" ? found.cells.map((at) => ({ ...at, holds })) : [];
+      });
+
+      return cells.length > 0 ? { ...operation, cells } : null;
     }
 
     default:
