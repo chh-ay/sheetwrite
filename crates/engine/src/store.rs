@@ -440,6 +440,13 @@ impl CellStore {
         self.edit.begin_edit()
     }
 
+    /// Begins an undo or redo and returns its revision. No limit of unsaved cells stops
+    /// it, since it only writes cells that the step's edit wrote.
+    pub fn begin_history_step(&mut self) -> u64 {
+        self.reset_recalculation();
+        self.edit.begin_history_step()
+    }
+
     /// Begins an edit that takes back what a refused one wrote, so no limit of unsaved
     /// cells stops it. It ends as any other, in [`Self::commit_sources`].
     pub fn begin_rollback(&mut self) {

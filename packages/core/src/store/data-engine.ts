@@ -3560,6 +3560,7 @@ export class StoreDataEngine {
     {
       remoteLoad,
       isRollback = false,
+      isHistoryStep = false,
       ownEdit = false,
       captureChanges,
       captureDetailedChanges = false,
@@ -3581,11 +3582,13 @@ export class StoreDataEngine {
     const touched_sheets = new Set<SheetId>();
     let has_structural_patch = false;
     const tracks_paged_revision = !remoteLoad && this.storage_options.storage === "paged";
-    const mutation_revision = remoteLoad || isRollback ? 0n : this.wasm.beginMutation();
-    const storage_revision = tracks_paged_revision ? mutation_revision : 0n;
-
+    let mutation_revision = 0n;
     if (remoteLoad) this.wasm.beginRemoteLoad();
     else if (isRollback) this.wasm.beginRollback();
+    else if (isHistoryStep) mutation_revision = this.wasm.beginHistoryStep();
+    else mutation_revision = this.wasm.beginMutation();
+    const storage_revision = tracks_paged_revision ? mutation_revision : 0n;
+
     try {
       this.view.startTransaction(origin);
       if (replayPivotSources) this.release_replayed_pivot_outputs(patches);
