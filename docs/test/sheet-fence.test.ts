@@ -3,7 +3,7 @@ import { expect, it } from "bun:test";
 import { liveWorkbook } from "../src/figures/live-workbooks.js";
 import { parseSheetFence } from "../src/lib/sheet-fence.js";
 
-const META = 'label="Orders" caption="Change a number." rows=5';
+const META = 'label="Orders" rows=5';
 
 it("a Markdown table is the sheet: its first line is row 1, formulas and numbers stay what they are", () => {
   const fence = parseSheetFence(
@@ -14,7 +14,6 @@ it("a Markdown table is the sheet: its first line is row 1, formulas and numbers
   );
   expect(fence).toEqual({
     label: "Orders",
-    caption: "Change a number.",
     rows: 5,
     cells: [
       ["Item", "Units"],
@@ -31,6 +30,7 @@ it("a Markdown table is the sheet: its first line is row 1, formulas and numbers
 
 it.each([
   ["no label", "rows=2", "| 1 |", "label="],
+  ["a word it does not know", `${META} caption="Edit."`, "| 1 |", "caption"],
   ["rows of different length", META, "| 1 | 2 |\n| 3 |", "Row 2"],
   ["more cells than rows", 'label="Orders" rows=1', "| 1 |\n| 2 |", "rows=1"],
   ["a line that is no table", META, "1, 2", "1, 2"],

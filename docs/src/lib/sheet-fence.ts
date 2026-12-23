@@ -1,7 +1,7 @@
 /**
  * A sheet written as a Markdown table:
  *
- *   ```sheet label="The Sales sheet" caption="Edit an amount." rows=4
+ *   ```sheet label="The Sales sheet" rows=4
  *   | Notebook | 12          |
  *   | Pen      | 4           |
  *   | Total    | =SUM(B1:B2) |
@@ -9,6 +9,8 @@
  *
  * The first line is row 1 and the first cell of a line is column A. The page
  * holds it as a table, and `<LiveGrid>` puts an editable grid in its place.
+ * What to do with the sheet is the paragraph below it: Markdown takes no
+ * backtick in the opening line of a fence.
  */
 
 import type { HastNode } from "./build-hast.js";
@@ -19,7 +21,6 @@ export type SheetCells = readonly (readonly string[])[];
 export interface SheetFence {
   /** The accessible name of the sheet. */
   readonly label: string;
-  readonly caption?: string;
   /** Rows the sheet has, empty ones below the cells included. */
   readonly rows: number;
   readonly cells: SheetCells;
@@ -28,14 +29,14 @@ export interface SheetFence {
 /** `| --- | ---: |`, the line that Markdown editors put below a table's first row. */
 const RULE_LINE = /^\|(?:\s*:?-+:?\s*\|)+$/;
 
-function quoted(meta: string, name: string): string | undefined {
-  return new RegExp(`(?:^|\\s)${name}="([^"]+)"`).exec(meta)?.[1];
-}
+/** The opening line after its language: `label="…"`, then `rows=…` if the sheet has empty rows. */
+const OPENING = /^label="([^"]+)"(?: rows=(\d+))?$/;
 
 /** Reads a `sheet` fence; a malformed one fails the build. */
 export function parseSheetFence(meta: string, body: string): SheetFence {
-  const label = quoted(meta, "label");
-  if (label === undefined) throw new Error('A sheet fence needs label="…", the name readers hear');
+  const [, label, row_count] = OPENING.exec(meta.trim()) ?? [];
+  if (label === undefined)
+    throw new Error(`A sheet opens with label="…", then rows=… if it needs them, not: ${meta}`);
   const cells: string[][] = [];
   for (const line of body.split("\n").map((each) => each.trim())) {
     if (line === "" || RULE_LINE.test(line)) continue;
@@ -53,9 +54,9 @@ export function parseSheetFence(meta: string, body: string): SheetFence {
   const uneven = cells.findIndex((row) => row.length !== width);
   if (uneven !== -1)
     throw new Error(`Row ${uneven + 1} of the sheet "${label}" has not ${width} cells`);
-  const rows = Number(/(?:^|\s)rows=(\d+)/.exec(meta)?.[1] ?? cells.length);
+  const rows = Number(row_count ?? cells.length);
   if (rows < cells.length) throw new Error(`The sheet "${label}" has more cells than rows=${rows}`);
-  return { label, caption: quoted(meta, "caption"), rows, cells };
+  return { label, rows, cells };
 }
 
 /** The grid's column letters (32) and sheet tabs (36) around its rows, in CSS pixels. */
@@ -81,10 +82,9 @@ export function sheetFences() {
           return child;
         }
         const body = (code.children ?? []).map((text) => text.value ?? "").join("");
-        const { label, caption, rows, cells } = parseSheetFence(code.data?.meta ?? "", body);
+        const { label, rows, cells } = parseSheetFence(code.data?.meta ?? "", body);
         const props = {
           label,
-          ...(caption !== undefined && { caption }),
           height: SHEET_FRAME_PX + rows * SHEET_ROW_PX,
           rows,
           cells: JSON.stringify(cells),

@@ -22,6 +22,7 @@ import { gateHoverRules, scopeCopyButtonStates } from "./expressive-code-styles.
 import { markGeneratedPages } from "./generated-content.ts";
 import { renderGridResults } from "./grid-result.ts";
 import { codeWords, SHORT_CODE_CLASS, SHORT_CODE_LENGTH } from "./inline-code.ts";
+import { refuseMarkupAsText } from "./markup-as-text.ts";
 import { exportOutline } from "./outline.ts";
 import { renderPerfBars } from "./perf-bars.ts";
 import { isPerfCompare, parsePerfCompare } from "./perf-compare.ts";
@@ -602,6 +603,7 @@ export const DOCS_MDX_OPTIONS = {
     remarkGfm,
   ],
   rehypePlugins: [
+    refuseMarkupAsText,
     // A sheet becomes a component before contentComponents imports the ones a page uses.
     sheetFences,
     // Steps, Cards, callouts and the figures become static HTML, and
