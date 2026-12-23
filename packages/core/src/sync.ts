@@ -23,6 +23,7 @@ import { upgradeOldCommit } from "./old-saves.js";
 import { cloneJsonValue } from "./plain-data.js";
 import { changesStructure, type RebaseConflict, rebaseDocumentOperations } from "./rebase.js";
 import { restoreProvenanceOf } from "./restore-commit.js";
+import { withoutPendingMarks } from "./store/spill-holders.js";
 import {
   connectionFailure,
   sendsLocalEdits,
@@ -1052,7 +1053,7 @@ export class SyncCoordinator {
     for (const group of group_atomic_batches(
       missed.filter((entry) => entry.version > applied_version),
     )) {
-      const operations = group.flatMap((entry) => entry.operations as DocumentOp[]);
+      const operations = this.for_grid(group.flatMap((entry) => entry.operations as DocumentOp[]));
       if (operations.length === 0) continue;
       const outcome = this.grid.applyRemoteOperations(
         group.length > 1 ? markAtomicBatch(operations) : operations,
@@ -1079,6 +1080,11 @@ export class SyncCoordinator {
     this.emit({ type: "recovered", serverVersion: this.version, pending: this.pendingCommits() });
     await this.drain_gap_buffer();
     return { status: "recovered", serverVersion: this.version };
+  }
+
+  /** Someone else's operations as the grid applies them, which already shows the pending commits. */
+  private for_grid(operations: readonly DocumentOp[]): DocumentOp[] {
+    return withoutPendingMarks(operations, this.queue.toArray()) as DocumentOp[];
   }
 
   /** Durably moves every pending commit onto `version`, in queue order. */
@@ -1814,7 +1820,7 @@ export class SyncCoordinator {
     }
 
     if (operation.operations.length > 0) {
-      const outcome = this.grid.applyRemoteOperations(operation.operations);
+      const outcome = this.grid.applyRemoteOperations(this.for_grid(operation.operations));
       if (
         outcome.status === "conflict" ||
         outcome.status === "rejected" ||
@@ -1929,7 +1935,7 @@ export class SyncCoordinator {
     }
 
     const operations = markAtomicBatch(
-      assembly.members.flatMap((member) => member.operations as DocumentOp[]),
+      this.for_grid(assembly.members.flatMap((member) => member.operations as DocumentOp[])),
     );
     if (operations.length > 0) {
       const outcome = this.grid.applyRemoteOperations(operations);

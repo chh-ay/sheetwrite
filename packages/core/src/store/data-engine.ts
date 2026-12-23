@@ -3963,10 +3963,12 @@ export class StoreDataEngine {
         const sheet = this.sheets.sheetMeta(bounds.sheet);
         if (!rangeInSheet(bounds, sheet)) return false;
 
-        // As in Excel, Delete on part of a spill leaves the array as it is.
-        if ((patch.contents ?? true) && !this.admits_source_range(bounds)) return false;
         const clear_contents = patch.contents ?? true;
         const clear_style = patch.style ?? true;
+
+        // As in Excel, Delete on part of a spill leaves the array as it is. Someone else's Delete
+        // may have come before that spill, so here it clears the cells as it did there.
+        if (this.own_edit && clear_contents && !this.admits_source_range(bounds)) return false;
 
         const before_cells =
           changes && capture_detailed_changes && clear_contents
