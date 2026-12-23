@@ -4,7 +4,7 @@
 use std::cell::Cell;
 use std::ops::Range;
 
-use crate::cells::payload_num;
+use crate::cells::{payload_num, RawCells};
 use crate::convert::f64_from_usize;
 use crate::store::CellStore;
 use crate::types::{CellRange, EvalResult, FormulaError, Value, KIND_ERROR, KIND_NUMBER};
@@ -170,19 +170,39 @@ struct Tile {
 }
 
 impl Tile {
-    /// The blocks of `rows` of `columns` columns, in the order of the rows: a
-    /// block has whole rows if they fit, because sums add row by row.
-    fn all(rows: Range<usize>, columns: usize) -> impl Iterator<Item = Self> {
-        let block_rows = BLOCK_CELLS.div_euclid(columns).max(1);
-        rows.clone().step_by(block_rows).flat_map(move |first| {
-            (0..columns)
-                .step_by(BLOCK_CELLS)
-                .map(move |first_column| Self {
-                    first,
-                    rows: block_rows.min(rows.end - first),
-                    first_column,
-                    columns: BLOCK_CELLS.min(columns - first_column),
-                })
+    /// The first block of `rows` of `columns` columns. A block has whole rows if
+    /// they fit, because sums add row by row.
+    fn first_of(rows: &Range<usize>, columns: usize) -> Self {
+        let most_rows = if columns == 1 {
+            BLOCK_CELLS
+        } else {
+            BLOCK_CELLS.div_euclid(columns).max(1)
+        };
+        Self {
+            first: rows.start,
+            rows: most_rows.min(rows.len()),
+            first_column: 0,
+            columns: BLOCK_CELLS.min(columns),
+        }
+    }
+
+    /// The block after this one: more columns of the same row, or more rows.
+    fn next_of(self, rows: &Range<usize>, columns: usize) -> Option<Self> {
+        let column = self.first_column + self.columns;
+        if column < columns {
+            return Some(Self {
+                first_column: column,
+                columns: BLOCK_CELLS.min(columns - column),
+                ..self
+            });
+        }
+
+        let first = self.first + self.rows;
+        (first < rows.end).then(|| Self {
+            first,
+            rows: self.rows.min(rows.end - first),
+            first_column: 0,
+            columns: BLOCK_CELLS.min(columns),
         })
     }
 
@@ -248,7 +268,7 @@ pub(super) fn count_matching(
     match range {
         CriteriaRange::Reference(area) => count_area(store, area, criterion, depth, pass),
         CriteriaRange::Array(array) => {
-            let count = count_all(&ArrayColumns::of(array), criterion, pass)?;
+            let count = count_all(&Source::Array(ArrayColumns::of(array)), criterion, pass)?;
             Ok(Value::number(f64_from_usize(count)))
         }
     }
@@ -270,11 +290,10 @@ pub(super) fn count_area(
     };
     let count = match typed {
         Some(count) => count,
-        None => count_all(
-            &RangeBlocks::around(stored, store, area, depth),
-            criterion,
-            pass,
-        )?,
+        None => {
+            let range = RangeBlocks::around(stored, store, area, depth);
+            count_all(&Source::Range(range), criterion, pass)?
+        }
     };
 
     let (rows, columns) = stored.stored_shape();
@@ -295,7 +314,7 @@ fn written_cells(area: CellRange) -> f64 {
 
 #[inline(never)]
 fn count_all(
-    source: &impl SingleCells,
+    source: &Source<'_>,
     criterion: &Criterion,
     pass: &mut EvalPass<'_>,
 ) -> Result<usize, FormulaError> {
@@ -328,7 +347,7 @@ fn count_finished(
 #[cold]
 #[inline(never)]
 fn count_cell_by_cell(
-    source: &impl SingleCells,
+    source: &Source<'_>,
     criterion: &Criterion,
     pass: &mut EvalPass<'_>,
 ) -> Result<usize, FormulaError> {
@@ -395,8 +414,11 @@ impl Scan<'_> {
         let mut start = 0;
         while let Some((end, columns)) = self.strip(start) {
             read += f64_from_usize(end - start) * f64_from_usize(columns);
-            for tile in Tile::all(start..end, columns) {
+            let rows = start..end;
+            let mut next = Some(Tile::first_of(&rows, columns));
+            while let Some(tile) = next {
                 self.fold_tile(tile, folded, marks, pass)?;
+                next = tile.next_of(&rows, columns);
             }
             start = end;
         }
@@ -465,6 +487,20 @@ impl Scan<'_> {
         Ok(())
     }
 
+    /// Clears the marks, column by column, where a criterion doesn't match.
+    fn mark(&self, tile: Tile, marks: &mut [u8], pass: &mut EvalPass<'_>) -> Option<()> {
+        let rows = tile.first..tile.first + tile.rows;
+        for (source, criterion) in self.criteria.as_slice() {
+            for (at, column_marks) in marks.chunks_mut(tile.rows).enumerate() {
+                let mut copy = None;
+                let column = tile.first_column + at;
+                let cells = source.column(column, rows.clone(), &mut copy, pass)?;
+                criterion.mark(cells, column_marks);
+            }
+        }
+        Some(())
+    }
+
     /// `false`, before anything is folded, when a cell isn't loaded or not
     /// calculated yet.
     fn fold_finished(
@@ -477,19 +513,7 @@ impl Scan<'_> {
         let rows = tile.first..tile.first + tile.rows;
         let marks_here = &mut marks[..tile.rows * tile.columns];
         marks_here.fill(1);
-        let criteria = self.criteria.as_slice().iter();
-        let is_marked = criteria.into_iter().all(|(source, criterion)| {
-            let mut columns = marks_here.chunks_mut(tile.rows).enumerate();
-            columns.all(|(at, column_marks)| {
-                let mut copy = None;
-                let column = tile.first_column + at;
-                let cells = source.column(column, rows.clone(), &mut copy, pass);
-                cells
-                    .map(|found| criterion.mark(found, column_marks))
-                    .is_some()
-            })
-        });
-        if !is_marked {
+        if self.mark(tile, marks_here, pass).is_none() {
             return Ok(false);
         }
 
@@ -555,11 +579,33 @@ impl Folded {
     }
 
     fn add_column(&mut self, cells: ColumnRows<'_>, marks: &[u8]) -> Result<(), FormulaError> {
-        for (row, &mark) in marks.iter().enumerate() {
-            if mark != 0 {
-                self.add_cell(cells, row)?;
+        let ColumnRows::Each(values) = cells else {
+            return Ok(());
+        };
+        if !matches!(self.fold, CriteriaFold::Sum { .. }) {
+            let mut marked = marks.iter().enumerate().filter(|&(_, &mark)| mark != 0);
+            return marked.try_for_each(|(row, _)| self.add_cell(cells, row));
+        }
+
+        // Most of a long SUMIFS is spent here.
+        let RawCells { kinds, payloads } = values.raw();
+        let (mut sum, mut added) = (self.sum, self.added);
+        for ((&mark, &kind), &payload) in marks.iter().zip(kinds).zip(payloads) {
+            if mark == 0 {
+                continue;
+            }
+
+            let number = f64::from_bits(payload);
+            if kind == KIND_NUMBER && number.is_finite() {
+                sum += number;
+                added += 1;
+            } else if kind == KIND_NUMBER {
+                return Err(FormulaError::Num);
+            } else if kind == KIND_ERROR {
+                return Err(FormulaError::from_calculated_or_value_error(payload));
             }
         }
+        (self.sum, self.added) = (sum, added);
         Ok(())
     }
 
