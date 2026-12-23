@@ -73,6 +73,8 @@ Each of these was repeated with the published 0.8.1. They are the best reasons t
 - `LET` inside a `LAMBDA` could keep the values of the first call.
 - An amount such as `59,00` in your data became 5,900 in a currency column. It now stays text, and
   the grid reports it.
+- A number could show in one way and be found in another. With `0%` in the `cellStyle` of its
+  column, a cell showed `50%`, but Find only found it as `0.5`.
 
 ### Excel files that did not open
 
@@ -192,6 +194,8 @@ numbers of 16 digits or more stay text. See [CSV and TSV](/docs/import-export/cs
 
 - **PivotCharts made in Excel** open as charts over their pivot, can be edited and are saved as
   PivotCharts again.
+- **Large files:** **File › Open** no longer refuses a file because its cells would take more than
+  512 MB as JSON text, and cells of a workbook with charts stay in the engine.
 - **While a file is saved,** the page keeps reacting and you can go on editing. The file has the
   workbook as it was when the export started.
 - **A cell without a format of its own** no longer takes the fill or font of its column, as in

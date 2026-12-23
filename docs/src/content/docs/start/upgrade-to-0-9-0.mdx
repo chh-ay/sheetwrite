@@ -364,6 +364,19 @@ snapshot is opened as a workbook first, which takes longer than in 0.8.1.
 
 </Change>
 
+<Change title={"Cells that you change in a saved document yourself"} who={"Apps that edit the JSON of a document that came from an Excel file"} area="api" typed="no" todo={"Change cells through a store, or remove `workbook.xlsxSource`."} search={["xlsxSource"]}>
+
+An Excel file can hold charts and PivotTables that Sheetwrite keeps but can't
+show. They are written back when you export. 0.9.0 no longer compares their cells
+with the document that it opens. If you changed cells in the JSON yourself, such a
+chart can show its old values in Excel. Open the document in a store and change
+the cells there, or remove `workbook.xlsxSource`.
+
+To keep these charts, export the store or the grid, not a snapshot of a file that
+was opened with **File › Open**.
+
+</Change>
+
 <Change title={"The fields of the formula bar and the name box"} who={"Apps that place `createFormulaBar` or `createNameBox` themselves, and tests that look for them"} area="api" typed="no" todo={"Use `.field`, and the role `combobox` in tests."} search={["createFormulaBar", "createNameBox", "getByRole(\"textbox\""]}>
 
 Both pieces have buttons now, so `piece.element` is the box around them and
@@ -490,6 +503,45 @@ old and the new result. Three to look at first:
 Inserting, deleting, moving or hiding a row no longer filters and sorts the
 sheet again. Shown rows stay where they are, as in Excel, until the user chooses
 **Data › Reapply** or your code applies the filter again.
+
+</Change>
+
+## Styling
+
+<Change title={"A column has one number format"} who={"Apps that put `numberFormat` into the `cellStyle` of a column"} area="styling" typed="yes" todo={"Move `numberFormat` out of `cellStyle`, to the column."} search={["cellStyle", "numberFormat"]}>
+
+A column could hold a number format in two places, and only the grid looked at
+both. Where the grid showed `50%`, `getCellText` gave `0.5` and Find did not find
+"50%".
+
+<Compare before="0.8.1" after="0.9.0">
+
+```js partial="0.8.1 code"
+const share = {
+  key: "share", header: "Share", width: 80, type: "number",
+  cellStyle: { numberFormat: "0%", bold: true },
+};
+```
+
+```ts compile
+import type { Column } from "@sheetwrite/core";
+
+export const share: Column = {
+  key: "share",
+  header: "Share",
+  width: 80,
+  type: "number",
+  numberFormat: "0%",
+  cellStyle: { bold: true },
+};
+```
+
+</Compare>
+
+If you miss it in JavaScript, the workbook is refused with `A column's number
+format is its numberFormat, not a field of its cellStyle ("share")`, which names
+the column. Saved documents are converted when they open. Where one has both
+formats, the one that the grid showed stays.
 
 </Change>
 
