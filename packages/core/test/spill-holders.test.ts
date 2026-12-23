@@ -276,7 +276,10 @@ async function play(seed: number, { people: count, late }: StoryKind): Promise<s
   for (const person of people) await person.exchange();
   for (const who of people.keys()) await receive(who, adapter.sent.length);
 
-  const view = (snapshot_shown: WorkbookSnapshot, store = opened(snapshot_shown)): string => {
+  const view = (
+    snapshot_shown: WorkbookSnapshot,
+    store: Pick<SheetwriteStore, "getCell"> = opened(snapshot_shown),
+  ): string => {
     const cells = Array.from({ length: STORY_ROWS * columns }, (_, at) => {
       const addr = { sheet: "s1", row: Math.floor(at / columns), col: at % columns };
       return store.getCell(addr).resolved ?? null;
