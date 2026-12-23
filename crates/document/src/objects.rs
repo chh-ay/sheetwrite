@@ -1,3 +1,4 @@
+mod by_name;
 mod by_row;
 
 use crate::ids::{ObjectId, ObjectScope};
@@ -7,8 +8,10 @@ use crate::object::shared::SharedObject;
 use crate::object::shifted::Shifted;
 use crate::object::DocumentObject;
 use crate::object_type::ObjectType;
+use by_name::IdsByName;
 use by_row::ObjectsByRow;
 
+pub(crate) use by_name::name_in_formulas;
 pub(crate) use by_row::exclusive_area;
 
 /// The objects of a workbook in the order of their keys, so that every peer has
@@ -28,6 +31,7 @@ struct ObjectList {
     objects: Vec<SharedObject>,
     /// Kept up while objects change one at a time. Many at once drop it.
     by_row: Option<ObjectsByRow>,
+    by_name: IdsByName,
 }
 
 impl Objects {
@@ -64,6 +68,20 @@ impl Objects {
         self.lists
             .iter()
             .any(|list| list.object_type == object_type)
+    }
+
+    /// The tables and defined names, on every sheet, with this name in formulas.
+    pub(crate) fn named<'n>(
+        &'n self,
+        folded_name: &'n str,
+    ) -> impl Iterator<Item = ObjectKey> + 'n {
+        self.lists.iter().flat_map(move |list| {
+            list.by_name.ids(folded_name).map(|id| ObjectKey {
+                scope: list.scope.clone(),
+                object_type: list.object_type,
+                id: id.clone(),
+            })
+        })
     }
 
     /// The objects with an area of their own that reach one of these rows.
@@ -147,7 +165,7 @@ impl Objects {
 }
 
 impl PartialEq for ObjectList {
-    /// `by_row` says nothing that the objects don't.
+    /// `by_row` and `by_name` say nothing that the objects don't.
     fn eq(&self, other: &Self) -> bool {
         self.scope == other.scope
             && self.object_type == other.object_type
@@ -158,12 +176,13 @@ impl PartialEq for ObjectList {
 impl Eq for ObjectList {}
 
 impl ObjectList {
-    const fn new(scope: ObjectScope, object_type: ObjectType) -> Self {
+    fn new(scope: ObjectScope, object_type: ObjectType) -> Self {
         Self {
             scope,
             object_type,
             objects: Vec::new(),
             by_row: None,
+            by_name: IdsByName::default(),
         }
     }
 
@@ -199,6 +218,7 @@ impl ObjectList {
     fn exchange_one(&mut self, id: &ObjectId, change: &mut Option<SharedObject>) {
         let new = change.take();
         if let Some(object) = &new {
+            self.by_name.insert(object);
             if let Some(by_row) = &mut self.by_row {
                 by_row.insert(object);
             }
@@ -213,6 +233,10 @@ impl ObjectList {
             }
             (Err(_), None) => None,
         };
+
+        if let Some(old) = change {
+            self.by_name.remove(old);
+        }
 
         match (&mut self.by_row, change) {
             (Some(by_row), Some(old)) => by_row.remove(old),
@@ -239,5 +263,6 @@ impl ObjectList {
         }
 
         self.objects.extend(unchanged);
+        self.by_name = IdsByName::new(&self.objects);
     }
 }

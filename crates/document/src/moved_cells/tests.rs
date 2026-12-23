@@ -165,9 +165,9 @@ fn cells_of_object(object: &DocumentObject) -> BTreeSet<CellPos> {
             | OnDemandObject::DashboardItem(_)
             | OnDemandObject::ValidationRule(_)
             | OnDemandObject::ConditionalFormat(_)
-            | OnDemandObject::Table(_)
-            | OnDemandObject::DefinedName(_) => panic!("{object:?} is tested elsewhere"),
+            | OnDemandObject::Table(_) => panic!("{object:?} is tested elsewhere"),
         },
+        DocumentObject::DefinedName(_) => panic!("{object:?} is tested elsewhere"),
     }
 }
 

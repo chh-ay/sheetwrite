@@ -732,13 +732,12 @@ fn a_table_or_a_merge_is_not_put_onto_a_table() {
 fn a_name_is_spelled_like_no_table_and_unlike_the_others_in_its_scope() {
     let name = |id: &str, scope: ObjectScope, text: &str| ObjectChange::Put {
         scope,
-        object: OnDemandObject::DefinedName(
+        object: DocumentObject::DefinedName(
             crate::from_json(&format!(
                 r#"{{"id":"{id}","name":"{text}","target":{{"formula":"=1"}}}}"#
             ))
             .unwrap(),
-        )
-        .into(),
+        ),
     };
     let on_sheet = |sheet_name| ObjectScope::Sheet(sheet(sheet_name));
     let mut document = with(vec![

@@ -2,46 +2,34 @@
 //! Excel refuses such a name on every sheet, but lets a table take the name of
 //! one. We refuse both, because a formula could mean either.
 
-use super::names::{check_names, folded, NamedObject};
-use crate::object::change::ObjectChanges;
+use crate::object::change::{ObjectChanges, ObjectKey};
 use crate::object::refusal::ObjectRefusal;
 use crate::object_type::ObjectType;
-use crate::objects::Objects;
-use crate::on_demand_object::OnDemandObject;
+use crate::objects::{name_in_formulas, Objects};
+use crate::text_rules::folded;
 
-const NAMED_TYPES: [ObjectType; 2] = [ObjectType::Table, ObjectType::DefinedName];
-
+/// Costs what has changed, not what the workbook holds.
 pub(super) fn check(objects: &Objects, previous: &ObjectChanges) -> Result<(), ObjectRefusal> {
-    let is_concerned = previous
-        .iter()
-        .any(|(key, _)| NAMED_TYPES.contains(&key.object_type));
-    if !is_concerned {
-        return Ok(());
-    }
-
-    let mut tables = Vec::new();
-    let mut names = Vec::new();
-    for (scope, object) in objects.of_types(&NAMED_TYPES) {
-        let named = |name| NamedObject {
-            table_id: None,
-            name: folded(name),
-            scope,
-            object,
+    for (key, _) in previous.iter() {
+        let Some(name) = objects.object(key).and_then(name_in_formulas) else {
+            continue;
         };
 
-        if let Some(OnDemandObject::Table(table)) = object.on_demand() {
-            tables.push(named(table.name.as_str()));
-        } else if let Some(OnDemandObject::DefinedName(defined)) = object.on_demand() {
-            names.push(named(defined.name.as_str()));
-        } else {
-            // Only the two types are asked for.
+        let folded_name = folded(name);
+        let in_the_way = objects
+            .named(&folded_name)
+            .find(|other| other != key && exclude_each_other(key, other));
+        if let Some(taken_by) = in_the_way {
+            return Err(ObjectRefusal::NameTaken(taken_by));
         }
     }
 
-    check_names(&tables, previous)?;
-    for in_one_scope in names.chunk_by(|one, other| one.scope == other.scope) {
-        check_names(&[&tables, in_one_scope].concat(), previous)?;
-    }
-
     Ok(())
+}
+
+/// Whether two objects can't have the same name.
+fn exclude_each_other(one: &ObjectKey, other: &ObjectKey) -> bool {
+    let is_table = |key: &ObjectKey| key.object_type == ObjectType::Table;
+
+    is_table(one) || is_table(other) || one.scope == other.scope
 }

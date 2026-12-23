@@ -13,6 +13,7 @@ pub(crate) const fn exclusive_area(object: &DocumentObject) -> Option<Area> {
         DocumentObject::Link(_)
         | DocumentObject::ProtectedRange(_)
         | DocumentObject::SpillHolder(_)
+        | DocumentObject::DefinedName(_)
         | DocumentObject::OnDemand(_) => None,
     }
 }
