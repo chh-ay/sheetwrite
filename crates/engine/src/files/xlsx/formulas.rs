@@ -8,11 +8,11 @@ use super::outside_data::reads_outside_data;
 use crate::convert::usize_from_u32;
 use crate::eval::analysis;
 use crate::formula_rewrite::translate_formula;
-use crate::formula_xlsx::formula_from_file;
+use crate::formula_xlsx::{formula_from_file, with_rows_of_columns};
 use crate::sheet_handle::SheetHandle;
 use crate::store::bulk_load::{LoadedFormula, SavedResult};
 use crate::store::CellStore;
-use crate::types::{CellKey, FormulaEntry};
+use crate::types::{AbsCellKey, CellKey, FormulaEntry};
 
 /// The formulas of a sheet in the order of the file. They wait here until every sheet, name and
 /// table of the workbook is in the store.
@@ -24,6 +24,8 @@ pub(super) struct SheetFormulas {
     /// Array formulas entered with Ctrl+Shift+Enter.
     old_arrays: FxHashSet<CellKey>,
     has_arrays: bool,
+    /// Formulas that were taken out. Others can still copy the text of one.
+    removed: FxHashSet<CellKey>,
 }
 
 /// A table that lies on the sheet.
@@ -54,12 +56,32 @@ struct Written {
     text: String,
     /// It reads another file's cells, or a server or program, and only its saved result is there.
     is_outside: bool,
+    /// Excel takes one value of a range in it where a value is asked for.
+    is_old_style: bool,
 }
 
 impl Written {
-    /// `None` for a formula that Sheetwrite can't calculate.
-    fn parse(&self, store: &CellStore, sheet: SheetHandle, at: CellKey) -> Option<FormulaEntry> {
-        (!self.is_outside).then(|| store.parse_file_formula(&self.text, sheet, at))
+    /// `None` for a formula that Sheetwrite can't calculate. The tables of the workbook are known
+    /// only here, so a column gets its `[@Price]` now, in the text too.
+    fn parse(
+        &mut self,
+        store: &CellStore,
+        sheet: SheetHandle,
+        at: CellKey,
+    ) -> Option<FormulaEntry> {
+        if self.is_outside {
+            return None;
+        }
+
+        if self.is_old_style {
+            let (row, column) = at;
+            let cell = AbsCellKey { sheet, row, column };
+            let has_several_rows = |table: Option<&str>| store.has_several_rows(table, cell);
+            if let Some(changed) = with_rows_of_columns(&self.text, has_several_rows) {
+                self.text = changed;
+            }
+        }
+        Some(store.parse_file_formula(&self.text, sheet, at))
     }
 }
 
@@ -97,6 +119,7 @@ impl FormulaText for FormulaReader<'_> {
             Written {
                 text: format!("={}", changed.as_deref().unwrap_or(&linked.text)),
                 is_outside: linked.has_unread_link || reads_outside_data(formula.text),
+                is_old_style: !is_dynamic,
             }
         };
 
@@ -131,6 +154,20 @@ impl SheetFormulas {
         self.saved.insert(at, Saved { style, result });
     }
 
+    pub(super) fn has(&self, at: CellKey) -> bool {
+        self.saved.contains_key(&at)
+    }
+
+    /// Takes the formula of a cell out, if there is one.
+    pub(super) fn remove(&mut self, at: CellKey) -> bool {
+        let is_formula = self.saved.remove(&at).is_some();
+        if is_formula {
+            self.removed.insert(at);
+        }
+
+        is_formula
+    }
+
     /// Whether one of the formulas can spill.
     pub(super) const fn has_arrays(&self) -> bool {
         self.has_arrays
@@ -145,6 +182,10 @@ impl SheetFormulas {
         let functions = texts.flat_map(|text| called_functions(text));
         let ids = functions.filter_map(analysis::lookup);
         ids.fold(0, |modules, id| modules | analysis::module(id).bit())
+    }
+
+    pub(super) fn is_removed(&self, at: CellKey) -> bool {
+        self.removed.contains(&at)
     }
 
     pub(super) fn is_old_array(&self, at: CellKey) -> bool {
@@ -164,11 +205,11 @@ impl SheetFormulas {
         let mut bound = Vec::with_capacity(self.formulas.len());
         for (at, source) in self.formulas {
             let (entry, own_text, group) = match source {
-                Source::Own(written) => {
+                Source::Own(mut written) => {
                     let entry = written.parse(store, sheet, at);
                     (entry, Some(written.text), None)
                 }
-                Source::SharedFirst(group, written) => {
+                Source::SharedFirst(group, mut written) => {
                     let entry = written.parse(store, sheet, at);
                     let first = SharedFirst {
                         at,
@@ -185,6 +226,10 @@ impl SheetFormulas {
                     (entry, None, Some(group))
                 }
             };
+
+            if self.removed.contains(&at) {
+                continue;
+            }
 
             let Saved { style, mut result } = self.saved.remove(&at).unwrap_or_default();
             let is_unreadable = entry.as_ref().is_none_or(|parsed| parsed.ast.is_none());

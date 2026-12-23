@@ -7,7 +7,6 @@
 
 import type {
   CellScalar,
-  SheetSnapshot,
   StoredTable,
   TableColumnRef,
   WorkbookSnapshot,
@@ -17,6 +16,7 @@ import { workbookTableNameKey } from "@sheetwrite/core/codec";
 
 import type { ExcelModelTables } from "../data-model.js";
 import { type OpcPackage, relationshipTypeMatches } from "../opc.js";
+import type { PivotSheetCells } from "../pivot-cells.js";
 import type { XlsxCodecContext } from "../resources.js";
 import { decodeStoredTables, isUnreadableStore } from "./stored-table-read.js";
 
@@ -73,21 +73,20 @@ function distinct(values: Iterable<CellScalar>): CellScalar[] {
  * blanks; undefined when a data cell holds a formula or an error.
  */
 function worksheet_values(
-  sheet: SheetSnapshot,
+  cells: PivotSheetCells,
   table: WorkbookTable,
   column: number,
 ): CellScalar[] | undefined {
   const col = table.range.start.col + column;
   const first = table.range.start.row + (table.headerRow ? 1 : 0);
   const last = table.range.end.row - (table.totalsRow ? 1 : 0);
+  if (last < first) return [];
+  const area = { r0: first, c0: col, r1: last, c1: col };
+  if (cells.hasFormulaIn(area)) return undefined;
   const held = new Map<number, CellScalar>();
-  for (const block of sheet.cells) {
-    for (const cell of block.cells) {
-      const row = block.startRow + cell.rowOffset;
-      if (block.startCol + cell.colOffset !== col || row < first || row > last) continue;
-      if (cell.value.kind !== "literal") return undefined;
-      held.set(row, cell.value.value === "" ? null : cell.value.value);
-    }
+  for (const { row, value } of cells.valuesIn(area)) {
+    if (typeof value === "object") return undefined;
+    held.set(row, value === "" ? null : value);
   }
   const values: CellScalar[] = [];
   for (let row = first; row <= last; row += 1) values.push(held.get(row) ?? null);
@@ -158,16 +157,20 @@ class StoredValues {
   }
 }
 
-/** The model of `snapshot` as its Excel pivots name it, given Excel's model tables. */
+/**
+ * The model of `snapshot` as its Excel pivots name it, given Excel's model tables. `cellsOf` has
+ * the cells of each sheet of the snapshot, by index.
+ */
 export function pivotModel(
   snapshot: WorkbookSnapshot,
   modelTables: ExcelModelTables,
+  cellsOf: (index: number) => PivotSheetCells,
   packageFile: OpcPackage,
   context: XlsxCodecContext,
 ): PivotModel {
   const model = snapshot.workbook.dataModel;
   const tables = new Map<string, ModelTableEntry>();
-  const worksheet = new Map<string, { sheet: SheetSnapshot; table: WorkbookTable }>();
+  const worksheet = new Map<string, { sheet: number; table: WorkbookTable }>();
   const stored = new Map((model?.storedTables ?? []).map((table) => [table.id, table]));
   const add_table = (
     name: string,
@@ -184,8 +187,8 @@ export function pivotModel(
     tables.set(workbookTableNameKey(name), entry);
   };
   for (const [name, table] of modelTables.worksheet) {
-    const sheet = snapshot.sheets.find((candidate) => candidate.tables?.includes(table));
-    if (sheet !== undefined) worksheet.set(table.id, { sheet, table });
+    const sheet = snapshot.sheets.findIndex((candidate) => candidate.tables?.includes(table));
+    if (sheet >= 0) worksheet.set(table.id, { sheet, table });
     add_table(name, table.id, table.columns);
   }
   for (const table of stored.values()) add_table(table.name, table.id, table.columns);
@@ -219,7 +222,7 @@ export function pivotModel(
       const source = worksheet.get(column.table);
       if (source !== undefined) {
         const index = source.table.columns.findIndex((entry) => entry.id === column.column);
-        return index < 0 ? undefined : worksheet_values(source.sheet, source.table, index);
+        return index < 0 ? undefined : worksheet_values(cellsOf(source.sheet), source.table, index);
       }
       const table = stored.get(column.table);
       return table === undefined ? undefined : stored_values.values(table, column.column);

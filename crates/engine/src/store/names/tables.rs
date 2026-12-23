@@ -43,6 +43,18 @@ impl CellStore {
             .map(Ast::Structured)
     }
 
+    /// Whether the table `name`, or without a name the one that holds the cell `at`, has more than
+    /// one data row.
+    pub(crate) fn has_several_rows(&self, name: Option<&str>, at: AbsCellKey) -> bool {
+        let tables = &self.bindings.tables;
+        let found = match name {
+            Some(written) => tables.named(written),
+            None => tables.iter().find(|(_, table)| table.contains(at)),
+        };
+        let rows = found.and_then(|(_, table)| table.body_rows());
+        rows.is_some_and(|(first, last)| first < last)
+    }
+
     /// Those of `ids` that are a table's name now.
     pub(super) fn table_names_among(&self, ids: &FxHashSet<NameId>) -> FxHashSet<NameId> {
         let Bindings { names, tables } = &self.bindings;
