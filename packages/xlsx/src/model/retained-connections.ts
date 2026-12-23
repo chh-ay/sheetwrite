@@ -12,7 +12,7 @@
 import type { WorkbookSnapshot } from "@sheetwrite/core";
 
 import { retainedPartBytes } from "../preservation.js";
-import type { QueryConnection } from "../query-connection.js";
+import { mashupLocation, type QueryConnection } from "../query-connection.js";
 import type { XlsxCodecContext } from "../resources.js";
 import {
   decodeXstring,
@@ -31,8 +31,6 @@ export interface RetainedModelConnections {
   readonly tableNames: ReadonlySet<string>;
   /** The OLE DB connections through which workbook queries fill worksheet tables. */
   readonly queries: readonly XmlElement[];
-  /** The part's root element, whose namespaces those connections use. */
-  readonly root: XmlElement;
 }
 
 /** The `x15:connection` extension of a connection, if it has one. */
@@ -44,29 +42,22 @@ function x15_connection(connection: XmlElement): XmlElement | undefined {
   return undefined;
 }
 
-/** The connection string of a workbook query's connection starts with its provider. */
-const MASHUP_CONNECTION = /^Provider=Microsoft\.Mashup\.OleDb\.1;/u;
-
-function connection_string(connection: XmlElement): string {
+/** The workbook query that `connection` runs. */
+function connection_query(connection: XmlElement): string | undefined {
   const database = xmlChild(connection, "dbPr");
-  return (database && xmlAttribute(database, "connection")) ?? "";
+  return mashupLocation((database && xmlAttribute(database, "connection")) ?? "");
 }
 
 /**
- * The root of the retained part with only the query connections that none of
- * `written` replaces: a query that did not become a saved query, or any query
- * when the export has no codec.
+ * The query connections that none of `written` replaces: a query that did not
+ * become a saved query, or any query when the export has no codec.
  */
 export function keptQueryConnections(
   retained: RetainedModelConnections,
   written: readonly QueryConnection[],
-): XmlElement {
-  const locations = written.map((query) => `Location=${query.member};`);
-  const children = retained.queries.filter((connection) => {
-    const text = connection_string(connection);
-    return !locations.some((location) => text.includes(location));
-  });
-  return { ...retained.root, children, text: "" };
+): XmlElement[] {
+  const replaced = new Set(written.map((query) => query.member));
+  return retained.queries.filter((connection) => !replaced.has(connection_query(connection) ?? ""));
 }
 
 /**
@@ -102,8 +93,10 @@ export function retainedModelConnections(
     const extension_id = extension && xmlAttribute(extension, "id");
     // The data source of a model table that a workbook query loads.
     if (type === "100" && extension_id !== undefined) continue;
-    if (MASHUP_CONNECTION.test(connection_string(connection))) {
-      queries.push(connection);
+    if (connection_query(connection) !== undefined) {
+      // The root's namespaces go along, because the export writes a root of its own.
+      const attributes = { ...connection.attributes, ...root.attributes, ...connection.attributes };
+      queries.push({ ...connection, attributes });
       continue;
     }
     // Excel names each model table's connection extension after the worksheet table.
@@ -112,5 +105,5 @@ export function retainedModelConnections(
     table_names.add(decodeXstring(table).toLowerCase());
   }
   if (model_connection === undefined || !Number.isSafeInteger(model_connection)) return "other";
-  return { modelConnectionId: model_connection, tableNames: table_names, queries, root };
+  return { modelConnectionId: model_connection, tableNames: table_names, queries };
 }

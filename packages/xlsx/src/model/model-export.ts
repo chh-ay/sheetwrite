@@ -620,14 +620,6 @@ function table_connection_name(table: ModelTable): string {
   return table.query ? queryConnectionName(table.query.name) : `WorksheetConnection_${table.name}`;
 }
 
-/** The root of a new `connections.xml`. */
-const NEW_CONNECTIONS: XmlElement = {
-  name: "connections",
-  attributes: { xmlns: MAIN_NS },
-  children: [],
-  text: "",
-};
-
 /**
  * `connections.xml`: the connections in `kept`, which keep their IDs, then
  * the model connection, then each model table's
@@ -642,13 +634,13 @@ function connections_xml(
   sources: readonly SourceTable[],
   model_connection_id: number,
   sheet_queries: readonly QueryConnection[],
-  kept: XmlElement,
+  kept: readonly XmlElement[],
 ): { xml: string; bindings: Map<string, QueryTableBinding>; keptIds: ReadonlySet<number> } {
   const extension = (content: string) =>
     `<extLst><ext uri="${CONNECTION_EXTENSION}" xmlns:x15="${X15_NS}">${content}</ext></extLst>`;
   const bindings = new Map<string, QueryTableBinding>();
   const connections: string[] = [];
-  const kept_ids = new Set(kept.children.map((entry) => Number(xmlAttribute(entry, "id"))));
+  const kept_ids = new Set(kept.map((entry) => Number(xmlAttribute(entry, "id"))));
   let last_id = model_connection_id;
   const new_id = () => {
     do last_id += 1;
@@ -683,11 +675,11 @@ function connections_xml(
     connections.push(queryConnectionXml(filling_id, query.member));
   }
   return {
-    xml: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>${elementXml(
-      kept,
+    xml:
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><connections xmlns="${MAIN_NS}">` +
+      kept.map((connection) => elementXml(connection)).join("") +
       `<connection id="${model_connection_id}" keepAlive="1" name="${MODEL_CONNECTION_NAME}" description="Data Model" type="5" refreshedVersion="8" minRefreshableVersion="5"><dbPr connection="Data Model Connection" command="Model" commandType="1"/><olapPr sendLocale="1" rowDrillCount="1000"/>${extension('<x15:connection id="" model="1"/>')}</connection>` +
-        connections.join(""),
-    )}`,
+      `${connections.join("")}</connections>`,
     bindings,
     keptIds: kept_ids,
   };
@@ -877,9 +869,7 @@ export function withDataModel(
     relationship.type.endsWith("/connections"),
   );
   const kept =
-    own && retained
-      ? keptQueryConnections(retained, preserved?.queryConnections ?? [])
-      : NEW_CONNECTIONS;
+    own && retained ? keptQueryConnections(retained, preserved?.queryConnections ?? []) : [];
   const connections = connections_xml(
     model,
     built.sources,

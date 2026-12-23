@@ -1038,8 +1038,16 @@ it("loads the table a saved query fills into the model through the query, as Exc
   }
 });
 
-it("writes a query table only with the connection that fills it, also when no saved query writes that connection", async () => {
-  // Excel refuses a workbook whose query table names a missing connection.
+/**
+ * The export of a workbook whose query `My People` fills a table and whose query Orders fills
+ * a table and the model, after `edit` changed its connections and a new measure made the
+ * export write the model and its connections anew. Without a codec the export can't write
+ * the queries' connections from the saved queries.
+ */
+async function with_connections_written_anew(
+  edit: (connections: string) => string,
+  powerQuery?: PowerQueryCodec,
+) {
   const people = {
     ...table("people", "People", 0, [
       ["name", "Name"],
@@ -1060,7 +1068,7 @@ it("writes a query table only with the connection that fills it, also when no sa
   const people_query: SavedQuery = {
     ...orders_query,
     id: "people-query",
-    name: "People",
+    name: "My People",
     output: { table: "people", tableName: "People", anchor: { sheet: "people", row: 0, col: 0 } },
   };
   const snapshot = authored({ relationships: [orders_to_customers] });
@@ -1073,11 +1081,10 @@ it("writes a query table only with the connection that fills it, also when no sa
     { powerQuery: orders_codec },
   );
 
-  // A new measure makes the export write the model and its connections anew. Without a codec
-  // it can't write the queries' connections from the saved queries.
-  const reopened = await sheetwriteWorkbookBackend.fromXlsxWorkbook(with_queries, {
-    powerQuery: orders_codec,
-  });
+  const reopened = await sheetwriteWorkbookBackend.fromXlsxWorkbook(
+    editParts(with_queries, { "xl/connections.xml": edit }),
+    { powerQuery: orders_codec },
+  );
   const { warnings, onWarning: on_warning } = collectWarnings();
   const saved = await sheetwriteWorkbookBackend.toXlsxWorkbook(
     {
@@ -1092,27 +1099,58 @@ it("writes a query table only with the connection that fills it, also when no sa
         },
       },
     },
-    { onWarning: on_warning },
+    { onWarning: on_warning, ...(powerQuery ? { powerQuery } : {}) },
   );
-
-  expect(packageProblems(saved)).toEqual([]);
+  const xml = partText(saved, "xl/connections.xml");
   const connections = new Map(
-    [
-      ...partText(saved, "xl/connections.xml").matchAll(
-        /<connection id="(\d+)"[^>]* name="([^"]*)"/gu,
-      ),
-    ].map((match) => [match[1], match[2]]),
+    [...xml.matchAll(/<(?:x:)?connection id="(\d+)"[^>]* name="([^"]*)"/gu)].map((match) => [
+      match[1],
+      match[2],
+    ]),
   );
   const filled_by = Object.entries(unzipSync(saved))
     .filter(([name]) => name.startsWith("xl/queryTables/"))
     .map(([, part]) =>
       connections.get(/ connectionId="(\d+)"/u.exec(new TextDecoder().decode(part))?.[1]),
     );
+  return { saved, xml, names: [...connections.values()], filledBy: filled_by, warnings };
+}
+
+it("writes a query table only with the connection that fills it, also when no saved query writes that connection", async () => {
+  // Excel refuses a workbook whose query table names a missing connection.
+  const {
+    saved,
+    filledBy: filled_by,
+    warnings,
+  } = await with_connections_written_anew((xml) => xml);
+
+  expect(packageProblems(saved)).toEqual([]);
   // The model is written with Orders as a worksheet table, so the model can't fill it too.
-  expect(filled_by).toEqual(["Query - People"]);
-  expect(warnings.map((warning) => warning.message)).toContain(
-    "Table Orders was written as values because the connection that fills it was not written",
+  expect(filled_by).toEqual(["Query - My People"]);
+  expect(warnings.map((warning) => warning.code)).toContain("query-loss");
+});
+
+it("replaces the kept connection of a query whose name is quoted in the file", async () => {
+  const { names, filledBy: filled_by } = await with_connections_written_anew(
+    (xml) => xml.replace("Location=My People;", "Location=&quot;My People&quot;;"),
+    orders_codec,
   );
+
+  expect(names.filter((name) => name === "Query - My People")).toHaveLength(1);
+  expect(filled_by).toContain("Query - My People");
+});
+
+it("writes the model's connections in the main namespace beside a kept one with a prefix", async () => {
+  const { xml, filledBy: filled_by } = await with_connections_written_anew((connections) =>
+    connections
+      .replace("<connections xmlns=", "<x:connections xmlns:x=")
+      .replaceAll(/<(\/?)(connections?|dbPr|olapPr|extLst|ext)\b/gu, "<$1x:$2"),
+  );
+  const main = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+
+  expect(filled_by).toEqual(["Query - My People"]);
+  expect(xml).toContain(`<connections xmlns="${main}">`);
+  expect(/<x:connection [^>]*>/u.exec(xml)?.[0]).toContain(`xmlns:x="${main}"`);
 });
 
 it("writes back Excel's model of the tables queries load while the workbook is as opened, and reports a table only the model held once a change drops it", async () => {
