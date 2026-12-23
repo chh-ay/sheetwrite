@@ -27,8 +27,8 @@ const snapshot: WorkbookSnapshot = {
       order: 0,
       rowCount: 4,
       columns: [
-        { key: "a", header: "A", width: 120, type: "number" },
-        { key: "b", header: "B", width: 120, type: "number" },
+        { key: "a", header: "A", width: 120 },
+        { key: "b", header: "B", width: 120 },
       ],
       cells: [],
     },

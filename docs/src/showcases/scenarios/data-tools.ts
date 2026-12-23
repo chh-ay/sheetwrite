@@ -33,13 +33,13 @@ const COLUMN = {
 
 /** Ordered dispatch schema shared by the Grid and its visible labels. */
 export const DATA_COLUMNS = [
-  { key: "order", header: "Order ID", type: "text", width: 145 },
-  { key: "region", header: "Region", type: "text", width: 120 },
-  { key: "customer", header: "Customer", type: "text", width: 210 },
-  { key: "status", header: "Status", type: "text", width: 120 },
-  { key: "units", header: "Units", type: "number", width: 100 },
-  { key: "freight", header: "Freight", type: "number", width: 110 },
-  { key: "owner", header: "Owner", type: "text", width: 120 },
+  { key: "order", header: "Order ID", width: 145 },
+  { key: "region", header: "Region", width: 120 },
+  { key: "customer", header: "Customer", width: 210 },
+  { key: "status", header: "Status", width: 120 },
+  { key: "units", header: "Units", width: 100 },
+  { key: "freight", header: "Freight", width: 110 },
+  { key: "owner", header: "Owner", width: 120 },
 ] as const;
 
 const HIDDEN_COLUMNS = [COLUMN.freight, COLUMN.owner];

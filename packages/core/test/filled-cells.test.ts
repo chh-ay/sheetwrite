@@ -1,12 +1,9 @@
 import { afterEach, beforeAll, describe, expect, it } from "bun:test";
 
 import { DocumentController } from "../src/document-controller.js";
-import {
-  DEFAULT_SNAPSHOT_RESOURCE_LIMITS,
-  SnapshotResourceError,
-  WORKBOOK_SCHEMA_VERSION,
-} from "../src/document-protocol.js";
+import { SnapshotResourceError, WORKBOOK_SCHEMA_VERSION } from "../src/document-protocol.js";
 import { initSheetwrite } from "../src/index.js";
+import { DEFAULT_SNAPSHOT_RESOURCE_LIMITS } from "../src/snapshot-limits.js";
 import { SheetwriteStore } from "../src/store.js";
 import type {
   CellValue,
@@ -38,7 +35,6 @@ function columns(count: number): Column[] {
     key: `c${index}`,
     header: `C${index}`,
     width: 80,
-    type: "number" as const,
   }));
 }
 

@@ -55,7 +55,7 @@ function flush_frames(): void {
 }
 
 function workbook(): Workbook {
-  const columns = KEYS.map((key) => ({ key, header: key, width: 80, type: "general" as const }));
+  const columns = KEYS.map((key) => ({ key, header: key, width: 80 }));
   return { activeSheet: "s", sheets: [{ id: "s", name: "S", rowCount: ROWS, columns }] };
 }
 
@@ -80,7 +80,7 @@ function load_all(store: SheetwriteStore): void {
     return { a: cell(row), b: cell(100 + row), c: cell(`t${row}`) };
   });
   const columns = [{ start: 0, end: KEYS.length, keys: KEYS }];
-  store.loadPage("s", 0, columns, rows as DataSourcePage["rows"]);
+  store.loadPage("s", { start: 0, columns, rows: rows as DataSourcePage["rows"] });
 }
 
 function new_server(): SheetwriteStore {

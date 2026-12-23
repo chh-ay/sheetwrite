@@ -85,7 +85,6 @@ function snapshot(pivot: PivotDefinition): WorkbookSnapshot {
       key: `c${index}`,
       header: `C${index}`,
       width: 80,
-      type: "text" as const,
     }));
   const headers = ["Region", "Segment", "Quarter", "Amount"];
   return {

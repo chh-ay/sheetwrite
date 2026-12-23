@@ -190,7 +190,7 @@ describe("presses on the headers", () => {
 describe("pointer input: mouse parity", () => {
   it("keeps a date column's serial when its editor commits unchanged", () => {
     const { grid, store, host } = make_grid(10, undefined, ({ sheets }) => {
-      Object.assign(sheets[0]!.columns[1]!, { type: "date", numberFormat: "yyyy-mm-dd" });
+      Object.assign(sheets[0]!.columns[1]!, { numberFormat: "yyyy-mm-dd" });
     });
     const cell = { sheet: "s1", row: 0, col: 1 };
     store.applyTransaction({

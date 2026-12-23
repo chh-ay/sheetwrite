@@ -8,7 +8,7 @@ import { installCanvasTestStubs } from "../src/testing.js";
 import type { DocumentOp, SheetLifecycleResult, Workbook } from "../src/types.js";
 import { mountHost } from "./fixtures.js";
 
-const column = { key: "value", header: "Value", width: 100, type: "text" as const };
+const column = { key: "value", header: "Value", width: 100 };
 
 function workbook(
   sheets: Array<{
@@ -52,7 +52,7 @@ describe("Grid worksheet lifecycle", () => {
     ]);
     for (const sheet of model.sheets) {
       sheet.rowCount = 4;
-      sheet.columns.push({ key: "second", header: "Second", width: 100, type: "number" });
+      sheet.columns.push({ key: "second", header: "Second", width: 100 });
     }
 
     const grid = new GridImpl(mountHost(), { workbook: model });

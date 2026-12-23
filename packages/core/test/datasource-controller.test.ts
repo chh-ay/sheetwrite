@@ -125,7 +125,6 @@ function make_protocol_columns(count: number) {
     key: `k${index}`,
     header: `K${index}`,
     width: 100,
-    type: "text" as const,
   }));
 }
 
@@ -396,7 +395,6 @@ describe("DatasourceController revision retention", () => {
       key: `c${column}`,
       header: `C${column}`,
       width: 100,
-      type: "text" as const,
     }));
     const store = new SheetwriteStore(workbook);
     let now = 0;

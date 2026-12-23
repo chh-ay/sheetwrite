@@ -74,14 +74,14 @@ export const FORMULA_COUNT = MONTHS.length * 3 + 4;
 
 /** The sales sheet, its columns widened to end at the host's right edge. */
 function sales_workbook(host_width: number): Workbook {
-  const money = { type: "number", numberFormat: MONEY } as const;
+  const money = { numberFormat: MONEY };
   const row_count = TOTALS_ROW + 8;
   const columns = [
-    { key: "month", header: "A", width: 72, type: "text" as const },
+    { key: "month", header: "A", width: 72 },
     { key: "revenue", header: "B", width: 96, ...money },
     { key: "cost", header: "C", width: 96, ...money },
     { key: "margin", header: "D", width: 96, ...money },
-    { key: "share", header: "E", width: 88, type: "number" as const, numberFormat: PERCENT },
+    { key: "share", header: "E", width: 88, numberFormat: PERCENT },
     { key: "running", header: "F", width: 136, ...money },
   ];
   fitColumnsToHost(columns, host_width, row_count);

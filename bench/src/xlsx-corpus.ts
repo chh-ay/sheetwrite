@@ -37,12 +37,11 @@ const STYLES: readonly CellStyle[] = [
   },
 ] as const;
 
-function columns(count: number, type: "text" | "number" = "text") {
+function columns(count: number) {
   return Array.from({ length: count }, (_, col) => ({
     key: `c${col}`,
     header: `Column ${col + 1}`,
     width: 80 + (col % 4) * 12,
-    type,
   }));
 }
 

@@ -66,7 +66,7 @@ function mount(tables: WorkbookTable[] = []): {
         name: "Sales",
         order: 0,
         rowCount: 10,
-        columns: ["a", "b", "c"].map((key) => ({ key, header: key, width: 100, type: "text" })),
+        columns: ["a", "b", "c"].map((key) => ({ key, header: key, width: 100 })),
         cells: [
           {
             startRow: 0,

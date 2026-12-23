@@ -51,8 +51,8 @@ function snapshot(version = 7): WorkbookSnapshot {
         order: 0,
         rowCount: 20,
         columns: [
-          { key: "a", header: "A", width: 100, type: "text" },
-          { key: "b", header: "B", width: 100, type: "text" },
+          { key: "a", header: "A", width: 100 },
+          { key: "b", header: "B", width: 100 },
         ],
         cells: [],
       },

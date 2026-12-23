@@ -79,7 +79,7 @@ function multi_sheet_workbook(): Workbook {
     id: "s2",
     name: "Summary",
     rowCount: 5,
-    columns: [{ key: "note", header: "Note", width: 200, type: "text" }],
+    columns: [{ key: "note", header: "Note", width: 200 }],
   });
   return base;
 }

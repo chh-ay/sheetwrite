@@ -322,7 +322,6 @@ function functions_workbook(host_width: number): Workbook {
         key: `c${index}`,
         header: colToA1(index),
         width,
-        type: "text" as const,
       })),
     })),
     externalLinks: external_links(),

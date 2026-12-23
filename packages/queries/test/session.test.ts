@@ -45,7 +45,6 @@ const columns: Column[] = Array.from({ length: 6 }, (_, index) => ({
   key: `c${index}`,
   header: `C${index}`,
   width: 80,
-  type: "text" as const,
 }));
 const SALES_CSV = "Region,Total,Day\nNorth,5,2024-01-02\n";
 const SALES_URL = "https://example.test/sales.csv";

@@ -1,6 +1,7 @@
 import type {
   CellHyperlink,
   CellStyle,
+  Column,
   ConditionalFormatPredicate,
   ConditionalFormatRule,
   SheetSnapshot,
@@ -10,6 +11,7 @@ import type {
 import { sheetNameKey } from "@sheetwrite/core/codec";
 
 import { META_MARKER, META_STEM } from "./format.js";
+import { columnsWithNewFormat } from "./reader-columns.js";
 import type { ParsedSheet } from "./reader-types.js";
 import {
   boundedErrorText,
@@ -77,10 +79,20 @@ export function claimSidecarSheets(
   return claims;
 }
 
+/** What Sheetwrite's hidden sheet says. A file without one has no snapshot. */
+export interface SheetwriteMetadata {
+  readonly snapshot: WorkbookSnapshot | null;
+  /**
+   * The columns of `snapshot` that have their number format from the `type` that columns had up to
+   * 0.8. That version wrote a `text` column as General, so General in the file isn't an edit there.
+   */
+  readonly formatsFromType: ReadonlySet<Column>;
+}
+
 export function metadataFromSheet(
   sheet: ParsedSheet,
   context: XlsxCodecContext,
-): WorkbookSnapshot | null {
+): SheetwriteMetadata | null {
   if (!sheet.name.startsWith(META_STEM)) return null;
   const ordered = sheet.valuesIn({ r0: 0, c0: 0, r1: Math.max(0, sheet.rowCount - 1), c1: 0 });
   const marker = ordered[0]?.value;
@@ -92,8 +104,12 @@ export function metadataFromSheet(
   }
   let reason = "";
   try {
-    const checked = validateCodecSnapshot(JSON.parse(json), context);
-    if (checked.ok) return checked.value;
+    const saved = JSON.parse(json);
+    const checked = validateCodecSnapshot(saved, context);
+    if (checked.ok) {
+      const formats_from_type = columnsWithNewFormat(saved, checked.value);
+      return { snapshot: checked.value, formatsFromType: formats_from_type };
+    }
     const [first] = checked.errors;
     if (first) reason = `: ${first.path}: ${first.message}`;
   } catch (error) {

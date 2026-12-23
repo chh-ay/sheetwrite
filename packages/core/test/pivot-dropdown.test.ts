@@ -68,7 +68,6 @@ function mount(): { grid: Grid; host: AutoFilterHost } {
           key: `c${index}`,
           header,
           width: 80,
-          type: "text" as const,
         })),
         tables: [
           {
@@ -105,7 +104,7 @@ function mount(): { grid: Grid; host: AutoFilterHost } {
         name: "Report",
         order: 1,
         rowCount: 10,
-        columns: [{ key: "a", header: "A", width: 80, type: "text" as const }],
+        columns: [{ key: "a", header: "A", width: 80 }],
         pivots: [PIVOT],
         cells: [],
       },

@@ -1,4 +1,4 @@
-import { afterEach, beforeAll, beforeEach, expect, it, spyOn } from "bun:test";
+import { afterEach, beforeAll, beforeEach, expect, it, setSystemTime, spyOn } from "bun:test";
 
 import { createGrid, initSheetwrite } from "../src/grid.js";
 import { installCanvasTestStubs } from "../src/testing.js";
@@ -38,6 +38,7 @@ afterEach(() => {
   }
   mounted.length = 0;
   frames.clear();
+  setSystemTime();
   globalThis.requestAnimationFrame = original_frame;
   globalThis.cancelAnimationFrame = original_cancel_frame;
   restore_canvas();
@@ -57,8 +58,8 @@ function mount(
   { primed = true }: { primed?: boolean } = {},
 ) {
   const columns: Sheet["columns"] = [
-    { key: "a", header: "A", type: "text", width: 100 },
-    { key: "b", header: "B", type: "number", width: 100 },
+    { key: "a", header: "A", width: 100 },
+    { key: "b", header: "B", width: 100 },
   ];
   const workbook: Workbook = {
     activeSheet: "s1",
@@ -215,3 +216,41 @@ it.each([
     expect_window_read_after(grid, OFFSCREEN_EDIT);
   },
 );
+
+it("marks a date that became overdue at midnight after another person's edit elsewhere", () => {
+  const YESTERDAY = 46_378; // 2026-12-22
+  setSystemTime(new Date(2026, 11, 23, 23, 50));
+  const { grid } = mount(undefined, {
+    conditionalFormats: [
+      {
+        range: { sheet: "s1", start: { row: 0, col: 1 }, end: { row: 2, col: 1 } },
+        when: { kind: "formula", source: "=B1<TODAY()" },
+        style: { backgroundColor: "#ff0000" },
+      },
+    ],
+  });
+  const reads = spyOn(grid.store, "getVisibleWindow");
+  const marks_after = (patches: DocumentOp[]) => {
+    reads.mockClear();
+    commit(grid, patches);
+    const painted = reads.mock.results.at(-1)!.value as ReturnType<
+      Grid["store"]["getVisibleWindow"]
+    >;
+    const columns = painted.cols.length;
+    return [0, 1, 2].map((row) => {
+      const style = painted.styles[painted.styleIds[row * columns + 1]!];
+      return style?.backgroundColor === "#ff0000";
+    });
+  };
+
+  const dates = [0, 1, 2].map((row): DocumentOp => ({
+    op: "set",
+    addr: { sheet: "s1", row, col: 1 },
+    value: { kind: "literal", value: YESTERDAY + row },
+  }));
+  expect(marks_after(dates)).toEqual([true, false, false]);
+
+  setSystemTime(new Date(2026, 11, 24, 0, 10));
+  expect(marks_after([OFFSCREEN_EDIT])).toEqual([true, true, false]);
+  reads.mockRestore();
+});

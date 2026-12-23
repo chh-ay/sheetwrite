@@ -1,6 +1,8 @@
 ---
 title: Custom editors
 description: Replace the stock cell editor with your own editor for a column, such as a lookup that searches your API, and keep it in step with the grid.
+order: 70
+icon: edit
 ---
 
 Set `Column.editor` to a key in `GridOptions.editors`, and Sheetwrite mounts your editor over the active cell.
@@ -88,7 +90,7 @@ Each edit gets one editor instance (`CellEditorInstance`) inside one wrapper ele
 | `cancel()` | Called when the grid cancels the edit; the signal is already aborted. |
 | `destroy()` | Runs exactly once; late async work must observe the aborted signal. A thrown hook error is reported without interrupting Sheetwrite's DOM, listener, or store cleanup. |
 
-The returned value is parsed with the column's normal type. It commits through the same document transaction as stock editing. That preserves protection, validation, mutation policy, undo/redo, change events, and edit-commit events.
+The returned value is read as a typed entry in the cell's number format. It commits through the same document transaction as stock editing. That preserves protection, validation, mutation policy, undo/redo, change events, and edit-commit events.
 
 Keys inside the editor:
 

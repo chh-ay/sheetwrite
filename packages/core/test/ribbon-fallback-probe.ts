@@ -29,7 +29,7 @@ const grid = new GridImpl(host, {
         id: "s1",
         name: "Sheet1",
         rowCount: 10,
-        columns: [{ key: "a", header: "A", type: "number", width: 100 }],
+        columns: [{ key: "a", header: "A", width: 100 }],
       },
     ],
   },

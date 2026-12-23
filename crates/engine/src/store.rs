@@ -446,7 +446,8 @@ impl CellStore {
         self.edit.begin_load();
     }
 
-    pub const fn begin_peer_edit(&mut self) {
+    pub fn begin_peer_edit(&mut self) {
+        self.read_clock();
         self.edit.begin_peer_edit();
     }
 

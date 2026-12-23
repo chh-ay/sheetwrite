@@ -63,7 +63,6 @@ function snapshot(pivots: PivotDefinition[], note: boolean): WorkbookSnapshot {
           key,
           header: key,
           width: 80,
-          type: "text" as const,
         })),
         pivots,
         cells: [

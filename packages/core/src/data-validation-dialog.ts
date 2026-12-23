@@ -105,7 +105,7 @@ function parse_operand(text: string, allow: Allow): DataValidationOperand | unde
   const trimmed = text.trim();
   if (trimmed.length > 1 && trimmed.startsWith("=")) return trimmed;
   if (trimmed === "") return undefined;
-  const number = parseTypedNumber(trimmed, "general");
+  const number = parseTypedNumber(trimmed);
   if (number === null) return undefined;
   if ((allow === "whole" || allow === "textLength") && !Number.isInteger(number)) return undefined;
   if (allow === "textLength" && number < 0) return undefined;

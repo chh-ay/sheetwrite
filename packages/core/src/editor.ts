@@ -17,7 +17,7 @@ import type { AssistDeps } from "./formula-help.js";
 import { toggleReferenceAnchors } from "./formula-references.js";
 import { type FormulaDiagnostic, formulaEntry } from "./formula-syntax.js";
 import type { FormulaFunctionMetadata } from "./functions/types.js";
-import type { CellAlign, CellFormat } from "./types/cell.js";
+import type { CellAlign } from "./types/cell.js";
 import type { CellMode } from "./types/grid.js";
 import type { Theme } from "./types/render.js";
 
@@ -126,7 +126,6 @@ function write_look(style: CSSStyleDeclaration, look: EditorLook, theme: Theme):
 export interface BeginEditOptions {
   row: number;
   col: number;
-  type: CellFormat;
   initial: string;
   /** Select the whole text when the editor opens; otherwise the caret goes to the end. */
   selectAll: boolean;
@@ -299,11 +298,9 @@ export class EditController {
     const ta = h("textarea", {
       class: "sheetwrite-editor",
       value: opts.initial,
-      inputMode: opts.type === "number" || opts.type === "currency" ? "decimal" : "text",
       spellcheck: false,
       wrap: "off",
       "aria-multiline": "true",
-      placeholder: opts.type === "date" ? "yyyy-mm-dd" : null,
       "aria-label": opts.label,
     });
     // Cosmetics live in styles.css (`.sheetwrite-editor`). The effective theme

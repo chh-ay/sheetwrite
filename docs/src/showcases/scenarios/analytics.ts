@@ -100,12 +100,12 @@ export function createAnalyticsWorkbook(): Workbook {
         name: ANALYTICS_SHEET_NAME,
         rowCount: ANALYTICS_ROWS,
         columns: [
-          { key: "id", header: "ID", width: 70, type: "number" },
-          { key: "account", header: "Account", width: 280, type: "text" },
-          { key: "market", header: "Market", width: 140, type: "text" },
-          { key: "segment", header: "Segment", width: 140, type: "text" },
-          { key: "seats", header: "Seats", width: 90, type: "number" },
-          { key: "arr", header: "ARR", width: 140, type: "currency", numberFormat: "$#,##0" },
+          { key: "id", header: "ID", width: 70 },
+          { key: "account", header: "Account", width: 280 },
+          { key: "market", header: "Market", width: 140 },
+          { key: "segment", header: "Segment", width: 140 },
+          { key: "seats", header: "Seats", width: 90 },
+          { key: "arr", header: "ARR", width: 140, numberFormat: "$#,##0" },
         ],
         conditionalFormats: [
           {
@@ -127,8 +127,8 @@ export function createAnalyticsWorkbook(): Workbook {
         name: ANALYTICS_SUMMARY_SHEET_NAME,
         rowCount: 12,
         columns: [
-          { key: "metric", header: "Metric", width: 220, type: "text" },
-          { key: "value", header: "Value", width: 170, type: "currency", numberFormat: "$#,##0" },
+          { key: "metric", header: "Metric", width: 220 },
+          { key: "value", header: "Value", width: 170, numberFormat: "$#,##0" },
         ],
       },
     ],
