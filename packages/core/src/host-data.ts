@@ -176,6 +176,15 @@ export function announceDataProblem(
   lifetime: { readonly closed: boolean },
 ): void {
   warnDataProblem(problem);
+  tellListenersLater(problem, listeners, lifetime);
+}
+
+/** Tells the grid's listeners once its constructor is done and a host could listen. */
+export function tellListenersLater(
+  problem: Problem,
+  listeners: ReadonlySet<(problem: Problem) => void>,
+  lifetime: { readonly closed: boolean },
+): void {
   queueMicrotask(() => {
     if (lifetime.closed) return;
     for (const listener of listeners) listener(problem);
@@ -185,5 +194,6 @@ export function announceDataProblem(
 /** Tells a developer about a problem that no one listens for. */
 export function warnDataProblem({ at, count, message, hint }: Problem): void {
   const others = count === undefined ? "" : ` (${count} cells)`;
-  console.warn(`Sheetwrite: ${at}${others}: ${message} ${hint}`);
+  const place = at === undefined ? "" : `${at}${others}: `;
+  console.warn(`Sheetwrite: ${place}${message} ${hint}`);
 }

@@ -514,15 +514,33 @@ export const DEFAULT_SNAPSHOT_RESOURCE_LIMITS: Readonly<SnapshotResourceLimits> 
   maxFilledCells: 25_000_000,
 });
 
+/**
+ * The limits for opening a document that exists: only those in `overrides`,
+ * which an app sets to protect itself. Refusing a document for a default one
+ * would lose it, because several people can edit it past every limit that
+ * holds for each of them alone.
+ */
+export function openingLimits(
+  overrides: Partial<SnapshotResourceLimits> = {},
+): Partial<SnapshotResourceLimits> {
+  const none = Number.MAX_SAFE_INTEGER;
+  return {
+    ...overrides,
+    maxSheets: overrides.maxSheets ?? none,
+    maxMetadataEntries: overrides.maxMetadataEntries ?? none,
+    maxSerializedBytes: overrides.maxSerializedBytes ?? none,
+    maxFilledCells: overrides.maxFilledCells ?? none,
+  };
+}
+
 /** Validation and allocation policy for an untrusted workbook snapshot. */
 export interface SnapshotValidationOptions {
   /** Allocation model used for capacity checks; defaults to `dense`. */
   storage?: SnapshotStorageMode;
   /**
    * Overrides for the snapshot size limits. They are non-negative safe integers
-   * merged over `DEFAULT_SNAPSHOT_RESOURCE_LIMITS`; a higher `maxFilledCells`
-   * counts as the default. More rows or columns than Excel's sheet has are
-   * refused.
+   * merged over `DEFAULT_SNAPSHOT_RESOURCE_LIMITS`. More rows or columns than
+   * Excel's sheet has are refused.
    */
   resourceLimits?: Partial<SnapshotResourceLimits>;
 }
@@ -762,9 +780,8 @@ function resolve_snapshot_validation_options(
 }
 
 /**
- * `DEFAULT_SNAPSHOT_RESOURCE_LIMITS` with validated `overrides` over it, and
- * `maxFilledCells` at most its default. `assertWorkbookAllocationLimits`
- * returns them to the store.
+ * `DEFAULT_SNAPSHOT_RESOURCE_LIMITS` with validated `overrides` over it.
+ * `assertWorkbookAllocationLimits` returns them to the store.
  */
 function resolve_snapshot_resource_limits(
   overrides: Partial<SnapshotResourceLimits> = {},
@@ -774,10 +791,6 @@ function resolve_snapshot_resource_limits(
     const override = overrides[resource];
     if (override !== undefined) limits[resource] = override;
   }
-  limits.maxFilledCells = Math.min(
-    limits.maxFilledCells,
-    DEFAULT_SNAPSHOT_RESOURCE_LIMITS.maxFilledCells,
-  );
   return limits;
 }
 
