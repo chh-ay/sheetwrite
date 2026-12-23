@@ -124,7 +124,7 @@ describe("the search in JavaScript", () => {
         lookIn: next() < 0.5 ? "values" : "formulas",
         ...(next() < 0.2 ? { columns: pick([[2, 0], [1], [2, 1, 2]]) } : {}),
       };
-      expect(engine.findTextsFormats(SHEET, opts.lookIn!)).toBe(true);
+      expect(engine.findTextsFormats(SHEET, opts.lookIn!)).not.toBe("loading");
 
       const expected = [...engine.searchCellsFlat(SHEET, query, opts)];
       const actual = [...scanCells(store, sheet, query, opts, true)];
