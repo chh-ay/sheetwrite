@@ -913,7 +913,7 @@ impl DepIndex {
     /// source replacement queues no patch for it. The formula cell itself is
     /// still marked dirty, so it is always re-evaluated.
     ///
-    /// An entry with a parse or resolution error carries no reads and no AST,
+    /// An entry with a parse error carries no reads and no AST,
     /// so both sides must be error-free for the comparison to be meaningful; a
     /// cell that gains its first formula changes the formula-cell set, so the
     /// caller only compares entries when one already existed.

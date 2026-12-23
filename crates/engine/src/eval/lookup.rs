@@ -375,6 +375,7 @@ impl StorageRange {
     }
 }
 
+use super::clipped_range::ClippedRange;
 use super::matrix::{optional_ast, range_from_ast, EvalMatrix, SPILL_MAX_BYTES};
 use super::{bool_from_value, EvalAt, EvalPass};
 use crate::calc::{Ast, Func};
@@ -420,6 +421,11 @@ impl WrittenShape {
         }
     }
 
+    /// One row or one column, as a list to search has to be.
+    const fn is_vector(self) -> bool {
+        self.rows == 1 || self.columns == 1
+    }
+
     const fn len(self, part: ListPart) -> usize {
         match part {
             ListPart::FirstColumn => self.rows,
@@ -447,11 +453,13 @@ impl LookupArg {
         }
     }
 
-    /// The value at row-major `row` and `column`, with `EvalMatrix::get`'s bounds.
+    /// The value at `row` and `column`; `None` outside the written shape. A
+    /// written cell that the sheet doesn't store is empty.
     fn cell(&self, store: &CellStore, row: usize, column: usize) -> Option<Value> {
         let (rows, columns) = self.shape();
         if row >= rows || column >= columns {
-            return None;
+            let written = self.written();
+            return (row < written.rows && column < written.columns).then_some(Value::Blank);
         }
 
         match self {
@@ -497,7 +505,7 @@ impl LookupArg {
     }
 
     fn value(&self, store: &CellStore, position: usize) -> Option<Value> {
-        let (_, columns) = self.shape();
+        let WrittenShape { columns, .. } = self.written();
         self.cell(store, position.div_euclid(columns), position % columns)
     }
 }
@@ -567,8 +575,7 @@ impl CellStore {
                 }
                 let key = classic_key(scalar(&arguments[0], pass))?;
                 let lookup = self.lookup_arg(&arguments[1], at.deeper(), ListPart::Whole, pass)?;
-                let (lookup_rows, lookup_cols) = lookup.shape();
-                if lookup_rows != 1 && lookup_cols != 1 {
+                if !lookup.written().is_vector() {
                     return Err(FormulaError::Na);
                 }
                 let is_plain_value = lookup.is_plain_value()?;
@@ -606,8 +613,7 @@ impl CellStore {
                 }
 
                 let lookup = self.lookup_arg(&arguments[1], at.deeper(), ListPart::Whole, pass)?;
-                let (lookup_rows, lookup_cols) = lookup.shape();
-                if lookup_rows != 1 && lookup_cols != 1 {
+                if !lookup.written().is_vector() {
                     return Err(FormulaError::Value);
                 }
                 let search = Search::of_modes(
@@ -1046,30 +1052,26 @@ impl CellStore {
     /// paged sheet takes [`Self::paged_storage_range`]. The structural, shape
     /// and byte checks and their errors are those of `eval_range_matrix`.
     /// `Ok(None)` is a range with a formula or spill cell, a paged range that
-    /// is not fully loaded, or a depth past the literal fast path.
+    /// is not fully loaded, one past the sheet's edge, or a depth past the
+    /// literal fast path.
     fn storage_range(
         &self,
         range: CellRange,
         depth: usize,
     ) -> Result<Option<StorageRange>, FormulaError> {
-        let sheet = range.sheet;
-        let Some(data) = self.sheets.get(sheet.index()) else {
-            return Err(FormulaError::Ref);
-        };
-        if data.cells.row_count() == 0
-            || data.cells.n_cols() == 0
-            || range.row_start as usize >= data.cells.row_count()
-            || range.col_start as usize >= data.cells.n_cols()
-        {
-            return Err(FormulaError::Ref);
+        let ClippedRange {
+            row_start,
+            col_start,
+            rows,
+            columns,
+            is_past_edge,
+        } = ClippedRange::of(self, range)?;
+        if is_past_edge {
+            return Ok(None);
         }
 
-        let row_start = range.row_start as usize;
-        let col_start = range.col_start as usize;
-        let row_end = (range.row_end as usize).min(data.cells.row_count() - 1);
-        let col_end = (range.col_end as usize).min(data.cells.n_cols() - 1);
-        let rows = row_end - row_start + 1;
-        let columns = col_end - col_start + 1;
+        let sheet = range.sheet;
+        let data = &self.sheets[sheet];
         let total = EvalMatrix::validate_reference_shape(rows, columns)?;
         if depth >= FORMULA_RECURSION_LIMIT {
             return Ok(None);
@@ -1082,7 +1084,7 @@ impl CellStore {
         let mut payload_bytes = total
             .checked_mul(size_of::<Value>())
             .ok_or(FormulaError::Num)?;
-        for column in col_start..=col_end {
+        for column in col_start..col_start + columns {
             let column_start = data.cells.index(row_start, column);
             let Some(column_kinds) = kinds.get(column_start..column_start + rows) else {
                 return Ok(None);
@@ -1305,8 +1307,9 @@ impl CellStore {
             ListPart::Whole,
             pass,
         )?;
-        let (rows, columns) = list.shape();
-        let is_vector = rows == 1 || columns == 1;
+        let written = list.written();
+        let WrittenShape { rows, columns } = written;
+        let is_vector = written.is_vector();
 
         if !is_vector && arguments.len() == 3 {
             return Err(FormulaError::Na);

@@ -9,7 +9,7 @@
 //! every other position gives `#VALUE!`, as a union does in Excel. A defined
 //! name whose formula is a union (`Data!$A$1,Data!$A$3`) reads as that union.
 
-use crate::calc::{Ast, Func, NameId, SheetSpanRef};
+use crate::calc::{Ast, Func, NameUse, SheetSpanRef};
 use crate::convert::{f64_from_usize, usize_from_u32};
 use crate::sheet_handle::SheetHandle;
 use crate::store::names::{NameFacts, NameScope};
@@ -47,16 +47,16 @@ pub(super) enum IndexArea<'a> {
 /// area by area: it is one, or a name whose formula is a union.
 #[inline]
 pub(super) fn has_areas(argument: &Ast, names: NameScope<'_>) -> bool {
-    if let Ast::DefinedName(id, _) = argument {
-        return is_union_name(*id, names);
+    if let Ast::DefinedName(used, _) = argument {
+        return is_union_name(*used, names);
     }
     matches!(argument, Ast::Func(Func::Union, ..) | Ast::SheetSpan(_))
 }
 
-/// Whether the name `id` holds a union of areas for the formula's sheet.
+/// Whether the name `used` holds a union of areas for the formula's sheet.
 #[inline]
-fn is_union_name(id: NameId, names: NameScope<'_>) -> bool {
-    names.facts(id).has(NameFacts::UNION)
+fn is_union_name(used: NameUse, names: NameScope<'_>) -> bool {
+    names.facts(used).has(NameFacts::UNION)
 }
 
 /// The functions that Excel lets read a 3-D reference.
@@ -287,13 +287,13 @@ impl CellStore {
                 self.union_area_ranges(func, areas, sheet, depth)
             }
             Ast::SheetSpan(span) if accepts_sheet_span(func) => self.sheet_span_ranges(span, depth),
-            Ast::DefinedName(id, _) => self.name_area_ranges(func, *id, sheet, depth),
+            Ast::DefinedName(used, _) => self.name_area_ranges(func, *used, sheet, depth),
             Ast::Func(Func::Intersect, operands, _) => {
                 vec![Err(intersection_range(operands, self.name_scope(sheet))
                     .err()
                     .unwrap_or(FormulaError::Value))]
             }
-            Ast::InvalidRef => vec![Err(FormulaError::Ref)],
+            Ast::InvalidRef | Ast::Detached(_) => vec![Err(FormulaError::Ref)],
             Ast::Num(_)
             | Ast::Str(_)
             | Ast::Bool(_)
@@ -303,10 +303,8 @@ impl CellStore {
             | Ast::UnresolvedStructured(_)
             | Ast::Structured(_)
             | Ast::Cell(..)
-            | Ast::SheetCell(..)
             | Ast::AbsCell(..)
             | Ast::Range(..)
-            | Ast::SheetRange(..)
             | Ast::AbsRange(..)
             | Ast::SheetSpan(_)
             | Ast::Func(..)
@@ -326,7 +324,7 @@ impl CellStore {
         }
     }
 
-    /// The ranges of the union that the name `id` holds, as
+    /// The ranges of the union that the name `used` holds, as
     /// [`Self::area_ranges`] reads them, for the cell being evaluated. A name
     /// that holds no formula ends the list with its error.
     #[cold]
@@ -334,11 +332,11 @@ impl CellStore {
     fn name_area_ranges(
         &self,
         func: Func,
-        id: NameId,
+        used: NameUse,
         sheet: SheetHandle,
         depth: usize,
     ) -> Vec<AreaRange> {
-        let read = self.name_scope(sheet).read(id);
+        let read = self.name_scope(sheet).read(used);
         read.with_formula(|formula| self.area_ranges(func, formula, sheet, depth + 1))
             .unwrap_or_else(|| vec![Err(read.error().unwrap_or(FormulaError::Value))])
     }
@@ -346,6 +344,11 @@ impl CellStore {
     /// The range of a 3-D reference on each of its sheets, each with the
     /// depth to read it at.
     fn sheet_span_ranges(&self, span: &SheetSpanRef, depth: usize) -> Vec<AreaRange> {
+        // This workbook misses its first or last sheet.
+        if span.sheets.is_empty() {
+            return vec![Err(FormulaError::Ref)];
+        }
+
         let placed = placed_range(
             SheetHandle::from_raw(0),
             (span.row_start, span.col_start),
@@ -354,15 +357,6 @@ impl CellStore {
         );
         span.sheets
             .iter()
-            .filter(|&&handle| {
-                // Sheets here have their own sizes, unlike Excel's fixed
-                // grid: cells beyond a smaller sheet are blank, so they
-                // add nothing instead of turning the span into #REF!.
-                self.sheets.get(handle.index()).is_some_and(|data| {
-                    (placed.row_start as usize) < data.cells.row_count()
-                        && (placed.col_start as usize) < data.cells.n_cols()
-                })
-            })
             .map(|&handle| {
                 Ok((
                     CellRange {
@@ -408,8 +402,8 @@ impl CellStore {
         let names = self.name_scope(sheet);
         let area = match reference {
             Ast::Func(Func::Union, areas, _) => areas.get(index).ok_or(FormulaError::Ref)?,
-            Ast::DefinedName(id, _) if is_union_name(*id, names) => {
-                return self.name_area_at(*id, index, sheet, depth);
+            Ast::DefinedName(used, _) if is_union_name(*used, names) => {
+                return self.name_area_at(*used, index, sheet, depth);
             }
             _ if index == 0 => reference,
             Ast::Num(_)
@@ -422,10 +416,9 @@ impl CellStore {
             | Ast::UnresolvedStructured(_)
             | Ast::Structured(_)
             | Ast::Cell(..)
-            | Ast::SheetCell(..)
+            | Ast::Detached(_)
             | Ast::AbsCell(..)
             | Ast::Range(..)
-            | Ast::SheetRange(..)
             | Ast::AbsRange(..)
             | Ast::SheetSpan(_)
             | Ast::InvalidRef
@@ -447,18 +440,18 @@ impl CellStore {
         Ok(range_from_ast(area, names).map_or(IndexArea::Expression(area), IndexArea::Range))
     }
 
-    /// Area `index` of the union that the name `id` holds, resolved for the
+    /// Area `index` of the union that the name `used` holds, resolved for the
     /// cell being evaluated. An area that is no reference is `#VALUE!`.
     #[cold]
     #[inline(never)]
     fn name_area_at(
         &self,
-        id: NameId,
+        used: NameUse,
         index: usize,
         sheet: SheetHandle,
         depth: usize,
     ) -> Result<IndexArea<'static>, FormulaError> {
-        let read = self.name_scope(sheet).read(id);
+        let read = self.name_scope(sheet).read(used);
         read.with_formula(
             |formula| match self.area_at(formula, index, sheet, depth + 1)? {
                 IndexArea::Range(range) => Ok(IndexArea::Range(range)),

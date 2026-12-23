@@ -85,10 +85,8 @@ impl CellStore {
         let affected = self.bind_pending_sheet_formulas(name);
         if self.bind_names_awaiting_sheet(name) {
             self.recompute_all_sheets();
-        } else if !affected.is_empty() {
-            self.recompute_seed_sheets(&affected);
         } else {
-            // Nothing waited for the sheet.
+            self.recompute_with_volatile_sheets(affected);
         }
 
         true
@@ -189,9 +187,6 @@ impl CellStore {
             !removed
         });
         self.remove_sheet_from_named_formulas(handle, &mut changed_names);
-        self.bindings
-            .names
-            .forget_qualifying_sheet(handle, &mut changed_names);
 
         // The references to these tables are on the removed sheet, so the
         // walk above already made them `#REF!`.
@@ -260,6 +255,15 @@ impl CellStore {
             .iter(&self.formula_slots)
             .filter(|(_, entry)| entry.ast.as_ref().is_some_and(ast_contains_sheet_span))
             .flat_map(|(cell, _)| <[u32; 2]>::from(cell))
+            .collect()
+    }
+
+    pub fn formulas_awaiting_sheet(&self, name: &str) -> Vec<u32> {
+        self.formula_slots
+            .unresolved_sheet_users(&sheet_name_key(name))
+            .into_iter()
+            .filter_map(|formula| self.formula_slots.location(formula))
+            .flat_map(|at| [at.sheet.raw(), at.row, at.column])
             .collect()
     }
 
@@ -353,56 +357,25 @@ impl CellStore {
         }
     }
 
-    /// Binds the formulas that wait for a sheet called `name`, and returns the sheets that hold them.
+    /// Parses the formulas again that wait for a sheet called `name`, which
+    /// the workbook has now, and returns the sheets that hold them.
     fn bind_pending_sheet_formulas(&mut self, name: &str) -> Vec<SheetHandle> {
-        let users = self
-            .formula_slots
-            .unresolved_sheet_users(&[sheet_name_key(name)]);
-        if users.is_empty() {
-            return Vec::new();
-        }
-        let order = self.tab_order().into_owned();
         let mut affected = Vec::new();
-        for formula in users {
-            let Some(location) = self.formula_slots.location(formula) else {
+        for formula in self
+            .formula_slots
+            .unresolved_sheet_users(&sheet_name_key(name))
+        {
+            let Some(at) = self.formula_slots.location(formula) else {
                 continue;
             };
-            let sheet = location.sheet;
-            let Some(entry) = self.sheet_bound_entry(formula, location, &order) else {
-                continue;
-            };
-            let data = &mut self.sheets[sheet];
-            self.graph.replace_entry(
-                &mut data.formulas,
-                &mut self.formula_slots,
-                location,
-                Some(entry),
-            );
-            data.formulas.mark_cell_dirty(location.local());
-            if !affected.contains(&sheet) {
-                affected.push(sheet);
+            if let Some(entry) = self.rebound_entry(formula, at, true) {
+                self.replace_bound_formula(at, entry);
+            }
+            if !affected.contains(&at.sheet) {
+                affected.push(at.sheet);
             }
         }
         affected
-    }
-
-    /// The entry of `formula` at `location` with the sheet names it holds
-    /// unresolved bound to the sheets that now have them; `None` when none
-    /// changed.
-    fn sheet_bound_entry(
-        &mut self,
-        formula: FormulaId,
-        location: AbsCellKey,
-        order: &[SheetHandle],
-    ) -> Option<FormulaEntry> {
-        let entry = self.formula_slots.get_mut(formula)?;
-        let tabs = &self.tabs;
-        let names = NameScope::new(&self.bindings, location.sheet);
-        crate::eval::place::with_formula_origin((location.row, location.column), || {
-            entry.bind_sheets(names, &|name| tabs.called(name), &|span| {
-                place_span(span, order)
-            })
-        })
     }
 
     pub(crate) fn is_live(&self, sheet: SheetHandle) -> bool {
@@ -417,12 +390,12 @@ impl CellStore {
 
     /// Binds the sheet references of a tree parsed outside a cell, such as a
     /// defined name or a measure, in place. Returns `#REF!` when the tree
-    /// names a local sheet that does not exist.
+    /// reads cells of a local sheet that does not exist.
     pub(super) fn resolve_sheets(&self, mut ast: Ast) -> Result<Ast, FormulaError> {
         bind_sheet_refs(&mut ast, &|name| self.sheet_called(name), &|span| {
             place_span(span, &self.tab_order())
         });
-        if has_unresolved_local_sheets(&ast) {
+        if has_unresolved_local_cells(&ast) {
             return Err(FormulaError::Ref);
         }
         Ok(ast)

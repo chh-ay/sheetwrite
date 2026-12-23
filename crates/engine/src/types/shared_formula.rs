@@ -9,8 +9,8 @@ impl FormulaEntry {
     /// `column_delta` columns away, as a shared formula's member is: the
     /// tree moved, no parse. `None` where a parse of the moved text could
     /// differ: a name or a table reference can be relative to the cell, a
-    /// source error keeps no tree, and a reference moved off the sheet
-    /// turns the whole tree, not that reference, into `#REF!`.
+    /// missing sheet's reference is still text, and a reference moved off the
+    /// sheet turns the whole tree, not that reference, into `#REF!`.
     pub(crate) fn translated(
         &self,
         names: NameScope<'_>,
@@ -18,7 +18,7 @@ impl FormulaEntry {
         column_delta: i64,
     ) -> Option<Self> {
         let ast = self.ast.as_ref()?;
-        if self.uses_names() || self.uses_tables() || self.source_error().is_some() {
+        if self.uses_names() || self.uses_tables() || self.waits_for_sheet() {
             return None;
         }
         let mut moved = ast.clone();

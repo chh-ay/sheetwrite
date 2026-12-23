@@ -1,0 +1,149 @@
+//! Cells between a sheet's last row or column and Excel's edge are empty.
+//!
+//! A sheet that is large enough to store every cell shows what is right: the
+//! same formulas must show the same on a sheet that ends at its data.
+
+use super::*;
+
+const DATA_ROWS: usize = 4;
+const DATA_COLUMNS: usize = 2;
+const ROOMY: usize = 30;
+
+/// Formulas that read past `Data!A1:B4`, one or more for each way the engine
+/// reads a reference. The ranges have three rows, as many as `Data` keeps in
+/// every test: a longer one is cut to the sheet's size.
+const FORMULAS: &[&str] = &[
+    "=Data!A9",
+    "=Data!A2+Data!A9",
+    "=Data!A9&\"x\"",
+    "=ISBLANK(Data!A9)",
+    "=IF(Data!A9=\"\",\"empty\",Data!A9)",
+    "=IFERROR(Data!A9,\"error\")",
+    "=LET(q,Data!A9,q+1)",
+    "=CELL(\"contents\",Data!A9)",
+    "=TYPE(Data!A9)",
+    "=Data!H2",
+    "=SUM(Data!A9:A11)",
+    "=SUM(Data!A9:A11,1)",
+    "=MAX(Data!H1:I4)",
+    "=COUNT(Data!A9:A11)",
+    "=AVERAGE(Data!A9:A11)",
+    "=MEDIAN(Data!A9:A11)",
+    "=SMALL(Data!A9:A11,1)",
+    "=CORREL(Data!A9:A11,Data!B9:B11)",
+    "=SUBTOTAL(9,Data!A9:A11)",
+    "=AGGREGATE(9,6,Data!A9:A11)",
+    "=COUNTIF(Data!A9:A11,\"<>5\")",
+    "=SUMIF(Data!A9:A11,0,Data!B9:B11)",
+    "=SUMIFS(Data!A9:A11,Data!B9:B11,\">0\")",
+    "=SUMPRODUCT(Data!A9:A11,Data!B9:B11)",
+    "=SUMPRODUCT(Data!A9:A11*2)",
+    "=MATCH(3,Data!A9:A11,0)",
+    "=XLOOKUP(3,Data!A9:A11,Data!B9:B11,-1)",
+    "=XLOOKUP(2,Data!A1:A4,Data!H1:H4)",
+    "=VLOOKUP(2,Data!A1:E4,5,FALSE)",
+    "=VLOOKUP(2,Data!A1:E4,6,FALSE)",
+    "=HLOOKUP(1,Data!A1:B12,9,FALSE)",
+    "=INDEX(Data!A1:A12,9)",
+    "=INDEX(Data!A1:A12,13)",
+    "=SUM(INDEX(Data!A1:A12,9):Data!A11)",
+    "=OFFSET(Data!A1,8,0)",
+    "=SUM(OFFSET(Data!A1,8,0,3,1))",
+    "=INDIRECT(\"Data!A9\")",
+    "=SUM(INDIRECT(\"Data!A9:A11\"))",
+    "=SUM((Data!A9:A11,Data!A2))",
+    "=ISFORMULA(Data!A9)",
+    "=ROWS(TRIMRANGE(Data!A9:A11))",
+    "=Below",
+    "=SUM(BelowRange)",
+    "=Data!A1048576",
+    "=OFFSET(Data!A1048576,1,0)",
+];
+
+/// The formulas on a sheet of their own beside a `Data` sheet of this size.
+fn workbook(rows: usize, columns: usize) -> (CellStore, u32, u32) {
+    let mut store = CellStore::new();
+    let data = store.add_sheet(columns, rows);
+    let formulas = store.add_sheet(1, FORMULAS.len());
+    assert!(store.set_sheet_name(data, "data", "Data"));
+    assert!(store.set_named_formula("Below", -1, "=Data!$A$9"));
+    assert!(store.set_named_formula("BelowRange", -1, "=Data!$A$9:$A$11"));
+
+    for row in 0..DATA_ROWS {
+        for column in 0..DATA_COLUMNS {
+            store.set_number(data, row, column, (row + 1) as f64, 0);
+        }
+    }
+
+    for (row, formula) in FORMULAS.iter().enumerate() {
+        store.set_formula(formulas, row, 0, formula, 0);
+    }
+    store.commit_sources();
+    (store, data, formulas)
+}
+
+fn assert_same_as_with_room(edit: impl Fn(&mut CellStore, u32)) {
+    let [small, roomy] = [(DATA_ROWS, DATA_COLUMNS), (ROOMY, ROOMY)].map(|(rows, columns)| {
+        let (mut store, data, formulas) = workbook(rows, columns);
+        edit(&mut store, data);
+        store.commit_sources();
+
+        let results = (0..FORMULAS.len()).map(|row| {
+            let text = store.formula_source(formulas, row, 0).unwrap_or_default();
+            format!("{text} shows {}", shown(&store, formulas, row, 0))
+        });
+        results.collect::<Vec<_>>()
+    });
+
+    let differences: Vec<_> = small
+        .iter()
+        .zip(&roomy)
+        .filter(|(small, roomy)| small != roomy)
+        .collect();
+    assert!(differences.is_empty(), "{differences:#?}");
+}
+
+#[test]
+fn a_cell_past_the_last_row_or_column_reads_as_empty() {
+    assert_same_as_with_room(|_, _| {});
+
+    let (store, _, formulas) = workbook(DATA_ROWS, DATA_COLUMNS);
+    let shows = |formula: &str| {
+        let row = FORMULAS.iter().position(|&listed| listed == formula);
+        shown(&store, formulas, row.unwrap(), 0)
+    };
+    assert_eq!(shows("=Data!A9"), "0");
+    assert_eq!(shows("=Below"), "0");
+    assert_eq!(shows("=IF(Data!A9=\"\",\"empty\",Data!A9)"), "empty");
+    assert_eq!(shows("=AVERAGE(Data!A9:A11)"), "#DIV/0!");
+    assert_eq!(shows("=INDEX(Data!A1:A12,13)"), "#REF!");
+    assert_eq!(shows("=OFFSET(Data!A1048576,1,0)"), "#REF!");
+}
+
+#[test]
+fn a_formula_follows_a_cell_that_the_sheet_grows_to() {
+    assert_same_as_with_room(|store, data| {
+        assert!(store.resize_rows(data, ROOMY) && store.resize_columns(data, ROOMY));
+        store.set_number(data, 8, 0, 3.0, 0);
+        store.set_number(data, 1, 7, 7.0, 0);
+    });
+}
+
+#[test]
+fn edits_above_move_a_reference_past_the_last_row() {
+    assert_same_as_with_room(|store, data| {
+        assert!(store.add_rows(data, 0, 2).is_some());
+    });
+    assert_same_as_with_room(|store, data| {
+        assert!(store.remove_rows(data, 1, 1).is_some());
+    });
+}
+
+#[test]
+fn a_reference_to_a_removed_sheet_stays_an_error() {
+    let (mut store, data, formulas) = workbook(DATA_ROWS, DATA_COLUMNS);
+    assert!(store.remove_sheet(data));
+    store.commit_sources();
+
+    assert_eq!(shown(&store, formulas, 0, 0), "#REF!");
+}

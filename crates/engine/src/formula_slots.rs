@@ -458,12 +458,8 @@ impl FormulaStore {
             Some(FormulaSlot::Occupied(entry)) => Some(entry),
             Some(FormulaSlot::Vacant(_)) | None => None,
         };
-        // Only a formula that names a missing local sheet has a #REF! source
-        // error with a tree, and only one with a table reference has the
-        // table flag; every other formula skips the walks.
-        let missing = stored.is_some_and(|entry| {
-            entry.ast.is_some() && entry.source_error() == Some(FormulaError::Ref)
-        });
+        // Every formula without these flags skips the walks.
+        let missing = stored.is_some_and(FormulaEntry::waits_for_sheet);
         let table_tree = stored
             .filter(|entry| entry.uses_tables())
             .and_then(|entry| entry.ast.as_ref());
@@ -500,16 +496,15 @@ impl FormulaStore {
         }
     }
 
-    /// The formulas that name one of the missing sheets `keys` (normalized),
-    /// each once.
-    pub(crate) fn unresolved_sheet_users(&self, keys: &[String]) -> Vec<FormulaId> {
+    /// The formulas that name the missing sheet `key` (normalized).
+    pub(crate) fn unresolved_sheet_users(&self, key: &String) -> Vec<FormulaId> {
         let Some(index) = &self.references else {
             return Vec::new();
         };
         index
             .missing_sheets
             .iter()
-            .filter_map(|(&id, names)| names.iter().any(|held| keys.contains(held)).then_some(id))
+            .filter_map(|(&id, names)| names.contains(key).then_some(id))
             .collect()
     }
 

@@ -58,9 +58,8 @@ pub(crate) struct RangeReader<'a> {
 
 impl<'a> RangeReader<'a> {
     /// Prepares a walk over `range`. The structural checks match
-    /// `eval_range_values`: a missing sheet or a range that starts outside the
-    /// sheet is `#REF!`. The walk keeps no values, so unlike the list it has
-    /// no cell limit, as Excel has none.
+    /// `eval_range_values`: a missing sheet is `#REF!`. The walk keeps no
+    /// values, so unlike the list it has no cell limit, as Excel has none.
     pub(crate) fn new(
         store: &'a CellStore,
         range: CellRange,
@@ -162,6 +161,11 @@ impl<'a> RangeReader<'a> {
             return Ok(None);
         }
 
+        if self.view.is_past_edge {
+            self.advance();
+            return Ok(Some(Value::Blank));
+        }
+
         let index = self.view.data.cells.index(self.row, self.column);
         let value = if self.view.data.cells.is_paged() {
             self.paged_value_at(index, pass)?
@@ -176,14 +180,23 @@ impl<'a> RangeReader<'a> {
             }
         };
 
+        self.advance();
+        Ok(Some(value))
+    }
+
+    #[inline]
+    const fn advance(&mut self) {
         self.column += 1;
 
         if self.column > self.col_end {
             self.column = self.col_start;
             self.row += 1;
         }
+    }
 
-        Ok(Some(value))
+    /// Whether the sheet stores none of the range's cells, all empty then.
+    pub(crate) const fn is_past_edge(&self) -> bool {
+        self.view.is_past_edge
     }
 
     /// The value of a dense cell that is not a literal source: a formula is

@@ -4,7 +4,7 @@
 //! The walk is as deep as the formula, which the parser limits.
 
 use crate::calc::{Ast, Func, OperatorChain, Shape};
-use crate::convert::usize_from_u32;
+use crate::eval::clipped_range::ClippedRange;
 use crate::eval::expand_let_ast;
 use crate::eval::lift::lifts;
 use crate::eval::matrix::{optional_ast, range_from_ast};
@@ -84,8 +84,8 @@ impl CellStore {
             }
         }
 
-        if let Ast::DefinedName(id, _) = ast {
-            let read = names.read(*id);
+        if let Ast::DefinedName(used, _) = ast {
+            let read = names.read(*used);
             if let Some(bound) = read.with_formula(|formula| self.spill_bound(formula, sheet)) {
                 return bound;
             }
@@ -185,8 +185,8 @@ impl CellStore {
                 self.call_bound(*func, arguments, sheet)
             }
             Ast::LetSlot { expression, .. } => self.size_bound(expression, sheet),
-            Ast::DefinedName(id, _) => names
-                .read(*id)
+            Ast::DefinedName(used, _) => names
+                .read(*used)
                 .with_formula(|formula| self.size_bound(formula, sheet))
                 .unwrap_or(SizeBound::UNKNOWN),
             Ast::Array(array) => SizeBound::exactly(array.rows(), array.columns()),
@@ -196,23 +196,9 @@ impl CellStore {
 
     /// Reading a range stops at the sheet's last row and column.
     fn range_bound(&self, range: CellRange) -> SizeBound {
-        let Some(data) = self.sheets.get(range.sheet.index()) else {
-            return SizeBound::UNKNOWN;
-        };
-
-        let length = |start: u32, end: u32, count: usize| {
-            (usize_from_u32(end) + 1)
-                .min(count)
-                .checked_sub(usize_from_u32(start))
-        };
-
-        match (
-            length(range.row_start, range.row_end, data.cells.row_count()),
-            length(range.col_start, range.col_end, data.cells.n_cols()),
-        ) {
-            (Some(rows @ 1..), Some(columns @ 1..)) => SizeBound::exactly(rows, columns),
-            _ => SizeBound::UNKNOWN,
-        }
+        ClippedRange::of(self, range).map_or(SizeBound::UNKNOWN, |clipped| {
+            SizeBound::exactly(clipped.rows, clipped.columns)
+        })
     }
 
     #[expect(
