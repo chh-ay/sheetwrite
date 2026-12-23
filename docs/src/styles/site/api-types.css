@@ -187,7 +187,7 @@
   text-align: center;
 }
 .api-row[data-open] > .api-row__sign::before,
-.api-type__all[aria-pressed="true"]::before {
+.api-type__all[data-open]::before {
   content: "−";
 }
 .api-type__all {
@@ -233,6 +233,16 @@
 .sw-docs .sw-prose .api-row-rest * + p {
   margin-top: var(--sw-space-2);
 }
+/* Closed, it takes no room. It stays a row, so that the browser's search finds its text. */
+@media (scripting: enabled) {
+  .sw-docs .sw-prose .api-type .api-row-rest:has(> td > [hidden]) > td {
+    border: 0;
+    padding: 0;
+  }
+  .api-row-rest:has(> td > [hidden]) > .api-row__sign.api-row__sign::after {
+    content: none;
+  }
+}
 /* The selected row, as a selected cell: the formula bar shows it. */
 .api-row[data-selected] > th {
   outline: calc(2 * var(--sw-hairline)) solid var(--sw-accent);
@@ -252,6 +262,23 @@
   }
 }
 
+/* Without script nothing opens: everything is open, and there is nothing to press. */
+@media (scripting: none) {
+  .api-type tr[hidden] {
+    display: table-row;
+  }
+  .api-row-rest > td > [hidden] {
+    display: block;
+  }
+  .api-type__all,
+  .api-row[data-opens] > .api-row__sign::before {
+    display: none;
+  }
+  .api-row__open {
+    cursor: auto;
+  }
+}
+
 /* A phone: name and type on one line, the text below, the sign at the right. */
 @media (max-width: 42rem) {
   .sw-docs .sw-prose .api-type,
@@ -268,8 +295,18 @@
     display: block;
     border-bottom: var(--sw-hairline) solid var(--sw-border);
   }
-  .api-type tr[hidden] {
-    display: none;
+  .api-row-rest.api-row-rest:has(> td > [hidden]) {
+    border-bottom: 0;
+  }
+  @media (scripting: enabled) {
+    .api-type tr[hidden] {
+      display: none;
+    }
+  }
+  @media (scripting: none) {
+    .api-type tr[hidden] {
+      display: block;
+    }
   }
   .api-row:not([hidden]) {
     padding: var(--sw-space-3) var(--sw-space-12) var(--sw-space-3)

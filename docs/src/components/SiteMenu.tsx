@@ -57,9 +57,11 @@ export function VersionLink(props: SitePlace & { readonly class: string }) {
 
 /**
  * Contents: the button that opens the drawer, and the drawer, a modal dialog
- * (focus trap, Escape and focus restore come from the dialog; lib/shell.ts
- * opens and closes it). It lists the pages of the part the reader is in, under
- * a row of all parts; release notes and the source close the list.
+ * (focus trap, Escape and focus restore come from the dialog). The buttons'
+ * commands open and close it without script; lib/shell.ts does it in browsers
+ * without commands, and brings the current page into view. It lists the pages
+ * of the part the reader is in, under a row of all parts; release notes and
+ * the source close the list.
  */
 export function SiteMenu(props: SitePlace) {
   const listed = (): DocsTabId =>
@@ -71,6 +73,8 @@ export function SiteMenu(props: SitePlace) {
         aria-expanded="false"
         aria-haspopup="dialog"
         class="sw-contents-button"
+        command="show-modal"
+        commandfor={NAVIGATION_DIALOG_ID}
         type="button"
       >
         <Icon name="menu" size="md" />
@@ -82,6 +86,8 @@ export function SiteMenu(props: SitePlace) {
           <button
             aria-label="Close contents"
             class="sw-icon-button sw-nav-dialog__close"
+            command="close"
+            commandfor={NAVIGATION_DIALOG_ID}
             type="button"
           >
             <Icon name="close" size="md" />
@@ -89,7 +95,7 @@ export function SiteMenu(props: SitePlace) {
         </div>
         {/* The parts are a row that stays put while the pages scroll. */}
         <nav aria-label="Parts" class="sw-nav-dialog__sections">
-          <SectionLinks activeHref={props.activeHref} section={listed()} />
+          <SectionLinks activeHref={props.activeHref} section={props.section} />
         </nav>
         <div class="sw-nav-dialog__body">
           <NavigationSections activeHref={props.activeHref} tab={listed()} />

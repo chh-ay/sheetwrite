@@ -1114,9 +1114,11 @@ function member_tasks(
 /**
  * The heading of a page's main table. The table follows the page's head and
  * needs no title for the eye; links, the outline and a screen reader do.
+ * `older` are ids of headings that the table replaced: links to them still lead here.
  */
-function table_heading(title: string): string {
-  return `<h2 class="sw-visually-hidden" id="${anchor(title)}">${title}</h2>`;
+function table_heading(title: string, older: readonly string[] = []): string {
+  const kept = older.map((id) => `<span id="${id}"></span>`).join("");
+  return `<h2 class="sw-visually-hidden" id="${anchor(title)}">${kept}${title}</h2>`;
 }
 
 /** What a member's comment says beside its text: examples, related links, what it returns and throws. */
@@ -1211,6 +1213,7 @@ function render_members(
   const methods = rows.filter((each) => each.group === "Methods").length;
   const is_given = item.kind === "class" || methods > rows.length / 2;
   const tasks = member_tasks(item, members);
+  const kinds = MEMBER_GROUPS.filter((title) => rows.some((each) => each.group === title));
   if (tasks !== undefined) {
     const groups = tasks.map((task) => ({
       isGiven: is_given,
@@ -1220,16 +1223,21 @@ function render_members(
         rows.filter((each) => each.name === name).map(({ row }) => row),
       ),
     }));
-    return [table_heading("Members"), "", renderTypeTable(item.name, groups, context), ""].join(
-      "\n",
-    );
+    return [
+      table_heading("Members", kinds.map(anchor)),
+      "",
+      renderTypeTable(item.name, groups, context),
+      "",
+    ].join("\n");
   }
-  const groups = MEMBER_GROUPS.flatMap((title) => {
-    const listed = rows.filter((each) => each.group === title).map(({ row }) => row);
-    return listed.length === 0 ? [] : [{ title, rows: listed, isGiven: is_given }];
-  });
+  const groups = kinds.map((title) => ({
+    title,
+    id: anchor(title),
+    rows: rows.filter((each) => each.group === title).map(({ row }) => row),
+    isGiven: is_given,
+  }));
   return [
-    table_heading("Members"),
+    table_heading("Members", groups.length === 1 ? kinds.map(anchor) : []),
     "",
     // One kind of member needs no heading of its own.
     renderTypeTable(

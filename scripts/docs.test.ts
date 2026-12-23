@@ -127,8 +127,10 @@ describe("API reference pages", () => {
     expect(symbol_page).toContain('<a href="/docs/api/core/grid/"><code>Grid</code></a>');
     // An argument is a row inside its member's row.
     expect(symbol_page).toMatch(
-      /<tr class="api-row"[^>]* id="grid-apply-transaction-tx"[^>]* data-in="grid-apply-transaction" hidden/,
+      /<tr class="api-row"[^>]* id="grid-apply-transaction\.tx"[^>]* data-in="grid-apply-transaction" hidden/,
     );
+    // The headings that the table replaced: links to them still lead to it.
+    expect(anchors).toEqual(expect.arrayContaining(["members", "methods"]));
     const change_event_page = await renderSymbolPage(
       core_package,
       core_entry,
@@ -264,7 +266,7 @@ describe("API reference pages", () => {
     expect(table).toContain('<td class="api-row__about">Write a workbook.</td>');
     const argument = section(
       table,
-      /<tr class="api-row"[^>]* id="backend-write-workbook"[\s\S]*?<\/tr>/,
+      /<tr class="api-row"[^>]* id="backend-write\.workbook"[\s\S]*?<\/tr>/,
     );
     expect(argument).toContain('<td class="api-row__about">The workbook.</td>');
     expect(table).toContain("<dt>Returns</dt><dd>The file's bytes.</dd>");
@@ -314,7 +316,31 @@ describe("API reference pages", () => {
     expect(row("options-mode")).toContain('<td class="api-row__about">What a click does.</td>');
     expect(page).toContain(`<p>${LONG_TEXT}</p>`);
     expect(row("options-limits")).toContain('href="/docs/api/core/limits/"');
-    expect(row("options-limits-most")).toContain('<code class="tok-number">10,000</code>');
+    expect(row("options-limits\\.most")).toContain('<code class="tok-number">10,000</code>');
+  });
+
+  it("a field and a field inside another never share an id", async () => {
+    const delta = api_export(
+      "Delta",
+      "interface",
+      "interface Delta { transaction: { id: string }; transactionId: string; }",
+      "Delta summary.",
+    );
+    const entry = entry_point(".", [delta]);
+    await prepareDeclarationShapes([parseableDeclaration(delta)]);
+    const page = await renderSymbolPage(
+      { name: "@sheetwrite/core", entryPoints: [entry] },
+      entry,
+      delta,
+    );
+    const ids = [...page.matchAll(/\sid="([^"]+)"/gu)].map((match) => match[1]);
+    expect(ids.filter((id) => /transaction/.test(id ?? "")).toSorted()).toEqual([
+      "delta-transaction",
+      "delta-transaction-id",
+      "delta-transaction.id",
+    ]);
+    // `transactionId` keeps the address it had.
+    expect(page).toMatch(/id="delta-transaction-id"[^>]* data-member="transactionId"/);
   });
 
   it("a row's first sentence never ends inside code", () => {
@@ -374,9 +400,9 @@ describe("API reference pages", () => {
     expect(add).toContain(">at</span>");
     expect(add).toContain(">[count]</span>");
     expect(add).toContain('<td class="api-row__about">Insert rows.</td>');
-    expect(section(page, /<tr class="api-row"[^>]* id="change-add-count"[\s\S]*?<\/tr>/)).toContain(
-      "Can be left out.",
-    );
+    expect(
+      section(page, /<tr class="api-row"[^>]* id="change-add\.count"[\s\S]*?<\/tr>/),
+    ).toContain("Can be left out.");
     // A case that takes nothing has nothing to open.
     expect(section(page, /<tr class="api-row[^>]* id="change-clear"[^>]*>/)).not.toContain(
       "data-opens",

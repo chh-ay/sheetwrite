@@ -460,7 +460,8 @@ function open_groups(
       documentation: (field: string) => string | undefined,
     ): TypeRow[] =>
       fields.map((field) => ({
-        id: `${row.id}-${anchor(field.name)}`,
+        // A dot, which no name has: `x.id` inside `transaction` is not the field `xId`.
+        id: `${row.id}.${anchor(field.name)}`,
         field,
         documentation: documentation(field.name),
       }));
@@ -570,7 +571,7 @@ function row_html(
   ].join("");
   if (rest !== "") {
     lines.push(
-      `<tr class="api-row-rest" data-in="${row.id}" data-level="${level + 1}" hidden${level === 0 ? "" : " data-pagefind-ignore"}><td class="api-row__sign"></td><td colspan="${form === "fields" ? 4 : 3}">${rest}</td></tr>`,
+      `<tr class="api-row-rest" data-in="${row.id}" data-level="${level + 1}"${level === 0 ? "" : " data-pagefind-ignore"}><td class="api-row__sign"></td><td colspan="${form === "fields" ? 4 : 3}"><div hidden>${rest}</div></td></tr>`,
     );
   }
   for (const group of groups) {
@@ -620,7 +621,7 @@ export function renderTypeTable(
   const used: TableForm = form === "fields" && !has_defaults ? "bare" : form;
   return [
     `<table aria-label="${html(label)}" class="api-type api-type--${used}">`,
-    '<thead><tr><td class="api-row__sign"><button aria-label="Open all rows" aria-pressed="false" class="api-type__all" type="button"></button></td>',
+    '<thead><tr><td class="api-row__sign"><button aria-label="Open all rows" class="api-type__all" type="button"></button></td>',
     `${TABLE_COLUMNS[used].map((column) => `<th scope="col">${column}</th>`).join("")}</tr></thead>`,
     rows(used),
     "</table>",

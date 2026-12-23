@@ -13,6 +13,7 @@ import { For, type JSX, Show } from "solid-js";
 
 import type { IconName } from "../icons/icon-names.js";
 import { Island } from "../islands/Island.js";
+import { NAVIGATION_DIALOG_ID } from "../lib/shell-ids.js";
 import { ApiSymbolFilter, MINIMUM_FILTERABLE_CARDS } from "./ApiSymbolFilter.js";
 import { Glyph } from "./Glyph.js";
 import { Icon } from "./Icon.js";
@@ -174,7 +175,12 @@ function Neighbours(props: NeighboursProps) {
           </For>
           <Show when={(props.hidden ?? 0) > 0}>
             <li>
-              <button data-open-contents type="button">
+              <button
+                command="show-modal"
+                commandfor={NAVIGATION_DIALOG_ID}
+                data-open-contents
+                type="button"
+              >
                 {props.hidden} more
               </button>
             </li>
