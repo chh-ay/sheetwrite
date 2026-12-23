@@ -1,6 +1,6 @@
 use super::bulk_load::{RowBlock, SheetLoad};
 use super::CellStore;
-use crate::cells::{encode_num, StyledCell, MAX_DENSE_CELLS};
+use crate::cells::{encode_num, StyledCell, MAX_DENSE_CELLS, MAX_LOCAL_PAGED_CELLS};
 use crate::sheet_handle::SheetHandle;
 use crate::types::{KIND_NUMBER, KIND_STRING};
 
@@ -57,6 +57,37 @@ fn an_edit_between_two_blocks_leaves_the_loaded_texts_alone() {
     assert_eq!(shown_text(&store, sheet, 5, 0).as_deref(), Some("text 5"));
     assert_eq!(shown_text(&store, other, 1, 0).as_deref(), Some("kept"));
     assert_eq!(store.cell_style_id(sheet.raw(), 5, 1), 7);
+}
+
+/// A header over every column, then one cell far down.
+#[test]
+fn a_wide_sheet_with_few_cells_takes_little_memory() {
+    const COLUMNS: usize = 16_384;
+    const ROWS: usize = 1_200;
+    let mut rows = RowBlock::default();
+    for column in 0..COLUMNS {
+        rows.push_cell(number(column as f64));
+    }
+
+    for _ in 0..ROWS - 1 {
+        rows.end_row();
+    }
+
+    rows.push_cell(number(-1.0));
+    rows.end_row();
+    let mut load = SheetLoad::new(MAX_LOCAL_PAGED_CELLS);
+    load.append(rows).expect("room");
+
+    let mut store = CellStore::new();
+    let sheet = store.try_add_sheet(COLUMNS, ROWS).expect("a paged sheet");
+    load.attach(&mut store, sheet, &[0, 1]);
+    assert_eq!(store.get_cell(sheet.raw(), ROWS - 1, 0).num(), -1.0);
+    let paged = store.sheets[sheet].cells.paged_stats();
+    let clean_bytes = paged.map(|stats| stats.clean_bytes);
+    assert!(
+        clean_bytes.is_some_and(|bytes| bytes < 20_000_000),
+        "{clean_bytes:?}"
+    );
 }
 
 /// Rows of different lengths, past the dense limit: the cells move to pages
