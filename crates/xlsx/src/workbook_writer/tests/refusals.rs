@@ -2,13 +2,13 @@
 
 use std::io::Write;
 
-use sheetwrite_base::CellError;
+use sheetwrite_base::{Area, CellError};
 
-use super::{cell, column, formula, write, write_sheet, PLAIN_SHEET};
+use super::{cell, column, formula, hidden, plain_sheet, write, write_sheet, write_with_tables};
 use crate::address::parse_area;
 use crate::{
-    DefinedName, LinkedName, LinkedWorkbook, NewSheet, NewWorkbook, Table, Visibility, WrittenCell,
-    WrittenFormula, WrittenValue,
+    DefinedName, LinkedName, LinkedWorkbook, NewSheet, NewWorkbook, RowHeight, RowSettings, Table,
+    Visibility, WrittenCell, WrittenFormula, WrittenValue,
 };
 
 /// An output that must stay empty.
@@ -24,7 +24,7 @@ impl Write for Untouched {
     }
 }
 
-fn reason(workbook: NewWorkbook<'_>) -> String {
+fn reason(workbook: NewWorkbook) -> String {
     workbook.write_to(Untouched).unwrap_err().to_string()
 }
 
@@ -40,22 +40,19 @@ fn table(name: &str, area: &str) -> Table {
     }
 }
 
-fn one_sheet() -> NewWorkbook<'static> {
+fn one_sheet() -> NewWorkbook {
     NewWorkbook {
-        sheets: &[PLAIN_SHEET],
+        sheets: vec![plain_sheet()],
         ..NewWorkbook::default()
     }
 }
 
 #[test]
 fn sheets_need_names_of_their_own_and_one_to_show() {
-    let named = |name| NewSheet {
-        name,
-        ..PLAIN_SHEET
-    };
-    let with = |sheets: &[NewSheet<'_>]| {
+    let named = NewSheet::new;
+    let with = |sheets: &[NewSheet]| {
         reason(NewWorkbook {
-            sheets,
+            sheets: sheets.to_vec(),
             ..NewWorkbook::default()
         })
     };
@@ -63,7 +60,7 @@ fn sheets_need_names_of_their_own_and_one_to_show() {
     assert_eq!(with(&[]), "A workbook needs a sheet that isn't hidden.");
     let hidden = NewSheet {
         visibility: Visibility::Hidden,
-        ..PLAIN_SHEET
+        ..plain_sheet()
     };
     assert_eq!(
         with(&[hidden]),
@@ -77,6 +74,49 @@ fn sheets_need_names_of_their_own_and_one_to_show() {
     let too_long = "x".repeat(32);
     for name in ["", "a/b", "'a", &too_long] {
         assert!(with(&[named(name)]).contains(&format!("(the sheet \"{name}\")")));
+    }
+}
+
+#[test]
+fn row_settings_that_no_program_could_read_are_refused_by_their_row() {
+    let height = |points| {
+        Some(RowHeight {
+            points,
+            is_custom: true,
+        })
+    };
+    let settings = hidden([2, 4]);
+
+    for run in [
+        RowSettings {
+            height: height(-1.0),
+            ..settings
+        },
+        RowSettings {
+            height: height(f64::NAN),
+            ..settings
+        },
+        RowSettings {
+            outline_level: 8,
+            ..settings
+        },
+        RowSettings {
+            style: Some(1),
+            ..settings
+        },
+    ] {
+        let sheet = NewSheet {
+            rows: vec![run],
+            ..plain_sheet()
+        };
+
+        assert_eq!(
+            reason(NewWorkbook {
+                sheets: vec![sheet],
+                ..NewWorkbook::default()
+            }),
+            "The settings of a row are impossible (the row 3 of the sheet Data)."
+        );
     }
 }
 
@@ -96,7 +136,7 @@ fn names_need_a_formula_and_a_sheet_that_exists() {
         &[named("RATE", None, "5"), named("Rate", None, "6")],
     ] {
         let message = reason(NewWorkbook {
-            names,
+            names: names.to_vec(),
             ..one_sheet()
         });
         assert_eq!(
@@ -131,8 +171,8 @@ fn tables_need_names_columns_and_cells_of_their_own() {
     ] {
         let last = tables.last().unwrap();
         let message = reason(NewWorkbook {
-            names,
-            tables,
+            names: names.to_vec(),
+            tables: tables.to_vec(),
             ..one_sheet()
         });
         assert_eq!(
@@ -164,7 +204,7 @@ fn a_link_that_cannot_be_written_is_refused() {
 
     for second in [None, Some(with_lost_name)] {
         let message = reason(NewWorkbook {
-            linked_workbooks: &[Some(book.clone()), second],
+            linked_workbooks: vec![Some(book.clone()), second],
             ..one_sheet()
         });
         assert_eq!(
@@ -218,7 +258,7 @@ fn cells_that_no_program_could_read_are_refused_by_their_address() {
             "formula",
         ),
     ] {
-        let message = write_sheet(&PLAIN_SHEET, &[written])
+        let message = write_sheet(&plain_sheet(), &[written])
             .unwrap_err()
             .to_string();
         assert!(message.contains(fault), "{message}");
@@ -250,9 +290,9 @@ fn a_formula_inside_the_area_of_another_is_refused() {
         ..cell("A1", one)
     };
 
-    assert!(write_sheet(&PLAIN_SHEET, &[array, cell("B2", one)]).is_ok());
-    assert!(write_sheet(&PLAIN_SHEET, &[array, formula("B3", "1", one)]).is_ok());
-    let message = write_sheet(&PLAIN_SHEET, &[array, formula("B2", "1", one)])
+    assert!(write_sheet(&plain_sheet(), &[array, cell("B2", one)]).is_ok());
+    assert!(write_sheet(&plain_sheet(), &[array, formula("B3", "1", one)]).is_ok());
+    let message = write_sheet(&plain_sheet(), &[array, formula("B2", "1", one)])
         .unwrap_err()
         .to_string();
     assert!(message.ends_with("(the cell Data!B2)."), "{message}");
@@ -263,7 +303,7 @@ fn a_formula_inside_the_area_of_another_is_refused() {
 fn a_long_text_opens_again_and_a_longer_one_is_refused() {
     let longest = "\u{e9}".repeat(32_767);
     let file = write_sheet(
-        &PLAIN_SHEET,
+        &plain_sheet(),
         &[cell("A1", WrittenValue::TypedText(&longest))],
     )
     .unwrap();
@@ -274,11 +314,46 @@ fn a_long_text_opens_again_and_a_longer_one_is_refused() {
         WrittenValue::TypedText(&too_long),
         WrittenValue::ResultText(&too_long),
     ] {
-        let message = write_sheet(&PLAIN_SHEET, &[cell("A1", value)])
+        let message = write_sheet(&plain_sheet(), &[cell("A1", value)])
             .unwrap_err()
             .to_string();
         assert!(
             message.ends_with("Excel's limit (the cell Data!A1)."),
+            "{message}"
+        );
+    }
+}
+
+/// Excel refuses the whole workbook for one such formula. One cell is allowed.
+#[test]
+fn a_formula_that_fills_cells_of_a_table_is_refused() {
+    let area = |text: &str| parse_area(text.as_bytes()).unwrap();
+    let filling = |filled: Area| {
+        let formula = Some(WrittenFormula::Spilling {
+            area: filled,
+            text: "_xlfn.SEQUENCE(1,2)",
+        });
+        WrittenCell {
+            formula,
+            ..WrittenCell::new(filled.first(), WrittenValue::Number(1.0))
+        }
+    };
+    let without_header = Table {
+        has_header_row: false,
+        ..table("T", "B2:C4")
+    };
+    let write_filled = |place| {
+        let tables = std::slice::from_ref(&without_header);
+        write_with_tables(tables, &plain_sheet(), &[filling(area(place))])
+    };
+
+    for allowed in ["B2", "D2:E2", "B5:C5", "A1:F1"] {
+        assert!(write_filled(allowed).is_ok(), "{allowed}");
+    }
+    for refused in ["B2:C2", "C3:D3", "A4:B4", "B1:B2"] {
+        let message = write_filled(refused).unwrap_err().to_string();
+        assert!(
+            message.contains("fills several cells of a table"),
             "{message}"
         );
     }

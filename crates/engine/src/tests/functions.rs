@@ -311,4 +311,9 @@ fn lookup_follows_the_cells_past_a_short_result_range() {
     store.set_number(sheet, 3, 1, 99.0, 0);
     store.recompute(sheet);
     assert_eq!(number(&store, sheet, 0, 3), 99.0);
+
+    // Past the last row of the sheet the cells are empty.
+    store.set_formula(sheet, 0, 3, "=LOOKUP(3,A1:A4,B3:B4)", 0);
+    store.recompute(sheet);
+    assert_eq!(number(&store, sheet, 0, 3), 0.0);
 }

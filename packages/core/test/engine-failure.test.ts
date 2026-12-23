@@ -1,12 +1,14 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
 
 import { releaseEngineMemory } from "../src/engine-memory.js";
+import { getEngine } from "../src/engine.js";
 import { SheetwriteError } from "../src/errors.js";
 import { createGrid, GridImpl, initSheetwrite, isSheetwriteReady } from "../src/grid.js";
 import { SheetwriteStore } from "../src/store.js";
 import { StoreDataEngine } from "../src/store/data-engine.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import type { DocumentOp, GridEvents } from "../src/types.js";
+import { XlsxFile } from "../src/xlsx-file.js";
 import { makeColumnarData, makeWorkbook, mountHost } from "./fixtures.js";
 
 beforeAll(async () => {
@@ -175,6 +177,24 @@ describe("engine failure", () => {
     expect(restarted.getCell({ sheet: "s1", row: 0, col: 0 }).resolved).toBe("kept");
     expect(isSheetwriteReady()).toBe(true);
     restarted.dispose();
+  });
+
+  it("stops the engine when it traps while an XLSX file is written", async () => {
+    const file = await XlsxFile.open(undefined, false, { partBytes: 1_000, fileBytes: 1_000 });
+    const { prototype } = getEngine().XlsxExport;
+    const start_sheet = spyOn(prototype, "startPlainSheet").mockImplementation(trap);
+    // After a real trap the file stays borrowed.
+    const free = spyOn(prototype, "free").mockImplementation(() => {
+      throw new Error("attempted to take ownership of Rust value while it was borrowed");
+    });
+    try {
+      expect_engine_failed(caught(() => file.writePlainSheet([]).next()));
+      expect(() => file.dispose()).not.toThrow();
+      expect(isSheetwriteReady()).toBe(false);
+    } finally {
+      start_sheet.mockRestore();
+      free.mockRestore();
+    }
   });
 
   it("stops the engine when the first paint traps", async () => {

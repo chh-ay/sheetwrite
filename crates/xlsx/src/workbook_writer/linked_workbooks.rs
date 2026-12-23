@@ -1,7 +1,7 @@
 use std::io::Write;
 
 use sheetwrite_base::a1_notation::write_area;
-use sheetwrite_base::{Area, Row};
+use sheetwrite_base::{Area, CellError, Row};
 
 use super::{relationship, root};
 use crate::error::Result;
@@ -88,6 +88,10 @@ fn push_cells(xml: &mut String, sheet: &LinkedSheet) {
         xml.push_str("<cell r=\"");
         write_area(Area::new(*at, *at), xml);
         let (value_type, written) = match value {
+            // Excel has neither infinity nor NaN.
+            LinkedValue::Number(number) if !number.is_finite() => {
+                (" t=\"e\"", WrittenValue::Error(CellError::Num))
+            }
             LinkedValue::Number(number) => ("", WrittenValue::Number(*number)),
             LinkedValue::Bool(is_true) => (" t=\"b\"", WrittenValue::Bool(*is_true)),
             LinkedValue::Text(text) => (" t=\"str\"", WrittenValue::ResultText(text)),

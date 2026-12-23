@@ -33,7 +33,7 @@ fn unreadable(cell: &str, text: &str) -> LoadProblem {
     }
 }
 
-fn load(file: Vec<u8>) -> (CellStore, AttachedWorkbook) {
+pub(super) fn load(file: Vec<u8>) -> (CellStore, AttachedWorkbook) {
     let workbook = read(file, 1_000_000).expect("the workbook is sound");
     let mut store = CellStore::new();
     let attached = workbook.attach(&mut store, &[]).expect("the cells fit");
@@ -46,7 +46,7 @@ fn load_sheets(sheets: &[&str]) -> (CellStore, Vec<u32>) {
     (store, attached.sheets)
 }
 
-fn shown(store: &CellStore, sheet: u32, row: usize, column: usize) -> String {
+pub(super) fn shown(store: &CellStore, sheet: u32, row: usize, column: usize) -> String {
     let data = &store.sheets[SheetHandle::from_raw(sheet)];
     let (kind, payload) = data.resolved_cell(row, column, &store.formula_slots);
     match kind {
@@ -65,7 +65,7 @@ fn shown(store: &CellStore, sheet: u32, row: usize, column: usize) -> String {
     }
 }
 
-fn formula(store: &CellStore, sheet: u32, row: usize, column: usize) -> Option<String> {
+pub(super) fn formula(store: &CellStore, sheet: u32, row: usize, column: usize) -> Option<String> {
     store.formula_source(sheet, row, column)
 }
 
@@ -351,15 +351,14 @@ fn names_the_modules_that_a_spill_may_need() {
 }
 
 #[test]
-fn a_reference_too_far_away_spoils_no_nearer_one() {
+fn a_reference_too_far_away_reads_an_empty_cell() {
     let (store, attached) = load(write_workbook(&[
         "<row r=\"1\"><c r=\"A1\"><f>XFD1048576+1</f></c><c r=\"B1\"><f>D9+1</f></c></row>",
     ]));
 
-    assert_eq!(shown(&store, attached.sheets[0], 0, 0), "#REF!");
+    assert_eq!(shown(&store, attached.sheets[0], 0, 0), "1");
     assert_eq!(shown(&store, attached.sheets[0], 0, 1), "1");
-    let problem = LoadProblem::FarReference("Sheet1".to_owned());
-    assert_eq!(attached.problems, [problem]);
+    assert!(attached.problems.is_empty());
 }
 
 #[test]

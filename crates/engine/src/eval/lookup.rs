@@ -375,6 +375,7 @@ impl StorageRange {
     }
 }
 
+use super::clipped_range::ClippedRange;
 use super::matrix::{optional_ast, range_from_ast, EvalMatrix, SPILL_MAX_BYTES};
 use super::{bool_from_value, EvalAt, EvalPass};
 use crate::calc::{Ast, Func};
@@ -410,6 +411,8 @@ enum LookupArg {
 struct WrittenShape {
     rows: usize,
     columns: usize,
+    /// The sheet of a reference; computed values are never larger than stored.
+    sheet: Option<SheetHandle>,
 }
 
 impl WrittenShape {
@@ -417,6 +420,7 @@ impl WrittenShape {
         Self {
             rows: (range.row_end - range.row_start) as usize + 1,
             columns: (range.col_end - range.col_start) as usize + 1,
+            sheet: Some(range.sheet),
         }
     }
 
@@ -447,11 +451,16 @@ impl LookupArg {
         }
     }
 
-    /// The value at row-major `row` and `column`, with `EvalMatrix::get`'s bounds.
+    /// The value at `row` and `column`; `None` outside the written shape.
     fn cell(&self, store: &CellStore, row: usize, column: usize) -> Option<Value> {
         let (rows, columns) = self.shape();
         if row >= rows || column >= columns {
-            return None;
+            let written = self.written();
+            if row >= written.rows || column >= written.columns {
+                return None;
+            }
+
+            return written.sheet.map(|sheet| store.unstored_cell(sheet));
         }
 
         match self {
@@ -635,7 +644,7 @@ impl CellStore {
             Func::XLookup => {
                 let found = self.xlookup_position(arguments, at, pass)?;
                 let result = self.lookup_arg(&arguments[2], at.deeper(), ListPart::Whole, pass)?;
-                let WrittenShape { rows, columns } = result.written();
+                let WrittenShape { rows, columns, .. } = result.written();
 
                 Ok(match found.block(rows, columns)? {
                     Some(block) => result
@@ -1031,7 +1040,12 @@ impl CellStore {
         let rows = matrix.rows;
         let columns = matrix.columns;
         let values = std::mem::take(&mut matrix.values);
-        let written = reference.map_or(WrittenShape { rows, columns }, WrittenShape::of);
+        let computed = WrittenShape {
+            rows,
+            columns,
+            sheet: None,
+        };
+        let written = reference.map_or(computed, WrittenShape::of);
 
         Ok(LookupArg::Values {
             rows,
@@ -1046,30 +1060,26 @@ impl CellStore {
     /// paged sheet takes [`Self::paged_storage_range`]. The structural, shape
     /// and byte checks and their errors are those of `eval_range_matrix`.
     /// `Ok(None)` is a range with a formula or spill cell, a paged range that
-    /// is not fully loaded, or a depth past the literal fast path.
+    /// is not fully loaded, one past the sheet's edge, or a depth past the
+    /// literal fast path.
     fn storage_range(
         &self,
         range: CellRange,
         depth: usize,
     ) -> Result<Option<StorageRange>, FormulaError> {
-        let sheet = range.sheet;
-        let Some(data) = self.sheets.get(sheet.index()) else {
-            return Err(FormulaError::Ref);
-        };
-        if data.cells.row_count() == 0
-            || data.cells.n_cols() == 0
-            || range.row_start as usize >= data.cells.row_count()
-            || range.col_start as usize >= data.cells.n_cols()
-        {
-            return Err(FormulaError::Ref);
+        let ClippedRange {
+            row_start,
+            col_start,
+            rows,
+            columns,
+            is_past_edge,
+        } = ClippedRange::of(self, range)?;
+        if is_past_edge {
+            return Ok(None);
         }
 
-        let row_start = range.row_start as usize;
-        let col_start = range.col_start as usize;
-        let row_end = (range.row_end as usize).min(data.cells.row_count() - 1);
-        let col_end = (range.col_end as usize).min(data.cells.n_cols() - 1);
-        let rows = row_end - row_start + 1;
-        let columns = col_end - col_start + 1;
+        let sheet = range.sheet;
+        let data = &self.sheets[sheet];
         let total = EvalMatrix::validate_reference_shape(rows, columns)?;
         if depth >= FORMULA_RECURSION_LIMIT {
             return Ok(None);
@@ -1082,7 +1092,7 @@ impl CellStore {
         let mut payload_bytes = total
             .checked_mul(size_of::<Value>())
             .ok_or(FormulaError::Num)?;
-        for column in col_start..=col_end {
+        for column in col_start..col_start + columns {
             let column_start = data.cells.index(row_start, column);
             let Some(column_kinds) = kinds.get(column_start..column_start + rows) else {
                 return Ok(None);

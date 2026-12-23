@@ -11,6 +11,7 @@ use crate::types::{
     CellRange, EvalResult, FormulaError, Value, FORMULA_RECURSION_LIMIT, KIND_NUMBER,
 };
 
+use super::clipped_range::ClippedRange;
 use super::info::{error_from_text, error_number};
 use super::matrix::{range_from_ast, EvalMatrix};
 use super::range_criteria::{CriteriaFold, CriteriaRead};
@@ -601,22 +602,25 @@ impl CellStore {
             return None;
         }
 
-        let cells = &self.sheets.get(range.sheet.index())?.cells;
-        let row_start = range.row_start as usize;
-        let row_end = (range.row_end as usize).min(cells.row_count().checked_sub(1)?);
-        let col_end = (range.col_end as usize).min(cells.n_cols().checked_sub(1)?);
+        let clipped = ClippedRange::of(self, range).ok()?;
+        if clipped.is_past_edge {
+            return None;
+        }
+
+        let cells = &self.sheets[range.sheet].cells;
+        let rows = clipped.row_start..clipped.row_start + clipped.rows;
 
         let mut count = 0;
-        for column in range.col_start as usize..=col_end {
+        for column in clipped.col_start..clipped.col_start + clipped.columns {
             let dense = cells.dense_column(column)?;
             let RawCells {
                 kinds: column_kinds,
                 payloads: numbers,
             } = dense.raw_slices();
-            let kinds = column_kinds.get(row_start..=row_end)?;
+            let kinds = column_kinds.get(rows.clone())?;
             // A literal's raw kind is its kind, and a number's payload is its
             // `f64` bits. Formulas and blanks have other raw kinds.
-            count += criterion.count_numbers(kinds, numbers.get(row_start..=row_end)?)?;
+            count += criterion.count_numbers(kinds, numbers.get(rows.clone())?)?;
         }
         Some(count)
     }

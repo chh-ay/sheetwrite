@@ -1,12 +1,17 @@
 import type {
-  CellValue,
   DataValidationOperand,
   DataValidationRule,
   Range,
   SheetSnapshot,
   WorkbookSnapshot,
 } from "@sheetwrite/core";
-import { CELL_ERROR_CODES, cellA1, rangeA1 } from "@sheetwrite/core/codec";
+import {
+  cellA1,
+  rangeA1,
+  type XlsxRelationship,
+  type XlsxRowRun,
+  type XlsxSheetParts,
+} from "@sheetwrite/core/codec";
 
 import { areaA1 } from "./cell-reference.js";
 import type { SheetCharts } from "./chart-write.js";
@@ -19,55 +24,55 @@ import {
   RELATIONSHIPS_NS,
   TWIPS_PER_PIXEL,
 } from "./format.js";
-import { type ContentTypeOverride, relationshipsXml } from "./opc.js";
+import { type ContentTypeOverride, RelationshipNames, relationshipsXml } from "./opc.js";
 import type { SheetSlicerWrite } from "./pivot-slicers.js";
 import { QUERY_TABLE_REL, queryTablePart } from "./query-table.js";
 import {
   assertResource,
   boundedErrorText,
-  checkAbort,
   emitWarning,
   type XlsxCodecContext,
 } from "./resources.js";
 import { slicerListExtensions } from "./slicers.js";
 import { StylesRegistry } from "./styles.js";
 import { autoFilterXml } from "./writer-autofilter.js";
-import {
-  cellXml,
-  type FormulaValue,
-  hyperlinkStyledRows,
-  quotedSheet,
-  type SheetDynamicArrays,
-  type SpillOutput,
-  spillKey,
-} from "./writer-cells.js";
+import { quotedSheet, sheetRows } from "./writer-cells.js";
 import { conditionalFormatsXml } from "./writer-conditional.js";
 import { appendTableRule, sortStateFits, tableXml } from "./writer-tables.js";
 import type { AbsoluteCell, WorkbookWriteHook, ExtraRelationship } from "./writer.js";
 import { encodeXstring, escapeXml, XmlBuffer } from "./xml.js";
 import { type ZipPart } from "./zip.js";
 
-export interface SheetWriteResult {
-  readonly relationships?: Uint8Array;
-  readonly comments?: Uint8Array;
-  readonly vml?: Uint8Array;
-  readonly chartParts?: readonly ZipPart[];
-  readonly chartOverrides?: readonly ContentTypeOverride[];
-  readonly tables: {
+interface SheetTablePart {
+  readonly part: string;
+  readonly xml: Uint8Array;
+  /** The table's queryTable part and its relationships, when a saved query fills it. */
+  readonly queryTable?: {
     readonly part: string;
     readonly xml: Uint8Array;
-    /** The table's queryTable part and its relationships, when a saved query fills it. */
-    readonly queryTable?: {
-      readonly part: string;
-      readonly xml: Uint8Array;
-      readonly rels: Uint8Array;
-      /** The queryTable's name, which a hidden defined name gives the table's range. */
-      readonly name: string;
-      readonly range: Range;
-    };
-  }[];
-  /** Whether a cell was written as a dynamic array, which needs `xl/metadata.xml`. */
-  readonly dynamicArrays: boolean;
+    readonly rels: Uint8Array;
+    /** The queryTable's name, which a hidden defined name gives the table's range. */
+    readonly name: string;
+    readonly range: Range;
+  };
+}
+
+/** The parts that belong to a sheet. */
+interface SheetPartsBeside {
+  readonly comments: Uint8Array | undefined;
+  readonly vml: Uint8Array | undefined;
+  readonly chartParts: readonly ZipPart[];
+  readonly chartOverrides: readonly ContentTypeOverride[];
+  readonly tables: readonly SheetTablePart[];
+}
+
+interface SheetAttachments extends SheetPartsBeside {
+  readonly relationships: readonly XlsxRelationship[];
+  readonly extensions: readonly string[];
+}
+
+export interface SheetDescription extends SheetPartsBeside {
+  readonly parts: XlsxSheetParts;
 }
 
 /**
@@ -75,7 +80,7 @@ export interface SheetWriteResult {
  * keeps. The chart writer loads only for workbooks with charts, so a sheet of
  * a workbook without them has none.
  */
-export type SheetChartWriter = (keptParts: ReadonlySet<string>) => SheetCharts | undefined;
+type SheetChartWriter = (keptParts: ReadonlySet<string>) => SheetCharts | undefined;
 
 /** As many characters as Excel lets a cell hold. */
 const NOTE_LENGTH_MAX = 32_767;
@@ -208,90 +213,6 @@ function validation_xml(
   return `<dataValidation ${attributes}>${formulas.map((formula, index) => `<formula${index + 1}>${escapeXml(encodeXstring(String(formula)))}</formula${index + 1}>`).join("")}</dataValidation>`;
 }
 
-function index_sheet_rows(sheet: SheetSnapshot) {
-  const by_row = new Map<number, AbsoluteCell[]>();
-  // Blocks list their cells row by row, so most cells join the previous cell's row.
-  let last_row = -1;
-  let row_cells: AbsoluteCell[] = [];
-  for (const block of sheet.cells) {
-    for (const source of block.cells) {
-      const row = block.startRow + source.rowOffset;
-      const col = block.startCol + source.colOffset;
-      if (row < 0 || row >= sheet.rowCount || col < 0 || col >= sheet.columns.length) continue;
-      if (row !== last_row) {
-        last_row = row;
-        const known = by_row.get(row);
-        row_cells = known ?? [];
-        if (known === undefined) by_row.set(row, row_cells);
-      }
-      row_cells.push({ row, col, source });
-    }
-  }
-  return by_row;
-}
-
-/**
- * Add the values each spill shows in the cells it covers, which Excel files
- * keep there. A covered cell with only a style keeps its style, and an error
- * is an error cell, as Excel writes it. Each row's column index is built once
- * and kept up to date, so many spills on one row cost no more than their
- * cells. Returns the `spillKey` of each covered error cell.
- */
-function add_spill_values(
-  sheet: SheetSnapshot,
-  by_row: Map<number, AbsoluteCell[]>,
-  spills: readonly SpillOutput[],
-  context: XlsxCodecContext,
-): Set<number> {
-  const spilled_errors = new Set<number>();
-  const column_indexes = new Map<number, Map<number, number>>();
-  let written = 0;
-  for (const spill of spills) {
-    const row_end = Math.min(spill.row + spill.rows, sheet.rowCount);
-    const col_end = Math.min(spill.col + spill.cols, sheet.columns.length);
-    for (let row = spill.row; row < row_end; row++) {
-      let cells = by_row.get(row);
-      if (cells === undefined) {
-        cells = [];
-        by_row.set(row, cells);
-      }
-      let index_by_col = column_indexes.get(row);
-      if (index_by_col === undefined) {
-        index_by_col = new Map(cells.map((cell, index) => [cell.col, index]));
-        column_indexes.set(row, index_by_col);
-      }
-      for (let col = spill.col; col < col_end; col++) {
-        if (row === spill.row && col === spill.col) continue;
-        written += 1;
-        if ((written & 4_095) === 0) checkAbort(context);
-        const value = spill.values[(row - spill.row) * spill.cols + col - spill.col] ?? null;
-        const error =
-          typeof value === "string" && value.startsWith("#")
-            ? CELL_ERROR_CODES.find((code) => code === value)
-            : undefined;
-        if (error !== undefined) spilled_errors.add(spillKey(row, col));
-        const cell_value: CellValue =
-          error === undefined ? { kind: "literal", value } : { kind: "error", error };
-        const index = index_by_col.get(col);
-        const existing = index === undefined ? undefined : cells[index];
-        if (index !== undefined && existing !== undefined) {
-          cells[index] = { ...existing, source: { ...existing.source, value: cell_value } };
-        } else if (value !== null) {
-          index_by_col.set(col, cells.length);
-          cells.push({
-            row,
-            col,
-            source: { rowOffset: row, colOffset: col, value: cell_value },
-          });
-        }
-      }
-    }
-  }
-  // A row the spills only passed with empty values writes no `<row>`.
-  for (const row of column_indexes.keys()) if (by_row.get(row)?.length === 0) by_row.delete(row);
-  return spilled_errors;
-}
-
 interface WorksheetOutlines {
   readonly outlineLevels: ReadonlyMap<number, number>;
   readonly collapsedOutlineRows: ReadonlySet<number>;
@@ -323,16 +244,18 @@ function sheet_outlines(sheet: SheetSnapshot, context: XlsxCodecContext): Worksh
   };
 }
 
-function append_sheet_header(xml: XmlBuffer, sheet: SheetSnapshot, styles: StylesRegistry): void {
-  xml.append('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>');
-  xml.append(`<worksheet xmlns="${MAIN_NS}" xmlns:r="${RELATIONSHIPS_NS}">`);
+function sheet_properties(sheet: SheetSnapshot): string {
   // `<tabColor>` comes before `<outlinePr>` in `<sheetPr>`.
   const tab_color =
     sheet.tabColor && /^#[\dA-Fa-f]{6}$/u.test(sheet.tabColor)
       ? `<tabColor rgb="FF${sheet.tabColor.slice(1).toUpperCase()}"/>`
       : "";
   const outline = sheet.rowGroups?.length ? '<outlinePr summaryBelow="1"/>' : "";
-  if (tab_color || outline) xml.append(`<sheetPr>${tab_color}${outline}</sheetPr>`);
+  return tab_color || outline ? `<sheetPr>${tab_color}${outline}</sheetPr>` : "";
+}
+
+/** Appends the elements from `<dimension>` to `<cols>`. */
+function append_sheet_views(xml: XmlBuffer, sheet: SheetSnapshot, styles: StylesRegistry): void {
   const max_row = Math.max(1, sheet.rowCount);
   const max_col = Math.max(0, sheet.columns.length - 1);
   xml.append(`<dimension ref="A1:${cellA1(max_row - 1, max_col)}"/>`);
@@ -393,60 +316,6 @@ function append_sheet_header(xml: XmlBuffer, sheet: SheetSnapshot, styles: Style
     }
     xml.append("</cols>");
   }
-}
-
-function* write_sheet_rows(
-  xml: XmlBuffer,
-  snapshot: WorkbookSnapshot,
-  sheet: SheetSnapshot,
-  styles: StylesRegistry,
-  context: XlsxCodecContext,
-  rows: ReadonlySet<number>,
-  by_row: ReadonlyMap<number, AbsoluteCell[]>,
-  row_metadata: ReadonlyMap<number, NonNullable<SheetSnapshot["rowMeta"]>[number][1]>,
-  outlines: WorksheetOutlines,
-  /** Rows the AutoFilter hides, which Excel stores hidden. */
-  filtered: ReadonlySet<number>,
-  hook: WorkbookWriteHook | undefined,
-  arrays: SheetDynamicArrays,
-): Generator<Uint8Array> {
-  const {
-    collapsedOutlineRows: collapsed_outline_rows,
-    outlineLevels: outline_levels,
-    collapsedSummaries: collapsed_summaries,
-  } = outlines;
-  xml.append("<sheetData>");
-  let processed = 0;
-  const source_rows =
-    hook?.cellRows?.(sheet) ??
-    [...rows]
-      .sort((left, right) => left - right)
-      .map((row) => ({
-        row,
-        cells: (by_row.get(row) ?? []).sort((left, right) => left.col - right.col),
-      }));
-  const styled_rows = sheet.hyperlinks?.length
-    ? hyperlinkStyledRows(sheet, source_rows)
-    : source_rows;
-  for (const { row, cells } of styled_rows) {
-    const meta = row_metadata.get(row);
-    const hidden = meta?.hidden || collapsed_outline_rows.has(row) || filtered.has(row);
-    const outline_level = outline_levels.get(row);
-    xml.append(
-      `<row r="${row + 1}"${meta?.height !== undefined ? ` ht="${(meta.height * 72) / 96}" customHeight="1"` : ""}${hidden ? ' hidden="1"' : ""}${outline_level ? ` outlineLevel="${outline_level}"` : ""}${collapsed_summaries.has(row) ? ' collapsed="1"' : ""}>`,
-    );
-    for (const cell of cells) {
-      processed += 1;
-      if ((processed & 4_095) === 0) checkAbort(context);
-      xml.append(cellXml(sheet, cell, styles, context, arrays));
-      const chunk = xml.drain();
-      if (chunk) yield* chunk;
-    }
-    xml.append("</row>");
-    const chunk = xml.drain();
-    if (chunk) yield* chunk;
-  }
-  xml.append("</sheetData>");
 }
 
 /** Appends the sheet's format elements; returns its conditional formats' x14 extension, if any. */
@@ -540,28 +409,17 @@ function append_sheet_relationships(
   slicers: SheetSlicerWrite | undefined,
   pictures: readonly DrawingObject[],
   by_row: ReadonlyMap<number, readonly AbsoluteCell[]>,
-): Omit<SheetWriteResult, "dynamicArrays"> & { readonly extensions: readonly string[] } {
+): SheetAttachments {
   let comments: Uint8Array | undefined;
   let vml: Uint8Array | undefined;
-  const relationship_entries: {
-    id: string;
-    type: string;
-    target: string;
-    external?: boolean;
-  }[] = [];
-  let next_relationship_id = 1;
+  const relationships = new RelationshipNames(`xl/worksheets/sheet${sheet_number}.xml`);
   let legacy_drawing_id: string | undefined;
   if (sheet.notes?.length) {
-    const comments_id = `rId${next_relationship_id++}`;
-    legacy_drawing_id = `rId${next_relationship_id++}`;
-    relationship_entries.push(
-      { id: comments_id, type: COMMENTS_REL, target: `../comments${sheet_number}.xml` },
-      {
-        id: legacy_drawing_id,
-        type: VML_REL,
-        target: `../drawings/vmlDrawing${sheet_number}.vml`,
-      },
-    );
+    relationships.add({ type: COMMENTS_REL, target: `../comments${sheet_number}.xml` });
+    legacy_drawing_id = relationships.add({
+      type: VML_REL,
+      target: `../drawings/vmlDrawing${sheet_number}.vml`,
+    });
     comments = comments_xml(sheet, context);
     vml = comments_vml(sheet, context);
   }
@@ -576,9 +434,7 @@ function append_sheet_relationships(
         ? ""
         : ` display="${escapeXml(encodeXstring(hyperlink.display))}"`;
     if (hyperlink.target.kind === "external") {
-      const relationship_id = `rId${next_relationship_id++}`;
-      relationship_entries.push({
-        id: relationship_id,
+      const relationship_id = relationships.add({
         type: HYPERLINK_REL,
         target: hyperlink.target.url,
         external: true,
@@ -614,20 +470,10 @@ function append_sheet_relationships(
     name: `xl/worksheets/sheet${sheet_number}.xml`,
     firstTableId: table_start_id,
   });
-  const extra_ids = (sheet_hook?.relationships ?? []).map((relationship) => {
-    const id = `rId${next_relationship_id++}`;
-    relationship_entries.push({ ...relationship, id });
-    return id;
-  });
+  const extra_ids = (sheet_hook?.relationships ?? []).map((extra) => relationships.add(extra));
   // Pivot tables have no worksheet element; Excel finds them through relationships.
-  for (const relationship of pivot_relationships) {
-    relationship_entries.push({ ...relationship, id: `rId${next_relationship_id++}` });
-  }
-  const slicer_ids = (slicers?.relationships ?? []).map((relationship) => {
-    const id = `rId${next_relationship_id++}`;
-    relationship_entries.push({ ...relationship, id });
-    return id;
-  });
+  for (const relationship of pivot_relationships) relationships.add(relationship);
+  const slicer_ids = (slicers?.relationships ?? []).map((extra) => relationships.add(extra));
   // Kept parts may use any name, including the ones generated for charts here.
   const kept_parts = new Set(
     sheet.charts?.length
@@ -645,24 +491,18 @@ function append_sheet_relationships(
     const drawing = drawingParts(drawing_part, drawn, context);
     chart_parts.push(...drawing.parts);
     chart_overrides.push(drawing.override);
-    const id = `rId${next_relationship_id++}`;
-    relationship_entries.push({ id, type: DRAWING_REL, target: `/${drawing_part}` });
+    const id = relationships.add({ type: DRAWING_REL, target: `/${drawing_part}` });
     // CT_Worksheet places `<drawing>` after `<hyperlinks>` and before `<legacyDrawing>`.
     xml.append(`<drawing r:id="${id}"/>`);
   }
   xml.append(sheet_hook?.beforeLegacyDrawing?.(extra_ids) ?? "");
   if (legacy_drawing_id) xml.append(`<legacyDrawing r:id="${legacy_drawing_id}"/>`);
-  next_relationship_id = Math.max(next_relationship_id, 3);
   const table_relationship_ids: string[] = [];
   const tables = (sheet.tables ?? []).map((table, index) => {
     const native_id = table_start_id + index;
-    const relationship_id = `rId${next_relationship_id++}`;
-    table_relationship_ids.push(relationship_id);
-    relationship_entries.push({
-      id: relationship_id,
-      type: TABLE_REL,
-      target: `../tables/table${native_id}.xml`,
-    });
+    table_relationship_ids.push(
+      relationships.add({ type: TABLE_REL, target: `../tables/table${native_id}.xml` }),
+    );
     const binding = hook?.queryTable?.(table);
     const query_table = binding && queryTablePart(table, native_id, binding);
     return {
@@ -705,10 +545,8 @@ function append_sheet_relationships(
     }
     xml.append("</tableParts>");
   }
-  const relationships =
-    relationship_entries.length > 0 ? relationshipsXml(relationship_entries, context) : undefined;
   return {
-    relationships,
+    relationships: relationships.listed,
     comments,
     vml,
     tables,
@@ -721,89 +559,104 @@ function append_sheet_relationships(
   };
 }
 
-export function* writeSheet(
-  snapshot: WorkbookSnapshot,
+/** The rows with settings of their own, equal ones below each other as one run. */
+function row_runs(
   sheet: SheetSnapshot,
-  styles: StylesRegistry,
-  context: XlsxCodecContext,
-  sheetNumber: number,
-  tableStartId: number,
-  hook?: WorkbookWriteHook,
-  pivotRelationships: readonly ExtraRelationship[] = [],
-  /** Writes the sheet's charts, with the points of each chart cached in its part. */
-  writeCharts?: SheetChartWriter,
-  filteredRows: readonly number[] = [],
-  /** The sheet's installed spills, whose values the export writes in the covered cells. */
-  spills: readonly SpillOutput[] = [],
-  /** The sheet's formula values, which the export writes as each formula's cached value. */
-  formulaValues: readonly FormulaValue[] = [],
-  /** The sheet's slicers and timelines written as Excel parts. */
-  slicers?: SheetSlicerWrite,
-  /** The sheet's pictures, in drawing order, drawn under its charts. */
-  pictures: readonly DrawingObject[] = [],
-): Generator<Uint8Array, SheetWriteResult> {
-  const by_row = index_sheet_rows(sheet);
-  const spilled_errors = add_spill_values(sheet, by_row, spills, context);
-  const arrays: SheetDynamicArrays = {
-    spills: new Map(spills.map((spill) => [spillKey(spill.row, spill.col), spill])),
-    values: new Map(formulaValues.map((value) => [spillKey(value.row, value.col), value])),
-    spilledErrors: spilled_errors,
-    written: false,
-  };
-  const row_metadata = new Map(sheet.rowMeta ?? []);
-
-  const outlines = sheet_outlines(sheet, context);
+  outlines: WorksheetOutlines,
+  filtered: ReadonlySet<number>,
+): XlsxRowRun[] {
+  const settings = new Map(sheet.rowMeta ?? []);
   const rows = new Set([
-    ...by_row.keys(),
-    ...row_metadata.keys(),
+    ...settings.keys(),
     ...outlines.outlineLevels.keys(),
     ...outlines.collapsedSummaries,
-    ...filteredRows,
+    ...filtered,
   ]);
 
-  const xml = new XmlBuffer(context);
-  append_sheet_header(xml, sheet, styles);
+  const runs: XlsxRowRun[] = [];
+  for (const row of [...rows].sort((left, right) => left - right)) {
+    const { height, hidden } = settings.get(row) ?? {};
+    const run: XlsxRowRun = {
+      first: row,
+      last: row,
+      height: height === undefined ? undefined : (height * 72) / 96,
+      hasOwnHeight: height !== undefined,
+      isHidden: hidden === true || outlines.collapsedOutlineRows.has(row) || filtered.has(row),
+      outlineLevel: outlines.outlineLevels.get(row) ?? 0,
+      isCollapsed: outlines.collapsedSummaries.has(row),
+    };
+    const above = runs.at(-1);
+    const continues =
+      above?.last === row - 1 &&
+      above.height === run.height &&
+      above.isHidden === run.isHidden &&
+      above.outlineLevel === run.outlineLevel &&
+      above.isCollapsed === run.isCollapsed;
+    if (continues) runs[runs.length - 1] = { ...run, first: above.first };
+    else runs.push(run);
+  }
+  return runs;
+}
 
-  yield* write_sheet_rows(
-    xml,
+/** What `describeSheet` needs besides the sheet itself. */
+export interface SheetSources {
+  readonly styles: StylesRegistry;
+  readonly context: XlsxCodecContext;
+  readonly sheetNumber: number;
+  readonly tableStartId: number;
+  readonly hook: WorkbookWriteHook | undefined;
+  readonly pivotRelationships: readonly ExtraRelationship[] | undefined;
+  /** Writes the sheet's charts, with the points of each chart cached in its part. */
+  readonly writeCharts: SheetChartWriter | undefined;
+  /** The rows that AutoFilters hide, which Excel stores hidden. */
+  readonly filteredRows: readonly number[] | undefined;
+  /** The sheet's slicers and timelines written as Excel parts. */
+  readonly slicers: SheetSlicerWrite | undefined;
+  /** The sheet's pictures, in drawing order, drawn under its charts. */
+  readonly pictures: readonly DrawingObject[];
+}
+
+/** All of a sheet but its cells. */
+export function describeSheet(
+  snapshot: WorkbookSnapshot,
+  sheet: SheetSnapshot,
+  sources: SheetSources,
+): SheetDescription {
+  const { styles, context, sheetNumber: sheet_number } = sources;
+  const outlines = sheet_outlines(sheet, context);
+  const before = new XmlBuffer(context);
+  append_sheet_views(before, sheet, styles);
+
+  const after = new XmlBuffer(context);
+  const conditional_extension = append_sheet_formats(after, sheet, styles, context, sheet_number);
+  const { extensions, relationships, ...attachments } = append_sheet_relationships(
+    after,
     snapshot,
     sheet,
     styles,
     context,
-    rows,
-    by_row,
-    row_metadata,
-    outlines,
-    new Set(filteredRows),
-    hook,
-    arrays,
+    sheet_number,
+    sources.tableStartId,
+    sources.hook,
+    sources.pivotRelationships ?? [],
+    sources.writeCharts,
+    sources.slicers,
+    sources.pictures,
+    sheet.tables?.some(({ totalsRow: has_totals }) => has_totals) ? sheetRows(sheet) : new Map(),
   );
 
-  const conditional_extension = append_sheet_formats(xml, sheet, styles, context, sheetNumber);
-
-  const { extensions, ...result } = append_sheet_relationships(
-    xml,
-    snapshot,
-    sheet,
-    styles,
-    context,
-    sheetNumber,
-    tableStartId,
-    hook,
-    pivotRelationships,
-    writeCharts,
-    slicers,
-    pictures,
-    by_row,
-  );
-  // CT_Worksheet ends with `<extLst>`, after `<tableParts>`. Excel writes the
-  // conditional formats' extension before slicers and timelines.
-  const sheet_extensions = conditional_extension
-    ? [conditional_extension, ...extensions]
-    : extensions;
-  if (sheet_extensions.length > 0) xml.append(`<extLst>${sheet_extensions.join("")}</extLst>`);
-  xml.append("</worksheet>");
-  const chunk = xml.drain(true);
-  if (chunk) yield* chunk;
-  return { ...result, dynamicArrays: arrays.written };
+  return {
+    ...attachments,
+    parts: {
+      name: sheet.name,
+      visibility: sheet.visibility ?? "visible",
+      rows: row_runs(sheet, outlines, new Set(sources.filteredRows)),
+      properties: sheet_properties(sheet),
+      beforeCells: before.text(),
+      afterCells: after.text(),
+      // Excel writes the conditional formats' extension before slicers and timelines.
+      extensions: [conditional_extension, ...extensions].join(""),
+      relationships,
+    },
+  };
 }

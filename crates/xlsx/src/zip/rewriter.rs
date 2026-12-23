@@ -5,6 +5,7 @@ use rustc_hash::FxHashMap;
 use super::reader::Archive;
 use super::writer::{ArchiveWriter, CopiedEntry};
 use crate::error::Result;
+use crate::limits::Limits;
 
 pub(crate) enum PartChange {
     /// The new bytes, not compressed.
@@ -19,7 +20,8 @@ pub(crate) fn rewrite<F: Read + Seek, W: Write>(
     changes: &FxHashMap<String, PartChange>,
     output: W,
 ) -> Result<W> {
-    let mut writer = ArchiveWriter::new(output);
+    // The archive was opened, so its size was accepted.
+    let mut writer = ArchiveWriter::new(output, Limits::NONE);
 
     for entry in archive.raw_entries()? {
         let part = entry.name.as_ref();

@@ -16,6 +16,7 @@ use crate::types::{
     KIND_ERROR, KIND_FORMULA, KIND_NUMBER, KIND_STRING, LITERAL_KIND_BITS,
 };
 
+use super::clipped_range::ClippedRange;
 use super::matrix::{EvalMatrix, SPILL_MAX_BYTES};
 use super::not_loaded;
 use super::paired_sums::{PairTotals, PairedSums};
@@ -39,6 +40,9 @@ pub(super) struct RangeView<'a> {
     pub(super) col_start: usize,
     rows: usize,
     columns: usize,
+    /// No cell of the view is stored; see [`ClippedRange`]. Every read answers
+    /// this before it looks for a cell.
+    pub(super) is_past_edge: bool,
     pub(super) depth: usize,
 }
 
@@ -79,8 +83,7 @@ impl<'a> RangeView<'a> {
     }
 
     /// Clips `range` to the sheet without a size limit, for readers that
-    /// apply their own. A missing sheet or a range that starts outside it is
-    /// `#REF!`. No cell is read.
+    /// apply their own. A missing sheet is `#REF!`. No cell is read.
     pub(super) fn clipped(
         store: &'a CellStore,
         range: CellRange,
@@ -88,18 +91,13 @@ impl<'a> RangeView<'a> {
     ) -> Result<Self, FormulaError> {
         let sheet = range.sheet;
         let data = store.sheets.get(sheet.index()).ok_or(FormulaError::Ref)?;
-        let row_start = range.row_start as usize;
-        let col_start = range.col_start as usize;
-        if data.cells.row_count() == 0
-            || data.cells.n_cols() == 0
-            || row_start >= data.cells.row_count()
-            || col_start >= data.cells.n_cols()
-        {
-            return Err(FormulaError::Ref);
-        }
-
-        let row_end = (range.row_end as usize).min(data.cells.row_count() - 1);
-        let col_end = (range.col_end as usize).min(data.cells.n_cols() - 1);
+        let ClippedRange {
+            row_start,
+            col_start,
+            rows,
+            columns,
+            is_past_edge,
+        } = ClippedRange::of(store, range)?;
 
         Ok(Self {
             store,
@@ -108,8 +106,9 @@ impl<'a> RangeView<'a> {
             written: range,
             row_start,
             col_start,
-            rows: row_end - row_start + 1,
-            columns: col_end - col_start + 1,
+            rows,
+            columns,
+            is_past_edge,
             depth,
         })
     }
@@ -123,7 +122,7 @@ impl<'a> RangeView<'a> {
     /// Formula, typed error, spill, paged and depth-limited reads use the cell
     /// cursor instead.
     pub(super) fn literal_columns(&self) -> Option<LiteralColumns<'a>> {
-        LiteralSources::new(self.data, self.depth)?;
+        self.literal_sources()?;
 
         #[cfg(test)]
         if super::range_reader::LITERAL_COLUMNS_OFF.with(std::cell::Cell::get) {
@@ -168,6 +167,10 @@ impl<'a> RangeView<'a> {
             return Value::Error(error);
         }
 
+        if self.is_past_edge {
+            return Value::Blank;
+        }
+
         let sheet_row = self.row_start + row;
         let sheet_col = self.col_start + column;
         if !self.data.cells.is_loaded(sheet_row, sheet_col) {
@@ -178,8 +181,18 @@ impl<'a> RangeView<'a> {
         self.loaded_value(literals, sheet_row, sheet_col, pass)
     }
 
+    /// The dense literal sources of the sheet, when the view has cells there.
+    fn literal_sources(&self) -> Option<LiteralSources<'a>> {
+        if self.is_past_edge {
+            return None;
+        }
+
+        LiteralSources::new(self.data, self.depth)
+    }
+
     /// The value of a loaded cell at a sheet `row` and `column`: its literal
     /// when `literals` holds one, otherwise its evaluated formula.
+    #[inline]
     fn loaded_value(
         &self,
         literals: Option<LiteralSources<'_>>,
@@ -207,6 +220,14 @@ impl<'a> RangeView<'a> {
         sink: &mut impl NumberSink,
     ) -> Result<(), FormulaError> {
         self.charge_preview(RangeRead::Typed)?;
+
+        if self.is_past_edge {
+            for _ in 0..self.rows * self.columns {
+                sink.skipped();
+            }
+            return Ok(());
+        }
+
         if let Some(literals) = LiteralSources::new(self.data, self.depth) {
             return self.scan_dense_numbers(literals, pass, sink);
         }
@@ -333,7 +354,7 @@ impl<'a> RangeView<'a> {
     /// The payloads of a view of one dense column where every cell is a typed
     /// number.
     fn number_column(&self) -> Option<&'a [u64]> {
-        LiteralSources::new(self.data, self.depth)?;
+        self.literal_sources()?;
         if self.columns != 1 {
             return None;
         }
@@ -360,11 +381,11 @@ impl<'a> RangeView<'a> {
         let RawCells {
             kinds: left_kinds,
             payloads: left_payloads,
-        } = LiteralSources::new(self.data, self.depth)?.sources.raw();
+        } = self.literal_sources()?.sources.raw();
         let RawCells {
             kinds: right_kinds,
             payloads: right_payloads,
-        } = LiteralSources::new(other.data, other.depth)?.sources.raw();
+        } = other.literal_sources()?.sources.raw();
         let strings = &self.store.strings;
 
         for ((left_row, left_col), (right_row, right_col)) in self.cells().zip(other.cells()) {
@@ -424,6 +445,10 @@ impl<'a> RangeView<'a> {
         sink: &mut impl CellSink,
     ) -> Result<(), FormulaError> {
         self.charge_preview(RangeRead::Typed)?;
+        if self.is_past_edge {
+            return Ok(());
+        }
+
         let literals =
             LiteralSources::new(self.data, self.depth).map(|sources| sources.sources.raw());
         let (cells, strings) = (&self.data.cells, &self.store.strings);
@@ -475,6 +500,10 @@ impl<'a> RangeView<'a> {
         let total = self.rows * self.columns;
         self.charge_preview(RangeRead::Cells)?;
         preview_limits::array(total)?;
+        if self.is_past_edge {
+            return Ok(self.empty_matrix());
+        }
+
         self.check_text_budget(total)?;
 
         let literals = LiteralSources::new(self.data, self.depth);
@@ -488,8 +517,20 @@ impl<'a> RangeView<'a> {
         Ok(EvalMatrix::new(self.rows, self.columns, values))
     }
 
+    /// Out of line, so that [`Self::materialize`] stays small.
+    #[cold]
+    #[inline(never)]
+    fn empty_matrix(&self) -> EvalMatrix {
+        let values = vec![Value::Blank; self.rows * self.columns];
+        EvalMatrix::new(self.rows, self.columns, values)
+    }
+
     /// Charges one whole read of the view against a result preview's limits.
     pub(super) fn charge_preview(&self, read: RangeRead) -> Result<(), FormulaError> {
+        if self.is_past_edge {
+            return Ok(());
+        }
+
         preview_limits::range(
             self.data,
             (self.row_start, self.col_start),
@@ -859,32 +900,6 @@ impl ValueRows {
                 }
                 EvalMatrix::new(reader.len, reader.columns, values)
             }
-        }
-    }
-}
-
-/// A function argument read as an array: a written range in place, or rows
-/// of values another function computed.
-pub(super) enum ArrayView<'a> {
-    Range(RangeView<'a>),
-    Rows(ValueRows),
-}
-
-impl ArrayView<'_> {
-    pub(super) fn shape(&self) -> (usize, usize) {
-        match self {
-            Self::Range(range) => range.shape(),
-            Self::Rows(rows) => rows.shape(),
-        }
-    }
-
-    /// The value at a zero-based `row` and `column`; `#REF!` outside the array.
-    pub(super) fn cell(&self, row: usize, column: usize, pass: &mut EvalPass<'_>) -> Value {
-        match self {
-            Self::Range(range) => range.cell(row, column, pass),
-            Self::Rows(rows) => rows
-                .value(row, column)
-                .map_or(Value::Error(FormulaError::Ref), Clone::clone),
         }
     }
 }
