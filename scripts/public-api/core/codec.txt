@@ -627,7 +627,7 @@ function validWorkbookTableXmlElement
     characters: number;
   }): boolean
 
-function validateBuiltWorkbookSnapshot
+function validatePlainWorkbookSnapshot
   (input: unknown, options?: SnapshotValidationOptions): DocumentValidationResult
 
 function validateSheetName

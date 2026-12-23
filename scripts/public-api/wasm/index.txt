@@ -1032,6 +1032,9 @@ function convertXlsxFormulas
 function createEngine
   (source?: EngineSource | WebAssembly.Module): Promise<EngineInstance>
 
+function createEngineFromModule
+  (module: WebAssembly.Module): EngineInstance
+
 function csvUsedSize
   (store: CellStore, sheet: number, columns: Uint32Array | number[], rows?: Uint32Array | number[] | null): Uint32Array
 
