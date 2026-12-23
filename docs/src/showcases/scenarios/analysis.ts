@@ -177,8 +177,6 @@ export function analysisWorkbook(orders: StoryOrders): Workbook {
               : index === 1
                 ? SUMMARY_COLUMN_LABELS_WIDTH
                 : SUMMARY_VALUE_WIDTH,
-          // General: numbers right-align and the "Column Labels" caption left-aligns, as in Excel.
-          type: index === 0 ? ("text" as const) : ("general" as const),
           ...(index === 0 ? {} : { numberFormat: REVENUE_FORMAT }),
         })),
       },
@@ -190,7 +188,6 @@ export function analysisWorkbook(orders: StoryOrders): Workbook {
           key: `c${index}`,
           header: "",
           width: MIX_COLUMN_WIDTH,
-          type: index < 2 ? ("text" as const) : ("general" as const),
         })),
       },
     ],

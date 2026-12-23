@@ -34,7 +34,6 @@ const CUSTOMERS = [
 
 /** The data sheet's columns: Orders in A:C, a gap, then Customers in E:F. */
 const DATA_COLUMNS = ["Customer", "Qty", "Price", "", "ID", "Region"];
-const TEXT_COLUMNS: Readonly<Record<number, true>> = { 0: true, 4: true, 5: true };
 
 const workbook: Workbook = {
   activeSheet: "data",
@@ -47,7 +46,6 @@ const workbook: Workbook = {
         key: `c${index}`,
         header: header || " ",
         width: 90,
-        type: TEXT_COLUMNS[index] ? ("text" as const) : ("number" as const),
       })),
       tables: [
         {

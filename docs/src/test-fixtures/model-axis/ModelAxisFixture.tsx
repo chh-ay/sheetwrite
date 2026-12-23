@@ -35,13 +35,7 @@ const CUSTOMERS = [
 ] as const;
 
 /** The data sheet's columns: Sales in A:B, a gap, then Customers in D:E. */
-const DATA_COLUMNS = [
-  ["Customer", "text"],
-  ["Qty", "number"],
-  [" ", "text"],
-  ["ID", "text"],
-  ["Region", "text"],
-] as const;
+const DATA_COLUMNS = ["Customer", "Qty", " ", "ID", "Region"];
 
 const workbook: Workbook = {
   activeSheet: "data",
@@ -50,12 +44,7 @@ const workbook: Workbook = {
       id: "data",
       name: "Data",
       rowCount: CUSTOMERS.length + 2,
-      columns: DATA_COLUMNS.map(([header, type], index) => ({
-        key: `c${index}`,
-        header,
-        width: 90,
-        type,
-      })),
+      columns: DATA_COLUMNS.map((header, index) => ({ key: `c${index}`, header, width: 90 })),
       tables: [
         {
           id: "sales",

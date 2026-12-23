@@ -41,7 +41,6 @@ const workbook: Workbook = {
         key: `c${index}`,
         header,
         width: 90,
-        type: index === 1 || index === 2 ? ("text" as const) : ("number" as const),
       })),
       tables: [
         {

@@ -63,7 +63,6 @@ function snapshot(
           key: `c${col}`,
           header: String.fromCharCode(65 + col),
           width: 80,
-          type: rows.some((row) => typeof row[col] === "number") ? "number" : "text",
         })),
         ...(tables ? { tables } : {}),
         cells: [
