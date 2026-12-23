@@ -31,6 +31,7 @@ import {
   type ReadableSheet,
   type SavedCell,
 } from "./observe.js";
+import { type MarkedCells, SpillMarks } from "./spill-marks.js";
 import type {
   AreaReading,
   CellInput,
@@ -90,9 +91,12 @@ interface Image {
   order: number[];
   names: string[];
   definitions: Definitions;
+  marks: MarkedCells;
 }
 
 interface HistoryEntry {
+  /** The spill marks before the edit and after it. */
+  marks: { before: MarkedCells; after: MarkedCells };
   undo: () => void;
   /** Applies the edit again and gives its new undo. */
   redo: () => (() => void) | undefined;
@@ -136,6 +140,23 @@ const REFUSABLE: ReadonlySet<StepOp> = new Set([
 ]);
 
 /**
+ * Steps that are no edit of the workbook's user: spills then get their cells by
+ * the marks alone, while in an edit the one that holds them keeps them.
+ */
+const NO_OWN_EDIT: ReadonlySet<StepOp> = new Set([
+  "limits",
+  "restoreSheet",
+  "blockers",
+  "tick",
+  "query",
+  "preview",
+  "text",
+  "acknowledge",
+  "undo",
+  "redo",
+]);
+
+/**
  * Applies a case's steps to one store through the exported API, in the order
  * and with the batching a host uses: one mutation for each step, and undo by
  * the inverse edit plus the cells that the engine says it cannot restore.
@@ -160,6 +181,7 @@ export class CaseDriver {
   /** Cells with a formula the engine refused or can't read, and the step that wrote it. */
   private readonly unread_cells = new Map<string, number>();
   private steps_applied = 0;
+  private readonly marks = new SpillMarks(() => this.store);
 
   constructor(
     private readonly module: typeof Engine,
@@ -200,7 +222,11 @@ export class CaseDriver {
       return;
     }
 
-    if (step.op === "write" && step.how === "page") this.store.beginPageLoad();
+    const is_page = step.op === "write" && step.how === "page";
+    const before = this.marks.read(this.live_handles());
+    let entry: HistoryEntry | undefined;
+
+    if (is_page) this.store.beginPageLoad();
     else if (step.op === "acknowledge") this.store.acknowledgeRevision(this.revision);
     else this.revision = this.store.beginMutation();
     if (step.op === "undo") this.undo();
@@ -208,16 +234,24 @@ export class CaseDriver {
     else {
       const undo = this.edit(step);
       if (undo) {
-        this.undo_stack.push({ undo, redo: this.redo_of(step) });
+        entry = { undo, redo: this.redo_of(step), marks: { before, after: before } };
+        this.undo_stack.push(entry);
         this.redo_stack = [];
       } else if (REFUSABLE.has(step.op)) this.refused_edit ??= step.op;
     }
 
-    this.commit();
+    this.commit(!is_page && !NO_OWN_EDIT.has(step.op));
+    if (entry) entry.marks.after = this.marks.read(this.live_handles());
   }
 
-  private commit(): void {
-    const count = this.store.commitSources();
+  private live_handles(): number[] {
+    return this.liveSheets().map(({ handle }) => handle);
+  }
+
+  private commit(own_edit: boolean): void {
+    // A build from before the marks takes no argument and leaves it out.
+    const count = this.store.commitSources(own_edit);
+    if (own_edit) this.marks.keepHolders();
     this.definitions.refreshFormulas(({ name, scope }) =>
       this.store.namedFormulaSource(name, this.scope(scope)),
     );
@@ -230,6 +264,7 @@ export class CaseDriver {
     const entry = this.undo_stack.pop();
     if (!entry) return;
     entry.undo();
+    this.marks.restore(this.live_handles(), entry.marks.before);
     this.redo_stack.push(entry);
   }
 
@@ -243,7 +278,9 @@ export class CaseDriver {
   private redo(): void {
     const entry = this.redo_stack.pop();
     const undo = entry?.redo();
-    if (entry && undo) this.undo_stack.push({ ...entry, undo });
+    if (!entry || !undo) return;
+    this.marks.restore(this.live_handles(), entry.marks.after);
+    this.undo_stack.push({ ...entry, undo });
   }
 
   /** Applies one edit and gives its undo, or nothing for a step that history does not hold. */
@@ -347,6 +384,7 @@ export class CaseDriver {
     const handle = this.allocate(step.name, step.rows, step.cols, step.storage);
     this.sheets.push({ index, handle, name: step.name, storage: step.storage, live: true });
     this.note(this.store.setSheetName(handle, sheetId(index), step.name));
+    this.marks.track(sheetId(index), handle);
     this.order.push(index);
     this.note(this.store.setSheetOrder(this.handles(this.order)));
 
@@ -824,6 +862,7 @@ export class CaseDriver {
       order: [...this.order],
       names: this.sheets.map(({ name }) => name),
       definitions: this.definitions.clone(),
+      marks: this.marks.read(live.map(({ handle }) => handle)),
     };
   }
 
@@ -912,6 +951,7 @@ export class CaseDriver {
     this.order = [...image.order];
     this.note(this.store.setSheetOrder(this.handles(this.order)));
     this.restore(image);
+    this.marks.restore([sheet.handle], image.marks);
   }
 
   private rename_sheet(step: Extract<Step, { op: "renameSheet" }>): (() => void) | undefined {
@@ -1123,7 +1163,7 @@ export class CaseDriver {
       if (pivots.length > 0) this.note(this.send_pivots(sheet));
     }
 
-    this.commit();
+    this.commit(false);
     // A range snapshot belongs to the store that made it.
     this.undo_stack = [];
     this.redo_stack = [];
@@ -1363,7 +1403,9 @@ export class CaseDriver {
       // A sheet that is not live keeps its place in the list, and nothing in the store.
       const handle = size ? next.allocate(name, size[0], size[1], kept) : NO_HANDLE;
       next.sheets.push({ index, handle, name, storage: kept, live: size !== undefined });
-      if (size) next.store.setSheetName(handle, sheetId(index), name);
+      if (!size) continue;
+      next.store.setSheetName(handle, sheetId(index), name);
+      next.marks.track(sheetId(index), handle);
     }
 
     next.order = [...this.order];
@@ -1377,7 +1419,8 @@ export class CaseDriver {
       next.write_saved(handle, image.cells.get(index) ?? []);
     }
 
-    next.commit();
+    next.marks.restore(next.live_handles(), image.marks);
+    next.commit(false);
     return next;
   }
 
