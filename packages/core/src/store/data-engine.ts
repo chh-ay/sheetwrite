@@ -295,6 +295,7 @@ import {
 import { computesPivots, readAxisLines, splitCellPath } from "./pivot-queries.js";
 import { type PivotStatusRecord, type PivotStyleLayout, pivotStatusAt } from "./pivot-status.js";
 import {
+  blockRange,
   deleteRemap,
   insertRemap,
   integerAt,
@@ -862,7 +863,11 @@ export class StoreDataEngine {
 
       if (data) {
         this.withResourceOperation("ingest", () => this.load_columnar(workbook.activeSheet, data));
-      } else if (workbook.sheets.some((sheet) => sheet.pivots?.length)) {
+      } else if (
+        workbook.sheets.some((sheet) => sheet.pivots?.length) &&
+        // Before a document's cells are there, every source is empty.
+        expectedFilledCells(workbook, workbook.activeSheet) === undefined
+      ) {
         this.commit_engine_sources();
       }
 
@@ -5416,14 +5421,7 @@ export class StoreDataEngine {
         !this.apply_patch(
           {
             op: "setRange",
-            range: {
-              sheet: snapshot.id,
-              start: { row: block.startRow, col: block.startCol },
-              end: {
-                row: block.startRow + block.rowCount - 1,
-                col: block.startCol + block.colCount - 1,
-              },
-            },
+            range: blockRange(snapshot.id, block),
             cells: block.cells,
           },
           changes,
@@ -5897,20 +5895,29 @@ export class StoreDataEngine {
   }
 
   hydrateSnapshot(snapshot: WorkbookSnapshot, cells?: SnapshotCells): void {
+    if (cells) {
+      // The snapshot has none. This also calculates, once.
+      fillFromXlsx(cells, this.wasm, this.sheets, this.styles, this.view);
+      for (const { id } of snapshot.sheets) this.window_reader.conditionalRulesChanged(id);
+    } else {
+      this.write_snapshot_cells(snapshot);
+    }
+    this.snapshot_authoritative = true;
+    for (const sheet of snapshot.sheets) {
+      this.loads.snapshotLoaded(sheet.id);
+      this.view.cellsLoaded(sheet.id);
+    }
+
+    if (this.view.hasQueuedHiddenRows()) this.flush_hidden_rows_and_commit();
+  }
+
+  private write_snapshot_cells(snapshot: WorkbookSnapshot): void {
     let accepted = true;
     this.wasm.beginPageLoad();
     try {
       for (const source_sheet of snapshot.sheets) {
         for (const block of source_sheet.cells) {
-          const bounds: Range = {
-            sheet: source_sheet.id,
-            start: { row: block.startRow, col: block.startCol },
-            end: {
-              row: block.startRow + block.rowCount - 1,
-              col: block.startCol + block.colCount - 1,
-            },
-          };
-
+          const bounds = blockRange(source_sheet.id, block);
           for (let first = 0; accepted && first < block.cells.length; first += CELLS_PER_WRITE) {
             const cells = block.cells.slice(first, first + CELLS_PER_WRITE).map((cell) => ({
               offset: cell.rowOffset * block.colCount + cell.colOffset,
@@ -5934,14 +5941,6 @@ export class StoreDataEngine {
     this.commit_engine_sources();
 
     if (!accepted) throw new Error("snapshot hydration contains invalid persisted sources");
-    if (cells) fillFromXlsx(cells, this.wasm, this.sheets, this.styles, this.view);
-    this.snapshot_authoritative = true;
-    for (const sheet of snapshot.sheets) {
-      this.loads.snapshotLoaded(sheet.id);
-      this.view.cellsLoaded(sheet.id);
-    }
-
-    if (this.view.hasQueuedHiddenRows()) this.flush_hidden_rows_and_commit();
   }
 
   /** Gives the cells of a CSV file to `sheet`, which holds nothing and has at least its size. */

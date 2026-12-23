@@ -157,18 +157,20 @@ pub(super) fn bare_table_at(tokens: &[Spanned<'_>], index: usize) -> Option<(usi
     (is_whole && reference.table.is_some()).then(|| (tokens[index].end, reference.end))
 }
 
-/// The column that an old-style formula intersects, the operand from byte
-/// `start` to `end`, as Excel shows it: `Sales[h]` as `Sales[@h]`.
+/// The cell beside the formula in the column that is the operand from byte
+/// `start` to `end`: `Sales[h]` as `Sales[@h]`. `None` for any other operand,
+/// and for a table that `has_several_rows` refuses.
 pub(super) fn row_of_column(
     source: &str,
     tokens: &[Spanned<'_>],
     (start, end): (usize, usize),
+    has_several_rows: impl Fn(Option<&str>) -> bool,
 ) -> Option<Respelled> {
     let index = tokens.partition_point(|token| token.start < start);
     let mut reference = table_ref_at(tokens, index, TableSpelling::Typed)?;
     let is_column = reference.brackets.rows == TableRows::Unwritten
         && matches!(reference.brackets.columns, TableColumns::One(_));
-    if !is_column || reference.end != end {
+    if !is_column || reference.end != end || !has_several_rows(reference.table) {
         return None;
     }
     reference.brackets.rows = TableRows::ThisRow;

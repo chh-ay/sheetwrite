@@ -3,12 +3,12 @@ import {
   measurePlainWorkbookSnapshot,
   recheckSnapshotResources,
   SnapshotValidationError,
-  type SnapshotValidationOptions,
   validateWorkbookSnapshot,
   WORKBOOK_SCHEMA_VERSION,
 } from "../document-protocol.js";
 import { cloneJsonValue } from "../plain-data.js";
 import { CheckedSnapshot, claimOpenedSnapshot } from "../snapshot-check.js";
+import type { SnapshotValidationOptions } from "../snapshot-limits.js";
 import type { CellStyle, CellValue } from "../types/cell.js";
 import type { SheetId } from "../types/coordinates.js";
 import type {

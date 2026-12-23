@@ -34,6 +34,8 @@ import type { ApplyTransactionResult } from "./types/transaction.js";
 export interface SortDialogHost {
   readonly dialogs: DialogHost;
   readonly cells: CellCommandsHost;
+  /** Sorts what the grid shows, not the cells. */
+  readonly sortView: (keys: readonly SortKey[]) => ApplyTransactionResult;
   /** The user's custom lists, which Custom Lists shows and changes. */
   readonly lists: Omit<CustomListsDialogHost, "dialogs">;
 }
@@ -341,7 +343,7 @@ export function sortDialogCommand(host: SortDialogHost): void {
       );
       const grid = cells.grid;
       const outcome = view_only.input.checked
-        ? grid.setViewSort(keys)
+        ? host.sortView(keys)
         : grid.sortRange(range, keys, { hasHeader: headers.input.checked });
       const message = refusal(outcome);
       status.textContent = message ?? "";

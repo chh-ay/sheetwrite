@@ -34,7 +34,7 @@ import {
 } from "./formula.js";
 import { OpcPackage, relationshipTypeMatches } from "./opc.js";
 import { readPivotSlicers } from "./pivot-slicers.js";
-import { readPivots } from "./pivot.js";
+import { type PivotReadResult, readPivots } from "./pivot.js";
 import { capturePreserved } from "./preservation.js";
 import { buildWorkbookSheets } from "./reader-assembly.js";
 import { cellsForSnapshot, trimCellStyles } from "./reader-cells.js";
@@ -281,47 +281,38 @@ async function model_part(
   };
 }
 
-async function load_workbook_objects(
+/** The `sheetId` of each sheet's workbook `<sheet>`, by which caches name it. */
+function sheet_ids_in_file(
   loaded: LoadedWorkbookPackage,
-  snapshot: WorkbookSnapshot,
   source_references: readonly WorkbookSheetReference[],
-  metadata: WorkbookSnapshot | null,
-  model_tables: ExcelModelTables | undefined,
-  chart_reader: Promise<ChartReader> | undefined,
-  context: XlsxCodecContext,
-  read_options: { readonly preserveOpaqueParts?: boolean; readonly hasCells: boolean },
-): Promise<void> {
-  const { packageFile: package_file, styles, externalLinks: external_links } = loaded;
-  const sheet_parts = source_references.map((reference) => reference.relationship.target);
-  // Caches name a sheet by the `sheetId` of its workbook `<sheet>`, matched by relationship.
+): string[] {
   const sheet_ids = new Map(
     [...xmlDescendants(loaded.workbookRoot, "sheet")].map((sheet) => [
       xmlAttribute(sheet, "id"),
       xmlAttribute(sheet, "sheetId") ?? "",
     ]),
   );
-  const sheet_id_list = source_references.map(
-    (reference) => sheet_ids.get(reference.relationship.id) ?? "",
-  );
-  const read_pivots = await readPivots(
-    package_file,
-    {
-      snapshot,
-      sheetParts: sheet_parts,
-      metadata,
-      extendSheet,
-      numberFormat: (num_fmt_id) => styles.numberFormat(num_fmt_id),
-      sheetIds: sheet_id_list,
-      modelTables: model_tables,
-    },
-    context,
-  );
+  return source_references.map((reference) => sheet_ids.get(reference.relationship.id) ?? "");
+}
+
+async function load_workbook_objects(
+  loaded: LoadedWorkbookPackage,
+  snapshot: WorkbookSnapshot,
+  source_references: readonly WorkbookSheetReference[],
+  metadata: WorkbookSnapshot | null,
+  read_pivots: PivotReadResult,
+  chart_reader: Promise<ChartReader> | undefined,
+  context: XlsxCodecContext,
+  read_options: { readonly preserveOpaqueParts?: boolean; readonly hasCells: boolean },
+): Promise<void> {
+  const { packageFile: package_file, externalLinks: external_links } = loaded;
+  const sheet_parts = source_references.map((reference) => reference.relationship.target);
   await readPivotSlicers(
     package_file,
     {
       snapshot,
       sheetParts: sheet_parts,
-      sheetIds: sheet_id_list,
+      sheetIds: sheet_ids_in_file(loaded, source_references),
       workbookPart: package_file.officeDocumentPart(),
       tables: read_pivots.tables,
       metadata,
@@ -414,10 +405,10 @@ interface AssembledWorkbook {
 }
 
 /**
- * Pivots take the values they show from the sheet, and the formulas that name a pivot over a data
- * model. The data model reads the columns of its tables.
+ * The data model reads the columns of its tables, and the formulas that name a pivot over it.
+ * Other pivots ask the engine for the values they show.
  */
-const PART_THAT_TAKES_CELLS = /\.pivotTable\+xml$|powerpivot|model\+data/i;
+const PART_THAT_TAKES_CELLS = /powerpivot|model\+data/i;
 
 /**
  * Whether a reader of this file takes cells from the snapshot. Each one that does is listed here;
@@ -527,6 +518,30 @@ async function assemble_loaded(
     loaded.styles,
     context,
   );
+  // Pivots take cells out, so they come before anything copies the cells.
+  const read_pivots = await readPivots(
+    loaded.packageFile,
+    {
+      snapshot,
+      sheetParts: source_references.map((reference) => reference.relationship.target),
+      metadata,
+      cellsOf: (index) => {
+        const place = source_sheets[index]?.place;
+        return {
+          valuesIn: (area) => (place === undefined ? [] : loaded.cells.valuesIn(place, area)),
+          hasFormulaIn: (area) => place !== undefined && loaded.cells.hasFormulaIn(place, area),
+          clear: (area) => {
+            if (place !== undefined) loaded.cells.clear(place, area);
+          },
+        };
+      },
+      extendSheet,
+      numberFormat: (num_fmt_id) => loaded.styles.numberFormat(num_fmt_id),
+      sheetIds: sheet_ids_in_file(loaded, source_references),
+      modelTables: model_tables,
+    },
+    context,
+  );
   const goes_to_store =
     cells_go_to === "store" &&
     formats_from_type.size === 0 &&
@@ -535,6 +550,7 @@ async function assemble_loaded(
     await addSnapshotCells(snapshot, cells);
     trimCellStyles(sheets, formats_from_type);
   }
+  await read_pivots.nameCaptions?.();
 
   restoreSidecarFields(snapshot, resolved_metadata);
 
@@ -543,7 +559,7 @@ async function assemble_loaded(
     snapshot,
     source_references,
     metadata,
-    model_tables,
+    read_pivots,
     chart_reader,
     context,
     { ...read_options, hasCells: !goes_to_store },
