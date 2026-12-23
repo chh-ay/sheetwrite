@@ -144,7 +144,6 @@ const REFUSABLE: ReadonlySet<StepOp> = new Set([
  * the marks alone, while in an edit the one that holds them keeps them.
  */
 const NO_OWN_EDIT: ReadonlySet<StepOp> = new Set([
-  "limits",
   "restoreSheet",
   "blockers",
   "tick",
