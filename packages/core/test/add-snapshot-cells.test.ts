@@ -1,7 +1,7 @@
 // Circular formulas and those that read one can't be calculated again, so their snapshot cells have
 // to carry the results that the file saved. Other formulas carry none.
 
-import { beforeAll, expect, it, spyOn } from "bun:test";
+import { beforeAll, expect, it, type Mock, spyOn } from "bun:test";
 
 import { strToU8, zipSync } from "fflate";
 
@@ -89,6 +89,28 @@ it("reads a file that could take all memory only after the engine has room for i
     });
   } finally {
     room.mockRestore();
+  }
+});
+
+it("refuses a file that is too large even for an engine of its own", async () => {
+  const bytes = file('<c r="A1"><v>5</v></c>');
+  const xlsximport_new = () => {
+    throw new WebAssembly.RuntimeError("unreachable");
+  };
+  const start = spyOn(WebAssembly, "instantiate") as unknown as Mock<
+    (module: WebAssembly.Module, imports: WebAssembly.Imports) => Promise<unknown>
+  >;
+  start.mockImplementation(async (module, imports) => {
+    const { exports } = new WebAssembly.Instance(module, imports);
+    return { instance: { exports: { ...exports, xlsximport_new } }, module };
+  });
+  try {
+    await expect(XlsxCells.read(bytes, 1_000, 2 ** 32)).rejects.toMatchObject({
+      code: "resource-limit",
+    });
+    expect(isSheetwriteReady()).toBe(true);
+  } finally {
+    start.mockRestore();
   }
 });
 

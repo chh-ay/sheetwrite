@@ -24,7 +24,9 @@ export async function assertRoomForXlsx(
   cellsMax: number,
 ): Promise<void> {
   const bytes = await workbook_memory(engine, file, cellsMax);
-  if (engine.hasRoomFor(Math.ceil((COPIES * bytes) / MIB) + SPARE_MIB)) return;
+  const fits =
+    bytes !== undefined && engine.hasRoomFor(Math.ceil((COPIES * bytes) / MIB) + SPARE_MIB);
+  if (fits) return;
 
   throw new SheetwriteError(
     "resource-limit",
@@ -37,12 +39,12 @@ export async function assertRoomForXlsx(
   );
 }
 
-/** What an engine needs to open the file, or `Infinity` when a whole engine is too small. */
+/** What an engine needs to open the file, or `undefined` when a whole engine is too small. */
 async function workbook_memory(
   engine: EngineInstance,
   file: Uint8Array,
   cells_max: number,
-): Promise<number> {
+): Promise<number | undefined> {
   const rehearsal = await createEngine(engine.getModule());
   const memory = rehearsal.getMemory();
   const bytes_before = memory.buffer.byteLength;
@@ -59,7 +61,7 @@ async function workbook_memory(
     cells.fill(store, handles, new Uint32Array(cells.formatCount()));
     return memory.buffer.byteLength - bytes_before;
   } catch (error) {
-    if (isEngineTrap(error)) return Infinity;
+    if (isEngineTrap(error)) return undefined;
     // The file itself is at fault, so opening it gives the reason.
     return 0;
   } finally {
