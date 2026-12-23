@@ -732,7 +732,7 @@ pub(crate) fn names() -> impl Iterator<Item = &'static str> {
 }
 
 /// The module with the function's code.
-pub(super) fn module(id: u16) -> Module {
+pub(crate) fn module(id: u16) -> Module {
     family(id).module
 }
 
@@ -746,10 +746,6 @@ pub(super) fn family(id: u16) -> &'static Family {
 #[inline]
 pub(crate) fn resident(id: u16) -> bool {
     crate::families::is_resident(module(id))
-}
-
-pub(crate) fn module(id: u16) -> Module {
-    family(id).module
 }
 
 /// The array hooks of the family of `id` when they evaluate this call as an
