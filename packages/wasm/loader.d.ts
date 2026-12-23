@@ -91,6 +91,14 @@ export declare function createEngine(
 ): Promise<EngineInstance>;
 
 /**
+ * `createEngine` with the compiled primary of a running engine, without waiting.
+ *
+ * @param module - The running engine's `getModule()`.
+ * @returns The new engine, with its own memory; `retire()` releases it.
+ */
+export declare function createEngineFromModule(module: WebAssembly.Module): EngineInstance;
+
+/**
  * A family of engine functions in its own module, loaded when a formula
  * first needs it. Keep in step with `families.json`; the build checks it.
  */

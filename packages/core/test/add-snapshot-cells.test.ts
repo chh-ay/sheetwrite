@@ -74,6 +74,17 @@ it("saves the results of circular formulas and of those that read one", async ()
   ]);
 });
 
+/** Leaves the engine only so many mebibytes, until the returned function runs. */
+function leave_memory(mebibytes: number): () => void {
+  const buffer = { byteLength: 2 ** 32 - mebibytes * 1024 * 1024 } as ArrayBuffer;
+  const memory = spyOn(getEngine(), "getMemory").mockReturnValue({ buffer } as WebAssembly.Memory);
+  const room = spyOn(getEngine(), "hasRoomFor").mockReturnValue(false);
+  return () => {
+    room.mockRestore();
+    memory.mockRestore();
+  };
+}
+
 it("reads a file that could take all memory only after the engine has room for it", async () => {
   const bytes = file('<c r="A1"><v>5</v></c><c r="B1"><f>A1+1</f><v>6</v></c>');
   const could_take_all = 2 ** 32;
@@ -82,32 +93,28 @@ it("reads a file that could take all memory only after the engine has room for i
   expect(cells.sheetNames()).toEqual(["Loop"]);
   cells.dispose();
 
-  const room = spyOn(getEngine(), "hasRoomFor").mockReturnValue(false);
+  const restore = leave_memory(0);
   try {
     await expect(XlsxCells.read(bytes, 1_000, could_take_all)).rejects.toMatchObject({
       code: "resource-limit",
     });
   } finally {
-    room.mockRestore();
+    restore();
   }
 });
 
-it("asks for no memory for the empty cells between two far ones", async () => {
+it("needs no memory for the empty cells between two far ones", async () => {
   const bytes = file(
     '<c r="A1"><v>1</v></c>',
     '<row r="1000000"><c r="E1000000"><v>2</v></c></row>',
   );
-  const room = spyOn(getEngine(), "hasRoomFor").mockReturnValue(true);
+  // Dense cells for all 5 million places would take 78 MiB, and the check wants twice that.
+  const restore = leave_memory(50);
   try {
     const cells = await XlsxCells.read(bytes, 1_000, 2 ** 32);
     cells.dispose();
-
-    // Dense cells for all 5 million places would take 78 MiB, and the check asks for twice that.
-    const asked = room.mock.calls.map(([mebibytes]) => mebibytes);
-    expect(asked).toHaveLength(1);
-    expect(asked[0]).toBeLessThan(50);
   } finally {
-    room.mockRestore();
+    restore();
   }
 });
 
@@ -116,12 +123,13 @@ it("refuses a file that is too large even for an engine of its own", async () =>
   const xlsximport_new = () => {
     throw new WebAssembly.RuntimeError("unreachable");
   };
-  const start = spyOn(WebAssembly, "instantiate") as unknown as Mock<
-    (module: WebAssembly.Module, imports: WebAssembly.Imports) => Promise<unknown>
+  const { Instance } = WebAssembly;
+  const start = spyOn(WebAssembly, "Instance") as unknown as Mock<
+    (module: WebAssembly.Module, imports: WebAssembly.Imports) => WebAssembly.Instance
   >;
-  start.mockImplementation(async (module, imports) => {
-    const { exports } = new WebAssembly.Instance(module, imports);
-    return { instance: { exports: { ...exports, xlsximport_new } }, module };
+  start.mockImplementation((module, imports) => {
+    const { exports } = new Instance(module, imports);
+    return { exports: { ...exports, xlsximport_new } };
   });
   try {
     await expect(XlsxCells.read(bytes, 1_000, 2 ** 32)).rejects.toMatchObject({

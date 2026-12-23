@@ -22,16 +22,18 @@ import { DISPOSE } from "./dispose.js";
 import { DocumentController } from "./document-controller.js";
 import {
   assertWorkbookAllocationLimits,
+  DEFAULT_SNAPSHOT_RESOURCE_LIMITS,
   isEngineBuiltTransaction,
+  openingLimits,
   resolveTransactionResourceLimits,
   resolveTransactionResourceValidation,
   SnapshotResourceError,
   type SnapshotResourceLimits,
-  SnapshotValidationError,
   takeAdmittedTransactionResources,
   type TransactionResourceValidationResult,
   validateDocumentOperationShape,
 } from "./document-protocol.js";
+import { isAllocationFailure, noRoomError } from "./engine-room.js";
 import {
   engineFailedError,
   engineGeneration,
@@ -43,6 +45,7 @@ import {
 } from "./engine.js";
 import { SheetwriteError } from "./errors.js";
 import { DEFAULT_DISTINCT_VALUES_LIMIT } from "./grid-constants.js";
+import { reportOpenedAboveLimit } from "./host-data.js";
 import { releaseOwnedArrays } from "./json-bytes.js";
 import { patchSheetId } from "./operation-facts.js";
 import {
@@ -66,6 +69,7 @@ import {
   isSheetLifecycleOperation,
   type SheetLifecycleState,
 } from "./sheet-lifecycle.js";
+import type { CheckedSnapshot } from "./snapshot-check.js";
 import {
   type CompactRangeHistory,
   IncompleteDataError,
@@ -87,9 +91,10 @@ import {
 import { cellsToFill, expectFilledCells } from "./store/filled-cells.js";
 import { requestMissingCode } from "./store/missing-code.js";
 import { StoreMutationPolicy } from "./store/mutation-policy.js";
+import { assertRoomToOpen, openingFailure } from "./store/opening.js";
 import { addRowGroup, collapseRowGroup, removeRowGroup } from "./store/ranges.js";
 import { type SheetDimensions, SheetGrowth } from "./store/sheet-growth.js";
-import { decodeWorkbookSnapshot, freezeXlsxSource } from "./store/snapshot-codec.js";
+import { checkSavedSnapshot, freezeXlsxSource, workbookOf } from "./store/snapshot-codec.js";
 import type { StoredTableHost, StoredTableLoader } from "./store/stored-tables.js";
 import {
   clearViewPatch,
@@ -178,21 +183,6 @@ export const SHEET_LIFECYCLE_MESSAGES: Readonly<Record<SheetLifecycleIssueCode, 
   "last-visible-sheet": "Workbook must retain at least one visible sheet",
 };
 
-function is_snapshot_allocation_failure(error: unknown): boolean {
-  if (error instanceof RangeError) return true;
-  if (error instanceof SheetwriteError && error.code === "resource-limit") return true;
-  if (typeof error === "string") {
-    return /allocation|capacity|memory|resource limit|out of bounds memory access/i.test(error);
-  }
-  if (typeof WebAssembly !== "undefined" && error instanceof WebAssembly.RuntimeError) {
-    return true;
-  }
-  return (
-    error instanceof Error &&
-    /allocation|capacity|memory|resource limit|out of bounds memory access/i.test(error.message)
-  );
-}
-
 /** A local transaction after the mutation policy, with the issues it reported. */
 interface LocalPolicyOutcome {
   readonly tx: Transaction;
@@ -271,22 +261,25 @@ export class SheetwriteStore implements Store {
     // Validates every override, and gives the limits it checked.
     this.snapshot_resource_limits = assertWorkbookAllocationLimits(workbook, {
       storage,
-      resourceLimits: options.snapshotResourceLimits,
+      resourceLimits: openingLimits(options.snapshotResourceLimits),
     });
 
-    const { maxFilledCells: max } = this.snapshot_resource_limits;
+    const { maxFilledCells: opening_max } = this.snapshot_resource_limits;
+    const max = Math.min(opening_max, DEFAULT_SNAPSHOT_RESOURCE_LIMITS.maxFilledCells);
     // With a data source, the store holds only the cells in view.
     this.filled_cells_max = storage === "paged" ? Infinity : max;
     const filled_cells = cellsToFill(workbook, data);
-    if (filled_cells > this.filled_cells_max) {
+    const is_above_max = filled_cells > this.filled_cells_max;
+    // Columns of data are new to the workbook, like an edit; a saved document has its cells already.
+    if (is_above_max && (data || filled_cells > opening_max)) {
       throw new SnapshotResourceError("maxFilledCells", max, filled_cells);
     }
 
     try {
       this.data_engine = new StoreDataEngine(workbook, data, options);
     } catch (error) {
-      if (error instanceof SheetwriteError || !is_snapshot_allocation_failure(error)) throw error;
-      throw new SnapshotResourceError("maxFilledCells", max, filled_cells, { cause: error });
+      if (error instanceof SheetwriteError || !isAllocationFailure(error)) throw error;
+      throw noRoomError("snapshot-allocate", error);
     }
 
     this.policy = new StoreMutationPolicy(
@@ -308,18 +301,36 @@ export class SheetwriteStore implements Store {
 
   /**
    * Creates a store from a saved snapshot, validating it first; an invalid one throws.
+   * Whatever `exportSnapshot` gave opens again: a size limit applies only when
+   * `snapshotResourceLimits` sets it, and a snapshot that the memory has no room for
+   * throws before anything changes.
    * A defined name the engine refuses throws too (`invalid-snapshot`, with the name in
    * `context.name`) rather than being dropped, so a host's own data is never lost
    * silently. XLSX import drops such names with a warning before the snapshot gets here.
    */
   static fromSnapshot(input: unknown, options: SheetwriteStoreOptions = {}): SheetwriteStore {
     resolveTransactionResourceLimits(options.transactionResourceLimits);
-    const { snapshot, workbook, cells } = decodeWorkbookSnapshot(input, {
+    const saved = checkSavedSnapshot(input, {
       storage: options.storage ?? "dense",
-      resourceLimits: options.snapshotResourceLimits,
+      resourceLimits: openingLimits(options.snapshotResourceLimits),
     });
+    // File > Open checked the room for its cells before it read them.
+    if (!saved.cells) assertRoomToOpen(saved, () => SheetwriteStore.open(saved, options).dispose());
+    const store = SheetwriteStore.open(saved, options);
+    const filled_cells = cellsToFill(store.workbook, undefined);
+    if (filled_cells > store.filled_cells_max) {
+      reportOpenedAboveLimit(store, filled_cells, store.filled_cells_max, options.onDataProblem);
+    }
+    return store;
+  }
+
+  private static open(
+    { snapshot, cells }: CheckedSnapshot,
+    options: SheetwriteStoreOptions,
+  ): SheetwriteStore {
     let store: SheetwriteStore | undefined;
     try {
+      const workbook = workbookOf(snapshot);
       expectFilledCells(workbook, snapshot, cells);
       store = new SheetwriteStore(workbook, undefined, options);
       store.document_id = snapshot.documentId;
@@ -345,19 +356,7 @@ export class SheetwriteStore implements Store {
         store?.dispose();
       }
 
-      if (is_snapshot_allocation_failure(error)) {
-        throw new SnapshotValidationError(
-          [
-            {
-              path: "$",
-              code: "resource-limit",
-              message: error instanceof Error ? error.message : "Snapshot allocation failed",
-            },
-          ],
-          { cause: error },
-        );
-      }
-      throw error;
+      throw openingFailure(error);
     }
   }
 
@@ -370,6 +369,7 @@ export class SheetwriteStore implements Store {
         protectionResolver: this.protection_resolver,
         mutationPolicy: this.mutation_policy,
         transactionResourceLimits: this.transaction_resource_limits,
+        snapshotResourceLimits: this.snapshot_resource_limits,
       }),
     );
   }

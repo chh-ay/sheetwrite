@@ -38,10 +38,15 @@ export async function readCells(
       : new Uint8Array(data instanceof Blob ? await data.arrayBuffer() : data);
   checkAbort(context);
   try {
-    return await XlsxCells.read(bytes, FILLED_CELLS_MAX, unpacked_bytes);
+    return await XlsxCells.read(bytes, cells_max(context), unpacked_bytes);
   } catch (error) {
     throw cells_failure(error, context);
   }
+}
+
+/** The engine counts while it reads, so a file with more cells fails early. */
+function cells_max({ limits }: XlsxCodecContext): number {
+  return Math.min(limits.maxCells, FILLED_CELLS_MAX);
 }
 
 /**
@@ -51,8 +56,8 @@ export async function readCells(
 function cells_failure(error: unknown, context: XlsxCodecContext): unknown {
   if (!(error instanceof Error)) return error;
   if (error.message === "cells") {
-    const [limit, actual] = [FILLED_CELLS_MAX, FILLED_CELLS_MAX + 1];
-    return new XlsxResourceError("maxCells", limit, actual, context.operation);
+    const limit = cells_max(context);
+    return new XlsxResourceError("maxCells", limit, limit + 1, context.operation);
   }
 
   if (error.message.startsWith("rows ")) {
