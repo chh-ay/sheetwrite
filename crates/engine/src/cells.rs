@@ -17,6 +17,7 @@ use paged::{PagedCell, PagedStorage};
 
 mod filled;
 mod paged;
+mod replaced_results;
 mod run;
 mod structural;
 mod transfer;
@@ -331,6 +332,8 @@ pub(crate) struct CellStorage {
     /// Dense slots with the CALCULATED bit. At zero, `invalidate_derived`
     /// skips its scan, so a literal-only sheet invalidates in constant time.
     dense_calculated_cells: usize,
+    /// `None` unless an edit may be taken back.
+    replaced_results: Option<Vec<replaced_results::ReplacedResult>>,
 }
 
 /// The value revision: it changes with every call that can change a value
@@ -420,6 +423,7 @@ impl CellStorage {
             style,
             paged: None,
             dense_calculated_cells: 0,
+            replaced_results: None,
         })
     }
 
@@ -434,6 +438,7 @@ impl CellStorage {
             style: Vec::new(),
             paged: None,
             dense_calculated_cells: 0,
+            replaced_results: None,
         }
     }
 
@@ -449,6 +454,7 @@ impl CellStorage {
             style: Vec::new(),
             paged: Some(Box::new(PagedStorage::new_local(local_chunk_rows(n_cols))?)),
             dense_calculated_cells: 0,
+            replaced_results: None,
         })
     }
 
@@ -478,6 +484,7 @@ impl CellStorage {
                 shape.max_dirty_cells,
             )?)),
             dense_calculated_cells: 0,
+            replaced_results: None,
         })
     }
 
@@ -700,6 +707,7 @@ impl CellStorage {
 
     pub(crate) fn set_derived(&mut self, index: usize, kind: u8, payload: u64) -> bool {
         self.changed();
+        self.note_result(index);
         let row_count = self.row_count;
 
         if let Some(paged) = &mut self.paged {
@@ -1238,6 +1246,7 @@ impl CellStorage {
 
     pub(crate) fn remove_calculated(&mut self, index: usize) {
         self.changed();
+        self.note_result(index);
         let row_count = self.row_count;
 
         if let Some(paged) = &mut self.paged {

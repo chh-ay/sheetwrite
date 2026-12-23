@@ -81,6 +81,19 @@ impl Circular {
         self.count_change();
     }
 
+    pub(crate) const fn revision(&self) -> u32 {
+        self.revision
+    }
+
+    /// Back to a set that the host has seen with this revision.
+    pub(crate) fn restore(&mut self, ids: impl Iterator<Item = FormulaId>, revision: u32) {
+        self.formulas = FormulaBits::default();
+        for id in ids {
+            self.formulas.insert(id);
+        }
+        self.revision = revision;
+    }
+
     /// Whether the running pass keeps the value each circular formula holds
     /// instead of showing 0: a load, which keeps the values the file saved,
     /// and a recalculation that no edit started, as in Excel.
