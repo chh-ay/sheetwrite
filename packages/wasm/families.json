@@ -7,7 +7,8 @@
       "eval::analysis::discrete::",
       "eval::analysis::hypothesis::",
       "eval::analysis::regression::"
-    ]
+    ],
+    "requires": ["calculation"]
   },
   "finance": {
     "paths": [
@@ -16,7 +17,8 @@
       "eval::analysis::euro::",
       "eval::analysis::securities::"
     ],
-    "entries": ["eval::functions::financial_family$"]
+    "entries": ["eval::functions::financial_family$"],
+    "requires": ["calculation"]
   },
   "engineering": {
     "paths": [
@@ -24,7 +26,8 @@
       "eval::analysis::complex::",
       "eval::analysis::bessel::",
       "eval::analysis::units::"
-    ]
+    ],
+    "requires": ["calculation"]
   },
   "math": {
     "paths": [
@@ -33,16 +36,18 @@
       "eval::analysis::aggregate::",
       "eval::analysis::random_array::"
     ],
-    "entries": ["eval::functions::(trigonometry|numeral)_family$"]
+    "entries": ["eval::functions::(trigonometry|numeral)_family$"],
+    "requires": ["calculation"]
   },
   "array": {
     "paths": ["eval::analysis::reshape::", "eval::analysis::groupby::"],
     "entries": ["CellStore>::eval_(branches|transpose|trim_range|trimmed_reference|choose_axis)$"],
-    "requires": ["lambda"]
+    "requires": ["lambda", "calculation"]
   },
   "lambda": {
     "paths": ["eval::analysis::lambda::"],
-    "entries": ["eval::analysis::lambda::(evaluate|evaluate_matrix|reference)_family$"]
+    "entries": ["eval::analysis::lambda::(evaluate|evaluate_matrix|reference)_family$"],
+    "requires": ["calculation"]
   },
   "text": {
     "paths": [
@@ -58,14 +63,17 @@
       "query::find::number_texts::find_formatted_run_family$",
       "query::find::scan::find_(formatted_column|column_formatted|formatted_texts)_family$",
       "eval::text::rare_text_family$"
-    ]
+    ],
+    "requires": ["calculation"]
   },
   "dates": {
     "paths": ["eval::analysis::dates::"],
-    "entries": ["eval::date::rare_dates_family$"]
+    "entries": ["eval::date::rare_dates_family$"],
+    "requires": ["calculation"]
   },
   "database": {
-    "paths": ["eval::analysis::database::"]
+    "paths": ["eval::analysis::database::"],
+    "requires": ["calculation"]
   },
   "pivot": {
     "paths": [
@@ -81,33 +89,29 @@
       "(settle_pivots|pivot_status|pivot_fields|pivot_output|pivot_row_depths|pivot_query|relationship_status|relationship_key_status)_family$",
       "^cellstore_(setPivots|setRelationships|pivotQuery|setStoredTable|setStoredTextColumn|setStoredNumberColumn|setStoredArithmeticColumn)\\b"
     ],
-    "requires": ["lambda"],
-    "copies": [
-      "^eval::literal_cell_value$",
-      "^eval::value::compare_sorted$",
-      "^<eval::analysis::groupby::grouping::KeyPart as core::hash::Hash>::hash::<",
-      "^core::ptr::drop_glue::<core::option::Option<alloc::boxed::Box<alloc::collections::btree::map::BTreeMap<\\(u8, u64\\), u32>>>>$"
-    ]
+    "requires": ["lambda", "calculation"]
   },
   "xlsx": {
     "paths": ["formula_xlsx::"],
-    "entries": ["^convertXlsxFormulas", "^exportXlsxFormulas", "^xlsxArrayFormulas"]
+    "entries": ["^convertXlsxFormulas", "^exportXlsxFormulas", "^xlsxArrayFormulas"],
+    "requires": ["calculation"]
   },
   "memory": {
     "paths": [],
     "entries": [
       "^cellstore_(importMemoryState|exportMemoryState|memoryStats)\\b",
       "^(undosteps_exportMemoryState|(undosteps|rangesnapshot)_fromMemoryState)\\b"
-    ]
+    ],
+    "requires": ["calculation", "change"]
   },
   "dax": {
     "paths": ["dax::", "store::measures::"],
     "entries": ["(dax_syntax|dax_rename|dax_measure_cells|calculated_values)_family$"],
-    "requires": ["pivot", "lambda"]
+    "requires": ["pivot", "lambda", "calculation"]
   },
   "forecast": {
     "paths": ["eval::analysis::forecast_ets::"],
-    "requires": ["stats"]
+    "requires": ["stats", "calculation"]
   },
   "csv": {
     "paths": [
@@ -116,7 +120,8 @@
       "store::bulk_load::",
       "eval::value::text_entry::"
     ],
-    "entries": ["^(__wbg_)?csv(import|sheet|export)_", "^csvUsedSize\\b"]
+    "entries": ["^(__wbg_)?csv(import|sheet|export)_", "^csvUsedSize\\b"],
+    "requires": ["calculation"]
   },
   "objects": {
     "paths": [],
@@ -125,13 +130,15 @@
       "^core::ptr::drop_glue::<sheetwrite_document::on_demand_object::OnDemandObject>$",
       "^sheetwrite_document::(on_demand_object::read|rules::check_on_demand|rules::check_tables|document::on_demand_move::follow)_family$",
       "^<{0,2}(sheetwrite_engine::store::object_formulas::|sheetwrite_document::document::(moved_formulas|moved_rules)::|dyn sheetwrite_document::formula::FormulaReferences>::)"
-    ]
+    ],
+    "requires": ["calculation"]
   },
   "search": {
     "paths": ["query::find::"],
     "entries": [
       "^cellstore_(search|findTextsFormats|findTextsStart|findTextsBuild|findTextsEnd)\\b"
-    ]
+    ],
+    "requires": ["calculation"]
   },
   "xlsxExport": {
     "paths": ["files::xlsx::export::", "sheetwrite_xlsx::workbook_writer::"],
@@ -140,11 +147,56 @@
       "workbook_cells::WorkbookCells as sheetwrite_wasm::cell_store::Reader>::before_change",
       "^core::ptr::drop_glue::<sheetwrite_engine::files::xlsx::export::workbook_cells::WorkbookCells>"
     ],
-    "requires": ["xlsx"]
+    "requires": ["xlsx", "calculation", "change"]
   },
   "xlsxImport": {
     "paths": ["files::xlsx::", "sheetwrite_xlsx::"],
     "entries": ["^(__wbg_)?xlsx(import|values)_"],
-    "requires": ["xlsx"]
+    "requires": ["xlsx", "calculation", "change"]
+  },
+  "calculation": {
+    "paths": [
+      "calc::",
+      "eval::",
+      "graph::",
+      "spill::",
+      "formula_rewrite::",
+      "formula_tokens::",
+      "formula_reads::",
+      "store::names::",
+      "types::",
+      "formula_slots::",
+      "cell_move::",
+      "store::circular",
+      "store::external_links",
+      "CellStore>::refresh_table_users",
+      "CellStore>::eval_",
+      "argument::",
+      "CellStore>::write_calculated",
+      "CellStore>::bind",
+      "write_references_as",
+      "FormulaReferences",
+      "text_value::"
+    ],
+    "entries": [
+      "CellStore>::(parse_formula_entry|circular_loops|eval_conditional_ast|read_unread_formulas|bind_names)_family$",
+      "CellStore>::recompute_formulas$"
+    ]
+  },
+  "change": {
+    "paths": [
+      "store::structural::",
+      "store::undo",
+      "store::unsaved",
+      "permute::",
+      "query::",
+      "undo_steps",
+      "moved_",
+      "CellStore>::after_table_edit"
+    ],
+    "entries": [
+      "^(cellstore_acknowledgeRevision|cellstore_addExternalSheet|cellstore_addRows|cellstore_alwaysCalculatedCells|cellstore_beginHistoryStep|cellstore_beginMutation|cellstore_beginRemoteLoad|cellstore_beginRollback|cellstore_captureRange|cellstore_captureSources|cellstore_captureSourcesForRows|cellstore_cellSnapshots|cellstore_changeObjects|cellstore_clearRange|cellstore_distinctValues|cellstore_distinctValuesInRows|cellstore_filterRows|cellstore_filterRowsMulti|cellstore_forgetUnsavedCells|cellstore_formulaReadBands|cellstore_formulasAwaitingSheet|cellstore_insertCols|cellstore_keepUnsavedCells|cellstore_markRangeClean|cellstore_moveCells|cellstore_moveCellsLosses|cellstore_moveCols|cellstore_moveLosses|cellstore_moveRows|cellstore_namedFormulaSource|cellstore_pagedStats|cellstore_permuteRows|cellstore_permuteRowsLosses|cellstore_persistedCellData|cellstore_pinViewportBands|cellstore_plannedUnsavedCells|cellstore_previewFormula|cellstore_previewFormulaWith|cellstore_readSpans|cellstore_readsRowVisibility|cellstore_recalculateHostCallers|cellstore_remapRangeStyles|cellstore_removeCols|cellstore_removeExternalSheet|cellstore_removeNamedRange|cellstore_removeRows|cellstore_removeSheet|cellstore_removeTable|cellstore_renameSheet|cellstore_resizeColumns|cellstore_resizeRows|cellstore_restoreRange|cellstore_restoreUnsavedCells|cellstore_reviveSheet|cellstore_rowOrderTargets|cellstore_setHostFunction|cellstore_setNames|cellstore_setSpillBlockers|cellstore_setTable|cellstore_sheetObjectAreas|cellstore_snapshotNumbers|cellstore_sortRowsMulti|cellstore_takeMovedObjects|checkDaxSyntax|checkFormulaSyntax|formulaAfterEdit|formulaTokens|functionNames|hasRoomFor|lostformulas_cells|lostformulas_sources|movelosses_cells|movelosses_names|objectChangesAfterEdit|pivotfields_takeNames|pivotfields_takeTypes|pivotoutput_layout|pivotoutput_takeTexts|rangeAfterCellMove|rangeWithout|removeFormulaSheet|renameDaxReference|renameFormulaSheet|renameStructuredReference|requestCodeOf|textRanks|translateFormula|undosteps_afterRefusal|undosteps_clear|undosteps_closeStep|undosteps_finishApplied|undosteps_finishFailed|undosteps_finishRefused|undosteps_forgetUndone|undosteps_fromNewest|undosteps_giveUpFrom|undosteps_markShortened|undosteps_moveOthersCells|undosteps_nameOf|undosteps_new|undosteps_next|undosteps_openStep|undosteps_othersCells|undosteps_othersEdited|undosteps_othersSheets|undosteps_othersWrote|undosteps_push|undosteps_removeEmptied|undosteps_take|undosteps_takeDropped)\\b"
+    ],
+    "requires": ["calculation"]
   }
 }

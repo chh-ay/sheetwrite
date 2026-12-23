@@ -13,12 +13,22 @@ struct Loader {
 }
 
 impl Loader {
+    /// Before any later module, so no formula is read either.
     fn with_nothing_loaded() -> Self {
+        Self::with_loaded(0)
+    }
+
+    /// Formulas are read and calculated; the modules of single functions are missing.
+    fn with_calculation() -> Self {
+        Self::with_loaded(Module::Calculation.bit())
+    }
+
+    fn with_loaded(loaded: u32) -> Self {
         // Everything loaded also forgets what an earlier test asked for.
         set_resident_families(u32::MAX);
-        set_resident_families(0);
+        set_resident_families(loaded);
 
-        Self { loaded: 0 }
+        Self { loaded }
     }
 
     /// Loads what the engine asked for, once. Returns whether it asked.
@@ -67,10 +77,14 @@ fn a_formula_waits_for_its_modules_whatever_it_returns_without_them() {
         ("=Waits+1", "2"),
     ];
 
-    for &(formula, expected) in CASES {
+    let starts = [Loader::with_nothing_loaded, Loader::with_calculation];
+    for (&(formula, expected), start) in CASES
+        .iter()
+        .flat_map(|case| starts.map(|start| (case, start)))
+    {
         let (mut store, sheet) = store_with_numbers();
         assert!(store.set_named_formula("Waits", -1, "=IFERROR(ERFC(0),50)"));
-        let mut loader = Loader::with_nothing_loaded();
+        let mut loader = start();
 
         store.set_formula(sheet, 0, 2, formula, 0);
         store.set_formula(sheet, 0, 4, "=IFERROR(C1&\"!\",\"none\")", 0);
@@ -118,7 +132,7 @@ const MOVED: &[(&str, &str)] = &[
 fn a_formulas_code_is_asked_for_before_anything_calculates_it() {
     for &(formula, expected) in MOVED {
         let (mut store, sheet) = store_with_numbers();
-        let _loader = Loader::with_nothing_loaded();
+        let _loader = Loader::with_calculation();
 
         request_code_of(formula);
         let requested = take_pending_families();
@@ -129,7 +143,7 @@ fn a_formulas_code_is_asked_for_before_anything_calculates_it() {
         assert_eq!(shown(&store, sheet, 0, 2), WAITING, "{formula}");
         assert_eq!(take_pending_families(), requested, "{formula}");
 
-        set_resident_families(requested);
+        set_resident_families(requested | Module::Calculation.bit());
         store.recalculate_families(requested);
         assert_eq!(take_pending_families(), 0, "{formula}");
         assert_eq!(shown(&store, sheet, 0, 2), expected, "{formula}");
@@ -167,7 +181,13 @@ fn modules_can_arrive_in_every_order() {
         ),
         ("=IFERROR(PROPER(ROMAN(9)),\"none\")", "Ix"),
     ];
-    let modules = [Module::Finance, Module::Text, Module::Dates, Module::Math];
+    let modules = [
+        Module::Calculation,
+        Module::Finance,
+        Module::Text,
+        Module::Dates,
+        Module::Math,
+    ];
 
     for order in orders(&modules) {
         let (mut store, sheet) = store_with_numbers();
@@ -204,7 +224,7 @@ fn modules_can_arrive_in_every_order() {
 
 #[test]
 fn every_function_of_a_formula_is_asked_for() {
-    let _loader = Loader::with_nothing_loaded();
+    let _loader = Loader::with_calculation();
 
     request_code_of("=IF(A1>0,PROPER(\"a\"),SUM(1,PMT(1,1,1)))");
     let both = take_pending_families();
@@ -226,7 +246,7 @@ fn a_formula_that_needs_no_missing_module_does_not_wait() {
         ("=SUM(A1:A4)", "15"),
     ];
     let (mut store, sheet) = store_with_numbers();
-    let _loader = Loader::with_nothing_loaded();
+    let _loader = Loader::with_calculation();
 
     for &(formula, expected) in CASES {
         // One that waits comes first: it must not make the next one wait.
@@ -300,7 +320,7 @@ fn a_formula_waits_for_a_cell_that_is_not_loaded_whatever_it_returns_without_it(
 #[test]
 fn a_waiting_formula_does_not_hold_up_one_it_reads() {
     let (mut store, sheet) = store_with_numbers();
-    let mut loader = Loader::with_nothing_loaded();
+    let mut loader = Loader::with_calculation();
 
     // OFFSET calculates D1 in the middle of C1, which waits already.
     store.set_formula(sheet, 0, 2, "=IFERROR(ERFC(0),50)+OFFSET(D1,0,0)", 0);
@@ -327,7 +347,7 @@ fn a_loop_that_waited_calculates_once_its_module_has_loaded() {
         let mut store = CellStore::new();
         let sheet = store.add_sheet(4, 2);
         assert!(store.set_iterative_calculation(true, 100, 0.001));
-        let mut loader = Loader::with_nothing_loaded();
+        let mut loader = Loader::with_calculation();
 
         store.set_formula(sheet, 0, 0, formula, 0);
         store.set_formula(sheet, 0, 1, "=A1+1", 0);
@@ -344,7 +364,7 @@ fn a_loop_that_waited_calculates_once_its_module_has_loaded() {
 #[test]
 fn a_formula_edited_before_its_module_arrives_is_not_calculated_again() {
     let (mut store, sheet) = store_with_numbers();
-    let mut loader = Loader::with_nothing_loaded();
+    let mut loader = Loader::with_calculation();
 
     store.set_formula(sheet, 0, 2, "=ERFC(0)", 0);
     store.recompute(sheet);
@@ -361,7 +381,7 @@ fn a_formula_edited_before_its_module_arrives_is_not_calculated_again() {
 #[test]
 fn a_formula_asks_again_after_its_module_failed_to_load() {
     let (mut store, sheet) = store_with_numbers();
-    let mut loader = Loader::with_nothing_loaded();
+    let mut loader = Loader::with_calculation();
 
     store.set_formula(sheet, 0, 2, "=IFERROR(ERFC(A1-1),\"none\")", 0);
     store.recompute(sheet);
@@ -379,7 +399,7 @@ fn a_formula_asks_again_after_its_module_failed_to_load() {
 #[test]
 fn a_conditional_rule_does_not_match_until_its_module_has_loaded() {
     let (mut store, sheet) = store_with_numbers();
-    let mut loader = Loader::with_nothing_loaded();
+    let mut loader = Loader::with_calculation();
 
     // True for 1 and 2 only; without the module it would be true everywhere.
     store.set_conditional_rules(

@@ -17,6 +17,7 @@ use crate::cells::{
 };
 use crate::clock::ChosenClock;
 use crate::eval::{IterationLimits, RandomSource};
+use crate::families::{is_resident, Module};
 use crate::formula_slots::{FormulaId, FormulaResults, FormulaStore};
 use crate::graph::{DirtyRect, FormulaGraph};
 use crate::memory::{
@@ -1282,6 +1283,37 @@ impl CellStore {
     /// Store `entry` again for the formula at `location`, whose tree a
     /// binding changed: the dependency index patches its reads and the
     /// formula recalculates.
+    /// Reads the formulas that came before the calculation module, and returns
+    /// their sheets, which have to be calculated.
+    #[inline(never)]
+    pub(crate) fn read_unread_formulas_family(&mut self) -> Vec<SheetHandle> {
+        let mut sheets = Vec::new();
+        let mut unread = Vec::new();
+        for (sheet, data) in SheetHandle::enumerate(self.sheets.iter()) {
+            for ((row, column), entry) in data.formulas.iter(&self.formula_slots) {
+                if entry.is_unread() {
+                    unread.push(AbsCellKey { sheet, row, column });
+                }
+            }
+        }
+
+        for at in unread {
+            // The cells come sheet by sheet.
+            if sheets.last() != Some(&at.sheet) {
+                sheets.push(at.sheet);
+            }
+            let Some(source) =
+                self.formula_source(at.sheet.raw(), at.row as usize, at.column as usize)
+            else {
+                continue;
+            };
+            let entry = self.parse_formula_entry(&source, at.sheet, at.row, at.column);
+            self.replace_bound_formula(at, entry);
+        }
+
+        sheets
+    }
+
     fn replace_bound_formula(&mut self, location: AbsCellKey, entry: FormulaEntry) {
         let sheet = location.sheet;
         let data = &mut self.sheets[sheet];
@@ -1294,7 +1326,25 @@ impl CellStore {
         data.formulas.mark_cell_dirty(location.local());
     }
 
+    /// The formula `source` read for its cell. Without the calculation module it
+    /// keeps only its text and shows `#GETTING_DATA`;
+    /// [`CellStore::recalculate_families`] reads it once the module is there.
     pub(crate) fn parse_formula_entry(
+        &self,
+        source: &str,
+        formula_sheet: SheetHandle,
+        formula_row: u32,
+        formula_col: u32,
+    ) -> FormulaEntry {
+        if !is_resident(Module::Calculation) {
+            return FormulaEntry::unread(source);
+        }
+
+        self.parse_formula_entry_family(source, formula_sheet, formula_row, formula_col)
+    }
+
+    #[inline(never)]
+    fn parse_formula_entry_family(
         &self,
         source: &str,
         formula_sheet: SheetHandle,

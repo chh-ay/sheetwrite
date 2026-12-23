@@ -41,12 +41,14 @@ pub(crate) enum Module {
     /// `crates/document/src/on_demand_object.rs`.
     /// The engine never asks for 14 (`csv`) and 16 (`search`) itself.
     Objects = 15,
+    /// Reading and calculating formulas.
+    Calculation = 19,
 }
 
 impl Module {
     #[expect(
         clippy::as_conversions,
-        reason = "a fieldless enum's discriminant needs `as`, and the variants run 0 to 15"
+        reason = "a fieldless enum's discriminant needs `as`, and the variants run 0 to 19"
     )]
     pub(crate) const fn bit(self) -> u32 {
         1 << self as u32
@@ -100,12 +102,18 @@ pub fn take_pending_families() -> u32 {
 impl CellStore {
     pub fn recalculate_families(&mut self, mask: u32) {
         self.reset_recalculation();
-        let mut seeds = Vec::new();
+        let mut seeds = if mask & Module::Calculation.bit() != 0 {
+            self.read_unread_formulas_family()
+        } else {
+            Vec::new()
+        };
         for (handle, sheet) in SheetHandle::enumerate(self.sheets.iter_mut()) {
             let keys = not_loaded::waiting_formulas(sheet, &self.formula_slots);
             if !keys.is_empty() {
                 sheet.formulas.mark_cells_dirty(keys);
-                seeds.push(handle);
+                if !seeds.contains(&handle) {
+                    seeds.push(handle);
+                }
             }
         }
         self.keeping_circular_values(|store| store.recompute_seed_sheets(&seeds));

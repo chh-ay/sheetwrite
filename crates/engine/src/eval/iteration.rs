@@ -273,10 +273,16 @@ impl CellStore {
     /// run per loop: its cell count, then each cell's sheet, row and column,
     /// in row-major order. A formula that only reads a loop is in none of them.
     pub(crate) fn circular_loops(&mut self) -> Vec<u32> {
-        let mut runs = Vec::new();
         if self.circular.formulas().is_empty() {
-            return runs;
+            return Vec::new();
         }
+
+        self.circular_loops_family()
+    }
+
+    #[inline(never)]
+    fn circular_loops_family(&mut self) -> Vec<u32> {
+        let mut runs = Vec::new();
         // Removed formulas leave the set before their ids are freed.
         let mut cyclic: Vec<AbsCellKey> = self
             .circular

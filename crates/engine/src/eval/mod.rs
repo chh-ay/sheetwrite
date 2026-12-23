@@ -84,6 +84,7 @@ use crate::calc::{
     LAMBDA_CALL, SHEET_COLS, SHEET_ROWS,
 };
 use crate::cells::{encode_num, encode_str_id, payload_num, payload_str_id, DenseSourceRun};
+use crate::families::{is_resident, Module};
 use crate::formula_slots::{FormulaId, FormulaResults, FormulaStore, FormulaWork};
 use crate::graph::DirtySeeds;
 use crate::sheet::{formula_error_with_entry, SheetData};
@@ -512,6 +513,20 @@ impl CellStore {
     /// give their stored results. The origin guard gives zero-argument
     /// ROW/COLUMN the target cell's coordinates.
     pub(crate) fn eval_conditional_ast(
+        &self,
+        ast: &Ast,
+        place: ConditionalPlace,
+        results: &mut FormulaResults,
+    ) -> EvalResult {
+        if !is_resident(Module::Calculation) {
+            return Value::Error(FormulaError::Loading);
+        }
+
+        self.eval_conditional_ast_family(ast, place, results)
+    }
+
+    #[inline(never)]
+    fn eval_conditional_ast_family(
         &self,
         ast: &Ast,
         place: ConditionalPlace,

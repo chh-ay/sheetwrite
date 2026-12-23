@@ -3,7 +3,7 @@
 
 use super::object_formulas::ObjectFormulas;
 use super::*;
-use crate::families::{is_loaded, request, Module};
+use crate::families::{is_loaded, request};
 use crate::formula_rewrite::shift_from;
 use crate::formula_slots::FormulaBits;
 use sheetwrite_base::{CellPos, Cut, LineMove, LineShift, PartShift, Shift};

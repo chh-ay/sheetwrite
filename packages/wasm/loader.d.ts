@@ -130,6 +130,8 @@ export type EngineFamily =
   | "objects"
   | "search"
   | "xlsxImport"
+  | "calculation"
+  | "change"
   | "xlsxExport";
 
 /** Every family, by its bit in the engine's masks. */

@@ -77,7 +77,7 @@ impl CellStore {
         if changed.is_empty() {
             return;
         }
-        let ids = self.bind_names(changed);
+        let ids = self.bind_names_family(changed);
         let changed_names = ChangedNames {
             ids: &ids,
             tables: &self.table_names_among(&ids),
@@ -141,15 +141,17 @@ impl CellStore {
     pub(in crate::store) fn bind_all_names(&mut self) {
         let table = self.bindings.names.settled();
         let all: Vec<NameId> = table.entries_with_ids().map(|(id, _)| id).collect();
-        self.bind_names(&all);
+        self.bind_names_family(&all);
     }
 
     /// Bind the formulas of the names in `changed`, and of those that use one,
     /// again. A formula whose reads would pass [`EXPANSION_NODE_LIMIT`] nodes,
     /// counting each name it uses at that name's size, becomes `#NUM!`. Then
     /// the shapes of the names in each formula are marked
-    /// ([`Self::mark_definition_shapes`]). Returns all of these names.
-    pub(super) fn bind_names(&mut self, changed: &[NameId]) -> FxHashSet<NameId> {
+    /// ([`Self::mark_definition_shapes`]). Returns all of these names. The
+    /// host loads the calculation module before it sets a name.
+    #[inline(never)]
+    pub(super) fn bind_names_family(&mut self, changed: &[NameId]) -> FxHashSet<NameId> {
         // A name in `changed` can use names it isn't linked with yet. It is
         // reached all the same, and only its own links can be out of date.
         let reached = self.bindings.names.settled().reached_from(changed);

@@ -798,8 +798,14 @@ impl CellStore {
     }
 
     /// Recalculates `seeds`, then the pivots whose sources or outputs changed.
+    /// Until the calculation module is there, every formula shows
+    /// `#GETTING_DATA`; its arrival recalculates them all.
     fn recompute_at_volatile_serial(&mut self, seeds: &[SheetHandle]) {
-        self.recompute_formulas(seeds);
+        if is_resident(Module::Calculation) {
+            self.recompute_formulas(seeds);
+        } else {
+            self.finish_recompute(seeds.iter().copied(), None);
+        }
 
         if self.pivots.is_some() {
             self.settle_pivots();

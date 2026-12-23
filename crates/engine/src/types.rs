@@ -592,6 +592,8 @@ impl FormulaEntry {
     /// The tree may use a defined name: a bare name or an unknown function.
     const NAME_REFS: u16 = 1 << 11;
     const CALLS_PIVOT_DATA: u16 = 1 << 12;
+    /// Only the text is there: it came before the module that reads formulas.
+    const UNREAD: u16 = 1 << 13;
 
     /// Whether the tree holds a table reference, so its tables list it
     /// among their users.
@@ -640,8 +642,27 @@ impl FormulaEntry {
         write_references(&self.source, &rewritten, names)
     }
 
+    /// The formula `source` before the module that reads formulas is there. It
+    /// shows `#GETTING_DATA`.
+    pub(crate) fn unread(source: &str) -> Self {
+        Self {
+            ast: None,
+            source: source.to_owned(),
+            reads: ReadSet::default(),
+            flags: Self::UNREAD,
+        }
+    }
+
+    pub(crate) const fn is_unread(&self) -> bool {
+        self.flags & Self::UNREAD != 0
+    }
+
     /// Why the source has no tree.
     pub(crate) fn source_error(&self) -> Option<FormulaError> {
+        if self.is_unread() {
+            return Some(FormulaError::Loading);
+        }
+
         let encoded = self.flags & Self::ERROR_MASK;
 
         encoded

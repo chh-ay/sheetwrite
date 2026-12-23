@@ -160,7 +160,7 @@ impl CellStore {
         if self.sheets.iter().any(has_formulas) {
             self.rebind_name_users(names);
         } else {
-            self.bind_names(names);
+            self.bind_names_family(names);
             // The definitions themselves use names, which are new entries too.
             self.bindings.names.settled();
         }
