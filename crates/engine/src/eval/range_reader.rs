@@ -112,6 +112,27 @@ impl<'a> RangeReader<'a> {
         )
     }
 
+    /// The rows and columns the sheet stores of the range.
+    pub(super) const fn stored_shape(&self) -> (usize, usize) {
+        if self.view.is_past_edge {
+            (0, 0)
+        } else {
+            self.view.shape()
+        }
+    }
+
+    /// The range as the formula writes it.
+    pub(super) const fn written(&self) -> CellRange {
+        self.view.written
+    }
+
+    /// Walks `rows` and `columns` from the start of the range; the cells past
+    /// the stored ones are empty. Call it before reading.
+    pub(super) const fn cover(&mut self, rows: usize, columns: usize) {
+        self.row_end = self.row_start + rows - 1;
+        self.col_end = self.col_start + columns - 1;
+    }
+
     /// The range's cells as dense column slices of raw kinds and payloads,
     /// when every cell is a literal number, text or boolean, or a blank that
     /// no spill writes into. `None` sends the caller to the cell-by-cell walk:
@@ -161,7 +182,8 @@ impl<'a> RangeReader<'a> {
             return Ok(None);
         }
 
-        if self.view.is_past_edge {
+        let (rows, columns) = self.stored_shape();
+        if self.row >= self.row_start + rows || self.column >= self.col_start + columns {
             self.advance();
             return Ok(Some(Value::Blank));
         }

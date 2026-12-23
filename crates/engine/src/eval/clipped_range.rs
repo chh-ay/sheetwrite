@@ -65,6 +65,13 @@ fn clipped_length(start: usize, end: u32, count: usize) -> usize {
     written.min(if covered == 0 { count.max(1) } else { covered })
 }
 
+/// How many cells `range` holds as the formula writes it.
+pub(super) fn written_cells(range: CellRange) -> f64 {
+    let rows = range.row_end - range.row_start + 1;
+    let columns = range.col_end - range.col_start + 1;
+    f64::from(rows) * f64::from(columns)
+}
+
 impl CellStore {
     /// The value of a cell that `sheet` doesn't store: empty, or `#REF!` when
     /// the sheet is gone.

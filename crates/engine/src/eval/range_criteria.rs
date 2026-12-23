@@ -1,5 +1,6 @@
 //! Criteria folds over shared range views, with typed literal-column scans.
 
+use super::clipped_range::written_cells;
 use super::criteria::{Criterion, IfExtreme, IfSum};
 use super::range_reader::RangeReader;
 use super::range_view::{LiteralColumn, LiteralColumns};
@@ -9,6 +10,7 @@ use super::EvalPass;
 
 use crate::calc::CmpOp;
 use crate::cells::{payload_num, payload_str_id};
+use crate::convert::f64_from_usize;
 use crate::store::CellStore;
 use crate::types::{
     string_from_pool_ref, EvalResult, FormulaError, StringStorage, Value, KIND_BOOL, KIND_NUMBER,
@@ -65,23 +67,48 @@ impl CriteriaRead<'_, '_, '_> {
     /// Folds in row-major order. Single-column ranges of dense literals are
     /// matched as whole columns; any other shape reads through each view's
     /// page cursor.
+    ///
+    /// Ranges can reach past what their sheets store, each a different way. The
+    /// walk covers the most rows and columns that one of them stores; past
+    /// those, every cell of every range is empty and is only counted.
     pub(super) fn finish(mut self, store: &CellStore, pass: &mut EvalPass<'_>) -> EvalResult {
         let Some((first, _)) = self.criteria.first() else {
             return Value::Error(FormulaError::Value);
         };
-        let (rows, columns) = first.shape();
+        let written = first.written();
+        let stored = self
+            .criteria
+            .iter()
+            .map(|(reader, _)| reader.stored_shape())
+            .chain(self.values.iter().map(|reader| reader.stored_shape()));
+        let (rows, columns) = stored.fold((0, 0), |(rows, columns), shape| {
+            (shape.0.max(rows), shape.1.max(columns))
+        });
+        let cells = rows * columns;
 
         if columns == 1 {
-            if let Some(result) = self.whole_columns_result(store, rows, pass) {
-                return result;
+            let whole = self.whole_columns_result(store, rows, pass);
+            match (self.fold, whole) {
+                (CriteriaFold::Count, Some(Value::Number(count))) => {
+                    return Value::number(count + unread)
+                }
+                (_, Some(result)) => return result,
+                (_, None) => {}
             }
         }
 
-        let mut count = 0.0;
+        if cells > 0 {
+            let values = self.values.iter_mut().map(|reader| &mut **reader);
+            let criteria = self.criteria.iter_mut().map(|(reader, _)| reader);
+            criteria
+                .chain(values)
+                .for_each(|reader| reader.cover(rows, columns));
+        }
+        let mut count = unread;
         let mut sums = IfSum::new();
         let mut extremes =
             IfExtreme::new(matches!(self.fold, CriteriaFold::Extreme { maximum: true }));
-        for _ in 0..rows * columns {
+        for _ in 0..cells {
             let mut value = None;
             if self.value_first {
                 match self.read_value(pass) {
@@ -134,6 +161,12 @@ impl CriteriaRead<'_, '_, '_> {
                 .ok_or(FormulaError::Value)
         })
     }
+}
+
+/// Whether two ranges are written with the same rows and columns.
+pub(super) const fn have_written_shape(left: CellRange, right: CellRange) -> bool {
+    left.row_end - left.row_start == right.row_end - right.row_start
+        && left.col_end - left.col_start == right.col_end - right.col_start
 }
 
 /// Where the column of a criteria range stands: in the sheet, or in the results

@@ -5,16 +5,18 @@ use std::rc::Rc;
 
 use crate::calc::{Ast, CmpOp, Func, SHEET_COLS, SHEET_ROWS};
 use crate::cells::RawCells;
+use crate::convert::f64_from_usize;
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{
     CellRange, EvalResult, FormulaError, Value, FORMULA_RECURSION_LIMIT, KIND_NUMBER,
 };
 
-use super::clipped_range::ClippedRange;
+use super::argument::{Argument, Reference};
+use super::clipped_range::{written_cells, ClippedRange};
 use super::info::{error_from_text, error_number};
 use super::matrix::{range_from_ast, EvalMatrix};
-use super::range_criteria::{CriteriaFold, CriteriaRead};
+use super::range_criteria::{have_written_shape, CriteriaFold, CriteriaRead};
 use super::range_reader::RangeReader;
 use super::value::{read_number, NumberBand};
 use super::wildcard::Wildcard;
@@ -543,6 +545,52 @@ impl CellStore {
         }
     }
 
+    /// `COUNTBLANK` of a reference: its empty cells and its cells with empty text,
+    /// which `COUNTIF(range,"")` counts too. `None` for any other argument.
+    pub(super) fn count_blank_range(
+        &self,
+        arguments: &[Ast],
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> Option<EvalResult> {
+        let [argument] = arguments else {
+            return None;
+        };
+        let range = self.criteria_range(argument, at.sheet, pass, at.depth)?;
+        let empty = Value::Text("".into());
+        Some(
+            Criterion::parse_argument(empty)
+                .and_then(|criterion| self.count_range(range, &criterion, at.depth + 1, pass))
+                .unwrap_or_else(Value::Error),
+        )
+    }
+
+    /// The range that a criteria function reads: a written one, or the one that
+    /// a function such as `OFFSET` gives.
+    fn criteria_range(
+        &self,
+        ast: &Ast,
+        sheet: SheetHandle,
+        pass: &mut EvalPass<'_>,
+        depth: usize,
+    ) -> Option<CellRange> {
+        let written = range_from_ast(ast, self.name_scope(sheet));
+        if written.is_some() {
+            return written;
+        }
+
+        let at = EvalAt::new(sheet, depth + 1);
+        if !self.gives_reference(ast, at, pass) {
+            return None;
+        }
+        match self.eval_argument(ast, at, pass) {
+            Argument::Reference(Reference::Range(range)) => Some(range),
+            Argument::Reference(Reference::Union(_)) | Argument::Array(_) | Argument::Value(_) => {
+                None
+            }
+        }
+    }
+
     fn streamed_count_if(
         &self,
         arguments: &[Ast],
@@ -553,28 +601,34 @@ impl CellStore {
         if arguments.len() != 2 {
             return None;
         }
-        let range = range_from_ast(&arguments[0], self.name_scope(sheet))?;
-        let reader_depth = depth + 1;
-        let reader = match RangeReader::new(self, range, reader_depth) {
-            Ok(reader) => reader,
-            Err(error) => return Some(Value::Error(error)),
-        };
-        let criterion = match self.eval_criterion(&arguments[1], sheet, pass, depth + 1) {
-            Ok(criterion) => criterion,
-            Err(error) => return Some(Value::Error(error)),
-        };
-        if let Some(count) = self.dense_number_count_if_family(range, &criterion, reader_depth) {
-            return Some(Value::number(count as f64));
-        }
+        let range = self.criteria_range(&arguments[0], sheet, pass, depth)?;
         Some(
-            CriteriaRead {
-                fold: CriteriaFold::Count,
-                values: None,
-                criteria: &mut [(reader, &criterion)],
-                value_first: false,
-            }
-            .finish(self, pass),
+            self.eval_criterion(&arguments[1], sheet, pass, depth + 1)
+                .and_then(|criterion| self.count_range(range, &criterion, depth + 1, pass))
+                .unwrap_or_else(Value::Error),
         )
+    }
+
+    /// The cells of `range` that match one criterion.
+    fn count_range(
+        &self,
+        range: CellRange,
+        criterion: &Criterion,
+        depth: usize,
+        pass: &mut EvalPass<'_>,
+    ) -> Result<EvalResult, FormulaError> {
+        let reader = RangeReader::new(self, range, depth)?;
+        if let Some(count) = self.dense_number_count_if_family(range, criterion, depth) {
+            return Ok(Value::number(count));
+        }
+
+        let read = CriteriaRead {
+            fold: CriteriaFold::Count,
+            values: None,
+            criteria: &mut [(reader, criterion)],
+            value_first: false,
+        };
+        Ok(read.finish(self, pass))
     }
 
     /// COUNTIF with a numeric criterion over dense columns that hold only
@@ -595,7 +649,7 @@ impl CellStore {
         range: CellRange,
         criterion: &Criterion,
         reader_depth: usize,
-    ) -> Option<usize> {
+    ) -> Option<f64> {
         // At the depth limit the reader reads literals through `eval_at`,
         // which fails; see `LiteralSources::new`.
         if reader_depth >= FORMULA_RECURSION_LIMIT {
@@ -622,7 +676,13 @@ impl CellStore {
             // `f64` bits. Formulas and blanks have other raw kinds.
             count += criterion.count_numbers(kinds, numbers.get(rows.clone())?)?;
         }
-        Some(count)
+
+        let unread = if criterion.matches(&Value::Blank) {
+            written_cells(range) - f64_from_usize(clipped.cell_count())
+        } else {
+            0.0
+        };
+        Some(f64_from_usize(count) + unread)
     }
 
     fn streamed_count_ifs(
@@ -638,14 +698,14 @@ impl CellStore {
         let mut readers = Vec::with_capacity(arguments.len().div_euclid(2));
         let mut criteria = Vec::with_capacity(arguments.len().div_euclid(2));
         for pair in arguments.as_chunks::<2>().0 {
-            let range = range_from_ast(&pair[0], self.name_scope(sheet))?;
+            let range = self.criteria_range(&pair[0], sheet, pass, depth)?;
             let reader = match RangeReader::new(self, range, depth + 1) {
                 Ok(reader) => reader,
                 Err(error) => return Some(Value::Error(error)),
             };
             if readers
                 .first()
-                .is_some_and(|first: &RangeReader<'_>| first.shape() != reader.shape())
+                .is_some_and(|first: &RangeReader<'_>| !have_written_shape(first.written(), range))
             {
                 return Some(Value::Error(FormulaError::Value));
             }
@@ -679,7 +739,7 @@ impl CellStore {
         if !(2..=3).contains(&arguments.len()) {
             return None;
         }
-        let criteria_range = range_from_ast(&arguments[0], self.name_scope(sheet))?;
+        let criteria_range = self.criteria_range(&arguments[0], sheet, pass, depth)?;
         let criteria_reader = match RangeReader::new(self, criteria_range, depth + 1) {
             Ok(reader) => reader,
             Err(error) => return Some(Value::Error(error)),
@@ -690,7 +750,7 @@ impl CellStore {
         };
         let value_range = match arguments.get(2) {
             Some(ast) => sum_range_extent(
-                range_from_ast(ast, self.name_scope(sheet))?,
+                self.criteria_range(ast, sheet, pass, depth)?,
                 criteria_range.row_end - criteria_range.row_start + 1,
                 criteria_range.col_end - criteria_range.col_start + 1,
             ),
@@ -700,7 +760,7 @@ impl CellStore {
             Ok(reader) => reader,
             Err(error) => return Some(Value::Error(error)),
         };
-        if criteria_reader.shape() != value_reader.shape() {
+        if !have_written_shape(criteria_range, value_range) {
             return Some(Value::Error(FormulaError::Value));
         }
         Some(
@@ -727,7 +787,7 @@ impl CellStore {
         if arguments.len() < 3 || arguments.len().is_multiple_of(2) {
             return None;
         }
-        let value_range = range_from_ast(&arguments[0], self.name_scope(sheet))?;
+        let value_range = self.criteria_range(&arguments[0], sheet, pass, depth)?;
         let mut value_reader = match RangeReader::new(self, value_range, depth + 1) {
             Ok(reader) => reader,
             Err(error) => return Some(Value::Error(error)),
@@ -735,12 +795,12 @@ impl CellStore {
         let mut readers = Vec::with_capacity((arguments.len() - 1).div_euclid(2));
         let mut criteria = Vec::with_capacity((arguments.len() - 1).div_euclid(2));
         for pair in arguments[1..].as_chunks::<2>().0 {
-            let range = range_from_ast(&pair[0], self.name_scope(sheet))?;
+            let range = self.criteria_range(&pair[0], sheet, pass, depth)?;
             let reader = match RangeReader::new(self, range, depth + 1) {
                 Ok(reader) => reader,
                 Err(error) => return Some(Value::Error(error)),
             };
-            if value_reader.shape() != reader.shape() {
+            if !have_written_shape(value_range, range) {
                 return Some(Value::Error(FormulaError::Value));
             }
             let criterion = match self.eval_criterion(&pair[1], sheet, pass, depth + 1) {
