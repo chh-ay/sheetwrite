@@ -86,7 +86,10 @@ export class EngineProcess {
     }
 
     if (reply.surface.protocol !== PROTOCOL) {
-      throw new Error(`${this.directory} has a worker for other cases (${reply.surface.protocol})`);
+      throw new Error(
+        `${this.directory} has a worker for other cases (${reply.surface.protocol}, not ${PROTOCOL}). ` +
+          "Copy this checkout's scripts/engine-compare folder into the other one.",
+      );
     }
 
     this.surface = reply.surface;
