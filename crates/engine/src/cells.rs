@@ -11,6 +11,7 @@ use crate::types::{
 use std::sync::atomic::{AtomicU64, Ordering};
 
 pub(crate) use paged::UnsavedCell;
+pub(crate) use paged::NEEDS_NO_ROOM;
 pub(crate) use paged::TAKEN_BACK;
 use paged::{PagedCell, PagedStorage};
 
@@ -543,7 +544,7 @@ impl CellStorage {
     /// output has no source coordinate; explicit spill-child styles remain.
     pub(crate) fn persisted_coordinates(&self) -> Vec<CellKey> {
         if let Some(paged) = &self.paged {
-            return paged.persisted_coordinates();
+            return paged.persisted_cells().collect();
         }
 
         let mut coordinates = Vec::new();

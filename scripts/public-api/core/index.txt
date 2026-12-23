@@ -1805,6 +1805,11 @@ type DocumentOp
     id: string
   }
     | {
+    op: "setSpillHolders";
+    sheet: SheetId;
+    cells: readonly SpillHolderChange[]
+  }
+    | {
     op: "setNote";
     addr: CellAddress;
     text: string | null;
@@ -2490,6 +2495,10 @@ interface GridEvents
     "chart-activate": ChartRef;
     "picture-select": PictureRef | null;
     "engine-failed": {
+      error: SheetwriteError
+    };
+    "engine-family-error": {
+      families: readonly EngineFamily[];
       error: SheetwriteError
     };
     "key-bindings-change": {
@@ -4100,6 +4109,7 @@ interface RowBridgeMetadataDelta
       | "validation"
       | "hyperlink"
       | "protected-range"
+      | "spill-holders"
       | "note"
       | "named-range"
       | "calculation"
@@ -4559,6 +4569,7 @@ interface Sheet
     hyperlinks?: CellHyperlink[];
     validationRules?: DataValidationRule[];
     protectedRanges?: ProtectedRange[];
+    spillHolders?: SpillHolder[];
     notes?: CellNote[];
     sortKeys?: SortKey[];
     sortState?: WorkbookTableXmlElement;
@@ -4668,6 +4679,7 @@ interface SheetSnapshot
     hyperlinks?: CellHyperlink[];
     validationRules?: DataValidationRule[];
     protectedRanges?: ProtectedRange[];
+    spillHolders?: SpillHolder[];
     notes?: CellNote[];
     sortKeys?: SortKey[];
     sortState?: WorkbookTableXmlElement;
@@ -5106,6 +5118,19 @@ interface SortKey
     col: number;
     ascending: boolean;
     customList?: readonly string[];
+  }
+
+interface SpillHolder
+  export interface SpillHolder {
+    row: number;
+    col: number;
+  }
+
+interface SpillHolderChange
+  export interface SpillHolderChange {
+    holds: boolean;
+    col: number;
+    row: number;
   }
 
 interface Store
@@ -5691,7 +5716,6 @@ interface XlsxResourceLimits
     maxColumnsPerSheet: number;
     maxCells: number;
     maxMerges: number;
-    maxSharedStrings: number;
     maxStyles: number;
     maxXmlElements: number;
     maxXmlDepth: number;
@@ -5803,6 +5827,7 @@ interface XlsxUnsupportedQuery
 interface XlsxWorkbookBackend
   export interface XlsxWorkbookBackend {
     name: string;
+    readonly writesStoreCells?: boolean;
     toXlsxWorkbook( snapshot: WorkbookSnapshot, options?: XlsxWorkbookOptions, context?: XlsxWorkbookExportContext, ): Promise<Uint8Array>;
     fromXlsxWorkbook( data: ArrayBuffer | Uint8Array, options?: XlsxWorkbookOptions, ): Promise<WorkbookSnapshot>;
     toXlsxWorkbookStream?( snapshot: WorkbookSnapshot, options?: XlsxWorkbookOptions, context?: XlsxWorkbookExportContext, ): AsyncIterable<Uint8Array>;
@@ -5814,6 +5839,7 @@ interface XlsxWorkbookBackend
 interface XlsxWorkbookExportContext
   export interface XlsxWorkbookExportContext {
     readonly sourceTracked?: boolean;
+    readonly cells?: XlsxStoreCells;
     readonly dashboards?: readonly DashboardExport[];
     readonly pivotOutputs?: readonly DashboardExport[];
     readonly pivotCharts?: ReadonlyMap<SheetId, ReadonlyMap<string, ChartView>>;
@@ -5831,8 +5857,6 @@ interface XlsxWorkbookOptions
     resourceLimits?: Partial<Omit<XlsxResourceLimits, "maxCells">>;
     onWarning?: (warning: XlsxWorkbookWarning) => void;
     powerQuery?: PowerQueryCodec;
-    compression?: "deterministic"
-      | "native";
   }
 
 interface XlsxWorkbookWarning

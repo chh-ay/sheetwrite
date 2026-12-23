@@ -10,8 +10,8 @@ use sheetwrite_document::{
     A1Reference, BlockCell, BlockFormula, CellBlock, CellOffset, CellStep, Problem, ProblemCode,
 };
 use sheetwrite_xlsx::{
-    DefinedName, Error, ErrorKind, Excess, Limit, Limits, PlacedBlock, ProblemKind, RowSettings,
-    Skipped, SkippedEffect, Visibility, WorkbookReader,
+    DefinedName, Error, ErrorKind, Excess, Limits, PlacedBlock, ProblemKind, RowSettings, Skipped,
+    SkippedEffect, Visibility, WorkbookReader,
 };
 
 use crate::arguments::FileArguments;
@@ -43,6 +43,8 @@ pub(crate) struct FileSheet {
     pub(crate) skipped: Vec<Skipped>,
     /// The smallest area with every value and formula; `None` for an empty sheet.
     pub(crate) used_area: Option<Area>,
+    /// The same before any edit.
+    pub(crate) used_area_in_file: Option<Area>,
     pub(crate) counts: CellCounts,
     /// The rows with the column names of its tables.
     pub(crate) table_headers: Vec<Area>,
@@ -81,10 +83,7 @@ pub(crate) struct CellCounts {
 impl WorkbookFile {
     pub(crate) fn open(source: &FileArguments) -> Result<Self, Failure> {
         let limits = if source.trust_file {
-            Limits {
-                inflated_bytes_max: u64::MAX,
-                compression_ratio_max: u64::MAX,
-            }
+            Limits::NONE
         } else {
             Limits::default()
         };
@@ -142,19 +141,31 @@ impl SheetIndexes {
         }
     }
 
-    /// `written` is a name as formulas spell it: `Data`, or `'It''s'` in quotes.
     fn index_of(&self, written: &str) -> Option<usize> {
-        let quoted = written.strip_prefix('\'');
-        let name = match quoted.and_then(|name| name.strip_suffix('\'')) {
-            Some(inner) => inner.replace("''", "'"),
-            None => written.to_owned(),
-        };
+        self.index_of_name(&without_quotes(written))
+    }
 
-        self.index_of_name(&name)
+    /// Whether the workbook has the sheet, or both sheets of `'Jan:Mar'`. Those of a linked
+    /// workbook, as in `[1]Data`, aren't asked for here.
+    pub(crate) fn has_all_of(&self, written: &str) -> bool {
+        let names = without_quotes(written);
+        names.contains('[')
+            || names
+                .split(':')
+                .all(|name| self.index_of_name(name).is_some())
     }
 
     pub(crate) fn index_of_name(&self, name: &str) -> Option<usize> {
         self.0.get(&name.to_lowercase()).copied()
+    }
+}
+
+/// The name that formulas spell as `Data`, or as `'It''s'` in quotes.
+fn without_quotes(written: &str) -> Cow<'_, str> {
+    let quoted = written.strip_prefix('\'');
+    match quoted.and_then(|name| name.strip_suffix('\'')) {
+        Some(inner) => Cow::Owned(inner.replace("''", "'")),
+        None => Cow::Borrowed(written),
     }
 }
 
@@ -163,7 +174,6 @@ fn read_bytes(path: &Path, limits: &Limits) -> Result<Vec<u8>, Error> {
     let file_size = std::fs::metadata(path)?.len();
     if file_size > limits.inflated_bytes_max {
         return Err(ErrorKind::TooLarge(Excess {
-            limit: Limit::InflatedBytes,
             max: limits.inflated_bytes_max,
             actual: file_size,
         })
@@ -212,6 +222,7 @@ fn read_workbook(path: &Path, limits: &Limits) -> Result<WorkbookFile, Error> {
             visibility: sheet.visibility,
             skipped: Vec::new(),
             used_area: None,
+            used_area_in_file: None,
             counts: CellCounts::default(),
             table_headers: table_headers_on(&workbook, index),
             filled_areas: Vec::new(),
@@ -239,6 +250,7 @@ fn read_workbook(path: &Path, limits: &Limits) -> Result<WorkbookFile, Error> {
             SkippedEffect::AnyFormula,
         ));
         read.measure();
+        read.used_area_in_file = read.used_area;
         sheets.push(read);
     }
 
@@ -570,7 +582,7 @@ pub(crate) fn offsets_of(block: &CellBlock) -> impl Iterator<Item = CellOffset> 
 }
 
 /// The last cell that a formula fills. The file leaves the others blank here.
-fn last_filled_by(at: CellPos, cell: BlockCell<'_>) -> CellPos {
+pub(crate) fn last_filled_by(at: CellPos, cell: BlockCell<'_>) -> CellPos {
     let BlockCell::Formula(formula) = cell else {
         return at;
     };

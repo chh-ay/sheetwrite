@@ -184,20 +184,23 @@ export function editParts(
   return zipSync(files, { level, mtime: FIXED_ZIP_TIME });
 }
 
-const SIDECAR_MARKER = "sheetwrite-workbook-metadata-v1";
 const EMPTY_WORKSHEET =
   '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData/></worksheet>';
 
+/** The part of the hidden sheet with Sheetwrite's metadata; `undefined` in a file without one. */
+export function sidecarPart(files: Readonly<Record<string, Uint8Array>>): string | undefined {
+  const workbook = strFromU8(files["xl/workbook.xml"] ?? new Uint8Array());
+  const id = /<sheet name="__sheetwrite_meta__[^"]*"[^>]* r:id="([^"]+)"/u.exec(workbook)?.[1];
+  const links = strFromU8(files["xl/_rels/workbook.xml.rels"] ?? new Uint8Array());
+  const [link] = links.match(new RegExp(`<Relationship [^>]*Id="${id}"[^>]*>`, "u")) ?? [];
+  const target = /Target="([^"]+)"/u.exec(link ?? "")?.[1];
+  return target?.startsWith("/") ? target.slice(1) : target && `xl/${target}`;
+}
+
 /** `bytes` as another application would save them: without the Sheetwrite metadata sheet's content. */
 export function withoutSidecar(bytes: Uint8Array): Uint8Array {
-  const files = unzipSync(bytes);
-  const edits: Record<string, string> = {};
-  for (const [name, content] of Object.entries(files)) {
-    if (name.startsWith("xl/worksheets/sheet") && strFromU8(content).includes(SIDECAR_MARKER)) {
-      edits[name] = EMPTY_WORKSHEET;
-    }
-  }
-  return editParts(bytes, edits);
+  const part = sidecarPart(unzipSync(bytes));
+  return part === undefined ? bytes : editParts(bytes, { [part]: EMPTY_WORKSHEET });
 }
 
 const FIXTURES = new URL("./fixtures/", import.meta.url);

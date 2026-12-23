@@ -101,11 +101,17 @@ Each request covers the rows in view at that moment, and a newer request cancels
 | `mode` | `"dense"` | `"paged"` allocates power-of-two row chunks only for loaded or locally edited areas. |
 | `chunkRows` | 4,096 | Paged row chunk size, normalized to a power of two. |
 | `cacheBytes` | 32 MiB | Per-sheet budget for clean cached chunks. Dirty chunks remain pinned until acknowledgement. |
-| `dirtyCellLimit` | 1,000,000 | Maximum sparse local edits retained outside the clean page cache. |
+| `dirtyCellLimit` | 1,000,000 | How many changed cells a paged sheet holds until your app confirms that they are saved. |
 
 Full-sheet queries and exports report incomplete data until all required pages are loaded. `Store.queryCapability(sheet)` and `getCellLoadState(addr)` expose that state. Default chunk and cache values and eviction behavior are also listed in [Compatibility and limits](/docs/reference/compatibility-limits/#rendering-interaction-and-paged-data).
 
 Before its rows arrive, a cell shows a static placeholder bar in both storage modes, and the grid emits `loading-change` while the rows it shows wait on `getRows`. [Loading states and skeletons](/docs/frameworks/lifecycle/#loading-states-and-skeletons) shows how unloaded cells look and read, how to size the host and show a skeleton before the grid mounts, and how to follow load state.
+
+## When too many changes wait to be saved
+
+A paged sheet keeps each changed cell until your app confirms that it is saved. An edit that would keep more than `dirtyCellLimit` of them changes nothing. The grid says why in a notice, and `mutation-rejected` carries an issue of kind `resource-limit` with `resource: "paged-dirty-cells"` and the limit in `max`. The same edit works again once enough changes are saved.
+
+Undo and redo always work, also when the sheet is full. They only write cells that the edit they undo or redo has written, so a sheet can hold more than the limit for a while.
 
 ## Editing cells that are still loading
 

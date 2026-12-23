@@ -44,7 +44,8 @@ fn edits_show_every_changed_cell_and_save_only_when_asked() {
             ],
             "results": {
                 "now": "2026-01-01T00:00:00", "seed": 0, "formulaCount": 4, "changedCount": 4,
-                "changesByItselfCount": 0, "circularCount": 0, "omittedCount": 0,
+                "otherLastDigitsCount": 0, "changesByItselfCount": 0, "circularCount": 0,
+                "omittedCount": 0,
                 "changes": [
                     {"cell": "Data!B1", "formula": "=A1+1", "saved": 2, "calculated": 6},
                     {"cell": "Data!C1", "formula": "=B1&\"<\"", "saved": null, "calculated": "6<"},
@@ -303,6 +304,144 @@ fn an_edit_writes_only_the_results_that_it_changes() {
         .replace("<v>100</v>", "<v>7</v>");
     let xml = sheet_xml(&output);
     assert!(xml.contains(&saved), "{xml}");
+}
+
+/// Edits the workbook with one sheet, and gives the report and the sheet's XML afterwards.
+fn edit_and_save(name: &str, rows: &str, edits: &Value) -> (Value, String) {
+    let book = one_sheet(&format!("{name}.xlsx"), rows);
+    let edits_path = write_edits(&format!("{name}.json"), edits);
+    let output = new_path(&format!("{name}-saved.xlsx"));
+
+    let (exit_code, report) =
+        run_for_json(&["edit", &book, "--edits", &edits_path, "--output", &output]);
+
+    assert_eq!(exit_code, 0, "{name}: {report}");
+    (report, sheet_xml(&output))
+}
+
+#[test]
+fn a_result_that_changes_by_very_little_is_saved() {
+    let (report, xml) = edit_and_save(
+        "little-change",
+        "<row r=\"1\"><c r=\"A1\"><v>10000000000</v></c>\
+         <c r=\"B1\"><f>A1</f><v>10000000000</v></c></row>",
+        &json!([{"action": "writeCells", "target": "Data!A1", "values": 10_000_000_001_i64}]),
+    );
+
+    assert_eq!(report["results"]["changedCount"], 1);
+    assert!(xml.contains("<f>A1</f><v>10000000001</v>"), "{xml}");
+}
+
+#[test]
+fn clearing_the_last_cell_of_a_sheet_reaches_the_formulas_that_read_it() {
+    let (report, xml) = edit_and_save(
+        "cleared-last-cell",
+        "<row r=\"1\"><c r=\"A1\"><f>SUM(B:B)</f><v>5</v></c></row>\
+         <row r=\"10\"><c r=\"B10\"><v>5</v></c></row>",
+        &json!([{"action": "clearCells", "target": "Data!B10"}]),
+    );
+
+    assert_eq!(report["results"]["changedCount"], 1);
+    assert!(xml.contains("<f>SUM(B:B)</f><v>0</v>"), "{xml}");
+}
+
+#[test]
+fn a_spill_can_grow_past_the_last_used_row_and_column() {
+    let sequence = |area: &str, rows: &str, columns: &str| {
+        format!(
+            "<c r=\"A2\" cm=\"1\"><f t=\"array\" ref=\"{area}\">_xlfn.SEQUENCE({rows},{columns})</f>\
+             <v>1</v></c>"
+        )
+    };
+    let before = format!(
+        "<row r=\"1\"><c r=\"A1\"><v>1</v></c><c r=\"B1\"><f>SUM(A2:B9)</f><v>1</v></c></row>\
+         <row r=\"2\">{}</row>",
+        sequence("A2", "A1", "A1")
+    );
+
+    let (_, xml) = edit_and_save(
+        "grown-spill",
+        &before,
+        &json!([{"action": "writeCells", "target": "Data!A1", "values": 12}]),
+    );
+
+    assert!(xml.contains(&sequence("A2:L13", "A1", "A1")), "{xml}");
+    assert!(xml.contains("<c r=\"L13\"><v>144</v></c>"), "{xml}");
+}
+
+/// The first cell stays 1 in all of them.
+#[test]
+fn an_array_that_changes_behind_its_first_cell_is_listed() {
+    let rows = "<row r=\"1\"><c r=\"A1\"><v>2</v></c><c r=\"B1\"><v>7</v></c>\
+                <c r=\"C1\" cm=\"1\"><f t=\"array\" ref=\"C1:C2\">_xlfn.SEQUENCE(A1)</f><v>1</v></c>\
+                <c r=\"D1\" cm=\"1\"><f t=\"array\" ref=\"D1:E1\">_xlfn.HSTACK(1,B1)</f><v>1</v></c>\
+                <c r=\"E1\"><v>7</v></c></row><row r=\"2\"><c r=\"C2\"><v>2</v></c></row>";
+
+    for (name, target, value, cell, saved_area, area) in [
+        ("grows", "Data!A1", 3, "Data!C1", "Data!C1:C2", "Data!C1:C3"),
+        ("shrinks", "Data!A1", 1, "Data!C1", "Data!C1:C2", "Data!C1"),
+        ("other", "Data!B1", 8, "Data!D1", "Data!D1:E1", "Data!D1:E1"),
+    ] {
+        let edits = json!([{"action": "writeCells", "target": target, "values": value}]);
+
+        let (report, _) = edit_and_save(&format!("array-{name}"), rows, &edits);
+
+        assert_eq!(report["results"]["changedCount"], 1, "{name}");
+        let change = &report["results"]["changes"][0];
+        assert_eq!(change["cell"], cell, "{name}");
+        assert_eq!(
+            (&change["savedArea"], &change["area"]),
+            (&json!(saved_area), &json!(area)),
+            "{name}"
+        );
+    }
+}
+
+/// Row 1,048,577 is missing in Excel too, so `#SPILL!`, saved as `#VALUE!`, is right.
+#[test]
+fn a_spill_past_the_end_of_an_excel_sheet_is_an_error() {
+    let rows = "<row r=\"2\"><c r=\"A2\" cm=\"1\" t=\"e\"><f t=\"array\" ref=\"A2\">\
+                _xlfn.SEQUENCE(1048576)</f><v>#VALUE!</v></c></row>";
+    let book = one_sheet("past-excels-end.xlsx", rows);
+
+    let (exit_code, report) = run_for_json(&["recalc", &book]);
+
+    assert_eq!((exit_code, &report["changedCount"]), (0, &json!(0)));
+}
+
+/// Another program changed A1 and left the old result in B1.
+#[test]
+fn recalc_saves_other_last_digits_without_calling_them_a_change() {
+    let rows = "<row r=\"1\"><c r=\"A1\"><v>10000000001</v></c>\
+                <c r=\"B1\"><f>A1</f><v>10000000000</v></c></row>";
+    let book = one_sheet("last-digits.xlsx", rows);
+
+    let (exit_code, report) = run_for_json(&["recalc", &book, "--in-place"]);
+
+    let counts = [&report["changedCount"], &report["otherLastDigitsCount"]];
+    assert_eq!((exit_code, counts), (0, [&json!(0), &json!(1)]));
+    let xml = sheet_xml(&book);
+    assert!(xml.contains("<f>A1</f><v>10000000001</v>"), "{xml}");
+}
+
+/// The text of a formula can spell an error.
+#[test]
+fn a_text_that_reads_like_an_error_stays_a_text() {
+    let rows = "<row r=\"1\"><c r=\"A1\"><v>1</v></c>\
+                <c r=\"B1\" t=\"str\"><f>IF(A1=1,\"\",\"#N/A\")</f><v></v></c>\
+                <c r=\"C1\"><f>IF(A1=1,0,NA())</f><v>0</v></c></row>";
+
+    let (report, xml) = edit_and_save(
+        "error-text",
+        rows,
+        &json!([{"action": "writeCells", "target": "Data!A1", "values": 2}]),
+    );
+
+    let changes = report["results"]["changes"].as_array().unwrap();
+    let calculated: Vec<_> = changes.iter().map(|change| &change["calculated"]).collect();
+    assert_eq!(calculated, [&json!("#N/A"), &json!({"error": "#N/A"})]);
+    assert!(xml.contains("<c r=\"B1\" t=\"str\">"), "{xml}");
+    assert!(xml.contains("<c r=\"C1\" t=\"e\">"), "{xml}");
 }
 
 /// Before the edit, `SUMM` can't be calculated here.

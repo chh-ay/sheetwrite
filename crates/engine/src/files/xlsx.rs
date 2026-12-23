@@ -6,6 +6,9 @@ mod cell_values;
 mod date_shift;
 #[cfg(test)]
 mod date_shift_tests;
+pub mod export;
+#[cfg(test)]
+mod export_tests;
 mod formulas;
 mod hidden_rows;
 mod linked_workbooks;
@@ -217,6 +220,13 @@ impl LoadedWorkbook {
         self.sheets.get(sheet).map_or(&[], LoadedSheet::old_arrays)
     }
 
+    /// The formulas of a sheet to mark as holders of the cells they spill into, as row and column:
+    /// they filled them, and one that comes first was saved as `#SPILL!`.
+    pub fn spill_holders(&self, sheet: usize) -> impl Iterator<Item = (u32, u32)> + '_ {
+        let sheets = self.sheets.get(sheet).into_iter();
+        sheets.flat_map(LoadedSheet::spill_holders)
+    }
+
     /// How many cells of each sheet have a value, a formula or a format of their own.
     pub fn cell_counts(&self) -> impl Iterator<Item = usize> + '_ {
         self.sheets.iter().map(LoadedSheet::cell_count)
@@ -278,9 +288,15 @@ impl LoadedWorkbook {
         store.begin_page_load();
         let mut problems = Vec::new();
         let handles = self.add_sheets(store, &mut problems)?;
+        for (sheet, handle) in self.sheets.iter().zip(&handles) {
+            let holders: Vec<_> = sheet.spill_holders().collect();
+            store.open_spill_holders(*handle, &holders);
+        }
+
         self.fill_family(store, &handles, styles, &mut problems)?;
         store.commit_sources();
-        make_room_for_spills(store, &handles, &mut problems);
+        let short = make_room_for_spills(store, &handles);
+        problems.extend(short.into_iter().map(LoadProblem::SpillRoom));
         Ok(AttachedWorkbook {
             sheets: handles.iter().map(|handle| handle.raw()).collect(),
             problems,
@@ -309,7 +325,8 @@ impl LoadedWorkbook {
         store.begin_page_load();
         self.fill_family(store, &handles, styles, &mut problems)?;
         store.commit_sources();
-        make_room_for_spills(store, &handles, &mut problems);
+        let short = make_room_for_spills(store, &handles);
+        problems.extend(short.into_iter().map(LoadProblem::SpillRoom));
         Ok(problems)
     }
 

@@ -74,7 +74,7 @@ fn spell_problem(problem: LoadProblem) -> [String; 4] {
 }
 
 /// First row, first column, last row, last column.
-fn parse_area(area: &[u32]) -> Result<Area, JsError> {
+pub(crate) fn parse_area(area: &[u32]) -> Result<Area, JsError> {
     let cell = |row: u32, column: u32| {
         Some(CellPos {
             row: Row::new(row)?,
@@ -266,6 +266,14 @@ impl XlsxImport {
     pub fn old_arrays(&self, sheet: usize) -> Vec<u32> {
         let places = self.workbook.old_arrays(sheet).iter();
         places.flat_map(|place| <[u32; 2]>::from(*place)).collect()
+    }
+
+    /// The row and column of each formula of a sheet to mark in `spillHolders`, in turn.
+    #[wasm_bindgen(js_name = spillHolders)]
+    #[must_use]
+    pub fn spill_holders(&self, sheet: usize) -> Vec<u32> {
+        let places = self.workbook.spill_holders(sheet);
+        places.flat_map(<[u32; 2]>::from).collect()
     }
 
     /// Each column of a sheet with each cell format that its cells have, in turn.

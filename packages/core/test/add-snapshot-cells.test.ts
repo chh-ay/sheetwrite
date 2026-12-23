@@ -1,12 +1,13 @@
 // Circular formulas and those that read one can't be calculated again, so their snapshot cells have
 // to carry the results that the file saved. Other formulas carry none.
 
-import { beforeAll, expect, it } from "bun:test";
+import { beforeAll, expect, it, type Mock, spyOn } from "bun:test";
 
 import { strToU8, zipSync } from "fflate";
 
 import { addSnapshotCells } from "../src/add-snapshot-cells.js";
-import { initSheetwrite } from "../src/grid.js";
+import { getEngine } from "../src/engine.js";
+import { initSheetwrite, isSheetwriteReady } from "../src/grid.js";
 import type { WorkbookSnapshot } from "../src/types.js";
 import { XlsxCells } from "../src/xlsx-cells.js";
 
@@ -33,16 +34,14 @@ beforeAll(async () => {
 });
 
 it("saves the results of circular formulas and of those that read one", async () => {
-  const cells = await XlsxCells.read(
-    file(
-      '<c r="A1"><f>A1+1</f><v>7</v></c>' +
-        '<c r="B1"><f>A1*2</f><v>14</v></c>' +
-        '<c r="C1" t="e"><f>1/(A1-A1)</f><v>#DIV/0!</v></c>' +
-        '<c r="D1"><f>1+2</f><v>99</v></c>' +
-        '<c r="E1"><v>5</v></c>',
-    ),
-    1_000,
+  const bytes = file(
+    '<c r="A1"><f>A1+1</f><v>7</v></c>' +
+      '<c r="B1"><f>A1*2</f><v>14</v></c>' +
+      '<c r="C1" t="e"><f>1/(A1-A1)</f><v>#DIV/0!</v></c>' +
+      '<c r="D1"><f>1+2</f><v>99</v></c>' +
+      '<c r="E1"><v>5</v></c>',
   );
+  const cells = await XlsxCells.read(bytes, 1_000, bytes.length);
   const columns = ["a", "b", "c", "d", "e"].map((key) => ({
     key,
     header: key,
@@ -73,4 +72,66 @@ it("saves the results of circular formulas and of those that read one", async ()
     [3, "formula", undefined],
     [4, "literal", undefined],
   ]);
+});
+
+it("reads a file that could take all memory only after the engine has room for it", async () => {
+  const bytes = file('<c r="A1"><v>5</v></c><c r="B1"><f>A1+1</f><v>6</v></c>');
+  const could_take_all = 2 ** 32;
+
+  const cells = await XlsxCells.read(bytes, 1_000, could_take_all);
+  expect(cells.sheetNames()).toEqual(["Loop"]);
+  cells.dispose();
+
+  const room = spyOn(getEngine(), "hasRoomFor").mockReturnValue(false);
+  try {
+    await expect(XlsxCells.read(bytes, 1_000, could_take_all)).rejects.toMatchObject({
+      code: "resource-limit",
+    });
+  } finally {
+    room.mockRestore();
+  }
+});
+
+it("refuses a file that is too large even for an engine of its own", async () => {
+  const bytes = file('<c r="A1"><v>5</v></c>');
+  const xlsximport_new = () => {
+    throw new WebAssembly.RuntimeError("unreachable");
+  };
+  const start = spyOn(WebAssembly, "instantiate") as unknown as Mock<
+    (module: WebAssembly.Module, imports: WebAssembly.Imports) => Promise<unknown>
+  >;
+  start.mockImplementation(async (module, imports) => {
+    const { exports } = new WebAssembly.Instance(module, imports);
+    return { instance: { exports: { ...exports, xlsximport_new } }, module };
+  });
+  try {
+    await expect(XlsxCells.read(bytes, 1_000, 2 ** 32)).rejects.toMatchObject({
+      code: "resource-limit",
+    });
+    expect(isSheetwriteReady()).toBe(true);
+  } finally {
+    start.mockRestore();
+  }
+});
+
+it("stops the engine when it traps while an XLSX file is read", async () => {
+  const bytes = file('<c r="A1"><v>5</v></c>');
+  const cells = await XlsxCells.read(bytes, 1_000, bytes.length);
+  const { prototype } = getEngine().XlsxImport;
+  const sheet_names = spyOn(prototype, "sheetNames").mockImplementation(() => {
+    throw new WebAssembly.RuntimeError("unreachable");
+  });
+  // After a real trap the file stays borrowed.
+  const free = spyOn(prototype, "free").mockImplementation(() => {
+    throw new Error("attempted to take ownership of Rust value while it was borrowed");
+  });
+  try {
+    expect(() => cells.sheetNames()).toThrow(expect.objectContaining({ code: "engine-failed" }));
+    expect(() => cells.dispose()).not.toThrow();
+    expect(isSheetwriteReady()).toBe(false);
+  } finally {
+    sheet_names.mockRestore();
+    free.mockRestore();
+    await initSheetwrite();
+  }
 });

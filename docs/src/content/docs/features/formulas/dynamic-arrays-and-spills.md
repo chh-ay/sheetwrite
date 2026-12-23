@@ -135,6 +135,14 @@ disappears. Clear or move the blocking value to let the formula spill again. Thi
 Microsoft's [nonblank spill range rule](https://support.microsoft.com/en-us/excel/how-to-correct-a-spill-error).
 Inserting or deleting rows and columns, and changes to merges or validation, recalculate the spill.
 
+When two arrays want the same cell, the one that held it first keeps it, as in Excel, and the other
+shows `#SPILL!`. Once the first one shrinks or is cleared, the other takes its place, and keeps it
+when the first one grows again. Everyone who has the workbook open sees the same array, also after
+undo, saving and reopening. The sheet lists the arrays that hold cells an earlier formula wants too
+in `spillHolders`, and edits keep that list up to date. If nobody held the cells before, for example
+because two people entered the arrays at the same moment, the formula that comes first in the sheet
+gets them, counted row by row. An edit made while rows are still loading follows that order too.
+
 Snapshots save only the anchor's formula, and the range is calculated again when the snapshot opens. XLSX
 export marks the anchor as an Excel dynamic array, and a grid's export also writes the
 children's values, as Excel does; XLSX import reads Excel's dynamic arrays back as anchor

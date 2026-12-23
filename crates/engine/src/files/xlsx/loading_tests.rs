@@ -33,7 +33,7 @@ fn unreadable(cell: &str, text: &str) -> LoadProblem {
     }
 }
 
-fn load(file: Vec<u8>) -> (CellStore, AttachedWorkbook) {
+pub(super) fn load(file: Vec<u8>) -> (CellStore, AttachedWorkbook) {
     let workbook = read(file, 1_000_000).expect("the workbook is sound");
     let mut store = CellStore::new();
     let attached = workbook.attach(&mut store, &[]).expect("the cells fit");
@@ -46,7 +46,7 @@ fn load_sheets(sheets: &[&str]) -> (CellStore, Vec<u32>) {
     (store, attached.sheets)
 }
 
-fn shown(store: &CellStore, sheet: u32, row: usize, column: usize) -> String {
+pub(super) fn shown(store: &CellStore, sheet: u32, row: usize, column: usize) -> String {
     let data = &store.sheets[SheetHandle::from_raw(sheet)];
     let (kind, payload) = data.resolved_cell(row, column, &store.formula_slots);
     match kind {
@@ -65,7 +65,7 @@ fn shown(store: &CellStore, sheet: u32, row: usize, column: usize) -> String {
     }
 }
 
-fn formula(store: &CellStore, sheet: u32, row: usize, column: usize) -> Option<String> {
+pub(super) fn formula(store: &CellStore, sheet: u32, row: usize, column: usize) -> Option<String> {
     store.formula_source(sheet, row, column)
 }
 
@@ -266,6 +266,37 @@ fn a_sheet_grows_for_its_spills() {
     assert_eq!(shown(&store, sheets[0], 0, 5), "4");
     assert_eq!(size(&store, sheets[0]), (4, 6));
     assert_eq!(size(&store, sheets[1]), (1, 1));
+}
+
+/// B1 comes first, so it gets B2 unless the file says that A2 had it.
+#[test]
+fn a_spill_keeps_the_cells_that_it_had_in_the_file() {
+    let rows = |b1: &str, a2: &str| {
+        format!(
+            "<row r=\"1\"><c r=\"B1\" t=\"e\"><f t=\"array\" ref=\"{b1}\">SEQUENCE(3)</f><v>{}</v></c></row>\
+             <row r=\"2\"><c r=\"A2\" t=\"e\"><f t=\"array\" ref=\"{a2}\">SEQUENCE(1,3)</f><v>{}</v></c></row>",
+            if b1 == "B1" { "#SPILL!" } else { "#N/A" },
+            if a2 == "A2" { "#SPILL!" } else { "#N/A" },
+        )
+    };
+
+    for (b1, a2, holders, expected) in [
+        ("B1", "A2:C2", vec![(1, 0)], ["#SPILL!", "1", "2"]),
+        ("B1:B3", "A2", vec![], ["1", "#SPILL!", "2"]),
+        ("B1", "A2", vec![], ["1", "#SPILL!", "2"]),
+    ] {
+        let file = write_workbook(&[&rows(b1, a2)]);
+        let workbook = read(file.clone(), 1000).unwrap();
+        assert_eq!(workbook.spill_holders(0).collect::<Vec<_>>(), holders);
+
+        let (store, attached) = load(file);
+        let shown_at = |row, column| shown(&store, attached.sheets[0], row, column);
+        assert_eq!(
+            [shown_at(0, 1), shown_at(1, 0), shown_at(1, 1)],
+            expected,
+            "{b1} {a2}"
+        );
+    }
 }
 
 #[test]

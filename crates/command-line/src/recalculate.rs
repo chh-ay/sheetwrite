@@ -1,6 +1,8 @@
 use std::io::{self, Write};
 
 use serde::Serialize;
+use sheetwrite_base::Area;
+use sheetwrite_document::A1Reference;
 
 use crate::arguments::RecalculationArguments;
 use crate::calculation::{CalculatedFormula, Calculation, ResultKind};
@@ -28,6 +30,8 @@ pub(crate) struct ChangedResults {
     seed: u64,
     formula_count: usize,
     changed_count: usize,
+    /// Results that differ in the last digits alone, which `changes` leaves out.
+    other_last_digits_count: usize,
     /// Results that follow the clock or random numbers.
     changes_by_itself_count: usize,
     circular_count: usize,
@@ -42,6 +46,17 @@ struct ChangedResult {
     /// `null` when the file has none.
     saved: Option<CellContent>,
     calculated: CellContent,
+    /// For an array, whose first cell has the two results above.
+    #[serde(flatten)]
+    areas: Option<FilledAreas>,
+}
+
+/// The cells that a formula fills by the file, and now.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct FilledAreas {
+    saved_area: String,
+    area: String,
 }
 
 pub(crate) fn run(asked: &RecalculationArguments) -> Result<Outcome, Failure> {
@@ -85,6 +100,7 @@ impl ChangedResults {
             seed: calculation.seed,
             formula_count: calculation.formulas.len(),
             changed_count,
+            other_last_digits_count: count_of(ResultKind::OtherLastDigits),
             changes_by_itself_count: count_of(ResultKind::ChangesByItself),
             circular_count: count_of(ResultKind::Circular),
             omitted_count: changed_count - changes.len(),
@@ -99,10 +115,20 @@ impl ChangedResults {
                 formula,
                 saved,
                 calculated,
+                areas,
             } = change;
             match saved {
-                Some(result) => writeln!(output, "{cell}: {result} -> {calculated}  {formula}")?,
-                None => writeln!(output, "{cell}: no result -> {calculated}  {formula}")?,
+                Some(result) => write!(output, "{cell}: {result} -> {calculated}  {formula}")?,
+                None => write!(output, "{cell}: no result -> {calculated}  {formula}")?,
+            }
+            match areas {
+                Some(FilledAreas { saved_area, area }) if saved_area == area => {
+                    writeln!(output, "  (array in {area})")?;
+                }
+                Some(FilledAreas { saved_area, area }) => {
+                    writeln!(output, "  (array in {saved_area} -> {area})")?;
+                }
+                None => writeln!(output)?,
             }
         }
 
@@ -115,6 +141,14 @@ impl ChangedResults {
             "{} of {} results differ from the file.",
             self.changed_count, self.formula_count
         )?;
+
+        if self.other_last_digits_count > 0 {
+            writeln!(
+                output,
+                "{} more differ only in the last digits.",
+                self.other_last_digits_count
+            )?;
+        }
 
         if self.changes_by_itself_count > 0 {
             writeln!(
@@ -138,11 +172,19 @@ impl ChangedResults {
 
 impl ChangedResult {
     fn of(formula: &CalculatedFormula<'_>) -> Self {
+        let own_cell = Area::new(formula.at, formula.at);
+        let is_array = formula.saved_area != own_cell || formula.area != own_cell;
+        let in_text = |area| A1Reference::new(Some(&formula.sheet.name), area).to_string();
+
         Self {
             cell: formula.location().to_string(),
             formula: formula.text.to_owned(),
             saved: formula.saved.clone(),
             calculated: formula.calculated.clone(),
+            areas: is_array.then(|| FilledAreas {
+                saved_area: in_text(formula.saved_area),
+                area: in_text(formula.area),
+            }),
         }
     }
 }

@@ -22,6 +22,10 @@ struct Place {
     offset: Option<u64>,
 }
 
+#[expect(
+    variant_size_differences,
+    reason = "an `Error` keeps it in a box, so it is never moved around"
+)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ErrorKind {
     Io(std::io::ErrorKind),
@@ -31,6 +35,7 @@ pub enum ErrorKind {
     Sheet(SheetFault),
     /// The file is fine, but the change can't be made in it.
     Change(ChangeFault),
+    /// More inflated bytes than [`crate::Limits`] allows.
     TooLarge(Excess),
 }
 
@@ -85,9 +90,14 @@ pub enum SheetFault {
     Style,
     TooManyStyles,
     Formula,
+    FilledTable,
     Name,
     Table,
     Link,
+    /// Fewer cells went into the file than the workbook has: a fault of this program.
+    LostCells,
+    /// A change needs the cells that aren't written yet to be kept, and there is no room.
+    TooLittleMemory,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -102,15 +112,8 @@ pub enum ChangeFault {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Excess {
-    pub limit: Limit,
     pub max: u64,
     pub actual: u64,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Limit {
-    InflatedBytes,
-    CompressionRatio,
 }
 
 impl Error {
@@ -174,16 +177,10 @@ impl ErrorKind {
             Self::Package(fault) => (fault.description(), ProblemCode::InvalidWorkbook),
             Self::Sheet(fault) => (fault.description(), ProblemCode::InvalidWorkbook),
             Self::Change(fault) => fault.description(),
-            Self::TooLarge(excess) => match excess.limit {
-                Limit::InflatedBytes => (
-                    "The file is too large once it is unpacked",
-                    ProblemCode::FileTooLarge,
-                ),
-                Limit::CompressionRatio => (
-                    "A part of the file is compressed too strongly, as in a ZIP bomb",
-                    ProblemCode::FileTooLarge,
-                ),
-            },
+            Self::TooLarge(_) => (
+                "The file is too large once it is unpacked",
+                ProblemCode::FileTooLarge,
+            ),
         }
     }
 }
@@ -290,9 +287,12 @@ impl SheetFault {
             Self::Style => "A cell has a format that doesn't exist or can't be read",
             Self::TooManyStyles => "The workbook has more formats than Excel allows",
             Self::Formula => "A formula is incomplete or fills an area that starts elsewhere",
+            Self::FilledTable => "A formula fills several cells of a table, which Excel refuses",
             Self::Name => "A name has no formula or belongs to a sheet that doesn't exist",
             Self::Table => "A table is incomplete, its columns don't fit, or its name is taken",
             Self::Link => "A link to another workbook is incomplete",
+            Self::TooLittleMemory => "There is too little memory to finish the file, because the workbook changed meanwhile",
+            Self::LostCells => "The file would lack cells of a sheet, so it isn't finished",
         }
     }
 }
@@ -304,7 +304,7 @@ impl fmt::Display for Error {
         formatter.write_str(fault)?;
         match self.0.kind {
             ErrorKind::Io(kind) => write!(formatter, " ({kind})")?,
-            ErrorKind::TooLarge(Excess { max, actual, .. }) => {
+            ErrorKind::TooLarge(Excess { max, actual }) => {
                 write!(formatter, " ({actual}, with a limit of {max})")?;
             }
             ErrorKind::Zip(_)

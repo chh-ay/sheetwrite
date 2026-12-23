@@ -4,6 +4,7 @@ import { FAMILY_BITS, FAMILY_NAMES } from "@sheetwrite/wasm";
 import {
   availableEngine,
   engineFailedError,
+  engineFailure,
   engineGeneration,
   holdEngine,
   loadEngineFamilies,
@@ -44,6 +45,14 @@ export interface XlsxRowRun {
   readonly isCollapsed: boolean;
 }
 
+/** Rows and columns of cells, in turn. */
+function places_of(numbers: Uint32Array): { readonly row: number; readonly col: number }[] {
+  return Array.from({ length: numbers.length / 2 }, (_, index) => ({
+    row: numbers[2 * index]!,
+    col: numbers[2 * index + 1]!,
+  }));
+}
+
 const PROBLEM_KINDS = [
   "richText",
   "phoneticText",
@@ -74,6 +83,13 @@ const PROBLEM_NUMBERS = 5;
 const PLACE_NUMBERS = 4;
 const LOAD_PROBLEM_TEXTS = 4;
 
+const ENGINE_BYTES_MAX = 2 ** 32;
+/**
+ * Twice the most engine memory that a byte of an unpacked file took in our test workbooks; small
+ * formulas take the most.
+ */
+const ENGINE_BYTES_PER_FILE_BYTE = 16;
+
 /** Something of the file that a store couldn't take. */
 interface XlsxLoadProblem {
   readonly kind: string;
@@ -103,37 +119,52 @@ export class XlsxCells {
       this.#file = new engine.XlsxImport(file, cells_max);
     } catch (error) {
       this.#release();
-      throw error;
+      throw engineFailure(error, this.#generation);
     }
   }
 
-  /** `cellsMax` is rows times columns of one sheet. */
-  static async read(file: Uint8Array, cellsMax: number): Promise<XlsxCells> {
+  /**
+   * `cellsMax` is rows times columns of one sheet, and `unpackedBytes` the size of all parts of the
+   * file.
+   */
+  static async read(file: Uint8Array, cellsMax: number, unpackedBytes: number): Promise<XlsxCells> {
     await loadEngineFamilies(["xlsxImport"]);
+    const engine = availableEngine();
+    const bytes_used = engine.getMemory().buffer.byteLength;
+    if (bytes_used + unpackedBytes * ENGINE_BYTES_PER_FILE_BYTE > ENGINE_BYTES_MAX) {
+      const { assertRoomForXlsx: assert_room } = await import("./xlsx-rehearsal.js");
+      await assert_room(engine, file, cellsMax);
+    }
+
     const cells = new XlsxCells(availableEngine(), file, cellsMax);
 
     // A sheet gets its size when the cells go to a store, and that has to know every spill. A
     // module that doesn't load now is asked for again when its formulas calculate.
-    const bits = cells.#open.modulesForSpills();
+    const bits = cells.#call((read) => read.modulesForSpills());
     const names = FAMILY_NAMES.filter((name) => (bits & (1 << FAMILY_BITS[name])) !== 0);
     if (names.length > 0) await loadEngineFamilies(names).catch(() => {});
     return cells;
   }
 
-  get #open(): XlsxImport {
+  /** After a trap the engine's objects can't be freed, so it has to stop before `dispose`. */
+  #call<T>(work: (file: XlsxImport) => T): T {
     if (engineGeneration() !== this.#generation) throw engineFailedError();
     if (this.#file === undefined) throw new Error("the cells of the file are gone");
-    return this.#file;
+    try {
+      return work(this.#file);
+    } catch (error) {
+      throw engineFailure(error, this.#generation);
+    }
   }
 
   /** The names of all sheets, in the order of the file. */
   sheetNames(): string[] {
-    return this.#open.sheetNames();
+    return this.#call((file) => file.sheetNames());
   }
 
   /** Rows and columns of each sheet. */
   sheetSizes(): readonly { readonly rows: number; readonly columns: number }[] {
-    const numbers = this.#open.sheetSizes();
+    const numbers = this.#call((file) => file.sheetSizes());
     return Array.from({ length: numbers.length / 2 }, (_, sheet) => ({
       rows: numbers[2 * sheet] ?? 0,
       columns: numbers[2 * sheet + 1] ?? 0,
@@ -142,21 +173,21 @@ export class XlsxCells {
 
   /** How many cells of each sheet have a value, a formula or a format of their own. */
   cellCounts(): Uint32Array {
-    return this.#open.cellCounts();
+    return this.#call((file) => file.cellCounts());
   }
 
   /** How many cell formats the file has. */
   formatCount(): number {
-    return this.#open.formatCount();
+    return this.#call((file) => file.formatCount());
   }
 
   /** The XML of a sheet without its rows. Empty the second time. */
   takeMarkup(sheet: number): Uint8Array {
-    return this.#open.takeMarkup(sheet);
+    return this.#call((file) => file.takeMarkup(sheet));
   }
 
   rowRuns(sheet: number): XlsxRowRun[] {
-    const numbers = this.#open.rowSettings(sheet);
+    const numbers = this.#call((file) => file.rowSettings(sheet));
     return Array.from({ length: numbers.length / ROW_NUMBERS }, (_, index) => {
       const at = index * ROW_NUMBERS;
       const height = numbers[at + 2] ?? -1;
@@ -175,7 +206,7 @@ export class XlsxCells {
 
   /** The cell formats that the cells of each column have. */
   columnFormats(sheet: number): Map<number, Set<number>> {
-    const numbers = this.#open.columnFormats(sheet);
+    const numbers = this.#call((file) => file.columnFormats(sheet));
     const formats = new Map<number, Set<number>>();
     for (let at = 0; at < numbers.length; at += 2) {
       const column = numbers[at]!;
@@ -189,7 +220,9 @@ export class XlsxCells {
 
   /** The values in `area`, in no fixed order. */
   valuesIn(sheet: number, area: XlsxArea): XlsxValue[] {
-    const found = this.#open.valuesIn(sheet, Uint32Array.of(area.r0, area.c0, area.r1, area.c1));
+    const found = this.#call((file) =>
+      file.valuesIn(sheet, Uint32Array.of(area.r0, area.c0, area.r1, area.c1)),
+    );
     try {
       const places = found.places();
       const numbers = found.numbers();
@@ -214,15 +247,16 @@ export class XlsxCells {
 
   /** The array formulas entered with Ctrl+Shift+Enter that fill several cells. */
   oldArrays(sheet: number): { readonly row: number; readonly col: number }[] {
-    const numbers = this.#open.oldArrays(sheet);
-    return Array.from({ length: numbers.length / 2 }, (_, index) => ({
-      row: numbers[2 * index]!,
-      col: numbers[2 * index + 1]!,
-    }));
+    return places_of(this.#call((file) => file.oldArrays(sheet)));
+  }
+
+  /** The formulas to mark in the sheet's `spillHolders`. */
+  spillHolders(sheet: number): { readonly row: number; readonly col: number }[] {
+    return places_of(this.#call((file) => file.spillHolders(sheet)));
   }
 
   problems(): XlsxCellProblem[] {
-    const numbers = this.#open.problems();
+    const numbers = this.#call((file) => file.problems());
     return Array.from({ length: numbers.length / PROBLEM_NUMBERS }, (_, index) => {
       const at = index * PROBLEM_NUMBERS;
       const [sheet = NONE, kind = 0, row = NONE, col = NONE, count = 0] = numbers.subarray(at);
@@ -244,15 +278,13 @@ export class XlsxCells {
     handles: readonly (number | undefined)[],
     styles: Uint32Array,
   ): XlsxLoadProblem[] {
-    const file = this.#open;
-    // `fill` takes the file, also when it fails.
-    this.#file = undefined;
+    const sheets = Uint32Array.from(handles, (handle) => handle ?? NONE);
     try {
-      const problems = file.fill(
-        store,
-        Uint32Array.from(handles, (handle) => handle ?? NONE),
-        styles,
-      );
+      const problems = this.#call((file) => {
+        // `fill` takes the file, also when it fails.
+        this.#file = undefined;
+        return file.fill(store, sheets, styles);
+      });
       return Array.from({ length: problems.length / LOAD_PROBLEM_TEXTS }, (_, index) => {
         const at = index * LOAD_PROBLEM_TEXTS;
         const [kind = "", name = "", cell = "", formula = ""] = problems.slice(

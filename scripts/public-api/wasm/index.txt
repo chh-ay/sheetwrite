@@ -44,12 +44,11 @@ class CellStore
     admitSourceRange: (sheet: number, r0: number, c0: number, r1: number, c1: number) => boolean;
     aggregate: (sheet: number, column: number, op: number) => number;
     alwaysCalculatedCells: () => Uint32Array;
+    beginHistoryStep: () => bigint;
     beginMutation: () => bigint;
     beginPageLoad: () => void;
     beginRemoteLoad: () => void;
     beginRollback: () => void;
-    blockedSpillRanges: (sheet: number) => Uint32Array;
-    calcErrorSubType: (cell: Uint32Array | number[], source: string) => number;
     captureRange: (sheet: number, r0: number, c0: number, rows: number, columns: number) => RangeSnapshot | undefined;
     captureSources: (sheet: number, r0: number, c0: number, rows: number, columns: number) => SourceSnapshot | undefined;
     captureSourcesForRows: (sheet: number, rows: Uint32Array | number[], columns: Uint32Array | number[]) => SourceSnapshot | undefined;
@@ -63,7 +62,7 @@ class CellStore
     clearRange: (sheet: number, r0: number, c0: number, r1: number, c1: number, contents: boolean, style: boolean) => boolean;
     colCount: (sheet: number) => number;
     columnsFullyLoaded: (sheet: number, start_row: number, end_row: number, columns: Uint32Array | number[]) => boolean;
-    commitSources: () => number;
+    commitSources: (own_edit?: boolean | null) => number;
     compactStringStorage: () => void;
     currentRegion: (sheet: number, row: number, column: number) => Uint32Array;
     dataEdge: (sheet: number, row: number, column: number, d_row: number, d_col: number) => number;
@@ -186,6 +185,7 @@ class CellStore
     spillRanges: (sheet: number) => Uint32Array;
     stringPoolEpoch: () => number;
     takeMovedObjects: () => string | undefined;
+    takeSpillHolderChanges: () => Uint32Array | undefined;
     unloadRange: (sheet: number, r0: number, c0: number, r1: number, c1: number) => void;
     wasmCommittedBytes: () => number;
     static importMemoryState: (bytes: Uint8Array) => CellStore
@@ -262,7 +262,8 @@ type EngineFamily
     | "csv"
     | "objects"
     | "search"
-    | "xlsxImport";
+    | "xlsxImport"
+    | "xlsxExport";
 
 type EngineInstance
   export type EngineInstance = Omit<typeof WasmExports, "default"> & {
@@ -333,6 +334,8 @@ interface InitOutput
     readonly __wbg_sourcesnapshot_free: (a: number, b: number) => void;
     readonly __wbg_undosteps_free: (a: number, b: number) => void;
     readonly __wbg_windowview_free: (a: number, b: number) => void;
+    readonly __wbg_xlsxcells_free: (a: number, b: number) => void;
+    readonly __wbg_xlsxexport_free: (a: number, b: number) => void;
     readonly __wbg_xlsximport_free: (a: number, b: number) => void;
     readonly __wbg_xlsxvalues_free: (a: number, b: number) => void;
     readonly cellout_kind: (a: number) => number;
@@ -365,13 +368,11 @@ interface InitOutput
     readonly cellstore_aggregate: (a: number, b: number, c: number, d: number) => number;
     readonly cellstore_alwaysCalculatedCells: (a: number) => [number,
       number];
+    readonly cellstore_beginHistoryStep: (a: number) => bigint;
     readonly cellstore_beginMutation: (a: number) => bigint;
     readonly cellstore_beginPageLoad: (a: number) => void;
     readonly cellstore_beginRemoteLoad: (a: number) => void;
     readonly cellstore_beginRollback: (a: number) => void;
-    readonly cellstore_blockedSpillRanges: (a: number, b: number) => [number,
-      number];
-    readonly cellstore_calcErrorSubType: (a: number, b: number, c: number, d: number, e: number) => number;
     readonly cellstore_captureRange: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
     readonly cellstore_captureSources: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
     readonly cellstore_captureSourcesForRows: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
@@ -387,7 +388,7 @@ interface InitOutput
     readonly cellstore_clearRange: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => number;
     readonly cellstore_colCount: (a: number, b: number) => number;
     readonly cellstore_columnsFullyLoaded: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
-    readonly cellstore_commitSources: (a: number) => number;
+    readonly cellstore_commitSources: (a: number, b: number) => number;
     readonly cellstore_compactStringStorage: (a: number) => void;
     readonly cellstore_currentRegion: (a: number, b: number, c: number, d: number) => [number,
       number];
@@ -556,6 +557,8 @@ interface InitOutput
     readonly cellstore_stringPoolEpoch: (a: number) => number;
     readonly cellstore_takeMovedObjects: (a: number) => [number,
       number];
+    readonly cellstore_takeSpillHolderChanges: (a: number) => [number,
+      number];
     readonly cellstore_unloadRange: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly cellstore_wasmCommittedBytes: (a: number) => number;
     readonly checkDaxSyntax: (a: number, b: number) => number;
@@ -633,6 +636,7 @@ interface InitOutput
     readonly formulasyntaxerror_to: (a: number) => number;
     readonly functionNames: () => [number,
       number];
+    readonly hasRoomFor: (a: number) => number;
     readonly lostformulas_cells: (a: number) => [number,
       number];
     readonly lostformulas_sources: (a: number) => [number,
@@ -759,6 +763,34 @@ interface InitOutput
       number,
       number,
       number];
+    readonly xlsxcells_columnStyles: (a: number, b: number, c: number) => [number,
+      number];
+    readonly xlsxcells_new: (a: number) => number;
+    readonly xlsxexport_addPart: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number) => [number,
+      number];
+    readonly xlsxexport_addSheet: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number) => [number,
+      number];
+    readonly xlsxexport_cellCount: (a: number) => number;
+    readonly xlsxexport_cells: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number,
+      number];
+    readonly xlsxexport_copyPart: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number) => [number,
+      number];
+    readonly xlsxexport_finish: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => [number,
+      number];
+    readonly xlsxexport_finishSheet: (a: number) => [number,
+      number];
+    readonly xlsxexport_new: (a: number, b: number, c: number) => number;
+    readonly xlsxexport_rows: (a: number, b: number, c: number, d: number, e: number) => [number,
+      number,
+      number];
+    readonly xlsxexport_startPlainSheet: (a: number) => [number,
+      number];
+    readonly xlsxexport_startSheet: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number) => [number,
+      number];
+    readonly xlsxexport_take: (a: number) => [number,
+      number];
+    readonly xlsxexport_takeWarnings: (a: number) => [number,
+      number];
     readonly xlsximport_cellCounts: (a: number) => [number,
       number];
     readonly xlsximport_columnFormats: (a: number, b: number) => [number,
@@ -782,6 +814,8 @@ interface InitOutput
       number];
     readonly xlsximport_sheetSizes: (a: number) => [number,
       number];
+    readonly xlsximport_spillHolders: (a: number, b: number) => [number,
+      number];
     readonly xlsximport_takeMarkup: (a: number, b: number) => [number,
       number];
     readonly xlsximport_valuesIn: (a: number, b: number, c: number, d: number) => [number,
@@ -796,10 +830,11 @@ interface InitOutput
     readonly __wbindgen_malloc: (a: number, b: number) => number;
     readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;
     readonly __wbindgen_free: (a: number, b: number, c: number) => void;
+    readonly __wbindgen_exn_store: (a: number) => void;
+    readonly __externref_table_alloc: () => number;
     readonly __wbindgen_externrefs: WebAssembly.Table;
     readonly __externref_drop_slice: (a: number, b: number) => void;
     readonly __externref_table_dealloc: (a: number) => void;
-    readonly __externref_table_alloc: () => number;
     readonly __wbindgen_start: () => void;
   }
 
@@ -924,6 +959,33 @@ class WindowView
     takeStrings: () => string[]
   }
 
+class XlsxCells
+  class XlsxCells {
+    constructor(store: CellStore);
+    [Symbol.dispose]: () => void;
+    columnStyles: (store: CellStore, sheet: number) => Uint32Array;
+    free: () => void
+  }
+
+class XlsxExport
+  class XlsxExport {
+    constructor(has_macros: boolean, part_bytes_max: number, file_bytes_max: number);
+    [Symbol.dispose]: () => void;
+    addPart: (name: string, content_type: string, relationship_fields: string[], kept: string[], bytes: Uint8Array | number[]) => void;
+    addSheet: (name: string, visibility: number, used_area: Uint32Array | number[], rows: Float64Array | number[], pieces: string[], relationship_fields: string[]) => void;
+    cellCount: () => number;
+    cells: (places: Uint32Array | number[], numbers: Float64Array | number[], texts: string[]) => void;
+    copyPart: (name: string, content_type: string, kept: string[], data: Uint8Array | number[], checksum: number, size: number) => void;
+    finish: (formats: string, pieces: string[], relationship_fields: string[], of_package: string[]) => void;
+    finishSheet: () => void;
+    free: () => void;
+    rows: (cells: XlsxCells, store: CellStore, count: number, spell?: Function | null) => boolean;
+    startPlainSheet: () => void;
+    startSheet: (sheet: number, formats: Uint32Array | number[], merged: Uint32Array | number[], places: Uint32Array | number[], numbers: Float64Array | number[], texts: string[]) => void;
+    take: () => Uint8Array;
+    takeWarnings: () => string[]
+  }
+
 class XlsxImport
   class XlsxImport {
     constructor(file: Uint8Array | number[], cells_max: number);
@@ -939,6 +1001,7 @@ class XlsxImport
     rowSettings: (sheet: number) => Float64Array;
     sheetNames: () => string[];
     sheetSizes: () => Uint32Array;
+    spillHolders: (sheet: number) => Uint32Array;
     takeMarkup: (sheet: number) => Uint8Array;
     valuesIn: (sheet: number, area: Uint32Array | number[]) => XlsxValues
   }
@@ -978,9 +1041,15 @@ function exportXlsxFormulas
 variable families
   {
     load(names: readonly EngineFamily[]): Promise<number>;
-    loadPending(): Promise<number>;
+    loadPending(options?: {
+      names?: readonly EngineFamily[];
+      retry?: boolean;
+    }): Promise<number>;
     isResident(name: EngineFamily): boolean;
     onResident(listener: (mask: number) => void): () => void;
+    onFailure(listener: (names: EngineFamily[], error: unknown) => void): () => void;
+    onAwaiting(listener: (isAwaiting: boolean) => void): () => void;
+    hasFailed(): boolean;
   }
 
 function formulaAfterEdit
@@ -1003,6 +1072,9 @@ function formulasToXlsx
 
 function functionNames
   (): string[]
+
+function hasRoomFor
+  (mebibytes: number): boolean
 
 function initSync
   (module: {

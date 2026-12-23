@@ -3,7 +3,6 @@
 
 use super::reach::BLANK_CELLS_MAX;
 use super::sheet_size::SheetSize;
-use super::LoadProblem;
 use crate::convert::usize_from_u32;
 use crate::sheet::SheetData;
 use crate::sheet_handle::SheetHandle;
@@ -13,13 +12,19 @@ use crate::types::CellKey;
 /// A spill with room can feed another one that then needs room too.
 const ROUNDS_MAX: usize = 16;
 
+impl CellStore {
+    /// Gives each spill its room, as Excel does, and the names of the sheets where one needs more
+    /// than fits in memory. Its `#SPILL!` is then not Excel's result.
+    #[must_use]
+    pub fn make_room_for_spills(&mut self) -> Vec<String> {
+        let sheets: Vec<_> = SheetHandle::all(&self.sheets).collect();
+        make_room_for_spills(self, &sheets)
+    }
+}
+
 /// Gives each spill its room as long as all sheets together get few blank cells for it. A spill
-/// that needs more keeps its `#SPILL!`.
-pub(super) fn make_room_for_spills(
-    store: &mut CellStore,
-    sheets: &[SheetHandle],
-    problems: &mut Vec<LoadProblem>,
-) {
+/// that needs more keeps its `#SPILL!`, and the name of its sheet is returned.
+pub(super) fn make_room_for_spills(store: &mut CellStore, sheets: &[SheetHandle]) -> Vec<String> {
     let mut spare = BLANK_CELLS_MAX;
     let mut loop_results = None;
     for _ in 0..ROUNDS_MAX {
@@ -46,7 +51,9 @@ pub(super) fn make_room_for_spills(
 
     let is_short = |sheet: &&SheetHandle| !store.sheets[**sheet].spills_without_room().is_empty();
     let short = sheets.iter().filter(is_short);
-    problems.extend(short.map(|sheet| LoadProblem::SpillRoom(store.tabs.names()[*sheet].clone())));
+    short
+        .map(|sheet| store.tabs.names()[*sheet].clone())
+        .collect()
 }
 
 /// The size a sheet needs for its spills, and how many cells that adds: at most `spare`.

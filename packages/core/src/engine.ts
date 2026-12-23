@@ -106,26 +106,46 @@ export async function lendEngine<T>(use: (engine: defaultEngine.EngineInstance) 
   }
 }
 
-const borrowed_engines = new Set<defaultEngine.EngineInstance>();
+/** One engine for everything that runs before core has loaded its own. */
+interface SharedEngine {
+  readonly loading: Promise<defaultEngine.EngineInstance>;
+  instance?: defaultEngine.EngineInstance;
+  users: number;
+}
+
+let shared_engine: SharedEngine | undefined;
 
 /**
- * Lends number formatting an engine before core has loaded one, as XLSX files
- * without a grid need, until the returned function runs.
+ * Lends an engine before core has loaded one, as XLSX files without a grid
+ * need, until the returned function runs. Work at the same time shares it, and
+ * the last to return it ends it.
  */
 export async function borrowEngine(): Promise<() => void> {
   if (engine_instance) return () => undefined;
 
-  const engine = await createEngine();
-  borrowed_engines.add(engine);
-  return () => {
-    if (borrowed_engines.delete(engine)) engine.retire();
+  const shared = (shared_engine ??= { loading: createEngine(), users: 0 });
+  shared.users += 1;
+  let is_returned = false;
+  const release = (): void => {
+    if (is_returned) return;
+    is_returned = true;
+    shared.users -= 1;
+    if (shared.users > 0) return;
+    if (shared_engine === shared) shared_engine = undefined;
+    shared.instance?.retire();
   };
+  try {
+    shared.instance = await shared.loading;
+  } catch (error) {
+    release();
+    throw error;
+  }
+  return release;
 }
 
-/** Core's engine, else a borrowed one. Throws when neither is there. */
+/** Core's engine, else the borrowed one. Throws when neither is there. */
 export function availableEngine(): defaultEngine.EngineInstance {
-  const [borrowed] = borrowed_engines;
-  return engine_instance ?? borrowed ?? getEngine();
+  return engine_instance ?? shared_engine?.instance ?? getEngine();
 }
 
 let holders = 0;
@@ -197,6 +217,11 @@ export function stopEngine(cause: unknown, owner: number): SheetwriteError {
 
   tell_failure(failure, null);
   return failure;
+}
+
+/** What to throw for a failed engine call: a trap stops the engine, every other error stays as it is. */
+export function engineFailure(error: unknown, owner: number = generation): unknown {
+  return isEngineTrap(error) ? stopEngine(error, owner) : error;
 }
 
 /**
@@ -313,50 +338,80 @@ export function isEngineFamilyLoaded(name: EngineFamily): boolean {
 
 /**
  * Starts loading the families that engine calls asked for since the last
- * request: one engine call, made after each commit. The formulas that need
- * them show `#GETTING_DATA` until they arrive and recalculate. A failed load is
- * reported and asked for again by the next request.
+ * request: one engine call, made after each commit and painted frame. The
+ * formulas that need them show `#GETTING_DATA` until they arrive and
+ * recalculate. The loader tries a failed one again by itself a few times;
+ * after that only a request with `retry` does, for a change by the user.
  */
-export function requestEngineFamilies(): void {
+export function requestEngineFamilies(options?: { retry: boolean }): void {
   if (!engine_instance) return;
-  families.loadPending().catch(report_family_failure);
+  watch_family_load(families.loadPending(options));
 }
 
-/** How long a family that failed to load isn't asked for again: a search asks at each letter typed. */
-const RETRY_PAUSE_MS = 5_000;
-const failed_at = new Map<EngineFamily, number>();
+/** Starts loading `name` without waiting, for something the user does now. */
+export function requestEngineFamily(name: EngineFamily): void {
+  watch_family_load(families.loadPending({ names: [name], retry: true }));
+}
+
+const family_loads = new Set<Promise<unknown>>();
+
+function watch_family_load(load: Promise<unknown>): void {
+  family_loads.add(load);
+  // `onEngineFamilyFailure` reports what fails.
+  load.catch(() => {}).finally(() => family_loads.delete(load));
+}
 
 /**
- * Starts loading `name` without waiting, as {@link requestEngineFamilies} does;
- * nothing for a few seconds after it failed.
+ * Resolves when no formula waits for a family any more, or when a family failed to load. A formula
+ * that recalculates with a new family can ask for the next one.
  */
-export function requestEngineFamily(name: EngineFamily): void {
-  const failure = failed_at.get(name);
-  if (failure !== undefined && performance.now() - failure < RETRY_PAUSE_MS) return;
-
-  families.load([name]).catch((error: unknown) => {
-    failed_at.set(name, performance.now());
-    report_family_failure(error);
-  });
+export async function requestedFamiliesLoaded(): Promise<void> {
+  try {
+    let arrived: number;
+    do {
+      const under_way = [...family_loads];
+      await Promise.all(under_way);
+      for (const load of under_way) family_loads.delete(load);
+      arrived = await families.loadPending();
+    } while (arrived !== 0 || family_loads.size > 0);
+  } catch {
+    // `onEngineFamilyFailure` reports it.
+  }
 }
 
-const reported_failures = new Set<string>();
-
-/** Reports each failure once: every edit retries the load, and mostly fails the same way. */
-function report_family_failure(error: unknown): void {
-  const message = String(error);
-  if (reported_failures.has(message)) return;
-
-  reported_failures.add(message);
-  console.error(
-    "Sheetwrite: an engine family failed to load. Formulas that need it show #GETTING_DATA until a later edit loads it.",
-    error,
+/** Calls `listener` once per outage, when families that cells wait for can't be loaded. */
+export function onEngineFamilyFailure(
+  listener: (names: readonly EngineFamily[], error: SheetwriteError) => void,
+): () => void {
+  return families.onFailure((names, cause) =>
+    listener(
+      names,
+      new SheetwriteError(
+        "unavailable",
+        "engine",
+        errorMessage(
+          "engine-family-failed",
+          `Sheetwrite: engine families failed to load: ${names.join(", ")}. Formulas that need them show #GETTING_DATA. Check that the page can reach the files in "families/" next to the engine's .wasm file. Sheetwrite tries again when the browser is back online and at the next edit.`,
+        ),
+        { cause, retryable: true },
+      ),
+    ),
   );
+}
+
+/** Whether families that cells wait for can't be loaded for now. */
+export function haveEngineFamiliesFailed(): boolean {
+  return families.hasFailed();
 }
 
 /** Calls `listener` with the bits of the families that arrive, after every engine has them. */
 export function onEngineFamilies(listener: (mask: number) => void): () => void {
   return families.onResident(listener);
+}
+
+/** Calls `listener` with whether cells wait for engine families that are still to arrive. */
+export function onEngineFamiliesAwaited(listener: (is_awaiting: boolean) => void): () => void {
+  return families.onAwaiting(listener);
 }
 
 /** Prepare without changing the live engine or retaining the old linear memory. */

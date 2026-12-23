@@ -27,13 +27,15 @@ use super::{string_from_pool_ref, EvalAt, EvalPass, LiteralSources};
 /// The kinds a literal column may hold: every literal kind but a typed error.
 /// A column with an error takes the cell cursor, which returns the error, so
 /// the column kernels' item loops need no error branch.
-const COLUMN_KIND_BITS: u8 = LITERAL_KIND_BITS & !KIND_ERROR;
+pub(super) const COLUMN_KIND_BITS: u8 = LITERAL_KIND_BITS & !KIND_ERROR;
 
 /// A written range clipped to its sheet's rows and columns.
 pub(super) struct RangeView<'a> {
     pub(super) store: &'a CellStore,
     pub(super) data: &'a SheetData,
     pub(super) sheet: SheetHandle,
+    /// The range as the formula writes it.
+    pub(super) written: CellRange,
     pub(super) row_start: usize,
     pub(super) col_start: usize,
     rows: usize,
@@ -46,7 +48,6 @@ pub(super) struct RangeView<'a> {
 
 /// Dense literal cells, as one row slice of kinds and payloads per column.
 pub(super) struct LiteralColumns<'a> {
-    pub(super) rows: usize,
     pub(super) columns: Vec<LiteralColumn<'a>>,
 }
 
@@ -102,6 +103,7 @@ impl<'a> RangeView<'a> {
             store,
             data,
             sheet,
+            written: range,
             row_start,
             col_start,
             rows,
@@ -151,10 +153,7 @@ impl<'a> RangeView<'a> {
             });
         }
 
-        Some(LiteralColumns {
-            rows: self.rows,
-            columns,
-        })
+        Some(LiteralColumns { columns })
     }
 
     /// The value of the cell at a zero-based `row` and `column` of the view:

@@ -5,13 +5,14 @@ use super::object_formulas::ObjectFormulas;
 use super::*;
 use crate::families::{is_loaded, request, Module};
 use crate::formula_rewrite::shift_from;
+use crate::formula_slots::FormulaBits;
 use sheetwrite_base::{CellPos, Cut, LineMove, LineShift, PartShift, Shift};
 use sheetwrite_document::{
     change_answer, document_as_changes, from_json_with, move_answer, objects_answer,
     refusal_answer, shifted_areas, to_json, ChangeError, Document, DocumentObject, DocumentRefusal,
     MadeBy, MovedCells, MovedObjects, ObjectChange, ObjectChanges, ObjectKey, ObjectRefusal,
-    OnDemandCode, RecordError, RowOrder, SheetId, SheetName, SheetVisibility, SortedRows, Tab,
-    TabChange,
+    ObjectScope, ObjectType, OnDemandCode, RecordError, RowOrder, SheetId, SheetName,
+    SheetVisibility, SortedRows, Tab, TabChange,
 };
 
 /// The host sends the names of sheets and the frozen rows and columns, until the
@@ -36,6 +37,14 @@ fn on_demand_code() -> OnDemandCode {
 fn request_missing_code(error: &RecordError) {
     if *error == RecordError::NotLoaded {
         request(Module::Objects);
+    }
+}
+
+const fn spill_holder_cell(object: &DocumentObject) -> Option<CellKey> {
+    if let DocumentObject::SpillHolder(holder) = object {
+        Some((holder.cell.row.index(), holder.cell.col.index()))
+    } else {
+        None
     }
 }
 
@@ -66,6 +75,54 @@ pub(crate) enum ObjectMove<'a> {
 }
 
 impl CellStore {
+    /// The formulas with a [`sheetwrite_document::SpillHolder`], and the cells that
+    /// have one but no formula any more.
+    pub(crate) fn spill_holders(&self) -> (FormulaBits, Vec<AbsCellKey>) {
+        let mut marked = FormulaBits::default();
+        let mut without_formula = Vec::new();
+        for (sheet, data) in SheetHandle::enumerate(self.sheets.iter()) {
+            let Some(id) = self.tabs.id(sheet) else {
+                continue;
+            };
+            let scope = ObjectScope::Sheet(id.clone());
+            let holders = self.objects.document.objects();
+            let cells = holders
+                .iter(&scope, ObjectType::SpillHolder)
+                .filter_map(spill_holder_cell);
+            for cell in cells {
+                match data.formulas.id(cell) {
+                    Some(formula) => _ = marked.insert(formula),
+                    None => without_formula.push(AbsCellKey::from_local(sheet, cell)),
+                }
+            }
+        }
+        (marked, without_formula)
+    }
+
+    /// Has the spills run again that new or removed marks can move, given what `undo`
+    /// says of them.
+    #[inline(never)]
+    fn spill_holders_changed(&mut self, undo: &ObjectChanges) {
+        for (key, before) in undo.iter() {
+            let ObjectScope::Sheet(sheet_id) = &key.scope else {
+                continue;
+            };
+            let Some(sheet) = self.tabs.with_id(sheet_id) else {
+                continue;
+            };
+            let data = &mut self.sheets[sheet];
+            let now = self.objects.document.objects().object(key);
+            let ranges = [before, now]
+                .into_iter()
+                .flatten()
+                .filter_map(spill_holder_cell)
+                .filter_map(|cell| data.spill.attempt(cell));
+            for range in ranges {
+                data.formulas.mark_dirty_rect(range.rect());
+            }
+        }
+    }
+
     /// Makes a set of changes as JSON, or none of them. Returns
     /// `{"changed":[…],"undo":[…]}` or `{"refused":{"code":…}}`, see
     /// `crates/document/src/json_answers.rs`. With the code `not-loaded`, call it
@@ -77,7 +134,10 @@ impl CellStore {
             .change_from_json_with(changes, on_demand_code());
 
         match changed {
-            Ok(undo) => change_answer(&undo),
+            Ok(undo) => {
+                self.spill_holders_changed(&undo);
+                change_answer(&undo)
+            }
             Err(error) => {
                 if let ChangeError::Unreadable(unreadable) = &error {
                     request_missing_code(unreadable);
@@ -117,6 +177,15 @@ impl CellStore {
         };
 
         self.objects.document.open_merges(sheet_id, first_id, areas)
+    }
+
+    /// Marks the holders of spills on a sheet that is opened, see [`Document::open_spill_holders`].
+    pub(crate) fn open_spill_holders(&mut self, sheet: SheetHandle, cells: &[CellKey]) -> bool {
+        let Some(sheet_id) = self.tabs.id(sheet) else {
+            return false;
+        };
+
+        self.objects.document.open_spill_holders(sheet_id, cells)
     }
 
     /// The objects of one type on a sheet as a JSON list; `None` for a type or a

@@ -279,7 +279,7 @@ export class SheetwriteStore implements Store {
         this.snapshot_resource_limits,
       );
     } catch (error) {
-      if (!is_snapshot_allocation_failure(error)) throw error;
+      if (error instanceof SheetwriteError || !is_snapshot_allocation_failure(error)) throw error;
       const resource = storage === "dense" ? "maxDenseCells" : "maxLogicalCellsPerSheet";
       let actual = 0;
       for (const sheet of workbook.sheets) {
@@ -812,19 +812,19 @@ export class SheetwriteStore implements Store {
 
   /** Starts reading the rows of the workbook's stored tables from its kept model part. */
   private load_stored_tables(): void {
-    this.data_engine.storedRowsLost = () => this.load_stored_tables();
+    const { data_engine: engine, workbook } = this;
+    engine.storedRowsLost = () => this.load_stored_tables();
     if (this.stored_tables) {
-      this.stored_tables.load(this.workbook.dataModel, this.workbook.xlsxSource);
+      engine.modelRowsRead = this.stored_tables.load(workbook.dataModel, workbook.xlsxSource);
       return;
     }
-    if (!this.workbook.dataModel?.storedTables?.length) return;
-    // Only a workbook with stored tables loads their reader. A failed load
-    // stays a rejected promise for the host's unhandled-rejection path.
-    void import("./store/stored-tables.js").then(({ StoredTableLoader }) => {
+    if (!workbook.dataModel?.storedTables?.length) return;
+    // A failed load stays a rejected promise for the host's unhandled-rejection path.
+    engine.modelRowsRead = import("./store/stored-tables.js").then(({ StoredTableLoader }) => {
       const host = this.stored_table_host();
       if (host.disposed()) return;
       this.stored_tables ??= new StoredTableLoader(host);
-      this.stored_tables.load(this.workbook.dataModel, this.workbook.xlsxSource);
+      return this.stored_tables.load(this.workbook.dataModel, this.workbook.xlsxSource);
     });
   }
 
@@ -1183,7 +1183,9 @@ export class SheetwriteStore implements Store {
     if ("status" in policy) return policy;
 
     const effective_tx = policy.tx;
-    if (source === "local" || options.localReplay === true) {
+    // Undo and redo only write cells that their edit wrote, so they need no room.
+    const is_history_step = commit_reason === "undo" || commit_reason === "redo";
+    if (!is_history_step && (source === "local" || options.localReplay === true)) {
       const dirty_capacity_issue = this.engine.unsaved.issue(effective_tx.patches);
       if (dirty_capacity_issue) {
         return { status: "rejected", epoch: this.epoch, issues: [dirty_capacity_issue] };
@@ -1207,6 +1209,8 @@ export class SheetwriteStore implements Store {
       effects = this.engine.applyPatches(effective_tx.patches, {
         remoteLoad: remote_load,
         ownEdit: source === "local",
+        keepsSpillHolders:
+          source === "local" && commit_reason !== "undo" && commit_reason !== "redo",
         captureChanges: this.listeners.size > 0,
         captureDetailedChanges: this.detailed_change_capture,
         trustedHistory:
@@ -1214,8 +1218,8 @@ export class SheetwriteStore implements Store {
           resource_resolution.admitted === admitted_resources &&
           !this.protection_resolver,
         origin: remote_load ? "someone-else" : commit_reason === "undo" ? "undo" : "own",
-        replayPivotSources:
-          source === "remote" || commit_reason === "undo" || commit_reason === "redo",
+        isHistoryStep: is_history_step,
+        replayPivotSources: source === "remote" || is_history_step,
         beforeApply:
           inverses &&
           ((operations, index) =>

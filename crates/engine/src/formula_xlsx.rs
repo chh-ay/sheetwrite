@@ -49,35 +49,64 @@ fn is_qualified(tokens: &[Spanned<'_>], index: usize) -> bool {
         .is_some_and(|previous| matches!(tokens[previous].tok, Ok(Tok::Bang)))
 }
 
-/// Where the cell reference at token `cell` starts, its sheet qualifier
+/// The first token of the cell reference at token `cell`, its sheet qualifier
 /// (`Sheet1!A1`) included, so the qualifier is copied as written and never
 /// read as a function name. `None` when the token is not a cell reference.
-fn reference_start(tokens: &[Spanned<'_>], cell: usize) -> Option<usize> {
-    let token = tokens.get(cell)?;
-    parse_a1(identifier(token)?)?;
+fn reference_first(tokens: &[Spanned<'_>], cell: usize) -> Option<usize> {
+    parse_a1(identifier(tokens.get(cell)?)?)?;
     if cell >= 2 && matches!(tokens[cell - 1].tok, Ok(Tok::Bang)) {
-        return matches!(tokens[cell - 2].tok, Ok(Tok::Ident(_, _)))
-            .then_some(tokens[cell - 2].start);
+        return matches!(tokens[cell - 2].tok, Ok(Tok::Ident(_, _))).then_some(cell - 2);
     }
-    Some(token.start)
+    Some(cell)
 }
 
 /// Where the reference that the `#` after `cell` follows starts: the cell,
 /// or the written range that ends with it (`A1:Y1#`, which Excel writes as
-/// `_xlfn.ANCHORARRAY(A1:Y1)`), with its sheet. A cell after a chain
-/// (`A1:A2:Y1#`) is the anchor alone, as the formula reads it.
+/// `_xlfn.ANCHORARRAY(A1:Y1)`), with its sheet. The parser reads a chain in
+/// pairs: `A1:A2:Y1#` has the anchor Y1, and `A1:A2:X1:Y1#` has X1:Y1.
 fn spill_reference_start(tokens: &[Spanned<'_>], cell: usize) -> Option<usize> {
-    let start = reference_start(tokens, cell)?;
-    let ends_range = start == tokens[cell].start
-        && cell >= 2
-        && matches!(tokens[cell - 1].tok, Ok(Tok::Colon))
-        && !(cell >= 3 && matches!(tokens[cell - 3].tok, Ok(Tok::Colon)));
-    Some(
-        ends_range
-            .then(|| reference_start(tokens, cell - 2))
-            .flatten()
-            .unwrap_or(start),
-    )
+    // The first token of each cell in the chain, from the last one back.
+    let mut chain = vec![reference_first(tokens, cell)?];
+    while let Some(before) = chain.last().and_then(|first| first.checked_sub(2)) {
+        if !matches!(tokens[before + 1].tok, Ok(Tok::Colon | Tok::TrimColon(_))) {
+            break;
+        }
+        let Some(first) = reference_first(tokens, before) else {
+            break;
+        };
+        chain.push(first);
+    }
+
+    let mut start = cell;
+    let mut open = None;
+    for first in chain.into_iter().rev() {
+        let range_start = open
+            .take()
+            .filter(|&from| ends_range_from(tokens, from, first));
+        start = range_start.unwrap_or(first);
+        open = range_start.is_none().then_some(first);
+    }
+
+    tokens.get(start).map(|token| token.start)
+}
+
+/// Whether the cell at token `to` ends a range that starts at token `from`: it names no sheet, or
+/// the same one.
+fn ends_range_from(tokens: &[Spanned<'_>], from: usize, to: usize) -> bool {
+    let sheet = |first: usize| {
+        let is_sheet = matches!(
+            tokens.get(first + 1).map(|next| &next.tok),
+            Some(Ok(Tok::Bang))
+        );
+        match &tokens[first].tok {
+            Ok(Tok::Ident(name, _)) if is_sheet => Some(name),
+            _ => None,
+        }
+    };
+    let Some(to_sheet) = sheet(to) else {
+        return true;
+    };
+    sheet(from).is_some_and(|from_sheet| from_sheet.eq_ignore_ascii_case(to_sheet))
 }
 
 /// The reference inside an `_xlfn.ANCHORARRAY(...)` call, as byte offsets.
@@ -98,7 +127,7 @@ fn anchor_reference(tokens: &[Spanned<'_>], function: usize) -> Option<AnchorRef
     } else {
         argument
     };
-    let start = reference_start(tokens, cell)?;
+    let start = tokens.get(reference_first(tokens, cell)?)?.start;
     // `_xlfn.ANCHORARRAY(A1:Y1)`, Excel's `A1:Y1#`, ends with a second cell.
     let range_end = matches!(tokens.get(cell + 1)?.tok, Ok(Tok::Colon))
         .then(|| cell + 2)
@@ -214,8 +243,13 @@ impl<'t, 's> TokenView<'t, 's> {
             .filter(|&close| close != usize::MAX)
     }
 
-    /// The bytes of the tokens from `start` to `end`, exclusive.
+    /// The bytes of the tokens from `start` to `end`, exclusive. `None` without a token between
+    /// them, as in the first argument of `ROW( ,1)`.
     fn bytes(&self, start: usize, end: usize) -> Option<(usize, usize)> {
+        if start >= end {
+            return None;
+        }
+
         let first = self.tokens.get(start)?;
         let last = self.tokens.get(end.checked_sub(1)?)?;
         Some((first.start, last.end))
@@ -679,8 +713,10 @@ fn changed_names_in(
             previous = token.end;
             continue;
         }
+        // A reference that the last change already took a part of stays as written.
         let reference = trim_ref_to_xlsx(source, tokens, index + 1)
-            .or_else(|| table_ref_to_xlsx(source, tokens, index, tables));
+            .or_else(|| table_ref_to_xlsx(source, tokens, index, tables))
+            .filter(|reference| reference.start >= previous);
         if let Some(Respelled { start, end, text }) = reference {
             changed_output(&mut result, source, previous, start).push_str(&text);
             previous = end;
@@ -690,7 +726,8 @@ fn changed_names_in(
             tokens.get(index + 1).map(|token| &token.tok),
             Some(Ok(Tok::Hash))
         ) {
-            if let Some(start) = spill_reference_start(tokens, index) {
+            let anchor = spill_reference_start(tokens, index).filter(|&start| start >= previous);
+            if let Some(start) = anchor {
                 let output = changed_output(&mut result, source, previous, start);
                 output.push_str("_xlfn.ANCHORARRAY(");
                 output.push_str(&source[start..token.end]);
@@ -903,6 +940,73 @@ fn export_formula(
             (changed.or(Some(bracketed)), dynamic)
         },
     )
+}
+
+/// The functions that fetch something from outside the workbook.
+const LIVE_DATA_FUNCTIONS: [&str; 8] = [
+    "DDE",
+    "RTD",
+    "WEBSERVICE",
+    "CUBEMEMBER",
+    "CUBEVALUE",
+    "CUBESET",
+    "CUBESETCOUNT",
+    "CUBERANKEDMEMBER",
+];
+
+/// Whether `source` calls a function that fetches something from outside the
+/// workbook, such as `RTD`.
+pub(crate) fn reads_live_data(source: &str) -> bool {
+    let upper = source.to_ascii_uppercase();
+    if !["DDE", "RTD", "WEBSERVICE", "CUBE"]
+        .iter()
+        .any(|part| upper.contains(part))
+    {
+        return false;
+    }
+
+    let tokens = lex_tolerant(source);
+    let view = TokenView::new(&tokens);
+    (0..tokens.len()).any(|index| {
+        view.called_name(index)
+            .is_some_and(|name| LIVE_DATA_FUNCTIONS.contains(&strip_prefix(&name)))
+    })
+}
+
+/// Spells formulas for a file, one at a time.
+pub(crate) struct FileSpelling {
+    tables: FormulaTables<'static>,
+    /// Without a workbook, a name stands for nothing.
+    bindings: Bindings,
+}
+
+/// A formula as a file holds it.
+pub(crate) struct FileFormulaText {
+    /// Without `=`.
+    pub(crate) text: String,
+    /// Whether Excel must read it as a dynamic array.
+    pub(crate) is_dynamic: bool,
+}
+
+impl FileSpelling {
+    pub(crate) fn new(table_names: &[String]) -> Self {
+        Self {
+            tables: FormulaTables::new(table_names, ""),
+            bindings: Bindings::default(),
+        }
+    }
+
+    /// `table` is the name of the table that holds the formula's cell.
+    pub(crate) fn spell(&self, source: &str, table: Option<&str>) -> FileFormulaText {
+        let shapes = Shapes::top(NameScope::new(&self.bindings, SheetHandle::from_raw(0)));
+        let (changed, is_dynamic) = export_formula(source, &self.tables.inside(table), shapes);
+        let mut text = changed.unwrap_or_else(|| source.to_owned());
+        if text.starts_with('=') {
+            text.remove(0);
+        }
+
+        FileFormulaText { text, is_dynamic }
+    }
 }
 
 /// [`export_formula`] of a text already lexed into `tokens`, from one legacy

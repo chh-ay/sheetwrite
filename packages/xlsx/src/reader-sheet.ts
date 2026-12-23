@@ -399,6 +399,7 @@ export function parseSheet(
     hasUnsupportedValidation: Boolean(validation_collection && validations.length === 0),
     tables,
     hasConditionalFormatting: hasConditionalFormats(root),
+    spillHolders: cells.spillHolders(place),
     hasRowOutlines: outline_levels.size > 0,
     hasProtection: Boolean(xmlChild(root, "sheetProtection")),
     hasValidationCollection: Boolean(validation_collection),

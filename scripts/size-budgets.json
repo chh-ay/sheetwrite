@@ -1,12 +1,12 @@
 {
-  "reason": "First load and primary: #2241's build in CI (594,620 B and 578,549 B) less the 10,510 B that the next merge batch saves (the difference between two builds on one machine), plus the fixed headroom of 2,048 B that pull requests share. Functions that load on demand save about 9,300 B (#2256); the stored cells of undo, restore and compare (#2255) take part of that back. `finance`, `text` and `dates` got those functions; they and `memory` are that batch's build plus 2,048 B. The other modules keep the budgets they had.",
+  "reason": "First load and primary: #2249's build in CI (590,534 B and 572,647 B) plus the 1,651 B that the next merge batch adds (the difference between two builds on one machine), plus the fixed headroom of 2,048 B that pull requests share. The growth is mostly #2268: a range is cut to its sheet in one place, and cells past the edge are empty. The other modules keep the budgets they had. `xlsxExport` is new (#2249): it writes the cells of .xlsx files and loads only for an export. What import and export share moves from `xlsxImport` to `xlsx`, and a table that only `engineering` reads moves there from the primary; these budgets follow the difference between two builds on one machine.",
   "engine": {
-    "firstLoadBrotliBytes": 586158,
+    "firstLoadBrotliBytes": 594233,
     "modules": {
-      "primary": 570087,
+      "primary": 576346,
       "stats": 27472,
       "finance": 24291,
-      "engineering": 15029,
+      "engineering": 17532,
       "math": 17796,
       "array": 23383,
       "lambda": 10653,
@@ -14,14 +14,15 @@
       "dates": 8217,
       "database": 5508,
       "pivot": 111361,
-      "xlsx": 17931,
+      "xlsx": 23367,
       "memory": 36781,
       "dax": 55536,
       "forecast": 22219,
       "csv": 35450,
       "objects": 117031,
       "search": 12466,
-      "xlsxImport": 105773
+      "xlsxExport": 67938,
+      "xlsxImport": 96087
     }
   }
 }

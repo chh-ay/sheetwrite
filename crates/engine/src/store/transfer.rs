@@ -337,11 +337,15 @@ impl CellStore {
             random,
             limits,
             circular,
+            // Of one edit.
+            keeps_spill_holders: _,
+            spill_holder_changes: _,
             bindings: _,       // `write_defined_names` and `write_tables` below
             undo_record: _,    // only open inside an edit
             unsaved_before: _, // likewise
             // Rebuilt when needed.
             formula_results: _,
+            text_users: _,
             _formula_templates: _,
             regex_patterns: _,
             // The host sends these to the new store again.

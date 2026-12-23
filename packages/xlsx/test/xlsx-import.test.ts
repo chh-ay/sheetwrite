@@ -482,3 +482,87 @@ describe("circular references", () => {
     ]);
   });
 });
+
+describe("an export from a store", () => {
+  /** A sheet for each feature that needs more of its cells than their place in the file. */
+  function features(): WorkbookSnapshot {
+    const thick = block([["thick"]]);
+    const prices = [["Price"], [1], [2.5]];
+    const formats = block(prices);
+    const [thick_cell] = thick.cells;
+    const price = formats.cells[2];
+    if (thick_cell) thick_cell.style = { border: { all: { color: "#334455", width: 3 } } };
+    if (price) price.style = { numberFormat: "0.00" };
+    return book([
+      sheet("plain", "Plain", [
+        [1, "text"],
+        [formula("=A1+1"), formula("=[Rates.xlsx]Data!A1")],
+      ]),
+      sheet("thick", "Thick", [["thick"]], { cells: [thick] }),
+      sheet("links", "Links", [["Sheetwrite"]], {
+        hyperlinks: [
+          {
+            id: "l",
+            ranges: [range("links", 0, 0, 0, 0)],
+            target: { kind: "external", url: "https://example.com/" },
+          },
+        ],
+      }),
+      sheet("filter", "Filter", prices, {
+        cells: [formats],
+        autoFilter: { range: range("filter", 0, 0, 2, 0) },
+        filters: [[0, { kind: "values", values: [2.5] }]],
+      }),
+      sheet("totals", "Totals", [["Amount"], [1], [2], [formula("=SUBTOTAL(109,Sales[Amount])")]], {
+        tables: [
+          {
+            id: "t",
+            name: "Sales",
+            range: range("totals", 0, 0, 3, 0),
+            columns: [{ id: "c", name: "Amount" }],
+            headerRow: true,
+            totalsRow: true,
+          },
+        ],
+      }),
+    ]);
+  }
+
+  it("has the same parts as one from the store's snapshot", async () => {
+    const store = SheetwriteStore.fromSnapshot(features());
+    const snapshot = store.exportSnapshot();
+    const expected = await toXlsxWorkbook(snapshot);
+    for (const { id } of snapshot.sheets) {
+      // Alone, so that no other sheet's needs give this one its cells.
+      const alone = { ...snapshot, workbook: { ...snapshot.workbook, activeSheet: id } };
+      alone.sheets = snapshot.sheets.flatMap((other) =>
+        other.id === id ? { ...other, order: 0 } : [],
+      );
+      const of_store = await toXlsxWorkbook(SheetwriteStore.fromSnapshot(alone));
+      const of_snapshot = await toXlsxWorkbook(alone);
+      expect(partNames(of_store)).toEqual(partNames(of_snapshot));
+      for (const name of partNames(of_snapshot)) {
+        if (name.endsWith(".xml"))
+          expect(partText(of_store, name)).toBe(partText(of_snapshot, name));
+      }
+    }
+    expect(partText(expected, "xl/worksheets/sheet1.xml")).toContain("<f>[1]Data!A1</f>");
+    store.dispose();
+  });
+
+  it("counts the store's cells against the limit", async () => {
+    const store = SheetwriteStore.fromSnapshot(
+      book([
+        sheet("s", "S", [
+          [1, 2],
+          [3, 4],
+        ]),
+      ]),
+    );
+    await expect(toXlsxWorkbook(store, { maxCells: 3 })).rejects.toMatchObject({
+      code: "xlsx-resource-limit",
+    });
+    expect((await toXlsxWorkbook(store, { maxCells: 4 })).length).toBeGreaterThan(0);
+    store.dispose();
+  });
+});

@@ -133,8 +133,18 @@
       "^cellstore_(search|findTextsFormats|findTextsStart|findTextsBuild|findTextsEnd)\\b"
     ]
   },
+  "xlsxExport": {
+    "paths": ["files::xlsx::export::", "sheetwrite_xlsx::workbook_writer::"],
+    "entries": [
+      "^(__wbg_)?xlsx(export|cells)_",
+      "workbook_cells::WorkbookCells as sheetwrite_wasm::cell_store::Reader>::before_change",
+      "^core::ptr::drop_glue::<sheetwrite_engine::files::xlsx::export::workbook_cells::WorkbookCells>"
+    ],
+    "requires": ["xlsx"]
+  },
   "xlsxImport": {
     "paths": ["files::xlsx::", "sheetwrite_xlsx::"],
-    "entries": ["^(__wbg_)?xlsximport_"]
+    "entries": ["^(__wbg_)?xlsx(import|values)_"],
+    "requires": ["xlsx"]
   }
 }

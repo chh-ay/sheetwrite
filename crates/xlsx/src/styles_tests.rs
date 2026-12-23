@@ -27,13 +27,7 @@ type MemoryWorkbook = WorkbookReader<Cursor<Vec<u8>>>;
 
 fn open(styles: &str) -> Result<MemoryWorkbook> {
     let file = write_styled_workbook(ONE_SHEET, "", styles, "");
-    let limits = Limits {
-        // One test repeats a font 65,537 times.
-        compression_ratio_max: 1000,
-        ..Limits::default()
-    };
-
-    WorkbookReader::open(Cursor::new(file), &limits)
+    WorkbookReader::open(Cursor::new(file), &Limits::default())
 }
 
 fn problems(workbook: &MemoryWorkbook) -> Vec<ProblemKind> {

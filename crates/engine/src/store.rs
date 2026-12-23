@@ -1,6 +1,7 @@
 //! The workbook-wide store: sheet management, cell reads/writes, bulk loads.
 
 use std::borrow::Cow;
+use std::sync::Arc;
 
 use rustc_hash::{FxBuildHasher, FxHashMap, FxHashSet};
 
@@ -75,7 +76,7 @@ pub(crate) mod objects;
 mod objects_tests;
 pub(crate) mod pivot_output;
 #[cfg(test)]
-mod pivot_tests;
+pub(crate) mod pivot_tests;
 pub(crate) mod pivots;
 pub(crate) mod planned_unsaved_cells;
 mod precedents;
@@ -122,6 +123,8 @@ pub struct CellStore {
     pub(crate) tabs: Tabs,
     objects: Box<WorkbookObjects>,
     pub(crate) strings: StringStorage,
+    /// Shared with everyone who keeps numbers of texts, such as a file that is being written.
+    text_users: Arc<()>,
     /// Stable ids keep formula passes independent of address-index allocation.
     pub(crate) formula_slots: FormulaStore,
     /// Moving one pointer keeps pass setup independent of scratch-header size.
@@ -148,6 +151,10 @@ pub struct CellStore {
     pub(crate) random: RandomSource,
     pub(crate) limits: StorageLimits,
     pub(crate) circular: Circular,
+    /// Whether the pass follows an own edit, so spills keep the cells they hold.
+    pub(crate) keeps_spill_holders: bool,
+    /// See [`CellStore::take_spill_holder_changes`].
+    pub(crate) spill_holder_changes: Vec<u32>,
     pub(crate) pivots: Option<Box<pivots::PivotRegistry>>,
     #[expect(
         clippy::box_collection,
@@ -187,6 +194,7 @@ impl CellStore {
             tabs: Tabs::default(),
             objects: Box::default(),
             strings: StringStorage::new(),
+            text_users: Arc::default(),
             formula_slots: FormulaStore::default(),
             formula_results: None,
             recalculation: None,
@@ -203,6 +211,8 @@ impl CellStore {
             random: RandomSource::from_state(seed),
             limits: StorageLimits::MAX,
             circular: Circular::default(),
+            keeps_spill_holders: false,
+            spill_holder_changes: Vec::new(),
             pivots: None,
             relationships: None,
             stored_tables: None,
@@ -406,6 +416,13 @@ impl CellStore {
     pub fn begin_mutation(&mut self) -> u64 {
         self.reset_recalculation();
         self.edit.begin_edit()
+    }
+
+    /// Begins an undo or redo and returns its revision. No limit of unsaved cells stops
+    /// it, since it only writes cells that the step's edit wrote.
+    pub fn begin_history_step(&mut self) -> u64 {
+        self.reset_recalculation();
+        self.edit.begin_history_step()
     }
 
     /// Begins an edit that takes back what a refused one wrote, so no limit of unsaved
@@ -888,6 +905,7 @@ impl CellStore {
         self.recompute_sheet(handle);
     }
 
+    #[inline(never)]
     pub fn commit_sources(&mut self) -> i32 {
         let ended_load = self.edit.end_load();
 
@@ -1061,6 +1079,11 @@ impl CellStore {
         self.sheets.get(key.sheet.index())?.formulas.id(key.local())
     }
 
+    /// Every text keeps its number until the returned value is dropped.
+    pub(crate) fn hold_texts(&self) -> Arc<()> {
+        Arc::clone(&self.text_users)
+    }
+
     pub(crate) fn maybe_collect_strings(&mut self) {
         if self.edit.is_idle()
             && self.strings.retained_bytes() >= self.strings.next_collection_bytes
@@ -1071,7 +1094,7 @@ impl CellStore {
 
     fn collect_strings(&mut self, force: bool) {
         // An empty pool has nothing to reclaim, so no cell is walked.
-        if self.strings.len() == 0 {
+        if self.strings.len() == 0 || Arc::strong_count(&self.text_users) > 1 {
             return;
         }
         let mut marks = Vec::new();

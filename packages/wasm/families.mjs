@@ -44,24 +44,49 @@ const DEEP_FAMILIES = new Set(["lambda", "dax", "pivot"]);
 const STACK_ALIGN = 16;
 
 /**
+ * The pauses before a family that failed to load is tried again. After the last one it is
+ * tried when the browser is back online, and when a change needs it.
+ */
+const RETRY_PAUSES_MS = [1_000, 2_000, 4_000, 8_000];
+
+/** @param {readonly string[]} names */
+function mask_of(names) {
+  return names.reduce((bits, name) => bits | (1 << FAMILY_BITS[name]), 0);
+}
+
+/**
  * @param {{ compile(name: string): Promise<WebAssembly.Module>, compileSync?(name: string): WebAssembly.Module }} source
  */
 export function createFamilyLoader(source) {
   /** @type {Map<string, WebAssembly.Module>} */
   const compiled = new Map();
-  /** @type {Map<string, Promise<WebAssembly.Module>>} */
+  /** Compiled families that wait for one they require. @type {Map<string, WebAssembly.Module>} */
+  const fetched = new Map();
+  /** @type {Map<string, Promise<void>>} */
   const in_flight = new Map();
   /** @type {Set<WeakRef<WebAssembly.Instance>>} */
   const instances = new Set();
   /** @type {Set<(mask: number) => void>} */
   const listeners = new Set();
-  /** Families a failed load was asked for; the next check asks for them again. */
-  let retry_mask = 0;
+  /** @type {Set<(names: string[], error: unknown) => void>} */
+  const failure_listeners = new Set();
+  /** @type {Set<(is_awaiting: boolean) => void>} */
+  const awaiting_listeners = new Set();
+  /** Families that cells or a feature wait for; a `load` of its own reports to its caller alone. @type {Set<string>} */
+  const awaited = new Set();
+  /** The awaited families whose last load failed, with its error. @type {Map<string, unknown>} */
+  const failed = new Map();
+  /** How many of {@link RETRY_PAUSES_MS} this outage used. */
+  let tries = 0;
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let retry_timer;
+  /** Whether this outage was reported. */
+  let is_reported = false;
+  /** What {@link awaiting_listeners} were told last. */
+  let is_awaiting = false;
 
   function resident_mask() {
-    let mask = 0;
-    for (const name of compiled.keys()) mask |= 1 << FAMILY_BITS[name];
-    return mask;
+    return mask_of([...compiled.keys()]);
   }
 
   /**
@@ -105,46 +130,110 @@ export function createFamilyLoader(source) {
   }
 
   /**
+   * Installs the fetched families that have every family they require, wherever
+   * the others are: one that is slow or fails holds back none that need it not.
+   */
+  function install_fetched() {
+    const arrived = [...fetched.keys()].filter((name) =>
+      with_requirements([name]).every((needed) => fetched.has(needed) || compiled.has(needed)),
+    );
+    if (arrived.length === 0) return;
+
+    for (const name of arrived) {
+      compiled.set(name, /** @type {WebAssembly.Module} */ (fetched.get(name)));
+      fetched.delete(name);
+      awaited.delete(name);
+      failed.delete(name);
+    }
+    if (failed.size === 0) end_outage();
+
+    install_everywhere(arrived);
+    announce(mask_of(arrived));
+    // The formulas that recalculated may already wait for another family.
+    if (awaited.size === 0) tell_awaiting(false);
+  }
+
+  /** Fetches, compiles and installs `name` once, however many calls ask for it. @param {string} name */
+  function fetch_family(name) {
+    if (fetched.has(name)) return Promise.resolve();
+
+    let arriving = in_flight.get(name);
+    if (arriving === undefined) {
+      arriving = source.compile(name).then(
+        (module) => {
+          in_flight.delete(name);
+          if (compiled.has(name)) return;
+          fetched.set(name, module);
+          install_fetched();
+        },
+        (error) => {
+          in_flight.delete(name);
+          if (awaited.has(name) && !compiled.has(name)) note_failure(name, error);
+          throw error;
+        },
+      );
+      in_flight.set(name, arriving);
+    }
+    return arriving;
+  }
+
+  /**
    * Loads `names` into every live instance; resolves with the bits that became resident.
-   * The families of a failed load stay requested, so the next `loadPending` tries them again.
+   * Rejects when one failed, after the others arrived.
    * @param {readonly string[]} names
    */
   async function load(names) {
     const wanted = with_requirements(names).filter((name) => !compiled.has(name));
-    let modules;
-    try {
-      modules = await Promise.all(
-        wanted.map((name) => {
-          let compiling = in_flight.get(name);
-          if (compiling === undefined) {
-            // A failed fetch or compile is forgotten, so the next request tries again.
-            compiling = source.compile(name).catch((error) => {
-              in_flight.delete(name);
-              throw error;
-            });
-            in_flight.set(name, compiling);
-          }
-          return compiling;
-        }),
-      );
-    } catch (error) {
-      for (const name of wanted) if (!compiled.has(name)) retry_mask |= 1 << FAMILY_BITS[name];
-      throw error;
-    }
+    const results = await Promise.allSettled(wanted.map(fetch_family));
 
-    const arrived = [];
-    for (const [index, name] of wanted.entries()) {
-      in_flight.delete(name);
-      if (compiled.has(name)) continue;
-      compiled.set(name, /** @type {WebAssembly.Module} */ (modules[index]));
-      arrived.push(name);
-    }
-    if (arrived.length === 0) return 0;
+    const failure = results.find((result) => result.status === "rejected");
+    if (failure !== undefined) throw failure.reason;
+    return mask_of(wanted);
+  }
 
-    install_everywhere(arrived);
-    const mask = arrived.reduce((bits, name) => bits | (1 << FAMILY_BITS[name]), 0);
-    announce(mask);
-    return mask;
+  /** Keeps `name` for the next try. @param {string} name @param {unknown} error */
+  function note_failure(name, error) {
+    if (failed.size === 0) globalThis.addEventListener?.("online", try_again_online);
+    failed.set(name, error);
+    if (retry_timer !== undefined) return;
+
+    if (tries < RETRY_PAUSES_MS.length) {
+      retry_timer = setTimeout(try_again, RETRY_PAUSES_MS[tries]);
+      retry_timer.unref?.();
+      tries += 1;
+    } else if (!is_reported) {
+      is_reported = true;
+      for (const listener of [...failure_listeners]) listener([...failed.keys()], error);
+      tell_awaiting(false);
+    }
+  }
+
+  /** @param {boolean} now */
+  function tell_awaiting(now) {
+    if (now === is_awaiting) return;
+
+    is_awaiting = now;
+    for (const listener of awaiting_listeners) listener(now);
+  }
+
+  function try_again() {
+    clearTimeout(retry_timer);
+    retry_timer = undefined;
+    // Each failure is noted where it happens.
+    load([...failed.keys()]).catch(() => {});
+  }
+
+  function try_again_online() {
+    tries = 0;
+    try_again();
+  }
+
+  function end_outage() {
+    clearTimeout(retry_timer);
+    retry_timer = undefined;
+    tries = 0;
+    is_reported = false;
+    globalThis.removeEventListener?.("online", try_again_online);
   }
 
   /** Compiles and installs `names` before returning: Node, tests and headless hosts. @param {readonly string[]} names */
@@ -152,10 +241,8 @@ export function createFamilyLoader(source) {
     if (source.compileSync === undefined)
       throw new Error("Sheetwrite: this loader cannot compile synchronously");
     const arrived = with_requirements(names).filter((name) => !compiled.has(name));
-    for (const name of arrived) compiled.set(name, source.compileSync(name));
-    install_everywhere(arrived);
-    const mask = arrived.reduce((bits, name) => bits | (1 << FAMILY_BITS[name]), 0);
-    if (mask !== 0) announce(mask);
+    for (const name of arrived) fetched.set(name, source.compileSync(name));
+    install_fetched();
   }
 
   /**
@@ -177,17 +264,51 @@ export function createFamilyLoader(source) {
     return mask;
   }
 
-  /** Loads what engine calls asked for since the last check; resolves with the bits that arrived. */
-  function load_pending() {
-    const mask = take_pending() | retry_mask;
-    retry_mask = 0;
-    return mask === 0 ? Promise.resolve(0) : load(familyNames(mask));
+  /**
+   * Loads what engine calls asked for since the last check, and `names`; resolves with the bits
+   * that became resident. A failed family waits for its next try; once those are used up, only a
+   * call with `retry` tries it again: a change by the user does, a painted frame does not.
+   * @param {{ names?: readonly string[], retry?: boolean }} [options]
+   */
+  function load_pending({ names = [], retry = false } = {}) {
+    const wanted = with_requirements([...names, ...familyNames(take_pending())]).filter(
+      (name) => !compiled.has(name),
+    );
+    for (const name of wanted) awaited.add(name);
+    if (awaited.size > 0 && !is_reported) tell_awaiting(true);
+
+    const starting = wanted.filter((name) => !failed.has(name));
+    if (retry && retry_timer === undefined) starting.push(...failed.keys());
+    return starting.length === 0 ? Promise.resolve(0) : load(starting);
   }
 
   /** @param {(mask: number) => void} listener */
   function on_resident(listener) {
     listeners.add(listener);
     return () => listeners.delete(listener);
+  }
+
+  /** Calls `listener` once per outage, after the last try of its own. @param {(names: string[], error: unknown) => void} listener */
+  function on_failure(listener) {
+    failure_listeners.add(listener);
+    return () => failure_listeners.delete(listener);
+  }
+
+  /**
+   * Calls `listener` with `true` when cells begin to wait for a family, and with `false` once every
+   * such family has arrived or the loader has given up. If they wait already, it is told at once.
+   * @param {(is_awaiting: boolean) => void} listener
+   */
+  function on_awaiting(listener) {
+    awaiting_listeners.add(listener);
+    if (is_awaiting) listener(true);
+
+    return () => awaiting_listeners.delete(listener);
+  }
+
+  /** Whether an outage was reported and lasts. */
+  function has_failed() {
+    return is_reported;
   }
 
   /** Whether `name`'s module is installed in every live engine instance. @param {string} name */
@@ -201,6 +322,9 @@ export function createFamilyLoader(source) {
     preloadSync: preload_sync,
     loadPending: load_pending,
     onResident: on_resident,
+    onFailure: on_failure,
+    onAwaiting: on_awaiting,
+    hasFailed: has_failed,
     isResident: is_resident,
   };
 }

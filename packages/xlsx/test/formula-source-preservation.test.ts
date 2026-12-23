@@ -16,6 +16,9 @@ import {
 import { exportWorkbookFormulas, workbookFormulaSources } from "../src/formula.js";
 import { xlsxAddon } from "../src/index.js";
 import { decodePredefinedEntities, escapeXml } from "../src/xml.js";
+
+/** Formula text as XML; an apostrophe stands for itself in it. */
+const formula_xml = (text: string): string => escapeXml(text).replaceAll("&apos;", "'");
 import { EXCEL_METADATA_PARTS, rawXlsx, worksheet } from "./raw-opc.js";
 import { book, formula, partText, sheet, sheetNamed, valuesOf } from "./workbook-fixtures.js";
 
@@ -77,7 +80,7 @@ it("round-trips every required function source and writes Excel's native spellin
   const native = partText(encoded, "xl/worksheets/sheet1.xml");
   for (const [, expected] of cases) {
     // An array result such as FILTER's is written as `<f t="array" ref="…">`.
-    if (expected) expect(native).toContain(`>${escapeXml(expected)}</f>`);
+    if (expected) expect(native).toContain(`>${formula_xml(expected)}</f>`);
   }
   expect(valuesOf(await fromXlsxWorkbook(encoded))).toEqual(sources.map(formula));
 });
@@ -260,7 +263,8 @@ it("writes reference operators as Excel text and recalculates them after import"
   const summary_xml = partText(encoded, "xl/worksheets/sheet5.xml");
   // INDEX can return a range, which Excel would intersect in a plain `<f>`,
   // so it is written as a dynamic array; the text stays the same.
-  for (const source of sources) expect(summary_xml).toContain(`>${escapeXml(source.slice(1))}</f>`);
+  for (const source of sources)
+    expect(summary_xml).toContain(`>${formula_xml(source.slice(1))}</f>`);
 
   const decoded = await fromXlsxWorkbook(encoded);
   const summary = sheetNamed(decoded, "Summary");

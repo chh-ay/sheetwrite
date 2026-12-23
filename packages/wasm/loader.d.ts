@@ -112,7 +112,8 @@ export type EngineFamily =
   | "csv"
   | "objects"
   | "search"
-  | "xlsxImport";
+  | "xlsxImport"
+  | "xlsxExport";
 
 /** Every family, by its bit in the engine's masks. */
 export declare const FAMILY_NAMES: readonly EngineFamily[];
@@ -122,14 +123,31 @@ export declare const FAMILY_BITS: Readonly<Record<EngineFamily, number>>;
 
 /** The family modules of this package, shared by every engine instance. */
 export declare const families: {
-  /** Fetches and compiles `names` once, then installs them in every live engine instance. */
+  /**
+   * Fetches and compiles `names` once, then installs each in every live engine
+   * instance as it arrives. Rejects when one failed, after the others arrived.
+   */
   load(names: readonly EngineFamily[]): Promise<number>;
-  /** Loads the families engine calls asked for since the last check. */
-  loadPending(): Promise<number>;
+  /**
+   * Loads the families engine calls asked for since the last check, and
+   * `names`. A family that failed is tried again after 1, 2, 4 and 8 seconds,
+   * when the browser is back online, and by a call with `retry`.
+   */
+  loadPending(options?: { names?: readonly EngineFamily[]; retry?: boolean }): Promise<number>;
   /** Whether `name` is installed in every engine instance. */
   isResident(name: EngineFamily): boolean;
   /** Calls `listener` with the bits of the families that arrive. */
   onResident(listener: (mask: number) => void): () => void;
+  /** Calls `listener` once per outage of {@link loadPending}, when its own tries are used up. */
+  onFailure(listener: (names: EngineFamily[], error: unknown) => void): () => void;
+  /**
+   * Calls `listener` with `true` when a {@link loadPending} begins to wait for a family, and with
+   * `false` once all of them have arrived or an outage is reported. Tells
+   * `true` at once if that wait has already begun.
+   */
+  onAwaiting(listener: (isAwaiting: boolean) => void): () => void;
+  /** Whether such an outage was reported and lasts. */
+  hasFailed(): boolean;
 };
 
 /**

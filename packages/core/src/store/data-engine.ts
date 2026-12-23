@@ -323,6 +323,7 @@ import { SheetObjects } from "./sheet-objects.js";
 import { SheetRegistry } from "./sheet-registry.js";
 import { reportUnloadableSnapshot, StoreSnapshotCodec } from "./snapshot-codec.js";
 import { sortKeyArguments } from "./sort-key-arguments.js";
+import { spillHolderOperations } from "./spill-holders.js";
 import { isRecorded, UndoRecord } from "./undo-record.js";
 import { CellLoads, type SkippedCell } from "./unloaded-cells.js";
 import { UnsavedCells } from "./unsaved-cells.js";
@@ -626,11 +627,15 @@ export class StoreDataEngine {
 
   /** Set while a row or column edit that undo has to take back applies. */
   private undo_record: UndoRecord | null = null;
+  /** Whether the edit being applied is new and made here, so spills keep the cells they hold. */
+  private keeps_spill_holders = false;
 
   /** What undoing the operation being applied needs for notes, links, merges and protected ranges. */
   private object_restores: readonly DocumentOp[] = [];
   private readonly window_reader: StoreWindowReader;
   private readonly snapshot_codec: StoreSnapshotCodec;
+  /** Resolves when the rows of the stored tables are read, or can't be. */
+  modelRowsRead: Promise<void> = Promise.resolve();
   private readonly boundary_accounting = new BoundaryResourceAccounting();
   private resource_operation: RuntimeResourceOperation | null = "startup";
   private disposed = false;
@@ -1541,18 +1546,6 @@ export class StoreDataEngine {
     return decodePreview(fields, result);
   }
 
-  /**
-   * Why the formula `text` at `cell` returns `#CALC!`, as the sub-type an
-   * Excel file keeps beside the error: 1 a nested array, 3 an empty array,
-   * 24 a LAMBDA that nothing called. 0 when it only passes on another cell's
-   * `#CALC!` or does not return `#CALC!`.
-   */
-  calcErrorSubType(cell: CellAddress, text: string): number {
-    this.send_held_hidden_rows();
-    const target = Uint32Array.of(this.sheets.handleOf(cell.sheet), cell.row, cell.col);
-    return this.wasm.calcErrorSubType(target, text);
-  }
-
   /** A previewed formula may call SUBTOTAL, so the rows held back until one does go first. */
   private send_held_hidden_rows(): void {
     if (this.view.hasQueuedHiddenRows()) this.view.flushHiddenRows();
@@ -2423,31 +2416,6 @@ export class StoreDataEngine {
     return this.wasm.spillRanges(this.sheets.handleOf(sheet));
   }
 
-  /** Each blocked spill on `sheet` as `row, col, rowEnd, colEnd`: the range its anchor would cover. */
-  blockedSpillRanges(sheet: SheetId): Uint32Array {
-    return this.wasm.blockedSpillRanges(this.sheets.handleOf(sheet));
-  }
-
-  /**
-   * The formula cells of `sheets` that Excel calculates always, as `row, col`
-   * pairs by sheet: volatile formulas, circular references, blocked spills
-   * and every formula that reads one. One engine call walks the dependency
-   * graph for the whole workbook.
-   */
-  alwaysCalculatedCells(sheets: readonly SheetId[]): Map<SheetId, number[]> {
-    const ids = new Map(sheets.map((sheet) => [this.sheets.handleOf(sheet), sheet]));
-    const packed = this.wasm.alwaysCalculatedCells();
-    const cells = new Map<SheetId, number[]>();
-    for (let index = 0; index + 2 < packed.length; index += 3) {
-      const sheet = ids.get(packed[index] ?? -1);
-      if (sheet === undefined) continue;
-      let pairs = cells.get(sheet);
-      if (pairs === undefined) cells.set(sheet, (pairs = []));
-      pairs.push(packed[index + 1] ?? 0, packed[index + 2] ?? 0);
-    }
-    return cells;
-  }
-
   /**
    * Each circular reference's cells, in row-major order, while iteration is
    * off. Read again from the engine only after a formula started or stopped
@@ -2671,7 +2639,7 @@ export class StoreDataEngine {
    * recalculation report with it, so a commit costs no extra boundary call.
    */
   private commit_engine_sources(): void {
-    this.recalculated_rect_count = this.wasm.commitSources();
+    this.recalculated_rect_count = this.wasm.commitSources(this.keeps_spill_holders);
   }
 
   /** Keep one bounded engine report per commit only while charts are observed. */
@@ -3571,7 +3539,9 @@ export class StoreDataEngine {
     {
       remoteLoad,
       isRollback = false,
+      isHistoryStep = false,
       ownEdit = false,
+      keepsSpillHolders = false,
       captureChanges,
       captureDetailedChanges = false,
       trustedHistory = false,
@@ -3585,6 +3555,7 @@ export class StoreDataEngine {
     this.validation_reads_cache?.invalidate();
     this.list_drafts = new ListDrafts();
     this.own_edit = ownEdit;
+    this.keeps_spill_holders = keepsSpillHolders;
     this.is_replay = replayPivotSources;
     const changes: ChangeEvent["changes"] | null = captureChanges ? [] : null;
     const applied_patches: DocumentOp[] = [];
@@ -3592,11 +3563,13 @@ export class StoreDataEngine {
     const touched_sheets = new Set<SheetId>();
     let has_structural_patch = false;
     const tracks_paged_revision = !remoteLoad && this.storage_options.storage === "paged";
-    const mutation_revision = remoteLoad || isRollback ? 0n : this.wasm.beginMutation();
-    const storage_revision = tracks_paged_revision ? mutation_revision : 0n;
-
+    let mutation_revision = 0n;
     if (remoteLoad) this.wasm.beginRemoteLoad();
     else if (isRollback) this.wasm.beginRollback();
+    else if (isHistoryStep) mutation_revision = this.wasm.beginHistoryStep();
+    else mutation_revision = this.wasm.beginMutation();
+    const storage_revision = tracks_paged_revision ? mutation_revision : 0n;
+
     try {
       this.view.startTransaction(origin);
       if (replayPivotSources) this.release_replayed_pivot_outputs(patches);
@@ -3707,9 +3680,20 @@ export class StoreDataEngine {
       // measured a 27% slower edit median.
       if (this.view.hasQueuedHiddenRows()) this.flush_hidden_rows_and_commit();
       else this.commit_engine_sources();
+      this.keeps_spill_holders = false;
     }
 
     if (origin === "undo") this.finish_undo();
+    const missing_marks = keepsSpillHolders ? this.wasm.takeSpillHolderChanges() : undefined;
+    if (missing_marks && !refused) {
+      for (const marks of spillHolderOperations(missing_marks, (at) => this.sheetIdOfHandle(at))) {
+        beforeApply?.([marks], patches.length);
+        if (!this.objects.setSpillHolders(marks.sheet, marks.cells)) continue;
+
+        applied_patches.push(marks);
+        afterApply?.(marks, []);
+      }
+    }
 
     return {
       appliedPatches: applied_patches,
@@ -3953,10 +3937,12 @@ export class StoreDataEngine {
         const sheet = this.sheets.sheetMeta(bounds.sheet);
         if (!rangeInSheet(bounds, sheet)) return false;
 
-        // As in Excel, Delete on part of a spill leaves the array as it is.
-        if ((patch.contents ?? true) && !this.admits_source_range(bounds)) return false;
         const clear_contents = patch.contents ?? true;
         const clear_style = patch.style ?? true;
+
+        // As in Excel, Delete on part of a spill leaves the array as it is. Someone else's Delete
+        // may have come before that spill, so here it clears the cells as it did there.
+        if (this.own_edit && clear_contents && !this.admits_source_range(bounds)) return false;
 
         const before_cells =
           changes && capture_detailed_changes && clear_contents
@@ -4384,6 +4370,9 @@ export class StoreDataEngine {
         this.spill_blockers_dirty.add(patch.sheet);
         return true;
       }
+
+      case "setSpillHolders":
+        return this.objects.setSpillHolders(patch.sheet, patch.cells);
 
       case "setNote": {
         if (!this.is_cell_in_bounds(patch.addr)) return false;
@@ -5748,6 +5737,31 @@ export class StoreDataEngine {
     return snapshot;
   }
 
+  /**
+   * The formula cells of `sheets` that Excel calculates always, as `row, col`
+   * pairs by sheet: volatile formulas, circular references, blocked spills
+   * and every formula that reads one. One engine call walks the dependency
+   * graph for the whole workbook.
+   */
+  alwaysCalculatedCells(sheets: readonly SheetId[]): Map<SheetId, number[]> {
+    const ids = new Map(sheets.map((sheet) => [this.sheets.handleOf(sheet), sheet]));
+    const packed = this.wasm.alwaysCalculatedCells();
+    const cells = new Map<SheetId, number[]>();
+    for (let index = 0; index + 2 < packed.length; index += 3) {
+      const sheet = ids.get(packed[index] ?? -1);
+      if (sheet === undefined) continue;
+      let pairs = cells.get(sheet);
+      if (pairs === undefined) cells.set(sheet, (pairs = []));
+      pairs.push(packed[index + 1] ?? 0, packed[index + 2] ?? 0);
+    }
+    return cells;
+  }
+
+  /** `take`, whose snapshots have no cells for the sheets that `hasCells` is false for. */
+  withoutCells<T>(hasCells: (sheet: Sheet) => boolean, take: () => T): T {
+    return this.snapshot_codec.withoutCells(hasCells, take);
+  }
+
   /** Rewrite resolved formula sheet identity without changing the stable WASM handle. */
   renameSheetFormulaIdentity(sheet: SheetId, name: string): boolean {
     const handle = this.sheets.handleOf(sheet);
@@ -5993,6 +6007,12 @@ export class StoreDataEngine {
   /** Writes data rows in the order given; returns the bytes of text to take. */
   writeCsvRows(file: CsvExport, sheet: SheetId, rows: Uint32Array): number {
     return file.rows(this.wasm, this.sheets.handleOf(sheet), rows);
+  }
+
+  /** What an XLSX export reads: the engine's store, and its number for each sheet. */
+  xlsxSource(): { readonly store: CellStore; readonly handles: ReadonlyMap<SheetId, number> } {
+    const sheets = this.workbook.sheets.map(({ id }) => [id, this.sheets.handleOf(id)] as const);
+    return { store: this.wasm, handles: new Map(sheets) };
   }
 
   beginPageRequest(): void {
