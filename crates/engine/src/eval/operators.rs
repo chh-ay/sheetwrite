@@ -113,27 +113,31 @@ impl Operand {
             return Ok(Self::Scalar(unary(op, value)));
         }
 
+        let of_value = |value: &Value| match value {
+            Value::Number(number) if number.is_finite() => op.of_number(*number),
+            Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Blank | Value::Error(_) => {
+                unary(op, value)
+            }
+        };
+        if let Some(values) = self.short_values_mut() {
+            for value in values {
+                *value = of_value(value);
+            }
+            return Ok(self);
+        }
+
         // The second operand is never read.
+        let operands = [self.source(), Source::Value(&Value::Number(0.0))];
         let of_numbers = OfNumbers {
             apply: |number, _| op.of_number(number),
             reads_booleans: true,
         };
-        let columns = self.source().size().columns;
-        if let Some(values) = self.short_values_mut() {
-            if let Some(unread) = ShortOperand::of(Source::Value(&Value::Number(0.0))) {
-                let pair = |value: &Value, _: &Value| unary(op, value);
-                of_numbers.in_place(values, columns, unread, true, &pair);
-                return Ok(self);
-            }
-        }
-
-        let operands = [self.source(), Source::Value(&Value::Number(0.0))];
         calculate_pairs(
             &operands,
             self.source().size(),
             Repeats::Once,
             Some(&of_numbers),
-            &mut |elements| Ok(unary(op, &elements.value(0))),
+            &mut |elements| Ok(of_value(&elements.value(0))),
         )
         .map(|cells| Self::Array(cells.into()))
     }

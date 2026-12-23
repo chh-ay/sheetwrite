@@ -78,6 +78,13 @@ impl CellStore {
         at: EvalAt,
         pass: &mut EvalPass<'_>,
     ) -> Result<Vec<SortKey>, FormulaError> {
+        if arguments.len() == 1 {
+            return Ok(vec![SortKey {
+                line: 0,
+                is_descending: false,
+            }]);
+        }
+
         // A single error is the result; an error inside an array is a wrong key.
         let mut operand = |index: usize| {
             let Some(ast) = optional_ast(arguments, index) else {

@@ -4,7 +4,9 @@ use crate::convert::u32_from_usize;
 use crate::types::Value;
 
 use super::super::shape::Extent;
-use super::{Cells, CellsBuilder, ColumnRows, Rows, RowsOfColumn, Run, TailRow, BLOCK_ROWS};
+use super::{
+    Block, Body, Cells, CellsBuilder, ColumnRows, Rows, RowsOfColumn, Run, TailRow, BLOCK_ROWS,
+};
 
 /// Adds `count` rows of `columns`, once when they all show the same.
 fn push_columns_of(result: &mut CellsBuilder, columns: &[RowsOfColumn<'_>], count: usize) {
@@ -127,6 +129,22 @@ impl RowGroup {
 }
 
 impl Cells<'_> {
+    /// Whether the array holds a row once for many. Most don't, and then
+    /// [`Self::row_groups`] is only a list of all rows.
+    pub(in crate::eval) fn repeats_rows(&self) -> bool {
+        match &self.body {
+            Body::Short(_) => false,
+            Body::Stored { rows, .. } => *rows < self.size.rows,
+            Body::Long(long) => {
+                !long.tails.is_empty()
+                    || long
+                        .blocks
+                        .iter()
+                        .any(|block| matches!(block, Block::Empty))
+            }
+        }
+    }
+
     /// `rows` as groups: a row that the array holds once for many is one group.
     pub(in crate::eval) fn row_groups(&self, rows: Range<usize>) -> Vec<RowGroup> {
         if self.short_values().is_some() {

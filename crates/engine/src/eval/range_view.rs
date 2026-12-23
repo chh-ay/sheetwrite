@@ -934,6 +934,32 @@ impl ValueRows {
         }
     }
 
+    /// Whether the array holds a row once for many; see [`Self::row_groups`].
+    pub(super) fn repeats_rows(&self) -> bool {
+        let base = match self {
+            Self::Matrix(matrix) => return matrix.cells().repeats_rows(),
+            Self::Rows(base) => base,
+        };
+        match (&base.values, &base.rows) {
+            (_, RowSet::List(list)) => list.len() < base.len,
+            (BaseValues::Computed(matrix), RowSet::Span { .. }) => matrix.cells().repeats_rows(),
+            (BaseValues::Shared(_), RowSet::Span { .. }) => false,
+        }
+    }
+
+    /// The `rows` of this array, in that order, without copying them. Each must
+    /// be below the array's row count.
+    #[must_use]
+    pub(super) fn pick_rows(self, mut rows: Vec<u32>) -> Self {
+        let mut base = self.into_base();
+        for row in &mut rows {
+            *row = base.base_row(*row as usize) as u32;
+        }
+        base.len = rows.len();
+        base.rows = RowSet::List(rows);
+        Self::Rows(base)
+    }
+
     /// The rows of this array as groups that show the same.
     pub(super) fn row_groups(&self) -> Vec<RowGroup> {
         let base = match self {

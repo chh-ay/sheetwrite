@@ -625,16 +625,16 @@ impl CellStore {
             return Err(FormulaError::Value);
         }
 
-        let marked = if filter_rows {
+        let marked = if filter_rows && (array.repeats_rows() || include.cells().repeats_rows()) {
             marked_rows(&include, &array.row_groups())?
         } else {
-            let mut columns = Vec::with_capacity(array_cols);
+            let mut lines = Vec::with_capacity(include.cell_count());
             for (index, value) in include.values().enumerate() {
                 if bool_from_value(&value)? {
-                    columns.push(RowGroup::one(index));
+                    lines.push(RowGroup::one(index));
                 }
             }
-            columns
+            lines
         };
         if marked.is_empty() {
             let Some(empty) = optional_ast(arguments, 2) else {
@@ -684,13 +684,11 @@ impl CellStore {
         let (array_rows, array_cols) = array.shape();
         let dimension = if by_col { array_rows } else { array_cols };
         // Rows that show the same stay together, so they are sorted as one.
-        let items = if by_col {
-            (0..array_cols).map(RowGroup::one).collect()
-        } else {
-            array.row_groups()
-        };
+        let groups = (!by_col && array.repeats_rows()).then(|| array.row_groups());
+        let row_items = groups.as_ref().map_or(array_rows, Vec::len);
+        let item_count = if by_col { array_cols } else { row_items };
         let compared = Extent {
-            rows: if by_col { 1 } else { items.len() },
+            rows: if by_col { 1 } else { row_items },
             columns: array_cols,
         };
         check_sort_size(compared, by_col, 1)?;
@@ -701,9 +699,14 @@ impl CellStore {
 
         // One lookup per item instead of two per comparison.
         let reader = array.reader();
-        let mut key_values = Vec::with_capacity(items.len() * sort_keys.len());
+        let mut key_values = Vec::with_capacity(item_count * sort_keys.len());
         let position = |item: usize, line: usize| if by_col { (line, item) } else { (item, line) };
-        for item in items.iter().map(|group| usize_from_u32(group.first)) {
+        let first_line = |index: usize| {
+            groups
+                .as_ref()
+                .map_or(index, |found| usize_from_u32(found[index].first))
+        };
+        for item in (0..item_count).map(first_line) {
             key_values.extend(sort_keys.iter().map(|key| {
                 let (row, column) = position(item, key.line);
                 reader.value(row, column).unwrap_or(Value::Blank)
@@ -713,9 +716,12 @@ impl CellStore {
         let order = order_by_keys(&key_values, &descending);
 
         if !by_col {
+            let Some(found) = groups else {
+                return Ok(array.pick_rows(order));
+            };
             let sorted: Vec<RowGroup> = order
                 .into_iter()
-                .map(|index| items[usize_from_u32(index)])
+                .map(|index| found[usize_from_u32(index)])
                 .collect();
             return Ok(array.pick(&sorted));
         }
