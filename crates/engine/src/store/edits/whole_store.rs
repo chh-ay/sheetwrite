@@ -1,6 +1,7 @@
 //! Everything of a store that somebody can read or that decides what the next edit
 //! does, for tests that an edit was taken back whole.
 
+use crate::convert::u32_from_usize;
 use crate::graph::DirtyRect;
 use crate::sheet_handle::SheetHandle;
 use crate::store::names::DefinedName;
@@ -55,7 +56,7 @@ fn add_cells(store: &CellStore, sheet: SheetHandle, lines: &mut Vec<String>) {
     let places = (0..rows).flat_map(|row| (0..columns).map(move |column| (row, column)));
     lines.extend(places.map(|(row, column)| {
         let cell = store.get_cell(sheet.raw(), row, column);
-        let place = (row as u32, column as u32);
+        let place = (u32_from_usize(row), u32_from_usize(column));
         format!(
             "{sheet:?} {row},{column}: {:?} {} {} {:?} style {} spilled from {:?}",
             store.formula_source(sheet.raw(), row, column),
@@ -80,8 +81,8 @@ fn add_calculation(store: &CellStore, sheet: SheetHandle, lines: &mut Vec<String
     let whole_sheet = DirtyRect {
         row_start: 0,
         col_start: 0,
-        row_end: data.cells.row_count().saturating_sub(1) as u32,
-        col_end: data.cells.n_cols().saturating_sub(1) as u32,
+        row_end: u32_from_usize(data.cells.row_count().saturating_sub(1)),
+        col_end: u32_from_usize(data.cells.n_cols().saturating_sub(1)),
     };
     let complete = data.spill.complete_over(whole_sheet);
     let mut spills: Vec<_> = data

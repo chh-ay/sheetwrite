@@ -1,6 +1,7 @@
 //! What the plan of a list of edits asks of the cells and formulas of the
 //! workbook.
 
+mod carried_along;
 mod cells_before;
 mod cells_to_send;
 pub(crate) mod changes_in_steps;
@@ -8,6 +9,7 @@ mod held_cells;
 pub(crate) mod made_changes;
 pub(super) mod room;
 pub(crate) mod rule_formulas;
+mod structural_changes;
 mod tried_values;
 pub(crate) mod undo_record;
 pub(crate) mod workbook_view;

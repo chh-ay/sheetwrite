@@ -3,8 +3,10 @@
 
 use sheetwrite_document::{Change, ChangeRefusal, Undo};
 
+use super::carried_along::CarriedAlong;
 use super::made_changes::MadeChanges;
 use super::room::UnsavedLimit;
+use super::structural_changes::{is_structural, moves_cells};
 use crate::eval::RandomSource;
 use crate::graph::DirtyState;
 use crate::spill::SpillState;
@@ -19,10 +21,16 @@ use crate::types::AbsCellKey;
 pub struct ChangesInSteps<'s> {
     store: &'s mut CellStore,
     revision: u64,
-    /// What undoes each step, the first step first.
-    undo_of_steps: Vec<Vec<Change>>,
+    /// The first step first.
+    undo_of_steps: Vec<UndoOfStep>,
     /// `None` once the edit is finished.
     before: Option<BeforeSteps>,
+}
+
+struct UndoOfStep {
+    changes: Vec<Change>,
+    /// For a step that moved cells.
+    carried: Option<CarriedAlong>,
 }
 
 /// What the changes back don't restore. The cells note their results themselves.
@@ -67,7 +75,7 @@ impl std::fmt::Debug for ChangesInSteps<'_> {
         formatter
             .debug_struct("ChangesInSteps")
             .field("revision", &self.revision)
-            .field("undo_of_steps", &self.undo_of_steps)
+            .field("step_count", &self.undo_of_steps.len())
             .finish_non_exhaustive()
     }
 }
@@ -81,13 +89,51 @@ impl ChangesInSteps<'_> {
     ///
     /// Why nothing was changed. The steps before stay as they are.
     pub fn make(&mut self, changes: &[Change]) -> Result<(), ChangeRefusal> {
-        let checked = self.store.checked(changes, UnsavedLimit::OfWholeEdit)?;
-        let undo = self.store.changes_back(&checked)?;
+        let steps_before = self.undo_of_steps.len();
+        // The changes after a move are written in the places that it leaves.
+        let runs = changes.chunk_by(|left, right| !is_structural(left) && !is_structural(right));
+        for run in runs {
+            match self.make_run(run) {
+                Ok(undo) => self.undo_of_steps.push(undo),
+                Err(refusal) => {
+                    self.take_back_to(steps_before);
+                    return Err(refusal);
+                }
+            }
+        }
 
+        Ok(())
+    }
+
+    /// Makes changes that are all checked before the first one, or one that is made
+    /// alone.
+    fn make_run(&mut self, run: &[Change]) -> Result<UndoOfStep, ChangeRefusal> {
+        if let [change] = run {
+            if is_structural(change) {
+                self.store.note_results_before_move(change);
+                let carried = moves_cells(change).then(|| CarriedAlong::of(self.store));
+                let changes = self.store.make_structural_change(change)?;
+                return Ok(UndoOfStep { changes, carried });
+            }
+        }
+
+        let checked = self.store.checked(run, UnsavedLimit::OfWholeEdit)?;
+        let undo = self.store.changes_back(&checked)?;
         self.store.note_results_of(&checked);
         self.store.write_checked(&checked, self.revision)?;
-        self.undo_of_steps.push(undo);
-        Ok(())
+        Ok(UndoOfStep {
+            changes: undo,
+            carried: None,
+        })
+    }
+
+    fn take_back_to(&mut self, step_count: usize) {
+        for step in self.undo_of_steps.drain(step_count..).rev() {
+            self.store.write_back(&step.changes);
+            if let Some(carried) = step.carried {
+                carried.restore(self.store);
+            }
+        }
     }
 
     /// The store with the steps so far. Results can be out of date.
@@ -127,7 +173,13 @@ impl ChangesInSteps<'_> {
 
         let steps = std::mem::take(&mut self.undo_of_steps);
         Ok(MadeChanges {
-            undo: Undo::new(steps.into_iter().rev().flatten().collect()),
+            undo: Undo::new(
+                steps
+                    .into_iter()
+                    .rev()
+                    .flat_map(|step| step.changes)
+                    .collect(),
+            ),
             revision: self.revision,
         })
     }
@@ -145,9 +197,7 @@ impl Drop for ChangesInSteps<'_> {
             return;
         };
 
-        for undo in self.undo_of_steps.drain(..).rev() {
-            self.store.write_back(&undo);
-        }
+        self.take_back_to(0);
         for sheet in &mut self.store.sheets {
             sheet.cells.restore_replaced_results();
         }

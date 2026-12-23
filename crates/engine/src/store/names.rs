@@ -31,6 +31,7 @@ mod binding;
 mod binding_tests;
 mod defining;
 mod definition;
+mod kept;
 mod order;
 mod read;
 pub(crate) mod shapes;
@@ -46,6 +47,7 @@ pub use defining::NameTarget;
 pub use defining::RefusedName;
 pub(super) use definition::DefinedName;
 pub(crate) use definition::NameFacts;
+pub(super) use kept::KeptNames;
 
 use definition::{add_definition_memory, set_bound_expression, Definition, SheetFacts};
 use order::FormulaPosition;

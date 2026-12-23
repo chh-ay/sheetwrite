@@ -199,6 +199,16 @@ impl TableSlots {
         self.slots.get_mut(usize::from(slot))?.replace(table)
     }
 
+    /// Puts back the table that `slot` held, also when it is gone. Returns the one
+    /// that is there now.
+    pub(crate) fn restore(&mut self, slot: u16, table: Table) -> Option<Table> {
+        let index = usize::from(slot);
+        if self.slots.len() <= index {
+            self.slots.resize_with(index + 1, || None);
+        }
+        self.slots.get_mut(index)?.replace(table)
+    }
+
     pub(crate) fn remove(&mut self, slot: u16) -> Option<Table> {
         let table = self.slots.get_mut(usize::from(slot))?.take()?;
         self.release_if_empty();

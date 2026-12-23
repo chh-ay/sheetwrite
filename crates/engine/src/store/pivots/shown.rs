@@ -1,10 +1,11 @@
 //! What pivots show, kept while an edit may be taken back.
 
 use super::source::SourceRect;
-use super::PivotRegistry;
+use super::{PivotRegistry, SourceRef};
 use crate::pivot::PivotLayout;
+use crate::sheet_handle::SheetHandle;
 use crate::spill::SpillRange;
-use crate::types::FormulaError;
+use crate::types::{CellKey, FormulaError};
 
 /// Without the cache that it was made from.
 pub(crate) struct ShownPivot {
@@ -15,7 +16,45 @@ pub(crate) struct ShownPivot {
     attempt: Option<SpillRange>,
 }
 
+/// Where a pivot starts and what it reads, which a move of cells changes.
+pub(crate) struct PivotPlace {
+    anchor: CellKey,
+    source: SourceRef,
+}
+
 impl PivotRegistry {
+    /// In the order of the registry.
+    pub(crate) fn places(&self) -> Vec<PivotPlace> {
+        let pivots = self.sheets.values().flatten();
+        pivots
+            .map(|pivot| PivotPlace {
+                anchor: pivot.saved.anchor,
+                source: pivot.saved.source.clone(),
+            })
+            .collect()
+    }
+
+    pub(crate) fn restore_places(&mut self, places: Vec<PivotPlace>) {
+        for (pivot, before) in self.pivots_mut().zip(places) {
+            let saved = &mut pivot.saved;
+            if saved.anchor != before.anchor || saved.source != before.source {
+                saved.anchor = before.anchor;
+                saved.source = before.source;
+                pivot.pending.rebuild = true;
+                pivot.pending.readmit = true;
+            }
+        }
+    }
+
+    /// The cells that the pivots of a sheet fill.
+    pub(crate) fn output_ranges(
+        &self,
+        sheet: SheetHandle,
+    ) -> impl Iterator<Item = SpillRange> + '_ {
+        let pivots = self.sheets.get(&sheet).into_iter().flatten();
+        pivots.filter_map(|pivot| pivot.attempt)
+    }
+
     /// What a pivot is and shows, but not whether it has a cache, for tests.
     #[cfg(test)]
     pub(crate) fn described(&self) -> impl Iterator<Item = String> + '_ {

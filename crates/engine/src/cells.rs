@@ -313,7 +313,7 @@ pub(crate) struct CellStorage {
     /// skips its scan, so a literal-only sheet invalidates in constant time.
     dense_calculated_cells: usize,
     /// `None` unless an edit may be taken back.
-    replaced_results: Option<Vec<replaced_results::ReplacedResult>>,
+    replaced_results: Option<replaced_results::ReplacedResults>,
 }
 
 /// The value revision: it changes with every call that can change a value

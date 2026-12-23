@@ -10,6 +10,7 @@ use sheetwrite_document::{
 use super::cells_before::parts_of;
 use super::held_cells::{cells_of, Place};
 use super::room::{NeededRoom, UnsavedLimit};
+use super::structural_changes::is_structural;
 use crate::cell_area::area_between;
 use crate::cells::{encode_num, encode_str_id, StyledCell};
 use crate::convert::{u32_from_usize, usize_from_u32};
@@ -59,6 +60,11 @@ impl CellStore {
     ///
     /// Why nothing was changed.
     pub fn make_changes(&mut self, changes: &[Change]) -> Result<MadeChanges, ChangeRefusal> {
+        if changes.iter().any(is_structural) {
+            let mut steps = self.changes_in_steps();
+            steps.make(changes)?;
+            return steps.finish();
+        }
         let checked = self.checked(changes, UnsavedLimit::OfThisList)?;
         let undo = self.changes_back(&checked)?;
 
@@ -134,6 +140,12 @@ impl CellStore {
     /// check: the cells held this before.
     pub(super) fn write_back(&mut self, undo: &[Change]) {
         for change in undo {
+            if is_structural(change) {
+                let made = self.make_structural_change(change);
+                debug_assert!(made.is_ok(), "the change was made on this sheet: {made:?}");
+                continue;
+            }
+
             let checked = self.cell_write(change);
             debug_assert!(checked.is_ok(), "the change was made on this sheet");
             if let Ok(write) = checked {
@@ -196,10 +208,8 @@ impl CellStore {
             }
             Change::Shift { .. }
             | Change::CutToSheet { .. }
-            | Change::Grow { .. }
-            | Change::Shrink { .. }
             | Change::Permute { .. }
-            | Change::Objects(_) => return Err(ChangeRefusal::NotOnlyCells),
+            | Change::Document(_) => return Err(ChangeRefusal::NotMadeHere),
         };
 
         let sheet = self
@@ -533,7 +543,7 @@ impl CellStore {
 
 const NO_MEMORY: ChangeRefusal = ChangeRefusal::NoRoom(NoRoom::Memory);
 
-const fn no_memory(_: BlockError) -> ChangeRefusal {
+pub(super) const fn no_memory(_: BlockError) -> ChangeRefusal {
     NO_MEMORY
 }
 
