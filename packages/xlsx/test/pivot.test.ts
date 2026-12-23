@@ -32,6 +32,7 @@ import {
   sheet,
   sheetNamed,
   withoutSidecar,
+  columns,
 } from "./workbook-fixtures.js";
 
 const SAMPLE = "preserve-ExcelPivotTableSample.xlsx";
@@ -593,10 +594,16 @@ describe("XLSX pivot tables", () => {
     const refreshed = await toXlsxWorkbook(authored([{ ...pivot, savedOutput: fresh }]));
     const report_part = "xl/worksheets/sheet2.xml";
     expect([...cellTexts(refreshed, report_part).values()]).toContain("Fresh");
-    // Excel writes the shared strings again; the Data sheet's strings keep their indices.
+    // The refreshed report's texts come after those that the other sheets refer to.
+    const texts = partText(blocked_bytes, "xl/sharedStrings.xml");
+    const held = texts.split("<si>").length - 1;
+    const added = /<si>.*<\/si>/su.exec(partText(refreshed, "xl/sharedStrings.xml"))?.[0] ?? "";
     const merged = editParts(blocked_bytes, {
-      [report_part]: partText(refreshed, report_part),
-      "xl/sharedStrings.xml": partText(refreshed, "xl/sharedStrings.xml"),
+      [report_part]: partText(refreshed, report_part).replace(
+        / t="s"><v>(\d+)/gu,
+        (_cell, index) => ` t="s"><v>${Number(index) + held}`,
+      ),
+      "xl/sharedStrings.xml": texts.replace("</sst>", `${added}</sst>`),
       [TABLE_ONE]: partText(refreshed, TABLE_ONE),
     });
     const report = sheetNamed(await fromXlsxWorkbook(merged), "Report");
@@ -922,6 +929,23 @@ describe("XLSX pivot grouping, Show Values As, calculated fields and sorts by va
     );
   });
 
+  it("writes what a store shows for a pivot without a saved output", async () => {
+    const pivot = sales_pivot({});
+    const snapshot = dated([pivot]);
+    Object.assign(sheetNamed(snapshot, "Report"), { rowCount: 20, columns: columns(4) });
+    const store = SheetwriteStore.fromSnapshot(snapshot);
+    const saved = await toXlsxWorkbook(store);
+    const shown = store.getPivotResult("report", pivot.id);
+    store.dispose();
+
+    const values = shown?.cells.filter((value) => value !== null).map(String);
+    expect(values).toContain("Grand Total");
+    const report = partText(saved, "xl/worksheets/sheet2.xml");
+    expect(Array.from(report.matchAll(/<v>([^<]*)<\/v>/gu), ([, value]) => value)).toEqual(
+      values ?? [],
+    );
+  });
+
   it("writes two pivots of one source on one cache, as Excel does", async () => {
     const by_region = sales_pivot({});
     const by_date = sales_pivot({
@@ -934,7 +958,7 @@ describe("XLSX pivot grouping, Show Values As, calculated fields and sorts by va
     expect([...partText(saved, "xl/workbook.xml").matchAll(/<pivotCache /g)]).toHaveLength(1);
     for (const table of [1, 2]) {
       expect(partText(saved, `xl/pivotTables/_rels/pivotTable${table}.xml.rels`)).toContain(
-        'Target="../pivotCache/pivotCacheDefinition1.xml"',
+        'Target="/xl/pivotCache/pivotCacheDefinition1.xml"',
       );
     }
     const read = sheetNamed(await fromXlsxWorkbook(saved), "Report").pivots ?? [];

@@ -12,6 +12,7 @@ use super::{
 };
 use crate::convert::u64_from_usize;
 use crate::error::{Result, ZipFault};
+use crate::limits::Limits;
 use crate::part_name::compare_part_names;
 
 const COMPRESSED_BYTES: usize = 64 * 1024;
@@ -27,6 +28,9 @@ const MODIFIED: u32 = 0x0021_0000;
 pub(crate) struct ArchiveWriter<W> {
     output: W,
     offset: u64,
+    limits: Limits,
+    /// Of the finished entries, without copied ones.
+    inflated_bytes: u64,
     written: Vec<WrittenEntry>,
     compressor: Box<CompressorOxide>,
     compressed: Vec<u8>,
@@ -59,13 +63,26 @@ pub(crate) struct EntryWriter<W> {
     data_offset: u64,
     inflated_bytes: u64,
     checksum: Checksum,
+    /// The checksum of data that came compressed.
+    given_checksum: Option<u32>,
+}
+
+/// The data of an entry as another archive had it, compressed. The caller has checked it.
+#[derive(Clone, Copy, Debug)]
+pub struct DeflatedBytes<'a> {
+    pub data: &'a [u8],
+    /// The CRC-32 of the inflated bytes.
+    pub checksum: u32,
+    pub inflated_bytes: u32,
 }
 
 impl<W: Write> ArchiveWriter<W> {
-    pub(crate) fn new(output: W) -> Self {
+    pub(crate) fn new(output: W, limits: Limits) -> Self {
         Self {
             output,
             offset: 0,
+            limits,
+            inflated_bytes: 0,
             written: Vec::new(),
             compressor: Box::new(CompressorOxide::with_format_and_level(
                 DataFormat::Raw,
@@ -104,6 +121,7 @@ impl<W: Write> ArchiveWriter<W> {
             data_offset,
             inflated_bytes: 0,
             checksum: Checksum::EMPTY,
+            given_checksum: None,
         })
     }
 
@@ -188,12 +206,31 @@ impl<W: Write> EntryWriter<W> {
     pub(crate) fn write(&mut self, bytes: &[u8]) -> Result<()> {
         self.checksum = self.archive.tables.extend(self.checksum, bytes);
         self.inflated_bytes += u64_from_usize(bytes.len());
+        self.check_size()?;
         self.archive.deflate(bytes, TDEFLFlush::None)
     }
 
+    /// Writes all of the entry; [`Self::write`] has no place beside it.
+    pub(crate) fn write_deflated(&mut self, bytes: DeflatedBytes<'_>) -> Result<()> {
+        self.inflated_bytes = bytes.inflated_bytes.into();
+        self.check_size()?;
+        self.archive.emit(bytes.data)?;
+        self.given_checksum = Some(bytes.checksum);
+        Ok(())
+    }
+
+    fn check_size(&self) -> Result<()> {
+        let others = self.archive.inflated_bytes;
+        self.archive.limits.check(self.inflated_bytes, others)
+    }
+
     pub(crate) fn finish(mut self) -> Result<ArchiveWriter<W>> {
-        self.archive.deflate(&[], TDEFLFlush::Finish)?;
-        let checksum = self.checksum.value();
+        let checksum = if let Some(given) = self.given_checksum {
+            given
+        } else {
+            self.archive.deflate(&[], TDEFLFlush::Finish)?;
+            self.checksum.value()
+        };
         let compressed_bytes = zip_size(self.archive.offset - self.data_offset)?;
         let inflated_bytes = zip_size(self.inflated_bytes)?;
 
@@ -215,6 +252,7 @@ impl<W: Write> EntryWriter<W> {
         record.extend_from_slice(&self.local_offset.to_le_bytes());
         record.extend_from_slice(self.name.as_bytes());
 
+        self.archive.inflated_bytes += self.inflated_bytes;
         self.archive.written.push(WrittenEntry {
             name: Some(self.name),
             record,

@@ -59,10 +59,7 @@ pub(crate) fn relationship_id(tag: StartTag<'_>) -> Option<Cow<'_, str>> {
 }
 
 pub(crate) fn parse_error(text: &str) -> Option<CellError> {
-    (0..)
-        .map_while(CellError::from_stored)
-        .filter(|error| *error != CellError::Busy)
-        .find(|error| error.shown_text() == text)
+    CellError::from_shown_text(text).filter(|error| *error != CellError::Busy)
 }
 
 #[derive(Debug, Clone, Copy, Default)]

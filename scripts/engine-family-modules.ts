@@ -30,7 +30,11 @@ const OPCODE_END = 0x0b;
 const BASE36 = 36;
 const DATA_INPUT =
   /^\s*([0-9a-f]+)\s+[0-9a-f]+\s+([0-9a-f]+)\s+\S.*:\(\.(?:rodata|data)\b[^)]*\)$/u;
-const CONSTANT = /i32\.const (-?\d+)/gu;
+/**
+ * Every number in the code, because an address can stand in a constant or in the offset of a load
+ * or store. A number that only looks like an address does no harm: its table stays in the primary.
+ */
+const CONSTANT = /(?<![\w$.])(-?\d+)(?![\w.])/gu;
 const FUNCTION_START = /^ \(func /mu;
 const SHARED_STACK_IMPORT = /\(import "[^"]+" "[^"]+" \(global \$__stack_pointer \(mut i32\)\)\)/u;
 const STACK_TOP_IMPORT = '(import "env" "stack_top" (global $stack_top i32))';
@@ -124,7 +128,7 @@ function code_constants(text: string): number[] {
   return [...body.matchAll(CONSTANT)].map((match) => Number(match[1]) >>> 0);
 }
 
-function object_at(objects: DataObject[], address: number): DataObject | undefined {
+function object_at<T extends DataObject>(objects: T[], address: number): T | undefined {
   let low = 0;
   let high = objects.length - 1;
   while (low <= high) {
@@ -175,7 +179,7 @@ function data_image(primary: Uint8Array): { start: number; memory: Uint8Array } 
 
 /**
  * The data objects only one family uses. wasm-split moves functions, not data; an object that
- * the code of exactly one family names (an `i32.const` inside it), and that no data word
+ * the code of exactly one family names (an address inside it), and that no data word
  * points into, can go with that family: the family writes it when it is instantiated, before
  * any of its code runs, and the primary carries zeros there.
  */
@@ -210,6 +214,30 @@ export function familyData(
     moved.set(family, [...(moved.get(family) ?? []), { offset: object.start, bytes }]);
   }
   return moved;
+}
+
+/**
+ * Fails if the finished module of `user` names an address whose data only another family brings:
+ * without that family it would read zeros.
+ */
+export function assertOwnData(
+  user: string,
+  module: Uint8Array,
+  moved: Map<string, FamilyData[]>,
+): void {
+  const objects = [...moved]
+    .flatMap(([family, data]) =>
+      data.map(({ offset, bytes }) => ({ family, start: offset, end: offset + bytes.length })),
+    )
+    .sort((left, right) => left.start - right.start);
+
+  for (const address of code_constants(module_text(module))) {
+    const { family } = object_at(objects, address) ?? {};
+    if (family === undefined || family === user) continue;
+    throw new Error(
+      `The engine module ${user || "primary"} reads the table at ${address}, which only ${family} brings`,
+    );
+  }
 }
 
 /** The primary with zeros where its families now write their data. */

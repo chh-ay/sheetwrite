@@ -26,7 +26,6 @@ export const DEFAULT_XLSX_RESOURCE_LIMITS: Readonly<XlsxResourceLimits> = Object
   // limit; importing that many numbers into a store peaks at about 1.6 GB.
   maxCells: 4_194_304,
   maxMerges: 100_000,
-  maxSharedStrings: 1_000_000,
   maxStyles: 65_536,
   // Bound each hand-parsed XML part independently. A worksheet's rows are
   // released once read, so only the elements held at once count.

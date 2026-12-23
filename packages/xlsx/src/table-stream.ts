@@ -9,8 +9,9 @@ import type {
 
 import { assertResource, checkAbort, type XlsxCodecContext } from "./resources.js";
 import {
+  checkedSnapshot,
+  joined,
   streamWorkbook,
-  writeWorkbook,
   type AbsoluteCell,
   type WorkbookWriteHook,
 } from "./writer.js";
@@ -211,20 +212,17 @@ function projection_source(
   return { snapshot, hook: { cellRows: rows } };
 }
 
-export async function writeTable(
-  workbook: Workbook,
-  store: Store,
-  context: XlsxCodecContext,
-): Promise<Uint8Array> {
-  const source = table_source(workbook, store, context);
-  return source ? writeWorkbook(source.snapshot, context, () => source.hook) : new Uint8Array(0);
-}
-
 export async function* streamTable(
   workbook: Workbook,
   store: Store,
   context: XlsxCodecContext,
 ): AsyncGenerator<Uint8Array> {
   const source = table_source(workbook, store, context);
-  if (source) yield* streamWorkbook(source.snapshot, context, () => source.hook);
+  if (!source) return;
+  const snapshot = checkedSnapshot(source.snapshot, context);
+  yield* streamWorkbook(snapshot, context, () => source.hook, {}, undefined);
+}
+
+export async function writeTable(...input: Parameters<typeof streamTable>): Promise<Uint8Array> {
+  return joined(streamTable(...input));
 }

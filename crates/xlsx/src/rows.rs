@@ -5,7 +5,7 @@ use crate::number::parse_number;
 use crate::spreadsheet::{has_flag, number_or_zero};
 use crate::xml::tag::StartTag;
 
-const OUTLINE_LEVEL_MAX: u32 = 7;
+pub(crate) const OUTLINE_LEVEL_MAX: u32 = 7;
 
 /// What a sheet says about rows one below the other. Rows that it doesn't name are as the sheet's
 /// default has them.

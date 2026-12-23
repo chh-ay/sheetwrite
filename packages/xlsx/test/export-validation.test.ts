@@ -1,4 +1,5 @@
 import { beforeAll, expect, it } from "bun:test";
+import { resolve } from "node:path";
 
 import {
   initSheetwrite,
@@ -6,6 +7,7 @@ import {
   toXlsxWorkbook,
   type WorkbookSnapshot,
 } from "@sheetwrite/core";
+import { unzipSync } from "fflate";
 
 import { xlsxAddon } from "../src/index.js";
 import { book, sheet } from "./workbook-fixtures.js";
@@ -36,18 +38,41 @@ beforeAll(async () => {
   await initSheetwrite({ addons: [xlsxAddon()] });
 });
 
-it("refuses a store's workbook at the size limit where it refuses the same snapshot", async () => {
+it("writes several files at once before core has an engine", () => {
+  // In a process of its own, because the other tests load core's engine.
+  const script = `
+    import { sheetwriteWorkbookBackend as backend } from ${JSON.stringify(resolve(import.meta.dir, "../src/workbook.ts"))};
+    const book = (rows) => ({ schemaVersion: 1, workbook: { activeSheet: "s" }, sheets: [{ id: "s", name: "S", order: 0,
+      rowCount: rows, columns: [{ key: "a", header: "A", width: 80, type: "text" }], cells: [{ startRow: 0, startCol: 0, rowCount: rows, colCount: 1,
+        cells: Array.from({ length: rows }, (_, row) => ({ rowOffset: row, colOffset: 0, value: { kind: "formula", src: "=ROW()*2" } })) }] }] });
+    const alone = [];
+    for (const rows of [1, 3000, 40]) alone.push((await backend.toXlsxWorkbook(book(rows))).length);
+    const together = await Promise.all([1, 3000, 40].map((rows) => backend.toXlsxWorkbook(book(rows))));
+    console.log(JSON.stringify([alone, together.map(({ length }) => length)]));`;
+  const run = Bun.spawnSync([process.execPath, "-e", script], { cwd: import.meta.dir });
+  expect(run.stderr.toString()).toBe("");
+  const [alone, together] = JSON.parse(run.stdout.toString());
+  expect(together).toEqual(alone);
+});
+
+it("refuses a file that is larger than a limit once it is unpacked", async () => {
   const store = SheetwriteStore.fromSnapshot(workbook());
   try {
-    const exact_bytes = JSON.stringify(store.exportSnapshot()).length;
+    const parts = Object.values(unzipSync(await toXlsxWorkbook(store))).map(({ length }) => length);
+    const sizes = {
+      maxTotalUncompressedBytes: parts.reduce((sum, length) => sum + length, 0),
+      maxEntryUncompressedBytes: Math.max(...parts),
+    };
 
-    for (const limit of [exact_bytes - 1, exact_bytes]) {
-      expect(await outcome(store, limit)).toBe(await outcome(store.exportSnapshot(), limit));
+    for (const [resource, size] of Object.entries(sizes)) {
+      const export_with = (limit: number) =>
+        toXlsxWorkbook(store, { resourceLimits: { [resource]: limit } });
+      expect((await export_with(size)).length).toBeGreaterThan(0);
+      await expect(export_with(size - 1)).rejects.toMatchObject({
+        code: "xlsx-resource-limit",
+        message: expect.stringContaining(resource),
+      });
     }
-    expect(await outcome(store, exact_bytes - 1)).toContain(
-      `Snapshot maxSerializedBytes limit ${exact_bytes - 1} exceeded`,
-    );
-    expect(await outcome(store, exact_bytes)).not.toContain("maxSerializedBytes");
   } finally {
     store.dispose();
   }

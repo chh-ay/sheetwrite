@@ -128,4 +128,17 @@ export {
   type XlsxRowRun,
   type XlsxValue,
 } from "./xlsx-cells.js";
+export { PageTurns } from "./page-turns.js";
+export {
+  type XlsxCellToWrite,
+  XlsxFile,
+  xlsxFileExcess,
+  type XlsxFileLimits,
+  type XlsxPart,
+  type XlsxRelationship,
+  type XlsxSheetParts,
+  type XlsxWorkbookParts,
+} from "./xlsx-file.js";
+export { cellsOfSnapshot } from "./xlsx-snapshot-cells.js";
+export type { SpellFormula, XlsxStoreCells } from "./xlsx-store-cells.js";
 export { DEFAULT_XLSX_RESOURCE_LIMITS, XlsxResourceError } from "./xlsx-resource-limits.js";

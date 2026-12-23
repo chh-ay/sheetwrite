@@ -425,7 +425,7 @@ impl<'a> Rewriter<'a, '_> {
         };
 
         let mut written = formula.open_tag.clone();
-        // What `BLOCKED_SPILL` says of a new formula, but this one may have a part of it.
+        // What `ALWAYS_CALCULATED_ARRAY` says of a new formula, but this one may have a part of it.
         for name in ["aca", "ca"] {
             if is_blocked && !written.contains(&format!(" {name}=")) {
                 written.push_str(&format!(" {name}=\"1\""));
@@ -443,7 +443,7 @@ impl<'a> Rewriter<'a, '_> {
     fn written_formula(&self, text: &str) -> String {
         let mut written = String::new();
         let formula = WrittenFormula::Normal(text);
-        write_formula(&mut written, &self.prefix, &formula, WrittenValue::Blank);
+        write_formula(&mut written, &self.prefix, &formula, false);
         written
     }
 
@@ -503,11 +503,9 @@ impl<'a> Rewriter<'a, '_> {
             let style = row_style.or_else(|| of_column.map(|styled| styled.style));
 
             let cell = WrittenCell {
-                at,
                 style: style.unwrap_or_default(),
-                other_attributes: "",
                 formula,
-                value,
+                ..WrittenCell::new(at, value)
             };
             write_cell(&mut self.output, &self.prefix, &cell);
         }
@@ -531,11 +529,9 @@ impl<'a> Rewriter<'a, '_> {
         };
 
         let written = WrittenCell {
-            at: cell.at,
-            style: 0,
             other_attributes: &attributes,
             formula,
-            value,
+            ..WrittenCell::new(cell.at, value)
         };
         write_cell(&mut self.output, &self.prefix, &written);
     }

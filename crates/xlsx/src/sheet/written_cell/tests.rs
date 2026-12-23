@@ -21,11 +21,9 @@ fn read_back(cells: &[Content<'_>]) -> Vec<String> {
     for (row, (formula, value)) in (0..).zip(cells) {
         rows.push_str("<row>");
         let cell = WrittenCell {
-            at: position(row, FIRST_COLUMN),
             style: 1,
-            other_attributes: "",
             formula: *formula,
-            value: *value,
+            ..WrittenCell::new(position(row, FIRST_COLUMN), *value)
         };
         write_cell(&mut rows, "", &cell);
         rows.push_str("</row>");
@@ -192,14 +190,11 @@ fn a_blocked_spill_is_marked_so_that_excel_tries_again() {
     let mut xml = String::new();
     let at = position(0, FIRST_COLUMN);
     let cell = WrittenCell {
-        at,
-        style: 0,
-        other_attributes: "",
         formula: Some(WrittenFormula::Spilling {
             area: Area::new(at, at),
             text: "_xlfn.SEQUENCE(3)",
         }),
-        value: WrittenValue::Error(CellError::Spill),
+        ..WrittenCell::new(at, WrittenValue::Error(CellError::Spill))
     };
     write_cell(&mut xml, "", &cell);
     assert_eq!(
@@ -213,11 +208,9 @@ fn a_blocked_spill_is_marked_so_that_excel_tries_again() {
 fn a_cell_is_spelled_with_the_prefix_and_attributes_of_its_file() {
     let mut xml = String::new();
     let cell = WrittenCell {
-        at: position(9, 27),
-        style: 0,
         other_attributes: " ph=\"1\"",
         formula: Some(WrittenFormula::Xml("<x:f>1+1</x:f>")),
-        value: WrittenValue::Number(2.0),
+        ..WrittenCell::new(position(9, 27), WrittenValue::Number(2.0))
     };
     write_cell(&mut xml, "x:", &cell);
     assert_eq!(

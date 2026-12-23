@@ -53,7 +53,7 @@ pub(crate) fn write_styled_workbook(
     for (kind, name) in [
         ("worksheet", "xl/sheet.xml"),
         ("sharedStrings", "xl/strings.xml"),
-        ("chartsheet", "xl/chart.xml"),
+        ("chartsheet", "xl/chartsheets/sheet1.xml"),
         ("worksheet", "xl/SHEET.xml"),
         ("styles", "xl/styles.xml"),
     ] {
@@ -65,7 +65,8 @@ pub(crate) fn write_styled_workbook(
         ("xl/strings.xml", "workbook", workbook),
         ("xl/styles.xml", "sst", strings),
         ("xl/sheet.xml", "styleSheet", styles),
-        ("", "worksheet", sheet),
+        ("xl/chartsheets/sheet1.xml", "worksheet", sheet),
+        ("", "chartsheet", ""),
     ] {
         let xml = format!("<{root} xmlns=\"{MAIN}\" xmlns:r=\"{OFFICE}\">{content}</{root}>");
         part.write(xml.as_bytes()).unwrap();
@@ -376,12 +377,7 @@ type BlockPlace = (u32, u32, u32);
 fn read_block_places(rows: &str) -> Vec<BlockPlace> {
     let sheet = format!("<sheetData>{rows}</sheetData>");
     let file = write_workbook(ONE_SHEET, "", &sheet);
-    let limits = Limits {
-        // One test repeats a row 2,100 times.
-        compression_ratio_max: 1000,
-        ..Limits::default()
-    };
-    let mut workbook = WorkbookReader::open(Cursor::new(file), &limits).unwrap();
+    let mut workbook = WorkbookReader::open(Cursor::new(file), &Limits::default()).unwrap();
     let mut reader = workbook.sheet(0).unwrap().unwrap();
 
     let mut places = Vec::new();
@@ -506,6 +502,7 @@ fn says_what_it_skipped_and_what_that_can_change() {
             "calculation with displayed precision! 1",
             "the unknown workbook element <novelty>! 1",
             "the unknown extension new! 1",
+            "charts 1",
         ]
     );
 
@@ -794,7 +791,7 @@ fn names_only_so_many_kinds_of_unknown_content() {
         .iter()
         .map(|content| content.count)
         .collect();
-    assert_eq!((counts.len(), counts[7], counts[100]), (101, 2, 49_900));
+    assert_eq!((counts.len(), counts[7], counts[100]), (102, 2, 49_900));
 }
 
 #[test]
