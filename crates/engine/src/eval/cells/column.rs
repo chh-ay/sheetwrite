@@ -27,6 +27,7 @@ pub(in crate::eval) struct ValueSlice<'c> {
     kinds: &'c [u8],
     payloads: &'c [u64],
     texts: Texts<'c>,
+    has_only_numbers: bool,
 }
 
 impl<'c> ValueSlice<'c> {
@@ -39,7 +40,29 @@ impl<'c> ValueSlice<'c> {
             kinds,
             payloads,
             texts: Texts::Workbook(texts),
+            has_only_numbers: false,
         }
+    }
+
+    pub(in crate::eval) const fn with_only_numbers(self, has_only_numbers: bool) -> Self {
+        Self {
+            has_only_numbers,
+            ..self
+        }
+    }
+
+    pub(in crate::eval) fn rows(self, rows: std::ops::Range<usize>) -> Self {
+        Self {
+            kinds: &self.kinds[rows.clone()],
+            payloads: &self.payloads[rows],
+            ..self
+        }
+    }
+
+    /// Whether all are known to be numbers, so that nobody has to look at their
+    /// kinds again. `false` says nothing.
+    pub(in crate::eval) const fn has_only_numbers(self) -> bool {
+        self.has_only_numbers
     }
 
     /// The kinds and payloads, for values without a mark: typed cells, copied
@@ -137,6 +160,7 @@ impl ColumnValues {
             kinds: &self.kinds[rows.clone()],
             payloads: &self.payloads[rows],
             texts: Texts::Own(&self.texts),
+            has_only_numbers: false,
         }
     }
 

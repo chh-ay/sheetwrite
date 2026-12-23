@@ -3,6 +3,7 @@
 use std::cell::Cell;
 use std::cmp::Ordering;
 
+use crate::calc::CmpOp;
 use crate::cells::payload_num;
 
 use super::number_format::significant_bounds;
@@ -14,7 +15,53 @@ pub(super) struct NumberBand {
     pub(super) high: f64,
 }
 
+/// Finite numbers of one sign whose bits follow each other.
+#[derive(Clone, Copy)]
+pub(super) struct NumberBits {
+    first: u64,
+    last_offset: u64,
+}
+
+impl NumberBits {
+    const fn between(first: u64, last: u64) -> Self {
+        Self {
+            first,
+            last_offset: last - first,
+        }
+    }
+
+    /// Whether the number with these bits is one of them, in one comparison. An
+    /// infinity isn't.
+    #[inline]
+    pub(super) const fn contains(self, bits: u64) -> bool {
+        bits.wrapping_sub(self.first) <= self.last_offset
+    }
+}
+
 impl NumberBand {
+    /// The numbers that compare to the band as `op` asks; for `<>`, those that
+    /// don't. `None` when their bits don't follow each other: they have both
+    /// signs, or 0 is one of them, which has two forms.
+    pub(super) fn bits(self, op: CmpOp) -> Option<NumberBits> {
+        let [low, high] = [self.low.to_bits(), self.high.to_bits()];
+        let most = f64::MAX.to_bits();
+        match op {
+            // The bits of negative numbers go down as the numbers go up.
+            CmpOp::Eq | CmpOp::Ne if self.low > 0.0 || self.high < 0.0 => {
+                Some(NumberBits::between(low.min(high), low.max(high)))
+            }
+            CmpOp::Ge if self.low > 0.0 => Some(NumberBits::between(low, most)),
+            CmpOp::Gt if self.high > 0.0 && self.high < f64::MAX => {
+                Some(NumberBits::between(high + 1, most))
+            }
+            CmpOp::Eq | CmpOp::Ne | CmpOp::Lt | CmpOp::Le | CmpOp::Gt | CmpOp::Ge => None,
+        }
+    }
+
+    pub(super) fn contains(self, number: f64) -> bool {
+        number >= self.low && number <= self.high
+    }
+
     fn compare(self, number: f64) -> Ordering {
         if number < self.low {
             Ordering::Less
@@ -58,6 +105,10 @@ impl EqualNumbers {
     /// A band that decides each number of a column as the whole band does.
     /// Payloads of other kinds may be among them.
     pub(super) fn band_among(&self, payloads: &[u64]) -> NumberBand {
+        if let Some(band) = self.band.get() {
+            return band;
+        }
+
         let is_plain = payloads.len() <= SHORT_COLUMN
             && !payloads
                 .iter()
@@ -69,7 +120,7 @@ impl EqualNumbers {
             };
         }
 
-        let band = self.band.get().unwrap_or_else(|| whole_band(self.number));
+        let band = whole_band(self.number);
         self.band.set(Some(band));
         band
     }

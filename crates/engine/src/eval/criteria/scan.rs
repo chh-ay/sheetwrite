@@ -11,7 +11,7 @@ use crate::types::{EvalResult, FormulaError, Value, KIND_ERROR, KIND_NUMBER};
 
 use super::super::cells::{ColumnRows, ColumnValues, Few};
 use super::super::matrix::EvalMatrix;
-use super::super::range_blocks::{BlockCopy, RangeBlocks};
+use super::super::range_blocks::{BlockCopy, Blocks, RangeBlocks};
 use super::super::EvalPass;
 use super::{CriteriaRange, Criterion};
 
@@ -58,6 +58,29 @@ impl ArrayColumns {
     }
 }
 
+impl Blocks for ArrayColumns {
+    fn stored_shape(&self) -> (usize, usize) {
+        (self.rows, self.columns.len())
+    }
+
+    fn column<'s>(
+        &'s self,
+        column: usize,
+        rows: Range<usize>,
+        _: &'s mut Option<BlockCopy>,
+        _: &mut EvalPass<'_>,
+    ) -> Result<ColumnRows<'s>, FormulaError> {
+        if rows.start >= self.rows {
+            return Ok(ColumnRows::EMPTY);
+        }
+
+        let values = self.columns.get(column);
+        Ok(values.map_or(ColumnRows::EMPTY, |found| {
+            ColumnRows::Each(found.slice(rows.start, rows.len()))
+        }))
+    }
+}
+
 /// A range argument, ready to be read.
 enum Source<'a> {
     Range(RangeBlocks<'a>),
@@ -77,12 +100,13 @@ impl<'a> Source<'a> {
             CriteriaRange::Array(array) => Ok(Self::Array(ArrayColumns::of(array))),
         }
     }
+}
 
-    /// The rows and columns that hold cells; those past them are empty.
+impl Blocks for Source<'_> {
     fn stored_shape(&self) -> (usize, usize) {
         match self {
             Self::Range(range) => range.stored_shape(),
-            Self::Array(array) => (array.rows, array.columns.len()),
+            Self::Array(array) => array.stored_shape(),
         }
     }
 
@@ -91,18 +115,12 @@ impl<'a> Source<'a> {
         &'s self,
         column: usize,
         rows: Range<usize>,
-        copy: &'s mut BlockCopy,
+        copy: &'s mut Option<BlockCopy>,
         pass: &mut EvalPass<'_>,
     ) -> Result<ColumnRows<'s>, FormulaError> {
         match self {
             Self::Range(range) => range.column(column, rows, copy, pass),
-            Self::Array(array) if rows.start < array.rows => Ok(array
-                .columns
-                .get(column)
-                .map_or(ColumnRows::EMPTY, |values| {
-                    ColumnRows::Each(values.slice(rows.start, rows.len()))
-                })),
-            Self::Array(_) => Ok(ColumnRows::EMPTY),
+            Self::Array(array) => array.column(column, rows, copy, pass),
         }
     }
 }
@@ -164,40 +182,63 @@ impl CriteriaCall {
     }
 }
 
-/// How many cells of one column match, and how many it was asked about.
-fn count_one(
-    source: &Source<'_>,
+/// COUNTIF and COUNTBLANK: with one criterion, the cells are counted without
+/// marks, and in any order.
+pub(super) fn count_matching(
+    store: &CellStore,
+    range: CriteriaRange,
+    criterion: &Criterion,
+    depth: usize,
+    pass: &mut EvalPass<'_>,
+) -> Result<EvalResult, FormulaError> {
+    let (rows, columns) = range.size();
+    let written = f64::from(rows) * f64::from(columns);
+    match range {
+        CriteriaRange::Reference(area) => count_blocks(
+            &RangeBlocks::open(store, area, depth)?,
+            written,
+            criterion,
+            pass,
+        ),
+        CriteriaRange::Array(array) => {
+            count_blocks(&ArrayColumns::of(array), written, criterion, pass)
+        }
+    }
+}
+
+/// `written` is how many cells the range has as the formula writes it.
+#[inline]
+fn count_blocks(
+    source: &impl Blocks,
+    written: f64,
     criterion: &Criterion,
     pass: &mut EvalPass<'_>,
-) -> Result<usize, FormulaError> {
+) -> Result<EvalResult, FormulaError> {
     let (rows, columns) = source.stored_shape();
     let mut count = 0;
     for column in 0..columns {
         let mut first = 0;
         while first < rows {
             let end = rows.min(first + BLOCK_CELLS);
-            let mut copy = BlockCopy::default();
+            let mut copy = None;
             let cells = source.column(column, first..end, &mut copy, pass)?;
             count += criterion.count(cells, end - first);
             first = end;
         }
     }
-    Ok(count)
+
+    let unread = written - f64_from_usize(rows) * f64_from_usize(columns);
+    let unread_matches = if unread > 0.0 && criterion.matches_blank() {
+        unread
+    } else {
+        0.0
+    };
+    Ok(Value::number(f64_from_usize(count) + unread_matches))
 }
 
 impl Scan<'_> {
     /// `written` is how many cells each range has as the formula writes it.
     fn result(&self, written: f64, pass: &mut EvalPass<'_>) -> Result<EvalResult, FormulaError> {
-        let criteria = self.criteria.as_slice();
-        if let (CriteriaFold::Count, [(source, criterion)]) = (self.fold, criteria) {
-            let count = count_one(source, criterion, pass)?;
-            let (rows, columns) = source.stored_shape();
-            let read = f64_from_usize(rows) * f64_from_usize(columns);
-            return Ok(Value::number(
-                f64_from_usize(count) + self.unread_matches(written - read),
-            ));
-        }
-
         let mut folded = Folded::new(self.fold);
         let mut marks = MARKS.take().unwrap_or_else(|| Box::new([0; BLOCK_CELLS]));
         let read = self.fold_strips(&mut folded, &mut marks, pass);
@@ -279,7 +320,7 @@ impl Scan<'_> {
         marks_here.fill(1);
         for (source, criterion) in self.criteria.as_slice() {
             for (at, column_marks) in marks_here.chunks_mut(tile.rows).enumerate() {
-                let mut copy = BlockCopy::default();
+                let mut copy = None;
                 let column = tile.first_column + at;
                 let cells = source.column(column, rows.clone(), &mut copy, pass)?;
                 criterion.mark(cells, column_marks);
@@ -299,12 +340,12 @@ impl Scan<'_> {
             (None, []) => return Err(FormulaError::Value),
         };
         if tile.columns == 1 {
-            let mut copy = BlockCopy::default();
+            let mut copy = None;
             let cells = values.column(tile.first_column, rows, &mut copy, pass)?;
             return folded.add_column(cells, marks_here);
         }
 
-        let mut copies: Vec<_> = (0..tile.columns).map(|_| BlockCopy::default()).collect();
+        let mut copies: Vec<_> = (0..tile.columns).map(|_| None).collect();
         let columns = copies
             .iter_mut()
             .enumerate()

@@ -7,18 +7,18 @@ use crate::calc::{Ast, CmpOp, Func, SHEET_COLS, SHEET_ROWS};
 use crate::convert::u32_from_usize;
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
-use crate::types::{CellRange, EvalResult, FormulaError, Value, KIND_NUMBER};
+use crate::types::{CellRange, EvalResult, FormulaError, Value, FORMULA_RECURSION_LIMIT};
 
 use super::argument::{Argument, Reference};
 use super::array::ast_produces_array;
 use super::cells::Few;
 use super::equal_numbers::{EqualNumbers, NumberBand};
 use super::info::{error_from_text, error_number};
-use super::matrix::EvalMatrix;
+use super::matrix::{range_from_ast, EvalMatrix};
 use super::value::read_number;
 use super::wildcard::Wildcard;
 use super::{EvalAt, EvalPass};
-use scan::{CriteriaCall, CriteriaFold};
+use scan::{count_matching, CriteriaCall, CriteriaFold};
 use sheetwrite_base::compare_texts;
 
 mod marks;
@@ -225,29 +225,6 @@ impl Criterion {
             | CriterionOperand::Nothing => self.matches_other_type(),
         }
     }
-
-    /// Counts the matches among dense cells given as their raw kinds and
-    /// payloads, with the result of [`Self::matches`] on each number. `None`
-    /// when a cell is not a number literal or holds a stored infinity or NaN,
-    /// which the cell reader reads as `#NUM!`, or when the criterion is not a
-    /// plain number: text and wildcard criteria need each cell's value.
-    pub(super) fn count_numbers(&self, kinds: &[u8], numbers: &[u64]) -> Option<usize> {
-        let (op, NumberBand { low, high }) = self.number_comparison(numbers)?;
-
-        // One loop per operator keeps the operator match out of the loop.
-        match op {
-            CmpOp::Eq => {
-                count_numbers_where(kinds, numbers, |number| (low..=high).contains(&number))
-            }
-            CmpOp::Ne => {
-                count_numbers_where(kinds, numbers, |number| !(low..=high).contains(&number))
-            }
-            CmpOp::Lt => count_numbers_where(kinds, numbers, |number| number < low),
-            CmpOp::Le => count_numbers_where(kinds, numbers, |number| number <= high),
-            CmpOp::Gt => count_numbers_where(kinds, numbers, |number| number > high),
-            CmpOp::Ge => count_numbers_where(kinds, numbers, |number| number >= low),
-        }
-    }
 }
 
 /// Spaces count: `" abc"` is not equal to "abc".
@@ -290,35 +267,6 @@ fn criteria_number(text: &str) -> Option<f64> {
         .any(|byte| byte.is_ascii_digit() || !byte.is_ascii())
         .then(|| read_number(text))
         .flatten()
-}
-
-/// The exponent bits of an `f64`, all set for an infinity or NaN.
-const EXPONENT_BITS: u64 = 0x7FF0_0000_0000_0000;
-/// The lowest exponent bit.
-const EXPONENT_UNIT: u64 = 1 << 52;
-const SIGN_BIT: u64 = 1 << 63;
-
-/// One pass over the kinds and payloads. A cell of another kind, or a
-/// non-finite number, is noted without leaving the loop and sends the column
-/// to the cell reader, which reads the number as `#NUM!`. JavaScriptCore runs
-/// this shape faster than a separate pass over the kinds or a finite check in
-/// the comparison (see `ReductionFold::push_number_column`).
-fn count_numbers_where(
-    kinds: &[u8],
-    numbers: &[u64],
-    matches: impl Fn(f64) -> bool,
-) -> Option<usize> {
-    let mut other_kinds = 0u8;
-    // One more than an all-ones exponent carries into the sign bit, and no
-    // other exponent does, so the sign bit of the OR marks a non-finite number.
-    let mut exponent_carries = 0u64;
-    let mut count = 0usize;
-    for (&kind, &bits) in kinds.iter().zip(numbers) {
-        other_kinds |= kind ^ KIND_NUMBER;
-        exponent_carries |= (bits & EXPONENT_BITS) + EXPONENT_UNIT;
-        count += usize::from(matches(f64::from_bits(bits)));
-    }
-    (other_kinds == 0 && exponent_carries & SIGN_BIT == 0).then_some(count)
 }
 
 /// The sum range of SUMIF and AVERAGEIF. Excel reads as many rows and columns
@@ -409,12 +357,21 @@ impl CellStore {
         at: EvalAt,
         pass: &mut EvalPass<'_>,
     ) -> Result<CriteriaRange, FormulaError> {
+        // What nearly every argument is, before the general way, which gives
+        // the same for it.
+        let inner = at.deeper();
+        if inner.depth <= FORMULA_RECURSION_LIMIT {
+            if let Some(range) = range_from_ast(argument, self.name_scope(at.sheet)) {
+                return Ok(CriteriaRange::Reference(range));
+            }
+        }
+
         // Excel gives #VALUE! for a LAMBDA that isn't called, not its #CALC!.
         if matches!(argument, Ast::Lambda(_)) {
             return Err(FormulaError::Value);
         }
 
-        let evaluated = self.eval_argument(argument, at.deeper(), pass);
+        let evaluated = self.eval_argument(argument, inner, pass);
         match evaluated {
             Argument::Reference(Reference::Range(range)) => {
                 return Ok(CriteriaRange::Reference(range))
@@ -507,7 +464,7 @@ impl CellStore {
             op: CmpOp::Eq,
             operand: CriterionOperand::Text("".into()),
         };
-        self.count_matching(Few::One((range, criterion)), at, pass)
+        count_matching(self, range, &criterion, at.depth + 1, pass)
     }
 
     /// COUNTIF(range, criterion).
@@ -522,21 +479,7 @@ impl CellStore {
         };
         let range = self.criteria_range(argument, at, pass)?;
         let criterion = self.eval_criterion(condition, at.sheet, pass, at.depth + 1)?;
-        self.count_matching(Few::One((range, criterion)), at, pass)
-    }
-
-    fn count_matching(
-        &self,
-        criteria: RangeCriteria,
-        at: EvalAt,
-        pass: &mut EvalPass<'_>,
-    ) -> Result<EvalResult, FormulaError> {
-        let call = CriteriaCall {
-            fold: CriteriaFold::Count,
-            values: None,
-            criteria,
-        };
-        call.result(self, at.depth + 1, pass)
+        count_matching(self, range, &criterion, at.depth + 1, pass)
     }
 
     /// COUNTIFS(range, criterion, ...): ranges of one shape, counted where
@@ -547,8 +490,12 @@ impl CellStore {
         at: EvalAt,
         pass: &mut EvalPass<'_>,
     ) -> Result<EvalResult, FormulaError> {
-        let criteria = self.criteria_pairs(arguments, at, pass)?;
-        self.count_matching(criteria, at, pass)
+        let call = CriteriaCall {
+            fold: CriteriaFold::Count,
+            values: None,
+            criteria: self.criteria_pairs(arguments, at, pass)?,
+        };
+        call.result(self, at.depth + 1, pass)
     }
 
     /// SUMIF or `AVERAGEIF(range, criterion, [sum_range])`. A sum range given

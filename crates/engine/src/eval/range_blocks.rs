@@ -8,19 +8,45 @@
 use std::ops::Range;
 
 use crate::cells::RawCells;
+use crate::sheet::SheetData;
+use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{
-    CellRange, FormulaError, StringStorage, FORMULA_RECURSION_LIMIT, LITERAL_KIND_BITS,
+    CellRange, FormulaError, StringStorage, FORMULA_RECURSION_LIMIT, KIND_NUMBER, LITERAL_KIND_BITS,
 };
 
 use super::cells::{ColumnRows, ColumnValues, ValueSlice};
-use super::not_loaded;
+use super::clipped_range::ClippedRange;
 use super::preview_limits::RangeRead;
-use super::range_view::RangeView;
-use super::{EvalAt, EvalPass};
+use super::{not_loaded, preview_limits, EvalAt, EvalPass};
+
+/// Cells that are read a column of some rows at a time.
+pub(super) trait Blocks {
+    /// The rows and columns that hold cells; those past them are empty.
+    fn stored_shape(&self) -> (usize, usize);
+
+    /// `rows` of one column, both counted from the first cell. They are all
+    /// stored or all past the stored ones. `#GETTING_DATA` for a cell that isn't
+    /// loaded.
+    fn column<'s>(
+        &'s self,
+        column: usize,
+        rows: Range<usize>,
+        copy: &'s mut Option<BlockCopy>,
+        pass: &mut EvalPass<'_>,
+    ) -> Result<ColumnRows<'s>, FormulaError>;
+}
 
 pub(super) struct RangeBlocks<'a> {
-    view: RangeView<'a>,
+    store: &'a CellStore,
+    data: &'a SheetData,
+    sheet: SheetHandle,
+    first_row: usize,
+    first_column: usize,
+    /// What the sheet stores of the range, which may be nothing.
+    rows: usize,
+    columns: usize,
+    depth: usize,
 }
 
 /// Room for rows that can't be read in place. It takes none until then.
@@ -40,62 +66,42 @@ impl BlockCopy {
 
 impl<'a> RangeBlocks<'a> {
     /// `#REF!` for a sheet that is gone.
+    #[inline]
     pub(super) fn open(
         store: &'a CellStore,
         range: CellRange,
         depth: usize,
     ) -> Result<Self, FormulaError> {
-        let view = RangeView::clipped(store, range, depth)?;
-        view.charge_preview(RangeRead::Typed)?;
-        Ok(Self { view })
-    }
-
-    /// The rows and columns that the sheet stores of the range. Cells past them
-    /// are empty.
-    pub(super) const fn stored_shape(&self) -> (usize, usize) {
-        if self.view.is_past_edge {
-            (0, 0)
-        } else {
-            self.view.shape()
-        }
-    }
-
-    /// `rows` of one column, both counted from the start of the range. They are
-    /// all stored or all past the stored ones. `#GETTING_DATA` for a cell that
-    /// isn't loaded.
-    #[inline]
-    pub(super) fn column<'s>(
-        &'s self,
-        column: usize,
-        rows: Range<usize>,
-        copy: &'s mut BlockCopy,
-        pass: &mut EvalPass<'_>,
-    ) -> Result<ColumnRows<'s>, FormulaError> {
-        let (stored_rows, stored_columns) = self.stored_shape();
-        if rows.start >= stored_rows || column >= stored_columns {
-            return Ok(ColumnRows::EMPTY);
-        }
-
-        let RangeView {
+        let ClippedRange {
             row_start,
             col_start,
-            data,
+            rows,
+            columns,
+            is_past_edge,
+        } = ClippedRange::of(store, range)?;
+        let data = &store.sheets[range.sheet];
+        let (rows, columns) = if is_past_edge {
+            (0, 0)
+        } else {
+            preview_limits::range(
+                data,
+                (row_start, col_start),
+                (rows, columns),
+                RangeRead::Typed,
+            )?;
+            (rows, columns)
+        };
+
+        Ok(Self {
             store,
-            ..
-        } = self.view;
-        let at = col_start + column;
-        let sheet_rows = row_start + rows.start..row_start + rows.end;
-
-        if let Some(dense) = data.cells.dense_column(at) {
-            let RawCells { kinds, payloads } = dense.raw_slices();
-            let kinds_here = &kinds[sheet_rows.clone()];
-            if self.reads_storage() && are_typed(kinds_here) {
-                let values = ValueSlice::stored(kinds_here, &payloads[sheet_rows], &store.strings);
-                return Ok(ColumnRows::Each(values));
-            }
-        }
-
-        self.copied(at, sheet_rows, copy, pass)
+            data,
+            sheet: range.sheet,
+            first_row: row_start,
+            first_column: col_start,
+            rows,
+            columns,
+            depth,
+        })
     }
 
     /// Whether cells may be read without [`CellStore::eval_at`], which gives an
@@ -106,7 +112,7 @@ impl<'a> RangeBlocks<'a> {
         if super::range_reader::LITERAL_COLUMNS_OFF.with(std::cell::Cell::get) {
             return false;
         }
-        self.view.depth < FORMULA_RECURSION_LIMIT
+        self.depth < FORMULA_RECURSION_LIMIT
     }
 
     #[inline(never)]
@@ -117,7 +123,7 @@ impl<'a> RangeBlocks<'a> {
         copy: &'s mut BlockCopy,
         pass: &mut EvalPass<'_>,
     ) -> Result<ColumnRows<'s>, FormulaError> {
-        let texts = &self.view.store.strings;
+        let texts = &self.store.strings;
         if self.reads_storage()
             && (self.copy_page(column, rows.clone(), copy)
                 || self.copy_results(column, rows.clone(), copy, pass)?)
@@ -127,19 +133,13 @@ impl<'a> RangeBlocks<'a> {
 
         // A formula may read this range before its cells are calculated, for
         // example through OFFSET. Asking for each value calculates it.
-        let RangeView {
-            store,
-            data,
-            sheet,
-            depth,
-            ..
-        } = self.view;
+        let at = EvalAt::new(self.sheet, self.depth + 1);
         copy.values = ColumnValues::with_capacity(rows.len());
         for row in rows.clone() {
-            if !data.cells.is_loaded(row, column) {
+            if !self.data.cells.is_loaded(row, column) {
                 return Err(not_loaded::unread_cell());
             }
-            let value = store.eval_at(EvalAt::new(sheet, depth + 1), row, column, pass);
+            let value = self.store.eval_at(at, row, column, pass);
             copy.values.push(value);
         }
         Ok(ColumnRows::Each(copy.values.slice(0, rows.len())))
@@ -148,7 +148,7 @@ impl<'a> RangeBlocks<'a> {
     /// Copies rows of one page that hold typed cells only, `false` when they
     /// hold anything else.
     fn copy_page(&self, column: usize, rows: Range<usize>, copy: &mut BlockCopy) -> bool {
-        let cells = &self.view.data.cells;
+        let cells = &self.data.cells;
         if !cells.is_paged() {
             return false;
         }
@@ -167,7 +167,7 @@ impl<'a> RangeBlocks<'a> {
         let Some(RawCells { kinds, payloads }) = run.clean_sources() else {
             return false;
         };
-        if kinds.len() != rows.len() || !are_typed(kinds) {
+        if kinds.len() != rows.len() || !KindsSeen::of(kinds).are_typed() {
             return false;
         }
 
@@ -189,14 +189,14 @@ impl<'a> RangeBlocks<'a> {
             return Ok(false);
         }
 
-        let RangeView { store, data, .. } = self.view;
         copy.kinds.reserve(rows.len());
         copy.payloads.reserve(rows.len());
         for row in rows {
-            if !data.cells.is_loaded(row, column) {
+            if !self.data.cells.is_loaded(row, column) {
                 return Err(not_loaded::unread_cell());
             }
-            let Some((kind, payload)) = store.settled_cell(data, (row, column), pass) else {
+            let settled = self.store.settled_cell(self.data, (row, column), pass);
+            let Some((kind, payload)) = settled else {
                 return Ok(false);
             };
             copy.kinds.push(kind);
@@ -206,18 +206,77 @@ impl<'a> RangeBlocks<'a> {
     }
 }
 
-/// Whether no cell holds a formula or a spilled value. It takes eight kinds at
-/// once, so a long column doesn't feel it.
-#[inline]
-fn are_typed(kinds: &[u8]) -> bool {
-    let (words, rest) = kinds.as_chunks::<8>();
-    let any_word = words
-        .iter()
-        .fold(0, |any, &word| any | u64::from_ne_bytes(word));
-    let any_kind = any_word
-        .to_ne_bytes()
-        .iter()
-        .chain(rest)
-        .fold(0, |any, &kind| any | kind);
-    any_kind & !LITERAL_KIND_BITS == 0
+impl Blocks for RangeBlocks<'_> {
+    #[inline]
+    fn stored_shape(&self) -> (usize, usize) {
+        (self.rows, self.columns)
+    }
+
+    #[inline]
+    fn column<'s>(
+        &'s self,
+        column: usize,
+        rows: Range<usize>,
+        copy: &'s mut Option<BlockCopy>,
+        pass: &mut EvalPass<'_>,
+    ) -> Result<ColumnRows<'s>, FormulaError> {
+        if rows.start >= self.rows || column >= self.columns {
+            return Ok(ColumnRows::EMPTY);
+        }
+
+        let at = self.first_column + column;
+        let sheet_rows = self.first_row + rows.start..self.first_row + rows.end;
+        if let Some(dense) = self.data.cells.dense_column(at) {
+            let RawCells { kinds, payloads } = dense.raw_slices();
+            let kinds_here = &kinds[sheet_rows.clone()];
+            let kinds_seen = KindsSeen::of(kinds_here);
+            if self.reads_storage() && kinds_seen.are_typed() {
+                let values =
+                    ValueSlice::stored(kinds_here, &payloads[sheet_rows], &self.store.strings);
+                return Ok(ColumnRows::Each(
+                    values.with_only_numbers(kinds_seen.are_numbers()),
+                ));
+            }
+        }
+
+        self.copied(at, sheet_rows, copy.insert(BlockCopy::default()), pass)
+    }
 }
+
+/// The bits in which any of some kinds differs from that of a number.
+#[derive(Clone, Copy)]
+struct KindsSeen(u8);
+
+impl KindsSeen {
+    /// Takes eight kinds at once, so a long column hardly feels it.
+    #[inline]
+    fn of(kinds: &[u8]) -> Self {
+        const NUMBERS: u64 = u64::from_ne_bytes([KIND_NUMBER; 8]);
+        let (words, rest) = kinds.as_chunks::<8>();
+        let differing = words
+            .iter()
+            .fold(0, |any, &word| any | (u64::from_ne_bytes(word) ^ NUMBERS));
+        let in_words = differing
+            .to_ne_bytes()
+            .iter()
+            .fold(0, |any, &bits| any | bits);
+        Self(
+            rest.iter()
+                .fold(in_words, |any, &kind| any | (kind ^ KIND_NUMBER)),
+        )
+    }
+
+    /// Whether no cell holds a formula or a spilled value.
+    const fn are_typed(self) -> bool {
+        self.0 & !LITERAL_KIND_BITS == 0
+    }
+
+    const fn are_numbers(self) -> bool {
+        self.0 == 0
+    }
+}
+
+const _: () = assert!(
+    KIND_NUMBER & !LITERAL_KIND_BITS == 0,
+    "a number has no bit that tells a formula"
+);
