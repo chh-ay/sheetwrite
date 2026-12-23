@@ -9,6 +9,7 @@ use super::functions::{require_arity, FuncAccumulator};
 use super::paired_sums::{check_lone_value, PairedSums};
 use super::statistic_args::StatisticArgs;
 use super::value::{aggregate_number, number_from_value};
+use super::work_budget::{self, ORDER_NUMBER};
 
 /// The most values `MEDIAN`, `PERCENTILE.INC` and the other selections read.
 pub(super) const MAX_SELECTION_VALUES: usize = RANGE_CELL_LIMIT as usize;
@@ -213,6 +214,7 @@ fn median(values: &mut StatisticArgs) -> Result<f64, FormulaError> {
     }
     let middle = numbers.len().div_euclid(2);
     let odd = middle * 2 != numbers.len();
+    work_budget::charge(numbers.len(), ORDER_NUMBER)?;
     let (left, upper, _) = numbers.select_nth_unstable_by(middle, f64::total_cmp);
     if odd {
         return Ok(*upper);
@@ -242,6 +244,7 @@ fn mode_sngl(values: &mut StatisticArgs) -> Result<f64, FormulaError> {
     let mut sorted = Vec::new();
     sorted.try_reserve_exact(numbers.len())?;
     sorted.extend_from_slice(numbers);
+    work_budget::charge(sorted.len(), ORDER_NUMBER)?;
     crate::sorting::sort_f64(&mut sorted);
 
     let highest = sorted
@@ -290,6 +293,7 @@ fn large_small(values: &mut StatisticArgs, ascending: bool) -> Result<f64, Formu
         return Err(FormulaError::Num);
     }
     let index = if ascending { k - 1 } else { numbers.len() - k };
+    work_budget::charge(numbers.len(), ORDER_NUMBER)?;
     let (_, selected, _) = numbers.select_nth_unstable_by(index, f64::total_cmp);
     Ok(*selected)
 }
@@ -365,6 +369,7 @@ pub(crate) fn percentile(numbers: &mut [f64], fraction: f64) -> Result<f64, Form
     let rank = (numbers.len() - 1) as f64 * fraction;
     let lower_index = rank.floor() as usize;
     let interpolation = rank - lower_index as f64;
+    work_budget::charge(numbers.len(), ORDER_NUMBER)?;
     let (_, lower_slot, right) = numbers.select_nth_unstable_by(lower_index, f64::total_cmp);
     if interpolation == 0.0 {
         return Ok(*lower_slot);

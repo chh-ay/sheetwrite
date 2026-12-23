@@ -5,6 +5,7 @@ use super::super::functions::{
 };
 use super::super::lift::ValueArgs;
 use super::super::paired_sums::{check_lone_value, divisor, PairedCell, PairedSums};
+use super::super::work_budget::{self, ORDER_NUMBER};
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value, RANGE_CELL_LIMIT};
 
 family_functions! {
@@ -285,6 +286,7 @@ fn trimmed_mean(mut numbers: Vec<f64>, percent: f64) -> FormulaResult<f64> {
     }
     // Excel drops floor(n * percent / 2) points from each end.
     let drop = (numbers.len() as f64 * percent / 2.0).floor() as usize;
+    work_budget::charge(numbers.len(), ORDER_NUMBER)?;
     crate::sorting::sort_f64(&mut numbers);
     let kept = &numbers[drop..numbers.len() - drop];
     Ok(kept.iter().sum::<f64>() / kept.len() as f64)
@@ -298,6 +300,7 @@ fn percentile_exclusive(mut numbers: Vec<f64>, fraction: f64) -> FormulaResult<f
     }
     // Only the two adjacent order statistics are needed, not a full sort.
     let lower = rank.floor() as usize;
+    work_budget::charge(numbers.len(), ORDER_NUMBER)?;
     let (_, base_slot, above) = numbers.select_nth_unstable_by(lower - 1, f64::total_cmp);
     let base = *base_slot;
     let next = above

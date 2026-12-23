@@ -24,7 +24,7 @@ use crate::store::CellStore;
 use crate::types::{FormulaError, Value, KIND_BOOL, KIND_EMPTY, KIND_NUMBER, KIND_STRING};
 
 use super::place::FormulaOriginGuard;
-use super::work_budget::{self, Spending, CALL, TEXT_BYTE};
+use super::work_budget::{self, PreviewBudget, CALL, TEXT_BYTE};
 use super::{ast_produces_array, EvalPass};
 
 /// Formula text longer than this many UTF-16 units is not previewed.
@@ -308,7 +308,7 @@ impl CellStore {
             return FormulaPreview::unavailable(FormulaPreviewStatus::Syntax);
         };
 
-        let spending = Spending::of_preview();
+        let _budget = PreviewBudget::start();
         let _origin = FormulaOriginGuard::push((row, column));
         let _reads = super::reference::RuntimeReadPause::enter();
         let mut walk = SafetyWalk {
@@ -326,7 +326,7 @@ impl CellStore {
         shapes::mark(&mut ast, self.name_scope(sheet));
 
         let preview = self.evaluate_preview(&ast, sheet);
-        if spending.is_exceeded() {
+        if work_budget::is_exceeded() {
             return FormulaPreview::unavailable(FormulaPreviewStatus::CostLimit);
         }
         preview

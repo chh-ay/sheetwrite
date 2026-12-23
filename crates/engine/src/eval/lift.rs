@@ -22,7 +22,7 @@ use super::operators::Operand;
 use super::range_view::ValueRows;
 use super::reference::{is_runtime_reference, is_single_cell};
 use super::shape::SizeBound;
-use super::work_budget::{self, CALL, READ_NUMBER};
+use super::work_budget::{self, CALL};
 use super::{EvalAt, EvalPass, FORMULA_RECURSION_LIMIT};
 
 /// The first of the two bits that stand for every later argument, one for the
@@ -271,8 +271,6 @@ struct SharedArguments<'a> {
     /// Every argument as written, except that the array of one that is not
     /// lifted is computed.
     arguments: Cow<'a, [Ast]>,
-    /// How many cells these arrays hold: each call reads them again.
-    cells: usize,
     /// The error of a first argument whose array fails as a whole.
     source_error: Option<FormulaError>,
 }
@@ -473,10 +471,8 @@ impl CellStore {
                     || self.eval_index_element(&element, at.deeper(), pass),
                     Value::Error,
                 ),
-                None => {
-                    work_budget::charge(shared.cells, READ_NUMBER)?;
-                    self.eval_ast(&Ast::call(func, element), sheet, pass, depth + 1)
-                }
+                // The call pays for the shared arrays that it copies.
+                None => self.eval_ast(&Ast::call(func, element), sheet, pass, depth + 1),
             };
             add_text_bytes(&mut bytes, &value)?;
             values.push(value);
@@ -495,7 +491,6 @@ impl CellStore {
     ) -> SharedArguments<'a> {
         let mut shared = SharedArguments {
             arguments: Cow::Borrowed(arguments),
-            cells: 0,
             source_error: None,
         };
         for (index, (argument, operand)) in arguments.iter().zip(operands).enumerate() {
@@ -503,8 +498,7 @@ impl CellStore {
                 continue;
             }
 
-            if let Ast::Array(constant) = argument {
-                shared.cells += constant.values.len();
+            if matches!(argument, Ast::Array(_)) {
                 continue;
             }
 
@@ -522,10 +516,7 @@ impl CellStore {
             }
 
             match self.argument_matrix(evaluated, at, pass) {
-                Ok(matrix) => {
-                    shared.cells += matrix.values.len();
-                    shared.arguments.to_mut()[index] = matrix.into_node();
-                }
+                Ok(matrix) => shared.arguments.to_mut()[index] = matrix.into_node(),
                 Err(error) if index == 0 => shared.source_error = Some(error),
                 Err(_) => {}
             }

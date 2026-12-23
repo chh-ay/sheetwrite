@@ -27,6 +27,9 @@ const PREVIEW_STEPS: usize = 8_000_000;
 pub(super) const READ_NUMBER: usize = 1;
 /// Reading a cell into a list, for a function that needs all of them at once.
 pub(super) const LIST_CELL: usize = 5;
+/// Putting a list of numbers in order, or finding the one at some place in the
+/// order, for each number.
+pub(super) const ORDER_NUMBER: usize = 20;
 /// Reading a cell as a value: a copy into an array, or a criterion that isn't
 /// compared column by column.
 pub(super) const READ_VALUE: usize = 10;
@@ -41,78 +44,86 @@ pub(super) const TEXT_BYTE: usize = 2;
 /// Trying one cash flow at all the rates that a solver takes.
 pub(super) const SOLVE_FLOW: usize = 100;
 
-#[derive(Clone, Copy)]
-struct Budget {
-    spent: usize,
-    limit: usize,
-}
-
-impl Budget {
-    const fn of(limit: usize) -> Self {
-        Self { spent: 0, limit }
-    }
-
-    const fn is_spent(self) -> bool {
-        self.spent > self.limit
-    }
-}
+/// Between formulas nothing is counted.
+const UNCOUNTED: usize = usize::MAX;
 
 thread_local! {
-    /// The formula being calculated. Between formulas nothing is refused.
-    static BUDGET: Cell<Budget> = const { Cell::new(Budget::of(usize::MAX)) };
+    /// The steps that the formula being calculated has left. It is 0 only for
+    /// one that did more than it may, and stays 0 to its end.
+    static LEFT: Cell<usize> = const { Cell::new(UNCOUNTED) };
+    /// The formulas that a preview calculates spend the preview's steps.
+    static IN_PREVIEW: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Charges `count` pieces of work of `steps` each. A refusal is final: every
 /// later charge of the formula fails too.
 #[inline]
 pub(super) fn charge(count: usize, steps: usize) -> FormulaResult<()> {
-    let mut budget = BUDGET.get();
-    budget.spent = budget.spent.saturating_add(count.saturating_mul(steps));
-    BUDGET.set(budget);
+    let left = LEFT.get();
+    if left == UNCOUNTED {
+        return Ok(());
+    }
 
-    if budget.is_spent() {
+    let rest = left.saturating_sub(count.saturating_mul(steps));
+    LEFT.set(rest);
+
+    if rest == 0 {
         Err(FormulaError::Num)
     } else {
         Ok(())
     }
 }
 
-/// The budget of one formula, or of a preview with all that it calculates.
+/// Whether the formula did more than it may, also where IFERROR or COUNT took
+/// the refusal for an error of its argument.
+#[inline]
+pub(super) fn is_exceeded() -> bool {
+    LEFT.get() == 0
+}
+
+/// The budget of one formula, from its start to its end.
 #[must_use]
-pub(super) struct Spending {
-    /// What the reader of this formula has left. `None` for a formula that a
-    /// preview calculates, because it spends the preview's budget.
-    enclosing: Option<Budget>,
+pub(super) struct FormulaBudget {
+    /// What the formula that reads this one has left.
+    enclosing: usize,
 }
 
-impl Spending {
+impl FormulaBudget {
     #[inline]
-    pub(super) fn of_formula() -> Self {
-        let is_in_preview = BUDGET.get().limit == PREVIEW_STEPS;
-        Self {
-            enclosing: (!is_in_preview).then(|| BUDGET.replace(Budget::of(FORMULA_STEPS))),
+    pub(super) fn start() -> Self {
+        let enclosing = LEFT.get();
+        if !IN_PREVIEW.get() {
+            LEFT.set(FORMULA_STEPS);
         }
-    }
 
-    pub(super) fn of_preview() -> Self {
-        Self {
-            enclosing: Some(BUDGET.replace(Budget::of(PREVIEW_STEPS))),
-        }
-    }
-
-    /// Whether the formula did more than it may, also where IFERROR or COUNT
-    /// took the refusal for an error of its argument.
-    #[inline]
-    pub(super) fn is_exceeded(&self) -> bool {
-        BUDGET.get().is_spent()
+        Self { enclosing }
     }
 }
 
-impl Drop for Spending {
+impl Drop for FormulaBudget {
     #[inline]
     fn drop(&mut self) {
-        if let Some(enclosing) = self.enclosing {
-            BUDGET.set(enclosing);
+        if !IN_PREVIEW.get() {
+            LEFT.set(self.enclosing);
         }
+    }
+}
+
+/// The budget of a preview with all that it calculates.
+#[must_use]
+pub(super) struct PreviewBudget;
+
+impl PreviewBudget {
+    pub(super) fn start() -> Self {
+        LEFT.set(PREVIEW_STEPS);
+        IN_PREVIEW.set(true);
+        Self
+    }
+}
+
+impl Drop for PreviewBudget {
+    fn drop(&mut self) {
+        IN_PREVIEW.set(false);
+        LEFT.set(UNCOUNTED);
     }
 }

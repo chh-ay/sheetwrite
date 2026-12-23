@@ -31,6 +31,7 @@ use super::range_view::{NumberSink, RangeView};
 use super::shape::Extent;
 use super::statistics::{self, NumberStatistic, PairedKind};
 use super::value::aggregate_number;
+use super::work_budget::{self, ORDER_NUMBER};
 use super::{EvalAt, EvalPass};
 
 /// The cells of the arguments, in argument order.
@@ -637,6 +638,7 @@ fn sorted_numbers(view: &RangeView<'_>, cells: usize, pass: &mut EvalPass<'_>) -
     };
     view.scan_numbers(pass, &mut sink)?;
     let non_finite = sink.non_finite;
+    work_budget::charge(numbers.len(), ORDER_NUMBER)?;
     crate::sorting::sort_f64(&mut numbers);
     Ok(Rc::new(SortedNumbers {
         numbers: numbers.into_boxed_slice(),

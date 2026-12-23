@@ -9,7 +9,7 @@ use crate::formula_slots::FormulaStore;
 use crate::sheet::{formula_error_with_entry, SheetData};
 use crate::types::{CellKey, FormulaError, FormulaResult};
 
-use super::work_budget::Spending;
+use super::work_budget::{self, FormulaBudget};
 
 thread_local! {
     /// How often a calculation met something that is not loaded. A count
@@ -41,7 +41,7 @@ pub(crate) fn unread_cell() -> FormulaError {
 #[must_use]
 pub(super) struct Calculation {
     met_before: u32,
-    spending: Spending,
+    _budget: FormulaBudget,
 }
 
 impl Calculation {
@@ -49,7 +49,7 @@ impl Calculation {
     pub(super) fn start() -> Self {
         Self {
             met_before: MET.with(Cell::get),
-            spending: Spending::of_formula(),
+            _budget: FormulaBudget::start(),
         }
     }
 
@@ -60,7 +60,7 @@ impl Calculation {
     pub(super) fn finish(self) -> FormulaResult<()> {
         if MET.with(Cell::get) != self.met_before {
             Err(FormulaError::Loading)
-        } else if self.spending.is_exceeded() {
+        } else if work_budget::is_exceeded() {
             Err(FormulaError::Num)
         } else {
             Ok(())
