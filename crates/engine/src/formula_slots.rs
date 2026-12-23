@@ -1076,8 +1076,8 @@ impl FormulaResults {
     /// The reductions that go on from row to row, while nothing they read can
     /// change any more.
     pub(crate) fn running_folds(&mut self) -> Option<&mut crate::eval::RunningFolds> {
-        let scratch = self.scratch.get_or_insert_with(Box::default);
-        self.has_final_inputs.then_some(&mut scratch.running_folds)
+        self.has_final_inputs
+            .then(|| &mut self.scratch.get_or_insert_with(Box::default).running_folds)
     }
 
     /// Settled ranges hold only settled results, so they go with one, and so do
