@@ -190,15 +190,19 @@ const EXCEL_BORDER_WIDTHS = [undefined, 1, 2];
  * Whether the export does more with the cells of a sheet than write them, which the engine does
  * without a copy. Then the snapshot has them as well.
  */
-function cells_read_from(store: SheetwriteStore): (sheet: Sheet) => boolean {
+function cells_read_from(
+  store: SheetwriteStore,
+  engine: StoreDataEngine,
+): (sheet: Sheet) => boolean {
   const { sheets, xlsxSource: source, dataModel: model } = store.getWorkbook();
   const is_checked =
     source !== undefined &&
     (!hasAdmittedXlsxSource(store) || source.graphs.some(({ dataModel: kept }) => kept));
-  const styles = storeEngine(store)?.styleTable() ?? [];
-  const has_other_width = styles.some(({ border }) =>
-    Object.values(border ?? {}).some(({ width }) => !EXCEL_BORDER_WIDTHS.includes(width)),
-  );
+  const has_other_width = engine
+    .styleTable()
+    .some(({ border }) =>
+      Object.values(border ?? {}).some(({ width }) => !EXCEL_BORDER_WIDTHS.includes(width)),
+    );
   // A pivot table's part lists the values of its source, which may be another sheet.
   const has_pivot = sheets.some(({ pivots }) => (pivots?.length ?? 0) > 0);
   if (model !== undefined || has_pivot || is_checked || has_other_width) return () => true;
@@ -221,12 +225,12 @@ function cells_read_from(store: SheetwriteStore): (sheet: Sheet) => boolean {
  * values, so the backend checks it with direct reads. Any other snapshot gets
  * the full check of data from outside.
  *
- * With `readsStore`, the export takes the cells from the store, and the snapshot
+ * With `reads_store`, the export takes the cells from the store, and the snapshot
  * has only those of `cells_read_from`.
  */
 function workbook_snapshot_of(
   input: WorkbookSnapshot | Pick<Grid, "exportSnapshot">,
-  readsStore: boolean,
+  reads_store: boolean,
 ): {
   snapshot: WorkbookSnapshot;
   context: XlsxWorkbookExportContext;
@@ -235,13 +239,13 @@ function workbook_snapshot_of(
 } {
   if ("schemaVersion" in input) return { snapshot: input, context: {} };
   const store = "store" in input ? input.store : input;
-  if (!(store instanceof SheetwriteStore) || storeEngine(store) === null) {
+  const engine = store instanceof SheetwriteStore ? storeEngine(store) : null;
+  if (!(store instanceof SheetwriteStore) || engine === null) {
     return { snapshot: input.exportSnapshot(), context: {} };
   }
 
-  const snapshot = readsStore
-    ? SheetwriteStore.prototype.exportSnapshotWithout.call(store, cells_read_from(store))
-    : SheetwriteStore.prototype.exportSnapshot.call(store);
+  const take = () => SheetwriteStore.prototype.exportSnapshot.call(store);
+  const snapshot = reads_store ? engine.withoutCells(cells_read_from(store, engine), take) : take();
   // A Grid may show a different tab than the store's stored active sheet.
   const active_sheet: unknown =
     "getActiveSheet" in input && typeof input.getActiveSheet === "function"
@@ -501,7 +505,7 @@ const RESTARTS_MAX = 2;
 /** Waits for what the workbook's formulas and pivot tables still need to show their results. */
 async function calculated(input: WorkbookSnapshot | Pick<Grid, "exportSnapshot">): Promise<void> {
   const store = "store" in input ? input.store : input;
-  if (store instanceof SheetwriteStore) await store.modelRowsRead();
+  if (store instanceof SheetwriteStore) await storeEngine(store)?.modelRowsRead;
   await requestedFamiliesLoaded();
 }
 

@@ -623,6 +623,8 @@ export class StoreDataEngine {
   private object_restores: readonly DocumentOp[] = [];
   private readonly window_reader: StoreWindowReader;
   private readonly snapshot_codec: StoreSnapshotCodec;
+  /** Resolves when the rows of the stored tables are read, or can't be. */
+  modelRowsRead: Promise<void> = Promise.resolve();
   private readonly paged_dirty_preflight: PagedDirtyPreflight | null;
   private readonly boundary_accounting = new BoundaryResourceAccounting();
   private resource_operation: RuntimeResourceOperation | null = "startup";
@@ -5722,14 +5724,9 @@ export class StoreDataEngine {
     return snapshot;
   }
 
-  /** The snapshot, in which a sheet that `hasCells` is false for has no cells. */
-  exportSnapshotWithout(
-    documentId: string | undefined,
-    documentVersion: number | undefined,
-    hasCells: (sheet: Sheet) => boolean,
-  ): WorkbookSnapshot {
-    for (const sheet of this.workbook.sheets) this.requireCompleteQuery(sheet.id);
-    return this.snapshot_codec.encode(documentId, documentVersion, hasCells);
+  /** `take`, whose snapshots have no cells for the sheets that `hasCells` is false for. */
+  withoutCells<T>(hasCells: (sheet: Sheet) => boolean, take: () => T): T {
+    return this.snapshot_codec.withoutCells(hasCells, take);
   }
 
   /** Rewrite resolved formula sheet identity without changing the stable WASM handle. */

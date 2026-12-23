@@ -2817,13 +2817,10 @@ export function preparePivots(
     const table_part = `xl/pivotTables/pivotTable${table_number}.xml`;
     const saved_rect = saved_output_rect(plan.owner, plan.pivot);
     const saved = plan.pivot.savedOutput;
-    // The table part names the place of the current output, so the saved one is only for a pivot
-    // without it.
-    const output = output_of(outputs, plan);
-    if (saved_rect && saved && !output) {
-      const blocks = saved_blocks.get(plan.owner.id) ?? [];
-      blocks.push(saved_output_block(saved, saved_rect));
-      saved_blocks.set(plan.owner.id, blocks);
+    // The table part names the place of the current output.
+    if (saved_rect && saved && !output_of(outputs, plan)) {
+      const earlier = saved_blocks.get(plan.owner.id) ?? [];
+      saved_blocks.set(plan.owner.id, [...earlier, saved_output_block(saved, saved_rect)]);
     }
     if (!saved || saved_rect) native_ids.add(plan.pivot.id);
 
@@ -2869,7 +2866,7 @@ export function preparePivots(
           plan,
           layout,
           cache.cacheId,
-          { saved: saved_rect, output },
+          { saved: saved_rect, output: output_of(outputs, plan) },
           chartsOfPivot(snapshot, plan.pivot.id),
           styles,
           context,

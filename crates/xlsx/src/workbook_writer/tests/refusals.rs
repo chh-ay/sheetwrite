@@ -86,6 +86,7 @@ fn row_settings_that_no_program_could_read_are_refused_by_their_row() {
         })
     };
     let settings = hidden([2, 4]);
+
     for run in [
         RowSettings {
             height: height(-1.0),
@@ -108,6 +109,7 @@ fn row_settings_that_no_program_could_read_are_refused_by_their_row() {
             rows: vec![run],
             ..plain_sheet()
         };
+
         assert_eq!(
             reason(NewWorkbook {
                 sheets: vec![sheet],

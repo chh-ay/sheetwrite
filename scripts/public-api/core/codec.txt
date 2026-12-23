@@ -143,6 +143,12 @@ variable PIVOT_CALCULATED_FIELD_BASE
 variable PIVOT_GROUP_FIELD_BASE
   16384
 
+class PageTurns
+  class PageTurns {
+    isOver: boolean;
+    pause: () => Promise<void>
+  }
+
 type RangeRule
   export type RangeRule = {
     dates: DateRule
@@ -257,6 +263,10 @@ interface SnapshotCells
     readonly onProblem: (problem: XlsxLoadProblem) => void;
   }
 
+type SpellFormula
+  export type SpellFormula = (formula: string) => string
+    | undefined;
+
 interface XlsxCellProblem
   export interface XlsxCellProblem {
     readonly kind: (typeof PROBLEM_KINDS)[number];
@@ -266,6 +276,16 @@ interface XlsxCellProblem
       readonly col: number
     } | undefined;
     readonly count: number;
+  }
+
+interface XlsxCellToWrite
+  export interface XlsxCellToWrite {
+    readonly row: number;
+    readonly col: number;
+    readonly format: number;
+    readonly value: CellScalar | {
+      readonly error: CellErrorCode
+    } | undefined;
   }
 
 class XlsxCells
@@ -297,6 +317,62 @@ class XlsxCells
     static read: (file: Uint8Array, cellsMax: number) => Promise<XlsxCells>
   }
 
+class XlsxFile
+  class XlsxFile {
+    constructor(store: Store | undefined, engine: StoreDataEngine | undefined, has_macros: boolean, limits: XlsxFileLimits);
+    #cell_count: number;
+    #collect_lost: (sheet: SheetId) => void;
+    #file: XlsxExport;
+    #forget: () => void;
+    #generation: number;
+    #has_changed: boolean;
+    #is_disposed: boolean;
+    #lost: XlsxLostFormula[];
+    #open: XlsxExport;
+    #release: () => void;
+    addPart: ({
+      name,
+      contentType: type,
+      data,
+      keptRelationships: kept
+    }: XlsxPart) => void;
+    addSheet: (sheet: XlsxSheetParts) => void;
+    assertUnchanged: () => void;
+    cellCount: number;
+    dispose: () => void;
+    finish: (workbook: XlsxWorkbookParts) => void;
+    lostFormulas: () => readonly XlsxLostFormula[];
+    pivotAreas: (sheet: SheetId) => MergeRange[];
+    take: () => Uint8Array;
+    writePlainSheet: (groups: Iterable<readonly XlsxCellToWrite[]>) => Generator<void, void>;
+    writeSheet: (sheet: SheetId, formatOf: (column: number, style: CellStyle | undefined) => number, merges: readonly MergeRange[], replaced: readonly XlsxCellToWrite[], spell?: SpellFormula) => Generator<void, void>;
+    static open: (store: Store | undefined, hasMacros: boolean, limits: XlsxFileLimits) => Promise<XlsxFile>
+  }
+
+interface XlsxFileLimits
+  export interface XlsxFileLimits {
+    readonly partBytes: number;
+    readonly fileBytes: number;
+  }
+
+interface XlsxPart
+  export interface XlsxPart {
+    readonly name: string;
+    readonly contentType: string;
+    readonly data: Uint8Array | XlsxDeflatedBytes;
+    readonly keptRelationships?: readonly XlsxRelationship[];
+  }
+
+interface XlsxRelationship
+  export interface XlsxRelationship {
+    readonly name: string;
+    readonly type: string;
+    readonly kind: "part"
+      | "location"
+      | "external";
+    readonly target: string;
+  }
+
 class XlsxResourceError
   class XlsxResourceError extends SheetwriteError {
     constructor(resource: keyof XlsxResourceLimits, limit: number, actual: number, operation: "import" | "export");
@@ -318,6 +394,20 @@ interface XlsxRowRun
     readonly isCollapsed: boolean;
   }
 
+interface XlsxSheetParts
+  export interface XlsxSheetParts {
+    readonly name: string;
+    readonly visibility: "visible"
+      | "hidden"
+      | "veryHidden";
+    readonly rows: readonly XlsxRowRun[];
+    readonly properties: string;
+    readonly beforeCells: string;
+    readonly afterCells: string;
+    readonly extensions: string;
+    readonly relationships: readonly XlsxRelationship[];
+  }
+
 interface XlsxValue
   export interface XlsxValue {
     readonly row: number;
@@ -326,6 +416,18 @@ interface XlsxValue
     readonly value: number | boolean | string | {
       readonly error: CellErrorCode
     };
+  }
+
+interface XlsxWorkbookParts
+  export interface XlsxWorkbookParts {
+    readonly formats: string;
+    readonly views: string;
+    readonly externalReferences: string;
+    readonly names: string;
+    readonly calculation: string;
+    readonly afterCalculation: string;
+    readonly relationships: readonly XlsxRelationship[];
+    readonly packageRelationships: readonly XlsxRelationship[];
   }
 
 function addSnapshotCells
@@ -492,6 +594,9 @@ function sheetNameKey
 function sortScalars
   (values: Iterable<CellScalar>): CellScalar[]
 
+function storeOfSnapshot
+  (snapshot: WorkbookSnapshot): Promise<SheetwriteStore>
+
 function validWorkbookTableXmlElement
   (value: unknown, expectedName: string, budget?: {
     nodes: number;
@@ -515,3 +620,10 @@ function withXlsxFormulaEngine
 
 function workbookTableNameKey
   (name: string): string
+
+function xlsxFileExcess
+  (error: unknown): {
+    readonly limit: number;
+    readonly actual: number;
+  }
+    | undefined

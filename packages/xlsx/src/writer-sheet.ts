@@ -80,7 +80,7 @@ export interface SheetDescription extends SheetPartsBeside {
  * keeps. The chart writer loads only for workbooks with charts, so a sheet of
  * a workbook without them has none.
  */
-export type SheetChartWriter = (keptParts: ReadonlySet<string>) => SheetCharts | undefined;
+type SheetChartWriter = (keptParts: ReadonlySet<string>) => SheetCharts | undefined;
 
 /** As many characters as Excel lets a cell hold. */
 const NOTE_LENGTH_MAX = 32_767;

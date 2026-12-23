@@ -5689,7 +5689,6 @@ interface XlsxResourceLimits
     maxColumnsPerSheet: number;
     maxCells: number;
     maxMerges: number;
-    maxSharedStrings: number;
     maxStyles: number;
     maxXmlElements: number;
     maxXmlDepth: number;
@@ -5812,6 +5811,7 @@ interface XlsxWorkbookBackend
 interface XlsxWorkbookExportContext
   export interface XlsxWorkbookExportContext {
     readonly sourceTracked?: boolean;
+    readonly store?: Store;
     readonly dashboards?: readonly DashboardExport[];
     readonly pivotOutputs?: readonly DashboardExport[];
     readonly pivotCharts?: ReadonlyMap<SheetId, ReadonlyMap<string, ChartView>>;
@@ -5829,8 +5829,6 @@ interface XlsxWorkbookOptions
     resourceLimits?: Partial<Omit<XlsxResourceLimits, "maxCells">>;
     onWarning?: (warning: XlsxWorkbookWarning) => void;
     powerQuery?: PowerQueryCodec;
-    compression?: "deterministic"
-      | "native";
   }
 
 interface XlsxWorkbookWarning

@@ -57,7 +57,7 @@ export interface XlsxCellToWrite {
 }
 
 /** Bytes compressed with raw DEFLATE, whose checksum and size the caller has checked. */
-export interface XlsxDeflatedBytes {
+interface XlsxDeflatedBytes {
   readonly deflated: Uint8Array;
   /** The CRC-32 of the inflated bytes. */
   readonly checksum: number;
@@ -93,7 +93,7 @@ export interface XlsxWorkbookParts {
 }
 
 /** A formula that the file has as its value. */
-export interface XlsxLostFormula {
+interface XlsxLostFormula {
   readonly sheet: SheetId;
   readonly row: number;
   readonly col: number;

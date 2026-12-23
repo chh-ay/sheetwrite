@@ -62,6 +62,17 @@ impl CellStore {
             .collect()
     }
 
+    pub fn blocked_spill_ranges(&self, sheet: u32) -> Vec<u32> {
+        let handle = SheetHandle::from_raw(sheet);
+        let Some(data) = self.sheets.get(handle.index()) else {
+            return Vec::new();
+        };
+        data.spill
+            .blocked_ranges()
+            .flat_map(|range| [range.anchor.0, range.anchor.1, range.row_end, range.col_end])
+            .collect()
+    }
+
     pub fn spill_derived_mask(
         &self,
         sheet: u32,

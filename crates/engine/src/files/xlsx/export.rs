@@ -8,11 +8,27 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use sheetwrite_base::{Area, CellError, CellPos, Col, Row};
 use sheetwrite_xlsx::{ErrorReason, SpillObstacle, WrittenFormula};
 
-pub use sheetwrite_xlsx::{
-    CellFormats, DeflatedBytes, Error, ErrorKind, Excess, ExtraPart, Limits, NewRelationship,
-    NewSheet, NewWorkbook, Relationship, RowHeight, RowSettings, SheetPieces, SheetWriter, Target,
-    Visibility, WorkbookPieces, WorkbookWriter, WrittenCell, WrittenValue,
-};
+pub use sheetwrite_xlsx::CellFormats;
+pub use sheetwrite_xlsx::DeflatedBytes;
+pub use sheetwrite_xlsx::Error;
+pub use sheetwrite_xlsx::ErrorKind;
+pub use sheetwrite_xlsx::Excess;
+pub use sheetwrite_xlsx::ExtraPart;
+pub use sheetwrite_xlsx::Limits;
+pub use sheetwrite_xlsx::NewRelationship;
+pub use sheetwrite_xlsx::NewSheet;
+pub use sheetwrite_xlsx::NewWorkbook;
+pub use sheetwrite_xlsx::Relationship;
+pub use sheetwrite_xlsx::RowHeight;
+pub use sheetwrite_xlsx::RowSettings;
+pub use sheetwrite_xlsx::SheetPieces;
+pub use sheetwrite_xlsx::SheetWriter;
+pub use sheetwrite_xlsx::Target;
+pub use sheetwrite_xlsx::Visibility;
+pub use sheetwrite_xlsx::WorkbookPieces;
+pub use sheetwrite_xlsx::WorkbookWriter;
+pub use sheetwrite_xlsx::WrittenCell;
+pub use sheetwrite_xlsx::WrittenValue;
 
 use crate::cells::{payload_num, payload_str_id, values_revision, StyledCell};
 use crate::convert::{u32_from_usize, usize_from_u32};

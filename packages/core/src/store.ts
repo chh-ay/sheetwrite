@@ -120,7 +120,6 @@ import type {
   MutationPolicyMode,
   ProtectionResolver,
   RowGroup,
-  Sheet,
   SheetLifecycleIssueCode,
   SheetSnapshot,
   SortKey,
@@ -249,7 +248,6 @@ export class SheetwriteStore implements Store {
     this.recalculate_engine(() => this.data_engine.recalculateFamilies(mask));
   /** Reads the rows of the workbook's stored tables into the engine; made for the first workbook that has them. */
   private stored_tables: StoredTableLoader | undefined;
-  private model_rows: Promise<void> = Promise.resolve();
 
   /** Creates a store for `workbook`, filled from `data` when given; too large a workbook throws. */
   constructor(
@@ -799,15 +797,6 @@ export class SheetwriteStore implements Store {
     return listed ? { status: "loading" } : undefined;
   }
 
-  /**
-   * Resolves when the rows of the stored tables are read, or can't be.
-   *
-   * @internal
-   */
-  modelRowsRead(): Promise<void> {
-    return this.model_rows;
-  }
-
   /** What the stored table loader reads and calls on this store. */
   private stored_table_host(): StoredTableHost {
     return {
@@ -819,15 +808,15 @@ export class SheetwriteStore implements Store {
 
   /** Starts reading the rows of the workbook's stored tables from its kept model part. */
   private load_stored_tables(): void {
-    this.data_engine.storedRowsLost = () => this.load_stored_tables();
+    const { data_engine: engine, workbook } = this;
+    engine.storedRowsLost = () => this.load_stored_tables();
     if (this.stored_tables) {
-      this.model_rows = this.stored_tables.load(this.workbook.dataModel, this.workbook.xlsxSource);
+      engine.modelRowsRead = this.stored_tables.load(workbook.dataModel, workbook.xlsxSource);
       return;
     }
-    if (!this.workbook.dataModel?.storedTables?.length) return;
-    // Only a workbook with stored tables loads their reader. A failed load
-    // stays a rejected promise for the host's unhandled-rejection path.
-    this.model_rows = import("./store/stored-tables.js").then(({ StoredTableLoader }) => {
+    if (!workbook.dataModel?.storedTables?.length) return;
+    // A failed load stays a rejected promise for the host's unhandled-rejection path.
+    engine.modelRowsRead = import("./store/stored-tables.js").then(({ StoredTableLoader }) => {
       const host = this.stored_table_host();
       if (host.disposed()) return;
       this.stored_tables ??= new StoredTableLoader(host);
@@ -1395,15 +1384,6 @@ export class SheetwriteStore implements Store {
 
   exportSnapshot(): WorkbookSnapshot {
     return this.engine.exportSnapshot(this.document_id, this.document_version);
-  }
-
-  /**
-   * `exportSnapshot`, in which a sheet that `hasCells` is false for has no cells.
-   *
-   * @internal
-   */
-  exportSnapshotWithout(hasCells: (sheet: Sheet) => boolean): WorkbookSnapshot {
-    return this.engine.exportSnapshotWithout(this.document_id, this.document_version, hasCells);
   }
 
   /** Updates formulas that name the sheet to its new name. */

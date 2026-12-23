@@ -157,6 +157,8 @@ function has_own_field(style: CellStyle): boolean {
  * until `encode` runs.
  */
 export class StoreSnapshotCodec {
+  private has_cells: ((sheet: Sheet) => boolean) | undefined;
+
   constructor(
     private readonly workbook: Workbook,
     private readonly windowReader: StoreWindowReader,
@@ -191,12 +193,17 @@ export class StoreSnapshotCodec {
     return cells;
   }
 
-  /** The snapshot, in which a sheet that `hasCells` is false for has no cells. */
-  encode(
-    documentId: string | undefined,
-    documentVersion: number | undefined,
-    hasCells: (sheet: Sheet) => boolean = () => true,
-  ): WorkbookSnapshot {
+  /** `take`, whose snapshots have no cells for the sheets that `hasCells` is false for. */
+  withoutCells<T>(hasCells: (sheet: Sheet) => boolean, take: () => T): T {
+    this.has_cells = hasCells;
+    try {
+      return take();
+    } finally {
+      this.has_cells = undefined;
+    }
+  }
+
+  encode(documentId: string | undefined, documentVersion: number | undefined): WorkbookSnapshot {
     const sheets: SheetSnapshot[] = this.workbook.sheets.map((sheet, order) => {
       const row_meta_rows = new Set<number>([
         ...(sheet.rowHeights?.keys() ?? []),
@@ -215,7 +222,8 @@ export class StoreSnapshotCodec {
             ] as const,
         );
 
-      const cells = hasCells(sheet) ? this.persisted_cells(sheet.id) : [];
+      const has_cells = this.has_cells?.(sheet) ?? true;
+      const cells = has_cells ? this.persisted_cells(sheet.id) : [];
 
       return {
         id: sheet.id,

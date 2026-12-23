@@ -160,6 +160,7 @@ fn replaced_cells(
     texts: &[String],
 ) -> Result<Vec<ReplacedCell>, JsValue> {
     let (listed, _) = places.as_chunks::<4>();
+
     let mut left_texts = texts.iter();
     let mut text = || {
         let next = left_texts.next();
@@ -176,12 +177,14 @@ fn replaced_cells(
             }
             _ => ReplacedValue::Blank,
         };
+
         Ok(ReplacedCell {
             at: (row, column),
             format,
             value: (kind != 5).then_some(value),
         })
     };
+
     listed.iter().zip(numbers).map(replaced).collect()
 }
 
@@ -288,6 +291,7 @@ impl XlsxExport {
     ) -> Result<(), JsValue> {
         let (areas, _) = merged.as_chunks::<4>();
         let (pairs, _) = formats.as_chunks::<3>();
+
         let options = SheetOptions {
             formats: pairs
                 .iter()
@@ -299,6 +303,7 @@ impl XlsxExport {
                 .collect::<Result<_, JsError>>()?,
             replaced: replaced_cells(places, numbers, &texts)?,
         };
+
         let export = SheetExport::new(&mut store.0, sheet, options);
         self.open_sheet(Some(export))
     }
