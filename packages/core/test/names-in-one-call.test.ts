@@ -187,34 +187,45 @@ const late_sheet: Extract<DocumentOp, { op: "addSheet" }>["sheet"] = {
 test.each<[string, DocumentOp]>([
   ["is added", { op: "addSheet", sheet: late_sheet }],
   ["gets the name", { op: "renameSheet", sheet: "b", name: "Late" }],
-])("references wait for a missing sheet again when the edit after which it %s is undone", (_, edit) => {
-  const document = workbook([
-    { name: "Rate", formula: "=7" },
-    { name: "Twice", formula: "=LAMBDA(x,x*2)" },
-    { name: "Uses", formula: "=late!Rate+1" },
-  ]);
-  const at = { row: 0, col: 1 };
-  Object.assign(document.sheets[0]!, {
-    conditionalFormats: [
-      {
-        range: { sheet: "a", start: at, end: at },
-        when: { kind: "formula", source: "=late!$A$1>5" },
-        style: { bold: true },
-      },
-    ],
-    validationRules: [
-      {
-        id: "rule",
-        range: { sheet: "a", start: at, end: at },
-        condition: { kind: "custom", formula: "=Late!A1+Late!Rate>5" },
-      },
-    ],
-  });
+])(
+  "references wait for a missing sheet again when the edit after which it %s is undone",
+  (_, edit) => {
+    const document = workbook([
+      { name: "Rate", formula: "=7" },
+      { name: "Twice", formula: "=LAMBDA(x,x*2)" },
+      { name: "Uses", formula: "=late!Rate+1" },
+    ]);
+    const at = { row: 0, col: 1 };
+    Object.assign(document.sheets[0]!, {
+      conditionalFormats: [
+        {
+          range: { sheet: "a", start: at, end: at },
+          when: { kind: "formula", source: "=late!$A$1>5" },
+          style: { bold: true },
+        },
+      ],
+      validationRules: [
+        {
+          id: "rule",
+          range: { sheet: "a", start: at, end: at },
+          policy: "reject",
+          condition: { kind: "custom", formula: "=Late!A1+Late!Rate>5" },
+        },
+      ],
+    });
 
-  expect_same_documents(
-    new SheetwriteStore(document),
-    ["=late!A1+1", "=SUM(Late!A1:A2)", "=LATE!Rate", "=Late!Twice(4)", "=Uses", "=IFERROR(Late!A1,-1)"],
-    ["#REF!", "#REF!", "#REF!", "#REF!", "#REF!", -1],
-    [[edit, [1, 0, 7, 8, 8, 0]]],
-  );
-});
+    expect_same_documents(
+      new SheetwriteStore(document),
+      [
+        "=late!A1+1",
+        "=SUM(Late!A1:A2)",
+        "=LATE!Rate",
+        "=Late!Twice(4)",
+        "=Uses",
+        "=IFERROR(Late!A1,-1)",
+      ],
+      ["#REF!", "#REF!", "#REF!", "#REF!", "#REF!", -1],
+      [[edit, [1, 0, 7, 8, 8, 0]]],
+    );
+  },
+);
