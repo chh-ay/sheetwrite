@@ -66,7 +66,12 @@ for (const phase of phases.length ? phases : ["states", "checks"]) {
       detail: finding.detail,
     }));
     if (entry.status !== "ok" || entry.reached === false)
-      faults.push({ check: NOT_REACHED, element: "", detail: entry.error ?? entry.reach_error });
+      faults.push({
+        check: NOT_REACHED,
+        element: "",
+        detail: entry.error ?? entry.reach_error,
+        shown: entry.shown,
+      });
     for (const fault of faults) {
       const listed = known_key(where, fault.check, fault.element);
       if (listed) {
@@ -97,6 +102,7 @@ const annotate = process.env.GITHUB_ACTIONS === "true";
 for (const { fault, where, at } of unknown.values()) {
   const line = `${where} | ${fault.check} | ${fault.element} | ${fault.detail ?? ""} (${at.join(", ")})`;
   process.stdout.write(`new finding: ${line}\n`);
+  if (fault.shown) process.stdout.write(`  the page showed: ${JSON.stringify(fault.shown)}\n`);
   if (annotate)
     process.stdout.write(
       `::error title=UI Sweep new finding::${line.replaceAll("%", "%25").replaceAll("\n", "%0A")}\n`,
