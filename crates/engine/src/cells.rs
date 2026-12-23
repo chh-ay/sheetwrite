@@ -16,9 +16,14 @@ pub(crate) use paged::NEEDS_NO_ROOM;
 pub(crate) use paged::TAKEN_BACK;
 use paged::{PagedCell, PagedStorage};
 
+mod cuts;
 mod dense_or_pages;
 mod filled;
+mod format_runs;
 mod paged;
+mod pages;
+#[cfg(test)]
+mod pages_tests;
 mod run;
 mod structural;
 mod transfer;
