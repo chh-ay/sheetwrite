@@ -226,7 +226,7 @@ impl CellStep {
 }
 
 /// `None` when it goes past Excel's last row or column.
-pub(super) fn area_of_block(first: CellPos, size: BlockSize) -> Option<Area> {
+pub(crate) fn area_of_block(first: CellPos, size: BlockSize) -> Option<Area> {
     let last_row = first.row.index().checked_add(size.rows.get() - 1)?;
     let last_column = first.col.index().checked_add(size.columns.get() - 1)?;
     let last = CellPos {

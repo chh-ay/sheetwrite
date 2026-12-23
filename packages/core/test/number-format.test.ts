@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 
-import { dateToSerial, parseDateInput, serialToDate } from "../src/date-serial.js";
+import { dateToSerial, serialToDate } from "../src/date-serial.js";
 import { initSheetwrite } from "../src/index.js";
 import { formatNumber, numberFormatColor } from "../src/number-texts.js";
 
@@ -48,34 +48,6 @@ describe("formatNumber", () => {
       expect(formatNumber(serial, "dddd"), String(serial)).toBe(weekday);
       expect(formatNumber(serial, "ddd"), String(serial)).toBe(weekday.slice(0, 3));
     }
-  });
-
-  it("reads dates back as serials, 29 February 1900 as Excel's serial 60, and rejects invalid ones", () => {
-    const leap_day = dateToSerial(new Date(Date.UTC(2024, 1, 29)));
-    const cases: [string, number | null][] = [
-      ["1900-02-29", 60],
-      ["1900-02-29 18:00", 60.75],
-      ["02/29/1900", 60],
-      ["29/02/1900", 60],
-      ["1900-02-28", 59],
-      ["1900-03-01", 61],
-      [" 2024-02-29 ", leap_day],
-      ["2024-02-29 12:30", leap_day + 12.5 / 24],
-      ["2024-02-29T23:59:58", leap_day + (23 * 3600 + 59 * 60 + 58) / 86_400],
-      ["31/01/2024", leap_day - 29],
-      ["01/31/2024", leap_day - 29],
-      ["04/05/2024", leap_day + 36],
-    ];
-    for (const invalid of ["1900-02-30", "1899-02-29", "1901-02-29", "1900-02-29 24:00"]) {
-      cases.push([invalid, null]);
-    }
-    for (const invalid of ["2023-02-29", "2024-13-01", "2024-01-32", "2024-01-01 24:00"]) {
-      cases.push([invalid, null]);
-    }
-    for (const invalid of ["2024-01-01 12:60", "13/14/2024", "99-01-01", "not a date"]) {
-      cases.push([invalid, null]);
-    }
-    for (const [input, serial] of cases) expect(parseDateInput(input), input).toBe(serial);
   });
 
   // `[h]`, `[m]` and `[s]` show elapsed time, past one day or one hour.

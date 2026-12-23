@@ -21,6 +21,16 @@ const stop = families.onResident((mask) => store.recalculateFamilies(mask));
 const arrived = await families.loadPending();
 stop();
 const after = read();
+
+let calls = 0;
+const listen = (): void => {
+  const stop_listening = families.onResident(() => {
+    calls += 1;
+    stop_listening();
+    if (calls < 100) listen();
+  });
+};
+listen();
 const array = await families.load(["array"]);
 
 console.log(
@@ -31,5 +41,7 @@ console.log(
     after,
     // The array family requires LAMBDA, so both arrive together.
     arrayWithLambda: array === ((1 << FAMILY_BITS.array) | (1 << FAMILY_BITS.lambda)),
+    // A listener that listens again waits for the next arrival.
+    callsPerArrival: calls,
   }),
 );

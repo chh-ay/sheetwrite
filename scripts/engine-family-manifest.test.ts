@@ -5,10 +5,10 @@ import { familyManifest, manifestText, type FamilyRules } from "./engine-family-
 const CRATE = "sheetwrite_engine[0123456789abcdef]";
 
 const RULES: FamilyRules = {
-  finance: { paths: ["eval::analysis::finance::"], bit: 1 },
-  math: { paths: ["eval::analysis::math::"], bit: 3 },
-  lambda: { paths: ["eval::analysis::lambda::"], entries: ["lambda::evaluate_family$"], bit: 5 },
-  array: { paths: ["eval::analysis::reshape::"], requires: ["lambda"], bit: 4 },
+  finance: { paths: ["eval::analysis::finance::"] },
+  math: { paths: ["eval::analysis::math::"] },
+  lambda: { paths: ["eval::analysis::lambda::"], entries: ["lambda::evaluate_family$"] },
+  array: { paths: ["eval::analysis::reshape::"], requires: ["lambda"] },
 };
 
 /** A call graph as `wasm-opt --print-call-graph` writes it. */
@@ -111,7 +111,7 @@ describe("familyManifest", () => {
   });
 
   it("fails when a family's rules match no function", () => {
-    const rules = { ...RULES, text: { paths: ["eval::analysis::text::"], bit: 6 } };
+    const rules = { ...RULES, text: { paths: ["eval::analysis::text::"] } };
     expect(() => familyManifest(GRAPH, rules)).toThrow("text");
   });
 });

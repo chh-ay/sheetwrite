@@ -111,6 +111,7 @@ export type EngineFamily =
   | "forecast"
   | "csv"
   | "objects"
+  | "search"
   | "xlsxImport";
 
 /** Every family, by its bit in the engine's masks. */

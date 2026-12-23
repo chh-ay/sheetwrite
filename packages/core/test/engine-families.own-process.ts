@@ -5,6 +5,8 @@
 // process's families, so each one uses families no earlier test loaded.
 import { describe, expect, it } from "bun:test";
 
+import { families } from "@sheetwrite/wasm";
+
 import { isEngineFamilyLoaded } from "../src/engine.js";
 import {
   type ChangeEvent,
@@ -16,6 +18,7 @@ import {
   SheetwriteStore,
   type Workbook,
 } from "../src/index.js";
+import { SearchController } from "../src/search-controller.js";
 import { makeWorkbook } from "./fixtures.js";
 
 if (process.env.SHEETWRITE_ENGINE_FAMILIES !== "lazy") {
@@ -33,6 +36,35 @@ function family_arrival(store: SheetwriteStore): Promise<ChangeEvent> {
     resolve(event);
   });
   return promise;
+}
+
+/** Loads `family` before returning, so that it arrives before any other. */
+function load_now(family: string): void {
+  const loader = families as unknown as { preloadSync(names: readonly string[]): void };
+  loader.preloadSync([family]);
+}
+
+/** The search of a grid over `store`; `found` gets the match count of each answer. */
+function search_controller(store: SheetwriteStore, found: number[]): SearchController {
+  const noop = () => {};
+  return new SearchController({
+    store,
+    loadable: store,
+    activeSheet: () => "s1",
+    activateSheet: noop,
+    sheet: () => store.getWorkbook().sheets[0]!,
+    toViewRow: (row) => row,
+    viewportAnchor: () => ({ row: 0, col: 0 }),
+    scrollToCell: noop,
+    selectCell: noop,
+    setActiveCell: noop,
+    selectionScope: () => null,
+    scheduleRender: noop,
+    emit: (result) => found.push(result.matches.length),
+    readOnly: () => true,
+    commit: noop,
+    schedulePrefill: () => noop,
+  });
 }
 
 describe("engine families", () => {
@@ -111,6 +143,75 @@ describe("engine families", () => {
       expect(store.getCell(addr).resolved).toBe(LOADING);
       await family_arrival(store);
       expect(store.getCell(addr).resolved).toBe(180);
+    } finally {
+      store.dispose();
+    }
+  });
+
+  it("answers a search at once, and again when the search code arrives", async () => {
+    const store = new SheetwriteStore(makeWorkbook(3));
+    const at = (row: number, col: number) => ({ sheet: "s1", row, col });
+    const search = () => [
+      store.searchCells("s1", "é*"),
+      store.searchCells("s1", "TRUE", { matchCase: true, wholeCell: true }),
+      store.searchCells("s1", "a1", { columns: [1] }),
+      [...store.searchCellsFlat("s1", "000000000000000000000", { lookIn: "values" })],
+      store.searchCells("s1", ""),
+    ];
+    try {
+      const { status } = store.applyTransaction({
+        patches: [
+          { op: "set", addr: at(0, 0), value: { kind: "literal", value: "École" } },
+          { op: "set", addr: at(1, 0), value: { kind: "literal", value: true } },
+          { op: "set", addr: at(1, 1), value: { kind: "formula", src: "=A1" } },
+          { op: "set", addr: at(2, 1), value: { kind: "literal", value: 1e21 } },
+          { op: "set", addr: at(2, 0), value: { kind: "literal", value: "🎉" } },
+        ],
+      });
+      expect(status).toBe("applied");
+      expect(isEngineFamilyLoaded("search")).toBe(false);
+
+      const before = search();
+      expect(before).toEqual([[at(0, 0)], [at(1, 0)], [at(1, 1)], [2, 1], []]);
+
+      // An emoji is one `?` in JavaScript and two in the engine, so the open
+      // search shows which of them answered.
+      const found: number[] = [];
+      const open_search = search_controller(store, found);
+      open_search.openSession();
+      open_search.search("??", { wholeCell: true });
+      const found_when_gone: number[] = [];
+      const gone_search = search_controller(store, found_when_gone);
+      gone_search.search("??", { wholeCell: true });
+      gone_search.destroy();
+
+      // A second grid waits too, and one whose Find closes while it waits.
+      const found_by_other: number[] = [];
+      const other_search = search_controller(store, found_by_other);
+      other_search.openSession();
+      other_search.search("??", { wholeCell: true });
+      const found_when_closed: number[] = [];
+      const closed_search = search_controller(store, found_when_closed);
+      closed_search.openSession();
+      closed_search.search("??", { wholeCell: true });
+      closed_search.clearSearch();
+      closed_search.closeSession();
+      const answers_at_close = [...found_when_closed];
+      expect(found).toEqual([0]);
+      expect(isEngineFamilyLoaded("search")).toBe(false);
+
+      // Another module that arrives first leaves the searches waiting.
+      load_now("database");
+      expect(isEngineFamilyLoaded("search")).toBe(false);
+      expect(found).toEqual([0]);
+
+      // The searches asked for it.
+      await loadEngineFamilies(["search"]);
+      expect(search()).toEqual(before);
+      expect(found).toEqual([0, 1]);
+      expect(found_by_other).toEqual([0, 1]);
+      expect(found_when_gone).toEqual([0]);
+      expect(found_when_closed).toEqual(answers_at_close);
     } finally {
       store.dispose();
     }
