@@ -326,7 +326,7 @@ class XlsxCells
 
 class XlsxFile
   class XlsxFile {
-    constructor(cells: XlsxStoreCells | undefined, has_macros: boolean, limits: XlsxFileLimits);
+    constructor(has_macros: boolean, limits: XlsxFileLimits, cells?: XlsxCellSource | undefined);
     #call: <T>(work: (file: XlsxExport) => T) => T;
     #cell_count: number;
     #collect_lost: (sheet: SheetId) => void;
@@ -349,7 +349,7 @@ class XlsxFile
     take: () => Uint8Array;
     writePlainSheet: (groups: Iterable<readonly XlsxCellToWrite[]>) => Generator<void, void>;
     writeSheet: (sheet: SheetId, formatOf: (column: number, style: CellStyle | undefined) => number, merges: readonly MergeRange[], replaced: readonly XlsxCellToWrite[], spell?: SpellFormula) => Generator<void, void>;
-    static open: (cells: XlsxStoreCells | undefined, hasMacros: boolean, limits: XlsxFileLimits) => Promise<XlsxFile>
+    static open: (hasMacros: boolean, limits: XlsxFileLimits) => Promise<XlsxFile>
   }
 
 interface XlsxFileLimits
@@ -412,7 +412,7 @@ interface XlsxSheetParts
   }
 
 class XlsxStoreCells
-  class XlsxStoreCells {
+  class XlsxStoreCells implements XlsxCellSource {
     constructor(engine: CellSource, owned?: {
       dispose(): void;
     } | undefined);
@@ -427,6 +427,7 @@ class XlsxStoreCells
     columnStyles: (sheet: SheetId) => Uint32Array;
     dispose: () => void;
     handleOf: (sheet: SheetId) => number;
+    openFile: (hasMacros: boolean, limits: XlsxFileLimits) => Promise<XlsxFile>;
     pivotAreas: (sheet: SheetId) => readonly MergeRange[];
     styles: readonly CellStyle[];
     writeRows: (file: XlsxExport, count: number, spell: SpellFormula | undefined) => boolean
@@ -536,6 +537,9 @@ function isChartLiteral
 
 function isComboChart
   (chart: Parameters<typeof chartPlots>[0]): boolean
+
+function isDevelopmentBuild
+  (): boolean
 
 function isDynamicDateFilter
   (name: string): name is DynamicDateFilter
