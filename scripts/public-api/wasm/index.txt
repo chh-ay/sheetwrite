@@ -993,6 +993,7 @@ variable families
     isResident(name: EngineFamily): boolean;
     onResident(listener: (mask: number) => void): () => void;
     onFailure(listener: (names: EngineFamily[], error: unknown) => void): () => void;
+    onAwaiting(listener: (isAwaiting: boolean) => void): () => void;
     hasFailed(): boolean;
   }
 
