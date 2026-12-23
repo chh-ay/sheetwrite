@@ -315,6 +315,22 @@ pub(super) fn empty_is_left_out(func: Func, index: usize) -> Result<bool, Formul
     }
 }
 
+/// Whether the argument at `index` refuses TRUE and FALSE. The functions from
+/// the Analysis ToolPak do, `EDATE(TRUE,1)` is `#VALUE!`, except where a
+/// logical value is a choice: the weekend of the `.INTL` functions, which also
+/// takes ranges, and the method of ACCRINT (verified in Excel 16.0.20625).
+#[cold]
+#[inline(never)]
+pub(super) fn refuses_logical_value(func: Func, index: usize) -> bool {
+    let arguments = value_args(func);
+    arguments.is_from_tool_pak()
+        && arguments.refuses_range(index)
+        && !(func == Func::Analysis(super::analysis::ACCRINT_ID) && index == ACCRINT_METHOD)
+}
+
+/// The eighth argument of ACCRINT, `calc_method`.
+const ACCRINT_METHOD: usize = 7;
+
 #[derive(Clone, Copy)]
 struct NumericAggregate {
     count: u64,

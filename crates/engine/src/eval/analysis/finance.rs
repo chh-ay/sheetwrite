@@ -217,20 +217,21 @@ fn cumulative(arguments: &FuncAccumulator, is_interest: bool) -> FormulaResult<f
     let rate = number_arg(arguments, 0, None)?;
     let periods = number_arg(arguments, 1, None)?;
     let present = number_arg(arguments, 2, None)?;
-    let start = number_arg(arguments, 3, None)?.ceil();
+    let from = number_arg(arguments, 3, None)?;
     let end = number_arg(arguments, 4, None)?.trunc();
     let timing = number_arg(arguments, 5, None)?;
     if rate <= 0.0
         || periods <= 0.0
         || present <= 0.0
-        || start < 1.0
-        || end < start
+        || from < 1.0
+        || end < from.ceil()
         || end > periods
         || (timing != 0.0 && timing != 1.0)
     {
         return Err(FormulaError::Num);
     }
 
+    let start = from.ceil();
     let log_growth = rate.ln_1p();
     let first_payment_discount = 1.0 + rate * timing;
     let count = end - start + 1.0;

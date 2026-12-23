@@ -118,7 +118,8 @@ impl ValueArgs {
         self.positions & Self::bit(index) != 0
     }
 
-    const fn refuses_range(self, index: usize) -> bool {
+    /// Whether a range in the argument at `index` makes the call `#VALUE!`.
+    pub(super) const fn refuses_range(self, index: usize) -> bool {
         self.refused_ranges & Self::bit(index) != 0
     }
 

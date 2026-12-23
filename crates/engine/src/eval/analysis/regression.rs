@@ -13,7 +13,6 @@ use super::descriptive;
 use super::strict_number;
 use crate::calc::{Ast, Func};
 use crate::sheet_handle::SheetHandle;
-use crate::store::names::NameScope;
 use crate::store::CellStore;
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value, MAX_FUNCTION_ARGS};
 use std::cmp::Ordering;
@@ -523,47 +522,6 @@ fn modes(
         .map(|(&number, _)| Value::number(number))
         .collect();
     Ok(EvalMatrix::new(modes.len(), 1, modes))
-}
-
-fn is_reference(ast: &Ast, names: NameScope<'_>) -> bool {
-    match ast {
-        Ast::Cell(..)
-        | Ast::Detached(_)
-        | Ast::AbsCell(..)
-        | Ast::Range(..)
-        | Ast::AbsRange(..)
-        | Ast::Structured(..) => true,
-        Ast::LetSlot { expression, .. } => is_reference(expression, names),
-        Ast::DefinedName(used, _) => {
-            let read = names.read(*used);
-            read.range().is_some()
-                || read
-                    .formula()
-                    .is_some_and(|expression| is_reference(expression, names))
-        }
-        Ast::Num(_)
-        | Ast::Str(_)
-        | Ast::Bool(_)
-        | Ast::Error(_)
-        | Ast::Missing
-        | Ast::Parameter { .. }
-        | Ast::Lambda(_)
-        | Ast::RegexPattern(_)
-        | Ast::Name(_)
-        | Ast::UnresolvedStructured(_)
-        | Ast::SheetSpan(_)
-        | Ast::InvalidRef
-        | Ast::Func(..)
-        | Ast::UnknownFunc(..)
-        | Ast::Bin(..)
-        | Ast::Cmp(..)
-        | Ast::Neg(..)
-        | Ast::Pos(..)
-        | Ast::Percent(..)
-        | Ast::Chain(..)
-        | Ast::LetName { .. }
-        | Ast::Array { .. } => false,
-    }
 }
 
 struct Fit {

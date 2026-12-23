@@ -20,7 +20,7 @@ use crate::types::{
 
 use super::analysis::{lookup_pattern_end_family, lookup_pattern_family, LookupPattern};
 use super::argument::{Argument, Reference};
-use super::criteria::WildcardPattern;
+use super::criteria::{sum_range_extent, WildcardPattern};
 use super::info::error_number;
 use super::lift::LiftedCall;
 use super::settled_columns::SettledRange;
@@ -1379,7 +1379,8 @@ impl CellStore {
         depth: usize,
     ) -> Result<Value, FormulaError> {
         let names = self.name_scope(sheet);
-        let [Some(list), Some(results)] = [&lists[0], &lists[1]].map(|ast| static_range(ast, names))
+        let [Some(list), Some(results)] =
+            [&lists[0], &lists[1]].map(|ast| range_from_ast(ast, names))
         else {
             return Err(FormulaError::Na);
         };
@@ -1397,13 +1398,13 @@ impl CellStore {
 
         let cell = CellRange::new(read.sheet, row, column, row, column);
         let matrix = self.eval_range_matrix(cell, pass, depth)?;
-        matrix.values.into_iter().next().ok_or(FormulaError::Na)
+        matrix.values.first().cloned().ok_or(FormulaError::Na)
     }
 }
 
 /// The cells that LOOKUP reads its result from: `results`, made as long as
-/// `list` along its line. One cell continues in the direction of the list
-/// (verified in Excel 16.0.20625).
+/// `list` along its line (verified in Excel 16.0.20625). One cell has no
+/// direction of its own and continues in that of the list.
 pub(crate) fn lookup_result_extent(list: CellRange, results: CellRange) -> CellRange {
     let list = WrittenShape::of(list);
     let written = WrittenShape::of(results);

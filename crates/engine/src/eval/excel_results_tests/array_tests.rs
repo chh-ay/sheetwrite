@@ -257,8 +257,8 @@ fn regression_functions() {
             ("=ARRAYTOTEXT(FREQUENCY(J1:J4,K1:K3),1)", "{2;2}"),
             ("=ARRAYTOTEXT(MODE.MULT(E1:E12),1)", "{1;2;3}"),
             ("=MODE.MULT(F1:F3)", "#N/A"),
-            // Typed TRUE and "1" count as 1; a text "1" in a cell does not.
-            ("=MODE.MULT(1,\"1\",TRUE,2)", "1"),
+            // TRUE and "1" don't count, typed or in a cell.
+            ("=MODE.MULT(1,\"1\",TRUE,2)", "#N/A"),
             ("=MODE.MULT(G1:G4)", "2"),
             ("=MODE.MULT(E1:E3,1/0)", "#DIV/0!"),
             ("=MODE.MULT(0,-0,5)", "0"),

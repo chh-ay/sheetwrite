@@ -101,7 +101,6 @@ use argument::ArgumentSlot;
 use array::dynamic_recompute_within_limit;
 pub(crate) use array::{ast_produces_array, call_shape, node_shape, produces_array_with, Shapes};
 pub(crate) use criteria::{sum_range_extent, Criterion};
-pub(crate) use lookup::lookup_result_extent;
 pub(crate) use date::excel_date_parts;
 use date::host_clock_serial;
 pub(crate) use date::YearMonthDay;
@@ -110,8 +109,8 @@ pub(crate) use dependency::{
 };
 use dependency::{collect_affected_formulas, order_formulas, OrderInputs};
 use functions::{
-    apply_func_inline, counts_empty_value, empty_is_left_out, treats_cell_as_reference,
-    FuncAccumulator, ReductionFold,
+    apply_func_inline, counts_empty_value, empty_is_left_out, refuses_logical_value,
+    treats_cell_as_reference, FuncAccumulator, ReductionFold,
 };
 pub(crate) use iteration::IterationLimits;
 use iteration::IterationPassGuard;
@@ -119,6 +118,7 @@ pub(crate) use let_expansion::expand_let_reachable_ast;
 use let_expansion::{expand_let_ast, valid_let_name};
 pub(crate) use let_slots::{resolve_let_names, CallId, KeptBinding, LetFrame};
 pub(crate) use lift::ValueArgs;
+pub(crate) use lookup::lookup_result_extent;
 pub(crate) use lookup::KnownList;
 pub(crate) use lookup::ListPart;
 pub(crate) use lookup::LookupRangeState;
@@ -1122,6 +1122,11 @@ impl CellStore {
                             if let (Value::Error(error), false) = (&value, keeps_errors) {
                                 break 'collect Err(*error);
                             }
+                            if matches!(value, Value::Bool(_))
+                                && refuses_logical_value(func, values.arg_count())
+                            {
+                                break 'collect Err(FormulaError::Value);
+                            }
                             let pushed = if matches!(argument, Ast::Cell(..) | Ast::AbsCell(..))
                                 && treats_cell_as_reference(func)
                             {
@@ -1153,6 +1158,11 @@ impl CellStore {
                     let value = self.eval_ast(argument, sheet, pass, depth + 1);
                     if let (Value::Error(error), false) = (&value, keeps_errors) {
                         break 'collect Err(*error);
+                    }
+                    if matches!(value, Value::Bool(_))
+                        && refuses_logical_value(func, values.arg_count())
+                    {
+                        break 'collect Err(FormulaError::Value);
                     }
                     let pushed = if matches!(argument, Ast::Cell(..) | Ast::AbsCell(..))
                         && treats_cell_as_reference(func)

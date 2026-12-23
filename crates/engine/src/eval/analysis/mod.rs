@@ -690,6 +690,7 @@ pub(crate) const QUARTILE_EXC_ID: u16 = known_id("QUARTILE.EXC");
 pub(crate) const REGEXEXTRACT_ID: u16 = known_id("REGEXEXTRACT");
 pub(crate) const REGEXREPLACE_ID: u16 = known_id("REGEXREPLACE");
 pub(crate) const REGEXTEST_ID: u16 = known_id("REGEXTEST");
+pub(super) const ACCRINT_ID: u16 = known_id("ACCRINT");
 const MODE_ID: u16 = known_id("MODE");
 const STDEV_ID: u16 = known_id("STDEV");
 const STDEVP_ID: u16 = known_id("STDEVP");

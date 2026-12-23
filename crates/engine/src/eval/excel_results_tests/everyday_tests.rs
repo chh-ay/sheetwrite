@@ -156,3 +156,108 @@ fn a_call_can_leave_out_a_parameter_in_brackets() {
         ],
     );
 }
+
+#[test]
+fn text_written_as_an_argument_is_skipped_or_read_as_in_excel() {
+    assert_results_on(
+        LISTS,
+        &[
+            ("=OR(3,4,4,5,\"abc\")", "TRUE"),
+            ("=AND(TRUE,\"-3\")", "TRUE"),
+            ("=XOR(3,4,4,5,\"2\")", "FALSE"),
+            ("=OR(FALSE,\"TRUE\")", "TRUE"),
+            ("=OR(\"abc\")", "#VALUE!"),
+            ("=OR(\"abc\",1/0)", "#DIV/0!"),
+            ("=MODE.SNGL(3,4,4,5,\"abc\")", "4"),
+            ("=MODE.SNGL(7,3,\"7\")", "#N/A"),
+            ("=MODE.SNGL(TRUE,TRUE)", "#N/A"),
+            ("=MODE(\"7\",\"7\")", "#N/A"),
+            ("=MODE.MULT(2,4,4&\"\")", "#N/A"),
+            ("=MODE.SNGL({3,1,4,1,5,9,2,6,5,3})", "3"),
+            ("=IMREAL(\"50%\")", "0.5"),
+            ("=IMABS(\"1,234\")", "1234"),
+            ("=IMSUM(\"1/2/2024\",\"2+i\")", "45295+i"),
+            (
+                "=IMPRODUCT(\"12:30\",\"2+i\")",
+                "1.04166666666667+0.520833333333333i",
+            ),
+            ("=IMREAL(\"\")", "#NUM!"),
+            ("=IMSUM(\"\",\"2+i\")", "#NUM!"),
+            ("=COUNTBLANK(#REF!)", "#REF!"),
+        ],
+    );
+}
+
+#[test]
+fn functions_of_the_analysis_tool_pak_refuse_logical_values() {
+    assert_results_on(
+        LISTS,
+        &[
+            ("=EDATE(TRUE,1)", "#VALUE!"),
+            ("=RANDBETWEEN(TRUE,3)", "#VALUE!"),
+            ("=COMPLEX(TRUE,3,\"i\")", "#VALUE!"),
+            ("=CONVERT(TRUE,\"m\",\"ft\")", "#VALUE!"),
+            ("=CUMPRINC(0.05,10,TRUE,1,3,0)", "#VALUE!"),
+            ("=CUMPRINC(0.05,10,1000,1,3,FALSE)", "#VALUE!"),
+        ],
+    );
+}
+
+#[test]
+fn loans_and_depreciation_take_parts_of_a_period() {
+    assert_results_on(
+        LISTS,
+        &[
+            ("=CUMPRINC(0.05,10,1000,2.5,3,0)", "~-87.653793899"),
+            ("=CUMPRINC(0.05,10,1000,1,2.5,0)", "~-162.984378679"),
+            ("=CUMPRINC(0.05,10,1000,0.999999,3,0)", "#NUM!"),
+            (
+                "=CUMPRINC(0.06,13.484832360186987,1000,1,3,0)",
+                "~-159.973992104",
+            ),
+            ("=CUMIPMT(0.05,10,1000,2.5,3,0)", "~-41.850781066"),
+            ("=CUMPRINC(0.05,10,1000,1,3,1)", "~-286.322069122"),
+            ("=CUMIPMT(0.05,10,1000,1,3,1)", "~-83.691002207"),
+            // A high rate repays almost nothing at first, and no digit is lost.
+            (
+                "=CUMPRINC(1234,10,1000,1,3,0)/-2.2820822686410473E-19",
+                "~1",
+            ),
+            ("=DB(1000,100,0.5,1,6)", "~249.975"),
+            ("=DB(1000,100,5,0.5,6)", "~184.5"),
+        ],
+    );
+}
+
+#[test]
+fn a_position_written_as_text_can_select_a_whole_line() {
+    let numbers = &[
+        ("A1", "4"),
+        ("A2", "6"),
+        ("A3", "4"),
+        ("B1", "7"),
+        ("B2", "9"),
+        ("B3", "11"),
+    ];
+    assert_spills_with(
+        numbers,
+        &[],
+        &[
+            ("=INDEX(A1:B3,2,\"50%\")", 2, &["6", "9"]),
+            ("=INDEX(A1:B3,\"12:30\",1)", 1, &["4", "6", "4"]),
+            ("=INDEX(A1:B3,2,FALSE)", 2, &["6", "9"]),
+        ],
+    );
+}
+
+#[test]
+fn lookup_reads_on_past_a_short_result_range() {
+    assert_results_on(
+        &[&["4", "10"], &["5", "20"], &["6", "30"], &["7", "40"]],
+        &[
+            ("=LOOKUP(7,A1:A4,B1:B2)", "40"),
+            ("=LOOKUP(5,A1:A4,B1:B2)", "20"),
+            ("=LOOKUP(7,A1:A4,{1,2})", "#N/A"),
+        ],
+    );
+}
