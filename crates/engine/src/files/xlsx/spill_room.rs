@@ -30,7 +30,7 @@ pub(super) fn make_room_for_spills(store: &mut CellStore, sheets: &[SheetHandle]
     for _ in 0..ROUNDS_MAX {
         let mut has_grown = false;
         for &sheet in sheets {
-            let (needed, added) = size_with_spills(&store.sheets[sheet], spare);
+            let (needed, added) = size_with_spills(store, sheet, spare);
             if added == 0 {
                 continue;
             }
@@ -49,7 +49,7 @@ pub(super) fn make_room_for_spills(store: &mut CellStore, sheets: &[SheetHandle]
         store.keeping_circular_values(CellStore::recompute_changed);
     }
 
-    let is_short = |sheet: &&SheetHandle| !store.sheets[**sheet].spills_without_room().is_empty();
+    let is_short = |sheet: &&SheetHandle| !store.spills_without_room(**sheet).is_empty();
     let short = sheets.iter().filter(is_short);
     short
         .map(|sheet| store.tabs.names()[*sheet].clone())
@@ -57,10 +57,11 @@ pub(super) fn make_room_for_spills(store: &mut CellStore, sheets: &[SheetHandle]
 }
 
 /// The size a sheet needs for its spills, and how many cells that adds: at most `spare`.
-fn size_with_spills(data: &SheetData, spare: usize) -> (SheetSize, usize) {
-    let before = size_of(data).cells();
-    let (rows, columns) = data
-        .size_with_spills(|rows, columns| SheetSize { rows, columns }.cells() - before <= spare);
+fn size_with_spills(store: &CellStore, sheet: SheetHandle, spare: usize) -> (SheetSize, usize) {
+    let before = size_of(&store.sheets[sheet]).cells();
+    let (rows, columns) = store.size_with_spills(sheet, |rows, columns| {
+        SheetSize { rows, columns }.cells() - before <= spare
+    });
     let needed = SheetSize { rows, columns };
     (needed, needed.cells() - before)
 }

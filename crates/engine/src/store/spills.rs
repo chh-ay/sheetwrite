@@ -114,7 +114,7 @@ impl CellStore {
             }
 
             let size = (data.cells.row_count(), data.cells.n_cols());
-            let larger = data.size_with_spills(|rows, columns| {
+            let larger = self.size_with_spills(sheet, |rows, columns| {
                 // A sheet counts its cells, rows times columns, in a `u32`.
                 let (height, width) = (u32_from_usize(rows), u32_from_usize(columns));
                 height <= SHEET_ROWS && width <= SHEET_COLS && height.checked_mul(width).is_some()
@@ -127,14 +127,17 @@ impl CellStore {
 
         needed
     }
-}
 
-impl SheetData {
-    /// The rows and columns with which the sheet has room for its spills. One is left out when the
+    /// The rows and columns with which `sheet` has room for its spills. One is left out when the
     /// size with it doesn't pass `fits`.
-    pub(crate) fn size_with_spills(&self, fits: impl Fn(usize, usize) -> bool) -> (usize, usize) {
-        let mut size = (self.cells.row_count(), self.cells.n_cols());
-        for range in self.spills_without_room() {
+    pub(crate) fn size_with_spills(
+        &self,
+        sheet: SheetHandle,
+        fits: impl Fn(usize, usize) -> bool,
+    ) -> (usize, usize) {
+        let cells = &self.sheets[sheet].cells;
+        let mut size = (cells.row_count(), cells.n_cols());
+        for range in self.spills_without_room(sheet) {
             let rows = size.0.max(usize_from_u32(range.row_end) + 1);
             let columns = size.1.max(usize_from_u32(range.col_end) + 1);
             if fits(rows, columns) {
@@ -145,27 +148,49 @@ impl SheetData {
         size
     }
 
-    /// The spills that run past the sheet's end and have nothing in their way up to there, row by
-    /// row. With enough rows and columns more, each of them fits.
-    pub(crate) fn spills_without_room(&self) -> Vec<SpillRange> {
-        let (rows, columns) = (self.cells.row_count(), self.cells.n_cols());
+    /// The cells that each spill needs that runs past the end of `sheet` and has nothing in its way
+    /// up to there, row by row. A spill asks once: one that had its room and is still too long
+    /// follows the length of the sheet, and more rows would only make it longer.
+    pub(crate) fn spills_without_room(&self, sheet: SheetHandle) -> Vec<SpillRange> {
+        let data = &self.sheets[sheet];
+        let (rows, columns) = (data.cells.row_count(), data.cells.n_cols());
         let is_past_the_end = |range: &SpillRange| {
             usize_from_u32(range.row_end) >= rows || usize_from_u32(range.col_end) >= columns
         };
-        // Excel has no room for the others either.
-        let fits_in_excel = |range: &SpillRange| {
-            range.row_end < Axis::Row.length() && range.col_end < Axis::Column.length()
-        };
-        let blocked = self.spill.blocked_ranges();
+        let blocked = data.spill.blocked_ranges();
         let mut found: Vec<_> = blocked
-            .filter(|range| {
-                is_past_the_end(range) && fits_in_excel(range) && self.is_free_for(*range)
+            .filter(|range| is_past_the_end(range) && !data.spill.had_room(range.anchor))
+            .filter_map(|range| {
+                let needed = self.room_for_spill(sheet, range)?;
+                data.is_free_for(range).then_some(needed)
             })
             .collect();
         found.sort_unstable_by_key(|range| range.anchor);
         found
     }
 
+    /// The spills of `sheet` that had their room, once it has `length` rows or columns.
+    pub(super) fn spills_with_room_at(
+        &self,
+        sheet: SheetHandle,
+        axis: Axis,
+        length: usize,
+    ) -> FxHashSet<CellKey> {
+        let has_room = |range: &SpillRange| {
+            let end = match axis {
+                Axis::Row => range.row_end,
+                Axis::Column => range.col_end,
+            };
+            usize_from_u32(end) < length
+        };
+        let given = self.spills_without_room(sheet).into_iter().filter(has_room);
+        let earlier = self.sheets[sheet].spill.anchors_that_had_room();
+
+        given.map(|range| range.anchor).chain(earlier).collect()
+    }
+}
+
+impl SheetData {
     /// Whether the part of `range` on the sheet is empty but for its first cell.
     fn is_free_for(&self, range: SpillRange) -> bool {
         let rows = (range.anchor.0..=range.row_end)

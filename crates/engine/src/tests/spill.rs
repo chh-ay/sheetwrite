@@ -2,7 +2,7 @@
 //! spill references and spills sized from cells.
 
 use super::*;
-use crate::convert::{f64_from_usize, u32_from_usize};
+use crate::convert::{f64_from_usize, u32_from_usize, usize_from_u32};
 
 /// A sheet with 3, 1, 3, 2 in A1:A4 and TRUE, FALSE, TRUE, TRUE in B1:B4;
 /// FILTER, SORT and UNIQUE over them in D1:F1, `=A1:A4` in G1 and in H1
@@ -69,6 +69,111 @@ fn a_sheet_says_how_large_its_spills_need_it() {
     assert_eq!(needed(2, 3, "=SEQUENCE(1,16381)"), [sheet, 10, 16384]);
     // Something is in the way of A2.
     assert_eq!(needed(4, 0, "=1"), [sheet, 6, 16384]);
+}
+
+/// A sheet of 6 rows and 4 columns with 5 and 7 in A1 and A2, once `source` is in `cell` and the
+/// sheet has grown as often as it asks to; with its rows and columns then.
+fn grown_for(cell: (usize, usize), source: &str) -> (CellStore, u32, [u32; 2]) {
+    const ASKS_MAX: usize = 4;
+    let mut store = CellStore::new();
+    let sheet = store.add_sheet(4, 6);
+    store.set_number(sheet, 0, 0, 5.0, 0);
+    store.set_number(sheet, 1, 0, 7.0, 0);
+    store.set_formula(sheet, cell.0, cell.1, source, 0);
+    store.recompute(sheet);
+
+    let mut size = [6, 4];
+    for _ in 0..ASKS_MAX {
+        let needed = store.sheets_without_room();
+        let &[_, rows, columns] = needed.as_slice() else {
+            assert_eq!(needed, [], "{source}");
+            return (store, sheet, size);
+        };
+
+        assert!(store.resize_rows(sheet, usize_from_u32(rows)));
+        assert!(store.resize_columns(sheet, usize_from_u32(columns)));
+        store.recompute(sheet);
+        size = [rows, columns];
+    }
+
+    panic!("{source} asks for more room each time, now at {size:?}");
+}
+
+#[test]
+fn a_spill_that_no_excel_sheet_has_room_for_asks_for_none() {
+    for (cell, source) in [
+        ((1, 1), "=A:A*2"),
+        ((1, 1), "=A:A"),
+        ((1, 1), "=SORT(A:A)"),
+        ((0, 1), "=VSTACK(A:A,1)"),
+        ((0, 1), "=TRANSPOSE(A:A)"),
+        ((2, 1), "=1:1*2"),
+    ] {
+        let (store, sheet, size) = grown_for(cell, source);
+        assert_eq!(size, [6, 4], "{source}");
+        assert_eq!(shown(&store, sheet, cell.0, cell.1), "#SPILL!", "{source}");
+    }
+}
+
+#[test]
+fn a_range_past_the_sheets_end_gets_room_as_far_as_it_is_written() {
+    let (store, sheet, size) = grown_for((1, 1), "=A1:A15*1");
+    assert_eq!(size, [16, 4]);
+    assert_eq!(
+        [1, 2, 15].map(|row| number(&store, sheet, row, 1)),
+        [5.0, 7.0, 0.0]
+    );
+
+    // The whole columns fit from the first row, so only a column is missing.
+    for source in ["=A:B*1", "=SORT(FILTER(A:B,A:A<>\"\"))"] {
+        let (store, sheet, size) = grown_for((0, 3), source);
+        assert_eq!(size, [6, 5], "{source}");
+        assert_eq!(number(&store, sheet, 1, 3), 7.0, "{source}");
+    }
+}
+
+#[test]
+fn a_spill_that_follows_the_length_of_the_sheet_asks_once() {
+    // The empty rows that the sheet gets are part of this result.
+    let (mut store, sheet, size) = grown_for((5, 1), "=FILTER(A:A,A:A=\"\")");
+    assert_eq!(size, [10, 4]);
+    assert_eq!(shown(&store, sheet, 5, 1), "#SPILL!");
+
+    // Another spill that makes the sheet longer changes nothing about that.
+    store.set_formula(sheet, 0, 2, "=SEQUENCE(12)", 0);
+    store.recompute(sheet);
+    assert_eq!(store.sheets_without_room(), [sheet, 12, 4]);
+    assert!(store.resize_rows(sheet, 12));
+    store.recompute(sheet);
+    assert_eq!(store.sheets_without_room(), []);
+
+    // A new formula in its cell asks again.
+    store.set_formula(sheet, 5, 1, "=SEQUENCE(9)", 0);
+    store.recompute(sheet);
+    assert_eq!(store.sheets_without_room(), [sheet, 14, 4]);
+}
+
+#[test]
+fn a_spill_without_the_empty_rows_of_a_full_column_gets_its_room() {
+    for source in ["=UNIQUE(A:A)", "=FILTER(A:A,A:A<>\"\")"] {
+        let mut store = CellStore::new();
+        let sheet = store.add_sheet(2, 3);
+        for row in 0..3 {
+            store.set_number(sheet, row, 0, f64_from_usize(row + 1), 0);
+        }
+        store.set_formula(sheet, 1, 1, source, 0);
+        store.recompute(sheet);
+
+        assert_eq!(store.sheets_without_room(), [sheet, 5, 2], "{source}");
+        assert!(store.resize_rows(sheet, 5));
+        store.recompute(sheet);
+        assert_eq!(
+            [1, 2, 3].map(|row| number(&store, sheet, row, 1)),
+            [1.0, 2.0, 3.0],
+            "{source}"
+        );
+        assert_eq!(store.sheets_without_room(), [], "{source}");
+    }
 }
 
 #[test]

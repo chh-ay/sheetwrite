@@ -559,10 +559,10 @@ pub(in crate::eval) fn helper_bound(
         (Function::SCAN, [_, array, _]) => store.argument_bound(array, sheet),
         (Function::BYROW, [array, _]) => store
             .argument_bound(array, sheet)
-            .and_then(|extent| SizeBound::exactly(extent.rows, 1)),
+            .and_then(&|extent| SizeBound::exactly(extent.rows, 1)),
         (Function::BYCOL, [array, _]) => store
             .argument_bound(array, sheet)
-            .and_then(|extent| SizeBound::exactly(1, extent.columns)),
+            .and_then(&|extent| SizeBound::exactly(1, extent.columns)),
         _ => SizeBound::UNKNOWN,
     }
 }

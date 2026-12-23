@@ -5,7 +5,7 @@
 //! sheet's calculated slots, so every output write and removal goes through
 //! [`CellStorage`]; this module decides which cells a spill may own.
 
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::calc::SHEET_COLS;
 use crate::calc::SHEET_ROWS;
@@ -478,6 +478,9 @@ pub(crate) struct SpillState {
     /// Host-owned rectangles that a spill must never cover: merges, protected
     /// ranges and validation ranges.
     blockers: Vec<SpillBlocker>,
+    /// The anchors that the sheet grew for. One leaves when its spill is installed or its cell gets
+    /// something else.
+    had_room: FxHashSet<CellKey>,
 }
 
 impl SpillState {
@@ -485,7 +488,19 @@ impl SpillState {
     /// detach and can skip every spill lookup.
     #[inline]
     pub(crate) fn is_empty(&self) -> bool {
-        self.ranges.is_empty() && self.owners.is_none()
+        self.ranges.is_empty() && self.owners.is_none() && self.had_room.is_empty()
+    }
+
+    pub(crate) fn had_room(&self, anchor: CellKey) -> bool {
+        self.had_room.contains(&anchor)
+    }
+
+    pub(crate) fn anchors_that_had_room(&self) -> impl Iterator<Item = CellKey> + '_ {
+        self.had_room.iter().copied()
+    }
+
+    pub(crate) fn keep_had_room(&mut self, anchors: FxHashSet<CellKey>) {
+        self.had_room = anchors;
     }
 
     pub(crate) fn owner_count(&self) -> usize {
@@ -657,6 +672,7 @@ impl SpillState {
     /// Detaching a rectangle in one pass keeps bulk writes independent of
     /// installed-spill count per destination cell.
     pub(crate) fn detach_rect(&mut self, rect: DirtyRect, cells: &mut CellStorage) -> Vec<CellKey> {
+        self.had_room.retain(|&anchor| !rect.contains(anchor));
         let mut dirty = self.attempts_over(rect);
         // Every owned cell lies inside its anchor's attempted range, so no
         // matching attempt means no run has a cell in `rect` to detach.
@@ -820,6 +836,7 @@ impl SpillState {
             changed.extend(self.clear(anchor, cells));
         }
         self.ranges.clear();
+        self.had_room.clear();
         self.incomplete = FxHashMap::default();
         self.compact(cells);
         changed
@@ -833,6 +850,7 @@ impl SpillState {
             return Vec::new();
         }
 
+        self.had_room.remove(&cell);
         let affected = self.attempts_over(DirtyRect::cell(cell));
         if affected.is_empty() {
             return affected;
@@ -988,6 +1006,7 @@ impl SpillState {
         let rows = (range.row_end - anchor.0) as usize + 1;
         let mut changed = Vec::with_capacity((rows * columns).saturating_sub(1));
 
+        self.had_room.remove(&anchor);
         self.mark_complete(anchor);
         let owners = self.owners.get_or_insert_with(Box::default);
         for column in anchor.1..=range.col_end {
@@ -1026,6 +1045,7 @@ impl SpillState {
         let rows = (range.row_end - anchor.0) as usize + 1;
         let mut changed = Vec::new();
 
+        self.had_room.remove(&anchor);
         self.mark_complete(anchor);
         let owners = self.owners.get_or_insert_with(Box::default);
         for column in anchor.1..=range.col_end {
@@ -1079,6 +1099,7 @@ impl SpillState {
             self.incomplete.len(),
             self.incomplete.capacity(),
         );
+        ranges.add_hash_table::<CellKey, ()>(self.had_room.len(), self.had_room.capacity());
         if let Some(runs) = self.owners.as_deref() {
             let owners = stats.owner_mut(SPILL_OWNERS);
             owners.add_vec::<OwnerRuns>(1, 1);

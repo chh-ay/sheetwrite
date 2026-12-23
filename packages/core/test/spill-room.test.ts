@@ -117,6 +117,34 @@ describe("a sheet grows for a spill", () => {
     expect(size(grid)).toEqual([ROWS, COLUMNS]);
   });
 
+  it("once for a range that is written past the last row", () => {
+    const grid = open_grid();
+    commit(grid, type(0, 0, 5), type(1, 0, 7));
+    commit(grid, enter(1, 1, "=A1:A15*1"));
+    expect(size(grid)).toEqual([16, COLUMNS]);
+    expect([1, 2, 15].map((row) => shown(grid, row, 1))).toEqual([5, 7, 0]);
+
+    grid.undo();
+    expect([size(grid), shown(grid, 1, 1)]).toEqual([[ROWS, COLUMNS], null]);
+  });
+
+  it.each([
+    ["=A:A*2", 1, ROWS],
+    ["=SORT(A:A)", 1, ROWS],
+    ["=VSTACK(A:A,1)", 0, ROWS],
+    ["=1:1*2", 2, ROWS],
+    // Its empty rows are part of the result, which only the sheet with more rows shows.
+    ['=FILTER(A:A,A:A="")', 4, 9],
+  ])("not again with each edit for %s, which follows the length of the sheet", (source, row, rows) => {
+    const grid = open_grid();
+    commit(grid, type(0, 0, 5), type(1, 0, 7));
+    commit(grid, enter(row, 1, source));
+    for (const value of [1, 2, 3]) {
+      commit(grid, type(0, 2, value));
+      expect([size(grid), shown(grid, row, 1)]).toEqual([[rows, COLUMNS], "#SPILL!"]);
+    }
+  });
+
   it("leaves the values of circular formulas as they were", () => {
     const grid = open_grid();
     commit(grid, {

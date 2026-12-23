@@ -1,5 +1,6 @@
 use super::matrix::{EvalMatrix, SPILL_MAX_ROWS};
 use crate::types::{FormulaError, FormulaResult};
+use sheetwrite_base::Axis;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::eval) struct Extent {
@@ -14,7 +15,15 @@ impl Extent {
     };
 
     pub(in crate::eval) const fn cells(self) -> usize {
-        self.rows * self.columns
+        // Two written sizes, such as `A:XFD`, can pass what 32 bits hold.
+        self.rows.saturating_mul(self.columns)
+    }
+
+    const fn length(self, axis: Axis) -> usize {
+        match axis {
+            Axis::Row => self.rows,
+            Axis::Column => self.columns,
+        }
     }
 
     /// The columns, or the rows, that SORT and UNIQUE compare.
@@ -47,7 +56,13 @@ impl Extent {
 /// Only an exact size can refuse an array: FILTER can keep fewer rows than
 /// its bound, so a bound past the limit says nothing.
 #[derive(Clone, Copy, Debug)]
-pub(in crate::eval) struct SizeBound(Bound);
+pub(in crate::eval) struct SizeBound {
+    /// With each range as far as its sheet goes, which is what the evaluation reads.
+    read: Bound,
+    /// With each range as it is written, and without the array limit; `None` when no sheet ends
+    /// before one.
+    written: Option<Bound>,
+}
 
 #[derive(Clone, Copy, Debug)]
 enum Bound {
@@ -55,24 +70,70 @@ enum Bound {
     AtMost(Extent),
     Unknown,
     /// Exactly known, and past the array limit.
-    TooLarge,
+    TooLarge(Extent),
+}
+
+impl Bound {
+    fn exactly(Extent { rows, columns }: Extent) -> Self {
+        if rows == 0 || columns == 0 {
+            return Self::Unknown;
+        }
+
+        let extent = Extent { rows, columns };
+        EvalMatrix::validate_reference_shape(rows, columns)
+            .map_or(Self::TooLarge(extent), |_| Self::Exactly(extent))
+    }
+
+    /// As in Excel, whose sheets have room for more than one array holds here.
+    const fn without_limit(self) -> Self {
+        match self {
+            Self::TooLarge(extent) => Self::Exactly(extent),
+            Self::Exactly(_) | Self::AtMost(_) | Self::Unknown => self,
+        }
+    }
+
+    const fn or_smaller(self) -> Self {
+        match self {
+            Self::Exactly(extent) => Self::AtMost(extent),
+            Self::TooLarge(_) => Self::Unknown,
+            Self::AtMost(_) | Self::Unknown => self,
+        }
+    }
+
+    const fn or_error_value(self) -> Self {
+        match self {
+            Self::TooLarge(_) => Self::Unknown,
+            Self::Exactly(_) | Self::AtMost(_) | Self::Unknown => self,
+        }
+    }
 }
 
 impl SizeBound {
-    pub(in crate::eval) const CELL: Self = Self(Bound::Exactly(Extent::CELL));
+    pub(in crate::eval) const CELL: Self = Self::uncut(Bound::Exactly(Extent::CELL));
 
-    pub(in crate::eval) const UNKNOWN: Self = Self(Bound::Unknown);
+    pub(in crate::eval) const UNKNOWN: Self = Self::uncut(Bound::Unknown);
+
+    const fn uncut(bound: Bound) -> Self {
+        Self {
+            read: bound,
+            written: None,
+        }
+    }
 
     pub(in crate::eval) fn exactly(rows: usize, columns: usize) -> Self {
-        if rows == 0 || columns == 0 {
-            return Self::UNKNOWN;
-        }
+        Self::uncut(Bound::exactly(Extent { rows, columns }))
+    }
 
-        Self(
-            EvalMatrix::validate_reference_shape(rows, columns).map_or(Bound::TooLarge, |_| {
-                Bound::Exactly(Extent { rows, columns })
-            }),
-        )
+    /// The size of a range that is `written` larger than the part its sheet has.
+    pub(in crate::eval) fn of_range(read: Extent, written: Extent) -> Self {
+        Self {
+            read: Bound::exactly(read),
+            written: (written != read).then_some(Bound::Exactly(written)),
+        }
+    }
+
+    fn as_written(self) -> Bound {
+        self.written.unwrap_or(self.read).without_limit()
     }
 
     pub(in crate::eval) fn at_most(rows: usize, columns: usize) -> Self {
@@ -80,59 +141,90 @@ impl SizeBound {
     }
 
     /// The bound of an array that can be smaller than this one.
-    pub(in crate::eval) const fn or_smaller(self) -> Self {
-        match self.0 {
-            Bound::Exactly(extent) => Self(Bound::AtMost(extent)),
-            Bound::TooLarge => Self::UNKNOWN,
-            Bound::AtMost(_) | Bound::Unknown => self,
+    pub(in crate::eval) fn or_smaller(self) -> Self {
+        Self {
+            read: self.read.or_smaller(),
+            written: self.written.map(Bound::or_smaller),
         }
     }
 
     /// The bound of an argument whose refusal is one error value.
     pub(in crate::eval) const fn or_error_value(self) -> Self {
-        match self.0 {
-            Bound::TooLarge => Self::UNKNOWN,
-            Bound::Exactly(_) | Bound::AtMost(_) | Bound::Unknown => self,
+        Self {
+            read: self.read.or_error_value(),
+            written: self.written,
         }
     }
 
-    pub(in crate::eval) fn and_then(self, derive: impl FnOnce(Extent) -> Self) -> Self {
-        match self.0 {
+    /// `derive` is not generic, so that each caller doesn't get a copy of this.
+    pub(in crate::eval) fn and_then(self, derive: &dyn Fn(Extent) -> Self) -> Self {
+        let derived = match self.read {
             Bound::Exactly(extent) => derive(extent),
             Bound::AtMost(extent) => derive(extent).or_smaller(),
-            Bound::Unknown | Bound::TooLarge => self,
+            Bound::Unknown | Bound::TooLarge(_) => return self,
+        };
+        let Some(written) = self.written else {
+            return derived;
+        };
+
+        Self {
+            read: derived.read,
+            written: Some(match written {
+                Bound::Exactly(extent) => derive(extent).as_written(),
+                Bound::AtMost(extent) => derive(extent).as_written().or_smaller(),
+                Bound::Unknown | Bound::TooLarge(_) => written,
+            }),
         }
     }
 
     pub(in crate::eval) fn combined_with(
         self,
         other: Self,
-        derive: impl FnOnce(Extent, Extent) -> Self,
+        derive: &dyn Fn(Extent, Extent) -> Self,
     ) -> Self {
-        if matches!(other.0, Bound::TooLarge) {
+        if matches!(other.read, Bound::TooLarge(_)) {
             return other;
         }
 
-        self.and_then(|extent| other.and_then(|other_extent| derive(extent, other_extent)))
+        self.and_then(&|extent| other.and_then(&|other_extent| derive(extent, other_extent)))
     }
 
     /// The bound that covers both, as an operator stretches its operands.
     pub(in crate::eval) fn covering(self, other: Self) -> Self {
-        self.combined_with(other, |left, right| {
+        self.combined_with(other, &|left, right| {
             Self::exactly(left.rows.max(right.rows), left.columns.max(right.columns))
         })
     }
 
+    /// How many rows or columns a spill needs so that no range of its formula is cut short, when it
+    /// has `read` now. `None` when an Excel sheet has only `most` for it, and that is too few.
+    pub(in crate::eval) fn length_with_room(
+        self,
+        axis: Axis,
+        read: usize,
+        most: usize,
+    ) -> Option<usize> {
+        let needed = match self.written {
+            None => read,
+            Some(Bound::Exactly(extent) | Bound::TooLarge(extent)) => extent.length(axis),
+            Some(Bound::AtMost(extent)) if extent.length(axis) <= most => extent.length(axis),
+            // The longer range can add its empty cells to the result: UNIQUE gives one for them.
+            Some(Bound::AtMost(_) | Bound::Unknown) => read + 1,
+        };
+
+        (needed <= most).then_some(needed)
+    }
+
     pub(in crate::eval) const fn known(self) -> Option<Extent> {
-        match self.0 {
+        match self.read {
             Bound::Exactly(extent) => Some(extent),
-            Bound::AtMost(_) | Bound::Unknown | Bound::TooLarge => None,
+            Bound::AtMost(_) | Bound::Unknown | Bound::TooLarge(_) => None,
         }
     }
 
     pub(in crate::eval) const fn refuse_too_large(self) -> FormulaResult<()> {
-        match self.0 {
-            Bound::TooLarge => Err(FormulaError::Num),
+        match self.read {
+            Bound::TooLarge(_) => Err(FormulaError::Num),
             Bound::Exactly(_) | Bound::AtMost(_) | Bound::Unknown => Ok(()),
         }
     }
@@ -140,18 +232,18 @@ impl SizeBound {
     /// The cells charged to the spill budget before the calculation; `None`
     /// when only the result tells them.
     pub(in crate::eval) const fn cells(self) -> Option<usize> {
-        match self.0 {
+        match self.read {
             Bound::Exactly(extent) | Bound::AtMost(extent) => Some(extent.cells()),
-            Bound::Unknown | Bound::TooLarge => None,
+            Bound::Unknown | Bound::TooLarge(_) => None,
         }
     }
 
     pub(in crate::eval) const fn holds(self, rows: usize, columns: usize) -> bool {
-        match self.0 {
+        match self.read {
             Bound::Exactly(extent) => rows == extent.rows && columns == extent.columns,
             Bound::AtMost(extent) => rows <= extent.rows && columns <= extent.columns,
             Bound::Unknown => true,
-            Bound::TooLarge => false,
+            Bound::TooLarge(_) => false,
         }
     }
 }

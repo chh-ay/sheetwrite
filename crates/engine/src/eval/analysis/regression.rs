@@ -136,7 +136,7 @@ pub(crate) fn size_bound(
     match (function, arguments) {
         (Function::FREQUENCY, [_, bins]) => store
             .argument_bound(bins, sheet)
-            .and_then(|extent| SizeBound::at_most(extent.cells() + 1, 1)),
+            .and_then(&|extent| SizeBound::at_most(extent.cells().saturating_add(1), 1)),
         (Function::TREND | Function::GROWTH, [known_y, ..]) => {
             let new_x = optional_ast(arguments, 2).unwrap_or(known_y);
             store.argument_bound(new_x, sheet).or_smaller()

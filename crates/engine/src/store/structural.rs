@@ -219,12 +219,17 @@ impl CellStore {
             Axis::Row => (length, data.cells.n_cols()),
             Axis::Column => (data.cells.row_count(), length),
         };
-        if (!inserted && data.holds_cells_in(lines))
-            || !self.begin_structural_edit(sheet, rows, columns)
-        {
+        if !inserted && data.holds_cells_in(lines) {
             return false;
         }
 
+        // The spills are placed anew, but their formulas stay in their cells.
+        let had_room = self.spills_with_room_at(sheet, axis, length);
+        if !self.begin_structural_edit(sheet, rows, columns) {
+            return false;
+        }
+
+        self.sheets[sheet].spill.keep_had_room(had_room);
         let resized = self.sheets[sheet].shift_cells(lines, inserted).is_ok();
         for data in &mut self.sheets {
             data.formulas.mark_all_dirty();

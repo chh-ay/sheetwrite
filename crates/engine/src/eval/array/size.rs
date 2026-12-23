@@ -4,14 +4,17 @@
 //! The walk is as deep as the formula, which the parser limits.
 
 use crate::calc::{Ast, Func, OperatorChain, Shape};
+use crate::convert::usize_from_u32;
 use crate::eval::clipped_range::ClippedRange;
 use crate::eval::expand_let_ast;
 use crate::eval::lift::lifts;
 use crate::eval::matrix::{optional_ast, range_from_ast};
 use crate::eval::shape::{Extent, SizeBound};
 use crate::sheet_handle::SheetHandle;
+use crate::spill::SpillRange;
 use crate::store::CellStore;
 use crate::types::{CellRange, FormulaResult};
+use sheetwrite_base::Axis;
 
 use super::produces::{ast_produces_array, first_area, node_shape, static_integer, Shapes};
 use super::Cut;
@@ -92,6 +95,39 @@ impl CellStore {
         }
 
         ast_produces_array(ast, Shapes::top(names)).then(|| self.size_bound(ast, sheet))
+    }
+
+    /// The cells that `attempt`, a spill past the end of `sheet`, needs there. They can be more than
+    /// it has now: `=A1:A15*1` reads 10 rows of a sheet with 10. `None` when Excel has no room for
+    /// the spill either, as for `=A:A*2` below the first row.
+    pub(crate) fn room_for_spill(
+        &self,
+        sheet: SheetHandle,
+        attempt: SpillRange,
+    ) -> Option<SpillRange> {
+        let data = &self.sheets[sheet];
+        let formula = data.formulas.get(attempt.anchor, &self.formula_slots);
+        // A pivot table has no formula.
+        let bound = formula
+            .and_then(|entry| self.spill_bound(entry.ast.as_ref()?, sheet))
+            .unwrap_or(SizeBound::UNKNOWN);
+
+        let length = |axis: Axis| {
+            let (first, end, sheet_length) = match axis {
+                Axis::Row => (attempt.anchor.0, attempt.row_end, data.cells.row_count()),
+                Axis::Column => (attempt.anchor.1, attempt.col_end, data.cells.n_cols()),
+            };
+            let read = usize_from_u32(end - first) + 1;
+            // A whole column read from the first row fits however long the sheet is.
+            if usize_from_u32(end) < sheet_length {
+                return Some(read);
+            }
+
+            let most = usize_from_u32(axis.length() - first);
+            bound.length_with_room(axis, read, most)
+        };
+
+        SpillRange::new(attempt.anchor, length(Axis::Row)?, length(Axis::Column)?)
     }
 
     pub(in crate::eval) fn argument_bound(&self, argument: &Ast, sheet: SheetHandle) -> SizeBound {
@@ -197,7 +233,15 @@ impl CellStore {
     /// Reading a range stops at the sheet's last row and column.
     fn range_bound(&self, range: CellRange) -> SizeBound {
         ClippedRange::of(self, range).map_or(SizeBound::UNKNOWN, |clipped| {
-            SizeBound::exactly(clipped.rows, clipped.columns)
+            let read = Extent {
+                rows: clipped.rows,
+                columns: clipped.columns,
+            };
+            let written = Extent {
+                rows: usize_from_u32(range.row_end - range.row_start) + 1,
+                columns: usize_from_u32(range.col_end - range.col_start) + 1,
+            };
+            SizeBound::of_range(read, written)
         })
     }
 
@@ -225,15 +269,15 @@ impl CellStore {
             Func::FormulaText | Func::IsFormula => self.size_bound(first_area(source), sheet),
             Func::Transpose => self
                 .argument_bound(source, sheet)
-                .and_then(|extent| SizeBound::exactly(extent.columns, extent.rows)),
+                .and_then(&|extent| SizeBound::exactly(extent.columns, extent.rows)),
             Func::Take => self.cut_bound(Cut::Take, arguments, sheet),
             Func::Drop => self.cut_bound(Cut::Drop, arguments, sheet),
             Func::ChooseRows => self
                 .argument_bound(source, sheet)
-                .and_then(|extent| SizeBound::exactly(arguments.len() - 1, extent.columns)),
+                .and_then(&|extent| SizeBound::exactly(arguments.len() - 1, extent.columns)),
             Func::ChooseCols => self
                 .argument_bound(source, sheet)
-                .and_then(|extent| SizeBound::exactly(extent.rows, arguments.len() - 1)),
+                .and_then(&|extent| SizeBound::exactly(extent.rows, arguments.len() - 1)),
             Func::Sequence => sequence_bound(arguments),
             Func::Let => expand_let_ast(arguments).map_or(SizeBound::UNKNOWN, |expanded| {
                 self.argument_bound(&expanded.ast, sheet)
@@ -255,7 +299,7 @@ impl CellStore {
         let bound =
             self.argument_bound(&arguments[0], sheet)
                 .and_then(
-                    |Extent { rows, columns }| match (kept(rows, 1), kept(columns, 2)) {
+                    &|Extent { rows, columns }| match (kept(rows, 1), kept(columns, 2)) {
                         (Some(kept_rows), Some(kept_columns)) => {
                             SizeBound::exactly(kept_rows, kept_columns)
                         }

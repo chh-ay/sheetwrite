@@ -135,14 +135,14 @@ pub(crate) fn size_bound(
             Some(Err(_)) | None => SizeBound::UNKNOWN,
         },
         (Function::MINVERSE, [argument]) => {
-            store.argument_bound(argument, sheet).and_then(|extent| {
+            store.argument_bound(argument, sheet).and_then(&|extent| {
                 let dimension = extent.rows.min(extent.columns);
                 SizeBound::exactly(dimension, dimension)
             })
         }
         (Function::MMULT, [left_ast, right_ast]) => {
             let left_bound = store.argument_bound(left_ast, sheet);
-            left_bound.combined_with(store.argument_bound(right_ast, sheet), |left, right| {
+            left_bound.combined_with(store.argument_bound(right_ast, sheet), &|left, right| {
                 if left.columns == right.rows {
                     SizeBound::exactly(left.rows, right.columns)
                 } else {

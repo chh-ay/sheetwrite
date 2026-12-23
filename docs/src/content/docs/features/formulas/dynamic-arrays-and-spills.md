@@ -136,7 +136,8 @@ Inserting or deleting rows and columns, and changes to merges or validation, rec
 When a result needs more rows or columns than the sheet has and nothing is in its way, the sheet
 grows, up to Excel's 1,048,576 rows and 16,384 columns or the limits your app sets. This happens
 after an edit in the grid, and one undo takes the edit and the added rows back. Rows where someone
-else has written since stay. A sheet does not grow when a document is opened, when the clock changes
+else has written since stay. An array that has no room in Excel either, such as `=A:A*2` below row 1,
+keeps its `#SPILL!`. A sheet does not grow when a document is opened, when the clock changes
 a result or when someone else's edit arrives, nor does a data grid or a sheet that a datasource
 fills. There the anchor shows `#SPILL!`; the next edit in the grid gives the array its room.
 

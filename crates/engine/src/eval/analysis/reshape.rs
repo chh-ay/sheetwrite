@@ -210,7 +210,7 @@ fn stack_bound(
         for _ in 0..copies {
             stack = Some(match stack {
                 None => bound,
-                Some(joined) => joined.combined_with(bound, |so_far, next| {
+                Some(joined) => joined.combined_with(bound, &|so_far, next| {
                     let Extent { rows, columns } = stacked(function, so_far, next);
                     SizeBound::exactly(rows, columns)
                 }),
@@ -228,7 +228,7 @@ fn wrap_bound(function: Function, arguments: &[Ast], extent: Extent) -> SizeBoun
     if wrap_count.trunc() < 1.0 || (extent.rows != 1 && extent.columns != 1) {
         return SizeBound::UNKNOWN;
     }
-    let (wrap, length) = wrap_extent(extent.rows * extent.columns, wrap_count.trunc());
+    let (wrap, length) = wrap_extent(extent.cells(), wrap_count.trunc());
     if function == Function::WRAPROWS {
         SizeBound::exactly(length, wrap)
     } else {
@@ -255,14 +255,14 @@ pub(super) fn size_bound(
 
     let keeps_all = optional_ast(arguments, 1).is_none();
     let source = store.argument_bound(source_ast, sheet);
-    source.and_then(|extent| {
+    source.and_then(&|extent| {
         let Extent { rows, columns } = extent;
         match function {
-            Function::TOCOL if keeps_all => SizeBound::exactly(rows * columns, 1),
-            Function::TOROW if keeps_all => SizeBound::exactly(1, rows * columns),
-            Function::TOCOL => SizeBound::at_most(rows * columns, 1),
+            Function::TOCOL if keeps_all => SizeBound::exactly(extent.cells(), 1),
+            Function::TOROW if keeps_all => SizeBound::exactly(1, extent.cells()),
+            Function::TOCOL => SizeBound::at_most(extent.cells(), 1),
             // Skipping blanks can bring a longer source within the last column.
-            Function::TOROW => SizeBound::at_most(1, (rows * columns).min(SPILL_MAX_COLS)),
+            Function::TOROW => SizeBound::at_most(1, extent.cells().min(SPILL_MAX_COLS)),
             Function::WRAPCOLS | Function::WRAPROWS => wrap_bound(function, arguments, extent),
             Function::EXPAND => match (
                 literal_expand_size(static_argument(arguments, 1), rows),
