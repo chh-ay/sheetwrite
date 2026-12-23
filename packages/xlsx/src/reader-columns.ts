@@ -1,4 +1,4 @@
-import type { Column } from "@sheetwrite/core";
+import type { CellStyle, Column, WorkbookSnapshot } from "@sheetwrite/core";
 import { colToA1 } from "@sheetwrite/core/codec";
 
 import { columnWidthPixels } from "./format.js";
@@ -107,6 +107,24 @@ export function parseColumns(
     if (definition) columns.set(col, definition);
   });
   return columns;
+}
+
+/** The columns of `snapshot` with a number format that isn't in `saved`, which it was read from. */
+export function columnsWithNewFormat(
+  saved: WorkbookSnapshot,
+  snapshot: WorkbookSnapshot,
+): Set<Column> {
+  const found = new Set<Column>();
+  for (const [order, sheet] of snapshot.sheets.entries()) {
+    for (const [col, column] of sheet.columns.entries()) {
+      const before = saved.sheets[order]?.columns[col];
+      const old_style: CellStyle | undefined = before?.cellStyle;
+      if (column.numberFormat && !before?.numberFormat && !old_style?.numberFormat) {
+        found.add(column);
+      }
+    }
+  }
+  return found;
 }
 
 export function columnFromParsed(

@@ -11,6 +11,7 @@ import type {
 import { sheetNameKey } from "@sheetwrite/core/codec";
 
 import { META_MARKER, META_STEM } from "./format.js";
+import { columnsWithNewFormat } from "./reader-columns.js";
 import type { ParsedSheet } from "./reader-types.js";
 import {
   boundedErrorText,
@@ -88,21 +89,6 @@ export interface SheetwriteMetadata {
   readonly formatsFromType: ReadonlySet<Column>;
 }
 
-/** The columns of `snapshot` with a number format that isn't in `saved`, which it was read from. */
-function formats_not_saved(saved: WorkbookSnapshot, snapshot: WorkbookSnapshot): Set<Column> {
-  const found = new Set<Column>();
-  for (const [order, sheet] of snapshot.sheets.entries()) {
-    for (const [col, column] of sheet.columns.entries()) {
-      const before = saved.sheets[order]?.columns[col];
-      const old_style: CellStyle | undefined = before?.cellStyle;
-      if (column.numberFormat && !before?.numberFormat && !old_style?.numberFormat) {
-        found.add(column);
-      }
-    }
-  }
-  return found;
-}
-
 export function metadataFromSheet(
   sheet: ParsedSheet,
   context: XlsxCodecContext,
@@ -121,7 +107,8 @@ export function metadataFromSheet(
     const saved = JSON.parse(json);
     const checked = validateCodecSnapshot(saved, context);
     if (checked.ok) {
-      return { snapshot: checked.value, formatsFromType: formats_not_saved(saved, checked.value) };
+      const formats_from_type = columnsWithNewFormat(saved, checked.value);
+      return { snapshot: checked.value, formatsFromType: formats_from_type };
     }
     const [first] = checked.errors;
     if (first) reason = `: ${first.path}: ${first.message}`;

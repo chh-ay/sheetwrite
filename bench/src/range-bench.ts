@@ -90,7 +90,7 @@ function workbook(row_count: number): Workbook {
         id: SHEET,
         name: "Range Bench",
         rowCount: row_count,
-        columns: COLUMNS.map((column) => ({ ...column })),
+        columns: COLUMNS.map(({ key, header, width }) => ({ key, header, width })),
       },
     ],
   };
