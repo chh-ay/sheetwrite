@@ -44,6 +44,14 @@ export interface XlsxRowRun {
   readonly isCollapsed: boolean;
 }
 
+/** Rows and columns of cells, in turn. */
+function places_of(numbers: Uint32Array): { readonly row: number; readonly col: number }[] {
+  return Array.from({ length: numbers.length / 2 }, (_, index) => ({
+    row: numbers[2 * index]!,
+    col: numbers[2 * index + 1]!,
+  }));
+}
+
 const PROBLEM_KINDS = [
   "richText",
   "phoneticText",
@@ -214,11 +222,12 @@ export class XlsxCells {
 
   /** The array formulas entered with Ctrl+Shift+Enter that fill several cells. */
   oldArrays(sheet: number): { readonly row: number; readonly col: number }[] {
-    const numbers = this.#open.oldArrays(sheet);
-    return Array.from({ length: numbers.length / 2 }, (_, index) => ({
-      row: numbers[2 * index]!,
-      col: numbers[2 * index + 1]!,
-    }));
+    return places_of(this.#open.oldArrays(sheet));
+  }
+
+  /** The formulas to mark in the sheet's `spillHolders`. */
+  spillHolders(sheet: number): { readonly row: number; readonly col: number }[] {
+    return places_of(this.#open.spillHolders(sheet));
   }
 
   problems(): XlsxCellProblem[] {

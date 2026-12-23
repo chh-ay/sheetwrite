@@ -14,6 +14,8 @@ export interface ApplyOptions {
    * Unlike `origin`, it leaves out one's own edits that are replayed.
    */
   ownEdit?: boolean;
+  /** Whether spills keep the cells they hold. An edit that is undone or redone brings its own marks. */
+  keepsSpillHolders?: boolean;
   captureChanges: boolean;
   captureDetailedChanges?: boolean;
   trustedHistory?: boolean;

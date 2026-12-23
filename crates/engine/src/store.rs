@@ -148,6 +148,10 @@ pub struct CellStore {
     pub(crate) random: RandomSource,
     pub(crate) limits: StorageLimits,
     pub(crate) circular: Circular,
+    /// Whether the pass follows an own edit, so spills keep the cells they hold.
+    pub(crate) keeps_spill_holders: bool,
+    /// See [`CellStore::take_spill_holder_changes`].
+    pub(crate) spill_holder_changes: Vec<u32>,
     pub(crate) pivots: Option<Box<pivots::PivotRegistry>>,
     #[expect(
         clippy::box_collection,
@@ -203,6 +207,8 @@ impl CellStore {
             random: RandomSource::from_state(seed),
             limits: StorageLimits::MAX,
             circular: Circular::default(),
+            keeps_spill_holders: false,
+            spill_holder_changes: Vec::new(),
             pivots: None,
             relationships: None,
             stored_tables: None,
@@ -895,6 +901,7 @@ impl CellStore {
         self.recompute_sheet(handle);
     }
 
+    #[inline(never)]
     pub fn commit_sources(&mut self) -> i32 {
         let ended_load = self.edit.end_load();
 

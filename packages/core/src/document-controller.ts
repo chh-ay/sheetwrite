@@ -1021,6 +1021,16 @@ export class DocumentController {
         );
       }
 
+      case "setSpillHolders": {
+        const marks = this.sheet_by_id(patch.sheet)?.spillHolders ?? [];
+        const cells = patch.cells.map(({ row, col }) => ({
+          row,
+          col,
+          holds: marks.some((mark) => mark.row === row && mark.col === col),
+        }));
+        return [{ ...patch, cells }];
+      }
+
       case "setNote": {
         const previous = this.sheet_by_id(patch.addr.sheet)?.notes?.find(
           (note) => note.addr.row === patch.addr.row && note.addr.col === patch.addr.col,

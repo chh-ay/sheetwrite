@@ -323,6 +323,7 @@ import { SheetObjects } from "./sheet-objects.js";
 import { SheetRegistry } from "./sheet-registry.js";
 import { reportUnloadableSnapshot, StoreSnapshotCodec } from "./snapshot-codec.js";
 import { sortKeyArguments } from "./sort-key-arguments.js";
+import { spillHolderOperations } from "./spill-holders.js";
 import { isRecorded, UndoRecord } from "./undo-record.js";
 import { CellLoads, type SkippedCell } from "./unloaded-cells.js";
 import { UnsavedCells } from "./unsaved-cells.js";
@@ -626,6 +627,8 @@ export class StoreDataEngine {
 
   /** Set while a row or column edit that undo has to take back applies. */
   private undo_record: UndoRecord | null = null;
+  /** Whether the edit being applied is new and made here, so spills keep the cells they hold. */
+  private keeps_spill_holders = false;
 
   /** What undoing the operation being applied needs for notes, links, merges and protected ranges. */
   private object_restores: readonly DocumentOp[] = [];
@@ -2671,7 +2674,7 @@ export class StoreDataEngine {
    * recalculation report with it, so a commit costs no extra boundary call.
    */
   private commit_engine_sources(): void {
-    this.recalculated_rect_count = this.wasm.commitSources();
+    this.recalculated_rect_count = this.wasm.commitSources(this.keeps_spill_holders);
   }
 
   /** Keep one bounded engine report per commit only while charts are observed. */
@@ -3573,6 +3576,7 @@ export class StoreDataEngine {
       isRollback = false,
       isHistoryStep = false,
       ownEdit = false,
+      keepsSpillHolders = false,
       captureChanges,
       captureDetailedChanges = false,
       trustedHistory = false,
@@ -3586,6 +3590,7 @@ export class StoreDataEngine {
     this.validation_reads_cache?.invalidate();
     this.list_drafts = new ListDrafts();
     this.own_edit = ownEdit;
+    this.keeps_spill_holders = keepsSpillHolders;
     this.is_replay = replayPivotSources;
     const changes: ChangeEvent["changes"] | null = captureChanges ? [] : null;
     const applied_patches: DocumentOp[] = [];
@@ -3710,9 +3715,20 @@ export class StoreDataEngine {
       // measured a 27% slower edit median.
       if (this.view.hasQueuedHiddenRows()) this.flush_hidden_rows_and_commit();
       else this.commit_engine_sources();
+      this.keeps_spill_holders = false;
     }
 
     if (origin === "undo") this.finish_undo();
+    const missing_marks = keepsSpillHolders ? this.wasm.takeSpillHolderChanges() : undefined;
+    if (missing_marks && !refused) {
+      for (const marks of spillHolderOperations(missing_marks, (at) => this.sheetIdOfHandle(at))) {
+        beforeApply?.([marks], patches.length);
+        if (!this.objects.setSpillHolders(marks.sheet, marks.cells)) continue;
+
+        applied_patches.push(marks);
+        afterApply?.(marks, []);
+      }
+    }
 
     return {
       appliedPatches: applied_patches,
@@ -3956,10 +3972,12 @@ export class StoreDataEngine {
         const sheet = this.sheets.sheetMeta(bounds.sheet);
         if (!rangeInSheet(bounds, sheet)) return false;
 
-        // As in Excel, Delete on part of a spill leaves the array as it is.
-        if ((patch.contents ?? true) && !this.admits_source_range(bounds)) return false;
         const clear_contents = patch.contents ?? true;
         const clear_style = patch.style ?? true;
+
+        // As in Excel, Delete on part of a spill leaves the array as it is. Someone else's Delete
+        // may have come before that spill, so here it clears the cells as it did there.
+        if (this.own_edit && clear_contents && !this.admits_source_range(bounds)) return false;
 
         const before_cells =
           changes && capture_detailed_changes && clear_contents
@@ -4387,6 +4405,9 @@ export class StoreDataEngine {
         this.spill_blockers_dirty.add(patch.sheet);
         return true;
       }
+
+      case "setSpillHolders":
+        return this.objects.setSpillHolders(patch.sheet, patch.cells);
 
       case "setNote": {
         if (!this.is_cell_in_bounds(patch.addr)) return false;
