@@ -234,6 +234,7 @@ impl CellStore {
             Func::ChooseCols => self
                 .argument_bound(source, sheet)
                 .and_then(|extent| SizeBound::exactly(extent.rows, arguments.len() - 1)),
+            Func::Row | Func::Column => self.coordinates_bound(func == Func::Row, source, sheet),
             Func::Sequence => sequence_bound(arguments),
             Func::Let => expand_let_ast(arguments).map_or(SizeBound::UNKNOWN, |expanded| {
                 self.argument_bound(&expanded.ast, sheet)

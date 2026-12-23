@@ -70,6 +70,7 @@ mod rectangles;
 mod rectangles_tests;
 mod reference;
 pub(crate) mod regex_patterns;
+mod row_column;
 mod settled_columns;
 #[cfg(test)]
 mod settled_columns_tests;

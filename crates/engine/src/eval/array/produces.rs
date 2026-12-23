@@ -7,6 +7,7 @@ use crate::convert::usize_from_u32;
 
 use crate::eval::index::index_selects_whole_axis;
 use crate::eval::matrix::range_from_ast;
+use crate::eval::row_column::lists_coordinates;
 use crate::eval::shape::Extent;
 
 pub(crate) use crate::eval::analysis::lambda::Shapes;
@@ -113,6 +114,9 @@ fn node_produces_array(ast: &Ast, _shapes: Shapes<'_>) -> bool {
         Ast::Func(Func::Let, arguments, _) => arguments
             .iter()
             .any(|argument| ast_produces_array(argument, _shapes)),
+        Ast::Func(func @ (Func::Row | Func::Column), arguments, _) => arguments
+            .first()
+            .is_some_and(|reference| gives_list(*func, reference, _shapes)),
         Ast::Func(Func::Index, arguments, _) if index_selects_whole_axis(arguments) => true,
         Ast::Func(func @ Func::XLookup, arguments, _) => {
             xlookup_returns_array(arguments, _shapes)
@@ -292,6 +296,11 @@ pub(crate) fn call_shape(func: Func, arguments: &[Ast]) -> Shape {
         | Func::Switch
         | Func::Choose => Shape::any(arguments.iter().map(node_shape)),
         Func::Index if index_selects_whole_axis(arguments) => Shape::Array,
+        // An edit can change how many rows the range has.
+        Func::Row | Func::Column => match arguments.first() {
+            Some(Ast::Range(..) | Ast::AbsRange(..)) => Shape::Dynamic,
+            reference => reference.map_or(Shape::Scalar, node_shape),
+        },
         // An edit can shrink its list to one cell, which returns more cells.
         Func::XLookup => Shape::any([value_args_shape(func, arguments), Shape::Dynamic]),
         // One result for each cell of the reference, or of a union's first
@@ -301,6 +310,14 @@ pub(crate) fn call_shape(func: Func, arguments: &[Ast]) -> Shape {
             .map_or(Shape::Scalar, |reference| node_shape(first_area(reference))),
         _ => value_args_shape(func, arguments),
     }
+}
+
+/// Whether ROW or COLUMN of `reference` gives a list: ROW of `A1:C1` is 1.
+fn gives_list(func: Func, reference: &Ast, shapes: Shapes<'_>) -> bool {
+    written_extent(reference).map_or_else(
+        || ast_produces_array(reference, shapes),
+        |extent| lists_coordinates(func == Func::Row, extent),
+    )
 }
 
 /// An array when an argument of `func` that takes one value is.

@@ -436,6 +436,16 @@ impl CellStore {
             Ast::Func(Func::TrimRange, arguments, _) => self
                 .eval_lifted_family(ast, sheet, pass, depth + 1)
                 .unwrap_or_else(|| self.eval_trim_range(arguments, sheet, pass, depth + 1)),
+            Ast::Func(func @ (Func::Row | Func::Column), arguments, _)
+                if ast_produces_array(ast, pass.shapes(self.name_scope(sheet))) =>
+            {
+                self.coordinate_matrix(
+                    *func == Func::Row,
+                    arguments,
+                    EvalAt::new(sheet, depth + 1),
+                    pass,
+                )
+            }
             Ast::Func(Func::Sequence, arguments, _) => self
                 .eval_lifted_family(ast, sheet, pass, depth + 1)
                 .unwrap_or_else(|| self.eval_sequence(arguments, sheet, pass, depth + 1)),

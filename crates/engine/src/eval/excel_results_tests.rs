@@ -19,6 +19,7 @@ mod everyday_tests;
 mod finance_tests;
 mod lifting_tests;
 mod math_tests;
+mod row_column_tests;
 mod statistics_tests;
 mod text_date_tests;
 mod workbook_cases;
