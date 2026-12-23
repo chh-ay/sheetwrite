@@ -107,7 +107,7 @@ import {
   registerTableCommands,
 } from "./grid-dialogs.js";
 import type { StepNumber } from "./history.js";
-import { announceDataProblem } from "./host-data.js";
+import { announceDataProblem, tellOpenedAboveLimit } from "./host-data.js";
 import { hyperlinkAt, resolveHyperlinkTarget, sanitizeCellHyperlink } from "./hyperlink.js";
 import { type InteractionDependencies, InteractionSessions } from "./interaction-sessions.js";
 import { Keymap } from "./keymap.js";
@@ -209,6 +209,7 @@ import {
   viewSortPatch,
 } from "./store/view-patches.js";
 import { StyleActions, type StyleActionsDeps } from "./style-actions.js";
+import { cellNumberFormat, columnStyleUnder, styleInColumn } from "./style-in-column.js";
 import { checkStylePart } from "./style-parts.js";
 import {
   beginGridTransactionAdmission,
@@ -1119,6 +1120,7 @@ export class GridImpl implements Grid {
         onDataProblem: (problem) =>
           announceDataProblem(problem, this.listeners["data-problem"], this.lifetime),
       });
+    tellOpenedAboveLimit(this.store, this.listeners["data-problem"], this.lifetime);
 
     this.loadable = this.store instanceof SheetwriteStore ? this.store : null;
     // A host store keeps the generation of the engine it was built on.
@@ -4277,7 +4279,7 @@ export class GridImpl implements Grid {
       cellEditText(
         stored.resolved,
         column.type,
-        stored.style.numberFormat ?? column.cellStyle?.numberFormat ?? column.numberFormat,
+        cellNumberFormat(stored.style, column),
         column.numberLocale,
       );
 
@@ -6260,7 +6262,7 @@ export class GridImpl implements Grid {
       col: anchor.col,
     });
     const column = this.sheet().columns[anchor.col];
-    const style: CellStyle = { ...column?.cellStyle, ...cell.style };
+    const style = styleInColumn(column, cell.style);
     // Without a style's format the cell shows its column's, as the canvas paints it.
     const number_format = style.numberFormat ?? column?.numberFormat;
     return number_format === undefined ? style : { ...style, numberFormat: number_format };
@@ -6474,7 +6476,7 @@ export class GridImpl implements Grid {
 
     const add = (style: CellStyle, column: Column): void => {
       for (const command of COMMAND_STATE_ACTIVITY_COMMANDS) {
-        const bit = formatting_command_active(command, style, column.cellStyle)
+        const bit = formatting_command_active(command, style, columnStyleUnder(column, style))
           ? ACTIVITY_ON
           : ACTIVITY_OFF;
         summary[command] = (summary[command] ?? 0) | bit;
@@ -7364,6 +7366,5 @@ function auto_fit_cell(
   if (!column) return null;
 
   const cell_style = view.styles[view.styleIds[value_index] ?? 0] ?? EMPTY_STYLE;
-  const style = column.cellStyle ? { ...column.cellStyle, ...cell_style } : cell_style;
-  return { value, style, column };
+  return { value, style: styleInColumn(column, cell_style), column };
 }

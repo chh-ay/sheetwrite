@@ -83,6 +83,9 @@ variable DEFAULT_MAX_CHANGE
 variable DEFAULT_MAX_ITERATIONS
   100
 
+variable DEFAULT_SNAPSHOT_RESOURCE_LIMITS
+  Readonly<SnapshotResourceLimits>
+
 variable DEFAULT_WORKBOOK_TABLE_RESOURCE_LIMITS
   Readonly<WorkbookTableResourceLimits>
 
@@ -290,7 +293,7 @@ interface XlsxCellToWrite
 
 class XlsxCells
   class XlsxCells {
-    constructor(engine: EngineInstance, file: Uint8Array, cells_max: number);
+    constructor(engine: EngineInstance, file: Uint8Array, filled_cells_max: number);
     #call: <T>(work: (file: XlsxImport) => T) => T;
     #file: XlsxImport | undefined;
     #generation: number;
@@ -318,7 +321,7 @@ class XlsxCells
     }[];
     takeMarkup: (sheet: number) => Uint8Array;
     valuesIn: (sheet: number, area: XlsxArea) => XlsxValue[];
-    static read: (file: Uint8Array, cellsMax: number, unpackedBytes: number) => Promise<XlsxCells>
+    static read: (file: Uint8Array, filledCellsMax: number, unpackedBytes: number) => Promise<XlsxCells>
   }
 
 class XlsxFile
@@ -330,7 +333,7 @@ class XlsxFile
     #file: XlsxExport;
     #generation: number;
     #is_disposed: boolean;
-    #lost: XlsxLostFormula[];
+    #lost: XlsxLostContent[];
     #release: () => void;
     addPart: ({
       name,
@@ -342,7 +345,7 @@ class XlsxFile
     cellCount: number;
     dispose: () => void;
     finish: (workbook: XlsxWorkbookParts) => void;
-    lostFormulas: () => readonly XlsxLostFormula[];
+    lostContent: () => readonly XlsxLostContent[];
     take: () => Uint8Array;
     writePlainSheet: (groups: Iterable<readonly XlsxCellToWrite[]>) => Generator<void, void>;
     writeSheet: (sheet: SheetId, formatOf: (column: number, style: CellStyle | undefined) => number, merges: readonly MergeRange[], replaced: readonly XlsxCellToWrite[], spell?: SpellFormula) => Generator<void, void>;
@@ -618,13 +621,19 @@ function sheetNameKey
 function sortScalars
   (values: Iterable<CellScalar>): CellScalar[]
 
+function styleInColumn
+  (column: StyledColumn | undefined, own: CellStyle): CellStyle
+
+function styleKey
+  (style: CellStyle): string
+
 function validWorkbookTableXmlElement
   (value: unknown, expectedName: string, budget?: {
     nodes: number;
     characters: number;
   }): boolean
 
-function validateBuiltWorkbookSnapshot
+function validatePlainWorkbookSnapshot
   (input: unknown, options?: SnapshotValidationOptions): DocumentValidationResult
 
 function validateSheetName

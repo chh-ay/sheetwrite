@@ -69,11 +69,12 @@ export {
   type RangeRule,
 } from "./pivot-group-items.js";
 export {
+  DEFAULT_SNAPSHOT_RESOURCE_LIMITS,
   DEFAULT_MAX_CHANGE,
   DEFAULT_MAX_ITERATIONS,
   MAX_ITERATIONS,
   MAX_VALIDATION_FORMULA_LENGTH,
-  validateBuiltWorkbookSnapshot,
+  validatePlainWorkbookSnapshot,
   validateWorkbookSnapshot,
 } from "./document-protocol.js";
 export { borrowEngine } from "./engine.js";
@@ -113,6 +114,8 @@ export {
 } from "./snapshot-check.js";
 export { isDynamicDateFilter } from "./store/autofilter.js";
 export { MAX_VALIDATION_RULES } from "./store/ranges.js";
+export { styleKey } from "./style-dictionary.js";
+export { styleInColumn } from "./style-in-column.js";
 export { sortScalars } from "./text-order.js";
 export {
   DEFAULT_WORKBOOK_TABLE_RESOURCE_LIMITS,

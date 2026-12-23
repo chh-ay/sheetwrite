@@ -16,6 +16,7 @@ import { formatColor } from "./number-colors.js";
 import { paintCornerCheck, paintRowCheckAt } from "./row-check-paint.js";
 import { farEdgeBand, type PaintDamage, scrollStrip } from "./scroll-strip.js";
 import { KIND_ERROR } from "./store/wire-tags.js";
+import { alignInColumn, columnStyleUnder } from "./style-in-column.js";
 import type {
   CellAlign,
   CellBorder,
@@ -1376,17 +1377,16 @@ export function paintFrame(
         !merge &&
         text_right === undefined &&
         !empty_value(value) &&
-        (style.align ?? layout.columns[col]?.cellStyle?.align) === "centerAcrossSelection"
+        alignInColumn(layout.columns[col], style) === "centerAcrossSelection"
       ) {
         for (let k = cj + 1; k < n_cols; k++) {
           const next_col = view.cols[k]!;
           const next = ri * n_cols + k;
-          const next_align =
-            view.styles[view.styleIds[next]!]?.align ?? layout.columns[next_col]?.cellStyle?.align;
+          const next_style = view.styles[view.styleIds[next]!];
           if (
             next_col !== view.cols[k - 1]! + 1 ||
             view.values[next] != null ||
-            next_align !== "centerAcrossSelection"
+            alignInColumn(layout.columns[next_col], next_style) !== "centerAcrossSelection"
           )
             break;
           spill_right = col_x[next_col + 1]! - scroll_left + g;
@@ -1830,7 +1830,7 @@ function effective_style(
   style_key: number,
   style_cache: Map<number, CellStyle>,
 ): CellStyle {
-  const column_style = layout.columns[col]?.cellStyle;
+  const column_style = columnStyleUnder(layout.columns[col], style);
   if (column_style === undefined) return style;
   let effective = style_cache.get(style_key);
   if (effective === undefined) {

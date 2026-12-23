@@ -188,6 +188,12 @@ export interface CellStyle {
   wrap?: boolean;
   /** Border overrides for the cell's individual sides. */
   border?: CellBorders;
+  /**
+   * The cell shows nothing of its column's `cellStyle`, so what this style leaves out has its
+   * default: no fill in a filled column, for example. An imported Excel cell has it where its
+   * format lacks something of its column's.
+   */
+  ignoresColumn?: boolean;
 }
 
 /**

@@ -40,7 +40,7 @@ class CellStore
     addExternalSheet: (book: string, sheet: string, n_cols: number, row_count: number) => number;
     addPagedSheet: (n_cols: number, row_count: number, chunk_rows: number, byte_budget: number, max_dirty_cells: number) => number;
     addRows: (sheet: number, at: number, count: number) => LostFormulas | undefined;
-    addSheet: (n_cols: number, row_count: number) => number;
+    addSheet: (n_cols: number, row_count: number, expected_cells?: number | null) => number;
     admitSourceRange: (sheet: number, r0: number, c0: number, r1: number, c1: number) => boolean;
     aggregate: (sheet: number, column: number, op: number) => number;
     alwaysCalculatedCells: () => Uint32Array;
@@ -86,7 +86,6 @@ class CellStore
     getWindow: (sheet: number, row_start: number, row_end: number, columns: Uint32Array | number[]) => WindowView;
     getWindowRows: (sheet: number, rows: Uint32Array | number[], columns: Uint32Array | number[]) => WindowView;
     insertCols: (sheet: number, at: number, count: number) => LostFormulas | undefined;
-    isLocalPaged: (sheet: number) => boolean;
     isPaged: (sheet: number) => boolean;
     keepUnsavedCells: () => void;
     loadedSpans: (sheet: number, start_row: number, end_row: number, column: number) => Uint32Array;
@@ -166,7 +165,6 @@ class CellStore
     setSheetOrder: (order: Uint32Array | number[]) => boolean;
     setSparseBlock: (sheet: number, start_row: number, start_col: number, rows: number, columns: number, offsets: Uint32Array | number[], kinds: Uint8Array | number[], numbers: Float64Array | number[], text_buf: Uint8Array | number[], text_offsets: Uint32Array | number[], styles: Uint32Array | number[], formula_offsets: Uint32Array | number[], formula_sources: string[]) => number;
     setSpillBlockers: (sheet: number, bounds: Uint32Array | number[]) => boolean;
-    setStorageLimits: (dense_cells: number, local_paged_cells: number) => void;
     setStoredArithmeticColumn: (table: string, column: number, kind: number, ids: Int32Array | number[], base: number, magnitude: number) => boolean;
     setStoredNumberColumn: (table: string, column: number, kind: number, ids: Int32Array | number[], numbers: Float64Array | number[]) => boolean;
     setStoredTable: (id: string, name: string, rows: number, column_ids: string[]) => boolean;
@@ -183,6 +181,8 @@ class CellStore
     spillAnchorRow: (sheet: number, row: number, column: number) => number;
     spillDerivedMask: (sheet: number, row_start: number, row_end: number, columns: Uint32Array | number[]) => Uint8Array;
     spillRanges: (sheet: number) => Uint32Array;
+    storedCells: () => number;
+    storedCellsAtMost: () => number;
     stringPoolEpoch: () => number;
     takeMovedObjects: () => string | undefined;
     takeSpillHolderChanges: () => Uint32Array | undefined;
@@ -361,7 +361,7 @@ interface InitOutput
       number,
       number];
     readonly cellstore_addRows: (a: number, b: number, c: number, d: number) => number;
-    readonly cellstore_addSheet: (a: number, b: number, c: number) => [number,
+    readonly cellstore_addSheet: (a: number, b: number, c: number, d: number) => [number,
       number,
       number];
     readonly cellstore_admitSourceRange: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
@@ -424,7 +424,6 @@ interface InitOutput
       number,
       number];
     readonly cellstore_insertCols: (a: number, b: number, c: number, d: number) => number;
-    readonly cellstore_isLocalPaged: (a: number, b: number) => number;
     readonly cellstore_isPaged: (a: number, b: number) => number;
     readonly cellstore_keepUnsavedCells: (a: number) => void;
     readonly cellstore_loadedSpans: (a: number, b: number, c: number, d: number, e: number) => [number,
@@ -529,7 +528,6 @@ interface InitOutput
     readonly cellstore_setSheetOrder: (a: number, b: number, c: number) => number;
     readonly cellstore_setSparseBlock: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number, r: number, s: number, t: number, u: number, v: number) => number;
     readonly cellstore_setSpillBlockers: (a: number, b: number, c: number, d: number) => number;
-    readonly cellstore_setStorageLimits: (a: number, b: number, c: number) => void;
     readonly cellstore_setStoredArithmeticColumn: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => number;
     readonly cellstore_setStoredNumberColumn: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => number;
     readonly cellstore_setStoredTable: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => number;
@@ -554,6 +552,8 @@ interface InitOutput
       number];
     readonly cellstore_spillRanges: (a: number, b: number) => [number,
       number];
+    readonly cellstore_storedCells: (a: number) => number;
+    readonly cellstore_storedCellsAtMost: (a: number) => number;
     readonly cellstore_stringPoolEpoch: (a: number) => number;
     readonly cellstore_takeMovedObjects: (a: number) => [number,
       number];
@@ -866,6 +866,12 @@ class NumberFormatter
     showText: (text: string, code: string) => string
   }
 
+interface PageDownload
+  export interface PageDownload {
+    readonly address: URL;
+    readonly response: Promise<Response | void>;
+  }
+
 class PivotFields
   class PivotFields {
     [Symbol.dispose]: () => void;
@@ -988,7 +994,7 @@ class XlsxExport
 
 class XlsxImport
   class XlsxImport {
-    constructor(file: Uint8Array | number[], cells_max: number);
+    constructor(file: Uint8Array | number[], filled_cells_max: number);
     [Symbol.dispose]: () => void;
     cellCounts: () => Uint32Array;
     columnFormats: (sheet: number) => Uint32Array;
@@ -1031,6 +1037,9 @@ function convertXlsxFormulas
 
 function createEngine
   (source?: EngineSource | WebAssembly.Module): Promise<EngineInstance>
+
+function createEngineFromModule
+  (module: WebAssembly.Module): EngineInstance
 
 function csvUsedSize
   (store: CellStore, sheet: number, columns: Uint32Array | number[], rows?: Uint32Array | number[] | null): Uint32Array

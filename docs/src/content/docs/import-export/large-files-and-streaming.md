@@ -80,7 +80,7 @@ Every XLSX table/workbook path shares `XlsxWorkbookOptions`:
 
 | Option | Meaning |
 | --- | --- |
-| `maxCells` | Logical accepted cells; default `4_194_304`, four whole columns at Excel's 1,048,576-row limit. |
+| `maxCells` | Cells with content or a format; default `25_000_000`, as many as a workbook's edits may fill. |
 | `resourceLimits` | Override specific input, archive, XML, dimension, preservation and output budgets. |
 | `signal` | Checked before the work and once per ZIP entry, worksheet and chunk of XML elements or cells, never once per cell. |
 | `onWarning` | Report what the file loses, as structured warnings; one conversion reports at most 64 warnings. |

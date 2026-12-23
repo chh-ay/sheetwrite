@@ -69,6 +69,13 @@ const loader = createLoader(async (source) => {
 
 export const { load, isLoaded } = loader;
 
+/** Like `createEngine` with the compiled primary of a running engine, but at once. */
+export function createEngineFromModule(module) {
+  const engine = createInstance();
+  engine.initSync({ module });
+  return engine;
+}
+
 /** Create an independently collectible engine, optionally reusing compiled code. */
 export async function createEngine(source) {
   const modules = engineModulesOf(source);

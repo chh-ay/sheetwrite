@@ -35,7 +35,7 @@ export interface XlsxResourceLimits {
   maxRowsPerSheet: number;
   /** Columns in any worksheet; 16,384 by default and at most. */
   maxColumnsPerSheet: number;
-  /** Cells accounted by the active conversion path; defaults to 4,194,304. */
+  /** Cells with content or a format, in all sheets; defaults to 25,000,000. */
   maxCells: number;
   /** Aggregate merged ranges; defaults to 100,000. */
   maxMerges: number;
@@ -132,7 +132,7 @@ export interface XlsxWorkbookOptions {
    * `signal.reason`, not with a `SheetwriteError`.
    */
   signal?: AbortSignal;
-  /** Cells accounted by the active conversion path; defaults to 4,194,304. */
+  /** Cells with content or a format, in all sheets; defaults to 25,000,000. */
   maxCells?: number;
   /** Positive overrides for every XLSX resource dimension except `maxCells`. */
   resourceLimits?: Partial<Omit<XlsxResourceLimits, "maxCells">>;

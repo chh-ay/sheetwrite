@@ -17,6 +17,7 @@ import {
   isCellIndent,
   isCellPatternStyle,
   sanitizeGradientFill,
+  styleInColumn,
 } from "@sheetwrite/core/codec";
 
 import {
@@ -719,12 +720,9 @@ export class StylesRegistry {
   }
 
   #register_cell(column: SheetColumn, style: CellStyle | undefined): number {
-    const merged: CellStyle = { ...column.cellStyle, ...style };
-    const has_style = Object.keys(merged).length > 0;
-    return this.register(
-      has_style ? merged : undefined,
-      merged.numberFormat ?? column.numberFormat,
-    );
+    const { ignoresColumn: _, ...shown } = styleInColumn(column, style ?? {});
+    const has_style = Object.keys(shown).length > 0;
+    return this.register(has_style ? shown : undefined, shown.numberFormat ?? column.numberFormat);
   }
 
   registerDifferential(style: CellStyle): number {

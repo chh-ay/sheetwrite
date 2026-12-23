@@ -60,6 +60,23 @@ export interface EngineModules {
   readonly families: Readonly<Record<EngineFamily, WebAssembly.Module>>;
 }
 
+/** An engine download that a page's HTML started. */
+export interface PageDownload {
+  /** The address the page asked for. After a redirect, `Response.url` is another one. */
+  readonly address: URL;
+  /** The answer, or nothing when the request failed. */
+  readonly response: Promise<Response | void>;
+}
+
+declare global {
+  /**
+   * The engine download that the page's HTML started, for the loader to take
+   * over; it sets `null` with the first download. `engineDownloadScript` from
+   * `@sheetwrite/core/engine-download` writes the script that sets it.
+   */
+  var sheetwriteEngineDownload: PageDownload | null | undefined;
+}
+
 /**
  * Whether the WASM module has finished initializing.
  *
@@ -89,6 +106,14 @@ export type EngineInstance = Omit<typeof WasmExports, "default"> & {
 export declare function createEngine(
   source?: EngineSource | WebAssembly.Module,
 ): Promise<EngineInstance>;
+
+/**
+ * `createEngine` with the compiled primary of a running engine, without waiting.
+ *
+ * @param module - The running engine's `getModule()`.
+ * @returns The new engine, with its own memory; `retire()` releases it.
+ */
+export declare function createEngineFromModule(module: WebAssembly.Module): EngineInstance;
 
 /**
  * A family of engine functions in its own module, loaded when a formula

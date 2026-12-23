@@ -144,6 +144,8 @@ export const API_ENTRY_PURPOSES: Readonly<Record<string, string>> = {
     "Keep unsent edits in the browser's IndexedDB so they survive a reload.",
   "@sheetwrite/core/browser/history": "Keep version history in the browser's IndexedDB.",
   "@sheetwrite/core/dashboards": "Dashboard sheets with KPI cards, charts, pivots and slicers.",
+  "@sheetwrite/core/engine-download":
+    "Let a page download the engine beside its JavaScript, with any bundler.",
   "@sheetwrite/core/external-links":
     "Formulas that read other workbooks, and updating their values.",
   "@sheetwrite/core/functions":
@@ -152,6 +154,8 @@ export const API_ENTRY_PURPOSES: Readonly<Record<string, string>> = {
   "@sheetwrite/core/pivots": "Pivot tables, with their field list and PivotCharts.",
   "@sheetwrite/core/shell": "The ribbon, name box, formula bar and sheet tabs around a grid.",
   "@sheetwrite/core/sync": "Save edits to your server, edit together, and resolve conflicts.",
+  "@sheetwrite/core/vite":
+    "The Vite plugin that lets pages download the engine beside their JavaScript.",
   "@sheetwrite/core/worker": "Draw the grid in a web worker.",
   "@sheetwrite/charts/svg": "Draw a chart as a standalone SVG element, outside a grid.",
   "@sheetwrite/wasm/modules":
