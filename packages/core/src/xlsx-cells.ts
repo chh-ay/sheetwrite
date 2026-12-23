@@ -113,10 +113,10 @@ export class XlsxCells {
   private constructor(
     readonly engine: EngineInstance,
     file: Uint8Array,
-    cells_max: number,
+    filled_cells_max: number,
   ) {
     try {
-      this.#file = new engine.XlsxImport(file, cells_max);
+      this.#file = new engine.XlsxImport(file, filled_cells_max);
     } catch (error) {
       this.#release();
       throw engineFailure(error, this.#generation);
@@ -124,19 +124,23 @@ export class XlsxCells {
   }
 
   /**
-   * `cellsMax` is rows times columns of one sheet, and `unpackedBytes` the size of all parts of the
-   * file.
+   * `filledCellsMax` is the most cells of all sheets with a value, a formula or a format, and
+   * `unpackedBytes` the size of all parts of the file.
    */
-  static async read(file: Uint8Array, cellsMax: number, unpackedBytes: number): Promise<XlsxCells> {
+  static async read(
+    file: Uint8Array,
+    filledCellsMax: number,
+    unpackedBytes: number,
+  ): Promise<XlsxCells> {
     await loadEngineFamilies(["xlsxImport"]);
     const engine = availableEngine();
     const bytes_used = engine.getMemory().buffer.byteLength;
     if (bytes_used + unpackedBytes * ENGINE_BYTES_PER_FILE_BYTE > ENGINE_BYTES_MAX) {
       const { assertRoomForXlsx: assert_room } = await import("./xlsx-rehearsal.js");
-      await assert_room(engine, file, cellsMax);
+      await assert_room(engine, file, filledCellsMax);
     }
 
-    const cells = new XlsxCells(availableEngine(), file, cellsMax);
+    const cells = new XlsxCells(availableEngine(), file, filledCellsMax);
 
     // A sheet gets its size when the cells go to a store, and that has to know every spill. A
     // module that doesn't load now is asked for again when its formulas calculate.

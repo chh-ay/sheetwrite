@@ -21,9 +21,9 @@ const SPARE_MIB = 8;
 export async function assertRoomForXlsx(
   engine: EngineInstance,
   file: Uint8Array,
-  cellsMax: number,
+  filledCellsMax: number,
 ): Promise<void> {
-  const bytes = await workbook_memory(engine, file, cellsMax);
+  const bytes = await workbook_memory(engine, file, filledCellsMax);
   const fits =
     bytes !== undefined && engine.hasRoomFor(Math.ceil((COPIES * bytes) / MIB) + SPARE_MIB);
   if (fits) return;
@@ -43,18 +43,24 @@ export async function assertRoomForXlsx(
 async function workbook_memory(
   engine: EngineInstance,
   file: Uint8Array,
-  cells_max: number,
+  filled_cells_max: number,
 ): Promise<number | undefined> {
   const rehearsal = await createEngine(engine.getModule());
   const memory = rehearsal.getMemory();
   const bytes_before = memory.buffer.byteLength;
 
   try {
-    const cells = new rehearsal.XlsxImport(file, cells_max);
+    const cells = new rehearsal.XlsxImport(file, filled_cells_max);
     const sizes = cells.sheetSizes();
+    const cell_counts = cells.cellCounts();
     const store = new rehearsal.CellStore();
     const handles = cells.sheetNames().map((name, sheet) => {
-      const handle = store.addSheet(sizes[2 * sheet + 1] ?? 0, sizes[2 * sheet] ?? 0);
+      // The count decides whether a sheet takes memory for its whole area, so the import gives it too.
+      const handle = store.addSheet(
+        sizes[2 * sheet + 1] ?? 0,
+        sizes[2 * sheet] ?? 0,
+        cell_counts[sheet],
+      );
       store.setSheetName(handle, name, name);
       return handle;
     });

@@ -84,6 +84,7 @@ import {
   registerHostCallerRecalculation,
   registerStoreEngine,
 } from "./store/engine-registry.js";
+import { cellsToFill, expectFilledCells } from "./store/filled-cells.js";
 import { requestMissingCode } from "./store/missing-code.js";
 import { StoreMutationPolicy } from "./store/mutation-policy.js";
 import { addRowGroup, collapseRowGroup, removeRowGroup } from "./store/ranges.js";
@@ -241,6 +242,8 @@ export class SheetwriteStore implements Store {
   private readonly transaction_resource_limits: Readonly<TransactionResourceLimits>;
   /** Document limits a snapshot of this store must meet; row and column inserts are held to them. */
   private readonly snapshot_resource_limits: Readonly<SnapshotResourceLimits>;
+  /** The most filled cells that this person's edits may take the workbook to. */
+  private readonly filled_cells_max: number;
   private document_id?: string;
   private document_version?: number;
   /** Engine generation at construction; a different current value means the instance stopped. */
@@ -271,25 +274,19 @@ export class SheetwriteStore implements Store {
       resourceLimits: options.snapshotResourceLimits,
     });
 
+    const { maxFilledCells: max } = this.snapshot_resource_limits;
+    // With a data source, the store holds only the cells in view.
+    this.filled_cells_max = storage === "paged" ? Infinity : max;
+    const filled_cells = cellsToFill(workbook, data);
+    if (filled_cells > this.filled_cells_max) {
+      throw new SnapshotResourceError("maxFilledCells", max, filled_cells);
+    }
+
     try {
-      this.data_engine = new StoreDataEngine(
-        workbook,
-        data,
-        options,
-        this.snapshot_resource_limits,
-      );
+      this.data_engine = new StoreDataEngine(workbook, data, options);
     } catch (error) {
       if (error instanceof SheetwriteError || !is_snapshot_allocation_failure(error)) throw error;
-      const resource = storage === "dense" ? "maxDenseCells" : "maxLogicalCellsPerSheet";
-      let actual = 0;
-      for (const sheet of workbook.sheets) {
-        const cells = sheet.rowCount * sheet.columns.length;
-        actual = storage === "dense" ? actual + cells : Math.max(actual, cells);
-      }
-
-      throw new SnapshotResourceError(resource, this.snapshot_resource_limits[resource], actual, {
-        cause: error,
-      });
+      throw new SnapshotResourceError("maxFilledCells", max, filled_cells, { cause: error });
     }
 
     this.policy = new StoreMutationPolicy(
@@ -323,6 +320,7 @@ export class SheetwriteStore implements Store {
     });
     let store: SheetwriteStore | undefined;
     try {
+      expectFilledCells(workbook, snapshot, cells);
       store = new SheetwriteStore(workbook, undefined, options);
       store.document_id = snapshot.documentId;
       store.document_version = snapshot.version;
@@ -1197,9 +1195,18 @@ export class SheetwriteStore implements Store {
       if (unloaded) return { status: "rejected", epoch: this.epoch, issues: [unloaded] };
     }
 
+    const cells_max = source === "local" && !is_history_step ? this.filled_cells_max : Infinity;
+    const too_many_cells = this.engine.filled.issueBefore(effective_tx.patches, cells_max);
+    if (too_many_cells) return { status: "rejected", epoch: this.epoch, issues: [too_many_cells] };
+
     const remote_load = source === "remote" && options.localReplay !== true;
+    const filled_before = this.engine.filled.countNearLimit(effective_tx.patches, cells_max);
     // All or nothing: when the engine refuses an operation, the ones before it are rolled back.
-    const prefix = rollbackPrefix(effective_tx.patches);
+    // An edit that fills too many cells is rolled back as a whole.
+    const prefix =
+      filled_before === undefined
+        ? rollbackPrefix(effective_tx.patches)
+        : effective_tx.patches.length;
     const inverses =
       requested_inverses ??
       (prefix > 0 ? this.rollback_controller().inverses("rollback") : undefined);
@@ -1243,6 +1250,14 @@ export class SheetwriteStore implements Store {
         issues: [index < 0 ? refused : { ...refused, operationIndex: index }],
       };
     }
+
+    const too_many = this.engine.filled.issueAfter(filled_before, cells_max);
+    if (too_many) {
+      this.roll_back(effects.appliedPatches, remote_load, inverses);
+      return { status: "rejected", epoch: this.epoch, issues: [too_many] };
+    }
+
+    this.engine.filled.applied(effects.appliedPatches);
     this.engine.unsaved.forget();
     if (!requested_inverses) inverses?.dispose();
 
@@ -1513,7 +1528,7 @@ export class SheetwriteStore implements Store {
     return undefined;
   }
 
-  /** Every sheet's dimensions now, and where its cells live, for {@link SheetGrowth}. */
+  /** Every sheet's dimensions now, for {@link SheetGrowth}. */
   private sheet_growth(): SheetGrowth {
     const sheets = new Map<SheetId, SheetDimensions>();
     for (const sheet of this.engine.getWorkbook().sheets) {
@@ -1521,11 +1536,6 @@ export class SheetwriteStore implements Store {
         name: sheet.name,
         rows: sheet.rowCount,
         columns: sheet.columns.length,
-        storage: this.engine.isPaged(sheet.id)
-          ? "paged"
-          : this.engine.isLocalPaged(sheet.id)
-            ? "local"
-            : "dense",
       });
     }
     return new SheetGrowth(sheets, this.snapshot_resource_limits);

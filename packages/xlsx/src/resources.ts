@@ -228,18 +228,14 @@ export function engineSnapshotLimits(
     maxSheets: context.limits.maxSheets,
     maxRowsPerSheet: context.limits.maxRowsPerSheet,
     maxColumnsPerSheet: context.limits.maxColumnsPerSheet,
-    maxLogicalCellsPerSheet: context.limits.maxRowsPerSheet * context.limits.maxColumnsPerSheet,
     maxMetadataEntries: Number.MAX_SAFE_INTEGER,
     maxSerializedBytes: context.limits.maxTotalUncompressedBytes,
   };
 }
 
-/** The snapshot options of the codec: its own limits, without live dense-store allocation ceilings. */
+/** The snapshot options of the codec: its own limits. */
 function codec_snapshot_options(context: XlsxCodecContext): SnapshotValidationOptions {
-  return {
-    storage: "paged",
-    resourceLimits: { ...engineSnapshotLimits(context), maxDenseCells: 0 },
-  };
+  return { storage: "paged", resourceLimits: engineSnapshotLimits(context) };
 }
 
 /** Validate a sparse codec snapshot from outside the codec, such as one passed to export. */

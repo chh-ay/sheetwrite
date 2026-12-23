@@ -46,9 +46,10 @@ import {
   validateRelationshipShape,
 } from "./data-model.js";
 import { isExcelName } from "./defined-name.js";
-import { errorMessage } from "./error-text.js";
+import { errorMessage, type SheetwriteErrorMessage } from "./error-text.js";
 import { SheetwriteError } from "./errors.js";
 import { validateExternalLinksShape } from "./external-link.js";
+import { tooManyFilledCells } from "./filled-cells-text.js";
 import {
   cloneCellHyperlink,
   isSafeExternalHyperlink,
@@ -477,33 +478,24 @@ export interface SnapshotResourceLimits {
   maxMetadataEntries: number;
   /** UTF-8 JSON bytes inspected while validating a snapshot; defaults to 512 MiB. */
   maxSerializedBytes: number;
-  /** Logical row-by-column cells in any sheet; defaults to 4,294,967,295. */
-  maxLogicalCellsPerSheet: number;
   /**
-   * Aggregate cells allocated by dense storage; defaults to 5,000,000, the
-   * engine's ceiling. A larger value is capped at the ceiling; a dense sheet
-   * past it continues in local pages.
+   * Cells of the whole workbook that have content or a format of their own;
+   * 25,000,000 by default and at most. Empty cells don't count, however large
+   * the sheets are. Sheets with a data source don't count either.
    */
-  maxDenseCells: number;
-  /**
-   * Most cells in total across local sheets. Local sheets are the sheets of a
-   * dense-storage workbook past `maxDenseCells`, which the engine keeps in
-   * pages it never evicts; defaults to 20,000,000, the engine's ceiling. A
-   * larger value is capped at the ceiling; 0 refuses every sheet past
-   * `maxDenseCells`.
-   */
-  maxLocalPagedCells: number;
+  maxFilledCells: number;
 }
 
 /**
- * The engine's own ceilings on dense and local-page cells. The engine is
- * given the host's limits, capped at these, so core and engine place and
- * refuse sheets the same way.
+ * The most rows of a sheet with this many columns. The engine numbers a sheet's
+ * cells with 32 bits, so a sheet of all Excel's columns has fewer rows than Excel's.
  */
-const ENGINE_STORAGE_CEILINGS = {
-  maxDenseCells: 5_000_000,
-  maxLocalPagedCells: 20_000_000,
-} as const;
+export function rowsThatFit(
+  columns: number,
+  limits: Pick<SnapshotResourceLimits, "maxRowsPerSheet">,
+): number {
+  return Math.min(limits.maxRowsPerSheet, Math.floor(0xffff_ffff / Math.max(columns, 1)));
+}
 
 /** Conservative defaults that allow a sheet as tall as Excel's. */
 export const DEFAULT_SNAPSHOT_RESOURCE_LIMITS: Readonly<SnapshotResourceLimits> = Object.freeze({
@@ -518,11 +510,8 @@ export const DEFAULT_SNAPSHOT_RESOURCE_LIMITS: Readonly<SnapshotResourceLimits> 
   // Bound synchronous JSON-safety traversal without constructing a JSON string.
   // The 4,194,304 cells an XLSX import allows take about 320 MiB of JSON.
   maxSerializedBytes: 512 * 1024 * 1024,
-  // Bound logical sheet area even when paged storage defers physical allocation.
-  maxLogicalCellsPerSheet: 0xffff_ffff,
-  maxDenseCells: ENGINE_STORAGE_CEILINGS.maxDenseCells,
-  // Bound local pages, which a full sheet fills at about 13 bytes a cell.
-  maxLocalPagedCells: ENGINE_STORAGE_CEILINGS.maxLocalPagedCells,
+  // At 13 bytes each, full sheets take about 325 MB.
+  maxFilledCells: 25_000_000,
 });
 
 /** Validation and allocation policy for an untrusted workbook snapshot. */
@@ -531,11 +520,30 @@ export interface SnapshotValidationOptions {
   storage?: SnapshotStorageMode;
   /**
    * Overrides for the snapshot size limits. They are non-negative safe integers
-   * merged over `DEFAULT_SNAPSHOT_RESOURCE_LIMITS`; `maxDenseCells` and
-   * `maxLocalPagedCells` are capped at the engine's ceilings. More rows or
-   * columns than Excel's sheet has are refused.
+   * merged over `DEFAULT_SNAPSHOT_RESOURCE_LIMITS`; a higher `maxFilledCells`
+   * counts as the default. More rows or columns than Excel's sheet has are
+   * refused.
    */
   resourceLimits?: Partial<SnapshotResourceLimits>;
+}
+
+function snapshot_resource_message(
+  resource: keyof SnapshotResourceLimits,
+  limit: number,
+  actual: number,
+): SheetwriteErrorMessage {
+  if (actual <= limit) {
+    return errorMessage(
+      "snapshot-allocation-failed",
+      `Snapshot allocation failed for ${actual} within ${resource} limit ${limit}`,
+    );
+  }
+
+  if (resource === "maxFilledCells") return tooManyFilledCells(actual, limit);
+  return errorMessage(
+    "snapshot-limit-exceeded",
+    `Snapshot ${resource} limit ${limit} exceeded by ${actual}`,
+  );
 }
 
 /** Stable resource failure raised by direct workbook construction paths. */
@@ -558,15 +566,7 @@ export class SnapshotResourceError extends SheetwriteError {
     super(
       "resource-limit",
       "snapshot-allocate",
-      actual > limit
-        ? errorMessage(
-            "snapshot-limit-exceeded",
-            `Snapshot ${resource} limit ${limit} exceeded by ${actual}`,
-          )
-        : errorMessage(
-            "snapshot-allocation-failed",
-            `Snapshot allocation failed for ${actual} within ${resource} limit ${limit}`,
-          ),
+      snapshot_resource_message(resource, limit, actual),
       { cause: options?.cause, context: { resource, limit, actual } },
     );
   }
@@ -632,9 +632,7 @@ const SNAPSHOT_RESOURCE_KEYS = [
   "maxColumnsPerSheet",
   "maxMetadataEntries",
   "maxSerializedBytes",
-  "maxLogicalCellsPerSheet",
-  "maxDenseCells",
-  "maxLocalPagedCells",
+  "maxFilledCells",
 ] as const satisfies readonly (keyof SnapshotResourceLimits)[];
 
 /** Why a slicer or timeline is refused; see `Slicer` and `Timeline`. */
@@ -715,7 +713,10 @@ function resource_validation_error(
   return {
     path,
     code: "resource-limit",
-    message: `Snapshot ${resource} limit ${limit} exceeded by ${actual}`,
+    message:
+      resource === "maxFilledCells"
+        ? tooManyFilledCells(actual, limit).text
+        : `Snapshot ${resource} limit ${limit} exceeded by ${actual}`,
   };
 }
 
@@ -762,8 +763,8 @@ function resolve_snapshot_validation_options(
 
 /**
  * `DEFAULT_SNAPSHOT_RESOURCE_LIMITS` with validated `overrides` over it, and
- * `maxDenseCells` and `maxLocalPagedCells` capped at the engine's ceilings,
- * which `assertWorkbookAllocationLimits` returns to the store.
+ * `maxFilledCells` at most its default. `assertWorkbookAllocationLimits`
+ * returns them to the store.
  */
 function resolve_snapshot_resource_limits(
   overrides: Partial<SnapshotResourceLimits> = {},
@@ -773,44 +774,16 @@ function resolve_snapshot_resource_limits(
     const override = overrides[resource];
     if (override !== undefined) limits[resource] = override;
   }
-  limits.maxDenseCells = Math.min(limits.maxDenseCells, ENGINE_STORAGE_CEILINGS.maxDenseCells);
-  limits.maxLocalPagedCells = Math.min(
-    limits.maxLocalPagedCells,
-    ENGINE_STORAGE_CEILINGS.maxLocalPagedCells,
+  limits.maxFilledCells = Math.min(
+    limits.maxFilledCells,
+    DEFAULT_SNAPSHOT_RESOURCE_LIMITS.maxFilledCells,
   );
   return limits;
-}
-
-/** Cells a dense-storage workbook holds so far, by where the engine keeps them. */
-interface DenseStorageCells {
-  dense: number;
-  local: number;
-}
-
-/**
- * Places a sheet of `cells` cells of a dense-storage workbook as the engine
- * does, in snapshot order: in dense storage while the dense sheets fit
- * `maxDenseCells`, else in local pages while the local sheets fit
- * `maxLocalPagedCells`. Returns whether it fits either.
- */
-function place_dense_storage_sheet(
-  placed: DenseStorageCells,
-  cells: number,
-  limits: Readonly<SnapshotResourceLimits>,
-): boolean {
-  if (placed.dense + cells <= limits.maxDenseCells) placed.dense += cells;
-  else if (placed.local + cells <= limits.maxLocalPagedCells) placed.local += cells;
-  else return false;
-  return true;
 }
 
 function array_data_value(array: unknown[], index: number): unknown {
   const descriptor = Object.getOwnPropertyDescriptor(array, String(index));
   return descriptor?.enumerable && "value" in descriptor ? descriptor.value : undefined;
-}
-
-function product_exceeds(left: number, right: number, limit: number): boolean {
-  return left !== 0 && right > Math.floor(limit / left);
 }
 
 function preflight_snapshot_resources(
@@ -842,7 +815,7 @@ function preflight_snapshot_resources(
     }
   }
 
-  const placed: DenseStorageCells = { dense: 0, local: 0 };
+  let filled_cells = 0;
   let table_count = 0;
   for (let sheet_index = 0; sheet_index < sheets.length; sheet_index++) {
     const sheet = array_data_value(sheets, sheet_index);
@@ -868,27 +841,35 @@ function preflight_snapshot_resources(
       );
     }
 
-    if (nonNegativeInteger(row_count) && Array.isArray(columns)) {
-      if (product_exceeds(row_count, columns.length, limits.maxLogicalCellsPerSheet)) {
+    // Reading a file asks for paged storage: it needs no store, so any sheet of Excel's size is
+    // fine. A store checks this again before it takes the sheet.
+    if (options.storage === "dense" && nonNegativeInteger(row_count) && Array.isArray(columns)) {
+      const rows_max = rowsThatFit(columns.length, limits);
+      if (row_count > rows_max) {
         return resource_validation_error(
-          "maxLogicalCellsPerSheet",
-          limits.maxLogicalCellsPerSheet,
-          row_count * columns.length,
-          path,
+          "maxRowsPerSheet",
+          rows_max,
+          row_count,
+          `${path}.rowCount`,
         );
       }
+    }
 
-      if (options.storage === "dense") {
-        // The logical-cell check above keeps the product exact.
-        const cells = row_count * columns.length;
-        if (!place_dense_storage_sheet(placed, cells, limits)) {
-          return resource_validation_error(
-            "maxLocalPagedCells",
-            limits.maxLocalPagedCells,
-            placed.local + cells,
-            path,
-          );
-        }
+    const blocks = ownValue(sheet, "cells");
+    // With a data source, the store holds only the cells in view.
+    if (options.storage === "dense" && Array.isArray(blocks)) {
+      for (let index = 0; index < blocks.length; index++) {
+        const block = array_data_value(blocks, index);
+        const cells = isPlainRecord(block) ? ownValue(block, "cells") : undefined;
+        if (Array.isArray(cells)) filled_cells += cells.length;
+      }
+      if (filled_cells > limits.maxFilledCells) {
+        return resource_validation_error(
+          "maxFilledCells",
+          limits.maxFilledCells,
+          filled_cells,
+          `${path}.cells`,
+        );
       }
     }
 
@@ -1007,7 +988,6 @@ export function assertWorkbookAllocationLimits(
     }
   }
 
-  const placed: DenseStorageCells = { dense: 0, local: 0 };
   let metadata_entries = workbook.namedRanges?.length ?? 0;
   if (metadata_entries > limits.maxMetadataEntries) {
     throw new SnapshotResourceError(
@@ -1030,23 +1010,9 @@ export function assertWorkbookAllocationLimits(
       );
     }
 
-    if (product_exceeds(sheet.rowCount, sheet.columns.length, limits.maxLogicalCellsPerSheet)) {
-      throw new SnapshotResourceError(
-        "maxLogicalCellsPerSheet",
-        limits.maxLogicalCellsPerSheet,
-        sheet.rowCount * sheet.columns.length,
-      );
-    }
-
-    if (resolved.storage === "dense") {
-      const cells = sheet.rowCount * sheet.columns.length;
-      if (!place_dense_storage_sheet(placed, cells, limits)) {
-        throw new SnapshotResourceError(
-          "maxLocalPagedCells",
-          limits.maxLocalPagedCells,
-          placed.local + cells,
-        );
-      }
+    const rows_max = rowsThatFit(sheet.columns.length, limits);
+    if (sheet.rowCount > rows_max) {
+      throw new SnapshotResourceError("maxRowsPerSheet", rows_max, sheet.rowCount);
     }
 
     metadata_entries +=
@@ -2740,9 +2706,7 @@ function validate_block_shape(
     nonNegativeInteger(col_count) &&
     col_count > 0;
   const cell_count =
-    dimensions && !product_exceeds(row_count, col_count, Number.MAX_SAFE_INTEGER)
-      ? row_count * col_count
-      : undefined;
+    dimensions && Number.isSafeInteger(row_count * col_count) ? row_count * col_count : undefined;
   if (cell_count === undefined && dimensions) {
     invalid(errors, path, "Block dimensions exceed safe integer capacity");
   } else if (values && cell_count !== undefined && values.length !== cell_count) {
