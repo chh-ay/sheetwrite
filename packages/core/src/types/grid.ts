@@ -1497,8 +1497,9 @@ export interface GridEvents {
   /** A picture on the active sheet was selected; `null` when no picture is selected. */
   "picture-select": PictureRef | null;
   /**
-   * Emitted once when the engine stopped after a WASM trap. `error.code` is
-   * `engine-failed`. The grid keeps its last frame, is read-only and does not
+   * Emitted once when the engine stopped after a WASM trap, or when an edit of
+   * this grid was refused and could not be taken back; other grids then go on.
+   * `error.code` is `engine-failed` and `error.message` names the reason. The grid keeps its last frame, is read-only and does not
    * read its store again; `setReadOnly(false)` does not undo this. To continue,
    * destroy the grid, `await initSheetwrite()` and create a new grid from a
    * saved document.

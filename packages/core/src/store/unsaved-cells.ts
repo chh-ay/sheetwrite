@@ -6,6 +6,8 @@ import { unsavedCellsIssue } from "./unsaved-cells-plan.js";
 
 /** The cells that a data source hasn't saved yet. A store without one has none. */
 export class UnsavedCells {
+  private is_kept = false;
+
   constructor(
     private wasm: CellStore,
     private readonly sheets: SheetRegistry,
@@ -23,19 +25,21 @@ export class UnsavedCells {
     return unsavedCellsIssue(this.wasm, this.sheets, patches, this.limit);
   }
 
-  /** Before a transaction that may have to be rolled back; `forget` follows when it wasn't. */
-  keep(): void {
-    if (this.limit !== null) this.wasm.keepUnsavedCells();
+  /** Before a transaction. A single operation is applied as a whole or not at all. */
+  keep(patches: readonly DocumentOp[]): void {
+    this.is_kept = this.limit !== null && patches.length > 1;
+    if (this.is_kept) this.wasm.keepUnsavedCells();
   }
 
+  /** After a transaction that was applied. */
   forget(): void {
-    if (this.limit !== null) this.wasm.forgetUnsavedCells();
+    if (this.is_kept) this.wasm.forgetUnsavedCells();
+    this.is_kept = false;
   }
 
-  /** The limit doesn't stop `restore`. After it, exactly the cells of `keep` are unsaved. */
-  rollBack(restore: () => void): void {
-    if (this.limit !== null) this.wasm.beginRollback();
-    restore();
-    if (this.limit !== null) this.wasm.endRollback();
+  /** After a rollback: exactly the cells of `keep` are unsaved. */
+  restore(): void {
+    if (this.is_kept) this.wasm.restoreUnsavedCells();
+    this.is_kept = false;
   }
 }

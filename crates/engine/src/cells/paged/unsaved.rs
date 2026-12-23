@@ -6,6 +6,10 @@ use rustc_hash::FxHashSet;
 use super::{PagedStorage, SourceCell};
 use crate::convert::{u32_from_usize, usize_from_u32};
 
+/// The revision of cells that a rollback writes. They need no room, since the edit it
+/// takes back wrote them, and [`PagedStorage::restore_unsaved`] then replaces it.
+pub(crate) const TAKEN_BACK: u64 = u64::MAX - 1;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct UnsavedCell {
     row: u32,

@@ -32,17 +32,29 @@ export function rollbackPrefix(patches: readonly DocumentOp[]): number {
 export function takeBackApplied(
   controller: DocumentController,
   engine: StoreDataEngine,
-  inverses: TransactionInverses,
+  inverses: TransactionInverses | undefined,
   applied: readonly DocumentOp[],
   remoteLoad: boolean,
 ): void {
+  if (applied.length === 0) {
+    inverses?.dispose();
+    engine.unsaved.forget();
+    return;
+  }
+
+  if (!inverses) throw new Error("A refused transaction has no rollback");
   controller.rollBack(inverses, applied, (patches, unread) => {
-    const options = { remoteLoad, captureChanges: false, origin: "undo" } as const;
-    const effects = engine.applyPatches(patches, options);
+    const effects = engine.applyPatches(patches, {
+      remoteLoad,
+      isRollback: true,
+      captureChanges: false,
+      origin: "undo",
+    });
     if (effects.refused || effects.appliedPatches.length !== patches.length) {
       throw new Error("Transaction rollback failed");
     }
 
     engine.forgetCells(unread);
   });
+  engine.unsaved.restore();
 }

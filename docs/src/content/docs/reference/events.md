@@ -45,7 +45,7 @@ Framework `onGridChange` / `grid-change` callbacks carry the same committed even
 | `chart-select` | `ChartRef \| null`, when a chart on the active sheet is selected; `null` when no chart is selected. |
 | `picture-select` | `PictureRef \| null`, when a picture on the active sheet is selected; `null` when no picture is selected. |
 | `chart-activate` | `ChartRef`, when the user presses Enter on a selected chart, for example to open its editor. |
-| `engine-failed` | `{ error: SheetwriteError }`, once, when the engine stopped after a WASM trap. The grid stays read-only; see [Engine failure](/docs/concepts/error-handling/#engine-failure). |
+| `engine-failed` | `{ error: SheetwriteError }`, once, when the engine stopped after a WASM trap, or when an edit of this grid could be neither applied nor taken back. The grid stays read-only; see [Engine failure](/docs/concepts/error-handling/#engine-failure). |
 | `key-bindings-change` | `{ bindings: KeyBindings }`, after each change in the Keyboard shortcuts panel. `bindings` holds every action whose keys differ from Excel's defaults (`{}` after Reset all); store it and pass it back as `config.keyboard.bindings`. |
 | `custom-lists-change` | `{ lists: string[][] }`, after the user adds, edits or deletes a list in the Sort dialog's Custom Lists. `lists` holds every list of the user's, without Excel's built-in ones; store it and pass it back as `config.customLists`. |
 

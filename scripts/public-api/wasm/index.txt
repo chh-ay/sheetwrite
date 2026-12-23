@@ -70,7 +70,6 @@ class CellStore
     dataEdgeOrdered: (sheet: number, order: Uint32Array | number[], row: number, column: number, d_row: number, d_col: number) => number;
     distinctValues: (sheet: number, column: number, limit: number) => DistinctColumn;
     distinctValuesInRows: (sheet: number, column: number, start_row: number, end_row: number, limit: number, rows: Uint32Array | number[] | null | undefined, counted: boolean) => DistinctColumn;
-    endRollback: () => void;
     exportMemoryState: () => Uint8Array;
     filterRows: (sheet: number, column: number, needle: string) => Uint32Array;
     filterRowsMulti: (sheet: number, columns: Uint32Array | number[], kinds: Uint8Array | number[], flags: Uint8Array | number[], nums: Float64Array | number[], num_counts: Uint32Array | number[], text_counts: Uint32Array | number[], value_nums: Float64Array | number[], value_texts: string[]) => Uint32Array;
@@ -144,6 +143,7 @@ class CellStore
     resizeColumns: (sheet: number, length: number) => boolean;
     resizeRows: (sheet: number, length: number) => boolean;
     restoreRange: (sheet: number, r0: number, c0: number, snapshot: RangeSnapshot) => boolean;
+    restoreUnsavedCells: () => void;
     reviveSheet: (retired: number) => void;
     rowCount: (sheet: number) => number;
     rowOrderTargets: (order: Uint32Array | number[]) => Uint32Array;
@@ -391,7 +391,6 @@ interface InitOutput
     readonly cellstore_dataEdgeOrdered: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => number;
     readonly cellstore_distinctValues: (a: number, b: number, c: number, d: number) => number;
     readonly cellstore_distinctValuesInRows: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => number;
-    readonly cellstore_endRollback: (a: number) => void;
     readonly cellstore_exportMemoryState: (a: number) => [number,
       number,
       number,
@@ -499,6 +498,7 @@ interface InitOutput
     readonly cellstore_resizeColumns: (a: number, b: number, c: number) => number;
     readonly cellstore_resizeRows: (a: number, b: number, c: number) => number;
     readonly cellstore_restoreRange: (a: number, b: number, c: number, d: number, e: number) => number;
+    readonly cellstore_restoreUnsavedCells: (a: number) => void;
     readonly cellstore_reviveSheet: (a: number, b: number) => void;
     readonly cellstore_rowCount: (a: number, b: number) => number;
     readonly cellstore_rowOrderTargets: (a: number, b: number, c: number) => [number,

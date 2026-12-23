@@ -197,7 +197,7 @@ impl CellStore {
             regex_patterns: std::cell::Cell::new(None),
             edit: EditState::default(),
             undo_record: None,
-            unsaved_before: unsaved_before::UnsavedBefore::default(),
+            unsaved_before: Vec::new(),
             _formula_templates: crate::calc::FormulaTemplatesHold,
             bindings: names::Bindings::default(),
             volatile_serial: 0.0,
@@ -440,6 +440,13 @@ impl CellStore {
         self.edit.begin_edit()
     }
 
+    /// Begins an edit that takes back what a refused one wrote, so no limit of unsaved
+    /// cells stops it. It ends as any other, in [`Self::commit_sources`].
+    pub fn begin_rollback(&mut self) {
+        self.reset_recalculation();
+        self.edit.begin_rollback();
+    }
+
     pub const fn begin_page_load(&mut self) {
         self.edit.begin_load();
     }
@@ -535,7 +542,7 @@ impl CellStore {
         };
 
         if !existing.cells.contains_cell(row, column)
-            || (dirty_revision.is_some() && !existing.cells.can_dirty_cell(row, column))
+            || !existing.cells.can_dirty_cell(row, column, dirty_revision)
         {
             return;
         }
@@ -852,7 +859,7 @@ impl CellStore {
             return f64::NAN;
         };
         if !data.cells.contains_cell(row, column)
-            || (dirty_revision.is_some() && !data.cells.can_dirty_cell(row, column))
+            || !data.cells.can_dirty_cell(row, column, dirty_revision)
         {
             return f64::NAN;
         }

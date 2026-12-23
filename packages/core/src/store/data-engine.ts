@@ -3559,6 +3559,7 @@ export class StoreDataEngine {
     patches: readonly DocumentOp[],
     {
       remoteLoad,
+      isRollback = false,
       ownEdit = false,
       captureChanges,
       captureDetailedChanges = false,
@@ -3569,6 +3570,8 @@ export class StoreDataEngine {
       afterApply,
     }: {
       remoteLoad: boolean;
+      /** Takes back a refused transaction, which no limit of unsaved cells may stop. */
+      isRollback?: boolean;
       /**
        * A person's new edit here, which Excel's refusals stop: see {@link StoreDataEngine.forbid}.
        * Unlike `origin`, it leaves out one's own edits that are replayed.
@@ -3596,10 +3599,11 @@ export class StoreDataEngine {
     const touched_sheets = new Set<SheetId>();
     let has_structural_patch = false;
     const tracks_paged_revision = !remoteLoad && this.storage_options.storage === "paged";
-    const mutation_revision = remoteLoad ? 0n : this.wasm.beginMutation();
+    const mutation_revision = remoteLoad || isRollback ? 0n : this.wasm.beginMutation();
     const storage_revision = tracks_paged_revision ? mutation_revision : 0n;
 
     if (remoteLoad) this.wasm.beginRemoteLoad();
+    else if (isRollback) this.wasm.beginRollback();
     try {
       this.view.startTransaction(origin);
       if (replayPivotSources) this.release_replayed_pivot_outputs(patches);

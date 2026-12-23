@@ -40,17 +40,17 @@ impl CellStore {
         self.0.forget_unsaved_cells();
     }
 
-    /// Any number of cells can wait to be saved until `endRollback`.
+    /// Begins an edit that takes back what a refused one wrote. No limit of unsaved
+    /// cells stops it. `commitSources` ends it.
     #[wasm_bindgen(js_name = beginRollback)]
     pub fn begin_rollback(&mut self) {
         self.0.begin_rollback();
     }
 
-    /// The cells of `keepUnsavedCells` wait to be saved again, and no others. The
-    /// host has given all cells back what they held then.
-    #[wasm_bindgen(js_name = endRollback)]
-    pub fn end_rollback(&mut self) {
-        self.0.end_rollback();
+    /// After a rollback: the cells of `keepUnsavedCells` wait to be saved, and no others.
+    #[wasm_bindgen(js_name = restoreUnsavedCells)]
+    pub fn restore_unsaved_cells(&mut self) {
+        self.0.restore_unsaved_cells();
     }
 
     /// Whether the unsaved cells of a transaction fit, without changing anything.

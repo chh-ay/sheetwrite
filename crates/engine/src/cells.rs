@@ -10,8 +10,8 @@ use crate::types::{
 };
 use std::sync::atomic::{AtomicU64, Ordering};
 
-pub(crate) use paged::UnsavedCell;
 use paged::{PagedCell, PagedStorage};
+pub(crate) use paged::{UnsavedCell, TAKEN_BACK};
 
 mod paged;
 mod run;
@@ -754,20 +754,31 @@ impl CellStorage {
         }
     }
 
-    pub(crate) fn can_dirty_cell(&self, row: usize, column: usize) -> bool {
-        self.paged
-            .as_ref()
-            .is_none_or(|paged| paged.can_dirty_cell(row, column))
+    /// Whether a write with `revision` may leave the cell unsaved. `None` leaves none.
+    pub(crate) fn can_dirty_cell(&self, row: usize, column: usize, revision: Option<u64>) -> bool {
+        match (&self.paged, revision) {
+            (Some(paged), Some(edit)) => paged.can_dirty_cell(row, column, edit),
+            (None, _) | (_, None) => true,
+        }
     }
 
-    pub(crate) fn can_dirty_rect(&self, r0: usize, c0: usize, rows: usize, columns: usize) -> bool {
-        DirtyRect::of_block(r0, c0, rows, columns).is_none_or(|rect| self.can_dirty_rects(&[rect]))
+    /// As [`Self::can_dirty_cell`], for all cells of rectangles that may overlap.
+    pub(crate) fn can_dirty_rects(&self, rects: &[DirtyRect], revision: Option<u64>) -> bool {
+        match (&self.paged, revision) {
+            (Some(paged), Some(edit)) => paged.can_dirty_rects(rects, edit),
+            (None, _) | (_, None) => true,
+        }
     }
 
-    pub(crate) fn can_dirty_rects(&self, overlapping: &[DirtyRect]) -> bool {
-        self.paged
-            .as_ref()
-            .is_none_or(|paged| paged.can_dirty_rects(overlapping))
+    /// As [`Self::can_dirty_cell`], for a block.
+    pub(crate) fn can_dirty_rect(
+        &self,
+        (row, column): (usize, usize),
+        (rows, columns): (usize, usize),
+        revision: Option<u64>,
+    ) -> bool {
+        DirtyRect::of_block(row, column, rows, columns)
+            .is_none_or(|rect| self.can_dirty_rects(&[rect], revision))
     }
 
     /// Reserves the dirty overlay for every cell of `rect` under `revision`.
@@ -925,13 +936,6 @@ impl CellStorage {
         self.paged
             .as_ref()
             .map_or_else(Vec::new, |own| own.unsaved_cells())
-    }
-
-    /// Without effect on a sheet that has no data source.
-    pub(crate) fn set_unsaved_cells_max(&mut self, count_max: usize) {
-        if let Some(own) = &mut self.paged {
-            own.max_dirty_cells = count_max;
-        }
     }
 
     pub(crate) fn restore_unsaved(&mut self, before: &[UnsavedCell]) {

@@ -347,7 +347,7 @@ impl CellStore {
         }
 
         let revision = self.edit.next_cell_revision();
-        if revision.is_some() && !self.can_dirty(&edit) {
+        if !self.can_dirty(&edit, revision) {
             return BLOCK_RESOURCE_LIMIT;
         }
 
@@ -492,18 +492,21 @@ impl CellStore {
     }
 
     /// Both blocks count together, so that the move changes every cell or none.
-    fn can_dirty(&self, edit: &CellMove) -> bool {
+    fn can_dirty(&self, edit: &CellMove, revision: Option<u64>) -> bool {
         let (from, to) = (edit.block(edit.from), edit.block(edit.to));
         let cells = &self.sheets[edit.from.sheet].cells;
         // Cells that move back empty the gap they leave; others keep what lies between.
         let moves_back = edit.to.row < edit.from.row || edit.to.column < edit.from.column;
         if edit.is_shift() && moves_back {
-            return cells.can_dirty_rects(&[from.union(to)]);
+            return cells.can_dirty_rects(&[from.union(to)], revision);
         }
         if edit.from.sheet == edit.to.sheet {
-            return cells.can_dirty_rects(&[from, to]);
+            return cells.can_dirty_rects(&[from, to], revision);
         }
-        cells.can_dirty_rects(&[from]) && self.sheets[edit.to.sheet].cells.can_dirty_rects(&[to])
+        cells.can_dirty_rects(&[from], revision)
+            && self.sheets[edit.to.sheet]
+                .cells
+                .can_dirty_rects(&[to], revision)
     }
 
     /// A deletion that shifts cells up (or left) by more than the block it

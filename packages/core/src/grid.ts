@@ -2025,9 +2025,9 @@ export class GridImpl implements Grid {
     schedulePreload(this.host, this.lifetime.signal, () => this.preload_ui());
     // Registered last: a constructor that throws earlier leaves no listener
     // behind. A trap in the first paint reaches `on_engine_failed` through `onEngineTrap`.
-    this.remove_engine_failure_listener = onEngineFailure((failure) =>
-      this.on_engine_failed(failure),
-    );
+    this.remove_engine_failure_listener = onEngineFailure((failure, store) => {
+      if (store === null || store === this.store) this.on_engine_failed(failure);
+    });
     // A failing add-on hook destroys this grid and rethrows.
     addons?.attach(this, opts.addons);
   }

@@ -1,17 +1,14 @@
-import { afterAll, beforeEach, describe, expect, it, spyOn } from "bun:test";
+import { beforeAll, describe, expect, it, spyOn } from "bun:test";
 
-import { initSheetwrite, SheetwriteStore } from "../src/index.js";
+import { createGrid, initSheetwrite, SheetwriteStore } from "../src/index.js";
 import { storeEngine } from "../src/store/engine-registry.js";
+import { installCanvasTestStubs } from "../src/testing.js";
 import type { DocumentOp, Range } from "../src/types.js";
 
 const ROWS = 32;
 const KEYS = ["a", "b", "c"];
 
-beforeEach(async () => {
-  await initSheetwrite();
-});
-// The last test stops the engine.
-afterAll(async () => {
+beforeAll(async () => {
   await initSheetwrite();
 });
 
@@ -120,15 +117,24 @@ describe("an edit that is refused near the limit of unsaved cells", () => {
   });
 });
 
-it("stops the engine when an edit can be neither finished nor taken back", () => {
-  const store = store_near_limit(100);
+it("stops only the grid whose edit can be neither finished nor taken back", async () => {
+  const restore_canvas = installCanvasTestStubs();
+  const events: string[] = [];
+  const open_grid = (name: string) => {
+    const columns = KEYS.map((key) => ({ key, header: key, width: 80, type: "general" as const }));
+    const workbook = { activeSheet: "s", sheets: [{ id: "s", name: "S", rowCount: ROWS, columns }] };
+    const grid = createGrid(document.createElement("div"), { workbook });
+    grid.on("engine-failed", ({ error }) => events.push(`${name}: ${error.message}`));
+    return grid;
+  };
+  const [broken, sound] = [open_grid("broken"), open_grid("sound")];
   const merge: DocumentOp = {
     op: "addMerge",
     sheet: "s",
     merge: { r0: 9, c0: 0, r1: 10, c1: 1 },
   };
-  store.applyTransaction({ patches: [merge] });
-  const engine = storeEngine(store);
+  broken.applyTransaction({ patches: [merge] });
+  const engine = storeEngine(broken.store);
   if (!engine) throw new Error("the store has no engine");
   const apply = engine.applyPatches.bind(engine);
   spyOn(engine, "applyPatches").mockImplementation((patches, options) => {
@@ -136,7 +142,13 @@ it("stops the engine when an edit can be neither finished nor taken back", () =>
     return apply(patches, options);
   });
 
-  const edit = () => store.applyTransaction({ patches: [remove_rows, split_merge] });
-  expect(edit).toThrow(expect.objectContaining({ code: "engine-failed" }));
-  expect(edit).toThrow(expect.objectContaining({ code: "engine-failed" }));
+  const failed = expect.objectContaining({ code: "engine-failed" });
+  expect(() => broken.applyTransaction({ patches: [remove_rows, split_merge] })).toThrow(failed);
+  await Promise.resolve();
+
+  expect(() => broken.store.applyTransaction({ patches: [typed] })).toThrow(failed);
+  expect(events).toEqual([expect.stringContaining("broken: Sheetwrite: this workbook stopped")]);
+  expect(sound.applyTransaction({ patches: [typed] }).status).toBe("applied");
+  for (const grid of [broken, sound]) grid.destroy();
+  restore_canvas();
 });

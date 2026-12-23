@@ -40,6 +40,7 @@ import {
   loadEngineFamilies,
   requestEngineFamilies,
   stopEngine,
+  stopStore,
 } from "./engine.js";
 import { SheetwriteError } from "./errors.js";
 import { DEFAULT_DISTINCT_VALUES_LIMIT } from "./grid-constants.js";
@@ -243,6 +244,8 @@ export class SheetwriteStore implements Store {
   private document_version?: number;
   /** Engine generation at construction; a different current value means the instance stopped. */
   private readonly generation = engineGeneration();
+  /** Set when an edit could be neither finished nor taken back. */
+  private failure: SheetwriteError | null = null;
   /** Held by this store alone; {@link watchEngineFamilies} holds it weakly. */
   private readonly family_watcher: FamilyWatcher = (mask) =>
     this.recalculate_engine(() => this.data_engine.recalculateFamilies(mask));
@@ -1197,9 +1200,7 @@ export class SheetwriteStore implements Store {
     const inverses =
       requested_inverses ??
       (prefix > 0 ? this.rollback_controller().inverses("rollback") : undefined);
-    const may_roll_back = inverses !== undefined && effective_tx.patches.length > 1;
-    if (may_roll_back) this.engine.unsaved.keep();
-
+    if (inverses) this.engine.unsaved.keep(effective_tx.patches);
     let effects: ReturnType<StoreDataEngine["applyPatches"]>;
     try {
       effects = this.engine.applyPatches(effective_tx.patches, {
@@ -1237,7 +1238,7 @@ export class SheetwriteStore implements Store {
         issues: [index < 0 ? refused : { ...refused, operationIndex: index }],
       };
     }
-    if (may_roll_back) this.engine.unsaved.forget();
+    this.engine.unsaved.forget();
     if (!requested_inverses) inverses?.dispose();
 
     if (effects.appliedPatches.length === 0) {
@@ -1285,21 +1286,18 @@ export class SheetwriteStore implements Store {
     };
   }
 
-  /** When it fails, the engine holds half a transaction that nobody was told of, so it stops. */
+  /** When it fails, the workbook holds half a transaction that nobody was told of, so it stops. */
   private roll_back(
     applied: readonly DocumentOp[],
     remote_load: boolean,
     inverses: TransactionInverses | undefined,
   ): void {
-    // A refusal of the first operation leaves nothing applied.
-    if (!inverses && applied.length === 0) return;
     try {
-      if (!inverses) throw new Error("A refused transaction has no rollback");
-      this.engine.unsaved.rollBack(() =>
-        takeBackApplied(this.rollback_controller(), this.engine, inverses, applied, remote_load),
-      );
+      takeBackApplied(this.rollback_controller(), this.engine, inverses, applied, remote_load);
     } catch (error) {
-      throw stopEngine(error, this.generation);
+      if (isEngineTrap(error)) throw error;
+      this.failure = stopStore(this, error);
+      throw this.failure;
     }
   }
 
@@ -1429,6 +1427,7 @@ export class SheetwriteStore implements Store {
 
   /** Refuse work once the engine stopped: its instance can be half-written. */
   private assert_engine_running(): void {
+    if (this.failure) throw this.failure;
     if (this.generation !== engineGeneration()) throw engineFailedError();
   }
 
