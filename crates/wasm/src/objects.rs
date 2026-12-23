@@ -59,23 +59,6 @@ impl CellStore {
         self.0.sheet_object_areas(sheet, object_type)
     }
 
-    /// The cells that protected ranges close to operations of someone with these
-    /// `permissions`, a JSON list, with the workbook as it is now; `undefined` when
-    /// they close none. The answer is `{"refused":[{"operation":0,"code":"locked",
-    /// "rangeId":"r1","message":"…","areas":[…]}]}`, with the first row and column and
-    /// the last row and column of each area. `"changesLocks":1` in it says that
-    /// operation 1 can change the answers for the later ones.
-    ///
-    /// `touched` has seven numbers for each area that an operation touches: which
-    /// operation it is, what it does there (0 writes cells, 1 removes them, 2 moves
-    /// whole rows or columns, 3 sorts rows, 4 cuts), the sheet, the first row and
-    /// column, and the last row and column. A cut has a second entry for the cells it
-    /// is pasted on.
-    #[wasm_bindgen(js_name = refusedChanges)]
-    pub fn refused_changes(&mut self, touched: &[u32], permissions: &str) -> Option<String> {
-        self.0.refused_changes(touched, permissions)
-    }
-
     /// How many rows and columns of a sheet are frozen. A merge can't be drawn
     /// across their edge, so an edit that would move one there is refused.
     #[wasm_bindgen(js_name = setFrozenLines)]

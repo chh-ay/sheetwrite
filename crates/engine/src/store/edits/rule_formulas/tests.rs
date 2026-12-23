@@ -188,8 +188,7 @@ fn a_lock_says_what_its_formula_shows_in_each_cell() {
         "=COUNTIF($G$3:$G$6,$G4)",
     ] {
         // Written for a cell inside the area, so that some are above it.
-        let sheet = SheetHandle::from_raw(0);
-        let states = store.lock_states(sheet, &formula(lock), (3, 1), &[asked]);
+        let states = store.lock_states(SheetHandle::from_raw(0), &formula(lock), (3, 1), asked);
         let mut cells = Vec::new();
         for column in 1..=3_u32 {
             for row in 1..=8_u32 {
@@ -225,7 +224,7 @@ fn a_lock_waits_for_cells_that_are_not_loaded() {
 
     let states = |lock: &str| {
         let sheet = SheetHandle::from_raw(paged);
-        store.lock_states(sheet, &formula(lock), (0, 0), &[area((0, 0), (1, 0))])
+        store.lock_states(sheet, &formula(lock), (0, 0), area((0, 0), (1, 0)))
     };
     assert_eq!(states("=$H1=1"), [LockState::NotLoaded; 2]);
     // Also when the formula hides the error.

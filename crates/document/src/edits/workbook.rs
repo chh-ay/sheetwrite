@@ -3,6 +3,7 @@ use std::borrow::Cow;
 use sheetwrite_base::{Area, CellError, CellPos, Col, Row};
 
 use crate::cell_block::{BlockSize, CellBlock};
+use crate::change::{Change, ChangeRefusal};
 use crate::edits::apply::Permissions;
 use crate::edits::cell_input::CellInput;
 use crate::formula::{Formula, FormulaReferences};
@@ -10,19 +11,6 @@ use crate::ids::{ObjectId, SheetId};
 use crate::protected_range::ProtectedRange;
 use crate::sheet_area::SheetArea;
 use crate::validation_rule::ValidationRule;
-
-/// One step of a planned list of edits. They go in order: a later one may write
-/// a cell again.
-#[derive(Clone, Debug)]
-pub enum CellStep {
-    /// The block has the size of the area.
-    Write {
-        area: SheetArea,
-        block: Box<CellBlock>,
-    },
-    /// Empties the cells and keeps their styles.
-    Clear(SheetArea),
-}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EditedSheet {
@@ -108,7 +96,8 @@ pub enum UndoList {
 
 /// What it takes to say which cells protected ranges close. It changes nothing.
 pub trait ProtectedWorkbook {
-    fn protected_ranges(&self, sheet_id: &SheetId) -> Vec<&ProtectedRange>;
+    /// Those with a cell in one of the areas.
+    fn protected_ranges(&self, sheet_id: &SheetId, areas: &[Area]) -> Vec<ProtectedRange>;
 
     /// Those of the person or the program that uses the workbook.
     fn permissions(&self) -> &Permissions;
@@ -128,14 +117,13 @@ pub trait ProtectedWorkbook {
     fn is_same_across_row(&self, formula: &Formula) -> bool;
 
     /// What the formula of a lock, written for `written_at`, says about each cell
-    /// of the areas, one area after the other, down each column and then from left
-    /// to right.
+    /// of the area, down each column and then from left to right.
     fn lock_states(
         &self,
         sheet_id: &SheetId,
         lock: &Formula,
         written_at: CellPos,
-        areas: &[Area],
+        area: Area,
     ) -> Vec<LockState>;
 
     /// Whether a formula, a spill or a pivot table fills one of the cells. An edit
@@ -150,7 +138,8 @@ pub trait EditedWorkbook: ProtectedWorkbook {
     /// By the name as someone typed it, in capital or small letters.
     fn sheet(&self, typed_name: &str) -> Option<EditedSheet>;
 
-    fn validation_rules(&self, sheet_id: &SheetId) -> Vec<&ValidationRule>;
+    /// Those with a cell in one of the areas.
+    fn validation_rules(&self, sheet_id: &SheetId, areas: &[Area]) -> Vec<ValidationRule>;
 
     /// What the formula of a rule, written for `written_at`, gives in each of the
     /// cells, as if that cell already held its new value.
@@ -205,32 +194,37 @@ pub trait EditedWorkbook: ProtectedWorkbook {
         at: CellPos,
     ) -> Result<Cow<'t, str>, String>;
 
-    /// Asked once for all steps, because together they can need more room than
+    /// Asked once for all changes, because together they can need more room than
     /// there is.
     ///
     /// # Errors
     ///
-    /// What there is no room for.
-    fn check_room(&self, steps: &[CellStep]) -> Result<(), NoRoom>;
+    /// Why they can't be made.
+    fn check_changes(&self, changes: &[Change]) -> Result<(), ChangeRefusal>;
 }
 
-pub trait EditableWorkbook: EditedWorkbook {
-    /// Makes all steps with one new revision, and as one entry of the undo list if
-    /// they go there.
+/// A workbook while a list of edits is made. Nobody else sees any of it before
+/// [`Self::finish`].
+pub trait EditableWorkbook: EditedWorkbook + Sized {
+    /// Makes changes after those of earlier calls. From then on, every question is
+    /// answered with them in place. The limit of unsaved cells counts for the whole
+    /// list, so only [`Self::finish`] asks it.
     ///
     /// # Errors
     ///
-    /// Memory can end although there was room. Then nothing has changed.
-    fn apply(&mut self, steps: Vec<CellStep>, undo_list: UndoList) -> Result<(), NoRoom>;
-}
+    /// Why none of these was made. Those of earlier calls stay.
+    fn make(&mut self, changes: Vec<Change>) -> Result<(), ChangeRefusal>;
 
-impl CellStep {
-    #[must_use]
-    pub const fn area(&self) -> &SheetArea {
-        match self {
-            Self::Write { area, .. } | Self::Clear(area) => area,
-        }
-    }
+    /// Keeps all changes with one new revision, which it returns, and as one entry
+    /// of the undo list if they go there.
+    ///
+    /// # Errors
+    ///
+    /// Why they can't be kept. Then everything is as it was before the first one.
+    fn finish(self, undo_list: UndoList) -> Result<u32, ChangeRefusal>;
+
+    /// Leaves everything as it was before the first change.
+    fn take_back(self);
 }
 
 /// `None` when it goes past Excel's last row or column.

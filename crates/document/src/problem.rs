@@ -1,7 +1,9 @@
+use sheetwrite_base::Area;
+
 use crate::address::A1Reference;
 use crate::ids::ObjectId;
 use crate::object_type::ObjectType;
-use crate::record::{choice, record};
+use crate::record::{checked_list, choice, record};
 
 choice! {
     ProblemSeverity {
@@ -40,8 +42,6 @@ choice! {
         Protected = "protected",
         /// The formula of a protected range locks the cells.
         Locked = "locked",
-        /// An earlier edit of the list can lock or open the cells.
-        LockChanged = "lock-changed",
         /// The edit would part cells from those that say whether they are locked.
         PartsLock = "parts-lock",
         PivotOutput = "pivot-output",
@@ -86,7 +86,6 @@ impl ProblemCode {
             | Self::OutsideSheet
             | Self::Protected
             | Self::Locked
-            | Self::LockChanged
             | Self::PartsLock
             | Self::PivotOutput
             | Self::SplitsSpill
@@ -140,7 +139,6 @@ impl ProblemCode {
             Self::UnknownField => "Check the spelling, or leave the field out.",
             Self::OutsideSheet => "Choose cells inside the sheet.",
             Self::Protected | Self::Locked => "Write to other cells.",
-            Self::LockChanged => "Send this edit in a list of its own, after the others.",
             Self::PartsLock => "Move or sort whole rows.",
             Self::PivotOutput => "Change the pivot table, or write beside it.",
             Self::SplitsSpill => "Clear the cell that holds the formula.",
@@ -154,6 +152,25 @@ impl ProblemCode {
             Self::Validation => "Write a value that the rule of the cell allows.",
             Self::ValidationAlert => "Check the value. The rule warns about it and doesn't refuse it.",
         }
+    }
+}
+
+checked_list! {
+    Places of A1Reference, up to PLACES_MAX
+}
+
+/// Enough for every second row of a large paste, and an answer stays small enough
+/// to send.
+const PLACES_MAX: usize = 10_000;
+
+impl Places {
+    pub(crate) fn on_sheet(name: &str, areas: &[Area]) -> Self {
+        let listed = areas.iter().take(PLACES_MAX);
+        Self(
+            listed
+                .map(|area| A1Reference::new(Some(name), *area))
+                .collect(),
+        )
     }
 }
 
@@ -177,6 +194,8 @@ record! {
         location: Option<A1Reference> = "location",
         /// How many places, when there are several.
         count: Option<u32> = "count",
+        /// The first of them, for protected cells.
+        places: Option<Places> = "places",
         object: Option<ProblemObject> = "object",
         /// Something in the file is gone after the call, or would be.
         is_lossy: bool = "lossy",
@@ -197,6 +216,7 @@ impl Problem {
             edit_index: None,
             location: None,
             count: None,
+            places: None,
             object: None,
             is_lossy: false,
             differs_from_excel: false,

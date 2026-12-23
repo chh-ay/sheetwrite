@@ -2,9 +2,9 @@
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use sheetwrite_base::Area;
-use sheetwrite_document::{BlockParts, CellBlock, CellStep, NoRoom, SheetId};
+use sheetwrite_document::{BlockParts, CellBlock, NoRoom, SheetId};
 
-use super::held_cells::{cells_of, Place};
+use super::held_cells::Place;
 use crate::cell_area::area_between;
 use crate::convert::usize_from_u32;
 use crate::graph::DirtyRect;
@@ -46,23 +46,6 @@ struct UnsavedCells {
 }
 
 impl CellStore {
-    pub(super) fn check_room_for(&self, steps: &[CellStep]) -> Result<(), NoRoom> {
-        let mut room = NeededRoom::new(UnsavedLimit::OfThisList);
-
-        for step in steps {
-            match step {
-                CellStep::Write { area, block } => {
-                    let written = cells_of(area.area);
-                    self.add_written(&mut room, &area.sheet_id, written)?;
-                    self.add_formulas(&mut room, block)?;
-                }
-                CellStep::Clear(area) => self.add_cleared(&mut room, &area.sheet_id, area.area)?,
-            }
-        }
-
-        Ok(())
-    }
-
     pub(super) fn add_cleared<'s>(
         &self,
         room: &mut NeededRoom<'s>,

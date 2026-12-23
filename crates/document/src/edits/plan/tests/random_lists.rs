@@ -10,18 +10,13 @@ use super::model::{
     area, clear, number_in, place, skipping, write, Cells, Model, Place, COLUMN_COUNT,
     READS_BY_ROW, READS_THE_NEXT_ROW, ROW_COUNT, TOTALS,
 };
+use super::places_of;
 use crate::address::A1Reference;
 use crate::document::tests::Random;
-use crate::edits::apply::{check_edits, EditOptions, OnRefusedCell};
-use crate::edits::edit::edits_from_json;
+use crate::edits::apply::{EditOptions, OnRefusedCell};
 use crate::edits::result::{EditResult, EditStatus};
-use crate::formula::Formula;
 use crate::ids::SheetId;
 use crate::problem::ProblemCode;
-
-/// Locks of the range `r2` for its first cell, C1.
-const LOCK_BY_ROW: &str = "=$A1=1";
-const LOCK_BY_COLUMN: &str = "=C$1=1";
 
 /// What a list of edits does, worked out one cell at a time.
 #[derive(Default)]
@@ -59,8 +54,8 @@ fn random_value(random: &mut Random) -> &'static str {
         0..=14 => "null",
         15..=34 => "1",
         35..=49 => "2",
-        50..=58 => "\"=@\"",
-        _ => "\"=(\"",
+        50..=58 => r#"{"formula":"=@"}"#,
+        _ => r#"{"formula":"=("}"#,
     }
 }
 
@@ -140,9 +135,9 @@ impl RandomEdit {
         let is_moved = self.values.len() == 1 && (row, column) != (0, 0);
         match value {
             "null" => Ok(None),
-            "\"=@\"" if is_moved => Ok(Some(format!("=@+{row},{column}"))),
-            "\"=@\"" => Ok(Some("=@".to_owned())),
-            "\"=(\"" => Err(()),
+            r#"{"formula":"=@"}"# if is_moved => Ok(Some(format!("=@+{row},{column}"))),
+            r#"{"formula":"=@"}"# => Ok(Some("=@".to_owned())),
+            r#"{"formula":"=("}"# => Err(()),
             number => Ok(Some(format!("Number({number}.0)"))),
         }
     }
@@ -152,7 +147,7 @@ impl RandomEdit {
 struct RandomRule {
     id: &'static str,
     json: &'static str,
-    /// With the cells before the list, the cell, its new content as text, and
+    /// With the cells before the edit, the cell, its new content as text, and
     /// whether the edit is a clear.
     is_broken: IsBroken,
 }
@@ -213,59 +208,33 @@ fn broken_rules(model: &Model, edit: &RandomEdit, at: CellPos) -> Vec<&'static s
         .collect()
 }
 
-/// The cells that the lock of the range `r2` reads. Empty for a range that is
-/// closed as a whole.
-fn lock_inputs(model: &Model) -> BTreeSet<Place> {
-    let lock = model
-        .protected
-        .iter()
-        .find_map(|range| range.locked_when.as_ref());
-    let areas = match lock.map(Formula::as_str) {
-        Some(LOCK_BY_ROW) => vec![area((0, 0), (2, 0)), area((4, 0), (7, 0))],
-        Some(LOCK_BY_COLUMN) => vec![area((0, 2), (0, 2)), area((0, 4), (0, 5))],
-        _ => Vec::new(),
-    };
-
-    let cells = areas.into_iter().flat_map(cells_of);
-    cells
-        .map(|at| ("s1".to_owned(), at.row.index(), at.col.index()))
-        .collect()
-}
-
+/// Each edit is judged by the cells as the ones before it left them.
 fn expected(model: &Model, edits: &[RandomEdit]) -> Expected {
     let mut expected = Expected {
         cells: model.cells.clone(),
         ..Expected::default()
     };
     let mut named = BTreeSet::new();
-    let inputs = lock_inputs(model);
-    let mut held_inputs = inputs.iter().filter_map(|place| model.cells.get(place));
-    let are_calculated = held_inputs.any(|text| text.starts_with('='));
-    // The cells of earlier edits that write something.
-    let mut changed: BTreeSet<Place> = BTreeSet::new();
 
     for (index, edit) in (0..).zip(edits) {
         let sheet_id = SheetId::new(edit.sheet_id).unwrap();
         let mut holds_all = true;
         let mut is_first_on_cells = true;
-        let is_lock_unsure = !inputs.is_empty()
-            && (are_calculated && !changed.is_empty() || !inputs.is_disjoint(&changed));
-        let is_unsure = |at: CellPos| {
-            let in_range = area((0, 2), (2, 2)).contains(at) || area((4, 4), (7, 5)).contains(at);
-            is_lock_unsure && in_range
+        let before = Model {
+            cells: expected.cells.clone(),
+            ..model.clone()
         };
-        let mut writes_something = false;
 
         for at in edit.cells() {
             let place = place(&sheet_id, at);
             is_first_on_cells &= named.insert(place.clone());
 
-            if edit.sheet_id == "s1" && (model.is_closed(at) || is_unsure(at)) {
+            if edit.sheet_id == "s1" && before.is_closed(at) {
                 expected.skipped.insert(place);
                 holds_all = false;
                 continue;
             }
-            let broken = broken_rules(model, edit, at);
+            let broken = broken_rules(&before, edit, at);
             if broken.contains(&"warns") {
                 expected.warned.insert(place.clone());
             }
@@ -282,8 +251,6 @@ fn expected(model: &Model, edits: &[RandomEdit]) -> Expected {
             };
             expected.has_fault |= edit.sheet_id == "s1" && is_in_pivot;
 
-            writes_something |=
-                model.cells.get(&place) != content.as_ref() || changed.contains(&place);
             let is_there = expected.cells.get(&place) == content.as_ref();
             holds_all &= is_there;
             expected.has_change |= !is_there;
@@ -291,10 +258,6 @@ fn expected(model: &Model, edits: &[RandomEdit]) -> Expected {
                 Some(held) => expected.cells.insert(place, held),
                 None => expected.cells.remove(&place),
             };
-        }
-
-        if writes_something {
-            changed.extend(edit.cells().map(|at| place(&sheet_id, at)));
         }
 
         match (holds_all, is_first_on_cells) {
@@ -319,13 +282,7 @@ fn random_model(random: &mut Random) -> Model {
 
     if random.below(3) > 0 {
         // Locks by row, by column, and one that can't be trusted.
-        let locks = [
-            "",
-            LOCK_BY_ROW,
-            LOCK_BY_COLUMN,
-            READS_THE_NEXT_ROW,
-            READS_BY_ROW,
-        ];
+        let locks = ["", "=$A1=1", "=C$1=1", READS_THE_NEXT_ROW, READS_BY_ROW];
         let lock = match locks[usize_from_u32(random.below(5))] {
             "" => String::new(),
             formula => format!(r#","lockedWhen":"{formula}""#),
@@ -349,15 +306,16 @@ fn random_model(random: &mut Random) -> Model {
     model
 }
 
-/// The cells that the result names with this code.
+/// The cells that the result names with one of these codes.
 fn places_with(codes: &[ProblemCode], result: &EditResult) -> BTreeSet<Place> {
     let sheet_id = SheetId::new("s1").unwrap();
     let skipped = result.problems.as_slice().iter();
 
     skipped
         .filter(|problem| codes.contains(&problem.code))
-        .flat_map(|problem| problem.location.as_ref().unwrap().areas())
-        .flat_map(|area| cells_of(*area))
+        .flat_map(places_of)
+        .flat_map(|place| place.areas().to_vec())
+        .flat_map(cells_of)
         .map(|at| place(&sheet_id, at))
         .collect()
 }
@@ -369,7 +327,6 @@ fn assert_as_expected(
     options: &EditOptions,
 ) -> EditStatus {
     let mut edited = model.clone();
-    let checked = check_edits(edits_from_json(json).unwrap(), &edited, options);
     let result = edited.apply_json(json, options);
 
     // A refused list leaves the undo list and the revision alone too.
@@ -390,11 +347,7 @@ fn assert_as_expected(
     }
 
     if !is_refused {
-        let closed = [
-            ProblemCode::Protected,
-            ProblemCode::Locked,
-            ProblemCode::LockChanged,
-        ];
+        let closed = [ProblemCode::Protected, ProblemCode::Locked];
         for (codes, places) in [
             (&closed[..], &expected.skipped),
             (&[ProblemCode::Validation], &expected.invalid),
@@ -411,11 +364,6 @@ fn assert_as_expected(
         assert!(unchanged.is_superset(&expected.without_change), "{json}");
         assert!(unchanged.is_disjoint(&expected.with_change), "{json}");
     }
-
-    // The check gave the same answer beforehand.
-    assert_eq!(checked.status, result.status, "{json}");
-    assert_eq!(checked.problems, result.problems, "{json}");
-    assert_eq!(checked.effects, result.effects, "{json}");
 
     status
 }

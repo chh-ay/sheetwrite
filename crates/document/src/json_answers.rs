@@ -1,8 +1,4 @@
-use sheetwrite_base::Area;
-
 use crate::document::{Document, DocumentRefusal, MovedObjects};
-use crate::edits::problems::RefusedCells;
-use crate::edits::refused_changes::RefusedChanges;
 use crate::ids::{ObjectScope, SheetId};
 use crate::object::change::{ObjectChanges, ObjectKey};
 use crate::object_type::ObjectType;
@@ -137,21 +133,17 @@ pub fn shifted_areas(
 
     let mut numbers = Vec::new();
     for object in document.objects().iter(&scope, known_type) {
-        numbers.extend(corners_of(object.only_place()?));
+        let area = object.only_place()?;
+        let (first, last) = (area.first(), area.last());
+        numbers.extend([
+            first.row.index(),
+            first.col.index(),
+            last.row.index(),
+            last.col.index(),
+        ]);
     }
 
     Some(numbers)
-}
-
-const fn corners_of(area: Area) -> [u32; 4] {
-    let (first, last) = (area.first(), area.last());
-
-    [
-        first.row.index(),
-        first.col.index(),
-        last.row.index(),
-        last.col.index(),
-    ]
 }
 
 /// Every object, as the changes that put them into an empty document.
@@ -226,46 +218,6 @@ pub fn refusal_answer(error: &ChangeError) -> String {
     refused.close();
     out.push('}');
     out
-}
-
-/// `{"changesLocks":1,"refused":[{"operation":0,"code":"locked","rangeId":"r1",
-/// "message":"…","areas":[2,0,2,3]}]}`: what [`crate::refused_changes`] found, with the
-/// first row and column and the last row and column of each area. `None` when nothing
-/// is refused and no operation changes a lock for another.
-#[must_use]
-pub fn refused_changes_answer(found: &RefusedChanges) -> Option<String> {
-    if found.refused.is_empty() && found.changes_locks.is_none() {
-        return None;
-    }
-
-    let mut out = "{".to_owned();
-    if let Some(operation) = &found.changes_locks {
-        out.push_str("\"changesLocks\":");
-        operation.write(&mut out);
-        out.push(',');
-    }
-
-    out.push_str("\"refused\":[");
-    for (position, (operation, cells)) in found.refused.iter().enumerate() {
-        let RefusedCells { problem, areas } = cells;
-        if position > 0 {
-            out.push(',');
-        }
-
-        let mut entry = ObjectWriter::open(&mut out);
-        entry.field_always("operation", operation);
-        entry.field("code", &problem.code);
-        if let Some(range) = &problem.object {
-            entry.field("rangeId", &range.id);
-        }
-        entry.string("message", &problem.message);
-        let corners: Vec<u32> = areas.iter().copied().flat_map(corners_of).collect();
-        entry.list("areas", &corners);
-        entry.close();
-    }
-
-    out.push_str("]}");
-    Some(out)
 }
 
 #[cfg(test)]

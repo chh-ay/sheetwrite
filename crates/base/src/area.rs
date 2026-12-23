@@ -58,6 +58,12 @@ impl CellPos {
         row: Row(0),
         col: Col(0),
     };
+
+    /// `XFD1048576`, the last cell of Excel's sheet.
+    pub const LAST: Self = Self {
+        row: Row(Axis::Row.length() - 1),
+        col: Col(Axis::Column.length() - 1),
+    };
 }
 
 /// A rectangle of at least one cell; its last row and column belong to it.

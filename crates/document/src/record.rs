@@ -579,15 +579,6 @@ impl<'o> ObjectWriter<'o> {
         write_string(self.out, text);
     }
 
-    pub(crate) fn list<'r, T: Record + 'r>(
-        &mut self,
-        name: &str,
-        entries: impl IntoIterator<Item = &'r T>,
-    ) {
-        self.name(name);
-        write_list(self.out, entries);
-    }
-
     fn name(&mut self, name: &str) {
         if !self.is_empty {
             self.out.push(',');

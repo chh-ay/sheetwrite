@@ -4,7 +4,7 @@ use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_base::{Axis, CellPos, Cut, Shift};
 
 use crate::cell_block::CellBlock;
-use crate::edits::workbook::{CellStep, NoRoom};
+use crate::edits::workbook::NoRoom;
 use crate::ids::SheetId;
 use crate::object::change::ObjectChanges;
 use crate::sheet_area::SheetArea;
@@ -93,19 +93,6 @@ pub enum Change {
         styles: StyleRuns,
     },
     Objects(ObjectChanges),
-}
-
-impl From<CellStep> for Change {
-    fn from(step: CellStep) -> Self {
-        match step {
-            CellStep::Write { area, block } => Self::Cells {
-                first: area.area.first(),
-                sheet: area.sheet_id,
-                block,
-            },
-            CellStep::Clear(area) => Self::ClearCells(area),
-        }
-    }
 }
 
 /// Why changes can't be made. Then none of them is.

@@ -4,32 +4,16 @@ use sheetwrite_base::number_conversion::u32_from_usize;
 use sheetwrite_base::Area;
 
 use crate::address::A1Reference;
+use crate::change::ChangeRefusal;
 use crate::edits::closed_cells::{ClosedBy, ClosedCells};
 use crate::edits::workbook::{CalculatedCells, EditedSheet, LockState, NoRoom};
 use crate::formula::FormulaReferences;
 use crate::object_type::ObjectType;
-use crate::problem::{Problem, ProblemCode, ProblemObject};
+use crate::problem::{Places, Problem, ProblemCode, ProblemObject};
 use crate::protected_range::ProtectedRange;
 
-/// A protected range or a rule with more refused places than this gives one problem that
-/// counts them.
+/// A rule with more refused places than this gives one problem that counts them.
 pub(super) const PLACES_LISTED_MAX: usize = 1_000;
-
-pub(super) fn closed_problems(
-    range: &ProtectedRange,
-    sheet: &EditedSheet,
-    places: &[ClosedCells],
-    formulas: &dyn FormulaReferences,
-) -> Vec<Problem> {
-    let problem_at = |place: &ClosedCells| closed_problem(range, sheet, place, formulas);
-
-    match places {
-        [first, ..] if places.len() > PLACES_LISTED_MAX => {
-            vec![problem_at(first).in_places(u32_from_usize(places.len()))]
-        }
-        _ => places.iter().map(problem_at).collect(),
-    }
-}
 
 /// Cells that an edit may not change for one reason.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -40,7 +24,7 @@ pub struct RefusedCells {
 }
 
 /// One entry for each code, however many places there are.
-pub(super) fn refused_cells(
+pub(super) fn refused_by_reason(
     range: &ProtectedRange,
     sheet: &EditedSheet,
     places: &[ClosedCells],
@@ -59,7 +43,10 @@ pub(super) fn refused_cells(
     }
 
     for RefusedCells { problem, areas } in &mut refused {
-        problem.count = (areas.len() > 1).then_some(u32_from_usize(areas.len()));
+        if areas.len() > 1 {
+            problem.count = Some(u32_from_usize(areas.len()));
+            problem.places = Some(Places::on_sheet(&sheet.name, areas));
+        }
     }
 
     refused
@@ -108,12 +95,6 @@ fn closed_problem(
             place.reason.code(),
             format!("Whether {named} locks {reference} depends on cells that aren't loaded yet."),
         ),
-        ClosedBy::LockChangedBefore => Problem::new(
-            place.reason.code(),
-            format!(
-                "Whether {named} locks {reference} depends on an earlier edit of the same list."
-            ),
-        ),
         ClosedBy::LockOfUnknownCells => locked("doesn't name each cell that it reads").with_hint(
             "Write the cells in the formula, as in =$H2=\"Done\", without a table, a name or \
                  a function such as INDIRECT or ROW.",
@@ -149,6 +130,34 @@ pub(super) fn fixed_problem(cells: CalculatedCells, sheet: &EditedSheet) -> Prob
             let message = format!("One formula fills all of {reference}.");
             Problem::new(ProblemCode::SplitsSpill, message).at(reference)
         }
+    }
+}
+
+/// Why the workbook can't make changes that a plan gave.
+pub(super) fn change_problem(refusal: ChangeRefusal) -> Problem {
+    match refusal {
+        ChangeRefusal::NoRoom(no_room) => no_room_problem(no_room),
+        ChangeRefusal::NotLoaded(cells) => {
+            let place = A1Reference::new(None, cells.area);
+            Problem::new(
+                ProblemCode::NotLoaded,
+                format!("{place} isn't loaded yet, and its style can't be saved alone."),
+            )
+        }
+        ChangeRefusal::NoSuchSheet(_) => {
+            Problem::new(ProblemCode::SheetNotFound, "The sheet of an edit is gone.")
+        }
+        ChangeRefusal::OutsideSheet(cells) => {
+            let place = A1Reference::new(None, cells.area);
+            Problem::new(
+                ProblemCode::OutsideSheet,
+                format!("{place} is outside the sheet."),
+            )
+        }
+        ChangeRefusal::NotOnlyCells => Problem::new(
+            ProblemCode::EditNotSupported,
+            "The workbook can't move cells or change objects here yet.",
+        ),
     }
 }
 

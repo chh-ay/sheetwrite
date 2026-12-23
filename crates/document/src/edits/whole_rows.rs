@@ -2,14 +2,14 @@
 //! places. They are done as a whole or not at all: no cell can be skipped.
 
 use sheetwrite_base::a1_notation::write_column_letters;
-use sheetwrite_base::{Area, Axis, Lines};
+use sheetwrite_base::{Area, Axis, CellPos, Lines};
 
 use crate::address::A1Reference;
 use crate::edits::apply::Permissions;
 use crate::edits::closed_cells::{
     closed_cells, closed_ranges, lock_references, ClosedBy, ClosedCells,
 };
-use crate::edits::problems::{refused_cells, RefusedCells};
+use crate::edits::problems::{refused_by_reason, RefusedCells};
 use crate::edits::target::Target;
 use crate::edits::workbook::{EditedSheet, ProtectedWorkbook};
 use crate::formula::EndFromCell;
@@ -17,19 +17,20 @@ use crate::object_type::ObjectType;
 use crate::problem::{Problem, ProblemCode, ProblemObject};
 use crate::protected_range::ProtectedRange;
 
-/// Why the cells can't be deleted, or go under a merge. Empty when they can.
+/// Why the cells can't be written, deleted, or go under a merge. Empty when they can.
 pub(super) fn check_removal(
     cells: &Target<'_>,
     workbook: &dyn ProtectedWorkbook,
     given: &Permissions,
 ) -> Vec<RefusedCells> {
     let formulas = workbook.formula_references();
-    let ranges = closed_ranges(workbook, given, &cells.sheet.sheet_id).into_iter();
+    let sheet_id = &cells.sheet.sheet_id;
 
-    ranges
+    closed_ranges(workbook, given, sheet_id, &[cells.area])
+        .iter()
         .flat_map(|range| {
-            let closed = closed_in(range, cells, workbook);
-            refused_cells(range, cells.sheet, &closed, formulas)
+            let closed = closed_cells(workbook, sheet_id, range, cells.area);
+            refused_by_reason(range, cells.sheet, &closed, formulas)
         })
         .collect()
 }
@@ -45,15 +46,17 @@ pub(super) fn check_cut(
     workbook: &dyn ProtectedWorkbook,
     given: &Permissions,
 ) -> Vec<RefusedCells> {
+    // A range can be elsewhere on the sheet than the cells that its lock reads.
+    let whole_sheet = [Area::new(CellPos::A1, CellPos::LAST)];
     let mut refused = check_removal(source, workbook, given);
-    for range in workbook.protected_ranges(&source.sheet.sheet_id) {
+    for range in &workbook.protected_ranges(&source.sheet.sheet_id, &whole_sheet) {
         let on_sheet = RangeOnSheet::new(range, source.sheet, workbook);
         refused.extend(on_sheet.parted_by(source.area));
         refused.extend(on_sheet.moved_aside(source.area, target.area));
     }
 
     refused.extend(check_removal(target, workbook, given));
-    for range in workbook.protected_ranges(&target.sheet.sheet_id) {
+    for range in &workbook.protected_ranges(&target.sheet.sheet_id, &whole_sheet) {
         let on_sheet = RangeOnSheet::new(range, target.sheet, workbook);
         refused.extend(on_sheet.parted_by(target.area));
         refused.extend(on_sheet.covered_by(target.area));
@@ -73,11 +76,12 @@ pub(super) fn check_sort(
     given: &Permissions,
 ) -> Vec<RefusedCells> {
     let mut refused = Vec::new();
-    for range in closed_ranges(workbook, given, &rows.sheet.sheet_id) {
-        let closed = closed_in(range, rows, workbook);
+    let sheet_id = &rows.sheet.sheet_id;
+    for range in &closed_ranges(workbook, given, sheet_id, &[rows.area]) {
+        let closed = closed_cells(workbook, sheet_id, range, rows.area);
         if !closed.iter().all(has_lock_of_its_own) {
             let formulas = workbook.formula_references();
-            refused.extend(refused_cells(range, rows.sheet, &closed, formulas));
+            refused.extend(refused_by_reason(range, rows.sheet, &closed, formulas));
         } else if !closed.is_empty() {
             let on_sheet = RangeOnSheet::new(range, rows.sheet, workbook);
             refused.extend(on_sheet.unsorted_by(rows.area));
@@ -99,23 +103,16 @@ pub(super) fn check_line_move(
     given: &Permissions,
 ) -> Vec<RefusedCells> {
     let formulas = workbook.formula_references();
-    let ranges = closed_ranges(workbook, given, &lines.sheet.sheet_id).into_iter();
+    let sheet_id = &lines.sheet.sheet_id;
 
-    ranges
+    closed_ranges(workbook, given, sheet_id, &[lines.area])
+        .iter()
         .flat_map(|range| {
-            let mut closed = closed_in(range, lines, workbook);
+            let mut closed = closed_cells(workbook, sheet_id, range, lines.area);
             closed.retain(|cells| !has_lock_of_its_own(cells));
-            refused_cells(range, lines.sheet, &closed, formulas)
+            refused_by_reason(range, lines.sheet, &closed, formulas)
         })
         .collect()
-}
-
-fn closed_in(
-    range: &ProtectedRange,
-    cells: &Target<'_>,
-    workbook: &dyn ProtectedWorkbook,
-) -> Vec<ClosedCells> {
-    closed_cells(workbook, &cells.sheet.sheet_id, range, &[(0, cells.area)])
 }
 
 /// Whether the lock of the range said so for these cells, and not for all.

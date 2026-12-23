@@ -8,7 +8,7 @@ use crate::edits::apply::Permissions;
 use crate::edits::plan::tests::model::{
     area, position, Model, COLUMN_COUNT, READS_BY_ROW, ROW_COUNT,
 };
-use crate::edits::refused_changes::{refused_changes, Touch, TouchedCells};
+use crate::edits::refused_cells::{refused_cells, Touch, TouchedCells};
 use crate::edits::target::cells_of;
 use crate::edits::workbook::{EditedSheet, EditedWorkbook};
 use crate::formula::a1_text::A1Text;
@@ -30,20 +30,17 @@ fn a1(cells: &str) -> Area {
 fn refused(model: &Model, area: Area, touch: fn(&EditedSheet) -> Touch<'_>) -> Vec<RefusedCells> {
     let sheet = model.sheet("Data").unwrap();
     let touched = TouchedCells {
-        operation: 0,
         sheet: &sheet,
         area,
         touch: touch(&sheet),
     };
 
-    let all = refused_changes(&[touched], model, &Permissions::default()).refused;
-    all.into_iter().map(|(_, cells)| cells).collect()
+    refused_cells(&touched, model, &Permissions::default())
 }
 
 fn refused_cut(model: &Model, source: Area, first: CellPos) -> Vec<RefusedCells> {
     let sheet = model.sheet("Data").unwrap();
     let touched = TouchedCells {
-        operation: 0,
         sheet: &sheet,
         area: source,
         touch: Touch::Cut {
@@ -52,8 +49,7 @@ fn refused_cut(model: &Model, source: Area, first: CellPos) -> Vec<RefusedCells>
         },
     };
 
-    let all = refused_changes(&[touched], model, &Permissions::default()).refused;
-    all.into_iter().map(|(_, cells)| cells).collect()
+    refused_cells(&touched, model, &Permissions::default())
 }
 
 fn refused_sort(model: &Model, rows: Area) -> Vec<RefusedCells> {

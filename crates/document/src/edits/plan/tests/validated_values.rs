@@ -4,8 +4,8 @@ use std::collections::BTreeSet;
 
 use super::model::{clear, skipping, write, Model};
 use super::{problems, written};
-use crate::edits::apply::{check_edits, EditOptions};
-use crate::edits::edit::edits_from_json;
+use crate::cell_block::BlockSize;
+use crate::edits::apply::EditOptions;
 use crate::edits::result::{EditResult, EditStatus};
 use crate::problem::{ProblemCode, ProblemSeverity};
 
@@ -90,7 +90,7 @@ fn each_kind_of_rule_takes_its_own_values() {
             );
         }
         // As in Excel, a rule says nothing about formulas and errors.
-        for value in ["\"=1+1\"", r##"{"error":"#N/A"}"##] {
+        for value in [r#"{"formula":"=1+1"}"#, r##"{"error":"#N/A"}"##] {
             assert!(is_accepted(condition, value), "{condition} takes {value}");
         }
     }
@@ -352,13 +352,17 @@ fn a_bound_that_is_no_number_lets_every_number_pass() {
 fn a_wrong_value_is_found_in_every_part_of_a_large_block() {
     let json =
         r#"{"id":"v1","areas":["A1:A200000"],"alert":{"style":"stop"},"condition":{"decimal":{}}}"#;
-    let huge = super::Huge(Model::default().validate(json));
+    let mut large = Model {
+        size: BlockSize::new(200_000, 1).unwrap(),
+        unsaved_cells_max: usize::MAX,
+        ..Model::default().validate(json)
+    };
     let rows: Vec<&str> = (0..200_000_u32)
         .map(|row| if row % 90_000 == 5 { "[\"x\"]" } else { "[1]" })
         .collect();
     let edit = format!("[{}]", write("Data!A1", &format!("[{}]", rows.join(","))));
 
-    let result = check_edits(edits_from_json(&edit).unwrap(), &huge, &skipping());
+    let result = large.check_json(&edit, &skipping());
     let named: Vec<String> = problems(&result).into_iter().map(|(_, _, at)| at).collect();
     assert_eq!(named, ["Data!A6", "Data!A90006", "Data!A180006"]);
 }
