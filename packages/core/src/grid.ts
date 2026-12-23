@@ -106,6 +106,7 @@ import {
   registerTableCommands,
 } from "./grid-dialogs.js";
 import type { StepNumber } from "./history.js";
+import { announceDataProblem } from "./host-data.js";
 import { hyperlinkAt, resolveHyperlinkTarget, sanitizeCellHyperlink } from "./hyperlink.js";
 import { type InteractionDependencies, InteractionSessions } from "./interaction-sessions.js";
 import { Keymap } from "./keymap.js";
@@ -912,6 +913,7 @@ export class GridImpl implements Grid {
     "hyperlink-activate": new Set(),
     "renderer-fallback": new Set(),
     "datasource-error": new Set(),
+    "data-problem": new Set(),
     "loading-change": new Set(),
     "mutation-rejected": new Set(),
     "export-error": new Set(),
@@ -1114,6 +1116,8 @@ export class GridImpl implements Grid {
         protectionResolver: opts.protectionResolver,
         mutationPolicy: opts.mutationPolicy,
         transactionResourceLimits: this.transaction_resource_limits,
+        onDataProblem: (problem) =>
+          announceDataProblem(problem, this.listeners["data-problem"], this.lifetime),
       });
 
     this.loadable = this.store instanceof SheetwriteStore ? this.store : null;

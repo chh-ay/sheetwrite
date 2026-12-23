@@ -271,6 +271,7 @@ interface SheetwriteGridProps
     onMutationRejected?: GridAdapterEventHandlers["onMutationRejected"];
     onRendererFallback?: GridAdapterEventHandlers["onRendererFallback"];
     onDatasourceError?: GridAdapterEventHandlers["onDatasourceError"];
+    onDataProblem?: GridAdapterEventHandlers["onDataProblem"];
     onLoadingChange?: GridAdapterEventHandlers["onLoadingChange"];
     onExportError?: GridAdapterEventHandlers["onExportError"];
     onKeyBindingsChange?: GridAdapterEventHandlers["onKeyBindingsChange"];
