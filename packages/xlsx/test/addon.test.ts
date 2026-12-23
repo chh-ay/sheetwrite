@@ -36,7 +36,7 @@ it("installs every backend through initSheetwrite, and a repeated install is a n
 const source = (path: string) => JSON.stringify(new URL(path, import.meta.url).pathname);
 
 /** The JSON that `script` writes in a process of its own, because a loaded codec stays for the whole process. */
-async function runWithoutCodec(script: string): Promise<unknown> {
+async function run_without_codec(script: string): Promise<unknown> {
   const child = Bun.spawn(["bun", "-e", script], {
     cwd: new URL("../", import.meta.url).pathname,
     stdout: "pipe",
@@ -79,7 +79,7 @@ it("rejects the call whose codec chunk fails to load, and loads it again on the 
     process.stdout.write(JSON.stringify({ first, values }));
   `;
 
-  expect(await runWithoutCodec(script)).toEqual({
+  expect(await run_without_codec(script)).toEqual({
     first: "codec chunk unavailable",
     values: [{ kind: "literal", value: "retried" }],
   });
@@ -100,7 +100,7 @@ it("saves the results that the workbook shows, also in the first export", async 
     process.stdout.write(JSON.stringify({ shown, saved: Number(saved) }));
   `;
 
-  const { shown, saved } = (await runWithoutCodec(script)) as { shown: number; saved: number };
+  const { shown, saved } = (await run_without_codec(script)) as { shown: number; saved: number };
   expect(shown).toBeGreaterThan(0);
   expect(saved).toBe(shown);
 });

@@ -4,6 +4,7 @@ import type {
   XlsxTableExportBackend,
   XlsxModelStoreReader,
   XlsxTableImportBackend,
+  XlsxWorkbookBackend,
 } from "@sheetwrite/core";
 
 function import_codec() {
@@ -19,7 +20,7 @@ type Codec = Awaited<ReturnType<typeof import_codec>>;
  * started it and is not kept, so the next call loads the codec again.
  */
 function lazy_backends(context: SheetwriteAddonContext): {
-  workbook: Codec["sheetwriteWorkbookBackend"];
+  workbook: XlsxWorkbookBackend & Required<Pick<XlsxWorkbookBackend, "writesStoreCells">>;
   tableImport: XlsxTableImportBackend;
   tableExport: XlsxTableExportBackend;
   modelStore: XlsxModelStoreReader;
