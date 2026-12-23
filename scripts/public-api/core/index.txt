@@ -1656,14 +1656,16 @@ type DocumentOp
     sheet: SheetId;
     at: number;
     count: number;
-    atEnd?: boolean
+    atEnd?: boolean;
+    automatic?: boolean;
   }
     | {
     op: "removeRows";
     sheet: SheetId;
     at: number;
     count: number;
-    atEnd?: boolean
+    atEnd?: boolean;
+    automatic?: boolean;
   }
     | {
     op: "moveRows";
@@ -1677,14 +1679,16 @@ type DocumentOp
     sheet: SheetId;
     at: number;
     columns: Column[];
-    atEnd?: boolean
+    atEnd?: boolean;
+    automatic?: boolean;
   }
     | {
     op: "removeColumns";
     sheet: SheetId;
     at: number;
     count: number;
-    atEnd?: boolean
+    atEnd?: boolean;
+    automatic?: boolean;
   }
     | {
     op: "moveColumns";

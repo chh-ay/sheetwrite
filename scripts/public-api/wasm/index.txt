@@ -178,6 +178,7 @@ class CellStore
     sheetObjectAreas: (sheet: number, object_type: string) => Uint32Array | undefined;
     sheetObjects: (sheet: number, object_type: string) => string | undefined;
     sheetSpanFormulaCells: (sheet: number) => Uint32Array;
+    sheetsWithoutRoom: () => Uint32Array;
     snapshotNumbers: (snapshot: RangeSnapshot) => Float64Array;
     snapshotTexts: (snapshot: RangeSnapshot) => string[];
     sortRowsMulti: (sheet: number, columns: Uint32Array | number[], ascending: Uint8Array | number[], candidates: Uint32Array | number[], list_lengths: Uint32Array | number[], list_entries: string[]) => Uint32Array;
@@ -543,6 +544,8 @@ interface InitOutput
     readonly cellstore_sheetObjects: (a: number, b: number, c: number, d: number) => [number,
       number];
     readonly cellstore_sheetSpanFormulaCells: (a: number, b: number) => [number,
+      number];
+    readonly cellstore_sheetsWithoutRoom: (a: number) => [number,
       number];
     readonly cellstore_snapshotNumbers: (a: number, b: number) => [number,
       number];
