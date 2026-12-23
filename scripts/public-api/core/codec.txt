@@ -333,7 +333,7 @@ class XlsxFile
     #file: XlsxExport;
     #generation: number;
     #is_disposed: boolean;
-    #lost: XlsxLostFormula[];
+    #lost: XlsxLostContent[];
     #release: () => void;
     addPart: ({
       name,
@@ -345,7 +345,7 @@ class XlsxFile
     cellCount: number;
     dispose: () => void;
     finish: (workbook: XlsxWorkbookParts) => void;
-    lostFormulas: () => readonly XlsxLostFormula[];
+    lostContent: () => readonly XlsxLostContent[];
     take: () => Uint8Array;
     writePlainSheet: (groups: Iterable<readonly XlsxCellToWrite[]>) => Generator<void, void>;
     writeSheet: (sheet: SheetId, formatOf: (column: number, style: CellStyle | undefined) => number, merges: readonly MergeRange[], replaced: readonly XlsxCellToWrite[], spell?: SpellFormula) => Generator<void, void>;
@@ -620,6 +620,12 @@ function sheetNameKey
 
 function sortScalars
   (values: Iterable<CellScalar>): CellScalar[]
+
+function styleInColumn
+  (column: StyledColumn | undefined, own: CellStyle): CellStyle
+
+function styleKey
+  (style: CellStyle): string
 
 function validWorkbookTableXmlElement
   (value: unknown, expectedName: string, budget?: {
