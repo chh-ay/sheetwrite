@@ -53,6 +53,7 @@ mod range_operator;
 mod range_products;
 mod range_reader;
 mod range_view;
+mod read_size;
 mod recompute;
 mod reference;
 pub(crate) mod regex_patterns;
@@ -133,6 +134,8 @@ use matrix::{argument_range, range_from_ast, EvalMatrix};
 pub(crate) use matrix::{intersection_range, matrix_resource_stats, reset_matrix_resource_stats};
 pub(crate) use random::RandomSource;
 pub(crate) use range_operator::read_envelopes;
+use range_view::RangeView;
+use read_size::ReadSize;
 use reference::{finish_runtime_reads, start_runtime_reads, RewriteAt, RewriteScope, RuntimeReads};
 pub(crate) use settled_columns::SettledStore;
 pub(crate) use settled_columns::INDEX_ENTRY_BYTES;
@@ -1026,7 +1029,8 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> EvalResult {
-        let mut values = FuncAccumulator::for_func(func);
+        let read_size = ReadSize::of_call(self, func, arguments, sheet);
+        let mut values = FuncAccumulator::for_func(func, read_size);
         let keeps_errors = values.keeps_errors();
         // An argument's error ends the collection; the list goes back for
         // the next call either way.
@@ -1063,13 +1067,7 @@ impl CellStore {
                     continue;
                 }
                 let shape = if let Some(area) = argument_range(argument, self.name_scope(sheet)) {
-                    // SUMPRODUCT pairs elements, so its ranges have their written size.
-                    let read = if func == Func::SumProduct {
-                        self.eval_whole_range_values(area, pass, depth + 1, &mut values)
-                    } else {
-                        self.eval_range_values(area, pass, depth + 1, &mut values)
-                    };
-                    match read {
+                    match self.eval_range_values(area, pass, depth + 1, &mut values) {
                         Ok(shape) => shape,
                         Err(error) => break 'collect Err(error),
                     }
@@ -1379,32 +1377,27 @@ impl CellStore {
         Some(fold.finish())
     }
 
-    /// [`Self::eval_range_values`] with an empty value for each cell that the
-    /// sheet doesn't store.
-    fn eval_whole_range_values(
+    /// Pushes the cells of `range` in a `size` that its sheet doesn't store
+    /// whole.
+    #[cold]
+    #[inline(never)]
+    fn eval_longer_range_values(
         &self,
         range: CellRange,
+        size: Extent,
+        at: EvalAt,
         pass: &mut EvalPass<'_>,
-        depth: usize,
         values: &mut FuncAccumulator,
-    ) -> Result<Extent, FormulaError> {
-        let stored = ClippedRange::of(self, range)?;
-        let size = self.array_size(range)?;
-        if size
-            == (Extent {
-                rows: stored.rows,
-                columns: stored.columns,
-            })
-        {
-            return self.eval_range_values(range, pass, depth, values);
-        }
-
-        for value in &self.eval_range_matrix(range, pass, depth)?.values {
-            if let Value::Error(error) = value {
+    ) -> FormulaResult<Extent> {
+        let mut matrix = RangeView::clipped(self, range, at.depth)?.materialize(size, pass)?;
+        values.reserve(size.cells())?;
+        for value in std::mem::take(&mut matrix.values) {
+            if let (Value::Error(error), false) = (&value, values.keeps_errors()) {
                 return Err(*error);
             }
-            values.push_range(value.clone())?;
+            values.push_range(value)?;
         }
+
         Ok(size)
     }
 
@@ -1438,6 +1431,17 @@ impl CellStore {
         }
 
         let extent = Extent { rows, columns };
+        let size = values.read_size().of_range(self, range, extent)?;
+        if size != extent {
+            return self.eval_longer_range_values(
+                range,
+                size,
+                EvalAt::new(sheet, depth),
+                pass,
+                values,
+            );
+        }
+
         if is_past_edge {
             values.reserve(total)?;
             for _ in 0..total {

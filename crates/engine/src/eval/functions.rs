@@ -17,6 +17,7 @@ use crate::types::{
 };
 
 use super::argument::ArgumentList;
+use super::read_size::ReadSize;
 use super::shape::Extent;
 use super::value::{aggregate_number, bool_from_value, number_from_value, text_from_value};
 use super::{date, financial, math, statistics, text, EvalPass};
@@ -85,11 +86,12 @@ pub(super) struct FuncAccumulator {
     args: [MaybeUninit<FuncArg>; MAX_FUNCTION_ARGS],
     arg_count: usize,
     keeps_errors: bool,
+    read_size: ReadSize,
 }
 
 impl Default for FuncAccumulator {
     fn default() -> Self {
-        Self::new(false, Vec::new())
+        Self::new(false, ReadSize::Stored, Vec::new())
     }
 }
 
@@ -114,12 +116,13 @@ impl ArgumentList for FuncAccumulator {
 }
 
 impl FuncAccumulator {
-    const fn new(keeps_errors: bool, values: Vec<FuncValue>) -> Self {
+    const fn new(keeps_errors: bool, read_size: ReadSize, values: Vec<FuncValue>) -> Self {
         Self {
             values,
             args: [MaybeUninit::uninit(); MAX_FUNCTION_ARGS],
             arg_count: 0,
             keeps_errors,
+            read_size,
         }
     }
 }
@@ -144,11 +147,15 @@ impl FuncAccumulator {
     /// (`ARGUMENT_LISTS`); [`Self::finish_call`] returns it. COUNT, COUNTA
     /// and COUNTBLANK keep error values to skip or count, and some analysis
     /// functions to choose among; every other call stops at the first error.
-    pub(super) fn for_func(func: Func) -> Self {
+    pub(super) fn for_func(func: Func, read_size: ReadSize) -> Self {
         let keeps_errors = matches!(func, Func::Count | Func::CountA | Func::CountBlank)
             || matches!(func, Func::Analysis(id) if super::analysis::keeps_errors(id));
 
-        Self::new(keeps_errors, take_argument_list())
+        Self::new(keeps_errors, read_size, take_argument_list())
+    }
+
+    pub(super) const fn read_size(&self) -> ReadSize {
+        self.read_size
     }
 
     /// Ends the call: its emptied list is kept for the next call. By
