@@ -3,16 +3,38 @@
 //! grows in steps that are a share of its size.
 
 use std::alloc::{GlobalAlloc, Layout, System};
+use std::hint::black_box;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use core::arch::wasm32::memory_size;
+use wasm_bindgen::prelude::*;
 
+const MEBIBYTE: usize = 1_048_576;
 const PAGE_BYTES: usize = 65_536;
 const STEP_SHARE: usize = 8;
 const STEP_PAGES_MAX: usize = 1_024;
 
 /// The memory's size after its last step.
 static PAGES: AtomicUsize = AtomicUsize::new(0);
+
+/// Whether the memory has room for so many mebibytes more, in blocks of one each. The engine keeps
+/// the memory that this makes it take, so ask only when the space is needed next.
+#[wasm_bindgen(js_name = hasRoomFor)]
+#[must_use]
+pub fn has_room_for(mebibytes: usize) -> bool {
+    let mut blocks = Vec::new();
+    if blocks.try_reserve_exact(mebibytes).is_err() {
+        return false;
+    }
+
+    (0..mebibytes).all(|_| {
+        let mut block = Vec::<u8>::new();
+        let fits = block.try_reserve_exact(MEBIBYTE).is_ok();
+        // Without it the compiler may leave the unused blocks out.
+        blocks.push(black_box(block));
+        fits
+    })
+}
 
 struct SteppedAllocator;
 

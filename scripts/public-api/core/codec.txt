@@ -291,9 +291,9 @@ interface XlsxCellToWrite
 class XlsxCells
   class XlsxCells {
     constructor(engine: EngineInstance, file: Uint8Array, cells_max: number);
+    #call: <T>(work: (file: XlsxImport) => T) => T;
     #file: XlsxImport | undefined;
     #generation: number;
-    #open: XlsxImport;
     #release: () => void;
     cellCounts: () => Uint32Array;
     columnFormats: (sheet: number) => Map<number, Set<number>>;
@@ -318,7 +318,7 @@ class XlsxCells
     }[];
     takeMarkup: (sheet: number) => Uint8Array;
     valuesIn: (sheet: number, area: XlsxArea) => XlsxValue[];
-    static read: (file: Uint8Array, cellsMax: number) => Promise<XlsxCells>
+    static read: (file: Uint8Array, cellsMax: number, unpackedBytes: number) => Promise<XlsxCells>
   }
 
 class XlsxFile

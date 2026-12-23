@@ -357,15 +357,6 @@ impl CellStore {
         );
         span.sheets
             .iter()
-            .filter(|&&handle| {
-                // Sheets here have their own sizes, unlike Excel's fixed
-                // grid: cells beyond a smaller sheet are blank, so they
-                // add nothing instead of turning the span into #REF!.
-                self.sheets.get(handle.index()).is_some_and(|data| {
-                    (placed.row_start as usize) < data.cells.row_count()
-                        && (placed.col_start as usize) < data.cells.n_cols()
-                })
-            })
             .map(|&handle| {
                 Ok((
                     CellRange {
