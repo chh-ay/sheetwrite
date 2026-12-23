@@ -46,7 +46,10 @@ pub(super) fn hash_item_value(
         Some(Value::Number(number)) => {
             0u8.hash(hasher);
             let bits = if *number == 0.0 { 0 } else { number.to_bits() };
-            bits.hash(hasher);
+            // As bytes, which `FxHasher` mixes. As a `u64` it is only added and
+            // multiplied, and small whole numbers differ in the highest bits
+            // alone, so their rows would share few hashes.
+            hasher.write(&bits.to_le_bytes());
         }
         Some(Value::Text(text)) => {
             1u8.hash(hasher);

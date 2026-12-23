@@ -1071,9 +1071,8 @@ pub(crate) enum InternSlot {
     Many(Vec<u32>),
 }
 
-/// The intern map's keys are already 64-bit string hashes; re-hashing them
-/// through `SipHash` on every probe is unnecessary. This hasher passes the key
-/// through untouched.
+/// The intern map's keys are already hashes of the texts, so this hasher
+/// passes them through untouched.
 #[derive(Default)]
 pub(crate) struct IdentityHasher(u64);
 
