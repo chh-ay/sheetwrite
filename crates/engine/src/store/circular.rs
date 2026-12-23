@@ -19,7 +19,11 @@ pub(crate) struct Circular {
     /// that does not recalculate one still reads it as circular, so a
     /// formula entered later that reads a loop shows 0 too, as in Excel.
     formulas: FormulaBits,
-    /// Counts the changes of `formulas`, so the host reads the loops again
+    /// The loops that close through the cells of a spill, with all their
+    /// formulas. No written reference tells them, so they run again in each
+    /// pass, which finds the loop again or not.
+    spill_loops: Vec<Vec<FormulaId>>,
+    /// Counts the changes of the loops, so the host reads the loops again
     /// only after one.
     revision: u32,
     keeps_values: bool,
@@ -73,12 +77,29 @@ impl Circular {
     }
 
     pub(crate) fn clear(&mut self) {
+        self.take_spill_loops();
         if self.formulas.is_empty() {
             return;
         }
 
         self.formulas = FormulaBits::default();
         self.count_change();
+    }
+
+    pub(crate) fn spill_loops(&self) -> &[Vec<FormulaId>] {
+        &self.spill_loops
+    }
+
+    pub(crate) fn add_spill_loop(&mut self, formulas: Vec<FormulaId>) {
+        self.spill_loops.push(formulas);
+        self.count_change();
+    }
+
+    pub(crate) fn take_spill_loops(&mut self) -> Vec<Vec<FormulaId>> {
+        if !self.spill_loops.is_empty() {
+            self.count_change();
+        }
+        std::mem::take(&mut self.spill_loops)
     }
 
     /// Whether the running pass keeps the value each circular formula holds
@@ -108,14 +129,23 @@ impl Circular {
             circular.limits = Some(Box::new(limits));
         }
 
-        for _ in 0..input.count()? {
+        let read_formula = |input: &mut Reader<'_>| {
             let cell = AbsCellKey {
                 sheet: sheet_handle(input, sheets)?,
                 row: input.u32()?,
                 column: input.u32()?,
             };
             let formula = formula_at(cell).ok_or("invalid transferred circular reference")?;
-            circular.formulas.insert(formula);
+            TransferResult::Ok(formula)
+        };
+        for _ in 0..input.count()? {
+            circular.formulas.insert(read_formula(input)?);
+        }
+        for _ in 0..input.count()? {
+            let formulas = (0..input.count()?).map(|_| read_formula(input));
+            circular
+                .spill_loops
+                .push(formulas.collect::<Result<_, _>>()?);
         }
         circular.revision = input.u32()?;
 
@@ -133,12 +163,19 @@ impl Circular {
             out.u64(limits.max_change().to_bits());
         }
 
-        let cells: Vec<_> = self.formulas.ids().filter_map(location).collect();
-        out.usize(cells.len());
-        for cell in cells {
-            out.u32(cell.sheet.raw());
-            out.u32(cell.row);
-            out.u32(cell.column);
+        let mut write_cells = |out: &mut Writer, ids: &mut dyn Iterator<Item = FormulaId>| {
+            let cells: Vec<_> = ids.filter_map(&location).collect();
+            out.usize(cells.len());
+            for cell in cells {
+                out.u32(cell.sheet.raw());
+                out.u32(cell.row);
+                out.u32(cell.column);
+            }
+        };
+        write_cells(out, &mut self.formulas.ids());
+        out.usize(self.spill_loops.len());
+        for formulas in &self.spill_loops {
+            write_cells(out, &mut formulas.iter().copied());
         }
         out.u32(self.revision);
     }

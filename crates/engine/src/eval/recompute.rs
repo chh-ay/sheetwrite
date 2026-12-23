@@ -32,6 +32,9 @@ impl CellStore {
             return;
         }
 
+        let with_loops = self.seed_spill_loops(seeds);
+        let seeds = with_loops.as_deref().unwrap_or(seeds);
+
         let _iteration_pass = IterationPassGuard::begin(self.circular.is_iterating());
 
         let mut memo = self.formula_results.take().unwrap_or_default();
@@ -102,6 +105,29 @@ impl CellStore {
         self.finish_recompute(settle.seeded_sheets.iter().copied(), Some(&affected));
         memo.finish(affected);
         self.formula_results = Some(memo);
+    }
+
+    /// Marks the formulas of the known loops through spills to run again, and
+    /// returns `seeds` with their sheets.
+    #[inline(always)]
+    fn seed_spill_loops(&mut self, seeds: &[SheetHandle]) -> Option<Vec<SheetHandle>> {
+        if self.circular.spill_loops().is_empty() {
+            return None;
+        }
+
+        let mut sheets = seeds.to_vec();
+        for id in self.circular.take_spill_loops().into_iter().flatten() {
+            let Some(key) = self.formula_slots.location(id) else {
+                continue;
+            };
+            self.sheets[key.sheet]
+                .formulas
+                .mark_cells_dirty([key.local()]);
+            if !sheets.contains(&key.sheet) {
+                sheets.push(key.sheet);
+            }
+        }
+        Some(sheets)
     }
 
     /// Selects the anchors whose spilled range holds a dirty cell of the

@@ -65,6 +65,13 @@ struct RunAgain {
     after: usize,
 }
 
+/// A loop that closes through the cells of a spill.
+struct SpillLoop {
+    formulas: Vec<FormulaId>,
+    /// Those of its formulas that spill and don't show the loop yet.
+    spills: Vec<FormulaId>,
+}
+
 /// The waves since the last loop was broken.
 #[derive(Default)]
 struct Swing {
@@ -134,7 +141,7 @@ impl CellStore {
         let has_index = loop {
             let spills = self.pending_array_anchors(&wave);
             let looping = match settle.swing.phase() {
-                _ if spills.is_empty() => self.spills_in_loops(memo, settle),
+                _ if spills.is_empty() => self.loops_through_spills(memo, settle),
                 Phase::Swinging => self.swinging_spills(&spills, memo, settle),
                 Phase::Settling | Phase::Watched => Vec::new(),
             };
@@ -298,8 +305,13 @@ impl CellStore {
         Some(wave)
     }
 
-    /// The spills whose cells close a loop, now that no formula has to run again.
-    fn spills_in_loops(&self, memo: &FormulaResults, settle: &mut SpillSettle) -> Vec<FormulaId> {
+    /// The loops that the cells of spills close, now that no formula has to run
+    /// again.
+    fn loops_through_spills(
+        &self,
+        memo: &FormulaResults,
+        settle: &mut SpillSettle,
+    ) -> Vec<SpillLoop> {
         let (Some(index), Some(record)) = (self.graph.index(), memo.waves.as_deref()) else {
             return Vec::new();
         };
@@ -318,9 +330,9 @@ impl CellStore {
             chosen: &record.chosen,
             counts: Counts::Proven,
         };
-        let mut looping = self.formulas_in_loops(index, &settle.ran, edges);
-        looping.retain(|&id| held(id).is_some());
-        looping
+        self.loops_with(index, &settle.ran, edges, |id| {
+            !settle.looping.contains(id) && held(id).is_some()
+        })
     }
 
     /// The spills that never settle: in a loop of everything they and their
@@ -330,7 +342,7 @@ impl CellStore {
         spills: &PendingAnchors,
         memo: &FormulaResults,
         settle: &SpillSettle,
-    ) -> Vec<FormulaId> {
+    ) -> Vec<SpillLoop> {
         let wanted = &settle.swing.wanted;
         let record = memo.waves.as_deref();
         let mut chosen = record
@@ -344,38 +356,50 @@ impl CellStore {
             chosen: &chosen,
             counts: Counts::Contended,
         };
+        let is_moving = |id| !settle.looping.contains(id);
         let mut looping = self.graph.index().map_or_else(Vec::new, |index| {
-            self.formulas_in_loops(index, &settle.swing.ran, edges)
+            self.loops_with(index, &settle.swing.ran, edges, |id| {
+                settle.swing.spills.contains(id) && is_moving(id)
+            })
         });
-        looping.retain(|&id| settle.swing.spills.contains(id) && !settle.looping.contains(id));
         if looping.is_empty() {
-            looping.extend(spills.keys());
+            let alone = spills.keys().filter(|&&id| is_moving(id));
+            looping.extend(alone.map(|&id| SpillLoop {
+                formulas: vec![id],
+                spills: vec![id],
+            }));
         }
         looping
     }
 
-    fn formulas_in_loops(
+    /// The loops among the formulas `among` that hold a spill to break.
+    fn loops_with(
         &self,
         index: &DepIndex,
         among: &FormulaWork,
         edges: SpillEdges<'_>,
-    ) -> Vec<FormulaId> {
+        is_to_break: impl Fn(FormulaId) -> bool,
+    ) -> Vec<SpillLoop> {
         let cells: Vec<AbsCellKey> = among.keys(&self.formula_slots).collect();
         let slots = &self.formula_slots;
         let components = circular_components(&self.sheets, slots, index, &cells, Some(edges));
-        components
-            .iter()
-            .filter(|&(_, is_circular)| is_circular)
-            .flat_map(|(members, _)| members)
-            .filter_map(|&cell| self.formula_id(cell))
+        let circular = components.iter().filter(|&(_, is_circular)| is_circular);
+        circular
+            .filter_map(|(members, _)| {
+                let ids = members.iter().filter_map(|&cell| self.formula_id(cell));
+                let formulas: Vec<FormulaId> = ids.collect();
+                let to_break = formulas.iter().copied().filter(|&id| is_to_break(id));
+                let spills: Vec<FormulaId> = to_break.collect();
+                (!spills.is_empty()).then_some(SpillLoop { formulas, spills })
+            })
             .collect()
     }
 
-    /// Clears the spills in `looping`. Those that did so before show a circular
-    /// reference from now on.
+    /// Clears the spills of `loops`. A loop whose spills were all cleared before
+    /// shows a circular reference from now on.
     fn break_loops(
         &mut self,
-        looping: Vec<FormulaId>,
+        loops: Vec<SpillLoop>,
         memo: &mut FormulaResults,
         settle: &mut SpillSettle,
     ) {
@@ -383,16 +407,25 @@ impl CellStore {
         if let Some(record) = memo.waves.as_deref_mut() {
             record.watched = None;
         }
-        for id in looping {
-            if !settle.restarted.insert(id) {
-                settle.looping.insert(id);
+        for SpillLoop { formulas, spills } in loops {
+            let mut came_back = true;
+            for &id in &spills {
+                came_back &= !settle.restarted.insert(id);
             }
-            let Some(key) = self.formula_slots.location(id) else {
-                continue;
-            };
-            self.evict_spill(key, key.local(), settle);
-            self.store_formula_result(id, Value::Blank);
-            settle.again.push(RunAgain { id, after: 0 });
+            for id in spills {
+                if came_back {
+                    settle.looping.insert(id);
+                }
+                let Some(key) = self.formula_slots.location(id) else {
+                    continue;
+                };
+                self.evict_spill(key, key.local(), settle);
+                self.store_formula_result(id, Value::Blank);
+                settle.again.push(RunAgain { id, after: 0 });
+            }
+            if came_back {
+                self.circular.add_spill_loop(formulas);
+            }
         }
     }
 

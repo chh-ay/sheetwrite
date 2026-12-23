@@ -276,6 +276,21 @@ impl CellStore {
     /// in row-major order. A formula that only reads a loop is in none of them.
     pub(crate) fn circular_loops(&mut self) -> Vec<u32> {
         let mut runs = Vec::new();
+        let mut push = |mut cells: Vec<AbsCellKey>| {
+            sort_cells_row_major(&mut cells);
+            runs.push(u32::try_from(cells.len()).unwrap_or(u32::MAX));
+            for cell in cells {
+                runs.extend([cell.sheet.raw(), cell.row, cell.column]);
+            }
+        };
+        let through_spills = self.circular.spill_loops();
+        for formulas in through_spills {
+            let cells = formulas
+                .iter()
+                .filter_map(|&id| self.formula_slots.location(id));
+            push(cells.collect());
+        }
+        let is_listed: FxHashSet<FormulaId> = through_spills.iter().flatten().copied().collect();
         if self.circular.formulas().is_empty() {
             return runs;
         }
@@ -284,6 +299,7 @@ impl CellStore {
             .circular
             .formulas()
             .ids()
+            .filter(|id| !is_listed.contains(id))
             .filter_map(|id| self.formula_slots.location(id))
             .collect();
         sort_cells_row_major(&mut cyclic);
@@ -300,12 +316,7 @@ impl CellStore {
             if !circular {
                 continue;
             }
-            let mut cells = members.to_vec();
-            sort_cells_row_major(&mut cells);
-            runs.push(u32::try_from(cells.len()).unwrap_or(u32::MAX));
-            for cell in cells {
-                runs.extend([cell.sheet.raw(), cell.row, cell.column]);
-            }
+            push(members.to_vec());
         }
         runs
     }
