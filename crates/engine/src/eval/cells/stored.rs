@@ -12,6 +12,8 @@ pub(super) struct StoredCells<'a> {
     texts: &'a StringStorage,
     first_row: usize,
     first_column: usize,
+    /// The range's columns, stored or not.
+    column_count: usize,
 }
 
 impl<'a> StoredCells<'a> {
@@ -25,7 +27,14 @@ impl<'a> StoredCells<'a> {
             texts,
             first_row: usize_from_u32(range.row_start),
             first_column: usize_from_u32(range.col_start),
+            column_count: usize_from_u32(range.col_end - range.col_start) + 1,
         })
+    }
+
+    /// The stored columns, and one that stands for the empty ones after them.
+    pub(super) fn distinct_columns(&self) -> usize {
+        let stored = self.sheet.n_cols().saturating_sub(self.first_column);
+        self.column_count.min(stored + 1)
     }
 
     /// How many of the range's `rows` the sheet stores.

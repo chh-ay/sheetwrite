@@ -48,8 +48,17 @@ impl CellsBuilder {
         }
     }
 
-    /// Adds `count` rows, up to [`BLOCK_ROWS`], given column by column.
+    /// Adds `count` rows, up to [`BLOCK_ROWS`], given column by column: at least
+    /// one, with a value for each row.
     pub(in crate::eval) fn push_columns(&mut self, columns: Few<ColumnValues>, count: usize) {
+        debug_assert!(
+            columns.len() > 0
+                && columns
+                    .as_slice()
+                    .iter()
+                    .all(|column| column.len() == count),
+            "a value for each row in each column"
+        );
         self.write_out_tails();
         if self.open_rows == 0 {
             self.open = columns;

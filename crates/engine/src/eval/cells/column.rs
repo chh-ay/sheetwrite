@@ -19,7 +19,7 @@ enum Texts<'c> {
     Own(&'c [Rc<str>]),
 }
 
-/// Values next to each other. Rows past the end of the lists are empty.
+/// Values next to each other.
 #[derive(Clone, Copy)]
 pub(in crate::eval) struct ValueSlice<'c> {
     pub(in crate::eval) kinds: &'c [u8],
@@ -122,10 +122,10 @@ impl ColumnValues {
     }
 
     pub(super) fn slice(&self, first: usize, count: usize) -> ValueSlice<'_> {
-        let end = (first + count).min(self.len());
+        let rows = first..first + count;
         ValueSlice {
-            kinds: &self.kinds[first..end],
-            payloads: &self.payloads[first..end],
+            kinds: &self.kinds[rows.clone()],
+            payloads: &self.payloads[rows],
             texts: Texts::Own(&self.texts),
         }
     }
@@ -134,7 +134,7 @@ impl ColumnValues {
     pub(super) fn extend_from(&mut self, added: ColumnRows<'_>, count: usize) {
         if let ColumnRows::Each(values) = added {
             // Without texts, whose ids belong to one list, the lists are copied.
-            if matches!(values.texts, Texts::Own([])) && values.kinds.len() == count {
+            if matches!(values.texts, Texts::Own([])) {
                 self.kinds.extend_from_slice(values.kinds);
                 self.payloads.extend_from_slice(values.payloads);
                 return;
