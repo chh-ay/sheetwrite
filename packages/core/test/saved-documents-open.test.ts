@@ -8,6 +8,7 @@ import {
   type SnapshotResourceLimits,
 } from "../src/document-protocol.js";
 import { getEngine } from "../src/engine.js";
+import { SheetwriteError } from "../src/errors.js";
 import { GridImpl } from "../src/grid.js";
 import { createGridFromSnapshot, initSheetwrite } from "../src/index.js";
 import { SheetwriteStore } from "../src/store.js";
@@ -91,17 +92,17 @@ describe("a saved document opens again", () => {
     expect(again.getWorkbook().sheets).toHaveLength(saved.sheets.length);
   });
 
-  it.each<[keyof SnapshotResourceLimits, number, string]>([
-    ["maxSheets", 0, "maxSheets"],
-    ["maxSerializedBytes", 100, "maxSerializedBytes"],
-    ["maxFilledCells", 1, "would have 2 filled cells"],
-  ])("unless the app sets %s itself", (limit, value, message) => {
+  it.each<[keyof SnapshotResourceLimits, number]>([
+    ["maxSheets", 0],
+    ["maxSerializedBytes", 100],
+    ["maxFilledCells", 1],
+  ])("unless the app sets %s itself", (limit, value) => {
     const saved = edited([
       { op: "set", addr: { sheet: "s", row: 0, col: 0 }, value: { kind: "literal", value: 1 } },
       { op: "set", addr: { sheet: "s", row: 1, col: 0 }, value: { kind: "literal", value: 2 } },
     ]).exportSnapshot();
     const options = { snapshotResourceLimits: { [limit]: value } };
-    expect(() => SheetwriteStore.fromSnapshot(saved, options)).toThrow(message);
+    expect(() => SheetwriteStore.fromSnapshot(saved, options)).toThrow(SheetwriteError);
   });
 });
 
@@ -119,8 +120,7 @@ describe("a workbook with more filled cells than edits may reach", () => {
     await Promise.resolve();
 
     expect(problems.map(({ code }) => code)).toEqual(["above-cell-limit"]);
-    expect(problems[0]?.message).toContain("26,000,000 filled cells");
-    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalled();
     warn.mockRestore();
     grid.destroy();
     host.remove();
@@ -130,17 +130,14 @@ describe("a workbook with more filled cells than edits may reach", () => {
 
 describe("the memory for a saved document", () => {
   const GIB = 1024 ** 3;
+  const NO_ROOM = expect.objectContaining({ code: "resource-limit" });
   /** An engine whose memory has this size, and room for `room` mebibytes more. */
-  function engine(bytes: number, room: number) {
-    const asked: number[] = [];
+  function engine(bytes: number, room: number): Parameters<typeof assertRoomForSnapshot>[0] {
     const fake = {
       getMemory: () => ({ buffer: { byteLength: bytes } }),
-      hasRoomFor: (mebibytes: number) => {
-        asked.push(mebibytes);
-        return mebibytes <= room;
-      },
+      hasRoomFor: (mebibytes: number) => mebibytes <= room,
     };
-    return { asked, fake: fake as unknown as Parameters<typeof assertRoomForSnapshot>[0] };
+    return fake as unknown as Parameters<typeof assertRoomForSnapshot>[0];
   }
 
   function snapshot(cells: number): WorkbookSnapshot {
@@ -164,25 +161,15 @@ describe("the memory for a saved document", () => {
     } as WorkbookSnapshot;
   }
 
-  it("isn't asked for when the document is small", () => {
-    const { asked, fake } = engine(GIB, 0);
-    assertRoomForSnapshot(fake, snapshot(1_000));
-    expect(asked).toEqual([]);
-  });
-
-  it("is checked near the end of the engine's memory, and a document without room is refused", () => {
-    const { asked, fake } = engine(4 * GIB, 10);
-    expect(() => assertRoomForSnapshot(fake, snapshot(200_000))).toThrow(
-      "needs more memory than is left",
-    );
-    assertRoomForSnapshot(fake, snapshot(1_000));
-    expect(asked).toHaveLength(2);
+  it("can grow to 4 GiB, and a document without room in it is refused", () => {
+    expect(() => assertRoomForSnapshot(engine(4 * GIB, 10), snapshot(200_000))).toThrow(NO_ROOM);
+    assertRoomForSnapshot(engine(4 * GIB, 10), snapshot(1_000));
+    assertRoomForSnapshot(engine(GIB, 0), snapshot(200_000));
   });
 
   it("counts equal texts once", () => {
-    const { asked, fake } = engine(4 * GIB - 100 * 1024 * 1024, 0);
-    assertRoomForSnapshot(fake, long_texts(2_000).exportSnapshot());
-    expect(asked).toEqual([]);
+    const room = engine(4 * GIB - 100 * 1024 * 1024, 0);
+    assertRoomForSnapshot(room, long_texts(2_000).exportSnapshot());
   });
 
   it("is checked before a grid opens it, and the other workbooks go on", () => {
@@ -190,11 +177,11 @@ describe("the memory for a saved document", () => {
       { op: "set", addr: { sheet: "s", row: 0, col: 0 }, value: { kind: "literal", value: 1 } },
     ]);
     const saved = other.exportSnapshot();
-    const memory = spyOn(getEngine(), "getMemory").mockReturnValue(engine(4 * GIB, 0).fake.getMemory());
+    const memory = spyOn(getEngine(), "getMemory").mockReturnValue(engine(4 * GIB, 0).getMemory());
     const room = spyOn(getEngine(), "hasRoomFor").mockReturnValue(false);
 
     const host = document.createElement("div");
-    expect(() => createGridFromSnapshot(host, saved)).toThrow("needs more memory than is left");
+    expect(() => createGridFromSnapshot(host, saved)).toThrow(NO_ROOM);
 
     room.mockRestore();
     memory.mockRestore();

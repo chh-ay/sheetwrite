@@ -46,6 +46,18 @@ function engine_bytes(snapshot: WorkbookSnapshot, seen?: Set<string>): number {
   return bytes;
 }
 
+export function noRoomError(cause?: unknown): SheetwriteError {
+  return new SheetwriteError(
+    "resource-limit",
+    "snapshot-allocate",
+    errorMessage(
+      "snapshot-out-of-memory",
+      "Sheetwrite: the workbook needs more memory than is left, so it was not opened. Close other workbooks, or open it on a page of its own.",
+    ),
+    { cause, context: { resource: "memory" } },
+  );
+}
+
 /**
  * Throws when `engine` has no room for the cells of `snapshot`. An engine that
  * runs out of memory stops, and every open workbook with it.
@@ -59,15 +71,7 @@ export function assertRoomForSnapshot(engine: EngineInstance, snapshot: Workbook
   // it comes last.
   if (needed <= left || engine.hasRoomFor(Math.ceil(needed / MIB))) return;
 
-  throw new SheetwriteError(
-    "resource-limit",
-    "snapshot-allocate",
-    errorMessage(
-      "snapshot-out-of-memory",
-      "Sheetwrite: the workbook needs more memory than is left, so it was not opened. Close other workbooks, or open it on a page of its own.",
-    ),
-    { context: { resource: "memory" } },
-  );
+  throw noRoomError();
 }
 
 /** The workbooks opened with more filled cells than their users' edits may reach. */

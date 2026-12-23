@@ -89,7 +89,7 @@ import {
 import { cellsToFill, expectFilledCells } from "./store/filled-cells.js";
 import { requestMissingCode } from "./store/missing-code.js";
 import { StoreMutationPolicy } from "./store/mutation-policy.js";
-import { assertRoomForSnapshot, reportOpenedAboveLimit } from "./store/opening.js";
+import { assertRoomForSnapshot, noRoomError, reportOpenedAboveLimit } from "./store/opening.js";
 import { addRowGroup, collapseRowGroup, removeRowGroup } from "./store/ranges.js";
 import { type SheetDimensions, SheetGrowth } from "./store/sheet-growth.js";
 import { decodeWorkbookSnapshot, freezeXlsxSource } from "./store/snapshot-codec.js";
@@ -292,8 +292,7 @@ export class SheetwriteStore implements Store {
       this.data_engine = new StoreDataEngine(workbook, data, options);
     } catch (error) {
       if (error instanceof SheetwriteError || !is_snapshot_allocation_failure(error)) throw error;
-      const limit = Math.max(max, filled_cells);
-      throw new SnapshotResourceError("maxFilledCells", limit, filled_cells, { cause: error });
+      throw noRoomError(error);
     }
 
     this.policy = new StoreMutationPolicy(
