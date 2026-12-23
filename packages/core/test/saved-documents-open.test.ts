@@ -1,7 +1,7 @@
 // Whatever `exportSnapshot` gives, `fromSnapshot` opens with the default options. A limit that holds
 // on opening but not while editing would lose the document.
 
-import { afterAll, afterEach, beforeAll, describe, expect, it, spyOn } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, it, type Mock, spyOn } from "bun:test";
 
 import {
   DEFAULT_SNAPSHOT_RESOURCE_LIMITS,
@@ -195,5 +195,27 @@ describe("the memory for a saved document", () => {
     with_memory_left(enough, () => track(SheetwriteStore.fromSnapshot(saved)));
 
     expect(other.getCell({ sheet: "s", row: 0, col: 0 }).resolved).toBe(1);
+  });
+
+  it("refuses one that is too large even for an engine of its own", () => {
+    const saved = columns_of(1, 1, { kind: "literal", value: 1 });
+    const { Instance } = WebAssembly;
+    const start = spyOn(WebAssembly, "Instance") as unknown as Mock<
+      (module: WebAssembly.Module, imports: WebAssembly.Imports) => WebAssembly.Instance
+    >;
+    start.mockImplementation((module, imports) => {
+      const { exports } = new Instance(module, imports);
+      const cellstore_setSparseBlock = () => {
+        throw new WebAssembly.RuntimeError("unreachable");
+      };
+      return { exports: { ...exports, cellstore_setSparseBlock } };
+    });
+    try {
+      with_memory_left(100, () => {
+        expect(() => SheetwriteStore.fromSnapshot(saved)).toThrow(NO_ROOM);
+      });
+    } finally {
+      start.mockRestore();
+    }
   });
 });
