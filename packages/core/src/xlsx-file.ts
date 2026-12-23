@@ -181,10 +181,11 @@ export class XlsxFile {
   #cell_count = 0;
   #is_disposed = false;
 
-  private constructor(
-    private readonly cells: XlsxStoreCells | undefined,
+  /** `loadXlsxExport` comes first. `cells` are those that `writeSheet` writes. */
+  constructor(
     has_macros: boolean,
     limits: XlsxFileLimits,
+    private readonly cells?: XlsxStoreCells,
   ) {
     try {
       this.#file = new (availableEngine().XlsxExport)(
@@ -198,14 +199,10 @@ export class XlsxFile {
     }
   }
 
-  /** `cells` are those that `writeSheet` writes. */
-  static async open(
-    cells: XlsxStoreCells | undefined,
-    hasMacros: boolean,
-    limits: XlsxFileLimits,
-  ): Promise<XlsxFile> {
+  /** A file without a store's cells; `XlsxStoreCells.openFile` gives one with them. */
+  static async open(hasMacros: boolean, limits: XlsxFileLimits): Promise<XlsxFile> {
     await loadXlsxExport();
-    return new XlsxFile(cells, hasMacros, limits);
+    return new XlsxFile(hasMacros, limits);
   }
 
   /** After a trap the engine's objects can't be freed, so it has to stop before `dispose`. */

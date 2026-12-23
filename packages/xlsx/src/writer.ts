@@ -831,10 +831,13 @@ export async function* streamWorkbook(
   const has_macros =
     hook?.contentTypeOverrides?.some(({ part }) => part === "xl/workbook.xml") === true;
 
-  const file = await XlsxFile.open(cells, has_macros, {
+  const file_limits = {
     partBytes: context.limits.maxEntryUncompressedBytes,
     fileBytes: context.limits.maxTotalUncompressedBytes,
-  });
+  };
+  const file = await (cells === undefined
+    ? XlsxFile.open(has_macros, file_limits)
+    : cells.openFile(has_macros, file_limits));
   let size = 0;
   function* taken(): Generator<Uint8Array> {
     const bytes = file.take();

@@ -11,6 +11,7 @@ import { errorMessage } from "./error-text.js";
 import { SheetwriteError } from "./errors.js";
 import type { CellStyle } from "./types/cell.js";
 import type { MergeRange, Range, SheetId } from "./types/coordinates.js";
+import type { XlsxFile, XlsxFileLimits } from "./xlsx-file.js";
 
 /** Gives a formula's text another form, or `undefined` to leave it. */
 export type SpellFormula = (formula: string) => string | undefined;
@@ -71,6 +72,16 @@ export class XlsxStoreCells {
       this.#release();
       throw engineFailure(error, this.#generation);
     }
+  }
+
+  /**
+   * A file for these cells. It comes from here, because an app can have a second copy of core for
+   * the add-on, and a file of that one's engine can't take them.
+   */
+  async openFile(hasMacros: boolean, limits: XlsxFileLimits): Promise<XlsxFile> {
+    // Loads on the first export, like the engine module that writes.
+    const file_module = await import("./xlsx-file.js");
+    return new file_module.XlsxFile(hasMacros, limits, this);
   }
 
   /** Each column of `sheet` with a style that a cell of it has, two numbers for each. */
