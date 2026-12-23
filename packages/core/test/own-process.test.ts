@@ -32,6 +32,7 @@ const SUITES: ReadonlyArray<{ path: string; env?: Record<string, string> }> = [
   },
   { path: "packages/core/test/pivots-addon.own-process.ts" },
   { path: "packages/xlsx/test/cancelled-open.own-process.ts" },
+  { path: "packages/xlsx/test/import-out-of-memory.own-process.ts" },
 ];
 
 async function failures_of({ path, env }: (typeof SUITES)[number]) {

@@ -9,7 +9,7 @@ use crate::cell_content::CellContent;
 use crate::moment::{stop_clock_at, Moment};
 use crate::sheet_size::{sizes_of_sheets, SheetSize};
 use crate::uncalculable::{reasons_not_to_calculate, replaced_formulas_without_result};
-use crate::workbook_file::{FileSheet, SheetCell, WorkbookFile};
+use crate::workbook_file::{last_filled_by, FileSheet, SheetCell, WorkbookFile};
 
 /// How far the clock is moved to find results that follow it: days back to files of the nineties,
 /// and forward. Each step also draws new random numbers.
@@ -48,6 +48,9 @@ pub(crate) struct CalculatedFormula<'a> {
     /// `None` when the file has no result.
     pub(crate) saved: Option<CellContent>,
     pub(crate) calculated: CellContent,
+    /// The cells that the formula fills by the file, and now. The results are those of the first.
+    pub(crate) saved_area: Area,
+    pub(crate) area: Area,
     pub(crate) kind: ResultKind,
     /// Our result before the edits, where the file had another one.
     doubtful_before: Option<CellContent>,
@@ -104,18 +107,7 @@ impl<'a> Calculation<'a> {
             fill_store(workbook, &sizes, (moment, asked.seed), version)
                 .map_err(|reason| vec![Problem::new(ProblemCode::NotCalculated, reason)])
         };
-        let mut store = fill(&Version::Edited)?;
-
-        let circles = circles_of(&store.circular_references());
-        calculation.formulas = compare_results(workbook, &store, &circles);
-
-        calculation.spills = spills_of(workbook, &store);
-        let resized = resized_arrays(workbook, &store, &calculation.spills);
-        if !resized.is_empty() {
-            return Err(resized);
-        }
-
-        find_changing_results(&mut store, &mut calculation.formulas, moment);
+        calculation.take_results(workbook, fill(&Version::Edited)?)?;
 
         let replaced = workbook
             .has_edits()
@@ -125,8 +117,28 @@ impl<'a> Calculation<'a> {
             calculation.leave_unreached(workbook, &earlier);
         }
 
-        calculation.circles = name_circles(workbook, &circles);
         Ok(calculation)
+    }
+
+    /// Takes the store itself, which holds every cell, so that it is gone before the workbook
+    /// without the edits gets one.
+    fn take_results(
+        &mut self,
+        workbook: &'a WorkbookFile,
+        mut store: CellStore,
+    ) -> Result<(), Vec<Problem>> {
+        self.spills = spills_of(workbook, &store);
+        let circles = circles_of(&store.circular_references());
+        self.formulas = compare_results(workbook, &store, &circles, &self.spills);
+        self.circles = name_circles(workbook, &circles);
+
+        let resized = resized_arrays(workbook, &store, &self.spills);
+        if !resized.is_empty() {
+            return Err(resized);
+        }
+
+        find_changing_results(&mut store, &mut self.formulas, self.moment);
+        Ok(())
     }
 
     /// Marks the formulas that give the same as before the edits.
@@ -145,8 +157,8 @@ impl<'a> Calculation<'a> {
 
             let place = (usize_from_u32(formula.sheet_index), formula.at);
             let earlier_result = read_result(earlier, formula.sheet_index, formula.at);
-            let is_reached =
-                earlier_result != formula.calculated || before.get(&place) != now.get(&place);
+            let fills_other = before.get(&place) != now.get(&place);
+            let is_reached = earlier_result != formula.calculated || fills_other;
             // The clock explains the other differences.
             let is_doubtful =
                 !saved.is_nearly(&earlier_result) && formula.kind != ResultKind::ChangesByItself;
@@ -156,7 +168,9 @@ impl<'a> Calculation<'a> {
             if !is_reached {
                 formula.kind = ResultKind::NotReached;
             }
-            if formula.kind == ResultKind::OtherLastDigits {
+            let is_small_change = formula.kind == ResultKind::OtherLastDigits;
+            let is_in_other_cells = formula.kind == ResultKind::Same && fills_other;
+            if is_small_change || is_in_other_cells {
                 formula.kind = ResultKind::Different;
             }
         }
@@ -343,7 +357,9 @@ fn compare_results<'a>(
     workbook: &'a WorkbookFile,
     store: &CellStore,
     circles: &[Vec<EngineCell>],
+    spills: &[Spill],
 ) -> Vec<CalculatedFormula<'a>> {
+    let filled_now = spills_by_place(spills);
     let circular: FxHashSet<EngineCell> = circles.iter().flatten().copied().collect();
     let mut formulas = Vec::with_capacity(workbook.formula_count());
 
@@ -357,9 +373,13 @@ fn compare_results<'a>(
             let saved = CellContent::value_of(cell);
             let calculated = read_result(store, sheet_index, at);
             let is_circular = circular.contains(&[sheet_index, at.row.index(), at.col.index()]);
+            let saved_area = Area::new(at, last_filled_by(at, cell));
+            let filled = filled_now.get(&(index, at));
+            let area = filled.map_or_else(|| Area::new(at, at), |spill| spill.area);
             let kind = match &saved {
                 _ if is_circular => ResultKind::Circular,
                 None => ResultKind::NeverSaved,
+                Some(_) if area != saved_area => ResultKind::Different,
                 Some(result) if result.is_saved_form_of(&calculated) => ResultKind::Same,
                 Some(result) if result.is_nearly(&calculated) => ResultKind::OtherLastDigits,
                 Some(_) => ResultKind::Different,
@@ -372,6 +392,8 @@ fn compare_results<'a>(
                 text: formula.text(),
                 saved,
                 calculated,
+                saved_area,
+                area,
                 kind,
                 doubtful_before: None,
             });

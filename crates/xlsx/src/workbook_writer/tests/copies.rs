@@ -6,8 +6,8 @@ use sheetwrite_base::{Area, CellPos, Col, Row};
 use sheetwrite_document::{BlockCell, CellOffset, Style};
 
 use crate::{
-    FileFormula, FormulaKind, FormulaText, Limits, NewSheet, NewWorkbook, PlacedBlock, Result,
-    Table, WorkbookReader, WrittenCell, WrittenFormula, WrittenValue,
+    CellFormats, FileFormula, FormulaKind, FormulaText, Limits, NewSheet, NewWorkbook, PlacedBlock,
+    Result, RowSettings, Table, WorkbookReader, WrittenCell, WrittenFormula, WrittenValue,
 };
 
 /// Keeps the kind of a formula in front of its text.
@@ -26,7 +26,7 @@ impl FormulaText for KindAndText {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-enum Value {
+pub(super) enum Value {
     Blank,
     Number(f64),
     Bool(bool),
@@ -62,27 +62,40 @@ fn moved(from: CellPos, rows: u32, columns: u32) -> CellPos {
 
 pub(super) type OpenWorkbook<'a> = WorkbookReader<Cursor<&'a [u8]>>;
 
-/// The cells of a sheet, by row and column.
-pub(super) type Cells = Vec<Cell>;
+#[derive(Debug, PartialEq)]
+pub(super) struct ReadSheet {
+    /// By row and column.
+    pub(super) cells: Vec<Cell>,
+    pub(super) rows: Vec<RowSettings>,
+}
 
-pub(super) fn read_sheets(workbook: &mut OpenWorkbook<'_>) -> Result<Vec<Cells>> {
+pub(super) fn read_sheets(workbook: &mut OpenWorkbook<'_>) -> Result<Vec<ReadSheet>> {
     let mut sheets = Vec::new();
     for index in 0..workbook.sheets().len() {
-        let mut cells = Vec::new();
+        let mut read = ReadSheet {
+            cells: Vec::new(),
+            rows: Vec::new(),
+        };
         if let Some(mut sheet) = workbook.sheet(index)? {
             while let Some(placed) = sheet.next_block(&mut KindAndText)? {
-                cells.extend(cells_of(&placed));
+                read.cells.extend(cells_of(&placed));
             }
+            read.rows = sheet.rows().to_vec();
         }
 
-        cells.sort_by_key(|cell| cell.at);
-        sheets.push(cells);
+        read.cells.sort_by_key(|cell| cell.at);
+        sheets.push(read);
     }
 
     Ok(sheets)
 }
 
-fn cells_of(placed: &PlacedBlock) -> Cells {
+pub(super) fn value_at(sheet: &ReadSheet, at: CellPos) -> Option<&Value> {
+    let mut cells = sheet.cells.iter();
+    cells.find(|cell| cell.at == at).map(|cell| &cell.value)
+}
+
+fn cells_of(placed: &PlacedBlock) -> Vec<Cell> {
     let size = placed.block.size();
     let offsets = (0..size.rows.get())
         .flat_map(|row| (0..size.columns.get()).map(move |column| CellOffset { row, column }));
@@ -155,46 +168,45 @@ fn written(cell: &Cell) -> WrittenCell<'_> {
         }
     });
 
+    let value = match &cell.value {
+        Value::Blank => WrittenValue::Blank,
+        Value::Number(number) => WrittenValue::Number(*number),
+        Value::Bool(is_true) => WrittenValue::Bool(*is_true),
+        Value::Error(error) => WrittenValue::Error(*error),
+        Value::Text(text) if formula.is_some() => WrittenValue::ResultText(text),
+        Value::Text(text) => WrittenValue::TypedText(text),
+    };
     WrittenCell {
-        at: cell.at,
         style: cell.style,
-        other_attributes: "",
         formula,
-        value: match &cell.value {
-            Value::Blank => WrittenValue::Blank,
-            Value::Number(number) => WrittenValue::Number(*number),
-            Value::Bool(is_true) => WrittenValue::Bool(*is_true),
-            Value::Error(error) => WrittenValue::Error(*error),
-            Value::Text(text) if formula.is_some() => WrittenValue::ResultText(text),
-            Value::Text(text) => WrittenValue::TypedText(text),
-        },
+        ..WrittenCell::new(cell.at, value)
     }
 }
 
-fn copy(workbook: &OpenWorkbook<'_>, sheets: &[Cells]) -> Result<Vec<u8>> {
+fn copy(workbook: &OpenWorkbook<'_>, sheets: &[ReadSheet]) -> Result<Vec<u8>> {
     let listed = workbook.sheets().iter();
     let new_sheets: Vec<_> = listed
-        .map(|sheet| NewSheet {
-            name: &sheet.name,
+        .zip(sheets)
+        .map(|(sheet, read)| NewSheet {
             visibility: sheet.visibility,
-            used_area: None,
-            hidden_rows: &[],
+            rows: read.rows.clone(),
+            ..NewSheet::new(&sheet.name)
         })
         .collect();
     let new_workbook = NewWorkbook {
-        sheets: &new_sheets,
-        cell_formats: &formats(workbook),
+        sheets: new_sheets,
+        cell_formats: CellFormats::Listed(formats(workbook)),
         date_system: workbook.date_system(),
-        names: workbook.names(),
-        tables: workbook.tables(),
-        linked_workbooks: workbook.linked_workbooks(),
-        recalculates_on_open: false,
+        names: workbook.names().to_vec(),
+        tables: workbook.tables().to_vec(),
+        linked_workbooks: workbook.linked_workbooks().to_vec(),
+        ..NewWorkbook::default()
     };
 
     let mut writer = new_workbook.write_to(Vec::new())?;
-    for cells in sheets {
+    for read in sheets {
         let mut sheet = writer.start_sheet()?;
-        for cell in cells {
+        for cell in &read.cells {
             sheet.write_cell(&written(cell))?;
         }
         writer = sheet.finish()?;

@@ -8,6 +8,7 @@ mod argument;
 mod array;
 mod branches;
 mod calc_reason;
+mod clipped_range;
 mod criteria;
 pub(crate) mod custom;
 pub(crate) mod date;
@@ -104,6 +105,7 @@ use areas::has_areas;
 use argument::ArgumentSlot;
 use array::dynamic_recompute_within_limit;
 pub(crate) use array::{ast_produces_array, call_shape, node_shape, produces_array_with, Shapes};
+use clipped_range::ClippedRange;
 pub(crate) use criteria::{sum_range_extent, Criterion};
 pub(crate) use date::excel_date_parts;
 use date::host_clock_serial;
@@ -396,7 +398,7 @@ impl CellStore {
             return Value::Error(FormulaError::Ref);
         };
         if !data.cells.contains_cell(row, column) {
-            return Value::Error(FormulaError::Ref);
+            return self.unstored_cell(sheet);
         }
 
         let Some((source_kind, source_payload)) = data.cells.loaded_source_at(row, column) else {
@@ -1381,33 +1383,36 @@ impl CellStore {
         let Some(data) = self.sheets.get(sheet.index()) else {
             return Err(FormulaError::Ref);
         };
-        if data.cells.row_count() == 0
-            || data.cells.n_cols() == 0
-            || range.row_start as usize >= data.cells.row_count()
-            || range.col_start as usize >= data.cells.n_cols()
-        {
-            return Err(FormulaError::Ref);
-        }
-
-        let row_start = range.row_start as usize;
-        let col_start = range.col_start as usize;
-        let row_end = (range.row_end as usize).min(data.cells.row_count() - 1);
-        let col_end = (range.col_end as usize).min(data.cells.n_cols() - 1);
-
-        let row_len = row_end - row_start + 1;
-        let col_len = col_end - col_start + 1;
-        let total = (row_len as u64).saturating_mul(col_len as u64);
-        if total > RANGE_CELL_LIMIT {
+        let clipped = ClippedRange::of(self, range)?;
+        let ClippedRange {
+            row_start,
+            col_start,
+            rows,
+            columns,
+            is_past_edge,
+        } = clipped;
+        let total = clipped.cell_count();
+        if total as u64 > RANGE_CELL_LIMIT {
             return Err(FormulaError::Num);
         }
+
+        let extent = Extent { rows, columns };
+        if is_past_edge {
+            values.reserve(total)?;
+            for _ in 0..total {
+                values.push_range(Value::Blank)?;
+            }
+            return Ok(extent);
+        }
+
         preview_limits::range(
             data,
             (row_start, col_start),
-            (row_len, col_len),
+            (rows, columns),
             preview_limits::RangeRead::Cells,
         )?;
 
-        values.reserve(total as usize)?;
+        values.reserve(total)?;
         let literals = LiteralSources::new(data, depth);
         let mut push_cell = |row: usize, column: usize| -> FormulaResult<()> {
             if !data.cells.is_loaded(row, column) {
@@ -1424,15 +1429,12 @@ impl CellStore {
             }
             values.push_range(value)
         };
-        for row in row_start..=row_end {
-            for column in col_start..=col_end {
+        for row in row_start..row_start + rows {
+            for column in col_start..col_start + columns {
                 push_cell(row, column)?;
             }
         }
 
-        Ok(Extent {
-            rows: row_len,
-            columns: col_len,
-        })
+        Ok(extent)
     }
 }

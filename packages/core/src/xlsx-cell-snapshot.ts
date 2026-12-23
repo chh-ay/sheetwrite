@@ -1,4 +1,5 @@
 import { cellErrorCode, LOADING_VALUE } from "./cell-error.js";
+import { engineFailure } from "./engine.js";
 import { CheckedSnapshot } from "./snapshot-check.js";
 import { SheetwriteStore } from "./store.js";
 import { storeEngine } from "./store/engine-registry.js";
@@ -20,6 +21,9 @@ export function snapshotCells(snapshot: WorkbookSnapshot, cells: SnapshotCells):
     const { sheets } = store.exportSnapshot();
     save_loop_results(store, sheets);
     return sheets;
+  } catch (error) {
+    // After a trap the store can't be freed, so the engine has to stop before `dispose`.
+    throw engineFailure(error);
   } finally {
     store.dispose();
   }

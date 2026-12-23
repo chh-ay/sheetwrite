@@ -191,7 +191,6 @@ See [durable commits, version gaps, and presence](/docs/features/collaboration/)
 | `maxColumnsPerSheet` | 16,384 columns per worksheet | Compatibility: SpreadsheetML worksheet width | Import/export throws | `resourceLimits.maxColumnsPerSheet`, to a lower number only |
 | `maxCells` | 4,194,304 cells accounted by the conversion path, four whole columns at Excel's 1,048,576-row limit | Resource defense: bound conversion work and memory; importing that many numbers and loading them in a store peaks at about 1.6 GB | Import/export throws | Top-level `XlsxWorkbookOptions.maxCells` |
 | `maxMerges` | 100,000 aggregate merged ranges | Resource defense: bound merge collections | Import/export throws | `resourceLimits.maxMerges` |
-| `maxSharedStrings` | 1,000,000 shared-string entries | Resource defense: bound the shared-string table | Import throws | `resourceLimits.maxSharedStrings` |
 | `maxStyles` | 65,536 style-related records | Resource defense: bound style tables | Import/export throws | `resourceLimits.maxStyles` |
 | `maxXmlElements` | 2,000,000 elements per XML part | Resource defense: bound parser nodes; the cells of a worksheet aren't counted here, `maxCells` bounds them | Import throws | `resourceLimits.maxXmlElements` |
 | `maxXmlDepth` | 64 nested elements per XML part | Resource defense: bound parser nesting | Import throws | `resourceLimits.maxXmlDepth` |

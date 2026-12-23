@@ -173,9 +173,12 @@ function closure_entries(
   return entries;
 }
 
-/** The family that every family in `families` either is or requires, if there is one. */
+/**
+ * The family that every family in `families` either is or requires, if there is one. One of
+ * them comes before one that all of them only require.
+ */
 function common_owner(families: Set<string>, rules: FamilyRules): string | undefined {
-  return [...families].find((candidate) =>
+  return [...families, ...Object.keys(rules)].find((candidate) =>
     [...families].every(
       (family) => family === candidate || (rules[family]?.requires ?? []).includes(candidate),
     ),

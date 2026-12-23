@@ -125,8 +125,11 @@ impl CellStore {
         // A written range is `#REF!` once an edit deleted it, or while its
         // sheet is not one of this workbook's.
         let range = range_from_ast(written, self.name_scope(sheet)).ok_or(FormulaError::Ref)?;
-        // A range that starts past the sheet's cells has no value either.
         let view = RangeView::clipped(self, range, 0)?;
+        if view.is_past_edge {
+            return Err(FormulaError::Ref);
+        }
+
         let (rows, columns) = view.shape();
         let cells = &view.data.cells;
         let filled = |row: usize, column: usize| {

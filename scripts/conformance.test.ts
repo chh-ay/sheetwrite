@@ -6,8 +6,7 @@ import { basename, join } from "node:path";
 import { formulaEntry } from "../packages/core/src/formula-syntax.js";
 import { storeFunctions } from "../packages/core/src/functions/function-list.js";
 import { initSheetwrite, SheetwriteStore } from "../packages/core/src/index.js";
-import { createCodecContext } from "../packages/xlsx/src/resources.js";
-import { writeZip } from "../packages/xlsx/src/zip.js";
+import { editParts } from "../packages/xlsx/test/workbook-fixtures.js";
 import {
   type ConformanceCorpus,
   type ConformanceManifest,
@@ -59,12 +58,12 @@ interface ExcelCell {
  * holds its cached result, and the document properties name Excel and, unless
  * `modified` is null, the save time.
  */
-async function save_as_excel(
+function save_as_excel(
   written: Uint8Array,
   corpus: ConformanceCorpus,
   cached: ReadonlyMap<string, ExcelCell>,
   modified: string | null = "2026-12-01T10:00:00Z",
-): Promise<Uint8Array> {
+): Uint8Array {
   const pkg = new XlsxPackage(written);
   const parts = new Map(pkg.paths.map((path) => [path, pkg.text(path) ?? ""]));
   const cache = (sheet: string, cell: string, type: string, value: string) => {
@@ -96,11 +95,7 @@ async function save_as_excel(
     "docProps/core.xml",
     `<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dcterms="http://purl.org/dc/terms/">${modified === null ? "" : `<dcterms:modified>${modified}</dcterms:modified>`}</cp:coreProperties>`,
   );
-  const encoder = new TextEncoder();
-  return writeZip(
-    [...parts].map(([name, text]) => ({ name, data: encoder.encode(text) })),
-    createCodecContext("export"),
-  );
+  return editParts(written, Object.fromEntries(parts));
 }
 
 /** ZIP central directory header signature (APPNOTE.TXT 4.3.12). */
@@ -420,7 +415,7 @@ describe("captures and the offline run", () => {
     const written = await writeExcelWorkbook(corpus);
     expect(() => readExcelWorkbook(corpus, written)).toThrow("not Excel");
 
-    const saved = await save_as_excel(written, corpus, excel_cached);
+    const saved = save_as_excel(written, corpus, excel_cached);
     const { artifact, stale, missing } = readExcelWorkbook(corpus, saved);
     expect(artifact).toMatchObject({
       producer: "excel-desktop",
@@ -452,7 +447,7 @@ describe("captures and the offline run", () => {
     expect(readExcelWorkbook(changed, saved).stale).toEqual(["canary.arithmetic.1-plus-1"]);
 
     // Without the document's save time, the newest ZIP entry time stands in, and says so.
-    const undated = await save_as_excel(written, corpus, excel_cached, null);
+    const undated = save_as_excel(written, corpus, excel_cached, null);
     expect(() => readExcelWorkbook(corpus, undated)).toThrow("records no save time");
     const zip_dated = readExcelWorkbook(corpus, with_entry_times(undated));
     expect(zip_dated.artifact.capturedAt).toBe("2026-12-01T10:00:00.000Z");
@@ -460,7 +455,7 @@ describe("captures and the offline run", () => {
 
     const uncalculated = new Map(excel_cached);
     uncalculated.delete("canary.lookup.not-found");
-    const saved_early = await save_as_excel(written, corpus, uncalculated);
+    const saved_early = save_as_excel(written, corpus, uncalculated);
     expect(() => readExcelWorkbook(corpus, saved_early)).toThrow("before Excel calculated");
   });
 
@@ -621,7 +616,7 @@ describe("the Excel workbook", () => {
         if (entry === undefined) throw new Error(`No position-dependent check ${index}`);
         const sheets = descendants(new XlsxPackage(bytes).xml("xl/workbook.xml"), "sheet");
         expect(sheets[0]?.attributes.name).toBe("Case0001");
-        const saved = await save_as_excel(
+        const saved = save_as_excel(
           bytes,
           corpus,
           new Map([[entry.id, { type: "b", value: "1" }]]),

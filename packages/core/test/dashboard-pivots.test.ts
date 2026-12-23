@@ -170,7 +170,8 @@ it("shows the pivot result as a table in the dashboard view", async () => {
   ]);
 });
 
-it("shows measure values in a dashboard pivot, equal to the same pivot on a worksheet", () => {
+/** The workbook with a pivot of the measure Twice on the worksheet and one on the dashboard. */
+function workbook_of_measures(): WorkbookSnapshot {
   const input = snapshot();
   input.workbook.dataModel = {
     relationships: [],
@@ -198,9 +199,13 @@ it("shows measure values in a dashboard pivot, equal to the same pivot on a work
   data.pivots = [by_measure("measure-on-sheet", 6)];
   dash.pivots = [by_measure("measure-on-dashboard", 0)];
   dash.dashboard = { items: [] };
+  return input;
+}
+
+it("shows measure values in a dashboard pivot, equal to the same pivot on a worksheet", () => {
   const host = document.createElement("div");
   document.body.appendChild(host);
-  const grid = createGridFromSnapshot(host, input);
+  const grid = createGridFromSnapshot(host, workbook_of_measures());
   grids.push(grid);
 
   const on_sheet = grid.getPivotResult("data", "measure-on-sheet");
@@ -208,6 +213,25 @@ it("shows measure values in a dashboard pivot, equal to the same pivot on a work
   expect(on_sheet?.status).toBe("ok");
   expect(on_dashboard?.cells).toEqual(on_sheet?.cells);
   expect(on_dashboard?.cells).toContain(8);
+});
+
+it("shows #REF! in pivots of measures once their table is deleted, and undo brings them back", () => {
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  const grid = createGridFromSnapshot(host, workbook_of_measures());
+  grids.push(grid);
+  const before = grid.getPivotResult("data", "measure-on-sheet");
+
+  const { status } = grid.applyTransaction({
+    patches: [{ op: "removeTable", sheet: "data", tableId: "orders" }],
+  });
+
+  expect(status).toBe("applied");
+  expect(grid.getPivotResult("data", "measure-on-sheet")?.error).toBe("#REF!");
+  expect(dashboardPivotResult(grid, "dash", "measure-on-dashboard")?.error).toBe("#REF!");
+
+  grid.undo();
+  expect(grid.getPivotResult("data", "measure-on-sheet")).toEqual(before);
 });
 
 it("charts only the chosen values of a dashboard pivot, measures included, as the pivot computes them", async () => {

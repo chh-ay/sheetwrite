@@ -26,7 +26,7 @@ await toXlsxWorkbookStream(grid.exportSnapshot(), {
 
 The output contains the same XLSX parts as buffered export. ZIP entry order and container bytes can differ.
 
-Export writes text cells as Excel does, through one shared string table that holds each distinct text once. The table is written after the worksheets, so a stream keeps it in memory until then: its size grows with the number of distinct texts, not with the number of text cells. It holds at most `maxSharedStrings` texts (the import limit, so the file opens again); other distinct texts are written in their cells.
+Export writes text cells as Excel does, through one shared string table that holds each distinct text once. The table is written after the worksheets, so a stream keeps it in memory until then: its size grows with the number of distinct texts, not with the number of text cells.
 
 [Try it live: resource-limit failures](/showcases/interoperability/#security). The lab demonstrates typed limits, not a whole-file memory guarantee.
 
@@ -85,7 +85,6 @@ Every XLSX table/workbook path shares `XlsxWorkbookOptions`:
 | `signal` | Checked before the work and once per ZIP entry, worksheet and chunk of XML elements or cells, never once per cell. |
 | `onWarning` | Report what the file loses, as structured warnings; one conversion reports at most 64 warnings. |
 | `powerQuery` | Reader and writer for saved Power Query queries, such as `loadPowerQueryCodec()` from `@sheetwrite/queries`. Without it, query parts are kept unchanged without being read. |
-| `compression` | Export only: `"deterministic"` (default) or `"native"`. See [XLSX export](/docs/import-export/xlsx-export/#options-and-limits). |
 
 Defaults are exported as `DEFAULT_XLSX_RESOURCE_LIMITS`:
 
@@ -102,7 +101,6 @@ Defaults are exported as `DEFAULT_XLSX_RESOURCE_LIMITS`:
 | Rows per sheet | 1,048,576 |
 | Columns per sheet | 16,384 |
 | Merges | 100,000 |
-| Shared strings | 1,000,000 |
 | Style records | 65,536 |
 | XML elements held at once (a worksheet's rows are released once read) | 2,000,000 |
 | XML depth | 64 |
