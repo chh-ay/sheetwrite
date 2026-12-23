@@ -104,18 +104,7 @@ impl<'a> Calculation<'a> {
             fill_store(workbook, &sizes, (moment, asked.seed), version)
                 .map_err(|reason| vec![Problem::new(ProblemCode::NotCalculated, reason)])
         };
-        let mut store = fill(&Version::Edited)?;
-
-        let circles = circles_of(&store.circular_references());
-        calculation.formulas = compare_results(workbook, &store, &circles);
-
-        calculation.spills = spills_of(workbook, &store);
-        let resized = resized_arrays(workbook, &store, &calculation.spills);
-        if !resized.is_empty() {
-            return Err(resized);
-        }
-
-        find_changing_results(&mut store, &mut calculation.formulas, moment);
+        calculation.take_results(workbook, fill(&Version::Edited)?)?;
 
         let replaced = workbook
             .has_edits()
@@ -125,8 +114,28 @@ impl<'a> Calculation<'a> {
             calculation.leave_unreached(workbook, &earlier);
         }
 
-        calculation.circles = name_circles(workbook, &circles);
         Ok(calculation)
+    }
+
+    /// Takes the store itself, which holds every cell, so that it is gone before the workbook
+    /// without the edits gets one.
+    fn take_results(
+        &mut self,
+        workbook: &'a WorkbookFile,
+        mut store: CellStore,
+    ) -> Result<(), Vec<Problem>> {
+        let circles = circles_of(&store.circular_references());
+        self.formulas = compare_results(workbook, &store, &circles);
+        self.circles = name_circles(workbook, &circles);
+
+        self.spills = spills_of(workbook, &store);
+        let resized = resized_arrays(workbook, &store, &self.spills);
+        if !resized.is_empty() {
+            return Err(resized);
+        }
+
+        find_changing_results(&mut store, &mut self.formulas, self.moment);
+        Ok(())
     }
 
     /// Marks the formulas that give the same as before the edits.
