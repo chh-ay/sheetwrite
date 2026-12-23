@@ -12,6 +12,7 @@
 use std::rc::Rc;
 
 use rustc_hash::FxHashSet;
+use sheetwrite_base::NumberKey;
 
 use super::lexer::Operator;
 use super::model::{Activation, ColumnId, Model, TableIndex, BLANK_ROW};
@@ -147,7 +148,7 @@ impl Iterator for RowIter<'_> {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum ValueKey {
     Blank,
-    Number(u64),
+    Number(NumberKey),
     Text(Box<str>),
     Bool(bool),
 }
@@ -159,8 +160,7 @@ impl ValueKey {
     pub(crate) fn of(value: &Value) -> Option<Self> {
         Some(match value {
             Value::Blank => Self::Blank,
-            // 0.0 and -0.0 are one key.
-            Value::Number(number) => Self::Number((number + 0.0).to_bits()),
+            Value::Number(number) => Self::Number(NumberKey::of(*number)),
             Value::Text(text) => Self::Text(text.to_lowercase().into_boxed_str()),
             Value::Bool(flag) => Self::Bool(*flag),
             Value::Error(_) => return None,

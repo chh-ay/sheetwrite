@@ -7,6 +7,7 @@ use std::cmp::Ordering;
 
 use super::super::super::value::{aggregate_number, compare_sorted, differ_only_in_case};
 use crate::types::{FormulaError, Value};
+use sheetwrite_base::NumberKey;
 
 /// The label of a subtotal or grand-total row or column.
 pub(crate) const TOTAL_LABEL: &str = "Total";
@@ -17,7 +18,7 @@ pub(crate) const TOTAL_LABEL: &str = "Total";
 #[derive(Clone, Debug, Hash, PartialEq, Eq)]
 pub(crate) enum KeyPart {
     Blank,
-    Number(u64),
+    Number(NumberKey),
     /// Of a pivot table: the text in small letters.
     Text(String),
     /// Of GROUPBY and PIVOTBY: the text key, so "straße" and "strasse" are one group.
@@ -30,9 +31,7 @@ pub(crate) enum KeyPart {
 pub(crate) fn key_part(value: &Value) -> Result<KeyPart, FormulaError> {
     Ok(match value {
         Value::Blank => KeyPart::Blank,
-        // -0 and 0 are one key.
-        Value::Number(number) if *number == 0.0 => KeyPart::Number(0.0_f64.to_bits()),
-        Value::Number(number) if number.is_finite() => KeyPart::Number(number.to_bits()),
+        Value::Number(number) if number.is_finite() => KeyPart::Number(NumberKey::of(*number)),
         Value::Number(_) => return Err(FormulaError::Num),
         Value::Text(text) => KeyPart::Text(text.to_lowercase()),
         Value::Bool(boolean) => KeyPart::Bool(*boolean),
