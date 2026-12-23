@@ -3,8 +3,9 @@
 //! Typed cells are read where the sheet stores them. Rows with results of
 //! formulas, or on pages with edits, are copied first, so a function sees only
 //! kinds and payloads. This is the one place that knows whether a formula in a
-//! range is calculated yet.
+//! range is calculated yet: rows with one that isn't are read cell by cell.
 
+use std::cell::OnceCell;
 use std::ops::Range;
 
 use crate::cells::RawCells;
@@ -12,12 +13,13 @@ use crate::sheet::SheetData;
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{
-    CellRange, FormulaError, StringStorage, FORMULA_RECURSION_LIMIT, KIND_NUMBER, LITERAL_KIND_BITS,
+    CellRange, FormulaError, Value, FORMULA_RECURSION_LIMIT, KIND_NUMBER, LITERAL_KIND_BITS,
 };
 
-use super::cells::{ColumnRows, ColumnValues, ValueSlice};
+use super::cells::{ColumnRows, ValueSlice};
 use super::clipped_range::ClippedRange;
 use super::preview_limits::RangeRead;
+use super::settled_columns::SettledRange;
 use super::{not_loaded, preview_limits, EvalAt, EvalPass};
 
 /// Cells that are read a column of some rows at a time.
@@ -26,15 +28,26 @@ pub(super) trait Blocks {
     fn stored_shape(&self) -> (usize, usize);
 
     /// `rows` of one column, both counted from the first cell. They are all
-    /// stored or all past the stored ones. `#GETTING_DATA` for a cell that isn't
-    /// loaded.
+    /// stored or all past the stored ones. `None` when a cell isn't loaded or not
+    /// calculated yet; only [`Self::cell`] reads those.
     fn column<'s>(
         &'s self,
         column: usize,
         rows: Range<usize>,
         copy: &'s mut Option<BlockCopy>,
         pass: &mut EvalPass<'_>,
-    ) -> Result<ColumnRows<'s>, FormulaError>;
+    ) -> Option<ColumnRows<'s>>;
+
+    /// One cell, whose formula is calculated first if it has to be. The caller
+    /// asks row by row, one range after the other: in a loop of formulas that
+    /// only OFFSET or INDIRECT closes, the order decides which cell shows 0.
+    /// `#GETTING_DATA` when the cell isn't loaded.
+    fn cell(
+        &self,
+        row: usize,
+        column: usize,
+        pass: &mut EvalPass<'_>,
+    ) -> Result<Value, FormulaError>;
 }
 
 pub(super) struct RangeBlocks<'a> {
@@ -47,6 +60,9 @@ pub(super) struct RangeBlocks<'a> {
     rows: usize,
     columns: usize,
     depth: usize,
+    written: CellRange,
+    /// The results of a list that several formulas read, once a block needs them.
+    settled: OnceCell<Option<SettledRange>>,
 }
 
 /// Room for rows that can't be read in place. It takes none until then.
@@ -54,14 +70,6 @@ pub(super) struct RangeBlocks<'a> {
 pub(super) struct BlockCopy {
     kinds: Vec<u8>,
     payloads: Vec<u64>,
-    /// Values of formulas whose results aren't in the sheet yet.
-    values: ColumnValues,
-}
-
-impl BlockCopy {
-    fn stored<'s>(&'s self, texts: &'s StringStorage) -> ColumnRows<'s> {
-        ColumnRows::Each(ValueSlice::stored(&self.kinds, &self.payloads, texts))
-    }
 }
 
 impl<'a> RangeBlocks<'a> {
@@ -101,6 +109,8 @@ impl<'a> RangeBlocks<'a> {
             rows,
             columns,
             depth,
+            written: range,
+            settled: OnceCell::new(),
         })
     }
 
@@ -122,27 +132,43 @@ impl<'a> RangeBlocks<'a> {
         rows: Range<usize>,
         copy: &'s mut BlockCopy,
         pass: &mut EvalPass<'_>,
-    ) -> Result<ColumnRows<'s>, FormulaError> {
-        let texts = &self.store.strings;
-        if self.reads_storage()
-            && (self.copy_page(column, rows.clone(), copy)
-                || self.copy_results(column, rows.clone(), copy, pass)?)
-        {
-            return Ok(copy.stored(texts));
+    ) -> Option<ColumnRows<'s>> {
+        if !self.reads_storage() {
+            return None;
         }
 
-        // A formula may read this range before its cells are calculated, for
-        // example through OFFSET. Asking for each value calculates it.
-        let at = EvalAt::new(self.sheet, self.depth + 1);
-        copy.values = ColumnValues::with_capacity(rows.len());
-        for row in rows.clone() {
-            if !self.data.cells.is_loaded(row, column) {
-                return Err(not_loaded::unread_cell());
+        let texts = &self.store.strings;
+        if !self.copy_page(column, rows.clone(), copy) {
+            if let Some(settled) = self.settled_list(pass) {
+                let RawCells { kinds, payloads } = settled.raw();
+                let here = rows.start - self.first_row..rows.end - self.first_row;
+                let values = ValueSlice::stored(&kinds[here.clone()], &payloads[here], texts);
+                return Some(ColumnRows::Each(values));
             }
-            let value = self.store.eval_at(at, row, column, pass);
-            copy.values.push(value);
+            if !self.copy_results(column, rows, copy, pass) {
+                return None;
+            }
         }
-        Ok(ColumnRows::Each(copy.values.slice(0, rows.len())))
+        Some(ColumnRows::Each(ValueSlice::stored(
+            &copy.kinds,
+            &copy.payloads,
+            texts,
+        )))
+    }
+
+    /// The results of this list, if it is one column that is read more than once.
+    fn settled_list(&self, pass: &mut EvalPass<'_>) -> Option<&SettledRange> {
+        if self.columns != 1 {
+            return None;
+        }
+
+        let read = || {
+            let (_, is_repeated) = self.store.known_list(self.written, pass);
+            is_repeated
+                .then(|| self.store.settled_range(self.written, self.depth, pass))
+                .flatten()
+        };
+        self.settled.get_or_init(read).as_ref()
     }
 
     /// Copies rows of one page that hold typed cells only, `false` when they
@@ -184,25 +210,25 @@ impl<'a> RangeBlocks<'a> {
         rows: Range<usize>,
         copy: &mut BlockCopy,
         pass: &EvalPass<'_>,
-    ) -> Result<bool, FormulaError> {
+    ) -> bool {
         if !pass.results.has_final_inputs() {
-            return Ok(false);
+            return false;
         }
 
         copy.kinds.reserve(rows.len());
         copy.payloads.reserve(rows.len());
         for row in rows {
             if !self.data.cells.is_loaded(row, column) {
-                return Err(not_loaded::unread_cell());
+                return false;
             }
             let settled = self.store.settled_cell(self.data, (row, column), pass);
             let Some((kind, payload)) = settled else {
-                return Ok(false);
+                return false;
             };
             copy.kinds.push(kind);
             copy.payloads.push(payload);
         }
-        Ok(true)
+        true
     }
 }
 
@@ -219,9 +245,9 @@ impl Blocks for RangeBlocks<'_> {
         rows: Range<usize>,
         copy: &'s mut Option<BlockCopy>,
         pass: &mut EvalPass<'_>,
-    ) -> Result<ColumnRows<'s>, FormulaError> {
+    ) -> Option<ColumnRows<'s>> {
         if rows.start >= self.rows || column >= self.columns {
-            return Ok(ColumnRows::EMPTY);
+            return Some(ColumnRows::EMPTY);
         }
 
         let at = self.first_column + column;
@@ -233,13 +259,32 @@ impl Blocks for RangeBlocks<'_> {
             if self.reads_storage() && kinds_seen.are_typed() {
                 let values =
                     ValueSlice::stored(kinds_here, &payloads[sheet_rows], &self.store.strings);
-                return Ok(ColumnRows::Each(
+                return Some(ColumnRows::Each(
                     values.with_only_numbers(kinds_seen.are_numbers()),
                 ));
             }
         }
 
         self.copied(at, sheet_rows, copy.insert(BlockCopy::default()), pass)
+    }
+
+    fn cell(
+        &self,
+        row: usize,
+        column: usize,
+        pass: &mut EvalPass<'_>,
+    ) -> Result<Value, FormulaError> {
+        if row >= self.rows || column >= self.columns {
+            return Ok(Value::Blank);
+        }
+
+        let (sheet_row, sheet_column) = (self.first_row + row, self.first_column + column);
+        if !self.data.cells.is_loaded(sheet_row, sheet_column) {
+            return Err(not_loaded::unread_cell());
+        }
+
+        let at = EvalAt::new(self.sheet, self.depth + 1);
+        Ok(self.store.eval_at(at, sheet_row, sheet_column, pass))
     }
 }
 

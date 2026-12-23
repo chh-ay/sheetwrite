@@ -6,7 +6,7 @@ use crate::types::{FormulaError, Value, KIND_BOOL, KIND_ERROR, KIND_NUMBER, KIND
 
 use super::super::cells::{ColumnRows, ValueSlice};
 use super::super::equal_numbers::NumberBand;
-use super::Criterion;
+use super::{Criterion, CriterionOperand};
 
 /// Few enough that a formula over 5 cells doesn't feel them.
 const MARKS_AT_ONCE: usize = 64;
@@ -22,6 +22,9 @@ impl Criterion {
     pub(super) fn count(&self, rows: ColumnRows<'_>, count: usize) -> usize {
         match rows {
             ColumnRows::Each(values) => {
+                if let Some(is_match) = self.one_answer(values) {
+                    return if is_match { count } else { 0 };
+                }
                 let known = if values.has_only_numbers() {
                     self.count_numbers(values.kinds_and_payloads().1)
                 } else {
@@ -32,6 +35,18 @@ impl Criterion {
             ColumnRows::Same(value) if self.matches(value) => count,
             ColumnRows::Same(_) => 0,
         }
+    }
+
+    /// The answer for all of `values`, when they are numbers and the criterion
+    /// asks for something else, such as a text or an empty cell.
+    #[inline]
+    fn one_answer(&self, values: ValueSlice<'_>) -> Option<bool> {
+        // An infinity reads as an error, so a criterion with one looks at each.
+        let tells_numbers_apart = matches!(
+            self.typed_operand(),
+            CriterionOperand::Number(_) | CriterionOperand::Error(_)
+        );
+        (values.has_only_numbers() && !tells_numbers_apart).then(|| self.matches_other_type())
     }
 
     /// Counts the matching numbers. `None` when they need [`Self::matches_cell`]:
@@ -93,6 +108,13 @@ impl Criterion {
                 return;
             }
         };
+
+        if let Some(is_match) = self.one_answer(values) {
+            if !is_match {
+                marks.fill(0);
+            }
+            return;
+        }
 
         let (kinds, payloads) = values.kinds_and_payloads();
         let has_others = match self.number_comparison(payloads) {
