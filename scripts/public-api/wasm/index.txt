@@ -636,6 +636,7 @@ interface InitOutput
     readonly formulasyntaxerror_to: (a: number) => number;
     readonly functionNames: () => [number,
       number];
+    readonly hasRoomFor: (a: number) => number;
     readonly lostformulas_cells: (a: number) => [number,
       number];
     readonly lostformulas_sources: (a: number) => [number,
@@ -1047,6 +1048,7 @@ variable families
     isResident(name: EngineFamily): boolean;
     onResident(listener: (mask: number) => void): () => void;
     onFailure(listener: (names: EngineFamily[], error: unknown) => void): () => void;
+    onAwaiting(listener: (isAwaiting: boolean) => void): () => void;
     hasFailed(): boolean;
   }
 
@@ -1070,6 +1072,9 @@ function formulasToXlsx
 
 function functionNames
   (): string[]
+
+function hasRoomFor
+  (mebibytes: number): boolean
 
 function initSync
   (module: {

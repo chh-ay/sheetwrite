@@ -285,7 +285,7 @@ export class SheetwriteStore implements Store {
     try {
       this.data_engine = new StoreDataEngine(workbook, data, options);
     } catch (error) {
-      if (!is_snapshot_allocation_failure(error)) throw error;
+      if (error instanceof SheetwriteError || !is_snapshot_allocation_failure(error)) throw error;
       throw new SnapshotResourceError("maxFilledCells", max, filled_cells, { cause: error });
     }
 

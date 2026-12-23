@@ -70,6 +70,8 @@ export function createFamilyLoader(source) {
   const listeners = new Set();
   /** @type {Set<(names: string[], error: unknown) => void>} */
   const failure_listeners = new Set();
+  /** @type {Set<(is_awaiting: boolean) => void>} */
+  const awaiting_listeners = new Set();
   /** Families that cells or a feature wait for; a `load` of its own reports to its caller alone. @type {Set<string>} */
   const awaited = new Set();
   /** The awaited families whose last load failed, with its error. @type {Map<string, unknown>} */
@@ -80,6 +82,8 @@ export function createFamilyLoader(source) {
   let retry_timer;
   /** Whether this outage was reported. */
   let is_reported = false;
+  /** What {@link awaiting_listeners} were told last. */
+  let is_awaiting = false;
 
   function resident_mask() {
     return mask_of([...compiled.keys()]);
@@ -145,6 +149,8 @@ export function createFamilyLoader(source) {
 
     install_everywhere(arrived);
     announce(mask_of(arrived));
+    // The formulas that recalculated may already wait for another family.
+    if (awaited.size === 0) tell_awaiting(false);
   }
 
   /** Fetches, compiles and installs `name` once, however many calls ask for it. @param {string} name */
@@ -198,7 +204,16 @@ export function createFamilyLoader(source) {
     } else if (!is_reported) {
       is_reported = true;
       for (const listener of [...failure_listeners]) listener([...failed.keys()], error);
+      tell_awaiting(false);
     }
+  }
+
+  /** @param {boolean} now */
+  function tell_awaiting(now) {
+    if (now === is_awaiting) return;
+
+    is_awaiting = now;
+    for (const listener of awaiting_listeners) listener(now);
   }
 
   function try_again() {
@@ -260,6 +275,7 @@ export function createFamilyLoader(source) {
       (name) => !compiled.has(name),
     );
     for (const name of wanted) awaited.add(name);
+    if (awaited.size > 0 && !is_reported) tell_awaiting(true);
 
     const starting = wanted.filter((name) => !failed.has(name));
     if (retry && retry_timer === undefined) starting.push(...failed.keys());
@@ -276,6 +292,18 @@ export function createFamilyLoader(source) {
   function on_failure(listener) {
     failure_listeners.add(listener);
     return () => failure_listeners.delete(listener);
+  }
+
+  /**
+   * Calls `listener` with `true` when cells begin to wait for a family, and with `false` once every
+   * such family has arrived or the loader has given up. If they wait already, it is told at once.
+   * @param {(is_awaiting: boolean) => void} listener
+   */
+  function on_awaiting(listener) {
+    awaiting_listeners.add(listener);
+    if (is_awaiting) listener(true);
+
+    return () => awaiting_listeners.delete(listener);
   }
 
   /** Whether an outage was reported and lasts. */
@@ -295,6 +323,7 @@ export function createFamilyLoader(source) {
     loadPending: load_pending,
     onResident: on_resident,
     onFailure: on_failure,
+    onAwaiting: on_awaiting,
     hasFailed: has_failed,
     isResident: is_resident,
   };

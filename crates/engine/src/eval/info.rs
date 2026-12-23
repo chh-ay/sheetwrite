@@ -77,13 +77,7 @@ impl CellStore {
     ) -> Result<AbsCellKey, FormulaError> {
         let range = self.first_area(reference, EvalAt::new(sheet, depth + 1), pass)?;
 
-        let target = range.sheet;
-        let in_bounds = self.is_live(target)
-            && self.sheets[target].cells.contains_cell(
-                usize_from_u32(range.row_start),
-                usize_from_u32(range.col_start),
-            );
-        if !in_bounds {
+        if !self.is_live(range.sheet) {
             return Err(FormulaError::Ref);
         }
 

@@ -61,9 +61,9 @@ impl Payload<'_> {
         let rows = self.fields()?;
         let columns = self.fields()?;
         let mut values = self.value_fields()?;
-        if values.iter().any(|value| value.measure.is_some())
-            && !matches!(source, SourceRef::Model { .. })
-        {
+        // A pivot whose table was deleted keeps its measures, and shows `#REF!`.
+        let can_have_measures = matches!(source, SourceRef::Model { .. } | SourceRef::Invalid);
+        if values.iter().any(|value| value.measure.is_some()) && !can_have_measures {
             return None;
         }
         let filters = self.filters()?;

@@ -1,4 +1,4 @@
-import { relative, resolve, sep } from "node:path";
+import { extname, relative, resolve, sep } from "node:path";
 
 import { definesFunction } from "./rust-modules.js";
 
@@ -510,18 +510,35 @@ export function scoredRuntimePaths(
   return new Set(runtimePaths.filter((path) => !excluded.has(path)));
 }
 
+/** Whether a source has anything to run; a TypeScript file may hold nothing but types. */
+function has_code_without_types(path: string, source: string): boolean {
+  const extension = extname(path);
+  if (extension !== ".ts" && extension !== ".tsx") return true;
+
+  const transpiler = new Bun.Transpiler({ loader: extension === ".tsx" ? "tsx" : "ts" });
+  const code = transpiler.transformSync(source).trim();
+
+  return code !== "" && code !== "export {};";
+}
+
 /**
- * The scored Rust files that the report must hold. The compiler reports every function it
- * compiles, reached or not, so only a file without one, such as a list of modules, may be missing.
+ * The scored files that the report must hold. The Rust compiler reports every function it compiles,
+ * reached or not, so only a file without one, such as a list of modules, may be missing. Bun reports
+ * the files that ran, so only a file with nothing to run, such as one that holds only types, may.
  */
-export function expectedRustPaths(
-  scoredPaths: ReadonlySet<string>,
-  reportedPaths: ReadonlySet<string>,
-  sourceOf: (path: string) => string,
-): ReadonlySet<string> {
-  return new Set(
-    [...scoredPaths].filter((path) => reportedPaths.has(path) || definesFunction(sourceOf(path))),
-  );
+export function expectedPaths(options: {
+  readonly language: CoverageLanguage;
+  readonly scoredPaths: ReadonlySet<string>;
+  readonly reportedPaths: ReadonlySet<string>;
+  readonly sourceOf: (path: string) => string;
+}): ReadonlySet<string> {
+  const { language, scoredPaths: scored_paths, reportedPaths: reported_paths } = options;
+  const has_code = (path: string): boolean => {
+    const source = options.sourceOf(path);
+    return language === "rust" ? definesFunction(source) : has_code_without_types(path, source);
+  };
+
+  return new Set([...scored_paths].filter((path) => reported_paths.has(path) || has_code(path)));
 }
 
 function assert_counts(counts: CoverageCounts, label: string): void {

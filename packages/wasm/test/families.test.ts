@@ -131,6 +131,32 @@ describe("a family that does not load", () => {
     expect(reports).toHaveLength(1);
   });
 
+  it("tells that cells wait until every family has arrived, or it is reported", async () => {
+    const { loader, unreachable, ask, pass } = loader_without("finance");
+    const told: boolean[] = [];
+    loader.onAwaiting((is_awaiting) => told.push(is_awaiting));
+
+    await ask(["dates"]);
+    await pass(1_000);
+    expect(told).toEqual([true, false]);
+
+    await ask(["finance", "text"]);
+    await pass(1_000);
+    expect(told).toEqual([true, false, true]);
+    const told_late: boolean[] = [];
+    loader.onAwaiting((is_awaiting) => told_late.push(is_awaiting))();
+    expect(told_late).toEqual([true]);
+
+    await pass(20_000);
+    await ask([]);
+    expect(told).toEqual([true, false, true, false]);
+
+    unreachable.clear();
+    await ask([], true);
+    expect(loader.isResident("finance")).toBe(true);
+    expect(told.at(-1)).toBe(false);
+  });
+
   it("is left to the caller when only a load of its own asked for it", async () => {
     const { loader, asked, reports, pass } = loader_without("xlsx");
     await expect(loader.load(["xlsx"])).rejects.toThrow("no xlsx");

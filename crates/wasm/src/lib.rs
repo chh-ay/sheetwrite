@@ -12,7 +12,7 @@ pub mod formula_text;
 mod host_functions;
 mod javascript;
 pub mod loaded_modules;
-mod memory_steps;
+pub mod memory_steps;
 pub mod moving_cells;
 pub mod names_and_tables;
 pub mod number_formats;

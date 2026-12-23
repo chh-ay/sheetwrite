@@ -62,7 +62,6 @@ fn spell_problem(problem: LoadProblem) -> [String; 4] {
         LoadProblem::Table(name) => ("table", name),
         LoadProblem::LinkedWorkbook(address) => ("linkedWorkbook", address),
         LoadProblem::LinkedValues(sheet) => ("linkedValues", sheet),
-        LoadProblem::FarReference(sheet) => ("farReference", sheet),
         LoadProblem::SpillRoom(sheet) => ("spillRoom", sheet),
         LoadProblem::Formula {
             sheet,
