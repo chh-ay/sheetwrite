@@ -1,6 +1,8 @@
 ---
 title: Worker rendering
 description: Paint the grid in a Web Worker with OffscreenCanvas, and fall back to the main thread when the browser can't.
+order: 70
+icon: worker
 ---
 
 Sheetwrite paints on the main thread by default (`renderer: "canvas"`). When a

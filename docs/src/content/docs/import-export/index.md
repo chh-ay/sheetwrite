@@ -2,6 +2,8 @@
 title: Import and export
 headTitle: Import and export Excel XLSX and CSV
 description: "Read and write XLSX, CSV and TSV with Sheetwrite: what each format keeps, how large files stream, and how round trips with other apps behave."
+icon: import-export
+glyph: importXlsx
 ---
 
 Sheetwrite opens and saves Excel files (XLSX) with the optional

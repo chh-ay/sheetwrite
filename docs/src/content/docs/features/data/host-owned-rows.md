@@ -1,6 +1,9 @@
 ---
 title: Keep app rows in your store
 description: Keep your app's row objects in your own store, and receive each grid edit as a change to the row with that ID.
+menu: Rows in your store
+order: 40
+icon: link
 ---
 
 Use the row bridge when your app owns the row objects and Sheetwrite owns editing, history, sorting, and filtering. The bridge is optional. Without `getRowId`, `defaultRows` only seeds the grid once: later changes to your array do not reach the grid, as with an [uncontrolled component](https://react.dev/learn/sharing-state-between-components#controlled-and-uncontrolled-components) in React.

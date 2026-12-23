@@ -1,6 +1,9 @@
 ---
 title: Persistence and recovery
 description: Save workbooks as versioned snapshots, keep unsaved edits through reloads and offline, and know what is saved with the document and what is not.
+menu: Persistence
+order: 60
+icon: save
 ---
 
 ```ts prelude="collaboration" partial="requires a persistence adapter" title="Load, mount, and queue"

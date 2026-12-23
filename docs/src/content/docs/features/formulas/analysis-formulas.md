@@ -1,6 +1,8 @@
 ---
 title: Analysis formulas
 description: "Summarize, forecast and clean data with Sheetwrite's analysis functions, from GROUPBY and LAMBDA to regression and finance, with a worked example for each."
+order: 80
+icon: sigma
 ---
 
 Use `MAP` with a `LAMBDA` to calculate one result for each input value.

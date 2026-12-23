@@ -1,6 +1,8 @@
 ---
 title: Notices and progress
 description: Tell users what happened with notices that never block the grid, and show long work in the status bar, with screen reader announcements.
+order: 120
+icon: status-bar
 ---
 
 `grid.notify` shows a notice over the grid's cells: what happened, with an optional button such as Undo. `grid.progress` shows that work is running, where Excel shows Calculating.

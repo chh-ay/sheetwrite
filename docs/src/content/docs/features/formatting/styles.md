@@ -1,6 +1,8 @@
 ---
 title: Styles and themes
 description: Style the canvas with a theme, CSS custom properties, cell styles, and borders.
+order: 10
+icon: palette
 ---
 
 Sheetwrite paints cells on a canvas, so it has two style layers: the **`Theme`** (colors, fonts, and geometry for the renderer) and **`CellStyle`** (formatting for one cell or one column). A small stylesheet styles the grid's element and declares CSS custom properties.

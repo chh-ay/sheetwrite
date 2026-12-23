@@ -1,6 +1,8 @@
 ---
 title: Volatile functions
 description: Functions such as RAND, NOW and OFFSET recalculate after every edit. See which ones do, and how to calculate with a fixed time.
+order: 50
+icon: refresh
 ---
 
 A volatile function, such as `RAND` or `NOW`, recalculates after every edit, not only when its inputs change. This example shows the current time from a fixed clock:

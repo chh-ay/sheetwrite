@@ -1,6 +1,9 @@
 ---
 title: Resize, merge and fill
 description: Resize and move rows and columns, merge cells, and fill a range with the fill handle.
+order: 80
+icon: merge
+glyph: mergeAndCenter
 ---
 
 Users drag header boundaries to resize, merge a range into one cell, and drag the fill handle to repeat cells; code can do the first two through the `Grid`.

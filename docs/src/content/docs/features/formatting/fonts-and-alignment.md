@@ -1,6 +1,8 @@
 ---
 title: Fonts and alignment
 description: Set the font family, size, emphasis, horizontal and vertical alignment, indent, orientation, Shrink to fit and text wrap of cells.
+order: 20
+icon: type
 ---
 
 `CellStyle` sets a cell's font, its alignment, and its text wrap, and the `grid.actions` commands apply the same fields to the selection.

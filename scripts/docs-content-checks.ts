@@ -14,6 +14,7 @@ import {
   contentRoot,
   exists,
   type Fence,
+  isGeneratedContent,
   type MarkdownDocument,
   PACKAGE_DIRECTORIES,
   posix,
@@ -104,6 +105,22 @@ export async function siteLinkIssues(documents: readonly MarkdownDocument[]): Pr
   return unresolvedSiteLinks(links, documents);
 }
 
+/** Every page that somebody writes stands in the menu: a new top folder or list needs a line in navigation.ts. */
+export function pagesOutsideMenu(documents: readonly MarkdownDocument[]): string[] {
+  const in_menu = new Set(
+    DOCS_NAVIGATION.flatMap((section) => [
+      section.href,
+      ...navigationPages(section.items).map((page) => page.href),
+    ]),
+  );
+  return documents.flatMap((document) => {
+    const route = routeForContentPath(contentRoot, document.path);
+    if (isGeneratedContent(document.path) || in_menu.has(route)) return [];
+    const source = posix(relative(repositoryRoot, document.path));
+    return [`${source} is in no section of docs/src/lib/navigation.ts`];
+  });
+}
+
 // The last form is a bare issue number such as "decision recorded in #228"; it
 // skips hex colours, HTML entities and heading anchors such as `#1-intro`.
 const TRACKER_REFERENCE =
@@ -173,21 +190,6 @@ export function unhighlightedFenceIssues(documents: readonly MarkdownDocument[])
     }
   }
   return failures;
-}
-
-export async function markdownDocuments(root: string): Promise<MarkdownDocument[]> {
-  const documents: MarkdownDocument[] = [];
-  const visit = async (directory: string): Promise<void> => {
-    for (const entry of await readdir(directory, { withFileTypes: true })) {
-      const path = join(directory, entry.name);
-      if (entry.isDirectory()) await visit(path);
-      else if (entry.isFile() && /\.mdx?$/.test(entry.name)) {
-        documents.push({ path, content: await readFile(path, "utf8") });
-      }
-    }
-  };
-  await visit(root);
-  return documents.sort((left, right) => left.path.localeCompare(right.path));
 }
 
 const CSS_TOKEN_SOURCE_EXTENSIONS = new Set([".css", ".md", ".mdx", ".svelte", ".ts", ".tsx"]);

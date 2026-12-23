@@ -1,6 +1,8 @@
 ---
 title: Excel in React
 description: Open an XLSX table, edit it in React, and download the current workbook.
+order: 20
+icon: framework-react
 ---
 
 ```tsx prelude="react" partial="adapter element from the complete component in Full setup"

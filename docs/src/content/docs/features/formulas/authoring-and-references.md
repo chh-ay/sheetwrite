@@ -1,6 +1,8 @@
 ---
 title: Authoring and references
 description: How Sheetwrite stores formulas, how references and names work, how values convert between types, and which errors a formula can show.
+order: 10
+icon: cell-reference
 ---
 
 ```ts prelude="core" partial="requires an initialized grid with the inputs shown below" title="Add a range"

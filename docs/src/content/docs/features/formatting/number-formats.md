@@ -2,6 +2,9 @@
 title: Number formats
 headTitle: Excel number formats
 description: Show numbers and dates with Excel-style format codes and an explicit locale.
+order: 30
+icon: hash
+glyph: currency
 ---
 
 A column or a cell can carry an Excel-style `numberFormat` code, and a column can carry a BCP 47 `numberLocale`, so numbers and dates look the same on every computer.

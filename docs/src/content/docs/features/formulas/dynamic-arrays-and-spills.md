@@ -1,6 +1,8 @@
 ---
 title: Dynamic arrays and spills
 description: Formulas that return many values spill them into the cells beside them, as in Excel. See when a spill is blocked and how to refer to a spilled range.
+order: 30
+icon: spill
 ---
 
 ```ts prelude="core" partial="requires an initialized grid with the inputs shown below" title="Create a sequence"

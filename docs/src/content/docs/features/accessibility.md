@@ -1,6 +1,8 @@
 ---
 title: Accessibility
 description: How screen readers read the canvas grid through a hidden copy of the visible cells, how the keyboard and focus work, and what the limits are.
+order: 80
+icon: accessibility
 ---
 
 The grid paints to a `<canvas>`, which assistive technology can not read. To make
