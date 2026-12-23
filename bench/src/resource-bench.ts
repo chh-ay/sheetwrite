@@ -88,8 +88,12 @@ function workbook(row_count: number, column_count = COLUMNS.length): Workbook {
         name: "Resource benchmark",
         rowCount: row_count,
         columns: Array.from({ length: column_count }, (_, col) => {
-          const source = COLUMNS[col];
-          return source ? { ...source } : { key: `c${col}`, header: `C${col}`, width: 100 };
+          const { key, header, width } = COLUMNS[col] ?? {
+            key: `c${col}`,
+            header: `C${col}`,
+            width: 100,
+          };
+          return { key, header, width };
         }),
       },
     ],
