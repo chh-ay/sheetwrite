@@ -1074,19 +1074,6 @@ impl PagedStorage {
         self.slots.len() - self.free_slots.len()
     }
 
-    /// How many more cells an edit with `revision` may leave unsaved.
-    fn room_for(&self, revision: u64) -> usize {
-        if self.local || revision == TAKEN_BACK {
-            return usize::MAX;
-        }
-
-        self.max_dirty_cells.saturating_sub(self.dirty_cells())
-    }
-
-    pub(super) fn can_dirty_cell(&self, row: usize, column: usize, revision: u64) -> bool {
-        self.is_dirty(row, column) || self.room_for(revision) > 0
-    }
-
     /// Reserves slot and revision-list room for `additional` new dirty cells
     /// and `written` writes under `revision`.
     pub(super) fn reserve_dirty(

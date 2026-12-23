@@ -253,7 +253,7 @@ import {
   validWorkbookTable,
   workbookTableNameKey,
 } from "../workbook-table.js";
-import type { EditOrigin } from "./applied-rows.js";
+import type { ApplyOptions } from "./apply-options.js";
 import { dropInactiveTableFilters, tableHidesRows } from "./autofilter.js";
 import { decodePreview, type FormulaPreview, PREVIEW_FIELDS } from "./formula-preview-result.js";
 import {
@@ -313,7 +313,7 @@ import { SheetRegistry } from "./sheet-registry.js";
 import { reportUnloadableSnapshot, StoreSnapshotCodec } from "./snapshot-codec.js";
 import { sortKeyArguments } from "./sort-key-arguments.js";
 import { isRecorded, UndoRecord } from "./undo-record.js";
-import { CellLoads, type UnloadedIssue } from "./unloaded-cells.js";
+import { CellLoads } from "./unloaded-cells.js";
 import { UnsavedCells } from "./unsaved-cells.js";
 import { type StoreValidationReads, storeValidationReads } from "./validation-reads.js";
 import { StoreViewState } from "./view-state.js";
@@ -3569,25 +3569,7 @@ export class StoreDataEngine {
       replayPivotSources = false,
       beforeApply,
       afterApply,
-    }: {
-      remoteLoad: boolean;
-      /** Takes back a refused transaction, which no limit of unsaved cells may stop. */
-      isRollback?: boolean;
-      /**
-       * A person's new edit here, which Excel's refusals stop: see {@link StoreDataEngine.forbid}.
-       * Unlike `origin`, it leaves out one's own edits that are replayed.
-       */
-      ownEdit?: boolean;
-      captureChanges: boolean;
-      captureDetailedChanges?: boolean;
-      trustedHistory?: boolean;
-      origin: EditOrigin;
-      replayPivotSources?: boolean;
-      /** Runs just before `operations`, one operation or a run of `set`s, apply; an issue refuses them. */
-      beforeApply?: (operations: readonly DocumentOp[], index: number) => UnloadedIssue | null;
-      /** Gets what undoing `operation` needs besides the operation back. */
-      afterApply?: (operation: DocumentOp, restores: readonly DocumentOp[]) => void;
-    },
+    }: ApplyOptions,
   ): StoreDataEngineEffects {
     // A check that spans this write reads its lists again after it.
     this.validation_reads_cache?.invalidate();

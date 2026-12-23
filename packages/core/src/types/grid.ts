@@ -1502,10 +1502,9 @@ export interface GridEvents {
   /**
    * Emitted once when the engine stopped after a WASM trap, or when an edit of this grid
    * could be neither applied nor taken back; `error.message` names the reason. `error.code`
-   * is `engine-failed`. The grid keeps its last frame, is read-only and does not
-   * read its store again; `setReadOnly(false)` does not undo this. To continue,
-   * destroy the grid, `await initSheetwrite()` and create a new grid from a
-   * saved document.
+   * is `engine-failed`. The grid keeps its last frame, is read-only and does not read its
+   * store again; `setReadOnly(false)` does not undo this. To continue, destroy the grid,
+   * `await initSheetwrite()` and create a new grid from a saved document.
    */
   "engine-failed": { error: SheetwriteError };
   /**

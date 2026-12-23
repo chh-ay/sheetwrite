@@ -122,7 +122,10 @@ it("stops only the grid whose edit can be neither finished nor taken back", asyn
   const events: string[] = [];
   const open_grid = (name: string) => {
     const columns = KEYS.map((key) => ({ key, header: key, width: 80, type: "general" as const }));
-    const workbook = { activeSheet: "s", sheets: [{ id: "s", name: "S", rowCount: ROWS, columns }] };
+    const workbook = {
+      activeSheet: "s",
+      sheets: [{ id: "s", name: "S", rowCount: ROWS, columns }],
+    };
     const grid = createGrid(document.createElement("div"), { workbook });
     grid.on("engine-failed", ({ error }) => events.push(`${name}: ${error.message}`));
     return grid;
