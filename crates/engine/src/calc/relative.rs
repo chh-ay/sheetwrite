@@ -43,6 +43,7 @@ fn add_relative_reach(ast: &Ast, depth: usize, reach: &mut (u32, u32)) {
         *reach = PAST_SHEET;
         return;
     }
+
     match ast {
         Ast::Cell(row, column, flags) | Ast::AbsCell(_, row, column, flags) => {
             add_end_reach(reach, (*row, *column), *flags);
@@ -56,6 +57,7 @@ fn add_relative_reach(ast: &Ast, depth: usize, reach: &mut (u32, u32)) {
             add_end_reach(reach, (span.row_start, span.col_start), span.flags.start);
             add_end_reach(reach, (span.row_end, span.col_end), span.flags.end);
         }
+
         // A conditional-format rule that uses a defined name takes the
         // translated copy, which reads the name for the rule's cell.
         Ast::DefinedName(..) => *reach = PAST_SHEET,
@@ -270,6 +272,7 @@ fn translate_relative_refs_inner(ast: &mut Ast, translation: Translation) -> boo
         }
         false
     };
+
     match ast {
         Ast::Cell(row, column, flags) | Ast::AbsCell(_, row, column, flags) => {
             translation.move_cell(row, column, *flags)
@@ -300,6 +303,7 @@ fn translate_relative_refs_inner(ast: &mut Ast, translation: Translation) -> boo
             ast.fold_children_mut(&mut translate_child);
             true
         }
+
         // A defined name's formula is moved to the cell that uses it when the
         // name is read (`translate_name_refs`).
         Ast::Num(_)

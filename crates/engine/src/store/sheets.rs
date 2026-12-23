@@ -85,10 +85,8 @@ impl CellStore {
         let affected = self.bind_pending_sheet_formulas(name);
         if self.bind_names_awaiting_sheet(name) {
             self.recompute_all_sheets();
-        } else if !affected.is_empty() {
-            self.recompute_seed_sheets(&affected);
         } else {
-            // Nothing waited for the sheet.
+            self.recompute_with_volatile_sheets(affected);
         }
 
         true

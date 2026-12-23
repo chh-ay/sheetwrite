@@ -196,3 +196,18 @@ fn references_to_a_removed_sheet_stay_ref_errors_when_its_name_returns() {
     );
     assert_eq!(shown(&store, report, 8, 0), "#REF!");
 }
+
+/// The sheet is added before it has a name, so only the name can tell.
+#[test]
+fn indirect_finds_a_sheet_once_it_gets_its_name() {
+    let mut store = CellStore::new();
+    let data = store.add_sheet(3, 3);
+    store.set_formula(data, 0, 0, "=INDIRECT(\"Late!A2\")", 0);
+    store.recompute(data);
+    assert_eq!(shown(&store, data, 0, 0), "#REF!");
+
+    let late = store.add_sheet(3, 3);
+    store.set_number(late, 1, 0, 7.0, 0);
+    assert!(store.set_sheet_name(late, "late", "Late"));
+    assert_eq!(shown(&store, data, 0, 0), "7");
+}

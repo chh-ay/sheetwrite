@@ -65,6 +65,7 @@ import { storeEngine } from "./store/engine-registry.js";
 import type { MoveCellsOperation } from "./store/move-cells.js";
 import { normalizedRange, rangesIntersect } from "./store/ranges.js";
 import type { UnloadedIssue } from "./store/unloaded-cells.js";
+import { awaitingFormulaRestores, spanFormulaRestores } from "./tab-edit-formulas.js";
 import {
   type GridTransactionAdmissionDecision,
   setTransactionReplayRollback,
@@ -772,7 +773,7 @@ export class DocumentController {
       case "addSheet":
         return [
           { op: "removeSheet", sheet: patch.sheet.id },
-          ...this.awaiting_formulas(patch.sheet.name, cells),
+          ...awaitingFormulaRestores(this.options.store, patch.sheet.name, cells),
           ...removedSheetRestores(this.options.store.getWorkbook(), patch.sheet),
         ];
 
@@ -793,7 +794,7 @@ export class DocumentController {
         if (!sheet) return [];
         return [
           { op: "renameSheet", sheet: patch.sheet, name: sheet.name },
-          ...this.awaiting_formulas(patch.name, cells),
+          ...awaitingFormulaRestores(this.options.store, patch.name, cells),
           ...renamedSheetRestores(this.options.store.getWorkbook(), sheet.name, patch.name),
         ];
       }
@@ -807,7 +808,7 @@ export class DocumentController {
         // sources again after moving back restores the text exactly.
         return [
           { op: "moveSheet", sheet: patch.sheet, to: from },
-          ...this.snapshot_span_formulas(cells),
+          ...spanFormulaRestores(this.options.store, cells),
         ];
       }
 
@@ -1377,26 +1378,6 @@ export class DocumentController {
     }
 
     return patches;
-  }
-
-  /**
-   * The formulas that a sheet called `name` will connect. The opposite edit would leave
-   * another sheet's name or `#REF!` in them. Their styles stay out: nothing changes those.
-   */
-  private awaiting_formulas(name: string, cells: HistoryCells): DocumentOp[] {
-    const awaiting = storeEngine(this.options.store)?.formulasAwaitingSheet(name) ?? [];
-
-    return [...awaiting].flatMap(([sheet, addresses]) =>
-      cells.cells(sheet, addresses).map(({ op, addr, value }) => ({ op, addr, value })),
-    );
-  }
-
-  private snapshot_span_formulas(cells: HistoryCells): DocumentOp[] {
-    const engine = storeEngine(this.options.store);
-    if (!engine) return [];
-    return this.options.store
-      .getWorkbook()
-      .sheets.flatMap(({ id }) => cells.cells(id, engine.sheetSpanFormulaCells(id)));
   }
 
   /** What moves the steps past a peer's edits; a deleted anchor falls back inside the sheet as it stood after its own edit. */
