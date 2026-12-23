@@ -12,6 +12,7 @@ import { EMPTY_STYLE } from "./cell-style-fields.js";
 import { automaticTextColor } from "./color-contrast.js";
 import { conditionalDraw } from "./conditional-draw-slot.js";
 import type { ConditionalPaint } from "./conditional-draw.js";
+import { cssFontFamily } from "./css-font-family.js";
 import type { ExcelTextLayout, TextFrame, TextPaintKit } from "./excel-text-layout.js";
 import { formatColor } from "./number-colors.js";
 import { paintCornerCheck, paintRowCheckAt } from "./row-check-paint.js";
@@ -402,7 +403,6 @@ function column_edges(layout: RenderLayout): number[] {
 /**
  * Put `family` in front of the font string's family list. The theme families
  * stay as fallbacks, so a family the browser lacks renders in the theme font.
- * `family` is validated (see cell-style-fields.ts) to need only quoting.
  */
 function with_font_family(font: string, family: string): string {
   const size_match = FONT_PX_RE.exec(font);
@@ -410,7 +410,8 @@ function with_font_family(font: string, family: string): string {
   const from_size = font.slice(size_match.index);
   const size_token = /^\S+/.exec(from_size)?.[0] ?? from_size;
   const theme_families = from_size.slice(size_token.length).trim();
-  const families = theme_families ? `"${family}", ${theme_families}` : `"${family}"`;
+  const own_family = cssFontFamily(family);
+  const families = theme_families ? `${own_family}, ${theme_families}` : own_family;
   return `${font.slice(0, size_match.index)}${size_token} ${families}`;
 }
 

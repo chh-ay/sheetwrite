@@ -1,6 +1,7 @@
 // The canvas font of cells without their own family or size, from the
 // workbook default font (Excel's Normal style font) and the host theme.
 
+import { cssFontFamily } from "./css-font-family.js";
 import type { WorkbookFont } from "./types/document.js";
 import type { Theme } from "./types/render.js";
 
@@ -44,7 +45,7 @@ function workbook_cell_font(theme_font: string, font: WorkbookFont): string {
     font.fontFamily,
     ...(FALLBACK_FAMILIES.get(font.fontFamily.toLowerCase()) ?? []),
   ]
-    .map((family) => `"${family}"`)
+    .map(cssFontFamily)
     .join(", ");
   const px = Math.round(font.fontSize * SIZE_PRECISION) / SIZE_PRECISION;
   return theme_families ? `${px}px ${families}, ${theme_families}` : `${px}px ${families}`;

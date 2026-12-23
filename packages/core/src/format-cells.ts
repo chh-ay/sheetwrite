@@ -14,6 +14,7 @@ import {
   MAX_TEXT_ROTATION,
 } from "./cell-style-fields.js";
 import { colorButton, colorName, colorPalette, hexColor } from "./color-palette.js";
+import { cssFontFamily } from "./css-font-family.js";
 import type { DialogCode, DialogHost } from "./dialog-host.js";
 import type { DialogListbox } from "./dialog.js";
 import { h, s } from "./dom.js";
@@ -1019,7 +1020,9 @@ export function formatCellsDialog(
   const refresh_font = (): void => {
     const [, , bold, italic] = FONT_STYLES.find(([value]) => value === face.value())!;
     const preview = font_preview.style;
-    preview.fontFamily = family.value() || (theme_font.family ?? "");
+    preview.font = input.font;
+    const own_family = family.value();
+    if (own_family) preview.fontFamily = cssFontFamily(own_family);
     preview.fontSize = `${pointsToPixels(Number(size.value()))}px`;
     preview.fontWeight = bold ? "bold" : "normal";
     preview.fontStyle = italic ? "italic" : "normal";

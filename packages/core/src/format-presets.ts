@@ -3,6 +3,7 @@
 // Increase/Decrease buttons. Pure data and functions, shared by the grid's
 // actions and the ribbon so the two can never disagree.
 
+import { firstFontFamily } from "./css-font-family.js";
 import { formatNumber } from "./number-texts.js";
 
 /** One entry of the ribbon's number-format list. */
@@ -196,11 +197,7 @@ export function fontShorthandParts(font: string): { px?: number; family?: string
   const size = FONT_SIZE_PX.exec(font);
   if (size === null) return {};
   const px = Number(size[1]);
-  const family = font
-    .slice(size.index + size[0].length)
-    .split(",")[0]
-    ?.trim()
-    .replace(/^["']|["']$/g, "");
+  const family = firstFontFamily(font.slice(size.index + size[0].length));
   return family ? { px, family } : { px };
 }
 

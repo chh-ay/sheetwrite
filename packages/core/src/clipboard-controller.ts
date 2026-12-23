@@ -17,6 +17,7 @@ import {
   rowsToTsv,
 } from "./clipboard-text.js";
 import type { ClipboardCell, ClipboardSnapshot } from "./clipboard.js";
+import { cssFontFamily, firstFontFamily } from "./css-font-family.js";
 import { OwnStyles } from "./data-window-reads.js";
 import type { StepNumber } from "./history.js";
 import {
@@ -362,8 +363,7 @@ function clipboard_html(snapshot: ClipboardSnapshot, token: string): string {
       if (style.align) css.push(`text-align:${CSS_TEXT_ALIGN[style.align]}`);
       if (style.verticalAlign)
         css.push(`vertical-align:${CSS_VERTICAL_ALIGN[style.verticalAlign]}`);
-      // The family is validated to need no escaping beyond its quotes.
-      if (style.fontFamily) css.push(`font-family:"${style.fontFamily}"`);
+      if (style.fontFamily) css.push(`font-family:${cssFontFamily(style.fontFamily)}`);
 
       const style_attr = css.length > 0 ? ` style="${escape_html(css.join(";"))}"` : "";
       const text =
@@ -574,11 +574,8 @@ function safe_css_color(value: string): string | undefined {
 
 /** The first family of a CSS `font-family` list, when it is a safe cell font family. */
 function html_font_family(value: string): string | undefined {
-  const first = value
-    .split(",")[0]
-    ?.trim()
-    .replace(/^(["'])(.*)\1$/u, "$2");
-  return first !== undefined && isCellFontFamily(first) ? first : undefined;
+  const first = firstFontFamily(value);
+  return isCellFontFamily(first) ? first : undefined;
 }
 
 function style_from_html(cell: HTMLElement): CellStyle | undefined {
