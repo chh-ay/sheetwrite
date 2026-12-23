@@ -324,13 +324,13 @@ class XlsxCells
 class XlsxFile
   class XlsxFile {
     constructor(cells: XlsxStoreCells | undefined, has_macros: boolean, limits: XlsxFileLimits);
+    #call: <T>(work: (file: XlsxExport) => T) => T;
     #cell_count: number;
     #collect_lost: (sheet: SheetId) => void;
     #file: XlsxExport;
     #generation: number;
     #is_disposed: boolean;
     #lost: XlsxLostFormula[];
-    #open: XlsxExport;
     #release: () => void;
     addPart: ({
       name,
