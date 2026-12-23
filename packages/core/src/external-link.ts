@@ -84,9 +84,7 @@ function valid_sheet(sheet: unknown): boolean {
   const is_unread = ownValue(sheet, "isUnread");
   return (
     Array.isArray(cells) &&
-    (is_unread === undefined ||
-      is_unread === false ||
-      (is_unread === true && cells.length === 0))
+    (is_unread === undefined || is_unread === false || (is_unread === true && cells.length === 0))
   );
 }
 
