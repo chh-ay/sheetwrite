@@ -5,7 +5,7 @@ use super::waves::{spill_cells, PendingAnchor};
 use super::CIRCULAR_MARK;
 use crate::convert::usize_from_u32;
 use crate::eval::info::reads_own_value;
-use crate::eval::matrix::count_cells_built;
+use crate::eval::matrix::{count_cells_built, SPILL_MAX_CELLS};
 use crate::eval::place::FormulaOriginGuard;
 use crate::eval::*;
 use crate::types::CellKey;
@@ -219,6 +219,14 @@ impl CellStore {
                 })
         });
 
+        // A calculation may have more cells than a spill, because it keeps rows
+        // that repeat once.
+        let evaluated = evaluated.and_then(|matrix| {
+            if matrix.cell_count() > SPILL_MAX_CELLS {
+                return Err(FormulaError::Num);
+            }
+            Ok(matrix)
+        });
         let uncharged = match &evaluated {
             Ok(matrix) => {
                 debug_assert!(
