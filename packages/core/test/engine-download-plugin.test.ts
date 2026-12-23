@@ -108,11 +108,11 @@ describe("the Vite plugin", () => {
       ["another address", (file: string) => `https://cdn.example/${file}`, "https://cdn.example/"],
       ["an address beside the page", () => ({ relative: true }), `${SITE}/shop/`],
       ["no address of its own", () => undefined, "https://files.example/"],
-    ])("asks for the engine when Vite's renderBuiltUrl gives %s", (_, renderBuiltUrl, folder) => {
+    ])("asks for the engine when Vite's renderBuiltUrl gives %s", (_, render_built_url, folder) => {
       const { tags, emitted } = tags_of("sheet.js", {
         base: "https://files.example/",
         script,
-        experimental: { renderBuiltUrl },
+        experimental: { renderBuiltUrl: render_built_url },
       });
       const [tag] = tags ?? [];
       const [file_script] = Object.values(emitted);
