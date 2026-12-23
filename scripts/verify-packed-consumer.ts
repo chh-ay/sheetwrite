@@ -428,6 +428,10 @@ async function verify_mounted_framework_consumers(consumer_root: string): Promis
     for (const framework of ["react", "vue", "svelte"] as const) {
       const page = await browser.newPage();
       const errors: string[] = [];
+      let engine_downloads = 0;
+      page.on("request", (request) => {
+        if (request.url().includes("sheetwrite_wasm_bg")) engine_downloads += 1;
+      });
       page.on("pageerror", (error) => errors.push(error.message));
       page.on("console", (message) => {
         if (message.type() === "error") errors.push(message.text());
@@ -455,6 +459,13 @@ async function verify_mounted_framework_consumers(consumer_root: string): Promis
       }
       if (errors.length > 0) {
         throw new Error(`${framework} packed consumer browser errors:\n${errors.join("\n")}`);
+      }
+      // The page's own script (`@sheetwrite/core/vite`) starts the download, and the loader uses it.
+      const is_early = (await page.content()).includes("sheetwriteEngineDownload={address");
+      if (!is_early || engine_downloads !== 1) {
+        throw new Error(
+          `${framework} packed consumer: early engine download ${is_early}, ${engine_downloads} downloads`,
+        );
       }
       await page.close();
     }
