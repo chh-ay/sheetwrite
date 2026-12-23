@@ -646,22 +646,32 @@ mod tests {
     /// level, so this formula would keep the test busy for minutes.
     #[test]
     fn a_formula_nested_in_range_arguments_is_worked_out_once() {
-        const LEVELS_OF_EACH: usize = 5;
+        const LEVELS: usize = 20;
+        let calls: [(fn(&str) -> String, &str); 5] = [
+            (|inner| format!("COUNTIF(IF({inner}>5,A1:A2,B1:B2),1)"), "0"),
+            (
+                |inner| format!("SUMIFS(IF({inner}>5,A1:A2,B1:B2),B1:B2,1)"),
+                "0",
+            ),
+            (
+                |inner| format!("COUNTBLANK(IF({inner}>5,A1:A2,B1:B2))"),
+                "2",
+            ),
+            (|inner| format!("XMATCH(1,IF({inner}>5,A1:A2,1))"), "1"),
+            (|inner| format!("EDATE(LAMBDA(x,x)({inner}),0)"), "1"),
+        ];
         let mut store = CellStore::new();
-        let sheet = store.add_sheet(3, 3);
+        let sheet = store.add_sheet(3, calls.len());
 
-        let mut formula = "1".to_owned();
-        for _ in 0..LEVELS_OF_EACH {
-            formula = format!("COUNTIF(IF({formula}>5,A1:A2,B1:B2),1)");
-            formula = format!("SUMIFS(IF({formula}>5,A1:A2,B1:B2),B1:B2,1)");
-            formula = format!("IFNA(XMATCH(1,LAMBDA(x,x)(IF({formula}>5,A1:A2,1))),0)");
-            formula = format!("YEAR(EDATE(LAMBDA(x,x)({formula}),1))");
-            formula = format!("COUNTBLANK(IF({formula}>5,A1:A2,B1:B2))");
+        for (row, (call, _)) in calls.iter().enumerate() {
+            let formula = (0..LEVELS).fold("1".to_owned(), |inner, _| call(&inner));
+            store.set_formula(sheet, row, 2, &format!("={formula}"), 0);
         }
-        store.set_formula(sheet, 0, 2, &format!("={formula}"), 0);
         store.recompute(sheet);
 
-        assert_eq!(shown(&store, sheet, 0, 2), "2");
+        for (row, (_, expected)) in calls.iter().enumerate() {
+            assert_eq!(shown(&store, sheet, row, 2), *expected);
+        }
     }
 
     fn formulas() -> Vec<String> {
