@@ -8,6 +8,7 @@
 //! changed output cells and recomputes the formulas that read them.
 
 use std::collections::BTreeMap;
+use std::rc::Rc;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -42,6 +43,7 @@ mod payload;
 pub(super) mod shown;
 pub(super) mod source;
 
+use shown::{note_pivot, PivotsBeforeEdit};
 use source::{SourceRect, StoreSource};
 
 /// Value field whose field slot names a measure ID in the string payload.
@@ -246,7 +248,7 @@ struct Pivot {
     /// index or row map is kept.
     related: Option<Box<[SourceRect]>>,
     /// The layout of the installed output.
-    layout: Option<PivotLayout>,
+    layout: Option<Rc<PivotLayout>>,
     error: Option<FormulaError>,
     /// The output range last attempted, installed or blocked.
     attempt: Option<SpillRange>,
@@ -305,7 +307,10 @@ impl Pivot {
             + table
             + saved.definition.retained_bytes()
             + self.cache.as_ref().map_or(0, PivotCache::retained_bytes)
-            + self.layout.as_ref().map_or(0, PivotLayout::retained_bytes)
+            + self
+                .layout
+                .as_deref()
+                .map_or(0, PivotLayout::retained_bytes)
             + self.pending.rows.capacity() * size_of::<u32>()
             + self
                 .related
@@ -332,6 +337,8 @@ pub(crate) struct PivotRegistry {
     /// counts of one sheet.
     footprints: Vec<Footprint>,
     anchor_counts: FxHashMap<CellKey, usize>,
+    /// While an edit may be taken back.
+    before_edit: Option<PivotsBeforeEdit>,
 }
 
 impl PivotRegistry {
@@ -821,7 +828,7 @@ impl CellStore {
             .pivots
             .as_deref()
             .and_then(|registry| registry.sheets.get(&sheet)?.get(index))?;
-        Some((pivot.cache.as_ref()?, pivot.layout.as_ref()?))
+        Some((pivot.cache.as_ref()?, pivot.layout.as_deref()?))
     }
 }
 
@@ -1011,8 +1018,17 @@ impl CellStore {
         };
 
         for (&owner, pivots) in &mut registry.sheets {
-            for pivot in pivots {
+            for (index, pivot) in pivots.iter_mut().enumerate() {
+                let was_waiting = !pivot.pending.is_empty();
                 capture_pivot_change(pivot, owner, changes, &finished);
+                if !pivot.pending.is_empty() {
+                    note_pivot(
+                        &mut registry.before_edit,
+                        (owner, index),
+                        pivot,
+                        was_waiting,
+                    );
+                }
             }
         }
     }
@@ -1136,8 +1152,12 @@ impl CellStore {
             // Dashboard pivots place no output, so their anchors never collide.
             let detached = self.sheets[owner].cells.n_cols() == 0;
             let mut owner_changed = false;
-            for pivot in pivots {
+            for (place, pivot) in pivots.iter_mut().enumerate() {
                 let collided = !detached && anchor_counts[&pivot.saved.anchor] > 1;
+                let is_waiting = !pivot.pending.is_empty();
+                if collided || is_waiting {
+                    note_pivot(&mut registry.before_edit, (owner, place), pivot, is_waiting);
+                }
                 // A collided pivot shows #SPILL!; any other updates when pending.
                 owner_changed |= (collided
                     && self.show_anchor_collision(owner, pivot, &mut registry.footprints[index]))
@@ -1232,7 +1252,7 @@ impl CellStore {
             footprints[index].attempt = None;
             pivot.attempt = None;
             pivot.error = None;
-            pivot.layout = Some(laid_out.layout);
+            pivot.layout = Some(Rc::new(laid_out.layout));
             return false;
         }
         let Some(range) = SpillRange::new(anchor, laid_out.layout.rows, laid_out.layout.columns)
@@ -1275,7 +1295,7 @@ impl CellStore {
             Ok(()) => {
                 pivot.error = None;
                 let columns = layout.columns;
-                pivot.layout = Some(layout);
+                pivot.layout = Some(Rc::new(layout));
                 let placed_changed = self.mark_pivot_cells_dirty(owner, changed);
                 // Measure cells are blank in the cache's output; their values
                 // go in after the output is installed.
@@ -1463,7 +1483,14 @@ impl CellStore {
             extent_after,
         };
         for (&owner, pivots) in &mut registry.sheets {
-            for pivot in pivots {
+            for (index, pivot) in pivots.iter_mut().enumerate() {
+                let was_waiting = !pivot.pending.is_empty();
+                note_pivot(
+                    &mut registry.before_edit,
+                    (owner, index),
+                    pivot,
+                    was_waiting,
+                );
                 edit.apply(owner, pivot);
             }
         }

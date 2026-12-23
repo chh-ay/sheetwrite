@@ -186,6 +186,33 @@ fn typed_values_and_spills_over_them_are_the_same_after_taking_back() {
 }
 
 #[test]
+fn an_edit_notes_only_the_spills_that_it_changes() {
+    for spill_count in [100, 200, 400] {
+        let mut store = CellStore::new();
+        let sheet = store.add_sheet(4, spill_count * 2);
+        store.set_sheet_name(sheet, "s1", "Data");
+        store.begin_mutation();
+        for spill in 0..spill_count {
+            store.set_formula(sheet, spill * 2, 1, "=SEQUENCE(2,1)", 0);
+        }
+        store.set_formula(sheet, 0, 1, "=SEQUENCE(2,1)*A1", 0);
+        store.commit_sources();
+        let before = whole_store(&store);
+
+        let mut steps = store.changes_in_steps();
+        let number = block(1, 1, &[Content::Number(3.0)], None);
+        // Nothing reads the first cell. The second is read by one spill.
+        for (place, noted_count) in [((5, 3), 0), ((0, 0), 1)] {
+            steps.make(&[cells(place, number.clone())]).unwrap();
+            let noted = steps.calculated_store().sheets[0].spill.noted_count();
+            assert_eq!(noted, noted_count, "beside {spill_count} spills");
+        }
+        steps.take_back();
+        assert_eq!(whole_store(&store), before);
+    }
+}
+
+#[test]
 fn a_cell_that_waited_for_a_calculation_still_does_after_taking_back() {
     let mut store = store(None);
     store.begin_mutation();

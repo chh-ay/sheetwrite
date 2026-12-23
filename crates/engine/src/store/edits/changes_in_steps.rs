@@ -9,8 +9,6 @@ use super::room::UnsavedLimit;
 use super::structural_changes::{is_structural, moves_cells};
 use crate::eval::RandomSource;
 use crate::graph::DirtyState;
-use crate::spill::SpillState;
-use crate::store::pivots::shown::ShownPivot;
 use crate::store::CellStore;
 use crate::types::AbsCellKey;
 
@@ -33,21 +31,17 @@ struct UndoOfStep {
     carried: Option<CarriedAlong>,
 }
 
-/// What the changes back don't restore. The cells note their results themselves.
+/// What the changes back don't restore. Cells, spills and pivots note their old state
+/// themselves when it changes, so that an edit doesn't pay for all of them.
 struct BeforeSteps {
-    sheets: Vec<SheetBefore>,
+    /// Of each sheet, the cells that waited for a calculation already. The edit
+    /// calculates them, so there are never more than it has to do.
+    waiting: Vec<DirtyState>,
     circular: Vec<AbsCellKey>,
     circular_revision: u32,
-    pivots: Vec<ShownPivot>,
     volatile_serial: f64,
     random_state: u64,
     spill_holder_changes: Vec<u32>,
-}
-
-struct SheetBefore {
-    spill: SpillState,
-    /// Cells that waited for a calculation already.
-    waiting: DirtyState,
 }
 
 impl CellStore {
@@ -57,6 +51,10 @@ impl CellStore {
         self.keep_unsaved_cells();
         for sheet in &mut self.sheets {
             sheet.cells.note_replaced_results();
+            sheet.spill.note_changes();
+        }
+        if let Some(registry) = self.pivots.as_deref_mut() {
+            registry.note_changes();
         }
 
         // Its writes pass the limit of unsaved cells, which is asked at the end.
@@ -200,6 +198,10 @@ impl Drop for ChangesInSteps<'_> {
         self.take_back_to(0);
         for sheet in &mut self.store.sheets {
             sheet.cells.restore_replaced_results();
+            sheet.spill.restore_changes();
+        }
+        if let Some(registry) = self.store.pivots.as_deref_mut() {
+            registry.restore_changes();
         }
         before.restore(self.store);
         self.store.restore_unsaved_cells();
@@ -209,25 +211,15 @@ impl Drop for ChangesInSteps<'_> {
 
 impl BeforeSteps {
     fn of(store: &CellStore) -> Self {
+        let sheets = store.sheets.iter();
         let circular = store.circular.formulas().ids();
 
         Self {
-            sheets: store
-                .sheets
-                .iter()
-                .map(|sheet| SheetBefore {
-                    spill: sheet.spill.clone(),
-                    waiting: sheet.formulas.dirty().clone(),
-                })
-                .collect(),
+            waiting: sheets.map(|sheet| sheet.formulas.dirty().clone()).collect(),
             circular: circular
                 .filter_map(|id| store.formula_slots.location(id))
                 .collect(),
             circular_revision: store.circular.revision(),
-            pivots: store
-                .pivots
-                .as_deref()
-                .map_or_else(Vec::new, |registry| registry.shown()),
             volatile_serial: store.volatile_serial,
             random_state: store.random.state(),
             spill_holder_changes: store.spill_holder_changes.clone(),
@@ -235,9 +227,8 @@ impl BeforeSteps {
     }
 
     fn restore(self, store: &mut CellStore) {
-        for (sheet, before) in store.sheets.iter_mut().zip(self.sheets) {
-            sheet.spill = before.spill;
-            sheet.formulas.set_dirty(before.waiting);
+        for (sheet, waiting) in store.sheets.iter_mut().zip(self.waiting) {
+            sheet.formulas.set_dirty(waiting);
         }
 
         // A formula that was put back has a new id.
@@ -246,9 +237,6 @@ impl BeforeSteps {
         let ids = places.filter_map(|key| sheets[key.sheet].formulas.id(key.local()));
         store.circular.restore(ids, self.circular_revision);
 
-        if let Some(registry) = store.pivots.as_deref_mut() {
-            registry.restore(self.pivots);
-        }
         store.volatile_serial = self.volatile_serial;
         store.random = RandomSource::from_state(self.random_state);
         store.spill_holder_changes = self.spill_holder_changes;

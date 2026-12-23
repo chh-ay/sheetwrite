@@ -179,6 +179,10 @@ impl CellStore {
         self.forget_unsaved_cells();
         for sheet in &mut self.sheets {
             sheet.cells.forget_replaced_results();
+            sheet.spill.forget_changes();
+        }
+        if let Some(registry) = self.pivots.as_deref_mut() {
+            registry.forget_changes();
         }
     }
 
