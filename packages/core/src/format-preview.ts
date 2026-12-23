@@ -4,11 +4,12 @@
  * the document, so Cancel leaves nothing to undo. It loads with the dialog.
  */
 
+import { PLAIN_LOOK } from "./cell-look.js";
 import { type BorderEdits, borderChange } from "./border-edits.js";
 import { changedLook } from "./changed-look.js";
 import type { PaintedWindowTransform } from "./read-window-controller.js";
 import type { SelRect } from "./selection.js";
-import { type PaintedStyle, PLAIN_LOOK } from "./types/painted-style.js";
+import type { PaintedStyle } from "./types/painted-style.js";
 import type { Style } from "./types/style.js";
 
 /** Bits for the edges of the selected rectangles a cell lies on. */

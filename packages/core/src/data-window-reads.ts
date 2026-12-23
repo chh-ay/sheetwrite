@@ -2,11 +2,12 @@
 // (pivot field lists, slicers, chart and sort inference), one packed window per
 // chunk. A custom store without `getDataWindow` gives its visible window.
 
+import { PLAIN_LOOK } from "./cell-look.js";
 import { storeEngine } from "./store/engine-registry.js";
 import type { CellScalar } from "./types/cell.js";
 import type { CellAddress, SheetId } from "./types/coordinates.js";
 import type { Sheet } from "./types/document.js";
-import { type PaintedStyle, PLAIN_LOOK } from "./types/painted-style.js";
+import type { PaintedStyle } from "./types/painted-style.js";
 import type { Store, VisibleWindowView } from "./types/store.js";
 import type { Style } from "./types/style.js";
 
@@ -39,6 +40,14 @@ export function readDataWindow(
   cols: readonly number[],
 ): VisibleWindowView {
   return store.getDataWindow?.(sheet, rows, cols) ?? store.getVisibleWindow(sheet, rows, cols);
+}
+
+/**
+ * The whole format behind each of `window.styles`, that of a conditional format included. A
+ * store without Sheetwrite's engine gives only looks, so there the list is empty.
+ */
+export function windowFormats(store: Store, window: VisibleWindowView): readonly Style[] {
+  return storeEngine(store)?.formatsOf(window) ?? [];
 }
 
 /** What a cell looks like: its own format, or that of its column. */

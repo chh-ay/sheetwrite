@@ -1,11 +1,10 @@
 import type {
   CellHyperlink,
-  CellStyle,
   Column,
   ConditionalFormatPredicate,
   ConditionalFormatRule,
   SheetSnapshot,
-  SnapshotCell,
+  Style,
   WorkbookSnapshot,
 } from "@sheetwrite/core";
 import { sheetNameKey } from "@sheetwrite/core/codec";
@@ -168,69 +167,19 @@ export function restoreSidecarFields(
         meta.conditionalFormats,
       );
     }
-    if (!meta || sheet.cells.length === 0) continue;
-    // Index the sidecar, which holds only the cells it restores, so the sheet's
-    // cells are scanned once instead of indexed.
-    const sidecar_cells = new Map<number, SnapshotCell[]>();
-    for (const block of meta.cells) {
-      for (const sidecar of block.cells) {
-        const row = block.startRow + sidecar.rowOffset;
-        const col = block.startCol + sidecar.colOffset;
-        const offset = row * sheet.columns.length + col;
-        const restored = sidecar_cells.get(offset);
-        if (restored) restored.push(sidecar);
-        else sidecar_cells.set(offset, [sidecar]);
-      }
-    }
-    if (sidecar_cells.size === 0) continue;
-    for (const existing of sheet.cells[0]?.cells ?? []) {
-      const offset = existing.rowOffset * sheet.columns.length + existing.colOffset;
-      for (const sidecar of sidecar_cells.get(offset) ?? []) {
-        const sidecar_border = sidecar.style?.border;
-        const has_exact_width = Object.values(sidecar_border ?? {}).some(
-          (border) => border.width !== undefined && border.width !== 1 && border.width !== 2,
-        );
-        if (has_exact_width) {
-          existing.style = structuredClone(sidecar.style);
-        }
-      }
-    }
   }
 }
 
-function projected_conditional_style(style: CellStyle): string {
-  const color = (value: string | undefined): string | undefined =>
-    value?.replace(/^#/, "").toUpperCase();
-  const projected: CellStyle = {
-    ...(style.bold ? { bold: true } : {}),
-    ...(style.italic ? { italic: true } : {}),
-    ...(style.underline ? { underline: style.underline } : {}),
-    ...(style.strikethrough ? { strikethrough: true } : {}),
-    ...(style.fontSize !== undefined ? { fontSize: style.fontSize } : {}),
-    ...(style.color ? { color: `#${color(style.color)}` } : {}),
-    ...(style.backgroundColor ? { backgroundColor: `#${color(style.backgroundColor)}` } : {}),
-    ...(style.align ? { align: style.align } : {}),
-    ...(style.wrap ? { wrap: true } : {}),
-  };
-  const borders: NonNullable<CellStyle["border"]> = {};
-  for (const side of ["top", "right", "bottom", "left"] as const) {
-    const value = style.border?.[side] ?? style.border?.all;
-    if (!value) continue;
-    borders[side] = {
-      ...(value.color ? { color: `#${color(value.color)}` } : {}),
-      style: value.style === "dashed" ? "dashed" : value.style === "dotted" ? "dotted" : "solid",
-      width:
-        value.style === "dotted"
-          ? 1
-          : value.style === "dashed" && (value.width ?? 1) >= 2
-            ? 2
-            : (value.width ?? 1) >= 2
-              ? 2
-              : 1,
-    };
-  }
-  if (Object.keys(borders).length > 0) projected.border = borders;
-  return JSON.stringify(projected);
+const BORDER_SIDES = ["left", "right", "top", "bottom"] as const;
+
+/** What a rule's format says in a file, the same for each way to say it. */
+function projected_conditional_style({ font, fill, borders, alignment }: Style): string {
+  const sides = BORDER_SIDES.map((side) => {
+    const line = borders?.[side];
+    return line?.style === "none" ? null : (line ?? null);
+  });
+  const said = { font: font ?? {}, fill: fill ?? {}, alignment: alignment ?? {}, sides };
+  return sorted_json(said).toLowerCase();
 }
 
 /** `value` as JSON with each object's keys sorted, so key order does not matter. */

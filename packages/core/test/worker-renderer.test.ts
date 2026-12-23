@@ -1,3 +1,4 @@
+import { PLAIN_LOOK } from "../src/cell-look.js";
 import { afterEach, beforeEach, describe, expect, it, jest } from "bun:test";
 
 import { createAdapterGridController } from "../src/adapter.js";
@@ -8,7 +9,6 @@ import type { GridEvents, PanePaint, RenderLayout, VisibleWindowView } from "../
 import type { PaintedWindow } from "../src/types/store.js";
 import { WorkerRenderer } from "../src/worker-renderer.js";
 import { createWorkerMessageHandler, type WorkerAcknowledgement } from "../src/worker.js";
-import { PLAIN_LOOK } from "../src/types/painted-style.js";
 import { makeColumnarData, makeWorkbook, mountHost } from "./fixtures.js";
 
 let latest_constructed_worker: RecordingWorker | null = null;

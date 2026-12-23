@@ -1,3 +1,4 @@
+import { PLAIN_LOOK } from "../src/cell-look.js";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 
 import { expectSame } from "../../../test/expect-same.js";
@@ -31,7 +32,6 @@ import type {
   WorkbookSnapshot,
 } from "../src/types.js";
 import { setXlsxTableExportBackend } from "../src/xlsx-slots.js";
-import { PLAIN_LOOK } from "../src/types/painted-style.js";
 import {
   coveredPage,
   keepXlsxSlots,

@@ -330,7 +330,7 @@ import { CellLoads, type SkippedCell } from "./unloaded-cells.js";
 import { UnsavedCells } from "./unsaved-cells.js";
 import { type StoreValidationReads, storeValidationReads } from "./validation-reads.js";
 import { StoreViewState } from "./view-state.js";
-import { StoreWindowReader } from "./window-reader.js";
+import { StoreWindowReader, type InstrumentedVisibleWindowView } from "./window-reader.js";
 import {
   ERROR_SENTINELS,
   KIND_BOOL,
@@ -2533,6 +2533,18 @@ export class StoreDataEngine {
     const window = this.window_reader.read(sheet, rows, cols, this.view.order(sheet), true);
     this.record_window_boundary(window, "scroll");
     return window;
+  }
+
+  /** The whole format behind each look of a window that this store gave. */
+  formatsOf(window: VisibleWindowView): Style[] {
+    const { styleNumbers: numbers = [] } = window as Partial<InstrumentedVisibleWindowView>;
+    return numbers.map((number, place) => {
+      const format = this.styles.get(number);
+      // A color scale draws a fill that no format has.
+      const drawn = window.styles[place]?.backgroundColor;
+      const is_drawn = drawn !== this.styles.painted(Uint32Array.of(number))[0]?.backgroundColor;
+      return is_drawn && drawn !== undefined ? { ...format, fill: { solid: drawn } } : format;
+    });
   }
 
   getDataWindow(

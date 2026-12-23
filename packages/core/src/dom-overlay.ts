@@ -1,3 +1,4 @@
+import { PLAIN_LOOK } from "./cell-look.js";
 import {
   intersectingMerges,
   MERGE_KEY_STRIDE,
@@ -11,7 +12,7 @@ import { SheetwriteError } from "./errors.js";
 import type { GeometryLayoutController } from "./geometry-layout-controller.js";
 import { FirstFailure } from "./scope.js";
 import type { CellScalar } from "./types/cell.js";
-import { type PaintedStyle, PLAIN_LOOK } from "./types/painted-style.js";
+import type { PaintedStyle } from "./types/painted-style.js";
 import type {
   CellPaintContext,
   CellRenderer,

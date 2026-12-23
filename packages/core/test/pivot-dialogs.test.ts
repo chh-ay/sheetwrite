@@ -1,3 +1,4 @@
+import { PLAIN_LOOK } from "../src/cell-look.js";
 import { afterEach, beforeAll, describe, expect, it } from "bun:test";
 
 import { registerDialogCode, registerDialogHost } from "../src/grid-dialogs.js";
@@ -13,7 +14,6 @@ import {
 import type { Grid } from "../src/types/grid.js";
 import type { PivotDefinition } from "../src/types/pivot.js";
 import type { ApplyTransactionResult } from "../src/types/transaction.js";
-import { PLAIN_LOOK } from "../src/types/painted-style.js";
 import { elementAdded } from "./fixtures.js";
 
 const pivot = (id: string, name: string): PivotDefinition => ({

@@ -823,13 +823,9 @@ describe("raw spec-authored OOXML fidelity", () => {
       }),
     );
     const style = sheetAt(imported).cells[0]?.cells[0]?.style;
-    expect(style).toMatchObject({
-      color: "#000000",
-      backgroundColor: "#8EA9DB",
-      border: { left: { color: "#FF0000", width: 1, style: "solid" } },
-    });
+    expect(style).toMatchObject({ font: { color: "#000000" }, fill: { solid: "#8EA9DB" }, borders: { left: { style: "thin", color: "#FF0000" } } });
     // Font 0 is the workbook default, so its 12pt size is not a per-cell style.
-    expect(style?.fontSize).toBeUndefined();
+    expect(style?.font?.size).toBeUndefined();
   });
 
   it("escapes SpreadsheetML control tokens without confusing literal escape text", async () => {
@@ -987,7 +983,7 @@ describe("raw spec-authored OOXML fidelity", () => {
     );
     expect(sheetAt(externally_edited).conditionalFormats?.[0]).toMatchObject({
       when: { kind: "greaterThan", value: 6 },
-      style: { backgroundColor: "#ABCDEF" },
+      style: { fill: { solid: "#ABCDEF" } },
     });
   });
 

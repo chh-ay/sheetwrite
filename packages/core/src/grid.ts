@@ -10,6 +10,7 @@
 // (`destroy` disposes everything its lifetime scope holds). Callers: hosts
 // through `createGrid`, the framework adapters and the shell.
 
+import { PLAIN_LOOK } from "./cell-look.js";
 import { cellA1, colToA1 } from "./a1.js";
 import { type ActionFeedback, attachActionFeedback, errorDetail } from "./action-feedback.js";
 import type { AddonRegistry } from "./addons.js";
@@ -286,7 +287,7 @@ import type {
   WorkbookSource,
 } from "./types/grid.js";
 import type { Notice, NoticeOptions, ProgressOptions, ProgressTask } from "./types/notice.js";
-import { type PaintedStyle, PLAIN_LOOK } from "./types/painted-style.js";
+import type { PaintedStyle } from "./types/painted-style.js";
 import type { PictureRef, SheetPicture } from "./types/picture.js";
 import type { PivotDefinition, PivotResultView, PivotSourceField } from "./types/pivot.js";
 import type { CellRenderer, FilterHeaderSpan, Renderer, Theme } from "./types/render.js";

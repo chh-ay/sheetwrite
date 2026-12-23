@@ -1,3 +1,4 @@
+import { PLAIN_LOOK } from "../src/cell-look.js";
 import { describe, expect, it } from "bun:test";
 
 import type { CellStore } from "@sheetwrite/wasm";
@@ -7,7 +8,6 @@ import { StyleList } from "../src/store/style-list.js";
 import { decodePackedWindow, StoreWindowReader } from "../src/store/window-reader.js";
 import { KIND_BOOL, KIND_EMPTY, KIND_NUMBER, KIND_STRING } from "../src/store/wire-tags.js";
 import type { Workbook } from "../src/types.js";
-import { PLAIN_LOOK } from "../src/types/painted-style.js";
 import { makeWorkbook } from "./fixtures.js";
 
 function sheet_registry(

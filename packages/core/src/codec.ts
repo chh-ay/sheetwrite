@@ -11,12 +11,7 @@
 export { addSnapshotCells } from "./add-snapshot-cells.js";
 export { cellA1, colToA1, labelToCol, rangeA1 } from "./a1.js";
 export { CELL_ERROR_CODES } from "./cell-error.js";
-export {
-  isCellFontFamily,
-  isCellIndent,
-  isCellPatternStyle,
-  sanitizeGradientFill,
-} from "./cell-style-fields.js";
+export { isCellFontFamily } from "./cell-style-fields.js";
 export {
   CHART_AUTOMATIC_AXIS_TITLE_POINTS,
   CHART_AUTOMATIC_GAP_WIDTH,
@@ -116,7 +111,8 @@ export {
   type CheckedSnapshot,
   claimStoreBuiltSnapshot,
 } from "./snapshot-check.js";
-export { columnsLookAlike, formatCode, shownFormat } from "./cell-look.js";
+export { columnsLookAlike, formatCode, shownFormat, shownNumberFormat } from "./cell-look.js";
+export { windowFormats } from "./data-window-reads.js";
 export { isDynamicDateFilter } from "./store/autofilter.js";
 export { MAX_VALIDATION_RULES } from "./store/ranges.js";
 export { sortScalars } from "./text-order.js";

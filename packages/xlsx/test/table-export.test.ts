@@ -29,7 +29,7 @@ function workbook(): Workbook {
 describe("table XLSX export", () => {
   it("carries styles, formats, dimensions, merges, and hidden-column projection", async () => {
     const source = workbook();
-    source.sheets[0]!.columns[0]!.headerStyle = { bold: true };
+    source.sheets[0]!.columns[0]!.headerStyle = { font: { bold: true } };
     source.sheets[0]!.columns[0]!.cellStyle = { color: "#112233", bold: true };
     source.sheets[0]!.columns[1]!.numberFormat = "#,##0.00";
     source.sheets[0]!.merges = [{ r0: 0, c0: 0, r1: 1, c1: 1 }];
@@ -41,7 +41,7 @@ describe("table XLSX export", () => {
           op: "set",
           addr: { sheet: "s", row: 0, col: 0 },
           value: { kind: "literal", value: "styled" },
-          style: { bold: false, backgroundColor: "#ff0000", fontSize: 18, wrap: true },
+          style: { font: { size: 13.5, bold: false }, fill: { solid: "#ff0000" }, alignment: { wrapText: true } },
         },
         {
           op: "set",
@@ -53,16 +53,10 @@ describe("table XLSX export", () => {
     const model = buildXlsxModel(store.getWorkbook(), store)!;
     expect(model.sheetName).toBe("S");
     expect(model.columnWidths).toEqual([80, 75]);
-    expect(model.rows[0]![0]).toMatchObject({ value: "A", style: { bold: true } });
+    expect(model.rows[0]![0]).toMatchObject({ value: "A", style: { font: { bold: true } } });
     expect(model.rows[1]![0]).toMatchObject({
       value: "styled",
-      style: {
-        bold: false,
-        color: "#112233",
-        backgroundColor: "#ff0000",
-        fontSize: 18,
-        wrap: true,
-      },
+      style: { font: { size: 13.5, color: "#112233", bold: false }, fill: { solid: "#ff0000" }, alignment: { wrapText: true } },
       columnSpan: 2,
       rowSpan: 2,
     });

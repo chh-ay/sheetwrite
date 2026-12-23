@@ -1,6 +1,7 @@
 // Gives a window that is ready to paint the texts of its numbers. The painter
 // and the paint worker only read them, so neither calls the engine.
 
+import { PLAIN_LOOK } from "./cell-look.js";
 import { INDENT_STEP } from "./canvas-paint.js";
 import {
   keepNarrowTexts,
@@ -12,7 +13,6 @@ import {
   type ShownNumber,
 } from "./number-texts.js";
 import type { Column } from "./types/cell.js";
-import { PLAIN_LOOK } from "./types/painted-style.js";
 import type { PaintedWindow, VisibleWindowView, WindowNumbers } from "./types/store.js";
 
 /** A digit's width against its font size, more than any common font has. */

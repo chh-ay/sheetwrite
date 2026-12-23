@@ -1,5 +1,4 @@
 import type {
-  CellStyle,
   PivotDefinition,
   SheetSnapshot,
   SnapshotCell,
@@ -167,10 +166,9 @@ function canonical_json_value(value: unknown): unknown {
   return output;
 }
 
-function has_exact_border_width(style: CellStyle | undefined): boolean {
-  return Object.values(style?.border ?? {}).some(
-    (border) => border.width !== undefined && border.width !== 1 && border.width !== 2,
-  );
+/** `value` as JSON, the same for each order of its keys. */
+export function canonicalJson(value: unknown): string {
+  return JSON.stringify(canonical_json_value(value));
 }
 
 /** See `PivotWrite.keptOutputs`. */
@@ -206,17 +204,7 @@ function metadata_snapshot(
             }),
           }
         : {}),
-      cells: sheet.cells.flatMap((block) => {
-        const preserved = block.cells
-          .filter((cell) => has_exact_border_width(cell.style))
-          .map((cell) => ({
-            rowOffset: cell.rowOffset,
-            colOffset: cell.colOffset,
-            value: { kind: "literal", value: null } as const,
-            style: structuredClone(cell.style),
-          }));
-        return preserved.length > 0 ? [{ ...block, cells: preserved }] : [];
-      }),
+      cells: [],
     })),
   };
 }
@@ -595,7 +583,8 @@ function* write_workbook(
   if (hook?.modelFormula) context.modelFormula = hook.modelFormula;
   const ordered = [...snapshot.sheets].sort((left, right) => left.order - right.order);
   if (ordered.some((sheet) => sheet.kind === "dashboard")) warnStaticDashboards(context);
-  const styles = new StylesRegistry(context, snapshot.workbook.defaultFont);
+  const { defaultFont: default_font, plainStyle: plain_style } = snapshot.workbook;
+  const styles = new StylesRegistry(context, default_font, plain_style);
   const pivots = preparePivots(snapshot, ordered, styles, context, {
     outputs: content.pivotOutputs,
     itemizedFields: slicerFields(ordered),

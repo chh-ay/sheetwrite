@@ -41,14 +41,7 @@ function round_trip_workbook(): WorkbookSnapshot {
   const inputs = block([[45_000, 4], [45_001.5, 6], ["Merged note"]]);
   const styled_cell = inputs.cells[1];
   if (styled_cell) {
-    styled_cell.style = {
-      bold: true,
-      color: "#112233",
-      backgroundColor: "#DDEEFF",
-      align: "right",
-      wrap: true,
-      border: { all: { color: "#334455", width: 2, style: "dashed" } },
-    };
+    styled_cell.style = { font: { color: "#112233", bold: true }, fill: { solid: "#DDEEFF" }, borders: { left: { style: "mediumDashed", color: "#334455" }, right: { style: "mediumDashed", color: "#334455" }, top: { style: "mediumDashed", color: "#334455" }, bottom: { style: "mediumDashed", color: "#334455" } }, alignment: { horizontal: "right", wrapText: true } };
   }
   return {
     ...book(
@@ -62,7 +55,7 @@ function round_trip_workbook(): WorkbookSnapshot {
               width: 111,
               numberFormat: "mmm d, yyyy h:mm AM/PM",
               numberLocale: "en-US",
-              headerStyle: { bold: true, backgroundColor: "#EEEEEE" },
+              headerStyle: { font: { bold: true }, fill: { solid: "#EEEEEE" } },
               cellStyle: { align: "center" },
             },
             {
@@ -82,7 +75,7 @@ function round_trip_workbook(): WorkbookSnapshot {
             {
               range: amounts,
               when: { kind: "greaterThan", value: 5 },
-              style: { backgroundColor: "#FFEEAA" },
+              style: { fill: { solid: "#FFEEAA" } },
             },
           ],
           rowGroups: [{ start: 0, end: 1, collapsed: false }],
@@ -119,7 +112,7 @@ function round_trip_workbook(): WorkbookSnapshot {
 it("keeps the formula of a cell that an earlier version's metadata links to another cell", async () => {
   const linked = block([[formula("=Inputs!A1")]]);
   const cell = linked.cells[0];
-  if (cell) cell.style = { border: { all: { color: "#334455", width: 3 } } };
+  if (cell) cell.style = { borders: { left: { style: "thick", color: "#334455" }, right: { style: "thick", color: "#334455" }, top: { style: "thick", color: "#334455" }, bottom: { style: "thick", color: "#334455" } } };
   const written = await toXlsxWorkbook(
     book([
       sheet("inputs", "Inputs", [["7"]]),
@@ -246,7 +239,7 @@ it("keeps the text and date columns of 0.8.1 beside a cell with a format of its 
 it("keeps a column's Text format beside a cell with a format of its own", async () => {
   const column = { key: "code", header: "Code", width: 80, numberFormat: "@" };
   const codes = sheet("s", "S", [["007"], [5]], { columns: [column], rowCount: 3 });
-  codes.cells[0]!.cells[1]!.style = { numberFormat: "0.00" };
+  codes.cells[0]!.cells[1]!.style = { numberFormat: { code: "0.00" } };
 
   const opened = await fromXlsxWorkbook(await toXlsxWorkbook(book([codes])));
 
@@ -542,8 +535,8 @@ describe("an export from a store", () => {
     const formats = block(prices);
     const [thick_cell] = thick.cells;
     const price = formats.cells[2];
-    if (thick_cell) thick_cell.style = { border: { all: { color: "#334455", width: 3 } } };
-    if (price) price.style = { numberFormat: "0.00" };
+    if (thick_cell) thick_cell.style = { borders: { left: { style: "thick", color: "#334455" }, right: { style: "thick", color: "#334455" }, top: { style: "thick", color: "#334455" }, bottom: { style: "thick", color: "#334455" } } };
+    if (price) price.style = { numberFormat: { code: "0.00" } };
     return book([
       sheet("plain", "Plain", [
         [1, "text"],

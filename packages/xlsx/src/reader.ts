@@ -500,6 +500,7 @@ async function assemble_loaded(
       ...(named_ranges?.length ? { namedRanges: structuredClone(named_ranges) } : {}),
       ...(calculation ? { calculation } : {}),
       ...(default_font ? { defaultFont: default_font } : {}),
+      plainStyle: loaded.styles.at(0).style,
       ...(loaded.styles.themeColors ? { themeColors: loaded.styles.themeColors } : {}),
       // A model with only measures is still a model.
       ...(data_model?.relationships.length || data_model?.measures?.length
@@ -548,7 +549,7 @@ async function assemble_loaded(
     !a_reader_takes_cells(loaded, resolved_metadata);
   if (!goes_to_store) {
     await addSnapshotCells(snapshot, cells);
-    trimCellStyles(sheets, formats_from_type);
+    trimCellStyles(snapshot, formats_from_type);
   }
   await read_pivots.nameCaptions?.();
 

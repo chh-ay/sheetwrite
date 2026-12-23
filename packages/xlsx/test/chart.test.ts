@@ -287,8 +287,8 @@ describe("native XLSX charts", () => {
     expect(restored).toMatchObject({
       text: { size: 12 },
       titleText: { size: 20, bold: true },
-      legendText: { italic: true },
-      dataLabels: { value: true, text: { color: "accent2" } },
+      legendText: { font: { italic: true } },
+      dataLabels: { value: true, text: { font: { color: "accent2" } } },
       axes: { y: { text: { color: "#ff0000", size: 10 } } },
     });
     expect(restored?.axes?.x?.text).toBeUndefined();

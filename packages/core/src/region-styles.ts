@@ -5,10 +5,11 @@
  * only the window the grid paints, never the document.
  */
 
+import { PLAIN_LOOK } from "./cell-look.js";
 import { parseRgbColor } from "./color-contrast.js";
 import type { PaintedWindowTransform } from "./read-window-controller.js";
 import type { Range } from "./types/coordinates.js";
-import { type PaintedStyle, PLAIN_LOOK } from "./types/painted-style.js";
+import type { PaintedStyle } from "./types/painted-style.js";
 import type { Theme } from "./types/render.js";
 
 /** The Office theme's Accent 1, the colour of Excel's default table and PivotTable styles. */

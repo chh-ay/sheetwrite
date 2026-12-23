@@ -1,3 +1,4 @@
+import { PLAIN_LOOK } from "../src/cell-look.js";
 import { beforeAll, describe, expect, it } from "bun:test";
 
 import { MAX_CONDITIONAL_FORMAT_RULES } from "../src/conditional-format.js";
@@ -6,7 +7,6 @@ import { validateWorkbookSnapshot } from "../src/document-protocol.js";
 import { initSheetwrite } from "../src/grid.js";
 import { SheetwriteStore } from "../src/store.js";
 import type { ConditionalFormatRule } from "../src/types.js";
-import { PLAIN_LOOK } from "../src/types/painted-style.js";
 import { makeWorkbook } from "./fixtures.js";
 
 beforeAll(async () => {

@@ -1,9 +1,17 @@
-import type { MergeRange, Sheet, Store, Workbook, WorkbookSnapshot } from "@sheetwrite/core";
-import { CellLooks, cellLook } from "@sheetwrite/core/codec";
+import type {
+  Column,
+  MergeRange,
+  Sheet,
+  Store,
+  Workbook,
+  WorkbookSnapshot,
+} from "@sheetwrite/core";
+import { shownFormat, windowFormats } from "@sheetwrite/core/codec";
 
 import { assertResource, checkAbort, type XlsxCodecContext } from "./resources.js";
 import {
   checkedSnapshot,
+  canonicalJson,
   joined,
   streamWorkbook,
   type AbsoluteCell,
@@ -96,7 +104,13 @@ export function* projectedRows(
     WINDOW_ROWS,
     Math.max(1, Math.floor(WINDOW_CELLS / Math.max(1, columns.length))),
   );
-  const looks = new CellLooks();
+  // The written columns have a number format and nothing else.
+  const { plainStyle: plain } = store.getWorkbook();
+  const of_columns = columns.map((source) =>
+    canonicalJson(
+      shownFormat(null, written_column(sheet.columns[source]), plain),
+    ),
+  );
   const covered = new Uint8Array(columns.length);
   let next_merge = 0;
   let active_merges: MergeRange[] = [];
@@ -111,6 +125,8 @@ export function* projectedRows(
     }
 
     const window = store.getVisibleWindow(sheet.id, { start, end }, columns);
+    const formats = windowFormats(store, window);
+    const texts = formats.map(canonicalJson);
     for (let row = start; row < end; row++) {
       const output_row = row + 1;
       covered.fill(0);
@@ -125,17 +141,14 @@ export function* projectedRows(
         covered.fill(1, merge.c0 + (merge.r0 === output_row ? 1 : 0), merge.c1 + 1);
 
       const cells: AbsoluteCell[] = [];
-      columns.forEach((source, col) => {
-        if (covered[col]) return;
+      for (let col = 0; col < columns.length; col++) {
+        if (covered[col]) continue;
         const flat = (row - start) * columns.length + col;
-        const column = sheet.columns[source];
-        const look = looks.of(column, window.styles[window.styleIds[flat] ?? 0]);
-        // The written column has the number format too, but not the rest of the column's look.
-        const style = { ...look };
-        if (style.numberFormat === cellLook(column).numberFormat) delete style.numberFormat;
+        const place = window.styleIds[flat] ?? 0;
+        const style = texts[place] === of_columns[col] ? undefined : formats[place];
 
         const value = window.values[flat] ?? null;
-        if (value === null && Object.keys(style).length === 0) return;
+        if (value === null && style === undefined) continue;
         cells.push({
           row: output_row,
           col,
@@ -143,13 +156,23 @@ export function* projectedRows(
             rowOffset: output_row,
             colOffset: col,
             value: { kind: "literal", value },
-            ...(Object.keys(style).length > 0 ? { style } : {}),
+            ...(style ? { style } : {}),
           },
         });
-      });
+      }
       yield { row: output_row, cells };
     }
   }
+}
+
+function written_column(column: Column | undefined): Column {
+  const { width = 0, numberFormat: number_format } = column ?? {};
+  return {
+    key: "",
+    header: "",
+    width,
+    ...(number_format === undefined ? {} : { numberFormat: number_format }),
+  };
 }
 
 /** The one-sheet workbook the writer streams for a projected table. */
@@ -172,25 +195,21 @@ function projection_source(
   for (const [row, height] of sheet.rowHeights ?? []) {
     if (row >= 0 && row < sheet.rowCount) row_meta.push([row + 1, { height }]);
   }
+  const { plainStyle: plain = {} } = store.getWorkbook();
   const snapshot: WorkbookSnapshot = {
     schemaVersion: 1,
-    workbook: { activeSheet: "table" },
+    workbook: { activeSheet: "table", plainStyle: plain },
     sheets: [
       {
         id: "table",
         name: sheet.name,
         order: 0,
         rowCount: sheet.rowCount + 1,
-        columns: columns.map((source, index) => {
-          const column = sheet.columns[source];
-          const { numberFormat: number_format } = cellLook(column);
-          return {
-            key: `column${index + 1}`,
-            header: `Column ${index + 1}`,
-            width: column?.width ?? 0,
-            ...(number_format ? { numberFormat: number_format } : {}),
-          };
-        }),
+        columns: columns.map((source, index) => ({
+          ...written_column(sheet.columns[source]),
+          key: `column${index + 1}`,
+          header: `Column ${index + 1}`,
+        })),
         cells: [],
         merges: [...merges],
         rowMeta: row_meta,

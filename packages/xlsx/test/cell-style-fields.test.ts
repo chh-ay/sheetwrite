@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from "bun:test";
 
 import {
-  type CellStyle,
+  type Style,
   type ColumnCellStyle,
   initSheetwrite,
   SheetwriteStore,
@@ -58,19 +58,14 @@ describe("XLSX cell font family, vertical alignment, and number formats", () => 
 
     // Column A mixes two formats: no column default, each cell keeps its own.
     expect(prices.columns[0]?.numberFormat).toBeUndefined();
-    expect(styleAt(imported, 0, 0)).toEqual({ numberFormat: "$#,##0.00", verticalAlign: "bottom" });
-    expect(styleAt(imported, 1, 0)).toEqual({
-      numberFormat: "0.00%",
-      fontFamily: "Georgia",
-      fontSize: 24,
-      verticalAlign: "top",
-    });
+    expect(styleAt(imported, 0, 0)).toEqual({ numberFormat: { code: "$#,##0.00" }, alignment: { vertical: "bottom" } });
+    expect(styleAt(imported, 1, 0)).toEqual({ numberFormat: { code: "0.00%" }, font: { name: "Georgia", size: 18 }, alignment: { vertical: "top" } });
     // Center needs an explicit override over the native bottom column default.
-    expect(styleAt(imported, 2, 0)).toEqual({ verticalAlign: "middle" });
+    expect(styleAt(imported, 2, 0)).toEqual({ alignment: { vertical: "center" } });
     // Column B agrees on one format; its General number opts out explicitly.
     expect(prices.columns[1]?.numberFormat).toBe("$#,##0.00");
-    expect(styleAt(imported, 0, 1)).toEqual({ verticalAlign: "bottom" });
-    expect(styleAt(imported, 2, 1)).toEqual({ numberFormat: "General", verticalAlign: "bottom" });
+    expect(styleAt(imported, 0, 1)).toEqual({ alignment: { vertical: "bottom" } });
+    expect(styleAt(imported, 2, 1)).toEqual({ numberFormat: { code: "General" }, alignment: { vertical: "bottom" } });
     expect(warnings.filter((warning) => warning.code === "format-loss")).toEqual([]);
   });
 
@@ -120,11 +115,11 @@ describe("XLSX cell font family, vertical alignment, and number formats", () => 
         }),
       );
       const imported_sheet = sheetAt(imported);
-      expect(styleAt(imported, 0, 0)?.verticalAlign).toBe(vertical_align);
-      expect(styleAt(imported, 0, 1)?.verticalAlign).toBe(vertical_align);
+      expect(styleAt(imported, 0, 0)?.alignment?.vertical).toBe(vertical_align);
+      expect(styleAt(imported, 0, 1)?.alignment?.vertical).toBe(vertical_align);
       expect(imported_sheet.columns[1]?.cellStyle?.verticalAlign).toBe(vertical_align);
-      expect(imported_sheet.conditionalFormats?.[0]?.style).toMatchObject({ bold: true });
-      expect(imported_sheet.conditionalFormats?.[0]?.style.verticalAlign).toBe(
+      expect(imported_sheet.conditionalFormats?.[0]?.style).toMatchObject({ font: { bold: true } });
+      expect(imported_sheet.conditionalFormats?.[0]?.style?.alignment?.vertical).toBe(
         differential_vertical,
       );
     },
@@ -142,13 +137,13 @@ describe("XLSX cell font family, vertical alignment, and number formats", () => 
     const expect_formats = (snapshot: WorkbookSnapshot): void => {
       expect(sheetAt(snapshot).columns[1]).toMatchObject({
         numberFormat: "0.00%",
-        cellStyle: { bold: true, backgroundColor: "#000000", wrap: true },
+        cellStyle: { font: { bold: true }, fill: { solid: "#000000" }, alignment: { wrapText: true } },
       });
       const [value, formatted, blank, absent] = [0, 1, 2, 3].map((row) =>
         styleAt(snapshot, row, 1),
       );
       expect(value).toEqual({ ...plain, numberFormat: "General" });
-      expect(formatted).toMatchObject({ bold: true, backgroundColor: "#000000", wrap: true });
+      expect(formatted).toMatchObject({ font: { bold: true }, fill: { solid: "#000000" }, alignment: { wrapText: true } });
       expect(formatted?.ignoresColumn).toBeUndefined();
       expect(blank).toEqual({ ...plain, numberFormat: "General" });
       expect(absent).toBeUndefined();
@@ -197,7 +192,7 @@ describe("XLSX cell font family, vertical alignment, and number formats", () => 
       "bottom",
       "top",
     ]);
-    expect([0, 1, 2, 4].map((col) => styleAt(imported, 0, col)?.verticalAlign)).toEqual([
+    expect([0, 1, 2, 4].map((col) => styleAt(imported, 0, col)?.alignment?.vertical)).toEqual([
       "middle",
       "middle",
       undefined,
@@ -229,7 +224,7 @@ describe("XLSX cell font family, vertical alignment, and number formats", () => 
               {
                 range: range("s", 0, 0),
                 when: { kind: "formula", source: "=A1>0" },
-                style: { bold: true },
+                style: { font: { bold: true } },
               },
             ],
           }),
@@ -272,11 +267,11 @@ describe("XLSX cell font family, vertical alignment, and number formats", () => 
           },
         ],
       });
-      const default_font = { fontFamily: family, fontSize: (points * 96) / 72 };
+      const default_font = { font: { name: family, size: (points * 96) / 72 * 0.75 } };
 
       const imported = await backend.fromXlsxWorkbook(bytes);
       expect(imported.workbook.defaultFont).toEqual(default_font);
-      expect(styleAt(imported, 0, 1)).toEqual({ bold: true, verticalAlign: "bottom" });
+      expect(styleAt(imported, 0, 1)).toEqual({ font: { bold: true }, alignment: { vertical: "bottom" } });
 
       // The grid's store keeps the font; export writes it as font 0 and fills it in for every cell font.
       const exported = await backend.toXlsxWorkbook(
@@ -295,7 +290,7 @@ describe("XLSX cell font family, vertical alignment, and number formats", () => 
   // alignment): a negative angle is written as 90 plus its size, and 255 is
   // Vertical Text.
   it("reads and writes Excel's alignment options: fill, justify, center across selection, distributed, indent, shrink to fit and rotation", async () => {
-    const alignments: readonly (readonly [xml: string, style: CellStyle])[] = [
+    const alignments: readonly (readonly [xml: string, style: Style])[] = [
       ['horizontal="fill"', { align: "fill" }],
       ['horizontal="justify" vertical="justify"', { align: "justify", verticalAlign: "justify" }],
       ['horizontal="centerContinuous"', { align: "centerAcrossSelection" }],
@@ -328,7 +323,7 @@ describe("XLSX cell font family, vertical alignment, and number formats", () => 
         sheets: [{ xml: worksheet(`<sheetData>${rows}</sheetData>`) }],
       }),
     );
-    const expected = alignments.map(([, style]): CellStyle => ({
+    const expected = alignments.map(([, style]): Style => ({
       verticalAlign: "bottom",
       ...style,
     }));

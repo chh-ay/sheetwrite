@@ -1,3 +1,4 @@
+import { PLAIN_LOOK } from "../src/cell-look.js";
 import { beforeAll, expect, it } from "bun:test";
 
 import {
@@ -38,7 +39,6 @@ import type {
   VisibleWindowView,
 } from "../src/types.js";
 import { withNumberTexts } from "../src/window-numbers.js";
-import { PLAIN_LOOK } from "../src/types/painted-style.js";
 
 // happy-dom has no 2D canvas context, so paint against a recording stub and
 // read back the rectangles, text and stroked lines `paintFrame` emitted.

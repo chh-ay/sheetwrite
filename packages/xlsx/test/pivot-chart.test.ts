@@ -58,7 +58,7 @@ function charted(snapshot: WorkbookSnapshot) {
   return { chart: named("Charts")?.charts?.[0], pivot: named("Pivot")?.pivots?.[0] };
 }
 
-const NO_BORDER = { line: { color: "none" } };
+const NO_BORDER = { line: { font: { color: "none" } } };
 const LINE_WITH_MARKERS = {
   kind: "line",
   line: { width: 2.25, cap: "round", join: "round" },

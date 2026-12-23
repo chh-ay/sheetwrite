@@ -240,7 +240,7 @@ describe("AutoFilter XLSX interchange", () => {
       sheet("s", "Shares", [["Share"], [0.5], [0.25]], {
         // As a version before 0.9 could save it.
         columns: [
-          { key: "a", header: "A", width: 80, cellStyle: { numberFormat: "0%" } },
+          { key: "a", header: "A", width: 80, cellStyle: { numberFormat: { code: "0%" } } },
         ] as unknown as Column[],
         autoFilter: { range: range("s", 0, 0, 2, 0) },
         filters: [[0, { kind: "values", values: [0.5] }]],

@@ -1,7 +1,7 @@
 import { beforeAll, expect, it } from "bun:test";
 
 import {
-  type CellStyle,
+  type Style,
   type DecodedStoredColumn,
   fromXlsxWorkbook,
   initSheetwrite,
@@ -368,7 +368,7 @@ it("writes a model pivot's current output as cells, and reopens it as the pivot"
     [pivot],
   );
   // The total row was formatted before the pivot filled it: its cells hold a style and no value.
-  const formatted = (col_offset: number, style: CellStyle): SnapshotCell => ({
+  const formatted = (col_offset: number, style: Style): SnapshotCell => ({
     rowOffset: 0,
     colOffset: col_offset,
     value: { kind: "literal", value: null },

@@ -252,7 +252,7 @@ interface VisibleWindowResourceMetrics {
 
 export type InstrumentedVisibleWindowView = VisibleWindowView &
   VisibleWindowResourceMetrics & {
-    /** The number behind each of the first `styles`; what is only drawn comes after them. */
+    /** The number of the format behind each of `styles`. */
     readonly styleNumbers: readonly number[];
   };
 
@@ -690,8 +690,11 @@ export class StoreWindowReader {
       : [];
 
     const looks: ConditionalLook[] = window_styles.painted();
+    const style_numbers = [...window_styles.numbers];
     for (const { cell, look } of drawn) {
-      style_ids[cell] = looks.push({ ...looks[style_ids[cell]!]!, ...look }) - 1;
+      const place = style_ids[cell]!;
+      style_ids[cell] = looks.push({ ...looks[place]!, ...look }) - 1;
+      style_numbers.push(style_numbers[place]!);
     }
 
     return {
@@ -701,7 +704,7 @@ export class StoreWindowReader {
       values,
       styleIds: style_ids,
       styles: looks,
-      styleNumbers: window_styles.numbers,
+      styleNumbers: style_numbers,
       valueKinds: kinds,
       numberValues: numbers,
       stringPoolEpoch: string_pool_epoch,

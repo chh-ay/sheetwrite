@@ -4,6 +4,7 @@
 // a paste moves it or something ends it. `GridImpl` creates it; replacing the
 // document cancels the pending cut.
 
+import { PLAIN_LOOK } from "./cell-look.js";
 import { shiftA1Refs } from "./a1.js";
 import { addBlankRows } from "./blank-lines.js";
 import { cellErrorCode } from "./cell-error.js";
@@ -68,12 +69,7 @@ import type {
   Sheet,
 } from "./types/document.js";
 import type { ClipboardOutcome, PasteSpecialOptions } from "./types/grid.js";
-import {
-  type PaintedAlign,
-  type PaintedStyle,
-  type PaintedVerticalAlign,
-  PLAIN_LOOK,
-} from "./types/painted-style.js";
+import type { PaintedAlign, PaintedStyle, PaintedVerticalAlign } from "./types/painted-style.js";
 import type { ResolvedCell, Store } from "./types/store.js";
 import type { Alignment, FontStyle, NumberFormat, Style } from "./types/style.js";
 import type { ApplyTransactionResult, ChangeEvent } from "./types/transaction.js";

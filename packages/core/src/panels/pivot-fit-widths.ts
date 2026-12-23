@@ -9,10 +9,11 @@
 // once per font and text, through a cache that outlives the edit, since a
 // pivot's labels repeat from one edit to the next.
 
+import { PLAIN_LOOK } from "../cell-look.js";
 import { cellDisplayText } from "../cell-input.js";
 import type { FitMeasure } from "../pivot-fit.js";
 import type { Column } from "../types/cell.js";
-import { type PaintedStyle, PLAIN_LOOK } from "../types/painted-style.js";
+import type { PaintedStyle } from "../types/painted-style.js";
 import type { VisibleWindowView } from "../types/store.js";
 
 /** Fractions of one style formatted and measured: enough to meet one with many digits. */

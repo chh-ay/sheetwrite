@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 
 import {
-  type CellStyle,
+  type Style,
   type CellValue,
   initSheetwrite,
   type WorkbookSnapshot,
@@ -91,10 +91,7 @@ describe("pinned external XLSX behavioral vectors", () => {
         "Hello,\nWorld!",
       ].map(literal),
     ]);
-    expect(sheetAt(imported).cells[0]?.cells[2]?.style).toEqual({
-      bold: true,
-      verticalAlign: "bottom",
-    });
+    expect(sheetAt(imported).cells[0]?.cells[2]?.style).toEqual({ font: { bold: true }, alignment: { vertical: "bottom" } });
     expect(warnings).toEqual([
       expect.objectContaining({
         code: "rich-text",
@@ -142,7 +139,7 @@ describe("pinned external XLSX behavioral vectors", () => {
       one_sheet(`<sheetData><row r="1">${cells.join("")}</row></sheetData>`, { styles }),
       { onWarning: on_warning },
     );
-    const expected: CellStyle[] = [
+    const expected: Style[] = [
       { italic: true, strikethrough: true, verticalAlign: "bottom" },
       { underline: true, verticalAlign: "bottom" },
       { underline: "double", verticalAlign: "bottom" },
@@ -192,7 +189,7 @@ describe("pinned external XLSX behavioral vectors", () => {
       { onWarning: on_warning },
     );
     const red_thin = { color: "#FF0000", width: 1, style: "solid" } as const;
-    const expected: CellStyle[] = [
+    const expected: Style[] = [
       { patternStyle: "gray125", verticalAlign: "bottom" },
       { patternStyle: "darkVertical", patternColor: "#FF0000", verticalAlign: "bottom" },
       {
@@ -290,7 +287,7 @@ describe("pinned external XLSX behavioral vectors", () => {
       ),
       { onWarning: on_warning },
     );
-    const bold = { bold: true, verticalAlign: "bottom" as const };
+    const bold = { font: { bold: true }, alignment: { vertical: "bottom" as const } };
     const plain = { verticalAlign: "bottom" as const, ignoresColumn: true };
     const imported_sheet = sheetAt(imported);
     expect(
@@ -679,11 +676,11 @@ describe("local deterministic and adversarial XLSX gates", () => {
       const [cell] = styled.cells;
       if (!cell) throw new Error("the styled block has no cell");
       cell.style = reordered
-        ? { backgroundColor: "#AABBCC", italic: true }
-        : { italic: true, backgroundColor: "#AABBCC" };
+        ? { font: { italic: true }, fill: { solid: "#AABBCC" } }
+        : { font: { italic: true }, fill: { solid: "#AABBCC" } };
       const cell_style = reordered
-        ? { color: "#112233", bold: true }
-        : { bold: true, color: "#112233" };
+        ? { font: { color: "#112233", bold: true } }
+        : { font: { color: "#112233", bold: true } };
       return book([
         sheet("s", "Sheet1", [], {
           rowCount: 2,
@@ -814,7 +811,7 @@ describe("local deterministic and adversarial XLSX gates", () => {
     const styled = block([["x"]]);
     const [cell] = styled.cells;
     if (!cell) throw new Error("the block has no cell");
-    cell.style = { bold: true };
+    cell.style = { font: { bold: true } };
     const source = book(
       [
         sheet("s", "Sheet1", [], {
@@ -857,7 +854,7 @@ describe("local deterministic and adversarial XLSX gates", () => {
     );
     const imported_sheet = sheetAt(imported);
     expect(valuesOf(imported)).toEqual([literal("native")]);
-    expect(imported_sheet.cells[0]?.cells[0]?.style).toEqual({ italic: true });
+    expect(imported_sheet.cells[0]?.cells[0]?.style).toEqual({ font: { italic: true } });
     expect(imported.workbook.namedRanges?.[0]?.name).toBe("NewName");
     expect(imported_sheet.notes?.[0]).toMatchObject({ text: "new note", visible: true });
     expect([imported_sheet.frozenRows, imported_sheet.frozenCols]).toEqual([undefined, 1]);

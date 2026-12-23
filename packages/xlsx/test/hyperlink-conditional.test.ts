@@ -65,7 +65,7 @@ function source_snapshot(): WorkbookSnapshot {
           {
             range: range("source", 0, 1, 1, 1),
             when: { kind: "formula", source: '=A1<>""' },
-            style: { backgroundColor: "#ABCDEF", bold: true },
+            style: { font: { bold: true }, fill: { solid: "#ABCDEF" } },
             stopIfTrue: true,
           },
         ],
@@ -86,8 +86,8 @@ describe("XLSX hyperlink and conditional-format fidelity", () => {
       throw new Error("the source sheet lost its cells");
     }
     column.cellStyle = { bold: true, color: "#ABCDEF" };
-    external_cell.style = { color: "#123456", underline: true };
-    internal_cell.style = { color: "#654321", underline: false };
+    external_cell.style = { font: { color: "#123456", underline: "single" } };
+    internal_cell.style = { font: { color: "#654321", underline: "none" } };
     cells.cells.push({ rowOffset: 0, colOffset: 1, value: { kind: "literal", value: "Default" } });
     first.hyperlinks?.push({
       id: "default-link",
@@ -114,15 +114,11 @@ describe("XLSX hyperlink and conditional-format fidelity", () => {
         sharedStrings: partText(bytes, "xl/sharedStrings.xml"),
       }),
     );
-    expect(styleAt(imported, 0, 0)).toMatchObject({
-      bold: true,
-      color: "#123456",
-      underline: true,
-    });
-    expect(styleAt(imported, 1, 0)).toMatchObject({ bold: true, color: "#654321" });
+    expect(styleAt(imported, 0, 0)).toMatchObject({ font: { color: "#123456", bold: true, underline: "single" } });
+    expect(styleAt(imported, 1, 0)).toMatchObject({ font: { color: "#654321", bold: true } });
     // An absent OOXML <u> is the native false value.
-    expect(styleAt(imported, 1, 0)?.underline ?? false).toBe(false);
-    expect(styleAt(imported, 0, 1)).toMatchObject({ color: "#0563C1", underline: true });
+    expect(styleAt(imported, 1, 0)?.font?.underline ?? false).toBe(false);
+    expect(styleAt(imported, 0, 1)).toMatchObject({ font: { color: "#0563C1", underline: "single" } });
   });
 
   it.each([
