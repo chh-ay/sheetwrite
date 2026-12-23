@@ -369,6 +369,34 @@ fn a_spill_can_grow_past_the_last_used_row_and_column() {
     assert!(xml.contains("<c r=\"L13\"><v>144</v></c>"), "{xml}");
 }
 
+/// The first cell stays 1 in all of them.
+#[test]
+fn an_array_that_changes_behind_its_first_cell_is_listed() {
+    let rows = "<row r=\"1\"><c r=\"A1\"><v>2</v></c><c r=\"B1\"><v>7</v></c>\
+                <c r=\"C1\" cm=\"1\"><f t=\"array\" ref=\"C1:C2\">_xlfn.SEQUENCE(A1)</f><v>1</v></c>\
+                <c r=\"D1\" cm=\"1\"><f t=\"array\" ref=\"D1:E1\">_xlfn.HSTACK(1,B1)</f><v>1</v></c>\
+                <c r=\"E1\"><v>7</v></c></row><row r=\"2\"><c r=\"C2\"><v>2</v></c></row>";
+
+    for (name, target, value, cell, saved_area, area) in [
+        ("grows", "Data!A1", 3, "Data!C1", "Data!C1:C2", "Data!C1:C3"),
+        ("shrinks", "Data!A1", 1, "Data!C1", "Data!C1:C2", "Data!C1"),
+        ("other", "Data!B1", 8, "Data!D1", "Data!D1:E1", "Data!D1:E1"),
+    ] {
+        let edits = json!([{"action": "writeCells", "target": target, "values": value}]);
+
+        let (report, _) = edit_and_save(&format!("array-{name}"), rows, &edits);
+
+        assert_eq!(report["results"]["changedCount"], 1, "{name}");
+        let change = &report["results"]["changes"][0];
+        assert_eq!(change["cell"], cell, "{name}");
+        assert_eq!(
+            (&change["savedArea"], &change["area"]),
+            (&json!(saved_area), &json!(area)),
+            "{name}"
+        );
+    }
+}
+
 /// Row 1,048,577 is missing in Excel too, so `#SPILL!`, saved as `#VALUE!`, is right.
 #[test]
 fn a_spill_past_the_end_of_an_excel_sheet_is_an_error() {
