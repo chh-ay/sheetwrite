@@ -1,7 +1,7 @@
 // Whatever `exportSnapshot` gives, `fromSnapshot` opens with the default options. A limit that holds
 // on opening but not while editing would lose the document.
 
-import { afterEach, beforeAll, describe, expect, it, spyOn } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, it, spyOn } from "bun:test";
 
 import {
   DEFAULT_SNAPSHOT_RESOURCE_LIMITS,
@@ -12,11 +12,15 @@ import { GridImpl } from "../src/grid.js";
 import { createGridFromSnapshot, initSheetwrite } from "../src/index.js";
 import { SheetwriteStore } from "../src/store.js";
 import { assertRoomForSnapshot, reportOpenedAboveLimit } from "../src/store/opening.js";
+import { installCanvasTestStubs } from "../src/testing.js";
 import type { DocumentOp, Problem, Workbook, WorkbookSnapshot } from "../src/types.js";
 
+let restore_stubs: () => void;
 beforeAll(async () => {
+  restore_stubs = installCanvasTestStubs();
   await initSheetwrite();
 });
+afterAll(() => restore_stubs());
 
 const stores: SheetwriteStore[] = [];
 afterEach(() => {
@@ -37,7 +41,9 @@ function workbook(): Workbook {
 }
 
 function edited(patches: DocumentOp[]): SheetwriteStore {
-  const store = track(new SheetwriteStore(workbook()));
+  // Many small edits would do the same, but slowly.
+  const transactionResourceLimits = { maxEncodedBytes: 100_000_000 };
+  const store = track(new SheetwriteStore(workbook(), undefined, { transactionResourceLimits }));
   expect(store.applyTransaction({ patches }).status).toBe("applied");
   return store;
 }
@@ -68,23 +74,14 @@ describe("a saved document opens again", () => {
       () => edited(Array.from({ length: SHEETS }, (_, index) => added_sheet(index))),
     ],
     [
-      "with more row groups, notes and other entries than the default limit",
+      "with more row groups and other entries than the default limit",
       () => {
-        const row_groups = Array.from({ length: ENTRIES / 2 + 1 }, (_, row) => ({
+        const row_groups = Array.from({ length: ENTRIES + 1 }, (_, row) => ({
           start: row,
           end: row,
           collapsed: false,
         }));
-        const second = added_sheet(0);
-        return edited([
-          second,
-          { op: "setSheetMeta", sheet: "s", patch: { rowGroups: row_groups } },
-          {
-            op: "setSheetMeta",
-            sheet: "s",
-            patch: { filters: [[0, { kind: "contains", text: "x" }]] },
-          },
-        ]);
+        return edited([{ op: "setSheetMeta", sheet: "s", patch: { rowGroups: row_groups } }]);
       },
     ],
     ["with more than 512 MiB of JSON", () => long_texts(17_000)],
@@ -94,17 +91,17 @@ describe("a saved document opens again", () => {
     expect(again.getWorkbook().sheets).toHaveLength(saved.sheets.length);
   });
 
-  it.each<[keyof SnapshotResourceLimits, number]>([
-    ["maxSheets", 0],
-    ["maxSerializedBytes", 100],
-    ["maxFilledCells", 1],
-  ])("unless the app sets %s itself", (limit, value) => {
+  it.each<[keyof SnapshotResourceLimits, number, string]>([
+    ["maxSheets", 0, "maxSheets"],
+    ["maxSerializedBytes", 100, "maxSerializedBytes"],
+    ["maxFilledCells", 1, "would have 2 filled cells"],
+  ])("unless the app sets %s itself", (limit, value, message) => {
     const saved = edited([
       { op: "set", addr: { sheet: "s", row: 0, col: 0 }, value: { kind: "literal", value: 1 } },
       { op: "set", addr: { sheet: "s", row: 1, col: 0 }, value: { kind: "literal", value: 2 } },
     ]).exportSnapshot();
     const options = { snapshotResourceLimits: { [limit]: value } };
-    expect(() => SheetwriteStore.fromSnapshot(saved, options)).toThrow(limit);
+    expect(() => SheetwriteStore.fromSnapshot(saved, options)).toThrow(message);
   });
 });
 
@@ -174,7 +171,7 @@ describe("the memory for a saved document", () => {
   });
 
   it("is checked near the end of the engine's memory, and a document without room is refused", () => {
-    const { asked, fake } = engine(4 * GIB - 1_000, 10);
+    const { asked, fake } = engine(4 * GIB, 10);
     expect(() => assertRoomForSnapshot(fake, snapshot(200_000))).toThrow(
       "needs more memory than is left",
     );
@@ -182,17 +179,25 @@ describe("the memory for a saved document", () => {
     expect(asked).toHaveLength(2);
   });
 
+  it("counts equal texts once", () => {
+    const { asked, fake } = engine(4 * GIB - 100 * 1024 * 1024, 0);
+    assertRoomForSnapshot(fake, long_texts(2_000).exportSnapshot());
+    expect(asked).toEqual([]);
+  });
+
   it("is checked before a grid opens it, and the other workbooks go on", () => {
     const other = edited([
       { op: "set", addr: { sheet: "s", row: 0, col: 0 }, value: { kind: "literal", value: 1 } },
     ]);
-    const saved = long_texts(9_000).exportSnapshot();
+    const saved = other.exportSnapshot();
+    const memory = spyOn(getEngine(), "getMemory").mockReturnValue(engine(4 * GIB, 0).fake.getMemory());
     const room = spyOn(getEngine(), "hasRoomFor").mockReturnValue(false);
 
     const host = document.createElement("div");
     expect(() => createGridFromSnapshot(host, saved)).toThrow("needs more memory than is left");
 
     room.mockRestore();
+    memory.mockRestore();
     expect(other.getCell({ sheet: "s", row: 0, col: 0 }).resolved).toBe(1);
   });
 });

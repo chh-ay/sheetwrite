@@ -11,28 +11,34 @@ import type { Problem } from "../types/problem.js";
 
 const MIB = 1024 * 1024;
 const ENGINE_BYTES_MAX = 2 ** 32;
-/** A document that needs less is opened without a question while the memory can still grow by it. */
-const SMALL_BYTES = 256 * MIB;
 /** For what a workbook takes beside its cells, such as names, styles and undo steps. */
 const SPARE_BYTES = 8 * MIB;
 
-/** A cell takes 13 bytes, twice while its sheet moves from pages to dense cells. */
-const CELL_BYTES = 26;
-/** Beside the characters, of which one takes three bytes at most. */
-const TEXT_BYTES = 64;
-const FORMULA_BYTES = 768;
+// What opening 500,000 cells of each kind made the engine's memory grow by, for each cell.
+const CELL_BYTES = 40;
+const TEXT_BYTES = 160;
+const FORMULA_BYTES = 960;
+/** For each character, or three times that beyond Latin letters. */
+const CHARACTER_BYTES = 3;
+const BEYOND_LATIN = /[^\0-\u00ff]/;
 
-/** The most engine memory that the cells of `snapshot` take. */
-function engine_bytes(snapshot: WorkbookSnapshot): number {
-  let bytes = 0;
+function text_bytes(text: string): number {
+  const character = BEYOND_LATIN.test(text) ? 3 * CHARACTER_BYTES : CHARACTER_BYTES;
+  return TEXT_BYTES + character * text.length;
+}
+
+/** The engine memory that the cells of `snapshot` take. With `seen`, equal texts count once. */
+function engine_bytes(snapshot: WorkbookSnapshot, seen?: Set<string>): number {
+  let bytes = SPARE_BYTES;
   for (const { cells: blocks } of snapshot.sheets) {
     for (const { cells } of blocks) {
       bytes += cells.length * CELL_BYTES;
       for (const { value } of cells) {
-        if (value.kind === "formula") bytes += FORMULA_BYTES + 3 * value.src.length;
-        else if (value.kind === "literal" && typeof value.value === "string") {
-          bytes += TEXT_BYTES + 3 * value.value.length;
-        }
+        if (value.kind === "formula") bytes += FORMULA_BYTES + CHARACTER_BYTES * value.src.length;
+        if (value.kind !== "literal" || typeof value.value !== "string") continue;
+        if (seen?.has(value.value)) continue;
+        seen?.add(value.value);
+        bytes += text_bytes(value.value);
       }
     }
   }
@@ -45,10 +51,13 @@ function engine_bytes(snapshot: WorkbookSnapshot): number {
  * runs out of memory stops, and every open workbook with it.
  */
 export function assertRoomForSnapshot(engine: EngineInstance, snapshot: WorkbookSnapshot): void {
-  const needed = engine_bytes(snapshot) + SPARE_BYTES;
-  const used = engine.getMemory().buffer.byteLength;
-  if (needed < SMALL_BYTES && used + needed <= ENGINE_BYTES_MAX) return;
-  if (engine.hasRoomFor(Math.ceil(needed / MIB))) return;
+  const left = ENGINE_BYTES_MAX - engine.getMemory().buffer.byteLength;
+  if (engine_bytes(snapshot) <= left) return;
+
+  const needed = engine_bytes(snapshot, new Set());
+  // The memory in use can have free space. The engine keeps what the question makes it take, so
+  // it comes last.
+  if (needed <= left || engine.hasRoomFor(Math.ceil(needed / MIB))) return;
 
   throw new SheetwriteError(
     "resource-limit",
