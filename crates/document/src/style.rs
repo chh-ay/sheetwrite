@@ -8,6 +8,7 @@ mod color;
 mod fill;
 mod font;
 mod number_format;
+mod painted;
 mod protection;
 mod whole_format;
 
@@ -47,6 +48,9 @@ pub use font::Underline;
 pub use number_format::BuiltInFormat;
 pub use number_format::FormatCode;
 pub use number_format::NumberFormat;
+pub use painted::PaintedDash;
+pub use painted::PaintedLine;
+pub use painted::ThemePalette;
 pub use protection::CellProtection;
 
 use crate::record::record;
