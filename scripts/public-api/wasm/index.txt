@@ -56,6 +56,7 @@ class CellStore
     cellState: (sheet: number, row: number, column: number) => number;
     cellStyleId: (sheet: number, row: number, column: number) => number;
     changeObjects: (changes: string) => string;
+    changedStyles: (shown: Uint32Array | number[], change: string) => Uint32Array;
     circularReferences: () => Uint32Array;
     circularRevision: () => number;
     clearCell: (sheet: number, row: number, column: number, style: number) => void;
@@ -100,6 +101,7 @@ class CellStore
     openMerges: (sheet: number, start: number, areas: Uint32Array | number[]) => boolean;
     openNotes: (sheet: number, start: number, cells: Uint32Array | number[], texts: string, shown: Uint32Array | number[]) => boolean;
     pagedStats: (sheet: number) => Float64Array;
+    paintedStylesAsJson: (numbers: Uint32Array | number[], theme?: string | null) => string;
     permuteRows: (sheet: number, start_row: number, start_col: number, columns: number, order: Uint32Array | number[], takes_spills_apart: boolean) => number;
     permuteRowsLosses: (sheet: number, start_row: number, start_col: number, columns: number, order: Uint32Array | number[]) => Uint32Array;
     persistedCellData: (sheet: number) => Float64Array;
@@ -158,6 +160,7 @@ class CellStore
     setNames: (strings: string[], numbers: Int32Array | number[]) => Uint32Array;
     setNumber: (sheet: number, row: number, column: number, value: number, style: number) => void;
     setPivots: (sheet: number, numbers: Float64Array | number[], strings: string[]) => boolean;
+    setPlainStyle: (format: string) => void;
     setRecalculationTracking: (enabled: boolean) => void;
     setRelationships: (strings: string[], inactive: Uint32Array | number[]) => boolean;
     setRowVisibility: (sheet: number, manual: Uint32Array | number[], kept?: Uint32Array | number[] | null) => boolean;
@@ -184,6 +187,8 @@ class CellStore
     storedCells: () => number;
     storedCellsAtMost: () => number;
     stringPoolEpoch: () => number;
+    styleNumber: (format: string) => number;
+    stylesAsJson: (numbers: Uint32Array | number[]) => string;
     takeMovedObjects: () => string | undefined;
     takeSpillHolderChanges: () => Uint32Array | undefined;
     unloadRange: (sheet: number, r0: number, c0: number, r1: number, c1: number) => void;
@@ -338,6 +343,8 @@ interface InitOutput
     readonly __wbg_xlsxexport_free: (a: number, b: number) => void;
     readonly __wbg_xlsximport_free: (a: number, b: number) => void;
     readonly __wbg_xlsxvalues_free: (a: number, b: number) => void;
+    readonly builtInFormatCode: (a: number) => [number,
+      number];
     readonly cellout_kind: (a: number) => number;
     readonly cellout_num: (a: number) => number;
     readonly cellout_string: (a: number) => [number,
@@ -380,6 +387,10 @@ interface InitOutput
     readonly cellstore_cellState: (a: number, b: number, c: number, d: number) => number;
     readonly cellstore_cellStyleId: (a: number, b: number, c: number, d: number) => number;
     readonly cellstore_changeObjects: (a: number, b: number, c: number) => [number,
+      number];
+    readonly cellstore_changedStyles: (a: number, b: number, c: number, d: number, e: number) => [number,
+      number,
+      number,
       number];
     readonly cellstore_circularReferences: (a: number) => [number,
       number];
@@ -444,6 +455,10 @@ interface InitOutput
     readonly cellstore_openMerges: (a: number, b: number, c: number, d: number, e: number) => number;
     readonly cellstore_openNotes: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => number;
     readonly cellstore_pagedStats: (a: number, b: number) => [number,
+      number];
+    readonly cellstore_paintedStylesAsJson: (a: number, b: number, c: number, d: number, e: number) => [number,
+      number,
+      number,
       number];
     readonly cellstore_permuteRows: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => number;
     readonly cellstore_permuteRowsLosses: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number,
@@ -521,6 +536,8 @@ interface InitOutput
       number];
     readonly cellstore_setNumber: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly cellstore_setPivots: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
+    readonly cellstore_setPlainStyle: (a: number, b: number, c: number) => [number,
+      number];
     readonly cellstore_setRecalculationTracking: (a: number, b: number) => void;
     readonly cellstore_setRelationships: (a: number, b: number, c: number, d: number, e: number) => number;
     readonly cellstore_setRowVisibility: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
@@ -555,6 +572,11 @@ interface InitOutput
     readonly cellstore_storedCells: (a: number) => number;
     readonly cellstore_storedCellsAtMost: (a: number) => number;
     readonly cellstore_stringPoolEpoch: (a: number) => number;
+    readonly cellstore_styleNumber: (a: number, b: number, c: number) => [number,
+      number,
+      number];
+    readonly cellstore_stylesAsJson: (a: number, b: number, c: number) => [number,
+      number];
     readonly cellstore_takeMovedObjects: (a: number) => [number,
       number];
     readonly cellstore_takeSpillHolderChanges: (a: number) => [number,
@@ -711,6 +733,12 @@ interface InitOutput
     readonly sourcesnapshot_formulaSources: (a: number) => [number,
       number];
     readonly sourcesnapshot_spillDerived: (a: number) => [number,
+      number];
+    readonly styleLook: (a: number, b: number, c: number, d: number) => [number,
+      number,
+      number,
+      number];
+    readonly styleProblem: (a: number, b: number) => [number,
       number];
     readonly takePendingFamilies: () => number;
     readonly textRanks: (a: number, b: number) => [number,
@@ -1031,6 +1059,10 @@ class XlsxValues
 function arrayFormulaIndices
   (engine: Pick<typeof WasmExports, "xlsxArrayFormulas">, formulas: readonly string[]): Uint32Array
 
+function builtInFormatCode
+  (number: number): string
+    | undefined
+
 function checkDaxSyntax
   (text: string): boolean
     | undefined
@@ -1144,6 +1176,13 @@ function setColumnBlockCells
 
 function setSparseCells
   (store: Pick<WasmExports.CellStore, "setSparseBlock">, sheet: number, cells: SparseCellBlock): number
+
+function styleLook
+  (style: string, theme?: string | null): string
+
+function styleProblem
+  (style: string): string
+    | undefined
 
 function textRanks
   (texts: string[]): Uint32Array

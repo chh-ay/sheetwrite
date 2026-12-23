@@ -232,7 +232,7 @@ export const MOVED_PAGES: Readonly<Record<string, MovedPage>> = {
     to: "/docs/features/formatting/styles/",
     anchors: {
       borders: "/docs/features/formatting/styles/#borders",
-      cellstyle: "/docs/features/formatting/styles/#cellstyle",
+      cellstyle: "/docs/features/formatting/styles/#cell-styles",
       "css-custom-properties--the-stylesheet":
         "/docs/features/formatting/styles/#css-custom-properties-and-the-stylesheet",
       "number-formats": "/docs/features/formatting/number-formats/",

@@ -9,7 +9,7 @@ interface XlsxModel
 interface XlsxModelCell
   export interface XlsxModelCell {
     value: CellScalar;
-    style?: CellStyle;
+    style?: Style;
     numberFormat?: string;
     columnSpan?: number;
     rowSpan?: number;

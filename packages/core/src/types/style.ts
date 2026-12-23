@@ -26,6 +26,7 @@ export type Color =
   | { indexed: number; tint?: number }
   | { automatic: true };
 
+/** The colors of the workbook's theme, by Excel's names. */
 export type ThemeColor =
   | "background1"
   | "text1"
@@ -40,6 +41,7 @@ export type ThemeColor =
   | "hyperlink"
   | "followedHyperlink";
 
+/** A cell's font, as on Excel's Font tab. */
 export interface FontStyle {
   /** At most 31 characters. Without a name it is the workbook's font. */
   name?: string;
@@ -63,12 +65,14 @@ export interface FontStyle {
   characterSet?: number;
 }
 
+/** What is behind a cell's text: nothing, one color, a pattern or a gradient. */
 export type Fill =
   | { none: true }
   | { solid: Color }
   | { pattern: PatternFill }
   | { gradient: Gradient };
 
+/** One of Excel's patterns in `lineColor` over `backgroundColor`. */
 export interface PatternFill {
   style?: PatternStyle;
   /** Black without one. */
@@ -96,6 +100,7 @@ export type PatternStyle =
   | "lightGrid"
   | "lightTrellis";
 
+/** Excel's Fill Effects: colors that run into each other. */
 export interface Gradient {
   /**
    * Along a line at `angle` degrees, clockwise from left to right, or `from` an inner
@@ -114,12 +119,14 @@ export interface InnerRectangle {
   bottom: number;
 }
 
+/** One color of a gradient and where it is. */
 export interface GradientStop {
   /** From 0, the start, to 1, the end. */
   position: number;
   color: Color;
 }
 
+/** The lines around a cell and through it. A side that is left out has none. */
 export interface Borders {
   left?: Border;
   right?: Border;
@@ -134,6 +141,7 @@ export interface Borders {
 /** `none` takes a line away. */
 export type Border = { style: "none" } | { style: LineStyle; color?: Color };
 
+/** Excel's border lines. */
 export type LineStyle =
   | "hair"
   | "thin"
@@ -157,6 +165,7 @@ export interface DiagonalBorder {
   down?: boolean;
 }
 
+/** Where the text is in its cell, as on Excel's Alignment tab. */
 export interface Alignment {
   /** `general`, the default, puts text left, numbers right and `TRUE` in the middle. */
   horizontal?:

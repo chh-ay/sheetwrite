@@ -10,6 +10,7 @@ export type PaintedAlign =
   | "centerAcrossSelection"
   | "distributed";
 
+/** Where the grid paints a cell's text from top to bottom. */
 export type PaintedVerticalAlign = "top" | "middle" | "bottom" | "justify" | "distributed";
 
 /**
@@ -41,6 +42,7 @@ export interface PaintedStyle {
   border?: PaintedBorders;
 }
 
+/** A gradient with its colors as `#rrggbb`. */
 export interface PaintedGradient {
   /** Without `path` it is linear, at `degree`. */
   type?: "path";
@@ -52,6 +54,7 @@ export interface PaintedGradient {
   stops: { position: number; color: string }[];
 }
 
+/** The lines that the grid paints for a cell. */
 export interface PaintedBorders {
   top?: PaintedLine;
   right?: PaintedLine;
@@ -60,6 +63,7 @@ export interface PaintedBorders {
   diagonal?: PaintedLine & { up?: boolean; down?: boolean };
 }
 
+/** One painted line. */
 export interface PaintedLine {
   /** Without one it has the text's color. */
   color?: string;
