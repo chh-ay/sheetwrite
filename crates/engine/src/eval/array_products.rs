@@ -2,7 +2,7 @@
 //! multiplied block by block. Rows that are empty in one array cost nothing.
 
 use super::areas::has_areas;
-use super::cells::{Cells, ColumnRows, Few, Rows, RowsOfColumn, Run};
+use super::cells::{Cells, ColumnRows, Rows, RowsOfColumn, Run};
 use super::matrix::{written_range, EvalMatrix};
 use super::shape::Extent;
 use super::{produces_array_with, EvalAt, EvalPass};
@@ -32,7 +32,7 @@ impl CellStore {
             return None;
         }
 
-        let mut arrays: Few<EvalMatrix> = Few::new();
+        let mut arrays: Vec<EvalMatrix> = Vec::new();
         for argument in arguments {
             let found = match written_range(argument, names) {
                 Some(range) => self.eval_range_matrix(range, pass, at.depth),
@@ -98,7 +98,7 @@ fn products_total(arrays: &[EvalMatrix]) -> Option<f64> {
         return None;
     }
 
-    let short: Option<Few<&[Value]>> = arrays
+    let short: Option<Vec<&[Value]>> = arrays
         .iter()
         .map(|array| array.cells().short_values())
         .collect();
@@ -109,7 +109,7 @@ fn products_total(arrays: &[EvalMatrix]) -> Option<f64> {
     let mut total = 0.0;
     let mut row = 0;
     while row < size.rows {
-        let runs: Few<Run<'_>> = arrays
+        let runs: Vec<Run<'_>> = arrays
             .iter()
             .map(|array| array.cells().run_from(row))
             .collect();

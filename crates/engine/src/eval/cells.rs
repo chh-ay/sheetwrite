@@ -11,14 +11,15 @@ use crate::types::{CellRange, StringStorage, Value};
 
 use super::shape::Extent;
 use column::{Column, ValueSlice};
+use short::ShortValues;
 use stored::StoredCells;
 use values::Values;
 
 mod build;
 mod column;
 mod elementwise;
-mod few;
 mod part;
+mod short;
 mod stored;
 #[cfg(test)]
 mod tests;
@@ -29,7 +30,6 @@ pub(super) use column::{ColumnRows, ColumnValues};
 pub(super) use elementwise::{
     calculate_elements, calculate_pairs, Elements, NumberRule, OfNumbers, Repeats, Source,
 };
-pub(super) use few::Few;
 pub(super) use part::{cut_groups, RowGroup, ValueList};
 
 /// The most rows of a block, a power of two.
@@ -40,7 +40,7 @@ const BLOCK_SHIFT: u32 = 10;
 /// columns are cut at the same rows.
 #[derive(Clone)]
 enum Block {
-    Columns(Few<Column>),
+    Columns(Vec<Column>),
     Empty,
 }
 
@@ -63,7 +63,7 @@ impl Block {
 #[derive(Clone)]
 pub(super) enum TailRow {
     Empty,
-    Same(Few<Value>),
+    Same(Vec<Value>),
     /// `ROW(A:A)`: one column that counts up from this number.
     Counting(f64),
 }
@@ -88,7 +88,7 @@ enum Body<'a> {
         rows: usize,
     },
     /// Up to [`SHORT_CELLS`] values, row by row.
-    Short(Few<Value>),
+    Short(ShortValues),
     /// Behind a pointer: calls nested inside one another each keep an array on
     /// the stack.
     Long(Box<Blocks>),
@@ -97,9 +97,9 @@ enum Body<'a> {
 /// The first `rows` of an array, and its tails.
 #[derive(Clone)]
 struct Blocks {
-    blocks: Few<Block>,
+    blocks: Vec<Block>,
     rows: usize,
-    tails: Few<Tail>,
+    tails: Vec<Tail>,
 }
 
 /// A rectangle of cells, by its written size.
@@ -261,14 +261,14 @@ impl<'a> Cells<'a> {
 
         if size.rows == 1 {
             let mut cells = CellsBuilder::new(size);
-            cells.push_tail(TailRow::Same(values.into()), 1);
+            cells.push_tail(TailRow::Same(values), 1);
             return cells.finish();
         }
-        Self::blocks_of(size, values.into_iter())
+        Self::blocks_of(size, &mut values.into_iter())
     }
 
     /// An array of `size` in blocks, however short it is.
-    fn blocks_of(size: Extent, values: impl Iterator<Item = Value>) -> Cells<'static> {
+    fn blocks_of(size: Extent, values: &mut dyn Iterator<Item = Value>) -> Cells<'static> {
         let mut cells = CellsBuilder::new(size);
         cells.push_rows(size.rows, size.columns, values);
         cells.finish()
@@ -289,11 +289,11 @@ impl<'a> Cells<'a> {
 
     /// An array of one cell.
     pub(super) const fn one(value: Value) -> Cells<'static> {
-        Cells::short(Extent::CELL, Few::One(value))
+        Cells::short(Extent::CELL, ShortValues::One(value))
     }
 
     /// An array of up to [`SHORT_CELLS`] `values`, row by row.
-    const fn short(size: Extent, values: Few<Value>) -> Cells<'static> {
+    const fn short(size: Extent, values: ShortValues) -> Cells<'static> {
         Cells {
             size,
             body: Body::Short(values),
@@ -307,11 +307,10 @@ impl<'a> Cells<'a> {
         of_column: impl Fn(&Column) -> usize,
         of_value: impl Fn(&Value) -> usize,
     ) -> usize {
-        let of_values =
-            |values: &Few<Value>| values.as_slice().iter().map(&of_value).sum::<usize>();
+        let of_values = |values: &[Value]| values.iter().map(&of_value).sum::<usize>();
         let long = match &self.body {
             Body::Stored { .. } => return 0,
-            Body::Short(values) => return of_values(values),
+            Body::Short(values) => return of_values(values.as_slice()),
             Body::Long(blocks) => blocks,
         };
 

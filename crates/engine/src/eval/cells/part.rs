@@ -4,7 +4,7 @@ use crate::convert::u32_from_usize;
 use crate::types::Value;
 
 use super::super::shape::Extent;
-use super::{Cells, CellsBuilder, ColumnRows, Few, Rows, RowsOfColumn, Run, TailRow, BLOCK_ROWS};
+use super::{Cells, CellsBuilder, ColumnRows, Rows, RowsOfColumn, Run, TailRow, BLOCK_ROWS};
 
 /// Adds `count` rows of `columns`, once when they all show the same.
 fn push_columns_of(result: &mut CellsBuilder, columns: &[RowsOfColumn<'_>], count: usize) {
@@ -13,7 +13,7 @@ fn push_columns_of(result: &mut CellsBuilder, columns: &[RowsOfColumn<'_>], coun
         return;
     }
 
-    let one_row: Option<Few<Value>> = columns
+    let one_row: Option<Vec<Value>> = columns
         .iter()
         .map(|column| match column {
             RowsOfColumn::Cells(ColumnRows::Same(value)) => Some((*value).clone()),
@@ -169,7 +169,7 @@ impl Cells<'_> {
             });
             rows += cells.size.rows;
         }
-        result.push_tail(TailRow::Same(Few::One(pad.clone())), size.rows - rows);
+        result.push_tail(TailRow::Same(vec![pad.clone()]), size.rows - rows);
         result.finish().shortened()
     }
 
@@ -260,8 +260,8 @@ impl Cells<'_> {
 
         let last = values[values.len() - size.columns..].to_vec();
         let mut cells = CellsBuilder::new(size);
-        cells.push_rows(written, size.columns, values.into_iter());
-        cells.push_tail(TailRow::Same(last.into()), size.rows - written);
+        cells.push_rows(written, size.columns, &mut values.into_iter());
+        cells.push_tail(TailRow::Same(last), size.rows - written);
         cells.finish()
     }
 }

@@ -9,8 +9,9 @@ use crate::types::{FormulaError, FormulaResult, Value};
 use super::super::matrix::EvalMatrix;
 use super::super::shape::Extent;
 use super::column::ColumnValues;
+use super::short::ShortValues;
 use super::{
-    Cells, CellsBuilder, ColumnRows, Few, Rows, RowsOfColumn, Run, TailRow, BLOCK_ROWS, SHORT_CELLS,
+    Cells, CellsBuilder, ColumnRows, Rows, RowsOfColumn, Run, TailRow, BLOCK_ROWS, SHORT_CELLS,
 };
 
 /// Outside a smaller array there is no value.
@@ -48,7 +49,7 @@ impl<'c> Source<'c> {
         match self {
             Self::Cells(cells) if cells.size().rows > 1 => {
                 let values = cells.short_values()?;
-                Some(Cells::blocks_of(cells.size(), values.iter().cloned()))
+                Some(Cells::blocks_of(cells.size(), &mut values.iter().cloned()))
             }
             Self::Cells(_) | Self::Value(_) => None,
         }
@@ -318,7 +319,7 @@ fn short_cells(
     mut at: impl FnMut(usize, usize) -> FormulaResult<Value>,
 ) -> FormulaResult<Cells<'static>> {
     if size.cells() == 1 {
-        return Ok(Cells::short(size, Few::One(at(0, 0)?)));
+        return Ok(Cells::short(size, ShortValues::One(at(0, 0)?)));
     }
 
     let mut values = Vec::with_capacity(size.cells());
@@ -327,7 +328,7 @@ fn short_cells(
             values.push(at(row, column)?);
         }
     }
-    Ok(Cells::short(size, Few::Many(values)))
+    Ok(Cells::short(size, values.into()))
 }
 
 fn number_pair<'c>(
@@ -423,14 +424,14 @@ impl<'c> OperandRows<'c> {
 
     /// The one row that all these rows show, or `None` when they differ, or a
     /// number that counts up may make them differ.
-    fn repeated_row(&self, calculate: &mut Calculate<'_>) -> FormulaResult<Option<Few<Value>>> {
+    fn repeated_row(&self, calculate: &mut Calculate<'_>) -> FormulaResult<Option<Vec<Value>>> {
         let is_one_row = self.count == 1;
         if !is_one_row && !self.parts.iter().all(|part| part.may_repeat()) {
             return Ok(None);
         }
 
         let has_read_count = Cell::new(false);
-        let mut same = Few::new();
+        let mut same = Vec::new();
         for index in 0..self.distinct_columns {
             same.push(calculate(&Elements {
                 columns: &self.column(index),
@@ -451,9 +452,9 @@ impl<'c> OperandRows<'c> {
         count: usize,
         of_numbers: Option<&dyn NumberRule>,
         calculate: &mut Calculate<'_>,
-    ) -> FormulaResult<Few<ColumnValues>> {
+    ) -> FormulaResult<Vec<ColumnValues>> {
         let has_read_count = Cell::new(false);
-        let mut block = Few::new();
+        let mut block = Vec::new();
         for index in 0..self.distinct_columns {
             let columns = self.column(index);
             if let Some(values) = of_numbers.and_then(|short| short.column(&columns, count)) {

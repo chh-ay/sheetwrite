@@ -17,9 +17,7 @@ use crate::types::{
     KIND_ERROR, KIND_FORMULA, KIND_NUMBER, KIND_STRING, LITERAL_KIND_BITS,
 };
 
-use super::cells::{
-    Cells, CellsBuilder, ColumnValues, Few, RowGroup, TailRow, BLOCK_ROWS, SHORT_CELLS,
-};
+use super::cells::{Cells, CellsBuilder, ColumnValues, RowGroup, TailRow, BLOCK_ROWS, SHORT_CELLS};
 use super::clipped_range::ClippedRange;
 use super::matrix::{EvalMatrix, SPILL_MAX_BYTES};
 use super::not_loaded;
@@ -555,7 +553,7 @@ impl<'a> RangeView<'a> {
 
     /// `rows` of the sheet in the view's columns, or `None` when a cell there
     /// can't be copied as it is stored.
-    fn copied_columns(&self, rows: Range<usize>) -> Option<Few<ColumnValues>> {
+    fn copied_columns(&self, rows: Range<usize>) -> Option<Vec<ColumnValues>> {
         (self.col_start..self.col_start + self.columns)
             .map(|column| {
                 let RawCells { kinds, payloads } =
@@ -571,8 +569,8 @@ impl<'a> RangeView<'a> {
         literals: Option<LiteralSources<'_>>,
         rows: Range<usize>,
         pass: &mut EvalPass<'_>,
-    ) -> Result<Few<ColumnValues>, FormulaError> {
-        let mut columns: Few<ColumnValues> = (0..self.columns)
+    ) -> Result<Vec<ColumnValues>, FormulaError> {
+        let mut columns: Vec<ColumnValues> = (0..self.columns)
             .map(|_| ColumnValues::with_capacity(rows.len()))
             .collect();
         for row in rows {
@@ -927,11 +925,11 @@ impl ValueRows {
     /// The rows `picked` of this array, in that order, without copying them.
     /// Each must be below the array's row count.
     #[must_use]
-    pub(super) fn pick(self, picked: impl Iterator<Item = RowGroup>) -> Self {
+    pub(super) fn pick(self, picked: &[RowGroup]) -> Self {
         let mut base = self.into_base();
         let mut list: Vec<u32> = Vec::new();
         let mut length = 0;
-        for RowGroup { first, count } in picked {
+        for &RowGroup { first, count } in picked {
             // Only the last group stays one row; those before it are listed.
             if let Some(&last) = list.last() {
                 list.resize(length, last);

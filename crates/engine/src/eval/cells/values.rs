@@ -1,6 +1,6 @@
 use crate::types::Value;
 
-use super::{Cells, Few, RowsOfColumn};
+use super::{Cells, RowsOfColumn};
 
 /// The values of an array, row by row.
 pub(in crate::eval) struct Values<'c> {
@@ -9,7 +9,7 @@ pub(in crate::eval) struct Values<'c> {
     /// The array, unless it is short.
     long: Option<&'c Cells<'c>>,
     /// The columns of the rows being read, and how many rows of them are left.
-    columns: Few<RowsOfColumn<'c>>,
+    columns: Vec<RowsOfColumn<'c>>,
     rows_left: usize,
     /// The next value's row, counted from the first of `columns`.
     row: usize,
@@ -24,7 +24,7 @@ impl<'c> Values<'c> {
         Self {
             short: short.unwrap_or_default().iter(),
             long: short.is_none().then_some(cells),
-            columns: Few::new(),
+            columns: Vec::new(),
             rows_left: 0,
             row: 0,
             column: 0,

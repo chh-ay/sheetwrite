@@ -635,7 +635,7 @@ impl CellStore {
             )));
         }
         if filter_rows {
-            return Ok(array.pick(marked.into_iter()));
+            return Ok(array.pick(&marked));
         }
         let columns: Vec<usize> = marked
             .iter()
@@ -701,8 +701,11 @@ impl CellStore {
         let order = order_by_keys(&key_values, &descending);
 
         if !by_col {
-            let sorted = order.into_iter().map(|index| items[usize_from_u32(index)]);
-            return Ok(array.pick(sorted));
+            let sorted: Vec<RowGroup> = order
+                .into_iter()
+                .map(|index| items[usize_from_u32(index)])
+                .collect();
+            return Ok(array.pick(&sorted));
         }
 
         let columns: Vec<usize> = order.into_iter().map(usize_from_u32).collect();
@@ -759,7 +762,8 @@ impl CellStore {
             return Err(CalcReason::EmptyArray.error());
         }
         if !by_col {
-            return Ok(array.pick(retained.into_iter().map(RowGroup::one)));
+            let kept: Vec<RowGroup> = retained.into_iter().map(RowGroup::one).collect();
+            return Ok(array.pick(&kept));
         }
         Ok(array.with_columns(&retained))
     }
@@ -944,13 +948,12 @@ impl CellStore {
             }
             *index = i32::try_from(normalized)?;
         }
-        let chosen = indices.into_iter().map(|index| index as usize);
+        let chosen: Vec<usize> = indices.into_iter().map(|index| index as usize).collect();
         if rows_axis {
-            return Ok(source.pick(chosen.map(RowGroup::one)));
+            let rows: Vec<RowGroup> = chosen.into_iter().map(RowGroup::one).collect();
+            return Ok(source.pick(&rows));
         }
-
-        let columns: Vec<usize> = chosen.collect();
-        Ok(source.with_columns(&columns))
+        Ok(source.with_columns(&chosen))
     }
 }
 

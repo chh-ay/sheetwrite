@@ -304,7 +304,7 @@ fn a_whole_column_is_as_many_runs_as_its_data() {
     let rows = usize_from_u32(crate::calc::SHEET_ROWS);
     let mut builder = CellsBuilder::new(Extent { rows, columns: 1 });
     let sevens = std::iter::repeat_n(Value::Number(7.0), 8).collect();
-    builder.push_columns(Few::One(sevens), 8);
+    builder.push_columns(vec![sevens], 8);
     builder.push_tail(TailRow::Empty, rows - 8);
     let column = builder.finish();
 

@@ -4,29 +4,29 @@ use crate::types::Value;
 
 use super::super::shape::Extent;
 use super::column::{Column, ColumnRows, ColumnValues};
-use super::{Block, Blocks, Body, Cells, Few, Rows, Tail, TailRow, BLOCK_ROWS};
+use super::{Block, Blocks, Body, Cells, Rows, Tail, TailRow, BLOCK_ROWS};
 
 pub(in crate::eval) struct CellsBuilder {
     size: Extent,
-    blocks: Few<Block>,
+    blocks: Vec<Block>,
     block_rows: usize,
     /// The block being filled, column by column.
-    open: Few<ColumnValues>,
+    open: Vec<ColumnValues>,
     open_rows: usize,
     /// Rows after the open block that repeat. They stay tails when nothing
     /// else follows them.
-    tails: Few<Tail>,
+    tails: Vec<Tail>,
 }
 
 impl CellsBuilder {
     pub(in crate::eval) const fn new(size: Extent) -> Self {
         Self {
             size,
-            blocks: Few::new(),
+            blocks: Vec::new(),
             block_rows: 0,
-            open: Few::new(),
+            open: Vec::new(),
             open_rows: 0,
-            tails: Few::new(),
+            tails: Vec::new(),
         }
     }
 
@@ -39,6 +39,7 @@ impl CellsBuilder {
     }
 
     /// Adds `count` rows of one kind, without writing them out.
+    #[inline(never)]
     pub(in crate::eval) fn push_tail(&mut self, row: TailRow, count: usize) {
         if count > 0 {
             let end = self.row_count() + count;
@@ -48,7 +49,8 @@ impl CellsBuilder {
 
     /// Adds `count` rows, up to [`BLOCK_ROWS`], given column by column: at least
     /// one, with a value for each row.
-    pub(in crate::eval) fn push_columns(&mut self, columns: Few<ColumnValues>, count: usize) {
+    #[inline(never)]
+    pub(in crate::eval) fn push_columns(&mut self, columns: Vec<ColumnValues>, count: usize) {
         debug_assert!(count <= BLOCK_ROWS, "the rows of one block");
         debug_assert!(
             columns.len() > 0
@@ -77,16 +79,17 @@ impl CellsBuilder {
     }
 
     /// Adds `count` rows of `values`, given row by row.
+    #[inline(never)]
     pub(super) fn push_rows(
         &mut self,
         count: usize,
         column_count: usize,
-        mut values: impl Iterator<Item = Value>,
+        values: &mut dyn Iterator<Item = Value>,
     ) {
         let mut left = count;
         while left > 0 {
             let in_block = left.min(BLOCK_ROWS);
-            let mut columns: Few<ColumnValues> = (0..column_count)
+            let mut columns: Vec<ColumnValues> = (0..column_count)
                 .map(|_| ColumnValues::with_capacity(in_block))
                 .collect();
             for _ in 0..in_block {
@@ -101,8 +104,8 @@ impl CellsBuilder {
 
     /// Copies `count` rows of `columns`, from row `first` on, to the open block.
     /// Either may have fewer columns, whose last one repeats.
-    fn append(&mut self, columns: &Few<ColumnValues>, first: usize, count: usize) {
-        let added = columns.as_slice();
+    #[inline(never)]
+    fn append(&mut self, added: &[ColumnValues], first: usize, count: usize) {
         while self.open.len() < added.len() {
             let last = self.open.as_slice().last().cloned().unwrap_or_default();
             self.open.push(last);
@@ -119,10 +122,13 @@ impl CellsBuilder {
         self.open_rows += count;
     }
 
+    #[inline(never)]
     fn close_block(&mut self) {
-        let columns = std::mem::replace(&mut self.open, Few::new());
+        let columns = std::mem::replace(&mut self.open, Vec::new());
         self.open_rows = 0;
-        self.push_block(Block::Columns(columns.map(Column::Each)));
+        self.push_block(Block::Columns(
+            columns.into_iter().map(Column::Each).collect(),
+        ));
     }
 
     fn push_block(&mut self, block: Block) {
@@ -132,7 +138,7 @@ impl CellsBuilder {
 
     /// Only the last rows are tails, so these become blocks when others follow.
     fn write_out_tails(&mut self) {
-        let tails = std::mem::replace(&mut self.tails, Few::new());
+        let tails = std::mem::replace(&mut self.tails, Vec::new());
         for Tail { end, row } in tails.as_slice() {
             let first = self.row_count();
             while self.row_count() < *end {
@@ -152,6 +158,7 @@ impl CellsBuilder {
     }
 
     /// The array, once all its rows were added.
+    #[inline(never)]
     pub(in crate::eval) fn finish(mut self) -> Cells<'static> {
         debug_assert_eq!(
             self.row_count(),
@@ -191,7 +198,7 @@ fn whole_block(row: &TailRow) -> Option<Block> {
 }
 
 /// `count` rows of a tail, from its row `start` on.
-fn written_rows(row: &TailRow, start: usize, count: usize) -> Few<ColumnValues> {
+fn written_rows(row: &TailRow, start: usize, count: usize) -> Vec<ColumnValues> {
     let (rows, column_count) = match row {
         TailRow::Empty => (Rows::Empty, 1),
         TailRow::Same(values) => (Rows::Same(values.as_slice()), values.len()),

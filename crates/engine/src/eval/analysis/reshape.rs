@@ -630,13 +630,19 @@ fn sort_by(
         .collect();
     let descending: Vec<bool> = keys.iter().map(|key| key.is_descending).collect();
     let order = order_by_keys(&key_values, &descending);
-    let sorted = order.into_iter().map(|index| items[usize_from_u32(index)]);
+    let sorted: Vec<RowGroup> = order
+        .into_iter()
+        .map(|index| items[usize_from_u32(index)])
+        .collect();
 
     let array = ValueRows::matrix(inputs.matrices.swap_remove(0));
     Ok(if sorts_rows {
-        array.pick(sorted).into_matrix()
+        array.pick(&sorted).into_matrix()
     } else {
-        let columns: Vec<usize> = sorted.map(|item| usize_from_u32(item.first)).collect();
+        let columns: Vec<usize> = sorted
+            .iter()
+            .map(|item| usize_from_u32(item.first))
+            .collect();
         array.with_columns(&columns).into_matrix()
     })
 }

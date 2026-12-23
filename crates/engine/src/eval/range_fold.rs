@@ -5,7 +5,7 @@ use std::ops::Range;
 
 use super::areas::has_areas;
 use super::argument::{ArgumentList, ArgumentSlot};
-use super::cells::{Cells, ColumnRows, Few, Rows};
+use super::cells::{Cells, ColumnRows, Rows};
 use super::clipped_range::ClippedRange;
 use super::functions::{treats_cell_as_reference, ReductionFold};
 use super::preview_limits::{self, RangeRead};
@@ -320,7 +320,7 @@ impl ReductionFold {
                     self.push_column(held.column(0), run.count)?;
                 }
                 Rows::Each(_) | Rows::Same(_) | Rows::Counting(_) => {
-                    let shown: Few<_> = (0..columns).map(|index| run.rows.column(index)).collect();
+                    let shown: Vec<_> = (0..columns).map(|index| run.rows.column(index)).collect();
                     for row in 0..run.count {
                         for column in shown.as_slice() {
                             self.push(&column.value(row))?;
