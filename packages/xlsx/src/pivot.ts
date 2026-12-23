@@ -1216,6 +1216,14 @@ async function read_pivot_xml(
   return xmlLocalName(parsed.name) === root ? parsed : undefined;
 }
 
+/**
+ * Whether {@link readPivots} takes cells from the snapshot: the values that each PivotTable shows,
+ * which it moves from the sheet to the pivot, and formulas that name a pivot over a data model.
+ */
+export function pivotsReadCells(package_file: OpcPackage): boolean {
+  return [...package_file.contentTypes.values()].some((type) => /\.pivotTable\+xml$/i.test(type));
+}
+
 function drop_output_cells(sheet: SheetSnapshot, rects: readonly CellRect[]): void {
   for (const block of sheet.cells) {
     block.cells = block.cells.filter((cell) => {

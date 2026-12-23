@@ -3438,6 +3438,7 @@ function check_dependencies(value: unknown, path: string, errors: DocumentValida
     }
 
     const digest = ownValue(dependency, "digest");
+    if (digest === undefined && scope === "values") continue;
     if (typeof digest !== "string" || !/^[\da-f]{16}$/.test(digest)) {
       invalid(errors, `${dependency_path}.digest`, "digest must be 16 lowercase hex digits");
     }

@@ -9,13 +9,22 @@ import {
   fromXlsxWorkbookFile,
   type Grid,
   initSheetwrite,
+  SheetwriteStore,
+  toXlsxWorkbook,
 } from "@sheetwrite/core";
 import { installCanvasTestStubs } from "@sheetwrite/core/testing";
 
-import { xlsxAddon } from "../src/index.js";
+import { sheetwriteWorkbookBackend, xlsxAddon } from "../src/index.js";
 import { trimCellStyles } from "../src/reader-cells.js";
 import { openFile } from "./open-file.js";
-import { book, sheet } from "./workbook-fixtures.js";
+import {
+  book,
+  collectWarnings,
+  editParts,
+  fixture,
+  partNames,
+  sheet,
+} from "./workbook-fixtures.js";
 
 const FIXTURES = [
   "shared-formula.xlsx",
@@ -62,5 +71,53 @@ it.each(FIXTURES)("opens %s as the document its snapshot loads", async (name) =>
   } finally {
     loaded.destroy();
     other_host.remove();
+  }
+});
+
+it("makes no JavaScript object for a cell of a file with a chart", async () => {
+  const bytes = new Uint8Array(await fixture("preserve-WithChart.xlsx"));
+  const { snapshot, cells } = (await sheetwriteWorkbookBackend.readCheckedFile(new Blob([bytes])))();
+
+  try {
+    const counts = cells?.cells.cellCounts() ?? [];
+    expect(Math.max(...counts)).toBeGreaterThan(0);
+    expect(snapshot.sheets.flatMap((entry) => entry.cells.flatMap((block) => block.cells))).toEqual(
+      [],
+    );
+  } finally {
+    cells?.cells.dispose();
+  }
+});
+
+it("keeps a chart it can't draw until a cell changes, also after the document was saved", async () => {
+  const chart = "xl/charts/chart1.xml";
+  const with_3d_chart = editParts(await fixture("preserve-WithChart.xlsx"), {
+    [chart]: (xml) => xml.replaceAll("c:lineChart>", "c:line3DChart>"),
+  });
+  await openFile(grid, host, new File([new Uint8Array(with_3d_chart)], "chart.xlsx"));
+  expect(partNames(await toXlsxWorkbook(grid))).toContain(chart);
+
+  const saved = JSON.parse(JSON.stringify(grid.exportSnapshot()));
+  const reopened = SheetwriteStore.fromSnapshot(saved);
+  try {
+    expect(partNames(await toXlsxWorkbook(reopened))).toContain(chart);
+
+    // Nothing tells whether somebody has changed the cells of a snapshot without its store.
+    const { warnings, onWarning: on_warning } = collectWarnings();
+    expect(partNames(await toXlsxWorkbook(saved, { onWarning: on_warning }))).not.toContain(chart);
+    expect(warnings.some(({ message }) => message.includes("was dropped"))).toBe(true);
+
+    reopened.applyTransaction({
+      patches: [
+        {
+          op: "set",
+          addr: { sheet: saved.sheets[0].id, row: 0, col: 0 },
+          value: { kind: "literal", value: "edited" },
+        },
+      ],
+    });
+    expect(partNames(await toXlsxWorkbook(reopened))).not.toContain(chart);
+  } finally {
+    reopened.dispose();
   }
 });
