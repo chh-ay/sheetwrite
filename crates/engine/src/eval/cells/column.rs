@@ -150,16 +150,20 @@ impl ColumnValues {
         }
     }
 
-    /// The cells of a sheet's column, copied as they are stored. `None` when one
-    /// holds a text, whose id belongs to the workbook, or a formula.
-    pub(in crate::eval) fn copied(kinds: &[u8], payloads: &[u64]) -> Option<Self> {
-        let is_plain =
-            |kind: &u8| matches!(*kind, KIND_EMPTY | KIND_NUMBER | KIND_BOOL | KIND_ERROR);
-        kinds.iter().all(is_plain).then(|| Self {
-            kinds: kinds.to_vec(),
-            payloads: payloads.to_vec(),
-            texts: Vec::new(),
-        })
+    /// The first `count` of `rows`, copied.
+    pub(in crate::eval) fn copied(rows: ColumnRows<'_>, count: usize) -> Self {
+        // A text's id belongs to the list that it comes from.
+        let has_text = |kinds: &[u8]| kinds.contains(&KIND_STRING);
+        match rows {
+            ColumnRows::Each(values) if !has_text(values.kinds) => Self {
+                kinds: values.kinds[..count].to_vec(),
+                payloads: values.payloads[..count].to_vec(),
+                texts: Vec::new(),
+            },
+            ColumnRows::Each(_) | ColumnRows::Same(_) => {
+                (0..count).map(|row| rows.value(row)).collect()
+            }
+        }
     }
 
     pub(super) const fn len(&self) -> usize {

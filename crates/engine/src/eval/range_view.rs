@@ -8,6 +8,7 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use crate::cells::{payload_num, payload_str_id, RawCells};
+use crate::convert::u32_from_usize;
 use crate::row_visibility::HiddenRowCursor;
 use crate::sheet::SheetData;
 use crate::sheet_handle::SheetHandle;
@@ -23,6 +24,7 @@ use super::matrix::{EvalMatrix, SPILL_MAX_BYTES};
 use super::not_loaded;
 use super::paired_sums::{PairTotals, PairedSums};
 use super::preview_limits::{self, RangeRead};
+use super::range_blocks::{Blocks, RangeBlocks, SingleCells};
 use super::shape::Extent;
 use super::{string_from_pool_ref, EvalAt, EvalPass, LiteralSources};
 
@@ -546,15 +548,11 @@ impl<'a> RangeView<'a> {
             return Ok(EvalMatrix::new(size.rows, size.columns, values));
         }
 
+        let blocks = RangeBlocks::open_charged(self.store, self.stored_range(), self.depth)?;
         let mut cells = CellsBuilder::new(size);
         for first in (0..self.rows).step_by(BLOCK_ROWS) {
             let count = BLOCK_ROWS.min(self.rows - first);
-            let start = self.row_start + first;
-            let rows = start..start + count;
-            let mut columns = match literals.and_then(|_| self.copied_columns(rows.clone())) {
-                Some(copied) => copied,
-                None => self.evaluated_columns(literals, rows, pass)?,
-            };
+            let mut columns = self.copied_columns(&blocks, first..first + count, pass)?;
             if self.columns < size.columns {
                 // It stands for all columns after it.
                 columns.push(std::iter::repeat_n(Value::Blank, count).collect());
@@ -565,33 +563,42 @@ impl<'a> RangeView<'a> {
         Ok(cells.finish().into())
     }
 
-    /// `rows` of the sheet in the view's columns, or `None` when a cell there
-    /// can't be copied as it is stored.
-    fn copied_columns(&self, rows: Range<usize>) -> Option<Vec<ColumnValues>> {
-        (self.col_start..self.col_start + self.columns)
-            .map(|column| {
-                let RawCells { kinds, payloads } =
-                    self.data.cells.dense_column(column)?.raw_slices();
-                ColumnValues::copied(&kinds[rows.clone()], &payloads[rows.clone()])
-            })
-            .collect()
+    /// The cells of the view, without the empty ones that the sheet doesn't store.
+    fn stored_range(&self) -> CellRange {
+        CellRange::new(
+            self.sheet,
+            u32_from_usize(self.row_start),
+            u32_from_usize(self.col_start),
+            u32_from_usize(self.row_start + self.rows - 1),
+            u32_from_usize(self.col_start + self.columns - 1),
+        )
     }
 
-    /// `rows` of the sheet in the view's columns, read row by row.
-    fn evaluated_columns(
+    /// `rows` of `blocks` in each of the view's columns. When a formula there
+    /// isn't calculated yet, all of them are read row by row.
+    fn copied_columns(
         &self,
-        literals: Option<LiteralSources<'_>>,
+        blocks: &RangeBlocks<'_>,
         rows: Range<usize>,
         pass: &mut EvalPass<'_>,
     ) -> Result<Vec<ColumnValues>, FormulaError> {
-        let mut columns: Vec<ColumnValues> = (0..self.columns)
-            .map(|_| ColumnValues::with_capacity(rows.len()))
-            .collect();
+        let mut columns = Vec::with_capacity(self.columns);
+        for column in 0..self.columns {
+            let mut room = None;
+            let Some(found) = blocks.column(column, rows.clone(), &mut room, pass) else {
+                break;
+            };
+            columns.push(ColumnValues::copied(found, rows.len()));
+        }
+        if columns.len() == self.columns {
+            return Ok(columns);
+        }
+
+        columns.clear();
+        columns.resize_with(self.columns, || ColumnValues::with_capacity(rows.len()));
         for row in rows {
-            for (index, values) in columns.as_mut_slice().iter_mut().enumerate() {
-                let column = self.col_start + index;
-                self.check_loaded(row, column)?;
-                values.push(self.loaded_value(literals, row, column, pass));
+            for (column, values) in columns.as_mut_slice().iter_mut().enumerate() {
+                values.push(blocks.cell(row, column, pass)?);
             }
         }
         Ok(columns)
