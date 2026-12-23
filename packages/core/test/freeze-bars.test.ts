@@ -88,6 +88,17 @@ describe("freeze bars", () => {
     expect(sheet?.frozenRows ?? 0).toBe(0);
   });
 
+  it("freezeBars: false takes the grips away, and the freeze stays", async () => {
+    const { host, workbook } = await mount();
+    grid?.setFrozen(2, 1);
+    grid?.setConfig({ freezeBars: false });
+    expect([grip(host, "rows").hidden, grip(host, "columns").hidden]).toEqual([true, true]);
+    expect(workbook.sheets[0]?.frozenRows).toBe(2);
+
+    grid?.setConfig({});
+    expect(grip(host, "rows").hidden).toBe(false);
+  });
+
   it("a drag freezes where it drops, and Escape puts the freeze back", async () => {
     const { host, workbook } = await mount();
     const rows = grip(host, "rows");
