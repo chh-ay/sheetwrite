@@ -103,9 +103,16 @@ describe("a saved document opens again", () => {
     ]).exportSnapshot();
     const options = { snapshotResourceLimits: { [limit]: value } };
     expect(() => SheetwriteStore.fromSnapshot(saved, options)).toThrow(SheetwriteError);
+  });
 
-    const empty = track(new SheetwriteStore(workbook(), undefined, options));
-    if (limit !== "maxSheets") expect(() => empty.replaceSnapshot(saved)).toThrow(SheetwriteError);
+  it("unless the app set a limit for the workbook that it replaces", () => {
+    const saved = edited([
+      { op: "set", addr: { sheet: "s", row: 0, col: 0 }, value: { kind: "literal", value: 1 } },
+      { op: "set", addr: { sheet: "s", row: 1, col: 0 }, value: { kind: "literal", value: 2 } },
+    ]).exportSnapshot();
+    const options = { snapshotResourceLimits: { maxFilledCells: 1 } };
+    const store = track(new SheetwriteStore(workbook(), undefined, options));
+    expect(() => store.replaceSnapshot(saved)).toThrow(SheetwriteError);
   });
 });
 
