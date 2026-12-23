@@ -16,6 +16,7 @@ export function note_late_download(): void {
 
   console.info(
     "Sheetwrite: this page starts with a sheet, but downloads the engine only after its JavaScript. " +
+      "On a first visit, the sheet then appears later than with Sheetwrite 0.8. " +
       "One line lets both load at the same time: https://www.sheetwrite.dev/docs/start/first-load/",
   );
 }

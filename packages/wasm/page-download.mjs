@@ -28,17 +28,13 @@ export async function takePageDownload(source) {
   if (!download || address === undefined) return undefined;
 
   globalThis.sheetwriteEngineDownload = null;
-  let response;
-  try {
-    response = await download;
-  } catch {
-    return undefined;
-  }
+  const response = await download.response;
+  if (!response) return undefined;
 
-  if (!(response instanceof Response)) return undefined;
   const is_page = response.headers.get("Content-Type")?.startsWith("text/html") ?? false;
-  if (response.ok && response.url === address && !is_page) return response;
+  if (response.ok && address_of(download.address) === address && !is_page) return response;
 
+  // Nobody reads this answer, so it doesn't matter how stopping it ends.
   response.body?.cancel().catch(() => {});
   return undefined;
 }

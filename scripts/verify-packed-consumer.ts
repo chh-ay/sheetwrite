@@ -461,7 +461,7 @@ async function verify_mounted_framework_consumers(consumer_root: string): Promis
         throw new Error(`${framework} packed consumer browser errors:\n${errors.join("\n")}`);
       }
       // The page's own script (`@sheetwrite/core/vite`) starts the download, and the loader uses it.
-      const is_early = (await page.content()).includes("sheetwriteEngineDownload=fetch(");
+      const is_early = (await page.content()).includes("sheetwriteEngineDownload={address");
       if (!is_early || engine_downloads !== 1) {
         throw new Error(
           `${framework} packed consumer: early engine download ${is_early}, ${engine_downloads} downloads`,

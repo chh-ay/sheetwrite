@@ -54,12 +54,17 @@ function tags_of(
   };
 }
 
+/** The page's script for the engine at `address`, which is JavaScript. */
+function script_of(address: string): string {
+  return `(address=>{sheetwriteEngineDownload={address,response:fetch(address).catch(()=>{})}})(${address})`;
+}
+
 describe("the Vite plugin", () => {
   it("starts the download on a page that starts with a sheet, and on no other", () => {
     expect(tags_of("sheet.js").tags).toEqual([
       {
         tag: "script",
-        children: `sheetwriteEngineDownload=fetch("/${ENGINE}").catch(()=>{})`,
+        children: script_of(`"/${ENGINE}"`),
         injectTo: "head-prepend",
       },
     ]);
@@ -72,9 +77,7 @@ describe("the Vite plugin", () => {
     ["./", "/index.html", ENGINE],
     ["", "/admin/users/index.html", `../../${ENGINE}`],
   ])("names the engine for base %p on the page %p", (base, path, address) => {
-    expect(tags_of("sheet.js", { base, path }).tags?.[0]?.children).toContain(
-      `fetch("${address}")`,
-    );
+    expect(tags_of("sheet.js", { base, path }).tags?.[0]?.children).toBe(script_of(`"${address}"`));
   });
 
   it("can start it from a file, for pages that forbid inline scripts", () => {
@@ -84,7 +87,7 @@ describe("the Vite plugin", () => {
     expect(tags).toEqual([{ tag: "script", attrs: { src: file }, injectTo: "head-prepend" }]);
     // The engine lies beside the script, so its address needs no base.
     expect(emitted).toEqual({
-      [file]: `sheetwriteEngineDownload=fetch(new URL("sheetwrite_wasm_bg-abc.wasm",document.currentScript.src)).catch(()=>{})`,
+      [file]: script_of(`new URL("sheetwrite_wasm_bg-abc.wasm",document.currentScript.src)`),
     });
   });
 });

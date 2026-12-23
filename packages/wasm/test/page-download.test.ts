@@ -18,8 +18,8 @@ it("takes over the engine download a page has started, and downloads its own if 
     appPage: ["/app-page", "/app-page"],
     cutOff: ["/cut-off", "/cut-off"],
     otherVersion: ["/engine-1", "/engine-2"],
+    redirected: ["/latest", "/engine"],
     offline: ["/engine"],
-    offlineCaught: ["/engine"],
     bundle: ["sheetwrite_wasm_bg.wasm"],
   });
 });

@@ -17,6 +17,7 @@ const first_answers: Record<string, () => Response> = {
   "/missing": () => new Response("missing", { status: 404 }),
   "/app-page": () => new Response("<!doctype html>", PAGE),
   "/cut-off": () => new Response(CUT_OFF, WASM),
+  "/latest": () => Response.redirect("/engine"),
 };
 let asked: string[] = [];
 const server = Bun.serve({
@@ -31,15 +32,31 @@ const server = Bun.serve({
 });
 const address = (path: string) => new URL(path, server.url).href;
 
-/** The requests of `engines` engines from `path`, after the page did `early`. */
-async function requests_of(path: string, early: () => Promise<Response | void>, engines = 1) {
+/** Does what the page's script does. */
+function start_early(engine_address: string): void {
+  const response = fetch(engine_address).catch(() => {});
+  globalThis.sheetwriteEngineDownload = { address: engine_address, response };
+}
+
+/** The requests of `engines` engines from `path`, after the page asked for `early_path`. */
+async function requests_of(path: string, { early_path = path, engines = 1 } = {}) {
   asked = [];
-  globalThis.sheetwriteEngineDownload = early();
+  start_early(address(early_path));
   for (let started = 0; started < engines; started++) {
     const engine = await createEngine(address(path));
     engine.retire();
   }
 
+  return asked;
+}
+
+/** The requests of an engine that starts after the page's own request has failed. */
+async function requests_after_offline() {
+  asked = [];
+  const response = fetch("http://localhost:1/engine").catch(() => {});
+  globalThis.sheetwriteEngineDownload = { address: address("/engine"), response };
+  const engine = await createEngine(address("/engine"));
+  engine.retire();
   return asked;
 }
 
@@ -63,7 +80,7 @@ async function requests_of_bundle() {
       return native_fetch(input);
     }, native_fetch);
 
-    globalThis.sheetwriteEngineDownload = fetch(pathToFileURL(engine_file).href);
+    start_early(pathToFileURL(engine_file).href);
     const bundle = await import(join(folder, "loader-browser.js"));
     const engine = await bundle.createEngine();
     engine.retire();
@@ -74,16 +91,15 @@ async function requests_of_bundle() {
   }
 }
 
-const download = (path: string) => () => fetch(address(path));
 const results = {
-  good: await requests_of("/engine", download("/engine")),
-  secondEngine: await requests_of("/engine", download("/engine"), 2),
-  missing: await requests_of("/missing", download("/missing")),
-  appPage: await requests_of("/app-page", download("/app-page")),
-  cutOff: await requests_of("/cut-off", download("/cut-off")),
-  otherVersion: await requests_of("/engine-2", download("/engine-1")),
-  offline: await requests_of("/engine", () => Promise.reject(new TypeError("Failed to fetch"))),
-  offlineCaught: await requests_of("/engine", () => Promise.resolve()),
+  good: await requests_of("/engine"),
+  secondEngine: await requests_of("/engine", { engines: 2 }),
+  missing: await requests_of("/missing"),
+  appPage: await requests_of("/app-page"),
+  cutOff: await requests_of("/cut-off"),
+  otherVersion: await requests_of("/engine-2", { early_path: "/engine-1" }),
+  redirected: await requests_of("/latest"),
+  offline: await requests_after_offline(),
   bundle: await requests_of_bundle(),
 };
 
