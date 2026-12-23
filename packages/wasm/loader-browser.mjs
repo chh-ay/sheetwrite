@@ -61,12 +61,25 @@ function primary_source(source) {
 }
 
 /**
+ * Starts the engine and loads the rest of its code at the same time. It resolves when both are
+ * there: any call may need a function of the rest.
+ * @param {(input?: { module_or_path: unknown }) => Promise<unknown>} initialize
+ * @param {Parameters<typeof createEngine>[0]} source
+ */
+async function initialize_from(initialize, source) {
+  // Before the rest is asked for: a compiled engine brings it along.
+  const primary = initialize_primary(initialize, source);
+  await Promise.all([primary, families.load(["rest"])]);
+}
+
+/**
  * Runs wasm-bindgen's `initialize` with the download the page has started, or with a fetch of
  * its own.
  * @param {(input?: { module_or_path: unknown }) => Promise<unknown>} initialize
  * @param {Parameters<typeof createEngine>[0]} source
  */
-async function initialize_from(initialize, source) {
+async function initialize_primary(initialize, source) {
+  const given = primary_source(source);
   const response = await takePageDownload(source ?? engineUrl());
   if (response !== undefined) {
     try {
@@ -77,7 +90,7 @@ async function initialize_from(initialize, source) {
     }
   }
 
-  await initialize(source === undefined ? undefined : { module_or_path: primary_source(source) });
+  await initialize(given === undefined ? undefined : { module_or_path: given });
 }
 
 const loader = createLoader((source) => initialize_from(init, source));

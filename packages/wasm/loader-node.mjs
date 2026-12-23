@@ -49,7 +49,9 @@ setFamilyHook(families.attach);
 // engine reads none of them.
 const preload = process.env.SHEETWRITE_ENGINE_FAMILIES;
 const preloaded_families =
-  preload === undefined ? FAMILY_NAMES : preload.split(",").filter((name) => name in FAMILY_BITS);
+  preload === undefined
+    ? FAMILY_NAMES
+    : ["rest", ...preload.split(",").filter((name) => name in FAMILY_BITS)];
 
 const loader = createLoader(async (source) => {
   const modules = engineModulesOf(source);

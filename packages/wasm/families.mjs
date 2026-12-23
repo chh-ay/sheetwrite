@@ -36,11 +36,19 @@ function with_requirements(names) {
  * Each family's shadow stack. Family frames are at most a few KiB (the largest measured is 4,192
  * bytes). LAMBDA recurses through its own family up to the formula recursion limit, a DAX measure
  * through every measure it names, and a calculated pivot field through its nested functions, so
- * they get more.
+ * they get more. The rest holds parts of the evaluator, which nests as deep as a formula does;
+ * the engine counts on 1 MiB for it.
  */
 const STACK_BYTES = 64 * 1024;
 const DEEP_STACK_BYTES = 256 * 1024;
-const DEEP_FAMILIES = new Set(["lambda", "dax", "pivot"]);
+const EVALUATOR_STACK_BYTES = 1024 * 1024;
+/** @type {Readonly<Record<string, number>>} */
+const DEEPER_STACKS = {
+  rest: EVALUATOR_STACK_BYTES,
+  lambda: DEEP_STACK_BYTES,
+  dax: DEEP_STACK_BYTES,
+  pivot: DEEP_STACK_BYTES,
+};
 const STACK_ALIGN = 16;
 
 /**
@@ -96,7 +104,7 @@ export function createFamilyLoader(source) {
    * @param {WebAssembly.Instance} instance @param {string} name @param {WebAssembly.Module} module
    */
   function install(instance, name, module) {
-    const size = DEEP_FAMILIES.has(name) ? DEEP_STACK_BYTES : STACK_BYTES;
+    const size = DEEPER_STACKS[name] ?? STACK_BYTES;
     const bottom = instance.exports.__wbindgen_malloc(size, STACK_ALIGN) >>> 0;
     const top = bottom + size;
     const family = new WebAssembly.Instance(module, {

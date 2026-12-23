@@ -138,7 +138,9 @@ export type EngineFamily =
   | "objects"
   | "search"
   | "xlsxImport"
-  | "xlsxExport";
+  | "xlsxExport"
+  /** The engine's own code that everyday work doesn't run. It always loads with the engine. */
+  | "rest";
 
 /** Every family, by its bit in the engine's masks. */
 export declare const FAMILY_NAMES: readonly EngineFamily[];

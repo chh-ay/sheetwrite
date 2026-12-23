@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 
 import { requiredOption } from "../bench/src/cli-options.js";
+import { REST } from "./engine-family-manifest.js";
 import { packageTargets } from "./package-targets.js";
 import { captureProcess, readJson } from "./script-io.js";
 import {
@@ -366,14 +367,17 @@ export function validateReleaseManifest(manifest: ReleaseArtifactManifest): void
 }
 
 /**
- * The engine families `packages/wasm/families.json` declares; the engine build
- * writes one module per family to `pkg/families/<name>.wasm`.
+ * The engine families `packages/wasm/families.json` declares, and the rest of the engine's
+ * code; the engine build writes one module for each to `pkg/families/<name>.wasm`.
  */
-export const ENGINE_FAMILY_NAMES: readonly string[] = Object.keys(
-  JSON.parse(
-    readFileSync(resolve(import.meta.dir, "../packages/wasm/families.json"), "utf8"),
-  ) as Readonly<Record<string, unknown>>,
-);
+export const ENGINE_FAMILY_NAMES: readonly string[] = [
+  ...Object.keys(
+    JSON.parse(
+      readFileSync(resolve(import.meta.dir, "../packages/wasm/families.json"), "utf8"),
+    ) as Readonly<Record<string, unknown>>,
+  ),
+  REST,
+];
 
 /** Files every published tarball of a package must contain; consumer checks start from this list. */
 export const REQUIRED_PACKAGE_FILES: Readonly<Record<string, readonly string[]>> = {

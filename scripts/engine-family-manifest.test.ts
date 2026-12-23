@@ -1,6 +1,13 @@
 import { describe, expect, it } from "bun:test";
 
-import { familyManifest, manifestText, type FamilyRules } from "./engine-family-manifest.js";
+import {
+  familyBits,
+  familyManifest,
+  manifestText,
+  readableName,
+  REST,
+  type FamilyRules,
+} from "./engine-family-manifest.js";
 
 const CRATE = "sheetwrite_engine[0123456789abcdef]";
 
@@ -57,8 +64,10 @@ const GRAPH = call_graph(
   ],
 );
 
+const RECORDED = new Set([EXPORT, EVAL, POW].map(readableName));
+
 describe("familyManifest", () => {
-  const manifest = familyManifest(GRAPH, RULES);
+  const manifest = familyManifest(GRAPH, RULES, RECORDED);
 
   it("gives a family its hooks, rule entries and the code only they reach", () => {
     expect(manifest.families.get("finance")?.sort()).toEqual([FINANCE_HOOK, PMT].sort());
@@ -70,6 +79,21 @@ describe("familyManifest", () => {
     const assigned = [...manifest.families.values()].flat();
     expect(assigned).not.toContain(POW);
     expect(assigned).not.toContain(EVAL);
+  });
+
+  it("moves what no recorded job ran out of the primary, unless a family owns or copies it", () => {
+    expect(manifest.families.has(REST)).toBe(false);
+
+    const recorded = new Set([EXPORT].map(readableName));
+    expect(familyManifest(GRAPH, RULES, recorded).families.get(REST)?.sort()).toEqual(
+      [EVAL, POW].sort(),
+    );
+    const copies = { ...RULES, finance: { ...RULES.finance!, copies: ["^pow$"] } };
+    expect(familyManifest(GRAPH, copies, recorded).families.get(REST)).toEqual([EVAL]);
+  });
+
+  it("gives the rest a bit that no family has", () => {
+    expect([...familyBits(RULES)].map(([family]) => family)).toEqual([...Object.keys(RULES), REST]);
   });
 
   it("gives code two families reach to the family both require", () => {
@@ -93,25 +117,25 @@ describe("familyManifest", () => {
 
   it("reads crate disambiguators of fewer than 16 hex digits", () => {
     const short_crate = GRAPH.replaceAll(CRATE, "sheetwrite_engine[123456789abcdef]");
-    expect(familyManifest(short_crate, RULES).families.get("math")).toEqual([
+    expect(familyManifest(short_crate, RULES, RECORDED).families.get("math")).toEqual([
       MATH_HOOK.replace(CRATE, "sheetwrite_engine[123456789abcdef]"),
     ]);
   });
 
   it("copies the primary code a family's rules name into that family, and keeps the original", () => {
     const rules = { ...RULES, finance: { ...RULES.finance!, copies: ["^pow$"] } };
-    const copying = familyManifest(GRAPH, rules);
+    const copying = familyManifest(GRAPH, rules, RECORDED);
     expect(copying.copied.get(POW)).toEqual(["finance"]);
     expect([...copying.families.values()].flat()).not.toContain(POW);
   });
 
   it("fails when a family copies a function none of its functions calls", () => {
     const rules = { ...RULES, math: { ...RULES.math!, copies: ["^pow$"] } };
-    expect(() => familyManifest(GRAPH, rules)).toThrow("math copies ^pow$");
+    expect(() => familyManifest(GRAPH, rules, RECORDED)).toThrow("math copies ^pow$");
   });
 
   it("fails when a family's rules match no function", () => {
     const rules = { ...RULES, text: { paths: ["eval::analysis::text::"] } };
-    expect(() => familyManifest(GRAPH, rules)).toThrow("text");
+    expect(() => familyManifest(GRAPH, rules, RECORDED)).toThrow("text");
   });
 });

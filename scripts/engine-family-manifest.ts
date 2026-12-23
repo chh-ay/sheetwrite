@@ -7,6 +7,10 @@
 // resident before it calls an entry. A family takes every function only its entries reach; the
 // primary keeps everything an export or a table entry reaches without crossing an entry, so no
 // call the engine makes before a family arrives meets a placeholder.
+//
+// Of what the primary would keep, it keeps the functions that recorded jobs ran
+// (packages/wasm/recorded-functions.txt). The others go to `rest`, which the loader fetches
+// with the primary and installs before an app can call the engine.
 
 /** How packages/wasm/families.json describes one family. */
 interface FamilyRule {
@@ -26,12 +30,15 @@ interface FamilyRule {
 
 export type FamilyRules = Record<string, FamilyRule>;
 
+/** The module of the functions that no recorded job ran and no family owns. */
+export const REST = "rest";
+
 /**
  * Each family's bit in the engine's resident and pending masks: its place in
- * families.json, so two families can't share one.
+ * families.json, so two families can't share one. {@link REST} has the one after them.
  */
 export function familyBits(rules: FamilyRules): ReadonlyMap<string, number> {
-  const names = Object.keys(rules);
+  const names = [...Object.keys(rules), REST];
   if (names.length > MASK_BITS) {
     throw new Error(`families.json has ${names.length} families; the masks have ${MASK_BITS} bits`);
   }
@@ -56,6 +63,9 @@ export interface FamilyManifest {
   copied: Map<string, string[]>;
 }
 
+/** The exports that the loader calls to install a module, so none of them can wait for one. */
+const LOADER_CALLS =
+  /^(?:setFamilyStack|setResidentFamilies|takePendingFamilies|__wbindgen_(?:start|malloc))$/u;
 /** The bits of the engine's family masks, two `u32`s. */
 const MASK_BITS = 32;
 
@@ -69,7 +79,7 @@ const CLOSURE_PARENT = /^(.*?)::\{closure#\d+\}/u;
  * A name without crate disambiguators and the engine crate's prefix, as the rules spell it.
  * A disambiguator is up to 16 hex digits: the v0 mangling drops leading zeros.
  */
-function readable_name(name: string): string {
+export function readableName(name: string): string {
   return name.replaceAll(/\[[0-9a-f]{1,16}\]/gu, "").replaceAll("sheetwrite_engine::", "");
 }
 
@@ -102,7 +112,7 @@ function parse_call_graph(dot: string): CallGraph {
 }
 
 function family_of_path(name: string, rules: FamilyRules): string | undefined {
-  const readable = readable_name(name);
+  const readable = readableName(name);
   return Object.keys(rules).find((family) =>
     rules[family]?.paths.some((path) => readable.includes(path)),
   );
@@ -126,7 +136,7 @@ function reachable(graph: CallGraph, roots: Iterable<string>, stop: Set<string>)
 function guarded_entries(graph: CallGraph, rules: FamilyRules): Map<string, string> {
   const entries = new Map<string, string>();
   for (const name of graph.table) {
-    const rust_family = EVALUATOR_HOOK.exec(readable_name(name))?.[1];
+    const rust_family = EVALUATOR_HOOK.exec(readableName(name))?.[1];
     if (rust_family === undefined) continue;
     const family = family_of_path(`eval::analysis::${rust_family}::`, rules);
     if (family === undefined) throw new Error(`No family module for hook ${name}`);
@@ -136,7 +146,7 @@ function guarded_entries(graph: CallGraph, rules: FamilyRules): Map<string, stri
   for (const [family, rule] of Object.entries(rules)) {
     const patterns = (rule.entries ?? []).map((pattern) => new RegExp(pattern, "u"));
     for (const name of graph.defined) {
-      if (patterns.some((pattern) => pattern.test(readable_name(name)))) entries.set(name, family);
+      if (patterns.some((pattern) => pattern.test(readableName(name)))) entries.set(name, family);
     }
   }
   return entries;
@@ -154,7 +164,7 @@ function closure_entries(
 ): Map<string, string> {
   const by_readable = new Map<string, string[]>();
   for (const name of graph.defined) {
-    const key = readable_name(name);
+    const key = readableName(name);
     by_readable.set(key, [...(by_readable.get(key) ?? []), name]);
   }
 
@@ -162,7 +172,7 @@ function closure_entries(
   for (const name of graph.table) {
     const family = family_of_path(name, rules);
     if (family === undefined) continue;
-    const readable = readable_name(name);
+    const readable = readableName(name);
     const parents = [readable, readable.slice(1)]
       .map((text) => CLOSURE_PARENT.exec(text)?.[1])
       .flatMap((parent) => (parent === undefined ? [] : (by_readable.get(parent) ?? [])));
@@ -185,7 +195,15 @@ function common_owner(families: Set<string>, rules: FamilyRules): string | undef
   );
 }
 
-export function familyManifest(dot: string, rules: FamilyRules): FamilyManifest {
+/**
+ * The manifest of the engine whose call graph is `dot`. `recorded` has the {@link readableName}s
+ * of the functions that recorded jobs ran.
+ */
+export function familyManifest(
+  dot: string,
+  rules: FamilyRules,
+  recorded: ReadonlySet<string>,
+): FamilyManifest {
   const graph = parse_call_graph(dot);
   const primary_of = (stops: Map<string, string>): Set<string> => {
     const roots = [...graph.exported, ...graph.table].filter((name) => !stops.has(name));
@@ -226,6 +244,12 @@ export function familyManifest(dot: string, rules: FamilyRules): FamilyManifest 
   const empty = Object.keys(rules).filter((family) => !manifest.families.has(family));
   if (empty.length > 0) throw new Error(`no functions match the families ${empty.join(", ")}`);
   copy_primary_callees(graph, rules, primary, manifest);
+
+  const rest = [...primary].filter(
+    (name) =>
+      !recorded.has(readableName(name)) && !LOADER_CALLS.test(name) && !manifest.copied.has(name),
+  );
+  if (rest.length > 0) manifest.families.set(REST, rest);
   return manifest;
 }
 
@@ -247,7 +271,7 @@ function copy_primary_callees(
     for (const pattern of rule.copies ?? []) {
       const matcher = new RegExp(pattern, "u");
       const names = [...called].filter(
-        (name) => primary.has(name) && matcher.test(readable_name(name)),
+        (name) => primary.has(name) && matcher.test(readableName(name)),
       );
       if (names.length === 0) {
         throw new Error(`${family} copies ${pattern}, which none of its functions calls`);
