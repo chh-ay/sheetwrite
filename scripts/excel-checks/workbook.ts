@@ -20,7 +20,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 
 import type {
   CellHyperlink,
-  CellStyle,
+  Style,
   ChartDefinition,
   DataValidationRule,
   Grid,
@@ -132,7 +132,7 @@ const WIDE = 260;
 /** Each check sheet is at least this big, so charts and fills stay inside it. */
 const MIN_ROWS = 100;
 const MIN_COLUMNS = 26;
-const BOLD: CellStyle = { bold: true };
+const BOLD: Style = { font: { bold: true } };
 const DATE_FORMAT = "yyyy-mm-dd";
 
 /** Excel's error values by their ERROR.TYPE number, starting at 1. */
@@ -238,7 +238,7 @@ class CheckSheet {
     readonly name: string,
   ) {}
 
-  put(row: number, col: number, value: string | number | boolean, style?: CellStyle): void {
+  put(row: number, col: number, value: string | number | boolean, style?: Style): void {
     this.cells.set(`${row},${col}`, {
       rowOffset: row,
       colOffset: col,
@@ -247,7 +247,7 @@ class CheckSheet {
     });
   }
 
-  formula(row: number, col: number, source: string, style?: CellStyle): void {
+  formula(row: number, col: number, source: string, style?: Style): void {
     this.cells.set(`${row},${col}`, {
       rowOffset: row,
       colOffset: col,
@@ -1211,7 +1211,7 @@ const TIME_RELATIONSHIPS: TableRelationship[] = [
  */
 function dax_time_intelligence_check(): BuiltCheck {
   const sheet = new CheckSheet("c1446t", "dax-time-intelligence");
-  const date_style = { numberFormat: DATE_FORMAT };
+  const date_style = { numberFormat: { code: DATE_FORMAT } };
   sheet.grid(INPUT_ROW, 0, [["Date", "Amount"]]);
   TIME_SALES.forEach(([year, month, day, amount], index) => {
     sheet.put(INPUT_ROW + 1 + index, 0, date_serial(year, month, day), date_style);
@@ -2106,7 +2106,7 @@ function chart_split_check(after_steps: boolean): BuiltCheck {
   for (const { col, rows } of blocks) sheet.grid(INPUT_ROW, col, rows);
   for (const col of [0, PICKED_COL]) {
     for (let day = 0; day < DAYS; day++) {
-      sheet.put(INPUT_ROW + 1 + day, col, FIRST_DAY + day, { numberFormat: DATE_FORMAT });
+      sheet.put(INPUT_ROW + 1 + day, col, FIRST_DAY + day, { numberFormat: { code: DATE_FORMAT } });
     }
   }
 
@@ -2268,7 +2268,7 @@ function number_format_check(): BuiltCheck {
   sheet.put(INPUT_ROW, 2, "Note", BOLD);
   cases.forEach(([value, code, , note], index) => {
     const row = INPUT_ROW + 1 + index;
-    sheet.put(row, 0, value, { numberFormat: code });
+    sheet.put(row, 0, value, { numberFormat: { code } });
     sheet.put(row, 1, code);
     sheet.put(row, 2, note);
   });
@@ -2539,7 +2539,7 @@ function auto_fill_check(): BuiltCheck {
         INPUT_ROW + index,
         fill.col,
         value,
-        is_date ? { numberFormat: DATE_FORMAT } : undefined,
+        is_date ? { numberFormat: { code: DATE_FORMAT } } : undefined,
       ),
     );
     const plan = detectFillSeries(

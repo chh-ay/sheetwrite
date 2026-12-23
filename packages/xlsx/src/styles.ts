@@ -17,7 +17,7 @@ import type {
   WorkbookFont,
   WorkbookThemeColors,
 } from "@sheetwrite/core";
-import { formatCode, isCellFontFamily, shownFormat } from "@sheetwrite/core/codec";
+import { formatCode, isWorkbookFontFamily, shownFormat } from "@sheetwrite/core/codec";
 
 import {
   type DefaultFontMetrics,
@@ -1090,7 +1090,7 @@ export class ParsedStyles {
         : undefined;
     this.defaultFont =
       default_font_name !== undefined &&
-      isCellFontFamily(default_font_name) &&
+      isWorkbookFontFamily(default_font_name) &&
       default_font_px !== undefined
         ? { fontFamily: default_font_name, fontSize: default_font_px }
         : undefined;

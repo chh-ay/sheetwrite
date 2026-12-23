@@ -168,7 +168,7 @@ it("steps the indent as Excel does, making centered text Left (Indent), and turn
   grid.actions.stepIndent(1);
   expect(cell(1, 0).style).toMatchObject({ alignment: { horizontal: "right", indent: 1 } });
 
-  grid.actions.setTextRotation(45);
+  grid.actions.setTextRotation({ degrees: 45 });
   expect(cell(1, 0).style?.alignment?.rotation).toEqual({ degrees: 45 });
   grid.actions.setTextRotation(null);
   expect(cell(1, 0).style?.alignment?.rotation).toBeUndefined();

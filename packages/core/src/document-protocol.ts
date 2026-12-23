@@ -9,7 +9,6 @@
 import { rangeA1 } from "./a1.js";
 import { isBase64Text } from "./base64-text.js";
 import { cellErrorCode } from "./cell-error.js";
-import { isCellFontFamily, MAX_FONT_FAMILY_LENGTH } from "./cell-style-fields.js";
 import {
   assertColumnFormats,
   validateStyle,
@@ -114,6 +113,7 @@ import {
   recordAt,
   recordCheck,
 } from "./validation-schema.js";
+import { isWorkbookFontFamily, MAX_FONT_FAMILY_LENGTH } from "./workbook-font.js";
 import {
   assertWorkbookTables,
   DEFAULT_WORKBOOK_TABLE_RESOURCE_LIMITS,
@@ -2084,7 +2084,7 @@ function validate_default_font_shape(
   if (!font) return;
 
   const font_family = ownValue(font, "fontFamily");
-  if (typeof font_family !== "string" || !isCellFontFamily(font_family)) {
+  if (typeof font_family !== "string" || !isWorkbookFontFamily(font_family)) {
     invalid(
       errors,
       `${path}.fontFamily`,

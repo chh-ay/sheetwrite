@@ -35,7 +35,6 @@ import {
 } from "../panels/panel-loader.js";
 import { pivotsInstalled } from "../pivot-ui.js";
 import { queryCommandsOf } from "../query-commands.js";
-import type { CellTextRotation } from "../types/cell.js";
 import type { BorderPreset, CommandFlags, Grid, GridCommandName } from "../types/grid.js";
 import type { ApplyTransactionResult } from "../types/transaction.js";
 import { csvImportCommand, xlsxImportCommand } from "../workbook-io.js";
@@ -175,11 +174,12 @@ const BORDER_ITEMS: readonly [string, IconName, BorderPreset, string][] = [
  * active cell already has it, as Excel's Orientation choices do.
  */
 const turn_text =
-  (rotation: CellTextRotation) =>
-  (grid: Grid): void =>
-    grid.actions.setTextRotation(
-      grid.getFocusCellStyle().textRotation === rotation ? null : rotation,
-    );
+  (turned: number | "vertical") =>
+  (grid: Grid): void => {
+    const is_turned = grid.getFocusCellStyle().textRotation === turned;
+    const rotation = turned === "vertical" ? { stacked: true as const } : { degrees: turned };
+    grid.actions.setTextRotation(is_turned ? null : rotation);
+  };
 
 /** Excel's Home › Alignment › Orientation. */
 const orientation: RibbonMenuSpec = {
@@ -693,7 +693,7 @@ const RIBBON_TABS: readonly RibbonTabSpec[] = [
             toggle(
               "Middle Align",
               "alignMiddle",
-              (grid) => grid.actions.setVerticalAlign("middle"),
+              (grid) => grid.actions.setVerticalAlign("center"),
               { flags: ALIGN, keyTip: "AM" },
             ),
             toggle(

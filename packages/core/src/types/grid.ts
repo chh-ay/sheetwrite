@@ -12,12 +12,9 @@ import type {
   RuntimeResourceSnapshot,
 } from "../resource-accounting.js";
 import type {
-  CellAlign,
   CellHyperlink,
   CellScalar,
-  CellTextRotation,
   CellValue,
-  CellVerticalAlign,
   Column,
   ColumnFilter,
   ConditionalFormatRule,
@@ -68,7 +65,7 @@ import type { Problem } from "./problem.js";
 import type { CellRenderer, Theme } from "./render.js";
 import type { SheetSlicer } from "./slicer.js";
 import type { Store } from "./store.js";
-import type { Style } from "./style.js";
+import type { Alignment, TextRotation, Style } from "./style.js";
 import type {
   ApplyTransactionResult,
   ChangeEvent,
@@ -297,7 +294,7 @@ export interface GridActions {
   /** Turn strikethrough on or off for the selection, based on the focus cell. */
   toggleStrikethrough(): void;
   /** Set the selection's horizontal text alignment. */
-  setAlign(align: CellAlign): void;
+  setAlign(align: NonNullable<Alignment["horizontal"]>): void;
   /** Set the selection's text color; null returns it to automatic (the theme color). */
   setTextColor(color: string | null): void;
   /**
@@ -320,7 +317,7 @@ export interface GridActions {
   /** Step the focus cell's font size to the next larger (1) or smaller (-1) standard size. */
   stepFontSize(direction: 1 | -1): void;
   /** Set the selection's vertical text alignment. */
-  setVerticalAlign(align: CellVerticalAlign): void;
+  setVerticalAlign(align: NonNullable<Alignment["vertical"]>): void;
   /**
    * Move the selection's text one indent level in (1) or out (-1) from the
    * focus cell's level, as Excel's Increase Indent and Decrease Indent do.
@@ -329,10 +326,10 @@ export interface GridActions {
    */
   stepIndent(direction: 1 | -1): void;
   /**
-   * Set the selection's text orientation: an angle from -90 to 90 degrees, or
-   * `"vertical"` for stacked letters; null returns it to horizontal text.
+   * Set the selection's text orientation, such as `{ degrees: 45 }` or
+   * `{ stacked: true }`; null returns it to horizontal text.
    */
-  setTextRotation(rotation: CellTextRotation | null): void;
+  setTextRotation(rotation: TextRotation | null): void;
   /** Turn text wrapping on or off for the selection, based on the focus cell. */
   toggleWrap(): void;
   /** Set the selection's number format; null returns it to the column's format. */

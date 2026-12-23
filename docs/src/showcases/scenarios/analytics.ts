@@ -112,13 +112,13 @@ export function createAnalyticsWorkbook(): Workbook {
             // Enterprise contracts draw a tinted, bold value.
             range: arr_range,
             when: { kind: "greaterThan", value: 200_000 },
-            style: { backgroundColor: "#58c4dc24", bold: true },
+            style: { font: { bold: true }, fill: { solid: "#58c4dc24" } },
           },
           {
             // Self-serve bands top out at $522, so red marks floor deals under $1,000.
             range: arr_range,
             when: { kind: "lessThan", value: 1_000 },
-            style: { color: "#fb7185" },
+            style: { font: { color: "#fb7185" } },
           },
         ],
       },

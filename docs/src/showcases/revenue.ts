@@ -130,12 +130,12 @@ export function createRevenueWorkbook(positiveFill = "#34d39924"): Workbook {
           {
             range: arr_range,
             when: { kind: "greaterThan", value: 20_000 },
-            style: { backgroundColor: positiveFill, bold: true },
+            style: { font: { bold: true }, fill: { solid: positiveFill } },
           },
           {
             range: arr_range,
             when: { kind: "lessThan", value: 1_000 },
-            style: { color: "#fb7185" },
+            style: { font: { color: "#fb7185" } },
           },
         ],
       },

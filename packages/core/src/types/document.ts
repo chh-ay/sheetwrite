@@ -228,9 +228,9 @@ export interface CalculationSettings {
  * as Calibri 11.
  */
 export interface WorkbookFont {
-  /** Family name, such as `"Aptos Narrow"`; any name `CellStyle.fontFamily` accepts. */
+  /** Family name, such as `"Aptos Narrow"`; at most 128 letters, digits, spaces, `.`, `_` or `-`. */
   fontFamily: string;
-  /** Size in CSS pixels, as `CellStyle.fontSize`: 11pt is `11 * 96 / 72`. */
+  /** Size in CSS pixels: 11pt is `11 * 96 / 72`. */
   fontSize: number;
 }
 

@@ -682,9 +682,9 @@ test.describe("on a touch screen", () => {
           range: columns(1),
           ranges: [columns(3), columns(5, 6)],
           when: { kind: "greaterThan", value: 100 },
-          style: { bold: true },
+          style: { font: { bold: true } },
         },
-        { range: columns(2), when: { kind: "lessThan", value: 0 }, style: { italic: true } },
+        { range: columns(2), when: { kind: "lessThan", value: 0 }, style: { font: { italic: true } } },
       ]);
       grid.setSelection({ kind: "range", range: columns(1, 4) });
     });
@@ -1104,7 +1104,7 @@ test.describe("on a touch screen", () => {
             op: "set",
             addr,
             value: { kind: "literal", value: 46_349.375 },
-            style: { numberFormat: "m/d/yyyy h:mm AM/PM" },
+            style: { numberFormat: { code: "m/d/yyyy h:mm AM/PM" } },
           },
         ],
       });

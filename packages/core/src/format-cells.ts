@@ -6,7 +6,7 @@
 
 import { type BorderEdits, selectionBorderEditPatches } from "./border-edits.js";
 import { patternTileUrl } from "./cell-fill-paint.js";
-import { MAX_CELL_INDENT, MAX_TEXT_ROTATION } from "./cell-style-fields.js";
+import { MAX_CELL_INDENT, MAX_TEXT_ROTATION } from "./grid-constants.js";
 import { colorButton, colorName, colorPalette, hexColor } from "./color-palette.js";
 import { cssFontFamily } from "./css-font-family.js";
 import { shownLook } from "./data-window-reads.js";
@@ -38,7 +38,7 @@ import { formatNumber, numberFormatColor } from "./number-texts.js";
 import type { PaintedWindowTransform } from "./read-window-controller.js";
 import type { SelRect } from "./selection.js";
 import type { StyleActionsDeps } from "./style-actions.js";
-import type { CellScalar, CellTextRotation } from "./types/cell.js";
+import type { CellScalar } from "./types/cell.js";
 import type { DocumentOp } from "./types/document.js";
 import type { FormatCellsTab } from "./types/grid.js";
 import type {
@@ -256,9 +256,9 @@ function dial_point(degrees: number, length: number): string {
  */
 function orientation_control(
   code: DialogCode,
-  start: CellTextRotation,
+  start: NonNullable<PaintedStyle["textRotation"]>,
   changed: () => void,
-): { readonly element: HTMLElement; value(): CellTextRotation } {
+): { readonly element: HTMLElement; value(): NonNullable<PaintedStyle["textRotation"]> } {
   const stacked = h(
     "button",
     {

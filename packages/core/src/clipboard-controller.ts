@@ -53,7 +53,6 @@ import { storeEngine } from "./store/engine-registry.js";
 import { cellRange, rangeCovers, rangesIntersect } from "./store/ranges.js";
 import { UnloadedCells } from "./store/unloaded-cells.js";
 import type {
-  CellAlign,
   CellErrorCode,
   CellHyperlink,
   CellScalar,

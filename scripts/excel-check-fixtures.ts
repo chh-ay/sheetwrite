@@ -834,7 +834,7 @@ function number_format_workbook(): Snapshot {
   checked.forEach(([value, code, shown, note], index) => {
     const row = index + 1;
     cells.push(
-      { ...literal(row, 0, value), style: { numberFormat: code } },
+      { ...literal(row, 0, value), style: { numberFormat: { code } } },
       literal(row, 1, code),
       formula(row, 2, `="["&TEXT(A${row + 1},B${row + 1})&"]"`),
       literal(row, 3, `[${shown}]`),

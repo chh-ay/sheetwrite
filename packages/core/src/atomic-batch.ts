@@ -1,7 +1,7 @@
 import { errorMessage } from "./error-text.js";
 import { boundedJsonByteLength, JsonByteLengthError } from "./json-bytes.js";
 import { preparedHistoryBlock } from "./transaction-preparation.js";
-import type { CellErrorCode, CellStyle } from "./types/cell.js";
+import type { CellErrorCode } from "./types/cell.js";
 import type { Range } from "./types/coordinates.js";
 import type { DocumentOp, PackedCellBlock } from "./types/document.js";
 import type { Style } from "./types/style.js";

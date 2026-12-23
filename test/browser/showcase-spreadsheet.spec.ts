@@ -56,7 +56,7 @@ function cell(page: Page, sheet: string, row: number, col: number) {
         row: r,
         col: c,
       });
-      return { resolved: stored?.resolved ?? null, bold: stored?.style.bold === true };
+      return { resolved: stored?.resolved ?? null, bold: stored?.style?.font?.bold === true };
     },
     [sheet, row, col] as const,
   );
@@ -929,7 +929,7 @@ test("Excel's keys reach the grid and its dialogs: cut and paste, formats, hide,
       return {
         moved: { source: [value(2, 0), value(3, 0)], target: [value(2, 3), value(3, 3)] },
         movedFormula: shown.store.getFormula({ sheet, row: 2, col: 2 }),
-        format: shown.store.getCell({ sheet, row: 5, col: 0 }).style.numberFormat ?? null,
+        format: shown.store.getCell({ sheet, row: 5, col: 0 }).style?.numberFormat ?? null,
         rows: [...shown.hiddenRows()],
         columns: [...shown.hiddenColumns()],
         merges: (meta?.merges ?? []).filter((merge) => merge.r0 === 5).length,
@@ -1259,7 +1259,7 @@ test("Excel's keys reach the grid and its dialogs: cut and paste, formats, hide,
   await page.keyboard.press(`${mod}+Alt+K`);
   await expect(panel.getByRole("status")).toContainText("Bold now uses");
   expect(await page.evaluate(() => window.__keyBindingEvents)).toEqual([
-    { bold: ["Mod+Alt+K", "Mod+2"] },
+    { font: { bold: ["Mod+Alt+K", "Mod+2"] } },
   ]);
   // A binding's remove button and the row's Add keys stay hidden until the
   // row has the pointer or the focus; Tab from the binding reaches them, and

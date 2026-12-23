@@ -5,7 +5,7 @@
 import type { IconName } from "../icons/icon-names.js";
 import type { PivotDestination } from "../panels/panel-controller.js";
 import type { PivotSourceChoice } from "../panels/pivot-source.js";
-import type { CellStyle } from "../types/cell.js";
+import type { PaintedStyle } from "../types/painted-style.js";
 import type { CellAddress } from "../types/coordinates.js";
 import type { CommandFlags, Grid, GridCommandName } from "../types/grid.js";
 
@@ -113,7 +113,7 @@ export interface RibbonMenuSpec extends CommandIdentity {
  * workbook default font, else the theme font.
  */
 export interface RibbonFocus {
-  readonly style: CellStyle;
+  readonly style: PaintedStyle;
   readonly defaultFontFamily: string | undefined;
   readonly defaultFontPx: number | undefined;
 }

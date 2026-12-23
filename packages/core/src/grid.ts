@@ -47,7 +47,7 @@ import {
 } from "./cell-commands.js";
 import { cellDisplayText, cellEditText, cellScalarToText } from "./cell-input.js";
 import { columnsLookAlike } from "./cell-look.js";
-import { MAX_CELL_INDENT } from "./cell-style-fields.js";
+import { MAX_CELL_INDENT } from "./grid-constants.js";
 import {
   CIRCULAR_REFERENCE_TITLE,
   CIRCULAR_REFERENCE_WARNING,
@@ -5974,10 +5974,7 @@ export class GridImpl implements Grid {
         const current = pixels === undefined ? default_font_size() : pixelsToPoints(pixels);
         set_font_size(steppedFontSize(current, direction));
       },
-      setVerticalAlign: (place) =>
-        this.style_actions.applyStyle({
-          alignment: { vertical: place === "middle" ? "center" : place },
-        }),
+      setVerticalAlign: (align) => this.style_actions.applyStyle({ alignment: { vertical: align } }),
       stepIndent: (direction) => {
         const { indent = 0, align } = this.getFocusCellStyle();
         const next = indent + direction;
@@ -5991,11 +5988,7 @@ export class GridImpl implements Grid {
         });
       },
       setTextRotation: (rotation) =>
-        this.style_actions.applyStyle({
-          alignment: {
-            rotation: rotation === "vertical" ? { stacked: true } : { degrees: rotation ?? 0 },
-          },
-        }),
+        this.style_actions.applyStyle({ alignment: { rotation: rotation ?? { degrees: 0 } } }),
       toggleWrap: () =>
         this.style_actions.applyStyle({ alignment: { wrapText: !this.getFocusCellStyle().wrap } }),
       setNumberFormat: (code) =>

@@ -11,7 +11,7 @@
 export { addSnapshotCells } from "./add-snapshot-cells.js";
 export { cellA1, colToA1, labelToCol, rangeA1 } from "./a1.js";
 export { CELL_ERROR_CODES } from "./cell-error.js";
-export { isCellFontFamily } from "./cell-style-fields.js";
+export { isWorkbookFontFamily } from "./workbook-font.js";
 export {
   CHART_AUTOMATIC_AXIS_TITLE_POINTS,
   CHART_AUTOMATIC_GAP_WIDTH,

@@ -17,7 +17,7 @@ import type { AssistDeps } from "./formula-help.js";
 import { toggleReferenceAnchors } from "./formula-references.js";
 import { type FormulaDiagnostic, formulaEntry } from "./formula-syntax.js";
 import type { FormulaFunctionMetadata } from "./functions/types.js";
-import type { CellAlign } from "./types/cell.js";
+import type { PaintedAlign } from "./types/painted-style.js";
 import type { CellMode } from "./types/grid.js";
 import type { Theme } from "./types/render.js";
 
@@ -88,7 +88,7 @@ export interface EditRect {
  * colour, and its underline or strikethrough.
  */
 export interface EditorLook {
-  readonly align: CellAlign;
+  readonly align: PaintedAlign;
   readonly font: string;
   readonly color: string;
   readonly decoration: string;
@@ -100,7 +100,7 @@ export interface EditorLook {
  * The CSS `text-align` the editor shows each cell alignment with: Fill and
  * Center Across Selection edit as the text they repeat or center does.
  */
-const EDITOR_TEXT_ALIGN: Readonly<Record<CellAlign, string>> = {
+const EDITOR_TEXT_ALIGN: Readonly<Record<PaintedAlign, string>> = {
   left: "left",
   center: "center",
   right: "right",
