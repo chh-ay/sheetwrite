@@ -609,5 +609,11 @@ fn warning_fields(warning: ExportWarning) -> [String; 4] {
             String::new(),
             String::new(),
         ],
+        ExportWarning::GettingData { at: (row, column) } => [
+            "getting-data".to_owned(),
+            format!("{row} {column}"),
+            String::new(),
+            String::new(),
+        ],
     }
 }

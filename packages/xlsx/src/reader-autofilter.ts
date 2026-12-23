@@ -10,7 +10,7 @@ import type {
   SheetSnapshot,
   SnapshotCell,
 } from "@sheetwrite/core";
-import { formatNumber, isDynamicDateFilter } from "@sheetwrite/core/codec";
+import { CellLooks, formatNumber, isDynamicDateFilter } from "@sheetwrite/core/codec";
 
 import { type CellRect, parseCellRect } from "./cell-reference.js";
 import { checkAbort, emitWarning, type XlsxCodecContext } from "./resources.js";
@@ -208,17 +208,17 @@ export function rowMetaShownByFilter<Meta extends { readonly hidden?: boolean }>
 }
 
 /** The text a cell shows, which Excel's value lists name it by. */
-function display_text(cell: SnapshotCell, column: Column | undefined): string | null {
+function display_text(
+  cell: SnapshotCell,
+  column: Column | undefined,
+  looks: CellLooks,
+): string | null {
   if (cell.value.kind !== "literal") return null;
   const { value } = cell.value;
   if (value === null) return null;
   if (typeof value === "boolean") return value ? "TRUE" : "FALSE";
   if (typeof value === "string") return value;
-  return formatNumber(
-    value,
-    cell.style?.numberFormat ?? column?.numberFormat,
-    column?.numberLocale,
-  );
+  return formatNumber(value, looks.of(column, cell.style).numberFormat, column?.numberLocale);
 }
 
 /**
@@ -236,8 +236,9 @@ function values_showing(
   const wanted = new Set(texts.map((text) => text.toLowerCase()));
   const named = new Set<string>();
   const values = new Map<string, CellScalar>();
+  const looks = new CellLooks();
   for (const cell of cells) {
-    const text = display_text(cell, column)?.toLowerCase();
+    const text = display_text(cell, column, looks)?.toLowerCase();
     if (text === undefined || !wanted.has(text) || cell.value.kind !== "literal") continue;
     named.add(text);
     const { value } = cell.value;

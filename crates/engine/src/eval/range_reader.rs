@@ -114,6 +114,29 @@ impl<'a> RangeReader<'a> {
         )
     }
 
+    /// The rows and columns the sheet stores of the range.
+    pub(super) const fn stored_shape(&self) -> (usize, usize) {
+        if self.view.is_past_edge {
+            (0, 0)
+        } else {
+            self.view.shape()
+        }
+    }
+
+    /// The range as the formula writes it.
+    pub(super) const fn written(&self) -> CellRange {
+        self.view.written
+    }
+
+    /// Goes on with `rows`, counted from the start of the range, and `columns`.
+    /// The cells past the stored ones are empty.
+    pub(super) const fn cover(&mut self, rows: std::ops::Range<usize>, columns: usize) {
+        self.row = self.row_start + rows.start;
+        self.row_end = self.row_start + rows.end - 1;
+        self.column = self.col_start;
+        self.col_end = self.col_start + columns - 1;
+    }
+
     /// Whether the sheet stores none of the range's cells, so all are empty.
     pub(crate) const fn is_past_edge(&self) -> bool {
         self.view.is_past_edge
@@ -168,7 +191,8 @@ impl<'a> RangeReader<'a> {
             return Ok(None);
         }
 
-        if self.view.is_past_edge {
+        let (rows, columns) = self.stored_shape();
+        if self.row >= self.row_start + rows || self.column >= self.col_start + columns {
             self.advance();
             return Ok(Some(Value::Blank));
         }
@@ -216,10 +240,12 @@ impl<'a> RangeReader<'a> {
         pass: &mut EvalPass<'_>,
     ) -> Result<Value, FormulaError> {
         if self.row >= self.tile_end_row {
+            let (_, columns) = self.stored_shape();
+            let col_end = self.col_end.min(self.col_start + columns - 1);
             self.view
                 .data
                 .cells
-                .touch_tile(self.row, self.col_start, self.col_end);
+                .touch_tile(self.row, self.col_start, col_end);
             self.tile_end_row = self.view.data.cells.next_page_row(self.row);
         }
 

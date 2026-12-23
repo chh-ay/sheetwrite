@@ -21,8 +21,6 @@ const JOB_GROUPS = [
   "browser-sample",
   /** Every shard of Browser Smoke. */
   "browser",
-  /** UI Sweep. */
-  "sweep",
 ] as const;
 type JobGroup = (typeof JOB_GROUPS)[number];
 
@@ -65,11 +63,10 @@ const RULES: readonly (readonly [RegExp, readonly JobGroup[]])[] = [
   [/^scripts\/(?:engine-compare|excel-score|core-edits|export-calls)\.ts$/, ["unit"]],
   // Knip runs in Type Checks & Generated Docs.
   [/^\.knip\.json$/, ["unit"]],
-  [/^scripts\/ui-sweep\//, ["unit", "sweep"]],
 
   [/^bench\//, ["unit", "bench", "docs"]],
   [/^docs\/src\/content\//, ["unit", "docs", "browser-sample"]],
-  [/^docs\//, ["unit", "docs", "browser", "sweep"]],
+  [/^docs\//, ["unit", "docs", "browser"]],
   // The xlsx crate compiles this list in.
   [/^packages\/xlsx\/src\/model\/dax-functions\.ts$/, EVERYTHING],
   [/^packages\//, WITHOUT_RUST],
@@ -112,7 +109,7 @@ export function jobOutputs(groups: ReadonlySet<JobGroup>): Readonly<Record<strin
   const all_shards = Array.from({ length: BROWSER_SHARDS }, (_, index) => index + 1);
   const browser = groups.has("browser") || groups.has("browser-sample");
   // The browser jobs open the built docs, and all but the Rust tests need the packages.
-  const docs = groups.has("docs") || browser || groups.has("sweep");
+  const docs = groups.has("docs") || browser;
   const artifacts = docs || [...groups].some((group) => group !== "rust");
 
   return {
@@ -126,7 +123,6 @@ export function jobOutputs(groups: ReadonlySet<JobGroup>): Readonly<Record<strin
     browser: String(browser),
     browser_shards: JSON.stringify(groups.has("browser") ? all_shards : all_shards.slice(0, 1)),
     browser_total: String(BROWSER_SHARDS),
-    sweep: String(groups.has("sweep")),
   };
 }
 

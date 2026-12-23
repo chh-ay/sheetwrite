@@ -806,16 +806,19 @@ fn an_empty_formula_marks_a_cell_that_an_array_fills() {
 }
 
 #[test]
-fn a_cell_without_a_format_takes_its_rows_or_else_its_columns() {
+fn a_cell_without_a_format_takes_none_from_its_row_or_column() {
     let sheet = "<cols><col min=\"1\" max=\"3\" style=\"1\"/></cols><sheetData>\
-         <row r=\"1\"><c r=\"A1\"><v>1</v></c><c r=\"B1\" s=\"0\"><v>1</v></c><c r=\"D1\"><v>1</v></c></row>\
-         <row r=\"2\" s=\"0\" customFormat=\"1\"><c r=\"A2\"><v>1</v></c></row></sheetData>";
+         <row r=\"1\"><c r=\"A1\"><v>1</v></c><c r=\"B1\" s=\"1\"><v>1</v></c><c r=\"C1\"/><c r=\"D1\"/></row>\
+         <row r=\"2\" s=\"1\" customFormat=\"1\"><c r=\"A2\"><v>1</v></c></row></sheetData>";
     let file = write_workbook(ONE_SHEET, "", sheet);
     let mut workbook = WorkbookReader::open(Cursor::new(file), &Limits::default()).unwrap();
     let mut reader = workbook.sheet(0).unwrap().unwrap();
 
     let mut formats = Vec::new();
+    let mut plain_blanks = Vec::new();
     while let Some(placed) = reader.next_block(&mut Spelled).unwrap() {
+        let blanks = placed.plain_blanks.iter();
+        plain_blanks.extend(blanks.map(|at| (at.row.index(), at.col.index())));
         let columns = placed.block.styles().unwrap().columns();
         for (column, styles) in (placed.first.col.index()..).zip(columns) {
             let rows = (placed.first.row.index()..).zip(styles);
@@ -830,6 +833,7 @@ fn a_cell_without_a_format_takes_its_rows_or_else_its_columns() {
             .find(|(place, _)| *place == at)
             .map(|(_, style)| *style)
     };
-    let shown = [(0, 0), (0, 1), (0, 3), (1, 0)].map(|at| found(at).unwrap_or(0));
-    assert_eq!(shown, [1, 0, 0, 0]);
+    let shown = [(0, 0), (0, 1), (1, 0)].map(found);
+    assert_eq!(shown, [Some(0), Some(1), Some(0)]);
+    assert_eq!(plain_blanks, [(0, 2)]);
 }

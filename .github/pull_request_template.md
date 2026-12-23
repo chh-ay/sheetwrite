@@ -31,7 +31,7 @@ Closes #
 
 ## UI
 
-<!-- Pictures from the `pr-assets` branch at 390 and 1440 px wide, light and dark, plus a close-up. The geometry checks run (control-fit, touch-targets, `test:ui-sweep`), and the keyboard and screen-reader behaviour. -->
+<!-- Pictures from the `pr-assets` branch at 390 and 1440 px wide, light and dark, plus a close-up. The geometry checks run (control-fit, touch-targets), and the keyboard and screen-reader behaviour. -->
 
 ## API
 

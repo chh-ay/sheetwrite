@@ -36,7 +36,7 @@ pub(crate) struct YearMonthDay {
 /// What the user's wall clock shows, as a serial. `recalculateVolatile` of the
 /// TypeScript store converts its date the same way, so both agree in every time
 /// zone.
-pub(super) fn host_clock_serial() -> f64 {
+pub(crate) fn host_clock_serial() -> f64 {
     // Whole milliseconds, so only the division rounds, as in core's `dateToSerial`.
     (local_milliseconds() + UNIX_EPOCH_SERIAL as f64 * MILLISECONDS_PER_DAY) / MILLISECONDS_PER_DAY
 }

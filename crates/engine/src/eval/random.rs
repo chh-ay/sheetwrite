@@ -67,6 +67,19 @@ impl RandomSource {
         self.0.get().state()
     }
 
+    /// A seed for a sequence of its own.
+    pub(super) fn next_seed(&self) -> u64 {
+        let mut generator = self.0.get();
+        let seed = generator.next_u64();
+        self.0.set(generator);
+        seed
+    }
+
+    /// Goes on from `state`, and returns where the sequence was.
+    pub(super) const fn replace_state(&self, state: u64) -> u64 {
+        self.0.replace(SplitMix64::new(state)).state()
+    }
+
     pub(crate) fn next_unit(&self) -> f64 {
         let mut generator = self.0.get();
         let unit = generator.next_unit();

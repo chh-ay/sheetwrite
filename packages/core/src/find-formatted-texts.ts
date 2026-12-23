@@ -1,6 +1,7 @@
 import type { CellStore } from "@sheetwrite/wasm";
 
 import { formulaBarText } from "./cell-input.js";
+import { cellLook } from "./cell-look.js";
 import { isGeneralCode } from "./number-format-kind.js";
 import { NAMED_LOCALES, packedNumberLocale } from "./number-locales.js";
 import { formatNumber } from "./number-texts.js";
@@ -62,7 +63,7 @@ const held_formats = new WeakMap<FindFormatsEngine, Map<number, string>>();
 /** What the engine's Find reads of a sheet's formats, to tell when it changes. */
 function formats_signature({ styles, columns }: FindSheetFormats, look_in: FindLookIn): string {
   const column_formats = columns.map(
-    (column) => `${column?.numberFormat}\u0001${column?.numberLocale}`,
+    (column) => `${cellLook(column).numberFormat}\u0001${column?.numberLocale}`,
   );
 
   // The style table only grows.
@@ -128,7 +129,7 @@ export function numberFormatTable({ styles, columns }: FindSheetFormats): FindFo
   const tag_index = new Map<string, number>();
   for (let col = 0; col < columns.length; col++) {
     const column = columns[col];
-    column_codes[col] = index_of(column?.numberFormat);
+    column_codes[col] = index_of(cellLook(column).numberFormat);
     const tag = column?.numberLocale;
     if (tag === undefined || tag === "en-US") continue;
     let index = tag_index.get(tag);

@@ -21,7 +21,7 @@ export function styleKey(style: CellStyle): string {
     style.verticalAlign ?? ""
   }|${style.indent || ""}|${style.wrap ? 1 : 0}|${style.shrinkToFit ? 1 : 0}|${
     style.textRotation || ""
-  }|${number_format}|${border}`;
+  }|${number_format}|${border}|${style.ignoresColumn ? 1 : 0}`;
 }
 
 const EMPTY_KEY = styleKey(EMPTY);

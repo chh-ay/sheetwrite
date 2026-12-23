@@ -154,7 +154,11 @@ try {
     { generation: 1, reason: "initial" },
   );
   assert.equal(host.querySelectorAll('[role="grid"]').length, 1);
-  assert.equal(host.querySelector("[data-lifecycle-fallback]"), null);
+  // React calls onReady before it renders the state that removes the fallback.
+  await waitFor(
+    () => host.querySelector("[data-lifecycle-fallback]") === null,
+    "the ready grid kept its fallback",
+  );
 
   // A later source change keeps the live grid, its selection and its edits.
   const liveGrid = readyEvent.grid;

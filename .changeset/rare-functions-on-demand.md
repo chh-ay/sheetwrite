@@ -3,7 +3,7 @@
 "@sheetwrite/wasm": minor
 ---
 
-The first download is 9 KB smaller: 21 functions that few workbooks use now load the first time a formula calls one. They join the engine families that hold the functions of their area:
+21 functions that few workbooks use now load the first time a formula calls one, so that pages without them don't download them. They join the engine families that hold the functions of their area:
 
 - `finance`: `PV`, `FV`, `PMT`, `IPMT`, `PPMT`, `NPV`, `IRR` and `RATE`
 - `text`: `PROPER`, `REPT`, `CLEAN`, `CHAR`, `CODE`, `UNICHAR`, `UNICODE` and `NUMBERVALUE`

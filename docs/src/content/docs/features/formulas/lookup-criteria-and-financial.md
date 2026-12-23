@@ -105,11 +105,11 @@ A mismatch or malformed pair list returns `#VALUE!`. Matching result-range error
 ## Lookup semantics
 
 - `INDEX(range, row, [column], [area_num])` uses 1-based indices. A zero row returns the whole column, and a zero column returns the whole row, as an array that spills. An index rounds down, and a negative one returns `#VALUE!`, as in Excel. Without `column`, a range of several rows and columns returns `#REF!`, and a table that a formula calculates gives the whole row, as in `=INDEX({1,2;3,4},2)`. `area_num` selects an area of a union, such as `=INDEX((A1:B2,D1:E2),1,1,2)`; an `area_num` after the last area returns `#REF!`.
-- `MATCH(key, range, 0)` is exact. Match type `1` returns the largest value less than or equal to the key from ascending data. `-1` returns the smallest value greater than or equal to the key from descending data. Of any other match type only the sign counts. Unlike Excel, which returns a result from unsorted data, Sheetwrite returns `#N/A` when the data is not in the order the match type needs.
+- `MATCH(key, range, 0)` is exact. Match type `1` returns the largest value less than or equal to the key from ascending data. `-1` returns the smallest value greater than or equal to the key from descending data. Of any other match type only the sign counts. In unsorted data both find what Excel finds, which may be the wrong row.
 - `VLOOKUP`/`HLOOKUP` use exact matching when the final argument is false. The omitted/true mode uses correctly ordered approximate data and returns the largest value less than or equal to the key.
 - `XLOOKUP` supports exact, next-smaller (`-1`), next-larger (`1`), wildcard (`2`), and regular expression (`3`) match modes; forward/reverse and ordered binary-search modes are accepted. `if_not_found` is optional. If it is omitted—including via an interior empty argument—the result is `#N/A`.
 
-Lookup errors in the scanned range propagate. This differs from Excel: the approximate modes check that the data is sorted and return `#N/A` for unsorted data, where Excel returns a result that may be the wrong row.
+Lookups pass over errors in the list, as in Excel: `=MATCH(5,{1;#N/A;3;4;5},0)` is 5. An error in the result range shows only when the match is in its row.
 
 ## Order of texts
 

@@ -7,6 +7,7 @@
 // with Excel's update options (pivot-update.ts); Defer Layout Update holds
 // the changes until Update.
 
+import { cellLook } from "../cell-look.js";
 import { hierarchyColumns } from "../data-model.js";
 import { h } from "../dom.js";
 import { dropdown } from "../dropdown.js";
@@ -189,9 +190,11 @@ function render_pivot_panel(body: HTMLElement, grid: Grid, sheet: SheetId, id: s
   ): PivotFieldKind => {
     if (type !== "number") return type;
     const sheets = grid.store.getWorkbook().sheets;
-    const own_format = (owner: SheetId, row: number, col: number): string | undefined =>
-      grid.store.getCell({ sheet: owner, row, col }).style.numberFormat;
-    return pivotFieldIsDate(pivot, field, sheets, own_format) ? "date" : type;
+    const format_at = (owner: SheetId, row: number, col: number): string | undefined => {
+      const column = sheets.find((sheet) => sheet.id === owner)?.columns[col];
+      return cellLook(column, grid.store.getCell({ sheet: owner, row, col }).style).numberFormat;
+    };
+    return pivotFieldIsDate(pivot, field, sheets, format_at) ? "date" : type;
   };
 
   /**

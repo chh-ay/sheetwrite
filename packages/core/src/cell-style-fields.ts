@@ -98,7 +98,14 @@ export const MAX_CELL_FONT_SIZE = 409 * PIXELS_PER_POINT;
 /** Widest border a cell style may draw, in CSS pixels. */
 const MAX_BORDER_WIDTH = 64;
 const HEX_COLOR = /^#[0-9a-f]{6}$/iu;
-const BOOLEAN_STYLE_KEYS = ["bold", "italic", "strikethrough", "wrap", "shrinkToFit"] as const;
+const BOOLEAN_STYLE_KEYS = [
+  "bold",
+  "italic",
+  "strikethrough",
+  "wrap",
+  "shrinkToFit",
+  "ignoresColumn",
+] as const;
 const BORDER_SIDE_KEYS = ["all", "top", "right", "bottom", "left"] as const;
 const STYLE_KEYS = new Set<string>([
   ...BOOLEAN_STYLE_KEYS,

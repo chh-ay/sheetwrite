@@ -171,19 +171,19 @@
       "id": 23,
       "status": "ported",
       "source": "exceljs:spec/unit/xlsx/xform/sheet/col-xform.spec.js#Width/Outline",
-      "testName": "pinned external XLSX behavioral vectors > ports cases 23-25 and 45: preserves dimensions, outlines, and row-over-column style precedence"
+      "testName": "pinned external XLSX behavioral vectors > ports cases 23-25 and 45: preserves dimensions and outlines, and gives a cell without a format none of its row's or column's, as Excel does"
     },
     {
       "id": 24,
       "status": "ported",
       "source": "exceljs:spec/unit/xlsx/xform/sheet/row-xform.spec.js#outline/hidden",
-      "testName": "pinned external XLSX behavioral vectors > ports cases 23-25 and 45: preserves dimensions, outlines, and row-over-column style precedence"
+      "testName": "pinned external XLSX behavioral vectors > ports cases 23-25 and 45: preserves dimensions and outlines, and gives a cell without a format none of its row's or column's, as Excel does"
     },
     {
       "id": 25,
       "status": "ported",
       "source": "exceljs:spec/integration/workbook/styles.spec.js#row/column style inheritance",
-      "testName": "pinned external XLSX behavioral vectors > ports cases 23-25 and 45: preserves dimensions, outlines, and row-over-column style precedence"
+      "testName": "pinned external XLSX behavioral vectors > ports cases 23-25 and 45: preserves dimensions and outlines, and gives a cell without a format none of its row's or column's, as Excel does"
     },
     {
       "id": 26,
@@ -304,7 +304,7 @@
       "id": 45,
       "status": "ported",
       "source": "openpyxl:openpyxl/worksheet/tests/test_dimensions.py",
-      "testName": "pinned external XLSX behavioral vectors > ports cases 23-25 and 45: preserves dimensions, outlines, and row-over-column style precedence"
+      "testName": "pinned external XLSX behavioral vectors > ports cases 23-25 and 45: preserves dimensions and outlines, and gives a cell without a format none of its row's or column's, as Excel does"
     }
   ],
   "localOnlyTests": [

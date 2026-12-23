@@ -93,7 +93,8 @@ the anchor shows `#SPILL!` and no partial result appears.
 `A1#` refers to the current spill of `A1` and follows it when it grows or
 shrinks. When one spill reads another, the engine calculates them in dependency
 order, so the reader always sees current values. Spills that read each other
-are a circular reference and show 0. See [Dynamic arrays and spills](/docs/features/formulas/dynamic-arrays-and-spills/#dynamic-arrays-and-spills).
+are a circular reference and show 0. When another formula closes the loop, that
+formula shows 0 and the spill keeps its values, as in Excel. See [Dynamic arrays and spills](/docs/features/formulas/dynamic-arrays-and-spills/#dynamic-arrays-and-spills).
 
 ## Paged data and values still loading
 

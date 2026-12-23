@@ -1,5 +1,6 @@
 import { colToA1 } from "../a1.js";
 import { cellDisplayText } from "../cell-input.js";
+import { cellLook } from "../cell-look.js";
 import { h } from "../dom.js";
 import { dropdown } from "../dropdown.js";
 import { isGeneralCode } from "../number-format-kind.js";
@@ -62,8 +63,7 @@ function cell_text(cell: HistoryDiffCell | null, column: Column | undefined): st
   const { value } = cell;
   if (value === null || value === "") return "Empty";
 
-  const format =
-    cell.style?.numberFormat ?? column?.cellStyle?.numberFormat ?? column?.numberFormat;
+  const { numberFormat: format } = cellLook(column, cell.style);
   if (typeof value === "number" && isGeneralCode(format)) {
     return value.toLocaleString(column?.numberLocale, { maximumSignificantDigits: GENERAL_DIGITS });
   }

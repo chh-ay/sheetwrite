@@ -4,7 +4,7 @@
 "@sheetwrite/xlsx": minor
 ---
 
-A cell can no longer hold a value of kind `"ref"`. Write a formula that names the other cell instead. A formula shows the same value, and it becomes `#REF!` when the row it names is deleted, as in Excel, where a `"ref"` cell went empty.
+**Breaking:** a cell can no longer hold a value of kind `"ref"`. Write a formula that names the other cell instead. A formula shows the same value, and it becomes `#REF!` when the row it names is deleted, as in Excel, where a `"ref"` cell went empty.
 
 Saved documents and operations that hold a `"ref"` value, or a packed block with `refs`, are refused with an error that shows the formula to write. A workbook that an earlier version exported to XLSX with such cells still opens with their formulas, but its Sheetwrite metadata is skipped with an `invalid-metadata` warning.
 

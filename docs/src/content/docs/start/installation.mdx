@@ -178,6 +178,8 @@ Sheetwrite runs only in the browser. A page rendered on the server can include t
 
 With `@sheetwrite/core`, call `initSheetwrite()` with no arguments before you create a grid. It is safe to call more than once: calls at the same time share one start, a failed start can be tried again, and calls after a successful start do nothing. The React, Vue and Svelte components call it for you when they mount.
 
+On a page that starts with a sheet, one more line lets the engine load beside your JavaScript instead of after it: see [Make the first load faster](/docs/start/first-load/).
+
 Sheetwrite's formula engine is a WebAssembly file. Tell `initSheetwrite()` where it is only when your bundler does not find it, or when you serve the file yourself:
 
 ```ts prelude="wasm" partial="requires an explicit asset source" title="Explicit WASM source"

@@ -245,8 +245,9 @@ is 1.
 
 Named `LAMBDA` calls load the engine's `lambda` family, and show `#GETTING_DATA`
 until it arrives.
-Recursive named functions return `#NUM!` past about 226 nested calls with one
-parameter and 255 with two, fewer when each call nests deeper expressions.
+Recursive named functions return `#NUM!` past 255 nested calls when the call
+stands alone, past 226 when something is added to its result, as in `1+F(n-1)`,
+and sooner when each call nests deeper expressions.
 Excel allows 5,460 calls with one parameter and 5,459 with two.
 
 XLSX keeps formula names in native `definedName` elements. Cells and names use

@@ -4,6 +4,7 @@ import {
   initSheetwrite,
   SheetwriteStore,
   toXlsxWorkbook,
+  type Column,
   type ColumnFilter,
   type WorkbookSnapshot,
 } from "@sheetwrite/core";
@@ -232,6 +233,25 @@ describe("AutoFilter XLSX interchange", () => {
     expect(imported.filters).toEqual([
       [1, { kind: "custom", join: "and", conditions: [{ op: "gt", value: 5 }] }],
     ]);
+  });
+
+  it("names a value in a list by the text it shows in its column's format, and finds it by that", async () => {
+    const source = book([
+      sheet("s", "Shares", [["Share"], [0.5], [0.25]], {
+        // As a version before 0.9 could save it.
+        columns: [
+          { key: "a", header: "A", width: 80, type: "number", cellStyle: { numberFormat: "0%" } },
+        ] as unknown as Column[],
+        autoFilter: { range: range("s", 0, 0, 2, 0) },
+        filters: [[0, { kind: "values", values: [0.5] }]],
+      }),
+    ]);
+
+    const bytes = await backend.toXlsxWorkbook(source);
+
+    expect(partText(bytes, "xl/worksheets/sheet1.xml")).toContain('<filter val="50%"/>');
+    const again = sheetAt(await backend.fromXlsxWorkbook(bytes));
+    expect(again.filters).toEqual([[0, { kind: "values", values: [0.5] }]]);
   });
 
   it("round-trips a table's column filters through its table part and shows the rows they hid", async () => {

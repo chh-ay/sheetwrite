@@ -13,6 +13,7 @@ export const ENGINE_LOADER_FILES = [
   "loader-browser.mjs",
   "loader-node.mjs",
   "loader-state.mjs",
+  "page-download.mjs",
   "families.mjs",
   "cell-blocks.mjs",
   "formula-batches.mjs",
@@ -38,6 +39,9 @@ async function copy_engine_loaders(package_directory: string): Promise<void> {
  * of the Brotli bytes.
  */
 const DOC_COMMENT = /^[ \t]*\/\*\*[\s\S]*?\*\/[ \t]*\n/gm;
+
+/** The engine's own address in the glue. Bundlers that move the file find it by this exact form. */
+const ENGINE_URL = "new URL('sheetwrite_wasm_bg.wasm', import.meta.url)";
 
 /**
  * Keep wasm-bindgen's closure-local caches and finalizers isolated per engine.
@@ -72,8 +76,13 @@ export async function generateWasmFactory(
     throw new Error(`Unrecognized wasm-bindgen exports in ${glue_path}`);
   }
 
+  if (source.split(ENGINE_URL).length !== 2) {
+    throw new Error(`Unrecognized engine address in ${glue_path}`);
+  }
+
   const implementation = source
     .replace(DOC_COMMENT, "")
+    .replace(ENGINE_URL, "engineUrl()")
     .replace(/^export (class|function|const|let) /gm, "$1 ")
     .replace(/^export \{[^}]*\};?\s*$/gm, "")
     .replace(/ptr => wasm\./g, "ptr => wasm?.")
@@ -111,6 +120,12 @@ let publishedModule;
 
 export function adoptPublishedModule(module) {
     publishedModule ??= module;
+}
+
+// Where the engine lies when an app names no address. The loader compares the page's early
+// download with it, so both have to come from this one expression.
+export function engineUrl() {
+    return ${ENGINE_URL};
 }
 
 // Engine families. The primary imports a placeholder for each function of a family module;

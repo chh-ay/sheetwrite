@@ -1,6 +1,7 @@
 import type { CellStore, SourceSnapshot, WindowView } from "@sheetwrite/wasm";
 
 import { cellErrorCode } from "../cell-error.js";
+import { cellLook } from "../cell-look.js";
 import type { ConditionalPaint } from "../conditional-draw.js";
 import {
   isFormulaPredicate,
@@ -1164,15 +1165,16 @@ export class StoreWindowReader {
   /** The source number format of each row and column field of `pivot`; see `pivotAxisFormats`. */
   axisFormatsOf(pivot: PivotDefinition): PivotAxisFormats | null {
     return pivotAxisFormats(pivot, this.sheets.workbook.sheets, (owner, row, col) =>
-      this.own_number_format(owner, row, col),
+      this.shown_number_format(owner, row, col),
     );
   }
 
-  /** The number format of a cell's own style, without its column's. */
-  private own_number_format(sheet: SheetId, row: number, col: number): string | undefined {
-    if (this.sheets.find(sheet) === undefined) return undefined;
-    return this.styles.get(this.wasm.cellStyleId(this.sheets.handleOf(sheet), row, col))
-      .numberFormat;
+  private shown_number_format(sheet: SheetId, row: number, col: number): string | undefined {
+    const column = this.sheets.find(sheet)?.columns[col];
+    if (column === undefined) return undefined;
+
+    const style_id = this.wasm.cellStyleId(this.sheets.handleOf(sheet), row, col);
+    return cellLook(column, this.styles.get(style_id)).numberFormat;
   }
 
   private merge_hyperlink_styles(window: StyleOverlayWindow, sheet: SheetId): void {

@@ -26,10 +26,7 @@ use super::{not_loaded, range_union, sheet_envelopes, EvalAt, EvalPass};
 /// read (`A1:INDEX(B1:B9,3)` covers `A1:B3`), and the operator covers every
 /// cell between them, read or not.
 pub(crate) fn read_envelopes(reads: &ReadSet) -> impl Iterator<Item = CellRange> {
-    let cells = reads
-        .cells
-        .iter()
-        .map(|cell| CellRange::new(cell.sheet, cell.row, cell.column, cell.row, cell.column));
+    let cells = reads.cells.iter().map(|&cell| CellRange::of_cell(cell));
     sheet_envelopes(cells.chain(reads.ranges.iter().copied())).into_iter()
 }
 

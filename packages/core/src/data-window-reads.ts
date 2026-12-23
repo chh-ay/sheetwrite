@@ -3,7 +3,7 @@
 // `getDataWindow` is read one packed window per chunk; a custom store without
 // it is read through `getCell`, its single-cell contract.
 
-import type { CellScalar } from "./types/cell.js";
+import type { CellScalar, CellStyle } from "./types/cell.js";
 import type { SheetId } from "./types/coordinates.js";
 import type { Store } from "./types/store.js";
 
@@ -26,11 +26,8 @@ export interface RowSpan {
   readonly endCol: number;
 }
 
-/**
- * Visits a cell's resolved value and the number format of the cell's own
- * style (without its column's default); returns false to stop the scan.
- */
-export type CellVisitor = (value: CellScalar, numberFormat: string | undefined) => boolean;
+/** Visits a cell's resolved value and its own style; returns false to stop the scan. */
+export type CellVisitor = (value: CellScalar, own: CellStyle | undefined) => boolean;
 
 /** Visit the cells of a column span top to bottom. */
 export function scanColumnValues(store: Store, span: ColumnSpan, visit: CellVisitor): void {
@@ -44,10 +41,7 @@ export function scanColumnValues(store: Store, span: ColumnSpan, visit: CellVisi
     for (let row = chunk_start; row < chunk_end; row++) {
       const index = row - chunk_start;
       const keep_going = window
-        ? visit(
-            window.values[index] ?? null,
-            window.styles[window.styleIds[index] ?? 0]?.numberFormat,
-          )
+        ? visit(window.values[index] ?? null, window.styles[window.styleIds[index] ?? 0])
         : visit_cell(store, sheet, row, col, visit);
       if (!keep_going) return;
     }
@@ -63,10 +57,7 @@ export function scanRowValues(store: Store, span: RowSpan, visit: CellVisitor): 
 
   for (let offset = 0; offset < width; offset++) {
     const keep_going = window
-      ? visit(
-          window.values[offset] ?? null,
-          window.styles[window.styleIds[offset] ?? 0]?.numberFormat,
-        )
+      ? visit(window.values[offset] ?? null, window.styles[window.styleIds[offset] ?? 0])
       : visit_cell(store, sheet, row, start_col + offset, visit);
     if (!keep_going) return;
   }
@@ -91,5 +82,5 @@ function visit_cell(
   visit: CellVisitor,
 ): boolean {
   const cell = store.getCell({ sheet, row, col });
-  return visit(cell.resolved, cell.style.numberFormat);
+  return visit(cell.resolved, cell.style);
 }

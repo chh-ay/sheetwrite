@@ -890,7 +890,11 @@ describe("raw spec-authored OOXML fidelity", () => {
         ],
       ]),
     ]);
-    const written = await backend.toXlsxWorkbook(typed);
+    const export_report = collectWarnings();
+    const written = await backend.toXlsxWorkbook(typed, { onWarning: export_report.onWarning });
+    expect(export_report.warnings).toEqual([
+      expect.objectContaining({ cell: "C1", message: expect.stringContaining("#GETTING_DATA") }),
+    ]);
     expect(partText(written, "xl/worksheets/sheet1.xml")).toContain(
       '<c r="A1" vm="1" t="e"><v>#VALUE!</v></c><c r="B1" vm="2" t="e"><v>#VALUE!</v></c><c r="C1" t="e"><v>#N/A</v></c>',
     );

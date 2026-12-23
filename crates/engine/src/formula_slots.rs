@@ -751,6 +751,40 @@ fn unique_names(names: Vec<String>) -> Vec<String> {
     unique
 }
 
+/// A value for some formulas. Ids are dense, so a list of places finds one
+/// without a hash table for each type of value.
+#[derive(Default)]
+pub(crate) struct FormulaMap<T> {
+    /// By the index of an id: one more than its place in `entries`, or 0.
+    places: Vec<usize>,
+    entries: Vec<(FormulaId, T)>,
+}
+
+impl<T> FormulaMap<T> {
+    pub(crate) fn get(&self, id: FormulaId) -> Option<&T> {
+        let place = self.places.get(id.index())?.checked_sub(1)?;
+        self.entries.get(place).map(|(_, value)| value)
+    }
+
+    /// The value of `id`, which is `value` when it had none.
+    pub(crate) fn get_or_insert(&mut self, id: FormulaId, value: T) -> &mut T {
+        if self.places.len() <= id.index() {
+            self.places.resize(id.index() + 1, 0);
+        }
+        let place = &mut self.places[id.index()];
+        if *place == 0 {
+            self.entries.push((id, value));
+            *place = self.entries.len();
+        }
+        &mut self.entries[*place - 1].1
+    }
+
+    /// In the order they were inserted.
+    pub(crate) fn iter(&self) -> impl Iterator<Item = &(FormulaId, T)> {
+        self.entries.iter()
+    }
+}
+
 /// The selected ids are also the queue, so each formula enters the pass once.
 #[derive(Default)]
 pub(crate) struct FormulaWork {
@@ -881,6 +915,8 @@ pub(crate) struct FormulaResults {
     /// loop.
     pub(crate) visiting: FormulaBits,
     pub(crate) unfinished: crate::eval::UnfinishedFormulas,
+    /// Set while spills run in waves.
+    pub(crate) waves: Option<Box<crate::eval::Waves>>,
     range_sums: RangeSums,
     lookups: crate::eval::LookupStates,
     /// Pass state most passes never use. Boxed and created on first use, so
@@ -980,6 +1016,12 @@ impl RangeSums {
 }
 
 impl FormulaResults {
+    /// Out of line, so its many callers share one copy.
+    #[inline(never)]
+    pub(crate) fn waves(&mut self) -> &mut crate::eval::Waves {
+        self.waves.get_or_insert_default()
+    }
+
     /// Reuse cleared work storage, never values from a previous pass.
     pub(crate) fn take_work(&mut self) -> FormulaWork {
         std::mem::take(&mut self.work)

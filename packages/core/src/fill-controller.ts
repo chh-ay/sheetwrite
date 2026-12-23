@@ -5,6 +5,7 @@
 
 import { shiftA1Refs } from "./a1.js";
 import { cellDisplayText } from "./cell-input.js";
+import { cellLook } from "./cell-look.js";
 import type { CustomList } from "./custom-lists.js";
 import {
   detectFillSeries,
@@ -160,9 +161,10 @@ export class FillController {
     const col = !vertical && end.c0 < source.rect.c0 ? end.c0 : end.c1;
     const write = this.write(plan, row, col);
     if (write.value.kind === "error") return write.value.error;
-    return write.value.kind === "literal"
-      ? cellDisplayText(write.value.value, write.style.numberFormat)
-      : null;
+    if (write.value.kind !== "literal") return null;
+
+    const { numberFormat: format } = cellLook(this.deps.sheet().columns[col], write.style);
+    return cellDisplayText(write.value.value, format);
   }
 
   /**
@@ -298,13 +300,11 @@ export class FillController {
       rect,
       dataRow: data_row,
       unread,
-      cells: this.read_cells(coordinates, unread).map((cell, index) => ({
-        ...cell,
-        kind:
-          columns[coordinates[index]?.col ?? -1]?.type === "date"
-            ? "date"
-            : numberFormatDateKind(cell.style.numberFormat),
-      })),
+      cells: this.read_cells(coordinates, unread).map((cell, index) => {
+        const column = columns[coordinates[index]?.col ?? -1];
+        const { numberFormat: format } = cellLook(column, cell.style);
+        return { ...cell, kind: column?.type === "date" ? "date" : numberFormatDateKind(format) };
+      }),
     };
   }
 

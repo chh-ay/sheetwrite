@@ -2,7 +2,8 @@ import type { SnapshotValidationOptions } from "./document-protocol.js";
 import { availableEngine, buildOnLentEngine, requestedFamiliesLoaded } from "./engine.js";
 import { storeEngine } from "./store/engine-registry.js";
 import type { WorkbookSnapshot } from "./types/document.js";
-import { loadXlsxExport, XlsxStoreCells } from "./xlsx-store-cells.js";
+import { loadXlsxExport } from "./xlsx-export-modules.js";
+import { XlsxStoreCells } from "./xlsx-store-cells.js";
 
 /** The cells of `snapshot`, which fits `limits`, with the results of its formulas. */
 export async function cellsOfSnapshot(

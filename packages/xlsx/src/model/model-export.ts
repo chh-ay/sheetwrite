@@ -25,6 +25,7 @@
 
 import type {
   CellScalar,
+  CellStyle,
   DashboardItemExport,
   DataModel,
   PivotDefinition,
@@ -35,7 +36,7 @@ import type {
   WorkbookTable,
   XlsxWorkbookExportContext,
 } from "@sheetwrite/core";
-import { numberFormatDateKind } from "@sheetwrite/core/codec";
+import { CellLooks, numberFormatDateKind } from "@sheetwrite/core/codec";
 
 import { elementXml } from "../chart-xml.js";
 import { RELATIONSHIPS_NS } from "../format.js";
@@ -113,7 +114,8 @@ interface SourceTable {
 /** Values of each cell of a sheet, by row and column, for the cells a table covers. */
 class SheetValues {
   private readonly literals = new Map<string, CellScalar>();
-  private readonly formats = new Map<string, string>();
+  private readonly styles = new Map<string, CellStyle>();
+  private readonly looks = new CellLooks();
 
   constructor(
     private readonly sheet: SheetSnapshot,
@@ -122,7 +124,7 @@ class SheetValues {
     for (const block of sheet.cells) {
       for (const cell of block.cells) {
         const key = `${block.startRow + cell.rowOffset}:${block.startCol + cell.colOffset}`;
-        if (cell.style?.numberFormat !== undefined) this.formats.set(key, cell.style.numberFormat);
+        if (cell.style) this.styles.set(key, cell.style);
         const value = cell.value;
         if (value.kind === "literal") this.literals.set(key, value.value);
         else if (value.kind === "error") throw new ModelRefusal(`table cell ${key} holds an error`);
@@ -145,8 +147,9 @@ class SheetValues {
   }
 
   isDate(row: number, col: number): boolean {
-    const format = this.formats.get(`${row}:${col}`) ?? this.sheet.columns[col]?.numberFormat;
-    return numberFormatDateKind(format) === "date" || this.sheet.columns[col]?.type === "date";
+    const column = this.sheet.columns[col];
+    const { numberFormat: format } = this.looks.of(column, this.styles.get(`${row}:${col}`));
+    return numberFormatDateKind(format) === "date" || column?.type === "date";
   }
 }
 

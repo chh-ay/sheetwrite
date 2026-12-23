@@ -18,7 +18,7 @@ instead of its text, so `ISNA` of the cell is true again.
 Deleting a sheet whose cells are not all loaded clears the undo history, as
 deleting a sheet does in Excel.
 
-Changed API:
+**Breaking:**
 
 - Before: `applyTransaction` answered `{ status: "noop", reason: "incomplete-data" }`.
   After: `{ status: "rejected", issues: [{ kind: "incomplete-data", ranges, message, … }] }`.

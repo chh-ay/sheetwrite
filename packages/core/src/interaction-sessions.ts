@@ -15,14 +15,9 @@ import {
   fontFor,
 } from "./canvas-paint.js";
 import type { CellCommand } from "./cell-commands.js";
-import {
-  cellNumberFormat,
-  entryStyle,
-  entryText,
-  type OpenedCell,
-  typedEntry,
-} from "./cell-entry.js";
+import { entryStyle, entryText, type OpenedCell, typedEntry } from "./cell-entry.js";
 import { cellEditText } from "./cell-input.js";
+import { cellLook } from "./cell-look.js";
 import type { ClientBox, ContextMenu } from "./context-menu.js";
 import type { CustomEditorController } from "./custom-editor.js";
 import type { CustomList } from "./custom-lists.js";
@@ -595,7 +590,7 @@ export class InteractionSessions {
           cellEditText(
             cell.resolved,
             column.type,
-            cellNumberFormat(cell.style, column),
+            cellLook(column, cell.style).numberFormat,
             column.numberLocale,
           ),
         label: this.editor_label(view_row, address.col),
@@ -886,7 +881,7 @@ export class InteractionSessions {
         const rule = this.broken_rule(patches);
         if (rule) {
           const shown = {
-            numberFormat: cellNumberFormat(style, column),
+            numberFormat: cellLook(column, style).numberFormat,
             locale: column?.numberLocale,
           };
           const text =
@@ -1040,7 +1035,7 @@ export class InteractionSessions {
     const formula = this.deps.store.getFormula(data_addr);
     const cell = this.deps.store.getCell(data_addr);
     const current = cell.resolved;
-    const number_format = cellNumberFormat(cell.style, column);
+    const { numberFormat: number_format } = cellLook(column, cell.style);
     const text =
       initial ??
       formula ??
@@ -1241,7 +1236,7 @@ export class InteractionSessions {
    * formula, which edit left-aligned unless the column type is numeric.
    */
   private editor_look(column: Column, own: CellStyle, shown: CellScalar): EditorLook {
-    const style = column.cellStyle === undefined ? own : { ...column.cellStyle, ...own };
+    const style = cellLook(column, own);
     const theme = this.deps.theme();
     const underline = style.underline;
     const lines = [

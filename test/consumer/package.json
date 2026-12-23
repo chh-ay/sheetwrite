@@ -9,7 +9,8 @@
     "bundle:frameworks": "vite build",
     "runtime:families": "bun run ./src/runtime-families.mjs",
     "runtime:queries": "node ./src/runtime-queries.mjs && bun run ./src/runtime-queries.mjs",
-    "runtime:entries": "node ./src/runtime-entries.mjs && bun run ./src/runtime-entries.mjs"
+    "runtime:entries": "node ./src/runtime-entries.mjs && bun run ./src/runtime-entries.mjs",
+    "runtime:saves": "node ./src/runtime-saves.mjs && bun run ./src/runtime-saves.mjs"
   },
   "dependencies": {
     "@sheetwrite/charts": "file:artifacts/sheetwrite-charts.tgz",

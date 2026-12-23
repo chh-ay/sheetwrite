@@ -6,6 +6,7 @@
 // collapsed item's rows stay under it, as its totals count them.
 // https://support.microsoft.com/en-us/excel/expand-collapse-or-show-details-in-a-pivottable-or-pivotchart
 
+import { CellLooks } from "../cell-look.js";
 import { gridAlert } from "../grid-dialogs.js";
 import { sourceDataRange } from "../pivot-source-cells.js";
 import { newSheetShape, nextSheetName } from "../sheet-commands.js";
@@ -75,14 +76,7 @@ function read_rows(
   const columns = Array.from({ length: width }, (_, offset) => range.start.col + offset);
   const sheet_columns =
     grid.store.getWorkbook().sheets.find((sheet) => sheet.id === range.sheet)?.columns ?? [];
-  const column_formats = columns.map((col) => {
-    const column = sheet_columns[col];
-    return (
-      column?.cellStyle?.numberFormat ??
-      column?.numberFormat ??
-      (column?.type === "date" ? "m/d/yyyy" : undefined)
-    );
-  });
+  const looks = new CellLooks();
   const values: CellScalar[] = [];
   const formats: (string | undefined)[] = [];
   let at = 0;
@@ -113,10 +107,10 @@ function read_rows(
               col: range.start.col + offset,
             });
         values.push(window ? (window.values[index] ?? null) : (cell?.resolved ?? null));
-        const own = window
-          ? window.styles[window.styleIds[index] ?? 0]?.numberFormat
-          : cell?.style.numberFormat;
-        formats.push(own ?? column_formats[offset]);
+        const own = window ? window.styles[window.styleIds[index] ?? 0] : cell?.style;
+        const column = sheet_columns[range.start.col + offset];
+        const { numberFormat: format } = looks.of(column, own);
+        formats.push(format ?? (column?.type === "date" ? "m/d/yyyy" : undefined));
       }
     }
     at = end;

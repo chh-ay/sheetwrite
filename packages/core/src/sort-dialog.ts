@@ -17,6 +17,7 @@
 
 import { colToA1 } from "./a1.js";
 import { type CellCommandsHost, selectedRegion } from "./cell-commands.js";
+import { cellLook } from "./cell-look.js";
 import { customListsDialog, type CustomListsDialogHost } from "./custom-lists-dialog.js";
 import type { CustomList } from "./custom-lists.js";
 import { readRowValues } from "./data-window-reads.js";
@@ -162,10 +163,8 @@ export function sortDialogCommand(host: SortDialogHost): void {
         continue;
       }
       const column = sheet_columns[col];
-      const format =
-        store.getCell({ sheet: range.sheet, row: first_row, col }).style?.numberFormat ??
-        column?.cellStyle?.numberFormat ??
-        column?.numberFormat;
+      const { style } = store.getCell({ sheet: range.sheet, row: first_row, col });
+      const { numberFormat: format } = cellLook(column, style);
       const date = column?.type === "date" || numberFormatDateKind(format) === "date";
       column_orders.push(date ? DATE_ORDERS : NUMBER_ORDERS);
     }

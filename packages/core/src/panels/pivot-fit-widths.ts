@@ -10,6 +10,7 @@
 // pivot's labels repeat from one edit to the next.
 
 import { cellDisplayText } from "../cell-input.js";
+import { cellLook } from "../cell-look.js";
 import type { FitMeasure } from "../pivot-fit.js";
 import type { CellStyle, Column } from "../types/cell.js";
 import type { VisibleWindowView } from "../types/store.js";
@@ -56,8 +57,7 @@ export function fittedWidths(
     const style_at = (id: number) => {
       let entry = styles.get(id);
       if (entry === undefined) {
-        const own = view.styles[id] ?? {};
-        const style = column.cellStyle ? { ...column.cellStyle, ...own } : own;
+        const style = cellLook(column, view.styles[id]);
         entry = { style, font: measure.fontOf(style) };
         styles.set(id, entry);
       }
@@ -76,11 +76,7 @@ export function fittedWidths(
       const id = view.styleIds[at] ?? 0;
       if (typeof value !== "number") {
         const { style, font } = style_at(id);
-        const text = cellDisplayText(
-          value,
-          style.numberFormat ?? column.numberFormat,
-          column.numberLocale,
-        );
+        const text = cellDisplayText(value, style.numberFormat, column.numberLocale);
         width = Math.max(width, width_of(font, text));
         continue;
       }
@@ -98,11 +94,10 @@ export function fittedWidths(
     }
     for (const [id, { max, min, fractions }] of candidates) {
       const { style, font } = style_at(id);
-      const format = style.numberFormat ?? column.numberFormat;
       for (const value of [max, min, ...fractions]) {
         width = Math.max(
           width,
-          width_of(font, cellDisplayText(value, format, column.numberLocale)),
+          width_of(font, cellDisplayText(value, style.numberFormat, column.numberLocale)),
         );
       }
     }

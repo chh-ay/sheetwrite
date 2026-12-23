@@ -4,6 +4,7 @@
 import { colToA1 } from "./a1.js";
 import { AutoFilterMenu, type AutoFilterMenuRequest } from "./autofilter-menu.js";
 import { parseTypedNumber } from "./cell-input.js";
+import { cellLook } from "./cell-look.js";
 import { formatNumber } from "./number-texts.js";
 import { autoFilterBody, type FilterScope, filterScopeAt, lowerBound } from "./store/autofilter.js";
 import type { StoreDataEngine } from "./store/data-engine.js";
@@ -69,8 +70,9 @@ export function openAutoFilterMenu(host: AutoFilterHost, row: number, col: numbe
 
 /**
  * Whether a column's dropdown offers Number, Text or Date Filters. As in
- * Excel, the kind of most listed values wins: a number in a date format is a
- * date. A date column is dates; a column with no values goes by its type.
+ * Excel, the kind of most listed values wins: a number that `formats` shows as
+ * a date is a date. A date column is dates; a column with no values goes by
+ * its format and type.
  */
 export function filterColumnKind(
   column: Column | undefined,
@@ -83,14 +85,14 @@ export function filterColumnKind(
   let texts = 0;
   for (const [index, value] of values.entries()) {
     if (typeof value === "number") {
-      if (DATE_FORMAT.test(formats[index] ?? column?.numberFormat ?? "")) dates++;
+      if (DATE_FORMAT.test(formats[index] ?? "")) dates++;
       else numbers++;
     } else if (value !== null && value !== "") {
       texts++;
     }
   }
   if (dates + numbers + texts === 0) {
-    if (DATE_FORMAT.test(column?.numberFormat ?? "")) return "date";
+    if (DATE_FORMAT.test(cellLook(column).numberFormat ?? "")) return "date";
     return column?.type === "number" || column?.type === "currency" ? "number" : "text";
   }
   if (dates >= numbers && dates >= texts) return "date";
@@ -124,15 +126,15 @@ function auto_filter_request(
     AUTO_FILTER_VALUE_LIMIT,
   );
   const kind = filterColumnKind(column, values, formats);
-  // Each listed value shows as its first cell shows it, else in the column's
-  // format. Typed condition values take the format of the first listed date.
+  // Each listed value shows as its first cell shows it. Typed condition values
+  // take the format of the first listed date, else the column's.
   const format_of = new Map<CellScalar, string | undefined>();
   for (const [index, value] of values.entries()) format_of.set(value, formats[index]);
   const typed_format =
     (kind === "date" ? formats.find((code) => DATE_FORMAT.test(code ?? "")) : undefined) ??
-    column?.numberFormat;
+    cellLook(column).numberFormat;
   const shown_format = (value: number): string | undefined =>
-    format_of.has(value) ? (format_of.get(value) ?? column?.numberFormat) : typed_format;
+    format_of.has(value) ? format_of.get(value) : typed_format;
   const format = (value: CellScalar): string =>
     typeof value === "number"
       ? formatNumber(value, shown_format(value), column?.numberLocale)
@@ -150,9 +152,7 @@ function auto_filter_request(
         : format(header_value),
     kind,
     // As in Excel, only numbers that show as dates group by year, month and day.
-    isDate: (value) =>
-      column?.type === "date" ||
-      DATE_FORMAT.test(format_of.get(value) ?? column?.numberFormat ?? ""),
+    isDate: (value) => column?.type === "date" || DATE_FORMAT.test(format_of.get(value) ?? ""),
     values,
     counts,
     kept,

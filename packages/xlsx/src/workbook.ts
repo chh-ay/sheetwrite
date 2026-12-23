@@ -4,7 +4,12 @@ import type {
   XlsxWorkbookExportContext,
   XlsxWorkbookOptions,
 } from "@sheetwrite/core";
-import { borrowEngine, cellsOfSnapshot, type XlsxStoreCells } from "@sheetwrite/core/codec";
+import {
+  borrowEngine,
+  cellsOfSnapshot,
+  isDevelopmentBuild,
+  XlsxStoreCells,
+} from "@sheetwrite/core/codec";
 
 import { admitPreserved, keptDataModelFresh, preparePreserved } from "./preservation.js";
 import { readCheckedWorkbook, readWorkbook } from "./reader.js";
@@ -83,6 +88,19 @@ async function with_engine<T>(import_workbook: () => Promise<T>): Promise<T> {
   }
 }
 
+let has_told_of_two_cores = false;
+
+/** Tells once, in development, about a second copy of core: a page then downloads both, engines too. */
+function tell_of_two_cores(cells: XlsxStoreCells): void {
+  if (has_told_of_two_cores || cells instanceof XlsxStoreCells || !isDevelopmentBuild()) return;
+
+  has_told_of_two_cores = true;
+  console.warn(
+    "Sheetwrite: this app has two copies of @sheetwrite/core, one of its own and one for @sheetwrite/xlsx. " +
+      "`npm ls @sheetwrite/core` shows their versions. Install both packages in the same version.",
+  );
+}
+
 async function* workbook_bytes(
   input: WorkbookSnapshot,
   options: XlsxWorkbookOptions | undefined,
@@ -96,6 +114,8 @@ async function* workbook_bytes(
     const hook = await write_hook(snapshot, context, export_context.sourceTracked === true);
     if (export_context.cells === undefined) {
       copy = await cellsOfSnapshot(snapshot, engineSnapshotLimits(context));
+    } else {
+      tell_of_two_cores(export_context.cells);
     }
     const cells = export_context.cells ?? copy;
     yield* streamWorkbook(snapshot, context, hook, export_context, cells);

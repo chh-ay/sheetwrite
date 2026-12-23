@@ -335,15 +335,14 @@ impl CellStore {
         let count = match arguments {
             [] => self.tab_order().len(),
             [Ast::SheetSpan(span)] => span.sheets.len(),
-            [value] if self.is_reference(value, sheet, pass, depth) => 1,
-            [value] => {
-                return match self.eval_ast(value, sheet, pass, depth + 1) {
-                    Value::Error(error) => Err(error),
-                    Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Blank => {
-                        Err(FormulaError::Na)
-                    }
-                };
-            }
+            [value] => match self.eval_argument(value, EvalAt::new(sheet, depth + 1), pass) {
+                Argument::Reference(_) => 1,
+                Argument::Value(Value::Error(error)) => return Err(error),
+                Argument::Array(_)
+                | Argument::Value(
+                    Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Blank,
+                ) => return Err(FormulaError::Na),
+            },
             _ => return Err(FormulaError::Value),
         };
 
@@ -380,8 +379,8 @@ impl CellStore {
     }
 }
 
-/// Whether the formula `ast` in cell `own` may read the value of its own
-/// cell. A reference that FORMULATEXT, ISFORMULA, ROW, COLUMN, ROWS,
+/// Whether the formula `ast` may read the value of one of its `own` cells: its
+/// cell, or all that its spill fills. A reference that FORMULATEXT, ISFORMULA, ROW, COLUMN, ROWS,
 /// COLUMNS, ISREF or AREAS takes, or that CELL takes for an `address`,
 /// `row` or `col`, reads only positions or formulas, so `=FORMULATEXT(A1)`
 /// in A1 or `=ROWS(A:A)` in column A is no circular reference (verified in
@@ -391,7 +390,7 @@ impl CellStore {
     clippy::wildcard_enum_match_arm,
     reason = "every other node is checked through its children"
 )]
-pub(crate) fn reads_own_value(ast: &Ast, own: AbsCellKey) -> bool {
+pub(crate) fn reads_own_value(ast: &Ast, own: CellRange) -> bool {
     match ast {
         Ast::Cell(row, column, _) => covers(own, own.sheet, (*row, *column), (*row, *column)),
         Ast::AbsCell(sheet, row, column, _) => {
@@ -447,7 +446,7 @@ pub(crate) fn reads_own_value(ast: &Ast, own: AbsCellKey) -> bool {
     clippy::wildcard_enum_match_arm,
     reason = "every other expression is read for its value"
 )]
-fn reference_reads_own_value(argument: &Ast, own: AbsCellKey) -> bool {
+fn reference_reads_own_value(argument: &Ast, own: CellRange) -> bool {
     match argument {
         Ast::Cell(..)
         | Ast::AbsCell(..)
@@ -468,11 +467,15 @@ fn reference_reads_own_value(argument: &Ast, own: AbsCellKey) -> bool {
     }
 }
 
-/// Whether the cell or range from `start` to `end` on `sheet` holds `own`.
-fn covers(own: AbsCellKey, sheet: SheetHandle, start: (u32, u32), end: (u32, u32)) -> bool {
-    sheet == own.sheet
-        && (start.0.min(end.0)..=start.0.max(end.0)).contains(&own.row)
-        && (start.1.min(end.1)..=start.1.max(end.1)).contains(&own.column)
+/// Whether the cell or range from `start` to `end` on `sheet` holds a cell of `own`.
+fn covers(own: CellRange, sheet: SheetHandle, start: (u32, u32), end: (u32, u32)) -> bool {
+    own.meets(CellRange::new(
+        sheet,
+        start.0.min(end.0),
+        start.1.min(end.1),
+        start.0.max(end.0),
+        start.1.max(end.1),
+    ))
 }
 
 /// The argument of a call of `func` that it reads only as a position.

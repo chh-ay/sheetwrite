@@ -350,6 +350,10 @@ export const VERIFY_CI_NODES: readonly CommandNode[] = [
     command: ["bun", "run", "naming:check"],
   },
   {
+    id: "verify:cell-look",
+    command: ["bun", "scripts/check-cell-look.ts"],
+  },
+  {
     id: "verify:packed",
     command: ["bun", "run", "verify:packed"],
   },

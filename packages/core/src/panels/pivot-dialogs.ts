@@ -6,6 +6,7 @@
 // commits one undo step through the public Grid API, with Excel's update
 // options (pivot-update.ts).
 
+import { CellLooks } from "../cell-look.js";
 import { scanColumnValues } from "../data-window-reads.js";
 import type { DialogTabs } from "../dialog-fields.js";
 import type { DialogCode } from "../dialog-host.js";
@@ -800,9 +801,15 @@ interface SourceColumns {
 
 /** Read the data rows of `source`, whose fields are `headers`, for Recommended PivotTables. */
 function read_columns(grid: Grid, source: PivotSource, headers: readonly string[]): SourceColumns {
-  const tables = grid.store.getWorkbook().sheets.flatMap((sheet) => sheet.tables ?? []);
-  const range = sourceDataRange(source, tables);
+  const { sheets } = grid.store.getWorkbook();
+  const range = sourceDataRange(
+    source,
+    sheets.flatMap((sheet) => sheet.tables ?? []),
+  );
   if (range === null) return { fields: [], values: [], rows: 0 };
+
+  const sheet_columns = sheets.find((sheet) => sheet.id === range.sheet)?.columns ?? [];
+  const looks = new CellLooks();
   const rows = range.end.row - range.start.row + 1;
   const read_rows = Math.min(rows, MAX_PREVIEW_ROWS);
   const values: CellScalar[][] = [];
@@ -818,10 +825,11 @@ function read_columns(grid: Grid, source: PivotSource, headers: readonly string[
         startRow: range.start.row,
         endRow: range.start.row + read_rows - 1,
       },
-      (value, format) => {
+      (value, own) => {
         column.push(value);
         if (typeof value === "number") {
           numbers += 1;
+          const { numberFormat: format } = looks.of(sheet_columns[range.start.col + index], own);
           if (numberFormatDateKind(format) === "date") dates += 1;
         }
         return true;

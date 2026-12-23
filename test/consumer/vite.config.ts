@@ -1,9 +1,10 @@
 import { resolve } from "node:path";
+import { sheetwrite } from "@sheetwrite/core/vite";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
 import { defineConfig } from "vite";
 
 export default defineConfig({
-  plugins: [svelte()],
+  plugins: [svelte(), sheetwrite()],
   build: {
     outDir: "dist-vite",
     target: "esnext",

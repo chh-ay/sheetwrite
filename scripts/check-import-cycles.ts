@@ -96,6 +96,8 @@ const STORE_EDGES: Readonly<Record<string, readonly string[]>> = {
   "window-reader.ts": [
     // Reads a persisted typed error's code back from its engine slot.
     "../cell-error.ts",
+    // Gives a pivot field the number format its first source cell shows in.
+    "../cell-look.ts",
     "../conditional-format.ts",
     // Colour scales, data bars, icon sets and rule formulas, loaded on demand.
     "../conditional-draw.ts",
@@ -319,6 +321,7 @@ export const PUBLIC_TYPE_DOMAINS: Readonly<Record<string, PublicTypeDomain>> = {
       "CellValue",
       "CellVerticalAlign",
       "Column",
+      "ColumnCellStyle",
       "ColumnFilter",
       "ConditionalColorPoint",
       "ConditionalDatePeriod",

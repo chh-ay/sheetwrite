@@ -106,9 +106,7 @@ impl<'a> ReadWalk<'a> {
 
             let handle = self.handle;
             for cell in entry.reads.cells.iter().filter(|cell| cell.sheet == handle) {
-                let range =
-                    CellRange::new(cell.sheet, cell.row, cell.column, cell.row, cell.column);
-                self.read_range(range);
+                self.read_range(CellRange::of_cell(*cell));
             }
 
             for &range in entry

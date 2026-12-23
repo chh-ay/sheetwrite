@@ -8,6 +8,7 @@ import * as Browser from "@sheetwrite/core/browser";
 import * as BrowserHistory from "@sheetwrite/core/browser/history";
 import * as Codec from "@sheetwrite/core/codec";
 import * as Dashboards from "@sheetwrite/core/dashboards";
+import * as EngineDownload from "@sheetwrite/core/engine-download";
 import * as ExternalLinks from "@sheetwrite/core/external-links";
 import * as Functions from "@sheetwrite/core/functions";
 import * as History from "@sheetwrite/core/history";
@@ -15,6 +16,7 @@ import * as Pivots from "@sheetwrite/core/pivots";
 import * as Shell from "@sheetwrite/core/shell";
 import * as Sync from "@sheetwrite/core/sync";
 import * as Testing from "@sheetwrite/core/testing";
+import * as Vite from "@sheetwrite/core/vite";
 
 // Node and Bun load core's bundled build (the `node` and `bun` export
 // conditions); bundlers keep the per-module files. Every entry point must
@@ -26,6 +28,7 @@ const entries = {
   "@sheetwrite/core/browser/history": BrowserHistory,
   "@sheetwrite/core/codec": Codec,
   "@sheetwrite/core/dashboards": Dashboards,
+  "@sheetwrite/core/engine-download": EngineDownload,
   "@sheetwrite/core/external-links": ExternalLinks,
   "@sheetwrite/core/functions": Functions,
   "@sheetwrite/core/history": History,
@@ -33,6 +36,7 @@ const entries = {
   "@sheetwrite/core/shell": Shell,
   "@sheetwrite/core/sync": Sync,
   "@sheetwrite/core/testing": Testing,
+  "@sheetwrite/core/vite": Vite,
 };
 for (const name of Object.keys(entries)) {
   if (!/[/\\]dist[/\\]bundled[/\\]/.test(fileURLToPath(import.meta.resolve(name)))) {

@@ -17,7 +17,6 @@ use crate::types::{
 use super::info::error_number;
 use super::number_format::{
     coerced_text, format_number, format_text, general_text, is_malformed, significant,
-    significant_bounds,
 };
 pub(super) use text_value::read_date_time;
 pub(super) use text_value::read_number;
@@ -90,41 +89,6 @@ pub(crate) const fn boolean_text(value: bool) -> &'static str {
         "TRUE"
     } else {
         "FALSE"
-    }
-}
-
-/// The numbers equal to one number at the 15 digits that operators and
-/// criteria compare. Bounds let a scan compare without rounding each cell.
-#[derive(Clone, Copy, Debug)]
-pub(super) struct NumberBand {
-    pub(super) low: f64,
-    pub(super) high: f64,
-}
-
-impl NumberBand {
-    pub(super) fn around(number: f64) -> Self {
-        let (near, far) = significant_bounds(number.abs());
-        if number < 0.0 {
-            Self {
-                low: -far,
-                high: -near,
-            }
-        } else {
-            Self {
-                low: near,
-                high: far,
-            }
-        }
-    }
-
-    pub(super) fn compare(self, number: f64) -> Ordering {
-        if number < self.low {
-            Ordering::Less
-        } else if number > self.high {
-            Ordering::Greater
-        } else {
-            Ordering::Equal
-        }
     }
 }
 

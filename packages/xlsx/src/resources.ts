@@ -279,14 +279,17 @@ export function validateReadSnapshot(snapshot: WorkbookSnapshot, context: XlsxCo
  * `validateReadSnapshot` for the file the grid's File > Open reads: the
  * accepted snapshot comes back as core's check of it, which the store that
  * loads it takes in place of its own validation. Core calls this as the
- * read's last step and admits the check in the same synchronous run.
+ * read's last step and admits the check in the same synchronous run. The
+ * snapshot is never written as text here, so its size as text has no limit.
  */
 export function checkReadSnapshot(
   snapshot: WorkbookSnapshot,
   context: XlsxCodecContext,
   cells?: SnapshotCells,
 ): BuiltSnapshotCheck {
-  return checkBuiltWorkbookSnapshot(snapshot, codec_snapshot_options(context), cells);
+  const options = codec_snapshot_options(context);
+  const limits = { ...options.resourceLimits, maxSerializedBytes: Number.MAX_SAFE_INTEGER };
+  return checkBuiltWorkbookSnapshot(snapshot, { ...options, resourceLimits: limits }, cells);
 }
 
 /**

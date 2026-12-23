@@ -280,7 +280,7 @@ describe("pinned external XLSX behavioral vectors", () => {
     );
   });
 
-  it("ports cases 23-25 and 45: preserves dimensions, outlines, and row-over-column style precedence", async () => {
+  it("ports cases 23-25 and 45: preserves dimensions and outlines, and gives a cell without a format none of its row's or column's, as Excel does", async () => {
     const styles = stylesXml(
       '<fonts count="3"><font/><font><b/></font><font><i/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0"/><xf numFmtId="0" fontId="2" fillId="0" borderId="0"/></cellXfs>',
     );
@@ -293,6 +293,7 @@ describe("pinned external XLSX behavioral vectors", () => {
       { onWarning: on_warning },
     );
     const bold = { bold: true, verticalAlign: "bottom" as const };
+    const plain = { verticalAlign: "bottom" as const, ignoresColumn: true };
     const imported_sheet = sheetAt(imported);
     expect(
       imported_sheet.columns.map(({ width, visible, cellStyle: cell_style }) => ({
@@ -306,11 +307,7 @@ describe("pinned external XLSX behavioral vectors", () => {
     ]);
     expect(imported_sheet.rowMeta).toEqual([[0, { height: 32, hidden: true }]]);
     expect(imported_sheet.rowGroups).toEqual([{ start: 0, end: 1, collapsed: true }]);
-    expect(imported_sheet.cells[0]?.cells.map((cell) => cell.style)).toEqual([
-      bold,
-      { italic: true, verticalAlign: "bottom" },
-      bold,
-    ]);
+    expect(imported_sheet.cells[0]?.cells.map((cell) => cell.style)).toEqual([plain, plain, plain]);
     expect(warnings).toEqual([expect.objectContaining({ code: "unsupported-feature" })]);
   });
 

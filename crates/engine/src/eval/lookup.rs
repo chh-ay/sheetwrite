@@ -425,6 +425,11 @@ impl WrittenShape {
         }
     }
 
+    /// One row or one column, as a list to search has to be.
+    const fn is_vector(self) -> bool {
+        self.rows == 1 || self.columns == 1
+    }
+
     const fn len(self, part: ListPart) -> usize {
         match part {
             ListPart::FirstColumn => self.rows,
@@ -507,7 +512,7 @@ impl LookupArg {
     }
 
     fn value(&self, store: &CellStore, position: usize) -> Option<Value> {
-        let (_, columns) = self.shape();
+        let WrittenShape { columns, .. } = self.written();
         self.cell(store, position.div_euclid(columns), position % columns)
     }
 }
@@ -577,8 +582,7 @@ impl CellStore {
                 }
                 let key = classic_key(scalar(&arguments[0], pass))?;
                 let lookup = self.lookup_arg(&arguments[1], at.deeper(), ListPart::Whole, pass)?;
-                let (lookup_rows, lookup_cols) = lookup.shape();
-                if lookup_rows != 1 && lookup_cols != 1 {
+                if !lookup.written().is_vector() {
                     return Err(FormulaError::Na);
                 }
                 let is_plain_value = lookup.is_plain_value()?;
@@ -616,8 +620,7 @@ impl CellStore {
                 }
 
                 let lookup = self.lookup_arg(&arguments[1], at.deeper(), ListPart::Whole, pass)?;
-                let (lookup_rows, lookup_cols) = lookup.shape();
-                if lookup_rows != 1 && lookup_cols != 1 {
+                if !lookup.written().is_vector() {
                     return Err(FormulaError::Value);
                 }
                 let search = Search::of_modes(
@@ -836,7 +839,7 @@ impl CellStore {
     }
 
     /// The values of an evaluated argument. One value is a 1 × 1 array.
-    fn argument_matrix(
+    pub(super) fn argument_matrix(
         &self,
         argument: Argument,
         at: EvalAt,
@@ -987,8 +990,18 @@ impl CellStore {
         part: ListPart,
         pass: &mut EvalPass<'_>,
     ) -> Result<LookupArg, FormulaError> {
-        let EvalAt { sheet, depth } = at;
-        let reference = range_from_ast(ast, self.name_scope(sheet));
+        let EvalAt { depth, .. } = at;
+        let evaluated = if matches!(ast, Ast::Lambda(_)) {
+            // A LAMBDA that isn't called holds nothing to find.
+            Argument::Value(Value::Blank)
+        } else {
+            self.eval_argument(ast, at.deeper(), pass)
+        };
+        let reference = if let Argument::Reference(Reference::Range(range)) = evaluated {
+            Some(range)
+        } else {
+            None
+        };
         if let Some(range) = reference {
             let written = WrittenShape::of(range);
             let (known, is_repeated) = self.known_list(range, pass);
@@ -1015,28 +1028,10 @@ impl CellStore {
             }
         }
 
-        let mut matrix = match reference {
-            Some(range) => self.eval_range_matrix(range, pass, depth)?,
-            None => match self.eval_dynamic_array(ast, sheet, pass, depth + 1) {
-                Some(array) => {
-                    let evaluated = array?;
-                    evaluated.validate_copies(2)?;
-                    evaluated
-                }
-                // A LAMBDA that isn't called holds nothing to find.
-                None if matches!(ast, Ast::Lambda(_)) => EvalMatrix::new(1, 1, vec![Value::Blank]),
-                None => match self.eval_ast(ast, sheet, pass, depth + 1) {
-                    Value::Error(error) => return Err(error),
-                    value @ (Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Blank) => {
-                        EvalMatrix::new(1, 1, vec![value])
-                    }
-                },
-            },
-        };
+        let mut matrix = self.argument_matrix(evaluated, at, pass)?;
         let is_plain_value = reference.is_none()
             && (matrix.rows, matrix.columns) == (1, 1)
-            && self.gives_one_value(ast, at, pass)
-            && !self.gives_reference(ast, at, pass);
+            && self.gives_one_value(ast, at, pass);
 
         let rows = matrix.rows;
         let columns = matrix.columns;
@@ -1316,8 +1311,9 @@ impl CellStore {
             ListPart::Whole,
             pass,
         )?;
-        let (rows, columns) = list.shape();
-        let is_vector = rows == 1 || columns == 1;
+        let written = list.written();
+        let WrittenShape { rows, columns, .. } = written;
+        let is_vector = written.is_vector();
 
         if !is_vector && arguments.len() == 3 {
             return Err(FormulaError::Na);

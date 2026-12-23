@@ -12,14 +12,15 @@ use crate::store::CellStore;
 use crate::types::{FormulaError, FormulaResult, Value};
 
 use super::analysis::lambda::{call_produces_array, parameter_reference};
+use super::argument::{Argument, Reference};
 use super::array::{ast_produces_array, call_shape, xlookup_returns_array, Shapes};
-use super::branches::branches_are_lifted;
+use super::branches::{branches_are_lifted, returnable_arguments};
 use super::index::index_selects_whole_axis;
 use super::lookup::integer_arg;
 use super::matrix::{add_text_bytes, count_cells_built, range_from_ast, EvalMatrix};
 use super::operators::Operand;
 use super::range_view::ValueRows;
-use super::reference::is_runtime_reference;
+use super::reference::{is_runtime_reference, is_single_cell};
 use super::shape::SizeBound;
 use super::{EvalAt, EvalPass, FORMULA_RECURSION_LIMIT};
 
@@ -413,19 +414,19 @@ impl CellStore {
         at: EvalAt,
         pass: &mut EvalPass<'_>,
     ) -> FormulaResult<Operand> {
-        let EvalAt { sheet, depth } = at;
-        let operand = match self.eval_dynamic_array(argument, sheet, pass, depth + 1) {
-            Some(Ok(matrix)) => Operand::Array(matrix),
-            Some(Err(error)) => Operand::Scalar(Value::Error(error)),
-            None => Operand::Scalar(self.eval_ast(argument, sheet, pass, depth + 1)),
-        };
-
-        let (rows, columns) = operand.shape();
-        if refuses_range && rows * columns > 1 && self.gives_reference(argument, at, pass) {
-            return Err(FormulaError::Value);
-        }
-
-        Ok(operand)
+        Ok(match self.eval_argument(argument, at.deeper(), pass) {
+            Argument::Value(value) => Operand::Scalar(value),
+            Argument::Reference(cell @ Reference::Range(range)) if is_single_cell(range) => {
+                Operand::Scalar(self.eval_one_cell(&cell, at.depth + 1, pass))
+            }
+            Argument::Reference(_) if refuses_range => return Err(FormulaError::Value),
+            array @ (Argument::Reference(_) | Argument::Array(_)) => {
+                match self.argument_matrix(array, at, pass) {
+                    Ok(matrix) => Operand::Array(matrix),
+                    Err(error) => Operand::Scalar(Value::Error(error)),
+                }
+            }
+        })
     }
 
     /// The lifted call: the arguments that take one value evaluated once and
@@ -555,33 +556,30 @@ impl CellStore {
                 continue;
             }
 
-            match self.computed_array(argument, at, pass) {
-                Some(Ok(matrix)) => {
+            let names = self.name_scope(at.sheet);
+            if !ast_produces_array(argument, pass.shapes(names))
+                || range_from_ast(argument, names).is_some()
+            {
+                continue;
+            }
+
+            let evaluated = self.eval_argument(argument, at.deeper(), pass);
+            if matches!(evaluated, Argument::Reference(_)) {
+                shared.arguments.to_mut()[index] = evaluated.into_node();
+                continue;
+            }
+
+            match self.argument_matrix(evaluated, at, pass) {
+                Ok(matrix) => {
                     shared.cells += matrix.values.len();
                     shared.arguments.to_mut()[index] = matrix.into_node();
                 }
-                Some(Err(error)) if index == 0 => shared.source_error = Some(error),
-                Some(Err(_)) | None => {}
+                Err(error) if index == 0 => shared.source_error = Some(error),
+                Err(_) => {}
             }
         }
 
         shared
-    }
-
-    /// The array an argument computes, evaluated once instead of in the call
-    /// for each element. `None` for a value and a reference.
-    fn computed_array(
-        &self,
-        argument: &Ast,
-        at: EvalAt,
-        pass: &mut EvalPass<'_>,
-    ) -> Option<FormulaResult<EvalMatrix>> {
-        let shapes = pass.shapes(self.name_scope(at.sheet));
-        if !ast_produces_array(argument, shapes) || self.gives_reference(argument, at, pass) {
-            return None;
-        }
-
-        self.eval_dynamic_array(argument, at.sheet, pass, at.depth + 1)
     }
 
     /// The whole array of a function that [returns one](returns_array).
@@ -620,7 +618,8 @@ impl CellStore {
 
     /// Whether one element of `argument` is one value to Excel. A one-cell
     /// reference is, and so is what a function or an operator makes of it; a
-    /// one-element array such as `{1}` is an array.
+    /// one-element array such as `{1}` is an array. It is read from the formula
+    /// alone: working a condition out again would double with every nested call.
     pub(super) fn gives_one_value(
         &self,
         argument: &Ast,
@@ -631,7 +630,7 @@ impl CellStore {
         if at.depth > FORMULA_RECURSION_LIMIT || !ast_produces_array(argument, shapes) {
             return true;
         }
-        if self.gives_reference(argument, at, pass) {
+        if self.always_gives_reference(argument, at, pass) {
             return true;
         }
         let mut one = |inner: &Ast| self.gives_one_value(inner, at.deeper(), pass);
@@ -680,12 +679,13 @@ impl CellStore {
         }
     }
 
-    /// Whether `ast` gives a reference, not an array or a value.
+    /// Whether each result that `ast` can give is a reference, as far as the
+    /// formula shows it.
     #[expect(
         clippy::wildcard_enum_match_arm,
         reason = "every other node and function gives an array or a value"
     )]
-    pub(super) fn gives_reference(&self, ast: &Ast, at: EvalAt, pass: &mut EvalPass<'_>) -> bool {
+    fn always_gives_reference(&self, ast: &Ast, at: EvalAt, pass: &mut EvalPass<'_>) -> bool {
         if range_from_ast(ast, self.name_scope(at.sheet)).is_some() {
             return true;
         }
@@ -697,22 +697,17 @@ impl CellStore {
         ) = ast
         {
             let shapes = pass.shapes(self.name_scope(at.sheet));
-            if branches_are_lifted(*func, arguments, shapes) {
-                return false;
-            }
-
-            return self
-                .returned_argument(*func, arguments, at, pass)
-                .and_then(Result::ok)
-                .is_some_and(|picked| self.gives_reference(picked, at.deeper(), pass));
+            return !branches_are_lifted(*func, arguments, shapes)
+                && returnable_arguments(*func, arguments)
+                    .all(|returned| self.always_gives_reference(returned, at.deeper(), pass));
         }
 
         if let Ast::Func(Func::XLookup, arguments, _) = ast {
             let shapes = pass.shapes(self.name_scope(at.sheet));
             return !lifts(Func::XLookup, arguments, shapes)
-                && arguments
-                    .get(2)
-                    .is_some_and(|returned| self.gives_reference(returned, at.deeper(), pass));
+                && arguments.get(2).is_some_and(|returned| {
+                    self.always_gives_reference(returned, at.deeper(), pass)
+                });
         }
 
         if let Ast::Func(func, arguments, _) = ast {
@@ -724,16 +719,15 @@ impl CellStore {
             }
         }
 
-        let mut inner = |argument: &Ast| self.gives_reference(argument, at.deeper(), pass);
+        let mut inner = |argument: &Ast| self.always_gives_reference(argument, at.deeper(), pass);
 
         match ast {
             Ast::Detached(reference) => matches!(reference.target, Ast::Range(..)),
             Ast::LetSlot { expression, .. } => inner(expression),
             Ast::Parameter { .. } => parameter_reference(pass.results.call_frame(), ast).is_some(),
-            Ast::UnknownFunc(_) => self.eval_argument(ast, at, pass).into_reference().is_ok(),
             Ast::Func(Func::Let, arguments, _) => self
                 .with_expanded_let(arguments, at.deeper(), pass, |tree, tree_pass| {
-                    self.gives_reference(&tree, at.deeper(), tree_pass)
+                    self.always_gives_reference(&tree, at.deeper(), tree_pass)
                 })
                 .unwrap_or(false),
             Ast::Func(func, arguments, _) if selects_from_source(*func) => {

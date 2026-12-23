@@ -37,12 +37,32 @@ function with_ranges(entry: unknown): unknown {
   return { ...kept, ranges: [range] };
 }
 
+/** Up to 0.8 `cellStyle` could hold a number format too, which won over the column's own. */
+function with_one_number_format(column: unknown): unknown {
+  if (!is_fields(column)) return column;
+
+  const cell_style = ownValue(column, "cellStyle");
+  if (!is_fields(cell_style) || !Object.hasOwn(cell_style, "numberFormat")) return column;
+
+  const { numberFormat: number_format, ...style } = cell_style;
+  return {
+    ...column,
+    cellStyle: style,
+    ...(number_format === undefined ? {} : { numberFormat: number_format }),
+  };
+}
+
+function with_one_format_each(columns: unknown): unknown {
+  return upgraded(columns, with_one_number_format);
+}
+
 function upgrade_sheet(sheet: unknown): unknown {
   if (!is_fields(sheet)) return sheet;
 
   const all_with_ranges = (list: unknown) => upgraded(list, with_ranges);
   const with_links = with_field(sheet, "hyperlinks", all_with_ranges);
-  return with_field(with_links, "protectedRanges", all_with_ranges);
+  const with_protection = with_field(with_links, "protectedRanges", all_with_ranges);
+  return with_field(with_protection, "columns", with_one_format_each);
 }
 
 function upgrade_operation(operation: unknown): unknown {
@@ -55,6 +75,10 @@ function upgrade_operation(operation: unknown): unknown {
       return with_field(operation, "protectedRange", with_ranges);
     case "addSheet":
       return with_field(operation, "sheet", upgrade_sheet);
+    case "addColumns":
+      return with_field(operation, "columns", with_one_format_each);
+    case "setColumn":
+      return with_field(operation, "patch", with_one_number_format);
     default:
       return operation;
   }

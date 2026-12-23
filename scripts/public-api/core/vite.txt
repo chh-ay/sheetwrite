@@ -1,0 +1,13 @@
+interface SheetwriteViteOptions
+  export interface SheetwriteViteOptions {
+    script?: "inline"
+      | "file";
+  }
+
+interface SheetwriteVitePlugin
+  export interface SheetwriteVitePlugin {
+    readonly name: string;
+  }
+
+function sheetwrite
+  (options?: SheetwriteViteOptions): SheetwriteVitePlugin

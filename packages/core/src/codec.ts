@@ -34,13 +34,17 @@ export {
 } from "./chart-automatic.js";
 export {
   CHART_PALETTES,
+  chartFitsSheets,
   chartLegendOrder,
   type ChartPlot,
   chartPlots,
   chartSeriesKind,
+  chartSourceRanges,
   isChartLiteral,
   isComboChart,
   MAX_CHART_POINTS,
+  MAX_CHARTS_PER_SHEET,
+  sanitizeChartDefinition,
 } from "./chart-definition.js";
 export {
   chartCssColor,
@@ -112,8 +116,10 @@ export {
   type CheckedSnapshot,
   claimStoreBuiltSnapshot,
 } from "./snapshot-check.js";
+export { CellLooks, cellLook } from "./cell-look.js";
 export { isDynamicDateFilter } from "./store/autofilter.js";
 export { MAX_VALIDATION_RULES } from "./store/ranges.js";
+export { styleKey } from "./style-dictionary.js";
 export { sortScalars } from "./text-order.js";
 export {
   DEFAULT_WORKBOOK_TABLE_RESOURCE_LIMITS,
@@ -131,6 +137,7 @@ export {
 } from "./xlsx-cells.js";
 export { PageTurns } from "./page-turns.js";
 export {
+  type SpellFormula,
   type XlsxCellToWrite,
   XlsxFile,
   xlsxFileExcess,
@@ -141,5 +148,6 @@ export {
   type XlsxWorkbookParts,
 } from "./xlsx-file.js";
 export { cellsOfSnapshot } from "./xlsx-snapshot-cells.js";
-export type { SpellFormula, XlsxStoreCells } from "./xlsx-store-cells.js";
+export { XlsxStoreCells } from "./xlsx-store-cells.js";
+export { isDevelopmentBuild } from "./development-build.js";
 export { DEFAULT_XLSX_RESOURCE_LIMITS, XlsxResourceError } from "./xlsx-resource-limits.js";

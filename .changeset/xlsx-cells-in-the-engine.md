@@ -4,9 +4,7 @@
 "@sheetwrite/xlsx": patch
 ---
 
-Opening an `.xlsx` file reads its cells and formulas in the engine. A large workbook opens several times faster and needs much less memory while it opens.
-
-Some files read differently, mostly as Excel reads them:
+The engine reads the cells and formulas of an `.xlsx` file. Some files read differently, mostly as Excel reads them:
 
 - The cells of a shared formula all use the text of its first cell.
 - Of two array formulas that need the same cells, the first one spills; the other cells keep the values saved in the file.

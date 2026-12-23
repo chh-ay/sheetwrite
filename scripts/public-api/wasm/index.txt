@@ -866,6 +866,12 @@ class NumberFormatter
     showText: (text: string, code: string) => string
   }
 
+interface PageDownload
+  export interface PageDownload {
+    readonly address: URL;
+    readonly response: Promise<Response | void>;
+  }
+
 class PivotFields
   class PivotFields {
     [Symbol.dispose]: () => void;

@@ -37,6 +37,9 @@ export function initSync(module) {
     return "/** kept: a string, not a comment */";
 }
 async function __wbg_init(module_or_path) {
+    if (module_or_path === undefined) {
+        module_or_path = new URL('sheetwrite_wasm_bg.wasm', import.meta.url);
+    }
     const imports = __wbg_get_imports();
 }
 `;
@@ -69,5 +72,12 @@ describe("generateWasmFactory", () => {
 
     expect(factory.split("withFamilyPlaceholders(__wbg_get_imports())").length).toBe(3);
     expect(factory).toContain("wasm.__wbindgen_start();\n    familyHook?.(instance);");
+  });
+
+  it("names the engine's address once, for the glue and the loader", async () => {
+    const factory = await generated_factory(GLUE);
+
+    expect(factory.split("sheetwrite_wasm_bg.wasm").length).toBe(2);
+    expect(factory).toContain("module_or_path = engineUrl();");
   });
 });

@@ -113,6 +113,10 @@ pub(crate) struct CellRange {
 }
 
 impl CellRange {
+    pub(crate) const fn of_cell(cell: AbsCellKey) -> Self {
+        Self::new(cell.sheet, cell.row, cell.column, cell.row, cell.column)
+    }
+
     pub(crate) const fn new(
         sheet: SheetHandle,
         row_start: u32,
@@ -127,6 +131,13 @@ impl CellRange {
             row_end,
             col_end,
         }
+    }
+
+    /// Whether some cell is in both.
+    pub(crate) const fn meets(self, other: Self) -> bool {
+        let rows = self.row_start <= other.row_end && other.row_start <= self.row_end;
+        let columns = self.col_start <= other.col_end && other.col_start <= self.col_end;
+        self.sheet.raw() == other.sheet.raw() && rows && columns
     }
 
     pub(crate) const fn contains(self, cell: AbsCellKey) -> bool {
