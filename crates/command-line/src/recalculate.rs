@@ -1,6 +1,8 @@
 use std::io::{self, Write};
 
 use serde::Serialize;
+use sheetwrite_base::Area;
+use sheetwrite_document::A1Reference;
 
 use crate::arguments::RecalculationArguments;
 use crate::calculation::{CalculatedFormula, Calculation, ResultKind};
@@ -44,6 +46,17 @@ struct ChangedResult {
     /// `null` when the file has none.
     saved: Option<CellContent>,
     calculated: CellContent,
+    /// For an array, whose first cell has the two results above.
+    #[serde(flatten)]
+    areas: Option<FilledAreas>,
+}
+
+/// The cells that a formula fills by the file, and now.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct FilledAreas {
+    saved_area: String,
+    area: String,
 }
 
 pub(crate) fn run(asked: &RecalculationArguments) -> Result<Outcome, Failure> {
@@ -102,10 +115,20 @@ impl ChangedResults {
                 formula,
                 saved,
                 calculated,
+                areas,
             } = change;
             match saved {
-                Some(result) => writeln!(output, "{cell}: {result} -> {calculated}  {formula}")?,
-                None => writeln!(output, "{cell}: no result -> {calculated}  {formula}")?,
+                Some(result) => write!(output, "{cell}: {result} -> {calculated}  {formula}")?,
+                None => write!(output, "{cell}: no result -> {calculated}  {formula}")?,
+            }
+            match areas {
+                Some(FilledAreas { saved_area, area }) if saved_area == area => {
+                    writeln!(output, "  (array in {area})")?;
+                }
+                Some(FilledAreas { saved_area, area }) => {
+                    writeln!(output, "  (array in {saved_area} -> {area})")?;
+                }
+                None => writeln!(output)?,
             }
         }
 
@@ -149,11 +172,19 @@ impl ChangedResults {
 
 impl ChangedResult {
     fn of(formula: &CalculatedFormula<'_>) -> Self {
+        let own_cell = Area::new(formula.at, formula.at);
+        let is_array = formula.saved_area != own_cell || formula.area != own_cell;
+        let in_text = |area| A1Reference::new(Some(&formula.sheet.name), area).to_string();
+
         Self {
             cell: formula.location().to_string(),
             formula: formula.text.to_owned(),
             saved: formula.saved.clone(),
             calculated: formula.calculated.clone(),
+            areas: is_array.then(|| FilledAreas {
+                saved_area: in_text(formula.saved_area),
+                area: in_text(formula.area),
+            }),
         }
     }
 }

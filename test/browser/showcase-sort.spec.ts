@@ -60,9 +60,7 @@ test.describe("on a phone", () => {
     // The rows stay in their original order under the sort state: A1 holds the
     // first shared string, ORD-1001.
     expect(orders).toContain('<row r="1"><c r="A1" t="s"><v>0</v></c>');
-    expect(parts.get("xl/sharedStrings.xml")).toContain(
-      '<si><t xml:space="preserve">ORD-1001</t></si>',
-    );
+    expect(parts.get("xl/sharedStrings.xml")).toContain("<si><t>ORD-1001</t></si>");
     expect(orders).toContain(
       '<sortState ref="A1:F40"><sortCondition ref="F1:F40" descending="1"/></sortState>',
     );
