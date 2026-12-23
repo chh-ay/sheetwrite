@@ -460,6 +460,13 @@
   --sw-neighbour-height: 2.375rem;
   /* The tables of types: the Default column, and the sign of a row that opens. */
   --sw-type-default-width: 8.5rem;
+  /* The name and type columns, by window: wide, wider, widest. */
+  --sw-type-name-wide: 17rem;
+  --sw-type-name-wider: 19rem;
+  --sw-type-name-widest: 22rem;
+  --sw-type-type-wide: 22rem;
+  --sw-type-type-wider: 32rem;
+  --sw-type-type-widest: 48rem;
   --sw-type-sign: 1.0625rem;
   --sw-page-gutter: clamp(1rem, 4vw, 4rem);
   --sw-page-max: 92rem;

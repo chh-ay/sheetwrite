@@ -62,20 +62,20 @@
 }
 @media (min-width: 80rem) {
   .sw-docs .sw-prose .api-type {
-    --name-width: 17rem;
-    --type-width: 22rem;
+    --name-width: var(--sw-type-name-wide);
+    --type-width: var(--sw-type-type-wide);
   }
 }
 @media (min-width: 110rem) {
   .sw-docs .sw-prose .api-type {
-    --name-width: 19rem;
-    --type-width: 32rem;
+    --name-width: var(--sw-type-name-wider);
+    --type-width: var(--sw-type-type-wider);
   }
 }
 @media (min-width: 140rem) {
   .sw-docs .sw-prose .api-type {
-    --name-width: 22rem;
-    --type-width: 48rem;
+    --name-width: var(--sw-type-name-widest);
+    --type-width: var(--sw-type-type-widest);
   }
 }
 /* The cell goes on to the edge; its text ends at a length the eye can follow. */
