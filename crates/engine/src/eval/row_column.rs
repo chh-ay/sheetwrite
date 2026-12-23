@@ -1,12 +1,13 @@
 //! ROW and COLUMN: the number of a cell's row or column, or the list of them
 //! for a reference to several cells.
 
-use crate::calc::{Ast, SHEET_COLS, SHEET_ROWS};
+use crate::calc::Ast;
 use crate::convert::usize_from_u32;
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{CellRange, FormulaError, Value};
 
+use super::cells::Cells;
 use super::matrix::{range_from_ast, EvalMatrix};
 use super::place::{current_formula_origin, placed_cell};
 use super::shape::{Extent, SizeBound};
@@ -20,33 +21,12 @@ struct Span {
     last: u32,
 }
 
-/// Whether ROW or COLUMN of a reference with this many rows or columns gives a
-/// list. `ROW(A:A)` gives only the first number: `A:A` is read up to the sheet's
-/// last row, so a list of 1,048,576 rows wouldn't match it.
-pub(super) const fn lists_coordinates(is_row: bool, extent: Extent) -> bool {
-    let (count, whole) = if is_row {
-        (extent.rows, usize_from_u32(SHEET_ROWS))
-    } else {
-        (extent.columns, usize_from_u32(SHEET_COLS))
-    };
-    count > 1 && count < whole
-}
-
 impl Span {
     const fn of(is_row: bool, range: CellRange) -> Self {
-        let written = Extent {
-            rows: usize_from_u32(range.row_end - range.row_start) + 1,
-            columns: usize_from_u32(range.col_end - range.col_start) + 1,
-        };
-        let (first, end) = if is_row {
+        let (first, last) = if is_row {
             (range.row_start, range.row_end)
         } else {
             (range.col_start, range.col_end)
-        };
-        let last = if lists_coordinates(is_row, written) {
-            end
-        } else {
-            first
         };
         Self {
             is_row,
@@ -109,6 +89,10 @@ impl CellStore {
         let span = Span::of(is_row, range);
         let Extent { rows, columns } = span.extent();
         EvalMatrix::validate_shape(rows, columns, 1, 0)?;
+        if is_row {
+            return Ok(Cells::counting(f64::from(span.first) + 1.0, rows).into());
+        }
+
         let numbers = (span.first..=span.last).map(|index| Value::number(f64::from(index) + 1.0));
         Ok(EvalMatrix::new(rows, columns, numbers.collect()))
     }

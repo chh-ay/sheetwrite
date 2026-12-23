@@ -17,7 +17,9 @@ use crate::types::{
     KIND_ERROR, KIND_FORMULA, KIND_NUMBER, KIND_STRING, LITERAL_KIND_BITS,
 };
 
-use super::cells::{Cells, CellsBuilder, ColumnValues, Few, BLOCK_ROWS, SHORT_CELLS};
+use super::cells::{
+    Cells, CellsBuilder, ColumnValues, Few, RowGroup, TailRow, BLOCK_ROWS, SHORT_CELLS,
+};
 use super::clipped_range::ClippedRange;
 use super::matrix::{EvalMatrix, SPILL_MAX_BYTES};
 use super::not_loaded;
@@ -495,18 +497,23 @@ impl<'a> RangeView<'a> {
         Ok(())
     }
 
-    /// Every cell of the view in one row-major matrix. Fails with `#NUM!`
-    /// when the values and their stored text exceed the array byte budget, and
-    /// with `#GETTING_DATA` when any cell isn't loaded.
-    pub(super) fn materialize(&self, pass: &mut EvalPass<'_>) -> Result<EvalMatrix, FormulaError> {
-        let total = self.rows * self.columns;
-        self.charge_preview(RangeRead::Cells)?;
-        preview_limits::array(total)?;
+    /// The view as an array of `size`, empty where the sheet stores no cell.
+    /// Fails with `#NUM!` when the values and their stored text exceed the array
+    /// byte budget, and with `#GETTING_DATA` when any cell isn't loaded.
+    pub(super) fn materialize(
+        &self,
+        size: Extent,
+        pass: &mut EvalPass<'_>,
+    ) -> Result<EvalMatrix, FormulaError> {
         if self.is_past_edge {
-            return Ok(self.empty_matrix());
+            return Ok(Cells::empty(size).into());
         }
 
-        self.check_text_budget(total)?;
+        let stored = self.rows * self.columns;
+        self.charge_preview(RangeRead::Cells)?;
+        preview_limits::array(stored)?;
+        self.check_text_budget(stored)?;
+        let total = size.cells();
 
         let literals = LiteralSources::new(self.data, self.depth);
         if total == 1 {
@@ -514,32 +521,35 @@ impl<'a> RangeView<'a> {
             let value = self.loaded_value(literals, self.row_start, self.col_start, pass);
             return Ok(Cells::one(value).into());
         }
-        if self.rows == 1 || total <= SHORT_CELLS {
+        if size.rows == 1 || total <= SHORT_CELLS {
             let mut values = Vec::with_capacity(total);
             for row in self.row_start..self.row_start + self.rows {
                 for column in self.col_start..self.col_start + self.columns {
                     self.check_loaded(row, column)?;
                     values.push(self.loaded_value(literals, row, column, pass));
                 }
+                values.resize(values.len() + size.columns - self.columns, Value::Blank);
             }
-            return Ok(EvalMatrix::new(self.rows, self.columns, values));
+            values.resize(total, Value::Blank);
+            return Ok(EvalMatrix::new(size.rows, size.columns, values));
         }
 
-        let size = Extent {
-            rows: self.rows,
-            columns: self.columns,
-        };
         let mut cells = CellsBuilder::new(size);
         for first in (0..self.rows).step_by(BLOCK_ROWS) {
             let count = BLOCK_ROWS.min(self.rows - first);
             let start = self.row_start + first;
             let rows = start..start + count;
-            let columns = match literals.and_then(|_| self.copied_columns(rows.clone())) {
+            let mut columns = match literals.and_then(|_| self.copied_columns(rows.clone())) {
                 Some(copied) => copied,
                 None => self.evaluated_columns(literals, rows, pass)?,
             };
+            if self.columns < size.columns {
+                // It stands for all columns after it.
+                columns.push(std::iter::repeat_n(Value::Blank, count).collect());
+            }
             cells.push_columns(columns, count);
         }
+        cells.push_tail(TailRow::Empty, size.rows - self.rows);
         Ok(cells.finish().into())
     }
 
@@ -573,14 +583,6 @@ impl<'a> RangeView<'a> {
             }
         }
         Ok(columns)
-    }
-
-    /// Out of line, so that [`Self::materialize`] stays small.
-    #[cold]
-    #[inline(never)]
-    fn empty_matrix(&self) -> EvalMatrix {
-        let values = vec![Value::Blank; self.rows * self.columns];
-        EvalMatrix::new(self.rows, self.columns, values)
     }
 
     /// Charges one whole read of the view against a result preview's limits.
@@ -721,7 +723,8 @@ pub(super) trait CellSink {
 enum RowSet {
     /// Consecutive base rows from `start`; the array keeps how many.
     Span { start: usize },
-    /// Base rows in output order.
+    /// Base rows in output order. The array can keep more than are listed: the
+    /// last one fills it up.
     List(Vec<u32>),
 }
 
@@ -746,7 +749,7 @@ impl BaseRows {
     fn base_row(&self, row: usize) -> usize {
         match &self.rows {
             RowSet::Span { start } => start + row,
-            RowSet::List(rows) => rows[row] as usize,
+            RowSet::List(rows) => rows[row.min(rows.len() - 1)] as usize,
         }
     }
 
@@ -809,7 +812,7 @@ impl RowReader<'_> {
         }
 
         let base = match self.list {
-            Some(list) => list[row] as usize,
+            Some(list) => list[row.min(list.len() - 1)] as usize,
             None => self.start + row,
         };
         match self.values {
@@ -852,9 +855,10 @@ impl ValueRows {
         Extent { rows, columns }
     }
 
-    pub(super) fn cells(&self) -> usize {
-        let (rows, columns) = self.shape();
-        rows * columns
+    /// A copy of these `columns`, in their order.
+    pub(super) fn with_columns(self, columns: &[usize]) -> Self {
+        let matrix = self.into_matrix();
+        Self::Matrix(matrix.cells().part(0..matrix.rows, columns).into())
     }
 
     pub(super) fn reader(&self) -> RowReader<'_> {
@@ -892,13 +896,50 @@ impl ValueRows {
         }
     }
 
+    /// The rows of this array as groups that show the same.
+    pub(super) fn row_groups(&self) -> Vec<RowGroup> {
+        let base = match self {
+            Self::Matrix(matrix) => return matrix.cells().row_groups(0..matrix.rows),
+            Self::Rows(base) => base,
+        };
+        match (&base.values, &base.rows) {
+            (BaseValues::Computed(matrix), RowSet::Span { start }) => {
+                let mut groups = matrix.cells().row_groups(*start..start + base.len);
+                for group in &mut groups {
+                    group.first -= *start as u32;
+                }
+                groups
+            }
+            (_, rows) => {
+                let written = match rows {
+                    RowSet::Span { .. } => base.len,
+                    RowSet::List(list) => list.len(),
+                };
+                let mut groups: Vec<RowGroup> = (0..written).map(RowGroup::one).collect();
+                if let Some(last) = groups.last_mut() {
+                    last.count += (base.len - written) as u32;
+                }
+                groups
+            }
+        }
+    }
+
     /// The rows `picked` of this array, in that order, without copying them.
     /// Each must be below the array's row count.
     #[must_use]
-    pub(super) fn pick(self, picked: impl Iterator<Item = usize>) -> Self {
+    pub(super) fn pick(self, picked: impl Iterator<Item = RowGroup>) -> Self {
         let mut base = self.into_base();
-        let list: Vec<u32> = picked.map(|row| base.base_row(row) as u32).collect();
-        base.len = list.len();
+        let mut list: Vec<u32> = Vec::new();
+        let mut length = 0;
+        for RowGroup { first, count } in picked {
+            // Only the last group stays one row; those before it are listed.
+            if let Some(&last) = list.last() {
+                list.resize(length, last);
+            }
+            list.push(base.base_row(first as usize) as u32);
+            length += count as usize;
+        }
+        base.len = length;
         base.rows = RowSet::List(list);
         Self::Rows(base)
     }
@@ -913,7 +954,7 @@ impl ValueRows {
             },
             RowSet::List(mut list) => {
                 list.truncate(start + length);
-                list.drain(..start);
+                list.drain(..start.min(list.len() - 1));
                 RowSet::List(list)
             }
         };
@@ -925,15 +966,23 @@ impl ValueRows {
     /// when `copies` copies of their values and text pass the array byte
     /// budget. Rows it leaves out are not counted, since no step copies them.
     pub(super) fn validate_copies(&self, copies: usize) -> Result<(), FormulaError> {
-        if let Self::Matrix(matrix) = self {
-            return matrix.validate_copies(copies);
-        }
+        let base = match self {
+            Self::Matrix(matrix) => return matrix.validate_copies(copies),
+            Self::Rows(base) => base,
+        };
+        let written = match (&base.values, &base.rows) {
+            // No more than the whole matrix.
+            (BaseValues::Computed(matrix), RowSet::Span { .. }) => {
+                return matrix.validate_copies(copies)
+            }
+            (BaseValues::Shared(_), RowSet::Span { .. }) => base.len,
+            (_, RowSet::List(list)) => list.len(),
+        };
         let reader = self.reader();
-        let mut bytes = self
-            .cells()
+        let mut bytes = (written * base.columns)
             .checked_mul(size_of::<Value>())
             .ok_or(FormulaError::Num)?;
-        let values = (0..reader.len).flat_map(|row| reader.row(row));
+        let values = (0..written).flat_map(|row| reader.row(row));
         for value in values {
             if let Value::Text(text) = value {
                 bytes = bytes.checked_add(text.len()).ok_or(FormulaError::Num)?;
@@ -954,12 +1003,25 @@ impl ValueRows {
         match self {
             Self::Matrix(matrix) => matrix,
             Self::Rows(base) => {
+                let written = match (&base.values, &base.rows) {
+                    (BaseValues::Computed(matrix), RowSet::Span { start }) => {
+                        let columns: Vec<usize> = (0..base.columns).collect();
+                        let rows = *start..start + base.len;
+                        return matrix.cells().part(rows, &columns).into();
+                    }
+                    (BaseValues::Shared(_), RowSet::Span { .. }) => base.len,
+                    (_, RowSet::List(list)) => list.len(),
+                };
                 let reader = base.reader();
-                let mut values = Vec::with_capacity(reader.len * reader.columns);
-                for row in 0..reader.len {
+                let mut values = Vec::with_capacity(written * base.columns);
+                for row in 0..written {
                     values.extend(reader.row(row));
                 }
-                EvalMatrix::new(reader.len, reader.columns, values)
+                let size = Extent {
+                    rows: base.len,
+                    columns: base.columns,
+                };
+                Cells::with_repeated_end(size, values).into()
             }
         }
     }

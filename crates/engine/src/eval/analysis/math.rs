@@ -228,13 +228,17 @@ pub(in crate::eval) fn streamed_paired_squares(
         (Err(error), _) | (_, Err(error)) => return Some(Value::Error(error)),
     };
 
-    let [length, right_length] = [&left_reader, &right_reader].map(|reader| {
-        let (rows, columns) = reader.shape();
-        rows * columns
-    });
-    if length != right_length {
-        return Some(Value::Error(FormulaError::Na));
+    match (store.array_size(left_range), store.array_size(right_range)) {
+        (Ok(left_size), Ok(right_size)) if left_size.cells() != right_size.cells() => {
+            return Some(Value::Error(FormulaError::Na));
+        }
+        // The general path adds the empty cells that one of the sheets doesn't store.
+        _ if left_reader.shape() != right_reader.shape() => return None,
+        _ => {}
     }
+
+    let (rows, columns) = left_reader.shape();
+    let length = rows * columns;
     if length.saturating_mul(2) > crate::types::RANGE_CELL_LIMIT as usize {
         return None;
     }

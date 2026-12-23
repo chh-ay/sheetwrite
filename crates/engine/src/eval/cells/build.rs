@@ -1,5 +1,7 @@
 //! Puts a calculated array together, from the first row to the last.
 
+use crate::types::Value;
+
 use super::super::shape::Extent;
 use super::column::{Column, ColumnRows, ColumnValues};
 use super::{Block, Blocks, Body, Cells, Few, Rows, Tail, TailRow, BLOCK_ROWS};
@@ -71,6 +73,29 @@ impl CellsBuilder {
 
         if self.open_rows == BLOCK_ROWS {
             self.close_block();
+        }
+    }
+
+    /// Adds `count` rows of `values`, given row by row.
+    pub(super) fn push_rows(
+        &mut self,
+        count: usize,
+        column_count: usize,
+        mut values: impl Iterator<Item = Value>,
+    ) {
+        let mut left = count;
+        while left > 0 {
+            let in_block = left.min(BLOCK_ROWS);
+            let mut columns: Few<ColumnValues> = (0..column_count)
+                .map(|_| ColumnValues::with_capacity(in_block))
+                .collect();
+            for _ in 0..in_block {
+                for column in columns.as_mut_slice() {
+                    column.push(values.next().unwrap_or(Value::Blank));
+                }
+            }
+            self.push_columns(columns, in_block);
+            left -= in_block;
         }
     }
 

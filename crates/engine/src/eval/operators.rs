@@ -375,9 +375,7 @@ fn element_by_element(
         .bytes()
         .checked_add(right.bytes())
         .ok_or(FormulaError::Num)?;
-    let cells = EvalMatrix::validate_shape(size.rows, size.columns, 1, operand_bytes)?;
-
-    let mut bytes = operand_bytes + cells * size_of::<Value>();
+    let mut bytes = operand_bytes;
     let result = calculate_pairs(&sources, size, Repeats::Once, of_numbers, &mut |elements| {
         let value = apply(elements);
         add_text_bytes(&mut bytes, &value)?;

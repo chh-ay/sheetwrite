@@ -18,6 +18,7 @@ mod build;
 mod column;
 mod elementwise;
 mod few;
+mod part;
 mod stored;
 #[cfg(test)]
 mod tests;
@@ -29,6 +30,7 @@ pub(super) use elementwise::{
     calculate_elements, calculate_pairs, Elements, NumberRule, OfNumbers, Repeats, Source,
 };
 pub(super) use few::Few;
+pub(super) use part::RowGroup;
 
 /// The most rows of a block, a power of two.
 pub(super) const BLOCK_ROWS: usize = 1 << BLOCK_SHIFT;
@@ -266,23 +268,22 @@ impl<'a> Cells<'a> {
     }
 
     /// An array of `size` in blocks, however short it is.
-    fn blocks_of(size: Extent, mut values: impl Iterator<Item = Value>) -> Cells<'static> {
+    fn blocks_of(size: Extent, values: impl Iterator<Item = Value>) -> Cells<'static> {
         let mut cells = CellsBuilder::new(size);
-        let mut left = size.rows;
-        while left > 0 {
-            let count = left.min(BLOCK_ROWS);
-            let mut columns: Few<ColumnValues> = (0..size.columns)
-                .map(|_| ColumnValues::with_capacity(count))
-                .collect();
-            for _ in 0..count {
-                for column in columns.as_mut_slice() {
-                    column.push(values.next().unwrap_or(Value::Blank));
-                }
-            }
-            cells.push_columns(columns, count);
-            left -= count;
+        cells.push_rows(size.rows, size.columns, values);
+        cells.finish()
+    }
+
+    /// An array of empty cells.
+    #[cold]
+    #[inline(never)]
+    pub(super) fn empty(size: Extent) -> Cells<'static> {
+        if size.cells() <= SHORT_CELLS {
+            return Cells::short(size, vec![Value::Blank; size.cells()].into());
         }
 
+        let mut cells = CellsBuilder::new(size);
+        cells.push_tail(TailRow::Empty, size.rows);
         cells.finish()
     }
 
@@ -324,6 +325,11 @@ impl<'a> Cells<'a> {
         };
         long.blocks.as_slice().iter().map(in_block).sum::<usize>()
             + long.tails.as_slice().iter().map(in_tail).sum::<usize>()
+    }
+
+    /// How many values are written out.
+    pub(super) fn held_cells(&self) -> usize {
+        self.sum_held(Column::len, |_| 1)
     }
 
     /// The memory of the values that are written out, without their texts.

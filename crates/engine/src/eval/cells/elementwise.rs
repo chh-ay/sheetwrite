@@ -6,6 +6,7 @@ use std::cell::Cell;
 use crate::convert::flush_subnormal;
 use crate::types::{FormulaError, FormulaResult, Value};
 
+use super::super::matrix::EvalMatrix;
 use super::super::shape::Extent;
 use super::column::ColumnValues;
 use super::{
@@ -524,6 +525,8 @@ pub(in crate::eval) fn calculate_elements(
 }
 
 /// [`calculate_elements`] with a shorter way for two columns of numbers.
+/// `#NUM!` when the values that differ need more memory than an array may have:
+/// `ROW(A:A)*COLUMN(1:1)` has 17 billion of them, `A:B&""` a few.
 pub(in crate::eval) fn calculate_pairs(
     operands: &[Source<'_>],
     size: Extent,
@@ -544,6 +547,7 @@ pub(in crate::eval) fn calculate_pairs(
         .collect();
 
     let mut result = CellsBuilder::new(size);
+    let mut held_cells = 0;
     let mut row = 0;
     while row < size.rows {
         let rows = OperandRows::from(&operands, size, row);
@@ -561,6 +565,8 @@ pub(in crate::eval) fn calculate_pairs(
             rows.count
         } else {
             let count = rows.count.min(BLOCK_ROWS);
+            held_cells += count * rows.distinct_columns;
+            EvalMatrix::validate_held(held_cells)?;
             let written = rows.written(count, of_numbers, calculate)?;
             result.push_columns(written, count);
             count

@@ -111,8 +111,9 @@ impl From<Cells<'static>> for EvalMatrix {
         let Extent { rows, columns } = cells.size();
         // A path that skipped the shape check still cannot hand an oversized
         // array to a preview: the refusal is sticky, so the preview fails.
-        let _refused = preview_limits::array(rows * columns);
-        MATRIX_CELLS_BUILT.set(MATRIX_CELLS_BUILT.get().wrapping_add(rows * columns));
+        let held_cells = cells.held_cells();
+        let _refused = preview_limits::array(held_cells);
+        MATRIX_CELLS_BUILT.set(MATRIX_CELLS_BUILT.get().wrapping_add(held_cells));
         let bytes = u64::try_from(cells.held_bytes()).unwrap_or(u64::MAX);
         MATRIX_RESOURCE_STATS.with(|stats| {
             let [live, peak, allocations] = stats.get();
@@ -167,6 +168,15 @@ impl EvalMatrix {
         let cells = Self::validate_buffers(rows, columns, value_buffers, extra_bytes)?;
         preview_limits::array(cells)?;
         Ok(cells)
+    }
+
+    /// Whether an array may hold `cells` different values. Rows that repeat
+    /// count once.
+    pub(super) fn validate_held(cells: usize) -> Result<(), FormulaError> {
+        if cells > SPILL_MAX_BYTES / size_of::<Value>() {
+            return Err(FormulaError::Num);
+        }
+        preview_limits::array(cells)
     }
 
     /// The cell count of a reference read in place, checked against the
@@ -583,14 +593,43 @@ impl CellStore {
         self.eval_range_matrix(range, pass, depth)
     }
 
-    /// The values of a written range, up to the sheet's used extent.
+    /// The array that a range gives, with empty rows and columns where its sheet
+    /// stores no cell; see [`Self::array_size`].
     pub(super) fn eval_range_matrix(
         &self,
         range: CellRange,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Result<EvalMatrix, FormulaError> {
-        range_view::RangeView::new(self, range, depth)?.materialize(pass)
+        let size = self.array_size(range)?;
+        range_view::RangeView::clipped(self, range, depth)?.materialize(size, pass)
+    }
+
+    /// [`Self::eval_matrix_arg`] for a reader that skips empty cells at the end
+    /// of a range.
+    pub(super) fn stored_matrix_arg(
+        &self,
+        ast: &Ast,
+        sheet: SheetHandle,
+        pass: &mut EvalPass<'_>,
+        depth: usize,
+    ) -> Result<EvalMatrix, FormulaError> {
+        match range_from_ast(ast, self.name_scope(sheet)) {
+            Some(range) => self.stored_range_matrix(range, pass, depth),
+            None => self.eval_matrix_arg(ast, sheet, pass, depth),
+        }
+    }
+
+    /// The part of a range that its sheet stores.
+    pub(super) fn stored_range_matrix(
+        &self,
+        range: CellRange,
+        pass: &mut EvalPass<'_>,
+        depth: usize,
+    ) -> Result<EvalMatrix, FormulaError> {
+        let view = range_view::RangeView::new(self, range, depth)?;
+        let (rows, columns) = view.shape();
+        view.materialize(Extent { rows, columns }, pass)
     }
 }
 

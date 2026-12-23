@@ -493,8 +493,7 @@ impl CellStore {
             }
         }
 
-        let cells = EvalMatrix::validate_shape(rows, columns, 1, operand_bytes)?;
-        let mut bytes = operand_bytes + cells * size_of::<Value>();
+        let mut bytes = operand_bytes;
         let source = match shared.arguments.first() {
             Some(argument) if selects_from_source(func) && func != Func::Index => {
                 Some(self.listed_source(func, argument, at, pass))

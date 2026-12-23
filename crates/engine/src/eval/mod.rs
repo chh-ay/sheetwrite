@@ -64,6 +64,7 @@ mod range_operator;
 mod range_products;
 mod range_reader;
 mod range_view;
+mod read_size;
 mod recompute;
 mod rectangles;
 #[cfg(test)]
@@ -145,6 +146,8 @@ use matrix::{argument_range, range_from_ast, EvalMatrix};
 pub(crate) use matrix::{intersection_range, matrix_resource_stats, reset_matrix_resource_stats};
 pub(crate) use random::RandomSource;
 pub(crate) use range_operator::read_envelopes;
+use range_view::RangeView;
+use read_size::ReadSize;
 pub(crate) use recompute::Waves;
 use reference::{RewriteAt, RewriteScope};
 pub(crate) use settled_columns::SettledStore;
@@ -1050,7 +1053,8 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> EvalResult {
-        let mut values = FuncAccumulator::for_func(func);
+        let read_size = ReadSize::of_call(self, func, arguments, sheet);
+        let mut values = FuncAccumulator::for_func(func, read_size);
         let keeps_errors = values.keeps_errors();
         // An error in a later argument wins over a refused TRUE or FALSE:
         // `OCT2BIN(FALSE,#N/A)` is `#N/A`.
@@ -1438,6 +1442,30 @@ impl CellStore {
         })
     }
 
+    /// Pushes the cells of `range` in a `size` that its sheet doesn't store
+    /// whole.
+    #[cold]
+    #[inline(never)]
+    fn eval_longer_range_values(
+        &self,
+        range: CellRange,
+        size: Extent,
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+        values: &mut FuncAccumulator,
+    ) -> FormulaResult<Extent> {
+        let matrix = RangeView::clipped(self, range, at.depth)?.materialize(size, pass)?;
+        values.reserve(size.cells())?;
+        for value in matrix.values() {
+            if let (Value::Error(error), false) = (&value, values.keeps_errors()) {
+                return Err(*error);
+            }
+            values.push_range(value)?;
+        }
+
+        Ok(size)
+    }
+
     /// Pushes the cells of `range` as one argument.
     fn eval_range_values(
         &self,
@@ -1468,6 +1496,11 @@ impl CellStore {
         }
 
         let extent = Extent { rows, columns };
+        let size = values.read_size().of_range(self, range, extent)?;
+        if size != extent {
+            let at = EvalAt::new(sheet, depth);
+            return self.eval_longer_range_values(range, size, at, pass, values);
+        }
         if is_past_edge {
             values.reserve(total)?;
             for _ in 0..total {

@@ -428,8 +428,7 @@ impl CellStore {
             operands.push(operand);
         }
 
-        let cells = EvalMatrix::validate_shape(rows, columns, 1, operand_bytes)?;
-        let mut bytes = operand_bytes + cells * size_of::<Value>();
+        let mut bytes = operand_bytes;
         let sources: Vec<Source<'_>> = operands.iter().map(Operand::source).collect();
         let size = Extent { rows, columns };
         let result = calculate_elements(&sources, size, Repeats::Once, &mut |elements| {

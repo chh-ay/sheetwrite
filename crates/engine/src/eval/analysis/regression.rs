@@ -262,6 +262,21 @@ impl Evaluation<'_, '_> {
             .eval_ast(ast, self.sheet, self.pass, self.depth + 1);
         Ok(EvalMatrix::new(1, 1, vec![value]))
     }
+
+    /// [`Self::matrix`] for a reader that skips empty cells.
+    fn stored_matrix(&mut self, ast: &Ast) -> Result<EvalMatrix, FormulaError> {
+        let shapes = self.pass.shapes(self.store.name_scope(self.sheet));
+        let is_range = range_from_ast(ast, shapes.names()).is_some();
+        if is_range && ast_produces_array(ast, shapes) {
+            let depth = self.depth + 1;
+            return self
+                .store
+                .stored_matrix_arg(ast, self.sheet, self.pass, depth);
+        }
+
+        self.matrix(ast)
+    }
+
     fn boolean(
         &mut self,
         arguments: &[Ast],
@@ -406,15 +421,21 @@ fn frequency(
         return Err(FormulaError::Value);
     }
 
-    if let (Some(data), Some(bins)) = (
-        evaluation.known_size(data_ast),
-        evaluation.known_size(bins_ast),
-    ) {
-        validate_frequency_resources(data.cells(), bins.cells())?;
+    // Empty cells are neither data nor bins, so a range is read as far as the
+    // sheet stores it.
+    let names = evaluation.store.name_scope(evaluation.sheet);
+    let is_range = |ast: &Ast| range_from_ast(ast, names).is_some();
+    if !is_range(data_ast) && !is_range(bins_ast) {
+        if let (Some(data), Some(bins)) = (
+            evaluation.known_size(data_ast),
+            evaluation.known_size(bins_ast),
+        ) {
+            validate_frequency_resources(data.cells(), bins.cells())?;
+        }
     }
 
-    let data_matrix = evaluation.matrix(data_ast)?;
-    let bins_matrix = evaluation.matrix(bins_ast)?;
+    let data_matrix = evaluation.stored_matrix(data_ast)?;
+    let bins_matrix = evaluation.stored_matrix(bins_ast)?;
     validate_frequency_resources(data_matrix.cell_count(), bins_matrix.cell_count())?;
     let numbers = numeric_values(&data_matrix)?;
     let is_reference =

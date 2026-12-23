@@ -794,7 +794,7 @@ impl CellStore {
         let selected = arguments.get(position + 1).ok_or(FormulaError::Value)?;
         if range_from_ast(selected, self.name_scope(sheet)).is_some() {
             return Ok(self
-                .eval_matrix_arg(selected, sheet, pass, depth + 1)?
+                .stored_matrix_arg(selected, sheet, pass, depth + 1)?
                 .into_first());
         }
         if let Some(result) = self.eval_dynamic_array(selected, sheet, pass, depth + 1) {

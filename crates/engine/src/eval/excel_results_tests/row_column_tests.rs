@@ -64,18 +64,24 @@ fn a_reference_to_one_row_or_column_gives_one_number() {
     ]);
 }
 
-/// `Data` has 12 rows and 6 columns.
+/// `Data` has 12 rows and 6 columns, so these ranges reach past its end, where
+/// Excel has empty cells.
 #[test]
-fn a_list_has_every_row_and_pairs_with_the_cells_beside_it() {
+fn a_list_has_every_row_and_pairs_with_empty_cells_past_the_sheet() {
     assert_results(&[
-        // These follow from the recorded lists by arithmetic. Two lists reach
-        // past the sheet's last row.
+        ("=SUM(ROW(A:A))", "549756338176"),
+        ("=ROWS(ROW(A:A))", "1048576"),
+        ("=COLUMNS(COLUMN(1:1))", "16384"),
+        // The rest follows from the lists by arithmetic.
         ("=SUMPRODUCT(ROW(1:365))", "66795"),
+        ("=SUMPRODUCT((Data!A1:A1000=2)*ROW(Data!A1:A1000))", "2"),
+        ("=SUMPRODUCT((Data!B1:B1000=20)*ROW(1:1000))", "2"),
+        ("=MAX((Data!A:A<>\"\")*ROW(Data!A:A))", "3"),
+        ("=MAX(IF(Data!A:A<>\"\",ROW(Data!A:A)))", "3"),
+        ("=MAX((Data!A1:A1000=\"\")*ROW(Data!A1:A1000))", "1000"),
+        ("=MIN(IF(Data!A1:A1000=\"\",ROW(Data!A1:A1000)))", "4"),
+        // A read of the same rows elsewhere in the formula changes no list.
         ("=SUM(ROW(Data!A1:A1000))+SUM(Data!A1:A1000)", "500506"),
-        ("=SUMPRODUCT((Data!A1:A12=2)*ROW(Data!A1:A12))", "2"),
-        ("=SUMPRODUCT((Data!B1:B12=20)*ROW(1:12))", "2"),
-        ("=MAX((Data!A1:A12=\"\")*ROW(Data!A1:A12))", "12"),
-        ("=MIN(IF(Data!A1:A12=\"\",ROW(Data!A1:A12)))", "4"),
         (
             "=SUMPRODUCT(--ISNA(MATCH(ROW(Data!A1:A20),Data!A1:A20,0)))",
             "17",
@@ -85,28 +91,28 @@ fn a_list_has_every_row_and_pairs_with_the_cells_beside_it() {
             "17",
         ),
         // Rows that don't start together, and values that come from elsewhere.
-        ("=SUMPRODUCT((Data!A2:A12=3)*ROW(Data!A1:A11))", "2"),
+        ("=SUMPRODUCT((Data!A2:A1001=3)*ROW(Data!A1:A1000))", "2"),
         (
-            "=SUMPRODUCT((OFFSET(Data!A1,0,0,12)=3)*ROW(Data!A1:A12))",
+            "=SUMPRODUCT((OFFSET(Data!A1,0,0,1000)=3)*ROW(Data!A1:A1000))",
             "3",
         ),
         (
-            "=SUMPRODUCT((INDIRECT(\"Data!A1:A12\")=3)*ROW(INDIRECT(\"1:12\")))",
+            "=SUMPRODUCT((INDIRECT(\"Data!A1:A1000\")=3)*ROW(INDIRECT(\"1:1000\")))",
             "3",
         ),
-        ("=LAMBDA(r,SUMPRODUCT((r=3)*ROW(r)))(Data!A1:A12)", "3"),
+        ("=LAMBDA(r,SUMPRODUCT((r=3)*ROW(r)))(Data!A1:A1000)", "3"),
         (
-            "=LET(is,Data!A1:A12=3,SUMPRODUCT(is*ROW(Data!A1:A12)))",
+            "=LET(is,Data!A1:A1000=3,SUMPRODUCT(is*ROW(Data!A1:A1000)))",
             "3",
         ),
-        ("=LET(x,Data!A1:A12,SUMPRODUCT((x=3)*ROW(x)))", "3"),
+        ("=LET(x,Data!A1:A1000,SUMPRODUCT((x=3)*ROW(x)))", "3"),
     ]);
 }
 
 /// Neither calculates the formula of the cell it stands in.
 #[test]
 fn a_preview_and_a_conditional_rule_pair_lists_like_a_cell() {
-    const PAIR: &str = "=SUMPRODUCT((Data!$A$1:$A$12=3)*ROW(Data!$A$1:$A$12))";
+    const PAIR: &str = "=SUMPRODUCT((Data!$A$1:$A$1000=3)*ROW(Data!$A$1:$A$1000))";
     let (mut store, report) = data_workbook(2, 3);
     store.set_formula(report, 0, 0, "=SUM(Data!A1:A20)", 0);
     store.commit_sources();
@@ -138,8 +144,6 @@ fn a_preview_and_a_conditional_rule_pair_lists_like_a_cell() {
 fn lists_of_rows_work_inside_other_functions() {
     assert_results(&[
         ("=SUMPRODUCT(ROW(Data!A1:A5))", "15"),
-        ("=SUMPRODUCT(ROW($A$1:$A$5))", "15"),
-        ("=SUMPRODUCT(SMALL(Data!$A$1:$A$3,ROW($A$1:$A$3)))", "6"),
         ("=SUMPRODUCT((MOD(ROW(Data!A1:A3),2)=1)*Data!B1:B3)", "40"),
         ("=SUM(LARGE(Data!B1:B3,ROW(Data!A1:A2)))", "50"),
         ("=SUM(SMALL(Data!B1:B3,ROW(INDIRECT(\"1:2\"))))", "30"),

@@ -7,7 +7,6 @@ use crate::convert::usize_from_u32;
 
 use crate::eval::index::index_selects_whole_axis;
 use crate::eval::matrix::range_from_ast;
-use crate::eval::row_column::lists_coordinates;
 use crate::eval::shape::Extent;
 
 pub(crate) use crate::eval::analysis::lambda::Shapes;
@@ -314,10 +313,11 @@ pub(crate) fn call_shape(func: Func, arguments: &[Ast]) -> Shape {
 
 /// Whether ROW or COLUMN of `reference` gives a list: ROW of `A1:C1` is 1.
 fn gives_list(func: Func, reference: &Ast, shapes: Shapes<'_>) -> bool {
-    written_extent(reference).map_or_else(
-        || ast_produces_array(reference, shapes),
-        |extent| lists_coordinates(func == Func::Row, extent),
-    )
+    match (written_extent(reference), func) {
+        (Some(Extent { rows, .. }), Func::Row) => rows > 1,
+        (Some(Extent { columns, .. }), _) => columns > 1,
+        (None, _) => ast_produces_array(reference, shapes),
+    }
 }
 
 /// An array when an argument of `func` that takes one value is.
