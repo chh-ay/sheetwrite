@@ -42,7 +42,6 @@ choice! {
         Protected = "protected",
         /// The formula of a protected range locks the cells.
         Locked = "locked",
-        /// The edit would part cells from those that say whether they are locked.
         PivotOutput = "pivot-output",
         SplitsSpill = "splits-spill",
         NotLoaded = "not-loaded",
