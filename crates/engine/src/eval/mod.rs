@@ -6,6 +6,14 @@ mod argument;
 mod array;
 mod branches;
 mod calc_reason;
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "calculated arrays and the ranges that functions read move to it next"
+    )
+)]
+mod cells;
 mod clipped_range;
 mod criteria;
 pub(crate) mod custom;
