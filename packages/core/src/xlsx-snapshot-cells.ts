@@ -1,5 +1,5 @@
-import type { SnapshotValidationOptions } from "./document-protocol.js";
 import { availableEngine, buildOnLentEngine, requestedFamiliesLoaded } from "./engine.js";
+import type { SnapshotValidationOptions } from "./snapshot-limits.js";
 import { storeEngine } from "./store/engine-registry.js";
 import type { WorkbookSnapshot } from "./types/document.js";
 import { loadXlsxExport } from "./xlsx-export-modules.js";

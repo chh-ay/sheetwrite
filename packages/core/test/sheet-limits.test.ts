@@ -2,12 +2,10 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test
 
 import type { EngineInstance } from "@sheetwrite/wasm";
 
-import {
-  DEFAULT_SNAPSHOT_RESOURCE_LIMITS,
-  validateWorkbookSnapshot,
-} from "../src/document-protocol.js";
+import { validateWorkbookSnapshot } from "../src/document-protocol.js";
 import { getEngine } from "../src/engine.js";
 import { createGrid, initSheetwrite } from "../src/index.js";
+import { DEFAULT_SNAPSHOT_RESOURCE_LIMITS } from "../src/snapshot-limits.js";
 import { SheetwriteStore } from "../src/store.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import type {
