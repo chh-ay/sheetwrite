@@ -362,26 +362,14 @@ impl Inputs {
 
     /// Adds one source matrix, within the spill work and byte limits.
     fn add(&mut self, matrix: EvalMatrix) -> Result<(), FormulaError> {
-        let bytes = matrix.values.iter().try_fold(
-            matrix
-                .values
-                .capacity()
-                .checked_mul(size_of::<Value>())
-                .ok_or(FormulaError::Num)?,
-            |bytes, value| {
-                bytes
-                    .checked_add(match value {
-                        Value::Text(text) => text.len(),
-                        Value::Number(_) | Value::Bool(_) | Value::Blank | Value::Error(_) => 0,
-                    })
-                    .ok_or(FormulaError::Num)
-            },
-        )?;
         self.cells = self
             .cells
-            .checked_add(matrix.values.len())
+            .checked_add(matrix.cell_count())
             .ok_or(FormulaError::Num)?;
-        self.bytes = self.bytes.checked_add(bytes).ok_or(FormulaError::Num)?;
+        self.bytes = self
+            .bytes
+            .checked_add(matrix.bytes())
+            .ok_or(FormulaError::Num)?;
         if self.cells > SPILL_MAX_RECOMPUTE_CELLS || self.bytes > SPILL_MAX_BYTES {
             return Err(FormulaError::Num);
         }
@@ -495,21 +483,21 @@ fn flatten(
         .scalar(2)
         .map_or(Ok(false), |value| bool_from_value(&value))?;
     let source = &inputs.matrices[0];
-    let mut values = inputs.reserve(source.values.len(), 1)?;
-    for index in 0..source.values.len() {
+    let mut values = inputs.reserve(source.cell_count(), 1)?;
+    for index in 0..source.cell_count() {
         let position = if scan_by_column {
             (index % source.rows) * source.columns + index.div_euclid(source.rows)
         } else {
             index
         };
-        let value = &source.values[position];
-        let is_skipped = match value {
+        let value = source.value_at(position);
+        let is_skipped = match &value {
             Value::Blank => ignore & IGNORE_BLANKS != 0,
             Value::Error(_) => ignore & IGNORE_ERRORS != 0,
             Value::Number(_) | Value::Text(_) | Value::Bool(_) => false,
         };
         if !is_skipped {
-            values.push(value)?;
+            values.push(&value)?;
         }
     }
     if values.values.is_empty() {
@@ -593,7 +581,9 @@ fn sort_by(
         if order != 1.0 && order != -1.0 {
             return Err(FormulaError::Value);
         }
-        work = work.checked_add(by.values.len()).ok_or(FormulaError::Num)?;
+        work = work
+            .checked_add(by.cell_count())
+            .ok_or(FormulaError::Num)?;
         keys.push(SortKey {
             values: by,
             is_descending: order == -1.0,
@@ -607,9 +597,10 @@ fn sort_by(
     };
     check_sort_work(work, item_count, keys.len())?;
 
-    let key_values: Vec<&Value> = (0..item_count)
-        .flat_map(|item| keys.iter().map(move |key| &key.values.values[item]))
+    let read_keys: Vec<Value> = (0..item_count)
+        .flat_map(|item| keys.iter().map(move |key| key.values.value_at(item)))
         .collect();
+    let key_values: Vec<&Value> = read_keys.iter().collect();
     let descending: Vec<bool> = keys.iter().map(|key| key.is_descending).collect();
     let order = order_by_keys(&key_values, &descending);
 
@@ -621,7 +612,7 @@ fn sort_by(
             } else {
                 (row, usize_from_u32(order[column]))
             };
-            output.push(&source.values[from_row * source.columns + from_col])?;
+            output.push(&source.value(from_row, from_col))?;
         }
     }
     Ok(EvalMatrix::new(source.rows, source.columns, output.values))
@@ -635,7 +626,8 @@ fn wrap(
     let source = &inputs.matrices[0];
     // An empty cell given alone is #VALUE!: `WRAPCOLS(A1,3)` of an empty A1
     // (verified in Excel 16.0.20625).
-    let is_lone_empty_cell = matches!(source.values.as_slice(), [Value::Blank]);
+    let is_lone_empty_cell =
+        source.cell_count() == 1 && matches!(source.value(0, 0), Value::Blank);
     if (source.rows != 1 && source.columns != 1) || is_lone_empty_cell {
         return Err(FormulaError::Value);
     }
@@ -647,7 +639,7 @@ fn wrap(
         return Err(FormulaError::Num);
     }
     let pad = evaluation.pad(2);
-    let (wrap, length) = wrap_extent(source.values.len(), wrap_count);
+    let (wrap, length) = wrap_extent(source.cell_count(), wrap_count);
     let is_by_row = function == Function::WRAPROWS;
     let (rows, columns) = if is_by_row {
         (length, wrap)
@@ -662,7 +654,11 @@ fn wrap(
             } else {
                 column * rows + row
             };
-            values.push(source.values.get(position).unwrap_or(&pad))?;
+            if position < source.cell_count() {
+                values.push(&source.value_at(position))?;
+            } else {
+                values.push(&pad)?;
+            }
         }
     }
     Ok(EvalMatrix::new(rows, columns, values.values))
@@ -702,7 +698,7 @@ fn expand(
     };
     for row in 0..rows {
         for column in 0..columns {
-            values.push(source.get(row, column).unwrap_or(&pad))?;
+            values.push(source.get(row, column).as_ref().unwrap_or(&pad))?;
         }
     }
     Ok(EvalMatrix::new(rows, columns, values.values))
@@ -723,18 +719,13 @@ fn stack(function: Function, inputs: &Inputs) -> Result<EvalMatrix, FormulaError
         for row in 0..rows {
             for matrix in &inputs.matrices {
                 // A matrix with fewer rows pads the rest of its columns.
-                let start = row * matrix.columns;
-                let cells = matrix
-                    .values
-                    .get(start..start + matrix.columns)
-                    .unwrap_or_default();
-                values.push_padded(cells, matrix.columns, &pad)?;
+                values.push_padded(&matrix.row(row), matrix.columns, &pad)?;
             }
         }
     } else {
         for matrix in &inputs.matrices {
-            for row in matrix.values.chunks(matrix.columns) {
-                values.push_padded(row, columns, &pad)?;
+            for row in 0..matrix.rows {
+                values.push_padded(&matrix.row(row), columns, &pad)?;
             }
         }
     }

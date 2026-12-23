@@ -8,6 +8,7 @@ use crate::store::names::NameScope;
 use crate::store::CellStore;
 use crate::types::{CellKey, CellRange, FormulaError, Value};
 
+use super::cells::Cells;
 use super::place::{placed_cell, placed_range};
 use super::{range_view, EvalPass};
 
@@ -45,22 +46,81 @@ pub(super) const SPILL_MAX_CELLS: usize = SPILL_MAX_ROWS;
 pub(super) const SPILL_MAX_BYTES: usize = 64 * 1024 * 1024;
 pub(super) const SPILL_MAX_RECOMPUTE_CELLS: usize = 2_000_000;
 
-#[derive(Debug)]
 pub(super) struct EvalMatrix {
     pub(super) rows: usize,
     pub(super) columns: usize,
-    pub(super) values: Vec<Value>,
+    cells: Cells<'static>,
     accounted_bytes: u64,
 }
 
 impl EvalMatrix {
+    /// An array from its `values`, row by row.
     pub(super) fn new(rows: usize, columns: usize, values: Vec<Value>) -> Self {
+        Self::from(Cells::from_rows(Extent { rows, columns }, values))
+    }
+
+    pub(super) const fn cells(&self) -> &Cells<'static> {
+        &self.cells
+    }
+
+    pub(super) const fn cell_count(&self) -> usize {
+        self.rows * self.columns
+    }
+
+    /// The value at `row` and `column`, which must lie in the array.
+    pub(super) fn value(&self, row: usize, column: usize) -> Value {
+        // A calculated array has no page that is still to come.
+        self.cells.value(row, column).unwrap_or(Value::Blank)
+    }
+
+    /// The value at `index`, counted row by row.
+    pub(super) fn value_at(&self, index: usize) -> Value {
+        self.value(index.div_euclid(self.columns), index % self.columns)
+    }
+
+    /// The values of `row`, or none when the array has fewer rows.
+    pub(super) fn row(&self, row: usize) -> Vec<Value> {
+        if row >= self.rows {
+            return Vec::new();
+        }
+
+        (0..self.columns)
+            .map(|column| self.value(row, column))
+            .collect()
+    }
+
+    /// The error that the whole array is, when it is one cell with an error.
+    pub(super) fn lone_error(&self) -> Option<FormulaError> {
+        match self.value(0, 0) {
+            Value::Error(error) if self.cell_count() == 1 => Some(error),
+            Value::Error(_)
+            | Value::Number(_)
+            | Value::Text(_)
+            | Value::Bool(_)
+            | Value::Blank => None,
+        }
+    }
+
+    /// Every value, row by row. The rows that repeat are given again each time,
+    /// so a function that can use [`Cells::runs`] is faster with that.
+    pub(super) fn values(&self) -> impl Iterator<Item = Value> + '_ {
+        self.cells.runs().flat_map(move |run| {
+            (0..run.count).flat_map(move |row| {
+                (0..self.columns)
+                    .map(move |column| run.rows.value(row, column).unwrap_or(Value::Blank))
+            })
+        })
+    }
+}
+
+impl From<Cells<'static>> for EvalMatrix {
+    fn from(cells: Cells<'static>) -> Self {
+        let Extent { rows, columns } = cells.size();
         // A path that skipped the shape check still cannot hand an oversized
         // array to a preview: the refusal is sticky, so the preview fails.
-        let _refused = preview_limits::array(values.len());
-        MATRIX_CELLS_BUILT.set(MATRIX_CELLS_BUILT.get().wrapping_add(values.len()));
-        let bytes =
-            u64::try_from(values.capacity().saturating_mul(size_of::<Value>())).unwrap_or(u64::MAX);
+        let _refused = preview_limits::array(rows * columns);
+        MATRIX_CELLS_BUILT.set(MATRIX_CELLS_BUILT.get().wrapping_add(rows * columns));
+        let bytes = u64::try_from(cells.held_bytes()).unwrap_or(u64::MAX);
         MATRIX_RESOURCE_STATS.with(|stats| {
             let [live, peak, allocations] = stats.get();
             let current = live.saturating_add(bytes);
@@ -69,22 +129,21 @@ impl EvalMatrix {
         Self {
             rows,
             columns,
-            values,
+            cells,
             accounted_bytes: bytes,
         }
     }
+}
 
-    pub(super) fn into_first(mut self) -> Value {
-        std::mem::take(&mut self.values)
-            .into_iter()
-            .next()
-            .unwrap_or(Value::Blank)
+impl EvalMatrix {
+    pub(super) fn into_first(self) -> Value {
+        self.value(0, 0)
     }
 
-    pub(super) fn into_node(mut self) -> Ast {
+    pub(super) fn into_node(self) -> Ast {
         Ast::Array(Box::new(ArrayLiteral {
             columns: u32_from_usize(self.columns),
-            values: std::mem::take(&mut self.values).into(),
+            values: self.values().collect(),
         }))
     }
 }
@@ -152,20 +211,9 @@ impl EvalMatrix {
     }
 
     pub(super) fn validate_copies(&self, copies: usize) -> Result<(), FormulaError> {
-        let base = self
-            .values
-            .capacity()
-            .checked_mul(size_of::<Value>())
-            .ok_or(FormulaError::Num)?;
-        let bytes = self.values.iter().try_fold(base, |total, value| {
-            let payload = match value {
-                Value::Text(text) => text.len(),
-                Value::Number(_) | Value::Bool(_) | Value::Blank | Value::Error(_) => 0,
-            };
-            total.checked_add(payload)
-        });
-        if bytes
-            .and_then(|total| total.checked_mul(copies))
+        if self
+            .bytes()
+            .checked_mul(copies)
             .is_none_or(|needed| needed > SPILL_MAX_BYTES)
         {
             return Err(FormulaError::Num);
@@ -173,10 +221,13 @@ impl EvalMatrix {
         Ok(())
     }
 
-    pub(super) fn get(&self, row: usize, column: usize) -> Option<&Value> {
-        (row < self.rows && column < self.columns)
-            .then(|| self.values.get(row * self.columns + column))
-            .flatten()
+    /// The memory that the array holds, with its texts.
+    pub(super) fn bytes(&self) -> usize {
+        self.cells.held_bytes() + self.cells.text_bytes()
+    }
+
+    pub(super) fn get(&self, row: usize, column: usize) -> Option<Value> {
+        (row < self.rows && column < self.columns).then(|| self.value(row, column))
     }
 
     pub(super) const fn same_shape(&self, other: &Self) -> bool {
@@ -507,7 +558,7 @@ impl CellStore {
         if calculation.waits() {
             return Err(FormulaError::Loading);
         }
-        matrix.map(|mut found| std::mem::take(&mut found.values))
+        matrix.map(|found| found.values().collect())
     }
 
     pub(super) fn eval_matrix_arg(

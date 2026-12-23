@@ -78,9 +78,9 @@ impl Context<'_, '_> {
             .store
             .eval_matrix_arg(ast, self.sheet, self.pass, self.depth + 1)?;
         let mut numbers = Vec::new();
-        numbers.try_reserve_exact(matrix.values.len())?;
-        for value in &matrix.values {
-            numbers.push(strict_number(value)?);
+        numbers.try_reserve_exact(matrix.cell_count())?;
+        for value in matrix.values() {
+            numbers.push(strict_number(&value)?);
         }
         Ok(NumberMatrix {
             rows: matrix.rows,

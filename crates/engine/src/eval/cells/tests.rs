@@ -227,7 +227,8 @@ fn a_calculation_for_each_element_stretches_its_operands() {
             Value::Error(_) => right(),
             other => other,
         };
-        let result = calculate_elements(&[left, right], size, Repeats::Once, |elements| {
+        let operands = [Source::Cells(&left), Source::Cells(&right)];
+        let result = calculate_elements(&operands, size, Repeats::Once, |elements| {
             let other = || elements.value(1).expect("a loaded cell");
             Ok(pick(elements.value(0)?, &other))
         })
@@ -253,7 +254,9 @@ fn rows_that_never_read_a_row_number_are_calculated_once() {
     let size = Extent { rows, columns: 1 };
     let mut empty = CellsBuilder::new(size, Origin::Array);
     empty.push_tail(TailRow::Empty, rows);
-    let operands = [empty.finish(), Cells::counting(1.0, rows)];
+    let column = empty.finish();
+    let row_numbers = Cells::counting(1.0, rows);
+    let operands = [Source::Cells(&column), Source::Cells(&row_numbers)];
 
     // `IF(A:A="",0,ROW(A:A))` on an empty column.
     let mut calls = 0;

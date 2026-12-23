@@ -187,9 +187,9 @@ fn push_data(
     match (form, evaluated) {
         (_, Argument::Reference(reference)) => push_reference(&reference, options, context, values),
         (Form::Array, Argument::Array(matrix)) => {
-            values.reserve(matrix.values.len())?;
-            for value in &matrix.values {
-                values.push_range(options.kept(value.clone()))?;
+            values.reserve(matrix.cell_count())?;
+            for value in matrix.values() {
+                values.push_range(options.kept(value))?;
             }
             values.finish_arg_with_missing(matrix.rows, matrix.columns, false)
         }

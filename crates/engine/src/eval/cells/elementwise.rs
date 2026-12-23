@@ -13,13 +13,21 @@ use super::{Cells, CellsBuilder, Few, Origin, Rows, Run, TailRow, BLOCK_ROWS};
 /// Outside a smaller array there is no value.
 const OUTSIDE: Value = Value::Error(FormulaError::Na);
 
-/// An operand of a calculation that gives an array of `size`: one row repeats
-/// down, one column repeats across, and one value does both. An array that is
-/// smaller in another way ends, and `#N/A` follows.
+/// An operand of a calculation for each element.
 #[derive(Clone, Copy)]
-struct Stretched<'c> {
-    cells: &'c Cells<'c>,
-    size: Extent,
+pub(in crate::eval) enum Source<'c> {
+    /// The same in every element.
+    Value(&'c Value),
+    Cells(&'c Cells<'c>),
+}
+
+impl Source<'_> {
+    pub(in crate::eval) const fn size(self) -> Extent {
+        match self {
+            Self::Value(_) => Extent::CELL,
+            Self::Cells(cells) => cells.size(),
+        }
+    }
 }
 
 /// What one operand shows in rows that lie next to each other.
@@ -31,14 +39,25 @@ struct Part<'c> {
     columns: usize,
 }
 
-impl<'c> Stretched<'c> {
-    /// The rows from `row` on, and how many of them there are.
-    fn part_from(self, row: usize) -> (Part<'c>, usize) {
-        let Extent { rows, columns } = self.cells.size();
-        let left = self.size.rows - row;
+impl<'c> Source<'c> {
+    /// What the operand shows in a result with `left` more rows from `row` on,
+    /// and for how many of them. One row repeats down and one column across; an
+    /// array that is smaller in another way ends, and `#N/A` follows.
+    fn part_from(self, row: usize, left: usize) -> (Part<'c>, usize) {
+        let cells = match self {
+            Self::Cells(cells) => cells,
+            Self::Value(value) => {
+                let part = Part {
+                    rows: Some(Rows::Same(std::slice::from_ref(value))),
+                    is_one_row: true,
+                    columns: 1,
+                };
+                return (part, left);
+            }
+        };
+        let Extent { rows, columns } = cells.size();
         if rows == 1 {
-            let run = self.cells.run_from(0);
-            return (Part::of(run, columns, true), left);
+            return (Part::of(cells.run_from(0), columns, true), left);
         }
         if row >= rows {
             let outside = Part {
@@ -49,7 +68,7 @@ impl<'c> Stretched<'c> {
             return (outside, left);
         }
 
-        let run = self.cells.run_from(row);
+        let run = cells.run_from(row);
         let is_one_row = matches!(run.rows, Rows::Empty | Rows::Same(_));
         (Part::of(run, columns, is_one_row), run.count)
     }
@@ -168,12 +187,12 @@ struct OperandRows<'c> {
 }
 
 impl<'c> OperandRows<'c> {
-    fn from(operands: &'c [Cells<'c>], size: Extent, row: usize) -> Self {
+    fn from(operands: &[Source<'c>], size: Extent, row: usize) -> Self {
         let mut count = size.rows - row;
         let mut distinct_columns = 1;
         let mut parts = Vec::with_capacity(operands.len());
-        for cells in operands {
-            let (part, part_count) = Stretched { cells, size }.part_from(row);
+        for operand in operands {
+            let (part, part_count) = operand.part_from(row, size.rows - row);
             count = count.min(part_count);
             distinct_columns = distinct_columns.max(part.distinct_columns(size.columns));
             parts.push(part);
@@ -244,7 +263,7 @@ impl<'c> OperandRows<'c> {
 /// The array of `size` that `calculate` gives for each element of `operands`.
 /// The empty rest of a column is calculated once.
 pub(in crate::eval) fn calculate_elements(
-    operands: &[Cells<'_>],
+    operands: &[Source<'_>],
     size: Extent,
     repeats: Repeats,
     mut calculate: impl FnMut(&Elements<'_, '_>) -> FormulaResult<Value>,

@@ -669,14 +669,12 @@ enum RowSet {
 
 /// The values under picked rows: a matrix a function computed, or values
 /// shared with the formula tree (an array constant).
-#[derive(Debug)]
 enum BaseValues {
     Computed(EvalMatrix),
     Shared(Rc<[Value]>),
 }
 
 /// Rows of one base, in output order.
-#[derive(Debug)]
 pub(super) struct BaseRows {
     values: BaseValues,
     rows: RowSet,
@@ -696,8 +694,8 @@ impl BaseRows {
 
     fn reader(&self) -> RowReader<'_> {
         let values = match &self.values {
-            BaseValues::Computed(matrix) => matrix.values.as_slice(),
-            BaseValues::Shared(values) => values,
+            BaseValues::Computed(matrix) => RowValues::Matrix(matrix),
+            BaseValues::Shared(values) => RowValues::Shared(values),
         };
         let (start, list) = match &self.rows {
             RowSet::Span { start } => (*start, None),
@@ -718,48 +716,53 @@ impl BaseRows {
 /// through `eval_dynamic_array`. It borrows no sheet. A whole computed matrix
 /// stays a matrix, so passing one costs what passing the matrix does; picked
 /// rows and shared constants keep their base behind one box.
-#[derive(Debug)]
 pub(super) enum ValueRows {
     Matrix(EvalMatrix),
     Rows(Box<BaseRows>),
+}
+
+#[derive(Clone, Copy)]
+enum RowValues<'a> {
+    Matrix(&'a EvalMatrix),
+    Shared(&'a [Value]),
 }
 
 /// [`ValueRows`] borrowed for lookups in a loop, with its row set resolved
 /// once: the base values, and either the first base row or the base rows.
 #[derive(Clone, Copy)]
 pub(super) struct RowReader<'a> {
-    values: &'a [Value],
+    values: RowValues<'a>,
     start: usize,
     list: Option<&'a [u32]>,
     len: usize,
     columns: usize,
 }
 
-impl<'a> RowReader<'a> {
+impl RowReader<'_> {
     pub(super) const fn shape(&self) -> (usize, usize) {
         (self.len, self.columns)
     }
 
     /// The value at a zero-based `row` and `column`, or `None` outside the array.
     #[inline]
-    pub(super) fn value(&self, row: usize, column: usize) -> Option<&'a Value> {
+    pub(super) fn value(&self, row: usize, column: usize) -> Option<Value> {
         if row >= self.len || column >= self.columns {
             return None;
         }
+
         let base = match self.list {
             Some(list) => list[row] as usize,
             None => self.start + row,
         };
-        self.values.get(base * self.columns + column)
+        match self.values {
+            RowValues::Matrix(matrix) => Some(matrix.value(base, column)),
+            RowValues::Shared(values) => values.get(base * self.columns + column).cloned(),
+        }
     }
 
     /// The values of output row `row`, which must be below the row count.
-    pub(super) fn row(&self, row: usize) -> &'a [Value] {
-        let base = match self.list {
-            Some(list) => list[row] as usize,
-            None => self.start + row,
-        };
-        &self.values[base * self.columns..(base + 1) * self.columns]
+    pub(super) fn row(&self, row: usize) -> impl Iterator<Item = Value> + '_ {
+        (0..self.columns).map(move |column| self.value(row, column).unwrap_or(Value::Blank))
     }
 }
 
@@ -799,7 +802,7 @@ impl ValueRows {
     pub(super) fn reader(&self) -> RowReader<'_> {
         match self {
             Self::Matrix(matrix) => RowReader {
-                values: &matrix.values,
+                values: RowValues::Matrix(matrix),
                 start: 0,
                 list: None,
                 len: matrix.rows,
@@ -810,7 +813,7 @@ impl ValueRows {
     }
 
     /// [`RowReader::value`] through a new reader on each call.
-    pub(super) fn value(&self, row: usize, column: usize) -> Option<&Value> {
+    pub(super) fn value(&self, row: usize, column: usize) -> Option<Value> {
         self.reader().value(row, column)
     }
 
@@ -896,7 +899,7 @@ impl ValueRows {
                 let reader = base.reader();
                 let mut values = Vec::with_capacity(reader.len * reader.columns);
                 for row in 0..reader.len {
-                    values.extend_from_slice(reader.row(row));
+                    values.extend(reader.row(row));
                 }
                 EvalMatrix::new(reader.len, reader.columns, values)
             }

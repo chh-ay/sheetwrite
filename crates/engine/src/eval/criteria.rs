@@ -465,13 +465,12 @@ pub(super) fn aggregate_if(
     let mut aggregate = IfSum::new();
     let folded = if let [(range, criterion)] = criteria {
         sum_range
-            .values
-            .iter()
-            .zip(&range.values)
+            .values()
+            .zip(range.values())
             .filter(|(_, candidate)| criterion.matches(candidate))
-            .try_for_each(|(value, _)| aggregate.add(value))
+            .try_for_each(|(value, _)| aggregate.add(&value))
     } else {
-        matched_rows(sum_range, criteria).try_for_each(|value| aggregate.add(value))
+        matched_rows(sum_range, criteria).try_for_each(|value| aggregate.add(&value))
     };
     match folded {
         Ok(()) => aggregate.finish(average),
@@ -486,7 +485,7 @@ pub(super) fn extreme_if(
     maximum: bool,
 ) -> Value {
     let mut aggregate = IfExtreme::new(maximum);
-    match matched_rows(value_range, criteria).try_for_each(|value| aggregate.add(value)) {
+    match matched_rows(value_range, criteria).try_for_each(|value| aggregate.add(&value)) {
         Ok(()) => aggregate.finish(),
         Err(error) => Value::Error(error),
     }
@@ -496,15 +495,14 @@ pub(super) fn extreme_if(
 fn matched_rows<'a>(
     aggregated: &'a EvalMatrix,
     criteria: &'a [(&EvalMatrix, &Criterion)],
-) -> impl Iterator<Item = &'a Value> {
+) -> impl Iterator<Item = Value> + 'a {
     aggregated
-        .values
-        .iter()
+        .values()
         .enumerate()
         .filter_map(|(index, cell)| {
             criteria
                 .iter()
-                .all(|(range, criterion)| criterion.matches(&range.values[index]))
+                .all(|(range, criterion)| criterion.matches(&range.value_at(index)))
                 .then_some(cell)
         })
 }

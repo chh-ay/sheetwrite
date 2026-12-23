@@ -131,11 +131,11 @@ impl Slot {
         }
     }
 
-    pub(in crate::eval) fn array(mut matrix: EvalMatrix, source: Source) -> Self {
+    pub(in crate::eval) fn array(matrix: &EvalMatrix, source: Source) -> Self {
         Self::Array {
             rows: matrix.rows,
             columns: matrix.columns,
-            values: std::mem::take(&mut matrix.values).into(),
+            values: matrix.values().collect(),
             source,
         }
     }
@@ -680,7 +680,7 @@ impl HelperSource {
             CellRange::new(range.sheet, row, column, row, column)
         });
 
-        Slot::element(self.matrix.values[index].clone(), source)
+        Slot::element(self.matrix.value_at(index), source)
     }
 
     fn element_at(&self, row: usize, column: usize) -> Option<Slot> {
@@ -996,7 +996,7 @@ impl<'a, 'p> Context<'a, 'p> {
         }
 
         match self.body_matrix(body) {
-            Ok(matrix) if matrix.values.len() == 1 => Ok(matrix.into_first()),
+            Ok(matrix) if matrix.cell_count() == 1 => Ok(matrix.into_first()),
             Ok(_) => Err(CalcReason::NestedArray.error()),
             Err(error) => Ok(Value::Error(error)),
         }
@@ -1328,11 +1328,11 @@ fn by_line(
     let mut slots = Vec::with_capacity(1);
     for index in 0..count {
         let line: Rc<[Value]> = if by_row {
-            array.values[index * array.columns..(index + 1) * array.columns].into()
-        } else {
-            (0..array.rows)
-                .map(|row| array.values[row * array.columns + index].clone())
+            (0..array.columns)
+                .map(|column| array.value(index, column))
                 .collect()
+        } else {
+            (0..array.rows).map(|row| array.value(row, index)).collect()
         };
         slots.push(Slot::Array {
             rows: if by_row { 1 } else { array.rows },
@@ -1355,7 +1355,7 @@ impl Context<'_, '_> {
     fn aggregation_value(&mut self, expression: &Ast) -> Result<Value, FormulaError> {
         if ast_produces_array(expression, self.shapes()) {
             let matrix = self.matrix(expression)?;
-            if matrix.values.len() != 1 {
+            if matrix.cell_count() != 1 {
                 return Err(CalcReason::NestedArray.error());
             }
             Ok(matrix.into_first())

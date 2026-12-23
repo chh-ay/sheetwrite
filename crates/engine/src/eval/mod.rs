@@ -1100,19 +1100,19 @@ impl CellStore {
                                 rows: matrix.rows,
                                 columns: matrix.columns,
                             };
-                            for value in &matrix.values {
-                                if let (Value::Error(error), false) = (value, keeps_errors) {
+                            for value in matrix.values() {
+                                if let (Value::Error(error), false) = (&value, keeps_errors) {
                                     break 'collect Err(*error);
                                 }
 
                                 // One calculated error counts as given directly, not as read
                                 // from a cell.
                                 let given_directly =
-                                    matrix.values.len() == 1 && matches!(value, Value::Error(_));
+                                    matrix.cell_count() == 1 && matches!(value, Value::Error(_));
                                 let pushed = if given_directly {
-                                    values.push_scalar(value.clone())
+                                    values.push_scalar(value)
                                 } else {
-                                    values.push_range(value.clone())
+                                    values.push_range(value)
                                 };
 
                                 if let Err(error) = pushed {

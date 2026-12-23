@@ -10,7 +10,7 @@ use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::types::{CellRange, StringStorage, Value};
 
 use super::shape::Extent;
-use column::{Column, ValueSlice};
+use column::{Column, ColumnValues, ValueSlice};
 use stored::StoredCells;
 
 mod build;
@@ -23,7 +23,7 @@ mod tests;
 
 pub(super) use build::CellsBuilder;
 pub(super) use column::ColumnRows;
-pub(super) use elementwise::{calculate_elements, Elements, Repeats};
+pub(super) use elementwise::{calculate_elements, Elements, Repeats, Source};
 pub(super) use few::Few;
 
 /// The rows of a block, a power of two. A sheet's pages have the same rows, so
@@ -207,6 +207,58 @@ impl<'a> Cells<'a> {
         })
     }
 
+    /// An array of `size` from its `values`, row by row.
+    pub(super) fn from_rows(size: Extent, values: Vec<Value>) -> Cells<'static> {
+        debug_assert_eq!(values.len(), size.cells(), "a value for each cell");
+        let mut cells = CellsBuilder::new(size, Origin::Array);
+        let mut values = values.into_iter();
+        let mut left = size.rows;
+        while left > 0 {
+            let count = left.min(BLOCK_ROWS);
+            let mut columns: Few<ColumnValues> = (0..size.columns)
+                .map(|_| ColumnValues::with_capacity(count))
+                .collect();
+            for _ in 0..count {
+                for column in columns.as_mut_slice() {
+                    column.push(values.next().unwrap_or(Value::Blank));
+                }
+            }
+            cells.push_columns(columns, count);
+            left -= count;
+        }
+
+        cells.finish()
+    }
+
+    /// The sum of `measure` over the columns that a calculated array holds.
+    fn sum_columns(&self, measure: impl Fn(&Column) -> usize) -> usize {
+        let Body::Calculated(blocks) = &self.body else {
+            return 0;
+        };
+
+        let in_block = |block: &Block| match block {
+            Block::Columns(columns) => columns.as_slice().iter().map(&measure).sum(),
+            Block::Empty | Block::NotLoaded => 0,
+        };
+        blocks.as_slice().iter().map(in_block).sum()
+    }
+
+    /// The memory of the values that are written out, without their texts.
+    pub(super) fn held_bytes(&self) -> usize {
+        const VALUE_BYTES: usize = size_of::<u8>() + size_of::<u64>();
+        self.sum_columns(Column::len) * VALUE_BYTES
+    }
+
+    /// The bytes of the texts that the array holds.
+    pub(super) fn text_bytes(&self) -> usize {
+        let in_tail = |tail: &Tail| match &tail.row {
+            TailRow::Same(values) => values.as_slice().iter().map(text_length).sum(),
+            TailRow::Empty | TailRow::Counting(_) => 0,
+        };
+        self.sum_columns(Column::text_bytes)
+            + self.tails.as_slice().iter().map(in_tail).sum::<usize>()
+    }
+
     /// `rows` numbers in one column, counting up from `first`.
     pub(super) fn counting(first: f64, rows: usize) -> Self {
         let mut cells = CellsBuilder::new(Extent { rows, columns: 1 }, Origin::Array);
@@ -297,6 +349,13 @@ impl<'a> Cells<'a> {
                 }
             },
         }
+    }
+}
+
+fn text_length(value: &Value) -> usize {
+    match value {
+        Value::Text(text) => text.len(),
+        Value::Number(_) | Value::Bool(_) | Value::Blank | Value::Error(_) => 0,
     }
 }
 

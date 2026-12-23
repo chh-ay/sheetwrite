@@ -494,11 +494,9 @@ impl CellStore {
         };
 
         // A call run once, for an argument that failed as a whole, is one value.
-        match matrix.values.as_slice() {
-            [Value::Error(error)]
-                if lifts(*func, arguments, pass.shapes(self.name_scope(sheet))) =>
-            {
-                Err(*error)
+        match matrix.lone_error() {
+            Some(error) if lifts(*func, arguments, pass.shapes(self.name_scope(sheet))) => {
+                Err(error)
             }
             _ => Ok(rows),
         }
@@ -584,7 +582,7 @@ impl CellStore {
         let array = self.eval_rows_arg(&arguments[0], sheet, pass, depth + 1)?;
         let include = self.eval_array_matrix_arg(&arguments[1], sheet, pass, depth + 1)?;
         let (array_rows, array_cols) = array.shape();
-        check_filter_size(array.extent(), include.values.len())?;
+        check_filter_size(array.extent(), include.cell_count())?;
         array.validate_copies(2)?;
 
         let filter_rows = include.rows == array_rows && include.columns == 1;
@@ -594,8 +592,8 @@ impl CellStore {
         }
 
         let mut selected = Vec::with_capacity(if filter_rows { array_rows } else { array_cols });
-        for (index, value) in include.values.iter().enumerate() {
-            if bool_from_value(value)? {
+        for (index, value) in include.values().enumerate() {
+            if bool_from_value(&value)? {
                 selected.push(index);
             }
         }
@@ -619,7 +617,7 @@ impl CellStore {
         let mut values = Vec::with_capacity(cells);
         for row in 0..matrix.rows {
             for &column in &selected {
-                values.push(matrix.values[row * matrix.columns + column].clone());
+                values.push(matrix.value(row, column));
             }
         }
         Ok(ValueRows::matrix(EvalMatrix::new(rows, columns, values)))
@@ -681,10 +679,10 @@ impl CellStore {
 
         // `ValueRows` picks only rows, so reordered columns are copied.
         let matrix = array.into_matrix();
-        let mut values = Vec::with_capacity(matrix.values.len());
+        let mut values = Vec::with_capacity(matrix.cell_count());
         for row in 0..matrix.rows {
             for &column in &order {
-                values.push(matrix.values[row * matrix.columns + usize_from_u32(column)].clone());
+                values.push(matrix.value(row, usize_from_u32(column)));
             }
         }
         Ok(ValueRows::matrix(EvalMatrix::new(
@@ -746,7 +744,7 @@ impl CellStore {
         let mut values = Vec::with_capacity(cells);
         for row in 0..matrix.rows {
             for &column in &retained {
-                values.push(matrix.values[row * matrix.columns + column].clone());
+                values.push(matrix.value(row, column));
             }
         }
         Ok(ValueRows::matrix(EvalMatrix::new(rows, columns, values)))
@@ -767,10 +765,10 @@ impl CellStore {
         EvalMatrix::validate_shape(source.columns, source.rows, 2, 0)?;
         source.validate_copies(2)?;
         let mut values = Vec::new();
-        values.try_reserve_exact(source.values.len())?;
+        values.try_reserve_exact(source.cell_count())?;
         for row in 0..source.columns {
             for column in 0..source.rows {
-                values.push(source.values[column * source.columns + row].clone());
+                values.push(source.value(column, row));
             }
         }
         Ok(EvalMatrix::new(source.columns, source.rows, values))
@@ -868,8 +866,7 @@ impl CellStore {
         let mut values = Vec::new();
         values.try_reserve_exact(cells)?;
         for row in rows.clone() {
-            let start = row * matrix.columns;
-            values.extend_from_slice(&matrix.values[start + columns.start..start + columns.end]);
+            values.extend(columns.clone().map(|column| matrix.value(row, column)));
         }
         Ok(ValueRows::matrix(EvalMatrix::new(
             rows.len(),
@@ -955,7 +952,7 @@ impl CellStore {
         values.try_reserve_exact(cells)?;
         for row in 0..matrix.rows {
             for &column in &indices {
-                values.push(matrix.values[row * matrix.columns + column as usize].clone());
+                values.push(matrix.value(row, column as usize));
             }
         }
         Ok(ValueRows::matrix(EvalMatrix::new(

@@ -16,23 +16,26 @@ use std::rc::Rc;
 /// It owns the evaluated matrix, so the matrix memory counter keeps the
 /// values until the host function returns.
 pub struct CustomArgument {
-    block: EvalMatrix,
+    rows: usize,
+    columns: usize,
+    /// Row by row.
+    values: Vec<Value>,
 }
 
 impl CustomArgument {
     #[must_use]
     pub const fn rows(&self) -> usize {
-        self.block.rows
+        self.rows
     }
 
     #[must_use]
     pub const fn columns(&self) -> usize {
-        self.block.columns
+        self.columns
     }
 
     #[must_use]
     pub fn values(&self) -> &[Value] {
-        &self.block.values
+        &self.values
     }
 }
 
@@ -243,15 +246,16 @@ impl CellStore {
             } else {
                 EvalMatrix::new(1, 1, vec![self.eval_ast(argument, sheet, pass, depth + 1)])
             };
-            if let Some(Value::Error(error)) = block
-                .values
-                .iter()
-                .find(|value| matches!(value, Value::Error(_)))
-            {
-                return Value::Error(*error);
+            let values: Vec<Value> = block.values().collect();
+            if let Some(error) = values.iter().find(|value| matches!(value, Value::Error(_))) {
+                return error.clone();
             }
 
-            evaluated.push(CustomArgument { block });
+            evaluated.push(CustomArgument {
+                rows: block.rows,
+                columns: block.columns,
+                values,
+            });
         }
 
         let origin = CustomCallOrigin {

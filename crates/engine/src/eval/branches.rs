@@ -18,11 +18,13 @@ use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{FormulaError, Value};
 
+use super::cells::{calculate_elements, Repeats, Source};
+
 use super::array::{ast_produces_array, Shapes};
 use super::lookup::positive_index;
 use super::matrix::{add_text_bytes, EvalMatrix};
 use super::operators::Operand;
-use super::shape::SizeBound;
+use super::shape::{Extent, SizeBound};
 use super::value::{bool_from_value, compare_values};
 use super::{EvalAt, EvalPass};
 
@@ -428,26 +430,18 @@ impl CellStore {
 
         let cells = EvalMatrix::validate_shape(rows, columns, 1, operand_bytes)?;
         let mut bytes = operand_bytes + cells * size_of::<Value>();
-        let mut values = Vec::with_capacity(cells);
-        // Argument `index` at (`row`, `column`); `#N/A` outside a smaller one.
-        let element = |row: usize, column: usize, index: usize| {
-            operands
-                .get(index)
-                .and_then(|operand| operand.at(row, column))
-                .cloned()
-                .unwrap_or(Value::Error(FormulaError::Na))
-        };
-        for row in 0..rows {
-            for column in 0..columns {
-                let value = match kind.pick(arguments, |index| element(row, column, index)) {
-                    Pick::Argument(index) => element(row, column, index),
-                    Pick::Value(value) => value,
-                };
-                add_text_bytes(&mut bytes, &value)?;
-                values.push(value);
-            }
-        }
-        Ok(EvalMatrix::new(rows, columns, values))
+        let sources: Vec<Source<'_>> = operands.iter().map(Operand::source).collect();
+        let size = Extent { rows, columns };
+        let result = calculate_elements(&sources, size, Repeats::Once, |elements| {
+            let value_of = |index| elements.value(index).unwrap_or_else(Value::Error);
+            let value = match kind.pick(arguments, value_of) {
+                Pick::Argument(index) => value_of(index),
+                Pick::Value(value) => value,
+            };
+            add_text_bytes(&mut bytes, &value)?;
+            Ok(value)
+        })?;
+        Ok(result.into())
     }
 }
 

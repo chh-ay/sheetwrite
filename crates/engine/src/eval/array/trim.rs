@@ -48,7 +48,7 @@ impl CellStore {
 
         for row in rows.clone() {
             for column in columns.clone() {
-                values.push(source.get(row, column).cloned().unwrap_or(Value::Blank));
+                values.push(source.value(row, column));
             }
         }
 
@@ -210,10 +210,10 @@ struct FilledAxes {
 
 impl FilledAxes {
     /// `#REF!` when no cell holds a value.
-    fn of<'a>(
+    fn of(
         rows: usize,
         columns: usize,
-        value: impl Fn(usize, usize) -> Option<&'a Value>,
+        value: impl Fn(usize, usize) -> Option<Value>,
     ) -> FormulaResult<Self> {
         let is_filled =
             |row: usize, column: usize| !matches!(value(row, column), Some(Value::Blank) | None);

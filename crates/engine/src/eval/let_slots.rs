@@ -636,10 +636,10 @@ impl CellStore {
         }
         let array = self
             .eval_array::<EvalMatrix>(name.expression, sheet, pass, depth)?
-            .map(|mut matrix| SharedArray {
+            .map(|matrix| SharedArray {
                 rows: matrix.rows,
                 columns: matrix.columns,
-                values: std::mem::take(&mut matrix.values).into(),
+                values: matrix.values().collect(),
             });
         if let Some(kept) = pass.results.kept_let_binding_mut(name.slot, owner) {
             kept.array = Some(array.clone());

@@ -532,8 +532,8 @@ impl Reader<'_> {
                     Err(error) => return self.lone_error(error),
                 };
                 matrix.validate_copies(2)?;
-                self.push_matrix_values(&matrix.values)?;
-                return Ok(matrix.values.first().map_or(Value::Blank, Clone::clone));
+                self.push_matrix_values(matrix.values())?;
+                return Ok(matrix.value(0, 0));
             }
         }
 
@@ -572,14 +572,17 @@ impl Reader<'_> {
 
     /// Pushes the `values` of an array argument; the first error stops,
     /// unless the statistic keeps errors.
-    fn push_matrix_values(&mut self, values: &[Value]) -> Result<(), FormulaError> {
+    fn push_matrix_values(
+        &mut self,
+        values: impl Iterator<Item = Value>,
+    ) -> Result<(), FormulaError> {
         for value in values {
             if let Value::Error(error) = value {
-                self.values.push_error(*error)?;
+                self.values.push_error(error)?;
                 self.values.count_cells(1)?;
             } else {
                 self.values.count_cells(1)?;
-                self.values.push_value(value, true);
+                self.values.push_value(&value, true);
             }
         }
         Ok(())

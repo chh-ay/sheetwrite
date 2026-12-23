@@ -362,7 +362,7 @@ impl CellStore {
             // A reference that resolved to one cell is a plain value, as in
             // Excel: it owns no spill cell and spends none of the spill-owner
             // budget.
-            Ok(matrix) if can_be_one_value && matrix.values.len() == 1 => {
+            Ok(matrix) if can_be_one_value && matrix.cell_count() == 1 => {
                 let data = &mut self.sheets[output_sheet];
                 if data.spill.attempt(local).is_some() {
                     data.spill.forget(local, &mut data.cells);
@@ -431,7 +431,7 @@ impl CellStore {
         // As in Excel, that comes before cells that block the spill.
         let circular = Value::Error(FormulaError::Circular);
         result.and_then(|matrix| {
-            if matrix.values.contains(&circular) {
+            if matrix.values().any(|value| value == circular) {
                 Err(FormulaError::Circular)
             } else {
                 Ok(matrix)
@@ -491,7 +491,7 @@ impl CellStore {
                             bound.holds(matrix.rows, matrix.columns),
                             "a spill has the size its formula tells"
                         );
-                        matrix.values.len().saturating_sub(charged)
+                        matrix.cell_count().saturating_sub(charged)
                     }
                     // An array refused only once its source was built costs
                     // what a spill of that source costs.
@@ -898,7 +898,7 @@ impl CellStore {
             total.checked_add(data.spill.owner_count())
         });
         let within_budget = current_owner_cells
-            .and_then(|total| total.checked_add(matrix.values.len()))
+            .and_then(|total| total.checked_add(matrix.cell_count()))
             .is_some_and(|owners| self.limits.admit_spilled(owners));
         let data = &mut self.sheets[sheet];
         if !within_budget {
@@ -911,10 +911,10 @@ impl CellStore {
             return Vec::new();
         }
 
-        let first = cell_value(matrix.values.first().cloned().unwrap_or(Value::Blank));
+        let first = cell_value(matrix.value(0, 0));
         results.pull(id, first);
         let strings = &mut self.strings;
-        let value_at = |offset: usize| spilled_slot(strings, &matrix.values[offset]);
+        let value_at = |offset: usize| spilled_slot(strings, &matrix.value_at(offset));
         if vacated.owned_cells() == 0 {
             data.spill.install(range, &mut data.cells, value_at)
         } else {

@@ -11,6 +11,7 @@ use crate::types::{
 };
 
 use super::super::cell_value_of;
+use super::text_length;
 
 /// What the text ids in payloads stand for.
 #[derive(Clone, Copy)]
@@ -163,6 +164,20 @@ pub(super) enum Column {
 }
 
 impl Column {
+    /// How many values are written out.
+    pub(super) const fn len(&self) -> usize {
+        match self {
+            Self::Each(values) => values.len(),
+            Self::Same(_) => 0,
+        }
+    }
+    pub(super) fn text_bytes(&self) -> usize {
+        match self {
+            Self::Each(values) => values.texts.iter().map(|text| text.len()).sum(),
+            Self::Same(value) => text_length(value),
+        }
+    }
+
     pub(super) fn rows(&self, first: usize, count: usize) -> ColumnRows<'_> {
         match self {
             Self::Each(values) => ColumnRows::Each(values.slice(first, count)),
