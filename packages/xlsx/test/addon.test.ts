@@ -33,10 +33,27 @@ it("installs every backend through initSheetwrite, and a repeated install is a n
   store.dispose();
 });
 
+const source = (path: string) => JSON.stringify(new URL(path, import.meta.url).pathname);
+
+/** The JSON that `script` writes in a process of its own, because a loaded codec stays for the whole process. */
+async function run_without_codec(script: string): Promise<unknown> {
+  const child = Bun.spawn(["bun", "-e", script], {
+    cwd: new URL("../", import.meta.url).pathname,
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  const [stdout, stderr, exit_code] = await Promise.all([
+    new Response(child.stdout).text(),
+    new Response(child.stderr).text(),
+    child.exited,
+  ]);
+
+  expect(exit_code, stderr).toBe(0);
+  return JSON.parse(stdout);
+}
+
 it("rejects the call whose codec chunk fails to load, and loads it again on the next call", async () => {
-  // A module load is process-wide, so the probe runs in a fresh process. A Bun
-  // plugin fails the codec's first load, as a dropped network request would.
-  const source = (path: string) => JSON.stringify(new URL(path, import.meta.url).pathname);
+  // A Bun plugin fails the codec's first load, as a dropped network request would.
   const script = `
     import { fromXlsxWorkbook, initSheetwrite, toXlsxWorkbook } from "@sheetwrite/core";
     let loads = 0;
@@ -61,20 +78,29 @@ it("rejects the call whose codec chunk fails to load, and loads it again on the 
     const values = valuesOf(await fromXlsxWorkbook(await toXlsxWorkbook(snapshot)));
     process.stdout.write(JSON.stringify({ first, values }));
   `;
-  const child = Bun.spawn(["bun", "-e", script], {
-    cwd: new URL("../", import.meta.url).pathname,
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  const [stdout, stderr, exit_code] = await Promise.all([
-    new Response(child.stdout).text(),
-    new Response(child.stderr).text(),
-    child.exited,
-  ]);
 
-  expect(exit_code, stderr).toBe(0);
-  expect(JSON.parse(stdout)).toEqual({
+  expect(await run_without_codec(script)).toEqual({
     first: "codec chunk unavailable",
     values: [{ kind: "literal", value: "retried" }],
   });
+});
+
+it("saves the results that the workbook shows, also in the first export", async () => {
+  // A second calculation of RAND would give another number.
+  const script = `
+    import { initSheetwrite, SheetwriteStore, toXlsxWorkbook } from "@sheetwrite/core";
+    import { strFromU8, unzipSync } from "fflate";
+    const { xlsxAddon } = await import(${source("../src/index.ts")});
+    const { book, formula, sheet } = await import(${source("./workbook-fixtures.ts")});
+    await initSheetwrite({ addons: [xlsxAddon()] });
+    const store = SheetwriteStore.fromSnapshot(book([sheet("s", "Sheet1", [[formula("=RAND()")]])]));
+    const shown = store.getCell({ sheet: "s", row: 0, col: 0 }).resolved;
+    const parts = unzipSync(await toXlsxWorkbook(store));
+    const saved = strFromU8(parts["xl/worksheets/sheet1.xml"]).split("<v>")[1]?.split("<")[0];
+    process.stdout.write(JSON.stringify({ shown, saved: Number(saved) }));
+  `;
+
+  const { shown, saved } = (await run_without_codec(script)) as { shown: number; saved: number };
+  expect(shown).toBeGreaterThan(0);
+  expect(saved).toBe(shown);
 });

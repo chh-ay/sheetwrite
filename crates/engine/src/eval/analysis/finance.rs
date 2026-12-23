@@ -205,38 +205,55 @@ fn periods(arguments: &FuncAccumulator) -> FormulaResult<f64> {
     Ok(ratio.ln() / rate.ln_1p())
 }
 
+/// CUMIPMT and CUMPRINC. A start between two payments counts from the later
+/// one, an end from the earlier one, and a loan may run for a fraction of a
+/// period (verified in Excel 16.0.20625).
+///
+/// The principal of the periods `start..=end` is summed in closed form. The
+/// difference of two balances would lose it at a high rate, where the first
+/// payments repay almost nothing.
 fn cumulative(arguments: &FuncAccumulator, is_interest: bool) -> FormulaResult<f64> {
     require_arity(arguments, 6, 6)?;
     let rate = number_arg(arguments, 0, None)?;
-    let periods = number_arg(arguments, 1, None)?.trunc();
+    let periods = number_arg(arguments, 1, None)?;
     let present = number_arg(arguments, 2, None)?;
-    let start = number_arg(arguments, 3, None)?.trunc();
+    let from = number_arg(arguments, 3, None)?;
     let end = number_arg(arguments, 4, None)?.trunc();
     let timing = number_arg(arguments, 5, None)?;
     if rate <= 0.0
         || periods <= 0.0
         || present <= 0.0
-        || start < 1.0
-        || end < start
+        || from < 1.0
+        || end < from.ceil()
         || end > periods
         || (timing != 0.0 && timing != 1.0)
+        // Two periods at such a rate overflow in Excel too.
+        || rate.powi(2).is_infinite()
     {
         return Err(FormulaError::Num);
     }
+
+    let start = from.ceil();
     let log_growth = rate.ln_1p();
-    let growth_minus_one = (periods * log_growth).exp_m1();
-    let payment = -present * rate * (1.0 + 1.0 / growth_minus_one) / (1.0 + rate * timing);
-    let balance = |paid: f64| {
-        if paid == 0.0 {
-            return present;
-        }
-        let growth_minus_one = (paid * log_growth).exp_m1();
-        present * (growth_minus_one + 1.0) / (1.0 + rate * timing)
-            + payment * growth_minus_one / rate
-    };
-    let principal = balance(end) - balance(start - 1.0);
+    let first_payment_discount = 1.0 + rate * timing;
+    let count = end - start + 1.0;
+    // Negative exponents: a power of a high rate would overflow.
+    let whole_loan = (-periods * log_growth).exp_m1();
+    let payment = present * rate / whole_loan / first_payment_discount;
+    // A payment at the start of the first period carries no interest.
+    if timing == 1.0 && end == 1.0 {
+        return Ok(if is_interest { 0.0 } else { payment });
+    }
+
+    let repaid = (-count * log_growth).exp_m1() / whole_loan;
+    let mut principal = -present * repaid * ((end - periods) * log_growth).exp();
+    if timing == 1.0 && start == 1.0 {
+        principal -= present * rate;
+    }
+    principal /= first_payment_discount;
+
     Ok(if is_interest {
-        payment * (end - start + 1.0) - principal
+        payment * count - principal
     } else {
         principal
     })
@@ -253,10 +270,11 @@ fn depreciation(arguments: &FuncAccumulator, is_fixed: bool) -> FormulaResult<f6
     }
     if is_fixed {
         let month = integer_arg(arguments, 4, Some(12))? as f64;
+        // A period below 1 is the first one.
         let whole_period = period.trunc();
+        let is_rest_of_first_year = whole_period > life;
         if month < 1.0
             || month > MONTHS_PER_YEAR
-            || whole_period < 1.0
             || whole_period > life + if month < MONTHS_PER_YEAR { 1.0 } else { 0.0 }
         {
             return Err(FormulaError::Num);
@@ -268,7 +286,13 @@ fn depreciation(arguments: &FuncAccumulator, is_fixed: bool) -> FormulaResult<f6
             / DB_RATE_PRECISION;
         let mut depreciation = cost * rate * (month / MONTHS_PER_YEAR);
         let mut value = cost;
-        for _ in 0..whole_steps(2.0, whole_period) {
+        // The months left over follow a whole period, even for a life below 1.
+        let last_step = if is_rest_of_first_year {
+            whole_period.max(2.0)
+        } else {
+            whole_period
+        };
+        for _ in 0..whole_steps(2.0, last_step) {
             value -= depreciation;
             depreciation = value * rate;
             // At the latest after some 750,000 periods, as a rate is 0 or at
@@ -277,7 +301,7 @@ fn depreciation(arguments: &FuncAccumulator, is_fixed: bool) -> FormulaResult<f6
                 break;
             }
         }
-        Ok(if whole_period > life {
+        Ok(if is_rest_of_first_year {
             depreciation * (MONTHS_PER_YEAR - month) / MONTHS_PER_YEAR
         } else {
             depreciation
