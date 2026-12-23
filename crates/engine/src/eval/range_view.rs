@@ -523,20 +523,27 @@ impl<'a> RangeView<'a> {
             let mut values = Vec::with_capacity(total);
             let raw = literals.map(|found| found.sources.raw());
             for row in self.row_start..self.row_start + self.rows {
+                let mut index = self.data.cells.index(row, self.col_start);
                 for column in self.col_start..self.col_start + self.columns {
-                    let index = self.data.cells.index(row, column);
                     // Most cells are numbers, and a sheet with literals is loaded.
-                    let number = raw
-                        .filter(|cells| cells.kinds[index] == KIND_NUMBER)
-                        .map(|cells| Value::number(payload_num(cells.payloads[index])));
-                    values.push(if let Some(value) = number {
-                        value
-                    } else {
-                        self.check_loaded(row, column)?;
-                        self.loaded_value(literals, row, column, pass)
-                    });
+                    let value = match raw {
+                        Some(RawCells { kinds, payloads }) if kinds[index] == KIND_NUMBER => {
+                            Value::number(payload_num(payloads[index]))
+                        }
+                        Some(_) => self.loaded_value(literals, row, column, pass),
+                        None => {
+                            self.check_loaded(row, column)?;
+                            self.loaded_value(literals, row, column, pass)
+                        }
+                    };
+                    values.push(value);
+                    if column + 1 < self.col_start + self.columns {
+                        index = self.data.cells.index(row, column + 1);
+                    }
                 }
-                values.resize(values.len() + size.columns - self.columns, Value::Blank);
+                if self.columns < size.columns {
+                    values.resize(values.len() + size.columns - self.columns, Value::Blank);
+                }
             }
             values.resize(total, Value::Blank);
             return Ok(EvalMatrix::new(size.rows, size.columns, values));
@@ -763,7 +770,7 @@ impl BaseRows {
 
     fn reader(&self) -> RowReader<'_> {
         let values = match &self.values {
-            BaseValues::Computed(matrix) => RowValues::Matrix(matrix),
+            BaseValues::Computed(matrix) => RowValues::of(matrix),
             BaseValues::Shared(values) => RowValues::Shared(values),
         };
         let (start, list) = match &self.rows {
@@ -796,6 +803,16 @@ enum RowValues<'a> {
     Shared(&'a [Value]),
 }
 
+impl<'a> RowValues<'a> {
+    /// A short matrix is a list already.
+    fn of(matrix: &'a EvalMatrix) -> Self {
+        matrix
+            .cells()
+            .short_values()
+            .map_or(Self::Matrix(matrix), Self::Shared)
+    }
+}
+
 /// [`ValueRows`] borrowed for lookups in a loop, with its row set resolved
 /// once: the base values, and either the first base row or the base rows.
 #[derive(Clone, Copy)]
@@ -805,6 +822,19 @@ pub(super) struct RowReader<'a> {
     list: Option<&'a [u32]>,
     len: usize,
     columns: usize,
+}
+
+impl<'a> RowReader<'a> {
+    /// The rows of `values`, `columns` in each.
+    pub(super) fn of_rows(values: &'a [Value], columns: usize) -> Self {
+        Self {
+            values: RowValues::Shared(values),
+            start: 0,
+            list: None,
+            len: values.len() / columns,
+            columns,
+        }
+    }
 }
 
 impl RowReader<'_> {
@@ -872,7 +902,7 @@ impl ValueRows {
     pub(super) fn reader(&self) -> RowReader<'_> {
         match self {
             Self::Matrix(matrix) => RowReader {
-                values: RowValues::Matrix(matrix),
+                values: RowValues::of(matrix),
                 start: 0,
                 list: None,
                 len: matrix.rows,

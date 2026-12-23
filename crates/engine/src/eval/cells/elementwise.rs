@@ -498,6 +498,10 @@ fn calculate_short(
     calculate: &mut Calculate<'_>,
 ) -> FormulaResult<Cells<'static>> {
     let has_read_count = Cell::new(false);
+    let short: Option<Vec<ShortOperand<'_>>> = operands
+        .iter()
+        .map(|&operand| ShortOperand::of(operand))
+        .collect();
     // Operators have two operands; calls with more get a list.
     let mut two = [Element::OUTSIDE; 2];
     let mut more = Vec::new();
@@ -509,8 +513,15 @@ fn calculate_short(
         }
     };
     short_cells(size, |row, column| {
-        for (element, operand) in elements.iter_mut().zip(operands) {
-            *element = operand.element(row, column);
+        if let Some(lists) = &short {
+            for (element, list) in elements.iter_mut().zip(lists) {
+                *element =
+                    Element::one(RowsOfColumn::Cells(ColumnRows::Same(list.at(row, column))));
+            }
+        } else {
+            for (element, operand) in elements.iter_mut().zip(operands) {
+                *element = operand.element(row, column);
+            }
         }
         calculate(&Elements {
             columns: elements,

@@ -190,18 +190,17 @@ impl UniqueItems {
         }
     }
 
-    /// Counts the items `group` of `reader` on the representative with their
-    /// values, or makes them a new one at the end of its hash chain. `#NUM!` once the
+    /// Counts `item` of `reader` `times` times on the representative with its
+    /// values, or makes it a new one at the end of its hash chain. `#NUM!` once the
     /// comparisons pass the recompute limit.
     #[inline]
     fn meet(
         &mut self,
         reader: RowReader<'_>,
-        group: RowGroup,
+        item: usize,
+        times: usize,
         by_col: bool,
     ) -> Result<(), FormulaError> {
-        let item = usize_from_u32(group.first);
-        let times = usize_from_u32(group.count);
         let hash = item_hash(reader, item, by_col, &mut self.text_key);
         let mut position = self.buckets.get(&hash).map(|chain| chain.first);
         while let Some(index) = position {
@@ -759,17 +758,31 @@ impl CellStore {
         array.validate_copies(2)?;
         let exactly_once =
             self.optional_bool_array_arg(optional_ast(arguments, 2), false, arguments_at, pass)?;
-        let reader = array.reader();
 
         let mut unique = UniqueItems::with_capacity(items.len());
-        for group in items {
-            unique.meet(reader, group, by_col)?;
+        if by_col {
+            let reader = array.reader();
+            for group in &items {
+                unique.meet(reader, usize_from_u32(group.first), 1, by_col)?;
+            }
+        } else {
+            // Each row is read several times, so they are listed once.
+            let source = array.reader();
+            let rows: Vec<Value> = items
+                .iter()
+                .flat_map(|group| source.row(usize_from_u32(group.first)))
+                .collect();
+            let reader = RowReader::of_rows(&rows, array.extent().columns);
+            for (item, group) in items.iter().enumerate() {
+                unique.meet(reader, item, usize_from_u32(group.count), by_col)?;
+            }
         }
 
         let retained: Vec<usize> = unique
             .representatives
             .into_iter()
-            .filter_map(|kept| (!exactly_once || kept.count == 1).then_some(kept.item))
+            .filter(|kept| !exactly_once || kept.count == 1)
+            .map(|kept| usize_from_u32(items[kept.item].first))
             .collect();
         if retained.is_empty() {
             return Err(CalcReason::EmptyArray.error());

@@ -129,6 +129,10 @@ impl RowGroup {
 impl Cells<'_> {
     /// `rows` as groups: a row that the array holds once for many is one group.
     pub(in crate::eval) fn row_groups(&self, rows: Range<usize>) -> Vec<RowGroup> {
+        if self.short_values().is_some() {
+            return rows.map(RowGroup::one).collect();
+        }
+
         let mut groups = Vec::new();
         let mut row = rows.start;
         while row < rows.end {
