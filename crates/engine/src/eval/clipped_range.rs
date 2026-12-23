@@ -101,7 +101,7 @@ pub(super) fn written_cells(range: CellRange) -> f64 {
 impl CellStore {
     /// Whether a cell past the last row or column of `sheet` is known to be
     /// empty: not when the sheet is gone or belongs to a linked workbook.
-    pub(super) fn unstored_cells_are_empty(&self, sheet: SheetHandle) -> bool {
+    fn unstored_cells_are_empty(&self, sheet: SheetHandle) -> bool {
         self.is_live(sheet) && !is_external_sheet(&self.tabs.names()[sheet])
     }
 

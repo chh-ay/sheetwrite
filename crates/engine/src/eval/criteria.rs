@@ -677,12 +677,11 @@ impl CellStore {
             count += criterion.count_numbers(kinds, numbers.get(rows.clone())?)?;
         }
 
-        let unread =
-            if criterion.matches(&Value::Blank) && self.unstored_cells_are_empty(range.sheet) {
-                written_cells(range) - f64_from_usize(clipped.cell_count())
-            } else {
-                0.0
-            };
+        let unread = if criterion.matches(&Value::Blank) {
+            written_cells(range) - f64_from_usize(clipped.cell_count())
+        } else {
+            0.0
+        };
         Some(f64_from_usize(count) + unread)
     }
 

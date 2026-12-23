@@ -7,12 +7,10 @@
 //! both stop the walk at the same cell. `next_allow_errors` instead returns
 //! error cells as values for criteria ranges.
 
-use super::clipped_range::written_cells;
 use super::preview_limits::RangeRead;
 use super::range_view::{LiteralColumns, RangeView};
 use super::{not_loaded, EvalAt, EvalPass, LiteralSources};
 
-use crate::convert::f64_from_usize;
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{CellRange, FormulaError, Value, KIND_EMPTY};
@@ -128,13 +126,6 @@ impl<'a> RangeReader<'a> {
     /// The range as the formula writes it.
     pub(super) const fn written(&self) -> CellRange {
         self.view.written
-    }
-
-    /// Whether every cell of the range that isn't stored is known to be empty.
-    pub(super) fn has_empty_end(&self) -> bool {
-        let (rows, columns) = self.stored_shape();
-        written_cells(self.written()) == f64_from_usize(rows) * f64_from_usize(columns)
-            || self.view.store.unstored_cells_are_empty(self.view.sheet)
     }
 
     /// Goes on with `rows`, counted from the start of the range, and `columns`.

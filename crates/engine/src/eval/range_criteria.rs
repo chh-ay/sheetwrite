@@ -71,30 +71,19 @@ impl<'a, 'c, 'r> CriteriaRead<'a, 'c, 'r> {
         self.criteria.iter().map(|(reader, _)| reader).chain(values)
     }
 
-    /// The rows and columns past which some range has cells that nobody knows.
-    /// They match nothing, so the call ends there.
-    fn known_shape(&self) -> (usize, usize) {
-        self.readers()
-            .filter(|reader| !reader.has_empty_end())
-            .map(RangeReader::stored_shape)
-            .fold((usize::MAX, usize::MAX), |known, stored| {
-                (known.0.min(stored.0), known.1.min(stored.1))
-            })
-    }
-
     /// The rows from `start` on that the same ranges store, as wide as the
     /// widest of them. Out of line: two loops ask for it, once per strip.
     #[inline(never)]
-    fn strip(&self, start: usize, known: (usize, usize)) -> Option<Strip> {
+    fn strip(&self, start: usize) -> Option<Strip> {
         let shapes = || {
             self.readers()
                 .map(RangeReader::stored_shape)
                 .filter(|&(rows, _)| rows > start)
         };
-        let end = shapes().map(|(rows, _)| rows).min()?.min(known.0);
-        let columns = shapes().map(|(_, columns)| columns).max()?.min(known.1);
+        let end = shapes().map(|(rows, _)| rows).min()?;
+        let columns = shapes().map(|(_, columns)| columns).max()?;
 
-        (start < end).then_some(Strip {
+        Some(Strip {
             rows: start..end,
             columns,
         })
@@ -113,21 +102,19 @@ impl<'a, 'c, 'r> CriteriaRead<'a, 'c, 'r> {
             return Value::Error(FormulaError::Value);
         };
         let written = first.written();
-        let known = self.known_shape();
 
         let (mut rows, mut columns, mut read) = (0, 0, 0.0);
-        while let Some(strip) = self.strip(rows, known) {
+        while let Some(strip) = self.strip(rows) {
             columns = columns.max(strip.columns);
             read += f64_from_usize(strip.rows.len()) * f64_from_usize(strip.columns);
             rows = strip.rows.end;
         }
 
-        let counts_unread = self.readers().all(RangeReader::has_empty_end)
-            && self
-                .criteria
-                .iter()
-                .all(|(_, one)| one.matches(&Value::Blank));
-        let unread = if counts_unread {
+        let counts_empty = self
+            .criteria
+            .iter()
+            .all(|(_, one)| one.matches(&Value::Blank));
+        let unread = if counts_empty {
             written_cells(written) - read
         } else {
             0.0
@@ -144,12 +131,12 @@ impl<'a, 'c, 'r> CriteriaRead<'a, 'c, 'r> {
             }
         }
 
-        self.walk(known, unread, pass)
+        self.walk(unread, pass)
     }
 
     /// Folds the strips cell by cell. `unread` empty cells that match come on
     /// top of the count.
-    fn walk(mut self, known: (usize, usize), unread: f64, pass: &mut EvalPass<'_>) -> EvalResult {
+    fn walk(mut self, unread: f64, pass: &mut EvalPass<'_>) -> EvalResult {
         let mut folded = Folded {
             count: unread,
             sums: IfSum::new(),
@@ -157,7 +144,7 @@ impl<'a, 'c, 'r> CriteriaRead<'a, 'c, 'r> {
         };
 
         let mut start = 0;
-        while let Some(strip) = self.strip(start, known) {
+        while let Some(strip) = self.strip(start) {
             start = strip.rows.end;
             let values = self.values.iter_mut().map(|reader| &mut **reader);
             let criteria = self.criteria.iter_mut().map(|(reader, _)| reader);
