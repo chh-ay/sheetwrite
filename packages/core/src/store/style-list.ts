@@ -1,5 +1,6 @@
 import type { CellStore } from "@sheetwrite/wasm";
 
+import { getEngine } from "../engine.js";
 import type { Column } from "../types/cell.js";
 import type { WorkbookThemeColors } from "../types/document.js";
 import type { PaintedStyle } from "../types/painted-style.js";
@@ -126,6 +127,11 @@ export class StyleList {
     }
 
     return Array.from(numbers, (number) => this.#painted.get(number)!);
+  }
+
+  /** What a cell with this format looks like. The format gets no number. */
+  lookOf(format: Style): PaintedStyle {
+    return JSON.parse(getEngine().styleLook(JSON.stringify(format), this.#theme));
   }
 
   /** Theme colors are worked out in the engine, so every painted style is asked for again. */

@@ -6,20 +6,15 @@
 
 import { type BorderEdits, selectionBorderEditPatches } from "./border-edits.js";
 import { patternTileUrl } from "./cell-fill-paint.js";
-import { cellLook } from "./cell-look.js";
-import {
-  isCellAlign,
-  isCellVerticalAlign,
-  MAX_CELL_INDENT,
-  MAX_TEXT_ROTATION,
-} from "./cell-style-fields.js";
+import { MAX_CELL_INDENT, MAX_TEXT_ROTATION } from "./cell-style-fields.js";
 import { colorButton, colorName, colorPalette, hexColor } from "./color-palette.js";
 import { cssFontFamily } from "./css-font-family.js";
+import { shownLook } from "./data-window-reads.js";
 import type { DialogCode, DialogHost } from "./dialog-host.js";
 import type { DialogListbox } from "./dialog.js";
 import { h, s } from "./dom.js";
 import { dropdown, type DropdownOption } from "./dropdown.js";
-import { fillEffectsDialog, gradientCss } from "./fill-effects.js";
+import { fillEffectsDialog, gradientCss, gradientOf } from "./fill-effects.js";
 import {
   DATE_TYPES,
   FONT_FAMILIES,
@@ -43,26 +38,38 @@ import { formatNumber, numberFormatColor } from "./number-texts.js";
 import type { PaintedWindowTransform } from "./read-window-controller.js";
 import type { SelRect } from "./selection.js";
 import type { StyleActionsDeps } from "./style-actions.js";
-import type {
-  CellBorder,
-  CellDiagonalBorder,
-  CellGradientFill,
-  CellPatternStyle,
-  CellScalar,
-  CellStyle,
-  CellTextRotation,
-  CellUnderline,
-} from "./types/cell.js";
+import type { CellScalar, CellTextRotation } from "./types/cell.js";
 import type { DocumentOp } from "./types/document.js";
 import type { FormatCellsTab } from "./types/grid.js";
+import type {
+  PaintedBorders,
+  PaintedGradient,
+  PaintedLine,
+  PaintedStyle,
+} from "./types/painted-style.js";
+import type {
+  Alignment,
+  Border,
+  Fill,
+  FontStyle,
+  LineStyle,
+  PatternStyle,
+  Style,
+} from "./types/style.js";
+
+/** A line as the document holds it and as it is drawn. */
+interface ChosenLine {
+  readonly border: Border;
+  readonly drawn: PaintedLine;
+}
 
 /** A line the Border tab draws: an outer edge of the selection, or its inside lines. */
 type BorderLine = Exclude<keyof BorderEdits, "diagonal">;
 
 /** What the dialog starts from: the active cell. */
 export interface FormatCellsInput {
-  /** The active cell's style, with its column's number format when it has none of its own. */
-  readonly style: CellStyle;
+  /** What the active cell looks like. */
+  readonly style: PaintedStyle;
   /** The active cell's value, shown in the Number tab's sample. */
   readonly sample: CellScalar;
   /** The theme's font shorthand, for the size and family an unstyled cell shows. */
@@ -70,9 +77,9 @@ export interface FormatCellsInput {
   /** The colour of an Automatic border line: the theme's text colour. */
   readonly lineColor: string;
   /** The selection's lines the Border tab shows at first. */
-  readonly borders?: { readonly [Line in BorderLine]?: CellBorder };
+  readonly borders?: { readonly [Line in BorderLine]?: PaintedLine };
   /** The diagonal lines of the selection's first cell. */
-  readonly diagonal?: CellDiagonalBorder;
+  readonly diagonal?: PaintedBorders["diagonal"];
   /** Whether the selection has lines between rows and between columns. */
   readonly inside?: { readonly rows: boolean; readonly columns: boolean };
   /** Called with what OK would change each time the user changes a setting. */
@@ -85,7 +92,7 @@ export interface FormatCellsInput {
 
 /** What OK changes: only the properties and the border lines the user changed. */
 export interface FormatCellsChange {
-  readonly style: Partial<CellStyle>;
+  readonly style: Style;
   readonly borders: BorderEdits | null;
 }
 
@@ -128,7 +135,7 @@ const UNDERLINES = [
 ] as const;
 
 /** Excel's Pattern Style list: Solid, then each pattern by its name in Excel. */
-const PATTERN_STYLES: readonly (readonly [CellPatternStyle | "none" | "solid", string])[] = [
+const PATTERN_STYLES: readonly (readonly [PatternStyle | "none" | "solid", string])[] = [
   ["none", "None"],
   ["solid", "Solid"],
   ["darkGray", "75% Gray"],
@@ -151,13 +158,13 @@ const PATTERN_STYLES: readonly (readonly [CellPatternStyle | "none" | "solid", s
 ];
 
 /** The Border tab's line styles, thinnest first: those a cell border and XLSX both keep. */
-const LINE_STYLES = [
+const LINE_STYLES: readonly (readonly [LineStyle, string, PaintedLine])[] = [
   ["dotted", "Dotted", { width: 1, style: "dotted" }],
   ["dashed", "Dashed", { width: 1, style: "dashed" }],
   ["thin", "Thin", { width: 1, style: "solid" }],
   ["mediumDashed", "Medium dashed", { width: 2, style: "dashed" }],
   ["medium", "Medium", { width: 2, style: "solid" }],
-] as const;
+];
 
 /** Each line's button glyph and name. */
 const BORDER_LINES: Readonly<Record<BorderLine, readonly [IconName, string]>> = {
@@ -342,13 +349,8 @@ function orientation_control(
 }
 
 /** Whether two lines look the same: style, weight and colour. */
-function same_line(a: CellBorder | null | undefined, b: CellBorder): boolean {
-  return (
-    a != null &&
-    (a.width ?? 1) === (b.width ?? 1) &&
-    (a.style ?? "solid") === (b.style ?? "solid") &&
-    hexColor(a.color) === hexColor(b.color)
-  );
+function same_line(a: PaintedLine | null, b: PaintedLine): boolean {
+  return a !== null && a.width === b.width && a.style === b.style && a.color === b.color;
 }
 
 /** A titled group of settings, as Excel's Text alignment or Effects. */
@@ -363,8 +365,8 @@ function group(title: string, ...children: Node[]): HTMLFieldSetElement {
 
 /** What OK applies to the selection: the style changes, then the Border tab's lines. */
 export interface FormatSelection {
-  readonly style: Partial<CellStyle>;
-  /** The patches that draw the Border tab's lines; they read the cells' borders at OK. */
+  readonly style: Style;
+  /** The patches that draw the Border tab's lines. */
   readonly borders: readonly DocumentOp[];
 }
 
@@ -372,8 +374,7 @@ let dialog_count = 0;
 
 /**
  * Open Format Cells for the selection behind `deps` on `tab`, showing its
- * active cell's format, with its column's number format when it has none of
- * its own. Resolves to what OK applies, or to `null`. While it is open,
+ * active cell's format. Resolves to what OK applies, or to `null`. While it is open,
  * `preview` receives a transform of the painted windows that shows the
  * selected cells as OK would format them; it receives `null` when the dialog
  * closes, before the result resolves.
@@ -388,21 +389,18 @@ export function formatSelectionDialog(
   const focus = deps.selection().focusCell;
   if (focus === null) return Promise.resolve(null);
   const sheet = deps.activeSheet();
-  const cell_at = (row: number, col: number) => {
+  const address_of = (row: number, col: number) => {
     const anchor = deps.anchorCell(row, col);
-    return deps.store.getCell({ sheet, row: deps.toDataRow(anchor.row), col: anchor.col });
+    return { sheet, row: deps.toDataRow(anchor.row), col: anchor.col };
   };
-  const anchor = deps.anchorCell(focus.row, focus.col);
-  const cell = cell_at(focus.row, focus.col);
+  const look_at = (row: number, col: number) => shownLook(deps.store, address_of(row, col));
   const rects: SelRect[] = [];
   deps.selection().forEachRect((rect) => rects.push(rect));
   // The Border tab shows the lines of the first rectangle's corner cells, as a
   // sample of the selection's; only the lines the user changes are applied.
   const first = rects[0] ?? { r0: focus.row, c0: focus.col, r1: focus.row, c1: focus.col };
-  const line = (row: number, col: number, edge: "top" | "bottom" | "left" | "right") => {
-    const border = cell_at(row, col).style.border;
-    return border?.[edge] ?? border?.all;
-  };
+  const line = (row: number, col: number, edge: "top" | "bottom" | "left" | "right") =>
+    look_at(row, col).border?.[edge];
   const spans = (row: number, col: number) => {
     const start = deps.anchorCell(first.r0, first.c0);
     const end = deps.anchorCell(row, col);
@@ -413,10 +411,10 @@ export function formatSelectionDialog(
     columns: first.c1 > first.c0 && spans(first.r0, first.c1),
   };
   const input: FormatCellsInput = {
-    style: cellLook(deps.sheet().columns[anchor.col], cell.style),
-    sample: cell.resolved,
+    style: look_at(focus.row, focus.col),
+    sample: deps.store.getCell(address_of(focus.row, focus.col)).resolved,
     font,
-    lineColor: deps.theme().fg,
+    lineColor: grid.theme().fg,
     borders: {
       top: line(first.r0, first.c0, "top"),
       bottom: line(first.r1, first.c0, "bottom"),
@@ -425,10 +423,11 @@ export function formatSelectionDialog(
       insideHorizontal: inside.rows ? line(first.r0, first.c0, "bottom") : undefined,
       insideVertical: inside.columns ? line(first.r0, first.c0, "right") : undefined,
     },
-    diagonal: cell_at(first.r0, first.c0).style.border?.diagonal,
+    diagonal: look_at(first.r0, first.c0).border?.diagonal,
     inside,
     tab,
-    onChange: preview && ((change) => preview(formatPreview(rects, change))),
+    onChange:
+      preview && ((change) => preview(formatPreview(rects, change, (style) => grid.lookOf(style)))),
   };
   return formatCellsDialog(grid, input).result.then((change) => {
     preview?.(null);
@@ -616,7 +615,7 @@ export function formatCellsDialog(
 
   const alignment_panel = tabs.add("Alignment");
   const start_align = style.align ?? "general";
-  const start_vertical = style.verticalAlign ?? "middle";
+  const start_vertical = style.verticalAlign;
   const start_indent = style.indent ?? 0;
   const start_rotation = style.textRotation ?? 0;
   const horizontal = dropdown(HORIZONTAL_ALIGNMENTS, start_align);
@@ -733,9 +732,9 @@ export function formatCellsDialog(
   );
 
   const border_panel = tabs.add("Border");
-  const edits: { -readonly [Line in BorderLine]?: CellBorder | null } = {};
-  const shown_line = (line: BorderLine): CellBorder | null =>
-    line in edits ? (edits[line] ?? null) : (input.borders?.[line] ?? null);
+  const edits: { -readonly [Line in BorderLine]?: ChosenLine | null } = {};
+  const shown_line = (line: BorderLine): PaintedLine | null =>
+    line in edits ? (edits[line]?.drawn ?? null) : (input.borders?.[line] ?? null);
   const line_style = dialog_listbox(
     `${id}-line-style`,
     "Style",
@@ -759,9 +758,10 @@ export function formatCellsDialog(
     () => {},
   );
   /** The line the Style and Color choices make, which presets and buttons apply. */
-  const chosen_line = (): CellBorder => {
-    const [, , line] = LINE_STYLES.find(([value]) => value === line_style.value())!;
-    return { ...line, color: line_color.value() ?? input.lineColor };
+  const chosen_line = (): ChosenLine => {
+    const [style, , line] = LINE_STYLES.find(([value]) => value === line_style.value())!;
+    const color = line_color.value() ?? undefined;
+    return { border: { style, color }, drawn: { ...line, color } };
   };
   const inside = input.inside ?? { rows: false, columns: false };
   const line_buttons = new Map<BorderLine, HTMLButtonElement>();
@@ -782,15 +782,21 @@ export function formatCellsDialog(
     button.addEventListener("click", () => {
       // As Excel: a line already drawn in the chosen style comes off; otherwise it is drawn.
       const next = chosen_line();
-      edits[line] = same_line(shown_line(line), next) ? null : next;
+      edits[line] = same_line(shown_line(line), next.drawn) ? null : next;
       changed_border();
     });
     line_buttons.set(line, button);
     return button;
   };
-  let diagonal_edit: CellDiagonalBorder | null | undefined;
-  const shown_diagonal = (): CellDiagonalBorder | null =>
-    diagonal_edit === undefined ? (input.diagonal ?? null) : diagonal_edit;
+  /** `line` is missing where only a direction changes. */
+  let diagonal_edit: { line?: ChosenLine; up: boolean; down: boolean } | undefined;
+  const shown_diagonal = (): PaintedBorders["diagonal"] | null => {
+    if (diagonal_edit === undefined) return input.diagonal ?? null;
+
+    const { line, up, down } = diagonal_edit;
+    const drawn = line?.drawn ?? input.diagonal;
+    return drawn && (up || down) ? { ...drawn, up, down } : null;
+  };
   const diagonal_buttons = new Map<"up" | "down", HTMLButtonElement>();
   const diagonal_button = (corner: "up" | "down"): HTMLButtonElement => {
     const button =
@@ -802,12 +808,10 @@ export function formatCellsDialog(
       // Excel keeps one line for both diagonals, so drawing one restyles the other.
       const shown = shown_diagonal();
       const next = chosen_line();
-      const off = shown?.[corner] === true && same_line(shown, next);
+      const off = shown?.[corner] === true && same_line(shown, next.drawn);
       const up = corner === "up" ? !off : shown?.up === true;
       const down = corner === "down" ? !off : shown?.down === true;
-      const { up: _up, down: _down, ...line } = off && shown ? shown : { ...next };
-      diagonal_edit =
-        up || down ? { ...line, ...(up ? { up } : {}), ...(down ? { down } : {}) } : null;
+      diagonal_edit = { line: off ? diagonal_edit?.line : next, up, down };
       changed_border();
     });
     diagonal_buttons.set(corner, button);
@@ -825,7 +829,7 @@ export function formatCellsDialog(
     button.addEventListener("click", () => {
       for (const line of applies) edits[line] = label === "None" ? null : chosen_line();
       // None takes the diagonals off too.
-      if (label === "None") diagonal_edit = null;
+      if (label === "None") diagonal_edit = { up: false, down: false };
       changed_border();
     });
     presets.append(
@@ -886,9 +890,7 @@ export function formatCellsDialog(
   const refresh_border = (): void => {
     const css = (line: BorderLine): string => {
       const shown = shown_line(line);
-      return shown
-        ? `${shown.width ?? 1}px ${shown.style ?? "solid"} ${shown.color ?? input.lineColor}`
-        : "";
+      return shown ? `${shown.width}px ${shown.style} ${shown.color ?? input.lineColor}` : "";
     };
     for (const [line, button] of line_buttons) {
       button.setAttribute("aria-pressed", String(shown_line(line) !== null));
@@ -907,7 +909,7 @@ export function formatCellsDialog(
     for (const [corner, button] of diagonal_buttons) {
       button.setAttribute("aria-pressed", String(diagonal?.[corner] === true));
     }
-    const diagonal_css = (to: string, line: CellDiagonalBorder | null): string =>
+    const diagonal_css = (to: string, line: PaintedLine | null): string =>
       line
         ? `linear-gradient(to ${to}, transparent calc(50% - 0.5px), ${line.color ?? input.lineColor} calc(50% - 0.5px), ${line.color ?? input.lineColor} calc(50% + 0.5px), transparent calc(50% + 0.5px))`
         : "";
@@ -963,7 +965,7 @@ export function formatCellsDialog(
     refresh_fill();
   });
   /** The Fill Effects gradient chosen in this dialog; `undefined` until then. */
-  let gradient: CellGradientFill | undefined;
+  let gradient: PaintedGradient | undefined;
   const effects = h("button", { type: "button", class: "sheetwrite-button" }, "Fill Effects…");
   effects.addEventListener("click", () => {
     void fillEffectsDialog(grid, gradient ?? style.gradientFill, dialog.result).then((chosen) => {
@@ -1001,7 +1003,7 @@ export function formatCellsDialog(
     const tile =
       shown_gradient === undefined && style_value !== "none" && style_value !== "solid"
         ? patternTileUrl(
-            style_value as CellPatternStyle,
+            style_value as PatternStyle,
             pattern_color.value() ?? input.lineColor,
             color ?? undefined,
           )
@@ -1059,80 +1061,81 @@ export function formatCellsDialog(
 
   /** Only what changed, so the other properties of a mixed selection stay. */
   const change = (): FormatCellsChange => {
-    const next: Partial<CellStyle> = {};
+    const next: Style = {};
+    const alignment: Alignment = {};
+    const font: FontStyle = {};
     const code = numberFormatCode(parts());
-    if (code !== start_code) next.numberFormat = code;
+    if (code !== start_code) next.numberFormat = { code: code ?? "General" };
     if (horizontal.value !== start_align) {
-      next.align = isCellAlign(horizontal.value) ? horizontal.value : undefined;
+      alignment.horizontal = horizontal.value as Alignment["horizontal"];
     }
-    if (vertical.value !== start_vertical && isCellVerticalAlign(vertical.value)) {
-      next.verticalAlign = vertical.value;
+    if (vertical.value !== start_vertical) {
+      const place = vertical.value as PaintedStyle["verticalAlign"];
+      alignment.vertical = place === "middle" ? "center" : place;
     }
     const indent_level = Math.min(
       MAX_CELL_INDENT,
       Math.max(0, Math.trunc(Number(indent.value) || 0)),
     );
-    if (indent_level !== start_indent) next.indent = indent_level || undefined;
-    if (wrap.input.checked !== (style.wrap === true)) next.wrap = wrap.input.checked;
+    if (indent_level !== start_indent) alignment.indent = indent_level;
+    if (wrap.input.checked !== (style.wrap === true)) alignment.wrapText = wrap.input.checked;
     if (shrink.input.checked !== (style.shrinkToFit === true)) {
-      next.shrinkToFit = shrink.input.checked;
+      alignment.shrinkToFit = shrink.input.checked;
     }
     const rotation = orientation.value();
-    if (rotation !== start_rotation) next.textRotation = rotation || undefined;
-    if (family.value() !== start_family)
-      next.fontFamily = family.value() === "" ? undefined : family.value();
-    if (Number(size.value()) !== start_points) next.fontSize = pointsToPixels(Number(size.value()));
+    if (rotation !== start_rotation) {
+      alignment.rotation = rotation === "vertical" ? { stacked: true } : { degrees: rotation };
+    }
+
+    // A cell always has a font, so the default one is written by its name.
+    if (family.value() !== start_family) font.name = family.value() || theme_font.family;
+    if (Number(size.value()) !== start_points) font.size = Number(size.value());
     const [, , bold, italic] = FONT_STYLES.find(([value]) => value === face.value())!;
-    if (bold !== (style.bold === true)) next.bold = bold;
-    if (italic !== (style.italic === true)) next.italic = italic;
+    if (bold !== (style.bold === true)) font.bold = bold;
+    if (italic !== (style.italic === true)) font.italic = italic;
     if (underline.value !== start_underline) {
-      next.underline =
-        underline.value === "none"
-          ? false
-          : underline.value === "single"
-            ? true
-            : (underline.value as CellUnderline);
+      font.underline = underline.value as FontStyle["underline"];
     }
     if (strikethrough.input.checked !== (style.strikethrough === true)) {
-      next.strikethrough = strikethrough.input.checked;
+      font.strikethrough = strikethrough.input.checked;
     }
-    if (font_color.value() !== start_color) next.color = font_color.value() ?? undefined;
-    if (fill.value() !== start_fill) next.backgroundColor = fill.value() ?? undefined;
-    // Excel's fills replace one another: a gradient, a pattern, or a solid color.
-    const pattern_value = pattern.value;
-    if (gradient) {
-      Object.assign(next, {
-        gradientFill: gradient,
-        patternStyle: undefined,
-        patternColor: undefined,
-        backgroundColor: undefined,
-      });
-    } else if (pattern_value !== start_pattern || pattern_color.value() !== start_pattern_color) {
-      const chosen_color = pattern_color.value() ?? undefined;
-      if (pattern_value === "solid") {
-        Object.assign(next, {
-          backgroundColor: chosen_color ?? input.lineColor,
-          patternStyle: undefined,
-          patternColor: undefined,
-        });
-      } else {
-        Object.assign(next, {
-          patternStyle: pattern_value === "none" ? undefined : pattern_value,
-          patternColor: pattern_value === "none" ? undefined : chosen_color,
-        });
-      }
-      next.gradientFill = undefined;
-    } else if (fill.value() !== start_fill) {
-      next.gradientFill = undefined;
+    if (font_color.value() !== start_color) {
+      font.color = font_color.value() ?? { automatic: true };
     }
-    const border_edits: BorderEdits = {
-      ...edits,
-      ...(diagonal_edit !== undefined ? { diagonal: diagonal_edit } : {}),
-    };
-    return {
-      style: next,
-      borders: Object.keys(border_edits).length > 0 ? border_edits : null,
-    };
+
+    if (Object.keys(alignment).length > 0) next.alignment = alignment;
+    if (Object.keys(font).length > 0) next.font = font;
+    const changes_fill =
+      gradient !== undefined ||
+      pattern.value !== start_pattern ||
+      pattern_color.value() !== start_pattern_color ||
+      fill.value() !== start_fill;
+    if (changes_fill) next.fill = chosen_fill();
+
+    const borders: { -readonly [Name in keyof BorderEdits]: BorderEdits[Name] } = {};
+    for (const line of BORDER_LINE_NAMES) {
+      const edit = edits[line];
+      if (edit !== undefined) borders[line] = edit?.border ?? { style: "none" };
+    }
+    if (diagonal_edit !== undefined) {
+      const { line, up, down } = diagonal_edit;
+      const border: Border | undefined = up || down ? line?.border : { style: "none" };
+      borders.diagonal = { ...(border === undefined ? {} : { line: border }), up, down };
+    }
+    return { style: next, borders: Object.keys(borders).length > 0 ? borders : null };
+  };
+  /** Excel's fills replace one another: a gradient, a pattern, or a solid color. */
+  const chosen_fill = (): Fill => {
+    if (gradient) return { gradient: gradientOf(gradient) };
+
+    const line_color = pattern_color.value() ?? undefined;
+    const background = fill.value() ?? undefined;
+    if (pattern.value === "solid") return { solid: line_color ?? input.lineColor };
+    if (pattern.value === "none") {
+      return background === undefined ? { none: true } : { solid: background };
+    }
+    const style = pattern.value as PatternStyle;
+    return { pattern: { style, lineColor: line_color, backgroundColor: background } };
   };
 
   const dialog = grid.code.openDialog(grid, {

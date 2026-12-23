@@ -1393,6 +1393,7 @@ export class GridImpl implements Grid {
         this.dialogs.next().add(close);
       },
       icons: () => this.config?.icons,
+      lookOf: (style) => storeEngine(this.store)?.lookOf(style) ?? PLAIN_LOOK,
     };
     registerDialogHost(this, this.dialog_host, (title, message) => this.alert(title, message));
     registerDialogCode(this, {

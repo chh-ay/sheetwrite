@@ -1,6 +1,7 @@
 //! The workbook's list of styles, as JSON.
 
-use sheetwrite_document::{style_problem, BuiltInFormat, RecordError};
+use sheetwrite_document::{from_json, style_problem};
+use sheetwrite_document::{BuiltInFormat, RecordError, Style, ThemePalette};
 use wasm_bindgen::prelude::*;
 
 use crate::cell_store::CellStore;
@@ -45,6 +46,18 @@ impl CellStore {
         let painted = self.0.painted_styles_as_json(numbers, theme.as_deref());
         painted.map_err(|error| told(&error))
     }
+}
+
+/// What a cell with this style looks like, as `paintedStylesAsJson` says it. The style
+/// gets no number, so it can be one that a dialog only previews.
+#[wasm_bindgen(js_name = styleLook)]
+pub fn style_look(style: &str, theme: Option<String>) -> Result<String, JsError> {
+    let look = || {
+        let colors: Option<ThemePalette> = theme.as_deref().map(from_json).transpose()?;
+        let style: Style = from_json(style)?;
+        Ok(style.painted_as_json(&colors.unwrap_or_default()))
+    };
+    look().map_err(|error| told(&error))
 }
 
 /// The code of a number format that Excel has built in, by its number.

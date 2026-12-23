@@ -61,7 +61,7 @@ function sheet_rules(grid: Grid): readonly ConditionalFormatRule[] {
 function rule_over(
   target: Target,
   when: ConditionalFormatPredicate,
-  style: CellStyle = {},
+  style: Style = {},
 ): ConditionalFormatRule {
   const [range, ...rest] = target.areas;
   return { range, ...(rest.length > 0 ? { ranges: rest } : {}), when, style };
@@ -72,7 +72,7 @@ function add_rule(
   grid: Grid,
   target: Target,
   when: ConditionalFormatPredicate,
-  style: CellStyle = {},
+  style: Style = {},
 ): void {
   grid.setConditionalFormats([rule_over(target, when, style), ...sheet_rules(grid)]);
 }

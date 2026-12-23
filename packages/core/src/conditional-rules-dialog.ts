@@ -21,7 +21,6 @@ import { nestedDialogHost } from "./nested-dialog-host.js";
 import { formatRangeText, parseRangeText, type RangeTextSheet } from "./panels/range-text.js";
 import { rangesIntersect } from "./store/ranges.js";
 import type {
-  CellStyle,
   ConditionalColorPoint,
   ConditionalDatePeriod,
   ConditionalFormatPredicate,
@@ -833,7 +832,7 @@ function type_panel(
 /** What the rule editor makes: the condition and the format. */
 interface EditedRule {
   readonly when: ConditionalFormatPredicate;
-  readonly style: CellStyle;
+  readonly style: Style;
 }
 
 /**

@@ -229,7 +229,7 @@ import type {
   Workbook,
   WorkbookSnapshot,
 } from "../types/document.js";
-import { type PaintedStyle, PLAIN_LOOK } from "../types/painted-style.js";
+import type { PaintedStyle } from "../types/painted-style.js";
 import type { SheetPicture } from "../types/picture.js";
 import type {
   PivotAxisLine,
@@ -3228,7 +3228,7 @@ export class StoreDataEngine {
 
   /** What a cell with this format looks like. */
   lookOf(format: Style): PaintedStyle {
-    return this.styles.painted(Uint32Array.of(this.styles.numberOf(format)))[0] ?? PLAIN_LOOK;
+    return this.styles.lookOf(format);
   }
 
   /** A style from outside, such as another app's clipboard; null when it isn't valid. */

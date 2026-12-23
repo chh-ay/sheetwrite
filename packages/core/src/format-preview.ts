@@ -4,10 +4,12 @@
  * the document, so Cancel leaves nothing to undo. It loads with the dialog.
  */
 
-import { type BorderEdits, editedBorder } from "./border-edits.js";
+import { type BorderEdits, borderChange } from "./border-edits.js";
+import { changedLook } from "./changed-look.js";
 import type { PaintedWindowTransform } from "./read-window-controller.js";
 import type { SelRect } from "./selection.js";
-import type { CellStyle } from "./types/cell.js";
+import { type PaintedStyle, PLAIN_LOOK } from "./types/painted-style.js";
+import type { Style } from "./types/style.js";
 
 /** Bits for the edges of the selected rectangles a cell lies on. */
 const TOP = 1;
@@ -34,24 +36,31 @@ function edges_at(rects: readonly SelRect[], row: number, col: number): number {
 
 /**
  * A transform of painted windows that shows `change` on the cells of `rects`
- * (view rows), as OK applies it: the style merges into each cell's style,
- * and the Border tab's edits change each cell's outer and inside lines.
+ * (view rows), as OK applies it: the style changes each cell's look, and the
+ * Border tab's edits each cell's outer and inside lines.
  */
 export function formatPreview(
   rects: readonly SelRect[],
-  change: { readonly style: Partial<CellStyle>; readonly borders: BorderEdits | null },
+  { style, borders }: { readonly style: Style; readonly borders: BorderEdits | null },
+  look_of: (style: Style) => PaintedStyle,
 ): PaintedWindowTransform {
-  const { borders } = change;
-  const preview_style = (base: CellStyle, edges: number): CellStyle => {
-    const next: CellStyle = { ...base, ...change.style };
-    if (borders === null) return next;
-    next.border = editedBorder(base.border, borders, {
-      top: (edges & TOP) !== 0,
-      bottom: (edges & BOTTOM) !== 0,
-      left: (edges & LEFT) !== 0,
-      right: (edges & RIGHT) !== 0,
-    });
-    return next;
+  const changes = new Map<number, { readonly change: Style; readonly look: PaintedStyle }>();
+  const change_at = (edges: number) => {
+    let known = changes.get(edges);
+    if (known === undefined) {
+      const lines =
+        borders &&
+        borderChange(borders, {
+          top: (edges & TOP) !== 0,
+          bottom: (edges & BOTTOM) !== 0,
+          left: (edges & LEFT) !== 0,
+          right: (edges & RIGHT) !== 0,
+        });
+      const change = lines === null ? style : { ...style, borders: lines };
+      known = { change, look: look_of(change) };
+      changes.set(edges, known);
+    }
+    return known;
   };
 
   return (view) => {
@@ -69,7 +78,8 @@ export function formatPreview(
         const key = base * EDGE_KEYS + edges;
         let id = preview_ids.get(key);
         if (id === undefined) {
-          id = next_styles.push(preview_style(styles[base] ?? {}, edges)) - 1;
+          const { change, look } = change_at(edges);
+          id = next_styles.push(changedLook(styles[base] ?? PLAIN_LOOK, change, look)) - 1;
           preview_ids.set(key, id);
         }
         const ids = next_ids ?? (next_ids = style_ids.slice());

@@ -3,8 +3,8 @@
 use crate::record::{write_number, ObjectWriter};
 use crate::style::{
     Border, BuiltInFormat, Color, DiagonalBorder, Fill, Font, Gradient, GradientShape,
-    NumberFormat, PaintedDash, Rgb, Style, TextRotation, ThemePalette, Underline,
-    VerticalAlignment,
+    HorizontalAlignment, NumberFormat, PaintedDash, Rgb, Style, TextRotation, ThemePalette,
+    Underline, VerticalAlignment,
 };
 
 const PIXELS_PER_POINT: f64 = 96.0 / 72.0;
@@ -40,8 +40,11 @@ impl Style {
 
     fn write_alignment(&self, painted: &mut ObjectWriter<'_>) {
         let alignment = &self.alignment;
+        // Without one the painter goes by the value, which is what "general" means.
         if let Some(horizontal) = alignment.horizontal {
-            painted.field("align", &horizontal);
+            if horizontal != HorizontalAlignment::General {
+                painted.field("align", &horizontal);
+            }
         }
 
         match alignment.vertical.unwrap_or(VerticalAlignment::Bottom) {

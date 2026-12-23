@@ -188,14 +188,13 @@ export async function openValueFieldSettings(
     const typed = settings();
     const theme = context.host.theme();
     const format = await formatCellsDialog(context.host, {
-      style: number_format === undefined ? {} : { numberFormat: number_format },
+      style: { ...PLAIN_LOOK, numberFormat: number_format },
       sample: sample_value(grid, sheet, id),
       font: theme.font,
       lineColor: theme.fg,
       numberOnly: true,
     }).result;
-    if (format !== null && "numberFormat" in format.style)
-      number_format = format.style.numberFormat;
+    if (format?.style.numberFormat) number_format = formatCode(format.style.numberFormat);
     await openValueFieldSettings(grid, sheet, id, index, {
       ...typed,
       ...(number_format === undefined ? {} : { numberFormat: number_format }),

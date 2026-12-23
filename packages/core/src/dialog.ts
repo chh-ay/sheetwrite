@@ -95,6 +95,8 @@ export interface DialogSurface {
   adopt(close: () => void): void;
   /** The host's icon overrides (`config.icons`), for the close button's glyph. */
   icons(): IconOverrides | undefined;
+  /** What a cell with this style looks like, in the workbook's theme colors. */
+  lookOf(style: Style): PaintedStyle;
 }
 
 const FOCUSABLE = "button, input, select, textarea, [tabindex]:not([tabindex='-1'])";
