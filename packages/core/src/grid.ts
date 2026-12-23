@@ -45,6 +45,7 @@ import {
   runCellCommand,
 } from "./cell-commands.js";
 import { cellDisplayText, cellEditText, cellScalarToText } from "./cell-input.js";
+import { CellLooks, cellLook, columnsLookAlike } from "./cell-look.js";
 import { EMPTY_STYLE, MAX_CELL_INDENT } from "./cell-style-fields.js";
 import {
   CIRCULAR_REFERENCE_TITLE,
@@ -209,7 +210,6 @@ import {
   viewSortPatch,
 } from "./store/view-patches.js";
 import { StyleActions, type StyleActionsDeps } from "./style-actions.js";
-import { cellNumberFormat, columnStyleUnder, styleInColumn } from "./style-in-column.js";
 import { checkStylePart } from "./style-parts.js";
 import {
   beginGridTransactionAdmission,
@@ -426,41 +426,29 @@ function is_formatting_command(command: GridCommandName): boolean {
   );
 }
 
-function effective_style_value<Key extends keyof CellStyle>(
-  cell: CellStyle,
-  column: CellStyle | undefined,
-  key: Key,
-): CellStyle[Key] {
-  return Object.hasOwn(cell, key) ? cell[key] : column?.[key];
-}
-
-function formatting_command_active(
-  command: GridCommandName,
-  cell: CellStyle,
-  column: CellStyle | undefined,
-): boolean {
+function formatting_command_active(command: GridCommandName, look: CellStyle): boolean {
   switch (command) {
     case "bold":
     case "italic":
     case "underline":
     case "strikethrough":
-      return effective_style_value(cell, column, command) === true;
+      return look[command] === true;
     case "alignLeft":
-      return effective_style_value(cell, column, "align") === "left";
+      return look.align === "left";
     case "alignCenter":
-      return effective_style_value(cell, column, "align") === "center";
+      return look.align === "center";
     case "alignRight":
-      return effective_style_value(cell, column, "align") === "right";
+      return look.align === "right";
     case "alignTop":
-      return effective_style_value(cell, column, "verticalAlign") === "top";
+      return look.verticalAlign === "top";
     case "alignMiddle":
-      return (effective_style_value(cell, column, "verticalAlign") ?? "middle") === "middle";
+      return (look.verticalAlign ?? "middle") === "middle";
     case "alignBottom":
-      return effective_style_value(cell, column, "verticalAlign") === "bottom";
+      return look.verticalAlign === "bottom";
     case "wrap":
-      return effective_style_value(cell, column, "wrap") === true;
+      return look.wrap === true;
     case "border":
-      return effective_style_value(cell, column, "border") !== undefined;
+      return look.border !== undefined;
     default:
       return false;
   }
@@ -3690,11 +3678,7 @@ export class GridImpl implements Grid {
         const { value, style, column } = cell;
         context.font = fontFor(this.content_theme, style);
         let width = widths[target_offset + column_index]!;
-        const text = cellDisplayText(
-          value,
-          style.numberFormat ?? column.numberFormat,
-          column.numberLocale,
-        );
+        const text = cellDisplayText(value, style.numberFormat, column.numberLocale);
         if (style.textRotation) {
           const font_size = style.fontSize ?? fallback_font_size;
           const turned = turnedTextSize(context, text, style.textRotation, font_size);
@@ -4234,7 +4218,7 @@ export class GridImpl implements Grid {
     const column = this.sheet(addr.sheet).columns[addr.col];
     return cellDisplayText(
       cell.resolved,
-      cell.style.numberFormat ?? column?.numberFormat,
+      cellLook(column, cell.style).numberFormat,
       column?.numberLocale,
     );
   }
@@ -4278,7 +4262,7 @@ export class GridImpl implements Grid {
       cellEditText(
         stored.resolved,
         column.type,
-        cellNumberFormat(stored.style, column),
+        cellLook(column, stored.style).numberFormat,
         column.numberLocale,
       );
 
@@ -6261,10 +6245,7 @@ export class GridImpl implements Grid {
       col: anchor.col,
     });
     const column = this.sheet().columns[anchor.col];
-    const style = styleInColumn(column, cell.style);
-    // Without a style's format the cell shows its column's, as the canvas paints it.
-    const number_format = style.numberFormat ?? column?.numberFormat;
-    return number_format === undefined ? style : { ...style, numberFormat: number_format };
+    return cellLook(column, cell.style);
   }
 
   async summarizeSelection(signal?: AbortSignal): Promise<SelectionSummary | null> {
@@ -6473,11 +6454,11 @@ export class GridImpl implements Grid {
       return summary;
     }
 
+    const looks = new CellLooks();
     const add = (style: CellStyle, column: Column): void => {
+      const look = looks.of(column, style);
       for (const command of COMMAND_STATE_ACTIVITY_COMMANDS) {
-        const bit = formatting_command_active(command, style, columnStyleUnder(column, style))
-          ? ACTIVITY_ON
-          : ACTIVITY_OFF;
+        const bit = formatting_command_active(command, look) ? ACTIVITY_ON : ACTIVITY_OFF;
         summary[command] = (summary[command] ?? 0) | bit;
       }
     };
@@ -6493,7 +6474,7 @@ export class GridImpl implements Grid {
         for (let first = rect.c0; first <= last_col;) {
           const column = columns[first]!;
           let end = first;
-          while (end < last_col && columns[end + 1]!.cellStyle === column.cellStyle) end++;
+          while (end < last_col && columnsLookAlike(columns[end + 1]!, column)) end++;
           for (const style of engine.rangeStyles(sheet, rect.r0, first, rect.r1, end)) {
             add(style, column);
           }
@@ -7365,5 +7346,5 @@ function auto_fit_cell(
   if (!column) return null;
 
   const cell_style = view.styles[view.styleIds[value_index] ?? 0] ?? EMPTY_STYLE;
-  return { value, style: styleInColumn(column, cell_style), column };
+  return { value, style: cellLook(column, cell_style), column };
 }

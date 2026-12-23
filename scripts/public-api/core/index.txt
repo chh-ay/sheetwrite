@@ -779,10 +779,16 @@ interface Column
     numberFormat?: string;
     numberLocale?: string;
     headerStyle?: CellStyle;
-    cellStyle?: CellStyle;
+    cellStyle?: ColumnCellStyle;
     visible?: boolean;
     renderer?: string;
     editor?: string;
+  }
+
+interface ColumnCellStyle
+  export interface ColumnCellStyle extends Omit<CellStyle, "numberFormat" | "ignoresColumn"> {
+    numberFormat?: never;
+    ignoresColumn?: never;
   }
 
 type ColumnFilter

@@ -22,6 +22,7 @@ import {
 
 import { cellA1, type FormulaAxisEdit } from "../a1.js";
 import { cellErrorCode } from "../cell-error.js";
+import { CellLooks, cellLook } from "../cell-look.js";
 import {
   assertWorkbookCharts,
   type ChartAxisEdit,
@@ -1328,11 +1329,12 @@ export class StoreDataEngine {
       true,
     );
     const sheet_column = this.sheets.sheetMeta(sheet).columns[column_index];
+    const looks = new CellLooks();
     const dated = values.every((value, position) => {
       if (value === null) return true;
       if (typeof value !== "number") return false;
-      const format =
-        this.styles.get(styles[position] ?? 0).numberFormat ?? sheet_column?.numberFormat;
+      const own = this.styles.get(styles[position] ?? 0);
+      const { numberFormat: format } = looks.of(sheet_column, own);
       return numberFormatDateKind(format) === "date" || sheet_column?.type === "date";
     });
     if (!dated || values.every((value) => value === null)) return "notDates";
@@ -2712,9 +2714,9 @@ export class StoreDataEngine {
   }
 
   /**
-   * {@link distinctValues} with the number format each value shows with (its
-   * first cell's, or `undefined` when that cell has none) and how many rows
-   * hold it. The counts cover every row of `rows`, past `limit` values too.
+   * {@link distinctValues} with the number format that the first cell of each
+   * value shows it in (`undefined` for General) and how many rows hold it. The
+   * counts cover every row of `rows`, past `limit` values too.
    */
   distinctEntries(
     sheet: SheetId,
@@ -2732,9 +2734,11 @@ export class StoreDataEngine {
       only,
       true,
     );
+    const column = this.sheets.sheetMeta(sheet).columns[col];
+    const looks = new CellLooks();
     const formats = new Array<string | undefined>(styles.length);
     for (let index = 0; index < styles.length; index++) {
-      formats[index] = this.styles.get(styles[index] ?? 0).numberFormat;
+      formats[index] = looks.of(column, this.styles.get(styles[index] ?? 0)).numberFormat;
     }
     return { values, formats, counts };
   }
@@ -4169,7 +4173,8 @@ export class StoreDataEngine {
         }
 
         meta.columns[patch.col] = next;
-        if (next.numberFormat !== column.numberFormat || next.type !== column.type) {
+        const formats = [next, column].map((side) => cellLook(side).numberFormat);
+        if (formats[0] !== formats[1] || next.type !== column.type) {
           this.refresh_date_keys({
             sheet: patch.sheet,
             start: { row: 0, col: patch.col },

@@ -1007,6 +1007,19 @@ export function assertWorkbookAllocationLimits(
     }
   }
 
+  // Plain JavaScript can still pass it, and the cells would show another format without a word.
+  const misplaced = workbook.sheets
+    .flatMap(({ columns }) => columns)
+    .find(({ cellStyle: style }) => style !== undefined && style.numberFormat !== undefined);
+  if (misplaced) {
+    throw new SheetwriteError(
+      "invalid-argument",
+      "snapshot-allocate",
+      errorMessage("column-number-format-place", `${NUMBER_FORMAT_PLACE} ("${misplaced.key}")`),
+      { context: { column: misplaced.key } },
+    );
+  }
+
   const placed: DenseStorageCells = { dense: 0, local: 0 };
   let metadata_entries = workbook.namedRanges?.length ?? 0;
   if (metadata_entries > limits.maxMetadataEntries) {
@@ -1381,6 +1394,9 @@ function validate_cell_value_shape(
   invalid(errors, `${path}.kind`, "Cell value kind must be literal, error, or formula");
 }
 
+const NUMBER_FORMAT_PLACE =
+  "A column's number format is its numberFormat, not a field of its cellStyle";
+
 /** A column, or with `patch`, the fields a `setColumn` changes, each optional. */
 function validate_column_shape(
   value: unknown,
@@ -1410,6 +1426,11 @@ function validate_column_shape(
   for (const key of ["headerStyle", "cellStyle"]) {
     const style = ownValue(column, key);
     if (style !== undefined) validate_cell_style(style, `${path}.${key}`, errors);
+  }
+
+  const cell_style = ownValue(column, "cellStyle");
+  if (isPlainRecord(cell_style) && ownValue(cell_style, "numberFormat") !== undefined) {
+    invalid(errors, `${path}.cellStyle.numberFormat`, NUMBER_FORMAT_PLACE);
   }
 }
 

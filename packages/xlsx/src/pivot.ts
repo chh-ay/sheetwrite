@@ -28,6 +28,7 @@ import type {
 } from "@sheetwrite/core";
 import {
   cellA1,
+  cellLook,
   type GroupItem,
   PIVOT_CALCULATED_FIELD_BASE,
   PIVOT_GROUP_FIELD_BASE,
@@ -1773,7 +1774,9 @@ function scan_sources(plans: readonly WritePlan[], context: XlsxCodecContext): v
           if (row === source.headerRow) headers[field] = cell.value;
           else if (row >= source.firstRow && row <= source.lastRow) {
             fields[field]?.noteCell(cell.value);
-            if (row === source.firstRow) formats[field] = cell.style?.numberFormat;
+            if (row === source.firstRow) {
+              formats[field] = cellLook(sheet.columns[col], cell.style).numberFormat;
+            }
           }
         }
       }
@@ -2013,13 +2016,14 @@ function shared_item_xml(value: CellScalar, dates = false): string {
 }
 
 /**
- * The number format of source field `field`: its first data cell's, else its
- * column's. Excel records it on the cache field and shows the field's pivot
- * labels in it, so a date field lists dates.
+ * The number format that the first data cell of source field `field` shows in.
+ * Excel records it on the cache field and shows the field's pivot labels in it,
+ * so a date field lists dates.
  */
-function field_number_format(plan: WritePlan, field: number): string | undefined {
-  const column = plan.source.sheet.columns[plan.source.firstCol + field];
-  return plan.formats[field] ?? column?.cellStyle?.numberFormat ?? column?.numberFormat;
+function field_number_format({ source, formats }: WritePlan, field: number): string | undefined {
+  // The snapshot has no entry for a blank cell without a style.
+  if (field in formats) return formats[field];
+  return cellLook(source.sheet.columns[source.firstCol + field]).numberFormat;
 }
 
 function cache_definition_xml(

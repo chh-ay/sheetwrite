@@ -11,7 +11,13 @@ import {
 } from "../src/history-archive.js";
 import { initSheetwrite, type PendingCommit, SheetwriteStore } from "../src/index.js";
 import { upgradeOldCommit } from "../src/old-saves.js";
-import type { DocumentOp, SheetSnapshot, WorkbookSnapshot } from "../src/types/document.js";
+import type { Column } from "../src/types/cell.js";
+import type {
+  DocumentOp,
+  SheetSnapshot,
+  Workbook,
+  WorkbookSnapshot,
+} from "../src/types/document.js";
 
 /**
  * The published 0.8.1 packages wrote the file: one edit for each kind of object
@@ -182,6 +188,38 @@ test("edits that waited for a server in 0.8.1 can still be applied", () => {
   expect(sheets.map(objects_of)).toEqual(
     (in_todays_form() as WorkbookSnapshot).sheets.map(objects_of),
   );
+});
+
+const old_column = {
+  key: "rate",
+  header: "Rate",
+  width: 80,
+  type: "number",
+  numberFormat: "0.00",
+  cellStyle: { bold: true, numberFormat: "0%" },
+};
+
+test("an app that still puts a number format in a column's cellStyle is told where it belongs", () => {
+  const workbook = {
+    activeSheet: "s1",
+    sheets: [{ id: "s1", name: "Sheet", rowCount: 1, columns: [old_column] }],
+  } as unknown as Workbook;
+  expect(() => new SheetwriteStore(workbook)).toThrow(
+    "A column's number format is its numberFormat",
+  );
+
+  const { cellStyle: _style, ...column } = old_column;
+  using store = new SheetwriteStore({
+    activeSheet: "s1",
+    sheets: [{ id: "s1", name: "Sheet", rowCount: 1, columns: [column as Column] }],
+  });
+  const patch = { cellStyle: { numberFormat: "0%" } } as unknown as Partial<Column>;
+  const result = store.applyTransaction({
+    patches: [{ op: "setColumn", sheet: "s1", col: 0, patch }],
+  });
+
+  expect(result.status).toBe("rejected");
+  expect(store.getWorkbook().sheets[0]!.columns[0]).toEqual(column as Column);
 });
 
 /**

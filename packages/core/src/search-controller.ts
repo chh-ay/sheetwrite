@@ -1,4 +1,5 @@
 import { cellScalarToText, parseCellEntry } from "./cell-input.js";
+import { cellLook } from "./cell-look.js";
 import { getEngine, isEngineFamilyLoaded, onEngineFamilies } from "./engine.js";
 import {
   type FindLookIn,
@@ -975,7 +976,7 @@ export class SearchController {
     const column = this.deps.sheet(addr.sheet).columns[addr.col];
     return formattedNumberText(
       cell.resolved,
-      cell.style.numberFormat ?? column?.numberFormat,
+      cellLook(column, cell.style).numberFormat,
       column?.numberLocale,
       this.search_opts.lookIn === "values" ? "values" : "formulas",
     );

@@ -1,8 +1,8 @@
 import type { CellStyle, Column, SheetSnapshot, SnapshotCell } from "@sheetwrite/core";
 import {
   cellA1,
+  cellLook,
   type SnapshotCells,
-  styleInColumn,
   styleKey,
   type XlsxCellProblem,
   XlsxCells,
@@ -160,13 +160,13 @@ export function warnOldArrays(
  * The two settings whose default has a name, `General` and `middle`, don't count.
  */
 function shows_column(column: Column | undefined, own: CellStyle | undefined): boolean {
-  const { numberFormat: _format, verticalAlign: _align, ...rest } = column?.cellStyle ?? {};
+  const { numberFormat: _format, verticalAlign: _align, ...rest } = cellLook(column);
   return Object.keys(rest).some((key) => own?.[key as keyof CellStyle] === undefined);
 }
 
 /** Whether the column's text stands elsewhere than in the middle, the default. */
 function aligns_vertically(column: Column | undefined): boolean {
-  return (column?.cellStyle?.verticalAlign ?? "middle") !== "middle";
+  return (cellLook(column).verticalAlign ?? "middle") !== "middle";
 }
 
 /** The formats that lack something the style of a column has in which a cell uses them. */
@@ -202,7 +202,7 @@ function whole_styles(
   ignoring_columns: ReadonlySet<number>,
 ): (CellStyle | undefined)[] {
   const columns = sheets.flatMap((sheet) => sheet.columns);
-  const has_number_formats = columns.some((column) => column.numberFormat !== undefined);
+  const has_number_formats = columns.some((column) => cellLook(column).numberFormat !== undefined);
   const has_vertical = columns.some(aligns_vertically);
 
   return Array.from({ length: format_count }, (_, format) => {
@@ -270,9 +270,8 @@ export function trimCellStyles(sheets: readonly SheetSnapshot[]): void {
         if (style === undefined) return true;
 
         const column = columns[block.startCol + cell.colOffset];
-        const { numberFormat: format } = style;
-        const says_general = format === "General" && !column?.numberFormat;
-        if (says_general || format === column?.numberFormat) delete style.numberFormat;
+        const { numberFormat: format = "General" } = style;
+        if (format === (cellLook(column).numberFormat ?? "General")) delete style.numberFormat;
         if (!shows_column(column, style)) delete style.ignoresColumn;
         if (style.verticalAlign === "middle" && !aligns_vertically(column)) {
           delete style.verticalAlign;
@@ -281,7 +280,7 @@ export function trimCellStyles(sheets: readonly SheetSnapshot[]): void {
 
         const is_blank = value.kind === "literal" && value.value === null;
         if (!is_blank) return true;
-        return styleKey(styleInColumn(column, style)) !== styleKey(column?.cellStyle ?? {});
+        return styleKey(cellLook(column, style)) !== styleKey(cellLook(column));
       });
     }
   }
