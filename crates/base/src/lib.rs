@@ -11,6 +11,7 @@ mod json;
 mod lines;
 pub mod number_conversion;
 mod number_key;
+mod runs;
 mod sheet_name_key;
 mod shift;
 mod text_order;
@@ -23,6 +24,8 @@ mod area_tests;
 mod excel_decimal_tests;
 #[cfg(test)]
 mod json_tests;
+#[cfg(test)]
+mod runs_tests;
 #[cfg(test)]
 mod shift_tests;
 #[cfg(test)]
@@ -43,6 +46,8 @@ pub use json::NextKey;
 pub use lines::Axis;
 pub use lines::Lines;
 pub use number_key::NumberKey;
+pub use runs::HeapBytes;
+pub use runs::Runs;
 pub use sheet_name_key::sheet_name_key;
 pub use shift::Carried;
 pub use shift::Cut;
