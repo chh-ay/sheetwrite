@@ -100,7 +100,7 @@ html {
   flex: none;
   align-items: center;
   align-self: stretch;
-  width: calc(2 * var(--sw-gutter));
+  width: var(--sw-name-box-width);
   padding-inline-start: var(--sw-space-4);
   border-inline-end: var(--sw-hairline) solid var(--sw-border);
 }
@@ -120,8 +120,8 @@ html {
 }
 .sw-formula-bar__outline {
   position: absolute;
-  inset: 100% auto auto calc(2 * var(--sw-gutter) - var(--sw-hairline));
-  width: min(26rem, 100vw - 2 * var(--sw-gutter));
+  inset: 100% auto auto calc(var(--sw-name-box-width) - var(--sw-hairline));
+  width: min(var(--sw-nav-drawer-width), 100vw - var(--sw-name-box-width));
   max-height: calc(
     100vh - var(--sw-header-height) - var(--sw-sheet-tabs-height) - var(--sw-space-4)
   );
@@ -234,7 +234,7 @@ html {
 }
 .sw-document__header {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 27rem);
+  grid-template-columns: minmax(0, 1fr) minmax(0, var(--sw-neighbours-width));
   grid-column: 1 / -1;
   border-bottom: var(--sw-hairline) solid var(--sw-border-strong);
 }
@@ -332,7 +332,7 @@ html {
 .sw-neighbours ul {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  grid-auto-rows: minmax(2.375rem, 1fr);
+  grid-auto-rows: minmax(var(--sw-neighbour-height), 1fr);
   height: 100%;
   margin: 0;
   padding: 0;
@@ -372,10 +372,10 @@ html {
 }
 .sw-neighbours a[aria-current="page"]::after {
   position: absolute;
-  right: -4px;
-  bottom: -4px;
-  width: 6px;
-  height: 6px;
+  right: calc(2 * var(--sw-hairline) - var(--sw-fill-handle));
+  bottom: calc(2 * var(--sw-hairline) - var(--sw-fill-handle));
+  width: var(--sw-fill-handle);
+  height: var(--sw-fill-handle);
   border: var(--sw-hairline) solid var(--sw-surface-1);
   background: var(--sw-accent);
   content: "";
@@ -416,7 +416,7 @@ html {
   --sw-drawer-row-inset: var(--sw-space-3);
   --sw-drawer-inset: var(--sw-space-2);
 
-  width: min(26rem, 100vw);
+  width: min(var(--sw-nav-drawer-width), 100vw);
   max-width: none;
   height: 100dvh;
   max-height: none;
@@ -500,13 +500,6 @@ html:has(.sw-nav-dialog[open]) {
   }
 }
 @media (max-width: 42rem) {
-  :root {
-    --sw-title-bar-height: 3rem;
-    --sw-formula-bar-height: 2.75rem;
-    --sw-sheet-tabs-height: 3rem;
-    --sw-gutter: 0rem;
-    --sw-cell-start: var(--sw-space-4);
-  }
   .sw-title-bar {
     gap: var(--sw-space-2);
     padding-inline-end: var(--sw-space-1);
@@ -547,9 +540,6 @@ html:has(.sw-nav-dialog[open]) {
   .sw-title-bar__actions .sw-icon-button {
     min-width: var(--sw-target-coarse);
     min-height: var(--sw-target-coarse);
-  }
-  .sw-formula-bar__name {
-    width: 3.75rem;
   }
   .sw-formula-bar__outline {
     left: 0;

@@ -446,12 +446,17 @@
      at the top, the sheet tabs at the bottom, and the row heads at the left. */
   --sw-title-bar-height: 2.75rem;
   --sw-formula-bar-height: 2.25rem;
+  /* The formula bar's first field, which names the row being read. */
+  --sw-name-box-width: calc(2 * var(--sw-gutter));
   --sw-header-height: var(--sw-title-bar-height);
   --sw-sheet-tabs-height: 2.5rem;
   --sw-gutter: 3rem;
   --sw-content-width: 56rem;
   /* From a row head to the text beside it. */
   --sw-cell-start: 1.25rem;
+  /* The cells of a page's neighbours: their column beside the title, and a row's height. */
+  --sw-neighbours-width: 27rem;
+  --sw-neighbour-height: 2.375rem;
   --sw-page-gutter: clamp(1rem, 4vw, 4rem);
   --sw-page-max: 92rem;
   --sw-page-inset: max(var(--sw-page-gutter), (100% - var(--sw-page-max)) / 2);
@@ -593,6 +598,18 @@
 @media (max-width: 37.5rem) {
   :root {
     --sw-space-section: var(--sw-space-12);
+  }
+}
+
+/* A phone's frame: bars a finger can use, and no column of row heads. */
+@media (max-width: 42rem) {
+  :root {
+    --sw-title-bar-height: 3rem;
+    --sw-formula-bar-height: 2.75rem;
+    --sw-name-box-width: 3.75rem;
+    --sw-sheet-tabs-height: 3rem;
+    --sw-gutter: 0rem;
+    --sw-cell-start: var(--sw-space-4);
   }
 }
 
