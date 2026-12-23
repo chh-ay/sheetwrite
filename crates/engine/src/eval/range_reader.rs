@@ -114,6 +114,11 @@ impl<'a> RangeReader<'a> {
         )
     }
 
+    /// Whether the sheet stores none of the range's cells, so all are empty.
+    pub(crate) const fn is_past_edge(&self) -> bool {
+        self.view.is_past_edge
+    }
+
     /// The range's cells as dense column slices of raw kinds and payloads,
     /// when every cell is a literal number, text or boolean, or a blank that
     /// no spill writes into. `None` sends the caller to the cell-by-cell walk:

@@ -35,6 +35,7 @@ const FORMULAS: &[&str] = &[
     "=SUMXMY2(Data!A9:A11,Data!B9:B11)",
     "=SUMX2MY2(Data!A1:A3,Data!H1:H3)",
     "=SUMX2PY2(Data!H1:H3,Data!A1:A3)",
+    "=SUMX2MY2(Data!A9:A11,Formulas!C1:C3)",
     "=MEDIAN(Data!A9:A11)",
     "=SMALL(Data!A9:A11,1)",
     "=CORREL(Data!A9:A11,Data!B9:B11)",
@@ -71,8 +72,10 @@ const FORMULAS: &[&str] = &[
 fn workbook(rows: usize, columns: usize) -> (CellStore, u32, u32) {
     let mut store = CellStore::new();
     let data = store.add_sheet(columns, rows);
-    let formulas = store.add_sheet(1, FORMULAS.len());
+    let formulas = store.add_sheet(3, FORMULAS.len());
     assert!(store.set_sheet_name(data, "data", "Data"));
+    assert!(store.set_sheet_name(formulas, "formulas", "Formulas"));
+    store.set_formula(formulas, 1, 2, "=1/0", 0);
     assert!(store.set_named_formula("Below", -1, "=Data!$A$9"));
     assert!(store.set_named_formula("BelowRange", -1, "=Data!$A$9:$A$11"));
 
@@ -123,6 +126,7 @@ fn a_cell_past_the_last_row_or_column_reads_as_empty() {
     assert_eq!(shows("=Below"), "0");
     assert_eq!(shows("=IF(Data!A9=\"\",\"empty\",Data!A9)"), "empty");
     assert_eq!(shows("=AVERAGE(Data!A9:A11)"), "#DIV/0!");
+    assert_eq!(shows("=SUMX2MY2(Data!A9:A11,Formulas!C1:C3)"), "#DIV/0!");
     assert_eq!(shows("=INDEX(Data!A1:A12,13)"), "#REF!");
     assert_eq!(shows("=OFFSET(Data!A1048576,1,0)"), "#REF!");
 }
