@@ -242,6 +242,19 @@ export class XlsxCells {
     }
   }
 
+  hasFormulaIn(sheet: number, area: XlsxArea): boolean {
+    return this.#call((file) =>
+      file.hasFormulaIn(sheet, Uint32Array.of(area.r0, area.c0, area.r1, area.c1)),
+    );
+  }
+
+  /** Takes the cells of `area` out: values, formulas and formats. */
+  clear(sheet: number, area: XlsxArea): void {
+    this.#call((file) => {
+      file.clear(sheet, Uint32Array.of(area.r0, area.c0, area.r1, area.c1));
+    });
+  }
+
   /** The array formulas entered with Ctrl+Shift+Enter that fill several cells. */
   oldArrays(sheet: number): { readonly row: number; readonly col: number }[] {
     return places_of(this.#call((file) => file.oldArrays(sheet)));

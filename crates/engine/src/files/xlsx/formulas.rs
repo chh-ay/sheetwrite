@@ -24,6 +24,8 @@ pub(super) struct SheetFormulas {
     /// Array formulas entered with Ctrl+Shift+Enter.
     old_arrays: FxHashSet<CellKey>,
     has_arrays: bool,
+    /// Formulas that were taken out. Others can still copy the text of one.
+    removed: FxHashSet<CellKey>,
 }
 
 /// A table that lies on the sheet.
@@ -131,6 +133,20 @@ impl SheetFormulas {
         self.saved.insert(at, Saved { style, result });
     }
 
+    pub(super) fn has(&self, at: CellKey) -> bool {
+        self.saved.contains_key(&at)
+    }
+
+    /// Takes the formula of a cell out, if there is one.
+    pub(super) fn remove(&mut self, at: CellKey) -> bool {
+        let is_formula = self.saved.remove(&at).is_some();
+        if is_formula {
+            self.removed.insert(at);
+        }
+
+        is_formula
+    }
+
     /// Whether one of the formulas can spill.
     pub(super) const fn has_arrays(&self) -> bool {
         self.has_arrays
@@ -145,6 +161,10 @@ impl SheetFormulas {
         let functions = texts.flat_map(|text| called_functions(text));
         let ids = functions.filter_map(analysis::lookup);
         ids.fold(0, |modules, id| modules | analysis::module(id).bit())
+    }
+
+    pub(super) fn is_removed(&self, at: CellKey) -> bool {
+        self.removed.contains(&at)
     }
 
     pub(super) fn is_old_array(&self, at: CellKey) -> bool {
@@ -185,6 +205,10 @@ impl SheetFormulas {
                     (entry, None, Some(group))
                 }
             };
+
+            if self.removed.contains(&at) {
+                continue;
+            }
 
             let Saved { style, mut result } = self.saved.remove(&at).unwrap_or_default();
             let is_unreadable = entry.as_ref().is_none_or(|parsed| parsed.ast.is_none());
