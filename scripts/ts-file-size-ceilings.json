@@ -18,5 +18,11 @@
     "packages/core/src/types/grid.ts": 2383,
     "packages/xlsx/src/pivot.ts": 2984
   },
-  "raises": []
+  "raises": [
+    {
+      "file": "packages/core/src/store.ts",
+      "lines": 1617,
+      "reason": "An edit that fills too many cells is taken back where every other refused edit is."
+    }
+  ]
 }

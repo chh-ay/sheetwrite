@@ -107,15 +107,17 @@ export class FilledCells {
   }
 
   /**
-   * Why the edit just applied has to be taken back, `before` it as many cells
-   * were filled.
+   * Why the edit just applied has to be taken back; `before` is what
+   * {@link countNearLimit} gave.
    *
    * Someone else's edit is never refused for it, nor an undo: everyone else has
    * those cells, so refusing them here would leave two different documents. An
    * edit that fills no more cells than before always works, also in a workbook
    * that other people's edits took past `max`.
    */
-  issueAfter(before: number, max: number): FilledCellsIssue | undefined {
+  issueAfter(before: number | undefined, max: number): FilledCellsIssue | undefined {
+    if (before === undefined) return undefined;
+
     const filled = this.engine().storedCells();
     return filled > max && filled > before ? filled_cells_issue(filled, max) : undefined;
   }
