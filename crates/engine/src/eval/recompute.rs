@@ -759,7 +759,7 @@ impl CellStore {
     /// Recalculates the formulas that the dirty cells of the `seeds` sheets
     /// affect. A pass with volatile formulas reads the host clock once, as
     /// Excel does, so all NOW and TODAY formulas of the pass see the same
-    /// instant. A pass without volatile formulas never reads the clock.
+    /// instant.
     pub(crate) fn recompute_seed_sheets(&mut self, seeds: &[SheetHandle]) {
         // Without formulas or pivot tables an edit can change no calculated
         // value, so the barrier only ends the pass. Doing that here keeps the
@@ -777,10 +777,7 @@ impl CellStore {
                 .is_some_and(|data| data.formulas.has_volatile())
         });
         if has_volatile {
-            let serial = host_clock_serial();
-            if serial.is_finite() {
-                self.volatile_serial = serial;
-            }
+            self.read_clock();
 
             // Runtime references can reach another volatile sheet without a
             // static graph edge. Evaluate both in one pass to expose cycles.
@@ -795,6 +792,15 @@ impl CellStore {
         }
 
         self.recompute_at_volatile_serial(seeds);
+    }
+
+    /// A conditional format can ask for the time although no formula in a cell does,
+    /// so an edit reads the clock also when it calculates nothing.
+    pub(crate) fn read_clock(&mut self) {
+        let serial = host_clock_serial();
+        if serial.is_finite() {
+            self.volatile_serial = serial;
+        }
     }
 
     /// Recalculates `seeds`, then the pivots whose sources or outputs changed.
