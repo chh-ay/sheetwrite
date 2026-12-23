@@ -15,9 +15,36 @@ fn a_formula_says_which_functions_and_names_it_needs() {
         let tokens = FormulaTokens::of(formula);
         let joined = |texts: Vec<&str>| texts.join(" ");
 
-        assert_eq!(joined(tokens.calls().collect()), calls, "{formula}");
-        let bare_names = tokens.bare_names().map(|bare| bare.name);
+        assert_eq!(joined(tokens.calls(&[]).collect()), calls, "{formula}");
+        let bare_names = tokens.bare_names(&[]).map(|bare| bare.name);
         assert_eq!(joined(bare_names.collect()), names, "{formula}");
+    }
+}
+
+/// `x` and `sales` have a value of their own in each formula.
+#[test]
+fn a_local_name_means_a_variable_only_where_one_can_stand() {
+    let local_names = ["x".to_owned(), "sales".to_owned()];
+    for (formula, calls, names) in [
+        ("=LET(x,1,X)", "LET", ""),
+        ("=LET(x,LAMBDA(n,n),x(1))", "LET LAMBDA", "n n"),
+        ("=LET(x,1,x)+Data!x", "LET", "x"),
+        ("=LET(x,1,x)+Data!x(1)", "LET x", ""),
+        ("=LET(sales,1,sales)+SUM(Sales[Price])", "LET SUM", "Sales"),
+        ("=LAMBDA(a,[x],a)(1)", "LAMBDA", "a a"),
+    ] {
+        let tokens = FormulaTokens::of(formula);
+
+        let called: Vec<_> = tokens.calls(&local_names).collect();
+        let bare: Vec<_> = tokens
+            .bare_names(&local_names)
+            .map(|bare| bare.name)
+            .collect();
+        assert_eq!(
+            (called.join(" "), bare.join(" ")),
+            (calls.into(), names.into()),
+            "{formula}"
+        );
     }
 }
 
@@ -30,7 +57,7 @@ fn a_bare_name_knows_the_function_it_is_given_to() {
         ("=Rate", None),
     ] {
         let tokens = FormulaTokens::of(formula);
-        let found: Vec<_> = tokens.bare_names().map(|bare| bare.given_to).collect();
+        let found: Vec<_> = tokens.bare_names(&[]).map(|bare| bare.given_to).collect();
 
         assert_eq!(found, [function], "{formula}");
     }
@@ -75,8 +102,10 @@ fn a_formula_says_which_workbooks_it_links_to_in_quotes() {
     let tokens = FormulaTokens::of("='[1]My data'!A1+'C:\\[Old.xlsx]A'!B2+'plain'!C3+[2]Data!D4");
 
     let found: Vec<_> = tokens.quoted_workbooks().collect();
+    let sheets: Vec<_> = tokens.sheet_names().collect();
 
     assert_eq!(found, ["[1]", "[Old.xlsx]"]);
+    assert_eq!(sheets, ["'[1]My data'", "'C:\\[Old.xlsx]A'", "'plain'"]);
 }
 
 #[test]
