@@ -208,9 +208,13 @@ impl CellStore {
         let mut store = Self::for_host(clock, 0);
         store.strings = input.strings()?;
         store.strings.epoch = store.strings.epoch.wrapping_add(1);
+        let read_style = |input: &mut Reader<'_>| {
+            from_json(&input.text()?)
+                .map_err(|error| format!("invalid transferred style: {error:?}"))
+        };
+        store.styles.set_plain(read_style(&mut input)?);
         for _ in 0..input.count()? {
-            let style = from_json(&input.text()?)
-                .map_err(|error| format!("invalid transferred style: {error:?}"))?;
+            let style = read_style(&mut input)?;
             store.styles.add(style);
         }
 
@@ -367,6 +371,7 @@ impl CellStore {
 
         let mut out = Writer::new(STORE_TAG);
         out.strings(strings);
+        out.text(&to_json(styles.plain()));
         out.usize(styles.formats().count());
         for style in styles.formats() {
             out.text(&to_json(style));

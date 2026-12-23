@@ -16,8 +16,8 @@ impl StyleId {
     /// The place has no format of its own, so a cell shows that of its row, then that
     /// of its column.
     pub const NOT_LISTED: Self = Self(0);
-    /// The place has a format, and it is the plain one: it hides that of the row and
-    /// the column.
+    /// The place has a format, and it is the workbook's plain one: it hides that of the
+    /// row and the column.
     pub const PLAIN: Self = Self(1);
 
     #[must_use]
@@ -34,7 +34,7 @@ impl StyleId {
 /// Equal formats have one number, so neighbours that look the same join into one run.
 #[derive(Clone, Debug)]
 pub struct StyleTable {
-    /// The first is that of [`StyleId::PLAIN`].
+    /// The first is that of [`StyleId::PLAIN`], which Excel calls "Normal".
     styles: Vec<Rc<Style>>,
     ids: FxHashMap<Rc<Style>, StyleId>,
 }
@@ -50,6 +50,20 @@ impl Default for StyleTable {
 }
 
 impl StyleTable {
+    /// What a cell looks like when neither it nor its row or column has a format.
+    #[must_use]
+    pub fn plain(&self) -> &Style {
+        &self.styles[0]
+    }
+
+    /// Changes the look of every plain cell. All other numbers keep their style.
+    pub fn set_plain(&mut self, format: Style) {
+        let plain = Rc::new(format.as_whole_format());
+        let before = std::mem::replace(&mut self.styles[0], Rc::clone(&plain));
+        self.ids.remove(&before);
+        self.ids.insert(plain, StyleId::PLAIN);
+    }
+
     /// The number of a cell's whole format. It is never [`StyleId::NOT_LISTED`].
     pub fn add(&mut self, format: Style) -> StyleId {
         let whole = format.as_whole_format();
@@ -81,7 +95,7 @@ impl StyleTable {
     /// The number of what `shown` looks like after a change. `shown` is what the cell
     /// shows, also when that is the format of its row or column.
     pub fn changed(&mut self, shown: StyleId, change: &Style) -> StyleId {
-        let format = self.get(shown).cloned().unwrap_or_default();
+        let format = self.get(shown).unwrap_or_else(|| self.plain());
         self.add(format.with(change))
     }
 }

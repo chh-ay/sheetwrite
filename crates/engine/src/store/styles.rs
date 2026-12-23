@@ -6,6 +6,16 @@ use sheetwrite_document::{from_json, to_json, RecordError, Style, StyleId};
 use crate::store::CellStore;
 
 impl CellStore {
+    /// Sets what cells look like when nothing gives them a format.
+    ///
+    /// # Errors
+    ///
+    /// Why the text is no style.
+    pub fn set_plain_style(&mut self, format: &str) -> Result<(), RecordError> {
+        self.styles.set_plain(from_json(format)?);
+        Ok(())
+    }
+
     /// The number of a cell's whole format.
     ///
     /// # Errors
@@ -44,12 +54,11 @@ impl CellStore {
     /// reads as the plain style.
     #[must_use]
     pub fn styles_as_json(&self, numbers: &[u32]) -> String {
-        let plain = Style::default();
         let texts: Vec<_> = numbers
             .iter()
             .map(|&number| {
                 let style = self.styles.get(StyleId::from_number(number));
-                to_json(style.unwrap_or(&plain))
+                to_json(style.unwrap_or_else(|| self.styles.plain()))
             })
             .collect();
 

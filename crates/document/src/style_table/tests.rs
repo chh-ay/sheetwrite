@@ -141,6 +141,33 @@ fn a_cell_with_everything_off_is_listed_and_plain() {
     assert_eq!(on, bold);
 }
 
+/// Such as a document of release 0.8.1, where text without an alignment was centered.
+#[test]
+fn a_workbook_can_have_a_plain_format_of_its_own() {
+    let centered = || style(r#"{"alignment":{"vertical":"center"}}"#);
+    let mut table = StyleTable::default();
+    let bold = table.add(style(r#"{"font":{"bold":true}}"#));
+    table.set_plain(centered());
+
+    assert_eq!(table.get(StyleId::PLAIN), Some(&centered()));
+    assert_eq!(table.add(centered()), StyleId::PLAIN);
+    assert_eq!(table.get(bold), Some(&style(r#"{"font":{"bold":true}}"#)));
+
+    // A change of a cell without a format keeps the text centered.
+    let changed = table.changed(StyleId::NOT_LISTED, &style(r#"{"font":{"bold":true}}"#));
+    let expected = style(r#"{"font":{"bold":true},"alignment":{"vertical":"center"}}"#);
+    assert_eq!(table.get(changed), Some(&expected));
+
+    // Text at the bottom is now a format of its own, and can be taken back.
+    let bottom = table.changed(
+        StyleId::PLAIN,
+        &style(r#"{"alignment":{"vertical":"bottom"}}"#),
+    );
+    assert_ne!(bottom, StyleId::PLAIN);
+    assert_eq!(table.get(bottom), Some(&Style::default()));
+    assert_eq!(table.changed(bottom, &centered()), StyleId::PLAIN);
+}
+
 #[test]
 fn equal_styles_have_one_number_and_every_number_keeps_its_style() {
     let mut table = StyleTable::default();

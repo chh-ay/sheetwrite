@@ -7,6 +7,12 @@ use crate::cell_store::CellStore;
 
 #[wasm_bindgen]
 impl CellStore {
+    /// Sets what cells look like when nothing gives them a format.
+    #[wasm_bindgen(js_name = setPlainStyle)]
+    pub fn set_plain_style(&mut self, format: &str) -> Result<(), JsError> {
+        self.0.set_plain_style(format).map_err(|error| told(&error))
+    }
+
     /// The number of a cell's whole format.
     #[wasm_bindgen(js_name = styleNumber)]
     pub fn style_number(&mut self, format: &str) -> Result<u32, JsError> {

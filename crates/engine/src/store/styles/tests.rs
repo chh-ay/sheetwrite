@@ -24,6 +24,24 @@ fn a_change_starts_from_what_each_cell_shows() {
     assert!(store.changed_styles(&shown, r#"{"bold":true}"#).is_err());
 }
 
+#[test]
+fn the_plain_style_moves_to_a_new_engine() {
+    let mut store = CellStore::new();
+    let centered = r#"{"alignment":{"vertical":"center"}}"#;
+    store.set_plain_style(centered).unwrap();
+    let bottom = store.style_number("{}").unwrap();
+    assert!(store.set_plain_style(r#"{"bold":true}"#).is_err());
+
+    let bytes = store.export_memory_state();
+    let mut moved = CellStore::read_memory_state(test_clock(), &bytes).unwrap();
+    assert_eq!(
+        moved.styles_as_json(&[0, 1, bottom]),
+        format!("[{centered},{centered},{{}}]")
+    );
+    assert_eq!(moved.style_number(centered).unwrap(), 1);
+    assert_eq!(moved.style_number("{}").unwrap(), bottom);
+}
+
 /// The painter and undo steps keep numbers while the store moves to a new engine.
 #[test]
 fn numbers_keep_their_style_in_a_new_engine() {
