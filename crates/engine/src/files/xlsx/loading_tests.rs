@@ -846,7 +846,7 @@ fn formulas_read_what_a_linked_workbook_had_last() {
     assert_eq!(shown(&store, sheet, 0, 0), "24");
     assert_eq!(
         formula(&store, sheet, 0, 1).as_deref(),
-        Some("='Budget 2024.xlsx'!Total+1")
+        Some("=@'Budget 2024.xlsx'!Total+1")
     );
     assert_eq!(shown(&store, sheet, 0, 1), "13");
     assert_eq!(

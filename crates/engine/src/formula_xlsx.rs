@@ -8,7 +8,7 @@
 //! beside the lexer, not in the workbook transport.
 
 use crate::calc::{parse, parse_a1, Tok};
-use crate::eval::Shapes;
+use crate::eval::{gives_several, Shapes};
 use crate::formula_tokens::{lex_tolerant, Spanned};
 use crate::sheet_handle::SheetHandle;
 use crate::store::names::{Bindings, NameScope, NamesByValues, NamesOnSheet};
@@ -184,6 +184,18 @@ fn edited(source: &str, from: usize, to: usize, edits: &[Edit<'_>]) -> Option<St
     }
     output.push_str(source.get(previous..to)?);
     Some(output)
+}
+
+/// Whether `source[from..to]` with `edits` applied can give several values. A part that can't be
+/// read may, unless `source` can't be read either, as with too many calls in a row.
+fn text_gives_several(
+    source: &str,
+    (from, to): (usize, usize),
+    edits: &[Edit<'_>],
+    shapes: Shapes<'_>,
+) -> bool {
+    let part = edited(source, from, to, edits).and_then(|text| parse(&text).ok());
+    part.map_or_else(|| parse(source).is_ok(), |ast| gives_several(&ast, shapes))
 }
 
 /// `source` with `edits`, in text order, applied; `None` without edits.

@@ -137,7 +137,8 @@ impl NamesOnSheet<'_> {
     }
 
     /// What `operand`, a name with or without its sheet, stands for. `None` for one that isn't
-    /// defined.
+    /// defined here. Excel shows `@Other.xlsx!Rate` for every name of another workbook, even of
+    /// one cell, though the link keeps the cells.
     pub(crate) fn values(self, operand: &Ast) -> Option<NameValues> {
         if let Ast::Name(name) = operand {
             return self.names.values(self.sheet, name);
@@ -150,10 +151,7 @@ impl NamesOnSheet<'_> {
         };
 
         let sheet_key = sheet_name_key(&reference.sheet.name);
-        if let Some(sheet) = self.names.sheets.get(&sheet_key) {
-            return self.names.values(*sheet, name);
-        }
-        // A name of a linked workbook is defined together with the workbook's own name.
-        self.names.values(self.sheet, &reference.written_name()?)
+        let sheet = self.names.sheets.get(&sheet_key)?;
+        self.names.values(*sheet, name)
     }
 }

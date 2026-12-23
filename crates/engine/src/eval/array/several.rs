@@ -7,6 +7,7 @@
 
 use super::produces::{ast_produces_array, call_shape, Shapes};
 use crate::calc::{Ast, Func, Shape, TableColumns};
+use crate::eval::analysis::LAMBDA_ID;
 
 /// Whether `ast` can give several values. Every kind of node is listed, so a new one has to be
 /// decided here.
@@ -73,6 +74,9 @@ fn call_gives_several(call: &Ast, func: Func, arguments: &[Ast], shapes: Shapes<
             .any(|argument| gives_several(argument, shapes)),
         Func::Index => !index_gives_one_cell(arguments, shapes),
         Func::Offset => !matches!(arguments, [start, _, _] if !gives_several(start, shapes)),
+
+        // A LAMBDA that isn't called. Excel saves `LAMBDA(x,x)` without the mark.
+        Func::Analysis(LAMBDA_ID) => false,
         _ => {
             let is_open = call_shape(func, arguments) == Shape::Dynamic;
             ast_produces_array(call, shapes) || (is_open && arguments.iter().any(is_unknown))

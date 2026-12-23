@@ -3,10 +3,11 @@
 //! `{1,2}` (verified in Excel 16.0.20625).
 
 use super::{
-    bindings, edited, identifier, is_qualified, Binding, Edit, Given, TokenSpan, TokenView,
+    bindings, identifier, is_qualified, text_gives_several, Binding, Edit, Given, TokenSpan,
+    TokenView,
 };
 use crate::calc::{parse, parse_a1, Ast, Tok};
-use crate::eval::{gives_several, Shapes};
+use crate::eval::Shapes;
 use crate::store::names::{NameValues, NamesOnSheet};
 
 /// The names that aren't the formula's own.
@@ -91,13 +92,16 @@ impl NameSearch<'_> {
         let mut values: Vec<_> = (0..)
             .zip(&self.own_names)
             .filter_map(|(own, binding)| match binding.given {
-                Given::Value(span) => Some((span, own)),
+                Given::Value((_, end)) => Some((end, own)),
                 Given::Parameter => None,
             })
             .collect();
-        values.sort_unstable_by_key(|(span, _)| span.1);
+        values.sort_unstable();
 
-        for (span, own) in values {
+        for (_, own) in values {
+            let Given::Value(span) = self.own_names[own].given else {
+                continue;
+            };
             if !self.value_gives_several(span, &found, shapes) {
                 let of_this_name = found.0.iter_mut().filter(|used| used.own == Some(own));
                 of_this_name.for_each(|used| used.values = NameValues::One);
@@ -113,10 +117,7 @@ impl NameSearch<'_> {
 
         let edits: Vec<_> = uses.as_cells(self.view, span).collect();
         let written = self.view.bytes(span.0, span.1);
-        written
-            .and_then(|(from, to)| edited(self.source, from, to, &edits))
-            .and_then(|text| parse(&text).ok())
-            .is_none_or(|value| gives_several(&value, shapes))
+        written.is_none_or(|bytes| text_gives_several(self.source, bytes, &edits, shapes))
     }
 
     /// The use of a name whose last token is at `index`.

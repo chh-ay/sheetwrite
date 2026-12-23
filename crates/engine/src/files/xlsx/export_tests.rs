@@ -274,6 +274,8 @@ fn a_formula_over_a_name_is_marked_like_one_over_its_cells() {
         "=REDUCE(0,Prices,LAMBDA(a,b,a+b))",
         "=SUMPRODUCT(IF(Prices>2,1,0))",
         "=SUM(Undefined*2)",
+        "=LAMBDA(x,x+1)",
+        "=LAMBDA(x,x)(A1)",
     ];
     let plain = [
         "=SUM(Prices)",
@@ -287,6 +289,7 @@ fn a_formula_over_a_name_is_marked_like_one_over_its_cells() {
         "=SUM(Double(Prices))",
         "=INDEX(Prices,2)",
         "=INDEX(Prices,MATCH(2,Prices,0))",
+        "=LAMBDA(x,x)",
     ];
     let file = write_workbook_with(
         &[

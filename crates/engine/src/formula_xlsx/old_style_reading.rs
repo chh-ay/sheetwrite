@@ -3,9 +3,9 @@
 //! of such a file writes it.
 
 use super::name_uses::NameUses;
-use super::{add_edit, edited, Edit, TokenSpan, TokenView};
-use crate::calc::{lookup_func, parse, value_args, Func, Tok, PARSE_RECURSION_LIMIT};
-use crate::eval::{gives_several, Shapes};
+use super::{add_edit, text_gives_several, Edit, TokenSpan, TokenView};
+use crate::calc::{lookup_func, value_args, Func, Tok, PARSE_RECURSION_LIMIT};
+use crate::eval::Shapes;
 
 /// Where an operand stands for Excel's legacy evaluation, which reads a
 /// formula without dynamic-array metadata: the value, reference and array
@@ -112,97 +112,102 @@ const RANGE_OR_ARRAY_RESULTS: [&str; 30] = [
     "XLOOKUP",
 ];
 
-/// A function's name, then the first and last index of its arguments that
-/// Excel evaluates as arrays.
-type ArrayArguments = (&'static str, u8, u8);
-
-/// The arguments that Excel evaluates as arrays even in a legacy formula, so
-/// nothing inside them is intersected: SUMPRODUCT's, the matrix and paired
-/// statistics functions', LOOKUP's vectors and INDEX's array (the
-/// array-class parameters of Excel's function table).
-const ARRAY_ARGUMENTS: [ArrayArguments; 48] = [
-    ("AGGREGATE", 2, u8::MAX),
-    ("BYROW", 0, 0),
-    ("CHISQ.TEST", 0, u8::MAX),
-    ("CHITEST", 0, u8::MAX),
-    ("CORREL", 0, u8::MAX),
-    ("COVAR", 0, u8::MAX),
-    ("COVARIANCE.P", 0, u8::MAX),
-    ("COVARIANCE.S", 0, u8::MAX),
-    ("F.TEST", 0, u8::MAX),
-    ("FILTER", 0, 1),
-    ("FORECAST", 1, u8::MAX),
-    ("FORECAST.LINEAR", 1, u8::MAX),
-    ("FREQUENCY", 0, u8::MAX),
-    ("FTEST", 0, u8::MAX),
-    ("GROUPBY", 6, 6),
-    ("GROWTH", 0, 2),
-    ("INDEX", 0, 0),
-    ("INTERCEPT", 0, u8::MAX),
-    ("IRR", 0, 0),
-    ("LINEST", 0, 1),
-    ("LOGEST", 0, 1),
-    ("LOOKUP", 1, u8::MAX),
-    ("MDETERM", 0, u8::MAX),
-    ("MINVERSE", 0, u8::MAX),
-    ("MIRR", 0, 0),
-    ("MMULT", 0, u8::MAX),
-    ("MODE", 0, u8::MAX),
-    ("MODE.MULT", 0, u8::MAX),
-    ("MODE.SNGL", 0, u8::MAX),
-    ("PEARSON", 0, u8::MAX),
-    ("PROB", 0, 1),
-    ("ROWS", 0, 0),
-    ("RSQ", 0, u8::MAX),
-    ("SLOPE", 0, u8::MAX),
-    ("SORT", 0, 0),
-    ("STEYX", 0, u8::MAX),
-    ("SUMPRODUCT", 0, u8::MAX),
-    ("SUMX2MY2", 0, u8::MAX),
-    ("SUMX2PY2", 0, u8::MAX),
-    ("SUMXMY2", 0, u8::MAX),
-    ("T.TEST", 0, 1),
-    ("TAKE", 0, 0),
-    ("TREND", 0, 2),
-    ("TTEST", 0, 1),
-    ("UNIQUE", 0, 0),
-    ("VSTACK", 0, u8::MAX),
-    ("XLOOKUP", 1, 2),
-    ("XMATCH", 1, 1),
-];
-
-/// The arguments that take one value in Excel, while the engine reads an array
-/// there as a whole.
-const ONE_VALUE_ARGUMENTS: [ArrayArguments; 7] = [
-    ("EXPAND", 3, 3),
-    ("GROWTH", 3, 3),
-    ("LINEST", 2, 3),
-    ("LOGEST", 2, 3),
-    ("SORT", 3, 3),
-    ("TREND", 3, 3),
-    ("UNIQUE", 1, 2),
-];
-
-/// The arguments where a range is intersected and an array stays whole.
-const ARRAY_BUT_NO_RANGE_ARGUMENTS: [ArrayArguments; 6] = [
-    ("CHOOSECOLS", 1, u8::MAX),
-    ("CHOOSEROWS", 1, u8::MAX),
-    ("HYPERLINK", 1, 1),
-    ("REDUCE", 0, 0),
-    ("SCAN", 0, 0),
-    ("TRANSPOSE", 0, 0),
-];
-
-/// Whether `arguments` lists the argument at `index` of a call of `name`.
-fn lists(arguments: &[ArrayArguments], name: &str, index: usize) -> bool {
-    arguments.iter().any(|&(function, first, last)| {
-        function == name && usize::from(first) <= index && index <= usize::from(last)
-    })
+/// What an argument takes where its function's own declaration doesn't say it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Takes {
+    /// Everything, evaluated as an array even in a legacy formula, so nothing
+    /// inside is intersected: SUMPRODUCT's arguments, the matrix and paired
+    /// statistics functions', LOOKUP's vectors and INDEX's array (the
+    /// array-class parameters of Excel's function table).
+    Array,
+    /// One value, while the engine reads an array there as a whole.
+    OneValue,
+    /// An array as it is, but one cell of a range.
+    ArrayButNoRange,
+    /// A range as it is, but one value of an array, in a call that isn't itself
+    /// in an argument taking a range.
+    RangeButNoArray,
 }
 
-/// The arguments where a range stays whole and an array is intersected, in a
-/// call that isn't itself in an argument taking a range.
-const RANGE_BUT_NO_ARRAY_ARGUMENTS: [ArrayArguments; 2] = [("N", 0, 0), ("T", 0, 0)];
+/// A function's name, the first and last index of its arguments, and what they
+/// take.
+type ListedArguments = (&'static str, u8, u8, Takes);
+
+const ARGUMENTS: [ListedArguments; 65] = [
+    ("AGGREGATE", 2, u8::MAX, Takes::Array),
+    ("BYROW", 0, 0, Takes::Array),
+    ("CHISQ.TEST", 0, u8::MAX, Takes::Array),
+    ("CHITEST", 0, u8::MAX, Takes::Array),
+    ("CHOOSECOLS", 1, u8::MAX, Takes::ArrayButNoRange),
+    ("CHOOSEROWS", 1, u8::MAX, Takes::ArrayButNoRange),
+    ("CORREL", 0, u8::MAX, Takes::Array),
+    ("COVAR", 0, u8::MAX, Takes::Array),
+    ("COVARIANCE.P", 0, u8::MAX, Takes::Array),
+    ("COVARIANCE.S", 0, u8::MAX, Takes::Array),
+    ("EXPAND", 3, 3, Takes::OneValue),
+    ("F.TEST", 0, u8::MAX, Takes::Array),
+    ("FILTER", 0, 1, Takes::Array),
+    ("FORECAST", 1, u8::MAX, Takes::Array),
+    ("FORECAST.LINEAR", 1, u8::MAX, Takes::Array),
+    ("FREQUENCY", 0, u8::MAX, Takes::Array),
+    ("FTEST", 0, u8::MAX, Takes::Array),
+    ("GROUPBY", 6, 6, Takes::Array),
+    ("GROWTH", 0, 2, Takes::Array),
+    ("GROWTH", 3, 3, Takes::OneValue),
+    ("HYPERLINK", 1, 1, Takes::ArrayButNoRange),
+    ("IFERROR", 0, u8::MAX, Takes::ArrayButNoRange),
+    ("IFNA", 0, u8::MAX, Takes::ArrayButNoRange),
+    ("INDEX", 0, 0, Takes::Array),
+    ("INTERCEPT", 0, u8::MAX, Takes::Array),
+    ("IRR", 0, 0, Takes::Array),
+    ("LINEST", 0, 1, Takes::Array),
+    ("LINEST", 2, 3, Takes::OneValue),
+    ("LOGEST", 0, 1, Takes::Array),
+    ("LOGEST", 2, 3, Takes::OneValue),
+    ("LOOKUP", 1, u8::MAX, Takes::Array),
+    ("MDETERM", 0, u8::MAX, Takes::Array),
+    ("MINVERSE", 0, u8::MAX, Takes::Array),
+    ("MIRR", 0, 0, Takes::Array),
+    ("MMULT", 0, u8::MAX, Takes::Array),
+    ("MODE", 0, u8::MAX, Takes::Array),
+    ("MODE.MULT", 0, u8::MAX, Takes::Array),
+    ("MODE.SNGL", 0, u8::MAX, Takes::Array),
+    ("N", 0, 0, Takes::RangeButNoArray),
+    ("PEARSON", 0, u8::MAX, Takes::Array),
+    ("PROB", 0, 1, Takes::Array),
+    ("REDUCE", 0, 0, Takes::ArrayButNoRange),
+    ("ROWS", 0, 0, Takes::Array),
+    ("RSQ", 0, u8::MAX, Takes::Array),
+    ("SCAN", 0, 0, Takes::ArrayButNoRange),
+    ("SLOPE", 0, u8::MAX, Takes::Array),
+    ("SORT", 0, 0, Takes::Array),
+    ("SORT", 3, 3, Takes::OneValue),
+    ("STEYX", 0, u8::MAX, Takes::Array),
+    ("SUMPRODUCT", 0, u8::MAX, Takes::Array),
+    ("SUMX2MY2", 0, u8::MAX, Takes::Array),
+    ("SUMX2PY2", 0, u8::MAX, Takes::Array),
+    ("SUMXMY2", 0, u8::MAX, Takes::Array),
+    ("T", 0, 0, Takes::RangeButNoArray),
+    ("T.TEST", 0, 1, Takes::Array),
+    ("TAKE", 0, 0, Takes::Array),
+    ("TRANSPOSE", 0, 0, Takes::ArrayButNoRange),
+    ("TREND", 0, 2, Takes::Array),
+    ("TREND", 3, 3, Takes::OneValue),
+    ("TTEST", 0, 1, Takes::Array),
+    ("UNIQUE", 0, 0, Takes::Array),
+    ("UNIQUE", 1, 2, Takes::OneValue),
+    ("VSTACK", 0, u8::MAX, Takes::Array),
+    ("XLOOKUP", 1, 2, Takes::Array),
+    ("XMATCH", 1, 1, Takes::Array),
+];
+
+/// What [`ARGUMENTS`] says about the argument at `index` of a call of `name`.
+fn listed(name: &str, index: usize) -> Option<Takes> {
+    let found = ARGUMENTS.iter().find(|&&(function, first, last, _)| {
+        function == name && usize::from(first) <= index && index <= usize::from(last)
+    });
+    found.map(|&(.., takes)| takes)
+}
 
 fn argument_position(name: &str, func: Option<Func>, index: usize, call: Position) -> Position {
     let holds_subtotal = !matches!(call, Position::Value | Position::Range);
@@ -218,7 +223,8 @@ fn argument_position(name: &str, func: Option<Func>, index: usize, call: Positio
     if CHOICE_FUNCTIONS.contains(&name) && !is_choice(name, index) {
         return Position::InnerValue;
     }
-    if lists(&ARRAY_ARGUMENTS, name, index) {
+    let takes = listed(name, index);
+    if takes == Some(Takes::Array) {
         return Position::Array;
     }
     if CHOICE_FUNCTIONS.contains(&name) {
@@ -228,15 +234,11 @@ fn argument_position(name: &str, func: Option<Func>, index: usize, call: Positio
             Position::Reference
         };
     }
-    if lists(&ARRAY_BUT_NO_RANGE_ARGUMENTS, name, index) {
+    if takes == Some(Takes::ArrayButNoRange) {
         return Position::InnerValue;
     }
-    if call == Position::Value && lists(&RANGE_BUT_NO_ARRAY_ARGUMENTS, name, index) {
+    if call == Position::Value && takes == Some(Takes::RangeButNoArray) {
         return Position::Range;
-    }
-
-    if matches!(name, "IFERROR" | "IFNA") {
-        return Position::InnerValue;
     }
 
     let takes_value = match name {
@@ -244,8 +246,8 @@ fn argument_position(name: &str, func: Option<Func>, index: usize, call: Positio
         "INDEX" | "OFFSET" => index > 0,
         // A name for a LAMBDA gets its arguments whole.
         _ => {
-            func.is_some_and(|known| value_args(known).takes(index))
-                || lists(&ONE_VALUE_ARGUMENTS, name, index)
+            takes == Some(Takes::OneValue)
+                || func.is_some_and(|known| value_args(known).takes(index))
         }
     };
     if !takes_value && call == Position::Array {
@@ -617,15 +619,13 @@ impl LegacyWalk<'_, '_> {
             return false;
         }
         let Some((from, to)) = self.view.bytes(start, end) else {
-            return false;
+            return true;
         };
         let mut edits = self.reading.insertions(from, to);
         for name in self.names.as_cells(self.view, (start, end)) {
             add_edit(&mut edits, name);
         }
-        edited(self.source, from, to, &edits)
-            .and_then(|text| parse(&text).ok())
-            .is_some_and(|ast| gives_several(&ast, self.shapes))
+        text_gives_several(self.source, (from, to), &edits, self.shapes)
     }
 
     fn record(&mut self, start: usize, end: usize, grouped: bool) {
