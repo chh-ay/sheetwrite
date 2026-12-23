@@ -5,6 +5,8 @@
 // process's families, so each one uses families no earlier test loaded.
 import { describe, expect, it } from "bun:test";
 
+import { families } from "@sheetwrite/wasm";
+
 import { isEngineFamilyLoaded } from "../src/engine.js";
 import {
   type ChangeEvent,
@@ -34,6 +36,12 @@ function family_arrival(store: SheetwriteStore): Promise<ChangeEvent> {
     resolve(event);
   });
   return promise;
+}
+
+/** Loads `family` before returning, so that it arrives before any other. */
+function load_now(family: string): void {
+  const loader = families as unknown as { preloadSync(names: readonly string[]): void };
+  loader.preloadSync([family]);
 }
 
 /** The search of a grid over `store`; `found` gets the match count of each answer. */
@@ -178,6 +186,11 @@ describe("engine families", () => {
       gone_search.destroy();
       expect(found).toEqual([0]);
       expect(isEngineFamilyLoaded("search")).toBe(false);
+
+      // Another module that arrives first leaves the searches waiting.
+      load_now("database");
+      expect(isEngineFamilyLoaded("search")).toBe(false);
+      expect(found).toEqual([0]);
 
       // The searches asked for it.
       await loadEngineFamilies(["search"]);
