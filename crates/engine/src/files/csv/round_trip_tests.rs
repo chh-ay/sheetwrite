@@ -108,7 +108,6 @@ fn write(store: &CellStore, sheet: SheetHandle, encoding: Encoding) -> Vec<u8> {
 
     let shape = &store.sheets[sheet].cells;
     let mut export = Export::new(
-        store,
         sheet,
         ExportOptions {
             write: WriteOptions {

@@ -1,0 +1,47 @@
+//! Which cells were unsaved before a transaction. When one of its operations is
+//! refused, the host takes the others back, and the same cells are unsaved again.
+
+use sheetwrite_document::SheetId;
+
+use super::CellStore;
+use crate::cells::UnsavedCell;
+use crate::sheet_handle::SheetHandle;
+
+/// Of each sheet with a data source.
+pub(super) type UnsavedBefore = Vec<(SheetId, Vec<UnsavedCell>)>;
+
+impl CellStore {
+    /// Replaces what the last call kept.
+    pub fn keep_unsaved_cells(&mut self) {
+        self.unsaved_before.clear();
+
+        for sheet in SheetHandle::all(&self.sheets) {
+            let cells = &self.sheets[sheet].cells;
+            // Only a sheet with a data source waits for its cells to be saved.
+            if let (Some(sheet_id), true) =
+                (self.tabs.id(sheet), cells.unsaved_cells_max().is_some())
+            {
+                let unsaved = cells.unsaved_cells();
+                self.unsaved_before.push((sheet_id.clone(), unsaved));
+            }
+        }
+    }
+
+    pub fn forget_unsaved_cells(&mut self) {
+        self.unsaved_before = Vec::new();
+    }
+
+    /// The cells hold what they held at [`Self::keep_unsaved_cells`], and now the same
+    /// ones are unsaved again.
+    pub fn restore_unsaved_cells(&mut self) {
+        for (sheet_id, unsaved) in std::mem::take(&mut self.unsaved_before) {
+            // The rollback of a removed sheet has given it another handle.
+            if let Some(sheet) = self.tabs.with_id(&sheet_id) {
+                self.sheets[sheet].cells.restore_unsaved(&unsaved);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

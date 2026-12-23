@@ -44,7 +44,7 @@ impl CellStore {
     }
 
     /// Those of `ids` that are a table's name now.
-    pub(super) fn table_names_among(&self, ids: &[NameId]) -> Vec<NameId> {
+    pub(super) fn table_names_among(&self, ids: &FxHashSet<NameId>) -> FxHashSet<NameId> {
         let Bindings { names, tables } = &self.bindings;
         let names_table = |id: &NameId| {
             names
@@ -56,15 +56,14 @@ impl CellStore {
 
     /// Add to `changed` the names whose formula has a table reference: a
     /// table edit changes how the formulas that use them read.
-    pub(in crate::store) fn add_names_over_tables(&self, changed: &mut Vec<String>) {
-        for (_, spelling, definition) in self.bindings.names.definitions() {
-            let DefinedName::Formula(formula) = definition else {
-                continue;
-            };
+    pub(in crate::store) fn add_names_over_tables(&self, changed: &mut Vec<NameId>) {
+        for (id, entry) in self.bindings.names.entries_with_ids() {
             let mut uses_table = false;
-            for_each_table_ref(&formula.expression, &mut |_| uses_table = true);
+            for (_, _, formula) in entry.formulas() {
+                for_each_table_ref(&formula.expression, &mut |_| uses_table = true);
+            }
             if uses_table {
-                changed.push(workbook_name_key(spelling));
+                changed.push(id);
             }
         }
     }

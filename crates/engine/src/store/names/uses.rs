@@ -2,43 +2,7 @@
 //! name change touches, which names a formula reads, and whether a name's
 //! formula is one reference or reads differently from each cell.
 
-use rustc_hash::FxHashSet;
-
 use super::*;
-
-/// Adds to `changed` every name whose formula uses a name in it, directly or
-/// through other names. `positions` lists each formula after the names it
-/// uses, so one pass finds them all unless names use each other.
-pub(super) fn add_users(
-    table: &NameTable,
-    positions: &[FormulaPosition],
-    changed: &mut Vec<String>,
-) {
-    let mut known: FxHashSet<String> = changed.iter().cloned().collect();
-    loop {
-        let before = changed.len();
-        for &(index, place) in positions {
-            let entry = &table.entries()[index];
-            let (_, DefinedName::Formula(formula)) = &entry.definitions[place] else {
-                continue;
-            };
-            let key = workbook_name_key(&entry.spelling);
-            if known.contains(&key) {
-                continue;
-            }
-            let mut uses = NameUses::default();
-            used_names(&formula.ast, &mut uses);
-            let is_changed = |name: &&str| known.contains(&workbook_name_key(name));
-            if uses.names.iter().any(is_changed) {
-                known.insert(key.clone());
-                changed.push(key);
-            }
-        }
-        if changed.len() == before {
-            return;
-        }
-    }
-}
 
 /// How a formula uses the changed names.
 pub(super) enum NameUse {
@@ -66,11 +30,19 @@ pub(super) fn name_users_family(formulas: &SheetFormulas, slots: &FormulaStore) 
 
 /// The defined names that changed.
 pub(super) struct ChangedNames<'a> {
-    pub(super) ids: &'a [NameId],
+    pub(super) ids: &'a FxHashSet<NameId>,
     /// Those of `ids` that are a table's name now.
-    pub(super) tables: &'a [NameId],
-    /// Their folded names, for the names a formula holds unbound.
-    pub(super) keys: &'a [String],
+    pub(super) tables: &'a FxHashSet<NameId>,
+    /// Finds the names a formula holds unbound.
+    pub(super) table: &'a NameTable,
+}
+
+impl ChangedNames<'_> {
+    fn holds(&self, name: &str) -> bool {
+        self.table
+            .id(&workbook_name_key(name))
+            .is_some_and(|id| self.ids.contains(&id))
+    }
 }
 
 /// How `ast` uses the changed names.
@@ -80,7 +52,7 @@ pub(super) struct ChangedNames<'a> {
 )]
 pub(super) fn name_use(
     ast: &Ast,
-    &ChangedNames { ids, tables, keys }: &ChangedNames<'_>,
+    changed: &ChangedNames<'_>,
     callable: &dyn Fn(NameId) -> bool,
 ) -> NameUse {
     let mut reads = false;
@@ -88,14 +60,14 @@ pub(super) fn name_use(
     let mut has_let = false;
     let mut visit = |node: &Ast| match node {
         Ast::DefinedName(id, _) => {
-            reads |= ids.contains(id);
-            binds |= tables.contains(id);
+            reads |= changed.ids.contains(id);
+            binds |= changed.tables.contains(id);
         }
-        Ast::Name(name) => binds |= keys.contains(&workbook_name_key(name)),
+        Ast::Name(name) => binds |= changed.holds(name),
         Ast::UnknownFunc(call) => {
-            binds |= keys.contains(&workbook_name_key(&call.name))
+            binds |= changed.holds(&call.name)
                 || matches!(call.args.first(), Some(Ast::DefinedName(id, _))
-                    if ids.contains(id) && !callable(*id));
+                    if changed.ids.contains(id) && !callable(*id));
         }
         Ast::Func(crate::calc::Func::Let, ..) => has_let = true,
         _ => {}

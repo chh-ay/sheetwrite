@@ -132,7 +132,7 @@ function workbook(): { store: Store; sheets: number[] } {
   ] as [number, number];
   store.setSheetName?.(one, "s1", "One");
   store.setSheetName?.(two, "s2", "Two");
-  store.setNamedFormula?.("Rate", -1, "=0.25");
+  store.setNames?.(["Rate", "=0.25"], Int32Array.of(-1, -1, 0, 0, 0, 0));
   store.beginMutation?.();
 
   for (let row = 0; row < 8; row++) {

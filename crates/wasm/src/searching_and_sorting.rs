@@ -224,7 +224,7 @@ impl CellStore {
         reason = "a WebAssembly export: JavaScript passes the sheet, columns, query and three flags as plain arguments, without building an object per call"
     )]
     pub fn search(
-        &self,
+        &mut self,
         sheet: u32,
         columns: &[u32],
         query: &str,
@@ -232,7 +232,8 @@ impl CellStore {
         whole_cell: bool,
         formulas: bool,
     ) -> Vec<u32> {
-        self.0.search(
+        self.1.search(
+            &self.0,
             sheet,
             columns,
             query,
@@ -262,7 +263,7 @@ impl CellStore {
         reason = "a WebAssembly export: JavaScript passes the sheet, the tables and the Look in flag as plain arguments, without building an object"
     )]
     pub fn find_texts_formats(
-        &self,
+        &mut self,
         sheet: u32,
         locales: Vec<String>,
         codes: Vec<String>,
@@ -271,7 +272,7 @@ impl CellStore {
         column_tags: Vec<u32>,
         formulas: bool,
     ) -> bool {
-        self.0.find_texts_formats(
+        self.1.set_formats(
             sheet,
             locales,
             codes,
@@ -285,22 +286,22 @@ impl CellStore {
     /// Starts building the number texts of `sheet` for Find, dropping any
     /// others; [`Self::find_texts_build`] builds them.
     #[wasm_bindgen(js_name = findTextsStart)]
-    pub fn find_texts_start(&self, sheet: u32) {
-        self.0.find_texts_start(sheet)
+    pub fn find_texts_start(&mut self, sheet: u32) {
+        self.1.start_texts(&self.0, sheet)
     }
 
     /// Builds the next `cells` cells' number texts. Returns whether the
     /// sheet's texts are built (or skipped, past their byte ceiling); a
     /// change to what cells hold starts them again.
     #[wasm_bindgen(js_name = findTextsBuild)]
-    pub fn find_texts_build(&self, cells: usize) -> bool {
-        self.0.find_texts_build(cells)
+    pub fn find_texts_build(&mut self, cells: usize) -> bool {
+        self.1.build_texts(&self.0, cells)
     }
 
     /// Drops the number texts and the formats, as the find bar closes.
     #[wasm_bindgen(js_name = findTextsEnd)]
-    pub fn find_texts_end(&self) {
-        self.0.find_texts_end()
+    pub fn find_texts_end(&mut self) {
+        self.1.end()
     }
 }
 
