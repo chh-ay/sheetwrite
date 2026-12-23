@@ -1,13 +1,16 @@
 //! The cells of a sheet into an XLSX file, a few rows at a time, so that a page can react between
 //! two calls.
 
-use std::io::Write;
-use std::iter::Peekable;
+mod taken_cells;
+mod workbook_cells;
 
-use rustc_hash::{FxHashMap, FxHashSet};
+use std::io::Write;
+
+use rustc_hash::FxHashMap;
 use sheetwrite_base::{Area, CellError, CellPos, Col, Row};
 use sheetwrite_xlsx::{ErrorReason, SpillObstacle, WrittenFormula};
 
+pub use self::workbook_cells::WorkbookCells;
 pub use sheetwrite_xlsx::CellFormats;
 pub use sheetwrite_xlsx::DeflatedBytes;
 pub use sheetwrite_xlsx::Error;
@@ -30,48 +33,23 @@ pub use sheetwrite_xlsx::WorkbookWriter;
 pub use sheetwrite_xlsx::WrittenCell;
 pub use sheetwrite_xlsx::WrittenValue;
 
-use crate::cells::{payload_num, payload_str_id, values_revision, StyledCell};
-use crate::convert::{u32_from_usize, usize_from_u32};
+use self::taken_cells::{Content, Spilling, TakenCell, TakenCells};
+use self::workbook_cells::WorkbookFacts;
+use crate::cells::{payload_num, payload_str_id, StyledCell};
 use crate::formula_tokens::check_formula_syntax;
-use crate::formula_xlsx::{reads_live_data, FileSpelling};
-use crate::sheet::SheetData;
+use crate::formula_xlsx::reads_live_data;
 use crate::sheet_handle::SheetHandle;
 use crate::spill::SpillRange;
 use crate::store::CellStore;
-use crate::types::{
-    CellKey, FormulaError, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_FORMULA, KIND_NUMBER,
-    KIND_STRING,
-};
+use crate::types::{CellKey, FormulaError, KIND_BOOL, KIND_ERROR, KIND_NUMBER, KIND_STRING};
 
 /// A column and one of the store's styles in it.
 pub type ColumnStyle = (u32, u32);
 
-/// Each style that a cell of the sheet has, by its column. A column can have a format of its own,
-/// so the same style can stand for another format there.
-#[must_use]
-pub fn column_styles(store: &CellStore, sheet: u32) -> FxHashSet<ColumnStyle> {
-    let mut found = FxHashSet::default();
-    let Some(data) = store.sheets.get(SheetHandle::from_raw(sheet).index()) else {
-        return found;
-    };
-
-    for column in 0..data.cells.n_cols() {
-        let mut last_style = None;
-        for (_, cell) in data.cells.used_cells(column, 0..usize::MAX) {
-            if last_style != Some(cell.style) {
-                found.insert((u32_from_usize(column), cell.style));
-                last_style = Some(cell.style);
-            }
-        }
-    }
-
-    found
-}
-
 /// What the store doesn't know about a sheet.
 #[derive(Clone, Debug, Default)]
 pub struct SheetOptions {
-    /// The place in the file's list of formats for each of [`column_styles`].
+    /// The place in the file's list of formats for each of [`WorkbookCells::column_styles`].
     pub formats: FxHashMap<ColumnStyle, u32>,
     pub merged: Vec<Area>,
     /// By row and column.
@@ -130,19 +108,16 @@ pub enum ExportWarning {
     LiveData { at: CellKey },
 }
 
+/// Writes the cells of a sheet.
 pub struct SheetExport {
     sheet: SheetHandle,
     options: SheetOptions,
-    next_row: usize,
     /// How many of the replaced cells are written.
     replaced_count: usize,
-    /// The columns with cells from [`Self::next_row`] on.
-    columns: Vec<usize>,
-    spelling: FileSpelling,
-    always_calculated: FxHashSet<CellKey>,
     warnings: Vec<ExportWarning>,
     cell_count: usize,
-    values_revision: u64,
+    /// The cells of the row that is being written.
+    row: Vec<(u32, TakenCell)>,
 }
 
 impl std::fmt::Debug for SheetExport {
@@ -150,24 +125,9 @@ impl std::fmt::Debug for SheetExport {
         formatter
             .debug_struct("SheetExport")
             .field("sheet", &self.sheet)
-            .field("next_row", &self.next_row)
+            .field("cell_count", &self.cell_count)
             .finish_non_exhaustive()
     }
-}
-
-/// A cell of the sheet and where it was found.
-struct Place<'a> {
-    store: &'a CellStore,
-    data: &'a SheetData,
-    at: CellKey,
-    cell: StyledCell,
-}
-
-/// A formula and where the file has it.
-struct CellFormula<'a> {
-    position: CellPos,
-    style: u32,
-    source: &'a str,
 }
 
 /// A formula of a cell as the file gets it.
@@ -181,38 +141,25 @@ enum Spelled {
     Text(String),
 }
 
-impl SheetExport {
-    pub fn new(store: &mut CellStore, sheet: u32, options: SheetOptions) -> Self {
-        let always = store.always_calculated_cells();
-        let (cells, _) = always.as_chunks::<3>();
-        let on_sheet = cells.iter().filter(|cell| cell[0] == sheet);
-        let handle = SheetHandle::from_raw(sheet);
-        let column_count = store
-            .sheets
-            .get(handle.index())
-            .map_or(0, |data| data.cells.n_cols());
-        let tables = store.bindings.tables.iter();
-        let table_names: Vec<_> = tables.map(|(_, table)| table.name.clone()).collect();
+/// Where the cells of a row come from.
+#[derive(Clone, Copy)]
+struct RowSource<'a> {
+    store: &'a CellStore,
+    cells: &'a TakenCells,
+    facts: &'a WorkbookFacts,
+}
 
+impl SheetExport {
+    #[must_use]
+    pub fn new(sheet: u32, options: SheetOptions) -> Self {
         Self {
-            sheet: handle,
+            sheet: SheetHandle::from_raw(sheet),
             options,
-            next_row: 0,
             replaced_count: 0,
-            columns: (0..column_count).collect(),
-            spelling: FileSpelling::new(&table_names),
-            always_calculated: on_sheet.map(|cell| (cell[1], cell[2])).collect(),
             warnings: Vec::new(),
             cell_count: 0,
-            values_revision: values_revision(),
+            row: Vec::new(),
         }
-    }
-
-    /// Whether every cell still has the value it had at the start. If not, the rows so far and the
-    /// next ones belong to two states of the workbook.
-    #[must_use]
-    pub fn is_current(&self) -> bool {
-        self.values_revision == values_revision()
     }
 
     /// How many cells of the store are written so far, without those that a spill fills.
@@ -226,75 +173,66 @@ impl SheetExport {
         std::mem::take(&mut self.warnings)
     }
 
-    /// Writes up to `row_count` more rows that have cells. False after the last one. The store
-    /// must not change between two calls.
+    /// Writes up to `row_count` more rows that have cells. False after the last one. `store` has the
+    /// texts, and the cells that `cells` hasn't taken yet.
     pub fn rows<W: Write>(
         &mut self,
-        store: &CellStore,
+        (cells, store): (&mut WorkbookCells, &CellStore),
         writer: &mut SheetWriter<W>,
         host: &mut impl HostSpelling,
         row_count: usize,
     ) -> sheetwrite_xlsx::Result<bool> {
-        let Some(data) = store.sheets.get(self.sheet.index()) else {
-            return Ok(false);
-        };
-
-        let mut columns: Vec<(usize, Peekable<_>)> = self
-            .columns
-            .iter()
-            .map(|&column| {
-                let cells = data.cells.used_cells(column, self.next_row..usize::MAX);
-                (column, cells.peekable())
-            })
-            .collect();
+        let sheet = self.sheet.raw();
         for _ in 0..row_count {
-            let next_rows = columns.iter_mut().filter_map(|(_, cells)| cells.peek());
-            let in_store = next_rows.map(|&(row, _)| row).min();
+            let in_store = cells.next_row(sheet)?;
             let replaced = self.options.replaced.get(self.replaced_count);
-            let in_list = replaced.map(|cell| usize_from_u32(cell.at.0));
+            let in_list = replaced.map(|cell| cell.at.0);
             let Some(row) = in_store.into_iter().chain(in_list).min() else {
-                self.columns.clear();
-                return self.end(data, writer);
+                return self.end(cells, writer);
             };
 
-            let in_row = columns.iter_mut().filter_map(|(column, cells)| {
-                let (_, cell) = cells.next_if(|&(at_row, _)| at_row == row)?;
-                Some(((u32_from_usize(row), u32_from_usize(*column)), cell))
-            });
-            for (at, cell) in in_row {
-                self.write_replaced(writer, |next| next < at)?;
-                let place = Place {
-                    store,
-                    data,
-                    at,
-                    cell,
-                };
-                self.write_cell(&place, writer, host)?;
+            if in_store == Some(row) {
+                let mut in_row = std::mem::take(&mut self.row);
+                let source = cells.give_row(store, (sheet, row), &mut in_row)?;
+                if let Some((cells, facts)) = source {
+                    let source = RowSource {
+                        store,
+                        cells,
+                        facts,
+                    };
+                    for &(column, cell) in &in_row {
+                        self.write_replaced(writer, |next| next < (row, column))?;
+                        self.write_cell(source, (row, column), cell, writer, host)?;
+                    }
+                }
+                in_row.clear();
+                self.row = in_row;
             }
-            self.write_replaced(writer, |next| usize_from_u32(next.0) == row)?;
-            self.next_row = row + 1;
+            self.write_replaced(writer, |next| next.0 == row)?;
         }
 
-        columns.retain_mut(|(_, cells)| cells.peek().is_some());
-        self.columns = columns.into_iter().map(|(column, _)| column).collect();
-        if self.columns.is_empty() && self.replaced_count >= self.options.replaced.len() {
-            return self.end(data, writer);
+        let has_more =
+            cells.next_row(sheet)?.is_some() || self.replaced_count < self.options.replaced.len();
+        if has_more {
+            Ok(true)
+        } else {
+            self.end(cells, writer)
         }
-        Ok(true)
     }
 
     /// Fails if the store has more cells than the file, which nobody would notice in the file.
     fn end<W: Write>(
         &self,
-        data: &SheetData,
+        cells: &mut WorkbookCells,
         writer: &SheetWriter<W>,
     ) -> sheetwrite_xlsx::Result<bool> {
-        let stored = data.cells.persisted_count();
-        if stored == self.cell_count {
-            Ok(false)
-        } else {
-            Err(writer.lost_cells(self.cell_count, stored))
+        let stored = cells.stored(self.sheet.raw());
+        if stored != self.cell_count {
+            return Err(writer.lost_cells(self.cell_count, stored));
         }
+
+        cells.finish_sheet(self.sheet.raw());
+        Ok(false)
     }
 
     /// Writes the next replaced cells, those that the store has nothing for, while `is_due`.
@@ -323,30 +261,22 @@ impl SheetExport {
 
     fn write_cell<W: Write>(
         &mut self,
-        place: &Place<'_>,
+        source: RowSource<'_>,
+        at: CellKey,
+        cell: TakenCell,
         writer: &mut SheetWriter<W>,
         host: &mut impl HostSpelling,
     ) -> sheetwrite_xlsx::Result<()> {
-        let Place {
-            store,
-            data,
-            at,
-            cell,
-        } = *place;
         let Some(position) = position(at) else {
             return Ok(());
         };
-
-        let (row, column) = (usize_from_u32(at.0), usize_from_u32(at.1));
-        let index = data.cells.index(row, column);
-        let source_kind = data.cells.source_kind_at(index);
-        if source_kind != KIND_EMPTY || data.cells.style_at(index) != 0 {
+        if cell.is_own {
             self.cell_count += 1;
         }
 
         let next_replaced = self.options.replaced.get(self.replaced_count);
         let replaced = next_replaced.filter(|next| next.at == at);
-        let format = self.options.formats.get(&(at.1, cell.style)).copied();
+        let format = self.options.formats.get(&(at.1, cell.shown.style)).copied();
         let style = replaced.map(|next| next.format).or(format).unwrap_or(0);
 
         if let Some(next) = replaced {
@@ -356,100 +286,69 @@ impl SheetExport {
             }
         }
 
-        let source = if source_kind == KIND_FORMULA {
-            store.formula_source(self.sheet.raw(), row, column)
-        } else {
-            None
-        };
-        let Some(formula) = source else {
-            // A pivot table without output says why in its first cell. Excel has no such error, and
-            // the cell itself is blank.
-            let is_of_pivot = source_kind == KIND_EMPTY
-                && error_of(cell).is_some()
-                && data.spill.owner(at).is_none();
-            if is_of_pivot {
-                return write_value(writer, (position, style), WrittenValue::Blank);
+        let value = match cell.content {
+            Content::Blank => WrittenValue::Blank,
+            Content::Typed => typed_value(source.store, cell.shown, false),
+            Content::Filled => typed_value(source.store, cell.shown, true),
+            Content::Formula(place) => {
+                let (text, spilling) = source.cells.formula(place);
+                let spelled = self.spell(source.facts, host, at, text);
+                return self.write_formula(
+                    source,
+                    (at, position, style),
+                    (cell.shown, spilling),
+                    &spelled,
+                    writer,
+                );
             }
-
-            let is_filled = source_kind == KIND_EMPTY && cell.kind != KIND_EMPTY;
-            return write_value(
-                writer,
-                (position, style),
-                typed_value(store, cell, is_filled),
-            );
         };
-
-        let written = CellFormula {
-            position,
-            style,
-            source: &formula,
-        };
-        self.write_formula(place, writer, host, &written)
+        write_value(writer, (position, style), value)
     }
 
     fn write_formula<W: Write>(
-        &mut self,
-        place: &Place<'_>,
+        &self,
+        source: RowSource<'_>,
+        (at, position, style): (CellKey, CellPos, u32),
+        (shown, spilling): (StyledCell, Spilling),
+        spelled: &Spelled,
         writer: &mut SheetWriter<W>,
-        host: &mut impl HostSpelling,
-        formula: &CellFormula<'_>,
     ) -> sheetwrite_xlsx::Result<()> {
-        let Place {
-            store,
-            data,
-            at,
-            cell,
-        } = *place;
-        let CellFormula {
-            position,
-            style,
-            source,
-        } = *formula;
-        let (row, column) = (usize_from_u32(at.0), usize_from_u32(at.1));
-        let (kind, payload) = data.resolved_cell(row, column, &store.formula_slots);
-        let shown = StyledCell {
-            kind,
-            payload,
-            style: cell.style,
-        };
-        let (text, is_dynamic) = match self.spell(store, host, at, source) {
-            Spelled::Formula { text, is_dynamic } => (text, is_dynamic),
+        let store = source.store;
+        let (text, is_dynamic) = match spelled {
+            Spelled::Formula { text, is_dynamic } => (text, *is_dynamic),
             Spelled::Value => {
                 return write_value(writer, (position, style), typed_value(store, shown, true))
             }
             Spelled::Text(text) => {
-                return write_value(writer, (position, style), WrittenValue::TypedText(&text))
+                return write_value(writer, (position, style), WrittenValue::TypedText(text))
             }
         };
 
-        let installed = data.spill.installed(at);
-        let blocked = data.spill.attempt(at).filter(|_| installed.is_none());
+        let installed = spilling.installed;
         let end = installed.map_or(at, |range| (range.row_end, range.col_end));
         let area = Area::new(position, self::position(end).unwrap_or(position));
 
         let mut written = WrittenCell::new(position, result_value(store, shown));
         written.style = style;
         written.formula = Some(if is_dynamic || installed.is_some() {
-            WrittenFormula::Spilling { area, text: &text }
+            WrittenFormula::Spilling { area, text }
         } else {
-            WrittenFormula::Normal(&text)
+            WrittenFormula::Normal(text)
         });
-        written.is_always_calculated = self.always_calculated.contains(&at);
-        written.error_reason = match error_of(shown) {
-            Some(FormulaError::Spill) => blocked.map(|range| self.obstacle(store, data, range)),
-            Some(FormulaError::Calc) => {
-                let cell = [self.sheet.raw(), at.0, at.1];
-                let reason = store.calc_error_sub_type(&cell, source);
-                (reason > 0).then(|| ErrorReason::Calculation(u32::from(reason)))
-            }
-            _ => None,
-        };
+        written.is_always_calculated = source.facts.is_always_calculated(self.sheet.raw(), at);
+        let calculation_error = u32::from(spilling.calculation_error);
+        let blocked = spilling.blocked;
+        written.error_reason = blocked
+            .map(|(range, by)| self.obstacle(range, by))
+            .or_else(|| {
+                (calculation_error > 0).then_some(ErrorReason::Calculation(calculation_error))
+            });
         writer.write_cell(&written)
     }
 
     fn spell(
         &mut self,
-        store: &CellStore,
+        facts: &WorkbookFacts,
         host: &mut impl HostSpelling,
         at: CellKey,
         formula: &str,
@@ -468,17 +367,11 @@ impl SheetExport {
             return Spelled::Value;
         }
 
-        let has_brackets = formula.contains('[');
-        let mut tables = store.bindings.tables.iter().map(|(_, table)| table);
-        let holder = tables.find(|table| {
-            has_brackets
-                && table.sheet == self.sheet
-                && (table.row_start..=table.row_end).contains(&at.0)
-                && (table.col_start..=table.col_end).contains(&at.1)
-        });
-        let spelled = self
-            .spelling
-            .spell(formula, holder.map(|table| table.name.as_str()));
+        let holder = formula
+            .contains('[')
+            .then(|| facts.table_at(self.sheet, at))
+            .flatten();
+        let spelled = facts.spelling.spell(formula, holder);
         let by_host = may_need_host(&spelled.text)
             .then(|| host.spell(&spelled.text))
             .flatten();
@@ -488,22 +381,19 @@ impl SheetExport {
         }
     }
 
-    fn obstacle(&self, store: &CellStore, data: &SheetData, range: SpillRange) -> ErrorReason {
-        let is_past_edge = usize_from_u32(range.row_end) >= data.cells.row_count()
-            || usize_from_u32(range.col_end) >= data.cells.n_cols();
+    /// `known` is what is in the way if it isn't a cell.
+    fn obstacle(&self, range: SpillRange, known: Option<SpillObstacle>) -> ErrorReason {
         let area = position(range.anchor)
             .zip(position((range.row_end, range.col_end)))
             .map(|(first, last)| Area::new(first, last));
         let mut merged = self.options.merged.iter();
-        let by = if is_past_edge {
-            SpillObstacle::SheetEdge
-        } else if store.spill_meets_table(self.sheet, range) {
-            SpillObstacle::Table
-        } else if area.is_some_and(|needed| merged.any(|other| other.intersects(needed))) {
-            SpillObstacle::MergedCells
-        } else {
-            SpillObstacle::Cells
-        };
+        let by = known.unwrap_or_else(|| {
+            if area.is_some_and(|needed| merged.any(|other| other.intersects(needed))) {
+                SpillObstacle::MergedCells
+            } else {
+                SpillObstacle::Cells
+            }
+        });
 
         ErrorReason::BlockedSpill {
             by,

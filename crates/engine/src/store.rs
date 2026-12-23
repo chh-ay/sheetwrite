@@ -1,6 +1,7 @@
 //! The workbook-wide store: sheet management, cell reads/writes, bulk loads.
 
 use std::borrow::Cow;
+use std::sync::Arc;
 
 use rustc_hash::{FxBuildHasher, FxHashMap, FxHashSet};
 
@@ -116,6 +117,8 @@ pub struct CellStore {
     pub(crate) tabs: Tabs,
     objects: Box<WorkbookObjects>,
     pub(crate) strings: StringStorage,
+    /// Shared with everyone who keeps numbers of texts, such as a file that is being written.
+    text_users: Arc<()>,
     /// Stable ids keep formula passes independent of address-index allocation.
     pub(crate) formula_slots: FormulaStore,
     /// Moving one pointer keeps pass setup independent of scratch-header size.
@@ -178,6 +181,7 @@ impl CellStore {
             tabs: Tabs::default(),
             objects: Box::default(),
             strings: StringStorage::new(),
+            text_users: Arc::default(),
             formula_slots: FormulaStore::default(),
             formula_results: None,
             recalculation: None,
@@ -1098,6 +1102,11 @@ impl CellStore {
         self.sheets.get(key.sheet.index())?.formulas.id(key.local())
     }
 
+    /// Every text keeps its number until the returned value is dropped.
+    pub(crate) fn hold_texts(&self) -> Arc<()> {
+        Arc::clone(&self.text_users)
+    }
+
     pub(crate) fn maybe_collect_strings(&mut self) {
         if self.edit.is_idle()
             && self.strings.retained_bytes() >= self.strings.next_collection_bytes
@@ -1108,7 +1117,7 @@ impl CellStore {
 
     fn collect_strings(&mut self, force: bool) {
         // An empty pool has nothing to reclaim, so no cell is walked.
-        if self.strings.len() == 0 {
+        if self.strings.len() == 0 || Arc::strong_count(&self.text_users) > 1 {
             return;
         }
         let mut marks = Vec::new();

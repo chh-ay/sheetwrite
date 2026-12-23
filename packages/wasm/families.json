@@ -141,7 +141,7 @@
   },
   "xlsxExport": {
     "paths": ["files::xlsx::export::", "sheetwrite_xlsx::workbook_writer::"],
-    "entries": ["^(__wbg_)?xlsxexport_", "^xlsxColumnStyles\\b"],
+    "entries": ["^(__wbg_)?xlsx(export|cells)_"],
     "requires": ["xlsx"],
     "bit": 18
   },

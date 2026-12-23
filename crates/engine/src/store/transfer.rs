@@ -340,6 +340,7 @@ impl CellStore {
             bindings: _, // `write_defined_names` and `write_tables` below
             // Rebuilt when needed.
             formula_results: _,
+            text_users: _,
             _formula_templates: _,
             regex_patterns: _,
             // The host sends these to the new store again.

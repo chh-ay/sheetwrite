@@ -96,6 +96,8 @@ pub enum SheetFault {
     Link,
     /// Fewer cells went into the file than the workbook has: a fault of this program.
     LostCells,
+    /// A change needs the cells that aren't written yet to be kept, and there is no room.
+    TooLittleMemory,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -289,6 +291,7 @@ impl SheetFault {
             Self::Name => "A name has no formula or belongs to a sheet that doesn't exist",
             Self::Table => "A table is incomplete, its columns don't fit, or its name is taken",
             Self::Link => "A link to another workbook is incomplete",
+            Self::TooLittleMemory => "There is too little memory to finish the file, because the workbook changed meanwhile",
             Self::LostCells => "The file would lack cells of a sheet, so it isn't finished",
         }
     }

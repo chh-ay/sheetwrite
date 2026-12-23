@@ -5,8 +5,8 @@ use std::io::Cursor;
 use sheetwrite_xlsx::{Limits, NewSheet, NewWorkbook, PackageReader};
 
 use super::export::{
-    column_styles, ExportWarning, HostSpelling, ReplacedCell, ReplacedValue, SheetExport,
-    SheetOptions,
+    ExportWarning, HostSpelling, ReplacedCell, ReplacedValue, SheetExport, SheetOptions,
+    SheetWriter, WorkbookCells,
 };
 use super::loading_tests::{formula, load, shown};
 use super::test_workbook::write_workbook;
@@ -29,7 +29,7 @@ struct Exported {
     warnings: Vec<ExportWarning>,
 }
 
-fn export(store: &mut CellStore, sheet: u32, options: SheetOptions, slice: usize) -> Exported {
+fn started_sheet() -> SheetWriter<Vec<u8>> {
     let mut formats = vec![sheetwrite_document::Style::default(); 3];
     formats[1].font.bold = Some(true);
     formats[2].font.italic = Some(true);
@@ -38,13 +38,21 @@ fn export(store: &mut CellStore, sheet: u32, options: SheetOptions, slice: usize
         cell_formats: sheetwrite_xlsx::CellFormats::Listed(formats),
         ..NewWorkbook::default()
     };
-    let mut writer = workbook
+    workbook
         .write_to(Vec::new())
         .unwrap()
         .start_sheet()
-        .unwrap();
-    let mut export = SheetExport::new(store, sheet, options);
-    while export.rows(store, &mut writer, &mut Host, slice).unwrap() {}
+        .unwrap()
+}
+
+fn export(store: &mut CellStore, sheet: u32, options: SheetOptions, slice: usize) -> Exported {
+    let mut writer = started_sheet();
+    let mut cells = WorkbookCells::start(store);
+    let mut export = SheetExport::new(sheet, options);
+    while export
+        .rows((&mut cells, store), &mut writer, &mut Host, slice)
+        .unwrap()
+    {}
 
     Exported {
         file: writer.finish().unwrap().finish().unwrap(),
@@ -93,32 +101,92 @@ fn loaded() -> (CellStore, u32) {
     (store, sheet)
 }
 
-/// A cell written into a row that is already in the file, as if the walk had passed over it.
+/// Whatever happens to the workbook after a few rows, the file has what was there before.
 #[test]
-fn a_cell_that_is_missing_in_the_file_stops_the_export() {
-    let mut store = CellStore::new();
-    let sheet = store.add_sheet(2, 5);
-    store.set_number(sheet, 0, 0, 1.0, 0);
-    store.set_number(sheet, 4, 0, 2.0, 0);
+fn a_file_has_the_state_at_its_start() {
+    let changes: [(&str, fn(&mut CellStore, u32)); 6] = [
+        ("a value", |store, sheet| {
+            store.set_number(sheet, 8, 2, 70.0, 0);
+            store.recompute(sheet);
+        }),
+        ("an input of formulas and a spill", |store, sheet| {
+            store.set_number(sheet, 0, 0, 99.0, 0);
+            store.set_formula(sheet, 4, 0, "=SEQUENCE(2,2,50)", 0);
+            store.recompute(sheet);
+        }),
+        ("columns", |store, sheet| {
+            assert!(store.insert_cols(sheet, 1, 3).is_some());
+            store.recompute(sheet);
+        }),
+        ("the sheet's name", |store, sheet| {
+            assert!(store.rename_sheet(sheet, "s", "Other"));
+        }),
+        ("the sheet itself", |store, sheet| {
+            assert!(store.remove_sheet(sheet));
+        }),
+        ("its texts, which get new numbers", |store, sheet| {
+            store.set_string(sheet, 0, 1, "something else", 0);
+            store.set_string(sheet, 11, 2, "new", 0);
+            store.recompute(sheet);
+            store.compact_string_storage();
+            store.set_string(sheet, 11, 1, "newer", 0);
+        }),
+    ];
 
-    let workbook = NewWorkbook {
-        sheets: vec![NewSheet::new("Data")],
-        ..NewWorkbook::default()
-    };
-    let mut writer = workbook
-        .write_to(Vec::new())
-        .unwrap()
-        .start_sheet()
-        .unwrap();
-    let mut export = SheetExport::new(&mut store, sheet, SheetOptions::default());
-    assert_eq!(export.rows(&store, &mut writer, &mut Host, 1), Ok(true));
-    store.set_number(sheet, 0, 1, 3.0, 0);
+    for (name, change) in changes {
+        for rows_before in 0..5 {
+            let (mut store, sheet) = loaded();
+            assert!(store.set_sheet_name(sheet, "s", "Sheet1"));
+            store.set_formula(sheet, 11, 1, "=Sheet1!A1+1", 0);
+            store.recompute(sheet);
+            let expected = export(&mut store, sheet, SheetOptions::default(), 1000).file;
 
-    let ended = export.rows(&store, &mut writer, &mut Host, 10);
+            let mut writer = started_sheet();
+            let mut cells = WorkbookCells::start(&mut store);
+            let mut export = SheetExport::new(sheet, SheetOptions::default());
+            for _ in 0..rows_before {
+                let slice = export.rows((&mut cells, &store), &mut writer, &mut Host, 1);
+                assert_eq!(slice, Ok(true));
+            }
+            cells.before_change(&store);
+            change(&mut store, sheet);
+            while export
+                .rows((&mut cells, &store), &mut writer, &mut Host, 1)
+                .unwrap()
+            {
+                cells.before_change(&store);
+                store.set_number(sheet, 11, 3, 0.5, 0);
+            }
+
+            let file = writer.finish().unwrap().finish().unwrap();
+            assert!(file == expected, "{name} changed after {rows_before} rows");
+        }
+    }
+}
+
+/// A cancelled export keeps nothing: the pool of texts is cleaned again as soon as it is gone.
+#[test]
+fn an_export_that_ends_halfway_lets_the_store_clean_its_texts() {
+    let (mut store, sheet) = loaded();
+    let mut writer = started_sheet();
+    let mut cells = WorkbookCells::start(&mut store);
+    let mut export = SheetExport::new(sheet, SheetOptions::default());
+    let slice = export.rows((&mut cells, &store), &mut writer, &mut Host, 1);
+    assert_eq!(slice, Ok(true));
+    cells.before_change(&store);
+    store.set_string(sheet, 0, 1, "in place of another text", 0);
+
+    let epoch = store.string_pool_epoch();
+    store.compact_string_storage();
     assert_eq!(
-        ended.unwrap_err().to_string(),
-        "The file would lack cells of a sheet, so it isn't finished (the sheet Data, 2 of 3 cells)."
+        store.string_pool_epoch(),
+        epoch,
+        "the export needs its texts"
     );
+
+    drop(cells);
+    store.compact_string_storage();
+    assert_ne!(store.string_pool_epoch(), epoch);
 }
 
 /// A slice may end anywhere, and the file is the same.
@@ -165,7 +233,7 @@ fn formats_go_by_column_and_a_blank_cell_keeps_its_own() {
     store.set_number(sheet, 0, 0, 1.0, 5);
     store.set_number(sheet, 0, 2, 1.0, 5);
     store.clear_cell(sheet, 1, 2, 5);
-    let styles = column_styles(&store, sheet);
+    let styles = WorkbookCells::start(&mut store).column_styles(&store, sheet);
     assert!(styles.contains(&(0, 5)) && styles.contains(&(2, 5)) && !styles.contains(&(1, 5)));
 
     let options = SheetOptions {

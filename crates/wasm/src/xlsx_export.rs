@@ -8,15 +8,14 @@ use js_sys::{Function, Reflect};
 use sheetwrite_base::number_conversion::excel_integer;
 use sheetwrite_base::{Axis, CellError, CellPos, Col, Lines, Row};
 use sheetwrite_engine::files::xlsx::export::{
-    column_styles, written_value, CellFormats, DeflatedBytes, Error, ErrorKind, Excess,
-    ExportWarning, ExtraPart, HostSpelling, Limits, NewRelationship, NewSheet, NewWorkbook,
-    Relationship, ReplacedCell, ReplacedValue, RowHeight, RowSettings, SheetExport, SheetOptions,
-    SheetPieces, SheetWriter, Target, Visibility, WorkbookPieces, WorkbookWriter, WrittenCell,
-    WrittenValue,
+    written_value, CellFormats, DeflatedBytes, Error, ErrorKind, Excess, ExportWarning, ExtraPart,
+    HostSpelling, Limits, NewRelationship, NewSheet, NewWorkbook, Relationship, ReplacedCell,
+    ReplacedValue, RowHeight, RowSettings, SheetExport, SheetOptions, SheetPieces, SheetWriter,
+    Target, Visibility, WorkbookCells, WorkbookPieces, WorkbookWriter, WrittenCell, WrittenValue,
 };
 use wasm_bindgen::prelude::*;
 
-use crate::cell_store::CellStore;
+use crate::cell_store::{CellStore, Reader};
 use crate::javascript::javascript_error;
 use crate::xlsx::parse_area;
 
@@ -189,6 +188,37 @@ fn replaced_cells(
     listed.iter().zip(numbers).map(replaced).collect()
 }
 
+/// All cells of a store as they are now. The store may change while they are written, and only frees
+/// its memory for them once this is freed.
+#[wasm_bindgen]
+#[derive(Debug)]
+pub struct XlsxCells(Rc<RefCell<WorkbookCells>>);
+
+impl Reader for WorkbookCells {
+    fn before_change(&mut self, store: &sheetwrite_engine::CellStore) {
+        Self::before_change(self, store);
+    }
+}
+
+#[wasm_bindgen]
+impl XlsxCells {
+    #[wasm_bindgen(constructor)]
+    #[must_use]
+    pub fn new(store: &mut CellStore) -> Self {
+        let cells = Rc::new(RefCell::new(WorkbookCells::start(&mut store.0)));
+        store.0.add_reader(&cells);
+        Self(cells)
+    }
+
+    /// Each column of a sheet with a style that a cell of it has, two numbers for each.
+    #[wasm_bindgen(js_name = columnStyles)]
+    #[must_use]
+    pub fn column_styles(&self, store: &CellStore, sheet: u32) -> Vec<u32> {
+        let styles = self.0.borrow().column_styles(&store.0, sheet);
+        styles.into_iter().flat_map(<[u32; 2]>::from).collect()
+    }
+}
+
 /// An `.xlsx` file on its way out. First the workbook is described, then each sheet written in
 /// order, with other parts between them. After an error it is of no more use.
 #[wasm_bindgen]
@@ -270,10 +300,10 @@ impl XlsxExport {
         Ok(())
     }
 
-    /// Starts the next sheet with the cells of `sheet` in `store`. `formats` has three numbers for
-    /// each pair that `xlsxColumnStyles` gives: the pair and its place in the file's formats.
-    /// `merged` has four numbers for each merged area. The other three name cells that the file shows
-    /// in another way than the store, as `cells` has them; kind 5 changes only the format.
+    /// Starts the next sheet with the cells that `XlsxCells` has of `sheet`. `formats` has three
+    /// numbers for each pair that its `columnStyles` gives: the pair and its place in the file's
+    /// formats. `merged` has four numbers for each merged area. The other three name cells that the
+    /// file shows in another way than the store, as `cells` has them; kind 5 changes only the format.
     #[wasm_bindgen(js_name = startSheet)]
     #[expect(
         clippy::needless_pass_by_value,
@@ -282,7 +312,6 @@ impl XlsxExport {
     )]
     pub fn start_sheet(
         &mut self,
-        store: &mut CellStore,
         sheet: u32,
         formats: &[u32],
         merged: &[u32],
@@ -305,7 +334,7 @@ impl XlsxExport {
             replaced: replaced_cells(places, numbers, &texts)?,
         };
 
-        let export = SheetExport::new(&mut store.0, sheet, options);
+        let export = SheetExport::new(sheet, options);
         self.open_sheet(Some(export))
     }
 
@@ -320,6 +349,7 @@ impl XlsxExport {
     #[wasm_bindgen(js_name = rows)]
     pub fn rows(
         &mut self,
+        cells: &XlsxCells,
         store: &CellStore,
         count: usize,
         spell: Option<Function>,
@@ -340,7 +370,12 @@ impl XlsxExport {
             failure: None,
         };
         let has_more = export
-            .rows(&store.0, writer, &mut speller, count)
+            .rows(
+                (&mut cells.0.borrow_mut(), &store.0),
+                writer,
+                &mut speller,
+                count,
+            )
             .map_err(failure)?;
         match speller.failure {
             Some(thrown) => Err(thrown),
@@ -356,16 +391,6 @@ impl XlsxExport {
             return 0;
         };
         sheet.export.as_ref().map_or(0, SheetExport::cell_count)
-    }
-
-    /// Whether the store still has the values it had when the open sheet was started.
-    #[wasm_bindgen(js_name = isCurrent)]
-    #[must_use]
-    pub fn is_current(&self) -> bool {
-        let Stage::InSheet(sheet) = &self.stage else {
-            return true;
-        };
-        sheet.export.as_ref().is_none_or(SheetExport::is_current)
     }
 
     /// Writes cells of a plain sheet. `places` has four numbers for each, by row and column: its row,
@@ -585,14 +610,4 @@ fn warning_fields(warning: ExportWarning) -> [String; 4] {
             String::new(),
         ],
     }
-}
-
-/// Each column with a style that a cell of it has, two numbers for each.
-#[wasm_bindgen(js_name = xlsxColumnStyles)]
-#[must_use]
-pub fn xlsx_column_styles(store: &CellStore, sheet: u32) -> Vec<u32> {
-    column_styles(&store.0, sheet)
-        .into_iter()
-        .flat_map(<[u32; 2]>::from)
-        .collect()
 }
