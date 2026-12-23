@@ -11,7 +11,7 @@ use crate::calc::{parse, parse_a1, Tok};
 use crate::eval::{ast_produces_array, Shapes};
 use crate::formula_tokens::{lex_tolerant, Spanned};
 use crate::sheet_handle::SheetHandle;
-use crate::store::names::{Bindings, NameScope};
+use crate::store::names::{Bindings, NameScope, NamesOnSheet};
 
 /// The error of a batch with more sources than a `u32` index counts.
 const TOO_MANY_SOURCES: &str = "XLSX formula batch has too many sources";
@@ -446,7 +446,7 @@ fn changed_formula_from_legacy_xlsx(
     let view = TokenView::new(&tokens);
     let mut edits = bare_tables(&tokens);
     let mut rows = Vec::new();
-    if let Some(reading) = LegacyReading::of(&view, text, shapes) {
+    if let Some(reading) = LegacyReading::of(&view, text, shapes, None) {
         rows = reading
             .implicit
             .iter()
@@ -903,6 +903,18 @@ pub(crate) fn formula_from_file(source: &str, is_dynamic: bool, table: &str) -> 
     changed_formula_from_legacy_xlsx(source, &tables, shapes)
 }
 
+/// An old-style formula from [`formula_from_file`], with `@` also before the names of several cells
+/// that Excel cuts to one value. `None` when it has none.
+pub(crate) fn with_names_intersected(source: &str, names: NamesOnSheet<'_>) -> Option<String> {
+    let bindings = Bindings::default();
+    let shapes = Shapes::top(NameScope::new(&bindings, SheetHandle::from_raw(0)));
+    let tokens = lex_tolerant(source);
+    let view = TokenView::new(&tokens);
+
+    let reading = LegacyReading::of(&view, source, shapes, Some(names))?;
+    replaced(source, &reading.insertions(0, source.len()))
+}
+
 /// Whether Excel must read `source` as a dynamic array: its legacy reading
 /// would intersect an operand that has no `@`, such as the result of
 /// `=SEQUENCE(3)` or the ranges of `=SUM(A1:A3*B1:B3)`. A formula that the
@@ -910,7 +922,7 @@ pub(crate) fn formula_from_file(source: &str, is_dynamic: bool, table: &str) -> 
 fn is_dynamic_array(source: &str, shapes: Shapes<'_>) -> bool {
     let tokens = lex_tolerant(source);
     let view = TokenView::new(&tokens);
-    let reading = LegacyReading::of(&view, source, shapes);
+    let reading = LegacyReading::of(&view, source, shapes, None);
     dynamic_by_reading(reading.as_ref(), source, shapes)
 }
 
@@ -1018,7 +1030,7 @@ fn export_tokens(
     shapes: Shapes<'_>,
 ) -> (Option<String>, bool) {
     let view = TokenView::new(tokens);
-    let reading = LegacyReading::of(&view, source, shapes);
+    let reading = LegacyReading::of(&view, source, shapes, None);
     let dynamic = dynamic_by_reading(reading.as_ref(), source, shapes);
     let changed = match changed_singles_in(source, &view, reading.as_ref()) {
         // The `@` spellings changed the text, so its names are found in the new text.

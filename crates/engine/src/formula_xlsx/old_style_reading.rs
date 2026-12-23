@@ -7,6 +7,7 @@ use crate::calc::{
     lookup_func, parse, value_args, Ast, Func, TableColumns, Tok, PARSE_RECURSION_LIMIT,
 };
 use crate::eval::{ast_produces_array, Shapes};
+use crate::store::names::{NameValues, NamesOnSheet};
 
 /// Where an operand stands for Excel's legacy evaluation, which reads a
 /// formula without dynamic-array metadata: the value, reference and array
@@ -145,6 +146,7 @@ fn argument_position(name: &str, func: Option<Func>, index: usize, call: Positio
     if call == Position::Array || array_argument(name, index) {
         return Position::Array;
     }
+
     let chosen = match name {
         "IF" | "CHOOSE" | "SWITCH" => index > 0,
         "IFS" => index % 2 == 1,
@@ -156,6 +158,7 @@ fn argument_position(name: &str, func: Option<Func>, index: usize, call: Positio
     if CHOICE_FUNCTIONS.contains(&name) || matches!(name, "IFERROR" | "IFNA") {
         return Position::InnerValue;
     }
+
     let takes_value = match name {
         "INDIRECT" | "TRANSPOSE" => true,
         "INDEX" | "OFFSET" => index > 0,
@@ -227,22 +230,33 @@ impl LegacyReading {
     /// The reading of the formula in `view`, or `None` when its tokens are
     /// not one formula that this reading follows. The walk goes one call
     /// deeper for each bracket, so it leaves out what the parser refuses for
-    /// its nesting.
-    pub(super) fn of(view: &TokenView<'_, '_>, source: &str, shapes: Shapes<'_>) -> Option<Self> {
+    /// its nesting. Without `names`, every name stands for one value.
+    pub(super) fn of(
+        view: &TokenView<'_, '_>,
+        source: &str,
+        shapes: Shapes<'_>,
+        names: Option<NamesOnSheet<'_>>,
+    ) -> Option<Self> {
         if view.nesting > PARSE_RECURSION_LIMIT
             || view.tokens.iter().any(|token| token.tok.is_err())
         {
             return None;
         }
+
+        // Their own names could hide the workbook's.
+        let declares_names = (0..view.tokens.len())
+            .any(|index| view.calls(index, "LET") || view.calls(index, "LAMBDA"));
         let mut walk = LegacyWalk {
             view,
             source,
             shapes,
+            names: names.filter(|_| !declares_names),
             reading: Self {
                 implicit: Vec::new(),
                 explicit: Vec::new(),
             },
         };
+
         walk.expression(0, view.tokens.len(), Position::Value)?;
         Some(walk.reading)
     }
@@ -287,6 +301,7 @@ struct LegacyWalk<'a, 'n> {
     view: &'a TokenView<'a, 'a>,
     source: &'a str,
     shapes: Shapes<'n>,
+    names: Option<NamesOnSheet<'n>>,
     reading: LegacyReading,
 }
 
@@ -438,7 +453,10 @@ impl LegacyWalk<'_, '_> {
                         || CHOICE_FUNCTIONS.contains(&name)
                         || REFERENCE_FUNCTIONS.contains(&name)
                 }
-                None => !matches!(self.view.tok(start), Some(Tok::LBrace)),
+                None => {
+                    !matches!(self.view.tok(start), Some(Tok::LBrace))
+                        && self.name_values(start, end) != NameValues::ArrayConstant
+                }
             },
             Position::Reference => called.as_deref().is_some_and(is_reduced),
         };
@@ -468,10 +486,29 @@ impl LegacyWalk<'_, '_> {
         self.reads_many(start, end)
     }
 
+    /// What the operand from `start` to `end` stands for if it is a name.
+    fn name_values(&self, start: usize, end: usize) -> NameValues {
+        let Some(names) = self.names else {
+            return NameValues::One;
+        };
+        if !matches!(self.view.tok(end - 1), Some(Tok::Ident(..))) {
+            return NameValues::One;
+        }
+
+        let operand = self.view.bytes(start, end).and_then(|(from, to)| {
+            let text = self.source.get(from..to)?;
+            parse(text).ok()
+        });
+        operand.map_or(NameValues::One, |ast| names.values(&ast))
+    }
+
     /// Whether the operand from `start` to `end`, with the `@` recorded
     /// inside it, can stand for more than one value. One token other than a
-    /// table column is one value, a cell or a name.
+    /// table column or a name is one value or a cell.
     fn reads_many(&self, start: usize, end: usize) -> bool {
+        if self.name_values(start, end) != NameValues::One {
+            return true;
+        }
         if end == start + 1 && !matches!(self.view.tok(start), Some(Tok::Structured(_))) {
             return false;
         }

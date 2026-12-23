@@ -8,9 +8,10 @@ use super::outside_data::reads_outside_data;
 use crate::convert::usize_from_u32;
 use crate::eval::analysis;
 use crate::formula_rewrite::translate_formula;
-use crate::formula_xlsx::formula_from_file;
+use crate::formula_xlsx::{formula_from_file, with_names_intersected};
 use crate::sheet_handle::SheetHandle;
 use crate::store::bulk_load::{LoadedFormula, SavedResult};
+use crate::store::names::NamesOnSheet;
 use crate::store::CellStore;
 use crate::types::{CellKey, FormulaEntry};
 
@@ -54,12 +55,32 @@ struct Written {
     text: String,
     /// It reads another file's cells, or a server or program, and only its saved result is there.
     is_outside: bool,
+    /// Excel calculates it over whole ranges, instead of taking one value of each.
+    is_dynamic: bool,
 }
 
 impl Written {
-    /// `None` for a formula that Sheetwrite can't calculate.
-    fn parse(&self, store: &CellStore, sheet: SheetHandle, at: CellKey) -> Option<FormulaEntry> {
-        (!self.is_outside).then(|| store.parse_file_formula(&self.text, sheet, at))
+    /// `None` for a formula that Sheetwrite can't calculate. Only here are the names of the
+    /// workbook known, so an old-style formula gets the `@` before them now.
+    fn parse(
+        &mut self,
+        store: &CellStore,
+        names: NamesOnSheet<'_>,
+        at: CellKey,
+    ) -> Option<FormulaEntry> {
+        if self.is_outside {
+            return None;
+        }
+
+        let entry = store.parse_file_formula(&self.text, names.sheet(), at);
+        if self.is_dynamic || names.all_stand_for_one() || !entry.uses_names() {
+            return Some(entry);
+        }
+        let Some(changed) = with_names_intersected(&self.text, names) else {
+            return Some(entry);
+        };
+        self.text = changed;
+        Some(store.parse_file_formula(&self.text, names.sheet(), at))
     }
 }
 
@@ -97,6 +118,7 @@ impl FormulaText for FormulaReader<'_> {
             Written {
                 text: format!("={}", changed.as_deref().unwrap_or(&linked.text)),
                 is_outside: linked.has_unread_link || reads_outside_data(formula.text),
+                is_dynamic,
             }
         };
 
@@ -156,20 +178,21 @@ impl SheetFormulas {
     pub(super) fn bind(
         mut self,
         store: &CellStore,
-        sheet: SheetHandle,
+        names: NamesOnSheet<'_>,
         styles: &[u32],
         unreadable: &mut Vec<Unreadable>,
     ) -> Vec<LoadedFormula> {
+        let sheet = names.sheet();
         let mut groups: FxHashMap<u32, SharedFirst> = FxHashMap::default();
         let mut bound = Vec::with_capacity(self.formulas.len());
         for (at, source) in self.formulas {
             let (entry, own_text, group) = match source {
-                Source::Own(written) => {
-                    let entry = written.parse(store, sheet, at);
+                Source::Own(mut written) => {
+                    let entry = written.parse(store, names, at);
                     (entry, Some(written.text), None)
                 }
-                Source::SharedFirst(group, written) => {
-                    let entry = written.parse(store, sheet, at);
+                Source::SharedFirst(group, mut written) => {
+                    let entry = written.parse(store, names, at);
                     let first = SharedFirst {
                         at,
                         text: written.text,
