@@ -177,7 +177,8 @@ fn recalc_lists_the_results_that_change_but_not_those_that_follow_the_clock() {
         report,
         json!({
             "savedTo": null, "now": "2026-12-31T23:30:00", "seed": 7, "formulaCount": 5,
-            "changedCount": 2, "changesByItselfCount": 2, "circularCount": 0,
+            "changedCount": 2, "otherLastDigitsCount": 0, "changesByItselfCount": 2,
+            "circularCount": 0,
             "changes": [
                 {"cell": "Data!B1", "formula": "=A1*2", "saved": 5, "calculated": 4},
                 {"cell": "Data!F1", "formula": "=TODAY()", "saved": null, "calculated": 46387},

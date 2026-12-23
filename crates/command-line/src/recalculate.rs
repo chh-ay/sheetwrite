@@ -28,6 +28,8 @@ pub(crate) struct ChangedResults {
     seed: u64,
     formula_count: usize,
     changed_count: usize,
+    /// Results that differ in the last digits alone, which `changes` leaves out.
+    other_last_digits_count: usize,
     /// Results that follow the clock or random numbers.
     changes_by_itself_count: usize,
     circular_count: usize,
@@ -85,6 +87,7 @@ impl ChangedResults {
             seed: calculation.seed,
             formula_count: calculation.formulas.len(),
             changed_count,
+            other_last_digits_count: count_of(ResultKind::OtherLastDigits),
             changes_by_itself_count: count_of(ResultKind::ChangesByItself),
             circular_count: count_of(ResultKind::Circular),
             omitted_count: changed_count - changes.len(),
@@ -115,6 +118,14 @@ impl ChangedResults {
             "{} of {} results differ from the file.",
             self.changed_count, self.formula_count
         )?;
+
+        if self.other_last_digits_count > 0 {
+            writeln!(
+                output,
+                "{} more differ only in the last digits.",
+                self.other_last_digits_count
+            )?;
+        }
 
         if self.changes_by_itself_count > 0 {
             writeln!(

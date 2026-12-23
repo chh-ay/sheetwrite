@@ -282,7 +282,8 @@ impl LoadedWorkbook {
         let handles = self.add_sheets(store, &mut problems)?;
         self.fill_family(store, &handles, styles, &mut problems)?;
         store.commit_sources();
-        make_room_for_spills(store, &handles, &mut problems);
+        let short = make_room_for_spills(store, &handles);
+        problems.extend(short.into_iter().map(LoadProblem::SpillRoom));
         Ok(AttachedWorkbook {
             sheets: handles.iter().map(|handle| handle.raw()).collect(),
             problems,
@@ -311,7 +312,8 @@ impl LoadedWorkbook {
         store.begin_page_load();
         self.fill_family(store, &handles, styles, &mut problems)?;
         store.commit_sources();
-        make_room_for_spills(store, &handles, &mut problems);
+        let short = make_room_for_spills(store, &handles);
+        problems.extend(short.into_iter().map(LoadProblem::SpillRoom));
         Ok(problems)
     }
 
