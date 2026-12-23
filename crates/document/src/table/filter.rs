@@ -1,0 +1,55 @@
+use crate::column_id::ColumnId;
+use crate::filter::FilterCondition;
+use crate::record::{checked_list, record};
+use crate::sorted_positions::are_different;
+
+const COLUMNS_MAX: usize = 16_384;
+
+record! {
+    /// The buttons in the header row of a table. Which rows it hides is in the
+    /// settings of the sheet.
+    TableFilter {
+        columns: TableFilterColumns = "columns",
+    }
+}
+
+checked_list! {
+    /// Only columns with a condition or without a button. One that the table
+    /// doesn't have is without effect.
+    #[derive(Default)]
+    TableFilterColumns of TableFilterColumn, up to COLUMNS_MAX, if have_own_ids
+}
+
+record! {
+    TableFilterColumn {
+        column_id: ColumnId = "columnId",
+        condition: Option<FilterCondition> = "condition",
+        hides_button: bool = "hidesButton",
+    }
+}
+
+fn have_own_ids(columns: &[TableFilterColumn]) -> bool {
+    let id_of = |position: usize| columns.get(position).map(|column| &column.column_id);
+
+    are_different(columns.len(), &|one, other| id_of(one).cmp(&id_of(other)))
+}
+
+impl TableFilter {
+    /// The buttons stay, also the hidden ones.
+    pub(super) fn without_conditions_on(&self, column_ids: &[ColumnId]) -> Self {
+        let columns = self.columns.as_slice().iter().filter_map(|column| {
+            if !column_ids.contains(&column.column_id) {
+                return Some(column.clone());
+            }
+
+            column.hides_button.then(|| TableFilterColumn {
+                condition: None,
+                ..column.clone()
+            })
+        });
+
+        Self {
+            columns: TableFilterColumns(columns.collect()),
+        }
+    }
+}
