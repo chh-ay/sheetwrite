@@ -50,6 +50,8 @@ struct ComponentWalk<'a> {
     index: &'a DepIndex,
     states: NodeStates<'a, ComponentState>,
     formulas: WalkFormulas,
+    /// Formulas in a closed component that a range has met.
+    passed: Passed,
     /// The edges besides the written references.
     spill_edges: Option<SpillEdges<'a>>,
     /// Entered nodes not yet assigned to a component.
@@ -78,9 +80,12 @@ impl ComponentWalk<'_> {
     fn walk(&mut self, root: DependencyNode, output: &mut CircularComponents) {
         self.enter(root);
         while let Some(frame) = self.stack.last_mut() {
-            let written = frame
-                .edges
-                .next_dependency(self.slots, self.index, &self.formulas);
+            let written = frame.edges.next_dependency(
+                self.slots,
+                self.index,
+                &self.formulas,
+                &mut self.passed,
+            );
             let next = written.or_else(|| {
                 let place = &mut frame.spill_edge;
                 self.spill_edges?
@@ -107,7 +112,13 @@ impl ComponentWalk<'_> {
                     frame.low_link = frame.low_link.min(index);
                 }
             }
-            Some(ComponentState::Closed) => {}
+            Some(ComponentState::Closed) => {
+                if let Some(frame) = self.stack.last() {
+                    frame
+                        .edges
+                        .pass(dependency, &self.formulas, &mut self.passed);
+                }
+            }
             Some(ComponentState::Unvisited) | None => self.enter(dependency),
         }
     }
@@ -176,6 +187,7 @@ pub(in crate::eval) fn circular_components(
             index,
             states: NodeStates::new(ComponentState::Unvisited, formulas.len(), ranges),
             formulas,
+            passed: Passed::default(),
             spill_edges,
             open: Vec::new(),
             stack: Vec::new(),

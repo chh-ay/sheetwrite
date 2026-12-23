@@ -85,6 +85,9 @@ struct OrderWalk<'a> {
     formulas: WalkFormulas,
     states: NodeStates<'a, Progress>,
     paused: Vec<Paused>,
+    /// Formulas with [`Outcome::ReadsKnown`] that a range has met: they change
+    /// nothing for the next one.
+    passed: Passed,
     order: Vec<FormulaId>,
     /// Formulas with [`Outcome::ReadsChosen`]. They run last, so that nearly
     /// every cell they choose is ready.
@@ -142,6 +145,7 @@ impl<'a> OrderWalk<'a> {
             formulas,
             states,
             paused: Vec::new(),
+            passed: Passed::default(),
             order: Vec::new(),
             reads_at_runtime: Vec::new(),
             affected: circular_pass,
@@ -213,14 +217,21 @@ impl<'a> OrderWalk<'a> {
     /// The next node that `current` reads and that is not finished; `None`
     /// also once `current` is known to be circular.
     #[inline]
-    fn next_unfinished(&self, current: &mut Current<'_>) -> Option<DependencyNode> {
+    fn next_unfinished(&mut self, current: &mut Current<'_>) -> Option<DependencyNode> {
         while current.outcome != Outcome::Circular {
-            let dependency =
-                current
-                    .edges
-                    .next_dependency(self.slots, self.index, &self.formulas)?;
+            let dependency = current.edges.next_dependency(
+                self.slots,
+                self.index,
+                &self.formulas,
+                &mut self.passed,
+            )?;
             match self.states.get(dependency) {
                 Some(Progress::Finished(outcome)) => {
+                    if outcome == Outcome::ReadsKnown {
+                        current
+                            .edges
+                            .pass(dependency, &self.formulas, &mut self.passed);
+                    }
                     current.outcome = current.outcome.max(outcome);
                 }
                 Some(Progress::Started) => current.outcome = Outcome::Circular,
