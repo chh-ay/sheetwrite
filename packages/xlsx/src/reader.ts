@@ -289,7 +289,7 @@ async function load_workbook_objects(
   model_tables: ExcelModelTables | undefined,
   chart_reader: Promise<ChartReader> | undefined,
   context: XlsxCodecContext,
-  read_options: { readonly preserveOpaqueParts?: boolean },
+  read_options: { readonly preserveOpaqueParts?: boolean; readonly hasCells: boolean },
 ): Promise<void> {
   const { packageFile: package_file, styles, externalLinks: external_links } = loaded;
   const sheet_parts = source_references.map((reference) => reference.relationship.target);
@@ -346,6 +346,7 @@ async function load_workbook_objects(
       package_file,
       snapshot,
       context,
+      read_options.hasCells,
       new Set([...read_pivots.modelled, ...drawing_parts.modelled]),
       drawing_parts.replacements,
       external_links.parts,
@@ -412,16 +413,26 @@ interface AssembledWorkbook {
   readonly cells?: SnapshotCells;
 }
 
-/** The parts whose readers look at cells, or that are kept only while the cells stay the same. */
-const READS_CELLS = /pivot|chart|slicer|timeline|powerpivot|model\+data/i;
+/**
+ * Pivots take the values they show from the sheet, and the formulas that name a pivot over a data
+ * model. The data model reads the columns of its tables.
+ */
+const PART_THAT_TAKES_CELLS = /\.pivotTable\+xml$|powerpivot|model\+data/i;
 
-function needs_cells(
+/**
+ * Whether a reader of this file takes cells from the snapshot. Each one that does is listed here;
+ * all others work without, so an object of another kind leaves the cells in the engine.
+ */
+function a_reader_takes_cells(
   loaded: LoadedWorkbookPackage,
   metadata: readonly (SheetSnapshot | undefined)[],
 ): boolean {
   return (
     hasExcelDataModel(loaded.workbookRoot) ||
-    [...loaded.packageFile.contentTypes.values()].some((type) => READS_CELLS.test(type)) ||
+    [...loaded.packageFile.contentTypes.values()].some((type) =>
+      PART_THAT_TAKES_CELLS.test(type),
+    ) ||
+    // The hidden metadata has fields of single cells.
     metadata.some((sheet) => sheet?.cells.some((block) => block.cells.length > 0))
   );
 }
@@ -514,7 +525,7 @@ async function assemble_loaded(
     loaded.styles,
     context,
   );
-  const goes_to_store = cells_go_to === "store" && !needs_cells(loaded, resolved_metadata);
+  const goes_to_store = cells_go_to === "store" && !a_reader_takes_cells(loaded, resolved_metadata);
   if (!goes_to_store) {
     await addSnapshotCells(snapshot, cells);
     trimCellStyles(sheets);
@@ -530,7 +541,7 @@ async function assemble_loaded(
     model_tables,
     chart_reader,
     context,
-    read_options,
+    { ...read_options, hasCells: !goes_to_store },
   );
   // A model with tables that queries or other sources load is kept as Excel wrote it, unless
   // model pivots need the model Sheetwrite writes. Tables only Excel's model holds keep it
