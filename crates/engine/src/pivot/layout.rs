@@ -521,6 +521,7 @@ impl Axis {
 }
 
 /// The output shape of a pivot and what each data row and value column shows.
+#[derive(Clone)]
 pub(crate) struct PivotLayout {
     pub(crate) rows: usize,
     pub(crate) columns: usize,

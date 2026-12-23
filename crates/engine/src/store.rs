@@ -418,6 +418,12 @@ impl CellStore {
         self.edit.begin_edit()
     }
 
+    /// Ends an edit that was taken back, as if it had never begun.
+    pub(crate) fn drop_mutation(&mut self, revision: u64) {
+        self.reset_recalculation();
+        self.edit.drop_edit(revision);
+    }
+
     /// Begins an undo or redo and returns its revision. No limit of unsaved cells stops
     /// it, since it only writes cells that the step's edit wrote.
     pub fn begin_history_step(&mut self) -> u64 {

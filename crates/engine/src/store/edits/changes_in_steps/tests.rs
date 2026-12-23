@@ -1,0 +1,269 @@
+use std::cell::Cell;
+use std::rc::Rc;
+
+use sheetwrite_document::Change;
+
+use crate::eval::custom::CustomFunction;
+use crate::store::edits::made_changes::tests::{
+    area, block, cells, load_all, random_change, seen, store, Content, Random, ROWS,
+};
+use crate::store::pivot_tests::{fixture, install, SUM};
+use crate::store::CellStore;
+use crate::types::Value;
+
+const STORIES: u64 = 400;
+const UNSAVED_MAX: usize = 1_000;
+
+/// Everything of the store that somebody can read or that decides what the next edit
+/// does.
+#[derive(Debug, PartialEq)]
+struct Everything {
+    cells: Vec<String>,
+    unsaved: Vec<(u32, u32)>,
+    spills: Vec<String>,
+    circular: Vec<(u32, u32)>,
+    circular_revision: u32,
+}
+
+impl Everything {
+    fn of(store: &CellStore) -> Self {
+        let sheet = &store.sheets[0];
+        let mut unsaved: Vec<_> = sheet.cells.unsaved_places().collect();
+        unsaved.sort_unstable();
+        let mut spills: Vec<_> = sheet
+            .spill
+            .installed_ranges()
+            .map(|range| format!("{range:?}"))
+            .collect();
+        spills.sort_unstable();
+        let ids = store.circular.formulas().ids();
+        let keys = ids.filter_map(|id| store.formula_slots.location(id));
+        let mut circular: Vec<_> = keys.map(|key| key.local()).collect();
+        circular.sort_unstable();
+
+        Self {
+            cells: seen(store),
+            unsaved,
+            spills,
+            circular,
+            circular_revision: store.circular_revision(),
+        }
+    }
+}
+
+/// How often the store has called the function of the host.
+type CallCount = Rc<Cell<u32>>;
+
+fn random_list(random: &mut Random, by_cell: &mut CellStore) -> Vec<Change> {
+    let count = 1 + random.below(3);
+    (0..count).map(|_| random_change(random, by_cell)).collect()
+}
+
+/// One without a data source, one with all cells loaded, and one with none.
+fn store_of_story(seed: u64) -> CellStore {
+    let unsaved_max = (!seed.is_multiple_of(3)).then_some(UNSAVED_MAX);
+    let mut store = store(unsaved_max);
+    if seed % 3 == 1 {
+        load_all(&mut store);
+    }
+    store
+}
+
+/// A store with formulas whose results can't be calculated again.
+fn store_with_kept_results(seed: u64) -> (CellStore, CallCount) {
+    let mut store = store_of_story(seed);
+    let calls = Rc::new(Cell::new(0));
+    let counted = Rc::clone(&calls);
+    store.install_custom_function(
+        "COUNTED",
+        CustomFunction {
+            implementation: Rc::new(move |_, _| {
+                counted.set(counted.get() + 1);
+                Value::Number(f64::from(counted.get()))
+            }),
+            volatile: false,
+        },
+    );
+    store.begin_mutation();
+    store.set_formula(0, ROWS - 1, 0, "=RAND()+A1", 0);
+    store.set_formula(0, ROWS - 1, 1, "=COUNTED(A1)", 0);
+    store.set_formula(0, ROWS - 1, 2, "=C9+A1", 0);
+    // The second one spills only once a step writes a number.
+    let spilling = ["=SEQUENCE(3,2)+A1", "=IF(ISNUMBER(A1),SEQUENCE(3,2),1)"];
+    store.set_formula(0, 4, 3, spilling[usize::from(seed % 2 == 1)], 0);
+    store.commit_sources();
+    (store, calls)
+}
+
+#[test]
+fn steps_end_like_one_edit_after_the_other_and_have_one_undo() {
+    for seed in 1..=STORIES {
+        let mut random = Random(seed);
+        let mut by_cell = store_of_story(seed);
+        let (mut in_steps, mut one_by_one) = (store_of_story(seed), store_of_story(seed));
+        let before = seen(&in_steps);
+
+        let mut steps = in_steps.changes_in_steps();
+        for _ in 0..3 {
+            let changes = random_list(&mut random, &mut by_cell);
+            steps.make(&changes).unwrap();
+            one_by_one.make_changes(&changes).unwrap();
+            if random.below(2) == 0 {
+                let _calculated = steps.calculated_store();
+            }
+        }
+        let made = steps.finish().unwrap();
+        assert_eq!(seen(&in_steps), seen(&one_by_one), "story {seed}");
+
+        let redo = in_steps.make_changes(made.undo.changes()).unwrap().undo;
+        assert_eq!(seen(&in_steps), before, "undo of story {seed}");
+        in_steps.make_changes(redo.changes()).unwrap();
+        assert_eq!(seen(&in_steps), seen(&one_by_one), "redo of story {seed}");
+    }
+}
+
+#[test]
+fn steps_that_are_taken_back_leave_nothing_behind() {
+    for seed in 1..=STORIES {
+        let mut random = Random(seed);
+        let mut by_cell = store_of_story(seed);
+        let (mut tried, calls) = store_with_kept_results(seed);
+        let (before, calls_before) = (Everything::of(&tried), calls.get());
+
+        let mut steps = tried.changes_in_steps();
+        for _ in 0..=random.below(3) {
+            steps.make(&random_list(&mut random, &mut by_cell)).unwrap();
+            if random.below(3) > 0 {
+                let _calculated = steps.calculated_store();
+            }
+        }
+        let calls_in_steps = calls.get();
+        steps.take_back();
+
+        assert_eq!(Everything::of(&tried), before, "story {seed}");
+        assert_eq!(calls.get(), calls_in_steps, "no call to take back {seed}");
+
+        // Whatever is left behind unseen shows in the next edit.
+        let (mut untouched, untouched_calls) = store_with_kept_results(seed);
+        assert_eq!(untouched_calls.get(), calls_before);
+        let next = random_list(&mut random, &mut by_cell);
+        let revisions =
+            [&mut tried, &mut untouched].map(|each| each.make_changes(&next).unwrap().revision);
+        assert_eq!(revisions[0], revisions[1], "revision after story {seed}");
+        // The steps called the function more often, so its next result differs.
+        let without_counted = |store: &CellStore| {
+            let counted = format!("{},1:", ROWS - 1);
+            let mut cells = seen(store);
+            cells.retain(|cell| !cell.starts_with(&counted));
+            cells
+        };
+        assert_eq!(
+            without_counted(&tried),
+            without_counted(&untouched),
+            "next edit after story {seed}"
+        );
+    }
+}
+
+#[test]
+fn a_cell_that_waited_for_a_calculation_still_does_after_taking_back() {
+    let mut store = store(None);
+    store.begin_mutation();
+    store.set_formula(0, 0, 1, "=A1*2", 0);
+    store.commit_sources();
+    store.set_number(0, 0, 0, 21.0, 0);
+
+    let mut random = Random(1);
+    let mut by_cell = self::store(None);
+    let mut steps = store.changes_in_steps();
+    steps
+        .make(&[random_change(&mut random, &mut by_cell)])
+        .unwrap();
+    let _calculated = steps.calculated_store();
+    steps.take_back();
+
+    store.commit_sources();
+    assert_eq!(store.get_cell(0, 0, 1).num().to_bits(), 42.0_f64.to_bits());
+}
+
+#[test]
+fn a_refused_step_leaves_the_ones_before_it() {
+    let mut store = store(None);
+    let mut random = Random(3);
+    let mut by_cell = self::store(None);
+    let good = random_change(&mut random, &mut by_cell);
+    let outside = Change::ClearCells(area((ROWS, 0), (ROWS, 0)));
+
+    let mut alone = self::store(None);
+    alone.make_changes(std::slice::from_ref(&good)).unwrap();
+
+    let mut steps = store.changes_in_steps();
+    steps.make(&[good]).unwrap();
+    assert!(steps.make(&[outside]).is_err());
+    steps.finish().unwrap();
+    assert_eq!(seen(&store), seen(&alone));
+}
+
+#[test]
+fn the_limit_of_unsaved_cells_counts_for_the_whole_edit() {
+    const LIMIT: usize = 3;
+    let too_many = cells(
+        (0, 0),
+        block(LIMIT + 1, 1, &[Content::Number(1.0); LIMIT + 1], None),
+    );
+    let mut store = store(Some(LIMIT));
+    let before = Everything::of(&store);
+
+    let mut unlimited = self::store(Some(UNSAVED_MAX));
+    let taking_away = unlimited
+        .make_changes(std::slice::from_ref(&too_many))
+        .unwrap()
+        .undo;
+
+    let mut steps = store.changes_in_steps();
+    steps.make(std::slice::from_ref(&too_many)).unwrap();
+    assert!(steps.finish().is_err());
+    assert_eq!(Everything::of(&store), before);
+
+    let mut steps = store.changes_in_steps();
+    steps.make(&[too_many]).unwrap();
+    steps.make(taking_away.changes()).unwrap();
+    steps.finish().unwrap();
+    assert_eq!(Everything::of(&store), before);
+}
+
+#[test]
+fn a_pivot_shows_and_calculates_the_same_after_taking_back() {
+    const SOURCE_ROWS: usize = 12;
+    let with_pivot = || {
+        let (mut store, source, output) = fixture(SOURCE_ROWS);
+        store.set_sheet_name(source, "s1", "Data");
+        install(&mut store, source, output, SOURCE_ROWS, &[SUM]);
+        (store, output)
+    };
+    let shown = |store: &CellStore, output: u32| -> Vec<String> {
+        let places = (0..8).flat_map(|row| (0..6).map(move |column| (row, column)));
+        let texts = places.map(|(row, column)| {
+            let cell = store.get_cell(output, row, column);
+            format!("{} {} {:?}", cell.kind(), cell.num(), cell.string())
+        });
+        texts.collect()
+    };
+    let number = |row: usize| cells((row, 2), block(1, 1, &[Content::Number(1_000.0)], None));
+
+    let (mut tried, output) = with_pivot();
+    let (mut untouched, _) = with_pivot();
+    let before = shown(&tried, output);
+
+    let mut steps = tried.changes_in_steps();
+    steps.make(&[number(2)]).unwrap();
+    let in_between = shown(steps.calculated_store(), output);
+    assert_ne!(in_between, before, "the pivot reads the cell");
+    steps.take_back();
+    assert_eq!(shown(&tried, output), before);
+
+    for store in [&mut tried, &mut untouched] {
+        store.make_changes(&[number(5)]).unwrap();
+    }
+    assert_eq!(shown(&tried, output), shown(&untouched, output));
+}
