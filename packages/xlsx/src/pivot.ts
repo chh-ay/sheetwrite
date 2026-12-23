@@ -1972,14 +1972,14 @@ function cache_layout(plan: WritePlan, source_names: readonly string[]): CacheLa
 function native_write_blocker(
   snapshot: WorkbookSnapshot,
   pivot: PivotDefinition,
-  cellsOf: (index: number) => PivotSheetCells,
+  cells_of: (index: number) => PivotSheetCells,
 ): string | undefined {
   const source = resolve_write_source(snapshot, pivot);
   if (typeof source === "string") return source;
   const blocker = definition_blocker(pivot, source.width);
   if (blocker !== undefined) return blocker;
   const plan = new_plan(source.sheet, pivot, source, true);
-  readPivotSource(plan, cellsOf(snapshot.sheets.indexOf(source.sheet)));
+  readPivotSource(plan, cells_of(snapshot.sheets.indexOf(source.sheet)));
   const names = field_names(plan);
   if (typeof names === "string") return names;
   const layout = cache_layout(plan, names);
