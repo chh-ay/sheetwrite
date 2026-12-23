@@ -15,6 +15,16 @@ pub(super) enum WriteMode {
     RangeEdit { revision: Option<u64> },
 }
 
+impl WriteMode {
+    /// `None` for a write that doesn't have to be saved.
+    pub(super) const fn revision(self) -> Option<u64> {
+        match self {
+            Self::Load | Self::PeerEdit => None,
+            Self::Edit { revision } | Self::RangeEdit { revision } => revision,
+        }
+    }
+}
+
 /// What runs on a store until [`super::CellStore::commit_sources`] ends it.
 #[derive(Clone, Copy, Debug, Default)]
 enum Running {

@@ -105,6 +105,8 @@ import {
   registerSelectedSlicer,
   registerTableCommands,
 } from "./grid-dialogs.js";
+import type { StepNumber } from "./history.js";
+import { announceDataProblem } from "./host-data.js";
 import { hyperlinkAt, resolveHyperlinkTarget, sanitizeCellHyperlink } from "./hyperlink.js";
 import { type InteractionDependencies, InteractionSessions } from "./interaction-sessions.js";
 import { Keymap } from "./keymap.js";
@@ -911,6 +913,7 @@ export class GridImpl implements Grid {
     "hyperlink-activate": new Set(),
     "renderer-fallback": new Set(),
     "datasource-error": new Set(),
+    "data-problem": new Set(),
     "loading-change": new Set(),
     "mutation-rejected": new Set(),
     "export-error": new Set(),
@@ -1113,6 +1116,8 @@ export class GridImpl implements Grid {
         protectionResolver: opts.protectionResolver,
         mutationPolicy: opts.mutationPolicy,
         transactionResourceLimits: this.transaction_resource_limits,
+        onDataProblem: (problem) =>
+          announceDataProblem(problem, this.listeners["data-problem"], this.lifetime),
       });
 
     this.loadable = this.store instanceof SheetwriteStore ? this.store : null;
@@ -3702,10 +3707,9 @@ export class GridImpl implements Grid {
   /**
    * Fit the columns of `range` to its own cells, as Excel autofits a pivot's
    * columns to the pivot: one bulk read of the range, measured by
-   * `fitted_widths`, and one commit that joins the undo step `join` names
-   * when it still may (see `DocumentController.commit`).
+   * `fitted_widths`, and one commit that joins the undo step `join` if it still may.
    */
-  private fit_columns_to(range: Range, join: object | null, fitted_widths: FitWidths): void {
+  private fit_columns_to(range: Range, join: StepNumber | null, fitted_widths: FitWidths): void {
     if (this.read_only || range.sheet !== this.active_sheet) return;
     const context = this.measurement_context();
     if (!context) return;
@@ -7212,6 +7216,7 @@ export class GridImpl implements Grid {
     cleanup(() => this.mutation_revisions.clear());
     cleanup(() => this.read_windows.destroy());
     cleanup(() => this.interactions.destroy());
+    cleanup(() => this.search_controller.destroy());
     cleanup(() => this.notes?.destroy());
     cleanup(() => this.object_layer?.destroy());
     cleanup(() =>

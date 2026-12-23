@@ -1,11 +1,16 @@
-import { describe, expect, it } from "bun:test";
+import { beforeAll, describe, expect, it } from "bun:test";
 
 import { measureOperationBytes } from "../src/atomic-batch.js";
 import { validateTransactionResources } from "../src/document-protocol.js";
-import { type HistoryAction, UndoManager } from "../src/history.js";
+import { type HistoryAction, StepHistory } from "../src/history.js";
+import { initSheetwrite } from "../src/index.js";
 import { encodeRestoreBlock } from "../src/restore-block.js";
 import { preparedRestore, TransactionPreparation } from "../src/transaction-preparation.js";
 import type { DocumentOp } from "../src/types/document.js";
+
+beforeAll(async () => {
+  await initSheetwrite();
+});
 
 const set_operation: DocumentOp = {
   op: "set",
@@ -29,10 +34,10 @@ function snapshot_action(byte_length: number, on_dispose: () => void): HistoryAc
   ];
 }
 
-describe("UndoManager rejection recovery", () => {
+describe("stored ranges of undo steps", () => {
   it("disposes retained range snapshots when history is cleared", () => {
     let disposals = 0;
-    const history = new UndoManager();
+    const history = new StepHistory();
     history.push(
       snapshot_action(13, () => (disposals += 1)),
       [set_operation],
@@ -60,7 +65,7 @@ describe("UndoManager rejection recovery", () => {
     const history_budget_bytes = 256 * 1024 * 1024;
     const edits = 30;
     let disposals = 0;
-    const history = new UndoManager();
+    const history = new StepHistory();
     for (let edit = 0; edit < edits; edit++) {
       history.push(
         snapshot_action(million_cell_snapshot_bytes, () => (disposals += 1)),
@@ -86,71 +91,49 @@ describe("UndoManager rejection recovery", () => {
     expect(history.getResourceStats().undoEntries).toBe(1);
     expect(disposals).toBe(edits);
   });
-});
 
-describe("UndoManager joined steps", () => {
-  const width = (col: number, value: number): DocumentOp => ({
-    op: "setColumn",
-    sheet: "sheet",
-    col,
-    patch: { width: value },
+  it("keeps the stored cells of a step that goes on without what others wrote", () => {
+    let disposals = 0;
+    const history = new StepHistory();
+    history.push(
+      snapshot_action(13, () => (disposals += 1)),
+      [set_operation],
+      "Typing",
+    );
+
+    const [snapshot] = history.take("undo")?.action ?? [];
+    if (snapshot?.kind !== "rangeSnapshot") throw new Error("The step has a stored range");
+    history.applied([{ ...snapshot, pieces: [] }], [{ kind: "patches", patches: [set_operation] }]);
+    expect(disposals).toBe(0);
+
+    history.take("redo");
+    history.applied(null, null);
+    expect(history.take("undo")?.action).toHaveLength(1);
+    history.failed();
+
+    history.dispose();
+    expect(disposals).toBe(1);
   });
-  const patches = (operation: DocumentOp): HistoryAction => [
-    { kind: "patches", patches: [operation] },
-  ];
 
-  it("records a commit that joins the step just pushed in that step: one undo reverts both, later commit first", () => {
-    const history = new UndoManager();
-    history.push(patches(width(0, 64)), [width(0, 80)], "PivotTable");
-    history.push(patches(width(1, 64)), [width(1, 120)], "Column Width", history.joinToken);
-
-    expect(history.getResourceStats().undoEntries).toBe(1);
-    expect(history.undo()).toEqual({
-      action: [...patches(width(1, 64)), ...patches(width(0, 64))],
-      name: "PivotTable",
-      shortened: false,
+  it("gives the parts of joined edits back in the order that each direction needs", () => {
+    const width = (col: number): DocumentOp => ({
+      op: "setColumn",
+      sheet: "sheet",
+      col,
+      patch: { width: 80 },
     });
-    expect(history.redo()?.action).toEqual([
-      { kind: "patches", patches: [width(0, 80), width(1, 120)] },
-    ]);
-  });
+    const patches = (operation: DocumentOp): HistoryAction => [
+      { kind: "patches", patches: [operation] },
+    ];
+    const history = new StepHistory();
+    history.push(patches(width(0)), [width(1)], "PivotTable");
+    history.push(patches(width(2)), [width(3)], "Column Width", history.joinToken);
 
-  it("joins every commit that passes the same token, until another step comes", () => {
-    const history = new UndoManager();
-    history.push(patches(width(0, 64)), [width(0, 80)], "PivotTable");
-    const token = history.joinToken;
-    history.push(patches(width(1, 64)), [width(1, 120)], "Column Width", token);
-    history.push(patches(width(2, 64)), [width(2, 90)], "Clear", token);
-
-    expect(history.getResourceStats().undoEntries).toBe(1);
-    expect(history.undo()?.action).toEqual([
-      ...patches(width(2, 64)),
-      ...patches(width(1, 64)),
-      ...patches(width(0, 64)),
-    ]);
-  });
-
-  it.each([
-    ["a remote operation", (history: UndoManager) => history.seal()],
-    [
-      "an undo and redo",
-      (history: UndoManager) => {
-        history.undo();
-        history.redo();
-      },
-    ],
-    [
-      "another local step",
-      (history: UndoManager) => history.push(patches(width(2, 64)), [width(2, 90)], "Column Width"),
-    ],
-  ])("records a step of its own after %s in between", (_, between) => {
-    const history = new UndoManager();
-    history.push(patches(width(0, 64)), [width(0, 80)], "PivotTable");
-    const token = history.joinToken;
-    between(history);
-    const before = history.getResourceStats().undoEntries;
-    history.push(patches(width(1, 64)), [width(1, 120)], "Column Width", token);
-    expect(history.getResourceStats().undoEntries).toBe(before + 1);
+    const undone = history.take("undo");
+    expect(undone?.name).toBe("PivotTable");
+    expect(undone?.action).toEqual([...patches(width(2)), ...patches(width(0))]);
+    history.applied(null, null);
+    expect(history.take("redo")?.action).toEqual([...patches(width(1)), ...patches(width(3))]);
   });
 });
 

@@ -598,6 +598,7 @@ export const PUBLIC_TYPE_DOMAINS: Readonly<Record<string, PublicTypeDomain>> = {
       "notice",
       "picture",
       "pivot",
+      "problem",
       "render",
       "slicer",
       "store",

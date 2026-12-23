@@ -1,5 +1,7 @@
 //! Edits and page loads: their revisions, which rows are loaded and which stay in memory.
 
+use sheetwrite_base::number_conversion::u32_from_usize;
+use sheetwrite_engine::PlannedRoom;
 use wasm_bindgen::prelude::*;
 
 use crate::cell_store::CellStore;
@@ -26,12 +28,19 @@ impl CellStore {
         self.0.paged_stats(sheet)
     }
 
-    /// The cells of a paged `sheet` that changed locally and are not clean yet,
-    /// as flattened `[row, column]` pairs sorted by row, then column. Empty for a
-    /// sheet that is not paged.
-    #[wasm_bindgen(js_name = pagedDirtyCoordinates)]
-    pub fn paged_dirty_coordinates(&self, sheet: u32) -> Vec<f64> {
-        self.0.paged_dirty_coordinates(sheet)
+    /// Whether the unsaved cells of a transaction fit, without changing anything.
+    /// `steps` are the numbers of `crates/engine/src/store/planned_unsaved_cells.rs`,
+    /// and `count_max` is the limit of each sheet. Returns nothing when they fit,
+    /// `[1, count]` when a sheet would have more, `[2, step]` for a step that moves
+    /// lines the sheet doesn't have, and `[3]` for numbers that aren't steps.
+    #[wasm_bindgen(js_name = plannedUnsavedCells)]
+    pub fn planned_unsaved_cells(&self, steps: &[u32], count_max: usize) -> Vec<u32> {
+        match self.0.planned_room(steps, count_max) {
+            PlannedRoom::Fits => Vec::new(),
+            PlannedRoom::TooMany { unsaved_count } => vec![1, u32_from_usize(unsaved_count)],
+            PlannedRoom::OutsideSheet { step } => vec![2, u32_from_usize(step)],
+            PlannedRoom::Unreadable => vec![3],
+        }
     }
 
     /// Whether every cell from (`r0`, `c0`) to (`r1`, `c1`), both inclusive, of

@@ -7,7 +7,7 @@ use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::eval::number_format::{format_text, section_color};
 use crate::eval::number_locale::{locale_of, NumberLocales, LOCALE_FIELDS};
 use crate::eval::text_entry::{Conventions, Entry, EntryFormat};
-use crate::files::csv::{convert, Convert, FieldValue};
+use crate::files::csv::{convert, convert_typed, ColumnType, Convert, FieldValue};
 
 /// What a typed text is, as `read_entries` numbers it.
 mod entry_kind {
@@ -79,6 +79,25 @@ fn split_at_utf16(text: &str, units: usize) -> (&str, &str) {
     text.split_at(at)
 }
 
+/// Two numbers for each text of `spans`, which `read` gives.
+fn read_spans(text: &str, spans: &[u32], read: impl Fn(&str) -> (u32, f64)) -> Vec<f64> {
+    let mut entries = Vec::with_capacity(spans.len());
+    let mut rest = text;
+    let mut passed = 0;
+
+    for &[start, end] in spans.as_chunks::<2>().0 {
+        let (_, from_start) = split_at_utf16(rest, usize_from_u32(start.saturating_sub(passed)));
+        let (entry, after) = split_at_utf16(from_start, usize_from_u32(end.saturating_sub(start)));
+        let (kind, number) = read(entry);
+        entries.push(f64::from(kind));
+        entries.push(number);
+        rest = after;
+        passed = end;
+    }
+
+    entries
+}
+
 /// A number format: a code, empty for General, and a locale's tag, empty for
 /// US English.
 #[derive(Clone, Copy, Debug)]
@@ -135,23 +154,41 @@ impl NumberFormatter {
         _clock: ChosenClock,
     ) -> Vec<f64> {
         let conventions = self.locales.conventions(locale);
-        let mut entries = Vec::with_capacity(spans.len());
-        let mut rest = text;
-        let mut passed = 0;
-
-        for &[start, end] in spans.as_chunks::<2>().0 {
-            let (_, from_start) =
-                split_at_utf16(rest, usize_from_u32(start.saturating_sub(passed)));
-            let (entry, after) =
-                split_at_utf16(from_start, usize_from_u32(end.saturating_sub(start)));
+        read_spans(text, spans, |entry| {
             let (kind, number, format) = read_entry(entry, &conventions);
-            entries.push(f64::from(kind + ENTRY_KINDS * format.index()));
-            entries.push(number);
-            rest = after;
-            passed = end;
-        }
+            (kind + ENTRY_KINDS * format.index(), number)
+        })
+    }
 
-        entries
+    /// Reads the texts of a column that holds numbers, or dates with
+    /// `holds_dates`, as a CSV column of that type reads them: in US English,
+    /// with every digit of a number, and `2026-01-15T09:30:00` is a date. A
+    /// date can also be its serial. `text` and `spans` are those of
+    /// [`Self::read_entries`], and so are the two numbers for each text, whose
+    /// first is only a kind: number, boolean, or text for what does not fit.
+    #[must_use]
+    pub fn read_column(
+        &self,
+        text: &str,
+        spans: &[u32],
+        holds_dates: bool,
+        _clock: ChosenClock,
+    ) -> Vec<f64> {
+        let conventions = self.locales.conventions("");
+        let read = |cell: &str, column| convert_typed(cell, column, &conventions);
+        read_spans(text, spans, |cell| {
+            let date = holds_dates.then(|| read(cell, ColumnType::Date)).flatten();
+            match date.or_else(|| read(cell, ColumnType::Number)) {
+                Some(FieldValue::Entry(entry)) => (entry_kind::NUMBER, entry.number),
+                _ => match convert(cell.trim_matches(' '), Convert::LikeExcel, &conventions) {
+                    FieldValue::Boolean(value) => (entry_kind::BOOLEAN, f64::from(value)),
+                    FieldValue::Text
+                    | FieldValue::Entry(_)
+                    | FieldValue::Error(_)
+                    | FieldValue::Formula => (entry_kind::TEXT, 0.0),
+                },
+            }
+        })
     }
 
     /// The number formats that typed text can give a cell in `locale`, empty

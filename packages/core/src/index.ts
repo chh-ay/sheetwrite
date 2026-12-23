@@ -21,7 +21,7 @@ export {
 
 export { MAX_VALIDATION_RULES } from "./store/ranges.js";
 
-export { dateToSerial, parseDateInput, serialToDate } from "./date-serial.js";
+export { dateToSerial, serialToDate } from "./date-serial.js";
 
 export { shortDateFormat } from "./number-locales.js";
 

@@ -340,7 +340,8 @@ impl CellStore {
             // Of one edit.
             keeps_spill_holders: _,
             spill_holder_changes: _,
-            bindings: _, // `write_defined_names` and `write_tables` below
+            bindings: _,    // `write_defined_names` and `write_tables` below
+            undo_record: _, // only open inside an edit
             // Rebuilt when needed.
             formula_results: _,
             _formula_templates: _,

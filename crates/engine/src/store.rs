@@ -77,6 +77,7 @@ pub(crate) mod pivot_output;
 #[cfg(test)]
 mod pivot_tests;
 pub(crate) mod pivots;
+pub(crate) mod planned_unsaved_cells;
 mod precedents;
 #[cfg(test)]
 mod precedents_tests;
@@ -101,12 +102,16 @@ mod transfer;
 mod undo_tests;
 mod unloaded_cells;
 
+use crate::cell_area::area_between;
 pub(crate) use blocks::{BLOCK_INVALID, BLOCK_OK, BLOCK_RESOURCE_LIMIT};
 pub use cell_reads::CellOut;
 pub use cell_reads::CellSnapshot;
 use circular::Circular;
 use edit_state::{EditState, WriteMode};
+use edits::undo_record::{EditedCells, UndoRecord};
 use range_transfer::RangeSnapshot;
+use sheetwrite_base::Area;
+use sheetwrite_document::BlockParts;
 use storage_limits::StorageLimits;
 use tabs::Tabs;
 
@@ -130,6 +135,8 @@ pub struct CellStore {
     /// so readers with `&self` can take the index out and put it back.
     regex_patterns: std::cell::Cell<Option<Box<crate::eval::regex_patterns::PatternIndex>>>,
     pub(crate) edit: EditState,
+    /// `None` unless someone wants the undo of the edits.
+    undo_record: Option<Box<UndoRecord>>,
     /// Drops the formulas that ingest keeps for reuse with the store; held
     /// only for that.
     _formula_templates: crate::calc::FormulaTemplatesHold,
@@ -190,6 +197,7 @@ impl CellStore {
             custom_functions: None,
             regex_patterns: std::cell::Cell::new(None),
             edit: EditState::default(),
+            undo_record: None,
             _formula_templates: crate::calc::FormulaTemplatesHold,
             bindings: names::Bindings::default(),
             volatile_serial: 0.0,
@@ -323,11 +331,12 @@ impl CellStore {
         }
     }
 
-    pub fn paged_dirty_coordinates(&self, sheet: u32) -> Vec<f64> {
-        let handle = SheetHandle::from_raw(sheet);
-        self.sheets
-            .get(handle.index())
-            .map_or_else(Vec::new, |data| data.cells.dirty_coordinates())
+    #[cfg(test)]
+    pub(crate) fn unsaved_cells(
+        &self,
+        sheet: SheetHandle,
+    ) -> std::collections::BTreeSet<(u32, u32)> {
+        self.sheets[sheet].cells.unsaved_places().collect()
     }
 
     #[expect(
@@ -581,34 +590,25 @@ impl CellStore {
         style: bool,
     ) -> bool {
         let handle = SheetHandle::from_raw(sheet);
-        let dirty_revision = self.edit.next_cell_revision();
-        let Some(data) = self.sheets.get_mut(handle.index()) else {
+        let mode = self.edit.block_mode();
+        let Some(area) = self.area_in_sheet(handle, (r0, c0), (r1, c1)) else {
             return false;
         };
-
-        if r0 > r1
-            || c0 > c1
-            || r1 >= data.cells.row_count()
-            || c1 >= data.cells.n_cols()
-            || (dirty_revision.is_some()
-                && !data.cells.can_dirty_rect(r0, c0, r1 - r0 + 1, c1 - c0 + 1))
+        let parts = match (contents, style) {
+            (true, true) => BlockParts::ContentAndStyles,
+            (true, false) => BlockParts::Content,
+            (false, true) => BlockParts::Styles,
+            (false, false) => return true,
+        };
+        if self
+            .prepare_edit(handle, EditedCells::Cleared(area), parts, mode)
+            .is_err()
         {
             return false;
         }
 
-        // Reserve every write first: a write that failed part of the way
-        // through would leave the rectangle half cleared.
-        if let Some(revision) = dirty_revision {
-            if !data.cells.prepare_dirty_writes(
-                (r0, c0),
-                (r1, c1),
-                revision,
-                |cells, row, column| cells.is_loaded(row, column),
-            ) {
-                return false;
-            }
-        }
-
+        let dirty_revision = mode.revision();
+        let data = &mut self.sheets[handle];
         if contents {
             if let Some(rect) = DirtyRect::new(r0, c0, r1, c1) {
                 prepare_rect_write(data, rect);
@@ -705,41 +705,25 @@ impl CellStore {
         new_ids: &[u32],
     ) -> bool {
         let handle = SheetHandle::from_raw(sheet);
-        let dirty_revision = self.edit.next_cell_revision();
-        let Some(data) = self.sheets.get_mut(handle.index()) else {
+        let mode = self.edit.block_mode();
+        let on_sheet = self.area_in_sheet(handle, (r0, c0), (r1, c1));
+        let Some(area) = on_sheet.filter(|_| old_ids.len() == new_ids.len()) else {
             return false;
         };
-        if r0 > r1
-            || c0 > c1
-            || r1 >= data.cells.row_count()
-            || c1 >= data.cells.n_cols()
-            || old_ids.len() != new_ids.len()
-            || (dirty_revision.is_some()
-                && !data.cells.can_dirty_rect(r0, c0, r1 - r0 + 1, c1 - c0 + 1))
-        {
-            return false;
-        }
         let mapping: FxHashMap<u32, u32> = old_ids
             .iter()
             .copied()
             .zip(new_ids.iter().copied())
             .collect();
-        // Reserve every write first: a write that failed part of the way
-        // through would leave the rectangle half restyled.
-        if let Some(revision) = dirty_revision {
-            let remapped = data.cells.prepare_dirty_writes(
-                (r0, c0),
-                (r1, c1),
-                revision,
-                |cells, row, column| {
-                    cells.is_loaded(row, column)
-                        && mapping.contains_key(&cells.style_at(cells.index(row, column)))
-                },
-            );
-            if !remapped {
-                return false;
-            }
+        if self
+            .prepare_edit(handle, EditedCells::Cleared(area), BlockParts::Styles, mode)
+            .is_err()
+        {
+            return false;
         }
+
+        let dirty_revision = mode.revision();
+        let data = &mut self.sheets[handle];
         let cells = (c0..=c1).flat_map(|column| (r0..=r1).map(move |row| (row, column)));
         for (row, column) in cells {
             if !data.cells.is_loaded(row, column) {
@@ -1150,6 +1134,24 @@ impl CellStore {
         } else {
             self.strings.postpone_collection();
         }
+    }
+
+    /// The cells from the first corner to the last. `None` unless all of them are on
+    /// the sheet.
+    fn area_in_sheet(
+        &self,
+        sheet: SheetHandle,
+        first: (usize, usize),
+        last: (usize, usize),
+    ) -> Option<Area> {
+        let cells = &self.sheets.get(sheet.index())?.cells;
+        let is_inside =
+            first.0 <= last.0 && first.1 <= last.1 && cells.contains_cell(last.0, last.1);
+        let index = |(row, column): (usize, usize)| {
+            Some((u32::try_from(row).ok()?, u32::try_from(column).ok()?))
+        };
+
+        area_between(index(first)?, index(last)?).filter(|_| is_inside)
     }
 
     /// Store one cell write: write the cell, replace its formula source and

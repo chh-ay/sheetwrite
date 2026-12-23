@@ -29,6 +29,7 @@ variable GRID_ADAPTER_EVENTS
     readonly onMutationRejected: "mutation-rejected";
     readonly onRendererFallback: "renderer-fallback";
     readonly onDatasourceError: "datasource-error";
+    readonly onDataProblem: "data-problem";
     readonly onLoadingChange: "loading-change";
     readonly onExportError: "export-error";
     readonly onKeyBindingsChange: "key-bindings-change";
@@ -86,6 +87,7 @@ interface GridAdapterEventHandlers
     onMutationRejected?: (event: GridEvents["mutation-rejected"]) => void;
     onRendererFallback?: (event: GridEvents["renderer-fallback"]) => void;
     onDatasourceError?: (event: GridEvents["datasource-error"]) => void;
+    onDataProblem?: (problem: GridEvents["data-problem"]) => void;
     onLoadingChange?: (event: GridEvents["loading-change"]) => void;
     onExportError?: (event: GridEvents["export-error"]) => void;
     onKeyBindingsChange?: (event: GridEvents["key-bindings-change"]) => void;
@@ -123,6 +125,7 @@ interface GridControllerHandlers
     onMutationRejected?(event: GridEvents["mutation-rejected"]): void;
     onRendererFallback?(event: GridEvents["renderer-fallback"]): void;
     onDatasourceError?(event: GridEvents["datasource-error"]): void;
+    onDataProblem?(problem: GridEvents["data-problem"]): void;
     onLoadingChange?(event: GridEvents["loading-change"]): void;
     onExportError?(event: GridEvents["export-error"]): void;
     onKeyBindingsChange?(event: GridEvents["key-bindings-change"]): void;

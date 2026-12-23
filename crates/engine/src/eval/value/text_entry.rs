@@ -5,7 +5,8 @@ use std::borrow::Cow;
 
 pub use super::text_value::DateOrder;
 use super::text_value::{
-    date_and_time, decimal, dressed_number, folded_digits, starts_with_date_word, OWN_CURRENCY,
+    date_and_time, decimal, dressed_number, folded_digits, iso_date_and_time, short_amount,
+    short_decimal, starts_with_date_word, OWN_CURRENCY,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -215,6 +216,21 @@ impl Conventions {
         self.decimal == '.' && self.group == ',' && self.date_separator != '.'
     }
 
+    /// The numbers and amounts that most cells hold, read directly; `None` for
+    /// any other text, which the long way may read.
+    pub(crate) fn read_common(&self, text: &str) -> Option<Entry> {
+        if !self.has_us_signs() {
+            return None;
+        }
+
+        short_decimal(text)
+            .map(|number| Entry {
+                number,
+                format: EntryFormat::General,
+            })
+            .or_else(|| short_amount(text))
+    }
+
     /// `None` when a sign of `text` is in no number of this locale.
     pub(crate) fn us_number<'a>(&self, text: &'a str) -> Option<Cow<'a, str>> {
         if self.has_us_signs() || !text.contains(|sign: char| self.is_number_sign(sign)) {
@@ -300,20 +316,21 @@ pub(crate) fn may_start_entry(text: &str, conventions: &Conventions) -> bool {
         || (!currency.is_empty() && entry.starts_with(currency))
 }
 
+/// `2026-01-15` or `2026-01-15T09:30:00`, as other programs write dates.
+pub(crate) fn read_iso_date(text: &str) -> Option<Entry> {
+    iso_date_and_time(text, b'T').or_else(|| iso_date_and_time(text, b' '))
+}
+
 /// Spaces may surround a number and not a date, as in a file that Excel opens.
 pub(crate) fn read_entry(text: &str, conventions: &Conventions) -> Option<Entry> {
-    // Most cells of a paste or a file are plain numbers.
-    let is_plain = conventions.has_us_signs()
-        && text
-            .bytes()
-            .all(|byte| matches!(byte, b'0'..=b'9' | b'.' | b'-'));
-    if let Some(number) = is_plain.then(|| decimal(text)).flatten() {
-        return Some(Entry {
-            number,
-            format: EntryFormat::General,
-        });
-    }
+    conventions
+        .read_common(text)
+        .or_else(|| iso_date_and_time(text, b' '))
+        .or_else(|| read_any(text, conventions))
+}
 
+/// [`read_entry`] of a text in any form.
+fn read_any(text: &str, conventions: &Conventions) -> Option<Entry> {
     let trimmed = text.trim_matches(' ');
     let folded = folded_digits(trimmed);
     let marked = conventions.marked_currency(&folded);

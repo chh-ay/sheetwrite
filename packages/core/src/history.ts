@@ -1,3 +1,5 @@
+import type { EngineInstance, UndoSteps } from "@sheetwrite/wasm";
+
 import { lineEditNumbers } from "./a1.js";
 import {
   type AxisChange,
@@ -14,6 +16,7 @@ import {
   type LineCrossing,
   type LineOperation,
 } from "./axis-resize.js";
+import { engineGeneration, getEngine } from "./engine.js";
 import {
   formulaEdit,
   addChange,
@@ -23,8 +26,9 @@ import {
 } from "./history-formulas.js";
 import { type PeerItems, withoutItemsOfPeer } from "./history-items.js";
 import { settingsAfterEdit } from "./history-settings.js";
+import { type MovedWithEngine, moveWithEngine, type PreparedMove } from "./moved-with-engine.js";
 import { editedCells, isAxisEdit, movedBlock, movedCellBounds } from "./operation-facts.js";
-import { areasAfter, CellAreas, reachOf } from "./others-cells.js";
+import { areasAfter, reachOf } from "./others-cells.js";
 import { pivotAxisPlan, pivotSpanAfterMove, rebasePivot } from "./pivot.js";
 import {
   blockPiece,
@@ -64,39 +68,46 @@ export type HistoryPart =
 
 export type HistoryAction = HistoryPart[];
 
-interface UndoEntry {
-  undo: HistoryAction;
-  redo: DocumentOp[];
-  /** The step's name, such as "Paste", for the status bar after undo or redo. */
-  name: string;
-  /** A peer deleted cells the step wrote or lines it added. */
-  shortened?: boolean;
-  /** A peer moved the same lines or took cells that the step moved apart, so nothing can apply it. */
-  given_up?: boolean;
-  /** A peer edited the document since `undo` and `redo` were read from it. */
-  others_wrote?: boolean;
-  /** The cells where peers wrote since, on the sheet that the step applies to next. */
-  others_cells?: CellAreas;
-  /** Why the last undo of the step was refused. */
-  refusal?: string;
-}
+export type HistoryDirection = "undo" | "redo";
 
-/** An entry undo or redo applies: the parts to apply and the step's name. */
+/** The number of a step; none is 0. */
+export type StepNumber = number;
+
+/** A step that undo or redo applies: the parts to apply and the step's name. */
 export interface HistoryStep {
   readonly action: HistoryAction;
   readonly name: string;
   readonly shortened: boolean;
   /** Nothing can apply the step any more, nor the ones behind it, which are gone. */
   readonly givenUp?: boolean;
-  /** A peer edited since: see {@link UndoManager.replaceOpposite}. */
-  readonly othersWrote?: boolean | undefined;
+  /** A peer edited since, so {@link StepHistory.applied} needs what leads back. */
+  readonly othersWrote?: boolean;
   /** See {@link spareOthersCells}. */
-  readonly othersCells?: readonly Range[] | undefined;
+  readonly othersCells?: readonly Range[];
   /** How many cells it left alone, because someone else has written them since. */
   readonly spared?: number;
-  /** Why the last undo of the step was refused. */
-  readonly refusal?: string | undefined;
 }
+
+/** Why a step didn't apply. */
+export interface StepRefusal {
+  readonly reason: string;
+  /**
+   * It `can-work`, such as when rows must load first; it `may-work`, unless it is refused again for
+   * the same reason; or it `never-works`, such as when it is too large.
+   */
+  readonly nextTry: "can-work" | "may-work" | "never-works";
+}
+
+const NEXT_TRY: Record<StepRefusal["nextTry"], number> = {
+  "can-work": 0,
+  "may-work": 1,
+  "never-works": 2,
+};
+
+/** What {@link StepHistory.refused} does with the step. */
+export type AfterRefusal = "kept" | "given-up" | "given-up-with-steps-before";
+
+const AFTER_REFUSAL: readonly AfterRefusal[] = ["kept", "given-up", "given-up-with-steps-before"];
 
 /** Excel's undo-list names for the commits that say what they did. */
 const REASON_STEPS: Partial<Record<CommitReason, string>> = {
@@ -197,32 +208,18 @@ export interface HistoryResourceStats {
   readonly retainedSnapshotBytes: number;
 }
 
-/** Retains recent transaction-level undo resources without allowing unbounded history growth. */
-const DEFAULT_HISTORY_LIMIT = 200;
 /**
- * A numeric range snapshot reports about 13 bytes per captured cell, so the
- * entry count alone allows 200 million-cell clears (2.6 GB). This payload-byte
- * budget keeps about twenty of them, except the newest entry is always kept.
- * It is not a total history-memory ceiling: engine accounting excludes cloned
- * formula ASTs, and JS patch inverses/redo payloads are only entry-count bounded.
+ * What a person can undo and redo. The engine's `UndoSteps` holds the steps: their order, names and
+ * limits, which edits join one step, and what a refusal does. Here are the actions of their parts,
+ * each under a number, and how a peer's edits change them.
  */
-const DEFAULT_HISTORY_SNAPSHOT_BYTES = 256 * 1024 * 1024;
-
-/**
- * Bounded undo/redo over document transactions. Destructive bulk edits may
- * retain opaque store-local range resources, which are materialized into a
- * serializable `setBlock` only when undo executes. History drops its oldest
- * entries when it exceeds either the entry count or reported snapshot payload bytes.
- */
-export class UndoManager {
-  private readonly undo_stack: UndoEntry[] = [];
-  private readonly redo_stack: UndoEntry[] = [];
-  /**
-   * Snapshot payload bytes of the undo stack, kept as entries come and go so
-   * an edit does not sum the whole stack again. Every change to `undo_stack`
-   * goes through `push_undo`, `pop_undo`, `evict_oldest`, `rebaseAxis` or `clear`.
-   */
-  private undo_snapshot_bytes = 0;
+export class StepHistory implements MovedWithEngine {
+  /** Made with the first step: a controller that only rolls back never needs it. */
+  private held_steps: UndoSteps | null = null;
+  /** The engine that `held_steps` is in. */
+  private generation = 0;
+  private readonly parts = new Map<number, HistoryPart>();
+  private last_part = 0;
   /**
    * Recorded pivots whose deleted anchor fell back, keyed by the rebased
    * definition. When the peer undoes the delete, it inserts the same span, which would push the
@@ -231,80 +228,148 @@ export class UndoManager {
    */
   private readonly fallback_anchors = new WeakMap<PivotDefinition, FallbackAnchor>();
 
-  /**
-   * The newest entry while a commit of the same user action may still join
-   * it (see {@link push}): set by a fresh push, cleared by anything else that
-   * changes history and by a remote operation ({@link seal}).
-   */
-  private joinable: UndoEntry | null = null;
-
-  constructor(private readonly limit = DEFAULT_HISTORY_LIMIT) {}
-
-  /**
-   * Record an applied edit named `name`. A fresh edit disposes the discarded
-   * redo stack. With `join` from {@link joinToken}, taken right after the
-   * previous push, the edit joins that entry, so one undo reverts both, as a
-   * pivot change, the column widths it fits and the cells its "There's
-   * already data here" prompt clears do; later commits passing the same
-   * token join it too. A stale token, from before another push, an undo, a
-   * redo or a remote operation, records an entry of its own.
-   */
-  push(undo: HistoryAction, redo: DocumentOp[], name: string, join?: object | null): void {
-    if (undo.length === 0) return;
-
-    const top = this.undo_stack.at(-1);
-    if (join != null && join === this.joinable && top === join) {
-      this.undo_snapshot_bytes += entry_snapshot_bytes({ undo, redo, name });
-      // The later edit's inverse runs first.
-      top.undo = [...undo, ...top.undo];
-      top.redo = [...top.redo, ...redo];
-      this.evict_oldest();
-      return;
-    }
-
-    const entry = { undo, redo, name };
-    this.push_undo(entry);
-    for (const stale of this.redo_stack) dispose_entry(stale);
-    this.redo_stack.length = 0;
-    this.evict_oldest();
-    this.joinable = entry;
+  constructor() {
+    moveWithEngine(this);
   }
 
-  /** What a commit passes to {@link push} to join the entry the last push made; null when none may. */
-  get joinToken(): object | null {
-    return this.joinable;
+  /**
+   * Record an applied edit named `name`. With `join` from {@link joinToken}, taken right after the
+   * previous push, the edit joins that step, so one undo reverts both, as a pivot change, the column
+   * widths it fits and the cells its "There's already data here" prompt clears do. A token from
+   * before another push, an undo, a redo or a remote operation records a step of its own.
+   */
+  push(undo: HistoryAction, redo: DocumentOp[], name: string, join?: StepNumber | null): void {
+    const steps = this.steps ?? this.new_steps();
+    steps.push(
+      name,
+      this.hold(undo),
+      this.hold([{ kind: "patches", patches: redo }]),
+      redo.some(moves_cells),
+      join ?? undefined,
+    );
+    this.release_dropped();
+  }
+
+  /** Null without steps, and after the engine stopped: the store and its undo are lost then. */
+  private get steps(): UndoSteps | null {
+    return this.generation === engineGeneration() ? this.held_steps : null;
+  }
+
+  private new_steps(): UndoSteps {
+    const steps = new (getEngine().UndoSteps)();
+    this.held_steps = steps;
+    this.generation = engineGeneration();
+    this.parts.clear();
+    return steps;
+  }
+
+  prepareMove(instance: EngineInstance): PreparedMove | null {
+    const { steps } = this;
+    if (!steps) return null;
+
+    const moved = instance.UndoSteps.fromMemoryState(steps.exportMemoryState());
+    return {
+      abort: () => moved.free(),
+      commit: () => {
+        this.held_steps = moved;
+        steps.free();
+      },
+    };
+  }
+
+  /** Keeps the parts under new numbers: for each, its number and its bytes. */
+  private hold(action: HistoryAction): Uint32Array {
+    const pairs = action.flatMap((part) => {
+      this.last_part += 1;
+      this.parts.set(this.last_part, part);
+      return [this.last_part, part.kind === "rangeSnapshot" ? part.byteLength : 0];
+    });
+    return Uint32Array.from(pairs);
+  }
+
+  /** {@link hold} for what is left of parts that are held already, and keep their number. */
+  private hold_again(action: HistoryAction): Uint32Array {
+    return Uint32Array.from(
+      action.flatMap((part) => {
+        const known = part.kind === "rangeSnapshot" && this.number_of(part);
+        if (!known) return [...this.hold([part])];
+
+        this.parts.set(known, part);
+        return [known, part.byteLength];
+      }),
+    );
+  }
+
+  /** The held part with the same stored cells. */
+  private number_of(snapshot: RangeSnapshotPart): number | undefined {
+    for (const [number, part] of this.parts) {
+      if (part.kind === "rangeSnapshot" && part.dispose === snapshot.dispose) return number;
+    }
+    return undefined;
+  }
+
+  private release_dropped(): void {
+    for (const number of this.steps?.takeDropped() ?? []) {
+      const part = this.parts.get(number);
+      this.parts.delete(number);
+      if (part?.kind === "rangeSnapshot") part.dispose();
+    }
+  }
+
+  private parts_of(numbers: Uint32Array): HistoryPart[] {
+    return Array.from(numbers, (number) => {
+      const part = this.parts.get(number);
+      if (!part) throw new Error("An undo step lost one of its actions");
+      return part;
+    });
+  }
+
+  /** What a commit passes to {@link push} to join the step the last push made; null when none may. */
+  get joinToken(): StepNumber | null {
+    return this.steps?.openStep() ?? null;
   }
 
   /** End the join window: a remote operation applied between the two commits. */
   seal(): void {
-    this.joinable = null;
+    this.steps?.closeStep();
   }
 
-  private evict_oldest(): void {
-    while (
-      this.undo_stack.length > 1 &&
-      (this.undo_stack.length > this.limit ||
-        this.undo_snapshot_bytes > DEFAULT_HISTORY_SNAPSHOT_BYTES)
-    ) {
-      const oldest = this.undo_stack.shift();
-      if (!oldest) break;
-      this.undo_snapshot_bytes -= entry_snapshot_bytes(oldest);
-      dispose_entry(oldest);
+  /**
+   * Calls `visit` for each step from the newest to the oldest, first of those that undo takes, then
+   * of those that redo takes. The first half of a step is what applies to the sheet as it is; it
+   * leads to the sheet that the next older step applies to. `visit` stops the walk with `false`.
+   */
+  private walk<Carried>(
+    newest: Carried,
+    visit: (step: WalkedStep, carried: Carried) => Carried | null,
+  ): void {
+    const { steps } = this;
+    if (!steps) return;
+
+    for (const is_undo of [true, false]) {
+      let carried = newest;
+      for (const { number, hasOthersCells: has_others_cells, first, second } of steps_in(
+        steps.fromNewest(is_undo),
+      )) {
+        const next = visit(
+          {
+            steps,
+            number,
+            hasOthersCells: has_others_cells,
+            first: this.parts_of(first),
+            second: this.parts_of(second),
+          },
+          carried,
+        );
+
+        const emptied = [...first, ...second].filter((part) => is_empty(this.parts.get(part)));
+        if (emptied.length > 0) steps.removeEmptied(number, Uint32Array.from(emptied));
+        if (next === null) break;
+        carried = next;
+      }
     }
-  }
 
-  /** Every change of the undo stack goes through here and {@link pop_undo}, and ends a join window. */
-  private push_undo(entry: UndoEntry): void {
-    this.undo_stack.push(entry);
-    this.undo_snapshot_bytes += entry_snapshot_bytes(entry);
-    this.joinable = null;
-  }
-
-  private pop_undo(): UndoEntry | undefined {
-    const entry = this.undo_stack.pop();
-    if (entry) this.undo_snapshot_bytes -= entry_snapshot_bytes(entry);
-    this.joinable = null;
-    return entry;
+    this.release_dropped();
   }
 
   /**
@@ -316,144 +381,76 @@ export class UndoManager {
    * right after the edit.
    */
   rebaseAxis(edit: AxisChange, extent: number, sheetName: string): void {
-    this.joinable = null;
-    const change: CarriedEdits = { edits: [edit], extent, sheetName };
+    this.seal();
 
-    this.rebase_entries(this.undo_stack, change, (entry, after) => {
+    this.walk<CarriedEdits>({ edits: [edit], extent, sheetName }, (step, change) => {
+      if (change.edits.length === 0) return null;
+
+      const { steps, number, hasOthersCells: has_others_cells, first, second } = step;
+      if (has_others_cells) steps.moveOthersCells(number, edit.sheet, edit_numbers(change.edits));
+
+      const size = size_of([...first, ...second]);
       const crossings: PassedLines[] = [];
-      const undo = this.rebase_action(entry.undo, after, crossing_step(crossings));
-      const redo =
-        undo && this.rebase_operations(entry.redo, undo.change, returning_step(crossings));
-      if (!redo) return null;
+      const passed = this.rebase_parts(first, change, crossing_step(crossings));
+      if (!passed || !this.rebase_parts(second, passed, returning_step(crossings))) {
+        // The steps behind it would write to the wrong cells.
+        steps.giveUpFrom(number);
+        return null;
+      }
 
-      entry.undo = undo.moved;
-      entry.redo = redo.moved;
-      return undo.change;
+      if (size_of([...first, ...second]) < size) steps.markShortened(number);
+      return passed;
     });
-    this.rebase_entries(this.redo_stack, change, (entry, before) => {
-      const crossings: PassedLines[] = [];
-      const redo = this.rebase_operations(entry.redo, before, crossing_step(crossings));
-      const undo = redo && this.rebase_action(entry.undo, redo.change, returning_step(crossings));
-      if (!undo) return null;
-
-      entry.redo = redo.moved;
-      entry.undo = undo.moved;
-      return redo.change;
-    });
-    // Rebasing can drop snapshots that left the sheet and entries left empty,
-    // so the bytes are counted again.
-    this.undo_snapshot_bytes = 0;
-    for (const entry of this.undo_stack) this.undo_snapshot_bytes += entry_snapshot_bytes(entry);
   }
 
   /** Leaves out of every step what it would write over the `items` that a peer just wrote. */
   keepPeerItems(items: PeerItems): void {
-    this.joinable = null;
+    this.seal();
 
-    for (const entries of [this.undo_stack, this.redo_stack]) {
-      let written = items;
-      for (const entry of [...entries].reverse()) {
-        const redo = { kind: "patches" as const, patches: entry.redo };
-        const parts = entries === this.undo_stack ? [...entry.undo, redo] : [redo, ...entry.undo];
-        const is_undo_first = entries === this.undo_stack;
-        let after_first = written;
-
+    this.walk(items, ({ steps, number, first, second }, written) => {
+      const keep = (parts: readonly HistoryPart[], before: PeerItems): PeerItems => {
+        let after = before;
         for (const part of parts) {
           if (part.kind !== "patches") continue;
 
-          const rest = withoutItemsOfPeer(part.patches, written);
-          if (rest.kept.length < part.patches.length) entry.shortened = true;
+          const rest = withoutItemsOfPeer(part.patches, after);
+          if (rest.kept.length < part.patches.length) steps.markShortened(number);
           part.patches = rest.kept;
-          written = rest.written;
-          // The first half leads to the coordinates of the step before this one.
-          if (is_undo_first ? part !== redo : part === redo) after_first = written;
+          after = rest.written;
         }
+        return after;
+      };
 
-        entry.undo = entry.undo.filter(
-          (part) => part.kind !== "patches" || part.patches.length > 0,
-        );
-        entry.redo = redo.patches;
-        this.empty_if_one_sided(entry);
-        written = after_first;
-      }
-    }
+      const next = keep(first, written);
+      keep(second, next);
+      return next;
+    });
   }
 
   /** Writes the name a peer gave `sheet` into the saved formulas. */
   renameSheet(sheet: SheetId, from: string, to: string): void {
     const change: FormulaChange = { kind: "renamed", from, to };
 
-    for (const entries of [this.undo_stack, this.redo_stack]) {
-      for (const entry of [...entries].reverse()) {
-        const redo = { kind: "patches" as const, patches: entry.redo };
-        const parts = entries === this.undo_stack ? [...entry.undo, redo] : [redo, ...entry.undo];
-        const passed = follow_until_rename(parts, sheet, change);
-        entry.redo = redo.patches;
-
-        // Before the user's own rename of the sheet, the steps use the name that one replaced.
-        if (!passed) break;
-      }
-    }
+    // Before the user's own rename of the sheet, the steps use the name that one replaced.
+    this.walk(change, ({ first, second }) =>
+      follow_until_rename([...first, ...second], sheet, change) ? change : null,
+    );
   }
 
-  private rebase_entries(
-    entries: UndoEntry[],
-    newest: CarriedEdits,
-    rebase: (entry: UndoEntry, change: CarriedEdits) => CarriedEdits | null,
-  ): void {
-    let change = newest;
-    for (let index = entries.length - 1; index >= 0 && change.edits.length > 0; index--) {
-      const entry = entries[index];
-      if (!entry) continue;
-      if (entry.others_cells) {
-        const { edits } = change;
-        const pieces = pieces_after(entry.others_cells.list().map(wholeRange), edits);
-        entry.others_cells = new CellAreas(pieces.map(({ range }) => range));
-      }
-      const size = entry_size(entry);
-      const passed = rebase(entry, change);
-      if (!passed) {
-        this.give_up(entries, index);
-        return;
-      }
-
-      change = passed;
-      if (entry_size(entry) < size) entry.shortened = true;
-      this.empty_if_one_sided(entry);
-    }
-  }
-
-  /** Gives up the step at `index` and the ones behind it, which would write to the wrong cells. */
-  private give_up(entries: UndoEntry[], index: number): void {
-    for (const entry of entries.slice(0, index + 1)) dispose_entry(entry);
-    const { name } = entries[index]!;
-
-    entries.splice(0, index + 1, { undo: [], redo: [], name, given_up: true });
-  }
-
-  /** A step that lost its undo or its redo does nothing; it stays, so that undoing it does not undo the step before it instead. */
-  private empty_if_one_sided(entry: UndoEntry): void {
-    if (entry.undo.length > 0 && entry.redo.length > 0) return;
-
-    dispose_entry(entry);
-    entry.undo = [];
-    entry.redo = [];
-  }
-
-  private rebase_action(
-    action: HistoryAction,
+  /** Moves the parts past a peer's edits. Null when one of them has no exact place any more. */
+  private rebase_parts(
+    parts: readonly HistoryPart[],
     before: CarriedEdits,
     pass_lines: LineStep,
-  ): Rebased<HistoryPart> | null {
-    const moved: HistoryAction = [];
+  ): CarriedEdits | null {
     let change = before;
-    for (const part of action) {
+    for (const part of parts) {
       if (part.kind === "patches") {
         const operations = this.rebase_operations(part.patches, change, pass_lines);
         if (!operations) return null;
 
+        part.patches = operations.moved;
         change = operations.change;
-        if (operations.moved.length > 0) moved.push({ kind: "patches", patches: operations.moved });
         continue;
       }
 
@@ -464,10 +461,8 @@ export class UndoManager {
           addChange(part.changes, linesChange(edit, change.sheetName));
         }
       }
-      if (part.pieces?.length === 0) part.dispose();
-      else moved.push(part);
     }
-    return { moved, change };
+    return change;
   }
 
   private rebase_operations(
@@ -539,31 +534,65 @@ export class UndoManager {
     };
   }
 
-  undo(): HistoryStep | null {
-    const entry = this.pop_undo();
-    if (!entry) return null;
+  /**
+   * The step that undo or redo applies now. {@link applied}, {@link refused} or {@link failed} must
+   * follow, except when it is given up.
+   */
+  take(direction: HistoryDirection): HistoryStep | null {
+    const { steps } = this;
+    const taken = steps?.take(direction === "undo");
+    if (!steps || !taken) return null;
 
-    if (entry.given_up) return given_up_step(entry);
+    const { id, name, actions, isShortened: shortened, isOthersAfter: others_wrote } = taken;
+    taken.free();
+    if (id === undefined) {
+      this.release_dropped();
+      return { action: [], name, shortened, givenUp: true };
+    }
 
-    // It counts for this undo only: a later one may be refused anew.
-    const { refusal } = entry;
-    delete entry.refusal;
-
-    this.redo_stack.push(entry);
+    // From the top: a refusal names the first cell in the way, and the same refusal again gives the
+    // step up.
+    const others_cells = steps
+      .othersSheets(id)
+      .toSorted()
+      .flatMap((sheet) => ranges_from(sheet, steps.othersCells(id, sheet)).toSorted(from_top));
     return {
-      action: entry.undo,
-      name: entry.name,
-      shortened: entry.shortened === true,
-      othersWrote: entry.others_wrote,
-      othersCells: entry.others_cells?.list(),
-      refusal,
+      action: this.parts_of(actions),
+      name,
+      shortened,
+      othersWrote: others_wrote,
+      othersCells: others_cells,
     };
   }
 
-  /** Restore the most recently moved undo entry after its transaction was rejected. */
-  restoreUndo(): void {
-    const entry = this.redo_stack.pop();
-    if (entry) this.push_undo(entry);
+  /**
+   * The taken step applied. `done` is what is left of its action, when others' cells were left out
+   * for good. `wayBack` leads back to the document before, when others wrote since the step was
+   * made: the step may have replaced or deleted that.
+   */
+  applied(done: HistoryAction | null, wayBack: HistoryAction | null): void {
+    this.steps?.finishApplied(
+      done && this.hold_again(done),
+      wayBack && this.hold(wayBack.filter((part) => !is_empty(part))),
+    );
+    this.release_dropped();
+  }
+
+  /** What {@link refused} will do, for the message that goes with the refusal. */
+  afterRefusal({ reason, nextTry: next_try }: StepRefusal): AfterRefusal {
+    return AFTER_REFUSAL[this.steps?.afterRefusal(reason, NEXT_TRY[next_try]) ?? 0] ?? "kept";
+  }
+
+  /** The taken step was refused. It holds the only copy of what it restores, so it stays if it can. */
+  refused({ reason, nextTry: next_try }: StepRefusal): void {
+    this.steps?.finishRefused(reason, NEXT_TRY[next_try]);
+    this.release_dropped();
+  }
+
+  /** The taken step didn't apply, and nothing says why. It stays as it was. */
+  failed(): void {
+    this.steps?.finishFailed();
+    this.release_dropped();
   }
 
   /**
@@ -571,190 +600,154 @@ export class UndoManager {
    * sheet that it applies to, so they go back from step to step.
    */
   keepOthersCells(written: readonly Range[]): void {
-    for (const entries of [this.undo_stack, this.redo_stack]) {
-      let areas = written;
+    const reached = new Map<SheetId, number[]>();
 
-      for (const entry of [...entries].reverse()) {
-        if (areas.length === 0) break;
-        for (const area of areas) {
-          if (!can_reach(entry, area)) continue;
-          entry.others_cells ??= new CellAreas();
-          entry.others_cells.add(area);
-        }
+    this.walk(written, ({ number, first, second }, areas) => {
+      if (areas.length === 0) return null;
 
-        const lists =
-          entries === this.undo_stack
-            ? entry.undo.flatMap((part) => (part.kind === "patches" ? [part.patches] : []))
-            : [entry.redo];
-        for (const list of lists) areas = reachOf(list).moving.reduce(areasAfter, areas);
+      const parts = [...first, ...second];
+      for (const area of areas) {
+        if (!can_reach(parts, area)) continue;
+
+        const numbers = reached.get(area.sheet) ?? [];
+        numbers.push(number, ...corners(area));
+        reached.set(area.sheet, numbers);
       }
+
+      let after = areas;
+      for (const part of first) {
+        if (part.kind === "patches") after = reachOf(part.patches).moving.reduce(areasAfter, after);
+      }
+      return after;
+    });
+
+    for (const [sheet, numbers] of reached) {
+      this.steps?.othersWrote(sheet, Uint32Array.from(numbers));
     }
-  }
-
-  /** The step that undo or redo just applied left out what others wrote, for good. */
-  spare(direction: "undo" | "redo", action: HistoryAction): void {
-    if (direction === "undo") {
-      const entry = this.redo_stack.at(-1);
-      if (!entry) return;
-      entry.undo = action;
-      if (action.length === 0) entry.redo = [];
-      return;
-    }
-
-    const entry = this.pop_undo();
-    if (!entry) return;
-    const redo = materializeHistoryAction(action);
-    if (redo.length === 0) dispose_entry(entry);
-    this.push_undo({ ...entry, redo, undo: redo.length === 0 ? [] : entry.undo });
-  }
-
-  /** Undo of the step was refused; it stays on the undo stack, with the reason. */
-  refuseUndo(reason: string): void {
-    this.restoreUndo();
-    const entry = this.undo_stack.at(-1);
-    if (entry) entry.refusal = reason;
   }
 
   /** Someone else's edit applied. */
   othersWrote(): void {
-    for (const entry of [...this.undo_stack, ...this.redo_stack]) entry.others_wrote = true;
+    this.steps?.othersEdited();
   }
 
-  /**
-   * Replaces what brings the step back that undo or redo just applied, so that
-   * the two always lead back to the same document: the step may have replaced
-   * or deleted what others wrote since.
-   */
-  replaceOpposite(direction: "undo" | "redo", opposite: HistoryAction): void {
-    if (direction === "undo") {
-      const entry = this.redo_stack.at(-1);
-      if (entry) {
-        entry.redo = materializeHistoryAction(opposite);
-        delete entry.others_wrote;
-        delete entry.others_cells;
-      }
-      dispose_parts(opposite);
-      return;
-    }
-
-    const entry = this.pop_undo();
-    if (!entry) return;
-    dispose_entry(entry);
-    const { others_wrote: _wrote, others_cells: _cells, ...own } = entry;
-    this.push_undo({ ...own, undo: opposite });
-  }
-
-  /** Whether the step taken last from the undo stack put cells in other places. */
-  get undoneMovesCells(): boolean {
-    return this.redo_stack.at(-1)?.redo.some(moves_cells) ?? false;
-  }
-
-  /**
-   * Gives up the step taken last from the undo stack. When it put cells in other places, the steps
-   * before it go too: they would write to the wrong ones.
-   */
-  giveUpUndone(): void {
-    if (this.undoneMovesCells) {
-      for (const entry of this.undo_stack.splice(0)) dispose_entry(entry);
-      this.undo_snapshot_bytes = 0;
-      this.joinable = null;
-    }
-
-    this.discardUndone();
-  }
-
-  /** Drop the undo entry moved last, which nothing may apply again. */
-  discardUndone(): void {
-    const entry = this.redo_stack.pop();
-    if (entry) dispose_entry(entry);
-  }
-
-  redo(): HistoryStep | null {
-    const entry = this.redo_stack.pop();
-    if (!entry) return null;
-    if (entry.given_up) return given_up_step(entry);
-
-    this.push_undo(entry);
-    return {
-      action: entry.redo.length > 0 ? [{ kind: "patches", patches: entry.redo }] : [],
-      name: entry.name,
-      shortened: entry.shortened === true,
-      othersWrote: entry.others_wrote,
-      othersCells: entry.others_cells?.list(),
-    };
-  }
-
-  /** Restore the most recently moved redo entry after its transaction was rejected. */
-  restoreRedo(): void {
-    const entry = this.pop_undo();
-    if (entry) this.redo_stack.push(entry);
+  /** Drops the step that was undone last, which nothing may apply again. */
+  forgetUndone(step: StepNumber): void {
+    this.steps?.forgetUndone(step);
+    this.release_dropped();
   }
 
   clear(): void {
-    for (const entry of this.undo_stack) dispose_entry(entry);
-    for (const entry of this.redo_stack) dispose_entry(entry);
-    this.undo_stack.length = 0;
-    this.undo_snapshot_bytes = 0;
-    this.redo_stack.length = 0;
-    this.joinable = null;
+    this.steps?.clear();
+    this.release_dropped();
+  }
+
+  dispose(): void {
+    this.clear();
+    this.steps?.free();
+    this.held_steps = null;
   }
 
   get canUndo(): boolean {
-    return this.undo_stack.length > 0;
+    return this.lastUndo !== null;
   }
 
-  /** The newest undo entry, by identity: the edit the next {@link undo} reverts. */
-  get lastUndo(): object | null {
-    return this.undo_stack.at(-1) ?? null;
+  /** The step that the next undo takes. */
+  get lastUndo(): StepNumber | null {
+    return this.steps?.next(true) ?? null;
   }
 
   get canRedo(): boolean {
-    return this.redo_stack.length > 0;
+    return this.lastRedo !== null;
   }
-  /** The newest redo entry, by identity: the edit the next {@link redo} applies again. */
-  get lastRedo(): object | null {
-    return this.redo_stack.at(-1) ?? null;
+
+  /** The step that the next redo takes. */
+  get lastRedo(): StepNumber | null {
+    return this.steps?.next(false) ?? null;
   }
 
   /** On-demand aggregate; retained history never emits per-cell allocation events. */
   getResourceStats(): HistoryResourceStats {
     let retained_snapshots = 0;
     let retained_snapshot_bytes = 0;
-    for (const stack of [this.undo_stack, this.redo_stack]) {
-      for (const entry of stack) {
-        for (const part of entry.undo) {
-          if (part.kind !== "rangeSnapshot") continue;
-          retained_snapshots += 1;
-        }
-        retained_snapshot_bytes += entry_snapshot_bytes(entry);
-      }
+    for (const part of this.parts.values()) {
+      if (part.kind !== "rangeSnapshot") continue;
+      retained_snapshots += 1;
+      retained_snapshot_bytes += part.byteLength;
     }
+    const count = (is_undo: boolean) =>
+      this.steps ? Array.from(steps_in(this.steps.fromNewest(is_undo))).length : 0;
     return {
-      undoEntries: this.undo_stack.length,
-      redoEntries: this.redo_stack.length,
+      undoEntries: count(true),
+      redoEntries: count(false),
       retainedSnapshots: retained_snapshots,
       retainedSnapshotBytes: retained_snapshot_bytes,
     };
   }
 }
 
-function given_up_step({ name }: UndoEntry): HistoryStep {
-  return { action: [], name, shortened: true, givenUp: true };
+interface WalkedStep {
+  readonly steps: UndoSteps;
+  readonly number: StepNumber;
+  readonly hasOthersCells: boolean;
+  readonly first: readonly HistoryPart[];
+  readonly second: readonly HistoryPart[];
 }
 
-/** The cells and lines an entry names, to see whether a peer's edit took some of them. */
-function entry_size(entry: UndoEntry): number {
+/** Reads what `UndoSteps.fromNewest` gives; `first` and `second` are numbers of parts. */
+function* steps_in(numbers: Uint32Array) {
+  let at = 0;
+  const next = () => numbers[at++] ?? 0;
+  const actions = () => {
+    const count = next();
+    at += count;
+    return numbers.subarray(at - count, at);
+  };
+
+  while (at < numbers.length) {
+    yield { number: next(), hasOthersCells: next() === 1, first: actions(), second: actions() };
+  }
+}
+
+function is_empty(part: HistoryPart | undefined): boolean {
+  return part?.kind === "patches" ? part.patches.length === 0 : part?.pieces?.length === 0;
+}
+
+const corners = ({ start, end }: Range) => [start.row, start.col, end.row, end.col];
+
+const from_top = (a: Range, b: Range) =>
+  a.start.row - b.start.row ||
+  a.start.col - b.start.col ||
+  a.end.row - b.end.row ||
+  a.end.col - b.end.col;
+
+function ranges_from(sheet: SheetId, numbers: Uint32Array): Range[] {
+  return Array.from({ length: numbers.length / 4 }, (_, index) => {
+    const [top = 0, left = 0, bottom = 0, right = 0] = numbers.subarray(index * 4);
+    return { sheet, start: { row: top, col: left }, end: { row: bottom, col: right } };
+  });
+}
+
+function edit_numbers(edits: ChangeSequence): Uint32Array {
+  return Uint32Array.from(
+    edits.flatMap((edit) =>
+      lineEditNumbers(edit.axis === "row" ? "row" : "column", formulaEdit(edit)),
+    ),
+  );
+}
+
+/** The cells and lines that parts name, to see whether a peer's edit took some of them. */
+function size_of(parts: readonly HistoryPart[]): number {
   let size = 0;
   const count = (operation: DocumentOp): void => {
     const range = editedCells(operation);
     if (range) size += cellCount(range);
     else size += isResizeOperation(operation) ? Math.abs(axisResize(operation).delta) : 1;
   };
-  for (const part of entry.undo) {
+  for (const part of parts) {
     if (part.kind === "patches") part.patches.forEach(count);
     else for (const { range } of snapshot_pieces(part)) size += cellCount(range);
   }
-  entry.redo.forEach(count);
   return size;
 }
 
@@ -815,11 +808,6 @@ function snapshot_patches(
   return [first, ...others].map((piece) => followed(blockPiece(whole, piece)));
 }
 
-function entry_snapshot_bytes(entry: UndoEntry): number {
-  let bytes = 0;
-  for (const part of entry.undo) if (part.kind === "rangeSnapshot") bytes += part.byteLength;
-  return bytes;
-}
 export function materializeHistoryAction(
   action: HistoryAction,
   preparation?: TransactionPreparation,
@@ -847,32 +835,19 @@ function moves_cells(operation: DocumentOp): boolean {
   );
 }
 
-/** Whether undo or redo of `entry` can write, move or delete cells of `area`. */
-function can_reach(entry: UndoEntry, area: Range): boolean {
+/** Whether one of the parts can write, move or delete cells of `area`. */
+function can_reach(parts: readonly HistoryPart[], area: Range): boolean {
   const reached = (operations: readonly DocumentOp[]): boolean => {
     const { written } = reachOf(operations);
     const range = written?.get(area.sheet);
     return written === null || (range !== undefined && rangesIntersect(range, area));
   };
 
-  return (
-    reached(entry.redo) ||
-    entry.undo.some((part) =>
-      part.kind === "patches"
-        ? reached(part.patches)
-        : snapshot_pieces(part).some(({ range }) => rangesIntersect(range, area)),
-    )
+  return parts.some((part) =>
+    part.kind === "patches"
+      ? reached(part.patches)
+      : snapshot_pieces(part).some(({ range }) => rangesIntersect(range, area)),
   );
-}
-
-function dispose_parts(action: HistoryAction): void {
-  for (const part of action) {
-    if (part.kind === "rangeSnapshot") part.dispose();
-  }
-}
-
-function dispose_entry(entry: UndoEntry): void {
-  dispose_parts(entry.undo);
 }
 
 /** For the half of a step that applies to the sheet as it is now. */

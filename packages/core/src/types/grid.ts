@@ -64,6 +64,7 @@ import type {
 } from "./notice.js";
 import type { PictureRef, SheetPicture } from "./picture.js";
 import type { PivotDefinition, PivotResultView, PivotSourceField } from "./pivot.js";
+import type { Problem } from "./problem.js";
 import type { CellRenderer, Theme } from "./render.js";
 import type { SheetSlicer } from "./slicer.js";
 import type { Store } from "./store.js";
@@ -1479,6 +1480,8 @@ export interface GridEvents {
   "renderer-fallback": { requested: "worker"; error: SheetwriteError };
   /** A `DataSource.getRows` call failed. Fires for each failed try. */
   "datasource-error": DataSourceErrorEvent;
+  /** Texts of your data don't fit their column, such as `59,00`, and stay text: once per column. */
+  "data-problem": Problem;
   /**
    * The rows the grid shows started (`waiting: true`) or stopped waiting on
    * `DataSource.getRows`. Fires once per change, a microtask after it, so a
