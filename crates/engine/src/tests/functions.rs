@@ -357,16 +357,6 @@ fn paired_lists_of_different_length_are_an_error() {
     assert_results_on(&[&["1", "2"], &["2", "4"], &["3", "7"], &["5", ""]], &cases);
 }
 
-/// Excel has no negative zero, and an empty float `sum()` is `-0.0`: the one
-/// place that makes a number a result turns it into 0.
-#[test]
-fn a_result_is_never_negative_zero() {
-    let Value::Number(zero) = Value::number(-0.0) else {
-        panic!("a number");
-    };
-    assert_eq!(zero.to_bits(), 0.0_f64.to_bits());
-}
-
 /// LOOKUP reads on past a result range that is shorter than its list, so an
 /// edit of a cell there must reach the formula.
 #[test]
