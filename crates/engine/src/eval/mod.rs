@@ -21,6 +21,7 @@ pub(crate) mod custom;
 pub(crate) mod date;
 mod day_count;
 mod dependency;
+mod equal_numbers;
 #[cfg(test)]
 mod excel_results_tests;
 mod financial;
