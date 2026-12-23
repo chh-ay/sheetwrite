@@ -219,6 +219,11 @@ export function stopEngine(cause: unknown, owner: number): SheetwriteError {
   return failure;
 }
 
+/** What to throw for a failed engine call: a trap stops the engine, every other error stays as it is. */
+export function engineFailure(error: unknown, owner: number = generation): unknown {
+  return isEngineTrap(error) ? stopEngine(error, owner) : error;
+}
+
 /**
  * Stops one store and its grids: its workbook holds half an edit, while the
  * engine and the other stores are sound.

@@ -1,6 +1,12 @@
 import type { XlsxExport } from "@sheetwrite/wasm";
 
-import { availableEngine, engineFailedError, engineGeneration, holdEngine } from "./engine.js";
+import {
+  availableEngine,
+  engineFailedError,
+  engineFailure,
+  engineGeneration,
+  holdEngine,
+} from "./engine.js";
 import type { CellErrorCode, CellScalar, CellStyle } from "./types/cell.js";
 import type { MergeRange, SheetId } from "./types/coordinates.js";
 import type { XlsxRowRun } from "./xlsx-cells.js";
@@ -202,20 +208,27 @@ export class XlsxFile {
     return new XlsxFile(cells, hasMacros, limits);
   }
 
-  get #open(): XlsxExport {
+  /** After a trap the engine's objects can't be freed, so it has to stop before `dispose`. */
+  #call<T>(work: (file: XlsxExport) => T): T {
     if (engineGeneration() !== this.#generation) throw engineFailedError();
     if (this.#is_disposed) throw new Error("the XLSX file is over");
-    return this.#file;
+    try {
+      return work(this.#file);
+    } catch (error) {
+      throw engineFailure(error, this.#generation);
+    }
   }
 
   addSheet(sheet: XlsxSheetParts): void {
-    this.#open.addSheet(
-      sheet.name,
-      VISIBILITIES.indexOf(sheet.visibility),
-      new Uint32Array(),
-      row_numbers(sheet.rows),
-      [sheet.properties, sheet.beforeCells, sheet.afterCells, sheet.extensions],
-      relationship_texts(sheet.relationships),
+    this.#call((file) =>
+      file.addSheet(
+        sheet.name,
+        VISIBILITIES.indexOf(sheet.visibility),
+        new Uint32Array(),
+        row_numbers(sheet.rows),
+        [sheet.properties, sheet.beforeCells, sheet.afterCells, sheet.extensions],
+        relationship_texts(sheet.relationships),
+      ),
     );
   }
 
@@ -234,7 +247,7 @@ export class XlsxFile {
     const { cells: store_cells } = this;
     if (store_cells === undefined) throw new Error("the XLSX file has no store");
     const { styles } = store_cells;
-    const pairs = store_cells.columnStyles(sheet);
+    const pairs = this.#call(() => store_cells.columnStyles(sheet));
     const formats = new Uint32Array((pairs.length / 2) * 3);
     for (let pair = 0; 2 * pair < pairs.length; pair++) {
       const column = pairs[2 * pair]!;
@@ -245,14 +258,14 @@ export class XlsxFile {
 
     const merged = Uint32Array.from(merges.flatMap(({ r0, c0, r1, c1 }) => [r0, c0, r1, c1]));
     const handle = store_cells.handleOf(sheet);
-    this.#open.startSheet(handle, formats, merged, ...cell_lists(replaced));
+    this.#call((file) => file.startSheet(handle, formats, merged, ...cell_lists(replaced)));
     const count_before = this.#cell_count;
     for (let has_more = true; has_more;) {
-      has_more = store_cells.writeRows(this.#open, SLICE_ROWS, spell);
-      this.#cell_count = count_before + this.#open.cellCount();
+      has_more = this.#call((file) => store_cells.writeRows(file, SLICE_ROWS, spell));
+      this.#cell_count = count_before + this.#call((file) => file.cellCount());
       yield;
     }
-    this.#open.finishSheet();
+    this.#call((file) => file.finishSheet());
     this.#collect_lost(sheet);
   }
 
@@ -263,38 +276,42 @@ export class XlsxFile {
 
   /** Writes the next sheet with cells that no store has. Each group goes on by row and column. */
   *writePlainSheet(groups: Iterable<readonly XlsxCellToWrite[]>): Generator<void, void> {
-    this.#open.startPlainSheet();
+    this.#call((file) => file.startPlainSheet());
     for (const cells of groups) {
-      this.#open.cells(...cell_lists(cells));
+      this.#call((file) => file.cells(...cell_lists(cells)));
       yield;
     }
-    this.#open.finishSheet();
+    this.#call((file) => file.finishSheet());
   }
 
   addPart({ name, contentType: type, data, keptRelationships: kept }: XlsxPart): void {
     const links = relationship_texts(kept);
-    if (data instanceof Uint8Array) this.#open.addPart(name, type, [], links, data);
-    else this.#open.copyPart(name, type, links, data.deflated, data.checksum, data.size);
+    this.#call((file) => {
+      if (data instanceof Uint8Array) file.addPart(name, type, [], links, data);
+      else file.copyPart(name, type, links, data.deflated, data.checksum, data.size);
+    });
   }
 
   finish(workbook: XlsxWorkbookParts): void {
-    this.#open.finish(
-      workbook.formats,
-      [
-        workbook.views,
-        workbook.externalReferences,
-        workbook.names,
-        workbook.calculation,
-        workbook.afterCalculation,
-      ],
-      relationship_texts(workbook.relationships),
-      relationship_texts(workbook.packageRelationships),
+    this.#call((file) =>
+      file.finish(
+        workbook.formats,
+        [
+          workbook.views,
+          workbook.externalReferences,
+          workbook.names,
+          workbook.calculation,
+          workbook.afterCalculation,
+        ],
+        relationship_texts(workbook.relationships),
+        relationship_texts(workbook.packageRelationships),
+      ),
     );
   }
 
   /** The bytes since the last call. */
   take(): Uint8Array {
-    return this.#open.take();
+    return this.#call((file) => file.take());
   }
 
   /** The formulas of the finished sheets that the file has as values. */
@@ -310,7 +327,7 @@ export class XlsxFile {
   }
 
   #collect_lost(sheet: SheetId): void {
-    const texts = this.#open.takeWarnings();
+    const texts = this.#call((file) => file.takeWarnings());
     for (let at = 0; at < texts.length; at += WARNING_TEXTS) {
       const [kind = "", place = "", formula = "", reason = ""] = texts.slice(at);
       const [row = 0, col = 0] = place.split(" ").map(Number);
