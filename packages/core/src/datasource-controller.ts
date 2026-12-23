@@ -12,11 +12,19 @@ import {
   type VisibleWaitSample,
 } from "./datasource-intervals.js";
 import { ScrollAxisMotion } from "./datasource-motion.js";
+import type {
+  AbortReason,
+  ColumnSchema,
+  SchemaSnapshot,
+  PendingDemand,
+  ActiveRequest,
+} from "./datasource-requests.js";
 import { errorMessage } from "./error-text.js";
 import { datasourceFailure } from "./errors.js";
 import type { SheetwriteStore } from "./store.js";
 import { storeEngine } from "./store/engine-registry.js";
-import type { CellAddress, SheetId } from "./types/coordinates.js";
+import { rangeContains } from "./store/ranges.js";
+import type { CellAddress, Range, SheetId } from "./types/coordinates.js";
 import type {
   DataSource,
   DataSourceColumnBand,
@@ -74,19 +82,6 @@ export function installDatasourceClockForTest(now: () => number): () => void {
   };
 }
 
-type RequestPriority = "visible" | "speculative";
-
-/**
- * Who asked for the rows, which decides when a request for them is obsolete:
- * the view, a formula in the view, `ensureLoaded` (never obsolete), or the
- * prefetch. A prefetch that the view reaches gets `visible` priority and keeps
- * its origin.
- */
-type RequestOrigin = "view" | "formula" | "durable" | "prefetch";
-type AbortReason = "obsolete" | "reversal" | "jump" | "reset" | "destroy";
-
-type ColumnSchema = readonly { readonly key: string }[];
-
 export interface DatasourceControllerOptions {
   datasource?: DataSource;
   loadable: SheetwriteStore | null;
@@ -97,6 +92,8 @@ export interface DatasourceControllerOptions {
   revision: () => number;
   isCellNewerThan: (address: CellAddress, revision: number) => boolean;
   retainRevision: (revision: number) => () => void;
+  /** The cells of own edits that an answer may not contain yet. */
+  unconfirmedAreas?: () => readonly Range[];
   onRowsLoaded: () => void;
   /** Called when the view starts or stops waiting on `getRows` for rows it shows. */
   onVisibleWaitChange?: (waiting: boolean) => void;
@@ -107,43 +104,6 @@ export interface DatasourceControllerOptions {
   ) => void;
   /** Monotonic clock injection for deterministic residency traces. */
   now?: () => number;
-}
-
-interface SchemaSnapshot {
-  readonly sheet: SheetId;
-  readonly keys: readonly string[];
-  readonly singletonIndices: Map<number, readonly number[]>;
-  allIndices?: readonly number[];
-  allBands?: readonly DataSourceColumnBand[];
-}
-
-interface PendingDemand extends RowBand {
-  readonly columns: readonly number[];
-  readonly origin: RequestOrigin;
-  readonly priority: RequestPriority;
-  readonly direction: -1 | 0 | 1;
-  /** Pages in a row that came back without any of these rows. */
-  readonly attempt: number;
-  /** Requests in a row that failed for these rows. */
-  readonly failures: number;
-}
-
-interface ActiveRequest extends RowBand {
-  readonly id: number;
-  readonly sheet: SheetId;
-  readonly columns: readonly number[];
-  readonly bands: readonly DataSourceColumnBand[];
-  readonly schema: SchemaSnapshot;
-  readonly revision: number;
-  readonly controller: AbortController;
-  readonly releaseRevision: () => void;
-  origin: RequestOrigin;
-  priority: RequestPriority;
-  direction: -1 | 0 | 1;
-  readonly attempt: number;
-  readonly failures: number;
-  /** Controller clock time the request was sent. */
-  readonly startedAt: number;
 }
 
 export interface DatasourcePrefetchTelemetry {
@@ -456,7 +416,7 @@ export class DatasourceController {
       row_move.reversal || row_move.jump,
     );
 
-    this.refresh_paged_residency(this.options.loadable, bounds.start, bounds.end, columns);
+    this.refresh_residency(this.options.loadable, bounds.start, bounds.end, columns);
     this.visible_wait_started.retain(columns, bounds.start, bounds.end, this.owners);
 
     for (const column of columns) {
@@ -997,7 +957,7 @@ export class DatasourceController {
     loadable: SheetwriteStore,
     demand: PendingDemand,
   ): boolean {
-    this.refresh_paged_residency(loadable, demand.start, demand.end, demand.columns);
+    this.refresh_residency(loadable, demand.start, demand.end, demand.columns);
     for (const column of demand.columns) {
       let row = demand.start;
       while (row < demand.end) {
@@ -1106,6 +1066,7 @@ export class DatasourceController {
       bands,
       schema,
       revision,
+      unconfirmed: this.options.unconfirmedAreas?.() ?? [],
       controller,
       releaseRevision: this.options.retainRevision(revision),
       origin,
@@ -1156,14 +1117,28 @@ export class DatasourceController {
         const loaded_end = page.start + page.rows.length;
         const progressed = page.rows.length > 0 && response_columns.length > 0;
         if (progressed) {
-          loadable.loadPage(active_request.sheet, page.start, page.columns, page.rows, (address) =>
-            this.options.isCellNewerThan(address, revision),
-          );
+          const loads = storeEngine(loadable)?.loads;
+          const { sheet, unconfirmed } = active_request;
+          loadable.loadPage(sheet, page.start, page.columns, page.rows, (cell) => {
+            if (this.options.isCellNewerThan(cell, revision)) return true;
+            // An edit restored after a reload can cover cells that no page brought yet.
+            return (
+              unconfirmed.some((area) => rangeContains(area, cell)) &&
+              loads?.isUnread(cell.sheet, cell.row, cell.col) !== true
+            );
+          });
           if (!this.is_out(active_request)) return;
           this.loaded.add(response_columns, page.start, loaded_end);
           // Cells that changed since the request and aren't known completely are asked for again.
-          const loads = storeEngine(loadable)?.loads;
-          loads?.removeIncomplete(this.loaded, request.sheet, page.columns, page.start, loaded_end);
+          const waiting = this.options.unconfirmedAreas?.() ?? [];
+          loads?.removeIncomplete(
+            this.loaded,
+            sheet,
+            page.columns,
+            page.start,
+            loaded_end,
+            waiting,
+          );
           this.record_completed_waits(response_columns, page.start, loaded_end);
           this.record_fetch_time(this.now() - active_request.startedAt);
           this.options.onRowsLoaded();
@@ -1660,7 +1635,8 @@ export class DatasourceController {
   }
 
   /**
-   * Align the known loaded bands with what the paged store actually holds.
+   * Align the known loaded bands with what the store actually holds. Stale cells aren't
+   * loaded; the rest is about paged stores, which drop rows that they can load again.
    *
    * A row band the store holds in full is added outright. Otherwise one span
    * call per column returns the loaded runs, and every band row outside a run is
@@ -1668,7 +1644,7 @@ export class DatasourceController {
    * that exposes no engine (a stand-in implementing the public surface only)
    * is probed one row band at a time.
    */
-  private refresh_paged_residency(
+  private refresh_residency(
     loadable: SheetwriteStore | null,
     start: number,
     end: number,
@@ -1676,13 +1652,16 @@ export class DatasourceController {
   ): void {
     if (!loadable || columns.length === 0) return;
     const sheet = this.options.activeSheet();
-    if (!loadable.isPaged(sheet)) return;
     const engine = storeEngine(loadable);
-    if (loadable.areColumnsFullyLoaded(sheet, start, end, columns)) {
-      this.loaded.add(columns, start, end);
-      engine?.loads.removeUnformatted(this.loaded, sheet, columns, start, end);
-      return;
+    const is_paged = loadable.isPaged(sheet);
+    const is_full = is_paged && loadable.areColumnsFullyLoaded(sheet, start, end, columns);
+    if (is_full) this.loaded.add(columns, start, end);
+    if (engine?.loads.hasStale) {
+      const waiting = this.options.unconfirmedAreas?.() ?? [];
+      engine.loads.removeStale(this.loaded, sheet, columns, start, end, waiting);
     }
+    if (!is_paged || is_full) return;
+
     for (const column of columns) {
       const resident = this.loaded.rows(column);
       if (!resident) continue;

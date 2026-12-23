@@ -21,6 +21,8 @@ export interface GridTransactionAdmissionGuard {
   reserve(operations: readonly DocumentOp[]): GridTransactionAdmissionDecision;
   /** The guard never changes the operations it receives, so measurements stay valid. */
   readonly preservesOperations?: true;
+  /** Applied edits that the server hasn't confirmed, as they are on the sheet now. */
+  unconfirmed?(): readonly DocumentOp[];
 }
 
 const guards_by_grid = new WeakMap<Grid, Set<GridTransactionAdmissionGuard>>();
@@ -99,6 +101,11 @@ export function registerGridTransactionAdmission(
 /** Document replacement cannot run while a session owns local admission. */
 export function hasGridTransactionAdmission(grid: Grid): boolean {
   return (guards_by_grid.get(grid)?.size ?? 0) > 0;
+}
+
+/** Edits of this grid that an answer of its data source may not contain yet. */
+export function unconfirmedEdits(grid: Grid): readonly DocumentOp[] {
+  return Array.from(guards_by_grid.get(grid) ?? []).flatMap((guard) => guard.unconfirmed?.() ?? []);
 }
 
 export function beginGridTransactionAdmission(

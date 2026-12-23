@@ -8,6 +8,7 @@ import { type RowBand, SparseColumnIntervals } from "../datasource-intervals.js"
 import {
   type AxisEditOp,
   cellsReadToApply,
+  isAxisEdit,
   movedCellBounds,
   patchSheetId,
 } from "../operation-facts.js";
@@ -111,7 +112,7 @@ class RangeCollector {
 export interface SkippedCell {
   readonly row: number;
   readonly col: number;
-  /** Otherwise only its format is unknown. */
+  /** Otherwise it is stale. */
   readonly isUnread: boolean;
 }
 
@@ -127,12 +128,16 @@ export class CellLoads {
    * `null` when every cell is known.
    */
   private blanks: Map<SheetId, SparseColumnIntervals> | null;
-  /** Cells whose value someone else wrote before their page came, so their format is unknown. */
-  private readonly unformatted = new Map<SheetId, SparseColumnIntervals>();
+  /**
+   * Cells that show what the grid knows and that the source is asked for again: a format that
+   * never came, or cells that someone else moved. A page can hold those as they are after the
+   * move, and come before the grid hears of it, which then moves them a second time.
+   */
+  private readonly stale = new Map<SheetId, SparseColumnIntervals>();
   /** Whether the cut or sort that applies now moves and covers only known cells. */
   private moves_known_cells = false;
-  /** Whether it moves or covers a cell whose format is unknown. */
-  private moves_unformatted_cells = false;
+  /** Whether it moves or covers a stale cell. */
+  private moves_stale_cells = false;
 
   constructor(
     private wasm: CellStore,
@@ -172,22 +177,22 @@ export class CellLoads {
     skipped: readonly SkippedCell[] = [],
   ): void {
     const blanks = this.blanks?.get(sheet);
-    const unformatted = this.unformatted.get(sheet);
+    const stale = this.stale.get(sheet);
     for (const band of bands) {
       if (blanks) this.written(blanks, band.start, band.end, start, end);
-      unformatted?.remove(column_indices(band.start, band.end), start, end);
+      stale?.remove(column_indices(band.start, band.end), start, end);
     }
 
     for (const { row, col, isUnread: is_unread } of skipped) {
-      if (!is_unread) unformatted?.add([col], row, row + 1);
+      if (!is_unread) stale?.add([col], row, row + 1);
       else if (!this.paged) blanks?.removeColumn(col, row, row + 1);
     }
   }
 
-  /** Null for a cell that is known with its value and its format. */
+  /** Null for a cell that is known and not stale. */
   incomplete(sheet: SheetId, row: number, col: number): SkippedCell | null {
     if (this.isUnread(sheet, row, col)) return { row, col, isUnread: true };
-    const rows = this.unformatted.get(sheet)?.rows(col);
+    const rows = this.stale.get(sheet)?.rows(col);
     return rows?.intersects(row, row + 1) ? { row, col, isUnread: false } : null;
   }
 
@@ -198,6 +203,7 @@ export class CellLoads {
     bands: readonly DataSourceColumnBand[],
     start: number,
     end: number,
+    waiting: readonly Range[] = [],
   ): void {
     for (const band of bands) {
       const range = {
@@ -210,23 +216,43 @@ export class CellLoads {
         loaded.remove(columns, unread.start.row, unread.end.row + 1);
       }
 
-      this.removeUnformatted(loaded, sheet, column_indices(band.start, band.end), start, end);
+      const columns = column_indices(band.start, band.end);
+      this.removeStale(loaded, sheet, columns, start, end, waiting);
     }
   }
 
-  /** Takes the cells whose value is known and whose format is not out of `loaded`. */
-  removeUnformatted(
+  get hasStale(): boolean {
+    return this.stale.size > 0;
+  }
+
+  /**
+   * Takes the stale cells out of `loaded`, except those in `waiting`: an answer can't bring them
+   * before the server has the edits there, so asking would only go on and on.
+   */
+  removeStale(
     loaded: SparseColumnIntervals,
     sheet: SheetId,
     columns: readonly number[],
     start: number,
     end: number,
+    waiting: readonly Range[] = [],
   ): void {
-    const unformatted = this.unformatted.get(sheet);
-    if (!unformatted) return;
+    const stale = this.stale.get(sheet);
+    if (!stale) return;
     for (const column of columns) {
-      for (const rows of unformatted.rows(column)?.intersections(start, end) ?? []) {
+      const stale_rows = stale.rows(column);
+      if (!stale_rows) continue;
+      for (const rows of stale_rows.intersections(start, end)) {
         loaded.removeColumn(column, rows.start, rows.end);
+      }
+
+      for (const area of waiting) {
+        if (area.sheet !== sheet || column < area.start.col || column > area.end.col) continue;
+        const [first, last] = [Math.max(start, area.start.row), Math.min(end, area.end.row + 1)];
+        if (first >= last) continue;
+        for (const rows of stale_rows.intersections(first, last)) {
+          loaded.add([column], rows.start, rows.end);
+        }
       }
     }
   }
@@ -237,7 +263,7 @@ export class CellLoads {
     if (patch.op === "moveCells" || patch.op === "permuteRows") {
       const blocks = moved_blocks(patch);
       this.moves_known_cells = blocks.every((block) => this.within(block, 1) === null);
-      this.moves_unformatted_cells = blocks.some((block) => this.has_unformatted(block));
+      this.moves_stale_cells = blocks.some((block) => this.has_stale(block));
       return;
     }
 
@@ -245,7 +271,7 @@ export class CellLoads {
     if (patch.op === "set") {
       const { sheet, row, col } = patch.addr;
       if (patch.style !== undefined || !this.isUnread(sheet, row, col)) return;
-      this.unformatted_in(sheet).add([col], row, row + 1);
+      this.stale_in(sheet).add([col], row, row + 1);
       return;
     }
 
@@ -253,22 +279,22 @@ export class CellLoads {
     for (const { sheet, start, end } of this.within(patch.range, Number.POSITIVE_INFINITY)
       ?.ranges ?? []) {
       const columns = column_indices(start.col, end.col + 1);
-      this.unformatted_in(sheet).add(columns, start.row, end.row + 1);
+      this.stale_in(sheet).add(columns, start.row, end.row + 1);
     }
   }
 
-  private has_unformatted({ sheet, start, end }: Range): boolean {
-    const unformatted = this.unformatted.get(sheet);
+  private has_stale({ sheet, start, end }: Range): boolean {
+    const stale = this.stale.get(sheet);
     return column_indices(start.col, end.col + 1).some((column) =>
-      unformatted?.rows(column)?.intersects(start.row, end.row + 1),
+      stale?.rows(column)?.intersects(start.row, end.row + 1),
     );
   }
 
-  private unformatted_in(sheet: SheetId): SparseColumnIntervals {
-    let cells = this.unformatted.get(sheet);
+  private stale_in(sheet: SheetId): SparseColumnIntervals {
+    let cells = this.stale.get(sheet);
     if (!cells) {
       cells = new SparseColumnIntervals();
-      this.unformatted.set(sheet, cells);
+      this.stale.set(sheet, cells);
     }
     return cells;
   }
@@ -398,9 +424,29 @@ export class CellLoads {
     return { status: "incomplete", loadedCells: loaded_cells, totalCells: total_cells };
   }
 
-  follow(patch: DocumentOp): void {
-    const { blanks } = this;
-    if (blanks === null) return;
+  /** After `patch` applied. */
+  follow(patch: DocumentOp, isFromOthers = false): void {
+    if (this.blanks === null) return;
+    this.follow_blanks(patch, this.blanks);
+    if (isFromOthers) this.ask_again_for_moved(patch);
+  }
+
+  private ask_again_for_moved(patch: DocumentOp): void {
+    let areas: readonly Range[] = [];
+    if (patch.op === "moveCells" || patch.op === "permuteRows") areas = moved_blocks(patch);
+    else if (isAxisEdit(patch)) {
+      const { rowCount: row_count, columns } = this.sheets.sheetMeta(patch.sheet);
+      const end = { row: row_count - 1, col: columns.length - 1 };
+      areas = [{ sheet: patch.sheet, start: { row: 0, col: 0 }, end }];
+    }
+
+    for (const { sheet, start, end } of areas) {
+      if (this.complete.has(sheet) || end.row < start.row) continue;
+      this.stale_in(sheet).add(column_indices(start.col, end.col + 1), start.row, end.row + 1);
+    }
+  }
+
+  private follow_blanks(patch: DocumentOp, blanks: Map<SheetId, SparseColumnIntervals>): void {
     switch (patch.op) {
       case "addSheet":
         blanks.set(patch.sheet.id, this.added_sheet_blanks(patch.sheet));
@@ -519,7 +565,7 @@ export class CellLoads {
   forget({ sheet, start, end }: Range): void {
     const columns = column_indices(start.col, end.col + 1);
     this.blanks?.get(sheet)?.remove(columns, start.row, end.row + 1);
-    this.unformatted.get(sheet)?.remove(columns, start.row, end.row + 1);
+    this.stale.get(sheet)?.remove(columns, start.row, end.row + 1);
     if (this.paged) {
       this.wasm.unloadRange(this.sheets.handleOf(sheet), start.row, start.col, end.row, end.col);
     }
@@ -528,13 +574,13 @@ export class CellLoads {
   removeSheet(sheet: SheetId): void {
     this.complete.delete(sheet);
     this.blanks?.delete(sheet);
-    this.unformatted.delete(sheet);
+    this.stale.delete(sheet);
   }
 
   clear(): void {
     this.complete.clear();
     this.blanks?.clear();
-    this.unformatted.clear();
+    this.stale.clear();
   }
 
   private written(
@@ -572,8 +618,8 @@ export class CellLoads {
     }
 
     shift_cells(known, patch);
-    const unformatted = this.unformatted.get(patch.sheet);
-    if (unformatted) shift_cells(unformatted, patch);
+    const stale = this.stale.get(patch.sheet);
+    if (stale) shift_cells(stale, patch);
 
     if (patch.op === "addRows") {
       known.add(column_indices(0, columns.length), patch.at, patch.at + patch.count);
@@ -588,8 +634,8 @@ export class CellLoads {
       const { sheet, start, end } = block;
       const columns = column_indices(start.col, end.col + 1);
       // Asking again for a whole block is simpler than following each cell, and rare.
-      if (this.moves_unformatted_cells) {
-        this.unformatted_in(sheet).add(columns, start.row, end.row + 1);
+      if (this.moves_stale_cells) {
+        this.stale_in(sheet).add(columns, start.row, end.row + 1);
       }
 
       if (this.moves_known_cells) this.blanksWritten(block);

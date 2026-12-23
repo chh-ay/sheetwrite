@@ -3620,7 +3620,7 @@ export class StoreDataEngine {
             break;
           }
           applied_patches.push(...run.patches);
-          for (const written of run.patches) this.loads.follow(written);
+          for (const written of run.patches) this.loads.follow(written, remoteLoad);
           touched_sheets.add(run.bounds.sheet);
           continue;
         }
@@ -3652,7 +3652,7 @@ export class StoreDataEngine {
         }
 
         applied_patches.push(patch);
-        this.loads.follow(patch);
+        this.loads.follow(patch, remoteLoad);
 
         if (afterApply) {
           const restores_around =

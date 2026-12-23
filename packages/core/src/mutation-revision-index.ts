@@ -1,7 +1,9 @@
 import { movedCellBounds } from "./operation-facts.js";
 import { normalizedRange } from "./store/ranges.js";
+import { unconfirmedEdits } from "./transaction-admission.js";
 import type { CellAddress, Range } from "./types/coordinates.js";
 import type { DocumentOp } from "./types/document.js";
+import type { Grid } from "./types/grid.js";
 
 interface RevisionRectangle {
   readonly range: Range;
@@ -49,36 +51,11 @@ export class MutationRevisionIndex {
   record(operations: readonly DocumentOp[], revision: number): void {
     if (this.retained_requests === 0) return;
 
-    for (const operation of operations) {
-      switch (operation.op) {
-        case "set":
-          this.record_point(operation.addr, revision);
-          break;
-        case "setRange": {
-          const range = normalizedRange(operation.range);
-          for (const cell of operation.cells) {
-            this.record_point(
-              {
-                sheet: range.sheet,
-                row: range.start.row + cell.rowOffset,
-                col: range.start.col + cell.colOffset,
-              },
-              revision,
-            );
-          }
-          break;
-        }
-        case "setBlock":
-        case "restoreBlock":
-        case "permuteRows":
-        case "clearRange":
-        case "setRangeStyle":
-          this.rectangles.push({ range: normalizedRange(operation.range), revision });
-          break;
-        case "moveCells":
-          for (const range of movedCellBounds(operation)) this.rectangles.push({ range, revision });
-          break;
-      }
+    for (const range of operations.flatMap(edited_areas)) {
+      const { sheet, start, end } = range;
+      if (start.row === end.row && start.col === end.col) {
+        this.record_point({ sheet, ...start }, revision);
+      } else this.rectangles.push({ range, revision });
     }
     this.prune();
   }
@@ -132,6 +109,38 @@ export class MutationRevisionIndex {
       if (revision <= oldest) this.points.delete(key);
     }
     this.rectangles = this.rectangles.filter((rectangle) => rectangle.revision > oldest);
+  }
+}
+
+/** The cells of edits that the server may not have, as they are on the sheet now. */
+export function unconfirmedAreas(grid: Grid): readonly Range[] {
+  return unconfirmedEdits(grid).flatMap(edited_areas);
+}
+
+/** The cells that `operation` writes; none for one that inserts, removes or moves whole lines. */
+function edited_areas(operation: DocumentOp): Range[] {
+  switch (operation.op) {
+    case "set": {
+      const { sheet, row, col } = operation.addr;
+      return [{ sheet, start: { row, col }, end: { row, col } }];
+    }
+    case "setRange": {
+      const { sheet, start } = normalizedRange(operation.range);
+      return operation.cells.map((cell) => {
+        const place = { row: start.row + cell.rowOffset, col: start.col + cell.colOffset };
+        return { sheet, start: place, end: place };
+      });
+    }
+    case "setBlock":
+    case "restoreBlock":
+    case "permuteRows":
+    case "clearRange":
+    case "setRangeStyle":
+      return [normalizedRange(operation.range)];
+    case "moveCells":
+      return movedCellBounds(operation);
+    default:
+      return [];
   }
 }
 

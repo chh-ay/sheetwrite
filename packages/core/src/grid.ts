@@ -127,7 +127,7 @@ import {
 import { type MergeWarning, mergeSelection } from "./merge-command.js";
 import type { MoveGrips } from "./move-grips.js";
 import { type MoveLinesHost, moveSelected } from "./move-lines.js";
-import { MutationRevisionIndex, type MutationRevisionStats } from "./mutation-revision-index.js";
+import { MutationRevisionIndex, unconfirmedAreas } from "./mutation-revision-index.js";
 import type { NoteCell, NotedCell, NotePopover, NotePopoverDependencies } from "./note-popover.js";
 import { attachNoticeCenter } from "./notices.js";
 import { trimNumberTexts } from "./number-texts.js";
@@ -1248,9 +1248,9 @@ export class GridImpl implements Grid {
         activeSheet: () => this.active_sheet,
         rowCount: (sheet_id) => this.sheet(sheet_id).rowCount,
         revision: () => this.store_epoch,
-        isCellNewerThan: (address, revision) =>
-          this.mutation_revisions.isNewerThan(address, revision),
+        isCellNewerThan: (cell, revision) => this.mutation_revisions.isNewerThan(cell, revision),
         retainRevision: (revision) => this.mutation_revisions.retainRevision(revision),
+        unconfirmedAreas: () => unconfirmedAreas(this),
         onRowsLoaded: () => {
           this.store_epoch += 1;
           this.window_content_revision += 1;
@@ -4012,7 +4012,7 @@ export class GridImpl implements Grid {
   }
 
   /** Internal structural counters used by allocation regression tests and range benchmarks. */
-  getMutationRevisionStats(): MutationRevisionStats {
+  getMutationRevisionStats(): ReturnType<MutationRevisionIndex["stats"]> {
     return this.mutation_revisions.stats();
   }
 

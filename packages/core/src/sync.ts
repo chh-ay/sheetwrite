@@ -23,6 +23,7 @@ import { upgradeOldCommit } from "./old-saves.js";
 import { cloneJsonValue } from "./plain-data.js";
 import { changesStructure, type RebaseConflict, rebaseDocumentOperations } from "./rebase.js";
 import { restoreProvenanceOf } from "./restore-commit.js";
+import { storeEngine } from "./store/engine-registry.js";
 import {
   connectionFailure,
   sendsLocalEdits,
@@ -404,6 +405,7 @@ export class SyncCoordinator {
     this.dispose_grid = registerGridTransactionAdmission(grid, {
       reserve: (operations) => this.reserve_local_transaction(operations),
       preservesOperations: true,
+      unconfirmed: () => this.queue.toArray().flatMap((record) => record.operations),
     });
     this.ready_promise = this.hydrating
       ? Promise.resolve()
@@ -417,13 +419,11 @@ export class SyncCoordinator {
             this.emit({ type: "storage-error", error: failure });
           })
       : Promise.resolve();
-    if (this.hydrating) {
-      void this.ready_promise.then(() => {
-        if (sendsLocalEdits(this.connection) && this.has_ambiguous_restore()) {
-          void this.flush().catch(() => {});
-        }
-      });
-    }
+    void this.ready_promise.then(() => {
+      if (sendsLocalEdits(this.connection) && this.has_ambiguous_restore()) {
+        void this.flush().catch(() => {});
+      }
+    });
   }
 
   /** The last server version applied, from acknowledgements and remote operations. */
@@ -722,9 +722,7 @@ export class SyncCoordinator {
   ): Promise<void> {
     if (this.destroyed) return;
     assertPersistenceResponse(response, this.limits);
-    if (requested_mutation_id !== undefined) {
-      assertMutationId(requested_mutation_id, this.limits);
-    }
+    if (requested_mutation_id !== undefined) assertMutationId(requested_mutation_id, this.limits);
 
     if (response.status === "conflict") {
       const id = requested_mutation_id;
@@ -851,6 +849,7 @@ export class SyncCoordinator {
     this.pending.delete(id);
     if (this.destroyed) return;
     this.retain_acknowledgement(id);
+    if (storeEngine(this.grid.store)?.loads.hasStale) this.grid.refresh();
     this.emit_state();
     this.emit({
       type: "acknowledged",
