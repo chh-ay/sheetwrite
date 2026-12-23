@@ -1,0 +1,315 @@
+//! The order in which spills, and the formulas that read them, calculate.
+
+use std::collections::BTreeMap;
+
+use super::*;
+
+const ROWS: usize = 9;
+const COLUMNS: usize = 6;
+
+type Inputs = BTreeMap<(usize, usize), String>;
+
+fn write(store: &mut CellStore, (row, column): (usize, usize), input: &str) {
+    match input.parse() {
+        Ok(number) => {
+            store.set_number(0, row, column, number, 0);
+        }
+        Err(_) if input.is_empty() => {
+            store.clear_cell(0, row, column, 0);
+        }
+        Err(_) => {
+            store.set_formula(0, row, column, input, 0);
+        }
+    }
+}
+
+/// Room for every spill of [`random_input`] beside and below its cells, so
+/// that none runs over the sheet's edge.
+fn sheet_with(inputs: &Inputs) -> CellStore {
+    let mut store = CellStore::new();
+    store.add_sheet(2 * COLUMNS, 2 * ROWS);
+    for (&cell, input) in inputs {
+        write(&mut store, cell, input);
+    }
+    store.commit_sources();
+    store
+}
+
+fn sheet_of(cells: &[(&str, &str)]) -> CellStore {
+    let cells = cells.iter();
+    sheet_with(
+        &cells
+            .map(|&(name, input)| (cell_named(name), input.to_owned()))
+            .collect(),
+    )
+}
+
+fn all_shown(store: &CellStore) -> Vec<String> {
+    let cells = (0..2 * ROWS).flat_map(|row| (0..2 * COLUMNS).map(move |column| (row, column)));
+    cells
+        .map(|(row, column)| shown(store, 0, row, column))
+        .collect()
+}
+
+/// Spills that size each other, fill cells that others read, and get into
+/// each other's way, with readers of every kind.
+fn random_input(seed: &mut u32) -> String {
+    let mut draw = |limit| xorshift(seed, limit);
+    if draw(10) > 5 {
+        let number = draw(6);
+        return if number == 5 {
+            String::new()
+        } else {
+            number.to_string()
+        };
+    }
+
+    let mut cell = || {
+        format!(
+            "{}{}",
+            char::from(b'A' + draw(COLUMNS) as u8),
+            draw(ROWS) + 1
+        )
+    };
+    let (one, other, size) = (cell(), cell(), format!("MOD(ABS(N({})),3)+1", cell()));
+    match draw(15) {
+        0 => format!("=SEQUENCE({})", draw(4) + 1),
+        1 => format!("=SEQUENCE({size})"),
+        2 => format!("=SEQUENCE(1,{size})"),
+        3 => format!("=SEQUENCE({size})+N({one})"),
+        4 => format!("=SEQUENCE(IF(COUNT({one}:{other})>2,1,3))"),
+        5 => format!("=SEQUENCE(IF(ISERROR({one}),1,2))"),
+        6 => format!("=SUM({one}:{other})"),
+        7 => format!("=COUNT({one}:{other})"),
+        8 => format!("={one}+1"),
+        9 => format!("=IFERROR({one},7)"),
+        10 => format!("={one}:{other}"),
+        11 => format!("=SUM({one}#)"),
+        12 => format!("=INDIRECT(\"{one}\")+1"),
+        13 => format!("=OFFSET({one},0,0,{size},1)"),
+        _ => format!("=IF(N({one})>2,SUM({one}:{other}),1)"),
+    }
+}
+
+/// Whether two spills want one cell. Who holds it depends on who had it before.
+fn is_contested(store: &CellStore) -> bool {
+    store.sheets[SheetHandle::from_raw(0)]
+        .spill
+        .blocked_ranges()
+        .next()
+        .is_some()
+}
+
+#[test]
+fn after_each_edit_every_formula_shows_what_it_gives_alone() {
+    let mut seed = 0x2545_F491;
+    let (mut checked, mut with_loops) = (0, 0);
+    for _ in 0..400 {
+        let mut inputs = Inputs::new();
+        let mut store = sheet_with(&inputs);
+        for step in 0..6 {
+            let count = if step == 0 { 9 } else { 2 };
+            for _ in 0..count {
+                let cell = (xorshift(&mut seed, ROWS), xorshift(&mut seed, COLUMNS));
+                let input = random_input(&mut seed);
+                write(&mut store, cell, &input);
+                inputs.insert(cell, input);
+            }
+            store.commit_sources();
+
+            // Beside a loop, COUNT or IFERROR can read the loop's error, which
+            // its cell doesn't show.
+            let loops = store.circular_references();
+            if store.circular.formulas().is_empty() {
+                let alone = store.check_alone();
+                assert!(alone.wrong.is_empty(), "{:?}\n{inputs:?}", alone.wrong);
+                checked += alone.checked;
+            } else {
+                with_loops += 1;
+            }
+
+            let mut fresh = sheet_with(&inputs);
+            if !is_contested(&store) && !is_contested(&fresh) {
+                assert_eq!(all_shown(&store), all_shown(&fresh), "{inputs:?}");
+                assert_eq!(loops, fresh.circular_references(), "{inputs:?}");
+            }
+        }
+    }
+    assert!(
+        checked > 5_000 && with_loops > 500,
+        "{checked}, {with_loops}"
+    );
+}
+
+/// Each case: how row `row` of `rows` is filled, and what the first or last row
+/// shows in column B after F1 went from 1 to 2.
+#[test]
+fn chains_of_spills_run_each_formula_at_most_three_times() {
+    type Chain = (&'static str, fn(usize, usize) -> String, bool, f64);
+    let rows = 300;
+    let chains: [Chain; 4] = [
+        (
+            "each size reads the spill above",
+            |row, _| match row {
+                1 => "=SEQUENCE(1,F1)".to_owned(),
+                _ => format!("=SEQUENCE(1,IF(B{}=2,2,1))", row - 1),
+            },
+            false,
+            2.0,
+        ),
+        (
+            "each size reads the spill below",
+            |row, rows| match row {
+                _ if row == rows => "=SEQUENCE(1,F1)".to_owned(),
+                _ => format!("=SEQUENCE(1,IF(B{}=2,2,1))", row + 1),
+            },
+            true,
+            2.0,
+        ),
+        (
+            "each reads the spill below through OFFSET",
+            |row, rows| match row {
+                _ if row == rows => "=SEQUENCE(1,2,F1)".to_owned(),
+                _ => format!("=OFFSET(A{row},1,0,1,2)+1"),
+            },
+            true,
+            302.0,
+        ),
+        (
+            "each reads all spills below",
+            |row, rows| format!("=SEQUENCE(1,2,F1+COUNT(B{}:B{}))", row + 1, rows + 1),
+            true,
+            302.0,
+        ),
+    ];
+
+    for (name, formula, shows_first, expected) in chains {
+        let mut store = CellStore::new();
+        store.add_sheet(6, rows + 2);
+        store.set_number(0, 0, 5, 1.0, 0);
+        for row in 1..=rows {
+            store.set_formula(0, row - 1, 0, &formula(row, rows), 0);
+        }
+        store.commit_sources();
+
+        store.set_number(0, 0, 5, 2.0, 0);
+        let runs = evaluations(|| {
+            store.commit_sources();
+        });
+        let row = if shows_first { 0 } else { rows - 1 };
+        assert_close(number(&store, 0, row, 1), expected);
+        assert!(runs <= 3 * rows, "{name}: {runs} runs for {rows} formulas");
+    }
+}
+
+#[test]
+fn readers_of_a_blocked_spill_see_it_once_it_has_room() {
+    let mut store = sheet_of(&[
+        ("B6", "=SEQUENCE(4,2)"),
+        ("A7", "=SEQUENCE(2,2)*10"),
+        ("D2", "=A7+1"),
+        ("D3", "=SUM(A7:B8)"),
+        ("D4", "=ROWS(A7#)"),
+        ("E1", "=SEQUENCE(IF(ISERROR(A7),1,2))"),
+    ]);
+    let read = |store: &CellStore| {
+        ["A7", "D2", "D3", "E2"].map(|name| {
+            let (row, column) = cell_named(name);
+            shown(store, 0, row, column)
+        })
+    };
+    let blocked = ["#SPILL!", "#SPILL!", "#SPILL!", ""];
+    assert_eq!(read(&store), blocked);
+
+    write(&mut store, cell_named("B6"), "");
+    store.commit_sources();
+    assert_eq!(read(&store), ["10", "11", "100", "2"]);
+    let (row, column) = cell_named("D4");
+    assert_eq!(shown(&store, 0, row, column), "2");
+
+    write(&mut store, cell_named("B8"), "5");
+    store.commit_sources();
+    assert_eq!(read(&store), blocked);
+}
+
+/// Each loop closes only through cells that a spill fills. In the third, the
+/// spill also runs because a formula of the loop reads it through OFFSET.
+#[test]
+fn a_loop_through_a_spill_shows_0_and_is_listed_until_an_edit_ends_it() {
+    let cases: [(&[(&str, &str)], &str, (&str, &str), &str); 4] = [
+        (&[("B4", "=C3:D5*2")], "B4", ("B4", "=D3:E5*2"), "0"),
+        (
+            &[("A1", "=SEQUENCE(2)*0+B1"), ("B1", "=A2+1")],
+            "A1 B1",
+            ("B1", "=A3+1"),
+            "1",
+        ),
+        (
+            &[
+                ("B6", "=COUNT(C2:D5)"),
+                ("C5", "=SUM(OFFSET(C8,1,0,2,1))"),
+                ("C9", "=SEQUENCE(IF(ISERROR(B6),1,2))"),
+            ],
+            "C5 B6 C9",
+            ("B6", "3"),
+            "1",
+        ),
+        (
+            &[("A1", "=SEQUENCE(C9)*0+B1"), ("B1", "=A2+1"), ("C9", "2")],
+            "A1 B1",
+            ("C9", "1"),
+            "1",
+        ),
+    ];
+
+    for (cells, in_loop, (edited, input), after) in cases {
+        let mut store = sheet_of(cells);
+        let names: Vec<_> = in_loop.split(' ').map(cell_named).collect();
+        let mut listed = vec![names.len() as u32];
+        listed.extend(
+            names
+                .iter()
+                .flat_map(|&(row, column)| [0, row as u32, column as u32]),
+        );
+        assert_eq!(store.circular_references(), listed, "{cells:?}");
+        let spill = cells
+            .iter()
+            .find(|(_, formula)| formula.contains("SEQUENCE") || formula.contains("*2"));
+        let (row, column) = cell_named(spill.unwrap().0);
+        assert_eq!(shown(&store, 0, row, column), "0", "{cells:?}");
+
+        // An edit elsewhere finds the loop again.
+        write(&mut store, (13, 9), "1");
+        store.commit_sources();
+        assert_eq!(store.circular_references(), listed, "{cells:?}");
+
+        write(&mut store, cell_named(edited), input);
+        store.commit_sources();
+        assert_eq!(store.circular_references(), [], "{cells:?}");
+        assert_eq!(shown(&store, 0, row, column), after, "{cells:?}");
+    }
+}
+
+/// A size that is drawn anew each time its formula runs would never settle.
+#[test]
+fn a_random_size_is_drawn_once_in_a_calculation() {
+    let mut store = sheet_of(&[
+        ("A1", "=SEQUENCE(RANDBETWEEN(1,5))"),
+        ("C1", "=SEQUENCE(COUNT(A1:A5))"),
+        ("E1", "=SEQUENCE(COUNT(C1:C5))"),
+        ("F1", "=IF(COUNT(INDIRECT(\"C1:C5\"))=COUNT(A1:A5),1,0)"),
+    ]);
+    for _ in 0..50 {
+        store.recompute(0);
+        let sizes = [0, 2, 4].map(|column| {
+            (0..5)
+                .filter(|&row| !shown(&store, 0, row, column).is_empty())
+                .count()
+        });
+        assert!(
+            sizes[0] > 0 && sizes.iter().all(|&size| size == sizes[0]),
+            "{sizes:?}"
+        );
+        assert_eq!(shown(&store, 0, 0, 5), "1");
+    }
+}

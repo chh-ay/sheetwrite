@@ -37,6 +37,7 @@ mod reference_operators;
 mod sort_order;
 mod spill;
 mod spill_holders;
+mod spill_order;
 mod storage;
 mod structural;
 mod structural_edit;

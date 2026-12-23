@@ -131,6 +131,22 @@ struct PendingAnchor {
 
 type PendingAnchors = FxHashMap<FormulaId, PendingAnchor>;
 
+/// Which spills of a wave ran.
+struct Turns<'a> {
+    spills: &'a PendingAnchors,
+    finished: FxHashSet<FormulaId>,
+    started: FxHashSet<FormulaId>,
+}
+
+/// What a spill's formula gives while its old spill is still in place.
+enum EarlyRun {
+    Gives(Result<EvalMatrix, FormulaError>),
+    /// It read these spills, which have to run first.
+    Meets(Vec<FormulaId>),
+    /// Its old cells have to be cleared first.
+    Unsuitable,
+}
+
 impl CellStore {
     /// Runs the spills of `affected` until none has to run again, and adds the
     /// formulas that their cells reach to `affected`. Returns `false` when the
@@ -259,24 +275,43 @@ impl CellStore {
             self.empty_spill(spills[id].key, settle);
         }
 
+        let mut turns = Turns {
+            spills,
+            finished: in_written_loops,
+            started: FxHashSet::default(),
+        };
         for id in order.formulas {
-            let Some(&anchor) = spills.get(&id) else {
+            if !spills.contains_key(&id) {
                 self.evaluate_one(id, affected, memo);
                 continue;
-            };
-            if in_written_loops.contains(&id) {
-                continue;
             }
-            self.settle_array_anchor(id, anchor, affected, memo, settle);
-            if is_watched {
-                if let Some(range) = self.sheets[anchor.key.sheet]
-                    .spill
-                    .attempt(anchor.key.local())
-                {
-                    let cells = spill_cells(anchor.key.sheet, range);
-                    settle.swing.wanted.insert((cells, id));
+            let mut waiting = vec![id];
+            while let Some(&id) = waiting.last() {
+                if turns.finished.contains(&id) {
+                    waiting.pop();
+                    continue;
                 }
+                turns.started.insert(id);
+                let result = match self.run_before_clearing(id, &turns, affected, memo, settle) {
+                    EarlyRun::Meets(others) => {
+                        waiting.extend(others);
+                        continue;
+                    }
+                    EarlyRun::Gives(result) => Some(result),
+                    EarlyRun::Unsuitable => None,
+                };
+                self.settle_array_anchor(id, spills[&id], result, affected, memo, settle);
+                turns.finished.insert(id);
             }
+        }
+        if is_watched {
+            let wanted = spills.iter().filter_map(|(&id, anchor)| {
+                let range = self.sheets[anchor.key.sheet]
+                    .spill
+                    .attempt(anchor.key.local())?;
+                Some((spill_cells(anchor.key.sheet, range), id))
+            });
+            settle.swing.wanted.extend(wanted);
         }
         if let Some(record) = memo.waves.as_deref().filter(|_| is_watched) {
             settle.swing.ran.extend(record.runs.iter().copied());
@@ -457,12 +492,101 @@ impl CellStore {
         self.note_spill_change(key.sheet, Vec::new(), Some(key.local()), settle);
     }
 
+    /// Runs the spill `id` if OFFSET or INDIRECT choose what it reads. No order
+    /// tells beforehand which spills these are, and until it knows, nothing is
+    /// cleared, so it can step back for them.
+    fn run_before_clearing(
+        &mut self,
+        id: FormulaId,
+        turns: &Turns<'_>,
+        affected: &FormulaWork,
+        memo: &mut FormulaResults,
+        settle: &mut SpillSettle,
+    ) -> EarlyRun {
+        let anchor = turns.spills[&id];
+        let Some(entry) = self.formula_slots.get(id) else {
+            return EarlyRun::Unsuitable;
+        };
+        let held = self.sheets[anchor.key.sheet]
+            .spill
+            .attempt(anchor.key.local());
+        let own = held.map(|range| spill_cells(anchor.key.sheet, range));
+        let is_own = |read: CellRange| own.is_some_and(|own| ranges_meet(read, own));
+        let reads = &entry.reads;
+        if !entry.reads_at_runtime()
+            || self.circular.is_iterating()
+            || reads.ranges.iter().any(|&range| is_own(range))
+            || reads.cells.iter().any(|&cell| is_own(one_cell(cell)))
+        {
+            return EarlyRun::Unsuitable;
+        }
+
+        let can_wait_for = |other: &FormulaId| {
+            turns.spills.contains_key(other)
+                && !turns.finished.contains(other)
+                && !turns.started.contains(other)
+        };
+        let result = match self.evaluate_spill(id, anchor, can_wait_for, affected, memo, settle) {
+            Ok(result) => result,
+            Err(others) => return EarlyRun::Meets(others),
+        };
+        let chosen = memo
+            .waves
+            .as_deref()
+            .and_then(|record| record.chosen.get(&id));
+        if chosen.is_some_and(|reads| reads.ranges.iter().any(|&range| is_own(range))) {
+            return EarlyRun::Unsuitable;
+        }
+        EarlyRun::Gives(result)
+    }
+
+    /// The result of the spill `id`, after the formulas it met without one. When
+    /// `waits_for` holds for some of those, they come back instead.
+    fn evaluate_spill(
+        &mut self,
+        id: FormulaId,
+        anchor: PendingAnchor,
+        waits_for: impl Fn(&FormulaId) -> bool,
+        affected: &FormulaWork,
+        memo: &mut FormulaResults,
+        settle: &mut SpillSettle,
+    ) -> Result<Result<EvalMatrix, FormulaError>, Vec<FormulaId>> {
+        memo.unsettle(id);
+        self.start_formula(id, memo);
+        memo.unfinished.forget_host_calls();
+        settle.spill_work -= settle.charged.remove(&id).unwrap_or(0);
+        let work_before = settle.spill_work;
+        let result = loop {
+            let mut pass = EvalPass {
+                affected,
+                results: memo,
+            };
+            let result = self.run_anchor(id, anchor, &mut pass, settle);
+            if memo.unfinished.is_run_complete() {
+                break Ok(result);
+            }
+
+            settle.spill_work = work_before;
+            let others: Vec<FormulaId> = memo.unfinished.missing_ids().filter(&waits_for).collect();
+            if !others.is_empty() {
+                memo.unfinished.take_missing();
+                break Err(others);
+            }
+            self.finish_missing(id, affected, memo);
+        };
+        settle.charged.insert(id, settle.spill_work - work_before);
+        memo.visiting.remove(id);
+        result
+    }
+
     /// Evaluates the `anchor`, installs its spill, and records in the
-    /// settle what changed and which anchors may spill now.
+    /// settle what changed and which anchors may spill now. `early` is its result
+    /// when it ran already.
     fn settle_array_anchor(
         &mut self,
         id: FormulaId,
         anchor: PendingAnchor,
+        early: Option<Result<EvalMatrix, FormulaError>>,
         affected: &mut FormulaWork,
         memo: &mut FormulaResults,
         settle: &mut SpillSettle,
@@ -477,26 +601,11 @@ impl CellStore {
         data.spill
             .vacate(local, &mut data.cells, &mut settle.vacated_spill);
 
-        memo.unsettle(id);
-        self.start_formula(id, memo);
-        memo.unfinished.forget_host_calls();
-        settle.spill_work -= settle.charged.remove(&id).unwrap_or(0);
-        let work_before = settle.spill_work;
-        let evaluated = loop {
-            let mut pass = EvalPass {
-                affected,
-                results: memo,
-            };
-            let result = self.run_anchor(id, anchor, &mut pass, settle);
-            if memo.unfinished.is_run_complete() {
-                break result;
-            }
-
-            settle.spill_work = work_before;
-            self.finish_missing(id, affected, memo);
-        };
-        settle.charged.insert(id, settle.spill_work - work_before);
-        memo.visiting.remove(id);
+        let evaluated = early.unwrap_or_else(|| {
+            let run = self.evaluate_spill(id, anchor, |_| false, affected, memo, settle);
+            // It waits for none.
+            run.unwrap_or(Err(FormulaError::Value))
+        });
 
         let changed = match evaluated {
             // A reference that resolved to one cell is a plain value, as in
@@ -844,6 +953,14 @@ impl CellStore {
                 .reinstall(range, &mut data.cells, vacated, value_at)
         }
     }
+}
+
+const fn ranges_meet(left: CellRange, right: CellRange) -> bool {
+    left.sheet.raw() == right.sheet.raw()
+        && left.row_start <= right.row_end
+        && right.row_start <= left.row_end
+        && left.col_start <= right.col_end
+        && right.col_start <= left.col_end
 }
 
 const fn one_cell(cell: AbsCellKey) -> CellRange {

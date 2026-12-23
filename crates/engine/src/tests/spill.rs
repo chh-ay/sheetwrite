@@ -139,11 +139,6 @@ fn a_formula_reads_what_a_later_spill_shows() {
 }
 
 /// The row and column of `D5`.
-fn cell_named(name: &str) -> (usize, usize) {
-    let column = usize::from(name.as_bytes()[0] - b'A');
-    (name[1..].parse::<usize>().unwrap() - 1, column)
-}
-
 /// Recorded from Excel 16.0.20625.
 #[test]
 fn a_spill_in_a_table_or_into_one_is_an_error_while_the_table_is_there() {

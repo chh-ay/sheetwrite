@@ -81,6 +81,10 @@ impl UnfinishedFormulas {
         std::mem::take(&mut self.missing)
     }
 
+    pub(super) fn missing_ids(&self) -> impl Iterator<Item = FormulaId> + '_ {
+        self.missing.ids()
+    }
+
     fn queue_missing(&mut self) {
         let count = self.missing.len();
         for position in (0..count).rev() {
