@@ -14,6 +14,9 @@ pub(super) struct SpillLoop {
     pub(super) spills: Vec<FormulaId>,
     /// Its formulas that don't spill.
     pub(super) others: Vec<FormulaId>,
+    /// Whether a spill of it has a range. Otherwise OFFSET or INDIRECT closed it
+    /// between single cells.
+    has_ranges: bool,
 }
 
 /// The waves since the last loop was broken.
@@ -76,6 +79,9 @@ impl CellStore {
 
         let mut ran = FormulaWork::default();
         ran.extend(settle.ran.iter().copied());
+        if !ran.ids().any(|id| held(id).is_some()) {
+            return Vec::new();
+        }
         if has_new_edges {
             self.add_readers_of_spills(&Readers::new(index, &record.chosen), &mut ran);
         }
@@ -86,9 +92,7 @@ impl CellStore {
             chosen: &record.chosen,
             counts: Counts::Proven,
         };
-        self.loops_with(index, (&ran, settle), edges, |id| {
-            settle.anchors.contains(id) || held(id).is_some()
-        })
+        self.loops_with(index, (&ran, settle), edges, |id| held(id).is_some())
     }
 
     /// Whether a dirty cell of the `seeds` sheets holds a formula.
@@ -182,6 +186,7 @@ impl CellStore {
             looping.extend(alone.map(|id| SpillLoop {
                 spills: vec![id],
                 others: Vec::new(),
+                has_ranges: true,
             }));
         }
         looping
@@ -201,13 +206,25 @@ impl CellStore {
         let cells: Vec<AbsCellKey> = open.filter_map(|id| slots.location(id)).collect();
         let components = circular_components(&self.sheets, slots, index, &cells, Some(edges));
         let circular = components.iter().filter(|&(_, is_circular)| is_circular);
-        circular
-            .filter_map(|(members, _)| {
-                let ids = members.iter().filter_map(|&cell| self.formula_id(cell));
-                let (spills, others): (Vec<_>, Vec<_>) = ids.partition(|&id| is_spill(id));
-                (!spills.is_empty()).then_some(SpillLoop { spills, others })
-            })
-            .collect()
+        let groups = circular.map(|(members, _)| {
+            let ids = members.iter().filter_map(|&cell| self.formula_id(cell));
+            ids.partition::<Vec<_>, _>(|&id| is_spill(id))
+        });
+        let with_spills: Vec<_> = groups.filter(|(spills, _)| !spills.is_empty()).collect();
+        if with_spills.is_empty() {
+            return Vec::new();
+        }
+
+        let holding: FxHashSet<FormulaId> = edges.reach.values().collect();
+        let loops = with_spills.into_iter().map(|(spills, others)| {
+            let has_ranges = spills.iter().any(|id| holding.contains(id));
+            SpillLoop {
+                spills,
+                others,
+                has_ranges,
+            }
+        });
+        loops.collect()
     }
 
     /// Clears the spills of `loops`.
@@ -232,7 +249,7 @@ impl CellStore {
     /// now on. A loop of spills alone has none, so there the spills show 0.
     /// Returns whether it iterated.
     fn break_loop(&mut self, spill_loop: SpillLoop, pass: &mut WavePass<'_>) -> bool {
-        let SpillLoop { spills, others } = &spill_loop;
+        let SpillLoop { spills, others, .. } = &spill_loop;
         let mut came_back = true;
         for &id in spills {
             came_back &= !pass.settle.restarted.insert(id);
@@ -263,8 +280,10 @@ impl CellStore {
                 self.show_loop_as_0(id, pass);
             }
         }
-        let SpillLoop { spills, others } = spill_loop;
-        self.circular.add_spill_loop([spills, others].concat());
+        if spill_loop.has_ranges {
+            let formulas = [spill_loop.spills, spill_loop.others].concat();
+            self.circular.add_spill_loop(formulas);
+        }
         iterates_with.is_some()
     }
 

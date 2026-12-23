@@ -392,17 +392,25 @@ fn a_loop_that_changes_no_cell_is_found() {
     }
 }
 
-/// COUNT leaves the loop's error out, so its cell shows the same with and
-/// without the loop.
+/// COUNT leaves the loop's error out, so what these show and whether they swing
+/// depends on which runs first. The sheet must not.
 #[test]
-fn a_loop_through_an_offset_that_gives_one_cell_stays_listed() {
-    let mut store = sheet_of(&[("E4", "=COUNT(D8:E9)"), ("D8", "=OFFSET(E4,0,0,1,1)")]);
-    let listed = [2, 0, 3, 4, 0, 7, 3];
-    assert_eq!(store.circular_references(), listed);
+fn a_loop_through_an_offset_that_gives_one_cell_has_one_result() {
+    let cells = [("E4", "=COUNT(D8:E9)"), ("D8", "=OFFSET(E4,0,0,1,1)")];
+    let mut at_once = sheet_of(&cells);
+    let listed = at_once.circular_references();
+    for order in [[0, 1], [1, 0]] {
+        let mut typed = sheet_of(&[]);
+        for (name, input) in order.map(|at| cells[at]).into_iter().chain([("C2", "4")]) {
+            write(&mut typed, cell_named(name), input);
+            typed.commit_sources();
+        }
 
-    write(&mut store, cell_named("C2"), "4");
-    store.commit_sources();
-    assert_eq!(store.circular_references(), listed);
+        write(&mut typed, cell_named("C2"), "");
+        typed.commit_sources();
+        assert_eq!(all_shown(&typed), all_shown(&at_once), "{order:?}");
+        assert_eq!(typed.circular_references(), listed, "{order:?}");
+    }
 }
 
 /// A size that is drawn anew each time its formula runs would never settle.

@@ -19,7 +19,7 @@ impl CellStore {
     /// depend on what the loop held before.
     pub(super) fn iterate_spill_loop(
         &mut self,
-        SpillLoop { spills, others }: &SpillLoop,
+        SpillLoop { spills, others, .. }: &SpillLoop,
         limits: IterationLimits,
         pass: &mut WavePass<'_>,
     ) {

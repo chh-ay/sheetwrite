@@ -49,6 +49,10 @@ impl<T: Copy> Rectangles<T> {
         }
     }
 
+    pub(super) fn values(&self) -> impl Iterator<Item = T> + '_ {
+        self.entries.iter().map(|&(_, value)| value)
+    }
+
     /// Whether a rectangle may share a cell with `cells`. Most formulas read
     /// cells far from every spill, and this needs no search.
     #[inline]
