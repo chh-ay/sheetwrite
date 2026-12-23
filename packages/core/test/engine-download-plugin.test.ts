@@ -1,8 +1,11 @@
 import { describe, expect, it } from "bun:test";
+import { runInNewContext } from "node:vm";
 
-import { engine_download_plugin } from "../src/engine-download-plugin.js";
+import { type AddressSettings, engine_download_plugin } from "../src/engine-download-plugin.js";
 
-const ENGINE = "assets/sheetwrite_wasm_bg-abc.wasm";
+/** A build may put the engine and the scripts into different folders. */
+const ENGINE = "assets/wasm/sheetwrite_wasm_bg-abc.wasm";
+const SITE = "https://app.example";
 
 function chunk(file_name: string, module_ids: string[], imports: string[] = []) {
   return { type: "chunk" as const, fileName: file_name, moduleIds: module_ids, imports };
@@ -28,17 +31,23 @@ function tags_of(
     base = "/",
     path = "/index.html",
     script = "inline",
-  }: { base?: string; path?: string; script?: "inline" | "file" } = {},
+    experimental = {},
+  }: {
+    base?: string;
+    path?: string;
+    script?: "inline" | "file";
+    experimental?: AddressSettings["experimental"];
+  } = {},
 ) {
   const plugin = engine_download_plugin(script);
   const emitted: Record<string, string> = {};
   const files: Parameters<typeof plugin.generateBundle>[1] = { ...FILES };
   const bundle: Record<string, { type: "asset" | "chunk"; fileName: string }> = { ...FILES };
-  plugin.configResolved({ base });
+  plugin.configResolved({ base, experimental });
   plugin.generateBundle.call(
     {
       emitFile({ name, source }) {
-        const file_name = `assets/${name.replace(".js", "-x1.js")}`;
+        const file_name = `assets/js/${name.replace(".js", "-x1.js")}`;
         bundle[file_name] = { type: "asset", fileName: file_name };
         emitted[file_name] = source;
         return file_name;
@@ -54,40 +63,74 @@ function tags_of(
   };
 }
 
-/** The page's script for the engine at `address`, which is JavaScript. */
-function script_of(address: string): string {
-  return `(address=>{sheetwriteEngineDownload={address,response:fetch(address).catch(()=>{})}})(${address})`;
+/** Runs a script on the page at `path`; returns what it fetched and what the loader finds later. */
+function run_on_page(script: string | undefined, path: string, engine?: unknown) {
+  const fetched: string[] = [];
+  const page: {
+    document: object;
+    sheetwriteEngineDownload?: typeof globalThis.sheetwriteEngineDownload;
+  } = { document: { baseURI: SITE + path, currentScript: { dataset: { engine } } } };
+  const fetch = (address: string | URL) => {
+    fetched.push(String(address));
+    return Promise.resolve();
+  };
+  runInNewContext(script ?? "", Object.assign(page, { URL, fetch }));
+  // The app's router shows another page before the loader runs.
+  page.document = { baseURI: `${SITE}/sheets/1/` };
+
+  const address = page.sheetwriteEngineDownload?.address;
+  return { fetched, found: address && new URL(address, `${SITE}/sheets/1/`).href };
 }
 
 describe("the Vite plugin", () => {
-  it("starts the download on a page that starts with a sheet, and on no other", () => {
-    expect(tags_of("sheet.js").tags).toEqual([
-      {
-        tag: "script",
-        children: script_of(`"/${ENGINE}"`),
-        injectTo: "head-prepend",
-      },
-    ]);
+  it("adds a script to a page that starts with a sheet, and to no other", () => {
+    expect(tags_of("sheet.js").tags).toHaveLength(1);
     expect(tags_of("later.js").tags).toBeUndefined();
   });
 
-  it.each([
-    ["/shop/", "/admin/index.html", `/shop/${ENGINE}`],
-    ["https://cdn.example/", "/index.html", `https://cdn.example/${ENGINE}`],
-    ["./", "/index.html", ENGINE],
-    ["", "/admin/users/index.html", `../../${ENGINE}`],
-  ])("names the engine for base %p on the page %p", (base, path, address) => {
-    expect(tags_of("sheet.js", { base, path }).tags?.[0]?.children).toBe(script_of(`"${address}"`));
+  describe.each(["inline", "file"] as const)("with its script %s", (script) => {
+    it.each([
+      ["/", "/index.html", `${SITE}/${ENGINE}`],
+      ["/shop/", "/admin/index.html", `${SITE}/shop/${ENGINE}`],
+      ["https://cdn.example/", "/index.html", `https://cdn.example/${ENGINE}`],
+      ["./", "/index.html", `${SITE}/${ENGINE}`],
+      ["", "/admin/users/index.html", `${SITE}/${ENGINE}`],
+    ])("asks for the engine with base %p on the page %p", (base, path, address) => {
+      const { tags, emitted } = tags_of("sheet.js", { base, path, script });
+      const [tag] = tags ?? [];
+      const [file_script] = Object.values(emitted);
+
+      const page = run_on_page(tag?.children ?? file_script, path, tag?.attrs?.["data-engine"]);
+      expect(page).toEqual({ fetched: [address], found: address });
+    });
+
+    it.each([
+      ["another address", (file: string) => `https://cdn.example/${file}`, "https://cdn.example/"],
+      ["an address beside the page", () => ({ relative: true }), `${SITE}/shop/`],
+      ["no address of its own", () => undefined, "https://files.example/"],
+    ])("asks for the engine when Vite's renderBuiltUrl gives %s", (_, renderBuiltUrl, folder) => {
+      const { tags, emitted } = tags_of("sheet.js", {
+        base: "https://files.example/",
+        script,
+        experimental: { renderBuiltUrl },
+      });
+      const [tag] = tags ?? [];
+      const [file_script] = Object.values(emitted);
+
+      const page_path = "/shop/index.html";
+      const engine = tag?.attrs?.["data-engine"];
+      const page = run_on_page(tag?.children ?? file_script, page_path, engine);
+      expect(page.fetched).toEqual([folder + ENGINE]);
+    });
   });
 
-  it("can start it from a file, for pages that forbid inline scripts", () => {
-    const { tags, emitted } = tags_of("sheet.js", { script: "file", base: "./" });
-    const file = "assets/sheetwrite-engine-download-x1.js";
+  it("loads the script from a file, for pages that forbid inline scripts", () => {
+    const { tags, emitted } = tags_of("sheet.js", { script: "file" });
+    const [tag] = tags ?? [];
 
-    expect(tags).toEqual([{ tag: "script", attrs: { src: file }, injectTo: "head-prepend" }]);
-    // The engine lies beside the script, so its address needs no base.
-    expect(emitted).toEqual({
-      [file]: script_of(`new URL("sheetwrite_wasm_bg-abc.wasm",document.currentScript.src)`),
-    });
+    expect(Object.keys(emitted).map((file) => `/${file}`)).toEqual([String(tag?.attrs?.src)]);
+    expect(tag?.children).toBeUndefined();
+    // Safari would run an `async` script only after the app's own modules have loaded.
+    expect(tag?.attrs?.async).toBeUndefined();
   });
 });

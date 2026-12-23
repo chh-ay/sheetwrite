@@ -24,10 +24,21 @@ interface HtmlTag {
   injectTo: "head-prepend";
 }
 
+/** The settings of Vite that decide where a page finds the built files. */
+export interface AddressSettings {
+  base: string;
+  experimental: {
+    renderBuiltUrl?(
+      file: string,
+      use: { type: "asset"; hostId: string; hostType: "html"; ssr: false },
+    ): string | { relative?: boolean } | undefined;
+  };
+}
+
 /** The hooks of the plugin, as far as Vite's own types need them. */
 interface EngineDownloadPlugin {
   name: string;
-  configResolved(config: { base: string }): void;
+  configResolved(config: AddressSettings): void;
   generateBundle(
     this: { emitFile(file: { type: "asset"; name: string; source: string }): string },
     options: unknown,
@@ -65,26 +76,32 @@ function find_file(files: OutputFiles, name: RegExp): string | undefined {
 /** The implementation of `sheetwrite()`; `script` as in `SheetwriteViteOptions`. */
 export function engine_download_plugin(script: "inline" | "file"): EngineDownloadPlugin {
   const is_file = script === "file";
-  let base = "/";
+  let settings: AddressSettings = { base: "/", experimental: {} };
 
-  /** The address of an output file for the page at `path`, such as `/admin/index.html`. */
+  /** Where Vite lets the page at `path`, such as `/admin/index.html`, find an output file. */
   function address_of(file: string, path: string): string {
-    const is_relative = base === "" || base === "./";
+    const { base, experimental } = settings;
+    const rendered = experimental.renderBuiltUrl?.(file, {
+      type: "asset",
+      hostId: path.slice(1),
+      hostType: "html",
+      ssr: false,
+    });
+    if (typeof rendered === "string") return rendered;
+
+    const is_relative = rendered?.relative ?? (base === "" || base === "./");
     return (is_relative ? "../".repeat(path.split("/").length - 2) : base) + file;
   }
 
   return {
     name: "sheetwrite",
     configResolved(config) {
-      base = config.base;
+      settings = config;
     },
     generateBundle(_options, bundle) {
-      const engine = is_file ? find_file(bundle, ENGINE) : undefined;
-      if (engine === undefined) return;
+      if (!is_file || find_file(bundle, ENGINE) === undefined) return;
 
-      // Both files lie in Vite's folder for assets, whatever the base is.
-      const name = JSON.stringify(engine.split("/").at(-1));
-      const source = download_script(`new URL(${name},document.currentScript.src)`);
+      const source = download_script("document.currentScript.dataset.engine");
       this.emitFile({ type: "asset", name: `${SCRIPT_FILE}.js`, source });
     },
     transformIndexHtml: {
@@ -97,16 +114,22 @@ export function engine_download_plugin(script: "inline" | "file"): EngineDownloa
         if (bundle === undefined || chunk === undefined) return undefined;
         if (!starts_with_engine(chunk, bundle)) return undefined;
 
-        const file = find_file(bundle, is_file ? SCRIPT : ENGINE);
-        if (file === undefined) return undefined;
+        const engine_file = find_file(bundle, ENGINE);
+        if (engine_file === undefined) return undefined;
 
-        const address = address_of(file, path);
-        return [
-          is_file
-            ? // Not `async`: Safari would run it only after the app's own modules have loaded.
-              { tag: "script", attrs: { src: address }, injectTo: "head-prepend" }
-            : { tag: "script", children: engineDownloadScript(address), injectTo: "head-prepend" },
-        ];
+        const engine = address_of(engine_file, path);
+        if (!is_file) {
+          return [
+            { tag: "script", children: engineDownloadScript(engine), injectTo: "head-prepend" },
+          ];
+        }
+
+        const script_file = find_file(bundle, SCRIPT);
+        if (script_file === undefined) return undefined;
+
+        // Not `async`: Safari would run it only after the app's own modules have loaded.
+        const attrs = { src: address_of(script_file, path), "data-engine": engine };
+        return [{ tag: "script", attrs, injectTo: "head-prepend" }];
       },
     },
   };

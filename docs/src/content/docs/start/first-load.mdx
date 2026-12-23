@@ -59,7 +59,7 @@ export default function Page() {
 With `html-webpack-plugin`, put the script into the template of the page:
 
 ```html partial="one line of a webpack template" title="index.ejs"
-<script>(address=>{sheetwriteEngineDownload={address,response:fetch(address).catch(()=>{})}})("<%= require("@sheetwrite/wasm/engine.wasm") %>")</script>
+<script>(address=>{sheetwriteEngineDownload={address,response:fetch(address).catch(()=>{})}})(new URL("<%= require("@sheetwrite/wasm/engine.wasm") %>",document.baseURI))</script>
 ```
 
 Tell webpack to copy `.wasm` files, so that the template can name one:

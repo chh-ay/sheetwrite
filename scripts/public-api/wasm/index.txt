@@ -868,7 +868,7 @@ class NumberFormatter
 
 interface PageDownload
   export interface PageDownload {
-    readonly address: string | URL;
+    readonly address: URL;
     readonly response: Promise<Response | void>;
   }
 

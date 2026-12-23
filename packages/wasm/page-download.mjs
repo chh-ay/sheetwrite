@@ -54,13 +54,26 @@ export async function takePageDownload(source) {
   globalThis.sheetwriteEngineDownload = null;
   if (download === undefined) note_late_download();
   if (!download) return undefined;
+  if (download.address.href !== address) {
+    // The engine doesn't wait for the answer from another address.
+    void download.response.then(stop);
+    return undefined;
+  }
+
   const response = await download.response;
   if (!response) return undefined;
 
   const is_page = response.headers.get("Content-Type")?.startsWith("text/html") ?? false;
-  if (response.ok && address_of(download.address) === address && !is_page) return response;
+  if (response.ok && !is_page) return response;
 
-  // Nobody reads this answer, so it doesn't matter how stopping it ends.
-  response.body?.cancel().catch(() => {});
+  stop(response);
   return undefined;
+}
+
+/**
+ * Stops an answer that nobody reads, so it doesn't matter how the stopping ends.
+ * @param {Response | void} response
+ */
+function stop(response) {
+  response?.body?.cancel().catch(() => {});
 }

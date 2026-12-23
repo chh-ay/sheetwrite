@@ -19,6 +19,8 @@ const first_answers: Record<string, () => Response> = {
   "/cut-off": () => new Response(CUT_OFF, WASM),
   "/latest": () => Response.redirect("/engine"),
 };
+/** Never answers, so an engine that waits for it never starts. */
+const SILENT = "/engine-1";
 let asked: string[] = [];
 const server = Bun.serve({
   port: 0,
@@ -26,6 +28,7 @@ const server = Bun.serve({
     const { pathname } = new URL(request.url);
     const is_first = !asked.includes(pathname);
     asked.push(pathname);
+    if (pathname === SILENT) return new Promise<Response>(() => {});
 
     return (is_first && first_answers[pathname]?.()) || new Response(ENGINE, WASM);
   },
@@ -35,7 +38,7 @@ const address = (path: string) => new URL(path, server.url).href;
 /** Does what the page's script does. */
 function start_early(engine_address: string): void {
   const response = fetch(engine_address).catch(() => {});
-  globalThis.sheetwriteEngineDownload = { address: engine_address, response };
+  globalThis.sheetwriteEngineDownload = { address: new URL(engine_address), response };
 }
 
 /** The requests of `engines` engines from `path`, after the page asked for `early_path`. */
@@ -54,7 +57,7 @@ async function requests_of(path: string, { early_path = path, engines = 1 } = {}
 async function requests_after_offline() {
   asked = [];
   const response = fetch("http://localhost:1/engine").catch(() => {});
-  globalThis.sheetwriteEngineDownload = { address: address("/engine"), response };
+  globalThis.sheetwriteEngineDownload = { address: new URL(address("/engine")), response };
   const engine = await createEngine(address("/engine"));
   engine.retire();
   return asked;
@@ -97,7 +100,8 @@ const results = {
   missing: await requests_of("/missing"),
   appPage: await requests_of("/app-page"),
   cutOff: await requests_of("/cut-off"),
-  otherVersion: await requests_of("/engine-2", { early_path: "/engine-1" }),
+  // Both requests are under way at once, so they can arrive in either order.
+  otherVersion: (await requests_of("/engine-2", { early_path: SILENT })).toSorted(),
   redirected: await requests_of("/latest"),
   offline: await requests_after_offline(),
   bundle: await requests_of_bundle(),

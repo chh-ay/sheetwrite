@@ -63,7 +63,7 @@ export interface EngineModules {
 /** An engine download that a page's HTML started. */
 export interface PageDownload {
   /** The address the page asked for. After a redirect, `Response.url` is another one. */
-  readonly address: string | URL;
+  readonly address: URL;
   /** The answer, or nothing when the request failed. */
   readonly response: Promise<Response | void>;
 }
