@@ -6,11 +6,17 @@
 //! wave, with everything that used it. The other formulas run once, after the
 //! last wave.
 //!
-//! **Why this ends.** Without a loop, each wave gives at least one more spill its
-//! final size, so more waves than about two for each spill mean a loop. Spills in
-//! a loop start once more from empty cells, so that no loop is left over from an
-//! earlier state of the workbook. If they are in one again, they show a circular
-//! reference and never run again in the pass.
+//! **Why this ends.** Take every range that a spill wanted during some waves. If
+//! these ranges close no loop, a spill reads only cells of spills before it, so
+//! each wave settles at least the first spill that wasn't settled, and there are
+//! no more waves than spills. More waves therefore prove a loop, also when the
+//! cells that close it change from wave to wave.
+//!
+//! A loop can be left over from an earlier state of the workbook. So its spills
+//! start once more from empty cells, which no earlier state can influence. If
+//! they are in a loop again, it belongs to the sheet: they show a circular
+//! reference and are settled for the rest of the pass. Each spill thus takes both
+//! steps at most once, and between two such steps the waves are limited.
 
 use crate::eval::dependency::{circular_components, order_wave, ChosenReads, Counts, SpillEdges};
 use crate::eval::matrix::count_cells_built;
@@ -286,7 +292,7 @@ impl CellStore {
         let mut stale = formulas_to_run_again(index, &runs, record, settle);
         while let Some(id) = stale.pop() {
             if !affected.insert(id) {
-                if !memo.has(id) {
+                if !memo.has(id) || settle.looping.contains(id) {
                     continue;
                 }
                 memo.unsettle(id);
@@ -413,15 +419,18 @@ impl CellStore {
                 came_back &= !settle.restarted.insert(id);
             }
             for id in spills {
-                if came_back {
-                    settle.looping.insert(id);
-                }
                 let Some(key) = self.formula_slots.location(id) else {
                     continue;
                 };
                 self.evict_spill(key, key.local(), settle);
-                self.store_formula_result(id, Value::Blank);
-                settle.again.push(RunAgain { id, after: 0 });
+                if came_back {
+                    settle.looping.insert(id);
+                    self.settle_result(id, Value::Error(FormulaError::Circular), memo);
+                } else {
+                    self.store_formula_result(id, Value::Blank);
+                    settle.again.push(RunAgain { id, after: 0 });
+                }
+                self.note_spill_change(key.sheet, Vec::new(), Some(key.local()), settle);
             }
             if came_back {
                 self.circular.add_spill_loop(formulas);
@@ -544,9 +553,6 @@ impl CellStore {
         };
         #[cfg(test)]
         FORMULA_EVALUATIONS.with(|count| count.set(count.get() + 1));
-        if settle.looping.contains(id) {
-            return Err(FormulaError::Circular);
-        }
         let _origin = FormulaOriginGuard::push(key.local());
         let calculation = not_loaded::Calculation::start();
         let record = pass.results.waves.as_deref_mut();
