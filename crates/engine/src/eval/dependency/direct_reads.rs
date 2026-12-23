@@ -46,6 +46,8 @@ impl EdgeCursor<'_> {
             && slots
                 .get(id)
                 .and_then(|entry| entry.ast.as_ref())
-                .is_some_and(|ast| !super::super::info::reads_own_value(ast, own))
+                .is_some_and(|ast| {
+                    !super::super::info::reads_own_value(ast, CellRange::of_cell(own))
+                })
     }
 }

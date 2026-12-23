@@ -15,7 +15,7 @@ Notes, links, merged cells and protected ranges always follow their cells, and u
 
 A merge that loses all its cells but one goes away, as in Excel.
 
-**Old workbooks always open.** What a file has beyond today's limits is treated like this:
+**Old workbooks still open when they have more than today's limits allow.** This is what happens to it:
 
 - **Left out, because it shows nothing:** a merge of one cell, and an empty note.
 - **Kept as it is:** a sheet name that Excel wouldn't take, a sheet id of any length, a note of more than 32,767 characters, and a label or `permissionKey` of more than 255 characters or with a line break. Only a new edit with such a text is refused.

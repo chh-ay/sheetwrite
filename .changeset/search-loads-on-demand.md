@@ -3,7 +3,7 @@
 "@sheetwrite/wasm": minor
 ---
 
-The first download is about 8 KB smaller: the engine's search loads when Find opens or the first search runs, as the engine family `search`. Searching doesn't wait for it. Until it arrives, Sheetwrite finds the same cells in JavaScript, which takes longer on a large sheet. `loadEngineFamilies(["search"])` loads it earlier.
+The engine's search loads when Find opens or the first search runs, as the engine family `search`, so that pages that never search don't download it. Searching doesn't wait for it. Until it arrives, Sheetwrite finds the same cells in JavaScript, which takes longer on a large sheet. `loadEngineFamilies(["search"])` loads it earlier.
 
 If you call `CellStore.search` or its `findTexts…` methods from `@sheetwrite/wasm` directly in a browser, call `await families.load(["search"])` first.
 

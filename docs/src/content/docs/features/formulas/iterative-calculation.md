@@ -174,8 +174,9 @@ not the default.
 
 ## Limits
 
-- A formula that spills into more than one cell shows 0 in a circular
-  reference, as with iteration off.
+- A circular reference through the cells of a spill iterates from 0 at every
+  recalculation that reaches it, not from its last values. Spills that read
+  only each other show 0, as with iteration off.
 - Excel calculates all of a workbook's circular references together, until
   every one of them settles or `maxIterations` passes are done, and again at
   every recalculation. Sheetwrite calculates each one on its own, when an

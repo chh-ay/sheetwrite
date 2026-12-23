@@ -28,6 +28,7 @@ import type {
 } from "@sheetwrite/core";
 import {
   cellA1,
+  cellLook,
   type GroupItem,
   PIVOT_CALCULATED_FIELD_BASE,
   PIVOT_GROUP_FIELD_BASE,
@@ -1665,8 +1666,8 @@ interface WritePlan {
   readonly source: WriteSource;
   readonly headers: (CellValue | undefined)[];
   readonly fields: FieldStats[];
-  /** The own number format of each field's first data cell, which Excel's cache field records. */
-  readonly formats: (string | undefined)[];
+  /** The style of each field's first data cell, whose number format Excel's cache field records. */
+  readonly styles: SnapshotCell["style"][];
 }
 
 /** A pivot cache part already written, which a later pivot may share. */
@@ -1712,7 +1713,7 @@ function new_plan(
     pivot,
     source,
     headers: [],
-    formats: [],
+    styles: [],
     fields: with_fields
       ? Array.from({ length: source.width }, (_, field) => new FieldStats(itemized.has(field)))
       : [],
@@ -1745,13 +1746,13 @@ function scan_sources(plans: readonly WritePlan[], context: XlsxCodecContext): v
       for (const cell of block.cells) {
         const row = block.startRow + cell.rowOffset;
         const col = block.startCol + cell.colOffset;
-        for (const { source, headers, fields, formats } of touching) {
+        for (const { source, headers, fields, styles } of touching) {
           const field = col - source.firstCol;
           if (field < 0 || field >= source.width) continue;
           if (row === source.headerRow) headers[field] = cell.value;
           else if (row >= source.firstRow && row <= source.lastRow) {
             fields[field]?.noteCell(cell.value);
-            if (row === source.firstRow) formats[field] = cell.style?.numberFormat;
+            if (row === source.firstRow) styles[field] = cell.style;
           }
         }
       }
@@ -1994,13 +1995,12 @@ function shared_item_xml(value: CellScalar, dates = false): string {
 }
 
 /**
- * The number format of source field `field`: its first data cell's, else its
- * column's. Excel records it on the cache field and shows the field's pivot
- * labels in it, so a date field lists dates.
+ * The number format that the first data cell of source field `field` shows in.
+ * Excel records it on the cache field and shows the field's pivot labels in it,
+ * so a date field lists dates.
  */
-function field_number_format(plan: WritePlan, field: number): string | undefined {
-  const column = plan.source.sheet.columns[plan.source.firstCol + field];
-  return plan.formats[field] ?? column?.cellStyle?.numberFormat ?? column?.numberFormat;
+function field_number_format({ source, styles }: WritePlan, field: number): string | undefined {
+  return cellLook(source.sheet.columns[source.firstCol + field], styles[field]).numberFormat;
 }
 
 function cache_definition_xml(

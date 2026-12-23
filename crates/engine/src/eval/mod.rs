@@ -1,11 +1,18 @@
 //! Formula recompute: dependency index, affected-set growth, evaluation.
 
+#[cfg(test)]
+pub(crate) mod alone;
 pub(crate) mod analysis;
 mod areas;
 mod argument;
 mod array;
 mod branches;
 mod calc_reason;
+#[expect(
+    dead_code,
+    reason = "calculated arrays move to it in the next change, and the ranges that functions read after them"
+)]
+mod cells;
 mod clipped_range;
 #[cfg(test)]
 mod count_past_sheet_tests;
@@ -14,6 +21,7 @@ pub(crate) mod custom;
 pub(crate) mod date;
 mod day_count;
 mod dependency;
+mod equal_numbers;
 #[cfg(test)]
 mod excel_results_tests;
 mod financial;
@@ -56,13 +64,15 @@ mod range_products;
 mod range_reader;
 mod range_view;
 mod recompute;
+mod rectangles;
+#[cfg(test)]
+mod rectangles_tests;
 mod reference;
 pub(crate) mod regex_patterns;
 mod settled_columns;
 #[cfg(test)]
 mod settled_columns_tests;
 mod shape;
-mod stale_readers;
 mod statistic_args;
 pub(crate) mod statistics;
 mod subtotal;
@@ -75,7 +85,6 @@ mod unfinished;
 mod value;
 mod wildcard;
 
-use rustc_hash::{FxHashMap, FxHashSet};
 #[cfg(test)]
 use std::cell::Cell;
 use std::cmp::Ordering;
@@ -90,7 +99,7 @@ use crate::formula_slots::{FormulaId, FormulaResults, FormulaStore, FormulaWork}
 use crate::graph::DirtySeeds;
 use crate::sheet::{formula_error_with_entry, SheetData};
 use crate::sheet_handle::SheetHandle;
-use crate::spill::{SpillRange, VacatedSpill};
+use crate::spill::SpillRange;
 use crate::store::names::{InPlace, NameScope};
 use crate::store::CellStore;
 use crate::types::{
@@ -134,7 +143,8 @@ use matrix::{argument_range, range_from_ast, EvalMatrix};
 pub(crate) use matrix::{intersection_range, matrix_resource_stats, reset_matrix_resource_stats};
 pub(crate) use random::RandomSource;
 pub(crate) use range_operator::read_envelopes;
-use reference::{finish_runtime_reads, start_runtime_reads, RewriteAt, RewriteScope, RuntimeReads};
+pub(crate) use recompute::Waves;
+use reference::{RewriteAt, RewriteScope};
 pub(crate) use settled_columns::SettledStore;
 pub(crate) use settled_columns::INDEX_ENTRY_BYTES;
 use shape::Extent;
@@ -201,11 +211,18 @@ impl EvalPass<'_> {
 }
 
 fn literal_cell_value(strings: &StringStorage, kind: u8, payload: u64) -> Value {
+    cell_value_of(kind, payload, |id| {
+        string_from_pool_ref(strings, id).map(Value::text)
+    })
+}
+
+/// The value of a cell with this kind and payload; `text` finds the text with
+/// an id.
+#[inline]
+fn cell_value_of(kind: u8, payload: u64, text: impl FnOnce(u32) -> Option<Value>) -> Value {
     match kind {
         KIND_NUMBER => Value::number(payload_num(payload)),
-        KIND_STRING => string_from_pool_ref(strings, payload_str_id(payload))
-            .map(Value::text)
-            .unwrap_or(Value::Error(FormulaError::Ref)),
+        KIND_STRING => text(payload_str_id(payload)).unwrap_or(Value::Error(FormulaError::Ref)),
         KIND_BOOL => Value::Bool(payload_num(payload) != 0.0),
         KIND_ERROR => Value::Error(FormulaError::from_calculated_or_value_error(payload)),
         _ => Value::Blank,
@@ -340,15 +357,6 @@ fn address_text(
         );
     }
     Ok(output)
-}
-
-/// The bounding range of some cells of one sheet, or `None` without cells.
-fn cells_bounds(sheet: SheetHandle, cells: &[(u32, u32)]) -> Option<CellRange> {
-    let (&(row, column), rest) = cells.split_first()?;
-    let first = CellRange::new(sheet, row, column, row, column);
-    Some(rest.iter().fold(first, |bounds, &(row, column)| {
-        range_union(bounds, CellRange::new(sheet, row, column, row, column))
-    }))
 }
 
 /// The bounding range of two ranges on the same sheet.
@@ -489,6 +497,12 @@ impl CellStore {
         };
         let _origin = place::FormulaOriginGuard::push(local);
         let calculation = not_loaded::Calculation::start();
+        let recorded = match pass.results.waves.as_deref_mut() {
+            Some(waves) if entry.volatile() || entry.reads_at_runtime() => {
+                Some(Box::new(waves.start(id, entry, &self.random)))
+            }
+            _ => None,
+        };
         let result = if entry.has_spill_refs() {
             let resolved = self.resolve_spill_refs(ast, sheet, pass, 1);
             if range_from_ast(&resolved, self.name_scope(sheet)).is_some() {
@@ -501,6 +515,11 @@ impl CellStore {
         } else {
             self.eval_ast(ast, sheet, pass, 1)
         };
+        if let Some(run) = recorded {
+            if let Some(waves) = pass.results.waves.as_deref_mut() {
+                waves.finish(*run, &self.random);
+            }
+        }
 
         if calculation.waits() {
             return Value::Error(FormulaError::Loading);
