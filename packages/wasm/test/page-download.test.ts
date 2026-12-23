@@ -20,5 +20,6 @@ it("takes over the engine download a page has started, and downloads its own if 
     otherVersion: ["/engine-1", "/engine-2"],
     offline: ["/engine"],
     offlineCaught: ["/engine"],
+    bundle: ["sheetwrite_wasm_bg.wasm"],
   });
 });

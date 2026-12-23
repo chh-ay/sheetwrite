@@ -5,10 +5,9 @@
 
 /**
  * The address the engine loads from; undefined for bytes and compiled modules.
- * @param {unknown} source @param {string} own The address of the package's own engine.
+ * @param {unknown} source
  */
-function address_of(source, own) {
-  if (source === undefined) return own;
+function address_of(source) {
   if (typeof source === "string" || source instanceof URL) {
     return new URL(source, globalThis.document?.baseURI ?? globalThis.location?.href).href;
   }
@@ -20,12 +19,12 @@ function address_of(source, own) {
  * Takes the page's download over, once: a response can be read only once. Returns undefined when
  * there is none or it isn't the engine `source` names, such as an error page or the engine of
  * another version, so the caller fetches its own.
- * @param {unknown} source @param {string} own
+ * @param {unknown} source
  * @returns {Promise<Response | undefined>}
  */
-export async function takePageDownload(source, own) {
+export async function takePageDownload(source) {
   const download = globalThis.sheetwriteEngineDownload;
-  const address = address_of(source, own);
+  const address = address_of(source);
   if (!download || address === undefined) return undefined;
 
   globalThis.sheetwriteEngineDownload = null;

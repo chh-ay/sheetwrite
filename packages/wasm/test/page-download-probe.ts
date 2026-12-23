@@ -1,5 +1,10 @@
 // Starts engines on pages that have asked for the engine early. `page-download.test.ts` runs it in
 // a process of its own, where `fetch` is the runtime's, and reads the requests of each case.
+import { copyFile, mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+
 import { createEngine } from "../loader-browser.mjs";
 
 const ENGINE = Bun.file(new URL("../pkg/sheetwrite_wasm_bg.wasm", import.meta.url));
@@ -38,6 +43,36 @@ async function requests_of(path: string, early: () => Promise<Response | void>, 
   return asked;
 }
 
+/**
+ * The requests of an app whose bundler, such as Bun or esbuild, leaves the engine's address as it
+ * is, so the app puts the engine beside its bundle.
+ */
+async function requests_of_bundle() {
+  const folder = await mkdtemp(join(tmpdir(), "page-download-"));
+  const native_fetch = globalThis.fetch;
+  try {
+    const loader = new URL("../loader-browser.mjs", import.meta.url).pathname;
+    await Bun.build({ entrypoints: [loader], outdir: folder, target: "browser" });
+    const engine_file = join(folder, "sheetwrite_wasm_bg.wasm");
+    await copyFile(new URL("../pkg/sheetwrite_wasm_bg.wasm", import.meta.url), engine_file);
+
+    const requests: string[] = [];
+    globalThis.fetch = Object.assign((input: string | URL | Request) => {
+      requests.push(String(input).split("/").at(-1) ?? "");
+      return native_fetch(input);
+    }, native_fetch);
+
+    globalThis.sheetwriteEngineDownload = fetch(pathToFileURL(engine_file).href);
+    const bundle = await import(join(folder, "loader-browser.js"));
+    const engine = await bundle.createEngine();
+    engine.retire();
+    return requests;
+  } finally {
+    globalThis.fetch = native_fetch;
+    await rm(folder, { recursive: true, force: true });
+  }
+}
+
 const download = (path: string) => () => fetch(address(path));
 const results = {
   good: await requests_of("/engine", download("/engine")),
@@ -48,6 +83,7 @@ const results = {
   otherVersion: await requests_of("/engine-2", download("/engine-1")),
   offline: await requests_of("/engine", () => Promise.reject(new TypeError("Failed to fetch"))),
   offlineCaught: await requests_of("/engine", () => Promise.resolve()),
+  bundle: await requests_of_bundle(),
 };
 
 console.log(JSON.stringify(results));

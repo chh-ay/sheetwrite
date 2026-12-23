@@ -5,6 +5,7 @@ import init from "./pkg/sheetwrite_wasm.js";
 import {
   adoptPublishedModule,
   createInstance,
+  engineUrl,
   setFamilyHook,
 } from "./pkg/sheetwrite_wasm_factory.js";
 
@@ -66,8 +67,7 @@ function primary_source(source) {
  * @param {Parameters<typeof createEngine>[0]} source
  */
 async function initialize_from(initialize, source) {
-  const own = new URL("./pkg/sheetwrite_wasm_bg.wasm", import.meta.url).href;
-  const response = await takePageDownload(source, own);
+  const response = await takePageDownload(source ?? engineUrl());
   if (response !== undefined) {
     try {
       await initialize({ module_or_path: response });

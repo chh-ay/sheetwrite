@@ -16,7 +16,7 @@ after a click, doesn't need it: it would download the engine for visitors who ne
 
 Add the plugin. It finds the pages that start with a sheet and leaves the others as they are.
 
-```ts prelude="none" partial="a Vite config file" title="vite.config.ts"
+```ts prelude="core" partial="a Vite config file" title="vite.config.ts"
 import { sheetwrite } from "@sheetwrite/core/vite";
 import { defineConfig } from "vite";
 
@@ -31,7 +31,7 @@ such as Nuxt or SvelteKit, needs the script in its own page template: see
 
 Put the script into each page that starts with a sheet. This works with Turbopack and with webpack.
 
-```tsx prelude="none" partial="a Next.js page with its own sheet component" title="app/page.tsx"
+```tsx prelude="react" partial="a Next.js page with its own sheet component" title="app/page.tsx"
 import { engineDownloadScript } from "@sheetwrite/core/engine-download";
 
 import { Sheet } from "./sheet";
@@ -52,13 +52,13 @@ export default function Page() {
 
 With `html-webpack-plugin`, put the script into the template of the page:
 
-```html title="index.ejs"
+```html partial="one line of a webpack template" title="index.ejs"
 <script>sheetwriteEngineDownload=fetch("<%= require("@sheetwrite/wasm/engine.wasm") %>").catch(()=>{})</script>
 ```
 
 Tell webpack to copy `.wasm` files, so that the template can name one:
 
-```js title="webpack.config.js"
+```js partial="one entry of a webpack config" title="webpack.config.js"
 module: { rules: [{ test: /\.wasm$/, type: "asset/resource" }] },
 ```
 

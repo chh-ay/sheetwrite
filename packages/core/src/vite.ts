@@ -25,9 +25,8 @@ export interface SheetwriteVitePlugin {
  * @example
  * ```ts
  * import { sheetwrite } from "@sheetwrite/core/vite";
- * import { defineConfig } from "vite";
  *
- * export default defineConfig({ plugins: [sheetwrite()] });
+ * export default { plugins: [sheetwrite()] };
  * ```
  * @param options - How the script gets into the page.
  * @see /docs/start/first-load/
