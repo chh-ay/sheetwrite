@@ -24,7 +24,7 @@ mod tests;
 pub(super) use build::CellsBuilder;
 pub(super) use column::{ColumnRows, ColumnValues};
 pub(super) use elementwise::{
-    calculate_elements, calculate_pairs, Elements, OfNumbers, Repeats, Source,
+    calculate_elements, calculate_pairs, Elements, NumberRule, OfNumbers, Repeats, Source,
 };
 pub(super) use few::Few;
 

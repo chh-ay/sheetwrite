@@ -148,7 +148,7 @@ impl<'c> Part<'c> {
 
 /// One column of an operand, in rows that lie next to each other.
 #[derive(Clone, Copy)]
-struct Element<'c> {
+pub(in crate::eval) struct Element<'c> {
     rows: RowsOfColumn<'c>,
     is_one_row: bool,
 }
@@ -205,38 +205,44 @@ pub(in crate::eval) struct OfNumbers<F> {
     pub(in crate::eval) reads_booleans: bool,
 }
 
-impl<F: Fn(f64, f64) -> Value> OfNumbers<F> {
-    /// The result of two single elements, or `None` when one is no number.
-    #[inline]
-    fn one(&self, elements: &[Element<'_>]) -> Option<Value> {
-        let [left, right] = elements else {
-            return None;
-        };
-        match (
-            left.numbers(self.reads_booleans)?,
-            right.numbers(self.reads_booleans)?,
-        ) {
-            (Numbers::Same(left_number), Numbers::Same(right_number)) => {
-                Some((self.apply)(left_number, right_number))
-            }
-            (Numbers::Each(_), _) | (_, Numbers::Each(_)) => None,
-        }
-    }
+/// [`OfNumbers`] for any operator, so that only its loop over numbers is
+/// compiled once for each.
+pub(in crate::eval) trait NumberRule {
     /// The first `count` results of two columns, or `None` when one of them
     /// holds something else than numbers.
-    fn column(&self, columns: &[Element<'_>], count: usize) -> Option<ColumnValues> {
-        let [left, right] = columns else {
-            return None;
-        };
-        let left_numbers = left.numbers(self.reads_booleans)?;
-        let right_numbers = right.numbers(self.reads_booleans)?;
+    fn column(&self, columns: &[Element<'_>], count: usize) -> Option<ColumnValues>;
 
+    /// The result of two single elements, or `None` when one is no number.
+    fn one(&self, elements: &[Element<'_>]) -> Option<Value>;
+}
+
+impl<F: Fn(f64, f64) -> Value> NumberRule for OfNumbers<F> {
+    fn column(&self, columns: &[Element<'_>], count: usize) -> Option<ColumnValues> {
+        let (left, right) = number_pair(columns, self.reads_booleans)?;
         let mut values = ColumnValues::with_capacity(count);
         for row in 0..count {
-            values.push((self.apply)(left_numbers.at(row), right_numbers.at(row)));
+            values.push((self.apply)(left.at(row), right.at(row)));
         }
         Some(values)
     }
+
+    fn one(&self, elements: &[Element<'_>]) -> Option<Value> {
+        let (left, right) = number_pair(elements, self.reads_booleans)?;
+        Some((self.apply)(left.at(0), right.at(0)))
+    }
+}
+
+fn number_pair<'c>(
+    elements: &[Element<'c>],
+    reads_booleans: bool,
+) -> Option<(Numbers<'c>, Numbers<'c>)> {
+    let [left, right] = elements else {
+        return None;
+    };
+    Some((
+        left.numbers(reads_booleans)?,
+        right.numbers(reads_booleans)?,
+    ))
 }
 
 /// The operands' values at one place of the result.
@@ -269,6 +275,10 @@ impl Elements<'_, '_> {
         })
     }
 }
+
+/// The calculation for one element. It is called through a pointer, so that the
+/// loops are compiled once and not for each function that uses them.
+pub(in crate::eval) type Calculate<'f> = dyn FnMut(&Elements<'_, '_>) -> FormulaResult<Value> + 'f;
 
 /// How often a calculation is done for rows that all show the same.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -315,10 +325,7 @@ impl<'c> OperandRows<'c> {
 
     /// The one row that all these rows show, or `None` when they differ, or a
     /// number that counts up may make them differ.
-    fn repeated_row(
-        &self,
-        calculate: &mut impl FnMut(&Elements<'_, '_>) -> FormulaResult<Value>,
-    ) -> FormulaResult<Option<Few<Value>>> {
+    fn repeated_row(&self, calculate: &mut Calculate<'_>) -> FormulaResult<Option<Few<Value>>> {
         let is_one_row = self.count == 1;
         if !is_one_row && !self.parts.iter().all(|part| part.may_repeat()) {
             return Ok(None);
@@ -344,8 +351,8 @@ impl<'c> OperandRows<'c> {
     fn written(
         &self,
         count: usize,
-        of_numbers: Option<&OfNumbers<impl Fn(f64, f64) -> Value>>,
-        calculate: &mut impl FnMut(&Elements<'_, '_>) -> FormulaResult<Value>,
+        of_numbers: Option<&dyn NumberRule>,
+        calculate: &mut Calculate<'_>,
     ) -> FormulaResult<Few<ColumnValues>> {
         let has_read_count = Cell::new(false);
         let mut block = Few::new();
@@ -375,8 +382,8 @@ impl<'c> OperandRows<'c> {
 fn calculate_short(
     operands: &[Source<'_>],
     size: Extent,
-    of_numbers: Option<&OfNumbers<impl Fn(f64, f64) -> Value>>,
-    mut calculate: impl FnMut(&Elements<'_, '_>) -> FormulaResult<Value>,
+    of_numbers: Option<&dyn NumberRule>,
+    calculate: &mut Calculate<'_>,
 ) -> FormulaResult<Cells<'static>> {
     let has_read_count = Cell::new(false);
     // Operators have two operands; calls with more get a list.
@@ -421,10 +428,9 @@ pub(in crate::eval) fn calculate_elements(
     operands: &[Source<'_>],
     size: Extent,
     repeats: Repeats,
-    calculate: impl FnMut(&Elements<'_, '_>) -> FormulaResult<Value>,
+    calculate: &mut Calculate<'_>,
 ) -> FormulaResult<Cells<'static>> {
-    let of_numbers = None::<OfNumbers<fn(f64, f64) -> Value>>;
-    calculate_pairs(operands, size, repeats, of_numbers, calculate)
+    calculate_pairs(operands, size, repeats, None, calculate)
 }
 
 /// [`calculate_elements`] with a shorter way for two columns of numbers.
@@ -432,11 +438,11 @@ pub(in crate::eval) fn calculate_pairs(
     operands: &[Source<'_>],
     size: Extent,
     repeats: Repeats,
-    of_numbers: Option<OfNumbers<impl Fn(f64, f64) -> Value>>,
-    mut calculate: impl FnMut(&Elements<'_, '_>) -> FormulaResult<Value>,
+    of_numbers: Option<&dyn NumberRule>,
+    calculate: &mut Calculate<'_>,
 ) -> FormulaResult<Cells<'static>> {
     if size.cells() <= SHORT_CELLS {
-        return calculate_short(operands, size, of_numbers.as_ref(), calculate);
+        return calculate_short(operands, size, of_numbers, calculate);
     }
 
     let mut result = CellsBuilder::new(size);
@@ -447,7 +453,7 @@ pub(in crate::eval) fn calculate_pairs(
         let may_be_same =
             size.rows == 1 || repeats == Repeats::Once && (rows.count > 1 || rows.shows_one_row());
         let same = if may_be_same {
-            rows.repeated_row(&mut calculate)?
+            rows.repeated_row(calculate)?
         } else {
             None
         };
@@ -457,7 +463,7 @@ pub(in crate::eval) fn calculate_pairs(
             rows.count
         } else {
             let count = rows.count.min(BLOCK_ROWS);
-            let written = rows.written(count, of_numbers.as_ref(), &mut calculate)?;
+            let written = rows.written(count, of_numbers, calculate)?;
             result.push_columns(written, count);
             count
         };

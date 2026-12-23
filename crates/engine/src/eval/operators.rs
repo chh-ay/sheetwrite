@@ -7,7 +7,7 @@ use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{FormulaError, FormulaResult, Value, FORMULA_RECURSION_LIMIT};
 
-use super::cells::{calculate_elements, calculate_pairs, Elements, OfNumbers, Repeats, Source};
+use super::cells::{calculate_pairs, Elements, NumberRule, OfNumbers, Repeats, Source};
 use super::math::excel_power;
 use super::matrix::{add_text_bytes, EvalMatrix};
 use super::shape::Extent;
@@ -111,15 +111,19 @@ impl Operand {
             return Ok(Self::Scalar(unary(op, value)));
         }
 
-        let size = self.source().size();
-        calculate_elements(&[self.source()], size, Repeats::Once, |elements| {
-            // Most arrays hold numbers, and `unary` has too many callers for the
-            // compiler to inline it here.
-            Ok(match elements.value(0) {
-                Value::Number(number) if number.is_finite() => op.of_number(number),
-                value => unary(op, &value),
-            })
-        })
+        // The second operand is never read.
+        let operands = [self.source(), Source::Value(&Value::Number(0.0))];
+        let of_numbers = OfNumbers {
+            apply: |number, _| op.of_number(number),
+            reads_booleans: true,
+        };
+        calculate_pairs(
+            &operands,
+            self.source().size(),
+            Repeats::Once,
+            Some(&of_numbers),
+            &mut |elements| Ok(unary(op, &elements.value(0))),
+        )
         .map(|cells| Self::Array(cells.into()))
     }
 
@@ -293,15 +297,17 @@ fn combined(
     // which kind it is.
     match operator {
         BinaryOperator::Arithmetic(op) => {
-            let of_numbers = (op != Op::Concat).then_some(OfNumbers {
+            let of_numbers = OfNumbers {
                 apply: |left_number, right_number| {
                     binary(op, &Value::Number(left_number), || {
                         Value::Number(right_number)
                     })
                 },
                 reads_booleans: true,
-            });
-            element_by_element(left, right, of_numbers, |elements| match op {
+            };
+            let rule: &dyn NumberRule = &of_numbers;
+            let of_numbers_or_none = (op != Op::Concat).then_some(rule);
+            element_by_element(left, right, of_numbers_or_none, &|elements| match op {
                 Op::Mul => product(elements),
                 Op::Add | Op::Sub | Op::Div | Op::Pow | Op::Concat => {
                     binary(op, &elements.value(0), || elements.value(1))
@@ -309,7 +315,7 @@ fn combined(
             })
         }
         BinaryOperator::Comparison(op) => {
-            let of_numbers = Some(OfNumbers {
+            let of_numbers = OfNumbers {
                 apply: |left_number, right_number| {
                     comparison(
                         op,
@@ -318,8 +324,8 @@ fn combined(
                     )
                 },
                 reads_booleans: false,
-            });
-            element_by_element(left, right, of_numbers, |elements| {
+            };
+            element_by_element(left, right, Some(&of_numbers), &|elements| {
                 comparison(op, &elements.value(0), &elements.value(1))
             })
         }
@@ -346,8 +352,8 @@ fn product(elements: &Elements<'_, '_>) -> Value {
 fn element_by_element(
     left: &Operand,
     right: &Operand,
-    of_numbers: Option<OfNumbers<impl Fn(f64, f64) -> Value>>,
-    apply: impl Fn(&Elements<'_, '_>) -> Value,
+    of_numbers: Option<&dyn NumberRule>,
+    apply: &dyn Fn(&Elements<'_, '_>) -> Value,
 ) -> FormulaResult<EvalMatrix> {
     let sources = [left.source(), right.source()];
     let [left_size, right_size] = sources.map(Source::size);
@@ -362,7 +368,7 @@ fn element_by_element(
     let cells = EvalMatrix::validate_shape(size.rows, size.columns, 1, operand_bytes)?;
 
     let mut bytes = operand_bytes + cells * size_of::<Value>();
-    let result = calculate_pairs(&sources, size, Repeats::Once, of_numbers, |elements| {
+    let result = calculate_pairs(&sources, size, Repeats::Once, of_numbers, &mut |elements| {
         let value = apply(elements);
         add_text_bytes(&mut bytes, &value)?;
         Ok(value)

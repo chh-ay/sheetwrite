@@ -513,7 +513,7 @@ impl CellStore {
             Repeats::Once
         };
         let size = Extent { rows, columns };
-        let result = calculate_elements(&sources, size, repeats, |elements| {
+        let result = calculate_elements(&sources, size, repeats, &mut |elements| {
             let element = element_args(&shared.arguments, &operands, |index| elements.value(index));
             let value = match &source {
                 Some(listed) => listed

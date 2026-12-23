@@ -432,7 +432,7 @@ impl CellStore {
         let mut bytes = operand_bytes + cells * size_of::<Value>();
         let sources: Vec<Source<'_>> = operands.iter().map(Operand::source).collect();
         let size = Extent { rows, columns };
-        let result = calculate_elements(&sources, size, Repeats::Once, |elements| {
+        let result = calculate_elements(&sources, size, Repeats::Once, &mut |elements| {
             let value_of = |index| elements.value(index);
             let value = match kind.pick(arguments, value_of) {
                 Pick::Argument(index) => value_of(index),

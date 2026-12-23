@@ -252,7 +252,7 @@ fn a_calculation_for_each_element_stretches_its_operands() {
             other => other,
         };
         let operands = [Source::Cells(&left), Source::Cells(&right)];
-        let result = calculate_elements(&operands, size, Repeats::Once, |elements| {
+        let result = calculate_elements(&operands, size, Repeats::Once, &mut |elements| {
             Ok(pick(elements.value(0), &|| elements.value(1)))
         })
         .expect("no error of its own");
@@ -283,7 +283,7 @@ fn rows_that_never_read_a_row_number_are_calculated_once() {
 
     // `IF(A:A="",0,ROW(A:A))` on an empty column.
     let mut calls = 0;
-    let result = calculate_elements(&operands, size, Repeats::Once, |elements| {
+    let result = calculate_elements(&operands, size, Repeats::Once, &mut |elements| {
         calls += 1;
         Ok(match elements.value(0) {
             Value::Blank => Value::Number(0.0),
