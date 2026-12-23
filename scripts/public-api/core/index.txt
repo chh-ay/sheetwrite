@@ -5800,6 +5800,7 @@ interface XlsxUnsupportedQuery
 interface XlsxWorkbookBackend
   export interface XlsxWorkbookBackend {
     name: string;
+    readonly writesStoreCells?: boolean;
     toXlsxWorkbook( snapshot: WorkbookSnapshot, options?: XlsxWorkbookOptions, context?: XlsxWorkbookExportContext, ): Promise<Uint8Array>;
     fromXlsxWorkbook( data: ArrayBuffer | Uint8Array, options?: XlsxWorkbookOptions, ): Promise<WorkbookSnapshot>;
     toXlsxWorkbookStream?( snapshot: WorkbookSnapshot, options?: XlsxWorkbookOptions, context?: XlsxWorkbookExportContext, ): AsyncIterable<Uint8Array>;
@@ -5811,7 +5812,7 @@ interface XlsxWorkbookBackend
 interface XlsxWorkbookExportContext
   export interface XlsxWorkbookExportContext {
     readonly sourceTracked?: boolean;
-    readonly store?: Store;
+    readonly cells?: XlsxStoreCells;
     readonly dashboards?: readonly DashboardExport[];
     readonly pivotOutputs?: readonly DashboardExport[];
     readonly pivotCharts?: ReadonlyMap<SheetId, ReadonlyMap<string, ChartView>>;

@@ -319,13 +319,11 @@ class XlsxCells
 
 class XlsxFile
   class XlsxFile {
-    constructor(store: Store | undefined, engine: StoreDataEngine | undefined, has_macros: boolean, limits: XlsxFileLimits);
+    constructor(cells: XlsxStoreCells | undefined, has_macros: boolean, limits: XlsxFileLimits);
     #cell_count: number;
     #collect_lost: (sheet: SheetId) => void;
     #file: XlsxExport;
-    #forget: () => void;
     #generation: number;
-    #has_changed: boolean;
     #is_disposed: boolean;
     #lost: XlsxLostFormula[];
     #open: XlsxExport;
@@ -337,16 +335,14 @@ class XlsxFile
       keptRelationships: kept
     }: XlsxPart) => void;
     addSheet: (sheet: XlsxSheetParts) => void;
-    assertUnchanged: () => void;
     cellCount: number;
     dispose: () => void;
     finish: (workbook: XlsxWorkbookParts) => void;
     lostFormulas: () => readonly XlsxLostFormula[];
-    pivotAreas: (sheet: SheetId) => MergeRange[];
     take: () => Uint8Array;
     writePlainSheet: (groups: Iterable<readonly XlsxCellToWrite[]>) => Generator<void, void>;
     writeSheet: (sheet: SheetId, formatOf: (column: number, style: CellStyle | undefined) => number, merges: readonly MergeRange[], replaced: readonly XlsxCellToWrite[], spell?: SpellFormula) => Generator<void, void>;
-    static open: (store: Store | undefined, hasMacros: boolean, limits: XlsxFileLimits) => Promise<XlsxFile>
+    static open: (cells: XlsxStoreCells | undefined, hasMacros: boolean, limits: XlsxFileLimits) => Promise<XlsxFile>
   }
 
 interface XlsxFileLimits
@@ -408,6 +404,27 @@ interface XlsxSheetParts
     readonly relationships: readonly XlsxRelationship[];
   }
 
+class XlsxStoreCells
+  class XlsxStoreCells {
+    constructor(engine: CellSource, owned?: {
+      dispose(): void;
+    } | undefined);
+    #assert_open: () => void;
+    #cells: XlsxCells;
+    #generation: number;
+    #handles: ReadonlyMap<string, number>;
+    #is_disposed: boolean;
+    #pivot_areas: ReadonlyMap<string, readonly MergeRange[]>;
+    #release: () => void;
+    #store: CellStore;
+    columnStyles: (sheet: SheetId) => Uint32Array;
+    dispose: () => void;
+    handleOf: (sheet: SheetId) => number;
+    pivotAreas: (sheet: SheetId) => readonly MergeRange[];
+    styles: readonly CellStyle[];
+    writeRows: (file: XlsxExport, count: number, spell: SpellFormula | undefined) => boolean
+  }
+
 interface XlsxValue
   export interface XlsxValue {
     readonly row: number;
@@ -438,6 +455,9 @@ function borrowEngine
 
 function cellA1
   (row: number, col: number): string
+
+function cellsOfSnapshot
+  (snapshot: WorkbookSnapshot, limits: SnapshotValidationOptions["resourceLimits"]): Promise<XlsxStoreCells>
 
 function chartCssColor
   (color: string): string
@@ -593,9 +613,6 @@ function sheetNameKey
 
 function sortScalars
   (values: Iterable<CellScalar>): CellScalar[]
-
-function storeOfSnapshot
-  (snapshot: WorkbookSnapshot): Promise<SheetwriteStore>
 
 function validWorkbookTableXmlElement
   (value: unknown, expectedName: string, budget?: {

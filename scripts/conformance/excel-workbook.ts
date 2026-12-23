@@ -309,7 +309,7 @@ async function workbook_bytes(
   // A circular check's cell holds 0, the value Excel iterates from when the
   // formula is typed. Without a cached value Excel starts the iteration from
   // an empty text and shows #VALUE! (seen in Excel 16.0.20625).
-  const zeros = new Map(
+  const zeros = new Map<string, ReadonlySet<string>>(
     cases.flatMap((entry, index) =>
       entry.calculation?.iterate === true
         ? [[`case-${index + 1}`, new Set([target_of(entry)])] as const]

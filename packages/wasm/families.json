@@ -141,7 +141,11 @@
   },
   "xlsxExport": {
     "paths": ["files::xlsx::export::", "sheetwrite_xlsx::workbook_writer::"],
-    "entries": ["^(__wbg_)?xlsx(export|cells)_"],
+    "entries": [
+      "^(__wbg_)?xlsx(export|cells)_",
+      "workbook_cells::WorkbookCells as sheetwrite_wasm::cell_store::Reader>::before_change",
+      "^core::ptr::drop_glue::<sheetwrite_engine::files::xlsx::export::workbook_cells::WorkbookCells>"
+    ],
     "requires": ["xlsx"],
     "bit": 18
   },

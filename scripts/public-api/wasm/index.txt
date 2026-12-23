@@ -43,6 +43,7 @@ class CellStore
     addSheet: (n_cols: number, row_count: number) => number;
     admitSourceRange: (sheet: number, r0: number, c0: number, r1: number, c1: number) => boolean;
     aggregate: (sheet: number, column: number, op: number) => number;
+    alwaysCalculatedCells: () => Uint32Array;
     beginMutation: () => bigint;
     beginPageLoad: () => void;
     beginRemoteLoad: () => void;
@@ -327,6 +328,7 @@ interface InitOutput
     readonly __wbg_rangesnapshot_free: (a: number, b: number) => void;
     readonly __wbg_sourcesnapshot_free: (a: number, b: number) => void;
     readonly __wbg_windowview_free: (a: number, b: number) => void;
+    readonly __wbg_xlsxcells_free: (a: number, b: number) => void;
     readonly __wbg_xlsxexport_free: (a: number, b: number) => void;
     readonly __wbg_xlsximport_free: (a: number, b: number) => void;
     readonly __wbg_xlsxvalues_free: (a: number, b: number) => void;
@@ -358,6 +360,8 @@ interface InitOutput
       number];
     readonly cellstore_admitSourceRange: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
     readonly cellstore_aggregate: (a: number, b: number, c: number, d: number) => number;
+    readonly cellstore_alwaysCalculatedCells: (a: number) => [number,
+      number];
     readonly cellstore_beginMutation: (a: number) => bigint;
     readonly cellstore_beginPageLoad: (a: number) => void;
     readonly cellstore_beginRemoteLoad: (a: number) => void;
@@ -575,7 +579,8 @@ interface InitOutput
     readonly csvimport_stop: (a: number) => [number,
       number,
       number];
-    readonly csvsheet_attach: (a: number, b: number, c: number, d: number, e: number) => void;
+    readonly csvsheet_attach: (a: number, b: number, c: number, d: number, e: number) => [number,
+      number];
     readonly csvsheet_columns: (a: number) => [number,
       number];
     readonly csvsheet_firstRowLengths: (a: number) => [number,
@@ -706,8 +711,9 @@ interface InitOutput
       number,
       number,
       number];
-    readonly xlsxColumnStyles: (a: number, b: number) => [number,
+    readonly xlsxcells_columnStyles: (a: number, b: number, c: number) => [number,
       number];
+    readonly xlsxcells_new: (a: number) => number;
     readonly xlsxexport_addPart: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number) => [number,
       number];
     readonly xlsxexport_addSheet: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number) => [number,
@@ -721,14 +727,13 @@ interface InitOutput
       number];
     readonly xlsxexport_finishSheet: (a: number) => [number,
       number];
-    readonly xlsxexport_isCurrent: (a: number) => number;
     readonly xlsxexport_new: (a: number, b: number, c: number) => number;
-    readonly xlsxexport_rows: (a: number, b: number, c: number, d: number) => [number,
+    readonly xlsxexport_rows: (a: number, b: number, c: number, d: number, e: number) => [number,
       number,
       number];
     readonly xlsxexport_startPlainSheet: (a: number) => [number,
       number];
-    readonly xlsxexport_startSheet: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number) => [number,
+    readonly xlsxexport_startSheet: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number) => [number,
       number];
     readonly xlsxexport_take: (a: number) => [number,
       number];
@@ -867,6 +872,14 @@ class WindowView
     takeStrings: () => string[]
   }
 
+class XlsxCells
+  class XlsxCells {
+    constructor(store: CellStore);
+    [Symbol.dispose]: () => void;
+    columnStyles: (store: CellStore, sheet: number) => Uint32Array;
+    free: () => void
+  }
+
 class XlsxExport
   class XlsxExport {
     constructor(has_macros: boolean, part_bytes_max: number, file_bytes_max: number);
@@ -879,10 +892,9 @@ class XlsxExport
     finish: (formats: string, pieces: string[], relationship_fields: string[], of_package: string[]) => void;
     finishSheet: () => void;
     free: () => void;
-    isCurrent: () => boolean;
-    rows: (store: CellStore, count: number, spell?: Function | null) => boolean;
+    rows: (cells: XlsxCells, store: CellStore, count: number, spell?: Function | null) => boolean;
     startPlainSheet: () => void;
-    startSheet: (store: CellStore, sheet: number, formats: Uint32Array | number[], merged: Uint32Array | number[], places: Uint32Array | number[], numbers: Float64Array | number[], texts: string[]) => void;
+    startSheet: (sheet: number, formats: Uint32Array | number[], merged: Uint32Array | number[], places: Uint32Array | number[], numbers: Float64Array | number[], texts: string[]) => void;
     take: () => Uint8Array;
     takeWarnings: () => string[]
   }
@@ -1024,6 +1036,3 @@ function translateFormula
 
 function xlsxArrayFormulas
   (joined: string, ends: Uint32Array | number[]): Uint32Array
-
-function xlsxColumnStyles
-  (store: CellStore, sheet: number): Uint32Array

@@ -18,7 +18,6 @@ import {
   packTexts,
   type PivotOutput,
   type RangeSnapshot,
-  type XlsxExport,
 } from "@sheetwrite/wasm";
 
 import { cellA1, type FormulaAxisEdit } from "../a1.js";
@@ -85,7 +84,6 @@ import {
   REFERENCE_VALUE_REFUSED,
 } from "../document-protocol.js";
 import {
-  availableEngine,
   getEngine,
   isEngineFamilyLoaded,
   isEngineLoaded as isLoaded,

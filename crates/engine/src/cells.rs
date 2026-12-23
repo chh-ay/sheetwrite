@@ -558,7 +558,7 @@ impl CellStorage {
                     .filter(|(kind, style)| **kind & !CALCULATED != KIND_EMPTY || **style != 0);
                 persisted.count()
             },
-            |paged| paged.persisted_count(),
+            |paged| paged.persisted_cells().count(),
         )
     }
 
@@ -566,7 +566,7 @@ impl CellStorage {
     /// output has no source coordinate; explicit spill-child styles remain.
     pub(crate) fn persisted_coordinates(&self) -> Vec<CellKey> {
         if let Some(paged) = &self.paged {
-            return paged.persisted_coordinates();
+            return paged.persisted_cells().collect();
         }
 
         let mut coordinates = Vec::new();

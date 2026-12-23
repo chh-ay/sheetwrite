@@ -1804,7 +1804,7 @@ impl PagedStorage {
     }
 
     /// The cells with a value or a style of their own, in no fixed order.
-    fn persisted_cells(&self) -> impl Iterator<Item = CellKey> + '_ {
+    pub(super) fn persisted_cells(&self) -> impl Iterator<Item = CellKey> + '_ {
         let clean = self
             .visible_clean_cells()
             .filter(|&(_, _, clean, offset)| {
@@ -1819,14 +1819,6 @@ impl PagedStorage {
                 (row as u32, column as u32)
             });
         clean.chain(edited)
-    }
-
-    pub(super) fn persisted_coordinates(&self) -> Vec<CellKey> {
-        self.persisted_cells().collect()
-    }
-
-    pub(super) fn persisted_count(&self) -> usize {
-        self.persisted_cells().count()
     }
 
     pub(super) fn dirty_coordinates(&self) -> Vec<f64> {
