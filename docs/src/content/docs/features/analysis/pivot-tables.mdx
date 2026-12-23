@@ -2,6 +2,9 @@
 title: Pivot tables
 headTitle: Pivot tables in JavaScript
 description: "Summarize a range or table into a pivot table with rows, columns, values and filters, edit it from the field list, and keep it through undo and sync."
+order: 10
+icon: pivot
+glyph: pivotTable
 ---
 
 A pivot table summarizes a range or table by the fields you choose, as Excel's PivotTable does. Users change it from the PivotTable Fields panel, and it updates when its source cells change.
@@ -55,16 +58,16 @@ const workbook: Workbook = {
       name: "Orders",
       rowCount: 5,
       columns: [
-        { key: "month", header: "Month", width: 96, type: "text" },
-        { key: "region", header: "Region", width: 96, type: "text" },
-        { key: "revenue", header: "Revenue", width: 96, type: "number" },
+        { key: "month", header: "Month", width: 96 },
+        { key: "region", header: "Region", width: 96 },
+        { key: "revenue", header: "Revenue", width: 96 },
       ],
     },
     {
       id: "summary",
       name: "Summary",
       rowCount: 10,
-      columns: ["a", "b", "c", "d"].map((key) => ({ key, header: "", width: 96, type: "text" as const })),
+      columns: ["a", "b", "c", "d"].map((key) => ({ key, header: "", width: 96 })),
     },
   ],
 };

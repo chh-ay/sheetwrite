@@ -2,12 +2,10 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test
 
 import type { EngineInstance } from "@sheetwrite/wasm";
 
-import {
-  DEFAULT_SNAPSHOT_RESOURCE_LIMITS,
-  validateWorkbookSnapshot,
-} from "../src/document-protocol.js";
+import { validateWorkbookSnapshot } from "../src/document-protocol.js";
 import { getEngine } from "../src/engine.js";
 import { createGrid, initSheetwrite } from "../src/index.js";
+import { DEFAULT_SNAPSHOT_RESOURCE_LIMITS } from "../src/snapshot-limits.js";
 import { SheetwriteStore } from "../src/store.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import type {
@@ -26,7 +24,6 @@ function columns(count: number): Column[] {
     key: `c${index}`,
     header: `C${index}`,
     width: 80,
-    type: "number" as const,
   }));
 }
 
@@ -225,7 +222,11 @@ describe("a refused operation leaves the workbook usable", () => {
     const grid = createGrid(host, { workbook: workbook(1, 1), datasourceStorage: { mode } });
     try {
       if (!(grid.store instanceof SheetwriteStore)) throw new Error("the grid made another store");
-      grid.store.loadPage(SHEET, 0, [{ start: 0, end: 1, keys: ["c0"] }], [{ c0: 7 }]);
+      grid.store.loadPage(SHEET, {
+        start: 0,
+        columns: [{ start: 0, end: 1, keys: ["c0"] }],
+        rows: [{ c0: 7 }],
+      });
       expect(applied(() => operation(grid))).toBe(false);
 
       expect(grid.store.getCell(A1).resolved).toBe(7);
@@ -282,8 +283,9 @@ describe("Grid.insertRows past a document limit", () => {
       expect(rejected).toHaveLength(1);
       expect(rejected[0]).toMatchObject({ kind: "resource-limit", resource: "sheet-rows" });
       expect(grid.store.getWorkbook().sheets[0]?.rowCount).toBe(max_rows);
-      const alert = host.querySelector<HTMLElement>(".sheetwrite-notice[data-kind='error']");
-      expect(alert?.textContent).toContain("1,048,576");
+      const notices = host.querySelectorAll(".sheetwrite-notice");
+      expect(notices).toHaveLength(1);
+      expect(notices[0]?.textContent).toContain("1,048,576");
     } finally {
       grid.destroy();
       host.remove();

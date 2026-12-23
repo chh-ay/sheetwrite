@@ -270,9 +270,13 @@ export function cellsForSnapshot(
 
 /**
  * Takes out of the cells' styles what their column says anyway, since each cell format has one
- * style for all columns. Blank cells that look like their column go too.
+ * style for all columns. Blank cells that look like their column go too. In the columns of
+ * `formats_from_type`, 0.8 wrote every cell without a format as `General`, so that goes as well.
  */
-export function trimCellStyles(sheets: readonly SheetSnapshot[]): void {
+export function trimCellStyles(
+  sheets: readonly SheetSnapshot[],
+  formats_from_type: ReadonlySet<Column>,
+): void {
   for (const { cells: blocks, columns } of sheets) {
     for (const block of blocks) {
       block.cells = block.cells.filter((cell) => {
@@ -281,7 +285,11 @@ export function trimCellStyles(sheets: readonly SheetSnapshot[]): void {
 
         const column = columns[block.startCol + cell.colOffset];
         const { numberFormat: format = "General" } = style;
-        if (format === (cellLook(column).numberFormat ?? "General")) delete style.numberFormat;
+        const follows_type =
+          format === "General" && column !== undefined && formats_from_type.has(column);
+        if (follows_type || format === (cellLook(column).numberFormat ?? "General")) {
+          delete style.numberFormat;
+        }
         if (!shows_column(column, style)) delete style.ignoresColumn;
         if (style.verticalAlign === "middle" && !aligns_vertically(column)) {
           delete style.verticalAlign;

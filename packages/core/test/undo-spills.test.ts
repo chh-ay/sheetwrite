@@ -23,7 +23,6 @@ function open_document() {
           key: `c${index}`,
           header: `c${index}`,
           width: 80,
-          type: "general" as const,
         })),
       },
     ],

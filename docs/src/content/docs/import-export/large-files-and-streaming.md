@@ -1,6 +1,8 @@
 ---
 title: Large files and streaming
 description: Import large XLSX files from a File or Blob without reading them into one buffer, and stream exports in small chunks, within set limits.
+order: 40
+icon: live
 ---
 
 ```ts prelude="core" partial="requires an initialized grid and a host-owned WritableStream<Uint8Array> named destination" title="Stream a workbook to a destination"

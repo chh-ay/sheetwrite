@@ -41,7 +41,6 @@ const workbook: Workbook = {
         key: `c${index}`,
         header,
         width: 90,
-        type: index === 1 || index === 2 ? ("text" as const) : ("number" as const),
       })),
       tables: [
         {
@@ -58,7 +57,7 @@ const workbook: Workbook = {
       id: "pivot",
       name: "Pivot",
       rowCount: PIVOT_ROWS + 2,
-      columns: ["A", "B"].map((key) => ({ key, header: key, width: 120, type: "text" as const })),
+      columns: ["A", "B"].map((key) => ({ key, header: key, width: 120 })),
       pivots: [
         {
           id: "by-period",

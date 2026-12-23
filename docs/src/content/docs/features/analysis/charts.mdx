@@ -2,6 +2,9 @@
 title: Charts
 headTitle: Spreadsheet charts in JavaScript
 description: "Add column, bar, line, area, pie, doughnut, scatter, radar and combo charts that redraw when their cells change, and place, move and edit them in the grid."
+order: 20
+icon: chart
+glyph: chart
 ---
 
 A chart reads cell ranges and redraws when they change, whether by an edit, a
@@ -77,10 +80,10 @@ await initSheetwrite({ addons: [chartsAddon()] });
 const workbook: Workbook = {
   activeSheet: "s",
   sheets: [{ id: "s", name: "Sales", rowCount: 4, columns: [
-    { key: "month", header: "Month", width: 96, type: "text" },
-    { key: "revenue", header: "Revenue", width: 96, type: "number" },
+    { key: "month", header: "Month", width: 96 },
+    { key: "revenue", header: "Revenue", width: 96 },
     // The chart floats over columns D to H, so the sheet must have them.
-    ...["c", "d", "e", "f", "g", "h"].map((key) => ({ key, header: "", width: 96, type: "text" as const })),
+    ...["c", "d", "e", "f", "g", "h"].map((key) => ({ key, header: "", width: 96 })),
   ] }],
 };
 const grid = createGrid(host, {

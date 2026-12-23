@@ -410,7 +410,7 @@ describe("Grid transaction resource ingress", () => {
         op: "addColumns",
         sheet: "s1",
         at: 0,
-        columns: [{ key: "peer", header: "Peer", width: 80, type: "text" as const }],
+        columns: [{ key: "peer", header: "Peer", width: 80 }],
       },
       col: 2,
       expected: [0.5, 10.5, 20.5, 30.5, 40.5, 50.5],
@@ -574,7 +574,6 @@ describe("Grid transaction resource ingress", () => {
       key: `text${col}`,
       header: `Text ${col}`,
       width: 100,
-      type: "text" as const,
     }));
     const grid = new GridImpl(mountHost(), {
       workbook: {
@@ -1006,8 +1005,8 @@ describe("Grid theme contract: setTheme merges, replaceTheme replaces", () => {
             order: 0,
             rowCount: 1,
             columns: [
-              { key: "a", header: "A", width: 100, type: "text" },
-              { key: "b", header: "B", width: 100, type: "text" },
+              { key: "a", header: "A", width: 100 },
+              { key: "b", header: "B", width: 100 },
             ],
             cells: [
               {
@@ -1066,7 +1065,7 @@ describe("Grid.setMinColumns", () => {
     // A sheet added later fills the width too.
     const later = mountHost();
     const added = new GridImpl(later, { workbook: makeWorkbook(5) });
-    const one = { key: "a", header: "A", width: 100, type: "text" as const };
+    const one = { key: "a", header: "A", width: 100 };
     added.addSheet({ id: "later", name: "Later", rowCount: 5, columns: [one] });
     added.setActiveSheet("later");
     expect(later.querySelector('[role="grid"]')?.getAttribute("aria-colcount")).toBe("9");
@@ -1094,16 +1093,15 @@ describe("Grid.setMinColumns", () => {
       chunkRows: 4,
       cacheBytes: 1024,
     });
-    store.loadPage(
-      "s1",
-      0,
-      [{ start: 0, end: 3, keys: ["name", "amount", "city"] }],
-      Array.from({ length: 5 }, (_, row) => ({
+    store.loadPage("s1", {
+      start: 0,
+      columns: [{ start: 0, end: 3, keys: ["name", "amount", "city"] }],
+      rows: Array.from({ length: 5 }, (_, row) => ({
         name: `Customer ${row}`,
         amount: row * 10 + 0.5,
         city: "Tokyo",
       })),
-    );
+    });
     const grid = new GridImpl(mountHost(), { workbook }, store);
     const reached_backend = new Error("active sheet passed completeness guard");
     setXlsxTableExportBackend({
@@ -1530,13 +1528,13 @@ describe("transactional document metadata", () => {
           id: "source",
           name: "Sales",
           rowCount: 2,
-          columns: [{ key: "value", header: "Value", width: 100, type: "number" }],
+          columns: [{ key: "value", header: "Value", width: 100 }],
         },
         {
           id: "summary",
           name: "Summary",
           rowCount: 2,
-          columns: [{ key: "result", header: "Result", width: 100, type: "number" }],
+          columns: [{ key: "result", header: "Result", width: 100 }],
         },
       ],
     };
@@ -1584,7 +1582,7 @@ describe("transactional document metadata", () => {
       id,
       name,
       rowCount: 1,
-      columns: [{ key: "value", header: "Value", width: 100, type: "number" as const }],
+      columns: [{ key: "value", header: "Value", width: 100 }],
     });
     const workbook: Workbook = {
       activeSheet: "summary",
@@ -2101,7 +2099,6 @@ describe("a date format on a number past the calendar", () => {
       key: "amount",
       header: "Amount",
       width: 120,
-      type: "general",
       numberFormat: "d-mmm-yy",
     };
     const grid = createGrid(mountHost(), {

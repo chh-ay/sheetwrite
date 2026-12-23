@@ -100,7 +100,6 @@ async function setup(xlsx_source?: Workbook["xlsxSource"], data_model?: Workbook
   const columns = ["a", "b", "c", "d", "e"].map((key) => ({
     key,
     header: key.toUpperCase(),
-    type: "text" as const,
     width: 100,
   }));
   const workbook: Workbook = {

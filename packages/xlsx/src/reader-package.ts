@@ -1,4 +1,3 @@
-import type { WorkbookSnapshot } from "@sheetwrite/core";
 import {
   DEFAULT_WORKBOOK_TABLE_RESOURCE_LIMITS,
   validateSheetName,
@@ -12,7 +11,7 @@ import { OpcPackage, type OpcRelationship, relationshipTypeMatches } from "./opc
 import { isRetainedRelationship } from "./preservation.js";
 import { readCells, warnCellProblems } from "./reader-cells.js";
 import { parseSheet } from "./reader-sheet.js";
-import { metadataFromSheet } from "./reader-sidecar.js";
+import { metadataFromSheet, type SheetwriteMetadata } from "./reader-sidecar.js";
 import type { ParsedSheet, WorkbookSheetReference, ReaderResourceUsage } from "./reader-types.js";
 import { readerFailure } from "./reader-values.js";
 import { assertResource, checkAbort, emitWarning, type XlsxCodecContext } from "./resources.js";
@@ -252,7 +251,7 @@ export async function readSourceSheets(loaded: LoadedWorkbookPackage, context: X
     }
   }
 
-  let metadata: WorkbookSnapshot | null = null;
+  let metadata: SheetwriteMetadata = { snapshot: null, formatsFromType: new Set() };
   let metadata_index = -1;
   for (const [index, sheet] of parsed_sheets.entries()) {
     const parsed = metadataFromSheet(sheet, context);

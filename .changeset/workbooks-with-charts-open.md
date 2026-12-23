@@ -3,7 +3,7 @@
 "@sheetwrite/xlsx": minor
 ---
 
-**Large workbooks with charts open with much less memory.** Until now a single chart or table slicer sent all cells of the file through JavaScript when it was opened with File > Open. Now they stay in the engine, as they already did for files without charts. Workbooks with pivot tables or a data model still take the slower way.
+**Large workbooks with charts or pivot tables open with much less memory.** Until now a single chart, pivot table or slicer sent all cells of the file through JavaScript when it was opened with File > Open. Now they stay in the engine, as they already did for other files. Workbooks with a data model still take the slower way.
 
 File > Open no longer refuses a workbook because its snapshot would be longer than 512 MiB as JSON text. `maxTotalUncompressedBytes` still limits the unpacked file, and `fromXlsxWorkbook` keeps both limits.
 

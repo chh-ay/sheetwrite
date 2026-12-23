@@ -131,7 +131,6 @@ function general_columns(widths: readonly number[]): Column[] {
     key: `c${index}`,
     header: "",
     width,
-    type: "general",
   }));
 }
 

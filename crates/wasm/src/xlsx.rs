@@ -210,6 +210,19 @@ impl XlsxImport {
         Ok(values)
     }
 
+    /// Whether a formula stands in an area of a sheet.
+    #[wasm_bindgen(js_name = hasFormulaIn)]
+    pub fn has_formula_in(&self, sheet: usize, area: &[u32]) -> Result<bool, JsError> {
+        Ok(self.workbook.has_formula_in(sheet, parse_area(area)?))
+    }
+
+    /// Takes the cells of an area out of a sheet: values, formulas and formats.
+    #[wasm_bindgen(js_name = clear)]
+    pub fn clear(&mut self, sheet: usize, area: &[u32]) -> Result<(), JsError> {
+        self.workbook.clear(sheet, parse_area(area)?);
+        Ok(())
+    }
+
     /// The part of a sheet without its rows, for what the engine doesn't read. Empty the second
     /// time.
     #[wasm_bindgen(js_name = takeMarkup)]
@@ -256,7 +269,8 @@ impl XlsxImport {
             .collect()
     }
 
-    /// How many cells of each sheet have a value, a formula or a format of their own.
+    /// How many cells of each sheet have a value, a formula or a format of their own in the file,
+    /// those that `clear` took out too.
     #[wasm_bindgen(js_name = cellCounts)]
     #[must_use]
     pub fn cell_counts(&self) -> Vec<u32> {

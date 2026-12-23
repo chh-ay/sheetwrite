@@ -35,7 +35,6 @@ async function setup(read_only = false) {
   const columns = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l"].map((key) => ({
     key,
     header: key.toUpperCase(),
-    type: "text" as const,
     width: 100,
   }));
   const workbook: Workbook = {

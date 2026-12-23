@@ -3,11 +3,8 @@
 // what a reader checked, and a writer that validates what a store built.
 // Every record is kept here, where no code outside core can add one.
 
-import {
-  type DocumentValidationError,
-  measurePlainWorkbookSnapshot,
-  type SnapshotValidationOptions,
-} from "./document-protocol.js";
+import { type DocumentValidationError, measurePlainWorkbookSnapshot } from "./document-protocol.js";
+import type { SnapshotValidationOptions } from "./snapshot-limits.js";
 import type { WorkbookSnapshot } from "./types/document.js";
 import type { SnapshotCells } from "./xlsx-cells.js";
 
