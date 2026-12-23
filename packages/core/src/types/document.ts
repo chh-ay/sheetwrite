@@ -569,10 +569,9 @@ export type MutationIssue =
       /**
        * Resource dimension exceeded by the transaction, its server versions,
        * or the durable pending queue; or the document limit a row or column
-       * insert would pass (`sheet-rows`, `sheet-columns` and `sheet-cells`
-       * per sheet, `local-paged-cells` across the workbook's local sheets,
-       * which dense sheets past `maxDenseCells` continue in); or
-       * `validation-checks`, the work a transaction's data validation may
+       * insert would pass (`sheet-rows` and `sheet-columns`); or
+       * `filled-cells`, the cells of the workbook that would have content or a
+       * format of their own; or `validation-checks`, the work a transaction's data validation may
        * take, counted in rule tests, list cells read and formula results.
        */
       resource:
@@ -585,8 +584,7 @@ export type MutationIssue =
         | "paged-dirty-cells"
         | "sheet-rows"
         | "sheet-columns"
-        | "sheet-cells"
-        | "local-paged-cells"
+        | "filled-cells"
         | "validation-checks";
       /** Count or incrementally observed encoded bytes at rejection. */
       actual: number;

@@ -10,11 +10,13 @@ use crate::types::{
 };
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use dense_or_pages::local_chunk_rows;
 pub(crate) use paged::UnsavedCell;
 pub(crate) use paged::NEEDS_NO_ROOM;
 pub(crate) use paged::TAKEN_BACK;
 use paged::{PagedCell, PagedStorage};
 
+mod dense_or_pages;
 mod filled;
 mod paged;
 mod run;
@@ -162,31 +164,9 @@ pub(crate) const DEFAULT_MAX_PAGED_DIRTY_CELLS: usize = 1_000_000;
 /// The largest chunk a paged sheet accepts: the rows of a whole sheet.
 pub(crate) const MAX_PAGE_CHUNK_ROWS: usize = crate::calc::SHEET_ROWS as usize;
 
-/// The engine's ceiling on dense cells across a workbook, mirrored by
-/// `DEFAULT_SNAPSHOT_RESOURCE_LIMITS.maxDenseCells`. A host may set a lower
-/// limit per store.
+/// The most cells that the dense sheets of a workbook have together, empty
+/// ones included. It bounds what empty cells cost: about 65 MB.
 pub(crate) const MAX_DENSE_CELLS: usize = 5_000_000;
-
-/// The engine's ceiling on the logical cells (rows times columns) that local
-/// sheets hold across a workbook, mirrored by
-/// `DEFAULT_SNAPSHOT_RESOURCE_LIMITS.maxLocalPagedCells`. A full local sheet
-/// costs about as much as a dense one, 13 bytes a cell, so this bounds them at
-/// about 260 MB. A host may set a lower limit per store.
-pub(crate) const MAX_LOCAL_PAGED_CELLS: usize = 20_000_000;
-
-/// Each column with a cell in a chunk of rows takes a whole page, so one filled row of a local
-/// sheet costs this many cells at most.
-const LOCAL_CHUNK_CELLS_MAX: usize = 1 << 20;
-
-const fn local_chunk_rows(n_cols: usize) -> usize {
-    let columns = if n_cols == 0 { 1 } else { n_cols };
-    let rows = LOCAL_CHUNK_CELLS_MAX.div_euclid(columns);
-    if rows < DEFAULT_PAGE_CHUNK_ROWS {
-        rows
-    } else {
-        DEFAULT_PAGE_CHUNK_ROWS
-    }
-}
 
 pub(crate) fn checked_dense_cell_count(n_cols: usize, row_count: usize) -> Option<usize> {
     n_cols
@@ -495,45 +475,6 @@ impl CellStorage {
     /// fit the store's dense-cell limit when it was added or grew.
     pub(crate) fn is_local_paged(&self) -> bool {
         self.paged.as_ref().is_some_and(|paged| paged.local)
-    }
-
-    /// Moves a dense sheet's cells into local pages, one column at a time:
-    /// empty unstyled cells allocate nothing, and calculated values move to
-    /// calculated blocks. On error the dense cells stay as they were.
-    pub(crate) fn convert_to_local_paged(&mut self) -> Result<(), String> {
-        self.changed();
-        if self.paged.is_some() {
-            return Ok(());
-        }
-
-        let mut paged = PagedStorage::new_local(local_chunk_rows(self.n_cols))?;
-        let rows = self.row_count;
-        let mut live = Vec::new();
-        for column in 0..self.n_cols {
-            let base = column * rows;
-            live.clear();
-            live.extend(
-                (0..rows).filter(|&row| {
-                    self.kind[base + row] != KIND_EMPTY || self.style[base + row] != 0
-                }),
-            );
-            let cell = |index: usize| {
-                let row = live[index];
-                let (kind, payload) = dense_source(self.kind[base + row], self.payload[base + row]);
-                (row, kind, payload, self.style[base + row])
-            };
-            paged.write_column(column, live.len(), &cell, DirtyRowWrite::Update);
-            let kinds = &self.kind[base..base + rows];
-            let payloads = &self.payload[base..base + rows];
-            copy_calculated_column(RawCells { kinds, payloads }, &live, column, &mut paged)?;
-        }
-
-        self.kind = Vec::new();
-        self.payload = Vec::new();
-        self.style = Vec::new();
-        self.dense_calculated_cells = 0;
-        self.paged = Some(Box::new(paged));
-        Ok(())
     }
 
     const fn coordinates(&self, index: usize) -> (usize, usize) {
@@ -1103,16 +1044,6 @@ impl CellStorage {
             (self.kind.get_mut(index), self.payload.get_mut(index))
         {
             (*slot_kind, *slot_payload) = saved;
-        }
-    }
-
-    /// The logical cells this sheet counts toward the store's local-cell
-    /// limit: all of them for a local sheet, none otherwise.
-    pub(crate) fn local_paged_cells(&self) -> usize {
-        if self.is_local_paged() {
-            self.row_count.saturating_mul(self.n_cols)
-        } else {
-            0
         }
     }
 
@@ -1686,6 +1617,11 @@ mod local_paged_tests {
             keys
         };
         assert_eq!(sorted(dense), sorted(local), "{context}");
+        for cells in [dense, local] {
+            let (rows, columns) = (0..cells.row_count(), 0..cells.n_cols());
+            let stored = cells.stored_cells(rows, columns);
+            assert_eq!(stored, cells.persisted_coordinates().len(), "{context}");
+        }
         assert!(local.is_fully_loaded(), "{context}");
         assert!(
             local.range_fully_loaded(0, 0, local.row_count() - 1, local.n_cols() - 1),
@@ -1812,6 +1748,18 @@ mod local_paged_tests {
                 &dense,
                 &local,
                 &format!("sheet {sheet} after acknowledgement"),
+            );
+
+            local.convert_to_dense().unwrap();
+            assert!(!local.is_paged());
+            assert_same(&dense, &local, &format!("sheet {sheet} dense again"));
+            for _ in 0..STEPS {
+                random_edit(&mut seed, &mut dense, &mut local);
+            }
+            assert_same(
+                &dense,
+                &local,
+                &format!("sheet {sheet} edited after it was dense again"),
             );
         }
     }

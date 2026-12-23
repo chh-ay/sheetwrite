@@ -1,6 +1,6 @@
 import { expect, it } from "bun:test";
 
-import { claimStoreBuiltSnapshot, validateBuiltWorkbookSnapshot } from "../src/codec.js";
+import { claimStoreBuiltSnapshot, validatePlainWorkbookSnapshot } from "../src/codec.js";
 import {
   type SnapshotValidationOptions,
   validateWorkbookSnapshot,
@@ -80,7 +80,7 @@ const SNAPSHOTS: readonly [string, unknown[], SnapshotValidationOptions][] = [
 it.each(SNAPSHOTS)(
   "checks a built snapshot with %s as validateWorkbookSnapshot does",
   (_name, cells, options) => {
-    const built = validateBuiltWorkbookSnapshot(book(cells), options);
+    const built = validatePlainWorkbookSnapshot(book(cells), options);
     const exact = validateWorkbookSnapshot(book(cells), options);
     expect(built.ok).toBe(exact.ok);
     if (built.ok && exact.ok) expect(built.value).toEqual(exact.value);
@@ -116,7 +116,7 @@ it("reads no cell field from a polluted Object.prototype in the built check", ()
   const cell = { colOffset: 0, value: { kind: "literal", value: 1 } };
   Reflect.set(Object.prototype, "rowOffset", 0);
   try {
-    expect(validateBuiltWorkbookSnapshot(book([cell])).ok).toBe(false);
+    expect(validatePlainWorkbookSnapshot(book([cell])).ok).toBe(false);
     expect(validateWorkbookSnapshot(book([cell])).ok).toBe(false);
   } finally {
     Reflect.deleteProperty(Object.prototype, "rowOffset");

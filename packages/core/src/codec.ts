@@ -69,11 +69,12 @@ export {
   type RangeRule,
 } from "./pivot-group-items.js";
 export {
+  DEFAULT_SNAPSHOT_RESOURCE_LIMITS,
   DEFAULT_MAX_CHANGE,
   DEFAULT_MAX_ITERATIONS,
   MAX_ITERATIONS,
   MAX_VALIDATION_FORMULA_LENGTH,
-  validateBuiltWorkbookSnapshot,
+  validatePlainWorkbookSnapshot,
   validateWorkbookSnapshot,
 } from "./document-protocol.js";
 export { borrowEngine } from "./engine.js";

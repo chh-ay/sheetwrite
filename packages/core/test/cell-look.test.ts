@@ -214,10 +214,10 @@ it("recommends pivots by a column that shows dates only by its format", async ()
             startCol: 0,
             rowCount: rows.length,
             colCount: 2,
-            cells: rows.flatMap((row, rowOffset) =>
-              row.map((value, colOffset) => ({
-                rowOffset,
-                colOffset,
+            cells: rows.flatMap((row, row_offset) =>
+              row.map((value, col_offset) => ({
+                rowOffset: row_offset,
+                colOffset: col_offset,
                 value: { kind: "literal" as const, value },
               })),
             ),

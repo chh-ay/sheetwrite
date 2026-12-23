@@ -26,6 +26,11 @@ export function styleKey(style: CellStyle): string {
 
 const EMPTY_KEY = styleKey(EMPTY);
 
+/** Whether the style differs from an unformatted cell's: "No Fill" or bold off sets nothing. */
+export function setsFormat(style: CellStyle): boolean {
+  return styleKey(style) !== EMPTY_KEY;
+}
+
 /**
  * Interns `CellStyle` objects to dense `u32` ids. The store keeps only the id
  * per cell (in WASM memory); this small dictionary holds the actual objects on

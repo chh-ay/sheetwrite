@@ -2,6 +2,7 @@ import type { CellStyle, Column, SheetSnapshot, SnapshotCell } from "@sheetwrite
 import {
   cellA1,
   cellLook,
+  DEFAULT_SNAPSHOT_RESOURCE_LIMITS,
   type SnapshotCells,
   styleKey,
   type XlsxCellProblem,
@@ -15,8 +16,8 @@ import { readerFailure } from "./reader-values.js";
 import { checkAbort, emitWarning, type XlsxCodecContext } from "./resources.js";
 import type { ParsedStyles } from "./styles.js";
 
-/** Rows times columns of one sheet that a store can hold. */
-const SHEET_CELLS_MAX = 20_000_000;
+/** More filled cells than this don't fit into a workbook. */
+const FILLED_CELLS_MAX = DEFAULT_SNAPSHOT_RESOURCE_LIMITS.maxFilledCells;
 /** The engine gives all sheets of a file together this many blank cells for spills. */
 const SPILL_CELLS_MAX = 2_000_000;
 
@@ -39,22 +40,31 @@ export async function readCells(
       : new Uint8Array(data instanceof Blob ? await data.arrayBuffer() : data);
   checkAbort(context);
   try {
-    return await XlsxCells.read(bytes, SHEET_CELLS_MAX, unpacked_bytes);
+    return await XlsxCells.read(bytes, cells_max(context), unpacked_bytes);
   } catch (error) {
     throw cells_failure(error, context);
   }
 }
 
-/** The engine names the part that failed: `file`, or `sheet` with the reason and its name. */
+/** The engine counts while it reads, so a file with more cells fails early. */
+function cells_max({ limits }: XlsxCodecContext): number {
+  return Math.min(limits.maxCells, FILLED_CELLS_MAX);
+}
+
+/**
+ * The engine names the part that failed: `file`, or `sheet` with the reason and its name. `cells`
+ * says that the file has too many, and `rows` how many rows fit in a sheet that is too large.
+ */
 function cells_failure(error: unknown, context: XlsxCodecContext): unknown {
   if (!(error instanceof Error)) return error;
-  if (error.message.startsWith("sheet TooManyCells")) {
-    return new XlsxResourceError(
-      "maxCells",
-      SHEET_CELLS_MAX,
-      SHEET_CELLS_MAX + 1,
-      context.operation,
-    );
+  if (error.message === "cells") {
+    const limit = cells_max(context);
+    return new XlsxResourceError("maxCells", limit, limit + 1, context.operation);
+  }
+
+  if (error.message.startsWith("rows ")) {
+    const limit = Number(error.message.slice(5));
+    return new XlsxResourceError("maxRowsPerSheet", limit, limit + 1, context.operation);
   }
 
   if (error.message.includes("nested too deeply")) {

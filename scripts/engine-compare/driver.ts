@@ -144,7 +144,6 @@ const REFUSABLE: ReadonlySet<StepOp> = new Set([
  * the marks alone, while in an edit the one that holds them keeps them.
  */
 const NO_OWN_EDIT: ReadonlySet<StepOp> = new Set([
-  "limits",
   "restoreSheet",
   "blockers",
   "tick",
@@ -287,9 +286,6 @@ export class CaseDriver {
   private edit(step: Step): (() => void) | undefined {
     const { store } = this;
     switch (step.op) {
-      case "limits":
-        store.setStorageLimits(step.dense, step.local);
-        return undefined;
       case "sheet":
         return this.add_sheet(step);
       case "write":

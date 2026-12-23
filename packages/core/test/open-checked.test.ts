@@ -45,16 +45,6 @@ function workbook(value: number): WorkbookSnapshot {
   };
 }
 
-/** `workbook(value)`, with the cell's value behind a getter. */
-function workbook_through_getter(value: number): WorkbookSnapshot {
-  const snapshot = workbook(value);
-  Object.defineProperty(snapshot.sheets[0]?.cells[0]?.cells[0], "value", {
-    enumerable: true,
-    get: () => ({ kind: "literal", value }),
-  });
-  return snapshot;
-}
-
 /** The check a reader makes of `snapshot`, as the XLSX backend's reader does. */
 function check(snapshot: WorkbookSnapshot): CheckedSnapshot {
   const read = checkBuiltWorkbookSnapshot(snapshot);
@@ -135,8 +125,11 @@ afterEach(() => {
   restore_xlsx_slots();
 });
 
-it("opens the snapshot its backend checked without proving the cells a second time", async () => {
-  setXlsxWorkbookBackend(backend(() => check(workbook_through_getter(7))));
+it("opens the snapshot its backend checked without checking it a second time", async () => {
+  const opened = check(workbook(7));
+  // A second check would refuse it for this.
+  Object.assign(opened.snapshot, { schemaVersion: 99 });
+  setXlsxWorkbookBackend(backend(() => opened));
 
   await open_file();
 
@@ -144,24 +137,22 @@ it("opens the snapshot its backend checked without proving the cells a second ti
 });
 
 it.each(HOST_LOADS)(
-  "proves in full a plain snapshot given to %s, also one File > Open has loaded",
+  "checks a plain snapshot given to %s, also one File > Open has loaded",
   async (_name, load) => {
-    const opened = check(workbook_through_getter(7));
+    const opened = check(workbook(7));
     setXlsxWorkbookBackend(backend(() => opened));
     await open_file();
 
-    expect(await load(workbook_through_getter(7))).toBeInstanceOf(Error);
+    const [sheet] = opened.snapshot.sheets;
+    if (!sheet) throw new Error("expected a sheet");
+    sheet.rowCount = -1;
     expect(await load(opened.snapshot)).toBeInstanceOf(Error);
   },
 );
 
-it.each([
-  ["reads a cell through a getter", workbook_through_getter(7)],
-  [
-    "holds a class instance",
-    { ...workbook(7), workbook: { activeSheet: "opened", defaultFont: new (class Font {})() } },
-  ],
-])("refuses a backend's plain snapshot that %s", async (_name, snapshot) => {
+it("refuses a backend's plain snapshot that holds a class instance", async () => {
+  const font = new (class Font {})();
+  const snapshot = { ...workbook(7), workbook: { activeSheet: "opened", defaultFont: font } };
   setXlsxWorkbookBackend({
     name: "open-test",
     fromXlsxWorkbook: async () => snapshot as WorkbookSnapshot,

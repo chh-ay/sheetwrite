@@ -9,22 +9,12 @@
 import { rangeA1 } from "./a1.js";
 import { isBase64Text } from "./base64-text.js";
 import { cellErrorCode } from "./cell-error.js";
+import { isCellFontFamily, MAX_FONT_FAMILY_LENGTH } from "./cell-style-fields.js";
 import {
-  isCellAlign,
-  isCellFontFamily,
-  isCellIndent,
-  isCellNumberFormat,
-  isCellPatternStyle,
-  isCellTextRotation,
-  isCellUnderline,
-  isCellVerticalAlign,
-  MAX_CELL_INDENT,
-  MAX_FONT_FAMILY_LENGTH,
-  MAX_GRADIENT_STOPS,
-  MAX_NUMBER_FORMAT_LENGTH,
-  MAX_TEXT_ROTATION,
-  sanitizeGradientFill,
-} from "./cell-style-fields.js";
+  assertColumnFormats,
+  validateCellStyle,
+  validateColumnFormat,
+} from "./cell-style-validation.js";
 import {
   MAX_CHART_SERIES,
   MAX_CHARTS_PER_SHEET,
@@ -46,9 +36,10 @@ import {
   validateRelationshipShape,
 } from "./data-model.js";
 import { isExcelName } from "./defined-name.js";
-import { errorMessage } from "./error-text.js";
+import { errorMessage, type SheetwriteErrorMessage } from "./error-text.js";
 import { SheetwriteError } from "./errors.js";
 import { validateExternalLinksShape } from "./external-link.js";
+import { tooManyFilledCells } from "./filled-cells-text.js";
 import {
   cloneCellHyperlink,
   isSafeExternalHyperlink,
@@ -455,7 +446,10 @@ function same_operations(left: readonly DocumentOp[], right: readonly DocumentOp
 /** Allocation mode used when enforcing snapshot construction capacity. */
 export type SnapshotStorageMode = "dense" | "paged";
 
-/** Resource ceilings applied before snapshot normalization or store allocation. */
+/**
+ * Resource ceilings applied before snapshot normalization or store allocation.
+ * Opening a saved document applies those on its size only when an app sets them.
+ */
 export interface SnapshotResourceLimits {
   /** Workbook sheets; defaults to 256. */
   maxSheets: number;
@@ -467,33 +461,24 @@ export interface SnapshotResourceLimits {
   maxMetadataEntries: number;
   /** UTF-8 JSON bytes inspected while validating a snapshot; defaults to 512 MiB. */
   maxSerializedBytes: number;
-  /** Logical row-by-column cells in any sheet; defaults to 4,294,967,295. */
-  maxLogicalCellsPerSheet: number;
   /**
-   * Aggregate cells allocated by dense storage; defaults to 5,000,000, the
-   * engine's ceiling. A larger value is capped at the ceiling; a dense sheet
-   * past it continues in local pages.
+   * Cells of the whole workbook that have content or a format of their own;
+   * 25,000,000 by default, and at most for edits. Empty cells don't count,
+   * however large the sheets are. Sheets with a data source don't count either.
    */
-  maxDenseCells: number;
-  /**
-   * Most cells in total across local sheets. Local sheets are the sheets of a
-   * dense-storage workbook past `maxDenseCells`, which the engine keeps in
-   * pages it never evicts; defaults to 20,000,000, the engine's ceiling. A
-   * larger value is capped at the ceiling; 0 refuses every sheet past
-   * `maxDenseCells`.
-   */
-  maxLocalPagedCells: number;
+  maxFilledCells: number;
 }
 
 /**
- * The engine's own ceilings on dense and local-page cells. The engine is
- * given the host's limits, capped at these, so core and engine place and
- * refuse sheets the same way.
+ * The most rows of a sheet with this many columns. The engine numbers a sheet's
+ * cells with 32 bits, so a sheet of all Excel's columns has fewer rows than Excel's.
  */
-const ENGINE_STORAGE_CEILINGS = {
-  maxDenseCells: 5_000_000,
-  maxLocalPagedCells: 20_000_000,
-} as const;
+export function rowsThatFit(
+  columns: number,
+  limits: Pick<SnapshotResourceLimits, "maxRowsPerSheet">,
+): number {
+  return Math.min(limits.maxRowsPerSheet, Math.floor(0xffff_ffff / Math.max(columns, 1)));
+}
 
 /** Conservative defaults that allow a sheet as tall as Excel's. */
 export const DEFAULT_SNAPSHOT_RESOURCE_LIMITS: Readonly<SnapshotResourceLimits> = Object.freeze({
@@ -505,15 +490,31 @@ export const DEFAULT_SNAPSHOT_RESOURCE_LIMITS: Readonly<SnapshotResourceLimits> 
   maxColumnsPerSheet: 16_384,
   // Bound aggregate names, ranges, cells, and sheet metadata inspection.
   maxMetadataEntries: 1_000_000,
-  // Bound synchronous JSON-safety traversal without constructing a JSON string.
-  // The 4,194,304 cells an XLSX import allows take about 320 MiB of JSON.
+  // Bound synchronous JSON-safety traversal without constructing a JSON string. Chrome's and
+  // Node's longest string has this many characters, enough for about 7,000,000 numbers.
   maxSerializedBytes: 512 * 1024 * 1024,
-  // Bound logical sheet area even when paged storage defers physical allocation.
-  maxLogicalCellsPerSheet: 0xffff_ffff,
-  maxDenseCells: ENGINE_STORAGE_CEILINGS.maxDenseCells,
-  // Bound local pages, which a full sheet fills at about 13 bytes a cell.
-  maxLocalPagedCells: ENGINE_STORAGE_CEILINGS.maxLocalPagedCells,
+  // At 13 bytes each, full sheets take about 325 MB.
+  maxFilledCells: 25_000_000,
 });
+
+/**
+ * The limits for opening a document that exists: only those in `overrides`,
+ * which an app sets to protect itself. Refusing a document for a default one
+ * would lose it, because several people can edit it past every limit that
+ * holds for each of them alone.
+ */
+export function openingLimits(
+  overrides: Partial<SnapshotResourceLimits> = {},
+): Partial<SnapshotResourceLimits> {
+  const none = Number.MAX_SAFE_INTEGER;
+  return {
+    ...overrides,
+    maxSheets: overrides.maxSheets ?? none,
+    maxMetadataEntries: overrides.maxMetadataEntries ?? none,
+    maxSerializedBytes: overrides.maxSerializedBytes ?? none,
+    maxFilledCells: overrides.maxFilledCells ?? none,
+  };
+}
 
 /** Validation and allocation policy for an untrusted workbook snapshot. */
 export interface SnapshotValidationOptions {
@@ -521,11 +522,29 @@ export interface SnapshotValidationOptions {
   storage?: SnapshotStorageMode;
   /**
    * Overrides for the snapshot size limits. They are non-negative safe integers
-   * merged over `DEFAULT_SNAPSHOT_RESOURCE_LIMITS`; `maxDenseCells` and
-   * `maxLocalPagedCells` are capped at the engine's ceilings. More rows or
-   * columns than Excel's sheet has are refused.
+   * merged over `DEFAULT_SNAPSHOT_RESOURCE_LIMITS`. More rows or columns than
+   * Excel's sheet has are refused.
    */
   resourceLimits?: Partial<SnapshotResourceLimits>;
+}
+
+function snapshot_resource_message(
+  resource: keyof SnapshotResourceLimits,
+  limit: number,
+  actual: number,
+): SheetwriteErrorMessage {
+  if (actual <= limit) {
+    return errorMessage(
+      "snapshot-allocation-failed",
+      `Snapshot allocation failed for ${actual} within ${resource} limit ${limit}`,
+    );
+  }
+
+  if (resource === "maxFilledCells") return tooManyFilledCells(actual, limit);
+  return errorMessage(
+    "snapshot-limit-exceeded",
+    `Snapshot ${resource} limit ${limit} exceeded by ${actual}`,
+  );
 }
 
 /** Stable resource failure raised by direct workbook construction paths. */
@@ -548,15 +567,7 @@ export class SnapshotResourceError extends SheetwriteError {
     super(
       "resource-limit",
       "snapshot-allocate",
-      actual > limit
-        ? errorMessage(
-            "snapshot-limit-exceeded",
-            `Snapshot ${resource} limit ${limit} exceeded by ${actual}`,
-          )
-        : errorMessage(
-            "snapshot-allocation-failed",
-            `Snapshot allocation failed for ${actual} within ${resource} limit ${limit}`,
-          ),
+      snapshot_resource_message(resource, limit, actual),
       { cause: options?.cause, context: { resource, limit, actual } },
     );
   }
@@ -622,9 +633,7 @@ const SNAPSHOT_RESOURCE_KEYS = [
   "maxColumnsPerSheet",
   "maxMetadataEntries",
   "maxSerializedBytes",
-  "maxLogicalCellsPerSheet",
-  "maxDenseCells",
-  "maxLocalPagedCells",
+  "maxFilledCells",
 ] as const satisfies readonly (keyof SnapshotResourceLimits)[];
 
 /** Why a slicer or timeline is refused; see `Slicer` and `Timeline`. */
@@ -681,9 +690,9 @@ function json_path(segments: readonly (string | number)[]): string {
 function measure_json_safe(
   input: unknown,
   max_bytes: number,
-  built_by_caller: boolean,
+  is_plain_data: boolean,
 ): number | DocumentValidationError {
-  const { issue, bytes } = measureJson(input, max_bytes, { builtByCaller: built_by_caller });
+  const { issue, bytes } = measureJson(input, max_bytes, { isPlainData: is_plain_data });
   if (issue === undefined) return bytes;
 
   const path = json_path(issue.segments);
@@ -705,7 +714,10 @@ function resource_validation_error(
   return {
     path,
     code: "resource-limit",
-    message: `Snapshot ${resource} limit ${limit} exceeded by ${actual}`,
+    message:
+      resource === "maxFilledCells"
+        ? tooManyFilledCells(actual, limit).text
+        : `Snapshot ${resource} limit ${limit} exceeded by ${actual}`,
   };
 }
 
@@ -751,9 +763,8 @@ function resolve_snapshot_validation_options(
 }
 
 /**
- * `DEFAULT_SNAPSHOT_RESOURCE_LIMITS` with validated `overrides` over it, and
- * `maxDenseCells` and `maxLocalPagedCells` capped at the engine's ceilings,
- * which `assertWorkbookAllocationLimits` returns to the store.
+ * `DEFAULT_SNAPSHOT_RESOURCE_LIMITS` with validated `overrides` over it.
+ * `assertWorkbookAllocationLimits` returns them to the store.
  */
 function resolve_snapshot_resource_limits(
   overrides: Partial<SnapshotResourceLimits> = {},
@@ -763,44 +774,12 @@ function resolve_snapshot_resource_limits(
     const override = overrides[resource];
     if (override !== undefined) limits[resource] = override;
   }
-  limits.maxDenseCells = Math.min(limits.maxDenseCells, ENGINE_STORAGE_CEILINGS.maxDenseCells);
-  limits.maxLocalPagedCells = Math.min(
-    limits.maxLocalPagedCells,
-    ENGINE_STORAGE_CEILINGS.maxLocalPagedCells,
-  );
   return limits;
-}
-
-/** Cells a dense-storage workbook holds so far, by where the engine keeps them. */
-interface DenseStorageCells {
-  dense: number;
-  local: number;
-}
-
-/**
- * Places a sheet of `cells` cells of a dense-storage workbook as the engine
- * does, in snapshot order: in dense storage while the dense sheets fit
- * `maxDenseCells`, else in local pages while the local sheets fit
- * `maxLocalPagedCells`. Returns whether it fits either.
- */
-function place_dense_storage_sheet(
-  placed: DenseStorageCells,
-  cells: number,
-  limits: Readonly<SnapshotResourceLimits>,
-): boolean {
-  if (placed.dense + cells <= limits.maxDenseCells) placed.dense += cells;
-  else if (placed.local + cells <= limits.maxLocalPagedCells) placed.local += cells;
-  else return false;
-  return true;
 }
 
 function array_data_value(array: unknown[], index: number): unknown {
   const descriptor = Object.getOwnPropertyDescriptor(array, String(index));
   return descriptor?.enumerable && "value" in descriptor ? descriptor.value : undefined;
-}
-
-function product_exceeds(left: number, right: number, limit: number): boolean {
-  return left !== 0 && right > Math.floor(limit / left);
 }
 
 function preflight_snapshot_resources(
@@ -832,7 +811,7 @@ function preflight_snapshot_resources(
     }
   }
 
-  const placed: DenseStorageCells = { dense: 0, local: 0 };
+  let filled_cells = 0;
   let table_count = 0;
   for (let sheet_index = 0; sheet_index < sheets.length; sheet_index++) {
     const sheet = array_data_value(sheets, sheet_index);
@@ -858,27 +837,35 @@ function preflight_snapshot_resources(
       );
     }
 
-    if (nonNegativeInteger(row_count) && Array.isArray(columns)) {
-      if (product_exceeds(row_count, columns.length, limits.maxLogicalCellsPerSheet)) {
+    // Reading a file asks for paged storage: it needs no store, so any sheet of Excel's size is
+    // fine. A store checks this again before it takes the sheet.
+    if (options.storage === "dense" && nonNegativeInteger(row_count) && Array.isArray(columns)) {
+      const rows_max = rowsThatFit(columns.length, limits);
+      if (row_count > rows_max) {
         return resource_validation_error(
-          "maxLogicalCellsPerSheet",
-          limits.maxLogicalCellsPerSheet,
-          row_count * columns.length,
-          path,
+          "maxRowsPerSheet",
+          rows_max,
+          row_count,
+          `${path}.rowCount`,
         );
       }
+    }
 
-      if (options.storage === "dense") {
-        // The logical-cell check above keeps the product exact.
-        const cells = row_count * columns.length;
-        if (!place_dense_storage_sheet(placed, cells, limits)) {
-          return resource_validation_error(
-            "maxLocalPagedCells",
-            limits.maxLocalPagedCells,
-            placed.local + cells,
-            path,
-          );
-        }
+    const blocks = ownValue(sheet, "cells");
+    // With a data source, the store holds only the cells in view.
+    if (options.storage === "dense" && Array.isArray(blocks)) {
+      for (let index = 0; index < blocks.length; index++) {
+        const block = array_data_value(blocks, index);
+        const cells = isPlainRecord(block) ? ownValue(block, "cells") : undefined;
+        if (Array.isArray(cells)) filled_cells += cells.length;
+      }
+      if (filled_cells > limits.maxFilledCells) {
+        return resource_validation_error(
+          "maxFilledCells",
+          limits.maxFilledCells,
+          filled_cells,
+          `${path}.cells`,
+        );
       }
     }
 
@@ -997,32 +984,7 @@ export function assertWorkbookAllocationLimits(
     }
   }
 
-  // Plain JavaScript can still pass it, and the cells would show another format without a word.
-  const misplaced = workbook.sheets
-    .flatMap(({ columns }) => columns)
-    .find(({ cellStyle: style }) => style !== undefined && style.numberFormat !== undefined);
-  if (misplaced) {
-    throw new SheetwriteError(
-      "invalid-argument",
-      "snapshot-allocate",
-      errorMessage("column-number-format-place", `${NUMBER_FORMAT_PLACE} ("${misplaced.key}")`),
-      { context: { column: misplaced.key } },
-    );
-  }
-
-  const typed = workbook.sheets
-    .flatMap(({ columns }) => columns)
-    .find((column) => "type" in column && column.type !== undefined);
-  if (typed) {
-    throw new SheetwriteError(
-      "invalid-argument",
-      "snapshot-allocate",
-      errorMessage("column-type", `${NO_COLUMN_TYPE} ("${typed.key}")`),
-      { context: { column: typed.key } },
-    );
-  }
-
-  const placed: DenseStorageCells = { dense: 0, local: 0 };
+  assertColumnFormats(workbook.sheets.flatMap(({ columns }) => columns));
   let metadata_entries = workbook.namedRanges?.length ?? 0;
   if (metadata_entries > limits.maxMetadataEntries) {
     throw new SnapshotResourceError(
@@ -1045,23 +1007,9 @@ export function assertWorkbookAllocationLimits(
       );
     }
 
-    if (product_exceeds(sheet.rowCount, sheet.columns.length, limits.maxLogicalCellsPerSheet)) {
-      throw new SnapshotResourceError(
-        "maxLogicalCellsPerSheet",
-        limits.maxLogicalCellsPerSheet,
-        sheet.rowCount * sheet.columns.length,
-      );
-    }
-
-    if (resolved.storage === "dense") {
-      const cells = sheet.rowCount * sheet.columns.length;
-      if (!place_dense_storage_sheet(placed, cells, limits)) {
-        throw new SnapshotResourceError(
-          "maxLocalPagedCells",
-          limits.maxLocalPagedCells,
-          placed.local + cells,
-        );
-      }
+    const rows_max = rowsThatFit(sheet.columns.length, limits);
+    if (sheet.rowCount > rows_max) {
+      throw new SnapshotResourceError("maxRowsPerSheet", rows_max, sheet.rowCount);
     }
 
     metadata_entries +=
@@ -1103,13 +1051,6 @@ function scalar(value: unknown): boolean {
   );
 }
 
-// Every cell operation checks a style, so these fields are read inline, not through `checkFields`.
-const STYLE_FLAGS = ["bold", "italic", "strikethrough", "wrap", "shrinkToFit", "ignoresColumn"];
-const STYLE_COLORS = ["color", "backgroundColor", "patternColor"];
-const DIAGONAL_BORDER_FIELDS = fieldRules({
-  up: "boolean?",
-  down: "boolean?",
-});
 const COLUMN_KEY_FIELDS = fieldRules({ key: "id", header: "string" });
 const COLUMN_OPTIONAL_FIELDS = fieldRules({
   numberFormat: "string?",
@@ -1121,149 +1062,6 @@ const TEXT_MATCH_FIELDS = fieldRules({
   text: "string",
   matchCase: "boolean?",
 });
-const BORDER_COLOR_FIELDS = fieldRules({ color: "string?" });
-
-function validate_cell_border(
-  value: unknown,
-  path: string,
-  errors: DocumentValidationError[],
-  read: FieldReader,
-  diagonal = false,
-): void {
-  const border = recordAt(value, path, errors);
-  if (!border) return;
-  checkFields(border, path, errors, BORDER_COLOR_FIELDS, read);
-  const width = read(border, "width");
-  if (width !== undefined && (!finiteNumber(width) || width < 0)) {
-    invalid(errors, `${path}.width`, "Border width must be finite and non-negative");
-  }
-  const style = read(border, "style");
-  if (style !== undefined && !["solid", "dashed", "dotted"].includes(String(style))) {
-    invalid(errors, `${path}.style`, "Border style is invalid");
-  }
-  if (diagonal) checkFields(border, path, errors, DIAGONAL_BORDER_FIELDS, read);
-}
-
-function validate_cell_style(
-  value: unknown,
-  path: string,
-  errors: DocumentValidationError[],
-  read: FieldReader = ownValue,
-): void {
-  const style = recordAt(value, path, errors);
-  if (!style) return;
-  for (const key of STYLE_FLAGS) {
-    const flag = read(style, key);
-    if (flag !== undefined && typeof flag !== "boolean") {
-      checkValue(flag, path, errors, key, "boolean?");
-    }
-  }
-
-  const underline = read(style, "underline");
-  if (underline !== undefined && !isCellUnderline(underline)) {
-    invalid(
-      errors,
-      `${path}.underline`,
-      "underline must be a boolean, double, singleAccounting, or doubleAccounting",
-    );
-  }
-
-  for (const key of STYLE_COLORS) {
-    const color = read(style, key);
-    if (color !== undefined && typeof color !== "string") {
-      checkValue(color, path, errors, key, "string?");
-    }
-  }
-
-  const pattern_style = read(style, "patternStyle");
-  if (pattern_style !== undefined && !isCellPatternStyle(pattern_style)) {
-    invalid(errors, `${path}.patternStyle`, "patternStyle must be one of Excel's pattern styles");
-  }
-
-  const gradient_fill = read(style, "gradientFill");
-  if (gradient_fill !== undefined && !sanitizeGradientFill(gradient_fill)) {
-    invalid(
-      errors,
-      `${path}.gradientFill`,
-      `gradientFill must have 1-${MAX_GRADIENT_STOPS} #RRGGBB stops at positions from 0 to 1`,
-    );
-  }
-
-  const font_size = read(style, "fontSize");
-  if (font_size !== undefined && (!finiteNumber(font_size) || font_size < 0)) {
-    invalid(errors, `${path}.fontSize`, "fontSize must be finite and non-negative");
-  }
-
-  const align = read(style, "align");
-  if (align !== undefined && !isCellAlign(align)) {
-    invalid(
-      errors,
-      `${path}.align`,
-      "align must be left, center, right, fill, justify, centerAcrossSelection, or distributed",
-    );
-  }
-
-  const vertical_align = read(style, "verticalAlign");
-  if (vertical_align !== undefined && !isCellVerticalAlign(vertical_align)) {
-    invalid(
-      errors,
-      `${path}.verticalAlign`,
-      "verticalAlign must be top, middle, bottom, justify, or distributed",
-    );
-  }
-
-  const indent = read(style, "indent");
-  if (indent !== undefined && !isCellIndent(indent)) {
-    invalid(errors, `${path}.indent`, `indent must be an integer from 0 to ${MAX_CELL_INDENT}`);
-  }
-
-  const text_rotation = read(style, "textRotation");
-  if (text_rotation !== undefined && !isCellTextRotation(text_rotation)) {
-    invalid(
-      errors,
-      `${path}.textRotation`,
-      `textRotation must be an integer from -${MAX_TEXT_ROTATION} to ${MAX_TEXT_ROTATION}, or vertical`,
-    );
-  }
-
-  const font_family = read(style, "fontFamily");
-  if (
-    font_family !== undefined &&
-    (typeof font_family !== "string" || !isCellFontFamily(font_family))
-  ) {
-    invalid(
-      errors,
-      `${path}.fontFamily`,
-      `fontFamily must be 1-${MAX_FONT_FAMILY_LENGTH} letters, digits, spaces, ".", "_" or "-"`,
-    );
-  }
-
-  const number_format = read(style, "numberFormat");
-  if (
-    number_format !== undefined &&
-    (typeof number_format !== "string" || !isCellNumberFormat(number_format))
-  ) {
-    invalid(
-      errors,
-      `${path}.numberFormat`,
-      `numberFormat must be 1-${MAX_NUMBER_FORMAT_LENGTH} characters without control characters`,
-    );
-  }
-
-  const borders = read(style, "border");
-  if (borders !== undefined) {
-    const border_record = recordAt(borders, `${path}.border`, errors);
-    if (border_record) {
-      for (const side of ["all", "top", "right", "bottom", "left", "diagonal"]) {
-        const border = read(border_record, side);
-        if (border !== undefined) {
-          validate_cell_border(border, `${path}.border.${side}`, errors, read, side === "diagonal");
-        }
-      }
-    }
-  }
-}
-
 /**
  * A shifting `moveCells` (Insert or Delete with Shift cells) stays on its
  * sheet and moves along one axis.
@@ -1396,12 +1194,6 @@ function validate_cell_value_shape(
   invalid(errors, `${path}.kind`, "Cell value kind must be literal, error, or formula");
 }
 
-const NO_COLUMN_TYPE =
-  "A column has no type. Its numberFormat decides how typing is read (`@` keeps text), and columnTypes of the data which texts are numbers or dates";
-
-const NUMBER_FORMAT_PLACE =
-  "A column's number format is its numberFormat, not a field of its cellStyle";
-
 /** A column, or with `patch`, the fields a `setColumn` changes, each optional. */
 function validate_column_shape(
   value: unknown,
@@ -1423,17 +1215,8 @@ function validate_column_shape(
   if ((!patch || width !== undefined) && (!finiteNumber(width) || width < 0)) {
     invalid(errors, `${path}.width`, "Column width must be finite and non-negative");
   }
-  if (ownValue(column, "type") !== undefined) invalid(errors, `${path}.type`, NO_COLUMN_TYPE);
   checkFields(column, path, errors, COLUMN_OPTIONAL_FIELDS);
-  for (const key of ["headerStyle", "cellStyle"]) {
-    const style = ownValue(column, key);
-    if (style !== undefined) validate_cell_style(style, `${path}.${key}`, errors);
-  }
-
-  const cell_style = ownValue(column, "cellStyle");
-  if (isPlainRecord(cell_style) && ownValue(cell_style, "numberFormat") !== undefined) {
-    invalid(errors, `${path}.cellStyle.numberFormat`, NUMBER_FORMAT_PLACE);
-  }
+  validateColumnFormat(column, path, errors);
 }
 
 function validate_conditional_predicate(
@@ -2226,7 +2009,7 @@ function validate_cell_shape(
   const style = ownValue(cell, "style");
   if (style === undefined || valid_styles?.has(style)) return;
   const error_count = errors.length;
-  validate_cell_style(style, `${path}.style`, errors);
+  validateCellStyle(style, `${path}.style`, errors);
   if (errors.length === error_count) valid_styles?.add(style);
 }
 
@@ -2240,8 +2023,8 @@ function walked_field(record: PlainRecord, key: string): unknown {
 }
 
 /**
- * `record[key]`, for a snapshot its caller built in this call from plain data
- * (`builtByCaller`), whose own fields are all enumerable data properties. A
+ * `record[key]`, for a snapshot of plain data (`isPlainData`), whose own
+ * fields are all enumerable data properties. A
  * direct read then gives the value `walked_field` gives, as long as
  * `Object.prototype` has only its standard properties, none of them a
  * snapshot field. It skips the property check, which takes about a fifth of
@@ -2268,8 +2051,8 @@ const STANDARD_OBJECT_PROTOTYPE_KEYS: ReadonlySet<string> = new Set([
 ]);
 
 /** The reader for cells the JSON-safety walk accepted: `built_field` when it is exact. */
-function walked_cell_reader(built_by_caller: boolean): FieldReader {
-  if (!built_by_caller) return walked_field;
+function walked_cell_reader(is_plain_data: boolean): FieldReader {
+  if (!is_plain_data) return walked_field;
   const prototype_is_standard = Object.getOwnPropertyNames(Object.prototype).every((key) =>
     STANDARD_OBJECT_PROTOTYPE_KEYS.has(key),
   );
@@ -2309,7 +2092,7 @@ function is_valid_walked_cell(
   const style = read(entry, "style");
   if (style === undefined || valid_styles.has(style)) return true;
   const style_errors: DocumentValidationError[] = [];
-  validate_cell_style(style, "", style_errors, read);
+  validateCellStyle(style, "", style_errors, read);
   if (style_errors.length > 0) return false;
   valid_styles.add(style);
   return true;
@@ -2336,7 +2119,7 @@ function validate_conditional_format_shape(
     validate_range_shape(range, `${path}.ranges[${index}]`, errors);
   });
   validate_conditional_predicate(ownValue(format, "when"), `${path}.when`, errors);
-  validate_cell_style(ownValue(format, "style"), `${path}.style`, errors);
+  validateCellStyle(ownValue(format, "style"), `${path}.style`, errors);
   checkField(format, path, errors, "stopIfTrue", "boolean?");
 }
 
@@ -2763,9 +2546,7 @@ function validate_block_shape(
     nonNegativeInteger(col_count) &&
     col_count > 0;
   const cell_count =
-    dimensions && !product_exceeds(row_count, col_count, Number.MAX_SAFE_INTEGER)
-      ? row_count * col_count
-      : undefined;
+    dimensions && Number.isSafeInteger(row_count * col_count) ? row_count * col_count : undefined;
   if (cell_count === undefined && dimensions) {
     invalid(errors, path, "Block dimensions exceed safe integer capacity");
   } else if (values && cell_count !== undefined && values.length !== cell_count) {
@@ -2787,7 +2568,7 @@ function validate_block_shape(
       ? undefined
       : arrayAt(style_table_value, `${path}.styleTable`, errors);
   style_table?.forEach((style, index) => {
-    validate_cell_style(style, `${path}.styleTable[${index}]`, errors);
+    validateCellStyle(style, `${path}.styleTable[${index}]`, errors);
   });
 
   const style_ids_value = ownValue(block, "styleIds");
@@ -2905,7 +2686,7 @@ export function validateDocumentOperationShape(
       validate_address(ownValue(operation, "addr"), `${path}.addr`, errors);
       validate_cell_value_shape(ownValue(operation, "value"), `${path}.value`, errors);
       const style = ownValue(operation, "style");
-      if (style !== undefined) validate_cell_style(style, `${path}.style`, errors);
+      if (style !== undefined) validateCellStyle(style, `${path}.style`, errors);
       break;
     }
 
@@ -2929,7 +2710,7 @@ export function validateDocumentOperationShape(
     case "setRangeStyle": {
       validate_range_shape(ownValue(operation, "range"), `${path}.range`, errors);
       const style = ownValue(operation, "style");
-      if (style !== null) validate_cell_style(style, `${path}.style`, errors);
+      if (style !== null) validateCellStyle(style, `${path}.style`, errors);
       break;
     }
 
@@ -3617,7 +3398,7 @@ function has_duplicate_cell_address(sheet: SheetSnapshot): boolean {
 
 function validate_json_safe_snapshot(
   input: unknown,
-  built_by_caller: boolean,
+  is_plain_data: boolean,
 ): DocumentValidationResult {
   const errors: DocumentValidationError[] = [];
   const candidate = recordAt(input, "$", errors);
@@ -3691,7 +3472,7 @@ function validate_json_safe_snapshot(
   }
 
   // `validate_snapshot` runs the JSON-safety walk over `input` first.
-  const cell_reader = walked_cell_reader(built_by_caller);
+  const cell_reader = walked_cell_reader(is_plain_data);
   sheets?.forEach((sheet, index) => {
     validate_sheet_shape(sheet, `sheets[${index}]`, errors, cell_reader);
   });
@@ -4134,19 +3915,19 @@ export function validateWorkbookSnapshot(
 }
 
 /**
- * `validateWorkbookSnapshot` for a snapshot the caller built in this call
- * from plain data that no other code has reached, such as the snapshot an
- * XLSX reader assembles. The checks and the result are the same, except
- * that fields are read directly: the caller vouches that no property is a
- * getter and that no array has holes, named fields or symbol keys. Never
- * use it on a snapshot that came from outside your code.
+ * `validateWorkbookSnapshot` for plain data, such as parsed JSON, a snapshot
+ * from IndexedDB or one that an XLSX reader assembles. Everything that JSON
+ * can get wrong is refused with the same errors. Fields are read directly,
+ * so only code can deceive it, with a getter, a symbol key or a named field
+ * of an array. Asking for a property descriptor of every field, as the other
+ * check does, takes ten times as long.
  *
  * @internal For Sheetwrite's own codecs, through `@sheetwrite/core/codec`;
  *   no compatibility promise.
- * @param input - A snapshot your code built in this call.
+ * @param input - A snapshot of plain data.
  * @param options - The same options as `validateWorkbookSnapshot`.
  */
-export function validateBuiltWorkbookSnapshot(
+export function validatePlainWorkbookSnapshot(
   input: unknown,
   options: SnapshotValidationOptions = {},
 ): DocumentValidationResult {
@@ -4154,10 +3935,10 @@ export function validateBuiltWorkbookSnapshot(
 }
 
 /**
- * `validateBuiltWorkbookSnapshot`, with the JSON size it measured on the
+ * `validatePlainWorkbookSnapshot`, with the JSON size it measured on the
  * way, which a `CheckedSnapshot` records: zero when it stopped before that.
  */
-export function measureBuiltWorkbookSnapshot(
+export function measurePlainWorkbookSnapshot(
   input: unknown,
   options: SnapshotValidationOptions,
 ): { result: DocumentValidationResult; serializedBytes: number } {
@@ -4170,7 +3951,7 @@ export function measureBuiltWorkbookSnapshot(
 function validate_snapshot(
   input: unknown,
   options: SnapshotValidationOptions,
-  built_by_caller: boolean,
+  is_plain_data: boolean,
   size?: { bytes: number },
 ): DocumentValidationResult {
   try {
@@ -4178,11 +3959,11 @@ function validate_snapshot(
     if ("code" in resolved) return { ok: false, errors: [resolved] };
     const resource_issue = preflight_snapshot_resources(input, resolved);
     if (resource_issue) return { ok: false, errors: [resource_issue] };
-    const bytes = measure_json_safe(input, resolved.limits.maxSerializedBytes, built_by_caller);
+    const bytes = measure_json_safe(input, resolved.limits.maxSerializedBytes, is_plain_data);
     if (typeof bytes !== "number") return { ok: false, errors: [bytes] };
     if (size) size.bytes = bytes;
 
-    return validate_json_safe_snapshot(upgradeOldSnapshot(input), built_by_caller);
+    return validate_json_safe_snapshot(upgradeOldSnapshot(input), is_plain_data);
   } catch (error) {
     const resource_failure = error instanceof RangeError;
     return {

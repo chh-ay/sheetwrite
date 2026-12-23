@@ -28,16 +28,6 @@ impl CellStore {
             .map_err(javascript_error)
     }
 
-    /// Sets the workbook-wide limits on dense cells and on local-page cells,
-    /// each capped at the engine's ceiling (5,000,000 and 20,000,000). A sheet
-    /// added or grown past the dense limit continues in local pages, and one
-    /// that would pass the local limit is refused. Sheets already held stay
-    /// where they are, so a host sets the limits before adding sheets.
-    #[wasm_bindgen(js_name = setStorageLimits)]
-    pub fn set_storage_limits(&mut self, dense_cells: usize, local_paged_cells: usize) {
-        self.0.set_storage_limits(dense_cells, local_paged_cells)
-    }
-
     /// Bytes held by each part of the store, in the flat layout that
     /// `packages/core/src/resource-accounting.ts` reads: `[schema, owner count,
     /// hash estimate version, (logical, allocated, entries) per owner, totals]`.

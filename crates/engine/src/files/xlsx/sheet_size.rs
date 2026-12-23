@@ -1,5 +1,9 @@
 use crate::convert::usize_from_u32;
 
+/// Rows times columns that a sheet can have. The engine numbers them with 32 bits. The last number
+/// is left out, because it is also what a larger product becomes in WebAssembly.
+pub(super) const PLACES_MAX: usize = usize_from_u32(u32::MAX - 1);
+
 /// A sheet has at least one cell.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct SheetSize {

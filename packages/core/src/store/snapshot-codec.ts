@@ -1,5 +1,6 @@
 import { dashboardFields } from "../dashboard.js";
 import {
+  measurePlainWorkbookSnapshot,
   recheckSnapshotResources,
   SnapshotValidationError,
   type SnapshotValidationOptions,
@@ -21,13 +22,6 @@ import type {
 import type { WorkbookMedia } from "../types/picture.js";
 import type { StoreWindowReader } from "./window-reader.js";
 
-export interface DecodedWorkbookSnapshot {
-  readonly snapshot: WorkbookSnapshot;
-  readonly workbook: Workbook;
-  /** The cells of a snapshot that has none. */
-  readonly cells: CheckedSnapshot["cells"];
-}
-
 /**
  * Reports a snapshot that would not load again, so that an edit which breaks
  * the document shows up before someone's file does. The limits a store was
@@ -46,19 +40,18 @@ export function reportUnloadableSnapshot(snapshot: WorkbookSnapshot): void {
 }
 
 /**
- * Validate once at the trust boundary and convert persisted metadata to live
- * collections. A `CheckedSnapshot`, or the snapshot of one that File > Open
- * admitted for this load, was validated already; only its checks that depend
- * on `options` run again.
+ * Validate once at the trust boundary. A `CheckedSnapshot`, or the snapshot of
+ * one that File > Open admitted for this load, was validated already; only its
+ * checks that depend on `options` run again.
  */
-export function decodeWorkbookSnapshot(
+export function checkSavedSnapshot(
   input: unknown,
-  options: SnapshotValidationOptions = {},
-): DecodedWorkbookSnapshot {
+  options: SnapshotValidationOptions,
+): CheckedSnapshot {
   const proof = input instanceof CheckedSnapshot ? input : claimOpenedSnapshot(input);
-  const checked = proof
-    ? recheckSnapshotResources(proof, options)
-    : validateWorkbookSnapshot(input, options);
+  const { result: checked, serializedBytes: serialized_bytes } = proof
+    ? { result: recheckSnapshotResources(proof, options), ...proof }
+    : measurePlainWorkbookSnapshot(input, options);
   if (!checked.ok) {
     proof?.cells?.cells.dispose();
     throw new SnapshotValidationError(checked.errors);
@@ -66,8 +59,12 @@ export function decodeWorkbookSnapshot(
   for (const { path, message } of checked.repairs ?? []) {
     console.warn(`Sheetwrite repaired the opened workbook at ${path}: ${message}.`);
   }
-  const snapshot = checked.value;
-  const workbook: Workbook = {
+  return new CheckedSnapshot(checked.value, serialized_bytes, proof?.cells);
+}
+
+/** The live workbook of a checked snapshot, with collections of its own. */
+export function workbookOf(snapshot: WorkbookSnapshot): Workbook {
+  return {
     activeSheet: snapshot.workbook.activeSheet,
     namedRanges: cloneJsonValue(snapshot.workbook.namedRanges),
     xlsxSource: snapshot.workbook.xlsxSource,
@@ -140,8 +137,6 @@ export function decodeWorkbookSnapshot(
       };
     }),
   };
-
-  return { snapshot, workbook, cells: proof?.cells };
 }
 
 /** Whether `style` sets any field, without listing its keys for each cell. */
