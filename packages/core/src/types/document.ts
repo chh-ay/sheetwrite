@@ -92,9 +92,9 @@ export interface Sheet {
    * default tab.
    */
   tabColor?: string;
-  /** Ordered schema; array positions are the zero-based column coordinates. */
+  /** The columns from left to right; the first one is `col` 0. */
   columns: Column[];
-  /** Row count for both in-memory and datasource-backed sheets. */
+  /** How many rows the sheet has, also when a datasource loads them later. */
   rowCount: number;
   /** Sparse per-row height overrides; default comes from the theme. */
   rowHeights?: Map<number, number>;
@@ -108,7 +108,7 @@ export interface Sheet {
   hyperlinks?: CellHyperlink[];
   /** Serializable data-entry rules evaluated at the local mutation barrier. */
   validationRules?: DataValidationRule[];
-  /** Client-side protected-range policy metadata; never server authorization. */
+  /** The sheet's locked ranges. They hold in the browser only; your server must check edits itself. */
   protectedRanges?: ProtectedRange[];
   /** See {@link SheetSnapshot.spillHolders}. */
   spillHolders?: SpillHolder[];
@@ -456,7 +456,7 @@ export interface DataValidationRule {
 
 /** A range protected in the browser, saved with the workbook. Your resolver decides whether a local edit may proceed. */
 export interface ProtectedRange {
-  /** Stable ID, unique on the sheet. */
+  /** Your name for this lock, unique on the sheet; with it you change or remove the lock later. */
   id: string;
   /**
    * Cells the protection covers: 1 to 1,024 ranges that don't overlap. They follow
