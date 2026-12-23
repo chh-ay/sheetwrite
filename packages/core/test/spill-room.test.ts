@@ -162,15 +162,18 @@ describe("a sheet grows for a spill", () => {
     ["=1:1*2", 2, ROWS],
     // Its empty rows are part of the result, which only the sheet with more rows shows.
     ['=FILTER(A:A,A:A="")', 4, 9],
-  ])("not again with each edit for %s, which follows the length of the sheet", (source, row, rows) => {
-    const grid = open_grid();
-    commit(grid, type(0, 0, 5), type(1, 0, 7));
-    commit(grid, enter(row, 1, source));
-    for (const value of [1, 2, 3]) {
-      commit(grid, type(0, 2, value));
-      expect([size(grid), shown(grid, row, 1)]).toEqual([[rows, COLUMNS], "#SPILL!"]);
-    }
-  });
+  ])(
+    "not again with each edit for %s, which follows the length of the sheet",
+    (source, row, rows) => {
+      const grid = open_grid();
+      commit(grid, type(0, 0, 5), type(1, 0, 7));
+      commit(grid, enter(row, 1, source));
+      for (const value of [1, 2, 3]) {
+        commit(grid, type(0, 2, value));
+        expect([size(grid), shown(grid, row, 1)]).toEqual([[rows, COLUMNS], "#SPILL!"]);
+      }
+    },
+  );
 
   it("leaves the values of circular formulas as they were", () => {
     const grid = open_grid();
