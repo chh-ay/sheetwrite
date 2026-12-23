@@ -3,6 +3,7 @@
 import { beforeAll, describe, expect, it } from "bun:test";
 
 import {
+  createGridFromSnapshot,
   fromXlsxWorkbook,
   initSheetwrite,
   SheetwriteStore,
@@ -10,9 +11,10 @@ import {
   toXlsxWorkbookStream,
   type WorkbookSnapshot,
 } from "@sheetwrite/core";
+import { installCanvasTestStubs } from "@sheetwrite/core/testing";
 
 import { xlsxAddon } from "../src/index.js";
-import { book, cellsOf, formula, sheet, valuesOf } from "./workbook-fixtures.js";
+import { book, cellsOf, formula, sheet } from "./workbook-fixtures.js";
 
 /** Enough that an export pauses many times. */
 const ROWS = 20_000;
@@ -73,6 +75,14 @@ async function expect_one_state(file: Uint8Array): Promise<void> {
   expect(cellsOf(read, 0)).toEqual(cellsOf(long_book(), 0));
 }
 
+/** Each way to export a store, or a snapshot of it. */
+const EXPORTS: Record<string, (store: SheetwriteStore) => Promise<Uint8Array>> = {
+  toXlsxWorkbook: (store) => toXlsxWorkbook(store),
+  toXlsxWorkbookStream: async (store) =>
+    new Uint8Array(await new Response(toXlsxWorkbookStream(store)).arrayBuffer()),
+  "toXlsxWorkbook of a snapshot": (store) => toXlsxWorkbook(store.exportSnapshot()),
+};
+
 describe("an export while the user edits", () => {
   it("has one state of the workbook", async () => {
     using store = SheetwriteStore.fromSnapshot(long_book());
@@ -81,19 +91,94 @@ describe("an export while the user edits", () => {
     await expect_one_state(file);
   }, 30_000);
 
-  it("streams the workbook as it was at the first chunk", async () => {
+  it.each(Object.keys(EXPORTS))(
+    "doesn't mind edits of another workbook: %s",
+    async (name) => {
+      using store = SheetwriteStore.fromSnapshot(long_book());
+      using other = SheetwriteStore.fromSnapshot(long_book());
+      const write = EXPORTS[name]!;
+      const before = await write(store);
+
+      const [file, rounds] = await while_editing(other, write(store));
+      expect(rounds).toBeGreaterThan(0);
+      expect(Buffer.compare(file, before)).toBe(0);
+    },
+    30_000,
+  );
+
+  const CHANGES: Record<string, (store: SheetwriteStore, round: number) => void> = {
+    "values, rows and a name": edit,
+    "a deleted sheet": (store, round) => {
+      if (round > 1) return;
+      const { status } = store.applyTransaction({
+        patches: [{ op: "removeSheet", sheet: "second" }],
+      });
+      expect(status).toBe("applied");
+    },
+  };
+
+  it.each(Object.keys(CHANGES))(
+    "streams the workbook as it was at its start: %s",
+    async (name) => {
+      using store = SheetwriteStore.fromSnapshot(long_book());
+      const before = await toXlsxWorkbook(store);
+      const chunks: Uint8Array[] = [];
+      for await (const chunk of toXlsxWorkbookStream(store)) {
+        chunks.push(chunk);
+        CHANGES[name]!(store, chunks.length);
+      }
+
+      expect(chunks.length).toBeGreaterThan(2);
+      expect(Buffer.compare(Buffer.concat(chunks), before)).toBe(0);
+    },
+    30_000,
+  );
+
+  it("streams the workbook as it was at its start: undo and redo", async () => {
+    const restore = installCanvasTestStubs();
+    const host = document.createElement("div");
+    document.body.append(host);
+    const grid = createGridFromSnapshot(host, long_book());
+    try {
+      const before = await toXlsxWorkbook(grid);
+      const at = { sheet: "second", row: ROWS - 1, col: 0 };
+      const chunks: Uint8Array[] = [];
+      for await (const chunk of toXlsxWorkbookStream(grid)) {
+        chunks.push(chunk);
+        const value = { kind: "literal", value: -chunks.length } as const;
+        expect(grid.applyTransaction({ patches: [{ op: "set", addr: at, value }] }).status).toBe(
+          "applied",
+        );
+        grid.undo();
+        grid.redo();
+        grid.undo();
+        expect(grid.store.getCell(at).resolved).toBe(ROWS - 1);
+      }
+
+      expect(chunks.length).toBeGreaterThan(2);
+      expect(Buffer.compare(Buffer.concat(chunks), before)).toBe(0);
+    } finally {
+      grid.destroy();
+      host.remove();
+      restore();
+    }
+  }, 30_000);
+
+  it("writes two states of a workbook at once", async () => {
     using store = SheetwriteStore.fromSnapshot(long_book());
-    const chunks: Uint8Array[] = [];
-    for await (const chunk of toXlsxWorkbookStream(store)) {
-      chunks.push(chunk);
+    const first = await toXlsxWorkbook(store);
+    const early = toXlsxWorkbookStream(store).getReader();
+    const chunks = [(await early.read()).value!];
+    edit(store, 1);
+    const second = await toXlsxWorkbook(store);
+    for (let next = await early.read(); !next.done; next = await early.read()) {
+      chunks.push(next.value);
       edit(store, chunks.length);
     }
-    expect(chunks.length).toBeGreaterThan(2);
 
-    const read = await fromXlsxWorkbook(await new Blob(chunks as BlobPart[]).arrayBuffer());
-    expect(read.sheets.map(({ name }) => name)).toEqual(["First", "Second"]);
-    expect(cellsOf(read, 0)).toEqual(cellsOf(long_book(), 0));
-    expect(cellsOf(read, 1)).toEqual(cellsOf(long_book(), 1));
+    expect(Buffer.compare(Buffer.concat(chunks), first)).toBe(0);
+    await expect_one_state(second);
+    expect((await fromXlsxWorkbook(second)).sheets[1]!.name).toBe("Renamed 1");
   }, 30_000);
 
   it("leaves the store as usable as before when the reader stops", async () => {
@@ -104,8 +189,6 @@ describe("an export while the user edits", () => {
     await reader.cancel();
     edit(store, 2);
 
-    const next = await fromXlsxWorkbook(await toXlsxWorkbook(store));
-    expect(next.sheets[1]!.name).toBe("Renamed 2");
-    expect(valuesOf(next, 0)).toEqual(valuesOf(long_book(), 0));
+    await expect_one_state(await toXlsxWorkbook(store));
   }, 30_000);
 });
