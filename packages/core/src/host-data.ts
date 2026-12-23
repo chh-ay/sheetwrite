@@ -4,10 +4,12 @@
 
 import { cellA1, colToA1 } from "./a1.js";
 import { CellTexts } from "./cell-texts.js";
+import { errorMessage } from "./error-text.js";
+import { SheetwriteError } from "./errors.js";
 import { ENTRY_BOOLEAN, ENTRY_NUMBER, readColumnTexts } from "./number-texts.js";
 import { referenceSheetName } from "./sheet-reference.js";
 import type { CellScalar, CellValue } from "./types/cell.js";
-import type { DataColumnType } from "./types/data.js";
+import type { DataColumnType, DataColumnTypes } from "./types/data.js";
 import type { Problem } from "./types/problem.js";
 
 /** A value of host data; a `{ kind: "literal" }` one is unwrapped. */
@@ -23,6 +25,27 @@ const HINTS: Readonly<Record<DataColumnType, string>> = {
     "Pass numbers, or text such as 1234.5 or $1,234.50; or leave the column out of `columnTypes`.",
   date: "Pass text such as 2026-01-15 or 2026-01-15T09:30:00, or a date serial; or leave the column out of `columnTypes`.",
 };
+
+/** What the host says about the texts of the column `key`. Refuses a word that isn't a type. */
+export function hostColumnType(
+  types: DataColumnTypes | undefined,
+  key: string,
+): DataColumnType | undefined {
+  if (types === undefined || !Object.hasOwn(types, key)) return undefined;
+
+  const type = types[key];
+  if (type === undefined || Object.hasOwn(HOLDS, type)) return type;
+
+  throw new SheetwriteError(
+    "invalid-argument",
+    "store",
+    errorMessage(
+      "data-column-type",
+      `The column "${key}" has the type "${type}" in columnTypes. Use "number" or "date", or leave the column out to keep its texts`,
+    ),
+    { context: { column: key } },
+  );
+}
 
 /** Most places that a {@link Problem} names. */
 const PLACES = 10;

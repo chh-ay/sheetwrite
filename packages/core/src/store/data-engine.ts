@@ -117,7 +117,7 @@ import {
 } from "../find-formatted-texts.js";
 import type { FormulaFunctionMetadata } from "../functions/types.js";
 import { DEFAULT_DISTINCT_VALUES_LIMIT } from "../grid-constants.js";
-import { HostTexts, UnreadTexts, warnDataProblem } from "../host-data.js";
+import { hostColumnType, HostTexts, UnreadTexts, warnDataProblem } from "../host-data.js";
 import {
   cloneCellHyperlink,
   MAX_HYPERLINKS_PER_SHEET,
@@ -6168,7 +6168,7 @@ export class StoreDataEngine {
       }
       if (source === undefined) continue;
 
-      const type = data.columnTypes?.[column.key];
+      const type = hostColumnType(data.columnTypes, column.key);
       const host_texts = new HostTexts(type);
       for (let row = 0; row < row_count; row++) {
         const offset = base + row;

@@ -1,6 +1,7 @@
 import type {
   CellHyperlink,
   CellStyle,
+  Column,
   ConditionalFormatPredicate,
   ConditionalFormatRule,
   SheetSnapshot,
@@ -77,10 +78,35 @@ export function claimSidecarSheets(
   return claims;
 }
 
+/** What Sheetwrite's hidden sheet says. A file without one has no snapshot. */
+export interface SheetwriteMetadata {
+  readonly snapshot: WorkbookSnapshot | null;
+  /**
+   * The columns of `snapshot` that have their number format from the `type` that columns had up to
+   * 0.8. That version wrote a `text` column as General, so General in the file isn't an edit there.
+   */
+  readonly formatsFromType: ReadonlySet<Column>;
+}
+
+/** The columns of `snapshot` with a number format that isn't in `saved`, which it was read from. */
+function formats_not_saved(saved: WorkbookSnapshot, snapshot: WorkbookSnapshot): Set<Column> {
+  const found = new Set<Column>();
+  for (const [order, sheet] of snapshot.sheets.entries()) {
+    for (const [col, column] of sheet.columns.entries()) {
+      const before = saved.sheets[order]?.columns[col];
+      const old_style: CellStyle | undefined = before?.cellStyle;
+      if (column.numberFormat && !before?.numberFormat && !old_style?.numberFormat) {
+        found.add(column);
+      }
+    }
+  }
+  return found;
+}
+
 export function metadataFromSheet(
   sheet: ParsedSheet,
   context: XlsxCodecContext,
-): WorkbookSnapshot | null {
+): SheetwriteMetadata | null {
   if (!sheet.name.startsWith(META_STEM)) return null;
   const ordered = sheet.valuesIn({ r0: 0, c0: 0, r1: Math.max(0, sheet.rowCount - 1), c1: 0 });
   const marker = ordered[0]?.value;
@@ -92,8 +118,11 @@ export function metadataFromSheet(
   }
   let reason = "";
   try {
-    const checked = validateCodecSnapshot(JSON.parse(json), context);
-    if (checked.ok) return checked.value;
+    const saved = JSON.parse(json);
+    const checked = validateCodecSnapshot(saved, context);
+    if (checked.ok) {
+      return { snapshot: checked.value, formatsFromType: formats_not_saved(saved, checked.value) };
+    }
     const [first] = checked.errors;
     if (first) reason = `: ${first.path}: ${first.message}`;
   } catch (error) {

@@ -458,14 +458,16 @@ async function assemble_loaded(
     references,
     sourceReferences: source_references,
     sourceSheets: source_sheets,
-    metadata,
+    metadata: sheetwrite_metadata,
   } = await readSourceSheets(loaded, context);
+  const { snapshot: metadata } = sheetwrite_metadata;
 
   const {
     sheets,
     sheetIds: sheet_ids,
     resolvedMetadata: resolved_metadata,
-  } = buildWorkbookSheets(source_sheets, metadata, loaded.styles, context);
+    formatsFromType: formats_from_type,
+  } = buildWorkbookSheets(source_sheets, sheetwrite_metadata, loaded.styles, context);
   const active_sheet = workbookActiveSheet(workbook_root, references, source_references, sheets);
   const native_named_ranges = parseNativeDefinedNames(
     workbook_root,
@@ -514,10 +516,13 @@ async function assemble_loaded(
     loaded.styles,
     context,
   );
-  const goes_to_store = cells_go_to === "store" && !needs_cells(loaded, resolved_metadata);
+  const goes_to_store =
+    cells_go_to === "store" &&
+    formats_from_type.size === 0 &&
+    !needs_cells(loaded, resolved_metadata);
   if (!goes_to_store) {
     await addSnapshotCells(snapshot, cells);
-    trimCellStyles(sheets);
+    trimCellStyles(sheets, formats_from_type);
   }
 
   restoreSidecarFields(snapshot, resolved_metadata);

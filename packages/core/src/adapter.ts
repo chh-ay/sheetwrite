@@ -711,7 +711,7 @@ function invalid_simple_column(message: string): SheetwriteError {
  *
  * @param options - The simple columns, rows and sheet name.
  * @throws SheetwriteError with code `invalid-argument` when a column has no key or
- *   title, or two columns share a key.
+ *   title or an unknown type, or two columns share a key.
  */
 export function createSimpleGridInput<Row extends Record<string, CellScalar>>(
   options: SimpleSheetwriteOptions<Row>,
@@ -727,6 +727,11 @@ export function createSimpleGridInput<Row extends Record<string, CellScalar>>(
       throw invalid_simple_column(`Sheetwrite: duplicate simple column key "${column.key}"`);
     }
     keys.add(column.key);
+    if (column.type !== undefined && !Object.hasOwn(FORMAT_OF_TYPE, column.type)) {
+      throw invalid_simple_column(
+        `Sheetwrite: the simple column "${column.key}" has the type "${column.type}". Use "number", "date" or "text". Instead of "general", leave type out; instead of "currency", use "number" with a numberFormat`,
+      );
+    }
     return {
       key: column.key,
       header: column.title,

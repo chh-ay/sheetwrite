@@ -5,6 +5,7 @@ import {
   fromXlsxTable,
   fromXlsxWorkbook,
   initSheetwrite,
+  parseCellEntry,
   SheetwriteStore,
   toXlsxTable,
   toXlsxWorkbook,
@@ -206,6 +207,40 @@ describe("independent XLSX corpus", () => {
       expect(codes).toEqual(expected.map((warning) => (warning.split(":")[0] ?? warning).trim()));
     },
   );
+});
+
+/** What typing 007 gives in a cell of each column of the first sheet. */
+function typed_007(snapshot: WorkbookSnapshot, row: number): Record<string, unknown> {
+  const { id, columns } = sheetAt(snapshot);
+  using store = SheetwriteStore.fromSnapshot(snapshot);
+  return Object.fromEntries(
+    columns.map(({ header, numberFormat: format }, col) => {
+      const { style } = store.getCell({ sheet: id, row, col });
+      const { value } = parseCellEntry("007", style.numberFormat ?? format);
+      return [header, value.kind === "literal" ? value.value : value.kind];
+    }),
+  );
+}
+
+// Made by `toXlsxWorkbook` of 0.8.1 from npm. It wrote the cells of a `text` column as General.
+it("keeps a text column of a file that 0.8.1 saved, in filled and in empty cells", async () => {
+  const opened = await fromXlsxWorkbook(await fixture("sheetwrite-0.8.1-column-types.xlsx"));
+
+  const numbers = { date: 7, dated: 7, number: 7, money: 7, general: 7, coded: 7, styled: 7 };
+  expect(typed_007(opened, 0)).toEqual({ text: "007", ...numbers });
+  expect(typed_007(opened, 4)).toEqual({ text: "007", ...numbers });
+  expect(styleAt(opened, 0, 1)?.numberFormat).toBeUndefined();
+});
+
+it("takes General from a file of today, where Excel changed a Text column to it", async () => {
+  const column = { key: "code", header: "Code", width: 80, numberFormat: "@" };
+  const saved = await toXlsxWorkbook(book([sheet("s", "S", [["007"]], { columns: [column] })]));
+  const edited = editParts(saved, {
+    "xl/styles.xml": (xml) => xml.replaceAll('numFmtId="49"', 'numFmtId="0"'),
+  });
+
+  expect(typed_007(await fromXlsxWorkbook(saved), 0)).toEqual({ Code: "007" });
+  expect(typed_007(await fromXlsxWorkbook(edited), 0)).toEqual({ Code: 7 });
 });
 
 describe("table XLSX interchange", () => {

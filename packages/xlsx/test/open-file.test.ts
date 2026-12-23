@@ -23,6 +23,7 @@ const FIXTURES = [
   "libreoffice-rich.xlsx",
   "preserve-WithChart.xlsx",
   "preserve-ExcelPivotTableSample.xlsx",
+  "sheetwrite-0.8.1-column-types.xlsx",
 ];
 
 let grid: Grid;
@@ -56,8 +57,8 @@ it.each(FIXTURES)("opens %s as the document its snapshot loads", async (name) =>
 
     // Cells that go straight to the store also name what their column says anyway.
     const [opened, expected] = [grid.exportSnapshot(), loaded.exportSnapshot()];
-    trimCellStyles(opened.sheets);
-    trimCellStyles(expected.sheets);
+    trimCellStyles(opened.sheets, new Set());
+    trimCellStyles(expected.sheets, new Set());
     expect(opened).toEqual(expected);
   } finally {
     loaded.destroy();

@@ -6,7 +6,14 @@ import { type HostValue, plainNumber, readHostTexts } from "../src/host-data.js"
 import { ENTRY_NUMBER, readColumnTexts } from "../src/number-texts.js";
 import { SheetwriteStore } from "../src/store.js";
 import { installCanvasTestStubs } from "../src/testing.js";
-import type { CellScalar, DataColumnType, Problem, RowData, Workbook } from "../src/types.js";
+import type {
+  CellScalar,
+  ColumnarData,
+  DataColumnType,
+  Problem,
+  RowData,
+  Workbook,
+} from "../src/types.js";
 import { mountHost } from "./fixtures.js";
 
 beforeAll(async () => {
@@ -164,6 +171,42 @@ describe("texts with a space, a tab or a line break around them", () => {
       { a: type },
     );
     expect(loaded(paged)).toEqual([...expected]);
+  });
+});
+
+describe("the type of a data column", () => {
+  const rows = [{ constructor: "007" }] as unknown as RowData[];
+  const book = () => ({
+    activeSheet: "s",
+    sheets: [
+      {
+        id: "s",
+        name: "S",
+        rowCount: 1,
+        columns: [{ key: "constructor", header: "A", width: 90 }],
+      },
+    ],
+  });
+  /** What the text 007 becomes as columnar data and as a page of a data source. */
+  const loads: Record<string, (types: Record<string, DataColumnType>) => CellScalar> = {
+    data: (types) => {
+      const data = { rowCount: 1, columns: { constructor: ["007"] }, columnTypes: types };
+      using store = new SheetwriteStore(book(), data as unknown as ColumnarData);
+      return store.getCell({ sheet: "s", row: 0, col: 0 }).resolved;
+    },
+    page: (types) => {
+      using store = new SheetwriteStore(book(), undefined, { storage: "paged" });
+      const columns = [{ start: 0, end: 1, keys: ["constructor"] }];
+      store.loadPage("s", { start: 0, columns, rows }, undefined, types);
+      return store.getCell({ sheet: "s", row: 0, col: 0 }).resolved;
+    },
+  };
+
+  it.each(Object.keys(loads))("is only what columnTypes says itself, in a %s", (kind) => {
+    expect(loads[kind]!({})).toBe("007");
+    expect(() => loads[kind]!({ constructor: "nubmer" as "number" })).toThrow(
+      'The column "constructor" has the type "nubmer" in columnTypes. Use "number" or "date"',
+    );
   });
 });
 
