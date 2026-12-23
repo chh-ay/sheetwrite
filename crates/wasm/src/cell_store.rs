@@ -11,6 +11,8 @@ pub(crate) trait Reader {
     fn before_change(&mut self, store: &sheetwrite_engine::CellStore);
 }
 
+type WeakReader = Weak<RefCell<dyn Reader>>;
+
 /// The workbook-wide store: every sheet, one string pool.
 #[wasm_bindgen]
 #[derive(Debug)]
@@ -20,7 +22,7 @@ pub struct CellStore(pub(crate) WatchedStore);
 /// method of this crate can change the store behind a reader's back.
 pub(crate) struct WatchedStore {
     store: ManuallyDrop<sheetwrite_engine::CellStore>,
-    readers: Vec<Weak<RefCell<dyn Reader>>>,
+    readers: Vec<WeakReader>,
 }
 
 impl WatchedStore {
