@@ -255,6 +255,7 @@ interface CellInputSnapshot
     readonly address: CellAddress;
     readonly text: string;
     readonly format: CellFormat;
+    readonly numberLocale?: string;
   }
 
 type CellLoadState
@@ -2475,6 +2476,7 @@ interface GridEvents
       error: SheetwriteError
     };
     "datasource-error": DataSourceErrorEvent;
+    "data-problem": Problem;
     "loading-change": {
       sheet: SheetId;
       waiting: boolean
@@ -3148,6 +3150,12 @@ interface PagedStoreStats
     allocatedBytes: number;
     dirtyAllocatedBytes: number;
     fullyLoaded: boolean;
+  }
+
+interface ParsedEntry
+  export interface ParsedEntry {
+    readonly value: CellValue;
+    readonly numberFormat?: string;
   }
 
 interface PasteSpecialOptions
@@ -4999,6 +5007,7 @@ interface SheetwriteStoreOptions
     chunkRows?: number;
     dirtyCellLimit?: number;
     mutationPolicy?: MutationPolicyMode;
+    onDataProblem?: (problem: Problem) => void;
     protectionResolver?: ProtectionResolver;
     storage?: "dense"
       | "paged";
@@ -5960,19 +5969,8 @@ function openChartViews
 function openCsv
   (source: CsvSource, options?: CsvOpenOptions): Promise<OpenedCsv>
 
-function parseCellInput
-  (raw: string, type: CellFormat, numberFormat?: string, locale?: string): CellValue
-
-function parseCellLiteralInput
-  (raw: string, type: CellFormat): CellScalar
-
-function parseCurrencyInput
-  (raw: string): number
-    | null
-
-function parseDateInput
-  (raw: string): number
-    | null
+function parseCellEntry
+  (raw: string, type: CellFormat, numberFormat?: string, locale?: string): ParsedEntry
 
 function previewCsv
   (source: CsvSource, options?: CsvPreviewOptions): Promise<CsvPreview>

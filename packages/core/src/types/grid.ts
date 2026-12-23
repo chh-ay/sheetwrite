@@ -64,6 +64,7 @@ import type {
 } from "./notice.js";
 import type { PictureRef, SheetPicture } from "./picture.js";
 import type { PivotDefinition, PivotResultView, PivotSourceField } from "./pivot.js";
+import type { Problem } from "./problem.js";
 import type { CellRenderer, Theme } from "./render.js";
 import type { SheetSlicer } from "./slicer.js";
 import type { Store } from "./store.js";
@@ -1366,19 +1367,19 @@ export interface ReplacePreview {
 }
 
 /**
- * View-aware editable snapshot of one cell, for apps building their own
- * formula bar or cell inspector. `address` is the translated *data* address —
- * the correct target for `Grid.applyTransaction` even under an active
- * sort/filter view — while the `(row, col)` inputs of
- * {@link Grid.getCellInput} are active-sheet view coordinates.
+ * One cell as an app's own formula bar edits it. {@link Grid.getCellInput}
+ * takes view coordinates; `address` is the cell's place in the data, for
+ * `Grid.applyTransaction`, also under a sort or a filter.
  */
 export interface CellInputSnapshot {
   /** Underlying data address, suitable for a `set` patch. */
   readonly address: CellAddress;
   /** Formula source when the cell is a formula, else the literal display text. */
   readonly text: string;
-  /** Column input format, for `parseCellInput`. */
+  /** The column's type, the second argument of `parseCellEntry`. */
   readonly format: CellFormat;
+  /** The locale `text` is written in, the last argument of `parseCellEntry`. */
+  readonly numberLocale?: string;
 }
 
 /** Actionable transaction outcome for a stable sheet lifecycle target. */
@@ -1479,6 +1480,8 @@ export interface GridEvents {
   "renderer-fallback": { requested: "worker"; error: SheetwriteError };
   /** A `DataSource.getRows` call failed. Fires for each failed try. */
   "datasource-error": DataSourceErrorEvent;
+  /** Texts of your data don't fit their column, such as `59,00`, and stay text: once per column. */
+  "data-problem": Problem;
   /**
    * The rows the grid shows started (`waiting: true`) or stopped waiting on
    * `DataSource.getRows`. Fires once per change, a microtask after it, so a

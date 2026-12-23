@@ -2,9 +2,101 @@
 //! each with the format it has after pivots and conditional formats, and gets
 //! all texts as one block, so no text crosses the border alone.
 
+use crate::clock::ChosenClock;
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::eval::number_format::{format_text, section_color};
 use crate::eval::number_locale::{locale_of, NumberLocales, LOCALE_FIELDS};
+use crate::eval::text_entry::{Conventions, Entry, EntryFormat};
+use crate::files::csv::{convert, convert_typed, ColumnType, Convert, FieldValue};
+
+/// What a typed text is, as `read_entries` numbers it.
+mod entry_kind {
+    pub(super) const TEXT: u32 = 0;
+    pub(super) const NUMBER: u32 = 1;
+    pub(super) const BOOLEAN: u32 = 2;
+    pub(super) const ERROR: u32 = 3;
+    pub(super) const FORMULA: u32 = 4;
+}
+
+/// More than there are kinds, so a kind and a format share one number.
+const ENTRY_KINDS: u32 = 8;
+
+fn read_entry(text: &str, conventions: &Conventions) -> (u32, f64, EntryFormat) {
+    match convert(text, Convert::LikeExcel, conventions) {
+        FieldValue::Entry(entry) => (entry_kind::NUMBER, entry.number, entry.format),
+        FieldValue::Boolean(value) => (entry_kind::BOOLEAN, f64::from(value), EntryFormat::General),
+        FieldValue::Error(_) => (entry_kind::ERROR, 0.0, EntryFormat::General),
+        FieldValue::Formula if text.starts_with('=') => {
+            (entry_kind::FORMULA, 0.0, EntryFormat::General)
+        }
+        // A file's `+A1` is a formula. Excel keeps an entered one as text.
+        FieldValue::Formula | FieldValue::Text => spaced_date(text, conventions)
+            .map_or((entry_kind::TEXT, 0.0, EntryFormat::General), |date| {
+                (entry_kind::NUMBER, date.number, date.format)
+            }),
+    }
+}
+
+/// A date or a time typed with spaces around it, which a file keeps as text.
+/// Excel keeps ` Dec99` too: a month that touches its year.
+fn spaced_date(text: &str, conventions: &Conventions) -> Option<Entry> {
+    let trimmed = text.trim_matches(' ');
+    if trimmed.len() == text.len() {
+        return None;
+    }
+
+    let FieldValue::Entry(entry) = convert(trimmed, Convert::LikeExcel, conventions) else {
+        return None;
+    };
+
+    let is_one_word = trimmed.bytes().all(|byte| byte.is_ascii_alphanumeric());
+    let joins_year = entry.format == EntryFormat::MonthYear && is_one_word;
+    let is_date = entry.format.is_date() || entry.format.is_time();
+    (is_date && !joins_year).then_some(entry)
+}
+
+/// Splits after `units` UTF-16 units, or at the end of a shorter text.
+fn split_at_utf16(text: &str, units: usize) -> (&str, &str) {
+    let is_ascii = text.as_bytes().get(..units).is_some_and(<[u8]>::is_ascii);
+    if is_ascii {
+        return text.split_at(units);
+    }
+
+    let mut left = units;
+    let mut at = 0;
+    while let Some(&first) = text.as_bytes().get(at).filter(|_| left > 0) {
+        // The first byte tells a character's length; four bytes are two units.
+        let (bytes, taken) = match first {
+            0..0x80 => (1, 1),
+            0x80..0xE0 => (2, 1),
+            0xE0..0xF0 => (3, 1),
+            _ => (4, 2),
+        };
+        at += bytes;
+        left = left.saturating_sub(taken);
+    }
+
+    text.split_at(at)
+}
+
+/// Two numbers for each text of `spans`, which `read` gives.
+fn read_spans(text: &str, spans: &[u32], read: impl Fn(&str) -> (u32, f64)) -> Vec<f64> {
+    let mut entries = Vec::with_capacity(spans.len());
+    let mut rest = text;
+    let mut passed = 0;
+
+    for &[start, end] in spans.as_chunks::<2>().0 {
+        let (_, from_start) = split_at_utf16(rest, usize_from_u32(start.saturating_sub(passed)));
+        let (entry, after) = split_at_utf16(from_start, usize_from_u32(end.saturating_sub(start)));
+        let (kind, number) = read(entry);
+        entries.push(f64::from(kind));
+        entries.push(number);
+        rest = after;
+        passed = end;
+    }
+
+    entries
+}
 
 /// A number format: a code, empty for General, and a locale's tag, empty for
 /// US English.
@@ -43,6 +135,70 @@ impl NumberFormatter {
     #[must_use]
     pub fn show_text(&self, text: &str, code: &str) -> String {
         format_text(text, code)
+    }
+
+    /// Reads texts as Excel reads them when they are typed into cells, in the
+    /// signs and the date order of `locale`. They are parts of `text`: `spans`
+    /// has where each starts and ends, in order, counted in UTF-16 units.
+    ///
+    /// Two numbers for each text. The first is its kind (0 text, 1 number,
+    /// 2 boolean, 3 error, 4 formula) plus 8 times the place of its format in
+    /// [`Self::entry_formats`]; the second its number, or 1 and 0 for TRUE and
+    /// FALSE. A date without a year is in the clock's year.
+    #[must_use]
+    pub fn read_entries(
+        &self,
+        text: &str,
+        spans: &[u32],
+        locale: &str,
+        _clock: ChosenClock,
+    ) -> Vec<f64> {
+        let conventions = self.locales.conventions(locale);
+        read_spans(text, spans, |entry| {
+            let (kind, number, format) = read_entry(entry, &conventions);
+            (kind + ENTRY_KINDS * format.index(), number)
+        })
+    }
+
+    /// Reads the texts of a column that holds numbers, or dates with
+    /// `holds_dates`, as a CSV column of that type reads them: in US English,
+    /// with every digit of a number, and `2026-01-15T09:30:00` is a date. A
+    /// date can also be its serial. `text` and `spans` are those of
+    /// [`Self::read_entries`], and so are the two numbers for each text, whose
+    /// first is only a kind: number, boolean, or text for what does not fit.
+    #[must_use]
+    pub fn read_column(
+        &self,
+        text: &str,
+        spans: &[u32],
+        holds_dates: bool,
+        _clock: ChosenClock,
+    ) -> Vec<f64> {
+        let conventions = self.locales.conventions("");
+        let read = |cell: &str, column| convert_typed(cell, column, &conventions);
+        read_spans(text, spans, |cell| {
+            let date = holds_dates.then(|| read(cell, ColumnType::Date)).flatten();
+            match date.or_else(|| read(cell, ColumnType::Number)) {
+                Some(FieldValue::Entry(entry)) => (entry_kind::NUMBER, entry.number),
+                _ => match convert(cell.trim_matches(' '), Convert::LikeExcel, &conventions) {
+                    FieldValue::Boolean(value) => (entry_kind::BOOLEAN, f64::from(value)),
+                    FieldValue::Text
+                    | FieldValue::Entry(_)
+                    | FieldValue::Error(_)
+                    | FieldValue::Formula => (entry_kind::TEXT, 0.0),
+                },
+            }
+        })
+    }
+
+    /// The number formats that typed text can give a cell in `locale`, empty
+    /// for General.
+    #[must_use]
+    pub fn entry_formats(&self, locale: &str) -> Vec<String> {
+        let conventions = self.locales.conventions(locale);
+        EntryFormat::ALL
+            .map(|format| format.code(&conventions).into_owned())
+            .into()
     }
 
     /// The texts of `numbers`, each in the format of `formats` that its index

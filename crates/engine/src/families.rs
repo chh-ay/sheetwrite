@@ -38,7 +38,7 @@ pub(crate) enum Module {
     Forecast = 14,
     /// The objects a sheet can be shown without, in
     /// `crates/document/src/on_demand_object.rs`.
-    /// 15 is `csv`, which the engine never asks for itself.
+    /// The engine never asks for 15 (`csv`) and 17 (`search`) itself.
     Objects = 16,
 }
 

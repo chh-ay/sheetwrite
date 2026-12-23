@@ -63,6 +63,158 @@ fn read_dressed(trimmed: &str) -> Option<f64> {
         .map(|entry| entry.number)
 }
 
+/// The digits of a number that `f64` holds exactly, and the powers of ten that
+/// divide it with one rounding, as reading its text rounds.
+const EXACT_DIGITS: usize = 15;
+const POWERS_OF_TEN: [f64; EXACT_DIGITS + 1] = [
+    1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15,
+];
+
+/// Digits with at most one decimal point, read in one pass.
+#[derive(Default)]
+struct ShortDecimal {
+    value: f64,
+    digits: usize,
+    decimals: Option<usize>,
+}
+
+impl ShortDecimal {
+    /// `None` for a byte that can't come next.
+    fn push(&mut self, byte: u8) -> Option<()> {
+        match byte {
+            b'0'..=b'9' => {
+                self.value = self.value * 10.0 + f64::from(byte - b'0');
+                self.digits += 1;
+                self.decimals = self.decimals.map(|count| count + 1);
+            }
+            b'.' if self.decimals.is_none() => self.decimals = Some(0),
+            _ => return None,
+        }
+
+        Some(())
+    }
+
+    fn number(&self, is_negative: bool) -> Option<f64> {
+        if self.digits == 0 || self.digits > EXACT_DIGITS {
+            return None;
+        }
+
+        let number = self.value / POWERS_OF_TEN.get(self.decimals.unwrap_or(0))?;
+        // Text has no negative zero.
+        Some(if is_negative && number != 0.0 {
+            -number
+        } else {
+            number
+        })
+    }
+}
+
+/// A plain decimal of few digits, as most numbers in cells are: the same as
+/// [`decimal`] gives, or `None` for any other text.
+pub(super) fn short_decimal(text: &str) -> Option<f64> {
+    let (is_negative, digits) = text
+        .strip_prefix('-')
+        .map_or((false, text), |digits| (true, digits));
+    let mut read = ShortDecimal::default();
+    for byte in digits.bytes() {
+        read.push(byte)?;
+    }
+
+    read.number(is_negative)
+}
+
+/// `$1,234.50`, `-$5` and `1,234`: the same as [`dressed_number`] gives, or
+/// `None` for any other text.
+pub(super) fn short_amount(text: &str) -> Option<Entry> {
+    let (is_negative, amount) = text
+        .strip_prefix('-')
+        .map_or((false, text), |amount| (true, amount));
+    let (is_dollar, digits) = amount
+        .strip_prefix('$')
+        .map_or((false, amount), |digits| (true, digits));
+
+    let mut read = ShortDecimal::default();
+    let mut grouped_from = None;
+    for byte in digits.bytes() {
+        let is_whole_group = grouped_from.is_none_or(|from| read.digits - from == GROUP_DIGITS);
+        match byte {
+            b',' if read.decimals.is_none() && read.digits > 0 && is_whole_group => {
+                // `1234,567` has no first group, and `0,123` is no number of thousands.
+                if grouped_from.is_none() && (read.digits > GROUP_DIGITS || digits.starts_with('0'))
+                {
+                    return None;
+                }
+
+                grouped_from = Some(read.digits);
+            }
+            b'.' if !is_whole_group => return None,
+            _ => read.push(byte)?,
+        }
+    }
+
+    let whole_digits = read.digits - read.decimals.unwrap_or(0);
+    let is_whole_group = grouped_from.is_none_or(|from| whole_digits - from == GROUP_DIGITS);
+    if !is_whole_group || read.decimals == Some(0) || !(is_dollar || grouped_from.is_some()) {
+        return None;
+    }
+
+    Some(Entry {
+        number: read.number(is_negative)?,
+        format: match (is_dollar, read.decimals.is_some()) {
+            (true, false) => EntryFormat::Dollar,
+            (true, true) => EntryFormat::DollarDecimals,
+            (false, false) => EntryFormat::Grouped,
+            (false, true) => EntryFormat::GroupedDecimals,
+        },
+    })
+}
+
+/// `2026-01-15`, and with `between` before the time `2026-01-15 09:30` or
+/// `09:30:15`: the same as [`date_and_time`] gives, or `None` for any other text.
+pub(super) fn iso_date_and_time(text: &str, between: u8) -> Option<Entry> {
+    let bytes = text.as_bytes();
+    let digits = |from: usize, count: usize| {
+        let part = bytes.get(from..from + count)?;
+        part.iter().try_fold(0u32, |value, byte| {
+            byte.is_ascii_digit()
+                .then(|| value * 10 + u32::from(byte - b'0'))
+        })
+    };
+    let has = |at: usize, sign: u8| bytes.get(at) == Some(&sign);
+
+    let has_time = match bytes.len() {
+        10 => false,
+        16 | 19 => true,
+        _ => return None,
+    };
+    if !has(4, b'-') || !has(7, b'-') {
+        return None;
+    }
+
+    let year = digits(0, 4).filter(|&year| year >= 1900)?;
+    let month = digits(5, 2).filter(|month| (1..=12).contains(month))?;
+    let day = exact_date(i64::from(year), i64::from(month), i64::from(digits(8, 2)?))?;
+    if !has_time {
+        return Some(Entry {
+            number: day,
+            format: EntryFormat::ShortDate,
+        });
+    }
+
+    if !has(10, between) || !has(13, b':') || (bytes.len() == 19 && !has(16, b':')) {
+        return None;
+    }
+
+    let hour = digits(11, 2).filter(|&hour| hour < 24)?;
+    let minute = digits(14, 2).filter(|&minute| minute < 60)?;
+    let second = if bytes.len() == 19 { digits(17, 2)? } else { 0 };
+    let seconds = f64::from(hour * 3600 + minute * 60 + second);
+    (second < 60).then_some(Entry {
+        number: day + seconds * MILLISECONDS_PER_SECOND / MILLISECONDS_PER_DAY,
+        format: EntryFormat::ShortDateTime,
+    })
+}
+
 /// A decimal in Rust float syntax, kept to 15 significant digits, within
 /// the range Excel reads from text.
 pub(super) fn decimal(text: &str) -> Option<f64> {
@@ -127,7 +279,12 @@ enum Currency {
     Dollar,
     EuroBefore,
     EuroAfter,
+    OwnBefore,
+    OwnAfter,
 }
+
+/// Stands for the currency sign of a locale, which can be several letters.
+pub(super) const OWN_CURRENCY: char = '¤';
 
 impl Dress {
     /// Takes `mark` before the number: `Some(false)` when it is no mark,
@@ -139,6 +296,7 @@ impl Dress {
             '(' => self.negative.is_none() && !std::mem::replace(&mut self.open, true),
             '$' => self.currency.replace(Currency::Dollar).is_none(),
             '€' => self.currency.replace(Currency::EuroBefore).is_none(),
+            OWN_CURRENCY => self.currency.replace(Currency::OwnBefore).is_none(),
             '%' => !std::mem::replace(&mut self.percent, true),
             _ => return Some(false),
         };
@@ -151,6 +309,7 @@ impl Dress {
         let taken = match mark {
             ')' => self.open && !std::mem::replace(&mut self.close, true),
             '€' => self.currency.replace(Currency::EuroAfter).is_none(),
+            OWN_CURRENCY => self.currency.replace(Currency::OwnAfter).is_none(),
             '%' => !std::mem::replace(&mut self.percent, true),
             _ => return Some(false),
         };
@@ -201,6 +360,10 @@ impl Dress {
             Some(Currency::EuroAfter) => {
                 pick(EntryFormat::EuroAfter, EntryFormat::EuroAfterDecimals)
             }
+            Some(Currency::OwnBefore) => {
+                pick(EntryFormat::OwnBefore, EntryFormat::OwnBeforeDecimals)
+            }
+            Some(Currency::OwnAfter) => pick(EntryFormat::OwnAfter, EntryFormat::OwnAfterDecimals),
             None if self.percent => pick(EntryFormat::Percent, EntryFormat::PercentDecimals),
             None if body.contains(',') => pick(EntryFormat::Grouped, EntryFormat::GroupedDecimals),
             None => EntryFormat::General,
@@ -440,6 +603,17 @@ const MONTH_NAMES: [&str; 12] = [
 /// The fewest letters of a month name Excel reads (`Ju` and `Ma` are text).
 const MONTH_LETTERS_MIN: usize = 3;
 
+/// Whether `text` starts with a month, AM or PM.
+pub(super) fn starts_with_date_word(text: &str) -> bool {
+    let first = text.as_bytes().first().map(u8::to_ascii_lowercase);
+    // Most words fail at their first letter: only these start a month, AM or PM.
+    let may_be_one = matches!(
+        first,
+        Some(b'a' | b'd' | b'f' | b'j' | b'm' | b'n' | b'o' | b'p' | b's')
+    );
+    may_be_one && word_token(text).is_some()
+}
+
 fn word_token(text: &str) -> Option<(Token, usize)> {
     let length = text.bytes().take_while(u8::is_ascii_alphabetic).count();
     let word = text.get(..length)?;
@@ -449,9 +623,10 @@ fn word_token(text: &str) -> Option<(Token, usize)> {
     } else if is("pm") || is("p") {
         Token::Meridiem(Meridiem::Pm)
     } else if length >= MONTH_LETTERS_MIN {
-        let month = MONTH_NAMES
-            .iter()
-            .position(|name| name.get(..length).is_some_and(is))?;
+        let first = word.as_bytes().first()?.to_ascii_lowercase();
+        let month = MONTH_NAMES.iter().position(|name| {
+            name.as_bytes().first() == Some(&first) && name.get(..length).is_some_and(is)
+        })?;
         Token::Month(u8::try_from(month + 1).ok()?)
     } else {
         return None;

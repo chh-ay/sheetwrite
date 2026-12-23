@@ -1,6 +1,6 @@
 import type {
   CellAddress,
-  CellFormat,
+  CellInputSnapshot,
   ChangeEvent,
   ColumnarData,
   DocumentOp,
@@ -16,7 +16,7 @@ import type {
  * entry, undo/redo, import/export, dataset reloads, renderer choice — flows
  * through this state, and grid resets reconcile back into it via `onReady`.
  */
-import { openCsv, parseCellInput } from "@sheetwrite/core";
+import { openCsv, parseCellEntry } from "@sheetwrite/core";
 import type { GridReadyEvent, GridReadyReason } from "@sheetwrite/core/adapter";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
@@ -70,13 +70,6 @@ const EMPTY_KPIS: KpiValues = { total: null, average: null, largest: null, marke
 function read_summary_number(grid: Grid, row: number): number | null {
   const cell = grid.store.getCell({ sheet: ANALYTICS_SUMMARY_SHEET_ID, row, col: 1 });
   return typeof cell.resolved === "number" ? cell.resolved : null;
-}
-
-function column_format(col: number): CellFormat {
-  const workbook_column = createAnalyticsWorkbook().sheets.find(
-    (sheet) => sheet.id === ANALYTICS_SHEET_ID,
-  )?.columns?.[col];
-  return workbook_column?.type ?? "text";
 }
 
 /** Scenario widths, captured once so repeated fits never compound a scale. */
@@ -134,6 +127,8 @@ export function useAnalyticsWorkbench(options: AnalyticsWorkbenchOptions = {}) {
   const activity_id = useRef(0);
   const renderer_cleanup = useRef<() => void>(() => {});
   const formula_dirty = useRef(false);
+  /** What the formula input edits: its text, and the column's type and locale. */
+  const formula_input = useRef<CellInputSnapshot | null>(null);
 
   // The measured host width is a workbook input: the Grid must be constructed
   // with fitted widths, so the workbook is rebuilt once the stage reports its
@@ -307,16 +302,10 @@ export function useAnalyticsWorkbench(options: AnalyticsWorkbenchOptions = {}) {
     }
     // Controlled-input reconciliation: grid selection refreshes the draft
     // unless the user is mid-edit in the formula input.
-    set_formula_address(value.addr);
-    if (!formula_dirty.current) {
-      const formula = grid.store.getFormula(value.addr);
-      if (formula !== null) {
-        set_formula_draft(formula);
-      } else {
-        const { resolved } = grid.store.getCell(value.addr);
-        set_formula_draft(resolved === null ? "" : String(resolved));
-      }
-    }
+    const input = grid.getActiveCellInput();
+    formula_input.current = input;
+    set_formula_address(input?.address ?? null);
+    if (!formula_dirty.current) set_formula_draft(input?.text ?? "");
   }, []);
 
   const edit_formula_draft = useCallback((text: string): void => {
@@ -326,8 +315,9 @@ export function useAnalyticsWorkbench(options: AnalyticsWorkbenchOptions = {}) {
 
   const commit_formula_draft = useCallback((): void => {
     const grid = grid_ref.current;
-    if (!grid || !formula_address || read_only) return;
-    const value = parseCellInput(formula_draft, column_format(formula_address.col));
+    const input = formula_input.current;
+    if (!grid || !input || !formula_address || read_only) return;
+    const { value } = parseCellEntry(formula_draft, input.format, undefined, input.numberLocale);
     grid.applyTransaction({ patches: [{ op: "set", addr: formula_address, value }] });
     formula_dirty.current = false;
     record(
