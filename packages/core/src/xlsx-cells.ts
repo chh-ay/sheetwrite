@@ -1,6 +1,7 @@
 import type { CellStore, EngineInstance, XlsxImport } from "@sheetwrite/wasm";
 import { FAMILY_BITS, FAMILY_NAMES } from "@sheetwrite/wasm";
 
+import { couldFillEngine } from "./engine-room.js";
 import {
   availableEngine,
   engineFailedError,
@@ -9,7 +10,6 @@ import {
   holdEngine,
   loadEngineFamilies,
 } from "./engine.js";
-import { couldFillEngine } from "./engine-room.js";
 import type { CellErrorCode, CellStyle } from "./types/cell.js";
 import type { SheetId } from "./types/coordinates.js";
 

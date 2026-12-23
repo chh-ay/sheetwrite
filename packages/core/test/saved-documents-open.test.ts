@@ -167,7 +167,9 @@ describe("the memory for a saved document", () => {
   /** Runs `work` as if the engine had only so many mebibytes left. */
   function with_memory_left(mebibytes: number, work: () => void): void {
     const buffer = { byteLength: 2 ** 32 - mebibytes * MIB } as ArrayBuffer;
-    const memory = spyOn(getEngine(), "getMemory").mockReturnValue({ buffer } as WebAssembly.Memory);
+    const memory = spyOn(getEngine(), "getMemory").mockReturnValue({
+      buffer,
+    } as WebAssembly.Memory);
     const room = spyOn(getEngine(), "hasRoomFor").mockReturnValue(false);
     try {
       work();

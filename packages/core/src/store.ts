@@ -34,6 +34,7 @@ import {
   type TransactionResourceValidationResult,
   validateDocumentOperationShape,
 } from "./document-protocol.js";
+import { couldFillEngine, hasRoomToOpen, isAllocationFailure, noRoomError } from "./engine-room.js";
 import {
   buildOnEngineInstance,
   engineFailedError,
@@ -44,12 +45,6 @@ import {
   stopEngine,
   stopStore,
 } from "./engine.js";
-import {
-  couldFillEngine,
-  hasRoomToOpen,
-  isAllocationFailure,
-  noRoomError,
-} from "./engine-room.js";
 import { SheetwriteError } from "./errors.js";
 import { DEFAULT_DISTINCT_VALUES_LIMIT } from "./grid-constants.js";
 import { reportOpenedAboveLimit } from "./host-data.js";

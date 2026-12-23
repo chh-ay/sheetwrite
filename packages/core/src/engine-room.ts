@@ -52,6 +52,7 @@ export function isAllocationFailure(error: unknown): boolean {
 
 /** An app's own limit has the same code, and opening the workbook gives that reason. */
 function is_out_of_memory(error: unknown): boolean {
+  if (isEngineTrap(error)) return true;
   if (error instanceof SheetwriteError) return error.context?.resource === "memory";
   return isAllocationFailure(error);
 }

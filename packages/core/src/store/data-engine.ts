@@ -391,6 +391,8 @@ const DEFAULT_PAGED_CHUNK_ROWS = 4_096;
 /** Per-sheet budget for clean, unpinned chunks; dirty or visible chunks stay resident. */
 const DEFAULT_PAGED_CACHE_BYTES = 32 * 1024 * 1024;
 const DEFAULT_PAGED_DIRTY_CELL_LIMIT = 1_000_000;
+/** Cells of a saved document on their way to the engine at once: they take memory twice there. */
+const CELLS_PER_WRITE = 65_536;
 
 /** Store-local compact history resource. Never serialize `resource`. */
 export interface CompactRangeHistory {
@@ -5916,17 +5918,16 @@ export class StoreDataEngine {
             },
           };
 
-          const cells = block.cells.map((cell) => ({
-            offset: cell.rowOffset * block.colCount + cell.colOffset,
-            value: cell.value,
-            style: cell.style,
-            saved: cell.saved,
-          }));
-
-          if (!this.write_sparse_block(bounds, cells)) {
-            accepted = false;
-            break;
+          for (let first = 0; accepted && first < block.cells.length; first += CELLS_PER_WRITE) {
+            const cells = block.cells.slice(first, first + CELLS_PER_WRITE).map((cell) => ({
+              offset: cell.rowOffset * block.colCount + cell.colOffset,
+              value: cell.value,
+              style: cell.style,
+              saved: cell.saved,
+            }));
+            accepted = this.write_sparse_block(bounds, cells);
           }
+          if (!accepted) break;
         }
 
         if (!accepted) break;
