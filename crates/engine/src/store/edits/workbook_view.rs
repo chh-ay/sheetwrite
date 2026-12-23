@@ -5,16 +5,16 @@ use std::cell::RefCell;
 
 use sheetwrite_base::{Area, CellPos};
 use sheetwrite_document::{
-    BlockSize, CalculatedCells, CellBlock, CellStep, Document, DocumentObject, EditedSheet,
-    EditedWorkbook, Formula, FormulaReference, FormulaReferences, LockState, NoRoom, ObjectScope,
-    ObjectType, OnDemandObject, Permissions, ProtectedRange, RuleAnswer, RuleValue, SheetArea,
-    SheetId, TriedCell, ValidationRule,
+    CalculatedCells, CellBlock, CellStep, Document, DocumentObject, EditedSheet, EditedWorkbook,
+    Formula, FormulaReference, FormulaReferences, LockState, NoRoom, ObjectScope, ObjectType,
+    OnDemandObject, Permissions, ProtectedRange, ProtectedWorkbook, RuleAnswer, RuleValue,
+    SheetArea, SheetId, TriedCell, ValidationRule,
 };
 
 use crate::calc::parse;
 use crate::cell_area::area_between;
-use crate::convert::u32_from_usize;
 use crate::formula_rewrite::translate_formula;
+use crate::store::edits::protection::protected_ranges_on;
 use crate::store::pivots::STATUS_STRIDE;
 use crate::store::CellStore;
 
@@ -72,35 +72,9 @@ impl FormulaReferences for WorkbookView<'_> {
     }
 }
 
-impl EditedWorkbook for WorkbookView<'_> {
-    fn local_revision(&self) -> u32 {
-        self.local_revision
-    }
-
-    fn sheet(&self, typed_name: &str) -> Option<EditedSheet> {
-        let store = self.store.borrow();
-        let handle = store.sheet_called(typed_name)?;
-        let cells = &store.sheets.get(handle.index())?.cells;
-
-        Some(EditedSheet {
-            sheet_id: store.tabs.id(handle)?.clone(),
-            name: store.tabs.names()[handle].clone(),
-            size: BlockSize::new(
-                u32_from_usize(cells.row_count()),
-                u32_from_usize(cells.n_cols()),
-            )?,
-        })
-    }
-
+impl ProtectedWorkbook for WorkbookView<'_> {
     fn protected_ranges(&self, sheet_id: &SheetId) -> Vec<&ProtectedRange> {
-        self.objects_on(sheet_id, ObjectType::ProtectedRange)
-            .filter_map(|object| {
-                let DocumentObject::ProtectedRange(range) = object else {
-                    return None;
-                };
-                Some(range)
-            })
-            .collect()
+        protected_ranges_on(self.document, sheet_id)
     }
 
     fn permissions(&self) -> &Permissions {
@@ -124,13 +98,24 @@ impl EditedWorkbook for WorkbookView<'_> {
         sheet_id: &SheetId,
         lock: &Formula,
         written_at: CellPos,
-        area: Area,
+        areas: &[Area],
     ) -> Vec<LockState> {
         let store = self.store.borrow();
         let sheet = store.tabs.with_id(sheet_id);
         sheet.map_or_else(Vec::new, |handle| {
-            store.lock_states(handle, lock, place(written_at), area)
+            store.lock_states(handle, lock, place(written_at), areas)
         })
+    }
+}
+
+impl EditedWorkbook for WorkbookView<'_> {
+    fn local_revision(&self) -> u32 {
+        self.local_revision
+    }
+
+    fn sheet(&self, typed_name: &str) -> Option<EditedSheet> {
+        let store = self.store.borrow();
+        store.edited_sheet(store.sheet_called(typed_name)?)
     }
 
     fn validation_rules(&self, sheet_id: &SheetId) -> Vec<&ValidationRule> {

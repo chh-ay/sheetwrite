@@ -15,8 +15,8 @@ use crate::edits::apply::{check_edits, EditOptions, Permissions};
 use crate::edits::edit::edits_from_json;
 use crate::edits::result::{EditResult, EditStatus};
 use crate::edits::workbook::{
-    CalculatedCells, CellStep, EditedSheet, EditedWorkbook, LockState, NoRoom, RuleAnswer,
-    RuleValue, TriedCell,
+    CalculatedCells, CellStep, EditedSheet, EditedWorkbook, LockState, NoRoom, ProtectedWorkbook,
+    RuleAnswer, RuleValue, TriedCell,
 };
 use crate::formula::{Formula, FormulaReferences};
 use crate::ids::SheetId;
@@ -232,18 +232,7 @@ fn refuses_edits_that_there_is_no_room_for() {
 /// The model on a sheet as large as Excel's.
 struct Huge(Model);
 
-impl EditedWorkbook for Huge {
-    fn local_revision(&self) -> u32 {
-        self.0.local_revision()
-    }
-
-    fn sheet(&self, typed_name: &str) -> Option<EditedSheet> {
-        let size = BlockSize::new(1_048_576, 16_384).unwrap();
-        self.0
-            .sheet(typed_name)
-            .map(|sheet| EditedSheet { size, ..sheet })
-    }
-
+impl ProtectedWorkbook for Huge {
     fn protected_ranges(&self, sheet_id: &SheetId) -> Vec<&ProtectedRange> {
         self.0.protected_ranges(sheet_id)
     }
@@ -269,9 +258,22 @@ impl EditedWorkbook for Huge {
         sheet_id: &SheetId,
         lock: &Formula,
         written_at: CellPos,
-        area: Area,
+        areas: &[Area],
     ) -> Vec<LockState> {
-        self.0.lock_states(sheet_id, lock, written_at, area)
+        self.0.lock_states(sheet_id, lock, written_at, areas)
+    }
+}
+
+impl EditedWorkbook for Huge {
+    fn local_revision(&self) -> u32 {
+        self.0.local_revision()
+    }
+
+    fn sheet(&self, typed_name: &str) -> Option<EditedSheet> {
+        let size = BlockSize::new(1_048_576, 16_384).unwrap();
+        self.0
+            .sheet(typed_name)
+            .map(|sheet| EditedSheet { size, ..sheet })
     }
 
     fn validation_rules(&self, sheet_id: &SheetId) -> Vec<&ValidationRule> {

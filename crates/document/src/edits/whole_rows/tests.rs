@@ -1,15 +1,16 @@
 use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_base::{Area, Axis, CellPos, Cut, Row};
 
-use super::{check_cut, check_removal, check_sort};
+use super::RefusedCells;
 use crate::address::A1Reference;
 use crate::document::tests::Random;
-use crate::edits::apply::EditOptions;
+use crate::edits::apply::Permissions;
 use crate::edits::plan::tests::model::{
     area, position, Model, COLUMN_COUNT, READS_BY_ROW, ROW_COUNT,
 };
-use crate::edits::result::Problems;
+use crate::edits::refused_changes::{refused_changes, Touch, TouchedCells};
 use crate::edits::target::cells_of;
+use crate::edits::workbook::{EditedSheet, EditedWorkbook};
 use crate::formula::a1_text::A1Text;
 use crate::ids::{ObjectScope, SheetId};
 use crate::moved_cells::MovedCells;
@@ -21,31 +22,65 @@ use crate::DocumentRefusal;
 
 const ORDERS: &str = r#"{"id":"r1","areas":["A2:C6"],"label":"Orders","lockedWhen":"=$E2=1"}"#;
 
-fn on_data(cells: &str) -> A1Reference {
-    A1Reference::read(&format!("Data!{cells}")).unwrap()
+fn a1(cells: &str) -> Area {
+    A1Reference::read(cells).unwrap().areas()[0]
 }
 
-fn messages(problems: &Problems) -> Vec<&str> {
-    let list = problems.as_slice().iter();
-    list.map(|problem| problem.message.as_str()).collect()
+/// What one operation on cells of the sheet `Data` may not do.
+fn refused(model: &Model, area: Area, touch: fn(&EditedSheet) -> Touch<'_>) -> Vec<RefusedCells> {
+    let sheet = model.sheet("Data").unwrap();
+    let touched = TouchedCells {
+        operation: 0,
+        sheet: &sheet,
+        area,
+        touch: touch(&sheet),
+    };
+
+    let all = refused_changes(&[touched], model, &Permissions::default());
+    all.into_iter().map(|(_, cells)| cells).collect()
+}
+
+fn refused_cut(model: &Model, source: Area, first: CellPos) -> Vec<RefusedCells> {
+    let sheet = model.sheet("Data").unwrap();
+    let touched = TouchedCells {
+        operation: 0,
+        sheet: &sheet,
+        area: source,
+        touch: Touch::Cut {
+            target_sheet: &sheet,
+            target: Cut::new(source, first).unwrap().target(),
+        },
+    };
+
+    let all = refused_changes(&[touched], model, &Permissions::default());
+    all.into_iter().map(|(_, cells)| cells).collect()
+}
+
+fn refused_sort(model: &Model, rows: Area) -> Vec<RefusedCells> {
+    refused(model, rows, |_| Touch::Sort)
+}
+
+fn refused_removal(model: &Model, cells: Area) -> Vec<RefusedCells> {
+    refused(model, cells, |_| Touch::Remove)
+}
+
+fn messages(refused: &[RefusedCells]) -> Vec<&str> {
+    let list = refused.iter();
+    list.map(|one| one.problem.message.as_str()).collect()
 }
 
 #[test]
 fn says_which_rows_and_columns_have_to_stay_together() {
-    let options = EditOptions::default();
     let model = Model::default()
         .with("s1", (3, 4), "Number(1.0)")
         .protect(ORDERS);
 
-    let cut = |cells: &str| check_cut(&on_data(cells), &on_data("A8"), &model, &options);
+    let cut = |cells: &str| refused_cut(&model, a1(cells), position(7, 0));
     assert_eq!(
         messages(&cut("A2:C3")),
         ["Rows 2 to 3 belong together: column E says whether the protected range Orders locks them."]
     );
-    assert_eq!(
-        cut("A2:C3").as_slice()[0].hint,
-        "Move the whole rows instead."
-    );
+    assert_eq!(cut("A2:C3")[0].problem.hint, "Move the whole rows instead.");
     assert_eq!(messages(&cut("A2:E3")), [""; 0]);
     assert_eq!(messages(&cut("D2:D3")), [""; 0]);
     assert_eq!(
@@ -53,7 +88,7 @@ fn says_which_rows_and_columns_have_to_stay_together() {
         ["Data!A4:C4 is locked by the protected range Orders, because =$E4=1 is true."]
     );
 
-    let sort = |rows: &str| check_sort(&on_data(rows), &model, &options);
+    let sort = |rows: &str| refused_sort(&model, a1(rows));
     assert_eq!(messages(&sort("A2:E6")), [""; 0]);
     assert_eq!(messages(&sort("A2:C3")), [""; 0], "no locked row");
     assert_eq!(
@@ -66,15 +101,18 @@ fn says_which_rows_and_columns_have_to_stay_together() {
         ]
     );
 
-    let removal = check_removal(&on_data("A3:A5"), &model, &options);
-    assert_eq!(removal.as_slice()[0].location, Some(on_data("A4")));
+    assert_eq!(refused_removal(&model, a1("A3:A5"))[0].areas, [a1("A4")]);
+
+    // Whole rows take their lock along, and columns too.
+    let moved = |lines: &str| refused(&model, a1(lines), |_| Touch::MoveLines);
+    assert_eq!(moved("A4:F5"), []);
+    assert_eq!(moved("A1:B8"), []);
 }
 
 /// A table, a name and a function can read any cell, so nobody could say which
 /// cells have to stay together.
 #[test]
 fn a_range_whose_lock_does_not_name_its_cells_stays_as_it_is() {
-    let options = EditOptions::default();
     let no_lock = ORDERS.replace(r#","lockedWhen":"=$E2=1""#, "");
     let with_lock = |lock: &str| ORDERS.replace("=$E2=1", lock);
 
@@ -87,21 +125,19 @@ fn a_range_whose_lock_does_not_name_its_cells_stays_as_it_is() {
         with_lock(READS_BY_ROW),
     ] {
         let model = Model::default().protect(&range);
-        let cut = |cells: &str| check_cut(&on_data(cells), &on_data("A8"), &model, &options);
+        let cut = |cells: &str| refused_cut(&model, a1(cells), position(7, 0));
 
-        for (problems, name) in [
+        for (cells, name) in [
             (cut("A2:C3"), "a part of the rows"),
             (cut("A2:F3"), "whole rows"),
+            (refused_sort(&model, a1("A2:F6")), "a sort of whole rows"),
+            (refused_removal(&model, a1("B4")), "one deleted cell"),
             (
-                check_sort(&on_data("A2:F6"), &model, &options),
-                "a sort of whole rows",
-            ),
-            (
-                check_removal(&on_data("B4"), &model, &options),
-                "one deleted cell",
+                refused(&model, a1("A3:F3"), |_| Touch::MoveLines),
+                "a moved row",
             ),
         ] {
-            assert!(!problems.as_slice().is_empty(), "{range}: {name}");
+            assert!(!cells.is_empty(), "{range}: {name}");
         }
     }
 }
@@ -169,9 +205,7 @@ fn no_allowed_sort_opens_a_locked_cell() {
         };
 
         let locked: Vec<CellPos> = cells_of(sorted).filter(|&at| model.is_closed(at)).collect();
-        let rows = A1Reference::new(Some("Data"), sorted);
-        let problems = check_sort(&rows, &model, &EditOptions::default());
-        if !problems.as_slice().is_empty() {
+        if !refused_sort(&model, sorted).is_empty() {
             assert!(!locked.is_empty(), "{sorted:?}: nothing is locked");
             refused += 1;
             continue;
@@ -232,19 +266,14 @@ fn a_cut_that_the_document_refuses_has_a_reason_in_words() {
         let moved = MovedCells::cut(&sheet_id, &sheet_id, cut);
         let outcome = document.move_cells(&moved, ObjectChanges::default(), &A1Text);
 
-        let named = |cells| A1Reference::new(Some("Data"), cells);
-        let options = EditOptions::default();
-        let problems = check_cut(&named(source), &named(cut.target()), &model, &options);
+        let in_words = refused_cut(&model, source, first);
         if let Err(refusal) = outcome {
             assert!(matches!(
                 refusal,
                 DocumentRefusal::Object(ObjectRefusal::PartsCellsFromLock(_))
             ));
             let lock = model.protected[0].locked_when.as_ref().unwrap().as_str();
-            assert!(
-                !problems.as_slice().is_empty(),
-                "{source:?} to {first:?}, {lock}"
-            );
+            assert!(!in_words.is_empty(), "{source:?} to {first:?}, {lock}");
             refused += 1;
         } else {
             made += 1;

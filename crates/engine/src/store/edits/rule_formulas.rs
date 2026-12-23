@@ -16,19 +16,19 @@ use crate::window::{same_across_row, CoveredCell, FormulaRule};
 const ANY_SHEET: SheetHandle = SheetHandle::from_raw(0);
 
 impl CellStore {
-    /// See [`sheetwrite_document::EditedWorkbook::names_all_it_reads`].
+    /// See [`sheetwrite_document::ProtectedWorkbook::names_all_it_reads`].
     pub(crate) fn names_all_it_reads(&self, formula: &Formula) -> bool {
         let entry = self.parse_formula_entry(formula.as_str(), ANY_SHEET, 0, 0);
         entry.ast.as_ref().is_some_and(names_all)
     }
 
-    /// See [`sheetwrite_document::EditedWorkbook::is_same_across_row`].
+    /// See [`sheetwrite_document::ProtectedWorkbook::is_same_across_row`].
     pub(crate) fn is_same_across_row(&self, formula: &Formula) -> bool {
         let entry = self.parse_formula_entry(formula.as_str(), ANY_SHEET, 0, 0);
         entry.ast.as_ref().is_some_and(same_across_row)
     }
 
-    /// See [`sheetwrite_document::EditedWorkbook::lock_states`]. It reads the stored
+    /// See [`sheetwrite_document::ProtectedWorkbook::lock_states`]. It reads the stored
     /// results, so calculate first: a formula that waits looks like a blank cell,
     /// which could open a locked one.
     pub(crate) fn lock_states(
@@ -36,17 +36,21 @@ impl CellStore {
         sheet: SheetHandle,
         lock: &Formula,
         written_at: (u32, u32),
-        area: Area,
+        areas: &[Area],
     ) -> Vec<LockState> {
         let Some(formula) = FormulaRule::new(self, lock.as_str(), sheet) else {
             return Vec::new();
         };
 
-        let (first, last) = (area.first(), area.last());
         let mut results = FormulaResults::default();
-        let columns = first.col.index()..=last.col.index();
-        columns
-            .flat_map(|column| (first.row.index()..=last.row.index()).map(move |row| (row, column)))
+        areas
+            .iter()
+            .flat_map(|area| {
+                let (first, last) = (area.first(), area.last());
+                let rows = first.row.index()..=last.row.index();
+                (first.col.index()..=last.col.index())
+                    .flat_map(move |column| rows.clone().map(move |row| (row, column)))
+            })
             .map(|cell| {
                 let covered = CoveredCell::new(cell, written_at);
                 lock_state(formula.result_at(self, sheet, covered, &mut results))

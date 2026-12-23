@@ -36,13 +36,13 @@ fn a_list_is_planned_again_on_the_workbook_as_it_is_now() {
             write("Data!A1", "5"),
             (0, 5),
             "Number(1.0)",
-            ProblemCode::Protected,
+            ProblemCode::Locked,
         ),
         (
             clear("Data!A1:A2"),
             (1, 5),
             "Number(1.0)",
-            ProblemCode::Protected,
+            ProblemCode::Locked,
         ),
         (
             write("Data!B1", "5"),

@@ -382,10 +382,11 @@ impl Planner<'_> {
         let target = Target { sheet, area };
         let mut closed = Vec::new();
 
-        for range in closed_ranges(self.workbook, self.options, &sheet.sheet_id) {
-            let places = closed_cells(self.workbook, &sheet.sheet_id, range, area);
+        for range in closed_ranges(self.workbook, &self.options.permissions, &sheet.sheet_id) {
+            let asked = [(self.edit_index, area)];
+            let places = closed_cells(self.workbook, &sheet.sheet_id, range, &asked);
             closed.extend(places.iter().map(|place| place.area));
-            self.refuse(closed_problems(range, &target, &places, formulas));
+            self.refuse(closed_problems(range, sheet, &places, formulas));
         }
 
         // Nobody wants to hear about a value that isn't written anyway.

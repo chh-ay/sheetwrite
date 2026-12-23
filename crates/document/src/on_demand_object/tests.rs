@@ -31,26 +31,14 @@ fn only_an_object_on_demand_waits_for_its_code() {
     assert_eq!(document.objects().all().count(), 2);
 }
 
-/// Where a lock goes with an edit is known only to the code on demand.
+/// Other people's edits move the lock from the start.
 #[test]
-fn a_protected_range_waits_for_the_code_only_with_a_lock() {
-    let range = |lock: &str| {
-        format!(
-            r#"[{{"type":"protectedRange","sheetId":"s1","put":{{"id":"r","areas":["A2:B9"]{lock}}}}}]"#
-        )
-    };
+fn a_protected_range_with_a_lock_does_not_wait_for_the_code() {
     let mut document = Document::with_sheets(&["s1"]);
+    let locked = r#"[{"type":"protectedRange","sheetId":"s1","put":{"id":"r","areas":["A2:B9"],"lockedWhen":"=$B2>1"}}]"#;
 
-    let locked = range(r#","lockedWhen":"=$B2>1""#);
-    assert_eq!(
-        document.change_from_json_with(&locked, OnDemandCode::NotLoaded),
-        Err(ChangeError::Unreadable(RecordError::NotLoaded))
-    );
     assert!(document
-        .change_from_json_with(&locked, OnDemandCode::Loaded)
-        .is_ok());
-    assert!(document
-        .change_from_json_with(&range(""), OnDemandCode::NotLoaded)
+        .change_from_json_with(locked, OnDemandCode::NotLoaded)
         .is_ok());
 }
 

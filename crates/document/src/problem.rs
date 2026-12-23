@@ -36,7 +36,12 @@ choice! {
         InvalidEdit = "invalid-edit",
         UnknownField = "unknown-field",
         OutsideSheet = "outside-sheet",
+        /// Nobody may change the cells without the permission of their protected range.
         Protected = "protected",
+        /// The formula of a protected range locks the cells.
+        Locked = "locked",
+        /// The edit would part cells from those that say whether they are locked.
+        PartsLock = "parts-lock",
         PivotOutput = "pivot-output",
         SplitsSpill = "splits-spill",
         NotLoaded = "not-loaded",
@@ -78,6 +83,8 @@ impl ProblemCode {
             | Self::UnknownField
             | Self::OutsideSheet
             | Self::Protected
+            | Self::Locked
+            | Self::PartsLock
             | Self::PivotOutput
             | Self::SplitsSpill
             | Self::NotLoaded
@@ -129,7 +136,8 @@ impl ProblemCode {
             Self::InvalidEdit => "Correct the edit and send the whole list again.",
             Self::UnknownField => "Check the spelling, or leave the field out.",
             Self::OutsideSheet => "Choose cells inside the sheet.",
-            Self::Protected => "Write to other cells.",
+            Self::Protected | Self::Locked => "Write to other cells.",
+            Self::PartsLock => "Move or sort whole rows.",
             Self::PivotOutput => "Change the pivot table, or write beside it.",
             Self::SplitsSpill => "Clear the cell that holds the formula.",
             Self::NotLoaded => "Load the cells, then make the edit again.",

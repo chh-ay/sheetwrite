@@ -1,4 +1,5 @@
 mod moved_formulas;
+mod moved_locks;
 mod moved_rules;
 mod on_demand_move;
 mod tables;
@@ -8,6 +9,7 @@ pub use tables::RowsToRemove;
 pub use tables::TypedHeaders;
 
 use moved_formulas::with_new_formulas;
+use moved_locks::resident_after_move;
 use on_demand_move::follow_family;
 
 use crate::formula::{Formula, FormulaReferences};
@@ -490,9 +492,9 @@ impl Document {
                 continue;
             }
 
-            let after = object_after(object, scope, moved)?;
+            let after = object_after(object, scope, moved, formulas)?;
             let returned = match &after {
-                Some(there) => object_after(there, scope, &back)?,
+                Some(there) => object_after(there, scope, &back, formulas)?,
                 None => None,
             };
 
@@ -650,7 +652,7 @@ impl Document {
                 continue;
             }
 
-            match object.after_move(scope, moved) {
+            match resident_after_move(object, scope, moved, formulas) {
                 AfterMove::Same => {}
                 AfterMove::Changed {
                     on_own_sheet,
@@ -754,8 +756,9 @@ fn object_after(
     object: &SharedObject,
     scope: &ObjectScope,
     moved: &MovedCells<'_>,
+    formulas: &dyn FormulaReferences,
 ) -> Result<Option<SharedObject>, ObjectRefusal> {
-    match object.after_move(scope, moved) {
+    match resident_after_move(object, scope, moved, formulas) {
         AfterMove::Same => Ok(Some(object.clone())),
         AfterMove::Changed { on_own_sheet, .. } => Ok(on_own_sheet.map(SharedObject::from)),
         AfterMove::Refused(refusal) => Err(refusal_of(refusal, ObjectKey::of(object, scope))),

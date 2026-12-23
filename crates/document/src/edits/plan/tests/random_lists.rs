@@ -302,12 +302,12 @@ fn random_model(random: &mut Random) -> Model {
 }
 
 /// The cells that the result names with this code.
-fn places_with(code: ProblemCode, result: &EditResult) -> BTreeSet<Place> {
+fn places_with(codes: &[ProblemCode], result: &EditResult) -> BTreeSet<Place> {
     let sheet_id = SheetId::new("s1").unwrap();
     let skipped = result.problems.as_slice().iter();
 
     skipped
-        .filter(|problem| problem.code == code)
+        .filter(|problem| codes.contains(&problem.code))
         .flat_map(|problem| problem.location.as_ref().unwrap().areas())
         .flat_map(|area| cells_of(*area))
         .map(|at| place(&sheet_id, at))
@@ -342,12 +342,13 @@ fn assert_as_expected(
     }
 
     if !is_refused {
-        for (code, places) in [
-            (ProblemCode::Protected, &expected.skipped),
-            (ProblemCode::Validation, &expected.invalid),
-            (ProblemCode::ValidationAlert, &expected.warned),
+        let closed = [ProblemCode::Protected, ProblemCode::Locked];
+        for (codes, places) in [
+            (&closed[..], &expected.skipped),
+            (&[ProblemCode::Validation], &expected.invalid),
+            (&[ProblemCode::ValidationAlert], &expected.warned),
         ] {
-            assert_eq!(&places_with(code, &result), places, "{json}");
+            assert_eq!(&places_with(codes, &result), places, "{json}");
         }
 
         let reported = result.problems.as_slice().iter();

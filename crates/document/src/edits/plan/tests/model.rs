@@ -13,7 +13,7 @@ use crate::edits::edit::edits_from_json;
 use crate::edits::result::EditResult;
 use crate::edits::workbook::{
     CalculatedCells, CellStep, EditableWorkbook, EditedSheet, EditedWorkbook, LockState, NoRoom,
-    RuleAnswer, RuleValue, TriedCell, UndoList,
+    ProtectedWorkbook, RuleAnswer, RuleValue, TriedCell, UndoList,
 };
 use crate::formula::a1_text::A1Text;
 use crate::formula::{EndFromCell, Formula, FormulaReferences};
@@ -261,25 +261,7 @@ impl Model {
     }
 }
 
-impl EditedWorkbook for Model {
-    fn local_revision(&self) -> u32 {
-        self.revision
-    }
-
-    fn sheet(&self, typed_name: &str) -> Option<EditedSheet> {
-        let (id, name) = match typed_name.to_lowercase().as_str() {
-            "data" => ("s1", "Data"),
-            "other" => ("s2", "Other"),
-            _ => return None,
-        };
-
-        Some(EditedSheet {
-            sheet_id: SheetId::new(id).unwrap(),
-            name: name.to_owned(),
-            size: BlockSize::new(ROW_COUNT, COLUMN_COUNT).unwrap(),
-        })
-    }
-
+impl ProtectedWorkbook for Model {
     fn protected_ranges(&self, sheet_id: &SheetId) -> Vec<&ProtectedRange> {
         let is_here = sheet_id.as_str() == "s1";
         self.protected.iter().filter(|_| is_here).collect()
@@ -323,12 +305,33 @@ impl EditedWorkbook for Model {
         sheet_id: &SheetId,
         lock: &Formula,
         written_at: CellPos,
-        area: Area,
+        areas: &[Area],
     ) -> Vec<LockState> {
-        cells_of(area)
+        let cells = areas.iter().copied().flat_map(cells_of);
+        cells
             .map(|at| self.lock_state(sheet_id, lock, written_at, at))
             .take(self.answer_count_max)
             .collect()
+    }
+}
+
+impl EditedWorkbook for Model {
+    fn local_revision(&self) -> u32 {
+        self.revision
+    }
+
+    fn sheet(&self, typed_name: &str) -> Option<EditedSheet> {
+        let (id, name) = match typed_name.to_lowercase().as_str() {
+            "data" => ("s1", "Data"),
+            "other" => ("s2", "Other"),
+            _ => return None,
+        };
+
+        Some(EditedSheet {
+            sheet_id: SheetId::new(id).unwrap(),
+            name: name.to_owned(),
+            size: BlockSize::new(ROW_COUNT, COLUMN_COUNT).unwrap(),
+        })
     }
 
     fn validation_rules(&self, sheet_id: &SheetId) -> Vec<&ValidationRule> {

@@ -17,6 +17,7 @@ choice! {
 }
 
 checked_list! {
+    #[derive(Default)]
     Permissions of KeptText, up to 1_000
 }
 
@@ -40,7 +41,7 @@ impl Default for EditOptions {
     fn default() -> Self {
         Self {
             on_refused_cell: OnRefusedCell::RejectBatch,
-            permissions: Permissions(Vec::new()),
+            permissions: Permissions::default(),
             ignores_validation: false,
             expected_local_revision: None,
         }

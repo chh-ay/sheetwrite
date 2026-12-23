@@ -3,13 +3,12 @@
 use std::borrow::Cow;
 use std::sync::LazyLock;
 
-use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_base::{Area, Axis, CellPos};
 use sheetwrite_document::{
     BlockCell, BlockSize, CalculatedCells, CellBlock, CellStep, EditOptions, EditableWorkbook,
     EditedSheet, EditedWorkbook, Formula, FormulaReference, FormulaReferences, LockState, NoRoom,
-    Permissions, ProtectedRange, RuleAnswer, RuleValue, SheetArea, SheetId, TriedCell, UndoList,
-    ValidationRule,
+    Permissions, ProtectedRange, ProtectedWorkbook, RuleAnswer, RuleValue, SheetArea, SheetId,
+    TriedCell, UndoList, ValidationRule,
 };
 use sheetwrite_engine::check_formula_syntax;
 
@@ -61,20 +60,7 @@ fn is_covered(whole: Area, areas: &[Area]) -> bool {
     left.is_empty()
 }
 
-impl EditedWorkbook for WorkbookFile {
-    fn local_revision(&self) -> u32 {
-        0
-    }
-
-    fn sheet(&self, typed_name: &str) -> Option<EditedSheet> {
-        let index = self.sheet_indexes().index_of_name(typed_name)?;
-        Some(EditedSheet {
-            sheet_id: SheetId::new(&format!("{ID_START}{index}"))?,
-            name: self.sheets.get(index)?.name.clone(),
-            size: BlockSize::new(Axis::Row.length(), Axis::Column.length())?,
-        })
-    }
-
+impl ProtectedWorkbook for WorkbookFile {
     /// The reader doesn't give them yet; `edit` refuses a protected sheet as a whole. Without
     /// them, nothing asks for the locks below, which are closed to be safe.
     fn protected_ranges(&self, _sheet_id: &SheetId) -> Vec<&ProtectedRange> {
@@ -102,11 +88,25 @@ impl EditedWorkbook for WorkbookFile {
         _sheet_id: &SheetId,
         _lock: &Formula,
         _written_at: CellPos,
-        area: Area,
+        _areas: &[Area],
     ) -> Vec<LockState> {
-        let rows = area.last().row.index() - area.first().row.index() + 1;
-        let columns = area.last().col.index() - area.first().col.index() + 1;
-        vec![LockState::Locked; usize_from_u32(rows) * usize_from_u32(columns)]
+        // A cell without an answer counts as locked.
+        Vec::new()
+    }
+}
+
+impl EditedWorkbook for WorkbookFile {
+    fn local_revision(&self) -> u32 {
+        0
+    }
+
+    fn sheet(&self, typed_name: &str) -> Option<EditedSheet> {
+        let index = self.sheet_indexes().index_of_name(typed_name)?;
+        Some(EditedSheet {
+            sheet_id: SheetId::new(&format!("{ID_START}{index}"))?,
+            name: self.sheets.get(index)?.name.clone(),
+            size: BlockSize::new(Axis::Row.length(), Axis::Column.length())?,
+        })
     }
 
     /// The reader doesn't give them yet either, and `edit` says so. Without them, nothing asks for

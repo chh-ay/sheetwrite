@@ -106,13 +106,8 @@ pub enum UndoList {
     LeftOut,
 }
 
-/// What planning asks of a workbook. It changes nothing.
-pub trait EditedWorkbook {
-    fn local_revision(&self) -> u32;
-
-    /// By the name as someone typed it, in capital or small letters.
-    fn sheet(&self, typed_name: &str) -> Option<EditedSheet>;
-
+/// What it takes to say which cells protected ranges close. It changes nothing.
+pub trait ProtectedWorkbook {
     fn protected_ranges(&self, sheet_id: &SheetId) -> Vec<&ProtectedRange>;
 
     /// Those of the person or the program that uses the workbook.
@@ -133,14 +128,23 @@ pub trait EditedWorkbook {
     fn is_same_across_row(&self, formula: &Formula) -> bool;
 
     /// What the formula of a lock, written for `written_at`, says about each cell
-    /// of the area, down each column and then from left to right.
+    /// of the areas, one area after the other, down each column and then from left
+    /// to right.
     fn lock_states(
         &self,
         sheet_id: &SheetId,
         lock: &Formula,
         written_at: CellPos,
-        area: Area,
+        areas: &[Area],
     ) -> Vec<LockState>;
+}
+
+/// What planning asks of a workbook. It changes nothing.
+pub trait EditedWorkbook: ProtectedWorkbook {
+    fn local_revision(&self) -> u32;
+
+    /// By the name as someone typed it, in capital or small letters.
+    fn sheet(&self, typed_name: &str) -> Option<EditedSheet>;
 
     fn validation_rules(&self, sheet_id: &SheetId) -> Vec<&ValidationRule>;
 

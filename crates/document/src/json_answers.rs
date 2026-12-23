@@ -1,4 +1,7 @@
+use sheetwrite_base::Area;
+
 use crate::document::{Document, DocumentRefusal, MovedObjects};
+use crate::edits::problems::RefusedCells;
 use crate::ids::{ObjectScope, SheetId};
 use crate::object::change::{ObjectChanges, ObjectKey};
 use crate::object_type::ObjectType;
@@ -133,17 +136,21 @@ pub fn shifted_areas(
 
     let mut numbers = Vec::new();
     for object in document.objects().iter(&scope, known_type) {
-        let area = object.only_place()?;
-        let (first, last) = (area.first(), area.last());
-        numbers.extend([
-            first.row.index(),
-            first.col.index(),
-            last.row.index(),
-            last.col.index(),
-        ]);
+        numbers.extend(corners_of(object.only_place()?));
     }
 
     Some(numbers)
+}
+
+const fn corners_of(area: Area) -> [u32; 4] {
+    let (first, last) = (area.first(), area.last());
+
+    [
+        first.row.index(),
+        first.col.index(),
+        last.row.index(),
+        last.col.index(),
+    ]
 }
 
 /// Every object, as the changes that put them into an empty document.
@@ -218,6 +225,37 @@ pub fn refusal_answer(error: &ChangeError) -> String {
     refused.close();
     out.push('}');
     out
+}
+
+/// `[{"operation":0,"code":"locked","rangeId":"r1","message":"…","areas":[2,0,2,3]}]`:
+/// what [`crate::refused_changes`] found, with the first row and column and the
+/// last row and column of each area. `None` when nothing is refused.
+#[must_use]
+pub fn refused_changes_answer(refused: &[(u32, RefusedCells)]) -> Option<String> {
+    if refused.is_empty() {
+        return None;
+    }
+
+    let mut out = "[".to_owned();
+    for (position, (operation, RefusedCells { problem, areas })) in refused.iter().enumerate() {
+        if position > 0 {
+            out.push(',');
+        }
+
+        let mut entry = ObjectWriter::open(&mut out);
+        entry.field_always("operation", operation);
+        entry.field("code", &problem.code);
+        if let Some(range) = &problem.object {
+            entry.field("rangeId", &range.id);
+        }
+        entry.string("message", &problem.message);
+        let corners: Vec<u32> = areas.iter().copied().flat_map(corners_of).collect();
+        entry.list("areas", &corners);
+        entry.close();
+    }
+
+    out.push(']');
+    Some(out)
 }
 
 #[cfg(test)]

@@ -211,7 +211,7 @@ fn warnings_name_only_the_rows_that_are_written() {
     assert_eq!(
         problems(&result),
         [
-            (ProblemCode::Protected, Some(0), "Data!A2".to_owned()),
+            (ProblemCode::Locked, Some(0), "Data!A2".to_owned()),
             (ProblemCode::ValidationAlert, Some(0), "Data!A1".to_owned()),
             (ProblemCode::ValidationAlert, Some(0), "Data!A3".to_owned()),
         ]

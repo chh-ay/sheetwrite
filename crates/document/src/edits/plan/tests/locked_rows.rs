@@ -49,7 +49,7 @@ fn assert_skipped(name: &str, model: &Model, edits: &str, expected: &[&str], pla
         .collect();
     let locked_places: Vec<_> = places
         .iter()
-        .map(|place| (ProblemCode::Protected, *place))
+        .map(|place| (ProblemCode::Locked, *place))
         .collect();
     assert_eq!(named, locked_places, "{name}");
 
@@ -198,13 +198,13 @@ fn a_lock_without_a_clear_answer_stays_closed_and_says_why() {
     for (model, code, at, message) in [
         (
             with_locked_rows(&[1]).protect(ROWS),
-            ProblemCode::Protected,
+            ProblemCode::Locked,
             "Data!A2",
             "Data!A2 is locked by the protected range Orders, because =$F2=1 is true.",
         ),
         (
             error,
-            ProblemCode::Protected,
+            ProblemCode::Locked,
             "Data!A2",
             "Data!A2 is locked by the protected range Orders, because =$F2=1 gives #N/A.",
         ),
@@ -216,25 +216,25 @@ fn a_lock_without_a_clear_answer_stays_closed_and_says_why() {
         ),
         (
             text,
-            ProblemCode::Protected,
+            ProblemCode::Locked,
             "Data!A2",
             "Data!A2 is locked by the protected range Orders, because =$F2=1 gives a text and not TRUE or FALSE.",
         ),
         (
             two_rows,
-            ProblemCode::Protected,
+            ProblemCode::Locked,
             "Data!A1:A2",
             "Data!A1:A2 is locked by the protected range Orders, because =$F1:$F2=1 reads another row or column than that of the cell.",
         ),
         (
             table,
-            ProblemCode::Protected,
+            ProblemCode::Locked,
             "Data!A1:A2",
             "Data!A1:A2 is locked by the protected range Orders, because =[@Status]=1 doesn't name each cell that it reads.",
         ),
         (
             next_row,
-            ProblemCode::Protected,
+            ProblemCode::Locked,
             "Data!A1:A2",
             "Data!A1:A2 is locked by the protected range Orders, because =$F2=1 reads another row or column than that of the cell.",
         ),
@@ -292,6 +292,6 @@ fn a_cell_without_an_answer_stays_locked() {
     let result = model.apply_json(&format!("[{}]", clear("Data!A1:A5")), &skipping());
     assert_eq!(
         problems(&result),
-        [(ProblemCode::Protected, Some(0), "Data!A3:A5".to_owned())]
+        [(ProblemCode::Locked, Some(0), "Data!A3:A5".to_owned())]
     );
 }

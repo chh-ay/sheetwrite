@@ -5,6 +5,7 @@ mod cells_before;
 mod cells_to_send;
 mod held_cells;
 pub(crate) mod made_changes;
+mod protection;
 pub(super) mod room;
 pub(crate) mod rule_formulas;
 mod tried_values;

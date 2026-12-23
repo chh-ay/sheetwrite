@@ -125,15 +125,7 @@ macro_rules! resident_objects {
                 name: &'static str,
             ) -> Self {
                 let on_demand = match object_type {
-                    $(ObjectType::$variant => {
-                        let object = Self::$variant(fields.field(name));
-                        if object.follows_on_demand() {
-                            // Without the code, this refuses the text.
-                            fields.has_on_demand_code();
-                        }
-
-                        return object;
-                    })*
+                    $(ObjectType::$variant => return Self::$variant(fields.field(name)),)*
                     _ if fields.has_on_demand_code() => read_family(fields, object_type, name),
                     _ => None,
                 };
@@ -195,11 +187,7 @@ impl DocumentObject {
     /// Whether only code that is loaded on demand can say where it goes when cells
     /// move: it may have formulas, and one object can become several.
     pub(crate) const fn follows_on_demand(&self) -> bool {
-        match self {
-            Self::OnDemand(_) => true,
-            Self::ProtectedRange(range) => range.locked_when.is_some(),
-            Self::Note(_) | Self::Link(_) | Self::Merge(_) | Self::SpillHolder(_) => false,
-        }
+        matches!(self, Self::OnDemand(_))
     }
 }
 

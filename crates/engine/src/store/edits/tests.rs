@@ -131,13 +131,13 @@ fn a_lock_and_a_rule_decide_with_the_cells_of_the_store() {
     for (edit, expected) in [
         (
             write("Data!A1:B3", "1"),
-            vec![(ProblemCode::Protected, "Data!A2:B2")],
+            vec![(ProblemCode::Locked, "Data!A2:B2")],
         ),
         (
             clear("Data!A:B"),
             vec![
                 (ProblemCode::NoChange, "Data!A:B"),
-                (ProblemCode::Protected, "Data!A2:B2"),
+                (ProblemCode::Locked, "Data!A2:B2"),
             ],
         ),
         (write("Data!C1", "9"), vec![]),

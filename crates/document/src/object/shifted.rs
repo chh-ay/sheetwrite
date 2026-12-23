@@ -12,7 +12,8 @@ use crate::object::DocumentObject;
 pub(crate) enum Shifted {
     Same,
     To(Places),
-    /// The edit back doesn't restore it, or it is on more than one area.
+    /// The edit back doesn't restore it, it is on more than one area, or it has a
+    /// formula.
     NeedsRecord,
 }
 
@@ -21,10 +22,11 @@ pub(crate) enum Shifted {
 type Places = [Option<Area>; 2];
 
 impl DocumentObject {
-    /// `None` when it is on several areas or also points to cells.
+    /// `None` when it is on several areas, or also points to cells or reads them.
     pub(crate) fn only_place(&self) -> Option<Area> {
         match self {
             Self::Link(link) if matches!(link.target, LinkTarget::Cells(_)) => None,
+            Self::ProtectedRange(range) if range.locked_when.is_some() => None,
             Self::Note(_)
             | Self::Merge(_)
             | Self::Link(_)
@@ -49,7 +51,12 @@ impl DocumentObject {
     pub(crate) fn shifted(&self, scope: &ObjectScope, edit: &LineEdit) -> Shifted {
         let is_here = matches!(scope, ObjectScope::Sheet(sheet_id) if edit.is_on(sheet_id));
         let own = self.own_area();
-        if self.follows_on_demand() || (is_here && own.is_none()) {
+        let has_formula = match self {
+            Self::ProtectedRange(range) => range.locked_when.is_some(),
+            Self::OnDemand(_) => true,
+            Self::Note(_) | Self::Link(_) | Self::Merge(_) | Self::SpillHolder(_) => false,
+        };
+        if has_formula || (is_here && own.is_none()) {
             return Shifted::NeedsRecord;
         }
 
