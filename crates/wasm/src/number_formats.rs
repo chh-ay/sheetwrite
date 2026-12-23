@@ -3,6 +3,8 @@
 use sheetwrite_engine::NumberFormat;
 use wasm_bindgen::prelude::*;
 
+use crate::javascript::chosen_clock;
+
 /// Shows numbers as cells do. It belongs to no workbook.
 #[wasm_bindgen]
 #[derive(Debug, Default)]
@@ -28,6 +30,28 @@ impl NumberFormatter {
     #[must_use]
     pub fn show_text(&self, text: &str, code: &str) -> String {
         self.0.show_text(text, code)
+    }
+
+    /// Reads texts as Excel reads them when they are typed into cells of
+    /// `locale`, empty for US English. They are parts of `text`: `spans`
+    /// has where each starts and ends, in order. Two numbers for each: its kind (0 text, 1
+    /// number, 2 boolean, 3 error, 4 formula) plus 8 times the place of its
+    /// format in `entryFormats`; and its number, or 1 and 0 for TRUE and FALSE.
+    #[wasm_bindgen(js_name = readEntries)]
+    pub fn read_entries(
+        &self,
+        text: &str,
+        spans: &[u32],
+        locale: &str,
+    ) -> Result<Vec<f64>, JsError> {
+        Ok(self.0.read_entries(text, spans, locale, chosen_clock()?))
+    }
+
+    /// The number formats typed text can give a cell, empty for General.
+    #[wasm_bindgen(js_name = entryFormats)]
+    #[must_use]
+    pub fn entry_formats(&self, locale: &str) -> Vec<String> {
+        self.0.entry_formats(locale)
     }
 
     /// The texts of `numbers`. `formats` holds two strings for each format:

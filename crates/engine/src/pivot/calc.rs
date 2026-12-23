@@ -437,22 +437,13 @@ fn evaluate(node: &Node, operand: &dyn Fn(usize) -> Value) -> Value {
         Node::Percent(inner, signs) => map_number(evaluate(inner, operand), |number| {
             (0..*signs).fold(number, |value, _| value / PERCENT)
         }),
-        Node::Chain(first, rest) => chain(evaluate(first, operand), rest, operand),
+        Node::Chain(first, rest) => rest
+            .iter()
+            .fold(evaluate(first, operand), |left, (operator, right)| {
+                binary(*operator, &left, &evaluate(right, operand))
+            }),
         Node::Call(function, arguments) => call(*function, arguments, operand),
     }
-}
-
-/// `value` with the operators of `rest` applied in order. A constant is read
-/// where it is: a copy of each made calculated fields up to 8% slower.
-fn chain(mut value: Value, rest: &[(Operator, Node)], operand: &dyn Fn(usize) -> Value) -> Value {
-    for (operator, right) in rest {
-        value = if let Node::Constant(constant) = right {
-            binary(*operator, &value, constant)
-        } else {
-            binary(*operator, &value, &evaluate(right, operand))
-        };
-    }
-    value
 }
 
 /// A value as a number, as arithmetic reads it: blank is 0, `TRUE` 1, and

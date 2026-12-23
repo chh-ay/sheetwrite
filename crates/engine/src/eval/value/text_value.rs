@@ -127,7 +127,12 @@ enum Currency {
     Dollar,
     EuroBefore,
     EuroAfter,
+    OwnBefore,
+    OwnAfter,
 }
+
+/// Stands for the currency sign of a locale, which can be several letters.
+pub(super) const OWN_CURRENCY: char = '¤';
 
 impl Dress {
     /// Takes `mark` before the number: `Some(false)` when it is no mark,
@@ -139,6 +144,7 @@ impl Dress {
             '(' => self.negative.is_none() && !std::mem::replace(&mut self.open, true),
             '$' => self.currency.replace(Currency::Dollar).is_none(),
             '€' => self.currency.replace(Currency::EuroBefore).is_none(),
+            OWN_CURRENCY => self.currency.replace(Currency::OwnBefore).is_none(),
             '%' => !std::mem::replace(&mut self.percent, true),
             _ => return Some(false),
         };
@@ -151,6 +157,7 @@ impl Dress {
         let taken = match mark {
             ')' => self.open && !std::mem::replace(&mut self.close, true),
             '€' => self.currency.replace(Currency::EuroAfter).is_none(),
+            OWN_CURRENCY => self.currency.replace(Currency::OwnAfter).is_none(),
             '%' => !std::mem::replace(&mut self.percent, true),
             _ => return Some(false),
         };
@@ -201,6 +208,10 @@ impl Dress {
             Some(Currency::EuroAfter) => {
                 pick(EntryFormat::EuroAfter, EntryFormat::EuroAfterDecimals)
             }
+            Some(Currency::OwnBefore) => {
+                pick(EntryFormat::OwnBefore, EntryFormat::OwnBeforeDecimals)
+            }
+            Some(Currency::OwnAfter) => pick(EntryFormat::OwnAfter, EntryFormat::OwnAfterDecimals),
             None if self.percent => pick(EntryFormat::Percent, EntryFormat::PercentDecimals),
             None if body.contains(',') => pick(EntryFormat::Grouped, EntryFormat::GroupedDecimals),
             None => EntryFormat::General,
@@ -440,6 +451,17 @@ const MONTH_NAMES: [&str; 12] = [
 /// The fewest letters of a month name Excel reads (`Ju` and `Ma` are text).
 const MONTH_LETTERS_MIN: usize = 3;
 
+/// Whether `text` starts with a month, AM or PM.
+pub(super) fn starts_with_date_word(text: &str) -> bool {
+    let first = text.as_bytes().first().map(u8::to_ascii_lowercase);
+    // Most words fail at their first letter: only these start a month, AM or PM.
+    let may_be_one = matches!(
+        first,
+        Some(b'a' | b'd' | b'f' | b'j' | b'm' | b'n' | b'o' | b'p' | b's')
+    );
+    may_be_one && word_token(text).is_some()
+}
+
 fn word_token(text: &str) -> Option<(Token, usize)> {
     let length = text.bytes().take_while(u8::is_ascii_alphabetic).count();
     let word = text.get(..length)?;
@@ -449,9 +471,10 @@ fn word_token(text: &str) -> Option<(Token, usize)> {
     } else if is("pm") || is("p") {
         Token::Meridiem(Meridiem::Pm)
     } else if length >= MONTH_LETTERS_MIN {
-        let month = MONTH_NAMES
-            .iter()
-            .position(|name| name.get(..length).is_some_and(is))?;
+        let first = word.as_bytes().first()?.to_ascii_lowercase();
+        let month = MONTH_NAMES.iter().position(|name| {
+            name.as_bytes().first() == Some(&first) && name.get(..length).is_some_and(is)
+        })?;
         Token::Month(u8::try_from(month + 1).ok()?)
     } else {
         return None;

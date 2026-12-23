@@ -1,7 +1,7 @@
 import { afterEach, beforeAll, describe, expect, it } from "bun:test";
 
 import { ClipboardController, SHEETWRITE_CLIPBOARD_MIME } from "../src/clipboard-controller.js";
-import { parseTsv, rowsToTsv } from "../src/clipboard-text.js";
+import { PastedText, rowsToTsv } from "../src/clipboard-text.js";
 import { previewCsv } from "../src/csv/read-csv.js";
 import { DocumentController } from "../src/document-controller.js";
 import { validateDocumentOperationShape } from "../src/document-protocol.js";
@@ -30,6 +30,15 @@ beforeAll(async () => {
   await initSheetwrite();
 });
 
+function pasted_rows(text: string): string[][] {
+  const pasted = PastedText.read(text);
+  return Array.from({ length: pasted.rowCount }, (_, row) =>
+    Array.from({ length: pasted.widthAt(row) }, (_, col) =>
+      pasted.cells.at(pasted.indexOf(row, col)),
+    ),
+  );
+}
+
 describe("clipboard TSV", () => {
   it("serializes a block, quoting fields with tabs/newlines/quotes", () => {
     expect(rowsToTsv([["a", 1, null]])).toBe("a\t1\t");
@@ -39,18 +48,18 @@ describe("clipboard TSV", () => {
 
   it("writes text that starts like a formula exactly as it is", () => {
     const formula_like = ["=cmd", "+1", "-1", "@x", "\tx", "\rx"];
-    expect(parseTsv(rowsToTsv([formula_like, [-1, 1, 0, null, true, false]]))).toEqual([
+    expect(pasted_rows(rowsToTsv([formula_like, [-1, 1, 0, null, true, false]]))).toEqual([
       formula_like,
       ["-1", "1", "0", "", "TRUE", "FALSE"],
     ]);
   });
 
   it("strips exactly one leading TSV BOM and preserves quoted and trailing blank records", () => {
-    expect(parseTsv("\ufeffα\tβ")).toEqual([["α", "β"]]);
-    expect(parseTsv("\ufeff\ufeffα")).toEqual([["\ufeffα"]]);
-    expect(parseTsv('""')).toEqual([[""]]);
+    expect(pasted_rows("\ufeffα\tβ")).toEqual([["α", "β"]]);
+    expect(pasted_rows("\ufeff\ufeffα")).toEqual([["\ufeffα"]]);
+    expect(pasted_rows('""')).toEqual([[""]]);
     expect(rowsToTsv([[null], [null], [null]])).toBe('""\r\n""\r\n""');
-    expect(parseTsv(rowsToTsv([[null], [null], [null]]))).toEqual([[""], [""], [""]]);
+    expect(pasted_rows(rowsToTsv([[null], [null], [null]]))).toEqual([[""], [""], [""]]);
   });
 });
 
@@ -68,7 +77,7 @@ describe("clipboard TSV rules", () => {
       const file = await previewCsv(text, { delimiter: "\t", maxPreviewRows: 100 });
       // A paste clears the cell at an empty line; a file's empty line has no fields.
       const rows = file.rawRows.map((row) => (row.length === 0 ? [""] : [...row]));
-      expect({ text, rows: parseTsv(text) }).toEqual({ text, rows });
+      expect({ text, rows: pasted_rows(text) }).toEqual({ text, rows });
     }
   });
 });
@@ -497,7 +506,7 @@ describe("ClipboardController", () => {
     await h.copy(0, 0, 1, 2);
 
     const copied = h.clip.items[0]!;
-    expect(parseTsv(await (await copied.getType("text/plain")).text())).toEqual(originals);
+    expect(pasted_rows(await (await copied.getType("text/plain")).text())).toEqual(originals);
     const html = await (await copied.getType("text/html")).text();
     const document = new DOMParser().parseFromString(html, "text/html");
     expect(Array.from(document.querySelectorAll("td"), (cell) => cell.textContent)).toEqual(
