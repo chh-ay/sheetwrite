@@ -325,15 +325,15 @@ impl LoadedWorkbook {
             handles.push(sheet.add_to(store, index)?);
         }
 
-        let mut keys = self.links.attach(store, problems)?;
-        keys.extend(names::attach(
+        let mut names = self.links.attach(store, problems)?;
+        names.extend(names::attach(
             &self.names,
             store,
             &handles,
             &self.links,
             problems,
         ));
-        store.bind_inserted_names(keys);
+        store.bind_inserted_names(&names);
         tables::attach(&self.tables, store, &handles, problems);
         Ok(handles)
     }

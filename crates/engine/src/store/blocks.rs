@@ -1,7 +1,7 @@
 //! Block writes: sparse mixed blocks and packed row- or column-major blocks,
 //! checked before any cell changes.
 
-use super::edits::undo_record::block_cells;
+use super::edits::room::block_cells;
 use super::*;
 use crate::cells::StyledCell;
 

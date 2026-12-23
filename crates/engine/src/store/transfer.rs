@@ -213,7 +213,7 @@ impl CellStore {
         store.read_tables(&mut input)?;
 
         // The formulas below read the names' formulas, so bind them first.
-        store.bind_name_definitions();
+        store.bind_all_names();
 
         store.graph = FormulaGraph::read_transfer(&mut input)?;
         store.edit = EditState::read_transfer(&mut input)?;
@@ -337,8 +337,9 @@ impl CellStore {
             random,
             limits,
             circular,
-            bindings: _,    // `write_defined_names` and `write_tables` below
-            undo_record: _, // only open inside an edit
+            bindings: _,       // `write_defined_names` and `write_tables` below
+            undo_record: _,    // only open inside an edit
+            unsaved_before: _, // likewise
             // Rebuilt when needed.
             formula_results: _,
             _formula_templates: _,

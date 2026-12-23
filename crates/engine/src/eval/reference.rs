@@ -25,7 +25,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use crate::calc::{
-    parse_a1, write_column_letters, Ast, CellRef, Func, RangeFlags, RefFlags, SheetRef,
+    parse_a1, write_column_letters, Ast, CellRef, Func, NameId, RangeFlags, RefFlags, SheetRef,
 };
 use crate::sheet_handle::SheetHandle;
 use crate::store::names::NameScope;
@@ -51,9 +51,14 @@ pub(super) enum RewriteScope {
     /// Any other position: a one-cell reference becomes a cell, which scalar
     /// consumers such as IF and IFERROR read as a value.
     Nested,
-    /// Inside LET or LAMBDA, whose names are bound only during evaluation.
-    /// Only `A1#` is rewritten here; evaluation resolves the calls.
+    /// In the arguments of LET, a call or a helper, whose names are bound only
+    /// during evaluation. Only `A1#` and defined names are rewritten here;
+    /// evaluation resolves the calls.
     Deferred,
+    /// In the body of a LAMBDA: as [`Self::Deferred`], and defined names stay
+    /// too. The body may use the LAMBDA's own name, and each call decides
+    /// whether that goes on.
+    Body,
 }
 
 /// Where the reference rewrite stands: the evaluation it resolves calls for,
@@ -85,7 +90,16 @@ impl RewriteScope {
     const fn child(self) -> Self {
         match self {
             Self::Deferred => Self::Deferred,
+            Self::Body => Self::Body,
             Self::Root | Self::Nested => Self::Nested,
+        }
+    }
+
+    /// The scope of arguments that are resolved only during evaluation.
+    const fn deferred(self) -> Self {
+        match self {
+            Self::Body => Self::Body,
+            Self::Root | Self::Nested | Self::Deferred => Self::Deferred,
         }
     }
 
@@ -393,7 +407,7 @@ impl CellStore {
     fn rewrite_references(&self, ast: &mut Ast, rewrite: RewriteAt, pass: &mut EvalPass<'_>) {
         let RewriteAt {
             at: EvalAt { sheet, depth },
-            scope,
+            ..
         } = rewrite;
         if depth > crate::types::FORMULA_RECURSION_LIMIT {
             return;
@@ -408,20 +422,16 @@ impl CellStore {
                 }
             }
             Ast::Func(Func::Let | Func::Analysis(_), arguments, _) => {
-                self.rewrite_deferred(arguments, sheet, pass, depth)
+                self.rewrite_deferred(arguments, rewrite, pass)
             }
-            Ast::UnknownFunc(call) => self.rewrite_deferred(&mut call.args, sheet, pass, depth),
+            Ast::UnknownFunc(call) => self.rewrite_deferred(&mut call.args, rewrite, pass),
             Ast::Lambda(definition) => {
                 let body = &mut Rc::make_mut(definition).body;
-                self.rewrite_deferred(std::slice::from_mut(body), sheet, pass, depth);
+                self.rewrite_references(body, rewrite.deeper_in(RewriteScope::Body), pass);
             }
-            // The copy is only evaluated, never written back, so the name's
-            // formula, placed for the formula's cell, takes the node's place.
             Ast::DefinedName(id, _) => {
-                let formula = self.name_scope(sheet).read(*id).placed_formula();
-                if let Some(mut expression) = formula {
-                    self.rewrite_references(&mut expression, rewrite.deeper_in(scope), pass);
-                    *ast = expression;
+                if let Some(node) = self.written_out_name(*id, rewrite, pass) {
+                    *ast = node;
                 }
             }
             Ast::Func(..)
@@ -459,6 +469,32 @@ impl CellStore {
         }
     }
 
+    /// What takes the place of a use of the name `id`: its formula, placed for
+    /// the formula's cell and rewritten. The copy is only evaluated, never
+    /// written back. `None` keeps the use, as for a named range or in the
+    /// body of a LAMBDA.
+    ///
+    /// The read of the name lasts until the names in its formula are written
+    /// out too, so one that comes back to it finds it undefined. That becomes
+    /// an error in the copy, which is evaluated without the read.
+    fn written_out_name(
+        &self,
+        id: NameId,
+        rewrite: RewriteAt,
+        pass: &mut EvalPass<'_>,
+    ) -> Option<Ast> {
+        if rewrite.scope == RewriteScope::Body {
+            return None;
+        }
+        let read = self.name_scope(rewrite.at.sheet).read(id);
+        if let Some(error) = read.chain_error() {
+            return Some(Ast::Error(error));
+        }
+        let mut formula = read.placed_formula()?;
+        self.rewrite_references(&mut formula, rewrite.deeper_in(rewrite.scope), pass);
+        Some(formula)
+    }
+
     /// The node an OFFSET or INDIRECT call resolves to once its arguments
     /// are rewritten; `None` keeps the call, as a deferred scope does.
     fn rewritten_runtime_call(
@@ -471,7 +507,7 @@ impl CellStore {
         for argument in arguments.iter_mut() {
             self.rewrite_references(argument, rewrite.child(), pass);
         }
-        if rewrite.scope == RewriteScope::Deferred {
+        if matches!(rewrite.scope, RewriteScope::Deferred | RewriteScope::Body) {
             return None;
         }
         rewrite
@@ -479,21 +515,12 @@ impl CellStore {
             .resolved_node(self.runtime_range(func, arguments, rewrite.at.deeper(), pass))
     }
 
-    /// Rewrites `args` as arguments whose runtime references are resolved
-    /// only when the call that holds them is evaluated.
-    fn rewrite_deferred(
-        &self,
-        arguments: &mut [Ast],
-        sheet: SheetHandle,
-        pass: &mut EvalPass<'_>,
-        depth: usize,
-    ) {
+    /// Rewrites `arguments`, whose runtime references are resolved only when
+    /// the call that holds them is evaluated.
+    fn rewrite_deferred(&self, arguments: &mut [Ast], rewrite: RewriteAt, pass: &mut EvalPass<'_>) {
+        let deferred = rewrite.deeper_in(rewrite.scope.deferred());
         for argument in arguments {
-            let deferred = RewriteAt {
-                at: EvalAt::new(sheet, depth),
-                scope: RewriteScope::Deferred,
-            };
-            self.rewrite_references(argument, deferred.child(), pass);
+            self.rewrite_references(argument, deferred, pass);
         }
     }
 

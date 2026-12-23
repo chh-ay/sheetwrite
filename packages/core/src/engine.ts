@@ -52,7 +52,10 @@ let generation = 0;
 /** Compiled module of a stopped instance; the restart instantiates it again without a fetch. */
 let stopped_module: WebAssembly.Module | undefined;
 
-const failure_listeners = new Set<(failure: SheetwriteError) => void>();
+/** `store` is the one that stopped; `null` when the engine did, with all its stores. */
+type FailureListener = (failure: SheetwriteError, store: object | null) => void;
+
+const failure_listeners = new Set<FailureListener>();
 
 /** The one `engine-failed` shape: the first trap is its `cause`; later refusals have none. */
 export function engineFailedError(cause?: unknown): SheetwriteError {
@@ -192,9 +195,32 @@ export function stopEngine(cause: unknown, owner: number): SheetwriteError {
   engine_instance = undefined;
   generation += 1;
 
+  tell_failure(failure, null);
+  return failure;
+}
+
+/**
+ * Stops one store and its grids: its workbook holds half an edit, while the
+ * engine and the other stores are sound.
+ */
+export function stopStore(store: object, cause: unknown): SheetwriteError {
+  const failure = new SheetwriteError(
+    "engine-failed",
+    "engine",
+    errorMessage(
+      "store-rollback-failed",
+      "Sheetwrite: this workbook stopped, because an edit was refused and could not be taken back. Other workbooks go on. Create its grid again from a saved document.",
+    ),
+    { cause },
+  );
+  tell_failure(failure, store);
+  return failure;
+}
+
+function tell_failure(failure: SheetwriteError, store: object | null): void {
   for (const listener of [...failure_listeners]) {
     try {
-      listener(failure);
+      listener(failure, store);
     } catch (error) {
       // One broken listener must not skip the others or replace `failure`
       // for the caller; report it as an uncaught error instead.
@@ -203,12 +229,10 @@ export function stopEngine(cause: unknown, owner: number): SheetwriteError {
       });
     }
   }
-
-  return failure;
 }
 
-/** Called synchronously inside `stopEngine`; a listener must not call the engine. */
-export function onEngineFailure(listener: (failure: SheetwriteError) => void): () => void {
+/** Called synchronously inside `stopEngine` and `stopStore`; a listener must not call the engine. */
+export function onEngineFailure(listener: FailureListener): () => void {
   failure_listeners.add(listener);
   return () => failure_listeners.delete(listener);
 }

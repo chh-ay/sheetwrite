@@ -1708,10 +1708,8 @@ function named_row_formula(row: number, cell: string): string {
 /** Points the names at `C1`…`C10` of `sheet`, one name at a time. */
 function define_binding_names(store: CellStore, sheet: number): void {
   for (let index = 0; index < BINDING_NAMES; index++) {
-    assert(
-      store.setNamedRange(binding_name(index), -1, sheet, index, 2, index, 2),
-      "binding name defined",
-    );
+    const place = Int32Array.of(-1, sheet, index, 2, index, 2);
+    assert(store.setNames([binding_name(index), ""], place).length === 0, "binding name defined");
   }
 }
 
@@ -2326,7 +2324,9 @@ function closure_row_fixture(id: string, count: number): TimedFixture {
         count,
         (store, sheet, rows) => {
           numbers_in_a()(store, sheet, rows);
-          assert(store.setNamedFormula(CLOSURE_NAME, -1, `=${CLOSURE_LAMBDA}`), "LAMBDA name set");
+          const place = Int32Array.of(-1, -1, 0, 0, 0, 0);
+          const refused = store.setNames([CLOSURE_NAME, `=${CLOSURE_LAMBDA}`], place);
+          assert(refused.length === 0, "LAMBDA name set");
         },
         (row) => `=${CLOSURE_NAME}(A${row + 1},$C$1)`,
         CLOSURE_SCALE,

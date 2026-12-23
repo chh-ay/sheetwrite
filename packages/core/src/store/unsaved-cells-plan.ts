@@ -1,8 +1,9 @@
 // Asks the engine whether the unsaved cells of a transaction fit, before anything changes.
+// It goes with the loop in `applyPatches`, once one engine call makes a whole transaction.
 
 import type { CellStore } from "@sheetwrite/wasm";
 
-import { movedCellBounds, patchSheetId } from "../operation-facts.js";
+import { movedBlock, movedCellBounds, patchSheetId } from "../operation-facts.js";
 import { restoreBlockFacts } from "../restore-block.js";
 import { applySheetLifecycleOperation, createSheetLifecycleState } from "../sheet-lifecycle.js";
 import type { Range, SheetId } from "../types/coordinates.js";
@@ -52,7 +53,19 @@ function is_index(value: number): boolean {
   return integerAt(value) && value <= MAX_INDEX;
 }
 
-/** What an operation writes on one sheet; a sort or a cut writes all its cells again. */
+/** The cells that a cut writes again. One that inserts keeps the cells between its two places. */
+function cut_areas(patch: Extract<DocumentOp, { op: "moveCells" }>): Range[] {
+  const source = normalizedRange(patch.range);
+  const target = movedBlock(patch);
+  const row_distance = target.start.row - source.start.row;
+  const column_distance = target.start.col - source.start.col;
+  if (target.sheet === source.sheet && row_distance === 0 && column_distance === 0) return [];
+
+  const moves_back = row_distance < 0 || column_distance < 0;
+  return patch.shift === true && moves_back ? movedCellBounds(patch) : [source, target];
+}
+
+/** What an operation writes on one sheet; a sort writes all its cells again. */
 function written_areas(patch: DocumentOp): Range[] {
   switch (patch.op) {
     case "setBlock":
@@ -63,7 +76,7 @@ function written_areas(patch: DocumentOp): Range[] {
     case "restoreBlock":
       return [restoreBlockFacts(patch).range];
     case "moveCells":
-      return movedCellBounds(patch);
+      return cut_areas(patch);
     default:
       return [];
   }

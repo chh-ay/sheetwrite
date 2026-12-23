@@ -18,6 +18,40 @@ impl CellStore {
         Self::for_host(test_clock(), TEST_SEED)
     }
 
+    /// Sets one name to a formula; whether the workbook took it.
+    pub(crate) fn set_named_formula(&mut self, name: &str, scope: i32, source: &str) -> bool {
+        let target = NameTarget::Formula(source);
+        self.set_name(name, scope, target)
+    }
+
+    /// Sets one name to a range; whether the workbook took it.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "a test names the range's four corners"
+    )]
+    pub(crate) fn set_named_range(
+        &mut self,
+        name: &str,
+        scope: i32,
+        sheet: u32,
+        row_start: usize,
+        col_start: usize,
+        row_end: usize,
+        col_end: usize,
+    ) -> bool {
+        let corners = [row_start, col_start, row_end, col_end];
+        self.set_name(name, scope, NameTarget::Range { sheet, corners })
+    }
+
+    fn set_name(&mut self, name: &str, scope: i32, target: NameTarget<'_>) -> bool {
+        let input = NameInput {
+            name,
+            scope,
+            target,
+        };
+        self.set_names(&[input]).is_empty()
+    }
+
     pub(crate) fn add_sheet(&mut self, columns: usize, rows: usize) -> u32 {
         self.new_sheet(columns, rows).unwrap()
     }

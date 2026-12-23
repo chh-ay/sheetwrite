@@ -82,6 +82,12 @@ import {
   storedCalculationSettings,
 } from "../document-protocol.js";
 import {
+  type EngineName,
+  type NameRefusal,
+  nameRefusalText,
+  setEngineNames,
+} from "../engine-names.js";
+import {
   getEngine,
   isEngineFamilyLoaded,
   isEngineLoaded as isLoaded,
@@ -256,7 +262,7 @@ import {
   workbookTableNameKey,
 } from "../workbook-table.js";
 import type { SnapshotCells } from "../xlsx-cells.js";
-import type { EditOrigin } from "./applied-rows.js";
+import type { ApplyOptions } from "./apply-options.js";
 import { dropInactiveTableFilters, tableHidesRows } from "./autofilter.js";
 import { fillFromCsv, fillFromXlsx } from "./file-cells.js";
 import { decodePreview, type FormulaPreview, PREVIEW_FIELDS } from "./formula-preview-result.js";
@@ -317,8 +323,8 @@ import { SheetRegistry } from "./sheet-registry.js";
 import { reportUnloadableSnapshot, StoreSnapshotCodec } from "./snapshot-codec.js";
 import { sortKeyArguments } from "./sort-key-arguments.js";
 import { isRecorded, UndoRecord } from "./undo-record.js";
-import { CellLoads, type UnloadedIssue } from "./unloaded-cells.js";
-import { unsavedCellsIssue } from "./unsaved-cells-plan.js";
+import { CellLoads } from "./unloaded-cells.js";
+import { UnsavedCells } from "./unsaved-cells.js";
 import { type StoreValidationReads, storeValidationReads } from "./validation-reads.js";
 import { StoreViewState } from "./view-state.js";
 import { StoreWindowReader } from "./window-reader.js";
@@ -677,6 +683,7 @@ export class StoreDataEngine {
   hostFunctions: HostFunctionHooks | undefined;
 
   readonly loads: CellLoads;
+  readonly unsaved: UnsavedCells;
   private snapshot_authoritative = false;
 
   private readonly range_mutation_stats = {
@@ -741,6 +748,13 @@ export class StoreDataEngine {
         this.boundary_accounting.record("startup", "js-to-wasm", 0, "scalar");
       }
       this.loads = new CellLoads(this.wasm, this.sheets, this.storage_options.storage === "paged");
+      this.unsaved = new UnsavedCells(
+        this.wasm,
+        this.sheets,
+        options.storage === "paged"
+          ? (options.dirtyCellLimit ?? DEFAULT_PAGED_DIRTY_CELL_LIMIT)
+          : null,
+      );
       this.view = new StoreViewState(this.wasm, this.sheets);
       this.window_reader = new StoreWindowReader(this.wasm, this.sheets, this.styles);
       this.snapshot_codec = new StoreSnapshotCodec(workbook, this.window_reader);
@@ -812,16 +826,17 @@ export class StoreDataEngine {
         }
       }
 
-      for (const named_range of workbook.namedRanges ?? []) {
-        if (!this.sync_named_range(named_range)) {
-          throw store_failure(
-            "invalid-snapshot",
-            errorMessage("store-named-range-invalid", `invalid named range: ${named_range.name}`),
-            {
-              name: named_range.name,
-            },
-          );
-        }
+      const named_ranges = workbook.namedRanges ?? [];
+      for (const [index, reason] of this.sync_named_ranges(named_ranges)) {
+        const { name } = named_ranges[index]!;
+        throw store_failure(
+          "invalid-snapshot",
+          errorMessage(
+            "store-named-range-invalid",
+            `invalid named range: ${name}, because ${nameRefusalText(reason)}`,
+          ),
+          { name },
+        );
       }
 
       // A new engine holds no relationships, measures or date tables.
@@ -1448,34 +1463,26 @@ export class StoreDataEngine {
     );
   }
 
-  private sync_named_range(named_range: NamedRangeSnapshot): boolean {
-    const scope = this.named_range_scope(named_range.scope);
-    if (named_range.range === undefined) {
-      this.boundary_accounting.record(
-        this.resource_operation ?? "edit",
-        "js-to-wasm",
-        (named_range.name.length + named_range.formula.length) * 2,
-        "scalar",
-      );
-      return this.wasm.setNamedFormula(named_range.name, scope, named_range.formula);
-    }
+  /** Sets `named_ranges` in one engine call. Returns why names were left out, by their place. */
+  private sync_named_ranges(named_ranges: readonly NamedRangeSnapshot[]): Map<number, NameRefusal> {
+    let characters = 0;
+    const names = named_ranges.map((named_range): EngineName => {
+      const { name, formula } = named_range;
+      const scope = this.named_range_scope(named_range.scope);
+      characters += name.length + (formula?.length ?? 0);
+      if (named_range.range === undefined) return { name, scope, target: named_range.formula };
 
-    const range = normalizedRange(named_range.range);
+      const { sheet, start, end } = normalizedRange(named_range.range);
+      return { name, scope, target: { sheet: this.sheets.handleOf(sheet), start, end } };
+    });
+
     this.boundary_accounting.record(
       this.resource_operation ?? "edit",
       "js-to-wasm",
-      named_range.name.length * 2,
+      characters * 2,
       "scalar",
     );
-    return this.wasm.setNamedRange(
-      named_range.name,
-      scope,
-      this.sheets.handleOf(range.sheet),
-      range.start.row,
-      range.start.col,
-      range.end.row,
-      range.end.col,
-    );
+    return setEngineNames(this.wasm, names);
   }
 
   /**
@@ -1712,12 +1719,6 @@ export class StoreDataEngine {
     } finally {
       this.commit_engine_sources();
     }
-  }
-
-  pagedDirtyCapacityIssue(patches: readonly DocumentOp[]): MutationIssue | null {
-    if (this.storage_options.storage !== "paged") return null;
-    const limit = this.storage_options.dirtyCellLimit ?? DEFAULT_PAGED_DIRTY_CELL_LIMIT;
-    return unsavedCellsIssue(this.wasm, this.sheets, patches, limit);
   }
 
   /** Throw `IncompleteDataError` while a paged sheet has unloaded cells a query would need. */
@@ -3560,6 +3561,7 @@ export class StoreDataEngine {
     patches: readonly DocumentOp[],
     {
       remoteLoad,
+      isRollback = false,
       ownEdit = false,
       captureChanges,
       captureDetailedChanges = false,
@@ -3568,23 +3570,7 @@ export class StoreDataEngine {
       replayPivotSources = false,
       beforeApply,
       afterApply,
-    }: {
-      remoteLoad: boolean;
-      /**
-       * A person's new edit here, which Excel's refusals stop: see {@link StoreDataEngine.forbid}.
-       * Unlike `origin`, it leaves out one's own edits that are replayed.
-       */
-      ownEdit?: boolean;
-      captureChanges: boolean;
-      captureDetailedChanges?: boolean;
-      trustedHistory?: boolean;
-      origin: EditOrigin;
-      replayPivotSources?: boolean;
-      /** Runs just before `operations`, one operation or a run of `set`s, apply; an issue refuses them. */
-      beforeApply?: (operations: readonly DocumentOp[], index: number) => UnloadedIssue | null;
-      /** Gets what undoing `operation` needs besides the operation back. */
-      afterApply?: (operation: DocumentOp, restores: readonly DocumentOp[]) => void;
-    },
+    }: ApplyOptions,
   ): StoreDataEngineEffects {
     // A check that spans this write reads its lists again after it.
     this.validation_reads_cache?.invalidate();
@@ -3597,10 +3583,11 @@ export class StoreDataEngine {
     const touched_sheets = new Set<SheetId>();
     let has_structural_patch = false;
     const tracks_paged_revision = !remoteLoad && this.storage_options.storage === "paged";
-    const mutation_revision = remoteLoad ? 0n : this.wasm.beginMutation();
+    const mutation_revision = remoteLoad || isRollback ? 0n : this.wasm.beginMutation();
     const storage_revision = tracks_paged_revision ? mutation_revision : 0n;
 
     if (remoteLoad) this.wasm.beginRemoteLoad();
+    else if (isRollback) this.wasm.beginRollback();
     try {
       this.view.startTransaction(origin);
       if (replayPivotSources) this.release_replayed_pivot_outputs(patches);
@@ -3623,8 +3610,16 @@ export class StoreDataEngine {
             : null;
         if (run && run.patches.length > 1) {
           operation_index += run.patches.length - 1;
-          // The engine writes all of a run or nothing.
-          if (!this.write_set_run(run, changes)) continue;
+          // The engine writes all of a run or nothing, and its room was counted before.
+          if (!this.write_set_run(run, changes)) {
+            refused = {
+              kind: "invalid-operation",
+              severity: "error",
+              operationIndex: operation_index + 1 - run.patches.length,
+              message: "The engine has no room for these cells.",
+            };
+            break;
+          }
           applied_patches.push(...run.patches);
           for (const written of run.patches) this.loads.follow(written);
           touched_sheets.add(run.bounds.sheet);
@@ -4732,7 +4727,7 @@ export class StoreDataEngine {
             ? { ...patch.namedRange }
             : { ...patch.namedRange, range: normalizedRange(patch.namedRange.range) };
 
-        if (!this.sync_named_range(named_range)) return false;
+        if (this.sync_named_ranges([named_range]).size > 0) return false;
         this.upsert_named_range(named_range);
 
         return true;
@@ -5143,11 +5138,10 @@ export class StoreDataEngine {
     this.refresh_named_formulas();
     if (move.shift) {
       // The engine lets a named range run past the sheet's last row or column.
-      for (const [index, name] of (this.workbook.namedRanges ?? []).entries()) {
-        if (names_before?.[index]?.range && name !== names_before[index]) {
-          this.sync_named_range(name);
-        }
-      }
+      const moved = (this.workbook.namedRanges ?? []).filter(
+        (name, index) => names_before?.[index]?.range && name !== names_before[index],
+      );
+      this.sync_named_ranges(moved);
     }
 
     for (const sheet of new Set([from.sheet, to.sheet])) {
@@ -6085,6 +6079,7 @@ export class StoreDataEngine {
         this.view.replaceEngine(replacement);
         this.window_reader.replaceEngine(replacement);
         this.loads.replaceEngine(replacement);
+        this.unsaved.replaceEngine(replacement);
 
         for (const snapshot of history) snapshot.replace(snapshot.replacement);
 

@@ -1,48 +1,73 @@
 //! Adds, reads and removes defined names.
 
 use super::{DefinedName, Definition};
-use crate::calc::{parse, parse_name, workbook_name_key, Ast, NamedRangeRef};
+use crate::calc::{parse, parse_name, workbook_name_key, Ast, NameId, NamedRangeRef};
 use crate::convert::u32_from_usize;
 use crate::sheet::SheetData;
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 
-/// A new defined name the workbook cannot take: it is not formula-safe, a
-/// table has it, or its sheet is gone.
-struct UnusableName;
+/// A defined name to set. It replaces the one with the same name and scope.
+#[derive(Clone, Copy, Debug)]
+pub struct NameInput<'a> {
+    pub name: &'a str,
+    /// A sheet handle, or a negative number for the workbook.
+    pub scope: i32,
+    pub target: NameTarget<'a>,
+}
+
+/// What a name stands for.
+#[derive(Clone, Copy, Debug)]
+pub enum NameTarget<'a> {
+    /// A formula with its `=`, whose relative references are relative to A1.
+    Formula(&'a str),
+    Range {
+        sheet: u32,
+        /// The first row and column, then the last ones.
+        corners: [usize; 4],
+    },
+}
+
+/// Why the workbook can't take a name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NameRefusal {
+    /// Formulas can't use it as a name.
+    Spelling,
+    /// A table has the name.
+    Table,
+    /// The sheet of its scope or its range isn't there.
+    Sheet,
+    /// Its formula doesn't parse or names a sheet that isn't there.
+    Formula,
+    /// Its range isn't on the sheet.
+    Range,
+}
+
+/// A name that [`CellStore::set_names`] left out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RefusedName {
+    /// Its place among the given names.
+    pub index: usize,
+    pub reason: NameRefusal,
+}
 
 impl CellStore {
-    pub fn set_named_formula(&mut self, name: &str, scope: i32, source: &str) -> bool {
-        let Some(key) = self.insert_named_formula(name, scope, source) else {
-            return false;
-        };
+    /// Sets `names`, then binds the formulas that use them and recalculates
+    /// once. Returns the names it could not set.
+    pub fn set_names(&mut self, names: &[NameInput<'_>]) -> Vec<RefusedName> {
+        let mut set = Vec::with_capacity(names.len());
+        let mut refused = Vec::new();
+        for (index, input) in names.iter().enumerate() {
+            match self.insert_name(input) {
+                Ok(id) => set.push(id),
+                Err(reason) => refused.push(RefusedName { index, reason }),
+            }
+        }
 
-        self.bind_inserted_names(vec![key]);
-        true
-    }
-
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "takes its JavaScript export's flat arguments"
-    )]
-    pub fn set_named_range(
-        &mut self,
-        name: &str,
-        scope: i32,
-        sheet: u32,
-        row_start: usize,
-        col_start: usize,
-        row_end: usize,
-        col_end: usize,
-    ) -> bool {
-        let handle = SheetHandle::from_raw(sheet);
-        let corners = [row_start, col_start, row_end, col_end];
-        let Some(key) = self.insert_named_range(name, scope, handle, corners) else {
-            return false;
-        };
-
-        self.bind_inserted_names(vec![key]);
-        true
+        if !set.is_empty() {
+            self.bind_inserted_names(&set);
+        }
+        refused
     }
 
     pub fn named_formula_source(&self, name: &str, scope: i32) -> Option<String> {
@@ -59,91 +84,82 @@ impl CellStore {
 
     pub fn remove_named_range(&mut self, name: &str, scope: i32) -> bool {
         let key = workbook_name_key(name);
-        if !self
-            .bindings
-            .names
-            .settled()
-            .remove(u32::try_from(scope).ok().map(SheetHandle::from_raw), &key)
-        {
+        let name_scope = u32::try_from(scope).ok().map(SheetHandle::from_raw);
+        let Some(id) = self.bindings.names.settled().remove(name_scope, &key) else {
             return false;
-        }
+        };
 
-        self.rebind_name_users(vec![key]);
+        self.rebind_name_users(&[id]);
         self.recompute_all_sheets();
         true
     }
 }
 
 impl CellStore {
-    /// Defines a name for [`Self::bind_inserted_names`], and returns its key.
-    pub(crate) fn insert_named_formula(
-        &mut self,
-        name: &str,
-        scope: i32,
-        source: &str,
-    ) -> Option<String> {
-        let name_scope = self.defined_name_scope(name, scope).ok()?;
-        let ast = parse_name(source).ok()?;
-        let resolved = self.resolve_sheets(ast).ok()?;
+    /// Defines a name for [`Self::bind_inserted_names`], and returns its id.
+    pub(crate) fn insert_name(&mut self, input: &NameInput<'_>) -> Result<NameId, NameRefusal> {
+        let scope = self.defined_name_scope(input.name, input.scope)?;
+        let definition = match input.target {
+            NameTarget::Formula(source) => self.name_formula(input.name, source)?,
+            NameTarget::Range { sheet, corners } => {
+                self.name_range(input.name, scope, SheetHandle::from_raw(sheet), corners)?
+            }
+        };
 
-        let key = workbook_name_key(name);
-        let definition = Definition::parsed(name.to_owned(), source.to_owned(), resolved);
-        self.bindings.names.insert(
-            name_scope,
-            key.clone(),
-            name,
-            DefinedName::Formula(Box::new(definition)),
-        );
-        Some(key)
+        let key = workbook_name_key(input.name);
+        let names = &mut self.bindings.names;
+        names
+            .insert(scope, key, input.name, definition)
+            .ok_or(NameRefusal::Spelling)
     }
 
-    /// Defines a name for [`Self::bind_inserted_names`], and returns its key. `corners` has the
-    /// first row and column, then the last ones.
-    pub(crate) fn insert_named_range(
-        &mut self,
+    fn name_formula(&self, name: &str, source: &str) -> Result<DefinedName, NameRefusal> {
+        let parsed = parse_name(source).ok();
+        let resolved = parsed
+            .and_then(|ast| self.resolve_sheets(ast).ok())
+            .ok_or(NameRefusal::Formula)?;
+        let definition = Definition::parsed(name.to_owned(), source.to_owned(), resolved);
+        Ok(DefinedName::Formula(Box::new(definition)))
+    }
+
+    fn name_range(
+        &self,
         name: &str,
-        scope: i32,
+        scope: Option<SheetHandle>,
         sheet: SheetHandle,
-        corners: [usize; 4],
-    ) -> Option<String> {
-        let [row_start, col_start, row_end, col_end] = corners;
-        let name_scope = self.defined_name_scope(name, scope).ok()?;
-        if !self.is_live(sheet)
-            || row_start > row_end
+        [row_start, col_start, row_end, col_end]: [usize; 4],
+    ) -> Result<DefinedName, NameRefusal> {
+        if !self.is_live(sheet) {
+            return Err(NameRefusal::Sheet);
+        }
+        let cells = &self.sheets[sheet].cells;
+        if row_start > row_end
             || col_start > col_end
-            || row_end >= self.sheets[sheet].cells.row_count()
-            || col_end >= self.sheets[sheet].cells.n_cols()
+            || row_end >= cells.row_count()
+            || col_end >= cells.n_cols()
         {
-            return None;
+            return Err(NameRefusal::Range);
         }
 
-        let key = workbook_name_key(name);
-        let definition = NamedRangeRef {
+        Ok(DefinedName::Range(NamedRangeRef {
             name: name.to_owned(),
-            scope: name_scope,
+            scope,
             sheet,
             row_start: u32_from_usize(row_start),
             col_start: u32_from_usize(col_start),
             row_end: u32_from_usize(row_end),
             col_end: u32_from_usize(col_end),
-        };
-        self.bindings.names.insert(
-            name_scope,
-            key.clone(),
-            name,
-            DefinedName::Range(definition),
-        );
-        Some(key)
+        }))
     }
 
-    /// Lets the formulas read the names with these keys. It goes through all names, so many new
-    /// ones are inserted first and bound once.
-    pub(crate) fn bind_inserted_names(&mut self, keys: Vec<String>) {
+    /// Lets the formulas read these names. It goes through the workbook's formulas and
+    /// recalculates, so many new names are inserted first and bound once.
+    pub(crate) fn bind_inserted_names(&mut self, names: &[NameId]) {
         let has_formulas = |data: &SheetData| !data.formulas.is_empty();
         if self.sheets.iter().any(has_formulas) {
-            self.rebind_name_users(keys);
+            self.rebind_name_users(names);
         } else {
-            self.bind_name_definitions();
+            self.bind_names(names);
             // The definitions themselves use names, which are new entries too.
             self.bindings.names.settled();
         }
@@ -157,17 +173,17 @@ impl CellStore {
         &self,
         name: &str,
         scope: i32,
-    ) -> Result<Option<SheetHandle>, UnusableName> {
-        if name.is_empty()
-            || !matches!(parse(name), Ok(Ast::Name(_)))
-            || self.bindings.tables.named(name).is_some()
-        {
-            return Err(UnusableName);
+    ) -> Result<Option<SheetHandle>, NameRefusal> {
+        if name.is_empty() || !matches!(parse(name), Ok(Ast::Name(_))) {
+            return Err(NameRefusal::Spelling);
+        }
+        if self.bindings.tables.named(name).is_some() {
+            return Err(NameRefusal::Table);
         }
         match u32::try_from(scope).map(SheetHandle::from_raw) {
             Err(_) => Ok(None),
             Ok(sheet) if self.is_live(sheet) => Ok(Some(sheet)),
-            Ok(_) => Err(UnusableName),
+            Ok(_) => Err(NameRefusal::Sheet),
         }
     }
 }

@@ -40,6 +40,7 @@ import {
   loadEngineFamilies,
   requestEngineFamilies,
   stopEngine,
+  stopStore,
 } from "./engine.js";
 import { SheetwriteError } from "./errors.js";
 import { DEFAULT_DISTINCT_VALUES_LIMIT } from "./grid-constants.js";
@@ -99,7 +100,7 @@ import { withoutStaleXlsxGraphs } from "./store/xlsx-graphs.js";
 import { setTransactionStorageRevision } from "./transaction-admission.js";
 import type { InverseApplicationOptions, TransactionInverses } from "./transaction-inverses.js";
 import { TransactionPreparation } from "./transaction-preparation.js";
-import { rollbackPrefix } from "./transaction-rollback.js";
+import { rollbackPrefix, takeBackApplied } from "./transaction-rollback.js";
 import type { CellScalar, Column, ColumnFilter } from "./types/cell.js";
 import type { CellAddress, Range, SheetId } from "./types/coordinates.js";
 import type { Dashboard, DashboardItem } from "./types/dashboard.js";
@@ -244,6 +245,8 @@ export class SheetwriteStore implements Store {
   private document_version?: number;
   /** Engine generation at construction; a different current value means the instance stopped. */
   private readonly generation = engineGeneration();
+  /** Set when an edit could be neither finished nor taken back. */
+  private failure: SheetwriteError | null = null;
   /** Held by this store alone; {@link watchEngineFamilies} holds it weakly. */
   private readonly family_watcher: FamilyWatcher = (mask) =>
     this.recalculate_engine(() => this.data_engine.recalculateFamilies(mask));
@@ -1181,7 +1184,7 @@ export class SheetwriteStore implements Store {
 
     const effective_tx = policy.tx;
     if (source === "local" || options.localReplay === true) {
-      const dirty_capacity_issue = this.engine.pagedDirtyCapacityIssue(effective_tx.patches);
+      const dirty_capacity_issue = this.engine.unsaved.issue(effective_tx.patches);
       if (dirty_capacity_issue) {
         return { status: "rejected", epoch: this.epoch, issues: [dirty_capacity_issue] };
       }
@@ -1198,6 +1201,7 @@ export class SheetwriteStore implements Store {
     const inverses =
       requested_inverses ??
       (prefix > 0 ? this.rollback_controller().inverses("rollback") : undefined);
+    if (inverses) this.engine.unsaved.keep(effective_tx.patches);
     let effects: ReturnType<StoreDataEngine["applyPatches"]>;
     try {
       effects = this.engine.applyPatches(effective_tx.patches, {
@@ -1235,6 +1239,7 @@ export class SheetwriteStore implements Store {
         issues: [index < 0 ? refused : { ...refused, operationIndex: index }],
       };
     }
+    this.engine.unsaved.forget();
     if (!requested_inverses) inverses?.dispose();
 
     if (effects.appliedPatches.length === 0) {
@@ -1282,27 +1287,19 @@ export class SheetwriteStore implements Store {
     };
   }
 
+  /** When it fails, the workbook holds half a transaction that nobody was told of, so it stops. */
   private roll_back(
     applied: readonly DocumentOp[],
     remote_load: boolean,
     inverses: TransactionInverses | undefined,
   ): void {
-    if (!inverses) {
-      // A refusal of the first operation leaves nothing applied.
-      if (applied.length > 0) throw new Error("A refused transaction has no rollback");
-      return;
+    try {
+      takeBackApplied(this.rollback_controller(), this.engine, inverses, applied, remote_load);
+    } catch (error) {
+      if (isEngineTrap(error)) throw error;
+      this.failure = stopStore(this, error);
+      throw this.failure;
     }
-    this.rollback_controller().rollBack(inverses, applied, (patches, unread) => {
-      const effects = this.engine.applyPatches(patches, {
-        remoteLoad: remote_load,
-        captureChanges: false,
-        origin: "undo",
-      });
-      if (effects.refused || effects.appliedPatches.length !== patches.length) {
-        throw new Error("Transaction rollback failed");
-      }
-      this.engine.forgetCells(unread);
-    });
   }
 
   /** Captures and restores a transaction's state, as undo does, without history of its own. */
@@ -1431,6 +1428,7 @@ export class SheetwriteStore implements Store {
 
   /** Refuse work once the engine stopped: its instance can be half-written. */
   private assert_engine_running(): void {
+    if (this.failure) throw this.failure;
     if (this.generation !== engineGeneration()) throw engineFailedError();
   }
 
