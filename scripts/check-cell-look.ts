@@ -28,7 +28,7 @@ const LOOK_FIELDS = new Set(["cellStyle", "numberFormat"]);
 const COLUMN_BUILDERS = new Set([
   "packages/core/src/adapter.ts",
   "packages/core/src/cell-look.ts",
-  "packages/core/src/document-protocol.ts",
+  "packages/core/src/cell-style-validation.ts",
   "packages/xlsx/src/reader-assembly.ts",
   "packages/xlsx/src/reader-columns.ts",
 ]);
