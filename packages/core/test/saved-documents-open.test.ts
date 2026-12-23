@@ -10,9 +10,10 @@ import {
 import { getEngine } from "../src/engine.js";
 import { SheetwriteError } from "../src/errors.js";
 import { GridImpl } from "../src/grid.js";
+import { reportOpenedAboveLimit } from "../src/host-data.js";
 import { createGridFromSnapshot, initSheetwrite } from "../src/index.js";
 import { SheetwriteStore } from "../src/store.js";
-import { assertRoomForSnapshot, reportOpenedAboveLimit } from "../src/store/opening.js";
+import { assertRoomForSnapshot } from "../src/store/opening.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import type { DocumentOp, Problem, Workbook, WorkbookSnapshot } from "../src/types.js";
 
@@ -43,8 +44,8 @@ function workbook(): Workbook {
 
 function edited(patches: DocumentOp[]): SheetwriteStore {
   // Many small edits would do the same, but slowly.
-  const transactionResourceLimits = { maxEncodedBytes: 100_000_000 };
-  const store = track(new SheetwriteStore(workbook(), undefined, { transactionResourceLimits }));
+  const options = { transactionResourceLimits: { maxEncodedBytes: 100_000_000 } };
+  const store = track(new SheetwriteStore(workbook(), undefined, options));
   expect(store.applyTransaction({ patches }).status).toBe("applied");
   return store;
 }

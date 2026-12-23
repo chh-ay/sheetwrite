@@ -5,9 +5,7 @@ import type { EngineInstance } from "@sheetwrite/wasm";
 
 import { errorMessage } from "../error-text.js";
 import { SheetwriteError } from "../errors.js";
-import { warnDataProblem } from "../host-data.js";
 import type { WorkbookSnapshot } from "../types/document.js";
-import type { Problem } from "../types/problem.js";
 
 const MIB = 1024 * 1024;
 const ENGINE_BYTES_MAX = 2 ** 32;
@@ -74,27 +72,14 @@ export function assertRoomForSnapshot(engine: EngineInstance, snapshot: Workbook
   throw noRoomError();
 }
 
-/** The workbooks opened with more filled cells than their users' edits may reach. */
-const OPENED_ABOVE_LIMIT = new WeakMap<object, Problem>();
+const ALLOCATION_MESSAGE =
+  /allocation|capacity|memory|resource limit|out of bounds memory access/i;
 
-/** Tells the app that `store` opened such a workbook, now or when a grid shows it. */
-export function reportOpenedAboveLimit(
-  store: object,
-  filled: number,
-  max: number,
-  tell: (problem: Problem) => void = warnDataProblem,
-): void {
-  const problem: Problem = {
-    code: "above-cell-limit",
-    severity: "warning",
-    message: `The workbook has ${filled.toLocaleString("en-US")} filled cells, more than the limit of ${max.toLocaleString("en-US")} for edits.`,
-    hint: "It works as usual, but an edit that adds cells is refused until enough others are cleared.",
-  };
-  OPENED_ABOVE_LIMIT.set(store, problem);
-  tell(problem);
-}
-
-/** What {@link reportOpenedAboveLimit} told about `store`, for the listeners of its grid. */
-export function openedAboveLimit(store: object): Problem | undefined {
-  return OPENED_ABOVE_LIMIT.get(store);
+/** Whether creating or filling a store failed for want of memory. */
+export function isAllocationFailure(error: unknown): boolean {
+  if (error instanceof RangeError) return true;
+  if (error instanceof SheetwriteError && error.code === "resource-limit") return true;
+  if (typeof error === "string") return ALLOCATION_MESSAGE.test(error);
+  if (typeof WebAssembly !== "undefined" && error instanceof WebAssembly.RuntimeError) return true;
+  return error instanceof Error && ALLOCATION_MESSAGE.test(error.message);
 }

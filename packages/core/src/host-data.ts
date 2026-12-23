@@ -176,11 +176,41 @@ export function announceDataProblem(
   lifetime: { readonly closed: boolean },
 ): void {
   warnDataProblem(problem);
-  tellListenersLater(problem, listeners, lifetime);
+  tell_listeners_later(problem, listeners, lifetime);
+}
+
+/** The workbooks opened with more filled cells than their users' edits may reach. */
+const OPENED_ABOVE_LIMIT = new WeakMap<object, Problem>();
+
+/** Tells the app that `store` opened such a workbook, now or when a grid shows it. */
+export function reportOpenedAboveLimit(
+  store: object,
+  filled: number,
+  max: number,
+  tell: (problem: Problem) => void = warnDataProblem,
+): void {
+  const problem: Problem = {
+    code: "above-cell-limit",
+    severity: "warning",
+    message: `The workbook has ${filled.toLocaleString("en-US")} filled cells, more than the limit of ${max.toLocaleString("en-US")} for edits.`,
+    hint: "It works as usual, but an edit that adds cells is refused until enough others are cleared.",
+  };
+  OPENED_ABOVE_LIMIT.set(store, problem);
+  tell(problem);
+}
+
+/** Tells a new grid's listeners what {@link reportOpenedAboveLimit} told about its store. */
+export function tellOpenedAboveLimit(
+  store: object,
+  listeners: ReadonlySet<(problem: Problem) => void>,
+  lifetime: { readonly closed: boolean },
+): void {
+  const problem = OPENED_ABOVE_LIMIT.get(store);
+  if (problem) tell_listeners_later(problem, listeners, lifetime);
 }
 
 /** Tells the grid's listeners once its constructor is done and a host could listen. */
-export function tellListenersLater(
+function tell_listeners_later(
   problem: Problem,
   listeners: ReadonlySet<(problem: Problem) => void>,
   lifetime: { readonly closed: boolean },

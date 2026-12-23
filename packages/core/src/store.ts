@@ -45,6 +45,7 @@ import {
 } from "./engine.js";
 import { SheetwriteError } from "./errors.js";
 import { DEFAULT_DISTINCT_VALUES_LIMIT } from "./grid-constants.js";
+import { reportOpenedAboveLimit } from "./host-data.js";
 import { releaseOwnedArrays } from "./json-bytes.js";
 import { patchSheetId } from "./operation-facts.js";
 import {
@@ -89,7 +90,7 @@ import {
 import { cellsToFill, expectFilledCells } from "./store/filled-cells.js";
 import { requestMissingCode } from "./store/missing-code.js";
 import { StoreMutationPolicy } from "./store/mutation-policy.js";
-import { assertRoomForSnapshot, noRoomError, reportOpenedAboveLimit } from "./store/opening.js";
+import { assertRoomForSnapshot, isAllocationFailure, noRoomError } from "./store/opening.js";
 import { addRowGroup, collapseRowGroup, removeRowGroup } from "./store/ranges.js";
 import { type SheetDimensions, SheetGrowth } from "./store/sheet-growth.js";
 import { decodeWorkbookSnapshot, freezeXlsxSource } from "./store/snapshot-codec.js";
@@ -180,21 +181,6 @@ export const SHEET_LIFECYCLE_MESSAGES: Readonly<Record<SheetLifecycleIssueCode, 
   "invalid-position": "Sheet position is out of bounds",
   "last-visible-sheet": "Workbook must retain at least one visible sheet",
 };
-
-function is_snapshot_allocation_failure(error: unknown): boolean {
-  if (error instanceof RangeError) return true;
-  if (error instanceof SheetwriteError && error.code === "resource-limit") return true;
-  if (typeof error === "string") {
-    return /allocation|capacity|memory|resource limit|out of bounds memory access/i.test(error);
-  }
-  if (typeof WebAssembly !== "undefined" && error instanceof WebAssembly.RuntimeError) {
-    return true;
-  }
-  return (
-    error instanceof Error &&
-    /allocation|capacity|memory|resource limit|out of bounds memory access/i.test(error.message)
-  );
-}
 
 /** A local transaction after the mutation policy, with the issues it reported. */
 interface LocalPolicyOutcome {
@@ -291,7 +277,7 @@ export class SheetwriteStore implements Store {
     try {
       this.data_engine = new StoreDataEngine(workbook, data, options);
     } catch (error) {
-      if (error instanceof SheetwriteError || !is_snapshot_allocation_failure(error)) throw error;
+      if (error instanceof SheetwriteError || !isAllocationFailure(error)) throw error;
       throw noRoomError(error);
     }
 
@@ -357,7 +343,7 @@ export class SheetwriteStore implements Store {
         store?.dispose();
       }
 
-      if (is_snapshot_allocation_failure(error)) {
+      if (isAllocationFailure(error)) {
         throw new SnapshotValidationError(
           [
             {

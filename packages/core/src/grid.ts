@@ -107,7 +107,7 @@ import {
   registerTableCommands,
 } from "./grid-dialogs.js";
 import type { StepNumber } from "./history.js";
-import { announceDataProblem, tellListenersLater } from "./host-data.js";
+import { announceDataProblem, tellOpenedAboveLimit } from "./host-data.js";
 import { hyperlinkAt, resolveHyperlinkTarget, sanitizeCellHyperlink } from "./hyperlink.js";
 import { type InteractionDependencies, InteractionSessions } from "./interaction-sessions.js";
 import { Keymap } from "./keymap.js";
@@ -189,7 +189,6 @@ import type { SplitBars, SplitPlacement } from "./split-bars.js";
 import { IncompleteDataError, SHEET_LIFECYCLE_MESSAGES, SheetwriteStore } from "./store.js";
 import { autoFilterBody, filterScopes } from "./store/autofilter.js";
 import { addedSheetId, isStore, storeEngine, storeGeneration } from "./store/engine-registry.js";
-import { openedAboveLimit } from "./store/opening.js";
 import type { SortRangePlan } from "./store/permute-rows.js";
 import {
   addRowGroup,
@@ -1120,9 +1119,7 @@ export class GridImpl implements Grid {
         onDataProblem: (problem) =>
           announceDataProblem(problem, this.listeners["data-problem"], this.lifetime),
       });
-
-    const problem = openedAboveLimit(this.store);
-    if (problem) tellListenersLater(problem, this.listeners["data-problem"], this.lifetime);
+    tellOpenedAboveLimit(this.store, this.listeners["data-problem"], this.lifetime);
 
     this.loadable = this.store instanceof SheetwriteStore ? this.store : null;
     // A host store keeps the generation of the engine it was built on.

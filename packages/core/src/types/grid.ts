@@ -1481,10 +1481,7 @@ export interface GridEvents {
   "renderer-fallback": { requested: "worker"; error: SheetwriteError };
   /** A `DataSource.getRows` call failed. Fires for each failed try. */
   "datasource-error": DataSourceErrorEvent;
-  /**
-   * Texts of your data don't fit their column, such as `59,00`, and stay text: once per column.
-   * Or the workbook has more filled cells than edits may reach, so those that add cells are refused.
-   */
+  /** Your data has texts that don't fit a column, or the workbook more cells than edits may reach. */
   "data-problem": Problem;
   /**
    * The rows the grid shows started (`waiting: true`) or stopped waiting on
