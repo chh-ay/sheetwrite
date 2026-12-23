@@ -1,5 +1,22 @@
 import type { PendingCommit, SyncMutationRecord, SyncMutationStatus } from "./types/transaction.js";
 
+/** What the coordinator keeps for one queued record beside the record itself. */
+export interface PendingEntry {
+  /** Encoded size counted against the pending limits. */
+  readonly bytes: number;
+  /** Store revision of each time that the grid applied the record; undefined when it has none. */
+  storageRevisions: Array<bigint | undefined>;
+  /**
+   * `new` was made in this session. The others were restored from the storage: `waiting` isn't on
+   * the grid yet, `replayed` is, and `unclear` may be on the server already.
+   */
+  origin: "new" | "waiting" | "replayed" | "unclear";
+  /** The save to `pendingStorage` in progress or last run. */
+  persistence?: Promise<void>;
+  /** Why the last save failed; set through `set_storage_error`. */
+  storageError?: unknown;
+}
+
 /** Record statuses that decide the activity of a queue in queue order. */
 type BusyMutationStatus = Extract<SyncMutationStatus, "conflicted" | "sending" | "persisting">;
 
