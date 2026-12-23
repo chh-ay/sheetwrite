@@ -636,6 +636,8 @@ async function validate_documents(
     }
     for (const fence of fences) {
       const classified =
+        // A sheet is no code; the site's build checks its cells (docs/src/lib/sheet-fence.ts).
+        fence.language === "sheet" ||
         /(?:^|\s)(?:compile|generated|verify|diagram)(?:\s|$)/.test(fence.meta) ||
         /(?:^|\s)partial=(?:"[^"]+"|'[^']+')/.test(fence.meta);
       if (!classified) {

@@ -3,6 +3,12 @@
    Every rule names two classes: Expressive Code resets what stands in its
    frames, and only a stronger selector outranks that. */
 
+/* The tint of a name that explains itself, and of a line that a showcase's
+   list of calls points at. Every code colour keeps 4.5:1 on it in both themes. */
+:root {
+  --sw-code-name-mark: color-mix(in srgb, var(--sw-accent-soft) 70%, var(--sw-code-bg));
+}
+
 .expressive-code pre:has(.sw-code-name) {
   position: relative;
 }
@@ -11,9 +17,6 @@
    At rest code reads as plain highlighted code: only Sheetwrite API names
    carry a very faint dotted underline. */
 .expressive-code .sw-code-name {
-  /* Every code colour keeps 4.5:1 on this tint in both themes. */
-  --sw-code-name-mark: color-mix(in srgb, var(--sw-accent-soft) 70%, var(--sw-code-bg));
-
   border-radius: var(--sw-radius-inner);
   color: inherit;
   text-decoration: underline dotted transparent;
@@ -84,9 +87,11 @@
 }
 
 /* ── The explanation ───────────────────────────────────────────────────────
-   It keeps the block's visible width while the code scrolls sideways.
-   `--sw-column` is the name's place in the block, `--sw-shown` that width. */
+   It keeps the block's visible width while the code scrolls sideways. */
 .expressive-code .sw-code-explanation {
+  /* Set for each explanation: the name's place in the block, and that width. */
+  --sw-column: 0px;
+  --sw-shown: 100%;
   position: sticky;
   left: 0;
   display: flex;

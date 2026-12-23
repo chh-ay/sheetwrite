@@ -423,6 +423,6 @@ function call_highlight_rules(calls: readonly ShowcaseCall[]): string {
         ({ symbol }) =>
           `.sw-showcase__code-row:has([data-symbol="${symbol}"]${state}) .ec-line:has([data-sw-symbol="${symbol}"])`,
       )
-      .join(",\n")} { background: var(--sw-code-symbol-highlight); }`;
+      .join(",\n")} { background: var(--sw-code-name-mark); }`;
   return `${rule(":focus-within")}\n@media (hover: hover) {\n${rule(":hover")}\n}`;
 }
