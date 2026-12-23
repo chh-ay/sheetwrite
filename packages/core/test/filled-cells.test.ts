@@ -263,6 +263,13 @@ describe("the limit on filled cells", () => {
         style,
       })),
     ],
+    [
+      "formats more cells than fit and takes that away again",
+      [
+        { op: "setRangeStyle", range: area(0, 10, 1), style: bold },
+        { op: "setRangeStyle", range: area(0, 10, 1), style: null },
+      ],
+    ],
   ])("allows an edit that %s", (_what, patches) => {
     expect(full_store().applyTransaction({ patches }).status).toBe("applied");
   });

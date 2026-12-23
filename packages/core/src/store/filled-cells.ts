@@ -180,9 +180,10 @@ function filled_at_least(operations: readonly DocumentOp[]): number {
   let filled = 0;
   for (const operation of operations) {
     const written = cells_written(operation);
-    if (operation.op === "setRangeStyle") filled = Math.max(filled, written);
-    // A value may be empty. Any other operation may free any cell.
-    else filled = written === 0 ? 0 : Math.max(0, filled - written);
+    // An operation that fills nothing may free any cell, and a value may be empty.
+    if (written === 0) filled = 0;
+    else if (operation.op === "setRangeStyle") filled = Math.max(filled, written);
+    else filled = Math.max(0, filled - written);
   }
 
   return filled;
