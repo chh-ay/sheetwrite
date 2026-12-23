@@ -239,18 +239,19 @@ fn a_spill_fills_its_area_and_a_blocked_one_says_why() {
     );
 }
 
+const NAMES_OF_EVERY_KIND: &str = "<definedName name=\"Prices\">Sheet1!$A$1:$A$3</definedName>\
+     <definedName name=\"Same\">Prices</definedName>\
+     <definedName name=\"Moved\">OFFSET(Sheet1!$A$1,0,0,3,1)</definedName>\
+     <definedName name=\"Top\">{1,2}</definedName>\
+     <definedName name=\"Sheet1\">Sheet1!$A$1:$A$3</definedName>\
+     <definedName name=\"Double\">_xlfn.LAMBDA(_xlpm.v,_xlpm.v*2)</definedName>\
+     <definedName name=\"Rate\">Sheet1!$A$1</definedName>\
+     <definedName name=\"Own\">Sheet1!$A$1</definedName>\
+     <definedName name=\"Own\" localSheetId=\"0\">Sheet1!$A$1:$A$3</definedName>";
+
 /// Without the mark, Excel takes one value of each name for several cells, and the result changes.
 #[test]
 fn a_formula_over_a_name_is_marked_like_one_over_its_cells() {
-    let names = "<definedName name=\"Prices\">Sheet1!$A$1:$A$3</definedName>\
-         <definedName name=\"Same\">Prices</definedName>\
-         <definedName name=\"Moved\">OFFSET(Sheet1!$A$1,0,0,3,1)</definedName>\
-         <definedName name=\"Top\">{1,2}</definedName>\
-         <definedName name=\"Sheet1\">Sheet1!$A$1:$A$3</definedName>\
-         <definedName name=\"Double\">_xlfn.LAMBDA(_xlpm.v,_xlpm.v*2)</definedName>\
-         <definedName name=\"Rate\">Sheet1!$A$1</definedName>\
-         <definedName name=\"Own\">Sheet1!$A$1</definedName>\
-         <definedName name=\"Own\" localSheetId=\"0\">Sheet1!$A$1:$A$3</definedName>";
     let marked = [
         "=SUM(prices*2)",
         "=SUM(Same*2)",
@@ -294,7 +295,7 @@ fn a_formula_over_a_name_is_marked_like_one_over_its_cells() {
            <row r=\"3\"><c r=\"A3\"><v>3</v></c></row>",
         ],
         &Extras {
-            names,
+            names: NAMES_OF_EVERY_KIND,
             ..Extras::default()
         },
     );
