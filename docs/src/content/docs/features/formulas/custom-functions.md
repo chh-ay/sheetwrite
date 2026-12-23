@@ -1,6 +1,8 @@
 ---
 title: Custom functions
 description: Give formulas JavaScript functions, synchronous or async, through the functions add-on, with metadata that formula help reads.
+order: 90
+icon: function
 ---
 
 ```ts prelude="core" partial="requires a grid created after this call with the inputs shown below" title="Give every grid a custom function"
@@ -76,8 +78,8 @@ const grid = createGrid(host, {
     sheets: [{
       id: "sheet1", name: "Sheet1", rowCount: 1,
       columns: [
-        { key: "region", header: "Region", type: "text", width: 120 },
-        { key: "rate", header: "Rate %", type: "number", width: 120 },
+        { key: "region", header: "Region", width: 120 },
+        { key: "rate", header: "Rate %", width: 120 },
       ],
     }],
   },

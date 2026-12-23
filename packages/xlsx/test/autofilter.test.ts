@@ -37,9 +37,9 @@ function orders(filters: [number, ColumnFilter][]): WorkbookSnapshot {
       ],
       {
         columns: [
-          { key: "item", header: "A", width: 80, type: "text" },
-          { key: "qty", header: "B", width: 80, type: "number" },
-          { key: "rate", header: "C", width: 80, type: "number", numberFormat: "0.00%" },
+          { key: "item", header: "A", width: 80 },
+          { key: "qty", header: "B", width: 80 },
+          { key: "rate", header: "C", width: 80, numberFormat: "0.00%" },
         ],
         autoFilter: { range: range("s1", 0, 0, 5, 2) },
         filters,
@@ -240,7 +240,7 @@ describe("AutoFilter XLSX interchange", () => {
       sheet("s", "Shares", [["Share"], [0.5], [0.25]], {
         // As a version before 0.9 could save it.
         columns: [
-          { key: "a", header: "A", width: 80, type: "number", cellStyle: { numberFormat: "0%" } },
+          { key: "a", header: "A", width: 80, cellStyle: { numberFormat: "0%" } },
         ] as unknown as Column[],
         autoFilter: { range: range("s", 0, 0, 2, 0) },
         filters: [[0, { kind: "values", values: [0.5] }]],

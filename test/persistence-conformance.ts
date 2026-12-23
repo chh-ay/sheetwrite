@@ -25,8 +25,8 @@ export function makePersistenceConformanceSnapshot(): WorkbookSnapshot {
         order: 0,
         rowCount: 8,
         columns: [
-          { key: "a", header: "A", width: 120, type: "number" },
-          { key: "b", header: "B", width: 120, type: "number" },
+          { key: "a", header: "A", width: 120 },
+          { key: "b", header: "B", width: 120 },
         ],
         cells: [],
       },

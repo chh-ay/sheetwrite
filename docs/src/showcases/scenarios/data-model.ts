@@ -259,7 +259,6 @@ function model_workbook(): Workbook {
       key: `c${index}`,
       header: colToA1(index),
       width,
-      type: "text" as const,
     }));
   return {
     activeSheet: REPORT_SHEET,

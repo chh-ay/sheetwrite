@@ -71,9 +71,9 @@ export function makeWorkbook(rowCount = 50): Workbook {
         name: "Sheet 1",
         rowCount,
         columns: [
-          { key: "name", header: "Name", width: 160, type: "text" },
-          { key: "amount", header: "Amount", width: 120, type: "number" },
-          { key: "city", header: "City", width: 140, type: "text" },
+          { key: "name", header: "Name", width: 160 },
+          { key: "amount", header: "Amount", width: 120 },
+          { key: "city", header: "City", width: 140 },
         ],
       },
     ],
@@ -98,7 +98,6 @@ export function sheet(id: string, rowCount = 10): Sheet {
     key,
     header: key,
     width: 80,
-    type: "number" as const,
   }));
 
   return { id, name: id, rowCount, columns };

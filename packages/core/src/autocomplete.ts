@@ -177,7 +177,7 @@ function column_values(sheet: CompletionSheet, row: number, col: number): CellSc
  * time, and also the start of `12 apples`.
  */
 function is_complete(typed: string): boolean {
-  const { value } = parseCellEntry(typed, "general");
+  const { value } = parseCellEntry(typed);
   if (value.kind !== "literal") return true;
   return typeof value.value === "number" ? !/\p{L}/u.test(typed) : typeof value.value !== "string";
 }

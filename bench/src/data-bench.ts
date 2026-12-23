@@ -773,7 +773,6 @@ function make_workbook(row_count: number): Workbook {
     key: c.key,
     header: c.header,
     width: c.width,
-    type: c.type,
   }));
   return {
     activeSheet: SHEET,
@@ -807,7 +806,6 @@ function make_numeric_ingest_workbook(row_count: number): Workbook {
     key,
     header: `N${index + 1}`,
     width: NUMERIC_COLUMN_WIDTH,
-    type: "number",
   }));
   return {
     activeSheet: SHEET,

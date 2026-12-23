@@ -204,8 +204,8 @@ function sheetwrite_workbook(): WorkbookSnapshot {
         order: 0,
         rowCount: 5,
         columns: [
-          { key: "amount", header: "Amount", width: 100, type: "number" },
-          { key: "result", header: "Result", width: 140, type: "text" },
+          { key: "amount", header: "Amount", width: 100 },
+          { key: "result", header: "Result", width: 140 },
         ],
         tables: [
           {
@@ -305,7 +305,7 @@ function sheetwrite_workbook(): WorkbookSnapshot {
         name: "Summary",
         order: 1,
         rowCount: 1,
-        columns: [{ key: "value", header: "Value", width: 120, type: "number" }],
+        columns: [{ key: "value", header: "Value", width: 120 }],
         cells: [
           {
             startRow: 0,

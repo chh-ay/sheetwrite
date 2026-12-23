@@ -21,7 +21,7 @@ export const formula = (addr: CellAddress, src: string): DocumentOp => ({
   value: { kind: "formula", src },
 });
 
-export const column = (key: string) => ({ key, header: key, width: 80, type: "general" as const });
+export const column = (key: string) => ({ key, header: key, width: 80 });
 
 export const deleteRows = (sheet: string, first: number, count = 1): DocumentOp => ({
   op: "removeRows",

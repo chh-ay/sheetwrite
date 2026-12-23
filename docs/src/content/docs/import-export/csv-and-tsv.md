@@ -2,6 +2,8 @@
 title: CSV and TSV
 headTitle: CSV and TSV import and export
 description: Open CSV and TSV files of any delimiter and encoding, see what was guessed, and write sheets back as CSV or TSV, without the optional XLSX package.
+order: 30
+icon: file
 ---
 
 `openCsv` turns a file into a workbook that a grid can show:

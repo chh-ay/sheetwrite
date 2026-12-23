@@ -33,8 +33,8 @@ export function makeUsageSheet(): SheetSnapshot {
     order: 1,
     rowCount: USAGE_ROWS + 2,
     columns: [
-      { key: "units", header: "Billable units", width: 145, type: "number" },
-      { key: "receipt", header: "Invoice reconciliation receipt", width: 620, type: "text" },
+      { key: "units", header: "Billable units", width: 145 },
+      { key: "receipt", header: "Invoice reconciliation receipt", width: 620 },
     ],
     cells: [
       {

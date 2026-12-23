@@ -217,13 +217,6 @@ type CellErrorCode
     | "#CALC!"
     | "#GETTING_DATA";
 
-type CellFormat
-  export type CellFormat = "general"
-    | "text"
-    | "number"
-    | "date"
-    | "currency";
-
 interface CellGradientFill
   export interface CellGradientFill {
     type?: "linear"
@@ -254,7 +247,7 @@ interface CellInputSnapshot
   export interface CellInputSnapshot {
     readonly address: CellAddress;
     readonly text: string;
-    readonly format: CellFormat;
+    readonly numberFormat?: string;
     readonly numberLocale?: string;
   }
 
@@ -775,7 +768,6 @@ interface Column
     key: string;
     header: string;
     width: number;
-    type: CellFormat;
     numberFormat?: string;
     numberLocale?: string;
     headerStyle?: CellStyle;
@@ -828,6 +820,7 @@ interface ColumnarData
   export interface ColumnarData {
     rowCount: number;
     columns: Record<string, ArrayLike<CellScalar | CellValue>>;
+    columnTypes?: DataColumnTypes;
   }
 
 type CommandFlags
@@ -1451,6 +1444,13 @@ type DataCell
     style?: CellStyle
   };
 
+type DataColumnType
+  export type DataColumnType = "number"
+    | "date";
+
+type DataColumnTypes
+  export type DataColumnTypes = Readonly<Record<string, DataColumnType>>;
+
 interface DataModel
   export interface DataModel {
     relationships: TableRelationship[];
@@ -1464,6 +1464,7 @@ interface DataModel
 interface DataSource
   export interface DataSource {
     readonly capabilities: DataSourceCapabilities;
+    readonly columnTypes?: DataColumnTypes;
     readonly retry?: boolean;
     getRows(request: DataSourceRequest): Promise<DataSourcePage>;
   }
@@ -1492,7 +1493,7 @@ interface DataSourcePage
   export interface DataSourcePage {
     start: number;
     columns: readonly DataSourceColumnBand[];
-    rows: RowData[];
+    rows: readonly RowData[];
     revision?: string | number;
   }
 
@@ -4962,7 +4963,7 @@ class SheetwriteStore
     hideRows: (sheet: SheetId, rows: readonly number[]) => ApplyTransactionResult;
     isPaged: (sheet: SheetId) => boolean;
     isRangeFullyLoaded: (input: Range) => boolean;
-    loadPage: (sheet: SheetId, start: number, columns: readonly DataSourceColumnBand[], rows: readonly RowData[], protect?: (addr: CellAddress) => boolean) => void;
+    loadPage: (sheet: SheetId, page: DataSourcePage, protect?: (addr: CellAddress) => boolean, columnTypes?: DataColumnTypes) => void;
     on: (_evt: "change", fn: ChangeListener) => () => void;
     queryCapability: (sheet: SheetId) => QueryCapability;
     recalculateVolatile: (now?: Date) => void;
@@ -5999,7 +6000,7 @@ function openCsv
   (source: CsvSource, options?: CsvOpenOptions): Promise<OpenedCsv>
 
 function parseCellEntry
-  (raw: string, type: CellFormat, numberFormat?: string, locale?: string): ParsedEntry
+  (raw: string, numberFormat?: string, locale?: string): ParsedEntry
 
 function previewCsv
   (source: CsvSource, options?: CsvPreviewOptions): Promise<CsvPreview>

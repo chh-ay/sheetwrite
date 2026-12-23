@@ -1,6 +1,8 @@
 ---
 title: Data operations
 description: Sort, filter, hide, group and aggregate rows, then set frozen panes and zoom.
+order: 10
+icon: sort
 ---
 
 ```ts prelude="core" partial="requires an initialized grid with Customer and Total columns" title="Show highest totals first"
@@ -32,8 +34,8 @@ host.style.height = "320px";
 const workbook: Workbook = {
   activeSheet: "s",
   sheets: [{ id: "s", name: "Sales", rowCount: 2, columns: [
-    { key: "customer", header: "Customer", width: 140, type: "text" },
-    { key: "total", header: "Total", width: 100, type: "number" },
+    { key: "customer", header: "Customer", width: 140 },
+    { key: "total", header: "Total", width: 100 },
   ] }],
 };
 await initSheetwrite();

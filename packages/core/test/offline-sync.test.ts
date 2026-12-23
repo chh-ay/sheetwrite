@@ -167,7 +167,7 @@ function snapshot(version = 4, row_count = 2): WorkbookSnapshot {
         name: "Sheet 1",
         order: 0,
         rowCount: row_count,
-        columns: [{ key: "value", header: "Value", width: 100, type: "number" }],
+        columns: [{ key: "value", header: "Value", width: 100 }],
         cells: [],
       },
     ],

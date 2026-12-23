@@ -1201,7 +1201,6 @@ describe("XLSX worksheet slicers and timelines", () => {
       key: `column${index + 1}`,
       header: String.fromCharCode(65 + index),
       width: 75,
-      type: "general" as const,
     }));
     const at = (row: number, col: number) => ({
       row,

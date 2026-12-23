@@ -117,7 +117,7 @@ import {
 } from "../find-formatted-texts.js";
 import type { FormulaFunctionMetadata } from "../functions/types.js";
 import { DEFAULT_DISTINCT_VALUES_LIMIT } from "../grid-constants.js";
-import { HostTexts, UnreadTexts, warnDataProblem } from "../host-data.js";
+import { hostColumnType, HostTexts, UnreadTexts, warnDataProblem } from "../host-data.js";
 import {
   cloneCellHyperlink,
   MAX_HYPERLINKS_PER_SHEET,
@@ -215,7 +215,7 @@ import type {
   TableColumnRef,
   TableRelationship,
 } from "../types/data-model.js";
-import type { AggregateOp, ColumnarData, DataSourceColumnBand, RowData } from "../types/data.js";
+import type { AggregateOp, ColumnarData, DataColumnTypes, DataSourcePage } from "../types/data.js";
 import type {
   CalculationSettings,
   DocumentOp,
@@ -1313,11 +1313,10 @@ export class StoreDataEngine {
       end: table.range.end.row + (table.totalsRow ? 0 : 1),
     };
     const { values, formats, counts } = this.distinctEntries(sheet, column_index, 0, rows);
-    const sheet_column = this.sheets.sheetMeta(sheet).columns[column_index];
     const dated = values.every((value, position) => {
       if (value === null) return true;
       if (typeof value !== "number") return false;
-      return numberFormatDateKind(formats[position]) === "date" || sheet_column?.type === "date";
+      return numberFormatDateKind(formats[position]) === "date";
     });
     if (!dated || values.every((value) => value === null)) return "notDates";
     if (values.includes(null)) return "blanks";
@@ -4156,7 +4155,7 @@ export class StoreDataEngine {
 
         meta.columns[patch.col] = next;
         const formats = [next, column].map((side) => cellLook(side).numberFormat);
-        if (formats[0] !== formats[1] || next.type !== column.type) {
+        if (formats[0] !== formats[1]) {
           this.refresh_date_keys({
             sheet: patch.sheet,
             start: { row: 0, col: patch.col },
@@ -5770,10 +5769,9 @@ export class StoreDataEngine {
   /** Bulk-load one rectangular datasource page in one Rust-owned source transaction. */
   loadPage(
     sheet: SheetId,
-    start: number,
-    columns: readonly DataSourceColumnBand[],
-    rows: readonly RowData[],
+    { start, columns, rows }: DataSourcePage,
     protect?: (addr: CellAddress) => boolean,
+    column_types?: DataColumnTypes,
   ): void {
     if (rows.length === 0 || columns.length === 0) return;
     const meta = this.sheets.sheetMeta(sheet);
@@ -5856,7 +5854,7 @@ export class StoreDataEngine {
     const skipped: SkippedCell[] = [];
     const cells = readPageCells(
       meta.columns,
-      { start, bands: columns, rows, rowCount: row_count },
+      { start, bands: columns, rows, rowCount: row_count, columnTypes: column_types },
       (row, col) => {
         address.row = row;
         address.col = col;
@@ -6169,7 +6167,8 @@ export class StoreDataEngine {
       }
       if (source === undefined) continue;
 
-      const host_texts = new HostTexts(column.type);
+      const type = hostColumnType(data.columnTypes, column.key);
+      const host_texts = new HostTexts(type);
       for (let row = 0; row < row_count; row++) {
         const offset = base + row;
         const cell = source[row];
@@ -6191,7 +6190,7 @@ export class StoreDataEngine {
         }
       }
 
-      const unread = new UnreadTexts(column.type);
+      const unread = new UnreadTexts(type);
       host_texts.read((row, value) => {
         if (typeof value === "string") unread.note(value, row);
         write_columnar_value(kinds, numbers, texts, base + row, value);

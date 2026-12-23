@@ -73,7 +73,6 @@ function fixture(): { workbook: Workbook; data: ColumnarData } {
     key: `c${col}`,
     header: `C${col}`,
     width: 90,
-    type: "text" as const,
     renderer: "dom",
   }));
   const sheet = {

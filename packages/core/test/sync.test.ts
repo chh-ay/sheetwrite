@@ -73,7 +73,7 @@ function snapshot(): WorkbookSnapshot {
         name: "Sheet 1",
         order: 0,
         rowCount: 3,
-        columns: [{ key: "value", header: "Value", width: 100, type: "number" }],
+        columns: [{ key: "value", header: "Value", width: 100 }],
         cells: [
           {
             startRow: 0,
@@ -146,7 +146,6 @@ describe("sync coordinator", () => {
       key: `number${col}`,
       header: `Number ${col}`,
       width: 80,
-      type: "number" as const,
     }));
     const workbook = {
       activeSheet: "s1",
