@@ -246,6 +246,22 @@ fn formats_go_by_column_and_a_blank_cell_keeps_its_own() {
     );
 }
 
+/// A file numbers its formats in this order, so equal workbooks give equal files.
+#[test]
+fn styles_are_listed_by_column_and_number() {
+    let mut store = CellStore::new();
+    let sheet = store.add_sheet(2, 40);
+    for (row, style) in (0..40).rev().enumerate() {
+        store.set_number(sheet, row, 0, 1.0, style);
+        store.set_number(sheet, row, 1, 1.0, style);
+    }
+
+    let styles = WorkbookCells::start(&mut store).column_styles(&store, sheet);
+
+    let expected = [0, 1].map(|column| (0..40).map(move |style| (column, style)));
+    assert!(styles.into_iter().eq(expected.into_iter().flatten()));
+}
+
 #[test]
 fn formulas_that_excel_refuses_or_that_start_something_are_not_written() {
     let (mut store, sheet) = loaded();

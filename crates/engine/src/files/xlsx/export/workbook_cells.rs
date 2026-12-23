@@ -1,8 +1,7 @@
 //! All cells of a workbook as they are when its file is started, whatever happens to the workbook
 //! while the file is written.
 
-use std::collections::TryReserveError;
-use std::collections::VecDeque;
+use std::collections::{BTreeSet, TryReserveError, VecDeque};
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use sheetwrite_xlsx::{Error, SheetFault};
@@ -122,10 +121,11 @@ impl WorkbookCells {
     }
 
     /// Each style that a cell of the sheet has, by its column. A column can have a format of its
-    /// own, so the same style can stand for another format there.
+    /// own, so the same style can stand for another format there. They are in order, so that equal
+    /// workbooks give equal files.
     #[must_use]
-    pub fn column_styles(&self, store: &CellStore, sheet: u32) -> FxHashSet<ColumnStyle> {
-        let mut found = FxHashSet::default();
+    pub fn column_styles(&self, store: &CellStore, sheet: u32) -> BTreeSet<ColumnStyle> {
+        let mut found = BTreeSet::new();
         let Some(cells) = self.sheets.get(&sheet) else {
             return found;
         };
