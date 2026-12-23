@@ -8,7 +8,8 @@ const asked = new WeakSet<readonly DataValidationRule[] | DataValidationRule>();
 /**
  * Starts loading the engine code that formulas wait for, and the code of new
  * validation rules in `sheets`: a rule runs only when it checks an entry, and
- * lets the entry pass while its code is missing.
+ * lets the entry pass while its code is missing. It runs as a store opens and
+ * after each change, so it also tries code again that failed to load.
  */
 export function requestMissingCode(sheets: readonly Sheet[]): void {
   for (const { validationRules: rules } of sheets) {
@@ -26,5 +27,5 @@ export function requestMissingCode(sheets: readonly Sheet[]): void {
     }
   }
 
-  requestEngineFamilies();
+  requestEngineFamilies({ retry: true });
 }

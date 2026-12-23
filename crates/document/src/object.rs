@@ -15,6 +15,7 @@ use crate::object_type::ObjectType;
 use crate::on_demand_object::{read_family, BoxedOnDemandObject, OnDemandObject};
 use crate::protected_range::ProtectedRange;
 use crate::record::{Fields, ObjectWriter, Record};
+use crate::spill_holder::SpillHolder;
 use crate::tabs::Tabs;
 
 /// The types whose code is always there. Each is a `record!` with a field
@@ -163,6 +164,7 @@ resident_objects! {
     Link,
     Merge,
     ProtectedRange,
+    SpillHolder,
 }
 
 impl From<OnDemandObject> for DocumentObject {
@@ -196,7 +198,7 @@ impl DocumentObject {
         match self {
             Self::OnDemand(_) => true,
             Self::ProtectedRange(range) => range.locked_when.is_some(),
-            Self::Note(_) | Self::Link(_) | Self::Merge(_) => false,
+            Self::Note(_) | Self::Link(_) | Self::Merge(_) | Self::SpillHolder(_) => false,
         }
     }
 }

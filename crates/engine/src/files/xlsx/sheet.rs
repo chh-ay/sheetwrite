@@ -1,5 +1,5 @@
 use rustc_hash::FxHashSet;
-use sheetwrite_base::Area;
+use sheetwrite_base::{Area, CellError};
 use sheetwrite_document::{BlockCell, BlockFormula};
 use sheetwrite_xlsx::{Input, PlacedBlock, Problem, RowSettings, SheetReader, Table};
 
@@ -31,6 +31,14 @@ pub(super) struct LoadedSheet {
     column_formats: ColumnFormats,
     /// Array formulas entered with Ctrl+Shift+Enter that fill several cells.
     old_arrays: Vec<CellKey>,
+    /// The array formulas that fill several cells or were saved as `#SPILL!`.
+    spills: Vec<(CellKey, SavedSpill)>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SavedSpill {
+    Filled,
+    Blocked,
 }
 
 /// Each column with each cell format that its cells have.
@@ -80,6 +88,7 @@ impl LoadedSheet {
             problems: Vec::new(),
             column_formats: ColumnFormats::default(),
             old_arrays: Vec::new(),
+            spills: Vec::new(),
         }
     }
 
@@ -117,6 +126,7 @@ impl LoadedSheet {
         self.rows = reader.rows().to_vec();
         self.markup = reader.take_markup();
         self.problems = reader.problems().to_vec();
+        self.spills.sort_unstable_by_key(|(at, _)| *at);
         Ok(())
     }
 
@@ -126,6 +136,16 @@ impl LoadedSheet {
 
     pub(super) fn old_arrays(&self) -> &[CellKey] {
         &self.old_arrays
+    }
+
+    /// The formulas that filled their cells although an earlier one, saved as `#SPILL!`, may want
+    /// them too. Row by row is the order in which spills take cells without a mark.
+    pub(super) fn spill_holders(&self) -> impl Iterator<Item = CellKey> + '_ {
+        let spills = self.spills.iter();
+        let after_blocked = spills.skip_while(|(_, saved)| *saved == SavedSpill::Filled);
+        after_blocked
+            .filter(|(_, saved)| *saved == SavedSpill::Filled)
+            .map(|(at, _)| *at)
     }
 
     /// How many cells have a value, a formula or a format of their own.
@@ -273,6 +293,14 @@ impl LoadedSheet {
             let is_one_cell = filled.rows.get() == 1 && filled.columns.get() == 1;
             if !is_one_cell && self.formulas.is_old_array(at) {
                 self.old_arrays.push(at);
+            }
+
+            if matches!(formula.saved(), Some(BlockCell::Error(CellError::Spill))) {
+                self.spills.push((at, SavedSpill::Blocked));
+            } else if !is_one_cell {
+                self.spills.push((at, SavedSpill::Filled));
+            } else {
+                // One value has no cell to fight over.
             }
 
             let last_row = at.0 + filled.rows.get() - 1;
