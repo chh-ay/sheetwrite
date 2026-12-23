@@ -2,7 +2,8 @@
 //! Excel 16.0.20625, except where a comment says otherwise.
 
 use super::*;
-use crate::tests::support::set_header_table;
+use crate::sheet_handle::SheetHandle;
+use crate::tests::support::{decode_window, set_header_table};
 
 #[test]
 fn row_and_column_list_every_row_or_column() {
@@ -106,6 +107,36 @@ fn a_list_has_every_row_and_pairs_with_empty_cells_past_the_sheet() {
         ),
         ("=LET(x,Data!A1:A1000,SUMPRODUCT((x=3)*ROW(x)))", "3"),
     ]);
+}
+
+/// Neither calculates the formula of the cell it stands in.
+#[test]
+fn a_preview_and_a_conditional_rule_pair_lists_like_a_cell() {
+    const PAIR: &str = "=SUMPRODUCT((Data!$A$1:$A$1000=3)*ROW(Data!$A$1:$A$1000))";
+    let (mut store, report) = data_workbook(2, 3);
+    store.set_formula(report, 0, 0, "=SUM(Data!A1:A20)", 0);
+    store.commit_sources();
+
+    for (source, expected) in [(PAIR, 3.0), ("=SUM(ROW(Data!A1:A20))", 210.0)] {
+        for column in 0..2 {
+            let preview = store.preview_formula(SheetHandle::from_raw(report), 0, column, source);
+            assert_eq!(preview.number(), expected, "{source} in column {column}");
+        }
+    }
+
+    store.set_conditional_rules(
+        report,
+        &[6],
+        &[0, 0, 2, 0],
+        &[0.0],
+        vec![format!("{PAIR}=ROW(A1)")],
+        &[0],
+        &[],
+        Vec::new(),
+        &[],
+    );
+    let window = decode_window(store.get_window(report, 0, 3, &[0]));
+    assert_eq!(window.cond_matches, vec![0, 0, 1], "only row 3 matches");
 }
 
 /// By arithmetic from the recorded lists: how workbooks use ROW and COLUMN.

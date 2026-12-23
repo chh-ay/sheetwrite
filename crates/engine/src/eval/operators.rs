@@ -98,21 +98,19 @@ pub(super) enum Operand {
 
 impl Operand {
     /// `op` applied to every element.
-    fn with_unary(self, op: UnaryOp) -> FormulaResult<Self> {
-        let mut operands = [self];
-        let past_end = rest_of_result(&mut operands, |rest| match rest {
-            [Some(value)] => Some(unary(op, value)),
-            _ => None,
+    fn with_unary(mut self, op: UnaryOp) -> FormulaResult<Self> {
+        let past_end = rest_of_result(std::slice::from_mut(&mut self), &|rest, row, column| {
+            rest[0].at(row, column).map(|value| unary(op, value))
         })?;
 
-        let [operand] = operands;
-        Ok(match operand {
+        Ok(match self {
             Self::Scalar(value) => Self::Scalar(unary(op, &value)),
             Self::Array(mut matrix) => {
                 for value in &mut matrix.values {
                     *value = unary(op, value);
                 }
-                Self::Array(matrix.with_past_end(past_end))
+                matrix.past_end = past_end;
+                Self::Array(matrix)
             }
         })
     }
@@ -163,13 +161,13 @@ impl Operand {
     pub(super) fn at(&self, row: usize, column: usize) -> Option<&Value> {
         match self {
             Self::Scalar(value) => Some(value),
-            Self::Array(matrix) => match &matrix.past_end {
-                None => matrix.get(
-                    if matrix.rows == 1 { 0 } else { row },
-                    if matrix.columns == 1 { 0 } else { column },
-                ),
-                Some(past_end) => past_end.element(matrix, row, column),
-            },
+            Self::Array(matrix) => {
+                let row = if matrix.rows == 1 { 0 } else { row };
+                let column = if matrix.columns == 1 { 0 } else { column };
+                matrix
+                    .get(row, column)
+                    .or_else(|| matrix.element_past(row, column))
+            }
         }
     }
 }
@@ -298,15 +296,15 @@ fn combined(
     }
 
     let mut operands = [left, right];
-    let past_end = rest_of_result(&mut operands, |rest| match rest {
-        [Some(left_value), Some(right_value)] => Some(apply(left_value, right_value)),
-        [Some(value), None] if ignores_number(operator, value) => {
-            Some(apply(value, &Value::Number(1.0)))
-        }
-        [None, Some(value)] if ignores_number(operator, value) => {
-            Some(apply(&Value::Number(1.0), value))
-        }
-        _ => None,
+    let past_end = rest_of_result(&mut operands, &|rest, row, column| {
+        let number = &Value::Number(1.0);
+        let (left_value, right_value) = match (rest[0].at(row, column), rest[1].at(row, column)) {
+            (Some(left_value), Some(right_value)) => (left_value, right_value),
+            (Some(value), None) if ignores_number(operator, value) => (value, number),
+            (None, Some(value)) if ignores_number(operator, value) => (number, value),
+            _ => return None,
+        };
+        Some(apply(left_value, right_value))
     })?;
     let [left, right] = operands;
 

@@ -11,13 +11,13 @@
 //! argument with more than one but fewer rows or columns than that gives
 //! #N/A outside itself, and the scalar rule picks each element.
 
-use std::cell::Cell;
 use std::cmp::Ordering;
+use std::ops::Range;
 
 use crate::calc::{Ast, Func};
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
-use crate::types::{FormulaError, Value};
+use crate::types::{FormulaError, FormulaResult, Value};
 
 use super::array::{ast_produces_array, Shapes};
 use super::lookup::positive_index;
@@ -158,26 +158,37 @@ impl Branching {
     }
 }
 
-impl Branching {
-    /// [`Self::pick`] for the elements past the end of the arrays. `None` when
-    /// it needs one that differs from row to row.
-    fn pick_rest(self, arguments: &[Ast], rest: &[Option<&Value>]) -> Option<Value> {
-        let is_known = Cell::new(true);
-        let element = |index: usize| match rest.get(index) {
-            Some(Some(value)) => (*value).clone(),
-            Some(None) => {
-                is_known.set(false);
-                Value::Blank
-            }
-            None => Value::Error(FormulaError::Na),
-        };
+/// The elements of a lifted call in `rows` and `columns`, row by row: `#N/A`
+/// outside an operand with fewer of them. `bytes` counts their texts.
+#[inline(never)]
+fn lifted_elements(
+    kind: Branching,
+    arguments: &[Ast],
+    operands: &[Operand],
+    (rows, columns): (Range<usize>, Range<usize>),
+    bytes: &mut usize,
+) -> FormulaResult<Vec<Value>> {
+    let element = |row: usize, column: usize, index: usize| {
+        operands
+            .get(index)
+            .and_then(|operand| operand.at(row, column))
+            .cloned()
+            .unwrap_or(Value::Error(FormulaError::Na))
+    };
 
-        let value = match self.pick(arguments, element) {
-            Pick::Argument(index) => element(index),
-            Pick::Value(value) => value,
-        };
-        is_known.get().then_some(value)
+    let mut values = Vec::with_capacity(rows.len() * columns.len());
+    for row in rows {
+        for column in columns.clone() {
+            let value = match kind.pick(arguments, |index| element(row, column, index)) {
+                Pick::Argument(index) => element(row, column, index),
+                Pick::Value(value) => value,
+            };
+            add_text_bytes(bytes, &value)?;
+            values.push(value);
+        }
     }
+
+    Ok(values)
 }
 
 /// The end of SWITCH's case and result pairs; an even argument count ends
@@ -434,7 +445,19 @@ impl CellStore {
             };
             operands.push(operand);
         }
-        let past_end = rest_of_result(&mut operands, |rest| kind.pick_rest(arguments, rest))?;
+        // A list has no element here, and #N/A shows that the rule read it.
+        // IFERROR and IFNA would answer that #N/A.
+        let past_end = rest_of_result(&mut operands, &|rest, row, column| {
+            let is_answered = matches!(kind, Branching::IfError | Branching::IfNa);
+            let has_list = rest.iter().any(|operand| operand.at(row, column).is_none());
+            let cell = (row..row + 1, column..column + 1);
+            let value = lifted_elements(kind, arguments, rest, cell, &mut 0)
+                .ok()?
+                .pop()?;
+            let reads_list =
+                has_list && (is_answered || matches!(value, Value::Error(FormulaError::Na)));
+            (!reads_list).then_some(value)
+        })?;
 
         let (mut rows, mut columns, mut operand_bytes) = (1, 1, 0_usize);
         for operand in &operands {
@@ -448,25 +471,9 @@ impl CellStore {
 
         let cells = EvalMatrix::validate_shape(rows, columns, 1, operand_bytes)?;
         let mut bytes = operand_bytes + cells * size_of::<Value>();
-        let mut values = Vec::with_capacity(cells);
-        // Argument `index` at (`row`, `column`); `#N/A` outside a smaller one.
-        let element = |row: usize, column: usize, index: usize| {
-            operands
-                .get(index)
-                .and_then(|operand| operand.at(row, column))
-                .cloned()
-                .unwrap_or(Value::Error(FormulaError::Na))
-        };
-        for row in 0..rows {
-            for column in 0..columns {
-                let value = match kind.pick(arguments, |index| element(row, column, index)) {
-                    Pick::Argument(index) => element(row, column, index),
-                    Pick::Value(value) => value,
-                };
-                add_text_bytes(&mut bytes, &value)?;
-                values.push(value);
-            }
-        }
+        let area = (0..rows, 0..columns);
+        let values = lifted_elements(kind, arguments, &operands, area, &mut bytes)?;
+
         Ok(EvalMatrix::new(rows, columns, values).with_past_end(past_end))
     }
 }

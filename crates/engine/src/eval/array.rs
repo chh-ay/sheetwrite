@@ -221,7 +221,9 @@ impl UniqueItems {
 }
 
 impl CellStore {
-    /// An array expression as one matrix. `None` for a scalar expression.
+    /// An array expression as one matrix, for a function that takes all of it.
+    /// `None` for a scalar expression. Built from the operand form, because each
+    /// further form compiles all of [`Self::eval_array`] once more.
     pub(super) fn eval_dynamic_array(
         &self,
         ast: &Ast,
@@ -229,7 +231,8 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Option<Result<EvalMatrix, FormulaError>> {
-        self.eval_array(ast, sheet, pass, depth)
+        self.eval_array::<Operand>(ast, sheet, pass, depth)
+            .map(|operand| operand?.into_matrix().settled())
     }
 
     /// An array expression as rows of one base. The row steps (FILTER, SORT,
@@ -472,7 +475,6 @@ impl CellStore {
             {
                 self.formula_info_matrix(*func, arguments, EvalAt::new(sheet, depth + 1), pass)
             }
-            // Out of line; `eval_lifted_family` says why.
             Ast::Func(func @ (Func::Row | Func::Column), arguments, _)
                 if ast_produces_array(ast, pass.shapes(self.name_scope(sheet))) =>
             {
@@ -483,6 +485,7 @@ impl CellStore {
                     pass,
                 )
             }
+            // Out of line; `eval_lifted_family` says why.
             Ast::Func(..) => self.eval_lifted_family(ast, sheet, pass, depth + 1)?,
             _ => return None,
         };
@@ -984,8 +987,7 @@ impl CellStore {
 }
 
 /// The form an array dispatch returns, each checked against the array byte
-/// budget: a matrix for callers that read every value, a spill included, or
-/// rows of one base for a row step's argument.
+/// budget: an operand, or rows of one base for a row step's argument.
 pub(super) trait ArrayResult: Sized {
     fn computed(matrix: EvalMatrix) -> Result<Self, FormulaError>;
     /// The rows a row step kept.
@@ -1021,27 +1023,6 @@ impl ArrayResult for Operand {
     }
 }
 
-impl ArrayResult for EvalMatrix {
-    fn computed(matrix: Self) -> Result<Self, FormulaError> {
-        let matrix = matrix.settled()?;
-        matrix.validate_copies(1)?;
-        Ok(matrix)
-    }
-
-    fn rows(rows: ValueRows) -> Result<Self, FormulaError> {
-        Self::computed(rows.into_matrix())
-    }
-
-    fn shared(
-        extent: Extent,
-        values: &Rc<[Value]>,
-        past_end: Option<&Rc<PastEnd>>,
-    ) -> Result<Self, FormulaError> {
-        let matrix = Self::new(extent.rows, extent.columns, values.to_vec());
-        Self::computed(matrix.with_past_end(past_end.cloned()))
-    }
-}
-
 impl ArrayResult for ValueRows {
     fn computed(matrix: EvalMatrix) -> Result<Self, FormulaError> {
         let matrix = matrix.settled()?;
@@ -1062,7 +1043,7 @@ impl ArrayResult for ValueRows {
         past_end: Option<&Rc<PastEnd>>,
     ) -> Result<Self, FormulaError> {
         if past_end.is_some_and(|past_end| past_end.is_listed) {
-            return <EvalMatrix as ArrayResult>::shared(extent, values, past_end).map(Self::matrix);
+            return Self::computed(Operand::shared(extent, values, past_end)?.into_matrix());
         }
         Ok(Self::shared(extent.rows, extent.columns, Rc::clone(values)))
     }

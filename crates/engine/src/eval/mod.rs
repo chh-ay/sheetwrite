@@ -1062,7 +1062,9 @@ impl CellStore {
                         Err(error) => break 'collect Err(error),
                     }
                 } else if produces_array_with(argument, || pass.shapes(self.name_scope(sheet))) {
-                    match self.eval_dynamic_array(argument, sheet, pass, depth + 1) {
+                    let call = (func, arguments.len());
+                    let at = EvalAt::new(sheet, depth + 1);
+                    match self.eval_folded_array(call, argument, at, pass) {
                         Some(Ok(matrix)) => {
                             if let Err(error) = matrix.validate_copies(2) {
                                 break 'collect Err(error);
