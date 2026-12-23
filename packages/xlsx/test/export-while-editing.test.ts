@@ -148,8 +148,8 @@ describe("an export while the user edits", () => {
               name: "Host",
               rowCount: ROWS,
               columns: [
-                { key: "number", header: "Number", width: 80, type: "general" },
-                { key: "text", header: "Text", width: 80, type: "general" },
+                { key: "number", header: "Number", width: 80 },
+                { key: "text", header: "Text", width: 80 },
               ],
             },
           ],

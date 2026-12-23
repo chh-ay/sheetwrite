@@ -78,8 +78,8 @@ const workbook: Workbook = {
       name: "Sheet1",
       rowCount: 4,
       columns: [
-        { key: "name", header: "Name", width: 160, type: "text" },
-        { key: "score", header: "Score", width: 100, type: "number" },
+        { key: "name", header: "Name", width: 160 },
+        { key: "score", header: "Score", width: 100 },
       ],
       conditionalFormats: rules,
     },

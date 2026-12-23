@@ -90,7 +90,6 @@ function new_columns(count: number, prefix: string): Column[] {
     key: `${prefix}${index}`,
     header: `${prefix}${index}`,
     width: 80,
-    type: "text",
   }));
 }
 

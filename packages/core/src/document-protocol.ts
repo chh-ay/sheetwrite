@@ -86,7 +86,6 @@ import { MAX_SLICERS_PER_SHEET, sanitizeSlicer, slicerAdmitted } from "./slicers
 import { DYNAMIC_DATE_FILTERS, validFilterCondition } from "./store/autofilter.js";
 import { MAX_VALIDATION_RULES, normalizeMerge, rangeInSheet } from "./store/ranges.js";
 import { preparedRestore } from "./transaction-preparation.js";
-import type { CellFormat } from "./types/cell.js";
 import type { MergeRange, Range } from "./types/coordinates.js";
 import type {
   CalculationSettings,
@@ -126,15 +125,6 @@ import {
 
 /** Current workbook snapshot schema version accepted by Sheetwrite. */
 export const WORKBOOK_SCHEMA_VERSION = 1 as const;
-
-/** Every column type a snapshot or patch may name. */
-const COLUMN_TYPES: readonly string[] = [
-  "general",
-  "text",
-  "number",
-  "date",
-  "currency",
-] satisfies readonly CellFormat[];
 
 /** Excel's iteration count for a new workbook. */
 export const DEFAULT_MAX_ITERATIONS = 100;
@@ -1020,6 +1010,18 @@ export function assertWorkbookAllocationLimits(
     );
   }
 
+  const typed = workbook.sheets
+    .flatMap(({ columns }) => columns)
+    .find((column) => "type" in column && column.type !== undefined);
+  if (typed) {
+    throw new SheetwriteError(
+      "invalid-argument",
+      "snapshot-allocate",
+      errorMessage("column-type", `${NO_COLUMN_TYPE} ("${typed.key}")`),
+      { context: { column: typed.key } },
+    );
+  }
+
   const placed: DenseStorageCells = { dense: 0, local: 0 };
   let metadata_entries = workbook.namedRanges?.length ?? 0;
   if (metadata_entries > limits.maxMetadataEntries) {
@@ -1394,6 +1396,9 @@ function validate_cell_value_shape(
   invalid(errors, `${path}.kind`, "Cell value kind must be literal, error, or formula");
 }
 
+const NO_COLUMN_TYPE =
+  "A column has no type. Its numberFormat decides how typing is read (`@` keeps text), and columnTypes of the data which texts are numbers or dates";
+
 const NUMBER_FORMAT_PLACE =
   "A column's number format is its numberFormat, not a field of its cellStyle";
 
@@ -1418,10 +1423,7 @@ function validate_column_shape(
   if ((!patch || width !== undefined) && (!finiteNumber(width) || width < 0)) {
     invalid(errors, `${path}.width`, "Column width must be finite and non-negative");
   }
-  const type = ownValue(column, "type");
-  if ((!patch || type !== undefined) && !COLUMN_TYPES.includes(String(type))) {
-    invalid(errors, `${path}.type`, "Column type is invalid");
-  }
+  if (ownValue(column, "type") !== undefined) invalid(errors, `${path}.type`, NO_COLUMN_TYPE);
   checkFields(column, path, errors, COLUMN_OPTIONAL_FIELDS);
   for (const key of ["headerStyle", "cellStyle"]) {
     const style = ownValue(column, key);

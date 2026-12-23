@@ -114,7 +114,13 @@ import type {
   TableColumnRef,
   TableRelationship,
 } from "./types/data-model.js";
-import type { AggregateOp, ColumnarData, DataSourceColumnBand, RowData } from "./types/data.js";
+import type {
+  AggregateOp,
+  ColumnarData,
+  DataColumnTypes,
+  DataSourceColumnBand,
+  RowData,
+} from "./types/data.js";
 import type {
   CommitReason,
   DocumentOp,
@@ -1398,17 +1404,21 @@ export class SheetwriteStore implements Store {
     return this.engine.removeSheetFormulaIdentity(sheet);
   }
 
-  /** Writes rows a data source returned, starting at row `start`. Cells for which `protect` returns `true` keep their value. */
+  /**
+   * Writes rows a data source returned, starting at row `start`. Cells for which
+   * `protect` returns `true` keep their value; `columnTypes` are the source's.
+   */
   loadPage(
     sheet: SheetId,
     start: number,
     columns: readonly DataSourceColumnBand[],
     rows: readonly RowData[],
     protect?: (addr: CellAddress) => boolean,
+    columnTypes?: DataColumnTypes,
   ): void {
     this.assert_engine_running();
     try {
-      this.engine.loadPage(sheet, start, columns, rows, protect);
+      this.engine.loadPage(sheet, start, columns, rows, protect, columnTypes);
     } catch (error) {
       throw this.stop_on_trap(error);
     }

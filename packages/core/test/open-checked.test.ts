@@ -30,7 +30,7 @@ function workbook(value: number): WorkbookSnapshot {
         name: "Opened",
         order: 0,
         rowCount: 1,
-        columns: [{ key: "value", header: "Value", width: 100, type: "number" }],
+        columns: [{ key: "value", header: "Value", width: 100 }],
         cells: [
           {
             startRow: 0,

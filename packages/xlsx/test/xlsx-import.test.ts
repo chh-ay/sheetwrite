@@ -59,7 +59,6 @@ function round_trip_workbook(): WorkbookSnapshot {
               key: "when",
               header: "When",
               width: 111,
-              type: "date",
               numberFormat: "mmm d, yyyy h:mm AM/PM",
               numberLocale: "en-US",
               headerStyle: { bold: true, backgroundColor: "#EEEEEE" },
@@ -69,7 +68,6 @@ function round_trip_workbook(): WorkbookSnapshot {
               key: "amount",
               header: "Amount",
               width: 88,
-              type: "currency",
               numberFormat: '$#,##0.00;[Red]($#,##0.00);"-"',
             },
           ],
@@ -107,9 +105,7 @@ function round_trip_workbook(): WorkbookSnapshot {
           cells: [inputs],
         }),
         sheet("calc", "Calc", [[formula("=SUM(Inputs!B1:B2)")], [formula("=Inputs!B1")]], {
-          columns: [
-            { key: "result", header: "Result", width: 100, type: "number", numberFormat: "0.00" },
-          ],
+          columns: [{ key: "result", header: "Result", width: 100, numberFormat: "0.00" }],
         }),
       ],
       { activeSheet: "calc", namedRanges: [{ name: "InputAmounts", range: amounts }] },
@@ -176,7 +172,6 @@ describe("independent XLSX corpus", () => {
     expect([inputs.frozenRows, inputs.frozenCols]).toEqual([1, 1]);
     expect(inputs.merges).toContainEqual({ r0: 1, c0: 3, r1: 1, c1: 4 });
     const currency = inputs.columns[1];
-    expect(currency?.type).toBe("currency");
     expect(currency?.numberFormat).toContain("$#,##0.00");
     expect(formatNumber(2, currency?.numberFormat ?? "")).toBe("$2.00");
     expect(inputs.columns[4]?.visible).toBe(false);
@@ -223,9 +218,9 @@ describe("table XLSX interchange", () => {
           name: "S",
           rowCount: 3,
           columns: [
-            { key: "a", header: "__proto__", width: 80, type: "text" },
-            { key: "b", header: "__proto__", width: 80, type: "number" },
-            { key: "c", header: "constructor", width: 80, type: "text" },
+            { key: "a", header: "__proto__", width: 80 },
+            { key: "b", header: "__proto__", width: 80 },
+            { key: "c", header: "constructor", width: 80 },
           ],
         },
       ],

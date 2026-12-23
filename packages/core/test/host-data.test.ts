@@ -6,14 +6,14 @@ import { type HostValue, plainNumber, readHostTexts } from "../src/host-data.js"
 import { ENTRY_NUMBER, readColumnTexts } from "../src/number-texts.js";
 import { SheetwriteStore } from "../src/store.js";
 import { installCanvasTestStubs } from "../src/testing.js";
-import type { CellFormat, CellScalar, Problem, Workbook } from "../src/types.js";
+import type { CellScalar, DataColumnType, Problem, RowData, Workbook } from "../src/types.js";
 import { mountHost } from "./fixtures.js";
 
 beforeAll(async () => {
   await initSheetwrite();
 });
 
-function read(type: CellFormat, texts: readonly HostValue[]): readonly HostValue[] {
+function read(type: DataColumnType | undefined, texts: readonly HostValue[]): readonly HostValue[] {
   const values = [...texts];
   readHostTexts(values, type);
   return values;
@@ -26,15 +26,13 @@ describe("texts of host data", () => {
     const texts = ["1234.50", " 7 ", "1,234.5", "-3", "1e5", "0.30000000000000004", "", "TRUE"];
     const numbers = [1234.5, 7, 1234.5, -3, 100_000, 0.1 + 0.2, null, true];
     expect(read("number", texts)).toEqual(numbers);
-    expect(read("currency", texts)).toEqual(numbers);
-    expect(read("currency", ["$1,234.50", "($5)"])).toEqual([1234.5, -5]);
+    expect(read("number", ["$1,234.50", "($5)"])).toEqual([1234.5, -5]);
 
     expect(read("number", ["5\n", "\t1,5 "])).toEqual([5, "\t1,5 "]);
 
     // 59,00 was 5,900 before, and 1,2,3 was 123.
     const kept = ["59,00", "1,2,3", "£5", "5 apples", "=1+1", "1/5/2025"];
     expect(read("number", kept)).toEqual(kept);
-    expect(read("currency", kept)).toEqual(kept);
   });
 
   it("reads a plain number as the engine does", () => {
@@ -102,9 +100,7 @@ describe("texts of host data", () => {
 
   it("reads only blanks and booleans in other columns", () => {
     const texts = ["5", " x ", "1/5/2025", "  ", "false", "=A1"];
-    for (const type of ["general", "text"] as const) {
-      expect(read(type, texts)).toEqual(["5", " x ", "1/5/2025", null, false, "=A1"]);
-    }
+    expect(read(undefined, texts)).toEqual(["5", " x ", "1/5/2025", null, false, "=A1"]);
   });
 });
 
@@ -117,13 +113,15 @@ function workbook(row_count: number): Workbook {
         name: "Order list",
         rowCount: row_count,
         columns: [
-          { key: "price", header: "Price", width: 100, type: "currency" },
-          { key: "due", header: "Due", width: 100, type: "date" },
+          { key: "price", header: "Price", width: 100 },
+          { key: "due", header: "Due", width: 100 },
         ],
       },
     ],
   };
 }
+
+const COLUMN_TYPES = { price: "number", due: "date" } as const;
 
 const PRICE_PROBLEM = {
   code: "not-converted",
@@ -131,19 +129,19 @@ const PRICE_PROBLEM = {
   at: "'Order list'!A2",
   count: 2,
   places: ["'Order list'!A2", "'Order list'!A3"],
-  message: 'Column A holds amounts, but "59,00" isn\'t one and stays text.',
+  message: 'Column A holds numbers, but "59,00" isn\'t one and stays text.',
 } as const;
 
 describe("texts with a space, a tab or a line break around them", () => {
-  const cases: readonly (readonly [CellFormat, readonly string[], readonly CellScalar[]])[] = [
+  const cases: readonly (readonly [DataColumnType, readonly string[], readonly CellScalar[]])[] = [
     ["number", ["n/a ", "open", "closed"], ["n/a ", "open", "closed"]],
     ["number", ["1", "\t5", "3", "\n1,234 ", "x"], [1, 5, 3, 1234, "x"]],
-    ["currency", ["\t12.50", " \t", "$5\n", "late"], [12.5, null, 5, "late"]],
+    ["number", ["\t12.50", " \t", "$5\n", "late"], [12.5, null, 5, "late"]],
     ["date", ["soon ", "later", "2026-01-15\n", "never"], ["soon ", "later", 46_037, "never"]],
   ];
 
   it.each(cases)("keep their rows in a %s column: %j", (type, texts, expected) => {
-    const columns = [{ key: "a", header: "A", width: 90, type }];
+    const columns = [{ key: "a", header: "A", width: 90 }];
     const book = () => ({
       activeSheet: "s",
       sheets: [{ id: "s", name: "S", rowCount: texts.length, columns: [...columns] }],
@@ -155,7 +153,7 @@ describe("texts with a space, a tab or a line break around them", () => {
       return values;
     };
 
-    const data = { rowCount: texts.length, columns: { a: texts } };
+    const data = { rowCount: texts.length, columns: { a: texts }, columnTypes: { a: type } };
     expect(loaded(new SheetwriteStore(book(), data, quiet))).toEqual([...expected]);
 
     const paged = new SheetwriteStore(book(), undefined, { storage: "paged", ...quiet });
@@ -164,6 +162,8 @@ describe("texts with a space, a tab or a line break around them", () => {
       0,
       [{ start: 0, end: 1, keys: ["a"] }],
       texts.map((a) => ({ a })),
+      undefined,
+      { a: type },
     );
     expect(loaded(paged)).toEqual([...expected]);
   });
@@ -172,7 +172,11 @@ describe("texts with a space, a tab or a line break around them", () => {
 describe("a text that doesn't fit its column", () => {
   it("is reported once for the column when columnar data loads", () => {
     const problems: Problem[] = [];
-    const data = { rowCount: 3, columns: { price: ["5.5", "59,00", "£5"], due: ["2024-02-29"] } };
+    const data = {
+      rowCount: 3,
+      columns: { price: ["5.5", "59,00", "£5"], due: ["2024-02-29"] },
+      columnTypes: COLUMN_TYPES,
+    };
     const store = new SheetwriteStore(workbook(3), data, {
       onDataProblem: (problem) => problems.push(problem),
     });
@@ -190,11 +194,13 @@ describe("a text that doesn't fit its column", () => {
       onDataProblem: (problem) => problems.push(problem),
     });
     const bands = [{ start: 0, end: 2, keys: ["price", "due"] }];
-    store.loadPage("s", 0, bands, [
+    const load = (start: number, rows: RowData[]) =>
+      store.loadPage("s", start, bands, rows, undefined, COLUMN_TYPES);
+    load(0, [
       { price: "1", due: null },
       { price: "59,00", due: null },
     ]);
-    store.loadPage("s", 2, bands, [
+    load(2, [
       { price: "60,00", due: "2024-02-29" },
       { price: "2", due: null },
     ]);
@@ -210,7 +216,11 @@ describe("a text that doesn't fit its column", () => {
     const restore_stubs = installCanvasTestStubs();
     const warn = spyOn(console, "warn").mockImplementation(() => {});
     try {
-      const data = { rowCount: 3, columns: { price: ["5.5", "59,00", "£5"] } };
+      const data = {
+        rowCount: 3,
+        columns: { price: ["5.5", "59,00", "£5"] },
+        columnTypes: COLUMN_TYPES,
+      };
       const grid = createGrid(mountHost(), { workbook: workbook(3), data });
       const problems: Problem[] = [];
       grid.on("data-problem", (problem) => problems.push(problem));

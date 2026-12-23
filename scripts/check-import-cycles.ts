@@ -307,7 +307,6 @@ export const PUBLIC_TYPE_DOMAINS: Readonly<Record<string, PublicTypeDomain>> = {
       "CellBorders",
       "CellDiagonalBorder",
       "CellErrorCode",
-      "CellFormat",
       "CellGradientFill",
       "CellGradientStop",
       "CellPatternStyle",

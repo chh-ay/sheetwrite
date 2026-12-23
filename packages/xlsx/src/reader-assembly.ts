@@ -55,7 +55,7 @@ function snapshot_columns(
     else delete column.cellStyle;
     const definition = source.columns.get(col);
     if (definition) {
-      for (const property of ["width", "visible", "numberFormat", "type"] as const) {
+      for (const property of ["width", "visible", "numberFormat"] as const) {
         const value = definition[property];
         // Preserve subpixel Sheetwrite widths only while the native column
         // still represents the metadata width; native edits remain authoritative.
@@ -71,11 +71,7 @@ function snapshot_columns(
         if (value !== undefined) Object.assign(column, { [property]: structuredClone(value) });
       }
     }
-    // A `text` column is General in Excel (see `writer-sheet.ts`), so cells
-    // without a format leave its type to the metadata.
-    const unformatted = native_column.type === "general" && !native_column.numberFormat;
-    if (source.columnFormats.has(col) && !(unformatted && column.type === "text")) {
-      column.type = native_column.type;
+    if (source.columnFormats.has(col)) {
       if (native_column.numberFormat) column.numberFormat = native_column.numberFormat;
       else delete column.numberFormat;
     }

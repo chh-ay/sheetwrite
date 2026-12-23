@@ -69,34 +69,38 @@ export function openAutoFilterMenu(host: AutoFilterHost, row: number, col: numbe
 }
 
 /**
- * Whether a column's dropdown offers Number, Text or Date Filters. As in
- * Excel, the kind of most listed values wins: a number that `formats` shows as
- * a date is a date. A date column is dates; a column with no values goes by
- * its format and type.
+ * Whether a column's dropdown offers Number, Text or Date Filters. As recorded
+ * in Excel, the kind of most listed values wins, and of equally many text goes
+ * before numbers and numbers before dates. A number that `formats` shows as a
+ * date is a date. Truth values alone are numbers. A column with no values goes
+ * by its format.
  */
 export function filterColumnKind(
   column: Column | undefined,
   values: readonly CellScalar[],
   formats: readonly (string | undefined)[],
 ): "number" | "text" | "date" {
-  if (column?.type === "date") return "date";
   let dates = 0;
   let numbers = 0;
   let texts = 0;
+  let truth_values = 0;
   for (const [index, value] of values.entries()) {
     if (typeof value === "number") {
       if (DATE_FORMAT.test(formats[index] ?? "")) dates++;
       else numbers++;
+    } else if (typeof value === "boolean") {
+      truth_values++;
     } else if (value !== null && value !== "") {
       texts++;
     }
   }
-  if (dates + numbers + texts === 0) {
-    if (DATE_FORMAT.test(cellLook(column).numberFormat ?? "")) return "date";
-    return column?.type === "number" || column?.type === "currency" ? "number" : "text";
+  if (dates + texts === 0) {
+    if (numbers + truth_values > 0) return "number";
+    return DATE_FORMAT.test(cellLook(column).numberFormat ?? "") ? "date" : "text";
   }
-  if (dates >= numbers && dates >= texts) return "date";
-  return numbers >= texts ? "number" : "text";
+  texts += truth_values;
+  if (texts >= numbers && texts >= dates) return "text";
+  return numbers >= dates ? "number" : "date";
 }
 
 /**
@@ -152,7 +156,7 @@ function auto_filter_request(
         : format(header_value),
     kind,
     // As in Excel, only numbers that show as dates group by year, month and day.
-    isDate: (value) => column?.type === "date" || DATE_FORMAT.test(format_of.get(value) ?? ""),
+    isDate: (value) => DATE_FORMAT.test(format_of.get(value) ?? ""),
     values,
     counts,
     kept,
@@ -160,7 +164,7 @@ function auto_filter_request(
     total,
     filter: scope.filters.get(col),
     format,
-    parse: (text) => parseTypedNumber(text, kind === "date" ? "date" : "number") ?? text,
+    parse: (text) => parseTypedNumber(text) ?? text,
     // The header cell is selected, so this is off only while the grid is read-only.
     canSort: !grid.getCommandState("sortAsc").disabled,
     sort: (ascending) => {

@@ -5,6 +5,7 @@
 
 import { shiftA1Refs } from "./a1.js";
 import { cellDisplayText } from "./cell-input.js";
+import { cellLook } from "./cell-look.js";
 import type { CustomList } from "./custom-lists.js";
 import {
   detectFillSeries,
@@ -300,10 +301,9 @@ export class FillController {
       unread,
       cells: this.read_cells(coordinates, unread).map((cell, index) => ({
         ...cell,
-        kind:
-          columns[coordinates[index]?.col ?? -1]?.type === "date"
-            ? "date"
-            : numberFormatDateKind(cell.style.numberFormat),
+        kind: numberFormatDateKind(
+          cellLook(columns[coordinates[index]?.col ?? -1], cell.style).numberFormat,
+        ),
       })),
     };
   }

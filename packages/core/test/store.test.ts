@@ -356,7 +356,6 @@ describe("SheetwriteStore", () => {
             key: `c${index}`,
             header: `C${index}`,
             width: 80,
-            type: "number" as const,
           })),
         },
       ],
@@ -383,7 +382,7 @@ describe("SheetwriteStore", () => {
   });
 
   it("rewrites cross-sheet formulas without shifting unrelated absolute targets", () => {
-    const column = { key: "v", header: "V", width: 80, type: "number" as const };
+    const column = { key: "v", header: "V", width: 80 };
     const workbook: Workbook = {
       activeSheet: "source",
       sheets: (
@@ -581,7 +580,6 @@ describe("SheetwriteStore", () => {
       key: `c${col}`,
       header: `C${col}`,
       width: 80,
-      type: "number" as const,
     }));
     const workbook: Workbook = {
       activeSheet: "summary",
@@ -792,15 +790,15 @@ describe("stable formula sheet identity", () => {
           id: "source",
           name: "Sales",
           rowCount: 2,
-          columns: [{ key: "value", header: "Value", width: 100, type: "number" }],
+          columns: [{ key: "value", header: "Value", width: 100 }],
         },
         {
           id: "summary",
           name: "Summary",
           rowCount: 2,
           columns: [
-            { key: "result", header: "Result", width: 100, type: "number" },
-            { key: "next", header: "Next", width: 100, type: "number" },
+            { key: "result", header: "Result", width: 100 },
+            { key: "next", header: "Next", width: 100 },
           ],
         },
       ],
@@ -1461,16 +1459,13 @@ it("keeps virtual sheet membership aligned when addSheet snapshots are semantica
     name: "Second",
     order: 1,
     rowCount: 2,
-    columns: [{ key: "value", header: "Value", width: 100, type: "text" as const }],
+    columns: [{ key: "value", header: "Value", width: 100 }],
     cells: [],
   };
   const invalid_sheets = [
     {
       ...base_sheet,
-      columns: [
-        ...base_sheet.columns,
-        { key: "value", header: "Duplicate", width: 100, type: "text" as const },
-      ],
+      columns: [...base_sheet.columns, { key: "value", header: "Duplicate", width: 100 }],
     },
     { ...base_sheet, order: 2 },
     { ...base_sheet, frozenRows: 3 },
@@ -1511,7 +1506,7 @@ it("keeps lifecycle names aligned when rename collides with another sheet id", (
           name: "Sheet 1",
           order: 2,
           rowCount: 1,
-          columns: [{ key: "value", header: "Value", width: 100, type: "text" }],
+          columns: [{ key: "value", header: "Value", width: 100 }],
           cells: [],
         },
       },

@@ -65,7 +65,6 @@ function open(column: SavedFormats, style?: CellStyle): Grid {
       key,
       header: key,
       width: 200,
-      type: "general",
       ...(key === "a" ? column : {}),
     })),
     cells: [{ startRow: 0, startCol: 0, rowCount: 2, colCount: 1, cells }],
@@ -206,8 +205,8 @@ it("recommends pivots by a column that shows dates only by its format", async ()
         order: 0,
         rowCount: rows.length,
         columns: [
-          { key: "day", header: "Day", width: 80, type: "general", numberFormat: "yyyy-mm-dd" },
-          { key: "amount", header: "Amount", width: 80, type: "general" },
+          { key: "day", header: "Day", width: 80, numberFormat: "yyyy-mm-dd" },
+          { key: "amount", header: "Amount", width: 80 },
         ],
         cells: [
           {

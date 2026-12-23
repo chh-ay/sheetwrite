@@ -344,7 +344,6 @@ function workbook(row_count: number, column_count = COLUMNS): Workbook {
           key: `c${col}`,
           header: `Column ${col + 1}`,
           width: 120,
-          type: "number",
         })),
       },
     ],

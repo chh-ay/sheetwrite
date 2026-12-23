@@ -38,7 +38,7 @@ const PLACEHOLDER_WORKBOOK: Workbook = {
       id: "start",
       name: "Sheet1",
       rowCount: 1,
-      columns: [{ key: "a", header: "A", width: 80, type: "text" }],
+      columns: [{ key: "a", header: "A", width: 80 }],
     },
   ],
 };

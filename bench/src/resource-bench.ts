@@ -89,9 +89,7 @@ function workbook(row_count: number, column_count = COLUMNS.length): Workbook {
         rowCount: row_count,
         columns: Array.from({ length: column_count }, (_, col) => {
           const source = COLUMNS[col];
-          return source
-            ? { ...source }
-            : { key: `c${col}`, header: `C${col}`, width: 100, type: "number" as const };
+          return source ? { ...source } : { key: `c${col}`, header: `C${col}`, width: 100 };
         }),
       },
     ],

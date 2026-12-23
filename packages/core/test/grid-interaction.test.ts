@@ -86,7 +86,6 @@ describe("paged formula closures and residency", () => {
         key: `c${column}`,
         header: `C${column}`,
         width: 100,
-        type: "number" as const,
       }));
       const root_row = root_kind === "frozen" ? 0 : 50;
       if (root_kind === "frozen") sheet.frozenRows = 1;
@@ -206,7 +205,6 @@ describe("datasource repaint invalidation", () => {
       key: `c${column}`,
       header: `C${column}`,
       width: 100,
-      type: "number" as const,
     }));
     const host = mountHost();
     const grid = new GridImpl(host, {
@@ -271,7 +269,7 @@ describe("datasource repaint invalidation", () => {
     const workbook = makeWorkbook(1_000);
     const sheet = workbook.sheets[0];
     if (!sheet) throw new Error("workbook fixture has no sheet");
-    sheet.columns = [{ key: "spill", header: "Spill", width: 100, type: "number" }];
+    sheet.columns = [{ key: "spill", header: "Spill", width: 100 }];
     const requests: DataSourceRequest[] = [];
     const grid = new GridImpl(mountHost(), {
       workbook,
@@ -339,7 +337,6 @@ describe("scroll into view", () => {
       key: `c${col}`,
       header: `C${col}`,
       width,
-      type: "text" as const,
       ...(hidden_cols.has(col) ? { visible: false } : {}),
     }));
     sheet.rowHeights = layout.heights;

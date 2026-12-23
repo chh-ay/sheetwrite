@@ -44,8 +44,8 @@ function rich_snapshot(): WorkbookSnapshot {
         order: 0,
         rowCount: 4,
         columns: [
-          { key: "amount", header: "Amount", width: 90, type: "number" },
-          { key: "copy", header: "Copy", width: 110, type: "text" },
+          { key: "amount", header: "Amount", width: 90 },
+          { key: "copy", header: "Copy", width: 110 },
         ],
         frozenRows: 1,
         frozenCols: 1,
@@ -93,8 +93,8 @@ function rich_snapshot(): WorkbookSnapshot {
         order: 1,
         rowCount: 3,
         columns: [
-          { key: "result", header: "Result", width: 120, type: "number" },
-          { key: "resultRef", header: "Result ref", width: 120, type: "number" },
+          { key: "result", header: "Result", width: 120 },
+          { key: "resultRef", header: "Result ref", width: 120 },
         ],
         cells: [
           {
@@ -181,7 +181,7 @@ describe("snapshot persistence boundary", () => {
           id: "s",
           name: "Data",
           rowCount: 4,
-          columns: [{ key: "a", header: "A", width: 80, type: "general" }],
+          columns: [{ key: "a", header: "A", width: 80 }],
           merges: [
             { r0: 0, c0: 0, r1: 0, c1: 0 },
             { r0: 1, c0: 0, r1: 2, c1: 0 },
@@ -215,7 +215,7 @@ describe("snapshot persistence boundary", () => {
           name,
           order: 0,
           rowCount: 5,
-          columns: [{ key: "a", header: "A", width: 80, type: "general" }],
+          columns: [{ key: "a", header: "A", width: 80 }],
           cells: [],
           notes: [{ addr: { sheet: id, row: 1, col: 0 }, text: long }],
           protectedRanges: [{ id: " p", ranges: [row_1], label: `two\nlines ${long}` }],
@@ -327,7 +327,6 @@ describe("snapshot persistence boundary", () => {
             key: `c${index}`,
             header: `C${index}`,
             width: 80,
-            type: "text",
           })),
           cells: [],
         },

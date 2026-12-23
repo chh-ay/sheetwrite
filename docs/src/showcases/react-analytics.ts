@@ -317,7 +317,7 @@ export function useAnalyticsWorkbench(options: AnalyticsWorkbenchOptions = {}) {
     const grid = grid_ref.current;
     const input = formula_input.current;
     if (!grid || !input || !formula_address || read_only) return;
-    const { value } = parseCellEntry(formula_draft, input.format, undefined, input.numberLocale);
+    const { value } = parseCellEntry(formula_draft, input.numberFormat, input.numberLocale);
     grid.applyTransaction({ patches: [{ op: "set", addr: formula_address, value }] });
     formula_dirty.current = false;
     record(

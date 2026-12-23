@@ -46,8 +46,8 @@ const workbook: Workbook = {
       name: "People",
       rowCount: 2,
       columns: [
-        { key: "name", header: "Customer name", width: 220, type: "text" },
-        { key: "status", header: "Account status", width: 160, type: "text" },
+        { key: "name", header: "Customer name", width: 220 },
+        { key: "status", header: "Account status", width: 160 },
       ],
     },
   ],
@@ -106,8 +106,8 @@ const workbook: Workbook = {
     name: "People",
     rowCount: people.length,
     columns: [
-      { key: "name", header: "Customer name", width: 220, type: "text" },
-      { key: "status", header: "Account status", width: 160, type: "text" },
+      { key: "name", header: "Customer name", width: 220 },
+      { key: "status", header: "Account status", width: 160 },
     ],
   }],
 };

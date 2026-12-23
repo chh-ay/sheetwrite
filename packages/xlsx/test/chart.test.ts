@@ -111,7 +111,7 @@ function authored(): WorkbookSnapshot {
       ],
       {
         rowCount: 20,
-        columns: columns(10, "number"),
+        columns: columns(10),
         charts: KINDS.map((kind, index): ChartDefinition => ({
           id: `chart-${kind}`,
           kind,
@@ -734,8 +734,8 @@ describe("native XLSX charts", () => {
         ],
         {
           columns: [
-            { key: "c0", header: "C0", width: 80, type: "date", numberFormat: "m/d/yyyy" },
-            { key: "c1", header: "C1", width: 80, type: "number" },
+            { key: "c0", header: "C0", width: 80, numberFormat: "m/d/yyyy" },
+            { key: "c1", header: "C1", width: 80 },
           ],
           charts: [
             {

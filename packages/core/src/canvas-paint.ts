@@ -20,7 +20,6 @@ import { KIND_ERROR } from "./store/wire-tags.js";
 import type {
   CellAlign,
   CellBorder,
-  CellFormat,
   CellScalar,
   CellStyle,
   CellTextRotation,
@@ -441,19 +440,14 @@ const MIRRORED_ALIGN: Readonly<Record<CellAlign, CellAlign>> = {
 /**
  * The screen side a cell's text sits at, the same on a right-to-left sheet:
  * its own alignment, else Excel's General rule. General centres logical
- * values, puts numbers (dates included, whatever the column type, and every
- * value of a number or currency column) at the right, and aligns text by its
- * own direction: left-to-right text left, right-to-left text right
+ * values, puts numbers and dates at the right, and aligns text by its own
+ * direction: left-to-right text left, right-to-left text right
  * (verified in Excel 16.0.20625).
  */
-export function cellAlign(
-  style: Pick<CellStyle, "align">,
-  value: CellScalar,
-  type: CellFormat | undefined,
-): CellAlign {
+export function cellAlign(style: Pick<CellStyle, "align">, value: CellScalar): CellAlign {
   if (style.align !== undefined) return style.align;
   if (typeof value === "boolean") return "center";
-  if (typeof value === "number" || type === "number" || type === "currency") return "right";
+  if (typeof value === "number") return "right";
   return typeof value === "string" && RIGHT_TO_LEFT_START.test(value) ? "right" : "left";
 }
 
@@ -1900,7 +1894,7 @@ function paint_cell_content(
   }
 
   // The frame lays out left to right, so on a mirrored one each side swaps.
-  const screen_align = cellAlign(effective, value, column?.type);
+  const screen_align = cellAlign(effective, value);
   const align = state.mirrorDpr === 0 ? screen_align : MIRRORED_ALIGN[screen_align];
   let text = typeof value === "string" ? value : value ? "TRUE" : "FALSE";
   if (numeric) text = numbers.texts[offset] ?? "";

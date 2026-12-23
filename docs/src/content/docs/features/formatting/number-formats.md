@@ -10,9 +10,9 @@ A column or a cell can carry an Excel-style `numberFormat` code, and a column ca
 import type { Workbook } from "@sheetwrite/core";
 
 const columns: Workbook["sheets"][number]["columns"] = [
-  { key: "amount", header: "Amount", width: 140, type: "number", numberFormat: "#,##0.00", numberLocale: "de-DE" },
-  { key: "day", header: "Day", width: 120, type: "date", numberFormat: "yyyy-mm-dd" },
-  { key: "share", header: "Share", width: 100, type: "number" },
+  { key: "amount", header: "Amount", width: 140, numberFormat: "#,##0.00", numberLocale: "de-DE" },
+  { key: "day", header: "Day", width: 120, numberFormat: "yyyy-mm-dd" },
+  { key: "share", header: "Share", width: 100 },
 ];
 grid.styleRange(
   { sheet: "sheet1", start: { row: 0, col: 2 }, end: { row: 1, col: 2 } },
@@ -59,12 +59,11 @@ const workbook: Workbook = {
           key: "amount",
           header: "Amount",
           width: 140,
-          type: "number",
           numberFormat: "#,##0.00",
           numberLocale: "de-DE",
         },
-        { key: "day", header: "Day", width: 120, type: "date", numberFormat: "yyyy-mm-dd" },
-        { key: "share", header: "Share", width: 100, type: "number" },
+        { key: "day", header: "Day", width: 120, numberFormat: "yyyy-mm-dd" },
+        { key: "share", header: "Share", width: 100 },
       ],
     },
   ],
@@ -117,11 +116,11 @@ The code `General` takes a cell out of its column's format.
 
 A number with no format, `General` or the Text format `@` shows as Excel's General format shows it: no thousands separators, up to 11 characters (the minus sign not counted), and scientific notation when its whole part does not fit or it is below 0.0001. So `2026` shows as `2026`, `0.0001234` as `0.0001234` and `123456789012` as `1.23457E+11`. In a narrow cell the number takes fewer decimals, then scientific notation, before it shows `####`.
 
-XLSX import keeps each cell's own format, so a column that mixes formats round-trips cell by cell. XLSX export gives a column Excel's Text format `@` only when its number format is `@`; in Excel that format turns everything typed in the column into text, formulas too. A `text` column without it is General in Excel, and Sheetwrite's metadata in the file keeps the column's type. Import reads a column in `@` as `text`.
+XLSX import keeps each cell's own format, so a column that mixes formats round-trips cell by cell.
 
 ### What typing stores
 
-A column's `type` decides how a typed entry is read. The columns Sheetwrite makes itself are `general`: new sheets from +, Insert and Shift+F11, `addSheet` without `columns`, the empty columns right of a sheet's own, and XLSX imports without one number format per column. A `general` column reads an entry as Excel's General format does, and gives an unformatted cell the format that shows it as typed:
+As in Excel, the number format of the cell, or of its column, decides how a typed entry is read. A cell without a format, or in `General`, gets the format that shows the entry as typed:
 
 | You type | The cell holds | Format |
 | --- | --- | --- |
@@ -141,7 +140,9 @@ A column's `type` decides how a typed entry is read. The columns Sheetwrite make
 
 The grouping and decimal separators follow the column's `numberLocale`, so `1.234,5` is 1234.5 in `de-DE`. A date in numbers reads in the order of that locale's short date: `15.01.2026` is 15 January in `de-DE`, and `1/15/2026` is 15 January in `en-US`. The cell gets that short date with a four-digit year, such as `dd.mm.yyyy` or `m/d/yyyy`. A month with one number is a day of this year when that day exists, else the first day of the month in that year, as in Excel. A cell that already has a number format keeps it.
 
-Imported and pasted-in cells keep their stored type. Text pasted from another application is read as typed. Cells that Excel's copy marks as text (its Text format) paste as text, as in Excel. A `text` column keeps what is typed as text. A `number`, `currency` or `date` column reads numbers and its own kind. The Text format `@` keeps any entry as text.
+The Text format `@` keeps any entry as text, formulas and leading zeros too, so give it to columns of phone numbers, postal codes and other digits that aren't numbers. Plain text pasted from another application is read as typed: in a cell in `@` it stays text. Cells that Excel's copy marks as text (its Text format) paste as text.
+
+Filters, sorting, charts and pivot tables take a number as a date when its format shows a date, so give a date column a format such as `m/d/yyyy`.
 
 The grid actions `setNumberFormat(code: string | null)` and `stepDecimals(direction: 1 | -1)` change the format of the selection. `setNumberFormat(null)` returns the cells to the column's format. `stepDecimals` shows one more (`1`) or one fewer (`-1`) decimal place than the focus cell does.
 

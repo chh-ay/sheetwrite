@@ -5,7 +5,7 @@ import { columnWidthPixels } from "./format.js";
 import type { ParsedSheet } from "./reader-types.js";
 import { readerFailure, parseUnsigned } from "./reader-values.js";
 import { assertResource, emitWarning, type XlsxCodecContext } from "./resources.js";
-import { type ParsedCellStyle, ParsedStyles } from "./styles.js";
+import type { ParsedStyles } from "./styles.js";
 import { type XmlElement, xmlAttribute, xmlBoolean, xmlChild, xmlChildren } from "./xml.js";
 
 /**
@@ -50,18 +50,6 @@ function last_column_declarations(spans: readonly number[]): Int32Array {
   return owners;
 }
 
-/**
- * The column type a style's number format gives: `text` for Excel's Text
- * format `@`, then `date`, `currency` or `number`; none for General.
- */
-function format_type(record: ParsedCellStyle): Column["type"] | undefined {
-  if (record.date) return "date";
-  const format = record.numberFormat;
-  if (!format) return undefined;
-  if (format === "@") return "text";
-  return /[$€£¥]|currency/i.test(format) ? "currency" : "number";
-}
-
 export function parseColumns(
   root: XmlElement,
   styles: ParsedStyles,
@@ -104,14 +92,12 @@ export function parseColumns(
     const style = styles.at(
       style_text === undefined ? 0 : parseUnsigned(style_text, "column style"),
     );
-    const type = format_type(style);
     spans.push(min - 1, max - 1);
     definitions.push({
       ...(width_chars ? { width: columnWidthPixels(width_chars, styles.digitWidth) } : {}),
       ...(hidden_text !== undefined || is_hidden ? { visible: !is_hidden } : {}),
       cellStyle: structuredClone(style.style ?? {}),
       ...(style?.numberFormat ? { numberFormat: style.numberFormat } : {}),
-      ...(type ? { type } : {}),
     });
   }
 
@@ -131,31 +117,19 @@ export function columnFromParsed(
 ): Column {
   const definition = sheet.columns.get(col);
   const formats = new Set<string>();
-  const semantic_types = new Set<Column["type"]>();
   for (const style_index of sheet.columnFormats.get(col) ?? []) {
     const record = styles.at(style_index);
     if (record.numberFormat) formats.add(record.numberFormat);
-    const type = format_type(record);
-    if (type) semantic_types.add(type);
   }
-  if (definition?.type) semantic_types.add(definition.type);
   if (definition?.numberFormat) formats.add(definition.numberFormat);
   // A column default is chosen only when every formatted cell agrees; cells
   // that differ keep their own format (see `cellNumberFormatOverride`).
-  const mixed = semantic_types.size > 1 || formats.size > 1;
-  const only_type = semantic_types.values().next().value;
-  const number_format = mixed
-    ? undefined
-    : (definition?.numberFormat ?? formats.values().next().value);
-  // Without one format for the column, it reads typing as Excel's General
-  // does; each cell keeps its stored value and format.
-  const type: Column["type"] = mixed ? "general" : (definition?.type ?? only_type ?? "general");
+  const number_format = formats.size === 1 ? formats.values().next().value : undefined;
   const default_style = definition?.cellStyle ?? styles.at(0).style;
   return {
     key,
     header: colToA1(col),
     width: definition?.width ?? 75,
-    type,
     ...(number_format ? { numberFormat: number_format } : {}),
     ...(default_style && Object.keys(default_style).length > 0
       ? { cellStyle: structuredClone(default_style) }

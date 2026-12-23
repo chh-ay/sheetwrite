@@ -217,7 +217,13 @@ import type {
   TableColumnRef,
   TableRelationship,
 } from "../types/data-model.js";
-import type { AggregateOp, ColumnarData, DataSourceColumnBand, RowData } from "../types/data.js";
+import type {
+  AggregateOp,
+  ColumnarData,
+  DataColumnTypes,
+  DataSourceColumnBand,
+  RowData,
+} from "../types/data.js";
 import type {
   CalculationSettings,
   DocumentOp,
@@ -1335,7 +1341,7 @@ export class StoreDataEngine {
       if (typeof value !== "number") return false;
       const own = this.styles.get(styles[position] ?? 0);
       const { numberFormat: format } = looks.of(sheet_column, own);
-      return numberFormatDateKind(format) === "date" || sheet_column?.type === "date";
+      return numberFormatDateKind(format) === "date";
     });
     if (!dated || values.every((value) => value === null)) return "notDates";
     if (values.includes(null)) return "blanks";
@@ -4174,7 +4180,7 @@ export class StoreDataEngine {
 
         meta.columns[patch.col] = next;
         const formats = [next, column].map((side) => cellLook(side).numberFormat);
-        if (formats[0] !== formats[1] || next.type !== column.type) {
+        if (formats[0] !== formats[1]) {
           this.refresh_date_keys({
             sheet: patch.sheet,
             start: { row: 0, col: patch.col },
@@ -5794,6 +5800,7 @@ export class StoreDataEngine {
     columns: readonly DataSourceColumnBand[],
     rows: readonly RowData[],
     protect?: (addr: CellAddress) => boolean,
+    column_types?: DataColumnTypes,
   ): void {
     if (rows.length === 0 || columns.length === 0) return;
     const meta = this.sheets.sheetMeta(sheet);
@@ -5876,7 +5883,7 @@ export class StoreDataEngine {
     const skipped: SkippedCell[] = [];
     const cells = readPageCells(
       meta.columns,
-      { start, bands: columns, rows, rowCount: row_count },
+      { start, bands: columns, rows, rowCount: row_count, columnTypes: column_types },
       (row, col) => {
         address.row = row;
         address.col = col;
@@ -6186,7 +6193,8 @@ export class StoreDataEngine {
       }
       if (source === undefined) continue;
 
-      const host_texts = new HostTexts(column.type);
+      const type = data.columnTypes?.[column.key];
+      const host_texts = new HostTexts(type);
       for (let row = 0; row < row_count; row++) {
         const offset = base + row;
         const cell = source[row];
@@ -6208,7 +6216,7 @@ export class StoreDataEngine {
         }
       }
 
-      const unread = new UnreadTexts(column.type);
+      const unread = new UnreadTexts(type);
       host_texts.read((row, value) => {
         if (typeof value === "string") unread.note(value, row);
         write_columnar_value(kinds, numbers, texts, base + row, value);

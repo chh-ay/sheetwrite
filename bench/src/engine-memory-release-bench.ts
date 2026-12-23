@@ -88,9 +88,9 @@ function workbook(rows: number): Core.Workbook {
         name: "Data",
         rowCount: rows,
         columns: [
-          { key: "name", header: "Name", type: "text", width: 120 },
-          { key: "amount", header: "Amount", type: "number", width: 120 },
-          { key: "other", header: "Other", type: "number", width: 120 },
+          { key: "name", header: "Name", width: 120 },
+          { key: "amount", header: "Amount", width: 120 },
+          { key: "other", header: "Other", width: 120 },
         ],
       },
     ],
@@ -125,7 +125,6 @@ function local_workbook(): Core.Workbook {
         columns: Array.from({ length: LOCAL_COLUMNS }, (_, col) => ({
           key: `n${col}`,
           header: `N${col}`,
-          type: "number" as const,
           width: 80,
         })),
       },

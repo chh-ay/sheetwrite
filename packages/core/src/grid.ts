@@ -699,7 +699,7 @@ export function whenFirstFramePainted(grid: Grid, callback: () => void): void {
  *   workbook: {
  *     activeSheet: "sales",
  *     sheets: [{ id: "sales", name: "Sales", rowCount: 2,
- *       columns: [{ key: "amount", header: "Amount", type: "number", width: 120 }] }],
+ *       columns: [{ key: "amount", header: "Amount", width: 120 }] }],
  *   },
  *   data: { rowCount: 2, columns: { amount: [12, 18] } },
  * });
@@ -4255,18 +4255,12 @@ export class GridImpl implements Grid {
   private cell_input_at(address: CellAddress, column: Column): CellInputSnapshot {
     const formula = this.loadable?.getFormula(address) ?? this.store.getFormula(address);
     const stored = this.store.getCell(address);
+    const { numberFormat: number_format } = cellLook(column, stored.style);
     // The text the cell editor opens with, so the formula bar reads it back the same.
     const text =
-      formula ??
-      stored.error ??
-      cellEditText(
-        stored.resolved,
-        column.type,
-        cellLook(column, stored.style).numberFormat,
-        column.numberLocale,
-      );
+      formula ?? stored.error ?? cellEditText(stored.resolved, number_format, column.numberLocale);
 
-    return { address, text, format: column.type, numberLocale: column.numberLocale };
+    return { address, text, numberFormat: number_format, numberLocale: column.numberLocale };
   }
 
   scrollToCell(addr: CellAddress): void {
@@ -5353,7 +5347,7 @@ export class GridImpl implements Grid {
   addSheet(input: AddSheetInput): SheetLifecycleResult {
     const id = addedSheetId(this.store, input.id);
     const columns = input.columns?.map((column) => ({ ...column })) ?? [
-      { key: "a", header: "A", width: DEFAULT_COL_WIDTH, type: "general" as const },
+      { key: "a", header: "A", width: DEFAULT_COL_WIDTH },
     ];
     const name = validateSheetName(
       input.name,
@@ -7258,7 +7252,7 @@ function changed_cells(patch: DocumentOp): Range | null {
 
 function append_pad_columns(columns: Column[], target: number): void {
   for (let c = columns.length; c < target; c++) {
-    columns.push({ key: `__pad_${c}`, header: "", width: DEFAULT_COL_WIDTH, type: "general" });
+    columns.push({ key: `__pad_${c}`, header: "", width: DEFAULT_COL_WIDTH });
   }
 }
 

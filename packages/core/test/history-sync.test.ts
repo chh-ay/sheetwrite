@@ -65,7 +65,7 @@ function snapshot(): WorkbookSnapshot {
         name: "Sheet 1",
         order: 0,
         rowCount: 10,
-        columns: [{ key: "value", header: "Value", width: 100, type: "number" }],
+        columns: [{ key: "value", header: "Value", width: 100 }],
         cells: [],
       },
     ],

@@ -170,7 +170,7 @@ function pivot_request(
     filter: undefined,
     format,
     isDate: () => kind === "date",
-    parse: (text) => parseTypedNumber(text, kind === "date" ? "date" : "number") ?? text,
+    parse: (text) => parseTypedNumber(text) ?? text,
     // A read-only grid sorts nothing, as its Sort commands are off.
     canSort: !grid.getCommandState("sortAsc").disabled,
     sort: (ascending) =>

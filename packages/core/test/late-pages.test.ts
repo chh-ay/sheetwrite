@@ -55,7 +55,7 @@ function flush_frames(): void {
 }
 
 function workbook(): Workbook {
-  const columns = KEYS.map((key) => ({ key, header: key, width: 80, type: "general" as const }));
+  const columns = KEYS.map((key) => ({ key, header: key, width: 80 }));
   return { activeSheet: "s", sheets: [{ id: "s", name: "S", rowCount: ROWS, columns }] };
 }
 

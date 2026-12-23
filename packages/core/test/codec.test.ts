@@ -19,8 +19,8 @@ function book(cells: unknown[]): WorkbookSnapshot {
         order: 0,
         rowCount: 4,
         columns: [
-          { key: "a", header: "A", width: 80, type: "text" },
-          { key: "b", header: "B", width: 80, type: "number" },
+          { key: "a", header: "A", width: 80 },
+          { key: "b", header: "B", width: 80 },
         ],
         cells: [
           { startRow: 0, startCol: 0, rowCount: 4, colCount: 2, cells: cells as SnapshotCell[] },

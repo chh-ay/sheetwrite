@@ -286,7 +286,7 @@ function mount(host: HTMLElement, archive: HistoryArchive, authorId: string) {
       activeSheet: "s1",
       sheets: [{
         id: "s1", name: "Sheet1", rowCount: 10,
-        columns: [{ key: "item", header: "Item", type: "text", width: 120 }],
+        columns: [{ key: "item", header: "Item", width: 120 }],
       }],
     },
     config: { ribbon: true },

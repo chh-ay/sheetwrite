@@ -13,7 +13,6 @@ function workbook(named_ranges: NamedRangeSnapshot[]): Workbook {
     key,
     header: key,
     width: 80,
-    type: "general" as const,
   }));
   return {
     activeSheet: "a",

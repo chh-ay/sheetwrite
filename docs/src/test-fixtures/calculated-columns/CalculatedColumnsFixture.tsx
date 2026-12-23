@@ -80,7 +80,6 @@ const workbook: Workbook = {
         key,
         header: key,
         width: 120,
-        type: "text" as const,
       })),
       pivots: [
         {

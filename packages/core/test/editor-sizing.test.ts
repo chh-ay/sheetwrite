@@ -76,7 +76,6 @@ function open_editor(initial: string): HTMLTextAreaElement {
   new EditController(host).begin({
     row: 0,
     col: 0,
-    type: "text",
     initial,
     selectAll: false,
     entering: false,

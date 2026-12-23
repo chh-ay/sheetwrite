@@ -46,16 +46,16 @@ export const MIX_CHART_ID = "quarterly-mix-chart";
 
 /** Orders columns in sheet order; the index of each is its pivot field index. */
 const ORDER_COLUMNS = [
-  { key: "order", header: "Order", width: 96, type: "text" },
-  { key: "date", header: "Date", width: 104, type: "date", numberFormat: "yyyy-mm-dd" },
-  { key: "month", header: "Month", width: 88, type: "date", numberFormat: "mmm yyyy" },
-  { key: "region", header: "Region", width: 96, type: "text" },
-  { key: "product", header: "Product", width: 132, type: "text" },
-  { key: "channel", header: "Channel", width: 88, type: "text" },
-  { key: "account", header: "Account", width: 176, type: "text" },
-  { key: "units", header: "Units", width: 72, type: "number", numberFormat: "#,##0" },
-  { key: "price", header: "Unit price", width: 96, type: "number", numberFormat: "$#,##0.00" },
-  { key: "revenue", header: "Revenue", width: 112, type: "number", numberFormat: "$#,##0" },
+  { key: "order", header: "Order", width: 96 },
+  { key: "date", header: "Date", width: 104, numberFormat: "yyyy-mm-dd" },
+  { key: "month", header: "Month", width: 88, numberFormat: "mmm yyyy" },
+  { key: "region", header: "Region", width: 96 },
+  { key: "product", header: "Product", width: 132 },
+  { key: "channel", header: "Channel", width: 88 },
+  { key: "account", header: "Account", width: 176 },
+  { key: "units", header: "Units", width: 72, numberFormat: "#,##0" },
+  { key: "price", header: "Unit price", width: 96, numberFormat: "$#,##0.00" },
+  { key: "revenue", header: "Revenue", width: 112, numberFormat: "$#,##0" },
 ] as const;
 
 type OrderColumnKey = (typeof ORDER_COLUMNS)[number]["key"];

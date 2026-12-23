@@ -37,6 +37,23 @@ function with_ranges(entry: unknown): unknown {
   return { ...kept, ranges: [range] };
 }
 
+/** The number formats that make typing and dates work as in 0.8's column types. */
+const FORMAT_OF_TYPE: ReadonlyMap<unknown, string> = new Map([
+  ["text", "@"],
+  ["date", "m/d/yyyy"],
+]);
+
+/** Up to 0.8 a column had a `type`, which decided when it had no number format. */
+function without_type(column: unknown): unknown {
+  if (!is_fields(column) || !Object.hasOwn(column, "type")) return column;
+
+  const { type, ...kept } = column;
+  const format = FORMAT_OF_TYPE.get(type);
+  return format === undefined || ownValue(kept, "numberFormat") !== undefined
+    ? kept
+    : { ...kept, numberFormat: format };
+}
+
 /** Up to 0.8 `cellStyle` could hold a number format too, which won over the column's own. */
 function with_one_number_format(column: unknown): unknown {
   if (!is_fields(column)) return column;
@@ -52,15 +69,21 @@ function with_one_number_format(column: unknown): unknown {
   };
 }
 
+function upgrade_column(column: unknown): unknown {
+  return without_type(with_one_number_format(column));
+}
+
+function upgrade_columns(columns: unknown): unknown {
+  return upgraded(columns, upgrade_column);
+}
+
 function upgrade_sheet(sheet: unknown): unknown {
   if (!is_fields(sheet)) return sheet;
 
   const all_with_ranges = (list: unknown) => upgraded(list, with_ranges);
   const with_links = with_field(sheet, "hyperlinks", all_with_ranges);
   const with_protection = with_field(with_links, "protectedRanges", all_with_ranges);
-  return with_field(with_protection, "columns", (columns) =>
-    upgraded(columns, with_one_number_format),
-  );
+  return with_field(with_protection, "columns", upgrade_columns);
 }
 
 function upgrade_operation(operation: unknown): unknown {
@@ -73,6 +96,10 @@ function upgrade_operation(operation: unknown): unknown {
       return with_field(operation, "protectedRange", with_ranges);
     case "addSheet":
       return with_field(operation, "sheet", upgrade_sheet);
+    case "addColumns":
+      return with_field(operation, "columns", upgrade_columns);
+    case "setColumn":
+      return with_field(operation, "patch", upgrade_column);
     default:
       return operation;
   }

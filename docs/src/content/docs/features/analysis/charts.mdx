@@ -77,10 +77,10 @@ await initSheetwrite({ addons: [chartsAddon()] });
 const workbook: Workbook = {
   activeSheet: "s",
   sheets: [{ id: "s", name: "Sales", rowCount: 4, columns: [
-    { key: "month", header: "Month", width: 96, type: "text" },
-    { key: "revenue", header: "Revenue", width: 96, type: "number" },
+    { key: "month", header: "Month", width: 96 },
+    { key: "revenue", header: "Revenue", width: 96 },
     // The chart floats over columns D to H, so the sheet must have them.
-    ...["c", "d", "e", "f", "g", "h"].map((key) => ({ key, header: "", width: 96, type: "text" as const })),
+    ...["c", "d", "e", "f", "g", "h"].map((key) => ({ key, header: "", width: 96 })),
   ] }],
 };
 const grid = createGrid(host, {

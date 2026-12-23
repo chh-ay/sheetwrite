@@ -49,10 +49,10 @@ const grid = createGrid(host, {
     sheets: [{
       id: "sheet1", name: "Sheet1", rowCount: 3,
       columns: [
-        { key: "a", header: "A", type: "number", width: 100 },
-        { key: "b", header: "B", type: "number", width: 100 },
-        { key: "c", header: "C", type: "number", width: 100 },
-        { key: "result", header: "Result", type: "number", width: 140 },
+        { key: "a", header: "A", width: 100 },
+        { key: "b", header: "B", width: 100 },
+        { key: "c", header: "C", width: 100 },
+        { key: "result", header: "Result", width: 140 },
       ],
     }],
   },

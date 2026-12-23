@@ -56,7 +56,6 @@ function workbookFor(data: ColumnarData): Workbook {
     id: "sales", name: "Sales", rowCount: data.rowCount,
     columns: Object.keys(data.columns).map((key) => ({
       key, header: key, width: 160,
-      type: typeof data.columns[key]?.[0] === "number" ? "number" : "text",
     })),
   }] };
 }

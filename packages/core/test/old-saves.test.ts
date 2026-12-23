@@ -34,6 +34,8 @@ beforeAll(async () => {
 /** The lists of a sheet that 0.8.1 wrote with one `range` for each entry. */
 interface OldSheet {
   id: string;
+  /** All `number` or `general`, which need no number format today. */
+  columns: { type: string }[];
   hyperlinks?: { id: string; range: unknown; style?: unknown }[];
   protectedRanges?: { id: string; range: unknown }[];
 }
@@ -41,10 +43,11 @@ interface OldSheet {
 const by_id = <T extends { id: string }>(list: readonly T[] = []) =>
   [...list].sort((left, right) => (left.id < right.id ? -1 : 1));
 
-/** The saved workbook with `ranges`, and with everything else as it was. */
+/** The saved workbook with `ranges`, without column types, and with everything else as it was. */
 function in_todays_form(): unknown {
   const sheets = (snapshot.sheets as OldSheet[]).map((sheet) => ({
     ...sheet,
+    columns: sheet.columns.map(({ type: _type, ...column }) => column),
     ...(sheet.hyperlinks && {
       hyperlinks: by_id(sheet.hyperlinks).map(({ range, style: _style, ...link }) => ({
         ...link,
@@ -190,36 +193,48 @@ test("edits that waited for a server in 0.8.1 can still be applied", () => {
   );
 });
 
-const old_column = {
-  key: "rate",
-  header: "Rate",
-  width: 80,
-  type: "number",
-  numberFormat: "0.00",
-  cellStyle: { bold: true, numberFormat: "0%" },
-};
+// Typing and dates have to work as before, and only a number format decides them now.
+test.each([
+  [{ type: "text" }, "@"],
+  [{ type: "date" }, "m/d/yyyy"],
+  [{ type: "date", numberFormat: "yyyy-mm-dd" }, "yyyy-mm-dd"],
+  [{ type: "currency", numberFormat: "$0" }, "$0"],
+  [{ type: "general" }, undefined],
+])("a column that 0.8.1 saved with %j has the number format %p", (fields, format) => {
+  const column = { key: "a", header: "A", width: 80 };
+  const operations = [
+    { op: "addColumns", sheet: "s1", at: 1, columns: [{ ...column, ...fields }] },
+  ];
 
-test("an app that still puts a number format in a column's cellStyle is told where it belongs", () => {
-  const workbook = {
-    activeSheet: "s1",
-    sheets: [{ id: "s1", name: "Sheet", rowCount: 1, columns: [old_column] }],
-  } as unknown as Workbook;
-  expect(() => new SheetwriteStore(workbook)).toThrow(
+  const [operation] = upgradeOldCommit({ operations }).operations;
+
+  const [added] = operation?.columns ?? [];
+  expect(added).toEqual({ ...column, ...(format && { numberFormat: format }) } as never);
+});
+
+const column: Column = { key: "rate", header: "Rate", width: 80, numberFormat: "0.00" };
+
+test.each([
+  [
+    { cellStyle: { bold: true, numberFormat: "0%" } },
     "A column's number format is its numberFormat",
-  );
-
-  const { cellStyle: _style, ...column } = old_column;
-  using store = new SheetwriteStore({
+  ],
+  [{ type: "number" }, "A column has no type"],
+])("an app that still gives a column %j is told what to use", (old_fields, message) => {
+  const workbook = (fields: object): Workbook => ({
     activeSheet: "s1",
-    sheets: [{ id: "s1", name: "Sheet", rowCount: 1, columns: [column as Column] }],
+    sheets: [{ id: "s1", name: "Sheet", rowCount: 1, columns: [{ ...column, ...fields }] }],
   });
-  const patch = { cellStyle: { numberFormat: "0%" } } as unknown as Partial<Column>;
+  expect(() => new SheetwriteStore(workbook(old_fields))).toThrow(message);
+
+  using store = new SheetwriteStore(workbook({}));
+  const patch = old_fields as unknown as Partial<Column>;
   const result = store.applyTransaction({
     patches: [{ op: "setColumn", sheet: "s1", col: 0, patch }],
   });
 
   expect(result.status).toBe("rejected");
-  expect(store.getWorkbook().sheets[0]!.columns[0]).toEqual(column as Column);
+  expect(store.getWorkbook().sheets[0]!.columns[0]).toEqual(column);
 });
 
 /**

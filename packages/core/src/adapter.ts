@@ -50,12 +50,12 @@ import {
   type RowBridgeOptions,
 } from "./row-bridge.js";
 import type {
-  CellFormat,
   CellScalar,
   CellStyle,
   ColumnCellStyle,
   ChangeEvent,
   ColumnarData,
+  DataColumnType,
   Grid,
   GridEvents,
   GridOptions,
@@ -635,9 +635,13 @@ export interface SimpleColumn<Row extends Record<string, CellScalar>> {
   title: string;
   /** Unzoomed width in CSS pixels; defaults to 120. */
   width?: number;
-  /** Input and formatting type; defaults to `general`, which reads entries as Excel's General format does. */
-  type?: CellFormat;
-  /** Excel number-format code used for number, date, or currency display. */
+  /**
+   * What the column holds. The texts of a `number` or `date` column are read as
+   * numbers or dates (see {@link DataColumnTypes}). Without a `numberFormat`, a
+   * `date` column gets `m/d/yyyy` and a `text` column `@`.
+   */
+  type?: DataColumnType | "text";
+  /** Excel number-format code, such as `$#,##0.00`. */
   numberFormat?: string;
   /** Style applied to the painted column header. */
   headerStyle?: CellStyle;
@@ -695,6 +699,8 @@ export interface SimpleGridInput {
   presentation: "data-grid";
 }
 
+const FORMAT_OF_TYPE = { number: undefined, date: "m/d/yyyy", text: "@" } as const;
+
 function invalid_simple_column(message: string): SheetwriteError {
   return new SheetwriteError("invalid-argument", "create-grid", message);
 }
@@ -725,8 +731,7 @@ export function createSimpleGridInput<Row extends Record<string, CellScalar>>(
       key: column.key,
       header: column.title,
       width: column.width ?? DEFAULT_SIMPLE_COLUMN_WIDTH,
-      type: column.type ?? "general",
-      numberFormat: column.numberFormat,
+      numberFormat: column.numberFormat ?? (column.type && FORMAT_OF_TYPE[column.type]),
       headerStyle: column.headerStyle,
       cellStyle: column.cellStyle,
       editor: column.editor,
@@ -742,6 +747,11 @@ export function createSimpleGridInput<Row extends Record<string, CellScalar>>(
     for (const column of columns) data_columns[column.key]![row_index] = row[column.key] ?? null;
   }
 
+  const column_types: Record<string, DataColumnType> = {};
+  for (const { key, type } of options.columns) {
+    if (type !== undefined && type !== "text") column_types[key] = type;
+  }
+
   const sheet_id = DEFAULT_SHEET_ID;
   return {
     workbook: {
@@ -755,7 +765,11 @@ export function createSimpleGridInput<Row extends Record<string, CellScalar>>(
         },
       ],
     },
-    data: { rowCount: options.defaultRows.length, columns: data_columns },
+    data: {
+      rowCount: options.defaultRows.length,
+      columns: data_columns,
+      columnTypes: column_types,
+    },
     presentation: "data-grid",
   };
 }

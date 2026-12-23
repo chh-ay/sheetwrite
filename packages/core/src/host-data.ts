@@ -1,38 +1,32 @@
 // Cells that the host passes in, as columnar data or pages of a data source.
-// The column says what its texts are, and the engine reads them all at once.
+// The host says which columns' texts are numbers or dates, and the engine reads
+// them all at once.
 
 import { cellA1, colToA1 } from "./a1.js";
 import { CellTexts } from "./cell-texts.js";
 import { ENTRY_BOOLEAN, ENTRY_NUMBER, readColumnTexts } from "./number-texts.js";
 import { referenceSheetName } from "./sheet-reference.js";
-import type { CellFormat, CellScalar, CellValue } from "./types/cell.js";
+import type { CellScalar, CellValue } from "./types/cell.js";
+import type { DataColumnType } from "./types/data.js";
 import type { Problem } from "./types/problem.js";
 
 /** A value of host data; a `{ kind: "literal" }` one is unwrapped. */
 export type HostValue = CellScalar | Exclude<CellValue, { kind: "literal" }> | undefined;
 
-type TypedColumn = "number" | "currency" | "date";
-
-const HOLDS: Readonly<Record<TypedColumn, string>> = {
+const HOLDS: Readonly<Record<DataColumnType, string>> = {
   number: "numbers",
-  currency: "amounts",
   date: "dates",
 };
 
-const HINTS: Readonly<Record<TypedColumn, string>> = {
-  number: "Pass numbers, or text such as 1234.5 or 1,234.50; or give the column the type `text`.",
-  currency:
-    "Pass numbers, or text such as 1234.5 or $1,234.50; or give the column the type `text`.",
-  date: "Pass text such as 2026-01-15 or 2026-01-15T09:30:00, or a date serial; or give the column the type `text`.",
+const HINTS: Readonly<Record<DataColumnType, string>> = {
+  number:
+    "Pass numbers, or text such as 1234.5 or $1,234.50; or leave the column out of `columnTypes`.",
+  date: "Pass text such as 2026-01-15 or 2026-01-15T09:30:00, or a date serial; or leave the column out of `columnTypes`.",
 };
 
 /** Most places that a {@link Problem} names. */
 const PLACES = 10;
 const EXAMPLE_LENGTH = 40;
-
-function is_typed(type: CellFormat): type is TypedColumn {
-  return type === "number" || type === "currency" || type === "date";
-}
 
 const MINUS = 0x2d;
 const ZERO = 0x30;
@@ -63,19 +57,16 @@ function untyped_value(text: string): CellScalar {
 
 /** What one column's texts are, which the engine reads all at once. */
 export class HostTexts {
-  private readonly typed: boolean;
   private readonly places: number[] = [];
   private readonly texts: string[] = [];
   /** The texts as given, of those that something surrounds. */
   private readonly originals = new Map<number, string>();
 
-  constructor(private readonly type: CellFormat) {
-    this.typed = is_typed(type);
-  }
+  constructor(private readonly type: DataColumnType | undefined) {}
 
   /** Takes the text of the cell at `place`, and gives its value when it needs no reading. */
   add(place: number, text: string): CellScalar | undefined {
-    if (!this.typed) return untyped_value(text);
+    if (this.type === undefined) return untyped_value(text);
 
     const number = plainNumber(text);
     if (!Number.isNaN(number)) return number;
@@ -117,7 +108,7 @@ export class HostTexts {
 }
 
 /** Replaces the texts among `values`, the cells of one column of `type`, by what they are. */
-export function readHostTexts(values: HostValue[], type: CellFormat): void {
+export function readHostTexts(values: HostValue[], type: DataColumnType | undefined): void {
   const texts = new HostTexts(type);
   for (let place = 0; place < values.length; place++) {
     const value = values[place];
@@ -135,11 +126,11 @@ export class UnreadTexts {
   private example = "";
   private readonly rows: number[] = [];
 
-  constructor(private readonly type: CellFormat) {}
+  constructor(private readonly type: DataColumnType | undefined) {}
 
   /** Counts `value`, the cell of `row` after {@link readHostTexts}, if it is such a text. */
   note(value: HostValue, row: number): void {
-    if (typeof value !== "string" || !is_typed(this.type)) return;
+    if (typeof value !== "string" || this.type === undefined) return;
 
     if (this.count === 0) this.example = value;
     if (this.count < PLACES) this.rows.push(row);
@@ -148,7 +139,7 @@ export class UnreadTexts {
 
   /** What to tell the host about column `col` of the sheet named `sheet`. */
   problem(sheet: string, col: number): Problem | undefined {
-    if (this.count === 0 || !is_typed(this.type)) return undefined;
+    if (this.count === 0 || this.type === undefined) return undefined;
 
     const places = this.rows.map((row) => `${referenceSheetName(sheet)}!${cellA1(row, col)}`);
     const example =

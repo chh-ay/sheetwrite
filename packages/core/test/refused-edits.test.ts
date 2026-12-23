@@ -18,7 +18,7 @@ function area(r0: number, c0: number, r1: number, c1: number): Range {
 }
 
 function store_near_limit(limit: number): SheetwriteStore {
-  const columns = KEYS.map((key) => ({ key, header: key, width: 80, type: "general" as const }));
+  const columns = KEYS.map((key) => ({ key, header: key, width: 80 }));
   const store = new SheetwriteStore(
     {
       activeSheet: "s",
@@ -137,7 +137,7 @@ describe("a grid with as many unsaved cells as it can hold", () => {
 
   function full_grid() {
     const restore_canvas = installCanvasTestStubs();
-    const columns = KEYS.map((key) => ({ key, header: key, width: 80, type: "general" as const }));
+    const columns = KEYS.map((key) => ({ key, header: key, width: 80 }));
     const host = document.createElement("div");
     const grid = createGrid(host, {
       workbook: {
@@ -244,7 +244,7 @@ it("stops only the grid whose edit can be neither finished nor taken back", asyn
   const restore_canvas = installCanvasTestStubs();
   const events: string[] = [];
   const open_grid = (name: string) => {
-    const columns = KEYS.map((key) => ({ key, header: key, width: 80, type: "general" as const }));
+    const columns = KEYS.map((key) => ({ key, header: key, width: 80 }));
     const workbook = {
       activeSheet: "s",
       sheets: [{ id: "s", name: "S", rowCount: ROWS, columns }],

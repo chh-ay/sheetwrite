@@ -72,7 +72,7 @@ function snapshot(columns = COLUMNS): WorkbookSnapshot {
         rowCount: ROWS,
         columns: Array.from({ length: columns }, (_, column) => {
           const key = `c${column}`;
-          return { key, header: key, width: 80, type: "general" as const };
+          return { key, header: key, width: 80 };
         }),
         cells: [],
       },

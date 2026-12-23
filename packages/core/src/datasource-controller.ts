@@ -1156,8 +1156,13 @@ export class DatasourceController {
         const loaded_end = page.start + page.rows.length;
         const progressed = page.rows.length > 0 && response_columns.length > 0;
         if (progressed) {
-          loadable.loadPage(active_request.sheet, page.start, page.columns, page.rows, (address) =>
-            this.options.isCellNewerThan(address, revision),
+          loadable.loadPage(
+            active_request.sheet,
+            page.start,
+            page.columns,
+            page.rows,
+            (address) => this.options.isCellNewerThan(address, revision),
+            datasource.columnTypes,
           );
           if (!this.is_out(active_request)) return;
           this.loaded.add(response_columns, page.start, loaded_end);

@@ -57,8 +57,8 @@ function mount(
   { primed = true }: { primed?: boolean } = {},
 ) {
   const columns: Sheet["columns"] = [
-    { key: "a", header: "A", type: "text", width: 100 },
-    { key: "b", header: "B", type: "number", width: 100 },
+    { key: "a", header: "A", width: 100 },
+    { key: "b", header: "B", width: 100 },
   ];
   const workbook: Workbook = {
     activeSheet: "s1",

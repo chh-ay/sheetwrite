@@ -52,7 +52,7 @@ function rich_snapshot(): WorkbookSnapshot {
         name: "Lookup",
         order: 1,
         rowCount: 2,
-        columns: [{ key: "label", header: "Label", width: 120, type: "text" }],
+        columns: [{ key: "label", header: "Label", width: 120 }],
         cells: [
           {
             startRow: 0,
@@ -72,8 +72,8 @@ function rich_snapshot(): WorkbookSnapshot {
         order: 0,
         rowCount: 4,
         columns: [
-          { key: "name", header: "Name", width: 160, type: "text" },
-          { key: "amount", header: "Amount", width: 100, type: "number", visible: false },
+          { key: "name", header: "Name", width: 160 },
+          { key: "amount", header: "Amount", width: 100, visible: false },
         ],
         frozenRows: 1,
         frozenCols: 1,
@@ -146,7 +146,6 @@ function merge_snapshot(
           key: `c${index}`,
           header: `C${index}`,
           width: 80,
-          type: "text" as const,
         })),
         merges,
         cells: [],
@@ -823,7 +822,6 @@ describe("workbook document protocol", () => {
       key: `c${index}`,
       header: `C${index}`,
       width: 80,
-      type: "text" as const,
     }));
     const million_row_snapshot: WorkbookSnapshot = {
       schemaVersion: WORKBOOK_SCHEMA_VERSION,

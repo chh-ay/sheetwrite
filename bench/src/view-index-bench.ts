@@ -146,7 +146,7 @@ function production_view(
         id: "bench",
         name: "Benchmark",
         rowCount: row_count,
-        columns: [{ key: "value", header: "Value", width: 100, type: "number" }],
+        columns: [{ key: "value", header: "Value", width: 100 }],
         sortKeys: [{ col: 0, ascending: true }],
       },
     ],
@@ -286,7 +286,7 @@ function resource_scenarios(): {
     id: `s${handle}`,
     name: `Sheet ${handle}`,
     rowCount: ROWS,
-    columns: [{ key: "value", header: "Value", width: 100, type: "number" as const }],
+    columns: [{ key: "value", header: "Value", width: 100 }],
     sortKeys: [{ col: 0, ascending: true }],
   }));
   const workbook: Workbook = { activeSheet: "s0", sheets };

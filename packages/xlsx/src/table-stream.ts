@@ -1,11 +1,4 @@
-import type {
-  CellStyle,
-  MergeRange,
-  Sheet,
-  Store,
-  Workbook,
-  WorkbookSnapshot,
-} from "@sheetwrite/core";
+import type { MergeRange, Sheet, Store, Workbook, WorkbookSnapshot } from "@sheetwrite/core";
 import { CellLooks, cellLook } from "@sheetwrite/core/codec";
 
 import { assertResource, checkAbort, type XlsxCodecContext } from "./resources.js";
@@ -195,7 +188,6 @@ function projection_source(
             key: `column${index + 1}`,
             header: `Column ${index + 1}`,
             width: column?.width ?? 0,
-            type: "general" as const,
             ...(number_format ? { numberFormat: number_format } : {}),
           };
         }),
