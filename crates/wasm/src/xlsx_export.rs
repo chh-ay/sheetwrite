@@ -80,8 +80,8 @@ fn failure(error: Error) -> JsValue {
     let thrown = JsValue::from(javascript_error(error.to_string()));
     if let ErrorKind::TooLarge(Excess { max, actual }) = error.kind() {
         let sizes = [max, actual].map(|bytes| u32::try_from(bytes).unwrap_or(u32::MAX));
-        let sizes = js_sys::Uint32Array::from(sizes.as_slice());
-        let is_set = Reflect::set(&thrown, &JsValue::from_str("excess"), &sizes);
+        let excess = js_sys::Uint32Array::from(sizes.as_slice());
+        let is_set = Reflect::set(&thrown, &JsValue::from_str("excess"), &excess);
         debug_assert!(is_set.is_ok(), "a new error isn't frozen");
     }
     thrown
