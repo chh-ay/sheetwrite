@@ -1,5 +1,7 @@
 //! Formula recompute: dependency index, affected-set growth, evaluation.
 
+#[cfg(test)]
+pub(crate) mod alone;
 pub(crate) mod analysis;
 mod areas;
 mod argument;
@@ -56,13 +58,15 @@ mod range_products;
 mod range_reader;
 mod range_view;
 mod recompute;
+mod rectangles;
+#[cfg(test)]
+mod rectangles_tests;
 mod reference;
 pub(crate) mod regex_patterns;
 mod settled_columns;
 #[cfg(test)]
 mod settled_columns_tests;
 mod shape;
-mod stale_readers;
 mod statistic_args;
 pub(crate) mod statistics;
 mod subtotal;
@@ -75,7 +79,6 @@ mod unfinished;
 mod value;
 mod wildcard;
 
-use rustc_hash::{FxHashMap, FxHashSet};
 #[cfg(test)]
 use std::cell::Cell;
 use std::cmp::Ordering;
@@ -90,7 +93,7 @@ use crate::formula_slots::{FormulaId, FormulaResults, FormulaStore, FormulaWork}
 use crate::graph::DirtySeeds;
 use crate::sheet::{formula_error_with_entry, SheetData};
 use crate::sheet_handle::SheetHandle;
-use crate::spill::{SpillRange, VacatedSpill};
+use crate::spill::SpillRange;
 use crate::store::names::{InPlace, NameScope};
 use crate::store::CellStore;
 use crate::types::{
@@ -134,7 +137,8 @@ use matrix::{argument_range, range_from_ast, EvalMatrix};
 pub(crate) use matrix::{intersection_range, matrix_resource_stats, reset_matrix_resource_stats};
 pub(crate) use random::RandomSource;
 pub(crate) use range_operator::read_envelopes;
-use reference::{finish_runtime_reads, start_runtime_reads, RewriteAt, RewriteScope, RuntimeReads};
+pub(crate) use recompute::Waves;
+use reference::{RewriteAt, RewriteScope};
 pub(crate) use settled_columns::SettledStore;
 pub(crate) use settled_columns::INDEX_ENTRY_BYTES;
 use shape::Extent;
@@ -342,15 +346,6 @@ fn address_text(
     Ok(output)
 }
 
-/// The bounding range of some cells of one sheet, or `None` without cells.
-fn cells_bounds(sheet: SheetHandle, cells: &[(u32, u32)]) -> Option<CellRange> {
-    let (&(row, column), rest) = cells.split_first()?;
-    let first = CellRange::new(sheet, row, column, row, column);
-    Some(rest.iter().fold(first, |bounds, &(row, column)| {
-        range_union(bounds, CellRange::new(sheet, row, column, row, column))
-    }))
-}
-
 /// The bounding range of two ranges on the same sheet.
 fn range_union(left: CellRange, right: CellRange) -> CellRange {
     CellRange::new(
@@ -489,6 +484,12 @@ impl CellStore {
         };
         let _origin = place::FormulaOriginGuard::push(local);
         let calculation = not_loaded::Calculation::start();
+        let recorded = match pass.results.waves.as_deref_mut() {
+            Some(waves) if entry.volatile() || entry.reads_at_runtime() => {
+                Some(Box::new(waves.start(id, entry, &self.random)))
+            }
+            _ => None,
+        };
         let result = if entry.has_spill_refs() {
             let resolved = self.resolve_spill_refs(ast, sheet, pass, 1);
             if range_from_ast(&resolved, self.name_scope(sheet)).is_some() {
@@ -501,6 +502,11 @@ impl CellStore {
         } else {
             self.eval_ast(ast, sheet, pass, 1)
         };
+        if let Some(run) = recorded {
+            if let Some(waves) = pass.results.waves.as_deref_mut() {
+                waves.finish(*run, &self.random);
+            }
+        }
 
         if calculation.waits() {
             return Value::Error(FormulaError::Loading);
