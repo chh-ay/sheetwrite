@@ -17,7 +17,7 @@ use crate::types::{
     KIND_ERROR, KIND_FORMULA, KIND_NUMBER, KIND_STRING, LITERAL_KIND_BITS,
 };
 
-use super::cells::{CellsBuilder, ColumnValues, Few, Origin, BLOCK_ROWS};
+use super::cells::{CellsBuilder, ColumnValues, Few, BLOCK_ROWS, SHORT_CELLS};
 use super::clipped_range::ClippedRange;
 use super::matrix::{EvalMatrix, SPILL_MAX_BYTES};
 use super::not_loaded;
@@ -509,20 +509,22 @@ impl<'a> RangeView<'a> {
         self.check_text_budget(total)?;
 
         let literals = LiteralSources::new(self.data, self.depth);
-        if self.rows == 1 {
+        if self.rows == 1 || total <= SHORT_CELLS {
             let mut values = Vec::with_capacity(total);
-            for column in self.col_start..self.col_start + self.columns {
-                self.check_loaded(self.row_start, column)?;
-                values.push(self.loaded_value(literals, self.row_start, column, pass));
+            for row in self.row_start..self.row_start + self.rows {
+                for column in self.col_start..self.col_start + self.columns {
+                    self.check_loaded(row, column)?;
+                    values.push(self.loaded_value(literals, row, column, pass));
+                }
             }
-            return Ok(EvalMatrix::new(1, self.columns, values));
+            return Ok(EvalMatrix::new(self.rows, self.columns, values));
         }
 
         let size = Extent {
             rows: self.rows,
             columns: self.columns,
         };
-        let mut cells = CellsBuilder::new(size, Origin::Array);
+        let mut cells = CellsBuilder::new(size);
         for first in (0..self.rows).step_by(BLOCK_ROWS) {
             let count = BLOCK_ROWS.min(self.rows - first);
             let start = self.row_start + first;

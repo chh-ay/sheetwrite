@@ -9,7 +9,7 @@ use crate::types::{FormulaError, FormulaResult, Value};
 use super::super::shape::Extent;
 use super::column::ColumnValues;
 use super::{
-    Cells, CellsBuilder, ColumnRows, Few, Origin, Rows, RowsOfColumn, Run, TailRow, BLOCK_ROWS,
+    Cells, CellsBuilder, ColumnRows, Few, Rows, RowsOfColumn, Run, TailRow, BLOCK_ROWS, SHORT_CELLS,
 };
 
 /// Outside a smaller array there is no value.
@@ -42,6 +42,29 @@ struct Part<'c> {
 }
 
 impl<'c> Source<'c> {
+    /// The operand's one element at `row` and `column` of the result.
+    #[inline]
+    fn element(self, row: usize, column: usize) -> Element<'c> {
+        let cells = match self {
+            Self::Value(value) => {
+                return Element::one(RowsOfColumn::Cells(ColumnRows::Same(value)))
+            }
+            Self::Cells(cells) => cells,
+        };
+        let Extent { rows, columns } = cells.size();
+        let own_row = if rows == 1 { 0 } else { row };
+        let own_column = if columns == 1 { 0 } else { column };
+        if own_row >= rows || own_column >= columns {
+            return Element::OUTSIDE;
+        }
+
+        Element::one(match cells.short_values() {
+            Some(values) => {
+                RowsOfColumn::Cells(ColumnRows::Same(&values[own_row * columns + own_column]))
+            }
+            None => cells.run_from(own_row).rows.column(own_column),
+        })
+    }
     /// What the operand shows in a result with `left` more rows from `row` on,
     /// and for how many of them. One row repeats down and one column across; an
     /// array that is smaller in another way ends, and `#N/A` follows.
@@ -118,10 +141,7 @@ impl<'c> Part<'c> {
                 rows: rows.column(column),
                 is_one_row: self.is_one_row,
             },
-            _ => Element {
-                rows: RowsOfColumn::Cells(ColumnRows::Same(&OUTSIDE)),
-                is_one_row: true,
-            },
+            _ => Element::OUTSIDE,
         }
     }
 }
@@ -151,6 +171,15 @@ impl Numbers<'_> {
 }
 
 impl<'c> Element<'c> {
+    const OUTSIDE: Self = Self::one(RowsOfColumn::Cells(ColumnRows::Same(&OUTSIDE)));
+
+    /// The first of `rows`, wherever the result is.
+    const fn one(rows: RowsOfColumn<'c>) -> Self {
+        Self {
+            rows,
+            is_one_row: true,
+        }
+    }
     fn numbers(self, reads_booleans: bool) -> Option<Numbers<'c>> {
         match self.rows {
             RowsOfColumn::Cells(ColumnRows::Each(values)) if !self.is_one_row => {
@@ -323,6 +352,46 @@ impl<'c> OperandRows<'c> {
     }
 }
 
+/// [`calculate_elements`] for a result of up to [`SHORT_CELLS`].
+fn calculate_short(
+    operands: &[Source<'_>],
+    size: Extent,
+    mut calculate: impl FnMut(&Elements<'_, '_>) -> FormulaResult<Value>,
+) -> FormulaResult<Cells<'static>> {
+    let has_read_count = Cell::new(false);
+    // Operators have two operands; calls with more get a list.
+    let mut two = [Element::OUTSIDE; 2];
+    let mut more = Vec::new();
+    let elements = match two.get_mut(..operands.len()) {
+        Some(fitting) => fitting,
+        None => {
+            more.resize(operands.len(), Element::OUTSIDE);
+            more.as_mut_slice()
+        }
+    };
+    let mut at = |row, column| {
+        for (element, operand) in elements.iter_mut().zip(operands) {
+            *element = operand.element(row, column);
+        }
+        calculate(&Elements {
+            columns: elements,
+            row: 0,
+            has_read_count: &has_read_count,
+        })
+    };
+
+    if size.cells() == 1 {
+        return Ok(Cells::short(size, Few::One(at(0, 0)?)));
+    }
+    let mut values = Vec::with_capacity(size.cells());
+    for row in 0..size.rows {
+        for column in 0..size.columns {
+            values.push(at(row, column)?);
+        }
+    }
+    Ok(Cells::short(size, Few::Many(values)))
+}
+
 /// The array of `size` that `calculate` gives for each element of `operands`.
 /// The empty rest of a column is calculated once.
 pub(in crate::eval) fn calculate_elements(
@@ -343,7 +412,11 @@ pub(in crate::eval) fn calculate_pairs(
     of_numbers: Option<OfNumbers<impl Fn(f64, f64) -> Value>>,
     mut calculate: impl FnMut(&Elements<'_, '_>) -> FormulaResult<Value>,
 ) -> FormulaResult<Cells<'static>> {
-    let mut result = CellsBuilder::new(size, Origin::Array);
+    if size.cells() <= SHORT_CELLS {
+        return calculate_short(operands, size, calculate);
+    }
+
+    let mut result = CellsBuilder::new(size);
     let mut row = 0;
     while row < size.rows {
         let rows = OperandRows::from(operands, size, row);

@@ -2,11 +2,10 @@
 
 use super::super::shape::Extent;
 use super::column::{Column, ColumnRows, ColumnValues};
-use super::{Block, Body, Cells, Few, Origin, Rows, Tail, TailRow, BLOCK_ROWS};
+use super::{Block, Blocks, Body, Cells, Few, Rows, Tail, TailRow, BLOCK_ROWS};
 
 pub(in crate::eval) struct CellsBuilder {
     size: Extent,
-    origin: Origin,
     blocks: Few<Block>,
     block_rows: usize,
     /// The block being filled, column by column.
@@ -18,10 +17,9 @@ pub(in crate::eval) struct CellsBuilder {
 }
 
 impl CellsBuilder {
-    pub(in crate::eval) const fn new(size: Extent, origin: Origin) -> Self {
+    pub(in crate::eval) const fn new(size: Extent) -> Self {
         Self {
             size,
-            origin,
             blocks: Few::new(),
             block_rows: 0,
             open: Few::new(),
@@ -135,17 +133,18 @@ impl CellsBuilder {
             self.size.rows,
             "every row of the array was added"
         );
-        let body_rows = self.block_rows + self.open_rows;
+        let rows = self.block_rows + self.open_rows;
         if self.open_rows > 0 {
             self.close_block();
         }
 
         Cells {
             size: self.size,
-            origin: self.origin,
-            body: Body::Calculated(self.blocks),
-            body_rows,
-            tails: self.tails,
+            body: Body::Long(Box::new(Blocks {
+                blocks: self.blocks,
+                rows,
+                tails: self.tails,
+            })),
         }
     }
 }

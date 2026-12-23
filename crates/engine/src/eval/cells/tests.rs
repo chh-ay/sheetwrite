@@ -38,7 +38,7 @@ fn rows_of(cells: &Cells<'_>) -> Written {
 
 /// An array of random parts, and the same rows written out.
 fn random_array(random: &mut Random, size: Extent) -> (Cells<'static>, Written) {
-    let mut builder = CellsBuilder::new(size, Origin::Array);
+    let mut builder = CellsBuilder::new(size);
     let mut written: Written = Vec::new();
     while written.len() < size.rows {
         let left = size.rows - written.len();
@@ -124,7 +124,7 @@ fn a_range_shows_its_sheet_and_empty_cells_after_it() {
     for (row_start, row_end) in [(1000, 1005), (1000, 5999), (0, 3), (4000, 4001)] {
         let range = CellRange::new(SheetHandle::from_index(0), row_start, 0, row_end, 3);
         let cells = Cells::of_range(range, &sheet, &texts).expect("a sheet held whole");
-        assert_eq!(cells.origin(), Origin::Range(range));
+        assert_eq!(cells.range(), Some(range));
         for run in cells.runs() {
             // Two columns in the sheet, and the empty ones after them.
             if let Rows::Each(columns) = run.rows {
@@ -275,7 +275,7 @@ fn a_calculation_for_each_element_stretches_its_operands() {
 fn rows_that_never_read_a_row_number_are_calculated_once() {
     let rows = usize_from_u32(crate::calc::SHEET_ROWS);
     let size = Extent { rows, columns: 1 };
-    let mut empty = CellsBuilder::new(size, Origin::Array);
+    let mut empty = CellsBuilder::new(size);
     empty.push_tail(TailRow::Empty, rows);
     let column = empty.finish();
     let row_numbers = Cells::counting(1.0, rows);
@@ -302,7 +302,7 @@ fn rows_that_never_read_a_row_number_are_calculated_once() {
 #[test]
 fn a_whole_column_is_as_many_runs_as_its_data() {
     let rows = usize_from_u32(crate::calc::SHEET_ROWS);
-    let mut builder = CellsBuilder::new(Extent { rows, columns: 1 }, Origin::Array);
+    let mut builder = CellsBuilder::new(Extent { rows, columns: 1 });
     let sevens = std::iter::repeat_n(Value::Number(7.0), 8).collect();
     builder.push_columns(Few::One(sevens), 8);
     builder.push_tail(TailRow::Empty, rows - 8);

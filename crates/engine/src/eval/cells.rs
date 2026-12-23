@@ -32,16 +32,6 @@ pub(super) use few::Few;
 pub(super) const BLOCK_ROWS: usize = 1 << BLOCK_SHIFT;
 const BLOCK_SHIFT: u32 = 10;
 
-/// Where cells come from. It decides how some functions read them.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Origin {
-    Range(CellRange),
-    /// A calculation with single values, although one was written as a range:
-    /// `A1:A1+0`.
-    OneValue,
-    Array,
-}
-
 /// [`BLOCK_ROWS`] rows of a calculated array, or fewer in the last block. All
 /// columns are cut at the same rows.
 #[derive(Clone)]
@@ -66,22 +56,38 @@ struct Tail {
     row: TailRow,
 }
 
-/// The rows before the tails.
+/// The most cells of an array that is kept without blocks. Most calculated
+/// arrays are this short, and setting up blocks takes longer than their values.
+pub(super) const SHORT_CELLS: usize = 16;
+
 #[derive(Clone)]
 enum Body<'a> {
-    /// They stay in their sheet, and a block is made when it is read.
-    Stored(StoredCells<'a>),
-    Calculated(Few<Block>),
+    /// The first `rows` stay in their sheet, and a block is made when it is
+    /// read. The others are empty.
+    Stored {
+        cells: Box<StoredCells<'a>>,
+        rows: usize,
+    },
+    /// Up to [`SHORT_CELLS`] values, row by row.
+    Short(Few<Value>),
+    /// Behind a pointer: calls nested inside one another each keep an array on
+    /// the stack.
+    Long(Box<Blocks>),
+}
+
+/// The first `rows` of an array, and its tails.
+#[derive(Clone)]
+struct Blocks {
+    blocks: Few<Block>,
+    rows: usize,
+    tails: Few<Tail>,
 }
 
 /// A rectangle of cells, by its written size.
 #[derive(Clone)]
 pub(super) struct Cells<'a> {
     size: Extent,
-    origin: Origin,
     body: Body<'a>,
-    body_rows: usize,
-    tails: Few<Tail>,
 }
 
 /// The columns of rows that lie next to each other. A column past the last one
@@ -172,9 +178,12 @@ impl<'c> Rows<'c> {
 }
 
 /// One column of [`Rows`].
-#[expect(
-    variant_size_differences,
-    reason = "it lives on the stack while a column is read, and a pointer would cost a read for each value"
+#[cfg_attr(
+    target_pointer_width = "64",
+    expect(
+        variant_size_differences,
+        reason = "it lives on the stack while a column is read, and a pointer would cost a read for each value"
+    )
 )]
 #[derive(Clone, Copy)]
 pub(super) enum RowsOfColumn<'c> {
@@ -213,29 +222,25 @@ impl<'a> Cells<'a> {
             columns: usize_from_u32(range.col_end - range.col_start) + 1,
         };
         let stored = StoredCells::of(range, sheet, texts)?;
-        let body_rows = stored.row_count(size.rows);
-        let tails = if body_rows < size.rows {
-            Few::One(Tail {
-                end: size.rows,
-                row: TailRow::Empty,
-            })
-        } else {
-            Few::new()
-        };
+        let rows = stored.row_count(size.rows);
 
         Some(Self {
             size,
-            origin: Origin::Range(range),
-            body: Body::Stored(stored),
-            body_rows,
-            tails,
+            body: Body::Stored {
+                cells: Box::new(stored),
+                rows,
+            },
         })
     }
 
     /// An array of `size` from its `values`, row by row.
     pub(super) fn from_rows(size: Extent, values: Vec<Value>) -> Cells<'static> {
         debug_assert_eq!(values.len(), size.cells(), "a value for each cell");
-        let mut cells = CellsBuilder::new(size, Origin::Array);
+        if values.len() <= SHORT_CELLS {
+            return Cells::short(size, values.into());
+        }
+
+        let mut cells = CellsBuilder::new(size);
         if size.rows == 1 {
             cells.push_tail(TailRow::Same(values.into()), 1);
             return cells.finish();
@@ -260,43 +265,55 @@ impl<'a> Cells<'a> {
         cells.finish()
     }
 
-    /// The sum of `measure` over the columns that a calculated array holds.
-    fn sum_columns(&self, measure: impl Fn(&Column) -> usize) -> usize {
-        let Body::Calculated(blocks) = &self.body else {
-            return 0;
+    /// An array of up to [`SHORT_CELLS`] `values`, row by row.
+    const fn short(size: Extent, values: Few<Value>) -> Cells<'static> {
+        Cells {
+            size,
+            body: Body::Short(values),
+        }
+    }
+
+    /// The sum over the values that a calculated array holds: `of_column` for
+    /// those in blocks, and `of_value` for each other one.
+    fn sum_held(
+        &self,
+        of_column: impl Fn(&Column) -> usize,
+        of_value: impl Fn(&Value) -> usize,
+    ) -> usize {
+        let of_values =
+            |values: &Few<Value>| values.as_slice().iter().map(&of_value).sum::<usize>();
+        let long = match &self.body {
+            Body::Stored { .. } => return 0,
+            Body::Short(values) => return of_values(values),
+            Body::Long(blocks) => blocks,
         };
 
         let in_block = |block: &Block| match block {
-            Block::Columns(columns) => columns.as_slice().iter().map(&measure).sum(),
+            Block::Columns(columns) => columns.as_slice().iter().map(&of_column).sum(),
             Block::Empty => 0,
         };
-        blocks.as_slice().iter().map(in_block).sum()
+        let in_tail = |tail: &Tail| match &tail.row {
+            TailRow::Same(values) => of_values(values),
+            TailRow::Empty | TailRow::Counting(_) => 0,
+        };
+        long.blocks.as_slice().iter().map(in_block).sum::<usize>()
+            + long.tails.as_slice().iter().map(in_tail).sum::<usize>()
     }
 
     /// The memory of the values that are written out, without their texts.
     pub(super) fn held_bytes(&self) -> usize {
         const VALUE_BYTES: usize = size_of::<u8>() + size_of::<u64>();
-        let in_tail = |tail: &Tail| match &tail.row {
-            TailRow::Same(values) => values.len() * size_of::<Value>(),
-            TailRow::Empty | TailRow::Counting(_) => 0,
-        };
-        self.sum_columns(Column::len) * VALUE_BYTES
-            + self.tails.as_slice().iter().map(in_tail).sum::<usize>()
+        self.sum_held(|column| column.len() * VALUE_BYTES, |_| size_of::<Value>())
     }
 
     /// The bytes of the texts that the array holds.
     pub(super) fn text_bytes(&self) -> usize {
-        let in_tail = |tail: &Tail| match &tail.row {
-            TailRow::Same(values) => values.as_slice().iter().map(text_length).sum(),
-            TailRow::Empty | TailRow::Counting(_) => 0,
-        };
-        self.sum_columns(Column::text_bytes)
-            + self.tails.as_slice().iter().map(in_tail).sum::<usize>()
+        self.sum_held(Column::text_bytes, text_length)
     }
 
     /// `rows` numbers in one column, counting up from `first`.
     pub(super) fn counting(first: f64, rows: usize) -> Self {
-        let mut cells = CellsBuilder::new(Extent { rows, columns: 1 }, Origin::Array);
+        let mut cells = CellsBuilder::new(Extent { rows, columns: 1 });
         cells.push_tail(TailRow::Counting(first), rows);
         cells.finish()
     }
@@ -305,8 +322,12 @@ impl<'a> Cells<'a> {
         self.size
     }
 
-    pub(super) const fn origin(&self) -> Origin {
-        self.origin
+    /// The range that these cells are, or `None` for a calculated array.
+    pub(super) const fn range(&self) -> Option<CellRange> {
+        match &self.body {
+            Body::Stored { cells, .. } => Some(cells.range()),
+            Body::Short(_) | Body::Long(_) => None,
+        }
     }
 
     /// The value at `row` and `column`. The block is found without a search.
@@ -326,14 +347,16 @@ impl<'a> Cells<'a> {
 
     /// `row` and those after it up to the end of its block or tail.
     fn run_from(&self, row: usize) -> Run<'_> {
-        if row >= self.body_rows {
-            return self.tail_from(row);
-        }
-
-        let left = self.body_rows - row;
         let (count, rows) = match &self.body {
-            Body::Stored(cells) => {
-                let count = cells.rows_left_in_page(row).min(left);
+            Body::Short(values) => {
+                let start = row * self.size.columns;
+                let in_row = &values.as_slice()[start..start + self.size.columns];
+                (1, Rows::Same(in_row))
+            }
+            Body::Stored { rows, .. } if row >= *rows => (self.size.rows - row, Rows::Empty),
+            Body::Long(blocks) if row >= blocks.rows => return blocks.tail_from(row),
+            Body::Stored { cells, rows } => {
+                let count = cells.rows_left_in_page(row).min(rows - row);
                 let columns = ColumnsOf::Stored {
                     cells,
                     first: row,
@@ -341,10 +364,10 @@ impl<'a> Cells<'a> {
                 };
                 (count, Rows::Each(Columns(columns)))
             }
-            Body::Calculated(blocks) => {
+            Body::Long(long) => {
                 let first = row % BLOCK_ROWS;
-                let count = (BLOCK_ROWS - first).min(left);
-                let rows = match &blocks.as_slice()[row >> BLOCK_SHIFT] {
+                let count = (BLOCK_ROWS - first).min(long.rows - row);
+                let rows = match &long.blocks.as_slice()[row >> BLOCK_SHIFT] {
                     Block::Columns(columns) => Rows::Each(Columns(ColumnsOf::Calculated {
                         columns: columns.as_slice(),
                         first,
@@ -362,13 +385,22 @@ impl<'a> Cells<'a> {
         }
     }
 
+    /// The values of a short array, row by row.
+    pub(super) fn short_values(&self) -> Option<&[Value]> {
+        match &self.body {
+            Body::Short(values) => Some(values.as_slice()),
+            Body::Stored { .. } | Body::Long(_) => None,
+        }
+    }
+}
+
+impl Blocks {
     fn tail_from(&self, row: usize) -> Run<'_> {
-        debug_assert!(row < self.size.rows, "a row of these cells");
         let tails = self.tails.as_slice();
         let index = tails.partition_point(|tail| tail.end <= row);
         let start = index
             .checked_sub(1)
-            .map_or(self.body_rows, |before| tails[before].end);
+            .map_or(self.rows, |before| tails[before].end);
         let Tail { end, row: shown } = &tails[index];
 
         Run {

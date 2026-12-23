@@ -50,9 +50,7 @@ pub(super) const SPILL_MAX_RECOMPUTE_CELLS: usize = 2_000_000;
 pub(super) struct EvalMatrix {
     pub(super) rows: usize,
     pub(super) columns: usize,
-    /// Behind a pointer: calls nested inside one another each keep an array on
-    /// the stack.
-    cells: Box<Cells<'static>>,
+    cells: Cells<'static>,
     accounted_bytes: u64,
 }
 
@@ -62,7 +60,7 @@ impl EvalMatrix {
         Self::from(Cells::from_rows(Extent { rows, columns }, values))
     }
 
-    pub(super) fn cells(&self) -> &Cells<'static> {
+    pub(super) const fn cells(&self) -> &Cells<'static> {
         &self.cells
     }
 
@@ -104,7 +102,9 @@ impl EvalMatrix {
     /// Every value, row by row. The rows that repeat are given again each time,
     /// so a function that can use [`Cells::runs`] is faster with that.
     pub(super) fn values(&self) -> impl Iterator<Item = Value> + '_ {
-        self.cells.runs().flat_map(move |run| {
+        let short = self.cells.short_values();
+        let runs = short.is_none().then(|| self.cells.runs());
+        let in_blocks = runs.into_iter().flatten().flat_map(move |run| {
             let columns: Few<_> = (0..self.columns)
                 .map(|index| run.rows.column(index))
                 .collect();
@@ -118,7 +118,8 @@ impl EvalMatrix {
                 }
                 Some(value)
             })
-        })
+        });
+        short.unwrap_or_default().iter().cloned().chain(in_blocks)
     }
 }
 
@@ -138,7 +139,7 @@ impl From<Cells<'static>> for EvalMatrix {
         Self {
             rows,
             columns,
-            cells: Box::new(cells),
+            cells,
             accounted_bytes: bytes,
         }
     }
