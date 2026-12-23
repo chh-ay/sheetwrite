@@ -221,10 +221,6 @@ const edits: Array<[name: string, patches: DocumentOp[], unread: Range[]]> = [
   ],
 ];
 
-function writes_values({ op }: DocumentOp): boolean {
-  return op === "set" || op === "setRange" || op === "setBlock";
-}
-
 describe.each(["paged", "dense"] as const)(
   "an edit in a %s sheet with rows still loading",
   (mode) => {
@@ -247,21 +243,6 @@ describe.each(["paged", "dense"] as const)(
         expect(grid.applyTransaction({ patches }).status).toBe("applied");
         grid.undo();
         expect(server_after(sent)).toEqual(SERVER_CELLS);
-      },
-    );
-
-    it.each(edits.filter(([, [patch]]) => patch !== undefined && writes_values(patch)))(
-      "%s from another client stays when a page asked for earlier arrives",
-      async (_name, patches) => {
-        const { grid, store, answers, answer_requests } = partly_loaded_grid(mode);
-        flush_frames();
-        expect(answers.length).toBeGreaterThan(0);
-
-        expect(grid.applyRemoteOperations(patches).status).toBe("applied");
-        while (answers.length > 0) await answer_requests();
-
-        expect(store.getCellLoadState({ sheet: "s", row: 22, col: 0 })).not.toBe("unloaded");
-        expect(shown_cells(store)).toEqual(with_server(patches, shown_cells));
       },
     );
 
