@@ -29,7 +29,6 @@ function columns(count: number): Column[] {
     key: `column-${index}`,
     header: `Column ${index}`,
     width: 100,
-    type: "text",
   }));
 }
 

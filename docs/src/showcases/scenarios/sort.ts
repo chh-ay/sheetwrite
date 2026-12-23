@@ -33,12 +33,12 @@ const REVENUE_FORMAT = "$#,##0";
 
 /** Order columns in sheet order; each index is its column in formulas and sort keys. */
 const ORDER_COLUMNS = [
-  { key: "order", header: "Order", width: 104, type: "text" },
-  { key: "region", header: "Region", width: 104, type: "text" },
-  { key: "rep", header: "Rep", width: 132, type: "text" },
-  { key: "units", header: "Units", width: 80, type: "number", numberFormat: "#,##0" },
-  { key: "price", header: "Unit price", width: 104, type: "number", numberFormat: "$#,##0.00" },
-  { key: "revenue", header: "Revenue", width: 112, type: "number", numberFormat: REVENUE_FORMAT },
+  { key: "order", header: "Order", width: 104 },
+  { key: "region", header: "Region", width: 104 },
+  { key: "rep", header: "Rep", width: 132 },
+  { key: "units", header: "Units", width: 80, numberFormat: "#,##0" },
+  { key: "price", header: "Unit price", width: 104, numberFormat: "$#,##0.00" },
+  { key: "revenue", header: "Revenue", width: 112, numberFormat: REVENUE_FORMAT },
 ] as const;
 
 type OrderColumnKey = (typeof ORDER_COLUMNS)[number]["key"];
@@ -103,9 +103,9 @@ function sort_workbook(host_width: number): Workbook {
         name: "Watch",
         rowCount: WATCH.length,
         columns: [
-          { key: "label", header: "Reads", width: 160, type: "text" },
-          { key: "value", header: "Value", width: 120, type: "text" },
-          { key: "formula", header: "Formula", width: 560, type: "text" },
+          { key: "label", header: "Reads", width: 160 },
+          { key: "value", header: "Value", width: 120 },
+          { key: "formula", header: "Formula", width: 560 },
         ],
       },
     ],

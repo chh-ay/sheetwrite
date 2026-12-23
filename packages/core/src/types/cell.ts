@@ -449,18 +449,6 @@ export interface ConditionalFormatRule {
   stopIfTrue?: boolean;
 }
 
-/**
- * How a column's cells are typed, parsed, and rendered. `general` works as
- * Excel's General format (a typed number, percentage, amount, date or time
- * becomes a number, and the cell gets the format that shows it as typed),
- * `text` is verbatim, `number` uses its `numberFormat`, `date` is an
- * Excel-style serial (see `date-serial.ts`) rendered by a date `numberFormat`,
- * and `currency` is a plain number rendered by a currency `numberFormat` (e.g.
- * `$#,##0.00`). The columns Sheetwrite makes itself, in new sheets and XLSX
- * imports, are `general`.
- */
-export type CellFormat = "general" | "text" | "number" | "date" | "currency";
-
 /** A single value that can be displayed directly. */
 export type CellScalar = string | number | boolean | null;
 
@@ -508,9 +496,11 @@ export interface Column {
   header: string;
   /** Unzoomed column width in CSS pixels. */
   width: number;
-  /** Controls cell input parsing and default value formatting for this column. */
-  type: CellFormat;
-  /** Excel number-format code, e.g. "#,##0.00", of the cells without one of their own. */
+  /**
+   * Excel number-format code, e.g. "#,##0.00", of the cells without one of their
+   * own. As in Excel, `@` keeps what is typed as text, and numbers in a date
+   * format are dates.
+   */
   numberFormat?: string;
   /** Explicit BCP 47 locale for separators; omitted keeps the deterministic default. */
   numberLocale?: string;

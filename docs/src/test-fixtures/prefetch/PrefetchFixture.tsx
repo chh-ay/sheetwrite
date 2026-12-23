@@ -93,7 +93,6 @@ function trace_workbook(): Workbook {
           key: `c${column}`,
           header: `C${column}`,
           width: 92,
-          type: column === 0 ? ("number" as const) : ("text" as const),
         })),
       },
     ],

@@ -1,6 +1,9 @@
 ---
 title: Public API contract
 description: Which Sheetwrite imports are public and stable, how a breaking change is recorded, and where the generated API pages come from.
+menu: API contract
+order: 10
+icon: book
 ---
 
 Sheetwrite treats each package `exports` map as the public boundary. Before any package publishes, the release check builds the packages, reads the emitted declarations with TypeScript, and rejects undocumented, ambiguous, or accidentally exposed symbols.

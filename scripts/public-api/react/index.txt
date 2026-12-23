@@ -336,7 +336,8 @@ interface SimpleColumn
     key: keyof Row & string;
     title: string;
     width?: number;
-    type?: CellFormat;
+    type?: DataColumnType
+      | "text";
     numberFormat?: string;
     headerStyle?: CellStyle;
     editor?: string;

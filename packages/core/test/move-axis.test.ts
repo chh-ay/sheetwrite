@@ -21,16 +21,16 @@ function workbook(): Workbook {
         name: "Data",
         rowCount: ROWS,
         columns: [
-          { key: "a", header: "A", width: 100, type: "number" },
-          { key: "b", header: "B", width: 100, type: "number" },
-          { key: "c", header: "C", width: 100, type: "number" },
+          { key: "a", header: "A", width: 100 },
+          { key: "b", header: "B", width: 100 },
+          { key: "c", header: "C", width: 100 },
         ],
       },
       {
         id: "summary",
         name: "Summary",
         rowCount: ROWS,
-        columns: [{ key: "a", header: "A", width: 100, type: "number" }],
+        columns: [{ key: "a", header: "A", width: 100 }],
       },
     ],
   };

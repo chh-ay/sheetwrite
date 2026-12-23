@@ -68,8 +68,8 @@ function snapshot(): WorkbookSnapshot {
         order: 0,
         rowCount: 3,
         columns: [
-          { key: "a", header: "A", width: 80, type: "text" },
-          { key: "b", header: "B", width: 80, type: "number" },
+          { key: "a", header: "A", width: 80 },
+          { key: "b", header: "B", width: 80 },
         ],
         tables: [
           {
@@ -141,7 +141,7 @@ describe("dashboard sheets", () => {
         op: "addColumns",
         sheet: "dash",
         at: 0,
-        columns: [{ key: "x", header: "X", width: 80, type: "text" }],
+        columns: [{ key: "x", header: "X", width: 80 }],
       }),
     ).toBe("noop");
     expect(apply(grid, { op: "setSheetMeta", sheet: "dash", patch: { frozenRows: 0 } })).toBe(

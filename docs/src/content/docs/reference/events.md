@@ -1,6 +1,8 @@
 ---
 title: Events
 description: Grid events, their payloads, and which events carry committed document changes.
+order: 30
+icon: live
 ---
 
 `grid.on(evt, fn)` subscribes to a grid event and returns an `off()` function. Call it to unsubscribe.

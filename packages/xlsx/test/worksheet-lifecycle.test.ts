@@ -98,7 +98,7 @@ describe("XLSX worksheet lifecycle fidelity", () => {
 
   it("gives a sheet inserted before a known sheet its own identity", async () => {
     const known = sheet("data", "Report", [], {
-      columns: [{ key: "amount", header: "Amount", width: 80, type: "number" }],
+      columns: [{ key: "amount", header: "Amount", width: 80 }],
     });
     const resaved = editParts(await backend.toXlsxWorkbook(book([known])), {
       "xl/workbook.xml": (xml) =>

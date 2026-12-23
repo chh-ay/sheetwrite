@@ -1,6 +1,9 @@
 ---
 title: Upgrade to 0.7.0
 description: Replace removed APIs, accept the new document operations, keys and column type, and review the behavior that changes in 0.7.0.
+section: upgrading
+order: 20
+icon: arrow-up
 ---
 
 Each section lists what changed in 0.7.0 and what replaces it. "Before" code

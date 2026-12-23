@@ -23,7 +23,7 @@ function workbook(row_count: number): Workbook {
         id: "s1",
         name: "Sheet 1",
         rowCount: row_count,
-        columns: [{ key: "value", header: "Value", width: 100, type: "number" }],
+        columns: [{ key: "value", header: "Value", width: 100 }],
         sortKeys: [{ col: 0, ascending: true }],
       },
     ],

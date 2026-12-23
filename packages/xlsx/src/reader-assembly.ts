@@ -3,7 +3,6 @@ import type {
   Column,
   ColumnFilter,
   SheetSnapshot,
-  WorkbookSnapshot,
   WorkbookTable,
 } from "@sheetwrite/core";
 import { sheetNameKey, workbookTableNameKey } from "@sheetwrite/core/codec";
@@ -16,6 +15,7 @@ import {
   uniqueSheetId,
   restoredDashboard,
   reconcileHyperlinks,
+  type SheetwriteMetadata,
 } from "./reader-sidecar.js";
 import type { ParsedSheet } from "./reader-types.js";
 import { readerFailure } from "./reader-values.js";
@@ -26,6 +26,7 @@ import { ParsedStyles } from "./styles.js";
 function snapshot_columns(
   source: ParsedSheet,
   meta: SheetSnapshot | undefined,
+  formats_from_type: ReadonlySet<Column>,
   styles: ParsedStyles,
   context: XlsxCodecContext,
 ) {
@@ -55,7 +56,7 @@ function snapshot_columns(
     else delete column.cellStyle;
     const definition = source.columns.get(col);
     if (definition) {
-      for (const property of ["width", "visible", "numberFormat", "type"] as const) {
+      for (const property of ["width", "visible", "numberFormat"] as const) {
         const value = definition[property];
         // Preserve subpixel Sheetwrite widths only while the native column
         // still represents the metadata width; native edits remain authoritative.
@@ -71,11 +72,8 @@ function snapshot_columns(
         if (value !== undefined) Object.assign(column, { [property]: structuredClone(value) });
       }
     }
-    // A `text` column is General in Excel (see `writer-sheet.ts`), so cells
-    // without a format leave its type to the metadata.
-    const unformatted = native_column.type === "general" && !native_column.numberFormat;
-    if (source.columnFormats.has(col) && !(unformatted && column.type === "text")) {
-      column.type = native_column.type;
+    // 0.8 left a format from the type out of the file, so its cells say nothing about the column.
+    if (source.columnFormats.has(col) && !formats_from_type.has(meta_column)) {
       if (native_column.numberFormat) column.numberFormat = native_column.numberFormat;
       else delete column.numberFormat;
     }
@@ -257,7 +255,7 @@ function snapshot_tables(
 
 export function buildWorkbookSheets(
   sourceSheets: readonly ParsedSheet[],
-  metadata: WorkbookSnapshot | null,
+  { snapshot: metadata, formatsFromType: formats_from_type }: SheetwriteMetadata,
   styles: ParsedStyles,
   context: XlsxCodecContext,
 ) {
@@ -277,6 +275,7 @@ export function buildWorkbookSheets(
   const used_table_ids = new Set<string>();
   const used_table_names = new Set<string>();
   const sheets: SheetSnapshot[] = [];
+  const columns_with_format_from_type = new Set<Column>();
   for (const { source, meta, id, order } of identities) {
     checkAbort(context);
     // A dashboard comes back from Sheetwrite metadata; its worksheet only holds static values.
@@ -284,7 +283,13 @@ export function buildWorkbookSheets(
       sheets.push(restoredDashboard(meta, id, source.name, order, source.state));
       continue;
     }
-    const columns = snapshot_columns(source, meta, styles, context);
+    const columns = snapshot_columns(source, meta, formats_from_type, styles, context);
+    for (const [col, column] of columns.entries()) {
+      const saved = meta?.columns[col];
+      if (saved && formats_from_type.has(saved) && column.numberFormat === saved.numberFormat) {
+        columns_with_format_from_type.add(column);
+      }
+    }
     const row_count = Math.max(
       source.rowCount,
       source.tables.reduce((maximum, table) => Math.max(maximum, table.range.end.row + 1), 0),
@@ -391,5 +396,10 @@ export function buildWorkbookSheets(
       if (target) extendSheet(target, target_range.end.row, target_range.end.col);
     }
   }
-  return { sheets, sheetIds: sheet_ids, resolvedMetadata: resolved_metadata };
+  return {
+    sheets,
+    sheetIds: sheet_ids,
+    resolvedMetadata: resolved_metadata,
+    formatsFromType: columns_with_format_from_type,
+  };
 }

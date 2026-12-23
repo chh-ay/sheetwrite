@@ -1,6 +1,8 @@
 ---
 title: Touch
 description: "How the Sheetwrite grid turns taps and drags from touch, pen and mouse into scrolling, selection, resizing and fill, and its gesture limits."
+order: 130
+icon: touch
 ---
 
 The grid reads all input through Pointer Events, so mouse, touch, and pen share one code path, and a plain drag on touch scrolls the page natively.
@@ -37,8 +39,8 @@ const workbook: Workbook = {
     name: "Sheet1",
     rowCount: 2,
     columns: [
-      { key: "a", header: "A", type: "number", width: 120 },
-      { key: "b", header: "B", type: "number", width: 120 },
+      { key: "a", header: "A", width: 120 },
+      { key: "b", header: "B", width: 120 },
     ],
   }],
 };

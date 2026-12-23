@@ -192,7 +192,6 @@ export function staticDashboard(
         key: `column${col + 1}`,
         header: "",
         width: COLUMN_WIDTH,
-        type: "general" as const,
       })),
       ...(chart_definitions.length > 0 ? { charts: chart_definitions } : {}),
       cells:

@@ -19,7 +19,7 @@ function open_document() {
         id: SHEET,
         name: "Data",
         rowCount: 12,
-        columns: COLUMNS.map((key) => ({ key, header: key, width: 80, type: "general" as const })),
+        columns: COLUMNS.map((key) => ({ key, header: key, width: 80 })),
       },
     ],
   });

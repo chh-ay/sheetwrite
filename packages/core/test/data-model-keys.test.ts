@@ -44,7 +44,7 @@ const snapshot = (): WorkbookSnapshot => ({
       name: "Data",
       order: 0,
       rowCount: 10,
-      columns: ["A", "B", "C"].map((key) => ({ key, header: key, width: 80, type: "text" })),
+      columns: ["A", "B", "C"].map((key) => ({ key, header: key, width: 80 })),
       tables: [
         {
           id: "orders",
@@ -179,7 +179,6 @@ const mount_report = () => {
     key,
     header: key,
     width: 80,
-    type: "text",
   }));
   orders.range.end.col = 1;
   orders.columns.push({ id: "amount", name: "Amount" });
@@ -274,7 +273,7 @@ it("keeps model pivot results equal to a flattened range through undo and transf
         op: "addColumns",
         sheet: "data",
         at: 1,
-        columns: [{ key: "inserted", header: "", type: "text", width: 80 }],
+        columns: [{ key: "inserted", header: "", width: 80 }],
       },
     ] satisfies DocumentOp[]) {
       expect(grid.applyTransaction({ patches: [patch] }).status).toBe("applied");

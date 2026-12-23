@@ -1,6 +1,8 @@
 ---
 title: Iterative calculation
 description: "Calculate circular references as Excel does: turn on iterative calculation, set the iteration limit and maximum change, and save it in XLSX files."
+order: 60
+icon: loop
 ---
 
 Enable iterative calculation to let a circular formula run until its value settles.
@@ -45,7 +47,7 @@ const grid = createGrid(host, {
     sheets: [{
       id: "sheet1", name: "Sheet1", rowCount: 1,
       columns: [
-        { key: "result", header: "Result", type: "number", width: 120 },
+        { key: "result", header: "Result", width: 120 },
       ],
     }],
   },

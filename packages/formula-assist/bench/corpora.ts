@@ -59,7 +59,6 @@ function sheet_snapshot(
     key: `c${index}`,
     header: `Column ${index + 1}`,
     width: 100,
-    type: "text",
   }));
   return {
     id,

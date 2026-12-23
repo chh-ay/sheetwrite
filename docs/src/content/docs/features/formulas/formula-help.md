@@ -1,6 +1,8 @@
 ---
 title: Formula help
 description: Formula AutoComplete, the argument guide, live errors, colored references and Explain Formula, and the analyzeFormula API that they use.
+order: 100
+icon: info
 ---
 
 When a cell editor or the formula bar holds a formula (text that starts with `=`), the grid shows formula help:

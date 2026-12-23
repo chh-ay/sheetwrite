@@ -61,7 +61,6 @@ function sheet(
       key: `c${col}`,
       header: String.fromCharCode(65 + col),
       width: DEFAULT_WIDTH,
-      type: "text" as const,
     })),
     cells:
       snapshot_cells.length > 0

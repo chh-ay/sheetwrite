@@ -20,7 +20,6 @@ it("inserts a pivot and edits its field list with one setPivot per action", asyn
     key: `c${index}`,
     header: `C${index}`,
     width: 80,
-    type: "text" as const,
   }));
   const grid = createGrid(host, {
     workbook: {
@@ -87,7 +86,7 @@ it("inserts a pivot and edits its field list with one setPivot per action", asyn
         range: { sheet: "data", start: { row: 1, col: 3 }, end: { row: 3, col: 3 } },
         style: { numberFormat: "m/d/yyyy" },
       },
-      { op: "setColumn", sheet: "data", col: 4, patch: { type: "date" } },
+      { op: "setColumn", sheet: "data", col: 4, patch: { numberFormat: "m/d/yyyy" } },
     );
     assert.equal(grid.applyTransaction({ patches }).status, "applied");
     const source = { sheet: "data", start: { row: 0, col: 0 }, end: { row: 3, col: 4 } };

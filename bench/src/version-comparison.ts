@@ -73,7 +73,8 @@ interface SetPatch {
 interface ColumnShape {
   key: string;
   header: string;
-  type: "number" | "text";
+  /** Only for the versions that ask for one, see {@link open_store}. */
+  type?: "number" | "text";
   width: number;
 }
 interface WorkbookShape {
@@ -201,9 +202,24 @@ async function load_version(dir: string, engine: EngineName): Promise<LoadedVers
   };
 }
 
+/** Up to 0.8 a column needs a `type`; later versions refuse one. */
+function open_store(core: CoreModule, book: WorkbookShape, data: ColumnarShape): StoreShape {
+  const with_type = (column: ColumnShape): ColumnShape => ({
+    ...column,
+    type: Array.isArray(data.columns[column.key]) ? "text" : "number",
+  });
+  const sheets = book.sheets.map((sheet) => ({ ...sheet, columns: sheet.columns.map(with_type) }));
+  try {
+    return new core.SheetwriteStore({ ...book, sheets }, data);
+  } catch (error) {
+    if (!String(error).includes("A column has no type")) throw error;
+    return new core.SheetwriteStore(book, data);
+  }
+}
+
 /** The full engine computes SUMSQ; the default engine does not have it, or not yet loaded. */
 function assert_engine(core: CoreModule, engine: EngineName): void {
-  const store = new core.SheetwriteStore(workbook(1, 2), { rowCount: 1, columns: {} });
+  const store = open_store(core, workbook(1, 2), { rowCount: 1, columns: {} });
   try {
     apply_all(store, [formula_patch(0, 0, "=SUMSQ(3)")]);
     const has_full_functions = store.getCell(address(0, 0)).resolved === 9;
@@ -238,7 +254,6 @@ function workbook(rows: number, column_count: number): WorkbookShape {
         columns: Array.from({ length: column_count }, (_, col) => ({
           key: column_key(col),
           header: String.fromCharCode(65 + col),
-          type: "number",
           width: 80,
         })),
       },
@@ -381,12 +396,12 @@ function xlsx_workbook(): { workbook: WorkbookShape; data: ColumnarShape; formul
     );
   }
   const columns: ColumnShape[] = [
-    { key: "id", header: "Id", type: "number", width: 80 },
-    { key: "name", header: "Name", type: "text", width: 120 },
-    { key: "amount", header: "Amount", type: "number", width: 80 },
-    { key: "region", header: "Region", type: "text", width: 80 },
-    { key: "total", header: "Total", type: "number", width: 80 },
-    { key: "band", header: "Band", type: "text", width: 80 },
+    { key: "id", header: "Id", width: 80 },
+    { key: "name", header: "Name", width: 120 },
+    { key: "amount", header: "Amount", width: 80 },
+    { key: "region", header: "Region", width: 80 },
+    { key: "total", header: "Total", width: 80 },
+    { key: "band", header: "Band", width: 80 },
   ];
   return {
     workbook: {
@@ -450,7 +465,8 @@ function assert_value(
 }
 
 function measure_recalc_row(core: CoreModule, row: RecalcRow): number[] {
-  const store = new core.SheetwriteStore(
+  const store = open_store(
+    core,
     workbook(row.rows, row.columns),
     number_data(row.rows, row.columns),
   );
@@ -490,7 +506,7 @@ function measure_recalc_row(core: CoreModule, row: RecalcRow): number[] {
 
 async function measure_xlsx(core: CoreModule, import_file: string) {
   const fixture = xlsx_workbook();
-  const store = new core.SheetwriteStore(fixture.workbook, fixture.data);
+  const store = open_store(core, fixture.workbook, fixture.data);
   const export_ms: number[] = [];
   try {
     apply_all(store, fixture.formulas);
@@ -600,7 +616,8 @@ async function start_rss_sampler(): Promise<RssSampler> {
 
 async function measure_memory(core: CoreModule) {
   const columns = 2;
-  const store = new core.SheetwriteStore(
+  const store = open_store(
+    core,
     workbook(MEMORY_FORMULAS, columns),
     number_data(MEMORY_FORMULAS, columns),
   );
@@ -665,7 +682,7 @@ async function child(dir: string, engine: EngineName, part: ChildPart, import_fi
       return { ...identity, memory: await measure_memory(loaded.core) };
     case "prepare-import": {
       const fixture = xlsx_workbook();
-      const store = new loaded.core.SheetwriteStore(fixture.workbook, fixture.data);
+      const store = open_store(loaded.core, fixture.workbook, fixture.data);
       try {
         apply_all(store, fixture.formulas);
         const bytes = await loaded.core.toXlsxWorkbook(store.exportSnapshot());
