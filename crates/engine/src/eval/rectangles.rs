@@ -1,5 +1,6 @@
 //! Finds the rectangles of cells that meet a range, without a look at each.
 
+use crate::sheet_handle::SheetHandle;
 use crate::sorting::{key96, sort_by_key96};
 use crate::types::CellRange;
 
@@ -11,6 +12,8 @@ pub(super) struct Rectangles<T> {
     /// `2i + 1`, and leaf `leaves + k` is entry `k`.
     last_rows: Vec<u32>,
     leaves: usize,
+    /// The first and last sheet, and the rows and columns that hold them all.
+    bounds: Option<(SheetHandle, CellRange)>,
 }
 
 impl<T: Copy> Rectangles<T> {
@@ -27,16 +30,45 @@ impl<T: Copy> Rectangles<T> {
             last_rows[node] = last_rows[2 * node].max(last_rows[2 * node + 1]);
         }
 
+        let bounds = entries.split_first().map(|(&(first, _), rest)| {
+            let around = rest.iter().fold(first, |around, (range, _)| CellRange {
+                sheet: range.sheet,
+                row_start: around.row_start.min(range.row_start),
+                col_start: around.col_start.min(range.col_start),
+                row_end: around.row_end.max(range.row_end),
+                col_end: around.col_end.max(range.col_end),
+            });
+            (first.sheet, around)
+        });
+
         Self {
             entries,
             last_rows,
             leaves,
+            bounds,
         }
+    }
+
+    /// Whether a rectangle may share a cell with `cells`. Most formulas read
+    /// cells far from every spill, and this needs no search.
+    #[inline]
+    fn may_meet(&self, cells: CellRange) -> bool {
+        self.bounds.is_some_and(|(first_sheet, around)| {
+            first_sheet <= cells.sheet
+                && cells.sheet <= around.sheet
+                && around.row_start <= cells.row_end
+                && cells.row_start <= around.row_end
+                && around.col_start <= cells.col_end
+                && cells.col_start <= around.col_end
+        })
     }
 
     /// The first rectangle at place `from` or later that shares a cell with
     /// `cells`: its place and its value.
     pub(super) fn next_meeting(&self, cells: CellRange, from: usize) -> Option<(usize, T)> {
+        if !self.may_meet(cells) {
+            return None;
+        }
         let first = self
             .entries
             .partition_point(|(range, _)| range.sheet < cells.sheet);
@@ -94,7 +126,6 @@ impl<T: Copy> Rectangles<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sheet_handle::SheetHandle;
     use crate::tests::support::xorshift;
 
     #[test]
