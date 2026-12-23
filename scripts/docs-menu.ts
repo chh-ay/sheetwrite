@@ -207,7 +207,7 @@ function menu_of(pages: readonly MenuPage[]): DocsMenu {
     );
     for (const [index, page] of neighbours.entries()) {
       const previous = neighbours[index - 1];
-      if (previous?.order === page.order) {
+      if (previous !== undefined && previous.order === page.order) {
         throw new Error(`${previous.path} and ${page.path} both have order ${page.order}`);
       }
     }
