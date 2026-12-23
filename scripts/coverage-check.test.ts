@@ -6,7 +6,7 @@ import {
   type CoveragePolicy,
   type CoverageRecord,
   evaluateCoveragePolicy,
-  expectedRustPaths,
+  expectedPaths,
   mergeLcovRecords,
   normalizeRustCoverage,
   parseCoveragePolicy,
@@ -133,12 +133,38 @@ it("lets the report leave out only Rust files without a function", () => {
     "reported.rs": "pub static TABLE: [u8; 1] = [0];",
     "never_compiled.rs": "pub fn forgotten() {}",
   };
-  const expected = expectedRustPaths(
-    new Set(Object.keys(sources)),
-    new Set(["reported.rs"]),
-    (path) => sources[path] ?? "",
-  );
+  const expected = expectedPaths({
+    language: "rust",
+    scoredPaths: new Set(Object.keys(sources)),
+    reportedPaths: new Set(["reported.rs"]),
+    sourceOf: (path) => sources[path] ?? "",
+  });
   expect([...expected]).toEqual(["reported.rs", "never_compiled.rs"]);
+});
+
+it("lets the report leave out only TypeScript files with nothing to run", () => {
+  const sources: Record<string, string> = {
+    "only-types.ts":
+      'import { type Cell } from "./cell.js";\n/** A row. */\nexport interface Row {\n  readonly cells: readonly Cell[];\n}',
+    "re-exported-types.tsx": 'export type { Cell } from "./cell.js";',
+    "reported.ts": "export const ROWS = 1;",
+    "never-loaded.ts":
+      "export interface Row {}\nexport const firstRow = <T,>(rows: T[]) => rows[0];",
+    "loads-another.ts": 'import "./addon.js";',
+    "Grid.svelte": "<script lang='ts'>let rows: number;</script>",
+  };
+  const expected = expectedPaths({
+    language: "typescript",
+    scoredPaths: new Set(Object.keys(sources)),
+    reportedPaths: new Set(["reported.ts"]),
+    sourceOf: (path) => sources[path] ?? "",
+  });
+  expect([...expected]).toEqual([
+    "reported.ts",
+    "never-loaded.ts",
+    "loads-another.ts",
+    "Grid.svelte",
+  ]);
 });
 
 describe("policy schema", () => {

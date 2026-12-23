@@ -7,7 +7,7 @@ import {
   type CoverageRecord,
   type CoverageTotals,
   evaluateCoveragePolicy,
-  expectedRustPaths,
+  expectedPaths,
   filterRuntimeRecords,
   type LcovRecord,
   mergeLcovRecords,
@@ -259,7 +259,12 @@ export async function runTypeScriptCoverage(root = resolve(import.meta.dir, ".."
     policy,
     language: "typescript",
     records,
-    scoredPaths: scored_paths,
+    scoredPaths: expectedPaths({
+      language: "typescript",
+      scoredPaths: scored_paths,
+      reportedPaths: new Set(records.map(({ path }) => path)),
+      sourceOf: (path) => readFileSync(resolve(root, path), "utf8"),
+    }),
   });
   print_table(records, totals);
   console.log(`TypeScript source coverage passed for ${records.length} scored runtime files`);
@@ -338,9 +343,12 @@ export async function runRustCoverage(root = resolve(import.meta.dir, "..")): Pr
     policy,
     language: "rust",
     records,
-    scoredPaths: expectedRustPaths(scored_paths, new Set(records.map(({ path }) => path)), (path) =>
-      readFileSync(resolve(root, path), "utf8"),
-    ),
+    scoredPaths: expectedPaths({
+      language: "rust",
+      scoredPaths: scored_paths,
+      reportedPaths: new Set(records.map(({ path }) => path)),
+      sourceOf: (path) => readFileSync(resolve(root, path), "utf8"),
+    }),
   });
   print_table(records, totals);
   console.log(`Rust source coverage passed for ${records.length} scored runtime files`);
