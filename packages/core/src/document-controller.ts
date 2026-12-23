@@ -43,7 +43,6 @@ import {
   materializeHistoryAction,
   StepHistory,
   type StepNumber,
-  type StepRefusal,
 } from "./history.js";
 import { cloneCellHyperlink } from "./hyperlink.js";
 import { formulaNameKey } from "./name-key.js";
@@ -51,6 +50,7 @@ import { movedBlock, movedCellBounds } from "./operation-facts.js";
 import { writtenCells } from "./others-cells.js";
 import { clonePivot, planPivotEdit, pivotRewrites } from "./pivot.js";
 import { cloneJsonValue } from "./plain-data.js";
+import type { EditRefusal } from "./refused-edit.js";
 import { removedSheetRestores } from "./removed-sheet.js";
 import { renamedSheetRestores } from "./renamed-sheet.js";
 import {
@@ -61,6 +61,13 @@ import {
 import type { PermuteRowsOperation } from "./row-order.js";
 import { cloneQuery, findQuery } from "./saved-query.js";
 import { spareOthersCells } from "./spared-cells.js";
+import {
+  issuesForApp,
+  notedIssue,
+  type NotedIssue,
+  refusalForUser,
+  stepRefusal,
+} from "./step-refusal.js";
 import { storeEngine } from "./store/engine-registry.js";
 import type { MoveCellsOperation } from "./store/move-cells.js";
 import { normalizedRange, rangesIntersect } from "./store/ranges.js";
@@ -116,7 +123,8 @@ export interface DocumentControllerOptions {
    */
   fitPivotOutputs?: (applied: readonly DocumentOp[]) => DocumentOp[];
   onMutationRejected: (issues: MutationIssue[]) => void;
-  onEditRefused?: (issues: readonly MutationIssue[], reason: CommitReason) => void;
+  /** An edit, undo or redo was refused, or a part of it was. */
+  onEditRefused?: (refusal: EditRefusal) => void;
   /**
    * Called after an undo or redo applies, with the operations it applied and
    * the step: its direction and its name, such as "Paste".
@@ -126,12 +134,6 @@ export interface DocumentControllerOptions {
   admitTransaction?: (operations: readonly DocumentOp[]) => GridTransactionAdmissionDecision;
   /** Only engine-owned callbacks may preserve payload measurements by identity. */
   trustedResourceCallbacks?: true;
-}
-
-function refusal_of(issue: MutationIssue): StepRefusal {
-  const reason = issue.message;
-  if (is_too_large(issue)) return { reason, nextTry: "never-works" };
-  return { reason, nextTry: issue.kind === "invalid-operation" ? "may-work" : "can-work" };
 }
 
 export class DocumentController {
@@ -257,7 +259,9 @@ export class DocumentController {
       ? atomicBatchLimits(this.transaction_resource_limits)
       : this.transaction_resource_limits;
     const input_resources = resolveTransactionResourceValidation(input, limits, admitted);
-    if (!input_resources.result.ok) return this.reject_resources(input_resources.result.issue);
+    if (!input_resources.result.ok) {
+      return this.reject_resources(input_resources.result.issue, reason);
+    }
 
     if (this.options.readOnly()) {
       return { status: "noop", epoch: this.options.epoch(), reason: "read-only" };
@@ -278,7 +282,7 @@ export class DocumentController {
       if (atomic) markAtomicBatch(patches);
       const materialized_resources = resolveTransactionResourceValidation(patches, limits);
       if (!materialized_resources.result.ok) {
-        return this.reject_resources(materialized_resources.result.issue);
+        return this.reject_resources(materialized_resources.result.issue, reason);
       }
 
       admitted_patches = materialized_resources.admitted;
@@ -289,9 +293,8 @@ export class DocumentController {
 
     const admission = this.options.admitTransaction?.(patches);
     if (admission && !admission.ok) {
-      const issue = this.with_undo_note(admission.issue);
-      this.options.onMutationRejected([issue]);
-      return { status: "rejected", epoch: this.options.epoch(), issues: [issue] };
+      const issues = this.report_refusal([this.with_undo_note(admission.issue)], reason);
+      return { status: "rejected", epoch: this.options.epoch(), issues };
     }
 
     if (admission && (!this.options.trustedResourceCallbacks || admission.inspectedOperations)) {
@@ -315,7 +318,10 @@ export class DocumentController {
 
       reservation?.finish(outcome);
       if (outcome.status === "rejected") {
-        this.options.onMutationRejected(outcome.issues.map((issue) => this.with_undo_note(issue)));
+        this.report_refusal(
+          outcome.issues.map((issue) => this.with_undo_note(issue)),
+          reason,
+        );
       }
 
       const opposite = outcome.status === "applied" && replaced?.take(outcome.transaction.patches);
@@ -345,13 +351,16 @@ export class DocumentController {
 
       if (outcome.status === "rejected") {
         this.options.onMutationRejected(outcome.issues);
-        this.options.onEditRefused?.(outcome.issues, reason);
+        this.options.onEditRefused?.({ issues: outcome.issues, reason });
       }
 
       return outcome;
     }
 
-    if (outcome.rejections?.length) this.options.onMutationRejected(outcome.rejections);
+    if (outcome.rejections?.length) {
+      this.options.onMutationRejected(outcome.rejections);
+      this.options.onEditRefused?.({ issues: outcome.rejections, reason, isPartial: true });
+    }
 
     const applied = outcome.transaction.patches;
     const taken = inverses.take(applied);
@@ -444,20 +453,21 @@ export class DocumentController {
     };
 
     const reported = this.with_undo_note(issue);
-    this.history.refused(refusal_of(issue));
-    this.options.onMutationRejected([reported]);
+    this.history.refused(stepRefusal(issue));
+    this.report_refusal([reported], direction);
     return null;
   }
 
-  /** Adds to the refusal of a step that it is given up with it. */
-  private with_undo_note(issue: MutationIssue): MutationIssue {
-    const after = this.history.afterRefusal(refusal_of(issue));
-    if (after === "kept") return issue;
+  private with_undo_note(issue: MutationIssue): NotedIssue {
+    return notedIssue(issue, this.history.afterRefusal(stepRefusal(issue)));
+  }
 
-    const change =
-      after === "given-up-with-steps-before" ? "This change and the ones before it" : "This change";
-    const message = issue.message.replace(/\.$/u, "");
-    return { ...issue, message: `${message}. ${change} can no longer be undone.` };
+  /** Tells the app and the user. Returns the issues as the app gets them. */
+  private report_refusal(refused: readonly NotedIssue[], reason: CommitReason): MutationIssue[] {
+    const issues = issuesForApp(refused);
+    this.options.onMutationRejected(issues);
+    this.options.onEditRefused?.(refusalForUser(refused, reason));
+    return issues;
   }
 
   private report_given_up({ name }: HistoryStep, direction: HistoryDirection): void {
@@ -466,9 +476,10 @@ export class DocumentController {
       `"${name}" can't be ${done}, because someone else moved the same cells. ` +
       `The changes ${others} it can't be ${done} either.`;
 
-    this.options.onMutationRejected([
-      { kind: "invalid-operation", severity: "error", operationIndex: 0, message },
-    ]);
+    this.report_refusal(
+      [{ issue: { kind: "invalid-operation", severity: "error", operationIndex: 0, message } }],
+      direction,
+    );
   }
 
   private report_empty_step(
@@ -1493,7 +1504,7 @@ export class DocumentController {
 
     if (outcome.status !== "applied") {
       const issue = outcome.status === "rejected" ? outcome.issues[0] : undefined;
-      if (issue) this.history.refused(refusal_of(issue));
+      if (issue) this.history.refused(stepRefusal(issue));
       else this.history.failed();
       return;
     }
@@ -1601,15 +1612,19 @@ export class DocumentController {
   }
 
   /** Undo and redo have no caller to read the result, so they report it through `mutation-rejected`. */
-  private reject_resources(refusal: MutationIssue): ApplyTransactionResult {
-    const issue = this.with_undo_note(refusal);
-    if (this.applying_history) this.options.onMutationRejected([issue]);
-    return { status: "rejected", epoch: this.options.epoch(), issues: [issue] };
+  private reject_resources(issue: MutationIssue, reason: CommitReason): ApplyTransactionResult {
+    let issues = [issue];
+    if (this.applying_history) {
+      issues = this.report_refusal([this.with_undo_note(issue)], reason);
+    } else {
+      this.options.onEditRefused?.({ issues, reason });
+    }
+    return { status: "rejected", epoch: this.options.epoch(), issues };
   }
 
   refuseUnloaded(issue: UnloadedIssue, reason: CommitReason): ApplyTransactionResult {
     this.options.onMutationRejected([issue]);
-    this.options.onEditRefused?.([issue], reason);
+    this.options.onEditRefused?.({ issues: [issue], reason });
     return { status: "rejected", epoch: this.options.epoch(), issues: [issue] };
   }
 
@@ -1636,14 +1651,6 @@ function under_table({ autoFilter: auto_filter, tables }: Sheet): boolean {
 }
 
 /** Whether an operation passes a limit that stays the same, so that it is refused every time. */
-function is_too_large(issue: MutationIssue): boolean {
-  return (
-    issue.kind === "resource-limit" &&
-    (issue.resource === "operations" ||
-      issue.resource === "encoded-bytes" ||
-      issue.resource === "batch-versions")
-  );
-}
 
 function previous_column_patch(column: Column, changed: Partial<Column>): Partial<Column> {
   const previous: Partial<Column> = {};

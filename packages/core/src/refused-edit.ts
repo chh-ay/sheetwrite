@@ -1,7 +1,49 @@
+import { rangeA1 } from "./a1.js";
 import { rangeContains } from "./store/ranges.js";
 import type { UnloadedIssue } from "./store/unloaded-cells.js";
 import type { CellAddress } from "./types/coordinates.js";
-import type { MutationIssue } from "./types/document.js";
+import type { CommitReason, MutationIssue } from "./types/document.js";
+
+/** An edit, or a part of one, that changed nothing. */
+export interface EditRefusal {
+  readonly issues: readonly MutationIssue[];
+  readonly reason: CommitReason;
+  /** The other operations of the edit were applied. */
+  readonly isPartial?: boolean;
+  /** What happens to a refused undo or redo step. */
+  readonly undoNote?: string | undefined;
+}
+
+/**
+ * Edits whose caller says why: code reads the result, paste has a notice of its
+ * own, and sorting and restoring a version answer in their dialog.
+ */
+const EXPLAINED_BY_CALLER: Partial<Record<CommitReason, true>> = {
+  api: true,
+  paste: true,
+  sort: true,
+  restore: true,
+};
+
+export function asSentence(message: string): string {
+  return message.endsWith(".") ? message : `${message}.`;
+}
+
+function refusal_text(issue: MutationIssue, is_partial: boolean): string {
+  if (issue.kind === "protection") {
+    const range = rangeA1(issue.range.start, issue.range.end);
+    return is_partial
+      ? `${range} is protected and was left as it is.`
+      : `${range} is protected, so nothing was changed.`;
+  }
+  if (
+    issue.kind === "resource-limit" &&
+    (issue.resource === "encoded-bytes" || issue.resource === "operations")
+  ) {
+    return "This change is too large to make in one step, so nothing was changed. Try it on fewer cells.";
+  }
+  return asSentence(issue.message);
+}
 
 export interface RefusedEditDeps {
   /** In sheet rows; the first cell of a merge. */
@@ -13,21 +55,24 @@ export interface RefusedEditDeps {
 }
 
 /**
- * Why an edit changed nothing, when its cells are still loading or too many wait to be saved:
- * beside the active cell while that one loads, and in a notice otherwise.
+ * Why an edit changed nothing: beside the active cell while that one loads, and in a notice
+ * otherwise.
  */
 export class RefusedEdit {
   private shown: { readonly addr: CellAddress; readonly message: string } | null = null;
 
   constructor(private readonly deps: RefusedEditDeps) {}
 
-  show(issues: readonly MutationIssue[]): void {
-    for (const issue of issues) {
-      if (issue.kind === "incomplete-data") return this.show_loading(issue);
-      if (issue.kind === "resource-limit" && issue.resource === "paged-dirty-cells") {
-        return this.deps.notify(issue.message);
-      }
-    }
+  show({ issues, reason, isPartial: is_partial = false, undoNote: undo_note }: EditRefusal): void {
+    if (EXPLAINED_BY_CALLER[reason]) return;
+    const loading = issues.find((issue) => issue.kind === "incomplete-data");
+    if (loading && undo_note === undefined) return this.show_loading(loading);
+
+    // The sheet tabs show these beside the tab, and `runSheetKey` in a notice.
+    const issue = issues.find(({ kind }) => kind !== "sheet-lifecycle");
+    if (issue === undefined) return;
+    const text = refusal_text(issue, is_partial);
+    this.deps.notify(undo_note === undefined ? text : `${text} ${undo_note}`);
   }
 
   private show_loading({ ranges, message }: UnloadedIssue): void {

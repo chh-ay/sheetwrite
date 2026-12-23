@@ -1159,10 +1159,7 @@ export class GridImpl implements Grid {
       onMutationRejected: (issues) => {
         for (const fn of this.listeners["mutation-rejected"]) fn({ issues });
       },
-      // An `api` edit has a caller to read the result, and a paste says why itself.
-      onEditRefused: (issues, reason) => {
-        if (reason !== "api" && reason !== "paste") this.refused_edit.show(issues);
-      },
+      onEditRefused: (refusal) => this.refused_edit.show(refusal),
       onHistoryApplied: (patches, step) => {
         this.select_changed_cells(patches);
         this.emit_selection();
@@ -5316,19 +5313,7 @@ export class GridImpl implements Grid {
 
   insertRows(at: number, count = 1): void {
     if (count <= 0) return;
-    this.report_rejected_insert(
-      this.document.commit([addBlankRows(this.sheet(), Math.max(0, at), count)], "structure"),
-    );
-  }
-
-  /**
-   * A row or column insert past a document limit is refused; the user reads
-   * which limit in the grid's alert, beside the `mutation-rejected` event.
-   */
-  private report_rejected_insert(outcome: ApplyTransactionResult): void {
-    if (outcome.status !== "rejected") return;
-    const issue = outcome.issues.find((candidate) => candidate.kind === "resource-limit");
-    if (issue) this.action_feedback.show(issue.message);
+    this.document.commit([addBlankRows(this.sheet(), Math.max(0, at), count)], "structure");
   }
 
   removeRows(at: number, count = 1): void {
@@ -5345,9 +5330,7 @@ export class GridImpl implements Grid {
   insertColumns(at: number, count = 1): void {
     if (count <= 0) return;
     const insert_at = Math.max(0, Math.min(at, this.sheet().columns.length));
-    this.report_rejected_insert(
-      this.document.commit([addBlankColumns(this.sheet(), insert_at, count)], "structure"),
-    );
+    this.document.commit([addBlankColumns(this.sheet(), insert_at, count)], "structure");
   }
 
   removeColumns(at: number, count = 1): void {
@@ -6811,7 +6794,6 @@ export class GridImpl implements Grid {
       [addBlankRows(this.sheet(), count, row + 1 - count)],
       "structure",
     );
-    this.report_rejected_insert(outcome);
     return outcome.status === "applied";
   }
 
