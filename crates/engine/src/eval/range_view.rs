@@ -824,24 +824,7 @@ pub(super) struct RowReader<'a> {
     columns: usize,
 }
 
-impl<'a> RowReader<'a> {
-    /// The rows of `values`, `columns` in each.
-    pub(super) fn of_rows(values: &'a [Value], columns: usize) -> Self {
-        Self {
-            values: RowValues::Shared(values),
-            start: 0,
-            list: None,
-            len: values.len() / columns,
-            columns,
-        }
-    }
-}
-
 impl RowReader<'_> {
-    pub(super) const fn shape(&self) -> (usize, usize) {
-        (self.len, self.columns)
-    }
-
     /// The value at a zero-based `row` and `column`, or `None` outside the array.
     #[inline]
     pub(super) fn value(&self, row: usize, column: usize) -> Option<Value> {

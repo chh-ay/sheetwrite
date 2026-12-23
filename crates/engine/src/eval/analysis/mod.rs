@@ -683,8 +683,6 @@ pub(crate) const SUMXMY2_ID: u16 = known_id("SUMXMY2");
 pub(crate) const LAMBDA_ID: u16 = known_id("LAMBDA");
 /// RANDARRAY draws from the store's generator, so it is volatile like RAND.
 pub(crate) const RANDARRAY_ID: u16 = known_id("RANDARRAY");
-pub(crate) const HSTACK_ID: u16 = known_id("HSTACK");
-pub(crate) const SORTBY_ID: u16 = known_id("SORTBY");
 /// `GETPIVOTDATA` reads pivot output through no reference; a pivot update
 /// recalculates it (see `CellStore::settle_pivots`).
 pub(crate) const GETPIVOTDATA_ID: u16 = known_id("GETPIVOTDATA");

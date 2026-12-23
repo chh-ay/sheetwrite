@@ -1,6 +1,7 @@
 use crate::types::Value;
 
-use super::{Cells, RowsOfColumn};
+use super::super::shape::Extent;
+use super::{Cells, Rows, RowsOfColumn};
 
 /// The values of an array, row by row.
 pub(in crate::eval) struct Values<'c> {
@@ -71,5 +72,50 @@ impl Iterator for Values<'_> {
             None => self.short.next().cloned(),
             Some(cells) => self.next_in_blocks(cells),
         }
+    }
+
+    /// Goes through whole runs, so that a value costs no search for its place.
+    fn fold<B, F: FnMut(B, Value) -> B>(mut self, init: B, mut fold_one: F) -> B {
+        let mut folded = self
+            .short
+            .by_ref()
+            .fold(init, |folded, value| fold_one(folded, value.clone()));
+        let Some(cells) = self.long else {
+            return folded;
+        };
+
+        while self.rows_left > 0 {
+            let Some(value) = self.next_in_blocks(cells) else {
+                break;
+            };
+            folded = fold_one(folded, value);
+        }
+
+        let Extent { rows, columns } = cells.size;
+        while self.next_run < rows {
+            let run = cells.run_from(self.next_run);
+            self.next_run += run.count;
+            match run.rows {
+                Rows::Same(values) if values.len() == columns => {
+                    for _ in 0..run.count {
+                        folded = values
+                            .iter()
+                            .fold(folded, |folded, value| fold_one(folded, value.clone()));
+                    }
+                }
+                Rows::Each(_) | Rows::Same(_) | Rows::Empty | Rows::Counting(_) => {
+                    self.columns.clear();
+                    self.columns
+                        .extend((0..columns).map(|index| run.rows.column(index)));
+                    for row in 0..run.count {
+                        folded = self
+                            .columns
+                            .iter()
+                            .fold(folded, |folded, column| fold_one(folded, column.value(row)));
+                    }
+                }
+            }
+        }
+        folded
     }
 }

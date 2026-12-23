@@ -4,14 +4,12 @@
 //! The walk is as deep as the formula, which the parser limits.
 
 use crate::calc::{Ast, Func, OperatorChain, Shape};
-use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::eval::clipped_range::ClippedRange;
 use crate::eval::expand_let_ast;
 use crate::eval::lift::lifts;
 use crate::eval::matrix::{optional_ast, range_from_ast};
 use crate::eval::shape::{Extent, SizeBound};
 use crate::sheet_handle::SheetHandle;
-use crate::store::names::NameScope;
 use crate::store::CellStore;
 use crate::types::{CellRange, FormulaResult};
 
@@ -31,45 +29,6 @@ impl WrittenCount {
             written => static_integer(written).map_or(Self::Computed, Self::Number),
         }
     }
-}
-
-/// The range that `ast` is: one as written, or what TAKE or DROP with written
-/// counts leaves of one.
-pub(in crate::eval) fn written_range(ast: &Ast, names: NameScope<'_>) -> Option<CellRange> {
-    if let Some(range) = range_from_ast(ast, names) {
-        return Some(range);
-    }
-    let Ast::Func(func @ (Func::Take | Func::Drop), arguments, _) = ast else {
-        return None;
-    };
-    if !(2..=3).contains(&arguments.len()) {
-        return None;
-    }
-
-    let range = written_range(&arguments[0], names)?;
-    let axis = |index: usize, start: u32, end: u32| {
-        let count = match WrittenCount::of(arguments, index) {
-            WrittenCount::Number(count) => Some(count),
-            WrittenCount::Omitted => None,
-            WrittenCount::Computed => return None,
-        };
-        let kept = Cut::of(*func)
-            .kept(usize_from_u32(end - start) + 1, count)
-            .ok()?;
-        Some((
-            start + u32_from_usize(kept.start),
-            start + u32_from_usize(kept.end - 1),
-        ))
-    };
-    let (row_start, row_end) = axis(1, range.row_start, range.row_end)?;
-    let (col_start, col_end) = axis(2, range.col_start, range.col_end)?;
-    Some(CellRange::new(
-        range.sheet,
-        row_start,
-        col_start,
-        row_end,
-        col_end,
-    ))
 }
 
 fn chosen_argument(call: &Ast) -> Option<&Ast> {

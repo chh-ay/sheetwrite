@@ -10,7 +10,7 @@ use rustc_hash::FxHashMap;
 use std::rc::Rc;
 
 use crate::calc::{Ast, Func, Shape, LAMBDA_CALL};
-use crate::convert::usize_from_u32;
+use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::families::{is_loaded, is_resident, Module};
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
@@ -25,7 +25,7 @@ use super::lookup::{integer_arg, position_arg};
 use super::matrix::{
     intersection_range, optional_ast, range_from_ast, EvalMatrix, SPILL_MAX_RECOMPUTE_CELLS,
 };
-use super::range_view::{RowReader, ValueRows};
+use super::range_view::ValueRows;
 use super::reference::{is_runtime_reference, RewriteAt, RewriteScope};
 use super::shape::Extent;
 use super::value::{bool_from_value, number_from_value};
@@ -170,7 +170,11 @@ struct Representative {
 }
 
 /// UNIQUE's representatives and the hash chains that find them.
-struct UniqueItems {
+struct UniqueItems<'v> {
+    /// The values of all items, one item after the other.
+    values: &'v [Value],
+    /// How many values an item has.
+    width: usize,
     /// Collision chains in insertion order, without an allocation per hash.
     buckets: FxHashMap<u64, Chain>,
     representatives: Vec<Representative>,
@@ -180,28 +184,29 @@ struct UniqueItems {
     text_key: Vec<u8>,
 }
 
-impl UniqueItems {
-    fn with_capacity(items: usize) -> Self {
+impl<'v> UniqueItems<'v> {
+    fn new(values: &'v [Value], width: usize) -> Self {
         Self {
+            values,
+            width,
             buckets: FxHashMap::default(),
-            representatives: Vec::with_capacity(items),
+            representatives: Vec::new(),
             comparisons: 0,
             text_key: Vec::new(),
         }
     }
 
-    /// Counts `item` of `reader` `times` times on the representative with its
-    /// values, or makes it a new one at the end of its hash chain. `#NUM!` once the
-    /// comparisons pass the recompute limit.
+    fn item(&self, index: usize) -> &'v [Value] {
+        &self.values[index * self.width..(index + 1) * self.width]
+    }
+
+    /// Counts `item` `times` times on the representative with its values, or makes
+    /// it a new one at the end of its hash chain. `#NUM!` once the comparisons pass
+    /// the recompute limit.
     #[inline]
-    fn meet(
-        &mut self,
-        reader: RowReader<'_>,
-        item: usize,
-        times: usize,
-        by_col: bool,
-    ) -> Result<(), FormulaError> {
-        let hash = item_hash(reader, item, by_col, &mut self.text_key);
+    fn meet(&mut self, item: usize, times: usize) -> Result<(), FormulaError> {
+        let values = self.item(item);
+        let hash = item_hash(values, &mut self.text_key);
         let mut position = self.buckets.get(&hash).map(|chain| chain.first);
         while let Some(index) = position {
             let candidate = self.representatives[index];
@@ -209,7 +214,7 @@ impl UniqueItems {
             if self.comparisons > SPILL_MAX_RECOMPUTE_CELLS {
                 return Err(FormulaError::Num);
             }
-            if items_equal(reader, candidate.item, item, by_col)? {
+            if items_equal(self.item(candidate.item), values)? {
                 self.representatives[index].count += times;
                 return Ok(());
             }
@@ -751,51 +756,76 @@ impl CellStore {
 
         let array = self.eval_rows_arg(&arguments[0], sheet, pass, depth + 1)?;
         let by_col = option?;
-        let items = if by_col {
-            (0..array.extent().columns).map(RowGroup::one).collect()
-        } else {
-            array.row_groups()
-        };
+        let Extent { rows, columns } = array.extent();
+        // Rows that show the same are read as one.
+        let groups = array.repeats_rows().then(|| array.row_groups());
         let compared = Extent {
-            rows: if by_col { 1 } else { items.len() },
-            columns: array.extent().columns,
+            rows: groups.as_ref().map_or(rows, Vec::len),
+            columns,
         };
         check_unique_size(compared, by_col)?;
         array.validate_copies(2)?;
         let exactly_once =
             self.optional_bool_array_arg(optional_ast(arguments, 2), false, arguments_at, pass)?;
 
-        let mut unique = UniqueItems::with_capacity(items.len());
-        if by_col {
-            let reader = array.reader();
-            for group in &items {
-                unique.meet(reader, usize_from_u32(group.first), 1, by_col)?;
+        let first_row = |row: usize| {
+            groups
+                .as_ref()
+                .map_or(row, |found| usize_from_u32(found[row].first))
+        };
+        // Each item is read several times, so its values are listed once, next to
+        // each other.
+        let mut listed: Vec<Value> = Vec::new();
+        listed.try_reserve_exact(compared.cells())?;
+        let mut list = |value| listed.push(value);
+        match &array {
+            ValueRows::Matrix(matrix) if groups.is_none() && !by_col => {
+                matrix.values().for_each(list);
             }
-        } else {
-            // Each row is read several times, so they are listed once.
-            let source = array.reader();
-            let rows: Vec<Value> = items
-                .iter()
-                .flat_map(|group| source.row(usize_from_u32(group.first)))
-                .collect();
-            let reader = RowReader::of_rows(&rows, array.extent().columns);
-            for (item, group) in items.iter().enumerate() {
-                unique.meet(reader, item, usize_from_u32(group.count), by_col)?;
+            ValueRows::Matrix(_) | ValueRows::Rows(_) => {
+                let reader = array.reader();
+                let mut list_cell = |row, column| {
+                    list(reader.value(first_row(row), column).unwrap_or(Value::Blank));
+                };
+                if by_col {
+                    for column in 0..columns {
+                        (0..compared.rows).for_each(|row| list_cell(row, column));
+                    }
+                } else {
+                    for row in 0..compared.rows {
+                        (0..columns).for_each(|column| list_cell(row, column));
+                    }
+                }
             }
+        }
+
+        let width = if by_col { compared.rows } else { columns };
+        let mut unique = UniqueItems::new(&listed, width);
+        for item in 0..compared.items(by_col) {
+            let times = match &groups {
+                Some(found) if !by_col => usize_from_u32(found[item].count),
+                Some(_) | None => 1,
+            };
+            unique.meet(item, times)?;
         }
 
         let retained: Vec<usize> = unique
             .representatives
             .into_iter()
             .filter(|kept| !exactly_once || kept.count == 1)
-            .map(|kept| usize_from_u32(items[kept.item].first))
+            .map(|kept| {
+                if by_col {
+                    kept.item
+                } else {
+                    first_row(kept.item)
+                }
+            })
             .collect();
         if retained.is_empty() {
             return Err(CalcReason::EmptyArray.error());
         }
         if !by_col {
-            let kept: Vec<RowGroup> = retained.into_iter().map(RowGroup::one).collect();
-            return Ok(array.pick(&kept));
+            return Ok(array.pick_rows(retained.into_iter().map(u32_from_usize).collect()));
         }
         Ok(array.with_columns(&retained))
     }
@@ -816,9 +846,10 @@ impl CellStore {
         source.validate_copies(2)?;
         let mut values = Vec::new();
         values.try_reserve_exact(source.cell_count())?;
-        for row in 0..source.columns {
-            for column in 0..source.rows {
-                values.push(source.value(column, row));
+        for index in 0..source.columns {
+            for run in source.cells().runs() {
+                let column = run.rows.column(index);
+                values.extend((0..run.count).map(|row| column.value(row)));
             }
         }
         Ok(EvalMatrix::new(source.columns, source.rows, values))
@@ -1116,7 +1147,7 @@ mod tests {
 
         let hash = |value: &Value| {
             let mut hasher = DefaultHasher::new();
-            hash_item_value(Some(value), &mut hasher, &mut Vec::new());
+            hash_item_value(value, &mut hasher, &mut Vec::new());
             hasher.finish()
         };
         let values = [
