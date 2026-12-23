@@ -107,7 +107,19 @@ export function createCodecContext(
   const overrides = options?.resourceLimits;
   if (overrides) {
     for (const key of Object.keys(overrides)) {
-      if (!RESOURCE_KEYS.includes(key as keyof XlsxResourceLimits) || key === "maxCells") {
+      if (key === "maxCells") {
+        throw new SheetwriteError(
+          "xlsx-invalid-options",
+          XLSX_OPERATION[operation],
+          errorMessage(
+            "xlsx-max-cells-misplaced",
+            "Sheetwrite: pass maxCells beside resourceLimits, not inside it",
+          ),
+          { context: { format: "xlsx", resource: key } },
+        );
+      }
+
+      if (!RESOURCE_KEYS.includes(key as keyof XlsxResourceLimits)) {
         const resource = boundedErrorText(key);
         throw new SheetwriteError(
           "xlsx-invalid-options",
