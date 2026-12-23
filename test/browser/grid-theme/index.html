@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>A grid with a theme of its own</title>
+    <link rel="stylesheet" href="../../../packages/core/dist/styles.css" />
+    <!-- The packages as an app without a bundler resolves them. -->
+    <script type="importmap">
+      {
+        "imports": {
+          "@sheetwrite/core": "../../../packages/core/dist/index.js",
+          "@sheetwrite/wasm": "../../../packages/wasm/loader-browser.mjs",
+          "fflate": "../../../packages/core/node_modules/fflate/esm/browser.js"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <div id="grid" style="width: 900px; height: 480px"></div>
+    <script type="module">
+      import { createGrid, initSheetwrite } from "@sheetwrite/core";
+
+      await initSheetwrite();
+      const cell = (row, col) => ({
+        sheet: "orders",
+        start: { row, col },
+        end: { row, col },
+      });
+      window.grid = createGrid(document.querySelector("#grid"), {
+        workbook: {
+          activeSheet: "orders",
+          sheets: [
+            {
+              id: "orders",
+              name: "Orders",
+              rowCount: 20,
+              columns: ["Item", "Status", "Due", "Paid"].map((header) => ({
+                key: header.toLowerCase(),
+                header,
+                width: 140,
+              })),
+              validationRules: [
+                {
+                  id: "status",
+                  range: cell(1, 1),
+                  condition: { kind: "list", values: ["Open", "Closed"] },
+                  policy: "reject",
+                },
+              ],
+            },
+          ],
+        },
+        data: {
+          rowCount: 2,
+          columns: { item: ["Item", "Pen"], status: ["Status", "Open"], due: ["Due", 46000] },
+        },
+        config: { toolbar: true },
+        // Yellow and purple: no colour of the stylesheet's defaults.
+        theme: {
+          bg: "#fff59d",
+          fg: "#4a148c",
+          gridLine: "#ce93d8",
+          automaticBorder: "#6a1b9a",
+          headerBg: "#ffe082",
+          headerFg: "#7b1fa2",
+          accent: "#8e24aa",
+          selection: "#8e24aa33",
+          selectionBorder: "#aa00ff",
+          fillHandle: "#aa00ff",
+          searchMatch: "#ea80fc",
+          searchActiveMatch: "#d500f9",
+          highlight: "#ea80fc",
+        },
+      });
+    </script>
+  </body>
+</html>
