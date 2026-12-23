@@ -137,6 +137,9 @@ fn indexes_never_change_what_an_edit_does() {
                 words(&mut random)
             };
             story.push(step.clone());
+            if std::env::var("SHOW").is_ok() {
+                println!("{} => {step}", document_as_changes(&document));
+            }
 
             let mut without_index = Document::with_sheets(&SHEETS);
             without_index
