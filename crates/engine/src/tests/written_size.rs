@@ -346,7 +346,9 @@ fn whole_columns_need_no_million_values() {
         .enumerate()
         .map(|(row, (formula, expected))| (formula, expected, shown(&store, report, row, 0)))
         .filter(|(_, expected, result)| result != *expected)
-        .map(|(formula, expected, result)| format!("{formula}: expected \"{expected}\", got \"{result}\""))
+        .map(|(formula, expected, result)| {
+            format!("{formula}: expected \"{expected}\", got \"{result}\"")
+        })
         .collect();
     assert!(wrong.is_empty(), "\n: {}", wrong.join("\n: "));
 }

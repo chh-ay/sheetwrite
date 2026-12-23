@@ -30,7 +30,7 @@ pub(super) use elementwise::{
     calculate_elements, calculate_pairs, Elements, NumberRule, OfNumbers, Repeats, Source,
 };
 pub(super) use few::Few;
-pub(super) use part::RowGroup;
+pub(super) use part::{cut_groups, RowGroup, ValueList};
 
 /// The most rows of a block, a power of two.
 pub(super) const BLOCK_ROWS: usize = 1 << BLOCK_SHIFT;
@@ -325,6 +325,16 @@ impl<'a> Cells<'a> {
         };
         long.blocks.as_slice().iter().map(in_block).sum::<usize>()
             + long.tails.as_slice().iter().map(in_tail).sum::<usize>()
+    }
+
+    /// This array without blocks, when it is short.
+    fn shortened(self) -> Cells<'a> {
+        if self.size.cells() > SHORT_CELLS || matches!(self.body, Body::Short(_)) {
+            return self;
+        }
+
+        let values: Vec<Value> = self.values().collect();
+        Cells::short(self.size, values.into())
     }
 
     /// How many values are written out.

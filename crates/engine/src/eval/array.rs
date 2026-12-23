@@ -16,7 +16,7 @@ use crate::store::CellStore;
 use crate::types::{FormulaError, FormulaResult, Value};
 
 use super::calc_reason::CalcReason;
-use super::cells::RowGroup;
+use super::cells::{cut_groups, RowGroup};
 use super::index::index_selects_whole_axis;
 use super::let_slots::LetUse;
 use super::lift::lifts;
@@ -88,32 +88,19 @@ impl Cut {
 
 /// The rows of `groups` that `include`, one column of the same length, marks.
 fn marked_rows(include: &EvalMatrix, groups: &[RowGroup]) -> FormulaResult<Vec<RowGroup>> {
-    let mut marked = Vec::new();
-    let mut groups = groups.iter().copied();
-    let mut open = groups.next();
-    for mark in include.cells().row_groups(0..include.rows) {
-        let is_marked = bool_from_value(&include.value(usize_from_u32(mark.first), 0))?;
-        let end = mark.first + mark.count;
-        while let Some(group) = open.filter(|group| group.first < end) {
-            let group_end = group.first + group.count;
-            let cut = group_end.min(end);
-            if is_marked {
-                marked.push(RowGroup {
-                    first: group.first,
-                    count: cut - group.first,
-                });
-            }
-            open = if cut < group_end {
-                Some(RowGroup {
-                    first: cut,
-                    count: group_end - cut,
-                })
-            } else {
-                groups.next()
-            };
-        }
-    }
-    Ok(marked)
+    let marks = include.cells().row_groups(0..include.rows);
+    let mut marked = cut_groups(groups, &marks);
+    let mut first_error = Ok(());
+    marked.retain(|group| {
+        first_error.is_ok()
+            && bool_from_value(&include.value(usize_from_u32(group.first), 0)).unwrap_or_else(
+                |error| {
+                    first_error = Err(error);
+                    false
+                },
+            )
+    });
+    first_error.map(|()| marked)
 }
 
 fn check_filter_size(array: Extent, include_cells: usize) -> FormulaResult<()> {
