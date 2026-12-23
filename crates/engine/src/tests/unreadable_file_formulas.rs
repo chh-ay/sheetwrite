@@ -94,8 +94,10 @@ fn convert_every_way(source: &str) {
     }
     export_xlsx_formulas(source, &ends, &tables, "", &mut [0], &mut [0]).unwrap();
     xlsx_array_formulas(source, &ends).unwrap();
-    formula_from_file(source, true);
-    formula_from_file(source, false);
+    for table in ["", "Sales"] {
+        formula_from_file(source, true, table);
+        formula_from_file(source, false, table);
+    }
     renamed_workbooks(source, |_| Some("Budget é.xlsx".to_owned()));
 }
 
