@@ -1,5 +1,5 @@
 use super::{PageState, PagedStorage, FREE_SLOT};
-use crate::cells::count_set;
+use crate::cells::filled::count_set;
 
 impl PagedStorage {
     /// How many cells of the clean pages have a value or a style.

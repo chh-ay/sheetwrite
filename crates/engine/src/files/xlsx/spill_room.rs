@@ -25,32 +25,15 @@ pub(super) fn make_room_for_spills(
     for _ in 0..ROUNDS_MAX {
         let mut has_grown = false;
         for &sheet in sheets {
-            let size = size_of(&store.sheets[sheet]);
-            let mut needed = size;
-            for range in store.sheets[sheet].spills_without_room() {
-                let mut larger = needed;
-                larger.reach(range.row_end, range.col_end);
-                if larger.cells() - size.cells() <= spare {
-                    needed = larger;
-                }
-            }
-
-            let added = needed.cells() - size.cells();
+            let (needed, added) = size_with_spills(&store.sheets[sheet], spare);
             if added == 0 {
                 continue;
             }
 
             let results = loop_results.get_or_insert_with(|| results_of_loops(store));
-            if store.resize_rows(sheet.raw(), needed.rows)
-                && store.resize_columns(sheet.raw(), needed.columns)
-            {
+            if grow(store, sheet, needed, results) {
                 spare -= added;
                 has_grown = true;
-                for (cell, result) in results.iter().filter(|(cell, _)| cell.0 == sheet) {
-                    let (row, column) = cell.1;
-                    let at = (usize_from_u32(row), usize_from_u32(column));
-                    store.show_saved_value(sheet, at, *result);
-                }
             }
         }
 
@@ -66,6 +49,42 @@ pub(super) fn make_room_for_spills(
     problems.extend(short.map(|sheet| LoadProblem::SpillRoom(store.tabs.names()[*sheet].clone())));
 }
 
+/// The size a sheet needs for its spills, and how many cells that adds: at most `spare`.
+fn size_with_spills(data: &SheetData, spare: usize) -> (SheetSize, usize) {
+    let size = size_of(data);
+    let mut needed = size;
+    for range in data.spills_without_room() {
+        let mut larger = needed;
+        larger.reach(range.row_end, range.col_end);
+        if larger.cells() - size.cells() <= spare {
+            needed = larger;
+        }
+    }
+
+    (needed, needed.cells() - size.cells())
+}
+
+fn grow(
+    store: &mut CellStore,
+    sheet: SheetHandle,
+    needed: SheetSize,
+    results: &[LoopResult],
+) -> bool {
+    let has_grown = store.resize_rows(sheet.raw(), needed.rows)
+        && store.resize_columns(sheet.raw(), needed.columns);
+    if !has_grown {
+        return false;
+    }
+
+    for (cell, result) in results.iter().filter(|(cell, _)| cell.0 == sheet) {
+        let (row, column) = cell.1;
+        let at = (usize_from_u32(row), usize_from_u32(column));
+        store.show_saved_value(sheet, at, *result);
+    }
+
+    true
+}
+
 type LoopResult = ((SheetHandle, CellKey), (u8, u64));
 
 /// What circular formulas and those that read one show. A sheet that grows forgets it, and they
@@ -76,19 +95,17 @@ fn results_of_loops(store: &mut CellStore) -> Vec<LoopResult> {
     }
 
     let cells = store.always_calculated_cells();
-    let results = cells.chunks_exact(3).map(|cell| {
-        let (sheet, at) = (SheetHandle::from_raw(cell[0]), (cell[1], cell[2]));
-        let (row, column) = (usize_from_u32(at.0), usize_from_u32(at.1));
-        let data = &store.sheets[sheet];
-        (
-            (sheet, at),
-            data.resolved_cell(row, column, &store.formula_slots),
-        )
+    let (cells, _) = cells.as_chunks::<3>();
+    let results = cells.iter().map(|&[sheet, row, column]| {
+        let sheet = SheetHandle::from_raw(sheet);
+        let at = (usize_from_u32(row), usize_from_u32(column));
+        let result = store.sheets[sheet].resolved_cell(at.0, at.1, &store.formula_slots);
+        ((sheet, (row, column)), result)
     });
     results.collect()
 }
 
-fn size_of(data: &SheetData) -> SheetSize {
+const fn size_of(data: &SheetData) -> SheetSize {
     SheetSize {
         rows: data.cells.row_count(),
         columns: data.cells.n_cols(),
