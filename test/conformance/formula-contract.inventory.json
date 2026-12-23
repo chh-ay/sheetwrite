@@ -7235,7 +7235,7 @@
       "googleSheets": "unverified",
       "openFormula": "unverified",
       "divergences": [
-        "MMULT, MINVERSE and MDETERM return #NUM! when a calculation needs more than about 2,000,000 multiplications, such as MMULT of two 126 × 126 matrices or MDETERM of a 130 × 130 matrix. MUNIT returns #NUM! for a result of more than 1,000,000 cells. Microsoft documents no such limits."
+        "MMULT, MINVERSE and MDETERM work on matrices up to 1,024 × 1,024 and return #NUM! for larger ones. MUNIT returns #NUM! for a result of more than 1,048,576 cells. Microsoft documents no such limits."
       ]
     },
     "analysis-aggregate": {
@@ -7258,7 +7258,7 @@
       "googleSheets": "unverified",
       "openFormula": "unverified",
       "divergences": [
-        "As in Excel, a helper whose LAMBDA returns an array for one item returns #CALC!. REDUCE also returns #CALC! when the accumulator changes size between steps, as in REDUCE(0, A1:A3, LAMBDA(a, b, VSTACK(a, b))). One helper call runs its LAMBDA at most about 2,000,000 times, nested helpers included; beyond that it returns #NUM!."
+        "As in Excel, a helper whose LAMBDA returns an array for one item returns #CALC!. In REDUCE the accumulator can be an array that changes size between steps, as in REDUCE(0, A1:A3, LAMBDA(a, b, VSTACK(a, b))). One helper call runs its LAMBDA at most about 2,000,000 times, nested helpers included; beyond that it returns #NUM!."
       ]
     },
     "analysis-groupby": {
@@ -7275,7 +7275,7 @@
       "openFormula": "unverified",
       "divergences": [
         "INDIRECT returns #REF! for a reference to another workbook; Excel reads it while that workbook is open.",
-        "A sheet can have fewer rows and columns than Excel's grid. A reference to a cell past its last row or column returns #REF!; in Excel every sheet has 1,048,576 rows and 16,384 columns.",
+        "A sheet can have fewer rows and columns than Excel's grid. As in Excel, a cell past its last row or column is empty for formulas; a reference past row 1,048,576 or column XFD returns #REF!.",
         "A circular reference made through OFFSET or INDIRECT shows 0, as in Excel, but the formulas that read it in the same recalculation calculate from that 0, where Excel shows 0 in them too."
       ]
     },
@@ -7284,7 +7284,7 @@
       "googleSheets": "unverified",
       "openFormula": "unverified",
       "divergences": [
-        "ISREF and CELL do not see the result of INDEX or XLOOKUP as a reference: ISREF(INDEX(A1:B3,2,2)) returns FALSE and CELL(\"address\",INDEX(A1:B3,2,2)) returns #VALUE!. Only the range operator does, as in SUM(INDEX(A1:B3,1,1):B2). In Excel both return a reference."
+        "As in Excel, ISREF and CELL take the result of INDEX, XLOOKUP and other functions that return a reference as a reference: ISREF(INDEX(A1:B3,2,2)) returns TRUE and CELL(\"address\",INDEX(A1:B3,2,2)) returns $B$2."
       ]
     },
     "excel-reference-operators": {
@@ -7324,7 +7324,7 @@
       "googleSheets": "unverified",
       "openFormula": "unverified",
       "divergences": [
-        "A LAMBDA can call itself about 60 levels deep: a simple recursion stops after 62 nested calls, and a body that does more per call stops sooner, near 50. Deeper calls return #NUM!. Excel also returns #NUM! for too many recursive calls but does not publish its limit."
+        "A LAMBDA can call itself about 226 levels deep with one parameter and 255 with two, and fewer when each call nests deeper expressions. Deeper calls return #NUM!. Excel also returns #NUM! for too many recursive calls but does not publish its limit."
       ]
     },
     "analysis-compatibility": {
@@ -7348,7 +7348,7 @@
       "googleSheets": "unverified",
       "openFormula": "unverified",
       "divergences": [
-        "IMSUM and IMPRODUCT skip blank cells in a range.",
+        "An empty cell counts as 0 in IMSUM and IMPRODUCT, so one empty cell makes a product 0.",
         "BESSELI, BESSELJ, BESSELK and BESSELY use the rational and polynomial approximations that give Excel's published results. They are accurate to about 1E-8.",
         "CONVERT uses the exact definition of each unit. A result can differ from Excel in the last digits."
       ]
@@ -7436,7 +7436,7 @@
       "googleSheets": "unverified",
       "openFormula": "unverified",
       "divergences": [
-        "RANDARRAY returns #NUM! for more than 1,000,000 cells; Excel spills it as far as the sheet goes.",
+        "RANDARRAY returns #NUM! for more than 1,048,576 cells, a full column; Excel spills it as far as the sheet goes.",
         "Between bounds closer than Excel's generator can split, Excel returns the lower bound: RANDARRAY(1,1,0,1E-300) is 0, and RANDARRAY(1000,1,0,1E-300) stops Excel responding. Sheetwrite returns numbers between the bounds."
       ]
     },
