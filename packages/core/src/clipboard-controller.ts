@@ -4,10 +4,10 @@
 // a paste moves it or something ends it. `GridImpl` creates it; replacing the
 // document cancels the pending cut.
 
-import { PLAIN_LOOK } from "./cell-look.js";
 import { shiftA1Refs } from "./a1.js";
 import { addBlankRows } from "./blank-lines.js";
 import { cellErrorCode } from "./cell-error.js";
+import { PLAIN_LOOK } from "./cell-look.js";
 import { shownFormat } from "./cell-look.js";
 import { commitRefusalReason, copyRefusalReason } from "./clipboard-refusals.js";
 import {
@@ -52,13 +52,7 @@ import { referenceSheetName } from "./sheet-reference.js";
 import { storeEngine } from "./store/engine-registry.js";
 import { cellRange, rangeCovers, rangesIntersect } from "./store/ranges.js";
 import { UnloadedCells } from "./store/unloaded-cells.js";
-import type {
-  CellErrorCode,
-  CellHyperlink,
-  CellScalar,
-  CellValue,
-  Column,
-} from "./types/cell.js";
+import type { CellErrorCode, CellHyperlink, CellScalar, CellValue, Column } from "./types/cell.js";
 import type { CellAddress, Range, SheetId } from "./types/coordinates.js";
 import type {
   CommitReason,

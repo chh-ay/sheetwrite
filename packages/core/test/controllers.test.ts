@@ -120,7 +120,12 @@ describe("DocumentController", () => {
     controller.commit(
       [
         { op: "set", addr: dated, value: { kind: "formula", src: "=DATE(2026,1,1)" } },
-        { op: "set", addr: plain, value: { kind: "literal", value: 2 }, style: { font: { bold: true } } },
+        {
+          op: "set",
+          addr: plain,
+          value: { kind: "literal", value: 2 },
+          style: { font: { bold: true } },
+        },
       ],
       "api",
     );
@@ -220,7 +225,9 @@ describe("DocumentController", () => {
           expect(target.getFormula(formula)).toBe("=SEQUENCE(3)");
           expect(target.getFormula(reference)).toBe("=A1");
           expect(target.getCell(formula).style).toEqual({ font: { bold: true } });
-          expect(target.getCell({ sheet: "s1", row: 127, col: 2 }).style).toEqual({ font: { italic: true } });
+          expect(target.getCell({ sheet: "s1", row: 127, col: 2 }).style).toEqual({
+            font: { italic: true },
+          });
         }
         controller.redo();
         expect(peer.getCell(formula).resolved).toBeNull();

@@ -29,7 +29,7 @@ function areas_of(rows: number, cols: number, style_at: (offset: number) => unkn
 
   for (let row = 0; row < rows; row += 1) {
     const here = new Map<string, Area>();
-    for (let col = 0; col < cols; ) {
+    for (let col = 0; col < cols;) {
       const start = col;
       const style = style_at(row * cols + col);
       const text = isOldStyle(style) ? JSON.stringify(style) : "";
@@ -77,7 +77,13 @@ function set_of(operation: Operation<"set">): DocumentOp[] {
   const { style, ...kept } = operation;
   const { sheet, row, col } = operation.addr;
   const range = { sheet, start: { row, col }, end: { row, col } };
-  return [kept, ...formats_of(range, areas_of(1, 1, () => style))];
+  return [
+    kept,
+    ...formats_of(
+      range,
+      areas_of(1, 1, () => style),
+    ),
+  ];
 }
 
 function set_range_of(operation: Operation<"setRange">): DocumentOp[] {

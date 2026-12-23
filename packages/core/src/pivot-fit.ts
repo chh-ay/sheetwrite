@@ -9,10 +9,10 @@
 
 import type { StepNumber } from "./history.js";
 import type { Column } from "./types/cell.js";
-import type { PaintedStyle } from "./types/painted-style.js";
 import type { Range } from "./types/coordinates.js";
 import type { DocumentOp } from "./types/document.js";
 import type { Grid } from "./types/grid.js";
+import type { PaintedStyle } from "./types/painted-style.js";
 import type { VisibleWindowView } from "./types/store.js";
 import type { ApplyTransactionResult } from "./types/transaction.js";
 

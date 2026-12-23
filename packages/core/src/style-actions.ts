@@ -4,12 +4,12 @@ import type { SheetwriteStore } from "./store.js";
 import { mergesOverlap } from "./store/ranges.js";
 import { dataRanges, NO_BORDERS, selectionBorderPatches } from "./style-borders.js";
 import type { SheetId } from "./types/coordinates.js";
+import type { Range } from "./types/coordinates.js";
 import type { DocumentOp, Sheet } from "./types/document.js";
 import type { BorderPreset } from "./types/grid.js";
 import type { PaintedStyle } from "./types/painted-style.js";
 import type { Store } from "./types/store.js";
 import type { Border, Borders, Style } from "./types/style.js";
-import type { Range } from "./types/coordinates.js";
 
 const THIN: Border = { style: "thin" };
 const ALL_BORDERS: Borders = { left: THIN, right: THIN, top: THIN, bottom: THIN };
@@ -109,7 +109,7 @@ export class StyleActions {
 
     const patches: DocumentOp[] = [];
     for (const { sheet, start, end } of this.selected_ranges()) {
-      for (let first = start.col; first <= end.col; ) {
+      for (let first = start.col; first <= end.col;) {
         const code = code_of(first);
         let last = first;
         while (last < end.col && code_of(last + 1) === code) last += 1;

@@ -1,8 +1,8 @@
-import { PLAIN_LOOK } from "../src/cell-look.js";
 import { describe, expect, it } from "bun:test";
 
 import type { CellStore } from "@sheetwrite/wasm";
 
+import { PLAIN_LOOK } from "../src/cell-look.js";
 import { SheetRegistry } from "../src/store/sheet-registry.js";
 import { StyleList } from "../src/store/style-list.js";
 import { decodePackedWindow, StoreWindowReader } from "../src/store/window-reader.js";

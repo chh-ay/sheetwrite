@@ -283,7 +283,12 @@ describe("pointer input: touch policy", () => {
     store.applyTransaction({
       patches: [
         { op: "set", addr: at(0), value: { kind: "literal", value: 1 } },
-        { op: "set", addr: at(1), value: { kind: "literal", value: 2 }, style: { font: { bold: true } } },
+        {
+          op: "set",
+          addr: at(1),
+          value: { kind: "literal", value: 2 },
+          style: { font: { bold: true } },
+        },
       ],
     });
     grid.setSelection({
@@ -475,7 +480,12 @@ describe("pointer input: touch policy", () => {
       const { grid, store, scroller, workbook, host } = make_grid();
       store.applyTransaction({
         patches: [
-          { op: "set", addr: at(1), value: { kind: "literal", value: 10 }, style: { font: { bold: true } } },
+          {
+            op: "set",
+            addr: at(1),
+            value: { kind: "literal", value: 10 },
+            style: { font: { bold: true } },
+          },
         ],
       });
       grid.setSelection({ kind: "cell", addr: at(1) });

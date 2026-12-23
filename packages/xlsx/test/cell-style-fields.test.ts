@@ -60,7 +60,11 @@ describe("XLSX cell font family, vertical alignment, and number formats", () => 
     // Column A mixes two formats: no column default, each cell keeps its own.
     expect(prices.columns[0]?.numberFormat).toBeUndefined();
     expect(styleAt(imported, 0, 0)).toEqual({ numberFormat: { code: "$#,##0.00" } });
-    expect(styleAt(imported, 1, 0)).toEqual({ numberFormat: { code: "0.00%" }, font: { name: "Georgia", size: 18 }, alignment: { vertical: "top" } });
+    expect(styleAt(imported, 1, 0)).toEqual({
+      numberFormat: { code: "0.00%" },
+      font: { name: "Georgia", size: 18 },
+      alignment: { vertical: "top" },
+    });
     expect(styleAt(imported, 2, 0)).toEqual({ alignment: { vertical: "center" } });
     // Column B agrees on one format; its General number has the plain format as its own.
     expect(prices.columns[1]?.numberFormat).toBe("$#,##0.00");
@@ -118,7 +122,9 @@ describe("XLSX cell font family, vertical alignment, and number formats", () => 
       expect([styleAt(imported, 0, 0), styleAt(imported, 0, 1)]).toEqual([undefined, undefined]);
       expect(imported_sheet.columns[1]?.cellStyle).toBeUndefined();
       expect(imported_sheet.conditionalFormats?.[0]?.style).toMatchObject({ font: { bold: true } });
-      expect(imported_sheet.conditionalFormats?.[0]?.style.alignment?.vertical).toBe(changed_vertical);
+      expect(imported_sheet.conditionalFormats?.[0]?.style.alignment?.vertical).toBe(
+        changed_vertical,
+      );
     },
   );
 
@@ -133,13 +139,21 @@ describe("XLSX cell font family, vertical alignment, and number formats", () => 
     const expect_formats = (snapshot: WorkbookSnapshot): void => {
       expect(sheetAt(snapshot).columns[1]).toMatchObject({
         numberFormat: "0.00%",
-        cellStyle: { font: { bold: true }, fill: { solid: "#000000" }, alignment: { wrapText: true } },
+        cellStyle: {
+          font: { bold: true },
+          fill: { solid: "#000000" },
+          alignment: { wrapText: true },
+        },
       });
       const [value, formatted, blank, absent] = [0, 1, 2, 3].map((row) =>
         styleAt(snapshot, row, 1),
       );
       expect(value).toEqual({});
-      expect(formatted).toMatchObject({ font: { bold: true }, fill: { solid: "#000000" }, alignment: { wrapText: true } });
+      expect(formatted).toMatchObject({
+        font: { bold: true },
+        fill: { solid: "#000000" },
+        alignment: { wrapText: true },
+      });
       expect(blank).toEqual({});
       expect(absent).toBeUndefined();
 
@@ -180,13 +194,9 @@ describe("XLSX cell font family, vertical alignment, and number formats", () => 
         ],
       }),
     );
-    expect(sheetAt(imported).columns.map((column) => column.cellStyle?.alignment?.vertical)).toEqual([
-      undefined,
-      undefined,
-      "center",
-      undefined,
-      "top",
-    ]);
+    expect(
+      sheetAt(imported).columns.map((column) => column.cellStyle?.alignment?.vertical),
+    ).toEqual([undefined, undefined, "center", undefined, "top"]);
     expect([0, 1, 2, 4].map((col) => styleAt(imported, 0, col)?.alignment?.vertical)).toEqual([
       "center",
       "center",

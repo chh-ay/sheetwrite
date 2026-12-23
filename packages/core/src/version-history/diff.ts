@@ -6,9 +6,9 @@ import type { SheetwriteStore } from "../store.js";
 import type { StoreDataEngine } from "../store/data-engine.js";
 import { storeEngine } from "../store/engine-registry.js";
 import type { CellScalar } from "../types/cell.js";
-import type { Style } from "../types/style.js";
 import type { SheetId } from "../types/coordinates.js";
 import type { DocumentOp, Sheet, Workbook } from "../types/document.js";
+import type { Style } from "../types/style.js";
 import type { CommittedTransaction } from "../types/transaction.js";
 import { HistoryError } from "./codec.js";
 

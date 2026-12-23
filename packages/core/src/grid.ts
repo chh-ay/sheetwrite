@@ -10,7 +10,6 @@
 // (`destroy` disposes everything its lifetime scope holds). Callers: hosts
 // through `createGrid`, the framework adapters and the shell.
 
-import { PLAIN_LOOK } from "./cell-look.js";
 import { cellA1, colToA1 } from "./a1.js";
 import { type ActionFeedback, attachActionFeedback, errorDetail } from "./action-feedback.js";
 import type { AddonRegistry } from "./addons.js";
@@ -46,8 +45,8 @@ import {
   runCellCommand,
 } from "./cell-commands.js";
 import { cellDisplayText, cellEditText, cellScalarToText } from "./cell-input.js";
+import { PLAIN_LOOK } from "./cell-look.js";
 import { columnsLookAlike } from "./cell-look.js";
-import { MAX_CELL_INDENT } from "./grid-constants.js";
 import {
   CIRCULAR_REFERENCE_TITLE,
   CIRCULAR_REFERENCE_WARNING,
@@ -101,6 +100,7 @@ import {
 } from "./format-presets.js";
 import type { FreezeBars } from "./freeze-bars.js";
 import { GeometryLayoutController } from "./geometry-layout-controller.js";
+import { MAX_CELL_INDENT } from "./grid-constants.js";
 import {
   ZOOM_MIN,
   ZOOM_MAX,
@@ -5949,8 +5949,7 @@ export class GridImpl implements Grid {
   private build_actions(): GridActions {
     const default_font_size = (): number =>
       pixelsToPoints(fontShorthandParts(this.content_theme.font).px ?? DEFAULT_FONT_SIZE);
-    const set_font_size = (size: number): void =>
-      this.style_actions.applyStyle({ font: { size } });
+    const set_font_size = (size: number): void => this.style_actions.applyStyle({ font: { size } });
 
     return {
       toggleBold: () => this.style_actions.toggleStyle("bold"),
@@ -5974,7 +5973,8 @@ export class GridImpl implements Grid {
         const current = pixels === undefined ? default_font_size() : pixelsToPoints(pixels);
         set_font_size(steppedFontSize(current, direction));
       },
-      setVerticalAlign: (align) => this.style_actions.applyStyle({ alignment: { vertical: align } }),
+      setVerticalAlign: (align) =>
+        this.style_actions.applyStyle({ alignment: { vertical: align } }),
       stepIndent: (direction) => {
         const { indent = 0, align } = this.getFocusCellStyle();
         const next = indent + direction;

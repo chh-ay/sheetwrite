@@ -1,7 +1,7 @@
-import { PLAIN_LOOK } from "../src/cell-look.js";
 import { afterEach, beforeEach, describe, expect, it, jest } from "bun:test";
 
 import { createAdapterGridController } from "../src/adapter.js";
+import { PLAIN_LOOK } from "../src/cell-look.js";
 import type { SheetwriteError } from "../src/errors.js";
 import { DEFAULT_THEME, GridImpl, initSheetwrite } from "../src/grid.js";
 import { installCanvasTestStubs } from "../src/testing.js";

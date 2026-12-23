@@ -7,8 +7,8 @@ import { isGeneralCode } from "../number-format-kind.js";
 import { createGridFromSnapshot } from "../persistence.js";
 import type { SyncCoordinator } from "../sync.js";
 import type { Column } from "../types/cell.js";
-import type { Style } from "../types/style.js";
 import type { Grid, GridPanel } from "../types/grid.js";
+import type { Style } from "../types/style.js";
 import {
   HISTORY_DIFF_NONE,
   type HistoryDiffCell,

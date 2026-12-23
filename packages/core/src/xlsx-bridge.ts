@@ -196,10 +196,7 @@ export function hasXlsxWorkbookBackend(): boolean {
  * Whether the export does more with the cells of a sheet than write them, which the engine does
  * without a copy. Then the snapshot has them as well.
  */
-function cells_read_from(
-  store: SheetwriteStore,
-  engine: StoreDataEngine,
-): (sheet: Sheet) => boolean {
+function cells_read_from(store: SheetwriteStore): (sheet: Sheet) => boolean {
   const { sheets, xlsxSource: source, dataModel: model } = store.getWorkbook();
   const is_checked =
     source !== undefined &&
@@ -244,7 +241,7 @@ function store_snapshot(
   reads_store: boolean,
 ): WorkbookSnapshot {
   const take = () => SheetwriteStore.prototype.exportSnapshot.call(store);
-  const snapshot = reads_store ? engine.withoutCells(cells_read_from(store, engine), take) : take();
+  const snapshot = reads_store ? engine.withoutCells(cells_read_from(store), take) : take();
   // A Grid may show a different tab than the store's stored active sheet.
   const active_sheet: unknown =
     "getActiveSheet" in input && typeof input.getActiveSheet === "function"

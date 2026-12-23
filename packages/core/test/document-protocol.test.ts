@@ -111,7 +111,17 @@ function rich_snapshot(): WorkbookSnapshot {
                 rowOffset: 1,
                 colOffset: 1,
                 value: { kind: "formula", src: "=SUM(B1:B1)" },
-                style: { numberFormat: { code: "0.00%" }, font: { name: "Calibri Light", size: 13.5, bold: true }, alignment: { horizontal: "distributed", vertical: "top", rotation: { degrees: -45 }, shrinkToFit: true, indent: 1 } },
+                style: {
+                  numberFormat: { code: "0.00%" },
+                  font: { name: "Calibri Light", size: 13.5, bold: true },
+                  alignment: {
+                    horizontal: "distributed",
+                    vertical: "top",
+                    rotation: { degrees: -45 },
+                    shrinkToFit: true,
+                    indent: 1,
+                  },
+                },
               },
               { rowOffset: 0, colOffset: 0, value: { kind: "literal", value: "title" } },
             ],
@@ -227,7 +237,17 @@ describe("workbook document protocol", () => {
     ]);
     expect(result.value.sheets[0]?.cells[0]?.cells[1]).toMatchObject({
       value: { kind: "formula", src: "=SUM(B1:B1)" },
-      style: { numberFormat: { code: "0.00%" }, font: { name: "Calibri Light", size: 13.5, bold: true }, alignment: { horizontal: "distributed", vertical: "top", rotation: { degrees: -45 }, shrinkToFit: true, indent: 1 } },
+      style: {
+        numberFormat: { code: "0.00%" },
+        font: { name: "Calibri Light", size: 13.5, bold: true },
+        alignment: {
+          horizontal: "distributed",
+          vertical: "top",
+          rotation: { degrees: -45 },
+          shrinkToFit: true,
+          indent: 1,
+        },
+      },
     });
     expect(result.value).not.toHaveProperty("selection");
     expect(result.value).not.toHaveProperty("scrollTop");
@@ -306,7 +326,10 @@ describe("workbook document protocol", () => {
         path: `${cell_path}.value.kind`,
       },
       { value: with_first_cell({ style: 5 }), path: `${cell_path}.style` },
-      { value: with_first_cell({ style: { font: { bold: "yes" } } }), path: `${cell_path}.style.font.bold` },
+      {
+        value: with_first_cell({ style: { font: { bold: "yes" } } }),
+        path: `${cell_path}.style.font.bold`,
+      },
       {
         value: with_first_cell({ style: { font: { name: "A".repeat(32) } } }),
         path: `${cell_path}.style.font.name`,
@@ -336,11 +359,15 @@ describe("workbook document protocol", () => {
         path: `${cell_path}.style.fill.pattern.style`,
       },
       {
-        value: with_first_cell({ style: { fill: { gradient: { shape: { angle: 0 }, stops: [] } } } }),
+        value: with_first_cell({
+          style: { fill: { gradient: { shape: { angle: 0 }, stops: [] } } },
+        }),
         path: `${cell_path}.style.fill.gradient.stops`,
       },
       {
-        value: with_first_cell({ style: { borders: { diagonal: { line: { style: "thin" }, up: "yes" } } } }),
+        value: with_first_cell({
+          style: { borders: { diagonal: { line: { style: "thin" }, up: "yes" } } },
+        }),
         path: `${cell_path}.style.borders.diagonal.up`,
       },
       { value: with_first_sheet({ zoom: 5 }), path: "sheets[0].zoom" },
@@ -1251,7 +1278,9 @@ describe("restore protocol store boundary", () => {
     expect(store.applyTransaction({ patches: [operation] }).status).toBe("applied");
     expect(store.getCell({ sheet: "s1", row: 0, col: 0 }).resolved).toBe("restored");
     expect(store.getCell({ sheet: "s1", row: 1, col: 0 }).resolved).toBe(42);
-    expect(store.getCell({ sheet: "s1", row: 1, col: 0 }).style).toMatchObject({ font: { bold: true } });
+    expect(store.getCell({ sheet: "s1", row: 1, col: 0 }).style).toMatchObject({
+      font: { bold: true },
+    });
     expect(emitted).toEqual([operation]);
 
     const rejected = store.applyTransaction({

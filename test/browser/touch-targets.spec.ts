@@ -684,7 +684,11 @@ test.describe("on a touch screen", () => {
           when: { kind: "greaterThan", value: 100 },
           style: { font: { bold: true } },
         },
-        { range: columns(2), when: { kind: "lessThan", value: 0 }, style: { font: { italic: true } } },
+        {
+          range: columns(2),
+          when: { kind: "lessThan", value: 0 },
+          style: { font: { italic: true } },
+        },
       ]);
       grid.setSelection({ kind: "range", range: columns(1, 4) });
     });

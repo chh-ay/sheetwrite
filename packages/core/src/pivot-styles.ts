@@ -14,12 +14,7 @@
  */
 
 import { pivotLabelPlace, pivotRowForm } from "./pivot-buttons.js";
-import {
-  OFFICE_ACCENT_1,
-  type RegionLook,
-  type StyledRegion,
-  themeTint,
-} from "./region-styles.js";
+import { OFFICE_ACCENT_1, type RegionLook, type StyledRegion, themeTint } from "./region-styles.js";
 import type { PivotStyleLayout } from "./store/pivot-status.js";
 import type { SheetId } from "./types/coordinates.js";
 import type { PivotDefinition } from "./types/pivot.js";

@@ -9,8 +9,8 @@
 // once per font and text, through a cache that outlives the edit, since a
 // pivot's labels repeat from one edit to the next.
 
-import { PLAIN_LOOK } from "../cell-look.js";
 import { cellDisplayText } from "../cell-input.js";
+import { PLAIN_LOOK } from "../cell-look.js";
 import type { FitMeasure } from "../pivot-fit.js";
 import type { Column } from "../types/cell.js";
 import type { PaintedStyle } from "../types/painted-style.js";

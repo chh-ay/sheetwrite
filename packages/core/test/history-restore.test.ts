@@ -194,7 +194,9 @@ describe("restore a range", () => {
     expect(changes).toBe(1);
     expect(value(alice.grid, "data", 0, 0)).toBe(1);
     expect(value(alice.grid, "data", 1, 1)).toBeNull();
-    expect(alice.grid.store.getCell({ sheet: "data", row: 0, col: 0 }).style?.font?.bold).toBeUndefined();
+    expect(
+      alice.grid.store.getCell({ sheet: "data", row: 0, col: 0 }).style?.font?.bold,
+    ).toBeUndefined();
 
     alice.grid.undo();
     expect(value(alice.grid, "data", 0, 0)).toBe(100);

@@ -41,7 +41,11 @@ describe("table XLSX export", () => {
           op: "set",
           addr: { sheet: "s", row: 0, col: 0 },
           value: { kind: "literal", value: "styled" },
-          style: { font: { size: 13.5, bold: false }, fill: { solid: "#ff0000" }, alignment: { wrapText: true } },
+          style: {
+            font: { size: 13.5, bold: false },
+            fill: { solid: "#ff0000" },
+            alignment: { wrapText: true },
+          },
         },
         {
           op: "set",

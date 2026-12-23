@@ -104,7 +104,10 @@ function open_grid(mode: "paged" | "dense") {
           Object.fromEntries(
             cells
               .map(({ value, is_bold }, col) => {
-                const cell = { value: { kind: "literal", value }, style: { font: { bold: is_bold } } };
+                const cell = {
+                  value: { kind: "literal", value },
+                  style: { font: { bold: is_bold } },
+                };
                 return [KEYS[col]!, cell] as const;
               })
               .filter(([key]) => asked.has(key)),

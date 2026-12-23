@@ -48,7 +48,11 @@ function state(store: SheetwriteStore) {
     cells: Array.from({ length: row_count }, (_, row) =>
       columns.map((_column, col) => {
         const { resolved, style } = store.getCell({ sheet: id, row, col });
-        return [resolved, style?.font?.bold === true, store.getCellLoadState({ sheet: id, row, col })];
+        return [
+          resolved,
+          style?.font?.bold === true,
+          store.getCellLoadState({ sheet: id, row, col }),
+        ];
       }),
     ),
   }));

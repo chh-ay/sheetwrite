@@ -5,9 +5,9 @@
 import type { IconName } from "../icons/icon-names.js";
 import type { PivotDestination } from "../panels/panel-controller.js";
 import type { PivotSourceChoice } from "../panels/pivot-source.js";
-import type { PaintedStyle } from "../types/painted-style.js";
 import type { CellAddress } from "../types/coordinates.js";
 import type { CommandFlags, Grid, GridCommandName } from "../types/grid.js";
+import type { PaintedStyle } from "../types/painted-style.js";
 
 /**
  * Where a control's disabled state comes from. `edit` borrows the state of a

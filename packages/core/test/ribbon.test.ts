@@ -1208,8 +1208,16 @@ it("manages rules as Excel's Rules Manager: order, Applies to, Stop If True, del
   const { host, grid, press, select } = harness;
   const menu = conditional_formatting(harness);
   grid.setConditionalFormats([
-    { range: area(0, 0, 2, 0), when: { kind: "greaterThan", value: 2 }, style: { font: { bold: true } } },
-    { range: area(0, 1), when: { kind: "formula", source: "=B1>4" }, style: { font: { italic: true } } },
+    {
+      range: area(0, 0, 2, 0),
+      when: { kind: "greaterThan", value: 2 },
+      style: { font: { bold: true } },
+    },
+    {
+      range: area(0, 1),
+      when: { kind: "formula", source: "=B1>4" },
+      style: { font: { italic: true } },
+    },
     { range: area(2, 1), when: { kind: "duplicates" }, style: {} },
   ]);
   select(0, 0);
@@ -1247,7 +1255,11 @@ it("manages rules as Excel's Rules Manager: order, Applies to, Stop If True, del
   dialog_button(dialog, "OK").click();
   await closed(dialog);
   expect(menu.rules()).toEqual([
-    { range: area(0, 1), when: { kind: "formula", source: "=B1>4" }, style: { font: { italic: true } } },
+    {
+      range: area(0, 1),
+      when: { kind: "formula", source: "=B1>4" },
+      style: { font: { italic: true } },
+    },
     {
       range: area(0, 0),
       ranges: [area(2, 0)],

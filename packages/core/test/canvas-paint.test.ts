@@ -1,4 +1,3 @@
-import { PLAIN_LOOK } from "../src/cell-look.js";
 import { beforeAll, expect, it } from "bun:test";
 
 import {
@@ -21,6 +20,7 @@ import {
   sidewaysBlitSafe,
   themeFontSize,
 } from "../src/canvas-paint.js";
+import { PLAIN_LOOK } from "../src/cell-look.js";
 import { contrastRatio, parseRgbColor, relativeLuminance } from "../src/color-contrast.js";
 import { EXCEL_TEXT_LAYOUT } from "../src/excel-text-layout.js";
 import { DEFAULT_THEME, initSheetwrite } from "../src/grid.js";
@@ -148,7 +148,15 @@ it("paints virtual columns without borrowing the first real cell's fill or borde
       {
         op: "setRangeStyle",
         range: { sheet: "s1", start: { row: 0, col: 0 }, end: { row: 0, col: 0 } },
-        style: { fill: { solid: fill }, borders: { left: { style: "thin", color: border }, right: { style: "thin", color: border }, top: { style: "thin", color: border }, bottom: { style: "thin", color: border } } },
+        style: {
+          fill: { solid: fill },
+          borders: {
+            left: { style: "thin", color: border },
+            right: { style: "thin", color: border },
+            top: { style: "thin", color: border },
+            bottom: { style: "thin", color: border },
+          },
+        },
       },
     ],
   });
@@ -244,7 +252,15 @@ function make_view(
   const rows = { start: 0, end: 3 };
   const cell_count = (rows.end - rows.start) * cols.length;
   const values = new Array<string>(cell_count).fill("x");
-  return { sheet: "s1", stringPoolEpoch: 0, rows, cols, values, styleIds: style_ids, styles: looks(styles) };
+  return {
+    sheet: "s1",
+    stringPoolEpoch: 0,
+    rows,
+    cols,
+    values,
+    styleIds: style_ids,
+    styles: looks(styles),
+  };
 }
 
 /** Paint `view` against a fresh recording context and return it for inspection. */
@@ -675,7 +691,6 @@ it.each([
 
 it("repaints a sideways scroll in full when text can spill, and shifts borders", () => {
   const dense = make_view(new Uint32Array(9), [{}], [0, 1, 2]);
-  const layout = make_layout(text_columns([20, 20, 20, 20, 20]));
   expect(sidewaysBlitSafe(dense)).toBe(true);
   // Text beside an empty cell spills only as far as the painted window
   // reaches, so shifted pixels need not match the next full repaint.
@@ -767,9 +782,7 @@ it("strokes each kind of border line once a frame, whatever the cell count", () 
     [0, 1, 2, 3],
   );
   const ctx = render(view, layout, UNIFORM_VIEWPORT);
-  const strokes = ctx.strokes.filter(
-    ({ style }) => style === thin.color || style === thick.color,
-  );
+  const strokes = ctx.strokes.filter(({ style }) => style === thin.color || style === thick.color);
   expect(strokes.map((stroke) => [stroke.style, stroke.segments.length])).toEqual([
     [thin.color, 9 * 4],
     [thick.color, 3 * 4],

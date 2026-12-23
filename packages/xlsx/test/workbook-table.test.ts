@@ -454,7 +454,9 @@ describe("native XLSX workbook tables", () => {
       ),
     );
     const table = sheetAt(imported).tables?.[0];
-    expect(table?.autoFilter?.children[0]?.children[0]?.differentialStyle).toEqual({ fill: { solid: "#FF0000" } });
+    expect(table?.autoFilter?.children[0]?.children[0]?.differentialStyle).toEqual({
+      fill: { solid: "#FF0000" },
+    });
     const bytes = await backend.toXlsxWorkbook(imported);
     const saved = partText(bytes, TABLE_PART);
     expect(saved.match(/dxfId="1"/g)).toHaveLength(2);

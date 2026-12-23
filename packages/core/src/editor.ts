@@ -17,8 +17,8 @@ import type { AssistDeps } from "./formula-help.js";
 import { toggleReferenceAnchors } from "./formula-references.js";
 import { type FormulaDiagnostic, formulaEntry } from "./formula-syntax.js";
 import type { FormulaFunctionMetadata } from "./functions/types.js";
-import type { PaintedAlign } from "./types/painted-style.js";
 import type { CellMode } from "./types/grid.js";
+import type { PaintedAlign } from "./types/painted-style.js";
 import type { Theme } from "./types/render.js";
 
 export type { AssistDeps };

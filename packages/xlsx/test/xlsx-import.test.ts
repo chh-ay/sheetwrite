@@ -42,7 +42,17 @@ function round_trip_workbook(): WorkbookSnapshot {
   const inputs = block([[45_000, 4], [45_001.5, 6], ["Merged note"]]);
   const styled_cell = inputs.cells[1];
   if (styled_cell) {
-    styled_cell.style = { font: { color: "#112233", bold: true }, fill: { solid: "#DDEEFF" }, borders: { left: { style: "mediumDashed", color: "#334455" }, right: { style: "mediumDashed", color: "#334455" }, top: { style: "mediumDashed", color: "#334455" }, bottom: { style: "mediumDashed", color: "#334455" } }, alignment: { horizontal: "right", wrapText: true } };
+    styled_cell.style = {
+      font: { color: "#112233", bold: true },
+      fill: { solid: "#DDEEFF" },
+      borders: {
+        left: { style: "mediumDashed", color: "#334455" },
+        right: { style: "mediumDashed", color: "#334455" },
+        top: { style: "mediumDashed", color: "#334455" },
+        bottom: { style: "mediumDashed", color: "#334455" },
+      },
+      alignment: { horizontal: "right", wrapText: true },
+    };
   }
   return {
     ...book(
@@ -532,7 +542,15 @@ describe("an export from a store", () => {
     const formats = block(prices);
     const [thick_cell] = thick.cells;
     const price = formats.cells[2];
-    if (thick_cell) thick_cell.style = { borders: { left: { style: "thick", color: "#334455" }, right: { style: "thick", color: "#334455" }, top: { style: "thick", color: "#334455" }, bottom: { style: "thick", color: "#334455" } } };
+    if (thick_cell)
+      thick_cell.style = {
+        borders: {
+          left: { style: "thick", color: "#334455" },
+          right: { style: "thick", color: "#334455" },
+          top: { style: "thick", color: "#334455" },
+          bottom: { style: "thick", color: "#334455" },
+        },
+      };
     if (price) price.style = { numberFormat: { code: "0.00" } };
     return book([
       sheet("plain", "Plain", [

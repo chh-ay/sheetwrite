@@ -3,12 +3,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, mock } from "bu
 import { ContextMenu } from "../src/context-menu.js";
 import { SheetwriteError } from "../src/errors.js";
 import { DEFAULT_THEME, GridImpl, initSheetwrite } from "../src/grid.js";
-import {
-  hyperlinkAt,
-  isSafeExternalHyperlink,
-  resolveHyperlinkTarget,
-  sanitizeCellHyperlink,
-} from "../src/hyperlink.js";
+import { hyperlinkAt, isSafeExternalHyperlink, resolveHyperlinkTarget } from "../src/hyperlink.js";
 import { SheetwriteStore } from "../src/store.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import type { CellHyperlink, GridOptions, Style, Workbook } from "../src/types.js";

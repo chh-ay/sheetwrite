@@ -5,9 +5,9 @@
 // and the paint worker (worker.ts), which run the same code; the overlay,
 // editor, ARIA mirror and read-window controller use its layout helpers.
 
-import { PLAIN_LOOK } from "./cell-look.js";
 import { LOADING_VALUE } from "./cell-error.js";
 import { paintGradientFill, paintPatternFill } from "./cell-fill-paint.js";
+import { PLAIN_LOOK } from "./cell-look.js";
 import { automaticTextColor } from "./color-contrast.js";
 import { conditionalDraw } from "./conditional-draw-slot.js";
 import type { ConditionalPaint } from "./conditional-draw.js";
@@ -18,7 +18,12 @@ import { paintCornerCheck, paintRowCheckAt } from "./row-check-paint.js";
 import { farEdgeBand, type PaintDamage, scrollStrip } from "./scroll-strip.js";
 import { KIND_ERROR } from "./store/wire-tags.js";
 import type { CellScalar } from "./types/cell.js";
-import type { PaintedAlign, PaintedLine, PaintedStyle, PaintedVerticalAlign } from "./types/painted-style.js";
+import type {
+  PaintedAlign,
+  PaintedLine,
+  PaintedStyle,
+  PaintedVerticalAlign,
+} from "./types/painted-style.js";
 import type { CellRenderer, RenderLayout, Theme, Viewport } from "./types/render.js";
 import type { PaintedWindow, VisibleWindowView, WindowNumbers } from "./types/store.js";
 

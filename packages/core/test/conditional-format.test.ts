@@ -1,6 +1,6 @@
-import { PLAIN_LOOK } from "../src/cell-look.js";
 import { beforeAll, describe, expect, it } from "bun:test";
 
+import { PLAIN_LOOK } from "../src/cell-look.js";
 import { MAX_CONDITIONAL_FORMAT_RULES } from "../src/conditional-format.js";
 import { conditionalFormulas, conditionalPaint } from "../src/conditional-paint-loader.js";
 import { validateWorkbookSnapshot } from "../src/document-protocol.js";

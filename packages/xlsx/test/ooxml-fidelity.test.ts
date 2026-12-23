@@ -1,6 +1,6 @@
-import type { Style } from "@sheetwrite/core";
 import { describe, expect, it } from "bun:test";
 
+import type { Style } from "@sheetwrite/core";
 import {
   type CalculationSettings,
   type CellValue,
@@ -824,7 +824,11 @@ describe("raw spec-authored OOXML fidelity", () => {
       }),
     );
     const style = sheetAt(imported).cells[0]?.cells[0]?.style;
-    expect(style).toMatchObject({ font: { color: "#000000" }, fill: { solid: "#8ea9db" }, borders: { left: { style: "thin", color: "#ff0000" } } });
+    expect(style).toMatchObject({
+      font: { color: "#000000" },
+      fill: { solid: "#8ea9db" },
+      borders: { left: { style: "thin", color: "#ff0000" } },
+    });
     // Font 0 is the workbook default, so its 12pt size is not a per-cell style.
     expect(style?.font?.size).toBeUndefined();
   });

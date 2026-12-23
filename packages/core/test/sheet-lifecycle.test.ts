@@ -108,7 +108,10 @@ describe("Grid worksheet lifecycle", () => {
     expect(grid.store.getFormula(incoming)).toBe("=One!A3");
     expect(grid.store.getFormula(external_formula)).toBe("='One'!A2+1");
     expect(grid.store.getCell(external_formula).resolved).toBe(3);
-    expect(grid.store.getCell(incoming)).toMatchObject({ resolved: 3, style: { font: { underline: "single" } } });
+    expect(grid.store.getCell(incoming)).toMatchObject({
+      resolved: 3,
+      style: { font: { underline: "single" } },
+    });
 
     grid.actions.redo();
     expect(model.sheets.map((sheet) => sheet.id)).toEqual(["two"]);
@@ -247,7 +250,11 @@ describe("Grid worksheet lifecycle", () => {
         when: { kind: "formula", source: "= 'Two Data'!$A$1 > Three!$A$1" },
         style: { font: { bold: true } },
       },
-      { range: at(1), when: { kind: "formula", source: "=Three!$A$1>5" }, style: { font: { bold: true } } },
+      {
+        range: at(1),
+        when: { kind: "formula", source: "=Three!$A$1>5" },
+        style: { font: { bold: true } },
+      },
     ];
     const policy = "reject" as const;
     model.sheets[0]!.validationRules = [

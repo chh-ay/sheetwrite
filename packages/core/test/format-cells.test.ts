@@ -163,7 +163,12 @@ describe("Format Cells", () => {
     fill.dispatchEvent(new Event("input", { bubbles: true }));
     await answerDialog(host, "OK");
 
-    expect(cell(1, 1).style).toMatchObject({ numberFormat: { code: "0.0%" }, font: { bold: true }, fill: { solid: "#ffcc00" }, alignment: { horizontal: "center" } });
+    expect(cell(1, 1).style).toMatchObject({
+      numberFormat: { code: "0.0%" },
+      font: { bold: true },
+      fill: { solid: "#ffcc00" },
+      alignment: { horizontal: "center" },
+    });
     expect(cell(0, 1).style?.borders?.top).toMatchObject({ style: "thin" });
     expect(cell(1, 1).style?.borders?.bottom).toMatchObject({ style: "thin" });
     expect(cell(1, 1).style?.font?.italic).toBeUndefined();
@@ -255,7 +260,9 @@ describe("Format Cells", () => {
     shrink.click();
     set_value(degrees, "-30");
     await answerDialog(host, "OK");
-    expect(cell(1, 1).style).toEqual({ alignment: { horizontal: "right", rotation: { degrees: -30 }, shrinkToFit: true, indent: 2 } });
+    expect(cell(1, 1).style).toEqual({
+      alignment: { horizontal: "right", rotation: { degrees: -30 }, shrinkToFit: true, indent: 2 },
+    });
 
     const again = await open_format_cells();
     show_tab(again, "Alignment");
@@ -347,7 +354,10 @@ describe("Format Cells", () => {
 
   it("maps Excel's Font style list to bold and italic", async () => {
     /** B1's bold and italic, each on or off. */
-    const face = () => [cell(0, 1).style?.font?.bold === true, cell(0, 1).style?.font?.italic === true];
+    const face = () => [
+      cell(0, 1).style?.font?.bold === true,
+      cell(0, 1).style?.font?.italic === true,
+    ];
     let dialog = await open_format_cells();
     show_tab(dialog, "Font");
     expect(chosen(dialog, "Font style")).toBe("regular");
@@ -459,7 +469,10 @@ describe("Format Cells", () => {
     choose(dialog, "Style", "dashed");
     press(border, "Diagonal down border");
     await answerDialog(host, "OK");
-    expect(cell(1, 2).style?.borders?.diagonal).toMatchObject({ line: { style: "dashed" }, up: true });
+    expect(cell(1, 2).style?.borders?.diagonal).toMatchObject({
+      line: { style: "dashed" },
+      up: true,
+    });
     expect(cell(1, 2).style?.borders?.diagonal?.down).toBeFalsy();
   });
 

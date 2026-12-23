@@ -61,10 +61,7 @@ export const WORKBOOK_FIELD_WORDS: Readonly<
 
 /** Cell format properties: those of a font and an alignment by their own names. */
 export const STYLE_FIELD_WORDS: Readonly<
-  Record<
-    Exclude<keyof Style, "font" | "alignment"> | keyof FontStyle | keyof Alignment,
-    string
-  >
+  Record<Exclude<keyof Style, "font" | "alignment"> | keyof FontStyle | keyof Alignment, string>
 > = {
   bold: "bold",
   italic: "italic",

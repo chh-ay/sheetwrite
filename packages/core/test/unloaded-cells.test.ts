@@ -208,7 +208,11 @@ const edits: Array<[name: string, patches: DocumentOp[], unread: Range[]]> = [
     [block],
   ],
   ["clearRange", [{ op: "clearRange", range: block }], [block]],
-  ["setRangeStyle", [{ op: "setRangeStyle", range: block, style: { font: { bold: true } } }], [block]],
+  [
+    "setRangeStyle",
+    [{ op: "setRangeStyle", range: block, style: { font: { bold: true } } }],
+    [block],
+  ],
   ["addMerge", [{ op: "addMerge", sheet: "s", merge: { r0: 20, c0: 0, r1: 21, c1: 1 } }], [block]],
   [
     "moveCells onto cells that are not loaded",

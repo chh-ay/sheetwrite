@@ -1,8 +1,8 @@
 // Gives a window that is ready to paint the texts of its numbers. The painter
 // and the paint worker only read them, so neither calls the engine.
 
-import { PLAIN_LOOK } from "./cell-look.js";
 import { INDENT_STEP } from "./canvas-paint.js";
+import { PLAIN_LOOK } from "./cell-look.js";
 import {
   keepNarrowTexts,
   keepNumberText,

@@ -712,7 +712,13 @@ describe("SheetwriteStore", () => {
     const store = new SheetwriteStore(makeWorkbook(3));
     const italic: Style = { font: { italic: true } };
     const bold: Style = { font: { bold: true } };
-    const style_table = [italic, {}, bold, { font: { bold: true } }, { font: { color: "#ff0000" } }];
+    const style_table = [
+      italic,
+      {},
+      bold,
+      { font: { bold: true } },
+      { font: { color: "#ff0000" } },
+    ];
     const style_ids = [2, 0, 1, 3, 2, 0];
     const range = { sheet: "s1", start: addr(0, 0), end: addr(1, 2) };
     // The formulas take their own table ids, not the first cell's.

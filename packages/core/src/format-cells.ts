@@ -6,7 +6,6 @@
 
 import { type BorderEdits, selectionBorderEditPatches } from "./border-edits.js";
 import { patternTileUrl } from "./cell-fill-paint.js";
-import { MAX_CELL_INDENT, MAX_TEXT_ROTATION } from "./grid-constants.js";
 import { colorButton, colorName, colorPalette, hexColor } from "./color-palette.js";
 import { cssFontFamily } from "./css-font-family.js";
 import { shownLook } from "./data-window-reads.js";
@@ -32,6 +31,7 @@ import {
   TIME_TYPES,
 } from "./format-presets.js";
 import { formatPreview } from "./format-preview.js";
+import { MAX_CELL_INDENT, MAX_TEXT_ROTATION } from "./grid-constants.js";
 import type { IconName } from "./icons/icon-names.js";
 import { iconNode } from "./icons/resolve.js";
 import { formatNumber, numberFormatColor } from "./number-texts.js";

@@ -99,8 +99,12 @@ function run_facade_contract(restore_block: boolean): void {
   expect(store.getCell({ sheet: "s1", row: 2, col: 2 }).resolved).toBe(8);
   expect(store.getFormula({ sheet: "s1", row: 2, col: 1 })).toBe("=A3*2");
   expect(store.getFormula({ sheet: "s1", row: 2, col: 2 })).toBe("=B3");
-  expect(store.getCell({ sheet: "s1", row: 0, col: 0 }).style).toMatchObject({ font: { bold: true, italic: true } });
-  expect(store.getCell({ sheet: "s1", row: 2, col: 0 }).style).toMatchObject({ font: { bold: true, italic: true } });
+  expect(store.getCell({ sheet: "s1", row: 0, col: 0 }).style).toMatchObject({
+    font: { bold: true, italic: true },
+  });
+  expect(store.getCell({ sheet: "s1", row: 2, col: 0 }).style).toMatchObject({
+    font: { bold: true, italic: true },
+  });
 
   // A denied edit and an empty transaction reach no listener.
   const before_rejected = events.length;

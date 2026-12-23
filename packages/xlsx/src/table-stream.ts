@@ -107,9 +107,7 @@ export function* projectedRows(
   // The written columns have a number format and nothing else.
   const { plainStyle: plain } = store.getWorkbook();
   const of_columns = columns.map((source) =>
-    canonicalJson(
-      shownFormat(null, written_column(sheet.columns[source]), plain),
-    ),
+    canonicalJson(shownFormat(null, written_column(sheet.columns[source]), plain)),
   );
   const covered = new Uint8Array(columns.length);
   let next_merge = 0;

@@ -434,14 +434,14 @@ it("writes a model pivot's current output as cells, and reopens it as the pivot"
   expect(
     cellsOf(plain)
       .filter((cell) => cell.row === 6 && cell.col > 0)
-      .map((cell) => [cell.col, cell.value, shownFormat(cell.style ?? null, columns[cell.col], {})]),
+      .map((cell) => [
+        cell.col,
+        cell.value,
+        shownFormat(cell.style ?? null, columns[cell.col], {}),
+      ]),
   ).toEqual([
     [1, { kind: "literal", value: 7 }, { numberFormat: { code: "0.00" } }],
-    [
-      2,
-      { kind: "literal", value: 7 },
-      { numberFormat: { code: "$#,##0" }, font: { bold: true } },
-    ],
+    [2, { kind: "literal", value: 7 }, { numberFormat: { code: "$#,##0" }, font: { bold: true } }],
   ]);
 
   // Sheetwrite reopens the live pivot; its output cells are not user values.

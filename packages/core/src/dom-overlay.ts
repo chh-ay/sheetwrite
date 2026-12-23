@@ -1,4 +1,3 @@
-import { PLAIN_LOOK } from "./cell-look.js";
 import {
   intersectingMerges,
   MERGE_KEY_STRIDE,
@@ -6,6 +5,7 @@ import {
   type PreparedMergeIndex,
   prepareMergeIndex,
 } from "./canvas-paint.js";
+import { PLAIN_LOOK } from "./cell-look.js";
 import { h } from "./dom.js";
 import { errorMessage } from "./error-text.js";
 import { SheetwriteError } from "./errors.js";

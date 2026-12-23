@@ -7,12 +7,7 @@
  * white background the tints are Excel's ("Lighter 80%").
  */
 
-import {
-  OFFICE_ACCENT_1,
-  type RegionLook,
-  type StyledRegion,
-  themeTint,
-} from "./region-styles.js";
+import { OFFICE_ACCENT_1, type RegionLook, type StyledRegion, themeTint } from "./region-styles.js";
 import type { PaintedBorders, PaintedLine } from "./types/painted-style.js";
 import type { Theme } from "./types/render.js";
 import type { WorkbookTable } from "./types/table.js";

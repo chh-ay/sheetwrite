@@ -470,7 +470,10 @@ describe("ClipboardController", () => {
 
   it("exports colors and both text decorations in copied HTML", async () => {
     const h = clipboard_harness();
-    h.set(0, 0, "styled", { font: { color: "#c00000", underline: "single", strikethrough: true }, fill: { solid: "#123456" } });
+    h.set(0, 0, "styled", {
+      font: { color: "#c00000", underline: "single", strikethrough: true },
+      fill: { solid: "#123456" },
+    });
     await h.copy(0, 0);
     const html = await (await h.clip.items[0]!.getType("text/html")).text();
 
@@ -542,7 +545,9 @@ describe("ClipboardController", () => {
     await expect(h.paste(0, 0)).resolves.toBe("done");
 
     expect(texts.map((_, row) => h.value(row, 1))).toEqual(texts);
-    expect(texts.map((_, row) => h.style(row, 1)?.numberFormat)).toEqual(texts.map(() => ({ code: "@" })));
+    expect(texts.map((_, row) => h.style(row, 1)?.numberFormat)).toEqual(
+      texts.map(() => ({ code: "@" })),
+    );
     expect([h.value(0, 0), h.value(3, 0), h.value(4, 0)]).toEqual([7, 1.5, true]);
   });
 
@@ -612,7 +617,11 @@ describe("ClipboardController", () => {
 
   it("uses resolved literals for pasteValues from an untrusted rich payload", async () => {
     const h = clipboard_harness();
-    const cell = { value: { kind: "formula", src: "=A1+1" }, resolved: 7, style: { font: { italic: true } } };
+    const cell = {
+      value: { kind: "formula", src: "=A1+1" },
+      resolved: 7,
+      style: { font: { italic: true } },
+    };
     h.clip.items = [item(SHEETWRITE_CLIPBOARD_MIME, envelope([[cell]]))];
     h.select(5, 0);
 
@@ -932,7 +941,10 @@ describe("cut and paste", () => {
       { op: "set", addr: { sheet: "s1", row: 1, col: 0 }, value: { kind: "literal", value: 9 } },
     ],
     ["clear", { op: "clearRange", range: range("s1", 0, 0, 2, 3) }],
-    ["format", { op: "setRangeStyle", range: range("s1", 0, 0, 2, 3), style: { font: { bold: true } } }],
+    [
+      "format",
+      { op: "setRangeStyle", range: range("s1", 0, 0, 2, 3), style: { font: { bold: true } } },
+    ],
     ["note", { op: "setNote", addr: { sheet: "s1", row: 0, col: 0 }, text: "peer" }],
   ])(
     "ends the cut when a peer's %s reaches its cells, and not for other cells (#1074)",
@@ -987,7 +999,11 @@ describe("cut and paste", () => {
       style: { font: { bold: true } },
     };
     // One rule over A1:A3 in the block and A20:A22 outside it.
-    const split = { ...format, ranges: [range("s1", 19, 0, 21, 0)], style: { font: { italic: true } } };
+    const split = {
+      ...format,
+      ranges: [range("s1", 19, 0, 21, 0)],
+      style: { font: { italic: true } },
+    };
     const rule = (id: string, at: Range, values: number[]): DocumentOp => ({
       op: "setValidationRule",
       sheet: "s1",
@@ -1184,7 +1200,10 @@ describe("Paste Special", () => {
     const meta = () => h.sheetOf("s1");
 
     expect(await h.pasteSpecial({ paste: "formats" }, 3, 2)).toBe("done");
-    expect([h.value(3, 2), h.style(3, 2)]).toEqual([3, { numberFormat: { code: "0.00" }, font: { bold: true } }]);
+    expect([h.value(3, 2), h.style(3, 2)]).toEqual([
+      3,
+      { numberFormat: { code: "0.00" }, font: { bold: true } },
+    ]);
     expect(await h.pasteSpecial({ paste: "comments" }, 3, 2)).toBe("done");
     expect(meta().notes?.map((note) => [note.addr.row, note.addr.col, note.text])).toEqual([
       [0, 0, "Checked"],

@@ -126,8 +126,7 @@ function upgrade_cells(blocks: unknown, columns: unknown, links: readonly Range[
   const column_at = (col: number): unknown => (Array.isArray(columns) ? columns[col] : undefined);
   const is_linked = (row: number, col: number): boolean =>
     links.some(
-      ({ start, end }) =>
-        row >= start.row && row <= end.row && col >= start.col && col <= end.col,
+      ({ start, end }) => row >= start.row && row <= end.row && col >= start.col && col <= end.col,
     );
 
   return upgraded(blocks, (block) => {

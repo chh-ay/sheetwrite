@@ -1,6 +1,6 @@
-import { PLAIN_LOOK } from "../src/cell-look.js";
 import { afterEach, beforeAll, describe, expect, it } from "bun:test";
 
+import { PLAIN_LOOK } from "../src/cell-look.js";
 import { registerDialogCode, registerDialogHost } from "../src/grid-dialogs.js";
 import { DEFAULT_THEME, initSheetwrite } from "../src/grid.js";
 import {

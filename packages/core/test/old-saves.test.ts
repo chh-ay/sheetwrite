@@ -1,4 +1,5 @@
 import { beforeAll, expect, spyOn, test } from "bun:test";
+
 import { deflateSync } from "fflate";
 
 import overlapping from "../../../test/fixtures/overlapping-merges-by-0.8.1.json" with { type: "json" };
@@ -72,8 +73,8 @@ function in_todays_form(): unknown {
     }),
   }));
 
-  const plainStyle = { alignment: { vertical: "center" } };
-  return { ...snapshot, workbook: { ...snapshot.workbook, plainStyle }, sheets };
+  const plain_style = { alignment: { vertical: "center" } };
+  return { ...snapshot, workbook: { ...snapshot.workbook, plainStyle: plain_style }, sheets };
 }
 
 function open(input: unknown): SheetwriteStore {
@@ -225,7 +226,11 @@ test.each([
 
 const old_style = { bold: true, numberFormat: "0%" };
 const old_column = { key: "rate", type: "number", numberFormat: "0.00", cellStyle: old_style };
-const todays_column = { key: "rate", numberFormat: "0%", cellStyle: { font: { bold: true }, alignment: { vertical: "center" } } };
+const todays_column = {
+  key: "rate",
+  numberFormat: "0%",
+  cellStyle: { font: { bold: true }, alignment: { vertical: "center" } },
+};
 
 test.each([
   ["addSheet", { sheet: { columns: [old_column] } }, { sheet: { columns: [todays_column] } }],
@@ -247,7 +252,13 @@ test.each([
  * with a number format alone. There, a cell's format lay over that of its column.
  */
 const formatted_columns = [
-  { key: "a", header: "A", width: 80, numberFormat: "0.00", cellStyle: { backgroundColor: "#ffcc00", italic: true } },
+  {
+    key: "a",
+    header: "A",
+    width: 80,
+    numberFormat: "0.00",
+    cellStyle: { backgroundColor: "#ffcc00", italic: true },
+  },
   { key: "b", header: "B", width: 80 },
   { key: "c", header: "C", width: 80, numberFormat: "0%" },
 ];
@@ -262,7 +273,8 @@ const with_cells = (cells: object[]) => ({
       order: 0,
       rowCount: 4,
       columns: formatted_columns,
-      cells: cells.length === 0 ? [] : [{ startRow: 0, startCol: 0, rowCount: 4, colCount: 3, cells }],
+      cells:
+        cells.length === 0 ? [] : [{ startRow: 0, startCol: 0, rowCount: 4, colCount: 3, cells }],
     },
   ],
 });
@@ -364,12 +376,18 @@ test.each<[string, object[]]>([
       },
     ],
   ],
-  ["setRangeStyle", [{ op: "setRangeStyle", range: first_row, style: { bold: true, fontSize: 16 } }]],
+  [
+    "setRangeStyle",
+    [{ op: "setRangeStyle", range: first_row, style: { bold: true, fontSize: 16 } }],
+  ],
 ])("a waiting %s of 0.8.1 gives cells the format that they had there", (_op, operations) => {
   const store = open(with_cells([]));
 
   const { operations: today } = upgradeOldCommit({ operations });
-  const { status } = store.applyTransaction({ patches: today as DocumentOp[] }, { source: "remote" });
+  const { status } = store.applyTransaction(
+    { patches: today as DocumentOp[] },
+    { source: "remote" },
+  );
 
   expect(status).toBe("applied");
   expect(looks_of(store)).toEqual(over_columns);

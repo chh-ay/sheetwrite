@@ -1,7 +1,7 @@
-import { PLAIN_LOOK } from "../src/cell-look.js";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 
 import { expectSame } from "../../../test/expect-same.js";
+import { PLAIN_LOOK } from "../src/cell-look.js";
 import { validateTransactionResources } from "../src/document-protocol.js";
 import { SheetwriteError } from "../src/errors.js";
 import {
@@ -730,7 +730,9 @@ describe("setBlock arrays at every entry point", () => {
       expect(values.counter.reads).toBe(1);
       expect(style_ids.counter.reads).toBe(1);
       expect(cell_at(grid, 1)).toBe(10);
-      expect(grid.store.getCell({ sheet: "s1", row: 0, col: 1 }).style).toMatchObject({ font: { bold: true } });
+      expect(grid.store.getCell({ sheet: "s1", row: 0, col: 1 }).style).toMatchObject({
+        font: { bold: true },
+      });
       const operation = emitted[0];
       if (operation?.op !== "setBlock") throw new Error("expected the copied setBlock");
       expect(operation.block.values).toEqual(["kept", 10]);

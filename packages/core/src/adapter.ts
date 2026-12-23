@@ -49,7 +49,6 @@ import {
   type RowBridge as RowBridgeInstance,
   type RowBridgeOptions,
 } from "./row-bridge.js";
-import type { Style } from "./types/style.js";
 import type {
   CellScalar,
   ColumnCellStyle,
@@ -62,6 +61,7 @@ import type {
   Selection,
   Workbook,
 } from "./types.js";
+import type { Style } from "./types/style.js";
 
 export {
   createGridController,
