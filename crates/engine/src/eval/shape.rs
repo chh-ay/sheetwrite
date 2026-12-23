@@ -69,7 +69,7 @@ impl SizeBound {
         }
 
         Self(
-            EvalMatrix::validate_reference_shape(rows, columns).map_or(Bound::TooLarge, |_| {
+            EvalMatrix::validate_shape(rows, columns, 1, 0).map_or(Bound::TooLarge, |_| {
                 Bound::Exactly(Extent { rows, columns })
             }),
         )

@@ -133,6 +133,11 @@ it returns an error, usually `#NUM!`, and never a partial result:
   and, as in Excel, have no range limit;
 - one spill can hold at most 1,048,576 cells, one full column, and 64 MiB;
 - one dynamic-array calculation can do at most 2,000,000 cell operations;
+- one formula can do at most 1,000,000,000 steps of work, about a second. A
+  step is about a nanosecond: reading a number of a range takes one, calling a
+  function for one element of an array 60. `=SMALL(B:B,A:A)`, which would run
+  for hours, is `#NUM!`. The steps are counted, so a formula gives the same
+  result on every computer;
 - nested expressions can be at most 256 levels deep, and so can defined names
   that use one another. A chain of formulas, such as a running balance, can be
   as long as the sheet.

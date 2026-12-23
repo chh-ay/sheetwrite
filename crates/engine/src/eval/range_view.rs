@@ -20,8 +20,8 @@ use super::clipped_range::ClippedRange;
 use super::matrix::{EvalMatrix, SPILL_MAX_BYTES};
 use super::not_loaded;
 use super::paired_sums::{PairTotals, PairedSums};
-use super::preview_limits::{self, RangeRead};
 use super::shape::Extent;
+use super::work_budget::{self, LIST_CELL, READ_NUMBER, READ_RESULT, READ_VALUE};
 use super::{string_from_pool_ref, EvalAt, EvalPass, LiteralSources};
 
 /// The kinds a literal column may hold: every literal kind but a typed error.
@@ -78,7 +78,7 @@ impl<'a> RangeView<'a> {
         depth: usize,
     ) -> Result<Self, FormulaError> {
         let view = Self::clipped(store, range, depth)?;
-        EvalMatrix::validate_reference_shape(view.rows, view.columns)?;
+        EvalMatrix::validate_shape(view.rows, view.columns, 1, 0)?;
         Ok(view)
     }
 
@@ -163,10 +163,6 @@ impl<'a> RangeView<'a> {
             return Value::Error(FormulaError::Ref);
         }
 
-        if let Err(error) = preview_limits::cell() {
-            return Value::Error(error);
-        }
-
         if self.is_past_edge {
             return Value::Blank;
         }
@@ -202,11 +198,16 @@ impl<'a> RangeView<'a> {
     ) -> Value {
         let index = self.data.cells.index(row, column);
         let literal = literals.and_then(|sources| sources.value_at(&self.store.strings, index));
-        match literal {
-            Some(value) => value,
-            None => self
-                .store
-                .eval_at(EvalAt::new(self.sheet, self.depth + 1), row, column, pass),
+        if let Some(value) = literal {
+            return value;
+        }
+
+        match work_budget::charge(1, READ_RESULT) {
+            Ok(()) => {
+                let at = EvalAt::new(self.sheet, self.depth + 1);
+                self.store.eval_at(at, row, column, pass)
+            }
+            Err(error) => Value::Error(error),
         }
     }
 
@@ -219,7 +220,7 @@ impl<'a> RangeView<'a> {
         pass: &mut EvalPass<'_>,
         sink: &mut impl NumberSink,
     ) -> Result<(), FormulaError> {
-        self.charge_preview(RangeRead::Typed)?;
+        self.charge_cells(LIST_CELL)?;
 
         if self.is_past_edge {
             for _ in 0..self.rows * self.columns {
@@ -285,25 +286,16 @@ impl<'a> RangeView<'a> {
     /// row-major order, read in place, as [`PairedSums::of`] gives them with
     /// this view as `ys`. `None`, before any cell is evaluated, when either
     /// view isn't dense, holds one cell or a formula, or when they differ in
-    /// size; the preview charge of the two views is then put back, since the
-    /// reader that takes over charges them itself.
+    /// size.
     pub(super) fn literal_pair_sums(&self, other: &Self) -> Option<FormulaResult<PairedSums>> {
         let cells = self.rows * self.columns;
         if cells == 1 || cells != other.rows * other.columns {
             return None;
         }
-        let charged = preview_limits::checkpoint();
-        if let Err(error) = self
-            .charge_preview(RangeRead::Typed)
-            .and_then(|()| other.charge_preview(RangeRead::Typed))
-        {
+        if let Err(error) = work_budget::charge(2 * cells, READ_NUMBER) {
             return Some(Err(error));
         }
-        let sums = self.add_literal_pairs(other);
-        if sums.is_none() {
-            preview_limits::rewind(charged);
-        }
-        sums
+        self.add_literal_pairs(other)
     }
 
     /// [`Self::literal_pair_sums`] after the charge.
@@ -444,7 +436,7 @@ impl<'a> RangeView<'a> {
         pass: &mut EvalPass<'_>,
         sink: &mut impl CellSink,
     ) -> Result<(), FormulaError> {
-        self.charge_preview(RangeRead::Typed)?;
+        self.charge_cells(LIST_CELL)?;
         if self.is_past_edge {
             return Ok(());
         }
@@ -498,8 +490,7 @@ impl<'a> RangeView<'a> {
     /// with `#GETTING_DATA` when any cell isn't loaded.
     pub(super) fn materialize(&self, pass: &mut EvalPass<'_>) -> Result<EvalMatrix, FormulaError> {
         let total = self.rows * self.columns;
-        self.charge_preview(RangeRead::Cells)?;
-        preview_limits::array(total)?;
+        self.charge_cells(READ_VALUE)?;
         if self.is_past_edge {
             return Ok(self.empty_matrix());
         }
@@ -525,18 +516,9 @@ impl<'a> RangeView<'a> {
         EvalMatrix::new(self.rows, self.columns, values)
     }
 
-    /// Charges one whole read of the view against a result preview's limits.
-    pub(super) fn charge_preview(&self, read: RangeRead) -> Result<(), FormulaError> {
-        if self.is_past_edge {
-            return Ok(());
-        }
-
-        preview_limits::range(
-            self.data,
-            (self.row_start, self.col_start),
-            (self.rows, self.columns),
-            read,
-        )
+    /// Charges `steps` for each cell of the view.
+    pub(super) fn charge_cells(&self, steps: usize) -> Result<(), FormulaError> {
+        work_budget::charge(self.rows * self.columns, steps)
     }
 
     /// Charges `cells` values plus the text stored in the view against the

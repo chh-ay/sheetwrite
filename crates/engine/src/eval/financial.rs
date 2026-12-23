@@ -5,6 +5,7 @@ use crate::types::{EvalResult, FormulaError, FormulaResult, Value, MAX_FUNCTION_
 
 use super::functions::{number_arg, require_arity, FuncAccumulator, FuncValue};
 use super::value::aggregate_number;
+use super::work_budget::{self, SOLVE_FLOW};
 
 const ROOT_BRACKET_STEPS: usize = 14;
 const ROOT_SOLVE_STEPS: usize = 100;
@@ -119,6 +120,7 @@ fn irr(values: &FuncAccumulator) -> Result<f64, FormulaError> {
     }
 
     let guess = number_arg(values, 1, Some(0.1))?;
+    work_budget::charge(cashflows.len(), SOLVE_FLOW)?;
     solve_root(guess, |log_growth| irr_sample(&cashflows, log_growth))
 }
 

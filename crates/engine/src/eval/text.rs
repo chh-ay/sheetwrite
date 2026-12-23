@@ -5,9 +5,9 @@ use crate::families::{is_resident, Module};
 use crate::types::{EvalResult, FormulaError, Value};
 
 use super::functions::{bool_arg, integer_arg, require_arity, text_arg, FuncAccumulator};
-use super::preview_limits;
 use super::value::{format_basic_text, number_from_text, read_number, text_from_value};
 use super::wildcard::Wildcard;
+use super::work_budget::{self, TEXT_BYTE};
 
 const MAX_TEXT_OUTPUT_BYTES: usize = 16 * 1024 * 1024;
 /// The longest text a function returns in Excel, in UTF-16 units: an emoji
@@ -163,7 +163,7 @@ fn unary_text(
         return Value::Error(error);
     }
     match text_arg(values, 0, None).and_then(|text| {
-        preview_limits::text(text.len())?;
+        work_budget::charge(text.len(), TEXT_BYTE)?;
         operation(&text)
     }) {
         Ok(value) => value,
@@ -175,7 +175,7 @@ fn bounded_text(text: &str) -> Result<Value, FormulaError> {
     if text.len() > MAX_TEXT_OUTPUT_BYTES {
         Err(FormulaError::Num)
     } else {
-        preview_limits::text(text.len())?;
+        work_budget::charge(text.len(), TEXT_BYTE)?;
         Ok(Value::text(text))
     }
 }
@@ -186,7 +186,7 @@ fn checked_push(output: &mut String, text: &str) -> Result<(), FormulaError> {
         .checked_add(text.len())
         .filter(|length| *length <= MAX_TEXT_OUTPUT_BYTES)
         .ok_or(FormulaError::Num)?;
-    preview_limits::text(text.len())?;
+    work_budget::charge(text.len(), TEXT_BYTE)?;
     output.try_reserve(length - output.len())?;
     output.push_str(text);
     Ok(())
@@ -522,7 +522,7 @@ fn find_search(values: &FuncAccumulator, case_sensitive: bool) -> Value {
         Ok(_) => return Value::Error(FormulaError::Value),
         Err(error) => return Value::Error(error),
     };
-    if let Err(error) = preview_limits::text(haystack_text.len() + needle_text.len()) {
+    if let Err(error) = work_budget::charge(haystack_text.len() + needle_text.len(), TEXT_BYTE) {
         return Value::Error(error);
     }
     let Some(start_byte) = code_point_byte_offset(&haystack_text, start) else {
@@ -594,7 +594,7 @@ fn repeat(values: &FuncAccumulator) -> Value {
         return Value::Error(FormulaError::Value);
     };
     let length = text.len().saturating_mul(count);
-    if let Err(error) = preview_limits::text(length) {
+    if let Err(error) = work_budget::charge(length, TEXT_BYTE) {
         return Value::Error(error);
     }
     let mut output = String::new();

@@ -362,6 +362,28 @@ fn matrix_functions() {
     );
 }
 
+/// A formula past its work budget is `#NUM!` whatever stands around the part
+/// that was too much. Only that formula: another one reads its error as any
+/// other, and has a budget of its own.
+#[test]
+fn a_formula_past_its_work_budget_is_an_error_as_a_whole() {
+    // A product of this size costs a little more than half of the budget, and
+    // its argument's error keeps the test from calculating it.
+    let product = "MMULT(SEQUENCE(1024,1024,NA()),SEQUENCE(1024,1024))";
+    let once = format!("=IFERROR(SUM({product}),7)");
+    let twice = format!("=IFERROR(SUM({product}),7)+IFERROR(SUM({product}),7)");
+    let counted = format!("=COUNT({product})+COUNT({product})");
+    assert_results_on(
+        &[&[&twice]],
+        &[
+            (once.as_str(), "7"),
+            (&twice, "#NUM!"),
+            (&counted, "#NUM!"),
+            ("=IFERROR(A1,5)", "5"),
+        ],
+    );
+}
+
 /// GROUPBY and PIVOTBY as Excel lays them out: a blank, 0 and
 /// FALSE are three keys (the blank last, however the keys sort), headers show
 /// only for `field_headers` 2 or 3, totals are the grand total alone unless

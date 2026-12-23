@@ -12,6 +12,7 @@ use super::super::lift::ValueArgs;
 use super::super::matrix::{EvalMatrix, SPILL_MAX_CELLS};
 use super::super::shape::SizeBound;
 use super::super::value::number_from_value;
+use super::super::work_budget;
 use super::super::Shapes;
 use super::super::{EvalAt, EvalPass};
 use super::strict_number;
@@ -198,8 +199,9 @@ pub(crate) fn evaluate_matrix(
         }
         (Function::MMULT, [left_ast, right_ast]) => {
             let known = |argument: &Ast| store.argument_bound(argument, sheet).known();
-            if let (Some(left), Some(right)) = (known(left_ast), known(right_ast)) {
-                check_work(left.rows, left.columns, right.columns)?;
+            let known_sizes = known(left_ast).zip(known(right_ast));
+            if let Some((left, right)) = known_sizes {
+                charge_work(left.rows, left.columns, right.columns)?;
             }
 
             let NumberMatrix {
@@ -215,7 +217,9 @@ pub(crate) fn evaluate_matrix(
             if inner != right_rows {
                 return Err(FormulaError::Value);
             }
-            check_work(rows, inner, columns)?;
+            if known_sizes.is_none() {
+                charge_work(rows, inner, columns)?;
+            }
             EvalMatrix::validate_shape(rows, columns, 1, 0)?;
             let mut product = zeros(rows * columns)?;
             // Start at -0.0, as an iterator sum does, so a product whose terms are all zero
@@ -329,22 +333,21 @@ fn square_dimension(rows: usize, columns: usize) -> Result<usize, FormulaError> 
     if rows != columns {
         return Err(FormulaError::Value);
     }
-    check_work(rows, rows, rows)?;
+    charge_work(rows, rows, rows)?;
     Ok(rows)
 }
 
-/// Multiply-adds one matrix function may do: a product, inverse or
-/// determinant of two 1,024 × 1,024 matrices, the largest square that fits
-/// in one array. Excel goes further; past this a call is #NUM!.
-const MATRIX_WORK_LIMIT: usize = 1 << 30;
+/// The multiply-adds in one step of the work budget. A product, inverse or
+/// determinant of 1,024 × 1,024 numbers, the largest square that fits in one
+/// array, takes about half of a formula's budget.
+const MULTIPLY_ADDS_PER_STEP: usize = 2;
 
-/// Products and eliminations take rows * inner * columns steps.
-fn check_work(rows: usize, inner: usize, columns: usize) -> Result<(), FormulaError> {
+/// Products and eliminations take rows * inner * columns multiply-adds.
+fn charge_work(rows: usize, inner: usize, columns: usize) -> Result<(), FormulaError> {
     rows.checked_mul(inner)
         .and_then(|work| work.checked_mul(columns))
-        .filter(|work| *work <= MATRIX_WORK_LIMIT)
-        .map(|_| ())
         .ok_or(FormulaError::Num)
+        .and_then(|work| work_budget::charge(work.div_ceil(MULTIPLY_ADDS_PER_STEP), 1))
 }
 
 fn zeros(length: usize) -> Result<Vec<f64>, FormulaError> {

@@ -142,128 +142,38 @@ fn a_cell_that_is_not_loaded_makes_the_preview_wait() {
 }
 
 #[test]
-fn typed_range_reads_reach_a_million_cells_and_no_further() {
+fn a_preview_stops_where_the_same_formula_in_a_cell_goes_on() {
     let mut store = CellStore::new();
-    let sheet = store.add_sheet(3, 1_000_001);
-    write_number_column(&mut store, sheet, 0, 0, &vec![1.0; 1_000_001]);
+    let sheet = store.add_sheet(3, 1_000_000);
+    write_number_column(&mut store, sheet, 0, 0, &vec![1.0; 1_000_000]);
     store.commit_sources();
 
     assert_eq!(
         number(&preview(&store, sheet, "=SUM(A1:A1000000)")),
         1_000_000.0
     );
-    // The scans of one formula share one budget.
-    for source in [
-        "=SUM(A1:A600000)+SUM(A2:A600001)",
-        "=SUM(A1:A600000,A2:A600001)",
-        "=COUNT(A1:A600000)+COUNTIF(A2:A600001,1)",
-    ] {
+
+    // All reads of one formula count together, also when IFERROR catches the
+    // refusal: no partial answer is shown.
+    let nine_sums = format!("=SUM({})", ["A:A"; 9].join(","));
+    let caught = format!("=SUM({})", ["IFERROR(SUM(A:A),0)"; 9].join(","));
+    for source in [nine_sums.as_str(), caught.as_str(), "=SUM(SQRT(A:A))"] {
         assert_eq!(
             preview(&store, sheet, source).status(),
             FormulaPreviewStatus::CostLimit,
             "{source}"
         );
     }
-}
 
-/// CORREL reads two literal columns pair by pair, and leaves a range with a
-/// formula cell to the general reader. The read is charged once: 600,000
-/// typed cells fit the budget, twice that would not.
-#[test]
-fn a_paired_read_that_falls_back_is_charged_once() {
-    let mut store = CellStore::new();
-    let sheet = store.add_sheet(3, 300_000);
-    let numbers: Vec<f64> = (0..300_000).map(f64::from).collect();
-    write_number_column(&mut store, sheet, 0, 0, &numbers);
-    write_number_column(&mut store, sheet, 1, 0, &numbers);
-    store.set_formula(sheet, 0, 1, "=0", 0);
+    store.set_formula(sheet, 0, 1, &nine_sums, 0);
     store.commit_sources();
-
-    let correlation = number(&preview(&store, sheet, "=CORREL(A1:A300000,B1:B300000)"));
-    assert!(correlation > 0.999_999, "{correlation}");
-}
-
-/// Kind entries the typed scans of one preview of `source` read.
-fn kinds_scanned(store: &CellStore, sheet: u32, source: &str) -> (FormulaPreviewStatus, usize) {
-    let scanned = &super::preview_limits::KINDS_SCANNED;
-    scanned.with(|count| count.set(0));
-    let status = preview(store, sheet, source).status();
-    (status, scanned.with(std::cell::Cell::get))
-}
-
-#[test]
-fn a_refused_preview_scans_no_more_cells() {
-    use super::preview_limits::PREVIEW_TYPED_CELLS;
-
-    let mut store = CellStore::new();
-    let sheet = store.add_sheet(3, PREVIEW_TYPED_CELLS);
-    write_number_column(&mut store, sheet, 0, 0, &vec![1.0; PREVIEW_TYPED_CELLS]);
-    store.commit_sources();
-
-    // The first whole-column read spends the typed budget; IFERROR catches
-    // each later refusal, and none of them scans the column again.
-    let caught = "IFERROR(SUM(A:A),0)";
-    let source = format!("=SUM({caught},{caught},{caught})");
-    assert_eq!(
-        kinds_scanned(&store, sheet, &source),
-        (FormulaPreviewStatus::CostLimit, PREVIEW_TYPED_CELLS)
-    );
-    // A read after a refusal elsewhere scans nothing either.
-    assert_eq!(
-        kinds_scanned(
-            &store,
-            sheet,
-            "=IFERROR(ROWS(SEQUENCE(20000)),0)+SUM(A1:A10)"
-        ),
-        (FormulaPreviewStatus::CostLimit, 0)
-    );
-}
-
-#[test]
-fn cell_by_cell_reads_and_arrays_have_smaller_limits() {
-    let mut store = CellStore::new();
-    let sheet = store.add_sheet(3, 60_001);
-    write_number_column(&mut store, sheet, 0, 0, &vec![1.0; 60_001]);
-    store.commit_sources();
-
-    // Copying a range into an array reads each cell; 50,000 at most.
-    assert_eq!(
-        preview(&store, sheet, "=ROWS(A1:A60000*1)").status(),
-        FormulaPreviewStatus::CostLimit
-    );
-    // An array holds 10,000 cells at most, even when IFERROR catches the
-    // refusal: no partial answer is shown.
-    assert_eq!(
-        preview(&store, sheet, "=SEQUENCE(10001)").status(),
-        FormulaPreviewStatus::CostLimit
-    );
-    assert_eq!(
-        preview(&store, sheet, "=IFERROR(ROWS(SEQUENCE(20000)),0)").status(),
-        FormulaPreviewStatus::CostLimit
-    );
-    assert_eq!(
-        number(&preview(&store, sheet, "=ROWS(SEQUENCE(10000))")),
-        10_000.0
-    );
-    // SUMSQ evaluates logical cells one by one, under the smaller read budget.
-    for row in 0..50_001 {
-        store.set_bool(sheet, row, 0, true, 0);
-    }
-    store.commit_sources();
-    assert_eq!(
-        preview(&store, sheet, "=SUMSQ(A1:A50001)").status(),
-        FormulaPreviewStatus::CostLimit
-    );
-    // Ordinary evaluation keeps its own, larger limits.
-    store.set_formula(sheet, 0, 1, "=ROWS(SEQUENCE(20000))", 0);
-    store.commit_sources();
-    assert_eq!(store.get_cell(sheet, 0, 1).num(), 20_000.0);
+    assert_eq!(store.get_cell(sheet, 0, 1).num(), 9_000_000.0);
 }
 
 #[test]
 fn text_output_has_a_limit() {
     let (mut store, sheet) = small_store();
-    store.set_string(sheet, 0, 0, &"x".repeat(1_048_577), 0);
+    store.set_string(sheet, 0, 0, &"x".repeat(4_000_001), 0);
     store.commit_sources();
     for source in ["=A1", "=LEN(UPPER(A1))", "=LEN(CLEAN(A1))"] {
         assert_eq!(
@@ -322,7 +232,10 @@ fn previews_leave_values_spills_dirty_state_strings_and_dependencies_unchanged()
         ("=TODAY()+NOW()*0", FormulaPreviewStatus::Value),
         ("=OFFSET(A1,0,0,3,1)", FormulaPreviewStatus::Array),
         ("=SEQUENCE(2,2)", FormulaPreviewStatus::Array),
-        ("=SEQUENCE(20000)", FormulaPreviewStatus::CostLimit),
+        (
+            "=SUM(SQRT(SEQUENCE(1000000)))",
+            FormulaPreviewStatus::CostLimit,
+        ),
         ("=A1+RAND()", FormulaPreviewStatus::UnsafeFunction),
         ("=LAMBDA(x,x*2)(A1)", FormulaPreviewStatus::Value),
         ("=MAP(A1:A3,LAMBDA(v,v&\"!\"))", FormulaPreviewStatus::Array),
@@ -371,9 +284,9 @@ mod full_engine {
             number(&preview(&store, sheet, "=REDUCE(0,A1:A3,LAMBDA(a,b,a+b))")),
             6.0
         );
-        // 60,000 calls over arrays of at most 600 cells: past the preview's
-        // 50,000 calls, well within the normal limits.
-        let calls = "=SUM(MAP(SEQUENCE(100),LAMBDA(x,REDUCE(0,SEQUENCE(600),LAMBDA(a,b,a+b)))))";
+        // 180,000 calls over arrays of at most 600 cells: past the preview's
+        // budget, well within that of a cell.
+        let calls = "=SUM(MAP(SEQUENCE(300),LAMBDA(x,REDUCE(0,SEQUENCE(600),LAMBDA(a,b,a+b)))))";
         assert_eq!(
             preview(&store, sheet, calls).status(),
             FormulaPreviewStatus::CostLimit

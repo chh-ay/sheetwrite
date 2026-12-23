@@ -8,6 +8,7 @@ use super::equal_numbers::NumberBand;
 use super::range_reader::RangeReader;
 use super::range_view::{LiteralColumn, LiteralColumns};
 use super::settled_columns::SettledRange;
+use super::work_budget::{self, READ_VALUE};
 use super::EvalPass;
 
 use crate::calc::CmpOp;
@@ -169,6 +170,9 @@ impl<'a, 'c, 'r> CriteriaRead<'a, 'c, 'r> {
         folded: &mut Folded,
         pass: &mut EvalPass<'_>,
     ) -> Result<(), FormulaError> {
+        let ranges = self.readers().count();
+        work_budget::charge(strip.rows.len() * strip.columns * ranges, READ_VALUE)?;
+
         for _ in strip.rows {
             for _ in 0..strip.columns {
                 self.fold_next(folded, pass)?;

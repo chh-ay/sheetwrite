@@ -7,8 +7,8 @@
 //! both stop the walk at the same cell. `next_allow_errors` instead returns
 //! error cells as values for criteria ranges.
 
-use super::preview_limits::RangeRead;
 use super::range_view::{LiteralColumns, RangeView};
+use super::work_budget::{self, READ_NUMBER, READ_RESULT};
 use super::{not_loaded, EvalAt, EvalPass, LiteralSources};
 
 use crate::sheet_handle::SheetHandle;
@@ -67,27 +67,9 @@ impl<'a> RangeReader<'a> {
         range: CellRange,
         depth: usize,
     ) -> Result<Self, FormulaError> {
-        Self::with_read(store, range, depth, RangeRead::Typed)
-    }
-
-    /// Prepares a numeric scan whose non-number cells use per-cell evaluation.
-    pub(crate) fn numbers(
-        store: &'a CellStore,
-        range: CellRange,
-        depth: usize,
-    ) -> Result<Self, FormulaError> {
-        Self::with_read(store, range, depth, RangeRead::Numbers)
-    }
-
-    fn with_read(
-        store: &'a CellStore,
-        range: CellRange,
-        depth: usize,
-        read: RangeRead,
-    ) -> Result<Self, FormulaError> {
         let view = RangeView::clipped(store, range, depth)?;
         let (rows, columns) = view.shape();
-        view.charge_preview(read)?;
+        view.charge_cells(READ_NUMBER)?;
 
         let literals = LiteralSources::new(view.data, depth);
         let row_start = view.row_start;
@@ -281,7 +263,10 @@ impl CellStore {
         let cells = &self.sheets[sheet].cells;
         let index = cells.index(row, column);
         if cells.source_kind_at(index) != KIND_EMPTY {
-            return self.eval_at(EvalAt::new(sheet, depth + 1), row, column, pass);
+            return match work_budget::charge(1, READ_RESULT) {
+                Ok(()) => self.eval_at(EvalAt::new(sheet, depth + 1), row, column, pass),
+                Err(error) => Value::Error(error),
+            };
         }
 
         let (kind, payload) = cells.calculated_cell_at(index).unwrap_or((KIND_EMPTY, 0));

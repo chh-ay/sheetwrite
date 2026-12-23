@@ -97,7 +97,7 @@ pub(in crate::eval) fn streamed_sum_squares(
         if depth > FORMULA_RECURSION_LIMIT {
             return Err(FormulaError::Num);
         }
-        let reader = RangeReader::numbers(store, range, depth)?;
+        let reader = RangeReader::new(store, range, depth)?;
         if reader.is_past_edge() {
             return Ok(0.0);
         }
@@ -222,7 +222,7 @@ pub(in crate::eval) fn streamed_paired_squares(
     if depth > FORMULA_RECURSION_LIMIT {
         return Some(Value::Error(FormulaError::Num));
     }
-    let read = |range| RangeReader::numbers(store, range, depth);
+    let read = |range| RangeReader::new(store, range, depth);
     let (left_reader, right_reader) = match (read(left_range), read(right_range)) {
         (Ok(left_reader), Ok(right_reader)) => (left_reader, right_reader),
         (Err(error), _) | (_, Err(error)) => return Some(Value::Error(error)),

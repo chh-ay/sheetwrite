@@ -17,11 +17,12 @@ use super::array::{ast_produces_array, call_shape, xlookup_returns_array, Shapes
 use super::branches::{branches_are_lifted, returnable_arguments};
 use super::index::index_selects_whole_axis;
 use super::lookup::integer_arg;
-use super::matrix::{add_text_bytes, count_cells_built, range_from_ast, EvalMatrix};
+use super::matrix::{add_text_bytes, range_from_ast, EvalMatrix};
 use super::operators::Operand;
 use super::range_view::ValueRows;
 use super::reference::{is_runtime_reference, is_single_cell};
 use super::shape::SizeBound;
+use super::work_budget::{self, CALL, READ_NUMBER};
 use super::{EvalAt, EvalPass, FORMULA_RECURSION_LIMIT};
 
 /// The first of the two bits that stand for every later argument, one for the
@@ -152,15 +153,6 @@ impl ValueArgs {
     }
 }
 
-/// Steps one lifted call may take, so that `LARGE(list,SEQUENCE(1048576))`
-/// or `SEQUENCE(SEQUENCE(1048576))` ends in `#NUM!` instead of running for
-/// hours: one for each cell of the arrays every element reads, and
-/// [`BUILT_CELL_STEPS`] for each cell of the arrays the elements build. A
-/// VLOOKUP of 20,000 values in a computed table of 20,000 rows fits.
-const LIFT_STEP_LIMIT: usize = 1 << 30;
-/// Computing one array cell takes up to four times as long as reading one.
-const BUILT_CELL_STEPS: usize = 4;
-
 /// Whether a call of `func` with `args` is lifted: an argument that takes
 /// one value is an array. Most calls have no array argument, and this
 /// answers them inline in the shape check, from the arguments' own checks
@@ -279,35 +271,10 @@ struct SharedArguments<'a> {
     /// Every argument as written, except that the array of one that is not
     /// lifted is computed.
     arguments: Cow<'a, [Ast]>,
-    /// How many cells these arrays hold.
+    /// How many cells these arrays hold: each call reads them again.
     cells: usize,
     /// The error of a first argument whose array fails as a whole.
     source_error: Option<FormulaError>,
-}
-
-/// What the calls of all elements have cost so far.
-struct ElementSteps {
-    /// The cells of the shared arrays, which each call copies.
-    shared_cells: usize,
-    spent: usize,
-}
-
-impl ElementSteps {
-    /// Adds one call that built `built` cells, `#NUM!` past the limit.
-    const fn charge(&mut self, built: usize) -> Result<(), FormulaError> {
-        // A call that copies the shared arrays builds nothing new by it.
-        let computed = built.saturating_sub(self.shared_cells);
-        self.spent = self
-            .spent
-            .saturating_add(self.shared_cells)
-            .saturating_add(computed.saturating_mul(BUILT_CELL_STEPS));
-
-        if self.spent > LIFT_STEP_LIMIT {
-            return Err(FormulaError::Num);
-        }
-
-        Ok(())
-    }
 }
 
 impl CellStore {
@@ -493,11 +460,8 @@ impl CellStore {
             }
             _ => None,
         };
-        let mut steps = ElementSteps {
-            shared_cells: shared.cells,
-            spent: 0,
-        };
         for (row, column) in positions {
+            work_budget::charge(1, CALL)?;
             let element = element_args(&shared.arguments, &operands, row, column);
             let value = match &source {
                 Some(listed) => listed
@@ -509,28 +473,16 @@ impl CellStore {
                     || self.eval_index_element(&element, at.deeper(), pass),
                     Value::Error,
                 ),
-                None => self.charged_element(&Ast::call(func, element), at, &mut steps, pass)?,
+                None => {
+                    work_budget::charge(shared.cells, READ_NUMBER)?;
+                    self.eval_ast(&Ast::call(func, element), sheet, pass, depth + 1)
+                }
             };
             add_text_bytes(&mut bytes, &value)?;
             values.push(value);
         }
 
         Ok(EvalMatrix::new(rows, columns, values))
-    }
-
-    /// The call for one element, its cost added to `steps`.
-    fn charged_element(
-        &self,
-        element: &Ast,
-        at: EvalAt,
-        steps: &mut ElementSteps,
-        pass: &mut EvalPass<'_>,
-    ) -> Result<Value, FormulaError> {
-        let (value, built) =
-            count_cells_built(|| self.eval_ast(element, at.sheet, pass, at.depth + 1));
-        steps.charge(built)?;
-
-        Ok(value)
     }
 
     /// The arguments for the call of every element.

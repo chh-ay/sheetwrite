@@ -11,7 +11,7 @@ use crate::types::{CellKey, CellRange, FormulaError, Value};
 use super::place::{placed_cell, placed_range};
 use super::{range_view, EvalPass};
 
-use super::preview_limits;
+use super::work_budget::{self, BUILD_VALUE};
 use std::cell::Cell;
 
 thread_local! {
@@ -55,9 +55,9 @@ pub(super) struct EvalMatrix {
 
 impl EvalMatrix {
     pub(super) fn new(rows: usize, columns: usize, values: Vec<Value>) -> Self {
-        // A path that skipped the shape check still cannot hand an oversized
-        // array to a preview: the refusal is sticky, so the preview fails.
-        let _refused = preview_limits::array(values.len());
+        // Every array passes here. The formula ends with the refusal, also when
+        // this array is still used.
+        let _refused = work_budget::charge(values.len(), BUILD_VALUE);
         MATRIX_CELLS_BUILT.set(MATRIX_CELLS_BUILT.get().wrapping_add(values.len()));
         let bytes =
             u64::try_from(values.capacity().saturating_mul(size_of::<Value>())).unwrap_or(u64::MAX);
@@ -104,30 +104,8 @@ impl Drop for EvalMatrix {
 
 impl EvalMatrix {
     /// The cell count of an array of `rows` × `columns` that is about to be
-    /// built, checked against the array shape, cell and byte limits and,
-    /// during a result preview, its smaller array limit.
+    /// built, checked against the array shape, cell and byte limits.
     pub(super) fn validate_shape(
-        rows: usize,
-        columns: usize,
-        value_buffers: usize,
-        extra_bytes: usize,
-    ) -> Result<usize, FormulaError> {
-        let cells = Self::validate_buffers(rows, columns, value_buffers, extra_bytes)?;
-        preview_limits::array(cells)?;
-        Ok(cells)
-    }
-
-    /// The cell count of a reference read in place, checked against the
-    /// array shape limit. Nothing is allocated, so a preview's smaller array
-    /// limit does not apply.
-    pub(super) fn validate_reference_shape(
-        rows: usize,
-        columns: usize,
-    ) -> Result<usize, FormulaError> {
-        Self::validate_buffers(rows, columns, 1, 0)
-    }
-
-    fn validate_buffers(
         rows: usize,
         columns: usize,
         value_buffers: usize,
@@ -504,9 +482,7 @@ impl CellStore {
         let resolved = self.resolve_spill_refs(ast, sheet, &mut pass, 0);
         let matrix = self.eval_matrix_arg(&resolved, sheet, &mut pass, 0);
 
-        if calculation.waits() {
-            return Err(FormulaError::Loading);
-        }
+        calculation.finish()?;
         matrix.map(|mut found| std::mem::take(&mut found.values))
     }
 

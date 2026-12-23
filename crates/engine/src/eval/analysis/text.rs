@@ -10,6 +10,7 @@ use super::super::matrix::{optional_ast, range_from_ast, EvalMatrix, SPILL_MAX_C
 use super::super::number_format::{format_number, general_text, round_decimal, Rounding};
 use super::super::text::limited_text;
 use super::super::value::{bool_from_value, number_from_value, text_from_value};
+use super::super::work_budget::{self, TEXT_BYTE};
 use super::super::Shapes;
 use super::super::{EvalAt, EvalPass};
 use crate::calc::Ast;
@@ -186,7 +187,7 @@ fn text_value(text: String) -> Result<Value, FormulaError> {
     if text.len() > MAX_TEXT_BYTES || text.chars().count() > MAX_TEXT_CHARS {
         Err(FormulaError::Value)
     } else {
-        super::super::preview_limits::text(text.len())?;
+        work_budget::charge(text.len(), TEXT_BYTE)?;
         Ok(Value::text(text))
     }
 }
@@ -560,7 +561,7 @@ fn to_text(
 /// The text VALUETOTEXT or ARRAYTOTEXT writes, `#CALC!` past Excel's longest
 /// text ([`limited_text`]).
 fn written_text(text: String) -> Result<Value, FormulaError> {
-    super::super::preview_limits::text(text.len())?;
+    work_budget::charge(text.len(), TEXT_BYTE)?;
     Ok(limited_text(text, FormulaError::Calc))
 }
 
@@ -640,7 +641,7 @@ fn with_search<'t, T>(
         (result, steps)
     });
 
-    super::super::preview_limits::text(steps.div_ceil(STEPS_PER_TEXT_BYTE))?;
+    work_budget::charge(steps.div_ceil(STEPS_PER_TEXT_BYTE), TEXT_BYTE)?;
     result
 }
 

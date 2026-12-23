@@ -24,6 +24,7 @@ use super::super::array::ast_produces_array;
 use super::super::matrix::{EvalMatrix, SPILL_MAX_RECOMPUTE_CELLS};
 use super::super::shape::{Extent, SizeBound};
 use super::super::value::number_from_value;
+use super::super::work_budget::{self, CALL};
 use super::super::{calc_reason::CalcReason, EvalAt, EvalPass};
 use crate::calc::{Ast, ChainStep, Func, LambdaDefinition};
 use crate::convert::u32_from_usize;
@@ -86,8 +87,9 @@ const ENTRY_LEVELS: usize = 4;
 /// are bounded by [`LAMBDA_LEVEL_LIMIT`] and the stack, not by the levels of
 /// one expression.
 const BODY_DEPTH: usize = 1;
-/// LAMBDA calls under one outermost helper or call.
-const CALL_WORK_LIMIT: usize = 2_000_000;
+/// What each level costs an evaluation that can't go deeper, see
+/// [`CallFrame::charge_too_deep`].
+const TOO_DEEP_LEVEL: usize = 8 * CALL;
 /// The call record of no call: a LAMBDA created outside every call.
 const NO_CALL: u32 = u32::MAX;
 
@@ -150,8 +152,7 @@ struct CallRecord {
     caller_let_base: usize,
 }
 
-/// The parameter values of the calls in progress in one pass, and the call
-/// budget of the outermost helper.
+/// The parameter values of the calls in progress in one pass.
 #[derive(Default)]
 pub(crate) struct CallFrame {
     calls: Vec<CallRecord>,
@@ -159,11 +160,10 @@ pub(crate) struct CallFrame {
     last_id: CallId,
     /// Helper and call evaluations in progress.
     nesting: usize,
-    /// Calls made since the outermost of them began, and what
-    /// [`Self::charge_too_deep`] adds.
-    work: Cell<usize>,
-    /// `work` when an evaluation was too deep last.
-    work_at_too_deep: Cell<usize>,
+    /// Calls made since the outermost of them began.
+    calls_made: usize,
+    /// `calls_made` when an evaluation was too deep last.
+    calls_at_too_deep: Cell<usize>,
     /// The evaluation levels the helper and call evaluations in progress
     /// were reached at, summed: a call's body starts again at
     /// [`BODY_DEPTH`], so this is how deep the evaluation is.
@@ -239,12 +239,10 @@ impl CallFrame {
     }
 
     /// Enters a helper or call evaluation reached at evaluation level
-    /// `depth`; the outermost one starts a new work budget. [`Self::exit`]
-    /// takes the same `depth`.
+    /// `depth`. [`Self::exit`] takes the same `depth`.
     fn enter(&mut self, depth: usize) -> Result<(), FormulaError> {
-        if self.work.get() >= CALL_WORK_LIMIT {
-            return Err(FormulaError::Num);
-        }
+        // One that spent its budget ends here and not at the next call.
+        work_budget::charge(0, CALL)?;
         if self.nesting == 0 {
             self.stack_base = crate::stack::address();
         }
@@ -274,38 +272,30 @@ impl CallFrame {
     /// Charges an evaluation that can't go deeper for every level it is down,
     /// when only a few new calls led there from the last one that couldn't. A
     /// recursion that never ends and calls itself twice does that again and
-    /// again; this ends it after some thousand calls, not after all that
-    /// [`CALL_WORK_LIMIT`] allows. A helper whose elements each go too deep
+    /// again; this ends it after some thousand calls, not after all that the
+    /// budget allows. A helper whose elements each go too deep
     /// makes all the calls down for each, and pays only for those.
     #[cold]
     fn charge_too_deep(&self) {
-        let work = self.work.get();
-        let new_calls = work - self.work_at_too_deep.get();
-        let charge = if new_calls > 0 && new_calls * 8 < self.nesting {
-            self.levels
-        } else {
-            0
-        };
-        self.work.set(work + charge);
-        self.work_at_too_deep.set(work + charge);
+        let new_calls = self.calls_made - self.calls_at_too_deep.get();
+        self.calls_at_too_deep.set(self.calls_made);
+        if new_calls > 0 && new_calls * 8 < self.nesting {
+            // The evaluation fails in any case, and the refusal stays.
+            let _refused = work_budget::charge(self.levels, TOO_DEEP_LEVEL);
+        }
     }
 
     fn exit(&mut self, depth: usize) {
         self.levels -= depth + ENTRY_LEVELS;
         self.nesting -= 1;
         if self.nesting == 0 {
-            self.work.set(0);
-            self.work_at_too_deep.set(0);
+            self.calls_made = 0;
+            self.calls_at_too_deep.set(0);
         }
     }
 
-    fn charge(&self) -> Result<(), FormulaError> {
-        self.work.set(self.work.get() + 1);
-        if self.work.get() > CALL_WORK_LIMIT {
-            Err(FormulaError::Num)
-        } else {
-            Ok(())
-        }
+    const fn count_call(&mut self) {
+        self.calls_made += 1;
     }
 
     pub(crate) const fn add_memory_stats(&self, stats: &mut MemoryOwnerStats) {
@@ -910,16 +900,11 @@ impl<'a, 'p> Context<'a, 'p> {
     /// caller evaluates the body and then calls [`Context::leave_call`].
     /// `slots` is left empty, so a helper reuses it for its next element.
     fn enter_call(&mut self, callee: &Callee, slots: &mut Vec<Slot>) -> Result<(), FormulaError> {
-        // A result preview counts calls, not the nodes each call evaluates.
-        if let Err(error) = super::super::preview_limits::work(1) {
+        if let Err(error) = work_budget::charge(1, CALL) {
             slots.clear();
             return Err(error);
         }
-        let frame = self.pass.results.call_frame_mut();
-        if let Err(error) = frame.charge() {
-            slots.clear();
-            return Err(error);
-        }
+        self.pass.results.call_frame_mut().count_call();
         self.push_call(callee.link, slots);
         self.move_let_base(callee.let_base);
         Ok(())

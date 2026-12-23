@@ -414,12 +414,14 @@ impl CellStore {
         let _origin = FormulaOriginGuard::push(key.local());
         let calculation = not_loaded::Calculation::start();
         if !can_be_one_value {
-            return calculation.settle(self.evaluate_anchor(stored_ast, anchor, pass, settle));
+            let result = self.evaluate_anchor(stored_ast, anchor, pass, settle);
+            return calculation.finish().and(result);
         }
 
         let enclosing = start_runtime_reads();
         let resolved = self.resolve_spill_refs(stored_ast, key.sheet, pass, 0);
-        let result = calculation.settle(self.evaluate_anchor(&resolved, anchor, pass, settle));
+        let evaluated = self.evaluate_anchor(&resolved, anchor, pass, settle);
+        let result = calculation.finish().and(evaluated);
         let reads = finish_runtime_reads(enclosing);
         if reads.ranges.is_empty() {
             settle.runtime_readers.remove(&key);

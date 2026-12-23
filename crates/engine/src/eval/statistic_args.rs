@@ -27,7 +27,6 @@ use super::array::ast_produces_array;
 use super::functions::{treats_cell_as_reference, FuncAccumulator};
 use super::matrix::argument_range;
 use super::paired_sums::PairedCell;
-use super::preview_limits::RangeRead;
 use super::range_view::{NumberSink, RangeView};
 use super::shape::Extent;
 use super::statistics::{self, NumberStatistic, PairedKind};
@@ -465,10 +464,7 @@ impl Reader<'_> {
         }
 
         let shared = match pass.results.ordered_range(group) {
-            Some(sorted) => {
-                view.charge_preview(RangeRead::Typed)?;
-                sorted
-            }
+            Some(sorted) => sorted,
             None if view.literal_columns().is_some() => {
                 let sorted = sorted_numbers(&view, cells as usize, pass);
                 pass.results

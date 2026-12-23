@@ -8,7 +8,7 @@
 //! evaluation, a walk over the tree refuses functions that change state
 //! (RAND, RANDBETWEEN, RANDARRAY) and host functions. During evaluation the existing
 //! range, array, text and LAMBDA checks apply the smaller limits of
-//! `preview_limits`, so a preview stays within its time budget.
+//! `work_budget`, so a preview stays within its time budget.
 //!
 //! A trial preview (`previewFormulaWith`) first puts a value in its cell, as
 //! a data validation custom formula checks a typed value before it is
@@ -24,7 +24,7 @@ use crate::store::CellStore;
 use crate::types::{FormulaError, Value, KIND_BOOL, KIND_EMPTY, KIND_NUMBER, KIND_STRING};
 
 use super::place::FormulaOriginGuard;
-use super::preview_limits::PreviewScope;
+use super::work_budget::{self, Spending, CALL, TEXT_BYTE};
 use super::{ast_produces_array, EvalPass};
 
 /// Formula text longer than this many UTF-16 units is not previewed.
@@ -308,13 +308,12 @@ impl CellStore {
             return FormulaPreview::unavailable(FormulaPreviewStatus::Syntax);
         };
 
-        let scope = PreviewScope::enter();
+        let spending = Spending::of_preview();
         let _origin = FormulaOriginGuard::push((row, column));
         let _reads = super::reference::RuntimeReadPause::enter();
         let mut walk = SafetyWalk {
             store: self,
             sheet,
-            scope: &scope,
             named: Vec::new(),
             refusal: None,
         };
@@ -327,7 +326,7 @@ impl CellStore {
         shapes::mark(&mut ast, self.name_scope(sheet));
 
         let preview = self.evaluate_preview(&ast, sheet);
-        if scope.exceeded() {
+        if spending.is_exceeded() {
             return FormulaPreview::unavailable(FormulaPreviewStatus::CostLimit);
         }
         preview
@@ -365,11 +364,11 @@ impl CellStore {
         // The preview shows what the cell would show: 0 for a reference to an empty cell.
         let value = super::cell_value(result);
 
-        if calculation.waits() {
+        if calculation.finish() == Err(FormulaError::Loading) {
             return FormulaPreview::unavailable(FormulaPreviewStatus::Loading);
         }
         if let Value::Text(text) = &value {
-            if super::preview_limits::text(text.len()).is_err() {
+            if work_budget::charge(text.len(), TEXT_BYTE).is_err() {
                 return FormulaPreview::unavailable(FormulaPreviewStatus::CostLimit);
             }
         }
@@ -382,7 +381,6 @@ impl CellStore {
 struct SafetyWalk<'a> {
     store: &'a CellStore,
     sheet: SheetHandle,
-    scope: &'a PreviewScope,
     /// Defined names already walked: a name used many times is walked once.
     named: Vec<NameUse>,
     refusal: Option<FormulaPreviewStatus>,
@@ -404,7 +402,7 @@ impl SafetyWalk<'_> {
 
     /// Walks `ast`; returns true once the formula is refused.
     fn visit(&mut self, ast: &Ast, depth: usize) -> bool {
-        if depth > PREVIEW_NESTING || self.scope.charge_work(1).is_err() {
+        if depth > PREVIEW_NESTING || work_budget::charge(1, CALL).is_err() {
             return self.refuse(FormulaPreviewStatus::CostLimit);
         }
 

@@ -7,10 +7,10 @@ use super::areas::has_areas;
 use super::argument::{ArgumentList, ArgumentSlot};
 use super::clipped_range::ClippedRange;
 use super::functions::{treats_cell_as_reference, ReductionFold};
-use super::preview_limits::{self, RangeRead};
 use super::range_reader::RangeReader;
 use super::shape::Extent;
 use super::value::aggregate_number;
+use super::work_budget::{self, READ_NUMBER};
 use super::{literal_cell_value, produces_array_with, EvalAt, EvalPass, Shapes};
 
 use crate::calc::{Ast, Func};
@@ -217,8 +217,7 @@ impl CellStore {
             return self.fold_by_cell(range, fold, pass, depth);
         };
 
-        let first_cell = (row_start, col_start);
-        preview_limits::range(data, first_cell, (rows, columns), RangeRead::Typed)?;
+        work_budget::charge(rows * columns, READ_NUMBER)?;
         let RawCells { kinds, payloads } = sources.raw();
 
         // A single column is one contiguous run of storage: fold it as a

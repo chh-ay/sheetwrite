@@ -378,6 +378,7 @@ impl StorageRange {
 
 use super::clipped_range::ClippedRange;
 use super::matrix::{optional_ast, range_from_ast, EvalMatrix, SPILL_MAX_BYTES};
+use super::work_budget::{self, READ_NUMBER};
 use super::{bool_from_value, EvalAt, EvalPass};
 use crate::calc::{Ast, Func};
 use crate::store::CellStore;
@@ -1076,7 +1077,7 @@ impl CellStore {
 
         let sheet = range.sheet;
         let data = &self.sheets[sheet];
-        let total = EvalMatrix::validate_reference_shape(rows, columns)?;
+        let total = EvalMatrix::validate_shape(rows, columns, 1, 0)?;
         if depth >= FORMULA_RECURSION_LIMIT {
             return Ok(None);
         }
@@ -1120,12 +1121,7 @@ impl CellStore {
         if payload_bytes > SPILL_MAX_BYTES {
             return Err(FormulaError::Num);
         }
-        super::preview_limits::range(
-            data,
-            (row_start, col_start),
-            (rows, columns),
-            super::preview_limits::RangeRead::Typed,
-        )?;
+        work_budget::charge(total, READ_NUMBER)?;
 
         Ok(Some(StorageRange {
             sheet,
@@ -1172,12 +1168,7 @@ impl CellStore {
         if payload_bytes > SPILL_MAX_BYTES {
             return Err(FormulaError::Num);
         }
-        super::preview_limits::range(
-            data,
-            (row_start, col_start),
-            (rows, columns),
-            super::preview_limits::RangeRead::Typed,
-        )?;
+        work_budget::charge(total, READ_NUMBER)?;
 
         Ok(Some(StorageRange {
             sheet,

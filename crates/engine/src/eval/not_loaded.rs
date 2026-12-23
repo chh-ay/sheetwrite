@@ -9,6 +9,8 @@ use crate::formula_slots::FormulaStore;
 use crate::sheet::{formula_error_with_entry, SheetData};
 use crate::types::{CellKey, FormulaError, FormulaResult};
 
+use super::work_budget::Spending;
+
 thread_local! {
     /// How often a calculation met something that is not loaded. A count
     /// needs no reset: a formula compares it before and after itself, so
@@ -36,10 +38,10 @@ pub(crate) fn unread_cell() -> FormulaError {
 }
 
 /// The calculation of one formula, from its start.
-#[derive(Clone, Copy)]
 #[must_use]
 pub(super) struct Calculation {
     met_before: u32,
+    spending: Spending,
 }
 
 impl Calculation {
@@ -47,23 +49,22 @@ impl Calculation {
     pub(super) fn start() -> Self {
         Self {
             met_before: MET.with(Cell::get),
+            spending: Spending::of_formula(),
         }
     }
 
-    /// Whether the formula met something that is not loaded, so that it shows
-    /// `#GETTING_DATA` instead of its result.
+    /// Ends the calculation with what the formula shows instead of its result:
+    /// `#GETTING_DATA` when it met something that is not loaded, and `#NUM!`
+    /// when it did more work than one formula may.
     #[inline]
-    pub(super) fn waits(self) -> bool {
-        MET.with(Cell::get) != self.met_before
-    }
-
-    /// A spilling formula's `result`, or `#GETTING_DATA` when it waits.
-    pub(super) fn settle<T>(self, result: FormulaResult<T>) -> FormulaResult<T> {
-        if self.waits() {
-            return Err(FormulaError::Loading);
+    pub(super) fn finish(self) -> FormulaResult<()> {
+        if MET.with(Cell::get) != self.met_before {
+            Err(FormulaError::Loading)
+        } else if self.spending.is_exceeded() {
+            Err(FormulaError::Num)
+        } else {
+            Ok(())
         }
-
-        result
     }
 }
 

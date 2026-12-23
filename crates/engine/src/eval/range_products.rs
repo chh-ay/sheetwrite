@@ -13,10 +13,10 @@
 //! accumulator the kernel has no cell limit, as Excel has none.
 
 use super::matrix::written_range;
-use super::preview_limits::RangeRead;
 use super::range_reader::RangeReader;
 use super::range_view::{LiteralColumn, LiteralColumns, RangeView};
 use super::value::aggregate_number;
+use super::work_budget::READ_NUMBER;
 use super::EvalPass;
 
 use crate::calc::Ast;
@@ -54,7 +54,7 @@ impl CellStore {
         for argument in arguments {
             let range = written_range(argument, self.name_scope(sheet))?;
             let reader = RangeView::clipped(self, range, depth).ok()?;
-            reader.charge_preview(RangeRead::Typed).ok()?;
+            reader.charge_cells(READ_NUMBER).ok()?;
             if *shape.get_or_insert_with(|| reader.shape()) != reader.shape() {
                 return None;
             }

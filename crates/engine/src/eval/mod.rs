@@ -46,7 +46,6 @@ mod paired_sums;
 mod pass_rule_tests;
 pub(crate) mod place;
 mod preview;
-mod preview_limits;
 #[cfg(test)]
 mod preview_tests;
 mod random;
@@ -75,6 +74,7 @@ mod text_tests;
 mod unfinished;
 mod value;
 mod wildcard;
+mod work_budget;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 #[cfg(test)]
@@ -151,6 +151,7 @@ pub(crate) use value::text_entry;
 pub(crate) use value::text_from_value;
 use value::{bool_from_value, cached_formula_value, compare_operands};
 pub(crate) use wildcard::Wildcard;
+use work_budget::READ_VALUE;
 
 #[cfg(test)]
 thread_local! {
@@ -503,11 +504,10 @@ impl CellStore {
             self.eval_ast(ast, sheet, pass, 1)
         };
 
-        if calculation.waits() {
-            return Value::Error(FormulaError::Loading);
+        match calculation.finish() {
+            Ok(()) => cell_value(result),
+            Err(error) => Value::Error(error),
         }
-
-        cell_value(result)
     }
 
     /// Evaluate a conditional-format rule's or a measure's parsed expression
@@ -534,11 +534,10 @@ impl CellStore {
         let calculation = not_loaded::Calculation::start();
         let result = place::read_shifted(shift, || self.eval_ast(ast, sheet, &mut pass, 0));
 
-        if calculation.waits() {
-            return Value::Error(FormulaError::Loading);
+        match calculation.finish() {
+            Ok(()) => result,
+            Err(error) => Value::Error(error),
         }
-
-        result
     }
 
     /// The value of the cell written as `cell` in the formula being calculated,
@@ -1413,12 +1412,7 @@ impl CellStore {
             return Ok(extent);
         }
 
-        preview_limits::range(
-            data,
-            (row_start, col_start),
-            (rows, columns),
-            preview_limits::RangeRead::Cells,
-        )?;
+        work_budget::charge(total, READ_VALUE)?;
 
         values.reserve(total)?;
         let literals = LiteralSources::new(data, depth);
