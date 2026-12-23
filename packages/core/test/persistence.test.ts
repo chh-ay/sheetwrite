@@ -334,7 +334,6 @@ describe("snapshot persistence boundary", () => {
       ],
     };
 
-    // Past the dense cell limit, dense storage continues in local pages.
     const local_store = SheetwriteStore.fromSnapshot(snapshot);
     expect(local_store.isPaged("large")).toBe(false);
     expect(local_store.getPagedStats("large").allocatedBytes).toBe(0);
@@ -354,7 +353,7 @@ describe("snapshot persistence boundary", () => {
     let error: unknown;
     try {
       createGridFromSnapshot(document.createElement("div"), snapshot, {
-        snapshotResourceLimits: { maxLocalPagedCells: 5_999_999 },
+        snapshotResourceLimits: { maxRowsPerSheet: 999_999 },
       });
     } catch (cause) {
       error = cause;

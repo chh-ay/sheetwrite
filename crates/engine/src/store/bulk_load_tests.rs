@@ -1,6 +1,6 @@
 use super::bulk_load::{RowBlock, SheetLoad};
 use super::CellStore;
-use crate::cells::{encode_num, StyledCell, MAX_DENSE_CELLS, MAX_LOCAL_PAGED_CELLS};
+use crate::cells::{encode_num, StyledCell, MAX_DENSE_CELLS};
 use crate::convert::f64_from_usize;
 use crate::sheet_handle::SheetHandle;
 use crate::types::{KIND_NUMBER, KIND_STRING};
@@ -102,7 +102,7 @@ fn a_wide_sheet_with_few_cells_takes_little_memory() {
 
     rows.push_cell(number(-1.0));
     rows.end_row();
-    let mut load = SheetLoad::new(MAX_LOCAL_PAGED_CELLS);
+    let mut load = SheetLoad::new(4 * MAX_DENSE_CELLS);
     load.append(rows).expect("room");
 
     let mut store = CellStore::new();

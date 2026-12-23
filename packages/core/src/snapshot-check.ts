@@ -5,7 +5,7 @@
 
 import {
   type DocumentValidationError,
-  measureBuiltWorkbookSnapshot,
+  measurePlainWorkbookSnapshot,
   type SnapshotValidationOptions,
 } from "./document-protocol.js";
 import type { WorkbookSnapshot } from "./types/document.js";
@@ -35,13 +35,12 @@ export type BuiltSnapshotCheck =
   | { ok: false; errors: DocumentValidationError[] };
 
 /**
- * `validateBuiltWorkbookSnapshot`, with the accepted snapshot returned as a
+ * `validatePlainWorkbookSnapshot`, with the accepted snapshot returned as a
  * `CheckedSnapshot`: the proof that this validation accepted it, with the
  * size it measured. The workbook backend returns it from `readCheckedFile`,
  * and core's File > Open loads it into a store without validating every cell
- * a second time. The same rule holds: never use it on a snapshot that came
- * from outside your code, and let no other code reach the snapshot before
- * the store has loaded it.
+ * a second time. So use it only on a snapshot that your code built, and let
+ * no other code reach it before the store has loaded it.
  *
  * @internal For Sheetwrite's own codecs, through `@sheetwrite/core/codec`;
  *   no compatibility promise.
@@ -51,7 +50,7 @@ export function checkBuiltWorkbookSnapshot(
   options: SnapshotValidationOptions = {},
   cells?: SnapshotCells,
 ): BuiltSnapshotCheck {
-  const { result, serializedBytes: serialized_bytes } = measureBuiltWorkbookSnapshot(
+  const { result, serializedBytes: serialized_bytes } = measurePlainWorkbookSnapshot(
     input,
     options,
   );
@@ -107,7 +106,7 @@ export function markStoreBuiltSnapshot(snapshot: WorkbookSnapshot): void {
 
 /**
  * Whether core built `snapshot` from a store for this export, so that
- * `validateBuiltWorkbookSnapshot` applies to it. True once per snapshot: the
+ * `validatePlainWorkbookSnapshot` applies to it. True once per snapshot: the
  * backend that validates it claims it, and the same object passed again, or
  * a copy of it, is a snapshot from outside.
  *

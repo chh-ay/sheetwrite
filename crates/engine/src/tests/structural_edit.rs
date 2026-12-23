@@ -2,8 +2,10 @@
 //! dense limit into local pages.
 
 use crate::calc::{SHEET_COLS, SHEET_ROWS};
-use crate::cells::{PagedShape, MAX_DENSE_CELLS, MAX_LOCAL_PAGED_CELLS};
+use crate::cells::PagedShape;
+use crate::convert::usize_from_u32;
 use crate::store::CellStore;
+use crate::tests::support::write_number_column;
 
 const COLS: usize = 2;
 const ROWS: usize = 4;
@@ -60,7 +62,9 @@ fn a_sheet_without_columns_has_a_row_limit_too() {
     store.set_formula(reader, 0, 0, "=Grid!A1048576", 0);
 
     assert!(store.add_rows(empty, 0, 1).is_some());
-    assert!(!store.add_rows(empty, 0, MAX_LOCAL_PAGED_CELLS).is_some());
+    assert!(!store
+        .add_rows(empty, 0, usize_from_u32(SHEET_ROWS))
+        .is_some());
     assert_eq!(store.row_count(empty), ROWS + 1);
 }
 
@@ -70,7 +74,7 @@ const BOTH_SHEETS: usize = 2 * COLS * ROWS;
 #[test]
 fn dense_growth_past_the_dense_limit_continues_in_local_pages() {
     let (mut store, sheet, reader) = sheet_with_reference();
-    store.set_storage_limits(BOTH_SHEETS, MAX_LOCAL_PAGED_CELLS);
+    store.set_dense_cells_max(BOTH_SHEETS);
 
     assert!(store.add_rows(sheet, 0, 1).is_some());
     store.recompute(sheet);
@@ -95,70 +99,96 @@ fn dense_growth_past_the_dense_limit_continues_in_local_pages() {
 }
 
 #[test]
-fn local_growth_past_the_local_limit_changes_nothing() {
-    let (mut store, sheet, reader) = sheet_with_reference();
-    store.set_storage_limits(BOTH_SHEETS, BOTH_SHEETS);
-
-    assert!(!store.add_rows(sheet, 0, ROWS + 1).is_some());
-    assert_unchanged(&store, sheet, reader);
-
-    assert!(
-        store.add_rows(sheet, 0, ROWS).is_some(),
-        "exactly at the local limit"
-    );
-    assert!(
-        !store.add_rows(sheet, 0, 1).is_some(),
-        "one row past the local limit"
-    );
-    assert_eq!(store.row_count(sheet), 2 * ROWS);
-}
-
-#[test]
-fn host_storage_limits_place_sheets_and_refuse_growth() {
-    const DENSE_LIMIT: usize = 100;
-    const LOCAL_LIMIT: usize = 300;
+fn a_sheet_without_room_among_the_dense_ones_gets_pages() {
+    const ROOM: usize = 100;
     const WIDTH: usize = 10;
     let mut store = CellStore::new();
-    store.set_storage_limits(DENSE_LIMIT, LOCAL_LIMIT);
+    store.set_dense_cells_max(ROOM);
 
-    let dense = store.add_sheet(WIDTH, DENSE_LIMIT.div_euclid(WIDTH));
-    assert!(!store.is_local_paged(dense), "exactly at the dense limit");
-    let local = store.add_sheet(WIDTH, DENSE_LIMIT.div_euclid(WIDTH));
-    assert!(store.is_local_paged(local), "past the dense limit");
-    assert!(
-        store.try_add_sheet(WIDTH, 21).is_err(),
-        "210 more local cells pass the local limit"
-    );
+    let dense = store.add_sheet(WIDTH, ROOM.div_euclid(WIDTH));
+    assert!(!store.is_local_paged(dense), "it takes exactly the room");
+    let local = store.add_sheet(WIDTH, 1);
+    assert!(store.is_local_paged(local));
 
     assert!(store.add_rows(dense, 0, 1).is_some());
-    assert!(
-        store.is_local_paged(dense),
-        "growing past the dense limit moves the sheet to local pages"
-    );
-    assert!(
-        !store.add_rows(dense, 0, WIDTH + 1).is_some(),
-        "310 local cells pass the local limit"
-    );
-    assert_eq!(store.row_count(dense), DENSE_LIMIT.div_euclid(WIDTH) + 1);
+    assert!(store.is_local_paged(dense), "it has outgrown the room");
+    let next = store.add_sheet(WIDTH, ROOM.div_euclid(WIDTH));
+    assert!(!store.is_local_paged(next), "the room is free again");
 }
 
 #[test]
-fn host_storage_limits_above_the_engine_ceilings_are_capped() {
+fn a_sheet_that_fills_up_moves_to_dense_cells_after_the_edit() {
+    const PAGE_ROWS: usize = 4_096;
+    const WIDTH: usize = 8;
+    const CELLS: usize = PAGE_ROWS * WIDTH;
     let mut store = CellStore::new();
-    store.set_storage_limits(usize::MAX, usize::MAX);
+    store.set_dense_cells_max(0);
+    let sheet = store.add_sheet(WIDTH, PAGE_ROWS);
+    store.set_formula(sheet, 0, 0, "=SUM(B1:C4096)", 0);
 
-    let columns = 20;
-    let local = store.add_sheet(columns, MAX_DENSE_CELLS.div_euclid(columns) + 1);
-    assert!(
-        store.is_local_paged(local),
-        "past the engine's dense ceiling"
+    store.set_dense_cells_max(CELLS);
+    store.commit_sources();
+    assert!(store.is_local_paged(sheet), "one page of eight holds cells");
+
+    store.set_dense_cells_max(CELLS - 1);
+    store.begin_mutation();
+    for column in [1, 2] {
+        write_number_column(&mut store, sheet, column, 0, &[1.0; PAGE_ROWS]);
+    }
+    store.commit_sources();
+    assert!(store.is_local_paged(sheet), "there is no room for it");
+
+    store.set_dense_cells_max(CELLS);
+    store.begin_mutation();
+    store.set_number(sheet, 5, 1, 3.0, 0);
+    assert!(store.is_local_paged(sheet), "the edit is still running");
+    store.commit_sources();
+
+    assert!(!store.is_local_paged(sheet));
+    assert_eq!(store.get_cell(sheet, 5, 1).num(), 3.0);
+    assert_eq!(store.get_cell(sheet, 0, 0).num(), 8_194.0);
+    assert_eq!(
+        store.formula_source(sheet, 0, 0).as_deref(),
+        Some("=SUM(B1:C4096)")
     );
-    assert!(store
-        .try_add_sheet(
-            columns,
-            (MAX_LOCAL_PAGED_CELLS - MAX_DENSE_CELLS).div_euclid(columns)
-        )
-        .is_err());
+}
+
+#[test]
+fn empty_cells_refuse_no_sheet() {
+    const SHEETS: u32 = 200;
+    const ROWS: usize = 200_000;
+    const LAST: usize = 19;
+    let mut store = CellStore::new();
+
+    for sheet in 0..SHEETS {
+        assert_eq!(store.add_sheet(LAST + 1, ROWS), sheet);
+        store.set_number(sheet, 0, 0, 1.0, 0);
+        store.set_number(sheet, ROWS - 1, LAST, f64::from(sheet), 0);
+    }
+
+    let stored = 2 * usize_from_u32(SHEETS);
+    assert_eq!(store.stored_cells(), stored);
+    assert!(store.stored_cells_at_most() >= stored);
+
+    for sheet in 0..SHEETS {
+        let last = store.get_cell(sheet, ROWS - 1, LAST).num();
+        assert_eq!(last, f64::from(sheet));
+    }
+}
+
+#[test]
+fn a_sheet_with_more_places_than_an_index_counts_is_refused() {
+    let columns = usize_from_u32(SHEET_COLS);
+    let most_rows = usize_from_u32(u32::MAX).div_euclid(columns);
+    let mut store = CellStore::new();
+
+    assert!(store.try_add_sheet(columns, most_rows + 1).is_err());
+    let sheet = store.add_sheet(columns, most_rows);
+    store.set_number(sheet, most_rows - 1, columns - 1, 7.0, 0);
+
+    assert!(store.add_rows(sheet, 0, 1).is_none());
+    assert_eq!(store.row_count(sheet), most_rows);
+    assert_eq!(store.get_cell(sheet, most_rows - 1, columns - 1).num(), 7.0);
 }
 
 #[test]

@@ -5,6 +5,7 @@ import {
 } from "./atomic-batch.js";
 import {
   DEFAULT_TRANSACTION_RESOURCE_LIMITS,
+  openingLimits,
   validateDocumentOperationShape,
   validateWorkbookSnapshot,
 } from "./document-protocol.js";
@@ -505,7 +506,8 @@ export function assertPersistenceResponse(
     if (snapshot !== undefined) {
       const validation = validateWorkbookSnapshot(snapshot, {
         storage: "paged",
-        resourceLimits: { maxSerializedBytes: limits.maxBufferedBytes },
+        // The user has this document open already.
+        resourceLimits: openingLimits(),
       });
 
       if (!validation.ok) {
