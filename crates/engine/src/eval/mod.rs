@@ -1,5 +1,7 @@
 //! Formula recompute: dependency index, affected-set growth, evaluation.
 
+#[cfg(test)]
+pub(crate) mod alone;
 pub(crate) mod analysis;
 mod areas;
 mod argument;
