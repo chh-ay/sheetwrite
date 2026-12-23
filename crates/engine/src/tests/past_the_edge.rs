@@ -98,7 +98,7 @@ fn assert_same_as_with_room(edit: impl Fn(&mut CellStore, u32)) {
     let differences: Vec<_> = small
         .iter()
         .zip(&roomy)
-        .filter(|(small, roomy)| small != roomy)
+        .filter(|(left, right)| left != right)
         .collect();
     assert!(differences.is_empty(), "{differences:#?}");
 }

@@ -36,17 +36,39 @@ impl ClippedRange {
 
         let row_start = usize_from_u32(range.row_start);
         let col_start = usize_from_u32(range.col_start);
-        let is_past_edge = !data.cells.contains_cell(row_start, col_start);
-        if is_past_edge && !store.is_live(range.sheet) {
-            return Err(FormulaError::Ref);
+        if !data.cells.contains_cell(row_start, col_start) {
+            return Self::past_edge(store, range);
         }
+
+        let row_end = usize_from_u32(range.row_end).min(data.cells.row_count() - 1);
+        let col_end = usize_from_u32(range.col_end).min(data.cells.n_cols() - 1);
 
         Ok(Self {
             row_start,
             col_start,
-            rows: clipped_length(row_start, range.row_end, data.cells.row_count()),
-            columns: clipped_length(col_start, range.col_end, data.cells.n_cols()),
-            is_past_edge,
+            rows: row_end - row_start + 1,
+            columns: col_end - col_start + 1,
+            is_past_edge: false,
+        })
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn past_edge(store: &CellStore, range: CellRange) -> Result<Self, FormulaError> {
+        if !store.is_live(range.sheet) {
+            return Err(FormulaError::Ref);
+        }
+
+        let cells = &store.sheets[range.sheet].cells;
+        let row_start = usize_from_u32(range.row_start);
+        let col_start = usize_from_u32(range.col_start);
+
+        Ok(Self {
+            row_start,
+            col_start,
+            rows: empty_length(row_start, range.row_end, cells.row_count()),
+            columns: empty_length(col_start, range.col_end, cells.n_cols()),
+            is_past_edge: true,
         })
     }
 
@@ -57,8 +79,7 @@ impl ClippedRange {
 
 /// How many of the lines `start..=end` a sheet with `count` lines covers, or
 /// how many empty ones stand for them when it covers none.
-#[inline]
-fn clipped_length(start: usize, end: u32, count: usize) -> usize {
+fn empty_length(start: usize, end: u32, count: usize) -> usize {
     let written = usize_from_u32(end) + 1 - start;
     let covered = count.saturating_sub(start);
 
