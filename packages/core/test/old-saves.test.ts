@@ -212,6 +212,25 @@ test.each([
   expect(added).toEqual({ ...column, ...(format && { numberFormat: format }) } as never);
 });
 
+const old_style = { bold: true, numberFormat: "0%" };
+const old_column = { key: "rate", type: "number", numberFormat: "0.00", cellStyle: old_style };
+const todays_column = { key: "rate", numberFormat: "0%", cellStyle: { bold: true } };
+
+test.each([
+  ["addSheet", { sheet: { columns: [old_column] } }, { sheet: { columns: [todays_column] } }],
+  ["addColumns", { columns: [old_column] }, { columns: [todays_column] }],
+  [
+    "setColumn",
+    { col: 0, patch: { cellStyle: old_style } },
+    { col: 0, patch: { cellStyle: { bold: true }, numberFormat: "0%" } },
+  ],
+  ["setColumn", { col: 0, patch: { width: 90 } }, { col: 0, patch: { width: 90 } }],
+])("an old %s keeps the number format that the grid painted", (op, before, after) => {
+  const commit = { operations: [{ op, ...before }] };
+
+  expect(upgradeOldCommit<unknown>(commit)).toEqual({ operations: [{ op, ...after }] });
+});
+
 const column: Column = { key: "rate", header: "Rate", width: 80, numberFormat: "0.00" };
 
 test.each([
