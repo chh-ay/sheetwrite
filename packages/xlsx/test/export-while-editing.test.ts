@@ -134,6 +134,55 @@ describe("an export while the user edits", () => {
     30_000,
   );
 
+  it.each(["dense", "paged"] as const)(
+    "doesn't take rows that arrive from the host after its start: %s",
+    async (storage) => {
+      const page_rows = ROWS / 2;
+      const columns = [{ start: 0, end: 2, keys: ["number", "text"] }];
+      using store = new SheetwriteStore(
+        {
+          activeSheet: "host",
+          sheets: [
+            {
+              id: "host",
+              name: "Host",
+              rowCount: ROWS,
+              columns: [
+                { key: "number", header: "Number", width: 80, type: "general" },
+                { key: "text", header: "Text", width: 80, type: "general" },
+              ],
+            },
+          ],
+        },
+        undefined,
+        { storage },
+      );
+      const load_page = (first_row: number, version: string) => {
+        const rows = Array.from({ length: page_rows }, (_, index) => ({
+          number: first_row + index,
+          text: `${version} ${first_row + index}`,
+        }));
+        store.loadPage("host", first_row, columns, rows);
+      };
+      load_page(0, "early");
+      load_page(page_rows, "early");
+      const before = await toXlsxWorkbook(store);
+
+      const chunks: Uint8Array[] = [];
+      for await (const chunk of toXlsxWorkbookStream(store)) {
+        chunks.push(chunk);
+        load_page(page_rows, `late ${chunks.length}`);
+      }
+
+      expect(chunks.length).toBeGreaterThan(2);
+      expect(Buffer.compare(Buffer.concat(chunks), before)).toBe(0);
+      expect(store.getCell({ sheet: "host", row: ROWS - 1, col: 1 }).resolved).toBe(
+        `late ${chunks.length} ${ROWS - 1}`,
+      );
+    },
+    30_000,
+  );
+
   it("streams the workbook as it was at its start: undo and redo", async () => {
     const restore = installCanvasTestStubs();
     const host = document.createElement("div");
