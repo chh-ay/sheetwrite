@@ -12,7 +12,7 @@
 
 use super::order::FormulaPosition;
 use super::{Definition, NameFacts, NameScope, SheetFacts};
-use crate::calc::{Ast, Func, NameId};
+use crate::calc::{Ast, Func, NameId, NameUse};
 use crate::eval::{ast_calls_subtotal, ast_produces_array, Shapes};
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
@@ -153,8 +153,8 @@ impl CellStore {
 
 /// [`mark`], returning whether a mark changed.
 fn mark_uses(ast: &mut Ast, names: NameScope<'_>) -> bool {
-    if let Ast::DefinedName(id, produces_array) = ast {
-        let marked = names.facts(*id).has(NameFacts::ARRAY);
+    if let Ast::DefinedName(used, produces_array) = ast {
+        let marked = names.facts(*used).has(NameFacts::ARRAY);
         let changed = *produces_array != marked;
         *produces_array = marked;
         return changed;
@@ -165,7 +165,7 @@ fn mark_uses(ast: &mut Ast, names: NameScope<'_>) -> bool {
 /// The facts of the formula that `id` holds for the sheet of `names`, read
 /// through `names` as a formula that uses it reads it.
 fn name_facts(id: NameId, names: NameScope<'_>) -> NameFacts {
-    let read = names.read(id);
+    let read = names.read(NameUse::unqualified(id));
     if let Some(range) = read.range() {
         return NameFacts::default().with(
             NameFacts::ARRAY,
@@ -199,8 +199,8 @@ fn name_facts(id: NameId, names: NameScope<'_>) -> NameFacts {
 /// Whether `expression` is a union of areas, written or through the name it
 /// stands for.
 fn is_union(expression: &Ast, names: NameScope<'_>) -> bool {
-    if let Ast::DefinedName(id, _) = expression {
-        return names.facts(*id).has(NameFacts::UNION);
+    if let Ast::DefinedName(used, _) = expression {
+        return names.facts(*used).has(NameFacts::UNION);
     }
     matches!(expression, Ast::Func(Func::Union, ..))
 }
@@ -216,9 +216,11 @@ fn with_pivot_data_fact(facts: NameFacts, expression: &Ast, names: NameScope<'_>
 /// it: one that some sheet defines in its own scope, or one whose workbook
 /// formula has [`Definition::sheet_shapes`].
 fn uses_sheet_shaped_name(ast: &Ast, table: &super::NameTable) -> bool {
-    if let Ast::DefinedName(id, _) = ast {
-        return table.entry(*id).is_some_and(|entry| {
-            entry
+    if let Ast::DefinedName(used, _) = ast {
+        // A sheet that qualifies the name is the same for every reader.
+        let entry = table.entry(used.name).filter(|_| used.sheet.is_none());
+        return entry.is_some_and(|named| {
+            named
                 .definitions
                 .iter()
                 .any(|(scope, definition)| match definition {

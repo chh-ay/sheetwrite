@@ -283,6 +283,63 @@ impl<'a> BlockContent<'a> {
         }))
     }
 
+    /// The kind of each cell, column by column, without a look at what it holds.
+    /// `None` for one that isn't loaded.
+    pub fn kinds(self) -> impl Iterator<Item = Option<CellKind>> + 'a {
+        self.content.kinds.iter().map(|kind| match *kind {
+            BlockKind::Loaded(loaded) => Some(loaded),
+            BlockKind::NotLoaded => None,
+        })
+    }
+
+    /// For each cell, as [`Self::kinds`]: a number, 0 or 1 for a boolean, the slot
+    /// of an error, and 0 for the others.
+    pub fn numbers(self) -> impl Iterator<Item = f64> + 'a {
+        self.stored().map(|Stored { kind, payload }| match kind {
+            BlockKind::Loaded(CellKind::Number) => f64::from_bits(payload),
+            BlockKind::Loaded(CellKind::Bool | CellKind::Error) => {
+                u32::try_from(payload).map_or(0.0, f64::from)
+            }
+            BlockKind::Loaded(CellKind::Empty | CellKind::String | CellKind::Formula)
+            | BlockKind::NotLoaded => 0.0,
+        })
+    }
+
+    /// For each cell, as [`Self::kinds`]: a typed text, and an empty one for the
+    /// others.
+    pub fn texts(self) -> impl Iterator<Item = &'a str> + 'a {
+        self.stored().map(move |stored| {
+            let text = (stored.kind == BlockKind::Loaded(CellKind::String))
+                .then(|| u32::try_from(stored.payload).ok())
+                .flatten();
+            text.and_then(|index| self.content.texts.get(index))
+                .unwrap_or_default()
+        })
+    }
+
+    /// The formulas, column by column, each with its position in [`Self::kinds`].
+    pub fn formulas(self) -> impl Iterator<Item = (u32, BlockFormula<'a>)> + 'a {
+        (0..)
+            .zip(self.stored())
+            .filter_map(move |(position, stored)| {
+                if stored.kind != BlockKind::Loaded(CellKind::Formula) {
+                    return None;
+                }
+
+                let formula = self
+                    .content
+                    .formulas
+                    .get(usize::try_from(stored.payload).ok()?)?;
+                let content = self.content;
+                Some((position, BlockFormula { content, formula }))
+            })
+    }
+
+    fn stored(self) -> impl Iterator<Item = Stored> + 'a {
+        let cells = self.content.kinds.iter().zip(&self.content.payloads);
+        cells.map(|(&kind, &payload)| Stored { kind, payload })
+    }
+
     /// The cells of each column, from the top down.
     pub fn columns(self) -> impl Iterator<Item = impl Iterator<Item = BlockCell<'a>> + 'a> + 'a {
         let content = self.content;

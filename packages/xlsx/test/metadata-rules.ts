@@ -6,9 +6,9 @@
  * rules Excel is known to repair.
  */
 
-import { sheetRowFromElement } from "../src/sheet-rows.js";
 import { type XmlElement, xmlAttribute, xmlChild, xmlChildren } from "../src/xml.js";
 import { partsByContentType } from "./cell-rules.js";
+import { sheetRowFromElement } from "./sheet-row.js";
 import { type Files, partXml } from "./table-rules.js";
 
 const WORKSHEET_CONTENT =

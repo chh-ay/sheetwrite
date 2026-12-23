@@ -52,6 +52,7 @@ pub struct WorkbookReader<F> {
     linked_workbooks: Vec<Option<LinkedWorkbook>>,
     problems: Problems,
     skipped: SkippedList,
+    keeps_sheet_markup: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -72,6 +73,12 @@ pub enum Visibility {
 
 impl<F: Read + Seek> WorkbookReader<F> {
     pub fn open(file: F, limits: &Limits) -> Result<Self> {
+        Self::open_family(file, limits)
+    }
+
+    /// Apart, or the browser's build puts the whole import into one function.
+    #[inline(never)]
+    fn open_family(file: F, limits: &Limits) -> Result<Self> {
         let mut package = PackageReader::open(file, limits)?;
         let main_part = related_part(&package.relationships("")?, "officeDocument")
             .ok_or(PackageFault::Relationship)?
@@ -135,6 +142,7 @@ impl<F: Read + Seek> WorkbookReader<F> {
             linked_workbooks,
             problems,
             skipped: listed.skipped,
+            keeps_sheet_markup: false,
         })
     }
 
@@ -191,6 +199,12 @@ impl<F: Read + Seek> WorkbookReader<F> {
         self.skipped.as_slice()
     }
 
+    /// Sheets opened from now on also give the rest of their part, for a caller that reads what
+    /// this crate doesn't. So each part is inflated only once.
+    pub const fn keep_sheet_markup(&mut self) {
+        self.keeps_sheet_markup = true;
+    }
+
     /// Reads the cells of the sheet at `index` of [`Self::sheets`]. `None` if it has no cells.
     pub fn sheet(&mut self, index: usize) -> Result<Option<PartSheetReader<'_, F>>> {
         let listed = self.sheets.get(index);
@@ -203,6 +217,7 @@ impl<F: Read + Seek> WorkbookReader<F> {
             rich_errors: &self.rich_errors,
             date_system: self.date_system,
             cell_format_count: self.styles.cell_format_count(),
+            keeps_sheet_markup: self.keeps_sheet_markup,
         };
 
         SheetReader::new(self.package.xml(part)?, shared).map(Some)

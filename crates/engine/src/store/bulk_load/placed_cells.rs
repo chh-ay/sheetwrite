@@ -1,4 +1,4 @@
-use super::{Block, LoadRefusal, SheetLoad};
+use super::{count_set, Block, LoadRefusal, SheetLoad};
 use crate::cells::{CellStorage, DirtyRowWrite, StyledCell};
 
 /// Cells for any place of the sheet, column by column from the top down.
@@ -31,6 +31,10 @@ impl PlacedCells {
 }
 
 impl Block for PlacedCells {
+    fn count_set(&self) -> usize {
+        count_set(&self.cells)
+    }
+
     fn write(&self, target: &mut CellStorage) {
         let mut live: Vec<u32> = Vec::with_capacity(self.row_count);
         for (offset, column) in self.each_column().enumerate() {

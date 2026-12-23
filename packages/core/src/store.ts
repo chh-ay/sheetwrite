@@ -38,7 +38,6 @@ import {
   getEngine,
   isEngineTrap,
   loadEngineFamilies,
-  requestEngineFamilies,
   stopEngine,
   stopStore,
 } from "./engine.js";
@@ -85,6 +84,7 @@ import {
   registerHostCallerRecalculation,
   registerStoreEngine,
 } from "./store/engine-registry.js";
+import { requestMissingCode } from "./store/missing-code.js";
 import { StoreMutationPolicy } from "./store/mutation-policy.js";
 import { addRowGroup, collapseRowGroup, removeRowGroup } from "./store/ranges.js";
 import { type SheetDimensions, SheetGrowth } from "./store/sheet-growth.js";
@@ -306,7 +306,7 @@ export class SheetwriteStore implements Store {
     );
     watchEngineFamilies(this.family_watcher);
     // Loading a workbook can call functions of families not loaded yet.
-    requestEngineFamilies();
+    requestMissingCode(this.workbook.sheets);
   }
 
   /**
@@ -317,7 +317,7 @@ export class SheetwriteStore implements Store {
    */
   static fromSnapshot(input: unknown, options: SheetwriteStoreOptions = {}): SheetwriteStore {
     resolveTransactionResourceLimits(options.transactionResourceLimits);
-    const { snapshot, workbook } = decodeWorkbookSnapshot(input, {
+    const { snapshot, workbook, cells } = decodeWorkbookSnapshot(input, {
       storage: options.storage ?? "dense",
       resourceLimits: options.snapshotResourceLimits,
     });
@@ -327,7 +327,7 @@ export class SheetwriteStore implements Store {
       store.document_id = snapshot.documentId;
       store.document_version = snapshot.version;
       store.epoch = snapshot.version ?? 0;
-      store.engine.hydrateSnapshot(snapshot);
+      store.engine.hydrateSnapshot(snapshot, cells);
       if (workbook.xlsxSource) {
         const admitted = admitStoreXlsxSource(store, {
           ...snapshot,
@@ -338,10 +338,10 @@ export class SheetwriteStore implements Store {
       store.load_stored_tables();
       return store;
     } catch (error) {
+      cells?.cells.dispose();
       if (store && isEngineTrap(error)) {
-        // A trap (in practice an allocation abort) leaves this store's cell
-        // store borrowed, so every later call into it throws. Disposing it
-        // would replace this error; memory release must not migrate it either.
+        // A trap (in practice an allocation abort) leaves the cell store borrowed. Disposing it
+        // would replace this error, and a memory release must not migrate it.
         forgetLiveStoreEngine(store);
       } else {
         store?.dispose();
@@ -1263,7 +1263,7 @@ export class SheetwriteStore implements Store {
         : { ...effective_tx, patches: effects.appliedPatches };
     setTransactionStorageRevision(transaction, effects.storageRevision);
     // A formula of this commit may call a family that is not loaded yet.
-    requestEngineFamilies();
+    requestMissingCode(this.workbook.sheets);
 
     if (this.listeners.size > 0) {
       const event: ChangeEvent = {

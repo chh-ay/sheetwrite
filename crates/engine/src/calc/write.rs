@@ -54,15 +54,19 @@ pub(crate) fn write_ast_with_names(ast: &Ast, out: &mut String, names: &WrittenN
         Ast::Name(name) | Ast::LetName { name, .. } | Ast::Parameter { name, .. } => {
             out.push_str(name)
         }
-        Ast::DefinedName(id, _) => {
+        Ast::DefinedName(used, _) => {
             if let Some(table) = names.names {
-                table.write_spelling(*id, names.sheets, out);
+                table.write_spelling(*used, names.sheets, out);
             }
         }
         Ast::UnresolvedStructured(reference) => write_unbound_table_ref(reference, out),
         Ast::Structured(reference) => write_bound_table_ref(reference, names, out),
         Ast::Cell(row, column, flags) => write_a1(*row, *column, *flags, out),
-        Ast::SheetCell(reference) => write_detached_cell(reference, out),
+        Ast::Detached(reference) => {
+            write_sheet_name(&reference.sheet.name, reference.sheet.quoted, out);
+            out.push('!');
+            write_ast_with_names(&reference.target, out, names);
+        }
         Ast::AbsCell(sheet, row, column, flags) => {
             if write_bound_sheet(sheet.handle, flags.quoted(), names, out) {
                 write_a1(*row, *column, *flags, out);
@@ -73,7 +77,6 @@ pub(crate) fn write_ast_with_names(ast: &Ast, out: &mut String, names: &WrittenN
             CellRef::new(*r1, *c1, flags.end),
             out,
         ),
-        Ast::SheetRange(reference) => write_detached_range(reference, out),
         Ast::AbsRange(sheet, r0, c0, r1, c1, flags) => {
             if write_bound_sheet(sheet.handle, flags.start.quoted(), names, out) {
                 write_area(
@@ -189,43 +192,6 @@ fn write_bound_sheet(
     write_sheet_name(name, quoted, out);
     out.push('!');
     true
-}
-
-/// Writes a cell reference to a sheet named in its own text, as `Sheet!A1`.
-#[inline]
-fn write_detached_cell(reference: &DetachedCellRef, out: &mut String) {
-    let DetachedCellRef {
-        sheet,
-        row,
-        column,
-        flags,
-    } = reference;
-
-    write_sheet_name(&sheet.name, sheet.quoted, out);
-    out.push('!');
-    write_a1(*row, *column, *flags, out);
-}
-
-/// Writes a range reference to a sheet named in its own text, as
-/// `Sheet!A1:B2`.
-#[inline]
-fn write_detached_range(reference: &DetachedRangeRef, out: &mut String) {
-    let DetachedRangeRef {
-        sheet,
-        row_start: r0,
-        col_start: c0,
-        row_end: r1,
-        col_end: c1,
-        flags,
-    } = reference;
-
-    write_sheet_name(&sheet.name, sheet.quoted, out);
-    out.push('!');
-    write_area(
-        CellRef::new(*r0, *c0, flags.start),
-        CellRef::new(*r1, *c1, flags.end),
-        out,
-    );
 }
 
 /// Writes a 3-D reference as `First:Last!A1` or `First:Last!A1:B2`, or
@@ -395,11 +361,12 @@ fn write_range_chain(operands: &[Ast], out: &mut String, names: &WrittenNames<'_
 
 /// Whether `operand` is written as one cell, which a `:` and a cell or a
 /// range after it would join into a written range.
-const fn is_lone_cell(operand: &Ast) -> bool {
-    matches!(
-        operand,
-        Ast::Cell(..) | Ast::AbsCell(..) | Ast::SheetCell(..)
-    )
+fn is_lone_cell(operand: &Ast) -> bool {
+    if let Ast::Detached(reference) = operand {
+        return is_lone_cell(&reference.target);
+    }
+
+    matches!(operand, Ast::Cell(..) | Ast::AbsCell(..))
 }
 
 /// Writes a trim reference as its range with the trim operator in place of

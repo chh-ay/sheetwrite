@@ -7,7 +7,7 @@ use sheetwrite_base::number_conversion::{u32_from_usize, usize_from_u32};
 use sheetwrite_base::{Area, Axis, CellPos, Col, LineMove, LineShift, Lines, Row};
 
 use super::kept_cells::{FormulaFollow, KeptCells, KeptContent, KeptPiece, WrittenAs};
-use super::others_cells::{AreasOnSheet, OthersCells};
+use super::others_cells::{AreasOnSheet, OthersCells, SortedAreas};
 use super::{
     ActionId, Direction, NewStep, Phase, Step, StepId, StepLimits, StepPart, StepState, UndoSteps,
 };
@@ -226,11 +226,11 @@ impl Moved for AreasOnSheet {
     fn write(&self, out: &mut Output) {
         let (sheet, areas) = self;
         sheet.write(out);
-        areas.write(out);
+        areas.0.write(out);
     }
 
     fn read(input: &mut Input<'_>) -> Option<Self> {
-        Some((Moved::read(input)?, Moved::read(input)?))
+        Some((Moved::read(input)?, SortedAreas(Moved::read(input)?)))
     }
 }
 

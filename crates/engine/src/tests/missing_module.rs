@@ -3,6 +3,7 @@
 //! so these tests take them away.
 
 use super::*;
+use crate::families::Module;
 
 const WAITING: &str = "#GETTING_DATA";
 
@@ -85,6 +86,136 @@ fn a_formula_waits_for_its_modules_whatever_it_returns_without_them() {
             "reader of {formula}"
         );
     }
+}
+
+/// Functions of the first engine whose code is in a module, and their results.
+const MOVED: &[(&str, &str)] = &[
+    ("=ROUND(PV(0.01,12,-100),2)", "1125.51"),
+    ("=ROUND(FV(0.01,12,-100),2)", "1268.25"),
+    ("=ROUND(PMT(0.05/12,60,10000),2)", "-188.71"),
+    ("=ROUND(NPV(0.1,A1:A4),2)", "11.03"),
+    ("=ROUND(IRR({-10,4,8}),4)", "0.1165"),
+    ("=ROUND(RATE(12,-100,1125.51),4)", "0.01"),
+    ("=ROUND(IPMT(0.01,1,12,1000),2)", "-10"),
+    ("=ROUND(PPMT(0.01,1,12,1000),2)", "-78.85"),
+    ("=CLEAN(\"a\"&CHAR(7)&\"b\")", "ab"),
+    ("=REPT(\"ab\",3)", "ababab"),
+    ("=CODE(\"A\")", "65"),
+    ("=UNICODE(\"é\")", "233"),
+    ("=UNICHAR(233)", "é"),
+    ("=PROPER(\"ada LOVELACE\")", "Ada Lovelace"),
+    ("=NUMBERVALUE(\"1.234,5\",\",\",\".\")", "1234.5"),
+    ("=WEEKNUM(DATE(2026,1,15))", "3"),
+    ("=WORKDAY(DATE(2026,1,2),1)", "46027"),
+    ("=NETWORKDAYS(DATE(2026,1,1),DATE(2026,1,31))", "22"),
+    ("=YEARFRAC(DATE(2026,1,1),DATE(2026,7,1))", "0.5"),
+    ("=DAYS360(DATE(2026,1,1),DATE(2026,7,1))", "180"),
+    ("=ROUND(DEGREES(PI()),0)", "180"),
+    ("=ROMAN(9)", "IX"),
+];
+
+#[test]
+fn a_formulas_code_is_asked_for_before_anything_calculates_it() {
+    for &(formula, expected) in MOVED {
+        let (mut store, sheet) = store_with_numbers();
+        let _loader = Loader::with_nothing_loaded();
+
+        request_code_of(formula);
+        let requested = take_pending_families();
+        assert_ne!(requested, 0, "{formula}");
+
+        store.set_formula(sheet, 0, 2, formula, 0);
+        store.recompute(sheet);
+        assert_eq!(shown(&store, sheet, 0, 2), WAITING, "{formula}");
+        assert_eq!(take_pending_families(), requested, "{formula}");
+
+        set_resident_families(requested);
+        store.recalculate_families(requested);
+        assert_eq!(take_pending_families(), 0, "{formula}");
+        assert_eq!(shown(&store, sheet, 0, 2), expected, "{formula}");
+    }
+}
+
+/// Every order of `modules`.
+fn orders(modules: &[Module]) -> Vec<Vec<Module>> {
+    if modules.is_empty() {
+        return vec![Vec::new()];
+    }
+
+    (0..modules.len())
+        .flat_map(|first| {
+            let mut rest = modules.to_vec();
+            let module = rest.remove(first);
+
+            orders(&rest).into_iter().map(move |mut order| {
+                order.insert(0, module);
+                order
+            })
+        })
+        .collect()
+}
+
+#[test]
+fn modules_can_arrive_in_every_order() {
+    const FORMULAS: &[(&str, &str)] = &[
+        ("=PROPER(\"ada\")", "Ada"),
+        ("=WEEKNUM(DATE(2026,1,15))", "3"),
+        ("=REPT(\"x\",WEEKNUM(DATE(2026,1,15)))", "xxx"),
+        (
+            "=ROMAN(WEEKNUM(DATE(2026,1,15)))&ROUND(PV(0.01,12,-100),2)",
+            "III1125.51",
+        ),
+        ("=IFERROR(PROPER(ROMAN(9)),\"none\")", "Ix"),
+    ];
+    let modules = [Module::Finance, Module::Text, Module::Dates, Module::Math];
+
+    for order in orders(&modules) {
+        let (mut store, sheet) = store_with_numbers();
+        let _loader = Loader::with_nothing_loaded();
+        for (row, &(formula, _)) in FORMULAS.iter().enumerate() {
+            store.set_formula(sheet, row, 2, formula, 0);
+        }
+        store.recompute(sheet);
+
+        let mut loaded = 0;
+        for module in &order {
+            loaded |= module.bit();
+            set_resident_families(loaded);
+            store.recalculate_families(module.bit());
+
+            for (row, &(formula, expected)) in FORMULAS.iter().enumerate() {
+                let value = shown(&store, sheet, row, 2);
+                assert!(
+                    value == expected || value == WAITING,
+                    "{formula} shows {value} after {module:?} in {order:?}"
+                );
+            }
+        }
+
+        for (row, &(formula, expected)) in FORMULAS.iter().enumerate() {
+            assert_eq!(
+                shown(&store, sheet, row, 2),
+                expected,
+                "{formula} in {order:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn every_function_of_a_formula_is_asked_for() {
+    let _loader = Loader::with_nothing_loaded();
+
+    request_code_of("=IF(A1>0,PROPER(\"a\"),SUM(1,PMT(1,1,1)))");
+    let both = take_pending_families();
+    request_code_of("=PROPER(\"a\")");
+    let text = take_pending_families();
+    request_code_of("=PMT(1,1,1)");
+    assert_eq!(both, text | take_pending_families());
+
+    request_code_of("=SUM(A1:A4)");
+    request_code_of("=PROPER(");
+    assert_eq!(take_pending_families(), 0);
 }
 
 #[test]

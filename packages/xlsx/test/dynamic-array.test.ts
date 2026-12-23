@@ -289,12 +289,12 @@ describe("dynamic arrays in XLSX", () => {
 
   // A spill area that is not the formula's own must not be kept for every later
   // row and scanned for every value cell.
-  it("reads a file whose dynamic arrays claim other cells' areas in linear time", async () => {
+  it("reads a file whose dynamic arrays claim each other's areas in linear time", async () => {
     const rows = 100_000;
     const parts: string[] = [];
     for (let row = 1; row <= rows; row++) {
       parts.push(
-        `<row r="${row}"><c r="A${row}" cm="1"><f t="array" ref="A1:A1048576">1</f></c><c r="B${row}"><v>1</v></c></row>`,
+        `<row r="${row}"><c r="A${row}" cm="1"><f t="array" ref="A${row}:A1048576">1</f></c><c r="B${row}"><v>1</v></c></row>`,
       );
     }
     const bytes = dynamic_array_file(parts.join(""));

@@ -6,8 +6,8 @@ use sheetwrite_document::{BlockCell, CellOffset};
 
 use crate::{
     ColumnSettings, ColumnWidth, DateSystem, Error, ErrorKind, FileFormula, FormulaKind,
-    FormulaText, Limits, PackageFault, PackageWriter, ProblemKind, Result, SheetFault, Skipped,
-    SkippedEffect, Target, Visibility, WorkbookReader,
+    FormulaText, Limits, PackageFault, PackageWriter, ProblemKind, Result, RowHeight, RowSettings,
+    SheetFault, Skipped, SkippedEffect, Target, Visibility, WorkbookReader,
 };
 
 const OFFICE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -252,10 +252,10 @@ fn leaves_out_the_values_that_formulas_fill_in() {
     assert_eq!(problems, [ProblemKind::DataTable]);
 }
 
-/// Excel opens such a file. One of the two formulas can't spill there.
+/// Excel opens such a file. The second formula can't spill there, so its cells keep their values.
 #[test]
-fn areas_may_overlap() {
-    let (cells, _problems) = read_sheet(
+fn the_first_of_two_overlapping_areas_wins() {
+    let (cells, problems) = read_sheet(
         "<row r=\"1\"><c r=\"B1\"><f t=\"array\" ref=\"B1:B3\">X</f></c></row>\
          <row r=\"2\"><c r=\"A2\"><f t=\"array\" ref=\"A2:C2\">Y</f></c><c r=\"B2\"><v>1</v></c>\
          <c r=\"C2\"><v>2</v></c></row>\
@@ -267,11 +267,13 @@ fn areas_may_overlap() {
         cells,
         [
             "0,1 0 =X array fills 3x1 -> blank",
-            "1,0 0 =Y array fills 1x3 -> blank",
+            "1,0 0 =Y array -> blank",
+            "1,2 0 2",
             "2,0 0 3",
             "2,2 0 5",
         ]
     );
+    assert_eq!(problems, [ProblemKind::OverlappingArray]);
 }
 
 #[test]
@@ -510,7 +512,11 @@ fn says_what_it_skipped_and_what_that_can_change() {
     let mut sheet = workbook.sheet(0).unwrap().unwrap();
     while sheet.next_block(&mut Spelled).unwrap().is_some() {}
 
-    assert_eq!(sheet.hidden_rows(), [[0, 0], [2, 3]]);
+    let hidden = sheet.rows().iter().filter(|run| run.hides_cells());
+    let hidden_rows: Vec<_> = hidden
+        .map(|run| (run.rows.first(), run.rows.last()))
+        .collect();
+    assert_eq!(hidden_rows, [(0, 0), (2, 2), (3, 3)]);
     assert_eq!(
         spell(sheet.skipped()),
         [
@@ -617,6 +623,88 @@ fn reads_the_newer_errors() {
     );
 }
 
+#[test]
+fn gives_a_sheet_without_its_rows() {
+    // More than the reader holds at a time.
+    let rows: String = (1..5000)
+        .map(|row| format!("<row r=\"{row}\"><c r=\"A{row}\"><v>{row}</v></c><!-- a --></row>"))
+        .collect();
+    let before = "<!-- a &amp; b --><cols><col min=\"1\" max=\"2\"/></cols>";
+    let after = "<mergeCells><mergeCell ref=\"A1:B2\"/></mergeCells><x><![CDATA[<row>]]></x>";
+
+    for (written, kept) in [
+        (
+            format!("<sheetData a=\"1\">{rows}</sheetData >"),
+            "<sheetData a=\"1\"></sheetData >",
+        ),
+        ("<sheetData/>".to_owned(), "<sheetData/>"),
+        (String::new(), ""),
+    ] {
+        let file = write_workbook(ONE_SHEET, "", &format!("{before}{written}{after}"));
+        let mut workbook = WorkbookReader::open(Cursor::new(file), &Limits::default()).unwrap();
+        workbook.keep_sheet_markup();
+        let mut sheet = workbook.sheet(0).unwrap().unwrap();
+        while sheet.next_block(&mut Spelled).unwrap().is_some() {}
+
+        let markup = String::from_utf8(sheet.take_markup()).unwrap();
+        let root = format!("<worksheet xmlns=\"{MAIN}\" xmlns:r=\"{OFFICE}\">");
+        assert_eq!(markup, format!("{root}{before}{kept}{after}</worksheet>"));
+    }
+}
+
+fn read_row_settings(rows: &str) -> Result<Vec<RowSettings>> {
+    let sheet = format!("<sheetData>{rows}</sheetData>");
+    let file = write_workbook(ONE_SHEET, "", &sheet);
+    let mut workbook = WorkbookReader::open(Cursor::new(file), &Limits::default())?;
+    let mut sheet = workbook.sheet(0)?.unwrap();
+    while sheet.next_block(&mut Spelled)?.is_some() {}
+
+    Ok(sheet.rows().to_vec())
+}
+
+#[test]
+fn joins_rows_with_the_same_settings() {
+    let read = read_row_settings(
+        "<row r=\"1\"/><row r=\"2\" ht=\"30.5\" customHeight=\"1\" s=\"1\"/>\
+         <row ht=\"30.5\" customHeight=\"1\"/><row r=\"5\" ht=\"30.5\" customHeight=\"1\"/>\
+         <row r=\"6\" s=\"1\" customFormat=\"1\" hidden=\"1\" outlineLevel=\"2\" collapsed=\"1\"/>",
+    );
+
+    let tall = |first, last| RowSettings {
+        rows: Lines::between(Axis::Row, first, last).unwrap(),
+        height: Some(RowHeight {
+            points: 30.5,
+            is_custom: true,
+        }),
+        style: None,
+        is_hidden: false,
+        outline_level: 0,
+        is_collapsed: false,
+    };
+    let closed = RowSettings {
+        height: None,
+        style: Some(1),
+        is_hidden: true,
+        outline_level: 2,
+        is_collapsed: true,
+        ..tall(5, 5)
+    };
+    assert_eq!(read.unwrap(), [tall(1, 2), tall(4, 4), closed]);
+}
+
+#[test]
+fn refuses_impossible_rows() {
+    for (attributes, fault) in [
+        ("ht=\"-1\"", SheetFault::Row),
+        ("ht=\"tall\"", SheetFault::Row),
+        ("outlineLevel=\"8\"", SheetFault::Row),
+        ("s=\"999\" customFormat=\"1\"", SheetFault::Style),
+    ] {
+        let refused = read_row_settings(&format!("<row r=\"1\" {attributes}/>")).unwrap_err();
+        assert_eq!(refused.kind(), ErrorKind::Sheet(fault));
+    }
+}
+
 fn read_column_settings(columns: &str) -> Result<Vec<ColumnSettings>> {
     let sheet = format!("<cols>{columns}</cols><sheetData/>");
     let file = write_workbook(ONE_SHEET, "", &sheet);
@@ -718,4 +806,33 @@ fn an_empty_formula_marks_a_cell_that_an_array_fills() {
     .unwrap();
 
     assert_eq!(cells, ["0,0 0 =X array marked fills 2x1 -> 1"]);
+}
+
+#[test]
+fn a_cell_without_a_format_takes_its_rows_or_else_its_columns() {
+    let sheet = "<cols><col min=\"1\" max=\"3\" style=\"1\"/></cols><sheetData>\
+         <row r=\"1\"><c r=\"A1\"><v>1</v></c><c r=\"B1\" s=\"0\"><v>1</v></c><c r=\"D1\"><v>1</v></c></row>\
+         <row r=\"2\" s=\"0\" customFormat=\"1\"><c r=\"A2\"><v>1</v></c></row></sheetData>";
+    let file = write_workbook(ONE_SHEET, "", sheet);
+    let mut workbook = WorkbookReader::open(Cursor::new(file), &Limits::default()).unwrap();
+    let mut reader = workbook.sheet(0).unwrap().unwrap();
+
+    let mut formats = Vec::new();
+    while let Some(placed) = reader.next_block(&mut Spelled).unwrap() {
+        let columns = placed.block.styles().unwrap().columns();
+        for (column, styles) in (placed.first.col.index()..).zip(columns) {
+            let rows = (placed.first.row.index()..).zip(styles);
+            formats.extend(rows.map(|(row, style)| ((row, column), *style)));
+        }
+    }
+
+    formats.sort_unstable();
+    let found = |at| {
+        formats
+            .iter()
+            .find(|(place, _)| *place == at)
+            .map(|(_, style)| *style)
+    };
+    let shown = [(0, 0), (0, 1), (0, 3), (1, 0)].map(|at| found(at).unwrap_or(0));
+    assert_eq!(shown, [1, 0, 0, 0]);
 }

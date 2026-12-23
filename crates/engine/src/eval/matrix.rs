@@ -1,6 +1,6 @@
 //! Matrix values and AST-to-range conversion helpers.
 
-use crate::calc::{ArrayLiteral, Ast, Func, NameId, SHEET_COLS, SHEET_ROWS};
+use crate::calc::{ArrayLiteral, Ast, Func, NameUse, SHEET_COLS, SHEET_ROWS};
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::formula_slots::{FormulaResults, FormulaWork};
 use crate::sheet_handle::SheetHandle;
@@ -223,9 +223,8 @@ pub(super) fn written_range(ast: &Ast, names: NameScope<'_>) -> Option<CellRange
         | Ast::UnresolvedStructured(_)
         | Ast::Structured(_)
         | Ast::Cell(..)
-        | Ast::SheetCell(..)
+        | Ast::Detached(_)
         | Ast::AbsCell(..)
-        | Ast::SheetRange(..)
         | Ast::SheetSpan(_)
         | Ast::InvalidRef
         | Ast::Func(..)
@@ -254,7 +253,7 @@ pub(super) fn written_range(ast: &Ast, names: NameScope<'_>) -> Option<CellRange
 pub(crate) fn is_range_argument(argument: &Ast, names: NameScope<'_>) -> bool {
     match argument {
         Ast::Range(..) | Ast::AbsRange(..) | Ast::Structured(..) => true,
-        Ast::DefinedName(id, _) => names.range_family(*id).is_some(),
+        Ast::DefinedName(used, _) => names.range_family(*used).is_some(),
         _ => false,
     }
 }
@@ -265,7 +264,7 @@ pub(crate) fn is_range_argument(argument: &Ast, names: NameScope<'_>) -> bool {
 pub(super) fn argument_range(argument: &Ast, names: NameScope<'_>) -> Option<CellRange> {
     match argument {
         Ast::Range(..) | Ast::AbsRange(..) => range_from_ast(argument, names),
-        Ast::DefinedName(id, _) => names.range_family(*id),
+        Ast::DefinedName(used, _) => names.range_family(*used),
         Ast::Structured(reference) => reference.cells().ok(),
         Ast::Func(Func::Intersect, operands, _) => intersection_range(operands, names).ok(),
         Ast::Func(Func::RangeOp, operands, _) => written_range_operator(operands, names),
@@ -277,9 +276,8 @@ pub(super) fn argument_range(argument: &Ast, names: NameScope<'_>) -> Option<Cel
         | Ast::Name(_)
         | Ast::UnresolvedStructured(_)
         | Ast::Cell(..)
-        | Ast::SheetCell(..)
+        | Ast::Detached(_)
         | Ast::AbsCell(..)
-        | Ast::SheetRange(..)
         | Ast::SheetSpan(_)
         | Ast::InvalidRef
         | Ast::Func(..)
@@ -299,11 +297,11 @@ pub(super) fn argument_range(argument: &Ast, names: NameScope<'_>) -> Option<Cel
     }
 }
 
-/// The cells the defined name `id` covers: its range, or its formula's when
+/// The cells the defined name `used` covers: its range, or its formula's when
 /// that is one reference. Out of line, as [`NameScope::range_family`] is.
 #[inline(never)]
-fn name_reference_family(id: NameId, names: NameScope<'_>) -> Option<CellRange> {
-    let read = names.read(id);
+fn name_reference_family(used: NameUse, names: NameScope<'_>) -> Option<CellRange> {
+    let read = names.read(used);
     read.range().or_else(|| {
         read.with_formula(|expression| range_from_ast(expression, names))
             .flatten()
@@ -337,7 +335,7 @@ fn node_range(ast: &Ast, names: NameScope<'_>) -> Option<CellRange> {
     let formula_sheet = names.sheet;
     match ast {
         Ast::LetSlot { expression, .. } => range_from_ast(expression, names),
-        Ast::DefinedName(id, _) => name_reference_family(*id, names),
+        Ast::DefinedName(used, _) => name_reference_family(*used, names),
         Ast::Cell(row, column, flags) => {
             let (placed_row, placed_col) = placed_cell(*row, *column, *flags);
             Some(CellRange::new(
@@ -374,8 +372,7 @@ fn node_range(ast: &Ast, names: NameScope<'_>) -> Option<CellRange> {
         | Ast::Missing
         | Ast::Name(_)
         | Ast::UnresolvedStructured(_)
-        | Ast::SheetCell(..)
-        | Ast::SheetRange(..)
+        | Ast::Detached(_)
         | Ast::SheetSpan(_)
         | Ast::InvalidRef
         | Ast::Func(..)
@@ -428,7 +425,7 @@ pub(crate) fn intersection_range(
     for operand in operands {
         let Some(range) = range_from_ast(operand, names) else {
             return Err(match operand {
-                Ast::InvalidRef => FormulaError::Ref,
+                Ast::InvalidRef | Ast::Detached(_) => FormulaError::Ref,
                 Ast::Num(_)
                 | Ast::Str(_)
                 | Ast::Bool(_)
@@ -439,10 +436,8 @@ pub(crate) fn intersection_range(
                 | Ast::UnresolvedStructured(_)
                 | Ast::Structured(_)
                 | Ast::Cell(..)
-                | Ast::SheetCell(..)
                 | Ast::AbsCell(..)
                 | Ast::Range(..)
-                | Ast::SheetRange(..)
                 | Ast::AbsRange(..)
                 | Ast::SheetSpan(_)
                 | Ast::Func(..)

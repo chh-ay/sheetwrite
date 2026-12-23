@@ -82,9 +82,7 @@ export function metadataFromSheet(
   context: XlsxCodecContext,
 ): WorkbookSnapshot | null {
   if (!sheet.name.startsWith(META_STEM)) return null;
-  const ordered = sheet.cells
-    .filter((cell) => cell.colOffset === 0)
-    .sort((left, right) => left.rowOffset - right.rowOffset);
+  const ordered = sheet.valuesIn({ r0: 0, c0: 0, r1: Math.max(0, sheet.rowCount - 1), c1: 0 });
   const marker = ordered[0]?.value;
   if (marker?.kind !== "literal" || marker.value !== META_MARKER) return null;
   let json = "";

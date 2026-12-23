@@ -322,13 +322,36 @@ export function requestEngineFamilies(): void {
   families.loadPending().catch(report_family_failure);
 }
 
-/** Starts loading `name` without waiting, as {@link requestEngineFamilies} does. */
+/** How long a family that failed to load isn't asked for again: a search asks at each letter typed. */
+const RETRY_PAUSE_MS = 5_000;
+const failed_at = new Map<EngineFamily, number>();
+
+/**
+ * Starts loading `name` without waiting, as {@link requestEngineFamilies} does;
+ * nothing for a few seconds after it failed.
+ */
 export function requestEngineFamily(name: EngineFamily): void {
-  families.load([name]).catch(report_family_failure);
+  const failure = failed_at.get(name);
+  if (failure !== undefined && performance.now() - failure < RETRY_PAUSE_MS) return;
+
+  families.load([name]).catch((error: unknown) => {
+    failed_at.set(name, performance.now());
+    report_family_failure(error);
+  });
 }
 
+const reported_failures = new Set<string>();
+
+/** Reports each failure once: every edit retries the load, and mostly fails the same way. */
 function report_family_failure(error: unknown): void {
-  console.warn("Sheetwrite: an engine family failed to load; the next edit retries it.", error);
+  const message = String(error);
+  if (reported_failures.has(message)) return;
+
+  reported_failures.add(message);
+  console.error(
+    "Sheetwrite: an engine family failed to load. Formulas that need it show #GETTING_DATA until a later edit loads it.",
+    error,
+  );
 }
 
 /** Calls `listener` with the bits of the families that arrive, after every engine has them. */
@@ -357,6 +380,22 @@ export function buildOnEngineInstance<T>(
   build: () => T,
 ): T {
   const document_instance = getEngine();
+  return build_on(instance, document_instance, build);
+}
+
+/**
+ * `buildOnEngineInstance` on `instance`, the document's engine or a borrowed one, so it also works
+ * before core has loaded an engine.
+ */
+export function buildOnLentEngine<T>(instance: defaultEngine.EngineInstance, build: () => T): T {
+  return build_on(instance, engine_instance, build);
+}
+
+function build_on<T>(
+  instance: defaultEngine.EngineInstance,
+  document_instance: defaultEngine.EngineInstance | undefined,
+  build: () => T,
+): T {
   engine_instance = instance;
   try {
     return build();

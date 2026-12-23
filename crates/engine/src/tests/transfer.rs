@@ -47,14 +47,11 @@ fn a_range_snapshot_captures_sources_styles_and_text_past_a_clear() {
         .formula_source(sheet, 1, 0)
         .expect("formula source should be available before capture");
     let snapshot = store.capture_range(sheet, 0, 0, 3, 2).unwrap();
-    let snapshot_numbers = store.snapshot_numbers(&snapshot);
+    let snapshot_numbers = snapshot.numbers();
     assert_close(snapshot_numbers[0], 5.0);
     // History captures the written source, never the calculated scalar.
     assert_close(snapshot_numbers[1], 0.0);
-    assert_eq!(
-        store.snapshot_texts(&snapshot),
-        vec!["", "", "", "", "", "tail"]
-    );
+    assert_eq!(snapshot.texts(), vec!["", "", "", "", "", "tail"]);
     assert!(store.range_fully_loaded(sheet, 0, 0, 2, 1));
     assert_eq!(snapshot.formula_offsets(), vec![1, 0]);
     assert_eq!(snapshot.kinds().len(), 6);
@@ -66,7 +63,7 @@ fn a_range_snapshot_captures_sources_styles_and_text_past_a_clear() {
     assert!(store.formula_source(sheet, 1, 0).is_none());
     assert!(string(&store, sheet, 2, 1).is_none());
     store.compact_string_storage();
-    assert_eq!(store.snapshot_texts(&snapshot)[5], "tail");
+    assert_eq!(snapshot.texts()[5], "tail");
 }
 
 #[test]
@@ -104,6 +101,41 @@ fn a_restored_formula_recalculates_from_an_edited_input_and_keeps_its_style() {
     store.recompute(sheet);
     assert_close(number(&store, sheet, 1, 0), 9.0);
     assert_eq!(store.get_cell(sheet, 1, 0).style(), styles_before[1]);
+}
+
+/// Nobody knows what such a cell holds, so putting a blank there would lose it.
+#[test]
+fn a_cell_that_was_not_loaded_is_not_loaded_after_a_restore() {
+    let mut store = CellStore::new();
+    let sheet = store.add_paged_sheet(1, 8, 4, 1_000_000, DEFAULT_MAX_PAGED_DIRTY_CELLS);
+    write_number_column(&mut store, sheet, 0, 0, &[1.0, 2.0, 3.0, 4.0]);
+    assert!(store.range_fully_loaded(sheet, 0, 0, 3, 0));
+    assert!(!store.range_fully_loaded(sheet, 4, 0, 4, 0));
+
+    let snapshot = store.capture_range(sheet, 0, 0, 8, 1).unwrap();
+    assert!(store.clear_range(sheet, 0, 0, 7, 0, true, true));
+    assert!(store.restore_range(sheet, 0, 0, &snapshot));
+
+    assert_close(number(&store, sheet, 3, 0), 4.0);
+    assert!(store.range_fully_loaded(sheet, 0, 0, 3, 0));
+    for row in 4..8 {
+        assert!(!store.range_fully_loaded(sheet, row, 0, row, 0));
+    }
+}
+
+#[test]
+fn a_range_that_moves_to_another_store_is_the_same_there() {
+    let (mut store, sheet) = snapshot_store();
+    let bytes = store.capture_range(sheet, 0, 0, 3, 2).unwrap().to_bytes();
+    let moved = RangeSnapshot::from_bytes(&bytes).unwrap();
+    assert!(RangeSnapshot::from_bytes(&bytes[..bytes.len() - 1]).is_none());
+
+    let styles_before = written_styles(&store, sheet);
+    clear_and_restore(&mut store, sheet, &moved);
+
+    assert_close(number(&store, sheet, 1, 0), 6.0);
+    assert_eq!(string(&store, sheet, 2, 1).as_deref(), Some("tail"));
+    assert_eq!(written_styles(&store, sheet), styles_before);
 }
 
 #[test]
