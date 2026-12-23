@@ -198,6 +198,10 @@ impl CellStore {
     ) -> Result<bool, FormulaError> {
         let mut reader = RangeReader::new(self, range, depth)?;
         let (rows, columns) = reader.shape();
+        if reader.is_past_edge() {
+            // No reduction reads an empty cell.
+            return Ok(true);
+        }
 
         let data = &self.sheets[range.sheet];
         let dense = data.cells.dense_sources();

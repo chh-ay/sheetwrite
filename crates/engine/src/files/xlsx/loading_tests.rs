@@ -230,15 +230,14 @@ fn cells_past_the_last_one_are_blank() {
 }
 
 #[test]
-fn a_reference_too_far_away_spoils_no_nearer_one() {
+fn a_reference_too_far_away_reads_an_empty_cell() {
     let (store, attached) = load(write_workbook(&[
         "<row r=\"1\"><c r=\"A1\"><f>XFD1048576+1</f></c><c r=\"B1\"><f>D9+1</f></c></row>",
     ]));
 
-    assert_eq!(shown(&store, attached.sheets[0], 0, 0), "#REF!");
+    assert_eq!(shown(&store, attached.sheets[0], 0, 0), "1");
     assert_eq!(shown(&store, attached.sheets[0], 0, 1), "1");
-    let problem = LoadProblem::FarReference("Sheet1".to_owned());
-    assert_eq!(attached.problems, [problem]);
+    assert!(attached.problems.is_empty());
 }
 
 #[test]

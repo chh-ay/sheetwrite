@@ -73,8 +73,6 @@ pub enum LoadProblem {
     LinkedWorkbook(String),
     /// The saved values of a sheet of another workbook, such as `[Budget.xlsx]Annual`.
     LinkedValues(String),
-    /// Formulas read cells so far down or right of this sheet that they get `#REF!`.
-    FarReference(String),
     /// A formula that the engine can't read or calculate, by its sheet and cell, such as `Data!B7`.
     /// The cell has the saved result.
     Formula(String),
@@ -195,7 +193,7 @@ impl LoadedWorkbook {
 
         // The sheets of the file have no cells yet, so none has to move.
         let reach = Reach::of(&formulas, store, self.cells_max);
-        reach.make_room(store, &mut problems);
+        reach.make_room(store);
         let set = handles.iter().zip(set_columns);
         let last_columns = set.filter_map(|(handle, column)| Some((*handle, column?)));
         widen(store, last_columns);

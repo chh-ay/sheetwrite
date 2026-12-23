@@ -30,6 +30,7 @@ mod nested_brackets;
 mod number_search;
 mod operator_chains;
 mod paged;
+mod past_the_edge;
 mod query;
 mod recalculation;
 mod recursive_names;
