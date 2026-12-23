@@ -85,7 +85,6 @@ class CellStore
     getCell: (sheet: number, row: number, column: number) => CellOut;
     getWindow: (sheet: number, row_start: number, row_end: number, columns: Uint32Array | number[]) => WindowView;
     getWindowRows: (sheet: number, rows: Uint32Array | number[], columns: Uint32Array | number[]) => WindowView;
-    importRangeMemoryState: (bytes: Uint8Array, sheet: number, row_start: number, col_start: number) => RangeSnapshot;
     insertCols: (sheet: number, at: number, count: number) => LostFormulas | undefined;
     isLocalPaged: (sheet: number) => boolean;
     isPaged: (sheet: number) => boolean;
@@ -417,9 +416,6 @@ interface InitOutput
     readonly cellstore_importMemoryState: (a: any) => [number,
       number,
       number];
-    readonly cellstore_importRangeMemoryState: (a: number, b: any, c: number, d: number, e: number) => [number,
-      number,
-      number];
     readonly cellstore_insertCols: (a: number, b: number, c: number, d: number) => number;
     readonly cellstore_isLocalPaged: (a: number, b: number) => number;
     readonly cellstore_isPaged: (a: number, b: number) => number;
@@ -681,6 +677,9 @@ interface InitOutput
       number];
     readonly rangesnapshot_formulaSources: (a: number) => [number,
       number];
+    readonly rangesnapshot_fromMemoryState: (a: number, b: number) => [number,
+      number,
+      number];
     readonly rangesnapshot_kinds: (a: number) => [number,
       number];
     readonly rangesnapshot_styleIds: (a: number) => [number,
@@ -818,7 +817,8 @@ class RangeSnapshot
     formulaSources: () => string[];
     free: () => void;
     kinds: () => Uint8Array;
-    styleIds: () => Uint32Array
+    styleIds: () => Uint32Array;
+    static fromMemoryState: (bytes: Uint8Array | number[]) => RangeSnapshot
   }
 
 class SourceSnapshot

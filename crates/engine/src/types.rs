@@ -619,28 +619,6 @@ impl FormulaEntry {
         write_references(&self.source, &rewritten, names)
     }
 
-    /// Capture a history entry with current source text. Its stale bit is
-    /// cleared, so history can read and export its text without the names.
-    pub(crate) fn captured(&self, names: &WrittenNames<'_>) -> Self {
-        Self {
-            ast: self.ast.clone(),
-            source: self.source(names).into_owned(),
-            reads: self.reads.clone(),
-            flags: self.flags & !Self::STALE_REFERENCES,
-        }
-    }
-
-    /// The text of an entry from [`Self::captured`], which is already
-    /// written out, so it needs no sheet or table names.
-    pub(crate) fn captured_source(&self) -> &str {
-        debug_assert_eq!(
-            self.flags & Self::STALE_REFERENCES,
-            0,
-            "a captured entry has written text"
-        );
-        &self.source
-    }
-
     /// Parse rejection or an unresolved local sheet; binding can clear the latter.
     pub(crate) fn source_error(&self) -> Option<FormulaError> {
         let encoded = self.flags & Self::ERROR_MASK;

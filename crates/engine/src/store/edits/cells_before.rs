@@ -38,7 +38,7 @@ pub(super) fn parts_of(block: &CellBlock) -> BlockParts {
 }
 
 impl CellStore {
-    pub(super) fn block_before(
+    pub(in crate::store) fn block_before(
         &self,
         sheet: SheetHandle,
         area: Area,

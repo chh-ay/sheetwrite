@@ -3,9 +3,7 @@
 //! result changed but whose source did not is not a change.
 
 use sheetwrite_base::number_conversion::usize_from_u32;
-use sheetwrite_base::{KIND_EMPTY, KIND_FORMULA, KIND_STRING};
-
-use crate::transfer::Block;
+use sheetwrite_document::BlockCell;
 
 /// The literal value, or whether the cell holds a literal or a formula, changed.
 pub(crate) const VALUE: u8 = 1;
@@ -26,31 +24,22 @@ pub(crate) fn style(table: &[u32], id: u32) -> u32 {
 
 #[derive(Clone, Copy)]
 pub(crate) struct Cell<'a> {
-    pub block: &'a Block,
-    pub index: usize,
+    pub source: BlockCell<'a>,
     pub style: u32,
 }
 
 impl Cell<'_> {
-    fn kind(&self) -> u8 {
-        self.block.kinds[self.index]
+    /// A cell that isn't loaded counts as empty: nobody knows what changed there.
+    const fn is_empty(&self) -> bool {
+        matches!(self.source, BlockCell::Blank | BlockCell::NotLoaded)
+    }
+
+    const fn is_formula(&self) -> bool {
+        matches!(self.source, BlockCell::Formula(_))
     }
 
     fn same_source(&self, other: &Cell<'_>) -> bool {
-        let kind = self.kind();
-        if kind != other.kind() {
-            return false;
-        }
-
-        match kind {
-            KIND_EMPTY => true,
-            KIND_FORMULA => self.block.formula(self.index) == other.block.formula(other.index),
-            KIND_STRING => {
-                self.block.string(self.block.payloads[self.index])
-                    == other.block.string(other.block.payloads[other.index])
-            }
-            _ => self.block.payloads[self.index] == other.block.payloads[other.index],
-        }
+        (self.is_empty() && other.is_empty()) || self.source.same_source(&other.source)
     }
 }
 
@@ -59,8 +48,8 @@ impl Cell<'_> {
 /// version did not have. `0` means unchanged.
 pub(crate) fn flags(earlier: Option<Cell<'_>>, after: Cell<'_>) -> u8 {
     let Some(before) = earlier else {
-        let mut flags = if after.kind() == KIND_EMPTY { 0 } else { ADDED };
-        if after.kind() == KIND_FORMULA {
+        let mut flags = if after.is_empty() { 0 } else { ADDED };
+        if after.is_formula() {
             flags |= FORMULA;
         }
         if after.style != 0 {
@@ -71,8 +60,8 @@ pub(crate) fn flags(earlier: Option<Cell<'_>>, after: Cell<'_>) -> u8 {
     };
 
     let mut flags = 0;
-    let had = before.kind() != KIND_EMPTY;
-    let has = after.kind() != KIND_EMPTY;
+    let had = !before.is_empty();
+    let has = !after.is_empty();
 
     if !before.same_source(&after) {
         if !had {
@@ -85,8 +74,7 @@ pub(crate) fn flags(earlier: Option<Cell<'_>>, after: Cell<'_>) -> u8 {
 
         // A literal replaced by another literal, or a literal and a formula
         // swapped, is a value change; two formulas differ only in source.
-        let formulas =
-            u8::from(before.kind() == KIND_FORMULA) + u8::from(after.kind() == KIND_FORMULA);
+        let formulas = u8::from(before.is_formula()) + u8::from(after.is_formula());
         if formulas > 0 {
             flags |= FORMULA;
         }
@@ -105,27 +93,25 @@ pub(crate) fn flags(earlier: Option<Cell<'_>>, after: Cell<'_>) -> u8 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::transfer::read_block;
-    use crate::transfer::tests::{block_bytes, Cell as Input};
+    use crate::test_blocks::{block, Input};
+    use sheetwrite_document::{CellBlock, CellOffset};
 
-    fn block(cells: &[Input]) -> Block {
-        let mut block = Block::default();
-        read_block(&block_bytes(1, cells.len(), cells, &[]), &mut block).unwrap();
-        block
+    fn row_of(cells: &[Input]) -> CellBlock {
+        block(1, u32::try_from(cells.len()).unwrap(), cells)
     }
 
-    fn at(block: &Block, index: usize, style: u32) -> Cell<'_> {
+    fn at(cells: &CellBlock, column: u32, style: u32) -> Cell<'_> {
+        let source = cells.content().unwrap().cell(CellOffset { row: 0, column });
         Cell {
-            block,
-            index,
+            source: source.unwrap(),
             style,
         }
     }
 
     #[test]
     fn compares_sources_by_content_across_string_tables() {
-        let before = block(&[Input::Text("b"), Input::Text("a"), Input::Formula("=A1")]);
-        let after = block(&[Input::Text("a"), Input::Text("b"), Input::Formula("=A1")]);
+        let before = row_of(&[Input::Text("b"), Input::Text("a"), Input::Formula("=A1")]);
+        let after = row_of(&[Input::Text("a"), Input::Text("b"), Input::Formula("=A1")]);
 
         assert_eq!(flags(Some(at(&before, 1, 0)), at(&after, 0, 0)), 0);
         assert_eq!(flags(Some(at(&before, 0, 0)), at(&after, 0, 0)), VALUE);
@@ -134,13 +120,13 @@ mod tests {
 
     #[test]
     fn names_added_removed_formula_and_style_changes() {
-        let before = block(&[
+        let before = row_of(&[
             Input::Empty,
             Input::Number(1.0),
             Input::Number(2.0),
             Input::Formula("=1"),
         ]);
-        let after = block(&[
+        let after = row_of(&[
             Input::Number(5.0),
             Input::Empty,
             Input::Formula("=2"),
@@ -157,5 +143,15 @@ mod tests {
         assert_eq!(flags(Some(at(&before, 1, 1)), at(&before, 1, 2)), STYLE);
         assert_eq!(flags(None, at(&after, 2, 0)), ADDED | FORMULA);
         assert_eq!(flags(None, at(&after, 1, 0)), 0);
+    }
+
+    #[test]
+    fn a_cell_that_is_not_loaded_is_no_change_beside_an_empty_one() {
+        let cells = row_of(&[Input::NotLoaded, Input::Empty, Input::Number(1.0)]);
+
+        assert_eq!(flags(Some(at(&cells, 0, 0)), at(&cells, 1, 0)), 0);
+        assert_eq!(flags(Some(at(&cells, 1, 0)), at(&cells, 0, 0)), 0);
+        assert_eq!(flags(None, at(&cells, 0, 0)), 0);
+        assert_eq!(flags(Some(at(&cells, 0, 0)), at(&cells, 2, 0)), ADDED);
     }
 }

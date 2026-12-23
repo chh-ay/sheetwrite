@@ -253,7 +253,7 @@ describe("a refused operation leaves the workbook usable", () => {
     ["a page that is too large", (store) => store.addPagedSheet(1, 10, 2 ** 30, 1024, 100)],
     [
       "damaged bytes of a range",
-      (store) => store.importRangeMemoryState(new Uint8Array(7), 0, 0, 0),
+      () => getEngine().RangeSnapshot.fromMemoryState(new Uint8Array(7)),
     ],
   ])("%s, in the engine", (_, operation) => {
     const store = new (getEngine().CellStore)();
