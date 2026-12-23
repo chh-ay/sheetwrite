@@ -8,7 +8,7 @@ use crate::store::names::NameScope;
 use crate::store::CellStore;
 use crate::types::{CellKey, CellRange, FormulaError, Value};
 
-use super::cells::Cells;
+use super::cells::{Cells, ShortArray};
 use super::place::{placed_cell, placed_range};
 use super::shape::Extent;
 use super::{range_view, EvalPass};
@@ -114,7 +114,12 @@ impl From<Cells<'static>> for EvalMatrix {
         let held_cells = cells.held_cells();
         let _refused = preview_limits::array(held_cells);
         MATRIX_CELLS_BUILT.set(MATRIX_CELLS_BUILT.get().wrapping_add(held_cells));
-        let bytes = u64::try_from(cells.held_bytes()).unwrap_or(u64::MAX);
+        let held_bytes = if cells.short_values().is_some() {
+            held_cells * size_of::<Value>()
+        } else {
+            cells.held_bytes()
+        };
+        let bytes = u64::try_from(held_bytes).unwrap_or(u64::MAX);
         MATRIX_RESOURCE_STATS.with(|stats| {
             let [live, peak, allocations] = stats.get();
             let current = live.saturating_add(bytes);
@@ -130,6 +135,11 @@ impl From<Cells<'static>> for EvalMatrix {
 }
 
 impl EvalMatrix {
+    /// The values of a short array, to be overwritten.
+    pub(super) fn into_short(mut self) -> Option<ShortArray> {
+        std::mem::replace(&mut self.cells, Cells::one(Value::Blank)).into_short()
+    }
+
     pub(super) fn into_first(self) -> Value {
         self.value(0, 0)
     }

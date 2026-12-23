@@ -521,10 +521,20 @@ impl<'a> RangeView<'a> {
         }
         if size.rows == 1 || total <= SHORT_CELLS {
             let mut values = Vec::with_capacity(total);
+            let raw = literals.map(|found| found.sources.raw());
             for row in self.row_start..self.row_start + self.rows {
                 for column in self.col_start..self.col_start + self.columns {
-                    self.check_loaded(row, column)?;
-                    values.push(self.loaded_value(literals, row, column, pass));
+                    let index = self.data.cells.index(row, column);
+                    // Most cells are numbers, and a sheet with literals is loaded.
+                    let number = raw
+                        .filter(|cells| cells.kinds[index] == KIND_NUMBER)
+                        .map(|cells| Value::number(payload_num(cells.payloads[index])));
+                    values.push(if let Some(value) = number {
+                        value
+                    } else {
+                        self.check_loaded(row, column)?;
+                        self.loaded_value(literals, row, column, pass)
+                    });
                 }
                 values.resize(values.len() + size.columns - self.columns, Value::Blank);
             }

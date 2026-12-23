@@ -15,6 +15,13 @@ impl ShortValues {
             Self::Many(values) => values.as_slice(),
         }
     }
+
+    pub(super) const fn as_mut_slice(&mut self) -> &mut [Value] {
+        match self {
+            Self::One(value) => std::slice::from_mut(value),
+            Self::Many(values) => values.as_mut_slice(),
+        }
+    }
 }
 
 impl From<Vec<Value>> for ShortValues {

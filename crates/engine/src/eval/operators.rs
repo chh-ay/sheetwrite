@@ -8,7 +8,7 @@ use crate::store::CellStore;
 use crate::types::{FormulaError, FormulaResult, Value, FORMULA_RECURSION_LIMIT};
 
 use super::cells::{
-    calculate_pairs, Elements, NumberRule, OfNumbers, Repeats, Source, SHORT_CELLS,
+    calculate_pairs, Elements, NumberRule, OfNumbers, Repeats, ShortArray, Source, SHORT_CELLS,
 };
 use super::math::excel_power;
 use super::matrix::{add_text_bytes, EvalMatrix};
@@ -114,11 +114,19 @@ impl Operand {
         }
 
         // The second operand is never read.
-        let operands = [self.source(), Source::Value(&Value::Number(0.0))];
         let of_numbers = OfNumbers {
             apply: |number, _| op.of_number(number),
             reads_booleans: true,
         };
+        if self.is_short() {
+            let values = self.into_short().ok_or(FormulaError::Value)?;
+            let unread = ShortArray::one(Value::Number(0.0));
+            let pair = |value: &Value, _: &Value| unary(op, value);
+            let cells = ShortArray::combined(values, unread, &of_numbers, &pair);
+            return Ok(Self::Array(cells.into()));
+        }
+
+        let operands = [self.source(), Source::Value(&Value::Number(0.0))];
         calculate_pairs(
             &operands,
             self.source().size(),
@@ -127,6 +135,20 @@ impl Operand {
             &mut |elements| Ok(unary(op, &elements.value(0))),
         )
         .map(|cells| Self::Array(cells.into()))
+    }
+
+    fn is_short(&self) -> bool {
+        match self {
+            Self::Scalar(_) => true,
+            Self::Array(matrix) => matrix.cells().short_values().is_some(),
+        }
+    }
+
+    fn into_short(self) -> Option<ShortArray> {
+        match self {
+            Self::Scalar(value) => Some(ShortArray::one(value)),
+            Self::Array(matrix) => matrix.into_short(),
+        }
     }
 
     /// The bytes the operand holds, charged against the array byte budget.
@@ -203,12 +225,12 @@ impl CellStore {
             Ast::Bin(op, left, right, _) => {
                 self.operator_bound(left, right, sheet).refuse_too_large()?;
                 let operator = BinaryOperator::Arithmetic(*op);
-                combined(operator, &operand(left)?, &operand(right)?)?
+                combined(operator, operand(left)?, operand(right)?)?
             }
             Ast::Cmp(op, left, right, _) => {
                 self.operator_bound(left, right, sheet).refuse_too_large()?;
                 let operator = BinaryOperator::Comparison(*op);
-                combined(operator, &operand(left)?, &operand(right)?)?
+                combined(operator, operand(left)?, operand(right)?)?
             }
             // Excel's unary plus returns its operand unchanged: text stays text.
             Ast::Pos(inner, _) => operand(inner)?,
@@ -239,7 +261,7 @@ impl CellStore {
             result = match step {
                 ChainStep::Binary(operator, operand) => {
                     let right = self.operator_operand(operand, sheet, pass, depth + 1)?;
-                    combined(*operator, &result, &right)?
+                    combined(*operator, result, right)?
                 }
                 ChainStep::Neg => result.with_unary(UnaryOp::Neg)?,
                 ChainStep::Pos => result,
@@ -285,10 +307,10 @@ impl CellStore {
 /// repeats to the other operand's shape; a cell outside an operand is `#N/A`.
 fn combined(
     operator: BinaryOperator,
-    left: &Operand,
-    right: &Operand,
+    left: Operand,
+    right: Operand,
 ) -> Result<Operand, FormulaError> {
-    if let (Operand::Scalar(left_value), Operand::Scalar(right_value)) = (left, right) {
+    if let (Operand::Scalar(left_value), Operand::Scalar(right_value)) = (&left, &right) {
         return Ok(Operand::Scalar(match operator {
             BinaryOperator::Arithmetic(op) => binary(op, left_value, || right_value),
             BinaryOperator::Comparison(op) => comparison(op, left_value, right_value),
@@ -307,14 +329,22 @@ fn combined(
                 },
                 reads_booleans: true,
             };
+            let pair =
+                |left_value: &Value, right_value: &Value| binary(op, left_value, || right_value);
             let rule: &dyn NumberRule = &of_numbers;
             let of_numbers_or_none = (op != Op::Concat).then_some(rule);
-            element_by_element(left, right, of_numbers_or_none, &|elements| match op {
-                Op::Mul => product(elements),
-                Op::Add | Op::Sub | Op::Div | Op::Pow | Op::Concat => {
-                    binary(op, &elements.value(0), || elements.value(1))
-                }
-            })
+            element_by_element(
+                left,
+                right,
+                of_numbers_or_none,
+                &pair,
+                &|elements| match op {
+                    Op::Mul => product(elements),
+                    Op::Add | Op::Sub | Op::Div | Op::Pow | Op::Concat => {
+                        binary(op, &elements.value(0), || elements.value(1))
+                    }
+                },
+            )
         }
         BinaryOperator::Comparison(op) => {
             let of_numbers = OfNumbers {
@@ -327,7 +357,9 @@ fn combined(
                 },
                 reads_booleans: false,
             };
-            element_by_element(left, right, Some(&of_numbers), &|elements| {
+            let pair =
+                |left_value: &Value, right_value: &Value| comparison(op, left_value, right_value);
+            element_by_element(left, right, Some(&of_numbers), &pair, &|elements| {
                 comparison(op, &elements.value(0), &elements.value(1))
             })
         }
@@ -352,9 +384,10 @@ fn product(elements: &Elements<'_, '_>) -> Value {
 
 /// [`combined`] for an array operand and the operator `apply`.
 fn element_by_element(
-    left: &Operand,
-    right: &Operand,
+    left: Operand,
+    right: Operand,
     of_numbers: Option<&dyn NumberRule>,
+    pair: &dyn Fn(&Value, &Value) -> Value,
     apply: &dyn Fn(&Elements<'_, '_>) -> Value,
 ) -> FormulaResult<EvalMatrix> {
     let sources = [left.source(), right.source()];
@@ -365,6 +398,12 @@ fn element_by_element(
     };
     // Even with the longest texts, short arrays are far below the byte limit.
     if size.cells() <= SHORT_CELLS {
+        if let (Some(rule), true, true) = (of_numbers, left.is_short(), right.is_short()) {
+            let short = left.into_short().zip(right.into_short());
+            let (kept, other) = short.ok_or(FormulaError::Value)?;
+            return Ok(ShortArray::combined(kept, other, rule, pair).into());
+        }
+
         return calculate_pairs(&sources, size, Repeats::Once, of_numbers, &mut |elements| {
             Ok(apply(elements))
         })

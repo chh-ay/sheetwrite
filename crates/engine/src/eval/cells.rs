@@ -28,7 +28,8 @@ mod values;
 pub(super) use build::CellsBuilder;
 pub(super) use column::{ColumnRows, ColumnValues};
 pub(super) use elementwise::{
-    calculate_elements, calculate_pairs, Elements, NumberRule, OfNumbers, Repeats, Source,
+    calculate_elements, calculate_pairs, Elements, NumberRule, OfNumbers, Repeats, ShortArray,
+    Source,
 };
 pub(super) use part::{cut_groups, RowGroup, ValueList};
 
@@ -337,7 +338,12 @@ impl<'a> Cells<'a> {
     }
 
     /// How many values are written out.
+    #[inline]
     pub(super) fn held_cells(&self) -> usize {
+        if let Body::Short(values) = &self.body {
+            return values.as_slice().len();
+        }
+
         self.sum_held(Column::len, |_| 1)
     }
 
@@ -434,6 +440,14 @@ impl<'a> Cells<'a> {
             first: row,
             count,
             rows,
+        }
+    }
+
+    /// The values of a short array, to be overwritten.
+    pub(super) fn into_short(self) -> Option<ShortArray> {
+        match self.body {
+            Body::Short(values) => Some(ShortArray::new(values, self.size)),
+            Body::Stored { .. } | Body::Long(_) => None,
         }
     }
 
