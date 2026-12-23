@@ -1,13 +1,13 @@
 /**
- * Hover popovers are rendered inline, one panel per hovered token. A page that
- * mentions `Grid` forty times would otherwise ship forty identical panels in
+ * Explanations of names in code are rendered inline, one per name. A page that
+ * mentions `Grid` forty times would otherwise ship forty identical ones in
  * its HTML, in its hydration chunk, and in its live DOM. This pass keeps one
- * panel per distinct content and points every trigger at the shared panel.
+ * for each distinct content and points every name at the shared one.
  *
- * The kept panels leave the page tree: they become the HTML of one inert
- * `<template class="sw-code-popover-store">` at the end of the document. The
+ * The kept ones leave the page tree: they become the HTML of one inert
+ * `<template class="sw-code-explanations">` at the end of the document. The
  * browser parses template content without rendering, styling or hydrating
- * it, and `code-popovers.ts` clones a panel from the store when it opens.
+ * it, and `code-explanations.ts` copies one from the store when it opens.
  */
 
 import { relative } from "node:path";
@@ -22,18 +22,20 @@ interface VFileLike {
 }
 
 /**
- * The repository root. Panel ids hash a document's path relative to it, so the
+ * The repository root. Ids hash a document's path relative to it, so the
  * same sources build the same HTML wherever the checkout is.
  */
 const REPOSITORY_ROOT = new URL("../../../", import.meta.url).pathname;
 
-/** The id prefix of one document's shared panels, from its repository path. */
-export function popoverIdPrefix(path: string | undefined): string {
-  return `sw-popover-${hashIdentifier(path === undefined ? "" : relative(REPOSITORY_ROOT, path))}`;
+/** The id prefix of one document's shared explanations, from its repository path. */
+export function explanationIdPrefix(path: string | undefined): string {
+  return `sw-explains-${hashIdentifier(path === undefined ? "" : relative(REPOSITORY_ROOT, path))}`;
 }
 
-const PANEL_CLASS = "sw-code-popover__panel";
-const STORE_CLASS = "sw-code-popover-store";
+const EXPLANATION_CLASS = "sw-code-explanation";
+/** Holds a name beside its explanation until this pass takes both out of it. */
+export const EXPLAINED_CLASS = "sw-code-explained";
+const STORE_CLASS = "sw-code-explanations";
 
 function has_class(node: HastNode, name: string): boolean {
   const value = node.properties?.className;
@@ -44,30 +46,30 @@ function has_class(node: HastNode, name: string): boolean {
         .includes(name);
 }
 
-/** Panel identity: its content and attributes, without the per-position id. */
-function panel_key(panel: HastNode): string {
-  return JSON.stringify(panel, (key, value) =>
+/** An explanation's identity: its content and attributes, without the per-position id. */
+function content_key(explanation: HastNode): string {
+  return JSON.stringify(explanation, (key, value) =>
     key === "position" || key === "id" ? undefined : value,
   );
 }
 
 /**
- * Panels are hast elements built by Expressive Code; `HastNode` is the build
+ * Explanations are hast elements built by Expressive Code; `HastNode` is the build
  * plugins' structural view of the same nodes.
  */
-function panels_html(panels: HastNode[]): string {
+function explanations_html(explanations: HastNode[]): string {
   return toHtml({
     type: "root",
-    children: panels as unknown as ElementContent[],
+    children: explanations as unknown as ElementContent[],
   });
 }
 
 /**
- * `<template className="sw-code-popover-store" dangerouslySetInnerHTML={{ __html }} />`
+ * `<template className="sw-code-explanations" dangerouslySetInnerHTML={{ __html }} />`
  * as an MDX JSX node. React writes the HTML into the template's content on
  * client renders and leaves the prerendered content alone when it hydrates.
  */
-function popover_store(html: string): HastNode & Record<string, unknown> {
+function explanation_store(html: string): HastNode & Record<string, unknown> {
   const inner_html = {
     type: "ObjectExpression",
     properties: [
@@ -108,21 +110,21 @@ function popover_store(html: string): HastNode & Record<string, unknown> {
   };
 }
 
-export function dedupeCodePopovers() {
+export function shareCodeExplanations() {
   return (tree: HastNode, file: VFileLike): void => {
     const renamed = new Map<string, string>();
     const shared_id_by_key = new Map<string, string>();
     const store: HastNode[] = [];
     // Several documents can share one page (landing snippets, showcase setup),
-    // so shared ids carry a per-document prefix, then the panel's position.
-    const prefix = popoverIdPrefix(file.path);
+    // so shared ids carry a per-document prefix, then the explanation's position.
+    const prefix = explanationIdPrefix(file.path);
 
     const collect = (node: HastNode): void => {
       if (!node.children) return;
       node.children = node.children.filter((child) => {
-        if (child.type !== "element" || !has_class(child, PANEL_CLASS)) return true;
+        if (child.type !== "element" || !has_class(child, EXPLANATION_CLASS)) return true;
         const original_id = String(child.properties?.id ?? "");
-        const key = panel_key(child);
+        const key = content_key(child);
         let shared_id = shared_id_by_key.get(key);
         if (shared_id === undefined) {
           shared_id = `${prefix}-${shared_id_by_key.size}`;
@@ -136,17 +138,19 @@ export function dedupeCodePopovers() {
         return false;
       });
       for (const child of node.children) collect(child);
+      node.children = node.children.flatMap((child) =>
+        has_class(child, EXPLAINED_CLASS) ? (child.children ?? []) : [child],
+      );
     };
 
     const retarget = (node: HastNode): void => {
-      const target = node.properties?.dataSwCodePopoverTrigger;
+      const target = node.properties?.dataSwExplains;
       if (typeof target === "string") {
         const shared_id = renamed.get(target);
         if (shared_id !== undefined) {
           node.properties = {
             ...node.properties,
-            ariaDescribedBy: shared_id,
-            dataSwCodePopoverTrigger: shared_id,
+            dataSwExplains: shared_id,
           };
         }
       }
@@ -156,6 +160,6 @@ export function dedupeCodePopovers() {
     collect(tree);
     if (store.length === 0) return;
     retarget(tree);
-    tree.children = [...(tree.children ?? []), popover_store(panels_html(store))];
+    tree.children = [...(tree.children ?? []), explanation_store(explanations_html(store))];
   };
 }

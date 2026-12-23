@@ -125,7 +125,7 @@ export const DOCS_ROOT: StyleRoot = {
       "styles/content/update.css",
       "styles/reset.css",
       "styles/site/api-reference.css",
-      "styles/site/code-hovers.css",
+      "styles/site/code-explanations.css",
       "styles/site/content-components.css",
       "styles/site/evidence.css",
       "styles/site/formula-reference.css",

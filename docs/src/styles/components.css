@@ -438,29 +438,41 @@ a.sw-card {
   color: var(--sw-fg-muted);
 }
 
-/* ── Code tokens: role classes for code rendered outside Expressive Code ── */
-.sw-code-comment {
+/* ── Code tokens: role classes for code rendered outside Expressive Code, and
+   in explanations, which stand in its frames under its reset ── */
+.sw-code-comment,
+.sw-code-explanation .sw-code-comment {
   color: var(--sw-code-comment);
 }
-.sw-code-keyword {
+.sw-code-keyword,
+.sw-code-explanation .sw-code-keyword {
   color: var(--sw-code-keyword);
+  font-weight: var(--sw-weight-semibold);
 }
-.sw-code-function {
+.sw-code-function,
+.sw-code-explanation .sw-code-function {
   color: var(--sw-code-function);
+  font-weight: var(--sw-weight-semibold);
 }
-.sw-code-string {
+.sw-code-string,
+.sw-code-explanation .sw-code-string {
   color: var(--sw-code-string);
 }
-.sw-code-number {
+.sw-code-number,
+.sw-code-explanation .sw-code-number {
   color: var(--sw-code-number);
+  font-weight: var(--sw-weight-semibold);
 }
-.sw-code-type {
+.sw-code-type,
+.sw-code-explanation .sw-code-type {
   color: var(--sw-code-type);
 }
-.sw-code-property {
+.sw-code-property,
+.sw-code-explanation .sw-code-property {
   color: var(--sw-code-property);
 }
-.sw-code-punctuation {
+.sw-code-punctuation,
+.sw-code-explanation .sw-code-punctuation {
   color: var(--sw-code-punctuation);
 }
 

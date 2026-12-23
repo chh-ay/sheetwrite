@@ -87,10 +87,9 @@
   box-shadow: none;
 }
 
-/* On the landing, the snippet is read, not studied: hover popovers still work,
-   but names do not carry the docs' dotted underline. */
-.sw-code-tabs__panel .sw-code-popover__trigger,
-.sw-code-tabs__panel .sw-code-popover__trigger[data-hover-kind] {
+/* On the landing, the snippet is read, not studied: names still explain themselves,
+   but do not carry the docs' dotted underline. */
+.sw-code-tabs__panel .expressive-code .sw-code-name {
   text-decoration: none;
 }
 

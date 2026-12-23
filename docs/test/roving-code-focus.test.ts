@@ -14,9 +14,9 @@ function symbol(class_name: string): HastNode {
 
 describe("roving code focus", () => {
   it("leaves only each block's first code symbol in the tab order", () => {
-    const first = symbol("sw-code-popover__trigger");
+    const first = symbol("sw-code-name");
     const second = symbol("sw-code-ref");
-    const other = symbol("sw-code-popover__trigger");
+    const other = symbol("sw-code-name");
     const tree: HastNode = {
       type: "root",
       children: [

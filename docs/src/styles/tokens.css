@@ -723,14 +723,14 @@
   /* Code: one theme, the same hue for each role in both modes. */
   --sw-code-bg: #f7f9fc;
   --sw-code-fg: #1f2a3c;
-  --sw-code-comment: #5c6779;
-  --sw-code-keyword: #8417c4;
-  --sw-code-function: #0f5bd6;
-  --sw-code-string: #027a45;
-  --sw-code-number: #b04200;
-  --sw-code-type: #00748f;
-  --sw-code-property: #c0185a;
-  --sw-code-punctuation: #4b5567;
+  --sw-code-comment: #5f6661;
+  --sw-code-keyword: #c80a84;
+  --sw-code-function: #02784a;
+  --sw-code-string: #945a05;
+  --sw-code-number: #8a5300;
+  --sw-code-type: #676f0b;
+  --sw-code-property: #097386;
+  --sw-code-punctuation: #636a65;
   --sw-code-line-highlight: #e3ecff;
   --sw-code-line-marker: #1d5fd6;
 
@@ -798,14 +798,14 @@
 
   --sw-code-bg: #0d1524;
   --sw-code-fg: #d9e1ec;
-  --sw-code-comment: #8a96aa;
-  --sw-code-keyword: #c38bff;
-  --sw-code-function: #6aa8ff;
-  --sw-code-string: #3ddc91;
-  --sw-code-number: #ff9f4a;
-  --sw-code-type: #2fd0ea;
-  --sw-code-property: #ff6fa3;
-  --sw-code-punctuation: #a2adbf;
+  --sw-code-comment: #9aa29c;
+  --sw-code-keyword: #fc88c2;
+  --sw-code-function: #00f59b;
+  --sw-code-string: #fb9d00;
+  --sw-code-number: #ffb84a;
+  --sw-code-type: #d0e008;
+  --sw-code-property: #05d2f4;
+  --sw-code-punctuation: #939b95;
   --sw-code-line-highlight: #16284a;
   --sw-code-line-marker: #6aa5ff;
 }

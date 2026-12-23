@@ -14,10 +14,10 @@ import remarkMdxFrontmatter from "remark-mdx-frontmatter";
 import type { Plugin } from "vite";
 
 import { inlineIcon } from "../icons/inline-icon.ts";
+import { shareCodeExplanations } from "./code-explanation-store.ts";
 import { codeHangingIndent } from "./code-indent.ts";
 import { FORMULA_LANGUAGE, siteCodeThemes, typeScriptFragmentLanguages } from "./code-theme.ts";
 import { CALLOUTS, callout, contentComponents } from "./content-components.ts";
-import { dedupeCodePopovers } from "./dedupe-code-popovers.ts";
 import { gateHoverRules, scopeCopyButtonStates } from "./expressive-code-styles.ts";
 import { markGeneratedPages } from "./generated-content.ts";
 import { renderGridResults } from "./grid-result.ts";
@@ -627,7 +627,7 @@ export const DOCS_MDX_OPTIONS = {
     [renderSectionCards, { contentRoot: new URL("../content/docs/", import.meta.url).pathname }],
     hydrate_formula_reference,
     hydrate_perf_figure,
-    dedupeCodePopovers,
+    shareCodeExplanations,
     rovingCodeFocus,
     // Prerendered heading ids: fragment links must resolve before hydration.
     rehypeSlug,

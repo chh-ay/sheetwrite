@@ -21,6 +21,8 @@ import {
   type MemberReference,
   type SymbolPreview,
 } from "./api-reference-routes.js";
+import { EXPLAINED_CLASS } from "./code-explanation-store.js";
+import { codeNote } from "./code-note.js";
 import { CODE_ROLES, type CodeRole } from "./code-roles.js";
 import { themeTokens, tokenColour } from "./design-tokens.js";
 import { hashIdentifier } from "./hash-identifier.js";
@@ -39,6 +41,10 @@ const SUPPORTED_LANGUAGES = new Set(["ts", "tsx", "vue", "svelte"]);
  * (`ts-member`) and single union variants (`ts-type`).
  */
 const GENERATED_LANGUAGES = new Set(["ts", "ts-member", "ts-type"]);
+/** An explanation's text column holds this many characters of code. */
+const SIGNATURE_WIDTH = 64;
+const MOST_PREVIEW_LINES = 16;
+const MEMBER_INDENT = /^ {2}/;
 const LOW_QUALITY_HOVER = /\bany\b|\/\*unresolved\*\//;
 const LEADING_KIND = /^\(([\w-]+)\)\s+/gm;
 const IMPORT_SUFFIX = /\nimport .*$/s;
@@ -84,9 +90,11 @@ function member_docs_for(
 }
 
 interface RenderedHover {
-  accessibleSignature: string;
-  wideSignature: ElementContent[];
-  narrowSignature: ElementContent[];
+  /** What the end of the line says while the reader rests on the name (code-note.ts). */
+  note: string;
+  signature: ElementContent[];
+  /** Whether a key must be there, or what stands in for it. */
+  need?: string;
   docs?: string;
   tags: readonly [name: string, text: string | undefined][];
   seeRoutes?: ReadonlyMap<string, string>;
@@ -212,9 +220,9 @@ const LIGHT_COLOUR = /--0:\s*(#[0-9a-fA-F]{3,8})/;
 
 /**
  * Highlighted tokens as role classes (`sw-code-keyword`) instead of the
- * per-span `--0`/`--1` colour properties Expressive Code writes. A panel can
+ * per-span `--0`/`--1` colour properties Expressive Code writes. An explanation can
  * hold a few hundred token spans; custom properties on every one made the
- * browser build a separate style for each when the panel first opened.
+ * browser build a separate style for each when it first opened.
  * Plain-text tokens lose their span altogether.
  */
 function with_role_classes(nodes: readonly ElementContent[]): ElementContent[] {
@@ -249,17 +257,30 @@ function with_role_classes(nodes: readonly ElementContent[]): ElementContent[] {
   return output;
 }
 
-function code_line_contents(ast: Element): ElementContent[] {
-  const lines = selectAll(".ec-line > .code", ast);
+/**
+ * The highlighted lines of a signature. A member stands in its interface only
+ * so that the highlighter can read it; the lines around it and its indent go.
+ */
+function code_line_contents(ast: Element, isMember: boolean): ElementContent[] {
+  const all = selectAll(".ec-line > .code", ast);
+  const lines = isMember ? all.slice(1, -1) : all;
   const output: ElementContent[] = [];
   for (const [index, line] of lines.entries()) {
     // Block lines use a newline placeholder; flattened code has separators below.
+    const [first] = line.children;
+    if (isMember && first?.type === "element" && first.children[0]?.type === "text") {
+      first.children[0].value = first.children[0].value.replace(MEMBER_INDENT, "");
+    }
+    const last = line.children.at(-1);
+    if (isMember && last?.type === "element" && last.children[0]?.type === "text") {
+      last.children[0].value = last.children[0].value.replace(/;$/, "");
+    }
     const placeholder =
       line.children.length === 1 &&
       line.children[0]?.type === "text" &&
       line.children[0].value === "\n";
     output.push(
-      h("span.sw-code-popover__line", placeholder ? [] : with_role_classes(line.children)),
+      h("span.sw-code-explanation__line", placeholder ? [] : with_role_classes(line.children)),
     );
     if (index < lines.length - 1) output.push({ type: "text", value: "\n" });
   }
@@ -519,7 +540,7 @@ export async function collectFenceHovers(
   return remap_through_injection(hovers, injection, code);
 }
 
-export function hoverPopoverId(
+export function explanationId(
   codeBlock: Pick<ExpressiveCodeBlock, "code" | "language" | "meta" | "parentDocument">,
   hover: Pick<SheetwriteTypeHover, "character" | "length" | "line" | "target">,
   hoverIndex: number,
@@ -529,7 +550,7 @@ export function hoverPopoverId(
     group_index === undefined
       ? hashIdentifier(`${codeBlock.language}\0${codeBlock.meta}\0${codeBlock.code}`)
       : String(group_index);
-  return `sheetwrite-code-popover-${block_identity}-${hoverIndex}-${hover.line}-${hover.character}-${hover.length}-${hashIdentifier(hover.target)}`;
+  return `sheetwrite-explains-${block_identity}-${hoverIndex}-${hover.line}-${hover.character}-${hover.length}-${hashIdentifier(hover.target)}`;
 }
 
 /** Make external URLs and site paths clickable in tag text. */
@@ -543,7 +564,7 @@ function tag_value_contents(value: string): ElementContent[] {
     if (start > cursor) contents.push({ type: "text", value: cleaned.slice(cursor, start) });
     contents.push(
       h(
-        "a.sw-code-popover__tag-link",
+        "a.sw-code-explanation__tag-link",
         {
           href: match[0],
           ...(match[0].startsWith("http") ? { rel: "noreferrer", target: "_blank" } : {}),
@@ -570,13 +591,13 @@ const TAG_LABELS: Readonly<Record<string, string>> = {
 };
 
 function tag_label(name: string): Element {
-  return h("span.sw-code-popover__tag-name", TAG_LABELS[name] ?? `@${name}`);
+  return h("span.sw-code-explanation__tag-name", TAG_LABELS[name] ?? `@${name}`);
 }
 
 /**
- * A panel links to a symbol's examples instead of rendering them: a full
+ * An explanation links to a symbol's examples instead of rendering them: a full
  * example is hundreds of highlighted spans, which made the first open of a
- * large panel one long style task. Symbol pages hold them under "Examples";
+ * large one a long style task. Symbol pages hold them under "Examples";
  * a member route already points at the member row that holds its own.
  */
 function example_href(example_route: string): string {
@@ -590,7 +611,7 @@ function see_also_targets(values: readonly string[], rendered: RenderedHover): E
     ...(rendered.seeRoutes?.has(value)
       ? [
           h(
-            "a.sw-code-popover__tag-link",
+            "a.sw-code-explanation__tag-link",
             { href: rendered.seeRoutes.get(value) },
             clean_documentation(value),
           ),
@@ -599,30 +620,34 @@ function see_also_targets(values: readonly string[], rendered: RenderedHover): E
   ]);
 }
 
-/** The panel's one link line: "See also Grid, GridOptions · Example". */
+/** The explanation's one link line: "See also Grid, GridOptions · Example". */
 function links_line(see_also: readonly string[], rendered: RenderedHover, has_example: boolean) {
   const example =
     has_example && rendered.exampleRoute !== undefined
-      ? h("a.sw-code-popover__tag-link", { href: example_href(rendered.exampleRoute) }, "Example")
+      ? h(
+          "a.sw-code-explanation__tag-link",
+          { href: example_href(rendered.exampleRoute) },
+          "Example",
+        )
       : undefined;
   if (see_also.length === 0 && example === undefined) return undefined;
   const parts: ElementContent[] = [];
   if (see_also.length > 0) {
     parts.push(
-      h("span.sw-code-popover__tag-name", "See also"),
+      h("span.sw-code-explanation__tag-name", "See also"),
       ...see_also_targets(see_also, rendered),
     );
   }
   if (example !== undefined) {
     if (parts.length > 0)
-      parts.push(h("span.sw-code-popover__separator", { ariaHidden: "true" }, "·"));
+      parts.push(h("span.sw-code-explanation__separator", { ariaHidden: "true" }, "·"));
     parts.push(example);
   }
-  return h("span.sw-code-popover__tag.sw-code-popover__links", parts);
+  return h("span.sw-code-explanation__tag.sw-code-explanation__links", parts);
 }
 
 /** Other tags in source order, then the link line. */
-function panel_tags(rendered: RenderedHover): Element[] {
+function explanation_tags(rendered: RenderedHover): Element[] {
   const see_also: string[] = [];
   const tags: Element[] = [];
   let has_example = false;
@@ -631,7 +656,7 @@ function panel_tags(rendered: RenderedHover): Element[] {
     else if (name === "example") has_example = true;
     else
       tags.push(
-        h("span.sw-code-popover__tag", [tag_label(name), ...tag_value_contents(value ?? "")]),
+        h("span.sw-code-explanation__tag", [tag_label(name), ...tag_value_contents(value ?? "")]),
       );
   }
   const links = links_line(see_also, rendered, has_example);
@@ -640,38 +665,32 @@ function panel_tags(rendered: RenderedHover): Element[] {
 }
 
 /**
- * The hover panel: a visually hidden plain signature for screen readers,
- * the highlighted signature at two widths, the docs, the tags and the link to
- * the API reference. `dedupe-code-popovers.ts` moves it into the page's store.
+ * The whole explanation of a name: its signature, its documentation, its tags
+ * and the link to its reference page. `code-explanation-store.ts` moves it
+ * into the page's store, and `code-explanations.ts` opens it under the line.
  */
-function popover_panel(rendered: RenderedHover, popover_id: string): Element {
-  const tags = panel_tags(rendered);
+function explanation(rendered: RenderedHover, explanation_id: string): Element {
+  const tags = explanation_tags(rendered);
   return h(
-    "span.sw-code-popover__panel",
+    "div.sw-code-explanation",
     {
-      id: popover_id,
-      role: "tooltip",
-      dataSwCodePopoverPanel: "",
-      // Popover text is preview chrome; indexing it lets giant embedded
-      // declarations (e.g. Grid) hijack search rankings on every page.
+      id: explanation_id,
+      role: "group",
+      // Indexing explanations lets a large declaration (Grid) win the search on every page.
       dataPagefindIgnore: "",
     },
     [
-      h("span.sw-code-popover__accessible-signature", rendered.accessibleSignature),
-      h(
-        "span.sw-code-popover__signature.sw-code-popover__signature--wide",
-        { ariaHidden: "true" },
-        h("span.sw-code-popover__signature-text", rendered.wideSignature),
-      ),
-      h(
-        "span.sw-code-popover__signature.sw-code-popover__signature--narrow",
-        { ariaHidden: "true" },
-        h("span.sw-code-popover__signature-text", rendered.narrowSignature),
-      ),
-      rendered.docs ? h("span.sw-code-popover__docs", clean_documentation(rendered.docs)) : [],
-      tags.length > 0 ? h("span.sw-code-popover__tags", tags) : [],
+      h("span.sw-code-explanation__lead", { ariaHidden: "true" }),
+      h("span.sw-code-explanation__signature", [
+        ...rendered.signature,
+        ...(rendered.need === undefined
+          ? []
+          : [h("span.sw-code-explanation__need", rendered.need)]),
+      ]),
+      rendered.docs ? h("span.sw-code-explanation__docs", clean_documentation(rendered.docs)) : [],
+      ...tags,
       rendered.referenceRoute
-        ? h("a.sw-code-popover__link", { href: rendered.referenceRoute }, "API reference")
+        ? h("a.sw-code-explanation__link", { href: rendered.referenceRoute }, "Reference")
         : [],
     ],
   );
@@ -683,7 +702,7 @@ class SheetwriteHoverAnnotation extends ExpressiveCodeAnnotation {
   constructor(
     hover: SheetwriteTypeHover,
     private readonly rendered: RenderedHover,
-    private readonly popoverId: string,
+    private readonly explanationId: string,
   ) {
     super({
       inlineRange: {
@@ -694,28 +713,31 @@ class SheetwriteHoverAnnotation extends ExpressiveCodeAnnotation {
   }
 
   override render({ nodesToTransform }: AnnotationRenderOptions): Element[] {
-    const { docs, navigable, referenceRoute: reference_route } = this.rendered;
-    const kind = docs ? "documented" : reference_route ? "reference" : "type";
+    const { isApiName, navigable, note, referenceRoute: reference_route, symbol } = this.rendered;
+    // A link even though a click opens the explanation: it leads to the page
+    // without script and with a modifier key, and a crawler follows it.
     const is_link = navigable === true && reference_route !== undefined;
+    // The explanation holds links, and a link can't hold another: until the
+    // store takes the explanation, the two stand side by side in a wrapper.
     return nodesToTransform.map((node) =>
-      h("span.sw-code-popover", [
+      h(`span.${EXPLAINED_CLASS}`, [
         h(
-          is_link ? "a.sw-code-popover__trigger" : "span.sw-code-popover__trigger",
+          is_link ? "a.sw-code-name" : "span.sw-code-name",
           {
-            ...(is_link ? { href: reference_route } : {}),
+            ...(is_link ? { href: reference_route } : { role: "button" }),
             // One Tab stop per code block: `rovingCodeFocus` gives the block's
-            // first trigger tabindex 0; arrow keys move between the others.
+            // first name tabindex 0; arrow keys move between the others.
             tabIndex: -1,
-            ariaDescribedBy: this.popoverId,
-            dataSwCodePopoverTrigger: this.popoverId,
-            dataHoverKind: kind,
+            ...(note === "" ? {} : { "aria-description": note }),
+            ariaExpanded: "false",
+            dataSwExplains: this.explanationId,
             // An exported Sheetwrite API name: the only kind marked at rest.
-            ...(this.rendered.isApiName === true ? { dataSwApi: "" } : {}),
-            ...(this.rendered.symbol === undefined ? {} : { dataSwSymbol: this.rendered.symbol }),
+            ...(isApiName === true ? { dataSwApi: "" } : {}),
+            ...(symbol === undefined ? {} : { dataSwSymbol: symbol }),
           },
           [node],
         ),
-        popover_panel(this.rendered, this.popoverId),
+        explanation(this.rendered, this.explanationId),
       ]),
     );
   }
@@ -817,10 +839,7 @@ export function sheetwriteCodeHovers(options: SheetwriteCodeHoverOptions) {
   let reference_routes: ReadonlyMap<string, string> | undefined;
   let member_references: ReadonlyMap<string, MemberReference> | undefined;
   let symbol_previews: ReadonlyMap<string, SymbolPreview> | undefined;
-  const preview_parts = new Map<
-    string,
-    { accessible: string; wide: ElementContent[]; narrow: ElementContent[] }
-  >();
+  const preview_parts = new Map<string, { note: string; signature: ElementContent[] }>();
 
   // The build compiles every generated API page at once, and each asks for
   // the manifest before the first read ends. One shared read keeps one copy
@@ -850,7 +869,7 @@ export function sheetwriteCodeHovers(options: SheetwriteCodeHoverOptions) {
       async preprocessCode({ codeBlock: code_block, config }) {
         // Generated declaration fences carry no imports, so the type engine
         // cannot resolve their identifiers. The manifest can: each public
-        // symbol gets a preview popover, and the token itself navigates.
+        // symbol gets an explanation, and the token itself links to its page.
         if (/\bgenerated\b/.test(code_block.meta)) {
           if (!GENERATED_LANGUAGES.has(code_block.language)) return;
           await resolve_manifest();
@@ -874,29 +893,17 @@ export function sheetwriteCodeHovers(options: SheetwriteCodeHoverOptions) {
             // preview once and clone the hast per use (trees must not share nodes).
             let parts = preview_parts.get(name);
             if (parts === undefined) {
-              const [wide_signature, narrow_signature] = await Promise.all([
-                format_signature(preview.signature, 68),
-                format_signature(preview.signature, 34),
-              ]);
+              const signature = await format_signature(preview.signature, SIGNATURE_WIDTH);
               // Whole-interface previews (Grid: ~50 members) would embed pages
-              // of HTML at every mention; the popover is a preview, the page
-              // behind the link is the reference.
-              const [rendered_wide_signature, rendered_narrow_signature] = await Promise.all([
-                signature_renderer.render({
-                  code: cap_preview_lines(wide_signature, 16),
-                  language: "ts",
-                  meta: "",
-                }),
-                signature_renderer.render({
-                  code: cap_preview_lines(narrow_signature, 20),
-                  language: "ts",
-                  meta: "",
-                }),
-              ]);
+              // of HTML at every mention; the page behind the link is the reference.
+              const rendered_signature = await signature_renderer.render({
+                code: cap_preview_lines(signature, MOST_PREVIEW_LINES),
+                language: "ts",
+                meta: "",
+              });
               parts = {
-                accessible: cap_preview_lines(wide_signature, 16),
-                wide: code_line_contents(rendered_wide_signature.renderedGroupAst),
-                narrow: code_line_contents(rendered_narrow_signature.renderedGroupAst),
+                note: codeNote(preview.signature, false).type,
+                signature: code_line_contents(rendered_signature.renderedGroupAst, false),
               };
               preview_parts.set(name, parts);
             }
@@ -914,9 +921,8 @@ export function sheetwriteCodeHovers(options: SheetwriteCodeHoverOptions) {
               new SheetwriteHoverAnnotation(
                 hover,
                 {
-                  accessibleSignature: parts.accessible,
-                  wideSignature: structuredClone(parts.wide),
-                  narrowSignature: structuredClone(parts.narrow),
+                  note: parts.note,
+                  signature: structuredClone(parts.signature),
                   docs: preview.docs,
                   tags: preview.tags,
                   referenceRoute: link.route,
@@ -924,7 +930,7 @@ export function sheetwriteCodeHovers(options: SheetwriteCodeHoverOptions) {
                   navigable: true,
                   isApiName: true,
                 },
-                hoverPopoverId(code_block, hover, link_index),
+                explanationId(code_block, hover, link_index),
               ),
             );
           }
@@ -981,22 +987,11 @@ export function sheetwriteCodeHovers(options: SheetwriteCodeHoverOptions) {
           const reference_route = is_library_symbol
             ? undefined
             : (own_route ?? type_route_of(accessible_signature, routes, hover.target));
-          const [wide_signature, narrow_signature] = await Promise.all([
-            format_signature(accessible_signature, 68),
-            format_signature(accessible_signature, 34),
-          ]);
-          const [rendered_wide_signature, rendered_narrow_signature] = await Promise.all([
-            signature_renderer.render({
-              code: wide_signature,
-              language: "ts",
-              meta: "",
-            }),
-            signature_renderer.render({
-              code: narrow_signature,
-              language: "ts",
-              meta: "",
-            }),
-          ]);
+          const rendered_signature = await signature_renderer.render({
+            code: await format_signature(accessible_signature, SIGNATURE_WIDTH),
+            language: "ts",
+            meta: "",
+          });
           const see_routes = new Map<string, string>();
           for (const [name, value] of tags) {
             if (name !== "see" || !value) continue;
@@ -1004,14 +999,24 @@ export function sheetwriteCodeHovers(options: SheetwriteCodeHoverOptions) {
             const route = referenceRouteForHover(label, label, routes);
             if (route) see_routes.set(value, route);
           }
-          const popover_id = hoverPopoverId(code_block, hover, hover_index);
+          // `{ ranges: … }` writes a key; `grid.ranges` reads a member.
+          const is_key = line.text[hover.character - 1] !== ".";
+          const default_value = tags.find(([name]) => name === "defaultValue")?.[1];
+          const short = codeNote(
+            accessible_signature,
+            is_key,
+            default_value === undefined ? undefined : clean_documentation(default_value),
+          );
           line.addAnnotation(
             new SheetwriteHoverAnnotation(
               hover,
               {
-                accessibleSignature: accessible_signature,
-                wideSignature: code_line_contents(rendered_wide_signature.renderedGroupAst),
-                narrowSignature: code_line_contents(rendered_narrow_signature.renderedGroupAst),
+                note: [short.type, short.need].filter(Boolean).join(", "),
+                need: short.need,
+                signature: code_line_contents(
+                  rendered_signature.renderedGroupAst,
+                  MEMBER_PATH.test(accessible_signature),
+                ),
                 docs: hover.docs ?? docs_from_member?.docs,
                 tags,
                 seeRoutes: see_routes,
@@ -1021,7 +1026,7 @@ export function sheetwriteCodeHovers(options: SheetwriteCodeHoverOptions) {
                 isApiName: !is_library_symbol && routes.has(hover.target),
                 symbol: is_library_symbol ? undefined : hover.target,
               },
-              popover_id,
+              explanationId(code_block, hover, hover_index),
             ),
           );
         }
