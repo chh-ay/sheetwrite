@@ -80,8 +80,8 @@ fn failure(error: Error) -> JsValue {
     let thrown = JsValue::from(javascript_error(error.to_string()));
     if let ErrorKind::TooLarge(Excess { max, actual }) = error.kind() {
         let sizes = js_sys::Float64Array::from([max as f64, actual as f64].as_slice());
-        // Fails only for an object that is frozen, which a new error isn't.
-        let _ = Reflect::set(&thrown, &JsValue::from_str("excess"), &sizes);
+        let is_set = Reflect::set(&thrown, &JsValue::from_str("excess"), &sizes);
+        debug_assert!(is_set.is_ok(), "a new error isn't frozen");
     }
     thrown
 }
@@ -460,6 +460,7 @@ impl XlsxExport {
     #[wasm_bindgen(js_name = copyPart)]
     #[expect(
         clippy::needless_pass_by_value,
+        clippy::too_many_arguments,
         reason = "a WebAssembly export: a list of texts comes as a `Vec`"
     )]
     pub fn copy_part(
