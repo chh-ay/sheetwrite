@@ -79,6 +79,7 @@ class CellStore
     formulaMatrixResourceStats: () => Float64Array;
     formulaReadBands: (sheet: number, start_row: number, end_row: number, columns: Uint32Array | number[], max_cells: number) => Uint32Array;
     formulaSource: (sheet: number, row: number, column: number) => string | undefined;
+    formulasAwaitingSheet: (name: string) => Uint32Array;
     free: () => void;
     getCell: (sheet: number, row: number, column: number) => CellOut;
     getWindow: (sheet: number, row_start: number, row_end: number, columns: Uint32Array | number[]) => WindowView;
@@ -402,6 +403,8 @@ interface InitOutput
     readonly cellstore_formulaReadBands: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number,
       number];
     readonly cellstore_formulaSource: (a: number, b: number, c: number, d: number) => [number,
+      number];
+    readonly cellstore_formulasAwaitingSheet: (a: number, b: number, c: number) => [number,
       number];
     readonly cellstore_getCell: (a: number, b: number, c: number, d: number) => number;
     readonly cellstore_getWindow: (a: number, b: number, c: number, d: number, e: number, f: number) => number;

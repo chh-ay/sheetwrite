@@ -381,7 +381,7 @@ struct Reference {
     name: Option<NameText>,
     /// Byte offset of the reference, with its sheet or workbook qualifier.
     start: usize,
-    /// Byte offset of the coordinates.
+    /// Byte offset of the coordinates, or of a qualified name after its `!`.
     coordinates_start: usize,
     end: usize,
 }
@@ -412,6 +412,7 @@ impl Reference {
     fn name(lexemes: &[Lexeme<'_>], first: usize, last: usize) -> Self {
         Self {
             name: Some(NameText::Qualified),
+            coordinates_start: lexemes[last].start,
             ..Self::whole(lexemes, first, last)
         }
     }
@@ -557,6 +558,20 @@ pub(crate) fn write_references(source: &str, ast: &Ast, names: &WrittenNames<'_>
     write_references_as(source, ast, names, Spelling::Typed)
 }
 
+/// Writes the name of the qualified name at `start` of `out` as `typed`, when
+/// it is the same: a sheet's new name changes only the part before the `!`.
+fn keep_typed_name(out: &mut String, start: usize, typed: &str) {
+    let Some(bang) = out[start..].rfind('!') else {
+        return;
+    };
+    let name = start + bang + 1;
+
+    if same_name(&out[name..], typed) {
+        out.truncate(name);
+        out.push_str(typed);
+    }
+}
+
 /// How [`write_references_as`] writes a reference whose text names the same
 /// cells as the tree in another spelling, as `data!a1` does for `Data!A1`.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -610,6 +625,9 @@ pub(crate) fn write_references_as(
         out.push_str(&source[copied..span.start]);
         let written = out.len();
         write_ast_with_names(node, &mut out, names);
+        if span.name == Some(NameText::Qualified) {
+            keep_typed_name(&mut out, written, &source[span.coordinates_start..span.end]);
+        }
 
         // A deleted spill anchor writes as `#REF!`, without the suffix.
         if span.spills() && !matches!(node, Ast::InvalidRef) {

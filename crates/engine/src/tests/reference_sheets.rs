@@ -144,6 +144,7 @@ fn every_reference_takes_the_new_name_of_its_sheet() {
     let formulas = [
         ("=Plan!A1", "='Q1 Plan'!A1"),
         ("=Plan!Total+Total", "='Q1 Plan'!Total+Total"),
+        ("=plan!TOTAL", "='Q1 Plan'!TOTAL"),
         ("=Plan!Nothing", "='Q1 Plan'!Nothing"),
         ("=Plan!Later(2)", "='Q1 Plan'!Later(2)"),
         (
