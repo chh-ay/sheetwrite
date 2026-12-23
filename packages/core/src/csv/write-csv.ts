@@ -1,6 +1,6 @@
 import type { CsvExport as EngineCsvExport, EngineInstance } from "@sheetwrite/wasm";
 
-import { getEngine, loadEngineFamilies } from "../engine.js";
+import { engineFailure, getEngine, loadEngineFamilies } from "../engine.js";
 import { errorMessage } from "../error-text.js";
 import { SheetwriteError } from "../errors.js";
 import { PageTurns } from "../page-turns.js";
@@ -11,7 +11,7 @@ import type { Range, SheetId } from "../types/coordinates.js";
 import type { CsvExport, CsvExportOptions, CsvExportReport } from "../types/csv.js";
 import type { Sheet } from "../types/document.js";
 import type { Store } from "../types/store.js";
-import { engineFailure, invalidOption } from "./csv-errors.js";
+import { invalidOption } from "./csv-errors.js";
 import {
   choiceNumber,
   type CsvExportSettings,

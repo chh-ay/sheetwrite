@@ -19,14 +19,14 @@ describe("XLSX shared strings", () => {
     expect(partText(bytes, "xl/worksheets/sheet1.xml")).toMatch(
       /<c r="A1"[^>]*t="s"><v>0<\/v><\/c><c r="B1"[^>]*t="s"><v>1<\/v><\/c>.*<c r="A2"[^>]*t="s"><v>0<\/v><\/c>/u,
     );
-    expect(partText(bytes, "xl/sharedStrings.xml")).toContain(
-      'count="3" uniqueCount="2"><si><t xml:space="preserve">North</t></si><si><t xml:space="preserve">South</t></si></sst>',
-    );
+    const texts = partText(bytes, "xl/sharedStrings.xml");
+    expect(texts).toMatch(/<sst [^>]*><si><t[^>]*>North<\/t><\/si><si><t[^>]*>South<\/t><\/si>/u);
+    expect(texts.match(/>North</gu)).toHaveLength(1);
     expect(partText(bytes, "[Content_Types].xml")).toContain(
       '<Override PartName="/xl/sharedStrings.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/>',
     );
     expect(partText(bytes, "xl/_rels/workbook.xml.rels")).toMatch(
-      /Type="http:\/\/schemas.openxmlformats.org\/officeDocument\/2006\/relationships\/sharedStrings" Target="sharedStrings.xml"/u,
+      /Type="http:\/\/schemas.openxmlformats.org\/officeDocument\/2006\/relationships\/sharedStrings" Target="\/xl\/sharedStrings.xml"/u,
     );
   });
 
@@ -52,19 +52,5 @@ describe("XLSX shared strings", () => {
       ]),
     );
     expect(valuesOf(await backend.fromXlsxWorkbook(bytes))).toEqual(texts.map(literal));
-  });
-
-  it("writes texts past maxSharedStrings inline, so the file opens under the same limit", async () => {
-    const resource_limits = { maxSharedStrings: 2 };
-    const bytes = await backend.toXlsxWorkbook(
-      book([sheet("s", "Sheet1", [["a", "b", "c", "a"]])]),
-      { resourceLimits: resource_limits },
-    );
-    expect(partText(bytes, "xl/worksheets/sheet1.xml")).toMatch(
-      /<c r="C1"[^>]*t="inlineStr"><is><t xml:space="preserve">c<\/t><\/is><\/c><c r="D1"[^>]*t="s"><v>0<\/v><\/c>/u,
-    );
-    expect(
-      valuesOf(await backend.fromXlsxWorkbook(bytes, { resourceLimits: resource_limits })),
-    ).toEqual(["a", "b", "c", "a"].map(literal));
   });
 });

@@ -1,12 +1,12 @@
 use std::io::Cursor;
 
-use sheetwrite_base::{Area, CellError, CellPos, Col, Row};
+use sheetwrite_base::{Area, Axis, CellError, CellPos, Col, Lines, Row};
 
 use super::copies::read_sheets;
-use super::{column, write, PLAIN_SHEET};
+use super::{column, write};
 use crate::{
-    DefinedName, Limits, LinkedName, LinkedSheet, LinkedWorkbook, NewSheet, NewWorkbook, Table,
-    Visibility, WorkbookReader, WrittenCell, WrittenFormula, WrittenValue,
+    DefinedName, Limits, LinkedName, LinkedSheet, LinkedWorkbook, NewSheet, NewWorkbook, RowHeight,
+    RowSettings, Table, Visibility, WorkbookReader, WrittenCell, WrittenFormula, WrittenValue,
 };
 
 const WORKBOOKS: u64 = 3_000;
@@ -58,21 +58,39 @@ impl Random {
         ])
     }
 
-    fn sheets(&mut self) -> Vec<NewSheet<'static>> {
+    fn sheets(&mut self) -> Vec<NewSheet> {
         let names = ["Data", "A & B", "It's", "\u{e9}t\u{e9}", "data", "a/b"];
         let first = self.below(3);
         let count = 1 + self.below(3);
         (first..first + count)
             .map(|place| NewSheet {
-                name: names[usize::try_from(place).unwrap()],
                 visibility: self.pick(&[
                     Visibility::Visible,
                     Visibility::Visible,
                     Visibility::Hidden,
                     Visibility::VeryHidden,
                 ]),
-                hidden_rows: self.pick(&[&[], &[[1, 1]], &[[0, 2], [5, 20]], &[]]),
-                ..PLAIN_SHEET
+                rows: self.rows(),
+                ..NewSheet::new(names[usize::try_from(place).unwrap()])
+            })
+            .collect()
+    }
+
+    fn rows(&mut self) -> Vec<RowSettings> {
+        (0..self.below(3))
+            .map(|number| {
+                let first = number * 5 + self.below(3);
+                RowSettings {
+                    rows: Lines::between(Axis::Row, first, first + self.below(3)).unwrap(),
+                    height: (self.below(2) == 0).then(|| RowHeight {
+                        points: f64::from(self.below(100)) / 4.0,
+                        is_custom: self.below(2) == 0,
+                    }),
+                    style: (self.below(4) == 0).then(|| u32::from(self.is_rare())),
+                    is_hidden: self.below(3) == 0,
+                    outline_level: if self.is_rare() { 8 } else { 1 + self.below(7) },
+                    is_collapsed: self.below(3) == 0,
+                }
             })
             .collect()
     }
@@ -184,11 +202,9 @@ impl Random {
         ]);
 
         WrittenCell {
-            at,
             style: u32::from(self.is_rare()),
-            other_attributes: "",
             formula,
-            value,
+            ..WrittenCell::new(at, value)
         }
     }
 
@@ -201,6 +217,17 @@ impl Random {
 
         places.into_iter().map(|at| self.cell(at)).collect()
     }
+}
+
+/// The settings of every single row, because the reader joins equal ones.
+fn each_row(runs: &[RowSettings]) -> Vec<RowSettings> {
+    let rows_of = |run: RowSettings| {
+        (run.rows.first()..=run.rows.last()).map(move |row| RowSettings {
+            rows: Lines::between(Axis::Row, row, row).unwrap(),
+            ..run
+        })
+    };
+    runs.iter().copied().flat_map(rows_of).collect()
 }
 
 fn filled_area(cell: &WrittenCell<'_>) -> Option<Area> {
@@ -226,10 +253,10 @@ fn every_accepted_workbook_opens_again() {
         let links = random.links();
         let cells: Vec<_> = sheets.iter().map(|_| random.cells()).collect();
         let workbook = NewWorkbook {
-            sheets: &sheets,
-            names: &names,
-            tables: &tables,
-            linked_workbooks: &links,
+            sheets: sheets.clone(),
+            names: names.clone(),
+            tables: tables.clone(),
+            linked_workbooks: links.clone(),
             ..NewWorkbook::default()
         };
 
@@ -245,9 +272,14 @@ fn every_accepted_workbook_opens_again() {
         assert_eq!(read.names(), names, "seed {seed}");
         assert_eq!(read.linked_workbooks(), links, "seed {seed}");
         assert_eq!(read.tables().len(), tables.len(), "seed {seed}");
-        let read_cells =
+        let read_sheets =
             read_sheets(&mut read).unwrap_or_else(|error| panic!("seed {seed}: {error}"));
-        for (of_sheet, written) in read_cells.iter().zip(&cells) {
+        for ((of_sheet, written), sheet) in read_sheets.iter().zip(&cells).zip(&sheets) {
+            assert_eq!(
+                each_row(&of_sheet.rows),
+                each_row(&sheet.rows),
+                "seed {seed}"
+            );
             let areas: Vec<_> = written.iter().filter_map(filled_area).collect();
             // A value in the area of a formula is part of its result.
             let is_something = |cell: &&WrittenCell<'_>| {
@@ -259,7 +291,7 @@ fn every_accepted_workbook_opens_again() {
                 .filter(is_something)
                 .map(|cell| cell.at)
                 .collect();
-            let found: Vec<_> = of_sheet.iter().map(|cell| cell.at).collect();
+            let found: Vec<_> = of_sheet.cells.iter().map(|cell| cell.at).collect();
             assert_eq!(found, expected, "seed {seed}");
         }
     }

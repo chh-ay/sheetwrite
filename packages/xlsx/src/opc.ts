@@ -1,3 +1,5 @@
+import type { XlsxRelationship } from "@sheetwrite/core/codec";
+
 import {
   CONTENT_TYPES_NS,
   PACKAGE_RELATIONSHIPS_NS,
@@ -250,35 +252,6 @@ export interface ContentTypeOverride {
   readonly contentType: string;
 }
 
-export function contentTypesXml(
-  overrides: readonly ContentTypeOverride[],
-  context: XlsxCodecContext,
-  defaults: readonly { extension: string; contentType: string }[] = [],
-): Uint8Array {
-  const xml = new XmlBuffer(context);
-  xml.append('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>');
-  xml.append(`<Types xmlns="${CONTENT_TYPES_NS}">`);
-  xml.append(
-    '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>',
-  );
-  xml.append('<Default Extension="xml" ContentType="application/xml"/>');
-  for (const entry of defaults) {
-    if (entry.extension === "rels" || entry.extension === "xml") continue;
-    xml.append(
-      `<Default Extension="${escapeXml(entry.extension)}" ContentType="${escapeXml(entry.contentType)}"/>`,
-    );
-  }
-  for (const override of [...overrides].sort((left, right) =>
-    left.part.localeCompare(right.part),
-  )) {
-    xml.append(
-      `<Override PartName="/${escapeXml(normalizePartName(override.part))}" ContentType="${escapeXml(override.contentType)}"/>`,
-    );
-  }
-  xml.append("</Types>");
-  return xml.finish();
-}
-
 export function relationshipsXml(
   relationships: readonly (Pick<OpcRelationship, "id" | "type" | "target"> & {
     readonly external?: boolean;
@@ -295,4 +268,54 @@ export function relationshipsXml(
   }
   xml.append("</Relationships>");
   return xml.finish();
+}
+
+/** What a sheet, the workbook or a part links to; `target` is relative to it, or starts at `/`. */
+export interface NewRelationship {
+  readonly type: string;
+  readonly target: string;
+  readonly external?: boolean;
+}
+
+/**
+ * Relationships of a part that is being written. The engine gives them their ids, so XML names each
+ * by the text that `add` returns.
+ */
+export class RelationshipNames {
+  readonly listed: XlsxRelationship[] = [];
+
+  constructor(private readonly sourcePart: string) {}
+
+  add({ type, target, external = false }: NewRelationship): string {
+    const name = `r${this.listed.length + 1}`;
+    this.listed.push(linked(name, type, target, external, this.sourcePart));
+    return `\u0001${name}\u0001`;
+  }
+}
+
+function linked(
+  name: string,
+  type: string,
+  target: string,
+  external: boolean,
+  source_part: string,
+): XlsxRelationship {
+  if (external) return { name, type, kind: "external", target };
+  if (target.startsWith("#")) return { name, type, kind: "location", target: target.slice(1) };
+  return { name, type, kind: "part", target: resolveRelationshipTarget(source_part, target) };
+}
+
+/** The relationships in `rels`, the relationships part of `sourcePart`, each named by its id. */
+export function keptRelationships(
+  rels: Uint8Array,
+  sourcePart: string,
+  context: XlsxCodecContext,
+): XlsxRelationship[] {
+  const root = parseXml(rels, relationshipsPart(sourcePart), context);
+  return xmlChildren(root, "Relationship").map((element) => {
+    const [id = "", type = "", target = "", mode] = ["Id", "Type", "Target", "TargetMode"].map(
+      (attribute) => xmlAttribute(element, attribute),
+    );
+    return linked(id, type, target, mode === "External", sourcePart);
+  });
 }
