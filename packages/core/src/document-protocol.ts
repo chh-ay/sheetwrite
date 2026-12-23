@@ -466,7 +466,10 @@ function same_operations(left: readonly DocumentOp[], right: readonly DocumentOp
 /** Allocation mode used when enforcing snapshot construction capacity. */
 export type SnapshotStorageMode = "dense" | "paged";
 
-/** Resource ceilings applied before snapshot normalization or store allocation. */
+/**
+ * Resource ceilings applied before snapshot normalization or store allocation.
+ * Opening a saved document applies those on its size only when an app sets them.
+ */
 export interface SnapshotResourceLimits {
   /** Workbook sheets; defaults to 256. */
   maxSheets: number;
@@ -480,8 +483,8 @@ export interface SnapshotResourceLimits {
   maxSerializedBytes: number;
   /**
    * Cells of the whole workbook that have content or a format of their own;
-   * 25,000,000 by default and at most. Empty cells don't count, however large
-   * the sheets are. Sheets with a data source don't count either.
+   * 25,000,000 by default, and at most for edits. Empty cells don't count,
+   * however large the sheets are. Sheets with a data source don't count either.
    */
   maxFilledCells: number;
 }
@@ -507,8 +510,8 @@ export const DEFAULT_SNAPSHOT_RESOURCE_LIMITS: Readonly<SnapshotResourceLimits> 
   maxColumnsPerSheet: 16_384,
   // Bound aggregate names, ranges, cells, and sheet metadata inspection.
   maxMetadataEntries: 1_000_000,
-  // Bound synchronous JSON-safety traversal without constructing a JSON string.
-  // The 4,194,304 cells an XLSX import allows take about 320 MiB of JSON.
+  // Bound synchronous JSON-safety traversal without constructing a JSON string. Chrome's and
+  // Node's longest string has this many characters, enough for about 7,000,000 numbers.
   maxSerializedBytes: 512 * 1024 * 1024,
   // At 13 bytes each, full sheets take about 325 MB.
   maxFilledCells: 25_000_000,
