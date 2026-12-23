@@ -3,6 +3,7 @@
 // chunk. A custom store without `getDataWindow` gives its visible window.
 
 import { PLAIN_LOOK } from "./cell-look.js";
+import type { ColumnSpan, RowSpan } from "./cell-spans.js";
 import { storeEngine } from "./store/engine-registry.js";
 import type { CellScalar } from "./types/cell.js";
 import type { CellAddress, SheetId } from "./types/coordinates.js";
@@ -13,22 +14,6 @@ import type { Style } from "./types/style.js";
 
 /** Rows one window covers, so an early stop wastes at most one chunk of reads. */
 const COLUMN_SCAN_CHUNK_ROWS = 4096;
-
-/** One column over an inclusive band of canonical data rows. */
-export interface ColumnSpan {
-  readonly sheet: SheetId;
-  readonly col: number;
-  readonly startRow: number;
-  readonly endRow: number;
-}
-
-/** One canonical data row over an inclusive band of columns. */
-export interface RowSpan {
-  readonly sheet: SheetId;
-  readonly row: number;
-  readonly startCol: number;
-  readonly endCol: number;
-}
 
 /** Visits a cell's resolved value and what it looks like; returns false to stop the scan. */
 export type CellVisitor = (value: CellScalar, look: PaintedStyle) => boolean;
