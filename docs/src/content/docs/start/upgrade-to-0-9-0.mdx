@@ -201,11 +201,69 @@ export function safeCsv(store: SheetwriteStore): Promise<string> {
 
 </Change>
 
-<Change title={"One function reads typed text"} who={"Apps with a formula bar, an editor or an import of their own"} area="api" typed="yes" todo={"Use `parseCellEntry`."} search={["parseCellInput", "parseCellLiteralInput", "parseCurrencyInput", "parseDateInput"]}>
+<Change title={"A column has no `type`"} who={"Every app that defines columns itself"} area="api" typed="yes" todo={"Give text and date columns a `numberFormat`, and name number and date texts in `columnTypes`."} search={["type: \"text\"", "type: \"general\"", "type: \"number\"", "type: \"currency\"", "type: \"date\"", "CellFormat", "loadPage"]}>
+
+The number format alone decides how a cell reads what is typed, as in Excel.
+
+| `type` in 0.8.1 | In 0.9.0 |
+| --- | --- |
+| `"text"` | `numberFormat: "@"` |
+| `"date"` | `numberFormat: "m/d/yyyy"`, or the date format you want |
+| `"currency"` | a format such as `numberFormat: "$#,##0.00"` |
+| `"number"`, `"general"` | leave it out |
+
+<Compare before="0.8.1" after="0.9.0">
+
+```js partial="0.8.1 code"
+const columns = [
+  { key: "code", header: "Code", width: 80, type: "text" },
+  { key: "day", header: "Day", width: 100, type: "date" },
+];
+const data = {
+  rowCount: 1,
+  columns: { code: ["007"], day: ["2026-01-15"] },
+};
+```
+
+```ts compile
+import type { Column, ColumnarData } from "@sheetwrite/core";
+
+export const columns: Column[] = [
+  { key: "code", header: "Code", width: 80, numberFormat: "@" },
+  { key: "day", header: "Day", width: 100, numberFormat: "m/d/yyyy" },
+];
+export const data: ColumnarData = {
+  rowCount: 1,
+  columns: { code: ["007"], day: ["2026-01-15"] },
+  columnTypes: { day: "date" },
+};
+```
+
+</Compare>
+
+**Don't only remove the `type` of a column whose data are texts.** Without
+`columnTypes`, `"2026-01-15"` stays text, and no error shows it. A `DataSource`
+has `columnTypes`, too. Data that are already numbers don't need it.
+
+- The `SimpleColumn` of the React, Vue and Svelte packages keeps `type`, as
+  `"number"`, `"date"` or `"text"`. Use `"number"` with a `numberFormat` instead
+  of `"currency"`, and leave `"general"` out.
+- `store.loadPage(sheet, start, columns, rows, protect)` becomes
+  `store.loadPage(sheet, { start, columns, rows }, protect, columnTypes)`.
+- Saved documents are converted when they open: a `text` column gets the format
+  `@` and a `date` column `m/d/yyyy`, if they had none.
+
+If you miss it in JavaScript, the workbook is refused with a message that starts
+with `A column has no type`.
+
+</Change>
+
+<Change title={"One function reads typed text"} who={"Apps with a formula bar, an editor or an import of their own"} area="api" typed="yes" todo={"Use `parseCellEntry`, with a number format instead of a type."} search={["parseCellInput", "parseCellLiteralInput", "parseCurrencyInput", "parseDateInput", "getCellInput", "getActiveCellInput"]}>
 
 `parseCellEntry` replaces `parseCellInput`, `parseCellLiteralInput`,
 `parseCurrencyInput` and `parseDateInput`. It reads text as typing into a cell
-does. In a `general` column it also returns the number format that shows the
+does. Its second argument is the number format of the cell, not a type; leave it
+out for a cell without one. It also returns the number format that shows the
 entry as it was typed. It needs a loaded engine.
 
 <Compare before="0.8.1" after="0.9.0">
@@ -220,16 +278,20 @@ const day = parseDateInput("2026-05-04");
 import { initSheetwrite, parseCellEntry } from "@sheetwrite/core";
 
 await initSheetwrite();
-const { value, numberFormat } = parseCellEntry("5%", "general");
-const amount = parseCellEntry("$1,234.50", "currency").value;
-const day = parseCellEntry("2026-05-04", "date").value;
+const { value, numberFormat } = parseCellEntry("5%");
+const amount = parseCellEntry("$1,234.50", "$#,##0.00").value;
+const day = parseCellEntry("2026-05-04", "m/d/yyyy").value;
+const code = parseCellEntry("007", "@").value; // stays text
 ```
 
 </Compare>
 
-If you show the text of `getActiveCellInput()` or `getCellInput()` in a field of
-your own, pass its `numberLocale` on as the fourth argument. Without it, `1,234`
-in a German column becomes 1234.
+**In JavaScript, an old type gives no error:** `parseCellEntry("007", "text")`
+is the number 7. Write `"@"`.
+
+`getActiveCellInput()` and `getCellInput()` return the cell's `numberFormat` in
+place of `format`. If you show their text in a field of your own, pass
+`numberFormat` and `numberLocale` on as the second and third argument.
 
 </Change>
 
@@ -421,23 +483,26 @@ export function addFormulaBar(row: HTMLElement, grid: Grid): void {
 
 ## Formulas and values
 
-<Change title={"Texts in your data are read more strictly"} who={"Apps whose data has numbers or dates as text"} area="values" typed="no" todo={"Pass numbers and ISO dates, and listen to `data-problem`."} search={["type: \"number\"", "type: \"currency\"", "type: \"date\"", "getRows"]}>
+<Change title={"Texts in your data are read more strictly"} who={"Apps whose data has numbers or dates as text"} area="values" typed="no" todo={"Name these columns in `columnTypes`, pass numbers and ISO dates, and listen to `data-problem`."} search={["type: \"number\"", "type: \"currency\"", "type: \"date\"", "getRows"]}>
 
-This is about `data` and the rows of a data source, in columns of type
-`number`, `currency` or `date`:
+This is about `data` and the rows of a data source. `columnTypes` names the
+columns whose texts are numbers or dates, as `"number"` or `"date"`. Texts in all
+other columns stay text. Another word, such as `"currency"`, is refused with a
+message.
 
-| Text | Column | 0.8.1 | 0.9.0 |
-| --- | --- | --- | --- |
-| `59,00` | `currency` | 5,900 | text |
-| `£5` | `currency` | 5 | text |
-| `25/12/2026` | `date` | 25 December 2026 | text |
-| `1899-04-28` | `date` | -247 | text |
-| `1,234.50` | `number` | text | 1,234.5 |
-| `12%` | `number` | text | 0.12 |
+| Text | `type` in 0.8.1 | Result | `columnTypes` in 0.9.0 | Result |
+| --- | --- | --- | --- | --- |
+| `59,00` | `currency` | 5,900 | `number` | text |
+| `£5` | `currency` | 5 | `number` | text |
+| `25/12/2026` | `date` | 25 December 2026 | `date` | text |
+| `1899-04-28` | `date` | -247 | `date` | text |
+| `1,234.50` | `number` | text | `number` | 1,234.5 |
+| `12%` | `number` | text | `number` | 0.12 |
 
 Texts are read as US English, whatever the column's `numberLocale`. **A text that
-doesn't fit stays text, so a sum leaves it out.** The grid reports it once for
-each column, in the console and in the event `data-problem`:
+doesn't fit stays text, so a sum leaves it out.** For the columns in
+`columnTypes`, the grid reports it once each, in the console and in the event
+`data-problem`:
 
 ```ts compile title="Report texts that don't fit their column"
 import type { Grid } from "@sheetwrite/core";
@@ -533,7 +598,7 @@ both. Where the grid showed `50%`, `getCellText` gave `0.5` and Find did not fin
 
 ```js partial="0.8.1 code"
 const share = {
-  key: "share", header: "Share", width: 80, type: "number",
+  key: "share", header: "Share", width: 80,
   cellStyle: { numberFormat: "0%", bold: true },
 };
 ```
@@ -545,7 +610,6 @@ export const share: Column = {
   key: "share",
   header: "Share",
   width: 80,
-  type: "number",
   numberFormat: "0%",
   cellStyle: { bold: true },
 };

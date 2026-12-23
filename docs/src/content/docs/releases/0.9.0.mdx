@@ -176,7 +176,9 @@ An argument that is left empty counts as an empty value: 0, empty text or FALSE.
   Alt+Shift+Up or Down move them, too.
 - **The formula bar** has Cancel, Enter and Insert Function, and opens to several lines. The name
   box lists the names and tables of the workbook, and can be made wider.
-- **Typing reads as in Excel.** `$4.50` gets a currency format, and `0x10` stays text.
+- **Typing reads as in Excel.** `$4.50` gets a currency format, and `0x10` stays text. Only the
+  number format decides how an entry is read: `007` stays text in the Text format `@`, and is 7 in
+  other cells.
 - **A refused edit says why.** Typing into a protected cell, a note on one, or Fill Down over
   hundreds of thousands of rows changed nothing in 0.8.1 and showed nothing. Now a notice tells the
   reason, such as "A5:A10 is protected, so nothing was changed."
