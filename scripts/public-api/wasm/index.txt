@@ -640,6 +640,7 @@ interface InitOutput
     readonly formulasyntaxerror_to: (a: number) => number;
     readonly functionNames: () => [number,
       number];
+    readonly hasRoomFor: (a: number) => number;
     readonly lostformulas_cells: (a: number) => [number,
       number];
     readonly lostformulas_sources: (a: number) => [number,
@@ -1018,6 +1019,9 @@ function formulasToXlsx
 
 function functionNames
   (): string[]
+
+function hasRoomFor
+  (mebibytes: number): boolean
 
 function initSync
   (module: {
