@@ -193,6 +193,7 @@ export interface RowBridgeMetadataDelta<
     | "validation"
     | "hyperlink"
     | "protected-range"
+    | "spill-holders"
     | "note"
     | "named-range"
     | "calculation"
@@ -954,6 +955,9 @@ export class RowBridge<
       case "setProtectedRange":
       case "removeProtectedRange":
         return this.metadata(transaction, operation, "protected-range");
+
+      case "setSpillHolders":
+        return this.metadata(transaction, operation, "spill-holders");
 
       case "setNote": {
         const row_ids = [this.row_id(operation.addr.sheet, operation.addr.row)];

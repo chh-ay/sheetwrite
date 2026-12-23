@@ -49,7 +49,11 @@ those its formulas need. Families load in parallel. When one arrives, the formul
 calculate again.
 
 - A family loads once per page, and every grid and store shares it.
-- A family that fails to load is requested again by the next edit.
+- A family that fails to load holds back no other. Sheetwrite tries it again after 1, 2, 4 and 8
+  seconds, then when the browser is back online and at the next edit. After those four tries, each
+  grid emits [`engine-family-error`](/docs/reference/events/) once, and the waiting formulas show
+  the text `#GETTING_DATA` instead of the loading bar. In a sheet with a `DataSource` they keep the
+  bar.
 - Pivot tables and the data model wait until `pivot` arrives. It starts loading as soon as a
   workbook has a pivot table or a data model; then the pivot tables compute. `dax` starts loading
   as soon as a workbook has a measure; until it arrives, measure cells show `#GETTING_DATA`.

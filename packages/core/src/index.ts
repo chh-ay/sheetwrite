@@ -459,6 +459,8 @@ export type {
   SheetViewState,
   SheetVisibility,
   SnapshotCell,
+  SpillHolder,
+  SpillHolderChange,
   Slicer,
   SlicerItemsWithNoData,
   SortKey,
