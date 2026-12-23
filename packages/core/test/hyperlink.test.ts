@@ -271,7 +271,7 @@ describe("hyperlink policy", () => {
           op: "addColumns",
           sheet: "destination",
           at: 0,
-          columns: [{ key: "inserted", header: "Inserted", width: 100, type: "text" }],
+          columns: [{ key: "inserted", header: "Inserted", width: 100 }],
         },
       ],
     });

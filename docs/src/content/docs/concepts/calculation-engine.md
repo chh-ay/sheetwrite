@@ -69,7 +69,7 @@ const store = new SheetwriteStore(
   {
     activeSheet: "sales",
     sheets: [{ id: "sales", name: "Sales", rowCount: 4, columns: [
-      { key: "amount", header: "Amount", width: 100, type: "number" },
+      { key: "amount", header: "Amount", width: 100 },
     ] }],
   },
   { rowCount: 4, columns: { amount: [120, 4_800, 75, 9_100] } },

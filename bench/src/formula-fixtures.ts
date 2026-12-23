@@ -366,7 +366,6 @@ export async function gridConstantEditSample(count: number) {
             key: id,
             header: id,
             width: 100,
-            type: "number" as const,
           })),
         },
       ],

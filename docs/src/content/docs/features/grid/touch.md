@@ -39,8 +39,8 @@ const workbook: Workbook = {
     name: "Sheet1",
     rowCount: 2,
     columns: [
-      { key: "a", header: "A", type: "number", width: 120 },
-      { key: "b", header: "B", type: "number", width: 120 },
+      { key: "a", header: "A", width: 120 },
+      { key: "b", header: "B", width: 120 },
     ],
   }],
 };

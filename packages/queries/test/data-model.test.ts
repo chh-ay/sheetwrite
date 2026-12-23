@@ -43,7 +43,6 @@ const snapshot = (): WorkbookSnapshot => ({
         key,
         header: key,
         width: 80,
-        type: "text" as const,
       })),
       tables: [
         {

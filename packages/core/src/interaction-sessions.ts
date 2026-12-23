@@ -589,7 +589,6 @@ export class InteractionSessions {
           cell.error ??
           cellEditText(
             cell.resolved,
-            column.type,
             cellLook(column, cell.style).numberFormat,
             column.numberLocale,
           ),
@@ -885,9 +884,7 @@ export class InteractionSessions {
             locale: column?.numberLocale,
           };
           const text =
-            typeof input === "string"
-              ? input
-              : entryText(value, column?.type ?? "text", shown.numberFormat, shown.locale);
+            typeof input === "string" ? input : entryText(value, shown.numberFormat, shown.locale);
           this.alert_entry(rule, entry, text, shown);
           return;
         }
@@ -1037,10 +1034,7 @@ export class InteractionSessions {
     const current = cell.resolved;
     const { numberFormat: number_format } = cellLook(column, cell.style);
     const text =
-      initial ??
-      formula ??
-      cell.error ??
-      cellEditText(current, column.type, number_format, column.numberLocale);
+      initial ?? formula ?? cell.error ?? cellEditText(current, number_format, column.numberLocale);
 
     // A typed character opens the editor with a new entry.
     const opened: OpenedCell | undefined =
@@ -1166,7 +1160,6 @@ export class InteractionSessions {
     this.editor.begin({
       row: edit_cell.row,
       col: edit_cell.col,
-      type: column.type,
       initial: text,
       // F2 and double-click put the caret at the end, as in Excel.
       selectAll: focus && select_all,
@@ -1245,7 +1238,7 @@ export class InteractionSessions {
       underline === "double" || underline === "doubleAccounting" ? "double" : "",
     ];
     return {
-      align: cellAlign(style, shown, column.type),
+      align: cellAlign(style, shown),
       font: fontFor(theme, style, this.deps.zoom()),
       color: style.color ?? theme.fg,
       decoration: lines.filter(Boolean).join(" ") || "none",

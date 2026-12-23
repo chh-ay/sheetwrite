@@ -78,8 +78,8 @@ const grid = createGrid(host, {
     sheets: [{
       id: "sheet1", name: "Sheet1", rowCount: 1,
       columns: [
-        { key: "region", header: "Region", type: "text", width: 120 },
-        { key: "rate", header: "Rate %", type: "number", width: 120 },
+        { key: "region", header: "Region", width: 120 },
+        { key: "rate", header: "Rate %", width: 120 },
       ],
     }],
   },

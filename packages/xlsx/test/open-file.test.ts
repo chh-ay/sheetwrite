@@ -33,6 +33,8 @@ const FIXTURES = [
   "libreoffice-rich.xlsx",
   "preserve-WithChart.xlsx",
   "preserve-ExcelPivotTableSample.xlsx",
+  "sheetwrite-0.8.1-column-types.xlsx",
+  "sheetwrite-0.8.1-cell-formats.xlsx",
   // Its pivots stand only in Sheetwrite's metadata.
   "../../../../test/fixtures/excel-checks/model-sheetwrite-export.xlsx",
 ];
@@ -82,8 +84,8 @@ async function opens_as_its_snapshot(bytes: Uint8Array): Promise<void> {
 
     // Cells that go straight to the store also name what their column says anyway.
     const [opened, expected] = [grid.exportSnapshot(), loaded.exportSnapshot()];
-    trimCellStyles(opened.sheets);
-    trimCellStyles(expected.sheets);
+    trimCellStyles(opened.sheets, new Set());
+    trimCellStyles(expected.sheets, new Set());
     expect(opened).toEqual(expected);
   } finally {
     loaded.destroy();

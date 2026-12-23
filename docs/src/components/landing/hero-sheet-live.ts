@@ -92,12 +92,7 @@ export interface HeroSheetLive {
  */
 function plan_workbook(host: HTMLElement): Workbook {
   const widths = planColumnWidths(host.clientWidth);
-  const column = (key: PlanColumn, type: "text" | "number") => ({
-    key,
-    header: "",
-    width: widths[key],
-    type,
-  });
+  const column = (key: PlanColumn) => ({ key, header: "", width: widths[key] });
   const empty_columns = Math.max(
     0,
     Math.ceil((host.clientWidth - PLAN_ROW_HEADER_PX) / PLAN_EMPTY_COLUMN_PX) + 1 - DATA_COLUMNS,
@@ -111,15 +106,14 @@ function plan_workbook(host: HTMLElement): Workbook {
         name: "Plan",
         rowCount: PLAN_ROWS,
         columns: [
-          column("region", "text"),
-          column("units", "number"),
-          column("price", "number"),
-          column("revenue", "number"),
+          column("region"),
+          column("units"),
+          column("price"),
+          column("revenue"),
           ...Array.from({ length: empty_columns }, (_, index) => ({
             key: `empty-${index}`,
             header: "",
             width: PLAN_EMPTY_COLUMN_PX,
-            type: "number" as const,
           })),
         ],
       },

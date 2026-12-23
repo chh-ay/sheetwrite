@@ -35,7 +35,6 @@ const columns = (count: number): Column[] =>
     key: `c${index}`,
     header: `C${index}`,
     width: 80,
-    type: "text" as const,
   }));
 
 const sales_table = (): WorkbookTable => ({
@@ -369,7 +368,7 @@ describe("pivot structural rewrites", () => {
         op: "addColumns",
         sheet: "data",
         at: 1,
-        columns: [{ key: "new", header: "New", width: 80, type: "text" }],
+        columns: [{ key: "new", header: "New", width: 80 }],
       },
       { start: { row: 0, col: 0 }, end: { row: 5, col: 3 } },
       { columns: [2], values: [{ field: 3, aggregation: "SUM", name: "Total" }] },

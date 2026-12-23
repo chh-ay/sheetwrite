@@ -30,8 +30,8 @@ beforeAll(async () => {
 });
 
 const columns: Column[] = [
-  { key: "a", header: "A", width: 80, type: "text" },
-  { key: "b", header: "B", width: 80, type: "number" },
+  { key: "a", header: "A", width: 80 },
+  { key: "b", header: "B", width: 80 },
 ];
 
 const snapshot: WorkbookSnapshot = {

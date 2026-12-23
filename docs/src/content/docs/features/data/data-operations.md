@@ -34,8 +34,8 @@ host.style.height = "320px";
 const workbook: Workbook = {
   activeSheet: "s",
   sheets: [{ id: "s", name: "Sales", rowCount: 2, columns: [
-    { key: "customer", header: "Customer", width: 140, type: "text" },
-    { key: "total", header: "Total", width: 100, type: "number" },
+    { key: "customer", header: "Customer", width: 140 },
+    { key: "total", header: "Total", width: 100 },
   ] }],
 };
 await initSheetwrite();

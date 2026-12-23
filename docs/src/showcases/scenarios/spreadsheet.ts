@@ -54,12 +54,7 @@ const TOTAL_STYLE: CellStyle = {
 const CURRENCY = "$#,##0.00";
 const SHARE = "0.0%";
 
-const column = (key: string, header: string, width: number, type: "text" | "number" = "text") => ({
-  key,
-  header,
-  width,
-  type,
-});
+const column = (key: string, header: string, width: number) => ({ key, header, width });
 
 /** G3: the revenue of the second order, which the note explains. */
 const SALES_NOTE_CELL = { sheet: SALES_SHEET, row: 2, col: 6 } as const;
@@ -76,13 +71,13 @@ export function salesWorkbook(): Workbook {
         // Header, orders, and one empty row where AutoSum can total a column.
         rowCount: SALES_ROWS + 2,
         columns: [
-          column("date", "Date", 96, "number"),
+          column("date", "Date", 96),
           column("region", "Region", 88),
           column("rep", "Rep", 88),
           column("product", "Product", 120),
-          column("units", "Units", 72, "number"),
-          column("price", "Unit price", 96, "number"),
-          column("revenue", "Revenue", 112, "number"),
+          column("units", "Units", 72),
+          column("price", "Unit price", 96),
+          column("revenue", "Revenue", 112),
         ],
         // One note, so the amber corner and its hover card have something to show.
         notes: [{ addr: SALES_NOTE_CELL, text: SALES_NOTE_TEXT }],
@@ -93,16 +88,16 @@ export function salesWorkbook(): Workbook {
         rowCount: REGIONS.length + 2,
         columns: [
           column("region", "Region", 112),
-          column("units", "Units", 88, "number"),
-          column("revenue", "Revenue", 120, "number"),
-          column("share", "Share", 88, "number"),
+          column("units", "Units", 88),
+          column("revenue", "Revenue", 120),
+          column("share", "Share", 88),
         ],
       },
       {
         id: TARGETS_SHEET,
         name: "Targets",
         rowCount: REGIONS.length + 2,
-        columns: [column("region", "Region", 112), column("target", "Target", 120, "number")],
+        columns: [column("region", "Region", 112), column("target", "Target", 120)],
       },
     ],
   };

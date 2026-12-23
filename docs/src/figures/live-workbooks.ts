@@ -45,9 +45,9 @@ const LIVE_WORKBOOKS: Readonly<Record<string, () => LiveWorkbook>> = {
           name: "Orders",
           rowCount: 12,
           columns: [
-            { key: "month", header: "Month", width: 80, type: "text" },
-            { key: "region", header: "Region", width: 96, type: "text" },
-            { key: "revenue", header: "Revenue", width: 120, type: "number" },
+            { key: "month", header: "Month", width: 80 },
+            { key: "region", header: "Region", width: 96 },
+            { key: "revenue", header: "Revenue", width: 120 },
           ],
           pivots: [
             {
@@ -87,8 +87,8 @@ const LIVE_WORKBOOKS: Readonly<Record<string, () => LiveWorkbook>> = {
           name: "Revenue",
           rowCount: CHART_SHEET_ROWS,
           columns: [
-            { key: "month", header: "Month", width: 96, type: "text" },
-            { key: "revenue", header: "Revenue", width: 120, type: "number" },
+            { key: "month", header: "Month", width: 96 },
+            { key: "revenue", header: "Revenue", width: 120 },
           ],
           charts: [
             {
@@ -155,7 +155,6 @@ function workbook_of_cells(cells: SheetCells, rows: number): LiveWorkbook {
       key: `column${column}`,
       header: "",
       width: Math.max(least, longest * character + padding),
-      type: "general" as const,
     };
   });
   return {

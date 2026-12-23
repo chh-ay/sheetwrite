@@ -360,7 +360,6 @@ function create_store(sheet: CsvSheet, name: string, options: CsvOpenOptions): S
             key: colToA1(index),
             header: colToA1(index),
             width: DEFAULT_COL_WIDTH,
-            type: "general",
             ...(options.locale === undefined ? {} : { numberLocale: options.locale }),
           })),
         },

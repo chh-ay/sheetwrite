@@ -26,7 +26,7 @@ const store = new SheetwriteStore({
       id: "sales",
       name: "Sales",
       rowCount: 1,
-      columns: [{ key: "amount", header: "Amount", width: 80, type: "number" }],
+      columns: [{ key: "amount", header: "Amount", width: 80 }],
     },
   ],
 });

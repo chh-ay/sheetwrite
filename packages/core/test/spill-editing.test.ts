@@ -200,7 +200,7 @@ const cases: EditingCase[] = [
         op: "addColumns",
         sheet: "s1",
         at: 2,
-        columns: [{ key: "inserted", header: "Inserted", type: "number", width: 100 }],
+        columns: [{ key: "inserted", header: "Inserted", width: 100 }],
       },
     ],
     expected: original,

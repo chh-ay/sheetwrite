@@ -24,7 +24,7 @@ async function open(page: Page) {
       id: sheet,
       name: "Dialogs",
       rowCount: 20,
-      columns: [{ key: "item", header: "Item", width: 120, type: "text" }],
+      columns: [{ key: "item", header: "Item", width: 120 }],
     });
     grid.setActiveSheet(sheet);
     grid.applyTransaction({
@@ -76,8 +76,8 @@ test("Data › Custom Sort is Excel's modal Sort dialog, and OK sorts as one und
       name: "Sort",
       rowCount: 20,
       columns: [
-        { key: "item", header: "Item", width: 120, type: "text" },
-        { key: "qty", header: "Qty", width: 80, type: "number" },
+        { key: "item", header: "Item", width: 120 },
+        { key: "qty", header: "Qty", width: 80 },
       ],
     });
     grid.setActiveSheet("sort");

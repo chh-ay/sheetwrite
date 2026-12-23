@@ -36,7 +36,7 @@ function sheet(
     order: 0,
     visibility,
     rowCount: formulas.length,
-    columns: [{ key: "a", header: "A", width: 100, type: "text" }],
+    columns: [{ key: "a", header: "A", width: 100 }],
     cells: [
       {
         startRow: 0,

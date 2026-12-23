@@ -50,8 +50,8 @@ const workbook: Workbook = {
       name: "Sheet1",
       rowCount: 4,
       columns: [
-        { key: "region", header: "Region", width: 180, type: "text" },
-        { key: "sales", header: "Sales", width: 100, type: "number" },
+        { key: "region", header: "Region", width: 180 },
+        { key: "sales", header: "Sales", width: 100 },
       ],
     },
   ],

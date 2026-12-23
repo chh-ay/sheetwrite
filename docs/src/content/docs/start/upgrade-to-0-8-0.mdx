@@ -530,12 +530,12 @@ A host that opens links itself keeps its 0.7.4 behavior with
 `hyperlinkActivation: "event-only"`. Or it keeps the default and takes over
 only the links it handles:
 
-```ts compile title="Open mail links in the host"
-import { createGrid, initSheetwrite, type Workbook } from "@sheetwrite/core";
+```js partial="0.8 code; a column no longer has a type" title="Open mail links in the host"
+import { createGrid, initSheetwrite } from "@sheetwrite/core";
 
-const host = document.querySelector<HTMLElement>("#grid");
+const host = document.querySelector("#grid");
 if (host === null) throw new Error("Missing #grid host");
-const workbook: Workbook = {
+const workbook = {
   activeSheet: "s1",
   sheets: [
     {

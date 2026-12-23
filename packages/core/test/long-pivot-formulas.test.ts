@@ -40,7 +40,6 @@ beforeEach(async () => {
     key,
     header: key,
     width: 80,
-    type: "text" as const,
   }));
   store = new SheetwriteStore({
     activeSheet: "data",

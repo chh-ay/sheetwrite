@@ -26,8 +26,8 @@ const workbook: Workbook = {
       name: "Products",
       rowCount: 2,
       columns: [
-        { key: "name", header: "Name", width: 180, type: "text" },
-        { key: "price", header: "Price", width: 100, type: "currency" },
+        { key: "name", header: "Name", width: 180 },
+        { key: "price", header: "Price", width: 100 },
       ],
     },
   ],

@@ -55,8 +55,8 @@ const workbook: Workbook = {
       name: "Sheet1",
       rowCount: 5,
       columns: [
-        { key: "item", header: "Item", width: 160, type: "text", headerStyle: { bold: true } },
-        { key: "qty", header: "Qty", width: 100, type: "number", cellStyle: { align: "right" } },
+        { key: "item", header: "Item", width: 160, headerStyle: { bold: true } },
+        { key: "qty", header: "Qty", width: 100, cellStyle: { align: "right" } },
       ],
     },
   ],
@@ -298,8 +298,8 @@ class SalesGrid extends HTMLElement {
             name: "Sales",
             rowCount: 3,
             columns: [
-              { key: "product", header: "Product", width: 180, type: "text" },
-              { key: "amount", header: "Amount", width: 100, type: "number" },
+              { key: "product", header: "Product", width: 180 },
+              { key: "amount", header: "Amount", width: 100 },
             ],
           },
         ],

@@ -44,7 +44,7 @@ const grid = createGrid(host, {
     sheets: [{
       id: "sheet1", name: "Sheet1", rowCount: 1,
       columns: [
-        { key: "result", header: "Result", type: "number", width: 120 },
+        { key: "result", header: "Result", width: 120 },
       ],
     }],
   },

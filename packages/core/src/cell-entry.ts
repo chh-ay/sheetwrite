@@ -3,7 +3,7 @@
 
 import { cellEditText, type ParsedEntry, parseCellEntry } from "./cell-input.js";
 import { cellLook } from "./cell-look.js";
-import type { CellFormat, CellScalar, CellStyle, CellValue, Column } from "./types/cell.js";
+import type { CellScalar, CellStyle, CellValue, Column } from "./types/cell.js";
 
 /** What a cell held when its editor opened, and the text it opened with. */
 export interface OpenedCell {
@@ -26,12 +26,7 @@ export function typedEntry(
     return { value: { kind: "literal", value: opened.content } };
   }
 
-  return parseCellEntry(
-    input,
-    column?.type ?? "text",
-    cellLook(column, style).numberFormat,
-    column?.numberLocale,
-  );
+  return parseCellEntry(input, cellLook(column, style).numberFormat, column?.numberLocale);
 }
 
 /**
@@ -51,14 +46,13 @@ export function entryStyle(
     : style;
 }
 
-/** The text that enters `value` in a cell of `type`. */
+/** The text that enters `value` in a cell shown in `numberFormat`. */
 export function entryText(
   value: CellValue,
-  type: CellFormat,
   numberFormat: string | undefined,
   locale: string | undefined,
 ): string {
   if (value.kind === "formula") return value.src;
   if (value.kind === "error") return value.error;
-  return value.kind === "literal" ? cellEditText(value.value, type, numberFormat, locale) : "";
+  return value.kind === "literal" ? cellEditText(value.value, numberFormat, locale) : "";
 }

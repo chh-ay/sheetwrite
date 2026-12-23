@@ -43,8 +43,8 @@ const grid = createGrid(host, {
     sheets: [{
       id: "sheet1", name: "Sheet1", rowCount: 3,
       columns: [
-        { key: "a", header: "A", type: "number", width: 120 },
-        { key: "result", header: "Result", type: "number", width: 120 },
+        { key: "a", header: "A", width: 120 },
+        { key: "result", header: "Result", width: 120 },
       ],
     }],
   },
@@ -116,7 +116,7 @@ Errors are values for display and dependency propagation, not `NaN` or blank ren
 
 Coercion follows these documented rules:
 
-- Arithmetic converts numeric text and booleans (`TRUE = 1`, `FALSE = 0`); nonnumeric text returns `#VALUE!`. Numeric text is what `VALUE` reads, as Excel (English, United States) reads it:
+- Arithmetic converts numeric text and booleans (`TRUE = 1`, `FALSE = 0`); nonnumeric text returns `#VALUE!`. Numeric text is what `VALUE` reads, as Excel (English, United States) reads it. The rule is the same in every country, so `="1,5"+1` is `#VALUE!`; [Text in calculations](/docs/features/formatting/number-formats/#text-in-calculations) says why and what to use instead:
   - a number with `,` group separators, a sign, `$` or `€`, parentheses for a negative, or `%` (`1,234.5%`, `-$5`, `($1,234.50)`, `5 €`);
   - a whole number and a fraction (`1 1/2`);
   - a date in digits or with a month name (`2024-01-31`, `1/31/2024`, `1/31/24`, `Jan 15, 2024`, `15-Jan-2024`, `Sept-2024`); a month and a day without a year (`1/31`, `Jan 15`) fall in the current year;

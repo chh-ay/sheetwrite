@@ -47,7 +47,6 @@ async function setup(external_links?: ExternalLink[], resolve?: ExternalLinkReso
         columns: ["a", "b"].map((key) => ({
           key,
           header: key.toUpperCase(),
-          type: "text" as const,
           width: 100,
         })),
       },

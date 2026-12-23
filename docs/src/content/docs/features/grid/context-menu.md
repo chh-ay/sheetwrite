@@ -41,7 +41,7 @@ host.style.height = "320px";
 
 const workbook: Workbook = {
   activeSheet: "people",
-  sheets: [{ id: "people", name: "People", rowCount: 1, columns: [{ key: "name", header: "Name", type: "text", width: 160 }] }],
+  sheets: [{ id: "people", name: "People", rowCount: 1, columns: [{ key: "name", header: "Name", width: 160 }] }],
 };
 
 const contextMenu: ContextMenuItems = (context) => [

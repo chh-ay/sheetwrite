@@ -84,7 +84,6 @@ function budget_workbook(host_width: number): Workbook {
     key: `c${index}`,
     header: colToA1(index),
     width,
-    type: index < FIRST_QUARTER_COL ? ("text" as const) : ("number" as const),
     ...(index < FIRST_QUARTER_COL ? {} : { numberFormat: "$#,##0" }),
   }));
   fitColumnsToHost(columns, host_width, BUDGET_ROWS_USED);

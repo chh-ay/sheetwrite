@@ -42,7 +42,7 @@ const one_sheet = (body: string, options: Omit<RawXlsxOptions, "sheets"> = {}) =
 const number_sheet = () =>
   sheet("s", "Sheet1", [], {
     rowCount: 2,
-    columns: [{ key: "a", header: "A", width: 80, type: "number" }],
+    columns: [{ key: "a", header: "A", width: 80 }],
   });
 const round_trip = async (bytes: Uint8Array) =>
   backend.fromXlsxWorkbook(await backend.toXlsxWorkbook(await backend.fromXlsxWorkbook(bytes)));

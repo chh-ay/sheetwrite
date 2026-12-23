@@ -8,7 +8,7 @@ export const workbook: Workbook = {
       id: "fixture",
       name: "Fixture",
       rowCount: 2,
-      columns: [{ key: "value", header: "Value", width: 120, type: "text" }],
+      columns: [{ key: "value", header: "Value", width: 120 }],
     },
   ],
 };
