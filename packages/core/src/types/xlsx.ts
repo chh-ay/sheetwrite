@@ -2,6 +2,7 @@
 // No runtime values live here.
 
 import type { CheckedSnapshot } from "../snapshot-check.js";
+import type { XlsxStoreCells } from "../xlsx-store-cells.js";
 import type { CellScalar } from "./cell.js";
 import type { ChartView } from "./chart.js";
 import type { SheetId } from "./coordinates.js";
@@ -38,8 +39,6 @@ export interface XlsxResourceLimits {
   maxCells: number;
   /** Aggregate merged ranges; defaults to 100,000. */
   maxMerges: number;
-  /** Shared-string table entries; defaults to 1,000,000. */
-  maxSharedStrings: number;
   /** Style-related records; defaults to 65,536. */
   maxStyles: number;
   /**
@@ -149,16 +148,6 @@ export interface XlsxWorkbookOptions {
    * unchanged since import.
    */
   powerQuery?: PowerQueryCodec;
-  /**
-   * How export compresses the parts of the file; import ignores it.
-   * `"deterministic"`, the default, uses the bundled `fflate` codec, so one
-   * workbook gives the same bytes in every runtime. `"native"` uses the
-   * runtime's `CompressionStream` where it has one, and `fflate` elsewhere.
-   * It is faster, but the compressed bytes differ between runtimes and can
-   * change when the runtime is updated. The parts of the file, and what Excel
-   * reads from them, are the same.
-   */
-  compression?: "deterministic" | "native";
 }
 
 /** @internal One installed spill and the values it shows now. */
@@ -183,24 +172,6 @@ export interface XlsxFormulaValueExport {
   readonly col: number;
   /** The formula's value, as the grid shows it. */
   readonly value: CellScalar;
-  /**
-   * For a formula that shows `#SPILL!` because something blocks its spill:
-   * the rows and columns the spill would cover. Excel files keep the size
-   * beside the error.
-   */
-  readonly blockedSpill?: { readonly rows: number; readonly cols: number };
-  /**
-   * For a formula that shows `#CALC!` by itself, not passed on from another
-   * cell: why, as the sub-type Excel files keep beside the error (1 a nested
-   * array, 3 an empty array, 24 a LAMBDA that nothing called).
-   */
-  readonly calcSubType?: number;
-  /**
-   * Whether Excel calculates the formula always: it is volatile, part of a
-   * circular reference or a blocked spill, or reads such a formula. Excel
-   * stores it `ca="1"`.
-   */
-  readonly calculateAlways?: true;
 }
 
 /**
@@ -209,6 +180,13 @@ export interface XlsxFormulaValueExport {
  */
 export interface XlsxWorkbookExportContext {
   readonly sourceTracked?: boolean;
+  /**
+   * The cells of the workbook, which the snapshot then has only in part. Only a backend with
+   * `writesStoreCells` gets them.
+   *
+   * @internal
+   */
+  readonly cells?: XlsxStoreCells;
   /** Static content of each dashboard sheet, which only core can compute. */
   readonly dashboards?: readonly DashboardExport[];
   /**
@@ -228,16 +206,9 @@ export interface XlsxWorkbookExportContext {
   readonly chartViews?: ReadonlyMap<SheetId, ReadonlyMap<string, ChartView>>;
   /** The rows each worksheet AutoFilter hides, by sheet; Excel stores them hidden. */
   readonly filteredRows?: ReadonlyMap<SheetId, readonly number[]>;
-  /**
-   * The installed spills of each worksheet, by sheet. Excel marks their
-   * formulas as dynamic arrays and keeps their values in the covered cells.
-   */
+  /** The installed spills of each worksheet, by sheet, when the workbook has a data model. */
   readonly spills?: ReadonlyMap<SheetId, readonly XlsxSpillExport[]>;
-  /**
-   * The current value of each worksheet formula and cell reference, by sheet.
-   * Excel files cache them in each formula cell, so previews and readers that
-   * don't calculate show the values.
-   */
+  /** The value of each worksheet formula, by sheet, when the workbook has a data model. */
   readonly formulaValues?: ReadonlyMap<SheetId, readonly XlsxFormulaValueExport[]>;
   /**
    * The values of each calculated column of the data model, by its ID, one
@@ -251,6 +222,13 @@ export interface XlsxWorkbookExportContext {
 export interface XlsxWorkbookBackend {
   /** Short backend name; failures carry it in their `context.backend`. */
   name: string;
+  /**
+   * Whether the backend writes the cells of `XlsxWorkbookExportContext.cells`. Any other backend
+   * gets snapshots with all cells.
+   *
+   * @internal
+   */
+  readonly writesStoreCells?: boolean;
   /** Writes a whole workbook snapshot, formulas included, to `.xlsx` bytes. */
   toXlsxWorkbook(
     snapshot: WorkbookSnapshot,

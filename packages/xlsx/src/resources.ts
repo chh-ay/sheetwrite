@@ -20,8 +20,6 @@ import {
 } from "@sheetwrite/core/codec";
 
 import type { FormulaSpellings } from "./formula.js";
-import type { RichErrorValues } from "./rich-errors.js";
-import type { SharedStringTable } from "./writer-strings.js";
 
 export interface XlsxCodecContext {
   readonly operation: "import" | "export";
@@ -41,10 +39,6 @@ export interface XlsxCodecContext {
   externalFormula?: (formula: string) => string;
   /** On export, a cell formula on the named sheet with its GETPIVOTDATA calls over model pivots in Excel's model names. */
   modelFormula?: (formula: string, sheet: string) => string;
-  /** On export, the table that worksheet text cells refer to. */
-  sharedStrings?: SharedStringTable;
-  /** On export, the rich error values that worksheet error cells refer to. */
-  richErrorValues?: RichErrorValues;
 }
 
 /** Warnings one conversion reports, so a hostile file cannot flood the host callback. */
@@ -226,19 +220,25 @@ export function assertResource(
   }
 }
 
+/** What `context` allows, for a snapshot in the engine. */
+export function engineSnapshotLimits(
+  context: XlsxCodecContext,
+): NonNullable<SnapshotValidationOptions["resourceLimits"]> {
+  return {
+    maxSheets: context.limits.maxSheets,
+    maxRowsPerSheet: context.limits.maxRowsPerSheet,
+    maxColumnsPerSheet: context.limits.maxColumnsPerSheet,
+    maxLogicalCellsPerSheet: context.limits.maxRowsPerSheet * context.limits.maxColumnsPerSheet,
+    maxMetadataEntries: Number.MAX_SAFE_INTEGER,
+    maxSerializedBytes: context.limits.maxTotalUncompressedBytes,
+  };
+}
+
 /** The snapshot options of the codec: its own limits, without live dense-store allocation ceilings. */
 function codec_snapshot_options(context: XlsxCodecContext): SnapshotValidationOptions {
   return {
     storage: "paged",
-    resourceLimits: {
-      maxSheets: context.limits.maxSheets,
-      maxRowsPerSheet: context.limits.maxRowsPerSheet,
-      maxColumnsPerSheet: context.limits.maxColumnsPerSheet,
-      maxLogicalCellsPerSheet: context.limits.maxRowsPerSheet * context.limits.maxColumnsPerSheet,
-      maxDenseCells: 0,
-      maxMetadataEntries: Number.MAX_SAFE_INTEGER,
-      maxSerializedBytes: context.limits.maxTotalUncompressedBytes,
-    },
+    resourceLimits: { ...engineSnapshotLimits(context), maxDenseCells: 0 },
   };
 }
 

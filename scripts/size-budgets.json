@@ -1,12 +1,12 @@
 {
-  "reason": "First load, primary and xlsxImport: #2263's build in CI (584,155 B, 568,063 B and 104,008 B) plus the 5,831 B and 2,220 B that the next merge batch adds (the difference between two builds on one machine), plus the fixed headroom of 2,048 B that pull requests share. Most of the growth is the record of which of two overlapping spilled arrays holds a cell, in the engine and in the XLSX import (#2250), and lookups that index a list of formulas (#2245). The other modules keep the budgets they had.",
+  "reason": "First load and primary: #2249's build in CI (590,534 B and 572,647 B) plus the 1,651 B that the next merge batch adds (the difference between two builds on one machine), plus the fixed headroom of 2,048 B that pull requests share. The growth is mostly #2268: a range is cut to its sheet in one place, and cells past the edge are empty. The other modules keep the budgets they had. `xlsxExport` is new (#2249): it writes the cells of .xlsx files and loads only for an export. What import and export share moves from `xlsxImport` to `xlsx`, and a table that only `engineering` reads moves there from the primary; these budgets follow the difference between two builds on one machine.",
   "engine": {
-    "firstLoadBrotliBytes": 592034,
+    "firstLoadBrotliBytes": 594233,
     "modules": {
-      "primary": 575942,
+      "primary": 576346,
       "stats": 27472,
       "finance": 24291,
-      "engineering": 15029,
+      "engineering": 17532,
       "math": 17796,
       "array": 23383,
       "lambda": 10653,
@@ -14,14 +14,15 @@
       "dates": 8217,
       "database": 5508,
       "pivot": 111361,
-      "xlsx": 17931,
+      "xlsx": 23367,
       "memory": 36781,
       "dax": 55536,
       "forecast": 22219,
       "csv": 35450,
       "objects": 117031,
       "search": 12466,
-      "xlsxImport": 108276
+      "xlsxExport": 67938,
+      "xlsxImport": 96087
     }
   }
 }

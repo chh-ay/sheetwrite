@@ -149,20 +149,15 @@ const auditedExport: SheetwriteAddon = {
 await initSheetwrite({ addons: [xlsxAddon(), auditedExport] });
 ```
 
-To replace a part, implement `XlsxWorkbookBackend`, `XlsxTableExportBackend` or `XlsxTableImportBackend`. `@sheetwrite/xlsx` is the only package that implements them. It reads and writes the file format itself, with resource limits, and uses `fflate` for ZIP compression. Import unzips with the runtime's `DecompressionStream` when there is one. If that rejects a file inside the ZIP, `fflate` reads it again and decides, so the same files import in every runtime.
+To replace a part, implement `XlsxWorkbookBackend`, `XlsxTableExportBackend` or `XlsxTableImportBackend`. `@sheetwrite/xlsx` is the only package that implements them. It reads and writes the file format itself, with resource limits. Import unzips with the runtime's `DecompressionStream` when there is one. If that rejects a file inside the ZIP, `fflate` reads it again and decides, so the same files import in every runtime.
 
 ## Options and limits
 
 Every XLSX function takes `XlsxWorkbookOptions`: `maxCells`, `resourceLimits`, `signal`, `onWarning` and `powerQuery` (to read and write saved Power Query queries). Read [resource limits and streaming](/docs/import-export/large-files-and-streaming/#resource-limits) before you raise a limit. An export that is not streamed holds the whole file in memory.
 
-Export also takes `compression`, which import ignores:
+One workbook gives the same bytes in every runtime, so you can compare or hash saved files. A cell with `NOW` or `RAND` changes them, and so does Excel's data model, which gets new IDs with each export.
 
-| `compression` | Result |
-| --- | --- |
-| `"deterministic"` (default) | The bundled `fflate` codec compresses the file. One workbook gives the same bytes in every runtime. |
-| `"native"` | The runtime's `CompressionStream` compresses the file where it has one, `fflate` elsewhere. Export is faster: measured before release 0.7.0, a 50,000-row workbook took 12% less time in Bun and 29% less in Node. The compressed bytes differ between runtimes and can change when the runtime is updated. |
-
-With either value the file holds the same parts, and Excel reads the same workbook from it. Use `"native"` when export speed matters more than identical bytes, for example for downloads; keep the default when you compare or hash saved files. `toXlsxWorkbook`, `toXlsxWorkbookStream`, `toXlsxTable` and `toXlsxTableStream` all take it.
+Editing goes on while a file is made. If the workbook changes before `toXlsxWorkbook` is done, it starts again, so the file never mixes two states. After the second restart it goes on from a copy of the cells.
 
 The [`@sheetwrite/xlsx` API](/docs/api/xlsx/) and
 [`toXlsxWorkbook`](/docs/api/core/to-xlsx-workbook/) list every option.

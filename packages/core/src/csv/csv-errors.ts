@@ -1,5 +1,5 @@
 import { cellA1 } from "../a1.js";
-import { engineGeneration, isEngineTrap, stopEngine } from "../engine.js";
+import { engineFailure } from "../engine.js";
 import { errorMessage } from "../error-text.js";
 import { SheetwriteError, type SheetwriteErrorOperation } from "../errors.js";
 import type { CsvLimits } from "../types/csv.js";
@@ -82,9 +82,4 @@ function read_failure([, name, row, column]: RegExpExecArray, limits: CsvLimits)
 export function importFailure(error: unknown, limits: CsvLimits, generation: number): unknown {
   const refusal = error instanceof Error ? REFUSAL.exec(error.message) : null;
   return refusal ? read_failure(refusal, limits) : engineFailure(error, generation);
-}
-
-/** Stops the engine for a trap; every other error is thrown as it is. */
-export function engineFailure(error: unknown, generation: number = engineGeneration()): unknown {
-  return isEngineTrap(error) ? stopEngine(error, generation) : error;
 }

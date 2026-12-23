@@ -21,138 +21,6 @@
       "reason": "Behavior is verified by stable-identity, projection-order, and reconciliation contracts"
     },
     {
-      "path": "packages/core/src/datasource-requests.ts",
-      "reason": "Type-only module is verified by package and consumer typechecks"
-    },
-    {
-      "path": "packages/core/src/dialog-host.ts",
-      "reason": "Type-only module is verified by package and consumer typechecks"
-    },
-    {
-      "path": "packages/charts/src/chart-svg-options.ts",
-      "reason": "Type-only module is verified by package and consumer typechecks"
-    },
-    {
-      "path": "packages/core/src/functions/types.ts",
-      "reason": "Type-only modules are verified by package and consumer typechecks"
-    },
-    {
-      "path": "packages/core/src/store/apply-options.ts",
-      "reason": "Type-only module is verified by package and consumer typechecks"
-    },
-    {
-      "path": "packages/xlsx/src/reader-types.ts",
-      "reason": "Type-only module is verified by package and consumer typechecks"
-    },
-    {
-      "path": "packages/core/src/types.ts",
-      "reason": "Type-only module is verified by package and consumer typechecks"
-    },
-    {
-      "path": "packages/core/src/types/addon.ts",
-      "reason": "Type-only modules are verified by package and consumer typechecks"
-    },
-    {
-      "path": "packages/core/src/types/cell.ts",
-      "reason": "Type-only modules are verified by package and consumer typechecks"
-    },
-    {
-      "path": "packages/core/src/types/chart.ts",
-      "reason": "Type-only modules are verified by package and consumer typechecks"
-    },
-    {
-      "path": "packages/core/src/types/coordinates.ts",
-      "reason": "Type-only modules are verified by package and consumer typechecks"
-    },
-    {
-      "path": "packages/core/src/types/dashboard.ts",
-      "reason": "Type-only modules are verified by package and consumer typechecks"
-    },
-    {
-      "path": "packages/core/src/clipboard.ts",
-      "reason": "Type-only module is verified by package and consumer typechecks"
-    },
-    {
-      "path": "packages/core/src/types/csv.ts",
-      "reason": "Type-only modules are verified by package and consumer typechecks"
-    },
-    {
-      "path": "packages/core/src/types/problem.ts",
-      "reason": "Type-only modules are verified by package and consumer typechecks"
-    },
-    {
-      "path": "packages/core/src/types/data.ts",
-      "reason": "Type-only modules are verified by package and consumer typechecks"
-    },
-    {
-      "path": "packages/core/src/types/data-model.ts",
-      "reason": "Type-only modules are verified by package and consumer typechecks"
-    },
-    {
-      "path": "packages/core/src/types/document.ts",
-      "reason": "Type-only modules are verified by package and consumer typechecks"
-    },
-    {
-      "path": "packages/core/src/types/external-link.ts",
-      "reason": "Type-only modules are verified by package and consumer typechecks"
-    },
-    {
-      "path": "packages/core/src/types/formula-suggestion.ts",
-      "reason": "Type-only modules are verified by package and consumer typechecks"
-    },
-    {
-      "path": "packages/core/src/types/grid.ts",
-      "reason": "Type-only modules are verified by package and consumer typechecks"
-    },
-    {
-      "path": "packages/core/src/types/notice.ts",
-      "reason": "Type-only modules are verified by package and consumer typechecks"
-    },
-    {
-      "path": "packages/core/src/types/picture.ts",
-      "reason": "Type-only modules are verified by package and consumer typechecks"
-    },
-    {
-      "path": "packages/core/src/types/pivot.ts",
-      "reason": "Type-only modules are verified by package and consumer typechecks"
-    },
-    {
-      "path": "packages/core/src/types/query.ts",
-      "reason": "Type-only modules are verified by package and consumer typechecks"
-    },
-    {
-      "path": "packages/core/src/types/render.ts",
-      "reason": "Type-only modules are verified by package and consumer typechecks"
-    },
-    {
-      "path": "packages/core/src/types/slicer.ts",
-      "reason": "Type-only modules are verified by package and consumer typechecks"
-    },
-    {
-      "path": "packages/core/src/types/store.ts",
-      "reason": "Type-only modules are verified by package and consumer typechecks"
-    },
-    {
-      "path": "packages/core/src/types/table.ts",
-      "reason": "Type-only modules are verified by package and consumer typechecks"
-    },
-    {
-      "path": "packages/core/src/types/transaction.ts",
-      "reason": "Type-only modules are verified by package and consumer typechecks"
-    },
-    {
-      "path": "packages/core/src/types/view-state.ts",
-      "reason": "Type-only modules are verified by package and consumer typechecks"
-    },
-    {
-      "path": "packages/core/src/types/xlsx.ts",
-      "reason": "Type-only modules are verified by package and consumer typechecks"
-    },
-    {
-      "path": "packages/core/src/version-history/types.ts",
-      "reason": "Type-only module is verified by package and consumer typechecks"
-    },
-    {
       "path": "packages/core/src/workbook-table.ts",
       "reason": "Behavior is verified by canonical identity, collision, limit, translation, and mutation contracts"
     },
@@ -169,14 +37,6 @@
       "reason": "Real pointer drags, wheel input and pane presses over a laid-out split are covered by test/browser/split-panes.spec.ts"
     },
     {
-      "path": "packages/core/src/version-history/panel-contract.ts",
-      "reason": "Type-only history panel contract is verified by package and consumer typechecks"
-    },
-    {
-      "path": "packages/queries/src/types.ts",
-      "reason": "Type-only query contracts are verified by package and consumer typechecks"
-    },
-    {
       "path": "packages/svelte/src/Grid.svelte",
       "reason": "Compiled Svelte template coverage does not map faithfully to this source file"
     },
@@ -187,10 +47,6 @@
     {
       "path": "packages/svelte/src/index.ts",
       "reason": "Bun coverage does not map the Svelte entrypoint and compiled templates faithfully"
-    },
-    {
-      "path": "packages/svelte/src/props.ts",
-      "reason": "Type-only Svelte props are verified by package typecheck and framework conformance"
     },
     {
       "path": "packages/wasm/loader-browser.mjs",
