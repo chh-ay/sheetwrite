@@ -63,6 +63,33 @@ fn names_that_use_one_another_are_written_out_once() {
     assert_eq!(shown_text(&store, sheet, 0, 2), "#VALUE!");
 }
 
+/// `SUM` without parentheses is parsed as a name, which has no definition.
+#[test]
+fn a_function_passed_by_its_name_stays_one_beside_offset() {
+    let (mut store, sheet) = data_store();
+    assert!(store.set_named_formula("Amounts", -1, "=OFFSET(Data!$B$1,0,0,3,1)"));
+    for (plain, moving) in [
+        (
+            "=SUM(GROUPBY(A1:A3,B1:B3,SUM))",
+            "=SUM(GROUPBY(A1:A3,OFFSET(B1:B3,0,0),SUM))",
+        ),
+        (
+            "=SUM(GROUPBY(A1:A3,B1:B3,MAX))",
+            "=SUM(GROUPBY(A1:A3,Amounts,MAX))",
+        ),
+        (
+            "=SUM(PIVOTBY(A1:A3,A1:A3,B1:B3,SUM))",
+            "=SUM(PIVOTBY(A1:A3,A1:A3,INDIRECT(\"B1:B3\"),SUM))",
+        ),
+    ] {
+        store.set_formula(sheet, 0, 3, plain, 0);
+        store.set_formula(sheet, 0, 4, moving, 0);
+        let expected = shown_text(&store, sheet, 0, 3);
+        assert!(!expected.starts_with('#'), "{plain}: {expected}");
+        assert_eq!(shown_text(&store, sheet, 0, 4), expected, "{moving}");
+    }
+}
+
 #[test]
 fn a_dynamic_name_reads_the_range_its_formula_returns() {
     let (mut store, sheet) = data_store();

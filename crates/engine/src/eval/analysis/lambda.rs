@@ -281,7 +281,7 @@ impl CallFrame {
     fn charge_too_deep(&self) {
         let work = self.work.get();
         let new_calls = work - self.work_at_too_deep.get();
-        let charge = if new_calls > 0 && new_calls * 2 < self.nesting {
+        let charge = if new_calls > 0 && new_calls * 8 < self.nesting {
             self.levels
         } else {
             0

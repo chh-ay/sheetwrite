@@ -29,6 +29,7 @@ use rustc_hash::FxHashMap;
 
 mod defining;
 mod order;
+mod read;
 pub(crate) mod shapes;
 mod sheets;
 mod size;
@@ -36,6 +37,7 @@ mod tables;
 mod uses;
 
 use order::FormulaPosition;
+use read::{FollowedName, NameRead, NameView};
 use sheets::unquoted_sheet_name;
 use size::{levels, read_size};
 use uses::{
@@ -52,7 +54,7 @@ use crate::calc::{
 };
 use crate::cell_area::area_between;
 use crate::cell_move::{move_cell_refs, CellMove, Fate};
-use crate::eval::place::{current_formula_origin, read_shifted, shifted_cell, shifted_range};
+use crate::eval::place::{current_formula_origin, shifted_cell, shifted_range};
 use crate::formula_rewrite::{write_references_as, Spelling};
 use crate::formula_slots::{FormulaId, FormulaStore};
 use crate::graph::SheetFormulas;
@@ -238,15 +240,6 @@ struct QualifiedUse {
 /// use. No name or sheet handle holds it, and unlike `!`, which a linked
 /// workbook's names hold, it marks no link.
 const QUALIFIED_KEY_SEPARATOR: char = '\u{1}';
-
-/// A name whose formula a cell is reading, and what to put back when the
-/// read ends: the cell that read it before, and the levels open before.
-struct FollowedName<'a> {
-    entry: &'a NameEntry,
-    role_before: EntryRole,
-    open_levels: &'a Cell<usize>,
-    levels_before: usize,
-}
 
 /// A definition's scope, its name's spelling, and the definition.
 pub(super) type DefinitionRow<'a> = (Option<SheetHandle>, &'a str, &'a DefinedName);
@@ -451,29 +444,6 @@ impl NameFacts {
     }
 }
 
-/// What a defined name stands for in the formula being read.
-enum NameView<'a> {
-    /// No definition for the formula's sheet: `#NAME?`. A name met again
-    /// inside its own formula reads as undefined too.
-    Undefined,
-    /// A name of a linked workbook that the link does not hold: `#REF!`, as
-    /// in Excel.
-    Linked,
-    /// The formulas around this name nest past [`NESTED_LEVEL_LIMIT`]: `#NUM!`.
-    TooDeep,
-    /// A range. A name whose formula is one cell or range reference reads as
-    /// one, so functions that take a reference accept it.
-    Range(CellRange),
-    /// The name's formula, the same for every cell that reads it. It reads
-    /// unqualified references on the sheet of the formula that uses it.
-    Formula(&'a Ast),
-    /// The name's formula, read with its relative references moved by the
-    /// reading cell's row and column.
-    Shifted(&'a Ast, (u32, u32)),
-    /// The name's formula placed in a copy for the cell that reads it.
-    Placed(Box<Ast>),
-}
-
 /// What a defined name stands for when it is read with no guard and no copy
 /// ([`NameScope::in_place`]).
 pub(crate) enum InPlace<'a> {
@@ -494,102 +464,6 @@ const fn range_cells(range: &NamedRangeRef) -> CellRange {
         range.row_end,
         range.col_end,
     )
-}
-
-/// One read of a defined name by a formula ([`NameScope::read`]). While it
-/// lives, a use of the name inside the name's own formula, for the same
-/// cell, reads as undefined; dropping it ends that.
-pub(crate) struct NameRead<'a> {
-    view: NameView<'a>,
-    followed: Option<FollowedName<'a>>,
-}
-
-impl<'a> NameRead<'a> {
-    const fn unguarded(view: NameView<'a>) -> Self {
-        Self {
-            view,
-            followed: None,
-        }
-    }
-
-    /// The name's formula: as defined, or placed in a copy for the reading
-    /// cell; `None` for a range or an undefined name. A shifted formula comes
-    /// as defined, so this serves walks of its shape and of the functions it
-    /// calls; what reads its references goes through [`Self::with_formula`].
-    pub(crate) fn formula(&self) -> Option<&Ast> {
-        match &self.view {
-            NameView::Formula(expression) | NameView::Shifted(expression, _) => Some(expression),
-            NameView::Placed(expression) => Some(expression),
-            NameView::Undefined | NameView::Linked | NameView::TooDeep | NameView::Range(_) => None,
-        }
-    }
-
-    /// `read` of the name's formula with its references where the reading
-    /// cell reads them: a shifted formula under its shift, a placed copy
-    /// under none (it is placed already), and a formula every cell reads
-    /// alike under the enclosing shift, which moves none of its references.
-    /// `None` for a range or an undefined name.
-    pub(crate) fn with_formula<T>(&self, read: impl FnOnce(&Ast) -> T) -> Option<T> {
-        match &self.view {
-            NameView::Formula(expression) => Some(read(expression)),
-            NameView::Shifted(expression, shift) => Some(read_shifted(*shift, || read(expression))),
-            NameView::Placed(expression) => Some(read_shifted((0, 0), || read(expression))),
-            NameView::Undefined | NameView::Linked | NameView::TooDeep | NameView::Range(_) => None,
-        }
-    }
-
-    /// The name's formula in a copy placed for the reading cell, for a
-    /// rewrite that evaluates the copy in the name's place.
-    pub(crate) fn placed_formula(&self) -> Option<Ast> {
-        match &self.view {
-            NameView::Formula(expression) => Some((*expression).clone()),
-            NameView::Shifted(expression, (row, column)) => {
-                let mut placed = (*expression).clone();
-                translate_name_refs(&mut placed, *row, *column);
-                Some(placed)
-            }
-            NameView::Placed(expression) => Some((**expression).clone()),
-            NameView::Undefined | NameView::Linked | NameView::TooDeep | NameView::Range(_) => None,
-        }
-    }
-
-    /// The range the name stands for, also when its formula is one
-    /// reference.
-    pub(crate) const fn range(&self) -> Option<CellRange> {
-        match &self.view {
-            NameView::Range(range) => Some(*range),
-            NameView::Undefined
-            | NameView::Linked
-            | NameView::TooDeep
-            | NameView::Formula(_)
-            | NameView::Shifted(..)
-            | NameView::Placed(_) => None,
-        }
-    }
-
-    /// The error the name is: `#NAME?` when undefined, `#REF!` for a linked
-    /// workbook's name the link does not hold, or `#NUM!` when names nest past
-    /// [`NESTED_LEVEL_LIMIT`].
-    pub(crate) const fn error(&self) -> Option<FormulaError> {
-        match &self.view {
-            NameView::Undefined => Some(FormulaError::Name),
-            NameView::Linked => Some(FormulaError::Ref),
-            NameView::TooDeep => Some(FormulaError::Num),
-            NameView::Range(_)
-            | NameView::Formula(_)
-            | NameView::Shifted(..)
-            | NameView::Placed(_) => None,
-        }
-    }
-}
-
-impl Drop for NameRead<'_> {
-    fn drop(&mut self) {
-        if let Some(followed) = &self.followed {
-            followed.entry.role.set(followed.role_before);
-            followed.open_levels.set(followed.levels_before);
-        }
-    }
 }
 
 /// What formulas bind defined names and table references to: the name
@@ -770,7 +644,7 @@ impl<'a> NameScope<'a> {
         let (row, column) = current_formula_origin().unwrap_or_default();
         let cell = (self.sheet, row, column);
         if formula.follows_names && entry.role.get() == EntryRole::FollowedBy(cell) {
-            return NameRead::unguarded(NameView::Undefined);
+            return NameRead::unguarded(NameView::Itself);
         }
         let open_levels = &self.table().open_levels;
         let levels_before = open_levels.get();

@@ -487,7 +487,7 @@ impl CellStore {
             return None;
         }
         let read = self.name_scope(rewrite.at.sheet).read(id);
-        if let Some(error) = read.error() {
+        if let Some(error) = read.chain_error() {
             return Some(Ast::Error(error));
         }
         let mut formula = read.placed_formula()?;
