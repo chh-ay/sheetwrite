@@ -11,12 +11,13 @@ use crate::calc::{parse, parse_a1, Tok};
 use crate::eval::{ast_produces_array, Shapes};
 use crate::formula_tokens::{lex_tolerant, Spanned};
 use crate::sheet_handle::SheetHandle;
-use crate::store::names::{Bindings, NameScope, NamesOnSheet};
+use crate::store::names::{Bindings, NameScope, NamesByValues, NamesOnSheet};
 
 /// The error of a batch with more sources than a `u32` index counts.
 const TOO_MANY_SOURCES: &str = "XLSX formula batch has too many sources";
 
 mod linked_workbooks;
+mod names_written_out;
 mod old_style_reading;
 mod prefixes;
 mod table_references;
@@ -24,6 +25,7 @@ mod trim_refs;
 
 pub(crate) use linked_workbooks::renamed_workbooks;
 
+use names_written_out::with_names_written_out;
 use old_style_reading::LegacyReading;
 use prefixes::{
     future_prefix, is_eta_lambda, strip_optional_prefix, strip_prefix, OPTIONAL_PREFIX,
@@ -290,7 +292,12 @@ impl<'t, 's> TokenView<'t, 's> {
             return Some(self.close(start)? + 1);
         }
         if matches!(tok, Tok::Ident(_, false)) && matches!(self.tok(start + 1), Some(Tok::LParen)) {
-            return Some(self.close(start + 1)? + 1);
+            let mut end = self.close(start + 1)? + 1;
+            // `LAMBDA(x,x*2)(A1)`
+            while matches!(self.tok(end), Some(Tok::LParen)) {
+                end = self.close(end)? + 1;
+            }
+            return Some(end);
         }
         if matches!(tok, Tok::Str(_)) {
             return Some(start + 1);
@@ -342,6 +349,14 @@ impl<'t, 's> TokenView<'t, 's> {
             end += 1;
         }
         Some(end)
+    }
+
+    /// What a call that closes at token `close` is called with in turn, as in `LAMBDA(x,x*2)(A1)`.
+    fn direct_call(&self, close: usize) -> Option<Vec<TokenSpan>> {
+        if !matches!(self.tok(close + 1), Some(Tok::LParen)) {
+            return None;
+        }
+        self.arguments(close + 2, self.close(close + 1)?)
     }
 
     /// The arguments from `start` to the call's closing `close`, each up to
@@ -526,6 +541,23 @@ struct Binding<'a> {
     declaration: usize,
     start: usize,
     end: usize,
+    given: Given,
+}
+
+/// Where a name of a `LET` or `LAMBDA` gets its value.
+#[derive(Clone, Copy)]
+enum Given {
+    /// The argument after a name of a `LET`.
+    Value(TokenSpan),
+    /// Whatever the `LAMBDA` is called with at this position.
+    Parameter(usize),
+}
+
+impl Binding<'_> {
+    /// Whether the token at `index` can use the name.
+    fn covers(&self, index: usize) -> bool {
+        (self.start..self.end).contains(&index)
+    }
 }
 
 struct Frame {
@@ -564,11 +596,17 @@ fn push_bindings<'a>(
                 .get(position + 2)
                 .map_or(end, |argument| argument.0)
         };
+        let given = if lambda {
+            Given::Parameter(position)
+        } else {
+            Given::Value(arguments[position + 1])
+        };
         bindings.push(Binding {
             name: strip_prefix(parameter),
             declaration: start,
             start: scope_start,
             end,
+            given,
         });
     }
 }
@@ -638,7 +676,7 @@ fn optional_parameter<'a>(token: &'a Spanned<'_>) -> Option<&'a str> {
 fn is_local(bindings: &[Binding<'_>], index: usize, name: &str) -> bool {
     bindings.iter().any(|binding| {
         binding.name.eq_ignore_ascii_case(name)
-            && (binding.declaration == index || (binding.start..binding.end).contains(&index))
+            && (binding.declaration == index || binding.covers(index))
     })
 }
 
@@ -689,7 +727,7 @@ fn changed_formula_to_xlsx(
     tables: &FormulaTables<'_>,
     shapes: Shapes<'_>,
 ) -> Option<String> {
-    export_formula(source, tables, shapes).0
+    export_formula(source, tables, shapes, None).0
 }
 
 fn changed_names_in(
@@ -937,18 +975,19 @@ fn dynamic_by_reading(reading: Option<&LegacyReading>, source: &str, shapes: Sha
 
 /// [`changed_formula_to_xlsx`] and [`is_dynamic_array`] of one formula: the
 /// XLSX spelling when it changes, and whether Excel must read the formula as
-/// a dynamic array.
+/// a dynamic array. Without `names`, every name of the workbook stands for one value.
 fn export_formula(
     source: &str,
     tables: &FormulaTables<'_>,
     shapes: Shapes<'_>,
+    names: Option<NamesOnSheet<'_>>,
 ) -> (Option<String>, bool) {
     let tokens = lex_tolerant(source);
     tables.bracketed(source, &tokens).map_or_else(
-        || export_tokens(source, &tokens, tables, shapes),
+        || export_tokens(source, &tokens, tables, shapes, names),
         |bracketed| {
             let (changed, dynamic) =
-                export_tokens(&bracketed, &lex_tolerant(&bracketed), tables, shapes);
+                export_tokens(&bracketed, &lex_tolerant(&bracketed), tables, shapes, names);
             (changed.or(Some(bracketed)), dynamic)
         },
     )
@@ -988,7 +1027,8 @@ pub(crate) fn reads_live_data(source: &str) -> bool {
 /// Spells formulas for a file, one at a time.
 pub(crate) struct FileSpelling {
     tables: FormulaTables<'static>,
-    /// Without a workbook, a name stands for nothing.
+    names: NamesByValues,
+    /// Empty, because `names` says what the names of the workbook stand for.
     bindings: Bindings,
 }
 
@@ -1001,17 +1041,25 @@ pub(crate) struct FileFormulaText {
 }
 
 impl FileSpelling {
-    pub(crate) fn new(table_names: &[String]) -> Self {
+    pub(crate) fn new(table_names: &[String], names: NamesByValues) -> Self {
         Self {
             tables: FormulaTables::new(table_names, ""),
+            names,
             bindings: Bindings::default(),
         }
     }
 
     /// `table` is the name of the table that holds the formula's cell.
-    pub(crate) fn spell(&self, source: &str, table: Option<&str>) -> FileFormulaText {
-        let shapes = Shapes::top(NameScope::new(&self.bindings, SheetHandle::from_raw(0)));
-        let (changed, is_dynamic) = export_formula(source, &self.tables.inside(table), shapes);
+    pub(crate) fn spell(
+        &self,
+        source: &str,
+        sheet: SheetHandle,
+        table: Option<&str>,
+    ) -> FileFormulaText {
+        let shapes = Shapes::top(NameScope::new(&self.bindings, sheet));
+        let tables = self.tables.inside(table);
+        let names = self.names.on_sheet(sheet);
+        let (changed, is_dynamic) = export_formula(source, &tables, shapes, Some(names));
         let mut text = changed.unwrap_or_else(|| source.to_owned());
         if text.starts_with('=') {
             text.remove(0);
@@ -1021,18 +1069,24 @@ impl FileSpelling {
     }
 }
 
-/// [`export_formula`] of a text already lexed into `tokens`, from one legacy
-/// reading.
+/// [`export_formula`] of a text already lexed into `tokens`.
 fn export_tokens(
     source: &str,
     tokens: &[Spanned<'_>],
     tables: &FormulaTables<'_>,
     shapes: Shapes<'_>,
+    names: Option<NamesOnSheet<'_>>,
 ) -> (Option<String>, bool) {
     let view = TokenView::new(tokens);
-    let reading = LegacyReading::of(&view, source, shapes, None);
-    let dynamic = dynamic_by_reading(reading.as_ref(), source, shapes);
-    let changed = match changed_singles_in(source, &view, reading.as_ref()) {
+    // An import reads the names the same way, so it puts back every `@` that is left out here.
+    let reading = LegacyReading::of(&view, source, shapes, names);
+    let dynamic = with_names_written_out(source, &view, shapes, names).map_or_else(
+        || dynamic_by_reading(reading.as_ref(), source, shapes),
+        |written_out| is_dynamic_array(&written_out, shapes),
+    );
+
+    let old_style = reading.as_ref().filter(|_| !dynamic);
+    let changed = match changed_singles_in(source, &view, old_style) {
         // The `@` spellings changed the text, so its names are found in the new text.
         Some(singles) => {
             changed_names_in(&singles, &lex_tolerant(&singles), tables).or(Some(singles))
@@ -1064,7 +1118,7 @@ fn export_formula_batch(
     let mut formulas = Vec::new();
     for ((index, &end), dynamic_slot) in ends.iter().enumerate().zip(dynamic_arrays.iter_mut()) {
         let source = batch_source(joined, &mut previous, end, ascii)?;
-        let (changed, dynamic) = export_formula(source, tables, shapes);
+        let (changed, dynamic) = export_formula(source, tables, shapes, None);
         *dynamic_slot = u8::from(dynamic);
         if let Some(converted) = changed {
             let Some(slot) = changed_indices.get_mut(formulas.len()) else {

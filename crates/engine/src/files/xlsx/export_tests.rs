@@ -9,7 +9,7 @@ use super::export::{
     SheetWriter, WorkbookCells,
 };
 use super::loading_tests::{formula, load, shown};
-use super::test_workbook::write_workbook;
+use super::test_workbook::{write_workbook, write_workbook_with, Extras};
 use crate::sheet_handle::SheetHandle;
 use crate::store::{pivot_tests, CellStore};
 
@@ -223,6 +223,103 @@ fn a_spill_fills_its_area_and_a_blocked_one_says_why() {
         ),
         "{xml}"
     );
+}
+
+/// Without the mark, Excel takes one value of each name for several cells, and the result changes.
+#[test]
+fn a_formula_over_a_name_is_marked_like_one_over_its_cells() {
+    let names = "<definedName name=\"Prices\">Sheet1!$A$1:$A$3</definedName>\
+         <definedName name=\"Same\">Prices</definedName>\
+         <definedName name=\"Moved\">OFFSET(Sheet1!$A$1,0,0,3,1)</definedName>\
+         <definedName name=\"Top\">{1,2}</definedName>\
+         <definedName name=\"Rate\">Sheet1!$A$1</definedName>\
+         <definedName name=\"Own\">Sheet1!$A$1</definedName>\
+         <definedName name=\"Own\" localSheetId=\"0\">Sheet1!$A$1:$A$3</definedName>";
+    let marked = [
+        "=SUM(prices*2)",
+        "=SUM(Same*2)",
+        "=SUM(Moved*2)",
+        "=SUM(Own*2)",
+        "=SUM(Sheet1!Own*2)",
+        "=IFERROR(LET(x,Prices,SUM(x*2)),0)",
+        "=IFERROR(LET(x,A1:A3,SUM(x*2)),0)",
+        "=LAMBDA(x,SUM(x*2))(Prices)",
+        "=LAMBDA(x,SUM(x*2))(A1:A3)",
+        "=LAMBDA(x,SUM(Prices*x))(2)",
+        "=LAMBDA(x,LET(y,x,SUM(y*2)))(Prices)",
+        "=SUM(BYROW(Prices,LAMBDA(x,SUM(x*2))))",
+        "=SUM(Prices*2)+@Prices",
+    ];
+    let plain = [
+        "=SUM(Prices)",
+        "=SUM(Rate*2)",
+        "=SUM(@Prices*2)",
+        "=SUMPRODUCT(Prices*2)",
+        "=SUM(LARGE(Prices,Top))",
+        "=LET(Prices,A1,Prices*2)",
+        "=LAMBDA(Prices,SUM(Prices*2))(2)",
+        "=LAMBDA(x,SUBTOTAL(109,x))(Prices)",
+        "=REDUCE(0,Prices,LAMBDA(a,b,a+b))",
+    ];
+    let file = write_workbook_with(
+        &[
+            "<row r=\"1\"><c r=\"A1\"><v>1</v></c><c r=\"Z1\"><v>0</v></c></row>\
+           <row r=\"2\"><c r=\"A2\"><v>2</v></c></row>\
+           <row r=\"3\"><c r=\"A3\"><v>3</v></c></row>",
+        ],
+        &Extras {
+            names,
+            ..Extras::default()
+        },
+    );
+
+    let (mut store, attached) = load(file);
+    let sheet = attached.sheets[0];
+    let formulas = marked.iter().chain(&plain);
+    for (column, source) in (1..).zip(formulas) {
+        store.set_formula(sheet, 0, column, source, 0);
+    }
+    store.recompute(sheet);
+    let xml = sheet_xml(&export(&mut store, sheet, SheetOptions::default(), 5).file);
+
+    let cells: Vec<_> = xml
+        .split("<c ")
+        .filter(|cell| cell.contains("<f"))
+        .collect();
+    assert_eq!(cells.len(), marked.len() + plain.len());
+    let (with_mark, without) = cells.split_at(marked.len());
+    for (cell, source) in with_mark.iter().zip(marked) {
+        assert!(cell.contains("cm=\"1\""), "{source}: {cell}");
+    }
+    for (cell, source) in without.iter().zip(plain) {
+        assert!(!cell.contains("cm=\"1\""), "{source}: {cell}");
+    }
+}
+
+/// Excel puts an `@` back where it cuts a name for several cells, so a file from Excel keeps its
+/// text. In a `LET` the import can't know that.
+#[test]
+fn an_intersected_name_is_written_as_in_a_file_from_excel() {
+    let file = write_workbook_with(
+        &[
+            "<row r=\"1\"><c r=\"A1\"><v>1</v></c><c r=\"B1\"><f>Prices*2</f></c>\
+           <c r=\"C1\"><v>0</v></c></row><row r=\"3\"><c r=\"A3\"><v>3</v></c></row>",
+        ],
+        &Extras {
+            names: "<definedName name=\"Prices\">Sheet1!$A$1:$A$3</definedName>",
+            ..Extras::default()
+        },
+    );
+
+    let (mut store, attached) = load(file);
+    let sheet = attached.sheets[0];
+    assert_eq!(formula(&store, sheet, 0, 1).as_deref(), Some("=@Prices*2"));
+    store.set_formula(sheet, 0, 2, "=LET(x,1,x+@Prices)", 0);
+    store.recompute(sheet);
+
+    let xml = sheet_xml(&export(&mut store, sheet, SheetOptions::default(), 5).file);
+    assert!(xml.contains("<f>Prices*2</f>"), "{xml}");
+    assert!(xml.contains("+_xlfn.SINGLE(Prices))</f>"), "{xml}");
 }
 
 #[test]

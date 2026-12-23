@@ -179,7 +179,7 @@ fn argument_position(name: &str, func: Option<Func>, index: usize, call: Positio
     clippy::wildcard_enum_match_arm,
     reason = "every other node is as the shape check says; listing them adds nothing"
 )]
-fn stands_for_many(ast: &Ast, shapes: Shapes<'_>) -> bool {
+pub(super) fn stands_for_many(ast: &Ast, shapes: Shapes<'_>) -> bool {
     match ast {
         Ast::Range(row_start, col_start, row_end, col_end, _)
         | Ast::AbsRange(_, row_start, col_start, row_end, col_end, _) => {
@@ -409,6 +409,9 @@ impl LegacyWalk<'_, '_> {
         if let Some(name) = self.view.called_name(start).filter(|_| whole(start + 1)) {
             return self.call(&name, start, end, position);
         }
+        if self.is_called_lambda(start, end) {
+            return self.called_lambda(start, end, position);
+        }
         if self.is_intersected(start, end, position) {
             self.record(start, end, false);
         }
@@ -417,6 +420,33 @@ impl LegacyWalk<'_, '_> {
 
     fn call(&mut self, name: &str, start: usize, end: usize, position: Position) -> Option<()> {
         self.arguments(name, start, end, position)?;
+        if self.is_intersected(start, end, position) {
+            self.record(start, end, false);
+        }
+        Some(())
+    }
+
+    /// Whether the tokens from `start` to `end` are a `LAMBDA` with its values, as in
+    /// `LAMBDA(x,x*2)(A1)`.
+    fn is_called_lambda(&self, start: usize, end: usize) -> bool {
+        let close = self.view.close(start + 1);
+        self.view.calls(start, "LAMBDA")
+            && close.and_then(|lambda_end| self.view.close(lambda_end + 1)) == Some(end - 1)
+    }
+
+    fn called_lambda(&mut self, start: usize, end: usize, position: Position) -> Option<()> {
+        let lambda_end = self.view.close(start + 1)?;
+        self.arguments("LAMBDA", start, lambda_end + 1, position)?;
+
+        let given = if position == Position::Array {
+            Position::Array
+        } else {
+            Position::Reference
+        };
+        for (first, last) in self.view.direct_call(lambda_end)? {
+            self.expression(first, last, given)?;
+        }
+
         if self.is_intersected(start, end, position) {
             self.record(start, end, false);
         }
@@ -439,10 +469,9 @@ impl LegacyWalk<'_, '_> {
     }
 
     fn is_intersected(&self, start: usize, end: usize, position: Position) -> bool {
-        let called = self
-            .view
-            .called_name(start)
-            .filter(|_| self.view.close(start + 1) == Some(end - 1));
+        let called = self.view.called_name(start).filter(|_| {
+            self.view.close(start + 1) == Some(end - 1) || self.is_called_lambda(start, end)
+        });
         let is_reduced = |name: &str| ONE_VALUE_FUNCTIONS.contains(&name);
         let applies = match position {
             Position::Array => false,

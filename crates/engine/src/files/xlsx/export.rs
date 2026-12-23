@@ -376,7 +376,7 @@ impl SheetExport {
             .contains('[')
             .then(|| facts.table_at(self.sheet, at))
             .flatten();
-        let spelled = facts.spelling.spell(formula, holder);
+        let spelled = facts.spelling.spell(formula, self.sheet, holder);
         let by_host = may_need_host(&spelled.text)
             .then(|| host.spell(&spelled.text))
             .flatten();
