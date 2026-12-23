@@ -8,7 +8,7 @@ use super::made_changes::MadeChanges;
 use super::room::UnsavedLimit;
 use super::structural_changes::{is_structural, moves_cells};
 use crate::eval::RandomSource;
-use crate::formula_slots::FormulaId;
+use crate::formula_slots::{FormulaId, SavedFormula};
 use crate::graph::DirtyState;
 use crate::store::CellStore;
 use crate::types::AbsCellKey;
@@ -28,6 +28,8 @@ pub struct ChangesInSteps<'s> {
 
 struct UndoOfStep {
     changes: Vec<Change>,
+    /// The formulas that the step changed or removed, as they were.
+    formulas: Vec<SavedFormula>,
     /// For a step that moved cells.
     carried: Option<CarriedAlong>,
 }
@@ -108,23 +110,39 @@ impl ChangesInSteps<'_> {
     /// Makes changes that are all checked before the first one, or one that is made
     /// alone.
     fn make_run(&mut self, run: &[Change]) -> Result<UndoOfStep, ChangeRefusal> {
-        if let [change] = run {
-            if is_structural(change) {
-                self.store.note_results_before_move(change);
-                let carried = moves_cells(change).then(|| CarriedAlong::of(self.store));
-                let changes = self.store.make_structural_change(change)?;
-                return Ok(UndoOfStep { changes, carried });
-            }
-        }
+        let moved = match run {
+            [change] if is_structural(change) => Some(change),
+            _ => None,
+        };
+        let carried = moved
+            .filter(|change| moves_cells(change))
+            .map(|_| CarriedAlong::of(self.store));
 
-        let checked = self.store.checked(run, UnsavedLimit::OfWholeEdit)?;
+        self.store.formula_slots.begin_saving();
+        let made = match moved {
+            Some(change) => self.make_alone(change),
+            None => self.write_all(run),
+        };
+        let formulas = self.store.formula_slots.end_saving();
+
+        Ok(UndoOfStep {
+            changes: made?,
+            formulas,
+            carried,
+        })
+    }
+
+    fn make_alone(&mut self, change: &Change) -> Result<Vec<Change>, ChangeRefusal> {
+        self.store.note_results_before_move(change);
+        self.store.make_structural_change(change)
+    }
+
+    fn write_all(&mut self, changes: &[Change]) -> Result<Vec<Change>, ChangeRefusal> {
+        let checked = self.store.checked(changes, UnsavedLimit::OfWholeEdit)?;
         let undo = self.store.changes_back(&checked)?;
         self.store.note_results_of(&checked);
         self.store.write_checked(&checked, self.revision)?;
-        Ok(UndoOfStep {
-            changes: undo,
-            carried: None,
-        })
+        Ok(undo)
     }
 
     fn take_back_to(&mut self, step_count: usize) {
@@ -133,6 +151,9 @@ impl ChangesInSteps<'_> {
             if let Some(carried) = step.carried {
                 carried.restore(self.store);
             }
+
+            // In place of what the way back made of them.
+            self.store.restore_formulas(step.formulas);
         }
     }
 

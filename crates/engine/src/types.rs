@@ -636,6 +636,21 @@ impl FormulaEntry {
         }
     }
 
+    /// What the entry means, for comparing stores. Two entries that read the same can
+    /// differ in whether their text is written yet, so [`FormulaEntry::source`] is
+    /// compared instead of the raw text.
+    #[cfg(test)]
+    pub(crate) fn described(&self) -> String {
+        let Self {
+            ast,
+            source: _,
+            reads,
+            flags,
+        } = self;
+        let properties = flags & !Self::STALE_REFERENCES;
+        format!("{ast:?} reads {reads:?} flags {properties}")
+    }
+
     /// The text of the entry after `rewrite` changes a copy of its tree, for
     /// a formula that is about to be written where other references apply.
     pub(crate) fn source_with(

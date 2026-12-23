@@ -37,11 +37,13 @@ use crate::spill::SpillRange;
 use crate::tables::{Table, TableColumn};
 use crate::types::{AbsCellKey, CellKey, FormulaError, StringStorage, Value, KIND_EMPTY};
 
+mod answers;
 mod moved;
 mod payload;
 pub(super) mod shown;
 pub(super) mod source;
 
+use answers::AnswersOnDemand;
 use shown::{note_pivot, PivotsBeforeEdit};
 use source::{SourceRect, StoreSource};
 
@@ -240,6 +242,8 @@ struct Pivot {
     /// `None` until built, and after a source error, a failed build, a
     /// cycle, or while its anchor collides with another pivot's.
     cache: Option<PivotCache>,
+    /// In place of the cache, after an edit that changed it was taken back.
+    answers: Option<Box<AnswersOnDemand>>,
     /// The source the cache holds.
     source: Option<SourceRect>,
     /// Every table rectangle a model pivot reads, base table first. Edits in
@@ -258,7 +262,7 @@ struct Pivot {
 // retained several times over per sheet with pivots. Only the shipped
 // target is pinned: native test builds carry test-only fields.
 #[cfg(target_arch = "wasm32")]
-assert_size!(Pivot, 1100);
+assert_size!(Pivot, 1104);
 
 impl Pivot {
     /// Whether `next` changes only the row filters of this pivot, which its
@@ -274,6 +278,7 @@ impl Pivot {
         Self {
             saved,
             cache: None,
+            answers: None,
             source: None,
             related: None,
             layout: None,
@@ -639,7 +644,7 @@ impl CellStore {
         else {
             return output;
         };
-        let (Some(layout), Some(cache)) = (pivot.layout.as_ref(), pivot.cache.as_ref()) else {
+        let Some((cache, layout)) = self.answers_of(pivot) else {
             return output;
         };
         output.layout = [
@@ -688,7 +693,7 @@ impl CellStore {
         else {
             return Vec::new();
         };
-        let (Some(layout), Some(cache)) = (pivot.layout.as_ref(), pivot.cache.as_ref()) else {
+        let Some((cache, layout)) = self.answers_of(pivot) else {
             return Vec::new();
         };
         (start..end)
@@ -827,7 +832,7 @@ impl CellStore {
             .pivots
             .as_deref()
             .and_then(|registry| registry.sheets.get(&sheet)?.get(index))?;
-        Some((pivot.cache.as_ref()?, pivot.layout.as_deref()?))
+        self.answers_of(pivot)
     }
 }
 
@@ -1331,6 +1336,7 @@ impl CellStore {
     /// pending work is never cleared under a cache that did not take it.
     fn refresh_pivot_cache(&self, pivot: &mut Pivot) -> Result<Changes, FormulaError> {
         let kept = pivot.cache.take();
+        pivot.answers = None;
         for value in &pivot.saved.definition.values {
             let missing = value.measure.as_ref();
             if missing.is_some_and(|id| self.measure_by_id(id).is_none()) {
@@ -1385,14 +1391,8 @@ impl CellStore {
             if let Some(model) = source.model.as_mut() {
                 model.list_items(definition);
             }
-            let mut built = PivotCache::build(definition, &source)?;
-
-            built.name_measures(|id| {
-                self.measure_by_id(id)
-                    .map(|measure| measure.to.column.clone())
-            });
             UpdatedCache {
-                cache: built,
+                cache: self.built_cache(definition, &source)?,
                 changes: Changes::Layout,
             }
         };
@@ -1529,9 +1529,7 @@ impl CellStore {
                 })
             })
             .ok_or(FormulaError::Ref)?;
-        let (Some(cache), Some(layout), Some(attempt)) =
-            (&pivot.cache, &pivot.layout, pivot.attempt)
-        else {
+        let (Some((cache, layout)), Some(attempt)) = (self.answers_of(pivot), pivot.attempt) else {
             return Err(FormulaError::Ref);
         };
         let measure_value = |offset: usize| {

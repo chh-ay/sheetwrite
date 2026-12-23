@@ -42,7 +42,7 @@ pub(super) fn two_sheets() -> CellStore {
 
 /// [`two_sheets`] with a table and names that a removal can cut, and formulas that
 /// read them. The undo of an edit leaves these to their owner.
-fn with_names_and_a_table() -> CellStore {
+pub(super) fn with_names_and_a_table() -> CellStore {
     let mut store = two_sheets();
     let columns = [("c1", "Item"), ("c2", "Amount")];
     assert!(set_header_table(
@@ -71,7 +71,7 @@ fn with_names_and_a_table() -> CellStore {
 }
 
 /// A pivot on the second sheet that reads the first one.
-fn with_a_pivot() -> CellStore {
+pub(super) fn with_a_pivot() -> CellStore {
     const SOURCE_ROWS: usize = 12;
     let (mut store, source, output) = fixture(SOURCE_ROWS);
     store.set_sheet_name(source, "s1", "Data");

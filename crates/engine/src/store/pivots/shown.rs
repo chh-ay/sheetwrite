@@ -55,6 +55,37 @@ pub(crate) struct PivotPlace {
     source: SourceRef,
 }
 
+#[cfg(test)]
+impl Pivot {
+    fn described(&self) -> String {
+        let Self {
+            saved,
+            cache: _,   // compared by its answers
+            answers: _, // likewise
+            source,
+            related,
+            layout,
+            error,
+            attempt,
+            pending,
+        } = self;
+        let super::SheetPivot {
+            id,
+            source: saved_source,
+            anchor,
+            definition: _, // no edit changes it: it comes from the sheet's owner
+        } = saved;
+
+        let lines = layout
+            .as_ref()
+            .map(|shown| (shown.rows, shown.columns, shown.header_rows));
+        format!(
+            "{id} at {anchor:?} of {saved_source:?}: reads {source:?} {related:?}, shows {lines:?} {error:?} in {attempt:?}, waits {}",
+            !pending.is_empty()
+        )
+    }
+}
+
 impl PivotRegistry {
     /// In the order of the registry.
     pub(crate) fn places(&self) -> Vec<PivotPlace> {
@@ -88,26 +119,24 @@ impl PivotRegistry {
         pivots.filter_map(|pivot| pivot.attempt)
     }
 
-    /// What a pivot is and shows, but not whether it has a cache, for tests.
+    /// All of each pivot but its answers, which [`CellStore`] has to be asked for.
     #[cfg(test)]
-    pub(crate) fn described(&self) -> impl Iterator<Item = String> + '_ {
-        let pivots = self
-            .sheets
+    pub(crate) fn described(&self) -> Vec<String> {
+        let Self {
+            sheets,
+            footprints: _,    // filled anew by each pass
+            anchor_counts: _, // likewise
+            before_edit,
+        } = self;
+
+        let pivots = sheets
             .iter()
             .flat_map(|(sheet, pivots)| pivots.iter().map(move |pivot| (sheet, pivot)));
-        pivots.map(|(sheet, pivot)| {
-            let lines = pivot.layout.as_ref().map(|layout| (layout.rows, layout.columns));
-            format!(
-                "pivot of {sheet:?} at {:?} from {:?}: reads {:?} {:?}, shows {lines:?} {:?} in {:?}, waits {}",
-                pivot.saved.anchor,
-                pivot.saved.source,
-                pivot.source,
-                pivot.related,
-                pivot.error,
-                pivot.attempt,
-                !pivot.pending.is_empty()
-            )
-        })
+        let mut lines: Vec<_> = pivots
+            .map(|(sheet, pivot)| format!("pivot on {sheet:?}: {}", pivot.described()))
+            .collect();
+        lines.push(format!("pivots are noted {}", before_edit.is_some()));
+        lines
     }
 
     /// From now on, notes each pivot before its first change.
@@ -134,6 +163,7 @@ impl PivotRegistry {
             pivot.error = before.error;
             pivot.attempt = before.attempt;
             pivot.cache = None;
+            pivot.answers = Some(Box::default());
             pivot.pending.clear();
             pivot.pending.rebuild = before.was_waiting;
         }

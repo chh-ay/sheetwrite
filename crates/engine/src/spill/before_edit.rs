@@ -28,6 +28,36 @@ impl SpillState {
         self.before_edit = None;
     }
 
+    /// All of the sheet's spills, for tests.
+    #[cfg(test)]
+    pub(crate) fn described(&self) -> Vec<String> {
+        let Self {
+            ranges,
+            incomplete,
+            owners,
+            blockers,
+            before_edit,
+        } = self;
+
+        let mut lines: Vec<_> = ranges
+            .iter()
+            .map(|(anchor, range)| {
+                let is_complete = !incomplete.contains_key(anchor);
+                format!("spill {anchor:?}: {range:?} complete {is_complete}")
+            })
+            .collect();
+        let columns = owners.iter().flat_map(|held| &held.columns);
+        lines.extend(columns.flat_map(|column| {
+            // The vacant ones are only room for the next spill.
+            let live = column.runs.iter().filter(|run| run.is_live());
+            live.map(|run| format!("spilled cells in column {}: {run:?}", column.column))
+        }));
+        lines.sort_unstable();
+        lines.push(format!("spill blockers {blockers:?}"));
+        lines.push(format!("spills are noted {}", before_edit.is_some()));
+        lines
+    }
+
     /// How many spills are noted, which no result shows.
     #[cfg(test)]
     pub(crate) fn noted_count(&self) -> usize {
