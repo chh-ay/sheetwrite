@@ -12,6 +12,7 @@ import {
   escapeXml,
   type XmlElement,
   xmlAttribute,
+  xmlBoolean,
   xmlChild,
   xmlChildren,
 } from "./xml.js";
@@ -108,13 +109,18 @@ function read_link(
     .find((relationship) => relationship.id === relationship_id)?.target;
   if (!book || !target) return undefined;
 
-  const sheets = xmlChildren(xmlChild(book, "sheetNames") ?? book, "sheetName").map((sheet) => ({
-    name: decodeXstring(xmlAttribute(sheet, "val") ?? ""),
-    cells: [] as ExternalLink["sheets"][number]["cells"],
-  }));
+  const sheets = xmlChildren(xmlChild(book, "sheetNames") ?? book, "sheetName").map(
+    (sheet): ExternalLink["sheets"][number] => ({
+      name: decodeXstring(xmlAttribute(sheet, "val") ?? ""),
+      cells: [],
+      isUnread: true,
+    }),
+  );
   for (const data of xmlChildren(xmlChild(book, "sheetDataSet") ?? book, "sheetData")) {
     const sheet = sheets[Number(xmlAttribute(data, "sheetId"))];
-    for (const row of sheet ? xmlChildren(data, "row") : []) {
+    if (!sheet || xmlBoolean(xmlAttribute(data, "refreshError"))) continue;
+    delete sheet.isUnread;
+    for (const row of xmlChildren(data, "row")) {
       for (const cell of xmlChildren(row, "cell")) {
         const address = parseCellReference(xmlAttribute(cell, "r") ?? "");
         const value = link_value(cell);
@@ -128,7 +134,7 @@ function read_link(
           return undefined;
         }
         budget.cells += 1;
-        sheet?.cells.push({ ...address, value });
+        sheet.cells.push({ ...address, value });
       }
     }
   }
@@ -147,6 +153,7 @@ function read_link(
       part,
     });
     sheet.cells = [];
+    sheet.isUnread = true;
   }
   // A name's `sheetId` is the index of its sheet in `sheetNames`.
   const names = xmlChildren(xmlChild(book, "definedNames") ?? book, "definedName").flatMap(
@@ -246,7 +253,7 @@ export class ExternalLinkExport {
 
       const link = this.written.find((candidate) => candidate.book.toLowerCase() === key);
       if (link && sheet && !link.sheets.some((known) => known.name === sheet)) {
-        link.sheets.push({ name: sheet, cells: [] });
+        link.sheets.push({ name: sheet, cells: [], isUnread: true });
       }
       return sheet ? externalSheetText(String(index), sheet) : `[${index}]`;
     });
@@ -285,7 +292,10 @@ export function externalLinkPartXml(link: ExternalLink): { part: string; relatio
   link.sheets.forEach((sheet, sheet_id) => {
     const rows = new Map<number, typeof sheet.cells>();
     for (const cell of sheet.cells) rows.set(cell.row, [...(rows.get(cell.row) ?? []), cell]);
-    if (rows.size === 0) return;
+    if (sheet.isUnread) {
+      sheet_data += `<sheetData sheetId="${sheet_id}" refreshError="1"/>`;
+      return;
+    }
 
     sheet_data += `<sheetData sheetId="${sheet_id}">`;
     for (const row of [...rows.keys()].sort((left, right) => left - right)) {

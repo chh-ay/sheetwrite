@@ -70,16 +70,24 @@ export function validateExternalLinksShape(
         isPlainRecord(link) &&
         is_name(ownValue(link, "target")) &&
         Array.isArray(sheets) &&
-        sheets.every(
-          (sheet: unknown) =>
-            isPlainRecord(sheet) &&
-            is_name(ownValue(sheet, "name")) &&
-            Array.isArray(ownValue(sheet, "cells")),
-        ) &&
+        sheets.every(valid_sheet) &&
         valid_names(ownValue(link, "names"))
       );
     });
   if (!valid) invalid(issues, path, "invalid external links");
+}
+
+function valid_sheet(sheet: unknown): boolean {
+  if (!isPlainRecord(sheet) || !is_name(ownValue(sheet, "name"))) return false;
+
+  const cells = ownValue(sheet, "cells");
+  const is_unread = ownValue(sheet, "isUnread");
+  return (
+    Array.isArray(cells) &&
+    (is_unread === undefined ||
+      is_unread === false ||
+      (is_unread === true && cells.length === 0))
+  );
 }
 
 /** An absent list, or at most `MAX_EXTERNAL_NAMES` names that each have a name, a reference and an optional sheet. */
@@ -230,6 +238,8 @@ function write_links(
   for (const link of links) {
     const previous = kept.get(link);
     for (const [index, sheet] of link.sheets.entries()) {
+      // A reference to a sheet that the engine doesn't have is `#REF!`.
+      if (sheet.isUnread) continue;
       const extent = sheet_extent(sheet);
       total += sheet.cells.length;
       if (
@@ -277,6 +287,7 @@ function keeps_sheets(previous: ExternalLink, next: ExternalLink): boolean {
     previous.sheets.every((sheet, index) => {
       const other = next.sheets[index];
       if (other === undefined || other.name !== sheet.name) return false;
+      if ((other.isUnread ?? false) !== (sheet.isUnread ?? false)) return false;
       const before = sheet_extent(sheet);
       const after = sheet_extent(other);
       return (

@@ -706,7 +706,9 @@ fn formulas_read_what_a_linked_workbook_had_last() {
     let file = write_workbook_with(
         &[
             "<row r=\"1\"><c r=\"A1\"><f>[1]Annual!C10*2</f><v>1</v></c>\
-           <c r=\"B1\"><f>[1]!Total+1</f><v>1</v></c></row>",
+           <c r=\"B1\"><f>[1]!Total+1</f><v>1</v></c>\
+           <c r=\"C1\"><f>[1]Annual!C99+1</f><v>9</v></c>\
+           <c r=\"D1\"><f>[1]Far!B5+1</f><v>9</v></c></row>",
         ],
         &Extras {
             link,
@@ -726,6 +728,9 @@ fn formulas_read_what_a_linked_workbook_had_last() {
         Some("='Budget 2024.xlsx'!Total+1")
     );
     assert_eq!(shown(&store, sheet, 0, 1), "13");
+    assert_eq!(shown(&store, sheet, 0, 2), "1");
+    // Nothing of `Far` was kept, so its cells don't count as empty.
+    assert_eq!(shown(&store, sheet, 0, 3), "#REF!");
     assert_eq!(
         attached.problems,
         [LoadProblem::LinkedValues(

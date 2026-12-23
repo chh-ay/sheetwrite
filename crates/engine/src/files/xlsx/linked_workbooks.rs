@@ -193,7 +193,8 @@ impl Linked {
     }
 }
 
-/// `false` when its cells lie too far apart.
+/// `false` when its cells lie too far apart. The sheet is left out then, since
+/// formulas would take the values it lacks for empty cells.
 fn attach_sheet(
     book: &str,
     sheet: &LinkedSheet,
@@ -204,14 +205,13 @@ fn attach_sheet(
         size.reach(cell.at.row.index(), cell.at.col.index());
     }
 
-    let fits = size.cells() <= SHEET_SIZE_MAX;
-    let held = if fits { size } else { SheetSize::ONE_CELL };
-    let handle = store
-        .new_external_sheet(book, &sheet.name, held.columns, held.rows)
-        .map_err(ImportError::Store)?;
-    if !fits {
+    if size.cells() > SHEET_SIZE_MAX {
         return Ok(false);
     }
+
+    let handle = store
+        .new_external_sheet(book, &sheet.name, size.columns, size.rows)
+        .map_err(ImportError::Store)?;
 
     for cell in &sheet.cells {
         let saved = match &cell.value {

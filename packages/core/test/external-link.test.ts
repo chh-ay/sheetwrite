@@ -126,6 +126,26 @@ describe("external workbook links", () => {
     }
   });
 
+  it("reads unsaved cells as empty, but not those of a sheet that was never read", () => {
+    const store = linked_store([
+      {
+        ...budget,
+        sheets: [
+          ...budget.sheets,
+          { name: "Empty", cells: [] },
+          { name: "Failed", cells: [], isUnread: true },
+        ],
+      },
+    ]);
+    try {
+      expect(resolved_after(store, "=[Budget.xlsx]Annual!A99+1")).toBe(1);
+      expect(resolved_after(store, "=[Budget.xlsx]Empty!A99+1")).toBe(1);
+      expect(resolved_after(store, "=[Budget.xlsx]Failed!A1")).toBe("#REF!");
+    } finally {
+      store.dispose();
+    }
+  });
+
   // Microsoft, "Create workbook links": a formula uses a defined name of
   // another workbook as `=SUM(Budget.xlsx!Sales)`, and shows the values the
   // link saved for it.
@@ -168,6 +188,7 @@ describe("external workbook links", () => {
       [{ ...budget, book: "[Budget.xlsx]" }],
       [budget, { ...budget, book: "budget.XLSX" }],
       [{ ...budget, sheets: [{ name: "Annual" }] }],
+      [{ ...budget, sheets: [{ ...budget.sheets[0], isUnread: true }] }],
     ]) {
       expect(validateWorkbookSnapshot(snapshot(invalid)).ok).toBe(false);
     }
