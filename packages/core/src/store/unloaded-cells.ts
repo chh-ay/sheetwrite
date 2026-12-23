@@ -339,6 +339,11 @@ export class CellLoads {
     return cell.resolved === null && this.isUnread(sheet, row, col) ? null : cell;
   }
 
+  /** `undefined` when the workbook doesn't have it. */
+  findSheet(sheet: SheetId): Sheet | undefined {
+    return this.sheets.find(sheet);
+  }
+
   within(input: Range, limit = MAX_UNLOADED_RANGES): UnloadedCells | null {
     const { sheet, start, end } = normalizedRange(input);
     const { blanks } = this;

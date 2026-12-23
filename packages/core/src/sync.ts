@@ -1597,6 +1597,7 @@ export class SyncCoordinator {
       prepared.filter((entry) => !is_unclear(entry)).map(({ record }) => record),
       prepared.filter(is_unclear).map(({ record }) => record),
     );
+    if (this.destroyed) return;
     this.emit_state();
     this.emit({ type: "restored", pending: this.pendingCommits(), notShown: this.restored.ids });
     if (first_ambiguous_base !== undefined && !sendsLocalEdits(this.connection)) {

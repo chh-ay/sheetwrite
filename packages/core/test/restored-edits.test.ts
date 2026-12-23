@@ -15,6 +15,8 @@ import type { PendingCommit, PersistenceAdapter, Range, Workbook } from "../src/
 
 const KEYS = ["a", "b"];
 const SMALL = 12;
+/** From this row on, the test's source never answers. */
+const NEVER_BROUGHT = 900;
 
 const cleanups: Array<() => void> = [];
 const pending = new Map<number, FrameRequestCallback>();
@@ -123,13 +125,14 @@ function reopen(
       asked_rows += end - start;
       const { promise, resolve } = Promise.withResolvers<DataSourcePage>();
       const keys = new Set(columns.flatMap((band) => band.keys));
-      answers.push(() => {
-        const all = sent.length > 0 ? rows_once_sent?.slice(start, end) : undefined;
-        const rows = (all ?? rows_from(start, end)).map((row) =>
-          Object.fromEntries(Object.entries(row).filter(([key]) => keys.has(key))),
-        ) as DataSourcePage["rows"];
-        resolve({ start, columns, rows });
-      });
+      if (start < NEVER_BROUGHT)
+        answers.push(() => {
+          const all = sent.length > 0 ? rows_once_sent?.slice(start, end) : undefined;
+          const rows = (all ?? rows_from(start, end)).map((row) =>
+            Object.fromEntries(Object.entries(row).filter(([key]) => keys.has(key))),
+          ) as DataSourcePage["rows"];
+          resolve({ start, columns, rows });
+        });
       return promise;
     },
   };
@@ -215,6 +218,17 @@ function after(operations: readonly DocumentOp[]) {
   return cells;
 }
 
+/** What a server sends that has saved `operations`. */
+function rows_after(operations: readonly DocumentOp[]): DataSourcePage["rows"] {
+  return after(operations).map((cells) => {
+    const inputs = cells.map(({ value, is_bold }) => ({
+      value: { kind: "literal" as const, value },
+      ...(is_bold ? { style: { bold: true } } : {}),
+    }));
+    return { a: inputs[0]!, b: inputs[1]! };
+  }) as DataSourcePage["rows"];
+}
+
 const typed: DocumentOp = {
   op: "set",
   addr: { sheet: "s", row: 1, col: 1 },
@@ -224,10 +238,6 @@ const bold: DocumentOp = { op: "setRangeStyle", range: range(3, 0, 4, 1), style:
 const cut: DocumentOp[] = [
   { op: "moveCells", range: range(2, 0, 2, 1), to: { sheet: "s", row: 8, col: 0 } },
 ];
-const rows_after_cut = rows_from(0, SMALL).map((row, index, all) => {
-  if (index === 2) return { a: null, b: null };
-  return index === 8 ? all[2]! : row;
-});
 const edits: Array<[name: string, operations: DocumentOp[]]> = [
   ["a typed value", [typed]],
   ["a format", [bold]],
@@ -253,7 +263,11 @@ describe("edits from before a reload", () => {
     it.each(edits)(
       "show %s once its rows are there, and are sent in order",
       async (_name, operations) => {
-        const { store, sync, sent, not_shown, answer } = reopen(operations, { mode });
+        const { store, sync, sent, not_shown, confirm, answer } = reopen(operations, {
+          mode,
+          rowsOnceSent: rows_after(operations),
+        });
+        confirm();
         // An app may load rows only after this.
         await sync.ready();
         const ids = operations.map((_operation, index) => `m${index + 1}`);
@@ -301,6 +315,61 @@ describe("edits from before a reload", () => {
     await answer();
     expect(await sync.flush()).toMatchObject({ status: "saved" });
     expect(sent).toEqual(["m1", "m2", "m3", "m4"]);
+  });
+
+  it("don't stop at one for a sheet that is gone", async () => {
+    const gone = { sheet: "gone", start: { row: 0, col: 0 }, end: { row: 1, col: 1 } };
+    const { store, sync, not_shown, answer } = reopen([{ ...bold, range: gone }, typed], {
+      initialConnection: "offline",
+    });
+    await sync.ready();
+    await answer();
+    expect(not_shown).toEqual(["m1", "m2"]);
+    expect(sync.pendingCount).toBe(2);
+    expect(shown_cells(store)).toEqual(after([typed]));
+  });
+
+  it("open the sheet for new edits after a second when they are only values", async () => {
+    jest.useFakeTimers();
+    try {
+      const far: DocumentOp = { ...typed, addr: { sheet: "s", row: NEVER_BROUGHT, col: 1 } };
+      const { grid, sync, notices, answer } = reopen([far], {
+        rowCount: 1_000,
+        initialConnection: "offline",
+      });
+      await sync.ready();
+      await answer();
+      expect(grid.applyTransaction({ patches: [typed] }).status).toBe("rejected");
+
+      jest.advanceTimersByTime(1_000);
+      expect(grid.applyTransaction({ patches: [typed] }).status).toBe("applied");
+      expect(notices()).toBe("");
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("stay closed when a listener of the grid closes the synchronization", async () => {
+    const { grid, store, sync, answer } = reopen([typed, bold], { initialConnection: "offline" });
+    grid.on("change", () => sync.destroy());
+    await sync.ready();
+    await answer();
+    expect(sync.pendingCount).toBe(0);
+    expect(shown_cells(store)).toEqual(after([typed]));
+  });
+
+  it("show no notice on a grid that is gone", async () => {
+    jest.useFakeTimers();
+    try {
+      const { grid, sync, notices } = reopen([bold], { initialConnection: "offline" });
+      await sync.ready();
+      grid.destroy();
+      expect(() => jest.advanceTimersByTime(1_000)).not.toThrow();
+      expect(notices()).toBe("");
+      expect(document.body.textContent).not.toContain("last visit");
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it("of 0.8.1 are shown and sent like today's", async () => {
@@ -382,7 +451,7 @@ describe("edits from before a reload", () => {
   it("aren't made twice when their rows arrive while they are sent", async () => {
     const { store, sync, sent, confirm, answer } = reopen(cut, {
       initialConnection: "offline",
-      rowsOnceSent: rows_after_cut,
+      rowsOnceSent: rows_after(cut),
     });
     await sync.ready();
     sync.setOnline(true);
@@ -405,7 +474,7 @@ describe("edits from before a reload", () => {
       otherTabSaves: other_tab_saves,
     } = reopen(cut, {
       initialConnection: "offline",
-      rowsOnceSent: rows_after_cut,
+      rowsOnceSent: rows_after(cut),
     });
     await sync.ready();
     other_tab_saves();
