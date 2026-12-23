@@ -58,6 +58,8 @@ impl RowBlock {
 
 /// Cells that a sheet gets in one step.
 pub(crate) trait Block {
+    fn count_set(&self) -> usize;
+
     /// Skips empty cells, so an empty page takes no memory.
     fn write(&self, target: &mut CellStorage);
 }
@@ -69,6 +71,11 @@ pub enum LoadRefusal {
         rows_that_fit: usize,
     },
     OutOfMemory,
+    /// The sheet doesn't hold as many cells as the file has: a fault of this program.
+    LostCells {
+        read: usize,
+        stored: usize,
+    },
 }
 
 enum Cells<B> {
@@ -84,6 +91,8 @@ pub(crate) struct SheetLoad<B> {
     rows: usize,
     columns: usize,
     cells_max: usize,
+    /// How many of the added cells aren't empty.
+    set_cells: usize,
 }
 
 /// The store's style for each style number that the loaded cells carry.
@@ -97,6 +106,7 @@ impl<B: Block> SheetLoad<B> {
             rows: 0,
             columns: 0,
             cells_max,
+            set_cells: 0,
         }
     }
 
@@ -133,6 +143,7 @@ impl<B: Block> SheetLoad<B> {
 
         self.rows = rows;
         self.columns = columns;
+        self.set_cells += block.count_set();
         match &mut self.cells {
             Cells::Staged(blocks) => blocks.push(block),
             Cells::Paged(cells) => {
@@ -162,14 +173,29 @@ impl<B: Block> SheetLoad<B> {
     }
 
     /// `sheet` holds nothing yet and is at least as large as the load.
-    pub(crate) fn attach(self, store: &mut CellStore, sheet: SheetHandle, styles: StyleIds<'_>) {
+    pub(crate) fn attach(
+        mut self,
+        store: &mut CellStore,
+        sheet: SheetHandle,
+        styles: StyleIds<'_>,
+    ) -> Result<(), LoadRefusal> {
         let target = &mut store.sheets[sheet].cells;
+        // A sheet with a datasource drops pages that it can load again. It can't load these.
+        if target.is_datasource_paged() {
+            self.move_to_pages()?;
+        }
+
         match self.cells {
             Cells::Staged(blocks) => write_blocks(target, blocks),
             Cells::Paged(mut cells) => {
                 cells.grow_local(target.n_cols(), target.row_count());
                 *target = cells;
             }
+        }
+
+        let (read, stored) = (self.set_cells, target.count_set());
+        if read != stored {
+            return Err(LoadRefusal::LostCells { read, stored });
         }
 
         if let Some(texts) = store.strings.adopt(self.strings) {
@@ -179,7 +205,14 @@ impl<B: Block> SheetLoad<B> {
         if !styles.iter().copied().eq(0..u32_from_usize(styles.len())) {
             target.remap_styles(styles);
         }
+
+        Ok(())
     }
+}
+
+fn count_set(cells: &[StyledCell]) -> usize {
+    let set = cells.iter().filter(|cell| **cell != StyledCell::EMPTY);
+    set.count()
 }
 
 impl SheetLoad<RowBlock> {
@@ -215,6 +248,10 @@ fn write_blocks(cells: &mut CellStorage, blocks: Vec<impl Block>) {
 }
 
 impl Block for RowBlock {
+    fn count_set(&self) -> usize {
+        count_set(&self.cells)
+    }
+
     fn write(&self, target: &mut CellStorage) {
         let mut row_starts = Vec::with_capacity(self.rows());
         let mut cell_start = 0;

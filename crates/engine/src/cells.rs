@@ -169,9 +169,19 @@ pub(crate) const MAX_DENSE_CELLS: usize = 5_000_000;
 /// about 260 MB. A host may set a lower limit per store.
 pub(crate) const MAX_LOCAL_PAGED_CELLS: usize = 20_000_000;
 
-/// Rows per page of a local sheet: a sheet that does not fit the store's
-/// dense-cell limit, which is at most [`MAX_DENSE_CELLS`].
-const LOCAL_PAGE_CHUNK_ROWS: usize = DEFAULT_PAGE_CHUNK_ROWS;
+/// Each column with a cell in a chunk of rows takes a whole page, so one filled row of a local
+/// sheet costs this many cells at most.
+const LOCAL_CHUNK_CELLS_MAX: usize = 1 << 22;
+
+const fn local_chunk_rows(n_cols: usize) -> usize {
+    let columns = if n_cols == 0 { 1 } else { n_cols };
+    let rows = LOCAL_CHUNK_CELLS_MAX.div_euclid(columns);
+    if rows < DEFAULT_PAGE_CHUNK_ROWS {
+        rows
+    } else {
+        DEFAULT_PAGE_CHUNK_ROWS
+    }
+}
 
 pub(crate) fn checked_dense_cell_count(n_cols: usize, row_count: usize) -> Option<usize> {
     n_cols
@@ -339,6 +349,12 @@ pub(crate) fn values_changed() {
     VALUES_REVISION.fetch_add(1, Ordering::Relaxed);
 }
 
+fn count_set(kinds: &[u8], styles: &[u32]) -> usize {
+    let cells = kinds.iter().zip(styles);
+    let set = cells.filter(|(kind, style)| **kind != KIND_EMPTY || **style != 0);
+    set.count()
+}
+
 impl CellStorage {
     /// Visits every string id a payload holds. Paged storage visits whole
     /// clean pages, including rows that a dirty edit shadows, because
@@ -373,6 +389,14 @@ impl CellStorage {
         if let Some(paged) = &mut self.paged {
             paged.remap_payloads(remap_payload);
         }
+    }
+
+    /// How many cells of a sheet without edits have a value or a style.
+    pub(crate) fn count_set(&self) -> usize {
+        self.paged.as_ref().map_or_else(
+            || count_set(&self.kind, &self.style),
+            |paged| paged.count_set(),
+        )
     }
 
     /// Replaces each style id with the one `styles` has at its place; an id
@@ -432,7 +456,7 @@ impl CellStorage {
             kind: Vec::new(),
             payload: Vec::new(),
             style: Vec::new(),
-            paged: Some(Box::new(PagedStorage::new_local(LOCAL_PAGE_CHUNK_ROWS)?)),
+            paged: Some(Box::new(PagedStorage::new_local(local_chunk_rows(n_cols))?)),
             dense_calculated_cells: 0,
         })
     }
@@ -491,7 +515,7 @@ impl CellStorage {
             return Ok(());
         }
 
-        let mut paged = PagedStorage::new_local(LOCAL_PAGE_CHUNK_ROWS)?;
+        let mut paged = PagedStorage::new_local(local_chunk_rows(self.n_cols))?;
         let rows = self.row_count;
         let mut live = Vec::new();
         for column in 0..self.n_cols {

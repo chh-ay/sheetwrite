@@ -1,6 +1,6 @@
 use super::bulk_load::{RowBlock, SheetLoad};
 use super::CellStore;
-use crate::cells::{encode_num, StyledCell, MAX_DENSE_CELLS};
+use crate::cells::{encode_num, StyledCell, MAX_DENSE_CELLS, MAX_LOCAL_PAGED_CELLS};
 use crate::sheet_handle::SheetHandle;
 use crate::types::{KIND_NUMBER, KIND_STRING};
 
@@ -52,7 +52,8 @@ fn an_edit_between_two_blocks_leaves_the_loaded_texts_alone() {
     load.append(second).expect("room for six rows");
 
     let sheet = store.try_add_sheet(2, 6).expect("a small sheet");
-    load.attach(&mut store, sheet, &[0, 7]);
+    load.attach(&mut store, sheet, &[0, 7])
+        .expect("no cell is lost");
     assert_eq!(shown_text(&store, sheet, 0, 0).as_deref(), Some("text 0"));
     assert_eq!(shown_text(&store, sheet, 5, 0).as_deref(), Some("text 5"));
     assert_eq!(shown_text(&store, other, 1, 0).as_deref(), Some("kept"));
@@ -90,7 +91,8 @@ fn a_load_past_the_dense_limit_keeps_every_cell() {
     let sheet = store
         .try_add_sheet(COLUMNS + 1, ROWS + 5)
         .expect("room for a paged sheet");
-    load.attach(&mut store, sheet, &[]);
+    load.attach(&mut store, sheet, &[])
+        .expect("no cell is lost");
     assert_eq!(store.row_count(sheet.raw()), ROWS + 5);
     assert!(store.sheets[sheet].cells.is_local_paged());
     for row in (0..ROWS).step_by(499) {

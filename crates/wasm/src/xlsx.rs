@@ -11,6 +11,7 @@ use sheetwrite_engine::files::xlsx::{
 use wasm_bindgen::prelude::*;
 
 use crate::cell_store::CellStore;
+use crate::csv::lost_cells;
 use crate::javascript::javascript_error;
 
 fn failure(error: ImportError) -> JsError {
@@ -20,6 +21,9 @@ fn failure(error: ImportError) -> JsError {
             let reason = match refusal {
                 LoadRefusal::TooManyCells { .. } => "TooManyCells",
                 LoadRefusal::OutOfMemory => "OutOfMemory",
+                LoadRefusal::LostCells { read, stored } => {
+                    return javascript_error(lost_cells(read, stored));
+                }
             };
             format!("sheet {reason} {name}")
         }

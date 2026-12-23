@@ -92,7 +92,15 @@ fn refused(refusal: LoadRefusal) -> JsError {
             javascript_error(format!("cells {rows_that_fit} 0"))
         }
         LoadRefusal::OutOfMemory => javascript_error("memory 0 0"),
+        LoadRefusal::LostCells { read, stored } => javascript_error(lost_cells(read, stored)),
     }
+}
+
+pub(crate) fn lost_cells(read: usize, stored: usize) -> String {
+    format!(
+        "Sheetwrite: the file has {read} cells, but {stored} were stored. \
+         This is a fault of Sheetwrite; please report it."
+    )
 }
 
 /// Appends `[count, places, row, column, …]`.
@@ -379,9 +387,15 @@ impl CsvSheet {
         clippy::needless_pass_by_value,
         reason = "a WebAssembly export: the copy of the array is Rust's"
     )]
-    pub fn attach(self, store: &mut CellStore, sheet: u32, styles: Vec<u32>) {
-        self.file
-            .attach(&mut store.0, SheetHandle::from_raw(sheet), &styles);
+    pub fn attach(
+        self,
+        store: &mut CellStore,
+        sheet: u32,
+        styles: Vec<u32>,
+    ) -> Result<(), JsError> {
+        let handle = SheetHandle::from_raw(sheet);
+        let attached = self.file.attach(&mut store.0, handle, &styles);
+        attached.map_err(refused)
     }
 }
 

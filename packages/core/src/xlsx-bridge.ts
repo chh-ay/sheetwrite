@@ -5,7 +5,11 @@ import { errorMessage } from "./error-text.js";
 import { normalizeSheetwriteError, SheetwriteError } from "./errors.js";
 import { readableBytes } from "./export-stream.js";
 import { withSheetViews } from "./saved-sheet-views.js";
-import { admitOpenedSnapshot, markStoreBuiltSnapshot } from "./snapshot-check.js";
+import {
+  admitOpenedSnapshot,
+  discardOpenedSnapshot,
+  markStoreBuiltSnapshot,
+} from "./snapshot-check.js";
 import { SheetwriteStore } from "./store.js";
 import { autoFilterBody, filterScopes } from "./store/autofilter.js";
 import type { StoreDataEngine } from "./store/data-engine.js";
@@ -635,8 +639,11 @@ export async function openXlsxWorkbookFile(
   try {
     options?.signal?.throwIfAborted();
     const check = await backend.readCheckedFile(file, options);
+    // The last step runs even after a cancel: only its result can free the cells.
+    const snapshot = admitOpenedSnapshot(check());
+    if (options?.signal?.aborted) discardOpenedSnapshot(snapshot);
     options?.signal?.throwIfAborted();
-    return admitOpenedSnapshot(check());
+    return snapshot;
   } catch (error) {
     throw xlsx_call_failure(error, options?.signal, {
       operation: "xlsx-import",

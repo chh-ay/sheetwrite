@@ -1,6 +1,7 @@
-import { cellErrorCode } from "./cell-error.js";
+import { cellErrorCode, LOADING_VALUE } from "./cell-error.js";
 import { CheckedSnapshot } from "./snapshot-check.js";
 import { SheetwriteStore } from "./store.js";
+import { storeEngine } from "./store/engine-registry.js";
 import type { CellBlock, SheetSnapshot, SnapshotCell, WorkbookSnapshot } from "./types/document.js";
 import type { SnapshotCells } from "./xlsx-cells.js";
 
@@ -16,8 +17,7 @@ export function snapshotCells(snapshot: WorkbookSnapshot, cells: SnapshotCells):
   const store = SheetwriteStore.fromSnapshot(checked, { storage: "paged" });
   try {
     const { sheets } = store.exportSnapshot();
-    // Circular formulas, and those that read one, only have the results that the file saved.
-    if (store.circularReferences().length > 0) save_results(store, sheets);
+    save_loop_results(store, sheets);
     return sheets.map((sheet) => sheet.cells);
   } finally {
     store.dispose();
@@ -40,15 +40,28 @@ function formula_sheet(sheet: SheetSnapshot): SheetSnapshot {
   };
 }
 
-function save_results(store: SheetwriteStore, sheets: readonly SheetSnapshot[]): void {
+/**
+ * Circular formulas don't calculate, so they and the formulas that read one only have the results
+ * that the file saved.
+ */
+function save_loop_results(store: SheetwriteStore, sheets: readonly SheetSnapshot[]): void {
+  if (store.circularReferences().length === 0) return;
+
+  const ids = sheets.map(({ id }) => id);
+  const keeps_result = storeEngine(store)?.alwaysCalculatedCells(ids);
   for (const { id: sheet, cells: blocks } of sheets) {
+    const pairs = keeps_result?.get(sheet) ?? [];
+    const kept = new Set<string>();
+    for (let at = 0; at < pairs.length; at += 2) kept.add(`${pairs[at]}:${pairs[at + 1]}`);
+
     for (const { startRow: start_row, startCol: start_col, cells } of blocks) {
       for (const cell of cells) {
-        if (cell.value.kind !== "formula") continue;
+        const row = start_row + cell.rowOffset;
+        const col = start_col + cell.colOffset;
+        if (cell.value.kind !== "formula" || !kept.has(`${row}:${col}`)) continue;
 
-        const at = { sheet, row: start_row + cell.rowOffset, col: start_col + cell.colOffset };
-        const { resolved } = store.getCell(at);
-        if (resolved !== null) cell.saved = saved_value(resolved);
+        const { resolved } = store.getCell({ sheet, row, col });
+        if (resolved !== null && resolved !== LOADING_VALUE) cell.saved = saved_value(resolved);
       }
     }
   }

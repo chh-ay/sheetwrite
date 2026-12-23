@@ -338,9 +338,15 @@ pub(super) struct SheetContent {
 
 impl SheetContent {
     /// `styles` has the store's style for each one of the load.
-    pub(super) fn attach(self, store: &mut CellStore, sheet: SheetHandle, styles: &[u32]) {
-        self.load.attach(store, sheet, styles);
+    pub(super) fn attach(
+        self,
+        store: &mut CellStore,
+        sheet: SheetHandle,
+        styles: &[u32],
+    ) -> Result<(), LoadRefusal> {
+        self.load.attach(store, sheet, styles)?;
         self.hidden.attach(store, sheet);
+        Ok(())
     }
 }
 

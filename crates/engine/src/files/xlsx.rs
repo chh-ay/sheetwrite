@@ -259,16 +259,13 @@ impl LoadedWorkbook {
     ) -> Result<AttachedWorkbook, ImportError> {
         store.begin_page_load();
         let mut problems = Vec::new();
-        let added = self.add_sheets(store, &mut problems);
-        let attached = added.map(|handles| {
-            self.fill_family(store, &handles, styles, &mut problems);
-            AttachedWorkbook {
-                sheets: handles.iter().map(|handle| handle.raw()).collect(),
-                problems,
-            }
-        });
+        let handles = self.add_sheets(store, &mut problems)?;
+        self.fill_family(store, &handles, styles, &mut problems)?;
         store.commit_sources();
-        attached
+        Ok(AttachedWorkbook {
+            sheets: handles.iter().map(|handle| handle.raw()).collect(),
+            problems,
+        })
     }
 
     /// Fills sheets that the store has already, in the order of the file; `None` leaves one out.
@@ -291,7 +288,7 @@ impl LoadedWorkbook {
 
         let mut problems = Vec::new();
         store.begin_page_load();
-        self.fill_family(store, &handles, styles, &mut problems);
+        self.fill_family(store, &handles, styles, &mut problems)?;
         store.commit_sources();
         Ok(problems)
     }
@@ -326,7 +323,7 @@ impl LoadedWorkbook {
         handles: &[SheetHandle],
         styles: &[u32],
         problems: &mut Vec<LoadProblem>,
-    ) {
+    ) -> Result<(), ImportError> {
         let formats = 0..self.format_count;
         let style_of = |format: u32| styles.get(usize_from_u32(format)).copied();
         let loaded_styles: Vec<u32> = std::iter::once(0)
@@ -361,7 +358,11 @@ impl LoadedWorkbook {
         widen(store, last_columns);
 
         for (content, handle) in contents.into_iter().zip(handles) {
-            content.attach(store, *handle, &loaded_styles);
+            let attached = content.attach(store, *handle, &loaded_styles);
+            attached.map_err(|refusal| {
+                let name = store.tabs.names()[*handle].clone();
+                ImportError::Sheet(name, refusal)
+            })?;
         }
 
         for (loaded, handle) in formulas.into_iter().zip(handles) {
@@ -369,5 +370,7 @@ impl LoadedWorkbook {
                 store.load_formula(*handle, formula);
             }
         }
+
+        Ok(())
     }
 }

@@ -1787,6 +1787,16 @@ impl PagedStorage {
         }
     }
 
+    /// How many cells of the clean pages have a value or a style.
+    pub(super) fn count_set(&self) -> usize {
+        let pages = self.live_records().filter(|record| record.clean.is_some());
+        let counts = pages.map(|record| {
+            let clean = &self.clean[record.clean];
+            super::count_set(&clean.kind, &clean.style)
+        });
+        counts.sum()
+    }
+
     /// Clean loaded cells a dirty slot does not shadow, as `(row, column, page, offset)`.
     fn visible_clean_cells(&self) -> impl Iterator<Item = (usize, usize, &CleanPage, usize)> {
         self.live_records()
