@@ -793,6 +793,8 @@ interface InitOutput
       number];
     readonly xlsximport_cellCounts: (a: number) => [number,
       number];
+    readonly xlsximport_clear: (a: number, b: number, c: number, d: number) => [number,
+      number];
     readonly xlsximport_columnFormats: (a: number, b: number) => [number,
       number];
     readonly xlsximport_fill: (a: number, b: number, c: number, d: number, e: number, f: number) => [number,
@@ -800,6 +802,9 @@ interface InitOutput
       number,
       number];
     readonly xlsximport_formatCount: (a: number) => number;
+    readonly xlsximport_hasFormulaIn: (a: number, b: number, c: number, d: number) => [number,
+      number,
+      number];
     readonly xlsximport_modulesForSpills: (a: number) => number;
     readonly xlsximport_new: (a: number, b: number, c: number) => [number,
       number,
@@ -997,10 +1002,12 @@ class XlsxImport
     constructor(file: Uint8Array | number[], filled_cells_max: number);
     [Symbol.dispose]: () => void;
     cellCounts: () => Uint32Array;
+    clear: (sheet: number, area: Uint32Array | number[]) => void;
     columnFormats: (sheet: number) => Uint32Array;
     fill: (store: CellStore, sheets: Uint32Array | number[], styles: Uint32Array | number[]) => string[];
     formatCount: () => number;
     free: () => void;
+    hasFormulaIn: (sheet: number, area: Uint32Array | number[]) => boolean;
     modulesForSpills: () => number;
     oldArrays: (sheet: number) => Uint32Array;
     problems: () => Uint32Array;
