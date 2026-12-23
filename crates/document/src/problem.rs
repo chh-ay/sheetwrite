@@ -40,6 +40,8 @@ choice! {
         Protected = "protected",
         /// The formula of a protected range locks the cells.
         Locked = "locked",
+        /// An earlier edit of the list can lock or open the cells.
+        LockChanged = "lock-changed",
         /// The edit would part cells from those that say whether they are locked.
         PartsLock = "parts-lock",
         PivotOutput = "pivot-output",
@@ -84,6 +86,7 @@ impl ProblemCode {
             | Self::OutsideSheet
             | Self::Protected
             | Self::Locked
+            | Self::LockChanged
             | Self::PartsLock
             | Self::PivotOutput
             | Self::SplitsSpill
@@ -137,6 +140,7 @@ impl ProblemCode {
             Self::UnknownField => "Check the spelling, or leave the field out.",
             Self::OutsideSheet => "Choose cells inside the sheet.",
             Self::Protected | Self::Locked => "Write to other cells.",
+            Self::LockChanged => "Send this edit in a list of its own, after the others.",
             Self::PartsLock => "Move or sort whole rows.",
             Self::PivotOutput => "Change the pivot table, or write beside it.",
             Self::SplitsSpill => "Clear the cell that holds the formula.",

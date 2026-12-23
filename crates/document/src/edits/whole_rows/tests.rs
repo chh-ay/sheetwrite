@@ -36,7 +36,7 @@ fn refused(model: &Model, area: Area, touch: fn(&EditedSheet) -> Touch<'_>) -> V
         touch: touch(&sheet),
     };
 
-    let all = refused_changes(&[touched], model, &Permissions::default());
+    let all = refused_changes(&[touched], model, &Permissions::default()).refused;
     all.into_iter().map(|(_, cells)| cells).collect()
 }
 
@@ -52,7 +52,7 @@ fn refused_cut(model: &Model, source: Area, first: CellPos) -> Vec<RefusedCells>
         },
     };
 
-    let all = refused_changes(&[touched], model, &Permissions::default());
+    let all = refused_changes(&[touched], model, &Permissions::default()).refused;
     all.into_iter().map(|(_, cells)| cells).collect()
 }
 

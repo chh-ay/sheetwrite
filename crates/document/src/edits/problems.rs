@@ -108,6 +108,12 @@ fn closed_problem(
             place.reason.code(),
             format!("Whether {named} locks {reference} depends on cells that aren't loaded yet."),
         ),
+        ClosedBy::LockChangedBefore => Problem::new(
+            place.reason.code(),
+            format!(
+                "Whether {named} locks {reference} depends on an earlier edit of the same list."
+            ),
+        ),
         ClosedBy::LockOfUnknownCells => locked("doesn't name each cell that it reads").with_hint(
             "Write the cells in the formula, as in =$H2=\"Done\", without a table, a name or \
                  a function such as INDIRECT or ROW.",

@@ -223,6 +223,7 @@ pub use edits::edit::Edit;
 pub use edits::edit::EditAction;
 pub use edits::problems::RefusedCells;
 pub use edits::refused_changes::refused_changes;
+pub use edits::refused_changes::RefusedChanges;
 pub use edits::refused_changes::Touch;
 pub use edits::refused_changes::TouchedCells;
 pub use edits::result::EditEffects;

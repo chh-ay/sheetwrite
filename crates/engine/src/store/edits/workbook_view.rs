@@ -12,10 +12,8 @@ use sheetwrite_document::{
 };
 
 use crate::calc::parse;
-use crate::cell_area::area_between;
 use crate::formula_rewrite::translate_formula;
 use crate::store::edits::protection::protected_ranges_on;
-use crate::store::pivots::STATUS_STRIDE;
 use crate::store::CellStore;
 
 /// Answers what planning asks. It changes nothing that a later read can see.
@@ -106,6 +104,10 @@ impl ProtectedWorkbook for WorkbookView<'_> {
             store.lock_states(handle, lock, place(written_at), areas)
         })
     }
+
+    fn has_calculated_cells(&self, area: &SheetArea) -> bool {
+        self.store.borrow().has_calculated_cells(area)
+    }
 }
 
 impl EditedWorkbook for WorkbookView<'_> {
@@ -170,17 +172,7 @@ impl EditedWorkbook for WorkbookView<'_> {
         let sheet = store.tabs.with_id(sheet_id)?;
         let is_hit = |cells: &Area| areas.iter().any(|area| cells.intersects(*area));
 
-        let status = store.pivot_status(sheet.raw());
-        let mut pivots = status.as_chunks::<STATUS_STRIDE>().0.iter().filter_map(
-            |&[_, row, column, rows, columns, ..]| {
-                let last = (
-                    (row + rows).checked_sub(1)?,
-                    (column + columns).checked_sub(1)?,
-                );
-                area_between((row, column), last).filter(|_| rows > 0 && columns > 0)
-            },
-        );
-        if let Some(area) = pivots.find(is_hit) {
+        if let Some(area) = store.pivot_areas(sheet).into_iter().find(is_hit) {
             return Some(CalculatedCells::Pivot { id: None, area });
         }
 
@@ -189,9 +181,7 @@ impl EditedWorkbook for WorkbookView<'_> {
         }
         // With its formula, a spill can go.
         let keeps_formula = |spill: &Area| !areas.iter().any(|area| area.contains(spill.first()));
-        let installed = store.sheets.get(sheet.index())?.spill.installed_ranges();
-        let mut spills = installed
-            .filter_map(|range| area_between(range.anchor, (range.row_end, range.col_end)));
+        let mut spills = store.spill_areas(sheet);
         let area = spills.find(|spill| is_hit(spill) && keeps_formula(spill))?;
         Some(CalculatedCells::Spill { area })
     }

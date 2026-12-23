@@ -2,6 +2,7 @@ use sheetwrite_base::Area;
 
 use crate::document::{Document, DocumentRefusal, MovedObjects};
 use crate::edits::problems::RefusedCells;
+use crate::edits::refused_changes::RefusedChanges;
 use crate::ids::{ObjectScope, SheetId};
 use crate::object::change::{ObjectChanges, ObjectKey};
 use crate::object_type::ObjectType;
@@ -227,17 +228,26 @@ pub fn refusal_answer(error: &ChangeError) -> String {
     out
 }
 
-/// `[{"operation":0,"code":"locked","rangeId":"r1","message":"…","areas":[2,0,2,3]}]`:
-/// what [`crate::refused_changes`] found, with the first row and column and the
-/// last row and column of each area. `None` when nothing is refused.
+/// `{"changesLocks":1,"refused":[{"operation":0,"code":"locked","rangeId":"r1",
+/// "message":"…","areas":[2,0,2,3]}]}`: what [`crate::refused_changes`] found, with the
+/// first row and column and the last row and column of each area. `None` when nothing
+/// is refused and no operation changes a lock for another.
 #[must_use]
-pub fn refused_changes_answer(refused: &[(u32, RefusedCells)]) -> Option<String> {
-    if refused.is_empty() {
+pub fn refused_changes_answer(found: &RefusedChanges) -> Option<String> {
+    if found.refused.is_empty() && found.changes_locks.is_none() {
         return None;
     }
 
-    let mut out = "[".to_owned();
-    for (position, (operation, RefusedCells { problem, areas })) in refused.iter().enumerate() {
+    let mut out = "{".to_owned();
+    if let Some(operation) = &found.changes_locks {
+        out.push_str("\"changesLocks\":");
+        operation.write(&mut out);
+        out.push(',');
+    }
+
+    out.push_str("\"refused\":[");
+    for (position, (operation, cells)) in found.refused.iter().enumerate() {
+        let RefusedCells { problem, areas } = cells;
         if position > 0 {
             out.push(',');
         }
@@ -254,7 +264,7 @@ pub fn refused_changes_answer(refused: &[(u32, RefusedCells)]) -> Option<String>
         entry.close();
     }
 
-    out.push(']');
+    out.push_str("]}");
     Some(out)
 }
 

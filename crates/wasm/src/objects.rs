@@ -60,9 +60,11 @@ impl CellStore {
     }
 
     /// The cells that protected ranges close to operations of someone with these
-    /// `permissions`, a JSON list; `undefined` when they close none. The answer is
-    /// `[{"operation":0,"code":"locked","rangeId":"r1","message":"…","areas":[…]}]`,
-    /// with the first row and column and the last row and column of each area.
+    /// `permissions`, a JSON list, with the workbook as it is now; `undefined` when
+    /// they close none. The answer is `{"refused":[{"operation":0,"code":"locked",
+    /// "rangeId":"r1","message":"…","areas":[…]}]}`, with the first row and column and
+    /// the last row and column of each area. `"changesLocks":1` in it says that
+    /// operation 1 can change the answers for the later ones.
     ///
     /// `touched` has seven numbers for each area that an operation touches: which
     /// operation it is, what it does there (0 writes cells, 1 removes them, 2 moves

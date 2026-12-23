@@ -4,14 +4,15 @@ use sheetwrite_base::{Area, CellPos};
 use sheetwrite_document::{
     from_json, refused_changes, refused_changes_answer, BlockSize, Document, DocumentObject,
     EditedSheet, Formula, FormulaReferences, LockState, ObjectScope, ObjectType, Permissions,
-    ProtectedRange, ProtectedWorkbook, SheetId, Touch, TouchedCells,
+    ProtectedRange, ProtectedWorkbook, SheetArea, SheetId, Touch, TouchedCells,
 };
 
 use crate::cell_area::area_between;
 use crate::convert::u32_from_usize;
 use crate::sheet_handle::SheetHandle;
 use crate::store::object_formulas::ObjectFormulas;
-use crate::store::CellStore;
+use crate::store::pivots::STATUS_STRIDE;
+use crate::store::{CellStore, DirtyRect};
 
 /// The numbers of one [`TouchedCells`]: the operation, what it does, the sheet, and
 /// the first and last row and column. A cut has a second entry for its target.
@@ -63,6 +64,10 @@ impl ProtectedWorkbook for ProtectionView<'_> {
             self.store.lock_states(handle, lock, place, areas)
         })
     }
+
+    fn has_calculated_cells(&self, area: &SheetArea) -> bool {
+        self.store.has_calculated_cells(area)
+    }
 }
 
 pub(super) fn protected_ranges_on<'d>(
@@ -94,6 +99,50 @@ impl CellStore {
                 u32_from_usize(cells.n_cols()),
             )?,
         })
+    }
+
+    pub(super) fn pivot_areas(&self, sheet: SheetHandle) -> Vec<Area> {
+        let status = self.pivot_status(sheet.raw());
+        let outputs = status.as_chunks::<STATUS_STRIDE>().0.iter();
+
+        outputs
+            .filter_map(|&[_, row, column, rows, columns, ..]| {
+                let last = (
+                    (row + rows).checked_sub(1)?,
+                    (column + columns).checked_sub(1)?,
+                );
+                area_between((row, column), last).filter(|_| rows > 0 && columns > 0)
+            })
+            .collect()
+    }
+
+    pub(super) fn spill_areas(&self, sheet: SheetHandle) -> impl Iterator<Item = Area> + '_ {
+        let sheets = self.sheets.get(sheet.index()).into_iter();
+        let installed = sheets.flat_map(|data| data.spill.installed_ranges());
+
+        installed.filter_map(|range| area_between(range.anchor, (range.row_end, range.col_end)))
+    }
+
+    /// See [`ProtectedWorkbook::has_calculated_cells`].
+    pub(super) fn has_calculated_cells(&self, cells: &SheetArea) -> bool {
+        let Some(sheet) = self.tabs.with_id(&cells.sheet_id) else {
+            return false;
+        };
+        let area = cells.area;
+        let rect = DirtyRect {
+            row_start: area.first().row.index(),
+            col_start: area.first().col.index(),
+            row_end: area.last().row.index(),
+            col_end: area.last().col.index(),
+        };
+        let formulas = &self.sheets[sheet].formulas;
+
+        formulas.iter_in(rect, &self.formula_slots).next().is_some()
+            || self.spill_areas(sheet).any(|spill| spill.intersects(area))
+            || self
+                .pivot_areas(sheet)
+                .into_iter()
+                .any(|pivot| pivot.intersects(area))
     }
 
     /// Which of the cells that operations touch the holder of `permissions`, a JSON

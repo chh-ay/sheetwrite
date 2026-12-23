@@ -9,7 +9,7 @@ use crate::cell_block::builder::{BlockError, BlockParts, CellBlockBuilder, CellS
 use crate::cell_block::{BlockCell, BlockSize, CellBlock, CellOffset};
 use crate::edits::apply::{EditOptions, OnRefusedCell};
 use crate::edits::cell_input::{CellInput, CellInputs};
-use crate::edits::closed_cells::{closed_cells, closed_ranges};
+use crate::edits::closed_cells::{all_cells, closed_cells, closed_ranges, ClosedBy, LockInputs};
 use crate::edits::edit::Edit;
 use crate::edits::open_cells::open_cells;
 use crate::edits::problems::{closed_problems, fixed_problem, no_room_problem};
@@ -18,7 +18,9 @@ use crate::edits::target::{cells_of, sheet_of, Refusal, Target};
 use crate::edits::validation::{active_rules, failing_cells, NewContent};
 use crate::edits::value_problems::value_problems;
 use crate::edits::workbook::{area_of_block, CellStep, EditedSheet, EditedWorkbook, NoRoom};
+use crate::ids::SheetId;
 use crate::problem::{Problem, ProblemCode};
+use crate::protected_range::ProtectedRange;
 use crate::sheet_area::SheetArea;
 use crate::validation_rule::AlertStyle;
 
@@ -384,7 +386,11 @@ impl Planner<'_> {
 
         for range in closed_ranges(self.workbook, &self.options.permissions, &sheet.sheet_id) {
             let asked = [(self.edit_index, area)];
-            let places = closed_cells(self.workbook, &sheet.sheet_id, range, &asked);
+            let places = if self.can_have_changed(&sheet.sheet_id, range) {
+                all_cells(range, &asked, ClosedBy::LockChangedBefore)
+            } else {
+                closed_cells(self.workbook, &sheet.sheet_id, range, &asked)
+            };
             closed.extend(places.iter().map(|place| place.area));
             self.refuse(closed_problems(range, sheet, &places, formulas));
         }
@@ -416,6 +422,19 @@ impl Planner<'_> {
         } else {
             open_cells(area, &closed)
         }
+    }
+
+    /// Whether an earlier edit of the list can change what the lock says. The plan
+    /// sees the workbook as it is before the list.
+    fn can_have_changed(&self, sheet_id: &SheetId, range: &ProtectedRange) -> bool {
+        if self.changed.is_empty() {
+            return false;
+        }
+
+        LockInputs::new(self.workbook, sheet_id, range).is_some_and(|inputs| {
+            let mut earlier = self.changed.iter();
+            earlier.any(|cells| inputs.can_change_with(&cells.sheet_id, cells.area))
+        })
     }
 
     /// For cells that stay as they are. What is left out doesn't stop the rest.

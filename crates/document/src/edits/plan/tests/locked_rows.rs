@@ -155,26 +155,33 @@ fn each_range_names_its_own_rows() {
     assert_eq!(column_a(&model), ["a", "kept 1", "kept 2", "kept 3", "e"]);
 }
 
-/// The order of the edits in a list never decides.
+/// Each edit counts for those after it. A list is planned as a whole, so it can't
+/// say what a lock would give after an edit that changes it, and it doesn't guess.
 #[test]
-fn a_lock_sees_the_cells_as_they_were_before_the_list() {
+fn an_edit_after_one_that_can_change_its_lock_is_refused() {
     let options = EditOptions::default();
     let list = |edits: &[String]| format!("[{}]", edits.join(","));
     let row = write("Data!A1", "\"new\"");
+    let status = write("Data!F1", "1");
 
-    let mut opened = with_locked_rows(&[0]).protect(ROWS);
-    let result = opened.apply_json(&list(&[clear("Data!F1"), row.clone()]), &options);
-    assert_eq!(result.status, EditStatus::Refused);
-    assert_eq!(problems(&result)[0].1, Some(1));
+    let mut finished = with_locked_rows(&[]).protect(ROWS);
+    let result = finished.apply_json(&list(&[row.clone(), status.clone()]), &options);
+    assert_eq!(result.status, EditStatus::Changed);
+    assert_eq!(column_a(&finished)[0], "new");
 
-    for edits in [
-        [write("Data!F1", "1"), row.clone()],
-        [row, write("Data!F1", "1")],
+    let calculated = with_locked_rows(&[]).with("s1", (0, 5), "=E1");
+    for (model, earlier) in [
+        (with_locked_rows(&[]), status),
+        (with_locked_rows(&[0]), clear("Data!F1")),
+        (calculated, write("Data!E1", "1")),
     ] {
-        let mut closed = with_locked_rows(&[]).protect(ROWS);
-        let result = closed.apply_json(&list(&edits), &options);
-        assert_eq!(result.status, EditStatus::Changed);
-        assert_eq!(column_a(&closed)[0], "new");
+        let mut edited = model.protect(ROWS);
+        let result = edited.apply_json(&list(&[earlier, row.clone()]), &options);
+        assert_eq!(result.status, EditStatus::Refused);
+        assert_eq!(
+            problems(&result),
+            [(ProblemCode::LockChanged, Some(1), "Data!A1".to_owned())]
+        );
     }
 }
 

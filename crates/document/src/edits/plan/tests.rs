@@ -262,6 +262,10 @@ impl ProtectedWorkbook for Huge {
     ) -> Vec<LockState> {
         self.0.lock_states(sheet_id, lock, written_at, areas)
     }
+
+    fn has_calculated_cells(&self, area: &SheetArea) -> bool {
+        self.0.has_calculated_cells(area)
+    }
 }
 
 impl EditedWorkbook for Huge {

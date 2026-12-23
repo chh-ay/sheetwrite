@@ -4,11 +4,12 @@
 use sheetwrite_base::Area;
 
 use crate::edits::apply::Permissions;
-use crate::edits::closed_cells::{closed_cells, closed_ranges};
+use crate::edits::closed_cells::{closed_cells, closed_ranges, LockInputs};
 use crate::edits::problems::{refused_cells, RefusedCells};
 use crate::edits::target::Target;
 use crate::edits::whole_rows::{check_cut, check_line_move, check_removal, check_sort};
 use crate::edits::workbook::{EditedSheet, ProtectedWorkbook};
+use crate::ids::SheetId;
 
 /// Cells that an operation touches.
 #[derive(Clone, Copy, Debug)]
@@ -40,15 +41,22 @@ pub enum Touch<'s> {
 type WrittenAreas = Vec<(u32, Area)>;
 
 /// The cells of the operations that the caller may not change, as the workbook is
-/// now, in the order of the operations. The number is that of the operation.
-///
-/// Only writes can go on without these cells.
+/// now. Only writes can go on without these cells.
+#[derive(Debug, Default)]
+pub struct RefusedChanges {
+    /// In the order of the operations. The number is that of the operation.
+    pub refused: Vec<(u32, RefusedCells)>,
+    /// The first operation that can lock or open cells which a later one writes. The
+    /// answers for the later ones hold only until it is made.
+    pub changes_locks: Option<u32>,
+}
+
 #[must_use]
 pub fn refused_changes(
     touched: &[TouchedCells<'_>],
     workbook: &dyn ProtectedWorkbook,
     given: &Permissions,
-) -> Vec<(u32, RefusedCells)> {
+) -> RefusedChanges {
     let mut refused = Vec::new();
     let mut writes: Vec<(&EditedSheet, WrittenAreas)> = Vec::new();
 
@@ -91,7 +99,49 @@ pub fn refused_changes(
     }
 
     refused.sort_by_key(|&(operation, _)| operation);
-    refused
+    RefusedChanges {
+        refused,
+        changes_locks: first_to_change_locks(touched, workbook, given),
+    }
+}
+
+fn first_to_change_locks(
+    touched: &[TouchedCells<'_>],
+    workbook: &dyn ProtectedWorkbook,
+    given: &Permissions,
+) -> Option<u32> {
+    let last = touched.last()?;
+    if touched
+        .iter()
+        .all(|cells| cells.operation == last.operation)
+    {
+        return None;
+    }
+
+    let mut sheets: Vec<&SheetId> = touched.iter().map(|cells| &cells.sheet.sheet_id).collect();
+    sheets.dedup();
+    sheets.sort_unstable();
+    sheets.dedup();
+
+    let firsts = sheets.into_iter().flat_map(|sheet_id| {
+        let ranges = closed_ranges(workbook, given, sheet_id).into_iter();
+        ranges.filter_map(move |range| {
+            let is_in_range = |cells: &&TouchedCells<'_>| {
+                let own = range.areas.as_slice().iter();
+                cells.sheet.sheet_id == *sheet_id
+                    && own.copied().any(|area| area.intersects(cells.area))
+            };
+            let last_in_range = touched.iter().rev().find(is_in_range)?.operation;
+            let inputs = LockInputs::new(workbook, sheet_id, range)?;
+            let first = touched.iter().find(|cells| {
+                let is_write = matches!(cells.touch, Touch::Write);
+                !is_write || inputs.can_change_with(&cells.sheet.sheet_id, cells.area)
+            })?;
+
+            (first.operation < last_in_range).then_some(first.operation)
+        })
+    });
+    firsts.min()
 }
 
 /// All writes to a sheet are asked about together, because a lock costs little for

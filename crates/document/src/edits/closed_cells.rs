@@ -11,6 +11,7 @@ use crate::formula::{EndFromCell, Formula, ReferenceFromCell};
 use crate::ids::SheetId;
 use crate::problem::ProblemCode;
 use crate::protected_range::ProtectedRange;
+use crate::sheet_area::SheetArea;
 
 /// Cells that lie together and are closed for the same reason.
 pub(super) struct ClosedCells {
@@ -31,6 +32,9 @@ pub(super) enum ClosedBy {
     /// The lock reads other rows or columns than those of the cell. What it says
     /// for one row could then be about another.
     LockOfOtherLines,
+    /// An earlier edit of the same list can change what the lock says, and the list
+    /// is planned before any of it is made.
+    LockChangedBefore,
 }
 
 impl ClosedBy {
@@ -43,6 +47,7 @@ impl ClosedBy {
             )
             | Self::LockOfUnknownCells
             | Self::LockOfOtherLines => ProblemCode::Locked,
+            Self::LockChangedBefore => ProblemCode::LockChanged,
         }
     }
 }
@@ -73,27 +78,13 @@ pub(super) fn closed_cells(
     range: &ProtectedRange,
     areas: &[(u32, Area)],
 ) -> Vec<ClosedCells> {
-    let own = range.areas.as_slice();
-    let places: Vec<(u32, Area)> = areas
-        .iter()
-        .flat_map(|&(operation, area)| {
-            let shared = own.iter().filter_map(move |cells| cells.intersection(area));
-            shared.map(move |place| (operation, place))
-        })
-        .collect();
+    let places: Vec<(u32, Area)> = places_in(range, areas).collect();
     if places.is_empty() {
         return Vec::new();
     }
 
     let lock = match reason_for_all(workbook, range) {
-        Err(reason) => {
-            let closed = places.into_iter().map(|(operation, area)| ClosedCells {
-                operation,
-                area,
-                reason,
-            });
-            return closed.collect();
-        }
+        Err(reason) => return all_cells(range, areas, reason),
         Ok(lock) => lock,
     };
 
@@ -131,6 +122,31 @@ pub(super) fn closed_cells(
     closed
 }
 
+/// All cells that the areas share with the range.
+pub(super) fn all_cells(
+    range: &ProtectedRange,
+    areas: &[(u32, Area)],
+    reason: ClosedBy,
+) -> Vec<ClosedCells> {
+    let closed = places_in(range, areas).map(|(operation, area)| ClosedCells {
+        operation,
+        area,
+        reason,
+    });
+    closed.collect()
+}
+
+fn places_in<'r>(
+    range: &'r ProtectedRange,
+    areas: &'r [(u32, Area)],
+) -> impl Iterator<Item = (u32, Area)> + 'r {
+    let own = range.areas.as_slice();
+    areas.iter().flat_map(move |&(operation, area)| {
+        let shared = own.iter().filter_map(move |cells| cells.intersection(area));
+        shared.map(move |place| (operation, place))
+    })
+}
+
 /// The lock that says for each cell whether it is closed, or why all of them are.
 fn reason_for_all<'r>(
     workbook: &dyn ProtectedWorkbook,
@@ -147,6 +163,55 @@ fn reason_for_all<'r>(
     }
 
     Ok(lock)
+}
+
+/// The cells whose contents decide which cells of a range are locked.
+pub(super) struct LockInputs {
+    areas: Vec<SheetArea>,
+    /// Whatever is written can change them.
+    are_calculated: bool,
+}
+
+impl LockInputs {
+    /// `None` for a range that no other cell opens or closes.
+    pub(super) fn new(
+        workbook: &dyn ProtectedWorkbook,
+        sheet_id: &SheetId,
+        range: &ProtectedRange,
+    ) -> Option<Self> {
+        let lock = reason_for_all(workbook, range).ok()?;
+        let references = lock_references(workbook, range, lock);
+        let own = range.areas.as_slice();
+        let areas: Vec<SheetArea> = own
+            .iter()
+            .flat_map(|cells| {
+                references.iter().filter_map(|reference| {
+                    let first = reference.seen_from(cells.first()).area()?;
+                    let last = reference.seen_from(cells.last()).area()?;
+                    Some(SheetArea {
+                        sheet_id: reference
+                            .sheet_id
+                            .clone()
+                            .unwrap_or_else(|| sheet_id.clone()),
+                        area: Area::new(first.first(), last.last()),
+                    })
+                })
+            })
+            .collect();
+        let mut read = areas.iter();
+        let are_calculated = read.any(|cells| workbook.has_calculated_cells(cells));
+
+        Some(Self {
+            areas,
+            are_calculated,
+        })
+    }
+
+    pub(super) fn can_change_with(&self, sheet_id: &SheetId, written: Area) -> bool {
+        let mut areas = self.areas.iter();
+        self.are_calculated
+            || areas.any(|read| read.sheet_id == *sheet_id && read.area.intersects(written))
+    }
 }
 
 const fn first_column_of(area: Area) -> Area {
