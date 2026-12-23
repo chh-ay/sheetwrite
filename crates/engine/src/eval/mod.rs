@@ -101,6 +101,7 @@ use argument::ArgumentSlot;
 use array::dynamic_recompute_within_limit;
 pub(crate) use array::{ast_produces_array, call_shape, node_shape, produces_array_with, Shapes};
 pub(crate) use criteria::{sum_range_extent, Criterion};
+pub(crate) use lookup::lookup_result_extent;
 pub(crate) use date::excel_date_parts;
 use date::host_clock_serial;
 pub(crate) use date::YearMonthDay;

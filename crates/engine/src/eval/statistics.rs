@@ -141,7 +141,7 @@ pub(super) fn apply(func: Func, values: &FuncAccumulator) -> Option<EvalResult> 
     Some(match statistic(func)? {
         Statistic::Numbers(statistic) => apply_numbers(
             statistic,
-            &mut StatisticArgs::from_accumulator(values, statistic.is_paired()),
+            &mut StatisticArgs::from_accumulator(values, statistic),
         ),
         Statistic::CountBlank => count_blank(values),
         Statistic::ConditionalExtreme { maximum } => conditional_extreme(values, maximum),
@@ -229,6 +229,7 @@ fn median(values: &mut StatisticArgs) -> Result<f64, FormulaError> {
     Ok(lower * 0.5 + *upper * 0.5)
 }
 
+/// The value that occurs most often, and of several the one that comes first.
 fn mode_sngl(values: &mut StatisticArgs) -> Result<f64, FormulaError> {
     require_at_least_one_arg(values)?;
     // An empty argument or an empty cell given alone is #VALUE!, while empty
@@ -241,30 +242,29 @@ fn mode_sngl(values: &mut StatisticArgs) -> Result<f64, FormulaError> {
     if numbers.len() < 2 {
         return Err(FormulaError::Na);
     }
-    crate::sorting::sort_f64(numbers);
-    let mut best_value = numbers[0];
-    let mut best_count = 1usize;
-    let mut run_count = 1usize;
-    for index in 1..numbers.len() {
-        if numbers[index] == numbers[index - 1] {
-            run_count += 1;
-        } else {
-            if run_count > best_count {
-                best_count = run_count;
-                best_value = numbers[index - 1];
-            }
-            run_count = 1;
-        }
+
+    let mut sorted = Vec::new();
+    sorted.try_reserve_exact(numbers.len())?;
+    sorted.extend_from_slice(numbers);
+    crate::sorting::sort_f64(&mut sorted);
+
+    let highest = sorted
+        .chunk_by(|left, right| left == right)
+        .map(<[f64]>::len)
+        .max()
+        .unwrap_or_default();
+    if highest < 2 {
+        return Err(FormulaError::Na);
     }
-    if run_count > best_count {
-        best_count = run_count;
-        best_value = *numbers.last().unwrap_or(&best_value);
-    }
-    if best_count < 2 {
-        Err(FormulaError::Na)
-    } else {
-        Ok(best_value)
-    }
+
+    numbers
+        .iter()
+        .find(|&&number| {
+            let first = sorted.partition_point(|&other| other < number);
+            sorted.get(first + highest - 1) == Some(&number)
+        })
+        .copied()
+        .ok_or(FormulaError::Na)
 }
 
 /// The k of LARGE or SMALL. A fraction rounds toward the smaller value, so
@@ -546,19 +546,27 @@ fn paired_result(values: &StatisticArgs, kind: PairedKind) -> Result<f64, Formul
 }
 
 /// COUNTBLANK: the empty cells and empty text of its range. An error cell is
-/// a value that is not blank. A value written as the argument, which Excel
-/// refuses at entry since the argument must be a range, is `#VALUE!`, as
-/// ROW and COUNTIF give for one.
+/// a value that is not blank, while a lost reference is its error:
+/// `COUNTBLANK(#REF!)` is `#REF!`. Any other value written as the argument,
+/// which Excel refuses at entry since the argument must be a range, is
+/// `#VALUE!`, as ROW and COUNTIF give for one.
 fn count_blank(values: &FuncAccumulator) -> Value {
     if let Err(error) = require_arity(values, 1, 1) {
         return Value::Error(error);
     }
     let entries = values.arg(0).unwrap_or_default();
     if let [FuncValue {
-        from_range: false, ..
+        from_range: false,
+        value,
+        ..
     }] = entries
     {
-        return Value::Error(FormulaError::Value);
+        return Value::Error(match value {
+            Value::Error(error) => *error,
+            Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Blank => {
+                FormulaError::Value
+            }
+        });
     }
     Value::number(
         entries

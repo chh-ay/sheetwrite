@@ -8,6 +8,7 @@
 use super::super::functions::{require_arity, text_arg, FuncAccumulator};
 use super::super::lift::ValueArgs;
 use super::super::number_format::general_text;
+use super::super::value::number_from_text;
 use super::arguments::number_arg;
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value, MAX_FUNCTION_ARGS};
 
@@ -447,15 +448,13 @@ fn parse_value(value: &Value) -> FormulaResult<SuffixedComplex> {
 }
 
 /// Reads `a`, `bi`, `a+bi` or `a-bi`, with `i` or `j`. A coefficient of 1
-/// may be left out: `i`, `-j`, `3+i`. Empty text is zero; other text is
-/// `#NUM!`.
+/// may be left out: `i`, `-j`, `3+i`. Text without `i` or `j` is read as any
+/// other text that stands for a number, so `"50%"` is 0.5 and `"12:30"` a
+/// time. Text that is neither, empty text too, is `#NUM!`.
 fn parse(text: &str) -> FormulaResult<SuffixedComplex> {
-    if text.is_empty() {
-        return Ok(SuffixedComplex::plain(Complex::ZERO));
-    }
-
     let Some(body) = text.strip_suffix(['i', 'j']) else {
-        return Ok(SuffixedComplex::plain(Complex::new(parse_real(text)?, 0.0)));
+        let real = number_from_text(text).map_err(|_| FormulaError::Num)?;
+        return Ok(SuffixedComplex::plain(Complex::new(real, 0.0)));
     };
     let suffix = text.chars().next_back();
 

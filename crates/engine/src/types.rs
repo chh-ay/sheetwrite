@@ -219,6 +219,15 @@ impl ReadSet {
             | Ast::Array(_)
             | Ast::Parameter { .. }
             | Ast::RegexPattern(_) => {}
+            Ast::Func(Func::Lookup, arguments, _) if arguments.len() == 3 => {
+                self.collect_all(arguments, names, shift);
+                if let (Some(list), Some(results)) = (
+                    crate::eval::static_range(&arguments[1], names),
+                    crate::eval::static_range(&arguments[2], names),
+                ) {
+                    self.push_range(crate::eval::lookup_result_extent(list, results));
+                }
+            }
             Ast::Func(Func::SumIf | Func::AverageIf, arguments, _) if arguments.len() == 3 => {
                 self.collect_conditional_sum(arguments, names, shift);
             }

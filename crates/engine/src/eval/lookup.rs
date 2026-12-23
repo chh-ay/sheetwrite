@@ -1335,7 +1335,10 @@ impl CellStore {
                 ListPart::Whole,
                 pass,
             )?;
-            return result.value(self, found).ok_or(FormulaError::Na);
+            return match result.value(self, found) {
+                Some(value) => Ok(value),
+                None => self.value_past_results(&arguments[1..], found, sheet, pass, depth + 1),
+            };
         }
 
         let part = if columns > rows {
@@ -1361,5 +1364,66 @@ impl CellStore {
         };
 
         value.ok_or(FormulaError::Na)
+    }
+
+    /// The value at `found`, counted from 0, in a result range that is written
+    /// shorter than its list: LOOKUP reads on in the sheet.
+    #[cold]
+    #[inline(never)]
+    fn value_past_results(
+        &self,
+        lists: &[Ast],
+        found: usize,
+        sheet: SheetHandle,
+        pass: &mut EvalPass<'_>,
+        depth: usize,
+    ) -> Result<Value, FormulaError> {
+        let names = self.name_scope(sheet);
+        let [Some(list), Some(results)] = [&lists[0], &lists[1]].map(|ast| static_range(ast, names))
+        else {
+            return Err(FormulaError::Na);
+        };
+
+        let read = lookup_result_extent(list, results);
+        let offset = u32::try_from(found)?;
+        let (row, column) = if read.row_start == read.row_end {
+            (read.row_start, read.col_start + offset)
+        } else {
+            (read.row_start + offset, read.col_start)
+        };
+        if row > read.row_end || column > read.col_end {
+            return Err(FormulaError::Na);
+        }
+
+        let cell = CellRange::new(read.sheet, row, column, row, column);
+        let matrix = self.eval_range_matrix(cell, pass, depth)?;
+        matrix.values.into_iter().next().ok_or(FormulaError::Na)
+    }
+}
+
+/// The cells that LOOKUP reads its result from: `results`, made as long as
+/// `list` along its line. One cell continues in the direction of the list
+/// (verified in Excel 16.0.20625).
+pub(crate) fn lookup_result_extent(list: CellRange, results: CellRange) -> CellRange {
+    let list = WrittenShape::of(list);
+    let written = WrittenShape::of(results);
+    if written.rows > 1 && written.columns > 1 {
+        return results;
+    }
+
+    let line = if written.rows == written.columns {
+        list
+    } else {
+        written
+    };
+    let length = list
+        .rows
+        .max(list.columns)
+        .max(written.rows)
+        .max(written.columns) as u32;
+    if line.rows == 1 {
+        sum_range_extent(results, 1, length)
+    } else {
+        sum_range_extent(results, length, 1)
     }
 }

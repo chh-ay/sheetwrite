@@ -1,7 +1,8 @@
 //! INDEX: one cell of an area, or with a zero position a whole row or column.
 //!
 //! A zero row or column selects every row or column of the area, as in
-//! Excel, so `SUM(INDEX(A1:B5,0,1))` sums column A. A literal zero or a
+//! Excel, so `SUM(INDEX(A1:B5,0,1))` sums column A. A literal zero, FALSE and
+//! text such as "50%" that rounds down to zero, or a
 //! position left empty, as in `INDEX(A1:B5,,1)`, makes the call an array
 //! expression, which spills in a cell and feeds a range-reading
 //! function. A zero that arrives at run time, from a cell, can only give one
@@ -18,9 +19,10 @@ use crate::types::{CellRange, EvalResult, FormulaError, FormulaResult, Value};
 use super::areas::IndexArea;
 use super::argument::Reference;
 use super::array::static_integer;
-use super::lookup::position_arg;
+use super::lookup::{almost_whole, position_arg};
 use super::matrix::{optional_ast, EvalMatrix};
 use super::range_view::{ArrayView, RangeView};
+use super::value::number_from_text;
 use super::{EvalAt, EvalPass};
 
 const ROW_ARG: usize = 1;
@@ -40,8 +42,12 @@ fn col_arg(arguments: &[Ast]) -> Option<&Ast> {
 }
 
 pub(super) fn index_selects_whole_axis(arguments: &[Ast]) -> bool {
-    let is_whole = |position: Option<&Ast>| {
-        matches!(position, Some(Ast::Missing)) || static_integer(position) == Some(0)
+    let is_whole = |position: Option<&Ast>| match position {
+        Some(Ast::Missing | Ast::Bool(false)) => true,
+        Some(Ast::Str(text)) => {
+            number_from_text(text).is_ok_and(|number| almost_whole(number) == 0.0)
+        }
+        _ => static_integer(position) == Some(0),
     };
 
     is_whole(arguments.get(ROW_ARG))
