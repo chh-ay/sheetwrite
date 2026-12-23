@@ -38,7 +38,7 @@ export class XlsxStoreCells {
   readonly styles: readonly CellStyle[];
   #is_disposed = false;
 
-  /** {@link loadXlsxExport} comes first. `owned` is a store that nobody else has. */
+  /** `loadXlsxExport` comes first. `owned` is a store that nobody else has. */
   constructor(
     private readonly engine: CellSource,
     private readonly owned?: { dispose(): void },
