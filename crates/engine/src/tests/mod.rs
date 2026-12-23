@@ -41,4 +41,5 @@ mod structural;
 mod structural_edit;
 mod tables;
 mod transfer;
+mod unreadable_file_formulas;
 mod window;
