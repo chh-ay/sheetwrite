@@ -1,4 +1,4 @@
-import { rowsThatFit, type SnapshotResourceLimits } from "../document-protocol.js";
+import { rowsThatFit, type SnapshotResourceLimits } from "../snapshot-limits.js";
 import type { SheetId } from "../types/coordinates.js";
 import type { MutationIssue } from "../types/document.js";
 
