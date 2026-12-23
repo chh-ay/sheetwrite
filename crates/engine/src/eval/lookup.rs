@@ -442,6 +442,20 @@ pub(crate) struct StorageRange {
     pub(super) row_count: usize,
 }
 
+impl StorageRange {
+    /// Where the entries of `part` stand in the sheet's cells, column after
+    /// column: the first one, the distance between two, and their number.
+    const fn entries(&self, part: ListPart) -> (usize, usize, usize) {
+        let (step, count) = match part {
+            ListPart::FirstColumn => (1, self.rows),
+            ListPart::FirstRow => (self.row_count, self.columns),
+            ListPart::Whole if self.rows == 1 => (self.row_count, self.columns),
+            ListPart::Whole => (1, self.rows * self.columns),
+        };
+        (self.first, step, count)
+    }
+}
+
 use super::matrix::{optional_ast, range_from_ast, EvalMatrix, SPILL_MAX_BYTES};
 use super::{bool_from_value, EvalAt, EvalPass};
 use crate::calc::{Ast, Func};
@@ -964,12 +978,7 @@ impl CellStore {
                 written,
             } => {
                 let cells = &self.sheets[range.sheet].cells;
-                let (step, count) = match part {
-                    ListPart::FirstColumn => (1, range.rows),
-                    ListPart::FirstRow => (range.row_count, range.columns),
-                    ListPart::Whole if range.rows == 1 => (range.row_count, range.columns),
-                    ListPart::Whole => (1, range.rows * range.columns),
-                };
+                let entries = range.entries(part);
                 let state = indexed.map(|(group, groups)| {
                     &pass.results.lookup_states().get(group, groups, part).search
                 });
@@ -977,14 +986,13 @@ impl CellStore {
                     let list = PagedList {
                         cells,
                         strings: &self.strings,
-                        first: range.first,
-                        step,
-                        len: count,
+                        first: entries.0,
+                        step: entries.1,
+                        len: entries.2,
                         written_len: written.len(part),
                     };
                     return find_match(&list, key, search, state, pattern);
                 };
-                let entries = (range.first, step, count);
                 let list = self.raw_list(sources.raw(), entries, written.len(part));
                 find_match(&list, key, search, state, pattern)
             }
@@ -993,14 +1001,11 @@ impl CellStore {
                 indexed,
                 written,
             } => {
-                let (step, count) = match part {
-                    ListPart::FirstColumn => (settled.columns, settled.rows),
-                    ListPart::FirstRow => (1, settled.columns),
-                    ListPart::Whole => (1, settled.rows * settled.columns),
-                };
-                let list = self.raw_list(settled.raw(), (0, step, count), written.len(part));
+                let entries = settled.entries(part);
+                let list = self.raw_list(settled.raw(), entries, written.len(part));
                 let has_room = |&(group, groups): &(usize, usize)| {
-                    pass.results.has_index_room((group, groups, part), count)
+                    pass.results
+                        .has_index_room((group, groups, part), entries.2)
                 };
                 let state = indexed.filter(has_room).map(|(group, groups)| {
                     &pass.results.lookup_states().get(group, groups, part).search

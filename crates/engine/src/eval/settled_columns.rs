@@ -4,6 +4,7 @@
 
 use std::rc::Rc;
 
+use super::lookup::ListPart;
 use super::matrix::SPILL_MAX_BYTES;
 use super::range_view::{LiteralColumn, RangeView, COLUMN_KIND_BITS};
 use super::{cell_key, formula_error_with_entry, EvalPass};
@@ -185,6 +186,16 @@ impl SettledRange {
         RawCells {
             kinds: &self.values.kinds[cells],
             payloads: &self.values.payloads[cells],
+        }
+    }
+
+    /// Where the entries of `part` stand in [`Self::raw`]: the first one, the
+    /// distance between two, and their number.
+    pub(super) const fn entries(&self, part: ListPart) -> (usize, usize, usize) {
+        match part {
+            ListPart::FirstColumn => (0, self.columns, self.rows),
+            ListPart::FirstRow => (0, 1, self.columns),
+            ListPart::Whole => (0, 1, self.rows * self.columns),
         }
     }
 
