@@ -35,6 +35,14 @@ struct RememberedList {
     parts: [LookupRangeState; LIST_PARTS],
 }
 
+/// What a pass knows about the last ranges that one formula reads.
+#[derive(Default)]
+pub(crate) struct RememberedLists {
+    lists: Vec<RememberedList>,
+    /// The list that the next one replaces.
+    oldest: usize,
+}
+
 /// The search states of one pass, by range group and list part. `slots` maps
 /// a key to its state and is valid only where `states` holds that key, so a
 /// pass clears only `states`.
@@ -42,9 +50,6 @@ struct RememberedList {
 pub(crate) struct LookupStates {
     slots: Vec<u32>,
     states: Vec<(u32, LookupRangeState)>,
-    remembered: Vec<RememberedList>,
-    /// The remembered list that the next one replaces.
-    oldest: usize,
 }
 
 /// What one pass knows about a lookup range: its storage check and the
@@ -69,12 +74,73 @@ impl LookupRangeState {
     pub(crate) const fn index_bytes(&mut self) -> &mut usize {
         &mut self.index_bytes
     }
+
+    fn add_memory_stats(&self, stats: &mut crate::memory::MemoryOwnerStats) {
+        let indexes = [&self.search.equal, &self.search.letters];
+        for index in indexes.into_iter().filter_map(OnceCell::get) {
+            index.add_memory_stats(stats);
+        }
+    }
+}
+
+impl RememberedLists {
+    /// What the pass knows about a part of `range`, if it still remembers it.
+    pub(crate) fn get(
+        &mut self,
+        range: CellRange,
+        part: ListPart,
+    ) -> Option<&mut LookupRangeState> {
+        let list = self.lists.iter_mut().find(|known| known.range == range)?;
+        Some(&mut list.parts[part as usize])
+    }
+
+    /// Remembers `range`. Gives whether the pass has just read a range with the
+    /// same first row and columns, and the index bytes of a list this replaces.
+    pub(crate) fn remember(&mut self, range: CellRange) -> (bool, usize) {
+        let has_same_start = |known: &RememberedList| {
+            let CellRange { row_end, .. } = range;
+            CellRange {
+                row_end,
+                ..known.range
+            } == range
+        };
+        let is_repeated = self.lists.iter().any(has_same_start);
+        if self.lists.iter().any(|known| known.range == range) {
+            return (is_repeated, 0);
+        }
+
+        let list = RememberedList {
+            range,
+            parts: Default::default(),
+        };
+        let Some(replaced) = self.lists.get_mut(self.oldest) else {
+            self.lists.push(list);
+            self.oldest = self.lists.len() % REMEMBERED_LISTS;
+            return (is_repeated, 0);
+        };
+        let old = std::mem::replace(replaced, list);
+        self.oldest = (self.oldest + 1) % REMEMBERED_LISTS;
+        let freed = old.parts.iter().map(|known| known.index_bytes).sum();
+        (is_repeated, freed)
+    }
+
+    pub(crate) fn clear(&mut self) {
+        self.lists.clear();
+        self.oldest = 0;
+    }
+
+    pub(crate) fn add_memory_stats(&self, stats: &mut crate::memory::MemoryOwnerStats) {
+        stats.add_vec::<RememberedList>(self.lists.len(), self.lists.capacity());
+        for state in self.lists.iter().flat_map(|list| &list.parts) {
+            state.add_memory_stats(stats);
+        }
+    }
 }
 
 impl LookupStates {
     /// The state of `group` and `part`, created on first use. `groups` is
     /// the index's group count.
-    pub(super) fn get(
+    pub(crate) fn get(
         &mut self,
         group: usize,
         groups: usize,
@@ -100,65 +166,9 @@ impl LookupStates {
         &mut self.states[slot].1
     }
 
-    /// What the pass knows about a part of `list`. `None` when it no longer
-    /// remembers a range that one formula reads.
-    pub(crate) fn known(
-        &mut self,
-        list: KnownList,
-        part: ListPart,
-    ) -> Option<&mut LookupRangeState> {
-        match list {
-            KnownList::Shared(group, groups) => Some(self.get(group, groups, part)),
-            KnownList::Alone(range) => self
-                .remembered
-                .iter_mut()
-                .find(|known| known.range == range)
-                .map(|known| &mut known.parts[part as usize]),
-        }
-    }
-
-    /// Remembers `range`. Gives whether the pass has just read a range with the
-    /// same first row and columns, and the index bytes of a list this replaces.
-    pub(crate) fn remember(&mut self, range: CellRange) -> (bool, usize) {
-        let has_same_start = |known: &RememberedList| {
-            let CellRange { row_end, .. } = range;
-            CellRange {
-                row_end,
-                ..known.range
-            } == range
-        };
-        let is_repeated = self.remembered.iter().any(has_same_start);
-        if self.remembered.iter().any(|known| known.range == range) {
-            return (is_repeated, 0);
-        }
-
-        let list = RememberedList {
-            range,
-            parts: Default::default(),
-        };
-        let Some(replaced) = self.remembered.get_mut(self.oldest) else {
-            self.remembered.push(list);
-            self.oldest = self.remembered.len() % REMEMBERED_LISTS;
-            return (is_repeated, 0);
-        };
-        let old = std::mem::replace(replaced, list);
-        self.oldest = (self.oldest + 1) % REMEMBERED_LISTS;
-        (
-            is_repeated,
-            old.parts.iter().map(|known| known.index_bytes).sum(),
-        )
-    }
-
-    /// Forgets the ranges that one formula reads.
-    pub(crate) fn forget_remembered(&mut self) {
-        self.remembered.clear();
-        self.oldest = 0;
-    }
-
     /// Drops this pass's states; the slot array stays for the next pass.
     pub(crate) fn clear(&mut self) {
         self.states.clear();
-        self.forget_remembered();
     }
 
     /// Frees the state list's capacity after a wide pass. [`Self::clear`]
@@ -170,14 +180,8 @@ impl LookupStates {
     pub(crate) fn add_memory_stats(&self, stats: &mut crate::memory::MemoryOwnerStats) {
         stats.add_vec::<u32>(self.slots.len(), self.slots.capacity());
         stats.add_vec::<(u32, LookupRangeState)>(self.states.len(), self.states.capacity());
-        stats.add_vec::<RememberedList>(self.remembered.len(), self.remembered.capacity());
-        let remembered = self.remembered.iter().flat_map(|known| &known.parts);
-        let shared = self.states.iter().map(|(_, state)| state);
-        for state in shared.chain(remembered) {
-            let indexes = [&state.search.equal, &state.search.letters];
-            for index in indexes.into_iter().filter_map(OnceCell::get) {
-                index.add_memory_stats(stats);
-            }
+        for (_, state) in &self.states {
+            state.add_memory_stats(stats);
         }
     }
 }

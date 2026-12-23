@@ -1,6 +1,7 @@
 //! Workbook-owned formula entries. Cell addresses locate slots; graph walks use ids.
 
 use crate::convert::usize_from_u32;
+use crate::eval::KnownList;
 use rustc_hash::FxHashMap;
 
 use crate::calc::{for_each_table_ref, unresolved_sheet_names, Ast, TableRows};
@@ -887,7 +888,6 @@ pub(crate) struct FormulaResults {
     pub(crate) unfinished: crate::eval::UnfinishedFormulas,
     range_sums: RangeSums,
     lookups: crate::eval::LookupStates,
-    settled_ranges: crate::eval::SettledStore,
     /// Pass state most passes never use. Boxed and created on first use, so
     /// the workspace the store keeps between passes grows by one pointer, and
     /// dropped with the pass.
@@ -904,6 +904,9 @@ struct PassScratch {
     call_frame: crate::eval::analysis::lambda::CallFrame,
     /// Sorted numbers of the literal ranges LARGE, SMALL and RANK.EQ share.
     ordered_ranges: crate::eval::OrderedRanges,
+    /// The results of ranges with formulas.
+    settled_ranges: crate::eval::SettledStore,
+    remembered_lists: crate::eval::RememberedLists,
 }
 
 /// Compiled regex programs one pass keeps at once. Formulas that alternate
@@ -1014,13 +1017,19 @@ impl FormulaResults {
     /// for formulas that are not settled yet. No settled range outlives it.
     pub(crate) fn set_final_inputs(&mut self, is_final: bool) {
         self.has_final_inputs = is_final;
-        self.lookups.forget_remembered();
+        if let Some(scratch) = &mut self.scratch {
+            scratch.remembered_lists.clear();
+        }
         self.drop_settled_ranges();
     }
 
     fn drop_settled_ranges(&mut self) {
-        if !self.settled_ranges.is_empty() {
-            self.settled_ranges.clear();
+        let Some(scratch) = &mut self.scratch else {
+            return;
+        };
+        if !scratch.settled_ranges.is_empty() {
+            scratch.settled_ranges.clear();
+            scratch.remembered_lists.clear();
             self.lookups.clear();
         }
     }
@@ -1151,16 +1160,20 @@ impl FormulaResults {
     /// towards their limit; without room there is none.
     pub(crate) fn list_index(
         &mut self,
-        (list, part): (crate::eval::KnownList, crate::eval::ListPart),
+        (list, part): (KnownList, crate::eval::ListPart),
         settled: Option<usize>,
     ) -> Option<&crate::eval::SearchState> {
-        let state = self.lookups.known(list, part)?;
+        let scratch = self.scratch.get_or_insert_with(Box::default);
+        let state = match list {
+            KnownList::Shared(group, groups) => self.lookups.get(group, groups, part),
+            KnownList::Alone(range) => scratch.remembered_lists.get(range, part)?,
+        };
         if !state.counts_to_index() {
             return None;
         }
         let needed = settled.map_or(0, |entries| entries * crate::eval::INDEX_ENTRY_BYTES);
         if *state.index_bytes() < needed {
-            if !self.settled_ranges.charge(needed) {
+            if !scratch.settled_ranges.charge(needed) {
                 return None;
             }
             *state.index_bytes() = needed;
@@ -1168,16 +1181,33 @@ impl FormulaResults {
         Some(&state.search)
     }
 
+    /// What the pass knows about a part of `list`. `None` when it no longer
+    /// remembers a range that one formula reads.
+    pub(crate) fn list_state(
+        &mut self,
+        list: KnownList,
+        part: crate::eval::ListPart,
+    ) -> Option<&mut crate::eval::LookupRangeState> {
+        match list {
+            KnownList::Shared(group, groups) => Some(self.lookups.get(group, groups, part)),
+            KnownList::Alone(range) => {
+                let scratch = self.scratch.as_deref_mut()?;
+                scratch.remembered_lists.get(range, part)
+            }
+        }
+    }
+
     /// Remembers a range that one formula reads. Gives whether the pass has just
     /// read a range with the same start.
     pub(crate) fn remember_list(&mut self, range: CellRange) -> bool {
-        let (is_repeated, freed) = self.lookups.remember(range);
-        self.settled_ranges.give_back(freed);
+        let scratch = self.scratch.get_or_insert_with(Box::default);
+        let (is_repeated, freed) = scratch.remembered_lists.remember(range);
+        scratch.settled_ranges.give_back(freed);
         is_repeated
     }
 
-    pub(crate) const fn settled_store(&mut self) -> &mut crate::eval::SettledStore {
-        &mut self.settled_ranges
+    pub(crate) fn settled_store(&mut self) -> &mut crate::eval::SettledStore {
+        &mut self.scratch.get_or_insert_with(Box::default).settled_ranges
     }
 
     /// The sorted numbers this pass keeps for range group `group`.
@@ -1309,7 +1339,6 @@ impl FormulaResults {
         self.range_sums.sums.clear();
         self.range_sums.last = None;
         self.lookups.clear();
-        self.settled_ranges.clear();
         self.scratch = None;
     }
 
@@ -1354,7 +1383,11 @@ impl FormulaResults {
         self.visiting.add_memory_stats(formulas);
         self.work.add_memory_stats(formulas);
         self.lookups.add_memory_stats(formulas);
-        self.settled_ranges.add_memory_stats(formulas);
+
+        if let Some(scratch) = &self.scratch {
+            scratch.settled_ranges.add_memory_stats(formulas);
+            scratch.remembered_lists.add_memory_stats(formulas);
+        }
         if let Some(frame) = self.let_frame() {
             frame.add_memory_stats(formulas);
         }

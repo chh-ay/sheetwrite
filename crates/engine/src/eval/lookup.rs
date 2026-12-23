@@ -37,7 +37,9 @@ mod search_tests;
 pub(crate) use search::SearchState;
 use search::{find_match, find_stored_number, Fallback, Occurrence, PagedList, Search};
 pub(crate) use states::KnownList;
+pub(crate) use states::LookupRangeState;
 pub(crate) use states::LookupStates;
+pub(crate) use states::RememberedLists;
 
 /// A position, a count or a mode. Excel rounds it down, so `CHOOSE(1.5,…)`
 /// picks the first choice and a row of -0.1 is as wrong as one of -1.
@@ -980,7 +982,7 @@ impl CellStore {
         if let Some(range) = reference {
             let written = WrittenShape::of(range);
             let (known, is_repeated) = self.known_list(range, pass);
-            let source = match pass.results.lookup_states().known(known, part) {
+            let source = match pass.results.list_state(known, part) {
                 Some(state) => *state
                     .source
                     .get_or_insert_with(|| self.storage_range(range, depth)),
