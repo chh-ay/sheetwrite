@@ -224,7 +224,7 @@ test.each<[string, DocumentOp]>([
         "=Uses",
         "=IFERROR(Late!A1,-1)",
       ],
-      ["#REF!", "#REF!", "#REF!", "#REF!", "#REF!", -1],
+      ["#REF!", "#REF!", "#REF!", "#VALUE!", "#REF!", -1],
       [[edit, [1, 0, 7, 8, 8, 0]]],
     );
   },

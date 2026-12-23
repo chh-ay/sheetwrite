@@ -71,10 +71,10 @@ fn assert_through_late(store: &CellStore, report: u32, when: &str) {
 fn references_that_wait_for_a_sheet_find_it_when_it_is_added() {
     let (mut store, [_, _, report]) = waiting_store(&NAMES);
     for ((formula, _), row) in THROUGH_LATE.iter().zip(0..) {
-        let missing = if formula.contains("IFERROR") {
-            "-1"
-        } else {
-            "#REF!"
+        let missing = match *formula {
+            "='Late'!Fn(3)" => "#VALUE!",
+            protected if protected.contains("IFERROR") => "-1",
+            _ => "#REF!",
         };
         assert_eq!(
             shown(&store, report, row, 0),

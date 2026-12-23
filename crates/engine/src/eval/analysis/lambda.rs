@@ -831,9 +831,6 @@ impl<'a, 'p> Context<'a, 'p> {
     /// The LAMBDA `function` names: one written in place, one a name or a
     /// LET binding holds, or one a parameter holds.
     fn callee(&self, function: &Ast) -> Result<Callee, FormulaError> {
-        if matches!(function, Ast::Detached(_) | Ast::InvalidRef) {
-            return Err(FormulaError::Ref);
-        }
         if let Ast::Parameter { depth, index, .. } = function {
             let Some(Slot::Closure {
                 definition,
