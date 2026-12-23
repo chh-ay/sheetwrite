@@ -158,9 +158,29 @@ test("one choice of the package manager counts for every install command, and Co
 
   await manager.selectOption("yarn");
   await expect(copy).toHaveText("Copy");
+  // The next page starts on timers.
+  await page.clock.resume();
   await page.goto(FIRST_GRID_URL);
   await waitForHydration(page);
   await expect(page.locator(".sw-install:visible").first()).toContainText("yarn add");
+});
+
+test("a package manager chosen before the page's code has loaded counts", async ({ page }) => {
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/*.js", async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.goto(FIRST_GRID_URL, { waitUntil: "commit" });
+  const install = page.locator(".sw-install").first();
+  await install.getByLabel("Package manager").selectOption("pnpm");
+  await expect(install).toContainText("npm install");
+  release();
+  await expect(install).toContainText("pnpm add");
+  await expect(install.getByLabel("Package manager")).toHaveValue("pnpm");
 });
 
 const PHONE_VIEWPORT = { width: 390, height: 844 };

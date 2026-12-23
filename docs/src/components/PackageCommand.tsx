@@ -30,8 +30,9 @@ interface PackageCommandProps {
 
 /**
  * An install command in three cells: the package manager as a list, a button to
- * copy, and the command. Markdown install fences become this component at build time (see `install_commands`
- * in lib/mdx-pipeline.ts); release pages render it for the upgrade command.
+ * copy, and the command. Markdown install fences become this component at
+ * build time (see `install_commands` in lib/mdx-pipeline.ts); release pages
+ * render it for the upgrade command.
  */
 export function PackageCommand(props: Readonly<PackageCommandProps>) {
   const [manager, set_manager] = createSignal<ManagerId>("npm");
@@ -43,10 +44,14 @@ export function PackageCommand(props: Readonly<PackageCommandProps>) {
   const entry = createMemo(() => MANAGERS.find((item) => item.id === manager()) ?? MANAGERS[0]);
   const command = () => `${entry().program} ${entry().subcommand} ${props.packages}`;
   const copied = () => copied_command() === command();
+  let list!: HTMLSelectElement;
 
   onMount(() => {
+    // The list works before this code has loaded: what a reader chose by then counts.
+    const early = list.value;
     const stored = readPreference(MANAGER_STORAGE_KEY);
-    if (is_manager_id(stored)) set_manager(stored);
+    if (is_manager_id(early) && early !== manager()) choose(early);
+    else if (is_manager_id(stored)) set_manager(stored);
     const on_change = (event: Event) => {
       if (event instanceof CustomEvent && is_manager_id(event.detail)) set_manager(event.detail);
     };
@@ -68,9 +73,13 @@ export function PackageCommand(props: Readonly<PackageCommandProps>) {
       <span class="sw-install__manager">
         <select
           aria-label="Package manager"
+          autocomplete="off"
           onChange={(event) => {
             const { value } = event.currentTarget;
             if (is_manager_id(value)) choose(value);
+          }}
+          ref={(element) => {
+            list = element;
           }}
         >
           <For each={MANAGERS}>
