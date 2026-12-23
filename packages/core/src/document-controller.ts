@@ -116,7 +116,7 @@ export interface DocumentControllerOptions {
    */
   fitPivotOutputs?: (applied: readonly DocumentOp[]) => DocumentOp[];
   onMutationRejected: (issues: MutationIssue[]) => void;
-  onUnloadedRefused?: (issue: UnloadedIssue, reason: CommitReason) => void;
+  onEditRefused?: (issues: readonly MutationIssue[], reason: CommitReason) => void;
   /**
    * Called after an undo or redo applies, with the operations it applied and
    * the step: its direction and its name, such as "Paste".
@@ -345,8 +345,7 @@ export class DocumentController {
 
       if (outcome.status === "rejected") {
         this.options.onMutationRejected(outcome.issues);
-        const unloaded = outcome.issues.find((issue) => issue.kind === "incomplete-data");
-        if (unloaded) this.options.onUnloadedRefused?.(unloaded, reason);
+        this.options.onEditRefused?.(outcome.issues, reason);
       }
 
       return outcome;
@@ -1022,6 +1021,16 @@ export class DocumentController {
         );
       }
 
+      case "setSpillHolders": {
+        const marks = this.sheet_by_id(patch.sheet)?.spillHolders ?? [];
+        const cells = patch.cells.map(({ row, col }) => ({
+          row,
+          col,
+          holds: marks.some((mark) => mark.row === row && mark.col === col),
+        }));
+        return [{ ...patch, cells }];
+      }
+
       case "setNote": {
         const previous = this.sheet_by_id(patch.addr.sheet)?.notes?.find(
           (note) => note.addr.row === patch.addr.row && note.addr.col === patch.addr.col,
@@ -1600,7 +1609,7 @@ export class DocumentController {
 
   refuseUnloaded(issue: UnloadedIssue, reason: CommitReason): ApplyTransactionResult {
     this.options.onMutationRejected([issue]);
-    this.options.onUnloadedRefused?.(issue, reason);
+    this.options.onEditRefused?.([issue], reason);
     return { status: "rejected", epoch: this.options.epoch(), issues: [issue] };
   }
 

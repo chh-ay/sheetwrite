@@ -43,6 +43,8 @@ pub(crate) struct FileSheet {
     pub(crate) skipped: Vec<Skipped>,
     /// The smallest area with every value and formula; `None` for an empty sheet.
     pub(crate) used_area: Option<Area>,
+    /// The same before any edit.
+    pub(crate) used_area_in_file: Option<Area>,
     pub(crate) counts: CellCounts,
     /// The rows with the column names of its tables.
     pub(crate) table_headers: Vec<Area>,
@@ -212,6 +214,7 @@ fn read_workbook(path: &Path, limits: &Limits) -> Result<WorkbookFile, Error> {
             visibility: sheet.visibility,
             skipped: Vec::new(),
             used_area: None,
+            used_area_in_file: None,
             counts: CellCounts::default(),
             table_headers: table_headers_on(&workbook, index),
             filled_areas: Vec::new(),
@@ -239,6 +242,7 @@ fn read_workbook(path: &Path, limits: &Limits) -> Result<WorkbookFile, Error> {
             SkippedEffect::AnyFormula,
         ));
         read.measure();
+        read.used_area_in_file = read.used_area;
         sheets.push(read);
     }
 

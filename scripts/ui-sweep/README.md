@@ -43,9 +43,13 @@ next flow and theme when it finishes one.
 | `states` | `states.mjs` | the flows in `FLOWS`: the site's menu and search, Conditional Formatting, tables, charts, pictures (one inserted through Insert › Pictures, its menu and Alt Text, failing when the picture loses its aspect ratio or shows no image, or its menu touches the window's edge, opens from a pointer with a row focused, or on touch covers the picture), alignment (with a Format Cells dropdown open), the cell's context menu, the circular-reference warning and the status bar that names the loop, right-to-left, Split, zoom, KeyTips, the touch dialogs, pivots, slicers and timelines, and `lists`: every panel and dialog that holds a list, with more rows than it shows; a PNG of the window and a crop of the open dialog, menu or panel |
 | `checks` | `pages.mjs` with `SWEEP_CHECKS_ONLY=1` | the checks again on every page in Chromium, without captures, at the capture widths and at 320 and 375 px, small phones (`--widths 375` asks the other phases for 375) |
 
-A state flow stops at its first step that fails and records it; the shot of
-the failure is `<state>.failed-…png`. Add a flow by adding a function to
-`FLOWS` in `states.mjs`: each step is `[name, action, wait for the state]`.
+A state flow stops at its first step that fails and records it. For a step that
+fails or whose state doesn't appear, the record's `shown` holds what the page
+showed: the focus, the cell editor, the open dialogs, menus and panels, and
+each grid's active cell and the cell the flow went to, with input and text.
+`gate.mjs` prints it, and the shot of the failure is `<state>.failed-…png`, also
+with `SWEEP_CHECKS_ONLY=1`. Add a flow by adding a function to `FLOWS` in
+`states.mjs`: each step is `[name, action, wait for the state]`.
 
 Every flow reaches every state on both engines at the three widths.
 `report.mjs` lists every step that failed or did not reach its state, so a new

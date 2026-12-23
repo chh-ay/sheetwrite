@@ -110,6 +110,8 @@ export interface Sheet {
   validationRules?: DataValidationRule[];
   /** Client-side protected-range policy metadata; never server authorization. */
   protectedRanges?: ProtectedRange[];
+  /** See {@link SheetSnapshot.spillHolders}. */
+  spillHolders?: SpillHolder[];
   /** Simple cell notes. Discussion threads live outside the document model. */
   notes?: CellNote[];
   /** Persisted sort keys for the sheet's view. */
@@ -690,6 +692,18 @@ export interface CellBlock {
   cells: SnapshotCell[];
 }
 
+/** The cell of a formula that keeps the cells it spills into, see `SheetSnapshot.spillHolders`. */
+export interface SpillHolder {
+  row: number;
+  col: number;
+}
+
+/** A change to whether a formula keeps the cells it spills into, see `setSpillHolders`. */
+export interface SpillHolderChange extends SpillHolder {
+  /** `false` when another formula may take the cells. */
+  holds: boolean;
+}
+
 /** Serializable complete state for one workbook sheet. */
 export interface SheetSnapshot {
   /** Stable identifier, unique within the workbook and used by every cell address. */
@@ -734,6 +748,12 @@ export interface SheetSnapshot {
   validationRules?: DataValidationRule[];
   /** Ranges whose edits go through your `ProtectionResolver`. */
   protectedRanges?: ProtectedRange[];
+  /**
+   * Formulas that keep the cells they spill into, although another formula that
+   * wants them starts earlier in the sheet. As in Excel, the one that held the
+   * cells first keeps them.
+   */
+  spillHolders?: SpillHolder[];
   /** Plain-text notes attached to cells. */
   notes?: CellNote[];
   /** Sort keys of the sheet's view, primary first. */
@@ -1038,6 +1058,8 @@ export type DocumentOp =
   | { op: "removeHyperlink"; sheet: SheetId; id: string }
   | { op: "setProtectedRange"; sheet: SheetId; protectedRange: ProtectedRange }
   | { op: "removeProtectedRange"; sheet: SheetId; id: string }
+  /** Which formulas keep the cells they spill into. An edit adds it where it is needed. */
+  | { op: "setSpillHolders"; sheet: SheetId; cells: readonly SpillHolderChange[] }
   /**
    * Set, replace or (with `null` or empty text) remove a cell's note.
    * `visible` shows or hides it beside its cell, as Excel's Show/Hide Note
