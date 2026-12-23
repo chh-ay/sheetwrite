@@ -1,5 +1,5 @@
 use sheetwrite_base::{Area, Axis, Cut, LineMove, LineShift, Lines, Shift};
-use sheetwrite_document::{Change, ChangeRefusal, RowOrder, SheetArea, SheetId, Undo};
+use sheetwrite_document::{Change, ChangeRefusal, RowOrder, RowSort, SheetArea, SheetId, Undo};
 
 use crate::sheet_handle::SheetHandle;
 use crate::store::edits::made_changes::tests::{
@@ -296,13 +296,12 @@ pub(super) fn random_sort_or_cut(random: &mut Random, store: &CellStore) -> Chan
         for last in (1..rows).rev() {
             order.swap(last, random.below(last + 1));
         }
-        return Change::Permute {
-            area: SheetArea {
-                sheet_id: sheet_ids[from].clone(),
-                area,
-            },
-            order: RowOrder::from_permutation(order).unwrap(),
+        let sorted = SheetArea {
+            sheet_id: sheet_ids[from].clone(),
+            area,
         };
+        let row_order = RowOrder::from_permutation(order).unwrap();
+        return Change::Permute(RowSort::new(&sorted, row_order).unwrap());
     }
 
     let to = random.below(2);

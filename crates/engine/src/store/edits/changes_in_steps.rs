@@ -125,11 +125,18 @@ impl ChangesInSteps<'_> {
         };
         let formulas = self.store.formula_slots.end_saving();
 
-        Ok(UndoOfStep {
-            changes: made?,
-            formulas,
-            carried,
-        })
+        match made {
+            Ok(changes) => Ok(UndoOfStep {
+                changes,
+                formulas,
+                carried,
+            }),
+            Err(refusal) => {
+                // A sort can be refused at its second part, after the first was made.
+                self.store.restore_formulas(formulas);
+                Err(refusal)
+            }
+        }
     }
 
     fn make_alone(&mut self, change: &Change) -> Result<Vec<Change>, ChangeRefusal> {

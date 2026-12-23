@@ -7,6 +7,7 @@
 use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_base::{Area, Axis, CellPos, Cut, LineMove, LineShift, Lines, Shift};
 
+use super::row_sort::RowSort;
 use super::{Change, ScatteredCells};
 use crate::cell_block::builder::BlockError;
 use crate::cell_block::{BlockSize, CellBlock, CellOffset};
@@ -86,7 +87,7 @@ impl Change {
                 target,
                 cut,
             } => Ok(earlier.cut(source, target, *cut)),
-            Self::Permute { area, order } => Ok(earlier.sort(area, order)),
+            Self::Permute(sort) => Ok(earlier.sort(sort)),
             Self::Document(changes) => Ok(earlier.document(changes)),
             // The engine doesn't make one yet.
             Self::Shift {
@@ -342,58 +343,31 @@ impl EarlierLines<'_> {
     /// Whole rows are sorted: a column that someone put between the sorted ones belongs to
     /// the same rows. One that was moved out still goes with its rows, but not what lies
     /// between, and a removed one isn't missed.
-    fn sort(&self, area: &SheetArea, order: &RowOrder) -> AfterEarlier {
-        let sorted = |after: Area, rows: RowOrder| Change::Permute {
-            area: SheetArea {
-                sheet_id: area.sheet_id.clone(),
-                area: after,
-            },
-            order: rows,
-        };
-        if !self.is_on(&area.sheet_id) {
-            return AfterEarlier::whole(Some(sorted(area.area, order.clone())));
+    fn sort(&self, sort: &RowSort) -> AfterEarlier {
+        if !self.is_on(sort.sheet_id()) {
+            return AfterEarlier::whole(Some(Change::Permute(sort.clone())));
         }
 
-        if self.edit.axis() == Axis::Column {
-            let changes = self
-                .columns_with_landed(area.area)
-                .into_iter()
-                .map(|columns| sorted(area.area.with_lines(columns), order.clone()))
+        let after = if self.edit.axis() == Axis::Column {
+            let any = Area::new(CellPos::A1, CellPos::A1);
+            let columns = sort.columns().iter();
+            let places = columns
+                .flat_map(|&part| Shift::Lines(self.edit).pieces(any.with_lines(part)))
+                .map(|place| place.lines(Axis::Column));
+            let landed = match self.edit {
+                LineShift::Move(moved) if moved.from() != moved.landing() => Some(moved.landing()),
+                LineShift::Insert(_) | LineShift::Remove(_) | LineShift::Move(_) => None,
+            };
+            sort.with_columns(places.collect(), landed)
+        } else {
+            let rows = sort.rows();
+            let places: Vec<_> = (rows.first()..=rows.last())
+                .map(|row| self.edit.carry_line(row))
                 .collect();
-            return AfterEarlier::of(changes, false);
-        }
-
-        let rows = area.area.lines(Axis::Row);
-        let places: Vec<_> = (rows.first()..=rows.last())
-            .map(|row| self.edit.carry_line(row))
-            .collect();
-        let change = order_of_places(&places, order)
-            .map(|(lines, rows_after)| sorted(area.area.with_lines(lines), rows_after));
-        AfterEarlier::whole(change)
-    }
-
-    /// The columns of the area after the edit, with those that landed between them.
-    fn columns_with_landed(&self, area: Area) -> Vec<Lines> {
-        let own = Shift::Lines(self.edit).pieces(area).into_iter();
-        let mut parts: Vec<Lines> = Vec::new();
-
-        for columns in own.map(|piece| piece.lines(Axis::Column)) {
-            let joined = parts.last().and_then(|before| {
-                let gap = Lines::between(Axis::Column, before.last() + 1, columns.first() - 1)?;
-                let has_landed =
-                    matches!(self.edit, LineShift::Move(moved) if moved.landing().covers(gap));
-                has_landed
-                    .then(|| Lines::between(Axis::Column, before.first(), columns.last()))
-                    .flatten()
-            });
-            if let (Some(whole), Some(last)) = (joined, parts.last_mut()) {
-                *last = whole;
-            } else {
-                parts.push(columns);
-            }
-        }
-
-        parts
+            order_of_places(&places, sort.order())
+                .map(|(rows_after, order)| sort.with_rows(rows_after, order))
+        };
+        AfterEarlier::whole(after.map(Change::Permute))
     }
 
     /// Tabs have no place among lines.

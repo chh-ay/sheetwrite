@@ -29,7 +29,7 @@ pub(super) const fn is_structural(change: &Change) -> bool {
     match change {
         Change::Shift { .. }
         | Change::CutToSheet { .. }
-        | Change::Permute { .. }
+        | Change::Permute(_)
         | Change::Document(_) => true,
         Change::Cells { .. }
         | Change::ScatteredCells { .. }
@@ -64,7 +64,7 @@ impl CellStore {
                 target,
                 cut,
             } => self.make_cut(source, target, *cut),
-            Change::Permute { area, order } => self.make_sort(area, order),
+            Change::Permute(sort) => self.make_sort(sort),
             Change::Document(changes) => self.make_document_change(changes),
             Change::Shift {
                 shift: Shift::Part(_),
@@ -83,7 +83,7 @@ impl CellStore {
         let sheet_ids = match change {
             Change::Shift { sheet, .. } => vec![sheet],
             Change::CutToSheet { source, target, .. } => vec![source, target],
-            Change::Permute { area, .. } => vec![&area.sheet_id],
+            Change::Permute(sort) => vec![sort.sheet_id()],
             Change::Document(_)
             | Change::Cells { .. }
             | Change::ScatteredCells { .. }

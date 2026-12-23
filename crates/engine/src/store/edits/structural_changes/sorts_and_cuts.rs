@@ -1,7 +1,7 @@
 //! Rows in a new order, and cells that are cut and pasted.
 
-use sheetwrite_base::{Area, Axis, Cut};
-use sheetwrite_document::{BlockParts, Change, ChangeRefusal, RowOrder, SheetArea, SheetId};
+use sheetwrite_base::{Area, Axis, CellPos, Cut};
+use sheetwrite_document::{BlockParts, Change, ChangeRefusal, RowSort, SheetId};
 
 use crate::convert::usize_from_u32;
 use crate::sheet_handle::SheetHandle;
@@ -11,48 +11,82 @@ use crate::store::edits::undo_record::cell_at;
 use crate::store::CellStore;
 
 impl CellStore {
-    pub(super) fn make_sort(
-        &mut self,
-        area: &SheetArea,
-        order: &RowOrder,
-    ) -> Result<Vec<Change>, ChangeRefusal> {
-        let sheet = self.sheet_with(&area.sheet_id, area.area)?;
-        let row_count = area.area.lines(Axis::Row).count();
-        if usize_from_u32(row_count) != order.as_slice().len() {
-            return Err(ChangeRefusal::NotMadeHere);
+    pub(super) fn make_sort(&mut self, sort: &RowSort) -> Result<Vec<Change>, ChangeRefusal> {
+        let any = Area::new(CellPos::A1, CellPos::A1).with_lines(sort.rows());
+        let areas: Vec<_> = sort
+            .columns()
+            .iter()
+            .map(|&columns| any.with_lines(columns))
+            .collect();
+        let mut undo = vec![Change::Permute(sort.reversed())];
+        for &area in &areas {
+            let sheet = self.sheet_with(sort.sheet_id(), area)?;
+            undo.extend(self.formulas_lost_by_sort(sheet, sort, area)?);
         }
 
-        let (row, column) = first_of(area.area);
-        let column_count = usize_from_u32(area.area.lines(Axis::Column).count());
-        let rows = order.as_slice();
-        let mut undo = vec![Change::Permute {
-            area: area.clone(),
-            order: order.reversed(),
-        }];
-        undo.extend(self.formulas_lost_by_sort(sheet, area, rows)?);
+        let rows = sort.order().as_slice();
+        // The last one first, as an undo needs them.
+        let mut objects = Vec::new();
+        for (index, &area) in areas.iter().enumerate() {
+            let sheet = self.sheet_with(sort.sheet_id(), area)?;
+            let (row, column) = first_of(area);
+            let column_count = usize_from_u32(area.lines(Axis::Column).count());
+            // Whoever plans a sort refuses one that takes a spill apart. Here it is
+            // decided already, perhaps by someone who saw no spill.
+            let status = self.permute_rows(sheet.raw(), row, column, column_count, rows, true);
+            if status != BLOCK_OK {
+                let refusal = self.why_not_moved();
+                self.take_back_sorted(sort, &areas[..index], &objects);
+                return Err(refusal);
+            }
+            objects.splice(0..0, self.objects_back());
+        }
 
-        // Whoever plans a sort refuses one that takes a spill apart. Here it is
-        // decided already, perhaps by someone who saw no spill.
-        let status = self.permute_rows(sheet.raw(), row, column, column_count, rows, true);
-        self.finish_move(status, undo)
+        undo.append(&mut objects);
+        Ok(undo)
+    }
+
+    /// The parts that were sorted before another one couldn't be. Whoever makes the sort
+    /// has the formulas as they were.
+    fn take_back_sorted(&mut self, sort: &RowSort, sorted: &[Area], objects: &[Change]) {
+        let back = sort.order().reversed();
+        for &area in sorted {
+            let Ok(sheet) = self.sheet_with(sort.sheet_id(), area) else {
+                continue;
+            };
+            let (row, column) = first_of(area);
+            let column_count = usize_from_u32(area.lines(Axis::Column).count());
+            let status = self.permute_rows(
+                sheet.raw(),
+                row,
+                column,
+                column_count,
+                back.as_slice(),
+                true,
+            );
+            debug_assert_eq!(status, BLOCK_OK, "the way back of a sort that was made");
+            let _restored_below = self.objects_back();
+        }
+        self.write_back(objects);
     }
 
     /// The formulas that the order back would leave different, where they are now.
     fn formulas_lost_by_sort(
         &self,
         sheet: SheetHandle,
-        area: &SheetArea,
-        rows: &[u32],
+        sort: &RowSort,
+        area: Area,
     ) -> Result<Option<Change>, ChangeRefusal> {
-        let (row, column) = first_of(area.area);
-        let columns = area.area.lines(Axis::Column);
+        let rows = sort.order().as_slice();
+        let (row, column) = first_of(area);
+        let columns = area.lines(Axis::Column);
         let column_count = usize_from_u32(columns.count());
         let lost = self.permute_rows_losses(sheet.raw(), row, column, column_count, rows);
         if lost.is_empty() {
             return Ok(None);
         }
 
-        let first = area.area.first();
+        let first = area.first();
         let places = lost.into_iter().filter_map(|offset| {
             cell_at(
                 first.row.index() + offset.div_euclid(columns.count()),
@@ -63,7 +97,7 @@ impl CellStore {
             .scattered_before(sheet, places.collect(), BlockParts::Content)
             .map_err(no_memory)?;
         Ok(Some(Change::ScatteredCells {
-            sheet: area.sheet_id.clone(),
+            sheet: sort.sheet_id().clone(),
             cells,
         }))
     }

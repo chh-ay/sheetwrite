@@ -212,7 +212,7 @@ impl CellStore {
             }
             Change::Shift { .. }
             | Change::CutToSheet { .. }
-            | Change::Permute { .. }
+            | Change::Permute(_)
             | Change::Document(_) => return Err(ChangeRefusal::NotMadeHere),
         };
 

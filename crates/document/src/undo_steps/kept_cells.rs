@@ -134,7 +134,7 @@ impl KeptCells {
             Change::ClearCells(_)
             | Change::Shift { .. }
             | Change::CutToSheet { .. }
-            | Change::Permute { .. }
+            | Change::Permute(_)
             | Change::Document(_) => None,
         });
 

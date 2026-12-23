@@ -22,9 +22,8 @@ pub struct PassedEdit {
 }
 
 impl PassedEdit {
-    /// `changes` were made without knowing of `earlier`. An edit with a cut is made whole or
-    /// not at all, also when earlier edits have taken the cut apart: half a block is
-    /// nothing that anybody asked for.
+    /// `changes` were made without knowing of `earlier`. An edit with a cut or a sort is made
+    /// whole or not at all: half of it is nothing that anybody asked for.
     ///
     /// # Errors
     ///
@@ -34,19 +33,19 @@ impl PassedEdit {
         earlier: Vec<Change>,
         formulas: &dyn FormulaReferences,
     ) -> Result<Self, BlockError> {
-        let earlier_without_mine = changes.iter().any(is_cut).then(|| earlier.clone());
+        let must_be_whole = changes.iter().any(is_cut_or_sort);
+        let earlier_without_mine = must_be_whole.then(|| earlier.clone());
         let mut passed = Self {
             left: Vec::with_capacity(changes.len()),
             earlier,
             is_shortened: false,
         };
         for change in changes {
-            let is_whole = passed.add(change.clone(), formulas)?;
-            if let (false, Some(before)) = (is_whole || !is_cut(change), &earlier_without_mine) {
+            passed.add(change.clone(), formulas)?;
+            if let (true, Some(before)) = (passed.is_shortened, &earlier_without_mine) {
                 passed.left.clear();
                 passed.earlier = Self::taking_back(changes);
                 passed.earlier.extend(before.iter().cloned());
-                passed.is_shortened = true;
                 return Ok(passed);
             }
         }
@@ -64,15 +63,9 @@ impl PassedEdit {
         lines.collect()
     }
 
-    /// Whether something is left of each part.
-    fn add(
-        &mut self,
-        change: Change,
-        formulas: &dyn FormulaReferences,
-    ) -> Result<bool, BlockError> {
+    fn add(&mut self, change: Change, formulas: &dyn FormulaReferences) -> Result<(), BlockError> {
         let mut mine = vec![change];
         let mut earlier = Vec::with_capacity(self.earlier.len());
-        let mut is_whole = true;
 
         for other in std::mem::take(&mut self.earlier) {
             let mut others = vec![other];
@@ -80,7 +73,6 @@ impl PassedEdit {
             for part in mine {
                 let pair = one_past_all(part, others, formulas)?;
                 self.is_shortened |= pair.is_shortened;
-                is_whole &= !pair.mine.is_empty();
                 left.extend(pair.mine);
                 others = pair.theirs;
             }
@@ -90,7 +82,7 @@ impl PassedEdit {
 
         self.left.append(&mut mine);
         self.earlier = earlier;
-        Ok(is_whole)
+        Ok(())
     }
 }
 
@@ -182,10 +174,11 @@ fn lines_after_mine(mine: LineShift, theirs: LineShift, left: &[Change]) -> Opti
     with_mine.edits_to(&with_both)
 }
 
-const fn is_cut(change: &Change) -> bool {
+const fn is_cut_or_sort(change: &Change) -> bool {
     matches!(
         change,
-        Change::CutToSheet { .. }
+        Change::Permute(_)
+            | Change::CutToSheet { .. }
             | Change::Shift {
                 shift: Shift::Cut(_),
                 ..
