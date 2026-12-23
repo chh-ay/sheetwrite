@@ -280,8 +280,9 @@ describe("Grid.insertRows past a document limit", () => {
       expect(rejected).toHaveLength(1);
       expect(rejected[0]).toMatchObject({ kind: "resource-limit", resource: "sheet-rows" });
       expect(grid.store.getWorkbook().sheets[0]?.rowCount).toBe(max_rows);
-      const alert = host.querySelector<HTMLElement>(".sheetwrite-notice[data-kind='error']");
-      expect(alert?.textContent).toContain("1,048,576");
+      const notices = host.querySelectorAll(".sheetwrite-notice");
+      expect(notices).toHaveLength(1);
+      expect(notices[0]?.textContent).toContain("1,048,576");
     } finally {
       grid.destroy();
       host.remove();

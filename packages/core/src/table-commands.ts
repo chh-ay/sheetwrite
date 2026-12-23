@@ -38,7 +38,6 @@ const DESIGN_TITLE = "Table Design";
 /** Excel's messages. */
 const OVERLAP = "A table can't overlap another table.";
 const BAD_REFERENCE = "Reference isn't valid.";
-const NOT_CREATED = "The table couldn't be created.";
 const NOT_CHANGED = "The table couldn't be changed.";
 const RESIZE_RULE =
   "The headers must remain in the same row and the resulting table range must overlap the original table range.";
@@ -315,7 +314,7 @@ export async function createTableCommand(
     cells.alert(TITLE, operations);
     return;
   }
-  if (!cells.commit(operations)) cells.alert(TITLE, NOT_CREATED);
+  cells.commit(operations);
 }
 
 function update(table: WorkbookTable, patch: WorkbookTablePatch): DocumentOp {
@@ -358,7 +357,7 @@ export async function resizeTableCommand(
   );
   const { columns, writes } = table_columns(cells, range, table.headerRow, kept);
   const operations = [...unmerged(cells, range), ...writes, update(table, { range, columns })];
-  if (!cells.commit(operations)) cells.alert(RESIZE_TITLE, NOT_CHANGED);
+  cells.commit(operations);
 }
 
 /** Empty one row of the table's cells. */
@@ -480,7 +479,7 @@ export function tableRowCommand(
     cells.alert(DESIGN_TITLE, operations);
     return;
   }
-  if (!cells.commit(operations)) cells.alert(DESIGN_TITLE, NOT_CHANGED);
+  cells.commit(operations);
 }
 
 /**
@@ -500,5 +499,5 @@ export function tableFilterHeaderCommand(cells: CellCommandsHost, table: Workboo
       ? { ...operation, patch: { ...operation.patch, autoFilter: EMPTY_TABLE_AUTO_FILTER } }
       : operation,
   );
-  if (!cells.commit(with_buttons)) cells.alert(DESIGN_TITLE, NOT_CHANGED);
+  cells.commit(with_buttons);
 }

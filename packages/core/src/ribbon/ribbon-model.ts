@@ -38,6 +38,7 @@ import { pivotsInstalled } from "../pivot-ui.js";
 import { queryCommandsOf } from "../query-commands.js";
 import type { CellTextRotation } from "../types/cell.js";
 import type { BorderPreset, CommandFlags, Grid, GridCommandName } from "../types/grid.js";
+import type { ApplyTransactionResult } from "../types/transaction.js";
 import { csvImportCommand, xlsxImportCommand } from "../workbook-io.js";
 import { commandSets } from "./command-sets.js";
 import {
@@ -327,6 +328,11 @@ const fill_color: RibbonColorSpec = {
   apply: (grid, color) => grid.actions.setFillColor(color),
 };
 
+/** What a form shows when the grid refuses its value. */
+function refusal(result: ApplyTransactionResult): string | null {
+  return result.status === "rejected" ? (result.issues[0]?.message ?? null) : null;
+}
+
 const HYPERLINK_ERROR = "Enter a full http, https or mailto address.";
 
 const hyperlink: RibbonFormSpec = {
@@ -345,17 +351,16 @@ const hyperlink: RibbonFormSpec = {
     const existing = grid.getHyperlink(cell);
     const url = value.trim();
     if (url === "") {
-      if (existing !== null) grid.removeHyperlink(existing.id);
-      return null;
+      return existing === null ? null : refusal(grid.removeHyperlink(existing.id));
     }
     if (!isSafeExternalHyperlink(url)) return HYPERLINK_ERROR;
     const range = { sheet: cell.sheet, start: { row: cell.row, col: cell.col } };
-    grid.setHyperlink({
+    const result = grid.setHyperlink({
       id: existing?.id ?? createHyperlinkId(),
       ranges: existing?.ranges ?? [{ ...range, end: range.start }],
       target: { kind: "external", url },
     });
-    return null;
+    return refusal(result);
   },
 };
 
@@ -368,8 +373,7 @@ const note: RibbonFormSpec = {
   multiline: true,
   read: (grid, cell) => grid.getNote(cell) ?? "",
   submit: (grid, cell, value) => {
-    grid.setNote(cell, value.trim() === "" ? null : value);
-    return null;
+    return refusal(grid.setNote(cell, value.trim() === "" ? null : value));
   },
 };
 
