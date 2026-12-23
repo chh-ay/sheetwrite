@@ -1158,8 +1158,8 @@ export class GridImpl implements Grid {
         for (const fn of this.listeners["mutation-rejected"]) fn({ issues });
       },
       // An `api` edit has a caller to read the result, and a paste says why itself.
-      onUnloadedRefused: (issue, reason) => {
-        if (reason !== "api" && reason !== "paste") this.refused_edit.show(issue);
+      onEditRefused: (issues, reason) => {
+        if (reason !== "api" && reason !== "paste") this.refused_edit.show(issues);
       },
       onHistoryApplied: (patches, step) => {
         this.select_changed_cells(patches);

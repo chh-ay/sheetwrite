@@ -160,6 +160,13 @@ impl CellStore {
         self.0.begin_mutation()
     }
 
+    /// Starts an undo or redo and returns its revision, as `beginMutation` does for an
+    /// edit. No limit of unsaved cells stops it.
+    #[wasm_bindgen(js_name = beginHistoryStep)]
+    pub fn begin_history_step(&mut self) -> u64 {
+        self.0.begin_history_step()
+    }
+
     /// Starts loading a page from the host. Until `commitSources`, writes are
     /// stored values, not local edits, so they don't become dirty.
     #[wasm_bindgen(js_name = beginPageLoad)]

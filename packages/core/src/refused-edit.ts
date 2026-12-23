@@ -1,6 +1,7 @@
 import { rangeContains } from "./store/ranges.js";
 import type { UnloadedIssue } from "./store/unloaded-cells.js";
 import type { CellAddress } from "./types/coordinates.js";
+import type { MutationIssue } from "./types/document.js";
 
 export interface RefusedEditDeps {
   /** In sheet rows; the first cell of a merge. */
@@ -11,13 +12,25 @@ export interface RefusedEditDeps {
   notify: (message: string) => void;
 }
 
-/** Why an edit over cells that are still loading changed nothing: beside the active cell, or in a notice when the cells are elsewhere. */
+/**
+ * Why an edit changed nothing, when its cells are still loading or too many wait to be saved:
+ * beside the active cell while that one loads, and in a notice otherwise.
+ */
 export class RefusedEdit {
   private shown: { readonly addr: CellAddress; readonly message: string } | null = null;
 
   constructor(private readonly deps: RefusedEditDeps) {}
 
-  show({ ranges, message }: UnloadedIssue): void {
+  show(issues: readonly MutationIssue[]): void {
+    for (const issue of issues) {
+      if (issue.kind === "incomplete-data") return this.show_loading(issue);
+      if (issue.kind === "resource-limit" && issue.resource === "paged-dirty-cells") {
+        return this.deps.notify(issue.message);
+      }
+    }
+  }
+
+  private show_loading({ ranges, message }: UnloadedIssue): void {
     const addr = this.deps.activeCell();
     if (!addr || !ranges.some((range) => rangeContains(range, addr))) {
       this.deps.notify(message);

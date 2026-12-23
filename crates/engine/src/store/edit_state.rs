@@ -1,4 +1,4 @@
-use crate::cells::TAKEN_BACK;
+use crate::cells::{NEEDS_NO_ROOM, TAKEN_BACK};
 use crate::transfer::{Reader, TransferResult, Writer};
 
 /// How a write changes its cell, and what recalculates after it.
@@ -32,7 +32,8 @@ enum Running {
     #[default]
     Idle,
     /// All writes of the edit share its revision, by which the host confirms
-    /// that they are saved. That of a rollback is [`TAKEN_BACK`].
+    /// that they are saved. That of undo and redo has the bit [`NEEDS_NO_ROOM`], and
+    /// that of a rollback is [`TAKEN_BACK`].
     Edit { revision: u64 },
     /// `depth` loads, one inside the other. An edit can need cells that the engine
     /// doesn't hold yet: it loads them, and goes on when the load ends.
@@ -54,6 +55,12 @@ impl EditState {
     pub(super) const fn begin_edit(&mut self) -> u64 {
         debug_assert!(self.is_idle(), "an edit starts inside another or a load");
         let revision = self.next_revision();
+        self.running = Running::Edit { revision };
+        revision
+    }
+
+    pub(super) const fn begin_history_step(&mut self) -> u64 {
+        let revision = self.begin_edit() | NEEDS_NO_ROOM;
         self.running = Running::Edit { revision };
         revision
     }

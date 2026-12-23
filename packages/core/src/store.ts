@@ -1183,7 +1183,9 @@ export class SheetwriteStore implements Store {
     if ("status" in policy) return policy;
 
     const effective_tx = policy.tx;
-    if (source === "local" || options.localReplay === true) {
+    // Undo and redo only write cells that their edit wrote, so they need no room.
+    const is_history_step = commit_reason === "undo" || commit_reason === "redo";
+    if (!is_history_step && (source === "local" || options.localReplay === true)) {
       const dirty_capacity_issue = this.engine.unsaved.issue(effective_tx.patches);
       if (dirty_capacity_issue) {
         return { status: "rejected", epoch: this.epoch, issues: [dirty_capacity_issue] };
@@ -1214,8 +1216,8 @@ export class SheetwriteStore implements Store {
           resource_resolution.admitted === admitted_resources &&
           !this.protection_resolver,
         origin: remote_load ? "someone-else" : commit_reason === "undo" ? "undo" : "own",
-        replayPivotSources:
-          source === "remote" || commit_reason === "undo" || commit_reason === "redo",
+        isHistoryStep: is_history_step,
+        replayPivotSources: source === "remote" || is_history_step,
         beforeApply:
           inverses &&
           ((operations, index) =>

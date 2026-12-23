@@ -214,6 +214,8 @@ export function unsavedCellsIssue(
     resource: "paged-dirty-cells",
     actual: detail,
     max: limit,
-    message: `Paged dirty cells exceed the ${limit} cell limit`,
+    message:
+      `A sheet can hold ${limit.toLocaleString("en-US")} changed cells that aren't saved yet, ` +
+      "and this would be more. Save your changes, then try again.",
   };
 }
