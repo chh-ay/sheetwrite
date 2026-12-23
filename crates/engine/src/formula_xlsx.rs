@@ -127,16 +127,18 @@ fn anchor_reference(tokens: &[Spanned<'_>], function: usize) -> Option<AnchorRef
     } else {
         argument
     };
-    let start = tokens.get(reference_first(tokens, cell)?)?.start;
-    // `_xlfn.ANCHORARRAY(A1:Y1)`, Excel's `A1:Y1#`, ends with a second cell.
+    let first = reference_first(tokens, cell)?;
+    let start = tokens.get(first)?.start;
+    // `_xlfn.ANCHORARRAY(A1:Y1)`, Excel's `A1:Y1#`, ends with a second cell, which can name the
+    // sheet again.
     let range_end = matches!(tokens.get(cell + 1)?.tok, Ok(Tok::Colon))
         .then(|| cell + 2)
-        .filter(|&last| {
-            tokens
-                .get(last)
-                .and_then(identifier)
-                .and_then(parse_a1)
-                .is_some()
+        .and_then(|second| {
+            let has_sheet = matches!(tokens.get(second + 1)?.tok, Ok(Tok::Bang));
+            let last = if has_sheet { second + 2 } else { second };
+            let is_end =
+                reference_first(tokens, last)? == second && ends_range_from(tokens, first, second);
+            is_end.then_some(last)
         });
     let end_index = range_end.unwrap_or(cell);
     let end = tokens.get(end_index)?;
