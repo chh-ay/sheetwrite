@@ -18,6 +18,10 @@ mod waves;
 pub(crate) use wave_record::WaveRecord;
 use waves::SpillSettle;
 
+/// What the cell of a circular formula holds during a pass, and after it.
+const CIRCULAR_MARK: (u8, u64) = (KIND_ERROR, FormulaError::CIRCULAR_PAYLOAD);
+const CIRCULAR_SHOWN: (u8, u64) = (KIND_NUMBER, 0);
+
 impl CellStore {
     /// Recalculates the formulas that the dirty cells of the `seeds` sheets
     /// affect. It does not settle pivot tables, which is why the pivot settle
@@ -40,6 +44,10 @@ impl CellStore {
         let mut memo = self.formula_results.take().unwrap_or_default();
         if !self.circular.formulas().is_empty() {
             self.forget_removed_circular_formulas();
+            // With iteration, a loop goes on from the values it holds.
+            if !self.circular.is_iterating() {
+                self.mark_circular();
+            }
         }
         let index = self.graph.ensure_index(&self.sheets, &self.formula_slots);
         self.formula_slots.release_retired();
@@ -575,10 +583,19 @@ impl CellStore {
 
     /// Writes 0 over each circular formula's mark, the value Excel shows.
     /// The mark kept the pass's later readers circular.
+    fn show_circular_as_0(&mut self) {
+        self.replace_in_circular(CIRCULAR_MARK, CIRCULAR_SHOWN);
+    }
+
+    /// Marks the circular formulas again, so that whatever reads one in this pass
+    /// becomes circular too, also through OFFSET, INDIRECT or a range.
+    fn mark_circular(&mut self) {
+        self.replace_in_circular(CIRCULAR_SHOWN, CIRCULAR_MARK);
+    }
+
     #[cold]
     #[inline(never)]
-    fn show_circular_as_0(&mut self) {
-        let mark = (KIND_ERROR, FormulaError::CIRCULAR_PAYLOAD);
+    fn replace_in_circular(&mut self, from: (u8, u64), to: (u8, u64)) {
         for id in self.circular.formulas().ids() {
             let Some(key) = self.formula_slots.location(id) else {
                 continue;
@@ -591,8 +608,8 @@ impl CellStore {
                 continue;
             }
             let index = data.cells.index(row, column);
-            if data.cells.calculated_cell_at(index) == Some(mark) {
-                data.cells.set_derived(index, KIND_NUMBER, encode_num(0.0));
+            if data.cells.calculated_cell_at(index) == Some(from) {
+                data.cells.set_derived(index, to.0, to.1);
             }
         }
     }

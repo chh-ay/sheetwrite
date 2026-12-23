@@ -252,12 +252,21 @@ impl CellStore {
         };
         let order = order_wave(inputs, wave, in_cell_order.iter().map(|&(id, _)| id), edges);
         settle.may_loop |= order.skipped_an_edge;
+        // Those on or behind a loop of written references have their result.
+        let has_result = spills.keys().filter(|&&id| memo.is_settled(id));
+        let in_written_loops: FxHashSet<FormulaId> = has_result.copied().collect();
+        for id in &in_written_loops {
+            self.empty_spill(spills[id].key, settle);
+        }
 
         for id in order.formulas {
             let Some(&anchor) = spills.get(&id) else {
                 self.evaluate_one(id, affected, memo);
                 continue;
             };
+            if in_written_loops.contains(&id) {
+                continue;
+            }
             self.settle_array_anchor(id, anchor, affected, memo, settle);
             if is_watched {
                 if let Some(range) = self.sheets[anchor.key.sheet]
@@ -289,7 +298,10 @@ impl CellStore {
         let runs = std::mem::take(&mut record.runs);
         settle.ran.extend(runs.iter().copied());
 
-        let mut stale = formulas_to_run_again(index, &runs, record, settle);
+        let choices = record.chosen.iter();
+        let choices = choices.flat_map(|(&id, reads)| reads.ranges.iter().map(move |&it| (it, id)));
+        let choosers = Rectangles::new(choices.collect());
+        let mut stale = formulas_to_run_again(index, &runs, &choosers, settle);
         while let Some(id) = stale.pop() {
             if !affected.insert(id) {
                 if !memo.has(id) || settle.looping.contains(id) {
@@ -302,6 +314,7 @@ impl CellStore {
             wave.insert(id);
             if let Some(cell) = self.formula_slots.location(id) {
                 stale.extend(direct_readers(index, cell.sheet, &[cell.local()]));
+                stale.extend(choosers.all_meeting(one_cell(cell)));
             }
         }
 
@@ -422,7 +435,7 @@ impl CellStore {
                 let Some(key) = self.formula_slots.location(id) else {
                     continue;
                 };
-                self.evict_spill(key, key.local(), settle);
+                self.empty_spill(key, settle);
                 if came_back {
                     settle.looping.insert(id);
                     self.settle_result(id, Value::Error(FormulaError::Circular), memo);
@@ -430,12 +443,18 @@ impl CellStore {
                     self.store_formula_result(id, Value::Blank);
                     settle.again.push(RunAgain { id, after: 0 });
                 }
-                self.note_spill_change(key.sheet, Vec::new(), Some(key.local()), settle);
             }
             if came_back {
                 self.circular.add_spill_loop(formulas);
             }
         }
+    }
+
+    /// Clears the spill of `key`, whose result is about to be another one or
+    /// already is.
+    fn empty_spill(&mut self, key: AbsCellKey, settle: &mut SpillSettle) {
+        self.evict_spill(key, key.local(), settle);
+        self.note_spill_change(key.sheet, Vec::new(), Some(key.local()), settle);
     }
 
     /// Evaluates the `anchor`, installs its spill, and records in the
@@ -848,7 +867,7 @@ const fn spill_cells(sheet: SheetHandle, range: SpillRange) -> CellRange {
 fn formulas_to_run_again(
     index: &DepIndex,
     runs: &[FormulaId],
-    record: &WaveRecord,
+    choosers: &Rectangles<FormulaId>,
     settle: &mut SpillSettle,
 ) -> Vec<FormulaId> {
     let changes = std::mem::take(&mut settle.changes);
@@ -865,23 +884,11 @@ fn formulas_to_run_again(
         .map(|spill| spill.id)
         .collect();
     for change in &changes {
-        let readers = direct_readers(index, change.sheet, &change.cells);
-        stale.extend(
-            readers
-                .into_iter()
-                .filter(|&id| ran_before(id, change.after)),
-        );
-    }
-
-    let changed = Rectangles::new(changes.iter().map(|it| (it.bounds, it.after)).collect());
-    for (&id, reads) in &record.chosen {
-        let mut read_early = reads
-            .ranges
-            .iter()
-            .flat_map(|&range| changed.all_meeting(range));
-        if read_early.any(|after| ran_before(id, after)) {
-            stale.push(id);
-        }
+        let written = direct_readers(index, change.sheet, &change.cells);
+        let readers = written
+            .into_iter()
+            .chain(choosers.all_meeting(change.bounds));
+        stale.extend(readers.filter(|&id| ran_before(id, change.after)));
     }
     stale
 }
