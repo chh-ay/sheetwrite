@@ -11,6 +11,7 @@ import { errorMessage } from "./error-text.js";
 import { SheetwriteError } from "./errors.js";
 import type { GeometryLayoutController } from "./geometry-layout-controller.js";
 import { FirstFailure } from "./scope.js";
+import { columnStyleUnder } from "./style-in-column.js";
 import type { CellScalar, CellStyle } from "./types/cell.js";
 import type {
   CellPaintContext,
@@ -402,7 +403,7 @@ export class DomOverlay {
     style_stride: number,
     source_style: CellStyle,
   ): CellStyle {
-    const column_style = layout.columns[col]?.cellStyle;
+    const column_style = columnStyleUnder(layout.columns[col], source_style);
     if (column_style === undefined) return source_style;
     const key = col * style_stride + style_id;
     let style = cache.get(key);

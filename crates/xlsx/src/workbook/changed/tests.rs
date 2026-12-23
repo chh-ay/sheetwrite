@@ -130,6 +130,34 @@ fn a_sheet_without_cells_gets_some_and_a_sheet_without_a_place_refuses() {
 }
 
 #[test]
+fn a_cleared_cell_still_hides_the_format_of_its_column() {
+    let cols = "<cols><col min=\"1\" max=\"1\" style=\"1\"/></cols>";
+    let content =
+        format!("{cols}<sheetData><row r=\"1\"><c r=\"A1\"><v>1</v></c></row></sheetData>");
+    let clear = CellChange {
+        at: cell("A1"),
+        content: NewContent::Value(WrittenValue::Blank),
+    };
+
+    let changed = change_sheet(&content, &[clear]).unwrap();
+
+    let blank = format!("{cols}<sheetData><row r=\"1\"><c r=\"A1\"/></row></sheetData>");
+    assert_eq!(changed, blank);
+}
+
+#[test]
+fn a_cleared_cell_still_hides_the_format_of_its_row() {
+    let rows = "<row r=\"1\" s=\"1\" customFormat=\"1\"><c r=\"A1\"><v>1</v></c></row>";
+    let clear = CellChange {
+        at: cell("A1"),
+        content: NewContent::Value(WrittenValue::Blank),
+    };
+
+    let blank = "<row r=\"1\" s=\"1\" customFormat=\"1\"><c r=\"A1\"/></row>";
+    assert_eq!(change_rows(rows, &[clear]), blank);
+}
+
+#[test]
 fn a_cleared_cell_keeps_its_format_and_one_without_a_format_goes() {
     let rows = "<row r=\"1\"><c r=\"A1\" s=\"2\"><v>1</v></c><c r=\"B1\"><v>2</v></c></row>";
     let clear = |address| CellChange {
