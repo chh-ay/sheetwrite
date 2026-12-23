@@ -1,5 +1,6 @@
 import type { XlsxExport } from "@sheetwrite/wasm";
 
+import type { SnapshotValidationOptions } from "./document-protocol.js";
 import {
   availableEngine,
   buildOnLentEngine,
@@ -127,13 +128,16 @@ export function xlsxFileExcess(
   return { limit, actual };
 }
 
-/** A store of its own with the cells of `snapshot`. The caller disposes it. */
-export async function storeOfSnapshot(snapshot: WorkbookSnapshot): Promise<SheetwriteStore> {
+/** A store of its own with the cells of `snapshot`, which fits `limits`. The caller disposes it. */
+export async function storeOfSnapshot(
+  snapshot: WorkbookSnapshot,
+  limits: SnapshotValidationOptions["resourceLimits"],
+): Promise<SheetwriteStore> {
   const { SheetwriteStore } = await import("./store.js");
   // What the workbook keeps of the file it came from isn't about its cells.
   const { xlsxSource: _source, ...workbook } = snapshot.workbook;
   const store = buildOnLentEngine(availableEngine(), () =>
-    SheetwriteStore.fromSnapshot({ ...snapshot, workbook }),
+    SheetwriteStore.fromSnapshot({ ...snapshot, workbook }, { snapshotResourceLimits: limits }),
   );
   await requestedFamiliesLoaded();
   return store;

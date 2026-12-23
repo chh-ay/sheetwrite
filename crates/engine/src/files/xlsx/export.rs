@@ -215,7 +215,7 @@ impl SheetExport {
         self.values_revision == values_revision()
     }
 
-    /// How many cells of the store are written so far.
+    /// How many cells of the store are written so far, without those that a spill fills.
     #[must_use]
     pub const fn cell_count(&self) -> usize {
         self.cell_count
@@ -254,7 +254,7 @@ impl SheetExport {
             let in_list = replaced.map(|cell| usize_from_u32(cell.at.0));
             let Some(row) = in_store.into_iter().chain(in_list).min() else {
                 self.columns.clear();
-                return Ok(false);
+                return self.end(data, writer);
             };
 
             let in_row = columns.iter_mut().filter_map(|(column, cells)| {
@@ -270,7 +270,6 @@ impl SheetExport {
                     cell,
                 };
                 self.write_cell(&place, writer, host)?;
-                self.cell_count += 1;
             }
             self.write_replaced(writer, |next| usize_from_u32(next.0) == row)?;
             self.next_row = row + 1;
@@ -278,7 +277,24 @@ impl SheetExport {
 
         columns.retain_mut(|(_, cells)| cells.peek().is_some());
         self.columns = columns.into_iter().map(|(column, _)| column).collect();
-        Ok(!self.columns.is_empty() || self.replaced_count < self.options.replaced.len())
+        if self.columns.is_empty() && self.replaced_count >= self.options.replaced.len() {
+            return self.end(data, writer);
+        }
+        Ok(true)
+    }
+
+    /// Fails if the store has more cells than the file, which nobody would notice in the file.
+    fn end<W: Write>(
+        &self,
+        data: &SheetData,
+        writer: &SheetWriter<W>,
+    ) -> sheetwrite_xlsx::Result<bool> {
+        let stored = data.cells.persisted_count();
+        if stored == self.cell_count {
+            Ok(false)
+        } else {
+            Err(writer.lost_cells(self.cell_count, stored))
+        }
     }
 
     /// Writes the next replaced cells, those that the store has nothing for, while `is_due`.
@@ -322,6 +338,12 @@ impl SheetExport {
         };
 
         let (row, column) = (usize_from_u32(at.0), usize_from_u32(at.1));
+        let index = data.cells.index(row, column);
+        let source_kind = data.cells.source_kind_at(index);
+        if source_kind != KIND_EMPTY || data.cells.style_at(index) != 0 {
+            self.cell_count += 1;
+        }
+
         let next_replaced = self.options.replaced.get(self.replaced_count);
         let replaced = next_replaced.filter(|next| next.at == at);
         let format = self.options.formats.get(&(at.1, cell.style)).copied();
@@ -334,7 +356,6 @@ impl SheetExport {
             }
         }
 
-        let source_kind = data.cells.source_kind_at(data.cells.index(row, column));
         let source = if source_kind == KIND_FORMULA {
             store.formula_source(self.sheet.raw(), row, column)
         } else {

@@ -220,19 +220,25 @@ export function assertResource(
   }
 }
 
+/** What `context` allows, for a snapshot in the engine. */
+export function engineSnapshotLimits(
+  context: XlsxCodecContext,
+): NonNullable<SnapshotValidationOptions["resourceLimits"]> {
+  return {
+    maxSheets: context.limits.maxSheets,
+    maxRowsPerSheet: context.limits.maxRowsPerSheet,
+    maxColumnsPerSheet: context.limits.maxColumnsPerSheet,
+    maxLogicalCellsPerSheet: context.limits.maxRowsPerSheet * context.limits.maxColumnsPerSheet,
+    maxMetadataEntries: Number.MAX_SAFE_INTEGER,
+    maxSerializedBytes: context.limits.maxTotalUncompressedBytes,
+  };
+}
+
 /** The snapshot options of the codec: its own limits, without live dense-store allocation ceilings. */
 function codec_snapshot_options(context: XlsxCodecContext): SnapshotValidationOptions {
   return {
     storage: "paged",
-    resourceLimits: {
-      maxSheets: context.limits.maxSheets,
-      maxRowsPerSheet: context.limits.maxRowsPerSheet,
-      maxColumnsPerSheet: context.limits.maxColumnsPerSheet,
-      maxLogicalCellsPerSheet: context.limits.maxRowsPerSheet * context.limits.maxColumnsPerSheet,
-      maxDenseCells: 0,
-      maxMetadataEntries: Number.MAX_SAFE_INTEGER,
-      maxSerializedBytes: context.limits.maxTotalUncompressedBytes,
-    },
+    resourceLimits: { ...engineSnapshotLimits(context), maxDenseCells: 0 },
   };
 }
 

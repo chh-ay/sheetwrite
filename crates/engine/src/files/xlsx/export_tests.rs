@@ -93,6 +93,34 @@ fn loaded() -> (CellStore, u32) {
     (store, sheet)
 }
 
+/// A cell written into a row that is already in the file, as if the walk had passed over it.
+#[test]
+fn a_cell_that_is_missing_in_the_file_stops_the_export() {
+    let mut store = CellStore::new();
+    let sheet = store.add_sheet(2, 5);
+    store.set_number(sheet, 0, 0, 1.0, 0);
+    store.set_number(sheet, 4, 0, 2.0, 0);
+
+    let workbook = NewWorkbook {
+        sheets: vec![NewSheet::new("Data")],
+        ..NewWorkbook::default()
+    };
+    let mut writer = workbook
+        .write_to(Vec::new())
+        .unwrap()
+        .start_sheet()
+        .unwrap();
+    let mut export = SheetExport::new(&mut store, sheet, SheetOptions::default());
+    assert_eq!(export.rows(&store, &mut writer, &mut Host, 1), Ok(true));
+    store.set_number(sheet, 0, 1, 3.0, 0);
+
+    let ended = export.rows(&store, &mut writer, &mut Host, 10);
+    assert_eq!(
+        ended.unwrap_err().to_string(),
+        "The file would lack cells of a sheet, so it isn't finished (the sheet Data, 2 of 3 cells)."
+    );
+}
+
 /// A slice may end anywhere, and the file is the same.
 #[test]
 fn a_sheet_comes_back_whatever_the_slices() {

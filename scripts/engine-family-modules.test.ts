@@ -67,6 +67,8 @@ function assembled(text: string): Uint8Array {
 }
 
 describe("familyData", () => {
+  beforeAll(install_binaryen, 120_000);
+
   const TABLE = 1_024;
   const OWN = 1_044;
   /** wasm-ld's map lists the address, the load address, the size and the alignment, in hex. */

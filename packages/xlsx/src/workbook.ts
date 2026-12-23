@@ -8,7 +8,12 @@ import { borrowEngine, storeOfSnapshot } from "@sheetwrite/core/codec";
 
 import { admitPreserved, keptDataModelFresh, preparePreserved } from "./preservation.js";
 import { readCheckedWorkbook, readWorkbook } from "./reader.js";
-import { createCodecContext, type XlsxCodecContext, xlsxFailure } from "./resources.js";
+import {
+  createCodecContext,
+  engineSnapshotLimits,
+  type XlsxCodecContext,
+  xlsxFailure,
+} from "./resources.js";
 import {
   checkedSnapshot,
   joined,
@@ -89,7 +94,9 @@ async function* workbook_bytes(
     const context = createCodecContext("export", options);
     const snapshot = checkedSnapshot(input, context);
     const hook = await write_hook(snapshot, context, export_context.sourceTracked === true);
-    copy = export_context.store ? undefined : await storeOfSnapshot(snapshot);
+    copy = export_context.store
+      ? undefined
+      : await storeOfSnapshot(snapshot, engineSnapshotLimits(context));
     const store = export_context.store ?? copy;
     yield* streamWorkbook(snapshot, context, hook, export_context, store);
   } finally {

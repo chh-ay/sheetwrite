@@ -27,6 +27,18 @@ impl CellStore {
         self.0.recompute(sheet)
     }
 
+    /// The cells of the formulas that Excel calculates whenever it
+    /// calculates: every volatile formula (NOW, RAND, OFFSET, INDIRECT and
+    /// the others), every member of a circular reference, every formula
+    /// whose spill something blocks, and every formula that reads one of
+    /// them, directly or through other formulas. Packed `[sheet, row, column]`
+    /// triples, in no particular order. One walk of the dependency graph from
+    /// those formulas, for the whole workbook.
+    #[wasm_bindgen(js_name = alwaysCalculatedCells)]
+    pub fn always_calculated_cells(&mut self) -> Vec<u32> {
+        self.0.always_calculated_cells()
+    }
+
     /// Turns iterative calculation on or off with Excel's limits: at most
     /// `max_iterations` (1 to 32,767) passes over each circular reference,
     /// stopping once no member changes by more than `max_change` (finite, not

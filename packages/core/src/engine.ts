@@ -103,26 +103,46 @@ export async function lendEngine<T>(use: (engine: defaultEngine.EngineInstance) 
   }
 }
 
-const borrowed_engines = new Set<defaultEngine.EngineInstance>();
+/** One engine for everything that runs before core has loaded its own. */
+interface SharedEngine {
+  readonly loading: Promise<defaultEngine.EngineInstance>;
+  instance?: defaultEngine.EngineInstance;
+  users: number;
+}
+
+let shared_engine: SharedEngine | undefined;
 
 /**
- * Lends number formatting an engine before core has loaded one, as XLSX files
- * without a grid need, until the returned function runs.
+ * Lends an engine before core has loaded one, as XLSX files without a grid
+ * need, until the returned function runs. Work at the same time shares it, and
+ * the last to return it ends it.
  */
 export async function borrowEngine(): Promise<() => void> {
   if (engine_instance) return () => undefined;
 
-  const engine = await createEngine();
-  borrowed_engines.add(engine);
-  return () => {
-    if (borrowed_engines.delete(engine)) engine.retire();
+  const shared = (shared_engine ??= { loading: createEngine(), users: 0 });
+  shared.users += 1;
+  let is_returned = false;
+  const release = (): void => {
+    if (is_returned) return;
+    is_returned = true;
+    shared.users -= 1;
+    if (shared.users > 0) return;
+    if (shared_engine === shared) shared_engine = undefined;
+    shared.instance?.retire();
   };
+  try {
+    shared.instance = await shared.loading;
+  } catch (error) {
+    release();
+    throw error;
+  }
+  return release;
 }
 
-/** Core's engine, else a borrowed one. Throws when neither is there. */
+/** Core's engine, else the borrowed one. Throws when neither is there. */
 export function availableEngine(): defaultEngine.EngineInstance {
-  const [borrowed] = borrowed_engines;
-  return engine_instance ?? borrowed ?? getEngine();
+  return engine_instance ?? shared_engine?.instance ?? getEngine();
 }
 
 let holders = 0;

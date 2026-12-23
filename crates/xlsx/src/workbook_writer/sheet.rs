@@ -256,6 +256,15 @@ impl<W: Write> SheetWriter<W> {
         filled.first() != filled.last() && tables.any(|table| table.area().intersects(filled))
     }
 
+    /// For a caller whose sheet has `stored` cells, of which only `written` came here.
+    #[cold]
+    #[must_use]
+    pub fn lost_cells(&self, written: usize, stored: usize) -> Error {
+        let name = &self.workbook.sheets[self.index].name;
+        Error::from(SheetFault::LostCells)
+            .about(format!("the sheet {name}, {written} of {stored} cells"))
+    }
+
     #[cold]
     fn refused(&self, fault: SheetFault, at: CellPos) -> Error {
         let mut subject = format!("the cell {}!", self.workbook.sheets[self.index].name);

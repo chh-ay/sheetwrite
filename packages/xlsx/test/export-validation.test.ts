@@ -1,4 +1,5 @@
 import { beforeAll, expect, it } from "bun:test";
+import { resolve } from "node:path";
 
 import {
   initSheetwrite,
@@ -35,6 +36,23 @@ async function outcome(input: WorkbookSnapshot | SheetwriteStore, limit: number)
 
 beforeAll(async () => {
   await initSheetwrite({ addons: [xlsxAddon()] });
+});
+
+it("writes several files at once before core has an engine", () => {
+  // In a process of its own, because the other tests load core's engine.
+  const script = `
+    import { sheetwriteWorkbookBackend as backend } from ${JSON.stringify(resolve(import.meta.dir, "../src/workbook.ts"))};
+    const book = (rows) => ({ schemaVersion: 1, workbook: { activeSheet: "s" }, sheets: [{ id: "s", name: "S", order: 0,
+      rowCount: rows, columns: [{ key: "a", header: "A", width: 80, type: "text" }], cells: [{ startRow: 0, startCol: 0, rowCount: rows, colCount: 1,
+        cells: Array.from({ length: rows }, (_, row) => ({ rowOffset: row, colOffset: 0, value: { kind: "formula", src: "=ROW()*2" } })) }] }] });
+    const alone = [];
+    for (const rows of [1, 3000, 40]) alone.push((await backend.toXlsxWorkbook(book(rows))).length);
+    const together = await Promise.all([1, 3000, 40].map((rows) => backend.toXlsxWorkbook(book(rows))));
+    console.log(JSON.stringify([alone, together.map(({ length }) => length)]));`;
+  const run = Bun.spawnSync([process.execPath, "-e", script], { cwd: import.meta.dir });
+  expect(run.stderr.toString()).toBe("");
+  const [alone, together] = JSON.parse(run.stdout.toString());
+  expect(together).toEqual(alone);
 });
 
 it("refuses a file that is larger than a limit once it is unpacked", async () => {
