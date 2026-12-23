@@ -5,6 +5,8 @@
 
 use super::*;
 
+/// The numbers of each column of `Data`.
+const DATA: [f64; DATA_ROWS] = [1.0, 2.0, 3.0, 4.0];
 const DATA_ROWS: usize = 4;
 const DATA_COLUMNS: usize = 2;
 const ROOMY: usize = 30;
@@ -74,9 +76,9 @@ fn workbook(rows: usize, columns: usize) -> (CellStore, u32, u32) {
     assert!(store.set_named_formula("Below", -1, "=Data!$A$9"));
     assert!(store.set_named_formula("BelowRange", -1, "=Data!$A$9:$A$11"));
 
-    for row in 0..DATA_ROWS {
+    for (row, number) in DATA.into_iter().enumerate() {
         for column in 0..DATA_COLUMNS {
-            store.set_number(data, row, column, (row + 1) as f64, 0);
+            store.set_number(data, row, column, number, 0);
         }
     }
 
