@@ -3907,9 +3907,8 @@ export class StoreDataEngine {
         const sheet = this.sheets.sheetMeta(bounds.sheet);
         if (!rangeInSheet(bounds, sheet)) return false;
 
-        const { columns, hyperlinks } = sheet;
-        const restyled = { handle: this.sheets.handleOf(bounds.sheet), columns, hyperlinks };
-        if (!this.range_styles.apply(restyled, bounds, patch.style)) return false;
+        const handle = this.sheets.handleOf(bounds.sheet);
+        if (!this.range_styles.apply({ handle, ...sheet }, bounds, patch.style)) return false;
 
         this.refresh_date_keys(bounds);
         return true;
