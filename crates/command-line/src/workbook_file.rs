@@ -81,9 +81,7 @@ pub(crate) struct CellCounts {
 impl WorkbookFile {
     pub(crate) fn open(source: &FileArguments) -> Result<Self, Failure> {
         let limits = if source.trust_file {
-            Limits {
-                inflated_bytes_max: u64::MAX,
-            }
+            Limits::NONE
         } else {
             Limits::default()
         };

@@ -9,6 +9,7 @@ import {
 import { cloneJsonValue } from "../plain-data.js";
 import { CheckedSnapshot, claimOpenedSnapshot } from "../snapshot-check.js";
 import type { CellStyle, CellValue } from "../types/cell.js";
+import type { SheetId } from "../types/coordinates.js";
 import type {
   Sheet,
   SheetSnapshot,
@@ -161,7 +162,41 @@ export class StoreSnapshotCodec {
     private readonly windowReader: StoreWindowReader,
   ) {}
 
-  encode(documentId: string | undefined, documentVersion: number | undefined): WorkbookSnapshot {
+  private persisted_cells(sheet: SheetId): SnapshotCell[] {
+    const persisted = this.windowReader.capturePersistedCells(sheet);
+    const cells: SnapshotCell[] = [];
+    // Formula offsets ascend with the cells, so one cursor finds each cell's source.
+    let next_formula = 0;
+    for (let index = 0; index < persisted.values.length; index++) {
+      const row = persisted.coordinates[index * 2]!;
+      const col = persisted.coordinates[index * 2 + 1]!;
+      let formula: string | undefined;
+      if (persisted.formulaOffsets[next_formula] === index) {
+        formula = persisted.formulaSources[next_formula];
+        next_formula += 1;
+      }
+      const style = persisted.styles[index] ?? {};
+      const error = persisted.errors.get(index);
+      const value: CellValue = formula
+        ? { kind: "formula", src: formula }
+        : error !== undefined
+          ? { kind: "error", error }
+          : { kind: "literal", value: persisted.values[index] ?? null };
+      cells.push(
+        has_own_field(style)
+          ? { rowOffset: row, colOffset: col, value, style: cloneJsonValue(style) }
+          : { rowOffset: row, colOffset: col, value },
+      );
+    }
+    return cells;
+  }
+
+  /** The snapshot, in which a sheet that `hasCells` is false for has no cells. */
+  encode(
+    documentId: string | undefined,
+    documentVersion: number | undefined,
+    hasCells: (sheet: Sheet) => boolean = () => true,
+  ): WorkbookSnapshot {
     const sheets: SheetSnapshot[] = this.workbook.sheets.map((sheet, order) => {
       const row_meta_rows = new Set<number>([
         ...(sheet.rowHeights?.keys() ?? []),
@@ -180,31 +215,7 @@ export class StoreSnapshotCodec {
             ] as const,
         );
 
-      const persisted = this.windowReader.capturePersistedCells(sheet.id);
-      const cells: SnapshotCell[] = [];
-      // Formula offsets ascend with the cells, so one cursor finds each cell's source.
-      let next_formula = 0;
-      for (let index = 0; index < persisted.values.length; index++) {
-        const row = persisted.coordinates[index * 2]!;
-        const col = persisted.coordinates[index * 2 + 1]!;
-        let formula: string | undefined;
-        if (persisted.formulaOffsets[next_formula] === index) {
-          formula = persisted.formulaSources[next_formula];
-          next_formula += 1;
-        }
-        const style = persisted.styles[index] ?? {};
-        const error = persisted.errors.get(index);
-        const value: CellValue = formula
-          ? { kind: "formula", src: formula }
-          : error !== undefined
-            ? { kind: "error", error }
-            : { kind: "literal", value: persisted.values[index] ?? null };
-        cells.push(
-          has_own_field(style)
-            ? { rowOffset: row, colOffset: col, value, style: cloneJsonValue(style) }
-            : { rowOffset: row, colOffset: col, value },
-        );
-      }
+      const cells = hasCells(sheet) ? this.persisted_cells(sheet.id) : [];
 
       return {
         id: sheet.id,

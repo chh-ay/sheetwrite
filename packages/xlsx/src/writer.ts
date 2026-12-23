@@ -18,6 +18,8 @@ import {
   validateSheetName,
   type XlsxCellToWrite,
   XlsxFile,
+  xlsxFileExcess,
+  XlsxResourceError,
   type XlsxRelationship,
 } from "@sheetwrite/core/codec";
 
@@ -468,15 +470,6 @@ async function load_chart_writer(
   return has_charts ? (await import("./chart-write.js")).writeCharts : undefined;
 }
 
-/** Formulas that name another workbook, or a function of Excel's Euro Currency Tools. */
-const LINKED_FORMULA = /\[|EUROCONVERT/iu;
-
-function names_other_books(sheet: SheetSnapshot): boolean {
-  return sheet.cells.some(({ cells }) =>
-    cells.some(({ value }) => value.kind === "formula" && LINKED_FORMULA.test(value.src)),
-  );
-}
-
 /** How the cells of a sheet get into the file. */
 interface SheetCells {
   readonly description: SheetDescription;
@@ -647,7 +640,6 @@ function* write_workbook(
       return (target) => target.writePlainSheet(plain_groups(shown, rows, styles));
     }
 
-    const respelled = hook?.modelFormula !== undefined || names_other_books(sheet);
     const spell = (formula: string): string => {
       const linked = links.fileFormula(formula);
       return hook?.modelFormula?.(linked, sheet.name) ?? linked;
@@ -658,7 +650,7 @@ function* write_workbook(
         (column, style) => styles.cellStyleId(sheet.columns[column]!, style),
         sheet.merges ?? [],
         cellsShownOtherwise(sheet, shown, target, styles, content.pivotOutputs !== undefined),
-        respelled ? spell : undefined,
+        spell,
       );
   };
 
@@ -833,7 +825,10 @@ export async function* streamWorkbook(
   const has_macros =
     hook?.contentTypeOverrides?.some(({ part }) => part === "xl/workbook.xml") === true;
 
-  const file = await XlsxFile.open(store, has_macros);
+  const file = await XlsxFile.open(store, has_macros, {
+    partBytes: context.limits.maxEntryUncompressedBytes,
+    fileBytes: context.limits.maxTotalUncompressedBytes,
+  });
   let size = 0;
   function* taken(): Generator<Uint8Array> {
     const bytes = file.take();
@@ -847,12 +842,19 @@ export async function* streamWorkbook(
     const turns = new PageTurns();
     for (const _ of write_workbook(file, snapshot, file_context, write_charts, hook, content)) {
       checkAbort(context);
+      assertResource(context, "maxCells", file.cellCount);
       if (!turns.isOver) continue;
       yield* taken();
       await turns.pause();
       file.assertUnchanged();
     }
     yield* taken();
+  } catch (error) {
+    const excess = xlsxFileExcess(error);
+    if (excess === undefined) throw error;
+    const is_part = excess.limit === context.limits.maxEntryUncompressedBytes;
+    const resource = is_part ? "maxEntryUncompressedBytes" : "maxTotalUncompressedBytes";
+    throw new XlsxResourceError(resource, excess.limit, excess.actual, context.operation);
   } finally {
     file.dispose();
   }

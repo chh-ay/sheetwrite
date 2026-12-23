@@ -120,6 +120,7 @@ import type {
   MutationPolicyMode,
   ProtectionResolver,
   RowGroup,
+  Sheet,
   SheetLifecycleIssueCode,
   SheetSnapshot,
   SortKey,
@@ -1394,6 +1395,15 @@ export class SheetwriteStore implements Store {
 
   exportSnapshot(): WorkbookSnapshot {
     return this.engine.exportSnapshot(this.document_id, this.document_version);
+  }
+
+  /**
+   * `exportSnapshot`, in which a sheet that `hasCells` is false for has no cells.
+   *
+   * @internal
+   */
+  exportSnapshotWithout(hasCells: (sheet: Sheet) => boolean): WorkbookSnapshot {
+    return this.engine.exportSnapshotWithout(this.document_id, this.document_version, hasCells);
   }
 
   /** Updates formulas that name the sheet to its new name. */

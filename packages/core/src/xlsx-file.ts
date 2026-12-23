@@ -111,6 +111,22 @@ export class WorkbookChangedError extends Error {
   }
 }
 
+/** How large one part and the whole file may be, unpacked. */
+export interface XlsxFileLimits {
+  readonly partBytes: number;
+  readonly fileBytes: number;
+}
+
+/** The limit that `error` of an `XlsxFile` is about, and the size that passed it. */
+export function xlsxFileExcess(
+  error: unknown,
+): { readonly limit: number; readonly actual: number } | undefined {
+  const excess: unknown = error instanceof Error ? Reflect.get(error, "excess") : undefined;
+  if (!(excess instanceof Float64Array)) return undefined;
+  const [limit = 0, actual = 0] = excess;
+  return { limit, actual };
+}
+
 /** A store of its own with the cells of `snapshot`. The caller disposes it. */
 export async function storeOfSnapshot(snapshot: WorkbookSnapshot): Promise<SheetwriteStore> {
   const { SheetwriteStore } = await import("./store.js");
@@ -187,6 +203,7 @@ export class XlsxFile {
   readonly #release = holdEngine();
   readonly #file: XlsxExport;
   readonly #lost: XlsxLostFormula[] = [];
+  #cell_count = 0;
   readonly #forget: () => void;
   #has_changed = false;
   #is_disposed = false;
@@ -195,9 +212,14 @@ export class XlsxFile {
     store: Store | undefined,
     private readonly engine: StoreDataEngine | undefined,
     has_macros: boolean,
+    limits: XlsxFileLimits,
   ) {
     try {
-      this.#file = new (availableEngine().XlsxExport)(has_macros);
+      this.#file = new (availableEngine().XlsxExport)(
+        has_macros,
+        limits.partBytes,
+        limits.fileBytes,
+      );
     } catch (error) {
       this.#release();
       throw error;
@@ -209,11 +231,15 @@ export class XlsxFile {
   }
 
   /** `store` has the cells of the sheets that `writeSheet` writes. */
-  static async open(store: Store | undefined, hasMacros: boolean): Promise<XlsxFile> {
+  static async open(
+    store: Store | undefined,
+    hasMacros: boolean,
+    limits: XlsxFileLimits,
+  ): Promise<XlsxFile> {
     await loadEngineFamilies(["xlsxExport", "xlsx"]);
     const engine = store && storeEngine(store);
     if (engine === null) throw new Error("the store of an XLSX export has no engine");
-    return new XlsxFile(store, engine, hasMacros);
+    return new XlsxFile(store, engine, hasMacros, limits);
   }
 
   get #open(): XlsxExport {
@@ -259,9 +285,19 @@ export class XlsxFile {
 
     const merged = Uint32Array.from(merges.flatMap(({ r0, c0, r1, c1 }) => [r0, c0, r1, c1]));
     engine.startXlsxSheet(this.#open, sheet, formats, merged, ...cell_lists(replaced));
-    while (engine.writeXlsxRows(this.#open, SLICE_ROWS, spell)) yield;
+    const count_before = this.#cell_count;
+    for (let has_more = true; has_more;) {
+      has_more = engine.writeXlsxRows(this.#open, SLICE_ROWS, spell);
+      this.#cell_count = count_before + this.#open.cellCount();
+      yield;
+    }
     this.#open.finishSheet();
     this.#collect_lost(sheet);
+  }
+
+  /** How many cells of the store are written so far. */
+  get cellCount(): number {
+    return this.#cell_count;
   }
 
   /** Throws `WorkbookChangedError` when the store no longer has what it had as the file was opened. */

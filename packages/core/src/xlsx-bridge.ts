@@ -14,7 +14,7 @@ import type { CellScalar } from "./types/cell.js";
 import type { ChartView } from "./types/chart.js";
 import type { SheetId } from "./types/coordinates.js";
 import type { ColumnarData } from "./types/data.js";
-import type { SheetSnapshot, Workbook, WorkbookSnapshot } from "./types/document.js";
+import type { Sheet, SheetSnapshot, Workbook, WorkbookSnapshot } from "./types/document.js";
 import type { Grid } from "./types/grid.js";
 import type { Store } from "./types/store.js";
 import type {
@@ -183,6 +183,33 @@ export function hasXlsxWorkbookBackend(): boolean {
   return xlsxWorkbookBackend() !== null;
 }
 
+/** The border widths that Excel has too; any other is kept beside the file's own formats. */
+const EXCEL_BORDER_WIDTHS = [undefined, 1, 2];
+
+/**
+ * Whether the export does more with the cells of a sheet than write them, which the engine does
+ * without a copy. Then the snapshot has them as well.
+ */
+function cells_read_from(store: SheetwriteStore): (sheet: Sheet) => boolean {
+  const { sheets, xlsxSource: source, dataModel: model } = store.getWorkbook();
+  const is_checked =
+    source !== undefined &&
+    (!hasAdmittedXlsxSource(store) || source.graphs.some(({ dataModel: kept }) => kept));
+  const styles = storeEngine(store)?.styleTable() ?? [];
+  const has_other_width = styles.some(({ border }) =>
+    Object.values(border ?? {}).some(({ width }) => !EXCEL_BORDER_WIDTHS.includes(width)),
+  );
+  // A pivot table's part lists the values of its source, which may be another sheet.
+  const has_pivot = sheets.some(({ pivots }) => (pivots?.length ?? 0) > 0);
+  if (model !== undefined || has_pivot || is_checked || has_other_width) return () => true;
+
+  return (sheet) =>
+    isDashboard(sheet) ||
+    (sheet.hyperlinks?.length ?? 0) > 0 ||
+    sheet.tables?.some((table) => table.totalsRow) === true ||
+    filterScopes(sheet).some(({ filters }) => filters.size > 0);
+}
+
 /**
  * Only a SheetwriteStore drops stale XLSX graphs as edits commit, so the
  * export is tracked only when core itself builds the snapshot from one, through
@@ -193,8 +220,14 @@ export function hasXlsxWorkbookBackend(): boolean {
  * store encodes every part as a fresh copy and the sheet views are copied
  * values, so the backend checks it with direct reads. Any other snapshot gets
  * the full check of data from outside.
+ *
+ * With `readsStore`, the export takes the cells from the store, and the snapshot
+ * has only those of `cells_read_from`.
  */
-function workbook_snapshot_of(input: WorkbookSnapshot | Pick<Grid, "exportSnapshot">): {
+function workbook_snapshot_of(
+  input: WorkbookSnapshot | Pick<Grid, "exportSnapshot">,
+  readsStore: boolean,
+): {
   snapshot: WorkbookSnapshot;
   context: XlsxWorkbookExportContext;
   /** The store with an engine that built the snapshot, if any. */
@@ -206,7 +239,9 @@ function workbook_snapshot_of(input: WorkbookSnapshot | Pick<Grid, "exportSnapsh
     return { snapshot: input.exportSnapshot(), context: {} };
   }
 
-  const snapshot = SheetwriteStore.prototype.exportSnapshot.call(store);
+  const snapshot = readsStore
+    ? SheetwriteStore.prototype.exportSnapshotWithout.call(store, cells_read_from(store))
+    : SheetwriteStore.prototype.exportSnapshot.call(store);
   // A Grid may show a different tab than the store's stored active sheet.
   const active_sheet: unknown =
     "getActiveSheet" in input && typeof input.getActiveSheet === "function"
@@ -477,11 +512,10 @@ async function unchanged_workbook_bytes(
   options: XlsxWorkbookOptions | undefined,
 ): Promise<Uint8Array> {
   for (let restarts = 0; ; restarts++) {
-    // Checked before the snapshot is built, which is the largest step on this side.
     options?.signal?.throwIfAborted();
     await calculated(input);
     options?.signal?.throwIfAborted();
-    const source = workbook_snapshot_of(input);
+    const source = workbook_snapshot_of(input, restarts < RESTARTS_MAX);
     const { store } = source;
     const reads_store = store !== undefined && restarts < RESTARTS_MAX;
     let has_changed = false;
@@ -560,7 +594,7 @@ export function toXlsxWorkbookStream(
   const backend = xlsxWorkbookBackend();
   if (!backend?.toXlsxWorkbookStream)
     throw missing_xlsx_backend("toXlsxWorkbookStream", "xlsx-export");
-  const source = workbook_snapshot_of(input);
+  const source = workbook_snapshot_of(input, false);
   const stream = backend.toXlsxWorkbookStream.bind(backend);
   async function* chunks(): AsyncGenerator<Uint8Array> {
     await calculated(input);

@@ -9,9 +9,9 @@ use sheetwrite_base::{Area, CellError, CellPos, Col, Row};
 use sheetwrite_xlsx::{ErrorReason, SpillObstacle, WrittenFormula};
 
 pub use sheetwrite_xlsx::{
-    CellFormats, DeflatedBytes, Error, ExtraPart, NewRelationship, NewSheet, NewWorkbook,
-    Relationship, RowHeight, RowSettings, SheetPieces, SheetWriter, Target, Visibility,
-    WorkbookPieces, WorkbookWriter, WrittenCell, WrittenValue,
+    CellFormats, DeflatedBytes, Error, ErrorKind, Excess, ExtraPart, Limits, NewRelationship,
+    NewSheet, NewWorkbook, Relationship, RowHeight, RowSettings, SheetPieces, SheetWriter, Target,
+    Visibility, WorkbookPieces, WorkbookWriter, WrittenCell, WrittenValue,
 };
 
 use crate::cells::{payload_num, payload_str_id, values_revision, StyledCell};
@@ -85,7 +85,20 @@ pub enum ReplacedValue {
 /// What a formula's file text needs from outside the store: the number of a linked workbook, or the
 /// name of a measure. `None` when the text stays as it is.
 pub trait HostSpelling {
+    /// Called only for a formula that may need it.
     fn spell(&mut self, formula: &str) -> Option<String>;
+}
+
+/// Functions whose calls the host may spell in another way: Excel's Euro Currency Tools are another
+/// workbook, and a pivot table over the data model names its measures.
+const HOST_FUNCTIONS: [&str; 2] = ["EUROCONVERT", "GETPIVOTDATA"];
+
+fn may_need_host(formula: &str) -> bool {
+    let has_call = |name: &str| {
+        let mut places = formula.as_bytes().windows(name.len());
+        places.any(|text| text.eq_ignore_ascii_case(name.as_bytes()))
+    };
+    formula.contains(['[', '!']) || HOST_FUNCTIONS.into_iter().any(has_call)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -112,6 +125,7 @@ pub struct SheetExport {
     spelling: FileSpelling,
     always_calculated: FxHashSet<CellKey>,
     warnings: Vec<ExportWarning>,
+    cell_count: usize,
     values_revision: u64,
 }
 
@@ -173,6 +187,7 @@ impl SheetExport {
             spelling: FileSpelling::new(&table_names),
             always_calculated: on_sheet.map(|cell| (cell[1], cell[2])).collect(),
             warnings: Vec::new(),
+            cell_count: 0,
             values_revision: values_revision(),
         }
     }
@@ -182,6 +197,12 @@ impl SheetExport {
     #[must_use]
     pub fn is_current(&self) -> bool {
         self.values_revision == values_revision()
+    }
+
+    /// How many cells of the store are written so far.
+    #[must_use]
+    pub const fn cell_count(&self) -> usize {
+        self.cell_count
     }
 
     #[must_use]
@@ -233,6 +254,7 @@ impl SheetExport {
                     cell,
                 };
                 self.write_cell(&place, writer, host)?;
+                self.cell_count += 1;
             }
             self.write_replaced(writer, |next| usize_from_u32(next.0) == row)?;
             self.next_row = row + 1;
@@ -420,8 +442,11 @@ impl SheetExport {
         let spelled = self
             .spelling
             .spell(formula, holder.map(|table| table.name.as_str()));
+        let by_host = may_need_host(&spelled.text)
+            .then(|| host.spell(&spelled.text))
+            .flatten();
         Spelled::Formula {
-            text: host.spell(&spelled.text).unwrap_or(spelled.text),
+            text: by_host.unwrap_or(spelled.text),
             is_dynamic: spelled.is_dynamic,
         }
     }

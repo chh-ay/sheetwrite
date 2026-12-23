@@ -29,6 +29,7 @@ use self::written_metadata::WrittenMetadata;
 use crate::date_system::DateSystem;
 use crate::defined_names::DefinedName;
 use crate::error::{Error, Result, SheetFault, XmlFault};
+use crate::limits::Limits;
 use crate::linked_workbooks::LinkedWorkbook;
 use crate::package::relationships::{Relationship, Target};
 use crate::package::{NewPart, PackageWriter};
@@ -81,6 +82,8 @@ pub struct NewWorkbook {
     /// Whether one of its parts has macros. Excel opens such a file only as what it is.
     pub has_macros: bool,
     pub pieces: WorkbookPieces,
+    /// How large the file may be once it is unpacked.
+    pub limits: Limits,
 }
 
 impl NewWorkbook {
@@ -90,7 +93,7 @@ impl NewWorkbook {
         check_workbook(&self)?;
 
         Ok(WorkbookWriter {
-            package: PackageWriter::new(output),
+            package: PackageWriter::with_limits(output, self.limits),
             workbook: self,
             contents: Contents::default(),
         })

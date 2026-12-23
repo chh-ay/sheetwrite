@@ -6,6 +6,7 @@ import {
   toXlsxWorkbook,
   type WorkbookSnapshot,
 } from "@sheetwrite/core";
+import { unzipSync } from "fflate";
 
 import { xlsxAddon } from "../src/index.js";
 import { book, sheet } from "./workbook-fixtures.js";
@@ -36,18 +37,24 @@ beforeAll(async () => {
   await initSheetwrite({ addons: [xlsxAddon()] });
 });
 
-it("refuses a store's workbook at the size limit where it refuses the same snapshot", async () => {
+it("refuses a file that is larger than a limit once it is unpacked", async () => {
   const store = SheetwriteStore.fromSnapshot(workbook());
   try {
-    const exact_bytes = JSON.stringify(store.exportSnapshot()).length;
+    const parts = Object.values(unzipSync(await toXlsxWorkbook(store))).map(({ length }) => length);
+    const sizes = {
+      maxTotalUncompressedBytes: parts.reduce((sum, length) => sum + length, 0),
+      maxEntryUncompressedBytes: Math.max(...parts),
+    };
 
-    for (const limit of [exact_bytes - 1, exact_bytes]) {
-      expect(await outcome(store, limit)).toBe(await outcome(store.exportSnapshot(), limit));
+    for (const [resource, size] of Object.entries(sizes)) {
+      const export_with = (limit: number) =>
+        toXlsxWorkbook(store, { resourceLimits: { [resource]: limit } });
+      expect((await export_with(size)).length).toBeGreaterThan(0);
+      await expect(export_with(size - 1)).rejects.toMatchObject({
+        code: "xlsx-resource-limit",
+        message: expect.stringContaining(resource),
+      });
     }
-    expect(await outcome(store, exact_bytes - 1)).toContain(
-      `Snapshot maxSerializedBytes limit ${exact_bytes - 1} exceeded`,
-    );
-    expect(await outcome(store, exact_bytes)).not.toContain("maxSerializedBytes");
   } finally {
     store.dispose();
   }

@@ -11,7 +11,7 @@ use super::{
     LOCAL_SIGNATURE, METHOD_DEFLATED, METHOD_STORED,
 };
 use crate::convert::{u64_from_usize, usize_from_u64};
-use crate::error::{Error, Excess, Result, ZipFault};
+use crate::error::{Error, Result, ZipFault};
 use crate::input::Input;
 use crate::limits::Limits;
 use crate::part_name::{compare_part_names, decode_part_name};
@@ -303,10 +303,12 @@ fn parse_directory(directory: &[u8], end: &EndRecord, limits: &Limits) -> Result
     let mut entries = Vec::with_capacity(usize::from(end.entry_count));
     let mut spans = Vec::with_capacity(usize::from(end.entry_count));
     let mut inflated_bytes = 0;
+    let mut parts_max = 0;
     let mut fields = Fields(directory);
 
     for _ in 0..end.entry_count {
         let Record { entry, raw_name } = parse_record(&mut fields)?;
+        parts_max = parts_max.max(u64::from(entry.inflated_bytes));
         inflated_bytes += u64::from(entry.inflated_bytes);
         spans.push(entry.span(raw_name.len()));
 
@@ -323,14 +325,7 @@ fn parse_directory(directory: &[u8], end: &EndRecord, limits: &Limits) -> Result
         return Err(ZipFault::Header.into());
     }
 
-    if inflated_bytes > limits.inflated_bytes_max {
-        return Err(Excess {
-            max: limits.inflated_bytes_max,
-            actual: inflated_bytes,
-        }
-        .into());
-    }
-
+    limits.check(parts_max, inflated_bytes - parts_max)?;
     check_disjoint(spans, end.directory_offset)?;
 
     entries.sort_unstable_by(|one, other| compare_part_names(&one.name, &other.name));

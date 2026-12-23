@@ -134,6 +134,8 @@ export {
   storeOfSnapshot,
   type XlsxCellToWrite,
   XlsxFile,
+  xlsxFileExcess,
+  type XlsxFileLimits,
   type XlsxPart,
   type XlsxRelationship,
   type XlsxSheetParts,

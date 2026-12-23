@@ -313,7 +313,14 @@ fn names_what_an_unreadable_file_is() {
 fn refuses_a_file_that_expands_too_far() {
     let file = write_package(&[("a.xml", &[b' '; 600_000]), ("b.xml", &[b' '; 400_000])]);
     let open_with = |inflated_bytes_max| {
-        PackageReader::open(Cursor::new(&file), &Limits { inflated_bytes_max }).map(|_package| ())
+        PackageReader::open(
+            Cursor::new(&file),
+            &Limits {
+                inflated_bytes_max,
+                ..Limits::default()
+            },
+        )
+        .map(|_package| ())
     };
 
     let ErrorKind::TooLarge(Excess { max, actual }) = open_with(999_999).unwrap_err().kind() else {
@@ -322,6 +329,40 @@ fn refuses_a_file_that_expands_too_far() {
     assert_eq!(max, 999_999);
     assert!(actual > 1_000_000, "{actual} bytes in all parts together");
     assert_eq!(open_with(actual), Ok(()));
+}
+
+#[test]
+fn writes_no_part_and_no_file_over_a_limit() {
+    let write_with = |part_bytes_max, inflated_bytes_max| -> Result<Vec<u8>, Error> {
+        let limits = Limits {
+            inflated_bytes_max,
+            part_bytes_max,
+        };
+        let mut package = PackageWriter::with_limits(Vec::new(), limits);
+        for name in ["a.xml", "b.xml"] {
+            let mut part = package.start_part(name, "application/xml")?;
+            part.write(&[b' '; 6_000])?;
+            part.write(&[b' '; 4_000])?;
+            package = part.finish()?;
+        }
+        package.finish()
+    };
+    let excess = |error: Error| {
+        let ErrorKind::TooLarge(Excess { max, actual }) = error.kind() else {
+            panic!("another reason: {error}");
+        };
+        (max, actual)
+    };
+
+    assert_eq!(
+        excess(write_with(9_999, 100_000).unwrap_err()),
+        (9_999, 10_000)
+    );
+    assert_eq!(
+        excess(write_with(10_000, 15_999).unwrap_err()),
+        (15_999, 16_000)
+    );
+    assert!(write_with(10_000, 100_000).is_ok());
 }
 
 #[test]

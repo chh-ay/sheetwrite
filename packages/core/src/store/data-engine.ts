@@ -5722,6 +5722,16 @@ export class StoreDataEngine {
     return snapshot;
   }
 
+  /** The snapshot, in which a sheet that `hasCells` is false for has no cells. */
+  exportSnapshotWithout(
+    documentId: string | undefined,
+    documentVersion: number | undefined,
+    hasCells: (sheet: Sheet) => boolean,
+  ): WorkbookSnapshot {
+    for (const sheet of this.workbook.sheets) this.requireCompleteQuery(sheet.id);
+    return this.snapshot_codec.encode(documentId, documentVersion, hasCells);
+  }
+
   /** Rewrite resolved formula sheet identity without changing the stable WASM handle. */
   renameSheetFormulaIdentity(sheet: SheetId, name: string): boolean {
     const handle = this.sheets.handleOf(sheet);

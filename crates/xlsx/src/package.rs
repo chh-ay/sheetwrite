@@ -130,8 +130,12 @@ pub struct NewPart<W> {
 
 impl<W: Write> PackageWriter<W> {
     pub fn new(output: W) -> Self {
+        Self::with_limits(output, Limits::default())
+    }
+
+    pub fn with_limits(output: W, limits: Limits) -> Self {
         Self {
-            archive: ArchiveWriter::new(output),
+            archive: ArchiveWriter::new(output, limits),
             contents: Contents {
                 types: Vec::new(),
                 names: FxHashSet::default(),

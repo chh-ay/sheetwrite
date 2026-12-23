@@ -4,14 +4,15 @@ use std::cell::RefCell;
 use std::io::{self, Write};
 use std::rc::Rc;
 
-use js_sys::Function;
+use js_sys::{Function, Reflect};
 use sheetwrite_base::number_conversion::excel_integer;
 use sheetwrite_base::{Axis, CellError, CellPos, Col, Lines, Row};
 use sheetwrite_engine::files::xlsx::export::{
-    column_styles, written_value, CellFormats, DeflatedBytes, Error, ExportWarning, ExtraPart,
-    HostSpelling, NewRelationship, NewSheet, NewWorkbook, Relationship, ReplacedCell,
-    ReplacedValue, RowHeight, RowSettings, SheetExport, SheetOptions, SheetPieces, SheetWriter,
-    Target, Visibility, WorkbookPieces, WorkbookWriter, WrittenCell, WrittenValue,
+    column_styles, written_value, CellFormats, DeflatedBytes, Error, ErrorKind, Excess,
+    ExportWarning, ExtraPart, HostSpelling, Limits, NewRelationship, NewSheet, NewWorkbook,
+    Relationship, ReplacedCell, ReplacedValue, RowHeight, RowSettings, SheetExport, SheetOptions,
+    SheetPieces, SheetWriter, Target, Visibility, WorkbookPieces, WorkbookWriter, WrittenCell,
+    WrittenValue,
 };
 use wasm_bindgen::prelude::*;
 
@@ -76,7 +77,13 @@ impl HostSpelling for Speller<'_> {
     reason = "`map_err` hands the error over"
 )]
 fn failure(error: Error) -> JsValue {
-    javascript_error(error.to_string()).into()
+    let thrown = JsValue::from(javascript_error(error.to_string()));
+    if let ErrorKind::TooLarge(Excess { max, actual }) = error.kind() {
+        let sizes = js_sys::Float64Array::from([max as f64, actual as f64].as_slice());
+        // Fails only for an object that is frozen, which a new error isn't.
+        let _ = Reflect::set(&thrown, &JsValue::from_str("excess"), &sizes);
+    }
+    thrown
 }
 
 fn misuse(expected: &str) -> JsValue {
@@ -190,13 +197,19 @@ pub struct XlsxExport {
 
 #[wasm_bindgen]
 impl XlsxExport {
-    /// `has_macros` is true when a part with macros will be added.
+    /// `has_macros` is true when a part with macros will be added. The other two say how large one
+    /// part and the whole file may be, unpacked. An error about one of them has `excess`: the limit
+    /// and the size.
     #[wasm_bindgen(constructor)]
     #[must_use]
-    pub fn new(has_macros: bool) -> Self {
+    pub fn new(has_macros: bool, part_bytes_max: f64, file_bytes_max: f64) -> Self {
         let workbook = NewWorkbook {
             cell_formats: CellFormats::Part(String::new()),
             has_macros,
+            limits: Limits {
+                part_bytes_max: part_bytes_max as u64,
+                inflated_bytes_max: file_bytes_max as u64,
+            },
             ..NewWorkbook::default()
         };
         Self {
@@ -327,6 +340,16 @@ impl XlsxExport {
             Some(thrown) => Err(thrown),
             None => Ok(has_more),
         }
+    }
+
+    /// How many cells of the store the open sheet has so far.
+    #[wasm_bindgen(js_name = cellCount)]
+    #[must_use]
+    pub fn cell_count(&self) -> usize {
+        let Stage::InSheet(sheet) = &self.stage else {
+            return 0;
+        };
+        sheet.export.as_ref().map_or(0, SheetExport::cell_count)
     }
 
     /// Whether the store still has the values it had when the open sheet was started.
