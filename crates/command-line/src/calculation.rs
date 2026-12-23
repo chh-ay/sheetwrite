@@ -7,7 +7,7 @@ use sheetwrite_engine::CellStore;
 use crate::arguments::CalculationArguments;
 use crate::cell_content::CellContent;
 use crate::moment::{stop_clock_at, Moment};
-use crate::sheet_size::sizes_of_sheets;
+use crate::sheet_size::{sizes_of_sheets, SheetSize};
 use crate::uncalculable::{reasons_not_to_calculate, replaced_formulas_without_result};
 use crate::workbook_file::{FileSheet, SheetCell, WorkbookFile};
 
@@ -57,6 +57,9 @@ pub(crate) struct CalculatedFormula<'a> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ResultKind {
     Same,
+    /// Programs differ in the last digits, so this is no mistake. A saved workbook still gets ours,
+    /// because a small change of a large number looks the same.
+    OtherLastDigits,
     Different,
     /// It follows the clock or random numbers, so another result is no mistake.
     ChangesByItself,
@@ -96,8 +99,12 @@ impl<'a> Calculation<'a> {
             return Err(reasons);
         }
 
-        let mut store = fill_store(workbook, moment, asked.seed, &Version::Edited)
-            .map_err(|reason| vec![Problem::new(ProblemCode::NotCalculated, reason)])?;
+        let sizes = sizes_of_sheets(workbook);
+        let fill = |version: &Version<'_>| {
+            fill_store(workbook, &sizes, (moment, asked.seed), version)
+                .map_err(|reason| vec![Problem::new(ProblemCode::NotCalculated, reason)])
+        };
+        let mut store = fill(&Version::Edited)?;
 
         let circles = circles_of(&store.circular_references());
         calculation.formulas = compare_results(workbook, &store, &circles);
@@ -114,9 +121,7 @@ impl<'a> Calculation<'a> {
             .has_edits()
             .then(|| replaced_formulas_without_result(workbook));
         if let Some(without_result) = &replaced.flatten() {
-            let before = Version::BeforeEdits { without_result };
-            let earlier = fill_store(workbook, moment, asked.seed, &before)
-                .map_err(|reason| vec![Problem::new(ProblemCode::NotCalculated, reason)])?;
+            let earlier = fill(&Version::BeforeEdits { without_result })?;
             calculation.leave_unreached(workbook, &earlier);
         }
 
@@ -143,13 +148,16 @@ impl<'a> Calculation<'a> {
             let is_reached =
                 earlier_result != formula.calculated || before.get(&place) != now.get(&place);
             // The clock explains the other differences.
-            let is_doubtful = !saved.is_same_result(&earlier_result)
-                && formula.kind != ResultKind::ChangesByItself;
+            let is_doubtful =
+                !saved.is_nearly(&earlier_result) && formula.kind != ResultKind::ChangesByItself;
             if is_doubtful {
                 formula.doubtful_before = Some(earlier_result);
             }
             if !is_reached {
                 formula.kind = ResultKind::NotReached;
+            }
+            if formula.kind == ResultKind::OtherLastDigits {
+                formula.kind = ResultKind::Different;
             }
         }
     }
@@ -220,15 +228,14 @@ enum Version<'a> {
 
 fn fill_store(
     workbook: &WorkbookFile,
-    moment: Moment,
-    seed: u64,
+    sizes: &[SheetSize],
+    (moment, seed): (Moment, u64),
     version: &Version<'_>,
 ) -> Result<CellStore, String> {
     let clock = stop_clock_at(moment).map_err(|conflict| conflict.to_string())?;
     let mut store = CellStore::for_host(clock, seed);
 
     // All sheets first, because a formula may read a later one.
-    let sizes = sizes_of_sheets(workbook);
     for (index, (sheet, size)) in workbook.sheets.iter().zip(sizes).enumerate() {
         let (row_count, column_count) = size.as_counts();
         let number = store.new_sheet(column_count, row_count)?;
@@ -256,7 +263,12 @@ fn fill_store(
     }
     store.commit_sources();
 
-    Ok(store)
+    match store.make_room_for_spills().first() {
+        Some(sheet) => Err(format!(
+            "An array on the sheet {sheet} fills more cells than this program has room for."
+        )),
+        None => Ok(store),
+    }
 }
 
 fn shown_before(cell: BlockCell<'_>, has_no_result: bool) -> BlockCell<'_> {
@@ -307,7 +319,8 @@ fn read_result(store: &CellStore, sheet_index: u32, at: CellPos) -> CellContent 
         usize_from_u32(at.row.index()),
         usize_from_u32(at.col.index()),
     );
-    CellContent::from_engine(&store.get_cell(sheet_index, row, column))
+    let shown = store.shown_value(sheet_index, row, column);
+    CellContent::value_of(shown).unwrap_or(CellContent::Blank)
 }
 
 /// A cell as the engine numbers it: sheet, row and column.
@@ -347,7 +360,8 @@ fn compare_results<'a>(
             let kind = match &saved {
                 _ if is_circular => ResultKind::Circular,
                 None => ResultKind::NeverSaved,
-                Some(result) if result.is_same_result(&calculated) => ResultKind::Same,
+                Some(result) if result.is_saved_form_of(&calculated) => ResultKind::Same,
+                Some(result) if result.is_nearly(&calculated) => ResultKind::OtherLastDigits,
                 Some(_) => ResultKind::Different,
             };
 

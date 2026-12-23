@@ -166,6 +166,7 @@ export function cellsReadToApply(patch: DocumentOp): readonly Range[] | "sheet" 
     case "removeHyperlink":
     case "setProtectedRange":
     case "removeProtectedRange":
+    case "setSpillHolders":
     case "setNamedRange":
     case "removeNamedRange":
     case "setCalculation":

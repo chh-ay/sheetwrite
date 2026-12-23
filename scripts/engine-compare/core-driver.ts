@@ -28,7 +28,14 @@ const COLS_READ = 24;
 const FIRST_SHEET = "first";
 
 /** Lists of a saved sheet that core looks up by cell or id, so their order means nothing. */
-const UNORDERED = ["hyperlinks", "merges", "notes", "protectedRanges", "validationRules"] as const;
+const UNORDERED = [
+  "hyperlinks",
+  "merges",
+  "notes",
+  "protectedRanges",
+  "spillHolders",
+  "validationRules",
+] as const;
 
 /** The parts of a core package that keep a workbook, without a grid on a page. */
 export interface CoreModules {

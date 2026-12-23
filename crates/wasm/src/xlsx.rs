@@ -268,6 +268,14 @@ impl XlsxImport {
         places.flat_map(|place| <[u32; 2]>::from(*place)).collect()
     }
 
+    /// The row and column of each formula of a sheet to mark in `spillHolders`, in turn.
+    #[wasm_bindgen(js_name = spillHolders)]
+    #[must_use]
+    pub fn spill_holders(&self, sheet: usize) -> Vec<u32> {
+        let places = self.workbook.spill_holders(sheet);
+        places.flat_map(<[u32; 2]>::from).collect()
+    }
+
     /// Each column of a sheet with each cell format that its cells have, in turn.
     #[wasm_bindgen(js_name = columnFormats)]
     #[must_use]

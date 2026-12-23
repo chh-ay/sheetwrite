@@ -2,6 +2,8 @@
 //! protection ranges a spill may not cover, each cell's spill owner, the
 //! installed spills, and the mask of derived spill cells for a window.
 
+use sheetwrite_base::Axis;
+
 use super::*;
 use crate::convert::usize_from_u32;
 use crate::spill::SpillRange;
@@ -117,9 +119,15 @@ impl SheetData {
         let is_past_the_end = |range: &SpillRange| {
             usize_from_u32(range.row_end) >= rows || usize_from_u32(range.col_end) >= columns
         };
+        // Excel has no room for the others either.
+        let fits_in_excel = |range: &SpillRange| {
+            range.row_end < Axis::Row.length() && range.col_end < Axis::Column.length()
+        };
         let blocked = self.spill.blocked_ranges();
         let mut found: Vec<_> = blocked
-            .filter(|range| is_past_the_end(range) && self.is_free_for(*range))
+            .filter(|range| {
+                is_past_the_end(range) && fits_in_excel(range) && self.is_free_for(*range)
+            })
             .collect();
         found.sort_unstable_by_key(|range| range.anchor);
         found

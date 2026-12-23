@@ -313,45 +313,45 @@ export function isEngineFamilyLoaded(name: EngineFamily): boolean {
 
 /**
  * Starts loading the families that engine calls asked for since the last
- * request: one engine call, made after each commit. The formulas that need
- * them show `#GETTING_DATA` until they arrive and recalculate. A failed load is
- * reported and asked for again by the next request.
+ * request: one engine call, made after each commit and painted frame. The
+ * formulas that need them show `#GETTING_DATA` until they arrive and
+ * recalculate. The loader tries a failed one again by itself a few times;
+ * after that only a request with `retry` does, for a change by the user.
  */
-export function requestEngineFamilies(): void {
+export function requestEngineFamilies(options?: { retry: boolean }): void {
   if (!engine_instance) return;
-  families.loadPending().catch(report_family_failure);
+  // `onEngineFamilyFailure` reports what fails.
+  families.loadPending(options).catch(() => {});
 }
 
-/** How long a family that failed to load isn't asked for again: a search asks at each letter typed. */
-const RETRY_PAUSE_MS = 5_000;
-const failed_at = new Map<EngineFamily, number>();
-
-/**
- * Starts loading `name` without waiting, as {@link requestEngineFamilies} does;
- * nothing for a few seconds after it failed.
- */
+/** Starts loading `name` without waiting, for something the user does now. */
 export function requestEngineFamily(name: EngineFamily): void {
-  const failure = failed_at.get(name);
-  if (failure !== undefined && performance.now() - failure < RETRY_PAUSE_MS) return;
-
-  families.load([name]).catch((error: unknown) => {
-    failed_at.set(name, performance.now());
-    report_family_failure(error);
-  });
+  families.loadPending({ names: [name], retry: true }).catch(() => {});
 }
 
-const reported_failures = new Set<string>();
-
-/** Reports each failure once: every edit retries the load, and mostly fails the same way. */
-function report_family_failure(error: unknown): void {
-  const message = String(error);
-  if (reported_failures.has(message)) return;
-
-  reported_failures.add(message);
-  console.error(
-    "Sheetwrite: an engine family failed to load. Formulas that need it show #GETTING_DATA until a later edit loads it.",
-    error,
+/** Calls `listener` once per outage, when families that cells wait for can't be loaded. */
+export function onEngineFamilyFailure(
+  listener: (names: readonly EngineFamily[], error: SheetwriteError) => void,
+): () => void {
+  return families.onFailure((names, cause) =>
+    listener(
+      names,
+      new SheetwriteError(
+        "unavailable",
+        "engine",
+        errorMessage(
+          "engine-family-failed",
+          `Sheetwrite: engine families failed to load: ${names.join(", ")}. Formulas that need them show #GETTING_DATA. Check that the page can reach the files in "families/" next to the engine's .wasm file. Sheetwrite tries again when the browser is back online and at the next edit.`,
+        ),
+        { cause, retryable: true },
+      ),
+    ),
   );
+}
+
+/** Whether families that cells wait for can't be loaded for now. */
+export function haveEngineFamiliesFailed(): boolean {
+  return families.hasFailed();
 }
 
 /** Calls `listener` with the bits of the families that arrive, after every engine has them. */

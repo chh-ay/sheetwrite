@@ -11,6 +11,7 @@ use crate::object::change::{ObjectChanges, ObjectKey};
 use crate::object::shared::SharedObject;
 use crate::object::DocumentObject;
 use crate::record::{from_json, write_list, Input, Record};
+use crate::spill_holder::SpillHolder;
 
 impl Document {
     /// Adds notes with ids that count up from `first_id`. `cells` holds the row and
@@ -74,6 +75,19 @@ impl Document {
             });
 
         self.open(sheet_id, merges.collect())
+    }
+
+    /// Marks the formulas in `cells`, each a row and a column, as holders of their spills. Returns
+    /// `false`, marking none, when one can't be there.
+    pub fn open_spill_holders(&mut self, sheet_id: &SheetId, cells: &[(u32, u32)]) -> bool {
+        let holders = (0..).zip(cells).map(|(position, &(row, column))| {
+            Some(DocumentObject::SpillHolder(SpillHolder {
+                id: counted_id(0, position)?,
+                cell: cell(row, column)?,
+            }))
+        });
+
+        self.open(sheet_id, holders.collect())
     }
 
     fn open(&mut self, sheet_id: &SheetId, objects: Option<Vec<DocumentObject>>) -> bool {

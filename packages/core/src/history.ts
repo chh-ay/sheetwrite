@@ -1052,7 +1052,8 @@ function rebase_patches(
       case "addMerge":
       case "removeMerge":
       case "setHyperlink":
-      case "setProtectedRange": {
+      case "setProtectedRange":
+      case "setSpillHolders": {
         const axis = edit.axis === "row" ? "row" : "column";
         const numbers = Uint32Array.from(lineEditNumbers(axis, formulaEdit(edit)));
         const moved = objectOperationAfterEdit(patch, edit.sheet, numbers);

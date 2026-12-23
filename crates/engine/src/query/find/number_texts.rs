@@ -117,6 +117,9 @@ pub(super) struct ColumnTexts {
     text: Vec<u8>,
     /// Whether any row keeps a text.
     any_number: bool,
+    /// Whether a finite number keeps no text, so its length and mask rule
+    /// nothing out: a search has to read the cell.
+    lacks_a_number: bool,
 }
 
 impl ColumnTexts {
@@ -127,7 +130,14 @@ impl ColumnTexts {
             block_starts: Vec::new(),
             text: Vec::new(),
             any_number: false,
+            lacks_a_number: false,
         }
+    }
+
+    /// Whether each finite number of the column keeps its text, so a search
+    /// can compare the texts alone.
+    pub(super) const fn holds_every_number(&self) -> bool {
+        !self.lacks_a_number
     }
 
     /// The text bytes of `rows`; a row that keeps none has length 0.
@@ -429,16 +439,31 @@ impl NumberTexts {
     /// Adds the next row's text: `number`'s, when the row is a literal
     /// number. A search compares only a finite number by its bytes.
     fn push_number(&mut self, number: Option<f64>) {
-        let written = number.filter(|value| value.is_finite()).map(NumberText::of);
-        self.push_text(written.as_ref().map(|text| text.as_str().as_bytes()));
+        match number.filter(|value| value.is_finite()) {
+            Some(value) => self.push_text(NumberText::of(value).as_str().as_bytes()),
+            None => self.push_row(None),
+        }
     }
 
-    /// Adds the next row's text, `None` when it keeps none. A text longer
-    /// than a row's length byte is not kept: a search writes it again.
-    fn push_text(&mut self, text: Option<&[u8]>) {
-        let bytes = text.filter(|bytes| u8::try_from(bytes.len()).is_ok());
-        self.bytes += ROW_BYTES + bytes.map_or(0, <[u8]>::len);
-        self.building.push(bytes);
+    /// Adds the next row's text, a number's. One longer than a row's length
+    /// byte is not kept: a search writes it again.
+    fn push_text(&mut self, text: &[u8]) {
+        if u8::try_from(text.len()).is_ok() {
+            self.push_row(Some(text));
+        } else {
+            self.push_number_without_text();
+        }
+    }
+
+    /// Adds the next row, a finite number whose text is not kept.
+    fn push_number_without_text(&mut self) {
+        self.building.lacks_a_number = true;
+        self.push_row(None);
+    }
+
+    fn push_row(&mut self, text: Option<&[u8]>) {
+        self.bytes += ROW_BYTES + text.map_or(0, <[u8]>::len);
+        self.building.push(text);
     }
 }
 
@@ -467,8 +492,8 @@ fn find_formatted_run_family(
         match number.filter(|_| shown.formats.formatted(style, shown.column)) {
             // A `#`-filled date keeps no text; a search reads it again.
             Some(value) => match shown.formats.text(value, style, shown.column) {
-                Some(FormattedText::Shown(text)) => texts.push_text(Some(text.as_bytes())),
-                Some(FormattedText::Filled) | None => texts.push_text(None),
+                Some(FormattedText::Shown(text)) => texts.push_text(text.as_bytes()),
+                Some(FormattedText::Filled) | None => texts.push_number_without_text(),
             },
             None => texts.push_number(number),
         }

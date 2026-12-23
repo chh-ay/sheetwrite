@@ -606,6 +606,18 @@ function transform_direct_target(
     case "setChart":
       return transform_chart(operation.chart, operation.sheet, change, operation.op);
 
+    case "setSpillHolders": {
+      if (operation.sheet !== change.sheet) return null;
+      // A mark on a deleted cell is gone with its formula.
+      operation.cells = operation.cells.flatMap((cell) => {
+        const index = transform_index(change.axis === "row" ? cell.row : cell.col, change);
+        if (index === null) return [];
+
+        return [change.axis === "row" ? { ...cell, row: index } : { ...cell, col: index }];
+      });
+      return null;
+    }
+
     case "setSlicer": {
       if (operation.sheet !== change.sheet) return null;
       const anchor = operation.slicer.anchor;
