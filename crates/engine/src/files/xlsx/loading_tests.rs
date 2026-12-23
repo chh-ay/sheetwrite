@@ -501,7 +501,7 @@ fn an_old_formula_takes_one_value_of_a_name_for_several_cells() {
     let cases = [
         ("Prices", "=@Prices", "2"),
         ("prices*2", "=@prices*2", "4"),
-        ("IF(A1=1,Prices,0)", "=IF(A1=1,@Prices,0)", "2"),
+        ("IF(A1=1,Prices,0)", "=@IF(A1=1,Prices,0)", "2"),
         ("SUM(Prices*2)", "=SUM(@Prices*2)", "4"),
         ("SUM(Prices)", "=SUM(Prices)", "6"),
         ("SUMPRODUCT(Prices*2)", "=SUMPRODUCT(Prices*2)", "12"),

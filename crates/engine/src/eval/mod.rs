@@ -100,7 +100,10 @@ use crate::types::{
 use areas::has_areas;
 use argument::ArgumentSlot;
 use array::dynamic_recompute_within_limit;
-pub(crate) use array::{ast_produces_array, call_shape, node_shape, produces_array_with, Shapes};
+pub(crate) use array::{
+    ast_produces_array, call_shape, gives_several, node_shape, produces_array_with, written_extent,
+    Shapes,
+};
 use clipped_range::ClippedRange;
 pub(crate) use criteria::{sum_range_extent, Criterion};
 pub(crate) use date::excel_date_parts;

@@ -101,7 +101,7 @@ fn insert(
     }
 
     let text = &*linked.text;
-    let spelled = formula_from_file(text, true, "");
+    let spelled = formula_from_file(text, "");
     let source = format!("={}", spelled.as_deref().unwrap_or(text));
     insert_as(shown, scope, NameTarget::Formula(&source), store)
 }

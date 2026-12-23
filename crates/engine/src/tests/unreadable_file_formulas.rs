@@ -3,8 +3,8 @@
 use super::support::xorshift;
 use crate::calc::parse;
 use crate::formula_xlsx::{
-    convert_xlsx_formulas, export_xlsx_formulas, formula_from_file, renamed_workbooks,
-    xlsx_array_formulas,
+    convert_xlsx_formulas, export_xlsx_formulas, formula_from_file, old_formula_from_file,
+    renamed_workbooks, xlsx_array_formulas,
 };
 
 /// What formulas are made of, many of them parts that need another one beside them.
@@ -95,8 +95,8 @@ fn convert_every_way(source: &str) {
     export_xlsx_formulas(source, &ends, &tables, "", &mut [0], &mut [0]).unwrap();
     xlsx_array_formulas(source, &ends).unwrap();
     for table in ["", "Sales"] {
-        formula_from_file(source, true, table);
-        formula_from_file(source, false, table);
+        formula_from_file(source, table);
+        old_formula_from_file(source, table);
     }
     renamed_workbooks(source, |_| Some("Budget é.xlsx".to_owned()));
 }

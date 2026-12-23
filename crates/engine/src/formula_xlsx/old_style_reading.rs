@@ -3,11 +3,9 @@
 //! of such a file writes it.
 
 use super::name_uses::NameUses;
-use super::{add_edit, edited, Edit, TokenView};
-use crate::calc::{
-    lookup_func, parse, value_args, Ast, Func, TableColumns, Tok, PARSE_RECURSION_LIMIT,
-};
-use crate::eval::{ast_produces_array, Shapes};
+use super::{add_edit, edited, Edit, TokenSpan, TokenView};
+use crate::calc::{lookup_func, parse, value_args, Func, Tok, PARSE_RECURSION_LIMIT};
+use crate::eval::{gives_several, Shapes};
 
 /// Where an operand stands for Excel's legacy evaluation, which reads a
 /// formula without dynamic-array metadata: the value, reference and array
@@ -22,9 +20,14 @@ enum Position {
     InnerValue,
     /// An argument that takes a range as it is, such as SUM's.
     Reference,
-    /// An argument that Excel evaluates as an array, such as SUMPRODUCT's:
-    /// nothing inside it is intersected.
+    /// An argument that takes a range as it is, but one value of an array, such
+    /// as N's.
+    Range,
+    /// An argument that Excel evaluates as an array, such as SUMPRODUCT's.
     Array,
+    /// The ranges of SUBTOTAL inside another function, where OFFSET may give one
+    /// for each value of an array: nothing is intersected.
+    EachRange,
 }
 
 impl Position {
@@ -32,20 +35,45 @@ impl Position {
     const fn of_operand(self) -> Self {
         match self {
             Self::Array => Self::Array,
-            Self::Value => Self::Value,
+            Self::EachRange => Self::EachRange,
+            Self::Value | Self::Range => Self::Value,
             Self::InnerValue | Self::Reference => Self::InnerValue,
         }
     }
 }
 
-/// Excel's functions that can return a range of several cells whatever their
-/// arguments; legacy evaluation intersects each call at a value position, as
-/// `=@INDEX(A1:A10,B1)` shows ([functions that return ranges or
+/// Excel's functions that can return a range: like a range, their result is
+/// intersected inside an argument that takes a range, where an array stays
+/// whole ([functions that return ranges or
 /// arrays](https://support.microsoft.com/en-us/office/excel-functions-that-return-ranges-or-arrays-7d1970e2-cbaa-4279-b59c-b9dd3900fc69)).
-const REFERENCE_FUNCTIONS: [&str; 3] = ["INDEX", "INDIRECT", "OFFSET"];
+const REFERENCE_FUNCTIONS: [&str; 5] = ["CHOOSE", "IF", "INDEX", "INDIRECT", "OFFSET"];
 
 /// Functions that Excel reduces to one value even where a range is taken.
-const ONE_VALUE_FUNCTIONS: [&str; 5] = ["COLUMN", "FILTERXML", "IFERROR", "IFNA", "ROW"];
+const ONE_VALUE_FUNCTIONS: [&str; 7] = [
+    "CELL",
+    "COLUMN",
+    "FILTERXML",
+    "HYPERLINK",
+    "IFERROR",
+    "IFNA",
+    "ROW",
+];
+
+/// Common functions that give one value whatever their arguments are, so their
+/// calls needn't be parsed to know it.
+const SURELY_ONE_VALUE: [&str; 11] = [
+    "AND",
+    "AVERAGE",
+    "COLUMNS",
+    "COUNT",
+    "COUNTA",
+    "MAX",
+    "MIN",
+    "OR",
+    "ROWS",
+    "SUM",
+    "SUMPRODUCT",
+];
 
 const CHOICE_FUNCTIONS: [&str; 4] = ["CHOOSE", "IF", "IFS", "SWITCH"];
 
@@ -92,8 +120,9 @@ type ArrayArguments = (&'static str, u8, u8);
 /// nothing inside them is intersected: SUMPRODUCT's, the matrix and paired
 /// statistics functions', LOOKUP's vectors and INDEX's array (the
 /// array-class parameters of Excel's function table).
-const ARRAY_ARGUMENTS: [ArrayArguments; 39] = [
+const ARRAY_ARGUMENTS: [ArrayArguments; 48] = [
     ("AGGREGATE", 2, u8::MAX),
+    ("BYROW", 0, 0),
     ("CHISQ.TEST", 0, u8::MAX),
     ("CHITEST", 0, u8::MAX),
     ("CORREL", 0, u8::MAX),
@@ -106,12 +135,13 @@ const ARRAY_ARGUMENTS: [ArrayArguments; 39] = [
     ("FORECAST.LINEAR", 1, u8::MAX),
     ("FREQUENCY", 0, u8::MAX),
     ("FTEST", 0, u8::MAX),
+    ("GROUPBY", 6, 6),
     ("GROWTH", 0, 2),
     ("INDEX", 0, 0),
     ("INTERCEPT", 0, u8::MAX),
     ("IRR", 0, 0),
-    ("LINEST", 0, 2),
-    ("LOGEST", 0, 2),
+    ("LINEST", 0, 1),
+    ("LOGEST", 0, 1),
     ("LOOKUP", 1, u8::MAX),
     ("MDETERM", 0, u8::MAX),
     ("MINVERSE", 0, u8::MAX),
@@ -122,77 +152,130 @@ const ARRAY_ARGUMENTS: [ArrayArguments; 39] = [
     ("MODE.SNGL", 0, u8::MAX),
     ("PEARSON", 0, u8::MAX),
     ("PROB", 0, 1),
+    ("ROWS", 0, 0),
     ("RSQ", 0, u8::MAX),
     ("SLOPE", 0, u8::MAX),
+    ("SORT", 0, 0),
     ("STEYX", 0, u8::MAX),
     ("SUMPRODUCT", 0, u8::MAX),
     ("SUMX2MY2", 0, u8::MAX),
     ("SUMX2PY2", 0, u8::MAX),
     ("SUMXMY2", 0, u8::MAX),
     ("T.TEST", 0, 1),
+    ("TAKE", 0, 0),
     ("TREND", 0, 2),
     ("TTEST", 0, 1),
+    ("UNIQUE", 0, 0),
+    ("VSTACK", 0, u8::MAX),
+    ("XLOOKUP", 1, 2),
+    ("XMATCH", 1, 1),
 ];
 
-/// Whether Excel evaluates the argument at `index` of a call of `name` as an
-/// array ([`ARRAY_ARGUMENTS`]).
-fn array_argument(name: &str, index: usize) -> bool {
-    ARRAY_ARGUMENTS.iter().any(|&(function, first, last)| {
+/// The arguments that take one value in Excel, while the engine reads an array
+/// there as a whole.
+const ONE_VALUE_ARGUMENTS: [ArrayArguments; 7] = [
+    ("EXPAND", 3, 3),
+    ("GROWTH", 3, 3),
+    ("LINEST", 2, 3),
+    ("LOGEST", 2, 3),
+    ("SORT", 3, 3),
+    ("TREND", 3, 3),
+    ("UNIQUE", 1, 2),
+];
+
+/// The arguments where a range is intersected and an array stays whole.
+const ARRAY_BUT_NO_RANGE_ARGUMENTS: [ArrayArguments; 6] = [
+    ("CHOOSECOLS", 1, u8::MAX),
+    ("CHOOSEROWS", 1, u8::MAX),
+    ("HYPERLINK", 1, 1),
+    ("REDUCE", 0, 0),
+    ("SCAN", 0, 0),
+    ("TRANSPOSE", 0, 0),
+];
+
+/// Whether `arguments` lists the argument at `index` of a call of `name`.
+fn lists(arguments: &[ArrayArguments], name: &str, index: usize) -> bool {
+    arguments.iter().any(|&(function, first, last)| {
         function == name && usize::from(first) <= index && index <= usize::from(last)
     })
 }
 
-fn argument_position(name: &str, func: Option<Func>, index: usize, call: Position) -> Position {
-    if call == Position::Array || array_argument(name, index) {
-        return Position::Array;
-    }
+/// The arguments where a range stays whole and an array is intersected, in a
+/// call that isn't itself in an argument taking a range.
+const RANGE_BUT_NO_ARRAY_ARGUMENTS: [ArrayArguments; 2] = [("N", 0, 0), ("T", 0, 0)];
 
-    let chosen = match name {
-        "IF" | "CHOOSE" | "SWITCH" => index > 0,
-        "IFS" => index % 2 == 1,
-        _ => false,
-    };
-    if chosen && call == Position::Reference {
+fn argument_position(name: &str, func: Option<Func>, index: usize, call: Position) -> Position {
+    let holds_subtotal = !matches!(call, Position::Value | Position::Range);
+    let is_range_of_subtotal = name == "SUBTOTAL" && index > 0 && holds_subtotal;
+    if call == Position::EachRange || is_range_of_subtotal {
+        return Position::EachRange;
+    }
+    // What a LET or LAMBDA calculates is cut even inside SUMPRODUCT, and so is
+    // the condition of an IF there.
+    if matches!(name, "LAMBDA" | "LET") {
         return Position::Reference;
     }
-    if CHOICE_FUNCTIONS.contains(&name) || matches!(name, "IFERROR" | "IFNA") {
+    if CHOICE_FUNCTIONS.contains(&name) && !is_choice(name, index) {
+        return Position::InnerValue;
+    }
+    if lists(&ARRAY_ARGUMENTS, name, index) {
+        return Position::Array;
+    }
+    if CHOICE_FUNCTIONS.contains(&name) {
+        return if call == Position::Array {
+            Position::Array
+        } else {
+            Position::Reference
+        };
+    }
+    if lists(&ARRAY_BUT_NO_RANGE_ARGUMENTS, name, index) {
+        return Position::InnerValue;
+    }
+    if call == Position::Value && lists(&RANGE_BUT_NO_ARRAY_ARGUMENTS, name, index) {
+        return Position::Range;
+    }
+
+    if matches!(name, "IFERROR" | "IFNA") {
         return Position::InnerValue;
     }
 
     let takes_value = match name {
-        "INDIRECT" | "TRANSPOSE" => true,
+        "INDIRECT" => true,
         "INDEX" | "OFFSET" => index > 0,
-        _ => func.is_some_and(|known| value_args(known).takes(index)),
+        // A name for a LAMBDA gets its arguments whole.
+        _ => {
+            func.is_some_and(|known| value_args(known).takes(index))
+                || lists(&ONE_VALUE_ARGUMENTS, name, index)
+        }
     };
-    if !takes_value {
+    if !takes_value && call == Position::Array {
+        Position::Array
+    } else if !takes_value {
         Position::Reference
     } else if RANGE_OR_ARRAY_RESULTS.contains(&name) {
+        // `SUMPRODUCT(VLOOKUP(@A1:A3,C1:D9,2,FALSE))`: cut even in there.
         Position::Value
     } else {
         call.of_operand()
     }
 }
 
-/// Whether a parsed operand can stand for more than one value: a range of
-/// several cells, a table column, a spill or an array of several values.
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "every other node is as the shape check says; listing them adds nothing"
-)]
-pub(super) fn stands_for_many(ast: &Ast, shapes: Shapes<'_>) -> bool {
-    match ast {
-        Ast::Range(row_start, col_start, row_end, col_end, _)
-        | Ast::AbsRange(_, row_start, col_start, row_end, col_end, _) => {
-            row_start != row_end || col_start != col_end
-        }
-        Ast::Detached(reference) => stands_for_many(&reference.target, shapes),
-        Ast::UnresolvedStructured(reference) => {
-            reference.brackets.rows.spans_rows()
-                || !matches!(reference.brackets.columns, TableColumns::One(_))
-        }
-        Ast::Array(array) => array.values.len() > 1,
-        _ => ast_produces_array(ast, shapes),
+/// Whether the argument at `index` of a choice function is what it gives, not what it decides by.
+fn is_choice(name: &str, index: usize) -> bool {
+    if name == "IFS" {
+        index % 2 == 1
+    } else {
+        index > 0
     }
+}
+
+/// Whether the result of a function is an array, never a range. A function that
+/// isn't known, such as a name for a `LAMBDA`, can give a range.
+fn gives_array(name: &str) -> bool {
+    let can_give_range = matches!(name, "LAMBDA" | "LET")
+        || ONE_VALUE_FUNCTIONS.contains(&name)
+        || REFERENCE_FUNCTIONS.contains(&name);
+    lookup_func(name).is_some() && !can_give_range
 }
 
 /// An `@` that a formula writes.
@@ -230,7 +313,7 @@ impl LegacyReading {
     /// The reading of the formula in `view`, or `None` when its tokens are
     /// not one formula that this reading follows. The walk goes one call
     /// deeper for each bracket, so it leaves out what the parser refuses for
-    /// its nesting. A name that isn't among `names` stands for one value.
+    /// its nesting.
     pub(super) fn of(
         view: &TokenView<'_, '_>,
         source: &str,
@@ -460,59 +543,68 @@ impl LegacyWalk<'_, '_> {
         let func = lookup_func(name);
         let arguments = self.view.arguments(start + 2, end - 1)?;
         for (index, &(first, last)) in arguments.iter().enumerate() {
-            self.expression(first, last, argument_position(name, func, index, position))?;
+            let place = if name == "AGGREGATE" && index == 3 && self.takes_rank(start + 2) {
+                position.of_operand()
+            } else if index == 0 && self.chooses_range(name, &arguments, position) {
+                Position::Value
+            } else {
+                argument_position(name, func, index, position)
+            };
+            self.expression(first, last, place)?;
         }
         Some(())
     }
 
+    /// Whether a call of IF or CHOOSE gives one of several cells where one value is taken. Then
+    /// Excel takes one value of an array that it decides by, too: `=@CHOOSE(@{1,2},A1:A2,B1:B2)`.
+    fn chooses_range(&self, name: &str, arguments: &[TokenSpan], position: Position) -> bool {
+        matches!(name, "CHOOSE" | "IF")
+            && matches!(position, Position::Value | Position::InnerValue)
+            && arguments.iter().skip(1).any(|&(first, last)| {
+                !matches!(self.view.tok(first), Some(Tok::LBrace)) && self.reads_many(first, last)
+            })
+    }
+
+    /// Whether the number at token `function` stands for one of AGGREGATE's functions that take a
+    /// rank, such as LARGE, instead of a second range.
+    fn takes_rank(&self, function: usize) -> bool {
+        const FIRST_WITH_RANK: f64 = 14.0;
+        !matches!(self.view.tok(function), Some(Tok::Num(number)) if *number < FIRST_WITH_RANK)
+    }
+
+    /// Whether Excel takes one value of the operand from `start` to `end`: it
+    /// can give several, and the place isn't known to take them.
     fn is_intersected(&self, start: usize, end: usize, position: Position) -> bool {
         let called = self.view.called_name(start).filter(|_| {
             self.view.close(start + 1) == Some(end - 1) || self.is_called_lambda(start, end)
         });
-        let is_reduced = |name: &str| ONE_VALUE_FUNCTIONS.contains(&name);
-        let applies = match position {
-            Position::Array => false,
-            Position::Value => true,
-            Position::InnerValue => match called.as_deref() {
-                Some(name) => {
-                    is_reduced(name)
-                        || CHOICE_FUNCTIONS.contains(&name)
-                        || REFERENCE_FUNCTIONS.contains(&name)
-                }
+        let name = called.as_deref();
+        if name.is_some_and(|function| SURELY_ONE_VALUE.contains(&function)) {
+            return false;
+        }
+
+        let takes_several = match position {
+            Position::Value => false,
+            Position::InnerValue => match name {
+                Some(function) => gives_array(function),
+                None => matches!(self.view.tok(start), Some(Tok::LBrace)),
+            },
+            Position::Reference => {
+                !name.is_some_and(|function| ONE_VALUE_FUNCTIONS.contains(&function))
+            }
+            Position::Range => match name {
+                Some(function) => !gives_array(function),
                 None => !matches!(self.view.tok(start), Some(Tok::LBrace)),
             },
-            Position::Reference => called.as_deref().is_some_and(is_reduced),
+            Position::Array | Position::EachRange => true,
         };
-        applies && self.intersects(start, end)
-    }
-
-    /// Whether legacy evaluation intersects the operand from `start` to
-    /// `end` at a value position: a call that can return a range of several
-    /// cells, or an operand that can stand for more than one value.
-    fn intersects(&self, start: usize, end: usize) -> bool {
-        if let Some(name) = self.view.called_name(start) {
-            if REFERENCE_FUNCTIONS.contains(&name.as_str()) {
-                return true;
-            }
-            // In Excel, ROW and COLUMN of a range give one number per row or
-            // column of it.
-            let first_argument = self
-                .view
-                .arguments(start + 2, end - 1)
-                .and_then(|arguments| arguments.first().copied());
-            if matches!(name.as_str(), "ROW" | "COLUMN")
-                && first_argument.is_some_and(|(first, last)| self.reads_many(first, last))
-            {
-                return true;
-            }
-        }
-        self.reads_many(start, end)
+        !takes_several && self.reads_many(start, end)
     }
 
     /// Whether the operand from `start` to `end`, with the `@` recorded
-    /// inside it, can stand for more than one value.
+    /// inside it, can give several values.
     fn reads_many(&self, start: usize, end: usize) -> bool {
-        if self.names.contains((start, end)) {
+        if self.names.stands_for_several((start, end)) {
             return true;
         }
         if self.view.is_one_value_or_cell((start, end)) {
@@ -527,7 +619,7 @@ impl LegacyWalk<'_, '_> {
         }
         edited(self.source, from, to, &edits)
             .and_then(|text| parse(&text).ok())
-            .is_some_and(|ast| stands_for_many(&ast, self.shapes))
+            .is_some_and(|ast| gives_several(&ast, self.shapes))
     }
 
     fn record(&mut self, start: usize, end: usize, grouped: bool) {

@@ -8,7 +8,7 @@ use super::outside_data::reads_outside_data;
 use crate::convert::usize_from_u32;
 use crate::eval::analysis;
 use crate::formula_rewrite::translate_formula;
-use crate::formula_xlsx::{formula_from_file, with_names_intersected};
+use crate::formula_xlsx::{formula_from_file, old_formula_from_file, with_intersections};
 use crate::sheet_handle::SheetHandle;
 use crate::store::bulk_load::{LoadedFormula, SavedResult};
 use crate::store::names::NamesOnSheet;
@@ -61,7 +61,7 @@ struct Written {
 enum Calculation {
     /// It reads another file's cells, or a server or program, and only its saved result is there.
     Outside,
-    /// It takes one value of a range where a value is asked for.
+    /// It takes one value of a range where a value is asked for. Its text has no `@` there yet.
     OldStyle,
     /// It calculates over whole ranges.
     WholeRanges,
@@ -69,26 +69,22 @@ enum Calculation {
 
 impl Written {
     /// `None` for a formula that Sheetwrite can't calculate. Only here are the names of the
-    /// workbook known, so an old-style formula gets the `@` before them now, in its text too.
-    fn intersect_names_and_parse(
+    /// workbook known, so an old-style formula gets its `@` now, in its text too.
+    fn intersect_and_parse(
         &mut self,
         store: &CellStore,
         names: NamesOnSheet<'_>,
         at: CellKey,
     ) -> Option<FormulaEntry> {
-        if self.calculation == Calculation::Outside {
-            return None;
+        match self.calculation {
+            Calculation::Outside => return None,
+            Calculation::OldStyle => {
+                if let Some(changed) = with_intersections(&self.text, names) {
+                    self.text = changed;
+                }
+            }
+            Calculation::WholeRanges => {}
         }
-
-        let entry = store.parse_file_formula(&self.text, names.sheet(), at);
-        let takes_one_value = self.calculation == Calculation::OldStyle;
-        if !takes_one_value || names.all_stand_for_one() || !entry.uses_names() {
-            return Some(entry);
-        }
-        let Some(changed) = with_names_intersected(&self.text, names) else {
-            return Some(entry);
-        };
-        self.text = changed;
         Some(store.parse_file_formula(&self.text, names.sheet(), at))
     }
 }
@@ -123,16 +119,21 @@ impl FormulaText for FormulaReader<'_> {
         };
         let spelled = |calculation| {
             let linked = self.links.spell(formula.text);
-            let is_dynamic = calculation == Calculation::WholeRanges;
-            let changed = formula_from_file(&linked.text, is_dynamic, table);
             let is_outside = linked.has_unread_link || reads_outside_data(formula.text);
+            let found = if is_outside {
+                Calculation::Outside
+            } else {
+                calculation
+            };
+            let changed = match found {
+                Calculation::OldStyle => old_formula_from_file(&linked.text, table),
+                Calculation::Outside | Calculation::WholeRanges => {
+                    formula_from_file(&linked.text, table)
+                }
+            };
             Written {
                 text: format!("={}", changed.as_deref().unwrap_or(&linked.text)),
-                calculation: if is_outside {
-                    Calculation::Outside
-                } else {
-                    calculation
-                },
+                calculation: found,
             }
         };
 
@@ -202,11 +203,11 @@ impl SheetFormulas {
         for (at, source) in self.formulas {
             let (entry, own_text, group) = match source {
                 Source::Own(mut written) => {
-                    let entry = written.intersect_names_and_parse(store, names, at);
+                    let entry = written.intersect_and_parse(store, names, at);
                     (entry, Some(written.text), None)
                 }
                 Source::SharedFirst(group, mut written) => {
-                    let entry = written.intersect_names_and_parse(store, names, at);
+                    let entry = written.intersect_and_parse(store, names, at);
                     let first = SharedFirst {
                         at,
                         text: written.text,

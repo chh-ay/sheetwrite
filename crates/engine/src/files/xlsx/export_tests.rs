@@ -247,6 +247,7 @@ fn a_formula_over_a_name_is_marked_like_one_over_its_cells() {
          <definedName name=\"Moved\">OFFSET(Sheet1!$A$1,0,0,3,1)</definedName>\
          <definedName name=\"Top\">{1,2}</definedName>\
          <definedName name=\"Sheet1\">Sheet1!$A$1:$A$3</definedName>\
+         <definedName name=\"Double\">_xlfn.LAMBDA(_xlpm.v,_xlpm.v*2)</definedName>\
          <definedName name=\"Rate\">Sheet1!$A$1</definedName>\
          <definedName name=\"Own\">Sheet1!$A$1</definedName>\
          <definedName name=\"Own\" localSheetId=\"0\">Sheet1!$A$1:$A$3</definedName>";
@@ -265,6 +266,13 @@ fn a_formula_over_a_name_is_marked_like_one_over_its_cells() {
         "=SUM(BYROW(Prices,LAMBDA(x,SUM(x*2))))",
         "=SUM(Prices*2)+@Prices",
         "=SUM(LARGE(Prices,Top))",
+        "=SUM(Double(Prices)*2)",
+        "=SUM(Unheard(Prices)*2)",
+        "=LAMBDA(Prices,SUM(Prices*2))(2)",
+        "=LAMBDA(x,SUBTOTAL(109,x))(Prices)",
+        "=REDUCE(0,Prices,LAMBDA(a,b,a+b))",
+        "=SUMPRODUCT(IF(Prices>2,1,0))",
+        "=SUM(Undefined*2)",
     ];
     let plain = [
         "=SUM(Prices)",
@@ -275,13 +283,13 @@ fn a_formula_over_a_name_is_marked_like_one_over_its_cells() {
         "=SUM(LARGE(Prices,{1,2}))",
         "=SUM(Sheet1!A1*2)",
         "=LET(Prices,A1,Prices*2)",
-        "=LAMBDA(Prices,SUM(Prices*2))(2)",
-        "=LAMBDA(x,SUBTOTAL(109,x))(Prices)",
-        "=REDUCE(0,Prices,LAMBDA(a,b,a+b))",
+        "=SUM(Double(Prices))",
+        "=INDEX(Prices,2)",
+        "=INDEX(Prices,MATCH(2,Prices,0))",
     ];
     let file = write_workbook_with(
         &[
-            "<row r=\"1\"><c r=\"A1\"><v>1</v></c><c r=\"Z1\"><v>0</v></c></row>\
+            "<row r=\"1\"><c r=\"A1\"><v>1</v></c><c r=\"AZ1\"><v>0</v></c></row>\
            <row r=\"2\"><c r=\"A2\"><v>2</v></c></row>\
            <row r=\"3\"><c r=\"A3\"><v>3</v></c></row>",
         ],
@@ -315,7 +323,7 @@ fn a_formula_over_a_name_is_marked_like_one_over_its_cells() {
 }
 
 /// Excel puts an `@` back where it cuts a name for several cells, so a file from Excel keeps its
-/// text. In a `LET` the import can't know that.
+/// text.
 #[test]
 fn an_intersected_name_is_written_as_in_a_file_from_excel() {
     let file = write_workbook_with(
@@ -337,7 +345,7 @@ fn an_intersected_name_is_written_as_in_a_file_from_excel() {
 
     let xml = sheet_xml(&export(&mut store, sheet, SheetOptions::default(), 5).file);
     assert!(xml.contains("<f>Prices*2</f>"), "{xml}");
-    assert!(xml.contains("+_xlfn.SINGLE(Prices))</f>"), "{xml}");
+    assert!(xml.contains("_xlpm.x+Prices)</f>"), "{xml}");
 }
 
 /// Recorded in Excel 16.0.20625: every name for several values gets an `@`, also one for an array

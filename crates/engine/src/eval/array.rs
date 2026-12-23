@@ -31,6 +31,7 @@ use super::{EvalAt, EvalPass};
 
 mod items;
 mod produces;
+mod several;
 mod size;
 pub(super) mod sort_keys;
 mod spill_reference;
@@ -44,6 +45,8 @@ pub(crate) use produces::produces_array_with;
 pub(super) use produces::static_integer;
 pub(super) use produces::xlookup_returns_array;
 pub(crate) use produces::Shapes;
+pub(crate) use several::gives_several;
+pub(crate) use several::written_extent;
 use sort_keys::order_by_keys;
 
 #[derive(Clone, Copy)]
