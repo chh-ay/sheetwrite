@@ -49,9 +49,9 @@ function edited(patches: DocumentOp[]): SheetwriteStore {
   return store;
 }
 
-/** So many cells with one text of 32,000 characters: much JSON, but little memory. */
+/** So many cells with one text of 32,000 characters, each of them six bytes of JSON. */
 function long_texts(cells: number): SheetwriteStore {
-  const text = "x".repeat(32_000);
+  const text = "\u0001".repeat(32_000);
   const column = Array.from({ length: cells }, () => text);
   return track(new SheetwriteStore(workbook(), { rowCount: cells, columns: { a: column } }));
 }
@@ -85,7 +85,7 @@ describe("a saved document opens again", () => {
         return edited([{ op: "setSheetMeta", sheet: "s", patch: { rowGroups: row_groups } }]);
       },
     ],
-    ["with more than 512 MiB of JSON", () => long_texts(17_000)],
+    ["with more than 512 MiB of JSON", () => long_texts(2_800)],
   ])("%s", (_what, make) => {
     const saved = make().exportSnapshot();
     const again = track(SheetwriteStore.fromSnapshot(saved));
