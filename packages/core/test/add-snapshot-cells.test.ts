@@ -74,6 +74,24 @@ it("saves the results of circular formulas and of those that read one", async ()
   ]);
 });
 
+it("reads a file that could take all memory only after the engine has room for it", async () => {
+  const bytes = file('<c r="A1"><v>5</v></c><c r="B1"><f>A1+1</f><v>6</v></c>');
+  const could_take_all = 2 ** 32;
+
+  const cells = await XlsxCells.read(bytes, 1_000, could_take_all);
+  expect(cells.sheetNames()).toEqual(["Loop"]);
+  cells.dispose();
+
+  const room = spyOn(getEngine(), "hasRoomFor").mockReturnValue(false);
+  try {
+    await expect(XlsxCells.read(bytes, 1_000, could_take_all)).rejects.toMatchObject({
+      code: "resource-limit",
+    });
+  } finally {
+    room.mockRestore();
+  }
+});
+
 it("stops the engine when it traps while an XLSX file is read", async () => {
   const bytes = file('<c r="A1"><v>5</v></c>');
   const cells = await XlsxCells.read(bytes, 1_000, bytes.length);
