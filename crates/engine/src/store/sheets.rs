@@ -265,7 +265,7 @@ impl CellStore {
             .unresolved_sheet_users(&sheet_name_key(name))
             .into_iter()
             .filter_map(|formula| self.formula_slots.location(formula))
-            .flat_map(|at| [at.sheet.raw(), at.row, at.col])
+            .flat_map(|at| [at.sheet.raw(), at.row, at.column])
             .collect()
     }
 
