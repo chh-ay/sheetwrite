@@ -2,7 +2,7 @@
 //! short, and a formula that counts its empty cells sees too few. So a sheet gets room as far as
 //! the formulas look.
 
-use super::sheet_size::SheetSize;
+use super::sheet_size::{SheetSize, PLACES_MAX};
 use crate::calc::{SHEET_COLS, SHEET_ROWS};
 use crate::convert::usize_from_u32;
 use crate::sheet_handle::SheetHandle;
@@ -13,24 +13,23 @@ use crate::types::CellRange;
 /// Formulas read the part of a larger range past the sheet's end as blank, so its start is enough.
 const WHOLE_RANGE_CELLS_MAX: u64 = 100_000;
 
-/// A tenth of what the store holds for all sheets together. The rest is for rows to come.
+/// Blank cells that a file gets beyond its own. With many more, a full sheet would no longer fit
+/// among the dense ones and calculate more slowly.
 pub(super) const BLANK_CELLS_MAX: usize = 2_000_000;
 
 /// The size that each sheet of the store needs for the formulas that read it.
 pub(super) struct Reach {
     sizes: Vec<SheetSize>,
-    cells_max: usize,
 }
 
 impl Reach {
-    pub(super) fn of(formulas: &[Vec<LoadedFormula>], store: &CellStore, cells_max: usize) -> Self {
+    pub(super) fn of(formulas: &[Vec<LoadedFormula>], store: &CellStore) -> Self {
         let sizes = store.sheets.iter().map(|sheet| SheetSize {
             rows: sheet.cells.row_count(),
             columns: sheet.cells.n_cols(),
         });
         let mut reach = Self {
             sizes: sizes.collect(),
-            cells_max,
         };
         let entries = formulas
             .iter()
@@ -58,7 +57,7 @@ impl Reach {
 
         let mut reached = *size;
         reached.reach(row, column);
-        if reached.cells() <= self.cells_max {
+        if reached.cells() <= PLACES_MAX {
             *size = reached;
         }
     }

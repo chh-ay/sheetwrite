@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::calc::{SHEET_COLS, SHEET_ROWS};
+use crate::cells::CellStorage;
 use crate::convert::usize_from_u32;
 use sheetwrite_base::{CellPos, Col, Row};
 use sheetwrite_document::SheetId;
@@ -10,7 +11,24 @@ use sheetwrite_document::SheetId;
 impl CellStore {
     /// Fails when the sheet is too large to hold.
     pub fn new_sheet(&mut self, n_cols: usize, row_count: usize) -> Result<u32, String> {
-        let sheet = self.try_add_sheet(n_cols, row_count)?;
+        self.recompute_with_sheet(|store| store.add_sheet_for(n_cols, row_count, None))
+    }
+
+    /// Like [`Self::new_sheet`], for a caller that is about to fill `cells` of its cells.
+    pub fn new_sheet_to_fill(
+        &mut self,
+        n_cols: usize,
+        row_count: usize,
+        cells: usize,
+    ) -> Result<u32, String> {
+        self.recompute_with_sheet(|store| store.add_sheet_for(n_cols, row_count, Some(cells)))
+    }
+
+    fn recompute_with_sheet(
+        &mut self,
+        add: impl FnOnce(&mut Self) -> Result<SheetHandle, String>,
+    ) -> Result<u32, String> {
+        let sheet = add(self)?;
         self.recompute_with_volatile_sheets(Vec::new());
 
         Ok(sheet.raw())
@@ -300,17 +318,23 @@ impl CellStore {
         n_cols: usize,
         row_count: usize,
     ) -> Result<SheetHandle, String> {
+        self.add_sheet_for(n_cols, row_count, None)
+    }
+
+    /// `expected_cells` is how many cells the caller is about to fill, when it knows.
+    pub(crate) fn add_sheet_for(
+        &mut self,
+        n_cols: usize,
+        row_count: usize,
+        expected_cells: Option<usize>,
+    ) -> Result<SheetHandle, String> {
         check_sheet_size(row_count, n_cols)?;
         let cells = n_cols.saturating_mul(row_count);
-        let sheet = if self.dense_cells_fit(None, cells) {
+        let stays_sparse = expected_cells.is_some_and(|expected| is_sparse(expected, cells));
+        let sheet = if !stays_sparse && self.dense_cells_fit(None, cells) {
             SheetData::try_new(n_cols, row_count)?
-        } else if self.local_paged_cells_fit(None, cells) {
-            SheetData::try_new_local(n_cols, row_count)?
         } else {
-            return Err(format!(
-                "local sheet resource limit exceeded: {n_cols} columns by {row_count} rows passes {} cells across the workbook",
-                self.limits.local_paged()
-            ));
+            SheetData::try_new_local(n_cols, row_count)?
         };
         self.sheets.push(sheet);
 
@@ -326,6 +350,42 @@ impl CellStore {
             .expect("a small sheet converts");
     }
 
+    /// How many cells of the workbook have content or a format of their own. Sheets
+    /// with a data source don't count, because they only hold what is in view.
+    pub fn stored_cells(&self) -> usize {
+        self.own_cells()
+            .map(|cells| cells.stored_cells(0..cells.row_count(), 0..cells.n_cols()))
+            .sum()
+    }
+
+    /// At least as many as [`Self::stored_cells`], without a look at the cells.
+    pub fn stored_cells_at_most(&self) -> usize {
+        self.own_cells().map(CellStorage::cells_with_room).sum()
+    }
+
+    fn own_cells(&self) -> impl Iterator<Item = &CellStorage> {
+        SheetHandle::enumerate(self.sheets.iter())
+            .filter(|&(sheet, data)| self.tabs.is_live(sheet) && !data.cells.is_datasource_paged())
+            .map(|(_, data)| &data.cells)
+    }
+
+    /// Moves the sheets in pages that have filled up to dense cells while there is
+    /// room, because formulas read those fastest.
+    pub(super) fn move_filled_sheets_to_dense(&mut self) {
+        for sheet in SheetHandle::all(&self.sheets) {
+            let cells = &self.sheets[sheet].cells;
+            if !cells.is_worth_dense_cells() || !self.tabs.is_live(sheet) {
+                continue;
+            }
+
+            let cell_count = cells.row_count().saturating_mul(cells.n_cols());
+            if self.dense_cells_fit(Some(sheet), cell_count) {
+                // Without memory for it, the sheet stays in its pages.
+                let _moved = self.sheets[sheet].cells.convert_to_dense();
+            }
+        }
+    }
+
     /// Whether dense sheets fit the dense-cell limit with one sheet, `sheet`
     /// when it exists already, holding `cells` cells densely.
     pub(super) fn dense_cells_fit(&self, sheet: Option<SheetHandle>, cells: usize) -> bool {
@@ -336,16 +396,6 @@ impl CellStore {
             .map(|(_, data)| data.cells.row_count().saturating_mul(data.cells.n_cols()))
             .fold(0usize, usize::saturating_add);
         self.limits.admit_dense(others.saturating_add(cells))
-    }
-
-    /// Whether local sheets fit the local-cell limit with one sheet,
-    /// `sheet` when it exists already, holding `cells` logical cells.
-    pub(super) fn local_paged_cells_fit(&self, sheet: Option<SheetHandle>, cells: usize) -> bool {
-        let others = SheetHandle::enumerate(self.sheets.iter())
-            .filter(|&(other, _)| Some(other) != sheet && self.tabs.is_live(other))
-            .map(|(_, data)| data.cells.local_paged_cells())
-            .fold(0usize, usize::saturating_add);
-        self.limits.admit_local_paged(others.saturating_add(cells))
     }
 
     /// Writes the formulas of `sheets` that an edit has marked again, after a
@@ -467,8 +517,16 @@ fn replaced_sheet_spans(
     changed.then_some(placed)
 }
 
+/// Whether pages take clearly less memory than `cells` dense ones, when only
+/// `expected` of them get filled. A small sheet isn't worth the difference.
+const fn is_sparse(expected: usize, cells: usize) -> bool {
+    const SMALL_SHEET: usize = 1 << 16;
+    cells > SMALL_SHEET && expected < cells.div_euclid(4)
+}
+
 /// Refuses a sheet with more rows or columns than Excel's has. References end
-/// there, so nothing could name the cells past it.
+/// there, so nothing could name the cells past it. Also refuses one with more
+/// places than a cell index can count, which has 32 bits in WebAssembly.
 pub(super) fn check_sheet_size(rows: usize, columns: usize) -> Result<(), String> {
     let (most_rows, most_columns) = (usize_from_u32(SHEET_ROWS), usize_from_u32(SHEET_COLS));
     if rows > most_rows || columns > most_columns {
@@ -476,5 +534,15 @@ pub(super) fn check_sheet_size(rows: usize, columns: usize) -> Result<(), String
             "{columns} columns by {rows} rows is larger than Excel's sheet, {most_columns} by {most_rows}"
         ));
     }
+
+    // In WebAssembly the product itself can be more than a `usize` holds.
+    let places = rows.checked_mul(columns).map(u32::try_from);
+    if !matches!(places, Some(Ok(_))) {
+        return Err(format!(
+            "{columns} columns by {rows} rows is more than the {} places that one sheet can have",
+            u32::MAX
+        ));
+    }
+
     Ok(())
 }

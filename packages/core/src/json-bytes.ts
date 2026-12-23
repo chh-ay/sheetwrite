@@ -31,12 +31,11 @@ export interface JsonMeasureOptions {
   /** Match JSON object encoding by omitting own properties whose value is undefined. */
   omitUndefinedProperties?: boolean;
   /**
-   * The caller built `value` in this call from plain data no other code has
-   * reached: no getters, holes, named array fields or symbol keys. Fields
-   * are then read directly instead of being proven data properties; every
-   * other check stays.
+   * `value` is plain data, as `JSON.parse` gives it: no getters, holes, named
+   * array fields or symbol keys. Fields are then read directly instead of
+   * being proven data properties; every other check stays.
    */
-  builtByCaller?: boolean;
+  isPlainData?: boolean;
 }
 
 /** Bytes of `null` and `true`. */
@@ -124,8 +123,8 @@ export function measureJson(
 ): JsonMeasure {
   try {
     const omit_undefined = options.omitUndefinedProperties === true;
-    const bytes = options.builtByCaller
-      ? quick_built_json_bytes(value, limit, omit_undefined, 0)
+    const bytes = options.isPlainData
+      ? quick_plain_json_bytes(value, limit, omit_undefined, 0)
       : quick_exact_json_bytes(value, limit, omit_undefined, 0);
     // A quick walk compares a total with its budget after each child, so the
     // root's own total, such as a lone number or `[]`, is compared here.
@@ -141,7 +140,7 @@ export function measureJson(
 function run_walk(value: unknown, limit: number, options: JsonMeasureOptions): JsonMeasure {
   const walk: JsonWalk = { limit, options, segments: [], ancestors: new Set(), bytes: 0 };
   try {
-    if (options.builtByCaller) visit_built_json(walk, value);
+    if (options.isPlainData) visit_plain_json(walk, value);
     else visit_json(walk, value);
     return { bytes: walk.bytes };
   } catch (stop) {
@@ -371,12 +370,12 @@ function visit_json_array(walk: JsonWalk, array: unknown[]): void {
 }
 
 /**
- * `visit_json` for a value the caller built (`builtByCaller`): fields and
+ * `visit_json` for plain data (`isPlainData`): fields and
  * entries are read directly, and symbol keys are not looked for. It does not
  * share functions with the exact walk, so neither makes the other's property
  * reads polymorphic.
  */
-function visit_built_json(walk: JsonWalk, value: unknown): void {
+function visit_plain_json(walk: JsonWalk, value: unknown): void {
   if (add_json_scalar(walk, value)) return;
   const record = value as object;
   if (walk.ancestors.has(record)) stop_invalid(walk, "JSON values cannot contain cycles");
@@ -390,7 +389,7 @@ function visit_built_json(walk: JsonWalk, value: unknown): void {
       if (index > 0) add_bytes(walk, 1);
       walk.segments.push(index);
       // A hole reads as undefined, which the walk refuses.
-      visit_built_json(walk, record[index]);
+      visit_plain_json(walk, record[index]);
       walk.segments.pop();
     }
   } else {
@@ -408,7 +407,7 @@ function visit_built_json(walk: JsonWalk, value: unknown): void {
       is_first_field = false;
       add_json_string(walk, key);
       add_bytes(walk, 1);
-      visit_built_json(walk, field);
+      visit_plain_json(walk, field);
       walk.segments.pop();
     }
   }
@@ -606,12 +605,12 @@ function quick_object_bytes(
 }
 
 /**
- * `quick_exact_json_bytes` for a value the caller built (`builtByCaller`):
- * the checks of `visit_built_json` without the path and ancestors it keeps
+ * `quick_exact_json_bytes` for plain data (`isPlainData`):
+ * the checks of `visit_plain_json` without the path and ancestors it keeps
  * for its report. It does not share functions with the exact quick walk, so
  * neither makes the other's property reads polymorphic.
  */
-function quick_built_json_bytes(
+function quick_plain_json_bytes(
   value: unknown,
   budget: number,
   omit_undefined: boolean,
@@ -632,14 +631,14 @@ function quick_built_json_bytes(
       if (value === null) return FOUR_LETTER_LITERAL_BYTES;
       if (depth > UNTRACKED_DEPTH_LIMIT) throw RETRY_WITH_TRACKING;
       return Array.isArray(value)
-        ? quick_built_array_bytes(value, budget, omit_undefined, depth)
-        : quick_built_object_bytes(value, budget, omit_undefined, depth);
+        ? quick_plain_array_bytes(value, budget, omit_undefined, depth)
+        : quick_plain_object_bytes(value, budget, omit_undefined, depth);
     default:
       throw RETRY_WITH_TRACKING;
   }
 }
 
-function quick_built_array_bytes(
+function quick_plain_array_bytes(
   array: unknown[],
   budget: number,
   omit_undefined: boolean,
@@ -650,13 +649,13 @@ function quick_built_array_bytes(
   let bytes = DELIMITER_PAIR_BYTES + Math.max(0, array.length - 1);
   for (let index = 0; index < array.length; index++) {
     // A hole reads as undefined, which the walk refuses.
-    bytes += quick_built_json_bytes(array[index], budget - bytes, omit_undefined, depth + 1);
+    bytes += quick_plain_json_bytes(array[index], budget - bytes, omit_undefined, depth + 1);
     if (bytes > budget) throw RETRY_WITH_TRACKING;
   }
   return bytes;
 }
 
-function quick_built_object_bytes(
+function quick_plain_object_bytes(
   record: object,
   budget: number,
   omit_undefined: boolean,
@@ -674,7 +673,7 @@ function quick_built_object_bytes(
     is_first_field = false;
     // The key's quotes and the colon after it.
     bytes += json_key_bytes(key, budget - bytes) + 1;
-    bytes += quick_built_json_bytes(field, budget - bytes, omit_undefined, depth + 1);
+    bytes += quick_plain_json_bytes(field, budget - bytes, omit_undefined, depth + 1);
     if (bytes > budget) throw RETRY_WITH_TRACKING;
   }
   return bytes;
