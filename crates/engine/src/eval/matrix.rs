@@ -178,10 +178,6 @@ impl EvalMatrix {
             .then(|| self.values.get(row * self.columns + column))
             .flatten()
     }
-
-    pub(super) const fn same_shape(&self, other: &Self) -> bool {
-        self.rows == other.rows && self.columns == other.columns
-    }
 }
 
 /// Adds the bytes of `value`'s text to `bytes`, the running size of a matrix

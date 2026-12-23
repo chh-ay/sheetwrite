@@ -8,7 +8,7 @@
 //! error cells as values for criteria ranges.
 
 use super::preview_limits::RangeRead;
-use super::range_view::{LiteralColumns, RangeView};
+use super::range_view::RangeView;
 use super::{not_loaded, EvalAt, EvalPass, LiteralSources};
 
 use crate::sheet_handle::SheetHandle;
@@ -123,47 +123,9 @@ impl<'a> RangeReader<'a> {
         }
     }
 
-    /// The range as the formula writes it.
-    pub(super) const fn written(&self) -> CellRange {
-        self.view.written
-    }
-
-    /// Goes on with `rows`, counted from the start of the range, and `columns`.
-    /// The cells past the stored ones are empty.
-    pub(super) const fn cover(&mut self, rows: std::ops::Range<usize>, columns: usize) {
-        self.row = self.row_start + rows.start;
-        self.row_end = self.row_start + rows.end - 1;
-        self.column = self.col_start;
-        self.col_end = self.col_start + columns - 1;
-    }
-
     /// Whether the sheet stores none of the range's cells, so all are empty.
     pub(crate) const fn is_past_edge(&self) -> bool {
         self.view.is_past_edge
-    }
-
-    /// The range's cells as dense column slices of raw kinds and payloads,
-    /// when every cell is a literal number, text or boolean, or a blank that
-    /// no spill writes into. `None` sends the caller to the cell-by-cell walk:
-    /// paged storage, formula or spill cells, and reads at the depth limit,
-    /// where literals go through `eval_at` and fail. Call it before reading.
-    pub(crate) fn literal_columns(&self) -> Option<LiteralColumns<'a>> {
-        self.view.literal_columns()
-    }
-
-    /// The range's results, when [`CellStore::settled_range`] keeps them.
-    pub(super) fn settled_range(
-        &self,
-        pass: &mut EvalPass<'_>,
-    ) -> Option<super::settled_columns::SettledRange> {
-        let (_, is_repeated) = self.view.store.known_list(self.view.written, pass);
-        if !is_repeated {
-            return None;
-        }
-
-        self.view
-            .store
-            .settled_range(self.view.written, self.view.depth, pass)
     }
 
     /// The next value in row-major order, or `None` once the range is spent.

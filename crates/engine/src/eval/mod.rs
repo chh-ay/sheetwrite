@@ -57,7 +57,7 @@ mod preview_limits;
 #[cfg(test)]
 mod preview_tests;
 mod random;
-mod range_criteria;
+mod range_blocks;
 mod range_fold;
 mod range_operator;
 mod range_products;

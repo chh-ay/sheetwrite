@@ -34,8 +34,6 @@ pub(super) struct RangeView<'a> {
     pub(super) store: &'a CellStore,
     pub(super) data: &'a SheetData,
     pub(super) sheet: SheetHandle,
-    /// The range as the formula writes it.
-    pub(super) written: CellRange,
     pub(super) row_start: usize,
     pub(super) col_start: usize,
     rows: usize,
@@ -103,7 +101,6 @@ impl<'a> RangeView<'a> {
             store,
             data,
             sheet,
-            written: range,
             row_start,
             col_start,
             rows,

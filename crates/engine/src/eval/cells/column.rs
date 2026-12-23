@@ -30,7 +30,7 @@ pub(in crate::eval) struct ValueSlice<'c> {
 }
 
 impl<'c> ValueSlice<'c> {
-    pub(super) const fn stored(
+    pub(in crate::eval) const fn stored(
         kinds: &'c [u8],
         payloads: &'c [u64],
         texts: &'c StringStorage,
@@ -40,6 +40,12 @@ impl<'c> ValueSlice<'c> {
             payloads,
             texts: Texts::Workbook(texts),
         }
+    }
+
+    /// The kinds and payloads, for values without a mark: typed cells, copied
+    /// results and calculated arrays.
+    pub(in crate::eval) const fn kinds_and_payloads(self) -> (&'c [u8], &'c [u64]) {
+        (self.kinds, self.payloads)
     }
 
     /// The kind and the payload of what the cell at `row` shows, typed or
@@ -78,7 +84,7 @@ pub(in crate::eval) enum ColumnRows<'c> {
 }
 
 impl ColumnRows<'_> {
-    pub(super) const EMPTY: Self = Self::Same(&Value::Blank);
+    pub(in crate::eval) const EMPTY: Self = Self::Same(&Value::Blank);
 
     pub(in crate::eval) fn value(self, row: usize) -> Value {
         match self {
@@ -125,7 +131,7 @@ impl ColumnValues {
         self.payloads.push(payload);
     }
 
-    pub(super) fn slice(&self, first: usize, count: usize) -> ValueSlice<'_> {
+    pub(in crate::eval) fn slice(&self, first: usize, count: usize) -> ValueSlice<'_> {
         let rows = first..first + count;
         ValueSlice {
             kinds: &self.kinds[rows.clone()],
