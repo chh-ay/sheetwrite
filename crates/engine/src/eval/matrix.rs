@@ -70,8 +70,7 @@ impl EvalMatrix {
 
     /// The value at `row` and `column`, which must lie in the array.
     pub(super) fn value(&self, row: usize, column: usize) -> Value {
-        // A calculated array has no page that is still to come.
-        self.cells.value(row, column).unwrap_or(Value::Blank)
+        self.cells.value(row, column)
     }
 
     /// The value at `index`, counted row by row.
@@ -107,8 +106,7 @@ impl EvalMatrix {
     pub(super) fn values(&self) -> impl Iterator<Item = Value> + '_ {
         self.cells.runs().flat_map(move |run| {
             (0..run.count).flat_map(move |row| {
-                (0..self.columns)
-                    .map(move |column| run.rows.value(row, column).unwrap_or(Value::Blank))
+                (0..self.columns).map(move |column| run.rows.value(row, column))
             })
         })
     }

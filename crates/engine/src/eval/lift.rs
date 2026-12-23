@@ -217,31 +217,28 @@ pub(super) fn literal(value: &Value) -> Ast {
 fn element_args(
     arguments: &[Ast],
     operands: &[Option<Operand>],
-    value_of: impl Fn(usize) -> FormulaResult<Value>,
-) -> FormulaResult<Box<[Ast]>> {
+    value_of: impl Fn(usize) -> Value,
+) -> Box<[Ast]> {
     let mut lifted_count = 0;
     arguments
         .iter()
         .zip(operands)
         .map(|(argument, operand)| {
             if operand.is_none() {
-                return Ok(argument.clone());
+                return argument.clone();
             }
 
-            let value = value_of(lifted_count)?;
+            let value = value_of(lifted_count);
             lifted_count += 1;
-            Ok(literal(&value))
+            literal(&value)
         })
         .collect()
 }
 
 /// [`element_args`] for the first element.
-fn first_element_args(
-    arguments: &[Ast],
-    operands: &[Option<Operand>],
-) -> FormulaResult<Box<[Ast]>> {
+fn first_element_args(arguments: &[Ast], operands: &[Option<Operand>]) -> Box<[Ast]> {
     let firsts: Vec<Value> = operands.iter().flatten().map(Operand::first).collect();
-    element_args(arguments, operands, |index| Ok(firsts[index].clone()))
+    element_args(arguments, operands, |index| firsts[index].clone())
 }
 
 /// The argument of `VLOOKUP` and `HLOOKUP` that numbers the columns or rows
@@ -409,10 +406,7 @@ impl CellStore {
             return None;
         }
 
-        let element = match first_element_args(call.args, operands) {
-            Ok(element) => element,
-            Err(error) => return Some(Err(error)),
-        };
+        let element = first_element_args(call.args, operands);
         let one_key = LiftedCall {
             args: &element,
             ..call
@@ -493,7 +487,7 @@ impl CellStore {
                     || self.gives_one_value(argument, at, pass)
             })
         {
-            let element = first_element_args(&shared.arguments, &operands)?;
+            let element = first_element_args(&shared.arguments, &operands);
             if returns_array(func, &element, pass.shapes(self.name_scope(sheet))) {
                 return self.eval_array_function(func, &element, at, pass);
             }
@@ -522,7 +516,7 @@ impl CellStore {
         let result = calculate_elements(&sources, size, repeats, |elements| {
             let element = element_args(&shared.arguments, &operands, |index| {
                 elements.value(index)
-            })?;
+            });
             let value = match &source {
                 Some(listed) => listed
                     .as_ref()

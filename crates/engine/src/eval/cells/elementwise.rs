@@ -5,7 +5,6 @@ use std::cell::Cell;
 
 use crate::types::{FormulaError, FormulaResult, Value};
 
-use super::super::not_loaded::unread_cell;
 use super::super::shape::Extent;
 use super::column::ColumnValues;
 use super::{Cells, CellsBuilder, Few, Origin, Rows, Run, TailRow, BLOCK_ROWS};
@@ -144,21 +143,20 @@ pub(in crate::eval) struct Elements<'e, 'c> {
 
 impl Elements<'_, '_> {
     /// The value of operand `index`; empty for one that wasn't given.
-    pub(in crate::eval) fn value(&self, index: usize) -> FormulaResult<Value> {
+    pub(in crate::eval) fn value(&self, index: usize) -> Value {
         let Some(&Element {
             rows,
             column,
             is_one_row,
         }) = self.columns.get(index)
         else {
-            return Ok(Value::Blank);
+            return Value::Blank;
         };
         if self.counts(index) {
             self.has_read_count.set(true);
         }
 
         rows.value(if is_one_row { 0 } else { self.row }, column)
-            .ok_or_else(unread_cell)
     }
 
     /// Whether operand `index` is a number that counts up from row to row.

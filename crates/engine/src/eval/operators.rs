@@ -115,7 +115,7 @@ impl Operand {
         calculate_elements(&[self.source()], size, Repeats::Once, |elements| {
             // Most arrays hold numbers, and `unary` has too many callers for the
             // compiler to inline it here.
-            Ok(match elements.value(0)? {
+            Ok(match elements.value(0) {
                 Value::Number(number) if number.is_finite() => op.of_number(number),
                 value => unary(op, &value),
             })
@@ -295,12 +295,10 @@ fn combined(
     match operator {
         BinaryOperator::Arithmetic(Op::Mul) => element_by_element(left, right, product),
         BinaryOperator::Arithmetic(op) => element_by_element(left, right, |elements| {
-            let left_value = elements.value(0)?;
-            let right_value = elements.value(1)?;
-            Ok(binary(op, &left_value, || right_value))
+            binary(op, &elements.value(0), || elements.value(1))
         }),
         BinaryOperator::Comparison(op) => element_by_element(left, right, |elements| {
-            Ok(comparison(op, &elements.value(0)?, &elements.value(1)?))
+            comparison(op, &elements.value(0), &elements.value(1))
         }),
     }
     .map(Operand::Array)
@@ -308,26 +306,24 @@ fn combined(
 
 /// Zero times any row number is zero, so `(A:A<>"")*ROW(A:A)` doesn't read a
 /// million of them where column A is empty.
-fn product(elements: &Elements<'_, '_>) -> FormulaResult<Value> {
+fn product(elements: &Elements<'_, '_>) -> Value {
     for (counting, other) in [(0, 1), (1, 0)] {
         if elements.counts(counting) && !elements.counts(other) {
-            let factor = elements.value(other)?;
+            let factor = elements.value(other);
             if number_from_value(&factor) == Ok(0.0) {
-                return Ok(Value::Number(0.0));
+                return Value::Number(0.0);
             }
         }
     }
 
-    let left = elements.value(0)?;
-    let right = elements.value(1)?;
-    Ok(binary(Op::Mul, &left, || right))
+    binary(Op::Mul, &elements.value(0), || elements.value(1))
 }
 
 /// [`combined`] for an array operand and the operator `apply`.
 fn element_by_element(
     left: &Operand,
     right: &Operand,
-    apply: impl Fn(&Elements<'_, '_>) -> FormulaResult<Value>,
+    apply: impl Fn(&Elements<'_, '_>) -> Value,
 ) -> FormulaResult<EvalMatrix> {
     let sources = [left.source(), right.source()];
     let [left_size, right_size] = sources.map(Source::size);
@@ -343,7 +339,7 @@ fn element_by_element(
 
     let mut bytes = operand_bytes + cells * size_of::<Value>();
     let result = calculate_elements(&sources, size, Repeats::Once, |elements| {
-        let value = apply(elements)?;
+        let value = apply(elements);
         add_text_bytes(&mut bytes, &value)?;
         Ok(value)
     })?;

@@ -23,8 +23,10 @@ enum Texts<'c> {
 /// Values next to each other.
 #[derive(Clone, Copy)]
 pub(in crate::eval) struct ValueSlice<'c> {
-    pub(in crate::eval) kinds: &'c [u8],
-    pub(in crate::eval) payloads: &'c [u64],
+    /// As the sheet stores them, where a formula's result has a mark; see
+    /// [`Self::cell`].
+    kinds: &'c [u8],
+    payloads: &'c [u64],
     texts: Texts<'c>,
 }
 
@@ -41,13 +43,15 @@ impl<'c> ValueSlice<'c> {
         }
     }
 
-    pub(in crate::eval) fn value(self, row: usize) -> Value {
-        let (Some(&raw_kind), Some(&raw_payload)) = (self.kinds.get(row), self.payloads.get(row))
-        else {
-            return Value::Blank;
-        };
+    /// The kind and the payload of what the cell at `row` shows, typed or
+    /// calculated.
+    #[inline]
+    pub(in crate::eval) fn cell(self, row: usize) -> (u8, u64) {
+        dense_resolved(self.kinds[row], self.payloads[row])
+    }
 
-        let (kind, payload) = dense_resolved(raw_kind, raw_payload);
+    pub(in crate::eval) fn value(self, row: usize) -> Value {
+        let (kind, payload) = self.cell(row);
         cell_value_of(kind, payload, |id| match self.texts {
             Texts::Workbook(texts) => string_from_pool_ref(texts, id).map(Value::text),
             Texts::Own(texts) => texts

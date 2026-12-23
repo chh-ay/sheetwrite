@@ -26,8 +26,7 @@ pub(super) use column::ColumnRows;
 pub(super) use elementwise::{calculate_elements, Elements, Repeats, Source};
 pub(super) use few::Few;
 
-/// The rows of a block, a power of two. A sheet's pages have the same rows, so
-/// a range borrows them.
+/// The most rows of a block, a power of two.
 pub(super) const BLOCK_ROWS: usize = 1 << BLOCK_SHIFT;
 const BLOCK_SHIFT: u32 = 10;
 
@@ -47,8 +46,6 @@ pub(super) enum Origin {
 enum Block {
     Columns(Few<Column>),
     Empty,
-    /// The page has not arrived; the formula that reads it waits.
-    NotLoaded,
 }
 
 /// What a row of a [`Tail`] shows.
@@ -139,7 +136,6 @@ pub(super) enum Rows<'c> {
     /// The same values in every row; a column past the last has its value.
     Same(&'c [Value]),
     Counting(f64),
-    NotLoaded,
 }
 
 impl Rows<'_> {
@@ -148,13 +144,13 @@ impl Rows<'_> {
         match self {
             Self::Each(columns) => columns.distinct_count(),
             Self::Same(values) => values.len(),
-            Self::Empty | Self::Counting(_) | Self::NotLoaded => 1,
+            Self::Empty | Self::Counting(_) => 1,
         }
     }
-    /// The value at `row`, counted from the first of these rows. `None` when it
-    /// isn't loaded.
-    pub(super) fn value(self, row: usize, column: usize) -> Option<Value> {
-        Some(match self {
+
+    /// The value at `row`, counted from the first of these rows.
+    pub(super) fn value(self, row: usize, column: usize) -> Value {
+        match self {
             Self::Each(columns) => columns.column(column).value(row),
             Self::Empty => Value::Blank,
             Self::Same(values) => values
@@ -162,8 +158,7 @@ impl Rows<'_> {
                 .or_else(|| values.last())
                 .map_or(Value::Blank, Clone::clone),
             Self::Counting(first) => Value::number(first + f64::from(u32_from_usize(row))),
-            Self::NotLoaded => return None,
-        })
+        }
     }
 }
 
@@ -238,7 +233,7 @@ impl<'a> Cells<'a> {
 
         let in_block = |block: &Block| match block {
             Block::Columns(columns) => columns.as_slice().iter().map(&measure).sum(),
-            Block::Empty | Block::NotLoaded => 0,
+            Block::Empty => 0,
         };
         blocks.as_slice().iter().map(in_block).sum()
     }
@@ -274,9 +269,8 @@ impl<'a> Cells<'a> {
         self.origin
     }
 
-    /// The value at `row` and `column`, or `None` when it isn't loaded. The
-    /// block is found without a search.
-    pub(super) fn value(&self, row: usize, column: usize) -> Option<Value> {
+    /// The value at `row` and `column`. The block is found without a search.
+    pub(super) fn value(&self, row: usize, column: usize) -> Value {
         self.run_from(row).rows.value(0, column)
     }
 
@@ -317,7 +311,6 @@ impl<'a> Cells<'a> {
                         count,
                     })),
                     Block::Empty => Rows::Empty,
-                    Block::NotLoaded => Rows::NotLoaded,
                 };
                 (count, rows)
             }
@@ -332,7 +325,7 @@ impl<'a> Cells<'a> {
     fn tail_from(&self, row: usize) -> Run<'_> {
         debug_assert!(row < self.size.rows, "a row of these cells");
         let tails = self.tails.as_slice();
-        let index = tails.iter().take_while(|tail| tail.end <= row).count();
+        let index = tails.partition_point(|tail| tail.end <= row);
         let start = index
             .checked_sub(1)
             .map_or(self.body_rows, |before| tails[before].end);
