@@ -1147,7 +1147,7 @@ export class GridImpl implements Grid {
       onMutationRejected: (issues) => {
         for (const fn of this.listeners["mutation-rejected"]) fn({ issues });
       },
-      onEditRefused: (refusal) => this.refused_edit.show(refusal),
+      onEditRefused: (refusal) => this.refused_edit.onRefused(refusal),
       onHistoryApplied: (patches, step) => {
         this.select_changed_cells(patches);
         this.emit_selection();
@@ -1715,7 +1715,7 @@ export class GridImpl implements Grid {
         this.presentation === "spreadsheet"
           ? `Note for ${cellA1(address.row, address.col)}`
           : `Note for ${this.column_header(address.col)}, row ${address.row + 1}`,
-      commit: (address, text) => this.setNote(address, text),
+      commit: (address, text) => this.refused_edit.explain(this.setNote(address, text)),
       returnFocus: () => this.host.focus(),
     };
 
@@ -4721,6 +4721,7 @@ export class GridImpl implements Grid {
       ([{ sortDialogCommand: sort_dialog }, dialogs]) => {
         if (this.lifetime.closed) return;
         sort_dialog({
+          sortView: (keys) => this.refused_edit.leaveToCaller(() => this.setViewSort(keys)),
           dialogs,
           cells: this.cell_commands(),
           lists: {
@@ -6173,7 +6174,9 @@ export class GridImpl implements Grid {
         if (this.read_only || !focus) return;
 
         const { address } = this.note_cell(focus.row, focus.col);
-        if (this.getNote(address) !== null) this.setNote(address, null);
+        if (this.getNote(address) !== null) {
+          this.refused_edit.explain(this.setNote(address, null));
+        }
       },
       previousNote: () => this.step_note(-1),
       nextNote: () => this.step_note(1),

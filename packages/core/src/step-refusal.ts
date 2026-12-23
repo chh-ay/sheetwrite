@@ -8,6 +8,7 @@ export interface NotedIssue {
   readonly undoNote?: string;
 }
 
+/** Whether an operation passes a limit that stays the same, so that it is refused every time. */
 function is_too_large(issue: MutationIssue): boolean {
   return (
     issue.kind === "resource-limit" &&

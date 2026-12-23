@@ -3,6 +3,7 @@ import { rangeContains } from "./store/ranges.js";
 import type { UnloadedIssue } from "./store/unloaded-cells.js";
 import type { CellAddress } from "./types/coordinates.js";
 import type { CommitReason, MutationIssue } from "./types/document.js";
+import type { ApplyTransactionResult } from "./types/transaction.js";
 
 /** An edit, or a part of one, that changed nothing. */
 export interface EditRefusal {
@@ -61,10 +62,31 @@ export interface RefusedEditDeps {
 export class RefusedEdit {
   private shown: { readonly addr: CellAddress; readonly message: string } | null = null;
 
+  private is_left_to_caller = false;
+
   constructor(private readonly deps: RefusedEditDeps) {}
 
-  show({ issues, reason, isPartial: is_partial = false, undoNote: undo_note }: EditRefusal): void {
-    if (EXPLAINED_BY_CALLER[reason]) return;
+  /** Runs `edit`, whose caller reads the result and shows a refusal itself. */
+  leaveToCaller(edit: () => ApplyTransactionResult): ApplyTransactionResult {
+    this.is_left_to_caller = true;
+    try {
+      return edit();
+    } finally {
+      this.is_left_to_caller = false;
+    }
+  }
+
+  onRefused(refusal: EditRefusal): void {
+    if (!this.is_left_to_caller && !EXPLAINED_BY_CALLER[refusal.reason]) this.show(refusal);
+  }
+
+  /** Shows a refused edit of the grid's own UI, which has no other place for it. */
+  explain(result: ApplyTransactionResult): void {
+    if (result.status === "rejected") this.show({ issues: result.issues });
+  }
+
+  private show(refusal: Omit<EditRefusal, "reason">): void {
+    const { issues, isPartial: is_partial = false, undoNote: undo_note } = refusal;
     const loading = issues.find((issue) => issue.kind === "incomplete-data");
     if (loading && undo_note === undefined) return this.show_loading(loading);
 

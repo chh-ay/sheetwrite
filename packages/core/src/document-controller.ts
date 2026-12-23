@@ -1642,8 +1642,6 @@ function under_table({ autoFilter: auto_filter, tables }: Sheet): boolean {
   );
 }
 
-/** Whether an operation passes a limit that stays the same, so that it is refused every time. */
-
 function previous_column_patch(column: Column, changed: Partial<Column>): Partial<Column> {
   const previous: Partial<Column> = {};
   for (const key of Object.keys(changed) as Array<keyof Column>) {
