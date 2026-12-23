@@ -1046,7 +1046,7 @@ it("loads the table a saved query fills into the model through the query, as Exc
  */
 async function with_connections_written_anew(
   edit: (connections: string) => string,
-  powerQuery?: PowerQueryCodec,
+  power_query?: PowerQueryCodec,
 ) {
   const people = {
     ...table("people", "People", 0, [
@@ -1099,7 +1099,7 @@ async function with_connections_written_anew(
         },
       },
     },
-    { onWarning: on_warning, ...(powerQuery ? { powerQuery } : {}) },
+    { onWarning: on_warning, ...(power_query ? { powerQuery: power_query } : {}) },
   );
   const xml = partText(saved, "xl/connections.xml");
   const connections = new Map(
