@@ -403,8 +403,8 @@ details[open] > summary > .sw-disclosure-icon {
 /* The section's pages: rows touch inside a group, groups stand a clear gap
    apart, and a group's name sits close over its pages. */
 .sw-nav-dialog .sw-sidebar__nav {
-  gap: var(--sw-space-8);
-  padding: var(--sw-space-6) var(--sw-drawer-inset) 0;
+  gap: var(--sw-space-6);
+  padding: var(--sw-space-4) var(--sw-drawer-inset) 0;
 }
 .sw-nav-dialog .sw-nav-section__label {
   margin-bottom: var(--sw-space-1);
@@ -415,7 +415,7 @@ details[open] > summary > .sw-disclosure-icon {
 }
 .sw-nav-dialog :is(.sw-sidebar__nav a, .sw-nav-subgroup > summary) {
   box-sizing: border-box;
-  min-height: var(--sw-target-coarse);
+  min-height: var(--sw-target-fine);
   padding-block: 0;
   padding-inline: var(--sw-drawer-row-inset);
   align-items: center;
@@ -423,13 +423,13 @@ details[open] > summary > .sw-disclosure-icon {
 /* Release notes and the source close the list, apart from the pages. */
 .sw-nav-dialog__more {
   display: grid;
-  padding: var(--sw-space-8) var(--sw-drawer-inset) 0;
+  padding: var(--sw-space-6) var(--sw-drawer-inset) 0;
 }
 .sw-nav-dialog__more a {
   display: flex;
   align-items: center;
   gap: var(--sw-space-2);
-  min-height: var(--sw-target-coarse);
+  min-height: var(--sw-target-fine);
   padding-inline: var(--sw-drawer-row-inset);
   color: var(--sw-fg);
   font: var(--sw-weight-medium) var(--sw-text-small) / var(--sw-leading-ui) var(--sw-font-body);
@@ -438,6 +438,11 @@ details[open] > summary > .sw-disclosure-icon {
 .sw-nav-dialog__more a > :last-child {
   color: var(--sw-fg-muted);
   font-weight: var(--sw-weight-regular);
+}
+@media (pointer: coarse), (max-width: 42rem) {
+  .sw-nav-dialog :is(.sw-sidebar__nav a, .sw-nav-subgroup > summary, .sw-nav-dialog__more a) {
+    min-height: var(--sw-target-coarse);
+  }
 }
 @media (max-width: 42rem) {
   .sw-doc-pager,
