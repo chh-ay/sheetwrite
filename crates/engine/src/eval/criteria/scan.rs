@@ -7,11 +7,13 @@ use std::ops::Range;
 use crate::cells::payload_num;
 use crate::convert::f64_from_usize;
 use crate::store::CellStore;
-use crate::types::{EvalResult, FormulaError, Value, KIND_ERROR, KIND_NUMBER};
+use crate::types::{CellRange, EvalResult, FormulaError, Value, KIND_ERROR, KIND_NUMBER};
 
 use super::super::cells::{ColumnRows, ColumnValues, Few};
 use super::super::matrix::EvalMatrix;
-use super::super::range_blocks::{BlockCopy, Blocks, RangeBlocks};
+use super::super::range_blocks::{
+    reads_storage, BlockCopy, Blocks, RangeBlocks, SingleCells, TypedCells,
+};
 use super::super::EvalPass;
 use super::{CriteriaRange, Criterion};
 
@@ -79,7 +81,9 @@ impl Blocks for ArrayColumns {
             ColumnRows::Each(found.slice(rows.start, rows.len()))
         }))
     }
+}
 
+impl SingleCells for ArrayColumns {
     fn cell(&self, row: usize, column: usize, _: &mut EvalPass<'_>) -> Result<Value, FormulaError> {
         Ok(match self.columns.get(column) {
             Some(values) if row < self.rows => values.slice(row, 1).value(0),
@@ -130,7 +134,9 @@ impl Blocks for Source<'_> {
             Self::Array(array) => array.column(column, rows, copy, pass),
         }
     }
+}
 
+impl SingleCells for Source<'_> {
     fn cell(
         &self,
         row: usize,
@@ -239,42 +245,62 @@ pub(super) fn count_matching(
     depth: usize,
     pass: &mut EvalPass<'_>,
 ) -> Result<EvalResult, FormulaError> {
-    let (rows, columns) = range.size();
-    let written = f64::from(rows) * f64::from(columns);
     match range {
-        CriteriaRange::Reference(area) => count_blocks(
-            &RangeBlocks::open(store, area, depth)?,
-            written,
-            criterion,
-            pass,
-        ),
+        CriteriaRange::Reference(area) => count_area(store, area, criterion, depth, pass),
         CriteriaRange::Array(array) => {
-            count_blocks(&ArrayColumns::of(array), written, criterion, pass)
+            let count = count_all(&ArrayColumns::of(array), criterion, pass)?;
+            Ok(Value::number(f64_from_usize(count)))
         }
     }
 }
 
-/// `written` is how many cells the range has as the formula writes it.
-#[inline]
-fn count_blocks(
-    source: &impl Blocks,
-    written: f64,
+/// [`count_matching`] in a range.
+pub(super) fn count_area(
+    store: &CellStore,
+    area: CellRange,
     criterion: &Criterion,
+    depth: usize,
     pass: &mut EvalPass<'_>,
 ) -> Result<EvalResult, FormulaError> {
-    let (rows, columns) = source.stored_shape();
-    let count = match count_finished(source, criterion, pass) {
+    let stored = TypedCells::open(store, area)?;
+    let typed = if reads_storage(depth) {
+        count_finished(&stored, criterion, pass)
+    } else {
+        None
+    };
+    let count = match typed {
         Some(count) => count,
-        None => count_cell_by_cell(source, criterion, pass)?,
+        None => count_all(
+            &RangeBlocks::around(stored, store, area, depth),
+            criterion,
+            pass,
+        )?,
     };
 
-    let unread = written - f64_from_usize(rows) * f64_from_usize(columns);
+    let (rows, columns) = stored.stored_shape();
+    let unread = written_cells(area) - f64_from_usize(rows) * f64_from_usize(columns);
     let unread_matches = if unread > 0.0 && criterion.matches_blank() {
         unread
     } else {
         0.0
     };
     Ok(Value::number(f64_from_usize(count) + unread_matches))
+}
+
+fn written_cells(area: CellRange) -> f64 {
+    let rows = area.row_end - area.row_start + 1;
+    let columns = area.col_end - area.col_start + 1;
+    f64::from(rows) * f64::from(columns)
+}
+
+#[inline(never)]
+fn count_all(
+    source: &impl SingleCells,
+    criterion: &Criterion,
+    pass: &mut EvalPass<'_>,
+) -> Result<usize, FormulaError> {
+    count_finished(source, criterion, pass)
+        .map_or_else(|| count_cell_by_cell(source, criterion, pass), Ok)
 }
 
 /// `None` when a block has to be read cell by cell.
@@ -302,7 +328,7 @@ fn count_finished(
 #[cold]
 #[inline(never)]
 fn count_cell_by_cell(
-    source: &impl Blocks,
+    source: &impl SingleCells,
     criterion: &Criterion,
     pass: &mut EvalPass<'_>,
 ) -> Result<usize, FormulaError> {

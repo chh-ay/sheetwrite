@@ -8,12 +8,11 @@
 use std::cell::OnceCell;
 use std::ops::Range;
 
-use crate::cells::RawCells;
-use crate::sheet::SheetData;
-use crate::sheet_handle::SheetHandle;
+use crate::cells::{CellStorage, RawCells};
 use crate::store::CellStore;
 use crate::types::{
-    CellRange, FormulaError, Value, FORMULA_RECURSION_LIMIT, KIND_NUMBER, LITERAL_KIND_BITS,
+    CellRange, FormulaError, StringStorage, Value, FORMULA_RECURSION_LIMIT, KIND_NUMBER,
+    LITERAL_KIND_BITS,
 };
 
 use super::cells::{ColumnRows, ValueSlice};
@@ -29,7 +28,7 @@ pub(super) trait Blocks {
 
     /// `rows` of one column, both counted from the first cell. They are all
     /// stored or all past the stored ones. `None` when a cell isn't loaded or not
-    /// calculated yet; only [`Self::cell`] reads those.
+    /// calculated yet; only [`SingleCells::cell`] reads those.
     fn column<'s>(
         &'s self,
         column: usize,
@@ -37,7 +36,9 @@ pub(super) trait Blocks {
         copy: &'s mut Option<BlockCopy>,
         pass: &mut EvalPass<'_>,
     ) -> Option<ColumnRows<'s>>;
+}
 
+pub(super) trait SingleCells: Blocks {
     /// One cell, whose formula is calculated first if it has to be. The caller
     /// asks row by row, one range after the other: in a loop of formulas that
     /// only OFFSET or INDIRECT closes, the order decides which cell shows 0.
@@ -50,15 +51,23 @@ pub(super) trait Blocks {
     ) -> Result<Value, FormulaError>;
 }
 
-pub(super) struct RangeBlocks<'a> {
-    store: &'a CellStore,
-    data: &'a SheetData,
-    sheet: SheetHandle,
+/// The part of a range that its sheet stores, which may be nothing, where all
+/// cells are typed. Most formulas need no more than this.
+#[derive(Clone, Copy)]
+pub(super) struct TypedCells<'a> {
+    cells: &'a CellStorage,
+    texts: &'a StringStorage,
     first_row: usize,
     first_column: usize,
-    /// What the sheet stores of the range, which may be nothing.
     rows: usize,
     columns: usize,
+}
+
+/// Any range: with [`TypedCells`], results of formulas, pages and formulas that
+/// aren't calculated yet.
+pub(super) struct RangeBlocks<'a> {
+    stored: TypedCells<'a>,
+    store: &'a CellStore,
     depth: usize,
     written: CellRange,
     /// The results of a list that several formulas read, once a block needs them.
@@ -72,63 +81,107 @@ pub(super) struct BlockCopy {
     payloads: Vec<u64>,
 }
 
-impl<'a> RangeBlocks<'a> {
+impl<'a> TypedCells<'a> {
     /// `#REF!` for a sheet that is gone.
     #[inline]
+    pub(super) fn open(store: &'a CellStore, range: CellRange) -> Result<Self, FormulaError> {
+        let clipped = ClippedRange::of(store, range)?;
+        let data = &store.sheets[range.sheet];
+        let first = (clipped.row_start, clipped.col_start);
+        let (rows, columns) = if clipped.is_past_edge {
+            (0, 0)
+        } else {
+            (clipped.rows, clipped.columns)
+        };
+        if rows > 0 {
+            preview_limits::range(data, first, (rows, columns), RangeRead::Typed)?;
+        }
+
+        Ok(Self {
+            cells: &data.cells,
+            texts: &store.strings,
+            first_row: first.0,
+            first_column: first.1,
+            rows,
+            columns,
+        })
+    }
+
+    /// `None` when a cell isn't typed.
+    #[inline]
+    fn typed_column(&self, column: usize, rows: Range<usize>) -> Option<ColumnRows<'a>> {
+        if rows.start >= self.rows || column >= self.columns {
+            return Some(ColumnRows::EMPTY);
+        }
+
+        let dense = self.cells.dense_column(self.first_column + column)?;
+        let RawCells { kinds, payloads } = dense.raw_slices();
+        let sheet_rows = self.first_row + rows.start..self.first_row + rows.end;
+        let kinds_here = &kinds[sheet_rows.clone()];
+        let kinds_seen = KindsSeen::of(kinds_here);
+        kinds_seen.are_typed().then(|| {
+            let values = ValueSlice::stored(kinds_here, &payloads[sheet_rows], self.texts);
+            ColumnRows::Each(values.with_only_numbers(kinds_seen.are_numbers()))
+        })
+    }
+}
+
+impl Blocks for TypedCells<'_> {
+    #[inline]
+    fn stored_shape(&self) -> (usize, usize) {
+        (self.rows, self.columns)
+    }
+
+    #[inline]
+    fn column<'s>(
+        &'s self,
+        column: usize,
+        rows: Range<usize>,
+        _: &'s mut Option<BlockCopy>,
+        _: &mut EvalPass<'_>,
+    ) -> Option<ColumnRows<'s>> {
+        self.typed_column(column, rows)
+    }
+}
+
+/// Whether cells may be read without [`CellStore::eval_at`], which gives an error
+/// for each cell when formulas are nested too deep.
+#[cfg(not(test))]
+pub(super) const fn reads_storage(depth: usize) -> bool {
+    depth < FORMULA_RECURSION_LIMIT
+}
+
+/// Tests turn it off, to compare it with reading cell by cell.
+#[cfg(test)]
+pub(super) fn reads_storage(depth: usize) -> bool {
+    let is_off = super::range_reader::LITERAL_COLUMNS_OFF.with(std::cell::Cell::get);
+    depth < FORMULA_RECURSION_LIMIT && !is_off
+}
+
+impl<'a> RangeBlocks<'a> {
     pub(super) fn open(
         store: &'a CellStore,
         range: CellRange,
         depth: usize,
     ) -> Result<Self, FormulaError> {
-        let ClippedRange {
-            row_start,
-            col_start,
-            rows,
-            columns,
-            is_past_edge,
-        } = ClippedRange::of(store, range)?;
-        let data = &store.sheets[range.sheet];
-        let (stored_rows, stored_columns) = if is_past_edge {
-            (0, 0)
-        } else {
-            (rows, columns)
-        };
-        if !is_past_edge {
-            preview_limits::range(
-                data,
-                (row_start, col_start),
-                (rows, columns),
-                RangeRead::Typed,
-            )?;
-        }
+        let stored = TypedCells::open(store, range)?;
+        Ok(Self::around(stored, store, range, depth))
+    }
 
-        Ok(Self {
+    /// The range whose stored part is `stored`.
+    pub(super) const fn around(
+        stored: TypedCells<'a>,
+        store: &'a CellStore,
+        written: CellRange,
+        depth: usize,
+    ) -> Self {
+        Self {
+            stored,
             store,
-            data,
-            sheet: range.sheet,
-            first_row: row_start,
-            first_column: col_start,
-            rows: stored_rows,
-            columns: stored_columns,
             depth,
-            written: range,
+            written,
             settled: OnceCell::new(),
-        })
-    }
-
-    /// Whether cells may be read without [`CellStore::eval_at`], which gives an
-    /// error for each cell when formulas are nested too deep.
-    #[inline]
-    #[cfg(not(test))]
-    const fn reads_storage(&self) -> bool {
-        self.depth < FORMULA_RECURSION_LIMIT
-    }
-
-    /// Tests turn it off, to compare it with reading cell by cell.
-    #[cfg(test)]
-    fn reads_storage(&self) -> bool {
-        let is_off = super::range_reader::LITERAL_COLUMNS_OFF.with(std::cell::Cell::get);
-        self.depth < FORMULA_RECURSION_LIMIT && !is_off
+        }
     }
 
     #[inline(never)]
@@ -139,15 +192,16 @@ impl<'a> RangeBlocks<'a> {
         copy: &'s mut BlockCopy,
         pass: &mut EvalPass<'_>,
     ) -> Option<ColumnRows<'s>> {
-        if !self.reads_storage() {
+        if !reads_storage(self.depth) {
             return None;
         }
 
-        let texts = &self.store.strings;
+        let texts = self.stored.texts;
         if !self.copy_page(column, rows.clone(), copy) {
             if let Some(settled) = self.settled_list(pass) {
                 let RawCells { kinds, payloads } = settled.raw();
-                let here = rows.start - self.first_row..rows.end - self.first_row;
+                let first_row = self.stored.first_row;
+                let here = rows.start - first_row..rows.end - first_row;
                 let values = ValueSlice::stored(&kinds[here.clone()], &payloads[here], texts);
                 return Some(ColumnRows::Each(values));
             }
@@ -164,7 +218,7 @@ impl<'a> RangeBlocks<'a> {
 
     /// The results of this list, if it is one column that is read more than once.
     fn settled_list(&self, pass: &mut EvalPass<'_>) -> Option<&SettledRange> {
-        if self.columns != 1 {
+        if self.stored.columns != 1 {
             return None;
         }
 
@@ -180,7 +234,7 @@ impl<'a> RangeBlocks<'a> {
     /// Copies rows of one page that hold typed cells only, `false` when they
     /// hold anything else.
     fn copy_page(&self, column: usize, rows: Range<usize>, copy: &mut BlockCopy) -> bool {
-        let cells = &self.data.cells;
+        let cells = self.stored.cells;
         if !cells.is_paged() {
             return false;
         }
@@ -221,13 +275,14 @@ impl<'a> RangeBlocks<'a> {
             return false;
         }
 
+        let data = &self.store.sheets[self.written.sheet];
         copy.kinds.reserve(rows.len());
         copy.payloads.reserve(rows.len());
         for row in rows {
-            if !self.data.cells.is_loaded(row, column) {
+            if !data.cells.is_loaded(row, column) {
                 return false;
             }
-            let settled = self.store.settled_cell(self.data, (row, column), pass);
+            let settled = self.store.settled_cell(data, (row, column), pass);
             let Some((kind, payload)) = settled else {
                 return false;
             };
@@ -239,9 +294,8 @@ impl<'a> RangeBlocks<'a> {
 }
 
 impl Blocks for RangeBlocks<'_> {
-    #[inline]
     fn stored_shape(&self) -> (usize, usize) {
-        (self.rows, self.columns)
+        self.stored.stored_shape()
     }
 
     #[inline]
@@ -252,44 +306,42 @@ impl Blocks for RangeBlocks<'_> {
         copy: &'s mut Option<BlockCopy>,
         pass: &mut EvalPass<'_>,
     ) -> Option<ColumnRows<'s>> {
-        if rows.start >= self.rows || column >= self.columns {
-            return Some(ColumnRows::EMPTY);
-        }
-
-        let at = self.first_column + column;
-        let sheet_rows = self.first_row + rows.start..self.first_row + rows.end;
-        if let Some(dense) = self.data.cells.dense_column(at) {
-            let RawCells { kinds, payloads } = dense.raw_slices();
-            let kinds_here = &kinds[sheet_rows.clone()];
-            let kinds_seen = KindsSeen::of(kinds_here);
-            if self.reads_storage() && kinds_seen.are_typed() {
-                let values =
-                    ValueSlice::stored(kinds_here, &payloads[sheet_rows], &self.store.strings);
-                return Some(ColumnRows::Each(
-                    values.with_only_numbers(kinds_seen.are_numbers()),
-                ));
+        if reads_storage(self.depth) {
+            let typed = self.stored.typed_column(column, rows.clone());
+            if typed.is_some() {
+                return typed;
             }
         }
 
-        self.copied(at, sheet_rows, copy.insert(BlockCopy::default()), pass)
+        let TypedCells {
+            first_row,
+            first_column,
+            ..
+        } = self.stored;
+        let sheet_rows = first_row + rows.start..first_row + rows.end;
+        let room = copy.insert(BlockCopy::default());
+        self.copied(first_column + column, sheet_rows, room, pass)
     }
+}
 
+impl SingleCells for RangeBlocks<'_> {
     fn cell(
         &self,
         row: usize,
         column: usize,
         pass: &mut EvalPass<'_>,
     ) -> Result<Value, FormulaError> {
-        if row >= self.rows || column >= self.columns {
+        let stored = &self.stored;
+        if row >= stored.rows || column >= stored.columns {
             return Ok(Value::Blank);
         }
 
-        let (sheet_row, sheet_column) = (self.first_row + row, self.first_column + column);
-        if !self.data.cells.is_loaded(sheet_row, sheet_column) {
+        let (sheet_row, sheet_column) = (stored.first_row + row, stored.first_column + column);
+        if !stored.cells.is_loaded(sheet_row, sheet_column) {
             return Err(not_loaded::unread_cell());
         }
 
-        let at = EvalAt::new(self.sheet, self.depth + 1);
+        let at = EvalAt::new(self.written.sheet, self.depth + 1);
         Ok(self.store.eval_at(at, sheet_row, sheet_column, pass))
     }
 }

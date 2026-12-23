@@ -18,7 +18,7 @@ use super::matrix::{range_from_ast, EvalMatrix};
 use super::value::read_number;
 use super::wildcard::Wildcard;
 use super::{EvalAt, EvalPass};
-use scan::{count_matching, CriteriaCall, CriteriaFold};
+use scan::{count_area, count_matching, CriteriaCall, CriteriaFold};
 use sheetwrite_base::compare_texts;
 
 mod marks;
@@ -348,6 +348,16 @@ impl CellStore {
         Criterion::parse_argument(self.eval_ast(ast, sheet, pass, depth + 1))
     }
 
+    /// The range that nearly every argument is, without the general way, which
+    /// gives the same for it.
+    #[inline]
+    fn plain_range(&self, argument: &Ast, at: EvalAt) -> Option<CellRange> {
+        if at.deeper().depth > FORMULA_RECURSION_LIMIT {
+            return None;
+        }
+        range_from_ast(argument, self.name_scope(at.sheet))
+    }
+
     /// One range argument, worked out once: twice would take twice as long with
     /// every level of formulas nested in it. One value stands for an array only
     /// where the argument can give one, as in `IF(A1>5,A1:A9,1)`.
@@ -357,13 +367,8 @@ impl CellStore {
         at: EvalAt,
         pass: &mut EvalPass<'_>,
     ) -> Result<CriteriaRange, FormulaError> {
-        // What nearly every argument is, before the general way, which gives
-        // the same for it.
-        let inner = at.deeper();
-        if inner.depth <= FORMULA_RECURSION_LIMIT {
-            if let Some(range) = range_from_ast(argument, self.name_scope(at.sheet)) {
-                return Ok(CriteriaRange::Reference(range));
-            }
+        if let Some(range) = self.plain_range(argument, at) {
+            return Ok(CriteriaRange::Reference(range));
         }
 
         // Excel gives #VALUE! for a LAMBDA that isn't called, not its #CALC!.
@@ -371,7 +376,7 @@ impl CellStore {
             return Err(FormulaError::Value);
         }
 
-        let evaluated = self.eval_argument(argument, inner, pass);
+        let evaluated = self.eval_argument(argument, at.deeper(), pass);
         match evaluated {
             Argument::Reference(Reference::Range(range)) => {
                 return Ok(CriteriaRange::Reference(range))
@@ -477,6 +482,11 @@ impl CellStore {
         let [argument, condition] = arguments else {
             return Err(FormulaError::Value);
         };
+        if let Some(area) = self.plain_range(argument, at) {
+            let criterion = self.eval_criterion(condition, at.sheet, pass, at.depth + 1)?;
+            return count_area(self, area, &criterion, at.depth + 1, pass);
+        }
+
         let range = self.criteria_range(argument, at, pass)?;
         let criterion = self.eval_criterion(condition, at.sheet, pass, at.depth + 1)?;
         count_matching(self, range, &criterion, at.depth + 1, pass)
