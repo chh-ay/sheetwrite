@@ -29,12 +29,15 @@ async function compile_family(name) {
   const compiled = handed_over?.[name];
   if (compiled !== undefined) return compiled;
   const response = await fetch(FAMILY_URLS[name]());
-  if (!response.ok) {
+  const type = response.headers.get("Content-Type");
+  // Many servers answer a missing file with the app's own page and status 200.
+  if (!response.ok || type?.startsWith("text/html")) {
     throw new Error(
-      `Sheetwrite: the ${name} engine family failed to load (HTTP ${response.status})`,
+      `Sheetwrite: the ${name} engine family failed to load: ${response.url} answered with status ${response.status} and ${type ?? "no content type"}. Serve every file of @sheetwrite/wasm/families with your app.`,
     );
   }
-  if (response.headers.get("Content-Type")?.startsWith(WASM_MIME)) {
+
+  if (type?.startsWith(WASM_MIME)) {
     return WebAssembly.compileStreaming(response);
   }
   return WebAssembly.compile(await response.arrayBuffer());

@@ -1,9 +1,12 @@
-use rustc_hash::FxHashMap;
-use sheetwrite_base::CellPos;
+use rustc_hash::{FxHashMap, FxHashSet};
+use sheetwrite_base::{Area, CellPos};
 use sheetwrite_xlsx::{FileFormula, FormulaKind, FormulaText};
 
+use super::called_functions::called_functions;
 use super::linked_workbooks::LinkedWorkbooks;
+use super::outside_data::reads_outside_data;
 use crate::convert::usize_from_u32;
+use crate::eval::analysis;
 use crate::formula_rewrite::translate_formula;
 use crate::formula_xlsx::formula_from_file;
 use crate::sheet_handle::SheetHandle;
@@ -17,6 +20,24 @@ use crate::types::{CellKey, FormulaEntry};
 pub(super) struct SheetFormulas {
     formulas: Vec<(CellKey, Source)>,
     saved: FxHashMap<CellKey, Saved>,
+    shared_groups: FxHashSet<u32>,
+    /// Array formulas entered with Ctrl+Shift+Enter.
+    old_arrays: FxHashSet<CellKey>,
+    has_arrays: bool,
+}
+
+/// A table that lies on the sheet.
+#[derive(Debug)]
+pub(super) struct SheetTable {
+    pub(super) name: String,
+    pub(super) area: Area,
+}
+
+/// A formula that the engine can't read, with its text.
+#[derive(Debug)]
+pub(super) struct Unreadable {
+    pub(super) at: CellKey,
+    pub(super) text: String,
 }
 
 #[derive(Debug)]
@@ -31,13 +52,14 @@ enum Source {
 struct Written {
     /// In the editor's spelling, with `=`.
     text: String,
-    has_unread_link: bool,
+    /// It reads another file's cells, or a server or program, and only its saved result is there.
+    is_outside: bool,
 }
 
 impl Written {
-    /// `None` for a formula that would read another file's cells, which aren't there.
+    /// `None` for a formula that Sheetwrite can't calculate.
     fn parse(&self, store: &CellStore, sheet: SheetHandle, at: CellKey) -> Option<FormulaEntry> {
-        (!self.has_unread_link).then(|| store.parse_file_formula(&self.text, sheet, at))
+        (!self.is_outside).then(|| store.parse_file_formula(&self.text, sheet, at))
     }
 }
 
@@ -48,25 +70,33 @@ struct Saved {
 }
 
 pub(super) struct FormulaReader<'a> {
-    formulas: &'a mut SheetFormulas,
-    links: &'a LinkedWorkbooks,
+    pub(super) formulas: &'a mut SheetFormulas,
+    pub(super) links: &'a LinkedWorkbooks,
+    pub(super) tables: &'a [SheetTable],
 }
 
-impl<'a> FormulaReader<'a> {
-    pub(super) const fn new(formulas: &'a mut SheetFormulas, links: &'a LinkedWorkbooks) -> Self {
-        Self { formulas, links }
+impl FormulaReader<'_> {
+    fn table_at(&self, at: CellPos) -> &str {
+        let mut tables = self.tables.iter();
+        let holder = tables.find(|table| table.area.contains(at));
+        holder.map_or("", |table| &table.name)
     }
 }
 
 impl FormulaText for FormulaReader<'_> {
     /// Leaves `text` empty: the formula is kept here, so the block needn't hold it too.
     fn convert(&mut self, at: CellPos, formula: FileFormula<'_>, _text: &mut String) {
+        let table = if formula.text.contains('[') {
+            self.table_at(at)
+        } else {
+            ""
+        };
         let spelled = |is_dynamic| {
             let linked = self.links.spell(formula.text);
-            let changed = formula_from_file(&linked.text, is_dynamic);
+            let changed = formula_from_file(&linked.text, is_dynamic, table);
             Written {
                 text: format!("={}", changed.as_deref().unwrap_or(&linked.text)),
-                has_unread_link: linked.has_unread_link,
+                is_outside: linked.has_unread_link || reads_outside_data(formula.text),
             }
         };
 
@@ -74,10 +104,24 @@ impl FormulaText for FormulaReader<'_> {
             FormulaKind::Normal => Source::Own(spelled(false)),
             // Excel calculates one entered with Ctrl+Shift+Enter over whole ranges too.
             FormulaKind::Array => Source::Own(spelled(true)),
-            FormulaKind::Shared(group) if formula.text.is_empty() => Source::SharedUse(group),
-            FormulaKind::Shared(group) => Source::SharedFirst(group, spelled(false)),
+            // Excel takes the text of the first cell, whatever the others say.
+            FormulaKind::Shared(group)
+                if formula.text.is_empty() || self.formulas.shared_groups.contains(&group) =>
+            {
+                Source::SharedUse(group)
+            }
+            FormulaKind::Shared(group) => {
+                let first = spelled(false);
+                self.formulas.shared_groups.insert(group);
+                Source::SharedFirst(group, first)
+            }
         };
         let key = (at.row.index(), at.col.index());
+        self.formulas.has_arrays |= formula.kind == FormulaKind::Array;
+        if formula.kind == FormulaKind::Array && !formula.is_marked {
+            self.formulas.old_arrays.insert(key);
+        }
+
         self.formulas.formulas.push((key, source));
     }
 }
@@ -87,6 +131,26 @@ impl SheetFormulas {
         self.saved.insert(at, Saved { style, result });
     }
 
+    /// Whether one of the formulas can spill.
+    pub(super) const fn has_arrays(&self) -> bool {
+        self.has_arrays
+    }
+
+    /// The bits of the engine modules with the functions that the formulas name.
+    pub(super) fn modules(&self) -> u32 {
+        let texts = self.formulas.iter().filter_map(|(_, source)| match source {
+            Source::Own(written) | Source::SharedFirst(_, written) => Some(&written.text),
+            Source::SharedUse(_) => None,
+        });
+        let functions = texts.flat_map(|text| called_functions(text));
+        let ids = functions.filter_map(analysis::lookup);
+        ids.fold(0, |modules, id| modules | analysis::module(id).bit())
+    }
+
+    pub(super) fn is_old_array(&self, at: CellKey) -> bool {
+        self.old_arrays.contains(&at)
+    }
+
     /// Reads the formulas against the sheets, names and tables that are in the store. One that the
     /// engine can't read goes to `unreadable`, and its saved result stays as a plain value.
     pub(super) fn bind(
@@ -94,13 +158,16 @@ impl SheetFormulas {
         store: &CellStore,
         sheet: SheetHandle,
         styles: &[u32],
-        unreadable: &mut Vec<CellKey>,
+        unreadable: &mut Vec<Unreadable>,
     ) -> Vec<LoadedFormula> {
         let mut groups: FxHashMap<u32, SharedFirst> = FxHashMap::default();
         let mut bound = Vec::with_capacity(self.formulas.len());
         for (at, source) in self.formulas {
-            let entry = match source {
-                Source::Own(written) => written.parse(store, sheet, at),
+            let (entry, own_text, group) = match source {
+                Source::Own(written) => {
+                    let entry = written.parse(store, sheet, at);
+                    (entry, Some(written.text), None)
+                }
                 Source::SharedFirst(group, written) => {
                     let entry = written.parse(store, sheet, at);
                     let first = SharedFirst {
@@ -109,18 +176,27 @@ impl SheetFormulas {
                         entry: entry.clone(),
                     };
                     groups.insert(group, first);
-                    entry
+                    (entry, None, Some(group))
                 }
                 // A group without its first cell has no formula to copy.
-                Source::SharedUse(group) => groups
-                    .get(&group)
-                    .and_then(|first| first.copied_to(store, sheet, at)),
+                Source::SharedUse(group) => {
+                    let first = groups.get(&group);
+                    let entry = first.and_then(|copied| copied.copied_to(store, sheet, at));
+                    (entry, None, Some(group))
+                }
             };
 
-            let Saved { style, result } = self.saved.remove(&at).unwrap_or_default();
+            let Saved { style, mut result } = self.saved.remove(&at).unwrap_or_default();
             let is_unreadable = entry.as_ref().is_none_or(|parsed| parsed.ast.is_none());
             if is_unreadable {
-                unreadable.push(at);
+                let first = group.and_then(|index| groups.get(&index));
+                let text = own_text.or_else(|| Some(first?.text_at(at)));
+                let shown = text.unwrap_or_default();
+                // Without a saved result, nothing else of the formula would be left.
+                let only_text = (entry.is_none() && !shown.is_empty())
+                    .then(|| SavedResult::Text(shown.clone()));
+                result = result.or(only_text);
+                unreadable.push(Unreadable { at, text: shown });
             }
 
             let keeps_formula = !is_unreadable || result.is_none();
@@ -145,6 +221,18 @@ struct SharedFirst {
 }
 
 impl SharedFirst {
+    const fn distance_to(&self, at: CellKey) -> (i32, i32) {
+        (
+            at.0.cast_signed() - self.at.0.cast_signed(),
+            at.1.cast_signed() - self.at.1.cast_signed(),
+        )
+    }
+
+    fn text_at(&self, at: CellKey) -> String {
+        let (rows, columns) = self.distance_to(at);
+        translate_formula(&self.text, rows, columns)
+    }
+
     /// Moves the parsed formula, which costs no parse, or its text where that could differ.
     fn copied_to(
         &self,
@@ -153,8 +241,7 @@ impl SharedFirst {
         at: CellKey,
     ) -> Option<FormulaEntry> {
         let entry = self.entry.as_ref()?;
-        let rows = at.0.cast_signed() - self.at.0.cast_signed();
-        let columns = at.1.cast_signed() - self.at.1.cast_signed();
+        let (rows, columns) = self.distance_to(at);
         let moved = store.moved_formula(entry, sheet, (rows, columns));
         Some(moved.unwrap_or_else(|| {
             let text = translate_formula(&self.text, rows, columns);

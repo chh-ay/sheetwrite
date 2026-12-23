@@ -852,9 +852,10 @@ pub fn convert_xlsx_formulas(
 }
 
 /// A file's formula as Excel shows it, or `None` when it is spelled the same. `is_dynamic` tells
-/// a formula that spills from one that Excel reads with implicit intersection.
-pub(crate) fn formula_from_file(source: &str, is_dynamic: bool) -> Option<String> {
-    let tables = FormulaTables::default();
+/// a formula that spills from one that Excel reads with implicit intersection. `table` is the name
+/// of the table that its cell is in, which Excel leaves out, or empty.
+pub(crate) fn formula_from_file(source: &str, is_dynamic: bool, table: &str) -> Option<String> {
+    let tables = FormulaTables::new(&[], table);
     if is_dynamic {
         return changed_formula_from_xlsx(source, &tables);
     }

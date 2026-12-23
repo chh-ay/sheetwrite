@@ -1,27 +1,60 @@
+use rustc_hash::FxHashSet;
+use sheetwrite_base::Area;
 use sheetwrite_document::{BlockCell, BlockFormula};
-use sheetwrite_xlsx::{Input, PlacedBlock, SheetReader, Table};
+use sheetwrite_xlsx::{Input, PlacedBlock, Problem, RowSettings, SheetReader, Table};
 
 use super::date_shift::DateShift;
-use super::formulas::{FormulaReader, SheetFormulas};
+use super::formulas::{FormulaReader, SheetFormulas, SheetTable};
 use super::hidden_rows::HiddenRows;
 use super::linked_workbooks::LinkedWorkbooks;
 use super::sheet_size::SheetSize;
-use super::{cell_values, ImportError};
-use crate::cells::StyledCell;
+use super::{cell_values, FoundCell, FoundValue, ImportError};
+use crate::cells::{payload_num, payload_str_id, StyledCell};
 use crate::convert::usize_from_u32;
 use crate::sheet_handle::SheetHandle;
 use crate::store::bulk_load::{LoadRefusal, PlacedCells, SavedResult, SheetLoad};
 use crate::store::CellStore;
-use crate::types::{CellKey, KIND_EMPTY, KIND_STRING};
+use crate::types::{CellKey, FormulaError, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_STRING};
 
 pub(super) struct LoadedSheet {
     name: String,
+    /// The style of a cell is the number of its format plus one, and 0 where the file sets nothing.
     load: SheetLoad<PlacedCells>,
     formulas: SheetFormulas,
     /// What formulas and tables need, even where the cells are blank.
     room: SheetSize,
     last_set_column: Option<u32>,
     hidden: HiddenRows,
+    rows: Vec<RowSettings>,
+    markup: Vec<u8>,
+    problems: Vec<Problem>,
+    column_formats: ColumnFormats,
+    /// Array formulas entered with Ctrl+Shift+Enter that fill several cells.
+    old_arrays: Vec<CellKey>,
+}
+
+/// Each column with each cell format that its cells have.
+#[derive(Default)]
+struct ColumnFormats {
+    found: FxHashSet<(u32, u32)>,
+    cell_count: usize,
+    /// Cells below each other mostly share their format, which saves the look-up.
+    last: Option<(u32, u32)>,
+}
+
+impl ColumnFormats {
+    fn add(&mut self, column: u32, format: u32, cell: &BlockCell<'_>) {
+        if format == 0 && matches!(cell, BlockCell::Blank | BlockCell::NotLoaded) {
+            return;
+        }
+
+        self.cell_count += 1;
+        let added = Some((column, format));
+        if self.last != added {
+            self.last = added;
+            self.found.extend(added);
+        }
+    }
 }
 
 impl std::fmt::Debug for LoadedSheet {
@@ -42,18 +75,32 @@ impl LoadedSheet {
             room: SheetSize::ONE_CELL,
             last_set_column: None,
             hidden: HiddenRows::default(),
+            rows: Vec::new(),
+            markup: Vec::new(),
+            problems: Vec::new(),
+            column_formats: ColumnFormats::default(),
+            old_arrays: Vec::new(),
         }
     }
 
-    pub(super) fn read(
+    /// Apart, or the browser's build puts the whole import into one function.
+    #[inline(never)]
+    pub(super) fn read_family(
         &mut self,
         reader: &mut SheetReader<'_, impl Input>,
         links: &LinkedWorkbooks,
+        tables: &[SheetTable],
         dates: &DateShift,
     ) -> Result<(), ImportError> {
-        while let Some(placed) =
-            reader.next_block(&mut FormulaReader::new(&mut self.formulas, links))?
-        {
+        loop {
+            let mut formula_reader = FormulaReader {
+                formulas: &mut self.formulas,
+                links,
+                tables,
+            };
+            let Some(placed) = reader.next_block(&mut formula_reader)? else {
+                break;
+            };
             let cells = self.convert(&placed, dates);
             self.load
                 .place(cells)
@@ -62,14 +109,72 @@ impl LoadedSheet {
 
         let set_columns = reader.columns().iter();
         self.last_set_column = set_columns.map(|run| run.columns.last()).max();
-        self.hidden.rows = reader.hidden_rows().to_vec();
+        let hidden_rows = reader.rows().iter().filter(|run| run.hides_cells());
+        self.hidden.rows = hidden_rows
+            .map(|run| [run.rows.first(), run.rows.last()])
+            .collect();
         self.hidden.filtered_areas.extend(reader.filtered_area());
+        self.rows = reader.rows().to_vec();
+        self.markup = reader.take_markup();
+        self.problems = reader.problems().to_vec();
         Ok(())
+    }
+
+    pub(super) fn problems(&self) -> &[Problem] {
+        &self.problems
+    }
+
+    pub(super) fn old_arrays(&self) -> &[CellKey] {
+        &self.old_arrays
+    }
+
+    /// How many cells have a value, a formula or a format of their own.
+    pub(super) const fn cell_count(&self) -> usize {
+        self.column_formats.cell_count
+    }
+
+    pub(super) fn column_formats(&self) -> impl Iterator<Item = (u32, u32)> + '_ {
+        self.column_formats.found.iter().copied()
+    }
+
+    pub(super) fn rows(&self) -> &[RowSettings] {
+        &self.rows
+    }
+
+    pub(super) fn values_in(&self, area: Area) -> Vec<FoundCell> {
+        let cells = self.load.values_in(area).into_iter();
+        cells
+            .map(|(at, cell)| FoundCell {
+                at,
+                // Each of them has a value, so none has the 0 of an unset cell.
+                format: cell.style - 1,
+                value: match cell.kind {
+                    KIND_STRING => {
+                        let text = self.load.text_of(payload_str_id(cell.payload));
+                        FoundValue::Text(text.to_owned())
+                    }
+                    KIND_ERROR => {
+                        let error = FormulaError::from_calculated_or_value_error(cell.payload);
+                        FoundValue::Error(error.shown_text())
+                    }
+                    KIND_BOOL => FoundValue::Bool(payload_num(cell.payload) != 0.0),
+                    _ => FoundValue::Number(payload_num(cell.payload)),
+                },
+            })
+            .collect()
+    }
+
+    pub(super) fn take_markup(&mut self) -> Vec<u8> {
+        std::mem::take(&mut self.markup)
     }
 
     /// The last column with a width or format of its own.
     pub(super) const fn last_set_column(&self) -> Option<u32> {
         self.last_set_column
+    }
+
+    pub(super) fn name(&self) -> &str {
+        &self.name
     }
 
     pub(super) fn add_table(&mut self, table: &Table) {
@@ -103,12 +208,14 @@ impl LoadedSheet {
         let format_columns = formats.flat_map(|styles| styles.columns());
         for ((column, column_formats), column_index) in columns.zip(format_columns).zip(first.1..) {
             for ((cell, style), row) in column.zip(column_formats).zip(first.0..) {
+                self.column_formats.add(column_index, *style, &cell);
+                let loaded_style = loaded_style(*style, &cell);
                 let shifted = shift(cell, *style, dates);
                 let (kind, payload) = self.value(shifted, (row, column_index), *style, dates);
                 cells.push(StyledCell {
                     kind,
                     payload,
-                    style: *style,
+                    style: loaded_style,
                 });
             }
         }
@@ -163,6 +270,11 @@ impl LoadedSheet {
 
         self.room.reach(at.0, at.1);
         if let Some(filled) = formula.held_spill() {
+            let is_one_cell = filled.rows.get() == 1 && filled.columns.get() == 1;
+            if !is_one_cell && self.formulas.is_old_array(at) {
+                self.old_arrays.push(at);
+            }
+
             let last_row = at.0 + filled.rows.get() - 1;
             self.room.reach(last_row, at.1 + filled.columns.get() - 1);
         }
@@ -187,8 +299,30 @@ impl LoadedSheet {
         Ok(handle)
     }
 
-    fn size(&self) -> SheetSize {
+    /// Makes a sheet of the store large enough, if it isn't yet.
+    pub(super) fn make_room(
+        &self,
+        store: &mut CellStore,
+        sheet: SheetHandle,
+    ) -> Result<(), ImportError> {
+        let cells = &store.sheets[sheet].cells;
+        let needed = self.size().covering(cells.row_count(), cells.n_cols());
+        let has_room = store.resize_rows(sheet.raw(), needed.rows)
+            && store.resize_columns(sheet.raw(), needed.columns);
+        if !has_room {
+            let refusal = LoadRefusal::OutOfMemory;
+            return Err(ImportError::Sheet(self.name.clone(), refusal));
+        }
+
+        Ok(())
+    }
+
+    pub(super) fn size(&self) -> SheetSize {
         self.room.covering(self.load.rows(), self.load.columns())
+    }
+
+    pub(super) const fn formulas(&self) -> &SheetFormulas {
+        &self.formulas
     }
 
     /// Everything but the formulas, which need the other sheets first.
@@ -207,9 +341,25 @@ pub(super) struct SheetContent {
 }
 
 impl SheetContent {
-    pub(super) fn attach(self, store: &mut CellStore, sheet: SheetHandle, styles: &[u32]) {
-        self.load.attach(store, sheet, styles);
+    /// `styles` has the store's style for each one of the load.
+    pub(super) fn attach(
+        self,
+        store: &mut CellStore,
+        sheet: SheetHandle,
+        styles: &[u32],
+    ) -> Result<(), LoadRefusal> {
+        self.load.attach(store, sheet, styles)?;
         self.hidden.attach(store, sheet);
+        Ok(())
+    }
+}
+
+/// See [`LoadedSheet::load`].
+const fn loaded_style(format: u32, cell: &BlockCell<'_>) -> u32 {
+    if format == 0 && matches!(cell, BlockCell::Blank) {
+        0
+    } else {
+        format + 1
     }
 }
 

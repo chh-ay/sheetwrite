@@ -459,7 +459,7 @@ export function ImportContractsDiagram() {
       text={{
         title: "The three XLSX import contracts",
         description:
-          "fromXlsxWorkbook takes an ArrayBuffer or Uint8Array and returns a WorkbookSnapshot that keeps supported workbook state, with formulas imported as source. fromXlsxWorkbookFile returns the same snapshot from a File or Blob without buffering the compressed file first. fromXlsxTable returns ColumnarData: one rectangular table with first-row headers and resolved values; it is not a workbook round-trip API.",
+          "fromXlsxWorkbook takes an ArrayBuffer or Uint8Array and returns a WorkbookSnapshot that keeps supported workbook state, with formulas imported as source. fromXlsxWorkbookFile returns the same snapshot from a File or Blob. fromXlsxTable returns ColumnarData: one rectangular table with first-row headers and resolved values; it is not a workbook round-trip API.",
       }}
       tiles={[
         {

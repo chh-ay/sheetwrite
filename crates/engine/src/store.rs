@@ -111,7 +111,6 @@ use circular::Circular;
 use edit_state::{EditState, WriteMode};
 use edits::room::EditedCells;
 use edits::undo_record::UndoRecorder;
-use range_transfer::RangeSnapshot;
 use sheetwrite_base::Area;
 use sheetwrite_document::BlockParts;
 use storage_limits::StorageLimits;
@@ -212,37 +211,6 @@ impl CellStore {
 }
 
 impl CellStore {
-    pub fn snapshot_numbers(&self, snapshot: &RangeSnapshot) -> Vec<f64> {
-        snapshot
-            .kind
-            .iter()
-            .zip(&snapshot.payload)
-            .map(|(&kind, &payload)| {
-                if kind == KIND_ERROR {
-                    payload as f64
-                } else {
-                    payload_num(payload)
-                }
-            })
-            .collect()
-    }
-
-    pub fn snapshot_texts(&self, snapshot: &RangeSnapshot) -> Vec<String> {
-        snapshot
-            .payload
-            .iter()
-            .copied()
-            .map(|payload| {
-                let id = payload_str_id(payload);
-                if id == NO_STRING {
-                    String::new()
-                } else {
-                    string_from_pool(&snapshot.strings, id).unwrap_or_default()
-                }
-            })
-            .collect()
-    }
-
     pub fn is_paged(&self, sheet: u32) -> bool {
         let handle = SheetHandle::from_raw(sheet);
         self.sheets

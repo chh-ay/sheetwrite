@@ -3,6 +3,8 @@
 // public `previewFormula`, so the store can decode without importing the
 // engine registry.
 
+import { requestEngineFamilies } from "../engine.js";
+
 /** One value of a preview: an error is its text, such as `#DIV/0!`. */
 export type FormulaPreviewValue = number | string | boolean | null | { readonly error: string };
 
@@ -12,7 +14,7 @@ export type FormulaPreviewUnavailable =
   | "unsafe-function"
   /** The formula reads or builds more than a preview allows. */
   | "cost-limit"
-  /** A cell the formula reads is not loaded yet. */
+  /** A cell the formula reads, or the code of a function in it, is not loaded yet. */
   | "loading"
   /** The text is not a complete formula. */
   | "syntax";
@@ -71,7 +73,10 @@ function preview_value(preview: EnginePreview): FormulaPreviewValue {
   }
 }
 
-/** The public form of the numbers and text the engine's `previewFormula` returned. */
+/**
+ * The public form of the numbers and text the engine's `previewFormula` returned.
+ * A preview that waits for a function's code starts loading it.
+ */
 export function decodePreview(fields: Float64Array, text: string | undefined): FormulaPreview {
   const [status = -1, kind = 0, number = 0, rows = 0, cols = 0] = fields;
   const preview: EnginePreview = { status, kind, number, text };
@@ -81,5 +86,7 @@ export function decodePreview(fields: Float64Array, text: string | undefined): F
 
   const reason = UNAVAILABLE[status];
   if (reason === undefined) throw new Error(`Sheetwrite: unknown formula preview status ${status}`);
+  if (reason === "loading") requestEngineFamilies();
+
   return { status: "unavailable", reason };
 }

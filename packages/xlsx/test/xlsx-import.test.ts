@@ -320,7 +320,7 @@ describe("workbook OOXML fidelity", () => {
     ]);
   });
 
-  it("applies column styles declared after the sheet data", async () => {
+  it("applies column styles declared after the sheet data to the column", async () => {
     const styles = stylesXml(
       BASE_STYLES_BODY.replace(
         '<fonts count="1"><font/></fonts>',
@@ -344,8 +344,10 @@ describe("workbook OOXML fidelity", () => {
       }),
       { onWarning: on_warning },
     );
-    expect(styleAt(imported, 0, 0)).toEqual({ bold: true, verticalAlign: "bottom" });
-    // Rows read before the late styles are styled again without reporting their warnings twice.
+    expect(sheetAt(imported).columns[0]?.cellStyle).toEqual({
+      bold: true,
+      verticalAlign: "bottom",
+    });
     expect(warnings.map((warning) => warning.code)).toEqual(["unsupported-cell-value"]);
   });
 });
@@ -355,8 +357,8 @@ describe("bounded and corrupt XLSX inputs", () => {
     // One shared code covers every import failure, so the reason proves the right guard fired.
     for (const [file, reason] of [
       ["traversal.xlsx", /unsafe part name/i],
-      ["doctype.xlsx", /DTD/],
-      ["corrupt-deflate.xlsx", /corrupt|CRC/i],
+      ["doctype.xlsx", /declares a document type/],
+      ["corrupt-deflate.xlsx", /does not match its checksum/],
     ] as const) {
       await expect(fromXlsxWorkbook(await fixture(file)), file).rejects.toMatchObject({
         code: "xlsx-import-failed",
@@ -460,5 +462,23 @@ describe("circular references", () => {
     });
     expect(row()).toEqual([0, 0, 5, 0, 50]);
     store.dispose();
+  });
+
+  it("keep saved texts and errors too, in every row", async () => {
+    const loop = (row: number, type: string, saved: string) =>
+      `<row r="${row}"><c r="A${row}" t="${type}"><f ca="1">A${row}</f><v>${saved}</v></c></row>`;
+    const rows = [loop(1, "str", ""), loop(2, "e", "#N/A"), loop(5_000, "str", "late")];
+    const snapshot = await fromXlsxWorkbook(
+      rawXlsx({ sheets: [{ xml: worksheet(`<sheetData>${rows.join("")}</sheetData>`) }] }),
+    );
+
+    const cells = sheetAt(snapshot).cells.flatMap((block) =>
+      block.cells.map(({ rowOffset: row, saved }) => [block.startRow + row, saved]),
+    );
+    expect(cells).toEqual([
+      [0, { kind: "literal", value: "" }],
+      [1, { kind: "error", error: "#N/A" }],
+      [4_999, { kind: "literal", value: "late" }],
+    ]);
   });
 });

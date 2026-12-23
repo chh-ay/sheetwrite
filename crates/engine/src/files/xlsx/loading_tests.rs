@@ -1,10 +1,15 @@
 use std::io::Cursor;
 
-use sheetwrite_xlsx::Limits;
+use sheetwrite_base::{Area, CellPos, Col, Row};
+use sheetwrite_xlsx::{Limits, LinkedWorkbook};
 
+use super::linked_workbooks::LinkedWorkbooks;
 use super::test_workbook::{write_workbook, write_workbook_with, Extras, MAIN};
-use super::{AttachedWorkbook, ImportError, ImportOptions, LoadProblem, LoadedWorkbook};
+use super::{
+    AttachedWorkbook, FoundValue, ImportError, ImportOptions, LoadProblem, LoadedWorkbook,
+};
 use crate::cells::{payload_num, payload_str_id};
+use crate::families::Module;
 use crate::formula_rewrite::translate_formula;
 use crate::sheet_handle::SheetHandle;
 use crate::store::bulk_load::LoadRefusal;
@@ -15,8 +20,17 @@ fn read(file: Vec<u8>, cells_max: usize) -> Result<LoadedWorkbook, ImportError> 
     let options = ImportOptions {
         cells_max,
         limits: Limits::default(),
+        keeps_markup: true,
     };
     LoadedWorkbook::read(Cursor::new(file), &options)
+}
+
+fn unreadable(cell: &str, text: &str) -> LoadProblem {
+    LoadProblem::Formula {
+        sheet: "Sheet1".to_owned(),
+        cell: cell.to_owned(),
+        text: text.to_owned(),
+    }
 }
 
 fn load(file: Vec<u8>) -> (CellStore, AttachedWorkbook) {
@@ -151,7 +165,7 @@ fn keeps_the_value_of_a_shared_formula_whose_first_cell_is_missing() {
 
     assert_eq!(shown(&store, attached.sheets[0], 0, 0), "8");
     assert_eq!(formula(&store, attached.sheets[0], 0, 0), None);
-    let problem = LoadProblem::Formula("Sheet1!A1".to_owned());
+    let problem = unreadable("A1", "");
     assert_eq!(attached.problems, [problem]);
 }
 
@@ -167,8 +181,8 @@ fn keeps_the_value_of_a_formula_it_cannot_read() {
     assert_eq!(formula(&store, sheet, 0, 0), None);
     assert_eq!(formula(&store, sheet, 1, 1).as_deref(), Some("=SUM("));
     assert_eq!(shown(&store, sheet, 1, 2), "16");
-    let unreadable = ["Sheet1!A1", "Sheet1!B2"].map(|at| LoadProblem::Formula(at.to_owned()));
-    assert_eq!(attached.problems, unreadable);
+    let problems = [unreadable("A1", "=1+"), unreadable("B2", "=SUM(")];
+    assert_eq!(attached.problems, problems);
 }
 
 #[test]
@@ -227,6 +241,82 @@ fn cells_past_the_last_one_are_blank() {
     assert_eq!(shown(&store, sheets[0], 2, 2), "3");
     let cells = &store.sheets[SheetHandle::from_raw(sheets[1])].cells;
     assert_eq!((cells.row_count(), cells.n_cols()), (40, 4));
+}
+
+fn array(cell: &str, area: &str, formula: &str) -> String {
+    format!("<c r=\"{cell}\" cm=\"1\"><f t=\"array\" ref=\"{area}\">{formula}</f><v>0</v></c>")
+}
+
+fn size(store: &CellStore, sheet: u32) -> (usize, usize) {
+    let cells = &store.sheets[SheetHandle::from_raw(sheet)].cells;
+    (cells.row_count(), cells.n_cols())
+}
+
+/// The second spill is as long as the first, which gets its room only after the load.
+#[test]
+fn a_sheet_grows_for_its_spills() {
+    let first = array("A1", "A1:A2", "SEQUENCE(4)");
+    let second = array("C1", "C1", "TRANSPOSE(_xlfn.ANCHORARRAY(A1))");
+    let (store, sheets) = load_sheets(&[
+        &format!("<row r=\"1\">{first}{second}</row>"),
+        "<row r=\"1\"><c r=\"A1\"><v>1</v></c></row>",
+    ]);
+
+    assert_eq!(shown(&store, sheets[0], 3, 0), "4");
+    assert_eq!(shown(&store, sheets[0], 0, 5), "4");
+    assert_eq!(size(&store, sheets[0]), (4, 6));
+    assert_eq!(size(&store, sheets[1]), (1, 1));
+}
+
+#[test]
+fn a_sheet_grows_for_no_spill_with_a_cell_in_its_way() {
+    let spill = array("A1", "A1", "SEQUENCE(9)");
+    let below = "<row r=\"2\"><c r=\"A2\"><v>7</v></c></row>";
+    let (store, sheets) = load_sheets(&[&format!("<row r=\"1\">{spill}</row>{below}")]);
+
+    assert_eq!(shown(&store, sheets[0], 0, 0), "#SPILL!");
+    assert_eq!(size(&store, sheets[0]), (2, 1));
+}
+
+#[test]
+fn a_spill_that_needs_too_many_cells_spoils_no_other_one() {
+    let large = array("A1", "A1", "SEQUENCE(1048576)");
+    let small = array("E1", "E1", "SEQUENCE(2)");
+    let row = format!("<row r=\"1\">{large}{small}</row>");
+    let (store, attached) = load(write_workbook(&[&row]));
+
+    let sheet = attached.sheets[0];
+    assert_eq!(shown(&store, sheet, 0, 0), "#SPILL!");
+    assert_eq!(shown(&store, sheet, 1, 4), "2");
+    assert_eq!(size(&store, sheet), (2, 5));
+    let problem = LoadProblem::SpillRoom("Sheet1".to_owned());
+    assert_eq!(attached.problems, [problem]);
+}
+
+#[test]
+fn a_loop_keeps_its_saved_values_when_its_sheet_grows() {
+    let spill = array("A1", "A1", "SEQUENCE(3)");
+    let circular = "<c r=\"B1\"><f ca=\"1\">C1</f><v>5</v></c>\
+                    <c r=\"C1\"><f ca=\"1\">B1</f><v>5</v></c>";
+    let (store, sheets) = load_sheets(&[&format!("<row r=\"1\">{spill}{circular}</row>")]);
+
+    assert_eq!(shown(&store, sheets[0], 2, 0), "3");
+    assert_eq!(shown(&store, sheets[0], 0, 1), "5");
+}
+
+#[test]
+fn names_the_modules_that_a_spill_may_need() {
+    let modules = |cells: &str| {
+        let file = write_workbook(&[&format!("<row r=\"1\">{cells}</row>")]);
+        read(file, 1_000).expect("sound").modules_for_spills()
+    };
+    let bessel = "<c r=\"B1\"><f>BESSELI(1,1)</f></c>";
+    let always = Module::Array.bit() | Module::Math.bit();
+
+    assert_eq!(modules(bessel), 0);
+    let spill = array("A1", "A1", "_xlfn.SEQUENCE(B1)");
+    let with_bessel = modules(&format!("{spill}{bessel}"));
+    assert_eq!(with_bessel, always | Module::Engineering.bit());
 }
 
 #[test]
@@ -306,6 +396,20 @@ fn a_formula_without_a_saved_result_keeps_its_format() {
     for column in 0..2 {
         assert_eq!(store.get_cell(attached.sheets[0], 0, column).style(), 1);
     }
+}
+
+#[test]
+fn only_cells_of_the_file_get_its_first_format() {
+    let rows =
+        "<row r=\"1\"><c r=\"A1\"><v>1</v></c></row><row r=\"3\"><c r=\"C3\"><v>2</v></c></row>";
+    let workbook = read(write_workbook(&[rows]), 1_000_000).expect("the workbook is sound");
+    let mut store = CellStore::new();
+    let attached = workbook.attach(&mut store, &[7]).expect("the cells fit");
+
+    let sheet = attached.sheets[0];
+    let cells = [(0, 0), (0, 1), (1, 1), (2, 2)];
+    let styles = cells.map(|(row, column)| store.get_cell(sheet, row, column).style());
+    assert_eq!(styles, [7, 0, 0, 7]);
 }
 
 #[test]
@@ -422,10 +526,7 @@ fn formulas_read_a_table() {
     let sheet = attached.sheets[0];
     assert_eq!(shown(&store, sheet, 0, 3), "7");
     assert_eq!(shown(&store, sheet, 1, 1), "6");
-    assert_eq!(
-        formula(&store, sheet, 1, 1).as_deref(),
-        Some("=Sales[@Price]*2")
-    );
+    assert_eq!(formula(&store, sheet, 1, 1).as_deref(), Some("=[@Price]*2"));
 }
 
 /// Both would be `[Budget 2024.xlsx]` in formulas.
@@ -457,7 +558,7 @@ fn two_linked_workbooks_with_one_name_do_not_mix() {
     assert_eq!(row, ["11", "21", "1"]);
     let problems = [
         LoadProblem::LinkedWorkbook("file:///C:\\Old\\Budget%202024.xlsx".to_owned()),
-        LoadProblem::Formula("Sheet1!B1".to_owned()),
+        unreadable("B1", "=[2]Annual!A1+1"),
     ];
     assert_eq!(attached.problems, problems);
 }
@@ -600,4 +701,102 @@ fn formulas_read_what_a_linked_workbook_had_last() {
             "[Budget 2024.xlsx]Far".to_owned()
         )]
     );
+}
+
+/// Once with a sheet small enough to stay in blocks, once with one that goes to pages.
+#[test]
+fn gives_an_area_before_the_store_has_it() {
+    for last_row in ["", "<row r=\"900000\"><c r=\"T900000\"><v>9</v></c></row>"] {
+        let rows = format!(
+            "<row r=\"1\"><c r=\"A1\" t=\"str\"><v>Region</v></c><c r=\"B1\"><v>2.5</v></c></row>\
+             <row r=\"2\"><c r=\"A2\" t=\"b\"><v>1</v></c>\
+             <c r=\"B2\"><f t=\"shared\" ref=\"B2:C2\" si=\"0\">B1*2</f><v>5</v></c>\
+             <c r=\"C2\"><f t=\"shared\" si=\"0\"/><v>0</v></c></row>{last_row}"
+        );
+        let workbook = read(write_workbook(&[&rows]), 20_000_000).unwrap();
+        let cell = |row, column| CellPos {
+            row: Row::new(row).unwrap(),
+            col: Col::new(column).unwrap(),
+        };
+        let area = Area::new(cell(0, 0), cell(1, 1));
+
+        let expected_count = if last_row.is_empty() { 5 } else { 6 };
+        assert_eq!(workbook.cell_counts().collect::<Vec<_>>(), [expected_count]);
+
+        let mut cells = workbook.values_in(0, area);
+        cells.sort_by_key(|cell| cell.at);
+        let found: Vec<_> = cells
+            .into_iter()
+            .map(|cell| (cell.at, cell.value))
+            .collect();
+        assert_eq!(
+            found,
+            [
+                ((0, 0), FoundValue::Text("Region".to_owned())),
+                ((0, 1), FoundValue::Number(2.5)),
+                ((1, 0), FoundValue::Bool(true)),
+            ]
+        );
+    }
+}
+
+/// As the browser does it, where the grid creates the sheets.
+#[test]
+fn fills_sheets_that_are_there_already() {
+    let file = write_workbook(&[
+        "<row r=\"2\"><c r=\"C2\"><f>Sheet2!A1*2</f><v>1</v></c></row>",
+        "<row r=\"1\"><c r=\"A1\"><v>4</v></c></row>",
+        "<row r=\"1\"><c r=\"A1\" t=\"str\"><v>left out</v></c></row>",
+    ]);
+
+    let mut store = CellStore::new();
+    let sheets = ["Sheet1", "Sheet2"].map(|name| {
+        let sheet = store.try_add_sheet(1, 1).unwrap().raw();
+        assert!(store.set_sheet_name(sheet, name, name));
+        sheet
+    });
+    let targets = [Some(sheets[0]), Some(sheets[1]), None];
+    let filled = read(file, 1000).unwrap().fill(&mut store, &targets, &[0]);
+
+    assert_eq!(filled.unwrap(), []);
+    assert_eq!(shown(&store, sheets[0], 1, 2), "8");
+    assert_eq!(
+        formula(&store, sheets[0], 1, 2).as_deref(),
+        Some("=Sheet2!A1*2")
+    );
+}
+
+#[test]
+fn a_copy_of_a_shared_formula_takes_the_text_of_the_first_cell() {
+    let (store, sheets) = load_sheets(&[
+        "<row r=\"1\"><c r=\"A1\"><v>3</v></c><c r=\"B1\"><f t=\"shared\" ref=\"B1:B2\" si=\"0\">A1*2</f></c></row>\
+         <row r=\"2\"><c r=\"A2\"><v>4</v></c><c r=\"B2\"><f t=\"shared\" si=\"0\">WRONG</f></c></row>",
+    ]);
+
+    assert_eq!(formula(&store, sheets[0], 1, 1).as_deref(), Some("=A2*2"));
+    assert_eq!(shown(&store, sheets[0], 1, 1), "8");
+}
+
+#[test]
+fn the_euro_add_in_is_a_function_and_its_name_in_quotes_stays() {
+    let links = LinkedWorkbooks::new(&[Some(LinkedWorkbook {
+        address: "file:///C:\\Library\\EUROTOOL.XLAM".to_owned(),
+        sheets: Vec::new(),
+        names: Vec::new(),
+    })]);
+    let spelled = links.spell("\"EUROTOOL.XLAM!EUROCONVERT(\"&[1]!EUROCONVERT(1,\"DEM\",\"EUR\")");
+    assert_eq!(
+        spelled.text,
+        "\"EUROTOOL.XLAM!EUROCONVERT(\"&EUROCONVERT(1,\"DEM\",\"EUR\")"
+    );
+    assert!(!spelled.has_unread_link);
+}
+
+#[test]
+fn tells_old_array_formulas_that_fill_several_cells() {
+    let rows = "<row r=\"1\"><c r=\"A1\"><f t=\"array\" ref=\"A1:A2\">C1:C2</f><v>1</v></c>\
+         <c r=\"B1\"><f t=\"array\" ref=\"B1\">SUM(C1:C2)</f><v>1</v></c>\
+         <c r=\"D1\" cm=\"1\"><f t=\"array\" ref=\"D1:D2\">C1:C2</f><v>1</v></c></row>";
+    let workbook = read(write_workbook(&[rows]), 1000).unwrap();
+    assert_eq!(workbook.old_arrays(0), [(0, 0)]);
 }

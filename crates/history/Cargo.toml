@@ -13,6 +13,7 @@ name = "sheetwrite_history"
 
 [dependencies]
 sheetwrite-base = { path = "../base" }
+sheetwrite-document = { path = "../document" }
 # The JavaScript exports in `lib.rs`.
 wasm-bindgen = "0.2"
 

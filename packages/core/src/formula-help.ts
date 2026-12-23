@@ -5,6 +5,7 @@
 
 import { h } from "./dom.js";
 import { EDIT_SURFACE_ATTRIBUTE } from "./editor-textarea.js";
+import { onEngineFamilies } from "./engine.js";
 import {
   analyzeFormula,
   argumentOf,
@@ -397,6 +398,8 @@ export class FormulaHelp {
   private list_frame: HTMLDivElement | null = null;
   private preview: HTMLDivElement | null = null;
   private preview_timer: ReturnType<typeof setTimeout> | undefined;
+  /** Stops listening for engine code that the shown preview may need. */
+  private stop_code_wait: (() => void) | undefined;
   private mirror: TextMirror | null = null;
   /** The text the guide shows now, so an unchanged guide is not announced again. */
   private guide_text = "";
@@ -742,6 +745,8 @@ export class FormulaHelp {
       }
 
       this.show_preview(previewLine(engine.previewFormula(cell, text)));
+      // A function's code can still be on its way.
+      this.stop_code_wait = onEngineFamilies(() => this.schedule_preview(text, complete));
     }, PREVIEW_DELAY_MS);
   }
 
@@ -750,6 +755,8 @@ export class FormulaHelp {
   }
 
   private cancel_preview(): void {
+    this.stop_code_wait?.();
+    this.stop_code_wait = undefined;
     if (this.preview_timer === undefined) return;
 
     clearTimeout(this.preview_timer);

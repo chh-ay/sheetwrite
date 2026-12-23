@@ -16,10 +16,11 @@ import {
   validateBuiltWorkbookSnapshot,
   validateWorkbookSnapshot,
   XlsxResourceError,
+  type SnapshotCells,
 } from "@sheetwrite/core/codec";
 
 import type { FormulaSpellings } from "./formula.js";
-import type { RichErrorCode, RichErrorValues } from "./rich-errors.js";
+import type { RichErrorValues } from "./rich-errors.js";
 import type { SharedStringTable } from "./writer-strings.js";
 
 export interface XlsxCodecContext {
@@ -36,10 +37,6 @@ export interface XlsxCodecContext {
   refusedFormulas?: ReadonlyMap<string, string>;
   /** On import, the book name of each `[n]` link index of file formulas. */
   externalBooks?: readonly (string | undefined)[];
-  /** On import, the cell `cm` values that mark a formula as a dynamic array. */
-  dynamicArrayMetadata?: ReadonlySet<string>;
-  /** On import, the rich error each cell `vm` value names, by `vm` less 1. */
-  richErrorCodes?: readonly (RichErrorCode | undefined)[];
   /** On export, the file spelling of a formula that names linked workbooks (`[1]` for `[Budget.xlsx]`). */
   externalFormula?: (formula: string) => string;
   /** On export, a cell formula on the named sheet with its GETPIVOTDATA calls over model pivots in Excel's model names. */
@@ -279,8 +276,9 @@ export function validateReadSnapshot(snapshot: WorkbookSnapshot, context: XlsxCo
 export function checkReadSnapshot(
   snapshot: WorkbookSnapshot,
   context: XlsxCodecContext,
+  cells?: SnapshotCells,
 ): BuiltSnapshotCheck {
-  return checkBuiltWorkbookSnapshot(snapshot, codec_snapshot_options(context));
+  return checkBuiltWorkbookSnapshot(snapshot, codec_snapshot_options(context), cells);
 }
 
 /**

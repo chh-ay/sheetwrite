@@ -5,7 +5,6 @@ import {
   DEFAULT_MAX_ITERATIONS,
   MAX_ITERATIONS,
   sheetNameKey,
-  workbookTableNameKey,
 } from "@sheetwrite/core/codec";
 import { formulaContainsExternalReference } from "@sheetwrite/core/external-links";
 
@@ -198,28 +197,11 @@ export function workbookActiveSheet(
   return active_sheet.id;
 }
 
-export function reconcileDefinedNames(
+/** Makes each sheet large enough for the ranges that defined names have in it. */
+export function coverDefinedNames(
   namedRanges: WorkbookSnapshot["workbook"]["namedRanges"],
   sheets: SheetSnapshot[],
-  context: XlsxCodecContext,
 ): void {
-  const defined_name_keys = new Map(
-    (namedRanges ?? []).map((named) => [workbookTableNameKey(named.name), named.name]),
-  );
-  for (const sheet of sheets) {
-    const tables = sheet.tables?.filter((table) => {
-      const collision = defined_name_keys.get(workbookTableNameKey(table.name));
-      if (collision === undefined) return true;
-      emitWarning(context, {
-        code: "invalid-metadata",
-        message: `Excel table ${table.name} was dropped because its name conflicts case-insensitively with workbook defined name ${collision}; the defined name was retained to keep formula resolution unambiguous`,
-        sheet: sheet.name,
-      });
-      return false;
-    });
-    if (tables?.length) sheet.tables = tables;
-    else delete sheet.tables;
-  }
   for (const named_range of namedRanges ?? []) {
     if (named_range.range === undefined) continue;
     const range = named_range.range;

@@ -7,10 +7,12 @@ import { afterEach, beforeAll, beforeEach, expect, it } from "bun:test";
 
 import { createGrid, initSheetwrite } from "../src/grid.js";
 import { createGridFromSnapshot } from "../src/persistence.js";
-import { type CheckedSnapshot, checkBuiltWorkbookSnapshot } from "../src/snapshot-check.js";
+import { CheckedSnapshot, checkBuiltWorkbookSnapshot } from "../src/snapshot-check.js";
 import { SheetwriteStore } from "../src/store.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import type { Grid, WorkbookSnapshot, XlsxWorkbookBackend } from "../src/types.js";
+import { openXlsxWorkbookFile } from "../src/xlsx-bridge.js";
+import type { SnapshotCells } from "../src/xlsx-cells.js";
 import { setXlsxWorkbookBackend } from "../src/xlsx-slots.js";
 import { elementAdded, keepXlsxSlots, makeColumnarData, makeWorkbook } from "./fixtures.js";
 
@@ -168,4 +170,21 @@ it.each([
 
   expect(await open_file().catch((error: unknown) => error)).toMatchObject(REFUSED);
   expect(grid.getActiveSheet()).not.toBe("opened");
+});
+
+it("frees the cells of the file when the open is cancelled after the read", async () => {
+  const cancel = new AbortController();
+  let freed = 0;
+  const cells = { cells: { dispose: () => (freed += 1) } } as unknown as SnapshotCells;
+  setXlsxWorkbookBackend({
+    ...backend(() => check(workbook(7))),
+    readCheckedFile: async () => {
+      queueMicrotask(() => cancel.abort());
+      return () => new CheckedSnapshot(workbook(7), 0, cells);
+    },
+  });
+
+  const opened = openXlsxWorkbookFile(new File(["xlsx"], "book.xlsx"), { signal: cancel.signal });
+  expect(await opened.catch((error: unknown) => error)).toBeInstanceOf(Error);
+  expect(freed).toBe(1);
 });

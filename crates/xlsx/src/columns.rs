@@ -2,8 +2,8 @@ use sheetwrite_base::{Axis, Lines};
 
 use crate::error::{Result, SheetFault};
 use crate::input::Input;
-use crate::number::{parse_index, parse_number};
-use crate::spreadsheet::has_flag;
+use crate::number::parse_number;
+use crate::spreadsheet::{has_flag, number_or_zero};
 use crate::xml::reader::{Token, XmlReader};
 use crate::xml::tag::StartTag;
 
@@ -62,7 +62,7 @@ pub(crate) fn read_columns(
 
 impl ColumnSettings {
     fn parse(tag: StartTag<'_>, cell_format_count: u32) -> Result<Self, SheetFault> {
-        let column = |name| number(tag, name)?.checked_sub(1);
+        let column = |name| number_or_zero(tag, name)?.checked_sub(1);
         let columns = column(b"min")
             .zip(column(b"max"))
             .and_then(|(first, last)| Lines::between(Axis::Column, first, last));
@@ -72,23 +72,15 @@ impl ColumnSettings {
         Ok(Self {
             columns: columns.ok_or(SheetFault::Column)?,
             width: ColumnWidth::parse(tag)?,
-            style: number(tag, b"style")
+            style: number_or_zero(tag, b"style")
                 .filter(is_known)
                 .ok_or(SheetFault::Style)?,
             is_hidden: has_flag(tag, b"hidden"),
-            outline_level: number(tag, b"outlineLevel")
+            outline_level: number_or_zero(tag, b"outlineLevel")
                 .filter(is_allowed)
                 .ok_or(SheetFault::Column)?,
             is_collapsed: has_flag(tag, b"collapsed"),
         })
-    }
-}
-
-/// 0 without the attribute, `None` for one that is no number.
-fn number(tag: StartTag<'_>, name: &[u8]) -> Option<u32> {
-    match tag.attribute(name) {
-        Some(written) => parse_index(written.bytes()),
-        None => Some(0),
     }
 }
 

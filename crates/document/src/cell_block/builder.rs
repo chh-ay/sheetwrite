@@ -138,10 +138,20 @@ impl CellBlockBuilder {
     pub fn set_content(&mut self, at: CellOffset, source: CellSource) -> Result<(), BlockError> {
         let position = position_in(self.block.size, at);
         let content = self.content()?;
-        let stored = source.stored();
-        if content.decode(stored).is_none() {
+        let is_valid = match source {
+            CellSource::Number(number) => number.is_finite(),
+            CellSource::Text(TextId(index)) => usize_from_u32(index) < content.texts.ends().len(),
+            CellSource::Error(error) => {
+                CellError::from_stored(u64::from(u32_from_usize(error.slot()))).is_some()
+            }
+            CellSource::Formula(FormulaId(index)) => usize_from_u32(index) < content.formulas.len(),
+            CellSource::Blank | CellSource::Bool(_) | CellSource::NotLoaded => true,
+        };
+        if !is_valid {
             return Err(BlockError::InvalidContent);
         }
+
+        let stored = source.stored();
 
         set_entry(&mut content.kinds, position, stored.kind)?;
         set_entry(&mut content.payloads, position, stored.payload)
