@@ -26,11 +26,10 @@ fn rectangles_that_meet_a_range_are_all_found_in_order() {
             let mut found: Vec<_> = rectangles.all_meeting(cells).collect();
             found.sort_unstable();
             let meets = |range: CellRange| {
-                range.sheet == cells.sheet
-                    && range.row_start <= cells.row_end
-                    && cells.row_start <= range.row_end
-                    && range.col_start <= cells.col_end
-                    && cells.col_start <= range.col_end
+                let rows = range.row_start.max(cells.row_start)..=range.row_end.min(cells.row_end);
+                let columns =
+                    range.col_start.max(cells.col_start)..=range.col_end.min(cells.col_end);
+                range.sheet == cells.sheet && !rows.is_empty() && !columns.is_empty()
             };
 
             let expected: Vec<_> = entries

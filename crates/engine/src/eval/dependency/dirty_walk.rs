@@ -42,14 +42,8 @@ pub(crate) fn always_calculated_formulas(
     slots: &FormulaStore,
     index: &DepIndex,
 ) -> FormulaWork {
-    let formulas: Vec<AbsCellKey> = SheetHandle::enumerate(sheets.iter())
-        .flat_map(|(sheet, data)| {
-            data.formulas
-                .keys()
-                .map(move |cell| AbsCellKey::from_local(sheet, cell))
-        })
-        .collect();
-    let components = circular_components(sheets, slots, index, &formulas, None);
+    let formulas: Vec<FormulaId> = sheets.iter().flat_map(|data| data.formulas.ids()).collect();
+    let components = circular_components(slots, index, &formulas, &formulas, None);
     let mut seeds: Vec<AbsCellKey> = Vec::new();
     for (sheet, data) in SheetHandle::enumerate(sheets.iter()) {
         if data.formulas.has_volatile() {
@@ -265,23 +259,40 @@ pub(crate) fn direct_readers(
     sheet: SheetHandle,
     cells: &[(u32, u32)],
 ) -> FxHashSet<FormulaId> {
+    let key = |&cell: &(u32, u32)| (AbsCellKey::from_local(sheet, cell), 0);
+    let keys: Vec<_> = cells.iter().map(key).collect();
+    let mut readers = FxHashSet::default();
+    visit_direct_readers(index, &keys, &mut |id, _| {
+        readers.insert(id);
+    });
+    readers
+}
+
+/// Calls `visit` for each formula that reads one of `cells` directly, with the
+/// number beside that cell. The readers of a range come once, for the first
+/// cell in it.
+pub(crate) fn visit_direct_readers(
+    index: &DepIndex,
+    cells: &[(AbsCellKey, u32)],
+    visit: &mut dyn FnMut(FormulaId, u32),
+) {
     with_group_marks(index, |fired| {
-        let mut readers = FxHashSet::default();
         let mut range_matches: Vec<usize> = Vec::new();
         let mut row_matches: Vec<usize> = Vec::new();
-        let mut add = |ids: &[FormulaId]| readers.extend(ids);
-        for &local in cells {
-            let cell = AbsCellKey::from_local(sheet, local);
-            add(index.exact_readers(cell));
+        for &(cell, number) in cells {
+            for &id in index.exact_readers(cell) {
+                visit(id, number);
+            }
             index.collect_matching_range_groups(cell, &mut range_matches, &mut row_matches);
-            // A group adds its readers the first time it fires.
-            let first_fired = range_matches
-                .iter()
-                .filter(|&&group| fired.insert(group).is_some());
-            for &group in first_fired {
-                add(index.group_readers(group));
+            for &group in &range_matches {
+                // A group visits its readers the first time it fires.
+                if fired.insert(group).is_none() {
+                    continue;
+                }
+                for &id in index.group_readers(group) {
+                    visit(id, number);
+                }
             }
         }
-        readers
-    })
+    });
 }

@@ -36,12 +36,17 @@ fn sheet_with(inputs: &Inputs) -> CellStore {
 }
 
 fn sheet_of(cells: &[(&str, &str)]) -> CellStore {
-    let cells = cells.iter();
-    sheet_with(
-        &cells
-            .map(|&(name, input)| (cell_named(name), input.to_owned()))
-            .collect(),
-    )
+    let inputs = cells
+        .iter()
+        .map(|&(name, input)| (cell_named(name), input.to_owned()));
+    sheet_with(&inputs.collect())
+}
+
+fn shown_at<const N: usize>(store: &CellStore, names: [&str; N]) -> [String; N] {
+    names.map(|name| {
+        let (row, column) = cell_named(name);
+        shown(store, 0, row, column)
+    })
 }
 
 fn all_shown(store: &CellStore) -> Vec<String> {
@@ -211,20 +216,14 @@ fn readers_of_a_blocked_spill_see_it_once_it_has_room() {
         ("D4", "=ROWS(A7#)"),
         ("E1", "=SEQUENCE(IF(ISERROR(A7),1,2))"),
     ]);
-    let read = |store: &CellStore| {
-        ["A7", "D2", "D3", "E2"].map(|name| {
-            let (row, column) = cell_named(name);
-            shown(store, 0, row, column)
-        })
-    };
+    let read = |store: &CellStore| shown_at(store, ["A7", "D2", "D3", "E2"]);
     let blocked = ["#SPILL!", "#SPILL!", "#SPILL!", ""];
     assert_eq!(read(&store), blocked);
 
     write(&mut store, cell_named("B6"), "");
     store.commit_sources();
     assert_eq!(read(&store), ["10", "11", "100", "2"]);
-    let (row, column) = cell_named("D4");
-    assert_eq!(shown(&store, 0, row, column), "2");
+    assert_eq!(shown_at(&store, ["D4"]), ["2"]);
 
     write(&mut store, cell_named("B8"), "5");
     store.commit_sources();
@@ -260,7 +259,8 @@ fn a_loop_through_a_spill_shows_0_only_beside_the_spill() {
 /// second loop swings between two states.
 #[test]
 fn a_loop_through_a_spill_iterates() {
-    let cases: [(&[(&str, &str)], [&str; 6]); 4] = [
+    type Case = (TypedCells, [&'static str; 6]);
+    let cases: [Case; 4] = [
         (
             &[("A1", "=SEQUENCE(3)+B1*0"), ("B1", "=A2")],
             ["1", "2", "3", "2", "", ""],
@@ -284,25 +284,17 @@ fn a_loop_through_a_spill_iterates() {
         ),
     ];
     for (cells, expected) in cases {
-        for is_reversed in [false, true] {
-            let mut typed = cells.to_vec();
-            if is_reversed {
-                typed.reverse();
-            }
+        let reversed: Vec<_> = cells.iter().rev().copied().collect();
+        for typed in [cells, &reversed] {
             let mut store = sheet_of(&[]);
             assert!(store.set_iterative_calculation(true, 100, 0.001));
-            for (name, input) in typed {
+            for &(name, input) in typed {
                 write(&mut store, cell_named(name), input);
                 store.commit_sources();
             }
 
-            let read = |store: &CellStore| {
-                ["A1", "A2", "A3", "B1", "C2", "D1"].map(|name| {
-                    let (row, column) = cell_named(name);
-                    shown(store, 0, row, column)
-                })
-            };
-            assert_eq!(read(&store), expected, "{cells:?}, reversed {is_reversed}");
+            let read = |store: &CellStore| shown_at(store, ["A1", "A2", "A3", "B1", "C2", "D1"]);
+            assert_eq!(read(&store), expected, "{typed:?}");
             assert_eq!(store.circular_references(), [], "{cells:?}");
 
             write(&mut store, (13, 9), "1");
@@ -312,12 +304,55 @@ fn a_loop_through_a_spill_iterates() {
     }
 }
 
+/// The formula in E2 is in the spill's way, and it also reads the spill.
+#[test]
+fn a_formula_in_a_loop_blocks_the_spill_that_it_reads() {
+    for reader in ["=SUM(E1:E3)", "=E1+E2"] {
+        let typed = [("E1", "=SEQUENCE(3)"), ("E2", reader)];
+        for order in [&[0, 1][..], &[1, 0], &[0, 1, 0], &[1, 0, 1]] {
+            let mut store = sheet_of(&[]);
+            assert!(store.set_iterative_calculation(true, 100, 0.001));
+            for (name, input) in order.iter().map(|&at| typed[at]) {
+                write(&mut store, cell_named(name), input);
+                store.commit_sources();
+            }
+
+            let spilled = shown_at(&store, ["E1", "E2", "E3"]);
+            assert_eq!(spilled, ["#SPILL!", "#SPILL!", ""], "{reader}, {order:?}");
+        }
+    }
+}
+
+/// A load keeps what the file saved for a loop, but no value from its own
+/// calculation.
+#[test]
+fn a_spill_over_cells_it_reads_shows_0_typed_and_loaded() {
+    let formula = "=SEQUENCE(IFERROR(IF(D2>1,3,2),1),2)*10";
+    let typed = sheet_of(&[("C1", formula)]);
+
+    let mut loaded = CellStore::new();
+    loaded.add_sheet(2 * COLUMNS, 2 * ROWS);
+    loaded.begin_page_load();
+    write(&mut loaded, cell_named("C1"), formula);
+    loaded.commit_sources();
+
+    for store in [typed, loaded] {
+        assert_eq!(shown_at(&store, ["C1", "D1", "C2"]), ["0", "", ""]);
+    }
+}
+
 /// Each loop closes only through cells that a spill fills. In the third, the
 /// spill also runs because a formula of the loop reads it through OFFSET. The
 /// last column is what the spill shows first, in the loop and after the edit.
 #[test]
 fn a_loop_through_a_spill_is_listed_until_an_edit_ends_it() {
-    let cases: [(&[(&str, &str)], &str, (&str, &str), [&str; 2]); 4] = [
+    type Case = (
+        TypedCells,
+        &'static str,
+        (&'static str, &'static str),
+        [&'static str; 2],
+    );
+    let cases: [Case; 4] = [
         (&[("B4", "=C3:D5*2")], "B4", ("B4", "=D3:E5*2"), ["0", "0"]),
         (
             &[("A1", "=SEQUENCE(2)*0+B1"), ("B1", "=A2+1")],

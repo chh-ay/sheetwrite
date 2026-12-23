@@ -148,6 +148,10 @@ pub(crate) const fn xorshift(seed: &mut u32, bound: usize) -> usize {
 }
 
 /// The row and column of a cell such as `B6`.
+/// Cells by name, each with what is typed into it.
+pub(crate) type TypedCells = &'static [(&'static str, &'static str)];
+
+/// The row and column of a cell such as `D5`.
 pub(crate) fn cell_named(name: &str) -> (usize, usize) {
     let column = usize::from(name.as_bytes()[0] - b'A');
     (name[1..].parse::<usize>().unwrap() - 1, column)

@@ -7,6 +7,7 @@
 //! the formula runs again.
 
 use super::custom::CustomArgument;
+use super::recompute::{PendingAnchor, SpillResult};
 use super::{iteration, EvalPass};
 use crate::formula_slots::{FormulaId, FormulaResults, FormulaWork};
 use crate::store::CellStore;
@@ -23,6 +24,12 @@ struct Unfinished {
     /// How many results waited to be written when it started.
     pulled_before: usize,
     host_calls: Vec<HostCall>,
+}
+
+/// What one run of a formula gave.
+enum Run {
+    Value(EvalResult),
+    Spill(PendingAnchor, SpillResult),
 }
 
 struct HostCall {
@@ -74,15 +81,6 @@ impl UnfinishedFormulas {
             }
         }
         lowest
-    }
-
-    /// The formulas without a result that the last run read.
-    pub(super) fn take_missing(&mut self) -> FormulaWork {
-        std::mem::take(&mut self.missing)
-    }
-
-    pub(super) fn missing_ids(&self) -> impl Iterator<Item = FormulaId> + '_ {
-        self.missing.ids()
     }
 
     fn queue_missing(&mut self) {
@@ -238,12 +236,7 @@ impl CellStore {
         });
         unfinished.queue_missing();
         let first_waiting = results.unfinished.floor + 1;
-        while results.unfinished.stack.len() > first_waiting {
-            self.advance_top(affected, results);
-            if results.unfinished.refuted_guess.is_some() {
-                self.drop_from(first_waiting, pulled_before, results);
-            }
-        }
+        self.run_waiting(first_waiting, pulled_before, affected, results);
 
         let unfinished = &mut results.unfinished;
         unfinished.floor = enclosing_floor;
@@ -252,6 +245,39 @@ impl CellStore {
             .stack
             .pop()
             .map_or_else(Vec::new, |entry| entry.host_calls);
+    }
+
+    /// Runs the spill `id`, after everything it turns out to read. No other
+    /// formula runs meanwhile.
+    #[inline(never)]
+    pub(super) fn run_spill(
+        &mut self,
+        id: FormulaId,
+        affected: &FormulaWork,
+        results: &mut FormulaResults,
+    ) {
+        let pulled_before = results.pulled_count();
+        results.unfinished.missing.insert(id);
+        results.unfinished.queue_missing();
+        self.run_waiting(0, pulled_before, affected, results);
+        results.unfinished.forget_host_calls();
+        self.flush_pulled(results);
+    }
+
+    /// Finishes the formulas on the stack from `first_waiting` up.
+    fn run_waiting(
+        &mut self,
+        first_waiting: usize,
+        pulled_before: usize,
+        affected: &FormulaWork,
+        results: &mut FormulaResults,
+    ) {
+        while results.unfinished.stack.len() > first_waiting {
+            self.advance_top(affected, results);
+            if results.unfinished.refuted_guess.is_some() {
+                self.drop_from(first_waiting, pulled_before, results);
+            }
+        }
     }
 
     /// Runs the top formula once, and finishes it unless it lacks a value.
@@ -274,14 +300,20 @@ impl CellStore {
             self.start_formula(id, results);
         }
 
-        let result = self.eval_formula_body(id, &mut EvalPass { affected, results });
+        let run = match self.pending_anchor(id, results) {
+            Some(anchor) => Run::Spill(anchor, self.run_anchor(anchor, affected, results)),
+            None => Run::Value(self.eval_formula_body(id, &mut EvalPass { affected, results })),
+        };
         let unfinished = &mut results.unfinished;
         if let Some(top) = unfinished.stack.last_mut() {
             top.host_calls = std::mem::take(&mut unfinished.host_calls);
         }
         if unfinished.is_run_complete() {
             unfinished.stack.pop();
-            self.finish_formula(id, result, affected, results);
+            match run {
+                Run::Spill(anchor, array) => self.finish_spill(anchor, array, affected, results),
+                Run::Value(value) => self.finish_formula(id, value, affected, results),
+            }
         }
 
         let unfinished = &mut results.unfinished;

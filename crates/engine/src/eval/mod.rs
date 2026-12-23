@@ -91,7 +91,7 @@ use crate::formula_slots::{FormulaId, FormulaResults, FormulaStore, FormulaWork}
 use crate::graph::DirtySeeds;
 use crate::sheet::{formula_error_with_entry, SheetData};
 use crate::sheet_handle::SheetHandle;
-use crate::spill::{SpillRange, VacatedSpill};
+use crate::spill::SpillRange;
 use crate::store::names::{InPlace, NameScope};
 use crate::store::CellStore;
 use crate::types::{
@@ -133,7 +133,7 @@ use matrix::{argument_range, range_from_ast, EvalMatrix};
 pub(crate) use matrix::{intersection_range, matrix_resource_stats, reset_matrix_resource_stats};
 pub(crate) use random::RandomSource;
 pub(crate) use range_operator::read_envelopes;
-pub(crate) use recompute::WaveRecord;
+pub(crate) use recompute::Waves;
 use reference::{RewriteAt, RewriteScope};
 pub(crate) use settled_columns::SettledStore;
 pub(crate) use settled_columns::INDEX_ENTRY_BYTES;
@@ -340,15 +340,6 @@ fn address_text(
         );
     }
     Ok(output)
-}
-
-/// The bounding range of some cells of one sheet, or `None` without cells.
-fn cells_bounds(sheet: SheetHandle, cells: &[(u32, u32)]) -> Option<CellRange> {
-    let (&(row, column), rest) = cells.split_first()?;
-    let first = CellRange::new(sheet, row, column, row, column);
-    Some(rest.iter().fold(first, |bounds, &(row, column)| {
-        range_union(bounds, CellRange::new(sheet, row, column, row, column))
-    }))
 }
 
 /// The bounding range of two ranges on the same sheet.

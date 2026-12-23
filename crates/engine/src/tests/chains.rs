@@ -232,8 +232,7 @@ fn a_formula_that_waits_does_not_repeat_its_host_calls() {
     store.commit_sources();
     let shown = [0, 1, 2].map(|column| number(&store, sheet, 0, column));
     assert_eq!(shown, [17.0, 14.0, 11.0]);
-    // B1 and C1 run for their reader and again as possible spills.
-    assert_eq!(calls.get(), 6);
+    assert_eq!(calls.get(), 4);
 }
 
 /// E1 and F1 iterate while A1 waits for D1, and F1 reads A1 only after a few

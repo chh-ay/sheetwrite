@@ -24,9 +24,9 @@ pub(super) use circular::circular_components;
 pub(crate) use dirty_walk::always_calculated_formulas;
 pub(super) use dirty_walk::collect_affected_formulas;
 pub(crate) use dirty_walk::direct_readers;
+pub(crate) use dirty_walk::visit_direct_readers;
 use node_states::NodeStates;
 pub(super) use order::order_formulas;
-pub(super) use order::order_wave;
 pub(super) use order::OrderInputs;
 pub(super) use spill_edges::ChosenReads;
 pub(super) use spill_edges::Counts;
@@ -1758,7 +1758,7 @@ mod tests {
             index: &index,
             circular: &FormulaBits::default(),
         };
-        order_formulas(inputs, &mut results, false);
+        order_formulas(inputs, &mut results);
         results
     }
 }

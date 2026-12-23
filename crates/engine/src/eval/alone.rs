@@ -48,28 +48,24 @@ impl CellStore {
     /// reference and those that change on their own.
     pub(crate) fn check_alone(&self) -> AloneCheck {
         let mut check = AloneCheck::default();
-        for (sheet, data) in SheetHandle::enumerate(self.sheets.iter()) {
-            if !self.is_live(sheet) {
+        let sheets = SheetHandle::enumerate(self.sheets.iter());
+        let live = sheets.filter(|&(sheet, _)| self.is_live(sheet));
+        for id in live.flat_map(|(_, data)| data.formulas.ids()) {
+            let Some(key) = self.formula_slots.location(id) else {
+                continue;
+            };
+            let (sheet, row, column) = (key.sheet.raw(), key.row as usize, key.column as usize);
+            let source = self.formula_source(sheet, row, column).unwrap_or_default();
+            let upper = source.to_uppercase();
+            let changes = CHANGING.iter().any(|name| upper.contains(name));
+            if changes || self.is_0_of_a_loop(id, key) {
                 continue;
             }
-            for id in data.formulas.ids() {
-                let Some(key) = self.formula_slots.location(id) else {
-                    continue;
-                };
-                let (row, column) = (key.row as usize, key.column as usize);
-                let source = self.formula_source(sheet.raw(), row, column);
-                let source = source.unwrap_or_default();
-                let upper = source.to_uppercase();
-                let changes = CHANGING.iter().any(|name| upper.contains(name));
-                if changes || self.is_0_of_a_loop(id, key) {
-                    continue;
-                }
 
-                check.checked += 1;
-                if let Some(difference) = self.difference_alone(id, key) {
-                    let at = format!("{}!R{}C{}", sheet.raw(), row + 1, column + 1);
-                    check.wrong.push(format!("{at} {source}: {difference}"));
-                }
+            check.checked += 1;
+            if let Some(difference) = self.difference_alone(id, key) {
+                let at = format!("{sheet}!R{}C{}", row + 1, column + 1);
+                check.wrong.push(format!("{at} {source}: {difference}"));
             }
         }
         check
@@ -83,8 +79,8 @@ impl CellStore {
         let matrix = match result {
             Ok(matrix) => matrix,
             Err(error) => {
-                let error = error.shown_text();
-                return (anchor != error).then(|| format!("shows {anchor}, alone {error}"));
+                let alone = error.shown_text();
+                return (anchor != alone).then(|| format!("shows {anchor}, alone {alone}"));
             }
         };
 
@@ -164,8 +160,8 @@ fn is_same(shows: &str, alone: &str) -> bool {
         return true;
     }
     match (shows.parse::<f64>(), alone.parse::<f64>()) {
-        (Ok(shows), Ok(alone)) => {
-            (shows - alone).abs() <= 1e-9 * shows.abs().max(alone.abs()).max(1.0)
+        (Ok(left), Ok(right)) => {
+            (left - right).abs() <= 1e-9 * left.abs().max(right.abs()).max(1.0)
         }
         _ => false,
     }

@@ -69,24 +69,24 @@ fn an_obstructed_spill_is_an_error_until_the_obstruction_is_cleared() {
 /// placed when the sheet is calculated from the top.
 #[test]
 fn a_formula_reads_what_a_later_spill_shows() {
-    let down = ("D5", "=SEQUENCE(2)");
-    let blocked = ("D6", "9");
-    let sheets: [(&[(&str, &str)], &str); 8] = [
+    const DOWN: (&str, &str) = ("D5", "=SEQUENCE(2)");
+    const BLOCKED: (&str, &str) = ("D6", "9");
+    let sheets: [(TypedCells, &str); 8] = [
         (
-            &[("A1", "=SEQUENCE(1,2)*0+D5"), down, blocked],
+            &[("A1", "=SEQUENCE(1,2)*0+D5"), DOWN, BLOCKED],
             "A1 #SPILL!",
         ),
         (
-            &[("A1", "=SEQUENCE(1,2)*0+C9"), ("C9", "=D5"), down, blocked],
+            &[("A1", "=SEQUENCE(1,2)*0+C9"), ("C9", "=D5"), DOWN, BLOCKED],
             "A1 #SPILL! C9 #SPILL!",
         ),
         (
-            &[("A1", "=SEQUENCE(1,2)*0+IFERROR(D5,7)"), down, blocked],
+            &[("A1", "=SEQUENCE(1,2)*0+IFERROR(D5,7)"), DOWN, BLOCKED],
             "A1 7",
         ),
-        (&[("A1", "=SEQUENCE(1,2)*0+D6"), down], "A1 2 B1 2"),
+        (&[("A1", "=SEQUENCE(1,2)*0+D6"), DOWN], "A1 2 B1 2"),
         (
-            &[("A1", "=SEQUENCE(1,2)*0+C9"), ("C9", "=D6+0"), down],
+            &[("A1", "=SEQUENCE(1,2)*0+C9"), ("C9", "=D6+0"), DOWN],
             "A1 2 C9 2",
         ),
         (
@@ -94,7 +94,7 @@ fn a_formula_reads_what_a_later_spill_shows() {
                 ("A1", "=SEQUENCE(1,2)*0+C9"),
                 ("C9", "=D6+0"),
                 ("C10", "=C9+1"),
-                down,
+                DOWN,
             ],
             "A1 2 C9 2 C10 3",
         ),
@@ -106,7 +106,7 @@ fn a_formula_reads_what_a_later_spill_shows() {
             &[
                 ("A1", "=SEQUENCE(1,2)*0+OFFSET(D5,1,0)"),
                 ("C9", "=INDIRECT(\"D6\")"),
-                down,
+                DOWN,
             ],
             "A1 2 C9 2",
         ),
@@ -138,7 +138,6 @@ fn a_formula_reads_what_a_later_spill_shows() {
     assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
 }
 
-/// The row and column of `D5`.
 /// Recorded from Excel 16.0.20625.
 #[test]
 fn a_spill_in_a_table_or_into_one_is_an_error_while_the_table_is_there() {

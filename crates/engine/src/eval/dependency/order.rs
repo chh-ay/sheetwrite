@@ -2,7 +2,6 @@
 //! reads. The walk keeps its own stack, because a chain of formulas can be as
 //! long as a sheet.
 
-use super::spill_edges::{EdgesBesideWritten, OnlyWritten};
 use super::*;
 
 #[derive(Clone, Copy)]
@@ -17,23 +16,21 @@ pub(in crate::eval) struct OrderInputs<'a> {
 }
 
 /// Lists the formulas of the pass in `results.order`, and those on or behind a
-/// circular reference in `results.circular`; with `keeps_results`, only those
-/// without a result. Returns whether there is a circular reference.
+/// circular reference in `results.circular`, unless they have a result.
 pub(in crate::eval) fn order_formulas(
     inputs: OrderInputs<'_>,
     results: &mut FormulaResults,
-    keeps_results: bool,
-) -> bool {
+) {
+    results.circular.clear();
     let index = inputs.index;
     if !index.has_formula_dependencies {
-        return false;
+        return;
     }
 
     with_group_marks(index, |ranges| {
         let mut walk = OrderWalk::new(inputs, ranges);
         walk.order = std::mem::take(&mut results.order);
         walk.order.clear();
-        let mut found_cycle = false;
         // Column by column, so a column whose formulas read the cell above
         // never has more than one of them waiting.
         for node in 0..walk.formulas.len() {
@@ -42,9 +39,8 @@ pub(in crate::eval) fn order_formulas(
                 continue;
             }
 
-            found_cycle = true;
             let id = walk.formulas[node].1;
-            if !keeps_results || !results.has(id) {
+            if !results.has(id) {
                 results.circular.push(id);
             }
         }
@@ -52,57 +48,7 @@ pub(in crate::eval) fn order_formulas(
         walk.order.append(&mut walk.reads_at_runtime);
         results.order = std::mem::take(&mut walk.order);
         results.ordered = true;
-        found_cycle
-    })
-}
-
-/// One wave of a pass with spills, in order.
-pub(in crate::eval) struct WaveOrder {
-    pub(in crate::eval) formulas: Vec<FormulaId>,
-    /// Whether some formula comes before one it may read, because that one
-    /// waits for it.
-    pub(in crate::eval) skipped_an_edge: bool,
-}
-
-/// Lists the `spills` and the formulas of `wave` that they need, each after
-/// those it may read. An edge that would close a circle is skipped: a spill
-/// may turn out smaller than it could be, so this alone is no circular
-/// reference.
-pub(in crate::eval) fn order_wave(
-    inputs: OrderInputs<'_>,
-    wave: &FormulaWork,
-    spills: impl Iterator<Item = FormulaId>,
-    edges: SpillEdges<'_>,
-) -> WaveOrder {
-    with_group_marks(inputs.index, |ranges| {
-        let located = |id: FormulaId| Some((inputs.slots.location(id)?, id));
-        let formulas = WalkFormulas::new(wave.ids().filter_map(located).collect());
-        let states = NodeStates::new(Progress::Waiting, formulas.len(), ranges);
-        let mut walk = OrderWalk {
-            slots: inputs.slots,
-            index: inputs.index,
-            formulas,
-            states,
-            paused: Vec::new(),
-            order: Vec::new(),
-            reads_at_runtime: Vec::new(),
-            affected: None,
-            beside_written: edges,
-            skipped_an_edge: false,
-        };
-        for spill in spills {
-            let cell = inputs.slots.location(spill);
-            if let Some(node) = cell.and_then(|key| walk.formulas.node(key)) {
-                walk.finish(node);
-            }
-        }
-
-        walk.order.append(&mut walk.reads_at_runtime);
-        WaveOrder {
-            formulas: walk.order,
-            skipped_an_edge: walk.skipped_an_edge,
-        }
-    })
+    });
 }
 
 #[derive(Clone, Copy)]
@@ -123,38 +69,34 @@ enum Outcome {
     Circular,
 }
 
-struct Current<'a, Place> {
+struct Current<'a> {
     edges: EdgeCursor<'a>,
-    beside_written: Place,
     outcome: Outcome,
 }
 
 /// A node that waits for one it reads. Small, because a chain that runs up a
 /// column keeps one for each row.
-struct Paused<Place> {
+struct Paused {
     node: DependencyNode,
     next_edge: usize,
-    beside_written: Place,
     outcome: Outcome,
 }
 
-struct OrderWalk<'a, Edges: EdgesBesideWritten> {
+struct OrderWalk<'a> {
     slots: &'a FormulaStore,
     index: &'a DepIndex,
     formulas: WalkFormulas,
     states: NodeStates<'a, Progress>,
-    paused: Vec<Paused<Edges::Place>>,
+    paused: Vec<Paused>,
     order: Vec<FormulaId>,
     /// Formulas with [`Outcome::ReadsChosen`]. They run last, so that nearly
     /// every cell they choose is ready.
     reads_at_runtime: Vec<FormulaId>,
     /// The formulas of the pass, when circular formulas outside it joined.
     affected: Option<&'a FormulaWork>,
-    beside_written: Edges,
-    skipped_an_edge: bool,
 }
 
-impl<'a> OrderWalk<'a, OnlyWritten> {
+impl<'a> OrderWalk<'a> {
     fn new(inputs: OrderInputs<'a>, ranges: &'a mut GroupMarks) -> Self {
         let OrderInputs {
             sheets,
@@ -205,13 +147,9 @@ impl<'a> OrderWalk<'a, OnlyWritten> {
             order: Vec::new(),
             reads_at_runtime: Vec::new(),
             affected: circular_pass,
-            beside_written: OnlyWritten,
-            skipped_an_edge: false,
         }
     }
-}
 
-impl<'a, Edges: EdgesBesideWritten> OrderWalk<'a, Edges> {
     fn outside_pass(&self, node: usize) -> bool {
         self.affected
             .is_some_and(|affected| !affected.contains(self.formulas[node].1))
@@ -232,7 +170,6 @@ impl<'a, Edges: EdgesBesideWritten> OrderWalk<'a, Edges> {
                 self.paused.push(Paused {
                     node: waiting.edges.node,
                     next_edge: waiting.edges.next,
-                    beside_written: waiting.beside_written,
                     outcome: waiting.outcome,
                 });
                 continue;
@@ -251,13 +188,12 @@ impl<'a, Edges: EdgesBesideWritten> OrderWalk<'a, Edges> {
                     paused.node,
                     paused.next_edge,
                 ),
-                beside_written: paused.beside_written,
                 outcome: paused.outcome.max(outcome),
             };
         }
     }
 
-    fn start(&mut self, node: DependencyNode) -> Current<'a, Edges::Place> {
+    fn start(&mut self, node: DependencyNode) -> Current<'a> {
         self.states.set(node, Progress::Started);
         let reads_chosen = match node {
             DependencyNode::Formula(position) => self
@@ -268,7 +204,6 @@ impl<'a, Edges: EdgesBesideWritten> OrderWalk<'a, Edges> {
         };
         Current {
             edges: EdgeCursor::new(self.slots, self.index, &self.formulas, node),
-            beside_written: Edges::Place::default(),
             outcome: if reads_chosen {
                 Outcome::ReadsChosen
             } else {
@@ -280,30 +215,15 @@ impl<'a, Edges: EdgesBesideWritten> OrderWalk<'a, Edges> {
     /// The next node that `current` reads and that is not finished; `None`
     /// also once `current` is known to be circular.
     #[inline]
-    fn next_unfinished(
-        &mut self,
-        current: &mut Current<'_, Edges::Place>,
-    ) -> Option<DependencyNode> {
+    fn next_unfinished(&self, current: &mut Current<'_>) -> Option<DependencyNode> {
         while current.outcome != Outcome::Circular {
-            let written = current
-                .edges
-                .next_dependency(self.slots, self.index, &self.formulas);
-            let dependency = match written {
-                Some(dependency) => dependency,
-                None => self.beside_written.next(
-                    &mut current.beside_written,
-                    &current.edges,
-                    self.slots,
-                    &self.formulas,
-                )?,
-            };
-
+            let dependency =
+                current
+                    .edges
+                    .next_dependency(self.slots, self.index, &self.formulas)?;
             match self.states.get(dependency) {
                 Some(Progress::Finished(outcome)) => {
                     current.outcome = current.outcome.max(outcome);
-                }
-                Some(Progress::Started) if Edges::SKIPS_CIRCLES => {
-                    self.skipped_an_edge = true;
                 }
                 Some(Progress::Started) => current.outcome = Outcome::Circular,
                 Some(Progress::Waiting) | None => return Some(dependency),

@@ -882,7 +882,7 @@ pub(crate) struct FormulaResults {
     pub(crate) visiting: FormulaBits,
     pub(crate) unfinished: crate::eval::UnfinishedFormulas,
     /// Set while spills run in waves.
-    pub(crate) waves: Option<Box<crate::eval::WaveRecord>>,
+    pub(crate) waves: Option<Box<crate::eval::Waves>>,
     range_sums: RangeSums,
     lookups: crate::eval::LookupStates,
     /// Pass state most passes never use. Boxed and created on first use, so
@@ -982,6 +982,12 @@ impl RangeSums {
 }
 
 impl FormulaResults {
+    /// Out of line, so its many callers share one copy.
+    #[inline(never)]
+    pub(crate) fn waves(&mut self) -> &mut crate::eval::Waves {
+        self.waves.get_or_insert_default()
+    }
+
     /// Reuse cleared work storage, never values from a previous pass.
     pub(crate) fn take_work(&mut self) -> FormulaWork {
         std::mem::take(&mut self.work)

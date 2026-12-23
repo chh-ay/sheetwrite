@@ -73,6 +73,12 @@ impl<T: Copy> Rectangles<T> {
         if !self.may_meet(cells) {
             return None;
         }
+        // Rectangles below each other mostly meet the same ranges.
+        let next = self.entries.get(from);
+        if let Some(&(_, value)) = next.filter(|(range, _)| range.meets(cells)) {
+            return Some((from, value));
+        }
+
         let first = self
             .entries
             .partition_point(|(range, _)| range.sheet < cells.sheet);

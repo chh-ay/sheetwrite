@@ -28,56 +28,24 @@ pub(in crate::eval) enum Counts {
     Possible,
     /// Those that prove a read. Merged reads cover cells nobody read.
     Proven,
-    /// Like [`Self::Proven`], but not from a spill to itself: the reach then
-    /// holds every range a spill wanted, and each spill reads its own, which
-    /// leads to the spills it takes turns with.
-    Contended,
+    /// Like [`Self::Proven`], but not from a spill to itself. A spill runs
+    /// without its own cells, so such an edge alone closes no loop.
+    ProvenOfOthers,
 }
 
-/// The edges that a walk follows after those the formulas write. A pass without
-/// spills has none, and its walk neither asks for them nor keeps a place.
-pub(super) trait EdgesBesideWritten: Copy {
-    type Place: Copy + Default;
-    /// Whether the walk skips an edge that closes a circle, instead of
-    /// reporting a circular reference.
-    const SKIPS_CIRCLES: bool;
-
-    fn next(
-        self,
-        place: &mut Self::Place,
-        edges: &EdgeCursor<'_>,
-        slots: &FormulaStore,
-        formulas: &WalkFormulas,
-    ) -> Option<DependencyNode>;
+/// How far a walk is in the [`SpillEdges`] of a node: which of the areas the
+/// node reads, and where in that area's edges.
+#[derive(Clone, Copy, Default)]
+pub(super) struct SpillEdgePlace {
+    area: u32,
+    next: u32,
 }
 
-#[derive(Clone, Copy)]
-pub(super) struct OnlyWritten;
-
-impl EdgesBesideWritten for OnlyWritten {
-    type Place = ();
-    const SKIPS_CIRCLES: bool = false;
-
-    #[inline(always)]
-    fn next(
-        self,
-        (): &mut (),
-        _: &EdgeCursor<'_>,
-        _: &FormulaStore,
-        _: &WalkFormulas,
-    ) -> Option<DependencyNode> {
-        None
-    }
-}
-
-impl EdgesBesideWritten for SpillEdges<'_> {
-    type Place = SpillEdgePlace;
-    const SKIPS_CIRCLES: bool = true;
-
+impl SpillEdges<'_> {
     /// The next formula that the node of `edges` reads through a spill's
     /// cells or a chosen range.
     #[inline(never)]
-    fn next(
+    pub(super) fn next(
         self,
         place: &mut SpillEdgePlace,
         edges: &EdgeCursor<'_>,
@@ -117,23 +85,13 @@ impl EdgesBesideWritten for SpillEdges<'_> {
             };
             place.next = at as u32 + 1;
             let dependency = node.map(DependencyNode::Formula);
-            let is_own = self.counts == Counts::Contended && dependency == Some(edges.node);
+            let is_own = self.counts == Counts::ProvenOfOthers && dependency == Some(edges.node);
             if dependency.is_some() && !is_own {
                 return dependency;
             }
         }
     }
-}
 
-/// How far a walk is in the [`SpillEdges`] of a node: which of the areas the
-/// node reads, and where in that area's edges.
-#[derive(Clone, Copy, Default)]
-pub(super) struct SpillEdgePlace {
-    area: u32,
-    next: u32,
-}
-
-impl SpillEdges<'_> {
     fn chosen_by(&self, node: DependencyNode, formulas: &WalkFormulas) -> &[CellRange] {
         // The ranges a formula reads are nodes of their own.
         let DependencyNode::Formula(position) = node else {

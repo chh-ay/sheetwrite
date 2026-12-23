@@ -13,13 +13,14 @@ use crate::convert::usize_from_u32;
 
 mod run_spill;
 mod spill_holders;
-mod spill_iteration;
 mod spill_loops;
-mod wave_record;
+mod wave_state;
 mod waves;
 
-pub(crate) use wave_record::WaveRecord;
-use waves::{SpillSettle, WavePass};
+pub(super) use run_spill::SpillResult;
+pub(crate) use wave_state::Waves;
+pub(super) use waves::spill_cells;
+pub(super) use waves::PendingAnchor;
 
 /// What the cell of a circular formula holds during a pass, and after it.
 const CIRCULAR_MARK: (u8, u64) = (KIND_ERROR, FormulaError::CIRCULAR_PAYLOAD);
@@ -70,7 +71,7 @@ impl CellStore {
             return;
         }
 
-        let found_cycle = self.order_affected(&affected, &mut memo, false);
+        self.order_affected(&affected, &mut memo);
 
         // A formula that was an array can still have to give up its spill, as
         // when the name it reads now stands for one cell.
@@ -83,7 +84,7 @@ impl CellStore {
             if self.independent_pass() {
                 self.evaluate_independent_pass(&affected, &mut memo);
             } else {
-                self.evaluate_selected(&affected, &mut memo, found_cycle);
+                self.evaluate_selected(&affected, &mut memo);
             }
 
             self.finish_recompute(seeds.iter().copied(), Some(&affected));
@@ -93,20 +94,16 @@ impl CellStore {
             return;
         }
 
-        self.flush_circular(&mut memo);
-        if let Some(limits) = self.circular.limits().filter(|_| found_cycle) {
-            self.settle_circular_references(&affected, &mut memo, limits, false);
+        if !self.circular.is_iterating() {
+            self.flush_circular(&mut memo);
         }
-
-        let mut settle = SpillSettle::new(seeds, self.has_edited_formula(seeds));
-        let mut pass = WavePass {
-            affected: &mut affected,
-            results: &mut memo,
-            settle: &mut settle,
-        };
-        if !self.settle_dynamic_arrays(&mut pass) {
+        let waves = memo.waves();
+        waves.seeded_sheets.extend(seeds);
+        waves.has_new_formulas = self.has_edited_formula(seeds);
+        let has_index = self.settle_spills(&mut affected, &mut memo);
+        let settled = memo.waves.take().unwrap_or_default();
+        if !has_index {
             // The dependency index went away during the settle.
-            self.flush_pulled(&mut memo);
             if !self.circular.formulas().is_empty() {
                 self.show_circular_as_0();
             }
@@ -115,10 +112,10 @@ impl CellStore {
             return;
         }
 
-        let found_cycle = self.order_affected(&affected, &mut memo, self.circular.is_iterating());
-        self.evaluate_selected(&affected, &mut memo, found_cycle);
+        self.order_affected(&affected, &mut memo);
+        self.evaluate_selected(&affected, &mut memo);
 
-        self.finish_recompute(settle.seeded_sheets.iter().copied(), Some(&affected));
+        self.finish_recompute(settled.seeded_sheets.iter().copied(), Some(&affected));
         memo.finish(affected);
         self.formula_results = Some(memo);
     }
@@ -176,17 +173,10 @@ impl CellStore {
         }
     }
 
-    /// Orders `affected` for the evaluation. Returns whether a circular
-    /// reference was found; with `keeps_results`, its formulas that iteration
-    /// settled before the spills keep their values.
+    /// Orders `affected` for the evaluation.
     #[inline(always)]
-    fn order_affected(
-        &self,
-        affected: &FormulaWork,
-        memo: &mut FormulaResults,
-        keeps_results: bool,
-    ) -> bool {
-        self.graph.index().is_some_and(|index| {
+    fn order_affected(&self, affected: &FormulaWork, memo: &mut FormulaResults) {
+        if let Some(index) = self.graph.index() {
             let inputs = OrderInputs {
                 sheets: &self.sheets,
                 slots: &self.formula_slots,
@@ -194,8 +184,8 @@ impl CellStore {
                 index,
                 circular: self.circular.formulas(),
             };
-            order_formulas(inputs, memo, keeps_results)
-        })
+            order_formulas(inputs, memo);
+        }
     }
 }
 
@@ -421,9 +411,7 @@ impl CellStore {
         }
     }
 
-    /// Writes the results of the circular formulas. In an iterating pass they
-    /// wait in the pulled list instead: the component pass replaces them and
-    /// starts from the values the cells held before this pass.
+    /// Writes the results of the circular formulas.
     fn flush_circular(&mut self, results: &mut FormulaResults) {
         if !results.circular.is_empty() {
             self.write_circular_results(results);
@@ -433,14 +421,8 @@ impl CellStore {
     #[inline(never)]
     fn write_circular_results(&mut self, results: &mut FormulaResults) {
         let mut circular = std::mem::take(&mut results.circular);
-        let iterating = self.circular.is_iterating();
         for &id in &circular {
-            let result = Value::Error(FormulaError::Circular);
-            if iterating {
-                results.pull(id, result);
-            } else {
-                self.settle_result(id, result, results);
-            }
+            self.settle_result(id, Value::Error(FormulaError::Circular), results);
         }
         // Hand the emptied buffer back, so the next pass reuses its capacity.
         circular.clear();
@@ -453,14 +435,13 @@ impl CellStore {
         &mut self,
         affected: &FormulaWork,
         results: &mut FormulaResults,
-        found_cycle: bool,
     ) {
-        self.flush_circular(results);
         match self.circular.limits() {
-            Some(limits) if found_cycle => {
-                self.settle_circular_references(affected, results, limits, true)
+            Some(limits) if !results.circular.is_empty() => {
+                let circular = std::mem::take(&mut results.circular);
+                self.settle_written_loops(&circular, limits, affected, results);
             }
-            _ => self.flush_pulled(results),
+            _ => self.flush_circular(results),
         }
         results.set_final_inputs(!self.circular.is_iterating());
 
@@ -473,6 +454,25 @@ impl CellStore {
             results.order = order;
         } else {
             for id in affected.ids() {
+                self.evaluate_one(id, affected, results);
+            }
+        }
+    }
+
+    /// Runs the formulas in `cells`, each as a spill if it is one of the wave.
+    pub(super) fn run_formulas(
+        &mut self,
+        cells: &[AbsCellKey],
+        affected: &FormulaWork,
+        results: &mut FormulaResults,
+    ) {
+        for &cell in cells {
+            let Some(id) = self.formula_id(cell) else {
+                continue;
+            };
+            if self.pending_anchor(id, results).is_some() {
+                self.run_spill(id, affected, results);
+            } else {
                 self.evaluate_one(id, affected, results);
             }
         }
@@ -513,12 +513,14 @@ impl CellStore {
         let circular = matches!(result, Value::Error(FormulaError::Circular));
         let keeps_value =
             (circular || !self.circular.formulas().is_empty()) && self.note_circular(id, circular);
-        if !keeps_value {
+        // A value from this pass isn't one that was there to keep.
+        let has_run = |waves: &Waves| !waves.ran_by(id, 0);
+        if !keeps_value || results.waves.as_deref().is_some_and(has_run) {
             self.store_formula_result(id, result);
         }
         results.settle(id);
         if let Some(record) = results.waves.as_deref_mut() {
-            record.runs.push(id);
+            record.note_run(id);
         }
     }
 
