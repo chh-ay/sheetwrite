@@ -132,21 +132,24 @@ impl ColumnValues {
 
     /// Adds `count` rows of `added`, from its row `first` on.
     pub(super) fn extend_from(&mut self, added: ColumnRows<'_>, count: usize) {
-        match added {
-            ColumnRows::Each(values) if matches!(values.texts, Texts::Own([])) => {
+        if let ColumnRows::Each(values) = added {
+            // Without texts, whose ids belong to one list, the lists are copied.
+            if matches!(values.texts, Texts::Own([])) && values.kinds.len() == count {
                 self.kinds.extend_from_slice(values.kinds);
                 self.payloads.extend_from_slice(values.payloads);
+                return;
             }
-            _ => (0..count).for_each(|row| self.push(added.value(row))),
         }
+
+        (0..count).for_each(|row| self.push(added.value(row)));
     }
 }
 
 impl FromIterator<Value> for ColumnValues {
     fn from_iter<I: IntoIterator<Item = Value>>(values: I) -> Self {
-        let values = values.into_iter();
-        let mut column = Self::with_capacity(values.size_hint().0);
-        values.for_each(|value| column.push(value));
+        let rows = values.into_iter();
+        let mut column = Self::with_capacity(rows.size_hint().0);
+        rows.for_each(|value| column.push(value));
         column
     }
 }

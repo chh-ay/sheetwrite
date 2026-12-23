@@ -50,7 +50,7 @@ fn random_array(random: &mut Random, size: Extent) -> (Cells<'static>, Written) 
             let number = as_number(row * 10 + shown_column);
             match (row + shown_column) % 9 {
                 0 => Value::Text(number.to_string().into()),
-                1 => Value::Bool(row % 2 == 0),
+                1 => Value::Bool(row.is_multiple_of(2)),
                 2 => Value::Blank,
                 3 => Value::Error(FormulaError::DivZero),
                 _ => Value::Number(number),
@@ -130,9 +130,11 @@ fn a_range_shows_its_sheet_and_empty_cells_after_it() {
 
         for (index, shown) in rows_of(&cells).iter().enumerate() {
             let row = usize_from_u32(row_start) + index;
-            let number = (row < STORED_ROWS && row % 3 == 0)
-                .then(|| Value::Number(as_number(row)))
-                .unwrap_or(Value::Blank);
+            let number = if row < STORED_ROWS && row.is_multiple_of(3) {
+                Value::Number(as_number(row))
+            } else {
+                Value::Blank
+            };
             let blank = Some(Value::Blank);
             assert_eq!(
                 shown,
