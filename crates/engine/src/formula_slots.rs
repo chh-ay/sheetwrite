@@ -1151,10 +1151,6 @@ impl FormulaResults {
         self.range_sums.last = Some(RangeSum { range, sum });
     }
 
-    pub(crate) const fn lookup_states(&mut self) -> &mut crate::eval::LookupStates {
-        &mut self.lookups
-    }
-
     /// Counts a search of `list`, and gives its search state once it is searched
     /// so often that an index pays off. An index over `settled` values counts
     /// towards their limit; without room there is none.
