@@ -71,12 +71,13 @@ fn chains_of_full_length_calculate_and_move_as_in_excel() {
 }
 
 #[test]
-fn a_chain_is_written_with_one_pair_of_parentheses() {
+fn a_chain_is_written_with_the_parentheses_it_needs() {
     on_a_small_stack(|| {
         for (source, written) in [
-            ("=1+2-3+4", "=(1+2-3+4)"),
+            ("=1+2-3+4", "=1+2-3+4"),
+            ("=(1+2-3+4)", "=(1+2-3+4)"),
             ("=1=2<>3", "=(1=2<>3)"),
-            ("=1*2*3+4*5*6", "=((1*2*3)+(4*5*6))"),
+            ("=1*2*3+4*5*6", "=(1*2*3)+(4*5*6)"),
             ("=-+-A1", "=-+-(A1)"),
             ("=A1%%%", "=(A1)%%%"),
         ] {

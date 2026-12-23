@@ -108,6 +108,9 @@ pub(crate) fn write_ast_with_names(ast: &Ast, out: &mut String, names: &WrittenN
             write_lambda_call(&call.args, out, names);
         }
         Ast::UnknownFunc(call) => write_call(&call.name, &call.args, out, names),
+        Ast::Bin(op, left, right, _) if op.is_last() => {
+            write_operands(left, op_symbol(*op), right, out, names);
+        }
         Ast::Bin(op, left, right, _) => write_infix(left, op_symbol(*op), right, out, names),
         Ast::Cmp(op, left, right, _) => write_infix(left, cmp_symbol(*op), right, out, names),
         Ast::Neg(inner, _) => write_unary("-(", inner, ")", out, names),
@@ -406,7 +409,8 @@ fn write_implicit_intersection(operand: &Ast, out: &mut String, names: &WrittenN
 }
 
 /// Writes a chain with one pair of parentheses, whatever its length:
-/// `(a+b-c)`, `---(a)` or `(a)%%%`.
+/// `(a+b-c)`, `---(a)` or `(a)%%%`. A chain that ends the formula has none,
+/// as in [`write_operands`].
 #[inline(never)]
 fn write_chain(chain: &OperatorChain, out: &mut String, names: &WrittenNames<'_>) {
     for step in chain.steps.iter().rev() {
@@ -417,7 +421,10 @@ fn write_chain(chain: &OperatorChain, out: &mut String, names: &WrittenNames<'_>
         }
     }
 
-    out.push('(');
+    let is_grouped = !chain.ends_formula();
+    if is_grouped {
+        out.push('(');
+    }
     write_ast_with_names(&chain.first, out, names);
     for step in &chain.steps {
         if let ChainStep::Binary(operator, operand) = step {
@@ -428,7 +435,9 @@ fn write_chain(chain: &OperatorChain, out: &mut String, names: &WrittenNames<'_>
             write_ast_with_names(operand, out, names);
         }
     }
-    out.push(')');
+    if is_grouped {
+        out.push(')');
+    }
 
     for step in &chain.steps {
         if matches!(step, ChainStep::Percent) {
@@ -447,16 +456,28 @@ fn write_infix(
     names: &WrittenNames<'_>,
 ) {
     out.push('(');
+    write_operands(left, operator, right, out, names);
+    out.push(')');
+}
+
+/// Writes `left<operator>right` without parentheses, for a formula's last
+/// operator: they would make it another formula ([`Op::LastAdd`]).
+fn write_operands(
+    left: &Ast,
+    operator: &str,
+    right: &Ast,
+    out: &mut String,
+    names: &WrittenNames<'_>,
+) {
     write_ast_with_names(left, out, names);
     out.push_str(operator);
     write_ast_with_names(right, out, names);
-    out.push(')');
 }
 
 const fn op_symbol(op: Op) -> &'static str {
     match op {
-        Op::Add => "+",
-        Op::Sub => "-",
+        Op::Add | Op::LastAdd => "+",
+        Op::Sub | Op::LastSub => "-",
         Op::Mul => "*",
         Op::Div => "/",
         Op::Pow => "^",

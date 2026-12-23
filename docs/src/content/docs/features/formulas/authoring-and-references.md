@@ -125,6 +125,10 @@ Coercion follows these documented rules:
 - An empty single value counts as zero in arithmetic. Empty cells in a range are skipped.
 - Comparisons are case-insensitive for text and use spreadsheet type ordering.
 - A number that becomes text, as in `=(0.1+0.2)&""`, keeps 15 significant digits, as in Excel: the result is `0.3`. Exponents from -9 to 14 give plain digits, and other numbers use scientific notation, such as `1E+15`.
+- When a formula ends in `+` or `-` and almost nothing is left of the number on the left, the result is 0, as in Excel: `=0.5-0.4-0.1` is 0 and not -2.78E-17. "Almost nothing" means that the result's power of two is at least 50 lower.
+- Only the last operator does this. With parentheses around the formula, inside a function or in a comparison, the rest stays: `=(0.5-0.4-0.1)` is -2.78E-17, and `=0.5-0.4-0.1=0` is `FALSE`. The body of a `LAMBDA` counts as a formula of its own.
+- `SUM`, `AVERAGE`, `AVERAGEA`, `SUBTOTAL` and `AGGREGATE` do the same with the last number they add. `SUMIF`, `SUMPRODUCT` and `DSUM` don't.
+- `INT`, `TRUNC` and the rounding functions read their number at 15 significant digits, so `=INT(100*1.15)` is 115. `MOD` and `QUOTIENT` calculate with every digit.
 - `AND`, `OR`, `NOT`, and `IF` accept booleans, numbers, and the text `TRUE`/`FALSE`.
 
 ## LET bindings

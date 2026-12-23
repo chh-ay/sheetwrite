@@ -17,6 +17,7 @@ use crate::types::{
 };
 
 use super::argument::ArgumentList;
+use super::near_zero;
 use super::shape::Extent;
 use super::value::{aggregate_number, bool_from_value, number_from_value, text_from_value};
 use super::{date, financial, math, statistics, text, EvalPass};
@@ -674,15 +675,18 @@ fn aggregate_numbers(values: &FuncAccumulator) -> Result<NumericAggregate, Formu
         min: f64::INFINITY,
         max: f64::NEG_INFINITY,
     };
+    let mut last = 0.0;
     for entry in values.entries() {
         if let Some(value) = aggregate_number(&entry.value, entry.from_range)? {
             out.count += 1;
             out.sum += value;
+            last = value;
             out.min = out.min.min(value);
             out.max = out.max.max(value);
         }
     }
     if out.sum.is_finite() {
+        out.sum = near_zero::total(out.sum, last);
         Ok(out)
     } else {
         Err(FormulaError::Num)
@@ -708,6 +712,8 @@ pub(super) struct ReductionFold {
     kind: ReductionKind,
     count: u64,
     sum: f64,
+    /// The number added last, which [`near_zero::total`] asks for.
+    last: f64,
     min: f64,
     max: f64,
 }
@@ -732,6 +738,7 @@ impl ReductionFold {
             kind,
             count: 0,
             sum: 0.0,
+            last: 0.0,
             min: f64::INFINITY,
             max: f64::NEG_INFINITY,
         })
@@ -763,6 +770,7 @@ impl ReductionFold {
                 if let Some(number) = aggregate_number(value, true)? {
                     self.count += 1;
                     self.sum += number;
+                    self.last = number;
                     self.min = self.min.min(number);
                     self.max = self.max.max(number);
                 }
@@ -782,6 +790,7 @@ impl ReductionFold {
             | ReductionKind::Maximum => {
                 self.count += 1;
                 self.sum += number;
+                self.last = number;
                 self.min = self.min.min(number);
                 self.max = self.max.max(number);
             }
@@ -813,6 +822,7 @@ impl ReductionFold {
     ) -> Option<Result<(), FormulaError>> {
         let mut count = self.count;
         let mut sum = self.sum;
+        let mut last_number = self.last;
         let mut min = self.min;
         let mut max = self.max;
         // Only empty (0) and number (1) kinds leave no other bit set.
@@ -836,6 +846,10 @@ impl ReductionFold {
                     non_finite |= !number.is_finite();
                     count += u64::from(is_number);
                     sum += number;
+                }
+                // Found after the loop, so that the loop only adds.
+                if let Some(last) = kinds.iter().rposition(|&kind| kind == KIND_NUMBER) {
+                    last_number = payload_num(payloads[last]);
                 }
             }
             ReductionKind::Minimum | ReductionKind::Maximum => {
@@ -864,6 +878,7 @@ impl ReductionFold {
 
         self.count = count;
         self.sum = sum;
+        self.last = last_number;
         self.min = min;
         self.max = max;
         Some(Ok(()))
@@ -876,12 +891,12 @@ impl ReductionFold {
             // The accumulator path rejects a non-finite running sum for every
             // reduction, before it looks at the chosen op.
             _ if !self.sum.is_finite() => Value::Error(FormulaError::Num),
-            ReductionKind::Sum => Value::number(self.sum),
+            ReductionKind::Sum => Value::number(near_zero::total(self.sum, self.last)),
             ReductionKind::Average => {
                 if self.count == 0 {
                     Value::Error(FormulaError::DivZero)
                 } else {
-                    Value::number(self.sum / self.count as f64)
+                    Value::number(near_zero::total(self.sum, self.last) / self.count as f64)
                 }
             }
             ReductionKind::Minimum => Value::number(if self.count == 0 { 0.0 } else { self.min }),

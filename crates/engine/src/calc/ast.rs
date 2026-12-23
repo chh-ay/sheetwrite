@@ -6,10 +6,30 @@ use super::*;
 pub(crate) enum Op {
     Add,
     Sub,
+    /// The `+` that gives the result of a formula or of a LAMBDA's body. Only
+    /// this addition gives 0 when almost nothing is left of its left operand.
+    LastAdd,
+    /// As [`Self::LastAdd`], for `-`.
+    LastSub,
     Mul,
     Div,
     Pow,
     Concat,
+}
+
+impl Op {
+    /// This operator as the last one of a formula.
+    const fn as_last(self) -> Self {
+        match self {
+            Self::Add | Self::LastAdd => Self::LastAdd,
+            Self::Sub | Self::LastSub => Self::LastSub,
+            Self::Mul | Self::Div | Self::Pow | Self::Concat => self,
+        }
+    }
+
+    pub(super) const fn is_last(self) -> bool {
+        matches!(self, Self::LastAdd | Self::LastSub)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -429,6 +449,14 @@ impl OperatorChain {
         std::iter::once(&mut self.first).chain(right_operands)
     }
 
+    /// Whether its last step is the marked last operator of a formula.
+    pub(super) fn ends_formula(&self) -> bool {
+        matches!(
+            self.steps.last(),
+            Some(ChainStep::Binary(BinaryOperator::Arithmetic(op), _)) if op.is_last()
+        )
+    }
+
     /// Whether a run of signs negates its operand, or `None` for a chain of
     /// other operators.
     pub(crate) fn negates(&self) -> Option<bool> {
@@ -553,6 +581,30 @@ impl Ast {
         let chain = OperatorChain { first, steps };
         let shape = chain.shape();
         Self::Chain(Box::new(chain), shape)
+    }
+
+    /// This tree, whose root is the operator that a formula applies last.
+    pub(super) fn with_last_operator(mut self) -> Self {
+        let last = if let Self::Bin(op, ..) = &mut self {
+            Some(op)
+        } else if let Self::Chain(chain, _) = &mut self {
+            match chain.steps.last_mut() {
+                Some(ChainStep::Binary(BinaryOperator::Arithmetic(op), _)) => Some(op),
+                Some(
+                    ChainStep::Binary(BinaryOperator::Comparison(_), _)
+                    | ChainStep::Neg
+                    | ChainStep::Pos
+                    | ChainStep::Percent,
+                )
+                | None => None,
+            }
+        } else {
+            None
+        };
+        if let Some(op) = last {
+            *op = op.as_last();
+        }
+        self
     }
 
     /// This node's [`Shape`]: the one a call or operator was built with,
