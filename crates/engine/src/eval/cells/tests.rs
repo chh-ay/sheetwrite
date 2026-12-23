@@ -1,6 +1,7 @@
 use super::*;
+use crate::cells::{encode_num, CellStorage, SourceCell};
 use crate::sheet_handle::SheetHandle;
-use crate::types::{KIND_EMPTY, KIND_NUMBER};
+use crate::types::{FormulaError, KIND_NUMBER};
 
 /// The same numbers in every run of the tests.
 struct Random(u64);
@@ -37,15 +38,24 @@ fn rows_of(cells: &Cells<'_>) -> Written {
 
 /// An array of random parts, and the same rows written out.
 fn random_array(random: &mut Random, size: Extent) -> (Cells<'static>, Written) {
-    let mut builder = CellsBuilder::new(size);
+    let mut builder = CellsBuilder::new(size, Origin::Array);
     let mut written: Written = Vec::new();
     while written.len() < size.rows {
         let left = size.rows - written.len();
         let longest = [3, BLOCK_ROWS, 3 * BLOCK_ROWS][random.below(3)];
         let count = (1 + random.below(longest)).min(left);
         let width = 1 + random.below(size.columns);
-        let number =
-            |row: usize, column: usize| Value::Number(as_number(row * 10 + column.min(width - 1)));
+        let value_at = |row: usize, column: usize| {
+            let shown_column = column.min(width - 1);
+            let number = as_number(row * 10 + shown_column);
+            match (row + shown_column) % 9 {
+                0 => Value::Text(number.to_string().into()),
+                1 => Value::Bool(row % 2 == 0),
+                2 => Value::Blank,
+                3 => Value::Error(FormulaError::DivZero),
+                _ => Value::Number(number),
+            }
+        };
         let first = written.len();
         let mut write = |added: usize, value: &dyn Fn(usize, usize) -> Value| {
             written.extend((0..added).map(|row| {
@@ -61,9 +71,9 @@ fn random_array(random: &mut Random, size: Extent) -> (Cells<'static>, Written) 
                 write(count, &|_, _| Value::Blank);
             }
             1 => {
-                let row = (0..width).map(|column| number(first, column)).collect();
+                let row = (0..width).map(|column| value_at(first, column)).collect();
                 builder.push_tail(TailRow::Same(row), count);
-                write(count, &|_, column| number(first, column));
+                write(count, &|_, column| value_at(first, column));
             }
             2 => {
                 builder.push_tail(TailRow::Counting(as_number(first)), count);
@@ -71,10 +81,13 @@ fn random_array(random: &mut Random, size: Extent) -> (Cells<'static>, Written) 
             }
             _ => {
                 let added = count.min(BLOCK_ROWS);
-                let column_values =
-                    |column| (0..added).map(|row| number(first + row, column)).collect();
+                let column_values = |column| {
+                    (0..added)
+                        .map(|row| value_at(first + row, column))
+                        .collect()
+                };
                 builder.push_columns((0..width).map(column_values).collect(), added);
-                write(added, &|row, column| number(first + row, column));
+                write(added, &|row, column| value_at(first + row, column));
             }
         }
     }
@@ -100,54 +113,50 @@ fn an_array_shows_what_was_added_however_it_is_read() {
 }
 
 #[test]
-fn a_range_reads_its_pages_and_empty_cells_after_them() {
-    let kinds: Vec<u8> = (0..BLOCK_ROWS)
-        .map(|row| {
-            if row % 3 == 0 {
-                KIND_EMPTY
-            } else {
-                KIND_NUMBER
-            }
-        })
-        .collect();
-    let payloads: Vec<u64> = (0..BLOCK_ROWS)
-        .map(|row| as_number(row).to_bits())
-        .collect();
-    let texts = StringStorage::new();
-    // The last page is shorter, and the range has two columns more than it.
-    let page = |rows: usize| {
-        let stored = Column::Stored {
-            kinds: &kinds[..rows],
-            payloads: &payloads[..rows],
-            texts: &texts,
-        };
-        Block::Columns([stored, Column::Same(Value::Blank)].into_iter().collect())
-    };
-    let row_start: u32 = 1000;
-    let range = CellRange::new(SheetHandle::from_index(0), row_start, 0, 5999, 2);
-    let pages = [page(BLOCK_ROWS), Block::NotLoaded, page(10)];
-    let stored_rows = 3 * BLOCK_ROWS - usize_from_u32(row_start);
-
-    let cells = Cells::of_range(range, pages.into_iter().collect(), stored_rows);
-    assert_eq!(cells.source(), Some(range));
-
-    let expected = |row: usize, column: usize| {
-        let (page, place) = (row.div_euclid(BLOCK_ROWS), row % BLOCK_ROWS);
-        let is_stored = page == 0 || page == 2 && place < 10;
-        match page {
-            1 => None,
-            _ if column == 0 && is_stored && place % 3 != 0 => {
-                Some(Value::Number(as_number(place)))
-            }
-            _ => Some(Value::Blank),
-        }
-    };
-    for (index, shown) in rows_of(&cells).iter().enumerate() {
-        let row = usize_from_u32(row_start) + index;
-        let wanted: Vec<_> = (0..3).map(|column| expected(row, column)).collect();
-        assert_eq!(shown, &wanted, "row {row}");
-        assert_eq!(cells.value(index, 0), wanted[0], "row {row}");
+fn a_range_shows_its_sheet_and_empty_cells_after_it() {
+    const STORED_ROWS: usize = 2 * BLOCK_ROWS + 10;
+    let mut sheet = CellStorage::try_new(2, STORED_ROWS).expect("a small sheet");
+    for row in (0..STORED_ROWS).step_by(3) {
+        let number = SourceCell::new(KIND_NUMBER, encode_num(as_number(row)), 0);
+        sheet.write_cell(row, 1, number, None);
     }
+    let texts = StringStorage::new();
+
+    // From the middle of a page to the last cell, to rows past it, and past it.
+    for (row_start, row_end) in [(1000, 1005), (1000, 5999), (0, 3), (4000, 4001)] {
+        let range = CellRange::new(SheetHandle::from_index(0), row_start, 0, row_end, 3);
+        let cells = Cells::of_range(range, &sheet, &texts).expect("a sheet held whole");
+        assert_eq!(cells.origin(), Origin::Range(range));
+
+        for (index, shown) in rows_of(&cells).iter().enumerate() {
+            let row = usize_from_u32(row_start) + index;
+            let number = (row < STORED_ROWS && row % 3 == 0)
+                .then(|| Value::Number(as_number(row)))
+                .unwrap_or(Value::Blank);
+            let blank = Some(Value::Blank);
+            assert_eq!(
+                shown,
+                &[blank.clone(), Some(number), blank.clone(), blank],
+                "row {row}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_page_that_has_not_arrived_is_no_empty_page() {
+    let size = Extent {
+        rows: 3 * BLOCK_ROWS,
+        columns: 1,
+    };
+    let mut builder = CellsBuilder::new(size, Origin::Array);
+    builder.push_tail(TailRow::Empty, BLOCK_ROWS);
+    builder.push_not_loaded();
+    builder.push_tail(TailRow::Empty, BLOCK_ROWS);
+    let cells = builder.finish();
+
+    let shown = [0, BLOCK_ROWS, 2 * BLOCK_ROWS].map(|row| cells.value(row, 0));
+    assert_eq!(shown, [Some(Value::Blank), None, Some(Value::Blank)]);
 }
 
 #[test]
@@ -179,8 +188,9 @@ fn arrays_that_are_cut_elsewhere_give_their_rows_side_by_side() {
 #[test]
 fn a_whole_column_is_as_many_runs_as_its_data() {
     let rows = usize_from_u32(crate::calc::SHEET_ROWS);
-    let mut builder = CellsBuilder::new(Extent { rows, columns: 1 });
-    builder.push_columns(Few::one(vec![Value::Number(7.0); 8]), 8);
+    let mut builder = CellsBuilder::new(Extent { rows, columns: 1 }, Origin::Array);
+    let sevens = std::iter::repeat_n(Value::Number(7.0), 8).collect();
+    builder.push_columns(Few::One(sevens), 8);
     builder.push_tail(TailRow::Empty, rows - 8);
     let column = builder.finish();
 

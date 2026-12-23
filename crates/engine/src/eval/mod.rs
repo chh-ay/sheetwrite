@@ -6,12 +6,9 @@ mod argument;
 mod array;
 mod branches;
 mod calc_reason;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "calculated arrays and the ranges that functions read move to it next"
-    )
+#[expect(
+    dead_code,
+    reason = "calculated arrays and the ranges that functions read move to it next"
 )]
 mod cells;
 mod clipped_range;
@@ -207,11 +204,18 @@ impl EvalPass<'_> {
 }
 
 fn literal_cell_value(strings: &StringStorage, kind: u8, payload: u64) -> Value {
+    cell_value_of(kind, payload, |id| {
+        string_from_pool_ref(strings, id).map(Value::text)
+    })
+}
+
+/// The value of a cell with this kind and payload; `text` finds the text with
+/// an id.
+#[inline]
+fn cell_value_of(kind: u8, payload: u64, text: impl FnOnce(u32) -> Option<Value>) -> Value {
     match kind {
         KIND_NUMBER => Value::number(payload_num(payload)),
-        KIND_STRING => string_from_pool_ref(strings, payload_str_id(payload))
-            .map(Value::text)
-            .unwrap_or(Value::Error(FormulaError::Ref)),
+        KIND_STRING => text(payload_str_id(payload)).unwrap_or(Value::Error(FormulaError::Ref)),
         KIND_BOOL => Value::Bool(payload_num(payload) != 0.0),
         KIND_ERROR => Value::Error(FormulaError::from_calculated_or_value_error(payload)),
         _ => Value::Blank,
