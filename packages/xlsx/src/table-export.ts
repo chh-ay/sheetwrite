@@ -6,6 +6,7 @@ import type {
   XlsxTableExportBackend,
   XlsxWorkbookOptions,
 } from "@sheetwrite/core";
+import { CellLooks } from "@sheetwrite/core/codec";
 
 import { createCodecContext, xlsxFailure } from "./resources.js";
 import { projectedRows, projectTable, streamTable, writeTable } from "./table-stream.js";
@@ -55,6 +56,7 @@ export function buildXlsxModel(
   if (!projection) return null;
 
   const { sheet, columns, merges } = projection;
+  const looks = new CellLooks();
   const rows: (XlsxModelCell | null)[][] = [];
   for (const { row, cells } of projectedRows(projection, store, context)) {
     const output = new Array<XlsxModelCell | null>(columns.length).fill(null);
@@ -69,8 +71,8 @@ export function buildXlsxModel(
         continue;
       }
 
-      const number_format =
-        style?.numberFormat ?? sheet.columns[columns[cell.col] ?? -1]?.numberFormat;
+      const column = sheet.columns[columns[cell.col] ?? -1];
+      const { numberFormat: number_format } = looks.of(column, style);
       output[cell.col] = {
         value,
         ...(style ? { style } : {}),
@@ -84,7 +86,7 @@ export function buildXlsxModel(
   for (const merge of merges) {
     const row = rows[merge.r0];
     if (!row) continue;
-    const number_format = sheet.columns[columns[merge.c0] ?? -1]?.numberFormat;
+    const { numberFormat: number_format } = looks.of(sheet.columns[columns[merge.c0] ?? -1]);
     row[merge.c0] = {
       ...(row[merge.c0] ?? {
         value: null,

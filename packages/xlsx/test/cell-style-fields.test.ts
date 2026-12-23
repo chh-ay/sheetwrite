@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, it } from "bun:test";
 
 import {
   type CellStyle,
+  type ColumnCellStyle,
   initSheetwrite,
   SheetwriteStore,
   toXlsxWorkbook,
@@ -212,7 +213,7 @@ describe("XLSX cell font family, vertical alignment, and number formats", () => 
   ] as const)(
     "exports %s alignment as native bytes without changing differential absence",
     async (_name, vertical_align, native_vertical) => {
-      const style: CellStyle = {
+      const style: ColumnCellStyle = {
         bold: true,
         ...(vertical_align ? { verticalAlign: vertical_align } : {}),
       };

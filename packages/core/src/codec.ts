@@ -116,10 +116,10 @@ export {
   type CheckedSnapshot,
   claimStoreBuiltSnapshot,
 } from "./snapshot-check.js";
+export { CellLooks, cellLook } from "./cell-look.js";
 export { isDynamicDateFilter } from "./store/autofilter.js";
 export { MAX_VALIDATION_RULES } from "./store/ranges.js";
 export { styleKey } from "./style-dictionary.js";
-export { styleInColumn } from "./style-in-column.js";
 export { sortScalars } from "./text-order.js";
 export {
   DEFAULT_WORKBOOK_TABLE_RESOURCE_LIMITS,
