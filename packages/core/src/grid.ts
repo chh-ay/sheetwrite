@@ -25,7 +25,13 @@ import {
   setColumnFilterIn,
   toggleAutoFilter,
 } from "./autofilter-commands.js";
-import { addBlankColumns, addBlankRows, DEFAULT_COL_WIDTH } from "./blank-lines.js";
+import {
+  addBlankColumns,
+  addBlankRows,
+  DEFAULT_COL_WIDTH,
+  growToColumns,
+  growToRows,
+} from "./blank-lines.js";
 import { readBlockArraysOnce } from "./block-ingress.js";
 import {
   cellWrapsText,
@@ -5899,7 +5905,7 @@ export class GridImpl implements Grid {
     for (const [sheet_id, missing] of missing_by_sheet) {
       const stored = this.store.getWorkbook().sheets.find((sheet) => sheet.id === sheet_id);
       if (!stored || missing <= 0) continue;
-      additions.push(addBlankColumns(stored, stored.columns.length, missing));
+      additions.push(growToColumns(stored, stored.columns.length + missing));
     }
     return additions.length > 0 ? [...additions, ...patches] : patches;
   }
@@ -5928,12 +5934,12 @@ export class GridImpl implements Grid {
       if (isDashboard(stored)) continue;
       const sizes = needed.filter(({ sheet }) => sheet === stored.id);
       const last_row = Math.max(0, ...sizes.map(({ rows }) => rows));
-      const rows = Math.min(last_row, EXCEL_ROWS) - stored.rowCount;
-      if (rows > 0) growth.push(addBlankRows(stored, stored.rowCount, rows));
+      const rows = Math.min(last_row, EXCEL_ROWS);
+      if (rows > stored.rowCount) growth.push(growToRows(stored, rows));
 
       const last_col = Math.max(0, ...sizes.map(({ cols }) => cols));
-      const cols = Math.min(last_col, EXCEL_COLUMNS) - stored.columns.length;
-      if (cols > 0) growth.push(addBlankColumns(stored, stored.columns.length, cols));
+      const columns = Math.min(last_col, EXCEL_COLUMNS);
+      if (columns > stored.columns.length) growth.push(growToColumns(stored, columns));
     }
     return growth;
   }
@@ -6810,10 +6816,7 @@ export class GridImpl implements Grid {
     const count = this.sheet().rowCount;
     if (row < count) return true;
     if (this.presentation === "data-grid" || row >= EXCEL_ROWS) return false;
-    const outcome = this.document.commit(
-      [addBlankRows(this.sheet(), count, row + 1 - count)],
-      "structure",
-    );
+    const outcome = this.document.commit([growToRows(this.sheet(), row + 1)], "structure");
     this.report_rejected_insert(outcome);
     return outcome.status === "applied";
   }

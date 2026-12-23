@@ -41,6 +41,13 @@ export function isResizeOperation(operation: DocumentOp): operation is ResizeOpe
   );
 }
 
+type AutomaticResize = ResizeOperation & { readonly automatic: true };
+
+/** Whether an operation gives a sheet the room that an edit needs, or takes it away again. */
+export function isAutomaticResize(operation: DocumentOp): operation is AutomaticResize {
+  return isResizeOperation(operation) && operation.atEnd === true && operation.automatic === true;
+}
+
 export function axisResize(operation: ResizeOperation): AxisResize {
   const { sheet, at } = operation;
   switch (operation.op) {
@@ -402,8 +409,8 @@ function lines_before(index: number, deletion: AxisResize): number {
   return Math.max(0, Math.min(index, deletion.at - deletion.delta) - deletion.at);
 }
 
-/** Someone else's operation at a sheet's end, as it applies to a sheet with `length` rows or columns. */
-function settled_at_end(operation: ResizeOperation, length: number): ResizeOperation | null {
+/** Someone else's automatic resize, as it applies to a sheet with `length` rows or columns. */
+function settled_resize(operation: ResizeOperation, length: number): ResizeOperation | null {
   const { at } = operation;
   if (operation.op === "removeRows" || operation.op === "removeColumns") {
     // More was added after them, or they are gone already.
@@ -423,21 +430,19 @@ function settled_at_end(operation: ResizeOperation, length: number): ResizeOpera
 }
 
 /**
- * Someone else's `operations`, with those that are `atEnd` as this document needs them: an insert
- * says how long the sheet has to be at least, so rows that are there already aren't added again.
- * Everyone gets the same size, whoever was first. `length` as for {@link placedAtEnds}.
+ * Someone else's `operations`, with the automatic resizes as this document needs them: rows that are
+ * there already aren't added again, so everyone gets the same size, whoever was first. `length` as
+ * for {@link placedAtEnds}.
  */
-export function settledAtEnds(
+export function settledResizes(
   operations: readonly DocumentOp[],
   length: (sheet: SheetId, axis: AxisResize["axis"]) => number | undefined,
 ): readonly DocumentOp[] {
-  if (!operations.some((operation) => isResizeOperation(operation) && operation.atEnd)) {
-    return operations;
-  }
+  if (!operations.some(isAutomaticResize)) return operations;
 
   const lengths = new Map<string, number>();
 
-  return operations.flatMap((operation) => {
+  return operations.flatMap((operation): DocumentOp[] => {
     if (!isResizeOperation(operation)) return [operation];
 
     const { sheet, axis } = axisResize(operation);
@@ -445,7 +450,7 @@ export function settledAtEnds(
     const before = lengths.get(key) ?? length(sheet, axis);
     if (before === undefined) return [operation];
 
-    const settled = operation.atEnd ? settled_at_end(operation, before) : operation;
+    const settled = isAutomaticResize(operation) ? settled_resize(operation, before) : operation;
     if (settled === null) return [];
 
     lengths.set(key, before + axisResize(settled).delta);

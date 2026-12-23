@@ -274,6 +274,15 @@ describe("growing a sheet at its end", () => {
       at,
       columns: keys.map(column),
       atEnd: true,
+      automatic: true,
+    });
+    const room = (at: number, count = 10): DocumentOp => ({
+      op: "addRows",
+      sheet: "a",
+      at,
+      count,
+      atEnd: true,
+      automatic: true,
     });
     const size = (store: SheetwriteStore) => {
       const sheet = store.getWorkbook().sheets[0]!;
@@ -281,8 +290,8 @@ describe("growing a sheet at its end", () => {
     };
 
     test.each([
-      ["both need the same", grow(ROWS), grow(ROWS), ROWS + 10],
-      ["one needs more", grow(ROWS), { ...grow(ROWS), count: 25 } as DocumentOp, ROWS + 25],
+      ["both need the same", room(ROWS), room(ROWS), ROWS + 10],
+      ["one needs more", room(ROWS), room(ROWS, 25), ROWS + 25],
     ])("%s: the sheet gets the larger size, whoever was first", (_name, own, theirs, rows) => {
       for (const [mine, others] of [
         [own, theirs],
@@ -301,10 +310,10 @@ describe("growing a sheet at its end", () => {
 
     test("undo still finds its cells after the same rows came from someone else", () => {
       const { store, controller } = make_document();
-      controller.commit([grow(ROWS)], "api");
+      controller.commit([room(ROWS)], "api");
       controller.commit([write("a", ROWS + 3, 1)], "api");
       controller.commit([write("a", ROWS + 3, 2)], "api");
-      controller.applyRemoteOperations([grow(ROWS)]);
+      controller.applyRemoteOperations([room(ROWS)]);
       controller.undo();
       expect(store.getCell(cell("a", ROWS + 3, 0)).resolved).toBe(1);
       controller.undo();
@@ -320,12 +329,13 @@ describe("growing a sheet at its end", () => {
         at: ROWS - 5,
         count: 5,
         atEnd: true,
+        automatic: true,
       };
       const { store, controller } = make_document();
       controller.applyRemoteOperations([take]);
       expect(controller.applyRemoteOperations([take]).status).toBe("applied");
       expect(size(store)[0]).toBe(ROWS - 5);
-      controller.applyRemoteOperations([grow(ROWS)]);
+      controller.applyRemoteOperations([room(ROWS)]);
       expect(size(store)[0]).toBe(ROWS + 10);
       controller.applyRemoteOperations([take]);
       expect(size(store)[0]).toBe(ROWS + 10);
@@ -333,9 +343,22 @@ describe("growing a sheet at its end", () => {
       store.dispose();
     });
 
+    test("rows that both added on purpose stay two people's rows", () => {
+      const mine = [grow(ROWS), write("a", ROWS + 3, 1)];
+      const rebased = rebaseDocumentOperations(mine, [grow(ROWS), write("a", ROWS + 3, 2)]);
+      expect(rebased.status).toBe("rebased");
+      const { store, controller } = make_document();
+      controller.applyRemoteOperations([grow(ROWS), write("a", ROWS + 3, 2)]);
+      if (rebased.status === "rebased") controller.commit([...rebased.operations], "api");
+      const values = [ROWS + 3, ROWS + 13].map((row) => store.getCell(cell("a", row, 0)).resolved);
+      expect([size(store)[0], values]).toEqual([ROWS + 20, [2, 1]]);
+      controller.destroy();
+      store.dispose();
+    });
+
     test("an edit on its way keeps its place", () => {
-      const own = [grow(ROWS), write("a", ROWS + 3, 1)];
-      expect(rebaseDocumentOperations(own, [grow(ROWS)])).toEqual({
+      const own = [room(ROWS), write("a", ROWS + 3, 1)];
+      expect(rebaseDocumentOperations(own, [room(ROWS)])).toEqual({
         status: "rebased",
         operations: own,
       });

@@ -2558,7 +2558,13 @@ const ON_SHEET: OperationSchema = { fields: fieldRules({ sheet: "id" }) };
 const SHEET_ITEM_ID: OperationSchema = { fields: fieldRules({ sheet: "id", id: "id" }) };
 const ITEM_ID: OperationSchema = { fields: fieldRules({ id: "id" }) };
 const RESIZE: OperationSchema = {
-  fields: fieldRules({ sheet: "id", at: "index", count: "count", atEnd: "boolean?" }),
+  fields: fieldRules({
+    sheet: "id",
+    at: "index",
+    count: "count",
+    atEnd: "boolean?",
+    automatic: "boolean?",
+  }),
 };
 const AXIS_MOVE: OperationSchema = {
   fields: fieldRules({ sheet: "id", from: "index", count: "count", to: "index" }),
@@ -2587,7 +2593,9 @@ const OPERATION_SCHEMAS: Readonly<Record<DocumentOp["op"], OperationSchema>> = {
   addRows: RESIZE,
   removeRows: RESIZE,
   moveRows: AXIS_MOVE,
-  addColumns: { fields: fieldRules({ sheet: "id", at: "index", atEnd: "boolean?" }) },
+  addColumns: {
+    fields: fieldRules({ sheet: "id", at: "index", atEnd: "boolean?", automatic: "boolean?" }),
+  },
   removeColumns: RESIZE,
   moveColumns: AXIS_MOVE,
   setColumn: on_sheet_at("col", "index"),

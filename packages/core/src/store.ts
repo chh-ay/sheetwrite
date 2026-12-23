@@ -6,7 +6,7 @@
 // panels read and write through it.
 
 import { atomicBatchLimits, isAtomicBatch, markAtomicBatch } from "./atomic-batch.js";
-import { settledAtEnds } from "./axis-resize.js";
+import { settledResizes } from "./axis-resize.js";
 import { readBlockArraysOnce } from "./block-ingress.js";
 import { chartSourceRanges } from "./chart-definition.js";
 import { dashboardFields } from "./dashboard.js";
@@ -1156,7 +1156,7 @@ export class SheetwriteStore implements Store {
         ? { commitReason: reason_or_options }
         : reason_or_options;
     const source = options.source ?? "local";
-    const tx = source === "remote" ? this.settled_at_ends(input) : input;
+    const tx = source === "remote" ? this.settled_resizes(input) : input;
     if (tx.patches.length === 0 && input.patches.length > 0) {
       return { status: "applied", epoch: this.epoch, transaction: tx };
     }
@@ -1517,8 +1517,8 @@ export class SheetwriteStore implements Store {
     return undefined;
   }
 
-  private settled_at_ends(tx: Transaction): Transaction {
-    const patches = settledAtEnds(tx.patches, (id, axis) => {
+  private settled_resizes(tx: Transaction): Transaction {
+    const patches = settledResizes(tx.patches, (id, axis) => {
       const sheet = this.engine.sheets.find(id);
       return axis === "row" ? sheet?.rowCount : sheet?.columns.length;
     });

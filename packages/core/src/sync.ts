@@ -20,10 +20,10 @@ import {
 } from "./errors.js";
 import { JsonByteLengthError } from "./json-bytes.js";
 import { upgradeOldCommit } from "./old-saves.js";
+import { beforePendingEdits } from "./pending-edits.js";
 import { cloneJsonValue } from "./plain-data.js";
 import { changesStructure, type RebaseConflict, rebaseDocumentOperations } from "./rebase.js";
 import { restoreProvenanceOf } from "./restore-commit.js";
-import { withoutPendingMarks } from "./store/spill-holders.js";
 import {
   connectionFailure,
   sendsLocalEdits,
@@ -1032,9 +1032,9 @@ export class SyncCoordinator {
       return reload("structural-change");
     }
 
-    // Without structural changes no coordinate moves: each pending commit only
-    // needs to touch other cells and sheets than the server versions it did not
-    // see. Work queued after the conflict has the head as its base but saw only
+    // Then no coordinate moves: each pending commit only needs to touch other
+    // cells and sheets than the server versions it did not see, and none in the
+    // last rows or columns that one of them took away. Work queued after the conflict has the head as its base but saw only
     // what the Grid applied.
     for (const record of records) {
       const seen = Math.min(record.baseVersion, applied_version);
@@ -1053,15 +1053,9 @@ export class SyncCoordinator {
     for (const group of group_atomic_batches(
       missed.filter((entry) => entry.version > applied_version),
     )) {
-      const operations = withoutPendingMarks(
-        group.flatMap((entry) => entry.operations as DocumentOp[]),
-        this.queue.toArray(),
-      );
+      const operations = group.flatMap((entry) => entry.operations as DocumentOp[]);
       if (operations.length === 0) continue;
-      const outcome = this.grid.applyRemoteOperations(
-        group.length > 1 ? markAtomicBatch(operations) : operations,
-      );
-      if (outcome.status !== "applied") return reload("rejected");
+      if (!this.applies_before_pending(operations, group.length > 1)) return reload("rejected");
       for (const entry of group) {
         this.emit({ type: "remote-applied", operation: cloneVersionedOperation(entry) });
       }
@@ -1083,6 +1077,19 @@ export class SyncCoordinator {
     this.emit({ type: "recovered", serverVersion: this.version, pending: this.pendingCommits() });
     await this.drain_gap_buffer();
     return { status: "recovered", serverVersion: this.version };
+  }
+
+  /** Whether the grid, which shows the pending commits already, takes someone else's operations. */
+  private applies_before_pending(operations: readonly DocumentOp[], is_batch: boolean): boolean {
+    const left = beforePendingEdits(operations, this.queue.toArray(), (id, axis) => {
+      const sheet = this.grid.store.getWorkbook().sheets.find((stored) => stored.id === id);
+      return axis === "row" ? sheet?.rowCount : sheet?.columns.length;
+    });
+    // The pending commits have done all of it.
+    if (left.length === 0) return true;
+
+    const patches = is_batch ? markAtomicBatch(left) : left;
+    return this.grid.applyRemoteOperations(patches).status === "applied";
   }
 
   /** Durably moves every pending commit onto `version`, in queue order. */
@@ -1818,14 +1825,7 @@ export class SyncCoordinator {
     }
 
     if (operation.operations.length > 0) {
-      const outcome = this.grid.applyRemoteOperations(
-        withoutPendingMarks(operation.operations, this.queue.toArray()),
-      );
-      if (
-        outcome.status === "conflict" ||
-        outcome.status === "rejected" ||
-        outcome.status === "noop"
-      ) {
+      if (!this.applies_before_pending(operation.operations, false)) {
         this.reject_inbound(
           new SyncProtocolError(
             "remote-operations-rejected",
@@ -1934,19 +1934,9 @@ export class SyncCoordinator {
       return this.version >= last.version;
     }
 
-    const operations = markAtomicBatch(
-      withoutPendingMarks(
-        assembly.members.flatMap((member) => member.operations as DocumentOp[]),
-        this.queue.toArray(),
-      ),
-    );
+    const operations = assembly.members.flatMap((member) => member.operations as DocumentOp[]);
     if (operations.length > 0) {
-      const outcome = this.grid.applyRemoteOperations(operations);
-      if (
-        outcome.status === "conflict" ||
-        outcome.status === "rejected" ||
-        outcome.status === "noop"
-      ) {
+      if (!this.applies_before_pending(operations, true)) {
         this.reject_inbound(
           new SyncProtocolError(
             "remote-operations-rejected",

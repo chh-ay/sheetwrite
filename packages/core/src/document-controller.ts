@@ -714,6 +714,7 @@ export class DocumentController {
             at: patch.at,
             count: patch.columns.length,
             ...(patch.atEnd ? { atEnd: true } : {}),
+            ...(patch.automatic ? { automatic: true } : {}),
           },
         ];
 
@@ -735,6 +736,7 @@ export class DocumentController {
             at: patch.at,
             columns: this.snapshot_columns(patch.sheet, patch.at, patch.count),
             ...(patch.atEnd ? { atEnd: true } : {}),
+            ...(patch.automatic ? { automatic: true } : {}),
           },
           ...(range ? cells.range(range) : []),
           ...this.chart_restores(patch.sheet, { includeOwned: true }),

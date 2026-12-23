@@ -1001,13 +1001,47 @@ export type DocumentOp =
    * Insert or remove rows; references follow, as in Excel. With `atEnd`, the
    * sheet only grows or shrinks and every formula stays as written. The rows are
    * then the last ones, and `removeRows` is refused when one of them holds data.
+   *
+   * `automatic`, together with `atEnd`, is for rows that an edit needs, such as those below a
+   * paste, a spill or a pivot table, and not for rows that a person asks for. It means that the
+   * sheet has at least `at + count` rows. When two people's edits need more rows at the same time,
+   * the sheet gets enough for the longer one, while `atEnd` alone adds the rows of both.
+   * `removeRows` then leaves rows that hold data, or that others have added to, without a refusal.
    */
-  | { op: "addRows"; sheet: SheetId; at: number; count: number; atEnd?: boolean }
-  | { op: "removeRows"; sheet: SheetId; at: number; count: number; atEnd?: boolean }
+  | {
+      op: "addRows";
+      sheet: SheetId;
+      at: number;
+      count: number;
+      atEnd?: boolean;
+      automatic?: boolean;
+    }
+  | {
+      op: "removeRows";
+      sheet: SheetId;
+      at: number;
+      count: number;
+      atEnd?: boolean;
+      automatic?: boolean;
+    }
   | { op: "moveRows"; sheet: SheetId; from: number; count: number; to: number }
   /** Insert or remove columns; `atEnd` as for rows. */
-  | { op: "addColumns"; sheet: SheetId; at: number; columns: Column[]; atEnd?: boolean }
-  | { op: "removeColumns"; sheet: SheetId; at: number; count: number; atEnd?: boolean }
+  | {
+      op: "addColumns";
+      sheet: SheetId;
+      at: number;
+      columns: Column[];
+      atEnd?: boolean;
+      automatic?: boolean;
+    }
+  | {
+      op: "removeColumns";
+      sheet: SheetId;
+      at: number;
+      count: number;
+      atEnd?: boolean;
+      automatic?: boolean;
+    }
   | { op: "moveColumns"; sheet: SheetId; from: number; count: number; to: number }
   /**
    * Move the cells of `range` so that its top-left cell lands on `to`, which

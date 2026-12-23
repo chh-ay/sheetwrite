@@ -4,6 +4,7 @@
 // Callers: `SyncCoordinator` and the sync entry point.
 
 import { remapFormulaA1Refs } from "./a1.js";
+import { isAutomaticResize } from "./axis-resize.js";
 import { chartTouchesSheet, isChartLiteral } from "./chart-definition.js";
 import { mapPredicateFormulas, ruleAreas, ruleWithAreas } from "./conditional-format.js";
 import { boxesOverlap } from "./dashboard.js";
@@ -111,7 +112,7 @@ export function rebaseDocumentOperations(
     for (let local_index = 0; local_index < operations.length && carried; local_index++) {
       let local = operations[local_index]!;
       // Read before the transform: the next local operation is written after this one.
-      const local_change = changesStructure(local) ? structural_change(local) : null;
+      const local_change = structural_change(local);
       if (axis_change) {
         if (axis_change.kind !== "move") {
           if (!owned.has(local)) {
@@ -201,18 +202,15 @@ function conflict(
   };
 }
 
-/** Whether an operation inserts, deletes, or moves rows or columns, or moves a block of cells. */
+/** Whether an operation inserts, deletes or moves rows or columns, or moves a block of cells. The room that an edit needs isn't one. */
 export function changesStructure(operation: DocumentOp): boolean {
-  return (isAxisEdit(operation) && !grows_at_end(operation)) || operation.op === "moveCells";
-}
-
-/** Whether an operation only makes a sheet longer or wider, which moves nothing. */
-function grows_at_end(operation: DocumentOp): boolean {
-  return (operation.op === "addRows" || operation.op === "addColumns") && operation.atEnd === true;
+  if (operation.op === "moveCells") return true;
+  return isAxisEdit(operation) && !isAutomaticResize(operation);
 }
 
 function structural_change(operation: DocumentOp): AxisChange | null {
-  if (grows_at_end(operation)) return null;
+  const adds = operation.op === "addRows" || operation.op === "addColumns";
+  if (adds && isAutomaticResize(operation)) return null;
 
   switch (operation.op) {
     case "addRows":

@@ -16,6 +16,23 @@ export function addBlankRows(
   return { op: "addRows", sheet: sheet.id, at, count, atEnd: at === sheet.rowCount };
 }
 
+/** The operation that gives a sheet the `rows` that an edit needs, more than it has. */
+export function growToRows(
+  sheet: Pick<Sheet, "id" | "rowCount">,
+  rows: number,
+): Extract<DocumentOp, { op: "addRows" }> {
+  return { ...addBlankRows(sheet, sheet.rowCount, rows - sheet.rowCount), automatic: true };
+}
+
+/** {@link growToRows} for columns. */
+export function growToColumns(
+  sheet: Pick<Sheet, "id" | "columns">,
+  columns: number,
+): Extract<DocumentOp, { op: "addColumns" }> {
+  const { length } = sheet.columns;
+  return { ...addBlankColumns(sheet, length, columns - length), automatic: true };
+}
+
 /** {@link addBlankRows} for columns, each with a key that the sheet does not use. */
 export function addBlankColumns(
   sheet: Pick<Sheet, "id" | "columns">,
