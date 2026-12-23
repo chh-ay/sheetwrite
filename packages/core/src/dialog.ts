@@ -18,7 +18,9 @@ import { EDIT_SURFACE_ATTRIBUTE } from "./editor-textarea.js";
 import { leave, setMotionOrigin } from "./motion.js";
 import { checkStylePart } from "./style-parts.js";
 import type { IconOverrides } from "./types/grid.js";
+import type { PaintedStyle } from "./types/painted-style.js";
 import type { Theme } from "./types/render.js";
+import type { Style } from "./types/style.js";
 import { seedWidgetTheme } from "./widget-theme.js";
 
 /** One button in a dialog's button row. */

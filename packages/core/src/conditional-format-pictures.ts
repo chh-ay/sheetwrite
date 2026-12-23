@@ -5,11 +5,8 @@
 // them; their colours are the rule's own, so they are set inline.
 
 import { h } from "./dom.js";
-import type {
-  CellStyle,
-  ConditionalFormatPredicate,
-  ConditionalIconSetName,
-} from "./types/cell.js";
+import type { ConditionalFormatPredicate, ConditionalIconSetName } from "./types/cell.js";
+import type { PaintedStyle } from "./types/painted-style.js";
 
 /** Excel's icon sets and their names, in its gallery order: Directional, Shapes, Indicators, Ratings. */
 export const ICON_SET_NAMES: readonly (readonly [ConditionalIconSetName, string])[] = [
@@ -95,7 +92,7 @@ function icons(set: ConditionalIconSetName, reverse: boolean): HTMLElement {
 }
 
 /** Sample text in `style`, as the Format column and Preview show it. */
-function sample(style: CellStyle): HTMLElement {
+function sample(style: PaintedStyle): HTMLElement {
   const box = picture("style");
   box.textContent = "AaBbCcYyZz";
   if (style.color !== undefined) box.style.color = style.color;
@@ -105,13 +102,13 @@ function sample(style: CellStyle): HTMLElement {
   const lines = [style.underline ? "underline" : "", style.strikethrough ? "line-through" : ""];
   const decoration = lines.filter((line) => line !== "").join(" ");
   if (decoration !== "") box.style.textDecoration = decoration;
-  const border = style.border?.all ?? style.border?.top;
+  const border = style.border?.top;
   if (border !== undefined) box.style.border = `1px solid ${border.color ?? "currentColor"}`;
   return box;
 }
 
 /** A picture of what a rule draws: its bar, scale or icons, else its style on sample text. */
-export function rulePicture(when: ConditionalFormatPredicate, style: CellStyle): HTMLElement {
+export function rulePicture(when: ConditionalFormatPredicate, style: PaintedStyle): HTMLElement {
   switch (when.kind) {
     case "dataBar":
       return bars(when.color, when.gradient !== false, when.borderColor);

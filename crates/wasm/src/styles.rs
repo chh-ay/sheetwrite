@@ -54,13 +54,25 @@ impl CellStore {
 pub fn style_look(style: &str, theme: Option<String>) -> Result<String, JsError> {
     let look = || {
         let colors: Option<ThemePalette> = theme.as_deref().map(from_json).transpose()?;
-        let style: Style = from_json(style)?;
-        Ok(style.painted_as_json(&colors.unwrap_or_default()))
+        let format: Style = from_json(style)?;
+        Ok(format.painted_as_json(&colors.unwrap_or_default()))
     };
     look().map_err(|error| told(&error))
 }
 
+/// What is wrong with a style, or nothing. The first line is the path of the property,
+/// empty for the whole style; the rest says it in words.
+#[must_use]
+#[wasm_bindgen(js_name = styleProblem)]
+pub fn style_problem_of(style: &str) -> Option<String> {
+    let error = from_json::<Style>(style).err()?;
+    let problem = style_problem(&error);
+    let path = error.field().unwrap_or_default();
+    Some(format!("{path}\n{} {}", problem.message, problem.hint))
+}
+
 /// The code of a number format that Excel has built in, by its number.
+#[must_use]
 #[wasm_bindgen(js_name = builtInFormatCode)]
 pub fn built_in_format_code(number: u8) -> Option<String> {
     let format = BuiltInFormat::new(number)?;

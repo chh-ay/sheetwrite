@@ -163,9 +163,9 @@ export class FillController {
     const col = !vertical && end.c0 < source.rect.c0 ? end.c0 : end.c1;
     const write = this.write(plan, row, col);
     if (write.value.kind === "error") return write.value.error;
-    return write.value.kind === "literal"
-      ? cellDisplayText(write.value.value, write.style.numberFormat)
-      : null;
+    if (write.value.kind !== "literal") return null;
+    const shown = shownFormat(write.style, this.deps.sheet().columns[col]);
+    return cellDisplayText(write.value.value, formatCode(shown.numberFormat));
   }
 
   /**

@@ -22,7 +22,6 @@ import { selectionRanges } from "../panels/chart-model.js";
 import { selectionCell } from "../selection.js";
 import { normalizedRange, rangesIntersect } from "../store/ranges.js";
 import type {
-  CellStyle,
   ConditionalDatePeriod,
   ConditionalFormatPredicate,
   ConditionalFormatRule,
@@ -31,6 +30,8 @@ import type {
 } from "../types/cell.js";
 import type { Range } from "../types/coordinates.js";
 import type { Grid } from "../types/grid.js";
+import { PLAIN_LOOK } from "../types/painted-style.js";
+import type { Style } from "../types/style.js";
 import { subtractRanges } from "../validation-transfer.js";
 import type { RibbonCommandItem, RibbonMenuItem, RibbonMenuSpec } from "./command-spec.js";
 
@@ -372,7 +373,7 @@ const BAR_COLORS: readonly (readonly [string, string])[] = [
 /** A preset row: its picture is the rule's own, and a pick adds the rule. */
 const preset_item = (label: string, when: ConditionalFormatPredicate): RibbonMenuItem => ({
   label,
-  thumbnail: () => rulePicture(when, {}),
+  thumbnail: () => rulePicture(when, PLAIN_LOOK),
   run: preset(when),
 });
 

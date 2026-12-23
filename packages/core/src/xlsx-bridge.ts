@@ -192,9 +192,6 @@ export function hasXlsxWorkbookBackend(): boolean {
   return xlsxWorkbookBackend() !== null;
 }
 
-/** The border widths that Excel has too; any other is kept beside the file's own formats. */
-const EXCEL_BORDER_WIDTHS = [undefined, 1, 2];
-
 /**
  * Whether the export does more with the cells of a sheet than write them, which the engine does
  * without a copy. Then the snapshot has them as well.
@@ -207,14 +204,9 @@ function cells_read_from(
   const is_checked =
     source !== undefined &&
     (!hasAdmittedXlsxSource(store) || source.graphs.some(({ dataModel: kept }) => kept));
-  const has_other_width = engine
-    .styleTable()
-    .some(({ border }) =>
-      Object.values(border ?? {}).some(({ width }) => !EXCEL_BORDER_WIDTHS.includes(width)),
-    );
   // A pivot table's part lists the values of its source, which may be another sheet.
   const has_pivot = sheets.some(({ pivots }) => (pivots?.length ?? 0) > 0);
-  if (model !== undefined || has_pivot || is_checked || has_other_width) return () => true;
+  if (model !== undefined || has_pivot || is_checked) return () => true;
 
   return (sheet) =>
     isDashboard(sheet) ||

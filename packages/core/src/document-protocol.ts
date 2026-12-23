@@ -12,7 +12,7 @@ import { cellErrorCode } from "./cell-error.js";
 import { isCellFontFamily, MAX_FONT_FAMILY_LENGTH } from "./cell-style-fields.js";
 import {
   assertColumnFormats,
-  validateCellStyle,
+  validateStyle,
   validateColumnFormat,
 } from "./cell-style-validation.js";
 import {
@@ -1871,9 +1871,9 @@ function validate_cell_shape(
     }
   }
   const style = ownValue(cell, "style");
-  if (style === undefined || valid_styles?.has(style)) return;
+  if (style === undefined || style === null || valid_styles?.has(style)) return;
   const error_count = errors.length;
-  validateCellStyle(style, `${path}.style`, errors);
+  validateStyle(style, `${path}.style`, errors);
   if (errors.length === error_count) valid_styles?.add(style);
 }
 
@@ -1954,9 +1954,9 @@ function is_valid_walked_cell(
   if (!valid) return false;
 
   const style = read(entry, "style");
-  if (style === undefined || valid_styles.has(style)) return true;
+  if (style === undefined || style === null || valid_styles.has(style)) return true;
   const style_errors: DocumentValidationError[] = [];
-  validateCellStyle(style, "", style_errors, read);
+  validateStyle(style, "", style_errors);
   if (style_errors.length > 0) return false;
   valid_styles.add(style);
   return true;
@@ -1983,7 +1983,7 @@ function validate_conditional_format_shape(
     validate_range_shape(range, `${path}.ranges[${index}]`, errors);
   });
   validate_conditional_predicate(ownValue(format, "when"), `${path}.when`, errors);
-  validateCellStyle(ownValue(format, "style"), `${path}.style`, errors);
+  validateStyle(ownValue(format, "style"), `${path}.style`, errors);
   checkField(format, path, errors, "stopIfTrue", "boolean?");
 }
 
@@ -2432,7 +2432,7 @@ function validate_block_shape(
       ? undefined
       : arrayAt(style_table_value, `${path}.styleTable`, errors);
   style_table?.forEach((style, index) => {
-    validateCellStyle(style, `${path}.styleTable[${index}]`, errors);
+    if (style !== null) validateStyle(style, `${path}.styleTable[${index}]`, errors);
   });
 
   const style_ids_value = ownValue(block, "styleIds");
@@ -2550,7 +2550,7 @@ export function validateDocumentOperationShape(
       validate_address(ownValue(operation, "addr"), `${path}.addr`, errors);
       validate_cell_value_shape(ownValue(operation, "value"), `${path}.value`, errors);
       const style = ownValue(operation, "style");
-      if (style !== undefined) validateCellStyle(style, `${path}.style`, errors);
+      if (style !== undefined && style !== null) validateStyle(style, `${path}.style`, errors);
       break;
     }
 
@@ -2574,7 +2574,7 @@ export function validateDocumentOperationShape(
     case "setRangeStyle": {
       validate_range_shape(ownValue(operation, "range"), `${path}.range`, errors);
       const style = ownValue(operation, "style");
-      if (style !== null) validateCellStyle(style, `${path}.style`, errors);
+      if (style !== null) validateStyle(style, `${path}.style`, errors);
       break;
     }
 

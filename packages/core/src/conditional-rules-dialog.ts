@@ -31,6 +31,7 @@ import type {
   ConditionalThreshold,
 } from "./types/cell.js";
 import type { Range, SheetId } from "./types/coordinates.js";
+import type { Style } from "./types/style.js";
 
 /** The grid's dialog code, loaded once per command before any dialog builds. */
 interface LoadedUi {
@@ -872,7 +873,7 @@ async function rule_editor(
   const refresh_preview = (): void => {
     const when = panel.read();
     preview_slot.replaceChildren(
-      rulePicture(typeof when === "string" ? { kind: "noBlanks" } : when, style),
+      rulePicture(typeof when === "string" ? { kind: "noBlanks" } : when, host.lookOf(style)),
     );
     if (!open) return;
     show_on_sheet(typeof when === "string" ? null : { when, style: panel.styled() ? style : {} });
@@ -1110,7 +1111,7 @@ export async function manageRulesCommand(context: RulesDialogContext): Promise<v
       const picture = h(
         "span",
         { role: "gridcell", class: "sheetwrite-rules-format" },
-        rulePicture(entry.rule.when, entry.rule.style),
+        rulePicture(entry.rule.when, context.host.lookOf(entry.rule.style)),
       );
       const applies = text_box(applies_to_text(entry.rule, context), "Applies to");
       // A phone's compact row shows the reference as text; the selected row
