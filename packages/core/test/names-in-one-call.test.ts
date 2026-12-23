@@ -107,3 +107,54 @@ test("a commit skips a name the engine can't take, and undo and redo leave no tr
   controller.destroy();
   store.dispose();
 });
+
+test("names read through a sheet come back when its rename and removal are undone", () => {
+  const store = new SheetwriteStore(
+    workbook([
+      { name: "Rate", formula: "=7" },
+      { name: "Uses", formula: "=Other!Rate+Other!Own" },
+      { name: "Own", scope: "b", formula: "=8" },
+    ]),
+  );
+  const controller = controller_of(store);
+  const sources = ["=Other!Rate", "=Other!Own", "=Uses", "=IFERROR(Other!Rate,-1)"];
+  controller.commit(
+    sources.map((src, row) => formula(row, src)),
+    "api",
+  );
+
+  const state = () => ({
+    snapshot: store.exportSnapshot(),
+    shown: sources.map((_, row) => {
+      const cell = store.getCell({ sheet: "a", row, col: 0 });
+      return cell.error ?? cell.resolved;
+    }),
+  });
+  const states = [state()];
+  const edits: DocumentOp[] = [
+    { op: "renameSheet", sheet: "b", name: "Plan" },
+    { op: "removeSheet", sheet: "b" },
+  ];
+  for (const edit of edits) {
+    controller.commit([edit], "api");
+    states.push(state());
+  }
+
+  const [original, renamed, removed] = states;
+  expect(original?.shown).toEqual([7, 8, 15, 7]);
+  expect(renamed?.shown).toEqual([7, 8, 15, 7]);
+  expect(removed?.shown).toEqual(["#REF!", "#REF!", "#REF!", -1]);
+  for (let round = 0; round < 2; round += 1) {
+    controller.undo();
+    expect(state()).toEqual(renamed!);
+    controller.undo();
+    expect(state()).toEqual(original!);
+    controller.redo();
+    expect(state()).toEqual(renamed!);
+    controller.redo();
+    expect(state()).toEqual(removed!);
+  }
+
+  controller.destroy();
+  store.dispose();
+});
