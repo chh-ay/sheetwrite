@@ -528,7 +528,7 @@ impl Reader<'_> {
                 })
                 .flatten();
             let array = match short {
-                Some(matrix) => Some(Ok(matrix)),
+                Some(found) => Some(Ok(found.matrix)),
                 None => self
                     .store
                     .eval_dynamic_array(argument, self.sheet, pass, depth + 1),

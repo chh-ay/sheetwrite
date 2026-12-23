@@ -214,7 +214,7 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Result<Operand, FormulaError> {
-        match self.eval_dynamic_array(ast, sheet, pass, depth + 1) {
+        match self.eval_array(ast, sheet, pass, depth + 1) {
             Some(matrix) => matrix.map(Operand::Array),
             None => Ok(Operand::Scalar(self.eval_ast(ast, sheet, pass, depth + 1))),
         }

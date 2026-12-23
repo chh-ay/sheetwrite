@@ -10,7 +10,7 @@ use rustc_hash::FxHashMap;
 use std::rc::Rc;
 
 use crate::calc::{Ast, Func, LAMBDA_CALL};
-use crate::convert::usize_from_u32;
+use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{FormulaError, FormulaResult, Value};
@@ -83,6 +83,15 @@ impl Cut {
         }
         Ok(kept)
     }
+}
+
+/// Whether FILTER's mask is false in its last row, which stands for all later
+/// ones.
+fn leaves_out_the_last(include: &EvalMatrix) -> bool {
+    include
+        .values
+        .last()
+        .is_some_and(|last| matches!(bool_from_value(last), Ok(false)))
 }
 
 fn check_filter_size(array: Extent, include_cells: usize) -> FormulaResult<()> {
@@ -227,7 +236,9 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Option<Result<EvalMatrix, FormulaError>> {
-        self.eval_array(ast, sheet, pass, depth)
+        self.repeated_end_array(ast, EvalAt::new(sheet, depth), pass)
+            .map(Ok)
+            .or_else(|| self.eval_array(ast, sheet, pass, depth))
     }
 
     /// An array expression as rows of one base. The row steps (FILTER, SORT,
@@ -586,6 +597,18 @@ impl CellStore {
         if !(2..=3).contains(&arguments.len()) {
             return Err(FormulaError::Value);
         }
+
+        let at = EvalAt::new(sheet, depth + 1);
+        if let Some(copies) = self.shortened_rows(2, arguments, at, pass) {
+            let array = self.eval_rows_arg(&copies[0], sheet, pass, depth + 1);
+            let include = self.eval_array_matrix_arg(&copies[1], sheet, pass, depth + 1);
+            if let (Ok(array), Ok(include)) = (array, include) {
+                if include.columns == 1 && leaves_out_the_last(&include) {
+                    return self.filter_by(arguments, array, &include, at, pass);
+                }
+            }
+        }
+
         let known_include = self.argument_bound(&arguments[1], sheet).known();
         self.check_known_size(&arguments[0], sheet, |array| {
             check_filter_size(array, known_include.map_or(0, Extent::cells))
@@ -593,6 +616,19 @@ impl CellStore {
 
         let array = self.eval_rows_arg(&arguments[0], sheet, pass, depth + 1)?;
         let include = self.eval_array_matrix_arg(&arguments[1], sheet, pass, depth + 1)?;
+        self.filter_by(arguments, array, &include, at, pass)
+    }
+
+    /// The rows or columns of `array` that `include` marks, or the third
+    /// argument when it marks none.
+    fn filter_by(
+        &self,
+        arguments: &[Ast],
+        array: ValueRows,
+        include: &EvalMatrix,
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> Result<ValueRows, FormulaError> {
         let (array_rows, array_cols) = array.shape();
         check_filter_size(array.extent(), include.values.len())?;
         array.validate_copies(2)?;
@@ -616,7 +652,7 @@ impl CellStore {
             return Ok(ValueRows::matrix(EvalMatrix::new(
                 1,
                 1,
-                vec![self.scalar_array_arg(empty, sheet, pass, depth + 1)],
+                vec![self.scalar_array_arg(empty, at.sheet, pass, at.depth)],
             )));
         }
         if filter_rows {
@@ -715,6 +751,15 @@ impl CellStore {
             return Err(FormulaError::Value);
         }
         let arguments_at = EvalAt::new(sheet, depth + 1);
+        // Many equal rows at the end give one, like the first of them.
+        let keeps_repeats_once = arguments[1..]
+            .iter()
+            .all(|option| matches!(option, Ast::Missing | Ast::Bool(false)));
+        let copies = keeps_repeats_once
+            .then(|| self.shortened_rows(1, arguments, arguments_at, pass))
+            .flatten();
+        let arguments = copies.as_deref().unwrap_or(arguments);
+
         let option =
             self.optional_bool_array_arg(optional_ast(arguments, 1), false, arguments_at, pass);
         if let Ok(by_col) = option {
@@ -860,6 +905,18 @@ impl CellStore {
         if matches!(arguments[0], Ast::Missing) {
             return Err(FormulaError::Value);
         }
+
+        // The first rows are those of a short copy, when it has that many.
+        let first_rows = match (cut, &arguments[1]) {
+            (Cut::Take, &Ast::Num(count)) if count >= 1.0 => Some(count),
+            _ => None,
+        };
+        let copies = first_rows.and_then(|count| {
+            let copies = self.shortened_rows(1, arguments, at.deeper(), pass)?;
+            let Extent { rows, .. } = self.argument_bound(&copies[0], sheet).known()?;
+            (count <= f64::from(u32_from_usize(rows))).then_some(copies)
+        });
+        let arguments = copies.as_deref().unwrap_or(arguments);
 
         let source = self.eval_rows_arg(&arguments[0], sheet, pass, depth + 1)?;
         let row_count = self.cut_count(optional_ast(arguments, 1), at, pass)?;

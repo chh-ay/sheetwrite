@@ -23,7 +23,7 @@ use crate::calc::{value_args, Ast, BinaryOperator, ChainStep, Func, Op, Operator
 use crate::convert::u32_from_usize;
 use crate::store::names::NameScope;
 use crate::store::CellStore;
-use crate::types::{CellRange, FormulaError, Value};
+use crate::types::{CellRange, EvalResult, FormulaError, Value};
 
 /// What a function does with the last row, which stands for all later ones.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -32,19 +32,30 @@ pub(super) enum Reduction {
     Sum,
     /// It reads the numbers, however many there are.
     Numbers,
-    /// It gives the same for one value as for many equal ones.
-    Extreme,
+    /// It joins the texts, where empty ones change nothing.
+    Texts,
+    /// It gives the same for one value as for many equal ones, such as `MAX`
+    /// or a search from the top.
+    Repeats,
 }
 
 impl Reduction {
-    /// What `func` does with each of these `arguments`, when their size
-    /// doesn't matter to it.
-    pub(super) fn of(func: Func, arguments: &[Ast]) -> Option<Self> {
+    /// What `func` does with the argument at `index`, when its size doesn't
+    /// matter.
+    pub(super) fn of(func: Func, arguments: &[Ast], index: usize) -> Option<Self> {
         match func {
             Func::Sum => Some(Self::Sum),
             Func::SumProduct if arguments.len() == 1 => Some(Self::Sum),
             Func::Average | Func::Count => Some(Self::Numbers),
-            Func::Max | Func::Min | Func::And | Func::Or => Some(Self::Extreme),
+            Func::Max | Func::Min | Func::And | Func::Or => Some(Self::Repeats),
+            Func::Concat => Some(Self::Texts),
+            // The second argument says whether empty texts are left out.
+            Func::TextJoin
+                if index >= 2
+                    && matches!(arguments.get(1), Some(Ast::Missing | Ast::Bool(true))) =>
+            {
+                Some(Self::Texts)
+            }
             _ => None,
         }
     }
@@ -53,10 +64,13 @@ impl Reduction {
     /// each of these functions, or, in `COUNT`, isn't counted.
     fn ignores_copies_of(self, value: &Value) -> bool {
         match (self, value) {
-            (Self::Extreme, _) | (_, Value::Text(_) | Value::Bool(_) | Value::Blank) => true,
+            (Self::Repeats, _) | (_, Value::Blank) => true,
+            (Self::Texts, Value::Text(text)) => text.is_empty(),
+            (Self::Texts, Value::Bool(_)) => false,
+            (_, Value::Text(_) | Value::Bool(_)) => true,
             (_, Value::Error(_)) => true,
             (Self::Sum, Value::Number(number)) => *number == 0.0,
-            (Self::Numbers, Value::Number(_)) => false,
+            (Self::Numbers | Self::Texts, Value::Number(_)) => false,
         }
     }
 }
@@ -80,8 +94,14 @@ impl Axis {
         is_even: true,
     };
 
+    /// Where a range ends before another one, `#N/A` begins, so a copy has to
+    /// reach past that end. One line repeats and has none.
     fn add(&mut self, written: usize, stored: usize) {
-        self.is_even &= written == 1 || self.written == 1 || written == self.written;
+        if written != self.written && written != 1 && self.written != 1 {
+            self.is_even = false;
+            self.longest = self.longest.max(written.min(self.written));
+        }
+
         self.longest = self.longest.max(stored);
         self.written = self.written.max(written);
     }
@@ -159,11 +179,30 @@ impl Proof<'_> {
         })
     }
 
+    /// `SORT` moves rows, but empty ones stay at the end: they come last in
+    /// either order.
+    fn sorted_holds(&mut self, arguments: &[Ast]) -> bool {
+        let [source, options @ ..] = arguments else {
+            return false;
+        };
+        let sorts_rows = matches!(options.get(2), None | Some(Ast::Missing | Ast::Bool(false)));
+        let is_one_key = options
+            .iter()
+            .all(|option| !ast_produces_array(option, self.shapes));
+
+        sorts_rows
+            && is_one_key
+            && range_from_ast(source, self.names).is_some_and(|range| self.add_range(range))
+    }
+
     fn call_holds(&mut self, func: Func, arguments: &[Ast]) -> bool {
         match func {
             Func::If | Func::IfError | Func::IfNa | Func::Ifs | Func::Switch => {
                 arguments.iter().all(|argument| self.holds(argument))
             }
+            Func::Sort => self.sorted_holds(arguments),
+            // Each element is another number.
+            Func::RandBetween => false,
             Func::Row => arguments
                 .first()
                 .and_then(|reference| range_from_ast(reference, self.names))
@@ -256,24 +295,23 @@ impl Kept {
     }
 }
 
-/// An argument that a short copy can stand for.
+/// Expressions that short copies of one length can stand for.
 struct Shortened<'a> {
     store: &'a CellStore,
-    argument: &'a Ast,
     at: EvalAt,
     rows: Axis,
     columns: Axis,
 }
 
-impl Shortened<'_> {
-    /// `None` when nothing in the argument goes far past the data, or when it
-    /// isn't calculated element by element.
-    fn of<'a>(
+impl<'a> Shortened<'a> {
+    /// `None` when nothing in `parts` goes far past the data, or when one of
+    /// them isn't calculated element by element.
+    fn of(
         store: &'a CellStore,
-        argument: &'a Ast,
+        parts: &[&Ast],
         at: EvalAt,
         pass: &mut EvalPass<'_>,
-    ) -> Option<Shortened<'a>> {
+    ) -> Option<Self> {
         let names = store.name_scope(at.sheet);
         let mut proof = Proof {
             store,
@@ -283,7 +321,8 @@ impl Shortened<'_> {
             columns: Axis::EMPTY,
             has_list: false,
         };
-        if !proof.holds(argument) || !(proof.rows.is_cut() || proof.columns.is_cut()) {
+        let holds = parts.iter().all(|part| proof.holds(part));
+        if !holds || !(proof.rows.is_cut() || proof.columns.is_cut()) {
             return None;
         }
 
@@ -293,17 +332,68 @@ impl Shortened<'_> {
             has_list,
             ..
         } = proof;
-        let shortened = Shortened {
+        let shortened = Self {
             store,
-            argument,
             at,
             rows,
             columns,
         };
         let has_one_end = !has_list
-            || (columns.written == 1 && rows.is_even && shortened.ends_alike(argument, pass));
+            || (columns.written == 1
+                && rows.is_even
+                && parts.iter().all(|part| shortened.ends_alike(part, pass)));
 
         has_one_end.then_some(shortened)
+    }
+
+    /// The part of each range that a copy keeps.
+    fn kept(&self) -> Extent {
+        Extent {
+            rows: self.rows.written.min(self.rows.short()),
+            columns: self.columns.written.min(self.columns.short()),
+        }
+    }
+
+    /// The short copy of `part`, unless its size isn't that of the ranges.
+    fn copy_of(&self, part: &Ast, pass: &mut EvalPass<'_>) -> Option<EvalMatrix> {
+        let kept = self.kept();
+        self.matrix(Kept::Start(kept), part, pass)?
+            .ok()
+            .filter(|matrix| matrix.size() == kept)
+    }
+
+    /// `short` with its last row and column repeated up to the written size.
+    fn with_end(&self, short: &EvalMatrix) -> Option<EvalMatrix> {
+        let (rows, columns) = (self.rows.written, self.columns.written);
+        let cells = EvalMatrix::validate_shape(rows, columns, 1, 0).ok()?;
+        let mut values: Vec<Value> = Vec::new();
+        values.try_reserve_exact(cells).ok()?;
+
+        for row in short.values.chunks(short.columns) {
+            let last = row.last()?;
+            values.extend_from_slice(row);
+            values.extend(std::iter::repeat_n(last, columns - row.len()).cloned());
+        }
+        // Doubles what is there of the end.
+        let end = values.len() - columns;
+        while values.len() < cells {
+            let added = (values.len() - end).min(cells - values.len());
+            values.extend_from_within(end..end + added);
+        }
+
+        Some(EvalMatrix::new(rows, columns, values))
+    }
+
+    /// Whether `ignores` holds for each element that stands for later ones.
+    fn ends_ignored(&self, matrix: &EvalMatrix, ignores: impl Fn(&Value) -> bool) -> bool {
+        let mut lines = matrix.values.chunks(matrix.columns);
+        let last_column = || lines.clone().filter_map(<[Value]>::last);
+
+        (!self.columns.is_cut() || last_column().all(&ignores))
+            && (!self.rows.is_cut()
+                || lines
+                    .next_back()
+                    .is_some_and(|row| row.iter().all(&ignores)))
     }
 
     fn matrix(
@@ -315,7 +405,7 @@ impl Shortened<'_> {
         let EvalAt { sheet, depth } = self.at;
         let names = self.store.name_scope(sheet);
         let copy = kept.copy(part, pass.shapes(names), names);
-        self.store.eval_dynamic_array(&copy, sheet, pass, depth)
+        self.store.eval_array(&copy, sheet, pass, depth)
     }
 
     /// The value of `part` where the cells are empty.
@@ -412,7 +502,40 @@ fn is_product(chain: &OperatorChain) -> bool {
     })
 }
 
+/// An array without its empty end.
+pub(super) struct ShortArray {
+    pub(super) matrix: EvalMatrix,
+    /// The size with that end.
+    pub(super) written: Extent,
+}
+
 impl CellStore {
+    /// The array `ast`, calculated only as far as its elements differ. `None`
+    /// when it doesn't go far past the data, or when that isn't known.
+    pub(super) fn repeated_end_array(
+        &self,
+        ast: &Ast,
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> Option<EvalMatrix> {
+        let is_calculated = matches!(
+            ast,
+            Ast::Bin(..)
+                | Ast::Cmp(..)
+                | Ast::Neg(..)
+                | Ast::Pos(..)
+                | Ast::Percent(..)
+                | Ast::Chain(..)
+                | Ast::Func(..)
+        );
+        if !is_calculated {
+            return None;
+        }
+
+        let shortened = Shortened::of(self, &[ast], at, pass)?;
+        shortened.with_end(&shortened.copy_of(ast, pass)?)
+    }
+
     /// The array `argument` of a function that does `reduction`, without the
     /// empty end that changes nothing for it. `None` when the argument has no
     /// such end; then the caller calculates it in full.
@@ -422,34 +545,85 @@ impl CellStore {
         argument: &Ast,
         at: EvalAt,
         pass: &mut EvalPass<'_>,
-    ) -> Option<EvalMatrix> {
-        let shortened = Shortened::of(self, argument, at, pass)?;
-        let Shortened { rows, columns, .. } = shortened;
-        let extent = Extent {
-            rows: rows.written.min(rows.short()),
-            columns: columns.written.min(columns.short()),
-        };
-        let matrix = shortened
-            .matrix(Kept::Start(extent), argument, pass)?
-            .ok()?;
-        if matrix.size() != extent {
+    ) -> Option<ShortArray> {
+        // A range on its own is read in place.
+        if range_from_ast(argument, self.name_scope(at.sheet)).is_some() {
             return None;
         }
 
-        let last_row = matrix.values.chunks(matrix.columns).last()?;
-        let last_column = matrix
-            .values
-            .chunks(matrix.columns)
-            .filter_map(<[Value]>::last);
-        let is_settled = (!rows.is_cut()
-            || last_row
-                .iter()
-                .all(|value| reduction.ignores_copies_of(value)))
-            && (!columns.is_cut()
-                || last_column
-                    .into_iter()
-                    .all(|value| reduction.ignores_copies_of(value)));
+        let shortened = Shortened::of(self, &[argument], at, pass)?;
+        let matrix = shortened.copy_of(argument, pass)?;
+        let is_settled =
+            shortened.ends_ignored(&matrix, |value| reduction.ignores_copies_of(value));
 
-        is_settled.then_some(matrix)
+        is_settled.then(|| ShortArray {
+            matrix,
+            written: Extent {
+                rows: shortened.rows.written,
+                columns: shortened.columns.written,
+            },
+        })
+    }
+
+    /// `SUMPRODUCT` of arguments that go on past the data, when the products
+    /// there are zero.
+    pub(super) fn shortened_products(
+        &self,
+        arguments: &[Ast],
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> Option<EvalResult> {
+        let parts: Vec<&Ast> = arguments.iter().collect();
+        let shortened = Shortened::of(self, &parts, at, pass)?;
+        let kept = shortened.kept();
+        let mut products = vec![1.0; kept.cells()];
+        for part in parts {
+            // One value or another shape is #VALUE!; the general path says so.
+            let factors = shortened.copy_of(part, pass)?;
+            for (product, factor) in products.iter_mut().zip(&factors.values) {
+                match factor {
+                    Value::Number(number) => *product *= number,
+                    Value::Error(error) => return Some(Value::Error(*error)),
+                    Value::Text(_) | Value::Bool(_) | Value::Blank => *product = 0.0,
+                }
+            }
+        }
+
+        let products = products.into_iter().map(Value::Number).collect();
+        let products = EvalMatrix::new(kept.rows, kept.columns, products);
+        let is_settled = shortened.ends_ignored(&products, |product| {
+            Reduction::Sum.ignores_copies_of(product)
+        });
+        is_settled.then(|| {
+            let numbers = products.values.iter().map(|product| match product {
+                Value::Number(number) => *number,
+                _ => 0.0,
+            });
+            Value::number(numbers.sum())
+        })
+    }
+
+    /// The arguments of `FILTER`, `UNIQUE` or `TAKE` with fewer rows, when
+    /// `parts`, the first of them, go on past the data. The caller checks that
+    /// the last row, which stands for all later ones, changes nothing.
+    pub(super) fn shortened_rows(
+        &self,
+        parts: usize,
+        arguments: &[Ast],
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> Option<Vec<Ast>> {
+        let (cut, rest) = arguments.split_at_checked(parts)?;
+        let shortened = Shortened::of(self, &cut.iter().collect::<Vec<_>>(), at, pass)?;
+        if shortened.columns.is_cut() || !shortened.rows.is_even {
+            return None;
+        }
+
+        let names = self.name_scope(at.sheet);
+        let kept = Kept::Start(shortened.kept());
+        let copies = cut
+            .iter()
+            .map(|part| kept.copy(part, pass.shapes(names), names));
+        Some(copies.chain(rest.iter().cloned()).collect())
     }
 }

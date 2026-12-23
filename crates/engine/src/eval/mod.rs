@@ -960,6 +960,7 @@ impl CellStore {
             if let Some(result) = self
                 .sum_product_range_family(arguments, sheet, depth + 1)
                 .or_else(|| self.sum_product_streamed_family(arguments, sheet, pass, depth + 1))
+                .or_else(|| self.shortened_products(arguments, EvalAt::new(sheet, depth + 1), pass))
             {
                 return result;
             }
@@ -1052,7 +1053,13 @@ impl CellStore {
                     continue;
                 }
                 let shape = if let Some(area) = argument_range(argument, self.name_scope(sheet)) {
-                    match self.eval_range_values(area, pass, depth + 1, &mut values) {
+                    // SUMPRODUCT pairs elements, so its ranges have their written size.
+                    let read = if func == Func::SumProduct {
+                        self.eval_whole_range_values(area, pass, depth + 1, &mut values)
+                    } else {
+                        self.eval_range_values(area, pass, depth + 1, &mut values)
+                    };
+                    match read {
                         Ok(shape) => shape,
                         Err(error) => break 'collect Err(error),
                     }
@@ -1063,12 +1070,13 @@ impl CellStore {
                         Err(error) => break 'collect Err(error),
                     }
                 } else if produces_array_with(argument, || pass.shapes(self.name_scope(sheet))) {
-                    let short = Reduction::of(func, arguments).and_then(|reduction| {
-                        let at = EvalAt::new(sheet, depth + 1);
-                        self.shortened_array(reduction, argument, at, pass)
-                    });
+                    let short =
+                        Reduction::of(func, arguments, values.arg_count()).and_then(|reduction| {
+                            let at = EvalAt::new(sheet, depth + 1);
+                            self.shortened_array(reduction, argument, at, pass)
+                        });
                     let array = match short {
-                        Some(matrix) => Some(Ok(matrix)),
+                        Some(found) => Some(Ok(found.matrix)),
                         None => self.eval_dynamic_array(argument, sheet, pass, depth + 1),
                     };
                     match array {
@@ -1359,6 +1367,35 @@ impl CellStore {
             }
         }
         Some(fold.finish())
+    }
+
+    /// [`Self::eval_range_values`] with an empty value for each cell that the
+    /// sheet doesn't store.
+    fn eval_whole_range_values(
+        &self,
+        range: CellRange,
+        pass: &mut EvalPass<'_>,
+        depth: usize,
+        values: &mut FuncAccumulator,
+    ) -> Result<Extent, FormulaError> {
+        let stored = ClippedRange::of(self, range)?;
+        let size = self.array_size(range)?;
+        if size
+            == (Extent {
+                rows: stored.rows,
+                columns: stored.columns,
+            })
+        {
+            return self.eval_range_values(range, pass, depth, values);
+        }
+
+        for value in &self.eval_range_matrix(range, pass, depth)?.values {
+            if let Value::Error(error) = value {
+                return Err(*error);
+            }
+            values.push_range(value.clone())?;
+        }
+        Ok(size)
     }
 
     /// Pushes the cells of `range` as one argument.

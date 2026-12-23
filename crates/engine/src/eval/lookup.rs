@@ -427,6 +427,7 @@ pub(crate) struct StorageRange {
 
 use super::clipped_range::ClippedRange;
 use super::matrix::{optional_ast, range_from_ast, EvalMatrix, SPILL_MAX_BYTES};
+use super::shortened::{Reduction, ShortArray};
 use super::{bool_from_value, EvalAt, EvalPass};
 use crate::calc::{Ast, Func};
 use crate::store::CellStore;
@@ -448,6 +449,28 @@ enum LookupArg {
         /// One value that is neither a reference nor an array, such as `SUM(A5)`.
         is_plain_value: bool,
     },
+}
+
+/// Whether the formula itself says that a call looks for an equal entry, from
+/// the first one on.
+fn searches_from_top(func: Func, arguments: &[Ast]) -> bool {
+    let is = |index: usize, numbers: &[f64]| match arguments.get(index) {
+        Some(Ast::Num(number)) => numbers.contains(number),
+        Some(Ast::Bool(is_true)) => numbers.contains(&f64::from(u8::from(*is_true))),
+        _ => false,
+    };
+    let is_omitted = |index: usize| matches!(arguments.get(index), None | Some(Ast::Missing));
+
+    match func {
+        // Left empty, it is 0; left out, 1.
+        Func::Match => is(2, &[0.0]) || matches!(arguments.get(2), Some(Ast::Missing)),
+        Func::XMatch | Func::XLookup => {
+            let mode = if func == Func::XMatch { 2 } else { 4 };
+            (is_omitted(mode) || is(mode, &[0.0, 2.0]))
+                && (is_omitted(mode + 1) || is(mode + 1, &[1.0]))
+        }
+        _ => false,
+    }
 }
 
 /// The shape of a lookup argument as the formula writes it: `A:A` has 1,048,576
@@ -475,6 +498,27 @@ impl WrittenShape {
             ListPart::FirstRow => self.columns,
             // `A:XFD` has more cells than a 32-bit `usize` counts.
             ListPart::Whole => self.rows.saturating_mul(self.columns),
+        }
+    }
+}
+
+impl From<ShortArray> for LookupArg {
+    fn from(
+        ShortArray {
+            mut matrix,
+            written,
+        }: ShortArray,
+    ) -> Self {
+        Self::Values {
+            rows: matrix.rows,
+            columns: matrix.columns,
+            values: std::mem::take(&mut matrix.values),
+            written: WrittenShape {
+                rows: written.rows,
+                columns: written.columns,
+                sheet: None,
+            },
+            is_plain_value: false,
         }
     }
 }
@@ -610,7 +654,7 @@ impl CellStore {
                     return Err(FormulaError::Value);
                 }
                 let key = classic_key(scalar(&arguments[0], pass))?;
-                let lookup = self.lookup_arg(&arguments[1], at.deeper(), ListPart::Whole, pass)?;
+                let lookup = self.searched_list(func, arguments, at.deeper(), pass)?;
                 let (lookup_rows, lookup_cols) = lookup.shape();
                 if lookup_rows != 1 && lookup_cols != 1 {
                     return Err(FormulaError::Na);
@@ -649,7 +693,7 @@ impl CellStore {
                     return Err(FormulaError::Value);
                 }
 
-                let lookup = self.lookup_arg(&arguments[1], at.deeper(), ListPart::Whole, pass)?;
+                let lookup = self.searched_list(func, arguments, at.deeper(), pass)?;
                 let (lookup_rows, lookup_cols) = lookup.shape();
                 if lookup_rows != 1 && lookup_cols != 1 {
                     return Err(FormulaError::Value);
@@ -803,7 +847,7 @@ impl CellStore {
             return Err(FormulaError::Value);
         }
 
-        let lookup = self.lookup_arg(&arguments[1], at.deeper(), ListPart::Whole, pass)?;
+        let lookup = self.searched_list(Func::XLookup, arguments, at.deeper(), pass)?;
         let written = lookup.written();
         if written.rows != 1 && written.columns != 1 {
             return Err(FormulaError::Value);
@@ -983,6 +1027,50 @@ impl CellStore {
                 find_match(&list, key, search, None, pattern)
             }
         }
+    }
+
+    /// The list that `MATCH`, `XMATCH` or `XLOOKUP` searches. A search from the
+    /// top finds nothing new in many equal entries at the end, so a computed
+    /// list comes without them.
+    fn searched_list(
+        &self,
+        func: Func,
+        arguments: &[Ast],
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> Result<LookupArg, FormulaError> {
+        let list = &arguments[1];
+        if searches_from_top(func, arguments)
+            && range_from_ast(list, self.name_scope(at.sheet)).is_none()
+        {
+            if let Some(short) = self.shortened_array(Reduction::Repeats, list, at, pass) {
+                return Ok(short.into());
+            }
+        }
+
+        self.lookup_arg(list, at, ListPart::Whole, pass)
+    }
+
+    /// The list that `LOOKUP` searches for the last number up to `key`. When
+    /// it has no larger one, what stands after the last number doesn't matter:
+    /// `LOOKUP(2,1/(A:A<>""),A:A)` finds the last filled row.
+    fn last_number_list(
+        &self,
+        key: &Value,
+        list: &Ast,
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> Result<LookupArg, FormulaError> {
+        if let Value::Number(largest) = key {
+            let short = self.shortened_array(Reduction::Numbers, list, at, pass);
+            let is_above =
+                |value: &Value| matches!(value, Value::Number(number) if number > largest);
+            if let Some(found) = short.filter(|short| !short.matrix.values.iter().any(is_above)) {
+                return Ok(found.into());
+            }
+        }
+
+        self.lookup_arg(list, at, ListPart::Whole, pass)
     }
 
     /// Reads a lookup argument. A range of literal sources is kept in place,
@@ -1316,12 +1404,8 @@ impl CellStore {
             return Err(FormulaError::Value);
         }
 
-        let list = self.lookup_arg(
-            &arguments[1],
-            EvalAt::new(sheet, depth + 1),
-            ListPart::Whole,
-            pass,
-        )?;
+        let list_at = EvalAt::new(sheet, depth + 1);
+        let list = self.last_number_list(&key, &arguments[1], list_at, pass)?;
         let (rows, columns) = list.shape();
         let is_vector = rows == 1 || columns == 1;
 
