@@ -25,12 +25,17 @@ import {
 } from "../src/restore-block.js";
 import { CheckedSnapshot } from "../src/snapshot-check.js";
 import { SheetwriteStore } from "../src/store.js";
+import { filledCellsOf } from "../src/store/filled-cells.js";
 import type { DataValidationCondition, DocumentOp, WorkbookSnapshot } from "../src/types.js";
 import { makeWorkbook } from "./fixtures.js";
 
 beforeAll(async () => {
   await initSheetwrite();
 });
+
+function filled_cells_in(snapshot: WorkbookSnapshot): number {
+  return snapshot.sheets.reduce((total, sheet) => total + filledCellsOf(sheet), 0);
+}
 
 function rich_snapshot(): WorkbookSnapshot {
   return {
@@ -797,16 +802,14 @@ describe("workbook document protocol", () => {
     const snapshot = rich_snapshot();
     snapshot.documentId = '雪\u0000"\n\ud800';
     const serialized_bytes = new TextEncoder().encode(JSON.stringify(snapshot)).byteLength;
+    const filled_cells = filled_cells_in(snapshot);
     const accepted_limits = [
       { maxSheets: 2 },
       { maxRowsPerSheet: 4 },
       { maxColumnsPerSheet: 2 },
       { maxMetadataEntries: 8 },
       { maxSerializedBytes: serialized_bytes },
-      { maxLogicalCellsPerSheet: 8 },
-      { maxDenseCells: 10, maxLocalPagedCells: 0 },
-      // Past the dense cells, a sheet loads in local pages up to their own limit.
-      { maxLocalPagedCells: 10, maxDenseCells: 0 },
+      { maxFilledCells: filled_cells },
     ] as const;
     for (const resource_limits of accepted_limits) {
       expect(validateWorkbookSnapshot(snapshot, { resourceLimits: resource_limits }).ok).toBe(true);
@@ -841,14 +844,25 @@ describe("workbook document protocol", () => {
     };
     const paged = validateWorkbookSnapshot(million_row_snapshot, { storage: "paged" });
     expect(paged.ok).toBe(true);
-    // Six million cells pass the dense cell limit and load in local pages.
-    expect(validateWorkbookSnapshot(million_row_snapshot, { storage: "dense" }).ok).toBe(true);
-    const local = validateWorkbookSnapshot(million_row_snapshot, {
-      resourceLimits: { maxLocalPagedCells: 5_999_999 },
+    // With all of Excel's columns, a store can't number the places of all its rows.
+    const excel_size = structuredClone(million_row_snapshot);
+    excel_size.sheets[0]!.columns = Array.from({ length: 16_384 }, (_, index) => ({
+      key: `c${index}`,
+      header: `C${index}`,
+      width: 80,
+      type: "text" as const,
+    }));
+    expect(validateWorkbookSnapshot(excel_size, { storage: "paged" }).ok).toBe(true);
+    expect(validateWorkbookSnapshot(excel_size).ok).toBe(false);
+    for (const storage of ["dense", "paged"] as const) {
+      expect(() => SheetwriteStore.fromSnapshot(excel_size, { storage })).toThrow();
+    }
+
+    // Empty cells don't count, however many there are.
+    const empty = validateWorkbookSnapshot(million_row_snapshot, {
+      resourceLimits: { maxFilledCells: 0 },
     });
-    expect(local.ok).toBe(false);
-    if (local.ok) throw new Error("oversized local capacity unexpectedly accepted");
-    expect(local.errors[0]).toMatchObject({ code: "resource-limit" });
+    expect(empty.ok).toBe(true);
 
     million_row_snapshot.sheets[0]!.rowCount += 1;
     const excessive_rows = validateWorkbookSnapshot(million_row_snapshot, { storage: "paged" });
@@ -871,9 +885,7 @@ describe("workbook document protocol", () => {
       { maxColumnsPerSheet: 2 },
       { maxMetadataEntries: 8 },
       { maxSerializedBytes: serialized_bytes },
-      { maxLogicalCellsPerSheet: 8 },
-      { maxDenseCells: 10, maxLocalPagedCells: 0 },
-      { maxLocalPagedCells: 10, maxDenseCells: 0 },
+      { maxFilledCells: filled_cells_in(accepted.value) },
     ] as const;
     for (const resource_limits of limits) {
       const [resource, limit] = Object.entries(resource_limits)[0]!;

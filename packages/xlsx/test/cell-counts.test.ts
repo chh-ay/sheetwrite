@@ -111,6 +111,51 @@ describe.each(Object.keys(WAYS_IN))("%s", (way) => {
   });
 });
 
+describe("empty cells don't count toward the size limit", () => {
+  const SHEETS = 60;
+  const two_cells: Place[] = [
+    [1, 1],
+    [200_000, 20],
+  ];
+  const cell = ([row, column]: Place) =>
+    `<row r="${row}"><c r="${column_name(column)}${row}"><v>1</v></c></row>`;
+  const file_of = (count: number, places: readonly Place[]) => {
+    const xml = worksheet(`<sheetData>${places.map(cell).join("")}</sheetData>`);
+    return rawXlsx({ sheets: Array.from({ length: count }, () => ({ xml })) });
+  };
+
+  it.each(Object.keys(WAYS_IN))("many large sheets open with %s", async (way) => {
+    const file = new Blob([new Uint8Array(file_of(SHEETS, two_cells))]);
+    const { sheets } = await WAYS_IN[way]!(file);
+
+    expect(sheets).toHaveLength(SHEETS);
+    for (const { rowCount: row_count, cells } of sheets) {
+      expect(row_count).toBe(200_000);
+      expect(cells.flatMap((block) => block.cells)).toHaveLength(two_cells.length);
+    }
+  });
+
+  it("the store counts the cells of the file", async () => {
+    const open = async (max: number) => {
+      const snapshot = await fromXlsxWorkbook(file_of(SHEETS, two_cells));
+      const limits = { snapshotResourceLimits: { maxFilledCells: max } };
+      SheetwriteStore.fromSnapshot(snapshot, limits).dispose();
+    };
+
+    await open(2 * SHEETS);
+    await expect(open(2 * SHEETS - 1)).rejects.toThrow("at most 119 fit");
+  });
+
+  it("a sheet with a cell in the last row and column is refused, with the rows that fit", async () => {
+    const file = file_of(1, [[LAST_ROW, 16_384]]);
+    await expect(fromXlsxWorkbook(file)).rejects.toMatchObject({
+      code: "xlsx-resource-limit",
+      resource: "maxRowsPerSheet",
+      limit: 262_143,
+    });
+  });
+});
+
 describe("a spill that ends below and right of the data", () => {
   const spill = (cell: string, formula: string) =>
     `<c r="${cell}" cm="1"><f t="array" ref="${cell}">${formula}</f><v>1</v></c>`;

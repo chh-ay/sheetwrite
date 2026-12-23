@@ -114,8 +114,8 @@ pub(crate) use dependency::{
 };
 use dependency::{collect_affected_formulas, order_formulas, OrderInputs};
 use functions::{
-    apply_func_inline, counts_empty_value, empty_is_left_out, treats_cell_as_reference,
-    FuncAccumulator, ReductionFold,
+    apply_func_inline, counts_empty_value, empty_is_left_out, refuses_logical_value,
+    treats_cell_as_reference, FuncAccumulator, ReductionFold,
 };
 pub(crate) use iteration::IterationLimits;
 use iteration::IterationPassGuard;
@@ -123,6 +123,7 @@ pub(crate) use let_expansion::expand_let_reachable_ast;
 use let_expansion::{expand_let_ast, valid_let_name};
 pub(crate) use let_slots::{resolve_let_names, CallId, KeptBinding, LetFrame};
 pub(crate) use lift::ValueArgs;
+pub(crate) use lookup::lookup_result_extent;
 pub(crate) use lookup::KnownList;
 pub(crate) use lookup::ListPart;
 pub(crate) use lookup::LookupRangeState;
@@ -1027,6 +1028,9 @@ impl CellStore {
     ) -> EvalResult {
         let mut values = FuncAccumulator::for_func(func);
         let keeps_errors = values.keeps_errors();
+        // An error in a later argument wins over a refused TRUE or FALSE:
+        // `OCT2BIN(FALSE,#N/A)` is `#N/A`.
+        let mut refuses_argument = false;
         // An argument's error ends the collection; the list goes back for
         // the next call either way.
         let collected = 'collect: {
@@ -1126,6 +1130,8 @@ impl CellStore {
                             if let (Value::Error(error), false) = (&value, keeps_errors) {
                                 break 'collect Err(*error);
                             }
+                            refuses_argument |= matches!(value, Value::Bool(_))
+                                && refuses_logical_value(func, values.arg_count());
                             let pushed = if matches!(argument, Ast::Cell(..) | Ast::AbsCell(..))
                                 && treats_cell_as_reference(func)
                             {
@@ -1158,6 +1164,8 @@ impl CellStore {
                     if let (Value::Error(error), false) = (&value, keeps_errors) {
                         break 'collect Err(*error);
                     }
+                    refuses_argument |= matches!(value, Value::Bool(_))
+                        && refuses_logical_value(func, values.arg_count());
                     let pushed = if matches!(argument, Ast::Cell(..) | Ast::AbsCell(..))
                         && treats_cell_as_reference(func)
                     {
@@ -1190,6 +1198,7 @@ impl CellStore {
         };
 
         let result = match collected {
+            Ok(()) if refuses_argument => Value::Error(FormulaError::Value),
             Ok(()) => apply_func_inline(func, &values),
             Err(error) => Value::Error(error),
         };

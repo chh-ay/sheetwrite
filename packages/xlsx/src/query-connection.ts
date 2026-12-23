@@ -23,6 +23,30 @@ export interface QueryConnection {
   readonly inModel: boolean;
 }
 
+/**
+ * The `Location=` of a Power Query connection string, the query it runs, or
+ * undefined for another provider. OLE DB quotes a value that holds `;` or
+ * quotes, doubling its quotes.
+ */
+export function mashupLocation(connection: string): string | undefined {
+  if (!connection.startsWith(MASHUP_PROVIDER)) return undefined;
+  const rest = connection.slice(MASHUP_PROVIDER.length);
+  if (rest.startsWith('"')) {
+    let value = "";
+    for (let index = 1; index < rest.length; index += 1) {
+      const character = rest.charAt(index);
+      if (character !== '"') value += character;
+      else if (rest.charAt(index + 1) === '"') {
+        value += '"';
+        index += 1;
+      } else return value;
+    }
+    return undefined;
+  }
+  const end = rest.indexOf(";");
+  return end < 0 ? rest : rest.slice(0, end);
+}
+
 /** The name Excel gives a workbook query's connection. */
 export function queryConnectionName(member: string): string {
   return `Query - ${member}`;

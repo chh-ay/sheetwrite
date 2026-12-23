@@ -584,9 +584,9 @@ mod tests {
     }
 
     #[test]
-    fn memory_transfer_keeps_the_host_storage_limits() {
+    fn memory_transfer_keeps_the_limit_of_dense_cells() {
         let mut original = CellStore::new();
-        original.set_storage_limits(4, 6);
+        original.set_dense_cells_max(4);
         original.add_sheet(2, 2);
 
         let mut replacement =
@@ -595,10 +595,6 @@ mod tests {
         assert!(
             replacement.is_local_paged(local),
             "past the dense limit of 4"
-        );
-        assert!(
-            replacement.try_add_sheet(1, 1).is_err(),
-            "past the local limit of 6"
         );
     }
 

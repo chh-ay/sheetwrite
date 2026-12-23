@@ -17,8 +17,11 @@ const STEP_PAGES_MAX: usize = 1_024;
 /// The memory's size after its last step.
 static PAGES: AtomicUsize = AtomicUsize::new(0);
 
+const PAGES_MAX: usize = 65_536;
+
 /// Whether the memory has room for so many mebibytes more, in blocks of one each. The engine keeps
-/// the memory that this makes it take, so ask only when the space is needed next.
+/// the memory that this makes it take, so ask only when the space is needed next. A no takes at
+/// most one step.
 #[wasm_bindgen(js_name = hasRoomFor)]
 #[must_use]
 pub fn has_room_for(mebibytes: usize) -> bool {
@@ -27,12 +30,16 @@ pub fn has_room_for(mebibytes: usize) -> bool {
         return false;
     }
 
-    (0..mebibytes).all(|_| {
+    (0..mebibytes).all(|taken| {
+        let pages = memory_size::<0>();
         let mut block = Vec::<u8>::new();
         let fits = block.try_reserve_exact(MEBIBYTE).is_ok();
         // Without it the compiler may leave the unused blocks out.
         blocks.push(black_box(block));
-        fits
+        // Once the memory grows, no free block is left in it: the rest has to be new.
+        let is_free_space_used = memory_size::<0>() != pages;
+        let pages_to_come = (mebibytes - taken) * MEBIBYTE.div_euclid(PAGE_BYTES);
+        fits && !(is_free_space_used && pages_to_come > PAGES_MAX - pages)
     })
 }
 

@@ -7,7 +7,7 @@ use super::date_shift::DateShift;
 use super::formulas::{FormulaReader, SheetFormulas, SheetTable};
 use super::hidden_rows::HiddenRows;
 use super::linked_workbooks::LinkedWorkbooks;
-use super::sheet_size::SheetSize;
+use super::sheet_size::{SheetSize, PLACES_MAX};
 use super::{cell_values, FoundCell, FoundValue, ImportError};
 use crate::cells::{payload_num, payload_str_id, StyledCell};
 use crate::convert::usize_from_u32;
@@ -20,6 +20,7 @@ pub(super) struct LoadedSheet {
     name: String,
     /// The style of a cell is the number of its format plus one, and 0 where the file sets nothing.
     load: SheetLoad<PlacedCells>,
+    filled_cells_max: usize,
     formulas: SheetFormulas,
     /// What formulas and tables need, even where the cells are blank.
     room: SheetSize,
@@ -75,10 +76,11 @@ impl std::fmt::Debug for LoadedSheet {
 }
 
 impl LoadedSheet {
-    pub(super) fn new(name: String, cells_max: usize) -> Self {
+    pub(super) fn new(name: String, filled_cells_max: usize) -> Self {
         Self {
             name,
-            load: SheetLoad::new(cells_max),
+            load: SheetLoad::new(PLACES_MAX),
+            filled_cells_max,
             formulas: SheetFormulas::default(),
             room: SheetSize::ONE_CELL,
             last_set_column: None,
@@ -111,6 +113,10 @@ impl LoadedSheet {
                 break;
             };
             let cells = self.convert(&placed, dates);
+            if self.cell_count() > self.filled_cells_max {
+                return Err(ImportError::TooManyFilledCells);
+            }
+
             self.load
                 .place(cells)
                 .map_err(|refusal| ImportError::Sheet(self.name.clone(), refusal))?;
@@ -205,11 +211,11 @@ impl LoadedSheet {
         }
     }
 
-    pub(super) fn check_size(&self, cells_max: usize) -> Result<(), ImportError> {
+    pub(super) fn check_size(&self) -> Result<(), ImportError> {
         let size = self.size();
-        if size.cells() > cells_max {
+        if size.cells() > PLACES_MAX {
             let refusal = LoadRefusal::TooManyCells {
-                rows_that_fit: cells_max.div_euclid(size.columns),
+                rows_that_fit: PLACES_MAX.div_euclid(size.columns),
             };
             return Err(ImportError::Sheet(self.name.clone(), refusal));
         }
@@ -315,7 +321,7 @@ impl LoadedSheet {
     ) -> Result<SheetHandle, ImportError> {
         let size = self.size();
         let handle = store
-            .try_add_sheet(size.columns, size.rows)
+            .add_sheet_for(size.columns, size.rows, Some(self.cell_count()))
             .map_err(ImportError::Store)?;
         if !store.set_sheet_name(handle.raw(), &format!("sheet-{}", index + 1), &self.name) {
             return Err(ImportError::Store(format!(
