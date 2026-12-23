@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 
 import {
   THEMES,
+  answer_in_time,
   image_path,
   is_touch,
   launch,
@@ -286,7 +287,9 @@ async function page_evidence(page) {
 /** What the page shows at a step that failed or wasn't reached, with a picture of the window. */
 async function failure_evidence(page, { theme, surface, state }) {
   const image = image_path("states", surface, `${state}.failed`, theme, width, engine, "png");
-  const shown = await page_evidence(page).catch((error) => ({ unreadable: first_line(error) }));
+  const shown = await answer_in_time(page_evidence(page)).catch((error) => ({
+    unreadable: first_line(error),
+  }));
   const failure_image = await page.screenshot({ path: image }).then(
     () => image,
     (error) => `no picture: ${first_line(error)}`,
@@ -299,7 +302,7 @@ async function capture(context_info, page, surface, state, expect_visible) {
   const entry = { phase: "states", surface, state, theme, width: Number(width), engine };
   try {
     await page.waitForTimeout(SETTLE_MS);
-    await next_frames(page);
+    await answer_in_time(next_frames(page));
     if (expect_visible) {
       entry.reached = await expect_visible().then(
         () => true,
@@ -312,8 +315,10 @@ async function capture(context_info, page, surface, state, expect_visible) {
     if (!entry.reached) {
       Object.assign(entry, await failure_evidence(page, { theme, surface, state }));
     }
-    entry.theme_applied = await page.evaluate(() => document.documentElement.dataset.theme);
-    entry.findings = await run_checks(page, { touch, theme });
+    entry.theme_applied = await answer_in_time(
+      page.evaluate(() => document.documentElement.dataset.theme),
+    );
+    entry.findings = await answer_in_time(run_checks(page, { touch, theme }));
     if (CHECKS_ONLY) {
       entry.status = "ok";
       entry.errors = errors.take();
