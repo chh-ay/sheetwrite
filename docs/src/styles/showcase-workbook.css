@@ -1,0 +1,417 @@
+/* A showcase is a workbook: its grid fills the window from the title bar to the
+   sheet tabs, with no frame around it. Beside it stands a frozen pane with the
+   showcase's name, its task and its numbered steps, and the pane's own tabs on
+   the line of the workbook's tabs. What explains the demo follows below. */
+.sw-showcase {
+  --wb-pane: 21rem;
+  --wb-tabs: 2.25rem;
+  --wb-peek: 0rem;
+  --wb-height: calc(
+    100dvh - var(--sw-header-height) - var(--sw-sheet-tabs-height) - var(--wb-peek)
+  );
+
+  border: 0;
+  background: var(--sw-surface-1);
+}
+
+@media (min-width: 100rem) {
+  .sw-showcase {
+    --wb-pane: 24rem;
+  }
+}
+
+.sw-showcase__page {
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) var(--wb-pane);
+  gap: 0;
+  padding: 0 0 var(--sw-space-section);
+}
+
+/* The head, the opened panel and the stage give their parts to the page's grid. */
+.sw-showcase__head,
+.sw-showcase__head:not(.sw-showcase__tabs),
+.sw-showcase__panel:not([hidden]),
+.sw-showcase__page [data-island]:has(> .sw-showcase__stage),
+.sw-showcase__stage,
+.sw-showcase__demo,
+.sw-showcase__demo:has(> .sw-showcase__try) {
+  display: contents;
+}
+
+/* ── The workbook ──────────────────────────────────────────────────── */
+.sw-showcase__app {
+  display: flex;
+  flex-direction: column;
+  grid-row: 1 / span 4;
+  grid-column: 1;
+  height: var(--wb-height);
+  border: 0;
+  border-inline-end: var(--sw-hairline) solid var(--sw-border-strong);
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.sw-showcase__grid {
+  flex: 1;
+  height: auto;
+  min-height: 0;
+}
+
+.sw-showcase__demo-bar {
+  display: none;
+}
+
+/* ── The pane ──────────────────────────────────────────────────────── */
+.sw-showcase__head > .sw-showcase__title,
+.sw-showcase__page > .sw-showcase__head > .sw-showcase__task,
+.sw-showcase__panel > .sw-showcase__task,
+.sw-showcase__try,
+.sw-showcase__tabs > [role="tablist"] {
+  grid-column: 2;
+}
+
+/* The tab "Showcases" leads back; the pane starts with the name. */
+.sw-showcase__head > .sw-showcase__back {
+  display: none;
+}
+
+.sw-showcase__head > .sw-showcase__title {
+  grid-row: 1;
+  padding: var(--sw-space-6) var(--sw-space-6) 0;
+}
+
+.sw-showcase__task {
+  grid-row: 2;
+  padding: var(--sw-space-2) var(--sw-space-6) var(--sw-space-6);
+  border-bottom: var(--sw-hairline) solid var(--sw-border);
+  font-size: var(--sw-text-small);
+  line-height: var(--sw-leading-ui);
+}
+
+/* It takes the room that is left and scrolls in it. */
+.sw-showcase__try {
+  grid-row: 3;
+  height: 0;
+  min-height: 100%;
+}
+
+.sw-showcase__try-toggle {
+  display: none;
+}
+
+.sw-showcase__try-steps {
+  gap: 0;
+}
+
+/* Numbered rows, as a sheet has them. */
+.sw-showcase__try-step {
+  grid-template-columns: 3rem minmax(0, 1fr);
+  column-gap: 0;
+  border-bottom: var(--sw-hairline) solid var(--sw-border);
+}
+
+.sw-showcase__try-number {
+  align-items: flex-start;
+  justify-content: center;
+  height: 100%;
+  padding-top: var(--sw-space-4);
+  border-inline-end: var(--sw-hairline) solid var(--sw-border);
+  background: var(--sw-surface-2);
+  color: var(--sw-fg-muted);
+  font-weight: var(--sw-weight-regular);
+}
+
+.sw-showcase__try-step:not([data-done]) > .sw-showcase__try-number::before {
+  content: counter(showcase-try);
+}
+
+.sw-showcase__try-step[data-done] > .sw-showcase__try-number {
+  background: var(--sw-accent-soft);
+}
+
+.sw-showcase__try-body {
+  padding: var(--sw-space-4);
+}
+
+.sw-showcase__try-extra {
+  margin: 0;
+  padding: var(--sw-space-4) var(--sw-space-4) var(--sw-space-4)
+    calc(3rem + var(--sw-space-4));
+}
+
+/* The showcase's tabs: sheet tabs on the line of the workbook's own. */
+.sw-showcase__tabs > [role="tablist"] {
+  grid-row: 4;
+  display: flex;
+  gap: 0;
+  height: var(--wb-tabs);
+  margin: 0;
+  padding: 0;
+  border-top: var(--sw-hairline) solid var(--sw-border-strong);
+  background: var(--sw-surface-2);
+}
+
+.sw-showcase__tabs .sheetwrite-dialog-tab {
+  display: flex;
+  align-items: center;
+  height: 100%;
+  min-height: 0;
+  margin: 0;
+  padding: 0 var(--sw-space-4);
+  border: 0;
+  border-inline-end: var(--sw-hairline) solid var(--sw-border);
+  border-radius: 0;
+  color: var(--sw-fg);
+  background: transparent;
+  font: var(--sw-weight-regular) var(--sw-text-small) / 1 var(--sw-font-body);
+}
+
+.sw-showcase__tabs .sheetwrite-dialog-tab[aria-selected="true"] {
+  color: var(--sw-accent-strong);
+  background: var(--sw-surface-1);
+  box-shadow: inset 0 calc(-1 * var(--sw-focus-width)) var(--sw-accent);
+  font-weight: var(--sw-weight-semibold);
+}
+
+.sw-showcase__tabs .sheetwrite-dialog-tab::after {
+  display: none;
+}
+
+/* ── Below the first screen ────────────────────────────────────────── */
+.sw-showcase__controls,
+:is(.sw-showcase__page, .sw-showcase__panel)
+  > :not(
+    .sw-showcase__head,
+    .sw-showcase__task,
+    .sw-showcase__panel,
+    .sw-showcase__stage,
+    [data-island]:has(> .sw-showcase__stage)
+  ) {
+  grid-column: 1 / -1;
+  margin: var(--sw-space-section) var(--sw-cell-start) 0;
+}
+
+.sw-showcase__controls {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+/* ── Two clients: one window, split ────────────────────────────────── */
+.sw-clb {
+  flex: 1;
+  grid-template-rows: minmax(0, 1fr);
+  min-height: 0;
+}
+
+.sw-clb__workbench {
+  gap: 0;
+  min-height: 0;
+  padding: 0;
+}
+
+.sw-clb__client,
+.sw-clb__client[data-connection="offline"] {
+  gap: 0;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+}
+
+.sw-clb__client + .sw-clb__client {
+  border-inline-start: 4px double var(--sw-border-strong);
+}
+
+.sw-clb__client-head {
+  flex-wrap: nowrap;
+  height: var(--sw-formula-bar-height);
+  padding-inline: var(--sw-space-4);
+  border-bottom: var(--sw-hairline) solid var(--sw-border);
+}
+
+.sw-clb__actor {
+  font-size: var(--sw-text-small);
+}
+
+/* The switch says the same. */
+.sw-clb__connection {
+  display: none;
+}
+
+.sw-clb__client-action {
+  display: none;
+}
+
+.sw-clb__grid {
+  flex: 1;
+  height: auto;
+  min-height: 0;
+  border: 0;
+  border-radius: 0;
+}
+
+/* The status bar, as Excel has it: label and value on one line. */
+.sw-clb__stats {
+  display: flex;
+  gap: var(--sw-space-6);
+  align-items: center;
+  height: 1.75rem;
+  padding: 0 var(--sw-space-4);
+  border-top: var(--sw-hairline) solid var(--sw-border);
+  background: var(--sw-surface-2);
+  overflow: hidden;
+}
+
+.sw-clb__stats > div {
+  display: flex;
+  gap: var(--sw-space-2);
+  align-items: baseline;
+  white-space: nowrap;
+}
+
+.sw-clb__stats > .sw-clb__presence {
+  display: none;
+}
+
+.sw-clb__stats dd {
+  margin: 0;
+  font-size: var(--sw-text-caption);
+}
+
+/* ── Phone and tablet: the grid first, the steps in a sheet from below ── */
+@media (max-width: 71.999rem) {
+  .sw-showcase {
+    --wb-peek: 3.5rem;
+  }
+
+  .sw-showcase__page {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .sw-showcase__app {
+    order: 0;
+    flex: none;
+    border-inline-end: 0;
+  }
+
+  .sw-showcase__tabs > [role="tablist"] {
+    order: 1;
+    flex: none;
+    height: var(--sw-target-coarse);
+    overflow-x: auto;
+  }
+
+  .sw-showcase__head > .sw-showcase__title {
+    order: 2;
+  }
+
+  .sw-showcase__task {
+    order: 3;
+    border-bottom: 0;
+  }
+
+  .sw-showcase__try {
+    position: fixed;
+    inset-inline: 0;
+    bottom: var(--sw-sheet-tabs-height);
+    z-index: var(--sw-z-header);
+    height: auto;
+    min-height: 0;
+    max-height: 60dvh;
+    overflow-y: auto;
+    border-top: var(--sw-hairline) solid var(--sw-border-strong);
+    background: var(--sw-surface-1);
+  }
+
+  .sw-showcase__try-toggle {
+    display: flex;
+    gap: var(--sw-space-2);
+    align-items: center;
+    width: 100%;
+    height: var(--wb-peek);
+    padding: 0 var(--sw-space-4);
+    border: 0;
+    color: var(--sw-accent-strong);
+    background: transparent;
+    font: var(--sw-weight-semibold) var(--sw-text-body) / 1 var(--sw-font-body);
+  }
+
+  /* An arrow that points where the sheet will go. */
+  .sw-showcase__try-toggle::before {
+    border-inline: 0.3rem solid transparent;
+    border-bottom: 0.4rem solid currentColor;
+    content: "";
+  }
+
+  .sw-showcase__try[data-open] > .sw-showcase__try-toggle::before {
+    rotate: 180deg;
+  }
+
+  .sw-showcase__try-title,
+  .sw-showcase__try:not([data-open]) :is(.sw-showcase__try-steps, .sw-showcase__try-extra) {
+    display: none;
+  }
+
+  .sw-showcase__try-step[data-shown],
+  .sw-showcase__try-steps:not(:has(> [data-shown])) > :first-child {
+    border-top: var(--sw-hairline) solid var(--sw-border);
+    border-bottom: 0;
+  }
+
+  .sw-showcase__try-pager {
+    inset-block-start: calc((var(--wb-peek) - var(--sw-target-coarse)) / 2);
+    inset-inline-end: var(--sw-space-2);
+  }
+
+  .sw-showcase__controls,
+  :is(.sw-showcase__page, .sw-showcase__panel)
+    > :not(
+      .sw-showcase__head,
+      .sw-showcase__task,
+      .sw-showcase__panel,
+      .sw-showcase__stage,
+      [data-island]:has(> .sw-showcase__stage)
+    ) {
+    order: 4;
+  }
+
+  .sw-showcase__page {
+    padding-bottom: calc(var(--wb-peek) + var(--sw-space-8));
+  }
+}
+
+/* A phone splits the window across, not down. */
+@media (max-width: 47.999rem) {
+  .sw-clb__workbench {
+    grid-template-rows: repeat(2, minmax(0, 1fr));
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sw-clb__client + .sw-clb__client {
+    border-inline-start: 0;
+    border-block-start: 4px double var(--sw-border-strong);
+  }
+
+  .sw-clb__client-head {
+    height: var(--sw-target-coarse);
+  }
+
+  .sw-clb__stats {
+    display: none;
+  }
+}
+
+@media (min-width: 72rem) {
+  .sw-showcase__try-pane {
+    inset: 0;
+    padding: 0;
+    mask-image: none;
+  }
+
+  .sw-showcase__try-title {
+    display: none;
+  }
+}

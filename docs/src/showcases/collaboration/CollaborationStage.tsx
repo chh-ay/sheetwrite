@@ -1,6 +1,6 @@
 import { isRepeatClick } from "@docs/lib/action-guard.js";
 import type { ShowcaseActor } from "@docs/showcases/collaboration-protocol.js";
-import { For, type JSX, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createSignal, For, type JSX, onCleanup, onMount, Show } from "solid-js";
 
 import { Icon } from "../../components/Icon.js";
 import { ActionError } from "../../lib/use-action.js";
@@ -150,14 +150,31 @@ function ProtocolActions() {
   const ready = () => status() === "ready";
   const pending = () => views.b.syncState?.pendingCount ?? 0;
 
+  // What Ana's grid received of Bram's selection, against what it received first.
+  const [first_selection, set_first_selection] = createSignal<string>();
+  const [selected, set_selected] = createSignal(false);
+  const [queued_offline, set_queued_offline] = createSignal(false);
+  createEffect(() => {
+    const message = views.a.roster[0];
+    if (!ready() || message === undefined) return;
+    const received = JSON.stringify(message.selections);
+    if (first_selection() === undefined) set_first_selection(received);
+    else if (received !== first_selection()) set_selected(true);
+  });
+  createEffect(() => {
+    if (!views.b.online && pending() > 0) set_queued_offline(true);
+  });
+
   return (
     <ShowcaseActions>
       <ShowcaseAction
+        done={selected()}
         hint="Ana's grid marks his selection in his color, with a flag on its top border."
         title="Select a range in Bram's grid"
       />
       <ShowcaseAction
         disabled={!ready() || !views.b.online}
+        done={!views.b.online}
         icon="cloud-off"
         label="Take Bram offline"
         onClick={() => engine()?.toggleOnline("b", false)}
@@ -167,6 +184,7 @@ function ProtocolActions() {
       />
       <ShowcaseAction
         disabled={!ready() || views.b.online || actionPending()}
+        done={queued_offline()}
         icon="plus"
         label={actionPending() ? "Queuing edit…" : "Queue an edit as Bram"}
         onClick={() => engine()?.sampleEdit("b")}
@@ -175,6 +193,7 @@ function ProtocolActions() {
       />
       <ShowcaseAction
         disabled={!ready() || views.b.online}
+        done={queued_offline() && views.b.online && pending() === 0}
         icon="cloud"
         label="Reconnect Bram"
         onClick={() => engine()?.toggleOnline("b", true)}
@@ -183,6 +202,7 @@ function ProtocolActions() {
       />
       <ShowcaseAction
         disabled={chaosPending() || !ready() || storm_busy() || restoreRunning()}
+        done={chaos()?.phase === "converged"}
         icon="bolt"
         label={
           chaos()?.phase === "storm"

@@ -3,7 +3,6 @@ import { HUB_INDEX, type IndexedCapability } from "@docs/showcases/capability-in
 import { CAPABILITY_OWNERS } from "@docs/showcases/hub-inventory.js";
 import {
   HUB_STILL_SIZE,
-  hubStillAlt,
   hubStillKey,
   hubStillUrl,
 } from "@docs/showcases/hub-stills.js";
@@ -11,8 +10,6 @@ import { createFileRoute } from "@tanstack/solid-router";
 import { For } from "solid-js";
 import { NoHydration } from "solid-js/web";
 
-import { Glyph } from "../components/Glyph.js";
-import { Icon } from "../components/Icon.js";
 import { SiteTopbar } from "../components/SiteTopbar.js";
 
 import hubStylesheet from "../styles/showcases/hub.css?url";
@@ -53,102 +50,53 @@ if (unlisted.length > 0) {
   );
 }
 
-/** The showcase whose sheet the page opens with: a pivot table and its chart, whole in one frame. */
-const OPENING_HREF = "/showcases/analysis/";
-
-function opening_row(): IndexedCapability {
-  const row = ROWS.find((candidate) => candidate.href === OPENING_HREF);
-  if (row === undefined) throw new Error(`The showcase hub has no row for ${OPENING_HREF}`);
-  return row;
-}
-
-/** A framework workbench is its own page, not a showcase the preview can run. */
-function runs_in_preview(row: IndexedCapability): boolean {
-  return row.href.startsWith("/showcases/");
-}
-
 function HubRow(props: { readonly row: IndexedCapability }) {
   return (
     <li>
       <a
-        aria-current={props.row.href === OPENING_HREF ? "true" : undefined}
         class="sw-hub-row"
-        data-hub-item=""
         data-owner={props.row.owner}
-        data-preview={runs_in_preview(props.row) ? "" : undefined}
-        data-still={hubStillKey(props.row.href)}
-        data-still-alt={hubStillAlt(props.row)}
-        data-summary={props.row.summary}
         href={props.row.href}
       >
-        <Glyph name={props.row.glyph} />
         <span class="sw-hub-row__name">{props.row.name}</span>
         <span class="sw-hub-row__summary">{props.row.summary}</span>
-        <Icon name="arrow-right" />
+        <For each={["light", "dark"] as const}>
+          {(theme) => (
+            <img
+              alt=""
+              class="sw-hub-row__picture"
+              data-theme-picture={theme}
+              decoding="async"
+              height={HUB_STILL_SIZE.height}
+              // Lazy, so the hidden theme's picture is never fetched.
+              loading="lazy"
+              src={hubStillUrl(hubStillKey(props.row.href), theme)}
+              width={HUB_STILL_SIZE.width}
+            />
+          )}
+        </For>
       </a>
     </li>
   );
 }
 
 function ShowcaseHub() {
-  const opening = opening_row();
   return (
     <NoHydration>
       <div class="sw-hub-page">
         <SiteTopbar pathname="/showcases/" />
         <main class="sw-hub" id="main-content">
-          <nav aria-labelledby="sw-hub-title" class="sw-hub__list">
-            <h1 class="sw-hub__title" id="sw-hub-title">
-              Showcases
-            </h1>
-            <For each={HUB_INDEX}>
-              {(group) => (
-                <section class="sw-hub__group">
-                  <h2>{group.question}</h2>
-                  <ul>
-                    <For each={group.items}>{(row) => <HubRow row={row} />}</For>
-                  </ul>
-                </section>
-              )}
-            </For>
-          </nav>
-
-          <aside
-            aria-label="Preview of the selected showcase"
-            class="sw-hub-preview"
-            data-state="still"
-          >
-            <header class="sw-hub-preview__head">
-              <h2 data-preview-title="">{opening.name}</h2>
-              <p data-preview-summary="">{opening.summary}</p>
-              <a class="sw-button" data-preview-open="" data-variant="primary" href={opening.href}>
-                Open showcase
-                <Icon name="arrow-right" />
-              </a>
-            </header>
-            {/* The sheet opens its showcase too; the button is the keyboard's one stop for that. */}
-            <a
-              class="sw-hub-preview__frame"
-              data-preview-frame=""
-              href={opening.href}
-              tabIndex={-1}
-            >
-              <For each={["light", "dark"] as const}>
-                {(theme) => (
-                  <img
-                    alt={hubStillAlt(opening)}
-                    data-preview-still={theme}
-                    decoding="async"
-                    height={HUB_STILL_SIZE.height}
-                    // Lazy, so neither the hidden theme's picture nor a hidden preview's is fetched (hub.css).
-                    loading="lazy"
-                    src={hubStillUrl(hubStillKey(opening.href), theme)}
-                    width={HUB_STILL_SIZE.width}
-                  />
-                )}
-              </For>
-            </a>
-          </aside>
+          <h1 class="sw-hub__title">Showcases</h1>
+          <For each={HUB_INDEX}>
+            {(group) => (
+              <section class="sw-hub__group">
+                <h2>{group.question}</h2>
+                <ul>
+                  <For each={group.items}>{(row) => <HubRow row={row} />}</For>
+                </ul>
+              </section>
+            )}
+          </For>
         </main>
       </div>
     </NoHydration>
