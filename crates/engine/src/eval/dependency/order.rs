@@ -2,7 +2,7 @@
 //! reads. The walk keeps its own stack, because a chain of formulas can be as
 //! long as a sheet.
 
-use super::spill_edges::SpillEdgePlace;
+use super::spill_edges::{EdgesBesideWritten, OnlyWritten};
 use super::*;
 
 #[derive(Clone, Copy)]
@@ -87,7 +87,7 @@ pub(in crate::eval) fn order_wave(
             order: Vec::new(),
             reads_at_runtime: Vec::new(),
             affected: None,
-            spill_edges: Some(edges),
+            beside_written: edges,
             skipped_an_edge: false,
         };
         for spill in spills {
@@ -123,39 +123,38 @@ enum Outcome {
     Circular,
 }
 
-struct Current<'a> {
+struct Current<'a, Place> {
     edges: EdgeCursor<'a>,
-    spill_edge: SpillEdgePlace,
+    beside_written: Place,
     outcome: Outcome,
 }
 
 /// A node that waits for one it reads. Small, because a chain that runs up a
 /// column keeps one for each row.
-struct Paused {
+struct Paused<Place> {
     node: DependencyNode,
     next_edge: usize,
-    spill_edge: SpillEdgePlace,
+    beside_written: Place,
     outcome: Outcome,
 }
 
-struct OrderWalk<'a> {
+struct OrderWalk<'a, Edges: EdgesBesideWritten> {
     slots: &'a FormulaStore,
     index: &'a DepIndex,
     formulas: WalkFormulas,
     states: NodeStates<'a, Progress>,
-    paused: Vec<Paused>,
+    paused: Vec<Paused<Edges::Place>>,
     order: Vec<FormulaId>,
     /// Formulas with [`Outcome::ReadsChosen`]. They run last, so that nearly
     /// every cell they choose is ready.
     reads_at_runtime: Vec<FormulaId>,
     /// The formulas of the pass, when circular formulas outside it joined.
     affected: Option<&'a FormulaWork>,
-    /// Set for a wave of spills, which skips an edge that closes a circle.
-    spill_edges: Option<SpillEdges<'a>>,
+    beside_written: Edges,
     skipped_an_edge: bool,
 }
 
-impl<'a> OrderWalk<'a> {
+impl<'a> OrderWalk<'a, OnlyWritten> {
     fn new(inputs: OrderInputs<'a>, ranges: &'a mut GroupMarks) -> Self {
         let OrderInputs {
             sheets,
@@ -206,11 +205,13 @@ impl<'a> OrderWalk<'a> {
             order: Vec::new(),
             reads_at_runtime: Vec::new(),
             affected: circular_pass,
-            spill_edges: None,
+            beside_written: OnlyWritten,
             skipped_an_edge: false,
         }
     }
+}
 
+impl<'a, Edges: EdgesBesideWritten> OrderWalk<'a, Edges> {
     fn outside_pass(&self, node: usize) -> bool {
         self.affected
             .is_some_and(|affected| !affected.contains(self.formulas[node].1))
@@ -231,7 +232,7 @@ impl<'a> OrderWalk<'a> {
                 self.paused.push(Paused {
                     node: waiting.edges.node,
                     next_edge: waiting.edges.next,
-                    spill_edge: waiting.spill_edge,
+                    beside_written: waiting.beside_written,
                     outcome: waiting.outcome,
                 });
                 continue;
@@ -250,13 +251,13 @@ impl<'a> OrderWalk<'a> {
                     paused.node,
                     paused.next_edge,
                 ),
-                spill_edge: paused.spill_edge,
+                beside_written: paused.beside_written,
                 outcome: paused.outcome.max(outcome),
             };
         }
     }
 
-    fn start(&mut self, node: DependencyNode) -> Current<'a> {
+    fn start(&mut self, node: DependencyNode) -> Current<'a, Edges::Place> {
         self.states.set(node, Progress::Started);
         let reads_chosen = match node {
             DependencyNode::Formula(position) => self
@@ -267,7 +268,7 @@ impl<'a> OrderWalk<'a> {
         };
         Current {
             edges: EdgeCursor::new(self.slots, self.index, &self.formulas, node),
-            spill_edge: SpillEdgePlace::default(),
+            beside_written: Edges::Place::default(),
             outcome: if reads_chosen {
                 Outcome::ReadsChosen
             } else {
@@ -279,26 +280,29 @@ impl<'a> OrderWalk<'a> {
     /// The next node that `current` reads and that is not finished; `None`
     /// also once `current` is known to be circular.
     #[inline]
-    fn next_unfinished(&mut self, current: &mut Current<'_>) -> Option<DependencyNode> {
+    fn next_unfinished(
+        &mut self,
+        current: &mut Current<'_, Edges::Place>,
+    ) -> Option<DependencyNode> {
         while current.outcome != Outcome::Circular {
             let written = current
                 .edges
                 .next_dependency(self.slots, self.index, &self.formulas);
-            let dependency = match (written, self.spill_edges) {
-                (None, Some(spills)) => spills.next(
-                    &mut current.spill_edge,
+            let dependency = match written {
+                Some(dependency) => dependency,
+                None => self.beside_written.next(
+                    &mut current.beside_written,
                     &current.edges,
                     self.slots,
                     &self.formulas,
                 )?,
-                (dependency, _) => dependency?,
             };
 
             match self.states.get(dependency) {
                 Some(Progress::Finished(outcome)) => {
                     current.outcome = current.outcome.max(outcome);
                 }
-                Some(Progress::Started) if self.spill_edges.is_some() => {
+                Some(Progress::Started) if Edges::SKIPS_CIRCLES => {
                     self.skipped_an_edge = true;
                 }
                 Some(Progress::Started) => current.outcome = Outcome::Circular,

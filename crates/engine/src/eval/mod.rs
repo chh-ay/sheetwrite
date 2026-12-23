@@ -489,10 +489,12 @@ impl CellStore {
         };
         let _origin = place::FormulaOriginGuard::push(local);
         let calculation = not_loaded::Calculation::start();
-        let record = pass.results.waves.as_deref_mut();
-        let recorded = record
-            .filter(|_| entry.volatile() || entry.reads_at_runtime())
-            .map(|waves| waves.start(id, entry, &self.random));
+        let recorded = match pass.results.waves.as_deref_mut() {
+            Some(waves) if entry.volatile() || entry.reads_at_runtime() => {
+                Some(Box::new(waves.start(id, entry, &self.random)))
+            }
+            _ => None,
+        };
         let result = if entry.has_spill_refs() {
             let resolved = self.resolve_spill_refs(ast, sheet, pass, 1);
             if range_from_ast(&resolved, self.name_scope(sheet)).is_some() {
@@ -505,8 +507,10 @@ impl CellStore {
         } else {
             self.eval_ast(ast, sheet, pass, 1)
         };
-        if let Some((waves, run)) = pass.results.waves.as_deref_mut().zip(recorded) {
-            waves.finish(run, &self.random);
+        if let Some(run) = recorded {
+            if let Some(waves) = pass.results.waves.as_deref_mut() {
+                waves.finish(*run, &self.random);
+            }
         }
 
         if calculation.waits() {

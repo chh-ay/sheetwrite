@@ -34,19 +34,50 @@ pub(in crate::eval) enum Counts {
     Contended,
 }
 
-/// How far a walk is in the [`SpillEdges`] of a node: which of the areas the
-/// node reads, and where in that area's edges.
-#[derive(Clone, Copy, Default)]
-pub(super) struct SpillEdgePlace {
-    area: u32,
-    next: u32,
+/// The edges that a walk follows after those the formulas write. A pass without
+/// spills has none, and its walk neither asks for them nor keeps a place.
+pub(super) trait EdgesBesideWritten: Copy {
+    type Place: Copy + Default;
+    /// Whether the walk skips an edge that closes a circle, instead of
+    /// reporting a circular reference.
+    const SKIPS_CIRCLES: bool;
+
+    fn next(
+        self,
+        place: &mut Self::Place,
+        edges: &EdgeCursor<'_>,
+        slots: &FormulaStore,
+        formulas: &WalkFormulas,
+    ) -> Option<DependencyNode>;
 }
 
-impl SpillEdges<'_> {
+#[derive(Clone, Copy)]
+pub(super) struct OnlyWritten;
+
+impl EdgesBesideWritten for OnlyWritten {
+    type Place = ();
+    const SKIPS_CIRCLES: bool = false;
+
+    #[inline(always)]
+    fn next(
+        self,
+        (): &mut (),
+        _: &EdgeCursor<'_>,
+        _: &FormulaStore,
+        _: &WalkFormulas,
+    ) -> Option<DependencyNode> {
+        None
+    }
+}
+
+impl EdgesBesideWritten for SpillEdges<'_> {
+    type Place = SpillEdgePlace;
+    const SKIPS_CIRCLES: bool = true;
+
     /// The next formula that the node of `edges` reads through a spill's
     /// cells or a chosen range.
     #[inline(never)]
-    pub(super) fn next(
+    fn next(
         self,
         place: &mut SpillEdgePlace,
         edges: &EdgeCursor<'_>,
@@ -92,7 +123,17 @@ impl SpillEdges<'_> {
             }
         }
     }
+}
 
+/// How far a walk is in the [`SpillEdges`] of a node: which of the areas the
+/// node reads, and where in that area's edges.
+#[derive(Clone, Copy, Default)]
+pub(super) struct SpillEdgePlace {
+    area: u32,
+    next: u32,
+}
+
+impl SpillEdges<'_> {
     fn chosen_by(&self, node: DependencyNode, formulas: &WalkFormulas) -> &[CellRange] {
         // The ranges a formula reads are nodes of their own.
         let DependencyNode::Formula(position) = node else {

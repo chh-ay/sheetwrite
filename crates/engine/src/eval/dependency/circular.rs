@@ -1,7 +1,7 @@
 //! Circular references: the strongly connected components of the formulas
 //! the order walk reported as circular, in the order iteration calculates them.
 
-use super::spill_edges::SpillEdgePlace;
+use super::spill_edges::{EdgesBesideWritten, SpillEdgePlace};
 use super::*;
 
 /// Strongly connected components of the formulas in `cyclic`, the formulas the
