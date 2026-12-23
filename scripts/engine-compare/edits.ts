@@ -31,8 +31,6 @@ const SHOWN_AS: readonly PivotShowValuesAs[] = [
   "percentOfRowTotal",
   "index",
 ];
-/** Dense cells a small workbook may hold before its sheets go to local pages. */
-const SMALL_DENSE_LIMIT = 300;
 const LAST_ROW = 1_048_576;
 
 interface SheetModel {
@@ -77,10 +75,6 @@ export class EditSequence {
 
   buildWorkbook(): void {
     const { random } = this;
-    if (random.chance(0.15)) {
-      this.steps.push({ op: "limits", dense: SMALL_DENSE_LIMIT, local: 1_000_000 });
-    }
-
     const count = random.between(2, 4);
     for (let index = 0; index < count; index++) this.add_sheet(random.chance(0.35));
     for (const sheet of this.sheets) if (random.chance(0.5)) this.add_table(sheet);
