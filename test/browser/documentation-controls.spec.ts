@@ -127,54 +127,40 @@ test("with storage blocked, a malformed fragment and forced colors, preference c
   await tabs.nth(1).click();
   await expect(tabs.nth(1)).toHaveAttribute("aria-selected", "true");
   // Each framework tab holds its own install command; use the visible one.
-  const terminal = page.locator(".sw-terminal:visible").first();
-  await terminal.getByRole("tab", { name: "pnpm", exact: true }).click();
-  await expect(terminal.locator("pre")).toContainText("pnpm add");
+  const install = page.locator(".sw-install:visible").first();
+  await install.getByLabel("Package manager").selectOption("pnpm");
+  await expect(install).toContainText("pnpm add");
 
   const theme = await page.evaluate(() => document.documentElement.dataset.theme);
   await theme_button.click();
   await expect(page.locator("html")).not.toHaveAttribute("data-theme", theme ?? "");
 });
 
-test("the package command shares the code block's copy button, and its feedback follows the copied command", async ({
+test("one choice of the package manager counts for every install command, and Copied means the shown one", async ({
   page,
 }) => {
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
-  await page.setViewportSize({ width: 1440, height: 900 });
   // A paused clock keeps the feedback timer from clearing "Copied" on its own.
   await page.clock.install();
   await page.goto(INSTALLATION_URL);
   await waitForHydration(page);
   await page.clock.pauseAt(Date.now() + CLOCK_PAUSE_LEAD_MS);
-  const tab = page.getByRole("tabpanel").filter({ visible: true }).first();
-  const terminal = tab.locator(".sw-terminal").first();
-  const command_copy = terminal.locator(".sw-terminal__copy");
-  const block_copy = tab.locator(".expressive-code .copy button").first();
-  await tab.locator(".expressive-code .frame").first().hover();
-  const [command, block] = await Promise.all([
-    command_copy.boundingBox(),
-    block_copy.boundingBox(),
-  ]);
-  if (command === null || block === null) throw new Error("A copy button has no box.");
-  expect([command.width, command.height]).toEqual([block.width, block.height]);
-  // Both show only the icon; the label is for screen readers.
-  const visible_label_width = await command_copy
-    .locator("span")
-    .evaluate((label) => label.getBoundingClientRect().width);
-  expect(visible_label_width).toBeLessThanOrEqual(1);
-  const [command_radius, block_radius] = await Promise.all(
-    [command_copy, block_copy].map((button) =>
-      button.evaluate((element) => getComputedStyle(element).borderTopLeftRadius),
-    ),
-  );
-  expect(command_radius).toBe(block_radius);
+  const install = page.locator(".sw-install:visible").first();
+  const manager = install.getByLabel("Package manager");
+  const copy = install.getByRole("button");
+  const box = await install.boundingBox();
 
-  await terminal.getByRole("tab", { name: "npm", exact: true }).click();
-  await terminal.getByRole("button", { name: "Copy" }).click();
-  await expect(terminal.getByRole("button", { name: "Copied" })).toBeVisible();
-  await terminal.getByRole("tab", { name: "pnpm", exact: true }).click();
-  await expect(command_copy).toHaveText("Copy");
+  await manager.selectOption("npm");
+  await copy.click();
+  await expect(copy).toHaveText("Copied");
+  expect(await install.boundingBox()).toEqual(box);
   expect(await page.evaluate(() => navigator.clipboard.readText())).toContain("npm install");
+
+  await manager.selectOption("yarn");
+  await expect(copy).toHaveText("Copy");
+  await page.goto(FIRST_GRID_URL);
+  await waitForHydration(page);
+  await expect(page.locator(".sw-install:visible").first()).toContainText("yarn add");
 });
 
 const PHONE_VIEWPORT = { width: 390, height: 844 };

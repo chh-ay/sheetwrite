@@ -1076,7 +1076,6 @@ html:has(.sw-nav-dialog[open]) {
   :is(
     .sw-page-actions .sw-button,
     .sw-runnable__actions .sw-button,
-    .sw-terminal__copy,
     .sw-document__colophon a,
     .sw-release-strip a,
     .sw-prose td a,
@@ -1087,7 +1086,6 @@ html:has(.sw-nav-dialog[open]) {
   :is(
     .sw-page-actions .sw-button,
     .sw-runnable__actions .sw-button,
-    .sw-terminal__copy,
     .sw-release-strip a,
     .sw-prose td a,
     .sw-document__colophon a,
@@ -1100,21 +1098,8 @@ html:has(.sw-nav-dialog[open]) {
   .sw-prose {
     --sw-code-copy-size: var(--sw-target-coarse);
   }
-  .sw-terminal__tabs button {
-    min-width: var(--sw-target-coarse);
-  }
-  /* The 44 px tabs take the gaps' place, and the prompt glyph leaves the bar,
-     so the tabs and Copy fit a phone's column; a narrower one wraps Copy to
-     its own row instead of pushing it past the edge. */
-  .sw-terminal__tabs {
-    gap: 0;
-  }
-  .sw-terminal__bar {
-    flex-wrap: wrap;
-    gap: 0 var(--sw-space-2);
-  }
-  .sw-terminal__icon {
-    display: none;
+  .sw-install :is(select, button) {
+    min-height: var(--sw-target-coarse);
   }
   .sw-tabs__list [role="tab"] {
     min-height: var(--sw-target-coarse);

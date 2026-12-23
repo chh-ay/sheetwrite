@@ -118,89 +118,97 @@
   font-size: var(--sw-text-small);
 }
 
-/* A framed shell, with package-manager tabs in its header. It matches the
-   Expressive Code frames: same border, radius, code background and type. */
-.sw-terminal {
+/* An install command as three cells of a sheet: the package manager, a list
+   like the one Excel shows at a validated cell; Copy; and the command. */
+.sw-install {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 6rem;
+  max-width: 34rem;
   margin: var(--sw-space-6) 0;
-  min-width: 0;
-  overflow: hidden;
-  border: var(--sw-hairline) solid var(--sw-border);
-  border-radius: var(--sw-radius-surface);
-  background: var(--sw-code-bg);
-  color: var(--sw-code-fg);
+  border: var(--sw-hairline) solid var(--sw-border-strong);
+  background: var(--sw-surface-1);
+  color: var(--sw-fg);
+  font: var(--sw-weight-regular) var(--sw-text-small) / var(--sw-leading-ui) var(--sw-font-body);
 }
-.sw-terminal__bar {
-  display: flex;
-  align-items: center;
-  gap: var(--sw-space-4);
-  padding: 0 var(--sw-space-2) 0 var(--sw-space-4);
-  border-bottom: var(--sw-hairline) solid var(--sw-border);
+.sw-install__manager {
+  position: relative;
+  border-right: var(--sw-hairline) solid var(--sw-border);
 }
-.sw-terminal__icon {
-  color: var(--sw-fg-muted);
-}
-.sw-terminal__tabs {
-  display: flex;
-  gap: var(--sw-space-4);
-}
-.sw-terminal__tabs button {
-  margin-bottom: calc(var(--sw-hairline) * -1);
-  padding: var(--sw-space-3) 0;
-  border: 0;
-  border-bottom: var(--sw-focus-width) solid transparent;
-  background: transparent;
-  color: var(--sw-fg-muted);
-  font: var(--sw-weight-medium) var(--sw-text-caption) / var(--sw-leading-ui) var(--sw-font-mono);
-  cursor: pointer;
-}
-@media (hover: hover) {
-  .sw-terminal__tabs button:hover {
-    color: var(--sw-fg-strong);
-  }
-}
-.sw-terminal__tabs button[aria-selected="true"] {
-  color: var(--sw-fg-strong);
-  border-bottom-color: var(--sw-accent);
-}
-/* The same button as the Expressive Code copy button on the code blocks
-   (base.css): a bare icon button, the label for screen readers. That icon is
-   a one-colour mask, so this one draws its accent part in the icon's colour
-   too. */
-.sw-terminal__copy {
-  --sw-icon-accent: currentColor;
-  margin-left: auto;
-}
-@media (hover: hover) {
-  .sw-terminal__copy:hover {
-    background: var(--sw-surface-2);
-    color: var(--sw-fg-strong);
-  }
-}
-.sw-prose .sw-terminal__body,
-.sw-terminal__body {
-  margin: 0;
-  padding: var(--sw-space-4) var(--sw-space-4);
-  overflow-x: auto;
+.sw-install__manager select {
+  width: 100%;
+  min-height: var(--sw-target-fine);
+  padding: 0 var(--sw-space-6) 0 var(--sw-space-3);
   border: 0;
   border-radius: 0;
   background: transparent;
-  color: var(--sw-code-fg);
-  font: var(--sw-text-code) / var(--sw-leading-code) var(--sw-font-mono);
-}
-.sw-terminal__body code {
-  padding: 0;
-  border: 0;
-  background: none;
   color: inherit;
   font: inherit;
+  appearance: none;
+  cursor: pointer;
 }
-.sw-terminal__prompt {
-  color: var(--sw-code-comment);
-  user-select: none;
+.sw-install__manager option {
+  background: var(--sw-surface-1);
+  color: var(--sw-fg);
 }
-.sw-terminal__note {
+/* The button that a sheet shows at a cell with a list. */
+.sw-install__manager::after,
+.sw-install__manager::before {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+}
+.sw-install__manager::before {
+  inset-block: var(--sw-space-1);
+  right: var(--sw-space-1);
+  width: 1.5rem;
+  border: var(--sw-hairline) solid var(--sw-border-strong);
+}
+.sw-install__manager::after {
+  top: calc(50% - 2px);
+  right: calc(var(--sw-space-1) + 0.75rem - 5px);
+  border: 5px solid transparent;
+  border-top-color: currentColor;
+  border-bottom: 0;
+}
+.sw-install__copy {
+  min-height: var(--sw-target-fine);
+  border: 0;
+  background: transparent;
+  color: var(--sw-accent);
+  font: inherit;
+  font-weight: var(--sw-weight-semibold);
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .sw-install__copy:hover {
+    background: var(--sw-accent-soft);
+  }
+}
+.sw-install :is(select, button):focus-visible {
+  outline: var(--sw-focus-width) solid var(--sw-accent);
+  outline-offset: calc(var(--sw-focus-width) * -1);
+}
+.sw-prose .sw-install__command,
+.sw-install__command {
+  grid-column: 1 / -1;
+  padding: var(--sw-space-2) var(--sw-space-3);
+  border: 0;
+  border-top: var(--sw-hairline) solid var(--sw-border);
+  border-radius: 0;
+  background: var(--sw-code-bg);
+  color: var(--sw-code-fg);
+  font: var(--sw-text-code) / var(--sw-leading-code) var(--sw-font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+/* A note or an error below takes the whole width. */
+.sw-install > :nth-child(n + 4) {
+  grid-column: 1 / -1;
+}
+.sw-install__note {
   margin: 0;
-  padding: 0 var(--sw-space-4) var(--sw-space-4);
+  padding: var(--sw-space-2) var(--sw-space-3);
+  border-top: var(--sw-hairline) solid var(--sw-border);
   color: var(--sw-fg-muted);
   font-size: var(--sw-text-caption);
   line-height: var(--sw-leading-body);

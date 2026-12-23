@@ -1,9 +1,7 @@
 import { readPreference, writePreference } from "@docs/lib/preference-storage.js";
-import { createMemo, createSignal, createUniqueId, For, onCleanup, onMount, Show } from "solid-js";
+import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 
 import { ActionError, pendingProps, useAction } from "../lib/use-action.js";
-import { Icon } from "./Icon.js";
-import { onTabListKey } from "./tabKeys.js";
 
 const MANAGERS = [
   { id: "npm", program: "npm", subcommand: "install" },
@@ -11,7 +9,6 @@ const MANAGERS = [
   { id: "yarn", program: "yarn", subcommand: "add" },
   { id: "bun", program: "bun", subcommand: "add" },
 ] as const;
-const MANAGER_IDS = MANAGERS.map((manager) => manager.id);
 
 type ManagerId = (typeof MANAGERS)[number]["id"];
 
@@ -32,8 +29,8 @@ interface PackageCommandProps {
 }
 
 /**
- * A terminal with one install command in each package manager. Markdown install
- * fences become this component at build time (see `install_commands_as_terminals`
+ * An install command in three cells: the package manager as a list, a button to
+ * copy, and the command. Markdown install fences become this component at build time (see `install_commands`
  * in lib/mdx-pipeline.ts); release pages render it for the upgrade command.
  */
 export function PackageCommand(props: Readonly<PackageCommandProps>) {
@@ -43,7 +40,6 @@ export function PackageCommand(props: Readonly<PackageCommandProps>) {
   const [copied_command, set_copied_command] = createSignal<string | null>(null);
   let copied_timer: number | undefined;
   const copy = useAction();
-  const id = createUniqueId();
   const entry = createMemo(() => MANAGERS.find((item) => item.id === manager()) ?? MANAGERS[0]);
   const command = () => `${entry().program} ${entry().subcommand} ${props.packages}`;
   const copied = () => copied_command() === command();
@@ -68,78 +64,52 @@ export function PackageCommand(props: Readonly<PackageCommandProps>) {
   };
 
   return (
-    <figure class="sw-terminal" data-pagefind-ignore="true">
-      <div class="sw-terminal__bar">
-        <Icon class="sw-terminal__icon" name="terminal" />
-        <div aria-label="Package manager" class="sw-terminal__tabs" role="tablist">
+    <figure class="sw-install" data-pagefind-ignore="true">
+      <span class="sw-install__manager">
+        <select
+          aria-label="Package manager"
+          onChange={(event) => {
+            const { value } = event.currentTarget;
+            if (is_manager_id(value)) choose(value);
+          }}
+        >
           <For each={MANAGERS}>
             {(item) => (
-              <button
-                aria-controls={`${id}-command`}
-                id={`${id}-${item.id}`}
-                aria-selected={item.id === manager()}
-                onClick={() => choose(item.id)}
-                onKeyDown={(event) =>
-                  onTabListKey(event, MANAGER_IDS, item.id, choose, (next) => `${id}-${next}`)
-                }
-                role="tab"
-                tabIndex={item.id === manager() ? 0 : -1}
-                type="button"
-              >
+              <option selected={item.id === manager()} value={item.id}>
                 {item.id}
-              </button>
+              </option>
             )}
           </For>
-        </div>
-        <button
-          class="sw-icon-button sw-terminal__copy"
-          {...pendingProps(copy.pending)}
-          onClick={() => {
-            // The command at click time, as the copied text.
-            const text = command();
-            void copy.run(
-              async () => {
-                await navigator.clipboard.writeText(text);
-                set_copied_command(text);
-                window.clearTimeout(copied_timer);
-                copied_timer = window.setTimeout(
-                  () => set_copied_command(null),
-                  COPIED_FEEDBACK_MS,
-                );
-              },
-              () => "Cannot copy the command. Allow clipboard access and try again.",
-            );
-          }}
-          type="button"
-        >
-          <Show when={copied()} fallback={<Icon name="copy" />}>
-            <Icon name="check" />
-          </Show>
-          <span aria-live="polite" class="sw-visually-hidden">
-            {copied() ? "Copied" : "Copy"}
-          </span>
-        </button>
-      </div>
-      <pre
-        aria-labelledby={`${id}-${manager()}`}
-        class="sw-terminal__body"
-        id={`${id}-command`}
-        role="tabpanel"
-        tabIndex={0}
+        </select>
+      </span>
+      <button
+        class="sw-install__copy"
+        {...pendingProps(copy.pending)}
+        onClick={() => {
+          // The command at click time, as the copied text.
+          const text = command();
+          void copy.run(
+            async () => {
+              await navigator.clipboard.writeText(text);
+              set_copied_command(text);
+              window.clearTimeout(copied_timer);
+              copied_timer = window.setTimeout(() => set_copied_command(null), COPIED_FEEDBACK_MS);
+            },
+            () => "Cannot copy the command. Allow clipboard access and try again.",
+          );
+        }}
+        type="button"
       >
-        {/* Highlighted with the code theme's roles: the shell program, its
-            subcommand and the package specifiers. */}
-        <code>
-          <span aria-hidden="true" class="sw-terminal__prompt">
-            ${" "}
-          </span>
-          <span class="sw-code-function">{entry().program}</span>{" "}
-          <span class="sw-code-keyword">{entry().subcommand}</span>{" "}
-          <span class="sw-code-string">{props.packages}</span>
-        </code>
-      </pre>
+        <span aria-live="polite">{copied() ? "Copied" : "Copy"}</span>
+      </button>
+      {/* Highlighted with the code theme's roles: the program, its subcommand and the packages. */}
+      <code class="sw-install__command">
+        <span class="sw-code-function">{entry().program}</span>{" "}
+        <span class="sw-code-property">{entry().subcommand}</span>{" "}
+        <span class="sw-code-string">{props.packages}</span>
+      </code>
       <Show when={props.note}>
-        <figcaption class="sw-terminal__note">{props.note}</figcaption>
+        <figcaption class="sw-install__note">{props.note}</figcaption>
       </Show>
       <ActionError error={copy.error} />
     </figure>

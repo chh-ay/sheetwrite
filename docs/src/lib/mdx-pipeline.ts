@@ -48,11 +48,11 @@ interface HastNode {
 const INSTALL_COMMAND = /^(?:npm install|npm i|pnpm add|yarn add|bun add)\s+((?:[@\w./-]+\s*)+)$/;
 
 /**
- * A one-line install fence becomes a `PackageCommand` terminal, so every page
+ * A one-line install fence becomes a `PackageCommand`, so every page
  * offers npm, pnpm, Yarn, and Bun from the same Markdown. Runs before
  * Expressive Code, which would otherwise render the fence as plain code.
  */
-function install_commands_as_terminals() {
+function install_commands() {
   return (tree: HastNode): void => {
     const visit = (node: HastNode): void => {
       // Text nodes have no children key; writing one breaks later plugins.
@@ -604,7 +604,7 @@ export const DOCS_MDX_OPTIONS = {
     // First: Steps, Cards, callouts and the figures become static HTML, and
     // CodeGroup becomes Tabs, before fences are highlighted.
     contentComponents,
-    install_commands_as_terminals,
+    install_commands,
     release_lane_fences,
     markdown_alerts_as_callouts,
     runnableCodeBlocks,
