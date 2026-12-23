@@ -104,6 +104,9 @@ const NEXT_TRY: Record<StepRefusal["nextTry"], number> = {
   "never-works": 2,
 };
 
+/** What `UndoSteps.take` says about a step. */
+const [GIVEN_UP, SHORTENED, OTHERS_AFTER] = [1, 2, 4];
+
 /** What {@link StepHistory.refused} does with the step. */
 export type AfterRefusal = "kept" | "given-up" | "given-up-with-steps-before";
 
@@ -219,6 +222,8 @@ export class StepHistory implements MovedWithEngine {
   /** The engine that `held_steps` is in. */
   private generation = 0;
   private readonly parts = new Map<number, HistoryPart>();
+  /** For {@link walk}: someone else may type thousands of cells between two steps. */
+  private lists: StepLists | null = null;
   private last_part = 0;
   /**
    * Recorded pivots whose deleted anchor fell back, keyed by the rebased
@@ -247,7 +252,7 @@ export class StepHistory implements MovedWithEngine {
       redo.some(moves_cells),
       join ?? undefined,
     );
-    this.release_dropped();
+    this.steps_changed();
   }
 
   /** Null without steps, and after the engine stopped: the store and its undo are lost then. */
@@ -260,6 +265,7 @@ export class StepHistory implements MovedWithEngine {
     this.held_steps = steps;
     this.generation = engineGeneration();
     this.parts.clear();
+    this.lists = null;
     return steps;
   }
 
@@ -272,6 +278,7 @@ export class StepHistory implements MovedWithEngine {
       abort: () => moved.free(),
       commit: () => {
         this.held_steps = moved;
+        this.lists = null;
         steps.free();
       },
     };
@@ -308,7 +315,10 @@ export class StepHistory implements MovedWithEngine {
     return undefined;
   }
 
-  private release_dropped(): void {
+  /** After each change of the steps. */
+  private steps_changed(): void {
+    this.lists = null;
+
     for (const number of this.steps?.takeDropped() ?? []) {
       const part = this.parts.get(number);
       this.parts.delete(number);
@@ -334,10 +344,25 @@ export class StepHistory implements MovedWithEngine {
     this.steps?.closeStep();
   }
 
+  private step_lists(steps: UndoSteps): StepLists {
+    const list = (is_undo: boolean) =>
+      Array.from(steps_in(steps.fromNewest(is_undo)), (step) => ({
+        steps,
+        number: step.number,
+        hasOthersCells: step.hasOthersCells,
+        first: this.parts_of(step.first),
+        second: this.parts_of(step.second),
+        actions: [...step.first, ...step.second],
+      }));
+
+    this.lists ??= { undo: list(true), redo: list(false) };
+    return this.lists;
+  }
+
   /**
    * Calls `visit` for each step from the newest to the oldest, first of those that undo takes, then
    * of those that redo takes. The first half of a step is what applies to the sheet as it is; it
-   * leads to the sheet that the next older step applies to. `visit` stops the walk with `false`.
+   * leads to the sheet that the next older step applies to. `visit` stops the walk with `null`.
    */
   private walk<Carried>(
     newest: Carried,
@@ -346,30 +371,31 @@ export class StepHistory implements MovedWithEngine {
     const { steps } = this;
     if (!steps) return;
 
-    for (const is_undo of [true, false]) {
+    const { undo, redo } = this.step_lists(steps);
+    for (const list of [undo, redo]) {
       let carried = newest;
-      for (const { number, hasOthersCells: has_others_cells, first, second } of steps_in(
-        steps.fromNewest(is_undo),
-      )) {
-        const next = visit(
-          {
-            steps,
-            number,
-            hasOthersCells: has_others_cells,
-            first: this.parts_of(first),
-            second: this.parts_of(second),
-          },
-          carried,
-        );
-
-        const emptied = [...first, ...second].filter((part) => is_empty(this.parts.get(part)));
-        if (emptied.length > 0) steps.removeEmptied(number, Uint32Array.from(emptied));
+      for (const step of list) {
+        const next = visit(step, carried);
         if (next === null) break;
         carried = next;
       }
     }
+  }
 
-    this.release_dropped();
+  /** {@link walk} for a visit that changes the parts of the steps. */
+  private rewrite<Carried>(
+    newest: Carried,
+    visit: (step: WalkedStep, carried: Carried) => Carried | null,
+  ): void {
+    this.walk(newest, (step, carried) => {
+      const next = visit(step, carried);
+
+      const emptied = step.actions.filter((part) => is_empty(this.parts.get(part)));
+      if (emptied.length > 0) step.steps.removeEmptied(step.number, Uint32Array.from(emptied));
+      return next;
+    });
+
+    this.steps_changed();
   }
 
   /**
@@ -383,7 +409,7 @@ export class StepHistory implements MovedWithEngine {
   rebaseAxis(edit: AxisChange, extent: number, sheetName: string): void {
     this.seal();
 
-    this.walk<CarriedEdits>({ edits: [edit], extent, sheetName }, (step, change) => {
+    this.rewrite<CarriedEdits>({ edits: [edit], extent, sheetName }, (step, change) => {
       if (change.edits.length === 0) return null;
 
       const { steps, number, hasOthersCells: has_others_cells, first, second } = step;
@@ -407,7 +433,7 @@ export class StepHistory implements MovedWithEngine {
   keepPeerItems(items: PeerItems): void {
     this.seal();
 
-    this.walk(items, ({ steps, number, first, second }, written) => {
+    this.rewrite(items, ({ steps, number, first, second }, written) => {
       const keep = (parts: readonly HistoryPart[], before: PeerItems): PeerItems => {
         let after = before;
         for (const part of parts) {
@@ -540,27 +566,29 @@ export class StepHistory implements MovedWithEngine {
    */
   take(direction: HistoryDirection): HistoryStep | null {
     const { steps } = this;
-    const taken = steps?.take(direction === "undo");
-    if (!steps || !taken) return null;
+    const step = steps && this.step_lists(steps)[direction][0];
+    if (!step) return null;
 
-    const { id, name, actions, isShortened: shortened, isOthersAfter: others_wrote } = taken;
-    taken.free();
-    if (id === undefined) {
-      this.release_dropped();
-      return { action: [], name, shortened, givenUp: true };
+    const { number, first } = step;
+    const name = steps.nameOf(number);
+    const state = steps.take(direction === "undo");
+    if (state === undefined) return null;
+
+    this.lists = null;
+
+    if (state & GIVEN_UP) {
+      this.steps_changed();
+      return { action: [], name, shortened: true, givenUp: true };
     }
 
-    // From the top: a refusal names the first cell in the way, and the same refusal again gives the
-    // step up.
     const others_cells = steps
-      .othersSheets(id)
-      .toSorted()
-      .flatMap((sheet) => ranges_from(sheet, steps.othersCells(id, sheet)).toSorted(from_top));
+      .othersSheets(number)
+      .flatMap((sheet) => ranges_from(sheet, steps.othersCells(number, sheet)));
     return {
-      action: this.parts_of(actions),
+      action: [...first],
       name,
-      shortened,
-      othersWrote: others_wrote,
+      shortened: (state & SHORTENED) !== 0,
+      othersWrote: (state & OTHERS_AFTER) !== 0,
       othersCells: others_cells,
     };
   }
@@ -575,7 +603,7 @@ export class StepHistory implements MovedWithEngine {
       done && this.hold_again(done),
       wayBack && this.hold(wayBack.filter((part) => !is_empty(part))),
     );
-    this.release_dropped();
+    this.steps_changed();
   }
 
   /** What {@link refused} will do, for the message that goes with the refusal. */
@@ -586,13 +614,13 @@ export class StepHistory implements MovedWithEngine {
   /** The taken step was refused. It holds the only copy of what it restores, so it stays if it can. */
   refused({ reason, nextTry: next_try }: StepRefusal): void {
     this.steps?.finishRefused(reason, NEXT_TRY[next_try]);
-    this.release_dropped();
+    this.steps_changed();
   }
 
   /** The taken step didn't apply, and nothing says why. It stays as it was. */
   failed(): void {
     this.steps?.finishFailed();
-    this.release_dropped();
+    this.steps_changed();
   }
 
   /**
@@ -602,7 +630,9 @@ export class StepHistory implements MovedWithEngine {
   keepOthersCells(written: readonly Range[]): void {
     const reached = new Map<SheetId, number[]>();
 
-    this.walk(written, ({ number, first, second }, areas) => {
+    // The engine keeps them from the top, and adds them fastest in that order.
+    const from_the_top: readonly Range[] = written.toSorted(from_top);
+    this.walk(from_the_top, ({ number, first, second }, areas) => {
       if (areas.length === 0) return null;
 
       const parts = [...first, ...second];
@@ -623,6 +653,8 @@ export class StepHistory implements MovedWithEngine {
 
     for (const [sheet, numbers] of reached) {
       this.steps?.othersWrote(sheet, Uint32Array.from(numbers));
+      // The steps that these cells reach have others' cells now.
+      this.lists = null;
     }
   }
 
@@ -634,12 +666,12 @@ export class StepHistory implements MovedWithEngine {
   /** Drops the step that was undone last, which nothing may apply again. */
   forgetUndone(step: StepNumber): void {
     this.steps?.forgetUndone(step);
-    this.release_dropped();
+    this.steps_changed();
   }
 
   clear(): void {
     this.steps?.clear();
-    this.release_dropped();
+    this.steps_changed();
   }
 
   dispose(): void {
@@ -675,11 +707,10 @@ export class StepHistory implements MovedWithEngine {
       retained_snapshots += 1;
       retained_snapshot_bytes += part.byteLength;
     }
-    const count = (is_undo: boolean) =>
-      this.steps ? Array.from(steps_in(this.steps.fromNewest(is_undo))).length : 0;
+    const lists = this.steps && this.step_lists(this.steps);
     return {
-      undoEntries: count(true),
-      redoEntries: count(false),
+      undoEntries: lists?.undo.length ?? 0,
+      redoEntries: lists?.redo.length ?? 0,
       retainedSnapshots: retained_snapshots,
       retainedSnapshotBytes: retained_snapshot_bytes,
     };
@@ -692,6 +723,14 @@ interface WalkedStep {
   readonly hasOthersCells: boolean;
   readonly first: readonly HistoryPart[];
   readonly second: readonly HistoryPart[];
+  /** The numbers of all its parts. */
+  readonly actions: readonly number[];
+}
+
+/** The newest step is first. */
+interface StepLists {
+  readonly undo: readonly WalkedStep[];
+  readonly redo: readonly WalkedStep[];
 }
 
 /** Reads what `UndoSteps.fromNewest` gives; `first` and `second` are numbers of parts. */

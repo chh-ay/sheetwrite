@@ -32,6 +32,7 @@ mod operator_chains;
 mod paged;
 mod query;
 mod recalculation;
+mod recursive_names;
 mod reference_operators;
 mod sort_order;
 mod spill;
