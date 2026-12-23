@@ -125,7 +125,7 @@ test("my edit of rows and a peer's end in the same sheet in either order, and mi
 });
 
 test("the columns of an undone delete return in the order a peer's move gave them", () => {
-  const column = (key: string) => ({ key, header: key, width: 80, type: "general" as const });
+  const column = (key: string) => ({ key, header: key, width: 80 });
   const move = axisChange({ op: "moveColumns", sheet: "a", from: 0, count: 2, to: 2 })!;
   const crossing = crossLines({ op: "removeColumns", sheet: "a", at: 1, count: 2 }, [move])!;
 

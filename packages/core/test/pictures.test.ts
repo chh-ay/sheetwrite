@@ -354,7 +354,7 @@ describe("pictures in the document", () => {
           name: "Sheet 1",
           order: 0,
           rowCount: 10,
-          columns: [{ key: "a", header: "A", width: 80, type: "text" }],
+          columns: [{ key: "a", header: "A", width: 80 }],
           pictures: [
             {
               id: "p1",

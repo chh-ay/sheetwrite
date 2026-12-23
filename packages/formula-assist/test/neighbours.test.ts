@@ -22,8 +22,8 @@ function store(formula: (row: number) => string): SheetwriteStore {
         order: 0,
         rowCount: 3,
         columns: [
-          { key: "a", header: "A", width: 100, type: "number" },
-          { key: "b", header: "B", width: 100, type: "number" },
+          { key: "a", header: "A", width: 100 },
+          { key: "b", header: "B", width: 100 },
         ],
         cells: [
           {

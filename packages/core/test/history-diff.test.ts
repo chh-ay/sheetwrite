@@ -40,7 +40,7 @@ function snapshot(): WorkbookSnapshot {
         name: "Data",
         order: 0,
         rowCount: 6,
-        columns: ["a", "b", "c"].map((key) => ({ key, header: key, width: 80, type: "number" })),
+        columns: ["a", "b", "c"].map((key) => ({ key, header: key, width: 80 })),
         cells: [
           {
             startRow: 0,
@@ -60,7 +60,7 @@ function snapshot(): WorkbookSnapshot {
         name: "Notes",
         order: 1,
         rowCount: 2,
-        columns: [{ key: "n", header: "N", width: 80, type: "text" }],
+        columns: [{ key: "n", header: "N", width: 80 }],
         cells: [],
       },
     ],
@@ -91,7 +91,6 @@ function grid(
     key: `c${col}`,
     header: `C${col}`,
     width: 80,
-    type: "number",
   }));
   data.cells = [
     {
@@ -341,7 +340,7 @@ describe("history diff", () => {
         op: "addColumns",
         sheet: "data",
         at: 0,
-        columns: [{ key: "z", header: "Z", width: 80, type: "number" }],
+        columns: [{ key: "z", header: "Z", width: 80 }],
       },
     ]);
     await authority.commit("carol", [set("data", 4, 1, 50)]);
@@ -392,7 +391,7 @@ describe("history diff", () => {
           name: "Extra",
           order: 1,
           rowCount: 2,
-          columns: [{ key: "x", header: "X", width: 80, type: "number" }],
+          columns: [{ key: "x", header: "X", width: 80 }],
           cells: [],
         },
       },
@@ -588,7 +587,7 @@ function random_operations(
     return [{ op: "removeRows", sheet: "data", at: below(rows - 10), count: 1 + below(8) }];
   }
   if (choice < 0.95) {
-    const column = { key: `k${step}`, header: `K${step}`, width: 80, type: "number" as const };
+    const column = { key: `k${step}`, header: `K${step}`, width: 80 };
     return [{ op: "addColumns", sheet: "data", at: below(cols), columns: [column] }];
   }
   if (cols > 4) {

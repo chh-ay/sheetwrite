@@ -1,6 +1,8 @@
 ---
 title: Volatile functions
 description: Functions such as RAND, NOW and OFFSET recalculate after every edit. See which ones do, and how to calculate with a fixed time.
+order: 50
+icon: refresh
 ---
 
 A volatile function, such as `RAND` or `NOW`, recalculates after every edit, not only when its inputs change. This example shows the current time from a fixed clock:
@@ -42,7 +44,7 @@ const grid = createGrid(host, {
     sheets: [{
       id: "sheet1", name: "Sheet1", rowCount: 1,
       columns: [
-        { key: "result", header: "Result", type: "number", width: 120 },
+        { key: "result", header: "Result", width: 120 },
       ],
     }],
   },

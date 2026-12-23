@@ -1,6 +1,8 @@
 ---
 title: Grid methods
 description: "Every method of the Grid object that createGrid returns, grouped by task: document and sheets, selection and editing, views, layout and lifecycle."
+order: 140
+icon: code
 ---
 
 `createGrid` returns a `Grid` object. Call its methods to read and change the document, the selection, the view and the layout.
@@ -54,8 +56,8 @@ const workbook: Workbook = {
     name: "Costs",
     rowCount: 3,
     columns: [
-      { key: "item", header: "Item", type: "text", width: 160 },
-      { key: "cost", header: "Cost", type: "number", width: 120 },
+      { key: "item", header: "Item", width: 160 },
+      { key: "cost", header: "Cost", width: 120 },
     ],
   }],
 };

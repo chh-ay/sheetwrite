@@ -11,6 +11,17 @@ export type AggregateOp = "sum" | "avg" | "min" | "max" | "count";
 /** Datasource cell value with optional cell-specific styling. */
 export type DataCell = CellScalar | CellValue | { value: CellValue; style?: CellStyle };
 
+/** What the texts of a data column are: numbers such as `1,234.5` or `$12`, or dates such as `2026-01-15`. */
+export type DataColumnType = "number" | "date";
+
+/**
+ * By column key, the columns whose texts are read as numbers or dates, in US
+ * English. A text that isn't one stays text, and the grid's `data-problem` event
+ * says so. In the other columns, texts stay as they are. How a column shows its
+ * numbers is its `numberFormat`.
+ */
+export type DataColumnTypes = Readonly<Record<string, DataColumnType>>;
+
 /** Object-shaped datasource row keyed by workbook column keys. */
 export type RowData = Record<string, DataCell>;
 
@@ -21,11 +32,10 @@ export interface ColumnarData {
   /**
    * Values by column key, entry `i` for row `i`. A key the sheet does not
    * define is ignored; a missing key or a short array leaves those cells empty.
-   * A text in a `number`, `currency` or `date` column is read as US English,
-   * such as `1,234.5` or `2026-01-15`; one that doesn't fit stays text, and the
-   * grid's `data-problem` event says so.
    */
   columns: Record<string, ArrayLike<CellScalar | CellValue>>;
+  /** The columns whose texts are numbers or dates. */
+  columnTypes?: DataColumnTypes;
 }
 
 /** One half-open run of workbook columns, in stable sheet order. */
@@ -64,7 +74,7 @@ export interface DataSourcePage {
   /** Exact column runs represented by every returned row. */
   columns: readonly DataSourceColumnBand[];
   /** One object per row from `start` on, keyed by the column keys in `columns`. */
-  rows: RowData[];
+  rows: readonly RowData[];
   /** Your own version tag for the data the page was read from; the grid does not read it. */
   revision?: string | number;
 }
@@ -106,6 +116,8 @@ export interface DataSourceCapabilities {
 export interface DataSource {
   /** Which requests this source can answer. */
   readonly capabilities: DataSourceCapabilities;
+  /** The columns whose texts are numbers or dates. */
+  readonly columnTypes?: DataColumnTypes;
   /**
    * Whether the grid asks again by itself when `getRows` fails: after 1, 2, 4,
    * 8 and 16 seconds, while it still needs the rows. Defaults to `true`; set

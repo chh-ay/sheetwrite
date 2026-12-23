@@ -1,6 +1,8 @@
 ---
 title: Pictures
 description: "Insert, paste and drop pictures that float over the cells as Excel places them; move, resize, arrange and describe them, and keep them in XLSX files."
+order: 60
+icon: layers
 ---
 
 A picture is an image that floats over a sheet's cells, as Excel's Insert ›

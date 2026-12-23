@@ -44,7 +44,7 @@ const letter = (col: number): string => String.fromCharCode(65 + col);
 
 /** The budget's sheets. */
 export function budgetWorkbook(): Workbook {
-  const money = { type: "number", numberFormat: "$#,##0" } as const;
+  const money = { numberFormat: "$#,##0" };
   return {
     activeSheet: BUDGET_SHEET,
     sheets: [
@@ -53,7 +53,7 @@ export function budgetWorkbook(): Workbook {
         name: "Budget",
         rowCount: TOTALS_ROW + 6,
         columns: [
-          { key: "department", header: "A", width: 120, type: "text" },
+          { key: "department", header: "A", width: 120 },
           ...MONTHS.map((month) => ({
             key: month.toLowerCase(),
             header: month,
@@ -61,8 +61,8 @@ export function budgetWorkbook(): Workbook {
             ...money,
           })),
           { key: "total", header: "Total", width: 96, ...money },
-          { key: "share", header: "Share", width: 80, type: "number", numberFormat: "0.0%" },
-          { key: "notes", header: "Notes", width: 160, type: "text" },
+          { key: "share", header: "Share", width: 80, numberFormat: "0.0%" },
+          { key: "notes", header: "Notes", width: 160 },
         ],
       },
       {
@@ -70,8 +70,8 @@ export function budgetWorkbook(): Workbook {
         name: "Rates",
         rowCount: DEPARTMENTS.length + 1,
         columns: [
-          { key: "department", header: "A", width: 120, type: "text" },
-          { key: "rate", header: "B", width: 96, type: "number", numberFormat: "0.0%" },
+          { key: "department", header: "A", width: 120 },
+          { key: "rate", header: "B", width: 96, numberFormat: "0.0%" },
         ],
       },
     ],

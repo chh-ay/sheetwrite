@@ -1,6 +1,9 @@
 ---
 title: Spreadsheet app with a ribbon
 description: Build a full spreadsheet app with a ribbon, formula bar, sheet tabs and buttons to open and save XLSX files, and tear it down cleanly.
+menu: Spreadsheet app with the ribbon
+order: 60
+icon: laptop
 ---
 
 ```ts prelude="core" partial="host, workbook and data are declared in Full setup"
@@ -53,7 +56,6 @@ function workbookFor(data: ColumnarData): Workbook {
     id: "sales", name: "Sales", rowCount: data.rowCount,
     columns: Object.keys(data.columns).map((key) => ({
       key, header: key, width: 160,
-      type: typeof data.columns[key]?.[0] === "number" ? "number" : "text",
     })),
   }] };
 }

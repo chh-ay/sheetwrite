@@ -62,7 +62,6 @@ const columns = (count: number) =>
     key: `c${index}`,
     header: String.fromCharCode(65 + index),
     width: 100,
-    type: "text" as const,
   }));
 
 const orders_table: Table = {

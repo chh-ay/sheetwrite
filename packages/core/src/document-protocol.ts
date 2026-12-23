@@ -11,9 +11,9 @@ import { isBase64Text } from "./base64-text.js";
 import { cellErrorCode } from "./cell-error.js";
 import { isCellFontFamily, MAX_FONT_FAMILY_LENGTH } from "./cell-style-fields.js";
 import {
-  assertColumnNumberFormats,
+  assertColumnFormats,
   validateCellStyle,
-  validateColumnStyles,
+  validateColumnFormat,
 } from "./cell-style-validation.js";
 import {
   MAX_CHART_SERIES,
@@ -85,7 +85,6 @@ import {
 import { DYNAMIC_DATE_FILTERS, validFilterCondition } from "./store/autofilter.js";
 import { MAX_VALIDATION_RULES, normalizeMerge, rangeInSheet } from "./store/ranges.js";
 import { preparedRestore } from "./transaction-preparation.js";
-import type { CellFormat } from "./types/cell.js";
 import type { MergeRange, Range } from "./types/coordinates.js";
 import type {
   CalculationSettings,
@@ -125,15 +124,6 @@ import {
 
 /** Current workbook snapshot schema version accepted by Sheetwrite. */
 export const WORKBOOK_SCHEMA_VERSION = 1 as const;
-
-/** Every column type a snapshot or patch may name. */
-const COLUMN_TYPES: readonly string[] = [
-  "general",
-  "text",
-  "number",
-  "date",
-  "currency",
-] satisfies readonly CellFormat[];
 
 /** Excel's iteration count for a new workbook. */
 export const DEFAULT_MAX_ITERATIONS = 100;
@@ -858,7 +848,7 @@ export function assertWorkbookAllocationLimits(
     }
   }
 
-  assertColumnNumberFormats(workbook.sheets.flatMap(({ columns }) => columns));
+  assertColumnFormats(workbook.sheets.flatMap(({ columns }) => columns));
   let metadata_entries = workbook.namedRanges?.length ?? 0;
   if (metadata_entries > limits.maxMetadataEntries) {
     throw new SnapshotResourceError(
@@ -1089,12 +1079,8 @@ function validate_column_shape(
   if ((!patch || width !== undefined) && (!finiteNumber(width) || width < 0)) {
     invalid(errors, `${path}.width`, "Column width must be finite and non-negative");
   }
-  const type = ownValue(column, "type");
-  if ((!patch || type !== undefined) && !COLUMN_TYPES.includes(String(type))) {
-    invalid(errors, `${path}.type`, "Column type is invalid");
-  }
   checkFields(column, path, errors, COLUMN_OPTIONAL_FIELDS);
-  validateColumnStyles(column, path, errors);
+  validateColumnFormat(column, path, errors);
 }
 
 function validate_conditional_predicate(

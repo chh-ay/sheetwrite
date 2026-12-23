@@ -46,7 +46,6 @@ it("saves the results of circular formulas and of those that read one", async ()
     key,
     header: key,
     width: 100,
-    type: "general" as const,
   }));
   const snapshot: WorkbookSnapshot = {
     schemaVersion: 1,

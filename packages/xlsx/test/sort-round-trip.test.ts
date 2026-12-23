@@ -28,8 +28,8 @@ function fruit_snapshot(): WorkbookSnapshot {
         order: 0,
         rowCount: rows.length,
         columns: [
-          { key: "name", header: "A", width: 80, type: "text" },
-          { key: "qty", header: "B", width: 80, type: "number" },
+          { key: "name", header: "A", width: 80 },
+          { key: "qty", header: "B", width: 80 },
         ],
         cells: [
           {

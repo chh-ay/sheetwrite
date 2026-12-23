@@ -47,7 +47,6 @@ const workbook: Workbook = {
         key: `c${index}`,
         header: header || " ",
         width: 90,
-        type: "number" as const,
       })),
       tables: [
         {
@@ -76,7 +75,6 @@ const workbook: Workbook = {
         key,
         header: key,
         width: 120,
-        type: "text" as const,
       })),
       pivots: [
         {

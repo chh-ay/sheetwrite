@@ -15,7 +15,7 @@ const workbook: Workbook = {
       id: "distribution",
       name: "Distribution",
       rowCount: 2,
-      columns: [{ key: "probability", header: "Probability", width: 240, type: "number" }],
+      columns: [{ key: "probability", header: "Probability", width: 240 }],
     },
   ],
 };

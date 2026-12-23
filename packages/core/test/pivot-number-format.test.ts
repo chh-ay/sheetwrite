@@ -60,7 +60,6 @@ function snapshot(): WorkbookSnapshot {
           key,
           header: key,
           width: 80,
-          type: "text" as const,
         })),
         pivots: [pivot],
         cells: [
@@ -197,7 +196,6 @@ function sales_snapshot(pivots: PivotDefinition[]): WorkbookSnapshot {
           key: `c${col}`,
           header: `c${col}`,
           width: 80,
-          type: "general" as const,
           ...(col === 2 ? { numberFormat: "$#,##0.00" } : {}),
         })),
         pivots,

@@ -183,7 +183,6 @@ function dashboard_workbook(): Workbook {
           key: `c${index}`,
           header: "",
           width,
-          type: "text" as const,
         })),
         tables: [ORDERS_TABLE],
       },

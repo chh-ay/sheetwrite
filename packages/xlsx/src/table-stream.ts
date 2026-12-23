@@ -188,7 +188,6 @@ function projection_source(
             key: `column${index + 1}`,
             header: `Column ${index + 1}`,
             width: column?.width ?? 0,
-            type: "general" as const,
             ...(number_format ? { numberFormat: number_format } : {}),
           };
         }),

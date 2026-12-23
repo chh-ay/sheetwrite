@@ -378,7 +378,7 @@ function split_table(table: SourceTable, sheet: SheetId, read: ChartSourceRead):
  * of `source` it reads the first row, and each column it asks for up to
  * `MAX_CHART_POINTS` rows below that row, each in bulk once; a cell is read
  * through the first range that holds it. A number is a label when it shows
- * as a date: its column is a date column, or the format it shows in is a date's.
+ * as a date.
  */
 export function chartSourceReader(
   store: Store,
@@ -392,7 +392,7 @@ export function chartSourceReader(
     if (typeof value === "boolean") return "value";
     const column = sheet.columns[col];
     const { numberFormat: format } = looks.of(column, own);
-    return column?.type === "date" || numberFormatDateKind(format) === "date" ? "label" : "value";
+    return numberFormatDateKind(format) === "date" ? "label" : "value";
   };
 
   const range_reader = (range: Range): ChartSourceRead => {

@@ -1,18 +1,17 @@
 import { errorMessage } from "./error-text.js";
 import { SheetwriteError } from "./errors.js";
 import { numberFormatDateKind } from "./number-format-kind.js";
-import type { CellFormat, Column } from "./types/cell.js";
+import type { Column } from "./types/cell.js";
 import type { CellEditor, DatePickerOptions } from "./types/grid.js";
 
 /**
  * What the date picker edits for a cell: a day (`date`), a day and a time
- * (`datetime`) or only a time of day (`time`), with the cell's column type,
- * number format and locale, which the text it writes into the editor follows.
+ * (`datetime`) or only a time of day (`time`), with the cell's number format
+ * and locale, which the text it writes into the editor follows.
  */
 export interface DateEntry {
   readonly kind: "date" | "datetime" | "time";
-  readonly type: CellFormat;
-  readonly format: string | undefined;
+  readonly format: string;
   readonly locale: string | undefined;
   /** The format shows seconds, so the time row has a seconds field. */
   readonly seconds: boolean;
@@ -33,28 +32,18 @@ function visible_code(format: string): string {
   return format.replace(/"[^"]*"|\[[^\]]*\]|\\./g, "");
 }
 
-/**
- * The date picker's entry for a cell of `type` shown in `format`: a format
- * that shows a date or a time, or a `date` column without a format, which
- * shows `m/d/yyyy`. A text column stores what is typed, so it has none.
- */
-function date_entry_of(
-  type: CellFormat,
-  format: string | undefined,
-  locale: string | undefined,
-): DateEntry | null {
-  if (type === "text") return null;
+/** The date picker's entry for a cell whose `format` shows a date or a time. */
+function date_entry_of(format: string | undefined, locale: string | undefined): DateEntry | null {
   const kind = numberFormatDateKind(format);
-  if (kind === null && !(type === "date" && format === undefined)) return null;
+  if (format === undefined || kind === null) return null;
 
-  const visible = format === undefined ? "" : visible_code(format);
-  const has_time = /[hs]/i.test(visible) || (format !== undefined && /\[[hms]+\]/i.test(format));
+  const visible = visible_code(format);
+  const has_time = /[hs]/i.test(visible) || /\[[hms]+\]/i.test(format);
   return {
     kind: kind === "time" ? "time" : has_time ? "datetime" : "date",
-    type,
     format,
     locale,
-    seconds: /s/i.test(visible) || (format !== undefined && /\[s+\]/i.test(format)),
+    seconds: /s/i.test(visible) || /\[s+\]/i.test(format),
     twelveHour: /AM\/PM|A\/P/i.test(visible),
   };
 }
@@ -91,7 +80,7 @@ export function datePickerChoice(
   plain: boolean,
 ): DatePickerChoice | null {
   if (option === false || !plain || column.editor !== undefined) return null;
-  const entry = date_entry_of(column.type, format, column.numberLocale);
+  const entry = date_entry_of(format, column.numberLocale);
   if (entry === null) return null;
   if (option === true) return { entry, editor: undefined };
   if ("mount" in option) return { entry: undefined, editor: option };

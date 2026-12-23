@@ -41,8 +41,8 @@ function field_source(
 }
 
 /**
- * Whether number field `field` of `pivot` holds dates: its sheet column is a
- * date column, or its number format (see {@link field_source}) shows a date.
+ * Whether number field `field` of `pivot` holds dates: its number format (see
+ * {@link field_source}) shows a date.
  * The field list then puts it in Rows, as Excel does a date field. Text is
  * never a date, so callers ask only for fields the engine types as numbers.
  */
@@ -53,7 +53,7 @@ export function pivotFieldIsDate(
   format_at: ShownNumberFormat,
 ): boolean {
   const source = field_source(pivot, field, sheets, format_at);
-  return source?.column?.type === "date" || numberFormatDateKind(source?.format) === "date";
+  return numberFormatDateKind(source?.format) === "date";
 }
 
 /**

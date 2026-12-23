@@ -1,6 +1,8 @@
 ---
 title: Analysis formulas
 description: "Summarize, forecast and clean data with Sheetwrite's analysis functions, from GROUPBY and LAMBDA to regression and finance, with a worked example for each."
+order: 80
+icon: sigma
 ---
 
 Use `MAP` with a `LAMBDA` to calculate one result for each input value.
@@ -43,7 +45,7 @@ const grid = createGrid(host, {
     sheets: [{
       id: "sheet1", name: "Sheet1", rowCount: 3,
       columns: [
-        { key: "result", header: "Result", type: "number", width: 120 },
+        { key: "result", header: "Result", width: 120 },
       ],
     }],
   },
