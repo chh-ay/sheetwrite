@@ -1,8 +1,12 @@
-import { afterEach, describe, expect, it } from "bun:test";
+import { afterEach, beforeAll, describe, expect, it } from "bun:test";
 
 import { AutoFilterMenu, type AutoFilterMenuRequest } from "../src/autofilter-menu.js";
-import { DEFAULT_THEME } from "../src/grid.js";
+import { DEFAULT_THEME, initSheetwrite } from "../src/grid.js";
 import type { ColumnFilter } from "../src/types.js";
+
+beforeAll(async () => {
+  await initSheetwrite();
+});
 
 afterEach(() => {
   document.body.replaceChildren();

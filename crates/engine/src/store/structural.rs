@@ -126,7 +126,7 @@ impl CellStore {
         };
         let mut lost_cells = Vec::new();
         let names = NameScope::new(&self.bindings, sheet);
-        let mut lost = LostSources::new(&mut lost_cells, names.written(&self.sheet_names));
+        let mut lost = LostSources::new(&mut lost_cells, names.written(self.tabs.names()));
         let data = &mut self.sheets[sheet];
         let shifted = data.shift_lines(lines, inserted, &mut self.formula_slots, |cell, entry| {
             let moved = edit.moved_cell(cell)?;
@@ -266,7 +266,7 @@ impl CellStore {
     ) {
         let cells_moved = !matches!(shift, LineShift::Move(_));
         let bindings = &self.bindings;
-        let sheet_names = &self.sheet_names;
+        let sheet_names = self.tabs.names();
 
         for (formula_sheet, sheet) in SheetHandle::enumerate(self.sheets.iter_mut()) {
             sheet.formulas.mark_all_dirty();

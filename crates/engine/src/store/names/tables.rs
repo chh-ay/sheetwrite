@@ -99,7 +99,7 @@ impl CellStore {
             .iter_mut()
             .flat_map(NameEntry::formulas_mut)
         {
-            formula.rewrite(&self.sheet_names, |ast| {
+            formula.rewrite(self.tabs.names(), |ast| {
                 let renames = (previous.name.as_str(), table.name.as_str());
                 let names_table = is_renamed && rename_whole_table(ast, renames.0, renames.1);
                 names_table | rename_table_refs(ast, renames, &new_column)

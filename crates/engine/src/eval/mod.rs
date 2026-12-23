@@ -55,6 +55,7 @@ mod recompute;
 mod reference;
 pub(crate) mod regex_patterns;
 mod shape;
+mod stale_readers;
 mod statistic_args;
 pub(crate) mod statistics;
 mod subtotal;
@@ -72,10 +73,9 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use std::cell::Cell;
 use std::cmp::Ordering;
 use std::fmt::Write;
-use std::ops::Range;
 
 use crate::calc::{
-    excel_quotes_sheet_name, write_column_letters, write_sheet_name, Ast, Func, NameId,
+    excel_quotes_sheet_name, write_column_letters, write_sheet_name, Ast, Func, NameId, RefFlags,
     LAMBDA_CALL, SHEET_COLS, SHEET_ROWS,
 };
 use crate::cells::{encode_num, encode_str_id, payload_num, payload_str_id, DenseSourceRun};
@@ -83,7 +83,6 @@ use crate::formula_slots::{FormulaId, FormulaResults, FormulaStore, FormulaWork}
 use crate::graph::DirtySeeds;
 use crate::sheet::{formula_error_with_entry, SheetData};
 use crate::sheet_handle::SheetHandle;
-use crate::sorting::{key96, sort_by_key96};
 use crate::spill::{SpillRange, VacatedSpill};
 use crate::store::names::{InPlace, NameScope};
 use crate::store::CellStore;
@@ -94,6 +93,7 @@ use crate::types::{
 };
 
 use areas::has_areas;
+use argument::ArgumentSlot;
 use array::dynamic_recompute_within_limit;
 pub(crate) use array::{ast_produces_array, call_shape, node_shape, produces_array_with, Shapes};
 pub(crate) use criteria::{sum_range_extent, Criterion};
@@ -104,7 +104,10 @@ pub(crate) use dependency::{
     always_calculated_formulas, build_dep_index, direct_readers, DepIndex,
 };
 use dependency::{collect_affected_formulas, order_formulas, OrderInputs};
-use functions::{apply_func_inline, treats_cell_as_reference, FuncAccumulator, ReductionFold};
+use functions::{
+    apply_func_inline, counts_empty_value, empty_is_left_out, treats_cell_as_reference,
+    FuncAccumulator, ReductionFold,
+};
 pub(crate) use iteration::IterationLimits;
 use iteration::IterationPassGuard;
 pub(crate) use let_expansion::expand_let_reachable_ast;
@@ -323,15 +326,6 @@ fn address_text(
     Ok(output)
 }
 
-struct SpillChange {
-    sheet: SheetHandle,
-    sequence: usize,
-    cells: Vec<(u32, u32)>,
-    /// How many leading `cells` are spill output. The rest is the anchor,
-    /// which a reader evaluates on demand, so runtime readers ignore it.
-    output_cells: usize,
-}
-
 /// The bounding range of some cells of one sheet, or `None` without cells.
 fn cells_bounds(sheet: SheetHandle, cells: &[(u32, u32)]) -> Option<CellRange> {
     let (&(row, column), rest) = cells.split_first()?;
@@ -352,23 +346,6 @@ fn range_union(left: CellRange, right: CellRange) -> CellRange {
     )
 }
 
-const fn ranges_intersect(left: CellRange, right: CellRange) -> bool {
-    left.sheet.raw() == right.sheet.raw()
-        && spans_overlap(left.row_start, left.row_end, right.row_start, right.row_end)
-        && spans_overlap(left.col_start, left.col_end, right.col_start, right.col_end)
-}
-
-/// Whether the inclusive spans `first_start..=first_end` and
-/// `second_start..=second_end` share a value.
-const fn spans_overlap(
-    first_start: u32,
-    first_end: u32,
-    second_start: u32,
-    second_end: u32,
-) -> bool {
-    first_start <= second_end && second_start <= first_end
-}
-
 /// One bounding range per sheet that covers every range of `ranges`.
 fn sheet_envelopes(ranges: impl IntoIterator<Item = CellRange>) -> Vec<CellRange> {
     let mut envelopes: Vec<CellRange> = Vec::new();
@@ -382,127 +359,6 @@ fn sheet_envelopes(ranges: impl IntoIterator<Item = CellRange>) -> Vec<CellRange
         }
     }
     envelopes
-}
-
-/// A formula that may have read a spill output changed after it was
-/// evaluated.
-struct StaleReader {
-    reader: AbsCellKey,
-    /// The sequence of the latest such change.
-    changed_at: usize,
-    /// Only merged runtime reads cover the change, so the reader may not
-    /// have read it.
-    approximate: bool,
-}
-
-/// The spill outputs changed in one round, sorted by sheet and first row,
-/// with a max tree over their last rows. A read visits only outputs whose
-/// row band meets its own, so checking n readers against m changes costs
-/// about (n + k) log m for k row-overlapping pairs instead of n * m.
-struct ChangedOutputs {
-    outputs: Vec<(CellRange, usize)>,
-    /// Node `i` holds the largest last row below it; its children are `2i`
-    /// and `2i + 1`, and leaf `leaves + k` is output `k`.
-    last_rows: Vec<u32>,
-    leaves: usize,
-}
-
-impl ChangedOutputs {
-    fn new(changes: &[SpillChange]) -> Self {
-        let mut outputs: Vec<(CellRange, usize)> = changes
-            .iter()
-            .filter_map(|change| {
-                let bounds = cells_bounds(change.sheet, &change.cells[..change.output_cells])?;
-                Some((bounds, change.sequence))
-            })
-            .collect();
-        sort_by_key96(&mut outputs, |(bounds, _)| {
-            key96(0, bounds.sheet.raw(), bounds.row_start)
-        });
-
-        let leaves = outputs.len().next_power_of_two();
-        let mut last_rows = vec![0; leaves * 2];
-        for (index, (bounds, _)) in outputs.iter().enumerate() {
-            last_rows[leaves + index] = bounds.row_end;
-        }
-        for node in (1..leaves).rev() {
-            last_rows[node] = last_rows[2 * node].max(last_rows[2 * node + 1]);
-        }
-
-        Self {
-            outputs,
-            last_rows,
-            leaves,
-        }
-    }
-
-    /// The latest change among the outputs that meet `read`.
-    fn latest_meeting(&self, read: CellRange) -> Option<usize> {
-        // Outputs of the read's sheet that start at or above its last row;
-        // the tree then skips those that end above its first row.
-        let first = self
-            .outputs
-            .partition_point(|(bounds, _)| bounds.sheet < read.sheet);
-        let end = self.outputs.partition_point(|(bounds, _)| {
-            (bounds.sheet, bounds.row_start) <= (read.sheet, read.row_end)
-        });
-
-        if first < end {
-            self.visit(1, 0..self.leaves, first..end, read)
-        } else {
-            None
-        }
-    }
-
-    /// The latest change among the outputs at `outputs` that meet `read`,
-    /// within the subtree of `node`, which covers the leaves at `leaves`.
-    fn visit(
-        &self,
-        node: usize,
-        leaves: Range<usize>,
-        outputs: Range<usize>,
-        read: CellRange,
-    ) -> Option<usize> {
-        if leaves.end <= outputs.start
-            || outputs.end <= leaves.start
-            || self.last_rows[node] < read.row_start
-        {
-            return None;
-        }
-
-        if leaves.len() == 1 {
-            let (bounds, sequence) = self.outputs[leaves.start];
-            return ranges_intersect(read, bounds).then_some(sequence);
-        }
-
-        let middle = leaves.start + leaves.len().div_euclid(2);
-        let left = self.visit(2 * node, leaves.start..middle, outputs.clone(), read);
-        let right = self.visit(2 * node + 1, middle..leaves.end, outputs, read);
-        left.max(right)
-    }
-}
-
-/// Runtime readers whose recorded reads meet a spill output changed in this
-/// round, each with the latest such change.
-fn stale_runtime_readers(
-    readers: &FxHashMap<AbsCellKey, RuntimeReads>,
-    outputs: &ChangedOutputs,
-) -> Vec<StaleReader> {
-    readers
-        .iter()
-        .filter_map(|(&reader, reads)| {
-            reads
-                .ranges
-                .iter()
-                .filter_map(|&read| outputs.latest_meeting(read))
-                .max()
-                .map(|changed_at| StaleReader {
-                    reader,
-                    changed_at,
-                    approximate: reads.merged,
-                })
-        })
-        .collect()
 }
 
 /// Where [`CellStore::eval_conditional_ast`] evaluates an expression: the
@@ -668,6 +524,21 @@ impl CellStore {
         result
     }
 
+    /// The value of the cell written as `cell` in the formula being calculated,
+    /// on the sheet of `at`. `#[inline(always)]`: every cell read in a formula
+    /// comes through here, and a call of its own costs `=IF(A1>B1,B1,C1)` 2%.
+    #[inline(always)]
+    fn eval_placed_cell(
+        &self,
+        cell: (u32, u32, RefFlags),
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> EvalResult {
+        let (row, column, flags) = cell;
+        let (placed_row, placed_col) = place::placed_cell(row, column, flags);
+        self.eval_at(at, placed_row as usize, placed_col as usize, pass)
+    }
+
     pub(crate) fn eval_ast(
         &self,
         ast: &Ast,
@@ -693,22 +564,12 @@ impl CellStore {
                 values.first().cloned().unwrap_or(Value::Blank)
             }
             Ast::Cell(row, column, flags) => {
-                let (placed_row, placed_col) = place::placed_cell(*row, *column, *flags);
-                self.eval_at(
-                    EvalAt::new(sheet, depth + 1),
-                    placed_row as usize,
-                    placed_col as usize,
-                    pass,
-                )
+                let at = EvalAt::new(sheet, depth + 1);
+                self.eval_placed_cell((*row, *column, *flags), at, pass)
             }
             Ast::AbsCell(sheet_ref, row, column, flags) => {
-                let (placed_row, placed_col) = place::placed_cell(*row, *column, *flags);
-                self.eval_at(
-                    EvalAt::new(sheet_ref.handle, depth + 1),
-                    placed_row as usize,
-                    placed_col as usize,
-                    pass,
-                )
+                let at = EvalAt::new(sheet_ref.handle, depth + 1);
+                self.eval_placed_cell((*row, *column, *flags), at, pass)
             }
             // A sheet reference that ingest did not resolve names another
             // workbook, which has no values here.
@@ -1002,9 +863,8 @@ impl CellStore {
                 arguments.get(2)
             };
             // As in Excel: an omitted `value_if_false` gives FALSE, and an
-            // empty branch (`IF(TRUE,)`, `IF(FALSE,1,)`) gives 0.
+            // empty branch (`IF(TRUE,)`, `IF(FALSE,1,)`) an empty value.
             return match chosen {
-                Some(Ast::Missing) => Value::Number(0.0),
                 Some(branch) => self.eval_ast(branch, sheet, pass, depth + 1),
                 None => Value::Bool(false),
             };
@@ -1158,6 +1018,17 @@ impl CellStore {
         // the next call either way.
         let collected = 'collect: {
             for argument in arguments {
+                // A number written in the call needs none of the checks below.
+                if let Ast::Num(number) = argument {
+                    let pushed = values
+                        .push_scalar(Value::number(*number))
+                        .and_then(|()| values.finish_arg_with_missing(1, 1, false));
+                    if let Err(error) = pushed {
+                        break 'collect Err(error);
+                    }
+                    continue;
+                }
+
                 // An array parameter's values go straight into the accumulator.
                 if let Some(read) = analysis::lambda::read_parameter_values(
                     pass.results.call_frame(),
@@ -1255,6 +1126,20 @@ impl CellStore {
                             Extent::CELL
                         }
                     }
+                } else if let Some(pushed) = self.push_passed_argument(
+                    ArgumentSlot {
+                        func,
+                        index: values.arg_count(),
+                        argument,
+                    },
+                    EvalAt::new(sheet, depth + 1),
+                    pass,
+                    &mut values,
+                ) {
+                    match pushed {
+                        Ok(shape) => shape,
+                        Err(error) => break 'collect Err(error),
+                    }
                 } else {
                     let value = self.eval_ast(argument, sheet, pass, depth + 1);
                     if let (Value::Error(error), false) = (&value, keeps_errors) {
@@ -1264,6 +1149,8 @@ impl CellStore {
                         && treats_cell_as_reference(func)
                     {
                         values.push_range(value)
+                    } else if matches!(value, Value::Blank) && counts_empty_value(func, argument) {
+                        values.push_scalar(Value::number(0.0))
                     } else {
                         values.push_scalar(value)
                     };
@@ -1272,11 +1159,17 @@ impl CellStore {
                     }
                     Extent::CELL
                 };
-                if let Err(error) = values.finish_arg_with_missing(
-                    shape.rows,
-                    shape.columns,
-                    matches!(argument, Ast::Missing),
-                ) {
+                let left_out = if matches!(argument, Ast::Missing) {
+                    match empty_is_left_out(func, values.arg_count()) {
+                        Ok(left_out) => left_out,
+                        Err(error) => break 'collect Err(error),
+                    }
+                } else {
+                    false
+                };
+                if let Err(error) =
+                    values.finish_arg_with_missing(shape.rows, shape.columns, left_out)
+                {
                     break 'collect Err(error);
                 }
             }

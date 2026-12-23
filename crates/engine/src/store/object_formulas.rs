@@ -10,9 +10,7 @@ use sheetwrite_document::{
 };
 
 pub(super) struct ObjectFormulas<'a> {
-    pub(super) sheet_by_name: &'a FxHashMap<String, SheetHandle>,
-    pub(super) sheet_names: &'a [String],
-    pub(super) sheet_ids: &'a [Option<SheetId>],
+    pub(super) tabs: &'a Tabs,
 }
 
 impl FormulaReferences for ObjectFormulas<'_> {
@@ -45,8 +43,7 @@ impl FormulaReferences for ObjectFormulas<'_> {
 
 impl ObjectFormulas<'_> {
     fn id_of_sheet(&self, name: &str) -> Option<&SheetId> {
-        let sheet = self.sheet_by_name.get(&sheet_name_key(name))?;
-        self.sheet_ids.get(sheet.index())?.as_ref()
+        self.tabs.id(self.tabs.called(name)?)
     }
 
     /// Puts what `replace` gives for the cells there, or `#REF!`.
@@ -94,9 +91,8 @@ impl ObjectFormulas<'_> {
             return Some(WrittenSheet::AsBefore);
         }
 
-        let mut ids = self.sheet_ids.iter();
-        let sheet = ids.position(|id| id.as_ref() == Some(sheet_id))?;
-        Some(WrittenSheet::Named(self.sheet_names.get(sheet)?.clone()))
+        let sheet = self.tabs.with_id(sheet_id)?;
+        Some(WrittenSheet::Named(self.tabs.names()[sheet].clone()))
     }
 }
 

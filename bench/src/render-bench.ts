@@ -8,7 +8,6 @@ import {
   formatNumber,
   type Grid,
   initSheetwrite,
-  parseCellLiteralInput,
   type Workbook,
 } from "@sheetwrite/core";
 
@@ -21,6 +20,7 @@ import {
   prepareMergeIndex,
   resetMergeIndexResourceStatsForTest,
 } from "../../packages/core/src/canvas-paint.js";
+import { parseCellLiteralInput } from "../../packages/core/src/cell-input.js";
 import type { InstrumentedVisibleWindowView } from "../../packages/core/src/store/window-reader.js";
 import type { PanePaint } from "../../packages/core/src/types/render.js";
 

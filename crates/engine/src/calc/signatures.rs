@@ -49,6 +49,59 @@ const REFERENCE_RESULTS: [&str; 22] = [
     "_TRO_TRAILING",
 ];
 
+/// The functions, sorted, that refuse an empty argument for a list of values:
+/// `=IRR(,0.1)` is `#VALUE!`. CORREL, COVARIANCE, MODE, SLOPE and the other
+/// regressions check their lists themselves.
+const LIST_VALUES_NEEDED: &[&str] = &[
+    "CHISQ.TEST",
+    "CHITEST",
+    "F.TEST",
+    "FORECAST.ETS",
+    "FORECAST.ETS.CONFINT",
+    "FORECAST.ETS.SEASONALITY",
+    "FORECAST.ETS.STAT",
+    "FTEST",
+    "IRR",
+    "MIRR",
+    "PROB",
+    "SUMX2MY2",
+    "SUMX2PY2",
+    "SUMXMY2",
+    "T.TEST",
+    "TTEST",
+];
+
+/// A function's name, and the indexes of arguments of it.
+type ArgumentsOf = (&'static str, &'static [u8]);
+
+/// The functions, sorted, that read an empty argument as one left out, and at
+/// which indexes: `=CEILING.MATH(-7.3,)` rounds to a multiple of 1, not of 0.
+/// The functions that return arrays read their options so too, through
+/// `optional_ast`.
+const LEFT_OUT_WHEN_EMPTY: &[ArgumentsOf] = &[
+    ("ACCRINT", &[4]),
+    ("ACCRINTM", &[3]),
+    ("BETA.DIST", &[4, 5]),
+    ("BETA.INV", &[3, 4]),
+    ("BETADIST", &[3, 4]),
+    ("BETAINV", &[3, 4]),
+    ("BINOM.DIST.RANGE", &[3]),
+    ("CEILING.MATH", &[1, 2]),
+    ("CEILING.PRECISE", &[1]),
+    ("FLOOR.MATH", &[1, 2]),
+    ("FLOOR.PRECISE", &[1]),
+    ("FORECAST.ETS", &[3, 4, 5]),
+    ("FORECAST.ETS.CONFINT", &[3, 4, 5, 6]),
+    ("FORECAST.ETS.SEASONALITY", &[2, 3]),
+    ("FORECAST.ETS.STAT", &[3, 4, 5]),
+    ("ISO.CEILING", &[1]),
+    ("PERCENTRANK", &[2]),
+    ("PERCENTRANK.EXC", &[2]),
+    ("PERCENTRANK.INC", &[2]),
+    ("PROB", &[3]),
+    ("TEXTJOIN", &[1]),
+];
+
 /// The arguments one built-in function takes, as Excel checks them at entry.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Signature {
@@ -124,7 +177,8 @@ impl Signature {
 }
 
 /// Whether `ast` can never be a reference, so Excel refuses it where an
-/// argument must be one: a constant, an array constant, an arithmetic, text
+/// argument must be one: a constant, an array constant, an argument left
+/// empty (`=COUNTIF(,4)`), an arithmetic, text
 /// or comparison operator, even on references (`A1:A3+0`), or a call of a
 /// function whose result is never a reference (`SEQUENCE(3)`). References,
 /// names, the reference operators and calls of [`REFERENCE_RESULTS`] may be.
@@ -138,6 +192,7 @@ pub(super) fn cannot_be_reference(ast: &Ast) -> bool {
         | Ast::Str(_)
         | Ast::Bool(_)
         | Ast::Error(_)
+        | Ast::Missing
         | Ast::Array(_)
         | Ast::Neg(..)
         | Ast::Pos(..)
@@ -148,6 +203,32 @@ pub(super) fn cannot_be_reference(ast: &Ast) -> bool {
         Ast::Func(func, _, _) => REFERENCE_RESULTS.binary_search(&func_name(*func)).is_err(),
         _ => false,
     }
+}
+
+/// Whether `func` refuses an empty argument where it takes a list of values.
+pub(crate) fn needs_list_values(func: Func) -> bool {
+    LIST_VALUES_NEEDED.binary_search(&func_name(func)).is_ok()
+}
+
+/// Whether `func` reads the argument at `index` as left out when it is empty.
+pub(crate) fn is_left_out_when_empty(func: Func, index: usize) -> bool {
+    let name = func_name(func);
+    LEFT_OUT_WHEN_EMPTY
+        .binary_search_by_key(&name, |(function, _)| function)
+        .is_ok_and(|at| {
+            LEFT_OUT_WHEN_EMPTY[at]
+                .1
+                .iter()
+                .any(|&position| usize::from(position) == index)
+        })
+}
+
+/// Whether a call of the built-in function `func` must have the argument at
+/// `index`.
+pub(crate) fn is_required_argument(func: Func, index: usize) -> bool {
+    PROFILES
+        .get(usize::from(func_profile(func)))
+        .is_some_and(|signature| index < usize::from(signature.min))
 }
 
 /// Why Excel refuses a call of the built-in function `func` with
@@ -177,7 +258,7 @@ pub(super) fn entry_refusal(func: Func, arguments: &[Ast]) -> Option<String> {
         func_name(func),
         *signature,
         count,
-        value_at,
+        value_at.and_then(|position| arguments.get(position)),
     ))
 }
 
@@ -224,12 +305,7 @@ pub(super) fn binding_name_refusal(func: Func, arguments: &[Ast]) -> Option<Stri
 /// The message of a refused call, built only once the call is refused.
 #[cold]
 #[inline(never)]
-fn refusal_message(
-    name: &str,
-    signature: Signature,
-    count: usize,
-    value_at: Option<usize>,
-) -> String {
+fn refusal_message(name: &str, signature: Signature, count: usize, value: Option<&Ast>) -> String {
     let plural = |count: u8| if count == 1 { "argument" } else { "arguments" };
     if count < usize::from(signature.min) {
         format!(
@@ -243,8 +319,13 @@ fn refusal_message(
             signature.max,
             plural(signature.max)
         )
-    } else if value_at.is_some() {
-        format!("{name} needs a reference here, such as A1:A10, not a value.")
+    } else if let Some(argument) = value {
+        let given = if matches!(argument, Ast::Missing) {
+            "an empty argument"
+        } else {
+            "a value"
+        };
+        format!("{name} needs a reference here, such as A1:A10, not {given}.")
     } else {
         format!("{name} takes its last arguments in pairs.")
     }

@@ -15,7 +15,14 @@ import {
   fontFor,
 } from "./canvas-paint.js";
 import type { CellCommand } from "./cell-commands.js";
-import { cellEditText, parseCellEntry } from "./cell-input.js";
+import {
+  cellNumberFormat,
+  entryStyle,
+  entryText,
+  type OpenedCell,
+  typedEntry,
+} from "./cell-entry.js";
+import { cellEditText } from "./cell-input.js";
 import type { ClientBox, ContextMenu } from "./context-menu.js";
 import type { CustomEditorController } from "./custom-editor.js";
 import type { CustomList } from "./custom-lists.js";
@@ -57,7 +64,7 @@ import { storeEngine } from "./store/engine-registry.js";
 import { rangeContains } from "./store/ranges.js";
 import type { UnloadedCells } from "./store/unloaded-cells.js";
 import { TapMenu } from "./tap-menu.js";
-import type { CellFormat, CellScalar, CellStyle, CellValue, Column } from "./types/cell.js";
+import type { CellScalar, CellStyle, CellValue, Column } from "./types/cell.js";
 import type { CellAddress, HighlightRange, SheetId } from "./types/coordinates.js";
 import type { CommitReason, DataValidationRule, DocumentOp, Sheet } from "./types/document.js";
 import type { KeyboardOptions } from "./types/grid.js";
@@ -588,7 +595,7 @@ export class InteractionSessions {
           cellEditText(
             cell.resolved,
             column.type,
-            this.number_format_of(cell.style, column),
+            cellNumberFormat(cell.style, column),
             column.numberLocale,
           ),
         label: this.editor_label(view_row, address.col),
@@ -821,10 +828,17 @@ export class InteractionSessions {
     this.report_cell_mode();
   }
 
+  /** The cell's formula, error or value. */
+  private content_of(address: Readonly<CellAddress>): CellScalar {
+    const { error, resolved } = this.deps.store.getCell(address);
+    return this.deps.store.getFormula(address) ?? error ?? resolved;
+  }
+
   private finish_edit(
     address: Readonly<CellAddress>,
     input: string | CellValue,
     navigate: EditNavigate,
+    opened?: OpenedCell,
   ): void {
     if (this.editing_address !== address) return;
     this.editing_address = null;
@@ -837,17 +851,21 @@ export class InteractionSessions {
       // An entry over a pivot's output goes to the pivot: a value caption
       // takes it as its name; elsewhere Excel's refusal explains why not.
       if (typeof input === "string" && this.deps.pivotEntry(address, input)) return;
+
+      // Someone else changed the cell meanwhile, and this editor's text was
+      // left alone: Enter moves on, and the other edit stays.
+      const is_untouched = input === opened?.text && navigate !== "stay";
+      if (is_untouched && this.content_of(address) !== opened.content) {
+        this.move_after_commit(view_row, address.col, navigate);
+        this.focus_grid();
+        this.deps.scheduleRender();
+        return;
+      }
+
       const column = this.deps.sheet().columns[address.col];
-      const style = this.deps.store.getCell(address).style;
+      const { style } = this.deps.store.getCell(address);
       const parsed =
-        typeof input === "string"
-          ? parseCellEntry(
-              input,
-              column?.type ?? "text",
-              this.number_format_of(style, column),
-              column?.numberLocale,
-            )
-          : { value: input };
+        typeof input === "string" ? typedEntry(input, style, column, opened) : { value: input };
       const value = parsed.value;
       // An entry keeps the cell's formatting, as in Excel. A General entry
       // gives an unformatted cell the format that shows it as typed, so the
@@ -860,19 +878,22 @@ export class InteractionSessions {
                 op: "set",
                 addr: { ...address },
                 value,
-                style: this.entry_style(style, column, parsed.numberFormat),
+                style: entryStyle(style, column, parsed.numberFormat),
               },
             ];
       const entry: CellEntry = { address, value, patches, navigate };
       const decide = (): void => {
         const rule = this.broken_rule(patches);
         if (rule) {
-          const text =
-            typeof input === "string" ? input : this.entry_text(value, column?.type ?? "text");
-          this.alert_entry(rule, entry, text, {
-            numberFormat: this.number_format_of(style, column),
+          const shown = {
+            numberFormat: cellNumberFormat(style, column),
             locale: column?.numberLocale,
-          });
+          };
+          const text =
+            typeof input === "string"
+              ? input
+              : entryText(value, column?.type ?? "text", shown.numberFormat, shown.locale);
+          this.alert_entry(rule, entry, text, shown);
           return;
         }
         this.commit_cell_edit_at(entry, view_row);
@@ -932,33 +953,6 @@ export class InteractionSessions {
     if (preview?.status !== "value") return undefined;
     const result = preview.value;
     return typeof result === "object" && result !== null ? result.error : result;
-  }
-
-  private entry_text(value: CellValue, type: CellFormat): string {
-    if (value.kind === "formula") return value.src;
-    if (value.kind === "error") return value.error;
-    return value.kind === "literal" ? cellEditText(value.value, type) : "";
-  }
-
-  /** A cell's effective number format: its own, then its column's. */
-  private number_format_of(style: CellStyle, column: Column | undefined): string | undefined {
-    return style.numberFormat ?? column?.cellStyle?.numberFormat ?? column?.numberFormat;
-  }
-
-  /**
-   * The style an entry stores: the cell's own `style`, in `entry_format` when
-   * its format is General.
-   */
-  private entry_style(
-    style: CellStyle,
-    column: Column | undefined,
-    entry_format: string | undefined,
-  ): CellStyle {
-    if (entry_format === undefined) return style;
-    const current = this.number_format_of(style, column);
-    return current === undefined || current === "General"
-      ? { ...style, numberFormat: entry_format }
-      : style;
   }
 
   /**
@@ -1046,12 +1040,16 @@ export class InteractionSessions {
     const formula = this.deps.store.getFormula(data_addr);
     const cell = this.deps.store.getCell(data_addr);
     const current = cell.resolved;
-    const number_format = this.number_format_of(cell.style, column);
+    const number_format = cellNumberFormat(cell.style, column);
     const text =
       initial ??
       formula ??
       cell.error ??
       cellEditText(current, column.type, number_format, column.numberLocale);
+
+    // A typed character opens the editor with a new entry.
+    const opened: OpenedCell | undefined =
+      initial === undefined ? { text, content: formula ?? cell.error ?? current } : undefined;
 
     const validation_rule = sheet.validationRules?.find(
       (rule) =>
@@ -1133,7 +1131,7 @@ export class InteractionSessions {
         selectAll: select_all || initial === undefined,
         label: this.editor_label(edit_cell.row, edit_cell.col),
         rect: this.editor_rect(edit_cell.row, edit_cell.col, origin.contentTop, origin.scrollLeft),
-        onCommit: (value, navigate) => this.finish_edit(data_addr, value, navigate),
+        onCommit: (value, navigate) => this.finish_edit(data_addr, value, navigate, opened),
         onCancel: () => this.end_editor(),
       });
       this.report_cell_mode();
@@ -1195,7 +1193,7 @@ export class InteractionSessions {
         initial !== undefined || formula !== null ? null : current,
       ),
       focus,
-      onCommit: (value, navigate) => this.finish_edit(data_addr, value, navigate),
+      onCommit: (value, navigate) => this.finish_edit(data_addr, value, navigate, opened),
       onCancel: () => this.end_editor(),
       onText: (value) => this.deps.editDraft.text(value),
       onShortcut: (event) => this.run_custom_shortcut(event, true) || this.deps.editKey(event),
@@ -1380,11 +1378,7 @@ export class InteractionSessions {
           patches.push({
             op: "set",
             addr,
-            style: this.entry_style(
-              this.deps.store.getCell(addr).style,
-              columns[col],
-              entry_format,
-            ),
+            style: entryStyle(this.deps.store.getCell(addr).style, columns[col], entry_format),
             value:
               value.kind === "formula"
                 ? {
@@ -1403,7 +1397,7 @@ export class InteractionSessions {
             op: "set",
             addr: { ...address },
             value,
-            style: this.entry_style(
+            style: entryStyle(
               this.deps.store.getCell(address).style,
               columns[address.col],
               entry_format,

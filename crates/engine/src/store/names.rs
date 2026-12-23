@@ -1156,7 +1156,7 @@ impl CellStore {
         &mut self,
         mut update: impl FnMut(&mut DefinedName, &[String]) -> bool,
     ) -> Vec<NameId> {
-        let sheets = &self.sheet_names;
+        let sheets = self.tabs.names();
         let mut changed = Vec::new();
 
         for (entry, index) in self
@@ -1184,7 +1184,7 @@ impl CellStore {
     /// as a cell's formula follows it, and a named range as a range in a
     /// formula does.
     pub(super) fn move_named_cells(&mut self, edit: &CellMove) -> Vec<NameId> {
-        let sheets = &self.sheet_names;
+        let sheets = self.tabs.names();
         let mut changed = Vec::new();
         for (entry, index) in self.bindings.names.entries_mut().iter_mut().zip(0..) {
             if entry.move_cells(sheets, edit) {

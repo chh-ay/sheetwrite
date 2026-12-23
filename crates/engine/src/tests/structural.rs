@@ -25,8 +25,8 @@ fn remove_sheet_tombstones_handle_and_invalidates_transitive_formula_dependencie
     );
     assert_eq!(string(&store, summary, 0, 0).as_deref(), Some("#REF!"));
     assert_eq!(string(&store, summary, 0, 1).as_deref(), Some("#REF!"));
-    assert!(!store.sheet_alive[SheetHandle::from_raw(source)]);
-    assert!(store.sheet_alive[SheetHandle::from_raw(summary)]);
+    assert!(!store.tabs.is_live(SheetHandle::from_raw(source)));
+    assert!(store.tabs.is_live(SheetHandle::from_raw(summary)));
     assert_eq!(store.row_count(source), 0);
 
     let replacement = store.add_sheet(1, 1);
@@ -36,7 +36,7 @@ fn remove_sheet_tombstones_handle_and_invalidates_transitive_formula_dependencie
     );
     assert_eq!(string(&store, summary, 0, 2).as_deref(), Some("#REF!"));
     assert_eq!(replacement, 2);
-    assert!(store.sheet_alive[SheetHandle::from_raw(replacement)]);
+    assert!(store.tabs.is_live(SheetHandle::from_raw(replacement)));
     assert!(!store.remove_sheet(source));
 }
 

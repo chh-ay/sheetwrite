@@ -123,7 +123,7 @@ impl CellStore {
     }
 
     pub(super) fn sheet_data(&self, area: &SheetArea) -> Option<&SheetData> {
-        self.sheets.get(self.sheet_with_id(&area.sheet_id)?.index())
+        self.sheets.get(self.tabs.with_id(&area.sheet_id)?.index())
     }
 
     /// The cells with content of their own. A clear changes no others.
@@ -133,7 +133,7 @@ impl CellStore {
         area: Area,
     ) -> impl Iterator<Item = (u32, u32)> + '_ {
         let [r0, c0, r1, c1] = places_of(area);
-        let sheet = self.sheet_with_id(sheet_id);
+        let sheet = self.tabs.with_id(sheet_id);
         let data = sheet.and_then(|handle| self.sheets.get(handle.index()));
 
         data.into_iter().flat_map(move |own| {

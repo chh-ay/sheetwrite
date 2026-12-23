@@ -11,6 +11,7 @@ pub(crate) fn german() -> Conventions {
         date_separator: '.',
         date_order: DateOrder::DayMonthYear,
         short_date: "dd.mm.yyyy".to_owned(),
+        currency: String::new(),
     }
 }
 
@@ -21,6 +22,7 @@ fn french() -> Conventions {
         date_separator: '/',
         date_order: DateOrder::DayMonthYear,
         short_date: "dd/mm/yyyy".to_owned(),
+        currency: String::new(),
     }
 }
 
@@ -277,4 +279,32 @@ fn a_date_with_a_time_keeps_both() {
             format: EntryFormat::ShortDateTime,
         })
     );
+}
+
+#[test]
+fn a_locale_reads_the_sign_of_its_currency() {
+    let with = |mut conventions: Conventions, currency: &str| {
+        conventions.currency = currency.to_owned();
+        conventions
+    };
+
+    assert_reads(
+        &with(us(), "£"),
+        &[
+            ("£5", 5.0, "£#,##0"),
+            ("-£1,234.50", -1234.5, "£#,##0.00"),
+            ("(£5)", -5.0, "£#,##0"),
+            ("$5", 5.0, "$#,##0_);[Red]($#,##0)"),
+        ],
+    );
+    assert_reads(&with(us(), "¥"), &[("￥500", 500.0, "¥#,##0")]);
+    assert_reads(&with(us(), "CHF"), &[("CHF 5", 5.0, "\"CHF \"#,##0")]);
+    assert_reads(
+        &with(french(), "kr"),
+        &[("1\u{A0}234,50 kr", 1234.5, "#,##0.00\" kr\"")],
+    );
+
+    for (currency, text) in [("", "£5"), ("", "¤5"), ("£", "¤5"), ("kr", "5 kronor")] {
+        assert_eq!(read_entry(text, &with(us(), currency)), None, "{text:?}");
+    }
 }

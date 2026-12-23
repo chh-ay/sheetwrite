@@ -8,6 +8,7 @@ import {
   createSpreadsheetShell,
   createToolbar,
 } from "../src/shell.js";
+import { commitCellInput } from "../src/shell/grid-binding.js";
 import { SheetwriteStore } from "../src/store.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import type { Grid, Selection, Workbook } from "../src/types.js";
@@ -97,6 +98,22 @@ describe("Grid.getCellInput", () => {
     });
 
     expect(grid.getCellInput(0, 1)!.text).toBe("=B2+1");
+  });
+});
+
+describe("a host's own formula bar", () => {
+  it("writes the text of a cell back in the column's locale", () => {
+    const { grid, store } = make_grid();
+    const addr = { sheet: "s1", row: 0, col: 1 };
+    store.getWorkbook().sheets[0]!.columns[1]!.numberLocale = "de-DE";
+    store.applyTransaction({
+      patches: [{ op: "set", addr, value: { kind: "literal", value: 1.234 } }],
+    });
+
+    const input = grid.getCellInput(0, 1)!;
+    expect(input).toMatchObject({ text: "1,234", numberLocale: "de-DE" });
+    commitCellInput(grid, input, input.text);
+    expect(store.getCell(addr).resolved).toBe(1.234);
   });
 });
 

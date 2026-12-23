@@ -114,8 +114,10 @@ impl CellStore {
     }
 
     fn name_formula(&self, name: &str, source: &str) -> Result<DefinedName, NameRefusal> {
-        let ast = parse_name(source).map_err(|_| NameRefusal::Formula)?;
-        let resolved = self.resolve_sheets(ast).map_err(|_| NameRefusal::Formula)?;
+        let parsed = parse_name(source).ok();
+        let resolved = parsed
+            .and_then(|ast| self.resolve_sheets(ast).ok())
+            .ok_or(NameRefusal::Formula)?;
         let definition = Definition::parsed(name.to_owned(), source.to_owned(), resolved);
         Ok(DefinedName::Formula(Box::new(definition)))
     }

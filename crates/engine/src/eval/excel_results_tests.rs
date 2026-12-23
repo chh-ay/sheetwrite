@@ -13,6 +13,7 @@ use crate::tests::support::{
 mod array_size_tests;
 mod array_tests;
 mod database_tests;
+mod empty_argument_tests;
 mod engineering_tests;
 mod everyday_tests;
 mod finance_tests;
@@ -156,7 +157,8 @@ const RESULTS: &[ResultsRow<'static>] = &[
             ("=PMT(1E-14,360,250000)", "~-694.44444444"),
             ("=IPMT(0.1,1,10,1000,0,7)", "~0.0000000000"),
             ("=NPV(-1,100)", "#DIV/0!"),
-            ("=PMT(0,0,1000)", "#DIV/0!"),
+            ("=PMT(0,0,1000)", "#NUM!"),
+            ("=PMT(0.05,0,1000)", "#NUM!"),
             ("=IRR({-100,50,-10})", "#NUM!"),
             ("=RATE(10,100,1000)", "#NUM!"),
             ("=IRR({-100,110},-1)", "#VALUE!"),

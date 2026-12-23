@@ -242,11 +242,13 @@ fn name_input<'a>(
     formula: &'a str,
     [scope, sheet, corners @ ..]: [i32; 6],
 ) -> NameInput<'a> {
-    let target = u32::try_from(sheet).map_or(NameTarget::Formula(formula), |on| {
-        // A negative row or column is past every sheet, so the engine refuses it.
-        let corners = corners.map(|line| usize::try_from(line).unwrap_or(usize::MAX));
-        NameTarget::Range { sheet: on, corners }
-    });
+    // A negative row or column is past every sheet, so the engine refuses it.
+    let line = |number| usize::try_from(number).unwrap_or(usize::MAX);
+    let target =
+        u32::try_from(sheet).map_or(NameTarget::Formula(formula), |on| NameTarget::Range {
+            sheet: on,
+            corners: corners.map(line),
+        });
     NameInput {
         name,
         scope,
