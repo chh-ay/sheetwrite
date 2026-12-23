@@ -4,7 +4,7 @@
 "@sheetwrite/wasm": minor
 ---
 
-XLSX export writes the cells straight from the engine, a few rows at a time. A large workbook takes about half the time, and the page keeps reacting while the file is made. If the workbook changes meanwhile, the export starts again, so a file never mixes two states.
+XLSX export writes the cells straight from the engine, a few rows at a time. A large workbook takes about half the time, and the page keeps reacting while the file is made. Users and your app can go on editing meanwhile: the file has the workbook as it was when the export started writing, also when it is read as a stream.
 
 A file has more of what the grid shows:
 
