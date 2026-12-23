@@ -782,6 +782,8 @@ interface InitOutput
       number];
     readonly xlsximport_sheetSizes: (a: number) => [number,
       number];
+    readonly xlsximport_spillHolders: (a: number, b: number) => [number,
+      number];
     readonly xlsximport_takeMarkup: (a: number, b: number) => [number,
       number];
     readonly xlsximport_valuesIn: (a: number, b: number, c: number, d: number) => [number,
@@ -938,6 +940,7 @@ class XlsxImport
     rowSettings: (sheet: number) => Float64Array;
     sheetNames: () => string[];
     sheetSizes: () => Uint32Array;
+    spillHolders: (sheet: number) => Uint32Array;
     takeMarkup: (sheet: number) => Uint8Array;
     valuesIn: (sheet: number, area: Uint32Array | number[]) => XlsxValues
   }
