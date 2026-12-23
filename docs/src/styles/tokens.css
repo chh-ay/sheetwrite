@@ -457,6 +457,9 @@
   /* The cells of a page's neighbours: their column beside the title, and a row's height. */
   --sw-neighbours-width: 27rem;
   --sw-neighbour-height: 2.375rem;
+  /* The tables of types: the Default column, and the sign of a row that opens. */
+  --sw-type-default-width: 8.5rem;
+  --sw-type-sign: 1.0625rem;
   --sw-page-gutter: clamp(1rem, 4vw, 4rem);
   --sw-page-max: 92rem;
   --sw-page-inset: max(var(--sw-page-gutter), (100% - var(--sw-page-max)) / 2);

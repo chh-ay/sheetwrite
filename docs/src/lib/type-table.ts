@@ -1,0 +1,106 @@
+/**
+ * The tables of a type's rows (scripts/docs-api-types.ts writes them). A row
+ * opens in place, the selected row stands in the formula bar as TypeScript,
+ * and a link to a row inside another opens the rows around it. The rows are
+ * in the page from the start, so without script the closed ones stay hidden
+ * and every type's name still leads to its page.
+ */
+import { fragmentId } from "./fragment.js";
+
+const TABLE = "table.api-type";
+const ROW = "tr.api-row";
+
+function rows_in(table: HTMLElement, id: string): NodeListOf<HTMLElement> {
+  return table.querySelectorAll<HTMLElement>(`tr[data-in="${CSS.escape(id)}"]`);
+}
+
+function open_row(table: HTMLElement, row: HTMLElement, is_open: boolean): void {
+  row.toggleAttribute("data-open", is_open);
+  row.querySelector(".api-row__open")?.setAttribute("aria-expanded", String(is_open));
+  for (const inner of rows_in(table, row.id)) {
+    inner.hidden = !is_open;
+    if (!is_open && inner.hasAttribute("data-open")) open_row(table, inner, false);
+  }
+}
+
+/** The formula bar shows the selected row; lib/shell.ts writes the section being read into it otherwise. */
+function show_in_bar(row: HTMLElement | undefined): void {
+  const bar = document.querySelector<HTMLElement>(".sw-formula-bar");
+  if (bar === null) return;
+  const name = bar.querySelector("[data-bar-name]");
+  const text = bar.querySelector("[data-bar-text]");
+  bar.toggleAttribute("data-holds-row", row !== undefined);
+  // Without a row, the next scroll writes the section being read again.
+  if (row === undefined) window.dispatchEvent(new Event("scroll"));
+  if (name === null || text === null || row === undefined) return;
+  name.textContent = row.querySelector("th")?.textContent ?? "";
+  text.textContent = row.dataset.plain ?? "";
+}
+
+function select_row(row: HTMLElement | undefined): void {
+  const selected = document.querySelector(`${ROW}[data-selected]`);
+  if (selected === (row ?? null)) return;
+  selected?.removeAttribute("data-selected");
+  row?.setAttribute("data-selected", "");
+  show_in_bar(row);
+}
+
+function open_around(table: HTMLElement, row: HTMLElement): void {
+  for (let id = row.dataset.in; id !== undefined;) {
+    const outer = document.getElementById(id);
+    if (outer === null) return;
+    open_row(table, outer, true);
+    id = outer.dataset.in;
+  }
+}
+
+/** A link to a row opens the rows around it, and the row itself. */
+function follow_fragment(): void {
+  const id = fragmentId(window.location.hash);
+  const row = id ? document.getElementById(id)?.closest<HTMLElement>(ROW) : undefined;
+  const table = row?.closest<HTMLElement>(TABLE);
+  if (!row || !table) return;
+  open_around(table, row);
+  if (row.hasAttribute("data-opens")) open_row(table, row, true);
+  select_row(row);
+}
+
+function handle_click(event: MouseEvent): void {
+  if (!(event.target instanceof Element)) return;
+  const table = event.target.closest<HTMLElement>(TABLE);
+  if (table === null) return;
+  const all = event.target.closest<HTMLElement>(".api-type__all");
+  if (all !== null) {
+    const is_open = all.getAttribute("aria-pressed") !== "true";
+    all.setAttribute("aria-pressed", String(is_open));
+    all.setAttribute("aria-label", is_open ? "Close all rows" : "Open all rows");
+    for (const row of table.querySelectorAll<HTMLElement>(`${ROW}[data-level="0"][data-opens]`)) {
+      open_row(table, row, is_open);
+    }
+    return;
+  }
+  const row = event.target.closest<HTMLElement>(ROW);
+  // A link leads on; text a reader is selecting is not a click.
+  if (row === null || event.target.closest("td a") !== null) return;
+  if (getSelection()?.isCollapsed === false) return;
+  if (row.hasAttribute("data-opens")) open_row(table, row, !row.hasAttribute("data-open"));
+  select_row(row);
+}
+
+function handle_focus_in(event: FocusEvent): void {
+  if (!(event.target instanceof Element) || !event.target.matches(":focus-visible")) return;
+  const row = event.target.closest<HTMLElement>(ROW);
+  if (row !== null) select_row(row);
+}
+
+function handle_key_down(event: KeyboardEvent): void {
+  if (event.key === "Escape") select_row(undefined);
+}
+
+export function installTypeTables(): void {
+  document.addEventListener("click", handle_click);
+  document.addEventListener("focusin", handle_focus_in);
+  document.addEventListener("keydown", handle_key_down);
+  window.addEventListener("hashchange", follow_fragment);
+  follow_fragment();
+}

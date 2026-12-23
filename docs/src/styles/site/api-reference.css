@@ -1,3 +1,5 @@
+@import "./api-types.css";
+
 /* Generated API reference. These rules intentionally sit after the shared
    .sw-prose code-frame styling: signature fences dock flush inside their
    cards and panels, so the generic frame border/radius/margins must lose the
@@ -629,43 +631,4 @@
 .sw-prose .api-card:target > .api-card__head,
 .sw-prose .api-card[data-revealed] > .api-card__head {
   background: var(--sw-accent-soft);
-}
-
-/* The example aside: right after the summary on narrow screens; on wide ones
-   a sticky column beside the summary and the rest of the reference. */
-.sw-docs .sw-prose .api-layout__aside > h2 {
-  margin-top: var(--sw-space-group);
-}
-@media (min-width: 88rem) {
-  .sw-prose .api-layout {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 26rem;
-    grid-template-rows: auto 1fr;
-    grid-template-areas:
-      "summary aside"
-      "body aside";
-    column-gap: var(--sw-space-12);
-    align-items: start;
-  }
-  .sw-prose .api-layout__summary {
-    grid-area: summary;
-    min-width: 0;
-  }
-  .sw-prose .api-layout__body {
-    grid-area: body;
-    min-width: 0;
-  }
-  .sw-prose .api-layout__aside {
-    grid-area: aside;
-    position: sticky;
-    top: calc(var(--sw-header-height) + var(--sw-space-6));
-    max-height: calc(100vh - var(--sw-header-height) - var(--sw-space-12));
-    overflow-y: auto;
-    scrollbar-width: thin;
-  }
-  .sw-docs .sw-prose .api-layout__aside > h2 {
-    margin-top: 0;
-    color: var(--sw-fg-muted);
-    font: var(--sw-weight-semibold) var(--sw-text-small) / var(--sw-leading-ui) var(--sw-font-body);
-  }
 }

@@ -118,12 +118,16 @@ describe("API reference pages", () => {
     expect(new Set(anchors).size).toBe(anchors.length);
     expect(anchors).toEqual(expect.arrayContaining(["applytransaction", "rendererkind"]));
     const members = [
-      ...symbol_page.matchAll(/<article class="api-card api-member" id="([^"]+)"/gu),
+      ...symbol_page.matchAll(/<tr class="api-row api-member"[^>]* id="([^"]+)"/gu),
     ].map((match) => match[1]);
     expect(members.filter((id) => id?.startsWith("grid-parse"))).toHaveLength(2);
     expect(members).toContain("grid-parse");
     expect(symbol_page).toContain("Bypasses history.");
     expect(symbol_page).toContain('<a href="/docs/api/core/grid/"><code>Grid</code></a>');
+    // An argument is a row inside its member's row.
+    expect(symbol_page).toMatch(
+      /<tr class="api-row"[^>]* id="grid-apply-transaction-tx"[^>]* data-in="grid-apply-transaction" hidden/,
+    );
     const change_event_page = await renderSymbolPage(
       core_package,
       core_entry,
@@ -171,18 +175,17 @@ describe("API reference pages", () => {
     expect(page).toContain("```tsx compile\nconst view = <div />;\n```");
     expect(page).toContain("[Commit reasons](/docs/api/core/commit-reason/)");
     expect(page).toContain("[https://example.com/guide](https://example.com/guide)");
-    // Symbol sections sit under the page title (H2), member sections under their group (H4).
+    // Symbol sections sit under the page title (H2).
     expect(page.slice(0, page.indexOf("## Members"))).not.toMatch(/^### /m);
-    expect(section(page, /<aside class="api-layout__aside"[\s\S]*?<\/aside>/)).toMatch(
-      /^## Examples$/m,
-    );
+    // What the symbol holds comes before how it is used.
+    expect(page.indexOf("## Members")).toBeLessThan(page.indexOf("\n## Examples\n"));
     const member = section(
       page,
-      /<article class="api-card api-member" id="grid-apply-transaction"[\s\S]*?<\/article>/,
+      /<tr class="api-row-rest" data-in="grid-apply-transaction"[\s\S]*?<\/tr>/,
     );
-    // Anchored to the line start: "##### Examples" would contain "#### Examples".
+    // Its own paragraph, or Markdown would show the fence as text.
     expect(member).toMatch(
-      /^#### Examples\n\n```ts compile\ngrid\.applyTransaction\(\{ patches: \[\] \}\);/m,
+      /\n\n```ts compile\ngrid\.applyTransaction\(\{ patches: \[\] \}\);\n```\n\n/,
     );
     expect(member).toContain("[Renderer](/docs/api/core/grid/#grid-renderer-kind)");
     expect(page).not.toMatch(/@(?:example|see)\b/);
@@ -226,7 +229,7 @@ describe("API reference pages", () => {
     expect(run_page).not.toContain("## Returns");
   });
 
-  it("shows @throws on function pages and param, returns and throws as lines on member cards", async () => {
+  it("shows @throws on function pages, and arguments, returns and throws inside a member's row", async () => {
     const resolve = api_export(
       "resolveLimits",
       "function",
@@ -249,19 +252,68 @@ describe("API reference pages", () => {
     const entry = entry_point(".", [resolve, backend]);
     const pkg: ApiPackage = { name: "@sheetwrite/core", entryPoints: [entry] };
     const page = await renderSymbolPage(pkg, entry, resolve);
-    expect(section(page, /## Throws[\s\S]*?<\/div>\n/)).toContain(
+    expect(section(page, /## Throws[\s\S]*?<\/ul>/)).toContain(
       "SheetwriteError with code <code>invalid-limits</code> when a value is negative.",
     );
     expect(section(page, /## Returns[\s\S]*?## Throws/)).not.toContain("SheetwriteError");
-    const card = section(
+    const table = section(
       await renderSymbolPage(pkg, entry, backend),
-      /<article class="api-card api-member"[\s\S]*?<\/article>/,
+      /<table aria-label="Backend"[\s\S]*?<\/table>/,
     );
-    expect(card).toContain('<p class="api-card__doc">Write a workbook.</p>');
-    expect(card).toContain("<dt>Parameter</dt><dd><code>workbook</code> The workbook.</dd>");
-    expect(card).toContain("<dt>Returns</dt><dd>The file's bytes.</dd>");
-    expect(card).toContain("<dt>Throws</dt><dd><code>TypeError</code> when it is closed.</dd>");
-    expect(card).not.toContain("@param");
+    expect(table).toContain('<td class="api-row__about">Write a workbook.</td>');
+    const argument = section(
+      table,
+      /<tr class="api-row"[^>]* id="backend-write-workbook"[\s\S]*?<\/tr>/,
+    );
+    expect(argument).toContain('<td class="api-row__about">The workbook.</td>');
+    expect(table).toContain("<dt>Returns</dt><dd>The file's bytes.</dd>");
+    expect(table).toContain("<dt>Throws</dt><dd><code>TypeError</code> when it is closed.</dd>");
+    expect(table).not.toContain("@param");
+  });
+
+  /** More than a closed row holds. */
+  const LONG_TEXT = `It ${"never ".repeat(40)}leaves the page.`;
+
+  it("a row says its default, shows short names in full and opens the fields of the type it names", async () => {
+    const limits = api_export(
+      "Limits",
+      "interface",
+      "interface Limits { most?: number; }",
+      "Limits summary.",
+      [{ name: "most", documentation: "At most this many edits.\n@default `10,000`" }],
+    );
+    const mode = api_export("Mode", "type", 'type Mode = "open" | "shut";');
+    const options = api_export(
+      "Options",
+      "interface",
+      "interface Options { host: HTMLElement; mode?: Mode; limits?: Partial<Limits>; }",
+      "Options summary.",
+      [
+        {
+          name: "mode",
+          documentation: `What a click does. ${LONG_TEXT}\n@default off`,
+        },
+      ],
+    );
+    const entry = entry_point(".", [limits, mode, options]);
+    const pkg: ApiPackage = { name: "@sheetwrite/core", entryPoints: [entry] };
+    await prepareDeclarationShapes(
+      [limits, mode, options].map((item) => parseableDeclaration(item)),
+    );
+    const page = await renderSymbolPage(pkg, entry, options);
+    const row = (id: string): string =>
+      section(page, new RegExp(`<tr class="api-row[^>]* id="${id}"[\\s\\S]*?</tr>`));
+
+    expect(row("options-host")).toContain('<span class="tok-say">required</span>');
+    // The browser's own type has nothing to open.
+    expect(row("options-host")).not.toContain("data-opens");
+    expect(row("options-mode")).toContain("open");
+    expect(row("options-mode")).not.toContain("Mode</a>");
+    expect(row("options-mode")).toContain('<span class="tok-say">off</span>');
+    expect(row("options-mode")).toContain('<td class="api-row__about">What a click does.</td>');
+    expect(page).toContain(`<p>${LONG_TEXT}</p>`);
+    expect(row("options-limits")).toContain('href="/docs/api/core/limits/"');
+    expect(row("options-limits-most")).toContain('<code class="tok-number">10,000</code>');
   });
 
   it("leaves wasm-bindgen glue off the count: InitOutput's members, and free() on generated classes", async () => {

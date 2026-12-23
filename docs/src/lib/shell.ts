@@ -200,7 +200,9 @@ function install_outline(): void {
       if (link.hash === current?.hash) link.setAttribute("aria-current", "location");
       else link.removeAttribute("aria-current");
     }
-    if (bar_name && bar_text && current !== undefined) {
+    // A selected row of a type's table keeps the bar (lib/type-table.ts).
+    const holds_row = bar?.hasAttribute("data-holds-row") ?? false;
+    if (bar_name && bar_text && current !== undefined && !holds_row) {
       bar_name.textContent = String(row);
       bar_text.textContent = current.textContent;
     }
@@ -246,4 +248,7 @@ export function installDocsShell(): void {
   if (document.querySelector("[data-search-open]") !== null) void import("./search-opener.js");
   if (document.querySelector(".sw-docs") === null) return;
   install_outline();
+  if (document.querySelector("table.api-type") !== null) {
+    void import("./type-table.js").then(({ installTypeTables }) => installTypeTables());
+  }
 }

@@ -8,6 +8,8 @@ import {
   isClassDeclaration,
   isConstructorDeclaration,
   isConstructSignatureDeclaration,
+  isFunctionDeclaration,
+  isFunctionTypeNode,
   isIndexSignatureDeclaration,
   isInterfaceDeclaration,
   isTypeAliasDeclaration,
@@ -33,6 +35,19 @@ import {
   type ApiMemberTask,
   type ApiNameRef,
 } from "./docs-api-guide.js";
+import {
+  type NamedType,
+  readTypeField,
+  readTypeMeaning,
+  readTypeWords,
+  renderTypeTable,
+  type TypeField,
+  type TypeMeaning,
+  type TypeRow,
+  type TypeTableContext,
+  type TypeWord,
+  wordsHtml,
+} from "./docs-api-types.js";
 import { contentPathForRoute } from "./docs-content-checks.js";
 import { entryLabel, entrySlug } from "./docs-paths.js";
 import {
@@ -89,12 +104,18 @@ function repository_source_path(source: string, name: string): string {
 interface DeclarationMember {
   name: string;
   signature: string;
+  /** The member as a row; a constructor or an index signature has none. */
+  field?: TypeField;
 }
 
 interface DeclarationShape {
   formatted: string;
   members: DeclarationMember[];
   variants: string[];
+  /** A function's arguments as rows, and what it gives back. */
+  call?: { parameters: TypeField[]; returns: TypeWord[] };
+  /** What an alias stands for. */
+  meaning?: TypeMeaning;
 }
 
 /**
@@ -385,8 +406,7 @@ function member_documentation_html(
 }
 
 /**
- * A member card's `@param`, `@returns` and `@throws` as labelled lines, so they
- * read as a compact list instead of raw tags inside the description.
+ * A member's `@returns` and `@throws` as labelled lines; its arguments are rows.
  */
 function member_tags_html(
   pkg: ApiPackage,
@@ -398,21 +418,12 @@ function member_tags_html(
   const describe = (text: string): string =>
     member_documentation_html(pkg, entry, item, text, routes);
   const rows = [
-    ...[...parts.parameters].map(
-      ([name, text]) =>
-        `<div><dt>Parameter</dt><dd><code>${html(name)}</code> ${describe(text)}</dd></div>`,
-    ),
     ...(parts.returns === undefined
       ? []
       : [`<div><dt>Returns</dt><dd>${describe(parts.returns)}</dd></div>`]),
     ...parts.throws.map((text) => `<div><dt>Throws</dt><dd>${describe(text)}</dd></div>`),
   ];
   return rows.length === 0 ? undefined : `<dl class="api-card__tags">${rows.join("")}</dl>`;
-}
-
-/** One card per `@throws`: the error, then when it is thrown. */
-function throws_card_html(description_html: string): string {
-  return `<div class="api-card api-field"><p class="api-card__doc">${description_html}</p></div>`;
 }
 
 /**
@@ -467,8 +478,6 @@ const KIND_LABELS: Readonly<Record<string, string>> = {
 const DECLARATION_KEYWORD =
   /^(?:declare|export|abstract|interface|type|class|enum|function|const|let|var|namespace)\b/;
 
-/** Member lists longer than this get an anchor index at the top of the page. */
-const MEMBER_INDEX_MINIMUM = 6;
 /** References listed per group before the remainder is summarized. */
 const REFERENCE_DISPLAY_LIMIT = 12;
 
@@ -556,7 +565,22 @@ async function read_declaration_shape(
     members: member_nodes.map((member, index) => ({
       name: declaration_member_name(member, index, source_file),
       signature: member.getText(source_file).replace(/\s+/g, " ").trim(),
+      field: readTypeField(member, source_file),
     })),
+    call:
+      isFunctionDeclaration(declaration) && declaration.type !== undefined
+        ? {
+            parameters: declaration.parameters.flatMap(
+              (parameter) => readTypeField(parameter, source_file) ?? [],
+            ),
+            returns: readTypeWords(declaration.type, source_file),
+          }
+        : undefined,
+    meaning:
+      isTypeAliasDeclaration(declaration) &&
+      (isUnionTypeNode(declaration.type) || isFunctionTypeNode(declaration.type))
+        ? readTypeMeaning(declaration.type, source_file)
+        : undefined,
     variants:
       isTypeAliasDeclaration(declaration) && isUnionTypeNode(declaration.type)
         ? declaration.type.types.map((variant) =>
@@ -873,48 +897,56 @@ export function functionFields(signature: string, name: string): FunctionFields 
   return { parameters, returns };
 }
 
-/** A type in a field, with each documented type name linked to its page. */
-function linked_type_html(
-  type: string,
+/** A name that stands for more values than this says more than the values. */
+const MOST_CHOICES = 6;
+
+/** What a row shows of the exported type it names; undefined for a type of the browser or of a parameter. */
+function named_type(
+  pkg: ApiPackage,
+  entry: ApiEntryPoint,
+  name: string,
+  routes: DocumentationLinkRoutes,
+): NamedType | undefined {
+  const local = entry.exports.find((candidate) => candidate.name === name);
+  const target =
+    local === undefined
+      ? unique_documentation_candidate(routes, pkg.name, name)
+      : { item: local, route: symbol_route(pkg, entry, local) };
+  if (target === undefined) return undefined;
+  const shape = declaration_shape(parseableDeclaration(target.item));
+  const fields = shape.members.flatMap((member) => member.field ?? []);
+  // Something with functions to call, such as a store, is read on its own page.
+  const methods = shape.members.filter((member) => member_group(member) === "Methods").length;
+  const is_plain = fields.length === shape.members.length && methods <= fields.length / 2;
+  const has_choices =
+    shape.variants.length <= MOST_CHOICES &&
+    string_literal_union_variants(shape.variants.join(" | ")) !== undefined;
+  const docs = new Map(
+    rendered_member_docs(target.item).map((member) => [member.name, member.documentation]),
+  );
+  return {
+    route: target.route,
+    fields: is_plain ? fields : [],
+    meaning: shape.variants.length === 0 || has_choices ? shape.meaning : undefined,
+    documentation: (field) => docs.get(field),
+    summary: field_type_summary(name, pkg, routes),
+  };
+}
+
+function type_table_context(
   pkg: ApiPackage,
   entry: ApiEntryPoint,
   item: ApiExport,
   routes: DocumentationLinkRoutes,
-): string {
-  return html(type).replace(/\b[A-Z][A-Za-z0-9_]*\b/g, (name) => {
-    const route = documentation_link_route(pkg, entry, item, name, routes);
-    return route === undefined ? name : `<a href="${route}">${name}</a>`;
-  });
-}
-
-/**
- * One field card: its signature line (name, type and a required or optional
- * marker; no name for a return value) over its description.
- */
-function field_html(
-  id: string,
-  name: string | undefined,
-  type_html: string,
-  marker: "required" | "optional" | undefined,
-  description_html: string | undefined,
-): string {
-  const label =
-    name === undefined
-      ? ""
-      : `<span class="api-sig__name">${html(name)}</span><span class="api-sig__punct">${marker === "optional" ? "?" : ""}: </span>`;
-  return [
-    `<div class="api-card api-field" id="${id}">`,
-    '<div class="api-card__head">',
-    `<code class="api-sig">${label}<span class="api-sig__type">${type_html}</span></code>`,
-    marker === undefined ? "" : `<span class="api-card__flags"><span>${marker}</span></span>`,
-    "</div>",
-    description_html === undefined || description_html === ""
-      ? ""
-      : `<p class="api-card__doc">${description_html}</p>`,
-    "</div>",
-  ]
-    .filter((line) => line !== "")
-    .join("");
+): TypeTableContext {
+  const known = new Map<string, NamedType | undefined>();
+  return {
+    named: (name) => {
+      if (!known.has(name)) known.set(name, named_type(pkg, entry, name, routes));
+      return known.get(name);
+    },
+    prose: (text) => member_documentation_html(pkg, entry, item, text, routes),
+  };
 }
 
 /**
@@ -938,7 +970,7 @@ function returns_nothing(type: string): boolean {
   return /^(?:void|Promise<void>)$/.test(type.replace(/\s+/g, ""));
 }
 
-/** A function's Parameters and Returns sections as fields; no Returns for `void`. */
+/** A function's arguments as a table, what it returns and what it throws; no Returns for `void`. */
 function render_function_fields(
   fields: FunctionFields,
   parts: DocumentationParts,
@@ -947,44 +979,28 @@ function render_function_fields(
   item: ApiExport,
   routes: DocumentationLinkRoutes,
 ): string {
-  const describe = (text: string | undefined): string | undefined =>
-    text === undefined ? undefined : member_documentation_html(pkg, entry, item, text, routes);
-  const type_summary = (type: string): string | undefined => field_type_summary(type, pkg, routes);
+  const call = declaration_shape(parseableDeclaration(item)).call;
+  const context = type_table_context(pkg, entry, item, routes);
   const blocks: string[] = [];
-  if (fields.parameters.length > 0) {
-    blocks.push(
-      "## Parameters",
-      "",
-      '<div class="api-cards">',
-      ...fields.parameters.map((parameter) =>
-        field_html(
-          `parameter-${anchor(parameter.name.replace(/^\.\.\./, ""))}`,
-          parameter.name,
-          linked_type_html(parameter.type, pkg, entry, item, routes),
-          parameter.optional ? "optional" : "required",
-          describe(
-            parts.parameters.get(parameter.name.replace(/^\.\.\./, "")) ??
-              type_summary(parameter.type),
-          ),
-        ),
-      ),
-      "</div>",
-      "",
-    );
+  if (call !== undefined && call.parameters.length > 0) {
+    const rows = call.parameters.map((field): TypeRow => {
+      const name = field.name.replace(/^\.\.\./, "");
+      return {
+        id: `parameter-${anchor(name)}`,
+        field,
+        documentation:
+          parts.parameters.get(name) ?? field_type_summary(type_of(field), pkg, routes),
+      };
+    });
+    blocks.push("## Parameters", "", renderTypeTable("Parameters", [{ rows }], context), "");
   }
   if (!returns_nothing(fields.returns)) {
+    const text = parts.returns ?? field_type_summary(fields.returns, pkg, routes);
+    const words = call === undefined ? html(fields.returns) : wordsHtml(call.returns, context);
     blocks.push(
       "## Returns",
       "",
-      '<div class="api-cards">',
-      field_html(
-        "returns",
-        undefined,
-        linked_type_html(fields.returns, pkg, entry, item, routes),
-        undefined,
-        describe(parts.returns ?? type_summary(fields.returns)),
-      ),
-      "</div>",
+      `<p class="api-returns"><span class="api-row__type">${words}</span>${text === undefined ? "" : ` ${context.prose(text)}`}</p>`,
       "",
     );
   }
@@ -992,13 +1008,16 @@ function render_function_fields(
     blocks.push(
       "## Throws",
       "",
-      '<div class="api-cards">',
-      ...parts.throws.map((text) => throws_card_html(describe(text) ?? "")),
-      "</div>",
+      `<ul class="api-throws">${parts.throws.map((text) => `<li>${context.prose(text)}</li>`).join("")}</ul>`,
       "",
     );
   }
   return blocks.join("\n");
+}
+
+/** The declared type of an argument, as TypeScript has it. */
+function type_of(field: TypeField): string {
+  return field.plain.replace(/^[^:]*:\s*/, "");
 }
 
 async function render_declaration(signature: string, expanded: boolean): Promise<string> {
@@ -1073,11 +1092,35 @@ function member_tasks(
   return members.every((member) => placed.has(member.name)) ? tasks : undefined;
 }
 
+/** What a member's comment says beside its text: examples, related links, what it returns and throws. */
+function member_extra(
+  parts: DocumentationParts,
+  pkg: ApiPackage,
+  entry: ApiEntryPoint,
+  item: ApiExport,
+  routes: DocumentationLinkRoutes,
+): string | undefined {
+  const tags = member_tags_html(pkg, entry, item, parts, routes);
+  const blocks = [
+    ...(tags === undefined ? [] : [tags]),
+    ...parts.examples.map((example) =>
+      resolve_documentation_links(example, pkg, entry, item, routes),
+    ),
+    ...(parts.related.length === 0
+      ? []
+      : [
+          '<p class="api-row__what">See also</p>',
+          resolve_documentation_links(parts.related.join("\n"), pkg, entry, item, routes),
+        ]),
+  ];
+  return blocks.length === 0 ? undefined : blocks.join("\n\n");
+}
+
 /**
- * The Members section: an index of member names for long lists, then the
- * members as signature cards grouped into Properties, Methods and Events. A
- * card's header is the member's highlighted declaration; its documentation
- * follows, always visible.
+ * The Members section: one table, its rows grouped by task where the guide
+ * names tasks (docs-api-guide.ts), otherwise into properties, methods and
+ * events when there is more than one of these. An index of tasks stands
+ * before a long list.
  */
 function render_members(
   pkg: ApiPackage,
@@ -1098,129 +1141,114 @@ function render_members(
   const member_docs = new Map(
     rendered_member_docs(item).map((member) => [member.name, member.documentation]),
   );
-  const documented = new Set<string>();
+  const context = type_table_context(pkg, entry, item, routes);
   const used_ids = new Set<string>();
-  const cards = members.map((member, index) => {
+  const rows = members.map((member, index) => {
     // Overload rows repeat a member name. The first row keeps the member ID
-    // that the index and other pages link to; each later row gets a suffix,
-    // so no two elements share an ID.
+    // that the index and other pages link to, and the documentation; each
+    // later row gets a suffix, so no two elements share an ID.
     const member_id = `${anchor(item.name)}-${anchor(member.name) || index + 1}`;
-    const first_row = !used_ids.has(member_id);
+    const is_first = !used_ids.has(member_id);
     let id = member_id;
     for (let overload = 2; used_ids.has(id); overload += 1) id = `${member_id}-${overload}`;
     used_ids.add(id);
-    const index_link = first_row ? `<a href="#${id}"><code>${html(member.name)}</code></a>` : "";
-    const search_anchor =
-      first_row && search_targets.has(member.name)
-        ? `<h4 id="${member.name.toLowerCase()}" class="api-search-anchor">${html(member.name)}</h4>`
-        : "";
-    // Overload rows repeat a member name; the merged documentation renders once,
-    // on the first row.
-    const documentation = documented.has(member.name) ? undefined : member_docs.get(member.name);
-    if (documentation !== undefined) documented.add(member.name);
-    const parts = member_type_parts(member.signature);
-    const variants = parts === undefined ? undefined : string_literal_union_variants(parts.type);
-    const alias = variants === undefined ? undefined : aliases.get(literal_union_key(variants));
-    // The alias names the type; its expansion stays in the Declaration section.
-    const signature =
-      alias === undefined || parts === undefined
-        ? member.signature
-        : `${parts.prefix} ${alias.name}${parts.terminated ? ";" : ""}`;
-    const head = member_head(member.signature);
-    const flags = [
-      /^\s*readonly\s/.test(member.signature) ? "<span>read-only</span>" : "",
-      head.startsWith(`${member.name}?`) ? "<span>optional</span>" : "",
-      alias === undefined
-        ? ""
-        : `<span class="api-member-alias"><a href="${alias.route}"><code>${html(alias.name)}</code></a></span>`,
-    ].join("");
-    const doc_parts =
-      documentation === undefined
-        ? undefined
-        : documentation_parts(documentation, pkg, entry, item, routes);
-    const tags =
-      doc_parts === undefined ? undefined : member_tags_html(pkg, entry, item, doc_parts, routes);
-    const body =
-      documentation === undefined || doc_parts === undefined
-        ? []
-        : [
-            /(?:^|\n)@(example|see)\b/.test(documentation)
-              ? `${documentation_markdown(pkg, entry, item, routes, documentation, 4)}\n`
-              : doc_parts.body === ""
-                ? ""
-                : `<p class="api-card__doc">${member_documentation_html(pkg, entry, item, doc_parts.body, routes)}</p>`,
-            ...(tags === undefined ? [] : [tags]),
-          ].filter((block) => block !== "");
-    const card = [
-      search_anchor,
-      `<article class="api-card api-member" id="${id}" data-member="${html(member.name)}" data-pagefind-weight="${search_targets.has(member.name) ? "10" : "1"}">`,
-      '<div class="api-card__head">',
-      "",
-      // A fenced block so member signatures get real syntax highlighting; the
-      // member grammar reads a lone `readonly name: Type;` as a class member.
-      "```ts-member generated",
-      signature,
-      "```",
-      "",
-      ...(flags === "" ? [] : [`<span class="api-card__flags">${flags}</span>`, ""]),
-      "</div>",
-      "",
-      ...body,
-      "</article>",
-    ].join("\n");
-    return { group: member_group(member), card, name: member.name, link: index_link };
+    const documentation = is_first ? member_docs.get(member.name) : undefined;
+    const is_search_target = search_targets.has(member.name);
+    const row: TypeRow = {
+      id,
+      field: member_field(member, aliases),
+      documentation:
+        documentation === undefined
+          ? undefined
+          : documentation.replaceAll(/\{@link\s+([^\s|}]+)\s*\|\s*([^}]+)\}/g, "{@link $1|$2}"),
+      extra:
+        documentation === undefined
+          ? undefined
+          : member_extra(
+              documentation_parts(documentation, pkg, entry, item, routes),
+              pkg,
+              entry,
+              item,
+              routes,
+            ),
+      searchAnchor:
+        is_first && is_search_target
+          ? `<h4 id="${member.name.toLowerCase()}" class="api-search-anchor">${html(member.name)}</h4>`
+          : undefined,
+      weight: is_search_target ? 10 : 1,
+    };
+    return { row, name: member.name, group: member_group(member) };
   });
+
+  // A type that is mostly functions, or a class, is something the reader calls.
+  const methods = rows.filter((each) => each.group === "Methods").length;
+  const isGiven = item.kind === "class" || methods > rows.length / 2;
   const tasks = member_tasks(item, members);
   if (tasks !== undefined) {
-    // By task: the index lists each task's names after its name, and each
-    // task's cards follow under a heading the page outline shows.
-    const index_rows = tasks.map((task) => {
-      const links = task.members.map(
-        (name) => cards.find((card) => card.name === name && card.link !== "")?.link ?? "",
-      );
-      return `<div><dt>${html(task.task)}</dt><dd>${links.join(" ")}</dd></div>`;
-    });
-    const task_groups = tasks.flatMap((task) => [
-      `<h3 class="api-member-group" id="members-${anchor(task.task)}">${html(task.task)}</h3>`,
-      "",
-      '<div class="api-cards">',
-      ...task.members.flatMap((name) =>
-        cards.filter((card) => card.name === name).map(({ card }) => card),
+    const groups = tasks.map((task) => ({
+      isGiven,
+      title: task.task,
+      id: `members-${anchor(task.task)}`,
+      rows: task.members.flatMap((name) =>
+        rows.filter((each) => each.name === name).map(({ row }) => row),
       ),
-      "</div>",
-      "",
-    ]);
+    }));
+    const links = groups.map(
+      ({ title, id, rows: listed }) =>
+        `<li><a href="#${id}">${html(title)}</a> <span>${listed.length}</span></li>`,
+    );
     return [
       "## Members",
       "",
-      `<nav class="api-member-index api-member-index--tasks" aria-label="Members by task" data-pagefind-ignore><dl>${index_rows.join("")}</dl></nav>`,
+      `<nav class="api-member-index api-member-index--tasks" aria-label="Members by task" data-pagefind-ignore><ul>${links.join("")}</ul></nav>`,
       "",
-      ...task_groups,
+      renderTypeTable(item.name, groups, context),
+      "",
     ].join("\n");
   }
-  // Overloads share one entry in the index.
-  const member_count = new Set(members.map((member) => member.name)).size;
-  const index =
-    member_count <= MEMBER_INDEX_MINIMUM
-      ? []
-      : [
-          `<nav class="api-member-index" aria-label="Members" data-pagefind-ignore>${cards.map((card) => card.link).join("")}</nav>`,
-          "",
-        ];
-  const groups = MEMBER_GROUPS.flatMap((group) => {
-    const grouped = cards.filter((card) => card.group === group);
-    return grouped.length === 0
-      ? []
-      : [
-          `<h3 class="api-member-group">${group}</h3>`,
-          "",
-          '<div class="api-cards">',
-          ...grouped.map(({ card }) => card),
-          "</div>",
-          "",
-        ];
+  const groups = MEMBER_GROUPS.flatMap((title) => {
+    const listed = rows.filter((each) => each.group === title).map(({ row }) => row);
+    return listed.length === 0 ? [] : [{ title, rows: listed, isGiven }];
   });
-  return ["## Members", "", ...index, ...groups].join("\n");
+  return [
+    "## Members",
+    "",
+    // One kind of member needs no heading of its own.
+    renderTypeTable(
+      item.name,
+      groups.length === 1 ? [{ rows: groups[0]?.rows ?? [], isGiven }] : groups,
+      context,
+    ),
+    "",
+  ].join("\n");
+}
+
+/**
+ * A member's row. The checker writes a named list of values out at every use;
+ * a long one gets its name back. A constructor or an index signature has no
+ * parts to read: its row is its signature.
+ */
+function member_field(
+  member: DeclarationMember,
+  aliases: ReadonlyMap<string, UnionAlias>,
+): TypeField {
+  const { field, name, signature } = member;
+  if (field === undefined) {
+    const plain = signature.replace(/;$/, "");
+    return {
+      name,
+      words: [{ text: plain, role: "type" }],
+      groups: [],
+      isOptional: true,
+      isReadonly: false,
+      plain,
+    };
+  }
+  const variants = string_literal_union_variants(member_type_parts(signature)?.type ?? "");
+  const alias = variants === undefined ? undefined : aliases.get(literal_union_key(variants));
+  return alias === undefined || (variants?.length ?? 0) <= MOST_CHOICES
+    ? field
+    : { ...field, words: [{ text: alias.name, role: "type" }], groups: [] };
 }
 
 /** Page slugs by entry point, worked out once per entry: a slug depends on its neighbours' names. */
@@ -1296,12 +1324,7 @@ export async function renderSymbolPage(
   ];
 
   const members = rendered_members(item);
-  // The examples follow the summary; at desktop width they sit in an aside
-  // beside the summary and the rest of the reference. A page whose members
-  // are listed by task gives that column to its outline, so its examples
-  // stay in the reading column.
-  const in_flow_examples = member_tasks(item, members) !== undefined;
-  const has_aside = parts.examples.length > 0 && !in_flow_examples;
+  // What the symbol takes or holds comes first, then how it is used.
   const body = [
     frontmatter(title, description, {
       kind: item.kind,
@@ -1314,45 +1337,25 @@ export async function renderSymbolPage(
     }).trimEnd(),
     `<!-- api-export:${pkg.name}|${entry.subpath}|${item.name} -->`,
     "",
-    ...(has_aside ? ['<div class="api-layout">', "", '<div class="api-layout__summary">', ""] : []),
     summary,
     "",
-    '<dl class="api-metadata" data-pagefind-ignore>',
-    source_row(source),
-    "</dl>",
-    "",
     ...(is_declaration_primary ? declaration_section : []),
-    ...(in_flow_examples && parts.examples.length > 0
-      ? [
-          "## Examples",
-          "",
-          ...parts.examples.map((example) =>
-            resolve_documentation_links(example, pkg, entry, item, routes),
-          ),
-          "",
-        ]
-      : []),
   ];
-  if (has_aside) {
+  if (fields !== undefined) {
+    body.push(render_function_fields(fields, parts, pkg, entry, item, routes));
+  }
+  if (members.length > 0) {
+    body.push(render_members(pkg, entry, item, members, routes, aliases), "");
+  }
+  if (parts.examples.length > 0) {
     body.push(
-      "</div>",
-      "",
-      '<aside class="api-layout__aside" aria-label="Examples">',
-      "",
       "## Examples",
       "",
       ...parts.examples.map((example) =>
         resolve_documentation_links(example, pkg, entry, item, routes),
       ),
       "",
-      "</aside>",
-      "",
-      '<div class="api-layout__body">',
-      "",
     );
-  }
-  if (fields !== undefined) {
-    body.push(render_function_fields(fields, parts, pkg, entry, item, routes));
   }
   if (parts.related.length > 0) {
     body.push(
@@ -1361,9 +1364,6 @@ export async function renderSymbolPage(
       resolve_documentation_links(parts.related.join("\n"), pkg, entry, item, routes),
       "",
     );
-  }
-  if (members.length > 0) {
-    body.push(render_members(pkg, entry, item, members, routes, aliases), "");
   }
 
   if (structured_variants.length > 0) {
@@ -1391,8 +1391,11 @@ export async function renderSymbolPage(
   body.push(
     ...(is_declaration_primary ? [] : declaration_section),
     render_referenced_by(pkg, item, consumers),
+    "",
+    '<dl class="api-metadata" data-pagefind-ignore>',
+    source_row(source),
+    "</dl>",
   );
-  if (has_aside) body.push("</div>", "", "</div>");
   return `${body.join("\n").trimEnd()}\n`;
 }
 

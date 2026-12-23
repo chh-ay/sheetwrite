@@ -60,8 +60,8 @@ function find_element(
 
 /**
  * The outline of a page's content: h2 and h3 headings with ids, and member
- * cards on API pages without their own member index. On a page with a member
- * index, the group headings (Properties, Methods) stand in for the cards. A
+ * rows on API pages without their own member index. On a page with a member
+ * index, the group headings stand in for the rows. A
  * member's inner headings and search anchors are left out.
  */
 function collect_outline(tree: HastElement): OutlineItem[] {
@@ -72,7 +72,7 @@ function collect_outline(tree: HastElement): OutlineItem[] {
     for (const child of node.children ?? []) {
       if (child.type !== "element") continue;
       const id = child.properties?.id;
-      const is_member = child.tagName === "article" && has_class(child, "api-member");
+      const is_member = child.tagName === "tr" && has_class(child, "api-member");
       const is_heading = child.tagName === "h2" || child.tagName === "h3";
       // An upgrade guide's change sections, and their headings, are listed
       // by its table already; the outline keeps to the areas.
