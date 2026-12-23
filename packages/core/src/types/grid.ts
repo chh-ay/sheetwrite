@@ -61,12 +61,14 @@ import type {
   ProgressPresentation,
   ProgressTask,
 } from "./notice.js";
+import type { PaintedStyle } from "./painted-style.js";
 import type { PictureRef, SheetPicture } from "./picture.js";
 import type { PivotDefinition, PivotResultView, PivotSourceField } from "./pivot.js";
 import type { Problem } from "./problem.js";
 import type { CellRenderer, Theme } from "./render.js";
 import type { SheetSlicer } from "./slicer.js";
 import type { Store } from "./store.js";
+import type { Style } from "./style.js";
 import type {
   ApplyTransactionResult,
   ChangeEvent,
@@ -1585,11 +1587,10 @@ export interface Grid extends Disposable {
   /** Query undo/redo availability and formatting active/mixed/disabled state. */
   getCommandState(command: GridCommandName): GridCommandState;
   /**
-   * The style the focus cell shows. It is the cell's own style over its
-   * column's `cellStyle`, with the column's `numberFormat` when neither sets
-   * one. Empty when nothing is selected.
+   * What the focus cell looks like, for a toolbar: its own format, or that of its
+   * column. Colors are `#rrggbb`, sizes CSS pixels. A plain look when nothing is selected.
    */
-  getFocusCellStyle(): CellStyle;
+  getFocusCellStyle(): PaintedStyle;
   /**
    * Totals for the current selection, for a status bar. Large selections are
    * read in chunks between frames, so the page stays responsive; abort

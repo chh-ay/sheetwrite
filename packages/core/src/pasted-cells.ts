@@ -3,16 +3,18 @@
 
 import { entryStyle } from "./cell-entry.js";
 import { type EntryColumn, PastedEntries } from "./cell-input.js";
-import { cellLook } from "./cell-look.js";
 import { CellTexts } from "./cell-texts.js";
-import type { OwnStyles } from "./data-window-reads.js";
-import type { CellStyle, CellValue } from "./types/cell.js";
+import type { CellFormats } from "./data-window-reads.js";
+import type { CellValue } from "./types/cell.js";
 import type { Sheet } from "./types/document.js";
+import type { PaintedStyle } from "./types/painted-style.js";
+import type { Style } from "./types/style.js";
 
 /** What a single paste target cell should become, or `null` to skip it. */
 export interface CellWrite {
   value: CellValue;
-  style?: CellStyle;
+  /** The cell's new format; `null` for none of its own. */
+  style?: Style | null;
   /**
    * The source marks the cell as text, as Excel's Text format does, so it
    * pastes as text and not as a typed entry.
@@ -21,12 +23,12 @@ export interface CellWrite {
 }
 
 /** One style object per number format a paste gives, so a block's cells share it. */
-const format_styles = new Map<string, CellStyle>();
+const format_styles = new Map<string, Style>();
 
-function format_style(number_format: string): CellStyle {
+function format_style(number_format: string): Style {
   let style = format_styles.get(number_format);
   if (style === undefined) {
-    style = { numberFormat: number_format };
+    style = { numberFormat: { code: number_format } };
     format_styles.set(number_format, style);
   }
   return style;
@@ -41,61 +43,59 @@ export class ExternalWrites {
   }
 
   /**
-   * The write of the text at `index` in a cell of `column` that shows
+   * What the text at `index` enters in a cell of `column` that shows
    * `target_format`: a formula is stored as its text and never runs, a number
    * gets the format Excel's General gives it (`12%` in `0%`), and in the Text
    * format every text stays one.
    */
-  at(index: number, column: EntryColumn, target_format?: string): CellWrite {
+  read(
+    index: number,
+    column: EntryColumn,
+    target_format?: string,
+  ): { value: CellValue; numberFormat?: string } {
     const entry = this.entries.at(index, column, target_format);
-    const { value, numberFormat: number_format } = entry;
-    if (value.kind === "formula") {
-      return { value: { kind: "literal", value: this.texts.at(index) } };
-    }
+    return entry.value.kind === "formula"
+      ? { value: { kind: "literal", value: this.texts.at(index) } }
+      : entry;
+  }
 
+  /** The write of the text at `index` in a cell that takes over no format. */
+  at(index: number, column: EntryColumn): CellWrite {
+    const entry = this.read(index, column);
+    const { value, numberFormat: number_format } = entry;
     // A paste reads many cells; the entry is the write when it has no format.
     return number_format === undefined ? entry : { value, style: format_style(number_format) };
   }
 }
 
-const NO_STYLE: CellStyle = {};
-
-/** The writes of plain text, which lands as if typed: a cell keeps its own style. */
+/** The writes of plain text, which lands as if typed: a cell keeps its own format. */
 export class PlainTextWrites {
   private readonly writes: ExternalWrites;
-  /** By own style and entry format, so that a block's cells share their styles. */
-  private readonly styles = new Map<CellStyle, Map<string, CellStyle>>();
+  /** By look and entry format, so that a block's cells share their styles. */
+  private readonly styles = new Map<PaintedStyle, Map<string, Style | undefined>>();
 
   constructor(
     texts: CellTexts,
     private readonly sheet: Sheet,
-    private readonly own_styles: OwnStyles,
+    private readonly formats: CellFormats,
   ) {
     this.writes = new ExternalWrites(texts);
   }
 
   /** The write of the text at `index` in the sheet's cell at `row` and `col`. */
   at(index: number, row: number, col: number): CellWrite {
-    const column = this.sheet.columns[col];
-    const own = this.own_styles.at(row, col) ?? NO_STYLE;
-    const { numberFormat: shown_format } = cellLook(column, own);
-    const { value, style } = this.writes.at(index, pastedColumn(this.sheet, col), shown_format);
+    const { own, look } = this.formats.at(row, col);
+    const column = pastedColumn(this.sheet, col);
+    const read = this.writes.read(index, column, look.numberFormat);
+    const { value, numberFormat: format } = read;
+    if (format === undefined) return { value, style: own };
 
-    const entry_format = style?.numberFormat;
-    if (entry_format === undefined) return { value, style: own };
-
-    let by_format = this.styles.get(own);
-    if (by_format === undefined) {
-      by_format = new Map();
-      this.styles.set(own, by_format);
+    let by_format = this.styles.get(look);
+    if (by_format === undefined) this.styles.set(look, (by_format = new Map()));
+    if (!by_format.has(format)) {
+      by_format.set(format, entryStyle(own, look, this.sheet.columns[col], format));
     }
-
-    let entered = by_format.get(entry_format);
-    if (entered === undefined) {
-      entered = entryStyle(own, column, entry_format);
-      by_format.set(entry_format, entered);
-    }
-    return { value, style: entered };
+    return { value, style: by_format.get(format) ?? own };
   }
 }
 

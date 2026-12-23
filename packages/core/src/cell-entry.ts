@@ -2,8 +2,11 @@
 // number format when the cell had none.
 
 import { cellEditText, type ParsedEntry, parseCellEntry } from "./cell-input.js";
-import { cellLook } from "./cell-look.js";
-import type { CellScalar, CellStyle, CellValue, Column } from "./types/cell.js";
+import { shownFormat } from "./cell-look.js";
+import { isGeneralCode } from "./number-format-kind.js";
+import type { CellScalar, CellValue, Column } from "./types/cell.js";
+import type { PaintedStyle } from "./types/painted-style.js";
+import type { Style } from "./types/style.js";
 
 /** What a cell held when its editor opened, and the text it opened with. */
 export interface OpenedCell {
@@ -13,12 +16,12 @@ export interface OpenedCell {
 }
 
 /**
- * What `input` makes in a cell of `column`. The text the editor `opened` with
- * keeps the cell's number, of which a text has only 15 digits.
+ * What `input` makes in a cell of `column` that looks like `look`. The text the editor
+ * `opened` with keeps the cell's number, of which a text has only 15 digits.
  */
 export function typedEntry(
   input: string,
-  style: CellStyle,
+  look: PaintedStyle,
   column: Column | undefined,
   opened: OpenedCell | undefined,
 ): ParsedEntry {
@@ -26,24 +29,26 @@ export function typedEntry(
     return { value: { kind: "literal", value: opened.content } };
   }
 
-  return parseCellEntry(input, cellLook(column, style).numberFormat, column?.numberLocale);
+  return parseCellEntry(input, look.numberFormat, column?.numberLocale);
 }
 
 /**
- * The style an entry stores: the cell's own `style`, in `entryFormat` when
- * its format is General.
+ * The format an entry stores in a cell of `column`: what the cell showed, in
+ * `entry_format`. `undefined` keeps the cell's format, as it does in a `set`: when the
+ * entry brings none, and when the cell has one already.
  */
 export function entryStyle(
-  style: CellStyle,
+  own: Style | null,
+  look: PaintedStyle,
   column: Column | undefined,
-  entryFormat: string | undefined,
-): CellStyle {
-  if (entryFormat === undefined) return style;
+  entry_format: string | undefined,
+): Style | undefined {
+  const { numberFormat: current } = look;
+  if (entry_format === undefined || (current !== undefined && !isGeneralCode(current))) {
+    return undefined;
+  }
 
-  const { numberFormat: current } = cellLook(column, style);
-  return current === undefined || current === "General"
-    ? { ...style, numberFormat: entryFormat }
-    : style;
+  return { ...shownFormat(own, column), numberFormat: { code: entry_format } };
 }
 
 /** The text that enters `value` in a cell shown in `numberFormat`. */

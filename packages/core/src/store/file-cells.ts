@@ -3,29 +3,27 @@
 import type { CellStore, CsvSheet } from "@sheetwrite/wasm";
 
 import { colToA1 } from "../a1.js";
-import type { StyleDictionary } from "../style-dictionary.js";
 import type { Column } from "../types/cell.js";
 import type { SheetId } from "../types/coordinates.js";
 import type { SnapshotCells } from "../xlsx-cells.js";
 import { insertRemap } from "./ranges.js";
 import type { SheetRegistry } from "./sheet-registry.js";
+import { NOT_LISTED, type StyleList } from "./style-list.js";
 import type { StoreViewState } from "./view-state.js";
 
 export function fillFromXlsx(
   { cells, sheets, styles, onProblem: on_problem }: SnapshotCells,
   store: CellStore,
   registry: SheetRegistry,
-  dictionary: StyleDictionary,
+  list: StyleList,
   view: StoreViewState,
 ): void {
   const handles = sheets.map((sheet) =>
     sheet === undefined ? undefined : registry.handleOf(sheet),
   );
-  const style_ids = Uint32Array.from(styles, (style) =>
-    style === undefined ? 0 : dictionary.intern(style),
-  );
+  const numbers = Uint32Array.from(styles, (style) => list.numberOf(style));
 
-  for (const problem of cells.fill(store, handles, style_ids)) on_problem(problem);
+  for (const problem of cells.fill(store, handles, numbers)) on_problem(problem);
   for (const sheet of sheets) {
     if (sheet !== undefined) grow_for_spills(store, registry, view, sheet);
   }
@@ -79,11 +77,13 @@ export function fillFromCsv(
   file: CsvSheet,
   store: CellStore,
   handle: number,
-  dictionary: StyleDictionary,
+  list: StyleList,
 ): void {
   const used = file.usedFormats();
   const styles = Uint32Array.from(file.formats(), (code, place) =>
-    (used & (1 << place)) !== 0 && code !== "" ? dictionary.intern({ numberFormat: code }) : 0,
+    (used & (1 << place)) !== 0 && code !== ""
+      ? list.numberOf({ numberFormat: { code } })
+      : NOT_LISTED,
   );
 
   store.beginPageLoad();

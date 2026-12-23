@@ -4,11 +4,12 @@ import { REFERENCE_VALUE_REFUSED } from "../document-protocol.js";
 import { errorMessage } from "../error-text.js";
 import { SheetwriteError } from "../errors.js";
 import { hostColumnType, HostTexts, type HostValue, UnreadTexts } from "../host-data.js";
-import type { CellStyle, CellValue, Column } from "../types/cell.js";
+import type { CellValue, Column } from "../types/cell.js";
 import type { DataCell, DataColumnTypes, DataSourceColumnBand, RowData } from "../types/data.js";
+import type { Style } from "../types/style.js";
 
 /** Whether a data cell is the `{ value, style }` form rather than a bare value. */
-function is_styled(cell: DataCell | undefined): cell is { value: CellValue; style?: CellStyle } {
+function is_styled(cell: DataCell | undefined): cell is { value: CellValue; style?: Style } {
   return cell !== null && typeof cell === "object" && !("kind" in cell) && "value" in cell;
 }
 
@@ -34,7 +35,7 @@ export function hostValue(cell: DataCell | undefined): HostValue {
 export interface PageCell {
   readonly offset: number;
   value: CellValue;
-  readonly style?: CellStyle;
+  readonly style?: Style;
 }
 
 /** The first `rowCount` of `rows`, with the columns of `bands`, which start at `start`. */

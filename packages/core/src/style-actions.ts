@@ -1,23 +1,23 @@
+import { shownLook } from "./data-window-reads.js";
 import type { SelectionModel, SelRect } from "./selection.js";
-import type { SheetwriteStore } from "./store.js";
-import { storeEngine } from "./store/engine-registry.js";
 import { mergesOverlap } from "./store/ranges.js";
-import { selectionBorderPatches } from "./style-borders.js";
-import type { CellStyle, CellValue } from "./types/cell.js";
-import type { CellAddress, SheetId } from "./types/coordinates.js";
-import type { DocumentOp, Sheet, SnapshotCell } from "./types/document.js";
+import { dataRanges, NO_BORDERS, selectionBorderPatches } from "./style-borders.js";
+import type { SheetId } from "./types/coordinates.js";
+import type { DocumentOp, Sheet } from "./types/document.js";
 import type { BorderPreset } from "./types/grid.js";
-import type { Theme } from "./types/render.js";
+import type { PaintedStyle } from "./types/painted-style.js";
 import type { Store } from "./types/store.js";
+import type { Border, Borders, Style } from "./types/style.js";
+
+const THIN: Border = { style: "thin" };
+const ALL_BORDERS: Borders = { left: THIN, right: THIN, top: THIN, bottom: THIN };
 
 export interface StyleActionsDeps {
   store: Store;
-  loadable: SheetwriteStore | null;
   selection: () => SelectionModel;
   activeSheet: () => SheetId;
   sheet: () => Sheet;
   readOnly: () => boolean;
-  theme: () => Theme;
   merges: () => SelRect[];
   anchorCell: (row: number, col: number) => { row: number; col: number };
   toDataRow: (viewRow: number) => number;
@@ -39,13 +39,7 @@ export class StyleActions {
     const selection = this.deps.selection();
     if (this.deps.readOnly() || selection.isEmpty) return;
     if (preset === "none" || preset === "all") {
-      this.applyStyle({
-        border:
-          preset === "none"
-            ? undefined
-            : { all: { color: this.deps.theme().fg, width: 1, style: "solid" } },
-      });
-
+      this.applyStyle({ borders: preset === "none" ? NO_BORDERS : ALL_BORDERS });
       return;
     }
 
@@ -86,155 +80,46 @@ export class StyleActions {
   }
 
   toggleBorder(): void {
-    const f = this.deps.selection().focusCell;
-    const cell = f ? this.deps.anchorCell(f.row, f.col) : null;
-    const has =
-      cell !== null &&
-      this.deps.store.getCell({
-        sheet: this.deps.activeSheet(),
-        row: this.deps.toDataRow(cell.row),
-        col: cell.col,
-      }).style.border !== undefined;
-
-    this.applyStyle({
-      border: has ? undefined : { all: { color: this.deps.theme().fg, width: 1 } },
-    });
+    this.applyStyle({ borders: this.focus_look()?.border ? NO_BORDERS : ALL_BORDERS });
   }
 
   toggleStyle(prop: "bold" | "italic" | "underline" | "strikethrough"): void {
-    const f = this.deps.selection().focusCell;
-    const cell = f ? this.deps.anchorCell(f.row, f.col) : null;
-    const on = cell
-      ? this.deps.store.getCell({
-          sheet: this.deps.activeSheet(),
-          row: this.deps.toDataRow(cell.row),
-          col: cell.col,
-        }).style[prop]
-      : false;
-    this.applyStyle({ [prop]: !on });
+    const is_on = Boolean(this.focus_look()?.[prop]);
+    const value = prop === "underline" ? (is_on ? "none" : "single") : !is_on;
+    this.applyStyle({ font: { [prop]: value } });
   }
 
   /**
-   * Preserve selected values while merging `patch` into their stored styles
-   * (or clearing styles when `patch` is null).
+   * Changes what `change` sets in the look of the selected cells, or takes their own
+   * formats away with `null`. As in Excel, the cells under a merged area get it too.
    */
-  applyStyle(patch: Partial<CellStyle> | null): void {
+  applyStyle(change: Style | null): void {
     const selection = this.deps.selection();
     if (this.deps.readOnly() || selection.isEmpty) return;
 
-    const sheet = this.deps.sheet();
-    const active_sheet = this.deps.activeSheet();
     const rects: SelRect[] = [];
-    const seen = new Set<number>();
-    selection.forEachRect((r) => rects.push(r));
-    const intersects_merge = this.deps
+    selection.forEachRect((rect) => rects.push(rect));
+    // A selection can begin inside a merged area, whose look is that of its first cell.
+    const merges = this.deps
       .merges()
-      .some((merge) => rects.some((rect) => mergesOverlap(rect, merge)));
-
-    const patches: DocumentOp[] = [];
-    if (!intersects_merge) {
-      for (const rect of rects) {
-        let run_start = this.deps.toDataRow(rect.r0);
-        let previous = run_start;
-        for (let view_row = rect.r0 + 1; view_row <= rect.r1 + 1; view_row++) {
-          const data_row = view_row <= rect.r1 ? this.deps.toDataRow(view_row) : -1;
-          if (view_row <= rect.r1 && Math.abs(data_row - previous) === 1) {
-            previous = data_row;
-            continue;
-          }
-
-          patches.push({
-            op: "setRangeStyle",
-            range: {
-              sheet: active_sheet,
-              start: { row: run_start, col: rect.c0 },
-              end: { row: previous, col: rect.c1 },
-            },
-            style: patch,
-          });
-
-          run_start = data_row;
-          previous = data_row;
-        }
-      }
-
-      this.deps.commit(patches);
-      return;
-    }
-
-    const anchors: CellAddress[] = [];
-    for (const rect of rects) {
-      for (let r = rect.r0; r <= rect.r1; r++) {
-        for (let c = rect.c0; c <= rect.c1; c++) {
-          const cell_ref = this.deps.anchorCell(r, c);
-          const key = cell_ref.row * sheet.columns.length + cell_ref.col;
-          if (seen.has(key)) continue;
-          seen.add(key);
-
-          const addr = {
-            sheet: active_sheet,
-            row: this.deps.toDataRow(cell_ref.row),
-            col: cell_ref.col,
-          };
-
-          anchors.push(addr);
-        }
-      }
-    }
-
-    const captured = storeEngine(this.deps.store)?.captureCells(active_sheet, anchors, []);
-
-    // One `set` per cell without an engine, or with validation rules, protected
-    // ranges or spill children: the mutation policy then reports each issue at its
-    // own cell's operation index, and a write into a spill child can be refused alone.
-    const scalar_writes =
-      !captured ||
-      Boolean(
-        sheet.validationRules?.length ||
-        sheet.protectedRanges?.length ||
-        captured.some((cell) => cell.isSpillChild),
-      );
-
-    const cells: SnapshotCell[] = [];
-    let end_row = 0;
-    let end_col = 0;
-    for (const [index, addr] of anchors.entries()) {
-      const cell = captured?.[index] ?? this.deps.store.getCell(addr);
-      // A store without an engine captures no cells: the formula comes from `loadable`.
-      const persisted = captured?.[index]?.value;
-      const formula = captured
-        ? persisted?.kind === "formula"
-          ? persisted.src
-          : null
-        : (this.deps.loadable?.getFormula(addr) ?? null);
-
-      const value: CellValue = formula
-        ? { kind: "formula", src: formula }
-        : cell.error !== undefined
-          ? { kind: "error", error: cell.error }
-          : { kind: "literal", value: cell.resolved };
-      const style = patch ? { ...cell.style, ...patch } : {};
-      if (scalar_writes) patches.push({ op: "set", addr, value, style });
-      else {
-        cells.push({ rowOffset: addr.row, colOffset: addr.col, value, style });
-        end_row = Math.max(end_row, addr.row);
-        end_col = Math.max(end_col, addr.col);
-      }
-    }
-
-    // setRange preserves per-cell change events; setRangeStyle reports no cell effects.
-    if (cells.length > 0)
-      patches.push({
-        op: "setRange",
-        range: {
-          sheet: active_sheet,
-          start: { row: 0, col: 0 },
-          end: { row: end_row, col: end_col },
-        },
-        cells,
+      .filter((merge) => rects.some((rect) => mergesOverlap(rect, merge)))
+      .filter(({ r0, c0 }) => {
+        const anchor = { r0, c0, r1: r0, c1: c0 };
+        return !rects.some((rect) => mergesOverlap(rect, anchor));
       });
 
-    this.deps.commit(patches);
+    const ranges = [...rects, ...merges].flatMap((rect) => dataRanges(this.deps, rect));
+    this.deps.commit(ranges.map((range) => ({ op: "setRangeStyle", range, style: change })));
+  }
+
+  /** What the focused cell looks like. */
+  private focus_look(): PaintedStyle | null {
+    const focus = this.deps.selection().focusCell;
+    if (focus === null) return null;
+
+    const { row, col } = this.deps.anchorCell(focus.row, focus.col);
+    const sheet = this.deps.activeSheet();
+    return shownLook(this.deps.store, { sheet, row: this.deps.toDataRow(row), col });
   }
 
   unmergeSelection(): void {

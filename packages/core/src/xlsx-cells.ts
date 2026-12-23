@@ -10,8 +10,9 @@ import {
   holdEngine,
   loadEngineFamilies,
 } from "./engine.js";
-import type { CellErrorCode, CellStyle } from "./types/cell.js";
+import type { CellErrorCode } from "./types/cell.js";
 import type { SheetId } from "./types/coordinates.js";
+import type { Style } from "./types/style.js";
 
 /** The engine's number for no sheet and no cell. */
 const NONE = 0xffff_ffff;
@@ -326,7 +327,7 @@ export interface SnapshotCells {
   /** The snapshot's sheet for each sheet of the file; `undefined` leaves the sheet out. */
   readonly sheets: readonly (SheetId | undefined)[];
   /** The whole style of each cell format of the file. */
-  readonly styles: readonly (CellStyle | undefined)[];
+  readonly styles: readonly (Style | undefined)[];
   /** Hears what the store couldn't take. */
   readonly onProblem: (problem: XlsxLoadProblem) => void;
 }

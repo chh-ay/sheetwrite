@@ -9,7 +9,7 @@ import {
 import { cloneJsonValue } from "../plain-data.js";
 import { CheckedSnapshot, claimOpenedSnapshot } from "../snapshot-check.js";
 import type { SnapshotValidationOptions } from "../snapshot-limits.js";
-import type { CellStyle, CellValue } from "../types/cell.js";
+import type { CellValue } from "../types/cell.js";
 import type { SheetId } from "../types/coordinates.js";
 import type {
   Sheet,
@@ -139,14 +139,6 @@ export function workbookOf(snapshot: WorkbookSnapshot): Workbook {
   };
 }
 
-/** Whether `style` sets any field, without listing its keys for each cell. */
-function has_own_field(style: CellStyle): boolean {
-  for (const key in style) {
-    if (Object.hasOwn(style, key)) return true;
-  }
-  return false;
-}
-
 /**
  * Encodes the live workbook as a snapshot. It holds the store's workbook,
  * window reader and handle-to-sheet list by reference and copies nothing
@@ -173,7 +165,7 @@ export class StoreSnapshotCodec {
         formula = persisted.formulaSources[next_formula];
         next_formula += 1;
       }
-      const style = persisted.styles[index] ?? {};
+      const style = persisted.styles[index];
       const error = persisted.errors.get(index);
       const value: CellValue = formula
         ? { kind: "formula", src: formula }
@@ -181,7 +173,7 @@ export class StoreSnapshotCodec {
           ? { kind: "error", error }
           : { kind: "literal", value: persisted.values[index] ?? null };
       cells.push(
-        has_own_field(style)
+        style
           ? { rowOffset: row, colOffset: col, value, style: cloneJsonValue(style) }
           : { rowOffset: row, colOffset: col, value },
       );

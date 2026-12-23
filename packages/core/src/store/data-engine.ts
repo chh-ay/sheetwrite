@@ -3490,7 +3490,7 @@ export class StoreDataEngine {
         oldValue: value_before(before),
         newValue: patch.value,
         oldStyle: before?.style,
-        newStyle: patch.style === undefined ? before.style : patch.style,
+        newStyle: patch.style === undefined ? before?.style : patch.style,
       });
     });
     return true;
