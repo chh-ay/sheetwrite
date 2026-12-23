@@ -101,30 +101,33 @@ impl CellsBuilder {
     fn write_out_tails(&mut self) {
         let tails = std::mem::replace(&mut self.tails, Few::new());
         for Tail { end, row } in tails.as_slice() {
-            let mut left = end - self.row_count();
-            let mut written = 0;
-            while left > 0 {
-                let count = left.min(BLOCK_ROWS - self.open_rows);
-                if self.open_rows == 0 && count == BLOCK_ROWS {
-                    if let Some(block) = whole_block(row) {
-                        self.blocks.push(block);
-                        self.block_rows += BLOCK_ROWS;
-                        left -= count;
-                        written += count;
-                        continue;
-                    }
-                }
-
-                self.push_columns(written_rows(row, written, count), count);
-                left -= count;
-                written += count;
+            let first = self.row_count();
+            while self.row_count() < *end {
+                let written = self.row_count() - first;
+                let count = (end - self.row_count()).min(BLOCK_ROWS - self.open_rows);
+                self.write_out(row, written, count);
             }
+        }
+    }
+
+    /// Adds `count` rows of a tail to one block, from the tail's row `start` on.
+    fn write_out(&mut self, row: &TailRow, start: usize, count: usize) {
+        match whole_block(row) {
+            Some(block) if count == BLOCK_ROWS => {
+                self.blocks.push(block);
+                self.block_rows += BLOCK_ROWS;
+            }
+            _ => self.push_columns(written_rows(row, start, count), count),
         }
     }
 
     /// The array, once all its rows were added.
     pub(in crate::eval) fn finish(mut self) -> Cells<'static> {
-        debug_assert_eq!(self.row_count(), self.size.rows);
+        debug_assert_eq!(
+            self.row_count(),
+            self.size.rows,
+            "every row of the array was added"
+        );
         let block_rows = self.block_rows + self.open_rows;
         if self.open_rows > 0 {
             self.close_block();
@@ -146,7 +149,12 @@ fn whole_block(row: &TailRow) -> Option<Block<'static>> {
     match row {
         TailRow::Empty => Some(Block::Empty),
         TailRow::Same(values) => Some(Block::Columns(
-            values.as_slice().iter().cloned().map(Column::Same).collect(),
+            values
+                .as_slice()
+                .iter()
+                .cloned()
+                .map(Column::Same)
+                .collect(),
         )),
         TailRow::Counting(_) => None,
     }

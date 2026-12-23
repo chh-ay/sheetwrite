@@ -6,7 +6,7 @@
 //! rows each one stands for: a function that forgets the empty rest doesn't
 //! compile.
 
-use crate::convert::usize_from_u32;
+use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::types::{CellRange, StringStorage, Value};
 
 use super::literal_cell_value;
@@ -118,14 +118,14 @@ impl Rows<'_, '_> {
         Some(match self {
             Self::Each { columns, start } => columns
                 .get(column)
-                .or(columns.last())
+                .or_else(|| columns.last())
                 .map_or(Value::Blank, |found| found.value(start + row)),
             Self::Empty => Value::Blank,
             Self::Same(values) => values
                 .get(column)
-                .or(values.last())
+                .or_else(|| values.last())
                 .map_or(Value::Blank, Clone::clone),
-            Self::Counting(first) => Value::number(first + row as f64),
+            Self::Counting(first) => Value::number(first + f64::from(u32_from_usize(row))),
             Self::NotLoaded => return None,
         })
     }
@@ -136,7 +136,7 @@ impl Rows<'_, '_> {
                 columns,
                 start: start + count,
             },
-            Self::Counting(first) => Self::Counting(first + count as f64),
+            Self::Counting(first) => Self::Counting(first + f64::from(u32_from_usize(count))),
             Self::Empty | Self::Same(_) | Self::NotLoaded => self,
         }
     }
@@ -277,7 +277,10 @@ pub(super) fn shared_runs<'c, 'a, const COUNT: usize>(
     arrays: [&'c Cells<'a>; COUNT],
 ) -> impl Iterator<Item = SharedRun<'c, 'a, COUNT>> {
     let row_count = arrays.first().map_or(0, |cells| cells.size.rows);
-    debug_assert!(arrays.iter().all(|cells| cells.size.rows == row_count));
+    debug_assert!(
+        arrays.iter().all(|cells| cells.size.rows == row_count),
+        "the caller stretches the arrays to one size first"
+    );
 
     let mut next = 0;
     std::iter::from_fn(move || {

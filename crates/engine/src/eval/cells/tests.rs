@@ -7,13 +7,23 @@ struct Random(u64);
 
 impl Random {
     fn below(&mut self, limit: usize) -> usize {
-        self.0 = self.0.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+        self.0 = self
+            .0
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1);
         (self.0 >> 33) as usize % limit
     }
 }
 
-/// What `cells` shows, read run by run. A cell that isn't loaded is `None`.
-fn rows_of(cells: &Cells<'_>) -> Vec<Vec<Option<Value>>> {
+fn as_number(count: usize) -> f64 {
+    f64::from(u32_from_usize(count))
+}
+
+/// Rows of values. A cell that isn't loaded is `None`.
+type Written = Vec<Vec<Option<Value>>>;
+
+/// What `cells` shows, read run by run.
+fn rows_of(cells: &Cells<'_>) -> Written {
     let mut rows = Vec::new();
     for run in cells.runs() {
         assert_eq!(run.first, rows.len(), "runs follow each other");
@@ -26,20 +36,19 @@ fn rows_of(cells: &Cells<'_>) -> Vec<Vec<Option<Value>>> {
 }
 
 /// An array of random parts, and the same rows written out.
-fn random_array(random: &mut Random, size: Extent) -> (Cells<'static>, Vec<Vec<Option<Value>>>) {
+fn random_array(random: &mut Random, size: Extent) -> (Cells<'static>, Written) {
     let mut builder = CellsBuilder::new(size);
-    let mut written: Vec<Vec<Option<Value>>> = Vec::new();
+    let mut written: Written = Vec::new();
     while written.len() < size.rows {
         let left = size.rows - written.len();
         let longest = [3, BLOCK_ROWS, 3 * BLOCK_ROWS][random.below(3)];
         let count = (1 + random.below(longest)).min(left);
         let width = 1 + random.below(size.columns);
-        let number = |row: usize, column: usize| {
-            Value::Number((row * 10 + column.min(width - 1)) as f64)
-        };
+        let number =
+            |row: usize, column: usize| Value::Number(as_number(row * 10 + column.min(width - 1)));
         let first = written.len();
-        let mut write = |count: usize, value: &dyn Fn(usize, usize) -> Value| {
-            written.extend((0..count).map(|row| {
+        let mut write = |added: usize, value: &dyn Fn(usize, usize) -> Value| {
+            written.extend((0..added).map(|row| {
                 (0..size.columns)
                     .map(|column| Some(value(row, column)))
                     .collect()
@@ -57,15 +66,15 @@ fn random_array(random: &mut Random, size: Extent) -> (Cells<'static>, Vec<Vec<O
                 write(count, &|_, column| number(first, column));
             }
             2 => {
-                builder.push_tail(TailRow::Counting(first as f64), count);
-                write(count, &|row, _| Value::Number((first + row) as f64));
+                builder.push_tail(TailRow::Counting(as_number(first)), count);
+                write(count, &|row, _| Value::Number(as_number(first + row)));
             }
             _ => {
-                let count = count.min(BLOCK_ROWS);
+                let added = count.min(BLOCK_ROWS);
                 let column_values =
-                    |column| (0..count).map(|row| number(first + row, column)).collect();
-                builder.push_columns((0..width).map(column_values).collect(), count);
-                write(count, &|row, column| number(first + row, column));
+                    |column| (0..added).map(|row| number(first + row, column)).collect();
+                builder.push_columns((0..width).map(column_values).collect(), added);
+                write(added, &|row, column| number(first + row, column));
             }
         }
     }
@@ -93,9 +102,17 @@ fn an_array_shows_what_was_added_however_it_is_read() {
 #[test]
 fn a_range_reads_its_pages_and_empty_cells_after_them() {
     let kinds: Vec<u8> = (0..BLOCK_ROWS)
-        .map(|row| if row % 3 == 0 { KIND_EMPTY } else { KIND_NUMBER })
+        .map(|row| {
+            if row % 3 == 0 {
+                KIND_EMPTY
+            } else {
+                KIND_NUMBER
+            }
+        })
         .collect();
-    let payloads: Vec<u64> = (0..BLOCK_ROWS).map(|row| (row as f64).to_bits()).collect();
+    let payloads: Vec<u64> = (0..BLOCK_ROWS)
+        .map(|row| as_number(row).to_bits())
+        .collect();
     let texts = StringStorage::new();
     // The last page is shorter, and the range has two columns more than it.
     let page = |rows: usize| {
@@ -115,11 +132,13 @@ fn a_range_reads_its_pages_and_empty_cells_after_them() {
     assert_eq!(cells.source(), Some(range));
 
     let expected = |row: usize, column: usize| {
-        let (page, place) = (row / BLOCK_ROWS, row % BLOCK_ROWS);
+        let (page, place) = (row.div_euclid(BLOCK_ROWS), row % BLOCK_ROWS);
         let is_stored = page == 0 || page == 2 && place < 10;
         match page {
             1 => None,
-            _ if column == 0 && is_stored && place % 3 != 0 => Some(Value::Number(place as f64)),
+            _ if column == 0 && is_stored && place % 3 != 0 => {
+                Some(Value::Number(as_number(place)))
+            }
             _ => Some(Value::Blank),
         }
     };
@@ -171,5 +190,8 @@ fn a_whole_column_is_as_many_runs_as_its_data() {
         .map(|run| run.count)
         .collect();
     assert_eq!(counts, [8, rows - 8]);
-    assert_eq!(row_numbers.value(rows - 1, 0), Some(Value::Number(rows as f64)));
+    assert_eq!(
+        row_numbers.value(rows - 1, 0),
+        Some(Value::Number(as_number(rows)))
+    );
 }
