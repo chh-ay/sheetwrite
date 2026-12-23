@@ -31,6 +31,10 @@ use crate::eval::*;
 use crate::formula_slots::FormulaBits;
 use crate::sorting::{key96, sort_by_key96};
 
+/// Takes a formula that reads a cell and the number beside that cell, and
+/// returns the cells whose readers to visit next.
+type VisitReader<'a> = dyn FnMut(FormulaId, u32) -> Option<CellRange> + 'a;
+
 /// A formula that a wave runs as a spill.
 #[derive(Clone, Copy)]
 pub(in crate::eval) struct PendingAnchor {
@@ -257,9 +261,7 @@ impl CellStore {
         // The readers of a range come once, so its last change comes first.
         let mut cells = Vec::new();
         for (id, clock) in again {
-            if let Some(cell) = add_early(id, clock) {
-                push_cells(&mut cells, cell, u32::MAX);
-            }
+            push_cells(&mut cells, add_early(id, clock), u32::MAX);
         }
         cells.extend(changed.into_iter().rev());
         self.follow_readers(&choosers, cells, &mut add_early);
@@ -280,22 +282,18 @@ impl CellStore {
         &self,
         choosers: &Rectangles<FormulaId>,
         mut cells: Vec<(AbsCellKey, u32)>,
-        visit: &mut dyn FnMut(FormulaId, u32) -> Option<CellRange>,
+        visit: &mut VisitReader<'_>,
     ) {
         let Some(index) = self.graph.index() else {
             return;
         };
+
         while !cells.is_empty() {
             let mut next = Vec::new();
-            let mut visit_one = |id, number| {
-                if let Some(area) = visit(id, number) {
-                    push_cells(&mut next, area, u32::MAX);
-                }
-            };
+            let mut visit_one = |id, number| push_cells(&mut next, visit(id, number), u32::MAX);
             for &(cell, number) in &cells {
-                for id in choosers.all_meeting(CellRange::of_cell(cell)) {
-                    visit_one(id, number);
-                }
+                let choosing = choosers.all_meeting(CellRange::of_cell(cell));
+                choosing.for_each(|id| visit_one(id, number));
             }
             visit_direct_readers(index, &cells, &mut visit_one);
             cells = next;
@@ -332,9 +330,16 @@ impl FormulaResults {
     }
 }
 
-/// Adds each cell of `area`, with `number` beside it.
+/// Adds each cell of `cells_of`, with `number` beside it.
 #[inline(never)]
-pub(super) fn push_cells(cells: &mut Vec<(AbsCellKey, u32)>, area: CellRange, number: u32) {
+pub(super) fn push_cells(
+    cells: &mut Vec<(AbsCellKey, u32)>,
+    cells_of: Option<CellRange>,
+    number: u32,
+) {
+    let Some(area) = cells_of else {
+        return;
+    };
     for row in area.row_start..=area.row_end {
         for column in area.col_start..=area.col_end {
             cells.push((AbsCellKey::from_local(area.sheet, (row, column)), number));

@@ -8,6 +8,8 @@ use crate::eval::reference::RuntimeReads;
 use crate::eval::*;
 use crate::formula_slots::FormulaBits;
 
+type SpilledValues = (Option<CellRange>, Vec<Value>);
+
 /// A loop that closes through the cells of a spill.
 pub(super) struct SpillLoop {
     /// All its formulas, row by row.
@@ -119,9 +121,7 @@ impl CellStore {
         };
         let mut cells = Vec::new();
         for id in ids.filter(|&id| found.insert(id)) {
-            if let Some(area) = area_of(id) {
-                push_cells(&mut cells, area, 0);
-            }
+            push_cells(&mut cells, area_of(id), 0);
         }
         self.follow_readers(&choosers_of(&waves.chosen), cells, &mut |id, _| {
             area_of(id).filter(|_| found.insert(id))
@@ -174,8 +174,7 @@ impl CellStore {
         };
         let mut open: Vec<FormulaId> = ran.into_iter().collect();
         open.retain(|&id| !waves.looping.contains(id));
-        let components =
-            circular_components(&self.formula_slots, index, &open, &open, Some(edges));
+        let components = circular_components(&self.formula_slots, index, &open, &open, Some(edges));
 
         let mut holding = FormulaBits::default();
         for id in edges.reach.values() {
@@ -226,10 +225,11 @@ impl CellStore {
             }
 
             let is_alone = spills.len() == formulas.len();
-            if let Some(limits) = self.circular.limits().filter(|_| !is_alone) {
-                if formulas.iter().any(|&id| behind.contains(id)) {
-                    continue;
-                }
+            let iterates_with = self.circular.limits().filter(|_| !is_alone);
+            if iterates_with.is_some() && formulas.iter().any(|&id| behind.contains(id)) {
+                continue;
+            }
+            if let Some(limits) = iterates_with {
                 self.add_with_readers(formulas.iter().copied(), waves, &mut behind);
                 self.iterate_spill_loop(&spill_loop, limits, results, affected);
             } else {
@@ -330,12 +330,10 @@ impl CellStore {
     }
 
     /// The cells that the spill `id` fills, and their values.
-    fn spilled_values(&self, id: FormulaId) -> (Option<CellRange>, Vec<Value>) {
+    fn spilled_values(&self, id: FormulaId) -> SpilledValues {
         let area = self.held_cells(id);
         let mut cells = Vec::new();
-        if let Some(range) = area {
-            push_cells(&mut cells, range, 0);
-        }
+        push_cells(&mut cells, area, 0);
         let values = cells.iter().map(|&(cell, _)| self.starting_value(cell));
         (area, values.collect())
     }

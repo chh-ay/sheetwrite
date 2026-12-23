@@ -17,10 +17,7 @@ pub(in crate::eval) struct OrderInputs<'a> {
 
 /// Lists the formulas of the pass in `results.order`, and those on or behind a
 /// circular reference in `results.circular`, unless they have a result.
-pub(in crate::eval) fn order_formulas(
-    inputs: OrderInputs<'_>,
-    results: &mut FormulaResults,
-) {
+pub(in crate::eval) fn order_formulas(inputs: OrderInputs<'_>, results: &mut FormulaResults) {
     results.circular.clear();
     let index = inputs.index;
     if !index.has_formula_dependencies {
@@ -97,11 +94,7 @@ struct OrderWalk<'a> {
 }
 
 impl<'a> OrderWalk<'a> {
-    fn new(
-        inputs: OrderInputs<'a>,
-        results: &FormulaResults,
-        ranges: &'a mut GroupMarks,
-    ) -> Self {
+    fn new(inputs: OrderInputs<'a>, results: &FormulaResults, ranges: &'a mut GroupMarks) -> Self {
         let OrderInputs {
             sheets,
             slots,

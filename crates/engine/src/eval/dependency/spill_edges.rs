@@ -5,6 +5,7 @@
 //! be one entry for each pair of a range and a spill in it.
 
 use super::*;
+use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::eval::rectangles::Rectangles;
 use crate::eval::reference::RuntimeReads;
 use crate::formula_slots::FormulaMap;
@@ -58,8 +59,8 @@ impl SpillEdges<'_> {
         let filled = written + chosen.len();
         let node_of = |spill| formulas.node(slots.location(spill)?);
         loop {
-            let area = place.area as usize;
-            let from = place.next as usize;
+            let area = usize_from_u32(place.area);
+            let from = usize_from_u32(place.next);
             let found = if area < filled {
                 let read = match area.checked_sub(written) {
                     Some(at) => chosen[at],
@@ -82,7 +83,7 @@ impl SpillEdges<'_> {
                 };
                 continue;
             };
-            place.next = at as u32 + 1;
+            place.next = u32_from_usize(at) + 1;
             let dependency = node.map(DependencyNode::Formula);
             let is_own = self.counts == Counts::ProvenOfOthers && dependency == Some(edges.node);
             if dependency.is_some() && !is_own {

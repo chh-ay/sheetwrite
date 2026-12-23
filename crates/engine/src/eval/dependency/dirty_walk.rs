@@ -280,18 +280,15 @@ pub(crate) fn visit_direct_readers(
         let mut range_matches: Vec<usize> = Vec::new();
         let mut row_matches: Vec<usize> = Vec::new();
         for &(cell, number) in cells {
-            for &id in index.exact_readers(cell) {
-                visit(id, number);
-            }
+            let mut visit_all = |ids: &[FormulaId]| ids.iter().for_each(|&id| visit(id, number));
+            visit_all(index.exact_readers(cell));
             index.collect_matching_range_groups(cell, &mut range_matches, &mut row_matches);
-            for &group in &range_matches {
-                // A group visits its readers the first time it fires.
-                if fired.insert(group).is_none() {
-                    continue;
-                }
-                for &id in index.group_readers(group) {
-                    visit(id, number);
-                }
+            // A group visits its readers the first time it fires.
+            let first_fired = range_matches
+                .iter()
+                .filter(|&&group| fired.insert(group).is_some());
+            for &group in first_fired {
+                visit_all(index.group_readers(group));
             }
         }
     });

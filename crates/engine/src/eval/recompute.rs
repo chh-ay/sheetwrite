@@ -431,11 +431,7 @@ impl CellStore {
 
     /// Evaluates every selected formula once, each after the formulas it
     /// reads, and writes its result before the next one runs.
-    fn evaluate_selected(
-        &mut self,
-        affected: &FormulaWork,
-        results: &mut FormulaResults,
-    ) {
+    fn evaluate_selected(&mut self, affected: &FormulaWork, results: &mut FormulaResults) {
         match self.circular.limits() {
             Some(limits) if !results.circular.is_empty() => {
                 let circular = std::mem::take(&mut results.circular);

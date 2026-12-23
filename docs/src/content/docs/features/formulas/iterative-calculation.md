@@ -176,8 +176,7 @@ not the default.
 
 - A circular reference through the cells of a spill iterates from 0 at every
   recalculation that reaches it, not from its last values. Spills that read
-  only each other show 0, as with iteration off, and so does a spill in a
-  circular reference that closes without the cells it fills.
+  only each other show 0, as with iteration off.
 - Excel calculates all of a workbook's circular references together, until
   every one of them settles or `maxIterations` passes are done, and again at
   every recalculation. Sheetwrite calculates each one on its own, when an

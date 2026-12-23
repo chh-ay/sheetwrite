@@ -1,4 +1,5 @@
 use super::rectangles::Rectangles;
+use crate::convert::u32_from_usize;
 use crate::sheet_handle::SheetHandle;
 use crate::tests::support::xorshift;
 use crate::types::CellRange;
@@ -8,7 +9,7 @@ fn rectangles_that_meet_a_range_are_all_found_in_order() {
     let mut seed = 0x9E37_79B9;
     for count in 0..70 {
         let mut random_range = || {
-            let mut draw = |bound| xorshift(&mut seed, bound) as u32;
+            let mut draw = |bound| u32_from_usize(xorshift(&mut seed, bound));
             let (row, column) = (draw(30), draw(8));
             CellRange {
                 sheet: SheetHandle::from_raw(draw(2)),

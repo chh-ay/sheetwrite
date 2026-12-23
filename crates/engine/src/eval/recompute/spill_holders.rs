@@ -113,8 +113,7 @@ impl CellStore {
         let all_give_way = holders.iter().all(|&anchor| {
             // A pivot table's output has no formula, and gives way to no spill.
             rank(anchor).is_some_and(|holder| own < Some(holder))
-                && !(self.keeps_spill_holders
-                    && waves.held_before.met(anchor, range, data))
+                && !(self.keeps_spill_holders && waves.held_before.met(anchor, range, data))
         });
         waves.held_before.marked = Some(marked);
         if !all_give_way {

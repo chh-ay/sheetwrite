@@ -6,6 +6,7 @@ use super::array::ast_produces_array;
 use super::matrix::EvalMatrix;
 use super::place::FormulaOriginGuard;
 use super::{cell_value, not_loaded, EvalPass};
+use crate::convert::{div_floor, rem_floor, usize_from_u32};
 use crate::formula_slots::{FormulaId, FormulaResults, FormulaWork};
 use crate::sheet_handle::SheetHandle;
 use crate::spill::SpillRange;
@@ -54,7 +55,11 @@ impl CellStore {
             let Some(key) = self.formula_slots.location(id) else {
                 continue;
             };
-            let (sheet, row, column) = (key.sheet.raw(), key.row as usize, key.column as usize);
+            let (sheet, row, column) = (
+                key.sheet.raw(),
+                usize_from_u32(key.row),
+                usize_from_u32(key.column),
+            );
             let source = self.formula_source(sheet, row, column).unwrap_or_default();
             let upper = source.to_uppercase();
             let changes = CHANGING.iter().any(|name| upper.contains(name));
@@ -74,7 +79,7 @@ impl CellStore {
     fn difference_alone(&self, id: FormulaId, key: AbsCellKey) -> Option<String> {
         let result = self.result_alone(id, key)?;
         let sheet = key.sheet.raw();
-        let (row, column) = (key.row as usize, key.column as usize);
+        let (row, column) = (usize_from_u32(key.row), usize_from_u32(key.column));
         let anchor = shown(self, sheet, row, column);
         let matrix = match result {
             Ok(matrix) => matrix,
@@ -87,7 +92,7 @@ impl CellStore {
         let is_array = matrix.values.len() > 1;
         if anchor == FormulaError::Spill.shown_text() && is_array {
             let is_free = |at: usize| {
-                let (down, right) = (at / matrix.columns, at % matrix.columns);
+                let (down, right) = place_in(&matrix, at);
                 at == 0 || shown(self, sheet, row + down, column + right).is_empty()
             };
             let has_blockers = self.sheets[key.sheet].spill.has_blockers()
@@ -98,7 +103,7 @@ impl CellStore {
         }
 
         matrix.values.iter().enumerate().find_map(|(at, value)| {
-            let (down, right) = (at / matrix.columns, at % matrix.columns);
+            let (down, right) = place_in(&matrix, at);
             let shows = shown(self, sheet, row + down, column + right);
             let alone = text_of(value);
             (!is_same(&shows, &alone))
@@ -140,6 +145,12 @@ impl CellStore {
         });
         (!calculation.waits()).then_some(result)
     }
+}
+
+/// How far down and to the right the element `at` of `matrix` is.
+const fn place_in(matrix: &EvalMatrix, at: usize) -> (usize, usize) {
+    let columns = matrix.columns;
+    (div_floor(at, columns), rem_floor(at, columns))
 }
 
 /// As [`shown`] writes a cell with this value.

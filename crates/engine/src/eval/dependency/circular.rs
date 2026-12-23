@@ -181,7 +181,7 @@ pub(in crate::eval) fn circular_components(
             stack: Vec::new(),
             discovered: 0,
         };
-        for &(cell, _) in roots.iter().filter_map(located).collect::<Vec<_>>().iter() {
+        for cell in roots.iter().filter_map(|&id| slots.location(id)) {
             let root = walk.formulas.node(cell).map(DependencyNode::Formula);
             let is_new =
                 |&node: &_| matches!(walk.states.get(node), Some(ComponentState::Unvisited));

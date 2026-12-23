@@ -147,7 +147,6 @@ pub(crate) const fn xorshift(seed: &mut u32, bound: usize) -> usize {
     *seed as usize % bound
 }
 
-/// The row and column of a cell such as `B6`.
 /// Cells by name, each with what is typed into it.
 pub(crate) type TypedCells = &'static [(&'static str, &'static str)];
 

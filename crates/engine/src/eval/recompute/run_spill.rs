@@ -3,6 +3,7 @@
 
 use super::waves::{spill_cells, PendingAnchor};
 use super::CIRCULAR_MARK;
+use crate::convert::usize_from_u32;
 use crate::eval::matrix::count_cells_built;
 use crate::eval::place::FormulaOriginGuard;
 use crate::eval::*;
@@ -26,7 +27,10 @@ impl CellStore {
             let result = self.eval_anchor_formula(anchor, &mut EvalPass { affected, results });
             results.set_final_inputs(false);
 
-            let is_complete = results.unfinished.is_run_complete();
+            if !results.unfinished.is_run_complete() {
+                results.waves().spill_work = work_before;
+                return result;
+            }
             let waves = results.waves();
             let held = self.sheets[anchor.key.sheet]
                 .spill
@@ -37,13 +41,10 @@ impl CellStore {
                 self.reads_written(anchor.id, cells)
                     || chosen.is_some_and(|reads| reads.ranges.iter().any(|&at| cells.meets(at)))
             });
-            if is_complete && !reads_itself {
+            if !reads_itself {
                 return result;
             }
             waves.spill_work = work_before;
-            if !is_complete {
-                return result;
-            }
             self.empty_spill(anchor.id, waves);
         }
     }
@@ -91,13 +92,14 @@ impl CellStore {
             }
         };
 
-        let shown = match value {
-            Value::Error(FormulaError::Circular) => CIRCULAR_MARK,
-            _ => spilled_slot(&mut self.strings, &value),
+        let shown = if value == Value::Error(FormulaError::Circular) {
+            CIRCULAR_MARK
+        } else {
+            spilled_slot(&mut self.strings, &value)
         };
         let cells = &self.sheets[key.sheet].cells;
-        let shown_before =
-            cells.calculated_cell_at(cells.index(key.row as usize, key.column as usize));
+        let shown_before = cells
+            .calculated_cell_at(cells.index(usize_from_u32(key.row), usize_from_u32(key.column)));
         // With iteration, a loop's value differs each time it runs.
         let counts = !self.circular.is_iterating()
             || waves.vacated_spill.range().is_some()
@@ -147,12 +149,9 @@ impl CellStore {
         };
         pass.results.waves().finish(run, &self.random);
         let result = calculation.settle(evaluated);
-        if !can_be_one_value {
-            return result;
-        }
 
-        // OFFSET or INDIRECT chose the formula's own cell, or one on a loop.
-        // As in Excel, that comes before cells that block the spill.
+        // The formula read a cell on a loop. As in Excel, that comes before cells
+        // that block the spill.
         let circular = Value::Error(FormulaError::Circular);
         result.and_then(|matrix| {
             if matrix.values.contains(&circular) {
@@ -207,10 +206,9 @@ impl CellStore {
             self.eval_dynamic_array(ast, sheet, pass, 0)
                 .unwrap_or_else(|| match self.eval_ast(ast, sheet, pass, 0) {
                     Value::Error(error) => Err(error),
-                    value @ (Value::Number(_)
-                    | Value::Text(_)
-                    | Value::Bool(_)
-                    | Value::Blank) => Ok(EvalMatrix::new(1, 1, vec![value])),
+                    value @ (Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Blank) => {
+                        Ok(EvalMatrix::new(1, 1, vec![value]))
+                    }
                 })
         });
 

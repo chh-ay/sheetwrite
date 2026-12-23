@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 
 use super::*;
+use crate::convert::u32_from_usize;
 
 const ROWS: usize = 9;
 const COLUMNS: usize = 6;
@@ -72,7 +73,7 @@ fn random_input(seed: &mut u32) -> String {
     let mut cell = || {
         format!(
             "{}{}",
-            char::from(b'A' + draw(COLUMNS) as u8),
+            ["A", "B", "C", "D", "E", "F"][draw(COLUMNS)],
             draw(ROWS) + 1
         )
     };
@@ -230,6 +231,24 @@ fn readers_of_a_blocked_spill_see_it_once_it_has_room() {
     assert_eq!(read(&store), blocked);
 }
 
+/// A5's spill loses no cell, but A3, which wants some of them, changes.
+#[test]
+fn a_reader_of_a_whole_column_sees_a_spill_become_blocked() {
+    for reader in ["=UNIQUE(A:A)", "=A1:A9*1"] {
+        let typed = [
+            ("C2", reader),
+            ("A5", "=SEQUENCE(5)"),
+            ("A3", "=SEQUENCE(3)"),
+        ];
+        let mut store = sheet_of(&[]);
+        for (name, input) in typed {
+            write(&mut store, cell_named(name), input);
+            store.commit_own_edit();
+        }
+        assert_eq!(all_shown(&store), all_shown(&sheet_of(&typed)), "{reader}");
+    }
+}
+
 /// What Excel shows without iteration, whichever formula was typed last: the
 /// spill keeps its cells, and the formula that closes the loop shows 0.
 #[test]
@@ -381,11 +400,11 @@ fn a_loop_through_a_spill_is_listed_until_an_edit_ends_it() {
     for (cells, in_loop, (edited, input), [during, after]) in cases {
         let mut store = sheet_of(cells);
         let names: Vec<_> = in_loop.split(' ').map(cell_named).collect();
-        let mut listed = vec![names.len() as u32];
+        let mut listed = vec![u32_from_usize(names.len())];
         listed.extend(
             names
                 .iter()
-                .flat_map(|&(row, column)| [0, row as u32, column as u32]),
+                .flat_map(|&(row, column)| [0, u32_from_usize(row), u32_from_usize(column)]),
         );
         assert_eq!(store.circular_references(), listed, "{cells:?}");
         let spill = cells

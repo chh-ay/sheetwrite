@@ -122,8 +122,6 @@ impl Waves {
             all.ranges.extend(&reads.ranges);
             all.merged |= reads.merged;
         }
-        *self
-            .chosen
-            .get_or_insert(run.id, RuntimeReads::default()) = reads;
+        *self.chosen.get_or_insert(run.id, RuntimeReads::default()) = reads;
     }
 }

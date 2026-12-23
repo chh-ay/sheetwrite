@@ -25,9 +25,9 @@ use crate::store::CellStore;
 use crate::types::{AbsCellKey, CellRange, EvalResult, FormulaEntry, FormulaError, Value};
 
 use super::dependency::{circular_components, ChosenReads, Counts, SpillEdges};
+use super::recompute::spill_cells;
 use super::rectangles::Rectangles;
 use super::reference::RuntimeReads;
-use super::recompute::spill_cells;
 use super::value::cached_formula_value;
 use super::{EvalAt, EvalPass};
 use crate::formula_slots::{FormulaId, FormulaResults, FormulaWork};
@@ -346,6 +346,7 @@ impl CellStore {
             let entry = self.formula_slots.get(id);
             entry.is_some_and(FormulaEntry::reads_at_runtime)
         };
+
         let mut chosen = ChosenReads::default();
         for id in circular.ids().filter(reads_at_runtime) {
             let mut results = FormulaResults::default();
@@ -388,23 +389,30 @@ impl CellStore {
             return;
         };
         let components = circular_components(&self.formula_slots, index, formulas, formulas, None);
+
         for (members, is_loop) in components.iter() {
             // A formula that met the loop before its turn had to settle it.
             let is_open = |id| !results.has(id) && !self.has_array(id, results);
             if is_loop && self.formula_ids(members).all(is_open) {
-                for &key in members {
-                    if let Some(id) = self.formula_id(key) {
-                        if let Some(waves) = results.waves.as_deref_mut() {
-                            waves.spills.remove(id);
-                        }
-                        let start = self.starting_value(key);
-                        self.settle_result(id, start, results);
-                    }
-                }
+                self.start_loop(members, results);
                 self.sweep_loop(members.to_vec(), limits.max_iterations, affected, results);
             } else {
                 self.run_formulas(members, affected, results);
             }
+        }
+    }
+
+    /// Gives the `members` of a loop the values that they showed before.
+    fn start_loop(&mut self, members: &[AbsCellKey], results: &mut FormulaResults) {
+        for &key in members {
+            let Some(id) = self.formula_id(key) else {
+                continue;
+            };
+            if let Some(waves) = results.waves.as_deref_mut() {
+                waves.spills.remove(id);
+            }
+            let start = self.starting_value(key);
+            self.settle_result(id, start, results);
         }
     }
 
@@ -428,6 +436,7 @@ impl CellStore {
                 });
             }
         });
+
         for _ in 0..sweeps {
             let mut converged = true;
             for &key in &members {
