@@ -7,27 +7,16 @@
     "packages/core/src/datasource-controller.ts": 1849,
     "packages/core/src/document-controller.ts": 1658,
     "packages/core/src/document-protocol.ts": 4207,
-    "packages/core/src/grid.ts": 7362,
+    "packages/core/src/grid.ts": 7366,
     "packages/core/src/history-archive.ts": 1520,
     "packages/core/src/interaction-sessions.ts": 2962,
     "packages/core/src/overlay-painter.ts": 2212,
     "packages/core/src/pivot.ts": 1790,
     "packages/core/src/store.ts": 1605,
-    "packages/core/src/store/data-engine.ts": 6343,
+    "packages/core/src/store/data-engine.ts": 6321,
     "packages/core/src/sync.ts": 2283,
-    "packages/core/src/types/grid.ts": 2371,
+    "packages/core/src/types/grid.ts": 2374,
     "packages/xlsx/src/pivot.ts": 2984
   },
-  "raises": [
-    {
-      "file": "packages/core/src/grid.ts",
-      "lines": 7365,
-      "reason": "The grid event `data-problem`: its listeners and the store option that feeds it."
-    },
-    {
-      "file": "packages/core/src/types/grid.ts",
-      "lines": 2374,
-      "reason": "The grid event `data-problem`."
-    }
-  ]
+  "raises": []
 }
