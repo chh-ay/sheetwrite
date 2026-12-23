@@ -124,28 +124,28 @@ impl CellStore {
         }
 
         for anchor in holders {
-            self.evict_spill(key, anchor, waves);
+            // The formula of `key` ran before the change too, and its result is
+            // the next one written.
+            let holder = AbsCellKey::from_local(key.sheet, anchor);
+            self.clear_spill(holder, waves.clock() + 1, waves);
+            self.run_spills_again(key.sheet, vec![anchor], waves);
         }
     }
 
-    /// Clears the spill of `holder` for the one of `key`, and has it and every spill
-    /// it blocked run again.
-    pub(super) fn evict_spill(&mut self, key: AbsCellKey, holder: CellKey, waves: &mut Waves) {
-        let data = &mut self.sheets[key.sheet];
-        let Some(range) = data.spill.attempt(holder) else {
+    /// Clears the spill of `holder`, and has every spill it blocked run again, and
+    /// the readers of its cells that last ran by `clock`.
+    pub(super) fn clear_spill(&mut self, holder: AbsCellKey, clock: u32, waves: &mut Waves) {
+        let anchor = holder.local();
+        let data = &mut self.sheets[holder.sheet];
+        let Some(range) = data.spill.installed(anchor) else {
             return;
         };
-        let mut waiting = data.spill.anchors_colliding_with(holder, range);
-        waiting.retain(|&anchor| anchor != key.local());
-        waiting.push(holder);
-        let cleared = data.spill.clear(holder, &mut data.cells);
+        let waiting = data.spill.anchors_colliding_with(anchor, range);
+        let cleared = data.spill.clear(anchor, &mut data.cells);
 
-        self.run_spills_again(key.sheet, waiting, waves);
-        let evicted = AbsCellKey::from_local(key.sheet, holder);
-        waves.held_before.note_resize(evicted, Some(range));
-        // The formula of `key` ran before too, and its result is the next one
-        // written.
-        self.note_spill_change(evicted, cleared, waves.clock() + 1, waves);
+        self.run_spills_again(holder.sheet, waiting, waves);
+        waves.held_before.note_resize(holder, Some(range));
+        self.note_spill_change(holder, cleared, clock, waves);
     }
 }
 

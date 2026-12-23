@@ -22,11 +22,11 @@ use crate::convert::usize_from_u32;
 use crate::sheet::formula_error_with_entry;
 use crate::sorting::sort_cells_row_major;
 use crate::store::CellStore;
-use crate::types::{AbsCellKey, EvalResult, FormulaError, Value};
+use crate::types::{AbsCellKey, CellRange, EvalResult, FormulaError, Value};
 
 use super::dependency::{circular_components, ChosenReads, Counts, SpillEdges};
 use super::rectangles::Rectangles;
-use super::reference::{finish_runtime_reads, start_runtime_reads};
+use super::reference::RuntimeReads;
 use super::recompute::spill_cells;
 use super::value::cached_formula_value;
 use super::{EvalAt, EvalPass};
@@ -336,22 +336,31 @@ impl CellStore {
         runs
     }
 
-    /// The cells that each circular formula with OFFSET or INDIRECT reads
-    /// through them. It runs these formulas once more.
+    /// The circular formulas that each circular formula with OFFSET or
+    /// INDIRECT reads. It runs them once more, with every circular formula as
+    /// one without a result yet, so the run collects those it meets.
     fn chosen_circular_reads(&self) -> ChosenReads {
+        let mut circular = FormulaWork::default();
+        circular.extend(self.circular.formulas().ids());
         let run = |id: FormulaId| {
             if !self.formula_slots.get(id)?.reads_at_runtime() {
                 return None;
             }
+            let mut results = FormulaResults::default();
             let mut pass = EvalPass {
-                affected: &FormulaWork::default(),
-                results: &mut FormulaResults::default(),
+                affected: &circular,
+                results: &mut results,
             };
-            let enclosing = start_runtime_reads();
             self.eval_formula_body(id, &mut pass);
-            Some((id, finish_runtime_reads(enclosing)))
+            let read = results.unfinished.take_missing();
+            let cells = read.keys(&self.formula_slots);
+            let reads = RuntimeReads {
+                ranges: cells.map(CellRange::of_cell).collect(),
+                merged: false,
+            };
+            Some((id, reads))
         };
-        self.circular.formulas().ids().filter_map(run).collect()
+        circular.ids().filter_map(run).collect()
     }
 
     pub(super) fn formula_ids<'a>(

@@ -360,9 +360,9 @@ impl CellStore {
     /// already is.
     pub(super) fn empty_spill(&mut self, id: FormulaId, waves: &mut Waves) {
         if let Some(key) = self.formula_slots.location(id) {
-            self.evict_spill(key, key.local(), waves);
-            waves.tick();
-            self.note_result_change(id, waves);
+            self.clear_spill(key, waves.clock(), waves);
+            let data = &mut self.sheets[key.sheet];
+            data.spill.forget(key.local(), &mut data.cells);
         }
     }
 }

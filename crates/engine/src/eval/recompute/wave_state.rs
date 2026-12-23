@@ -23,7 +23,7 @@ pub(crate) struct Waves {
     pub(super) held_before: HeldBefore,
     pub(super) seeded_sheets: FxHashSet<SheetHandle>,
 
-    /// Counts the results written and the spills cleared.
+    /// Counts the results written.
     clock: u32,
     /// The formulas with a result, and `clock` when each got its last one, by
     /// the index of its id.
@@ -66,12 +66,8 @@ impl Waves {
         self.clock
     }
 
-    pub(super) const fn tick(&mut self) {
-        self.clock += 1;
-    }
-
     pub(super) fn note_run(&mut self, id: FormulaId) {
-        self.tick();
+        self.clock += 1;
         self.ran.insert(id);
         if self.last_runs.len() <= id.index() {
             self.last_runs.resize(id.index() + 1, 0);

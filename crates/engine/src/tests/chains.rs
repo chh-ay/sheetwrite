@@ -242,9 +242,9 @@ fn a_loop_that_grows_while_a_formula_waits_for_it_ends() {
     for (first, expected) in [
         (
             "=INDIRECT(\"C1\")+INDIRECT(\"D1\")",
-            [100.0, 99.0, 100.0, 200.0],
+            [100.0, 99.0, 99.0, 99.0],
         ),
-        ("=INDIRECT(\"D1\")", [99.0, 99.0, 100.0, 199.0]),
+        ("=INDIRECT(\"D1\")", [99.0, 99.0, 99.0, 99.0]),
     ] {
         let mut store = CellStore::new();
         let sheet = store.add_sheet(7, 1);
