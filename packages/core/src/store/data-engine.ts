@@ -75,10 +75,8 @@ import {
 import { wallClockSerial } from "../date-serial.js";
 import { isDevelopmentBuild } from "../development-build.js";
 import {
-  DEFAULT_SNAPSHOT_RESOURCE_LIMITS,
   type DocumentValidationError,
   isValidCalculationSettings,
-  type SnapshotResourceLimits,
   storedCalculationSettings,
 } from "../document-protocol.js";
 import {
@@ -266,6 +264,7 @@ import type { SnapshotCells } from "../xlsx-cells.js";
 import type { ApplyOptions } from "./apply-options.js";
 import { dropInactiveTableFilters, tableHidesRows } from "./autofilter.js";
 import { fillFromCsv, fillFromXlsx } from "./file-cells.js";
+import { expectedFilledCells, FilledCells, filledCellsOf } from "./filled-cells.js";
 import { decodePreview, type FormulaPreview, PREVIEW_FIELDS } from "./formula-preview-result.js";
 import {
   followLines,
@@ -343,9 +342,6 @@ import {
   CELL_STATE_LOCAL_EDIT,
 } from "./wire-tags.js";
 
-/** The snapshot limits the engine applies to dense and local sheets. */
-type StorageLimits = Pick<SnapshotResourceLimits, "maxDenseCells" | "maxLocalPagedCells">;
-
 /** Shared report of a commit that recalculated nothing; never written. */
 const EMPTY_RECALCULATION = new Uint32Array(0);
 
@@ -395,6 +391,8 @@ const DEFAULT_PAGED_CHUNK_ROWS = 4_096;
 /** Per-sheet budget for clean, unpinned chunks; dirty or visible chunks stay resident. */
 const DEFAULT_PAGED_CACHE_BYTES = 32 * 1024 * 1024;
 const DEFAULT_PAGED_DIRTY_CELL_LIMIT = 1_000_000;
+/** Cells of a saved document on their way to the engine at once: they take memory twice there. */
+const CELLS_PER_WRITE = 65_536;
 
 /** Store-local compact history resource. Never serialize `resource`. */
 export interface CompactRangeHistory {
@@ -690,6 +688,7 @@ export class StoreDataEngine {
 
   readonly loads: CellLoads;
   readonly unsaved: UnsavedCells;
+  readonly filled: FilledCells;
   private snapshot_authoritative = false;
 
   private readonly range_mutation_stats = {
@@ -704,17 +703,7 @@ export class StoreDataEngine {
     historyDisposals: 0,
   };
 
-  /**
-   * `storageLimits` are the store's resolved snapshot limits; the engine
-   * places and refuses dense and local sheets with them, as snapshot
-   * validation and `SheetGrowth` do.
-   */
-  constructor(
-    workbook: Workbook,
-    data?: ColumnarData,
-    options: SheetwriteStoreOptions = {},
-    storageLimits: Readonly<StorageLimits> = DEFAULT_SNAPSHOT_RESOURCE_LIMITS,
-  ) {
+  constructor(workbook: Workbook, data?: ColumnarData, options: SheetwriteStoreOptions = {}) {
     if (!isLoaded()) {
       throw store_failure(
         "initialization-required",
@@ -743,16 +732,9 @@ export class StoreDataEngine {
     this.storage_options = options;
     this.wasm = new (getEngine().CellStore)();
     this.objects = new SheetObjects(() => this.wasm, this.sheets);
+    this.filled = new FilledCells(() => this.wasm);
     // Every failure from here on frees the new engine before it propagates.
     try {
-      // A new engine starts with the default limits, the engine's ceilings.
-      if (
-        storageLimits.maxDenseCells !== DEFAULT_SNAPSHOT_RESOURCE_LIMITS.maxDenseCells ||
-        storageLimits.maxLocalPagedCells !== DEFAULT_SNAPSHOT_RESOURCE_LIMITS.maxLocalPagedCells
-      ) {
-        this.wasm.setStorageLimits(storageLimits.maxDenseCells, storageLimits.maxLocalPagedCells);
-        this.boundary_accounting.record("startup", "js-to-wasm", 0, "scalar");
-      }
       this.loads = new CellLoads(this.wasm, this.sheets, this.storage_options.storage === "paged");
       this.unsaved = new UnsavedCells(
         this.wasm,
@@ -771,7 +753,12 @@ export class StoreDataEngine {
       this.snapshot_codec = new StoreSnapshotCodec(workbook, this.window_reader);
 
       for (const sheet of workbook.sheets) {
-        const handle = this.allocate_sheet(sheet.id, sheet.columns.length, sheet.rowCount);
+        const handle = this.allocate_sheet(
+          sheet.id,
+          sheet.columns.length,
+          sheet.rowCount,
+          expectedFilledCells(workbook, sheet.id),
+        );
         this.boundary_accounting.record(
           this.resource_operation ?? "startup",
           "js-to-wasm",
@@ -1574,7 +1561,12 @@ export class StoreDataEngine {
     return formulaNameKey(named_range.name) === formulaNameKey(name) && named_range.scope === scope;
   }
 
-  private allocate_sheet(sheet: SheetId, columns: number, rows: number): number {
+  private allocate_sheet(
+    sheet: SheetId,
+    columns: number,
+    rows: number,
+    filled_cells: number | undefined,
+  ): number {
     const added =
       this.storage_options.storage === "paged"
         ? this.wasm.addPagedSheet(
@@ -1584,7 +1576,7 @@ export class StoreDataEngine {
             this.storage_options.cacheBytes ?? DEFAULT_PAGED_CACHE_BYTES,
             this.storage_options.dirtyCellLimit ?? DEFAULT_PAGED_DIRTY_CELL_LIMIT,
           )
-        : this.wasm.addSheet(columns, rows);
+        : this.wasm.addSheet(columns, rows, filled_cells);
     this.boundary_accounting.record(this.resource_operation ?? "edit", "js-to-wasm", 0, "scalar");
     // A sheet that comes back takes the handle it had before it was removed.
     const retired = this.sheets.retiredHandle(sheet);
@@ -1595,11 +1587,6 @@ export class StoreDataEngine {
 
   isPaged(sheet: SheetId): boolean {
     return this.wasm.isPaged(this.sheets.handleOf(sheet));
-  }
-
-  /** Whether the engine keeps a dense sheet past `maxDenseCells` in local pages. */
-  isLocalPaged(sheet: SheetId): boolean {
-    return this.wasm.isLocalPaged(this.sheets.handleOf(sheet));
   }
 
   getPagedStats(sheet: SheetId): PagedStoreStats {
@@ -5404,7 +5391,12 @@ export class StoreDataEngine {
       sheet.pictures = pictures;
     }
 
-    const handle = this.allocate_sheet(snapshot.id, snapshot.columns.length, snapshot.rowCount);
+    const handle = this.allocate_sheet(
+      snapshot.id,
+      snapshot.columns.length,
+      snapshot.rowCount,
+      filledCellsOf(snapshot),
+    );
     if (!this.wasm.setSheetName(handle, snapshot.id, name.name)) {
       this.wasm.removeSheet(handle);
       return false;
@@ -5926,25 +5918,27 @@ export class StoreDataEngine {
             },
           };
 
-          const cells = block.cells.map((cell) => ({
-            offset: cell.rowOffset * block.colCount + cell.colOffset,
-            value: cell.value,
-            style: cell.style,
-            saved: cell.saved,
-          }));
-
-          if (!this.write_sparse_block(bounds, cells)) {
-            accepted = false;
-            break;
+          for (let first = 0; accepted && first < block.cells.length; first += CELLS_PER_WRITE) {
+            const cells = block.cells.slice(first, first + CELLS_PER_WRITE).map((cell) => ({
+              offset: cell.rowOffset * block.colCount + cell.colOffset,
+              value: cell.value,
+              style: cell.style,
+              saved: cell.saved,
+            }));
+            accepted = this.write_sparse_block(bounds, cells);
           }
+          if (!accepted) break;
         }
 
         if (!accepted) break;
         this.window_reader.conditionalRulesChanged(source_sheet.id);
       }
-    } finally {
-      this.commit_engine_sources();
+    } catch (error) {
+      // After a trap this call would fail too, and hide it.
+      if (!isEngineTrap(error)) this.commit_engine_sources();
+      throw error;
     }
+    this.commit_engine_sources();
 
     if (!accepted) throw new Error("snapshot hydration contains invalid persisted sources");
     if (cells) fillFromXlsx(cells, this.wasm, this.sheets, this.styles, this.view);
