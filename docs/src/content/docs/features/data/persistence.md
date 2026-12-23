@@ -4,7 +4,8 @@ description: Save workbooks as versioned snapshots, keep unsaved edits through r
 ---
 
 ```ts prelude="collaboration" partial="requires a persistence adapter" title="Load, mount, and queue"
-const saved = await (await fetch("/documents/products")).json();
+const response = await fetch("/documents/products");
+const saved = (await response.json()) as WorkbookSnapshot;
 
 const grid = createGridFromSnapshot(host, saved);
 const sync = new SyncCoordinator(grid, adapter, {
@@ -58,7 +59,7 @@ A commit response is `applied`, `duplicate`, or `conflict`. Applied and duplicat
 
 Use `WorkbookSnapshot` plus `validateWorkbookSnapshot()` at persistence boundaries. `schemaVersion: 1` rejects unsupported future schemas with structured errors. `DocumentOp` is the exhaustive reducer operation union, including metadata and sheet lifecycle operations.
 
-Whatever `exportSnapshot()` gave opens again. `createGridFromSnapshot` checks the snapshot itself and has no size limit of its own; it refuses a document only when the memory has no room for it. `validateWorkbookSnapshot()` does have [size limits](/docs/reference/compatibility-limits/#documents-and-transactions), because it also checks data from people you don't know. So don't put it before `createGridFromSnapshot` for your own documents.
+Whatever `exportSnapshot()` gave opens again. `createGridFromSnapshot` checks the snapshot itself and has no size limit of its own; it refuses a document only when the memory has no room for it. `validateWorkbookSnapshot()` does have [size limits](/docs/reference/compatibility-limits/#transactions-and-snapshots), because it also checks data from people you don't know. So don't put it before `createGridFromSnapshot` for your own documents.
 
 **Large documents:** Chrome and Node can't hold a text of more than 512 MiB, so `JSON.stringify(grid.exportSnapshot())` throws from about 7,000,000 filled cells on. A cell takes about 77 bytes of JSON, more with long text or a format. Count the cells before you save, and warn in time:
 
