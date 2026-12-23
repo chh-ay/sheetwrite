@@ -1805,6 +1805,11 @@ type DocumentOp
     id: string
   }
     | {
+    op: "setSpillHolders";
+    sheet: SheetId;
+    cells: readonly SpillHolderChange[]
+  }
+    | {
     op: "setNote";
     addr: CellAddress;
     text: string | null;
@@ -4099,6 +4104,7 @@ interface RowBridgeMetadataDelta
       | "validation"
       | "hyperlink"
       | "protected-range"
+      | "spill-holders"
       | "note"
       | "named-range"
       | "calculation"
@@ -4558,6 +4564,7 @@ interface Sheet
     hyperlinks?: CellHyperlink[];
     validationRules?: DataValidationRule[];
     protectedRanges?: ProtectedRange[];
+    spillHolders?: SpillHolder[];
     notes?: CellNote[];
     sortKeys?: SortKey[];
     sortState?: WorkbookTableXmlElement;
@@ -4667,6 +4674,7 @@ interface SheetSnapshot
     hyperlinks?: CellHyperlink[];
     validationRules?: DataValidationRule[];
     protectedRanges?: ProtectedRange[];
+    spillHolders?: SpillHolder[];
     notes?: CellNote[];
     sortKeys?: SortKey[];
     sortState?: WorkbookTableXmlElement;
@@ -5104,6 +5112,19 @@ interface SortKey
     col: number;
     ascending: boolean;
     customList?: readonly string[];
+  }
+
+interface SpillHolder
+  export interface SpillHolder {
+    row: number;
+    col: number;
+  }
+
+interface SpillHolderChange
+  export interface SpillHolderChange {
+    holds: boolean;
+    col: number;
+    row: number;
   }
 
 interface Store

@@ -166,7 +166,7 @@ impl SpillRange {
             && cell.1 <= self.col_end
     }
 
-    const fn rect(self) -> DirtyRect {
+    pub(crate) const fn rect(self) -> DirtyRect {
         DirtyRect {
             row_start: self.anchor.0,
             col_start: self.anchor.1,
@@ -467,8 +467,9 @@ thread_local! {
 pub(crate) struct SpillState {
     /// Attempted ranges by anchor, obstructed ones included ([`Self::admit`]).
     ranges: FxHashMap<CellKey, SpillRange>,
-    /// The attempted ranges, by anchor, whose anchor does not own every cell: obstructed, vacated, or installed with a cell since lost to a source
-    /// write. Any other attempt over a cell is found through `owners`.
+    /// The attempted ranges, by anchor, whose anchor does not own every cell:
+    /// obstructed, vacated, or installed with a cell since lost to a source write.
+    /// Any other attempt over a cell is found through `owners`.
     incomplete: FxHashMap<CellKey, SpillRange>,
     /// The cells installed spills own ([`OwnerRuns`]). Boxed and created by
     /// the first installed spill, so a sheet without spills keeps one
@@ -569,10 +570,11 @@ impl SpillState {
             .for_each(visit);
     }
 
-    /// Every anchor whose attempted range meets `rect`, once. Only incomplete
-    /// attempts are scanned. Out of line, so its callers share one copy.
+    /// The spills over `rect` that own every cell of their range, once each. It looks
+    /// at no blocked one, so many of those cost nothing. Out of line, so its callers
+    /// share one copy.
     #[inline(never)]
-    fn attempts_over(&self, rect: DirtyRect) -> Vec<CellKey> {
+    pub(crate) fn complete_over(&self, rect: DirtyRect) -> Vec<CellKey> {
         let mut anchors = Vec::new();
         for (column, run) in self.owners.iter().flat_map(|owners| owners.runs_over(rect)) {
             // A complete spill has one run in each of its columns, and counts in
@@ -583,6 +585,14 @@ impl SpillState {
                 anchors.push(run.anchor);
             }
         }
+        anchors
+    }
+
+    /// Every anchor whose attempted range meets `rect`, once. Only incomplete
+    /// attempts are scanned. Out of line, so its callers share one copy.
+    #[inline(never)]
+    fn attempts_over(&self, rect: DirtyRect) -> Vec<CellKey> {
+        let mut anchors = self.complete_over(rect);
         anchors.extend(
             self.incomplete_ranges()
                 .filter(|range| range.rect().intersects(rect))
@@ -674,6 +684,7 @@ impl SpillState {
 
     /// Other anchors whose attempted range intersects `vacated`, the range
     /// `anchor` just released: they may now be able to spill.
+    #[inline(never)]
     pub(crate) fn anchors_colliding_with(
         &self,
         anchor: CellKey,
@@ -712,6 +723,7 @@ impl SpillState {
     /// Removes only cells still owned by `anchor`; a user-written obstruction
     /// that detached from the spill remains untouched. Returns the non-anchor
     /// cells whose calculated value was removed.
+    #[inline(never)]
     pub(crate) fn clear(&mut self, anchor: CellKey, cells: &mut CellStorage) -> Vec<CellKey> {
         let mut changed = Vec::new();
         self.clear_each::<false>(anchor, cells, |cell, _| changed.push(cell));
@@ -870,18 +882,40 @@ impl SpillState {
         formulas: &SheetFormulas,
     ) -> Result<(), FormulaError> {
         self.register_attempt(range);
-        let admitted = self.collision(range, cells, formulas);
+        // Most destinations meet no installed spill; only then is each cell's
+        // owner looked up.
+        let admitted = self.collision(range, cells, formulas, self.owns_any_of(range));
         if admitted.is_err() {
             self.compact(cells);
         }
         admitted
     }
 
+    fn owns_any_of(&self, range: SpillRange) -> bool {
+        self.owners
+            .as_deref()
+            .is_some_and(|owners| owners.owns_any_of(range))
+    }
+
+    /// Whether only other spills can keep one out of `range`.
+    pub(crate) fn is_blocked_by_spills_only(
+        &self,
+        range: SpillRange,
+        cells: &CellStorage,
+        formulas: &SheetFormulas,
+    ) -> bool {
+        self.collision(range, cells, formulas, false).is_ok()
+    }
+
+    /// What keeps a spill out of `range`; the cells of others only with `sees_spills`.
+    /// Out of line, so its callers share one copy.
+    #[inline(never)]
     fn collision(
         &self,
         range: SpillRange,
         cells: &CellStorage,
         formulas: &SheetFormulas,
+        sees_spills: bool,
     ) -> Result<(), FormulaError> {
         if range.row_end as usize >= cells.row_count() || range.col_end as usize >= cells.n_cols() {
             return Err(FormulaError::Spill);
@@ -891,12 +925,6 @@ impl SpillState {
             return Err(FormulaError::Spill);
         }
 
-        // Most destinations meet no installed spill; only then is each cell's
-        // owner looked up.
-        let owned = self
-            .owners
-            .as_deref()
-            .is_some_and(|owners| owners.owns_any_of(range));
         let targets = (range.anchor.0..=range.row_end)
             .flat_map(|row| (range.anchor.1..=range.col_end).map(move |column| (row, column)))
             .filter(|&cell| cell != range.anchor);
@@ -906,7 +934,7 @@ impl SpillState {
             }
 
             let index = cells.index(row as usize, column as usize);
-            if (owned && self.owner((row, column)).is_some())
+            if (sees_spills && self.owner((row, column)).is_some())
                 || formulas.contains((row, column))
                 || cells.source_kind_at(index) != KIND_EMPTY
             {
