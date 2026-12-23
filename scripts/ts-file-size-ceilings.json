@@ -30,11 +30,6 @@
       "reason": "The checks of the operation `setSpillHolders` and the list `spillHolders`."
     },
     {
-      "file": "packages/core/src/store.ts",
-      "lines": 1607,
-      "reason": "Only a new edit keeps the spills it finds; undo and redo follow the marks."
-    },
-    {
       "file": "packages/core/src/store/data-engine.ts",
       "lines": 6380,
       "reason": "An own edit adds the marks for overlapping spills; the rest is in `spill-holders.ts`."
