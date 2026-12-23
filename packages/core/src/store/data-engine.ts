@@ -5954,7 +5954,7 @@ export class StoreDataEngine {
     }
 
     if (!accepted) throw new Error("snapshot hydration contains invalid persisted sources");
-    if (cells) fillFromXlsx(cells, this.wasm, this.sheets, this.styles);
+    if (cells) fillFromXlsx(cells, this.wasm, this.sheets, this.styles, this.view);
     this.snapshot_authoritative = true;
     for (const sheet of snapshot.sheets) {
       this.loads.snapshotLoaded(sheet.id);

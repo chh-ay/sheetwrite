@@ -9,6 +9,7 @@ use super::{
     AttachedWorkbook, FoundValue, ImportError, ImportOptions, LoadProblem, LoadedWorkbook,
 };
 use crate::cells::{payload_num, payload_str_id};
+use crate::families::Module;
 use crate::formula_rewrite::translate_formula;
 use crate::sheet_handle::SheetHandle;
 use crate::store::bulk_load::LoadRefusal;
@@ -240,6 +241,82 @@ fn cells_past_the_last_one_are_blank() {
     assert_eq!(shown(&store, sheets[0], 2, 2), "3");
     let cells = &store.sheets[SheetHandle::from_raw(sheets[1])].cells;
     assert_eq!((cells.row_count(), cells.n_cols()), (40, 4));
+}
+
+fn array(cell: &str, area: &str, formula: &str) -> String {
+    format!("<c r=\"{cell}\" cm=\"1\"><f t=\"array\" ref=\"{area}\">{formula}</f><v>0</v></c>")
+}
+
+fn size(store: &CellStore, sheet: u32) -> (usize, usize) {
+    let cells = &store.sheets[SheetHandle::from_raw(sheet)].cells;
+    (cells.row_count(), cells.n_cols())
+}
+
+/// The second spill is as long as the first, which gets its room only after the load.
+#[test]
+fn a_sheet_grows_for_its_spills() {
+    let first = array("A1", "A1:A2", "SEQUENCE(4)");
+    let second = array("C1", "C1", "TRANSPOSE(_xlfn.ANCHORARRAY(A1))");
+    let (store, sheets) = load_sheets(&[
+        &format!("<row r=\"1\">{first}{second}</row>"),
+        "<row r=\"1\"><c r=\"A1\"><v>1</v></c></row>",
+    ]);
+
+    assert_eq!(shown(&store, sheets[0], 3, 0), "4");
+    assert_eq!(shown(&store, sheets[0], 0, 5), "4");
+    assert_eq!(size(&store, sheets[0]), (4, 6));
+    assert_eq!(size(&store, sheets[1]), (1, 1));
+}
+
+#[test]
+fn a_sheet_grows_for_no_spill_with_a_cell_in_its_way() {
+    let spill = array("A1", "A1", "SEQUENCE(9)");
+    let below = "<row r=\"2\"><c r=\"A2\"><v>7</v></c></row>";
+    let (store, sheets) = load_sheets(&[&format!("<row r=\"1\">{spill}</row>{below}")]);
+
+    assert_eq!(shown(&store, sheets[0], 0, 0), "#SPILL!");
+    assert_eq!(size(&store, sheets[0]), (2, 1));
+}
+
+#[test]
+fn a_spill_that_needs_too_many_cells_spoils_no_other_one() {
+    let large = array("A1", "A1", "SEQUENCE(1048576)");
+    let small = array("E1", "E1", "SEQUENCE(2)");
+    let row = format!("<row r=\"1\">{large}{small}</row>");
+    let (store, attached) = load(write_workbook(&[&row]));
+
+    let sheet = attached.sheets[0];
+    assert_eq!(shown(&store, sheet, 0, 0), "#SPILL!");
+    assert_eq!(shown(&store, sheet, 1, 4), "2");
+    assert_eq!(size(&store, sheet), (2, 5));
+    let problem = LoadProblem::SpillRoom("Sheet1".to_owned());
+    assert_eq!(attached.problems, [problem]);
+}
+
+#[test]
+fn a_loop_keeps_its_saved_values_when_its_sheet_grows() {
+    let spill = array("A1", "A1", "SEQUENCE(3)");
+    let circular = "<c r=\"B1\"><f ca=\"1\">C1</f><v>5</v></c>\
+                    <c r=\"C1\"><f ca=\"1\">B1</f><v>5</v></c>";
+    let (store, sheets) = load_sheets(&[&format!("<row r=\"1\">{spill}{circular}</row>")]);
+
+    assert_eq!(shown(&store, sheets[0], 2, 0), "3");
+    assert_eq!(shown(&store, sheets[0], 0, 1), "5");
+}
+
+#[test]
+fn names_the_modules_that_a_spill_may_need() {
+    let modules = |cells: &str| {
+        let file = write_workbook(&[&format!("<row r=\"1\">{cells}</row>")]);
+        read(file, 1_000).expect("sound").modules_for_spills()
+    };
+    let bessel = "<c r=\"B1\"><f>BESSELI(1,1)</f></c>";
+    let always = Module::Array.bit() | Module::Math.bit();
+
+    assert_eq!(modules(bessel), 0);
+    let spill = array("A1", "A1", "_xlfn.SEQUENCE(B1)");
+    let with_bessel = modules(&format!("{spill}{bessel}"));
+    assert_eq!(with_bessel, always | Module::Engineering.bit());
 }
 
 #[test]

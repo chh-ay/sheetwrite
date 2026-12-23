@@ -1,6 +1,7 @@
 //! Excel workbooks to sheets. The whole file is read first, into loads that nothing else sees; only
 //! then does the store change, all at once.
 
+mod called_functions;
 mod cell_values;
 mod date_shift;
 #[cfg(test)]
@@ -17,6 +18,7 @@ mod outside_data_tests;
 mod reach;
 mod sheet;
 mod sheet_size;
+mod spill_room;
 mod tables;
 #[cfg(test)]
 mod test_workbook;
@@ -32,11 +34,13 @@ pub use sheetwrite_xlsx::ProblemKind;
 use sheetwrite_xlsx::{DefinedName, RowSettings, Table, WorkbookReader};
 
 use self::date_shift::DateShift;
-use self::formulas::SheetTable;
+use self::formulas::{SheetFormulas, SheetTable};
 use self::linked_workbooks::LinkedWorkbooks;
 use self::reach::{widen, Reach};
 use self::sheet::LoadedSheet;
+use self::spill_room::make_room_for_spills;
 use crate::convert::usize_from_u32;
+use crate::families::Module;
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::CellKey;
@@ -83,6 +87,8 @@ pub enum LoadProblem {
     LinkedValues(String),
     /// Formulas read cells so far down or right of this sheet that they get `#REF!`.
     FarReference(String),
+    /// A spill on this sheet needs more blank cells than a file gets, so it shows `#SPILL!`.
+    SpillRoom(String),
     /// A formula that the engine can't read or calculate. Its cell has the saved result, or the text
     /// of the formula if the file has none.
     Formula {
@@ -243,6 +249,20 @@ impl LoadedWorkbook {
         loaded.map(LoadedSheet::take_markup).unwrap_or_default()
     }
 
+    /// The bits of the engine modules to load before the cells go to a store: how far a spill
+    /// reaches has to be known then. 0 without an array formula, since no other formula spills.
+    #[must_use]
+    pub fn modules_for_spills(&self) -> u32 {
+        let formulas = || self.sheets.iter().map(LoadedSheet::formulas);
+        if !formulas().any(SheetFormulas::has_arrays) {
+            return 0;
+        }
+
+        // Functions of the main module need these two for some arguments.
+        let always = Module::Array.bit() | Module::Math.bit();
+        formulas().fold(always, |modules, sheet| modules | sheet.modules())
+    }
+
     /// How many styles [`Self::attach`] takes.
     #[must_use]
     pub const fn format_count(&self) -> u32 {
@@ -262,6 +282,7 @@ impl LoadedWorkbook {
         let handles = self.add_sheets(store, &mut problems)?;
         self.fill_family(store, &handles, styles, &mut problems)?;
         store.commit_sources();
+        make_room_for_spills(store, &handles, &mut problems);
         Ok(AttachedWorkbook {
             sheets: handles.iter().map(|handle| handle.raw()).collect(),
             problems,
@@ -290,6 +311,7 @@ impl LoadedWorkbook {
         store.begin_page_load();
         self.fill_family(store, &handles, styles, &mut problems)?;
         store.commit_sources();
+        make_room_for_spills(store, &handles, &mut problems);
         Ok(problems)
     }
 

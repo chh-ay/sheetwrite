@@ -2,15 +2,16 @@ import { cellErrorCode, LOADING_VALUE } from "./cell-error.js";
 import { CheckedSnapshot } from "./snapshot-check.js";
 import { SheetwriteStore } from "./store.js";
 import { storeEngine } from "./store/engine-registry.js";
-import type { CellBlock, SheetSnapshot, SnapshotCell, WorkbookSnapshot } from "./types/document.js";
+import type { SheetSnapshot, SnapshotCell, WorkbookSnapshot } from "./types/document.js";
 import type { SnapshotCells } from "./xlsx-cells.js";
 
 /**
- * The cells of each sheet of `snapshot`, out of a store that lives only for this call. What the
+ * The sheets of `snapshot` with their cells, out of a store that lives only for this call. A sheet
+ * can be larger than before, because the store makes room for its spills. What the
  * snapshot keeps of the file itself stays out of it: that is checked against the cells, which
  * aren't there yet.
  */
-export function snapshotCells(snapshot: WorkbookSnapshot, cells: SnapshotCells): CellBlock[][] {
+export function snapshotCells(snapshot: WorkbookSnapshot, cells: SnapshotCells): SheetSnapshot[] {
   const { xlsxSource: _source, ...workbook } = snapshot.workbook;
   const sheets = snapshot.sheets.map(formula_sheet);
   const checked = new CheckedSnapshot({ ...snapshot, workbook, sheets }, 0, cells);
@@ -18,7 +19,7 @@ export function snapshotCells(snapshot: WorkbookSnapshot, cells: SnapshotCells):
   try {
     const { sheets } = store.exportSnapshot();
     save_loop_results(store, sheets);
-    return sheets.map((sheet) => sheet.cells);
+    return sheets;
   } finally {
     store.dispose();
   }

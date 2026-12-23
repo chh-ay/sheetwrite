@@ -2,9 +2,11 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use sheetwrite_base::{Area, CellPos};
 use sheetwrite_xlsx::{FileFormula, FormulaKind, FormulaText};
 
+use super::called_functions::called_functions;
 use super::linked_workbooks::LinkedWorkbooks;
 use super::outside_data::reads_outside_data;
 use crate::convert::usize_from_u32;
+use crate::eval::analysis;
 use crate::formula_rewrite::translate_formula;
 use crate::formula_xlsx::formula_from_file;
 use crate::sheet_handle::SheetHandle;
@@ -21,6 +23,7 @@ pub(super) struct SheetFormulas {
     shared_groups: FxHashSet<u32>,
     /// Array formulas entered with Ctrl+Shift+Enter.
     old_arrays: FxHashSet<CellKey>,
+    has_arrays: bool,
 }
 
 /// A table that lies on the sheet.
@@ -114,6 +117,7 @@ impl FormulaText for FormulaReader<'_> {
             }
         };
         let key = (at.row.index(), at.col.index());
+        self.formulas.has_arrays |= formula.kind == FormulaKind::Array;
         if formula.kind == FormulaKind::Array && !formula.is_marked {
             self.formulas.old_arrays.insert(key);
         }
@@ -125,6 +129,22 @@ impl FormulaText for FormulaReader<'_> {
 impl SheetFormulas {
     pub(super) fn save(&mut self, at: CellKey, style: u32, result: Option<SavedResult>) {
         self.saved.insert(at, Saved { style, result });
+    }
+
+    /// Whether one of the formulas can spill.
+    pub(super) const fn has_arrays(&self) -> bool {
+        self.has_arrays
+    }
+
+    /// The bits of the engine modules with the functions that the formulas name.
+    pub(super) fn modules(&self) -> u32 {
+        let texts = self.formulas.iter().filter_map(|(_, source)| match source {
+            Source::Own(written) | Source::SharedFirst(_, written) => Some(&written.text),
+            Source::SharedUse(_) => None,
+        });
+        let functions = texts.flat_map(|text| called_functions(text));
+        let ids = functions.filter_map(analysis::lookup);
+        ids.fold(0, |modules, id| modules | analysis::module(id).bit())
     }
 
     pub(super) fn is_old_array(&self, at: CellKey) -> bool {

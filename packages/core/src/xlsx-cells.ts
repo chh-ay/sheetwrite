@@ -1,4 +1,5 @@
 import type { CellStore, EngineInstance, XlsxImport } from "@sheetwrite/wasm";
+import { FAMILY_BITS, FAMILY_NAMES } from "@sheetwrite/wasm";
 
 import {
   availableEngine,
@@ -109,7 +110,14 @@ export class XlsxCells {
   /** `cellsMax` is rows times columns of one sheet. */
   static async read(file: Uint8Array, cellsMax: number): Promise<XlsxCells> {
     await loadEngineFamilies(["xlsxImport"]);
-    return new XlsxCells(availableEngine(), file, cellsMax);
+    const cells = new XlsxCells(availableEngine(), file, cellsMax);
+
+    // A sheet gets its size when the cells go to a store, and that has to know every spill. A
+    // module that doesn't load now is asked for again when its formulas calculate.
+    const bits = cells.#open.modulesForSpills();
+    const names = FAMILY_NAMES.filter((name) => (bits & (1 << FAMILY_BITS[name])) !== 0);
+    if (names.length > 0) await loadEngineFamilies(names).catch(() => {});
+    return cells;
   }
 
   get #open(): XlsxImport {

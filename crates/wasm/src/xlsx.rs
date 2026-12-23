@@ -60,6 +60,7 @@ fn spell_problem(problem: LoadProblem) -> [String; 4] {
         LoadProblem::LinkedWorkbook(address) => ("linkedWorkbook", address),
         LoadProblem::LinkedValues(sheet) => ("linkedValues", sheet),
         LoadProblem::FarReference(sheet) => ("farReference", sheet),
+        LoadProblem::SpillRoom(sheet) => ("spillRoom", sheet),
         LoadProblem::Formula {
             sheet,
             cell,
@@ -211,6 +212,13 @@ impl XlsxImport {
     #[wasm_bindgen(js_name = takeMarkup)]
     pub fn take_markup(&mut self, sheet: usize) -> Vec<u8> {
         self.workbook.take_markup(sheet)
+    }
+
+    /// The bits of the modules to load before `fill`, so that every spill is calculated then.
+    #[wasm_bindgen(js_name = modulesForSpills)]
+    #[must_use]
+    pub fn modules_for_spills(&self) -> u32 {
+        self.workbook.modules_for_spills()
     }
 
     /// How many styles `fill` takes.
