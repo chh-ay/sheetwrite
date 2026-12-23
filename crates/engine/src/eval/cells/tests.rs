@@ -186,6 +186,86 @@ fn arrays_that_are_cut_elsewhere_give_their_rows_side_by_side() {
     }
 }
 
+/// Excel's rule: one row repeats down, one column across, and `#N/A` stands
+/// outside a smaller array.
+fn stretched(rows: &Written, row: usize, column: usize) -> Value {
+    let found_row = if rows.len() == 1 { 0 } else { row };
+    let found = rows.get(found_row).and_then(|cells| {
+        let found_column = if cells.len() == 1 { 0 } else { column };
+        cells.get(found_column).cloned()
+    });
+    match found {
+        Some(value) => value.expect("a loaded cell"),
+        None => Value::Error(FormulaError::Na),
+    }
+}
+
+#[test]
+fn a_calculation_for_each_element_stretches_its_operands() {
+    let mut random = Random(13);
+    for _ in 0..300 {
+        let size = Extent {
+            rows: 1 + random.below(4 * BLOCK_ROWS),
+            columns: 1 + random.below(4),
+        };
+        let operand = |random: &mut Random| {
+            let rows = [1, size.rows, 1 + random.below(size.rows)][random.below(3)];
+            let columns = [1, size.columns, 1 + random.below(size.columns)][random.below(3)];
+            random_array(random, Extent { rows, columns })
+        };
+        let (left, left_rows) = operand(&mut random);
+        let (right, right_rows) = operand(&mut random);
+
+        // The left value, and the right one where the left is an error.
+        let pick = |left: Value, right: &dyn Fn() -> Value| match left {
+            Value::Error(_) => right(),
+            other => other,
+        };
+        let result = calculate_elements(&[left, right], size, Repeats::Once, |elements| {
+            let other = || elements.value(1).expect("a loaded cell");
+            Ok(pick(elements.value(0)?, &other))
+        })
+        .expect("loaded cells");
+
+        let expected: Written = (0..size.rows)
+            .map(|row| {
+                (0..size.columns)
+                    .map(|column| {
+                        let other = || stretched(&right_rows, row, column);
+                        Some(pick(stretched(&left_rows, row, column), &other))
+                    })
+                    .collect()
+            })
+            .collect();
+        assert_eq!(rows_of(&result), expected);
+    }
+}
+
+#[test]
+fn rows_that_never_read_a_row_number_are_calculated_once() {
+    let rows = usize_from_u32(crate::calc::SHEET_ROWS);
+    let size = Extent { rows, columns: 1 };
+    let mut empty = CellsBuilder::new(size, Origin::Array);
+    empty.push_tail(TailRow::Empty, rows);
+    let operands = [empty.finish(), Cells::counting(1.0, rows)];
+
+    // `IF(A:A="",0,ROW(A:A))` on an empty column.
+    let mut calls = 0;
+    let result = calculate_elements(&operands, size, Repeats::Once, |elements| {
+        calls += 1;
+        match elements.value(0)? {
+            Value::Blank => Ok(Value::Number(0.0)),
+            _ => elements.value(1),
+        }
+    });
+
+    assert_eq!(calls, 1);
+    assert_eq!(
+        result.expect("loaded cells").value(rows - 1, 0),
+        Some(Value::Number(0.0))
+    );
+}
+
 /// The reason for the type: a whole column costs as much as its data.
 #[test]
 fn a_whole_column_is_as_many_runs_as_its_data() {

@@ -34,6 +34,11 @@ impl<'a> StoredCells<'a> {
         rows.min(stored)
     }
 
+    /// How many columns the sheet stores from the range's first one on.
+    pub(super) const fn column_count(&self) -> usize {
+        self.sheet.n_cols().saturating_sub(self.first_column)
+    }
+
     pub(super) const fn rows_left_in_page(&self, row: usize) -> usize {
         BLOCK_ROWS - (self.first_row + row) % BLOCK_ROWS
     }

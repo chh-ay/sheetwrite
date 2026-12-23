@@ -15,6 +15,7 @@ use stored::StoredCells;
 
 mod build;
 mod column;
+mod elementwise;
 mod few;
 mod stored;
 #[cfg(test)]
@@ -22,6 +23,7 @@ mod tests;
 
 pub(super) use build::CellsBuilder;
 pub(super) use column::ColumnRows;
+pub(super) use elementwise::{calculate_elements, Elements, Repeats};
 pub(super) use few::Few;
 
 /// The rows of a block, a power of two. A sheet's pages have the same rows, so
@@ -134,6 +136,15 @@ pub(super) enum Rows<'c> {
 }
 
 impl Rows<'_> {
+    /// How many columns there are before the last one repeats.
+    fn distinct_columns(self) -> usize {
+        match self {
+            Self::Each(Columns(ColumnsOf::Stored { cells, .. })) => cells.column_count() + 1,
+            Self::Each(Columns(ColumnsOf::Calculated { columns, .. })) => columns.len(),
+            Self::Same(values) => values.len(),
+            Self::Empty | Self::Counting(_) | Self::NotLoaded => 1,
+        }
+    }
     /// The value at `row`, counted from the first of these rows. `None` when it
     /// isn't loaded.
     pub(super) fn value(self, row: usize, column: usize) -> Option<Value> {
