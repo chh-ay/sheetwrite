@@ -110,6 +110,11 @@ spilled array, which Excel also leaves as it is. A remote operation that races a
 structural edit is skipped the same way on every client. A transaction whose operations are all
 skipped returns `noop` with reason `out-of-bounds`.
 
+Rows and columns can be added for two reasons, and `addRows` and `addColumns` say which. With
+`atEnd`, someone wants new rows: two people who add 5 each get 10. With `atEnd` and `automatic`, an
+edit needs room, such as a paste, a spill or a pivot table: the sheet gets at least `at + count`
+rows, so two people whose edits need 9 and 12 rows both get 12, and neither has to reload.
+
 Applied storage transactions emit `change` with `transaction` (the operations
 that committed), `changes` (per-cell before and after values), `commitReason`,
 `source` (`local` or `remote`) and `epoch`. Remote operations still update formulas

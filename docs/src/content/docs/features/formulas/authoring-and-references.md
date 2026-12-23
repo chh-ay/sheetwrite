@@ -106,7 +106,7 @@ Persisted literals and evaluated formula results use `string | number | boolean 
 | `#N/A` | Lookup did not find a compatible value. |
 | `#NULL!` | An intersection (the space operator) of ranges that do not overlap, such as `=SUM(A1:A2 C1:C2)`. |
 | `#NUM!` | Non-finite numeric result, excessive recursion, or an oversized range. |
-| `#SPILL!` | A dynamic result intersects content, another spill, a merge, validation/protection metadata, or a sheet boundary. |
+| `#SPILL!` | A dynamic result intersects content, another spill, a merge, validation/protection metadata, or the end of a sheet that [does not grow](/docs/features/formulas/dynamic-arrays-and-spills/). |
 | `#CALC!` | A supported array calculation has no result, such as `FILTER` without matches or an empty fallback. |
 | `#GETTING_DATA` | A formula depends on datasource cells that have not loaded yet, or calls a function whose [engine family](/docs/start/engine-families/) has not loaded yet. The cell shows a faint, static loading bar; `getCell` returns `#GETTING_DATA`. Excel has no such error; an XLSX export leaves the value for Excel to calculate. |
 

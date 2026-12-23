@@ -133,6 +133,13 @@ disappears. Clear or move the blocking value to let the formula spill again. Thi
 Microsoft's [nonblank spill range rule](https://support.microsoft.com/en-us/excel/how-to-correct-a-spill-error).
 Inserting or deleting rows and columns, and changes to merges or validation, recalculate the spill.
 
+When a result needs more rows or columns than the sheet has and nothing is in its way, the sheet
+grows, up to Excel's 1,048,576 rows and 16,384 columns or the limits your app sets. This happens
+after an edit in the grid, and one undo takes the edit and the added rows back. Rows where someone
+else has written since stay. A sheet does not grow when a document is opened, when the clock changes
+a result or when someone else's edit arrives, nor does a data grid or a sheet that a datasource
+fills. There the anchor shows `#SPILL!`; the next edit in the grid gives the array its room.
+
 When two arrays want the same cell, the one that held it first keeps it, as in Excel, and the other
 shows `#SPILL!`. Once the first one shrinks or is cleared, the other takes its place, and keeps it
 when the first one grows again. Everyone who has the workbook open sees the same array, also after

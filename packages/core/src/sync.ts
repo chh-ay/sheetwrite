@@ -242,7 +242,7 @@ export type SyncCoordinatorEvent =
 export type SyncConflictReloadReason =
   /** The conflict response carried no `operationsSinceBase` tail. */
   | "missing-operations"
-  /** Pending work or a missed server version inserts, deletes, or moves rows or columns. */
+  /** Pending work or a missed server version inserts, deletes, or moves rows or columns, other than room that an edit needs. */
   | "structural-change"
   /** Pending work and a server version it did not see touch the same cells or sheets. */
   | "overlapping-work"
