@@ -17,7 +17,7 @@ use crate::store::names::{Bindings, NameScope, NamesByValues, NamesOnSheet};
 const TOO_MANY_SOURCES: &str = "XLSX formula batch has too many sources";
 
 mod linked_workbooks;
-mod names_written_out;
+mod name_uses;
 mod old_style_reading;
 mod prefixes;
 mod table_references;
@@ -25,7 +25,7 @@ mod trim_refs;
 
 pub(crate) use linked_workbooks::renamed_workbooks;
 
-use names_written_out::with_names_written_out;
+use name_uses::NameUses;
 use old_style_reading::LegacyReading;
 use prefixes::{
     future_prefix, is_eta_lambda, strip_optional_prefix, strip_prefix, OPTIONAL_PREFIX,
@@ -463,7 +463,7 @@ fn changed_formula_from_legacy_xlsx(
     let view = TokenView::new(&tokens);
     let mut edits = bare_tables(&tokens);
     let mut rows = Vec::new();
-    if let Some(reading) = LegacyReading::of(&view, text, shapes, None) {
+    if let Some(reading) = LegacyReading::of(&view, text, shapes, &NameUses::default()) {
         rows = reading
             .implicit
             .iter()
@@ -693,12 +693,15 @@ fn is_local(bindings: &[Binding<'_>], index: usize, name: &str) -> bool {
 fn changed_singles_in(
     source: &str,
     view: &TokenView<'_, '_>,
-    reading: Option<&LegacyReading>,
+    reading: &FileReading,
 ) -> Option<String> {
     if !source.contains('@') {
         return None;
     }
-    let legacy = reading.is_some_and(|read| !read.is_dynamic());
+    let old_style = match reading {
+        FileReading::OldStyle(read) => read.as_ref(),
+        FileReading::Dynamic => None,
+    };
     let mut edits = Vec::new();
     for (index, token) in view.tokens.iter().enumerate() {
         if !matches!(token.tok, Ok(Tok::Op('@'))) {
@@ -709,7 +712,7 @@ fn changed_singles_in(
         };
         let grouped = matches!(view.tok(index + 1), Some(Tok::LParen))
             && view.primary_end(index + 1) == Some(end);
-        if legacy && reading.is_some_and(|read| read.restores(token.start)) {
+        if old_style.is_some_and(|read| read.restores(token.start)) {
             add_edit(&mut edits, (token.start, token.end, ""));
         } else if grouped {
             add_edit(&mut edits, (token.start, token.end, "_xlfn.SINGLE"));
@@ -730,7 +733,7 @@ fn changed_formula_to_xlsx(
     tables: &FormulaTables<'_>,
     shapes: Shapes<'_>,
 ) -> Option<String> {
-    export_formula(source, tables, shapes, None).0
+    export_formula(source, tables, FormulaCell::outside_workbook(shapes)).0
 }
 
 fn changed_names_in(
@@ -947,50 +950,114 @@ pub(crate) fn formula_from_file(source: &str, is_dynamic: bool, table: &str) -> 
 /// An old-style formula from [`formula_from_file`], with `@` also before the names of several cells
 /// that Excel cuts to one value. `None` when it has none.
 pub(crate) fn with_names_intersected(source: &str, names: NamesOnSheet<'_>) -> Option<String> {
-    let bindings = Bindings::default();
-    let shapes = Shapes::top(NameScope::new(&bindings, SheetHandle::from_raw(0)));
     let tokens = lex_tolerant(source);
-    let view = TokenView::new(&tokens);
+    // Where Excel puts `@` in a `LET` or `LAMBDA` without the array mark isn't recorded.
+    if !bindings(&tokens).is_empty() {
+        return None;
+    }
 
-    let reading = LegacyReading::of(&view, source, shapes, Some(names))?;
+    let no_bindings = Bindings::default();
+    let shapes = Shapes::top(NameScope::new(&no_bindings, SheetHandle::from_raw(0)));
+    let view = TokenView::new(&tokens);
+    let uses = NameUses::find(source, &view, shapes, Some(names), &[]);
+    let reading = LegacyReading::of(&view, source, shapes, &uses)?;
     replaced(source, &reading.insertions(0, source.len()))
 }
 
-/// Whether Excel must read `source` as a dynamic array: its legacy reading
-/// would intersect an operand that has no `@`, such as the result of
-/// `=SEQUENCE(3)` or the ranges of `=SUM(A1:A3*B1:B3)`. A formula that the
-/// reading does not follow counts when its result is an array.
+/// What the export knows about the cell of a formula.
+#[derive(Clone, Copy)]
+struct FormulaCell<'a> {
+    shapes: Shapes<'a>,
+    /// Without them, every name of the workbook stands for one value.
+    names: Option<NamesOnSheet<'a>>,
+    /// Whether the result fills more cells, or would with room for it.
+    fills_area: bool,
+}
+
+impl<'a> FormulaCell<'a> {
+    const fn outside_workbook(shapes: Shapes<'a>) -> Self {
+        Self {
+            shapes,
+            names: None,
+            fills_area: false,
+        }
+    }
+}
+
+/// How Excel must read a formula in a file.
+enum FileReading {
+    /// As a dynamic array, with the array mark.
+    Dynamic,
+    /// Without the mark. The old-style reading is the one that an import makes of the file, and
+    /// `None` for a formula that it doesn't follow.
+    OldStyle(Option<LegacyReading>),
+}
+
+impl FileReading {
+    /// A formula needs the mark when its result fills an area, or when the
+    /// old-style reading would intersect an operand that has no `@`, such as
+    /// the result of `=SEQUENCE(3)` or the ranges of `=SUM(A1:A3*B1:B3)`. A
+    /// formula that the reading does not follow counts when its result is an
+    /// array.
+    fn of(source: &str, view: &TokenView<'_, '_>, cell: FormulaCell<'_>) -> Self {
+        if cell.fills_area {
+            return Self::Dynamic;
+        }
+
+        let shapes = cell.shapes;
+        let own_names = bindings(view.tokens);
+        let uses = NameUses::find(source, view, shapes, cell.names, &own_names);
+        let reading = LegacyReading::of(view, source, shapes, &uses);
+        let is_dynamic = reading.as_ref().map_or_else(
+            || {
+                let edits: Vec<_> = uses.as_cells(view, (0, view.tokens.len())).collect();
+                edited(source, 0, source.len(), &edits)
+                    .and_then(|text| parse(&text).ok())
+                    .is_some_and(|ast| ast_produces_array(&ast, shapes))
+            },
+            LegacyReading::is_dynamic,
+        );
+
+        if is_dynamic {
+            Self::Dynamic
+        } else if own_names.is_empty() {
+            Self::OldStyle(reading)
+        } else {
+            // The import puts no `@` before a name here, see `with_names_intersected`.
+            Self::OldStyle(LegacyReading::of(
+                view,
+                source,
+                shapes,
+                &NameUses::default(),
+            ))
+        }
+    }
+
+    const fn is_dynamic(&self) -> bool {
+        matches!(self, Self::Dynamic)
+    }
+}
+
+/// Whether Excel must read `source`, a formula outside any workbook, as a dynamic array.
 fn is_dynamic_array(source: &str, shapes: Shapes<'_>) -> bool {
     let tokens = lex_tolerant(source);
-    let view = TokenView::new(&tokens);
-    let reading = LegacyReading::of(&view, source, shapes, None);
-    dynamic_by_reading(reading.as_ref(), source, shapes)
+    let cell = FormulaCell::outside_workbook(shapes);
+    FileReading::of(source, &TokenView::new(&tokens), cell).is_dynamic()
 }
 
-/// [`is_dynamic_array`] given the formula's legacy reading, `None` when the
-/// reading does not follow it.
-fn dynamic_by_reading(reading: Option<&LegacyReading>, source: &str, shapes: Shapes<'_>) -> bool {
-    reading.map_or_else(
-        || parse(source).is_ok_and(|ast| ast_produces_array(&ast, shapes)),
-        LegacyReading::is_dynamic,
-    )
-}
-
-/// [`changed_formula_to_xlsx`] and [`is_dynamic_array`] of one formula: the
-/// XLSX spelling when it changes, and whether Excel must read the formula as
-/// a dynamic array. Without `names`, every name of the workbook stands for one value.
+/// The XLSX spelling of a formula when it changes, and whether Excel must read
+/// the formula as a dynamic array.
 fn export_formula(
     source: &str,
     tables: &FormulaTables<'_>,
-    shapes: Shapes<'_>,
-    names: Option<NamesOnSheet<'_>>,
+    cell: FormulaCell<'_>,
 ) -> (Option<String>, bool) {
     let tokens = lex_tolerant(source);
     tables.bracketed(source, &tokens).map_or_else(
-        || export_tokens(source, &tokens, tables, shapes, names),
+        || export_tokens(source, &tokens, tables, cell),
         |bracketed| {
             let (changed, dynamic) =
-                export_tokens(&bracketed, &lex_tolerant(&bracketed), tables, shapes, names);
+                export_tokens(&bracketed, &lex_tolerant(&bracketed), tables, cell);
             (changed.or(Some(bracketed)), dynamic)
         },
     )
@@ -1035,6 +1102,15 @@ pub(crate) struct FileSpelling {
     bindings: Bindings,
 }
 
+/// Where a formula is that a file gets.
+pub(crate) struct FormulaPlace<'a> {
+    pub(crate) sheet: SheetHandle,
+    /// The name of the table that holds the cell.
+    pub(crate) table: Option<&'a str>,
+    /// Whether the result fills more cells, or would with room for it.
+    pub(crate) fills_area: bool,
+}
+
 /// A formula as a file holds it.
 pub(crate) struct FileFormulaText {
     /// Without `=`.
@@ -1052,17 +1128,14 @@ impl FileSpelling {
         }
     }
 
-    /// `table` is the name of the table that holds the formula's cell.
-    pub(crate) fn spell(
-        &self,
-        source: &str,
-        sheet: SheetHandle,
-        table: Option<&str>,
-    ) -> FileFormulaText {
-        let shapes = Shapes::top(NameScope::new(&self.bindings, sheet));
-        let tables = self.tables.inside(table);
-        let names = self.names.on_sheet(sheet);
-        let (changed, is_dynamic) = export_formula(source, &tables, shapes, Some(names));
+    pub(crate) fn spell(&self, source: &str, place: &FormulaPlace<'_>) -> FileFormulaText {
+        let cell = FormulaCell {
+            shapes: Shapes::top(NameScope::new(&self.bindings, place.sheet)),
+            names: Some(self.names.on_sheet(place.sheet)),
+            fills_area: place.fills_area,
+        };
+        let tables = self.tables.inside(place.table);
+        let (changed, is_dynamic) = export_formula(source, &tables, cell);
         let mut text = changed.unwrap_or_else(|| source.to_owned());
         if text.starts_with('=') {
             text.remove(0);
@@ -1077,26 +1150,18 @@ fn export_tokens(
     source: &str,
     tokens: &[Spanned<'_>],
     tables: &FormulaTables<'_>,
-    shapes: Shapes<'_>,
-    names: Option<NamesOnSheet<'_>>,
+    cell: FormulaCell<'_>,
 ) -> (Option<String>, bool) {
     let view = TokenView::new(tokens);
-    // An import reads the names the same way, so it puts back every `@` that is left out here.
-    let reading = LegacyReading::of(&view, source, shapes, names);
-    let dynamic = with_names_written_out(source, &view, shapes, names).map_or_else(
-        || dynamic_by_reading(reading.as_ref(), source, shapes),
-        |written_out| is_dynamic_array(&written_out, shapes),
-    );
-
-    let old_style = reading.as_ref().filter(|_| !dynamic);
-    let changed = match changed_singles_in(source, &view, old_style) {
+    let reading = FileReading::of(source, &view, cell);
+    let changed = match changed_singles_in(source, &view, &reading) {
         // The `@` spellings changed the text, so its names are found in the new text.
         Some(singles) => {
             changed_names_in(&singles, &lex_tolerant(&singles), tables).or(Some(singles))
         }
         None => changed_names_in(source, tokens, tables),
     };
-    (changed, dynamic)
+    (changed, reading.is_dynamic())
 }
 
 /// The changed XLSX spellings of a joined editor-spelling batch, with their
@@ -1121,7 +1186,8 @@ fn export_formula_batch(
     let mut formulas = Vec::new();
     for ((index, &end), dynamic_slot) in ends.iter().enumerate().zip(dynamic_arrays.iter_mut()) {
         let source = batch_source(joined, &mut previous, end, ascii)?;
-        let (changed, dynamic) = export_formula(source, tables, shapes, None);
+        let cell = FormulaCell::outside_workbook(shapes);
+        let (changed, dynamic) = export_formula(source, tables, cell);
         *dynamic_slot = u8::from(dynamic);
         if let Some(converted) = changed {
             let Some(slot) = changed_indices.get_mut(formulas.len()) else {

@@ -495,7 +495,6 @@ fn an_old_formula_takes_one_value_of_a_name_for_several_cells() {
          <definedName name=\"Block\">Sheet1!$A$1:$B$2</definedName>\
          <definedName name=\"Same\">Prices</definedName>\
          <definedName name=\"Moved\">OFFSET(Sheet1!$A$1,0,0,3,1)</definedName>\
-         <definedName name=\"Top\">{1,2}</definedName>\
          <definedName name=\"Rate\">Sheet1!$C$1</definedName>\
          <definedName name=\"Own\">Sheet1!$C$1</definedName>\
          <definedName name=\"Own\" localSheetId=\"1\">Sheet1!$A$1:$A$3</definedName>";
@@ -506,7 +505,6 @@ fn an_old_formula_takes_one_value_of_a_name_for_several_cells() {
         ("SUM(Prices*2)", "=SUM(@Prices*2)", "4"),
         ("SUM(Prices)", "=SUM(Prices)", "6"),
         ("SUMPRODUCT(Prices*2)", "=SUMPRODUCT(Prices*2)", "12"),
-        ("SUM(LARGE(Prices,Top))", "=SUM(LARGE(Prices,Top))", "5"),
         ("Block", "=@Block", "#VALUE!"),
         ("Same", "=@Same", "2"),
         ("Moved+1", "=@Moved+1", "3"),

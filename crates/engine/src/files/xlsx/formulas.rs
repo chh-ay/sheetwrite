@@ -53,27 +53,36 @@ enum Source {
 struct Written {
     /// In the editor's spelling, with `=`.
     text: String,
+    calculation: Calculation,
+}
+
+/// How Excel gets the result of a formula.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Calculation {
     /// It reads another file's cells, or a server or program, and only its saved result is there.
-    is_outside: bool,
-    /// Excel calculates it over whole ranges, instead of taking one value of each.
-    is_dynamic: bool,
+    Outside,
+    /// It takes one value of a range where a value is asked for.
+    OldStyle,
+    /// It calculates over whole ranges.
+    WholeRanges,
 }
 
 impl Written {
     /// `None` for a formula that Sheetwrite can't calculate. Only here are the names of the
-    /// workbook known, so an old-style formula gets the `@` before them now.
-    fn parse(
+    /// workbook known, so an old-style formula gets the `@` before them now, in its text too.
+    fn intersect_names_and_parse(
         &mut self,
         store: &CellStore,
         names: NamesOnSheet<'_>,
         at: CellKey,
     ) -> Option<FormulaEntry> {
-        if self.is_outside {
+        if self.calculation == Calculation::Outside {
             return None;
         }
 
         let entry = store.parse_file_formula(&self.text, names.sheet(), at);
-        if self.is_dynamic || names.all_stand_for_one() || !entry.uses_names() {
+        let takes_one_value = self.calculation == Calculation::OldStyle;
+        if !takes_one_value || names.all_stand_for_one() || !entry.uses_names() {
             return Some(entry);
         }
         let Some(changed) = with_names_intersected(&self.text, names) else {
@@ -112,20 +121,25 @@ impl FormulaText for FormulaReader<'_> {
         } else {
             ""
         };
-        let spelled = |is_dynamic| {
+        let spelled = |calculation| {
             let linked = self.links.spell(formula.text);
+            let is_dynamic = calculation == Calculation::WholeRanges;
             let changed = formula_from_file(&linked.text, is_dynamic, table);
+            let is_outside = linked.has_unread_link || reads_outside_data(formula.text);
             Written {
                 text: format!("={}", changed.as_deref().unwrap_or(&linked.text)),
-                is_outside: linked.has_unread_link || reads_outside_data(formula.text),
-                is_dynamic,
+                calculation: if is_outside {
+                    Calculation::Outside
+                } else {
+                    calculation
+                },
             }
         };
 
         let source = match formula.kind {
-            FormulaKind::Normal => Source::Own(spelled(false)),
+            FormulaKind::Normal => Source::Own(spelled(Calculation::OldStyle)),
             // Excel calculates one entered with Ctrl+Shift+Enter over whole ranges too.
-            FormulaKind::Array => Source::Own(spelled(true)),
+            FormulaKind::Array => Source::Own(spelled(Calculation::WholeRanges)),
             // Excel takes the text of the first cell, whatever the others say.
             FormulaKind::Shared(group)
                 if formula.text.is_empty() || self.formulas.shared_groups.contains(&group) =>
@@ -133,7 +147,7 @@ impl FormulaText for FormulaReader<'_> {
                 Source::SharedUse(group)
             }
             FormulaKind::Shared(group) => {
-                let first = spelled(false);
+                let first = spelled(Calculation::OldStyle);
                 self.formulas.shared_groups.insert(group);
                 Source::SharedFirst(group, first)
             }
@@ -188,11 +202,11 @@ impl SheetFormulas {
         for (at, source) in self.formulas {
             let (entry, own_text, group) = match source {
                 Source::Own(mut written) => {
-                    let entry = written.parse(store, names, at);
+                    let entry = written.intersect_names_and_parse(store, names, at);
                     (entry, Some(written.text), None)
                 }
                 Source::SharedFirst(group, mut written) => {
-                    let entry = written.parse(store, names, at);
+                    let entry = written.intersect_names_and_parse(store, names, at);
                     let first = SharedFirst {
                         at,
                         text: written.text,

@@ -8,31 +8,21 @@ use crate::calc::{workbook_name_key, Ast};
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 
-/// What a name stands for.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) enum NameValues {
-    /// One value, or the name isn't defined.
-    #[default]
-    One,
-    /// Several cells, or a calculation that can give several values.
-    Many,
-    /// An array written out, such as `{1,2,3}`.
-    ArrayConstant,
-}
-
-/// What every name stood for when this was made. Later changes of the names don't reach it.
+/// The names that stood for several values when this was made: several cells, an array, or a
+/// calculation that can give one. Later changes of the names don't reach it.
 #[derive(Debug, Default)]
 pub(crate) struct NamesByValues {
-    names: FxHashMap<String, ValuesByScope>,
+    names: FxHashMap<String, SeveralByScope>,
     sheets: FxHashMap<String, SheetHandle>,
 }
 
+/// Where a name stands for several values.
 #[derive(Debug, Default)]
-struct ValuesByScope {
-    workbook: NameValues,
+struct SeveralByScope {
+    in_workbook: bool,
     /// The sheets on which the name stands for something of its own. The first entry of a sheet
     /// counts.
-    sheets: Vec<(SheetHandle, NameValues)>,
+    on_sheets: Vec<(SheetHandle, bool)>,
 }
 
 /// The names as a formula on one sheet reads them.
@@ -58,49 +48,38 @@ impl CellStore {
     }
 }
 
-/// The name and what it stands for, unless that is one value on every sheet.
-fn several_values(entry: &NameEntry) -> Option<(String, ValuesByScope)> {
-    let mut values = ValuesByScope::default();
+/// The name and where it stands for several values, unless that is nowhere.
+fn several_values(entry: &NameEntry) -> Option<(String, SeveralByScope)> {
+    let mut several = SeveralByScope::default();
     for (scope, definition) in &entry.definitions {
         if let Some(sheet) = scope {
-            let own = values_of(definition, Some(*sheet));
-            values.sheets.insert(0, (*sheet, own));
+            let own = is_for_several(definition, Some(*sheet));
+            several.on_sheets.insert(0, (*sheet, own));
             continue;
         }
 
-        values.workbook = values_of(definition, None);
+        several.in_workbook = is_for_several(definition, None);
         if let DefinedName::Formula(formula) = definition {
             let readers = formula.sheets_with_own_facts();
-            let read_there = readers.map(|sheet| (sheet, values_of(definition, Some(sheet))));
-            values.sheets.extend(read_there);
+            let read_there = readers.map(|sheet| (sheet, is_for_several(definition, Some(sheet))));
+            several.on_sheets.extend(read_there);
         }
     }
 
-    let is_one = |values: NameValues| values == NameValues::One;
-    let is_one_everywhere =
-        is_one(values.workbook) && values.sheets.iter().all(|(_, own)| is_one(*own));
-    (!is_one_everywhere).then(|| (workbook_name_key(&entry.spelling), values))
+    let is_anywhere = several.in_workbook || several.on_sheets.iter().any(|(_, own)| *own);
+    is_anywhere.then(|| (workbook_name_key(&entry.spelling), several))
 }
 
-/// What a definition stands for as `sheet` reads it, or as the workbook does.
-fn values_of(definition: &DefinedName, sheet: Option<SheetHandle>) -> NameValues {
-    let is_many = match definition {
+/// Whether a definition stands for several values as `sheet` reads it, or as the workbook does.
+fn is_for_several(definition: &DefinedName, sheet: Option<SheetHandle>) -> bool {
+    match definition {
         DefinedName::Range(range) => {
             range.row_start != range.row_end || range.col_start != range.col_end
         }
         DefinedName::Formula(formula) => {
-            if matches!(formula.expression, Ast::Array(_)) {
-                return NameValues::ArrayConstant;
-            }
             let facts = sheet.map_or(formula.facts, |reader| formula.facts_on(reader));
             facts.has(NameFacts::ARRAY)
         }
-    };
-
-    if is_many {
-        NameValues::Many
-    } else {
-        NameValues::One
     }
 }
 
@@ -109,13 +88,13 @@ impl NamesByValues {
         NamesOnSheet { names: self, sheet }
     }
 
-    fn values(&self, name: &str, sheet: SheetHandle) -> NameValues {
-        let Some(values) = self.names.get(&workbook_name_key(name)) else {
-            return NameValues::One;
+    fn stands_for_several(&self, name: &str, sheet: SheetHandle) -> bool {
+        let Some(several) = self.names.get(&workbook_name_key(name)) else {
+            return false;
         };
-        let mut own = values.sheets.iter();
+        let mut own = several.on_sheets.iter();
         own.find(|(reader, _)| *reader == sheet)
-            .map_or(values.workbook, |(_, own_values)| *own_values)
+            .map_or(several.in_workbook, |(_, is_several)| *is_several)
     }
 }
 
@@ -128,27 +107,25 @@ impl NamesOnSheet<'_> {
     pub(crate) fn all_stand_for_one(self) -> bool {
         self.names.names.is_empty()
     }
-    /// What `operand` stands for if it is a name, with or without its sheet. Anything else is
-    /// [`NameValues::One`].
-    pub(crate) fn values(self, operand: &Ast) -> NameValues {
+
+    /// Whether `operand` is a name for several values, with or without its sheet.
+    pub(crate) fn stands_for_several(self, operand: &Ast) -> bool {
         if let Ast::Name(name) = operand {
-            return self.names.values(name, self.sheet);
+            return self.names.stands_for_several(name, self.sheet);
         }
         let Ast::Detached(reference) = operand else {
-            return NameValues::One;
+            return false;
         };
         let Ast::Name(name) = &reference.target else {
-            return NameValues::One;
+            return false;
         };
 
         let sheet_key = sheet_name_key(&reference.sheet.name);
         if let Some(sheet) = self.names.sheets.get(&sheet_key) {
-            return self.names.values(name, *sheet);
+            return self.names.stands_for_several(name, *sheet);
         }
         // A name of a linked workbook is defined together with the workbook's own name.
         let written = reference.written_name();
-        written.map_or(NameValues::One, |linked| {
-            self.names.values(&linked, self.sheet)
-        })
+        written.is_some_and(|linked| self.names.stands_for_several(&linked, self.sheet))
     }
 }
