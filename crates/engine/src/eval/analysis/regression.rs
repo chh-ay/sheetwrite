@@ -532,15 +532,14 @@ fn modes(
 fn is_reference(ast: &Ast, names: NameScope<'_>) -> bool {
     match ast {
         Ast::Cell(..)
-        | Ast::SheetCell(..)
+        | Ast::Detached(_)
         | Ast::AbsCell(..)
         | Ast::Range(..)
-        | Ast::SheetRange(..)
         | Ast::AbsRange(..)
         | Ast::Structured(..) => true,
         Ast::LetSlot { expression, .. } => is_reference(expression, names),
-        Ast::DefinedName(id, _) => {
-            let read = names.read(*id);
+        Ast::DefinedName(used, _) => {
+            let read = names.read(*used);
             read.range().is_some()
                 || read
                     .formula()

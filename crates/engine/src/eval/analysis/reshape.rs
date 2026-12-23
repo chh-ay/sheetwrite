@@ -122,10 +122,9 @@ fn literal_number(ast: &Ast) -> Option<f64> {
         | Ast::UnresolvedStructured(_)
         | Ast::Structured(_)
         | Ast::Cell(..)
-        | Ast::SheetCell(..)
+        | Ast::Detached(_)
         | Ast::AbsCell(..)
         | Ast::Range(..)
-        | Ast::SheetRange(..)
         | Ast::AbsRange(..)
         | Ast::SheetSpan(_)
         | Ast::InvalidRef
@@ -350,6 +349,10 @@ impl Inputs {
                 inputs.add(evaluation.source(ast)?)?;
                 continue;
             };
+            // This workbook misses its first or last sheet.
+            if span.sheets.is_empty() {
+                return Err(FormulaError::Ref);
+            }
             for &sheet in &span.sheets {
                 inputs.add(evaluation.source(&span_sheet_range(span, sheet))?)?;
             }

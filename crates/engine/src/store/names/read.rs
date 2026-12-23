@@ -3,7 +3,7 @@
 
 use std::cell::Cell;
 
-use super::{EntryRole, NameEntry};
+use super::{FormulaCell, NameEntry};
 use crate::calc::{translate_name_refs, Ast};
 use crate::eval::place::read_shifted;
 use crate::types::{CellRange, FormulaError};
@@ -36,7 +36,7 @@ pub(super) enum NameView<'a> {
 /// read ends: the cell that read it before, and the levels open before.
 pub(super) struct FollowedName<'a> {
     pub(super) entry: &'a NameEntry,
-    pub(super) role_before: EntryRole,
+    pub(super) followed_before: Option<FormulaCell>,
     pub(super) open_levels: &'a Cell<usize>,
     pub(super) levels_before: usize,
 }
@@ -160,7 +160,7 @@ impl<'a> NameRead<'a> {
 impl Drop for NameRead<'_> {
     fn drop(&mut self) {
         if let Some(followed) = &self.followed {
-            followed.entry.role.set(followed.role_before);
+            followed.entry.followed_by.set(followed.followed_before);
             followed.open_levels.set(followed.levels_before);
         }
     }

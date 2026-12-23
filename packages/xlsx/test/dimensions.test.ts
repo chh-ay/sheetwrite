@@ -1,5 +1,7 @@
 import { expect, it } from "bun:test";
 
+import type { WorkbookSnapshot } from "@sheetwrite/core";
+
 import { sheetwriteWorkbookBackend as backend } from "../src/workbook.js";
 import { BASE_STYLES_BODY, rawXlsx, stylesXml, worksheet } from "./raw-opc.js";
 import { book, columns, partText, sheet, sheetAt } from "./workbook-fixtures.js";
@@ -87,6 +89,25 @@ it("counts column widths in the maximum digit width of the workbook default font
       /<col\b[^>]*\bwidth="([^"]+)"/g,
     ),
   ).toEqual([stored_width]);
+});
+
+it("opens a column of width 0 as a hidden column of the default width", async () => {
+  const bytes = one_sheet(
+    '<cols><col min="1" max="1" width="0" hidden="1" customWidth="1"/><col min="2" max="2" width="0" customWidth="1"/><col min="3" max="3" width="14.28515625" customWidth="1"/></cols><sheetData/>',
+  );
+  const shown = (snapshot: WorkbookSnapshot) =>
+    sheetAt(snapshot).columns.map(({ width, visible }) => [width, visible ?? true]);
+
+  const imported = await backend.fromXlsxWorkbook(bytes);
+  const saved_again = await backend.fromXlsxWorkbook(await backend.toXlsxWorkbook(imported));
+
+  const expected = [
+    [75, false],
+    [75, false],
+    [100, true],
+  ];
+  expect(shown(imported)).toEqual(expected);
+  expect(shown(saved_again)).toEqual(expected);
 });
 
 it("only treats customHeight rows as fixed, retaining hidden automatic rows", async () => {

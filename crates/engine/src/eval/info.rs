@@ -306,7 +306,7 @@ impl CellStore {
     ) -> Result<Value, FormulaError> {
         let target = match arguments {
             [] => sheet,
-            [Ast::InvalidRef] => return Err(FormulaError::Ref),
+            [Ast::InvalidRef | Ast::Detached(_)] => return Err(FormulaError::Ref),
             [Ast::SheetSpan(span)] => *span.sheets.first().ok_or(FormulaError::Ref)?,
             [value] => match range_from_ast(value, self.name_scope(sheet)) {
                 Some(range) => range.sheet,

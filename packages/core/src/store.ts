@@ -38,7 +38,6 @@ import {
   getEngine,
   isEngineTrap,
   loadEngineFamilies,
-  requestEngineFamilies,
   stopEngine,
   stopStore,
 } from "./engine.js";
@@ -85,6 +84,7 @@ import {
   registerHostCallerRecalculation,
   registerStoreEngine,
 } from "./store/engine-registry.js";
+import { requestMissingCode } from "./store/missing-code.js";
 import { StoreMutationPolicy } from "./store/mutation-policy.js";
 import { addRowGroup, collapseRowGroup, removeRowGroup } from "./store/ranges.js";
 import { type SheetDimensions, SheetGrowth } from "./store/sheet-growth.js";
@@ -306,7 +306,7 @@ export class SheetwriteStore implements Store {
     );
     watchEngineFamilies(this.family_watcher);
     // Loading a workbook can call functions of families not loaded yet.
-    requestEngineFamilies();
+    requestMissingCode(this.workbook.sheets);
   }
 
   /**
@@ -1183,7 +1183,9 @@ export class SheetwriteStore implements Store {
     if ("status" in policy) return policy;
 
     const effective_tx = policy.tx;
-    if (source === "local" || options.localReplay === true) {
+    // Undo and redo only write cells that their edit wrote, so they need no room.
+    const is_history_step = commit_reason === "undo" || commit_reason === "redo";
+    if (!is_history_step && (source === "local" || options.localReplay === true)) {
       const dirty_capacity_issue = this.engine.unsaved.issue(effective_tx.patches);
       if (dirty_capacity_issue) {
         return { status: "rejected", epoch: this.epoch, issues: [dirty_capacity_issue] };
@@ -1207,6 +1209,8 @@ export class SheetwriteStore implements Store {
       effects = this.engine.applyPatches(effective_tx.patches, {
         remoteLoad: remote_load,
         ownEdit: source === "local",
+        keepsSpillHolders:
+          source === "local" && commit_reason !== "undo" && commit_reason !== "redo",
         captureChanges: this.listeners.size > 0,
         captureDetailedChanges: this.detailed_change_capture,
         trustedHistory:
@@ -1214,8 +1218,8 @@ export class SheetwriteStore implements Store {
           resource_resolution.admitted === admitted_resources &&
           !this.protection_resolver,
         origin: remote_load ? "someone-else" : commit_reason === "undo" ? "undo" : "own",
-        replayPivotSources:
-          source === "remote" || commit_reason === "undo" || commit_reason === "redo",
+        isHistoryStep: is_history_step,
+        replayPivotSources: source === "remote" || is_history_step,
         beforeApply:
           inverses &&
           ((operations, index) =>
@@ -1263,7 +1267,7 @@ export class SheetwriteStore implements Store {
         : { ...effective_tx, patches: effects.appliedPatches };
     setTransactionStorageRevision(transaction, effects.storageRevision);
     // A formula of this commit may call a family that is not loaded yet.
-    requestEngineFamilies();
+    requestMissingCode(this.workbook.sheets);
 
     if (this.listeners.size > 0) {
       const event: ChangeEvent = {

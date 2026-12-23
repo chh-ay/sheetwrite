@@ -330,11 +330,42 @@ fn recalc_knows_the_names_that_a_formula_gives_a_value() {
             0,
         ),
         ("too-early", "IFERROR(_xlfn.LET(_xlpm.x,x+1,_xlpm.x),1)", 4),
+        (
+            "on-sheet",
+            "IFERROR(_xlfn.LET(_xlpm.x,1,_xlpm.x)+Data!x,1)",
+            4,
+        ),
+        (
+            "table",
+            "IFERROR(_xlfn.LET(_xlpm.sales,1,_xlpm.sales)+SUM(Sales[Price]),1)",
+            4,
+        ),
     ] {
         let rows = format!("<row r=\"1\"><c r=\"A1\"><f>{formula}</f><v>1</v></c></row>");
         let path = one_sheet(&format!("local-name-{name}.xlsx"), &rows);
 
         assert_eq!(run(&["recalc", &path]).exit_code, exit_code, "{formula}");
+    }
+}
+
+#[test]
+fn recalc_refuses_a_formula_that_names_a_missing_sheet() {
+    for (name, formula, exit_code) in [
+        ("missing", "IFERROR(Other!A2,0)", 4),
+        ("one-of-two", "IFERROR(SUM('Data:Other'!A2),0)", 4),
+        (
+            "present",
+            "IFERROR(SUM('Data:Data'!A2,DATA!A2,'Data'!A2),0)",
+            0,
+        ),
+    ] {
+        let rows = format!("<row r=\"1\"><c r=\"A1\"><f>{formula}</f><v>0</v></c></row>");
+        let path = one_sheet(&format!("sheet-{name}.xlsx"), &rows);
+
+        let ran = run(&["recalc", &path]);
+
+        assert_eq!(ran.exit_code, exit_code, "{formula}: {}", ran.messages);
+        assert_eq!(ran.messages.contains("has no sheet"), exit_code == 4);
     }
 }
 

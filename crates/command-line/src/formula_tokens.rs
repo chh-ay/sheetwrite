@@ -77,11 +77,29 @@ impl<'a> FormulaTokens<'a> {
         found
     }
 
-    /// The names of the functions it calls, with a name for each call.
-    pub(crate) fn calls(&self) -> impl Iterator<Item = &'a str> + '_ {
+    /// The names of the functions it calls, with a name for each call. `local_names` are those
+    /// that the formula itself gives a value.
+    pub(crate) fn calls<'t>(
+        &'t self,
+        local_names: &'t [String],
+    ) -> impl Iterator<Item = &'a str> + 't {
         let positions = 0..self.0.len();
         positions
             .filter(|position| self.is_name(*position) && self.at(position + 1) == Some("("))
+            .filter(|position| !self.is_variable(*position, local_names))
+            .filter_map(|position| self.at(position))
+    }
+
+    /// The sheets it names, spelled as in the formula, without the `Data` of a linked `[1]Data!A1`.
+    pub(crate) fn sheet_names(&self) -> impl Iterator<Item = &'a str> + '_ {
+        let is_linked = |position: usize| {
+            let before = position.checked_sub(1).and_then(|index| self.at(index));
+            before.is_some_and(|token| token.starts_with('['))
+        };
+        let positions = 0..self.0.len();
+        positions
+            .filter(|position| self.at(position + 1) == Some("!"))
+            .filter(move |position| !is_linked(*position))
             .filter_map(|position| self.at(position))
     }
 
@@ -120,13 +138,19 @@ impl<'a> FormulaTokens<'a> {
             })
     }
 
-    /// The names that aren't cells, calls or sheets.
-    pub(crate) fn bare_names(&self) -> impl Iterator<Item = BareName<'a>> + '_ {
+    /// The names that aren't cells, calls or sheets, nor `local_names`, which the formula itself
+    /// gives a value.
+    pub(crate) fn bare_names<'t>(
+        &'t self,
+        local_names: &'t [String],
+    ) -> impl Iterator<Item = BareName<'a>> + 't {
         let positions = 0..self.0.len();
         positions
             .filter(|position| self.is_name(*position) && !self.is_reference(*position))
             .filter(|position| !matches!(self.at(position + 1), Some("(" | "!")))
             .filter(|position| !self.is_column_of_table(*position))
+            .filter(|position| !self.is_optional_parameter(*position))
+            .filter(|position| !self.is_variable(*position, local_names))
             .filter_map(|position| {
                 Some(BareName {
                     name: self.at(position)?,
@@ -153,6 +177,32 @@ impl<'a> FormulaTokens<'a> {
         }
 
         None
+    }
+
+    /// A name behind a sheet, or before the column of a table, never means a variable.
+    fn is_variable(&self, position: usize, local_names: &[String]) -> bool {
+        let before = position.checked_sub(1).and_then(|index| self.at(index));
+        if before == Some("!") || self.is_column_of_table(position + 1) {
+            return false;
+        }
+
+        let is_name_here = |local: &String| {
+            let written = self.at(position);
+            written.is_some_and(|name| name.eq_ignore_ascii_case(local))
+        };
+        local_names.iter().any(is_name_here)
+    }
+
+    /// Whether `[b]` of `LAMBDA(a,[b],a)` stands there, which declares `b` and uses nothing.
+    fn is_optional_parameter(&self, position: usize) -> bool {
+        let is_bracket = self
+            .at(position)
+            .is_some_and(|token| token.starts_with('['));
+        is_bracket
+            && self.at(position + 1) == Some(",")
+            && self
+                .function_around(position)
+                .is_some_and(|function| function.eq_ignore_ascii_case("LAMBDA"))
     }
 
     fn at(&self, position: usize) -> Option<&'a str> {

@@ -25,7 +25,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use crate::calc::{
-    parse_a1, write_column_letters, Ast, CellRef, Func, NameId, RangeFlags, RefFlags, SheetRef,
+    parse_a1, write_column_letters, Ast, CellRef, Func, NameUse, RangeFlags, RefFlags, SheetRef,
 };
 use crate::sheet_handle::SheetHandle;
 use crate::store::names::NameScope;
@@ -152,7 +152,9 @@ pub(super) fn ast_contains_runtime_ref(ast: &Ast, names: NameScope<'_>) -> bool 
         Ast::Neg(inner, _) | Ast::Pos(inner, _) | Ast::Percent(inner, _) => contains(inner),
         Ast::Chain(chain, _) => chain.operands().any(contains),
         Ast::LetSlot { expression, .. } => contains(expression),
-        Ast::DefinedName(id, _) => names.formula_satisfies_family(*id, ast_contains_runtime_ref),
+        Ast::DefinedName(used, _) => {
+            names.formula_satisfies_family(*used, ast_contains_runtime_ref)
+        }
         Ast::Num(_)
         | Ast::Str(_)
         | Ast::Bool(_)
@@ -162,10 +164,9 @@ pub(super) fn ast_contains_runtime_ref(ast: &Ast, names: NameScope<'_>) -> bool 
         | Ast::UnresolvedStructured(_)
         | Ast::Structured(_)
         | Ast::Cell(..)
-        | Ast::SheetCell(..)
+        | Ast::Detached(_)
         | Ast::AbsCell(..)
         | Ast::Range(..)
-        | Ast::SheetRange(..)
         | Ast::AbsRange(..)
         | Ast::SheetSpan(_)
         | Ast::InvalidRef
@@ -429,8 +430,8 @@ impl CellStore {
                 let body = &mut Rc::make_mut(definition).body;
                 self.rewrite_references(body, rewrite.deeper_in(RewriteScope::Body), pass);
             }
-            Ast::DefinedName(id, _) => {
-                if let Some(node) = self.written_out_name(*id, rewrite, pass) {
+            Ast::DefinedName(used, _) => {
+                if let Some(node) = self.written_out_name(*used, rewrite, pass) {
                     *ast = node;
                 }
             }
@@ -451,10 +452,9 @@ impl CellStore {
             | Ast::UnresolvedStructured(_)
             | Ast::Structured(_)
             | Ast::Cell(..)
-            | Ast::SheetCell(..)
+            | Ast::Detached(_)
             | Ast::AbsCell(..)
             | Ast::Range(..)
-            | Ast::SheetRange(..)
             | Ast::AbsRange(..)
             | Ast::SheetSpan(_)
             | Ast::InvalidRef
@@ -469,7 +469,7 @@ impl CellStore {
         }
     }
 
-    /// What takes the place of a use of the name `id`: its formula, placed for
+    /// What takes the place of a use of the name `used`: its formula, placed for
     /// the formula's cell and rewritten. The copy is only evaluated, never
     /// written back. `None` keeps the use, as for a named range or in the
     /// body of a LAMBDA.
@@ -479,14 +479,14 @@ impl CellStore {
     /// an error in the copy, which is evaluated without the read.
     fn written_out_name(
         &self,
-        id: NameId,
+        used: NameUse,
         rewrite: RewriteAt,
         pass: &mut EvalPass<'_>,
     ) -> Option<Ast> {
         if rewrite.scope == RewriteScope::Body {
             return None;
         }
-        let read = self.name_scope(rewrite.at.sheet).read(id);
+        let read = self.name_scope(rewrite.at.sheet).read(used);
         if let Some(error) = read.chain_error() {
             return Some(Ast::Error(error));
         }
@@ -654,7 +654,7 @@ impl CellStore {
         let entry = self.parse_formula_entry(name, sheet, row, column);
         match entry.ast.as_ref()? {
             Ast::Structured(_) => range_from_ast(entry.ast.as_ref()?, self.name_scope(sheet)),
-            Ast::DefinedName(id, _) => self.name_scope(sheet).read(*id).range(),
+            Ast::DefinedName(used, _) => self.name_scope(sheet).read(*used).range(),
             Ast::Num(_)
             | Ast::Str(_)
             | Ast::Bool(_)
@@ -663,10 +663,9 @@ impl CellStore {
             | Ast::Name(_)
             | Ast::UnresolvedStructured(_)
             | Ast::Cell(..)
-            | Ast::SheetCell(..)
+            | Ast::Detached(_)
             | Ast::AbsCell(..)
             | Ast::Range(..)
-            | Ast::SheetRange(..)
             | Ast::AbsRange(..)
             | Ast::SheetSpan(_)
             | Ast::InvalidRef
@@ -826,7 +825,7 @@ impl CellStore {
                     self.runtime_range(*func, arguments, at.deeper(), pass)?
                 }
                 // A union is #REF! here (verified in Excel 16.0.20625).
-                (None, Ast::InvalidRef | Ast::Func(Func::Union, ..)) => {
+                (None, Ast::InvalidRef | Ast::Detached(_) | Ast::Func(Func::Union, ..)) => {
                     return Err(FormulaError::Ref)
                 }
                 (None, _) => return Err(FormulaError::Value),

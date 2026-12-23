@@ -25,9 +25,11 @@ impl DocumentObject {
     pub(crate) fn only_place(&self) -> Option<Area> {
         match self {
             Self::Link(link) if matches!(link.target, LinkTarget::Cells(_)) => None,
-            Self::Note(_) | Self::Merge(_) | Self::Link(_) | Self::ProtectedRange(_) => {
-                self.own_area()
-            }
+            Self::Note(_)
+            | Self::Merge(_)
+            | Self::Link(_)
+            | Self::ProtectedRange(_)
+            | Self::SpillHolder(_) => self.own_area(),
             Self::OnDemand(_) => None,
         }
     }
@@ -38,6 +40,7 @@ impl DocumentObject {
             Self::Merge(merge) => Some(merge.area.area()),
             Self::Link(link) => only_area(&link.areas),
             Self::ProtectedRange(range) => only_area(&range.areas),
+            Self::SpillHolder(holder) => Some(Area::new(holder.cell, holder.cell)),
             Self::OnDemand(_) => None,
         }
     }
@@ -77,6 +80,7 @@ impl DocumentObject {
                 Self::Merge(merge) => merge.area = MergeArea::new(area).unwrap_or(merge.area),
                 Self::Link(link) => link.areas.move_only(area),
                 Self::ProtectedRange(range) => range.areas.move_only(area),
+                Self::SpillHolder(holder) => holder.cell = area.first(),
                 Self::OnDemand(_) => {}
             }
         }

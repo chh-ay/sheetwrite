@@ -101,7 +101,7 @@ export function searchStore(
   query: string,
   opts: FindScanOptions,
 ): Uint32Array {
-  if (engine.hasSearchCode()) return engine.searchCellsFlat(sheet, query, opts);
+  if (engine.askForSearchCode()) return engine.searchCellsFlat(sheet, query, opts);
 
   engine.requireCompleteQuery(sheet);
   return scanCells(store, engine.sheets.sheetMeta(sheet), query, opts, false);

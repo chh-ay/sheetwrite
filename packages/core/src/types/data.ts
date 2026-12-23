@@ -138,6 +138,9 @@ export interface DataSourceStorageOptions {
   chunkRows?: number;
   /** Per-sheet clean-chunk cache budget; defaults to 32 MiB. Sparse local edits are accounted separately; dirty and visible chunks may exceed it. */
   cacheBytes?: number;
-  /** Maximum sparse local edits retained outside the clean page cache. Defaults to 1,000,000. */
+  /**
+   * How many changed cells a paged sheet holds until they are confirmed as saved; defaults to
+   * 1,000,000. An edit that would hold more is refused. Undo and redo never are.
+   */
   dirtyCellLimit?: number;
 }

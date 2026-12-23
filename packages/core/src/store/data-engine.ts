@@ -92,6 +92,7 @@ import {
   isEngineFamilyLoaded,
   isEngineLoaded as isLoaded,
   isEngineTrap,
+  requestEngineFamilies,
   requestEngineFamily,
 } from "../engine.js";
 import { errorMessage } from "../error-text.js";
@@ -322,8 +323,9 @@ import { SheetObjects } from "./sheet-objects.js";
 import { SheetRegistry } from "./sheet-registry.js";
 import { reportUnloadableSnapshot, StoreSnapshotCodec } from "./snapshot-codec.js";
 import { sortKeyArguments } from "./sort-key-arguments.js";
+import { spillHolderOperations } from "./spill-holders.js";
 import { isRecorded, UndoRecord } from "./undo-record.js";
-import { CellLoads } from "./unloaded-cells.js";
+import { CellLoads, type SkippedCell } from "./unloaded-cells.js";
 import { UnsavedCells } from "./unsaved-cells.js";
 import { type StoreValidationReads, storeValidationReads } from "./validation-reads.js";
 import { StoreViewState } from "./view-state.js";
@@ -625,6 +627,8 @@ export class StoreDataEngine {
 
   /** Set while a row or column edit that undo has to take back applies. */
   private undo_record: UndoRecord | null = null;
+  /** Whether the edit being applied is new and made here, so spills keep the cells they hold. */
+  private keeps_spill_holders = false;
 
   /** What undoing the operation being applied needs for notes, links, merges and protected ranges. */
   private object_restores: readonly DocumentOp[] = [];
@@ -659,7 +663,7 @@ export class StoreDataEngine {
 
   private readonly range_history = new Map<
     CompactRangeHistory,
-    { sheetHandle: number; replace(resource: RangeSnapshot): void }
+    { replace(resource: RangeSnapshot): void }
   >();
 
   private pending_page_requests = 0;
@@ -756,7 +760,12 @@ export class StoreDataEngine {
           : null,
       );
       this.view = new StoreViewState(this.wasm, this.sheets);
-      this.window_reader = new StoreWindowReader(this.wasm, this.sheets, this.styles);
+      this.window_reader = new StoreWindowReader(
+        this.wasm,
+        this.sheets,
+        this.styles,
+        requestEngineFamilies,
+      );
       this.snapshot_codec = new StoreSnapshotCodec(workbook, this.window_reader);
 
       for (const sheet of workbook.sheets) {
@@ -1874,7 +1883,6 @@ export class StoreDataEngine {
     };
 
     this.range_history.set(history, {
-      sheetHandle: this.sheets.handleOf(range.sheet),
       replace: (replacement) => {
         const previous = resource;
         resource = replacement;
@@ -1886,9 +1894,8 @@ export class StoreDataEngine {
   }
 
   /**
-   * Engine transfer bytes of one rectangle: source kinds, payloads, style IDs,
-   * strings and formula sources, with no JavaScript object per cell. The
-   * history diff kernel reads them; the engine copy is freed before return.
+   * The cells of one rectangle as bytes, with no JavaScript object per cell. The
+   * comparison of versions reads them; the engine copy is freed before return.
    */
   captureRangeTransfer(input: Range): Uint8Array | null {
     const range = normalizedRange(input);
@@ -2667,7 +2674,7 @@ export class StoreDataEngine {
    * recalculation report with it, so a commit costs no extra boundary call.
    */
   private commit_engine_sources(): void {
-    this.recalculated_rect_count = this.wasm.commitSources();
+    this.recalculated_rect_count = this.wasm.commitSources(this.keeps_spill_holders);
   }
 
   /** Keep one bounded engine report per commit only while charts are observed. */
@@ -2796,7 +2803,7 @@ export class StoreDataEngine {
 
   /**
    * The cells that Find's `query` matches as row-major `[row, col, ...]` pairs.
-   * Needs {@link hasSearchCode}; `searchStore` in `scan-cells.ts` works without.
+   * Needs {@link askForSearchCode}; `searchStore` in `scan-cells.ts` works without.
    */
   searchCellsFlat(sheet: SheetId, query: string, opts: FindScanOptions = {}): Uint32Array {
     this.requireCompleteQuery(sheet);
@@ -2813,8 +2820,8 @@ export class StoreDataEngine {
     );
   }
 
-  /** Whether the code of `searchCells` and `findTexts…` is there; asks for it when it isn't. */
-  hasSearchCode(): boolean {
+  /** Asks for the code of `searchCells` and `findTexts…` unless it is there; whether it is. */
+  askForSearchCode(): boolean {
     const is_loaded = isEngineFamilyLoaded("search");
     if (!is_loaded) requestEngineFamily("search");
     return is_loaded;
@@ -2912,6 +2919,11 @@ export class StoreDataEngine {
       cells.push({ row: pairs[index] ?? 0, col: pairs[index + 1] ?? 0 });
     }
     return cells;
+  }
+
+  /** Sheet handle, row and column of each formula that refers to a missing sheet called `name`. */
+  formulasAwaitingSheet(name: string): Uint32Array {
+    return this.wasm.formulasAwaitingSheet(name);
   }
 
   /** Sources for a whole logical sheet, without reading every resolved cell. */
@@ -3562,7 +3574,9 @@ export class StoreDataEngine {
     {
       remoteLoad,
       isRollback = false,
+      isHistoryStep = false,
       ownEdit = false,
+      keepsSpillHolders = false,
       captureChanges,
       captureDetailedChanges = false,
       trustedHistory = false,
@@ -3576,6 +3590,7 @@ export class StoreDataEngine {
     this.validation_reads_cache?.invalidate();
     this.list_drafts = new ListDrafts();
     this.own_edit = ownEdit;
+    this.keeps_spill_holders = keepsSpillHolders;
     this.is_replay = replayPivotSources;
     const changes: ChangeEvent["changes"] | null = captureChanges ? [] : null;
     const applied_patches: DocumentOp[] = [];
@@ -3583,11 +3598,13 @@ export class StoreDataEngine {
     const touched_sheets = new Set<SheetId>();
     let has_structural_patch = false;
     const tracks_paged_revision = !remoteLoad && this.storage_options.storage === "paged";
-    const mutation_revision = remoteLoad || isRollback ? 0n : this.wasm.beginMutation();
-    const storage_revision = tracks_paged_revision ? mutation_revision : 0n;
-
+    let mutation_revision = 0n;
     if (remoteLoad) this.wasm.beginRemoteLoad();
     else if (isRollback) this.wasm.beginRollback();
+    else if (isHistoryStep) mutation_revision = this.wasm.beginHistoryStep();
+    else mutation_revision = this.wasm.beginMutation();
+    const storage_revision = tracks_paged_revision ? mutation_revision : 0n;
+
     try {
       this.view.startTransaction(origin);
       if (replayPivotSources) this.release_replayed_pivot_outputs(patches);
@@ -3610,6 +3627,7 @@ export class StoreDataEngine {
             : null;
         if (run && run.patches.length > 1) {
           operation_index += run.patches.length - 1;
+          for (const written of run.patches) this.loads.beforeWrite(written);
           // The engine writes all of a run or nothing, and its room was counted before.
           if (!this.write_set_run(run, changes)) {
             refused = {
@@ -3632,6 +3650,7 @@ export class StoreDataEngine {
         this.object_restores = [];
         this.undo_record = afterApply && isRecorded(patch) ? new UndoRecord(this.workbook) : null;
 
+        this.loads.beforeWrite(patch);
         if (!this.apply_patch(patch, changes, captureDetailedChanges, trustedHistory)) {
           if (this.refusal === null) continue;
           const message = this.refusal;
@@ -3696,9 +3715,20 @@ export class StoreDataEngine {
       // measured a 27% slower edit median.
       if (this.view.hasQueuedHiddenRows()) this.flush_hidden_rows_and_commit();
       else this.commit_engine_sources();
+      this.keeps_spill_holders = false;
     }
 
     if (origin === "undo") this.finish_undo();
+    const missing_marks = keepsSpillHolders ? this.wasm.takeSpillHolderChanges() : undefined;
+    if (missing_marks && !refused) {
+      for (const marks of spillHolderOperations(missing_marks, (at) => this.sheetIdOfHandle(at))) {
+        beforeApply?.([marks], patches.length);
+        if (!this.objects.setSpillHolders(marks.sheet, marks.cells)) continue;
+
+        applied_patches.push(marks);
+        afterApply?.(marks, []);
+      }
+    }
 
     return {
       appliedPatches: applied_patches,
@@ -3942,10 +3972,12 @@ export class StoreDataEngine {
         const sheet = this.sheets.sheetMeta(bounds.sheet);
         if (!rangeInSheet(bounds, sheet)) return false;
 
-        // As in Excel, Delete on part of a spill leaves the array as it is.
-        if ((patch.contents ?? true) && !this.admits_source_range(bounds)) return false;
         const clear_contents = patch.contents ?? true;
         const clear_style = patch.style ?? true;
+
+        // As in Excel, Delete on part of a spill leaves the array as it is. Someone else's Delete
+        // may have come before that spill, so here it clears the cells as it did there.
+        if (this.own_edit && clear_contents && !this.admits_source_range(bounds)) return false;
 
         const before_cells =
           changes && capture_detailed_changes && clear_contents
@@ -4373,6 +4405,9 @@ export class StoreDataEngine {
         this.spill_blockers_dirty.add(patch.sheet);
         return true;
       }
+
+      case "setSpillHolders":
+        return this.objects.setSpillHolders(patch.sheet, patch.cells);
 
       case "setNote": {
         if (!this.is_cell_in_bounds(patch.addr)) return false;
@@ -5843,18 +5878,22 @@ export class StoreDataEngine {
     const block_end = columns[columns.length - 1]!.end;
 
     const address: CellAddress = { sheet, row: start, col: block_start };
+    const skipped: SkippedCell[] = [];
     const cells = readPageCells(
       meta.columns,
       { start, bands: columns, rows, rowCount: row_count },
       (row, col) => {
         address.row = row;
         address.col = col;
-        return protect?.(address) ?? false;
+        if (!protect?.(address)) return false;
+        const incomplete = this.loads.incomplete(sheet, row, col);
+        if (incomplete) skipped.push(incomplete);
+        return true;
       },
       (col, unread) => this.report_unread(meta, col, unread),
     );
 
-    this.loads.pageLoaded(sheet, columns, start, start + row_count);
+    this.loads.pageLoaded(sheet, columns, start, start + row_count, skipped);
     if (cells.length === 0) return;
     const bounds: Range = {
       sheet,
@@ -6034,11 +6073,8 @@ export class StoreDataEngine {
     try {
       for (const [snapshot, owner] of this.range_history) {
         history.push({
-          replacement: replacement.importRangeMemoryState(
+          replacement: instance.RangeSnapshot.fromMemoryState(
             snapshot.resource.exportMemoryState(),
-            owner.sheetHandle,
-            snapshot.range.start.row,
-            snapshot.range.start.col,
           ),
           replace: owner.replace,
         });

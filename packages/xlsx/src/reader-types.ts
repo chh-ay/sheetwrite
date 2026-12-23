@@ -7,6 +7,7 @@ import type {
   SheetSnapshot,
   SheetSplit,
   SnapshotCell,
+  SpillHolder,
   WorkbookTable,
   WorkbookTableXmlElement,
 } from "@sheetwrite/core";
@@ -73,6 +74,8 @@ export interface ParsedSheet {
     /** The table AutoFilter's filters Sheetwrite applies, value lists still in display text. */
     readonly filterColumns: readonly ParsedFilterColumn[];
   })[];
+  /** The spills that held cells which an earlier one, saved as `#SPILL!`, may want too. */
+  readonly spillHolders: readonly SpillHolder[];
   readonly hasRowOutlines: boolean;
   readonly hasUnsupportedValidation: boolean;
   readonly hasConditionalFormatting: boolean;

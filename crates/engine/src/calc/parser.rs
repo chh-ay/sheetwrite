@@ -630,7 +630,7 @@ impl<'a> Parser<'a, '_> {
                 && matches!(self.cursor.peek_at(1), Some(Tok::Ident(_, false)));
             if names_name {
                 let _ = self.next();
-                return self.qualified_name_at(raw.to_owned());
+                return self.qualified_name_at(raw.into(), false);
             }
             return self.structured_ref(raw, None);
         }
@@ -798,12 +798,7 @@ impl<'a> Parser<'a, '_> {
         let names_name = matches!(self.peek(), Some(Tok::Ident(name, false)) if parse_a1(name).is_none())
             && !matches!(self.cursor.peek_at(1), Some(Tok::Colon));
         if names_name {
-            let qualifier = if quoted {
-                format!("'{}'", sheet_name.replace('\'', "''"))
-            } else {
-                sheet_name.into_owned()
-            };
-            return self.qualified_name_at(qualifier);
+            return self.qualified_name_at(sheet_name, quoted);
         }
         // Excel writes a reference whose cells were deleted as `Sheet!#REF!`.
         if matches!(self.peek(), Some(Tok::Error(FormulaError::Ref))) {
@@ -848,17 +843,7 @@ impl<'a> Parser<'a, '_> {
         flags.start = flags.start.with_quoted(quoted);
         let range = match bound {
             Some(handle) => Ast::AbsRange(SheetRef { handle }, r0, c0, r1, c1, flags),
-            None => Ast::SheetRange(Box::new(DetachedRangeRef {
-                sheet: UnresolvedSheetRef {
-                    name: sheet_name.into_owned(),
-                    quoted,
-                },
-                row_start: r0,
-                col_start: c0,
-                row_end: r1,
-                col_end: c1,
-                flags,
-            })),
+            None => detached(sheet_name, quoted, Ast::Range(r0, c0, r1, c1, flags)),
         };
         Ok(match trim {
             Some(edges) => trimmed(edges, range),
@@ -886,15 +871,7 @@ impl<'a> Parser<'a, '_> {
         let flags = cell_flags.with_quoted(quoted);
         let reference = match bound {
             Some(handle) => Ast::AbsCell(SheetRef { handle }, row, column, flags),
-            None => Ast::SheetCell(Box::new(DetachedCellRef {
-                sheet: UnresolvedSheetRef {
-                    name: sheet_name.into_owned(),
-                    quoted,
-                },
-                row,
-                column,
-                flags,
-            })),
+            None => detached(sheet_name, quoted, Ast::Cell(row, column, flags)),
         };
         Ok(self.spill_suffix(reference))
     }
@@ -957,18 +934,22 @@ impl<'a> Parser<'a, '_> {
         Ok(Ast::SheetSpan(Box::new(span)))
     }
 
-    /// The defined name after `qualifier!`, as the formula writes it: a sheet
-    /// of this workbook (`Sheet2!Rate`) or another workbook
-    /// (`Budget.xlsx!Total`). The name keeps that text, which the store
-    /// binds (`CellStore::bind_formula_names`) and `external_name_key` reads
-    /// to find a linked workbook's name.
+    /// The defined name after `sheet_name!`: of a sheet of this workbook
+    /// (`Sheet2!Rate`) or of another workbook (`Budget.xlsx!Total`). It stays
+    /// detached until the store binds it (`CellStore::bind_formula_names`).
     #[cold]
-    fn qualified_name_at(&mut self, qualifier: String) -> Result<Ast, String> {
+    fn qualified_name_at(&mut self, sheet_name: Cow<'a, str>, quoted: bool) -> Result<Ast, String> {
         let Some(Tok::Ident(name, _)) = self.next() else {
             return Err(NOT_EXPECTED.into());
         };
         self.features.names = true;
-        Ok(Ast::Name((format!("{qualifier}!{name}")).into()))
+        self.features.detached_sheets = true;
+
+        Ok(detached(
+            sheet_name,
+            quoted,
+            Ast::Name(name.into_owned().into()),
+        ))
     }
 
     /// `A1#` refers to the whole spill of the formula in A1. It is stored as
@@ -1049,6 +1030,17 @@ fn is_trim_function(name: &str) -> bool {
     let upper = name.to_ascii_uppercase();
     let bare = upper.strip_prefix("_XLFN.").unwrap_or(&upper);
     matches!(bare, "_TRO_ALL" | "_TRO_LEADING" | "_TRO_TRAILING")
+}
+
+/// `target` on the sheet `sheet_name`, which this workbook does not have.
+fn detached(sheet_name: Cow<'_, str>, quoted: bool, target: Ast) -> Ast {
+    Ast::Detached(Box::new(DetachedRef {
+        sheet: UnresolvedSheetRef {
+            name: sheet_name.into_owned(),
+            quoted,
+        },
+        target,
+    }))
 }
 
 /// `range` without the blank edges `edges` names: a trim reference.
