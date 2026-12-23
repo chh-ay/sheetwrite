@@ -3,6 +3,7 @@
 // becomes strings here anyway and must work before any engine module loads.
 
 import { cellScalarToText } from "./cell-input.js";
+import { CellTexts } from "./cell-texts.js";
 import { errorMessage, type SheetwriteErrorMessage } from "./error-text.js";
 import type { CellScalar } from "./types/cell.js";
 import { utf8ByteLength } from "./utf8.js";
@@ -11,6 +12,9 @@ const PASTE_MEGABYTES_MAX = 32;
 const PASTE_ROWS_MAX = 1_048_576;
 const PASTE_COLUMNS_MAX = 16_384;
 const PASTE_CELLS_MAX = 4_194_304;
+
+/** What a UTF-16 unit takes in UTF-8 at most. */
+const UTF8_BYTES_PER_UNIT_MAX = 3;
 
 /** A paste larger than a paste may be; the message is what the user reads. */
 export class PasteTooLargeError extends Error {
@@ -24,7 +28,9 @@ export class PasteTooLargeError extends Error {
 /** Refuses text, HTML or JSON that is too large to parse. */
 export function assertPasteBytes(text: string): void {
   const most = PASTE_MEGABYTES_MAX * 1024 * 1024;
-  if (utf8ByteLength(text, most) > most) {
+  // Counting reads the whole text, and most texts can't be that long.
+  const may_be_too_large = text.length * UTF8_BYTES_PER_UNIT_MAX > most;
+  if (may_be_too_large && utf8ByteLength(text, most) > most) {
     throw new PasteTooLargeError(
       errorMessage(
         "paste-has-too-much-text",
@@ -77,56 +83,121 @@ export function rowsToTsv(rows: readonly (readonly CellScalar[])[]): string {
 const TAB = 0x09;
 const LINE_FEED = 0x0a;
 const CARRIAGE_RETURN = 0x0d;
+const SPACE = 0x20;
+const QUOTE = 0x22;
 
-/**
- * The rows of pasted text, by the rules CSV files are read with: a field may
- * be quoted and then hold tabs, line breaks and doubled quotes, and rows end
- * at CR, LF or CRLF.
- *
- * @throws {@link PasteTooLargeError}
- */
-export function parseTsv(text: string): string[][] {
-  assertPasteBytes(text);
-  const rows: string[][] = [];
-  let row: string[] = [];
-  let cells = 0;
-  let index = text.startsWith("\ufeff") ? 1 : 0;
+/** The cells of pasted text, row by row. */
+export class PastedText {
+  private constructor(
+    readonly cells: CellTexts,
+    /** The first cell of each row, and one past the last cell. */
+    private readonly row_starts: readonly number[],
+  ) {}
 
-  while (index < text.length) {
-    let field = "";
-    let is_open = text[index] === '"';
-    if (is_open) index += 1;
-    while (is_open) {
-      const quote = text.indexOf('"', index);
-      const end = quote < 0 ? text.length : quote;
-      field += text.slice(index, end);
-      const is_doubled = text[end + 1] === '"';
-      if (is_doubled) field += '"';
-      index = Math.min(text.length, end + (is_doubled ? 2 : 1));
-      is_open = is_doubled;
+  /**
+   * Cuts pasted text into cells, by the rules CSV files are read with: a field
+   * may be quoted and then hold tabs, line breaks and doubled quotes, and rows
+   * end at CR, LF or CRLF.
+   *
+   * @throws {@link PasteTooLargeError}
+   */
+  static read(text: string): PastedText {
+    assertPasteBytes(text);
+    const spans = new SpanList();
+    const row_starts = [0];
+    // Quoted fields lose their quotes, so their cells come from a list instead.
+    const fields: string[] | null = text.includes('"') ? [] : null;
+    let row_start = 0;
+    let index = text.startsWith("\ufeff") ? 1 : 0;
+
+    while (index < text.length) {
+      let quoted = "";
+      if (fields !== null && text.charCodeAt(index) === QUOTE) {
+        const field = read_quoted(text, index);
+        quoted = field.content;
+        index = field.end;
+      }
+
+      let end = index;
+      let code = text.charCodeAt(end);
+      // Every sign that ends a cell is below the space. NaN is past the text.
+      while (code >= SPACE || (code !== TAB && code !== LINE_FEED && code !== CARRIAGE_RETURN)) {
+        if (end === text.length) break;
+        end += 1;
+        code = text.charCodeAt(end);
+      }
+
+      spans.push(index, end);
+      fields?.push(quoted + text.slice(index, end));
+      index = end + 1;
+
+      if (code === TAB) {
+        const columns = spans.count - row_start;
+        if (columns > PASTE_COLUMNS_MAX) countPasteRow(row_starts.length, columns, row_start);
+        if (index < text.length) continue;
+
+        spans.push(text.length, text.length);
+        fields?.push("");
+      }
+
+      if (code === CARRIAGE_RETURN && text.charCodeAt(index) === LINE_FEED) index += 1;
+      countPasteRow(row_starts.length, spans.count - row_start, row_start);
+      row_start = spans.count;
+      row_starts.push(row_start);
     }
 
-    let end = index;
-    let code = text.charCodeAt(end);
-    while (end < text.length && code !== TAB && code !== LINE_FEED && code !== CARRIAGE_RETURN) {
-      end += 1;
-      code = text.charCodeAt(end);
-    }
-
-    row.push(field + text.slice(index, end));
-    index = end + 1;
-
-    if (code === TAB) {
-      if (row.length > PASTE_COLUMNS_MAX) countPasteRow(rows.length + 1, row.length, cells);
-      if (index === text.length) row.push("");
-      else continue;
-    }
-
-    if (code === CARRIAGE_RETURN && text.charCodeAt(index) === LINE_FEED) index += 1;
-    cells = countPasteRow(rows.length + 1, row.length, cells);
-    rows.push(row);
-    row = [];
+    const cells = fields === null ? new CellTexts(text, spans.take()) : CellTexts.from(fields);
+    return new PastedText(cells, row_starts);
   }
 
-  return rows;
+  get rowCount(): number {
+    return this.row_starts.length - 1;
+  }
+
+  widthAt(row: number): number {
+    return this.indexOf(row + 1, 0) - this.indexOf(row, 0);
+  }
+
+  /** The place in {@link cells} of a row's cell. */
+  indexOf(row: number, col: number): number {
+    return (this.row_starts[row] ?? 0) + col;
+  }
+}
+
+/** What a quoted field that starts at `start` holds, and where it ends. */
+function read_quoted(text: string, start: number): { content: string; end: number } {
+  let content = "";
+  let index = start + 1;
+  for (;;) {
+    const quote = text.indexOf('"', index);
+    if (quote < 0) return { content: content + text.slice(index), end: text.length };
+
+    content += text.slice(index, quote);
+    if (text.charCodeAt(quote + 1) !== QUOTE) return { content, end: quote + 1 };
+
+    content += '"';
+    index = quote + 2;
+  }
+}
+
+/** Starts and ends in a typed array that grows, since only the text's end tells how many. */
+class SpanList {
+  private spans = new Uint32Array(1024);
+  count = 0;
+
+  push(start: number, end: number): void {
+    if (2 * this.count === this.spans.length) {
+      const grown = new Uint32Array(2 * this.spans.length);
+      grown.set(this.spans);
+      this.spans = grown;
+    }
+
+    this.spans[2 * this.count] = start;
+    this.spans[2 * this.count + 1] = end;
+    this.count += 1;
+  }
+
+  take(): Uint32Array {
+    return this.spans.subarray(0, 2 * this.count);
+  }
 }

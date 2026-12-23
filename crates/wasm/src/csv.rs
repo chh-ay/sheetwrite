@@ -163,6 +163,7 @@ impl CsvImport {
                 _ => DateOrder::MonthDayYear,
             },
             short_date,
+            currency: String::new(),
         };
 
         let limit = |at: usize| limits.get(at).map_or(0, |&most| usize_from_u32(most));

@@ -3,7 +3,7 @@
 
 import { colToA1 } from "./a1.js";
 import { AutoFilterMenu, type AutoFilterMenuRequest } from "./autofilter-menu.js";
-import { parseCellInput } from "./cell-input.js";
+import { parseTypedNumber } from "./cell-input.js";
 import { formatNumber } from "./number-texts.js";
 import { autoFilterBody, type FilterScope, filterScopeAt, lowerBound } from "./store/autofilter.js";
 import type { StoreDataEngine } from "./store/data-engine.js";
@@ -160,10 +160,7 @@ function auto_filter_request(
     total,
     filter: scope.filters.get(col),
     format,
-    parse: (text) => {
-      const value = parseCellInput(text, kind === "date" ? "date" : "number");
-      return value.kind === "literal" && typeof value.value === "number" ? value.value : text;
-    },
+    parse: (text) => parseTypedNumber(text, kind === "date" ? "date" : "number") ?? text,
     // The header cell is selected, so this is off only while the grid is read-only.
     canSort: !grid.getCommandState("sortAsc").disabled,
     sort: (ascending) => {

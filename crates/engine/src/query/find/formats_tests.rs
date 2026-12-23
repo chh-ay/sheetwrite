@@ -19,6 +19,7 @@ fn packed_locale() -> Vec<String> {
         "hh:mm:ss",
         "1",
         "dddd, d. mmmm yyyy",
+        "",
     ]);
     for (prefix, count) in [
         ("month", MONTHS),
