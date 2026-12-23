@@ -376,7 +376,7 @@ impl StorageRange {
 }
 
 use super::clipped_range::ClippedRange;
-use super::matrix::{optional_ast, range_from_ast, EvalMatrix, SPILL_MAX_BYTES};
+use super::matrix::{optional_ast, EvalMatrix, SPILL_MAX_BYTES};
 use super::{bool_from_value, EvalAt, EvalPass};
 use crate::calc::{Ast, Func};
 use crate::store::CellStore;
@@ -989,8 +989,18 @@ impl CellStore {
         part: ListPart,
         pass: &mut EvalPass<'_>,
     ) -> Result<LookupArg, FormulaError> {
-        let EvalAt { sheet, depth } = at;
-        let reference = range_from_ast(ast, self.name_scope(sheet));
+        let EvalAt { depth, .. } = at;
+        let evaluated = if matches!(ast, Ast::Lambda(_)) {
+            // A LAMBDA that isn't called holds nothing to find.
+            Argument::Value(Value::Blank)
+        } else {
+            self.eval_argument(ast, at.deeper(), pass)
+        };
+        let reference = if let Argument::Reference(Reference::Range(range)) = evaluated {
+            Some(range)
+        } else {
+            None
+        };
         if let Some(range) = reference {
             let written = WrittenShape::of(range);
             let (known, is_repeated) = self.known_list(range, pass);
@@ -1017,28 +1027,10 @@ impl CellStore {
             }
         }
 
-        let mut matrix = match reference {
-            Some(range) => self.eval_range_matrix(range, pass, depth)?,
-            None => match self.eval_dynamic_array(ast, sheet, pass, depth + 1) {
-                Some(array) => {
-                    let evaluated = array?;
-                    evaluated.validate_copies(2)?;
-                    evaluated
-                }
-                // A LAMBDA that isn't called holds nothing to find.
-                None if matches!(ast, Ast::Lambda(_)) => EvalMatrix::new(1, 1, vec![Value::Blank]),
-                None => match self.eval_ast(ast, sheet, pass, depth + 1) {
-                    Value::Error(error) => return Err(error),
-                    value @ (Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Blank) => {
-                        EvalMatrix::new(1, 1, vec![value])
-                    }
-                },
-            },
-        };
+        let mut matrix = self.argument_matrix(evaluated, at, pass)?;
         let is_plain_value = reference.is_none()
             && (matrix.rows, matrix.columns) == (1, 1)
-            && self.gives_one_value(ast, at, pass)
-            && !self.gives_reference(ast, at, pass);
+            && self.gives_one_value(ast, at, pass);
 
         let rows = matrix.rows;
         let columns = matrix.columns;

@@ -646,15 +646,16 @@ mod tests {
     /// level, so this formula would keep the test busy for minutes.
     #[test]
     fn a_formula_nested_in_range_arguments_is_worked_out_once() {
-        const LEVELS_OF_EACH: usize = 6;
+        const LEVELS_OF_EACH: usize = 5;
         let mut store = CellStore::new();
         let sheet = store.add_sheet(3, 3);
 
         let mut formula = "1".to_owned();
         for _ in 0..LEVELS_OF_EACH {
             formula = format!("COUNTIF(IF({formula}>5,A1:A2,B1:B2),1)");
-            formula = format!("SUMIF(IF({formula}>5,A1:A2,B1:B2),1)");
             formula = format!("SUMIFS(IF({formula}>5,A1:A2,B1:B2),B1:B2,1)");
+            formula = format!("IFNA(XMATCH(1,LAMBDA(x,x)(IF({formula}>5,A1:A2,1))),0)");
+            formula = format!("YEAR(EDATE(LAMBDA(x,x)({formula}),1))");
             formula = format!("COUNTBLANK(IF({formula}>5,A1:A2,B1:B2))");
         }
         store.set_formula(sheet, 0, 2, &format!("={formula}"), 0);
