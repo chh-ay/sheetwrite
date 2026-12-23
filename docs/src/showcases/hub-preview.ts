@@ -74,6 +74,15 @@ export function installHubPreview(pane: HTMLElement): void {
     pane.dataset.state = "live";
   };
 
+  // The sheet lays out at the capture's height and at least its width, not at
+  // the reader's window size: its fit-to-content pass must not change the zoom
+  // under the still. A wider link shows more columns beside the same ones.
+  let scale = 0;
+  const size_frame = (shown: HTMLIFrameElement) => {
+    shown.width = String(Math.ceil(frame_host.clientWidth / scale));
+    shown.height = String(Math.ceil(frame_host.clientHeight / scale));
+  };
+
   const run_selected = () => {
     if (selected === null || !may_load || !shows() || !selected.hasAttribute("data-preview"))
       return;
@@ -82,10 +91,7 @@ export function installHubPreview(pane: HTMLElement): void {
     next.inert = true;
     next.tabIndex = -1;
     next.title = `${title.textContent}, running live`;
-    // The sheet must lay out at the capture size, not at the reader's window
-    // size. Otherwise its fit-to-content pass changes the zoom under the still.
-    next.width = String(HUB_STILL_SIZE.width);
-    next.height = String(HUB_STILL_SIZE.height);
+    size_frame(next);
     next.addEventListener("load", () => {
       if (frame === next && pane.dataset.state === "loading") {
         reveal_timer = window.setTimeout(reveal, UNFRAMED_REVEAL_MS);
@@ -146,13 +152,15 @@ export function installHubPreview(pane: HTMLElement): void {
 
   if (sparesData()) return;
 
-  // Both views fill the same rectangle. A resize scales the rendered sheet
-  // without reflowing its columns or restarting its framing passes.
+  // A resize scales the rendered sheet with the still.
   new ResizeObserver((entries) => {
     for (const entry of entries) {
-      const scale = entry.contentRect.width / HUB_STILL_SIZE.width;
+      const { width, height } = entry.contentRect;
+      scale = Math.min(width / HUB_STILL_SIZE.width, height / HUB_STILL_SIZE.height);
       frame_host.style.setProperty("--sw-hub-scale", String(scale));
-      if (scale > 0 && frame === undefined) run_selected();
+      if (scale === 0) continue;
+      if (frame === undefined) run_selected();
+      else size_frame(frame);
     }
   }).observe(frame_host);
 

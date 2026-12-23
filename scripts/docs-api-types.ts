@@ -290,6 +290,9 @@ export interface TypeTableContext {
 /** The columns of a table: a type's fields, or the cases of a union and what each takes. */
 export type TypeTableForm = "fields" | "cases";
 
+/** A column is left out when no row has anything in it. */
+type TableForm = TypeTableForm | "bare";
+
 /** A row's comment: the first sentence for the closed row, the rest, and the default. */
 interface RowText {
   readonly about: string;
@@ -298,6 +301,55 @@ interface RowText {
 }
 
 const DEFAULT_TAG = /(?:^|\n)@default(?:Value)?\s+([^\n]+)/;
+
+/** A default as a comment writes it: code, a quoted word, a number with its unit, or a few words. */
+const WRITTEN =
+  '(`[^`]+`|"[^"]+"|[\\d][\\d,.]*(?<![,.])(?: (?:MiB|KiB|ms|px|rows))?|[^`".;:()]{1,28}?)';
+/**
+ * The ways a comment names the default. The first group is what the sentence
+ * loses, since the default has its own column; the last is the default.
+ */
+const WRITTEN_DEFAULTS = [
+  // `(default false)`, `(default false: substring)` keeps its explanation.
+  new RegExp(`(\\s*\\(default:?\\s+${WRITTEN}\\))`),
+  new RegExp(`(\\s*\\(defaults to\\s+${WRITTEN}\\))`),
+  // `…; defaults to 6.` and `…; default: the active cell.`
+  new RegExp(`([;,]\\s+default(?:s to|:)?\\s+${WRITTEN})(?=[.;]|$)`),
+  // `Defaults to 6; use 0 to turn it off.` keeps what follows.
+  new RegExp(`((?:^|\\s)Defaults to\\s+${WRITTEN};)(?=\\s)`),
+  // A sentence of its own: `Defaults to 6.`
+  new RegExp(`((?:^|\\s)Defaults to\\s+${WRITTEN}\\.)(?=\\s|$)`),
+  /(\s*\((on|off) by default\))/,
+] as const;
+/** `"rows"` (the default): the sentence needs the word, so it keeps it. */
+const NAMED_DEFAULT = /(`[^`]+`|"[^"]+")\s*(?:\((?:the )?default\)|,\s+the\s+default\))/;
+
+function written_default(text: string): { text: string; standard: string } | undefined {
+  for (const pattern of WRITTEN_DEFAULTS) {
+    const match = pattern.exec(text);
+    const [, phrase = "", standard = ""] = match ?? [];
+    if (match !== null && standard !== "") {
+      const rest = text.replace(phrase, "").trim();
+      // What followed the phrase may now start a sentence.
+      const cut = match.index + 1;
+      const follows = rest.slice(cut, cut + 1);
+      const is_start = phrase.endsWith(";");
+      return {
+        text: is_start
+          ? `${rest.slice(0, cut)}${follows.toUpperCase()}${rest.slice(cut + 1)}`
+          : rest,
+        standard: as_code(standard),
+      };
+    }
+  }
+  const named = NAMED_DEFAULT.exec(text)?.[1];
+  return named === undefined ? undefined : { text, standard: as_code(named) };
+}
+
+/** A value is code; "the active cell" is words. */
+function as_code(standard: string): string {
+  return /^(?:true|false|null|"[^"]*"|\d[\d,.]*)$/.test(standard) ? `\`${standard}\`` : standard;
+}
 
 /**
  * The text up to the first match of `end` that lies outside code: a full
@@ -312,11 +364,13 @@ export function sentenceUntil(text: string, end: RegExp): string | undefined {
 }
 
 export function rowText(documentation: string): RowText {
-  const standard = DEFAULT_TAG.exec(documentation)?.[1]?.trim();
-  const text = documentation
+  const tagged = DEFAULT_TAG.exec(documentation)?.[1]?.trim();
+  const prose = documentation
     .replace(DEFAULT_TAG, "")
     .replace(/\s*\n\s*/g, " ")
     .trim();
+  const written = tagged === undefined ? written_default(prose) : undefined;
+  const { text, standard } = written ?? { text: prose, standard: tagged };
   const about = sentenceUntil(text, /[.!?](?=\s+[A-Z`{(]|$)/g) ?? text;
   return { about, more: text.slice(about.length).trim(), standard };
 }
@@ -454,7 +508,7 @@ function row_html(
   parent: string | undefined,
   is_given: boolean,
   context: TypeTableContext,
-  form: TypeTableForm,
+  form: TableForm,
 ): string {
   const [only] = row.field.groups;
   const documentation =
@@ -503,7 +557,7 @@ function row_html(
     '<td class="api-row__sign"></td>',
     `<th scope="row">${label}</th>`,
     `<td class="api-row__type">${wordsHtml(row.field.words, context)}</td>`,
-    ...(form === "cases"
+    ...(form !== "fields"
       ? []
       : [`<td class="api-row__default">${standard_html(row.field, text.standard, is_given)}</td>`]),
     `<td class="api-row__about">${left_out}${context.prose(about)}${row.searchAnchor ?? ""}</td>`,
@@ -516,7 +570,7 @@ function row_html(
   ].join("");
   if (rest !== "") {
     lines.push(
-      `<tr class="api-row-rest" data-in="${row.id}" data-level="${level + 1}" hidden${level === 0 ? "" : " data-pagefind-ignore"}><td class="api-row__sign"></td><td colspan="${form === "cases" ? 3 : 4}">${rest}</td></tr>`,
+      `<tr class="api-row-rest" data-in="${row.id}" data-level="${level + 1}" hidden${level === 0 ? "" : " data-pagefind-ignore"}><td class="api-row__sign"></td><td colspan="${form === "fields" ? 4 : 3}">${rest}</td></tr>`,
     );
   }
   for (const group of groups) {
@@ -525,6 +579,28 @@ function row_html(
     }
   }
   return lines.join("");
+}
+
+const TABLE_COLUMNS = {
+  fields: ["Name", "Type", "Default", "What it does"],
+  bare: ["Name", "Type", "What it does"],
+  cases: ["Name", "Takes", "What it does"],
+} as const satisfies Record<TableForm, readonly string[]>;
+
+function table_bodies(
+  groups: readonly TypeRowGroup[],
+  context: TypeTableContext,
+  form: TableForm,
+): string {
+  return groups
+    .map(({ title, id, rows, isGiven: is_given = false }) => {
+      const heading =
+        title === undefined
+          ? ""
+          : `<tr class="api-row-group"><td class="api-row__sign"></td><th colspan="${TABLE_COLUMNS[form].length}" scope="rowgroup"><h3 class="api-member-group"${id === undefined ? "" : ` id="${id}"`}>${html(title)}</h3></th></tr>`;
+      return `<tbody>${heading}${rows.map((row) => row_html(row, 0, undefined, is_given, context, form)).join("")}</tbody>`;
+    })
+    .join("");
 }
 
 /**
@@ -537,22 +613,16 @@ export function renderTypeTable(
   context: TypeTableContext,
   form: TypeTableForm = "fields",
 ): string {
-  const columns =
-    form === "cases"
-      ? ["Name", "Takes", "What it does"]
-      : ["Name", "Type", "Default", "What it does"];
-  const bodies = groups.map(({ title, id, rows, isGiven: is_given = false }) => {
-    const heading =
-      title === undefined
-        ? ""
-        : `<tr class="api-row-group"><td class="api-row__sign"></td><th colspan="${columns.length}" scope="rowgroup"><h3 class="api-member-group"${id === undefined ? "" : ` id="${id}"`}>${html(title)}</h3></th></tr>`;
-    return `<tbody>${heading}${rows.map((row) => row_html(row, 0, undefined, is_given, context, form)).join("")}</tbody>`;
-  });
+  const rows = (used: TableForm): string => table_bodies(groups, context, used);
+  const has_defaults = /class="api-row__default">[^<]*<(?!\/td)/.test(
+    form === "fields" ? rows(form) : "",
+  );
+  const used: TableForm = form === "fields" && !has_defaults ? "bare" : form;
   return [
-    `<table aria-label="${html(label)}" class="api-type api-type--${form}">`,
+    `<table aria-label="${html(label)}" class="api-type api-type--${used}">`,
     '<thead><tr><td class="api-row__sign"><button aria-label="Open all rows" aria-pressed="false" class="api-type__all" type="button"></button></td>',
-    `${columns.map((column) => `<th scope="col">${column}</th>`).join("")}</tr></thead>`,
-    ...bodies,
+    `${TABLE_COLUMNS[used].map((column) => `<th scope="col">${column}</th>`).join("")}</tr></thead>`,
+    rows(used),
     "</table>",
   ].join("");
 }

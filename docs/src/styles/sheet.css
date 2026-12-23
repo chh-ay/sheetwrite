@@ -1,6 +1,7 @@
 /* ---- The sheet --------------------------------------------------------------
    Pages laid out on the spreadsheet's own grid: the landing and the showcase
-   hub. A column is a tenth of the frame (a quarter on a narrow screen), a row
+   hub. The sheet runs from the row heads to the screen's right edge, with as
+   many columns as fit at about one width (four on a narrow screen); a row
    is one height, and every block starts and ends on both. A block of text is
    a merged cell (`.sw-cell`): it covers the lines under it, so no line runs
    through text and the lines show only in the empty cells. The lines belong
@@ -8,8 +9,6 @@
    background, and the rows run on to the screen's edges behind it. */
 
 .sw-sheet-page {
-  /* The page's content column; the site header shares its edges. */
-  --sw-frame-max: var(--sw-sheet-frame-max);
   --sheet-columns: 10;
   --sheet-row: var(--sw-sheet-row);
   /* A cell's text stands this far from the cell's left line. */
@@ -41,10 +40,11 @@
 .sw-sheet-ruler > div {
   display: grid;
   grid-template-columns: repeat(var(--sheet-columns), minmax(0, 1fr));
-  width: min(var(--sw-frame-max), calc(100% - 2 * var(--sw-page-inset)));
+  /* The letters past the last column wrap under the ruler's edge. */
+  grid-auto-rows: var(--sheet-row);
   height: var(--sheet-row);
-  margin: 0 auto;
-  border-right: var(--sw-hairline) solid var(--sw-border);
+  margin-inline-start: var(--sw-gutter);
+  overflow: hidden;
   color: var(--sw-fg-muted);
   font: var(--sw-weight-medium) var(--sw-text-eyebrow) / var(--sheet-row) var(--sw-font-mono);
   text-align: center;
@@ -57,14 +57,37 @@
 .sw-sheet {
   position: relative;
   flex: 1;
-  width: min(var(--sw-frame-max), calc(100% - 2 * var(--sw-page-inset)));
-  margin: 0 auto;
+  margin-inline-start: var(--sw-gutter);
   padding-bottom: calc(3 * var(--sheet-row));
-  /* The column lines, and the line that closes the last column. */
-  background:
-    linear-gradient(var(--sheet-line), var(--sheet-line)) right / var(--sw-hairline) 100% no-repeat,
-    linear-gradient(90deg, var(--sheet-line) var(--sw-hairline), transparent var(--sw-hairline)) 0
-      0 / calc(100% / var(--sheet-columns)) 100%;
+  /* The column lines. */
+  background: linear-gradient(
+      90deg,
+      var(--sheet-line) var(--sw-hairline),
+      transparent var(--sw-hairline)
+    )
+    0 0 / calc(100% / var(--sheet-columns)) 100%;
+}
+
+/* More columns, not wider ones, on a wider screen. */
+@media (min-width: 95rem) {
+  .sw-sheet-page {
+    --sheet-columns: 12;
+  }
+}
+@media (min-width: 107rem) {
+  .sw-sheet-page {
+    --sheet-columns: 14;
+  }
+}
+@media (min-width: 131rem) {
+  .sw-sheet-page {
+    --sheet-columns: 18;
+  }
+}
+@media (min-width: 181rem) {
+  .sw-sheet-page {
+    --sheet-columns: 26;
+  }
 }
 
 /* The row lines, from one edge of the screen to the other. */
@@ -109,11 +132,7 @@
 
   .sw-sheet-ruler > div,
   .sw-sheet {
-    width: 100%;
-  }
-
-  .sw-sheet-ruler > div {
-    border-right: 0;
+    margin-inline-start: 0;
   }
 
   .sw-sheet-ruler span:nth-child(n + 5) {

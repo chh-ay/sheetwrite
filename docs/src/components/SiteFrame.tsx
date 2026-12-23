@@ -1,3 +1,4 @@
+import type { ApiHead } from "@docs/lib/api-head.js";
 import type { DocsTabId } from "@docs/lib/navigation.js";
 import { MIN_OUTLINE_ENTRIES, type OutlineItem } from "@docs/lib/outline.js";
 import { Show } from "solid-js";
@@ -16,6 +17,8 @@ interface SiteFrameProps {
   readonly activeHref?: string;
   /** The page's outline: with it the formula bar says where the reader is, and opens the outline. */
   readonly outline?: readonly OutlineItem[];
+  /** An API symbol page: the bar holds the symbol, or searches its rows. */
+  readonly api?: ApiHead;
 }
 
 /**
@@ -46,8 +49,15 @@ export function SiteFrame(props: SiteFrameProps) {
             <ThemeToggle />
           </div>
         </div>
-        <Show when={outline().length >= MIN_OUTLINE_ENTRIES}>
-          <FormulaBar outline={outline()} />
+        <Show
+          fallback={
+            <Show when={props.api !== undefined || outline().length >= MIN_OUTLINE_ENTRIES}>
+              <FormulaBar api={props.api} outline={outline()} />
+            </Show>
+          }
+          when={props.api?.find}
+        >
+          {(row_word) => <RowSearch api={props.api} rowWord={row_word()} />}
         </Show>
       </header>
       <nav aria-label="Site" class="sw-sheet-tabs">
@@ -62,27 +72,72 @@ export function SiteFrame(props: SiteFrameProps) {
 
 /**
  * The formula bar of a page: the number and the name of the section being
- * read, as a sheet's bar shows the selected cell. It opens the outline.
- * While a sheet on the page has the focus, it shows that sheet's cell.
+ * read, as a sheet's bar shows the selected cell. It opens the outline. On an
+ * API page it holds the symbol until the reader moves on, or selects a row.
  */
-function FormulaBar(props: { readonly outline: readonly OutlineItem[] }) {
+function FormulaBar(props: { readonly outline: readonly OutlineItem[]; readonly api?: ApiHead }) {
+  const line = () => (
+    <>
+      <span
+        class="sw-formula-bar__name"
+        data-bar-name={props.api?.bar.name ?? ""}
+        data-fits={props.api === undefined ? undefined : ""}
+      >
+        {props.api?.bar.name ?? 1}
+      </span>
+      <span aria-hidden="true" class="sw-formula-bar__fx">
+        {props.api === undefined ? "fx" : "ts"}
+      </span>
+      <Show when={props.api === undefined}>
+        <span class="sw-visually-hidden">On this page: </span>
+      </Show>
+      <span class="sw-formula-bar__text" data-bar-text={props.api?.bar.text ?? ""}>
+        {props.api?.bar.text ?? props.outline[0]?.label}
+      </span>
+    </>
+  );
   return (
-    <details class="sw-formula-bar" data-pagefind-ignore>
-      <summary>
-        <span class="sw-formula-bar__name" data-bar-name>
-          1
+    <Show
+      fallback={
+        <div class="sw-formula-bar" data-pagefind-ignore>
+          <div class="sw-formula-bar__line">{line()}</div>
+        </div>
+      }
+      when={props.outline.length >= MIN_OUTLINE_ENTRIES}
+    >
+      <details class="sw-formula-bar" data-pagefind-ignore>
+        <summary class="sw-formula-bar__line">{line()}</summary>
+        <nav aria-label="On this page" class="sw-formula-bar__outline">
+          <OutlineLinks items={props.outline} />
+        </nav>
+      </details>
+    </Show>
+  );
+}
+
+/** The formula bar over a long table: it finds a row, and the name box counts them (lib/type-table.ts). */
+function RowSearch(props: { readonly rowWord: string; readonly api?: ApiHead }) {
+  const count = () =>
+    (props.api?.nearby.links ?? []).reduce((sum, link) => sum + (link.count ?? 0), 0);
+  return (
+    <search class="sw-formula-bar" data-pagefind-ignore>
+      <label class="sw-formula-bar__line">
+        <span aria-live="polite" class="sw-formula-bar__name" data-row-count>
+          {count()}
         </span>
         <span aria-hidden="true" class="sw-formula-bar__fx">
           fx
         </span>
-        <span class="sw-visually-hidden">On this page: </span>
-        <span class="sw-formula-bar__text" data-bar-text>
-          {props.outline[0]?.label}
-        </span>
-      </summary>
-      <nav aria-label="On this page" class="sw-formula-bar__outline">
-        <OutlineLinks items={props.outline} />
-      </nav>
-    </details>
+        <span class="sw-visually-hidden">Find an {props.rowWord}</span>
+        <input
+          autocomplete="off"
+          class="sw-formula-bar__text"
+          data-find-row
+          placeholder={`Find an ${props.rowWord}, for example chart`}
+          spellcheck={false}
+          type="search"
+        />
+      </label>
+    </search>
   );
 }

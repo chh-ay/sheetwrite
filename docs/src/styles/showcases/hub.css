@@ -1,13 +1,9 @@
 /* The showcase hub (routes/showcases.index.tsx): every showcase by name under
    the question it answers and, on a wide screen, the selected one's sheet
-   beside the list, as large as the first screen allows. The page has one
-   container, the sheet's frame; the list and the preview's heading are
+   beside the list, to the screen's right edge and the sheet tabs. The page has
+   one container, the sheet's frame; the list and the preview's heading are
    separated from it by space alone. */
 .sw-hub-page {
-  /* The showcase pages' frame, which the site header shares: a row opens its
-     showcase with the header and the page's edge where they were. */
-  --sw-frame-max: var(--sw-showcase-frame-max);
-
   min-height: 100vh;
   background: var(--sw-surface-0);
   color: var(--sw-fg);
@@ -19,24 +15,17 @@
 }
 
 .sw-hub {
-  /* Leave room for the heading and fit the 3:2 capture without letterboxing. */
+  /* From the preview's heading to the sheet tabs. */
   --sw-hub-sheet-height: max(
     var(--sw-showcase-grid-min),
-    100svh - var(--sw-header-height) - var(--sw-sheet-tabs-height) - 2 * var(--sw-space-related) -
+    100svh - var(--sw-header-height) - var(--sw-sheet-tabs-height) - var(--sw-space-related) -
       var(--sw-space-12)
-  );
-  --sw-hub-width: calc(
-    var(--sw-hub-list-width) + var(--sw-space-group) + 1.5 * var(--sw-hub-sheet-height)
-  );
-  --sw-page-inset: max(
-    var(--sw-page-gutter),
-    (100% - min(var(--sw-frame-max), var(--sw-hub-width))) / 2
   );
   display: grid;
   grid-template-columns: var(--sw-hub-list-width) minmax(0, 1fr);
-  gap: var(--sw-space-group);
+  gap: var(--sw-space-related);
   align-items: start;
-  padding: var(--sw-space-related) var(--sw-page-inset) var(--sw-space-group);
+  padding: var(--sw-space-related) 0 0 var(--sw-gutter);
 }
 
 /* ---- The list ---------------------------------------------------------------
@@ -150,6 +139,7 @@
 }
 
 .sw-hub-preview__head {
+  padding-inline-end: var(--sw-space-4);
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   gap: 0 var(--sw-space-card);
@@ -192,16 +182,22 @@
   position: relative;
   display: block;
   overflow: hidden;
-  border: var(--sw-hairline) solid var(--sw-border);
-  border-radius: var(--sw-radius-surface);
+  /* The still's shape where the width is short, else the height there is. */
+  width: 100%;
+  aspect-ratio: 3 / 2;
+  max-height: var(--sw-hub-sheet-height);
+  border: solid var(--sw-border);
+  border-width: var(--sw-hairline) 0 0 var(--sw-hairline);
   background: var(--sw-surface-1);
 }
 
-/* The still's intrinsic aspect ratio sizes the link, even while it is hidden. */
+/* The still stands where the live sheet will: at the same scale, from the same corner. */
 .sw-hub-preview__frame > img {
   display: block;
   width: 100%;
-  height: auto;
+  height: 100%;
+  object-fit: contain;
+  object-position: top left;
   pointer-events: none;
 }
 

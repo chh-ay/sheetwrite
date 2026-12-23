@@ -1,9 +1,9 @@
+import type { ApiHead } from "@docs/lib/api-head.js";
 import {
   TAB_LANDING_PAGES,
   type DocumentNeighbours,
   documentNeighbours,
   nearestNavigationItem,
-  type PageGroup,
   pageGroup,
   tabForHref,
 } from "@docs/lib/navigation.js";
@@ -11,8 +11,6 @@ import type { OutlineItem } from "@docs/lib/outline.js";
 import { editUrl, reportProblemUrl } from "@docs/lib/page-links.js";
 import { For, type JSX, Show } from "solid-js";
 
-import { DOCS_CARD_ART } from "../art/docs-art.js";
-import { SECTION_HEADER_ART } from "../art/docs-pictures.js";
 import type { IconName } from "../icons/icon-names.js";
 import { Island } from "../islands/Island.js";
 import { ApiSymbolFilter, MINIMUM_FILTERABLE_CARDS } from "./ApiSymbolFilter.js";
@@ -30,9 +28,11 @@ import { TableOfContents } from "./TableOfContents.js";
 
 interface DocsShellProps {
   readonly activeHref?: string;
+  /** What the head of an API symbol page shows. */
+  readonly api?: ApiHead;
   readonly children: JSX.Element;
   readonly description: string;
-  /** Declaration kind of an API symbol page, shown as a chip beside the title. */
+  /** Declaration kind of an API symbol page, named over the title. */
   readonly kind?: string;
   /** The page's outline from the build. */
   readonly outline?: readonly OutlineItem[];
@@ -115,16 +115,6 @@ function eyebrow_for(
   return eyebrow.label.toLowerCase() === title.toLowerCase() ? undefined : eyebrow;
 }
 
-/** A section page's illustration beside its title (art/docs-pictures.ts); nothing elsewhere. */
-function SectionArt(props: { readonly href: string | undefined }) {
-  const Art = DOCS_CARD_ART[SECTION_HEADER_ART[props.href ?? ""] ?? ""];
-  return Art === undefined ? null : (
-    <div class="sw-section-art">
-      <Art />
-    </div>
-  );
-}
-
 /**
  * A title that is one code name (`IndexedDbPendingCommitStorageErrorCode`,
  * `@sheetwrite/react/styles/dashboard.css`) gets places to wrap: after each
@@ -146,14 +136,28 @@ function WrappableTitle(props: { readonly title: string }): JSX.Element {
   );
 }
 
-/** The pages of the page's own group as cells beside its title; Contents opens the rest. */
-function Neighbours(props: { readonly group: PageGroup; readonly activeHref?: string }) {
+interface NeighboursProps {
+  readonly activeHref?: string;
+  readonly label: string;
+  /** What opens the cells where there is no room for them. */
+  readonly summary: string;
+  readonly pages: readonly {
+    readonly label: string;
+    readonly href: string;
+    readonly count?: number;
+  }[];
+  /** Pages left out, which Contents lists. */
+  readonly hidden?: number;
+}
+
+/** What stands beside this page, as cells beside its title. */
+function Neighbours(props: NeighboursProps) {
   return (
-    <nav aria-label={props.group.label} class="sw-neighbours" data-pagefind-ignore>
+    <nav aria-label={props.label} class="sw-neighbours" data-pagefind-ignore>
       <details>
-        <summary>More in {props.group.label}</summary>
+        <summary>{props.summary}</summary>
         <ul>
-          <For each={props.group.pages}>
+          <For each={props.pages}>
             {(page) => (
               <li>
                 <a
@@ -161,14 +165,17 @@ function Neighbours(props: { readonly group: PageGroup; readonly activeHref?: st
                   href={page.href}
                 >
                   {page.label}
+                  <Show when={page.count}>
+                    {(count) => <span class="sw-neighbours__count">{count()}</span>}
+                  </Show>
                 </a>
               </li>
             )}
           </For>
-          <Show when={props.group.hidden > 0}>
+          <Show when={(props.hidden ?? 0) > 0}>
             <li>
               <button data-open-contents type="button">
-                {props.group.hidden} more
+                {props.hidden} more
               </button>
             </li>
           </Show>
@@ -192,6 +199,7 @@ export function DocsShell(props: DocsShellProps) {
     <div class={`sw-docs${props.kind === undefined ? "" : " sw-docs--api"}`}>
       <SiteFrame
         activeHref={props.activeHref}
+        api={props.api}
         outline={props.reserveOutline === true ? outline : []}
         section={tab}
       />
@@ -212,11 +220,12 @@ export function DocsShell(props: DocsShellProps) {
                   <Show when={glyph === undefined && eyebrow().icon}>
                     {(icon) => <Icon name={icon()} />}
                   </Show>
-                  {eyebrow().label}
+                  <Show fallback={eyebrow().label} when={title_package && props.kind}>
+                    {(kind) => `Reference: ${kind()} of ${eyebrow().label}`}
+                  </Show>
                 </p>
               )}
             </Show>
-            <SectionArt href={props.activeHref} />
             <h1>
               <Show when={glyph}>
                 {(name) => <Glyph class="sw-document__glyph" name={name()} />}
@@ -224,21 +233,42 @@ export function DocsShell(props: DocsShellProps) {
               <span data-pagefind-meta="title">
                 <WrappableTitle title={title_main} />
               </span>
-              <Show when={props.kind}>
-                {(kind) => (
-                  <span class="api-status" data-kind={kind()} data-pagefind-ignore>
-                    {kind()}
-                  </span>
-                )}
-              </Show>
             </h1>
-            {/* Symbol pages repeat this sentence as the body's opening summary. */}
-            <Show when={title_package === undefined}>
-              <p class="sw-document__lead">{props.description}</p>
+            <Show fallback={<p class="sw-document__lead">{props.description}</p>} when={props.api}>
+              {(api) => (
+                <>
+                  <p class="sw-document__lead" innerHTML={api().lead} />
+                  <Show when={api().syntax}>
+                    {(syntax) => <p class="sw-document__syntax" innerHTML={syntax()} />}
+                  </Show>
+                </>
+              )}
             </Show>
           </div>
-          <Show when={pageGroup(props.activeHref)}>
-            {(group) => <Neighbours activeHref={props.activeHref} group={group()} />}
+          <Show
+            fallback={
+              <Show when={pageGroup(props.activeHref)}>
+                {(group) => (
+                  <Neighbours
+                    activeHref={props.activeHref}
+                    hidden={group().hidden}
+                    label={group().label}
+                    pages={group().pages}
+                    summary={`More in ${group().label}`}
+                  />
+                )}
+              </Show>
+            }
+            when={props.api}
+          >
+            {(api) => (
+              <Neighbours
+                activeHref={props.activeHref}
+                label={api().nearby.label}
+                pages={api().nearby.links}
+                summary={api().nearby.label}
+              />
+            )}
           </Show>
         </header>
         <Show when={symbol_count >= MINIMUM_FILTERABLE_CARDS}>

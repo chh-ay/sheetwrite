@@ -7,11 +7,6 @@
    frame's edges; text keeps its reading measure inside it, beside a picture
    where it has one. */
 .sw-showcase {
-  /* The page frame, which the site header shares: up to 120rem, wide enough
-     for a working grid, not so wide that it fills thousands of pixels with
-     empty rows. */
-  --sw-frame-max: var(--sw-showcase-frame-max);
-
   min-height: 100vh;
   /* Clip without making the page a scroll container: the header and code
      aside stick to the viewport. */
@@ -21,11 +16,9 @@
 }
 
 .sw-showcase__page {
-  --sw-page-inset: max(var(--sw-page-gutter), (100% - var(--sw-frame-max)) / 2);
-
   display: grid;
   gap: var(--sw-space-related);
-  padding: var(--sw-space-related) var(--sw-page-inset) var(--sw-space-section);
+  padding: var(--sw-space-related) var(--sw-cell-start) var(--sw-space-section);
 }
 
 /* The head: the way back, then the showcase's name with what to do in it on
@@ -113,6 +106,11 @@
 :root[data-embed] .sw-showcase__page {
   display: block;
   padding: 0;
+}
+
+/* No column for the steps, which are left out here. */
+:root[data-embed] .sw-showcase__demo:has(> .sw-showcase__try) {
+  display: block;
 }
 
 /* The hub supplies the outer frame for both the still and the live sheet. */

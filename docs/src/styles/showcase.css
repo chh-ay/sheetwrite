@@ -273,14 +273,9 @@
     padding: clamp(var(--sw-space-4), 2vw, var(--sw-space-8)) 0 var(--sw-space-16);
   }
 
-  /* Workbench pages take the showcases' 120rem frame, which the site header
-     shares. */
-  .sw-showcase-frame--workbench {
-    --sw-frame-max: 120rem;
-  }
-
+  /* Workbench pages take the whole width, as the showcases do. */
   .sw-showcase-frame--workbench .sw-showcase-page {
-    width: min(100% - 2 * var(--sw-page-gutter), var(--sw-frame-max));
+    width: calc(100% - 2 * var(--sw-cell-start));
   }
 
   .sw-showcase-page__eyebrow {

@@ -111,38 +111,6 @@
   margin: var(--sw-space-6) 0;
 }
 
-/* A section page's illustration beside its title; phones skip it. */
-.sw-section-art {
-  display: none;
-}
-
-@media (min-width: 52rem) {
-  .sw-document__header:has(> .sw-section-art) {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 17rem;
-    column-gap: var(--sw-space-8);
-    align-items: center;
-  }
-
-  .sw-document__header:has(> .sw-section-art) > :not(.sw-section-art) {
-    grid-column: 1;
-  }
-
-  .sw-section-art {
-    display: block;
-    grid-column: 2;
-    grid-row: 1 / span 4;
-    overflow: clip;
-    border: var(--sw-hairline) solid var(--sw-border);
-    border-radius: var(--sw-radius-surface);
-  }
-
-  .sw-section-art > .sw-art {
-    height: auto;
-    aspect-ratio: 2 / 1;
-  }
-}
-
 /* ---- Blueprint figures (art/blueprint.tsx) ----------------------------------- */
 /* Each drawing sits on its own dotted canvas inside the figure frame, on docs
    pages and showcases; the note or caption sits under the canvas, on the

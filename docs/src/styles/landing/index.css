@@ -70,7 +70,7 @@
 }
 
 .sw-lp-row__summary {
-  grid-column: span 4;
+  grid-column: 4 / -4;
   color: var(--sw-fg-muted);
   font-size: var(--sw-text-small);
   line-height: var(--row-line);

@@ -501,6 +501,45 @@ test("a type's rows open in place, the selected one stands in the formula bar, a
   await expect(limits).toHaveAttribute("aria-expanded", "true");
 });
 
+test("the formula bar over the document operations finds a row by its name or its sentence", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/docs/api/core/document-op/");
+  await waitForHydration(page);
+  const table = page.getByRole("table", { name: "DocumentOp" });
+  const find = page.getByRole("searchbox", { name: "Find an operation" });
+  await expect(table.getByRole("button", { name: '"set"', exact: true })).toBeVisible();
+  await find.fill("clear range");
+  await expect(table.getByRole("button", { name: '"clearRange"', exact: true })).toBeVisible();
+  await expect(table.getByRole("button", { name: '"set"', exact: true })).toBeHidden();
+  // A group without a match goes with its heading.
+  await expect(table.getByRole("heading", { name: "Sheets", exact: true })).toBeHidden();
+  await find.fill("");
+  await expect(table.getByRole("heading", { name: "Sheets", exact: true })).toBeVisible();
+});
+
+test("on a wide screen a type's table reaches the edge, and a live sheet the outline", async ({
+  page,
+}) => {
+  const width = 2377;
+  await page.setViewportSize({ width, height: 1000 });
+  const edges = (selector: string) =>
+    page
+      .locator(selector)
+      .first()
+      .evaluate((element) => {
+        const { left, right } = element.getBoundingClientRect();
+        return { left: Math.round(left), right: Math.round(right) };
+      });
+  await page.goto("/docs/api/core/grid-options/");
+  expect((await edges(".api-type")).right).toBe(
+    await page.evaluate(() => document.documentElement.clientWidth),
+  );
+  await page.goto("/docs/start/first-grid/");
+  expect((await edges(".sw-live-grid")).right).toBe((await edges(".sw-toc")).left);
+});
+
 /** The first Pagefind query loads the index; a cold load can take a while in CI. */
 const SEARCH_TIMEOUT_MS = 15_000;
 

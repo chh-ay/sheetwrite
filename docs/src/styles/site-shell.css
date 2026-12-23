@@ -230,6 +230,10 @@ details[open] > summary > .sw-disclosure-icon {
 .sw-docs .sw-prose blockquote {
   max-width: var(--sw-measure-prose);
 }
+/* The rows of a figure are no running text. */
+.sw-docs .sw-prose figure li {
+  max-width: none;
+}
 /* Plain Markdown disclosures (formula contracts, long examples) use the
    sprite chevron instead of the browser's triangle. Classed disclosures (API
    members, evidence rows) draw their own. */
@@ -489,12 +493,6 @@ details[open] > summary > .sw-disclosure-icon {
   }
   .sw-tabs__list [role="tab"] {
     min-height: var(--sw-target-coarse);
-  }
-  /* A symbol's member index: 44 px pill links. */
-  .sw-prose .api-member-index a {
-    display: inline-flex;
-    min-height: var(--sw-target-coarse);
-    align-items: center;
   }
   /* A link that is a whole list item or paragraph ("See also", next steps,
      "Read the notes", from mark_link_rows in lib/mdx-pipeline.ts), a release's

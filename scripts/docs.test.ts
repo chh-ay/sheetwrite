@@ -325,6 +325,37 @@ describe("API reference pages", () => {
     });
   });
 
+  it.each([
+    ["Case-sensitive match (default false).", "`false`", "Case-sensitive match."],
+    ["Extra rows on each edge. Defaults to 6; use 0 for none.", "`6`", "Extra rows on each edge."],
+    [
+      "The cell of its corner; default: the active cell.",
+      "the active cell",
+      "The cell of its corner.",
+    ],
+    [
+      "Distance from the left edge, in CSS pixels; default 0.",
+      "`0`",
+      "Distance from the left edge, in CSS pixels.",
+    ],
+    ["A checkbox column (off by default), with a box.", "off", "A checkbox column, with a box."],
+    [
+      'Across each row (`"rows"`, the default).',
+      '`"rows"`',
+      'Across each row (`"rows"`, the default).',
+    ],
+    ["Opens a target. `open` (default) opens a tab.", "`open`", "Opens a target."],
+    [
+      "Restrict to a sheet (defaults to the active sheet).",
+      "the active sheet",
+      "Restrict to a sheet.",
+    ],
+  ])("a default that the comment names goes into its column: %s", (comment, standard, about) => {
+    const text = rowText(comment);
+    expect(text.standard).toBe(standard);
+    expect(text.about).toBe(about);
+  });
+
   it("a union of named objects is a table of its cases, each with its comment and what it takes", async () => {
     const change = api_export(
       "Change",

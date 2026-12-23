@@ -19,6 +19,7 @@ import {
 import type { API, Project } from "typescript/async";
 import { createFileSystemLayer } from "typescript/fs";
 
+import type { ApiHead } from "../docs/src/lib/api-head.js";
 import { apiAnchor as anchor, apiPageSlugs } from "../docs/src/lib/api-page-slugs.js";
 import { glyphMarkup, type GlyphName } from "../docs/src/lib/glyphs.js";
 import { MOVED_PAGES, type MovedPage } from "../docs/src/lib/moved-pages.js";
@@ -1005,7 +1006,12 @@ function render_function_fields(
           parts.parameters.get(name) ?? field_type_summary(type_of(field), pkg, routes),
       };
     });
-    blocks.push("## Parameters", "", renderTypeTable("Parameters", [{ rows }], context), "");
+    blocks.push(
+      table_heading("Parameters"),
+      "",
+      renderTypeTable("Parameters", [{ rows }], context),
+      "",
+    );
   }
   if (!returns_nothing(fields.returns)) {
     const text = parts.returns ?? field_type_summary(fields.returns, pkg, routes);
@@ -1103,6 +1109,14 @@ function member_tasks(
   if (tasks === undefined) return undefined;
   const placed = new Set(tasks.flatMap((task) => task.members));
   return members.every((member) => placed.has(member.name)) ? tasks : undefined;
+}
+
+/**
+ * The heading of a page's main table. The table follows the page's head and
+ * needs no title for the eye; links, the outline and a screen reader do.
+ */
+function table_heading(title: string): string {
+  return `<h2 class="sw-visually-hidden" id="${anchor(title)}">${title}</h2>`;
 }
 
 /** What a member's comment says beside its text: examples, related links, what it returns and throws. */
@@ -1206,25 +1220,16 @@ function render_members(
         rows.filter((each) => each.name === name).map(({ row }) => row),
       ),
     }));
-    const links = groups.map(
-      ({ title, id, rows: listed }) =>
-        `<li><a href="#${id}">${html(title)}</a> <span>${listed.length}</span></li>`,
+    return [table_heading("Members"), "", renderTypeTable(item.name, groups, context), ""].join(
+      "\n",
     );
-    return [
-      "## Members",
-      "",
-      `<nav class="api-member-index api-member-index--tasks" aria-label="Members by task" data-pagefind-ignore><ul>${links.join("")}</ul></nav>`,
-      "",
-      renderTypeTable(item.name, groups, context),
-      "",
-    ].join("\n");
   }
   const groups = MEMBER_GROUPS.flatMap((title) => {
     const listed = rows.filter((each) => each.group === title).map(({ row }) => row);
     return listed.length === 0 ? [] : [{ title, rows: listed, isGiven: is_given }];
   });
   return [
-    "## Members",
+    table_heading("Members"),
     "",
     // One kind of member needs no heading of its own.
     renderTypeTable(
@@ -1266,7 +1271,7 @@ function render_cases(
           rows: task.members.flatMap((name) => rows.find((each) => each.name === name)?.row ?? []),
         }));
   return [
-    "## Variants",
+    table_heading("Variants"),
     "",
     renderTypeTable(
       item.name,
@@ -1331,6 +1336,86 @@ function symbol_route(pkg: ApiPackage, entry: ApiEntryPoint, item: ApiExport): s
   return `/docs/${symbolPagePath(pkg, entry, item)}/`;
 }
 
+/** Cells beside an API page's title, itself and "All of …" included. */
+const MOST_NEARBY = 8;
+
+/** The names of our types in a row or a signature, in the order they stand there. */
+function named_types(words: readonly TypeWord[]): string[] {
+  return words.filter((piece) => piece.role === "type").map((piece) => piece.text);
+}
+
+/**
+ * The head of a symbol's page. Its neighbours are what the symbol's own
+ * comment and declaration name: `@see`, then the types in its signature or
+ * its fields. A table in groups shows its groups there instead.
+ */
+function api_head(
+  pkg: ApiPackage,
+  entry: ApiEntryPoint,
+  item: ApiExport,
+  shape: DeclarationShape,
+  lead: string,
+  parts: DocumentationParts,
+  routes: DocumentationLinkRoutes,
+): ApiHead {
+  const context = type_table_context(pkg, entry, item, routes);
+  const { call } = shape;
+  const plain = parseableDeclaration(item)
+    .replace(/^(?:export\s+)?(?:declare\s+)?(?:function\s+)?/, "")
+    .replace(/\s+/g, " ")
+    .replace(/;$/, "");
+  const label = entryLabel(pkg, entry);
+  const all = { label: `All of ${label}`, href: entry_route(pkg, entry) };
+  const tasks = API_MEMBER_TASKS[item.name];
+  const is_grouped =
+    tasks !== undefined &&
+    (shape.cases !== undefined || member_tasks(item, rendered_members(item)) !== undefined);
+  const see = [...item.documentation.matchAll(/@see\s+(?:\{@link\s+)?([\w$]+)(?=[\s|}]|$)/g)].map(
+    ([, name]) => name ?? "",
+  );
+  const types =
+    call === undefined
+      ? shape.members.flatMap((member) => named_types(member.field?.words ?? []))
+      : [
+          ...call.parameters.flatMap((field) => named_types(field.words)),
+          ...named_types(call.returns),
+        ];
+  const related = [...new Set([...see, ...types])]
+    .filter((name) => name !== item.name)
+    .flatMap((name) => {
+      const route = context.named(name)?.route;
+      return route === undefined ? [] : [{ label: name, href: route }];
+    });
+  const own = { label: item.name, href: symbol_route(pkg, entry, item) };
+  return {
+    lead: context.prose(lead.replace(/\s+/g, " ").trim()),
+    syntax:
+      call === undefined
+        ? undefined
+        : [
+            `<span class="tok-function">${html(item.name)}</span>`,
+            `(${call.parameters.map((field) => html(field.name)).join(", ")}) → `,
+            wordsHtml(call.returns, context),
+          ].join(""),
+    bar: {
+      name: item.name,
+      text:
+        item.kind === "interface" || item.kind === "class" ? `${item.kind} ${item.name}` : plain,
+    },
+    find: shape.cases !== undefined && is_grouped ? "operation" : undefined,
+    nearby: is_grouped
+      ? {
+          label: "Groups",
+          links: (tasks ?? []).map((task) => ({
+            label: task.task,
+            href: `#${shape.cases === undefined ? "members" : "cases"}-${anchor(task.task)}`,
+            count: task.members.length,
+          })),
+        }
+      : { label: "Related", links: [own, ...related.slice(0, MOST_NEARBY - 2), all] },
+  };
+}
+
 export async function renderSymbolPage(
   pkg: ApiPackage,
   entry: ApiEntryPoint,
@@ -1348,6 +1433,8 @@ export async function renderSymbolPage(
     routes,
   );
   const summary = resolve_documentation_links(parts.body, pkg, entry, item, routes);
+  // The head shows the first paragraph; the rest opens the page.
+  const [lead = "", ...paragraphs] = parts.body.split(/\n\s*\n/);
   const declaration = parseableDeclaration(item);
   await prepareDeclarationShapes([declaration]);
   const shape = declaration_shape(declaration);
@@ -1361,12 +1448,11 @@ export async function renderSymbolPage(
   const structured_variants = shape.variants.some((variant) => variant.includes("{"))
     ? shape.variants
     : [];
-  // One consistent model: the code section is always "Declaration", always
-  // pretty-printed. When no Members or Variants section tells the story, it is
-  // the page's primary content: it opens right under the summary, so the
-  // signature comes before the examples and fields. Otherwise it closes the
-  // page, collapsed.
-  const is_declaration_primary = shape.members.length === 0 && structured_variants.length === 0;
+  // A constant or a plain alias is its declaration, which opens the page. Any
+  // other symbol has its rows, and its short form stands under the title: the
+  // declaration closes the page, collapsed.
+  const is_declaration_primary =
+    fields === undefined && shape.members.length === 0 && structured_variants.length === 0;
   const declaration_section = [
     "## Declaration",
     "",
@@ -1389,10 +1475,11 @@ export async function renderSymbolPage(
         title.length > SEARCH_TITLE_LIMIT
           ? `${item.name} | ${label.replace(/^@sheetwrite\//, "")}`
           : undefined,
+      api: api_head(pkg, entry, item, shape, lead, parts, routes),
     }).trimEnd(),
     `<!-- api-export:${pkg.name}|${entry.subpath}|${item.name} -->`,
     "",
-    summary,
+    resolve_documentation_links(paragraphs.join("\n\n"), pkg, entry, item, routes),
     "",
     ...(is_declaration_primary ? declaration_section : []),
   ];

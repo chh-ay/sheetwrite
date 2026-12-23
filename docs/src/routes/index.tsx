@@ -36,8 +36,8 @@ import { Island } from "../islands/Island.js";
 import landingStylesheet from "@docs/styles/landing.css?url";
 
 /*
- * The product landing, laid out on a sheet: ten columns and rows of one
- * height, with each block of text a merged cell that covers the lines under
+ * The product landing, laid out on a sheet: columns of one width and rows of
+ * one height, with each block of text a merged cell that covers the lines under
  * it. The page is static; the hero's workbook, the architecture scene, the
  * story reel and the framework snippets are islands. The grid glow and the
  * install command's copy button are plain DOM (lib/landing.ts).
@@ -114,8 +114,8 @@ function count(amount: number): string {
   return amount.toLocaleString("en");
 }
 
-/** The sheet's column letters, as its header row: ten on a wide screen, four on a phone. */
-const COLUMN_LETTERS = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J"] as const;
+/** The letters of the sheet's header row; the ruler shows as many as the screen has columns. */
+const COLUMN_LETTERS = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"];
 const INSTALL_COMMAND = "npm i @sheetwrite/core";
 
 /** The rows that the landing snippets show, beside the code. */

@@ -974,7 +974,10 @@ export interface WorkbookSnapshot {
   sheets: SheetSnapshot[];
 }
 
-/** Exhaustive serializable operation union for workbook mutations. */
+/**
+ * One change to a document, as plain data. A transaction holds a list of them,
+ * and so do undo, saving and syncing.
+ */
 export type DocumentOp =
   /**
    * Write a cell's value, reference or formula. `style` replaces the cell's

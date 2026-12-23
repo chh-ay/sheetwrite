@@ -160,8 +160,8 @@ function install_outline(): void {
 
   const rail = outlines.find((outline) => outline.matches(".sw-toc"));
   const bar = document.querySelector<HTMLDetailsElement>("details.sw-formula-bar");
-  const bar_name = bar?.querySelector("[data-bar-name]");
-  const bar_text = bar?.querySelector("[data-bar-text]");
+  const bar_name = bar?.querySelector<HTMLElement>("[data-bar-name]");
+  const bar_text = bar?.querySelector<HTMLElement>("[data-bar-text]");
   bar?.addEventListener("click", (event) => {
     if (event.target instanceof Element && event.target.closest("a") !== null) bar.open = false;
   });
@@ -184,12 +184,19 @@ function install_outline(): void {
     const rail_links = Array.from(rail?.querySelectorAll<HTMLAnchorElement>("li a") ?? []);
     const bar_links = Array.from(bar?.querySelectorAll<HTMLAnchorElement>("li a") ?? []);
     let current = rail_links[0];
-    let row = 1;
+    let row = 0;
+    let has_moved_on = false;
     for (const link of rail_links) {
       const target = target_of(link);
       if (target === null || target.getBoundingClientRect().top > line) break;
-      // The rows of the page are its sections: a heading inside one keeps its number.
-      if (link !== rail_links[0] && link.parentElement?.dataset.depth === "0") row += 1;
+      has_moved_on = window.scrollY > 0;
+      // The rows of the page are its sections: a heading inside one keeps its
+      // number, and an API page's main table has none.
+      if (
+        link.parentElement?.dataset.depth === "0" &&
+        !target.classList.contains("sw-visually-hidden")
+      )
+        row += 1;
       current = link;
     }
     for (const link of rail_links) {
@@ -203,8 +210,12 @@ function install_outline(): void {
     // A selected row of a type's table keeps the bar (lib/type-table.ts).
     const holds_row = bar?.hasAttribute("data-holds-row") ?? false;
     if (bar_name && bar_text && current !== undefined && !holds_row) {
-      bar_name.textContent = String(row);
-      bar_text.textContent = current.textContent;
+      // An API page's bar holds its symbol until the reader is past the head.
+      const { barName: symbol } = bar_name.dataset;
+      const holds_symbol = Boolean(symbol) && (row === 0 || !has_moved_on);
+      bar_name.textContent = holds_symbol ? (symbol ?? "") : String(Math.max(row, 1));
+      bar_text.textContent = holds_symbol ? (bar_text.dataset.barText ?? "") : current.textContent;
+      bar_name.toggleAttribute("data-fits", holds_symbol);
     }
     // A long outline scrolls inside its sticky column: the entry being read
     // stays in view there. Only a change of entry moves the rail, so a reader

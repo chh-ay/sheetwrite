@@ -60,13 +60,18 @@ function find_element(
 
 /**
  * The outline of a page's content: h2 and h3 headings with ids, and member
- * rows on API pages without their own member index. On a page with a member
- * index, the group headings stand in for the rows. A
- * member's inner headings and search anchors are left out.
+ * rows on API pages whose rows are not grouped by task. Where they are, the
+ * group headings stand in for the rows. A member's inner headings and search
+ * anchors are left out.
  */
 function collect_outline(tree: HastElement): OutlineItem[] {
   const lists_members =
-    find_element(tree, (node) => has_class(node, "api-member-index")) === undefined;
+    find_element(
+      tree,
+      (node) =>
+        has_class(node, "api-member-group") &&
+        /^(?:members|cases)-/.test(String(node.properties?.id ?? "")),
+    ) === undefined;
   const collected: OutlineItem[] = [];
   const visit = (node: HastElement, inside_member: boolean): void => {
     for (const child of node.children ?? []) {

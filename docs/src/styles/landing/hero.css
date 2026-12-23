@@ -1,5 +1,5 @@
 /* ---- Hero ------------------------------------------------------------------
-   The copy in columns A to E, the live workbook in F to J. Every line of the
+   The copy in columns A to E, the live workbook from F to the edge. Every line of the
    copy is a whole number of rows tall, so the copy's cell ends on a row line
    however its text wraps. */
 
@@ -110,7 +110,7 @@
    mounts over it, and the table leaves once the app has painted. */
 
 .sw-hero-sheet {
-  grid-column: 6 / span 5;
+  grid-column: 6 / -1;
   min-width: 0;
   margin: 0;
   outline: 1px solid var(--sw-border-strong);
@@ -465,6 +465,17 @@
   color: var(--sw-fg-muted);
   font-size: var(--sw-text-caption);
   line-height: 1rem;
+}
+
+@media (min-width: 107rem) {
+  .sw-lp-facts dl > div {
+    grid-column: span 3;
+  }
+}
+@media (min-width: 131rem) {
+  .sw-lp-facts dl > div {
+    grid-column: span 4;
+  }
 }
 
 .sw-lp-facts__more {

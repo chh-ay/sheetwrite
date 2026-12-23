@@ -564,17 +564,6 @@ export const CARD_ART_NAMES: ReadonlySet<string> = new Set([
   "performance",
 ]);
 
-/** Section pages: the section card's illustration beside the page title. */
-export const SECTION_HEADER_ART: Readonly<Record<string, string>> = {
-  "/docs/start/": "getting-started",
-  "/docs/frameworks/": "frameworks",
-  "/docs/tutorials/": "tutorials",
-  "/docs/concepts/": "concepts",
-  "/docs/features/": "features",
-  "/docs/import-export/": "import-export",
-  "/docs/performance/": "performance",
-};
-
 /**
  * The Releases index and every release post show a release figure. This is
  * `RELEASES_HREF`, kept here so the release registry stays out of page bundles.
@@ -585,7 +574,6 @@ const RELEASES_PREFIX = "/docs/releases/";
 export function pageHasArt(href: string): boolean {
   return (
     (DOCS_PICTURE_PLACEMENTS[href] ?? []).some((placement) => "picture" in placement) ||
-    href in SECTION_HEADER_ART ||
     href.startsWith(RELEASES_PREFIX)
   );
 }

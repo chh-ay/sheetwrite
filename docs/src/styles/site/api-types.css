@@ -3,10 +3,14 @@
    opens like a group of rows in Excel; its sign stands in the row heads. */
 .sw-docs .sw-prose .api-type {
   display: table;
-  width: calc(100% + var(--sw-gutter) + 2 * var(--sw-cell-start));
+  /* A wide window gives its room to the text first, then to the types. */
+  --name-width: 21%;
+  --type-width: 27%;
+  --default-width: var(--sw-type-default-width);
+
+  width: calc(100% + var(--sw-gutter) + var(--sw-cell-start) + var(--sw-article-end));
   max-width: none;
-  margin: var(--sw-space-4) 0 var(--sw-space-12)
-    calc(-1 * (var(--sw-gutter) + var(--sw-cell-start)));
+  margin: var(--sw-space-4) 0 0 calc(-1 * (var(--sw-gutter) + var(--sw-cell-start)));
   overflow: visible;
   border: 0;
   border-collapse: separate;
@@ -38,19 +42,51 @@
   font: var(--sw-weight-semibold) var(--sw-text-small) / var(--sw-leading-ui) var(--sw-font-body);
 }
 .api-type thead th:nth-child(2) {
-  width: 21%;
+  width: var(--name-width);
 }
 .api-type thead th:nth-child(3) {
-  width: 27%;
+  width: var(--type-width);
 }
 .api-type thead th:nth-child(4) {
-  width: var(--sw-type-default-width);
+  width: var(--default-width);
 }
-.api-type--cases thead th:nth-child(2) {
-  width: 24%;
+.api-type--bare thead th:nth-child(4) {
+  width: auto;
 }
-.api-type--cases thead th:nth-child(3) {
-  width: 30%;
+.sw-docs .sw-prose :is(.api-type--cases, .api-type--bare) {
+  --default-width: 0px;
+}
+.sw-docs .sw-prose .api-type--cases {
+  --name-width: 24%;
+  --type-width: 30%;
+}
+@media (min-width: 80rem) {
+  .sw-docs .sw-prose .api-type {
+    --name-width: 17rem;
+    --type-width: 22rem;
+  }
+}
+@media (min-width: 110rem) {
+  .sw-docs .sw-prose .api-type {
+    --name-width: 19rem;
+    --type-width: 32rem;
+  }
+}
+@media (min-width: 140rem) {
+  .sw-docs .sw-prose .api-type {
+    --name-width: 22rem;
+    --type-width: 48rem;
+  }
+}
+/* The cell goes on to the edge; its text ends at a length the eye can follow. */
+@media (min-width: 80rem) {
+  .sw-docs .sw-prose .api-row > .api-row__about {
+    padding-inline-end: max(
+      var(--sw-space-3),
+      100vw - var(--sw-gutter) - var(--name-width) - var(--type-width) - var(--default-width) -
+        var(--sw-measure-cell)
+    );
+  }
 }
 .api-type--cases thead th:nth-child(4) {
   width: auto;
@@ -209,14 +245,6 @@
   margin: 0;
   scroll-margin-top: calc(var(--sw-header-height) + var(--sw-space-16));
 }
-/* The name box ends where the names end. */
-.sw-formula-bar[data-holds-row] .sw-formula-bar__name {
-  width: max-content;
-  max-width: 40%;
-  padding-inline-end: var(--sw-space-4);
-  overflow: hidden;
-  white-space: nowrap;
-}
 @media (hover: hover) {
   .api-row[data-opens]:hover .api-row__open,
   .api-row > th a:hover {
@@ -224,31 +252,10 @@
   }
 }
 
-/* Tasks of a long type, as cells. */
-.api-member-index--tasks ul {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(var(--sw-card-min), 1fr));
-  margin: 0;
-  padding: 0;
-  border: solid var(--sw-border);
-  border-width: var(--sw-hairline) 0 0 var(--sw-hairline);
-  list-style: none;
-}
-.sw-docs .sw-prose .api-member-index--tasks li {
-  display: flex;
-  justify-content: space-between;
-  margin: 0;
-  border: solid var(--sw-border);
-  border-width: 0 var(--sw-hairline) var(--sw-hairline) 0;
-  padding: var(--sw-space-2) var(--sw-space-3);
-  color: var(--sw-fg-muted);
-  font-size: var(--sw-text-small);
-}
-
 /* A phone: name and type on one line, the text below, the sign at the right. */
 @media (max-width: 42rem) {
   .sw-docs .sw-prose .api-type,
-  .api-type tbody {
+  .api-type tbody:not([hidden]) {
     display: block;
   }
   .api-type thead,

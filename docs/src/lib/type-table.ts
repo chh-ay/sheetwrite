@@ -1,7 +1,8 @@
 /**
  * The tables of a type's rows (scripts/docs-api-types.ts writes them). A row
  * opens in place, the selected row stands in the formula bar as TypeScript,
- * and a link to a row inside another opens the rows around it. The rows are
+ * and a link to a row inside another opens the rows around it. Where the bar
+ * searches the rows instead, it leaves those that match. The rows are
  * in the page from the start, so without script the closed ones stay hidden
  * and every type's name still leads to its page.
  */
@@ -26,7 +27,7 @@ function open_row(table: HTMLElement, row: HTMLElement, is_open: boolean): void 
 /** The formula bar shows the selected row; lib/shell.ts writes the section being read into it otherwise. */
 function show_in_bar(row: HTMLElement | undefined): void {
   const bar = document.querySelector<HTMLElement>(".sw-formula-bar");
-  if (bar === null) return;
+  if (bar === null || bar.querySelector("[data-find-row]") !== null) return;
   const name = bar.querySelector("[data-bar-name]");
   const text = bar.querySelector("[data-bar-text]");
   bar.toggleAttribute("data-holds-row", row !== undefined);
@@ -97,7 +98,44 @@ function handle_key_down(event: KeyboardEvent): void {
   if (event.key === "Escape") select_row(undefined);
 }
 
+/** Leaves the rows whose name or sentence has every word, and the groups that still have rows. */
+function find_rows(table: HTMLElement, field: HTMLInputElement): void {
+  const words = field.value.toLowerCase().split(/\s+/).filter(Boolean);
+  let shown = 0;
+  for (const body of table.querySelectorAll("tbody")) {
+    let shown_here = 0;
+    for (const row of body.querySelectorAll<HTMLElement>(`${ROW}[data-level="0"]`)) {
+      const text = row.textContent.toLowerCase();
+      const is_match = words.every((word) => text.includes(word));
+      if (!is_match) open_row(table, row, false);
+      row.hidden = !is_match;
+      if (is_match) shown_here += 1;
+    }
+    body.hidden = shown_here === 0;
+    shown += shown_here;
+  }
+  const count = document.querySelector("[data-row-count]");
+  if (count !== null) count.textContent = String(shown);
+  // The first match, when the reader searches from further down.
+  if (table.getBoundingClientRect().top < 0) table.scrollIntoView();
+}
+
+function install_row_search(): void {
+  const field = document.querySelector<HTMLInputElement>("[data-find-row]");
+  const table = document.querySelector<HTMLElement>(TABLE);
+  if (field === null || table === null) return;
+  field.addEventListener("input", () => find_rows(table, field));
+  // A row that a link leads to must be there.
+  window.addEventListener("hashchange", () => {
+    if (field.value === "") return;
+    field.value = "";
+    find_rows(table, field);
+    follow_fragment();
+  });
+}
+
 export function installTypeTables(): void {
+  install_row_search();
   document.addEventListener("click", handle_click);
   document.addEventListener("focusin", handle_focus_in);
   document.addEventListener("keydown", handle_key_down);
