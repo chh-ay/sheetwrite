@@ -25,7 +25,7 @@ fn write(store: &mut CellStore, sheet: u32, (row, column): Cell, source: &str) {
 
 /// Sets or removes marks, as the operation that an edit brings does.
 fn mark(store: &mut CellStore, changes: &[u32]) {
-    for change in changes.chunks_exact(4) {
+    for change in changes.as_chunks::<4>().0 {
         let id = format!("{}-{}", change[1], change[2]);
         let cell = a1(change[1], change[2]);
         let action = if change[3] == 1 {

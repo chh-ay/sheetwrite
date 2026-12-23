@@ -130,6 +130,13 @@ impl SizeBound {
         }
     }
 
+    pub(in crate::eval) const fn largest(self) -> Option<Extent> {
+        match self.0 {
+            Bound::Exactly(extent) | Bound::AtMost(extent) => Some(extent),
+            Bound::Unknown | Bound::TooLarge => None,
+        }
+    }
+
     pub(in crate::eval) const fn refuse_too_large(self) -> FormulaResult<()> {
         match self.0 {
             Bound::TooLarge => Err(FormulaError::Num),

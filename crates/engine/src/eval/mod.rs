@@ -54,10 +54,10 @@ mod range_products;
 mod range_reader;
 mod range_view;
 mod recompute;
+mod rectangles;
 mod reference;
 pub(crate) mod regex_patterns;
 mod shape;
-mod stale_readers;
 mod statistic_args;
 pub(crate) mod statistics;
 mod subtotal;
@@ -122,7 +122,8 @@ use matrix::{argument_range, range_from_ast, EvalMatrix};
 pub(crate) use matrix::{intersection_range, matrix_resource_stats, reset_matrix_resource_stats};
 pub(crate) use random::RandomSource;
 pub(crate) use range_operator::read_envelopes;
-use reference::{finish_runtime_reads, start_runtime_reads, RewriteAt, RewriteScope, RuntimeReads};
+pub(crate) use recompute::WaveRecord;
+use reference::{RewriteAt, RewriteScope};
 use shape::Extent;
 use statistic_args::StatisticCall;
 pub(crate) use statistic_args::{OrderedRange, OrderedRanges};
@@ -475,6 +476,10 @@ impl CellStore {
         };
         let _origin = place::FormulaOriginGuard::push(local);
         let calculation = not_loaded::Calculation::start();
+        let record = pass.results.waves.as_deref_mut();
+        let run = record
+            .filter(|_| entry.volatile() || entry.reads_at_runtime())
+            .map(|waves| waves.start(id, entry, &self.random));
         let result = if entry.has_spill_refs() {
             let resolved = self.resolve_spill_refs(ast, sheet, pass, 1);
             if range_from_ast(&resolved, self.name_scope(sheet)).is_some() {
@@ -487,6 +492,9 @@ impl CellStore {
         } else {
             self.eval_ast(ast, sheet, pass, 1)
         };
+        if let (Some(waves), Some(run)) = (pass.results.waves.as_deref_mut(), run) {
+            waves.finish(run, &self.random);
+        }
 
         if calculation.waits() {
             return Value::Error(FormulaError::Loading);

@@ -227,7 +227,7 @@ const fn is_single_cell(range: CellRange) -> bool {
 }
 
 /// The ranges runtime references resolved to in one anchor evaluation.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct RuntimeReads {
     pub(super) ranges: Vec<CellRange>,
     /// Past [`RUNTIME_READ_LIMIT`] the ranges are bounding ranges that can

@@ -12,11 +12,25 @@
 //! it keeps them, and the edit then brings the mark that makes this so for all.
 
 use super::*;
+use crate::formula_slots::FormulaBits;
+use crate::types::CellKey;
+
+/// Adds the spills to `needed` that hold cells of `blocked` and come after it.
+fn need_later_holders(data: &SheetData, blocked: SpillRange, needed: &mut FormulaBits) {
+    let holders = data.spill.complete_over(blocked.rect());
+    let later = holders
+        .into_iter()
+        .filter(|&anchor| anchor > blocked.anchor);
+    // A pivot table's output has no formula, and needs no mark.
+    for id in later.filter_map(|anchor| data.formulas.id(anchor)) {
+        needed.insert(id);
+    }
+}
 
 /// Out of line, so its callers share one copy.
 #[inline(never)]
-fn push_change(changes: &mut Vec<u32>, key: Option<AbsCellKey>, holds: u32) {
-    if let Some(key) = key {
+fn push_change(changes: &mut Vec<u32>, holder: Option<AbsCellKey>, holds: u32) {
+    if let Some(key) = holder {
         changes.extend_from_slice(&[key.sheet.raw(), key.row, key.column, holds]);
     }
 }
@@ -48,16 +62,7 @@ impl CellStore {
         let mut needed = FormulaBits::default();
         for data in &self.sheets {
             for blocked in data.spill.blocked_ranges() {
-                // A pivot table's output has no formula, and needs no mark.
-                let later = data
-                    .spill
-                    .complete_over(blocked.rect())
-                    .into_iter()
-                    .filter(|&anchor| anchor > blocked.anchor)
-                    .filter_map(|anchor| data.formulas.id(anchor));
-                for id in later {
-                    needed.insert(id);
-                }
+                need_later_holders(data, blocked, &mut needed);
             }
         }
 
@@ -73,22 +78,31 @@ impl CellStore {
         changes
     }
 
-    /// Clears the spills in `range` when they are all that keeps the spill of
-    /// `key` out of it and each has to give way. Returns whether it did.
-    #[inline(never)]
-    pub(super) fn evict_later_spills(
+    /// Clears the spills that are in the way of the `matrix` that the formula of `key`
+    /// spills, when nothing else is and each of them has to give way.
+    #[inline(always)]
+    pub(super) fn make_room(
         &mut self,
         key: AbsCellKey,
-        range: SpillRange,
-        affected: &mut FormulaWork,
+        matrix: &EvalMatrix,
         settle: &mut SpillSettle,
-    ) -> bool {
+    ) {
+        let wanted = SpillRange::new(key.local(), matrix.rows, matrix.columns);
+        let spill = &self.sheets[key.sheet].spill;
+        if let Some(range) = wanted.filter(|&cells| spill.owns_any_of(cells)) {
+            self.evict_later_spills(key, range, settle);
+        }
+    }
+
+    #[inline(never)]
+    fn evict_later_spills(&mut self, key: AbsCellKey, range: SpillRange, settle: &mut SpillSettle) {
         let data = &self.sheets[key.sheet];
-        if !data
-            .spill
-            .is_blocked_by_spills_only(range, &data.cells, &data.formulas)
+        if self.spill_meets_table(key.sheet, range)
+            || !data
+                .spill
+                .is_blocked_by_spills_only(range, &data.cells, &data.formulas)
         {
-            return false;
+            return;
         }
 
         let marked = settle
@@ -108,22 +122,20 @@ impl CellStore {
         });
         settle.marked = Some(marked);
         if !all_give_way {
-            return false;
+            return;
         }
 
         for anchor in holders {
-            self.evict_spill(key, anchor, affected, settle);
+            self.evict_spill(key, anchor, settle);
         }
-        true
     }
 
     /// Clears the spill of `holder` for the one of `key`, and has it and every spill
     /// it blocked run again.
-    fn evict_spill(
+    pub(super) fn evict_spill(
         &mut self,
         key: AbsCellKey,
         holder: CellKey,
-        affected: &mut FormulaWork,
         settle: &mut SpillSettle,
     ) {
         let data = &mut self.sheets[key.sheet];
@@ -135,18 +147,9 @@ impl CellStore {
         waiting.push(holder);
         let cleared = data.spill.clear(holder, &mut data.cells);
 
-        self.run_again(key.sheet, waiting, affected, settle);
+        self.run_again(key.sheet, waiting, settle);
         settle.note_resize(AbsCellKey::from_local(key.sheet, holder), Some(range));
-
-        let mut cells = cleared.clone();
-        cells.push(holder);
-        settle.round.spill_changes.push(SpillChange {
-            sheet: key.sheet,
-            sequence: settle.sequence,
-            cells,
-            output_cells: cleared.len(),
-        });
-        self.note_changed_cells(key.sheet, cleared, settle);
+        self.note_spill_change(key.sheet, cleared, Some(holder), settle);
     }
 }
 
@@ -167,12 +170,11 @@ impl SpillSettle {
         wanted: SpillRange,
         data: &SheetData,
     ) -> bool {
-        let range = data.spill.attempt(anchor);
-        let before = match self.resized.get(&AbsCellKey::from_local(sheet, anchor)) {
-            Some(&place) => self.ranges_before[place],
-            None => range,
+        let Some(range) = data.spill.attempt(anchor) else {
+            return false;
         };
-        let (Some(before), Some(range)) = (before, range) else {
+        let resized = self.resized.get(&AbsCellKey::from_local(sheet, anchor));
+        let Some(before) = resized.map_or(Some(range), |&place| self.ranges_before[place]) else {
             return false;
         };
 

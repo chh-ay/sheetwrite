@@ -882,6 +882,8 @@ pub(crate) struct FormulaResults {
     /// loop.
     pub(crate) visiting: FormulaBits,
     pub(crate) unfinished: crate::eval::UnfinishedFormulas,
+    /// Set while spills run in waves.
+    pub(crate) waves: Option<Box<crate::eval::WaveRecord>>,
     range_sums: RangeSums,
     lookups: crate::eval::LookupStates,
     /// Pass state most passes never use. Boxed and created on first use, so

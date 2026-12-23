@@ -326,6 +326,7 @@ import { SheetRegistry } from "./sheet-registry.js";
 import { reportUnloadableSnapshot, StoreSnapshotCodec } from "./snapshot-codec.js";
 import { spillHolderOperations } from "./spill-holders.js";
 import { sortKeyArguments } from "./sort-key-arguments.js";
+import { spillHolderOperations } from "./spill-holders.js";
 import { isRecorded, UndoRecord } from "./undo-record.js";
 import { CellLoads, type UnloadedIssue } from "./unloaded-cells.js";
 import { type StoreValidationReads, storeValidationReads } from "./validation-reads.js";

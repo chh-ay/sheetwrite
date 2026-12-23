@@ -49,7 +49,7 @@ pub(crate) fn always_calculated_formulas(
                 .map(move |cell| AbsCellKey::from_local(sheet, cell))
         })
         .collect();
-    let components = circular_components(sheets, slots, index, &formulas, &ChosenReads::default());
+    let components = circular_components(sheets, slots, index, &formulas, None);
     let mut seeds: Vec<AbsCellKey> = Vec::new();
     for (sheet, data) in SheetHandle::enumerate(sheets.iter()) {
         if data.formulas.has_volatile() {
@@ -262,17 +262,14 @@ impl DirtyWalk<'_> {
 /// [`collect_affected_formulas`], this does not follow dependents further.
 pub(crate) fn direct_readers(
     index: &DepIndex,
-    slots: &FormulaStore,
     sheet: SheetHandle,
     cells: &[(u32, u32)],
-) -> FxHashSet<AbsCellKey> {
+) -> FxHashSet<FormulaId> {
     with_group_marks(index, |fired| {
         let mut readers = FxHashSet::default();
         let mut range_matches: Vec<usize> = Vec::new();
         let mut row_matches: Vec<usize> = Vec::new();
-        let mut add = |ids: &[FormulaId]| {
-            readers.extend(ids.iter().filter_map(|&id| slots.location(id)));
-        };
+        let mut add = |ids: &[FormulaId]| readers.extend(ids);
         for &local in cells {
             let cell = AbsCellKey::from_local(sheet, local);
             add(index.exact_readers(cell));

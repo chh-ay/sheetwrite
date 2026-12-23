@@ -22,9 +22,11 @@ use crate::convert::usize_from_u32;
 use crate::sheet::formula_error_with_entry;
 use crate::sorting::sort_cells_row_major;
 use crate::store::CellStore;
-use crate::types::{AbsCellKey, EvalResult, FormulaError, Value};
+use crate::types::{AbsCellKey, CellRange, EvalResult, FormulaError, Value};
 
-use super::dependency::{circular_components, ChosenReads};
+use super::dependency::{circular_components, ChosenReads, Counts, SpillEdges};
+use super::rectangles::Rectangles;
+use super::reference::RuntimeReads;
 use super::value::cached_formula_value;
 use super::{EvalAt, EvalPass};
 use crate::formula_slots::{FormulaBits, FormulaId, FormulaResults, FormulaWork};
@@ -287,9 +289,14 @@ impl CellStore {
         sort_cells_row_major(&mut cyclic);
         let chosen = self.chosen_circular_reads();
         let index = self.graph.ensure_index(&self.sheets, &self.formula_slots);
-        for (members, circular) in
-            circular_components(&self.sheets, &self.formula_slots, index, &cyclic, &chosen).iter()
-        {
+        let edges = SpillEdges {
+            reach: &Rectangles::new(Vec::new()),
+            chosen: &chosen,
+            counts: Counts::Proven,
+        };
+        let slots = &self.formula_slots;
+        let components = circular_components(&self.sheets, slots, index, &cyclic, Some(edges));
+        for (members, circular) in components.iter() {
             if !circular {
                 continue;
             }
@@ -323,8 +330,13 @@ impl CellStore {
             };
             self.eval_formula_body(id, &mut pass);
             let read = results.unfinished.take_missing();
-            let cells = read.keys(&self.formula_slots).collect();
-            Some((self.formula_slots.location(id)?, cells))
+            let one_cell =
+                |it: AbsCellKey| CellRange::new(it.sheet, it.row, it.column, it.row, it.column);
+            let reads = RuntimeReads {
+                ranges: read.keys(&self.formula_slots).map(one_cell).collect(),
+                merged: false,
+            };
+            Some((id, reads))
         };
         circular.ids().filter_map(run).collect()
     }
@@ -377,14 +389,8 @@ impl CellStore {
         let Some(index) = self.graph.index() else {
             return;
         };
-        let written_only = ChosenReads::default();
-        let components = circular_components(
-            &self.sheets,
-            &self.formula_slots,
-            index,
-            &cyclic,
-            &written_only,
-        );
+        let components =
+            circular_components(&self.sheets, &self.formula_slots, index, &cyclic, None);
         for (members, circular) in components.iter() {
             if circular && members.iter().all(|&key| self.is_scalar_formula(key)) {
                 self.iterate_component(members, affected, results, limits);

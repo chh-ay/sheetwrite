@@ -18,15 +18,19 @@ mod direct_reads;
 mod dirty_walk;
 mod node_states;
 mod order;
+mod spill_edges;
 
 pub(super) use circular::circular_components;
-pub(super) use circular::ChosenReads;
 pub(crate) use dirty_walk::always_calculated_formulas;
 pub(super) use dirty_walk::collect_affected_formulas;
 pub(crate) use dirty_walk::direct_readers;
 use node_states::NodeStates;
 pub(super) use order::order_formulas;
+pub(super) use order::order_wave;
 pub(super) use order::OrderInputs;
+pub(super) use spill_edges::ChosenReads;
+pub(super) use spill_edges::Counts;
+pub(super) use spill_edges::SpillEdges;
 
 /// Queued formula changes always patch the index below this count. Above it, a
 /// batch changing more than `1 / PATCH_FORMULA_DIVISOR` of the workbook's
@@ -1315,8 +1319,8 @@ impl WalkFormulas {
             }
             if key.row < range.row_start {
                 let range_start = (key.sheet, key.column, range.row_start);
-                next += members[next..]
-                    .partition_point(|&(cell, _)| column_major(cell) < range_start);
+                next +=
+                    members[next..].partition_point(|&(cell, _)| column_major(cell) < range_start);
             } else if key.row > range.row_end {
                 let key_column = (key.sheet, key.column);
                 next += members[next..]

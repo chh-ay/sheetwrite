@@ -711,12 +711,12 @@ impl SpillState {
             })
     }
 
-    /// Replaces the host blockers, reporting whether they changed.
     #[cfg(test)]
     pub(crate) const fn has_blockers(&self) -> bool {
         !self.blockers.is_empty()
     }
 
+    /// Replaces the host blockers, reporting whether they changed.
     pub(crate) fn set_blockers(&mut self, blockers: Vec<SpillBlocker>) -> bool {
         if self.blockers == blockers {
             return false;
@@ -896,7 +896,9 @@ impl SpillState {
         admitted
     }
 
-    fn owns_any_of(&self, range: SpillRange) -> bool {
+    /// Out of line, so its callers share one copy.
+    #[inline(never)]
+    pub(crate) fn owns_any_of(&self, range: SpillRange) -> bool {
         self.owners
             .as_deref()
             .is_some_and(|owners| owners.owns_any_of(range))
