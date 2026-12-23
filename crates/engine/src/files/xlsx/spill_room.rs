@@ -94,10 +94,10 @@ fn results_of_loops(store: &mut CellStore) -> Vec<LoopResult> {
         return Vec::new();
     }
 
-    let cells = store.always_calculated_cells();
-    let (cells, _) = cells.as_chunks::<3>();
-    let results = cells.iter().map(|&[sheet, row, column]| {
-        let sheet = SheetHandle::from_raw(sheet);
+    let numbers = store.always_calculated_cells();
+    let (cells, _) = numbers.as_chunks::<3>();
+    let results = cells.iter().map(|&[raw_sheet, row, column]| {
+        let sheet = SheetHandle::from_raw(raw_sheet);
         let at = (usize_from_u32(row), usize_from_u32(column));
         let result = store.sheets[sheet].resolved_cell(at.0, at.1, &store.formula_slots);
         ((sheet, (row, column)), result)
