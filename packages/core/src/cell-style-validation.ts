@@ -1,6 +1,6 @@
 // What a style may hold, for snapshots, edits and columns. The rules are the engine's.
 
-import { getEngine } from "./engine.js";
+import { availableEngine } from "./engine.js";
 import { errorMessage, type SheetwriteErrorMessage } from "./error-text.js";
 import { SheetwriteError } from "./errors.js";
 import { isPlainRecord, ownValue, type PlainRecord } from "./plain-data.js";
@@ -23,7 +23,7 @@ function style_problem(style: PlainRecord): string | undefined {
   const text = JSON.stringify(style);
   if (accepted.has(text)) return undefined;
 
-  const problem = getEngine().styleProblem(text);
+  const problem = availableEngine().styleProblem(text);
   if (problem === undefined) {
     if (accepted.size >= ACCEPTED_MAX) accepted.clear();
     accepted.add(text);

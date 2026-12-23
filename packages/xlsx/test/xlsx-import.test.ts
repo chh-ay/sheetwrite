@@ -11,6 +11,7 @@ import {
   toXlsxWorkbook,
   type WorkbookSnapshot,
 } from "@sheetwrite/core";
+import { shownNumberFormat } from "@sheetwrite/core/codec";
 
 import { xlsxAddon } from "../src/index.js";
 import manifest from "./fixtures/manifest.json" with { type: "json" };
@@ -56,7 +57,7 @@ function round_trip_workbook(): WorkbookSnapshot {
               numberFormat: "mmm d, yyyy h:mm AM/PM",
               numberLocale: "en-US",
               headerStyle: { font: { bold: true }, fill: { solid: "#EEEEEE" } },
-              cellStyle: { align: "center" },
+              cellStyle: { alignment: { horizontal: "center" } },
             },
             {
               key: "amount",
@@ -111,8 +112,6 @@ function round_trip_workbook(): WorkbookSnapshot {
 
 it("keeps the formula of a cell that an earlier version's metadata links to another cell", async () => {
   const linked = block([[formula("=Inputs!A1")]]);
-  const cell = linked.cells[0];
-  if (cell) cell.style = { borders: { left: { style: "thick", color: "#334455" }, right: { style: "thick", color: "#334455" }, top: { style: "thick", color: "#334455" }, bottom: { style: "thick", color: "#334455" } } };
   const written = await toXlsxWorkbook(
     book([
       sheet("inputs", "Inputs", [["7"]]),
@@ -121,9 +120,13 @@ it("keeps the formula of a cell that an earlier version's metadata links to anot
   );
   let links = 0;
   const link = (xml: string): string =>
-    xml.replace(/\{(&quot;|")kind\1:\1literal\1,\1value\1:null\}/gu, (_, quote: string) => {
+    // The first sheet of the metadata is Inputs, which has no cells there either.
+    xml.replace(/(&quot;|")cells\1:\[\]/u, (_, quote: string) => {
       links++;
-      return '{"kind":"ref","target":{"sheet":"inputs","row":0,"col":0}}'.replaceAll('"', quote);
+      const value = '{"kind":"ref","target":{"sheet":"inputs","row":0,"col":0}}';
+      const cell = `{"rowOffset":0,"colOffset":0,"value":${value}}`;
+      const block = `{"startRow":0,"startCol":0,"rowCount":1,"colCount":1,"cells":[${cell}]}`;
+      return `"cells":[${block}]`.replaceAll('"', quote);
     });
   const texts = partNames(written).filter((name) => /worksheets\/sheet|sharedStrings/u.test(name));
   const earlier = editParts(written, Object.fromEntries(texts.map((name) => [name, link])));
@@ -178,11 +181,10 @@ describe("independent XLSX corpus", () => {
     ]);
     const dotted = { color: "#334455", style: "dotted" };
     expect(styleAt(imported, 1, 2)).toMatchObject({
-      bold: true,
-      color: "#112233",
-      backgroundColor: "#DDEEFF",
-      align: "center",
-      border: { top: dotted, right: dotted, bottom: dotted, left: dotted },
+      font: { bold: true, color: "#112233" },
+      fill: { solid: "#ddeeff" },
+      alignment: { horizontal: "center" },
+      borders: { top: dotted, right: dotted, bottom: dotted, left: dotted },
     });
     expect(valuesOf(imported, 1)).toEqual([
       formula("=SUM(Inputs!A2:A4)"),
@@ -207,10 +209,10 @@ function typed_007(snapshot: WorkbookSnapshot, row: number, index = 0): Record<s
   const { id, columns } = sheetAt(snapshot, index);
   using store = SheetwriteStore.fromSnapshot(snapshot);
   return Object.fromEntries(
-    columns.map(({ header, numberFormat: format }, col) => {
+    columns.map((column, col) => {
       const { style } = store.getCell({ sheet: id, row, col });
-      const { value } = parseCellEntry("007", style.numberFormat ?? format);
-      return [header, value.kind === "literal" ? value.value : value.kind];
+      const { value } = parseCellEntry("007", shownNumberFormat(style, column));
+      return [column.header, value.kind === "literal" ? value.value : value.kind];
     }),
   );
 }
@@ -340,14 +342,12 @@ describe("workbook OOXML fidelity", () => {
     expect(
       Object.fromEntries(Object.keys(expected).map((key) => [key, Reflect.get(inputs, key)])),
     ).toEqual(expected);
-    const dashed = { color: "#334455", width: 2, style: "dashed" };
+    const dashed = { color: "#334455", style: "mediumDashed" };
     expect(styleAt(imported, 0, 1)).toMatchObject({
-      bold: true,
-      color: "#112233",
-      backgroundColor: "#DDEEFF",
-      align: "right",
-      wrap: true,
-      border: { top: dashed, right: dashed, bottom: dashed, left: dashed },
+      font: { bold: true, color: "#112233" },
+      fill: { solid: "#ddeeff" },
+      alignment: { horizontal: "right", wrapText: true },
+      borders: { top: dashed, right: dashed, bottom: dashed, left: dashed },
     });
     expect(valuesOf(imported, 1)).toEqual(valuesOf(source, 1));
   });
@@ -388,10 +388,7 @@ describe("workbook OOXML fidelity", () => {
       }),
       { onWarning: on_warning },
     );
-    expect(sheetAt(imported).columns[0]?.cellStyle).toEqual({
-      bold: true,
-      verticalAlign: "bottom",
-    });
+    expect(sheetAt(imported).columns[0]?.cellStyle).toEqual({ font: { bold: true } });
     expect(warnings.map((warning) => warning.code)).toEqual(["unsupported-cell-value"]);
   });
 });

@@ -78,7 +78,7 @@ export function book(
   if (!first) throw new Error("a workbook needs a sheet");
   return {
     schemaVersion: 1,
-    workbook: { activeSheet: first.id, ...workbook },
+    workbook: { activeSheet: first.id, plainStyle: {}, ...workbook },
     sheets: sheets.map((entry, order) => ({ ...entry, order })),
   };
 }

@@ -15,7 +15,7 @@ it("writes padded maximum-digit widths in Calibri 11 units and reads exact pixel
   const cols = columns(widths.length).map((column, index) => ({
     ...column,
     width: widths[index] ?? 0,
-    ...(index === 0 ? { cellStyle: { color: "#123456" } } : {}),
+    ...(index === 0 ? { cellStyle: { font: { color: "#123456" } } } : {}),
   }));
   const bytes = await backend.toXlsxWorkbook(
     book([sheet("s", "Dimensions", [], { columns: cols })]),

@@ -57,6 +57,7 @@ export function parseColumns(
   part: string,
 ): Map<number, Partial<Column>> {
   const columns = new Map<number, Partial<Column>>();
+  const plain = JSON.stringify(styles.at(0).style);
   const collection = xmlChild(root, "cols");
   if (!collection) return columns;
 
@@ -96,7 +97,7 @@ export function parseColumns(
       ...(width_chars ? { width: columnWidthPixels(width_chars, styles.digitWidth) } : {}),
       ...(hidden_text !== undefined || is_hidden ? { visible: !is_hidden } : {}),
       // The first format is the workbook's plain one, which a column shows anyway.
-      ...(style_index === 0 ? {} : { cellStyle: structuredClone(style) }),
+      ...(JSON.stringify(style) === plain ? {} : { cellStyle: structuredClone(style) }),
       ...(number_format ? { numberFormat: number_format } : {}),
     });
   }

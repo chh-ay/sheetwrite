@@ -15,6 +15,7 @@ import {
   type WorkbookSnapshot,
   type WorkbookTable,
 } from "@sheetwrite/core";
+import { shownFormat } from "@sheetwrite/core/codec";
 import { unzipSync } from "fflate";
 
 import { sheetwriteWorkbookBackend, xlsxAddon } from "../src/index.js";
@@ -380,8 +381,8 @@ it("writes a model pivot's current output as cells, and reopens it as the pivot"
     rowCount: 1,
     colCount: 2,
     cells: [
-      formatted(0, { numberFormat: "#,##0" }),
-      formatted(1, { numberFormat: "$#,##0", bold: true }),
+      formatted(0, { numberFormat: { code: "#,##0" } }),
+      formatted(1, { numberFormat: { code: "$#,##0" }, font: { bold: true } }),
     ],
   });
   // What core computes for the pivot: a header row, one region and the total.
@@ -428,23 +429,19 @@ it("writes a model pivot's current output as cells, and reopens it as the pivot"
   // cell is one record: the field's number format wins, the cell's other formatting stays.
   expect(packageProblems(saved)).toEqual([]);
   const plain = await sheetwriteWorkbookBackend.fromXlsxWorkbook(withoutSidecar(saved));
-  // Without the sidecar, a column takes the number format that all its formatted cells share,
-  // so a cell shows its own format or its column's.
+  // Without the sidecar, a column takes the number format that all its formatted cells share.
   const columns = sheetAt(plain).columns;
   expect(
     cellsOf(plain)
       .filter((cell) => cell.row === 6 && cell.col > 0)
-      .map((cell) => [
-        cell.col,
-        cell.value,
-        {
-          ...cell.style,
-          numberFormat: cell.style?.numberFormat ?? columns[cell.col]?.numberFormat,
-        },
-      ]),
+      .map((cell) => [cell.col, cell.value, shownFormat(cell.style ?? null, columns[cell.col], {})]),
   ).toEqual([
-    [1, { kind: "literal", value: 7 }, { numberFormat: "0.00" }],
-    [2, { kind: "literal", value: 7 }, { numberFormat: "$#,##0", bold: true }],
+    [1, { kind: "literal", value: 7 }, { numberFormat: { code: "0.00" } }],
+    [
+      2,
+      { kind: "literal", value: 7 },
+      { numberFormat: { code: "$#,##0" }, font: { bold: true } },
+    ],
   ]);
 
   // Sheetwrite reopens the live pivot; its output cells are not user values.

@@ -91,7 +91,7 @@ describe("pinned external XLSX behavioral vectors", () => {
         "Hello,\nWorld!",
       ].map(literal),
     ]);
-    expect(sheetAt(imported).cells[0]?.cells[2]?.style).toEqual({ font: { bold: true }, alignment: { vertical: "bottom" } });
+    expect(sheetAt(imported).cells[0]?.cells[2]?.style).toEqual({ font: { bold: true } });
     expect(warnings).toEqual([
       expect.objectContaining({
         code: "rich-text",
@@ -139,13 +139,13 @@ describe("pinned external XLSX behavioral vectors", () => {
       one_sheet(`<sheetData><row r="1">${cells.join("")}</row></sheetData>`, { styles }),
       { onWarning: on_warning },
     );
-    const expected: Style[] = [
-      { italic: true, strikethrough: true, verticalAlign: "bottom" },
-      { underline: true, verticalAlign: "bottom" },
-      { underline: "double", verticalAlign: "bottom" },
-      { verticalAlign: "bottom" },
-      { underline: "singleAccounting", verticalAlign: "bottom" },
-      { underline: "doubleAccounting", verticalAlign: "bottom" },
+    const expected: (Style | undefined)[] = [
+      { font: { italic: true, strikethrough: true } },
+      { font: { underline: "single" } },
+      { font: { underline: "double" } },
+      undefined,
+      { font: { underline: "singleAccounting" } },
+      { font: { underline: "doubleAccounting" } },
     ];
     expect(cellsOf(imported).map((cell) => cell.style)).toEqual(expected);
     expect(warnings).toEqual([]);
@@ -188,45 +188,43 @@ describe("pinned external XLSX behavioral vectors", () => {
       one_sheet(`<sheetData><row r="1">${cells.join("")}</row></sheetData>`, { styles }),
       { onWarning: on_warning },
     );
-    const red_thin = { color: "#FF0000", width: 1, style: "solid" } as const;
+    const red_thin = { style: "thin", color: "#ff0000" } as const;
+    const middle = { left: 0.5, right: 0.5, top: 0.5, bottom: 0.5 };
     const expected: Style[] = [
-      { patternStyle: "gray125", verticalAlign: "bottom" },
-      { patternStyle: "darkVertical", patternColor: "#FF0000", verticalAlign: "bottom" },
+      { fill: { pattern: { style: "gray125" } } },
+      { fill: { pattern: { style: "darkVertical", lineColor: "#ff0000" } } },
       {
-        gradientFill: {
-          degree: 90,
-          stops: [
-            { position: 0, color: "#FF0000" },
-            { position: 1, color: "#FFFFFF" },
-          ],
+        fill: {
+          gradient: {
+            shape: { angle: 90 },
+            stops: [
+              { position: 0, color: "#ff0000" },
+              { position: 1, color: "#ffffff" },
+            ],
+          },
         },
-        verticalAlign: "bottom",
       },
       {
-        border: {
+        borders: {
           top: red_thin,
           right: red_thin,
           bottom: red_thin,
           left: red_thin,
-          diagonal: { color: "#000000", width: 1, style: "solid", up: true, down: true },
+          diagonal: { line: { style: "thin", color: "#000000" }, up: true, down: true },
         },
-        verticalAlign: "bottom",
       },
       {
-        gradientFill: {
-          type: "path",
-          left: 0.5,
-          right: 0.5,
-          top: 0.5,
-          bottom: 0.5,
-          stops: [
-            { position: 0, color: "#FFFFFF" },
-            { position: 1, color: "#4472C4" },
-          ],
+        fill: {
+          gradient: {
+            shape: { from: middle },
+            stops: [
+              { position: 0, color: "#ffffff" },
+              { position: 1, color: "#4472c4" },
+            ],
+          },
         },
-        verticalAlign: "bottom",
       },
-      { backgroundColor: "#FFFF00", patternStyle: "lightGrid", verticalAlign: "bottom" },
+      { fill: { pattern: { style: "lightGrid", backgroundColor: "#ffff00" } } },
     ];
     expect(cellsOf(imported).map((cell) => cell.style)).toEqual(expected);
     expect(warnings).toEqual([]);
@@ -287,8 +285,7 @@ describe("pinned external XLSX behavioral vectors", () => {
       ),
       { onWarning: on_warning },
     );
-    const bold = { font: { bold: true }, alignment: { vertical: "bottom" as const } };
-    const plain = { verticalAlign: "bottom" as const, ignoresColumn: true };
+    const bold = { font: { bold: true } };
     const imported_sheet = sheetAt(imported);
     expect(
       imported_sheet.columns.map(({ width, visible, cellStyle: cell_style }) => ({
@@ -302,7 +299,7 @@ describe("pinned external XLSX behavioral vectors", () => {
     ]);
     expect(imported_sheet.rowMeta).toEqual([[0, { height: 32, hidden: true }]]);
     expect(imported_sheet.rowGroups).toEqual([{ start: 0, end: 1, collapsed: true }]);
-    expect(imported_sheet.cells[0]?.cells.map((cell) => cell.style)).toEqual([plain, plain, plain]);
+    expect(imported_sheet.cells[0]?.cells.map((cell) => cell.style)).toEqual([{}, {}, {}]);
     expect(warnings).toEqual([expect.objectContaining({ code: "unsupported-feature" })]);
   });
 

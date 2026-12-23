@@ -1,4 +1,4 @@
-import { getEngine } from "./engine.js";
+import { availableEngine } from "./engine.js";
 import type { Column } from "./types/cell.js";
 import type { PaintedStyle } from "./types/painted-style.js";
 import type { NumberFormat, Style } from "./types/style.js";
@@ -9,7 +9,7 @@ export const PLAIN_LOOK: PaintedStyle = Object.freeze({ verticalAlign: "bottom" 
 /** The code of a number format, also of one that a file gives by its number. */
 export function formatCode(format: NumberFormat | undefined): string | undefined {
   if (format === undefined || "code" in format) return format?.code;
-  return getEngine().builtInFormatCode(format.builtIn);
+  return availableEngine().builtInFormatCode(format.builtIn);
 }
 
 /** Whether cells without a format of their own look the same in both columns. */

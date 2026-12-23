@@ -478,6 +478,12 @@ function imported_alignment(alignment: XmlElement | undefined): Alignment | unde
   });
 }
 
+/** A whole format doesn't say that its text is at the bottom, where it is anyway. */
+function without_defaults(alignment: Alignment | undefined): Alignment | undefined {
+  if (alignment?.vertical !== "bottom") return alignment;
+  return given<Alignment>({ ...alignment, vertical: undefined });
+}
+
 function color_xml(name: string, color: Color | undefined): string {
   if (color === undefined) return "";
   if (typeof color === "string") {
@@ -679,9 +685,9 @@ export class StylesRegistry {
 
   toXml(): Uint8Array {
     // Excel keeps the first font and border and the first two fills for itself.
-    const fonts = new XmlList([font_xml({}, this.#default_font)]);
-    const fills = new XmlList([fill_xml(undefined), fill_xml({ pattern: { style: "gray125" } })]);
-    const borders = new XmlList([border_xml({})]);
+    const fonts = new XmlList(font_xml({}, this.#default_font));
+    const fills = new XmlList(fill_xml(undefined), fill_xml({ pattern: { style: "gray125" } }));
+    const borders = new XmlList(border_xml({}));
     const xfs = this.#styles.map((style) => {
       const code = formatCode(style.numberFormat);
       const number_format = code && code !== "General" ? this.numberFormatId(code) : 0;
@@ -736,9 +742,10 @@ class XmlList {
   readonly items: string[];
   readonly #places: Map<string, number>;
 
-  constructor(first: readonly string[]) {
-    this.items = [...first];
-    this.#places = new Map(first.map((item, place) => [item, place]));
+  /** Only the first item can be used: the others are kept by Excel, and it ignores them in cells. */
+  constructor(first: string, ...reserved: readonly string[]) {
+    this.items = [first, ...reserved];
+    this.#places = new Map([[first, 0]]);
   }
 
   place(item: string): number {
@@ -1162,7 +1169,7 @@ export class ParsedStyles {
           }),
           fill: fill_id > 1 ? imported_fill(fill, theme, context, color_warnings, part) : undefined,
           borders: imported_borders(border, theme, context, color_warnings, part),
-          alignment: imported_alignment(xmlChild(xf, "alignment")),
+          alignment: without_defaults(imported_alignment(xmlChild(xf, "alignment"))),
         }) ?? {};
       const number_format = formats.get(num_fmt_id);
       return {

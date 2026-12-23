@@ -30,7 +30,7 @@ describe("table XLSX export", () => {
   it("carries styles, formats, dimensions, merges, and hidden-column projection", async () => {
     const source = workbook();
     source.sheets[0]!.columns[0]!.headerStyle = { font: { bold: true } };
-    source.sheets[0]!.columns[0]!.cellStyle = { color: "#112233", bold: true };
+    source.sheets[0]!.columns[0]!.cellStyle = { font: { color: "#112233", bold: true } };
     source.sheets[0]!.columns[1]!.numberFormat = "#,##0.00";
     source.sheets[0]!.merges = [{ r0: 0, c0: 0, r1: 1, c1: 1 }];
     source.sheets[0]!.rowHeights = new Map([[1, 42]]);
@@ -56,7 +56,8 @@ describe("table XLSX export", () => {
     expect(model.rows[0]![0]).toMatchObject({ value: "A", style: { font: { bold: true } } });
     expect(model.rows[1]![0]).toMatchObject({
       value: "styled",
-      style: { font: { size: 13.5, color: "#112233", bold: false }, fill: { solid: "#ff0000" }, alignment: { wrapText: true } },
+      // Its whole format: nothing of its column's is in it.
+      style: { font: { size: 13.5 }, fill: { solid: "#ff0000" }, alignment: { wrapText: true } },
       columnSpan: 2,
       rowSpan: 2,
     });
@@ -64,6 +65,7 @@ describe("table XLSX export", () => {
     expect(model.rows[2]![0]).toBeNull();
     expect(model.rows[2]![1]).toBeNull();
     expect(model.rows[3]![1]).toMatchObject({ value: 1234.5, numberFormat: "#,##0.00" });
+    expect(model.rows[3]![0]?.style).toEqual({ font: { color: "#112233", bold: true } });
     expect(model.rowHeights[2]).toBe(42);
     const round_tripped = await fromXlsxWorkbook(await toXlsxTable(store.getWorkbook(), store));
     expect(round_tripped.sheets[0]?.merges).toEqual([{ r0: 1, c0: 0, r1: 2, c1: 1 }]);

@@ -85,7 +85,7 @@ describe("XLSX hyperlink and conditional-format fidelity", () => {
     if (!column || !cells || !external_cell || !internal_cell) {
       throw new Error("the source sheet lost its cells");
     }
-    column.cellStyle = { bold: true, color: "#ABCDEF" };
+    column.cellStyle = { font: { bold: true, color: "#ABCDEF" } };
     external_cell.style = { font: { color: "#123456", underline: "single" } };
     internal_cell.style = { font: { color: "#654321", underline: "none" } };
     cells.cells.push({ rowOffset: 0, colOffset: 1, value: { kind: "literal", value: "Default" } });
@@ -114,11 +114,12 @@ describe("XLSX hyperlink and conditional-format fidelity", () => {
         sharedStrings: partText(bytes, "xl/sharedStrings.xml"),
       }),
     );
-    expect(styleAt(imported, 0, 0)).toMatchObject({ font: { color: "#123456", bold: true, underline: "single" } });
-    expect(styleAt(imported, 1, 0)).toMatchObject({ font: { color: "#654321", bold: true } });
+    // A cell with a format of its own shows nothing of its column's or of a link's look.
+    expect(styleAt(imported, 0, 0)).toEqual({ font: { color: "#123456", underline: "single" } });
+    expect(styleAt(imported, 1, 0)).toEqual({ font: { color: "#654321" } });
     // An absent OOXML <u> is the native false value.
-    expect(styleAt(imported, 1, 0)?.font?.underline ?? false).toBe(false);
-    expect(styleAt(imported, 0, 1)).toMatchObject({ font: { color: "#0563C1", underline: "single" } });
+    expect(styleAt(imported, 1, 0)?.font?.underline).toBeUndefined();
+    expect(styleAt(imported, 0, 1)).toEqual({ font: { color: "#0563c1", underline: "single" } });
   });
 
   it.each([

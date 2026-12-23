@@ -1,3 +1,4 @@
+import type { Style } from "@sheetwrite/core";
 import { describe, expect, it } from "bun:test";
 
 import {
@@ -823,7 +824,7 @@ describe("raw spec-authored OOXML fidelity", () => {
       }),
     );
     const style = sheetAt(imported).cells[0]?.cells[0]?.style;
-    expect(style).toMatchObject({ font: { color: "#000000" }, fill: { solid: "#8EA9DB" }, borders: { left: { style: "thin", color: "#FF0000" } } });
+    expect(style).toMatchObject({ font: { color: "#000000" }, fill: { solid: "#8ea9db" }, borders: { left: { style: "thin", color: "#ff0000" } } });
     // Font 0 is the workbook default, so its 12pt size is not a per-cell style.
     expect(style?.font?.size).toBeUndefined();
   });
@@ -939,13 +940,12 @@ describe("raw spec-authored OOXML fidelity", () => {
 
   it("writes every canonical conditional predicate and direct whole-sheet sort state natively", async () => {
     const target = range("s", 0, 0, 1, 0);
-    const style = {
-      bold: true,
-      color: "#112233",
-      backgroundColor: "#DDEEFF",
-      border: { all: { color: "#334455", width: 2, style: "dotted" as const } },
-      align: "right" as const,
-      wrap: true,
+    const line = { style: "dotted" as const, color: "#334455" };
+    const style: Style = {
+      font: { bold: true, color: "#112233" },
+      fill: { solid: "#DDEEFF" },
+      borders: { left: line, right: line, top: line, bottom: line },
+      alignment: { horizontal: "right", wrapText: true },
     };
     const source = book([
       {
