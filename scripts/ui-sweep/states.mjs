@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 
 import {
   THEMES,
+  answer_in_time,
   image_path,
   is_touch,
   launch,
@@ -35,6 +36,13 @@ const OVERLAYS = [
   ".sheetwrite-panel",
   ".sheetwrite-notices:not([hidden])",
 ];
+
+/** How much of a dialog's or a field's text the evidence of a failed step keeps. */
+const EVIDENCE_TEXT_LENGTH = 200;
+/** The reference each page's flow last went to through the Name Box. */
+const named_cells = new WeakMap();
+
+const first_line = (error) => error.message.split("\n")[0];
 
 const press = (locator) => (touch ? locator.tap() : locator.click());
 
@@ -96,6 +104,7 @@ async function open_showcase(page, path, ready) {
 }
 
 async function name_box(page, reference) {
+  named_cells.set(page, reference);
   const box = page.getByRole("combobox", { name: "Cell reference" }).first();
   await box.fill(reference);
   await box.press("Enter");
@@ -206,23 +215,110 @@ async function topmost_overlay(page) {
   return null;
 }
 
+/**
+ * The focus, the open overlays, the cell editor and each published grid's active cell and the cell
+ * the flow went to: they tell whether the input arrived, and what came of it.
+ */
+async function page_evidence(page) {
+  return page.evaluate(
+    ({ named_cell, overlay_selector, text_length }) => {
+      const describe = (element) =>
+        element && {
+          element: element.tagName.toLowerCase(),
+          class: element.getAttribute("class"),
+          role: element.getAttribute("role"),
+          label: element.getAttribute("aria-label"),
+          text: (element.value ?? element.textContent ?? "").slice(0, text_length),
+        };
+      const cell_evidence = (grid, address) =>
+        address && {
+          row: address.row + 1,
+          column: address.col + 1,
+          input: grid.getCellInput(address.row, address.col)?.text ?? null,
+          text: grid.getCellText(address),
+        };
+      const [, letters, row_number] = /^([A-Z]+)(\d+)/.exec(named_cell ?? "") ?? [];
+      const letters_in_alphabet = 26;
+      const code_before_a = "A".charCodeAt(0) - 1;
+      const column_number = [...(letters ?? "")].reduce(
+        (column, letter) => column * letters_in_alphabet + letter.charCodeAt(0) - code_before_a,
+        0,
+      );
+      const grid_evidence = (grid) => {
+        const sheet = grid.getActiveSheet();
+        const named_address = row_number && {
+          sheet,
+          row: Number(row_number) - 1,
+          col: column_number - 1,
+        };
+        return {
+          mode: grid.getCellMode(),
+          active_cell: cell_evidence(grid, grid.getActiveSheetCell()),
+          named_cell: cell_evidence(grid, named_address || null),
+          circular_reference: grid.getCircularReference(),
+        };
+      };
+      const published_grids = Object.keys(window)
+        .filter((name) => name.startsWith("__sheetwrite"))
+        .map((name) => [name, window[name]?.grid ?? window[name]])
+        .filter(([, grid]) => typeof grid?.getActiveSheetCell === "function");
+
+      return {
+        window_has_focus: document.hasFocus(),
+        focus: describe(document.activeElement),
+        editor: describe(document.querySelector(".sheetwrite-editor")),
+        overlays: [...document.querySelectorAll(overlay_selector)].map((overlay) => ({
+          ...describe(overlay),
+          is_visible: overlay.checkVisibility(),
+        })),
+        grids: Object.fromEntries(
+          published_grids.map(([name, grid]) => [name, grid_evidence(grid)]),
+        ),
+      };
+    },
+    {
+      named_cell: named_cells.get(page),
+      overlay_selector: OVERLAYS.join(","),
+      text_length: EVIDENCE_TEXT_LENGTH,
+    },
+  );
+}
+
+/** What the page shows at a step that failed or wasn't reached, with a picture of the window. */
+async function failure_evidence(page, { theme, surface, state }) {
+  const image = image_path("states", surface, `${state}.failed`, theme, width, engine, "png");
+  const shown = await answer_in_time(page_evidence(page)).catch((error) => ({
+    unreadable: first_line(error),
+  }));
+  const failure_image = await page.screenshot({ path: image }).then(
+    () => image,
+    (error) => `no picture: ${first_line(error)}`,
+  );
+  return { shown, failure_image };
+}
+
 async function capture(context_info, page, surface, state, expect_visible) {
   const { theme, errors } = context_info;
   const entry = { phase: "states", surface, state, theme, width: Number(width), engine };
   try {
     await page.waitForTimeout(SETTLE_MS);
-    await next_frames(page);
+    await answer_in_time(next_frames(page));
     if (expect_visible) {
       entry.reached = await expect_visible().then(
         () => true,
         (error) => {
-          entry.reach_error = error.message.split("\n")[0];
+          entry.reach_error = first_line(error);
           return false;
         },
       );
     } else entry.reached = true;
-    entry.theme_applied = await page.evaluate(() => document.documentElement.dataset.theme);
-    entry.findings = await run_checks(page, { touch, theme });
+    if (!entry.reached) {
+      Object.assign(entry, await failure_evidence(page, { theme, surface, state }));
+    }
+    entry.theme_applied = await answer_in_time(
+      page.evaluate(() => document.documentElement.dataset.theme),
+    );
+    entry.findings = await answer_in_time(run_checks(page, { touch, theme }));
     if (CHECKS_ONLY) {
       entry.status = "ok";
       entry.errors = errors.take();
@@ -252,7 +348,7 @@ async function capture(context_info, page, surface, state, expect_visible) {
     entry.status = "ok";
   } catch (error) {
     entry.status = "failed";
-    entry.error = error.message.split("\n")[0];
+    entry.error = first_line(error);
   }
   entry.errors = errors.take();
   record("states", entry);
@@ -264,29 +360,18 @@ async function flow(context_info, page, surface, steps) {
     try {
       await action();
     } catch (error) {
+      const { theme, errors } = context_info;
       record("states", {
         phase: "states",
         surface,
         state,
-        theme: context_info.theme,
+        theme,
         width: Number(width),
         engine,
         status: "failed",
-        error: error.message.split("\n")[0],
-        errors: context_info.errors.take(),
-      });
-      if (CHECKS_ONLY) return;
-      const image = image_path(
-        "states",
-        surface,
-        `${state}.failed`,
-        context_info.theme,
-        width,
-        engine,
-        "png",
-      );
-      await page.screenshot({ path: image }).catch((shot_error) => {
-        record("states-notes", { state, note: "no failure shot", error: shot_error.message });
+        error: first_line(error),
+        ...(await failure_evidence(page, { theme, surface, state })),
+        errors: errors.take(),
       });
       return;
     }
@@ -1429,7 +1514,8 @@ async function run_flow(browser, theme, name) {
       width: Number(width),
       engine,
       status: "failed",
-      error: error.message.split("\n")[0],
+      error: first_line(error),
+      ...(await failure_evidence(page, { theme, surface: name, state: "setup" })),
       errors: errors.take(),
     });
   }
