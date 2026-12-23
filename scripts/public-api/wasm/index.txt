@@ -98,7 +98,6 @@ class CellStore
     namedFormulaSource: (name: string, scope: number) => string | undefined;
     openMerges: (sheet: number, start: number, areas: Uint32Array | number[]) => boolean;
     openNotes: (sheet: number, start: number, cells: Uint32Array | number[], texts: string, shown: Uint32Array | number[]) => boolean;
-    pagedDirtyCoordinates: (sheet: number) => Float64Array;
     pagedStats: (sheet: number) => Float64Array;
     permuteRows: (sheet: number, start_row: number, start_col: number, columns: number, order: Uint32Array | number[], takes_spills_apart: boolean) => number;
     permuteRowsLosses: (sheet: number, start_row: number, start_col: number, columns: number, order: Uint32Array | number[]) => Uint32Array;
@@ -111,6 +110,7 @@ class CellStore
     pivotQuery: (sheet: number, index: number, query: number, at: Uint32Array | number[]) => PivotOutput;
     pivotRowDepths: (sheet: number, index: number, start: number, end: number) => Uint32Array;
     pivotStatus: (sheet: number) => Uint32Array;
+    plannedUnsavedCells: (steps: Uint32Array | number[], count_max: number) => Uint32Array;
     poolStrings: (ids: Uint32Array | number[]) => string[];
     previewFormula: (cell: Uint32Array | number[], source: string, out: Float64Array) => string | undefined;
     previewFormulaWith: (cell: Uint32Array | number[], source: string, kind: number, number: number, text: string, out: Float64Array) => string | undefined;
@@ -257,7 +257,8 @@ type EngineFamily
     | "dax"
     | "forecast"
     | "csv"
-    | "objects";
+    | "objects"
+    | "search";
 
 type EngineInstance
   export type EngineInstance = Omit<typeof WasmExports, "default"> & {
@@ -326,6 +327,8 @@ interface InitOutput
     readonly __wbg_pivotoutput_free: (a: number, b: number) => void;
     readonly __wbg_rangesnapshot_free: (a: number, b: number) => void;
     readonly __wbg_sourcesnapshot_free: (a: number, b: number) => void;
+    readonly __wbg_steptoapply_free: (a: number, b: number) => void;
+    readonly __wbg_undosteps_free: (a: number, b: number) => void;
     readonly __wbg_windowview_free: (a: number, b: number) => void;
     readonly cellout_kind: (a: number) => number;
     readonly cellout_num: (a: number) => number;
@@ -433,8 +436,6 @@ interface InitOutput
       number];
     readonly cellstore_openMerges: (a: number, b: number, c: number, d: number, e: number) => number;
     readonly cellstore_openNotes: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => number;
-    readonly cellstore_pagedDirtyCoordinates: (a: number, b: number) => [number,
-      number];
     readonly cellstore_pagedStats: (a: number, b: number) => [number,
       number];
     readonly cellstore_permuteRows: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => number;
@@ -452,6 +453,8 @@ interface InitOutput
     readonly cellstore_pivotRowDepths: (a: number, b: number, c: number, d: number, e: number) => [number,
       number];
     readonly cellstore_pivotStatus: (a: number, b: number) => [number,
+      number];
+    readonly cellstore_plannedUnsavedCells: (a: number, b: number, c: number, d: number) => [number,
       number];
     readonly cellstore_poolStrings: (a: number, b: number, c: number) => [number,
       number];
@@ -632,6 +635,10 @@ interface InitOutput
     readonly numberformatter_entryFormats: (a: number, b: number, c: number) => [number,
       number];
     readonly numberformatter_new: () => number;
+    readonly numberformatter_readColumn: (a: number, b: number, c: number, d: number, e: number, f: number) => [number,
+      number,
+      number,
+      number];
     readonly numberformatter_readEntries: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number,
       number,
       number,
@@ -688,10 +695,48 @@ interface InitOutput
       number];
     readonly sourcesnapshot_spillDerived: (a: number) => [number,
       number];
+    readonly steptoapply_actions: (a: number) => [number,
+      number];
+    readonly steptoapply_id: (a: number) => number;
+    readonly steptoapply_isOthersAfter: (a: number) => number;
+    readonly steptoapply_isShortened: (a: number) => number;
+    readonly steptoapply_name: (a: number) => [number,
+      number];
     readonly takePendingFamilies: () => number;
     readonly textRanks: (a: number, b: number) => [number,
       number];
     readonly translateFormula: (a: number, b: number, c: number, d: number) => [number,
+      number];
+    readonly undosteps_afterRefusal: (a: number, b: number, c: number, d: number) => number;
+    readonly undosteps_clear: (a: number) => void;
+    readonly undosteps_closeStep: (a: number) => void;
+    readonly undosteps_exportMemoryState: (a: number) => [number,
+      number];
+    readonly undosteps_finishApplied: (a: number, b: number, c: number, d: number, e: number) => void;
+    readonly undosteps_finishFailed: (a: number) => void;
+    readonly undosteps_finishRefused: (a: number, b: number, c: number, d: number) => void;
+    readonly undosteps_forgetUndone: (a: number, b: number) => void;
+    readonly undosteps_fromMemoryState: (a: number, b: number) => [number,
+      number,
+      number];
+    readonly undosteps_fromNewest: (a: number, b: number) => [number,
+      number];
+    readonly undosteps_giveUpFrom: (a: number, b: number) => void;
+    readonly undosteps_markShortened: (a: number, b: number) => void;
+    readonly undosteps_moveOthersCells: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
+    readonly undosteps_new: () => number;
+    readonly undosteps_next: (a: number, b: number) => number;
+    readonly undosteps_openStep: (a: number) => number;
+    readonly undosteps_othersCells: (a: number, b: number, c: number, d: number) => [number,
+      number];
+    readonly undosteps_othersEdited: (a: number) => void;
+    readonly undosteps_othersSheets: (a: number, b: number) => [number,
+      number];
+    readonly undosteps_othersWrote: (a: number, b: number, c: number, d: number, e: number) => void;
+    readonly undosteps_push: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => void;
+    readonly undosteps_removeEmptied: (a: number, b: number, c: number, d: number) => void;
+    readonly undosteps_take: (a: number, b: number) => number;
+    readonly undosteps_takeDropped: (a: number) => [number,
       number];
     readonly windowview_nCols: (a: number) => number;
     readonly windowview_nRows: (a: number) => number;
@@ -737,6 +782,7 @@ class NumberFormatter
     [Symbol.dispose]: () => void;
     entryFormats: (locale: string) => string[];
     free: () => void;
+    readColumn: (text: string, spans: Uint32Array | number[], holds_dates: boolean) => Float64Array;
     readEntries: (text: string, spans: Uint32Array | number[], locale: string) => Float64Array;
     setLocales: (packed: string[]) => boolean;
     showNumbers: (numbers: Float64Array | number[], indices: Uint32Array | number[], formats: string[], places: Uint8Array | number[]) => Uint8Array;
@@ -789,9 +835,49 @@ interface SparseCellBlock
     formulaOffsets?: Uint32Array;
   }
 
+class StepToApply
+  class StepToApply {
+    [Symbol.dispose]: () => void;
+    actions: Uint32Array<ArrayBufferLike>;
+    free: () => void;
+    id: number | undefined;
+    isOthersAfter: boolean;
+    isShortened: boolean;
+    name: string
+  }
+
 type SyncInitInput
   export type SyncInitInput = BufferSource
     | WebAssembly.Module;
+
+class UndoSteps
+  class UndoSteps {
+    [Symbol.dispose]: () => void;
+    afterRefusal: (reason: string, next_try: number) => number;
+    clear: () => void;
+    closeStep: () => void;
+    exportMemoryState: () => Uint8Array;
+    finishApplied: (done?: Uint32Array | number[] | null, way_back?: Uint32Array | number[] | null) => void;
+    finishFailed: () => void;
+    finishRefused: (reason: string, next_try: number) => void;
+    forgetUndone: (step: number) => void;
+    free: () => void;
+    fromNewest: (is_undo: boolean) => Uint32Array;
+    giveUpFrom: (step: number) => void;
+    markShortened: (step: number) => void;
+    moveOthersCells: (step: number, sheet_id: string, numbers: Uint32Array | number[]) => void;
+    next: (is_undo: boolean) => number | undefined;
+    openStep: () => number | undefined;
+    othersCells: (step: number, sheet_id: string) => Uint32Array;
+    othersEdited: () => void;
+    othersSheets: (step: number) => string[];
+    othersWrote: (sheet_id: string, areas: Uint32Array | number[]) => void;
+    push: (name: string, undo: Uint32Array | number[], redo: Uint32Array | number[], moves_cells: boolean, joins?: number | null) => void;
+    removeEmptied: (step: number, emptied: Uint32Array | number[]) => void;
+    take: (is_undo: boolean) => StepToApply | undefined;
+    takeDropped: () => Uint32Array;
+    static fromMemoryState: (bytes: Uint8Array | number[]) => UndoSteps
+  }
 
 class WindowView
   class WindowView {

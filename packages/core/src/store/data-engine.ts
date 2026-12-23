@@ -22,7 +22,6 @@ import {
 
 import { cellA1, type FormulaAxisEdit } from "../a1.js";
 import { cellErrorCode } from "../cell-error.js";
-import { parseCellLiteralInput } from "../cell-input.js";
 import {
   assertWorkbookCharts,
   type ChartAxisEdit,
@@ -81,7 +80,6 @@ import {
   isValidCalculationSettings,
   type SnapshotResourceLimits,
   storedCalculationSettings,
-  REFERENCE_VALUE_REFUSED,
 } from "../document-protocol.js";
 import {
   getEngine,
@@ -111,6 +109,7 @@ import {
 } from "../find-formatted-texts.js";
 import type { FormulaFunctionMetadata } from "../functions/types.js";
 import { DEFAULT_DISTINCT_VALUES_LIMIT } from "../grid-constants.js";
+import { HostTexts, UnreadTexts, warnDataProblem } from "../host-data.js";
 import {
   cloneCellHyperlink,
   MAX_HYPERLINKS_PER_SHEET,
@@ -193,7 +192,6 @@ import { StyleDictionary } from "../style-dictionary.js";
 import { preparedHistoryBlock, type TransactionPreparation } from "../transaction-preparation.js";
 import type {
   CellErrorCode,
-  CellFormat,
   CellScalar,
   CellStyle,
   CellValue,
@@ -209,13 +207,7 @@ import type {
   TableColumnRef,
   TableRelationship,
 } from "../types/data-model.js";
-import type {
-  AggregateOp,
-  ColumnarData,
-  DataCell,
-  DataSourceColumnBand,
-  RowData,
-} from "../types/data.js";
+import type { AggregateOp, ColumnarData, DataSourceColumnBand, RowData } from "../types/data.js";
 import type {
   CalculationSettings,
   DocumentOp,
@@ -240,6 +232,7 @@ import type {
   PivotResultView,
   PivotSourceField,
 } from "../types/pivot.js";
+import type { Problem } from "../types/problem.js";
 import type { SheetSlicer } from "../types/slicer.js";
 import type {
   CellLoadState,
@@ -280,7 +273,7 @@ import {
   type MoveCellsOperation,
   pushesOffSheet,
 } from "./move-cells.js";
-import { PagedDirtyPreflight } from "./paged-dirty-preflight.js";
+import { hostValue, readPageCells } from "./page-cells.js";
 import {
   MERGED_CELLS_SORT_MESSAGE,
   type SortRangePlan,
@@ -321,6 +314,7 @@ import { reportUnloadableSnapshot, StoreSnapshotCodec } from "./snapshot-codec.j
 import { sortKeyArguments } from "./sort-key-arguments.js";
 import { isRecorded, UndoRecord } from "./undo-record.js";
 import { CellLoads, type UnloadedIssue } from "./unloaded-cells.js";
+import { unsavedCellsIssue } from "./unsaved-cells-plan.js";
 import { type StoreValidationReads, storeValidationReads } from "./validation-reads.js";
 import { StoreViewState } from "./view-state.js";
 import { StoreWindowReader } from "./window-reader.js";
@@ -424,6 +418,12 @@ export interface RangeMutationAllocationStats {
 export interface SheetwriteStoreOptions {
   /** Storage engine; defaults to eager `dense` allocation. */
   storage?: "dense" | "paged";
+  /**
+   * Hears of texts in `data` or a loaded page that don't fit their `number`,
+   * `currency` or `date` column and stay text: once for each column, with an
+   * example. A console warning when left out.
+   */
+  onDataProblem?: (problem: Problem) => void;
   /** Paged row chunk size; defaults to 4,096 and is normalized to a power of two. */
   chunkRows?: number;
   /** Per-sheet clean-chunk budget; defaults to 32 MiB. Dirty and pinned chunks may exceed it. */
@@ -598,6 +598,7 @@ export interface HostFunctionHooks {
 export class StoreDataEngine {
   private wasm: CellStore;
   private readonly workbook: Workbook;
+  private readonly reported_columns = new WeakSet<Column>();
   private readonly storage_options: SheetwriteStoreOptions;
   /** The lists of rules this transaction changed; see `ListDrafts`. */
   private list_drafts = new ListDrafts();
@@ -619,7 +620,6 @@ export class StoreDataEngine {
   private object_restores: readonly DocumentOp[] = [];
   private readonly window_reader: StoreWindowReader;
   private readonly snapshot_codec: StoreSnapshotCodec;
-  private readonly paged_dirty_preflight: PagedDirtyPreflight | null;
   private readonly boundary_accounting = new BoundaryResourceAccounting();
   private resource_operation: RuntimeResourceOperation | null = "startup";
   private disposed = false;
@@ -740,14 +740,6 @@ export class StoreDataEngine {
       this.view = new StoreViewState(this.wasm, this.sheets);
       this.window_reader = new StoreWindowReader(this.wasm, this.sheets, this.styles);
       this.snapshot_codec = new StoreSnapshotCodec(workbook, this.window_reader);
-      this.paged_dirty_preflight =
-        options.storage === "paged"
-          ? new PagedDirtyPreflight(
-              this.wasm,
-              this.sheets,
-              options.dirtyCellLimit ?? DEFAULT_PAGED_DIRTY_CELL_LIMIT,
-            )
-          : null;
 
       for (const sheet of workbook.sheets) {
         const handle = this.allocate_sheet(sheet.id, sheet.columns.length, sheet.rowCount);
@@ -1719,7 +1711,9 @@ export class StoreDataEngine {
   }
 
   pagedDirtyCapacityIssue(patches: readonly DocumentOp[]): MutationIssue | null {
-    return this.paged_dirty_preflight?.issue(patches) ?? null;
+    if (this.storage_options.storage !== "paged") return null;
+    const limit = this.storage_options.dirtyCellLimit ?? DEFAULT_PAGED_DIRTY_CELL_LIMIT;
+    return unsavedCellsIssue(this.wasm, this.sheets, patches, limit);
   }
 
   /** Throw `IncompleteDataError` while a paged sheet has unloaded cells a query would need. */
@@ -2795,17 +2789,10 @@ export class StoreDataEngine {
     return this.view.dataEdge(sheet, row, col, dRow, dCol);
   }
 
-  /** Cells that Find's `query` matches, scanned in WASM and returned row-major. */
-  searchCells(sheet: SheetId, query: string, opts: FindScanOptions = {}): CellAddress[] {
-    const flat = this.searchCellsFlat(sheet, query, opts);
-    const out: CellAddress[] = [];
-    for (let i = 0; i + 1 < flat.length; i += 2) {
-      out.push({ sheet, row: flat[i]!, col: flat[i + 1]! });
-    }
-    return out;
-  }
-
-  /** Flat row-major `[row, col, ...]` pairs for internal consumers that must not allocate cells. */
+  /**
+   * The cells that Find's `query` matches as row-major `[row, col, ...]` pairs.
+   * Needs {@link hasSearchCode}; `searchStore` in `scan-cells.ts` works without.
+   */
   searchCellsFlat(sheet: SheetId, query: string, opts: FindScanOptions = {}): Uint32Array {
     this.requireCompleteQuery(sheet);
     const handle = this.sheets.handleOf(sheet);
@@ -2819,6 +2806,13 @@ export class StoreDataEngine {
       opts.wholeCell ?? false,
       opts.lookIn !== "values",
     );
+  }
+
+  /** Whether the code of `searchCells` and `findTexts…` is there; asks for it when it isn't. */
+  hasSearchCode(): boolean {
+    const is_loaded = isEngineFamilyLoaded("search");
+    if (!is_loaded) requestEngineFamily("search");
+    return is_loaded;
   }
 
   /**
@@ -3608,11 +3602,7 @@ export class StoreDataEngine {
     try {
       this.view.startTransaction(origin);
       if (replayPivotSources) this.release_replayed_pivot_outputs(patches);
-      // Consecutive `set` operations make one engine write. A run the engine
-      // refuses, which writes nothing, falls back to a write per operation.
-      // A paged sheet can refuse a block midway, once its dirty cells run out.
-      const writes_runs = this.storage_options.storage !== "paged";
-      let single_until = 0;
+      // Consecutive `set` operations make one engine write.
       let announced_until = 0;
       for (let operation_index = 0; operation_index < patches.length; operation_index++) {
         const patch = patches[operation_index];
@@ -3626,21 +3616,17 @@ export class StoreDataEngine {
           if (refused) break;
         }
         const run =
-          patch.op === "set" &&
-          writes_runs &&
-          operation_index >= single_until &&
-          this.sheet_takes(patch)
+          patch.op === "set" && this.sheet_takes(patch)
             ? setRunAt(patches, operation_index, (addr) => this.is_cell_in_bounds(addr))
             : null;
         if (run && run.patches.length > 1) {
-          if (this.write_set_run(run, changes)) {
-            applied_patches.push(...run.patches);
-            for (const written of run.patches) this.loads.follow(written);
-            touched_sheets.add(run.bounds.sheet);
-            operation_index += run.patches.length - 1;
-            continue;
-          }
-          single_until = operation_index + run.patches.length;
+          operation_index += run.patches.length - 1;
+          // The engine writes all of a run or nothing.
+          if (!this.write_set_run(run, changes)) continue;
+          applied_patches.push(...run.patches);
+          for (const written of run.patches) this.loads.follow(written);
+          touched_sheets.add(run.bounds.sheet);
+          continue;
         }
 
         const pivot_plan = planPivotEdit(patch, this.workbook.sheets);
@@ -5859,34 +5845,18 @@ export class StoreDataEngine {
 
     const block_start = columns[0]!.start;
     const block_end = columns[columns.length - 1]!.end;
-    const block_width = block_end - block_start;
 
-    const cells: Array<{ offset: number; value: CellValue; style?: CellStyle }> = [];
     const address: CellAddress = { sheet, row: start, col: block_start };
-    for (let row_offset = 0; row_offset < row_count; row_offset++) {
-      address.row = start + row_offset;
-      const row = rows[row_offset]!;
-      for (const band of columns) {
-        for (let col = band.start; col < band.end; col++) {
-          address.col = col;
-          if (protect?.(address)) continue;
-          const column = meta.columns[col]!;
-          const data_cell = row[column.key];
-          const wrapped = is_styled_data_cell(data_cell) ? data_cell : undefined;
-
-          const source = columnar_scalar(data_cell_value(data_cell), column.type);
-          const value: CellValue =
-            source && typeof source === "object"
-              ? source
-              : { kind: "literal", value: source ?? null };
-          cells.push({
-            offset: row_offset * block_width + col - block_start,
-            value,
-            style: wrapped?.style,
-          });
-        }
-      }
-    }
+    const cells = readPageCells(
+      meta.columns,
+      { start, bands: columns, rows, rowCount: row_count },
+      (row, col) => {
+        address.row = row;
+        address.col = col;
+        return protect?.(address) ?? false;
+      },
+      (col, unread) => this.report_unread(meta, col, unread),
+    );
 
     this.loads.pageLoaded(sheet, columns, start, start + row_count);
     if (cells.length === 0) return;
@@ -6118,7 +6088,6 @@ export class StoreDataEngine {
         this.view.replaceEngine(replacement);
         this.window_reader.replaceEngine(replacement);
         this.loads.replaceEngine(replacement);
-        this.paged_dirty_preflight?.replaceEngine(replacement);
 
         for (const snapshot of history) snapshot.replace(snapshot.replacement);
 
@@ -6146,6 +6115,16 @@ export class StoreDataEngine {
     this.loads.clear();
     this.wasm.free();
     this.disposed = true;
+  }
+
+  /** Tells the host once per column about texts that don't fit the column. */
+  private report_unread(sheet: Sheet, col: number, unread: UnreadTexts): void {
+    const problem = unread.problem(sheet.name, col);
+    const column = sheet.columns[col];
+    if (problem === undefined || column === undefined || this.reported_columns.has(column)) return;
+
+    this.reported_columns.add(column);
+    (this.storage_options.onDataProblem ?? warnDataProblem)(problem);
   }
 
   /**
@@ -6176,24 +6155,36 @@ export class StoreDataEngine {
         write_number_column(kinds, numbers, base, source, row_count);
         continue;
       }
+      if (source === undefined) continue;
+
+      const host_texts = new HostTexts(column.type);
       for (let row = 0; row < row_count; row++) {
-        const value = source?.[row];
         const offset = base + row;
-        // A number, the most common cell, needs no parsing.
-        if (typeof value === "number") {
+        const cell = source[row];
+        // A number, the most common cell, needs no reading.
+        if (typeof cell === "number") {
           kinds[offset] = KIND_NUMBER;
-          numbers[offset] = value;
+          numbers[offset] = cell;
           continue;
         }
-        const parsed = columnar_scalar(value, column.type);
-        if (parsed && typeof parsed === "object") {
-          if (parsed.kind === "formula") formulas.push([offset, parsed.src]);
-          else if (parsed.kind === "error") write_error_wire(kinds, numbers, offset, parsed.error);
-          else write_columnar_value(kinds, numbers, texts, offset, parsed.value);
+
+        const given = hostValue(cell);
+        const value = typeof given === "string" ? host_texts.add(row, given) : given;
+        if (value === null || typeof value !== "object") {
+          write_columnar_value(kinds, numbers, texts, offset, value);
+        } else if (value.kind === "formula") {
+          formulas.push([offset, value.src]);
         } else {
-          write_columnar_value(kinds, numbers, texts, offset, parsed);
+          write_error_wire(kinds, numbers, offset, value.error);
         }
       }
+
+      const unread = new UnreadTexts(column.type);
+      host_texts.read((row, value) => {
+        if (typeof value === "string") unread.note(value, row);
+        write_columnar_value(kinds, numbers, texts, base + row, value);
+      });
+      this.report_unread(meta, col, unread);
     }
 
     // Column-major, as the column block takes its text.
@@ -6320,35 +6311,6 @@ function consume_cell_snapshots(
   } finally {
     snapshot.free();
   }
-}
-
-/** Whether a data cell is the `{ value, style }` form rather than a bare value. */
-function is_styled_data_cell(
-  value: DataCell | undefined,
-): value is { value: CellValue; style?: CellStyle } {
-  return value !== null && typeof value === "object" && !("kind" in value) && "value" in value;
-}
-
-function data_cell_value(value: DataCell | undefined): CellScalar | CellValue | undefined {
-  return is_styled_data_cell(value) ? value.value : value;
-}
-
-function columnar_scalar(
-  value: CellScalar | CellValue | undefined,
-  type: CellFormat,
-): CellScalar | CellValue | undefined {
-  const unwrapped = data_cell_value(value);
-  if (unwrapped && typeof unwrapped === "object" && unwrapped.kind === "literal") {
-    return columnar_scalar(unwrapped.value, type);
-  }
-  // Host data is untyped at run time, and an unknown kind would load as a blank cell.
-  if (unwrapped && typeof unwrapped === "object" && (unwrapped.kind as string) === "ref") {
-    throw store_failure(
-      "invalid-argument",
-      errorMessage("store-reference-value-refused", `Sheetwrite: ${REFERENCE_VALUE_REFUSED}`),
-    );
-  }
-  return typeof unwrapped === "string" ? parseCellLiteralInput(unwrapped, type) : unwrapped;
 }
 
 /** The engine's number for the kind of a trial value: 0 blank, 1 number, 2 text, 3 logical. */

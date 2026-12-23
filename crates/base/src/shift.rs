@@ -259,6 +259,60 @@ impl LineShift {
         }
     }
 
+    /// The parts of `area` that stay whole, each before and after the edit. What
+    /// is removed or pushed off the sheet is in none of them.
+    ///
+    /// Two parts can lie side by side after the edit: a delete between them
+    /// joined them, but the cells that a copy holds for them are still apart.
+    #[must_use]
+    pub fn split(self, area: Area) -> Vec<(Area, Area)> {
+        let axis = self.axis();
+        let lines = area.lines(axis);
+
+        let mut parts = Vec::with_capacity(3);
+        let mut first = lines.first;
+        while first <= lines.last {
+            let last = self
+                .edges()
+                .into_iter()
+                .filter(|&edge| edge > first)
+                .fold(lines.last, |last, edge| last.min(edge - 1));
+
+            if let Some(landing) = self.carry_line(first) {
+                // An insert can push the end of the part off the sheet.
+                let count = (last - first + 1).min(axis.length() - landing);
+                let placed = |start| Lines {
+                    axis,
+                    first: start,
+                    last: start + count - 1,
+                };
+                parts.push((
+                    area.with_lines(placed(first)),
+                    area.with_lines(placed(landing)),
+                ));
+            }
+            first = last + 1;
+        }
+
+        parts
+    }
+
+    /// The lines that move differently than the line before them.
+    const fn edges(self) -> [u32; 3] {
+        match self {
+            Self::Insert(lines) => [lines.first; 3],
+            Self::Remove(lines) => [lines.first, lines.last + 1, lines.last + 1],
+            Self::Move(LineMove { from, landing }) => {
+                let landing_edge = if landing.first < from.first {
+                    landing.first
+                } else {
+                    landing.last + 1
+                };
+                [from.first, from.last + 1, landing_edge]
+            }
+        }
+    }
+
     fn pieces(self, area: Area) -> Vec<Area> {
         let lines = area.lines(self.axis());
         let pieces = match self {

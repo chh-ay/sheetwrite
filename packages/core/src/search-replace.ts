@@ -45,6 +45,9 @@ interface Segment {
   readonly ending: RegExp;
 }
 
+/** The engine reads `\u0131` as an `i`, for both are `I` in upper case; the regex flag `i` doesn't. */
+const DOTLESS_I = /[iI\u0131]/u;
+
 /**
  * An Excel wildcard pattern, parsed once and matched against many texts:
  * `*` is any run of characters, `?` exactly one, and `~` makes the next `*`,
@@ -98,6 +101,8 @@ class WildcardPattern {
         end_segment();
       } else if (character === "?") {
         source += "[\\s\\S]";
+      } else if (!matchCase && DOTLESS_I.test(character)) {
+        source += "[i\u0131]";
       } else {
         source += character.replace(REGEX_SYNTAX, "\\$&");
       }

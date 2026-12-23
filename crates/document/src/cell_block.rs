@@ -183,6 +183,13 @@ impl Content {
         is_above_a_limit == 0
     }
 
+    const fn byte_length(&self) -> usize {
+        size_of_val(self.kinds.as_slice())
+            + size_of_val(self.payloads.as_slice())
+            + size_of_val(self.formulas.as_slice())
+            + self.texts.byte_length()
+    }
+
     /// Everything kept can be decoded. If it couldn't, the cell would count as
     /// not loaded, which never overwrites anything.
     fn kept(&self, stored: Stored) -> BlockCell<'_> {
@@ -212,6 +219,18 @@ impl CellBlock {
     #[must_use]
     pub const fn size(&self) -> BlockSize {
         self.size
+    }
+
+    /// The memory that the cells take.
+    #[must_use]
+    pub const fn byte_length(&self) -> usize {
+        match &self.data {
+            BlockData::Content(content) => content.byte_length(),
+            BlockData::Styles(styles) => size_of_val(styles.as_slice()),
+            BlockData::Both(content, styles) => {
+                content.byte_length() + size_of_val(styles.as_slice())
+            }
+        }
     }
 
     /// `None` when the block holds only styles. Writing it to a sheet then
