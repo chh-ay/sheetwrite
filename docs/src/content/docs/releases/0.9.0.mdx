@@ -178,6 +178,9 @@ An argument that is left empty counts as an empty value: 0, empty text or FALSE.
   box lists the names and tables of the workbook, and can be made wider.
 - **Typing reads as in Excel.** `$4.50` gets a currency format, `0x10` stays text, and `1,5` is a
   number in a German column.
+- **A refused edit says why.** Typing into a protected cell, a note on one, or Fill Down over
+  hundreds of thousands of rows changed nothing in 0.8.1 and showed nothing. Now a notice tells the
+  reason, such as "A5:A10 is protected, so nothing was changed."
 - **Filters wait.** A row that you edit no longer disappears from a filtered sheet. **Data ›
   Reapply** filters again.
 - **On a touch screen,** a tap anywhere on a row number or column letter selects it.
@@ -195,7 +198,7 @@ numbers of 16 digits or more stay text. See [CSV and TSV](/docs/import-export/cs
 - **PivotCharts made in Excel** open as charts over their pivot, can be edited and are saved as
   PivotCharts again.
 - **Large files:** **File › Open** no longer refuses a file because its cells would take more than
-  512 MB as JSON text, and cells of a workbook with charts stay in the engine.
+  512 MB as JSON text, and cells of a workbook with charts or pivot tables stay in the engine.
 - **While a file is saved,** the page keeps reacting and you can go on editing. The file has the
   workbook as it was when the export started.
 - **A cell without a format of its own** no longer takes the fill or font of its column, as in

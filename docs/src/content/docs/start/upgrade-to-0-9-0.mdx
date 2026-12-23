@@ -341,8 +341,12 @@ and the error shows the formula to write. Replace the values before you upgrade.
 format of their own: 25,000,000 by default and at most. Empty cells no longer
 count.
 
-**In plain JavaScript the old names are ignored without an error,** so a limit
-that protected you is gone. Search for them.
+**A limit that does not exist is refused.** 0.8.1 ignored a name it did not
+know. In 0.9.0, opening a document with an old name throws
+`maxDenseCells does not exist. Set maxFilledCells instead`. A misspelled name
+gets an error that lists the real ones. The same holds for
+`transactionResourceLimits` and for the `limits` of `openCsv` and `previewCsv`.
+`validateWorkbookSnapshot` returns the error instead of throwing it.
 
 An edit past the limit is rejected with a `resource-limit` issue whose resource
 is `filled-cells`.
