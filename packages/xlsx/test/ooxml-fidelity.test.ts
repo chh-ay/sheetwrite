@@ -449,9 +449,7 @@ describe("raw spec-authored OOXML fidelity", () => {
       expect(partText(kept, "xl/workbook.xml")).toMatch(
         /<\/sheets><externalReferences><externalReference r:id="rId\d+"\/><\/externalReferences>/,
       );
-      expect(partText(kept, SHEET_PART)).toContain(
-        "<f>SUM(&apos;[1]Annual Plan&apos;!C10:C11)</f>",
-      );
+      expect(partText(kept, SHEET_PART)).toContain("<f>SUM('[1]Annual Plan'!C10:C11)</f>");
 
       const changed = structuredClone(imported);
       const linked_cell = changed.workbook.externalLinks?.[0]?.sheets[0]?.cells[0];
@@ -474,9 +472,7 @@ describe("raw spec-authored OOXML fidelity", () => {
       expect(partText(written, "xl/externalLinks/sheetwriteLink2.xml")).toContain(
         '<sheetName val="Q1"/>',
       );
-      expect(partText(written, SHEET_PART)).toContain(
-        "<f>SUM(&apos;[1]Annual Plan&apos;!C10:C11)</f>",
-      );
+      expect(partText(written, SHEET_PART)).toContain("<f>SUM('[1]Annual Plan'!C10:C11)</f>");
       expect(partText(written, SHEET_PART)).toContain("<f>[2]Q1!A1</f>");
       const reimported = await backend.fromXlsxWorkbook(written);
       expect(reimported.workbook.externalLinks?.map((link) => link.book)).toEqual([
@@ -860,7 +856,7 @@ describe("raw spec-authored OOXML fidelity", () => {
     const richdata = "http://schemas.microsoft.com/office/spreadsheetml/2017/richdata";
     const relationships = "http://schemas.microsoft.com/office/2017/06/relationships";
     const excel = one_sheet(
-      '<sheetData><row r="1"><c r="A1" t="e" vm="1"><v>#VALUE!</v></c><c r="B1" t="e" vm="2"><v>#VALUE!</v></c></row></sheetData>',
+      '<sheetData><row r="1"><c r="A1" vm="1" t="e"><v>#VALUE!</v></c><c r="B1" vm="2" t="e"><v>#VALUE!</v></c></row></sheetData>',
       {
         workbookRelationships:
           `<Relationship Id="rId8" Type="${TRANSITIONAL_REL}/sheetMetadata" Target="metadata.xml"/>` +
@@ -896,7 +892,7 @@ describe("raw spec-authored OOXML fidelity", () => {
     ]);
     const written = await backend.toXlsxWorkbook(typed);
     expect(partText(written, "xl/worksheets/sheet1.xml")).toContain(
-      '<c r="A1" t="e" vm="1"><v>#VALUE!</v></c><c r="B1" t="e" vm="2"><v>#VALUE!</v></c><c r="C1" t="e"><v>#N/A</v></c>',
+      '<c r="A1" vm="1" t="e"><v>#VALUE!</v></c><c r="B1" vm="2" t="e"><v>#VALUE!</v></c><c r="C1" t="e"><v>#N/A</v></c>',
     );
     expect(partText(written, "xl/richData/rdrichvalue.xml")).toContain(
       '<rv s="0"><v>8</v><v>0</v></rv><rv s="0"><v>13</v><v>0</v></rv>',

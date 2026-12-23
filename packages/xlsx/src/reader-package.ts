@@ -120,6 +120,11 @@ export async function loadWorkbookPackage(
   );
   package_file.release(style_parts);
 
+  let unpacked_bytes = 0;
+  for (const entry of package_file.archive.entries.values()) {
+    unpacked_bytes += entry.uncompressedSize;
+  }
+
   return {
     packageFile: package_file,
     workbookPart: workbook_part,
@@ -128,7 +133,7 @@ export async function loadWorkbookPackage(
     workbookRelationships: workbook_relationships,
     externalLinks: external_links,
     styles,
-    cells: await readCells(data, context),
+    cells: await readCells(data, unpacked_bytes, context),
   };
 }
 

@@ -942,6 +942,73 @@ fn export_formula(
     )
 }
 
+/// The functions that fetch something from outside the workbook.
+const LIVE_DATA_FUNCTIONS: [&str; 8] = [
+    "DDE",
+    "RTD",
+    "WEBSERVICE",
+    "CUBEMEMBER",
+    "CUBEVALUE",
+    "CUBESET",
+    "CUBESETCOUNT",
+    "CUBERANKEDMEMBER",
+];
+
+/// Whether `source` calls a function that fetches something from outside the
+/// workbook, such as `RTD`.
+pub(crate) fn reads_live_data(source: &str) -> bool {
+    let upper = source.to_ascii_uppercase();
+    if !["DDE", "RTD", "WEBSERVICE", "CUBE"]
+        .iter()
+        .any(|part| upper.contains(part))
+    {
+        return false;
+    }
+
+    let tokens = lex_tolerant(source);
+    let view = TokenView::new(&tokens);
+    (0..tokens.len()).any(|index| {
+        view.called_name(index)
+            .is_some_and(|name| LIVE_DATA_FUNCTIONS.contains(&strip_prefix(&name)))
+    })
+}
+
+/// Spells formulas for a file, one at a time.
+pub(crate) struct FileSpelling {
+    tables: FormulaTables<'static>,
+    /// Without a workbook, a name stands for nothing.
+    bindings: Bindings,
+}
+
+/// A formula as a file holds it.
+pub(crate) struct FileFormulaText {
+    /// Without `=`.
+    pub(crate) text: String,
+    /// Whether Excel must read it as a dynamic array.
+    pub(crate) is_dynamic: bool,
+}
+
+impl FileSpelling {
+    pub(crate) fn new(table_names: &[String]) -> Self {
+        Self {
+            tables: FormulaTables::new(table_names, ""),
+            bindings: Bindings::default(),
+        }
+    }
+
+    /// `table` is the name of the table that holds the formula's cell.
+    pub(crate) fn spell(&self, source: &str, table: Option<&str>) -> FileFormulaText {
+        let shapes = Shapes::top(NameScope::new(&self.bindings, SheetHandle::from_raw(0)));
+        let (changed, is_dynamic) = export_formula(source, &self.tables.inside(table), shapes);
+        let mut text = changed.unwrap_or_else(|| source.to_owned());
+        if text.starts_with('=') {
+            text.remove(0);
+        }
+
+        FileFormulaText { text, is_dynamic }
+    }
+}
+
 /// [`export_formula`] of a text already lexed into `tokens`, from one legacy
 /// reading.
 fn export_tokens(

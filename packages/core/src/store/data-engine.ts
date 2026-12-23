@@ -634,6 +634,8 @@ export class StoreDataEngine {
   private object_restores: readonly DocumentOp[] = [];
   private readonly window_reader: StoreWindowReader;
   private readonly snapshot_codec: StoreSnapshotCodec;
+  /** Resolves when the rows of the stored tables are read, or can't be. */
+  modelRowsRead: Promise<void> = Promise.resolve();
   private readonly boundary_accounting = new BoundaryResourceAccounting();
   private resource_operation: RuntimeResourceOperation | null = "startup";
   private disposed = false;
@@ -1544,18 +1546,6 @@ export class StoreDataEngine {
     return decodePreview(fields, result);
   }
 
-  /**
-   * Why the formula `text` at `cell` returns `#CALC!`, as the sub-type an
-   * Excel file keeps beside the error: 1 a nested array, 3 an empty array,
-   * 24 a LAMBDA that nothing called. 0 when it only passes on another cell's
-   * `#CALC!` or does not return `#CALC!`.
-   */
-  calcErrorSubType(cell: CellAddress, text: string): number {
-    this.send_held_hidden_rows();
-    const target = Uint32Array.of(this.sheets.handleOf(cell.sheet), cell.row, cell.col);
-    return this.wasm.calcErrorSubType(target, text);
-  }
-
   /** A previewed formula may call SUBTOTAL, so the rows held back until one does go first. */
   private send_held_hidden_rows(): void {
     if (this.view.hasQueuedHiddenRows()) this.view.flushHiddenRows();
@@ -2438,31 +2428,6 @@ export class StoreDataEngine {
   /** Each installed spill on `sheet` as `row, col, rowEnd, colEnd`, four numbers per spill. */
   spillRanges(sheet: SheetId): Uint32Array {
     return this.wasm.spillRanges(this.sheets.handleOf(sheet));
-  }
-
-  /** Each blocked spill on `sheet` as `row, col, rowEnd, colEnd`: the range its anchor would cover. */
-  blockedSpillRanges(sheet: SheetId): Uint32Array {
-    return this.wasm.blockedSpillRanges(this.sheets.handleOf(sheet));
-  }
-
-  /**
-   * The formula cells of `sheets` that Excel calculates always, as `row, col`
-   * pairs by sheet: volatile formulas, circular references, blocked spills
-   * and every formula that reads one. One engine call walks the dependency
-   * graph for the whole workbook.
-   */
-  alwaysCalculatedCells(sheets: readonly SheetId[]): Map<SheetId, number[]> {
-    const ids = new Map(sheets.map((sheet) => [this.sheets.handleOf(sheet), sheet]));
-    const packed = this.wasm.alwaysCalculatedCells();
-    const cells = new Map<SheetId, number[]>();
-    for (let index = 0; index + 2 < packed.length; index += 3) {
-      const sheet = ids.get(packed[index] ?? -1);
-      if (sheet === undefined) continue;
-      let pairs = cells.get(sheet);
-      if (pairs === undefined) cells.set(sheet, (pairs = []));
-      pairs.push(packed[index + 1] ?? 0, packed[index + 2] ?? 0);
-    }
-    return cells;
   }
 
   /**
@@ -5788,6 +5753,31 @@ export class StoreDataEngine {
     return snapshot;
   }
 
+  /**
+   * The formula cells of `sheets` that Excel calculates always, as `row, col`
+   * pairs by sheet: volatile formulas, circular references, blocked spills
+   * and every formula that reads one. One engine call walks the dependency
+   * graph for the whole workbook.
+   */
+  alwaysCalculatedCells(sheets: readonly SheetId[]): Map<SheetId, number[]> {
+    const ids = new Map(sheets.map((sheet) => [this.sheets.handleOf(sheet), sheet]));
+    const packed = this.wasm.alwaysCalculatedCells();
+    const cells = new Map<SheetId, number[]>();
+    for (let index = 0; index + 2 < packed.length; index += 3) {
+      const sheet = ids.get(packed[index] ?? -1);
+      if (sheet === undefined) continue;
+      let pairs = cells.get(sheet);
+      if (pairs === undefined) cells.set(sheet, (pairs = []));
+      pairs.push(packed[index + 1] ?? 0, packed[index + 2] ?? 0);
+    }
+    return cells;
+  }
+
+  /** `take`, whose snapshots have no cells for the sheets that `hasCells` is false for. */
+  withoutCells<T>(hasCells: (sheet: Sheet) => boolean, take: () => T): T {
+    return this.snapshot_codec.withoutCells(hasCells, take);
+  }
+
   /** Rewrite resolved formula sheet identity without changing the stable WASM handle. */
   renameSheetFormulaIdentity(sheet: SheetId, name: string): boolean {
     const handle = this.sheets.handleOf(sheet);
@@ -6033,6 +6023,12 @@ export class StoreDataEngine {
   /** Writes data rows in the order given; returns the bytes of text to take. */
   writeCsvRows(file: CsvExport, sheet: SheetId, rows: Uint32Array): number {
     return file.rows(this.wasm, this.sheets.handleOf(sheet), rows);
+  }
+
+  /** What an XLSX export reads: the engine's store, and its number for each sheet. */
+  xlsxSource(): { readonly store: CellStore; readonly handles: ReadonlyMap<SheetId, number> } {
+    const sheets = this.workbook.sheets.map(({ id }) => [id, this.sheets.handleOf(id)] as const);
+    return { store: this.wasm, handles: new Map(sheets) };
   }
 
   beginPageRequest(): void {

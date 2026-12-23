@@ -233,6 +233,10 @@ impl CellStore {
         }
 
         let view = RangeView::new(self, range, depth).ok()?;
+        if view.is_past_edge {
+            return None;
+        }
+
         let (rows, columns) = view.shape();
         let place = SettledPlace {
             sheet: view.sheet,

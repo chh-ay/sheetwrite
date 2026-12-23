@@ -23,8 +23,8 @@ type Cause =
   | "refused"
   | "earlier step refused";
 
-/** Raise this when the same reading gets another score, so stored scores are made again. */
-export const SCORE_RULES = 2;
+/** Raise this when a build can get another score for the same row, so stored scores are made again. */
+export const SCORE_RULES = 3;
 
 export interface RowScore {
   outcome: Outcome;

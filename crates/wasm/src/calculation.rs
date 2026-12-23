@@ -127,15 +127,6 @@ impl CellStore {
         self.0.spill_ranges(sheet)
     }
 
-    /// `[row, column, row_end, col_end]` of each spill on `sheet` that something
-    /// blocks, as `spillRanges` lists installed ones: the range its anchor
-    /// would cover, which can run past the sheet's edge. An XLSX export keeps
-    /// its size beside the anchor's `#SPILL!`, as Excel does.
-    #[wasm_bindgen(js_name = blockedSpillRanges)]
-    pub fn blocked_spill_ranges(&self, sheet: u32) -> Vec<u32> {
-        self.0.blocked_spill_ranges(sheet)
-    }
-
     /// The sheets that are too small for their spills, three numbers each: the handle, and the
     /// rows and columns with which every spill that fits in an Excel sheet has room.
     #[wasm_bindgen(js_name = sheetsWithoutRoom)]

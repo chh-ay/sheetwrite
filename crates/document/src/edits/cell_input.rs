@@ -149,7 +149,7 @@ impl<'t> CellInput<'t> {
 
         match (text, error) {
             (Some(plain), None) => Self::Text(Cow::Owned(plain)),
-            (None, Some(shown)) => error_from_text(&shown).map_or_else(
+            (None, Some(shown)) => CellError::from_shown_text(&shown).map_or_else(
                 || {
                     input.explain(|| "names no error, and Excel's look like #N/A".to_owned());
                     Self::Blank
@@ -162,12 +162,6 @@ impl<'t> CellInput<'t> {
             }
         }
     }
-}
-
-fn error_from_text(text: &str) -> Option<CellError> {
-    (0..)
-        .map_while(CellError::from_stored)
-        .find(|error| error.shown_text() == text)
 }
 
 impl CellInputs {

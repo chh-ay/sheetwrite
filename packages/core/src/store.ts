@@ -280,7 +280,7 @@ export class SheetwriteStore implements Store {
         this.snapshot_resource_limits,
       );
     } catch (error) {
-      if (!is_snapshot_allocation_failure(error)) throw error;
+      if (error instanceof SheetwriteError || !is_snapshot_allocation_failure(error)) throw error;
       const resource = storage === "dense" ? "maxDenseCells" : "maxLogicalCellsPerSheet";
       let actual = 0;
       for (const sheet of workbook.sheets) {
@@ -813,19 +813,19 @@ export class SheetwriteStore implements Store {
 
   /** Starts reading the rows of the workbook's stored tables from its kept model part. */
   private load_stored_tables(): void {
-    this.data_engine.storedRowsLost = () => this.load_stored_tables();
+    const { data_engine: engine, workbook } = this;
+    engine.storedRowsLost = () => this.load_stored_tables();
     if (this.stored_tables) {
-      this.stored_tables.load(this.workbook.dataModel, this.workbook.xlsxSource);
+      engine.modelRowsRead = this.stored_tables.load(workbook.dataModel, workbook.xlsxSource);
       return;
     }
-    if (!this.workbook.dataModel?.storedTables?.length) return;
-    // Only a workbook with stored tables loads their reader. A failed load
-    // stays a rejected promise for the host's unhandled-rejection path.
-    void import("./store/stored-tables.js").then(({ StoredTableLoader }) => {
+    if (!workbook.dataModel?.storedTables?.length) return;
+    // A failed load stays a rejected promise for the host's unhandled-rejection path.
+    engine.modelRowsRead = import("./store/stored-tables.js").then(({ StoredTableLoader }) => {
       const host = this.stored_table_host();
       if (host.disposed()) return;
       this.stored_tables ??= new StoredTableLoader(host);
-      this.stored_tables.load(this.workbook.dataModel, this.workbook.xlsxSource);
+      return this.stored_tables.load(this.workbook.dataModel, this.workbook.xlsxSource);
     });
   }
 
