@@ -1,9 +1,9 @@
 use sheetwrite_base::Area;
 
 use crate::areas::Areas;
-use crate::defined_name::NameTarget;
+use crate::defined_name::{DefinedName, NameTarget};
 use crate::ids::ObjectScope;
-use crate::link::LinkTarget;
+use crate::link::{Link, LinkTarget};
 use crate::merge::MergeArea;
 use crate::moved_cells::LineEdit;
 use crate::object::DocumentObject;
@@ -48,31 +48,35 @@ impl DocumentObject {
     }
 
     /// The cells that it points to.
-    fn target(&self) -> Option<&SheetArea> {
-        match self {
-            Self::Link(link) => match &link.target {
-                LinkTarget::Cells(cells) => Some(cells),
-                _ => None,
-            },
-            Self::DefinedName(name) => match &name.target {
-                NameTarget::Cells(cells) => Some(cells),
-                NameTarget::Formula(_) => None,
-            },
-            _ => None,
+    pub(crate) const fn target(&self) -> Option<&SheetArea> {
+        if let Self::Link(Link {
+            target: LinkTarget::Cells(cells),
+            ..
+        })
+        | Self::DefinedName(DefinedName {
+            target: NameTarget::Cells(cells),
+            ..
+        }) = self
+        {
+            Some(cells)
+        } else {
+            None
         }
     }
 
-    fn target_mut(&mut self) -> Option<&mut SheetArea> {
-        match self {
-            Self::Link(link) => match &mut link.target {
-                LinkTarget::Cells(cells) => Some(cells),
-                _ => None,
-            },
-            Self::DefinedName(name) => match &mut name.target {
-                NameTarget::Cells(cells) => Some(cells),
-                NameTarget::Formula(_) => None,
-            },
-            _ => None,
+    const fn target_mut(&mut self) -> Option<&mut SheetArea> {
+        if let Self::Link(Link {
+            target: LinkTarget::Cells(cells),
+            ..
+        })
+        | Self::DefinedName(DefinedName {
+            target: NameTarget::Cells(cells),
+            ..
+        }) = self
+        {
+            Some(cells)
+        } else {
+            None
         }
     }
 

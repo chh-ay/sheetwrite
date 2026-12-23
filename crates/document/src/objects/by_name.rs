@@ -28,7 +28,7 @@ pub(super) struct IdsByName {
 
 impl IdsByName {
     pub(super) fn new(objects: &[SharedObject]) -> Self {
-        let named: Vec<_> = objects.iter().filter_map(|object| entry(object)).collect();
+        let named: Vec<_> = objects.iter().filter_map(entry).collect();
         let order = sorted_positions(named.len(), &|one, other| {
             named.get(one).cmp(&named.get(other))
         });

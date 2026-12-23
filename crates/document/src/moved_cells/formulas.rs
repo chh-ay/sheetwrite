@@ -46,7 +46,7 @@ impl MovedCells<'_> {
         &self,
         sheet_id: &SheetId,
         areas: &Areas,
-        references: Vec<ReferenceFromCell>,
+        references: &[Vec<ReferenceFromCell>],
     ) -> Result<ReadByLock, MoveRefusal> {
         let follower = Follower {
             moved: self,
@@ -55,7 +55,7 @@ impl MovedCells<'_> {
             effect_on_cells: self
                 .effect_on(sheet_id)
                 .filter(|effect| !matches!(effect, EffectOnSheet::Sorted(_))),
-            references: vec![references],
+            references,
         };
 
         let followed = if follower.is_touched() {
@@ -69,7 +69,7 @@ impl MovedCells<'_> {
                 Err(MoveRefusal::PartsCellsFromLock)
             }
             None => {
-                let unchanged: Vec<_> = follower.references.into_iter().flatten().collect();
+                let unchanged: Vec<_> = references.iter().flatten().cloned().collect();
                 Ok(ReadByLock {
                     on_own_sheet: unchanged.clone(),
                     on_target_sheet: unchanged,
@@ -85,7 +85,7 @@ impl MovedCells<'_> {
         &self,
         scope: &ObjectScope,
         areas: Option<&Areas>,
-        references: Vec<Vec<ReferenceFromCell>>,
+        references: &[Vec<ReferenceFromCell>],
     ) -> AfterEdit {
         let own_sheet_id = match (scope, areas) {
             (ObjectScope::Sheet(sheet_id), Some(_)) => Some(sheet_id),
@@ -127,7 +127,7 @@ struct Follower<'m> {
     /// `None` for a name.
     own_sheet_id: Option<&'m SheetId>,
     effect_on_cells: Option<EffectOnSheet<'m>>,
-    references: Vec<Vec<ReferenceFromCell>>,
+    references: &'m [Vec<ReferenceFromCell>],
 }
 
 impl Follower<'_> {

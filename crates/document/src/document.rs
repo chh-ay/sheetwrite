@@ -228,6 +228,7 @@ impl Document {
         objects: ObjectChanges,
     ) -> Result<TabAndObjectChanges, DocumentRefusal> {
         let tabs_undo = self.tabs.change(tabs).map_err(DocumentRefusal::Tab)?;
+        self.formulas_may_name_others(&tabs_undo);
         let has_removed_sheets = !self.removed_by(&tabs_undo).is_empty();
 
         match self.change_objects(objects, has_removed_sheets) {
@@ -240,8 +241,18 @@ impl Document {
     }
 
     fn restore_tabs(&mut self, undo: Vec<TabChange>) {
+        self.formulas_may_name_others(&undo);
         let taken_back = self.tabs.change(undo);
         debug_assert!(taken_back.is_ok(), "the undo of a change that was made");
+    }
+
+    /// Formulas name sheets by their names.
+    fn formulas_may_name_others(&mut self, changes: &[TabChange]) {
+        let keeps_names =
+            |change: &TabChange| matches!(change, TabChange::Move { .. } | TabChange::Show { .. });
+        if !changes.iter().all(keeps_names) {
+            self.objects.forget_formulas();
+        }
     }
 
     fn removed_by(&self, undo: &[TabChange]) -> Vec<SheetId> {
@@ -480,7 +491,8 @@ impl Document {
         let mut outcome = MovedObjects::default();
         let mut some_follow_on_demand = false;
 
-        for (scope, object) in self.objects.all() {
+        self.objects.read_formulas(formulas);
+        for (scope, object) in self.objects.concerned_by(&moved.sheet_ids()) {
             if object.follows_on_demand() {
                 some_follow_on_demand = true;
                 continue;
@@ -523,6 +535,7 @@ impl Document {
         }
 
         let previous = self.objects.apply(on_demand);
+        self.objects.read_formulas(formulas);
         let left = rules::check_tables(&self.objects, &previous)
             .and_then(|()| follow_family(self, &back, formulas, ObjectChanges::default()))
             .map(|followed_back| self.left_by_moving_back(&previous, &followed_back));
@@ -549,6 +562,7 @@ impl Document {
         changes: ObjectChanges,
         formulas: &dyn FormulaReferences,
     ) -> Result<MovedObjects, DocumentRefusal> {
+        self.objects.read_formulas(formulas);
         let moved_objects = self.objects.apply(self.changes_of_move(moved, formulas)?);
         let existing = match self.on_existing_sheets(changes) {
             Ok(existing) => existing,
@@ -559,6 +573,7 @@ impl Document {
         };
 
         let previous = self.change_after_move(existing, moved_objects)?;
+        self.objects.read_formulas(formulas);
         let checked = rules::check_tables(&self.objects, &previous);
         let back = match checked.and_then(|()| self.changes_of_move(&moved.reversed(), formulas)) {
             Ok(back) => back,
@@ -644,7 +659,7 @@ impl Document {
         let mut arrivals = Vec::new();
         let mut some_follow_on_demand = false;
 
-        for (scope, object) in self.objects.all() {
+        for (scope, object) in self.objects.concerned_by(&moved.sheet_ids()) {
             if object.follows_on_demand() {
                 some_follow_on_demand = true;
                 continue;

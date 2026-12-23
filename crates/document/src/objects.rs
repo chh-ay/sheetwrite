@@ -1,7 +1,9 @@
 mod by_name;
+mod by_named_sheet;
 mod by_row;
 
-use crate::ids::{ObjectId, ObjectScope};
+use crate::formula::FormulaReferences;
+use crate::ids::{ObjectId, ObjectScope, SheetId};
 use crate::moved_cells::LineEdit;
 use crate::object::change::{ChangedObject, ObjectChanges, ObjectKey};
 use crate::object::shared::SharedObject;
@@ -9,18 +11,30 @@ use crate::object::shifted::Shifted;
 use crate::object::DocumentObject;
 use crate::object_type::ObjectType;
 use by_name::IdsByName;
+use by_named_sheet::{can_name_sheets, is_found_by_sheet, ObjectsByNamedSheet};
 use by_row::ObjectsByRow;
 
 pub(crate) use by_name::name_in_formulas;
+pub(crate) use by_named_sheet::ObjectReferences;
 pub(crate) use by_row::exclusive_area;
 
 /// The objects of a workbook in the order of their keys, so that every peer has
 /// them in the same order.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default)]
 pub struct Objects {
     /// In the order of scope and type, none of them empty.
     lists: Vec<ObjectList>,
+    by_named_sheet: ObjectsByNamedSheet,
 }
+
+impl PartialEq for Objects {
+    /// `by_named_sheet` says nothing that the objects don't.
+    fn eq(&self, other: &Self) -> bool {
+        self.lists == other.lists
+    }
+}
+
+impl Eq for Objects {}
 
 /// The objects of one type on one sheet, or in the workbook.
 #[derive(Clone, Debug)]
@@ -62,6 +76,43 @@ impl Objects {
         self.lists
             .iter()
             .flat_map(|list| list.objects.iter().map(|object| (&list.scope, object)))
+    }
+
+    /// Reads the formulas of the objects that have changed since the last time.
+    pub(crate) fn read_formulas(&mut self, formulas: &dyn FormulaReferences) {
+        self.by_named_sheet.update(&self.lists, formulas);
+    }
+
+    /// For another sheet that may have the name that a formula uses.
+    pub(crate) fn forget_formulas(&mut self) {
+        self.by_named_sheet.forget();
+    }
+
+    /// After [`Self::read_formulas`].
+    pub(crate) fn references(&self, key: &ObjectKey) -> ObjectReferences {
+        self.by_named_sheet.references(key)
+    }
+
+    /// The objects that an edit of these sheets can change, in the order of their
+    /// keys, after [`Self::read_formulas`].
+    pub(crate) fn concerned_by(
+        &self,
+        sheet_ids: &[&SheetId],
+    ) -> Vec<(&ObjectScope, &SharedObject)> {
+        let mut concerned = Vec::new();
+        for list in &self.lists {
+            match list.concerned_by(sheet_ids, &self.by_named_sheet) {
+                Concerned::All => {
+                    concerned.extend(list.objects.iter().map(|object| (&list.scope, object)));
+                }
+                Concerned::At(places) => {
+                    let objects = places.iter().filter_map(|&place| list.objects.get(place));
+                    concerned.extend(objects.map(|object| (&list.scope, object)));
+                }
+            }
+        }
+
+        concerned
     }
 
     pub(crate) fn has(&self, object_type: ObjectType) -> bool {
@@ -115,6 +166,9 @@ impl Objects {
     /// Makes the changes without a check, and returns the changed objects as
     /// they were before.
     pub(crate) fn apply(&mut self, mut changes: ObjectChanges) -> ObjectChanges {
+        for (key, _) in changes.iter() {
+            self.by_named_sheet.has_changed(key);
+        }
         let mut rest = changes.as_mut_slice();
         while let Some((first, _)) = rest.first() {
             let (scope, object_type) = (first.scope.clone(), first.object_type);
@@ -146,7 +200,8 @@ impl Objects {
     pub(crate) fn shift(&mut self, edit: &LineEdit) -> Vec<(ObjectScope, ObjectType)> {
         let mut changed = Vec::new();
         for list in &mut self.lists {
-            if list.shift(edit) {
+            let concerned = list.concerned_by(&[edit.sheet_id()], &self.by_named_sheet);
+            if list.shift(edit, &concerned) {
                 changed.push((list.scope.clone(), list.object_type));
             }
         }
@@ -162,6 +217,13 @@ impl Objects {
         self.lists
             .binary_search_by(|list| (&list.scope, list.object_type).cmp(&(scope, object_type)))
     }
+}
+
+/// Which objects of a list an edit can change.
+enum Concerned {
+    All,
+    /// In their order.
+    At(Vec<usize>),
 }
 
 impl PartialEq for ObjectList {
@@ -186,15 +248,55 @@ impl ObjectList {
         }
     }
 
+    fn concerned_by(&self, sheet_ids: &[&SheetId], by_sheet: &ObjectsByNamedSheet) -> Concerned {
+        let is_edited =
+            matches!(&self.scope, ObjectScope::Sheet(sheet_id) if sheet_ids.contains(&sheet_id));
+        if is_edited || !is_found_by_sheet(self.object_type) {
+            return Concerned::All;
+        }
+
+        if !can_name_sheets(self.object_type) {
+            return Concerned::At(Vec::new());
+        }
+
+        // Taking back a refused edit doesn't read the formulas first.
+        if !by_sheet.is_up_to_date() {
+            return Concerned::All;
+        }
+
+        let mut places: Vec<usize> = Vec::new();
+        for sheet_id in sheet_ids {
+            for id in by_sheet.naming(sheet_id, self) {
+                places.extend(self.place(id));
+            }
+        }
+
+        // Each sheet gives them in order.
+        if sheet_ids.len() > 1 {
+            places.sort_unstable();
+            places.dedup();
+        }
+        Concerned::At(places)
+    }
+
     /// [`Objects::shift`] for one list. Returns whether an object moved.
-    fn shift(&mut self, edit: &LineEdit) -> bool {
+    fn shift(&mut self, edit: &LineEdit, concerned: &Concerned) -> bool {
         let mut is_changed = false;
-        for object in &mut self.objects {
+        let mut shift = |object: &mut SharedObject| {
             if let Shifted::To(places) = object.shifted(&self.scope, edit) {
                 // It holds the objects too, and each would be copied.
                 self.by_row = None;
                 object.to_mut().shift_to(places);
                 is_changed = true;
+            }
+        };
+
+        match concerned {
+            Concerned::All => self.objects.iter_mut().for_each(shift),
+            Concerned::At(places) => {
+                for &place in places {
+                    self.objects.get_mut(place).into_iter().for_each(&mut shift);
+                }
             }
         }
 
