@@ -119,11 +119,7 @@ export class XlsxCells {
    * `cellsMax` is rows times columns of one sheet, and `unpackedBytes` the size of all parts of the
    * file.
    */
-  static async read(
-    file: Uint8Array,
-    cellsMax: number,
-    unpackedBytes: number,
-  ): Promise<XlsxCells> {
+  static async read(file: Uint8Array, cellsMax: number, unpackedBytes: number): Promise<XlsxCells> {
     await loadEngineFamilies(["xlsxImport"]);
     const engine = availableEngine();
     const bytes_used = engine.getMemory().buffer.byteLength;

@@ -57,7 +57,9 @@ function large_file(): File {
     );
     return `<row r="${row}">${cells.join("")}</row>`;
   });
-  const bytes = rawXlsx({ sheets: [{ xml: worksheet(`<sheetData>${rows.join("")}</sheetData>`) }] });
+  const bytes = rawXlsx({
+    sheets: [{ xml: worksheet(`<sheetData>${rows.join("")}</sheetData>`) }],
+  });
   return new File([new Uint8Array(bytes)], "large.xlsx");
 }
 
@@ -78,17 +80,17 @@ async function replace_with(file: File, grid: Grid, host: HTMLElement): Promise<
 
 it("refuses a file that is too large for the memory left, and leaves the open workbook alone", async () => {
   // The engine starts only after its memory can be watched.
-  const { createGridFromSnapshot, initSheetwrite } = await import("@sheetwrite/core");
-  const { installCanvasTestStubs } = await import("@sheetwrite/core/testing");
-  const { xlsxAddon } = await import("../src/index.js");
-  const restore = installCanvasTestStubs();
-  await initSheetwrite({ addons: [xlsxAddon()] });
+  const core = await import("@sheetwrite/core");
+  const testing = await import("@sheetwrite/core/testing");
+  const xlsx = await import("../src/index.js");
+  const restore = testing.installCanvasTestStubs();
+  await core.initSheetwrite({ addons: [xlsx.xlsxAddon()] });
   const [engine] = engines;
   if (engine === undefined) throw new Error("the engine did not start");
 
   const host = document.createElement("div");
   document.body.append(host);
-  const grid = createGridFromSnapshot(host, book([sheet("open", "Open", [[1, 0]])]));
+  const grid = core.createGridFromSnapshot(host, book([sheet("open", "Open", [[1, 0]])]));
   const at = (col: number) => ({ sheet: "open", row: 0, col });
   const set_a1 = (value: number) =>
     grid.applyTransaction({
