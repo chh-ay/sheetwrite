@@ -10,6 +10,7 @@
  */
 import { resolve } from "node:path";
 
+import { contentRoot, markdownDocuments } from "./docs-shared.js";
 import { siteDataFiles } from "./docs-site-data.js";
 import {
   loadFormulaContractInventory,
@@ -31,7 +32,8 @@ async function run_docs(mode: string | undefined): Promise<string> {
     await loadFormulaContractInventory(repository_root),
     await loadFormulaReferenceEntries(repository_root),
   );
-  for (const file of siteDataFiles(analysis.manifest, formula_pages)) {
+  const documents = await markdownDocuments(contentRoot);
+  for (const file of siteDataFiles(analysis.manifest, formula_pages, documents)) {
     await writeIfChanged(file.path, file.content);
   }
   // Loaded after the JSON above exists: a static import would fail to resolve it.

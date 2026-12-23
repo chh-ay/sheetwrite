@@ -283,7 +283,7 @@ describe("chart persistence", () => {
           op: "addColumns",
           sheet: "data",
           at: 0,
-          columns: [{ key: "z", header: "z", width: 80, type: "number" }],
+          columns: [{ key: "z", header: "z", width: 80 }],
         },
       ],
     });

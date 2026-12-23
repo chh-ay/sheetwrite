@@ -1,6 +1,8 @@
 ---
 title: Datasources
 description: Load rows from your server as the user scrolls, page by page, instead of loading the whole sheet up front.
+order: 30
+icon: server
 ---
 
 ```ts prelude="core" partial="requires a workbook and host-provided datasource" title="Mount a paged datasource"

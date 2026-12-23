@@ -151,7 +151,7 @@ const historySnapshot = {
       name: "S",
       order: 0,
       rowCount: 1,
-      columns: [{ key: "a", header: "A", width: 80, type: "number" }],
+      columns: [{ key: "a", header: "A", width: 80 }],
       cells: [],
     },
   ],
@@ -185,7 +185,7 @@ const tableWorkbook = {
       id: "table",
       name: "Table",
       rowCount: 1,
-      columns: [{ key: "value", header: "Value", width: 80, type: "text" }],
+      columns: [{ key: "value", header: "Value", width: 80 }],
     },
   ],
 };
@@ -214,7 +214,7 @@ const chartStore = new Core.SheetwriteStore({
       id: "chart",
       name: "Chart",
       rowCount: 2,
-      columns: [{ key: "amount", header: "Amount", width: 80, type: "number" }],
+      columns: [{ key: "amount", header: "Amount", width: 80 }],
       charts: [
         {
           id: "packed",
@@ -253,7 +253,7 @@ const workbookSnapshot = {
       name: "Calc",
       order: 0,
       rowCount: 1,
-      columns: [{ key: "result", header: "Result", width: 80, type: "number" }],
+      columns: [{ key: "result", header: "Result", width: 80 }],
       cells: [
         {
           startRow: 0,

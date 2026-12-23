@@ -31,7 +31,6 @@ const TRACE_COLUMNS = TRACE_COLUMN_KEYS.map((key, column) => ({
   key,
   header: `C${column}`,
   width: 96,
-  type: column === 0 ? ("number" as const) : ("text" as const),
 }));
 const TRACE_COLUMN_INDICES = TRACE_COLUMNS.map((_, column) => column);
 const FULL_TRACE_BANDS: readonly DataSourceColumnBand[] = [

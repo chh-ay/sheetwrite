@@ -159,13 +159,13 @@
       "id": 21,
       "status": "ported",
       "source": "exceljs:spec/unit/xlsx/xform/style/numfmt-xform.spec.js",
-      "testName": "pinned external XLSX behavioral vectors > ports cases 21-22: preserves custom formats and classifies quoted and elapsed-time vectors"
+      "testName": "pinned external XLSX behavioral vectors > ports cases 21-22: preserves custom formats"
     },
     {
       "id": 22,
       "status": "ported",
       "source": "openpyxl:openpyxl/styles/tests/test_number_style.py#is_date_format/is_timedelta_format",
-      "testName": "pinned external XLSX behavioral vectors > ports cases 21-22: preserves custom formats and classifies quoted and elapsed-time vectors"
+      "testName": "pinned external XLSX behavioral vectors > ports cases 21-22: preserves custom formats"
     },
     {
       "id": 23,
@@ -314,7 +314,7 @@
     "local deterministic and adversarial XLSX gates > rejects wrong roots or namespaces while tolerating extensions only under valid roots",
     "local deterministic and adversarial XLSX gates > makes native external edits win over stale value, style, name, note, and view sidecar data",
     "local deterministic and adversarial XLSX gates > refuses a file with more bytes than maxOutputBytes",
-    "column types of an imported sheet > makes unformatted columns General and keeps each cell's stored type (#911)",
-    "column types of an imported sheet > writes a text column in General unless its number format is Text"
+    "column formats of an imported sheet > makes unformatted columns General and keeps each cell's stored type (#911)",
+    "column formats of an imported sheet > writes a column in Excel's Text format only when it has that format"
   ]
 }

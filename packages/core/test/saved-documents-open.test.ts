@@ -37,7 +37,7 @@ const { maxSheets: SHEETS, maxMetadataEntries: ENTRIES } = DEFAULT_SNAPSHOT_RESO
 const ROWS = 1_048_576;
 
 function workbook(): Workbook {
-  const columns = [{ key: "a", header: "A", width: 80, type: "text" as const }];
+  const columns = [{ key: "a", header: "A", width: 80 }];
   return { activeSheet: "s", sheets: [{ id: "s", name: "S", rowCount: ROWS, columns }] };
 }
 
@@ -64,7 +64,7 @@ describe("a saved document opens again", () => {
       name: `More ${index}`,
       order: index + 1,
       rowCount: 1,
-      columns: [{ key: "a", header: "A", width: 80, type: "text" }],
+      columns: [{ key: "a", header: "A", width: 80 }],
       cells: [],
     },
   });
@@ -154,7 +154,6 @@ describe("the memory for a saved document", () => {
       key: `c${column}`,
       header: "",
       width: 80,
-      type: "number" as const,
     }));
     const block = { startRow: 0, startCol: 0, rowCount: ROWS, colCount: WIDTH, cells };
     return {

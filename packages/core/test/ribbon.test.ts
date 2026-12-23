@@ -56,8 +56,8 @@ async function setup(
         name: "Sheet",
         rowCount: 3,
         columns: [
-          { key: "a", header: "A", type: "number", width: 100 },
-          { key: "b", header: "B", type: "number", width: 100 },
+          { key: "a", header: "A", width: 100 },
+          { key: "b", header: "B", width: 100 },
         ],
       },
     ],
@@ -687,7 +687,7 @@ it("holds a compact ribbon's place before its chunk mounts, so the grid never mo
         id: "s1",
         name: "Sheet",
         rowCount: 1,
-        columns: [{ key: "a", header: "A", type: "number", width: 100 }],
+        columns: [{ key: "a", header: "A", width: 100 }],
       },
     ],
   };

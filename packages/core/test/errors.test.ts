@@ -157,7 +157,7 @@ describe("typed failures on public paths", () => {
           id: "s1",
           name: "Sheet1",
           rowCount: 1,
-          columns: [{ key: "a", header: "A", width: 100, type: "text" }],
+          columns: [{ key: "a", header: "A", width: 100 }],
         },
       ],
     };

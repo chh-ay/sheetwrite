@@ -40,7 +40,7 @@ function snapshot(): WorkbookSnapshot {
         name: "Data",
         order: 0,
         rowCount: 3,
-        columns: [{ key: "a", header: "A", width: 100, type: "number" }],
+        columns: [{ key: "a", header: "A", width: 100 }],
         cells: [
           {
             startRow: 0,

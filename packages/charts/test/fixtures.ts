@@ -26,8 +26,8 @@ function chart({ id }: ChartRef, kind: ChartKind, col: number): ChartDefinition 
 /** One sheet `s` with an amount column, a text column, and the `SALES` and `NOTES` charts. */
 export function chartWorkbook(): Workbook {
   const columns = [
-    { key: "amount", header: "Amount", width: 80, type: "number" as const },
-    { key: "note", header: "Note", width: 80, type: "text" as const },
+    { key: "amount", header: "Amount", width: 80 },
+    { key: "note", header: "Note", width: 80 },
   ];
   const charts = [chart(SALES, "column", 0), chart(NOTES, "line", 1)];
   return { activeSheet: "s", sheets: [{ id: "s", name: "Sales", rowCount: 3, columns, charts }] };

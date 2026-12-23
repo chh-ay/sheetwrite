@@ -5,6 +5,7 @@
 
 import type { CellScalar, CellStyle } from "./types/cell.js";
 import type { SheetId } from "./types/coordinates.js";
+import type { Sheet } from "./types/document.js";
 import type { Store } from "./types/store.js";
 
 /** Rows one window covers, so an early stop wastes at most one chunk of reads. */
@@ -28,6 +29,41 @@ export interface RowSpan {
 
 /** Visits a cell's resolved value and its own style; returns false to stop the scan. */
 export type CellVisitor = (value: CellScalar, own: CellStyle | undefined) => boolean;
+
+interface StyleRun {
+  readonly start: number;
+  readonly end: number;
+  readonly styles: readonly CellStyle[];
+  readonly styleIds: ArrayLike<number>;
+}
+
+/** The own styles of a sheet's cells, for a caller that goes down the rows of some columns. */
+export class OwnStyles {
+  private readonly run_of_column = new Map<number, StyleRun>();
+
+  constructor(
+    private readonly store: Store,
+    private readonly sheet: Pick<Sheet, "id" | "rowCount" | "columns">,
+  ) {}
+
+  /** None past the sheet's end. */
+  at(row: number, col: number): CellStyle | undefined {
+    const { id, rowCount: row_count, columns } = this.sheet;
+    if (row >= row_count || col >= columns.length) return undefined;
+
+    let run = this.run_of_column.get(col);
+    if (run === undefined || row < run.start || row >= run.end) {
+      const rows = { start: row, end: Math.min(row_count, row + COLUMN_SCAN_CHUNK_ROWS) };
+      const window = this.store.getDataWindow?.(id, rows, [col]);
+      if (!window) return this.store.getCell({ sheet: id, row, col }).style;
+
+      run = { ...rows, styles: window.styles, styleIds: window.styleIds };
+      this.run_of_column.set(col, run);
+    }
+
+    return run.styles[run.styleIds[row - run.start] ?? 0];
+  }
+}
 
 /** Visit the cells of a column span top to bottom. */
 export function scanColumnValues(store: Store, span: ColumnSpan, visit: CellVisitor): void {

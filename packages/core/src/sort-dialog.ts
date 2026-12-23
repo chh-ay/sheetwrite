@@ -167,8 +167,7 @@ export function sortDialogCommand(host: SortDialogHost): void {
       const column = sheet_columns[col];
       const { style } = store.getCell({ sheet: range.sheet, row: first_row, col });
       const { numberFormat: format } = cellLook(column, style);
-      const date = column?.type === "date" || numberFormatDateKind(format) === "date";
-      column_orders.push(date ? DATE_ORDERS : NUMBER_ORDERS);
+      column_orders.push(numberFormatDateKind(format) === "date" ? DATE_ORDERS : NUMBER_ORDERS);
     }
   };
 

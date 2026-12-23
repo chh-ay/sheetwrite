@@ -354,12 +354,11 @@ function column_key(index: number): string {
   return `c${index}`;
 }
 
-function number_columns(count: number, type: "number" | "text" = "number"): Column[] {
+function number_columns(count: number): Column[] {
   return Array.from({ length: count }, (_, index) => ({
     key: column_key(index),
     header: `Column ${index + 1}`,
     width: 120,
-    type,
   }));
 }
 
@@ -1636,7 +1635,7 @@ const startedAt = performance.now();
 await initSheetwrite();
 const workbook = {
   activeSheet: "s1",
-  sheets: [{ id: "s1", name: "Core paths", rowCount: 4, columns: [{ key: "c0", header: "C0", width: 80, type: "number" }] }],
+  sheets: [{ id: "s1", name: "Core paths", rowCount: 4, columns: [{ key: "c0", header: "C0", width: 80 }] }],
 };
 const store = new SheetwriteStore(workbook);
 const endedAt = performance.now();

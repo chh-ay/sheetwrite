@@ -390,13 +390,12 @@ export function addSummarySheet(grid: Grid, hostWidth: number): SheetId {
     name: "Summary",
     rowCount: 4,
     columns: [
-      { key: "metric", header: "Metric", width: Math.ceil(width * 0.4), type: "text" },
-      { key: "count", header: "Accounts", width: Math.ceil(width * 0.25), type: "number" },
+      { key: "metric", header: "Metric", width: Math.ceil(width * 0.4) },
+      { key: "count", header: "Accounts", width: Math.ceil(width * 0.25) },
       {
         key: "value",
         header: "ARR (USD)",
         width: Math.ceil(width * 0.35),
-        type: "currency",
         numberFormat: "$#,##0.00",
       },
     ],

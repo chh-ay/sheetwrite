@@ -125,11 +125,11 @@ function orders_sheet(presentation: GridPresentation): SheetSnapshot {
     rowCount: rows.length + header_rows,
     frozenRows: header_rows,
     columns: [
-      { key: "month", header: "Month", width: 96, type: "text" },
-      { key: "region", header: "Region", width: 104, type: "text" },
-      { key: "product", header: "Product", width: 128, type: "text" },
-      { key: "units", header: "Units", width: 80, type: "number", numberFormat: "#,##0" },
-      { key: "revenue", header: "Revenue", width: 112, type: "number", numberFormat: "$#,##0" },
+      { key: "month", header: "Month", width: 96 },
+      { key: "region", header: "Region", width: 104 },
+      { key: "product", header: "Product", width: 128 },
+      { key: "units", header: "Units", width: 80, numberFormat: "#,##0" },
+      { key: "revenue", header: "Revenue", width: 112, numberFormat: "$#,##0" },
     ],
     tables: [
       {
@@ -160,9 +160,9 @@ function regions_sheet(): SheetSnapshot {
     order: 1,
     rowCount: rows.length,
     columns: [
-      { key: "region", header: "Region", width: 104, type: "text" },
-      { key: "manager", header: "Manager", width: 136, type: "text" },
-      { key: "target", header: "Target", width: 112, type: "number", numberFormat: "$#,##0" },
+      { key: "region", header: "Region", width: 104 },
+      { key: "manager", header: "Manager", width: 136 },
+      { key: "target", header: "Target", width: 112, numberFormat: "$#,##0" },
     ],
     tables: [
       {
@@ -255,13 +255,13 @@ function report_sheet(): SheetSnapshot {
     order: 3,
     rowCount: 24,
     columns: [
-      { key: "region", header: "Region", width: 96, type: "text" },
-      { key: "manager", header: "Manager", width: 112, type: "text" },
-      { key: "revenue", header: "Revenue", width: 104, type: "number", numberFormat: "$#,##0" },
-      { key: "target", header: "Target", width: 104, type: "number", numberFormat: "$#,##0" },
-      { key: "attainment", header: "Attainment", width: 96, type: "number", numberFormat: "0.0%" },
-      { key: "status", header: "Status", width: 88, type: "text" },
-      { key: "comment", header: "Comment", width: 208, type: "text" },
+      { key: "region", header: "Region", width: 96 },
+      { key: "manager", header: "Manager", width: 112 },
+      { key: "revenue", header: "Revenue", width: 104, numberFormat: "$#,##0" },
+      { key: "target", header: "Target", width: 104, numberFormat: "$#,##0" },
+      { key: "attainment", header: "Attainment", width: 96, numberFormat: "0.0%" },
+      { key: "status", header: "Status", width: 88 },
+      { key: "comment", header: "Comment", width: 208 },
     ],
     rowMeta: [
       [0, { height: 44 }],
@@ -336,11 +336,11 @@ function pivot_sheet(): SheetSnapshot {
     order: 4,
     rowCount: 40,
     columns: [
-      { key: "a", header: "A", width: 120, type: "text" },
-      { key: "b", header: "B", width: 112, type: "number" },
-      { key: "c", header: "C", width: 88, type: "number" },
+      { key: "a", header: "A", width: 120 },
+      { key: "b", header: "B", width: 112 },
+      { key: "c", header: "C", width: 88 },
       // The PivotChart's anchor column: a chart must sit on a cell of its sheet.
-      { key: "d", header: "D", width: 88, type: "text" },
+      { key: "d", header: "D", width: 88 },
     ],
     pivots: [ORDERS_PIVOT],
     charts: [
@@ -367,8 +367,8 @@ function formulas_sheet(): SheetSnapshot {
     order: 5,
     rowCount: 20,
     columns: [
-      { key: "a", header: "A", width: 120, type: "text" },
-      { key: "b", header: "B", width: 120, type: "number", numberFormat: "$#,##0" },
+      { key: "a", header: "A", width: 120 },
+      { key: "b", header: "B", width: 120, numberFormat: "$#,##0" },
     ],
     cells: [
       {

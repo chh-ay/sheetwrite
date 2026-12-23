@@ -32,7 +32,6 @@ const columns = Array.from({ length: SHEET_COLS }, (_, index) => ({
   key: `c${index}`,
   header: `C${index}`,
   width: 80,
-  type: "text" as const,
 }));
 
 const pivot: PivotDefinition = {

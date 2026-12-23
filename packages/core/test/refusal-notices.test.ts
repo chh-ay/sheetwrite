@@ -33,7 +33,7 @@ function open(options: Partial<GridOptions> = {}, protected_ranges: ProtectedRan
         id: "s",
         name: "Data",
         rowCount: ROWS,
-        columns: ["a", "b"].map((key) => ({ key, header: key, width: 80, type: "general" })),
+        columns: ["a", "b"].map((key) => ({ key, header: key, width: 80 })),
         protectedRanges: protected_ranges,
       },
     ],

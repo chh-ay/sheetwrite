@@ -1,6 +1,10 @@
 ---
 title: Compatibility and limits
 description: What Sheetwrite supports in each area, every size and resource limit, what happens above it, and how to change it.
+menu: Compatibility limits
+section: compatibility
+order: 10
+icon: warning
 ---
 
 One ceiling from each area, and what happens above it. The sections below list every ceiling.

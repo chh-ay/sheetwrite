@@ -51,8 +51,8 @@ function mount(
         order: 0,
         rowCount: Math.max(10, rows.length),
         columns: [
-          { key: "item", header: "A", width: 100, type: "text" },
-          { key: "qty", header: "B", width: 100, type: "number" },
+          { key: "item", header: "A", width: 100 },
+          { key: "qty", header: "B", width: 100 },
         ],
         cells: [
           {
@@ -213,7 +213,7 @@ describe("AutoFilter in the grid", () => {
   });
 
   it("groups only the numbers that show as dates in a mostly-date column, as Excel does", async () => {
-    // Three dates of 2026, then 15%, $4.50 and a plain 7 in the same column.
+    // Four dates of 2026, then 15%, $4.50 and a plain 7 in the same column.
     const rows = [
       ["Date", "Qty"],
       [46037, 1],
@@ -223,10 +223,12 @@ describe("AutoFilter in the grid", () => {
       [7, 5],
       [46027, 6],
       ["N", 7],
+      [46028, 8],
     ];
-    const formats = [undefined, "m/d/yyyy", "m/d/yyyy", "0%", "$#,##0.00", undefined, "m/d/yyyy"];
+    const date = "m/d/yyyy";
+    const formats = [undefined, date, date, "0%", "$#,##0.00", undefined, date, undefined, date];
     const { grid, host } = mount(rows, formats);
-    grid.setAutoFilter({ sheet: "s1", start: { row: 0, col: 0 }, end: { row: 7, col: 1 } });
+    grid.setAutoFilter({ sheet: "s1", start: { row: 0, col: 0 }, end: { row: 8, col: 1 } });
     grid.setSelection({ kind: "cell", addr: { sheet: "s1", row: 0, col: 0 } });
     press(host, "ArrowDown", { altKey: true });
     const dialog = await dropdown();
@@ -444,7 +446,7 @@ describe("AutoFilter in the grid", () => {
     });
     expect(await grid.actions.paste()).toBe("done");
     const cell = (row: number, col: number) => store.getCell({ sheet: "s1", row, col }).resolved;
-    expect([cell(1, 0), cell(1, 1), cell(11_999, 0), cell(11_999, 1)]).toEqual(["5", 5, "5", 5]);
+    expect([cell(1, 0), cell(1, 1), cell(11_999, 0), cell(11_999, 1)]).toEqual([5, 5, 5, 5]);
     // The hidden rows keep their cells.
     expect([cell(2, 0), cell(2, 1)]).toEqual(["hide", 2]);
   });
@@ -538,7 +540,7 @@ describe("AutoFilter in the grid", () => {
       id: "s2",
       name: "Other",
       rowCount: 5,
-      columns: [{ key: "a", header: "A", width: 100, type: "text" }],
+      columns: [{ key: "a", header: "A", width: 100 }],
     });
     grid.setActiveSheet("s2");
     grid.hideRows([2]);

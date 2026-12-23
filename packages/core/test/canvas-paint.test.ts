@@ -216,7 +216,7 @@ function make_layout(
 function text_columns(widths: number[]): RenderLayout["columns"] {
   return widths.map((width, col) => {
     const header = String.fromCharCode(65 + col);
-    return { key: header, header, width, type: "text" };
+    return { key: header, header, width };
   });
 }
 
@@ -267,7 +267,7 @@ function paint_column(
     styles,
   };
   const layout: RenderLayout = {
-    ...make_layout([{ key: "a", header: "A", width: 100, type: "text", ...column }]),
+    ...make_layout([{ key: "a", header: "A", width: 100, ...column }]),
     totalRows: styles.length,
   };
   return render(view, layout, { ...UNIFORM_VIEWPORT, height: 1_000 }, theme);
@@ -286,7 +286,7 @@ it("puts a cell font family first and keeps the theme families as fallbacks", ()
 it.each([
   {
     name: "lets a cell number format override the column, and General opt out of it",
-    column: { width: 150, type: "number" as const, numberFormat: "$#,##0" },
+    column: { width: 150, numberFormat: "$#,##0" },
     values: [0.5, 0.5, 0.5],
     styles: [{}, { numberFormat: "0.0%" }, { numberFormat: "General" }],
     painted: ["$1", "50.0%", "0.5"],
@@ -294,7 +294,7 @@ it.each([
   {
     // 60 px wide: 48 px for text, 6 characters at the stub's 7 px each.
     name: "narrows a General number to a narrow cell as Excel does, and fills a fixed format with #",
-    column: { width: 60, type: "general" as const },
+    column: { width: 60 },
     values: [1234.5678, 123456789012, 1234567],
     styles: [{}, {}, { numberFormat: "#,##0" }],
     painted: ["1234.6", "1E+11", "######"],
@@ -302,7 +302,7 @@ it.each([
   {
     // 115 px wide less the padding and 45 px of indent: 58 px, 8 characters.
     name: "narrows an indented General number to the room its indent leaves",
-    column: { width: 115, type: "general" as const },
+    column: { width: 115 },
     values: [1234.56789],
     styles: [{ indent: 5 }],
     painted: ["1234.568"],
@@ -310,14 +310,14 @@ it.each([
   {
     // Excel 16.0 fills the cell with # at any width for a date it cannot show.
     name: "fills the cell of a date before 1900 or after 9999 with #, however wide",
-    column: { width: 150, type: "number" as const, numberFormat: "yyyy-mm-dd" },
+    column: { width: 150, numberFormat: "yyyy-mm-dd" },
     values: [-1, 2_958_466, 45_351],
     styles: [{}, {}, {}],
     painted: ["#".repeat(19), "#".repeat(19), "2024-02-29"],
   },
   {
     name: "paints a loading cell as a static bar instead of its #GETTING_DATA text",
-    column: { width: 100, type: "text" as const },
+    column: { width: 100 },
     values: ["#GETTING_DATA", "Ready"],
     styles: [{}, {}],
     painted: ["Ready"],
@@ -347,7 +347,7 @@ it("fills an error value too wide for its cell with #, as a number, and text spi
     localStrings: ["#DIV/0!", "#N/A", "#GETTING_DATA"],
   };
   const layout: RenderLayout = {
-    ...make_layout([{ key: "a", header: "A", width: 60, type: "general" }]),
+    ...make_layout([{ key: "a", header: "A", width: 60 }]),
     totalRows: 5,
   };
   const ctx = render(view, layout, { ...UNIFORM_VIEWPORT, height: 1_000 });
@@ -374,7 +374,7 @@ it("examines only visible merge intersections with thousands offscreen", () => {
 
 it("lets a per-cell style override the column cellStyle", () => {
   const layout = make_layout([
-    { key: "a", header: "A", width: 100, type: "text", cellStyle: { backgroundColor: "#ff0000" } },
+    { key: "a", header: "A", width: 100, cellStyle: { backgroundColor: "#ff0000" } },
   ]);
   // Row 0 overrides the column fill with its own; rows 1-2 keep the column's.
   const view = make_view(Uint32Array.from([1, 0, 0]), [{}, { backgroundColor: "#0000ff" }], [0]);
@@ -388,7 +388,7 @@ it.each([
   { name: "Hebrew text at the right", value: "שלום", at: "right" },
   { name: "text whose first letter is Arabic at the right", value: "12 مرحبا", at: "right" },
 ] as const)("General alignment puts $name, as Excel does", ({ value, at }) => {
-  expect(cellAlign({}, value, "general")).toBe(at);
+  expect(cellAlign({}, value)).toBe(at);
 });
 
 it("keeps a General number at the right of its cell on a right-to-left sheet, and text at the left", () => {
@@ -589,7 +589,7 @@ it.each([
 
 /** Paint `text` wrapped in a `width` px cell 48 px tall and return the lines drawn inside it. */
 function paint_wrapped(text: string, width: number): RecordingCtx["fillTexts"] {
-  const layout = make_layout([{ key: "a", header: "A", width, type: "text" }]);
+  const layout = make_layout([{ key: "a", header: "A", width }]);
   const view = make_view(Uint32Array.from([1, 0, 0]), [{}, { wrap: true }], [0]);
   (view.values as string[])[0] = text;
   const viewport = {
@@ -801,7 +801,7 @@ it("paints only the cells and header labels inside a sideways strip", () => {
 });
 
 it("paints a row label whose band overlaps the damage strip but whose center does not", () => {
-  const layout = make_layout([{ key: "a", header: "A", width: 100, type: "text" }]);
+  const layout = make_layout([{ key: "a", header: "A", width: 100 }]);
   const view = make_view(new Uint32Array(3), [{}], [0]);
   const theme = make_theme({ rowHeaderWidth: 40 });
   // Row 1 band: y in [44, 68), center 56. Strip covers only its lower
@@ -892,17 +892,15 @@ it("applies Column.headerStyle, contrasting a label with its own fill", () => {
       key: "a",
       header: "A",
       width: 100,
-      type: "text",
       headerStyle: { backgroundColor: "#fde047" },
     },
     {
       key: "b",
       header: "B",
       width: 80,
-      type: "text",
       headerStyle: { backgroundColor: "#112233", color: "#ffcc00" },
     },
-    { key: "c", header: "C", width: 100, type: "text" },
+    { key: "c", header: "C", width: 100 },
   ]);
   const view = make_view(new Uint32Array(9), [{}], [0, 1, 2]);
   const ctx = render(view, layout, UNIFORM_VIEWPORT, DARK);
@@ -925,7 +923,7 @@ it("paints a number in its section's color, over the font color", () => {
     { numberFormat: "[Blue]0", color: "#123456" },
     { numberFormat: "0", color: "#123456" },
   ];
-  const ctx = paint_column(styles, [-1200, 1200, 7, 8], { type: "number" });
+  const ctx = paint_column(styles, [-1200, 1200, 7, 8], {});
   const color_of = (text: string) => ctx.fillTexts.find((call) => call.text === text)?.fillStyle;
   expect([color_of("-1,200"), color_of("7"), color_of("8")]).toEqual([
     "#ff0000",

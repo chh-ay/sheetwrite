@@ -25,7 +25,6 @@ function grid_with_table(): { grid: GridImpl; store: SheetwriteStore } {
           key,
           header: key,
           width: 100,
-          type: "text" as const,
         })),
         cells: [
           {
