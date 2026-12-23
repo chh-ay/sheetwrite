@@ -1,9 +1,9 @@
 {
-  "reason": "First load and primary: their size in CI with #2275 and #2283 (595,008 B and 576,865 B), plus the 6,080 B that #2281 adds (the difference between two builds on one machine), plus the fixed headroom of 2,048 B that pull requests share. #2281 raises them itself because formulas beside spilled arrays now show the right value after every edit, which takes an order of calculation that follows the cells of the spills. The other modules keep the budgets they had. `xlsxExport` is new (#2249): it writes the cells of .xlsx files and loads only for an export. What import and export share moves from `xlsxImport` to `xlsx`, and a table that only `engineering` reads moves there from the primary; these budgets follow the difference between two builds on one machine.",
+  "reason": "First load and primary: their size with #2281 merged into develop with #2291 (601,478 B and 583,247 B, a local build; CI's is about 0.1 KB larger) plus the fixed headroom of 2,048 B that pull requests share. The growth since the last reset is mostly #2281: formulas beside spilled arrays run in the order of their dependencies, so that they always show the current value. The other modules keep the budgets they had. `xlsxExport` is new (#2249): it writes the cells of .xlsx files and loads only for an export. What import and export share moves from `xlsxImport` to `xlsx`, and a table that only `engineering` reads moves there from the primary; these budgets follow the difference between two builds on one machine.",
   "engine": {
-    "firstLoadBrotliBytes": 603136,
+    "firstLoadBrotliBytes": 603526,
     "modules": {
-      "primary": 584993,
+      "primary": 585295,
       "stats": 27472,
       "finance": 24291,
       "engineering": 17532,
