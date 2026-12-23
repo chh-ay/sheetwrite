@@ -93,9 +93,13 @@ export function parseColumns(
     }
     const width_text = xmlAttribute(element, "width");
     const width_chars = width_text === undefined ? undefined : Number(width_text);
-    if (width_chars !== undefined && (!Number.isFinite(width_chars) || width_chars <= 0)) {
+    if (width_chars !== undefined && (!Number.isFinite(width_chars) || width_chars < 0)) {
       return readerFailure("column width is invalid");
     }
+
+    const hidden_text = xmlAttribute(element, "hidden");
+    // Excel saves a hidden column with width 0; the width it had before is not in the file.
+    const is_hidden = xmlBoolean(hidden_text) || width_chars === 0;
     const style_text = xmlAttribute(element, "style");
     const style = styles.at(
       style_text === undefined ? 0 : parseUnsigned(style_text, "column style"),
@@ -103,12 +107,8 @@ export function parseColumns(
     const type = format_type(style);
     spans.push(min - 1, max - 1);
     definitions.push({
-      ...(width_chars !== undefined
-        ? { width: columnWidthPixels(width_chars, styles.digitWidth) }
-        : {}),
-      ...(xmlAttribute(element, "hidden") !== undefined
-        ? { visible: !xmlBoolean(xmlAttribute(element, "hidden")) }
-        : {}),
+      ...(width_chars ? { width: columnWidthPixels(width_chars, styles.digitWidth) } : {}),
+      ...(hidden_text !== undefined || is_hidden ? { visible: !is_hidden } : {}),
       cellStyle: structuredClone(style.style ?? {}),
       ...(style?.numberFormat ? { numberFormat: style.numberFormat } : {}),
       ...(type ? { type } : {}),
