@@ -209,9 +209,9 @@ describe("independent XLSX corpus", () => {
   );
 });
 
-/** What typing 007 gives in a cell of each column of the first sheet. */
-function typed_007(snapshot: WorkbookSnapshot, row: number): Record<string, unknown> {
-  const { id, columns } = sheetAt(snapshot);
+/** What typing 007 gives in a cell of each column of a sheet. */
+function typed_007(snapshot: WorkbookSnapshot, row: number, index = 0): Record<string, unknown> {
+  const { id, columns } = sheetAt(snapshot, index);
   using store = SheetwriteStore.fromSnapshot(snapshot);
   return Object.fromEntries(
     columns.map(({ header, numberFormat: format }, col) => {
@@ -230,6 +230,27 @@ it("keeps a text column of a file that 0.8.1 saved, in filled and in empty cells
   expect(typed_007(opened, 0)).toEqual({ text: "007", ...numbers });
   expect(typed_007(opened, 4)).toEqual({ text: "007", ...numbers });
   expect(styleAt(opened, 0, 1)?.numberFormat).toBeUndefined();
+});
+
+// Made by 0.8.1, too. On the second sheet, A3 has the format 0.00 and C2 yyyy.
+it("keeps the text and date columns of 0.8.1 beside a cell with a format of its own", async () => {
+  const opened = await fromXlsxWorkbook(await fixture("sheetwrite-0.8.1-cell-formats.xlsx"));
+
+  const formats = sheetAt(opened, 1).columns.map((column) => column.numberFormat);
+  expect(formats).toEqual(["@", undefined, "m/d/yyyy"]);
+  expect(typed_007(opened, 0, 1)).toEqual({ t: "007", g: 7, d: 7 });
+  expect(typed_007(opened, 2, 1)).toEqual({ t: 7, g: 7, d: 7 });
+  expect(typed_007(opened, 5, 1)).toEqual({ t: "007", g: 7, d: 7 });
+});
+
+it("keeps a column's Text format beside a cell with a format of its own", async () => {
+  const column = { key: "code", header: "Code", width: 80, numberFormat: "@" };
+  const codes = sheet("s", "S", [["007"], [5]], { columns: [column], rowCount: 3 });
+  codes.cells[0]!.cells[1]!.style = { numberFormat: "0.00" };
+
+  const opened = await fromXlsxWorkbook(await toXlsxWorkbook(book([codes])));
+
+  expect([0, 1, 2].map((row) => typed_007(opened, row).Code)).toEqual(["007", 7, "007"]);
 });
 
 it("takes General from a file of today, where Excel changed a Text column to it", async () => {

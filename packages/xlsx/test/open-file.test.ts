@@ -34,6 +34,7 @@ const FIXTURES = [
   "preserve-WithChart.xlsx",
   "preserve-ExcelPivotTableSample.xlsx",
   "sheetwrite-0.8.1-column-types.xlsx",
+  "sheetwrite-0.8.1-cell-formats.xlsx",
 ];
 
 let grid: Grid;

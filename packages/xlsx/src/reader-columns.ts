@@ -121,10 +121,10 @@ export function columnFromParsed(
     const record = styles.at(style_index);
     if (record.numberFormat) formats.add(record.numberFormat);
   }
-  if (definition?.numberFormat) formats.add(definition.numberFormat);
-  // A column default is chosen only when every formatted cell agrees; cells
-  // that differ keep their own format (see `cellNumberFormatOverride`).
-  const number_format = formats.size === 1 ? formats.values().next().value : undefined;
+  // The column's own format counts. Without one, it gets the format that all its formatted
+  // cells agree on. Cells that differ keep their own.
+  const number_format =
+    definition?.numberFormat ?? (formats.size === 1 ? formats.values().next().value : undefined);
   const default_style = definition?.cellStyle ?? styles.at(0).style;
   return {
     key,

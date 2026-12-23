@@ -72,9 +72,10 @@ function snapshot_columns(
         if (value !== undefined) Object.assign(column, { [property]: structuredClone(value) });
       }
     }
-    if (source.columnFormats.has(col)) {
+    // 0.8 left a format from the type out of the file, so its cells say nothing about the column.
+    if (source.columnFormats.has(col) && !formats_from_type.has(meta_column)) {
       if (native_column.numberFormat) column.numberFormat = native_column.numberFormat;
-      else if (!formats_from_type.has(meta_column)) delete column.numberFormat;
+      else delete column.numberFormat;
     }
     column.key = key;
     columns.push(column);
