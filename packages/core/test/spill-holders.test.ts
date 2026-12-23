@@ -27,7 +27,8 @@ const DOWN_HOLDS = [1, 2, 3, "#SPILL!", null];
 /**
  * Random stories that once went wrong: marks for the same cell made two edits conflict, a mark or a
  * longer sheet that arrived late replaced a newer one, a Delete was refused because someone's spill
- * was there, or an undo was refused because others had written below the rows it had added.
+ * was there, an undo was refused because others had written below the rows it had added, or a column
+ * was missing before those that an edit on its way needed.
  */
 const STORIES: [string, StoryKind, number[]][] = [
   ["two", { people: 2, rows: ROWS, late: false }, [2, 5, 47, 96, 237, 259, 294, 325, 405, 470]],
@@ -37,9 +38,17 @@ const STORIES: [string, StoryKind, number[]][] = [
   ["two on a short sheet", { people: 2, rows: 8, late: false }, [4, 331, 488, 494, 588, 648]],
   ["three on a short sheet,", { people: 3, rows: 8, late: true }, [1, 57, 103, 119, 164, 397]],
   ["two who add rows", { people: 2, rows: 8, late: false, extends: true }, [1, 3, 77, 79]],
-  ["three who add rows", { people: 3, rows: 8, late: false, extends: true }, [1, 4, 33, 38]],
-  ["two who add rows, late,", { people: 2, rows: 8, late: true, extends: true }, [3, 7, 56, 90]],
-  ["three who add rows, late,", { people: 3, rows: 8, late: true, extends: true }, [3, 29, 65]],
+  ["three who add rows", { people: 3, rows: 8, late: false, extends: true }, [1, 4, 33, 38, 1219]],
+  [
+    "two who add rows, late,",
+    { people: 2, rows: 8, late: true, extends: true },
+    [3, 7, 56, 90, 2457, 2680],
+  ],
+  [
+    "three who add rows, late,",
+    { people: 3, rows: 8, late: true, extends: true },
+    [3, 29, 65, 2635],
+  ],
 ];
 
 const releases: (() => void)[] = [];

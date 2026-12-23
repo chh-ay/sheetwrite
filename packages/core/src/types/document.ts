@@ -1025,7 +1025,11 @@ export type DocumentOp =
       automatic?: boolean;
     }
   | { op: "moveRows"; sheet: SheetId; from: number; count: number; to: number }
-  /** Insert or remove columns; `atEnd` as for rows. */
+  /**
+   * Insert or remove columns; `atEnd` and `automatic` as for rows. When the sheet has fewer than
+   * `at` columns, an automatic `addColumns` first adds the missing ones, blank and with the keys
+   * `col_<index>`.
+   */
   | {
       op: "addColumns";
       sheet: SheetId;

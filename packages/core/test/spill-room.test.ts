@@ -84,6 +84,33 @@ function commit(grid: Grid, ...patches: DocumentOp[]): void {
   expect(grid.applyTransaction({ patches }).status).toBe("applied");
 }
 
+interface Person {
+  readonly grid: Grid;
+  readonly sync: SyncCoordinator;
+}
+
+function two_people(adapter: MemoryPersistenceAdapter): [alice: Person, bob: Person] {
+  const person = (author_id: string): Person => {
+    const grid = open_grid();
+    const options = { documentId: DOCUMENT, serverVersion: 0, authorId: author_id };
+    const sync = new SyncCoordinator(grid, adapter, options);
+    releases.push(() => sync.destroy());
+    return { grid, sync };
+  };
+
+  return [person("alice"), person("bob")];
+}
+
+/** Sends what each of `people` has, one after the other, and brings them what the others sent. */
+async function exchange(...people: Person[]): Promise<void> {
+  for (const { sync } of people) {
+    await sync.flush();
+    const { status } = await sync.recoverConflict();
+    expect(["no-conflict", "recovered"]).toContain(status);
+    await sync.flush();
+  }
+}
+
 describe("a sheet grows for a spill", () => {
   it("to the rows and columns it needs, in one undo step", () => {
     const grid = open_grid();
@@ -174,18 +201,37 @@ describe("undo beside someone else", () => {
     grid.undo();
     expect([size(grid)[0], shown(grid, 0, 0), shown(grid, 7, 1)]).toEqual([8, null, 8]);
   });
+
+  it("takes a column away that the unsent edit of someone else needs: both keep it", async () => {
+    const adapter = new MemoryPersistenceAdapter(snapshot());
+    const [alice, bob] = two_people(adapter);
+    commit(alice.grid, enter(0, 2, "=SEQUENCE(1,2)"));
+    await exchange(alice);
+    commit(bob.grid, type(5, 0, 1));
+    await exchange(bob);
+    expect(size(bob.grid)[1]).toBe(4);
+
+    commit(bob.grid, enter(1, 2, "=SEQUENCE(1,3)"));
+    alice.grid.undo();
+    await exchange(alice, bob);
+    commit(alice.grid, type(5, 1, 1));
+    await exchange(alice);
+
+    const saved = SheetwriteStore.fromSnapshot(await adapter.load(DOCUMENT));
+    releases.push(() => saved.dispose());
+    const columns = bob.grid.store.getWorkbook().sheets[0]!.columns;
+    for (const { store } of [alice.grid, bob.grid, { store: saved }]) {
+      expect(store.getWorkbook().sheets[0]!.columns).toEqual(columns);
+      expect([shown({ store }, 0, 2), shown({ store }, 1, 4)]).toEqual([null, 3]);
+    }
+    expect(columns).toHaveLength(5);
+  });
 });
 
 describe("two people who paste below the last row at the same time", () => {
   async function paste_both(bob_column: number) {
     const adapter = new MemoryPersistenceAdapter(snapshot());
-    const [alice, bob] = ["alice", "bob"].map((author_id) => {
-      const grid = open_grid();
-      const options = { documentId: DOCUMENT, serverVersion: 0, authorId: author_id };
-      const sync = new SyncCoordinator(grid, adapter, options);
-      releases.push(() => sync.destroy());
-      return { grid, sync };
-    }) as [{ grid: Grid; sync: SyncCoordinator }, { grid: Grid; sync: SyncCoordinator }];
+    const [alice, bob] = two_people(adapter);
     const room = { op: "addRows", sheet: "s1", at: ROWS, atEnd: true, automatic: true } as const;
     commit(alice.grid, { ...room, count: 2 }, type(ROWS, 0, 1), type(ROWS + 1, 0, 2));
     commit(bob.grid, { ...room, count: 3 }, type(ROWS, bob_column, 3), type(ROWS + 2, 0, 4));
@@ -223,31 +269,14 @@ describe("two people whose spills need more rows", () => {
       [9, 9],
     ] as const) {
       const adapter = new MemoryPersistenceAdapter(snapshot());
-      const people = ["alice", "bob"].map((author_id) => {
-        const grid = open_grid();
-        const sync = new SyncCoordinator(grid, adapter, {
-          documentId: DOCUMENT,
-          serverVersion: 0,
-          authorId: author_id,
-        });
-        releases.push(() => sync.destroy());
-        return { grid, sync };
-      });
-      const [alice, bob] = people as [(typeof people)[0], (typeof people)[0]];
+      const [alice, bob] = two_people(adapter);
       commit(alice.grid, enter(0, 0, `=SEQUENCE(${first})`));
       commit(bob.grid, enter(0, 1, `=SEQUENCE(${second})`));
       commit(bob.grid, type(8, 2, 7));
 
-      for (const { sync } of [alice, bob, alice, bob]) {
-        await sync.flush();
-        const { status } = await sync.recoverConflict();
-        expect(["no-conflict", "recovered"]).toContain(status);
-        await sync.flush();
-      }
+      await exchange(alice, bob, alice, bob);
       commit(alice.grid, type(5, 2, 1));
-      await alice.sync.flush();
-      await alice.sync.recoverConflict();
-      await alice.sync.flush();
+      await exchange(alice);
 
       const saved = SheetwriteStore.fromSnapshot(await adapter.load(DOCUMENT));
       releases.push(() => saved.dispose());

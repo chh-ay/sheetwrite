@@ -60,10 +60,8 @@ function resized(operation: ResizeOperation, length: number, target: number): Do
     return [{ op: by_row ? "removeRows" : "removeColumns", sheet, at: target, count, ...room }];
   }
 
-  if (operation.op === "addColumns") {
-    const columns = operation.columns.slice(length - operation.at);
-    return [{ op: "addColumns", sheet, at: length, columns, ...room }];
-  }
+  // The store leaves out the columns that are there already.
+  if (operation.op === "addColumns") return [operation];
 
   return [{ op: "addRows", sheet, at: length, count: target - length, ...room }];
 }

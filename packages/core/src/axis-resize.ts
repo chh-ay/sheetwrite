@@ -2,6 +2,7 @@
 // past another edit that was made at the same time.
 
 import { isAtomicBatch, markAtomicBatch } from "./atomic-batch.js";
+import { addBlankColumns } from "./blank-lines.js";
 import type { SheetId } from "./types/coordinates.js";
 import type { DocumentOp, Sheet } from "./types/document.js";
 import type { Transaction } from "./types/transaction.js";
@@ -425,8 +426,15 @@ export function yieldingRemovals(operations: DocumentOp[]): DocumentOp[] {
   });
 }
 
-/** Someone else's automatic resize, as it applies to a sheet with `length` rows or columns. */
-function settled_resize(operation: ResizeOperation, length: number): ResizeOperation | null {
+/**
+ * Someone else's automatic resize, as it applies to a sheet with `length` rows or columns, and with
+ * `columns` before the transaction.
+ */
+function settled_resize(
+  operation: ResizeOperation,
+  length: number,
+  columns: Sheet["columns"],
+): ResizeOperation | null {
   const { at } = operation;
   if (operation.op === "removeRows" || operation.op === "removeColumns") {
     // More was added after them, or they are gone already.
@@ -439,10 +447,16 @@ function settled_resize(operation: ResizeOperation, length: number): ResizeOpera
     return missing > 0 ? { ...operation, at: length, count: missing } : null;
   }
 
-  // Past a gap, the columns before them aren't known, and the store refuses it.
-  if (at > length) return operation;
-  const columns = operation.columns.slice(length - at);
-  return columns.length > 0 ? { ...operation, at: length, columns } : null;
+  if (at > length) {
+    // An undo took the columns before them away. Everyone fills the gap with the same blank ones.
+    const id = operation.sheet;
+    const taken = { id, columns: [...columns.slice(0, length), ...operation.columns] };
+    const { columns: missing } = addBlankColumns(taken, length, at - length);
+    return { ...operation, at: length, columns: [...missing, ...operation.columns] };
+  }
+
+  const added = operation.columns.slice(length - at);
+  return added.length > 0 ? { ...operation, at: length, columns: added } : null;
 }
 
 /**
@@ -465,10 +479,12 @@ export function settledResizes(
     const { sheet: id, axis } = axisResize(operation);
     const key = `${axis} ${id}`;
     const stored = sheet(id);
-    const before = lengths.get(key) ?? (axis === "row" ? stored?.rowCount : stored?.columns.length);
-    if (before === undefined) return [operation];
+    if (stored === undefined) return [operation];
 
-    const resize = isAutomaticResize(operation) ? settled_resize(operation, before) : operation;
+    const before = lengths.get(key) ?? (axis === "row" ? stored.rowCount : stored.columns.length);
+    const resize = isAutomaticResize(operation)
+      ? settled_resize(operation, before, stored.columns)
+      : operation;
     if (resize === null) return [];
 
     lengths.set(key, before + axisResize(resize).delta);
