@@ -1134,11 +1134,7 @@ export interface GridConfig {
   };
   /** Bottom sheet-tab bar for multi-sheet workbooks (default true). */
   tabs?: boolean;
-  /**
-   * The two bars on the headers that a user drags to freeze rows and columns
-   * (default true). Without them, `setFrozen` and the Freeze Panes command
-   * still work.
-   */
+  /** The bars on the headers that a user drags to freeze rows and columns (default true). */
   freezeBars?: boolean;
   /**
    * Built-in keyboard handling. `true` (default) keeps Excel's default
