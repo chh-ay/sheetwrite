@@ -137,7 +137,7 @@ it("steps the focus font and number format over the selection and restores colum
   expect(cell(0, 0).style?.numberFormat).toEqual({ code: "0.00000" });
   expect(cell(1, 1).style?.numberFormat).toEqual({ code: "0.00000" });
   grid.actions.setNumberFormat(null);
-  expect(cell(0, 0).style?.numberFormat).toBeUndefined();
+  expect(cell(0, 0).style?.numberFormat).toEqual({ code: "0.00" });
   grid.actions.stepDecimals(-1);
   expect(cell(1, 1).style?.numberFormat).toEqual({ code: "0.0" });
   grid.actions.setNumberFormat("General");

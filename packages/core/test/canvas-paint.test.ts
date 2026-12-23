@@ -29,6 +29,8 @@ import { SheetwriteStore } from "../src/store.js";
 import { KIND_ERROR, KIND_STRING } from "../src/store/wire-tags.js";
 import type {
   CellScalar,
+  PaintedBorders,
+  PaintedLine,
   PaintedStyle,
   RenderLayout,
   Theme,
@@ -221,6 +223,14 @@ function text_columns(widths: number[]): RenderLayout["columns"] {
   });
 }
 
+/** The same line on every side. */
+const box = (line: PaintedLine): PaintedBorders => ({
+  top: line,
+  right: line,
+  bottom: line,
+  left: line,
+});
+
 /** What a test says of a look; the rest is a plain cell's. */
 type Look = Partial<PaintedStyle>;
 const looks = (styles: readonly Look[]): PaintedStyle[] =>
@@ -291,13 +301,6 @@ it("puts a cell font family first and keeps the theme families as fallbacks", ()
 
 it.each([
   {
-    name: "lets a cell number format override the column, and General opt out of it",
-    column: { width: 150, numberFormat: "$#,##0" },
-    values: [0.5, 0.5, 0.5],
-    styles: [{}, { numberFormat: "0.0%" }, { numberFormat: "General" }],
-    painted: ["$1", "50.0%", "0.5"],
-  },
-  {
     // 60 px wide: 48 px for text, 6 characters at the stub's 7 px each.
     name: "narrows a General number to a narrow cell as Excel does, and fills a fixed format with #",
     column: { width: 60 },
@@ -316,9 +319,9 @@ it.each([
   {
     // Excel 16.0 fills the cell with # at any width for a date it cannot show.
     name: "fills the cell of a date before 1900 or after 9999 with #, however wide",
-    column: { width: 150, numberFormat: "yyyy-mm-dd" },
+    column: { width: 150 },
     values: [-1, 2_958_466, 45_351],
-    styles: [{}, {}, {}],
+    styles: Array.from({ length: 3 }, () => ({ numberFormat: "yyyy-mm-dd" })),
     painted: ["#".repeat(19), "#".repeat(19), "2024-02-29"],
   },
   {
@@ -536,7 +539,10 @@ it("scales the filter button, its room and the text padding with the zoom, as Ex
 
 it("marks text too small to read with one line instead of drawing its glyphs", () => {
   // 3 px text is under the 4 px mark size; 4 px text still draws.
-  const ctx = paint_column([{ fontSize: 3 }, { fontSize: 4 }], ["abcd", "efgh"]);
+  const ctx = paint_column(
+    [3, 4].map((size) => ({ fontSize: size, verticalAlign: "middle" })),
+    ["abcd", "efgh"],
+  );
   const drawn = ctx.fillTexts.map((call) => call.text);
   expect([drawn.includes("abcd"), drawn.includes("efgh")]).toEqual([false, true]);
   // Half an em per character: 4 × 3 × 0.5 = 6 px, after the 6 px padding, at the row's middle.
@@ -684,7 +690,7 @@ it("repaints a sideways scroll in full when text can spill, and shifts borders",
   // Borders shift with their cells; the strip grows past its seam instead.
   const bordered = make_view(
     new Uint32Array(9).fill(1),
-    [{}, { border: { all: { color: "#000000" } } }],
+    [{}, { border: box({ style: "solid", width: 1, color: "#000000" }) }],
     [0, 1, 2],
   );
   expect(sidewaysBlitSafe(bordered)).toBe(true);
@@ -711,7 +717,7 @@ it.each([
   const strip = { ...at, y: 0, h: 300 };
   const bordered = make_view(
     new Uint32Array(12).fill(1),
-    [{}, { border: { all: { color: "#000000" } } }],
+    [{}, { border: box({ style: "solid", width: 1, color: "#000000" }) }],
     [0, 1, 2, 3],
   );
   expect(render(bordered, layout, UNIFORM_VIEWPORT, make_theme(), strip).clipRects).toContainEqual({
@@ -739,7 +745,7 @@ it.each([
   const strip = { ...at, x: 0, w: 400 };
   const bordered = make_view(
     new Uint32Array(12).fill(1),
-    [{}, { border: { all: { color: "#000000" } } }],
+    [{}, { border: box({ style: "solid", width: 1, color: "#000000" }) }],
     [0, 1, 2, 3],
   );
   expect(render(bordered, layout, UNIFORM_VIEWPORT, make_theme(), strip).clipRects).toContainEqual({
@@ -752,16 +758,18 @@ it.each([
 
 it("strokes each kind of border line once a frame, whatever the cell count", () => {
   const layout = make_layout(text_columns([100, 100, 100, 100]));
-  const thin = { color: "#1f4e79", width: 1 };
-  const thick = { color: "#c00000", width: 3 };
+  const thin = { style: "solid", color: "#1f4e79", width: 1 } as const;
+  const thick = { style: "solid", color: "#c00000", width: 3 } as const;
   // Style 3's border is another object of the same kind as style 1's.
   const view = make_view(
     Uint32Array.from([1, 3, 2, 1, 1, 3, 2, 1, 1, 3, 2, 1]),
-    [{}, { border: { all: thin } }, { border: { all: thick } }, { border: { all: { ...thin } } }],
+    [{}, { border: box(thin) }, { border: box(thick) }, { border: box({ ...thin }) }],
     [0, 1, 2, 3],
   );
   const ctx = render(view, layout, UNIFORM_VIEWPORT);
-  const strokes = ctx.strokes.filter((stroke) => [thin.color, thick.color].includes(stroke.style));
+  const strokes = ctx.strokes.filter(
+    ({ style }) => style === thin.color || style === thick.color,
+  );
   expect(strokes.map((stroke) => [stroke.style, stroke.segments.length])).toEqual([
     [thin.color, 9 * 4],
     [thick.color, 3 * 4],
@@ -881,22 +889,15 @@ it("keeps the theme foreground without a fill and an explicit text colour on a f
   expect(ctx.fillTexts.find((call) => call.text === "r1")?.fillStyle).toBe("#ff00ff");
 });
 
-it("applies Column.headerStyle, contrasting a label with its own fill", () => {
-  const layout = make_layout([
-    {
-      key: "a",
-      header: "A",
-      width: 100,
-      headerStyle: { fill: { solid: "#fde047" } },
-    },
-    {
-      key: "b",
-      header: "B",
-      width: 80,
-      headerStyle: { font: { color: "#ffcc00" }, fill: { solid: "#112233" } },
-    },
-    { key: "c", header: "C", width: 100 },
-  ]);
+it("draws a header in its column's look, contrasting a label with its own fill", () => {
+  const layout = {
+    ...make_layout(text_columns([100, 80, 100])),
+    headerLooks: [
+      { ...PLAIN_LOOK, backgroundColor: "#fde047" },
+      { ...PLAIN_LOOK, color: "#ffcc00", backgroundColor: "#112233" },
+      undefined,
+    ],
+  };
   const view = make_view(new Uint32Array(9), [{}], [0, 1, 2]);
   const ctx = render(view, layout, UNIFORM_VIEWPORT, DARK);
   const label_color = (text: string) => ctx.fillTexts.find((call) => call.text === text)?.fillStyle;
@@ -958,19 +959,20 @@ it("draws Excel's double underline and its accounting underlines across the cell
   expect(lines(1)).toEqual([single, { ...single, dy: single.dy + 2 }]);
   expect(accounting).toEqual({ x: 6, w: 88, dy: expect.any(Number) });
   expect(accounting.dy).toBeGreaterThan(single.dy);
-  expect(lines(3)).toEqual([accounting, { ...accounting, dy: accounting.dy + 2 }]);
+  // The lower line of a double one is where a single one is, so it stays in the cell.
+  expect(lines(3)).toEqual([{ ...accounting, dy: accounting.dy - 2 }, accounting]);
   // Verified in Excel 16.0.20625: under a number, the accounting lines span
   // only its digits, at the right of the cell.
   expect(lines(4)).toEqual([
+    { ...accounting, x: 80, w: 14, dy: accounting.dy - 2 },
     { ...accounting, x: 80, w: 14 },
-    { ...accounting, x: 80, w: 14, dy: accounting.dy + 2 },
   ]);
 });
 
 it("draws a cell's diagonal borders from corner to corner", () => {
   const ctx = paint_column([
-    { border: { diagonal: { color: "#ff0000", up: true, down: true } } },
-    { border: { diagonal: { color: "#00ff00" } } },
+    { border: { diagonal: { style: "solid", width: 1, color: "#ff0000", up: true, down: true } } },
+    { border: { diagonal: { style: "solid", width: 1, color: "#00ff00" } } },
   ]);
   const bottom = HEADER_HEIGHT + ROW_HEIGHT;
   expect(ctx.strokes.filter((stroke) => stroke.style === "#ff0000")).toEqual([

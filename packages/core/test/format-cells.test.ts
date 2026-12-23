@@ -144,7 +144,7 @@ describe("Format Cells", () => {
 
     await answerDialog(host, "Cancel");
     expectSame(document.activeElement, host);
-    expect(cell(0, 1).style).toEqual({});
+    expect(cell(0, 1).style).toBeNull();
   });
 
   it("applies the number, alignment, font, border and fill changes as one undo step", async () => {

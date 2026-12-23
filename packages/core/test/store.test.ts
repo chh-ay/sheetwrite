@@ -734,7 +734,7 @@ describe("SheetwriteStore", () => {
     const shown = [0, 1, 2, 3, 4, 5].map(
       (offset) => store.getCell(addr(Math.floor(offset / 3), offset % 3)).style,
     );
-    expect(shown).toEqual([bold, italic, {}, bold, bold, italic]);
+    expect(shown).toEqual([bold, italic, null, bold, bold, italic]);
     store.dispose();
   });
 
@@ -928,7 +928,7 @@ describe("range-native mutations", () => {
       { font: { name: "Calibri" } },
       { font: { name: "Georgia" } },
       { alignment: { vertical: "top" } },
-      { alignment: { vertical: "bottom" } },
+      { alignment: { vertical: "center" } },
     ];
     const address_of = (index: number) => ({ sheet: "s1", row: index % 4, col: index >> 2 });
     store.applyTransaction({

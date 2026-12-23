@@ -118,6 +118,7 @@ function make_epoch_reader() {
         return pool.text;
       }),
     paintedStylesAsJson: (numbers: number[]) => JSON.stringify(numbers.map(() => PLAIN_LOOK)),
+    stylesAsJson: (numbers: number[]) => JSON.stringify(numbers.map(() => ({}))),
     persistedCellData: () => new Float64Array([1, 0, KIND_STRING, 0, 0, 0, 0]),
   };
   const reader = new StoreWindowReader(

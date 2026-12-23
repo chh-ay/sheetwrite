@@ -2,7 +2,15 @@
 // that still wait to be sent. A value without anything old in it is returned as it
 // is, and no input is changed.
 
+import { styleEditsOfOld } from "./old-style-edits.js";
+import {
+  cellStyleOfOld,
+  changeOfOldStyle,
+  columnStyleOfOld,
+  OLD_PLAIN_STYLE,
+} from "./old-styles.js";
 import { ownValue } from "./plain-data.js";
+import type { DocumentOp } from "./types/document.js";
 
 type Fields = Record<string, unknown>;
 
@@ -70,20 +78,68 @@ function with_one_number_format(column: unknown): unknown {
 }
 
 function upgrade_column(column: unknown): unknown {
-  return without_type(with_one_number_format(column));
+  const upgraded_column = without_type(with_one_number_format(column));
+  if (!is_fields(upgraded_column)) return upgraded_column;
+
+  const with_style = with_field(upgraded_column, "cellStyle", columnStyleOfOld);
+  return with_field(with_style, "headerStyle", changeOfOldStyle);
 }
 
 function upgrade_columns(columns: unknown): unknown {
   return upgraded(columns, upgrade_column);
 }
 
+function upgrade_rules(rules: unknown): unknown {
+  return upgraded(rules, (rule) =>
+    is_fields(rule) ? with_field(rule, "style", changeOfOldStyle) : rule,
+  );
+}
+
+/** A filter or a sort by color holds the format that it looks for, at any depth. */
+function upgrade_filter(element: unknown): unknown {
+  if (!is_fields(element)) return element;
+
+  const with_style = with_field(element, "differentialStyle", changeOfOldStyle);
+  return with_field(with_style, "children", (children) => upgraded(children, upgrade_filter));
+}
+
+function upgrade_table(table: unknown): unknown {
+  if (!is_fields(table)) return table;
+  return with_field(with_field(table, "autoFilter", upgrade_filter), "sortState", upgrade_filter);
+}
+
+/** The cells of a sheet whose columns are still as they were saved. */
+function upgrade_cells(blocks: unknown, columns: unknown): unknown {
+  const column_at = (col: number): unknown => (Array.isArray(columns) ? columns[col] : undefined);
+
+  return upgraded(blocks, (block) => {
+    if (!is_fields(block)) return block;
+
+    const first = Number(ownValue(block, "startCol"));
+    return with_field(block, "cells", (cells) =>
+      upgraded(cells, (cell) => {
+        if (!is_fields(cell)) return cell;
+
+        const column = column_at(first + Number(ownValue(cell, "colOffset")));
+        return with_field(cell, "style", (style) => cellStyleOfOld(style, column));
+      }),
+    );
+  });
+}
+
 function upgrade_sheet(sheet: unknown): unknown {
   if (!is_fields(sheet)) return sheet;
 
+  const columns = upgraded(ownValue(sheet, "columns"), (column) =>
+    without_type(with_one_number_format(column)),
+  );
   const all_with_ranges = (list: unknown) => upgraded(list, with_ranges);
   const with_links = with_field(sheet, "hyperlinks", all_with_ranges);
   const with_protection = with_field(with_links, "protectedRanges", all_with_ranges);
-  return with_field(with_protection, "columns", upgrade_columns);
+  const with_cells = with_field(with_protection, "cells", (cells) => upgrade_cells(cells, columns));
+  const with_rules = with_field(with_cells, "conditionalFormats", upgrade_rules);
+  const with_tables = with_field(with_rules, "tables", (tables) => upgraded(tables, upgrade_table));
+  return with_field(with_tables, "columns", upgrade_columns);
 }
 
 function upgrade_operation(operation: unknown): unknown {
@@ -100,21 +156,52 @@ function upgrade_operation(operation: unknown): unknown {
       return with_field(operation, "columns", upgrade_columns);
     case "setColumn":
       return with_field(operation, "patch", upgrade_column);
+    case "setSheetMeta":
+      return with_field(operation, "patch", (patch) =>
+        is_fields(patch) ? with_field(patch, "conditionalFormats", upgrade_rules) : patch,
+      );
+    case "addTable":
+      return with_field(operation, "table", upgrade_table);
+    case "updateTable":
+      return with_field(operation, "patch", upgrade_table);
     default:
       return operation;
   }
 }
 
-/** A workbook, to be checked like any other afterwards. */
+/**
+ * A workbook, to be checked like any other afterwards. Since 0.9 every saved workbook says
+ * what a plain cell looks like, so one that doesn't is old.
+ */
 export function upgradeOldSnapshot(snapshot: unknown): unknown {
   if (!is_fields(snapshot)) return snapshot;
 
-  return with_field(snapshot, "sheets", (sheets) => upgraded(sheets, upgrade_sheet));
+  const workbook = ownValue(snapshot, "workbook");
+  if (!is_fields(workbook) || Object.hasOwn(workbook, "plainStyle")) return snapshot;
+
+  return {
+    ...with_field(snapshot, "sheets", (sheets) => upgraded(sheets, upgrade_sheet)),
+    workbook: { ...workbook, plainStyle: OLD_PLAIN_STYLE },
+  };
+}
+
+/** `operation` with today's formats, or as it is when it isn't valid: its check says why. */
+function with_todays_styles(operation: unknown): unknown[] {
+  try {
+    return styleEditsOfOld(operation as DocumentOp);
+  } catch {
+    return [operation];
+  }
 }
 
 /** The operations of a recorded or waiting edit, to be checked like any others afterwards. */
 export function upgradeOldOperations(operations: unknown): unknown {
-  return upgraded(operations, upgrade_operation);
+  if (!Array.isArray(operations)) return operations;
+
+  const today = operations.map(upgrade_operation).flatMap(with_todays_styles);
+  const is_same =
+    today.length === operations.length && today.every((entry, at) => entry === operations[at]);
+  return is_same ? operations : today;
 }
 
 /** A waiting edit with its operations in today's form. */

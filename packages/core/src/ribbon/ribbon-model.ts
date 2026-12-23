@@ -21,7 +21,6 @@ import {
   PERCENT_FORMAT,
   numberFormatLabel,
   pixelsToPoints,
-  pointsToPixels,
 } from "../format-presets.js";
 import { ZOOM_MIN, ZOOM_MAX } from "../grid-constants.js";
 import { createHyperlinkId, isSafeExternalHyperlink } from "../hyperlink.js";
@@ -282,7 +281,7 @@ const font_size: RibbonComboSpec = {
   apply: (grid, value) => {
     const points = Number(value);
     if (!Number.isFinite(points) || points <= 0 || points > MAX_FONT_SIZE_PT) return false;
-    grid.actions.setFontSize(pointsToPixels(points));
+    grid.actions.setFontSize(points);
     return true;
   },
 };

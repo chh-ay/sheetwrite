@@ -315,7 +315,7 @@ export interface GridActions {
   setBorders(preset: BorderPreset): void;
   /** Set the selection's font family; null returns it to the column/theme font. */
   setFontFamily(family: string | null): void;
-  /** Set the selection's font size in CSS pixels; null returns it to the default. */
+  /** Set the selection's font size in points; null returns it to the default. */
   setFontSize(size: number | null): void;
   /** Step the focus cell's font size to the next larger (1) or smaller (-1) standard size. */
   stepFontSize(direction: 1 | -1): void;

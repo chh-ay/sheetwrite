@@ -186,7 +186,7 @@ it("renders the same commands as the toolbar for the same command flags", async 
   expect(ribbon_commands.has("sortAsc")).toBe(false);
 });
 
-it("shows the focus cell's size in points and applies typed points as pixels", async () => {
+it("shows the focus cell's size in points and applies typed points", async () => {
   const { grid, host, control, select, cell, key } = await setup();
   grid.styleRange(
     { sheet: "s1", start: { row: 0, col: 0 }, end: { row: 1, col: 0 } },
@@ -1060,7 +1060,7 @@ it("previews a rule on the sheet while its dialog is open: Cancel clears it, OK 
   select(0, 0, 2);
 
   const cancelled = await greater_than("1");
-  expect([fill_at(0), fill_at(1), fill_at(2)]).toEqual([undefined, "#FFC7CE", "#FFC7CE"]);
+  expect([fill_at(0), fill_at(1), fill_at(2)]).toEqual([undefined, "#ffc7ce", "#ffc7ce"]);
   expect(menu.rules()).toEqual([]);
   dialog_button(cancelled, "Cancel").click();
   await closed(cancelled);

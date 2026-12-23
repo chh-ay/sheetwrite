@@ -71,6 +71,7 @@ export function workbookOf(snapshot: WorkbookSnapshot): Workbook {
     // The engine copies non-default settings and drops defaults, so re-encoding never grows the snapshot.
     calculation: snapshot.workbook.calculation,
     defaultFont: snapshot.workbook.defaultFont && { ...snapshot.workbook.defaultFont },
+    plainStyle: snapshot.workbook.plainStyle,
     themeColors: snapshot.workbook.themeColors && { ...snapshot.workbook.themeColors },
     // An empty model and no model are the same document, so only a non-empty one is kept.
     dataModel:
@@ -280,6 +281,8 @@ export class StoreSnapshotCodec {
         ...(this.workbook.xlsxSource ? { xlsxSource: this.workbook.xlsxSource } : {}),
         ...(this.workbook.calculation ? { calculation: { ...this.workbook.calculation } } : {}),
         ...(this.workbook.defaultFont ? { defaultFont: { ...this.workbook.defaultFont } } : {}),
+        // Always there: a workbook without it is one that 0.8 saved.
+        plainStyle: this.workbook.plainStyle ?? {},
         ...(this.workbook.themeColors ? { themeColors: { ...this.workbook.themeColors } } : {}),
         ...(this.workbook.dataModel ? { dataModel: cloneJsonValue(this.workbook.dataModel) } : {}),
         ...(this.workbook.queries ? { queries: cloneJsonValue(this.workbook.queries) } : {}),

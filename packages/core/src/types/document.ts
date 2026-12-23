@@ -272,6 +272,11 @@ export interface Workbook {
   calculation?: CalculationSettings;
   /** Font of cells without their own family or size; absent means `Theme.font`. */
   defaultFont?: WorkbookFont;
+  /**
+   * What a cell looks like when neither it nor its column has a format, as Excel's Normal
+   * style. Absent means Excel's defaults, with the text at the bottom.
+   */
+  plainStyle?: Style;
   /** Colors of the workbook theme; absent means Excel's default Office theme. */
   themeColors?: WorkbookThemeColors;
   /** Relationships between workbook tables; absent means none. */
@@ -959,6 +964,11 @@ export interface WorkbookSnapshot {
     calculation?: CalculationSettings;
     /** Font of cells without their own family or size; omitted when the workbook has none. */
     defaultFont?: WorkbookFont;
+    /**
+     * What a cell looks like when neither it nor its column has a format. A saved workbook
+     * always has it. One without it counts as saved by 0.8, whose text was in the middle.
+     */
+    plainStyle?: Style;
     /** Colors of the workbook theme; omitted when the workbook has none of its own. */
     themeColors?: WorkbookThemeColors;
     /** Relationships between workbook tables; omitted when there are none. */

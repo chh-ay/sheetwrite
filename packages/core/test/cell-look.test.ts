@@ -50,7 +50,7 @@ afterEach(() => {
 interface SavedFormats {
   readonly numberFormat?: string;
   /** Up to 0.8 a number format could be here too. */
-  readonly cellStyle?: Style;
+  readonly cellStyle?: object;
 }
 
 /** A grid with a header and one number below it. */
@@ -84,7 +84,7 @@ function open(column: SavedFormats, style?: Style, row_count = 2): Grid {
 
 it.each([
   ["the column", { numberFormat: "yyyy-mm-dd" }, undefined],
-  ["the cell", {}, { numberFormat: "yyyy-mm-dd" }],
+  ["the cell", {}, { numberFormat: { code: "yyyy-mm-dd" } }],
 ])("dragging a date down counts the days when %s has the date format", (_what, column, style) => {
   const { interactions, store } = open(column, style, 4) as unknown as {
     interactions: { fills: FillController };
@@ -155,10 +155,10 @@ const READERS: readonly [name: string, read: (from: Grid, shown: string) => unkn
 describe("a number shows the same everywhere", () => {
   const COLUMNS: readonly [name: string, column: SavedFormats, text: string][] = [
     ["the column's format", { numberFormat: "0.0%" }, "4535150.0%"],
-    ["a format saved in cellStyle", { cellStyle: { numberFormat: { code: "0.0%" } } }, "4535150.0%"],
+    ["a format saved in cellStyle", { cellStyle: { numberFormat: "0.0%" } }, "4535150.0%"],
     [
       "both, where cellStyle won",
-      { numberFormat: "0.000", cellStyle: { numberFormat: { code: "0.0%" }, font: { bold: true } } },
+      { numberFormat: "0.000", cellStyle: { numberFormat: "0.0%", bold: true } },
       "4535150.0%",
     ],
   ];

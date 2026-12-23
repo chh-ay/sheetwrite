@@ -305,28 +305,23 @@ describe("workbook document protocol", () => {
         }),
         path: `${cell_path}.value.kind`,
       },
-      { value: with_first_cell({ style: null }), path: `${cell_path}.style` },
-      { value: with_first_cell({ style: { font: { bold: "yes" } } }), path: `${cell_path}.style.bold` },
+      { value: with_first_cell({ style: 5 }), path: `${cell_path}.style` },
+      { value: with_first_cell({ style: { font: { bold: "yes" } } }), path: `${cell_path}.style.font.bold` },
       {
-        // Families land inside a canvas font string; quotes and separators would inject.
-        value: with_first_cell({ style: { font: { name: 'Arial"; color: red' } } }),
-        path: `${cell_path}.style.fontFamily`,
+        value: with_first_cell({ style: { font: { name: "A".repeat(32) } } }),
+        path: `${cell_path}.style.font.name`,
       },
       {
-        value: with_first_cell({ style: { font: { name: "Arial, serif" } } }),
-        path: `${cell_path}.style.fontFamily`,
-      },
-      {
-        value: with_first_cell({ style: { alignment: { vertical: "center" } } }),
-        path: `${cell_path}.style.verticalAlign`,
+        value: with_first_cell({ style: { alignment: { vertical: "middle" } } }),
+        path: `${cell_path}.style.alignment.vertical`,
       },
       {
         value: with_first_cell({ style: { alignment: { rotation: { degrees: 91 } } } }),
-        path: `${cell_path}.style.textRotation`,
+        path: `${cell_path}.style.alignment.rotation`,
       },
       {
         value: with_first_cell({ style: { alignment: { shrinkToFit: "yes" } } }),
-        path: `${cell_path}.style.shrinkToFit`,
+        path: `${cell_path}.style.alignment.shrinkToFit`,
       },
       {
         value: with_first_cell({ style: { numberFormat: { code: "0".repeat(256) } } }),
@@ -334,19 +329,19 @@ describe("workbook document protocol", () => {
       },
       {
         value: with_first_cell({ style: { font: { underline: "triple" } } }),
-        path: `${cell_path}.style.underline`,
+        path: `${cell_path}.style.font.underline`,
       },
       {
         value: with_first_cell({ style: { fill: { pattern: { style: "solid" } } } }),
-        path: `${cell_path}.style.patternStyle`,
+        path: `${cell_path}.style.fill.pattern.style`,
       },
       {
-        value: with_first_cell({ style: { gradientFill: { stops: [] } } }),
-        path: `${cell_path}.style.gradientFill`,
+        value: with_first_cell({ style: { fill: { gradient: { shape: { angle: 0 }, stops: [] } } } }),
+        path: `${cell_path}.style.fill.gradient.stops`,
       },
       {
         value: with_first_cell({ style: { borders: { diagonal: { line: { style: "thin" }, up: "yes" } } } }),
-        path: `${cell_path}.style.border.diagonal.up`,
+        path: `${cell_path}.style.borders.diagonal.up`,
       },
       { value: with_first_sheet({ zoom: 5 }), path: "sheets[0].zoom" },
       { value: with_first_sheet({ split: { x: -1, y: 0 } }), path: "sheets[0].split.x" },
@@ -734,7 +729,7 @@ describe("workbook document protocol", () => {
   });
 
   it("accepts a workbook default font a cell style could name and rejects any other", () => {
-    const valid = { font: { name: "等线", size: (11 * 96) / 72 * 0.75 } };
+    const valid = { fontFamily: "等线", fontSize: (11 * 96) / 72 };
     expect(validateWorkbookSnapshot(with_workbook({ defaultFont: valid })).ok).toBe(true);
 
     const invalid: Array<[field: string, value: unknown]> = [

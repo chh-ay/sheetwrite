@@ -75,7 +75,7 @@ describe("StyleActions merge policy", () => {
     grid.destroy();
   });
 
-  it("styles distinct merge anchors and adjacent formulas without styling covered cells", () => {
+  it("formats merged areas whole, with the cells under them, and formulas beside them, as Excel does", () => {
     const grid = make_grid(4);
     const anchor = { sheet: "s1", row: 0, col: 0 };
     const adjacent = { ...anchor, col: 2 };
@@ -92,7 +92,6 @@ describe("StyleActions merge policy", () => {
         { op: "addMerge", sheet: "s1", merge: { r0: 0, r1: 0, c0: 0, c1: 1 } },
       ],
     });
-    const child_before = grid.store.getCell(child);
     grid.setSelection({
       kind: "range",
       range: { sheet: "s1", start: { row: 0, col: 1 }, end: { row: 2, col: 2 } },
@@ -103,7 +102,7 @@ describe("StyleActions merge policy", () => {
     grid.actions.toggleUnderline();
     expect(grid.store.getCell(anchor).style).toEqual({ font: { italic: true, underline: "single" } });
     expect(grid.store.getCell(adjacent).style?.font?.underline).toBe("single");
-    expect(grid.store.getCell(child)).toEqual(child_before);
+    expect(grid.store.getCell(child).style).toEqual({ font: { underline: "single" } });
     expect(grid.store.getFormula(anchor)).toBe("=2+3");
     expect(grid.store.getFormula(adjacent)).toBe("=A1*2");
     expect(grid.store.getCell({ ...anchor, row: 2, col: 1 }).style?.font?.underline).toBe("single");
@@ -130,12 +129,9 @@ describe("StyleActions merge policy", () => {
     expect(effects[1]?.map(({ addr }) => addr)).toEqual(addresses);
     grid.actions.redo();
     expect(grid.store.getCell(adjacent).resolved).toBe(10);
-    expect(grid.store.getCell(child)).toEqual(child_before);
 
     grid.actions.clearFormat();
-    expect(grid.store.getCell(anchor).style).toEqual({});
-    expect(grid.store.getCell(adjacent).style).toEqual({});
-    expect(grid.store.getCell(child)).toEqual(child_before);
+    for (const cell of [anchor, adjacent, child]) expect(grid.store.getCell(cell).style).toBeNull();
     expect(grid.store.getFormula(adjacent)).toBe("=A1*2");
     grid.actions.undo();
     expect(grid.store.getCell(anchor).style).toEqual({ font: { italic: true, underline: "single" } });

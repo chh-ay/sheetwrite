@@ -9,6 +9,7 @@ import type { BorderPreset } from "./types/grid.js";
 import type { PaintedStyle } from "./types/painted-style.js";
 import type { Store } from "./types/store.js";
 import type { Border, Borders, Style } from "./types/style.js";
+import type { Range } from "./types/coordinates.js";
 
 const THIN: Border = { style: "thin" };
 const ALL_BORDERS: Borders = { left: THIN, right: THIN, top: THIN, bottom: THIN };
@@ -96,8 +97,39 @@ export class StyleActions {
    * formats away with `null`. As in Excel, the cells under a merged area get it too.
    */
   applyStyle(change: Style | null): void {
+    const ranges = this.selected_ranges();
+    if (ranges.length === 0) return;
+    this.deps.commit(ranges.map((range) => ({ op: "setRangeStyle", range, style: change })));
+  }
+
+  /** Gives the selected cells the number format of their column back. */
+  restoreNumberFormats(): void {
+    const { columns } = this.deps.sheet();
+    const code_of = (col: number): string => columns[col]?.numberFormat ?? "General";
+
+    const patches: DocumentOp[] = [];
+    for (const { sheet, start, end } of this.selected_ranges()) {
+      for (let first = start.col; first <= end.col; ) {
+        const code = code_of(first);
+        let last = first;
+        while (last < end.col && code_of(last + 1) === code) last += 1;
+
+        const range = {
+          sheet,
+          start: { row: start.row, col: first },
+          end: { row: end.row, col: last },
+        };
+        patches.push({ op: "setRangeStyle", range, style: { numberFormat: { code } } });
+        first = last + 1;
+      }
+    }
+    if (patches.length > 0) this.deps.commit(patches);
+  }
+
+  /** The selection in data rows, with the merged areas that it begins inside. */
+  private selected_ranges(): Range[] {
     const selection = this.deps.selection();
-    if (this.deps.readOnly() || selection.isEmpty) return;
+    if (this.deps.readOnly() || selection.isEmpty) return [];
 
     const rects: SelRect[] = [];
     selection.forEachRect((rect) => rects.push(rect));
@@ -110,8 +142,7 @@ export class StyleActions {
         return !rects.some((rect) => mergesOverlap(rect, anchor));
       });
 
-    const ranges = [...rects, ...merges].flatMap((rect) => dataRanges(this.deps, rect));
-    this.deps.commit(ranges.map((range) => ({ op: "setRangeStyle", range, style: change })));
+    return [...rects, ...merges].flatMap((rect) => dataRanges(this.deps, rect));
   }
 
   /** What the focused cell looks like. */

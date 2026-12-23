@@ -5,7 +5,7 @@
 
 import { shiftA1Refs } from "./a1.js";
 import { cellDisplayText } from "./cell-input.js";
-import { formatCode, shownFormat } from "./cell-look.js";
+import { shownFormat, shownNumberFormat } from "./cell-look.js";
 import type { CustomList } from "./custom-lists.js";
 import {
   detectFillSeries,
@@ -164,8 +164,8 @@ export class FillController {
     const write = this.write(plan, row, col);
     if (write.value.kind === "error") return write.value.error;
     if (write.value.kind !== "literal") return null;
-    const shown = shownFormat(write.style, this.deps.sheet().columns[col]);
-    return cellDisplayText(write.value.value, formatCode(shown.numberFormat));
+    const format = shownNumberFormat(write.style, this.deps.sheet().columns[col]);
+    return cellDisplayText(write.value.value, format);
   }
 
   /**
@@ -304,7 +304,7 @@ export class FillController {
       cells: this.read_cells(coordinates, unread).map((cell, index) => ({
         ...cell,
         kind: numberFormatDateKind(
-          formatCode(shownFormat(cell.style, columns[coordinates[index]?.col ?? -1]).numberFormat),
+          shownNumberFormat(cell.style, columns[coordinates[index]?.col ?? -1]),
         ),
       })),
     };
@@ -399,7 +399,11 @@ export class FillController {
     // Fill copies what the source cell shows along with its value, as in Excel.
     const style = vertical
       ? cell.style
-      : shownFormat(cell.style, this.deps.sheet().columns[from_col]);
+      : shownFormat(
+          cell.style,
+          this.deps.sheet().columns[from_col],
+          this.deps.store.getWorkbook().plainStyle,
+        );
     if (step.kind === "value") return { value: { kind: "literal", value: step.value }, style };
     // A typed error repeats as the error, not as its text.
     if (cell.value.kind === "error") return { value: cell.value, style };

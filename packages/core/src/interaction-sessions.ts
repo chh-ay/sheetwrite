@@ -1399,7 +1399,9 @@ export class InteractionSessions {
     if (entry_format === undefined) return undefined;
 
     const { store } = this.deps;
-    return entryStyle(store.getCell(addr).style, shownLook(store, addr), column, entry_format);
+    const { plainStyle: plain } = store.getWorkbook();
+    const { style: own } = store.getCell(addr);
+    return entryStyle(own, shownLook(store, addr), column, plain, entry_format);
   }
 
   private move_after_commit(row: number, col: number, navigate: EditNavigate): void {

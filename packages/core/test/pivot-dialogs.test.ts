@@ -58,6 +58,7 @@ function grid_with_pivots() {
         resolved: col === 0 ? (row % 2 === 1 ? "East" : "West") : row,
         style: null,
       }),
+      getVisibleWindow: () => ({ styleIds: Uint32Array.of(0), styles: [PLAIN_LOOK] }),
     },
   } as unknown as Grid;
   registerDialogHost(

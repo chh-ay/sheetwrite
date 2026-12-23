@@ -1,4 +1,5 @@
 import { beforeAll, expect, spyOn, test } from "bun:test";
+import { deflateSync } from "fflate";
 
 import overlapping from "../../../test/fixtures/overlapping-merges-by-0.8.1.json" with { type: "json" };
 import saved from "../../../test/fixtures/saved-by-0.8.1.json" with { type: "json" };
@@ -212,7 +213,7 @@ test.each([
   expect(added).toEqual({ ...column, ...(format && { numberFormat: format }) } as never);
 });
 
-const old_style = { numberFormat: { code: "0%" }, font: { bold: true } };
+const old_style = { bold: true, numberFormat: "0%" };
 const old_column = { key: "rate", type: "number", numberFormat: "0.00", cellStyle: old_style };
 const todays_column = { key: "rate", numberFormat: "0%", cellStyle: { font: { bold: true } } };
 
@@ -222,13 +223,116 @@ test.each([
   [
     "setColumn",
     { col: 0, patch: { cellStyle: old_style } },
-    { col: 0, patch: { cellStyle: { bold: true }, numberFormat: "0%" } },
+    { col: 0, patch: { cellStyle: { font: { bold: true } }, numberFormat: "0%" } },
   ],
   ["setColumn", { col: 0, patch: { width: 90 } }, { col: 0, patch: { width: 90 } }],
 ])("an old %s keeps the number format that the grid painted", (op, before, after) => {
   const commit = { operations: [{ op, ...before }] };
 
   expect(upgradeOldCommit<unknown>(commit)).toEqual({ operations: [{ op, ...after }] });
+});
+
+/**
+ * Three columns that 0.8.1 saved: a filled one with a number format, a plain one, and one
+ * with a number format alone. There, a cell's format lay over that of its column.
+ */
+const formatted_columns = [
+  { key: "a", header: "A", width: 80, numberFormat: "0.00", cellStyle: { backgroundColor: "#ffcc00", italic: true } },
+  { key: "b", header: "B", width: 80 },
+  { key: "c", header: "C", width: 80, numberFormat: "0%" },
+];
+
+const with_cells = (cells: object[]) => ({
+  schemaVersion: 1,
+  workbook: { activeSheet: "s1" },
+  sheets: [
+    {
+      id: "s1",
+      name: "Sheet",
+      order: 0,
+      rowCount: 4,
+      columns: formatted_columns,
+      cells: cells.length === 0 ? [] : [{ startRow: 0, startCol: 0, rowCount: 4, colCount: 3, cells }],
+    },
+  ],
+});
+
+/** What the first row shows, by column. */
+function looks_of(store: SheetwriteStore) {
+  const view = store.getVisibleWindow("s1", { start: 0, end: 1 }, [0, 1, 2]);
+  return Array.from(view.styleIds, (id) => view.styles[id]);
+}
+
+const bold_cells = [0, 1, 2].map((col) => ({
+  rowOffset: 0,
+  colOffset: col,
+  value: { kind: "literal", value: 0.5 },
+  style: { bold: true, fontSize: 16 },
+}));
+const painted = { bold: true, fontSize: 16, verticalAlign: "middle" };
+const over_columns = [
+  { ...painted, italic: true, backgroundColor: "#ffcc00", numberFormat: "0.00" },
+  painted,
+  { ...painted, numberFormat: "0%" },
+];
+
+test("cells of 0.8.1 look as they did there, with and without a format of their own", () => {
+  const plain = open(with_cells([]));
+  const formatted = open(with_cells(bold_cells));
+
+  expect(looks_of(plain)).toEqual([
+    { italic: true, backgroundColor: "#ffcc00", numberFormat: "0.00", verticalAlign: "middle" },
+    { verticalAlign: "middle" },
+    { numberFormat: "0%", verticalAlign: "middle" },
+  ]);
+  expect(looks_of(formatted)).toEqual(over_columns);
+  // Saved again, it isn't an old workbook any more, and looks the same.
+  expect(looks_of(open(formatted.exportSnapshot()))).toEqual(over_columns);
+});
+
+const first_row = { sheet: "s1", start: { row: 0, col: 0 }, end: { row: 0, col: 2 } };
+const old_block = {
+  rowCount: 1,
+  colCount: 3,
+  values: [0.5, 0.5, 0.5],
+  styleTable: [{}, { bold: true, fontSize: 16 }],
+  styleIds: [1, 1, 1],
+};
+const encoded = new TextEncoder().encode(JSON.stringify(old_block));
+
+test.each<[string, object[]]>([
+  [
+    "set",
+    bold_cells.map(({ colOffset: col, value, style }) => ({
+      op: "set",
+      addr: { sheet: "s1", row: 0, col },
+      value,
+      style,
+    })),
+  ],
+  ["setRange", [{ op: "setRange", range: first_row, cells: bold_cells }]],
+  ["setBlock", [{ op: "setBlock", range: first_row, block: old_block }]],
+  [
+    "restoreBlock",
+    [
+      {
+        op: "restoreBlock",
+        range: first_row,
+        encoding: "deflate-json-v1",
+        decodedBytes: encoded.length,
+        data: Buffer.from(deflateSync(encoded)).toString("base64"),
+      },
+    ],
+  ],
+  ["setRangeStyle", [{ op: "setRangeStyle", range: first_row, style: { bold: true, fontSize: 16 } }]],
+])("a waiting %s of 0.8.1 gives cells the format that they had there", (_op, operations) => {
+  const store = open(with_cells([]));
+
+  const { operations: today } = upgradeOldCommit({ operations });
+  const { status } = store.applyTransaction({ patches: today as DocumentOp[] }, { source: "remote" });
+
+  expect(status).toBe("applied");
+  expect(looks_of(store)).toEqual(over_columns);
 });
 
 const column: Column = { key: "rate", header: "Rate", width: 80, numberFormat: "0.00" };

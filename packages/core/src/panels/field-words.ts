@@ -50,6 +50,7 @@ export const WORKBOOK_FIELD_WORDS: Readonly<
 > = {
   namedRanges: "defined names",
   calculation: "calculation options",
+  plainStyle: "Normal style",
   defaultFont: "default font",
   themeColors: "theme colors",
   dataModel: "data model",

@@ -128,7 +128,7 @@ describe("DocumentController", () => {
 
     controller.undo();
     expect(store.getCell(dated)).toEqual({ resolved: 1, style: month });
-    expect(store.getCell(plain).style).toEqual({});
+    expect(store.getCell(plain).style).toBeNull();
     controller.destroy();
     store.dispose();
   });

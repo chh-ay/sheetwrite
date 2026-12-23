@@ -78,6 +78,7 @@ export class PlainTextWrites {
     texts: CellTexts,
     private readonly sheet: Sheet,
     private readonly formats: CellFormats,
+    private readonly plain: Style | undefined,
   ) {
     this.writes = new ExternalWrites(texts);
   }
@@ -93,7 +94,7 @@ export class PlainTextWrites {
     let by_format = this.styles.get(look);
     if (by_format === undefined) this.styles.set(look, (by_format = new Map()));
     if (!by_format.has(format)) {
-      by_format.set(format, entryStyle(own, look, this.sheet.columns[col], format));
+      by_format.set(format, entryStyle(own, look, this.sheet.columns[col], this.plain, format));
     }
     return { value, style: by_format.get(format) ?? own };
   }

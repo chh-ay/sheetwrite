@@ -3307,6 +3307,9 @@ function validate_json_safe_snapshot(
       validate_default_font_shape(default_font, "workbook.defaultFont", errors);
     }
 
+    const plain_style = ownValue(workbook, "plainStyle");
+    if (plain_style !== undefined) validateStyle(plain_style, "workbook.plainStyle", errors);
+
     const theme_colors = ownValue(workbook, "themeColors");
     if (theme_colors !== undefined) {
       validate_theme_colors_shape(theme_colors, "workbook.themeColors", errors);

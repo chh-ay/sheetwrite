@@ -40,8 +40,8 @@ describe("conditional formula formats", () => {
     });
 
     expect(style_at(store, 0).backgroundColor).toBeUndefined();
-    expect(style_at(store, 1).backgroundColor).toBe("#00FF00");
-    expect(style_at(store, 2).backgroundColor).toBe("#00FF00");
+    expect(style_at(store, 1).backgroundColor).toBe("#00ff00");
+    expect(style_at(store, 2).backgroundColor).toBe("#00ff00");
 
     store.applyTransaction({
       patches: [
@@ -49,7 +49,7 @@ describe("conditional formula formats", () => {
       ],
     });
     expect(style_at(store, 1).backgroundColor).toBeUndefined();
-    expect(style_at(store, 2).backgroundColor).toBe("#00FF00");
+    expect(style_at(store, 2).backgroundColor).toBe("#00ff00");
   });
 
   it("uses array order as precedence and applies stopIfTrue before mask folding", () => {
@@ -183,11 +183,11 @@ describe("conditional formula formats", () => {
         ],
       });
     for (const [row, value] of [0, 50, 100, -50].entries()) set(row, value);
-    expect(style_at(store, 1).backgroundColor).toBe("#55AA00");
+    expect(style_at(store, 1).backgroundColor).toBe("#55aa00");
 
     // B3 drops from 100 to 50, so B2's 50 is now the highest number.
     set(2, 50);
-    expect(style_at(store, 1).backgroundColor).toBe("#00FF00");
+    expect(style_at(store, 1).backgroundColor).toBe("#00ff00");
   });
 
   it("reads a rule over several areas together, its formulas written for the first", () => {

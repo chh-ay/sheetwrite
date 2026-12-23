@@ -453,15 +453,15 @@ describe("formatting and date keys", () => {
 describe("format keys", () => {
   const shift = (code: string) => ({ ctrlKey: true, shiftKey: true, code });
   it.each([
-    ["b", { ctrlKey: true }, { bold: true }],
-    ["3", { ctrlKey: true }, { italic: true }],
-    ["~", shift("Backquote"), { numberFormat: "General" }],
-    ["!", shift("Digit1"), { numberFormat: "#,##0.00" }],
-    ["@", shift("Digit2"), { numberFormat: "h:mm AM/PM" }],
-    ["#", shift("Digit3"), { numberFormat: "d-mmm-yy" }],
-    ["$", shift("Digit4"), { numberFormat: "$#,##0.00_);($#,##0.00)" }],
-    ["%", shift("Digit5"), { numberFormat: "0%" }],
-    ["^", shift("Digit6"), { numberFormat: "0.00E+00" }],
+    ["b", { ctrlKey: true }, { font: { bold: true } }],
+    ["3", { ctrlKey: true }, { font: { italic: true } }],
+    ["~", shift("Backquote"), { numberFormat: { code: "General" } }],
+    ["!", shift("Digit1"), { numberFormat: { code: "#,##0.00" } }],
+    ["@", shift("Digit2"), { numberFormat: { code: "h:mm AM/PM" } }],
+    ["#", shift("Digit3"), { numberFormat: { code: "d-mmm-yy" } }],
+    ["$", shift("Digit4"), { numberFormat: { code: "$#,##0.00_);($#,##0.00)" } }],
+    ["%", shift("Digit5"), { numberFormat: { code: "0%" } }],
+    ["^", shift("Digit6"), { numberFormat: { code: "0.00E+00" } }],
   ] as const)("Ctrl+(Shift+)%s gives the selection Excel's %o", (key, init, style) => {
     select(0, 1, 1, 1);
     expect(press(key, init).defaultPrevented).toBe(true);

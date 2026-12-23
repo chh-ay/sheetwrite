@@ -786,9 +786,17 @@ function paint_decoration_run(
     const line_left = accounting ? span.left : left;
     const line_width = accounting ? span.width : run_width;
     // Just under the baseline, which sits ~0.4em below the "middle" text origin.
-    const line_y = Math.round(
-      cy + effective_font_px * (accounting ? ACCOUNTING_UNDERLINE_EM : UNDERLINE_EM),
-    );
+    const under_baseline = cy + effective_font_px * UNDERLINE_EM;
+    let line_y = under_baseline;
+    if (accounting) {
+      // The lowest line is at the end of the text line, so a double one stays in its cell.
+      const lowest = cy + effective_font_px * ACCOUNTING_UNDERLINE_EM;
+      line_y =
+        underline === "doubleAccounting"
+          ? Math.max(under_baseline, lowest - DOUBLE_UNDERLINE_GAP)
+          : lowest;
+    }
+    line_y = Math.round(line_y);
     ctx.fillRect(line_left, line_y, line_width, 1);
     if (underline === "double" || underline === "doubleAccounting") {
       ctx.fillRect(line_left, line_y + DOUBLE_UNDERLINE_GAP, line_width, 1);

@@ -166,7 +166,7 @@ describe("functions whose code loads on demand", () => {
       await arrival;
       stop();
       expect(changes).toBe(1);
-      expect(color()).toBe("#00FF00");
+      expect(color()).toBe("#00ff00");
     } finally {
       store.dispose();
     }

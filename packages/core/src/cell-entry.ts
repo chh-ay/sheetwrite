@@ -41,6 +41,7 @@ export function entryStyle(
   own: Style | null,
   look: PaintedStyle,
   column: Column | undefined,
+  plain: Style | undefined,
   entry_format: string | undefined,
 ): Style | undefined {
   const { numberFormat: current } = look;
@@ -48,7 +49,7 @@ export function entryStyle(
     return undefined;
   }
 
-  return { ...shownFormat(own, column), numberFormat: { code: entry_format } };
+  return { ...shownFormat(own, column, plain), numberFormat: { code: entry_format } };
 }
 
 /** The text that enters `value` in a cell shown in `numberFormat`. */

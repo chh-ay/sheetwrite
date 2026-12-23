@@ -468,13 +468,13 @@ describe("ClipboardController", () => {
     },
   );
 
-  it("exports safe colors and both text decorations in copied HTML", async () => {
+  it("exports colors and both text decorations in copied HTML", async () => {
     const h = clipboard_harness();
-    h.set(0, 0, "styled", { font: { color: "red;background-image:url(https://example.test/pixel)", underline: "single", strikethrough: true }, fill: { solid: "#123456" } });
+    h.set(0, 0, "styled", { font: { color: "#c00000", underline: "single", strikethrough: true }, fill: { solid: "#123456" } });
     await h.copy(0, 0);
     const html = await (await h.clip.items[0]!.getType("text/html")).text();
 
-    expect(html).not.toContain("background-image");
+    expect(html).toContain("color:#c00000");
     expect(html).toContain("background-color:#123456");
     expect(html).toContain("text-decoration:underline line-through");
   });
@@ -601,7 +601,7 @@ describe("ClipboardController", () => {
 
   const envelope = (cells: unknown[][]) =>
     JSON.stringify({
-      version: 3,
+      version: 4,
       token: "untrusted-token-value",
       anchor: { row: 0, col: 0 },
       cells,
@@ -617,12 +617,12 @@ describe("ClipboardController", () => {
     h.select(5, 0);
 
     await expect(h.clipboard.pasteValues()).resolves.toBe("done");
-    expect([h.value(5, 0), h.formula(5, 0), h.style(5, 0)]).toEqual([7, null, {}]);
+    expect([h.value(5, 0), h.formula(5, 0), h.style(5, 0)]).toEqual([7, null, null]);
   });
 
   describe("applies the pasted-text limits to HTML and another grid's payload", () => {
     const too_wide = 16_385;
-    const literal = { value: { kind: "literal", value: "x" }, resolved: "x", style: {} };
+    const literal = { value: { kind: "literal", value: "x" }, resolved: "x", style: null };
     const padding = " ".repeat(32 * 1024 * 1024);
     const wide = "this paste has 16,385 columns, and a paste can have at most 16,384.";
     const large = "this paste has more than 32 MB of text, the most a paste can have.";

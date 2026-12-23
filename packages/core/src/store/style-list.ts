@@ -1,5 +1,6 @@
 import type { CellStore } from "@sheetwrite/wasm";
 
+import { shownFormat } from "../cell-look.js";
 import { getEngine } from "../engine.js";
 import type { Column } from "../types/cell.js";
 import type { WorkbookThemeColors } from "../types/document.js";
@@ -20,7 +21,7 @@ interface ColumnNumber {
 
 type StyleCalls = Pick<
   CellStore,
-  "styleNumber" | "changedStyles" | "stylesAsJson" | "paintedStylesAsJson"
+  "styleNumber" | "changedStyles" | "stylesAsJson" | "paintedStylesAsJson" | "setPlainStyle"
 >;
 
 /**
@@ -34,6 +35,7 @@ export class StyleList {
   #columns = new WeakMap<Column, ColumnNumber>();
   #headers = new WeakMap<Style, number>();
   #theme: string | undefined;
+  #plain: Style | undefined;
   /** The highest number so far. */
   #last = PLAIN;
 
@@ -70,11 +72,12 @@ export class StyleList {
     if (column === undefined) return NOT_LISTED;
 
     const { cellStyle: style, numberFormat: code } = column;
+    if (style === undefined && code === undefined) return NOT_LISTED;
+
     const known = this.#columns.get(column);
     if (known?.style === style && known?.code === code) return known?.number ?? NOT_LISTED;
 
-    const format = code === undefined ? style : { ...style, numberFormat: { code } };
-    const number = this.numberOf(format);
+    const number = this.numberOf(shownFormat(null, column, this.#plain));
     this.#columns.set(column, { style, code, number });
     return number;
   }
@@ -87,6 +90,11 @@ export class StyleList {
     const changed = this.#engine().changedStyles(shown, JSON.stringify(change));
     for (const number of changed) this.#given(number);
     return changed;
+  }
+
+  /** Whether `change` gives a plain cell a format. One that only takes something away doesn't. */
+  formatsPlainCells(change: Style): boolean {
+    return this.changed(Uint32Array.of(PLAIN), change)[0] !== PLAIN;
   }
 
   /** The format that a cell has of its own. */
@@ -132,6 +140,12 @@ export class StyleList {
   /** What a cell with this format looks like. The format gets no number. */
   lookOf(format: Style): PaintedStyle {
     return JSON.parse(getEngine().styleLook(JSON.stringify(format), this.#theme));
+  }
+
+  /** What cells show that nothing gives a format. For a new workbook, before its cells. */
+  setPlain(style: Style | undefined): void {
+    this.#plain = style;
+    if (style !== undefined) this.#engine().setPlainStyle(JSON.stringify(style));
   }
 
   /** Theme colors are worked out in the engine, so every painted style is asked for again. */

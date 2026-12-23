@@ -92,7 +92,12 @@ import { errorMessage } from "./error-text.js";
 import { normalizeSheetwriteError, SheetwriteError, unknownSheetError } from "./errors.js";
 import type { FindBar } from "./find-bar.js";
 import { GRID_EXIT_HINT } from "./focus-exit.js";
-import { fontShorthandParts, stepFontSizePx, stepNumberFormatDecimals } from "./format-presets.js";
+import {
+  fontShorthandParts,
+  pixelsToPoints,
+  steppedFontSize,
+  stepNumberFormatDecimals,
+} from "./format-presets.js";
 import type { FreezeBars } from "./freeze-bars.js";
 import { GeometryLayoutController } from "./geometry-layout-controller.js";
 import {
@@ -342,7 +347,6 @@ export function measureMaxElementHeight(
 }
 /** In CSS pixels, for a theme whose font names no size. */
 const DEFAULT_FONT_SIZE = 13;
-const POINTS_PER_PIXEL = 72 / 96;
 /** Interaction-tuning default: paint six row and visible-column positions past each viewport edge. */
 const DEFAULT_OVERSCAN = 6;
 /** How long the cells an undo or redo changed stay tinted, in milliseconds. */
@@ -5943,9 +5947,9 @@ export class GridImpl implements Grid {
 
   private build_actions(): GridActions {
     const default_font_size = (): number =>
-      fontShorthandParts(this.content_theme.font).px ?? DEFAULT_FONT_SIZE;
-    const set_font_size = (pixels: number): void =>
-      this.style_actions.applyStyle({ font: { size: pixels * POINTS_PER_PIXEL } });
+      pixelsToPoints(fontShorthandParts(this.content_theme.font).px ?? DEFAULT_FONT_SIZE);
+    const set_font_size = (size: number): void =>
+      this.style_actions.applyStyle({ font: { size } });
 
     return {
       toggleBold: () => this.style_actions.toggleStyle("bold"),
@@ -5963,10 +5967,11 @@ export class GridImpl implements Grid {
         const name = family ?? fontShorthandParts(this.content_theme.font).family;
         this.style_actions.applyStyle({ font: { name } });
       },
-      setFontSize: (px) => set_font_size(px ?? default_font_size()),
+      setFontSize: (size) => set_font_size(size ?? default_font_size()),
       stepFontSize: (direction) => {
-        const current = this.getFocusCellStyle().fontSize ?? default_font_size();
-        set_font_size(stepFontSizePx(current, direction));
+        const pixels = this.getFocusCellStyle().fontSize;
+        const current = pixels === undefined ? default_font_size() : pixelsToPoints(pixels);
+        set_font_size(steppedFontSize(current, direction));
       },
       setVerticalAlign: (place) =>
         this.style_actions.applyStyle({
@@ -5993,7 +5998,9 @@ export class GridImpl implements Grid {
       toggleWrap: () =>
         this.style_actions.applyStyle({ alignment: { wrapText: !this.getFocusCellStyle().wrap } }),
       setNumberFormat: (code) =>
-        this.style_actions.applyStyle({ numberFormat: { code: code ?? "General" } }),
+        code === null
+          ? this.style_actions.restoreNumberFormats()
+          : this.style_actions.applyStyle({ numberFormat: { code } }),
       stepDecimals: (direction) => {
         const focus = this.selection.focusCell;
         if (!focus) return;

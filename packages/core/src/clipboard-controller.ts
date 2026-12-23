@@ -1517,6 +1517,10 @@ export class ClipboardController {
     return { sheet, row: first, col: target.col, rows: filled_rows, cols: filled_cols, transpose };
   }
 
+  private shown_format(own: Style | null, column: Column | undefined): Style {
+    return shownFormat(own, column, this.deps.store.getWorkbook().plainStyle);
+  }
+
   /** A target cell as it is before a paste: its content, value and format. */
   private target_cell(view_row: number, col: number): TargetCell {
     const addr = { sheet: this.deps.activeSheet(), row: this.deps.toDataRow(view_row), col };
@@ -1527,7 +1531,7 @@ export class ClipboardController {
         formula !== null ? { kind: "formula", src: formula } : { kind: "literal", value: resolved },
       resolved,
       style,
-      shown: shownFormat(style, this.deps.sheet().columns[col]),
+      shown: this.shown_format(style, this.deps.sheet().columns[col]),
     };
   }
 
@@ -1695,7 +1699,8 @@ export class ClipboardController {
 
     const sheet = this.deps.sheet();
     const formats = new CellFormats(this.deps.store, sheet);
-    const writes = new PlainTextWrites(pasted.cells, sheet, formats);
+    const { plainStyle: plain } = this.deps.store.getWorkbook();
+    const writes = new PlainTextWrites(pasted.cells, sheet, formats, plain);
     return this.commit_block(
       focus,
       pasted.rowCount,
@@ -2120,7 +2125,7 @@ export class ClipboardController {
           {
             value,
             resolved: cell.resolved,
-            style: shownFormat(cell.style, sheet.columns[addr.col]),
+            style: this.shown_format(cell.style, sheet.columns[addr.col]),
           },
         ],
       ],
@@ -2298,7 +2303,7 @@ export class ClipboardController {
               : error !== undefined
                 ? { kind: "error", error }
                 : { kind: "literal", value: cell.resolved };
-        const style = shownFormat(cell.style, this.deps.sheet().columns[c]);
+        const style = this.shown_format(cell.style, this.deps.sheet().columns[c]);
         cell_line.push({ value, resolved: cell.resolved, style });
         value_line.push(cell.resolved);
       }

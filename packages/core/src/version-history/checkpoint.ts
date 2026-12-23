@@ -52,6 +52,7 @@ const WORKBOOK_FIELDS = {
   xlsxSource: true,
   calculation: true,
   defaultFont: true,
+  plainStyle: true,
   themeColors: true,
   dataModel: true,
   queries: true,

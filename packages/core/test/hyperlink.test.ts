@@ -146,7 +146,7 @@ describe("hyperlink policy", () => {
       return view.styles[view.styleIds[0] ?? 0];
     };
 
-    expect(visible_style()).toMatchObject({ color: "#0563C1", underline: true });
+    expect(visible_style()).toMatchObject({ color: "#0563c1", underline: true });
     store.applyTransaction({
       patches: [
         {

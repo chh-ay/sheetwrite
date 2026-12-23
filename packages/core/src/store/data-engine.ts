@@ -731,9 +731,14 @@ export class StoreDataEngine {
     this.storage_options = options;
     this.wasm = new (getEngine().CellStore)();
     this.objects = new SheetObjects(() => this.wasm, this.sheets);
-    this.filled = new FilledCells(() => this.wasm);
+    this.filled = new FilledCells(
+      () => this.wasm,
+      (style) => this.styles.formatsPlainCells(style),
+    );
     // Every failure from here on frees the new engine before it propagates.
     try {
+      this.styles.setPlain(workbook.plainStyle);
+      this.styles.setTheme(workbook.themeColors);
       this.loads = new CellLoads(this.wasm, this.sheets, this.storage_options.storage === "paged");
       this.unsaved = new UnsavedCells(
         this.wasm,

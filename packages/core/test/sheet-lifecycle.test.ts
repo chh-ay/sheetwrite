@@ -221,7 +221,7 @@ describe("Grid worksheet lifecycle", () => {
       return view.styles[view.styleIds[0]!]?.backgroundColor;
     };
     set_seven("sheet");
-    expect(background()).toBe("#00FF00");
+    expect(background()).toBe("#00ff00");
 
     expect(grid.removeSheet("sheet").status).toBe("applied");
     set_seven(row.back(grid));
@@ -367,7 +367,7 @@ describe("Grid worksheet lifecycle", () => {
       return view.styles[view.styleIds[0]!]?.backgroundColor;
     };
     const written = formulas();
-    expect(background()).toBe("#00FF00");
+    expect(background()).toBe("#00ff00");
 
     expect(grid.renameSheet("two", "Other Name").status).toBe("applied");
     expect(formulas()).toEqual([
@@ -378,11 +378,11 @@ describe("Grid worksheet lifecycle", () => {
       "=Three!A1>5",
       "='Other Name'!$A$1>5",
     ]);
-    expect(background()).toBe("#00FF00");
+    expect(background()).toBe("#00ff00");
 
     grid.undo();
     expect(formulas()).toEqual(written);
-    expect(background()).toBe("#00FF00");
+    expect(background()).toBe("#00ff00");
     grid.destroy();
   });
 

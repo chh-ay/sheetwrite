@@ -13,10 +13,23 @@ export function columnsLookAlike(left: Column, right: Column): boolean {
   return left.cellStyle === right.cellStyle && left.numberFormat === right.numberFormat;
 }
 
-/** The whole format that a cell shows: its own one, else its column's. */
-export function shownFormat(own: Style | null, column: Column | undefined): Style {
-  if (own !== null || column === undefined) return own ?? {};
+/** The whole format that a cell shows: its own one, else its column's, else the workbook's `plain` one. */
+export function shownFormat(
+  own: Style | null,
+  column: Column | undefined,
+  plain: Style | undefined,
+): Style {
+  if (own !== null) return own;
 
-  const { cellStyle: style, numberFormat: code } = column;
+  const style = column?.cellStyle ?? plain;
+  const code = column?.numberFormat;
   return code === undefined ? { ...style } : { ...style, numberFormat: { code } };
+}
+
+/** The code of the number format that a cell shows. */
+export function shownNumberFormat(
+  own: Style | null,
+  column: Column | undefined,
+): string | undefined {
+  return own === null ? column?.numberFormat : formatCode(own.numberFormat);
 }
