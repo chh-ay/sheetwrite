@@ -1,12 +1,12 @@
 {
-  "reason": "First load and primary: #2241's build in CI (594,620 B and 578,549 B) less the 10,510 B that the next merge batch saves (the difference between two builds on one machine), plus the fixed headroom of 2,048 B that pull requests share. Functions that load on demand save about 9,300 B (#2256); the stored cells of undo, restore and compare (#2255) take part of that back. `finance`, `text` and `dates` got those functions; they and `memory` are that batch's build plus 2,048 B. The other modules keep the budgets they had. `xlsxExport` is new: it writes the cells of .xlsx files and loads only for an export; its budget is a build of #2249 (65,012 B) plus the headroom.",
+  "reason": "First load and primary: #2241's build in CI (594,620 B and 578,549 B) less the 10,510 B that the next merge batch saves (the difference between two builds on one machine), plus the fixed headroom of 2,048 B that pull requests share. Functions that load on demand save about 9,300 B (#2256); the stored cells of undo, restore and compare (#2255) take part of that back. `finance`, `text` and `dates` got those functions; they and `memory` are that batch's build plus 2,048 B. The other modules keep the budgets they had. `xlsxExport` is new: it writes the cells of .xlsx files and loads only for an export. #2249 also moves what import and export share from `xlsxImport` to `xlsx`, and a table that only `engineering` reads from the primary to that module. These four are develop's size in CI plus the difference between two builds on one machine, plus the headroom.",
   "engine": {
     "firstLoadBrotliBytes": 586158,
     "modules": {
       "primary": 570087,
       "stats": 27472,
       "finance": 24291,
-      "engineering": 15029,
+      "engineering": 17254,
       "math": 17796,
       "array": 23383,
       "lambda": 10653,
@@ -14,15 +14,15 @@
       "dates": 8217,
       "database": 5508,
       "pivot": 111361,
-      "xlsx": 17931,
+      "xlsx": 23339,
       "memory": 36781,
       "dax": 55536,
       "forecast": 22219,
       "csv": 35450,
       "objects": 117031,
       "search": 12466,
-      "xlsxExport": 67060,
-      "xlsxImport": 105773
+      "xlsxExport": 67996,
+      "xlsxImport": 94215
     }
   }
 }
