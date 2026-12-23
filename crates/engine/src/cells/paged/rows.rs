@@ -247,14 +247,14 @@ impl PagedStorage {
         self.move_dirty_rows(movement);
     }
 
-    pub(in crate::cells) fn can_dirty_rects(&self, rects: &[DirtyRect]) -> bool {
-        if self.local {
+    pub(in crate::cells) fn can_dirty_rects(&self, rects: &[DirtyRect], revision: u64) -> bool {
+        let room = self.room_for(revision);
+        if room == usize::MAX {
             return true;
         }
 
         // The rectangles fit while their clean cells number at most the slots
         // left; the scan stops at the first one past them.
-        let room = self.max_dirty_cells.saturating_sub(self.dirty_cells());
         rects
             .iter()
             .enumerate()

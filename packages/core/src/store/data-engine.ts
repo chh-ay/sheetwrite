@@ -261,7 +261,7 @@ import {
   validWorkbookTable,
   workbookTableNameKey,
 } from "../workbook-table.js";
-import type { EditOrigin } from "./applied-rows.js";
+import type { ApplyOptions } from "./apply-options.js";
 import { dropInactiveTableFilters, tableHidesRows } from "./autofilter.js";
 import { decodePreview, type FormulaPreview, PREVIEW_FIELDS } from "./formula-preview-result.js";
 import {
@@ -321,8 +321,8 @@ import { SheetRegistry } from "./sheet-registry.js";
 import { reportUnloadableSnapshot, StoreSnapshotCodec } from "./snapshot-codec.js";
 import { sortKeyArguments } from "./sort-key-arguments.js";
 import { isRecorded, UndoRecord } from "./undo-record.js";
-import { CellLoads, type UnloadedIssue } from "./unloaded-cells.js";
-import { unsavedCellsIssue } from "./unsaved-cells-plan.js";
+import { CellLoads } from "./unloaded-cells.js";
+import { UnsavedCells } from "./unsaved-cells.js";
 import { type StoreValidationReads, storeValidationReads } from "./validation-reads.js";
 import { StoreViewState } from "./view-state.js";
 import { StoreWindowReader } from "./window-reader.js";
@@ -681,6 +681,7 @@ export class StoreDataEngine {
   hostFunctions: HostFunctionHooks | undefined;
 
   readonly loads: CellLoads;
+  readonly unsaved: UnsavedCells;
   private snapshot_authoritative = false;
 
   private readonly range_mutation_stats = {
@@ -745,6 +746,13 @@ export class StoreDataEngine {
         this.boundary_accounting.record("startup", "js-to-wasm", 0, "scalar");
       }
       this.loads = new CellLoads(this.wasm, this.sheets, this.storage_options.storage === "paged");
+      this.unsaved = new UnsavedCells(
+        this.wasm,
+        this.sheets,
+        options.storage === "paged"
+          ? (options.dirtyCellLimit ?? DEFAULT_PAGED_DIRTY_CELL_LIMIT)
+          : null,
+      );
       this.view = new StoreViewState(this.wasm, this.sheets);
       this.window_reader = new StoreWindowReader(this.wasm, this.sheets, this.styles);
       this.snapshot_codec = new StoreSnapshotCodec(workbook, this.window_reader);
@@ -1709,12 +1717,6 @@ export class StoreDataEngine {
     } finally {
       this.commit_engine_sources();
     }
-  }
-
-  pagedDirtyCapacityIssue(patches: readonly DocumentOp[]): MutationIssue | null {
-    if (this.storage_options.storage !== "paged") return null;
-    const limit = this.storage_options.dirtyCellLimit ?? DEFAULT_PAGED_DIRTY_CELL_LIMIT;
-    return unsavedCellsIssue(this.wasm, this.sheets, patches, limit);
   }
 
   /** Throw `IncompleteDataError` while a paged sheet has unloaded cells a query would need. */
@@ -3557,6 +3559,7 @@ export class StoreDataEngine {
     patches: readonly DocumentOp[],
     {
       remoteLoad,
+      isRollback = false,
       ownEdit = false,
       captureChanges,
       captureDetailedChanges = false,
@@ -3565,23 +3568,7 @@ export class StoreDataEngine {
       replayPivotSources = false,
       beforeApply,
       afterApply,
-    }: {
-      remoteLoad: boolean;
-      /**
-       * A person's new edit here, which Excel's refusals stop: see {@link StoreDataEngine.forbid}.
-       * Unlike `origin`, it leaves out one's own edits that are replayed.
-       */
-      ownEdit?: boolean;
-      captureChanges: boolean;
-      captureDetailedChanges?: boolean;
-      trustedHistory?: boolean;
-      origin: EditOrigin;
-      replayPivotSources?: boolean;
-      /** Runs just before `operations`, one operation or a run of `set`s, apply; an issue refuses them. */
-      beforeApply?: (operations: readonly DocumentOp[], index: number) => UnloadedIssue | null;
-      /** Gets what undoing `operation` needs besides the operation back. */
-      afterApply?: (operation: DocumentOp, restores: readonly DocumentOp[]) => void;
-    },
+    }: ApplyOptions,
   ): StoreDataEngineEffects {
     // A check that spans this write reads its lists again after it.
     this.validation_reads_cache?.invalidate();
@@ -3594,10 +3581,11 @@ export class StoreDataEngine {
     const touched_sheets = new Set<SheetId>();
     let has_structural_patch = false;
     const tracks_paged_revision = !remoteLoad && this.storage_options.storage === "paged";
-    const mutation_revision = remoteLoad ? 0n : this.wasm.beginMutation();
+    const mutation_revision = remoteLoad || isRollback ? 0n : this.wasm.beginMutation();
     const storage_revision = tracks_paged_revision ? mutation_revision : 0n;
 
     if (remoteLoad) this.wasm.beginRemoteLoad();
+    else if (isRollback) this.wasm.beginRollback();
     try {
       this.view.startTransaction(origin);
       if (replayPivotSources) this.release_replayed_pivot_outputs(patches);
@@ -3620,8 +3608,16 @@ export class StoreDataEngine {
             : null;
         if (run && run.patches.length > 1) {
           operation_index += run.patches.length - 1;
-          // The engine writes all of a run or nothing.
-          if (!this.write_set_run(run, changes)) continue;
+          // The engine writes all of a run or nothing, and its room was counted before.
+          if (!this.write_set_run(run, changes)) {
+            refused = {
+              kind: "invalid-operation",
+              severity: "error",
+              operationIndex: operation_index + 1 - run.patches.length,
+              message: "The engine has no room for these cells.",
+            };
+            break;
+          }
           applied_patches.push(...run.patches);
           for (const written of run.patches) this.loads.follow(written);
           touched_sheets.add(run.bounds.sheet);
@@ -6085,6 +6081,7 @@ export class StoreDataEngine {
         this.view.replaceEngine(replacement);
         this.window_reader.replaceEngine(replacement);
         this.loads.replaceEngine(replacement);
+        this.unsaved.replaceEngine(replacement);
 
         for (const snapshot of history) snapshot.replace(snapshot.replacement);
 

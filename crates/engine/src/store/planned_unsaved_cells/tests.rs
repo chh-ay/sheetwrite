@@ -1,5 +1,7 @@
 use std::collections::BTreeSet;
 
+use sheetwrite_document::MadeBy;
+
 use super::*;
 use crate::store::edits::made_changes::tests::{index, Random};
 
@@ -108,16 +110,54 @@ fn random_step(random: &mut Random, model: &mut Model, steps: &mut Vec<u32>) {
             }) -= 1;
         }
         _ => {
-            // The first line goes to `line`, and those between close up.
+            // The first line goes to `line`. It and all it passes are written again.
             steps.extend([MOVE_LINES, 0, axis, 0, 1, index(line)]);
-            model.shift(is_column, |at| {
-                Some(match at {
-                    0 => line,
-                    _ if at <= line => at - 1,
-                    _ => at,
-                })
-            });
+            let across = if is_column { model.rows } else { model.columns };
+            // A move onto its own place writes nothing.
+            let rewritten = if line == 0 { 0..0 } else { 0..line + 1 };
+            let moved = rewritten.flat_map(|at| (0..across).map(move |other| (at, other)));
+            let as_place = |(at, other)| if is_column { (other, at) } else { (at, other) };
+            model.unsaved.extend(moved.map(as_place));
         }
+    }
+}
+
+/// The engine moves lines and counts them in different places, so both are compared.
+#[test]
+fn moved_lines_leave_as_many_unsaved_cells_as_planned() {
+    let mut random = Random(5);
+    for round in 0..600 {
+        let (mut store, _) = store_with_edits(&mut random);
+        let is_column = random.below(2) == 1;
+        let length = if is_column { COLUMNS } else { ROWS };
+        let count = 1 + random.below(2);
+        let (from, to) = (
+            random.below(length - count + 1),
+            random.below(length - count + 1),
+        );
+        let lines = [from, count, to].map(index);
+        let steps = [&[MOVE_LINES, 0, u32::from(is_column)][..], &lines].concat();
+        let planned = (0..=ROWS * COLUMNS)
+            .find(|&count_max| store.planned_room(&steps, count_max) == PlannedRoom::Fits);
+        let before = store.unsaved_cells(SheetHandle::from_raw(0)).len();
+
+        store.begin_mutation();
+        let status = if is_column {
+            store.move_cols(0, from, count, to, MadeBy::ThisPerson)
+        } else {
+            store.move_rows(0, from, count, to, MadeBy::ThisPerson)
+        };
+        store.commit_sources();
+
+        assert_eq!(status, 0, "round {round}");
+        let unsaved_count = store.unsaved_cells(SheetHandle::from_raw(0)).len();
+        // A move that adds none fits under any limit.
+        let least = if unsaved_count > before {
+            unsaved_count
+        } else {
+            0
+        };
+        assert_eq!(planned, Some(least), "round {round}: {steps:?}");
     }
 }
 
@@ -165,7 +205,7 @@ fn lines_and_cells_outside_the_sheet() {
         ),
         (
             [&good[..], &[MOVE_LINES, 0, 0, 0, 1, rows]].concat(),
-            PlannedRoom::Fits,
+            PlannedRoom::TooMany { unsaved_count: 4 },
         ),
         (vec![MOVE_LINES, 0, 0, 0, 1, u32::MAX], outside(0)),
         (vec![AREA, 0, rows, 0, 2, 1], PlannedRoom::Fits),
