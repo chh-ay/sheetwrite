@@ -276,6 +276,7 @@ fn a_formula_over_a_name_is_marked_like_one_over_its_cells() {
         "=SUM(Undefined*2)",
         "=LAMBDA(x,x+1)",
         "=LAMBDA(x,x)(A1)",
+        "=REDUCE(0,A1:A3,LAMBDA(a,b,VSTACK(a,b)))",
     ];
     let plain = [
         "=SUM(Prices)",

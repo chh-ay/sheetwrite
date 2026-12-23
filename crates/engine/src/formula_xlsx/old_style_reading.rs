@@ -120,6 +120,9 @@ enum Takes {
     /// statistics functions', LOOKUP's vectors and INDEX's array (the
     /// array-class parameters of Excel's function table).
     Array,
+    /// A range or an array as it is, while the engine reads one value there. A
+    /// calculation inside is intersected, as in SUM's arguments.
+    Whole,
     /// One value, while the engine reads an array there as a whole.
     OneValue,
     /// An array as it is, but one cell of a range.
@@ -133,8 +136,9 @@ enum Takes {
 /// take.
 type ListedArguments = (&'static str, u8, u8, Takes);
 
-const ARGUMENTS: [ListedArguments; 65] = [
+const ARGUMENTS: [ListedArguments; 68] = [
     ("AGGREGATE", 2, u8::MAX, Takes::Array),
+    ("BYCOL", 0, 0, Takes::Array),
     ("BYROW", 0, 0, Takes::Array),
     ("CHISQ.TEST", 0, u8::MAX, Takes::Array),
     ("CHITEST", 0, u8::MAX, Takes::Array),
@@ -165,6 +169,7 @@ const ARGUMENTS: [ListedArguments; 65] = [
     ("LOGEST", 0, 1, Takes::Array),
     ("LOGEST", 2, 3, Takes::OneValue),
     ("LOOKUP", 1, u8::MAX, Takes::Array),
+    ("MAP", 0, u8::MAX, Takes::Array),
     ("MDETERM", 0, u8::MAX, Takes::Array),
     ("MINVERSE", 0, u8::MAX, Takes::Array),
     ("MIRR", 0, 0, Takes::Array),
@@ -175,10 +180,11 @@ const ARGUMENTS: [ListedArguments; 65] = [
     ("N", 0, 0, Takes::RangeButNoArray),
     ("PEARSON", 0, u8::MAX, Takes::Array),
     ("PROB", 0, 1, Takes::Array),
-    ("REDUCE", 0, 0, Takes::ArrayButNoRange),
+    ("REDUCE", 0, 0, Takes::Whole),
+    ("REDUCE", 1, 1, Takes::Array),
     ("ROWS", 0, 0, Takes::Array),
     ("RSQ", 0, u8::MAX, Takes::Array),
-    ("SCAN", 0, 0, Takes::ArrayButNoRange),
+    ("SCAN", 1, 1, Takes::Array),
     ("SLOPE", 0, u8::MAX, Takes::Array),
     ("SORT", 0, 0, Takes::Array),
     ("SORT", 3, 3, Takes::OneValue),
@@ -246,8 +252,8 @@ fn argument_position(name: &str, func: Option<Func>, index: usize, call: Positio
         "INDEX" | "OFFSET" => index > 0,
         // A name for a LAMBDA gets its arguments whole.
         _ => {
-            takes == Some(Takes::OneValue)
-                || func.is_some_and(|known| value_args(known).takes(index))
+            let is_declared = func.is_some_and(|known| value_args(known).takes(index));
+            takes == Some(Takes::OneValue) || (is_declared && takes != Some(Takes::Whole))
         }
     };
     if !takes_value && call == Position::Array {
