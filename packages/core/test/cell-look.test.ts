@@ -5,12 +5,14 @@ import { createGridFromSnapshot, exportCsv, type Grid, initSheetwrite } from "..
 import { formatNumber } from "../src/number-texts.js";
 import { chartSourceReader } from "../src/panels/chart-model.js";
 import { openRecommendedPivots } from "../src/panels/pivot-dialogs.js";
+import type { CellWrite } from "../src/pasted-cells.js";
 import { pivotFieldIsDate } from "../src/pivot-labels.js";
 import { scanCells } from "../src/scan-cells.js";
+import { SheetwriteStore } from "../src/store.js";
 import { storeEngine } from "../src/store/engine-registry.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import type { CellStyle } from "../src/types/cell.js";
-import type { SheetSnapshot, WorkbookSnapshot } from "../src/types/document.js";
+import type { DocumentOp, SheetSnapshot, WorkbookSnapshot } from "../src/types/document.js";
 import type { PivotDefinition } from "../src/types/pivot.js";
 import { withNumberTexts } from "../src/window-numbers.js";
 import { elementAdded, mountHost } from "./fixtures.js";
@@ -182,10 +184,61 @@ it.each([
   ]);
   const axis_format = engine.pivotAxisFormats(pivot)?.rows[0];
 
-  expect(filterColumnKind(sheet.columns[0], values, formats)).toBe("date");
-  expect(filterColumnKind(sheet.columns[0], [], [])).toBe("date");
+  expect(filterColumnKind(values, formats)).toBe("date");
   expect(chart(1, 0)).toBe("label");
   expect(pivotFieldIsDate(pivot, 0, [sheet], () => axis_format)).toBe(true);
+});
+
+const CELL_OF_KIND: Record<string, (row: number) => CellWrite> = {
+  n: (row) => ({ value: { kind: "literal", value: row } }),
+  7: () => ({ value: { kind: "literal", value: 7 } }),
+  t: (row) => ({ value: { kind: "literal", value: `text ${row}` } }),
+  b: (row) => ({ value: { kind: "literal", value: row % 2 === 0 } }),
+  e: () => ({ value: { kind: "error", error: "#N/A" } }),
+  d: (row) => ({
+    value: { kind: "literal", value: 46_000 + row },
+    style: { numberFormat: "m/d/yyyy" },
+  }),
+};
+
+// Recorded in Excel 16.0: n a number, d a date, t a text, b a truth value, e an error, and 7 the
+// same number each time.
+it.each([
+  ["", "text"],
+  ["eeee", "text"],
+  ["bbbb", "number"],
+  ["nnnttt", "text"],
+  ["nnnddd", "number"],
+  ["dddttt", "text"],
+  ["dddnntt", "date"],
+  ["ddnnttt", "text"],
+  ["bbbbtt", "number"],
+  ["bbtttt", "text"],
+  ["bbnddd", "number"],
+  ["bbdddd", "date"],
+  ["eeeed", "date"],
+  ["eeeetnn", "number"],
+  ["7777ttt", "number"],
+] as const)("a column of the cells %p gets Excel's filter menu for a %s", (cells, kind) => {
+  using store = new SheetwriteStore({
+    activeSheet: SHEET,
+    sheets: [
+      { id: SHEET, name: "S", rowCount: 9, columns: [{ key: "a", header: "A", width: 80 }] },
+    ],
+  });
+  const patches = [...cells].map((cell, row): DocumentOp => ({
+    op: "set",
+    addr: { sheet: SHEET, row, col: 0 },
+    ...CELL_OF_KIND[cell]!(row),
+  }));
+  if (patches.length > 0) store.applyTransaction({ patches });
+
+  const { values, formats, counts } = storeEngine(store)!.distinctEntries(SHEET, 0, 100, {
+    start: 0,
+    end: 9,
+  });
+
+  expect(filterColumnKind(values, formats, counts)).toBe(kind);
 });
 
 it("recommends pivots by a column that shows dates only by its format", async () => {

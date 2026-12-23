@@ -116,7 +116,7 @@ function pivot_request(
     axis.indexOf(field)
   ];
   const item_formats = formats.map((code) => code ?? field_format);
-  const kind = filterColumnKind(undefined, values, item_formats);
+  const kind = filterColumnKind(values, item_formats);
   const format_of = new Map<CellScalar, string | undefined>();
   for (const [index, value] of values.entries()) format_of.set(value, item_formats[index]);
   const format = (value: CellScalar): string => {

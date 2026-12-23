@@ -11,7 +11,7 @@ The number format alone decides how a cell reads what is typed, as in Excel. Bef
 - A cell or column in the Text format `@` keeps `007` as text, typed or pasted as plain text. It opens in the editor as `007`, without an apostrophe.
 - Plain text from another app lands as if typed: each cell keeps its own font, fill and number format. Before, the paste cleared them.
 - A typed percentage, amount or date gets its format in every General cell.
-- With equally many texts, numbers and dates in a column, its filter menu offers Text Filters first, then Number Filters. A column of only TRUE and FALSE gets Number Filters.
+- A column's filter menu offers Text, Number or Date Filters by the rule we recorded in Excel: the kind with the most cells wins. Before, a value in many cells counted once, TRUE and FALSE counted as text, and so did errors.
 
 **Breaking:** a column has no `type`, and the type `CellFormat` is gone. A column that still has one is refused with a message that says what to use. Saved workbooks are converted when they're opened: a `text` column gets the format `@` and a `date` column `m/d/yyyy`, if they had none.
 

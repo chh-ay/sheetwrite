@@ -3,13 +3,14 @@
 
 import { colToA1 } from "./a1.js";
 import { AutoFilterMenu, type AutoFilterMenuRequest } from "./autofilter-menu.js";
+import { cellErrorCode } from "./cell-error.js";
 import { parseTypedNumber } from "./cell-input.js";
 import { cellLook } from "./cell-look.js";
 import { formatNumber } from "./number-texts.js";
 import { autoFilterBody, type FilterScope, filterScopeAt, lowerBound } from "./store/autofilter.js";
 import type { StoreDataEngine } from "./store/data-engine.js";
 import { storeEngine } from "./store/engine-registry.js";
-import type { CellScalar, Column, ColumnFilter } from "./types/cell.js";
+import type { CellScalar, ColumnFilter } from "./types/cell.js";
 import type { Sheet } from "./types/document.js";
 import type { Grid, IconOverrides } from "./types/grid.js";
 import type { Theme } from "./types/render.js";
@@ -69,36 +70,27 @@ export function openAutoFilterMenu(host: AutoFilterHost, row: number, col: numbe
 }
 
 /**
- * Whether a column's dropdown offers Number, Text or Date Filters. As recorded
- * in Excel, the kind of most listed values wins, and of equally many text goes
- * before numbers and numbers before dates. A number that `formats` shows as a
- * date is a date. Truth values alone are numbers. A column with no values goes
- * by its format.
+ * Whether a column's dropdown offers Number, Text or Date Filters, by the rule
+ * recorded in Excel: the kind with the most cells wins, and of equally many,
+ * text goes before numbers and numbers before dates. `counts` says how many
+ * cells hold each value, one when it is left out. A number that `formats` shows
+ * as a date is a date, a truth value counts as a number, and blanks and errors
+ * don't count.
  */
 export function filterColumnKind(
-  column: Column | undefined,
   values: readonly CellScalar[],
   formats: readonly (string | undefined)[],
+  counts?: ArrayLike<number>,
 ): "number" | "text" | "date" {
   let dates = 0;
   let numbers = 0;
   let texts = 0;
-  let truth_values = 0;
   for (const [index, value] of values.entries()) {
-    if (typeof value === "number") {
-      if (DATE_FORMAT.test(formats[index] ?? "")) dates++;
-      else numbers++;
-    } else if (typeof value === "boolean") {
-      truth_values++;
-    } else if (value !== null && value !== "") {
-      texts++;
-    }
+    const cells = counts?.[index] ?? 1;
+    if (typeof value === "number" && DATE_FORMAT.test(formats[index] ?? "")) dates += cells;
+    else if (typeof value === "number" || typeof value === "boolean") numbers += cells;
+    else if (value !== null && value !== "" && cellErrorCode(value) === null) texts += cells;
   }
-  if (dates + texts === 0) {
-    if (numbers + truth_values > 0) return "number";
-    return DATE_FORMAT.test(cellLook(column).numberFormat ?? "") ? "date" : "text";
-  }
-  texts += truth_values;
   if (texts >= numbers && texts >= dates) return "text";
   return numbers >= dates ? "number" : "date";
 }
@@ -129,7 +121,7 @@ function auto_filter_request(
     col,
     AUTO_FILTER_VALUE_LIMIT,
   );
-  const kind = filterColumnKind(column, values, formats);
+  const kind = filterColumnKind(values, formats, counts);
   // Each listed value shows as its first cell shows it. Typed condition values
   // take the format of the first listed date, else the column's.
   const format_of = new Map<CellScalar, string | undefined>();
