@@ -3,6 +3,7 @@
 //! long as a sheet.
 
 use super::*;
+use crate::eval::rectangles::Rectangles;
 
 #[derive(Clone, Copy)]
 pub(in crate::eval) struct OrderInputs<'a> {
@@ -55,6 +56,65 @@ pub(in crate::eval) fn order_formulas(
     })
 }
 
+/// The ranges that formulas read through OFFSET or INDIRECT when they ran last.
+pub(in crate::eval) type ChosenRanges = FxHashMap<FormulaId, Vec<CellRange>>;
+
+/// What the dependency index doesn't tell: the cells a spill may fill, and the
+/// cells a formula chose while it ran.
+#[derive(Clone, Copy)]
+pub(in crate::eval) struct SpillEdges<'a> {
+    pub(in crate::eval) reach: &'a Rectangles<FormulaId>,
+    pub(in crate::eval) chosen: &'a ChosenRanges,
+}
+
+/// One wave of a pass with spills, in order.
+pub(in crate::eval) struct WaveOrder {
+    pub(in crate::eval) formulas: Vec<FormulaId>,
+    /// Whether some formula comes before one it may read, because that one
+    /// waits for it.
+    pub(in crate::eval) skipped_an_edge: bool,
+}
+
+/// Lists the `spills` and the formulas of `wave` that they need, each after
+/// those it may read. An edge that would close a circle is skipped: a spill
+/// may turn out smaller than it could be, so this alone is no circular
+/// reference.
+pub(in crate::eval) fn order_wave(
+    inputs: OrderInputs<'_>,
+    wave: &[FormulaId],
+    spills: &[FormulaId],
+    edges: SpillEdges<'_>,
+) -> WaveOrder {
+    with_group_marks(inputs.index, |ranges| {
+        let located = |&id: &FormulaId| Some((inputs.slots.location(id)?, id));
+        let formulas = WalkFormulas::new(wave.iter().filter_map(located).collect());
+        let states = NodeStates::new(Progress::Waiting, formulas.len(), ranges);
+        let mut walk = OrderWalk {
+            slots: inputs.slots,
+            index: inputs.index,
+            formulas,
+            states,
+            paused: Vec::new(),
+            order: Vec::new(),
+            reads_at_runtime: Vec::new(),
+            affected: None,
+            spill_edges: Some(edges),
+            skipped_an_edge: false,
+        };
+        for &spill in spills {
+            if let Some(node) = walk.node_of(spill) {
+                walk.finish(node);
+            }
+        }
+
+        walk.order.append(&mut walk.reads_at_runtime);
+        WaveOrder {
+            formulas: walk.order,
+            skipped_an_edge: walk.skipped_an_edge,
+        }
+    })
+}
+
 #[derive(Clone, Copy)]
 enum Progress {
     Waiting,
@@ -75,7 +135,16 @@ enum Outcome {
 
 struct Current<'a> {
     edges: EdgeCursor<'a>,
+    spill_edge: SpillEdgePlace,
     outcome: Outcome,
+}
+
+/// How far the walk is in the [`SpillEdges`] of a node: which of the areas it
+/// reads, and where in that area's edges.
+#[derive(Clone, Copy, Default)]
+struct SpillEdgePlace {
+    area: u32,
+    next: u32,
 }
 
 /// A node that waits for one it reads. Small, because a chain that runs up a
@@ -83,6 +152,7 @@ struct Current<'a> {
 struct Paused {
     node: DependencyNode,
     next_edge: usize,
+    spill_edge: SpillEdgePlace,
     outcome: Outcome,
 }
 
@@ -98,6 +168,9 @@ struct OrderWalk<'a> {
     reads_at_runtime: Vec<FormulaId>,
     /// The formulas of the pass, when circular formulas outside it joined.
     affected: Option<&'a FormulaWork>,
+    /// Set for a wave of spills, which skips an edge that closes a circle.
+    spill_edges: Option<SpillEdges<'a>>,
+    skipped_an_edge: bool,
 }
 
 impl<'a> OrderWalk<'a> {
@@ -151,6 +224,8 @@ impl<'a> OrderWalk<'a> {
             order: Vec::new(),
             reads_at_runtime: Vec::new(),
             affected: circular_pass,
+            spill_edges: None,
+            skipped_an_edge: false,
         }
     }
 
@@ -174,6 +249,7 @@ impl<'a> OrderWalk<'a> {
                 self.paused.push(Paused {
                     node: waiting.edges.node,
                     next_edge: waiting.edges.next,
+                    spill_edge: waiting.spill_edge,
                     outcome: waiting.outcome,
                 });
                 continue;
@@ -192,6 +268,7 @@ impl<'a> OrderWalk<'a> {
                     paused.node,
                     paused.next_edge,
                 ),
+                spill_edge: paused.spill_edge,
                 outcome: paused.outcome.max(outcome),
             };
         }
@@ -208,6 +285,7 @@ impl<'a> OrderWalk<'a> {
         };
         Current {
             edges: EdgeCursor::new(self.slots, self.index, &self.formulas, node),
+            spill_edge: SpillEdgePlace::default(),
             outcome: if reads_chosen {
                 Outcome::ReadsChosen
             } else {
@@ -219,21 +297,86 @@ impl<'a> OrderWalk<'a> {
     /// The next node that `current` reads and that is not finished; `None`
     /// also once `current` is known to be circular.
     #[inline]
-    fn next_unfinished(&self, current: &mut Current<'_>) -> Option<DependencyNode> {
+    fn next_unfinished(&mut self, current: &mut Current<'_>) -> Option<DependencyNode> {
         while current.outcome != Outcome::Circular {
-            let dependency =
+            let written =
                 current
                     .edges
-                    .next_dependency(self.slots, self.index, &self.formulas)?;
+                    .next_dependency(self.slots, self.index, &self.formulas);
+            let dependency = match (written, self.spill_edges) {
+                (None, Some(spills)) => self.next_spill_edge(current, spills)?,
+                (dependency, _) => dependency?,
+            };
             match self.states.get(dependency) {
                 Some(Progress::Finished(outcome)) => {
                     current.outcome = current.outcome.max(outcome);
+                }
+                Some(Progress::Started) if self.spill_edges.is_some() => {
+                    self.skipped_an_edge = true;
                 }
                 Some(Progress::Started) => current.outcome = Outcome::Circular,
                 Some(Progress::Waiting) | None => return Some(dependency),
             }
         }
         None
+    }
+
+    fn node_of(&self, id: FormulaId) -> Option<usize> {
+        self.formulas.node(self.slots.location(id)?)
+    }
+
+    /// The next formula that `current` reads through the cells of a spill, or
+    /// through OFFSET or INDIRECT.
+    #[inline(never)]
+    fn next_spill_edge(
+        &self,
+        current: &mut Current<'_>,
+        spills: SpillEdges<'_>,
+    ) -> Option<DependencyNode> {
+        // The ranges a formula reads are nodes of their own.
+        let (cells, range) = (current.edges.cells, current.edges.range);
+        let chosen: &[CellRange] = match current.edges.node {
+            DependencyNode::Formula(position) => spills
+                .chosen
+                .get(&self.formulas[position].1)
+                .map_or(&[], Vec::as_slice),
+            DependencyNode::Range(_) => &[],
+        };
+        let place = &mut current.spill_edge;
+        loop {
+            let area = place.area as usize;
+            // First the spills over each cell, range and chosen range, then
+            // the formulas in each chosen range.
+            let filled = cells.len() + usize::from(range.is_some()) + chosen.len();
+            let found = if area < filled {
+                let read = match (cells.get(area), range) {
+                    (Some(&cell), _) => cell_range(cell),
+                    (None, Some(range)) => range,
+                    (None, None) => chosen[area - cells.len()],
+                };
+                let meeting = spills.reach.next_meeting(read, place.next as usize);
+                meeting.map(|(at, spill)| (at, self.node_of(spill)))
+            } else {
+                let read = *chosen.get(area - filled)?;
+                let member = self.formulas.next_in(read, place.next as usize);
+                member.map(|node| (node, Some(node)))
+            };
+
+            match found {
+                Some((at, node)) => {
+                    place.next = at as u32 + 1;
+                    if let Some(node) = node {
+                        return Some(DependencyNode::Formula(node));
+                    }
+                }
+                None => {
+                    *place = SpillEdgePlace {
+                        area: place.area + 1,
+                        next: 0,
+                    };
+                }
+            }
+        }
     }
 
     fn set_finished(&mut self, node: DependencyNode, outcome: Outcome) {

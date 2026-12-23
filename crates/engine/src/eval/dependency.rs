@@ -1289,6 +1289,44 @@ impl WalkFormulas {
             .binary_search_by_key(&column_major(key), |&(node_key, _)| column_major(node_key))
             .ok()
     }
+
+    /// Where the formulas of `range` start.
+    fn start_of(&self, range: CellRange) -> usize {
+        let first = (range.sheet, range.col_start, range.row_start);
+        self.0
+            .partition_point(|&(key, _)| column_major(key) < first)
+    }
+
+    /// The first formula of `range` at `next` or later.
+    fn next_in(&self, range: CellRange, next: usize) -> Option<usize> {
+        self.next_member(range, next.max(self.start_of(range)))
+    }
+
+    /// [`Self::next_in`] for a `next` at the start of `range` or later.
+    ///
+    /// Members are contiguous per column, so rows outside the range and the
+    /// rest of a column are skipped by binary search rather than scanned.
+    fn next_member(&self, range: CellRange, mut next: usize) -> Option<usize> {
+        let members = &self.0;
+        while let Some(&(key, _)) = members.get(next) {
+            let past_range = key.column > range.col_end;
+            if key.sheet != range.sheet || past_range {
+                return None;
+            }
+            if key.row < range.row_start {
+                let range_start = (key.sheet, key.column, range.row_start);
+                next += members[next..]
+                    .partition_point(|&(cell, _)| column_major(cell) < range_start);
+            } else if key.row > range.row_end {
+                let key_column = (key.sheet, key.column);
+                next += members[next..]
+                    .partition_point(|&(cell, _)| (cell.sheet, cell.column) <= key_column);
+            } else {
+                return Some(next);
+            }
+        }
+        None
+    }
 }
 
 impl std::ops::Index<usize> for WalkFormulas {
@@ -1321,11 +1359,8 @@ impl<'a> EdgeCursor<'a> {
         node: DependencyNode,
     ) -> Self {
         let mut cursor = Self::at(slots, index, formulas, node, 0);
-        if let Some(bounds) = cursor.range {
-            let first = (bounds.sheet, bounds.col_start, bounds.row_start);
-            cursor.next = formulas
-                .0
-                .partition_point(|&(key, _)| column_major(key) < first);
+        if let Some(range) = cursor.range {
+            cursor.next = formulas.start_of(range);
         }
         cursor
     }
@@ -1369,29 +1404,9 @@ impl<'a> EdgeCursor<'a> {
             return self.next_direct_read(slots, index, formulas);
         };
 
-        // Members are contiguous per column, so rows outside the range and the
-        // rest of a column are skipped by binary search rather than scanned.
-        let members = &formulas.0;
-        while let Some(&(key, _)) = members.get(self.next) {
-            let past_range = key.column > range.col_end;
-            if key.sheet != range.sheet || past_range {
-                return None;
-            }
-            if key.row < range.row_start {
-                let range_start = (key.sheet, key.column, range.row_start);
-                self.next += members[self.next..]
-                    .partition_point(|&(cell, _)| column_major(cell) < range_start);
-            } else if key.row > range.row_end {
-                let key_column = (key.sheet, key.column);
-                self.next += members[self.next..]
-                    .partition_point(|&(cell, _)| (cell.sheet, cell.column) <= key_column);
-            } else {
-                let node = self.next;
-                self.next += 1;
-                return Some(DependencyNode::Formula(node));
-            }
-        }
-        None
+        let node = formulas.next_member(range, self.next)?;
+        self.next = node + 1;
+        Some(DependencyNode::Formula(node))
     }
 }
 
