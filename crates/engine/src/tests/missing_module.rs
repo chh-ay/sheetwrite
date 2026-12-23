@@ -127,7 +127,10 @@ fn a_formulas_code_is_asked_for_before_anything_calculates_it() {
         store.set_formula(sheet, 0, 2, formula, 0);
         store.recompute(sheet);
         assert_eq!(shown(&store, sheet, 0, 2), WAITING, "{formula}");
-        assert_eq!(take_pending_families(), requested, "{formula}");
+        // It stops at the first module that is missing.
+        let needed = take_pending_families();
+        assert_ne!(needed, 0, "{formula}");
+        assert_eq!(needed & !requested, 0, "{formula}");
 
         set_resident_families(requested);
         store.recalculate_families(requested);

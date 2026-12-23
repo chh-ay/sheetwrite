@@ -9,8 +9,9 @@ use std::ops::Range;
 use rustc_hash::FxHashMap;
 use std::rc::Rc;
 
-use crate::calc::{Ast, Func, LAMBDA_CALL};
+use crate::calc::{Ast, Func, Shape, LAMBDA_CALL};
 use crate::convert::usize_from_u32;
+use crate::families::{is_loaded, is_resident, Module};
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{FormulaError, FormulaResult, Value};
@@ -261,16 +262,36 @@ impl CellStore {
     /// The one array dispatch, built once per result form so that a caller
     /// that wants a matrix gets a computed one as it is, and a row step's
     /// argument keeps the rows of its base.
-    #[expect(
-        clippy::wildcard_enum_match_arm,
-        reason = "every other node is no array expression"
-    )]
+    ///
+    /// The code that calculates arrays is the array family; see
+    /// `families.json`. This is the way into it.
     pub(super) fn eval_array<T: ArrayResult>(
         &self,
         ast: &Ast,
         sheet: SheetHandle,
         pass: &mut EvalPass<'_>,
         depth: usize,
+    ) -> Option<Result<T, FormulaError>> {
+        if is_loaded(Module::Array) {
+            return T::calculate(self, ast, EvalAt::new(sheet, depth), pass);
+        }
+        if node_shape(ast) == Shape::Scalar {
+            return None;
+        }
+
+        is_resident(Module::Array);
+        Some(Err(FormulaError::Loading))
+    }
+
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "every other node is no array expression"
+    )]
+    fn calculate_array<T: ArrayResult>(
+        &self,
+        ast: &Ast,
+        EvalAt { sheet, depth }: EvalAt,
+        pass: &mut EvalPass<'_>,
     ) -> Option<Result<T, FormulaError>> {
         if super::analysis::stack_low(pass) {
             return Some(Err(FormulaError::Num));
@@ -422,14 +443,6 @@ impl CellStore {
                 };
 
                 lifted
-            }
-            // Rarely used dynamic-array built-ins live in the array family;
-            // see `families.json`.
-            Ast::Func(
-                Func::ChooseCols | Func::ChooseRows | Func::Transpose | Func::TrimRange,
-                ..,
-            ) if !crate::families::is_resident(crate::families::Module::Array) => {
-                Err(FormulaError::Loading)
             }
             Ast::Func(Func::ChooseCols, arguments, _) => {
                 return Some(
@@ -961,6 +974,13 @@ impl CellStore {
 /// budget: a matrix for callers that read every value, a spill included, or
 /// rows of one base for a row step's argument.
 pub(super) trait ArrayResult: Sized {
+    /// [`CellStore::eval_array`] for this form, in the array family.
+    fn calculate(
+        store: &CellStore,
+        ast: &Ast,
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> Option<Result<Self, FormulaError>>;
     fn computed(matrix: EvalMatrix) -> Result<Self, FormulaError>;
     /// The rows a row step kept.
     fn rows(rows: ValueRows) -> Result<Self, FormulaError>;
@@ -968,7 +988,37 @@ pub(super) trait ArrayResult: Sized {
     fn shared(rows: usize, columns: usize, values: &Rc<[Value]>) -> Result<Self, FormulaError>;
 }
 
+impl CellStore {
+    #[inline(never)]
+    fn calculate_matrix_family(
+        &self,
+        ast: &Ast,
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> Option<Result<EvalMatrix, FormulaError>> {
+        self.calculate_array(ast, at, pass)
+    }
+
+    #[inline(never)]
+    fn calculate_rows_family(
+        &self,
+        ast: &Ast,
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> Option<Result<ValueRows, FormulaError>> {
+        self.calculate_array(ast, at, pass)
+    }
+}
+
 impl ArrayResult for EvalMatrix {
+    fn calculate(
+        store: &CellStore,
+        ast: &Ast,
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> Option<Result<Self, FormulaError>> {
+        store.calculate_matrix_family(ast, at, pass)
+    }
     fn computed(matrix: Self) -> Result<Self, FormulaError> {
         matrix.validate_copies(1)?;
         Ok(matrix)
@@ -984,6 +1034,14 @@ impl ArrayResult for EvalMatrix {
 }
 
 impl ArrayResult for ValueRows {
+    fn calculate(
+        store: &CellStore,
+        ast: &Ast,
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> Option<Result<Self, FormulaError>> {
+        store.calculate_rows_family(ast, at, pass)
+    }
     fn computed(matrix: EvalMatrix) -> Result<Self, FormulaError> {
         matrix.validate_copies(1)?;
         Ok(Self::matrix(matrix))

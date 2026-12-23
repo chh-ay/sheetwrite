@@ -9,14 +9,14 @@ use super::{produces_array_with, EvalAt, EvalPass};
 
 use crate::calc::Ast;
 use crate::convert::{flush_subnormal, u32_from_usize};
+use crate::families::{is_resident, Module};
 use crate::store::CellStore;
 use crate::types::{EvalResult, FormulaError, Value, KIND_ERROR, KIND_NUMBER};
 
 impl CellStore {
     /// `SUMPRODUCT` of `arguments` when each is a range or an array, or `None`
     /// for the general path.
-    #[inline(never)]
-    pub(super) fn sum_product_array_family(
+    pub(super) fn sum_product_arrays(
         &self,
         arguments: &[Ast],
         at: EvalAt,
@@ -31,7 +31,20 @@ impl CellStore {
         if arguments.is_empty() || !arguments.iter().all(is_read_whole) {
             return None;
         }
+        if !is_resident(Module::Array) {
+            return Some(Value::Error(FormulaError::Loading));
+        }
+        self.sum_product_array_family(arguments, at, pass)
+    }
 
+    #[inline(never)]
+    fn sum_product_array_family(
+        &self,
+        arguments: &[Ast],
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> Option<EvalResult> {
+        let names = self.name_scope(at.sheet);
         let mut arrays: Vec<EvalMatrix> = Vec::new();
         for argument in arguments {
             let found = match written_range(argument, names) {

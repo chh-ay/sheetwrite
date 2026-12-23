@@ -148,6 +148,8 @@ pub(crate) use random::RandomSource;
 pub(crate) use range_operator::read_envelopes;
 use range_view::RangeView;
 use read_size::ReadSize;
+
+use crate::families::{is_resident, Module};
 pub(crate) use recompute::Waves;
 use reference::{RewriteAt, RewriteScope};
 pub(crate) use settled_columns::SettledStore;
@@ -997,7 +999,7 @@ impl CellStore {
             if let Some(result) = self
                 .sum_product_range_family(arguments, sheet, depth + 1)
                 .or_else(|| self.sum_product_streamed_family(arguments, sheet, pass, depth + 1))
-                .or_else(|| self.sum_product_array_family(arguments, at.deeper(), pass))
+                .or_else(|| self.sum_product_arrays(arguments, at.deeper(), pass))
             {
                 return result;
             }
@@ -1397,13 +1399,20 @@ impl CellStore {
         if !arguments.iter().all(is_read_whole) {
             return None;
         }
+        if arguments
+            .iter()
+            .any(|argument| range_from_ast(argument, names).is_none())
+            && !is_resident(Module::Array)
+        {
+            return Some(Value::Error(FormulaError::Loading));
+        }
 
         for argument in arguments {
             let folded = match range_from_ast(argument, names) {
                 Some(range) => self
                     .fold_range(range, &mut fold, pass, depth)
                     .map(|_is_literal| ()),
-                None => self.fold_array(argument, &mut fold, at, pass)?,
+                None => self.fold_array_family(argument, &mut fold, at, pass)?,
             };
             if let Err(error) = folded {
                 return Some(Value::Error(error));
@@ -1414,7 +1423,7 @@ impl CellStore {
 
     /// Folds a calculated array, or `None` when `argument` gives none after all.
     #[inline(never)]
-    fn fold_array(
+    fn fold_array_family(
         &self,
         argument: &Ast,
         fold: &mut ReductionFold,
