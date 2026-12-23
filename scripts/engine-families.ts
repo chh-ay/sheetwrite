@@ -27,7 +27,7 @@ import {
   withoutFamilyData,
 } from "./engine-family-modules.js";
 import { generateWasmFactory } from "./wasm-factory.js";
-import { checkWasmFunctionSizes } from "./wasm-function-sizes.js";
+import { checkWasmFunctionSizes, functionSizes } from "./wasm-function-sizes.js";
 
 const EXPORT_PREFIX = "%";
 const IMPORT_NAMESPACE = "primary";
@@ -57,7 +57,8 @@ async function split(
 ): Promise<{ primary: Uint8Array; families: Map<string, Uint8Array> }> {
   await ensureBinaryen();
   const dot = run([binaryenTool("wasm-opt"), named_path, "--print-call-graph", "-o", "/dev/null"]);
-  const copied = withFamilyCopies(await readFile(named_path), familyManifest(dot, rules));
+  const named = await readFile(named_path);
+  const copied = withFamilyCopies(named, familyManifest(dot, rules, functionSizes(named)));
   const input_path = resolve(work, "full.wasm");
   const manifest_path = resolve(work, "manifest.txt");
   await writeFile(input_path, copied.module);

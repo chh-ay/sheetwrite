@@ -16,12 +16,6 @@ interface FamilyRule {
   entries?: string[];
   /** Families the loader loads with this one, whose code this one calls directly. */
   requires?: string[];
-  /**
-   * Name patterns of small primary functions that the family's code calls once per row or
-   * value. The family gets its own copy of each, so those calls stay inside its module: a call
-   * into the primary module costs about 25 instructions more and can't be inlined.
-   */
-  copies?: string[];
 }
 
 export type FamilyRules = Record<string, FamilyRule>;
@@ -47,14 +41,22 @@ interface CallGraph {
 }
 
 /**
- * The functions of each family, the functions no single family owns, and the primary
- * functions that families keep a copy of, with the families that copy each.
+ * The functions of each family, the functions no single family owns, and the small functions
+ * of other modules that families keep a copy of, with the families that copy each.
  */
 export interface FamilyManifest {
   families: Map<string, string[]>;
   shared: Map<string, string[]>;
   copied: Map<string, string[]>;
 }
+
+/**
+ * A family gets its own copy of the functions up to this size that it calls in another module.
+ * A call into another module costs about 25 instructions more and can't be inlined, which a
+ * function that runs once per value can't bear: without copies of the reads of one cell and of
+ * `memcmp`, looking up texts was up to 37% slower.
+ */
+const COPIED_FUNCTION_BYTES = 700;
 
 /** The bits of the engine's family masks, two `u32`s. */
 const MASK_BITS = 32;
@@ -185,7 +187,11 @@ function common_owner(families: Set<string>, rules: FamilyRules): string | undef
   );
 }
 
-export function familyManifest(dot: string, rules: FamilyRules): FamilyManifest {
+export function familyManifest(
+  dot: string,
+  rules: FamilyRules,
+  sizes: ReadonlyMap<string, number>,
+): FamilyManifest {
   const graph = parse_call_graph(dot);
   const primary_of = (stops: Map<string, string>): Set<string> => {
     const roots = [...graph.exported, ...graph.table].filter((name) => !stops.has(name));
@@ -225,35 +231,30 @@ export function familyManifest(dot: string, rules: FamilyRules): FamilyManifest 
   // module that computes nothing.
   const empty = Object.keys(rules).filter((family) => !manifest.families.has(family));
   if (empty.length > 0) throw new Error(`no functions match the families ${empty.join(", ")}`);
-  copy_primary_callees(graph, rules, primary, manifest);
+  copy_small_callees(graph, sizes, manifest);
   return manifest;
 }
 
 /**
- * Records the primary functions each family copies: those its `copies` patterns name that its
- * own functions call. A pattern that names no such function fails, as a stale rule would
- * otherwise go unnoticed.
+ * Records the small functions of other modules that each family copies: those its own functions
+ * and its copies call.
  */
-function copy_primary_callees(
+function copy_small_callees(
   graph: CallGraph,
-  rules: FamilyRules,
-  primary: Set<string>,
+  sizes: ReadonlyMap<string, number>,
   manifest: FamilyManifest,
 ): void {
-  for (const [family, rule] of Object.entries(rules)) {
-    const called = new Set(
-      (manifest.families.get(family) ?? []).flatMap((name) => [...(graph.callees.get(name) ?? [])]),
-    );
-    for (const pattern of rule.copies ?? []) {
-      const matcher = new RegExp(pattern, "u");
-      const names = [...called].filter(
-        (name) => primary.has(name) && matcher.test(readable_name(name)),
-      );
-      if (names.length === 0) {
-        throw new Error(`${family} copies ${pattern}, which none of its functions calls`);
-      }
-      for (const name of names) {
-        manifest.copied.set(name, [...(manifest.copied.get(name) ?? []), family]);
+  for (const [family, names] of manifest.families) {
+    const inside = new Set(names);
+    // Grows while it is walked: a copy brings calls of its own.
+    for (const name of inside) {
+      for (const callee of graph.callees.get(name) ?? []) {
+        const size = sizes.get(callee);
+        if (size === undefined || size > COPIED_FUNCTION_BYTES) continue;
+        if (inside.has(callee) || manifest.shared.has(callee)) continue;
+
+        inside.add(callee);
+        manifest.copied.set(callee, [...(manifest.copied.get(callee) ?? []), family]);
       }
     }
   }

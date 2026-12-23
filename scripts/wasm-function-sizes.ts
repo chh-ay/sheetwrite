@@ -48,6 +48,28 @@ function read_function_names(reader: Reader, names: Map<number, string>): void {
   }
 }
 
+/** The size of each function's body by its full name, from a module that still has its names. */
+export function functionSizes(bytes: Uint8Array): Map<string, number> {
+  let imported_functions = 0;
+  const body_sizes: number[] = [];
+  const names = new Map<number, string>();
+  for (const { kind, body } of sections(bytes)) {
+    if (kind === SECTION_CUSTOM && body.string() === "name") read_function_names(body, names);
+    else if (kind === SECTION_IMPORT) imported_functions = count_imported_functions(body);
+    else if (kind === SECTION_CODE) {
+      for (let left = body.u32(); left > 0; left--) {
+        const size = body.u32();
+        body_sizes.push(size);
+        body.take(size);
+      }
+    }
+  }
+
+  return new Map(
+    body_sizes.map((size, index) => [names.get(imported_functions + index) ?? "", size]),
+  );
+}
+
 /**
  * Check the exact optimized bodies before names are removed for publication.
  * Keeping the names through wasm-opt avoids a second optimization pipeline

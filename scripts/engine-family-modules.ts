@@ -473,7 +473,9 @@ export function withFamilyCopies(
       const name = text_name(header[1]);
       const families = manifest.shared.get(name) ?? manifest.copied.get(name);
       const family = owner.get(name);
-      if (manifest.copied.has(name)) written.push(...body);
+      if (manifest.copied.has(name)) {
+        written.push(...(family ? body.map((line) => with_copies(line, family)) : body));
+      }
       if (families !== undefined) {
         for (const copy_family of families) {
           const renamed = ` (func $"${copy_name(name, copy_family)}"${body[0]?.slice(header[0].length)}`;
