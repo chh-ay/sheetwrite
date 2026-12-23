@@ -1,9 +1,9 @@
 {
-  "reason": "First load and primary: #2252's build in CI (584,861 B and 569,210 B) plus the 3,223 B that the next merge batch adds (the difference between two builds on one machine), plus the fixed headroom of 2,048 B that pull requests share. The growth is mostly the count of moved cells near the limit of unsaved cells (#2244) and the links from names to their users (#2247). The other modules keep the budgets they had.",
+  "reason": "First load, primary and xlsxImport: this change's build in CI (594,620 B, 578,549 B and 103,725 B) plus the fixed headroom of 2,048 B that pull requests share. xlsxImport is new: it reads the cells of .xlsx files and loads only for an import. The primary grows by 6,267 B against develop, about two thirds of it (uncompressed) data that only xlsxImport uses. The other modules keep the budgets they had.",
   "engine": {
-    "firstLoadBrotliBytes": 590132,
+    "firstLoadBrotliBytes": 596668,
     "modules": {
-      "primary": 574481,
+      "primary": 580597,
       "stats": 27472,
       "finance": 19164,
       "engineering": 15029,
@@ -20,7 +20,8 @@
       "forecast": 22219,
       "csv": 35450,
       "objects": 117031,
-      "search": 12466
+      "search": 12466,
+      "xlsxImport": 105773
     }
   }
 }
