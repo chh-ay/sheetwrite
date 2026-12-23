@@ -1043,11 +1043,11 @@ mod tests {
     fn unique_equality_agrees_with_its_hash() {
         use super::items::{hash_item_value, item_values_equal};
         use crate::types::Value;
-        use std::collections::hash_map::DefaultHasher;
+        use rustc_hash::FxHasher;
         use std::hash::Hasher;
 
         let hash = |value: &Value| {
-            let mut hasher = DefaultHasher::new();
+            let mut hasher = FxHasher::default();
             hash_item_value(Some(value), &mut hasher, &mut Vec::new());
             hasher.finish()
         };

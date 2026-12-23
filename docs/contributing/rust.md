@@ -242,8 +242,9 @@ What the lint set asks for, and how to satisfy it here.
   `.clippy.toml` (`idx`, `buf`, `val`, `len`, ...). Blocks nest at most four
   deep inside a function, and a function takes at most one `bool`: a second
   flag becomes an enum that names the choice.
-- **No `std` `HashMap`, `HashSet` or `LinkedList`.** Use `FxHashMap` and
-  `FxHashSet` from `rustc-hash` where a hash map is justified. Keys that are
+- **No `std` `HashMap`, `HashSet`, `LinkedList` or `DefaultHasher`.** Use
+  `FxHashMap`, `FxHashSet` and `FxHasher` from `rustc-hash` where a hash is
+  justified. No result may depend on the order of a hash map. Keys that are
   dense indices (rows, pool ids, formula slots) go in a `Vec` or a bitset
   instead, like `PoolIdStamps` in `query.rs`.
 - **No `Mutex` or `RwLock`.** WASM has one thread; use `Cell` or `RefCell`.

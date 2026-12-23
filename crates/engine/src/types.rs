@@ -17,7 +17,9 @@ use crate::formula_rewrite::{write_references, write_references_as, Spelling};
 use crate::memory::MemoryOwnerStats;
 use crate::sheet_handle::SheetHandle;
 use crate::store::names::{shapes, InPlace, NameFacts, NameScope};
+use rustc_hash::FxBuildHasher;
 use std::borrow::Cow;
+use std::hash::{BuildHasher, Hasher};
 use std::rc::Rc;
 
 // Open branches still use these paths and the old name of `CellError`.
@@ -1089,12 +1091,8 @@ impl Hasher for IdentityHasher {
     }
 }
 fn string_hash(text: &str) -> u64 {
-    let mut hasher = DefaultHasher::new();
-    text.hash(&mut hasher);
-    hasher.finish()
+    FxBuildHasher.hash_one(text)
 }
-use std::collections::hash_map::DefaultHasher;
-use std::hash::{Hash, Hasher};
 
 const STRING_COLLECTION_FLOOR_BYTES: usize = 256 * 1024;
 
