@@ -16,14 +16,25 @@ stored, for example one with a `"ref"` value. Each browser has a list of its
 own, so check in each one that has edited, with the document open and online:
 
 ```js partial="0.8.1 code, run before the upgrade"
-await sync.flush();
+try {
+  await sync.flush();
+} catch (error) {
+  if (!String(error).includes("cannot precede the pending baseVersion")) throw error;
+  // 0.8.1 can't send by itself any more: hand it the saved document first.
+  await sync.resumeAfterReload(await adapter.load(documentId));
+  await sync.flush();
+}
 if (sync.pendingCount > 0) {
   throw new Error(`${sync.pendingCount} edits are not saved yet`);
 }
 ```
 
-In 0.8.1 `flush()` also ends without an error when nothing could be sent, so
-only `pendingCount` tells you.
+- **Nothing waits when `pendingCount` is 0.** `flush()` alone doesn't tell you:
+  in 0.8.1 it also ends without an error when nothing could be sent.
+- **The `catch` is for a fault of 0.8.1.** When an answer of your server gets
+  lost and the page is loaded again, `flush()` throws `Conflict currentVersion
+  cannot precede the pending baseVersion` each time, and new edits stay in the
+  browser. The call to `resumeAfterReload` gets them out.
 
 **2. Add one line to pages that start with a sheet.** The engine is larger than
 in 0.8.1. Without the line, the first visit shows its values about 0.2 seconds
