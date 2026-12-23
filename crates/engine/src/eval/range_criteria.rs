@@ -1,5 +1,7 @@
 //! Criteria folds over shared range views, with typed literal-column scans.
 
+use std::ops::Range;
+
 use super::clipped_range::written_cells;
 use super::criteria::{Criterion, IfExtreme, IfSum};
 use super::range_reader::RangeReader;
@@ -33,7 +35,7 @@ pub(super) struct CriteriaRead<'a, 'c, 'r> {
     pub(super) value_first: bool,
 }
 
-impl CriteriaRead<'_, '_, '_> {
+impl<'a, 'c, 'r> CriteriaRead<'a, 'c, 'r> {
     /// The result from whole columns, when every range of this single-column
     /// read holds literals or settled results and the literal kernel takes it.
     fn whole_columns_result(
@@ -64,32 +66,69 @@ impl CriteriaRead<'_, '_, '_> {
         store.criteria_columns_family(self.fold, values, &criteria, rows)
     }
 
+    fn readers<'s>(&'s self) -> impl Iterator<Item = &'s RangeReader<'a>> + use<'s, 'a, 'c, 'r> {
+        let values = self.values.iter().map(|reader| &**reader);
+        self.criteria.iter().map(|(reader, _)| reader).chain(values)
+    }
+
+    /// The rows and columns past which some range has cells that nobody knows.
+    /// They match nothing, so the call ends there.
+    fn known_shape(&self) -> (usize, usize) {
+        self.readers()
+            .filter(|reader| !reader.has_empty_end())
+            .map(RangeReader::stored_shape)
+            .fold((usize::MAX, usize::MAX), |known, stored| {
+                (known.0.min(stored.0), known.1.min(stored.1))
+            })
+    }
+
+    /// The rows from `start` on that the same ranges store, as wide as the
+    /// widest of them. Out of line: two loops ask for it, once per strip.
+    #[inline(never)]
+    fn strip(&self, start: usize, known: (usize, usize)) -> Option<Strip> {
+        let shapes = || {
+            self.readers()
+                .map(RangeReader::stored_shape)
+                .filter(|&(rows, _)| rows > start)
+        };
+        let end = shapes().map(|(rows, _)| rows).min()?.min(known.0);
+        let columns = shapes().map(|(_, columns)| columns).max()?.min(known.1);
+
+        (start < end).then_some(Strip {
+            rows: start..end,
+            columns,
+        })
+    }
+
     /// Folds in row-major order. Single-column ranges of dense literals are
     /// matched as whole columns; any other shape reads through each view's
     /// page cursor.
     ///
-    /// Ranges can reach past what their sheets store, each a different way. The
-    /// walk covers the most rows and columns that one of them stores; past
-    /// those, every cell of every range is empty and is only counted.
+    /// Ranges can reach past what their sheets store, each a different way. A
+    /// long and a wide one have few cells between them, but span a huge
+    /// rectangle, so the walk goes strip by strip over the cells that a range
+    /// stores. Past those, every cell of every range is empty and only counted.
     pub(super) fn finish(self, store: &CellStore, pass: &mut EvalPass<'_>) -> EvalResult {
         let Some((first, _)) = self.criteria.first() else {
             return Value::Error(FormulaError::Value);
         };
         let written = first.written();
-        let stored = self
-            .criteria
-            .iter()
-            .map(|(reader, _)| reader.stored_shape())
-            .chain(self.values.iter().map(|reader| reader.stored_shape()));
-        let (rows, columns) = stored.fold((0, 0), |(rows, columns), shape| {
-            (shape.0.max(rows), shape.1.max(columns))
-        });
-        let counts_empty = self
-            .criteria
-            .iter()
-            .all(|(_, one)| one.matches(&Value::Blank));
-        let unread = if counts_empty {
-            written_cells(written) - f64_from_usize(rows * columns)
+        let known = self.known_shape();
+
+        let (mut rows, mut columns, mut read) = (0, 0, 0.0);
+        while let Some(strip) = self.strip(rows, known) {
+            columns = columns.max(strip.columns);
+            read += f64_from_usize(strip.rows.len()) * f64_from_usize(strip.columns);
+            rows = strip.rows.end;
+        }
+
+        let counts_unread = known == (usize::MAX, usize::MAX)
+            && self
+                .criteria
+                .iter()
+                .all(|(_, one)| one.matches(&Value::Blank));
+        let unread = if counts_unread {
+            written_cells(written) - read
         } else {
             0.0
         };
@@ -105,80 +144,88 @@ impl CriteriaRead<'_, '_, '_> {
             }
         }
 
-        self.walk((rows, columns), unread, pass)
+        self.walk(known, unread, pass)
     }
 
-    /// Folds `rows` and `columns` from the start of every range cell by cell.
-    /// `unread` empty cells that match come on top of the count.
-    fn walk(
-        mut self,
-        (rows, columns): (usize, usize),
-        unread: f64,
-        pass: &mut EvalPass<'_>,
-    ) -> EvalResult {
-        let cells = rows * columns;
+    /// Folds the strips cell by cell. `unread` empty cells that match come on
+    /// top of the count.
+    fn walk(mut self, known: (usize, usize), unread: f64, pass: &mut EvalPass<'_>) -> EvalResult {
+        let mut folded = Folded {
+            count: unread,
+            sums: IfSum::new(),
+            extremes: IfExtreme::new(matches!(self.fold, CriteriaFold::Extreme { maximum: true })),
+        };
 
-        if cells > 0 {
+        let mut start = 0;
+        while let Some(strip) = self.strip(start, known) {
+            start = strip.rows.end;
             let values = self.values.iter_mut().map(|reader| &mut **reader);
             let criteria = self.criteria.iter_mut().map(|(reader, _)| reader);
             criteria
                 .chain(values)
-                .for_each(|reader| reader.cover(rows, columns));
-        }
+                .for_each(|reader| reader.cover(strip.rows.clone(), strip.columns));
 
-        let mut count = unread;
-        let mut sums = IfSum::new();
-        let mut extremes =
-            IfExtreme::new(matches!(self.fold, CriteriaFold::Extreme { maximum: true }));
-
-        for _ in 0..cells {
-            let mut value = None;
-            if self.value_first {
-                match self.read_value(pass) {
-                    Ok(cell) => value = cell,
-                    Err(error) => return Value::Error(error),
-                }
-            }
-
-            let mut matched = true;
-            for (reader, criterion) in self.criteria.iter_mut() {
-                match reader.next_allow_errors(pass) {
-                    Ok(Some(candidate)) => matched &= criterion.matches(&candidate),
-                    Ok(None) => return Value::Error(FormulaError::Value),
-                    Err(error) => return Value::Error(error),
-                }
-            }
-
-            if !self.value_first {
-                match self.read_value(pass) {
-                    Ok(cell) => value = cell,
-                    Err(error) => return Value::Error(error),
-                }
-            }
-
-            if !matched {
-                continue;
-            }
-
-            let result = match (self.fold, value) {
-                (CriteriaFold::Count, _) => {
-                    count += 1.0;
-                    Ok(())
-                }
-                (CriteriaFold::Sum { .. }, Some(cell)) => sums.add(&cell),
-                (CriteriaFold::Extreme { .. }, Some(cell)) => extremes.add(&cell),
-                (_, None) => Err(FormulaError::Value),
-            };
-
-            if let Err(error) = result {
+            if let Err(error) = self.fold_strip(strip, &mut folded, pass) {
                 return Value::Error(error);
             }
         }
 
         match self.fold {
-            CriteriaFold::Count => Value::number(count),
-            CriteriaFold::Sum { average } => sums.finish(average),
-            CriteriaFold::Extreme { .. } => extremes.finish(),
+            CriteriaFold::Count => Value::number(folded.count),
+            CriteriaFold::Sum { average } => folded.sums.finish(average),
+            CriteriaFold::Extreme { .. } => folded.extremes.finish(),
+        }
+    }
+
+    fn fold_strip(
+        &mut self,
+        strip: Strip,
+        folded: &mut Folded,
+        pass: &mut EvalPass<'_>,
+    ) -> Result<(), FormulaError> {
+        for _ in strip.rows {
+            for _ in 0..strip.columns {
+                self.fold_next(folded, pass)?;
+            }
+        }
+
+        Ok(())
+    }
+
+    /// Reads the next cell of every range and folds it when all criteria match.
+    fn fold_next(
+        &mut self,
+        folded: &mut Folded,
+        pass: &mut EvalPass<'_>,
+    ) -> Result<(), FormulaError> {
+        let mut value = if self.value_first {
+            self.read_value(pass)?
+        } else {
+            None
+        };
+
+        let mut matched = true;
+        for (reader, criterion) in self.criteria.iter_mut() {
+            let candidate = reader.next_allow_errors(pass)?.ok_or(FormulaError::Value)?;
+            matched &= criterion.matches(&candidate);
+        }
+
+        if !self.value_first {
+            value = self.read_value(pass)?;
+        }
+
+        if !matched {
+            return Ok(());
+        }
+
+        match (self.fold, value) {
+            (CriteriaFold::Count, _) => {
+                folded.count += 1.0;
+                Ok(())
+            }
+            (CriteriaFold::Sum { .. }, Some(cell)) => folded.sums.add(&cell),
+            (CriteriaFold::Extreme { .. }, Some(cell)) => folded.extremes.add(&cell),
+            (_, None) => Err(FormulaError::Value),
         }
     }
 
@@ -190,6 +237,18 @@ impl CriteriaRead<'_, '_, '_> {
                 .ok_or(FormulaError::Value)
         })
     }
+}
+
+/// Rows of the ranges, counted from their start, and the columns to read there.
+struct Strip {
+    rows: Range<usize>,
+    columns: usize,
+}
+
+struct Folded {
+    count: f64,
+    sums: IfSum,
+    extremes: IfExtreme,
 }
 
 /// Whether two ranges are written with the same rows and columns.

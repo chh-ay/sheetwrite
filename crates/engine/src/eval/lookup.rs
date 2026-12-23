@@ -890,6 +890,18 @@ impl CellStore {
         }
     }
 
+    /// How far a search goes: to the end of the range as written, or to the last
+    /// of the `stored` entries when nobody knows what follows them.
+    fn searched_len(&self, written: WrittenShape, part: ListPart, stored: usize) -> usize {
+        let written_len = written.len(part);
+        let is_known = |sheet| written_len == stored || self.unstored_cells_are_empty(sheet);
+        if written.sheet.is_none_or(is_known) {
+            written_len
+        } else {
+            stored
+        }
+    }
+
     /// Searches the `part` list of `arg`: in place for a stored range, with
     /// its pass state when several formulas read it.
     fn search_list(
@@ -917,11 +929,12 @@ impl CellStore {
                         first: entries.0,
                         step: entries.1,
                         len: entries.2,
-                        written_len: written.len(part),
+                        written_len: self.searched_len(*written, part, entries.2),
                     };
                     return find_match(&list, key, search, state, pattern);
                 };
-                let list = self.raw_list(sources.raw(), entries, written.len(part));
+                let written_len = self.searched_len(*written, part, entries.2);
+                let list = self.raw_list(sources.raw(), entries, written_len);
                 find_match(&list, key, search, state, pattern)
             }
             LookupArg::Settled {
@@ -930,7 +943,8 @@ impl CellStore {
                 written,
             } => {
                 let entries = settled.entries(part);
-                let list = self.raw_list(settled.raw(), entries, written.len(part));
+                let written_len = self.searched_len(*written, part, entries.2);
+                let list = self.raw_list(settled.raw(), entries, written_len);
                 let state = pass.results.list_index((*known, part), Some(entries.2));
                 find_match(&list, key, search, state, pattern)
             }
@@ -958,7 +972,7 @@ impl CellStore {
                     values,
                     step,
                     len: count,
-                    written_len: written.len(part),
+                    written_len: self.searched_len(*written, part, count),
                 };
                 find_match(&list, key, search, None, pattern)
             }

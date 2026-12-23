@@ -148,3 +148,69 @@ fn lookups_read_the_range_as_written() {
     assert_eq!(with_room, expected);
     assert_eq!(tight, expected);
 }
+
+/// A long and a wide sheet have 116,383 cells between them, but span
+/// 1.6 billion. Walking that rectangle would keep this test busy for minutes.
+#[test]
+fn a_long_and_a_wide_sheet_meet_in_few_cells() {
+    let mut store = CellStore::new();
+    let long = store.add_sheet(1, 100_000);
+    let wide = store.add_sheet(16_384, 1);
+    let report = store.add_sheet(1, 3);
+    for (sheet, name) in [(long, "Long"), (wide, "Wide"), (report, "Report")] {
+        store.set_sheet_name(sheet, name, name);
+    }
+    store.set_number(long, 0, 0, 1.0, 0);
+    store.set_number(long, 5, 0, 1.0, 0);
+    store.set_number(wide, 0, 0, 1.0, 0);
+    store.set_number(wide, 0, 7, 1.0, 0);
+
+    let formulas = [
+        "=COUNTIFS(Long!A:XFD,1,Wide!A:XFD,1)",
+        "=COUNTIFS(Long!A:XFD,\"\",Wide!A:XFD,\"\")",
+        "=SUMIFS(Wide!A:XFD,Long!A:XFD,\"\")",
+    ];
+    for (row, formula) in formulas.into_iter().enumerate() {
+        store.set_formula(report, row, 0, formula, 0);
+    }
+    store.recompute(report);
+
+    let shows = [0, 1, 2].map(|row| shown(&store, report, row, 0));
+    assert_eq!(shows, ["1", "17179869181", "1"]);
+}
+
+/// Three rows were saved with the link, and nobody knows what follows them.
+#[test]
+fn the_unsaved_cells_of_a_linked_workbook_are_not_empty() {
+    let mut store = CellStore::new();
+    let own = store.add_sheet(1, 5);
+    store.set_sheet_name(own, "Own", "Own");
+    let linked = store.add_external_sheet("Budget.xlsx", "Annual", 2, 3);
+    store.set_number(linked, 0, 0, 7.0, 0);
+    store.set_number(linked, 2, 0, 9.0, 0);
+    let formulas = [
+        ("=COUNTBLANK([Budget.xlsx]Annual!A1:A9)", "1"),
+        ("=COUNTBLANK([Budget.xlsx]Annual!A1:C9)", "4"),
+        ("=COUNTIF([Budget.xlsx]Annual!A1:A9,\"<>7\")", "2"),
+        (
+            "=COUNTIFS([Budget.xlsx]Annual!A1:A9,\"\",Own!A1:A9,\"\")",
+            "1",
+        ),
+        (
+            "=COUNTIFS(Own!A1:A9,\"\",[Budget.xlsx]Annual!A1:A9,\"<>7\")",
+            "2",
+        ),
+        ("=XMATCH(TRUE,[Budget.xlsx]Annual!A3:A9,1)", "#N/A"),
+        ("=XMATCH(TRUE,Own!A5:A9,1)", "1"),
+    ];
+    let report = store.add_sheet(1, formulas.len());
+
+    for (row, (formula, _)) in formulas.iter().enumerate() {
+        store.set_formula(report, row, 0, formula, 0);
+    }
+    store.recompute(report);
+
+    for (row, (formula, expected)) in formulas.into_iter().enumerate() {
+        assert_eq!(shown(&store, report, row, 0), expected, "{formula}");
+    }
+}

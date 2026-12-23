@@ -7,10 +7,12 @@
 //! both stop the walk at the same cell. `next_allow_errors` instead returns
 //! error cells as values for criteria ranges.
 
+use super::clipped_range::written_cells;
 use super::preview_limits::RangeRead;
 use super::range_view::{LiteralColumns, RangeView};
 use super::{not_loaded, EvalAt, EvalPass, LiteralSources};
 
+use crate::convert::f64_from_usize;
 use crate::sheet_handle::SheetHandle;
 use crate::store::CellStore;
 use crate::types::{CellRange, FormulaError, Value, KIND_EMPTY};
@@ -128,10 +130,19 @@ impl<'a> RangeReader<'a> {
         self.view.written
     }
 
-    /// Walks `rows` and `columns` from the start of the range; the cells past
-    /// the stored ones are empty. Call it before reading.
-    pub(super) const fn cover(&mut self, rows: usize, columns: usize) {
-        self.row_end = self.row_start + rows - 1;
+    /// Whether every cell of the range that isn't stored is known to be empty.
+    pub(super) fn has_empty_end(&self) -> bool {
+        let (rows, columns) = self.stored_shape();
+        written_cells(self.written()) == f64_from_usize(rows) * f64_from_usize(columns)
+            || self.view.store.unstored_cells_are_empty(self.view.sheet)
+    }
+
+    /// Goes on with `rows`, counted from the start of the range, and `columns`.
+    /// The cells past the stored ones are empty.
+    pub(super) const fn cover(&mut self, rows: std::ops::Range<usize>, columns: usize) {
+        self.row = self.row_start + rows.start;
+        self.row_end = self.row_start + rows.end - 1;
+        self.column = self.col_start;
         self.col_end = self.col_start + columns - 1;
     }
 
@@ -238,10 +249,12 @@ impl<'a> RangeReader<'a> {
         pass: &mut EvalPass<'_>,
     ) -> Result<Value, FormulaError> {
         if self.row >= self.tile_end_row {
+            let (_, columns) = self.stored_shape();
+            let col_end = self.col_end.min(self.col_start + columns - 1);
             self.view
                 .data
                 .cells
-                .touch_tile(self.row, self.col_start, self.col_end);
+                .touch_tile(self.row, self.col_start, col_end);
             self.tile_end_row = self.view.data.cells.next_page_row(self.row);
         }
 
