@@ -21,16 +21,22 @@ family_functions! {
 
 /// The arguments of `function` that take one value: every argument, except
 /// the holidays of NETWORKDAYS.INTL and WORKDAY.INTL, which are a range.
-/// Those two follow the Analysis ToolPak's WORKDAY and refuse a range
-/// in a value argument, but not as the weekend.
+/// Those two follow the Analysis ToolPak's WORKDAY and refuse a range, TRUE
+/// and FALSE in a value argument, but not as the weekend.
 pub(super) const fn value_args(function: Function) -> ValueArgs {
     match function {
         Function::DATEDIF | Function::ISOWEEKNUM => ValueArgs::ALL,
         Function::NETWORKDAYS_INTL | Function::WORKDAY_INTL => {
-            ValueArgs::at(&[0, 1, 2]).of_tool_pak().lifting_ranges_at(2)
+            ValueArgs::at(&[0, 1, WEEKEND_ARGUMENT])
+                .of_tool_pak()
+                .lifting_ranges_at(WEEKEND_ARGUMENT)
+                .taking_logicals_at(WEEKEND_ARGUMENT)
         }
     }
 }
+
+/// The place of `weekend` in the `.INTL` functions.
+const WEEKEND_ARGUMENT: usize = 2;
 
 const MAX_SERIAL: i64 = 2_958_465;
 const DAYS_PER_WEEK: i64 = 7;

@@ -13,7 +13,6 @@ use super::descriptive;
 use super::strict_number;
 use crate::calc::{Ast, Func};
 use crate::sheet_handle::SheetHandle;
-use crate::store::names::NameScope;
 use crate::store::CellStore;
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value, MAX_FUNCTION_ARGS};
 use std::cmp::Ordering;
@@ -476,9 +475,8 @@ fn frequency(
 }
 
 /// Returns every value that occurs most often, as one column, in the order of
-/// first occurrence. No repeated value gives #N/A. Values typed directly as
-/// arguments follow the scalar rules (TRUE and numeric text count); values
-/// from references and arrays count only when they are numbers.
+/// first occurrence. No repeated value gives #N/A. Only numbers count: text
+/// and logical values are skipped wherever they stand, as in MODE.SNGL.
 fn modes(
     evaluation: &mut Evaluation<'_, '_>,
     arguments: &[Ast],
@@ -497,9 +495,6 @@ fn modes(
     let mut numbers = Vec::new();
     let mut cells = 0usize;
     for argument in arguments {
-        let names = evaluation.store.name_scope(evaluation.sheet);
-        let from_range = is_reference(argument, names)
-            || ast_produces_array(argument, evaluation.pass.shapes(names));
         let matrix = evaluation.matrix(argument)?;
         cells = cells
             .checked_add(matrix.values.len())
@@ -510,7 +505,7 @@ fn modes(
             return Err(FormulaError::Value);
         }
         for value in &matrix.values {
-            if let Some(number) = aggregate_number(value, from_range)? {
+            if let Some(number) = aggregate_number(value, true)? {
                 // -0 and 0 are the same value.
                 numbers.push(number + 0.0);
             }
@@ -548,47 +543,6 @@ fn modes(
         .map(|(&number, _)| Value::number(number))
         .collect();
     Ok(EvalMatrix::new(modes.len(), 1, modes))
-}
-
-fn is_reference(ast: &Ast, names: NameScope<'_>) -> bool {
-    match ast {
-        Ast::Cell(..)
-        | Ast::Detached(_)
-        | Ast::AbsCell(..)
-        | Ast::Range(..)
-        | Ast::AbsRange(..)
-        | Ast::Structured(..) => true,
-        Ast::LetSlot { expression, .. } => is_reference(expression, names),
-        Ast::DefinedName(used, _) => {
-            let read = names.read(*used);
-            read.range().is_some()
-                || read
-                    .formula()
-                    .is_some_and(|expression| is_reference(expression, names))
-        }
-        Ast::Num(_)
-        | Ast::Str(_)
-        | Ast::Bool(_)
-        | Ast::Error(_)
-        | Ast::Missing
-        | Ast::Parameter { .. }
-        | Ast::Lambda(_)
-        | Ast::RegexPattern(_)
-        | Ast::Name(_)
-        | Ast::UnresolvedStructured(_)
-        | Ast::SheetSpan(_)
-        | Ast::InvalidRef
-        | Ast::Func(..)
-        | Ast::UnknownFunc(..)
-        | Ast::Bin(..)
-        | Ast::Cmp(..)
-        | Ast::Neg(..)
-        | Ast::Pos(..)
-        | Ast::Percent(..)
-        | Ast::Chain(..)
-        | Ast::LetName { .. }
-        | Ast::Array { .. } => false,
-    }
 }
 
 struct Fit {

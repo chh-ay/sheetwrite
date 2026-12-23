@@ -12,6 +12,7 @@ use std::cmp::Ordering;
 use std::ops::Range;
 
 use crate::cells::{payload_num, CellStorage, RawCells};
+use crate::convert::u32_from_usize;
 use crate::sheet_handle::SheetHandle;
 use crate::types::{
     string_from_pool_ref, FormulaError, FormulaResult, StringStorage, Value, KIND_BOOL, KIND_ERROR,
@@ -20,7 +21,7 @@ use crate::types::{
 
 use super::analysis::{lookup_pattern_end_family, lookup_pattern_family, LookupPattern};
 use super::argument::{Argument, Reference};
-use super::criteria::WildcardPattern;
+use super::criteria::{sum_range_extent, WildcardPattern};
 use super::info::error_number;
 use super::lift::LiftedCall;
 use super::settled_columns::SettledRange;
@@ -1429,7 +1430,12 @@ impl CellStore {
                 ListPart::Whole,
                 pass,
             )?;
-            return result.value(self, found).ok_or(FormulaError::Na);
+            if let Some(value) = result.value(self, found) {
+                return Ok(value);
+            }
+
+            let at = EvalAt::new(sheet, depth + 1);
+            return self.value_past_results(&arguments[1..], found, at, pass);
         }
 
         let part = if columns > rows {
@@ -1455,5 +1461,68 @@ impl CellStore {
         };
 
         value.ok_or(FormulaError::Na)
+    }
+
+    /// The value at `found`, counted from 0, in a result range that is written
+    /// shorter than its list: LOOKUP reads on in the sheet.
+    #[cold]
+    #[inline(never)]
+    fn value_past_results(
+        &self,
+        lists: &[Ast],
+        found: usize,
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> Result<Value, FormulaError> {
+        let names = self.name_scope(at.sheet);
+        let [Some(list), Some(results)] =
+            [&lists[0], &lists[1]].map(|ast| range_from_ast(ast, names))
+        else {
+            return Err(FormulaError::Na);
+        };
+
+        let read = lookup_result_extent(list, results);
+        let offset = u32::try_from(found)?;
+        let (row, column) = if read.row_start == read.row_end {
+            (read.row_start, read.col_start + offset)
+        } else {
+            (read.row_start + offset, read.col_start)
+        };
+        if row > read.row_end || column > read.col_end {
+            return Err(FormulaError::Na);
+        }
+
+        let cell = CellRange::new(read.sheet, row, column, row, column);
+        let matrix = self.eval_range_matrix(cell, pass, at.depth)?;
+        matrix.values.first().cloned().ok_or(FormulaError::Na)
+    }
+}
+
+/// The cells that LOOKUP reads its result from: `results`, made as long as
+/// `list` along its line (verified in Excel 16.0.20625). One cell has no
+/// direction of its own and continues in that of the list.
+pub(crate) fn lookup_result_extent(list: CellRange, results: CellRange) -> CellRange {
+    let searched = WrittenShape::of(list);
+    let written = WrittenShape::of(results);
+    if written.rows > 1 && written.columns > 1 {
+        return results;
+    }
+
+    let line = if written.rows == written.columns {
+        searched
+    } else {
+        written
+    };
+    let length = u32_from_usize(
+        searched
+            .rows
+            .max(searched.columns)
+            .max(written.rows)
+            .max(written.columns),
+    );
+    if line.rows == 1 {
+        sum_range_extent(results, 1, length)
+    } else {
+        sum_range_extent(results, length, 1)
     }
 }

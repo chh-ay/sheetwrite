@@ -456,7 +456,7 @@ const FAMILIES: &[Family] = &[
         names: securities::NAMES,
         module: Module::Finance,
         reference_cells: NO_REFERENCE_CELLS,
-        value_args: EVERY_TOOLPAK_ARGUMENT,
+        value_args: |id| securities::value_args(securities::Function::of(id)),
         evaluate: Some(scalar_hook!(securities_scalar: securities::evaluate)),
         evaluate_ast: None,
         array: None,

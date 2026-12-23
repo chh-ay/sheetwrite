@@ -322,6 +322,15 @@ pub(super) fn empty_is_left_out(func: Func, index: usize) -> Result<bool, Formul
     }
 }
 
+/// Whether the argument at `index` refuses TRUE and FALSE. The functions from
+/// the Analysis ToolPak do, `EDATE(TRUE,1)` is `#VALUE!`, except where a
+/// logical value is a choice (verified in Excel 16.0.20625).
+#[cold]
+#[inline(never)]
+pub(super) fn refuses_logical_value(func: Func, index: usize) -> bool {
+    value_args(func).refuses_logical(index)
+}
+
 #[derive(Clone, Copy)]
 struct NumericAggregate {
     count: u64,
@@ -626,9 +635,10 @@ fn financial_family(func: Func, values: &FuncAccumulator) -> EvalResult {
 
 /// AND, OR and XOR. Text and empty cells in a reference or an array are
 /// skipped, and a call with no logical value left is `#VALUE!`, as the AND,
-/// OR and XOR pages on Microsoft Support say. A value written as an argument
-/// must read as a logical value: `AND(TRUE,"x")` is `#VALUE!`. Every
-/// argument is read, so a later bad argument is reported even after a FALSE.
+/// OR and XOR pages on Microsoft Support say. Text written as an argument is
+/// skipped too unless it reads as a logical value: `AND(TRUE,"x")` is TRUE
+/// and `AND("x")` is `#VALUE!` (verified in Excel 16.0.20625). Every argument
+/// is read, so a later error is reported even after a FALSE.
 /// `#[inline(always)]` for the reason on `FuncAccumulator::push`: the
 /// analysis families' `apply_func` is its second caller.
 #[inline(always)]
@@ -646,6 +656,7 @@ fn logical_reduce(func: Func, values: &FuncAccumulator) -> Value {
             (Value::Text(_) | Value::Blank, true) => continue,
             (written, _) => match bool_from_value(written) {
                 Ok(flag) => flag,
+                Err(_) if matches!(written, Value::Text(_)) => continue,
                 Err(error) => return Value::Error(error),
             },
         };

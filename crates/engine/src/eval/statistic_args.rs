@@ -158,12 +158,15 @@ pub(super) struct StatisticArgs {
     /// The sorted numbers of the argument a shared range stood for; its
     /// numbers are not in `cells`.
     ordered: Option<Rc<SortedNumbers>>,
+    /// MODE.SNGL skips text and logical values written as arguments, as every
+    /// statistic does in a range (verified in Excel 16.0.20625).
+    skips_written_values: bool,
 }
 
 impl StatisticArgs {
-    const fn new(paired: bool) -> Self {
+    const fn new(statistic: NumberStatistic) -> Self {
         Self {
-            cells: if paired {
+            cells: if statistic.is_paired() {
                 Cells::Paired(Vec::new())
             } else {
                 Cells::Numbers(Vec::new())
@@ -172,13 +175,14 @@ impl StatisticArgs {
             total_cells: 0,
             current: None,
             ordered: None,
+            skips_written_values: matches!(statistic, NumberStatistic::Mode),
         }
     }
 
     /// The arguments as the function accumulator holds them, for the callers
     /// that evaluate their arguments themselves.
-    pub(super) fn from_accumulator(values: &FuncAccumulator, paired: bool) -> Self {
-        let mut arguments = Self::new(paired);
+    pub(super) fn from_accumulator(values: &FuncAccumulator, statistic: NumberStatistic) -> Self {
+        let mut arguments = Self::new(statistic);
         for index in 0..values.arg_count() {
             let entries = values.arg(index).unwrap_or_default();
             arguments.start_arg();
@@ -235,8 +239,9 @@ impl StatisticArgs {
 
     /// A value that is not an error, read from a range when `from_range`.
     fn push_value(&mut self, value: &Value, from_range: bool) {
+        let skips_text = from_range || self.skips_written_values;
         match &mut self.cells {
-            Cells::Numbers(numbers) => match aggregate_number(value, from_range) {
+            Cells::Numbers(numbers) => match aggregate_number(value, skips_text) {
                 Ok(Some(number)) => numbers.push(number),
                 Ok(None) => {}
                 Err(error) => self.defer(error),
@@ -730,7 +735,7 @@ impl CellStore {
             store: self,
             func: call.func,
             sheet: call.sheet,
-            values: StatisticArgs::new(call.statistic.is_paired()),
+            values: StatisticArgs::new(call.statistic),
             read_size: ReadSize::of_call(self, call.func, call.args, call.sheet),
             ordered_arg: call.statistic.ordered_arg(),
         };
