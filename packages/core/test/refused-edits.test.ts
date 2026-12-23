@@ -3,7 +3,8 @@ import { beforeAll, describe, expect, it, spyOn } from "bun:test";
 import { createGrid, initSheetwrite, SheetwriteStore } from "../src/index.js";
 import { storeEngine } from "../src/store/engine-registry.js";
 import { installCanvasTestStubs } from "../src/testing.js";
-import type { DocumentOp, Range } from "../src/types.js";
+import { transactionStorageRevision } from "../src/transaction-admission.js";
+import type { DocumentOp, MutationIssue, Range } from "../src/types.js";
 
 const ROWS = 32;
 const KEYS = ["a", "b", "c"];
@@ -114,6 +115,128 @@ describe("an edit that is refused near the limit of unsaved cells", () => {
     };
     expect(store.applyTransaction({ patches: [nowhere] }).status).not.toBe("rejected");
     store.dispose();
+  });
+});
+
+describe("a grid with as many unsaved cells as it can hold", () => {
+  const LIMIT = 6;
+  const paste = (row: number): DocumentOp => ({
+    op: "setBlock",
+    range: area(row, 0, row + 1, 2),
+    block: { rowCount: 2, colCount: 3, values: ["u", "v", "w", "x", "y", "z"] },
+  });
+  const steps: Array<[name: string, operation: DocumentOp]> = [
+    ["a paste", paste(1)],
+    ["a cut", { op: "moveCells", range: area(1, 0, 1, 0), to: { sheet: "s", row: 4, col: 0 } }],
+    ["a format", { op: "setRangeStyle", range: area(1, 0, 1, 2), style: { bold: true } }],
+    ["moved rows", { op: "moveRows", sheet: "s", from: 1, count: 1, to: 2 }],
+  ];
+
+  const shown = (store: SheetwriteStore) =>
+    state(store)[0]!.cells.map((row) => row.map(([value, is_bold]) => [value, is_bold]));
+
+  function full_grid() {
+    const restore_canvas = installCanvasTestStubs();
+    const columns = KEYS.map((key) => ({ key, header: key, width: 80, type: "general" as const }));
+    const host = document.createElement("div");
+    const grid = createGrid(host, {
+      workbook: {
+        activeSheet: "s",
+        sheets: [{ id: "s", name: "S", rowCount: ROWS, columns }],
+      },
+      datasource: {
+        capabilities: { columns: "windowed" },
+        getRows: () => new Promise(() => {}),
+      },
+      datasourceStorage: { mode: "paged", dirtyCellLimit: LIMIT },
+    });
+    const { store } = grid;
+    if (!(store instanceof SheetwriteStore)) throw new Error("the grid made another store");
+    const rows = Array.from({ length: ROWS }, (_, row) => ({ a: `n${row}`, b: row, c: null }));
+    store.loadPage("s", 0, [{ start: 0, end: 3, keys: KEYS }], rows);
+
+    const to_save: Array<() => void> = [];
+    store.on("change", ({ transaction }) => {
+      const revision = transactionStorageRevision(transaction);
+      to_save.push(() => store.acknowledgeOperations(transaction.patches, revision));
+    });
+    const issues: MutationIssue[] = [];
+    grid.on("mutation-rejected", (event) => issues.push(...event.issues));
+    return {
+      grid,
+      store,
+      host,
+      issues,
+      save: () => {
+        for (const confirm of to_save.splice(0)) confirm();
+      },
+      unsaved: () => store.getPagedStats("s")?.dirtyCells,
+      close: () => {
+        grid.destroy();
+        restore_canvas();
+      },
+    };
+  }
+
+  it.each(steps)("undoes and redoes %s", (_name, operation) => {
+    const { grid, store, issues, save, unsaved, close } = full_grid();
+    const before = shown(store);
+    expect(grid.applyTransaction({ patches: [operation] }).status).toBe("applied");
+    save();
+    const after = shown(store);
+    expect(grid.applyTransaction({ patches: [paste(20)] }).status).toBe("applied");
+    expect(unsaved()).toBe(LIMIT);
+    const full = shown(store);
+
+    grid.undo();
+    expect(shown(store)).toEqual(after);
+    grid.undo();
+    expect(shown(store)).toEqual(before);
+    grid.redo();
+    grid.redo();
+    expect(shown(store)).toEqual(full);
+    expect(issues).toEqual([]);
+
+    save();
+    expect(unsaved()).toBe(0);
+    close();
+  });
+
+  it("takes edits that add no unsaved cell while undo keeps it above its limit", () => {
+    const { grid, save, unsaved, close } = full_grid();
+    grid.applyTransaction({ patches: [paste(1)] });
+    save();
+    grid.applyTransaction({ patches: [paste(20)] });
+    grid.undo();
+    grid.undo();
+    expect(unsaved()).toBe(2 * LIMIT);
+
+    const status = (operation: DocumentOp) =>
+      grid.applyTransaction({ patches: [operation] }).status;
+    expect(status(typed)).toBe("applied");
+    expect(status(paste(20))).toBe("applied");
+    expect(status({ op: "removeRows", sheet: "s", at: 20, count: 1 })).toBe("applied");
+    expect(status({ op: "clearRange", range: area(8, 0, 8, 0) })).toBe("rejected");
+    close();
+  });
+
+  it("refuses another edit with a notice, and takes it once the others are saved", () => {
+    const { grid, host, issues, save, unsaved, close } = full_grid();
+    grid.applyTransaction({ patches: [paste(1)] });
+    grid.setSelection({ kind: "range", range: area(8, 0, 8, 1) });
+
+    grid.actions.clearContents();
+    expect(issues).toMatchObject([
+      { kind: "resource-limit", resource: "paged-dirty-cells", max: LIMIT },
+    ]);
+    expect(host.querySelector(".sheetwrite-notices")?.textContent).toContain(
+      "A sheet can hold 6 changed cells that aren't saved yet, and this would be more. Save your changes, then try again.",
+    );
+
+    save();
+    grid.actions.clearContents();
+    expect(unsaved()).toBe(2);
+    close();
   });
 });
 

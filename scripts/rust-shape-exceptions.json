@@ -1,6 +1,6 @@
 {
   "lines": {
-    "crates/engine/src/cells/paged.rs": 1966,
+    "crates/engine/src/cells/paged.rs": 1957,
     "crates/engine/src/pivot.rs": 2822,
     "crates/engine/src/store/names.rs": 1715,
     "crates/engine/src/store/pivot_tests.rs": 1331,

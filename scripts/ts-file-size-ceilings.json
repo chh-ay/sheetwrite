@@ -4,45 +4,40 @@
     "packages/core/src/autofilter-menu.ts": 1541,
     "packages/core/src/canvas-paint.ts": 2569,
     "packages/core/src/clipboard-controller.ts": 2304,
-    "packages/core/src/datasource-controller.ts": 1849,
-    "packages/core/src/document-controller.ts": 1658,
-    "packages/core/src/document-protocol.ts": 4207,
-    "packages/core/src/grid.ts": 7366,
+    "packages/core/src/datasource-controller.ts": 1835,
+    "packages/core/src/document-controller.ts": 1664,
+    "packages/core/src/document-protocol.ts": 4243,
+    "packages/core/src/grid.ts": 7370,
     "packages/core/src/history-archive.ts": 1520,
     "packages/core/src/interaction-sessions.ts": 2962,
     "packages/core/src/overlay-painter.ts": 2212,
     "packages/core/src/pivot.ts": 1790,
-    "packages/core/src/store.ts": 1605,
-    "packages/core/src/store/data-engine.ts": 6321,
-    "packages/core/src/sync.ts": 2283,
-    "packages/core/src/types/grid.ts": 2374,
+    "packages/core/src/store.ts": 1607,
+    "packages/core/src/store/data-engine.ts": 6349,
+    "packages/core/src/sync.ts": 2292,
+    "packages/core/src/types/grid.ts": 2383,
     "packages/xlsx/src/pivot.ts": 2984
   },
   "raises": [
     {
       "file": "packages/core/src/document-controller.ts",
-      "lines": 1709,
-      "reason": "The operation `setSpillHolders` needs its undo here. A sheet grows for spills in the same step, and undo leaves the rows that others use."
+      "lines": 1705,
+      "reason": "A sheet grows for spills in the same step, and undo leaves the rows that others use."
     },
     {
       "file": "packages/core/src/document-protocol.ts",
       "lines": 4251,
-      "reason": "The checks of the operation `setSpillHolders` and the list `spillHolders`. The resize operations have the field `automatic`."
+      "reason": "The resize operations have the field `automatic`."
     },
     {
       "file": "packages/core/src/store.ts",
-      "lines": 1612,
+      "lines": 1614,
       "reason": "Others' automatic resizes are matched to the sheet's size where a transaction starts."
     },
     {
       "file": "packages/core/src/store/data-engine.ts",
-      "lines": 6380,
-      "reason": "An own edit adds the marks for overlapping spills; the rest is in `spill-holders.ts`."
-    },
-    {
-      "file": "packages/core/src/sync.ts",
-      "lines": 2292,
-      "reason": "All three places that apply others' versions leave out marks that a pending edit replaces."
+      "lines": 6365,
+      "reason": "It reads from the engine which sheets are too small for a spill."
     }
   ]
 }

@@ -457,9 +457,10 @@ export class StepHistory implements MovedWithEngine {
   renameSheet(sheet: SheetId, from: string, to: string): void {
     const change: FormulaChange = { kind: "renamed", from, to };
 
-    // Before the user's own rename of the sheet, the steps use the name that one replaced.
+    // Before the user's own rename of the sheet, the steps use the name that one replaced. Before
+    // the user added it, the name in a formula stood for no sheet.
     this.walk(change, ({ first, second }) =>
-      follow_until_rename([...first, ...second], sheet, change) ? change : null,
+      follow_until_own_change([...first, ...second], sheet, change) ? change : null,
     );
   }
 
@@ -511,6 +512,13 @@ export class StepHistory implements MovedWithEngine {
       if (operation.op === "renameSheet" && operation.sheet === change.edits[0]?.sheet) {
         moved.push(operation);
         change = { ...change, sheetName: operation.name };
+        continue;
+      }
+
+      // The operations after this one are from before the sheet was added.
+      if (operation.op === "removeSheet" && operation.sheet === change.edits[0]?.sheet) {
+        moved.push(operation);
+        change = { ...change, edits: [] };
         continue;
       }
 
@@ -791,7 +799,7 @@ function size_of(parts: readonly HistoryPart[]): number {
 }
 
 /** False when it met the user's own rename of `sheet`. */
-function follow_until_rename(
+function follow_until_own_change(
   parts: readonly HistoryPart[],
   sheet: SheetId,
   change: FormulaChange,
@@ -804,7 +812,8 @@ function follow_until_rename(
     }
 
     const own = part.patches.findIndex(
-      (patch) => patch.op === "renameSheet" && patch.sheet === sheet,
+      (patch) =>
+        (patch.op === "renameSheet" || patch.op === "removeSheet") && patch.sheet === sheet,
     );
     const passed = own < 0 ? part.patches.length : own;
     part.patches = part.patches.map((patch, index) =>

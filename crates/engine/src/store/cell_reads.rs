@@ -1,9 +1,14 @@
 //! What a cell read returns across the boundary: one cell's value and style,
 //! one cell's style alone, or a batch of cells with their text stored once.
 
+use sheetwrite_document::BlockCell;
+
 use super::CellStore;
+use crate::cells::{payload_num, payload_str_id};
 use crate::sheet_handle::SheetHandle;
-use crate::types::KIND_EMPTY;
+use crate::types::{
+    string_from_pool_ref, FormulaError, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_NUMBER, KIND_STRING,
+};
 
 impl CellStore {
     #[must_use]
@@ -16,6 +21,34 @@ impl CellStore {
             return 0;
         }
         data.cells.style_at(data.cells.index(row, column))
+    }
+
+    /// The value that the cell shows, its own or a formula's. [`Self::get_cell`] gives an error as
+    /// its text, as JavaScript reads it; here the two are told apart.
+    #[must_use]
+    pub fn shown_value(&self, sheet: u32, row: usize, column: usize) -> BlockCell<'_> {
+        let handle = SheetHandle::from_raw(sheet);
+        let Some(data) = self.sheets.get(handle.index()) else {
+            return BlockCell::Blank;
+        };
+        if !data.cells.contains_cell(row, column) {
+            return BlockCell::Blank;
+        }
+        if !data.cells.is_loaded(row, column) {
+            return BlockCell::NotLoaded;
+        }
+
+        let (kind, payload) = data.resolved_cell(row, column, &self.formula_slots);
+        match kind {
+            KIND_NUMBER => BlockCell::Number(payload_num(payload)),
+            KIND_BOOL => BlockCell::Bool(payload_num(payload) != 0.0),
+            KIND_STRING => {
+                let text = string_from_pool_ref(&self.strings, payload_str_id(payload));
+                BlockCell::Text(text.unwrap_or_default())
+            }
+            KIND_ERROR => BlockCell::Error(FormulaError::from_calculated_or_value_error(payload)),
+            _ => BlockCell::Blank,
+        }
     }
 }
 

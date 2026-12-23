@@ -108,6 +108,51 @@ test("a commit skips a name the engine can't take, and undo and redo leave no tr
   store.dispose();
 });
 
+type Shown = string | number | boolean | null;
+
+/** Each edit is a step. After it `sources` show its values, and undo and redo pass through the same documents. */
+function expect_same_documents(
+  store: SheetwriteStore,
+  sources: readonly string[],
+  original: Shown[],
+  edits: [DocumentOp, Shown[]][],
+): void {
+  const controller = controller_of(store);
+  controller.commit(
+    sources.map((src, row) => formula(row, src)),
+    "api",
+  );
+  const state = () => ({
+    snapshot: store.exportSnapshot(),
+    shown: sources.map((_, row) => {
+      const cell = store.getCell({ sheet: "a", row, col: 0 });
+      return cell.error ?? cell.resolved;
+    }),
+  });
+
+  const states = [state()];
+  expect(states[0]?.shown).toEqual(original);
+  for (const [edit, shown] of edits) {
+    controller.commit([edit], "api");
+    states.push(state());
+    expect(states.at(-1)?.shown).toEqual(shown);
+  }
+
+  for (let round = 0; round < 2; round += 1) {
+    for (const before of states.slice(0, -1).reverse()) {
+      controller.undo();
+      expect(state()).toEqual(before);
+    }
+    for (const after of states.slice(1)) {
+      controller.redo();
+      expect(state()).toEqual(after);
+    }
+  }
+
+  controller.destroy();
+  store.dispose();
+}
+
 test("names read through a sheet come back when its rename and removal are undone", () => {
   const store = new SheetwriteStore(
     workbook([
@@ -116,45 +161,71 @@ test("names read through a sheet come back when its rename and removal are undon
       { name: "Own", scope: "b", formula: "=8" },
     ]),
   );
-  const controller = controller_of(store);
   const sources = ["=Other!Rate", "=Other!Own", "=Uses", "=IFERROR(Other!Rate,-1)"];
-  controller.commit(
-    sources.map((src, row) => formula(row, src)),
-    "api",
+
+  expect_same_documents(
+    store,
+    sources,
+    [7, 8, 15, 7],
+    [
+      [{ op: "renameSheet", sheet: "b", name: "Plan" }, [7, 8, 15, 7]],
+      [{ op: "removeSheet", sheet: "b" }, ["#REF!", "#REF!", "#REF!", -1]],
+    ],
   );
-
-  const state = () => ({
-    snapshot: store.exportSnapshot(),
-    shown: sources.map((_, row) => {
-      const cell = store.getCell({ sheet: "a", row, col: 0 });
-      return cell.error ?? cell.resolved;
-    }),
-  });
-  const states = [state()];
-  const edits: DocumentOp[] = [
-    { op: "renameSheet", sheet: "b", name: "Plan" },
-    { op: "removeSheet", sheet: "b" },
-  ];
-  for (const edit of edits) {
-    controller.commit([edit], "api");
-    states.push(state());
-  }
-
-  const [original, renamed, removed] = states;
-  expect(original?.shown).toEqual([7, 8, 15, 7]);
-  expect(renamed?.shown).toEqual([7, 8, 15, 7]);
-  expect(removed?.shown).toEqual(["#REF!", "#REF!", "#REF!", -1]);
-  for (let round = 0; round < 2; round += 1) {
-    controller.undo();
-    expect(state()).toEqual(renamed!);
-    controller.undo();
-    expect(state()).toEqual(original!);
-    controller.redo();
-    expect(state()).toEqual(renamed!);
-    controller.redo();
-    expect(state()).toEqual(removed!);
-  }
-
-  controller.destroy();
-  store.dispose();
 });
+
+const late_sheet: Extract<DocumentOp, { op: "addSheet" }>["sheet"] = {
+  id: "late",
+  name: "Late",
+  order: 2,
+  rowCount: 2,
+  columns: workbook([]).sheets[1]!.columns,
+  cells: [],
+};
+
+/** The empty sheet has the name `Late` after each edit, so `Late!A1` is 0 there. */
+test.each<[string, DocumentOp]>([
+  ["is added", { op: "addSheet", sheet: late_sheet }],
+  ["gets the name", { op: "renameSheet", sheet: "b", name: "Late" }],
+])(
+  "references wait for a missing sheet again when the edit after which it %s is undone",
+  (_, edit) => {
+    const document = workbook([
+      { name: "Rate", formula: "=7" },
+      { name: "Twice", formula: "=LAMBDA(x,x*2)" },
+      { name: "Uses", formula: "=late!Rate+1" },
+    ]);
+    const at = { row: 0, col: 1 };
+    Object.assign(document.sheets[0]!, {
+      conditionalFormats: [
+        {
+          range: { sheet: "a", start: at, end: at },
+          when: { kind: "formula", source: "=late!$A$1>5" },
+          style: { bold: true },
+        },
+      ],
+      validationRules: [
+        {
+          id: "rule",
+          range: { sheet: "a", start: at, end: at },
+          policy: "reject",
+          condition: { kind: "custom", formula: "=Late!A1+Late!Rate>5" },
+        },
+      ],
+    });
+
+    expect_same_documents(
+      new SheetwriteStore(document),
+      [
+        "=late!A1+1",
+        "=SUM(Late!A1:A2)",
+        "=LATE!Rate",
+        "=Late!Twice(4)",
+        "=Uses",
+        "=IFERROR(Late!A1,-1)",
+      ],
+      ["#REF!", "#REF!", "#REF!", "#VALUE!", "#REF!", -1],
+      [[edit, [1, 0, 7, 8, 8, 0]]],
+    );
+  },
+);

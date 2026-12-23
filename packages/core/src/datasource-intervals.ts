@@ -227,6 +227,24 @@ export class SparseColumnIntervals {
     for (const column of columns) this.removeColumn(column, start, end);
   }
 
+  /** Drop every row of `[start, end)` that the ascending `spans` pairs miss. */
+  retainRuns(column: number, start: number, end: number, spans: Uint32Array): void {
+    let cursor = start;
+    for (let index = 0; index < spans.length; index += 2) {
+      const span_start = spans[index];
+      const span_end = spans[index + 1];
+      if (span_start === undefined || span_end === undefined) {
+        throw new Error("Sheetwrite: loaded row spans are not a pair sequence");
+      }
+      if (span_end <= cursor) continue;
+      if (span_start >= end) break;
+      if (span_start > cursor) this.removeColumn(column, cursor, Math.min(span_start, end));
+      cursor = Math.min(span_end, end);
+      if (cursor >= end) return;
+    }
+    if (cursor < end) this.removeColumn(column, cursor, end);
+  }
+
   removeColumn(column: number, start: number, end: number): void {
     const rows = this.columns.get(column);
     if (!rows) return;

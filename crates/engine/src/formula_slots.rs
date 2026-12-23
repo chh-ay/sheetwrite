@@ -1,6 +1,7 @@
 //! Workbook-owned formula entries. Cell addresses locate slots; graph walks use ids.
 
 use crate::convert::usize_from_u32;
+use crate::eval::KnownList;
 use rustc_hash::FxHashMap;
 
 use crate::calc::{for_each_table_ref, unresolved_sheet_names, Ast, TableRows};
@@ -457,12 +458,8 @@ impl FormulaStore {
             Some(FormulaSlot::Occupied(entry)) => Some(entry),
             Some(FormulaSlot::Vacant(_)) | None => None,
         };
-        // Only a formula that names a missing local sheet has a #REF! source
-        // error with a tree, and only one with a table reference has the
-        // table flag; every other formula skips the walks.
-        let missing = stored.is_some_and(|entry| {
-            entry.ast.is_some() && entry.source_error() == Some(FormulaError::Ref)
-        });
+        // Every formula without these flags skips the walks.
+        let missing = stored.is_some_and(FormulaEntry::waits_for_sheet);
         let table_tree = stored
             .filter(|entry| entry.uses_tables())
             .and_then(|entry| entry.ast.as_ref());
@@ -499,16 +496,15 @@ impl FormulaStore {
         }
     }
 
-    /// The formulas that name one of the missing sheets `keys` (normalized),
-    /// each once.
-    pub(crate) fn unresolved_sheet_users(&self, keys: &[String]) -> Vec<FormulaId> {
+    /// The formulas that name the missing sheet `key` (normalized).
+    pub(crate) fn unresolved_sheet_users(&self, key: &String) -> Vec<FormulaId> {
         let Some(index) = &self.references else {
             return Vec::new();
         };
         index
             .missing_sheets
             .iter()
-            .filter_map(|(&id, names)| names.iter().any(|held| keys.contains(held)).then_some(id))
+            .filter_map(|(&id, names)| names.contains(key).then_some(id))
             .collect()
     }
 
@@ -875,6 +871,9 @@ pub(crate) struct FormulaResults {
     pub(crate) order: Vec<FormulaId>,
     /// On or behind a circular reference, and not written yet.
     pub(crate) circular: Vec<FormulaId>,
+    /// Whether the formulas of the pass and all spills are known, and no loop
+    /// iterates: a settled result then stays as it is.
+    has_final_inputs: bool,
     /// Whether `order` and `circular` list the formulas of the pass.
     pub(crate) ordered: bool,
     work: FormulaWork,
@@ -900,6 +899,9 @@ struct PassScratch {
     call_frame: crate::eval::analysis::lambda::CallFrame,
     /// Sorted numbers of the literal ranges LARGE, SMALL and RANK.EQ share.
     ordered_ranges: crate::eval::OrderedRanges,
+    /// The results of ranges with formulas.
+    settled_ranges: crate::eval::SettledStore,
+    remembered_lists: crate::eval::RememberedLists,
 }
 
 /// Compiled regex programs one pass keeps at once. Formulas that alternate
@@ -1001,9 +1003,43 @@ impl FormulaResults {
         self.settled.insert(id);
     }
 
+    /// Whether what formulas read can no longer change once it is settled.
+    pub(crate) const fn has_final_inputs(&self) -> bool {
+        self.has_final_inputs
+    }
+
+    /// Starts or ends a time in which nothing changes that formulas read, but
+    /// for formulas that are not settled yet. No settled range outlives it.
+    pub(crate) fn set_final_inputs(&mut self, is_final: bool) {
+        self.has_final_inputs = is_final;
+        if let Some(scratch) = &mut self.scratch {
+            scratch.remembered_lists.clear();
+        }
+        self.drop_settled_ranges();
+    }
+
+    fn drop_settled_ranges(&mut self) {
+        let Some(scratch) = &mut self.scratch else {
+            return;
+        };
+        if !scratch.settled_ranges.is_empty() {
+            scratch.settled_ranges.clear();
+            scratch.remembered_lists.clear();
+            self.lookups.clear();
+        }
+    }
+
+    /// Settled ranges hold only settled results, so they go with one, and so do
+    /// the searches that rest on them.
+    fn forget_settled(&mut self, id: FormulaId) {
+        if self.settled.remove(id) {
+            self.drop_settled_ranges();
+        }
+    }
+
     /// Forgets `id`'s result for this pass, so it is evaluated again.
     pub(crate) fn unsettle(&mut self, id: FormulaId) {
-        self.settled.remove(id);
+        self.forget_settled(id);
         if self.pulled_bits.remove(id) {
             self.pulled.retain(|&(pulled, _)| pulled != id);
         }
@@ -1039,7 +1075,7 @@ impl FormulaResults {
     /// pulls, iteration and spill anchors use it, so it stays out of line.
     #[inline(never)]
     pub(crate) fn pull(&mut self, id: FormulaId, value: EvalResult) {
-        self.settled.remove(id);
+        self.forget_settled(id);
         if self.pulled_bits.insert(id) {
             self.pulled.push((id, value));
         } else if let Some(current) = self.pulled_mut(id) {
@@ -1110,8 +1146,59 @@ impl FormulaResults {
         self.range_sums.last = Some(RangeSum { range, sum });
     }
 
-    pub(crate) const fn lookup_states(&mut self) -> &mut crate::eval::LookupStates {
-        &mut self.lookups
+    /// Counts a search of `list`, and gives its search state once it is searched
+    /// so often that an index pays off. An index over `settled` values counts
+    /// towards their limit; without room there is none.
+    pub(crate) fn list_index(
+        &mut self,
+        (list, part): (KnownList, crate::eval::ListPart),
+        settled: Option<usize>,
+    ) -> Option<&crate::eval::SearchState> {
+        let scratch = self.scratch.get_or_insert_with(Box::default);
+        let state = match list {
+            KnownList::Shared(group, groups) => self.lookups.get(group, groups, part),
+            KnownList::Alone(range) => scratch.remembered_lists.get(range, part)?,
+        };
+        if !state.counts_to_index() {
+            return None;
+        }
+        let needed = settled.map_or(0, |entries| entries * crate::eval::INDEX_ENTRY_BYTES);
+        if *state.index_bytes() < needed {
+            if !scratch.settled_ranges.charge(needed) {
+                return None;
+            }
+            *state.index_bytes() = needed;
+        }
+        Some(&state.search)
+    }
+
+    /// What the pass knows about a part of `list`. `None` when it no longer
+    /// remembers a range that one formula reads.
+    pub(crate) fn list_state(
+        &mut self,
+        list: KnownList,
+        part: crate::eval::ListPart,
+    ) -> Option<&mut crate::eval::LookupRangeState> {
+        match list {
+            KnownList::Shared(group, groups) => Some(self.lookups.get(group, groups, part)),
+            KnownList::Alone(range) => {
+                let scratch = self.scratch.as_deref_mut()?;
+                scratch.remembered_lists.get(range, part)
+            }
+        }
+    }
+
+    /// Remembers a range that one formula reads. Gives whether the pass has just
+    /// read a range with the same start.
+    pub(crate) fn remember_list(&mut self, range: CellRange) -> bool {
+        let scratch = self.scratch.get_or_insert_with(Box::default);
+        let (is_repeated, freed) = scratch.remembered_lists.remember(range);
+        scratch.settled_ranges.give_back(freed);
+        is_repeated
+    }
+
+    pub(crate) fn settled_store(&mut self) -> &mut crate::eval::SettledStore {
+        &mut self.scratch.get_or_insert_with(Box::default).settled_ranges
     }
 
     /// The sorted numbers this pass keeps for range group `group`.
@@ -1239,6 +1326,7 @@ impl FormulaResults {
         self.order.clear();
         self.circular.clear();
         self.ordered = false;
+        self.has_final_inputs = false;
         self.range_sums.sums.clear();
         self.range_sums.last = None;
         self.lookups.clear();
@@ -1286,6 +1374,11 @@ impl FormulaResults {
         self.visiting.add_memory_stats(formulas);
         self.work.add_memory_stats(formulas);
         self.lookups.add_memory_stats(formulas);
+
+        if let Some(scratch) = &self.scratch {
+            scratch.settled_ranges.add_memory_stats(formulas);
+            scratch.remembered_lists.add_memory_stats(formulas);
+        }
         if let Some(frame) = self.let_frame() {
             frame.add_memory_stats(formulas);
         }

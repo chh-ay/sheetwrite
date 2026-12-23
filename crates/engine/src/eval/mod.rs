@@ -26,6 +26,7 @@ mod lookup;
 mod lookup_rule_tests;
 mod math;
 pub(crate) mod matrix;
+pub(crate) mod needed_code;
 pub(crate) mod not_loaded;
 pub(crate) mod number_format;
 #[cfg(test)]
@@ -54,6 +55,9 @@ mod range_view;
 mod recompute;
 mod reference;
 pub(crate) mod regex_patterns;
+mod settled_columns;
+#[cfg(test)]
+mod settled_columns_tests;
 mod shape;
 mod stale_readers;
 mod statistic_args;
@@ -75,7 +79,7 @@ use std::cmp::Ordering;
 use std::fmt::Write;
 
 use crate::calc::{
-    excel_quotes_sheet_name, write_column_letters, write_sheet_name, Ast, Func, NameId, RefFlags,
+    excel_quotes_sheet_name, write_column_letters, write_sheet_name, Ast, Func, NameUse, RefFlags,
     LAMBDA_CALL, SHEET_COLS, SHEET_ROWS,
 };
 use crate::cells::{encode_num, encode_str_id, payload_num, payload_str_id, DenseSourceRun};
@@ -114,13 +118,20 @@ pub(crate) use let_expansion::expand_let_reachable_ast;
 use let_expansion::{expand_let_ast, valid_let_name};
 pub(crate) use let_slots::{resolve_let_names, CallId, KeptBinding, LetFrame};
 pub(crate) use lift::ValueArgs;
+pub(crate) use lookup::KnownList;
+pub(crate) use lookup::ListPart;
+pub(crate) use lookup::LookupRangeState;
 pub(crate) use lookup::LookupStates;
+pub(crate) use lookup::RememberedLists;
+pub(crate) use lookup::SearchState;
 pub(crate) use matrix::range_from_ast as static_range;
 use matrix::{argument_range, range_from_ast, EvalMatrix};
 pub(crate) use matrix::{intersection_range, matrix_resource_stats, reset_matrix_resource_stats};
 pub(crate) use random::RandomSource;
 pub(crate) use range_operator::read_envelopes;
 use reference::{finish_runtime_reads, start_runtime_reads, RewriteAt, RewriteScope, RuntimeReads};
+pub(crate) use settled_columns::SettledStore;
+pub(crate) use settled_columns::INDEX_ENTRY_BYTES;
 use shape::Extent;
 use statistic_args::StatisticCall;
 pub(crate) use statistic_args::{OrderedRange, OrderedRanges};
@@ -571,11 +582,8 @@ impl CellStore {
                 let at = EvalAt::new(sheet_ref.handle, depth + 1);
                 self.eval_placed_cell((*row, *column, *flags), at, pass)
             }
-            // A sheet reference that ingest did not resolve names another
-            // workbook, which has no values here.
-            Ast::SheetCell(..) | Ast::SheetRange(..) | Ast::InvalidRef => {
-                Value::Error(FormulaError::Ref)
-            }
+            // A sheet that this workbook misses has no values here.
+            Ast::Detached(_) | Ast::InvalidRef => Value::Error(FormulaError::Ref),
             Ast::LetSlot {
                 slot,
                 lambdas,
@@ -589,7 +597,7 @@ impl CellStore {
                 self.eval_expanded_name(name, sheet, pass, depth)
             }
             Ast::LetName { slot, .. } => self.eval_let_name_family(*slot, sheet, pass, depth),
-            Ast::DefinedName(id, _) => self.eval_defined_name_family(*id, sheet, pass, depth),
+            Ast::DefinedName(used, _) => self.eval_defined_name_family(*used, sheet, pass, depth),
             Ast::UnknownFunc(call) => self.eval_unknown_call_family(call, sheet, pass, depth),
             Ast::Name(_) | Ast::UnresolvedStructured(_) => Value::Error(FormulaError::Name),
             Ast::Structured(reference) => match reference.cells() {
@@ -712,18 +720,18 @@ impl CellStore {
     #[inline(never)]
     fn eval_defined_name_family(
         &self,
-        id: NameId,
+        used: NameUse,
         sheet: SheetHandle,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> EvalResult {
-        match self.name_scope(sheet).in_place(id) {
+        match self.name_scope(sheet).in_place(used) {
             Some(InPlace::Range(range)) => self.named_range_value(range, pass, depth),
             Some(InPlace::Formula(expression)) => self.eval_ast(expression, sheet, pass, depth + 1),
             Some(InPlace::Shifted(expression, shift)) => {
                 place::read_shifted(shift, || self.eval_ast(expression, sheet, pass, depth + 1))
             }
-            None => self.eval_defined_name_read_family(id, sheet, pass, depth),
+            None => self.eval_defined_name_read_family(used, sheet, pass, depth),
         }
     }
 
@@ -733,12 +741,12 @@ impl CellStore {
     #[inline(never)]
     fn eval_defined_name_read_family(
         &self,
-        id: NameId,
+        used: NameUse,
         sheet: SheetHandle,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> EvalResult {
-        let read = self.name_scope(sheet).read(id);
+        let read = self.name_scope(sheet).read(used);
         if let Some(value) =
             read.with_formula(|expression| self.eval_ast(expression, sheet, pass, depth + 1))
         {

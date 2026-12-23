@@ -50,20 +50,19 @@ pub(crate) use definition::NameFacts;
 use definition::{add_definition_memory, set_bound_expression, Definition, SheetFacts};
 use order::FormulaPosition;
 use read::{FollowedName, NameRead, NameView};
-use sheets::unquoted_sheet_name;
 use size::levels;
 use users::Links;
 use uses::{
     follows_names, holds_lambda, is_positional, name_use, name_users_family, reference_target,
-    walk, ChangedNames, NameUse,
+    ChangeEffect, ChangedNames,
 };
 
 use super::CellStore;
 use crate::calc::{
     bind_defined_names, carry_bounds, for_each_table_ref, is_external_sheet, parse_name,
     relative_reach, resolve_structured_refs, rewrite_axis, sheet_name_needs_quotes,
-    translate_name_refs, workbook_name_key, write_sheet_name, Ast, AxisEdit, NameId, NamedRangeRef,
-    NodeVisit, RangeFlags, RefFlags, SheetRef, WrittenNames, SHEET_COLS, SHEET_ROWS,
+    translate_name_refs, workbook_name_key, write_sheet_name, Ast, AxisEdit, NameId, NameUse,
+    NamedRangeRef, NodeVisit, RangeFlags, RefFlags, SheetRef, WrittenNames, SHEET_COLS, SHEET_ROWS,
 };
 use crate::cell_area::area_between;
 use crate::cell_move::{move_cell_refs, CellMove, Fate};
@@ -156,23 +155,14 @@ struct NameEntry {
     /// The name's definitions, the workbook's and sheets' own. Most names
     /// have one.
     definitions: Vec<ScopedDefinition>,
-    /// What the entry is doing besides holding definitions: whether a
-    /// formula cell's walk is inside its formula, or the use it stands for.
-    role: Cell<EntryRole>,
+    /// The formula cell whose walk is inside this name's formula. A name met
+    /// again inside its own formula, for the same cell, reads as undefined.
+    followed_by: Cell<Option<FormulaCell>>,
     /// The names it uses and the names that use it, when there are any.
     links: Option<Box<Links>>,
 }
 
 impl NameEntry {
-    /// The name and sheet this entry stands for when it is a sheet-qualified
-    /// use (`Sheet2!Rate`).
-    const fn qualified(&self) -> Option<QualifiedUse> {
-        match self.role.get() {
-            EntryRole::Qualifies(qualified) => Some(qualified),
-            EntryRole::Idle | EntryRole::FollowedBy(_) => None,
-        }
-    }
-
     /// The names whose formula uses this one, to change.
     fn users_mut(&mut self) -> &mut FxHashSet<NameId> {
         &mut self.links.get_or_insert_with(Box::default).users
@@ -209,37 +199,6 @@ impl NameEntry {
         moved
     }
 }
-
-/// An entry's role while formulas read it. One field holds both cases, as
-/// a qualified use has no definitions of its own, so no walk ever follows
-/// it; the entry stays the size it was.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum EntryRole {
-    /// A name no formula's walk is inside.
-    Idle,
-    /// The formula cell whose walk is inside this name's formula. A name
-    /// met again inside its own formula, for the same cell, reads as
-    /// undefined.
-    FollowedBy(FormulaCell),
-    /// A sheet-qualified use, which reads its name as on that sheet.
-    Qualifies(QualifiedUse),
-}
-
-/// A use of a name qualified by a sheet of the workbook, as in
-/// `'5 Day Roll'!RollLiquids`: it reads the name as a formula on that
-/// sheet does, the sheet's own definition first, then the workbook's.
-#[derive(Clone, Copy, PartialEq, Eq)]
-struct QualifiedUse {
-    name: NameId,
-    /// The sheet handle, or [`SheetHandle::NONE`] once the sheet is removed: the
-    /// use then reads `#REF!`, as in Excel.
-    sheet: SheetHandle,
-}
-
-/// Joins the sheet handle and the name's key in the key of a qualified
-/// use. No name or sheet handle holds it, and unlike `!`, which a linked
-/// workbook's names hold, it marks no link.
-const QUALIFIED_KEY_SEPARATOR: char = '\u{1}';
 
 /// A definition's scope, its name's spelling, and the definition.
 pub(super) type DefinitionRow<'a> = (Option<SheetHandle>, &'a str, &'a DefinedName);
@@ -322,12 +281,12 @@ impl<'a> NameScope<'a> {
         &self.bindings.tables
     }
 
-    /// The facts of the name `id` for this sheet: a range's (an array when
+    /// The facts of the name `used` for this sheet: a range's (an array when
     /// it has more than one cell), its formula's as worked out for this
     /// sheet when the names were bound, or none while it is undefined.
     #[inline]
-    pub(crate) fn facts(self, id: NameId) -> NameFacts {
-        let Some((entry, on)) = self.table().entry_on(id, self.sheet) else {
+    pub(crate) fn facts(self, used: NameUse) -> NameFacts {
+        let Some((entry, on)) = self.table().entry_on(used, self.sheet) else {
             return NameFacts::default();
         };
         match NameTable::definition_for(entry, on) {
@@ -340,15 +299,15 @@ impl<'a> NameScope<'a> {
         }
     }
 
-    /// What `id` stands for when it can be read with no cycle guard and no
+    /// What `used` stands for when it can be read with no cycle guard and no
     /// copy: a named range, or a formula that follows no names and is not
     /// one reference, read alike by every cell or moved by the cell being
     /// read's row and column without leaving the sheet. What evaluation and
     /// the walks that bind a formula read without [`Self::read`]; inline,
     /// since they meet it at every use of a name.
     #[inline]
-    pub(crate) fn in_place(self, id: NameId) -> Option<InPlace<'a>> {
-        let (entry, on) = self.table().entry_on(id, self.sheet)?;
+    pub(crate) fn in_place(self, used: NameUse) -> Option<InPlace<'a>> {
+        let (entry, on) = self.table().entry_on(used, self.sheet)?;
         match NameTable::definition_for(entry, on)? {
             DefinedName::Range(range) => Some(InPlace::Range(range_cells(range))),
             DefinedName::Formula(formula) if formula.plain => {
@@ -364,48 +323,51 @@ impl<'a> NameScope<'a> {
         }
     }
 
-    /// The cells `id` names for the cell being read, when it names a range
+    /// The cells `used` names for the cell being read, when it names a range
     /// or a formula that is one reference. Out of line, so a walk that only
     /// asks for a range keeps no [`NameRead`] in its own frame: on
     /// WebAssembly a local held in memory gives the whole function a stack
     /// frame, on every path. The `_family` suffix keeps wasm-opt from
     /// inlining it back.
     #[inline(never)]
-    pub(crate) fn range_family(self, id: NameId) -> Option<CellRange> {
-        self.read(id).range()
+    pub(crate) fn range_family(self, used: NameUse) -> Option<CellRange> {
+        self.read(used).range()
     }
 
-    /// Whether `test` holds for the formula `id` holds, as
+    /// Whether `test` holds for the formula `used` holds, as
     /// [`NameRead::formula`] gives it, read through this scope; `false` for
     /// a range or an undefined name. Out of line, as [`Self::range_family`]
     /// is, for the walks that look through a name's formula. `test` is a
     /// function, not a closure, so the walk keeps nothing in memory for it.
     #[inline(never)]
-    pub(crate) fn formula_satisfies_family(self, id: NameId, test: FormulaTest) -> bool {
-        self.read(id)
+    pub(crate) fn formula_satisfies_family(self, used: NameUse, test: FormulaTest) -> bool {
+        self.read(used)
             .formula()
             .is_some_and(|expression| test(expression, self))
     }
 
-    /// Read the name `id` for the formula on [`Self::sheet`] at the cell that
+    /// Read the name `used` for the formula on [`Self::sheet`] at the cell that
     /// is being evaluated or bound (`current_formula_origin`). Out of line:
     /// every walk that meets a name calls it. A formula that can come back
     /// to its name, or that must be placed in a copy, takes the cold
     /// [`Self::guarded_read`].
     #[inline(never)]
-    pub(crate) fn read(self, id: NameId) -> NameRead<'a> {
+    pub(crate) fn read(self, used: NameUse) -> NameRead<'a> {
         #[cfg(test)]
         NAME_READS.with(|reads| reads.set(reads.get() + 1));
-        let Some((entry, on)) = self.table().entry_on(id, self.sheet) else {
-            return NameRead::unguarded(if self.table().unsettled_is_linked(id) {
+        let table = self.table();
+        let undefined = || {
+            NameRead::unguarded(if table.is_linked(used.name) {
                 NameView::Linked
             } else {
                 NameView::Undefined
-            });
+            })
+        };
+        let Some((entry, on)) = table.entry_on(used, self.sheet) else {
+            return undefined();
         };
         let view = match NameTable::definition_for(entry, on) {
-            None if entry.spelling.contains('!') => NameView::Linked,
-            None => NameView::Undefined,
+            None => return undefined(),
             Some(DefinedName::Range(range)) => NameView::Range(range_cells(range)),
             Some(DefinedName::Formula(formula)) if formula.follows_names => {
                 return self.guarded_read(entry, formula)
@@ -451,7 +413,7 @@ impl<'a> NameScope<'a> {
     fn guarded_read(self, entry: &'a NameEntry, formula: &'a Definition) -> NameRead<'a> {
         let (row, column) = current_formula_origin().unwrap_or_default();
         let cell = (self.sheet, row, column);
-        if formula.follows_names && entry.role.get() == EntryRole::FollowedBy(cell) {
+        if formula.follows_names && entry.followed_by.get() == Some(cell) {
             return NameRead::unguarded(NameView::Itself);
         }
         let open_levels = &self.table().open_levels;
@@ -468,7 +430,7 @@ impl<'a> NameScope<'a> {
         let followed =
             (formula.follows_names && !matches!(view, NameView::Range(_))).then(|| FollowedName {
                 entry,
-                role_before: entry.role.replace(EntryRole::FollowedBy(cell)),
+                followed_before: entry.followed_by.replace(Some(cell)),
                 open_levels,
                 levels_before: open_levels.replace(levels),
             });
@@ -482,13 +444,14 @@ impl<'a> NameScope<'a> {
     /// What a use of `id` writes, as [`NameTable::write_spelling`] does.
     pub(crate) fn spelling(self, id: NameId) -> String {
         let mut out = String::new();
-        self.table().write_spelling(id, &[], &mut out);
+        self.table()
+            .write_spelling(NameUse::unqualified(id), &[], &mut out);
         out
     }
 
-    /// The formula the name `id` holds for this sheet, as it is defined.
-    fn formula(self, id: NameId) -> Option<&'a Ast> {
-        let (entry, on) = self.table().entry_on(id, self.sheet)?;
+    /// The formula the name `used` holds for this sheet, as it is defined.
+    fn formula(self, used: NameUse) -> Option<&'a Ast> {
+        let (entry, on) = self.table().entry_on(used, self.sheet)?;
         match NameTable::definition_for(entry, on)? {
             DefinedName::Formula(formula) => Some(&formula.expression),
             DefinedName::Range(_) => None,
@@ -509,7 +472,7 @@ impl<'a> NameScope<'a> {
                 Ast::LetSlot {
                     expression: bound, ..
                 } => bound,
-                Ast::DefinedName(id, _) => match self.formula(*id) {
+                Ast::DefinedName(used, _) => match self.formula(*used) {
                     Some(formula) => formula,
                     None => return expression,
                 },
@@ -525,10 +488,9 @@ impl<'a> NameScope<'a> {
                 | Ast::UnresolvedStructured(_)
                 | Ast::Structured(_)
                 | Ast::Cell(..)
-                | Ast::SheetCell(..)
+                | Ast::Detached(_)
                 | Ast::AbsCell(..)
                 | Ast::Range(..)
-                | Ast::SheetRange(..)
                 | Ast::AbsRange(..)
                 | Ast::SheetSpan(_)
                 | Ast::InvalidRef
@@ -567,21 +529,6 @@ impl NameTable {
         Some(id)
     }
 
-    /// The id of the use of `key`, a folded name, qualified by the sheet
-    /// `sheet` and written `written` (`Sheet2!Rate`), making its entry and
-    /// the name's when the table has none.
-    fn intern_qualified(
-        &self,
-        sheet: SheetHandle,
-        key: String,
-        spelling: &str,
-        written: &str,
-    ) -> Option<NameId> {
-        let qualified_key = format!("{}{QUALIFIED_KEY_SEPARATOR}{key}", sheet.raw());
-        self.intern(key, spelling)?;
-        self.intern(qualified_key, written)
-    }
-
     /// Add the entries of the names formulas used first while the store
     /// was only read. Every change to the table settles first, so an
     /// unsettled id is always the next entry's.
@@ -599,96 +546,26 @@ impl NameTable {
             let Some(id) = NameId::at(index) else {
                 return;
             };
-            // A qualified use comes after its name, which is settled first.
-            let qualified =
-                key.split_once(QUALIFIED_KEY_SEPARATOR)
-                    .and_then(|(sheet, name_key)| {
-                        Some(QualifiedUse {
-                            name: *parts.ids.get(name_key)?,
-                            sheet: SheetHandle::from_raw(sheet.parse().ok()?),
-                        })
-                    });
             parts.entries.push(NameEntry {
                 spelling,
                 definitions: Vec::new(),
-                role: Cell::new(qualified.map_or(EntryRole::Idle, EntryRole::Qualifies)),
+                followed_by: Cell::new(None),
                 links: None,
             });
             parts.ids.insert(key, id);
-            // The formulas that hold the qualified use read its name.
-            if let Some(QualifiedUse { name, .. }) = qualified {
-                parts.entries[name.index()].users_mut().insert(id);
-            }
         }
     }
 
-    /// The entry whose definitions a use of `id` in a formula on `sheet`
-    /// reads, and the sheet that picks among them: for a sheet-qualified
-    /// use, its name and that sheet. A use whose sheet was removed keeps
-    /// its own entry, which has no definitions and reads `#REF!`.
+    /// The entry whose definitions `used` reads in a formula on `sheet`, and
+    /// the sheet that picks among them.
     #[inline]
-    fn entry_on(&self, id: NameId, sheet: SheetHandle) -> Option<(&NameEntry, SheetHandle)> {
-        let Some(entry) = self.entry(id) else {
-            // A use bound while the store was only read: its name may be
-            // defined already.
-            let qualified = self.unsettled_qualified(id)?;
-            return Some((self.entry(qualified.name)?, qualified.sheet));
+    fn entry_on(&self, used: NameUse, sheet: SheetHandle) -> Option<(&NameEntry, SheetHandle)> {
+        let on = if used.sheet.is_none() {
+            sheet
+        } else {
+            used.sheet
         };
-        match entry.qualified() {
-            Some(QualifiedUse { name, sheet: own }) if !own.is_none() => {
-                Some((self.entry(name)?, own))
-            }
-            Some(_) | None => Some((entry, sheet)),
-        }
-    }
-
-    /// The name and sheet of `id` when it is a sheet-qualified use, settled
-    /// or not.
-    fn qualified_use(&self, id: NameId) -> Option<QualifiedUse> {
-        match self.entry(id) {
-            Some(entry) => entry.qualified(),
-            None => self.unsettled_qualified(id),
-        }
-    }
-
-    /// The name and sheet of the unsettled use `id` from its key, when its
-    /// name is settled.
-    #[cold]
-    fn unsettled_qualified(&self, id: NameId) -> Option<QualifiedUse> {
-        let unsettled = self.unsettled.try_borrow().ok()?;
-        let index = id.index().checked_sub(self.entries().len())?;
-        let (key, _) = unsettled.as_deref()?.names.get(index)?;
-        let (sheet, name_key) = key.split_once(QUALIFIED_KEY_SEPARATOR)?;
-        Some(QualifiedUse {
-            name: self.id(name_key)?,
-            sheet: SheetHandle::from_raw(sheet.parse().ok()?),
-        })
-    }
-
-    /// Make the uses qualified by the removed sheet `handle` read `#REF!`,
-    /// adding the names they read to `changed`, so the formulas that use them
-    /// are read again. Undo gives the sheet the same handle back, so their
-    /// keys go too: a use written after that gets an entry of its own.
-    pub(super) fn forget_qualifying_sheet(
-        &mut self,
-        handle: SheetHandle,
-        changed: &mut Vec<NameId>,
-    ) {
-        let Some(NameParts { ids, entries }) = self.settled().parts.as_deref_mut() else {
-            return;
-        };
-        ids.retain(|_, id| {
-            let entry = &entries[id.index()];
-            let Some(qualified) = entry.qualified().filter(|use_| use_.sheet == handle) else {
-                return true;
-            };
-            entry.role.set(EntryRole::Qualifies(QualifiedUse {
-                sheet: SheetHandle::NONE,
-                ..qualified
-            }));
-            changed.push(qualified.name);
-            false
-        });
+        Some((self.entry(used.name)?, on))
     }
 
     /// The table with every used name settled, for a change.
@@ -718,13 +595,13 @@ impl NameTable {
         }
     }
 
-    /// Whether the unsettled name `id` is a linked workbook's.
-    fn unsettled_is_linked(&self, id: NameId) -> bool {
-        self.unsettled_key_holds(id, '!')
-    }
+    /// Whether `id` is a linked workbook's name, which holds its workbook
+    /// (`Budget.xlsx!Total`).
+    pub(crate) fn is_linked(&self, id: NameId) -> bool {
+        if let Some(entry) = self.entry(id) {
+            return entry.spelling.contains('!');
+        }
 
-    /// Whether the key of the unsettled name `id` holds `marker`.
-    fn unsettled_key_holds(&self, id: NameId, marker: char) -> bool {
         self.unsettled.try_borrow().is_ok_and(|unsettled| {
             let names = unsettled
                 .as_deref()
@@ -732,40 +609,8 @@ impl NameTable {
             id.index()
                 .checked_sub(self.entries().len())
                 .and_then(|index| names.get(index))
-                .is_some_and(|(key, _)| key.contains(marker))
+                .is_some_and(|(key, _)| key.contains('!'))
         })
-    }
-
-    /// Whether a use of `id` is qualified by a sheet of this workbook, as
-    /// `Sheet2!Rate` is, so a sheet rename rewrites its text.
-    pub(crate) fn is_sheet_qualified(&self, id: NameId) -> bool {
-        self.entry(id).map_or_else(
-            || self.unsettled_key_holds(id, QUALIFIED_KEY_SEPARATOR),
-            |entry| entry.qualified().is_some(),
-        )
-    }
-
-    /// Whether a use of `id` is written with a qualifier: a sheet's of this
-    /// workbook, or another workbook's (`Budget.xlsx!Total`).
-    pub(crate) fn is_written_qualified(&self, id: NameId) -> bool {
-        self.is_sheet_qualified(id)
-            || self.entry(id).map_or_else(
-                || self.unsettled_is_linked(id),
-                |entry| entry.spelling.contains('!'),
-            )
-    }
-
-    /// Whether `ast` uses a name qualified by the sheet `handle`.
-    pub(crate) fn uses_qualifying_sheet(&self, ast: &Ast, handle: SheetHandle) -> bool {
-        let qualifies = |id: NameId| {
-            self.qualified_use(id)
-                .is_some_and(|qualified| qualified.sheet == handle)
-        };
-        let mut found = false;
-        walk(ast, &mut |node| {
-            found |= matches!(node, Ast::DefinedName(id, _) if qualifies(*id));
-        });
-        found
     }
 
     pub(super) fn id(&self, key: &str) -> Option<NameId> {
@@ -776,10 +621,10 @@ impl NameTable {
         self.entries().get(id.index())
     }
 
-    /// Whether `id` holds a formula for a formula on `sheet`, so a call of it
+    /// Whether `used` holds a formula for a formula on `sheet`, so a call of it
     /// calls that formula's value.
-    fn holds_formula(&self, id: NameId, sheet: SheetHandle) -> bool {
-        self.entry_on(id, sheet).is_some_and(|(entry, on)| {
+    fn holds_formula(&self, used: NameUse, sheet: SheetHandle) -> bool {
+        self.entry_on(used, sheet).is_some_and(|(entry, on)| {
             matches!(
                 Self::definition_for(entry, on),
                 Some(DefinedName::Formula(_))
@@ -791,7 +636,8 @@ impl NameTable {
     /// formula on `sheet`.
     pub(crate) fn formula_id(&self, name: &str, sheet: SheetHandle) -> Option<NameId> {
         let id = self.id(&workbook_name_key(name))?;
-        self.holds_formula(id, sheet).then_some(id)
+        self.holds_formula(NameUse::unqualified(id), sheet)
+            .then_some(id)
     }
 
     /// The definition of `id` in exactly `scope`.
@@ -800,6 +646,16 @@ impl NameTable {
             .definitions
             .iter()
             .find_map(|(defined, definition)| (*defined == scope).then_some(definition))
+    }
+
+    /// The positions of the named formulas that `wanted` accepts, to change them.
+    fn formula_positions(&self, wanted: impl Fn(&Definition) -> bool) -> Vec<FormulaPosition> {
+        let mut positions = Vec::new();
+        for (index, entry) in self.entries().iter().enumerate() {
+            let places = entry.formulas().filter(|(_, _, formula)| wanted(formula));
+            positions.extend(places.map(|(place, _, _)| (index, place)));
+        }
+        positions
     }
 
     /// The formula at `(entry, definition)` positions of the table, to bind
@@ -914,27 +770,23 @@ impl NameTable {
         workbook
     }
 
-    /// Write what a formula writes for a use of `id`: the spelling of the
-    /// workbook's definition, else of any definition, else of the first use.
-    /// A sheet-qualified use writes its sheet's name from `sheets`, by
-    /// handle, first (`'5 Day Roll'!RollLiquids`), and `#REF!` once that
-    /// sheet is removed.
-    pub(crate) fn write_spelling(&self, id: NameId, sheets: &[String], out: &mut String) {
-        let Some(entry) = self.entry(id) else {
-            self.write_unsettled_spelling(id, out);
-            return;
-        };
-        if let Some(QualifiedUse { name, sheet }) = entry.qualified() {
-            let Some(sheet_name) = sheets.get(sheet.index()) else {
-                // No sheet names to write with, or the sheet is removed.
-                out.push_str(unqualified_spelling(entry, sheet));
+    /// Write what a formula writes for `used`: the current name of the sheet
+    /// that qualifies it, from `sheets` by handle, then the spelling of the
+    /// name's workbook definition, else of any definition, else of the first
+    /// use. `#REF!` for a sheet that `sheets` does not hold.
+    pub(crate) fn write_spelling(&self, used: NameUse, sheets: &[String], out: &mut String) {
+        if !used.sheet.is_none() {
+            let Some(sheet_name) = sheets.get(used.sheet.index()) else {
+                out.push_str(FormulaError::Ref.shown_text());
                 return;
             };
             write_sheet_name(sheet_name, sheet_name_needs_quotes(sheet_name), out);
             out.push('!');
-            self.write_spelling(name, sheets, out);
-            return;
         }
+        let Some(entry) = self.entry(used.name) else {
+            self.write_unsettled_spelling(used.name, out);
+            return;
+        };
         let defined = entry
             .definitions
             .iter()
@@ -980,16 +832,6 @@ impl NameTable {
                 add_definition_memory(definition, metadata);
             }
         }
-    }
-}
-
-/// What a qualified use writes when it has no sheet name to write: `#REF!`
-/// once its sheet is removed, else its own spelling.
-fn unqualified_spelling(entry: &NameEntry, sheet: SheetHandle) -> &str {
-    if sheet.is_none() {
-        "#REF!"
-    } else {
-        &entry.spelling
     }
 }
 

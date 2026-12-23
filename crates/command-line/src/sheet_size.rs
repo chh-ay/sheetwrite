@@ -1,5 +1,8 @@
 //! How large the engine must make each sheet. A reference past a sheet's size gives `#REF!` there,
 //! although Excel reads a blank, so a sheet reaches as far as the formulas that name its cells.
+//!
+//! A workbook is calculated before and after its edits, and both have one size. A cell that an edit
+//! clears would otherwise be missing before it too, and its readers would seem not to change.
 
 use sheetwrite_base::number_conversion::usize_from_u32;
 use sheetwrite_base::{Area, Axis, CellPos};
@@ -36,21 +39,24 @@ pub(crate) fn sizes_of_sheets(workbook: &WorkbookFile) -> Vec<SheetSize> {
         .sheets
         .iter()
         .map(|sheet| {
-            let end_of = |axis: Axis| {
-                let used = sheet.used_area;
-                used.map_or(1, |area| area.lines(axis).last() + 1)
+            let mut size = SheetSize {
+                row_count: 1,
+                column_count: 1,
             };
-            SheetSize {
-                row_count: end_of(Axis::Row),
-                column_count: end_of(Axis::Column),
+            for area in [sheet.used_area_in_file, sheet.used_area].iter().flatten() {
+                size.grow_to(area.last());
             }
+            size
         })
         .collect();
 
     let sheet_indexes = workbook.sheet_indexes();
     for (own_index, sheet) in workbook.sheets.iter().enumerate() {
-        let formulas = sheet.formulas();
-        let references = formulas.flat_map(|(_, formula)| FormulaTokens::of(formula).references());
+        let formulas = sheet.formulas().map(|(_, formula)| formula);
+        let replaced = sheet.replaced_formulas().map(|(_, formula)| formula.text());
+        let references = formulas
+            .chain(replaced)
+            .flat_map(|formula| FormulaTokens::of(formula).references());
         for reference in references {
             let index = sheet_indexes.sheet_of(&reference, own_index);
             if let Some(size) = index.and_then(|place| sizes.get_mut(place)) {
