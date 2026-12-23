@@ -13,9 +13,8 @@ import { GridImpl } from "../src/grid.js";
 import { reportOpenedAboveLimit } from "../src/host-data.js";
 import { createGridFromSnapshot, initSheetwrite } from "../src/index.js";
 import { SheetwriteStore } from "../src/store.js";
-import { assertRoomForSnapshot } from "../src/store/opening.js";
 import { installCanvasTestStubs } from "../src/testing.js";
-import type { DocumentOp, Problem, Workbook, WorkbookSnapshot } from "../src/types.js";
+import type { CellValue, DocumentOp, Problem, Workbook, WorkbookSnapshot } from "../src/types.js";
 
 let restore_stubs: () => void;
 beforeAll(async () => {
@@ -104,6 +103,9 @@ describe("a saved document opens again", () => {
     ]).exportSnapshot();
     const options = { snapshotResourceLimits: { [limit]: value } };
     expect(() => SheetwriteStore.fromSnapshot(saved, options)).toThrow(SheetwriteError);
+
+    const empty = track(new SheetwriteStore(workbook(), undefined, options));
+    if (limit !== "maxSheets") expect(() => empty.replaceSnapshot(saved)).toThrow(SheetwriteError);
   });
 });
 
@@ -130,62 +132,59 @@ describe("a workbook with more filled cells than edits may reach", () => {
 });
 
 describe("the memory for a saved document", () => {
-  const GIB = 1024 ** 3;
+  const MIB = 1024 * 1024;
+  const WIDTH = 20;
   const NO_ROOM = expect.objectContaining({ code: "resource-limit" });
-  /** An engine whose memory has this size, and room for `room` mebibytes more. */
-  function engine(bytes: number, room: number): Parameters<typeof assertRoomForSnapshot>[0] {
-    const fake = {
-      getMemory: () => ({ buffer: { byteLength: bytes } }),
-      hasRoomFor: (mebibytes: number) => mebibytes <= room,
-    };
-    return fake as unknown as Parameters<typeof assertRoomForSnapshot>[0];
-  }
 
-  function snapshot(cells: number): WorkbookSnapshot {
-    const cell = { rowOffset: 0, colOffset: 0, value: { kind: "literal" as const, value: 1 } };
-    const block = { startRow: 0, startCol: 0, rowCount: ROWS, colCount: 1 };
-    const [sheet] = workbook().sheets;
-    if (!sheet) throw new Error("expected a sheet");
+  /** A document with a cell in `filled` rows, `step` rows apart, of each of its columns. */
+  function columns_of(filled: number, step: number, value: CellValue): WorkbookSnapshot {
+    const cells = Array.from({ length: filled * WIDTH }, (_, index) => ({
+      rowOffset: Math.floor(index / WIDTH) * step,
+      colOffset: index % WIDTH,
+      value,
+    }));
+    const columns = Array.from({ length: WIDTH }, (_, column) => ({
+      key: `c${column}`,
+      header: "",
+      width: 80,
+      type: "number" as const,
+    }));
+    const block = { startRow: 0, startCol: 0, rowCount: ROWS, colCount: WIDTH, cells };
     return {
       schemaVersion: 1,
       workbook: { activeSheet: "s" },
-      sheets: [
-        {
-          id: sheet.id,
-          name: sheet.name,
-          order: 0,
-          rowCount: ROWS,
-          columns: sheet.columns,
-          cells: [{ ...block, cells: Array.from({ length: cells }, () => cell) }],
-        },
-      ],
-    } as WorkbookSnapshot;
+      sheets: [{ id: "s", name: "S", order: 0, rowCount: ROWS, columns, cells: [block] }],
+    };
   }
 
-  it("can grow to 4 GiB, and a document without room in it is refused", () => {
-    expect(() => assertRoomForSnapshot(engine(4 * GIB, 10), snapshot(200_000))).toThrow(NO_ROOM);
-    assertRoomForSnapshot(engine(4 * GIB, 10), snapshot(1_000));
-    assertRoomForSnapshot(engine(GIB, 0), snapshot(200_000));
-  });
+  /** Runs `work` as if the engine had only so many mebibytes left. */
+  function with_memory_left(mebibytes: number, work: () => void): void {
+    const buffer = { byteLength: 2 ** 32 - mebibytes * MIB } as ArrayBuffer;
+    const memory = spyOn(getEngine(), "getMemory").mockReturnValue({ buffer } as WebAssembly.Memory);
+    const room = spyOn(getEngine(), "hasRoomFor").mockReturnValue(false);
+    try {
+      work();
+    } finally {
+      room.mockRestore();
+      memory.mockRestore();
+    }
+  }
 
-  it("counts equal texts once", () => {
-    const room = engine(4 * GIB - 100 * 1024 * 1024, 0);
-    assertRoomForSnapshot(room, long_texts(2_000).exportSnapshot());
-  });
-
-  it("is checked before a grid opens it, and the other workbooks go on", () => {
+  // What each takes was measured: 275 MiB, because cells far apart take room for whole pages, and
+  // 25 MiB for formulas.
+  it.each<[string, WorkbookSnapshot, number, number]>([
+    ["cells far apart", columns_of(256, 4_096, { kind: "literal", value: 1 }), 200, 400],
+    ["short formulas", columns_of(2_500, 1, { kind: "formula", src: "=1+1" }), 10, 60],
+  ])("decides whether one with %s opens", (_what, saved, too_little, enough) => {
     const other = edited([
       { op: "set", addr: { sheet: "s", row: 0, col: 0 }, value: { kind: "literal", value: 1 } },
     ]);
-    const saved = other.exportSnapshot();
-    const memory = spyOn(getEngine(), "getMemory").mockReturnValue(engine(4 * GIB, 0).getMemory());
-    const room = spyOn(getEngine(), "hasRoomFor").mockReturnValue(false);
 
-    const host = document.createElement("div");
-    expect(() => createGridFromSnapshot(host, saved)).toThrow(NO_ROOM);
+    with_memory_left(too_little, () => {
+      expect(() => createGridFromSnapshot(document.createElement("div"), saved)).toThrow(NO_ROOM);
+    });
+    with_memory_left(enough, () => track(SheetwriteStore.fromSnapshot(saved)));
 
-    room.mockRestore();
-    memory.mockRestore();
     expect(other.getCell({ sheet: "s", row: 0, col: 0 }).resolved).toBe(1);
   });
 });

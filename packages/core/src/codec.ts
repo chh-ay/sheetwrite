@@ -74,7 +74,7 @@ export {
   DEFAULT_MAX_ITERATIONS,
   MAX_ITERATIONS,
   MAX_VALIDATION_FORMULA_LENGTH,
-  validateBuiltWorkbookSnapshot,
+  validatePlainWorkbookSnapshot,
   validateWorkbookSnapshot,
 } from "./document-protocol.js";
 export { borrowEngine } from "./engine.js";

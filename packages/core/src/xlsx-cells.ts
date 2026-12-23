@@ -9,6 +9,7 @@ import {
   holdEngine,
   loadEngineFamilies,
 } from "./engine.js";
+import { couldFillEngine } from "./engine-room.js";
 import type { CellErrorCode, CellStyle } from "./types/cell.js";
 import type { SheetId } from "./types/coordinates.js";
 
@@ -83,13 +84,6 @@ const PROBLEM_NUMBERS = 5;
 const PLACE_NUMBERS = 4;
 const LOAD_PROBLEM_TEXTS = 4;
 
-const ENGINE_BYTES_MAX = 2 ** 32;
-/**
- * Twice the most engine memory that a byte of an unpacked file took in our test workbooks; small
- * formulas take the most.
- */
-const ENGINE_BYTES_PER_FILE_BYTE = 16;
-
 /** Something of the file that a store couldn't take. */
 interface XlsxLoadProblem {
   readonly kind: string;
@@ -134,10 +128,9 @@ export class XlsxCells {
   ): Promise<XlsxCells> {
     await loadEngineFamilies(["xlsxImport"]);
     const engine = availableEngine();
-    const bytes_used = engine.getMemory().buffer.byteLength;
-    if (bytes_used + unpackedBytes * ENGINE_BYTES_PER_FILE_BYTE > ENGINE_BYTES_MAX) {
+    if (couldFillEngine(engine, unpackedBytes)) {
       const { assertRoomForXlsx: assert_room } = await import("./xlsx-rehearsal.js");
-      await assert_room(engine, file, filledCellsMax);
+      assert_room(engine, file, filledCellsMax);
     }
 
     const cells = new XlsxCells(availableEngine(), file, filledCellsMax);

@@ -710,9 +710,9 @@ function json_path(segments: readonly (string | number)[]): string {
 function measure_json_safe(
   input: unknown,
   max_bytes: number,
-  built_by_caller: boolean,
+  is_plain_data: boolean,
 ): number | DocumentValidationError {
-  const { issue, bytes } = measureJson(input, max_bytes, { builtByCaller: built_by_caller });
+  const { issue, bytes } = measureJson(input, max_bytes, { isPlainData: is_plain_data });
   if (issue === undefined) return bytes;
 
   const path = json_path(issue.segments);
@@ -2199,8 +2199,8 @@ function walked_field(record: PlainRecord, key: string): unknown {
 }
 
 /**
- * `record[key]`, for a snapshot its caller built in this call from plain data
- * (`builtByCaller`), whose own fields are all enumerable data properties. A
+ * `record[key]`, for a snapshot of plain data (`isPlainData`), whose own
+ * fields are all enumerable data properties. A
  * direct read then gives the value `walked_field` gives, as long as
  * `Object.prototype` has only its standard properties, none of them a
  * snapshot field. It skips the property check, which takes about a fifth of
@@ -2227,8 +2227,8 @@ const STANDARD_OBJECT_PROTOTYPE_KEYS: ReadonlySet<string> = new Set([
 ]);
 
 /** The reader for cells the JSON-safety walk accepted: `built_field` when it is exact. */
-function walked_cell_reader(built_by_caller: boolean): FieldReader {
-  if (!built_by_caller) return walked_field;
+function walked_cell_reader(is_plain_data: boolean): FieldReader {
+  if (!is_plain_data) return walked_field;
   const prototype_is_standard = Object.getOwnPropertyNames(Object.prototype).every((key) =>
     STANDARD_OBJECT_PROTOTYPE_KEYS.has(key),
   );
@@ -3574,7 +3574,7 @@ function has_duplicate_cell_address(sheet: SheetSnapshot): boolean {
 
 function validate_json_safe_snapshot(
   input: unknown,
-  built_by_caller: boolean,
+  is_plain_data: boolean,
 ): DocumentValidationResult {
   const errors: DocumentValidationError[] = [];
   const candidate = recordAt(input, "$", errors);
@@ -3648,7 +3648,7 @@ function validate_json_safe_snapshot(
   }
 
   // `validate_snapshot` runs the JSON-safety walk over `input` first.
-  const cell_reader = walked_cell_reader(built_by_caller);
+  const cell_reader = walked_cell_reader(is_plain_data);
   sheets?.forEach((sheet, index) => {
     validate_sheet_shape(sheet, `sheets[${index}]`, errors, cell_reader);
   });
@@ -4091,19 +4091,19 @@ export function validateWorkbookSnapshot(
 }
 
 /**
- * `validateWorkbookSnapshot` for a snapshot the caller built in this call
- * from plain data that no other code has reached, such as the snapshot an
- * XLSX reader assembles. The checks and the result are the same, except
- * that fields are read directly: the caller vouches that no property is a
- * getter and that no array has holes, named fields or symbol keys. Never
- * use it on a snapshot that came from outside your code.
+ * `validateWorkbookSnapshot` for plain data, such as parsed JSON, a snapshot
+ * from IndexedDB or one that an XLSX reader assembles. Everything that JSON
+ * can get wrong is refused with the same errors. Fields are read directly,
+ * so only code can deceive it, with a getter, a symbol key or a named field
+ * of an array. Asking for a property descriptor of every field, as the other
+ * check does, takes ten times as long.
  *
  * @internal For Sheetwrite's own codecs, through `@sheetwrite/core/codec`;
  *   no compatibility promise.
- * @param input - A snapshot your code built in this call.
+ * @param input - A snapshot of plain data.
  * @param options - The same options as `validateWorkbookSnapshot`.
  */
-export function validateBuiltWorkbookSnapshot(
+export function validatePlainWorkbookSnapshot(
   input: unknown,
   options: SnapshotValidationOptions = {},
 ): DocumentValidationResult {
@@ -4111,10 +4111,10 @@ export function validateBuiltWorkbookSnapshot(
 }
 
 /**
- * `validateBuiltWorkbookSnapshot`, with the JSON size it measured on the
+ * `validatePlainWorkbookSnapshot`, with the JSON size it measured on the
  * way, which a `CheckedSnapshot` records: zero when it stopped before that.
  */
-export function measureBuiltWorkbookSnapshot(
+export function measurePlainWorkbookSnapshot(
   input: unknown,
   options: SnapshotValidationOptions,
 ): { result: DocumentValidationResult; serializedBytes: number } {
@@ -4127,7 +4127,7 @@ export function measureBuiltWorkbookSnapshot(
 function validate_snapshot(
   input: unknown,
   options: SnapshotValidationOptions,
-  built_by_caller: boolean,
+  is_plain_data: boolean,
   size?: { bytes: number },
 ): DocumentValidationResult {
   try {
@@ -4135,11 +4135,11 @@ function validate_snapshot(
     if ("code" in resolved) return { ok: false, errors: [resolved] };
     const resource_issue = preflight_snapshot_resources(input, resolved);
     if (resource_issue) return { ok: false, errors: [resource_issue] };
-    const bytes = measure_json_safe(input, resolved.limits.maxSerializedBytes, built_by_caller);
+    const bytes = measure_json_safe(input, resolved.limits.maxSerializedBytes, is_plain_data);
     if (typeof bytes !== "number") return { ok: false, errors: [bytes] };
     if (size) size.bytes = bytes;
 
-    return validate_json_safe_snapshot(upgradeOldSnapshot(input), built_by_caller);
+    return validate_json_safe_snapshot(upgradeOldSnapshot(input), is_plain_data);
   } catch (error) {
     const resource_failure = error instanceof RangeError;
     return {

@@ -116,12 +116,13 @@ it("refuses a file that is too large even for an engine of its own", async () =>
   const xlsximport_new = () => {
     throw new WebAssembly.RuntimeError("unreachable");
   };
-  const start = spyOn(WebAssembly, "instantiate") as unknown as Mock<
-    (module: WebAssembly.Module, imports: WebAssembly.Imports) => Promise<unknown>
+  const { Instance } = WebAssembly;
+  const start = spyOn(WebAssembly, "Instance") as unknown as Mock<
+    (module: WebAssembly.Module, imports: WebAssembly.Imports) => WebAssembly.Instance
   >;
-  start.mockImplementation(async (module, imports) => {
-    const { exports } = new WebAssembly.Instance(module, imports);
-    return { instance: { exports: { ...exports, xlsximport_new } }, module };
+  start.mockImplementation((module, imports) => {
+    const { exports } = new Instance(module, imports);
+    return { exports: { ...exports, xlsximport_new } };
   });
   try {
     await expect(XlsxCells.read(bytes, 1_000, 2 ** 32)).rejects.toMatchObject({

@@ -13,7 +13,7 @@ import {
   errorMessage,
   isSheetwriteError,
   SheetwriteError,
-  validateBuiltWorkbookSnapshot,
+  validatePlainWorkbookSnapshot,
   validateWorkbookSnapshot,
   XlsxResourceError,
   type SnapshotCells,
@@ -263,7 +263,7 @@ export function validateCodecSnapshot(input: unknown, context: XlsxCodecContext)
  */
 export function validateExportSnapshot(snapshot: WorkbookSnapshot, context: XlsxCodecContext) {
   return claimStoreBuiltSnapshot(snapshot)
-    ? validateBuiltWorkbookSnapshot(snapshot, codec_snapshot_options(context))
+    ? validatePlainWorkbookSnapshot(snapshot, codec_snapshot_options(context))
     : validateCodecSnapshot(snapshot, context);
 }
 
@@ -272,7 +272,7 @@ export function validateExportSnapshot(snapshot: WorkbookSnapshot, context: Xlsx
  * XML, which no other code has reached: the same checks, with direct reads.
  */
 export function validateReadSnapshot(snapshot: WorkbookSnapshot, context: XlsxCodecContext) {
-  return validateBuiltWorkbookSnapshot(snapshot, codec_snapshot_options(context));
+  return validatePlainWorkbookSnapshot(snapshot, codec_snapshot_options(context));
 }
 
 /**

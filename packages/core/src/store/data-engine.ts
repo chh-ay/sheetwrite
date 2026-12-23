@@ -5932,9 +5932,12 @@ export class StoreDataEngine {
         if (!accepted) break;
         this.window_reader.conditionalRulesChanged(source_sheet.id);
       }
-    } finally {
-      this.commit_engine_sources();
+    } catch (error) {
+      // After a trap this call would fail too, and hide it.
+      if (!isEngineTrap(error)) this.commit_engine_sources();
+      throw error;
     }
+    this.commit_engine_sources();
 
     if (!accepted) throw new Error("snapshot hydration contains invalid persisted sources");
     if (cells) fillFromXlsx(cells, this.wasm, this.sheets, this.styles, this.view);
