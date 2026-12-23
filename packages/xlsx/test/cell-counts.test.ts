@@ -124,8 +124,8 @@ describe("a spill that ends below and right of the data", () => {
 
   it.each(Object.keys(WAYS_IN))("has its room with %s", async (way) => {
     const snapshot = await WAYS_IN[way]!(new Blob([new Uint8Array(file)]));
-    const { id, rowCount, columns } = snapshot.sheets[0]!;
-    expect([rowCount, columns.length]).toEqual([4, 5]);
+    const { id, rowCount: row_count, columns } = snapshot.sheets[0]!;
+    expect([row_count, columns.length]).toEqual([4, 5]);
 
     const store = SheetwriteStore.fromSnapshot(snapshot);
     const shown = (row: number, col: number) => store.getCell({ sheet: id, row, col }).resolved;

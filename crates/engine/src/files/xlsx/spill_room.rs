@@ -25,23 +25,31 @@ pub(super) fn make_room_for_spills(
     for _ in 0..ROUNDS_MAX {
         let mut has_grown = false;
         for &sheet in sheets {
+            let size = size_of(&store.sheets[sheet]);
+            let mut needed = size;
             for range in store.sheets[sheet].spills_without_room() {
-                let results = loop_results.get_or_insert_with(|| results_of_loops(store));
-                let size = size_of(&store.sheets[sheet]);
-                let mut needed = size;
-                needed.reach(range.row_end, range.col_end);
-                let added = needed.cells() - size.cells();
-                if (1..=spare).contains(&added)
-                    && store.resize_rows(sheet.raw(), needed.rows)
-                    && store.resize_columns(sheet.raw(), needed.columns)
-                {
-                    spare -= added;
-                    has_grown = true;
-                    for (cell, result) in results.iter().filter(|(cell, _)| cell.0 == sheet) {
-                        let (row, column) = cell.1;
-                        let at = (usize_from_u32(row), usize_from_u32(column));
-                        store.show_saved_value(sheet, at, *result);
-                    }
+                let mut larger = needed;
+                larger.reach(range.row_end, range.col_end);
+                if larger.cells() - size.cells() <= spare {
+                    needed = larger;
+                }
+            }
+
+            let added = needed.cells() - size.cells();
+            if added == 0 {
+                continue;
+            }
+
+            let results = loop_results.get_or_insert_with(|| results_of_loops(store));
+            if store.resize_rows(sheet.raw(), needed.rows)
+                && store.resize_columns(sheet.raw(), needed.columns)
+            {
+                spare -= added;
+                has_grown = true;
+                for (cell, result) in results.iter().filter(|(cell, _)| cell.0 == sheet) {
+                    let (row, column) = cell.1;
+                    let at = (usize_from_u32(row), usize_from_u32(column));
+                    store.show_saved_value(sheet, at, *result);
                 }
             }
         }
